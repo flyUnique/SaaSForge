@@ -1,0 +1,13 @@
+.agent-workspace {
+  min-width: 0;
+  width: 100%;
+}
+
+.agent-workspace-subnav { margin: 0 0 16px; }
+.agent-workspace-subnav .ant-segmented { padding: 4px; background: #eaecef; }
+.agent-workspace-subnav .ant-segmented-item-label { min-height: 30px; padding-inline: 16px; line-height: 30px; }
+.agent-workspace-content { min-width: 0; }
+
+@media (max-width: 800px) {
+  .agent-workspace-subnav { max-width: 100%; overflow-x: auto; }
+}

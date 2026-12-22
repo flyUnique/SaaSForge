@@ -1,0 +1,61 @@
+.report-detail-scroll {
+  width: 100%;
+  min-width: 0;
+  overflow-y: hidden;
+  border: 1px solid #edf0f5;
+  border-radius: 6px;
+}
+
+.report-detail-scroll:focus {
+  outline: 2px solid #94680a;
+  outline-offset: 2px;
+}
+
+/* Keep the focusable region as the single horizontal scroll container. */
+.report-detail-scroll .ant-table-wrapper {
+  width: max-content;
+  min-width: 100%;
+  max-width: none;
+  overflow: visible;
+}
+
+.report-detail-scroll .ant-table-thead > tr > th {
+  background: #f6f8fb;
+  color: #5f6673;
+  font-weight: 600;
+}
+
+.report-detail-scroll .ant-table-cell > span {
+  display: inline-block;
+  width: max-content;
+  max-width: 240px;
+  overflow-wrap: anywhere;
+}
+
+@media screen {
+  .report-detail-scroll .ant-table-row > td:first-child,
+  .report-detail-scroll .ant-table-thead > tr > th:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+  }
+  .report-detail-scroll .ant-table-row > td:first-child { background: #fff; }
+  .report-detail-scroll .ant-table-cell:first-child:not(:only-child) > span {
+    max-width: min(180px, 28vw);
+  }
+}
+
+@media print {
+  .report-detail-pager { display: none; }
+  .report-detail-scroll .ant-table-cell > span { width: auto; max-width: 100%; }
+}
+
+.report-detail-pager {
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 767px) {
+  .report-detail-scroll .ant-table-wrapper .ant-table-cell { padding-inline: 6px; font-size: 13px; }
+  .report-detail-pager .ant-btn { min-height: 36px; padding-inline: 10px; }
+}

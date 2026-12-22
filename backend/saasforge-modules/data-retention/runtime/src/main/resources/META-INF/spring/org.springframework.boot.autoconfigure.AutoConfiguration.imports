@@ -1,0 +1,5 @@
+io.saasforge.retention.autoconfigure.DataRetentionCoreAutoConfiguration
+io.saasforge.retention.autoconfigure.DataRetentionPersistenceAutoConfiguration
+io.saasforge.retention.autoconfigure.DataRetentionJobProgressAutoConfiguration
+io.saasforge.retention.autoconfigure.DataRetentionRuntimeAutoConfiguration
+io.saasforge.retention.autoconfigure.DataRetentionPhysicalCleanupAutoConfiguration

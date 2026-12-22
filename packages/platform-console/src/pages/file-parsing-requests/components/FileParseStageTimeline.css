@@ -1,0 +1,54 @@
+.file-parse-stage-timeline__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 200px) minmax(0, 1fr);
+  gap: 24px;
+}
+
+.file-parse-stage-timeline__select,
+.file-parse-stage-timeline__receipt {
+  width: 100%;
+}
+
+.file-parse-stage-timeline__details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.file-parse-stage-timeline .file-parse-stage-timeline__heading {
+  margin: 0;
+}
+
+.file-parse-stage-timeline .ant-steps-item-active .ant-steps-item-title {
+  font-weight: 600;
+}
+
+.file-parse-stage-timeline__summary .ant-tag {
+  margin-inline-end: 0;
+}
+
+.file-parse-stage-timeline__diagnostic .ant-card-head-title {
+  white-space: normal;
+}
+
+.file-parse-stage-timeline__diagnostic .ant-btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  white-space: normal;
+}
+
+.file-parse-stage-timeline__metrics {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 767px) {
+  .file-parse-stage-timeline__layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .file-parse-stage-timeline__details .ant-list-item {
+    padding-inline: 0;
+  }
+}

@@ -1,0 +1,4 @@
+io.saasforge.httpclient.autoconfigure.HttpClientPersistenceAutoConfiguration
+io.saasforge.httpclient.autoconfigure.HttpClientRuntimeAutoConfiguration
+
+io.saasforge.httpclient.autoconfigure.HttpCallbackAutoConfiguration

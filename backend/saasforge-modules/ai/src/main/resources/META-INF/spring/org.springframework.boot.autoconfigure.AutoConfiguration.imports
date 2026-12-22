@@ -1,0 +1,8 @@
+io.saasforge.ai.autoconfigure.AiPersistenceAutoConfiguration
+io.saasforge.ai.autoconfigure.AiRuntimeAutoConfiguration
+io.saasforge.ai.autoconfigure.AiSynchronousRuntimeAutoConfiguration
+io.saasforge.ai.autoconfigure.AiCacheAutoConfiguration
+io.saasforge.ai.autoconfigure.AiPromptInstallationPersistenceAutoConfiguration
+io.saasforge.ai.autoconfigure.AiPromptInstallationAutoConfiguration
+io.saasforge.ai.autoconfigure.AiNativeAutoConfiguration
+io.saasforge.ai.autoconfigure.AiNativeIdentityAutoConfiguration

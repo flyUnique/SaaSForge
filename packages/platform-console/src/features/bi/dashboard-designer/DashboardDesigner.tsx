@@ -1,0 +1,718 @@
+import { useBiEditorLoad } from '../resource-editor/useBiEditorLoad';
+import { usePagedCatalog } from '../../../shared/hooks/usePagedCatalog';
+import type { PageResult } from '../../../shared/api/pageTypes';
+import { useFeedback } from '../../../shared/design/useFeedback';
+import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
+import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
+import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
+import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
+import { Alert, Button, Card, Form, Input, Select, Space, Typography } from 'antd';
+import type { Layout } from 'react-grid-layout';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+
+import type { BiValidationResult } from '../../../entities/bi/commonTypes';
+import type { BiDashboardFilterBinding, BiDashboardRendererSpec, BiDashboardVersion, BiDashboardWidget } from '../../../entities/bi/dashboardTypes';
+import type { BiChartSummary } from '../../../entities/bi/visualizationTypes';
+import {
+  createDashboard,
+  getDashboard,
+  getDashboardVersion,
+  getChart,
+  getChartVersion,
+  listCharts,
+  previewDashboardVersion,
+  publishDashboardVersion,
+  updateDashboardDraft,
+  updateDashboardMetadata,
+  validateDashboardVersion
+} from '../../../shared/api/biApi';
+import { BiValidationSummary } from '../resource-editor/BiValidationSummary';
+import type { BiLifecyclePermissions } from '../resource-editor/biLifecycleModel';
+import { AnalyticsEditorShell } from '../workspace/AnalyticsEditorShell';
+import {
+  dashboardRendererCatalog,
+  dashboardRendererOptions,
+  dashboardRendererSlots,
+  resolveDashboardRendererRegistration
+} from '../dashboard-viewer/dashboardRenderers';
+import { DashboardFilterEditor } from './DashboardFilterEditor';
+import { DashboardGrid } from './DashboardGrid';
+import { DashboardWidgetInspector } from './DashboardWidgetInspector';
+import type { DashboardDraftWidget } from './dashboardLayoutModel';
+import {
+  addWidget,
+  applyGridLayout,
+  dashboardCapacityIssues,
+  normalizeWidgetKey
+} from './dashboardLayoutModel';
+import './dashboardDesigner.css';
+
+type DashboardDesignerProps = {
+  versionId?: string;
+  permissions: BiLifecyclePermissions;
+  embedded?: boolean;
+  onSaved?: (version: BiDashboardVersion) => void;
+  onPublished?: (version: BiDashboardVersion) => void;
+};
+
+type DashboardRendererMode = 'GRID' | string;
+
+const emptyWidget: DashboardDraftWidget = {
+  widgetKey: '',
+  chartVersionId: '',
+  x: 0,
+  y: 0,
+  w: 4,
+  h: 3,
+  title: ''
+};
+
+export function DashboardDesigner({
+  versionId: initialVersionId,
+  permissions,
+  embedded = false,
+  onSaved,
+  onPublished
+}: DashboardDesignerProps) {
+  const { message } = useFeedback();
+  const requests = useRequestEpoch();
+  const changes = useBiDraftChanges();
+  const metadata = useBiMetadataSave(getDashboard, updateDashboardMetadata);
+  const [loadedVersion, setLoadedVersion] = useState<BiDashboardVersion>();
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [chartPage, setChartPage] = useState<PageResult<BiChartSummary>>();
+  const chartSearch = usePagedCatalog(chartPage, query => listCharts({ ...query, enabled: true, versionStatus: 'PUBLISHED' }), item => item.chartId, '图表');
+  const [pinnedLabels, setPinnedLabels] = useState<Record<string, string>>({});
+  const [draftWidget, setDraftWidget] = useState<DashboardDraftWidget>(emptyWidget);
+  const [widgets, setWidgets] = useState<DashboardDraftWidget[]>([]);
+  const [layoutEdited, setLayoutEdited] = useState(false);
+  const [filterBindings, setFilterBindings] = useState<BiDashboardFilterBinding[]>([]);
+  const [rendererMode, setRendererMode] = useState<DashboardRendererMode>('GRID');
+  const [rendererDirty, setRendererDirty] = useState(false);
+  const [rendererSlots, setRendererSlots] = useState<Record<string, string>>({});
+  const [rendererOptions, setRendererOptions] = useState<Record<string, string>>({});
+  const [selectedWidgetKey, setSelectedWidgetKey] = useState<string>();
+  const [versionId, setVersionId] = useState<string>();
+  const [versionNo, setVersionNo] = useState<string>();
+  const [validation, setValidation] = useState<BiValidationResult>();
+  const [error, setError] = useState<string>();
+  const operation = useBiEditorAction(initialVersionId, setError);
+  const [previewWarning, setPreviewWarning] = useState<string>();
+  const [previewDefinition, setPreviewDefinition] = useState<BiDashboardVersion>();
+  const [previewLoading, setPreviewLoading] = useState(false);
+
+  const immutableDefinition = Boolean(loadedVersion && loadedVersion.status !== 'DRAFT');
+  const selectedWidget = widgets.find((widget) => widget.widgetKey === selectedWidgetKey) ?? draftWidget;
+  const offPageCharts = [...new Set([...widgets, draftWidget].map(widget => widget.chartVersionId)
+    .filter(id => id && !chartPage?.items.some(chart => chart.currentPublishedVersionId === id)))].sort().join(',');
+  useEffect(() => {
+    if (!offPageCharts || !chartPage) return;
+    let active = true;
+    void Promise.all(offPageCharts.split(',').map(async id => {
+      try {
+        const chartVersion = await getChartVersion(id);
+        if (chartVersion.versionId === id) {
+          const chart = await getChart(chartVersion.chartId);
+          if (chart.chartId === chartVersion.chartId && chart.enabled && chart.currentPublishedVersionId === id) {
+            return [id, `${chart.name} (${chart.code})`];
+          }
+        }
+      } catch {
+        // Keep the pinned ID even when metadata is no longer available.
+      }
+      return [id, `图表版本 ${id} 暂不可用`];
+    })).then(entries => { if (active) setPinnedLabels(Object.fromEntries(entries)); });
+    return () => { active = false; };
+  }, [offPageCharts, chartPage]);
+  const chartLabelByVersionId = useMemo(() => ({
+    ...pinnedLabels,
+    ...Object.fromEntries((chartPage?.items ?? [])
+      .filter(chart => chart.currentPublishedVersionId)
+      .map(chart => [chart.currentPublishedVersionId ?? '', `${chart.name} (${chart.code})`]))
+  }), [chartPage, pinnedLabels]);
+  const widgetOptions = useMemo(() => widgets.map((widget) => ({
+    label: `${widget.title.trim() || widget.widgetKey} (${widget.widgetKey})`,
+    value: widget.widgetKey
+  })), [widgets]);
+  const capacityIssues = dashboardCapacityIssues({
+    widgets,
+    filters: [],
+    uniqueDatasetVersionIds: []
+  });
+  const rendererCatalog = useMemo(() => dashboardRendererCatalog(), []);
+  const rendererRegistration = rendererMode === 'GRID'
+    ? undefined
+    : resolveDashboardRendererRegistration(rendererMode);
+
+  const loadInitial = useCallback(async (isActive: () => boolean) => {
+    setError(undefined);
+    const page = await listCharts({
+      pageNo: 1,
+      pageSize: 50,
+      enabled: true,
+      versionStatus: 'PUBLISHED'
+    });
+    if (!isActive()) {
+      return false;
+    }
+    setChartPage(page);
+    setPinnedLabels({});
+    if (initialVersionId) {
+      const version = await getDashboardVersion(initialVersionId);
+      const dashboard = await getDashboard(version.dashboardId);
+      if (!isActive()) {
+        return false;
+      }
+      metadata.initialize(version.dashboardId, dashboard);
+      setLoadedVersion(version);
+      setCode(dashboard.code);
+      setName(dashboard.name);
+      setDescription(dashboard.description ?? '');
+      setWidgets(version.widgets.map(toDraftWidget));
+      setLayoutEdited(false);
+      setFilterBindings(version.filterBindings);
+      setSelectedWidgetKey(version.widgets[0]?.widgetKey);
+      applyRendererSpec(version.renderer, version.widgets);
+      setVersionId(version.versionId);
+      setVersionNo(version.versionNo);
+      setValidation(version.validation);
+    }
+    return true;
+  }, [initialVersionId, metadata]);
+  const { initialReady, notice } = useBiEditorLoad(initialVersionId, '看板', loadInitial);
+  const metadataReadonly = !initialReady || !permissions.canWrite || operation.pending;
+  const readonly = metadataReadonly || immutableDefinition;
+
+  async function addDraftWidget() {
+    setError(undefined);
+    const chart = await getChartVersion(draftWidget.chartVersionId.trim());
+    if (chart.status !== 'PUBLISHED') {
+      setError('请选择已发布 Chart Version');
+      return;
+    }
+    try {
+      const nextWidget = {
+        ...draftWidget,
+        widgetKey: normalizeWidgetKey(draftWidget.widgetKey),
+        chartVersionId: chart.versionId,
+        title: draftWidget.title.trim() || chart.chartType
+      };
+      const next = addWidget(widgets, nextWidget);
+      setLayoutEdited(true);
+      setWidgets(next);
+      setSelectedWidgetKey(nextWidget.widgetKey);
+      if (rendererRegistration) {
+        const firstEmptySlot = rendererRegistration.dataSlots
+          .find((slot) => slot.required && !rendererSlots[slot.slotKey]);
+        if (firstEmptySlot) {
+          setRendererSlots((current) => ({
+            ...current,
+            [firstEmptySlot.slotKey]: nextWidget.widgetKey
+          }));
+        }
+      }
+      setDraftWidget({ ...emptyWidget, y: next.length * 3 });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Widget 添加失败');
+    }
+  }
+
+  function commitWidget(next: DashboardDraftWidget, previousKey: string | undefined, remappedBindings?: BiDashboardFilterBinding[]) {
+    changes.markDirty();
+    if (previousKey === undefined) {
+      setDraftWidget(next);
+      return;
+    }
+    const previous = widgets.find(widget => widget.widgetKey === previousKey);
+    if (previous && (previous.x !== next.x || previous.y !== next.y || previous.w !== next.w || previous.h !== next.h)) setLayoutEdited(true);
+    setWidgets(current => current.map(widget => widget.widgetKey === previousKey ? next : widget));
+    setFilterBindings(current => (remappedBindings ?? current).map(binding => binding.widgetKey === previousKey
+      ? { ...binding, widgetKey: next.widgetKey } : binding));
+    if (previousKey !== next.widgetKey) {
+      if (Object.values(rendererSlots).includes(previousKey)) setRendererDirty(true);
+      setRendererSlots(current => Object.fromEntries(Object.entries(current).map(([slot, key]) => [slot, key === previousKey ? next.widgetKey : key])));
+    }
+    setSelectedWidgetKey(current => current === previousKey ? next.widgetKey : current);
+  }
+
+  function updateSelectedWidget(next: DashboardDraftWidget) {
+    const previousKey = selectedWidgetKey;
+    if (previousKey !== undefined && widgets.some(widget => widget.widgetKey !== previousKey && widget.widgetKey === next.widgetKey)) {
+      setError('Widget key 必须唯一，请选择其他编码');
+      return;
+    }
+    const bound = filterBindings.filter(binding => binding.widgetKey === previousKey);
+    if (next.chartVersionId === selectedWidget.chartVersionId || bound.length === 0) {
+      commitWidget(next, previousKey);
+      return;
+    }
+    void operation.run('替换图表', async isCurrent => {
+      const chart = await getChartVersion(next.chartVersionId);
+      const hasQueryParameterBinding = bound.some(binding => binding.queryParameterName !== undefined);
+      const previousChart = hasQueryParameterBinding ? await getChartVersion(selectedWidget.chartVersionId) : undefined;
+      if (!isCurrent()) return;
+      const compatible = chart.status === 'PUBLISHED' && bound.every(binding => binding.dimensionVersionId
+        ? chart.dimensions.some(dimension => dimension.dimensionVersionId === binding.dimensionVersionId)
+        : previousChart?.datasetVersionId === chart.datasetVersionId);
+      if (!compatible) {
+        setError('所选图表与已绑定筛选器不兼容。请选择保留原维度且绑定相同 Dataset Version 的图表，或保留当前图表后编辑其他配置。');
+        return;
+      }
+      commitWidget(next, previousKey, filterBindings.map(binding => binding.widgetKey === previousKey
+        ? { ...binding, chartVersionId: chart.versionId } : binding));
+    });
+  }
+
+  function handleLayoutChange(layout: Layout) {
+    try {
+      setWidgets((current) => applyGridLayout(current, layout));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : '布局更新失败');
+    }
+  }
+
+  function applyRendererSpec(renderer: BiDashboardRendererSpec | undefined, versionWidgets: BiDashboardWidget[]) {
+    if (renderer?.rendererType === 'CUSTOM' && renderer.rendererKey) {
+      const nextSlots = dashboardRendererSlots(renderer.rendererConfig);
+      const registration = resolveDashboardRendererRegistration(renderer.rendererKey);
+      if (registration && !nextSlots[registration.dataSlots[0]?.slotKey ?? ''] && versionWidgets[0]) {
+        nextSlots[registration.dataSlots[0]?.slotKey ?? ''] = versionWidgets[0].widgetKey;
+      }
+      setRendererMode(renderer.rendererKey);
+      setRendererSlots(nextSlots);
+      setRendererOptions(toTextOptions(dashboardRendererOptions(renderer.rendererConfig)));
+      return;
+    }
+    setRendererMode('GRID');
+    setRendererSlots({});
+    setRendererOptions({});
+  }
+
+  function changeRendererMode(value: DashboardRendererMode) {
+    setRendererDirty(true);
+    setRendererMode(value);
+    if (value === 'GRID') {
+      setRendererSlots({});
+      setRendererOptions({});
+      return;
+    }
+    const registration = resolveDashboardRendererRegistration(value);
+    if (registration) {
+      const nextSlots: Record<string, string> = {};
+      if (widgets[0]) {
+        const firstRequiredSlot = registration.dataSlots.find((slot) => slot.required);
+        if (firstRequiredSlot) {
+          nextSlots[firstRequiredSlot.slotKey] = widgets[0].widgetKey;
+        }
+      }
+      setRendererSlots(nextSlots);
+      setRendererOptions({});
+    }
+  }
+
+  function buildRendererSpec(): BiDashboardRendererSpec {
+    if (!rendererDirty && loadedVersion) return loadedVersion.renderer;
+    if (rendererMode === 'GRID') {
+      return {
+        rendererType: 'GRID',
+        rendererConfig: {}
+      };
+    }
+    return {
+      rendererType: 'CUSTOM',
+      rendererKey: rendererMode,
+      rendererConfig: rendererConfigWithEdits(
+        loadedVersion?.renderer.rendererType === 'CUSTOM' && loadedVersion.renderer.rendererKey === rendererMode
+          ? loadedVersion.renderer.rendererConfig : {}, rendererSlots, rendererOptions)
+
+    };
+  }
+
+  async function saveDraft() {
+    if (!initialReady || !permissions.canWrite) return;
+    if (immutableDefinition && changes.definitionDirty) { setError('版本定义只读，请在资源列表创建草稿后修改定义。'); return; }
+    const submittedRevision = changes.revision();
+    const submittedDefinitionRevision = changes.definitionRevision();
+    return operation.run('保存', async (isCurrent) => {
+      if (loadedVersion && !changes.definitionDirty) {
+        await metadata.save(loadedVersion.dashboardId, { name: name.trim(), description: description.trim() || undefined }, isCurrent);
+        if (!isCurrent()) return;
+        changes.markSaved(submittedRevision);
+        onSaved?.(loadedVersion);
+        return;
+      }
+      if (capacityIssues.length > 0) {
+        setError(capacityIssues[0]);
+        return;
+      }
+      const renderer = buildRendererSpec();
+      if (renderer.rendererType === 'CUSTOM') {
+        const missingSlot = rendererRegistration?.dataSlots
+          .find((slot) => slot.required && !rendererSlots[slot.slotKey]?.trim());
+        if (missingSlot) {
+          setError(`请选择${missingSlot.label}`);
+          return;
+        }
+      }
+      const payload = {
+        code: code.trim(),
+        name: name.trim(),
+        description: description.trim() || undefined,
+        title: loadedVersion?.title ?? name.trim(),
+        subtitle: loadedVersion?.subtitle,
+        viewPermissionCode: loadedVersion?.viewPermissionCode,
+        versionDescription: loadedVersion ? loadedVersion.description : description.trim() || undefined,
+        layout: loadedVersion ? { gridColumns: loadedVersion.gridColumns, rowHeight: loadedVersion.rowHeight, gridGap: loadedVersion.gridGap } : { gridColumns: 12, rowHeight: 32, gridGap: 8 },
+        renderer,
+        widgets: widgets.map(toDashboardWidget),
+        filters: loadedVersion?.filters ?? [],
+        filterBindings
+      };
+      const created = loadedVersion && !changes.definitionDirty ? loadedVersion : versionId && versionNo
+        ? await updateDashboardDraft(versionId, {
+            ...payload,
+            expectedVersionNo: versionNo
+          })
+        : await createDashboard(payload);
+      if (!isCurrent()) return;
+      setVersionId(created.versionId);
+      setVersionNo(created.versionNo);
+      setValidation(created.validation);
+      setLoadedVersion(created);
+      setFilterBindings(created.filterBindings);
+      setRendererDirty(false);
+      changes.markDraftSaved(submittedDefinitionRevision);
+      await metadata.save(created.dashboardId, { name: payload.name, description: payload.description }, isCurrent);
+      if (!isCurrent()) return;
+      setPreviewWarning(undefined);
+      setPreviewDefinition(undefined);
+      changes.markSaved(submittedRevision);
+      onSaved?.(created);
+
+    });
+  }
+
+  async function validateDraft() {
+    if (!initialReady || immutableDefinition || !permissions.canWrite) return;
+    return operation.run('校验', async (isCurrent) => {
+      if (!versionId || !versionNo) {
+        setError('请先保存草稿');
+        return;
+      }
+      await validateDashboardVersion(versionId, versionNo);
+      const refreshed = await getDashboardVersion(versionId);
+      if (!isCurrent()) return;
+      setVersionNo(refreshed.versionNo);
+      setLoadedVersion(refreshed);
+      setValidation(refreshed.validation);
+    });
+  }
+
+  async function previewDraft() {
+    if (!initialReady || immutableDefinition || !permissions.canWrite) return;
+    setError(undefined);
+    setPreviewWarning(undefined);
+    setPreviewDefinition(undefined);
+    if (!versionId || !versionNo) {
+      setError('请先保存草稿');
+      return;
+    }
+    const isCurrent = requests.begin('preview');
+    setPreviewLoading(true);
+    try {
+      const preview = await previewDashboardVersion(versionId, versionNo);
+      if (!isCurrent()) return;
+      setPreviewDefinition(preview.definition);
+      if (preview.validation.valid) message.success('预览通过，已生成下方看板预览');
+      else setPreviewWarning('预览完成，存在校验问题');
+    } catch (caught) {
+      if (isCurrent()) setError(caught instanceof Error && caught.message.trim() ? caught.message : '看板预览失败');
+    } finally {
+      if (isCurrent()) setPreviewLoading(false);
+    }
+  }
+
+  async function publishDraft() {
+    if (!initialReady || immutableDefinition || !permissions.canPublish || changes.dirty || validation?.valid !== true) return;
+    return operation.run('发布', async (isCurrent) => {
+      if (!versionId || !versionNo) {
+        return;
+      }
+      const published = await publishDashboardVersion(versionId, {
+        expectedVersionNo: versionNo,
+        expectedDashboardVersionNo: metadata.versionNo() ?? versionNo
+    });
+    if (!isCurrent()) return;
+    setVersionId(published.versionId);
+    setVersionNo(published.versionNo);
+    setValidation(published.validation);
+    metadata.advance(published.dashboardId);
+    setLoadedVersion(published);
+    onPublished?.(published);
+    });
+  }
+
+  const actions = (
+    <Space className="bi-dashboard-action-bar" wrap>
+      <Button aria-label={immutableDefinition ? '保存信息' : '保存草稿'} disabled={!initialReady || !permissions.canWrite || operation.pending} loading={operation.activeAction === '保存'} onClick={saveDraft}>{immutableDefinition ? '保存信息' : '保存草稿'}</Button>
+      <Button aria-label="校验" disabled={!initialReady || immutableDefinition || changes.dirty || !permissions.canWrite || operation.pending || !versionId} loading={operation.activeAction === '校验'} onClick={validateDraft}>校验</Button>
+      <Button
+        aria-label="预览"
+        disabled={!initialReady || immutableDefinition || changes.dirty || !permissions.canWrite || operation.pending || !versionId || previewLoading}
+        loading={previewLoading}
+        onClick={previewDraft}
+      >预览</Button>
+      <Button
+        aria-label="发布"
+        type="primary"
+        disabled={!initialReady || immutableDefinition || changes.dirty || !permissions.canPublish || operation.pending || !versionId || widgets.length === 0 || capacityIssues.length > 0 || validation?.valid !== true}
+        loading={operation.activeAction === '发布'} onClick={publishDraft}
+      >发布</Button>
+    </Space>
+  );
+
+  const content = (
+    <AnalyticsEditorShell dirty={changes.dirty} busy={operation.pending} showHeading={!embedded}
+      title="看板设计"
+      actions={actions}
+    >
+      <div className="bi-dashboard-designer-shell">
+        {notice}
+      {error && <Alert type="error" showIcon message={error} />}
+        {immutableDefinition && <Alert type="info" showIcon message="版本定义只读" description={permissions.canWrite ? '名称和描述可通过“保存信息”维护。修改定义请在资源列表创建草稿。' : '修改定义请在资源列表创建草稿。'} />}
+        <div className="bi-dashboard-section">
+        <Card title="Dashboard 信息" size="small" className="bi-dashboard-basics-card">
+          <Form scrollToFirstError={{ focus: true }} layout="vertical" className="bi-dashboard-basics-form">
+            <Form.Item label="Dashboard 编码">
+              <Input aria-label="Dashboard 编码" value={code} disabled={readonly || Boolean(versionId)} onChange={(event) => { changes.markMetadataDirty(); return setCode(event.target.value); }} />
+            </Form.Item>
+            <Form.Item label="Dashboard 名称">
+              <Input aria-label="Dashboard 名称" value={name} disabled={metadataReadonly} onChange={(event) => { changes.markMetadataDirty(); return setName(event.target.value); }} />
+            </Form.Item>
+            <Form.Item label="Dashboard 描述">
+              <Input aria-label="Dashboard 描述" value={description} disabled={metadataReadonly} onChange={(event) => { changes.markMetadataDirty(); return setDescription(event.target.value); }} />
+            </Form.Item>
+          </Form>
+        </Card>
+        <Card title="看板渲染" size="small" className="bi-dashboard-renderer-card">
+          <Form scrollToFirstError={{ focus: true }} layout="vertical" className="bi-dashboard-renderer-form">
+            <Form.Item label="看板渲染方式">
+              <Select showSearch optionFilterProp="label"
+                aria-label="看板渲染方式"
+                value={rendererMode}
+                disabled={readonly}
+                options={[
+                  { label: '基础网格', value: 'GRID' },
+                  ...rendererCatalog.map((renderer) => ({
+                    label: renderer.label,
+                    value: renderer.rendererKey
+                  }))
+                ]}
+                onChange={changes.track(changeRendererMode)}
+              />
+            </Form.Item>
+            {rendererRegistration && (
+              <>
+                {rendererRegistration.description && (
+                  <Typography.Text type="secondary">{rendererRegistration.description}</Typography.Text>
+                )}
+                {rendererRegistration.dataSlots.map((slot) => (
+                  <Form.Item
+                    key={slot.slotKey}
+                    label={slot.label}
+                    extra={slot.description}
+                    required={slot.required}
+                  >
+                    <Select showSearch optionFilterProp="label"
+                      aria-label={slot.label}
+                      allowClear={!slot.required}
+                      value={rendererSlots[slot.slotKey] || undefined}
+                      disabled={readonly}
+                      placeholder={slot.required ? `请选择${slot.label}` : '可选'}
+                      options={widgetOptions}
+                      onChange={(value) => { changes.markDirty(); setRendererDirty(true); return setRendererSlots((current) => ({
+                        ...current,
+                        [slot.slotKey]: value ?? ''
+                      })); }}
+                    />
+                  </Form.Item>
+                ))}
+                {rendererRegistration.optionFields?.map((field) => (
+                  <Form.Item
+                    key={field.optionKey}
+                    label={field.label}
+                    required={field.required}
+                  >
+                    <Input
+                      aria-label={field.label}
+                      value={rendererOptions[field.optionKey] ?? ''}
+                      disabled={readonly}
+                      placeholder={field.placeholder}
+                      onChange={(event) => { changes.markDirty(); setRendererDirty(true); return setRendererOptions((current) => ({
+                        ...current,
+                        [field.optionKey]: event.target.value
+                      })); }}
+                    />
+                  </Form.Item>
+                ))}
+              </>
+            )}
+          </Form>
+        </Card>
+        </div>
+        <div>
+        <div className="bi-dashboard-layout-main">
+          <div className="bi-dashboard-workspace">
+            <Card
+              title="12 列画布"
+              size="small"
+              className="bi-dashboard-canvas-card"
+              extra={<Typography.Text type="secondary">拖拽或调整尺寸后保存草稿</Typography.Text>}
+            >
+              <DashboardGrid
+                layoutConfig={loadedVersion ? { gridColumns: loadedVersion.gridColumns, rowHeight: loadedVersion.rowHeight, gridGap: loadedVersion.gridGap } : undefined}
+                widgets={widgets}
+                chartLabelByVersionId={chartLabelByVersionId}
+                selectedWidgetKey={selectedWidgetKey}
+                canWrite={!readonly}
+                onLayoutChange={handleLayoutChange}
+                acceptAutomaticLayout={layoutEdited}
+                onUserChange={() => { setLayoutEdited(true); changes.markDirty(); }}
+                onSelectWidget={setSelectedWidgetKey}
+              />
+            </Card>
+            <Card title="筛选器绑定" size="small" className="bi-dashboard-filter-card">
+              <DashboardFilterEditor
+                ready={initialReady}
+                filters={loadedVersion?.filters ?? []}
+                bindings={filterBindings}
+                widgetLabels={Object.fromEntries(widgets.map(widget => [widget.widgetKey, widget.title || widget.widgetKey]))}
+              />
+            </Card>
+          </div>
+          <Card title="Widget 配置" size="small" className="bi-dashboard-sidebar">
+            <DashboardWidgetInspector widget={selectedWidget} charts={chartSearch.items} search={chartSearch} pinnedLabel={chartLabelByVersionId[selectedWidget.chartVersionId]} readonly={readonly} onChange={updateSelectedWidget} />
+            <Button disabled={readonly} onClick={() => void addDraftWidget()}>
+              添加 Widget
+            </Button>
+          </Card>
+        </div>
+        </div>
+        <div className="bi-dashboard-section">
+        {capacityIssues.length > 0 && <Alert type="warning" showIcon message="容量提示" description={capacityIssues.join('；')} />}
+        {previewWarning && <Alert type="warning" showIcon message={previewWarning} />}
+        {previewDefinition && (
+          <Card
+            title={<Typography.Title level={4}>看板预览</Typography.Title>}
+            size="small"
+            className="bi-dashboard-preview-card"
+            extra={<Typography.Text type="secondary">Revision {previewDefinition.revisionNo} · 草稿结构预览</Typography.Text>}
+          >
+            <Alert
+              type="info"
+              showIcon
+              className="bi-dashboard-preview-note"
+              message="当前展示已保存草稿的看板布局；实时数据查询将在发布后的看板页面执行。"
+            />
+            <div data-testid="dashboard-preview">
+              <DashboardStructurePreview
+                version={previewDefinition}
+                chartLabelByVersionId={chartLabelByVersionId}
+              />
+            </div>
+          </Card>
+        )}
+        {widgets.length === 0 && <Typography.Text type="secondary">请添加至少一个 Widget。</Typography.Text>}
+        {initialReady && <BiValidationSummary modified={changes.definitionDirty} validation={validation} />}
+        </div>
+      </div>
+    </AnalyticsEditorShell>
+  );
+
+  if (embedded) {
+    return content;
+  }
+
+  return (
+    <Card title="Dashboard 设计器">
+      {content}
+    </Card>
+  );
+}
+
+type DashboardStructurePreviewProps = {
+  version: BiDashboardVersion;
+  chartLabelByVersionId: Record<string, string>;
+};
+
+function DashboardStructurePreview({ version, chartLabelByVersionId }: DashboardStructurePreviewProps) {
+  return (
+    <DashboardGrid
+      layoutConfig={{ gridColumns: version.gridColumns, rowHeight: version.rowHeight, gridGap: version.gridGap }}
+      widgets={version.widgets.map(toDraftWidget)}
+      chartLabelByVersionId={chartLabelByVersionId}
+      canWrite={false}
+      onLayoutChange={() => undefined}
+      onSelectWidget={() => undefined}
+    />
+  );
+}
+
+function rendererConfigWithEdits(
+  original: Record<string, unknown>, slots: Record<string, string>, options: Record<string, string>
+): Record<string, unknown> {
+  const originalOptions = original.options && typeof original.options === 'object' && !Array.isArray(original.options)
+    ? original.options as Record<string, unknown> : {};
+  return {
+    ...original,
+    slots: compactStringRecord(slots),
+    options: {
+      ...Object.fromEntries(Object.entries(originalOptions).filter(([, value]) => typeof value !== 'string')),
+      ...compactStringRecord(options)
+    }
+  };
+}
+
+function compactStringRecord(config: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(config)
+      .map(([key, value]) => [key, value.trim()])
+      .filter(([, value]) => value !== '')
+  );
+}
+
+function toTextOptions(options: Record<string, unknown>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(options)
+      .filter(([, value]) => typeof value === 'string')
+      .map(([key, value]) => [key, value as string])
+  );
+}
+
+function toDraftWidget(widget: BiDashboardWidget): DashboardDraftWidget {
+  return {
+    widgetKey: widget.widgetKey,
+    chartVersionId: widget.chartVersionId,
+    x: widget.x,
+    y: widget.y,
+    w: widget.w,
+    h: widget.h,
+    title: widget.titleOverride ?? '',
+    minW: widget.minW, minH: widget.minH, visible: widget.visible, refreshSeconds: widget.refreshSeconds
+  };
+}
+
+function toDashboardWidget(widget: DashboardDraftWidget): BiDashboardWidget {
+  return {
+    widgetKey: widget.widgetKey,
+    chartVersionId: widget.chartVersionId,
+    x: widget.x,
+    y: widget.y,
+    w: widget.w,
+    h: widget.h,
+    titleOverride: widget.title.trim() || undefined,
+    minW: widget.minW ?? 1, minH: widget.minH ?? 1, visible: widget.visible ?? true, refreshSeconds: widget.refreshSeconds
+  };
+}

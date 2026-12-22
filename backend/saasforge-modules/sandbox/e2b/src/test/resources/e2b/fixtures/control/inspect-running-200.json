@@ -1,0 +1,15 @@
+{
+  "templateID": "template-v1",
+  "sandboxID": "sandbox-123",
+  "clientID": "client-123",
+  "startedAt": "2026-09-11T00:00:00Z",
+  "endAt": "2026-09-12T00:00:00Z",
+  "envdVersion": "0.1.0",
+  "envdAccessToken": "envd-secret",
+  "domain": "e2b.test",
+  "cpuCount": 2,
+  "memoryMB": 512,
+  "diskSizeMB": 1024,
+  "metadata": {"saasforge.scope": "scope-1"},
+  "state": "running"
+}

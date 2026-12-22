@@ -1,0 +1,22 @@
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createFileParseDebugCase } from '../../../shared/api/fileParsingApi';
+import { useGoldenMutation } from './useGoldenMutation';
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it('locks duplicate submits, retains network errors and ignores completion after unmount', async () => {
+  let reject!: (error: Error) => void;
+  const fetcher = vi.fn(() => new Promise<Response>((_, rejecter) => { reject = rejecter; }));
+  vi.stubGlobal('fetch', fetcher);
+  const success = vi.fn();
+  const { result, unmount } = renderHook(() => useGoldenMutation());
+  const action = (signal: AbortSignal) => createFileParseDebugCase({ code: 'case', description: '', tags: [] }, signal);
+  act(() => { void result.current.execute(action, success); void result.current.execute(action, success); });
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+  await act(async () => reject(new TypeError('offline')));
+  expect(result.current.error?.message).toBeTruthy(); expect(success).not.toHaveBeenCalled();
+  act(() => { void result.current.execute(action, success); });
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
+  unmount();
+  await act(async () => reject(new TypeError('late failure')));
+  expect(success).not.toHaveBeenCalled();
+});

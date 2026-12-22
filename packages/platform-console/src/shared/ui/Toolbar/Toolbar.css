@@ -1,0 +1,13 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.toolbar > .ant-space { max-width: 100%; }
+.toolbar .ant-form-inline { flex-wrap: wrap; gap: 8px; }
+@media (max-width: 767px) { .toolbar > .ant-space { width: 100%; } }

@@ -1,0 +1,694 @@
+import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
+import { confirmCancelProps } from '../../shared/design/confirmCancelProps';
+import { usePageFeedback } from '../../shared/design/usePageFeedback';
+import {
+  Alert,
+  Button,
+  Form,
+  Input,
+  InputNumber,
+  Select,
+  Space,
+  Switch,
+  Typography
+} from 'antd';
+import { useEffect, useRef, useState } from 'react';
+import type { SandboxInstanceStatus } from '../../entities/sandbox/types';
+import type {
+  SandboxFileActionRequest,
+  SandboxPortActionRequest,
+  SandboxProcessActionRequest
+} from '../../shared/api/sandboxApi';
+import {
+  sandboxFileAction,
+  sandboxPortAction,
+  sandboxProcessAction,
+  startSandboxProcess
+} from '../../shared/api/sandboxApi';
+import {
+  createSandboxOutputDecoder,
+  decodeSandboxBytes,
+  encodeSandboxText
+} from './sandboxOutput';
+import { useSandboxAction } from './useSandboxAction';
+
+type Props = {
+  sandboxId: string;
+  status?: SandboxInstanceStatus;
+  active: boolean;
+  canExecute?: boolean;
+  onOperation: (id: string) => void;
+};
+const previewStyle = {
+  maxHeight: 320,
+  overflow: 'auto',
+  whiteSpace: 'pre-wrap',
+  overflowWrap: 'anywhere' as const
+};
+const key = () => `sandbox-console-${crypto.randomUUID()}`;
+
+export function SandboxInteractionPanel(props: Props) {
+  const [tab, setTab] = useState('process');
+  const terminal = ['TERMINATED', 'EXPIRED', 'FAILED'].includes(props.status ?? '');
+  const unavailableNotice = terminal
+    ? '当前沙箱已结束，请新建实例继续操作；历史操作结果仍可查看。'
+    : props.status === 'PAUSED'
+      ? '当前沙箱已暂停，请先恢复后再操作；历史操作结果仍可查看。'
+      : props.status && props.status !== 'RUNNING'
+        ? '当前沙箱正在处理状态变更，请等待状态更新；历史操作结果仍可查看。'
+        : '当前沙箱暂不可执行操作；历史操作结果仍可查看。';
+  return (
+    <Space direction="vertical" style={{ width: '100%' }}>
+      {props.canExecute === false && (
+        <Alert
+          type="info"
+          showIcon
+          message={unavailableNotice}
+        />
+      )}
+      <ConsoleTabs tabListLabel="沙箱交互工具"
+        activeKey={tab}
+        onChange={setTab}
+        items={[
+          {
+            key: 'process',
+            label: '命令与输出',
+            children: (
+              <ProcessPanel
+                {...props}
+                active={props.active && tab === 'process'}
+              />
+            )
+          },
+          {
+            key: 'files',
+            label: '文件',
+            children: (
+              <FilePanel {...props} active={props.active && tab === 'files'} />
+            )
+          },
+          {
+            key: 'ports',
+            label: '端口访问',
+            children: (
+              <PortPanel {...props} active={props.active && tab === 'ports'} />
+            )
+          }
+        ]}
+      />
+    </Space>
+  );
+}
+
+function ActionStatus({
+  action,
+  onOperation
+}: {
+  action: ReturnType<typeof useSandboxAction>;
+  onOperation: Props['onOperation'];
+}) {
+  return (
+    <Space direction="vertical" style={{ width: '100%' }}>
+      {action.notice && (
+        <Alert showIcon type="warning" message={action.notice} />
+      )}
+      {action.operationId && (
+        <Space>
+          <Typography.Text>
+            {action.busy
+              ? '操作进行中，当前页自动更新'
+              : action.result?.operation.status === 'SUCCEEDED'
+                ? '操作已完成'
+                : '请核对操作结果'}
+          </Typography.Text>
+          <Button type="link" onClick={() => onOperation(action.operationId!)}>
+            查看操作 {action.operationId}
+          </Button>
+        </Space>
+      )}
+    </Space>
+  );
+}
+
+function ProcessPanel({
+  sandboxId,
+  active,
+  onOperation,
+  canExecute = true
+}: Props) {
+  const [form] = Form.useForm();
+  const pty = Form.useWatch('pty', form);
+  const [processId, setProcessId] = useState('');
+  const [input, setInput] = useState('');
+  const [inputOffset, setInputOffset] = useState('0');
+  const [columns, setColumns] = useState(100);
+  const [rows, setRows] = useState(30);
+  const [stdout, setStdout] = useState('');
+  const [stderr, setStderr] = useState('');
+  const [outputNotice, setOutputNotice] = useState<string>();
+  const cursor = useRef<string>();
+  const pendingInput = useRef<{ operationId: string; nextOffset: string }>();
+  const decoder = useRef(createSandboxOutputDecoder());
+  const rendered = useRef<string>();
+  const action = useSandboxAction(sandboxId, active, canExecute);
+  const blocked = action.busy || !canExecute;
+  useEffect(() => {
+    const result = action.result;
+    if (
+      !result ||
+      result.operation.status !== 'SUCCEEDED' ||
+      rendered.current === result.operation.operationId
+    )
+      return;
+    rendered.current = result.operation.operationId;
+    if (pendingInput.current?.operationId === result.operation.operationId) {
+      setInputOffset(pendingInput.current.nextOffset);
+      setInput('');
+      pendingInput.current = undefined;
+    }
+    if (result.result?.payloadKind !== 'PROCESS_ATTACHMENT') return;
+    const payload = result.result.payload;
+    const text = decoder.current.read({
+      stdoutBase64: String(payload.stdoutBase64 ?? ''),
+      stderrBase64: String(payload.stderrBase64 ?? ''),
+      eof: payload.eof === true,
+      gap: payload.gap === true
+    });
+    setStdout((current) => (current + text.stdout).slice(-262144));
+    setStderr((current) => (current + text.stderr).slice(-262144));
+    cursor.current =
+      typeof payload.nextCursor === 'string' ? payload.nextCursor : undefined;
+    setOutputNotice(
+      payload.gap
+        ? '部分历史输出已不可用，已从可读位置继续。'
+        : payload.truncated
+          ? '输出已达到上限并永久截断；超出上限的内容无法继续读取。'
+          : payload.eof
+            ? '输出已结束。'
+            : '进程尚未结束，可继续读取输出。'
+    );
+  }, [action.result]);
+  const processAction = (
+    request: Omit<SandboxProcessActionRequest, 'idempotencyKey'>
+  ) =>
+    action.run(() =>
+      sandboxProcessAction(sandboxId, processId, {
+        ...request,
+        idempotencyKey: key()
+      })
+    );
+  return (
+    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <Form
+        scrollToFirstError={{ focus: true }} form={form}
+        layout="vertical"
+        disabled={blocked}
+        initialValues={{
+          cwd: '.',
+          timeoutSeconds: 60,
+          memoryMib: 256,
+          cpuCount: 1,
+          outputBytes: 262144,
+          pty: false
+        }}
+        onFinish={(values) =>
+          void action.run(async () => {
+            const process = await startSandboxProcess(sandboxId, {
+              ...values,
+              timeoutSeconds: String(values.timeoutSeconds),
+              outputBytes: String(values.outputBytes),
+              memoryMib: String(values.memoryMib),
+              args: values.args ? values.args.split('\n') : [],
+              idempotencyKey: key()
+            });
+            setProcessId(process.processId);
+            cursor.current = undefined;
+            setInputOffset('0');
+            setInput('');
+            pendingInput.current = undefined;
+            decoder.current = createSandboxOutputDecoder();
+            setStdout('');
+            setStderr('');
+            setOutputNotice(undefined);
+            return process;
+          })
+        }
+      >
+        <Form.Item
+          name="executable"
+          label="可执行程序"
+          rules={[{ required: true, whitespace: true }]}
+        >
+          <Input placeholder="/usr/bin/python3" />
+        </Form.Item>
+        <Form.Item name="args" label="参数（每行一个）">
+          <Input.TextArea rows={2} placeholder={'-c\nprint("hello")'} />
+        </Form.Item>
+        <Space wrap align="start">
+          <Form.Item name="cwd" label="工作目录" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item
+            name="timeoutSeconds"
+            label="超时（秒）"
+            rules={[{ required: true }]}
+          >
+            <InputNumber min={1} precision={0} />
+          </Form.Item>
+          <Form.Item
+            name="memoryMib"
+            label="内存（MiB）"
+            rules={[{ required: true }]}
+          >
+            <InputNumber min={16} max={16384} />
+          </Form.Item>
+          <Form.Item name="cpuCount" label="CPU" rules={[{ required: true }]}>
+            <InputNumber min={1} max={1024} precision={0} />
+          </Form.Item>
+          <Form.Item
+            name="outputBytes"
+            label="输出上限（字节）"
+            rules={[{ required: true }]}
+          >
+            <InputNumber min={1024} max={1048576} />
+          </Form.Item>
+          <Form.Item name="pty" label="交互终端" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+        </Space>
+        <Button type="primary" htmlType="submit" loading={action.busy}>
+          启动进程
+        </Button>
+      </Form>
+      <Space wrap>
+        <Typography.Text>当前进程：{processId || '未选择'}</Typography.Text>
+        <Input
+          aria-label="进程 ID"
+          placeholder="也可输入已有进程 ID"
+          value={processId}
+          disabled={blocked}
+          onChange={(event) => {
+            setProcessId(event.target.value);
+            cursor.current = undefined;
+            setInputOffset('0');
+            setInput('');
+            pendingInput.current = undefined;
+            decoder.current = createSandboxOutputDecoder();
+            setStdout('');
+            setStderr('');
+          }}
+        />
+      </Space>
+      <Space wrap>
+        <Button
+          disabled={blocked || !/^[1-9]\d*$/.test(processId)}
+          onClick={() =>
+            void processAction({
+              action: 'OUTPUT',
+              cursor: cursor.current,
+              maxBytes: 65536,
+              pty: Boolean(pty)
+            })
+          }
+        >
+          读取输出
+        </Button>
+        <Button
+          disabled={blocked || !processId}
+          onClick={() => void processAction({ action: 'INSPECT' })}
+        >
+          检查进程
+        </Button>
+        <Button
+          danger
+          disabled={blocked || !processId}
+          onClick={() => void processAction({ action: 'KILL' })}
+        >
+          终止进程
+        </Button>
+      </Space>
+      <Input.TextArea
+        aria-label="标准输入"
+        placeholder="要发送的标准输入"
+        value={input}
+        onChange={(event) => setInput(event.target.value)}
+        rows={2}
+        disabled={blocked || !processId}
+      />
+      <Space wrap>
+        <Input
+          aria-label="输入字节偏移"
+          value={inputOffset}
+          onChange={(event) => setInputOffset(event.target.value)}
+          disabled={blocked}
+          style={{ width: 140 }}
+        />
+        <Button
+          disabled={
+            blocked || !processId || !input || !/^\d+$/.test(inputOffset)
+          }
+          onClick={() =>
+            void action.run(async () => {
+              const bytes = new TextEncoder().encode(input).length;
+              const result = await sandboxProcessAction(sandboxId, processId, {
+                action: 'INPUT',
+                idempotencyKey: key(),
+                inputBase64: encodeSandboxText(input),
+                inputOffset
+              });
+              pendingInput.current = {
+                operationId: result.operationId,
+                nextOffset: String(BigInt(inputOffset) + BigInt(bytes))
+              };
+              return result;
+            })
+          }
+        >
+          发送输入
+        </Button>
+        <Button
+          disabled={blocked || !processId}
+          onClick={() => void processAction({ action: 'CLOSE_INPUT' })}
+        >
+          关闭输入
+        </Button>
+        <Button
+          disabled={blocked || !processId}
+          onClick={() =>
+            void processAction({ action: 'SIGNAL', signal: 'INT' })
+          }
+        >
+          中断进程
+        </Button>
+        <InputNumber
+          aria-label="终端列数"
+          min={1}
+          max={500}
+          value={columns}
+          onChange={(value) => setColumns(value ?? 100)}
+        />
+        <InputNumber
+          aria-label="终端行数"
+          min={1}
+          max={200}
+          value={rows}
+          onChange={(value) => setRows(value ?? 30)}
+        />
+        <Button
+          disabled={blocked || !processId || !pty}
+          onClick={() =>
+            void processAction({ action: 'RESIZE', columns, rows })
+          }
+        >
+          调整终端
+        </Button>
+      </Space>
+      <ActionStatus action={action} onOperation={onOperation} />
+      {outputNotice && (
+        <Typography.Text type="secondary">
+          {outputNotice} 页面最多保留最近 256 KiB 文本。
+        </Typography.Text>
+      )}
+      <Typography.Text>标准输出</Typography.Text>
+      <pre aria-label="标准输出" style={previewStyle}>
+        {stdout || '暂无输出'}
+      </pre>
+      <Typography.Text>标准错误</Typography.Text>
+      <pre aria-label="标准错误" style={previewStyle}>
+        {stderr || '暂无错误输出'}
+      </pre>
+    </Space>
+  );
+}
+
+function FilePanel({
+  sandboxId,
+  active,
+  onOperation,
+  canExecute = true
+}: Props) {
+  const { modal, message, feedbackError } = usePageFeedback();
+  const [form] = Form.useForm();
+  const [contents, setContents] = useState('');
+  const [preview, setPreview] = useState('');
+  const [previewNotice, setPreviewNotice] = useState<string>();
+  const action = useSandboxAction(sandboxId, active, canExecute);
+  useEffect(() => {
+    const result = action.result?.result;
+    if (!result) return;
+    setPreviewNotice(undefined);
+    if (result.payloadKind === 'FILE_READ') {
+      const bytes = decodeSandboxBytes(
+        String(result.payload.bytesBase64 ?? '')
+      );
+      const text = new TextDecoder().decode(bytes);
+      setPreview(text);
+      setContents('');
+      if (
+        result.payload.eof !== true ||
+        String(result.payload.offset) !== '0'
+      ) {
+        setPreviewNotice(
+          '仅为文件分块预览，未载入完整覆盖编辑器；请勿将该分块作为整个文件保存。'
+        );
+      } else {
+        try {
+          setContents(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+        } catch {
+          setPreviewNotice(
+            '内容不是有效 UTF-8 文本，未载入编辑器；请使用二进制文件接口。'
+          );
+        }
+      }
+    } else setPreview(JSON.stringify(result.payload, null, 2));
+  }, [action.result]);
+  const execute = async (values: {
+    action: SandboxFileActionRequest['action'];
+    path: string;
+    targetPath?: string;
+    offset?: string;
+    recursive?: boolean;
+  }) => {
+    const bytes = new TextEncoder().encode(contents);
+    if (values.action === 'WRITE' && bytes.length > 65536) {
+      message.error('单次编辑最多 64 KiB，请分块或通过业务文件入口上传。');
+      return;
+    }
+    const submit = async () => {
+      const digest =
+        values.action === 'WRITE'
+          ? Array.from(
+              new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+              (byte) => byte.toString(16).padStart(2, '0')
+            ).join('')
+          : undefined;
+      return sandboxFileAction(sandboxId, {
+        ...values,
+        idempotencyKey: key(),
+        offset: values.action === 'WRITE' ? '0' : values.offset || '0',
+        maxBytes: 65536,
+        ...(values.action === 'WRITE'
+          ? {
+              bytesBase64: encodeSandboxText(contents),
+              finalChunk: true,
+              finalDigest: `sha256:${digest}`
+            }
+          : {})
+      });
+    };
+    if (['REMOVE', 'MOVE', 'WRITE'].includes(values.action))
+      modal.confirm({
+        title: '确认修改沙箱文件？',
+        content: `${values.action === 'WRITE' ? '完整覆盖文件' : values.action === 'REMOVE' ? '删除' : '移动'}：${values.path}`,
+        ...confirmCancelProps(),
+        onOk: () => action.run(submit)
+      });
+    else await action.run(submit);
+  };
+  return <>{feedbackError}{(
+    <Space direction="vertical" style={{ width: '100%' }}>
+      <Form
+        scrollToFirstError={{ focus: true }} form={form}
+        layout="vertical"
+        disabled={action.busy || !canExecute}
+        initialValues={{
+          action: 'LIST',
+          path: '.',
+          offset: '0',
+          recursive: false
+        }}
+        onFinish={(values) => void execute(values)}
+      >
+        <Form.Item name="action" label="文件操作">
+          <Select
+            options={[
+              { value: 'LIST', label: '列出目录' },
+              { value: 'STAT', label: '文件信息' },
+              { value: 'READ', label: '读取文件' },
+              { value: 'WRITE', label: '写入文件' },
+              { value: 'MKDIR', label: '创建目录' },
+              { value: 'MOVE', label: '移动文件' },
+              { value: 'REMOVE', label: '删除文件' }
+            ]}
+          />
+        </Form.Item>
+        <Form.Item
+          name="path"
+          label="文件路径"
+          rules={[{ required: true, whitespace: true }]}
+        >
+          <Input />
+        </Form.Item>
+        <Form.Item name="targetPath" label="目标路径（移动时必填）">
+          <Input />
+        </Form.Item>
+        <Space>
+          <Form.Item
+            name="offset"
+            label="读取偏移（字节）"
+            rules={[{ pattern: /^\d+$/ }]}
+          >
+            <Input />
+          </Form.Item>
+          <Form.Item name="recursive" label="递归目录" valuePropName="checked">
+            <Switch />
+          </Form.Item>
+        </Space>
+        <Input.TextArea
+          aria-label="文件编辑内容"
+          rows={5}
+          value={contents}
+          onChange={(event) => setContents(event.target.value)}
+          placeholder="写入会完整覆盖文件；读取只显示当前 64 KiB 分块"
+        />
+        <Button type="primary" htmlType="submit" loading={action.busy}>
+          执行文件操作
+        </Button>
+      </Form>
+      <ActionStatus action={action} onOperation={onOperation} />
+      {previewNotice && (
+        <Alert type="warning" showIcon message={previewNotice} />
+      )}
+      {preview && (
+        <pre aria-label="文件结果" style={previewStyle}>
+          {preview}
+        </pre>
+      )}
+    </Space>
+  )}</>;
+}
+
+function PortPanel({
+  sandboxId,
+  active,
+  onOperation,
+  canExecute = true
+}: Props) {
+  const [port, setPort] = useState(8080);
+  const [leaseId, setLeaseId] = useState('');
+  const [path, setPath] = useState('/');
+  const action = useSandboxAction(sandboxId, active, canExecute);
+  const blocked = action.busy || !canExecute;
+  useEffect(() => {
+    const lease = action.result?.result?.payload.leaseId;
+    if (typeof lease === 'string') setLeaseId(lease);
+  }, [action.result]);
+  const submit = (request: Omit<SandboxPortActionRequest, 'idempotencyKey'>) =>
+    action.run(() =>
+      sandboxPortAction(sandboxId, { ...request, idempotencyKey: key() })
+    );
+  const payload = action.result?.result?.payload;
+  const body =
+    typeof payload?.bodyBase64 === 'string'
+      ? new TextDecoder().decode(decodeSandboxBytes(payload.bodyBase64))
+      : undefined;
+  return (
+    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <Alert
+        type="info"
+        showIcon
+        message="端口请求经服务端授权代理。响应按文本预览，不执行远端 HTML 或脚本。"
+      />
+      <Space>
+        <InputNumber
+          aria-label="沙箱端口"
+          min={1}
+          max={65535}
+          value={port}
+          onChange={(value) => setPort(value ?? 8080)}
+        />
+        <Button
+          disabled={blocked}
+          onClick={() =>
+            void submit({
+              action: 'EXPOSE',
+              port,
+              protocol: 'http',
+              ttlSeconds: '300'
+            })
+          }
+        >
+          暴露端口
+        </Button>
+      </Space>
+      <label htmlFor="sandbox-port-lease">端口租约 ID</label>
+      <Input
+        id="sandbox-port-lease"
+        value={leaseId}
+        disabled={blocked}
+        onChange={(event) => setLeaseId(event.target.value)}
+      />
+      <label htmlFor="sandbox-port-path">请求路径</label>
+      <Input
+        id="sandbox-port-path"
+        value={path}
+        disabled={blocked}
+        onChange={(event) => setPath(event.target.value)}
+        placeholder="/health"
+      />
+      <Space>
+        <Button
+          type="primary"
+          disabled={blocked || !leaseId || !path.startsWith('/')}
+          onClick={() =>
+            void submit({
+              action: 'REQUEST',
+              leaseId,
+              method: 'GET',
+              pathWithQuery: path,
+              maxResponseBytes: 65536
+            })
+          }
+        >
+          访问端口
+        </Button>
+        <Button
+          disabled={blocked || !leaseId}
+          onClick={() => void submit({ action: 'RESOLVE', leaseId })}
+        >
+          检查租约
+        </Button>
+        <Button
+          danger
+          disabled={blocked || !leaseId}
+          onClick={() => void submit({ action: 'REVOKE', leaseId })}
+        >
+          撤销租约
+        </Button>
+      </Space>
+      <ActionStatus action={action} onOperation={onOperation} />
+      {payload && (
+        <pre style={previewStyle}>
+          {body !== undefined
+            ? `HTTP ${payload.statusCode}\n${JSON.stringify(payload.headers, null, 2)}`
+            : JSON.stringify(payload, null, 2)}
+        </pre>
+      )}
+      {body !== undefined && (
+        <pre aria-label="端口响应" style={previewStyle}>
+          {body}
+        </pre>
+      )}
+    </Space>
+  );
+}

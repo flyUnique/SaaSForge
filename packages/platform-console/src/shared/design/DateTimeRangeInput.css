@@ -1,0 +1,28 @@
+.console-date-range {
+  width: min(364px, 100%);
+  min-width: 0;
+}
+.console-date-range .ant-picker {
+  width: 100%;
+}
+@media (max-width: 767px) {
+  .console-date-range {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    width: 100%;
+    gap: 8px;
+  }
+  .console-date-range__endpoint {
+    display: grid;
+    gap: 6px;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+  .console-date-range .ant-picker {
+    padding-inline: 7px;
+    min-width: 0;
+    min-height: 40px;
+  }
+  .console-date-range .ant-btn {
+    min-height: 36px;
+  }
+}

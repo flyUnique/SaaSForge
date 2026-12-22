@@ -1,0 +1,278 @@
+.metadata-installation {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.metadata-installation-actions,
+.metadata-installation-saved-dependency {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.metadata-installation-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.metadata-installation-heading > .console-page-header {
+  flex: 1 1 160px;
+}
+
+.metadata-installation-guidance.ant-typography {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+.metadata-installation-progress .ant-steps {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--installation-border, #e7e6e2);
+}
+
+.metadata-installation-workspace {
+  min-width: 0;
+  border: 1px solid var(--installation-border, #e7e6e2);
+  border-radius: 8px;
+  background: var(--installation-surface, #fff);
+  overflow: hidden;
+}
+
+.metadata-installation-workspace > .ant-tabs-nav {
+  margin-bottom: 0;
+  padding: 0 24px;
+}
+
+.metadata-installation-workspace > .ant-tabs-nav .ant-tabs-tab {
+  padding: 16px 0;
+}
+
+.metadata-installation-workspace .ant-tabs-tabpane > .ant-space-vertical {
+  padding: 20px 24px 24px;
+  overflow-wrap: anywhere;
+}
+
+.metadata-installation-workspace .ant-tabs-tabpane > .ant-card {
+  border: 0;
+  border-radius: 0;
+}
+
+.metadata-installation-workspace .ant-tabs-tabpane > .ant-alert {
+  margin: 20px 24px;
+}
+
+.metadata-installation-workspace .ant-tabs-tabpane > .ant-card > .ant-card-head {
+  min-height: 52px;
+  border-bottom: 0;
+  font-size: 16px;
+}
+
+.metadata-installation-workspace .ant-tabs-tabpane > .ant-card > .ant-card-body {
+  padding-top: 4px;
+}
+
+.metadata-installation-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.metadata-installation-intro.ant-typography {
+  margin-bottom: 0;
+}
+
+.metadata-installation-dependency-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: var(--installation-surface, #fff);
+  background: color-mix(in srgb, var(--installation-accent-bg, #fffbe6) 20%, var(--installation-surface, #fff));
+}
+
+.metadata-installation-dependency-summary > .anticon {
+  color: var(--installation-accent, #b8860b);
+  font-size: 18px;
+}
+
+.metadata-installation-dependency .ant-card-head {
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.metadata-installation-dependency .ant-card-head-title,
+.metadata-installation-card .ant-descriptions-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.metadata-installation-saved-dependency > .ant-typography,
+.metadata-installation-card .ant-descriptions-item-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.metadata-installation-actions {
+  flex-wrap: wrap;
+  padding-top: 16px;
+  border-top: 1px solid var(--installation-border, #e7e6e2);
+}
+
+.metadata-installation-details {
+  min-width: 0;
+  border: 1px solid var(--installation-border, #e7e6e2);
+  border-radius: 8px;
+  background: var(--installation-surface, #fff);
+}
+
+.metadata-installation-details > summary {
+  padding: 16px 20px;
+  cursor: pointer;
+  color: var(--installation-muted, #6b6b6b);
+  font-size: 13px;
+}
+
+.metadata-installation-details > summary:hover,
+.metadata-installation-details > summary:focus-visible {
+  color: var(--installation-accent, #b8860b);
+}
+
+.metadata-installation-details[open] > summary {
+  border-bottom: 1px solid var(--installation-border, #e7e6e2);
+}
+
+.metadata-installation-details-inset {
+  border-color: var(--installation-border, #e7e6e2);
+}
+
+.metadata-installation-details-inset > summary {
+  padding: 12px 16px;
+}
+
+.metadata-installation-detail-body {
+  padding: 16px 20px;
+  overflow-wrap: anywhere;
+}
+
+.metadata-installation-digest {
+  word-break: break-all;
+}
+
+.metadata-installation-task-step {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 0;
+  border-top: 1px solid var(--installation-border, #e7e6e2);
+}
+
+@media (max-width: 640px) {
+  .metadata-installation {
+    gap: 16px;
+  }
+
+  .metadata-installation-card .ant-card-body {
+    padding: 20px 16px;
+  }
+
+  .metadata-installation-review > .ant-card-head .ant-card-head-wrapper {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 0;
+    gap: 8px;
+  }
+
+  .metadata-installation-review > .ant-card-head .ant-card-extra {
+    margin-inline-start: 0;
+  }
+
+  .metadata-installation-review > .ant-card-head,
+  .metadata-installation-review > .ant-card-body,
+  .metadata-installation-workspace .ant-tabs-tabpane > .ant-space-vertical {
+    padding: 16px;
+  }
+
+  .metadata-installation-review > .ant-card-head {
+    padding-block: 0;
+  }
+
+  .metadata-installation-workspace > .ant-tabs-nav {
+    padding: 0 16px;
+  }
+
+  .metadata-installation-workspace .ant-tabs-tabpane > .ant-card > .ant-card-body,
+  .metadata-installation-workspace .ant-tabs-tabpane > .ant-card > .ant-card-head {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .metadata-installation-detail-body {
+    padding: 16px;
+  }
+}
+
+.metadata-application-panel {
+  border-top: 3px solid var(--installation-accent, #b8860b);
+}
+
+.metadata-application-panel summary {
+  cursor: pointer;
+  color: var(--installation-muted, #6b6b6b);
+  padding: 8px 0;
+}
+
+.metadata-application-item {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--installation-border, #e7e6e2);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.metadata-application-impact {
+  border-top: 1px solid var(--installation-border, #e7e6e2);
+  padding-top: 12px;
+}
+
+.metadata-application-impact dl {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 12px 0 0;
+}
+
+.metadata-application-impact-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
+}
+
+.metadata-application-impact-row dt,
+.metadata-application-impact-row dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.metadata-application-impact .ant-typography {
+  margin-bottom: 0;
+}
+
+@media (max-width: 480px) {
+  .metadata-application-impact-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}

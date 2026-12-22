@@ -1,0 +1,263 @@
+.responsive-table {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+  scroll-margin-block-start: 12px;
+}
+
+.responsive-table .responsive-table__shortcut {
+  position: absolute;
+  inset-inline-start: 8px;
+  z-index: 5;
+}
+
+.responsive-table__shortcut--pager { inset-block-start: 8px; }
+.responsive-table__shortcut--start { inset-block-end: 8px; }
+
+.responsive-table__shortcut:not(:focus) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+.responsive-table__view,
+.record-card > header,
+.record-card > footer,
+.record-card__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.responsive-table__view {
+  padding: 2px 12px;
+  font-size: 12px;
+  color: #515966;
+  border-bottom: 1px solid #e6e8eb;
+}
+
+.responsive-table__view .ant-btn {
+  margin-inline-start: auto;
+  min-height: 36px;
+  font-size: 13px;
+}
+
+.responsive-table--records .ant-table-tbody > tr.ant-table-row > td.ant-table-cell {
+  padding: 12px 12px 6px;
+  white-space: normal;
+}
+
+.record-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+
+.record-card :where(.ant-space, .ant-space-item, .ant-tag, .ant-typography, .ant-btn),
+.record-card__status {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.record-card :where(.ant-space-horizontal) {
+  flex-wrap: wrap;
+}
+
+.record-card > header {
+  align-items: flex-start;
+  gap: 4px 12px;
+}
+
+.record-card__title {
+  flex: 1 1 140px;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.record-card__title > .ant-btn {
+  padding-inline: 0;
+  text-align: left;
+}
+
+.record-card__status .ant-tag {
+  margin-inline-end: 0;
+}
+
+.record-card__fields {
+  display: grid;
+  gap: 4px;
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+
+.record-card__fields > div {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: minmax(64px, min(32%, 112px)) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.record-card__fields dt {
+  color: #515966;
+  font-weight: 400;
+}
+
+.record-card__fields dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-card > footer {
+  margin-block-start: 4px;
+}
+
+.record-card__actions {
+  margin-inline-start: auto;
+  min-width: 0;
+  justify-content: flex-end;
+}
+
+.record-card__actions .ant-space-horizontal {
+  justify-content: flex-end;
+}
+
+.record-card .ant-btn {
+  height: auto;
+  min-height: 36px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.record-card .record-card__more {
+  padding-inline: 2px;
+  color: #515966;
+  font-size: 13px;
+}
+
+.record-card :is(.ant-btn-link, .ant-btn-text) {
+  padding-inline: 4px;
+}
+
+@media (max-width: 767px) {
+  .record-card .ant-btn,
+  .responsive-table__view .ant-btn {
+    min-height: 44px;
+  }
+}
+
+.responsive-table--fit .ant-table-cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.responsive-table--fit .ant-table-cell :where(.ant-space, .ant-space-item, .ant-typography, .ant-tag) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+}
+.responsive-table--fit .ant-table-cell .ant-btn-link {
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  padding-inline: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.responsive-table--fit .ant-table-cell .ant-space-horizontal {
+  flex-wrap: wrap;
+}
+.table-field-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+.table-field-group__secondary {
+  font-size: 12px;
+  color: #515966;
+}
+.table-field-group__secondary > span:first-child {
+  margin-inline-end: 3px;
+}
+
+@media (max-width: 767px) {
+  .responsive-table .ant-table-wrapper .ant-table-pagination {
+    justify-content: center;
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+
+  .responsive-table .ant-table-pagination .ant-pagination-total-text {
+    margin-inline-end: 0;
+    flex-basis: 100%;
+    text-align: center;
+    color: #515966;
+    font-size: 13px;
+  }
+
+  .responsive-table .ant-pagination.ant-pagination-mini > :is(
+    .ant-pagination-item, .ant-pagination-prev, .ant-pagination-next, .ant-pagination-jump-prev, .ant-pagination-jump-next
+  ) {
+    height: 44px;
+    flex: 1 1 28px;
+    min-width: 28px;
+    max-width: 44px;
+    margin-inline: 0;
+    line-height: 42px;
+  }
+
+  /* Keep page size and direct entry accessible when the page strip fills the row. */
+  .responsive-table .ant-table-pagination .ant-pagination-options {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin: 6px 0 0;
+  }
+
+  .responsive-table .ant-table-pagination .ant-pagination-options .ant-select {
+    height: 40px;
+    margin-inline: 0;
+  }
+
+  .responsive-table .ant-table-pagination .ant-pagination-options-quick-jumper {
+    height: auto;
+  }
+
+  .responsive-table .ant-table-pagination .ant-pagination-options-quick-jumper input {
+    height: 40px;
+    min-width: 52px;
+    font-size: 16px;
+  }
+}
+
+.responsive-table--records .ant-table-tbody > tr.ant-table-row > td.ant-table-selection-column,
+.responsive-table--records .ant-table .ant-table-thead > tr > th.ant-table-cell.ant-table-selection-column {
+  padding: 0;
+}
+
+.responsive-table--records .ant-table-selection-column .ant-table-selection {
+  display: flex;
+  width: 100%;
+}
+
+.responsive-table--records .ant-table-selection-column :is(.ant-checkbox-wrapper, .ant-radio-wrapper) {
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+}
+
+@media (max-width: 767px) {
+  .record-card__actions a[href] {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}

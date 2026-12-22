@@ -1,0 +1,98 @@
+.organization-management {
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 24px;
+  min-width: 0;
+}
+
+.organization-management__organization {
+  min-width: 0;
+  padding-inline-end: 16px;
+  border-inline-end: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+}
+
+.organization-management__organization-header {
+  min-height: 32px;
+  margin-block-end: 8px;
+}
+
+.organization-management__organization-header .organization-management__organization-title {
+  margin: 0;
+  font-size: 14px;
+}
+
+.organization-management__tree {
+  overflow: auto;
+  max-height: min(55dvh, 520px);
+}
+
+.organization-management__tree .ant-tree-node-content-wrapper {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.organization-management__employees {
+  min-width: 0;
+}
+
+.organization-management__employee-header {
+  margin-bottom: 12px;
+}
+
+.organization-management__employee-header .organization-management__employee-title {
+  margin: 0;
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .organization-management {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .organization-management__scope {
+    padding-block-end: 12px;
+    border-block-end: 1px solid var(--ant-color-border-secondary, #f0f0f0);
+  }
+
+  .organization-management__scope .ant-select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .organization-management__scope .ant-select,
+  .organization-management__scope .ant-btn,
+  .organization-management__employee-header .ant-btn,
+  .organization-management__employee-card .ant-btn {
+    height: 44px;
+  }
+
+  .organization-management__scope .ant-btn {
+    min-width: 44px;
+  }
+
+  .organization-management__employee-cards .ant-list-item {
+    padding: 0;
+    margin-bottom: 8px;
+  }
+
+  .organization-management__employee-card {
+    width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .organization-management__employee-card .ant-tag {
+    white-space: normal;
+  }
+
+  .organization-management__employee-name {
+    min-width: 0;
+  }
+
+  .organization-management__pagination {
+    flex-wrap: wrap;
+  }
+}

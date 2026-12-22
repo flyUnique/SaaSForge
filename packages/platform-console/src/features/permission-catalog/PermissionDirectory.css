@@ -1,0 +1,31 @@
+.permission-directory {
+  min-width: 0;
+}
+.permission-directory .directory-search {
+  margin-block-end: 12px;
+}
+.permission-directory .ant-table-cell {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.permission-directory .ant-table-cell > .ant-btn-text {
+  margin-inline-end: 4px;
+}
+.permission-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+  min-width: 0;
+  gap: 4px;
+  line-height: 1.5;
+}
+.permission-summary > span {
+  font-size: 13px;
+  color: #515966;
+}
+@media (max-width: 767px) {
+  .permission-directory .ant-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

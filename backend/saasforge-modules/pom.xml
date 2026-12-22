@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.saasforge</groupId>
+        <artifactId>saasforge-backend</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>saasforge-modules</artifactId>
+    <packaging>pom</packaging>
+
+    <name>saasforge-modules</name>
+
+    <modules>
+        <module>metadata</module>
+        <module>cache</module>
+        <module>iam</module>
+        <module>data-retention</module>
+        <module>file</module>
+        <module>file-parsing</module>
+        <module>notification</module>
+        <module>verification</module>
+        <module>todo</module>
+        <module>async-task</module>
+        <module>managed-function</module>
+        <module>sandbox</module>
+        <module>messaging</module>
+        <module>credential</module>
+        <module>http-client</module>
+        <module>scheduled-task</module>
+        <module>auth-session</module>
+        <module>apollo-config</module>
+        <module>external-automation</module>
+        <module>expression</module>
+        <module>workflow</module>
+        <module>document</module>
+        <module>pdf</module>
+        <module>ocr</module>
+        <module>ai</module>
+        <module>agent</module>
+        <module>im</module>
+        <module>data-exchange</module>
+        <module>audit</module>
+        <module>usage</module>
+        <module>payment</module>
+        <module>esign</module>
+        <module>contract</module>
+        <module>bi</module>
+        <module>reporting</module>
+        <module>ledger</module>
+        <module>share-link</module>
+    </modules>
+</project>

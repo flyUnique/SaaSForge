@@ -1,0 +1,8 @@
+saasforge:
+  scheduled-task:
+    bootstrap-enabled: false
+  sandbox:
+    maintenance:
+      enabled: false
+  external-automation:
+    enabled: false

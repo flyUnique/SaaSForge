@@ -1,0 +1,54 @@
+.json-entry-list--stacked,
+.json-entry-list--stacked > .ant-space-item {
+  min-width: 0;
+}
+
+.json-entry-list--stacked .ant-form-item-row {
+  flex-direction: column;
+}
+
+.json-entry-list--stacked .ant-form-item-label {
+  flex: none;
+  padding: 0 0 6px;
+  text-align: left;
+}
+
+.json-entry-list--stacked .ant-form-item-label > label {
+  height: auto;
+  color: var(--ant-color-text-secondary, #667085);
+  font-size: 12px;
+}
+
+.json-entry-list--stacked .ant-form-item-label > label::after {
+  display: none;
+}
+
+.json-entry-list--stacked .ant-col,
+.json-entry-list--stacked .ant-form-item-control {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.json-entry-list--stacked .ant-select {
+  width: 100%;
+}
+
+.json-entry-list__card {
+  padding: 12px;
+  border: 1px solid var(--ant-color-border-secondary, #e8ecf2);
+  border-radius: 8px;
+  background: var(--ant-color-fill-quaternary, #fafbfd);
+}
+
+.json-entry-list__remove {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.json-entry-list__add.ant-btn {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--ant-control-height, 32px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -1,0 +1,57 @@
+.agent-conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  min-width: 0;
+}
+
+.agent-conversation > * {
+  flex: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agent-conversation > .console-skip-link {
+  right: 12px;
+  left: auto;
+}
+
+.agent-conversation > .ant-btn {
+  align-self: flex-start;
+}
+
+.agent-conversation > .agent-conversation-history {
+  flex: 1 1 auto;
+  min-height: min(11rem, 22dvh);
+  overflow: auto;
+  overflow-anchor: none;
+  padding: 4px;
+}
+
+.agent-conversation-history:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.agent-conversation-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.agent-conversation-caption label {
+  flex: none;
+}
+
+@media (max-width: 480px), (max-height: 640px) {
+  .ant-drawer .ant-drawer-body.agent-conversation-body {
+    padding: 12px;
+  }
+}
+
+@media (max-height: 640px) {
+  .agent-conversation {
+    gap: 8px;
+  }
+}

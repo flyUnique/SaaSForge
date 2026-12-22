@@ -1,0 +1,27 @@
+import { Button, Empty, List, Space, Typography } from 'antd';
+import { useCallback, useState } from 'react';
+import type { FileParseRequestRecord } from '../../../entities/file-parsing/types';
+import { listFileParseProfiles, listFileParseRequests } from '../../../shared/api/fileParsingApi';
+import { QueryFeedback } from './GoldenFeedback';
+import { useGoldenQuery } from './useGoldenQuery';
+
+export function GoldenProductionPicker({ onChange, onForbidden, disabled }: { onChange: (request: FileParseRequestRecord | null) => void; onForbidden?: () => void; disabled?: boolean }) {
+  const profiles = useGoldenQuery('production-profiles', listFileParseProfiles, onForbidden);
+  const [profile, setProfile] = useState<string>();
+  return <Space direction="vertical" style={{ width: '100%' }}>
+    <Typography.Text>选择真实生产来源（只读）</Typography.Text>
+    <QueryFeedback query={profiles} />
+    <List dataSource={profiles.data ?? []} renderItem={item => <List.Item key={item.profileId}><Button disabled={disabled} onClick={() => { onChange(null); setProfile(item.profileCode); }}>选择 Profile {item.displayName} ({item.profileCode})</Button></List.Item>} />
+    {profile && <RequestPage key={profile} profile={profile} onChange={onChange} onForbidden={onForbidden} disabled={disabled} />}
+  </Space>;
+}
+function RequestPage({ profile, onChange, onForbidden, disabled }: { profile: string; onChange: (request: FileParseRequestRecord | null) => void; onForbidden?: () => void; disabled?: boolean }) {
+  const [pageNo, setPageNo] = useState(1);
+  const load = useCallback((signal: AbortSignal) => listFileParseRequests({ profileCode: profile, pageNo, pageSize: 20 }, signal), [profile, pageNo]);
+  const query = useGoldenQuery(`${profile}:${pageNo}`, load, onForbidden);
+  return <>
+    <QueryFeedback query={query} />
+    {query.data && <List locale={{ emptyText: <Empty description="当前页没有可见生产请求" /> }} dataSource={query.data.items} renderItem={item => <List.Item key={item.requestId}><Space wrap><Button disabled={disabled} onClick={() => onChange(item)}>选择请求 {item.requestId}</Button><Typography.Text>{item.status} · {item.createdAt} · {item.inputItemCount} 个输入 · {item.groupCount} 个分组</Typography.Text></Space></List.Item>} />}
+    <Space><Button disabled={disabled || pageNo === 1 || query.loading} onClick={() => { onChange(null); setPageNo(pageNo - 1); }}>上一页生产请求</Button><Typography.Text>第 {pageNo} 页</Typography.Text><Button disabled={disabled || !query.data?.hasNext || query.loading} onClick={() => { onChange(null); setPageNo(pageNo + 1); }}>下一页生产请求</Button></Space>
+  </>;
+}

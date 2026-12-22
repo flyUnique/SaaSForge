@@ -1,0 +1,27 @@
+.report-sheet-host {
+  height: 100%;
+  min-height: 360px;
+  position: relative;
+}
+
+.report-sheet-entry {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-start: 4px;
+  z-index: 10;
+  display: flex;
+  gap: 4px 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: calc(100% - 8px);
+  padding: 6px 10px;
+  background: #fff;
+  font-size: 12px;
+  color: #515966;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+}
+
+.report-sheet-entry:not(:focus-within) {
+  clip-path: inset(50%);
+  pointer-events: none;
+}

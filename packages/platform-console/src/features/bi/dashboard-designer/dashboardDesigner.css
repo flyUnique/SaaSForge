@@ -1,0 +1,192 @@
+.bi-dashboard-designer-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  width: 100%;
+}
+
+.bi-dashboard-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bi-dashboard-basics-card {
+  min-width: 0;
+}
+
+.bi-dashboard-basics-card .ant-card-body,
+.bi-dashboard-renderer-card .ant-card-body {
+  container-type: inline-size;
+  padding-bottom: 8px;
+}
+
+.bi-dashboard-basics-form,
+.bi-dashboard-renderer-form {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) minmax(260px, 2fr);
+  gap: 8px 16px;
+}
+
+.bi-dashboard-basics-form .ant-form-item,
+.bi-dashboard-renderer-form .ant-form-item,
+.bi-dashboard-widget-form .ant-form-item {
+  margin-bottom: 12px;
+}
+
+.bi-dashboard-renderer-form .ant-select {
+  width: 100%;
+}
+
+.bi-dashboard-layout-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 300px);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+
+.bi-dashboard-sidebar,
+.bi-dashboard-workspace,
+.bi-dashboard-canvas-card,
+.bi-dashboard-filter-card {
+  min-width: 0;
+}
+
+.bi-dashboard-sidebar {
+  position: sticky;
+  top: 0;
+}
+
+.bi-dashboard-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bi-dashboard-canvas-card .ant-card-body {
+  overflow-x: auto;
+  padding: 16px;
+}
+
+.bi-dashboard-widget-form .ant-select {
+  width: 100%;
+}
+
+.bi-dashboard-widget-size-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.bi-dashboard-widget-size-row .ant-input-number {
+  width: 100%;
+}
+
+.bi-dashboard-grid-shell {
+  overflow-x: auto;
+  min-height: 420px;
+  min-width: 0;
+  width: 100%;
+}
+
+.bi-dashboard-grid-shell .react-grid-layout {
+  min-height: 420px;
+}
+
+.bi-dashboard-widget {
+  border: 1px solid #d9d9d9;
+  background: #ffffff;
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgb(15 23 42 / 5%);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.bi-dashboard-widget.is-selected {
+  border-color: #c48a00;
+  box-shadow: 0 0 0 2px rgb(196 138 0 / 16%);
+}
+
+.bi-widget-handle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: move;
+  background: #f5f5f5;
+  padding: 6px 8px;
+  font-weight: 600;
+}
+
+.bi-widget-title,
+.bi-widget-chart-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bi-widget-size {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  background: #fff7e6;
+  color: #805000;
+  font-size: 12px;
+  padding: 1px 8px;
+}
+
+.bi-widget-body {
+  padding: 8px;
+  color: #6b7280;
+}
+
+.bi-dashboard-filter-card .ant-empty {
+  margin-block: 8px;
+}
+
+.bi-dashboard-preview-card .ant-typography {
+  margin: 0;
+}
+
+.bi-dashboard-preview-note {
+  margin-bottom: 12px;
+}
+
+.bi-dashboard-action-bar {
+  justify-content: flex-end;
+}
+
+@media (max-width: 1080px) {
+  .bi-dashboard-layout-main {
+    grid-template-columns: 1fr;
+  }
+
+  .bi-dashboard-sidebar {
+    position: static;
+  }
+}
+
+/* The same forms appear in a dialog and in the full designer with a collapsible sidebar. */
+@container (max-width: 651px) {
+  .bi-dashboard-basics-form,
+  .bi-dashboard-renderer-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bi-dashboard-basics-form .ant-form-item:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 375px) {
+  .bi-dashboard-basics-form,
+  .bi-dashboard-renderer-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bi-dashboard-widget { transition: none; }
+}

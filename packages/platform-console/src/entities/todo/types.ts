@@ -1,0 +1,20 @@
+export type TodoStatus = 'OPEN' | 'DONE' | 'CANCELLED';
+export type TodoItem = {
+  id: string;
+  title: string;
+  summary?: string;
+  status: TodoStatus;
+  priority: 'LOW' | 'NORMAL' | 'HIGH';
+  assigneeType: 'USER' | 'ROLE' | 'ORG' | 'CUSTOMER';
+  assigneeId?: string;
+  assigneeCode?: string;
+  bizType: string;
+  bizId: string;
+  readAt?: string;
+  openedAt: string;
+  closedAt?: string;
+  closeReason?: 'MANUAL' | 'AUTO_BIZ';
+  closedByType?: 'SYS_USER' | 'CUSTOMER' | 'SYSTEM';
+  closedById?: string;
+  closedExecutionReference?: string;
+};

@@ -1,0 +1,19 @@
+.directory-search {
+  width: 100%;
+}
+.directory-search > .ant-space-item:first-child {
+  flex: 0 1 300px;
+  min-width: 0;
+  max-width: 100%;
+}
+@media (max-width: 767px) {
+  .directory-card > .ant-card-body {
+    padding: 12px;
+  }
+  .directory-search > .ant-space-item:first-child {
+    flex: 1 1 176px;
+  }
+  .directory-search :is(.ant-input-affix-wrapper, .ant-btn) {
+    min-height: 44px;
+  }
+}

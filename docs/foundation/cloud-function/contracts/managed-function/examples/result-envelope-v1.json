@@ -1,0 +1,11 @@
+{
+  "schemaVersion": "v1",
+  "functionCode": "demo.echo",
+  "invocationCode": "inv-00000000000001",
+  "executionStatus": "COMPLETED",
+  "runtimeRequestId": "runtime-0001",
+  "output": {
+    "message": "hello"
+  },
+  "error": null
+}

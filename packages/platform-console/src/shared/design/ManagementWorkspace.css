@@ -1,0 +1,22 @@
+.management-workspace { width: 100%; min-width: 0; }
+.management-workspace__header { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-bottom: 16px; }
+.management-workspace > .console-page-header { margin-bottom: 20px; }
+.management-workspace__compact-heading { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 12px; margin-bottom: 12px; }
+.management-workspace__layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 24px; }
+.management-workspace__navigation { min-width: 0; }
+.management-workspace__navigation .ant-menu { background: transparent; border-inline-end: 0; }
+.management-workspace__content { min-width: 0; }
+.management-workspace__content .ant-tabs-content-holder, .management-workspace__content .ant-tabs-tabpane { min-width: 0; }
+.management-workspace__content pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.management-workspace__footer { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 16px; padding: 12px 16px; border: 1px solid #f0f0f0; border-radius: 6px; background: #fff; box-shadow: 0 -2px 8px #00000004; }
+.management-workspace__layout + .management-workspace__footer { margin-left: 184px; }
+@media (max-width: 767px) {
+  .management-workspace__layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .management-workspace__header .ant-btn, .management-workspace__footer .ant-btn { min-height: 44px; }
+  .management-workspace__compact-heading > .ant-btn { min-width: 44px; min-height: 44px; }
+  .management-workspace__compact-heading .console-page-header__main { gap: 8px; }
+  .management-workspace__navigation .ant-menu-horizontal { max-width: 100%; }
+  .management-workspace__footer { padding: 12px; gap: 8px; }
+  .management-workspace__layout + .management-workspace__footer { margin-left: 0; }
+}
+@media (max-width: 600px) { .management-workspace__header { align-items: flex-start; gap: 12px; } }

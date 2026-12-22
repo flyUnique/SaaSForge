@@ -1,0 +1,5 @@
+io.saasforge.im.autoconfigure.ImFoundationAutoConfiguration
+io.saasforge.im.autoconfigure.ImPersistenceAutoConfiguration
+io.saasforge.im.autoconfigure.ImApplicationAutoConfiguration
+io.saasforge.im.autoconfigure.ImDispatchAutoConfiguration
+io.saasforge.im.autoconfigure.ImDeliveryAutoConfiguration

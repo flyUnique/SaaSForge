@@ -1,0 +1,11 @@
+.workflow-node-test-panel, .workflow-node-test-result { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.workflow-node-test-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.workflow-node-test-input, .workflow-node-test-mode { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.workflow-node-test-mode select:focus-visible { outline: 2px solid #1677ff; outline-offset: 2px; }
+.workflow-node-test-input textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.workflow-node-test-result { border-top: 1px solid #e2e8f0; padding-top: 12px; }
+.workflow-node-test-result-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.workflow-node-test-result-grid > div { min-width: 0; }
+.workflow-node-test-panel pre { max-height: 260px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; padding: 10px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; }
+.workflow-node-test-panel summary { cursor: pointer; }
+@media (max-width: 760px) { .workflow-node-test-result-grid { grid-template-columns: minmax(0, 1fr); } }

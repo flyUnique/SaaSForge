@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saasforge.local/sandbox/contracts/v1/operation-result.schema.json",
+  "title": "Sandbox Function v1 Operation Result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "operationId",
+    "requestId",
+    "status"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "sandbox-function-v1"
+    },
+    "operationId": {
+      "$ref": "#/$defs/decimalId"
+    },
+    "requestId": {
+      "$ref": "#/$defs/stableCode"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "ACCEPTED",
+        "SUCCEEDED",
+        "FAILED",
+        "UNKNOWN"
+      ]
+    },
+    "receipt": {
+      "type": "object"
+    },
+    "result": {
+      "type": ["object", "array"],
+      "items": { "type": "object" }
+    },
+    "error": {
+      "$ref": "provider-error.schema.json"
+    },
+    "sessionUpdate": {
+      "$ref": "#/$defs/sessionUpdate"
+    },
+    "sessionUpdateDigest": {
+      "$ref": "#/$defs/sha256Digest"
+    }
+  },
+  "$defs": {
+    "decimalId": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "stableCode": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "sessionUpdate": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["action"],
+          "properties": {
+            "action": {
+              "enum": ["UNCHANGED", "CLEAR"]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["action", "format", "canonicalPayloadBase64", "digest"],
+          "properties": {
+            "action": {
+              "const": "REPLACE"
+            },
+            "format": {
+              "$ref": "#/$defs/stableCode"
+            },
+            "canonicalPayloadBase64": {
+              "type": "string",
+              "contentEncoding": "base64",
+              "minLength": 4,
+              "maxLength": 1048576
+            },
+            "digest": {
+              "$ref": "#/$defs/sha256Digest"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

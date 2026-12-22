@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saasforge.example.invalid/contracts/ai-chat-completion/input-v1.schema.json",
+  "title": "SaaSForge AI Chat Completion Input v1",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["model", "messages"],
+  "properties": {
+    "modelProfileCode": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "temperature": {
+      "type": "number",
+      "minimum": 0
+    },
+    "maxTokens": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "timeoutMillis": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "messages": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["role", "content"],
+        "additionalProperties": true,
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": ["system", "user", "assistant"]
+          },
+          "content": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "not": {
+    "anyOf": [
+      { "required": ["apiKey"] },
+      { "required": ["baseUrl"] },
+      { "required": ["tenantId"] },
+      { "required": ["userId"] }
+    ]
+  }
+}

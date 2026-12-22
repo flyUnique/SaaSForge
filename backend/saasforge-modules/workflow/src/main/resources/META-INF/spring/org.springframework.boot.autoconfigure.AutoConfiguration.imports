@@ -1,0 +1,3 @@
+io.saasforge.workflow.autoconfigure.WorkflowContentCacheAutoConfiguration
+io.saasforge.workflow.autoconfigure.WorkflowPersistenceAutoConfiguration
+io.saasforge.workflow.autoconfigure.WorkflowRuntimeAutoConfiguration

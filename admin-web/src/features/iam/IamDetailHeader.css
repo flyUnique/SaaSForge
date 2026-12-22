@@ -1,0 +1,28 @@
+.iam-detail-header,
+.iam-detail-header__heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.iam-detail-header {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+
+.iam-detail-header__heading .ant-typography {
+  margin: 0;
+}
+
+.iam-detail-header .ant-tag {
+  white-space: normal;
+}
+
+@media (max-width: 767px) {
+  .iam-detail-header .ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}

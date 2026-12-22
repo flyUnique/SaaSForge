@@ -1,0 +1,44 @@
+FROM python:3.12-slim-bookworm
+
+ENV PYTHONUNBUFFERED=1 \
+    PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    DEBIAN_FRONTEND=noninteractive \
+    PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/ \
+    PIP_TRUSTED_HOST=mirrors.aliyun.com \
+    PLAYWRIGHT_DOWNLOAD_HOST=https://npmmirror.com/mirrors/playwright
+
+WORKDIR /app
+
+# Debian apt 使用阿里云镜像，加速系统依赖安装。
+RUN set -eux; \
+    if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+        sed -i \
+            -e 's|http://deb.debian.org/debian|https://mirrors.aliyun.com/debian|g' \
+            -e 's|https://deb.debian.org/debian|https://mirrors.aliyun.com/debian|g' \
+            -e 's|http://security.debian.org/debian-security|https://mirrors.aliyun.com/debian-security|g' \
+            -e 's|https://security.debian.org/debian-security|https://mirrors.aliyun.com/debian-security|g' \
+            /etc/apt/sources.list.d/debian.sources; \
+    fi; \
+    if [ -f /etc/apt/sources.list ]; then \
+        sed -i \
+            -e 's|deb.debian.org|mirrors.aliyun.com|g' \
+            -e 's|security.debian.org|mirrors.aliyun.com|g' \
+            /etc/apt/sources.list; \
+    fi
+
+# 用占位包把 pyproject 运行时依赖装进基础镜像；业务源码不在此层。
+COPY pyproject.toml ./
+RUN mkdir -p src/saasforge_external_automation \
+    && printf '%s\n' '"""Base image dependency placeholder."""' \
+        > src/saasforge_external_automation/__init__.py \
+    && pip install --no-cache-dir . \
+    && apt-get update \
+    && playwright install-deps chromium \
+    && playwright install chromium \
+    && rm -rf /var/lib/apt/lists/* /app/src /app/pyproject.toml /tmp/* /root/.cache/pip \
+    && chmod -R 755 /ms-playwright \
+    && useradd --create-home --shell /usr/sbin/nologin appuser \
+    && chown -R appuser:appuser /ms-playwright
+
+# 保持 root，便于应用镜像层安装代码后再切到 appuser。
+WORKDIR /app

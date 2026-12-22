@@ -1,0 +1,16 @@
+[
+  {
+    "rendererKey": "operation_summary",
+    "contractVersion": "v1",
+    "requiredSlots": [],
+    "optionalSlots": [],
+    "capabilities": ["SCREEN"]
+  },
+  {
+    "rendererKey": "operation_summary",
+    "contractVersion": "v2",
+    "requiredSlots": [],
+    "optionalSlots": [],
+    "capabilities": ["SCREEN", "PRINT"]
+  }
+]

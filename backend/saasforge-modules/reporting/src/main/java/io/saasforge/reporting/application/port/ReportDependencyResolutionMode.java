@@ -1,0 +1,21 @@
+package io.saasforge.reporting.application.port;
+
+public enum ReportDependencyResolutionMode {
+    INSPECT,
+    LOCK_FOR_PUBLICATION,
+    INSPECT_PINNED,
+    LOCK_PINNED_FOR_PUBLICATION,
+    INSPECT_CONTENT,
+    LOCK_CONTENT_FOR_PUBLICATION,
+    INSPECT_PINNED_CONTENT,
+    LOCK_PINNED_CONTENT_FOR_PUBLICATION;
+
+    public ReportDependencyResolutionMode contentOnly() {
+        return switch (this) {
+            case INSPECT, INSPECT_CONTENT -> INSPECT_CONTENT;
+            case LOCK_FOR_PUBLICATION, LOCK_CONTENT_FOR_PUBLICATION -> LOCK_CONTENT_FOR_PUBLICATION;
+            case INSPECT_PINNED, INSPECT_PINNED_CONTENT -> INSPECT_PINNED_CONTENT;
+            case LOCK_PINNED_FOR_PUBLICATION, LOCK_PINNED_CONTENT_FOR_PUBLICATION -> LOCK_PINNED_CONTENT_FOR_PUBLICATION;
+        };
+    }
+}

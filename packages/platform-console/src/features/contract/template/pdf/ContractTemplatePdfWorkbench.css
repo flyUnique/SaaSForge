@@ -1,0 +1,235 @@
+.contract-template-pdf-workbench {
+  display: grid;
+  container: contract-pdf / inline-size;
+  grid-template-columns: minmax(0, 180px) minmax(0, 1fr) minmax(0, 320px);
+  align-content: start;
+  gap: 12px;
+  min-height: 640px;
+}
+
+.contract-template-pdf-workbench__pane {
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  padding: 12px;
+}
+
+.contract-template-pdf-workbench__toolbar {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.contract-template-pdf-workbench__status {
+  inline-size: 8.5em;
+  font-weight: 600;
+}
+
+.contract-template-pdf-workbench__status:is([data-state="stale"], [data-state="expired"]) {
+  color: #755305;
+}
+
+.contract-template-pdf-workbench__status[data-state="failed"] {
+  color: #ad241a;
+}
+
+.contract-template-pdf-workbench__canvas {
+  min-width: 0;
+  max-height: max(320px, 68dvh);
+  overscroll-behavior-inline: contain;
+  padding: 16px;
+  background: #f8fafc;
+}
+
+.contract-template-pdf-workbench__thumbnail {
+  width: 100%;
+  margin-bottom: 8px;
+  text-align: left;
+}
+
+.contract-template-pdf-workbench__field-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.contract-template-pdf-workbench__number-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.contract-template-pdf-workbench__property-card .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.contract-template-pdf-workbench__form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.contract-template-pdf-workbench__form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.contract-template-pdf-workbench__form-field--full {
+  grid-column: 1 / -1;
+}
+
+.contract-template-pdf-workbench__number-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.contract-template-pdf-workbench__number-field--full {
+  grid-column: 1 / -1;
+}
+
+.contract-template-pdf-workbench__number-field .ant-input-number {
+  width: 100%;
+}
+
+.contract-template-pdf-workbench__form-field .ant-select,
+.contract-template-pdf-workbench__form-field .ant-input,
+.contract-template-pdf-workbench__form-field .ant-input-number,
+.contract-template-pdf-workbench__number-field .ant-select {
+  width: 100%;
+}
+
+.contract-template-pdf-workbench__hint {
+  margin-bottom: 0;
+}
+
+.contract-template-pdf-workbench__match-status {
+  display: flex;
+  align-items: end;
+  min-height: 54px;
+  color: #475569;
+}
+
+.contract-template-pdf-workbench__resolved-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 6px;
+  background: #ecfdf5;
+  color: #0f766e;
+}
+
+.contract-template-pdf-workbench__offset-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+@container contract-pdf (max-width: 883px) {
+  .contract-template-pdf-workbench__pane {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+}
+
+@container contract-pdf (max-width: 258px) {
+  .contract-template-pdf-workbench__status,
+  .contract-template-pdf-workbench__toolbar > .ant-btn:first-of-type {
+    width: 100%;
+  }
+}
+
+.contract-template-pdf-workbench__keys.ant-typography {
+  margin: 12px 0 0;
+  font-size: 12px;
+}
+
+.contract-pdf-page {
+  position: relative;
+  margin-inline: auto;
+}
+
+.contract-pdf-page > canvas:not([hidden]) {
+  display: block;
+}
+
+.contract-pdf-field.ant-btn {
+  position: absolute;
+  display: block;
+  min-width: 0;
+  padding: 0;
+  border: 2px solid;
+  border-radius: 2px;
+  user-select: none;
+  transition: none;
+}
+
+.contract-pdf-field.ant-btn[aria-pressed="true"] {
+  z-index: 1;
+  box-shadow: 0 0 0 1px #fff, 0 0 0 3px #3d4652;
+}
+
+.contract-pdf-field.ant-btn:focus-visible {
+  z-index: 2;
+  outline: 3px solid #0058b5;
+  outline-offset: 4px;
+}
+
+.contract-pdf-field__name {
+  display: block;
+  overflow: hidden;
+  padding-inline: 2px;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 600;
+  color: #202c3d;
+  text-overflow: ellipsis;
+  background: rgba(255, 255, 255, .92);
+}
+
+.contract-pdf-field__handle {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+}
+
+.contract-pdf-field__handle::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  background: white;
+  border: 1px solid #334155;
+}
+
+.contract-pdf-field__handle--top-left { left: -10px; top: -10px; cursor: nwse-resize; }
+.contract-pdf-field__handle--top-right { right: -10px; top: -10px; cursor: nesw-resize; }
+.contract-pdf-field__handle--bottom-left { left: -10px; bottom: -10px; cursor: nesw-resize; }
+.contract-pdf-field__handle--bottom-right { right: -10px; bottom: -10px; cursor: nwse-resize; }
+
+.contract-template-pdf-workbench__title.ant-typography {
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+
+.contract-template-pdf-workbench__toolbar .ant-btn[aria-pressed="true"] {
+  color: #755305;
+  border-color: #987323;
+}
+
+@media (max-width: 767px) {
+  .contract-template-pdf-workbench__toolbar .ant-btn,
+  .contract-template-pdf-workbench__pane > .ant-btn { min-height: 44px; }
+}

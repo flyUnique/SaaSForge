@@ -1,0 +1,2 @@
+io.saasforge.asynctask.autoconfigure.AsyncTaskPersistenceAutoConfiguration
+io.saasforge.asynctask.autoconfigure.AsyncTaskRuntimeAutoConfiguration

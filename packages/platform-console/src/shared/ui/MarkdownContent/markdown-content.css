@@ -1,0 +1,28 @@
+.markdown-content { min-width: 0; max-width: 100%; overflow-wrap: anywhere; line-height: 1.8; }
+.markdown-content > :first-child { margin-top: 0; }
+.markdown-content > :last-child { margin-bottom: 0; }
+.markdown-content p { margin: 0 0 .7em; white-space: pre-wrap; }
+.markdown-content h1, .markdown-content h2, .markdown-content h3, .markdown-content h4, .markdown-content h5, .markdown-content h6 { margin: 1em 0 .45em; line-height: 1.5; font-weight: 600; color: inherit; }
+.markdown-content h1 { font-size: 1.4em; }
+.markdown-content h2 { font-size: 1.25em; }
+.markdown-content h3 { font-size: 1.12em; }
+.markdown-content h4, .markdown-content h5, .markdown-content h6 { font-size: 1em; }
+.markdown-content ul, .markdown-content ol { margin: .5em 0 .8em; padding-left: 1.65em; }
+.markdown-content li + li { margin-top: .25em; }
+.markdown-content li > p { margin-bottom: .3em; }
+.markdown-content .contains-task-list { padding-left: .3em; list-style: none; }
+.markdown-content .task-list-item input { margin-right: .5em; }
+.markdown-content blockquote { margin: .7em 0; padding: .2em .9em; border-left: 3px solid #c4b48c; color: #687180; background: #fff6; }
+.markdown-content blockquote p:last-child { margin-bottom: 0; }
+.markdown-content code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; padding: .12em .35em; border-radius: 4px; background: #24324a0a; }
+.markdown-content pre { max-width: 100%; margin: .8em 0; padding: 14px 16px; overflow-x: auto; white-space: pre; border: 1px solid #dfe3e9; border-radius: 8px; background: #eef1f5; line-height: 1.65; }
+.markdown-content pre code { padding: 0; border: 0; background: transparent; overflow-wrap: normal; word-break: normal; white-space: pre; }
+.markdown-content a { color: #746020; text-decoration: underline; text-underline-offset: 3px; }
+.markdown-content hr { margin: 1em 0; border: 0; border-top: 1px solid #dfe3e9; }
+.markdown-content .markdown-table { max-width: 100%; overflow-x: auto; margin: .8em 0; }
+.markdown-content table { width: max-content; min-width: min(100%, 280px); border-collapse: collapse; font-size: .94em; }
+.markdown-content th, .markdown-content td { padding: 7px 12px; border: 1px solid #dce1e7; text-align: left; }
+.markdown-content th { background: #e9edf2; font-weight: 600; }
+.markdown-content tr:nth-child(even) td { background: #ffffff66; }
+.markdown-content .markdown-image-label { color: #737c89; font-style: italic; }
+.markdown-content :is(pre, .markdown-table):focus-visible { outline: 2px solid #b7a16a; outline-offset: 2px; }

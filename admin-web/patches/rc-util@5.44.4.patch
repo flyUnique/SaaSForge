@@ -1,0 +1,52 @@
+diff --git a/es/Dom/findDOMNode.js b/es/Dom/findDOMNode.js
+index f5228966f625b1549001f3d51154e8fa62f9ef59..18513f293f59a60a738d582246b869a8770bc8fb 100644
+--- a/es/Dom/findDOMNode.js
++++ b/es/Dom/findDOMNode.js
+@@ -4,5 +4,6 @@ import ReactDOM from 'react-dom';
+ export function isDOM(node) {
+   // https://developer.mozilla.org/en-US/docs/Web/API/Element
+   // Since XULElement is also subclass of Element, we only need HTMLElement and SVGElement
+-  return node instanceof HTMLElement || node instanceof SVGElement;
++  var owner = node && node.ownerDocument && node.ownerDocument.defaultView;
++  return node instanceof (owner ? owner.HTMLElement : HTMLElement) || node instanceof (owner ? owner.SVGElement : SVGElement);
+ }
+diff --git a/es/Dom/isVisible.js b/es/Dom/isVisible.js
+index 85811e37d01072f579d2cd26501ea85c094db3bf..91e025f1680bb7c0070339f0d87e95ccdc4711eb 100644
+--- a/es/Dom/isVisible.js
++++ b/es/Dom/isVisible.js
+@@ -2,7 +2,8 @@ export default (function (element) {
+   if (!element) {
+     return false;
+   }
+-  if (element instanceof Element) {
++  var owner = element.ownerDocument && element.ownerDocument.defaultView;
++  if (element instanceof (owner ? owner.Element : Element)) {
+     if (element.offsetParent) {
+       return true;
+     }
+diff --git a/lib/Dom/findDOMNode.js b/lib/Dom/findDOMNode.js
+index 343c3763a39b2fc188efec099ec8cef5048b9069..1419623a7d9dd54e3144b524c959e59041d57a78 100644
+--- a/lib/Dom/findDOMNode.js
++++ b/lib/Dom/findDOMNode.js
+@@ -13,5 +13,6 @@ var _reactDom = _interopRequireDefault(require("react-dom"));
+ function isDOM(node) {
+   // https://developer.mozilla.org/en-US/docs/Web/API/Element
+   // Since XULElement is also subclass of Element, we only need HTMLElement and SVGElement
+-  return node instanceof HTMLElement || node instanceof SVGElement;
++  var owner = node && node.ownerDocument && node.ownerDocument.defaultView;
++  return node instanceof (owner ? owner.HTMLElement : HTMLElement) || node instanceof (owner ? owner.SVGElement : SVGElement);
+ }
+diff --git a/lib/Dom/isVisible.js b/lib/Dom/isVisible.js
+index 99b3c83cd20eb9d063cddd37bd659395ee020cdf..3e2bd86b25c800a13b1c51427e0ed542bfdb7963 100644
+--- a/lib/Dom/isVisible.js
++++ b/lib/Dom/isVisible.js
+@@ -8,7 +8,8 @@ var _default = exports.default = function _default(element) {
+   if (!element) {
+     return false;
+   }
+-  if (element instanceof Element) {
++  var owner = element.ownerDocument && element.ownerDocument.defaultView;
++  if (element instanceof (owner ? owner.Element : Element)) {
+     if (element.offsetParent) {
+       return true;
+     }

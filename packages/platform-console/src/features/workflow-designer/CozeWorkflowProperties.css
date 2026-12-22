@@ -1,0 +1,241 @@
+.coze-workflow-properties {
+  color: var(--coz-fg-primary, #1d1c23);
+  font-size: 12px;
+  line-height: 1.5;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.coze-workflow-properties .workflow-node-inspector {
+  --workflow-inspector-border: var(--coz-stroke-primary, #ececf0);
+  --workflow-inspector-muted: var(--coz-fg-secondary, #64646d);
+  gap: 0;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+}
+
+.coze-workflow-properties .workflow-inspector-section,
+.coze-workflow-properties [data-saasforge-property-section] {
+  border: 0;
+  border-bottom: 1px solid var(--workflow-inspector-border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.coze-workflow-properties .workflow-inspector-section__heading {
+  padding-inline: 0;
+}
+
+.coze-workflow-properties .workflow-inspector-section__body {
+  padding-inline: 0;
+}
+
+.coze-workflow-properties .workflow-inspector-section__heading h4 {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.coze-workflow-properties .workflow-inspector-section > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.coze-workflow-properties details > summary:hover {
+  background: var(--coz-mg-secondary-hovered, #f1f2f6);
+}
+
+.coze-workflow-properties details > summary:focus-visible,
+.coze-workflow-properties .saasforge-native-property-card > header:focus-visible {
+  outline: 2px solid var(--coz-stroke-hglt, #5147ff);
+  outline-offset: -2px;
+}
+
+.coze-workflow-properties .workflow-inspector-section > summary::before {
+  width: 5px;
+  height: 5px;
+  margin-inline: 2px 3px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  content: '';
+  transform: rotate(-45deg);
+}
+
+.coze-workflow-properties .workflow-inspector-section[open] > summary::before {
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.coze-workflow-form-section__body {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+
+.coze-workflow-form-section__body .workflow-start-input-editor__field {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 3fr);
+  gap: 6px 8px;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 1px solid var(--coz-stroke-primary);
+  border-radius: 0;
+  background: transparent;
+}
+
+.workflow-start-input-editor__columns {
+  display: none;
+}
+
+.coze-workflow-form-section__body .workflow-start-input-editor__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 3fr);
+  gap: 8px;
+  margin-top: 12px;
+  color: var(--coz-fg-secondary);
+}
+
+.coze-workflow-form-section__body .workflow-start-input-editor__field > .workflow-inspector-field > .workflow-inspector-field__label,
+.coze-workflow-form-section__body .workflow-start-input-editor__types > :first-child > .workflow-inspector-field__label {
+  display: none;
+}
+
+.coze-workflow-form-section__body .workflow-start-input-editor__field > legend {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.coze-workflow-form-section__body .workflow-start-input-editor__types {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.coze-workflow-form-section__body .workflow-start-input-editor__flags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 6px;
+}
+
+.coze-workflow-form-section__body .workflow-parameter-editor__row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px 8px;
+  padding: 2px 0 8px;
+  border: 0;
+  border-bottom: 1px solid var(--coz-stroke-primary);
+  border-radius: 0;
+  background: transparent;
+}
+
+.coze-workflow-form-section__body .workflow-parameter-editor__name {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.coze-workflow-form-section__body .workflow-parameter-editor__name > code {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--coz-fg-secondary);
+}
+
+.coze-workflow-form-section__body .workflow-parameter-editor__heading > span {
+  flex: 0 0 auto;
+}
+
+.coze-workflow-form-section__body .workflow-parameter-editor__source {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.workflow-reference-picker {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.coze-workflow-form-section__body .workflow-parameter-editor__source .ant-btn {
+  flex: 0 0 auto;
+}
+
+.saasforge-property-reference-options {
+  max-width: calc(100vw - 24px);
+}
+
+.coze-workflow-form-section__body .workflow-end-field {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 8px 0;
+  gap: 8px;
+  border: 0;
+  border-bottom: 1px solid var(--coz-stroke-primary);
+  border-radius: 0;
+  background: transparent;
+}
+
+.coze-workflow-form-section__body .workflow-end-field__flags {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  grid-column: 1 / -1;
+}
+
+.coze-workflow-form-section__body .workflow-end-field__flags .ant-btn {
+  flex: 0 0 auto;
+}
+
+.coze-workflow-form-section__body .workflow-end-field__add {
+  justify-self: start;
+}
+
+.coze-workflow-properties [data-workflow-field] {
+  scroll-margin-block-start: 90px;
+}
+
+.coze-workflow-properties .workflow-field-focus:not(:focus-within) {
+  outline: none;
+}
+
+.coze-workflow-properties .workflow-field-focus:focus-within {
+  outline-color: var(--coz-stroke-hglt, #5147ff);
+}
+
+.workflow-edge-properties > button {
+  margin: 0 12px 12px;
+}
+
+.coze-workflow-properties .workflow-edge-inspector {
+  --workflow-inspector-border: var(--coz-stroke-primary, #ececf0);
+  padding: 12px;
+}
+
+.coze-workflow-properties .workflow-parameter-editor__value {
+  display: grid;
+  grid-template-columns: 94px minmax(0, 1fr);
+  gap: 6px;
+  align-items: start;
+}
+
+@container (max-width: 300px) {
+  .coze-workflow-properties .workflow-parameter-editor__value {
+    grid-template-columns: 78px minmax(0, 1fr);
+  }
+}
+
+.coze-workflow-properties .workflow-parameter-editor__value[data-mode='fixed']:has(> section) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.coze-workflow-properties .workflow-parameter-editor__value > small {
+  grid-column: 1 / -1;
+}

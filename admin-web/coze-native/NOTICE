@@ -1,0 +1,10 @@
+Coze Studio workflow editor
+Copyright 2025 coze-dev Authors
+
+Source revision: fefb05ff27be1da939612fbf9faf5db62583b8ae
+https://github.com/coze-dev/coze-studio/tree/fefb05ff27be1da939612fbf9faf5db62583b8ae
+
+Coze Studio workflow editor and node icons are distributed under Apache
+License 2.0. SaaSForge adapts the pinned editor's startup, service
+transport, node catalog, authoring panels and workflow data projection.
+The integration follows the pinned editor build used by SaaSForge.

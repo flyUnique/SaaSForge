@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "composite": true,
+    "module": "ESNext",
+    "moduleResolution": "Node",
+    "allowSyntheticDefaultImports": true,
+    "skipLibCheck": true,
+    "outDir": "./node_modules/.cache/tsconfig-node"
+  },
+  "include": [
+    "vite.config.ts",
+    "vitest.config.ts",
+    "src/config/devProxy.ts",
+    "src/config/installCozeWorkflowAssets.ts",
+    "src/config/localStackConfig.ts",
+    "src/config/platformConsoleDeps.ts"
+  ]
+}

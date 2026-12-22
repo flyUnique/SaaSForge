@@ -1,0 +1,31 @@
+.console-tabs__more {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.console-tabs__more .anticon {
+  font-size: 12px;
+}
+
+@media (max-width: 767px) {
+  .console-tabs-popup .ant-tabs-dropdown-menu .ant-tabs-dropdown-menu-item {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .console-tabs.ant-tabs > .ant-tabs-nav .ant-tabs-tab,
+  .console-tabs.ant-tabs > .ant-tabs-nav .ant-tabs-nav-more {
+    min-height: 44px;
+  }
+
+  .console-tabs.ant-tabs > .ant-tabs-nav .ant-tabs-tab + .ant-tabs-tab {
+    margin-inline-start: var(--console-tab-gap, 20px);
+  }
+
+  .console-tabs.ant-tabs > .ant-tabs-nav .ant-tabs-nav-more {
+    padding-inline: 8px;
+  }
+}

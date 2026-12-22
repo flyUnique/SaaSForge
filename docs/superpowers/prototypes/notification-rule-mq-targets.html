@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>通知发送目标 · 交互原型</title>
+  <style>
+    :root{font:14px system-ui,-apple-system,sans-serif;color:#17233b;background:#f5f7fa}*{box-sizing:border-box}body{margin:0}header{background:#fff;border-bottom:1px solid #dce2eb;padding:20px 28px}h1{font-size:24px;margin:0 0 8px}h2{font-size:18px;margin:0 0 16px}p{line-height:1.65}.muted{color:#566479}.wrap{max-width:1060px;margin:auto;padding:24px}.banner{background:#fff8e6;border:1px solid #d8bd72;padding:12px 16px;border-radius:8px}.card{background:#fff;border:1px solid #dce2eb;border-radius:10px;padding:22px;margin-top:20px}.bar,nav,.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.bar{justify-content:space-between}nav{margin-top:22px}.actions{justify-content:flex-end;margin-top:22px}.layout{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:20px}.stack{display:grid;gap:16px}.row{display:flex;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid #e7ebf2}.row:last-child{border:0}.pill{background:#e9f1ff;color:#174a96;border-radius:16px;padding:4px 9px;font-size:12px;display:inline-block}.label{font-weight:600;display:block;margin-bottom:8px}label{display:block;line-height:1.5}input,select,textarea,button{font:inherit;min-height:38px;border:1px solid #aebbd0;border-radius:6px;padding:8px 11px;color:#17233b;background:#fff}input,select,textarea{width:100%}textarea{resize:vertical}button{cursor:pointer;white-space:normal}button.primary,button[aria-selected=true]{background:#1764cc;border-color:#1764cc;color:#fff}button:disabled{background:#f1f3f6;color:#596778;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #7da6e4;outline-offset:2px}.note{padding:12px;border-radius:7px;background:#eef5ff;line-height:1.65;margin-top:12px}.error{background:#fff1f0;color:#9c2222;border:1px solid #edb6b3}.ok{background:#edf8ef;color:#1b6030}.help{display:block;margin-top:7px;line-height:1.6;color:#566479;font-size:12px}.target{background:#f8faff;border:1px solid #dce5f3;padding:16px;border-radius:8px}.search{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-bottom:10px}.pager{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:10px}.status{min-height:24px}.table{overflow:auto}table{border-collapse:collapse;width:100%;min-width:440px}td,th{text-align:left;padding:12px 8px;border-bottom:1px solid #e3e8f0}.simulation{margin-top:18px;border-top:1px solid #e5e9f0;padding-top:16px}.simulation label{font-size:12px}.simulation select{margin-top:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}dialog{border:1px solid #dce2eb;border-radius:10px;width:min(430px,calc(100vw - 32px));padding:24px}dialog::backdrop{background:#17233b66}[hidden]{display:none!important}@media(max-width:720px){.layout{grid-template-columns:1fr}header,.wrap{padding:16px}.card{padding:16px}.actions button{flex:1}.row{flex-wrap:wrap}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+  </style>
+</head>
+<body>
+<header><h1>通知发送目标</h1><div class="muted">规则配置与手动发送，共用当前应用的发送目标</div></header>
+<main class="wrap">
+  <div class="banner">交互原型：全部为内存样例，刷新重置。不连接数据库、Broker 或通知服务，不会实际发送。</div>
+  <nav role="tablist" aria-label="通知工作区"><button type="button" role="tab" aria-selected="true" data-tab="rules">通知规则</button><button type="button" role="tab" aria-selected="false" data-tab="manual">手动发送</button><button type="button" role="tab" aria-selected="false" data-tab="records">发送记录</button></nav>
+  <section id="rules" class="card" aria-labelledby="rules-title">
+    <div class="bar"><h2 id="rules-title">操作完成通知</h2><span class="pill">已发布 · 当前应用</span></div>
+    <div class="row"><span>当前生效目标</span><strong id="published">Kafka A 通知任务</strong></div>
+    <div class="row"><span>待发布草稿目标</span><strong id="draft">与已发布版本一致</strong></div>
+    <div class="actions"><button type="button" id="publish">发布已保存草稿</button><button type="button" class="primary" id="edit-rule">编辑规则</button></div>
+    <p class="muted">保存草稿后仍按原发布版本处理事件。发布新选择只影响之后受理的通知。</p>
+  </section>
+  <section id="rule-editor" class="card" hidden aria-labelledby="rule-title">
+    <h2 id="rule-title">编辑通知规则</h2><div class="layout"><form id="rule-form" class="stack"><label><span class="label">规则名称</span><input id="rule-name" value="操作完成通知" required></label><label><span class="label">触发条件</span><input value="已注册事件 · 操作完成" disabled></label><div id="rule-target"></div><div class="note">本次修改先保存为草稿，发布后新事件才会使用所选目标；已有任务继续使用受理时固定的集群。</div><div id="rule-error" class="note error" role="alert" hidden></div><div class="actions"><button type="button" id="cancel-rule">取消</button><button type="submit" class="primary">保存草稿</button></div></form><aside><h2>本次修改</h2><p class="muted">模板、收件人和触发条件沿用当前规则。此原型聚焦新增的发送目标选择。</p><p id="rule-summary"></p></aside></div>
+  </section>
+  <section id="manual" class="card" hidden aria-labelledby="manual-title"><h2 id="manual-title">手动发送通知</h2><div class="layout"><form id="manual-form" class="stack"><label><span class="label">消息模板</span><select id="template"><option>操作提醒 · 站内信 · 已发布</option><option>操作提醒 · 邮件 · 已发布</option></select></label><label><span class="label">收件人</span><select id="recipient"><option>张小云 · 当前租户用户</option><option>李明 · 当前租户用户</option></select></label><label><span class="label">消息内容</span><textarea id="body" rows="3" required>请查看本次操作结果。</textarea></label><div id="manual-target"></div><div id="manual-error" class="note error" role="alert" hidden></div><div class="actions"><button type="button" id="cancel-manual">返回发送记录</button><button type="submit" class="primary" id="send">发送通知</button></div></form><aside><h2>发送前确认</h2><p id="manual-summary"></p><p class="muted">受理后由后台执行。结果以发送记录为准。</p><details><summary>查看本次请求片段</summary><pre id="payload"></pre></details></aside></div></section>
+  <section id="records" class="card" hidden aria-labelledby="records-title"><div class="bar"><h2 id="records-title">发送消息记录</h2><button type="button" class="primary" id="new-manual">手动发送</button></div><div class="table"><table><thead><tr><th>样例请求</th><th>受理时目标</th><th>状态</th></tr></thead><tbody id="record-rows"></tbody></table></div><div class="actions"><button type="button" id="complete">模拟后台处理完成</button></div></section>
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+  <section class="card simulation" aria-label="原型状态模拟"><div class="bar"><strong>原型状态模拟</strong><span class="muted">仅供检查交互，不是正式配置</span></div><label for="scenario">目标目录状态</label><select id="scenario"><option value="normal">MQ · 正常</option><option value="loading">加载中</option><option value="error">目录加载失败</option><option value="empty">暂无可用目标和默认目标</option><option value="forbidden">无显式目标使用权限</option><option value="stale">当前已选目标已停用</option><option value="thread">当前部署使用 THREAD</option><option value="submit-error">提交失败，保留输入</option></select></section>
+</main>
+<dialog id="leave" aria-labelledby="leave-title"><h2 id="leave-title">放弃未保存修改？</h2><p>输入和目标选择尚未保存。</p><div class="actions"><button type="button" id="keep">继续编辑</button><button type="button" id="discard">放弃修改</button></div></dialog>
+<script>
+const $ = id => document.getElementById(id);
+const targets = [
+  {code:'notice-kafka-a-jobs',name:'Kafka A 通知任务',broker:'Kafka',topic:'saasforge-async-job'},
+  {code:'notice-rocket-a-jobs',name:'RocketMQ A 通知任务',broker:'RocketMQ',topic:'saasforge-async-job'},
+  {code:'notice-kafka-b-jobs',name:'Kafka B 通知任务',broker:'Kafka',topic:'saasforge-notification'},
+  {code:'notice-rocket-b-jobs',name:'RocketMQ B 通知任务',broker:'RocketMQ',topic:'saasforge-notification'}
+];
+const state={published:targets[0].code,draft:targets[0].code,tab:'rules',dirty:false,pending:false,scenario:'normal',next:null,key:1};
+const records=[{id:'样例-001',code:targets[0].code,status:'已受理 · 固定原目标'}];
+const pickers={};
+function label(code){return code==='thread-execution'?'本地任务（THREAD）':targets.find(x=>x.code===code)?.name || (code?'原目标不可用':'使用当前应用默认目标');}
+function currentTarget(code){return state.scenario==='thread'?'thread-execution':code || targets[0].code;}
+function notify(message){$('status').textContent=message;}
+function switchTab(tab,force=false){if(state.pending)return;if(state.dirty&&!force){state.next=()=>switchTab(tab,true);$('leave').showModal();return;}state.dirty=false;state.tab=tab;for(const id of ['rules','rule-editor','manual','records'])$(id).hidden=id!==tab;document.querySelectorAll('[data-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.tab===tab)));if(tab==='manual')pickers.manual.render();if(tab==='records')renderRecords();}
+function mountPicker(prefix,value){
+ const root=$(prefix+'-target');root.className='target';
+ root.innerHTML='<span class="label" id="'+prefix+'-target-label">MQ 发送目标</span><div class="search"><input aria-label="'+(prefix==='rule'?'规则':'手动')+'目标搜索" placeholder="按名称或编码查找"><button type="button">查找</button></div><select aria-labelledby="'+prefix+'-target-label"></select><div class="pager"><button type="button" data-page="prev">上一页</button><span></span><button type="button" data-page="next">下一页</button></div><div class="note" role="status"></div><button type="button" data-retry hidden>重试加载</button>';
+ const input=root.querySelector('input'),search=root.querySelector('.search button'),select=root.querySelector('select'),hint=root.querySelector('.note'),retry=root.querySelector('[data-retry]'),page=root.querySelector('.pager span');
+ const model={value,query:'',page:1,render(){
+  const scenario=state.scenario;const unavailable=['loading','error','empty','forbidden','thread'].includes(scenario);select.disabled=state.pending||['loading','error'].includes(scenario);input.disabled=unavailable;search.disabled=unavailable;retry.hidden=scenario!=='error';hint.className='note';
+  let available=unavailable?[]:targets.filter(x=>(x.name+x.code).toLowerCase().includes(model.query.toLowerCase()));const total=Math.max(1,Math.ceil(available.length/2));model.page=Math.min(model.page,total);const shown=available.slice((model.page-1)*2,model.page*2);
+  select.replaceChildren();const add=(code,text,disabled=false)=>{const option=document.createElement('option');option.value=code;option.textContent=text;option.disabled=disabled;select.append(option);};add('',scenario==='thread'?'默认执行方式：THREAD':'使用当前应用默认目标');
+  if(model.value&&!shown.some(x=>x.code===model.value))add(model.value,label(model.value)+' · 当前选择');
+  for(const item of shown)add(item.code,item.name+' · '+item.broker,scenario==='stale'&&item.code===model.value);select.value=model.value;
+  root.querySelector('[data-page="prev"]').disabled=model.page===1||unavailable;root.querySelector('[data-page="next"]').disabled=model.page===total||unavailable;page.textContent='第 '+model.page+' / '+total+' 页';
+  let text='默认目标：Kafka A 通知任务。只影响新受理的通知。';
+  if(model.value){const item=targets.find(x=>x.code===model.value);text=item?item.broker+' · '+item.topic+' · '+item.code:'所选目标不可用，请更换或明确选择默认目标。';}
+  const messages={loading:'正在加载目标目录…',error:'目标目录加载失败。保留当前选择，请重试。',empty:'当前应用没有可用目标或默认目标，请先配置并激活发送目标。',forbidden:model.value?'没有指定目标的使用权限，请明确改为默认目标或申请权限。':'没有指定目标的使用权限，可使用应用默认目标。',thread:model.value?'当前部署使用 THREAD，请清除 MQ 选择或先启用 MQ。':'当前部署使用 THREAD，按现有方式执行。',stale:model.value?'当前已选目标已停用，请更换或明确选择默认目标。':'使用可用的应用默认目标。'};
+  hint.textContent=messages[scenario]||text;if(['error','empty','stale'].includes(scenario)||(['forbidden','thread'].includes(scenario)&&model.value))hint.classList.add('error');updateSummary();
+ }};
+ select.addEventListener('change',()=>{model.value=select.value;state.dirty=true;model.render();});const query=()=>{model.query=input.value.trim();model.page=1;model.render();};search.onclick=query;input.addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();query();}});root.querySelector('[data-page="prev"]').onclick=()=>{model.page--;model.render();};root.querySelector('[data-page="next"]').onclick=()=>{model.page++;model.render();};retry.onclick=()=>{state.scenario='normal';$('scenario').value='normal';renderPickers();};pickers[prefix]=model;return model;
+}
+function updateSummary(){for(const prefix of ['rule','manual']){const model=pickers[prefix];if(!model)continue;$(prefix+'-summary').textContent='发送目标：'+label(model.value);}$('payload').textContent=JSON.stringify({idempotencyKey:'样例草稿-'+state.key,...(pickers.manual?.value?{mqBindingCode:pickers.manual.value}:{})},null,2);}
+function renderPickers(){Object.values(pickers).forEach(model=>model.render());}
+function errorFor(model){if(['loading','error','empty'].includes(state.scenario))return '目标目录尚不可用，请恢复后重试，当前输入已保留。';if(model.value&&['forbidden','thread','stale'].includes(state.scenario))return '当前选择无法使用，请更换目标或明确选择默认目标。';if(state.scenario==='submit-error')return '模拟服务提交失败。输入、目标和幂等键已保留，请重试。';return '';}
+function renderRecords(){const body=$('record-rows');body.replaceChildren();for(const row of records){const tr=document.createElement('tr');for(const text of [row.id,label(row.code),row.status]){const td=document.createElement('td');td.textContent=text;tr.append(td);}body.append(tr);}}
+mountPicker('rule',state.draft);mountPicker('manual','');renderPickers();
+document.querySelectorAll('[data-tab]').forEach(button=>button.onclick=()=>switchTab(button.dataset.tab));
+$('edit-rule').onclick=()=>{pickers.rule.value=state.draft;pickers.rule.render();switchTab('rule-editor');};$('cancel-rule').onclick=()=>switchTab('rules');$('cancel-manual').onclick=()=>switchTab('records');$('new-manual').onclick=()=>switchTab('manual');
+for(const id of ['rule-name','template','recipient','body'])$(id).addEventListener('input',()=>state.dirty=true);
+$('rule-form').onsubmit=event=>{event.preventDefault();const message=errorFor(pickers.rule);$('rule-error').hidden=!message;$('rule-error').textContent=message;if(message)return;state.draft=pickers.rule.value;$('draft').textContent=label(state.draft);state.dirty=false;switchTab('rules');notify('草稿已保存。当前生效目标仍为 '+label(state.published)+'，发布后新事件才会使用新选择。');};
+$('publish').onclick=()=>{const message=errorFor({value:state.draft});if(message){notify(message);return;}state.published=state.draft;$('published').textContent=label(state.published);$('draft').textContent='与已发布版本一致';notify('样例规则已发布。已有任务的固定目标保持不变。');};
+$('manual-form').onsubmit=event=>{event.preventDefault();if(state.pending)return;const message=errorFor(pickers.manual);$('manual-error').hidden=!message;$('manual-error').textContent=message;if(message)return;state.pending=true;$('send').disabled=true;$('send').textContent='正在受理…';renderPickers();const acceptedCode=currentTarget(pickers.manual.value);setTimeout(()=>{records.unshift({id:'样例请求-'+String(++state.key).padStart(3,'0'),code:acceptedCode,status:'已受理 · 后台发送中'});state.pending=false;state.dirty=false;$('send').disabled=false;$('send').textContent='发送通知';switchTab('records',true);notify('样例请求已受理，可在发送记录查看后续结果。');renderPickers();},600);};
+$('complete').onclick=()=>{records.forEach(row=>row.status='样例已送达');renderRecords();notify('仅模拟后台结果；没有调用实际通知渠道。');};
+$('scenario').onchange=()=>{state.scenario=$('scenario').value;renderPickers();};$('keep').onclick=()=>$('leave').close();$('discard').onclick=()=>{const next=state.next;state.next=null;$('leave').close();if(state.tab==='rule-editor'){pickers.rule.value=state.draft;$('rule-form').reset();pickers.rule.render();}if(state.tab==='manual'){pickers.manual.value='';$('manual-form').reset();pickers.manual.render();state.key++;}state.dirty=false;next?.();};renderRecords();
+</script>
+</body>
+</html>

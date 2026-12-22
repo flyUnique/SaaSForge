@@ -1,0 +1,3 @@
+io.saasforge.payment.config.PaymentPersistenceAutoConfiguration
+io.saasforge.payment.config.PaymentRuntimeAutoConfiguration
+io.saasforge.payment.adapter.channel.wechat.WechatPayAutoConfiguration

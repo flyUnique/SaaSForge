@@ -1,0 +1,4 @@
+io.saasforge.cache.autoconfigure.CacheCoreAutoConfiguration
+io.saasforge.cache.autoconfigure.CachePersistenceAutoConfiguration
+io.saasforge.cache.autoconfigure.CacheRuntimeAutoConfiguration
+io.saasforge.cache.autoconfigure.CacheInstallationAutoConfiguration

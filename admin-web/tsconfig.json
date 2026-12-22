@@ -1,0 +1,158 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "useDefineForClassFields": true,
+    "lib": [
+      "DOM",
+      "DOM.Iterable",
+      "ES2020"
+    ],
+    "allowJs": false,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "strict": true,
+    "forceConsistentCasingInFileNames": true,
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "baseUrl": ".",
+    "paths": {
+      "@ag-ui/core": [
+        "node_modules/@ag-ui/core"
+      ],
+      "@ag-ui/core/schemas": [
+        "node_modules/@ag-ui/core/dist/schemas.d.ts"
+      ],
+      "@assistant-ui/react": [
+        "node_modules/@assistant-ui/react"
+      ],
+      "@ant-design/cssinjs": [
+        "node_modules/@ant-design/cssinjs"
+      ],
+      "@saasforge/platform-console": [
+        "../packages/platform-console/src/index.ts"
+      ],
+      "@antv/x6": [
+        "node_modules/@antv/x6"
+      ],
+      "@antv/x6-plugin-clipboard": [
+        "node_modules/@antv/x6-plugin-clipboard"
+      ],
+      "@antv/x6-plugin-history": [
+        "node_modules/@antv/x6-plugin-history"
+      ],
+      "@antv/x6-plugin-keyboard": [
+        "node_modules/@antv/x6-plugin-keyboard"
+      ],
+      "@antv/x6-plugin-minimap": [
+        "node_modules/@antv/x6-plugin-minimap"
+      ],
+      "@antv/x6-plugin-selection": [
+        "node_modules/@antv/x6-plugin-selection"
+      ],
+      "@antv/x6-plugin-snapline": [
+        "node_modules/@antv/x6-plugin-snapline"
+      ],
+      "@ant-design/icons": [
+        "node_modules/@ant-design/icons"
+      ],
+      "@testing-library/react": [
+        "node_modules/@testing-library/react"
+      ],
+      "@testing-library/user-event": [
+        "node_modules/@testing-library/user-event"
+      ],
+      "@univerjs/preset-sheets-core": [
+        "node_modules/@univerjs/preset-sheets-core"
+      ],
+      "@univerjs/preset-sheets-core/locales/zh-CN": [
+        "node_modules/@univerjs/preset-sheets-core/lib/types/locales/zh-CN.d.ts"
+      ],
+      "@univerjs/preset-sheets-core/*": [
+        "node_modules/@univerjs/preset-sheets-core/*"
+      ],
+      "@univerjs/presets": [
+        "node_modules/@univerjs/presets"
+      ],
+      "@univerjs/presets/*": [
+        "node_modules/@univerjs/presets/*"
+      ],
+      "antd": [
+        "node_modules/antd"
+      ],
+      "antd/*": [
+        "node_modules/antd/*"
+      ],
+      "dayjs": [
+        "node_modules/dayjs"
+      ],
+      "dayjs/*": [
+        "node_modules/dayjs/*"
+      ],
+      "dompurify": [
+        "node_modules/dompurify"
+      ],
+      "echarts": [
+        "node_modules/echarts"
+      ],
+      "echarts/*": [
+        "node_modules/echarts/*"
+      ],
+      "pdfjs-dist": [
+        "node_modules/pdfjs-dist"
+      ],
+      "pdfjs-dist/*": [
+        "node_modules/pdfjs-dist/*"
+      ],
+      "react": [
+        "node_modules/@types/react"
+      ],
+      "react-dom": [
+        "node_modules/@types/react-dom"
+      ],
+      "react-dom/*": [
+        "node_modules/@types/react-dom/*"
+      ],
+      "react/jsx-runtime": [
+        "node_modules/@types/react/jsx-runtime"
+      ],
+      "react-grid-layout": [
+        "node_modules/react-grid-layout"
+      ],
+      "react-markdown": [
+        "node_modules/react-markdown"
+      ],
+      "react-router-dom": [
+        "node_modules/react-router-dom"
+      ],
+      "remark-gfm": [
+        "node_modules/remark-gfm"
+      ],
+      "vitest": [
+        "node_modules/vitest"
+      ],
+      "vitest/*": [
+        "node_modules/vitest/*"
+      ],
+      "@saasforge/platform-console/account-security": [
+        "../packages/platform-console/src/pages/account-security/AccountSecurityPage.tsx"
+      ],
+      "@saasforge/platform-console/api/*": [
+        "../packages/platform-console/src/shared/api/*.ts"
+      ]
+    },
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "jsx": "react-jsx"
+  },
+  "include": [
+    "src",
+    "../packages/platform-console/src"
+  ],
+  "references": [
+    {
+      "path": "./tsconfig.node.json"
+    }
+  ]
+}

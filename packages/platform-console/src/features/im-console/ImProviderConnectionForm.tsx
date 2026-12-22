@@ -1,0 +1,159 @@
+import { Alert, Button, Card, Input, QRCode, Select, Space } from 'antd';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { ImRoute } from '../../entities/im/catalog';
+import type { ImProvider, ImProviderChannel, ImProviderEnrollment, ImProviderMode } from '../../entities/im/providerChannels';
+import { imApi } from '../../shared/api/im/imApi';
+import { isAgentMutationRejected } from '../agent-console/mutationOutcome';
+import { imProviderModes } from './ImProviderChannelCards';
+import { ImProviderConnectionFields, ImProviderCopyValue, providerFieldValues, providerGroupError, providerGroups } from './ImProviderConnectionFields';
+import { useImControlScope } from './useImControlScope';
+import { useImProviderCredentialDraft } from './useImProviderCredentialDraft';
+
+type ConnectionMethod = ImProviderMode | 'QR';
+
+export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRoutes, canManageAgents, loadRoutes, onCreated, onClose }: {
+  catalog: ImProvider[]; routes: ImRoute[]; routesBusy: boolean; moreRoutes: boolean; canManageAgents: boolean;
+  loadRoutes: (reset?: boolean) => void; onCreated: (channel: ImProviderChannel) => void; onClose: () => void;
+}) {
+  const scope = useImControlScope();
+  const pending = useRef(false);
+  const [providerId, setProviderId] = useState('');
+  const [method, setMethod] = useState<ConnectionMethod>();
+  const [routeId, setRouteId] = useState('');
+  const [accountId, setAccountId] = useState('');
+  const [settings, setSettings] = useState<Record<string, string>>({});
+  const { canBind, canEnroll, credentialIds, clearCredentials, selectCredential } = useImProviderCredentialDraft();
+  const [groups, setGroups] = useState('');
+  const [enrollment, setEnrollment] = useState<ImProviderEnrollment>();
+  const [pin, setPin] = useState('');
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [validation, setValidation] = useState('');
+  useEffect(() => {
+    if (!canEnroll) setPin('');
+  }, [canEnroll]);
+
+  const provider = catalog.find(item => item.id === providerId);
+  const fields = provider?.modes.find(item => item.mode === method)?.fields ?? [];
+  const route = routes.find(item => item.aliasId === routeId);
+  const enrollmentRoute = enrollment && routes.find(item => item.definitionId === enrollment.definitionId && item.alias === enrollment.alias);
+  const inProgress = enrollment?.phase === 'WAIT_SCAN' || enrollment?.phase === 'WAIT_PIN' || enrollment?.phase === 'WAIT_MESSAGE';
+  const frozen = scope.busy || unconfirmed || scope.denied;
+  const missingRequired = !accountId.trim() || fields.some(field => field.required
+    && !(field.secret ? credentialIds : settings)[field.key]?.trim());
+  const availableMethods: { value: ConnectionMethod; label: string }[] = (provider?.modes ?? [])
+    .map(item => ({ value: item.mode, label: imProviderModes[item.mode] }));
+  if (provider?.enrollmentMode) availableMethods.push({ value: 'QR', label: '扫码登录' });
+
+  function run<T>(request: (signal: AbortSignal) => Promise<T>, accept: (value: T) => void, reject?: (error: unknown) => void) {
+    if (pending.current) return;
+    pending.current = true;
+    setValidation('');
+    void scope.run(request, accept, reject).finally(() => { pending.current = false; });
+  }
+
+  function selectProvider(id: string) {
+    const selected = catalog.find(item => item.id === id);
+    setProviderId(id);
+    setMethod(selected?.modes[0]?.mode);
+    setAccountId(''); setSettings({}); clearCredentials(); setGroups(''); setEnrollment(undefined); setPin('');
+    setValidation(''); scope.setError('');
+  }
+
+  function acceptEnrollment(view: ImProviderEnrollment) {
+    setEnrollment(view);
+    setPin('');
+    if (view.phase === 'COMPLETE' && view.channel) onCreated(view.channel);
+  }
+
+  function selectMethod(next: ConnectionMethod) {
+    setMethod(next);
+    setSettings({}); clearCredentials(); setEnrollment(undefined); setPin(''); setValidation(''); scope.setError('');
+    if (next === 'QR' && provider?.enrollmentMode) {
+      run(signal => imApi.currentProviderEnrollment(provider.id, signal), view => { if (view) acceptEnrollment(view); });
+    }
+  }
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!provider || !route || !method || frozen) return;
+    const routeSelection = { provider: provider.id, definitionId: route.definitionId, alias: route.alias };
+    if (method === 'QR') {
+      if (!canEnroll) return;
+      run(signal => imApi.startProviderEnrollment(routeSelection, signal), acceptEnrollment);
+      return;
+    }
+    if (missingRequired) return;
+    const allowedGroups = providerGroups(groups);
+    const invalidGroups = providerGroupError(provider.id, allowedGroups);
+    if (invalidGroups) { setValidation(invalidGroups); return; }
+    run(signal => imApi.createProviderChannel({ ...routeSelection, mode: method, accountId: accountId.trim(),
+      allowedGroups, ...providerFieldValues(fields, settings, credentialIds) }, signal), onCreated, error => {
+      if (!isAgentMutationRejected(error)) setUnconfirmed(true);
+    });
+  }
+
+  function poll() {
+    if (!canEnroll || !enrollment || !inProgress || frozen) return;
+    const enteredPin = enrollment.phase === 'WAIT_PIN' ? pin.trim() : undefined;
+    if (enteredPin === '') return;
+    run(signal => imApi.pollProviderEnrollment(enrollment.id, enteredPin, signal), acceptEnrollment);
+  }
+
+  function cancel() {
+    if (!enrollment || !inProgress) return;
+    run(signal => imApi.cancelProviderEnrollment(enrollment.id, signal), acceptEnrollment);
+  }
+
+  return <Card className="im-panel" title="接入 IM 平台" extra={<Button type="text" disabled={scope.busy} onClick={onClose}>关闭平台接入</Button>}>
+    <div className="im-form">
+      {scope.error && <Alert type="error" message={scope.error} />}
+      {validation && <Alert type="error" message={validation} />}
+      {method === 'QR' && !canEnroll && <Alert type="warning" message="扫码接入需要凭据创建、绑定和使用权限，以及相应的全部数据范围。"
+        description={inProgress ? '仍可取消当前接入。' : undefined} />}
+      {unconfirmed && <Alert type="warning" message="接入结果待核对。请关闭表单并刷新渠道列表，确认是否已接入。" />}
+      {!inProgress && <form className="im-form" onSubmit={submit} autoComplete="off">
+        <label className="im-field">IM 平台<Select aria-label="IM 平台" value={providerId || undefined} disabled={frozen}
+          onChange={selectProvider} showSearch optionFilterProp="label" placeholder="请选择" options={catalog.map(item => ({ value: item.id, label: item.label }))} /></label>
+        {provider && <label className="im-field">接入方式<Select aria-label="接入方式" value={method} disabled={frozen}
+          onChange={selectMethod} showSearch optionFilterProp="label" placeholder="请选择" options={availableMethods} /></label>}
+        <label className="im-field">Agent 路由<Select aria-label="Agent 路由" value={routeId || undefined} disabled={frozen}
+          onChange={(value = '') => setRouteId(value)} showSearch optionFilterProp="label" placeholder="请选择当前发布路由"
+          loading={routesBusy} notFoundContent="暂无可用选项" allowClear
+          options={routes.map(item => ({ value: item.aliasId, label: `${item.definitionName} · ${item.alias} · 发布 ${item.releaseNo}` }))} /></label>
+        <Space wrap><Button disabled={routesBusy || frozen} onClick={() => loadRoutes(true)}>刷新发布路由</Button>
+          {moreRoutes && <Button disabled={routesBusy || frozen} onClick={() => loadRoutes()}>加载更多路由</Button>}</Space>
+        {!routes.length && !routesBusy && <Alert type="info" message="暂无可用发布路由" description={canManageAgents
+          ? <>请先发布 Agent 并绑定别名，再刷新发布路由。<Button href="/platform/agents">配置并发布 Agent</Button></>
+          : '请联系管理员发布当前应用和租户可用的 Agent 并绑定别名。'} />}
+        {provider && method && method !== 'QR' && <>
+          <label className="im-field">{provider.accountLabel}<Input aria-label={provider.accountLabel} value={accountId} required
+            maxLength={256} disabled={frozen} onChange={event => setAccountId(event.target.value)} /></label>
+          <ImProviderConnectionFields key={`${provider.id}:${method}`} fields={fields} settings={settings}
+            credentialIds={credentialIds} canBind={canBind} groups={groups} disabled={frozen}
+            onSettingChange={(key, value) => setSettings(current => ({ ...current, [key]: value }))}
+            onCredentialChange={selectCredential} onGroupsChange={setGroups} />
+        </>}
+        {enrollment?.phase === 'EXPIRED' && <Alert type="warning" message="二维码已过期，可以重新生成。" />}
+        {enrollment?.phase === 'CANCELLED' && <Alert type="info" message="扫码接入已取消。" />}
+        {enrollment?.phase === 'COMPLETE' && !enrollment.channel && <Alert type="error" message="渠道详情暂不可用，请刷新渠道列表。" />}
+        {method === 'QR' ? <Button type="primary" htmlType="submit" loading={scope.busy} disabled={!canEnroll || !route || frozen}>生成登录二维码</Button>
+          : <Button type="primary" htmlType="submit" loading={scope.busy}
+            disabled={!provider || !method || !route || missingRequired || frozen}>接入渠道</Button>}
+      </form>}
+      {inProgress && enrollment && <form className="im-form" onSubmit={event => { event.preventDefault(); poll(); }} autoComplete="off">
+        {canEnroll && <p role="status">{enrollment.phase === 'WAIT_SCAN' ? `在${provider?.label ?? '对应平台'}中扫一扫，然后刷新扫码状态。`
+          : enrollment.phase === 'WAIT_MESSAGE' ? '复制连接指令，点击「刷新连接状态」后立即在平台中发送给机器人。' : '平台需要 PIN 才能完成登录。'}</p>}
+        {canEnroll && enrollment.phase === 'WAIT_SCAN' && enrollment.qrContent && <div role="img" aria-label="平台登录二维码">
+          <QRCode value={enrollment.qrContent} type="svg" size={208} errorLevel="L" />
+        </div>}
+        {canEnroll && enrollment.phase === 'WAIT_MESSAGE' && enrollment.instruction && <ImProviderCopyValue label="连接指令" value={enrollment.instruction} />}
+        <p className="im-help">Agent 路由 {enrollmentRoute?.definitionName ?? enrollment.definitionId} · {enrollment.alias}。有效期至 {enrollment.expiresAt}</p>
+        {canEnroll && enrollment.phase === 'WAIT_PIN' && <label className="im-field">平台 PIN<Input.Password aria-label="平台 PIN" required
+          maxLength={128} autoComplete="one-time-code" value={pin} disabled={scope.busy} onChange={event => setPin(event.target.value)} /></label>}
+        <Space wrap><Button type="primary" htmlType="submit" loading={scope.busy} disabled={!canEnroll || frozen || (enrollment.phase === 'WAIT_PIN' && !pin.trim())}>
+          {enrollment.phase === 'WAIT_SCAN' ? '刷新扫码状态' : enrollment.phase === 'WAIT_MESSAGE' ? '刷新连接状态' : '确认 PIN'}
+        </Button><Button disabled={scope.busy || scope.denied} onClick={cancel}>取消扫码接入</Button></Space>
+      </form>}
+    </div>
+  </Card>;
+}

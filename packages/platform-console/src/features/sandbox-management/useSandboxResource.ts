@@ -1,0 +1,69 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+/** Refreshes the currently selected page; stale responses never replace newer data. */
+export function useSandboxResource<T>(load: () => Promise<T>, enabled = true) {
+  const [data, setData] = useState<T>();
+  const [error, setError] = useState<string>();
+  const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const hasData = useRef(false);
+  const generation = useRef(0);
+  const inFlight = useRef(false);
+  const active = useRef(false);
+  const refresh = useCallback(async () => {
+    if (!enabled || !active.current) return;
+    const request = ++generation.current;
+    inFlight.current = true;
+    setLoading(!hasData.current);
+    setRefreshing(true);
+    try {
+      const result = await load();
+      if (request === generation.current) {
+        hasData.current = true;
+        setData(result);
+        setError(undefined);
+      }
+    } catch (cause) {
+      if (request === generation.current)
+        setError(cause instanceof Error ? cause.message : '加载失败，请重试');
+    } finally {
+      if (request === generation.current) {
+        inFlight.current = false;
+        setLoading(false);
+        setRefreshing(false);
+      }
+    }
+  }, [load, enabled]);
+  useEffect(() => {
+    hasData.current = false;
+    setData(undefined);
+    setError(undefined);
+  }, [load]);
+  useEffect(() => {
+    active.current = true;
+    void refresh();
+    const timer = enabled
+      ? window.setInterval(() => {
+          if (!inFlight.current && document.visibilityState !== 'hidden')
+            void refresh();
+        }, 5000)
+      : undefined;
+    return () => {
+      window.clearInterval(timer);
+      generation.current += 1;
+      inFlight.current = false;
+      active.current = false;
+    };
+  }, [refresh, enabled]);
+  const replaceData = useCallback((value: T) => {
+    if (!active.current) return;
+    generation.current += 1;
+    inFlight.current = false;
+    setLoading(false);
+    setRefreshing(false);
+    hasData.current = true;
+    setData(value);
+    setError(undefined);
+  }, []);
+  return { data, setData, replaceData, error, loading, refreshing, refresh };
+}

@@ -1,0 +1,10 @@
+.platform-console-menu .ant-menu-submenu-selected > .ant-menu-submenu-title {
+  color: #87620a;
+  font-weight: 600;
+}
+
+.platform-console-menu .ant-menu-submenu-arrow,
+.platform-console-menu .ant-menu-submenu-arrow::before,
+.platform-console-menu .ant-menu-submenu-arrow::after {
+  transition: none;
+}

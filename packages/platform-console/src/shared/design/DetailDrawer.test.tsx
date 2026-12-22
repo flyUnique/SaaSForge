@@ -1,0 +1,88 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { Button, Input, Modal } from 'antd';
+import { StrictMode } from 'react';
+import { renderWithDesign } from '../../test-support/renderWithDesign';
+import { DetailDrawer } from './DetailDrawer';
+
+it('names the real dialog from its string title', () => {
+  renderWithDesign(<DetailDrawer open title="任务详情" onClose={() => {}}>任务正文</DetailDrawer>);
+  expect(screen.getByRole('dialog', { name: '任务详情' })).toBeInTheDocument();
+});
+it('explicitly associates a composed title with the dialog', () => {
+  renderWithDesign(<DetailDrawer open title={<span>版本 <strong>12</strong> 详情</span>} onClose={() => {}}>版本正文</DetailDrawer>);
+  expect(screen.getByRole('dialog', { name: '版本 12 详情' })).toBeInTheDocument();
+});
+it('keeps focus in a StrictMode drawer and returns an explicit opener only after actual unmount', async () => {
+  const focusReturn = { returnFocusTo: () => screen.getByRole('button', { name: '打开详情' }) };
+  const view = renderWithDesign(<StrictMode><Button>打开详情</Button>
+    <DetailDrawer open title="异步详情" onClose={() => {}} {...focusReturn}>详情正文</DetailDrawer>
+  </StrictMode>);
+  const opener = screen.getByRole('button', { name: '打开详情' });
+  await waitFor(() => expect(document.activeElement?.closest('.ant-drawer')).not.toBeNull());
+  expect(opener).not.toHaveFocus();
+  view.rerender(<StrictMode><Button>打开详情</Button></StrictMode>);
+  await waitFor(() => expect(opener).toHaveFocus());
+});
+
+it('prevents every default close path while pending without changing caller policy', () => {
+  const onClose = vi.fn();
+  renderWithDesign(<DetailDrawer open title="保存配置" closable={false} onClose={onClose}>正文</DetailDrawer>);
+  const dialog = screen.getByRole('dialog', { name: '保存配置' });
+  expect(within(dialog).getByRole('button', { name: /^关\s*闭$/ })).toBeDisabled();
+  expect(dialog.querySelector('.ant-drawer-mask')).toBeNull();
+  fireEvent.click(document.querySelector('.ant-drawer-mask')!);
+  expect(onClose).not.toHaveBeenCalled();
+});
+
+it('keeps the parent open when Escape comes from a pending child overlay', () => {
+  const onClose = vi.fn();
+  renderWithDesign(<DetailDrawer open title="服务商配置" onClose={onClose}>
+    <Button>抽屉操作</Button>
+    <Modal open title="保存修订" keyboard={false} closable={false} maskClosable={false}>
+      <Input aria-label="修订地址" />
+    </Modal>
+  </DetailDrawer>);
+  fireEvent.keyDown(screen.getByRole('textbox', { name: '修订地址' }), { key: 'Escape', keyCode: 27 });
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.keyDown(within(screen.getByRole('dialog', { name: '服务商配置' })).getByRole('button', { name: '抽屉操作' }),
+    { key: 'Escape', keyCode: 27 });
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it('makes an overflowing read-only body keyboard reachable and releases the tab stop on close', async () => {
+  const view = renderWithDesign(<DetailDrawer open title="任务详情" onClose={() => {}}>任务正文</DetailDrawer>);
+  const dialog = screen.getByRole('dialog', { name: '任务详情' });
+  const body = dialog.querySelector<HTMLElement>('.ant-drawer-body')!;
+  expect(within(dialog).getByRole('heading', { name: '任务详情', level: 2 })).toBeVisible();
+  expect(body).not.toHaveAttribute('tabindex');
+  Object.defineProperty(body, 'clientHeight', { value: 320, configurable: true });
+  Object.defineProperty(body, 'scrollHeight', { value: 680, configurable: true });
+  view.rerender(<DetailDrawer open title="任务详情" onClose={() => {}}><div>长内容</div></DetailDrawer>);
+  await waitFor(() => expect(body).toHaveAttribute('tabindex', '0'));
+  expect(body).toHaveAccessibleName('任务详情');
+  view.rerender(<DetailDrawer open={false} title="任务详情" onClose={() => {}}><div>长内容</div></DetailDrawer>);
+  await waitFor(() => expect(body).not.toHaveAttribute('tabindex'));
+});
+
+it('recovers drawer focus after retry removes its button without overriding a live control', async () => {
+  const onClose = vi.fn();
+  const content = (failed: boolean) => <DetailDrawer open title="加载成员" onClose={onClose}>
+    <Input aria-label="成员姓名" />
+    {failed && <Button>重试</Button>}
+  </DetailDrawer>;
+  const view = renderWithDesign(content(true));
+  const retry = () => screen.getByRole('button', { name: /重\s*试/ });
+  retry().focus();
+  view.rerender(content(false));
+  await waitFor(() => expect(screen.getByRole('heading', { name: '加载成员' })).toHaveFocus());
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape', keyCode: 27 });
+  expect(onClose).toHaveBeenCalledOnce();
+
+  view.rerender(content(true));
+  retry().focus();
+  const field = screen.getByRole('textbox', { name: '成员姓名' });
+  field.focus();
+  view.rerender(content(false));
+  await waitFor(() => expect(field).toHaveFocus());
+});

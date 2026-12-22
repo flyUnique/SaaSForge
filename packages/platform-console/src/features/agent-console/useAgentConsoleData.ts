@@ -1,0 +1,247 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import type { AgentMetadataScope, AgentRunStatus } from '../../entities/agent/types';
+import * as api from '../../shared/api/agentApi';
+import type { AgentConsoleAccess } from './agentConsoleAccess';
+
+type CursorPage<T> = { items: T[]; cursor?: string };
+export type ConsoleList<T> = {
+  items: T[];
+  cursor?: string;
+  loading: boolean;
+  error?: string;
+  refresh: () => Promise<void>;
+  loadMore: () => Promise<void>;
+};
+
+/** One bounded page per request. Each query owns its stale-response generation. */
+function useCursorList<T>(
+  enabled: boolean,
+  queryKey: string,
+  fetchPage: (cursor?: string) => Promise<CursorPage<T>>,
+  itemKey: (item: T) => string
+): ConsoleList<T> {
+  const [state, setState] = useState<{ items: T[]; cursor?: string; loading: boolean; error?: string }>({
+    items: [],
+    loading: false
+  });
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const fetchRef = useRef(fetchPage);
+  fetchRef.current = fetchPage;
+  const keyRef = useRef(itemKey);
+  keyRef.current = itemKey;
+  const generation = useRef(0);
+  const cacheKey = useRef<string>();
+  const dataKey = useRef<string>();
+  const inFlight = useRef(false);
+  const invalidate = useCallback(() => {
+    generation.current++;
+    if (inFlight.current) cacheKey.current = undefined;
+    inFlight.current = false;
+  }, []);
+  const enabledRef = useRef(enabled);
+  enabledRef.current = enabled;
+  const request = useCallback(
+    async (append: boolean) => {
+      if (!enabledRef.current) {
+        if (!append) {
+          invalidate();
+          cacheKey.current = undefined;
+          dataKey.current = undefined;
+          setState({ items: [], loading: false });
+        }
+        return;
+      }
+      const previous = stateRef.current;
+      if (append && (!previous.cursor || previous.loading)) return;
+      const version = ++generation.current;
+      inFlight.current = true;
+      setState((old) => ({ ...old, loading: true, error: undefined }));
+      try {
+        const result = await fetchRef.current(append ? previous.cursor : undefined);
+        if (version !== generation.current) return;
+        cacheKey.current = queryKey;
+        dataKey.current = queryKey;
+        inFlight.current = false;
+        const merged = append ? [...previous.items, ...result.items] : result.items;
+        const seen = new Set<string>();
+        setState({
+          items: merged.filter((item) => {
+            const key = keyRef.current(item);
+            if (seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          }),
+          cursor: result.cursor,
+          loading: false
+        });
+      } catch (caught) {
+        if (version === generation.current) {
+          inFlight.current = false;
+          setState((old) => ({
+            ...old,
+            loading: false,
+            error: caught instanceof Error ? caught.message : '数据加载失败'
+          }));
+        }
+      }
+    },
+    [queryKey, invalidate]
+  );
+  useEffect(() => {
+    if (dataKey.current !== queryKey) setState({ items: [], loading: false });
+    else setState((old) => ({ ...old, loading: false }));
+    if (enabled && cacheKey.current !== queryKey) void request(false);
+    return invalidate;
+  }, [enabled, queryKey, request, invalidate]);
+  return {
+    ...state,
+    refresh: useCallback(() => request(false), [request]),
+    loadMore: useCallback(() => request(true), [request])
+  };
+}
+
+export function useAgentConsoleData({
+  access,
+  tab,
+  capabilityScope,
+  runStatuses,
+  agentEditor,
+  skillEditor,
+  policyEditor,
+  runEditor
+}: {
+  access: AgentConsoleAccess;
+  tab: string;
+  capabilityScope: AgentMetadataScope;
+  runStatuses: AgentRunStatus[];
+  agentEditor: boolean;
+  skillEditor: boolean;
+  policyEditor: boolean;
+  runEditor: boolean;
+}) {
+  const { canDefinitions, canReadRun, canReadApproval, canCapabilities, canSkills, canMcp, canPolicies, canUsage } = access;
+  const definitions = useCursorList(
+    canDefinitions && (tab === 'definitions' || agentEditor || policyEditor || runEditor),
+    'definitions',
+    async (cursor) => {
+      const page = await api.listAgentDefinitions({ pageSize: 50, afterDefinitionId: cursor });
+      return { items: page.items, cursor: page.nextDefinitionId };
+    },
+    (item) => item.definitionId
+  );
+  const runs = useCursorList(
+    canReadRun && tab === 'runs',
+    `runs:${runStatuses.join(',')}`,
+    async (cursor) => {
+      const page = await api.listAgentRuns({ status: runStatuses, limit: 50, beforeRunId: cursor });
+      return { items: page.items, cursor: page.nextRunId };
+    },
+    (item) => item.runId
+  );
+  const threads = useCursorList(
+    canReadRun && tab === 'runs',
+    'threads',
+    async (cursor) => {
+      const page = await api.listAgentThreads({ limit: 50, beforeThreadId: cursor });
+      return { items: page.items, cursor: page.nextBeforeThreadId };
+    },
+    (item) => item.threadId
+  );
+  const approvals = useCursorList(
+    canReadApproval && tab === 'approvals',
+    'approvals',
+    async (cursor) => {
+      const page = await api.listAgentApprovals({ limit: 50, afterApprovalId: cursor });
+      return { items: page.items, cursor: page.nextApprovalId };
+    },
+    (item) => item.approvalId
+  );
+  const capabilities = useCursorList(
+    canCapabilities && (tab === 'capabilities' || agentEditor || skillEditor || policyEditor),
+    `capabilities:${capabilityScope}`,
+    async (cursor) => {
+      const page = await api.listAgentCapabilities({
+        metadataScope: capabilityScope,
+        pageSize: 50,
+        afterCapabilityVersionId: cursor
+      });
+      return { items: page.items, cursor: page.nextCapabilityVersionId };
+    },
+    (item) => item.capabilityVersionId
+  );
+  const models = useCursorList(
+    canCapabilities && (tab === 'capabilities' || agentEditor),
+    'models',
+    async () => ({ items: await api.listAgentModelProfiles() }),
+    (item) => item.code
+  );
+  const skillScope = agentEditor || skillEditor ? capabilityScope : 'TENANT';
+  const skills = useCursorList(
+    canSkills && (tab === 'skills-mcp' || agentEditor || skillEditor),
+    `skills:${skillScope}`,
+    async (cursor) => {
+      const page = await api.listAgentSkills({ metadataScope: skillScope, pageSize: 50, afterDefinitionId: cursor });
+      return { items: page.items, cursor: page.nextDefinitionId };
+    },
+    (item) => item.definitionId
+  );
+  const mcp = useCursorList(
+    canMcp && tab === 'skills-mcp',
+    'mcp',
+    async (cursor) => {
+      const page = await api.listAgentMcpConnections({ pageSize: 50, afterConnectionId: cursor });
+      return { items: page.items, cursor: page.nextConnectionId };
+    },
+    (item) => item.connectionId
+  );
+  const policies = useCursorList(
+    canPolicies && tab === 'policies-usage',
+    'policies',
+    async (cursor) => {
+      const page = await api.listAgentPolicies({ limit: 50, afterPolicyId: cursor });
+      return { items: page.items, cursor: page.nextPolicyId };
+    },
+    (item) => item.policyId ?? 'platform'
+  );
+  const platform = useCursorList(
+    canPolicies && tab === 'policies-usage',
+    'platform',
+    async () => ({ items: [await api.getAgentPlatformPolicy()] }),
+    () => 'platform'
+  );
+  const usage = useCursorList(
+    canUsage && tab === 'policies-usage',
+    'usage',
+    async () => ({ items: (await api.listAgentUsage({ limit: 100 })).rows }),
+    (item) => `${item.definitionId}:${item.capability?.code}:${item.capability?.version}:${item.usageCode}`
+  );
+  const groups = {
+    definitions: [definitions],
+    runs: [runs, threads],
+    approvals: [approvals],
+    capabilities: [capabilities, models],
+    'skills-mcp': [skills, mcp],
+    'policies-usage': [policies, platform, usage]
+  };
+  const visible = groups[tab as keyof typeof groups] ?? [];
+  return {
+    definitions,
+    runs,
+    threads,
+    approvals,
+    capabilities,
+    models,
+    skills,
+    mcp,
+    policies,
+    platform,
+    usage,
+    loading: visible.some((list) => list.loading),
+    errors: Array.from(new Set(visible.flatMap((list) => (list.error ? [list.error] : [])))),
+    refresh: async () => {
+      await Promise.allSettled(visible.map((list) => list.refresh()));
+    }
+  };
+}

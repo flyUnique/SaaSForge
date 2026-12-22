@@ -1,0 +1,18 @@
+.workflow-parameter-editor, .workflow-edge-inspector { display: grid; gap: 12px; }
+.workflow-parameter-editor__row { display: grid; gap: 7px; padding: 12px; border: 1px solid var(--ant-color-border-secondary, #e8ecf2); border-radius: 8px; background: var(--ant-color-bg-container, #fff); }
+.workflow-parameter-editor__heading { display: flex; gap: 8px; justify-content: space-between; align-items: start; }
+.workflow-parameter-editor__heading > span, .workflow-parameter-editor__row > small { color: #667085; font-size: 12px; }
+.workflow-parameter-editor__heading strong span { color: #d92d20; }
+.workflow-parameter-editor__name { min-width: 0; }
+.workflow-parameter-editor__name > code { display: block; overflow-wrap: anywhere; color: #667085; font-size: 12px; }
+.workflow-parameter-editor__source { display: grid; gap: 7px; }
+.workflow-data-editor__notice { padding: 10px; margin: 0; color: #475467; background: #f5f7fa; border-radius: 7px; font-size: 12px; overflow-wrap: anywhere; }
+.workflow-data-editor__error { color: #b42318; }
+.workflow-edge-inspector__route { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.workflow-edge-inspector__mapping { display: grid; gap: 8px; border: 1px solid #e4e7ec; padding: 10px; border-radius: 8px; }
+.workflow-edge-inspector__field { display: grid; gap: 5px; }
+[data-workflow-field]:focus-within { scroll-margin-top: 24px; }
+.workflow-field-focus { outline: 2px solid #84adff; outline-offset: 3px; border-radius: 6px; }
+.workflow-parameter-editor, .workflow-edge-inspector, .workflow-parameter-editor__row { min-width: 0; }
+.workflow-parameter-editor .ant-select, .workflow-edge-inspector .ant-select { width: 100%; min-width: 0; }
+.workflow-edge-inspector__route .ant-btn { max-width: 100%; height: auto; min-height: 32px; white-space: normal; overflow-wrap: anywhere; }

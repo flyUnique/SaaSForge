@@ -1,0 +1,82 @@
+import { Alert, Button, Input, Popconfirm, Select, Space } from 'antd';
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import * as api from '../../shared/api/identitySyncApi';
+import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
+import type { DirectoryIdentity, DirectorySyncRun } from '../../shared/api/identitySyncApi';
+import type { PageResult } from '../../shared/api/pageTypes';
+import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
+import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
+import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
+import { IdentityBindingDialog } from './IdentityBindingDialog';
+import { IdentitySyncRunDetails, syncStatusLabels } from './IdentitySyncRunDetails';
+
+export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: boolean; canBind: boolean; canUnbind: boolean }) {
+  const requests = useRequestEpoch(), lock = useSubmissionLock();
+  const [sources, setSources] = useState<Awaited<ReturnType<typeof api.listDirectorySources>>>(), [source, setSource] = useState<string>();
+  const [sourceError, setSourceError] = useState(false), [actionError, setActionError] = useState('');
+  const [runs, setRuns] = useState<PageResult<DirectorySyncRun>>(), [identities, setIdentities] = useState<PageResult<DirectoryIdentity>>();
+  const [runQuery, setRunQuery] = useState({ pageNo: 1, pageSize: 20 }), [identityQuery, setIdentityQuery] = useState({ pageNo: 1, pageSize: 20 });
+  const [keyword, setKeyword] = useState(''), [filter, setFilter] = useState(''), [detail, setDetail] = useState<string>(), [binding, setBinding] = useState<DirectoryIdentity>();
+  const [runError, setRunError] = useState(''), [identityError, setIdentityError] = useState(''), [runLoading, setRunLoading] = useState(false), [identityLoading, setIdentityLoading] = useState(false);
+  const loadSources = useCallback(async () => {
+    const current = requests.begin('sources'); setSourceError(false);
+    try { const result = await api.listDirectorySources(); if (current()) { setSources(result); setSource(result[0]?.sourceCode); } }
+    catch { if (current()) setSourceError(true); }
+  }, [requests]);
+  const loadRuns = useCallback(async () => {
+    const current = requests.begin('runs'); setRunLoading(true); setRunError('');
+    try { const result = await api.pageDirectorySyncRuns(runQuery); if (current()) setRuns(result); }
+    catch { if (current()) setRunError('同步记录加载失败'); } finally { if (current()) setRunLoading(false); }
+  }, [requests, runQuery]);
+  const loadIdentities = useCallback(async () => {
+    const current = requests.begin('identities'); if (!source) { setIdentities(undefined); return; }
+    setIdentityLoading(true); setIdentityError('');
+    try { const result = await api.pageDirectoryIdentityCandidates(source, { ...identityQuery, keyword: filter }); if (current()) setIdentities(result); }
+    catch { if (current()) setIdentityError('来源身份加载失败'); } finally { if (current()) setIdentityLoading(false); }
+  }, [requests, source, identityQuery, filter]);
+  useEffect(() => { void loadSources(); }, [loadSources]);
+  useEffect(() => { void loadRuns(); }, [loadRuns]);
+  useEffect(() => { void loadIdentities(); }, [loadIdentities]);
+  function start() {
+    if (!canRun || !source) return;
+    const code = source;
+    void lock.run(async () => { const current = requests.begin('action'); setActionError('');
+      try { const run = await api.startDirectorySync(code, crypto.randomUUID()); if (current()) { setDetail(run.runId); void loadRuns(); } }
+      catch { if (current()) setActionError('同步提交失败，请重试；不会自动重新提交'); }
+    });
+  }
+  function unbind(identityId: string) {
+    if (!canUnbind) return;
+    void lock.run(async () => { const current = requests.begin('action'); setActionError('');
+      try { await api.unbindDirectoryIdentity(identityId); if (current()) void loadIdentities(); }
+      catch { if (current()) setActionError('解绑失败，请刷新身份状态后重试'); }
+    });
+  }
+  return <Space direction="vertical" style={{ width: '100%' }}>
+    <ConsolePageHeader title="内部员工同步" description={<>同步公司内部员工到本地用户。需要业务访问权限时，请到<Link to="/platform/tenants">租户管理</Link>配置用户授权。</>} />
+    {actionError && <Alert type="error" message={actionError} />}
+    {detail ? <IdentitySyncRunDetails key={detail} runId={detail} onBack={() => { setDetail(undefined); void loadRuns(); void loadIdentities(); }} /> : <>
+      {sourceError && <Alert type="error" message="来源加载失败" action={<Button onClick={() => void loadSources()}>重试来源</Button>} />}
+      {sources?.length === 0 && <Alert type="warning" message="尚未配置可用的内部员工来源" />}
+      <Space wrap><Select aria-label="内部员工来源" placeholder="选择来源" value={source} disabled={lock.pending} style={{ minWidth: 200 }} options={sources?.map(s => ({ value: s.sourceCode, label: s.displayName }))} onChange={code => { requests.invalidate('identities'); setIdentities(undefined); setSource(code); setIdentityQuery({ pageNo: 1, pageSize: 20 }); setBinding(undefined); }} />
+        {canRun && <Button type="primary" loading={lock.pending} disabled={!source} onClick={start}>开始同步</Button>}
+        <Button onClick={() => { void loadRuns(); void loadIdentities(); }} disabled={lock.pending}>刷新列表</Button></Space>
+      <DataTableShell
+        recordLayout={{ title: 'sourceCode', status: 'status' }}
+        title="同步记录" loading={runLoading} error={runError} onRetry={() => void loadRuns()} dataSource={(runs?.items ?? []).map(run => ({ ...run, id: run.runId }))}
+        columns={[{ title: '来源', dataIndex: 'sourceCode' }, { title: '状态', key: 'status', render: (_, run) => syncStatusLabels[run.status] }, { title: '已处理', dataIndex: 'processedCount' }, { title: '提交时间', dataIndex: 'requestedAt' }, { title: '操作', key: 'actions', render: (_, run) => <Button onClick={() => setDetail(run.runId)}>查看详情</Button> }]}
+        pagination={{ ...runQuery, total: runs?.total ?? 0, onChange: (pageNo, pageSize) => setRunQuery({ pageNo, pageSize }) }} />
+      <DataTableShell
+        recordLayout={{ title: 'externalUuid', status: 'status' }}
+        title="来源身份与本地用户" loading={identityLoading} error={identityError} onRetry={() => void loadIdentities()} emptyText={source ? '暂无来源身份，请先执行同步' : '请先选择来源'}
+        toolbar={<Space><Input aria-label="搜索来源身份" placeholder="搜索来源 UUID 或本地用户" value={keyword} onChange={e => setKeyword(e.target.value)} /><Button disabled={!source} onClick={() => { setFilter(keyword); setIdentityQuery({ pageNo: 1, pageSize: 20 }); }}>查询</Button></Space>}
+        dataSource={(identities?.items ?? []).map(identity => ({ ...identity, id: identity.identityId }))}
+        columns={[{ title: '来源 UUID', dataIndex: 'externalUuid' }, { title: '本地用户', key: 'user', render: (_, identity) => identity.displayName ?? identity.username ?? '尚未绑定' },
+          { title: '来源状态', key: 'status', render: (_, identity) => identity.status === 'ACTIVE' ? '在职' : '已离职' }, { title: '维护方式', key: 'maintenance', render: (_, identity) => identity.maintenanceMode === 'DIRECTORY_MANAGED' ? '目录管理用户' : '仅登录身份关联' },
+          { title: '操作', key: 'actions', render: (_, identity) => identity.bindingStatus === 'UNBOUND' ? canBind && identity.status === 'ACTIVE' && <Button disabled={lock.pending} onClick={() => setBinding(identity)}>绑定用户</Button> : canUnbind && <Popconfirm title="解绑后，该来源的登录会话将失效，是否继续？" onConfirm={() => unbind(identity.identityId)}><Button disabled={lock.pending} danger>解绑</Button></Popconfirm> }]}
+        pagination={{ ...identityQuery, total: identities?.total ?? 0, onChange: (pageNo, pageSize) => setIdentityQuery({ pageNo, pageSize }) }} />
+    </>}
+    {binding && <IdentityBindingDialog key={binding.identityId} identity={binding} onClose={() => setBinding(undefined)} onBound={() => { setBinding(undefined); void loadIdentities(); }} />}
+  </Space>;
+}

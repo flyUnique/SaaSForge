@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saasforge.example.invalid/contracts/cloud-function/result-writeback-v1.schema.json",
+  "title": "SaaSForge External Automation AsyncJob Result Writeback v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "executionStatus",
+    "runtimeRequestId"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "v1"
+    },
+    "executionStatus": {
+      "type": "string",
+      "enum": [
+        "COMPLETED",
+        "FAILED"
+      ]
+    },
+    "runtimeRequestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "result": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "summary"
+      ],
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "VERIFIED",
+            "SUCCEEDED",
+            "PARTIAL_SUCCEEDED",
+            "MFA_REQUIRED",
+            "CAPTCHA_REQUIRED",
+            "AUTHENTICATION_FAILED",
+            "RETRYABLE_FAILURE",
+            "PERMANENT_FAILURE",
+            "MANUAL_REQUIRED"
+          ]
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "site_code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 64
+        },
+        "operation_code": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 96
+        },
+        "operation_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 16
+        },
+        "schema_version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 128
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "artifacts": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "artifactType",
+              "artifactRef"
+            ],
+            "properties": {
+              "artifactType": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "artifactRef": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              },
+              "mediaType": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 128
+              },
+              "itemCount": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "warnings": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "maxLength": 512
+          }
+        },
+        "checkpoint": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 65536
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 512
+        }
+      }
+    },
+    "retryable": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "safeErrorSummary": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 512
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "executionStatus": {
+            "const": "COMPLETED"
+          }
+        },
+        "required": [
+          "executionStatus"
+        ]
+      },
+      "then": {
+        "required": [
+          "result"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "executionStatus": {
+            "const": "FAILED"
+          }
+        },
+        "required": [
+          "executionStatus"
+        ]
+      },
+      "then": {
+        "required": [
+          "retryable",
+          "safeErrorSummary"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+io.saasforge.iam.autoconfigure.IamContentCacheAutoConfiguration
+io.saasforge.iam.autoconfigure.IamPersistenceAutoConfiguration
+io.saasforge.iam.autoconfigure.IamDirectoryPersistenceAutoConfiguration
+io.saasforge.iam.autoconfigure.IamInitializationInstallationAutoConfiguration
+io.saasforge.iam.autoconfigure.IamOwnedReferenceAutoConfiguration

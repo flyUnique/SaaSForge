@@ -1,0 +1,56 @@
+[
+  {
+    "file": "packages/platform-console/src/features/metadata-change/MetadataVersionDrawer.tsx",
+    "tag": "button",
+    "reason": "带摘要和版本状态的完整版本选择行，保留原生键盘按钮语义",
+    "maxCount": 1
+  },
+  {
+    "file": "packages/platform-console/src/pages/messages/NotificationFileCodePicker.tsx",
+    "tag": "input",
+    "reason": "由标准上传Button触发的隐藏文件协议输入，支持重复选择同一文件",
+    "maxCount": 1
+  },
+  {
+    "file": "packages/platform-console/src/features/im-console/ImAttachmentPicker.tsx",
+    "tag": "input",
+    "reason": "聊天和人工回复共用的隐藏附件选择输入，由标准按钮触发，选择后交给相应的附件上传流程",
+    "maxCount": 1
+  },
+  {
+    "file": "packages/platform-console/src/features/document-template/DocumentTemplateLibraryPanel.tsx",
+    "tag": "input",
+    "reason": "由标准替换文件Button触发的隐藏文件协议输入，受保存状态禁用",
+    "maxCount": 1
+  },
+  {
+    "file": "packages/platform-console/src/features/file-parsing/requests/FileParseRequestCreateModal.tsx",
+    "tag": "input",
+    "reason": "由标准选择文件Button触发的隐藏多文件协议输入，不自动上传",
+    "maxCount": 1
+  },
+  {
+    "file": "packages/platform-console/src/features/im-console/ImWorkbench.tsx",
+    "tag": "button",
+    "reason": "完整会话选择卡，含未读摘要、roving焦点与方向键导航",
+    "maxCount": 1
+  },
+  {
+    "file": "packages/platform-console/src/features/workflow-designer/WorkflowNodeLibrary.tsx",
+    "tag": "button",
+    "reason": "X6节点拖拽卡，保留拖拽坐标、类型摘要与键盘点击添加",
+    "maxCount": 1
+  },
+  {
+    "file": "packages/platform-console/src/features/workflow-designer/WorkflowNodePicker.tsx",
+    "tag": "button",
+    "reason": "带图标/说明的完整节点类型选择卡，支持键盘选择与焦点导航",
+    "maxCount": 1
+  },
+  {
+    "file": "packages/platform-console/src/features/workflow-designer/WorkflowFormSourcePicker.tsx",
+    "tag": "button",
+    "reason": "带已发布版本摘要的完整来源流程选择卡，aria-pressed表达当前选择",
+    "maxCount": 1
+  }
+]

@@ -1,0 +1,15 @@
+{
+  "e2bCommit": "587c15fffb2867ff1a66e1b267834e667da304f5",
+  "infraCommit": "e19a12b8fc5d318c6e88a8edba0a94d1f153a841",
+  "controlOpenApiBlob": "6ddde58ad77840174566d871b84b3230e296567a",
+  "envdOpenApiBlob": "a6c0500090e9018f8125b179b6704d7b5af92f4c",
+  "processProtoBlob": "99376a0e378e0aa2e959dbbf00a73c36d88fadb4",
+  "filesystemProtoBlob": "7c4c43174c6f75fa15773c2d7d3cacf72a307a04",
+  "protocolVersion": "e2b-587c15fffb2867ff1a66e1b267834e667da304f5",
+  "classpathResources": {
+    "e2b/spec/control-openapi.yml": "sha256:e01b3f5506fea2a5d2d687cf8fa9ecdf19e3d04034b313cfc92e33ad2f1bd8ed",
+    "e2b/spec/envd-openapi.yml": "sha256:c71ee2ba8dcb13d39ae0e3a831a16318df076a68272e5925a71ea830a13b7d01",
+    "e2b/proto/e2b/envd/process/process.proto": "sha256:96bc8ee16385d3a72233cda9d25e4846f0029d6f144c1523ba32d3ce62680ccd",
+    "e2b/proto/e2b/envd/filesystem/filesystem.proto": "sha256:dccb895f282c7e415bd78027a28e69470fb0ddd5de0677222518ddb6a9b88430"
+  }
+}

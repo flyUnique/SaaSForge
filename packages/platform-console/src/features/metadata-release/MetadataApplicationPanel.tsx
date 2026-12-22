@@ -1,0 +1,45 @@
+import { Alert, Button, Card, Space, Tag, Typography } from 'antd';
+import { usePermission } from '../permissions/usePermission';
+import { MetadataApplicationHistory } from './MetadataApplicationHistory';
+import { MetadataApplicationPreviewDrawer } from './MetadataApplicationPreviewDrawer';
+import { MetadataAppliedResources } from './MetadataAppliedResources';
+import { useMetadataApplication } from './useMetadataApplication';
+import { useDrawerFocusReturn } from '../../shared/hooks/useDrawerFocusReturn';
+
+export function MetadataApplicationPanel(props: { installationId: string; onChanged?: () => void }) {
+  const canRead = usePermission(['metadata-release:application:read']);
+  return canRead ? <Content key={props.installationId} {...props} /> : null;
+}
+function Content({ installationId, onChanged }: { installationId: string; onChanged?: () => void }) {
+  const state = useMetadataApplication(installationId);
+  const canApply = usePermission(['metadata-release:application:apply']);
+  const canRevert = usePermission(['metadata-release:application:revert']);
+  const applied = state.latest?.operation === 'APPLY';
+  const { captureOpener, returnFocusTo } = useDrawerFocusReturn(Boolean(state.preview));
+  function openPreview(element: HTMLElement, applicationId?: string) {
+    captureOpener(element);
+    void state.openPreview(applicationId);
+  }
+  return <Card className="metadata-application-panel" title="正式应用" extra={state.latest
+    && <Tag color={applied ? 'success' : 'default'}>{applied ? '已正式应用' : '已撤回'}</Tag>}>
+    <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <Typography.Paragraph style={{ margin: 0 }}>验收完成后，将安装的资源应用为当前 App 的本地稳定版本，供本地业务使用和复用。操作前会展示全部变更并检查依赖。</Typography.Paragraph>
+      {state.error && !state.preview && <Alert type="error" showIcon message={state.error} />}
+      <Space wrap>
+        {canApply && !applied && <Button type="primary" loading={state.pending === 'preview'} disabled={Boolean(state.pending) || state.uncertain}
+          onClick={(event) => openPreview(event.currentTarget)}>预览正式应用</Button>}
+        <Button disabled={Boolean(state.pending)} onClick={() => void state.refresh()}>刷新应用记录</Button>
+      </Space>
+      {applied && <Typography.Text type="secondary">正式应用已完成。本地版本可独立维护；如有后续本地修改，撤回时会提示冲突。</Typography.Text>}
+      {applied && state.latest && <MetadataAppliedResources key={state.latest.applicationId} receipt={state.latest} />}
+      <details><summary>应用历史{state.history ? ` · ${state.history.total} 次` : ''}</summary>
+        <MetadataApplicationHistory history={state.history} pending={Boolean(state.pending) || state.uncertain} canRevert={canRevert}
+          onPage={state.setPageNo} onRevert={(id, element) => openPreview(element, id)} />
+      </details>
+      {state.preview && <MetadataApplicationPreviewDrawer key={state.preview.previewId} preview={state.preview}
+        pending={state.pending === 'confirm'} uncertain={state.uncertain} error={state.error} onClose={state.closePreview} returnFocusTo={returnFocusTo}
+        onRefresh={() => void state.openPreview(state.preview?.revertsApplicationId)}
+        onConfirm={(reason, replacements) => { void state.confirm(reason, replacements).then((receipt) => { if (receipt) onChanged?.(); }); }} />}
+    </Space>
+  </Card>;
+}

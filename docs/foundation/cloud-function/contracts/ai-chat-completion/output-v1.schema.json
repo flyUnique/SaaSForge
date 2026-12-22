@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saasforge.example.invalid/contracts/ai-chat-completion/output-v1.schema.json",
+  "title": "SaaSForge AI Chat Completion Output v1",
+  "type": "object",
+  "additionalProperties": true,
+  "required": ["content"],
+  "properties": {
+    "content": {
+      "type": "object"
+    },
+    "providerRequestId": {
+      "type": ["string", "null"],
+      "maxLength": 128
+    },
+    "promptTokens": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "completionTokens": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

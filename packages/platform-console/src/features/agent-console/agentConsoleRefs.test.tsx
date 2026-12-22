@@ -1,0 +1,94 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { AgentCapability, AgentSkillSummary } from '../../entities/agent/types';
+import { CapabilityRefList, type CapabilityRefValue } from './CapabilityRefList';
+import { SkillRefList, type SkillRefValue } from './SkillRefList';
+
+const api = vi.hoisted(() => ({ getAgentSkill: vi.fn() }));
+vi.mock('../../shared/api/agentApi', () => api);
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+
+function CapabilityHost({ capabilities }: { capabilities: AgentCapability[] }) {
+  const [value, setValue] = useState<CapabilityRefValue[]>([]);
+  return <CapabilityRefList value={value} onChange={setValue} capabilities={capabilities} />;
+}
+
+function SkillHost({ skills }: { skills: AgentSkillSummary[] }) {
+  const [value, setValue] = useState<SkillRefValue[]>([]);
+  return <SkillRefList value={value} onChange={setValue} skills={skills} />;
+}
+
+describe('agent console ref lists', () => {
+  it('adds a catalog capability as code plus version', () => {
+    render(
+      <CapabilityHost
+        capabilities={[{
+          capabilityVersionId: '5001',
+          metadataScope: 'TENANT',
+          capabilityCode: 'saasforge.sandbox.run-code',
+          capabilityVersion: 1,
+          executionTarget: 'SANDBOX',
+          status: 'ACTIVE',
+          dataClassification: 'INTERNAL',
+          requiredPermissions: [],
+          allowedPrincipalTypes: ['SYS_USER'],
+          allowedAuthenticationMethods: ['BEARER'],
+          audiences: [],
+          riskLevel: 'READ_ONLY',
+          minimumApprovalMode: 'NONE',
+          idempotencyMode: 'IDEMPOTENT',
+          timeoutMillis: '30000',
+          maxInputBytes: '4096',
+          maxOutputBytes: '65536'
+        }]}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '添加能力' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '能力 1' }));
+    fireEvent.click(screen.getByText('saasforge.sandbox.run-code / v1'));
+    expect(screen.getByText('saasforge.sandbox.run-code / v1')).toBeInTheDocument();
+  });
+
+  it('offers exact ACTIVE releases rather than the latest staged version', async () => {
+    api.getAgentSkill.mockResolvedValue({ releases: [{ releaseId: '20', releaseNo: 1, status: 'ACTIVE' }, { releaseId: '21', releaseNo: 2, status: 'STAGED' }] });
+    render(
+      <SkillHost
+        skills={[
+          {
+            definitionId: '1',
+            metadataScope: 'TENANT',
+            skillCode: 'draft-only',
+            skillName: 'Draft',
+            status: 'ACTIVE',
+            lastReleaseNo: 0,
+            versionNo: '1',
+            createdAt: '2026-08-29T08:00:00Z',
+            updatedAt: '2026-08-29T08:00:00Z'
+          },
+          {
+            definitionId: '2',
+            metadataScope: 'TENANT',
+            skillCode: 'workflow-basics',
+            skillName: 'Workflow Basics',
+            status: 'ACTIVE',
+            lastReleaseNo: 2,
+            versionNo: '1',
+            createdAt: '2026-08-29T08:00:00Z',
+            updatedAt: '2026-08-29T08:00:00Z'
+          }
+        ]}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '添加 Skill' }));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Skill 1' }));
+    expect(screen.queryByText('draft-only / r0')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('workflow-basics', { selector: '.ant-select-item-option-content' }));
+    await waitFor(() => expect(api.getAgentSkill).toHaveBeenCalledWith('2'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Skill 版本 1' }));
+    expect(screen.queryByText('r2')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('r1', { selector: '.ant-select-item-option-content' }));
+    expect(screen.getByRole('combobox', { name: 'Skill 版本 1' }).closest('.ant-select')).toHaveTextContent('r1');
+  });
+});

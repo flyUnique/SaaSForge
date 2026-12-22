@@ -1,0 +1,11 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "saasforge-file-parse-tool"
+version = "0.1.0"
+license = { file = "../../LICENSE" }
+description = "Bounded file-parse-tool/v1 transport SDK"
+requires-python = ">=3.11"
+dependencies = []

@@ -1,0 +1,1124 @@
+[
+  {
+    "source": "spec-examples.json",
+    "group": "Level 1 Examples",
+    "template": "{var}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "value"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 1 Examples",
+    "template": "'{var}'",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "'value'"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 1 Examples",
+    "template": "{hello}",
+    "arguments": {
+      "hello": "Hello World!"
+    },
+    "expected": "Hello%20World%21"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 2 Examples",
+    "template": "{+var}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "value"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 2 Examples",
+    "template": "{+hello}",
+    "arguments": {
+      "hello": "Hello World!"
+    },
+    "expected": "Hello%20World!"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 2 Examples",
+    "template": "{+path}/here",
+    "arguments": {
+      "path": "/foo/bar"
+    },
+    "expected": "/foo/bar/here"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 2 Examples",
+    "template": "here?ref={+path}",
+    "arguments": {
+      "path": "/foo/bar"
+    },
+    "expected": "here?ref=/foo/bar"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "map?{x,y}",
+    "arguments": {
+      "x": "1024",
+      "y": "768"
+    },
+    "expected": "map?1024,768"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "{x,hello,y}",
+    "arguments": {
+      "x": "1024",
+      "hello": "Hello World!",
+      "y": "768"
+    },
+    "expected": "1024,Hello%20World%21,768"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "{+x,hello,y}",
+    "arguments": {
+      "x": "1024",
+      "hello": "Hello World!",
+      "y": "768"
+    },
+    "expected": "1024,Hello%20World!,768"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "{+path,x}/here",
+    "arguments": {
+      "path": "/foo/bar",
+      "x": "1024"
+    },
+    "expected": "/foo/bar,1024/here"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "{#x,hello,y}",
+    "arguments": {
+      "x": "1024",
+      "hello": "Hello World!",
+      "y": "768"
+    },
+    "expected": "#1024,Hello%20World!,768"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "{#path,x}/here",
+    "arguments": {
+      "path": "/foo/bar",
+      "x": "1024"
+    },
+    "expected": "#/foo/bar,1024/here"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "X{.var}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "X.value"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "X{.x,y}",
+    "arguments": {
+      "x": "1024",
+      "y": "768"
+    },
+    "expected": "X.1024.768"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "{/var}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "/value"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "{/var,x}/here",
+    "arguments": {
+      "var": "value",
+      "x": "1024"
+    },
+    "expected": "/value/1024/here"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "{;x,y}",
+    "arguments": {
+      "x": "1024",
+      "y": "768"
+    },
+    "expected": ";x=1024;y=768"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "{;x,y,empty}",
+    "arguments": {
+      "x": "1024",
+      "y": "768",
+      "empty": ""
+    },
+    "expected": ";x=1024;y=768;empty"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "{?x,y}",
+    "arguments": {
+      "x": "1024",
+      "y": "768"
+    },
+    "expected": "?x=1024&y=768"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "{?x,y,empty}",
+    "arguments": {
+      "x": "1024",
+      "y": "768",
+      "empty": ""
+    },
+    "expected": "?x=1024&y=768&empty="
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "?fixed=yes{&x}",
+    "arguments": {
+      "x": "1024"
+    },
+    "expected": "?fixed=yes&x=1024"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 3 Examples",
+    "template": "{&x,y,empty}",
+    "arguments": {
+      "x": "1024",
+      "y": "768",
+      "empty": ""
+    },
+    "expected": "&x=1024&y=768&empty="
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 4 Examples",
+    "template": "{var:3}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "val"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 4 Examples",
+    "template": "{var:30}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "value"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 4 Examples",
+    "template": "{+path:6}/here",
+    "arguments": {
+      "path": "/foo/bar"
+    },
+    "expected": "/foo/b/here"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 4 Examples",
+    "template": "{#path:6}/here",
+    "arguments": {
+      "path": "/foo/bar"
+    },
+    "expected": "#/foo/b/here"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 4 Examples",
+    "template": "X{.var:3}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "X.val"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 4 Examples",
+    "template": "{/var:1,var}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "/v/value"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 4 Examples",
+    "template": "{;hello:5}",
+    "arguments": {
+      "hello": "Hello World!"
+    },
+    "expected": ";hello=Hello"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 4 Examples",
+    "template": "{?var:3}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "?var=val"
+  },
+  {
+    "source": "spec-examples.json",
+    "group": "Level 4 Examples",
+    "template": "{&var:3}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "&var=val"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.2 Simple String Expansion",
+    "template": "{var}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "value"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.2 Simple String Expansion",
+    "template": "{hello}",
+    "arguments": {
+      "hello": "Hello World!"
+    },
+    "expected": "Hello%20World%21"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.2 Simple String Expansion",
+    "template": "{half}",
+    "arguments": {
+      "half": "50%"
+    },
+    "expected": "50%25"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.2 Simple String Expansion",
+    "template": "O{empty}X",
+    "arguments": {
+      "empty": ""
+    },
+    "expected": "OX"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.2 Simple String Expansion",
+    "template": "{x,y}",
+    "arguments": {
+      "x": "1024",
+      "y": "768"
+    },
+    "expected": "1024,768"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.2 Simple String Expansion",
+    "template": "{x,hello,y}",
+    "arguments": {
+      "x": "1024",
+      "hello": "Hello World!",
+      "y": "768"
+    },
+    "expected": "1024,Hello%20World%21,768"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.2 Simple String Expansion",
+    "template": "?{x,empty}",
+    "arguments": {
+      "x": "1024",
+      "empty": ""
+    },
+    "expected": "?1024,"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.2 Simple String Expansion",
+    "template": "{var:3}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "val"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.2 Simple String Expansion",
+    "template": "{var:30}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "value"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.3 Reserved Expansion",
+    "template": "{+var}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "value"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.3 Reserved Expansion",
+    "template": "{/var,empty}",
+    "arguments": {
+      "var": "value",
+      "empty": ""
+    },
+    "expected": "/value/"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.3 Reserved Expansion",
+    "template": "{+hello}",
+    "arguments": {
+      "hello": "Hello World!"
+    },
+    "expected": "Hello%20World!"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.3 Reserved Expansion",
+    "template": "{+half}",
+    "arguments": {
+      "half": "50%"
+    },
+    "expected": "50%25"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.3 Reserved Expansion",
+    "template": "{base}index",
+    "arguments": {
+      "base": "http://example.com/home/"
+    },
+    "expected": "http%3A%2F%2Fexample.com%2Fhome%2Findex"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.3 Reserved Expansion",
+    "template": "{+base}index",
+    "arguments": {
+      "base": "http://example.com/home/"
+    },
+    "expected": "http://example.com/home/index"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.3 Reserved Expansion",
+    "template": "O{+empty}X",
+    "arguments": {
+      "empty": ""
+    },
+    "expected": "OX"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.3 Reserved Expansion",
+    "template": "{+path}/here",
+    "arguments": {
+      "path": "/foo/bar"
+    },
+    "expected": "/foo/bar/here"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.3 Reserved Expansion",
+    "template": "{+path:6}/here",
+    "arguments": {
+      "path": "/foo/bar"
+    },
+    "expected": "/foo/b/here"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.3 Reserved Expansion",
+    "template": "here?ref={+path}",
+    "arguments": {
+      "path": "/foo/bar"
+    },
+    "expected": "here?ref=/foo/bar"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.3 Reserved Expansion",
+    "template": "up{+path}{var}/here",
+    "arguments": {
+      "path": "/foo/bar",
+      "var": "value"
+    },
+    "expected": "up/foo/barvalue/here"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.3 Reserved Expansion",
+    "template": "{+x,hello,y}",
+    "arguments": {
+      "x": "1024",
+      "hello": "Hello World!",
+      "y": "768"
+    },
+    "expected": "1024,Hello%20World!,768"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.3 Reserved Expansion",
+    "template": "{+path,x}/here",
+    "arguments": {
+      "path": "/foo/bar",
+      "x": "1024"
+    },
+    "expected": "/foo/bar,1024/here"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.4 Fragment Expansion",
+    "template": "{#var}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "#value"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.4 Fragment Expansion",
+    "template": "{#hello}",
+    "arguments": {
+      "hello": "Hello World!"
+    },
+    "expected": "#Hello%20World!"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.4 Fragment Expansion",
+    "template": "{#half}",
+    "arguments": {
+      "half": "50%"
+    },
+    "expected": "#50%25"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.4 Fragment Expansion",
+    "template": "foo{#empty}",
+    "arguments": {
+      "empty": ""
+    },
+    "expected": "foo#"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.4 Fragment Expansion",
+    "template": "{#x,hello,y}",
+    "arguments": {
+      "x": "1024",
+      "hello": "Hello World!",
+      "y": "768"
+    },
+    "expected": "#1024,Hello%20World!,768"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.4 Fragment Expansion",
+    "template": "{#path,x}/here",
+    "arguments": {
+      "path": "/foo/bar",
+      "x": "1024"
+    },
+    "expected": "#/foo/bar,1024/here"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.4 Fragment Expansion",
+    "template": "{#path:6}/here",
+    "arguments": {
+      "path": "/foo/bar"
+    },
+    "expected": "#/foo/b/here"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.5 Label Expansion with Dot-Prefix",
+    "template": "{.who}",
+    "arguments": {
+      "who": "fred"
+    },
+    "expected": ".fred"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.5 Label Expansion with Dot-Prefix",
+    "template": "{.who,who}",
+    "arguments": {
+      "who": "fred"
+    },
+    "expected": ".fred.fred"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.5 Label Expansion with Dot-Prefix",
+    "template": "{.half,who}",
+    "arguments": {
+      "half": "50%",
+      "who": "fred"
+    },
+    "expected": ".50%25.fred"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.5 Label Expansion with Dot-Prefix",
+    "template": "X{.var}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "X.value"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.5 Label Expansion with Dot-Prefix",
+    "template": "X{.var:3}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "X.val"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.5 Label Expansion with Dot-Prefix",
+    "template": "X{.empty}",
+    "arguments": {
+      "empty": ""
+    },
+    "expected": "X."
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.6 Path Segment Expansion",
+    "template": "{/who}",
+    "arguments": {
+      "who": "fred"
+    },
+    "expected": "/fred"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.6 Path Segment Expansion",
+    "template": "{/who,who}",
+    "arguments": {
+      "who": "fred"
+    },
+    "expected": "/fred/fred"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.6 Path Segment Expansion",
+    "template": "{/half,who}",
+    "arguments": {
+      "half": "50%",
+      "who": "fred"
+    },
+    "expected": "/50%25/fred"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.6 Path Segment Expansion",
+    "template": "{/who,dub}",
+    "arguments": {
+      "who": "fred",
+      "dub": "me/too"
+    },
+    "expected": "/fred/me%2Ftoo"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.6 Path Segment Expansion",
+    "template": "{/var}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "/value"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.6 Path Segment Expansion",
+    "template": "{/var,empty}",
+    "arguments": {
+      "var": "value",
+      "empty": ""
+    },
+    "expected": "/value/"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.6 Path Segment Expansion",
+    "template": "{/var,x}/here",
+    "arguments": {
+      "var": "value",
+      "x": "1024"
+    },
+    "expected": "/value/1024/here"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.6 Path Segment Expansion",
+    "template": "{/var:1,var}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "/v/value"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.7 Path-Style Parameter Expansion",
+    "template": "{;who}",
+    "arguments": {
+      "who": "fred"
+    },
+    "expected": ";who=fred"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.7 Path-Style Parameter Expansion",
+    "template": "{;half}",
+    "arguments": {
+      "half": "50%"
+    },
+    "expected": ";half=50%25"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.7 Path-Style Parameter Expansion",
+    "template": "{;empty}",
+    "arguments": {
+      "empty": ""
+    },
+    "expected": ";empty"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.7 Path-Style Parameter Expansion",
+    "template": "{;hello:5}",
+    "arguments": {
+      "hello": "Hello World!"
+    },
+    "expected": ";hello=Hello"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.7 Path-Style Parameter Expansion",
+    "template": "{;v,empty,who}",
+    "arguments": {
+      "v": "6",
+      "empty": "",
+      "who": "fred"
+    },
+    "expected": ";v=6;empty;who=fred"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.7 Path-Style Parameter Expansion",
+    "template": "{;x,y}",
+    "arguments": {
+      "x": "1024",
+      "y": "768"
+    },
+    "expected": ";x=1024;y=768"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.7 Path-Style Parameter Expansion",
+    "template": "{;x,y,empty}",
+    "arguments": {
+      "x": "1024",
+      "y": "768",
+      "empty": ""
+    },
+    "expected": ";x=1024;y=768;empty"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.8 Form-Style Query Expansion",
+    "template": "{?who}",
+    "arguments": {
+      "who": "fred"
+    },
+    "expected": "?who=fred"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.8 Form-Style Query Expansion",
+    "template": "{?half}",
+    "arguments": {
+      "half": "50%"
+    },
+    "expected": "?half=50%25"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.8 Form-Style Query Expansion",
+    "template": "{?x,y}",
+    "arguments": {
+      "x": "1024",
+      "y": "768"
+    },
+    "expected": "?x=1024&y=768"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.8 Form-Style Query Expansion",
+    "template": "{?x,y,empty}",
+    "arguments": {
+      "x": "1024",
+      "y": "768",
+      "empty": ""
+    },
+    "expected": "?x=1024&y=768&empty="
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.8 Form-Style Query Expansion",
+    "template": "{?var:3}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "?var=val"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.9 Form-Style Query Continuation",
+    "template": "{&who}",
+    "arguments": {
+      "who": "fred"
+    },
+    "expected": "&who=fred"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.9 Form-Style Query Continuation",
+    "template": "{&half}",
+    "arguments": {
+      "half": "50%"
+    },
+    "expected": "&half=50%25"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.9 Form-Style Query Continuation",
+    "template": "?fixed=yes{&x}",
+    "arguments": {
+      "x": "1024"
+    },
+    "expected": "?fixed=yes&x=1024"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.9 Form-Style Query Continuation",
+    "template": "{&var:3}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "&var=val"
+  },
+  {
+    "source": "spec-examples-by-section.json",
+    "group": "3.2.9 Form-Style Query Continuation",
+    "template": "{&x,y,empty}",
+    "arguments": {
+      "x": "1024",
+      "y": "768",
+      "empty": ""
+    },
+    "expected": "&x=1024&y=768&empty="
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 1",
+    "template": "{/id*}",
+    "arguments": {
+      "id": "person"
+    },
+    "expected": "/person"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 1",
+    "template": "/test{/Some%20Thing}",
+    "arguments": {
+      "Some%20Thing": "foo"
+    },
+    "expected": "/test/foo"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 1",
+    "template": "/base{/group_id,first_name}/pages{/page,lang}{?format,q}",
+    "arguments": {
+      "group_id": "12345",
+      "first_name": "John",
+      "page": "5",
+      "lang": "en",
+      "format": "json",
+      "q": "URI Templates"
+    },
+    "expected": "/base/12345/John/pages/5/en?format=json&q=URI%20Templates"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 1",
+    "template": "/sparql{?query}",
+    "arguments": {
+      "query": "PREFIX dc: <http://purl.org/dc/elements/1.1/> SELECT ?book ?who WHERE { ?book dc:creator ?who }"
+    },
+    "expected": "/sparql?query=PREFIX%20dc%3A%20%3Chttp%3A%2F%2Fpurl.org%2Fdc%2Felements%2F1.1%2F%3E%20SELECT%20%3Fbook%20%3Fwho%20WHERE%20%7B%20%3Fbook%20dc%3Acreator%20%3Fwho%20%7D"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 1",
+    "template": "/go{?uri}",
+    "arguments": {
+      "uri": "http://example.org/?uri=http%3A%2F%2Fexample.org%2F"
+    },
+    "expected": "/go?uri=http%3A%2F%2Fexample.org%2F%3Furi%3Dhttp%253A%252F%252Fexample.org%252F"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 1",
+    "template": "/service{?word}",
+    "arguments": {
+      "word": "drücken"
+    },
+    "expected": "/service?word=dr%C3%BCcken"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 1",
+    "template": "/lookup{?Stra%C3%9Fe}",
+    "arguments": {
+      "Stra%C3%9Fe": "Grüner Weg"
+    },
+    "expected": "/lookup?Stra%C3%9Fe=Gr%C3%BCner%20Weg"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 1",
+    "template": "{random}",
+    "arguments": {
+      "random": "šöäŸœñê€£¥‡ÑÒÓÔÕÖ×ØÙÚàáâãäåæçÿ"
+    },
+    "expected": "%C5%A1%C3%B6%C3%A4%C5%B8%C5%93%C3%B1%C3%AA%E2%82%AC%C2%A3%C2%A5%E2%80%A1%C3%91%C3%92%C3%93%C3%94%C3%95%C3%96%C3%97%C3%98%C3%99%C3%9A%C3%A0%C3%A1%C3%A2%C3%A3%C3%A4%C3%A5%C3%A6%C3%A7%C3%BF"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 4: Numeric Keys",
+    "template": "{42}",
+    "arguments": {
+      "42": "The Answer to the Ultimate Question of Life, the Universe, and Everything"
+    },
+    "expected": "The%20Answer%20to%20the%20Ultimate%20Question%20of%20Life%2C%20the%20Universe%2C%20and%20Everything"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 4: Numeric Keys",
+    "template": "{?42}",
+    "arguments": {
+      "42": "The Answer to the Ultimate Question of Life, the Universe, and Everything"
+    },
+    "expected": "?42=The%20Answer%20to%20the%20Ultimate%20Question%20of%20Life%2C%20the%20Universe%2C%20and%20Everything"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 6: Reserved Expansion",
+    "template": "{+id}",
+    "arguments": {
+      "id": "admin%2F"
+    },
+    "expected": "admin%2F"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 6: Reserved Expansion",
+    "template": "{#id}",
+    "arguments": {
+      "id": "admin%2F"
+    },
+    "expected": "#admin%2F"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 6: Reserved Expansion",
+    "template": "{id}",
+    "arguments": {
+      "id": "admin%2F"
+    },
+    "expected": "admin%252F"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 6: Reserved Expansion",
+    "template": "{+not_pct}",
+    "arguments": {
+      "not_pct": "%foo"
+    },
+    "expected": "%25foo"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 6: Reserved Expansion",
+    "template": "{#not_pct}",
+    "arguments": {
+      "not_pct": "%foo"
+    },
+    "expected": "#%25foo"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 6: Reserved Expansion",
+    "template": "{not_pct}",
+    "arguments": {
+      "not_pct": "%foo"
+    },
+    "expected": "%25foo"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 7: Prefix Modifiers with Multibyte Characters",
+    "template": "{greek:1}",
+    "arguments": {
+      "greek": "αβγδε"
+    },
+    "expected": "%CE%B1"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 7: Prefix Modifiers with Multibyte Characters",
+    "template": "{greek:2}",
+    "arguments": {
+      "greek": "αβγδε"
+    },
+    "expected": "%CE%B1%CE%B2"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 7: Prefix Modifiers with Multibyte Characters",
+    "template": "{+greek:2}",
+    "arguments": {
+      "greek": "αβγδε"
+    },
+    "expected": "%CE%B1%CE%B2"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 7: Prefix Modifiers with Multibyte Characters",
+    "template": "{greek:30}",
+    "arguments": {
+      "greek": "αβγδε"
+    },
+    "expected": "%CE%B1%CE%B2%CE%B3%CE%B4%CE%B5"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 7: Prefix Modifiers with Multibyte Characters",
+    "template": "{currency:1}",
+    "arguments": {
+      "currency": "€uro"
+    },
+    "expected": "%E2%82%AC"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 7: Prefix Modifiers with Multibyte Characters",
+    "template": "{?currency:1}",
+    "arguments": {
+      "currency": "€uro"
+    },
+    "expected": "?currency=%E2%82%AC"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 7: Prefix Modifiers with Multibyte Characters",
+    "template": "{clef:1}",
+    "arguments": {
+      "clef": "𝄞stave"
+    },
+    "expected": "%F0%9D%84%9E"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 7: Prefix Modifiers with Multibyte Characters",
+    "template": "{var:9999}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "value"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 8: Literal Encoding",
+    "template": "café/{var}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "caf%C3%A9/value"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 8: Literal Encoding",
+    "template": "x%20y/{var}",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "x%20y/value"
+  },
+  {
+    "source": "extended-tests.json",
+    "group": "Additional Examples 8: Literal Encoding",
+    "template": "x%20y{var}z%20w",
+    "arguments": {
+      "var": "value"
+    },
+    "expected": "x%20yvaluez%20w"
+  }
+]

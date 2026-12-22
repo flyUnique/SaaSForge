@@ -1,0 +1,12 @@
+import * as w from '../../shared/api/wire';
+export const decision = w.oneOf(['APPROVE', 'REJECT'] as const);
+const principal = w.oneOf(['SYS_USER', 'CUSTOMER', 'GRANT', 'ANONYMOUS', 'SYSTEM'] as const);
+export const parseActionCard = w.record({ actionId: w.id, messageId: w.id, runId: w.id, approvalId: w.id, expiresAt: w.webTime, used: w.boolean });
+const approval = w.record({ approvalId: w.id, runId: w.id, stepId: w.id, toolCallId: w.id, asyncJobId: w.id, mode: w.oneOf(['NONE', 'SINGLE', 'DUAL'] as const), riskLevel: w.oneOf(['READ_ONLY', 'REVERSIBLE_WRITE', 'BUSINESS_MUTATION', 'IRREVERSIBLE_HIGH_RISK'] as const), frozenArgumentDigest: w.text, status: w.oneOf(['PENDING', 'APPROVED', 'REJECTED', 'EXPIRED', 'CONSUMED', 'CANCELLED'] as const), requiredDecisionCount: w.positiveInteger, acceptedDecisionCount: w.integer, expiresAt: w.webTime, createdAt: w.webTime, consumedAt: w.nullable(w.webTime), terminalAt: w.nullable(w.webTime), versionNo: w.long });
+const decisionView = w.record({ decisionId: w.id, approvalId: w.id, decisionEventId: w.text, decisionSlot: w.positiveInteger, decision, actorType: principal, actorId: w.id, safeReason: w.text, decidedAt: w.webTime });
+export const parseApprovalDetail = w.record({ approval, decisions: w.list(decisionView) });
+export const parseActionPreview = w.record({ detail: parseApprovalDetail, capabilityCode: w.text, capabilityVersion: w.positiveInteger, requesterType: principal, requesterId: w.nullable(w.id), arguments: w.jsonValue, argumentsAvailable: w.boolean, previewTruncated: w.boolean, canDecide: w.boolean, decisionUnavailableReason: w.nullable(w.text) });
+export const parseActionDecision = w.record({ detail: parseApprovalDetail, changed: w.boolean, idempotentReplay: w.boolean });
+export type ImActionCard = ReturnType<typeof parseActionCard>;
+export type ImActionPreview = ReturnType<typeof parseActionPreview>;
+export type ImActionDecision = ReturnType<typeof parseActionDecision>;

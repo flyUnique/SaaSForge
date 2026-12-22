@@ -1,0 +1,2 @@
+io.saasforge.common.redis.autoconfigure.SaaSForgeRedisAutoConfiguration
+io.saasforge.event.autoconfigure.EventRuntimeAutoConfiguration

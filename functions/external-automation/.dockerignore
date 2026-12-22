@@ -1,0 +1,15 @@
+# Keep the image build context limited to runtime sources.
+tests/
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.venv/
+**/venv/
+**/.mypy_cache/
+**/.ruff_cache/
+config/env/.env.local
+config/env/.env.test
+config/env/.env.prod
+*.md
+.git
+.gitignore

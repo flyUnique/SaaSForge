@@ -1,0 +1,102 @@
+import type { BiId } from '../../../entities/bi/commonTypes';
+
+export type DashboardDraftWidget = {
+  widgetKey: string;
+  chartVersionId: BiId;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  title: string;
+  minW?: number;
+  minH?: number;
+  visible?: boolean;
+  refreshSeconds?: number;
+};
+
+export type DashboardDraftFilter = {
+  filterKey: string;
+  title: string;
+  type: 'STRING' | 'NUMBER' | 'DATE' | 'DATETIME';
+};
+
+export type DashboardLayoutItem = {
+  i: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+export function applyGridLayout(
+  widgets: DashboardDraftWidget[],
+  layout: readonly DashboardLayoutItem[]
+): DashboardDraftWidget[] {
+  const byKey = new Map(layout.map((item) => [item.i, item]));
+  return widgets.map((widget) => {
+    const next = byKey.get(widget.widgetKey);
+    if (!next) {
+      return widget;
+    }
+    assertGridBounds(next.x, next.w);
+    return {
+      ...widget,
+      x: next.x,
+      y: Math.max(0, next.y),
+      w: next.w,
+      h: Math.max(1, next.h)
+    };
+  });
+}
+
+export function addWidget(
+  widgets: DashboardDraftWidget[],
+  widget: DashboardDraftWidget
+): DashboardDraftWidget[] {
+  const normalizedKey = normalizeWidgetKey(widget.widgetKey);
+  if (widgets.some((item) => item.widgetKey === normalizedKey)) {
+    throw new Error('Widget key 必须唯一');
+  }
+  assertGridBounds(widget.x, widget.w);
+  return [
+    ...widgets,
+    {
+      ...widget,
+      widgetKey: normalizedKey,
+      y: Math.max(0, widget.y),
+      h: Math.max(1, widget.h)
+    }
+  ];
+}
+
+export function dashboardCapacityIssues(input: {
+  widgets: DashboardDraftWidget[];
+  filters: DashboardDraftFilter[];
+  uniqueDatasetVersionIds: string[];
+}): string[] {
+  const issues: string[] = [];
+  if (input.widgets.length > 50) {
+    issues.push('Widget 最多 50 个');
+  }
+  if (input.filters.length > 20) {
+    issues.push('全局筛选器最多 20 个');
+  }
+  if (new Set(input.uniqueDatasetVersionIds).size > 20) {
+    issues.push('唯一 Dataset Version 最多 20 个');
+  }
+  return issues;
+}
+
+export function normalizeWidgetKey(value: string): string {
+  return value.trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64);
+}
+
+function assertGridBounds(x: number, w: number) {
+  if (!Number.isInteger(x) || !Number.isInteger(w) || x < 0 || w <= 0 || x + w > 12) {
+    throw new Error('Widget 超出 12 列边界');
+  }
+}

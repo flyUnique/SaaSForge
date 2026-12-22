@@ -1,0 +1,19 @@
+.file-parse-diagnostics { width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.file-parse-diagnostics .ant-space-item { min-width: 0; max-width: 100%; }
+.file-parse-diagnostics-surface { position: relative; width: fit-content; max-width: 100%; margin: auto; }
+.file-parse-diagnostics-surface > img, .file-parse-diagnostics-surface > canvas { display: block; max-width: 100%; height: auto; }
+.file-parse-diagnostics-scroll { max-width: 100%; overflow: auto; }
+.file-parse-diagnostics-zoom { margin-bottom: 12px; }
+.file-parse-diagnostics-surface[data-scaled="true"] > img, .file-parse-diagnostics-surface[data-scaled="true"] > canvas { width: 100%; max-width: none; }
+.file-parse-diagnostics-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.file-parse-diagnostics-overlay[data-interactive="true"] { pointer-events: auto; }
+.file-parse-diagnostics-overlay [role="button"] { cursor: pointer; }
+.file-parse-diagnostics-overlay [role="button"]:focus-visible { outline: 3px solid currentColor; }
+.file-parse-diagnostics-literal { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 400px; overflow: auto; }
+.file-parse-diagnostics-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; width: 100%; }
+.file-parse-diagnostics-select { width: 100%; }
+.file-parse-diagnostics-legend { display: flex; flex-wrap: wrap; gap: 12px; }
+.file-parse-diagnostics-legend svg { width: 44px; height: 16px; vertical-align: middle; }
+.file-parse-diagnostics-proof { margin: 0; }
+.file-parse-diagnostics-proof dt { font-weight: 600; margin-top: 8px; }
+.file-parse-diagnostics-proof dd { margin: 0; overflow-wrap: anywhere; }

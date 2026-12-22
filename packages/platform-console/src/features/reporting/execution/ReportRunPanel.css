@@ -1,0 +1,29 @@
+.report-run {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  padding: 16px 20px 20px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+.report-run--embedded { padding: 0; background: transparent; border: 0; }
+.report-run__header, .report-run__progress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.report-run__header h1.ant-typography { font-size: 16px; line-height: 24px; margin: 0; overflow-wrap: anywhere; }
+.report-run__progress { font-size: 13px; }
+.report-run__progress .ant-tag { margin: 0; }
+.report-run__actions { margin-inline-start: auto; }
+.report-run > .ant-btn { justify-self: start; }
+.report-run .ant-alert { overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .report-run { gap: 12px; padding: 12px; }
+  .report-run--embedded { padding: 0; }
+  .report-run__header .ant-typography { font-size: 16px; }
+  .report-run__progress .ant-typography { font-size: 12px; }
+  .report-run__actions { width: 100%; justify-content: space-between; }
+  .report-run__actions .ant-btn { padding-inline: 8px; min-height: 36px; }
+  .report-run__actions .ant-btn-sm { padding-inline: 0; }
+  .report-run .ant-alert { flex-wrap: wrap; gap: 8px; }
+  .report-run .ant-alert-action { margin-inline-start: 0; }
+}

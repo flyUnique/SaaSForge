@@ -1,0 +1,36 @@
+.report-public-view {
+  box-sizing: border-box;
+  max-width: 1520px;
+  margin-inline: auto;
+  padding: 24px 32px;
+  color: #1f2329;
+}
+.report-public-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 16px;
+  font-size: 13px;
+  color: #525d6e;
+}
+.report-public-heading h1 {
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: #1f2329;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.report-public-heading .ant-tag { background: #faf4e6; color: #795100; margin: 0; }
+.report-public-heading > span:last-child { margin-inline-start: auto; }
+.report-public-loading { display: flex; justify-content: center; min-height: 32vh; color: #525d6e; }
+@media (max-width: 767px) {
+  .report-public-view { padding: 16px 12px; }
+  .report-public-heading { margin-bottom: 12px; row-gap: 4px; }
+  .report-public-heading h1 { font-size: 19px; }
+  .report-public-heading > span:last-child { font-size: 12px; margin-inline-start: 0; }
+}
+@media print {
+  .report-public-view { padding: 0; }
+}

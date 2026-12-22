@@ -1,0 +1,7 @@
+io.saasforge.bi.autoconfigure.BiPersistenceAutoConfiguration
+io.saasforge.bi.autoconfigure.BiIamPermissionAutoConfiguration
+io.saasforge.bi.autoconfigure.BiRuntimePortAutoConfiguration
+io.saasforge.bi.autoconfigure.BiDataExchangeAdapterAutoConfiguration
+io.saasforge.bi.autoconfigure.BiApplicationAutoConfiguration
+io.saasforge.bi.autoconfigure.BiRuntimeAutoConfiguration
+io.saasforge.bi.autoconfigure.BiMetadataCacheAutoConfiguration

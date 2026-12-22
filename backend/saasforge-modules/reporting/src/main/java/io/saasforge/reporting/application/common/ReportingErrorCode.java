@@ -1,0 +1,28 @@
+package io.saasforge.reporting.application.common;
+
+public enum ReportingErrorCode {
+    SERVICE_UNAVAILABLE,
+    INVALID_REQUEST,
+    SCHEMA_VERSION_UNSUPPORTED,
+    NOT_FOUND,
+    FORBIDDEN,
+    STATE_CONFLICT,
+    OPTIMISTIC_LOCK,
+    VALIDATION_FAILURE,
+    DEPENDENCY_CHANGED,
+    LIMIT_EXCEEDED,
+    PREVIEW_TIMEOUT,
+    EXECUTION_CANCELLED,
+    SECURITY_CONTEXT_CHANGE,
+    IDEMPOTENCY_CONFLICT,
+    EXECUTION_NOT_READY,
+    RELEASE_UNAVAILABLE,
+    LOOKUP_DUPLICATE_KEY,
+    SNAPSHOT_CORRUPT,
+    EXPORT_UNSUPPORTED,
+    INTERNAL_FAILURE;
+
+    public String externalCode() {
+        return "REPORT_" + name();
+    }
+}

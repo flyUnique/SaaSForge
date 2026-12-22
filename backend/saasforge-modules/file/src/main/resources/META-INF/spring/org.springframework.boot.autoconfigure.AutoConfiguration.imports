@@ -1,0 +1,5 @@
+io.saasforge.file.autoconfigure.FilePersistenceAutoConfiguration
+io.saasforge.file.autoconfigure.FileStorageAutoConfiguration
+io.saasforge.file.autoconfigure.FileRuntimeAutoConfiguration
+
+io.saasforge.file.autoconfigure.StorageWriteAutoConfiguration

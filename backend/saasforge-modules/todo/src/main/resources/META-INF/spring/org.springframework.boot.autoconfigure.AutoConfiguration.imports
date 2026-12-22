@@ -1,0 +1,2 @@
+io.saasforge.todo.autoconfigure.TodoPersistenceAutoConfiguration
+io.saasforge.todo.autoconfigure.TodoRuntimeAutoConfiguration

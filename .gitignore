@@ -1,0 +1,47 @@
+# macOS
+.DS_Store
+
+# Java / Maven
+target/
+*.class
+.mvn/wrapper/maven-wrapper.jar
+
+# Node
+/admin-web/public/coze-workflow/
+/admin-web/.coze-workflow-*/
+node_modules/
+dist/
+coverage/
+.swc/
+*.tsbuildinfo
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Logs
+logs/
+*.log
+
+# Local env
+.env
+.env.*
+!.env.example
+!config/env/.env.*.example
+!functions/external-automation/config/env/.env.*.example
+application-local.yml
+
+# Worktrees
+.worktrees/
+worktrees/
+
+.superpowers/
+output/
+.playwright-cli/

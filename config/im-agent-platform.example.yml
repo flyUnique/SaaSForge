@@ -1,0 +1,10 @@
+# Load alongside an isolated application's existing DB/IAM/AI/Agent/File settings.
+# IM uses the current registered App and tenant. See docs/foundation/agent/im-agent-integration.md.
+saasforge:
+  im:
+    approved-origins: [] # Exact HTTPS origins for signed delivery and custom provider endpoints.
+    # Configure the two managed channel credentials in the IM administration workbench.
+    attachment-content-types: [application/pdf, image/png, image/jpeg, text/plain]
+  scheduled-task:
+    async-job-scanner:
+      fixed-delay: 30s # Production default; existing persisted schedule settings win on restart.

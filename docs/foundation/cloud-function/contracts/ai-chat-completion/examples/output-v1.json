@@ -1,0 +1,8 @@
+{
+  "content": {
+    "summary": "ok"
+  },
+  "providerRequestId": "chatcmpl-123",
+  "promptTokens": 120,
+  "completionTokens": 40
+}

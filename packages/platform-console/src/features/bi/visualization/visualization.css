@@ -1,0 +1,85 @@
+.bi-echarts-chart {
+  min-height: 280px;
+  width: 100%;
+}
+
+.bi-kpi-chart {
+  min-width: 180px;
+}
+
+.bi-chart-description {
+  margin-bottom: 16px;
+}
+
+.bi-chart-source {
+  display: block;
+  margin-top: 18px;
+}
+
+.bi-metric-card-grid {
+  width: 100%;
+}
+
+.bi-metric-card-grid-list {
+  display: grid;
+  grid-template-columns: repeat(var(--bi-metric-card-columns, 3), minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.bi-metric-card {
+  display: flex;
+  min-height: 104px;
+  flex-direction: column;
+  gap: 8px;
+  justify-content: center;
+  padding: 16px;
+  border: 1px solid #e6e8eb;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.bi-metric-card-label,
+.bi-funnel-step-label {
+  font-size: 14px;
+}
+
+.bi-metric-card-value,
+.bi-funnel-step-value {
+  color: #004332;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.bi-metric-card-hint,
+.bi-funnel-step-rate {
+  font-weight: 600;
+}
+
+.bi-funnel-steps {
+  width: 100%;
+}
+
+.bi-funnel-step-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.bi-funnel-step {
+  display: flex;
+  min-height: 132px;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border: 1px solid #bddfd3;
+  border-radius: 8px;
+  background: #f1faf6;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .bi-metric-card-grid-list { grid-template-columns: minmax(0, 1fr); }
+}

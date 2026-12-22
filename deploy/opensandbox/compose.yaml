@@ -1,0 +1,25 @@
+name: saasforge-opensandbox
+
+services:
+  server:
+    build:
+      context: ../..
+      dockerfile: deploy/opensandbox/server.Dockerfile
+    image: saasforge/opensandbox-server:v0.2.2
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${OPEN_SANDBOX_PORT:-18088}:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./server.toml:/etc/opensandbox/server.toml:ro
+    environment:
+      SANDBOX_CONFIG_PATH: /etc/opensandbox/server.toml
+      OPENSANDBOX_SERVER_API_KEY: ${OPEN_SANDBOX_API_KEY:-}
+      OPENSANDBOX_INSECURE_SERVER: ${OPENSANDBOX_INSECURE_SERVER:-YES}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2).read()"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

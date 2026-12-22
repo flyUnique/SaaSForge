@@ -1,0 +1,2 @@
+# Preserve Flyway migration checksums; allow harmless empty lines at EOF.
+backend/saasforge-app/src/main/resources/db/migration/*.sql whitespace=-blank-at-eof

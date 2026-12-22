@@ -1,0 +1,44 @@
+.workflow-run-inspector {
+  --workflow-trace-border: rgb(82 100 154 / 13%);
+  position: absolute;
+  z-index: 2;
+  inset: 10px auto 10px 10px;
+  display: flex;
+  flex-direction: column;
+  width: min(736px, 52%);
+  min-width: 0;
+  overflow: hidden;
+  color: rgb(15 21 40 / 82%);
+  font-size: 12px;
+  background: #fcfcff;
+  border: 1px solid var(--workflow-trace-border);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px rgb(15 21 40 / 8%);
+}
+
+.workflow-run-inspector-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 48px;
+  padding-inline: 12px;
+  border-bottom: 1px solid var(--workflow-trace-border);
+}
+
+.workflow-run-inspector-heading h5.ant-typography { margin: 0; font-size: 16px; font-weight: 500; }
+.workflow-run-inspector-body { padding: 12px; overflow: auto; overscroll-behavior: contain; }
+.workflow-run-inspector-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.workflow-run-inspector-body, .workflow-run-inspector-facts, .workflow-run-inspector-node-detail,
+.workflow-run-inspector-events, .workflow-run-inspector-attempt { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.workflow-run-inspector-field { display: flex; flex: 1 1 230px; min-width: 0; flex-direction: column; gap: 4px; }
+.workflow-run-inspector-data-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.workflow-run-inspector-json { min-width: 0; }
+.workflow-run-inspector pre { max-height: 260px; overflow: auto; margin: 6px 0 0; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; background: #f7f7fc; border: 1px solid var(--workflow-trace-border); border-radius: 6px; }
+.workflow-run-inspector-attempt, .workflow-run-inspector-events { padding-top: 12px; border-top: 1px solid var(--workflow-trace-border); }
+.workflow-run-inspector-events summary { cursor: pointer; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .workflow-run-inspector-data-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 767px) {
+  .workflow-run-inspector { width: calc(100% - 20px); }
+  .workflow-run-inspector-trigger.ant-btn,
+  .workflow-run-inspector-heading .ant-btn { min-height: 44px; }
+}

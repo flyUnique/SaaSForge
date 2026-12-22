@@ -1,0 +1,832 @@
+import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
+import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
+import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
+import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
+import { useFeedback } from '../../shared/design/useFeedback';
+import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
+import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
+import {
+  DeleteOutlined,
+  EditOutlined,
+  PlusOutlined,
+  ReloadOutlined,
+  StopOutlined,
+  UploadOutlined
+} from '@ant-design/icons';
+import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Space, Tag, Typography, Upload } from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import { PermissionGate } from '../permissions/PermissionGate';
+import { MetadataVersionsAction } from '../metadata-change/MetadataVersionsAction';
+import { validateDocumentTemplateFile } from './templateFileValidation';
+import {
+  createDocumentTemplate,
+  createDocumentTemplateMapping,
+  deleteDocumentTemplate,
+  deleteDocumentTemplateMapping,
+  listDocumentTemplates,
+  replaceDocumentTemplateFile,
+  retireDocumentTemplate,
+  updateDocumentTemplate,
+  updateDocumentTemplateMapping
+} from '../../shared/api/documentTemplateApi';
+import type {
+  DocumentTemplate,
+  DocumentTemplateMapping,
+  DocumentTemplateMappingDefinition,
+  DocumentTemplateStatus,
+  DocumentTemplateType,
+  SaveDocumentTemplatePayload
+} from '../../shared/api/documentTemplateApi';
+import { ApiError } from '../../shared/api/httpClient';
+import { JsonValueEditor } from '../../shared/ui/JsonEditor/JsonValueEditor';
+import { hasMixedJsonArray } from '../../shared/ui/JsonEditor/jsonObjectEditorModel';
+
+const TEMPLATE_MANAGE_PERMISSION = 'document:template:manage';
+const TEMPLATE_DELETE_PERMISSION = 'document:template:delete';
+const TEMPLATE_FILE_TYPES = '.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/pdf';
+const EMPTY_MAPPING: DocumentTemplateMappingDefinition = { fields: [] };
+
+type TemplateFormValues = {
+  templateCode: string;
+  templateVersion: string;
+  templateName: string;
+  templateType: DocumentTemplateType;
+  status: DocumentTemplateStatus;
+};
+
+type MappingFormValues = {
+  mappingCode: string;
+  mappingName: string;
+  status: 'DRAFT' | 'ACTIVE' | 'RETIRED';
+};
+
+type ObjectDraft = { value: Record<string, unknown>; error?: string };
+
+export function DocumentTemplateLibraryPanel() {
+  const replacementLock = useSubmissionLock();
+  const picker = useRef<HTMLInputElement>(null);
+  const target = useRef<DocumentTemplate>();
+  const [replacementError, setReplacementError] = useState<{ id: string; message: string }>();
+  const handleDeleteLock = useSubmissionLock();
+  const handleDeleteMappingLock = useSubmissionLock();
+  const requests = useRequestEpoch();
+  const { message } = useFeedback();
+  const [templates, setTemplates] = useState<DocumentTemplate[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [editingTemplate, setEditingTemplate] = useState<DocumentTemplate | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [editingMapping, setEditingMapping] = useState<{
+    template: DocumentTemplate;
+    mapping: DocumentTemplateMapping | null;
+  } | null>(null);
+  const [mappingManagerTemplate, setMappingManagerTemplate] = useState<DocumentTemplate | null>(null);
+  const [templateForm] = Form.useForm<TemplateFormValues>();
+  const [mappingForm] = Form.useForm<MappingFormValues>();
+  const configurationDraft = useRef<ObjectDraft>({ value: {} });
+  const mappingDraft = useRef<ObjectDraft>({ value: EMPTY_MAPPING });
+
+  const loadTemplates = useCallback(async () => {
+    const isCurrent = requests.begin('loadTemplates');
+    setLoading(true);
+    setListError(undefined);
+    setReplacementError(undefined);
+    setError(null);
+    try {
+      const response = await listDocumentTemplates();
+      if (!isCurrent()) return;
+      setTemplates(response);
+    } catch (reason) {
+      if (!isCurrent()) return;
+      setListError(errorMessage(reason, '文档模板列表加载失败'));
+    } finally {
+      if (isCurrent()) setLoading(false);
+    }
+  }, [requests]);
+
+  useEffect(() => {
+    void loadTemplates();
+  }, [loadTemplates]);
+
+  const fileBusy = saving || loading || replacementLock.pending;
+  const columns: ColumnsType<DocumentTemplate> = [
+    {
+      title: '模板',
+      dataIndex: 'templateName',
+      render: (_, template) => (
+        <Space direction="vertical" size={2}>
+          <Space size={8}>
+            <Typography.Text strong>{template.templateName}</Typography.Text>
+            <Tag color={template.draftRevisionId ? 'gold' : template.status === 'ACTIVE' ? 'green' : template.status === 'RETIRED' ? 'default' : 'blue'}>
+              {template.draftRevisionId && template.status !== 'DRAFT' ? '发布后' : ''}{statusLabel(template.status)}
+            </Tag>
+            {template.draftRevisionId && <Tag color="orange">有待发布修改</Tag>}
+          </Space>
+          <Typography.Text type="secondary">
+            {template.templateCode} / {template.templateVersion}
+          </Typography.Text>
+        </Space>
+      )
+    },
+    {
+      title: '类型',
+      dataIndex: 'templateType',
+      width: 130,
+      render: (value: DocumentTemplateType) => typeLabel(value)
+    },
+    {
+      title: '当前文件',
+      dataIndex: 'currentFile',
+      render: (_, template) => template.currentFile ? (
+        <Space direction="vertical" size={2}>
+          <Typography.Text>{template.currentFile.filename}</Typography.Text>
+          <Typography.Text type="secondary">{template.currentFile.fileCode}</Typography.Text>
+        </Space>
+      ) : (
+        <Typography.Text type="danger">未绑定文件</Typography.Text>
+      )
+    },
+    {
+      title: '字段映射',
+      dataIndex: 'mappings',
+      width: 220,
+      render: (_, template) => (
+        <PermissionGate permissions={[TEMPLATE_MANAGE_PERMISSION]}>
+          {(allowed) => (
+            <Space direction="vertical" size={4}>
+              {primaryMapping(template.mappings) ? (
+                <>
+                  <Typography.Text>{primaryMapping(template.mappings)?.mappingName}</Typography.Text>
+                  <Typography.Text type="secondary">{mappingCountText(template.mappings.length)}</Typography.Text>
+                </>
+              ) : (
+                <Typography.Text type="secondary">暂无映射</Typography.Text>
+              )}
+              {allowed ? (
+                <Button
+                  type="link"
+                  size="small"
+                  aria-label={`管理映射 ${template.templateName}`}
+                  onClick={() => setMappingManagerTemplate(template)}
+                >
+                  管理映射
+                </Button>
+              ) : null}
+            </Space>
+          )}
+        </PermissionGate>
+      )
+    },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 320,
+      render: (_, template) => (
+        <Space wrap size={8}>
+          <PermissionGate permissions={[TEMPLATE_MANAGE_PERMISSION]}>
+            <Button icon={<EditOutlined />} disabled={fileBusy} onClick={() => openTemplateModal(template)}>
+              编辑
+            </Button>
+            <Button
+              icon={<UploadOutlined />}
+              aria-label={`替换文件 ${template.templateName}`}
+              disabled={fileBusy}
+              onClick={() => {
+                target.current = template;
+                picker.current?.click();
+              }}
+            >
+              替换文件
+            </Button>
+            {template.status !== 'RETIRED' && (
+              <Popconfirm
+                title="保存停用草稿？发布后停止使用该模板。"
+                okText="确定"
+                cancelText="取消"
+                onConfirm={() => {
+                  void handleRetire(template);
+                }}
+              >
+                <Button disabled={fileBusy} icon={<StopOutlined />}>停用</Button>
+              </Popconfirm>
+            )}
+          </PermissionGate>
+          {replacementError?.id === template.id && (
+            <Alert type="error" showIcon message={replacementError.message} />
+          )}
+          <MetadataVersionsAction identity={{ scope: 'APP', appId: template.appId, resourceType: 'DOCUMENT_TEMPLATE', resourceKey: template.id }}
+            label="版本与发布" onPublished={() => { void loadTemplates(); }} />
+          {template.status === 'RETIRED' && !template.draftRevisionId && !template.publishedRevisionId && (
+            <PermissionGate permissions={[TEMPLATE_DELETE_PERMISSION]}>
+              <Popconfirm
+                title="仅无业务关联时可删除，确认删除？"
+                okText="确定"
+                cancelText="取消"
+                onConfirm={() => {
+                  void handleDelete(template);
+                }}
+              >
+                <Button danger disabled={fileBusy} icon={<DeleteOutlined />}>删除</Button>
+              </Popconfirm>
+            </PermissionGate>
+          )}
+        </Space>
+      )
+    }
+  ];
+
+  function openCreateModal() {
+    setError(null);
+    setCreating(true);
+    setEditingTemplate(null);
+    setSelectedFile(null);
+    configurationDraft.current = { value: {} };
+    templateForm.setFieldsValue({
+      templateCode: '',
+      templateVersion: 'v1',
+      templateName: '',
+      templateType: 'DOCX_TEXT',
+      status: 'ACTIVE'
+    });
+  }
+
+  function openTemplateModal(template: DocumentTemplate) {
+    setError(null);
+    setCreating(false);
+    setEditingTemplate(template);
+    setSelectedFile(null);
+    configurationDraft.current = { value: template.configPayload ?? {} };
+    templateForm.setFieldsValue({
+      templateCode: template.templateCode,
+      templateVersion: template.templateVersion,
+      templateName: template.templateName,
+      templateType: template.templateType,
+      status: template.status
+    });
+  }
+
+  function openMappingModal(template: DocumentTemplate, mapping: DocumentTemplateMapping | null) {
+    setError(null);
+    setMappingManagerTemplate(null);
+    setEditingMapping({ template, mapping });
+    mappingDraft.current = { value: mapping?.definition ?? EMPTY_MAPPING };
+    mappingForm.setFieldsValue({
+      mappingCode: mapping?.mappingCode ?? 'default',
+      mappingName: mapping?.mappingName ?? '默认字段映射',
+      status: mapping?.status ?? 'ACTIVE'
+    });
+  }
+
+  async function handleTemplateSubmit() {
+    let values: TemplateFormValues;
+    try {
+      values = await templateForm.validateFields();
+    } catch {
+      return;
+    }
+    const { value: configPayload, error: configurationError } = configurationDraft.current;
+    if (configurationError) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const payload: SaveDocumentTemplatePayload = {
+        versionNo: editingTemplate?.versionNo,
+        templateCode: values.templateCode,
+        templateVersion: values.templateVersion,
+        templateName: values.templateName,
+        templateType: values.templateType,
+        status: values.status,
+        configPayload
+      };
+      if (creating) {
+        if (!selectedFile) {
+          setError('请选择文档模板文件');
+          return;
+        }
+        await createDocumentTemplate(payload, selectedFile);
+        message.success('文档模板草稿已创建，发布后生效');
+      } else if (editingTemplate) {
+        await updateDocumentTemplate(editingTemplate.id, payload);
+        message.success('文档模板草稿已保存，发布后生效');
+      }
+      setCreating(false);
+      setEditingTemplate(null);
+      await loadTemplates();
+    } catch (reason) {
+      setError(errorMessage(reason, '文档模板保存失败'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleMappingSubmit() {
+    if (!editingMapping) {
+      return;
+    }
+    let values: MappingFormValues;
+    try {
+      values = await mappingForm.validateFields();
+    } catch {
+      return;
+    }
+    let definition: DocumentTemplateMappingDefinition;
+    if (mappingDraft.current.error) return;
+    try {
+      definition = validateMappingDefinition(mappingDraft.current.value);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '字段映射 JSON 格式错误');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      if (editingMapping.mapping) {
+        const updatedTemplate = await updateDocumentTemplateMapping(editingMapping.template.id, editingMapping.mapping.id, {
+          versionNo: editingMapping.mapping.versionNo,
+          mappingCode: values.mappingCode,
+          mappingName: values.mappingName,
+          status: values.status,
+          definition
+        });
+        replaceTemplate(mergeMappingResponse(editingMapping.template, updatedTemplate));
+        message.success('字段映射草稿已保存，与模板一起发布后生效');
+      } else {
+        const updatedTemplate = await createDocumentTemplateMapping(editingMapping.template.id, {
+          mappingCode: values.mappingCode,
+          mappingName: values.mappingName,
+          status: values.status,
+          definition
+        });
+        replaceTemplate(mergeMappingResponse(editingMapping.template, updatedTemplate));
+        message.success('字段映射草稿已创建，与模板一起发布后生效');
+      }
+      setEditingMapping(null);
+    } catch (reason) {
+      setError(errorMessage(reason, '字段映射保存失败'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function replaceSelectedFile(input: HTMLInputElement) {
+    const template = target.current;
+    const file = input.files?.[0];
+    target.current = undefined;
+    input.value = '';
+    if (!template || !file || fileBusy || replacementLock.isLocked()) return;
+    const fileError = validateDocumentTemplateFile(file);
+    if (fileError) {
+      setReplacementError({ id: template.id, message: fileError });
+      return;
+    }
+    const current = requests.begin('replaceFile');
+    setReplacementError(undefined);
+    setError(null);
+    void replacementLock.run(async () => {
+      try {
+        await replaceDocumentTemplateFile(template.id, template.versionNo, file);
+        if (!current()) return;
+        message.success('模板草稿文件已替换，已发布文件继续保留');
+        await loadTemplates();
+      } catch (reason) {
+        if (current()) setReplacementError({
+          id: template.id,
+          message: errorMessage(reason, '文档模板文件替换失败，请重新选择文件')
+        });
+      }
+    });
+  }
+
+  async function handleRetire(template: DocumentTemplate) {
+    setSaving(true);
+    setError(null);
+    try {
+      await retireDocumentTemplate(template.id, template.versionNo);
+      message.success('停用草稿已保存，发布后生效');
+      await loadTemplates();
+    } catch (reason) {
+      setError(errorMessage(reason, '文档模板停用失败'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete(template: DocumentTemplate) {
+    return handleDeleteLock.run(async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await deleteDocumentTemplate(template.id, template.versionNo, 'delete retired document template');
+      message.success('文档模板已删除');
+      await loadTemplates();
+    } catch (reason) {
+      setError(errorMessage(reason, '文档模板删除失败'));
+    } finally {
+      setSaving(false);
+    }
+
+    });
+  }
+
+  async function handleDeleteMapping() {
+    return handleDeleteMappingLock.run(async () => {
+    if (!editingMapping?.mapping) {
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await deleteDocumentTemplateMapping(
+        editingMapping.template.id,
+        editingMapping.mapping.id,
+        editingMapping.mapping.versionNo
+      );
+      message.success('字段映射已删除');
+      removeTemplateMapping(editingMapping.template.id, editingMapping.mapping.id);
+      setEditingMapping(null);
+    } catch (reason) {
+      setError(errorMessage(reason, '字段映射删除失败', 'mapping'));
+    } finally {
+      setSaving(false);
+    }
+
+    });
+  }
+
+    const modalEditor1 = useEditorInteraction({ open: Boolean(creating || Boolean(editingTemplate)), busy: saving, onClose: () => {
+          setCreating(false);
+          setEditingTemplate(null);
+          setSelectedFile(null);
+        } });
+  const modalEditor2 = useEditorInteraction({ open: Boolean(editingMapping), busy: saving, onClose: () => { setEditingMapping(null); } });
+
+  return (
+    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <ConsolePageHeader title="文档模板"
+        description="维护合同、业务单据等通用文档模板及字段映射；合同签署参数仍在合同模板中配置。模板文件与字段映射一起发布。保存修改生成草稿，运行时继续使用已发布版本。"
+        primaryAction={<Space wrap>
+          <Button icon={<ReloadOutlined />} onClick={loadTemplates} disabled={saving || replacementLock.pending} loading={loading}>
+            刷新
+          </Button>
+          <PermissionGate permissions={[TEMPLATE_MANAGE_PERMISSION]}>
+            <input
+              ref={picker}
+              type="file"
+              hidden
+              aria-label="选择替换的模板文件"
+              accept={TEMPLATE_FILE_TYPES}
+              disabled={fileBusy}
+              onChange={event => replaceSelectedFile(event.currentTarget)}
+            />
+            <Button type="primary" icon={<PlusOutlined />} disabled={fileBusy} onClick={openCreateModal}>
+              新增模板
+            </Button>
+          </PermissionGate>
+        </Space>} />
+      {error && <Alert type="error" message={error} showIcon />}
+      <DataTableShell
+        recordLayout={{ title: 'templateName', fields: ['templateType', 'currentFile'] }}
+        ariaLabel="文档模板列表"
+        columns={columns}
+        dataSource={templates}
+        loading={fileBusy}
+        error={listError}
+        onRetry={loadTemplates}
+        scrollX={1100}
+      />
+
+      <Modal maskClosable={!modalEditor1.pending} keyboard={!modalEditor1.pending} closable={!modalEditor1.pending} cancelButtonProps={{ ...({}), disabled: modalEditor1.pending }}
+        title={creating ? '新增文档模板' : '编辑文档模板'}
+        open={creating || Boolean(editingTemplate)}
+        onCancel={() => void modalEditor1.close()}
+        onOk={() => void modalEditor1.submit(async () => { await handleTemplateSubmit(); }, templateForm)}
+        okText="确定"
+        cancelText="取消"
+        confirmLoading={modalEditor1.pending}
+        forceRender
+      >
+      {modalEditor1.error && <Alert type="error" showIcon message={modalEditor1.error} />}
+      {error && <Alert type="error" showIcon message={error} />}
+        <Form disabled={modalEditor1.pending} scrollToFirstError={{ focus: true }} onValuesChange={modalEditor1.markDirty} form={templateForm} layout="vertical">
+          {editingTemplate?.publishedRevisionId && <Alert type="info" message="首次发布后模板编码和模板版本固定；需要另一标识时请新增模板。名称和内容仍可编辑后发布。" />}
+          <Form.Item name="templateCode" label="模板编码" rules={[{ required: true }]}>
+            <Input disabled={modalEditor1.pending || Boolean(editingTemplate?.publishedRevisionId)} />
+          </Form.Item>
+          <Form.Item name="templateVersion" label="模板版本" rules={[{ required: true }]}>
+            <Input disabled={modalEditor1.pending || Boolean(editingTemplate?.publishedRevisionId)} />
+          </Form.Item>
+          <Form.Item name="templateName" label="模板名称" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="templateType" label="模板类型" rules={[{ required: true }]}>
+            <Select style={{ width: '100%' }} placeholder="请选择" notFoundContent="暂无可选项"
+              options={[
+                { label: 'DOCX 文本模板', value: 'DOCX_TEXT' },
+                { label: 'PDF 表单模板', value: 'PDF_ACROFORM' }
+              ]}
+            />
+          </Form.Item>
+          <Form.Item name="status" label="发布后的状态" rules={[{ required: true }]}>
+            <Select style={{ width: '100%' }} placeholder="请选择" notFoundContent="暂无可选项"
+              options={[
+                { label: '草稿', value: 'DRAFT' },
+                { label: '启用', value: 'ACTIVE' },
+                { label: '停用', value: 'RETIRED' }
+              ]}
+            />
+          </Form.Item>
+          {creating && (
+            <Form.Item label="模板文件" required extra="支持 DOCX / PDF，文件最大 16 MiB。">
+              <Upload
+                accept={TEMPLATE_FILE_TYPES}
+                maxCount={1}
+                disabled={modalEditor1.pending}
+                beforeUpload={(file) => {
+                  if (modalEditor1.isLocked()) return Upload.LIST_IGNORE;
+                  const fileError = validateDocumentTemplateFile(file);
+                  if (fileError) {
+                    setError(fileError);
+                    return Upload.LIST_IGNORE;
+                  }
+                  setError(null);
+                  modalEditor1.markDirty();
+                  setSelectedFile(file);
+                  return false;
+                }}
+                onRemove={() => {
+                  if (modalEditor1.isLocked()) return false;
+                  modalEditor1.markDirty();
+                  setSelectedFile(null);
+                }}
+              >
+                <Button icon={<UploadOutlined />}>选择 DOCX / PDF</Button>
+              </Upload>
+            </Form.Item>
+          )}
+          {(creating || editingTemplate) && <Form.Item label="配置 JSON">
+            <DocumentObjectEditor label="配置" value={editingTemplate?.configPayload} draft={configurationDraft.current}
+              disabled={modalEditor1.pending} onEdit={modalEditor1.markDirty} />
+          </Form.Item>}
+        </Form>
+      </Modal>
+
+      <Modal maskClosable={!modalEditor2.pending} keyboard={!modalEditor2.pending} closable={!modalEditor2.pending} cancelButtonProps={{ ...({}), disabled: modalEditor2.pending }}
+        title={editingMapping?.mapping ? '编辑字段映射' : '新增字段映射'}
+        open={Boolean(editingMapping)}
+        onCancel={() => void modalEditor2.close()}
+        onOk={() => void modalEditor2.submit(async () => { await handleMappingSubmit(); }, mappingForm)}
+        okText="确定"
+        cancelText="取消"
+        confirmLoading={modalEditor2.pending}
+        forceRender
+        footer={(_, { OkBtn, CancelBtn }) => (
+          <Space>
+            {editingMapping?.mapping && (
+              <PermissionGate permissions={[TEMPLATE_MANAGE_PERMISSION]}>
+                <Popconfirm
+                  title="确认删除该字段映射？"
+                  okText="确定"
+                  cancelText="取消"
+                  onConfirm={handleDeleteMapping}
+                >
+                  <Button danger>删除映射</Button>
+                </Popconfirm>
+              </PermissionGate>
+            )}
+            <CancelBtn />
+            <OkBtn />
+          </Space>
+        )}
+      >
+      {modalEditor2.error && <Alert type="error" showIcon message={modalEditor2.error} />}
+      {error && <Alert type="error" showIcon message={error} />}
+        <Form disabled={modalEditor2.pending} scrollToFirstError={{ focus: true }} onValuesChange={modalEditor2.markDirty} form={mappingForm} layout="vertical">
+          <Form.Item name="mappingCode" label="映射编码" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="mappingName" label="映射名称" rules={[{ required: true }]}>
+            <Input />
+          </Form.Item>
+          <Form.Item name="status" label="发布后的状态" rules={[{ required: true }]}>
+            <Select style={{ width: '100%' }} placeholder="请选择" notFoundContent="暂无可选项"
+              options={[
+                { label: '草稿', value: 'DRAFT' },
+                { label: '启用', value: 'ACTIVE' },
+                { label: '停用', value: 'RETIRED' }
+              ]}
+            />
+          </Form.Item>
+          {editingMapping && <Form.Item label="字段映射 JSON" required>
+            <DocumentObjectEditor label="字段映射" value={editingMapping.mapping?.definition ?? EMPTY_MAPPING}
+              draft={mappingDraft.current} disabled={modalEditor2.pending} onEdit={modalEditor2.markDirty} />
+          </Form.Item>}
+        </Form>
+      </Modal>
+
+      <Modal
+        title={mappingManagerTemplate ? `管理字段映射 - ${mappingManagerTemplate.templateName}` : '管理字段映射'}
+        open={Boolean(mappingManagerTemplate)}
+        onCancel={() => { setMappingManagerTemplate(null); }}
+        footer={null}
+        destroyOnHidden
+        width={720}
+      >
+        {mappingManagerTemplate ? (
+          <Space direction="vertical" size={12} style={{ width: '100%' }}>
+            <Typography.Text type="secondary">
+              同一文档模板可保留多套映射；合同模板选择时通常只使用其中一套业务映射。
+            </Typography.Text>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              aria-label="新增映射"
+              onClick={() => openMappingModal(mappingManagerTemplate, null)}
+            >
+              新增映射
+            </Button>
+            <ResponsiveTable
+              recordLayout={{ title: 'mapping', status: 'status' }}
+              rowKey="id"
+              size="small"
+              pagination={false}
+              dataSource={mappingManagerTemplate.mappings}
+              locale={{ emptyText: '暂无映射，可新增' }}
+              columns={[
+                {
+                  title: '映射', key: 'mapping',
+                  render: (_, mapping) => (
+                    <Space direction="vertical" size={2}>
+                      <Typography.Text>{mapping.mappingName}</Typography.Text>
+                      <Typography.Text type="secondary">{mapping.mappingCode}</Typography.Text>
+                    </Space>
+                  )
+                },
+                {
+                  title: '状态',
+                  dataIndex: 'status',
+                  width: 100,
+                  render: (value: DocumentTemplateMapping['status']) => mappingStatusLabel(value)
+                },
+                {
+                  title: '字段数', key: 'fieldCount',
+                  width: 90,
+                  render: (_, mapping) => mapping.definition.fields.length
+                },
+                {
+                  title: '操作', key: 'actions',
+                  width: 100,
+                  render: (_, mapping) => (
+                    <Button
+                      size="small"
+                      aria-label={`编辑映射 ${mapping.mappingName}`}
+                      onClick={() => openMappingModal(mappingManagerTemplate, mapping)}
+                    >
+                      编辑
+                    </Button>
+                  )
+                }
+              ]}
+            />
+          </Space>
+        ) : null}
+      </Modal>
+    </Space>
+  );
+
+  function replaceTemplate(updatedTemplate: DocumentTemplate) {
+    setTemplates((current) => current.map((template) => (
+      template.id === updatedTemplate.id ? updatedTemplate : template
+    )));
+    setMappingManagerTemplate((current) => (
+      current?.id === updatedTemplate.id ? updatedTemplate : current
+    ));
+  }
+
+  function removeTemplateMapping(templateId: string, mappingId: string) {
+    setTemplates((current) => current.map((template) => (
+      template.id === templateId
+        ? { ...template, mappings: template.mappings.filter((mapping) => mapping.id !== mappingId) }
+        : template
+    )));
+    setMappingManagerTemplate((current) => (
+      current?.id === templateId
+        ? { ...current, mappings: current.mappings.filter((mapping) => mapping.id !== mappingId) }
+        : current
+    ));
+  }
+}
+
+function primaryMapping(mappings: DocumentTemplateMapping[]) {
+  const activeMappings = mappings.filter((mapping) => mapping.status === 'ACTIVE');
+  return activeMappings.find(hasMappedFields)
+    ?? mappings.find(hasMappedFields)
+    ?? activeMappings[0]
+    ?? mappings[0]
+    ?? null;
+}
+
+function hasMappedFields(mapping: DocumentTemplateMapping) {
+  return mapping.definition.fields.length > 0;
+}
+
+function mappingCountText(count: number) {
+  return count > 1 ? `共 ${count} 个映射，列表仅显示主映射` : `共 ${count} 个映射`;
+}
+
+function DocumentObjectEditor({ label, value, draft, disabled, onEdit }: {
+  label: string;
+  value?: Record<string, unknown>;
+  draft: ObjectDraft;
+  disabled: boolean;
+  onEdit: () => void;
+}) {
+  function storeValue(next: unknown) {
+    if (!next || typeof next !== 'object' || Array.isArray(next)) throw new Error(`${label}必须是 JSON 对象`);
+    draft.value = next as Record<string, unknown>;
+  }
+
+  function storeValidity(_entry: unknown, error?: string) {
+    draft.error = error;
+    onEdit();
+  }
+
+  function recordValidity(valid: boolean, error?: string) {
+    draft.error = valid ? undefined : (error ?? `${label}格式错误`);
+  }
+
+  // Keep mixed arrays and keys the default object editor would normalize.
+  if (hasMixedJsonArray(value) || hasNonCanonicalKeys(value)) {
+    return <JsonValueEditor mode="source" label={label} value={JSON.stringify(value)} disabled={disabled}
+      sourceSummary={`导入或查看 ${label} JSON 源码`}
+      onChange={source => storeValue(JSON.parse(source))} onDraftChange={storeValidity} onValidityChange={recordValidity} />;
+  }
+  return <JsonValueEditor kind="object" label={label} value={value} disabled={disabled}
+    onChange={storeValue} onDraftChange={storeValidity} onValidityChange={recordValidity} />;
+}
+
+function hasNonCanonicalKeys(value: unknown): boolean {
+  return Boolean(value && typeof value === 'object' && Object.entries(value).some(
+    ([key, child]) => !key || key.trim() !== key || hasNonCanonicalKeys(child)
+  ));
+}
+
+function validateMappingDefinition(value: Record<string, unknown>): DocumentTemplateMappingDefinition {
+  if (!Array.isArray(value.fields)) throw new Error('字段映射的 fields 必须是数组');
+  if (value.fields.some(field => !field || typeof field !== 'object' || Array.isArray(field))) {
+    throw new Error('字段映射的每一项必须是对象');
+  }
+  if (Object.keys(value).some(key => key !== 'fields')) throw new Error('字段映射只支持 fields 属性');
+  return { fields: value.fields };
+}
+
+function typeLabel(value: DocumentTemplateType) {
+  return value === 'PDF_ACROFORM' ? 'PDF 表单' : 'DOCX 文本';
+}
+
+function statusLabel(value: DocumentTemplateStatus) {
+  if (value === 'DRAFT') {
+    return '草稿';
+  }
+  if (value === 'RETIRED') {
+    return '停用';
+  }
+  return '启用';
+}
+
+function mappingStatusLabel(value: DocumentTemplateMapping['status']) {
+  if (value === 'DRAFT') {
+    return '草稿';
+  }
+  if (value === 'RETIRED') {
+    return '停用';
+  }
+  return '启用';
+}
+
+function mergeMappingResponse(previous: DocumentTemplate, updated: DocumentTemplate): DocumentTemplate {
+  return {
+    ...updated,
+    currentFile: updated.currentFile ?? previous.currentFile
+  };
+}
+
+function errorMessage(reason: unknown, fallback: string, subject: 'template' | 'mapping' = 'template') {
+  if (reason instanceof ApiError) {
+    if (reason.code === 'DOCUMENT_TEMPLATE_MAPPING_IN_USE') {
+      return '该字段映射已被业务引用，不能删除';
+    }
+    if (reason.code === 'DOCUMENT_TEMPLATE_IN_USE') {
+      if (subject === 'mapping') {
+        return '该字段映射已被业务引用，不能删除';
+      }
+      return '该文档模板已被业务引用，不能删除';
+    }
+    return reason.message || fallback;
+  }
+  return reason instanceof Error ? reason.message : fallback;
+}

@@ -1,0 +1,31 @@
+{
+  "schemaVersion": "v1",
+  "executionStatus": "COMPLETED",
+  "runtimeRequestId": "runtime-request-0001",
+  "result": {
+    "outcome": "SUCCEEDED",
+    "summary": "1 trade mark record found",
+    "site_code": "sample-site",
+    "operation_code": "catalog.lookup",
+    "operation_version": "v1",
+    "schema_version": "sample-site.catalog.lookup.v1",
+    "data": {
+      "pagination": {
+        "pageNo": 1,
+        "pageSize": 10,
+        "total": 1,
+        "hasNext": false
+      },
+      "items": [
+        {
+          "itemCode": "301104722",
+          "searchText": "APPLE"
+        }
+      ]
+    },
+    "artifacts": [],
+    "warnings": [],
+    "checkpoint": null,
+    "message": null
+  }
+}

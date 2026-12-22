@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "v1",
+  "functionCode": "demo.echo",
+  "invocationCode": "inv-00000000000001",
+  "invocationMode": "SYNC",
+  "jobId": "9007199254740993",
+  "tenantId": "1",
+  "appId": "1",
+  "traceId": "trace-0001",
+  "issuedAt": "2026-07-24T15:00:00Z",
+  "expiresAt": "2026-07-24T15:02:00Z",
+  "input": {
+    "message": "hello"
+  }
+}

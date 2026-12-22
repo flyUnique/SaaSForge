@@ -1,0 +1,300 @@
+import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
+import { RouteTenantSelect } from '../../features/metadata-release/RouteTenantSelect';
+import { ArrowLeftOutlined } from '@ant-design/icons';
+import { Alert, Button, Card, Descriptions, Space, Steps, Tag, Typography, theme } from 'antd';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+
+import { useAuth } from '../../features/auth/AuthProvider';
+import { installationListOwner, installationListPath, readInstallationListSource } from '../../features/metadata-release/installationListNavigation';
+import { EnvironmentBindingEditor } from '../../features/metadata-release/EnvironmentBindingEditor';
+import { ExchangeInstallationReviewPanel } from '../../features/metadata-release/ExchangeInstallationReviewPanel';
+import { InstallationTaskNotice, useInstallationTask } from '../../features/metadata-release/InstallationTaskNotice';
+import { MetadataApplicationPanel } from '../../features/metadata-release/MetadataApplicationPanel';
+import { MetadataRoutingPanel } from '../../features/metadata-change/MetadataRoutingPanel';
+import { ReleasePublicationStatus } from '../../features/metadata-release/ReleasePublicationStatus';
+import { releaseResourceLabel, releaseRootSummary } from '../../features/metadata-release/releaseResourceAdapters';
+import { usePermission } from '../../features/permissions/usePermission';
+import { useReleaseScopes } from '../../features/metadata-release/useReleaseScopes';
+import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
+import { useMediaQuery } from '../../shared/hooks/useMediaQuery';
+import {
+  getActivationContext, getInstallation, installRelease
+} from '../../shared/api/metadataReleaseApi';
+import '../../features/metadata-release/metadataReleaseInstallation.css';
+import type {
+  ActivationContextView, InstallationView
+} from '../../shared/api/metadataReleaseApi';
+
+export function MetadataReleaseDetailPage() {
+  const { installationId } = useParams<{ installationId: string }>();
+  const { me, sessionVersion, isSwitchingTenant } = useAuth();
+  const scopes = useReleaseScopes();
+  const read = usePermission(['metadata-release:installation:read']);
+  const navigate = useNavigate();
+  if (!installationId || !/^[1-9]\d*$/.test(installationId)) {
+    return <><ConsolePageHeader title="目标版本安装" /><Alert type="error" showIcon message="安装 ID 无效" /></>;
+  }
+  if (!read || !scopes.installations) {
+    return <>
+      <ConsolePageHeader title="目标版本安装" />
+      <Alert type="info" showIcon message={isSwitchingTenant ? '正在切换租户…' : '当前账号没有安装记录查看权限。'}
+        action={<Button onClick={() => navigate(installationListPath)}>返回发布列表</Button>} />
+    </>;
+  }
+  const owner = JSON.stringify([installationId, me?.app?.appId, me?.tenant.tenantId,
+    me?.principal.principalType, me?.principal.principalId, sessionVersion]);
+  return <InstallationWorkspace key={owner} installationId={installationId} scopeKey={owner} />;
+}
+
+function InstallationWorkspace({ installationId, scopeKey }: { installationId: string; scopeKey: string }) {
+  const scopes = useReleaseScopes();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { me, sessionVersion } = useAuth();
+  const listSource = readInstallationListSource(location.state?.listSource, installationListOwner(me?.app?.appId, me?.tenant.tenantId, sessionVersion));
+
+  function returnToList() {
+    if (listSource) navigate(listSource.href, { state: { listRestore: listSource } });
+    else navigate(installationListPath);
+  }
+  const { token } = theme.useToken();
+  const compact = useMediaQuery('(max-width: 640px)');
+  const canInstall = usePermission(['metadata-release:installation:install']);
+  const canReadRoute = usePermission(['metadata:version-route:read']) && scopes.routes;
+  const canWriteRoute=usePermission(['metadata:version-route:write']);
+  const canActivateRoute=usePermission(['metadata:version-route:activate']);
+  const canPauseRoute=usePermission(['metadata:version-route:pause']);
+  const canRollbackRoute=usePermission(['metadata:version-route:rollback']);
+  const canReadApplication = usePermission(['metadata-release:application:read']) && scopes.applications;
+  const [installation, setInstallation] = useState<InstallationView>();
+  const [context, setContext] = useState<ActivationContextView>();
+  const [applicationChange, setApplicationChange] = useState(0);
+  const [publicationChange, setPublicationChange] = useState(0);
+  const [completedInstallationId, setCompletedInstallationId] = useState<string>();
+  const [installPending, setInstallPending] = useState(false);
+  const [continuation, setContinuation] = useState<{ jobId: string; versionNo: string }>();
+  const [recordAttempt, setRecordAttempt] = useState(0);
+  const [recordError, setRecordError] = useState<string>();
+  const [contextError, setContextError] = useState<string>();
+  const [refreshError, setRefreshError] = useState<string>();
+  const [publicationError, setPublicationError] = useState<string>();
+  const [selectedTab, setSelectedTab] = useState<{ installationId: string; completed: boolean; key: string }>();
+  const currentScope = useRef<string>();
+  useLayoutEffect(() => {
+    currentScope.current = scopeKey;
+    return () => { currentScope.current = undefined; };
+  }, [scopeKey]);
+  const continuationKey = useRef<string>();
+  const installationState = installation?.state;
+  const waitingForPreparation = installationState === 'APPROVAL_REQUIRED' || installationState === 'CHECK_REQUIRED' || installationState === 'PREVIEW_REQUIRED';
+  const installTask = useInstallationTask(installationId, installation, installPending, continuation?.jobId);
+  const installationStarted = installPending || (!waitingForPreparation && Boolean(installTask.job)) || installationState === 'INSTALLING';
+  const awaitingInstallation = installPending || (installationStarted
+    && (installationState === 'READY_TO_INSTALL' || installationState === 'INSTALLING'));
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setInstallation(undefined);
+    setContext(undefined);
+    setInstallPending(false);
+    setContinuation(undefined);
+    continuationKey.current = undefined;
+    setRecordError(undefined);
+    setContextError(undefined);
+    setRefreshError(undefined);
+    setPublicationError(undefined);
+    void getInstallation(installationId, controller.signal).then((value) => {
+      if (!controller.signal.aborted) setInstallation(value);
+    }).catch((caught) => {
+      if (!controller.signal.aborted) setRecordError(messageOf(caught, '安装记录加载失败'));
+    });
+    return () => controller.abort();
+  }, [installationId, me?.app?.appId, me?.tenant?.tenantId, sessionVersion, recordAttempt]);
+
+  useEffect(() => {
+    if (!installationState) return;
+    const controller = new AbortController();
+    setContext(undefined);
+    setContextError(undefined);
+    void getActivationContext(installationId, controller.signal).then((value) => {
+      if (!controller.signal.aborted) setContext(value);
+    }).catch((caught) => {
+      if (!controller.signal.aborted) setContextError(messageOf(caught, '安装资源加载失败'));
+    });
+    return () => controller.abort();
+  }, [canReadRoute, installationState, installationId, applicationChange, me?.app?.appId, me?.tenant?.tenantId, sessionVersion]);
+
+  useEffect(() => {
+    if (installTask.failed || !awaitingInstallation) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let timer = window.setTimeout(refresh, 3000);
+    async function refresh() {
+      try {
+        const value = await getInstallation(installationId, signal);
+        if (signal.aborted) return;
+        setInstallation(value);
+        setRefreshError(undefined);
+        const waitingForReview = value.state === 'APPROVAL_REQUIRED' || value.state === 'CHECK_REQUIRED' || value.state === 'PREVIEW_REQUIRED';
+        if (value.state === 'READY' || value.state === 'FAILED' || value.state === 'BLOCKED'
+            || (waitingForReview && value.versionNo !== continuation?.versionNo)) {
+          setInstallPending(false);
+          setContinuation(undefined);
+          return;
+        }
+      } catch (caught) {
+        if (!signal.aborted) setRefreshError(messageOf(caught, '安装状态刷新失败'));
+      }
+      if (!signal.aborted) timer = window.setTimeout(refresh, 3000);
+    }
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
+  }, [awaitingInstallation, installTask.failed, installationId, scopeKey, continuation]);
+
+  useEffect(() => {
+    if (!publicationChange) return;
+    let active = true;
+    setPublicationError(undefined);
+    void getActivationContext(installationId).then((updated) => {
+      if (active) setContext((current) => current ? { ...current,
+        installation: updated.installation, releaseCompleted: updated.releaseCompleted, routes:updated.routes } : current);
+    }).catch(() => {
+      if (active) setPublicationError('发布操作已完成，状态刷新失败。');
+    });
+    return () => { active = false; };
+  }, [installationId, publicationChange, me?.app?.appId, me?.tenant?.tenantId, sessionVersion]);
+
+  function refreshAfterReview() {
+    const scope = scopeKey;
+    setRefreshError(undefined);
+    void getInstallation(installationId).then(value => {
+      if (currentScope.current === scope) setInstallation(value);
+    }).catch(caught => {
+      if (currentScope.current === scope) setRefreshError(messageOf(caught, '审核已记录，但安装状态刷新失败'));
+    });
+  }
+
+  const ready = installation?.state === 'READY';
+  const releaseCompleted = Boolean(context?.releaseCompleted || completedInstallationId === installationId);
+  const reportRoot = context?.roots.some((root) => root.resourceType === 'REPORT_VERSION') ?? false;
+  const installationEditor = context && <EnvironmentBindingEditor
+    key={installationId}
+    installationId={installationId}
+    installation={installation}
+    installTaskFailed={installTask.failed}
+    installationStarted={installationStarted}
+    requirements={context.environmentRequirements}
+    onInstallSubmitted={() => setInstallPending(true)}
+    onInstallationVariant={(nextInstallationId) => navigate(
+      '/platform/metadata-releases/installations/' + nextInstallationId,
+      { replace: true, state: { listSource } }
+    )}
+  />;
+  const status = releaseCompleted ? '发布完成' : ready ? '安装成功' : installTask.failed ? '安装失败'
+    : installationState === 'APPROVAL_REQUIRED' && !installPending ? '等待独立审核' : installationStarted ? '安装中' : '准备安装';
+  const installationDetails = installation && <div className="metadata-installation-detail-body">
+    <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
+      <Descriptions.Item label="安装 ID"><Typography.Text copyable>{installationId}</Typography.Text></Descriptions.Item>
+      <Descriptions.Item label="发布包 ID"><Typography.Text copyable>{installation.bundleId}</Typography.Text></Descriptions.Item>
+      <Descriptions.Item label="计划修订">{installation.planRevision}</Descriptions.Item>
+      <Descriptions.Item label="记录状态">{installation.state}</Descriptions.Item>
+    </Descriptions>
+    <div className="metadata-installation-stack">
+      <Space direction="vertical">{context?.roots.map((root) => <Typography.Text key={root.resourceType + ':' + root.resourceCode}>
+        {releaseRootSummary(root)}
+      </Typography.Text>)}</Space>
+      <Typography.Text type="secondary">内容摘要</Typography.Text>
+      <Typography.Text className="metadata-installation-digest" code copyable>{installation.contentDigest}</Typography.Text>
+      {(ready || installationStarted) && installationEditor}
+    </div>
+  </div>;
+  const workspaceTabs = [
+    ...(!releaseCompleted && ready && canReadRoute && context?.routes.length ? [{key:'route',label:'验证与放量',children:<Space direction="vertical" style={{width:'100%'}}>{context.routes.map(target=><MetadataRoutingPanel key={JSON.stringify(target.identity)} identity={{scope:target.identity.scope,resourceType:target.identity.resourceType,resourceKey:target.identity.resourceKey}} candidate={target.candidate} conditionValueEditor={target.identity.resourceType==='REPORT_VERSION' ? (condition,change,disabled)=>condition.dimension==='tenant' && (condition.operator==='EQ'||condition.operator==='IN') ? <RouteTenantSelect aria-label="匹配租户" value={condition.values} multiple={condition.operator==='IN'} disabled={disabled} onChange={values=>change({...condition,values})} /> : null : undefined} contextKey={scopeKey} permissions={{write:canWriteRoute,activate:canActivateRoute,pause:canPauseRoute,rollback:canRollbackRoute}} onChanged={()=>setPublicationChange(value=>value+1)}/>)}</Space>}] : []),
+    ...(canReadApplication ? [{ key: 'application', label: releaseCompleted ? '发布结果' : '正式应用', children:
+      <MetadataApplicationPanel installationId={installationId} onChanged={() => {
+        setCompletedInstallationId(installationId);
+        setApplicationChange((value) => value + 1);
+      }} /> }] : []),
+    { key: 'details', label: '安装详情', forceRender: true, children: installationDetails }
+  ];
+  const activeTab = selectedTab?.installationId === installationId && selectedTab.completed === releaseCompleted
+    && workspaceTabs.some((tab) => tab.key === selectedTab.key) ? selectedTab.key : workspaceTabs[0].key;
+  return (
+    <div className="metadata-installation" style={{
+      '--installation-accent': token.colorPrimary,
+      '--installation-accent-bg': token.colorPrimaryBg,
+      '--installation-border': token.colorBorderSecondary,
+      '--installation-muted': token.colorTextSecondary,
+      '--installation-surface': token.colorBgContainer
+    } as CSSProperties}>
+      <Card size="small" className="metadata-installation-progress">
+        <div className="metadata-installation-heading">
+          <ConsolePageHeader title={context?.roots[0]?.resourceCode ?? '目标版本安装'}
+            description={context?.roots[0] && <>
+              {releaseResourceLabel(context.roots[0].resourceType)} · {context.roots[0].version}
+              {context.roots.length > 1 && ` · 共 ${context.roots.length} 项根资源`}
+            </>} />
+          <Space size={4} wrap>
+            {!installation ? null : ready && context?.installation?.publicationStatus
+              ? <ReleasePublicationStatus status={context.installation.publicationStatus} pendingRevision={context.installation.pendingPublicationRevision} />
+              : <Tag color={ready ? 'success' : installTask.failed ? 'error' : 'gold'}>{status}</Tag>}
+            <Button type="text" icon={<ArrowLeftOutlined aria-hidden="true" />}
+              onClick={returnToList}>返回发布列表</Button>
+          </Space>
+        </div>
+        {ready && <Typography.Paragraph className="metadata-installation-guidance" type="secondary">
+          {releaseCompleted ? <><Typography.Text strong>本次发布已完成</Typography.Text> · 应用记录和撤回入口位于发布结果；后续版本请发起新的安装。</>
+            : reportRoot ? '通过白名单或灰度验证；验收后正式应用为本地稳定版本。' : '安装已完成，验收后可正式应用为本地稳定版本。'}
+        </Typography.Paragraph>}
+        {installation && <Steps size="small" responsive={false} type={compact ? 'inline' : 'default'} status={installTask.failed ? 'error' : undefined}
+          current={releaseCompleted ? 3 : ready ? 2 : installationStarted ? 1 : 0} items={[
+            { title: '检查环境依赖' }, { title: '安装版本' }, { title: releaseCompleted ? '正式应用' : '配置生效' }
+          ]} />}
+      </Card>
+      {!installation && (recordError ? (
+        <Alert type="error" showIcon message={recordError}
+          action={<Button aria-label="重试读取安装记录" onClick={() => setRecordAttempt(value => value + 1)}>重试</Button>} />
+      ) : <div role="status">正在读取安装记录…</div>)}
+      {contextError && <Alert type="error" showIcon message={contextError}
+        action={<Button aria-label="重试读取安装资源" onClick={() => setApplicationChange(value => value + 1)}>重试</Button>} />}
+      {publicationError && <Alert type="error" showIcon message={publicationError}
+        action={<Button aria-label="重试刷新发布状态" onClick={() => setPublicationChange(value => value + 1)}>重试</Button>} />}
+      {refreshError && <Alert type="error" showIcon message={refreshError}
+        action={!awaitingInstallation && <Button aria-label="重试刷新安装状态" onClick={refreshAfterReview}>重试</Button>} />}
+      <InstallationTaskNotice {...installTask} />
+      {waitingForPreparation && <ExchangeInstallationReviewPanel
+        key={scopeKey} installationId={installationId} contextKey={scopeKey}
+        onChanged={refreshAfterReview}
+        onContinueInstallation={canInstall && installation && !installPending ? async () => {
+          const scope = scopeKey;
+          continuationKey.current ??= `metadata-install-review:${installationId}:${installation.planRevision}:${crypto.randomUUID()}`;
+          const job = await installRelease(installationId, installation.planRevision, continuationKey.current);
+          if (currentScope.current !== scope) return;
+          continuationKey.current = undefined;
+          setContinuation({ jobId: job.jobId, versionNo: installation.versionNo });
+          setInstallPending(true);
+        } : undefined}
+      />}
+      {installationStarted && !ready && !installTask.job && !installTask.error && <Alert type="info" showIcon
+        message="正在安装版本" description="系统将按依赖顺序执行，并自动更新安装结果。安装完成后可继续配置生效范围。" />}
+      {!ready && !installationStarted && installationEditor}
+      {installation && !context && !contextError && <Alert type="info" showIcon message="正在读取安装资源" />}
+      {ready && !releaseCompleted && reportRoot && !canReadRoute && <Alert type="info" showIcon
+        message="查看报表灰度需要相应权限" />}
+      {ready && context && <ConsoleTabs tabListLabel="发布包详情" className="metadata-installation-workspace" activeKey={activeTab}
+        onChange={(key) => setSelectedTab({ installationId, completed: releaseCompleted, key })} items={workspaceTabs} />}
+      {installation && !ready && <details className="metadata-installation-details">
+        <summary>安装详情</summary>
+        {installationDetails}
+      </details>}
+    </div>
+  );
+}
+
+function messageOf(value: unknown, fallback: string) {
+  return value instanceof Error && value.message.trim() ? value.message : fallback;
+}

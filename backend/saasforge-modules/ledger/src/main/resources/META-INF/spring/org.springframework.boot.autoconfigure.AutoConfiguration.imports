@@ -1,0 +1,3 @@
+io.saasforge.ledger.autoconfigure.LedgerPersistenceAutoConfiguration
+io.saasforge.ledger.autoconfigure.LedgerBiAutoConfiguration
+io.saasforge.ledger.autoconfigure.LedgerRuntimeAutoConfiguration

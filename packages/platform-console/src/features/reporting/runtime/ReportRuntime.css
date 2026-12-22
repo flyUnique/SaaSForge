@@ -1,0 +1,15 @@
+.report-runtime { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.report-runtime--embedded { display: block; }
+.report-runtime-loading { padding: 20px; color: #525d6e; }
+.report-result-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.report-result-actions:empty { display: none; }
+.report-runtime .ant-alert { overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .report-result-actions { gap: 6px; }
+  .report-result-actions .ant-btn { padding-inline: 8px; min-height: 36px; }
+  .report-result-actions .ant-btn .anticon:not(.anticon-loading, .anticon-down) { display: none; }
+  .report-runtime .ant-alert { flex-wrap: wrap; gap: 8px; }
+}
+@media print {
+  .report-result-actions, .report-run, .report-runtime-loading { display: none; }
+}

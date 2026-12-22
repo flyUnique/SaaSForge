@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration scan="false">
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+    <turboFilter class="io.saasforge.app.logging.ProviderSdkSigningLogFilter"/>
+
+    <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="saasforge-app"/>
+    <springProperty scope="context" name="ROOT_LOG_LEVEL" source="logging.level.root" defaultValue="INFO"/>
+    <springProperty scope="context" name="LOG_LEVEL" source="logging.level.io.saasforge" defaultValue="INFO"/>
+    <springProperty scope="context" name="MYBATIS_LOG_LEVEL" source="logging.level.org.mybatis" defaultValue="WARN"/>
+    <springProperty scope="context" name="LOG_FILE" source="logging.file.name" defaultValue="logs/saasforge-app.log"/>
+    <springProperty scope="context" name="LOG_FILE_MAX_SIZE" source="logging.logback.rollingpolicy.max-file-size" defaultValue="100MB"/>
+    <springProperty scope="context" name="LOG_FILE_MAX_HISTORY" source="logging.logback.rollingpolicy.max-history" defaultValue="30"/>
+    <springProperty scope="context" name="LOG_FILE_TOTAL_SIZE_CAP" source="logging.logback.rollingpolicy.total-size-cap" defaultValue="3GB"/>
+    <property name="TRACE_PATTERN" value="traceId=%X{traceId:-} spanId=%X{spanId:-}"/>
+    <property name="CONSOLE_LOG_PATTERN" value="%clr(%d{${LOG_DATEFORMAT_PATTERN:-yyyy-MM-dd'T'HH:mm:ss.SSSXXX}}){faint} %clr(${LOG_LEVEL_PATTERN:-%5p}) %clr(${PID:- }){magenta} %clr(---){faint} %clr([%15.15t]){faint} %clr(%-40.40logger{39}){cyan} %clr(:){faint} ${TRACE_PATTERN} %m%n${LOG_EXCEPTION_CONVERSION_WORD:-%wEx}"/>
+    <property name="FILE_LOG_PATTERN" value="%d{${LOG_DATEFORMAT_PATTERN:-yyyy-MM-dd'T'HH:mm:ss.SSSXXX}} ${LOG_LEVEL_PATTERN:-%5p} ${PID:- } --- [%t] %-40.40logger{39} : ${TRACE_PATTERN} %m%n${LOG_EXCEPTION_CONVERSION_WORD:-%wEx}"/>
+
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${CONSOLE_LOG_PATTERN}</pattern>
+            <charset>${CONSOLE_LOG_CHARSET}</charset>
+        </encoder>
+    </appender>
+
+    <appender name="ROLLING_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_FILE}</file>
+        <encoder>
+            <pattern>${FILE_LOG_PATTERN}</pattern>
+            <charset>${FILE_LOG_CHARSET}</charset>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_FILE}.%d{yyyy-MM-dd}.%i.gz</fileNamePattern>
+            <maxFileSize>${LOG_FILE_MAX_SIZE}</maxFileSize>
+            <maxHistory>${LOG_FILE_MAX_HISTORY}</maxHistory>
+            <totalSizeCap>${LOG_FILE_TOTAL_SIZE_CAP}</totalSizeCap>
+        </rollingPolicy>
+    </appender>
+
+    <logger name="io.saasforge" level="${LOG_LEVEL}"/>
+    <logger name="org.mybatis" level="${MYBATIS_LOG_LEVEL}"/>
+    <!-- The MCP SDK can log client metadata, request payloads and exception details. -->
+    <logger name="io.modelcontextprotocol.server.McpStatelessAsyncServer" level="OFF" additivity="false"/>
+    <logger name="io.modelcontextprotocol.server.DefaultMcpStatelessServerHandler" level="OFF" additivity="false"/>
+    <logger name="io.modelcontextprotocol.spec.McpSchema" level="OFF" additivity="false"/>
+    <logger name="org.apache.hc.client5.http" level="OFF" additivity="false"/>
+    <logger name="org.apache.hc.core5.http" level="OFF" additivity="false"/>
+    <logger name="org.apache.hc.client5.http.wire" level="OFF" additivity="false"/>
+    <logger name="org.apache.hc.client5.http.headers" level="OFF" additivity="false"/>
+    <logger name="org.apache.hc.core5.http.wire" level="OFF" additivity="false"/>
+    <logger name="org.apache.hc.core5.http.headers" level="OFF" additivity="false"/>
+
+    <root level="${ROOT_LOG_LEVEL}">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="ROLLING_FILE"/>
+    </root>
+</configuration>

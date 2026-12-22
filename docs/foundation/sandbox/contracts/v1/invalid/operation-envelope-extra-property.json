@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "sandbox-function-v1",
+  "operation": "PROCESS_START",
+  "operationId": "9001",
+  "requestId": "sandbox-request-9001",
+  "idempotencyKey": "sandbox-operation-9001-process-start",
+  "canonicalRequestDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "sandboxId": "7001",
+  "processId": "8001",
+  "tenantId": "10",
+  "sourceAppId": "2",
+  "profileDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "templateDigest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+  "routeBindingDigest": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+  "providerScopeTag": "provider-scope-tag-7001",
+  "leaseId": "lease-7001-9001",
+  "fencingToken": "7",
+  "issuedAt": "2026-08-25T10:00:00Z",
+  "deadline": "2026-08-25T10:05:00Z",
+  "payload": {
+    "executable": "/usr/bin/python3",
+    "args": [
+      "-c",
+      "print('sandbox ready')"
+    ],
+    "cwd": ".",
+    "environmentLiterals": {},
+    "limits": {
+      "timeoutSeconds": 60,
+      "maxOutputBytes": 1048576
+    }
+  },
+  "callbackCapability": {
+    "capabilityId": "callback-9001",
+    "capabilityNonceDigest": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+    "expiresAt": "2026-08-25T10:05:00Z",
+    "maxSequence": 1,
+    "eventTypes": [
+      "PROCESS_EXITED"
+    ]
+  },
+  "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-00"
+}

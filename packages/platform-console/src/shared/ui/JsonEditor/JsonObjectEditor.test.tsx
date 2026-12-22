@@ -1,0 +1,85 @@
+import userEvent from '@testing-library/user-event';
+import { Form } from 'antd';
+import { DesignProvider } from '../../design/DesignProvider';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { createRef } from 'react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { JsonObjectEditor, type JsonObjectEditorHandle } from './JsonObjectEditor';
+
+afterEach(cleanup);
+
+it('announces inexact values, preserves the draft and only commits a corrected projection', () => {
+  const ref = createRef<JsonObjectEditorHandle>();
+  const onChange = vi.fn();
+  const onDraftChange = vi.fn();
+  render(<JsonObjectEditor ref={ref} value={{ amount: 3 }} onChange={onChange} onDraftChange={onDraftChange} />);
+  const input = screen.getByLabelText('配置值 1');
+  fireEvent.change(input, { target: { value: '1.00000000000000001' } });
+  act(() => { expect(() => ref.current!.validate()).toThrow('数值精度'); });
+  const feedback = screen.getByText(/数值精度/);
+  expect(feedback).toHaveAttribute('aria-live', 'polite');
+  expect(input).toHaveValue('1.00000000000000001');
+  expect(onDraftChange).toHaveBeenLastCalledWith(undefined);
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: '0.3750' } });
+  expect(feedback).toBeEmptyDOMElement();
+  act(() => { ref.current!.validate(); });
+  expect(onChange).toHaveBeenCalledWith({ amount: 0.375 });
+});
+
+it('reports an unfinished edit for draft protection without emitting unvalidated data', () => {
+  const onEdit = vi.fn();
+  const onChange = vi.fn();
+  const { rerender } = render(<JsonObjectEditor value={{ name: '初始' }} onEdit={onEdit} onChange={onChange} />);
+  expect(onEdit).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('配置键 1'), { target: { value: '' } });
+  expect(onEdit).toHaveBeenCalledTimes(1);
+  expect(onChange).not.toHaveBeenCalled();
+  rerender(<JsonObjectEditor value={{ name: '服务端更新' }} onEdit={onEdit} onChange={onChange} />);
+  expect(onEdit).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText('配置值 1')).toHaveValue('服务端更新');
+});
+
+it('projects valid drafts for conditional fields without committing or replacing the active editor row', () => {
+  const onDraftChange = vi.fn();
+  const onChange = vi.fn();
+  render(<JsonObjectEditor value={{ details: '' }} onDraftChange={onDraftChange} onChange={onChange} />);
+  const input = screen.getByLabelText('配置值 1');
+  input.focus();
+  fireEvent.change(input, { target: { value: '填写内容' } });
+  expect(onDraftChange).toHaveBeenLastCalledWith({ details: '填写内容' });
+  expect(onChange).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('配置值 1')).toBe(input);
+  expect(input).toHaveFocus();
+  fireEvent.change(screen.getByLabelText('配置键 1'), { target: { value: '' } });
+  expect(onDraftChange).toHaveBeenLastCalledWith(undefined);
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it.each([
+  [true, undefined, true],
+  [false, true, true],
+  [true, false, false],
+  [undefined, undefined, false]
+] as const)('inherits disabled=%s with explicit=%s throughout nested rows', async (formDisabled, explicit, expected) => {
+  const user = userEvent.setup();
+  const { rerender } = render(<DesignProvider><Form disabled={formDisabled}><JsonObjectEditor disabled={explicit} value={{ profile: { name: 'kept' }, items: ['first'], active: true }} /></Form></DesignProvider>);
+  const controls = [
+    screen.getByLabelText('配置键 1'), screen.getByLabelText('配置键 1.1'), screen.getByLabelText('配置值 1.1'),
+    screen.getByLabelText('配置值 2.1'), screen.getByRole('combobox', { name: '配置值 3' }),
+    screen.getByRole('button', { name: '新增参数' }), screen.getByRole('button', { name: '新增子参数 1' }),
+    screen.getByRole('button', { name: '新增数组项 2' }), screen.getByRole('button', { name: '删除配置 1.1' })
+  ];
+  for (const control of controls) {
+    if (expected) expect(control).toBeDisabled(); else expect(control).not.toBeDisabled();
+  }
+  if (expected) {
+    await user.type(screen.getByLabelText('配置值 1.1'), 'changed');
+    await user.click(screen.getByRole('button', { name: '新增参数' }));
+    await user.click(screen.getByRole('button', { name: '删除配置 1.1' }));
+    expect(screen.getByLabelText('配置值 1.1')).toHaveValue('kept');
+    expect(screen.queryByLabelText('配置键 4')).not.toBeInTheDocument();
+  }
+  rerender(<DesignProvider><Form disabled={false}><JsonObjectEditor value={{ profile: { name: 'kept' } }} /></Form></DesignProvider>);
+  expect(screen.getByLabelText('配置值 1.1')).not.toBeDisabled();
+});

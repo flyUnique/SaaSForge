@@ -1,0 +1,2 @@
+io.saasforge.sharelink.autoconfigure.ResourceShareLinkAutoConfiguration
+io.saasforge.sharelink.autoconfigure.ResourceShareLinkRuntimeAutoConfiguration

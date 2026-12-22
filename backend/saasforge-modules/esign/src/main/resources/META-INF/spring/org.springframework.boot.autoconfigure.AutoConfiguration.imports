@@ -1,0 +1,5 @@
+io.saasforge.esign.autoconfigure.EsignPersistenceAutoConfiguration
+io.saasforge.esign.autoconfigure.EsignProviderBindingResolverAutoConfiguration
+io.saasforge.esign.autoconfigure.EsignProviderAutoConfiguration
+io.saasforge.esign.autoconfigure.EsignFileAdapterAutoConfiguration
+io.saasforge.esign.autoconfigure.EsignRuntimeAutoConfiguration

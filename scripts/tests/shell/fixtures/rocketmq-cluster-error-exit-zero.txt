@@ -1,0 +1,11 @@
+org.apache.rocketmq.tools.command.SubCommandException: ClusterListSubCommand command failed
+	at org.apache.rocketmq.tools.command.cluster.ClusterListSubCommand.execute(ClusterListSubCommand.java:101)
+	at org.apache.rocketmq.tools.command.MQAdminStartup.main0(MQAdminStartup.java:181)
+	at org.apache.rocketmq.tools.command.MQAdminStartup.main(MQAdminStartup.java:131)
+Caused by: org.apache.rocketmq.remoting.exception.RemotingConnectException: connect to null failed
+	at org.apache.rocketmq.remoting.netty.NettyRemotingClient.invokeSync(NettyRemotingClient.java:584)
+	at org.apache.rocketmq.client.impl.MQClientAPIImpl.getBrokerClusterInfo(MQClientAPIImpl.java:2060)
+	at org.apache.rocketmq.tools.admin.DefaultMQAdminExtImpl.examineBrokerClusterInfo(DefaultMQAdminExtImpl.java:596)
+	at org.apache.rocketmq.tools.admin.DefaultMQAdminExt.examineBrokerClusterInfo(DefaultMQAdminExt.java:340)
+	at org.apache.rocketmq.tools.command.cluster.ClusterListSubCommand.execute(ClusterListSubCommand.java:89)
+	... 2 more

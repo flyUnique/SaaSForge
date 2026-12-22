@@ -1,0 +1,18 @@
+{
+  "readState": {
+    "conversationId": "9007199254740993",
+    "readSequence": "1",
+    "latestVisibleSequence": "4",
+    "unreadCount": "2"
+  },
+  "history": {
+    "id": "9007199254740994",
+    "tenantId": "9007199254740995",
+    "sourceAppId": "9007199254740996",
+    "conversationId": "9007199254740993",
+    "action": "MODE_HUMAN",
+    "actorId": "9007199254740997",
+    "targetId": null,
+    "occurredAt": "2026-09-09 09:02:03"
+  }
+}

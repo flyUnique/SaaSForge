@@ -1,0 +1,72 @@
+diff --git a/es/Dialog/Content/Panel.js b/es/Dialog/Content/Panel.js
+index abf65c7bc8d4516c676a87f45f865bbbce887f10..f097d2e04e06ae771286e05499e551938a938e11 100644
+--- a/es/Dialog/Content/Panel.js
++++ b/es/Dialog/Content/Panel.js
+@@ -55,8 +55,7 @@ var Panel = /*#__PURE__*/React.forwardRef(function (props, ref) {
+         });
+       },
+       changeActive: function changeActive(next) {
+-        var _document = document,
+-          activeElement = _document.activeElement;
++        var activeElement = sentinelStartRef.current && sentinelStartRef.current.ownerDocument.activeElement;
+         if (next && activeElement === sentinelEndRef.current) {
+           sentinelStartRef.current.focus({
+             preventScroll: true
+diff --git a/es/Dialog/index.js b/es/Dialog/index.js
+index 8a34090177987f623d94a09d115e382700c0e27c..697f909302ce2b92fd6990538c6ec3bf73af914a 100644
+--- a/es/Dialog/index.js
++++ b/es/Dialog/index.js
+@@ -63,12 +63,14 @@ var Dialog = function Dialog(props) {
+   // ========================== Init ==========================
+   var ariaId = useId();
+   function saveLastOutSideActiveElementRef() {
+-    if (!contains(wrapperRef.current, document.activeElement)) {
+-      lastOutSideActiveElementRef.current = document.activeElement;
++    var activeElement = (wrapperRef.current ? wrapperRef.current.ownerDocument : document).activeElement;
++    if (!contains(wrapperRef.current, activeElement)) {
++      lastOutSideActiveElementRef.current = activeElement;
+     }
+   }
+   function focusDialogContent() {
+-    if (!contains(wrapperRef.current, document.activeElement)) {
++    var activeElement = (wrapperRef.current ? wrapperRef.current.ownerDocument : document).activeElement;
++    if (!contains(wrapperRef.current, activeElement)) {
+       var _contentRef$current;
+       (_contentRef$current = contentRef.current) === null || _contentRef$current === void 0 || _contentRef$current.focus();
+     }
+diff --git a/lib/Dialog/Content/Panel.js b/lib/Dialog/Content/Panel.js
+index 14fe8f38be69428d3b0be3f2e27f8f089d7041e3..cc751252a82fcc53a829627fb7e346be05940a8f 100644
+--- a/lib/Dialog/Content/Panel.js
++++ b/lib/Dialog/Content/Panel.js
+@@ -65,8 +65,7 @@ var Panel = /*#__PURE__*/_react.default.forwardRef(function (props, ref) {
+         });
+       },
+       changeActive: function changeActive(next) {
+-        var _document = document,
+-          activeElement = _document.activeElement;
++        var activeElement = sentinelStartRef.current && sentinelStartRef.current.ownerDocument.activeElement;
+         if (next && activeElement === sentinelEndRef.current) {
+           sentinelStartRef.current.focus({
+             preventScroll: true
+diff --git a/lib/Dialog/index.js b/lib/Dialog/index.js
+index bc10af361c35f20f517814eec9655c2262f228bf..ac0347bdd09bc35d5a0a42130f6ed827531ddb70 100644
+--- a/lib/Dialog/index.js
++++ b/lib/Dialog/index.js
+@@ -73,12 +73,14 @@ var Dialog = function Dialog(props) {
+   // ========================== Init ==========================
+   var ariaId = (0, _useId.default)();
+   function saveLastOutSideActiveElementRef() {
+-    if (!(0, _contains.default)(wrapperRef.current, document.activeElement)) {
+-      lastOutSideActiveElementRef.current = document.activeElement;
++    var activeElement = (wrapperRef.current ? wrapperRef.current.ownerDocument : document).activeElement;
++    if (!(0, _contains.default)(wrapperRef.current, activeElement)) {
++      lastOutSideActiveElementRef.current = activeElement;
+     }
+   }
+   function focusDialogContent() {
+-    if (!(0, _contains.default)(wrapperRef.current, document.activeElement)) {
++    var activeElement = (wrapperRef.current ? wrapperRef.current.ownerDocument : document).activeElement;
++    if (!(0, _contains.default)(wrapperRef.current, activeElement)) {
+       var _contentRef$current;
+       (_contentRef$current = contentRef.current) === null || _contentRef$current === void 0 || _contentRef$current.focus();
+     }

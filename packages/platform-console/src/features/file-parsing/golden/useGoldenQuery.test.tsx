@@ -1,0 +1,37 @@
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { getFileParseDebugCase } from '../../../shared/api/fileParsingApi';
+import { useGoldenQuery } from './useGoldenQuery';
+const response = (id: string) => new Response(JSON.stringify({ success: true, data: { caseId: id, code: `case-${id}`, description: '', tags: [], currentRevisionId: null, archived: false, versionNo: '1', createdAt: 'now', updatedAt: 'now' } }));
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+it('aborts changed selections and ignores their late success, failure and finally', async () => {
+  const pending: { resolve: (value: Response) => void; reject: (error: Error) => void; signal: AbortSignal }[] = [];
+  vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise<Response>((resolve, reject) => pending.push({ resolve, reject, signal: init.signal as AbortSignal }))));
+  const read = (id: string) => (signal: AbortSignal) => getFileParseDebugCase(id, signal);
+  const a = read('1'), b = read('2'), c = read('3');
+  const { result, rerender } = renderHook(({ id, load }) => useGoldenQuery(id, load), { initialProps: { id: '1', load: a } });
+  await waitFor(() => expect(pending).toHaveLength(1));
+  rerender({ id: '2', load: b });
+  await waitFor(() => expect(pending).toHaveLength(2));
+  expect(pending[0].signal.aborted).toBe(true); expect(result.current.data).toBeUndefined();
+  await act(async () => pending[0].resolve(response('1')));
+  expect(result.current.data).toBeUndefined(); expect(result.current.loading).toBe(true);
+  rerender({ id: '3', load: c });
+  await waitFor(() => expect(pending).toHaveLength(3));
+  await act(async () => pending[1].reject(new Error('old failure')));
+  expect(result.current.error).toBeUndefined(); expect(result.current.loading).toBe(true);
+  await act(async () => pending[2].resolve(response('3')));
+  await waitFor(() => expect(result.current.data?.caseId).toBe('3'));
+});
+it('clears private query content on a current 403 and exposes retry without auto replay', async () => {
+  const forbidden = vi.fn();
+  let denied = false;
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(denied ? new Response('{"success":false,"message":"revoked"}', { status: 403 }) : response('1'))));
+  const load = (signal: AbortSignal) => getFileParseDebugCase('1', signal);
+  const { result } = renderHook(() => useGoldenQuery('1', load, forbidden));
+  await waitFor(() => expect(result.current.data?.caseId).toBe('1'));
+  denied = true;
+  act(() => result.current.reload());
+  await waitFor(() => expect(result.current.error).toContain('revoked'));
+  expect(result.current.data).toBeUndefined(); expect(forbidden).toHaveBeenCalledTimes(1);
+});

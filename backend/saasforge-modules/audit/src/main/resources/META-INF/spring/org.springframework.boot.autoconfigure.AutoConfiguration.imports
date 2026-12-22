@@ -1,0 +1,2 @@
+io.saasforge.audit.autoconfigure.AuditPersistenceAutoConfiguration
+io.saasforge.audit.autoconfigure.AuditRuntimeAutoConfiguration

@@ -1,0 +1,18 @@
+import * as w from '../../shared/api/wire';
+export const standaloneChannelType = w.oneOf(['NATIVE', 'SIGNED_HTTP'] as const);
+export const channelType = w.oneOf(['NATIVE', 'SIGNED_HTTP', 'PROVIDER'] as const);
+export const channelStatus = w.oneOf(['ACTIVE', 'DISABLED'] as const);
+export const parseAvailability = w.record({ enabled: w.boolean, canSend: w.boolean, canRead: w.boolean, canManageChannels: w.boolean, canManageMembers: w.boolean, canHandle: w.boolean, canManageBindings: w.boolean, canDecide: w.boolean, canReadFeedback: w.boolean, canWriteFeedback: w.boolean, canReadDiagnostics: w.boolean });
+export const parseBindingChannel = w.record({ id: w.id, name: w.text });
+export type ImBindingChannel = ReturnType<typeof parseBindingChannel>;
+export const parseNativeChannel = w.record({ id: w.id, name: w.text, definitionId: w.id, alias: w.text });
+export const parseRoute = w.record({ aliasId: w.id, definitionId: w.id, definitionName: w.text, alias: w.text, releaseId: w.id, releaseNo: w.positiveInteger });
+export const parseUser = w.record({ id: w.id, displayName: w.text });
+export const parseChannel = w.record({ id: w.id, tenantId: w.id, sourceAppId: w.id, publicKey: w.text, type: channelType, status: channelStatus, definitionId: w.id, alias: w.text, destination: w.nullable(w.text), receiverDedupe: w.boolean, createdBy: w.id, updatedBy: w.id, createdAt: w.webTime, updatedAt: w.webTime, version: w.long, ingressConfigured: w.boolean, outboundConfigured: w.boolean, ingressCredentialId: w.nullable(w.id), outboundCredentialId: w.nullable(w.id) });
+export const parseBinding = w.record({ id: w.id, channelId: w.id, externalSubject: w.text, principalId: w.id, status: w.oneOf(['PENDING', 'ACTIVE', 'REVOKED'] as const), boundAt: w.webTime, activatedAt: w.nullable(w.webTime), revokedAt: w.nullable(w.webTime) });
+export type ImAvailability = ReturnType<typeof parseAvailability>;
+export type ImNativeChannel = ReturnType<typeof parseNativeChannel>;
+export type ImRoute = ReturnType<typeof parseRoute>;
+export type ImUser = ReturnType<typeof parseUser>;
+export type ImChannel = ReturnType<typeof parseChannel>;
+export type ImBinding = ReturnType<typeof parseBinding>;

@@ -1,0 +1,298 @@
+.spreadsheet-viewer {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+  padding: 16px 20px;
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+
+.spreadsheet-viewer-region-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  justify-content: space-between;
+  overflow-wrap: anywhere;
+}
+
+@media print {
+  .spreadsheet-viewer-virtual-spacer {
+    display: none;
+  }
+  .spreadsheet-viewer-grid {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+}
+
+.spreadsheet-viewer-hero, .spreadsheet-viewer-title, .spreadsheet-viewer-meta, .spreadsheet-viewer-meta > div {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  align-items: center;
+  gap: 8px 12px;
+}
+.spreadsheet-viewer-hero { justify-content: space-between; }
+.spreadsheet-viewer :is(h1, h2, h3).ant-typography { font-size: 16px; line-height: 24px; }
+.spreadsheet-viewer-title .ant-typography { margin: 0; overflow-wrap: anywhere; }
+.spreadsheet-viewer-report-name { color: #525d6e; font-size: 14px; }
+.spreadsheet-viewer-actions { flex: 0 0 auto; }
+.spreadsheet-viewer-meta {
+  margin: 0;
+  gap: 6px 24px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.spreadsheet-viewer-meta > div { gap: 6px; }
+.spreadsheet-viewer-meta dt { color: #646b76; }
+.spreadsheet-viewer-meta dd { margin: 0; overflow-wrap: anywhere; color: #323a46; }
+.workbook-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.workbook-tools > .ant-btn[aria-pressed="true"] { color: #805000; border-color: #cbab66; background: #faf4e6; }
+@media screen {
+  :where(.spreadsheet-viewer-grid td[data-pinned]) { background: #fff; }
+  .spreadsheet-viewer-grid td[data-pinned] {
+    position: sticky;
+    inset-inline-start: 0;
+    z-index: 1;
+    box-shadow: 3px 0 5px -3px #29354055;
+  }
+}
+.workbook-search { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.workbook-search .ant-input-affix-wrapper { width: 196px; min-width: 0; }
+.workbook-search [role="status"] { flex-shrink: 0; padding-inline: 4px; font-size: 13px; color: #525d6e; }
+.workbook-search .anticon-search { color: #646b76; margin-inline-end: 4px; }
+.spreadsheet-viewer-grid td[data-search-match] { outline: 3px solid #ad7200; outline-offset: -3px; box-shadow: inset 0 0 0 4px #fff; }
+@media print {
+  .workbook-tools { display: none; }
+  .spreadsheet-viewer-grid td[data-search-match] { outline: none; box-shadow: none; }
+}
+
+.spreadsheet-viewer-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+
+.spreadsheet-viewer-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 36px;
+  min-width: 0;
+}
+
+.spreadsheet-viewer-section-head .ant-typography {
+  margin: 0;
+}
+
+.spreadsheet-viewer-tabs {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.spreadsheet-viewer-tabs .ant-tabs-nav {
+  margin: 0;
+}
+
+.spreadsheet-viewer-paper { min-width: 0; }
+.spreadsheet-viewer:not(.spreadsheet-viewer--embedded) .spreadsheet-viewer-grid table { width: 100%; }
+
+.spreadsheet-viewer-grid {
+  min-width: 0;
+  min-height: 0;
+  max-height: 640px;
+  overflow: auto;
+  border: 1px solid #d8dde6;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.spreadsheet-viewer-grid table {
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  width: max-content;
+}
+
+.spreadsheet-viewer-grid td {
+  height: 36px;
+  max-width: 280px;
+  padding: 7px 10px;
+  overflow: hidden;
+  border-right: 1px solid #edf0f5;
+  border-bottom: 1px solid #edf0f5;
+  color: #1f2329;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.spreadsheet-viewer-cell--bold {
+  font-weight: 600;
+}
+
+.spreadsheet-viewer-cell--italic {
+  font-style: italic;
+}
+
+.spreadsheet-viewer-cell--hidden {
+  color: transparent;
+}
+
+.spreadsheet-viewer-cell--number {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.spreadsheet-viewer-cell--date,
+.spreadsheet-viewer-cell--boolean {
+  color: #3f4652;
+}
+
+.spreadsheet-viewer-cell--error {
+  color: #cf1322;
+}
+
+.spreadsheet-viewer-cell--align-left {
+  text-align: left;
+}
+
+.spreadsheet-viewer-cell--align-center {
+  text-align: center;
+}
+
+.spreadsheet-viewer-cell--align-right {
+  text-align: right;
+}
+
+.spreadsheet-viewer-cell--valign-top {
+  vertical-align: top;
+}
+
+.spreadsheet-viewer-cell--valign-middle {
+  vertical-align: middle;
+}
+
+.spreadsheet-viewer-cell--valign-bottom {
+  vertical-align: bottom;
+}
+
+.spreadsheet-viewer-cell--fill-gray {
+  background: #f6f8fb;
+}
+
+.spreadsheet-viewer-cell--fill-blue {
+  background: #edf4ff;
+}
+
+.spreadsheet-viewer-cell--fill-green {
+  background: #edf8f0;
+}
+
+.spreadsheet-viewer-cell--fill-yellow {
+  background: #fff8df;
+}
+
+.spreadsheet-viewer-cell--fill-red {
+  background: #fff1f0;
+}
+
+.spreadsheet-viewer-cell--border-thin {
+  border: 1px solid #9aa3af;
+}
+
+.spreadsheet-viewer-cell--border-medium {
+  border: 2px solid #7a8290;
+}
+
+.spreadsheet-viewer-cell--border-thick {
+  border: 3px solid #5f6673;
+}
+
+.spreadsheet-viewer-slots {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.spreadsheet-viewer-table-slot {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 16px;
+  border: 1px solid #e7eaf0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.spreadsheet-viewer-table-slot-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.spreadsheet-viewer-table-slot-head .ant-typography {
+  margin: 0;
+}
+
+@media (max-width: 767px) {
+  .spreadsheet-viewer { padding: 12px; gap: 10px; }
+  .spreadsheet-viewer-table-slot { padding: 10px; }
+  .spreadsheet-viewer-section-head {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .spreadsheet-viewer-meta { gap: 4px 12px; font-size: 12px; }
+  .spreadsheet-viewer-meta > div:first-child { width: 100%; }
+  .workbook-search { flex: 1; }
+  .workbook-tools:has([role="status"]) > .ant-btn { width: 32px; padding: 0; }
+  .workbook-tools:has([role="status"]) > .ant-btn > span:not(.ant-btn-icon) { display: none; }
+  .workbook-search .ant-input-affix-wrapper { width: auto; flex: 1; }
+}
+
+.spreadsheet-viewer--embedded .spreadsheet-viewer-section {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.spreadsheet-viewer--embedded {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.spreadsheet-viewer--embedded .spreadsheet-viewer-section-head:empty {
+  display: none;
+}
+
+.spreadsheet-viewer--embedded .spreadsheet-viewer-paper {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+
+.spreadsheet-viewer--embedded .spreadsheet-viewer-grid table {
+  width: 100%;
+}
+
+.spreadsheet-viewer--embedded .spreadsheet-viewer-grid td {
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+.spreadsheet-viewer-grid:focus-visible {
+  outline: 2px solid var(--ant-color-primary, #1677ff);
+  outline-offset: 2px;
+}

@@ -1,0 +1,7 @@
+.file-parse-tool-debug-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 16px; min-width: 0; }
+.file-parse-tool-debug-output { margin: 0; padding: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 520px; overflow: auto; background: var(--ant-color-fill-alter, #f5f6f8); border-radius: 6px; }
+.file-parse-tool-debug-grid .json-entry-list--stacked .ant-form-item-control { flex: none; }
+.file-parse-tool-debug-grid .json-entry-list__card { box-sizing: border-box; }
+@media (max-width: 760px) { .file-parse-tool-debug-grid { grid-template-columns: minmax(0, 1fr); } .file-parse-tool-debug-grid .ant-card-body { padding: 12px; } }
+
+.file-parse-tool-debug-grid--read { grid-template-columns: minmax(0, 1fr); }

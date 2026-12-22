@@ -1,0 +1,23 @@
+import type { ImChannel } from './catalog';
+import type { ImContent, ImConversation, ImMessage } from './messages';
+import type { ImFeedback } from './operations';
+export type ImCursorQuery = { after?: string; limit?: number };
+export type ImMessageQuery = { limit?: number } & ({ before: string; after?: never } | { after?: string; before?: never });
+export type ImBindingQuery = ImCursorQuery & { own?: boolean; channelId?: string };
+export type ImCreateChannel = Pick<ImChannel, 'definitionId' | 'alias' | 'destination' | 'receiverDedupe' | 'ingressCredentialId' | 'outboundCredentialId'> & {
+  type: Exclude<ImChannel['type'], 'PROVIDER'>;
+};
+export type ImChannelCredentialChange = { version: string; ingressCredentialId: string; outboundCredentialId: string };
+export type ImChannelStatusChange = Pick<ImChannel, 'status' | 'version'>;
+export type ImProposeBinding = { externalSubject: string; targetId: string };
+export type ImBindSelf = { externalSubject: string; proof: string };
+export type ImCreateConversation = { channelId: string };
+export type ImSend = { messageKey: string; content: ImContent; visibility: ImMessage['visibility']; replyToId: string | null };
+export type ImSetMember = { principalId: string; active: boolean; handler: boolean };
+export type ImRead = { sequence: string };
+export type ImModeChange = Pick<ImConversation, 'mode' | 'version'>;
+export type ImTransfer = { handlerId: string; version: string };
+export type ImHumanReply = { recipientDispatchId: string; messageKey: string; content: ImContent };
+export type ImDiscardAttachment = { fileCode: string | null };
+export type ImDecide = { decision: 'APPROVE' | 'REJECT'; reason: string };
+export type ImSubmitFeedback = { operationKey: string; rating: ImFeedback['rating']; reason: ImFeedback['reason'] };

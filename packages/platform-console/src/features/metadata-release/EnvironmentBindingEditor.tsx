@@ -1,0 +1,315 @@
+import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
+import { Alert, Button, Card, Descriptions, Form, Select, Space, Tag, Typography } from 'antd';
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+import {
+  installRelease,
+  listEnvironmentBindings,
+  preflightInstallation,
+  saveEnvironmentBinding
+} from '../../shared/api/metadataReleaseApi';
+import type {
+  EnvironmentBindingInput,
+  EnvironmentBindingView,
+  EnvironmentDependencyView,
+  InstallationView,
+  InstallationState,
+  PreflightView
+} from '../../shared/api/metadataReleaseApi';
+import { usePermission } from '../permissions/usePermission';
+import { useReleaseScopes } from './useReleaseScopes';
+import { TypedEnvironmentBindingPicker } from './TypedEnvironmentBindingPicker';
+import { environmentBindingLabel } from '../../shared/api/metadataBindingContract';
+import { EnvironmentDependencySetup } from './EnvironmentDependencySetup';
+import './metadataReleaseInstallation.css';
+
+export type EnvironmentBindingEditorProps = {
+  installationId: string;
+  installation?: InstallationView;
+  installTaskFailed?: boolean;
+  installationStarted?: boolean;
+  requirements?: EnvironmentDependencyView[];
+  onInstallationVariant?: (installationId: string) => void;
+  onInstallSubmitted?: () => void;
+};
+
+export function EnvironmentBindingEditor({ installationId, installation, installTaskFailed = false, installationStarted = false, requirements, onInstallationVariant, onInstallSubmitted }: EnvironmentBindingEditorProps) {
+  const saveBindingLock = useSubmissionLock();
+  const [form] = Form.useForm<EnvironmentBindingInput>();
+  const [preflight, setPreflight] = useState<PreflightView>();
+  const [bindings, setBindings] = useState<EnvironmentBindingView[]>([]);
+  const [bindingsLoaded, setBindingsLoaded] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [bindingChanged, setBindingChanged] = useState(false);
+  const [state, setState] = useState<InstallationState>('RECEIVED');
+  const [running, setRunning] = useState<'preflight' | 'binding' | 'install'>();
+  const [error, setError] = useState<string>();
+  const requestSeq = useRef(0);
+  const scopes = useReleaseScopes();
+  const canInstallPermission = usePermission(['metadata-release:installation:install']) && scopes.installations;
+  const canReadBindings = usePermission(['metadata-release:binding:read']) && scopes.bindings;
+  const canBind = usePermission(['metadata-release:binding:write']) && scopes.bindings;
+  const finishPreparation = useCallback(() => setRunning(undefined), []);
+  const selectedLogicalKey = Form.useWatch('logicalKey', form);
+  const effectiveRequirements = requirements ?? bindings.map((binding) => ({ logicalKey: binding.logicalKey, kind: binding.value.kind }));
+  const selectedKind = effectiveRequirements.find((item) => item.logicalKey === selectedLogicalKey)?.kind;
+  const needsBindings = requirements === undefined || requirements.length > 0;
+
+  async function runPreflight() {
+    if (!canInstallPermission || running) return;
+    const seq = ++requestSeq.current;
+    setRunning('preflight');
+    setError(undefined);
+    setState('PREFLIGHTING');
+    try {
+      const result = await preflightInstallation(installationId);
+      if (requestSeq.current !== seq) return;
+      setPreflight(result);
+      setState(result.state);
+      setBindingChanged(false);
+    } catch (caught) {
+      if (requestSeq.current !== seq) return;
+      setState('FAILED');
+      setError(messageOf(caught, '预检失败'));
+    } finally {
+      if (requestSeq.current === seq) setRunning(undefined);
+    }
+  }
+
+  useEffect(() => {
+    requestSeq.current += 1;
+    setPreflight(undefined);
+    setBindings([]);
+    setBindingsLoaded(false);
+    setBindingChanged(false);
+    setEditing(false);
+    setRunning(undefined);
+    setState(installation?.state ?? 'RECEIVED');
+    setError(undefined);
+    if (canReadBindings && needsBindings) {
+      const seq = requestSeq.current;
+      void listEnvironmentBindings(installationId).then((items) => {
+        if (requestSeq.current === seq) { setBindings(items); setBindingsLoaded(true); }
+      }).catch((caught) => {
+        if (requestSeq.current === seq) setError(messageOf(caught, '环境绑定加载失败'));
+      });
+    }
+    return () => { requestSeq.current += 1; };
+  }, [canReadBindings, canBind, canInstallPermission, installation?.state, installationId, needsBindings]);
+
+  function saveBinding() {
+    if (!canBind || !canReadBindings || !editing || running) return;
+    const sequence = requestSeq.current;
+    return saveBindingLock.run(async () => {
+      if (sequence !== requestSeq.current) return;
+      const values = await form.validateFields().catch(() => undefined);
+      if (!values || sequence !== requestSeq.current) return;
+      setRunning('binding');
+      setError(undefined);
+      try {
+        const current = bindings.find((item) => item.logicalKey === values.logicalKey);
+        const updated = await saveEnvironmentBinding(installationId, {
+          ...values,
+          expectedRevision: current?.revision ?? '0'
+        });
+        if (sequence !== requestSeq.current) return;
+        if (updated.installationId !== installationId) {
+          if (!updated.newVariant) throw new Error('环境绑定返回了其他安装记录，请刷新发布列表。');
+          if (!onInstallationVariant) {
+            throw new Error(`已创建新的安装记录 ${updated.installationId}，请返回发布列表继续配置。`);
+          }
+          onInstallationVariant(updated.installationId);
+          return;
+        }
+        setBindings((items) => [
+          ...items.filter((item) => item.logicalKey !== updated.logicalKey),
+          updated
+        ].sort((left, right) => left.logicalKey.localeCompare(right.logicalKey)));
+        setEditing(false);
+        setBindingChanged(true);
+        setPreflight(undefined);
+        setState('RECEIVED');
+      } catch (caught) {
+        if (sequence === requestSeq.current) setError(messageOf(caught, '环境绑定保存失败'));
+      } finally {
+        if (sequence === requestSeq.current) setRunning(undefined);
+      }
+    });
+  }
+
+  async function install() {
+    if (!canInstall || !preflight || running) return;
+    const sequence = ++requestSeq.current;
+    setRunning('install');
+    setError(undefined);
+    try {
+      await installRelease(installationId, preflight.planRevision);
+      if (sequence !== requestSeq.current) return;
+      setState('INSTALLING');
+      onInstallSubmitted?.();
+    } catch (caught) {
+      if (sequence === requestSeq.current) setError(messageOf(caught, '安装任务提交失败'));
+    } finally {
+      if (sequence === requestSeq.current) setRunning(undefined);
+    }
+  }
+
+  const canInstall = canInstallPermission && state === 'READY_TO_INSTALL'
+    && Boolean(preflight) && !bindingChanged && !installTaskFailed && !installationStarted;
+  const guided = requirements !== undefined && requirements.every((item) => item.kind === 'EXCHANGE_DATA_SOURCE');
+  const locked = state === 'INSTALLING' || state === 'READY' || installTaskFailed || installationStarted;
+  const bindingControls = <>
+    {editing && canBind && canReadBindings && <Form disabled={saveBindingLock.pending} scrollToFirstError={{ focus: true }} form={form} layout="vertical">
+      <Form.Item name="logicalKey" label="待绑定依赖" rules={[{ required: true }]}>
+        <Select showSearch optionFilterProp="label" options={effectiveRequirements.map((item) => ({ value: item.logicalKey, label: item.logicalKey }))}
+          placeholder="选择安装包要求的依赖" onChange={() => form.setFieldValue('value', undefined)} />
+      </Form.Item>
+      {selectedLogicalKey && selectedKind && <Form.Item name="value" label="目标资源" rules={[{ required: true, message: '请选择符合要求的目标资源' }]}>
+        <TypedEnvironmentBindingPicker key={`${installationId}:${selectedLogicalKey}`} installationId={installationId}
+          logicalKey={selectedLogicalKey} kind={selectedKind} disabled={saveBindingLock.pending} onChange={(value) => form.setFieldValue('value', value)} />
+      </Form.Item>}
+      {!requirements && <Alert type="warning" showIcon message="依赖目录尚未加载，请刷新安装记录后继续。" />}
+    </Form>}
+    {canBind && !canReadBindings && <Alert type="warning" showIcon message="缺少环境绑定读取权限，无法选择目标资源。" />}
+    <Space wrap>
+      {canBind && !editing && <Button disabled={Boolean(running) || !canReadBindings} onClick={() => {
+        form.resetFields();
+        if (bindings.length === 1) {
+          const current = bindings[0];
+          form.setFieldValue('value', current.value);
+          form.setFieldsValue({
+            logicalKey: current.logicalKey,
+            expectedRevision: current.revision
+          });
+        }
+        setEditing(true);
+      }}>修改环境绑定</Button>}
+      {editing && canBind && canReadBindings && <Button type="primary" loading={saveBindingLock.pending} onClick={() => void saveBinding()}>保存绑定修订</Button>}
+      {editing && <Button disabled={saveBindingLock.pending} onClick={() => setEditing(false)}>取消</Button>}
+    </Space>
+  </>;
+
+  return (
+    <Card
+      className="metadata-installation-card"
+      title={locked ? '环境配置' : '检查环境依赖'}
+      extra={<Tag color={installTaskFailed ? 'red' : stateColor(state)}>{installTaskFailed ? '安装失败' : stateLabel(state)}</Tag>}
+    >
+      <div className="metadata-installation-stack">
+        {error && <Alert type="error" showIcon message={error} />}
+        {bindingChanged && !guided && <Alert type="warning" showIcon message="环境绑定已变更，请重新预检" />}
+        {state === 'BINDING_REQUIRED' && !guided && <Alert type="warning" showIcon message="需要配置环境依赖" />}
+        {state === 'READY_TO_INSTALL' && !bindingChanged && !installTaskFailed && <Alert type="success" showIcon message="检查通过，可以安装"
+          description="依赖和版本兼容性检查已通过，点击“开始安装”继续。" />}
+        {state === 'INSTALLING' && !installTaskFailed && <Alert type="info" showIcon message="安装任务已提交；安装完成后仍不会自动激活" />}
+        {state === 'READY' && <Alert type="success" showIcon message="安装已就绪；当前版本尚未自动扩大生效范围" />}
+        {guided && requirements !== undefined && !locked && <EnvironmentDependencySetup
+          installationId={installationId} requirements={requirements} bindings={bindings} bindingsLoaded={bindingsLoaded}
+          disabled={Boolean(running) || editing} checked={canInstall}
+          onPreparing={() => { requestSeq.current += 1; setRunning('binding'); setError(undefined); setPreflight(undefined); setBindingChanged(true); }}
+          onBindingsChanged={(items) => { setBindings(items); setBindingsLoaded(true); }}
+          onChecked={(result) => { setPreflight(result); setState(result.state); setBindingChanged(false); }}
+          onFinished={finishPreparation} onInstallationVariant={onInstallationVariant}
+        />}
+        {installation && !guided && (
+          <Descriptions size="small" column={2} bordered>
+            <Descriptions.Item label="发布包 ID">{installation.bundleId}</Descriptions.Item>
+            <Descriptions.Item label="持久化计划修订">{installation.planRevision}</Descriptions.Item>
+          </Descriptions>
+        )}
+        {installation && !guided && <details>
+          <summary>技术信息：内容摘要</summary>
+          <Typography.Text code copyable>{installation.contentDigest}</Typography.Text>
+        </details>}
+        {preflight && !guided && (
+          <Descriptions size="small" column={1} bordered>
+            <Descriptions.Item label="计划修订">{preflight.planRevision}</Descriptions.Item>
+            <Descriptions.Item label="计划摘要"><Typography.Text code copyable>{preflight.planDigest}</Typography.Text></Descriptions.Item>
+            <Descriptions.Item label="问题数">{preflight.validationReport.issues.length}</Descriptions.Item>
+          </Descriptions>
+        )}
+        {Object.entries(groupIssues(preflight?.validationReport.issues ?? [])).map(([resourceKey, issues]) => (
+          <Card key={resourceKey} size="small" title={`待处理依赖 · ${resourceKey}`}>
+            <Space direction="vertical">
+              {issues.map((issue) => <Typography.Text key={`${issue.code}:${issue.fieldPath}`}>
+                {guided ? issueDescription(issue.code) : `${issue.code} · ${issue.fieldPath}`}
+                {guided && <details><summary>查看检查详情</summary>{issue.code} · {issue.fieldPath}</details>}
+              </Typography.Text>)}
+            </Space>
+          </Card>
+        ))}
+        {!guided && bindings.map((binding) => (
+          <Descriptions key={binding.logicalKey} size="small" column={{ xs: 1, sm: 2 }} title={`当前绑定 · ${binding.logicalKey}`} bordered>
+            <Descriptions.Item label="修订">{binding.revision}</Descriptions.Item>
+            <Descriptions.Item label="目标版本">{environmentBindingLabel(binding.value)}</Descriptions.Item>
+            <Descriptions.Item label="配置修订">{binding.targetConfigRevision}</Descriptions.Item>
+            <Descriptions.Item label="安装变体">{binding.newVariant ? '新变体' : '原安装'}</Descriptions.Item>
+          </Descriptions>
+        ))}
+        {!guided && bindingControls}
+        {!locked && <div className="metadata-installation-actions">
+          <Typography.Text type="secondary">{canInstall ? '准备完成，安装后再配置生效范围。' : '先完成检查，再开始安装。'}</Typography.Text>
+          <Space wrap>
+            {canInstallPermission && !guided && <Button loading={running === 'preflight'} onClick={() => void runPreflight()}>重新预检</Button>}
+            {canInstallPermission && <Button type={canInstall ? 'primary' : 'default'} loading={running === 'install'} disabled={!canInstall || Boolean(running) || editing} onClick={() => void install()}>开始安装</Button>}
+          </Space>
+        </div>}
+        {guided && canBind && <details className="metadata-installation-details metadata-installation-details-inset">
+          <summary>高级设置</summary>
+          <div className="metadata-installation-detail-body metadata-installation-stack">
+            <Typography.Text type="secondary">手动选择目标版本与固定配置。已开始安装的记录更换绑定时，将创建新的安装记录。</Typography.Text>
+            {bindings.map((binding) => <Descriptions key={binding.logicalKey} size="small" column={{ xs: 1, sm: 2 }} title={binding.logicalKey}>
+              <Descriptions.Item label="目标版本">{environmentBindingLabel(binding.value)}</Descriptions.Item>
+              <Descriptions.Item label="配置修订">{binding.targetConfigRevision}</Descriptions.Item>
+            </Descriptions>)}
+            {bindingControls}
+          </div>
+        </details>}
+      </div>
+    </Card>
+  );
+}
+
+function issueDescription(code: string) {
+  const messages: Record<string, string> = {
+    METADATA_RELEASE_BINDING_REQUIRED: '此依赖尚未绑定，请配置对应的目标数据源。',
+    DATA_SOURCE_CONFIG_REVISION_DRIFT: '数据源的固定配置与目标服务当前配置不一致，请确认目标连接配置后重新固定配置。',
+    DATA_SOURCE_CONFIG_REVISION_INVALID: '已绑定的数据源配置未通过完整性校验，请重新固定目标配置后检查。',
+    EXCHANGE_QUERY_LOGICAL_DATA_SOURCE_MISMATCH: '目标数据源编码与发布包要求不一致，请检查绑定。',
+    EXCHANGE_QUERY_OUTPUT_SCHEMA_MISMATCH: '目标数据库的查询结果字段不兼容，请检查表结构和查询配置。',
+    EXCHANGE_QUERY_CODE_QUERY_MISMATCH: '目标环境已有同名代码 Query，但定义或数据源版本与发布包不一致。请核对目标代码版本和数据源绑定；系统不会自动覆盖。',
+    EXCHANGE_QUERY_CODE_QUERY_NOT_PUBLISHED: '目标环境的同名代码 Query 没有可复用的已发布版本，请检查其本地发布状态。',
+    EXCHANGE_QUERY_CODE_QUERY_OWNERSHIP_CONFLICT: '同名 Query 已由本地配置或待处理草稿占用，请先处理命名冲突；本次安装不会接管或覆盖。',
+    EXCHANGE_QUERY_CONFIG_REVISION_UNAVAILABLE: '目标连接配置不可用，请检查数据源配置。',
+    EXCHANGE_QUERY_CONFIG_REVISION_MISMATCH: '目标连接配置与所选版本不匹配，请更新绑定。'
+  };
+  return messages[code] ?? '此依赖未通过检查，请查看详情并修正目标配置。';
+}
+
+function stateLabel(state: InstallationState) {
+  return ({
+    RECEIVED: '已接收', PREFLIGHTING: '预检中', BINDING_REQUIRED: '需要环境绑定',
+    READY_TO_INSTALL: '可安装', INSTALLING: '安装中', READY: '安装就绪',
+    CHECK_REQUIRED: '等待目标校验', APPROVAL_REQUIRED: '等待独立审核', PREVIEW_REQUIRED: '等待目标预览',
+    BLOCKED: '已阻断', FAILED: '失败'
+  } satisfies Record<InstallationState, string>)[state];
+}
+
+function stateColor(state: InstallationState) {
+  if (state === 'READY') return 'green';
+  if (state === 'READY_TO_INSTALL') return 'blue';
+  if (state === 'FAILED' || state === 'BLOCKED') return 'red';
+  if (state === 'BINDING_REQUIRED') return 'orange';
+  return 'default';
+}
+
+function messageOf(value: unknown, fallback: string) {
+  return value instanceof Error ? value.message : fallback;
+}
+
+function groupIssues(issues: PreflightView['validationReport']['issues']) {
+  return issues.reduce<Record<string, typeof issues>>((groups, issue) => {
+    (groups[issue.resourceKey] ??= []).push(issue);
+    return groups;
+  }, {});
+}

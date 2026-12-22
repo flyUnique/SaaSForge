@@ -1,0 +1,14 @@
+{
+  "source": {
+    "repository": "https://github.com/alibaba/OpenSandbox",
+    "serverVersion": "0.2.2",
+    "serverCommit": "207d94c7dc7735c143856fe5c6538b743e478786",
+    "sdkVersion": "1.0.19"
+  },
+  "pythonBase": "sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea",
+  "server": "sha256:00f9e5ff465433916a96f413937a51ae825d474535ccebd095091eff80222f0a",
+  "execd": "sha256:1dc98c7de10b9a73450ac75aa0f200ad7972f2c40f5225f6a8998e166b45d6dd",
+  "execdImage": "opensandbox/execd@sha256:1dc98c7de10b9a73450ac75aa0f200ad7972f2c40f5225f6a8998e166b45d6dd",
+  "egress": "sha256:973130e01bf76e8e686e2853ebf47b21741bc8781919bb4a7cf60af09a3c6e8a",
+  "egressImage": "opensandbox/egress@sha256:973130e01bf76e8e686e2853ebf47b21741bc8781919bb4a7cf60af09a3c6e8a"
+}

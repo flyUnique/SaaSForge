@@ -1,0 +1,48 @@
+{
+  "conversationId": "31",
+  "dispatches": [
+    {
+      "state": "COMPLETE",
+      "count": "2"
+    }
+  ],
+  "deliveries": [
+    {
+      "state": "ACCEPTED",
+      "count": "2"
+    }
+  ],
+  "runs": {
+    "total": "2",
+    "succeeded": "2",
+    "failed": "0",
+    "cancelled": "0",
+    "expired": "0",
+    "unfinished": "0"
+  },
+  "currentFeedback": [],
+  "feedbackRevisionCount": "0",
+  "handoffs": "0",
+  "dispatchAdmissionFailures": "0",
+  "deliveryRejections": "0",
+  "deliveryUnknownAcceptances": "0",
+  "failures": "0",
+  "queueLatency": {
+    "observedCount": "2",
+    "averageMillis": "0",
+    "minimumMillis": "-1",
+    "maximumMillis": "0"
+  },
+  "deliveryLatency": {
+    "observedCount": "2",
+    "averageMillis": "0",
+    "minimumMillis": "-1",
+    "maximumMillis": "0"
+  },
+  "ttft": {
+    "observedCount": "2",
+    "averageMillis": "0",
+    "minimumMillis": "-1",
+    "maximumMillis": "0"
+  }
+}

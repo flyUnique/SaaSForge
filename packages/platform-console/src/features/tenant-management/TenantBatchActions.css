@@ -1,0 +1,31 @@
+.tenant-batch-actions,
+.tenant-batch-actions__selection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.tenant-batch-actions__selection .ant-btn {
+  padding-inline: 4px;
+}
+
+@media (max-width: 767px) {
+  /* Reserve the action row before counts appear so the next tap still hits the same record. */
+  .tenant-batch-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 4px;
+  }
+
+  .tenant-batch-actions__selection {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+
+  .tenant-batch-actions .ant-btn {
+    min-height: 44px;
+    padding-inline: 4px;
+    font-variant-numeric: tabular-nums;
+  }
+}

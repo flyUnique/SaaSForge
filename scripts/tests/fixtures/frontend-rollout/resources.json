@@ -1,0 +1,755 @@
+{
+  "provenance": "Synthetic fixtures copied from existing repository regression declarations; no real business data or credentials.",
+  "query": {
+    "queryId": "301",
+    "queryCode": "sales_query",
+    "queryVersionId": "401",
+    "queryVersionDigest": "query-digest",
+    "dataSourceId": "501",
+    "dataSourceVersionId": "601",
+    "dataScopeResourceCode": "reporting:sales",
+    "dataScopeEnforcement": "SQL_GUARD",
+    "parameterSchemaSnapshot": "{\"type\":\"object\",\"properties\":{}}",
+    "outputSchemaSnapshot": "[]",
+    "maxRows": 500,
+    "queryTimeoutSeconds": 15
+  },
+  "dataset": {
+    "datasetId": "101",
+    "code": "sales_dataset",
+    "name": "销售数据集",
+    "enabled": false,
+    "versionNo": "7"
+  },
+  "datasetVersion": {
+    "versionId": "201",
+    "datasetId": "101",
+    "revisionNo": 1,
+    "status": "DRAFT",
+    "queryVersionId": "401",
+    "parameterSchemaSnapshot": "{\"type\":\"object\",\"properties\":{}}",
+    "outputSchemaSnapshot": "[]",
+    "bindings": [],
+    "maxRows": 500,
+    "queryTimeoutSeconds": 15,
+    "cacheTtlSeconds": 60,
+    "versionNo": "3",
+    "validation": {
+      "valid": true,
+      "contentDigest": "digest",
+      "issues": [],
+      "validatedAt": "2026-08-26T08:00:00Z"
+    }
+  },
+  "dimensionVersion": {
+    "versionId": "211",
+    "dimensionId": "111",
+    "datasetId": "101",
+    "datasetVersionId": "201",
+    "revisionNo": 1,
+    "status": "PUBLISHED",
+    "sourceColumn": "region",
+    "valueType": "STRING",
+    "semanticType": "CATEGORY",
+    "versionNo": "1"
+  },
+  "metricVersion": {
+    "versionId": "221",
+    "metricId": "121",
+    "datasetId": "101",
+    "datasetVersionId": "201",
+    "revisionNo": 1,
+    "status": "PUBLISHED",
+    "aggregation": "SUM",
+    "resultType": "DECIMAL",
+    "versionNo": "1"
+  },
+  "chartVersion": {
+    "versionId": "231",
+    "chartId": "131",
+    "datasetVersionId": "201",
+    "revisionNo": 1,
+    "status": "DRAFT",
+    "chartType": "BAR",
+    "dimensions": [
+      {
+        "dimensionVersionId": "211",
+        "role": "CATEGORY",
+        "orderNo": 0
+      }
+    ],
+    "metrics": [
+      {
+        "metricVersionId": "221",
+        "role": "VALUE",
+        "orderNo": 0
+      }
+    ],
+    "versionNo": "3"
+  },
+  "workflow": {
+    "nodeRunsTruncated": false,
+    "run": {
+      "runId": "9201",
+      "tenantId": "1001",
+      "sourceAppId": "1",
+      "flowCode": "agent-onboarding",
+      "flowMode": "GRAPH",
+      "flowVersion": 2,
+      "status": "ACTIVE",
+      "startedAt": "2026-08-26T08:00:00Z",
+      "completedAt": null,
+      "cancelledAt": null,
+      "createdAt": "2026-08-26T08:00:00Z",
+      "updatedAt": "2026-08-26T08:05:00Z",
+      "versionNo": "3"
+    },
+    "summary": {
+      "nodeRunStatusCounts": {
+        "READY": "1"
+      },
+      "attemptStatusCounts": {
+        "RUNNING": "1"
+      },
+      "tokenStatusCounts": {
+        "ACTIVE": "2"
+      },
+      "signalSubscriptionStatusCounts": {},
+      "hasReadyNode": true,
+      "hasRunningNode": false,
+      "hasWaitingNode": false,
+      "hasRetryScheduledNode": false
+    },
+    "nodeRuns": [
+      {
+        "nodeRunId": "9301",
+        "runId": "9201",
+        "nodeKey": "collect",
+        "nodeType": "FORM",
+        "status": "READY",
+        "iterationNo": 1,
+        "iterationPath": "outer_loop/1",
+        "inputRefs": {},
+        "outputRefs": {},
+        "selectedPorts": [],
+        "error": {},
+        "readyAt": "2026-08-26T08:01:00Z",
+        "startedAt": null,
+        "completedAt": null,
+        "createdAt": "2026-08-26T08:00:00Z",
+        "updatedAt": "2026-08-26T08:01:00Z",
+        "versionNo": 1
+      }
+    ],
+    "attempts": [
+      {
+        "attemptId": "9401",
+        "runId": "9201",
+        "nodeRunId": "9301",
+        "nodeKey": "collect",
+        "nodeType": "FORM",
+        "attemptNo": 1,
+        "status": "RUNNING",
+        "executorType": "FORM",
+        "executorRef": null,
+        "inputDigest": "input-digest-1",
+        "idempotencyKey": "attempt-1",
+        "deliveryKey": "delivery-1",
+        "asyncJobId": "9501",
+        "fencingToken": "1",
+        "leaseUntil": null,
+        "startedAt": "2026-08-26T08:02:00Z",
+        "completedAt": null,
+        "receipt": {},
+        "result": {},
+        "usage": {},
+        "error": {},
+        "createdAt": "2026-08-26T08:02:00Z",
+        "updatedAt": "2026-08-26T08:02:00Z",
+        "versionNo": 1
+      }
+    ],
+    "tokens": [
+      {
+        "tokenId": "9601",
+        "runId": "9201",
+        "tokenKey": "token-1",
+        "sourceNodeRunId": "9300",
+        "sourceNodeKey": "start",
+        "sourcePort": "success",
+        "targetNodeKey": "collect",
+        "branchGroupKey": null,
+        "joinEpoch": null,
+        "iterationNo": 0,
+        "iterationPath": "outer_loop/1",
+        "status": "ACTIVE",
+        "payloadRefs": {},
+        "createdAt": "2026-08-26T08:01:00Z",
+        "consumedAt": null
+      }
+    ],
+    "signalSubscriptions": [],
+    "approvalTasks": [
+      {
+        "taskId": "9701",
+        "runId": "9201",
+        "nodeRunId": "9301",
+        "attemptId": "9401",
+        "status": "ACTIVE",
+        "policyMode": "ALL_APPROVE",
+        "requiredApprovals": 2,
+        "candidateKeys": [
+          "SYS_USER:1001",
+          "SYS_USER:1002"
+        ],
+        "policy": {
+          "mode": "ALL"
+        },
+        "assigneePolicy": {
+          "userIds": [
+            "1001",
+            "1002"
+          ]
+        },
+        "decisionSchema": {
+          "actions": [
+            "approve",
+            "reject"
+          ]
+        },
+        "deadlineAt": "2026-08-26T09:01:00Z",
+        "createdAt": "2026-08-26T08:01:00Z",
+        "completedAt": null,
+        "updatedAt": "2026-08-26T08:01:00Z",
+        "versionNo": 0
+      }
+    ],
+    "approvalDecisions": [
+      {
+        "decisionId": "9801",
+        "runId": "9201",
+        "approvalTaskId": "9701",
+        "nodeRunId": "9301",
+        "attemptId": "9401",
+        "deciderType": "SYS_USER",
+        "deciderId": "1001",
+        "decision": "approve",
+        "outputRefs": {
+          "decision": "approve"
+        },
+        "selectedPorts": [
+          "approve"
+        ],
+        "decidedAt": "2026-08-26T08:02:00Z",
+        "createdAt": "2026-08-26T08:02:00Z"
+      }
+    ],
+    "joinSnapshots": [
+      {
+        "snapshotId": "9901",
+        "runId": "9201",
+        "joinNodeKey": "join",
+        "joinActivationKey": "join:0",
+        "joinMode": "ALL",
+        "requiredArrivals": 2,
+        "expectedEdgeKeys": [
+          "left->join",
+          "right->join"
+        ],
+        "frozenAt": "2026-08-26T08:03:00Z"
+      }
+    ],
+    "branchSnapshots": [
+      {
+        "snapshotId": "9902",
+        "runId": "9201",
+        "branchActivationKey": "route:0",
+        "sourceNodeRunId": "9300",
+        "sourceNodeKey": "route",
+        "selectedEdgeKeys": [
+          "route->left"
+        ],
+        "selectedTargetNodeKeys": [
+          "left"
+        ],
+        "createdAt": "2026-08-26T08:02:30Z"
+      }
+    ],
+    "events": [
+      {
+        "sequence": "1",
+        "eventType": "NODE_READY",
+        "payload": {},
+        "occurredAt": "2026-08-26T08:01:00Z"
+      }
+    ]
+  },
+  "workflowTemplate": {
+    "metadataScope": "APP",
+    "flowCode": "designer-e2e",
+    "flowName": "工作流设计器验收",
+    "flowMode": "GRAPH",
+    "version": 1,
+    "status": "DRAFT",
+    "nodes": [
+      {
+        "nodeKey": "start",
+        "nodeType": "START",
+        "nodeName": "开始",
+        "ownerType": "PLATFORM",
+        "viewCode": "start",
+        "sortNo": 10,
+        "required": true,
+        "nextRules": {},
+        "actionSchema": {},
+        "config": {},
+        "extension": {
+          "ports": [
+            {
+              "portKey": "success",
+              "label": "成功",
+              "direction": "output"
+            }
+          ],
+          "layout": {
+            "x": 80,
+            "y": 180
+          }
+        }
+      },
+      {
+        "nodeKey": "end",
+        "nodeType": "END",
+        "nodeName": "结束",
+        "ownerType": "PLATFORM",
+        "viewCode": "end",
+        "sortNo": 20,
+        "required": true,
+        "nextRules": {},
+        "actionSchema": {},
+        "config": {},
+        "extension": {
+          "ports": [
+            {
+              "portKey": "in",
+              "label": "输入",
+              "direction": "input"
+            }
+          ],
+          "layout": {
+            "x": 760,
+            "y": 180
+          }
+        }
+      }
+    ],
+    "graphDefinition": {
+      "edges": [],
+      "limits": {},
+      "designerPayload": {
+        "nodes": {
+          "start": {
+            "x": 80,
+            "y": 180,
+            "width": 180,
+            "height": 72
+          },
+          "end": {
+            "x": 760,
+            "y": 180,
+            "width": 180,
+            "height": 72
+          }
+        }
+      }
+    }
+  },
+  "workflowCatalog": {
+    "sandboxTemplates": [
+      {
+        "metadataScope": "APP",
+        "code": "node-runtime",
+        "version": 2,
+        "displayName": "Node.js 运行环境"
+      }
+    ],
+    "sandboxProfiles": [
+      {
+        "metadataScope": "GLOBAL",
+        "code": "standard",
+        "version": 1,
+        "displayName": "标准规格"
+      }
+    ],
+    "sandboxProviderRoutes": [
+      {
+        "metadataScope": "GLOBAL",
+        "code": "local-process",
+        "version": 1,
+        "displayName": "本地进程路由"
+      }
+    ],
+    "loopReducerKeys": [
+      "collect-all"
+    ],
+    "nodeCapabilities": [],
+    "toolCapabilities": []
+  },
+  "agentDefinition": {
+    "definitionId": "1001",
+    "metadataScope": "TENANT",
+    "code": "support-agent",
+    "name": "Support Agent",
+    "description": "Support assistant",
+    "status": "ACTIVE",
+    "lastReleaseNo": 1,
+    "studioAvailable": true,
+    "previewAvailable": false,
+    "versionNo": "3",
+    "createdAt": "2026-08-29T08:00:00Z",
+    "updatedAt": "2026-08-29T08:00:00Z"
+  },
+  "agentContent": {
+    "modelProfileCode": "structured-default",
+    "modelParameterOverrides": {},
+    "systemInstruction": "Help the user.",
+    "inputMessageClassification": "INTERNAL",
+    "outputMessageClassification": "INTERNAL",
+    "outputSchema": {},
+    "retentionPolicy": {
+      "messageContent": "P30D",
+      "toolArguments": "P30D",
+      "toolResult": "P30D",
+      "approvalFrozenArguments": "P30D"
+    },
+    "timingPolicy": {
+      "approvalTtl": "PT24H"
+    },
+    "audiences": [
+      "ADMIN_WEB"
+    ],
+    "allowedPrincipalTypes": [
+      "SYS_USER"
+    ],
+    "allowedAuthenticationMethods": [
+      "SESSION"
+    ],
+    "maxModelTurns": 3,
+    "maxToolCalls": 3,
+    "maxWriteActions": 1,
+    "maxWallClockMillis": "60000",
+    "maxInputTokens": "16000",
+    "maxOutputTokens": "2000",
+    "maxOutputBytes": "65536",
+    "minimumRiskLevel": "LOW",
+    "minimumApprovalMode": "NONE",
+    "conversationExperience": {
+      "prologue": "",
+      "suggestedQuestions": [],
+      "suggestReplies": false
+    },
+    "capabilityBindings": [],
+    "skillBindings": []
+  },
+  "reportVersion": {
+    "id": "201",
+    "reportDefinitionId": "101",
+    "revisionNo": 7,
+    "status": "DRAFT",
+    "definitionContentDigest": "digest",
+    "validation": null,
+    "versionNo": "7",
+    "createdAt": "2026-08-22T00:00:00Z",
+    "updatedAt": "2026-08-22T00:00:00Z",
+    "definition": {
+      "schemaVersion": 1,
+      "title": "月度销售报表",
+      "parameters": [],
+      "datasets": [],
+      "workbook": {
+        "sheets": [
+          {
+            "sheetKey": "summary",
+            "title": "汇总",
+            "cells": [
+              {
+                "cellKey": "revenue",
+                "position": {
+                  "sheetKey": "summary",
+                  "rowIndex": 3,
+                  "columnIndex": 1
+                },
+                "kind": "FORMULA",
+                "valueType": "NUMBER",
+                "style": {
+                  "bold": false,
+                  "italic": false,
+                  "horizontalAlignment": "LEFT",
+                  "verticalAlignment": "TOP",
+                  "border": "NONE",
+                  "fill": "NONE",
+                  "visible": true
+                }
+              },
+              {
+                "cellKey": "profit",
+                "position": {
+                  "sheetKey": "summary",
+                  "rowIndex": 3,
+                  "columnIndex": 3
+                },
+                "kind": "FORMULA",
+                "valueType": "NUMBER",
+                "style": {
+                  "bold": false,
+                  "italic": false,
+                  "horizontalAlignment": "LEFT",
+                  "verticalAlignment": "TOP",
+                  "border": "NONE",
+                  "fill": "NONE",
+                  "visible": true
+                }
+              },
+              {
+                "cellKey": "profit_rate",
+                "position": {
+                  "sheetKey": "summary",
+                  "rowIndex": 3,
+                  "columnIndex": 5
+                },
+                "kind": "FORMULA",
+                "valueType": "NUMBER",
+                "style": {
+                  "bold": false,
+                  "italic": false,
+                  "horizontalAlignment": "LEFT",
+                  "verticalAlignment": "TOP",
+                  "border": "NONE",
+                  "fill": "NONE",
+                  "visible": true
+                }
+              }
+            ],
+            "mergedRanges": [],
+            "repeatRegions": []
+          }
+        ]
+      },
+      "resultSlots": [],
+      "presentation": {
+        "viewType": "WORKBOOK",
+        "rendererKey": null,
+        "rendererContractVersion": null,
+        "rendererConfig": null
+      },
+      "zoneId": "Asia/Shanghai",
+      "locale": "zh-CN"
+    }
+  },
+  "reportSnapshot": {
+    "id": "401",
+    "executionId": "301",
+    "reportDefinitionId": "101",
+    "reportVersionId": "201",
+    "createdAt": "2026-08-23T00:00:00Z",
+    "presentation": {
+      "viewType": "WORKBOOK",
+      "rendererKey": null,
+      "rendererContractVersion": null,
+      "rendererConfig": null
+    },
+    "manifest": {
+      "schemaVersion": 1,
+      "executionId": "301",
+      "reportDefinitionId": "101",
+      "reportVersionId": "201",
+      "definitionContentDigest": "definition",
+      "compiledPlanDigest": "plan",
+      "compilerVersion": "1",
+      "executedAt": "2026-08-23T00:00:00Z",
+      "zoneId": "Asia/Hong_Kong",
+      "locale": "zh-CN",
+      "datasetExecutionStamps": {},
+      "slotSchemas": {
+        "details": [
+          "order_no"
+        ]
+      },
+      "repeatRegionRowCounts": {
+        "details": "1"
+      },
+      "encodedPayloadBytes": "1"
+    },
+    "cellValues": {
+      "title": {
+        "type": "TEXT",
+        "value": "经营日报"
+      }
+    },
+    "regionResults": {},
+    "slotResults": {},
+    "workbookProjection": {
+      "title": "Shared workbook",
+      "workbook": {
+        "sheets": [
+          {
+            "sheetKey": "summary",
+            "title": "汇总",
+            "cells": [
+              {
+                "cellKey": "order_no",
+                "position": {
+                  "sheetKey": "summary",
+                  "rowIndex": 0,
+                  "columnIndex": 0
+                },
+                "kind": "BINDING",
+                "valueType": "TEXT",
+                "style": {
+                  "bold": false,
+                  "italic": false,
+                  "horizontalAlignment": "LEFT",
+                  "verticalAlignment": "TOP",
+                  "border": "NONE",
+                  "fill": "NONE",
+                  "visible": true
+                }
+              }
+            ],
+            "mergedRanges": [],
+            "repeatRegions": [
+              {
+                "regionKey": "details",
+                "datasetKey": "sales",
+                "rowAlias": "row",
+                "itemBand": {
+                  "startRowIndex": 0,
+                  "endRowIndex": 0
+                },
+                "maximumRows": 100,
+                "overflowPolicy": "SHIFT_DOWN"
+              }
+            ]
+          }
+        ]
+      },
+      "resultSlots": [
+        {
+          "slotKey": "details",
+          "type": "TABLE",
+          "datasetKey": "sales"
+        }
+      ]
+    }
+  },
+  "installation": {
+    "installationId": "701",
+    "bundleId": "703",
+    "state": "READY",
+    "planRevision": "4",
+    "planDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "bindingSetDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "contentDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "versionNo": "5"
+  },
+  "installationContext": {
+    "installation": {
+      "installationId": "701",
+      "bundleId": "703",
+      "state": "READY",
+      "planRevision": "4",
+      "planDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "bindingSetDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "contentDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "versionNo": "5"
+    },
+    "environmentRequirements": [],
+    "roots": [
+      {
+        "resourceType": "REPORT_VERSION",
+        "resourceCode": "sales",
+        "originDomain": "dev",
+        "version": "v2"
+      }
+    ],
+    "routes": [
+      {
+        "identity": {
+          "scope": "APP",
+          "appId": "2",
+          "tenantId": null,
+          "resourceType": "REPORT_VERSION",
+          "resourceKey": "sales"
+        },
+        "candidate": {
+          "origin": "NATIVE",
+          "version": "901",
+          "preparation": null
+        }
+      }
+    ]
+  },
+  "dashboardDefinition": {
+    "dashboardId": "701",
+    "dashboardCode": "SALES",
+    "dashboardName": "Sales Dashboard",
+    "dashboardVersionId": "801",
+    "revisionNo": 3,
+    "title": "Sales Dashboard",
+    "layout": {
+      "gridColumns": 12,
+      "rowHeight": 32,
+      "gridGap": 8
+    },
+    "widgets": [
+      {
+        "widgetKey": "w1",
+        "chartVersionId": "501",
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4,
+        "minW": 3,
+        "minH": 2,
+        "titleOverride": "Revenue"
+      },
+      {
+        "widgetKey": "w2",
+        "chartVersionId": "502",
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4,
+        "minW": 3,
+        "minH": 2,
+        "titleOverride": "Orders"
+      }
+    ],
+    "filters": [],
+    "filterBindings": [],
+    "chartsByWidgetKey": {
+      "w1": {
+        "chartId": "401",
+        "chartVersionId": "501",
+        "chartCode": "REVENUE",
+        "chartName": "Revenue",
+        "chartType": "KPI",
+        "style": {}
+      },
+      "w2": {
+        "chartId": "402",
+        "chartVersionId": "502",
+        "chartCode": "ORDERS",
+        "chartName": "Orders",
+        "chartType": "KPI",
+        "style": {}
+      }
+    },
+    "isDefault": false,
+    "displayOrder": 10,
+    "renderer": {
+      "rendererType": "GRID",
+      "rendererConfig": {}
+    }
+  }
+}

@@ -1,0 +1,97 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { renderWithDesign } from '../../../test-support/renderWithDesign';
+import { PlatformConsoleAuthProvider } from '../../auth/AuthProvider';
+import type { PlatformConsoleAuthState } from '../../../types';
+const calls=vi.hoisted(()=>({listContractTemplates:vi.fn(),listContractTemplateVersions:vi.fn(),listContractDocumentOptions:vi.fn(),listSigningIdentities:vi.fn(),saveContractTemplateVersion:vi.fn(),validateContractTemplateVersion:vi.fn(),publishContractTemplateVersion:vi.fn()}));
+vi.mock('../../../shared/api/contractApi',async importActual=>({...await importActual<object>(),...calls}));
+import { ContractTemplatePanel } from './ContractTemplatePanel';
+const time='2026-11-02T08:00:00Z';
+const template={id:'100',templateCode:'sample',templateName:'Sample',bizScene:'GENERIC',status:'ACTIVE',createdAt:time,updatedAt:time,versionNo:'1'};
+const base={templateId:'100',status:'DRAFT',documentTemplateId:'201',documentRevisionId:'202',documentMappingId:'203',variableSchema:{type:'object',properties:{}},signerSchema:[{signerKey:'party',allowedSignerTypes:['PERSON'],signerRole:'对方',source:'BUSINESS_PARTY',signOrder:1,required:false}],signFieldSchema:[],sampleData:{},validationStatus:'NOT_VALIDATED',validationErrors:[],rowVersionNo:'9007199254740993123',signingOptions:{entities:[],signers:[],seals:[]},createdAt:time,updatedAt:time};
+const versions=[{...base,id:'102',versionNo:'2',versionName:'Draft A'},{...base,id:'101',versionNo:'1',versionName:'Draft B'}];
+const page=(items:unknown[])=>({items,total:items.length,pageNo:1,pageSize:100,totalPages:1,hasNext:false});
+function renderPanel(manage=true){const auth={me:{app:{appId:'2',appCode:'test',appName:'Test',appVersion:'0'},tenant:{tenantId:'9',tenantCode:'test',tenantName:'Test',tenantType:'ADMIN',tenantVersion:'0'},principal:{principalId:'1',principalType:'SYS_USER',displayName:'Fixture',userType:'INTERNAL'},roleCodes:[],permissionCodes:[],dataScopes:[],primaryOrgId:null,orgIds:[],positionIds:[],traceId:null,authMethod:'BEARER'},sessionVersion:'test',permissionsSet:new Set(manage?['contract:template:read','contract:template:manage']:['contract:template:read']),rolesSet:new Set(),isAuthenticated:true,isInitializing:false,isSwitchingTenant:false,availableTenants:[],logout:vi.fn(),loadAvailableTenants:vi.fn(),switchTenant:vi.fn(),refreshMe:vi.fn()} as PlatformConsoleAuthState;return renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><ContractTemplatePanel/></PlatformConsoleAuthProvider>);}
+async function openVersion(manage=true){renderPanel(manage);fireEvent.click(await screen.findByRole('button',{name:'管理版本 Sample'}));fireEvent.click(await screen.findByRole('button',{name:manage?'编辑版本 2':'查看版本 2'}));return screen.findByLabelText('版本名称');}
+beforeEach(()=>{calls.listContractTemplates.mockResolvedValue(page([template]));calls.listContractTemplateVersions.mockResolvedValue(page(versions));calls.listContractDocumentOptions.mockResolvedValue({documents:[]});calls.listSigningIdentities.mockResolvedValue({entities:[],signers:[],authorizations:[],seals:[]});calls.saveContractTemplateVersion.mockRejectedValue(new Error('CAS conflict'));calls.validateContractTemplateVersion.mockResolvedValue({valid:true,errors:[]});});
+afterEach(()=>{cleanup();vi.clearAllMocks();});
+it('keeps version management separate from the single-version workspace and confirms dirty return',async()=>{
+ renderPanel();fireEvent.click(await screen.findByRole('button',{name:'管理版本 Sample'}));
+ expect(await screen.findByRole('button',{name:'编辑版本 2'})).toBeVisible();expect(screen.queryByLabelText('版本名称')).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'编辑版本 2'}));const name=await screen.findByLabelText('版本名称');
+ fireEvent.change(name,{target:{value:'retained draft'}});fireEvent.click(screen.getByRole('button',{name:'返回版本列表'}));
+ fireEvent.click(await screen.findByRole('button',{name:'继续编辑'}));await waitFor(()=>expect(screen.queryByRole('button',{name:'继续编辑'})).not.toBeInTheDocument());
+ expect(name).toHaveValue('retained draft');fireEvent.click(screen.getByRole('button',{name:'返回版本列表'}));fireEvent.click(await screen.findByRole('button',{name:'放弃修改'}));
+ await screen.findByRole('button',{name:'编辑版本 1'});expect(screen.queryByLabelText('版本名称')).not.toBeInTheDocument();
+});
+it('preserves exact saved version and input on rejection, and exposes only one lifecycle action area',async()=>{
+ const name=await openVersion();fireEvent.change(name,{target:{value:'retry me'}});
+ expect(screen.getAllByRole('button',{name:'后端校验'})).toHaveLength(1);
+ fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));await waitFor(()=>expect(calls.saveContractTemplateVersion).toHaveBeenCalledTimes(1));
+ expect(calls.saveContractTemplateVersion).toHaveBeenCalledWith('100','102',expect.objectContaining({versionName:'retry me',versionNo:'9007199254740993123',documentRevisionId:'202'}));
+ expect(await screen.findByText(/CAS conflict/)).toBeVisible();expect(name).toHaveValue('retry me');
+});
+it('locks return and close during save and restores them after a failed submit',async()=>{
+ let reject!:(reason:Error)=>void;calls.saveContractTemplateVersion.mockReturnValue(new Promise((_resolve,fail)=>{reject=fail;}));
+ const name=await openVersion();fireEvent.change(name,{target:{value:'pending'}});const save=screen.getByRole('button',{name:'保存草稿'});fireEvent.click(save);fireEvent.click(save);
+ await waitFor(()=>expect(calls.saveContractTemplateVersion).toHaveBeenCalledTimes(1));expect(screen.getByRole('button',{name:'返回版本列表'})).toBeDisabled();
+ expect(within(screen.getByRole('dialog')).getByRole('button',{name:'关闭版本工作区'})).toBeDisabled();
+ await act(async()=>reject(new Error('write failed')));expect(await screen.findByText(/write failed/)).toBeVisible();expect(name).toHaveValue('pending');
+});
+it('reads a draft without exposing write actions to a reader',async()=>{
+ const name=await openVersion(false);expect(name).toBeDisabled();expect(screen.queryByRole('button',{name:'保存草稿'})).not.toBeInTheDocument();expect(screen.queryByRole('button',{name:'后端校验'})).not.toBeInTheDocument();expect(calls.saveContractTemplateVersion).not.toHaveBeenCalled();
+});
+it('protects incomplete advanced JSON while moving between sections and returning',async()=>{
+ await openVersion();fireEvent.click(screen.getByRole('tab',{name:'变量与样例'}));fireEvent.click(screen.getByRole('checkbox',{name:'高级 JSON 模式'}));
+ const json=screen.getByLabelText('变量 Schema JSON');fireEvent.change(json,{target:{value:'{'}});
+ fireEvent.click(screen.getByRole('tab',{name:'基础配置'}));fireEvent.click(screen.getByRole('button',{name:'返回版本列表'}));
+ fireEvent.click(await screen.findByRole('button',{name:'继续编辑'}));await waitFor(()=>expect(screen.queryByRole('button',{name:'继续编辑'})).not.toBeInTheDocument());
+ fireEvent.click(screen.getByRole('tab',{name:'变量与样例'}));expect(json).toHaveValue('{');expect(calls.saveContractTemplateVersion).not.toHaveBeenCalled();
+});
+it('reveals and focuses a required basic field when saving from another section',async()=>{
+ const name=await openVersion();fireEvent.change(name,{target:{value:''}});fireEvent.click(screen.getByRole('tab',{name:'变量与样例'}));fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
+ await waitFor(()=>expect(screen.getByRole('tab',{name:'基础配置'})).toHaveAttribute('aria-selected','true'));await waitFor(()=>expect(name).toHaveFocus());expect(calls.saveContractTemplateVersion).not.toHaveBeenCalled();
+});
+it('reveals unfinished advanced JSON when saving from the basic section',async()=>{
+ await openVersion();fireEvent.click(screen.getByRole('tab',{name:'变量与样例'}));fireEvent.click(screen.getByRole('checkbox',{name:'高级 JSON 模式'}));const json=screen.getByLabelText('变量 Schema JSON');fireEvent.change(json,{target:{value:'{'}});
+ fireEvent.click(screen.getByRole('tab',{name:'基础配置'}));fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
+ await waitFor(()=>expect(screen.getByRole('tab',{name:'变量与样例'})).toHaveAttribute('aria-selected','true'));await waitFor(()=>expect(json).toHaveFocus());expect(json).toHaveValue('{');expect(calls.saveContractTemplateVersion).not.toHaveBeenCalled();
+});
+it('returns keyboard focus to the version entry after leaving the workspace',async()=>{
+ await openVersion();fireEvent.click(screen.getByRole('button',{name:'返回版本列表'}));await waitFor(()=>expect(screen.getByRole('button',{name:'编辑版本 2'})).toHaveFocus());
+});
+
+it('retries a contract list failure without presenting a misleading empty table', async () => {
+  calls.listContractTemplates.mockRejectedValueOnce(new Error('unavailable'));
+  renderPanel();
+  const retry = await screen.findByRole('button', { name: '重试加载合同模板' });
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  fireEvent.click(retry);
+  expect(await screen.findByRole('button', { name: '管理版本 Sample' })).toBeEnabled();
+});
+
+it('uses one guarded draft for signing JSON, even for syntactically valid but malformed arrays', async () => {
+  await openVersion();
+  const layout = screen.getByRole('tab', { name: '签署版面' });
+  fireEvent.click(layout);
+  fireEvent.click(screen.getByRole('button', { name: '高级 JSON' }));
+  const raw = await screen.findByRole('textbox', { name: '签署区域定义 JSON' });
+  await waitFor(() => expect(raw).toHaveFocus());
+  fireEvent.change(raw, { target: { value: '[null]' } });
+  expect(await screen.findByText(/签署区域定义第 1 项格式不正确/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '应用并返回签署版面' }));
+  expect(layout).toHaveAttribute('aria-selected', 'false');
+  expect(raw).toHaveValue('[null]');
+  fireEvent.click(screen.getByRole('button', { name: '返回版本列表' }));
+  fireEvent.click(await screen.findByRole('button', { name: '继续编辑' }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: '继续编辑' })).not.toBeInTheDocument());
+  expect(raw).toHaveValue('[null]');
+  fireEvent.change(raw, { target: { value: JSON.stringify([{
+    fieldKey: 'STEP_1', signerKey: 'party', positionType: 'COORDINATE', pageNo: 1,
+    x: '42', y: '54', width: '100', height: '48', coordinateOrigin: 'PDF_BOTTOM_LEFT', actionsBySignerType: {}
+  }]) } });
+  fireEvent.click(screen.getByRole('button', { name: '应用并返回签署版面' }));
+  expect(layout).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('textbox', { name: '字段标识' })).toHaveValue('STEP_1');
+  expect(calls.saveContractTemplateVersion).not.toHaveBeenCalled();
+});

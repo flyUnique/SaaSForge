@@ -1,0 +1,13 @@
+package io.saasforge.credential.core.model;
+
+public enum CredentialPurpose {
+    LONG_TERM,
+    OAUTH_ACCESS_TOKEN,
+    OAUTH_REFRESH_TOKEN,
+    OAUTH_PKCE_VERIFIER,
+    OAUTH_AUTHORIZATION_CODE,
+    OAUTH_REVOCATION_TOKEN,
+    NATIVE_PROVIDER_RECEIPT,
+    OAUTH_RETURNED_RESPONSE,
+    SHORT_LIVED_RESULT
+}

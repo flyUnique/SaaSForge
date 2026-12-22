@@ -1,0 +1,21 @@
+.console-detail-text {
+  min-width: 0;
+}
+
+.console-detail-text pre {
+  margin: 0;
+  padding: 12px;
+  max-height: min(320px, 45dvh);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.65 Menlo, Consolas, monospace;
+  color: inherit;
+  background: #f6f8fa;
+  border: 1px solid #e6e8eb;
+  border-radius: 6px;
+}
+
+.console-detail-text pre.is-expanded {
+  max-height: none;
+}

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saasforge.local/sandbox/contracts/v1/provider-error.schema.json",
+  "title": "Sandbox Function v1 Provider Error",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "code",
+    "category",
+    "safeMessage",
+    "retryableBeforeAccept"
+  ],
+  "properties": {
+    "code": {
+      "type": "string",
+      "pattern": "^SANDBOX_[A-Z0-9_]+$"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "PERMANENT",
+        "RETRYABLE_BEFORE_ACCEPT",
+        "ACCEPTANCE_UNKNOWN",
+        "RESOURCE_EXHAUSTED",
+        "LEASE_LOST",
+        "CANCELLED"
+      ]
+    },
+    "safeMessage": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "retryableBeforeAccept": {
+      "type": "boolean"
+    }
+  }
+}

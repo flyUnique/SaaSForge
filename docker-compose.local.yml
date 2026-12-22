@@ -1,0 +1,199 @@
+name: ${COMPOSE_PROJECT_NAME:-saasforge-local}
+
+# Local/test data lives in each container's writable layer. No data mounts.
+# The startup script prepares vendor images with VOLUME declarations removed.
+services:
+  postgres:
+    image: saasforge-local/postgres:container-storage
+    pull_policy: never
+    container_name: ${POSTGRES_CONTAINER:-saasforge-postgres}
+    environment:
+      POSTGRES_DB: ${DB_NAME:-saasforge}
+      POSTGRES_USER: ${DB_USERNAME:-saasforge}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-CHANGE_ME_LOCAL_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${DB_PORT:-15432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: saasforge-local/redis:container-storage
+    pull_policy: never
+    container_name: ${REDIS_CONTAINER:-saasforge-redis}
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-16379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  minio:
+    image: saasforge-local/minio:container-storage
+    pull_policy: never
+    container_name: ${MINIO_CONTAINER:-saasforge-minio}
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-saasforge}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-CHANGE_ME_LOCAL_MINIO_PASSWORD}
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-19000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-19001}:9001"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9000/minio/health/ready || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    profiles: ["mq"]
+    image: saasforge-local/rabbitmq:container-storage
+    pull_policy: never
+    container_name: ${RABBITMQ_CONTAINER:-saasforge-rabbitmq}
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USERNAME:-saasforge}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-CHANGE_ME_LOCAL_RABBITMQ_PASSWORD}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VIRTUAL_HOST:-/}
+    ports:
+      - "127.0.0.1:${RABBITMQ_AMQP_PORT:-25672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:-25673}:15672"
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q check_running && rabbitmq-diagnostics -q check_local_alarms"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  kafka:
+    profiles: ["mq"]
+    image: saasforge-local/kafka:container-storage
+    pull_policy: never
+    container_name: ${KAFKA_CONTAINER:-saasforge-kafka}
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:9094,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://${KAFKA_HOST:-localhost}:${KAFKA_PORT:-29092}
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    ports:
+      - "127.0.0.1:${KAFKA_PORT:-29092}:9094"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  rocketmq-namesrv:
+    profiles: ["mq"]
+    image: saasforge-local/rocketmq:container-storage
+    pull_policy: never
+    container_name: ${ROCKETMQ_NAMESRV_CONTAINER:-saasforge-rocketmq-namesrv}
+    command: ["sh", "mqnamesrv"]
+    environment:
+      JAVA_OPT_EXT: ${ROCKETMQ_NAMESRV_JAVA_OPTS:--Xms64m -Xmx128m -Xmn32m}
+      ROCKETMQ_TOOLS_JAVA_OPTS: ${ROCKETMQ_TOOLS_JAVA_OPTS:--Xms32m -Xmx64m}
+    volumes:
+      - ./scripts/lib/rocketmq-admin.sh:/opt/saasforge/rocketmq-admin.sh:ro
+    ports:
+      - "127.0.0.1:${ROCKETMQ_NAMESRV_PORT:-29876}:9876"
+    healthcheck:
+      test: ["CMD-SHELL", "sh /opt/saasforge/rocketmq-admin.sh --check-ready getNamesrvConfig -n localhost:9876"]
+      interval: 30s
+      timeout: 20s
+      start_period: 60s
+      retries: 6
+
+  rocketmq-broker:
+    profiles: ["mq"]
+    image: saasforge-local/rocketmq:container-storage
+    pull_policy: never
+    container_name: ${ROCKETMQ_BROKER_CONTAINER:-saasforge-rocketmq-broker}
+    depends_on:
+      rocketmq-namesrv:
+        condition: service_started
+    command:
+      - sh
+      - -ec
+      - |
+        case "$$ROCKETMQ_BROKER_PORT:$$ROCKETMQ_BROKER_FAST_PORT" in
+          *[!0-9:]*|:*) echo "Invalid RocketMQ ports" >&2; exit 1 ;;
+        esac
+        [ "$$ROCKETMQ_BROKER_PORT" -ge 3 ] && [ "$$ROCKETMQ_BROKER_PORT" -le 65535 ] || exit 1
+        [ "$$ROCKETMQ_BROKER_FAST_PORT" -eq "$$((ROCKETMQ_BROKER_PORT - 2))" ] || {
+          echo "ROCKETMQ_BROKER_FAST_PORT must equal ROCKETMQ_BROKER_PORT - 2" >&2; exit 1;
+        }
+        printf 'brokerIP1=%s\nlistenPort=%s\n' "$$ROCKETMQ_HOST" "$$ROCKETMQ_BROKER_PORT" > "$$ROCKETMQ_BROKER_CONFIG_FILE"
+        exec sh mqbroker -n "$$NAMESRV_ADDR" -c "$$ROCKETMQ_BROKER_CONFIG_FILE"
+    environment:
+      NAMESRV_ADDR: rocketmq-namesrv:9876
+      ROCKETMQ_HOST: ${ROCKETMQ_HOST:-127.0.0.1}
+      ROCKETMQ_BROKER_PORT: ${ROCKETMQ_BROKER_PORT:-30911}
+      ROCKETMQ_BROKER_FAST_PORT: ${ROCKETMQ_BROKER_FAST_PORT:-30909}
+      ROCKETMQ_BROKER_CONFIG_FILE: /tmp/saasforge-rocketmq-broker.conf
+      JAVA_OPT_EXT: ${ROCKETMQ_BROKER_JAVA_OPTS:--Xms256m -Xmx512m -Xmn128m -XX:MaxDirectMemorySize=256m}
+      ROCKETMQ_TOOLS_JAVA_OPTS: ${ROCKETMQ_TOOLS_JAVA_OPTS:--Xms32m -Xmx64m}
+    volumes:
+      - ./scripts/lib/rocketmq-admin.sh:/opt/saasforge/rocketmq-admin.sh:ro
+    ports:
+      - "127.0.0.1:${ROCKETMQ_BROKER_PORT:-30911}:${ROCKETMQ_BROKER_PORT:-30911}"
+      - "127.0.0.1:${ROCKETMQ_BROKER_FAST_PORT:-30909}:${ROCKETMQ_BROKER_FAST_PORT:-30909}"
+    healthcheck:
+      test: ["CMD-SHELL", "sh /opt/saasforge/rocketmq-admin.sh --check-ready brokerStatus -n rocketmq-namesrv:9876 -b 127.0.0.1:${ROCKETMQ_BROKER_PORT:-30911}"]
+      interval: 30s
+      timeout: 20s
+      start_period: 60s
+      retries: 6
+
+  xxl-job-mysql:
+    image: saasforge-local/xxl-job-mysql:container-storage
+    pull_policy: never
+    container_name: ${XXL_JOB_MYSQL_CONTAINER:-saasforge-xxl-job-mysql}
+    environment:
+      MYSQL_ROOT_PASSWORD: ${XXL_JOB_MYSQL_ROOT_PASSWORD:-CHANGE_ME_LOCAL_XXL_JOB_MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${XXL_JOB_DB_NAME:-xxl_job}
+      MYSQL_USER: ${XXL_JOB_DB_USERNAME:-xxl_job}
+      MYSQL_PASSWORD: ${XXL_JOB_DB_PASSWORD:-CHANGE_ME_LOCAL_XXL_JOB_DB_PASSWORD}
+      TZ: Asia/Shanghai
+    ports:
+      - "127.0.0.1:${XXL_JOB_MYSQL_PORT:-23306}:3306"
+    volumes:
+      - ./deploy/docker/xxl-job/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
+  xxl-job-admin:
+    image: saasforge-local/xxl-job-admin:container-storage
+    pull_policy: never
+    platform: ${XXL_JOB_ADMIN_PLATFORM:-linux/amd64}
+    container_name: ${XXL_JOB_ADMIN_CONTAINER:-saasforge-xxl-job-admin}
+    depends_on:
+      xxl-job-mysql:
+        condition: service_healthy
+    environment:
+      TZ: Asia/Shanghai
+      PARAMS: >-
+        --spring.datasource.url=jdbc:mysql://xxl-job-mysql:3306/${XXL_JOB_DB_NAME:-xxl_job}?useUnicode=true&characterEncoding=UTF-8&autoReconnect=true&serverTimezone=Asia/Shanghai
+        --spring.datasource.username=${XXL_JOB_DB_USERNAME:-xxl_job}
+        --spring.datasource.password=${XXL_JOB_DB_PASSWORD:-CHANGE_ME_LOCAL_XXL_JOB_DB_PASSWORD}
+        --xxl.job.accessToken=${SCHEDULED_TASK_XXL_JOB_EXECUTOR_ACCESS_TOKEN:-}
+      LOG_HOME: /data/applogs
+      JAVA_OPTS: -Xms256m -Xmx512m
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${XXL_JOB_ADMIN_PORT:-28080}:8080"

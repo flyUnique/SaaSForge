@@ -1,0 +1,17 @@
+{
+  "modelProfileCode": "structured-default",
+  "model": "qwen2.5-72b",
+  "temperature": 0.2,
+  "maxTokens": 2000,
+  "timeoutMillis": 60000,
+  "messages": [
+    {
+      "role": "system",
+      "content": "Return JSON only."
+    },
+    {
+      "role": "user",
+      "content": "Summarize the document: ..."
+    }
+  ]
+}

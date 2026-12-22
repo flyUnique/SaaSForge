@@ -1,0 +1,81 @@
+.workflow-designer-header {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 58px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.workflow-designer-header__name.ant-input {
+  flex: 1 1 220px;
+  min-width: 100px;
+  max-width: 460px;
+  font-size: 17px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.workflow-designer-header__name.ant-input:disabled {
+  background: transparent;
+  color: #1e293b;
+  cursor: default;
+}
+
+.workflow-designer-header__version,
+.workflow-designer-header__save-state {
+  flex: 0 0 auto;
+  color: #64748b;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.workflow-designer-header .ant-tag {
+  margin-inline-end: 0;
+}
+
+.workflow-designer-header__actions {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.workflow-designer-header__issue-count {
+  min-width: 3ch;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 1000px) {
+  .workflow-designer-header {
+    flex-wrap: wrap;
+  }
+
+  .workflow-designer-header__actions {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .workflow-designer-header__actions {
+    gap: 4px;
+  }
+
+  .workflow-designer-header__actions > .ant-btn {
+    min-height: 44px;
+    padding-inline: 6px;
+    gap: 4px;
+  }
+
+  .workflow-designer-header__actions > .ant-btn:not(.ant-btn-icon-only, .ant-btn-loading, .workflow-designer-header__issues) > .ant-btn-icon {
+    display: none;
+  }
+}

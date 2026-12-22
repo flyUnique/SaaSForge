@@ -1,0 +1,53 @@
+import { App } from 'antd';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+import { HttpCallbackDialog } from './HttpCallbackDialog';
+import { ApiError } from '../../shared/api/httpClient';
+const state = vi.hoisted(() => ({ submit: vi.fn(), session: 'a' }));
+vi.mock('../../shared/api/httpProfileApi', () => ({ submitHttpCallback: state.submit }));
+vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ sessionVersion: state.session }) }));
+afterEach(() => { cleanup(); vi.clearAllMocks(); state.session = 'a'; });
+const profile = { id: '301', profileName: 'Callback', allowedMethods: ['POST'] } as import('../../entities/http-profile/types').HttpEndpointProfile;
+it('retains input and reuses the request key after an uncertain submit', async () => {
+  const user = userEvent.setup();
+  state.submit.mockRejectedValueOnce(new Error('disconnected')).mockResolvedValueOnce({ jobId: '9007199254740993' });
+  render(<App><HttpCallbackDialog profile={profile} onClose={vi.fn()} /></App>);
+  const dialog = screen.getByRole('dialog', { name: '异步调用 Callback' });
+  await user.type(within(dialog).getByRole('textbox', { name: '请求路径' }), '/resource');
+  await user.click(within(dialog).getByRole('button', { name: '提交调用' }));
+  expect(await screen.findByText(/提交结果尚未确认/)).toBeInTheDocument();
+  expect(within(dialog).getByRole('textbox', { name: '请求路径' })).toHaveValue('/resource');
+  await user.click(within(dialog).getByRole('button', { name: '提交调用' }));
+  await waitFor(() => expect(state.submit).toHaveBeenCalledTimes(2));
+  expect(state.submit.mock.calls[1]).toEqual(state.submit.mock.calls[0]);
+  expect(await screen.findByText('9007199254740993')).toBeInTheDocument();
+});
+it('blocks synchronous duplicate submissions while a request is pending', async () => {
+  const user = userEvent.setup();
+  let finish!: (value: { jobId: string }) => void;
+  state.submit.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  render(<App><HttpCallbackDialog profile={profile} onClose={vi.fn()} /></App>);
+  await user.type(screen.getByRole('textbox', { name: '请求路径' }), '/resource');
+  const button = screen.getByRole('button', { name: '提交调用' });
+  await user.dblClick(button);
+  await waitFor(() => expect(state.submit).toHaveBeenCalledOnce());
+  expect(screen.getByRole('textbox', { name: '请求路径' })).toBeDisabled();
+  finish({ jobId: '991' });
+  expect(await screen.findByText('991')).toBeInTheDocument();
+});
+
+it('allows correction after the server conclusively rejects admission', async () => {
+  const user = userEvent.setup();
+  state.submit.mockRejectedValueOnce(new ApiError('validation','path denied',400,'HTTP_PATH_DENIED')).mockResolvedValueOnce({ jobId:'992' });
+  render(<App><HttpCallbackDialog profile={profile} onClose={vi.fn()} /></App>);
+  const path = screen.getByRole('textbox',{name:'请求路径'});
+  await user.type(path,'/wrong');
+  await user.click(screen.getByRole('button',{name:'提交调用'}));
+  await waitFor(()=>expect(path).toBeEnabled());
+  await user.clear(path);await user.type(path,'/allowed');
+  await user.click(screen.getByRole('button',{name:'提交调用'}));
+  expect(await screen.findByText('992')).toBeInTheDocument();
+  expect(state.submit.mock.calls[1][1].path).toBe('/allowed');
+  expect(state.submit.mock.calls[1][1].idempotencyKey).not.toBe(state.submit.mock.calls[0][1].idempotencyKey);
+});

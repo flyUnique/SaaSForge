@@ -1,0 +1,292 @@
+{
+  "schemaVersion": "file-parse-tool-flow/v1",
+  "body": {
+    "type": "SEQUENCE",
+    "id": "extract",
+    "steps": [
+      {
+        "type": "FOREACH",
+        "id": "pages",
+        "items": {
+          "type": "REFERENCE",
+          "from": "STAGE_INPUT",
+          "pointer": "/pages"
+        },
+        "maximumItems": 20,
+        "parallelism": 2,
+        "failurePolicy": "REQUIRE_ALL",
+        "body": {
+          "type": "SEQUENCE",
+          "id": "page",
+          "steps": [
+            {
+              "type": "TOOL",
+              "id": "inspect-page",
+              "tool": {
+                "code": "document.inspect-page",
+                "version": "1"
+              },
+              "inputs": {
+                "page": {
+                  "type": "REFERENCE",
+                  "from": "ITEM",
+                  "pointer": ""
+                }
+              },
+              "parameters": {},
+              "retry": {
+                "maxAttempts": 1
+              }
+            },
+            {
+              "type": "SWITCH",
+              "id": "native-choice",
+              "cases": [
+                {
+                  "code": "native-text",
+                  "when": {
+                    "type": "EVAL",
+                    "definition": {
+                      "providerCode": "AVIATOR",
+                      "providerContractVersion": "1",
+                      "dialectVersion": "SAFE_V1",
+                      "source": "input.nativeTextLength > 0"
+                    },
+                    "resultType": "BOOLEAN",
+                    "inputs": {
+                      "nativeTextLength": {
+                        "type": "REFERENCE",
+                        "from": "NODE_OUTPUT",
+                        "pointer": "/nativeTextLength",
+                        "node": "inspect-page"
+                      }
+                    }
+                  },
+                  "body": {
+                    "type": "SEQUENCE",
+                    "id": "readable-read",
+                    "steps": [
+                      {
+                        "type": "TOOL",
+                        "id": "readable-native",
+                        "tool": {
+                          "code": "document.native-extract",
+                          "version": "1"
+                        },
+                        "inputs": {
+                          "page": {
+                            "type": "REFERENCE",
+                            "from": "ITEM",
+                            "pointer": ""
+                          }
+                        },
+                        "parameters": {},
+                        "retry": {
+                          "maxAttempts": 1
+                        }
+                      },
+                      {
+                        "type": "FALLBACK",
+                        "id": "readable-quality",
+                        "attempts": [
+                          {
+                            "code": "sufficient-text",
+                            "body": {
+                              "type": "SEQUENCE",
+                              "id": "readable-sufficient",
+                              "steps": [],
+                              "yield": {
+                                "type": "REFERENCE",
+                                "from": "NODE_OUTPUT",
+                                "pointer": "",
+                                "node": "readable-native"
+                              }
+                            },
+                            "acceptance": {
+                              "expression": {
+                                "type": "EVAL",
+                                "definition": {
+                                  "providerCode": "AVIATOR",
+                                  "providerContractVersion": "1",
+                                  "dialectVersion": "SAFE_V1",
+                                  "source": "input.nativeTextLength >= 80"
+                                },
+                                "resultType": "BOOLEAN",
+                                "inputs": {
+                                  "nativeTextLength": {
+                                    "type": "REFERENCE",
+                                    "from": "NODE_OUTPUT",
+                                    "pointer": "/nativeTextLength",
+                                    "node": "inspect-page"
+                                  }
+                                }
+                              }
+                            }
+                          },
+                          {
+                            "code": "readable-short-text",
+                            "body": {
+                              "type": "SEQUENCE",
+                              "id": "readable-short",
+                              "steps": [],
+                              "yield": {
+                                "type": "REFERENCE",
+                                "from": "NODE_OUTPUT",
+                                "pointer": "",
+                                "node": "readable-native"
+                              }
+                            },
+                            "acceptance": {
+                              "expression": {
+                                "type": "EVAL",
+                                "definition": {
+                                  "providerCode": "AVIATOR",
+                                  "providerContractVersion": "1",
+                                  "dialectVersion": "SAFE_V1",
+                                  "source": "input.nativeTextLength > 0"
+                                },
+                                "resultType": "BOOLEAN",
+                                "inputs": {
+                                  "nativeTextLength": {
+                                    "type": "REFERENCE",
+                                    "from": "NODE_OUTPUT",
+                                    "pointer": "/nativeTextLength",
+                                    "node": "inspect-page"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "continueOn": {
+                          "qualityRejected": true,
+                          "contentReasons": []
+                        }
+                      }
+                    ],
+                    "yield": {
+                      "type": "REFERENCE",
+                      "from": "NODE_OUTPUT",
+                      "pointer": "",
+                      "node": "readable-quality"
+                    }
+                  }
+                }
+              ],
+              "default": {
+                "code": "no-native-text",
+                "body": {
+                  "type": "SEQUENCE",
+                  "id": "missing-read",
+                  "steps": [
+                    {
+                      "type": "TOOL",
+                      "id": "missing-native",
+                      "tool": {
+                        "code": "document.native-extract",
+                        "version": "1"
+                      },
+                      "inputs": {
+                        "page": {
+                          "type": "REFERENCE",
+                          "from": "ITEM",
+                          "pointer": ""
+                        }
+                      },
+                      "parameters": {},
+                      "retry": {
+                        "maxAttempts": 1
+                      }
+                    },
+                    {
+                      "type": "FALLBACK",
+                      "id": "missing-quality",
+                      "attempts": [
+                        {
+                          "code": "sufficient-text",
+                          "body": {
+                            "type": "SEQUENCE",
+                            "id": "missing-sufficient",
+                            "steps": [],
+                            "yield": {
+                              "type": "REFERENCE",
+                              "from": "NODE_OUTPUT",
+                              "pointer": "",
+                              "node": "missing-native"
+                            }
+                          },
+                          "acceptance": {
+                            "expression": {
+                              "type": "EVAL",
+                              "definition": {
+                                "providerCode": "AVIATOR",
+                                "providerContractVersion": "1",
+                                "dialectVersion": "SAFE_V1",
+                                "source": "input.nativeTextLength >= 80"
+                              },
+                              "resultType": "BOOLEAN",
+                              "inputs": {
+                                "nativeTextLength": {
+                                  "type": "REFERENCE",
+                                  "from": "NODE_OUTPUT",
+                                  "pointer": "/nativeTextLength",
+                                  "node": "inspect-page"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      ],
+                      "continueOn": {
+                        "qualityRejected": false,
+                        "contentReasons": []
+                      }
+                    }
+                  ],
+                  "yield": {
+                    "type": "REFERENCE",
+                    "from": "NODE_OUTPUT",
+                    "pointer": "",
+                    "node": "missing-quality"
+                  }
+                }
+              }
+            }
+          ],
+          "yield": {
+            "type": "REFERENCE",
+            "from": "NODE_OUTPUT",
+            "pointer": "",
+            "node": "native-choice"
+          }
+        }
+      },
+      {
+        "type": "TOOL",
+        "id": "collect-pages",
+        "tool": {
+          "code": "candidate.collect-pages",
+          "version": "1"
+        },
+        "inputs": {
+          "pages": {
+            "type": "REFERENCE",
+            "from": "NODE_OUTPUT",
+            "pointer": "",
+            "node": "pages"
+          }
+        },
+        "parameters": {},
+        "retry": {
+          "maxAttempts": 1
+        }
+      }
+    ],
+    "yield": {
+      "type": "REFERENCE",
+      "from": "NODE_OUTPUT",
+      "pointer": "",
+      "node": "collect-pages"
+    }
+  }
+}

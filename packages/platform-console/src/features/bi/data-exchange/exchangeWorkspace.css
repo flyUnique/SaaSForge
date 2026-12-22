@@ -1,0 +1,17 @@
+.exchange-workspace-surface { min-width: 0; width: 100%; }
+.exchange-workspace-surface .analytics-editor-shell__actions,
+.exchange-template-workspace .exchange-template-actions { position: sticky; bottom: 0; z-index: 5; background: var(--console-bg-container, #fff); border-top: 1px solid var(--console-border-color, #f0f0f0); padding: 12px 0; }
+.exchange-editor-layout { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 24px; align-items: start; }
+.exchange-editor-sections { min-width: 0; }
+.exchange-workspace-section-menu { position: sticky; top: 0; z-index: 4; margin-bottom: 16px; background: var(--console-bg-container, #fff); }
+.exchange-workspace-section { scroll-margin-top: 64px; min-width: 0; }
+.exchange-workspace-surface .ant-descriptions-item-content,
+.exchange-template-workspace .ant-descriptions-item-content { overflow-wrap: anywhere; }
+.exchange-workspace-surface .ant-space-item,
+.exchange-template-workspace .ant-space-item { min-width: 0; max-width: 100%; }
+@media (max-width: 640px) {
+  .exchange-editor-layout { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .exchange-workspace-surface .analytics-editor-shell__actions .ant-btn,
+  .exchange-template-workspace .exchange-template-actions .ant-btn { min-height: 44px; }
+}
+@media (max-width: 767px) { .exchange-editor-layout { grid-template-columns: minmax(0, 1fr); gap: 0; } }

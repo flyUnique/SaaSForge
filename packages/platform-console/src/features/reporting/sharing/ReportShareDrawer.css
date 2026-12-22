@@ -1,0 +1,17 @@
+.report-share, .report-share-link { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; overflow-wrap: anywhere; }
+.report-share p { margin: 6px 0 0; color: #525d6e; }
+.report-share-link { padding: 12px; gap: 8px; border: 1px solid #b7dfc2; border-radius: 6px; background: #f4fbf5; }
+.report-share .ant-form-item { margin-bottom: 12px; }
+.report-share ul { list-style: none; padding: 0; margin: 0; }
+.report-share-heading, .report-share li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  border-top: 1px solid #e8eaf0;
+  padding-block-start: 12px;
+}
+.report-share li { padding-block-end: 12px; }
+.report-share li p { font-size: 13px; }
+.report-share .ant-radio-group { display: flex; gap: 4px; flex-wrap: wrap; }

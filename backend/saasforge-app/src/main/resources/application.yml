@@ -1,0 +1,563 @@
+server:
+  port: ${SERVER_PORT:19080}
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  shutdown: graceful
+
+spring:
+  application:
+    name: saasforge-app
+  main:
+    keep-alive: ${SPRING_MAIN_KEEP_ALIVE:true}
+  threads:
+    virtual:
+      enabled: ${SPRING_THREADS_VIRTUAL_ENABLED:false}
+  config:
+    import: ${SPRING_CONFIG_IMPORT:}
+  lifecycle:
+    timeout-per-shutdown-phase: ${SPRING_SHUTDOWN_TIMEOUT:30s}
+  servlet:
+    multipart:
+      max-file-size: ${SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE:50MB}
+      max-request-size: ${SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE:52MB}
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${DB_URL:jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:saasforge}}
+    username: ${DB_USERNAME:saasforge}
+    password: ${DB_PASSWORD:saasforge}
+    hikari:
+      pool-name: saasforge-hikari
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:20}
+      connection-timeout: ${DB_CONNECTION_TIMEOUT:30000}
+      idle-timeout: ${DB_IDLE_TIMEOUT:600000}
+      max-lifetime: ${DB_MAX_LIFETIME:1800000}
+  flyway:
+    enabled: ${FLYWAY_ENABLED:true}
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+    validate-on-migrate: true
+    out-of-order: false
+  jackson:
+    time-zone: UTC
+
+app:
+  id: ${APOLLO_APP_ID:saasforge}
+
+env: ${APOLLO_ENV:DEV}
+
+apollo:
+  meta: ${APOLLO_META:}
+  cluster: ${APOLLO_CLUSTER:default}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    default-enum-type-handler: org.apache.ibatis.type.EnumTypeHandler
+  global-config:
+    banner: false
+    db-config:
+      id-type: input
+
+springdoc:
+  api-docs:
+    enabled: ${SPRINGDOC_API_DOCS_ENABLED:true}
+    path: ${SPRINGDOC_API_DOCS_PATH:/v3/api-docs}
+  swagger-ui:
+    enabled: ${SPRINGDOC_SWAGGER_UI_ENABLED:true}
+    path: ${SPRINGDOC_SWAGGER_UI_PATH:/swagger-ui.html}
+    operations-sorter: method
+    tags-sorter: alpha
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+saasforge:
+  dingtalk:
+    sync:
+      url: ${DINGTALK_SYNC_URL:}
+      key: ${DINGTALK_SYNC_KEY:}
+      enterprise-namespace: ${DINGTALK_ENTERPRISE_NAMESPACE:dingtalk-directory}
+    login:
+      url: ${DINGTALK_LOGIN_URL:}
+  # Explicit one-time administrator activation for a fresh database.
+  bootstrap:
+    admin:
+      enabled: ${PLATFORM_ADMIN_BOOTSTRAP_ENABLED:false}
+      username: ${PLATFORM_ADMIN_BOOTSTRAP_USERNAME:admin}
+      password: ${PLATFORM_ADMIN_BOOTSTRAP_PASSWORD:}
+      execution-id: ${PLATFORM_ADMIN_BOOTSTRAP_EXECUTION_ID:}
+  cache:
+    check-interval: ${CACHE_CHECK_INTERVAL:5s}
+    maximum-stale: ${CACHE_MAXIMUM_STALE:60s}
+    source-timeout: ${CACHE_SOURCE_TIMEOUT:5s}
+    policy-load-timeout-seconds: ${CACHE_POLICY_LOAD_TIMEOUT_SECONDS:5}
+    maximum-source-loads: ${CACHE_MAXIMUM_SOURCE_LOADS:32}
+    local-budget-bytes: ${CACHE_LOCAL_BUDGET_BYTES:67108864}
+    maximum-scopes: ${CACHE_MAXIMUM_SCOPES:4096}
+    maximum-policies: ${CACHE_MAXIMUM_POLICIES:16384}
+  apollo:
+    # Master load switch. ApolloConfigImportEnvironmentPostProcessor adds/strips apollo://
+    # imports before Spring Boot Config Data runs.
+    enabled: ${APOLLO_ENABLED:false}
+  web:
+    time-zone: ${WEB_TIME_ZONE:Asia/Shanghai}
+    datetime-format: ${WEB_DATETIME_FORMAT:yyyy-MM-dd HH:mm:ss}
+  auth:
+    token-secret: ${AUTH_TOKEN_SECRET:}
+    token-ttl: ${AUTH_TOKEN_TTL:2h}
+    otp-login-secret: ${AUTH_OTP_LOGIN_SECRET:false}
+    client:
+      additional-allowed-origins: ${AUTH_CLIENT_ADDITIONAL_ALLOWED_ORIGINS:}
+  auth-session:
+    refresh-token-pepper: ${AUTH_SESSION_REFRESH_TOKEN_PEPPER:CHANGE_ME_REFRESH_TOKEN_PEPPER}
+  verification:
+    grant:
+      secret: ${VERIFICATION_GRANT_SECRET:}
+    code-secret: ${VERIFICATION_CODE_SECRET:}
+  document:
+    allow-local-template-source: ${DOCUMENT_ALLOW_LOCAL_TEMPLATE_SOURCE:false}
+    local-template-root: ${DOCUMENT_LOCAL_TEMPLATE_ROOT:}
+  pdf:
+    strict-unknown-fields: ${PDF_STRICT_UNKNOWN_FIELDS:false}
+    appearance-font-path: ${PDF_APPEARANCE_FONT_PATH:}
+  esign:
+    provider: ${ESIGN_PROVIDER:}
+    esignbao:
+      credential-mode: ${ESIGN_ESIGNBAO_CREDENTIAL_MODE:legacy}
+      base-url: ${ESIGN_ESIGNBAO_BASE_URL:}
+      app-id: ${ESIGN_ESIGNBAO_APP_ID:}
+      app-secret: ${ESIGN_ESIGNBAO_APP_SECRET:}
+      callback-secret: ${ESIGN_ESIGNBAO_CALLBACK_SECRET:}
+      request-timeout: ${ESIGN_ESIGNBAO_REQUEST_TIMEOUT:10s}
+      sign-url-ttl: ${ESIGN_ESIGNBAO_SIGN_URL_TTL:30m}
+      notify-url: ${ESIGN_ESIGNBAO_NOTIFY_URL:}
+      allowed-download-hosts: ${ESIGN_ESIGNBAO_ALLOWED_DOWNLOAD_HOSTS:}
+      allowed-upload-hosts: ${ESIGN_ESIGNBAO_ALLOWED_UPLOAD_HOSTS:}
+      max-download-bytes: ${ESIGN_ESIGNBAO_MAX_DOWNLOAD_BYTES:26214400}
+      tls-handshake-timeout: ${ESIGN_ESIGNBAO_TLS_HANDSHAKE_TIMEOUT:}
+      sms-notice-enabled: ${ESIGN_ESIGNBAO_SMS_NOTICE_ENABLED:true}
+  payment:
+    manual:
+      enabled: ${PAYMENT_MANUAL_ENABLED:false}
+      transfer-instructions: ${PAYMENT_MANUAL_TRANSFER_INSTRUCTIONS:}
+    wechat:
+      enabled: ${PAYMENT_WECHAT_ENABLED:false}
+      credential-mode: ${PAYMENT_WECHAT_CREDENTIAL_MODE:LEGACY}
+      app-id: ${PAYMENT_WECHAT_APP_ID:}
+      merchant-id: ${PAYMENT_WECHAT_MERCHANT_ID:}
+      merchant-certificate-serial-no: ${PAYMENT_WECHAT_MERCHANT_CERTIFICATE_SERIAL_NO:}
+      merchant-private-key-path: ${PAYMENT_WECHAT_MERCHANT_PRIVATE_KEY_PATH:}
+      api-v3-key: ${PAYMENT_WECHAT_API_V3_KEY:}
+      wechat-public-key-id: ${PAYMENT_WECHAT_PUBLIC_KEY_ID:}
+      wechat-public-key-path: ${PAYMENT_WECHAT_PUBLIC_KEY_PATH:}
+      notify-url: ${PAYMENT_WECHAT_NOTIFY_URL:}
+  security:
+    api-key:
+      pepper: ${SECURITY_API_KEY_PEPPER:}
+  redis:
+    enabled: ${REDIS_ENABLED:true}
+    address: ${REDIS_ADDRESS:redis://127.0.0.1:6379}
+    password: ${REDIS_PASSWORD:}
+    database: ${REDIS_DATABASE:0}
+    connection-pool-size: ${REDIS_CONNECTION_POOL_SIZE:64}
+    connection-minimum-idle-size: ${REDIS_CONNECTION_MIN_IDLE_SIZE:8}
+    timeout: ${REDIS_TIMEOUT:3000}
+    lazy-initialization: ${REDIS_LAZY_INITIALIZATION:true}
+  file:
+    object-key-prefix: ${FILE_OBJECT_KEY_PREFIX:{tenantCode}/{yyyy}/{MM}/{dd}}
+    max-size-bytes: ${FILE_MAX_SIZE_BYTES:52428800}
+    presigned-upload-ttl: ${FILE_PRESIGNED_UPLOAD_TTL:15m}
+    presigned-access-ttl: ${FILE_PRESIGNED_ACCESS_TTL:5m}
+    storage:
+      provider: ${FILE_STORAGE_PROVIDER:minio}
+      endpoint: ${FILE_STORAGE_ENDPOINT:http://localhost:9000}
+      region: ${FILE_STORAGE_REGION:ap-hongkong}
+      minio-region: ${FILE_STORAGE_MINIO_REGION:}
+      bucket: ${FILE_STORAGE_BUCKET:saasforge}
+      access-key: ${FILE_STORAGE_ACCESS_KEY:CHANGE_ME_STORAGE_ACCESS_KEY}
+      secret-key: ${FILE_STORAGE_SECRET_KEY:CHANGE_ME_STORAGE_SECRET_KEY}
+      path-style-access: ${FILE_STORAGE_PATH_STYLE_ACCESS:true}
+  metadata-release:
+    allow-loopback-http: ${METADATA_RELEASE_ALLOW_LOOPBACK_HTTP:false}
+  file-parsing:
+    light-execution-capacity: ${FILE_PARSING_LIGHT_EXECUTION_CAPACITY:2}
+    heavy-execution-capacity: ${FILE_PARSING_HEAVY_EXECUTION_CAPACITY:2}
+    light-maximum-input-bytes: ${FILE_PARSING_LIGHT_MAXIMUM_INPUT_BYTES:262144}
+    resource-concurrency: ${FILE_PARSING_RESOURCE_CONCURRENCY:4}
+    resource-tenant-concurrency: ${FILE_PARSING_RESOURCE_TENANT_CONCURRENCY:2}
+    resource-admissions-per-minute: ${FILE_PARSING_RESOURCE_ADMISSIONS_PER_MINUTE:60}
+    resource-policy-generation: ${FILE_PARSING_RESOURCE_POLICY_GENERATION:1}
+    max-input-bytes: ${FILE_PARSING_MAX_INPUT_BYTES:52428800}
+    max-pages: ${FILE_PARSING_MAX_PAGES:200}
+    max-pixels-per-page: ${FILE_PARSING_MAX_PIXELS_PER_PAGE:40000000}
+    request-timeout: ${FILE_PARSING_REQUEST_TIMEOUT:15m}
+    request-trigger-mode: ${FILE_PARSING_REQUEST_TRIGGER_MODE:THREAD}
+    stage-max-attempts: ${FILE_PARSING_STAGE_MAX_ATTEMPTS:3}
+    max-page-size: ${FILE_PARSING_MAX_PAGE_SIZE:100}
+    max-safe-receipt-payload-bytes: ${FILE_PARSING_MAX_SAFE_RECEIPT_PAYLOAD_BYTES:16384}
+    intermediate-retention: ${FILE_PARSING_INTERMEDIATE_RETENTION:7d}
+    execution:
+      virtual-threads-enabled: ${FILE_PARSING_EXECUTION_VIRTUAL_THREADS_ENABLED:true}
+      max-concurrent-jobs: ${FILE_PARSING_EXECUTION_MAX_CONCURRENT_JOBS:16}
+      max-concurrent-jobs-per-tenant: ${FILE_PARSING_EXECUTION_MAX_CONCURRENT_JOBS_PER_TENANT:8}
+      max-concurrent-ai-calls: ${FILE_PARSING_EXECUTION_MAX_CONCURRENT_AI_CALLS:12}
+      max-concurrent-ai-calls-per-tenant: ${FILE_PARSING_EXECUTION_MAX_CONCURRENT_AI_CALLS_PER_TENANT:4}
+      max-concurrent-pdf-renders: ${FILE_PARSING_EXECUTION_MAX_CONCURRENT_PDF_RENDERS:4}
+      thread-name-prefix: ${FILE_PARSING_EXECUTION_THREAD_NAME_PREFIX:file-parse-virtual-}
+    preprocess:
+      local-pdf-rendering-enabled: ${FILE_PARSING_PREPROCESS_LOCAL_PDF_RENDERING_ENABLED:true}
+      local-pdf-render-dpi: ${FILE_PARSING_PREPROCESS_LOCAL_PDF_RENDER_DPI:96}
+      local-pdf-render-timeout: ${FILE_PARSING_PREPROCESS_LOCAL_PDF_RENDER_TIMEOUT:30s}
+      max-archive-members: ${FILE_PARSING_PREPROCESS_MAX_ARCHIVE_MEMBERS:50}
+      max-archive-member-bytes: ${FILE_PARSING_PREPROCESS_MAX_ARCHIVE_MEMBER_BYTES:20971520}
+      max-archive-total-bytes: ${FILE_PARSING_PREPROCESS_MAX_ARCHIVE_TOTAL_BYTES:20971520}
+      max-archive-depth: ${FILE_PARSING_PREPROCESS_MAX_ARCHIVE_DEPTH:0}
+      max-image-width: ${FILE_PARSING_PREPROCESS_MAX_IMAGE_WIDTH:8000}
+      max-image-height: ${FILE_PARSING_PREPROCESS_MAX_IMAGE_HEIGHT:8000}
+      max-image-pixels: ${FILE_PARSING_PREPROCESS_MAX_IMAGE_PIXELS:40000000}
+      max-image-source-pixels: ${FILE_PARSING_PREPROCESS_MAX_IMAGE_SOURCE_PIXELS:40000000}
+    remote-dispatch:
+      enabled: ${FILE_PARSING_REMOTE_DISPATCH_ENABLED:true}
+      trigger-mode: ${FILE_PARSING_REMOTE_DISPATCH_TRIGGER_MODE:THREAD}
+      max-attempts: ${FILE_PARSING_REMOTE_DISPATCH_MAX_ATTEMPTS:3}
+      timeout: ${FILE_PARSING_REMOTE_DISPATCH_TIMEOUT:5m}
+    ai:
+      structured-text-use-case-code: ${FILE_PARSING_AI_STRUCTURED_TEXT_USE_CASE_CODE:file-parse.structured-text-v1}
+      maximum-text-chars: ${FILE_PARSING_AI_MAXIMUM_TEXT_CHARS:32000}
+      request-timeout: ${FILE_PARSING_AI_REQUEST_TIMEOUT:3m}
+      image-transfer-mode: ${FILE_PARSING_AI_IMAGE_TRANSFER_MODE:URL}
+      maximum-inline-image-bytes: ${FILE_PARSING_AI_MAXIMUM_INLINE_IMAGE_BYTES:8388608}
+      maximum-inline-total-bytes: ${FILE_PARSING_AI_MAXIMUM_INLINE_TOTAL_BYTES:16777216}
+  messaging:
+    enabled: ${MESSAGING_ENABLED:false}
+    consumer:
+      enabled: ${MESSAGING_CONSUMER_ENABLED:false}
+      processing-lease: ${MESSAGING_CONSUMER_PROCESSING_LEASE:5m}
+      worker-group: ${MESSAGING_CONSUMER_WORKER_GROUP:}
+    outbox:
+      enabled: ${MESSAGING_OUTBOX_ENABLED:false}
+      scan-interval: ${MESSAGING_OUTBOX_SCAN_INTERVAL:5s}
+      batch-size: ${MESSAGING_OUTBOX_BATCH_SIZE:100}
+      max-attempts: ${MESSAGING_OUTBOX_MAX_ATTEMPTS:10}
+      retry-delay: ${MESSAGING_OUTBOX_RETRY_DELAY:30s}
+      sending-lease: ${MESSAGING_OUTBOX_SENDING_LEASE:5m}
+  data-exchange:
+    limits:
+      preview-rows: ${DATA_EXCHANGE_PREVIEW_ROWS:100}
+      max-import-rows: ${DATA_EXCHANGE_MAX_IMPORT_ROWS:100000}
+      max-export-rows: ${DATA_EXCHANGE_MAX_EXPORT_ROWS:500000}
+      max-pool-size: ${DATA_EXCHANGE_MAX_POOL_SIZE:10}
+      max-cached-pools: ${DATA_EXCHANGE_MAX_CACHED_POOLS:32}
+      connection-timeout-millis: ${DATA_EXCHANGE_CONNECTION_TIMEOUT_MILLIS:30000}
+      statement-timeout-millis: ${DATA_EXCHANGE_STATEMENT_TIMEOUT_MILLIS:30000}
+      lock-timeout-millis: ${DATA_EXCHANGE_LOCK_TIMEOUT_MILLIS:5000}
+      fetch-size: ${DATA_EXCHANGE_FETCH_SIZE:1000}
+    sources: {}
+  bi:
+    cache:
+      ttl-seconds: ${BI_CACHE_TTL_SECONDS:180}
+      maximum-bytes: ${BI_CACHE_MAXIMUM_BYTES:67108864}
+      maximum-entry-bytes: ${BI_CACHE_MAXIMUM_ENTRY_BYTES:4194304}
+      maximum-entry-cells: ${BI_CACHE_MAXIMUM_ENTRY_CELLS:50000}
+    result:
+      maximum-rows: ${BI_RESULT_MAXIMUM_ROWS:10000}
+      maximum-columns: ${BI_RESULT_MAXIMUM_COLUMNS:64}
+      maximum-string-length: ${BI_RESULT_MAXIMUM_STRING_LENGTH:4096}
+      maximum-bytes: ${BI_RESULT_MAXIMUM_BYTES:16777216}
+    dashboard:
+      maximum-widgets: ${BI_DASHBOARD_MAXIMUM_WIDGETS:50}
+      maximum-filters: ${BI_DASHBOARD_MAXIMUM_FILTERS:20}
+      maximum-unique-datasets: ${BI_DASHBOARD_MAXIMUM_UNIQUE_DATASETS:20}
+    request:
+      concurrency: ${BI_REQUEST_CONCURRENCY:4}
+    csv:
+      validity: ${BI_CSV_VALIDITY:1h}
+  reporting:
+    limits:
+      maximum-datasets: ${REPORTING_LIMITS_MAXIMUM_DATASETS:8}
+      maximum-sheets: ${REPORTING_LIMITS_MAXIMUM_SHEETS:20}
+      maximum-dag-nodes: ${REPORTING_LIMITS_MAXIMUM_DAG_NODES:10000}
+      preview-rows-per-dataset: ${REPORTING_LIMITS_PREVIEW_ROWS_PER_DATASET:5000}
+      maximum-repeat-rows: ${REPORTING_LIMITS_MAXIMUM_REPEAT_ROWS:100000}
+      inline-snapshot-bytes: ${REPORTING_LIMITS_INLINE_SNAPSHOT_BYTES:5242880}
+      definition-bytes: ${REPORTING_LIMITS_DEFINITION_BYTES:1048576}
+      compiled-plan-bytes: ${REPORTING_LIMITS_COMPILED_PLAN_BYTES:5242880}
+      parameter-bytes: ${REPORTING_LIMITS_PARAMETER_BYTES:65536}
+      validation-bytes: ${REPORTING_LIMITS_VALIDATION_BYTES:65536}
+      manifest-bytes: ${REPORTING_LIMITS_MANIFEST_BYTES:1048576}
+      maximum-validation-issues: ${REPORTING_LIMITS_MAXIMUM_VALIDATION_ISSUES:200}
+      preview-timeout: ${REPORTING_LIMITS_PREVIEW_TIMEOUT:10s}
+    runtime:
+      dataset-concurrency: ${REPORTING_RUNTIME_DATASET_CONCURRENCY:4}
+      maximum-attempts: ${REPORTING_RUNTIME_MAXIMUM_ATTEMPTS:3}
+      execution-timeout: ${REPORTING_RUNTIME_EXECUTION_TIMEOUT:15m}
+      maximum-concurrent-executions-per-tenant: ${REPORTING_RUNTIME_MAXIMUM_CONCURRENT_EXECUTIONS_PER_TENANT:4}
+    cache:
+      maximum-plans: ${REPORTING_CACHE_MAXIMUM_PLANS:1000}
+      expire-after-access: ${REPORTING_CACHE_EXPIRE_AFTER_ACCESS:1h}
+      distributed-enabled: ${REPORTING_CACHE_DISTRIBUTED_ENABLED:false}
+      distributed-ttl: ${REPORTING_CACHE_DISTRIBUTED_TTL:1h}
+  async-task:
+    retry-delay: ${ASYNC_TASK_RETRY_DELAY:1m}
+    trigger-executor:
+      core-size: ${ASYNC_TASK_EXECUTOR_CORE_SIZE:4}
+      max-size: ${ASYNC_TASK_EXECUTOR_MAX_SIZE:16}
+      queue-capacity: ${ASYNC_TASK_EXECUTOR_QUEUE_CAPACITY:1000}
+      thread-name-prefix: ${ASYNC_TASK_EXECUTOR_THREAD_NAME_PREFIX:saasforge-async-task-}
+    writeback-token:
+      active-key-id: ${ASYNC_TASK_WRITEBACK_TOKEN_ACTIVE_KEY_ID:}
+      # Values are Base64URL-encoded random keys (at least 256 bits); use environment-safe key IDs.
+      keys: {}
+      ttl: ${ASYNC_TASK_WRITEBACK_TOKEN_TTL:2h}
+      clock-skew: ${ASYNC_TASK_WRITEBACK_TOKEN_CLOCK_SKEW:30s}
+  scheduled-task:
+    default-scheduler-type: ${SCHEDULED_TASK_DEFAULT_SCHEDULER_TYPE:SPRING}
+    xxl-job:
+      enabled: ${SCHEDULED_TASK_XXL_JOB_ENABLED:false}
+      admin:
+        addresses: ${SCHEDULED_TASK_XXL_JOB_ADMIN_ADDRESSES:}
+        username: ${SCHEDULED_TASK_XXL_JOB_ADMIN_USERNAME:}
+        password: ${SCHEDULED_TASK_XXL_JOB_ADMIN_PASSWORD:}
+        timeout: ${SCHEDULED_TASK_XXL_JOB_ADMIN_TIMEOUT:3s}
+        job-group-id: ${SCHEDULED_TASK_XXL_JOB_ADMIN_JOB_GROUP_ID:}
+        author: ${SCHEDULED_TASK_XXL_JOB_ADMIN_AUTHOR:saasforge}
+      executor:
+        appname: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_APPNAME:saasforge-scheduled-task}
+        address: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_ADDRESS:}
+        ip: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_IP:}
+        port: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_PORT:9999}
+        access-token: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_ACCESS_TOKEN:}
+        log-path: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_LOG_PATH:/tmp/saasforge/xxl-job}
+        log-retention-days: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_LOG_RETENTION_DAYS:30}
+        handler-name: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_HANDLER_NAME:saasforgeScheduledTaskHandler}
+  managed-function:
+    allow-insecure-http: ${MANAGED_FUNCTION_ALLOW_INSECURE_HTTP:false}
+    trusted-internal-hosts: []
+    writeback:
+      base-url: ${MANAGED_FUNCTION_WRITEBACK_BASE_URL:}
+    # Route configuration keyed by functionCode (e.g. external.site-operation, demo.echo).
+    # Left empty by default; deployments that need EA or other managed functions must supply
+    # SPRING_APPLICATION_JSON or a mounted YAML/ConfigMap overlay with real targets.
+    # Dotted functionCode keys MUST use bracket form: "[external.site-operation]".
+    logical-functions: {}
+    # Native Session control-plane profiles are allowlists, not route defaults.
+    # Deployments add ALIYUN_FC/TENCENT_SCF profiles with explicit account, region,
+    # function, qualifier and a credential reference; no provider credentials live here.
+    control-planes: {}
+  sandbox:
+    enabled: ${SANDBOX_ENABLED:false}
+    maintenance:
+      physical-renew-ahead: ${SANDBOX_PHYSICAL_RENEW_AHEAD:1h}
+    credentials:
+      active-key-version: ${SANDBOX_CREDENTIALS_ACTIVE_KEY_VERSION:}
+      keys-by-version:
+        v1: ${SANDBOX_CREDENTIALS_KEYS_BY_VERSION_V1:}
+    opensandbox:
+      enabled: ${SANDBOX_OPENSANDBOX_ENABLED:false}
+    e2b:
+      enabled: ${SANDBOX_E2B_ENABLED:false}
+      request-timeout: ${SANDBOX_E2B_REQUEST_TIMEOUT:30s}
+      max-message-bytes: ${SANDBOX_E2B_MAX_MESSAGE_BYTES:67108864}
+    cloud-function:
+      enabled: ${SANDBOX_CLOUD_FUNCTION_ENABLED:false}
+      session-idle-timeout: ${SANDBOX_CLOUD_FUNCTION_SESSION_IDLE_TIMEOUT:30m}
+      timeout: ${SANDBOX_CLOUD_FUNCTION_TIMEOUT:5m}
+      max-input-bytes: ${SANDBOX_CLOUD_FUNCTION_MAX_INPUT_BYTES:1048576}
+      max-output-bytes: ${SANDBOX_CLOUD_FUNCTION_MAX_OUTPUT_BYTES:1048576}
+  external-automation:
+    enabled: ${EXTERNAL_AUTOMATION_ENABLED:true}
+    encryption-key: ${EXTERNAL_AUTOMATION_ENCRYPTION_KEY:}
+    encryption-key-version: ${EXTERNAL_AUTOMATION_ENCRYPTION_KEY_VERSION:v1}
+    decryption-keys: {}
+    callback-timeout: ${EXTERNAL_AUTOMATION_CALLBACK_TIMEOUT:2h}
+    function-transport-encryption-key: ${EXTERNAL_AUTOMATION_FUNCTION_TRANSPORT_ENCRYPTION_KEY:}
+    login-fingerprint-secret: ${EXTERNAL_AUTOMATION_LOGIN_FINGERPRINT_SECRET:}
+    request-timeout: ${EXTERNAL_AUTOMATION_REQUEST_TIMEOUT:60s}
+    challenge-ttl: ${EXTERNAL_AUTOMATION_CHALLENGE_TTL:5m}
+    checkpoint-max-bytes: ${EXTERNAL_AUTOMATION_CHECKPOINT_MAX_BYTES:65536}
+    max-mfa-attempts: ${EXTERNAL_AUTOMATION_MAX_MFA_ATTEMPTS:3}
+  notification:
+    delivery:
+      # Per-attempt window includes queue wait as well as provider execution.
+      execution-timeout: ${NOTIFICATION_DELIVERY_EXECUTION_TIMEOUT:5m}
+    email:
+      enabled: ${NOTIFICATION_EMAIL_ENABLED:false}
+      provider-code: ${NOTIFICATION_EMAIL_PROVIDER_CODE:netease-enterprise-smtp}
+      host: ${NOTIFICATION_EMAIL_HOST:smtphz.qiye.163.com}
+      port: ${NOTIFICATION_EMAIL_PORT:994}
+      # The original deployment SMTP server was shared. App-local servers declare APP and an explicit registered App.
+      owner-scope: ${NOTIFICATION_EMAIL_OWNER_SCOPE:GLOBAL}
+      owner-app-id: ${NOTIFICATION_EMAIL_OWNER_APP_ID:}
+      connection-id: ${NOTIFICATION_EMAIL_CONNECTION_ID:}
+      connection-revision: ${NOTIFICATION_EMAIL_CONNECTION_REVISION:1}
+      from-address: ${NOTIFICATION_EMAIL_FROM_ADDRESS:notification@saasforge.example}
+      from-name: ${NOTIFICATION_EMAIL_FROM_NAME:SaaSForge}
+      recipient-address: ${NOTIFICATION_EMAIL_TO_ADDRESS:notification@example.invalid}
+      ssl-enabled: ${NOTIFICATION_EMAIL_SSL_ENABLED:true}
+      start-tls-enabled: ${NOTIFICATION_EMAIL_START_TLS_ENABLED:false}
+      auth-enabled: ${NOTIFICATION_EMAIL_AUTH_ENABLED:true}
+      html-enabled: ${NOTIFICATION_EMAIL_HTML_ENABLED:true}
+      connection-timeout: ${NOTIFICATION_EMAIL_CONNECTION_TIMEOUT:10s}
+      read-timeout: ${NOTIFICATION_EMAIL_READ_TIMEOUT:10s}
+      write-timeout: ${NOTIFICATION_EMAIL_WRITE_TIMEOUT:10s}
+    sms:
+      tencent:
+        enabled: ${NOTIFICATION_SMS_TENCENT_ENABLED:false}
+        provider-code: ${NOTIFICATION_SMS_TENCENT_PROVIDER_CODE:tencent-cloud-sms}
+        secret-id: ${NOTIFICATION_SMS_TENCENT_SECRET_ID:}
+        secret-key: ${NOTIFICATION_SMS_TENCENT_SECRET_KEY:}
+        sdk-app-id: ${NOTIFICATION_SMS_TENCENT_SDK_APP_ID:}
+        sign: ${NOTIFICATION_SMS_TENCENT_SIGN:}
+        sender-id: ${NOTIFICATION_SMS_TENCENT_SENDER_ID:}
+      aliyun-wrapper:
+        enabled: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_ENABLED:false}
+        provider-code: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_PROVIDER_CODE:aliyun-wrapper-sms}
+        endpoint: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_ENDPOINT:}
+        api-code: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_API_CODE:}
+        resource-id: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_RESOURCE_ID:}
+        policy-revision: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_POLICY_REVISION:1}
+        owner-scope: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_OWNER_SCOPE:GLOBAL}
+        owner-app-id: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_OWNER_APP_ID:}
+        request-timeout: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_REQUEST_TIMEOUT:10s}
+        global-enabled: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_ENABLED:false}
+        global-provider-code: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_PROVIDER_CODE:aliyun-global-sms}
+        global-endpoint: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_ENDPOINT:}
+        global-api-code: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_API_CODE:}
+        global-resource-id: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_RESOURCE_ID:}
+        global-policy-revision: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_POLICY_REVISION:1}
+        global-owner-scope: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_OWNER_SCOPE:GLOBAL}
+        global-owner-app-id: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_OWNER_APP_ID:}
+        global-from: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_FROM:}
+        global-sms-type: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_SMS_TYPE:NOTIFY}
+        global-region: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_REGION:ap-southeast-5}
+        global-endpoint-override: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_ENDPOINT_OVERRIDE:dysmsapi.ap-southeast-5.aliyuncs.com}
+        global-validity-period: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_VALIDITY_PERIOD:}
+        global-channel-id: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_CHANNEL_ID:}
+    dingtalk:
+      robot:
+        enabled: ${NOTIFICATION_DINGTALK_ROBOT_ENABLED:false}
+        request-timeout: ${NOTIFICATION_DINGTALK_ROBOT_REQUEST_TIMEOUT:10s}
+  ocr:
+    enabled: ${OCR_ENABLED:false}
+    provider: ${OCR_PROVIDER:}
+    request-timeout: ${OCR_REQUEST_TIMEOUT:30s}
+    max-attempts: ${OCR_MAX_ATTEMPTS:3}
+    aliyun:
+      endpoint: ${OCR_ALIYUN_ENDPOINT:ocr-api.cn-hangzhou.aliyuncs.com}
+      access-key-id: ${OCR_ALIYUN_ACCESS_KEY_ID:}
+      access-key-secret: ${OCR_ALIYUN_ACCESS_KEY_SECRET:}
+    tencent:
+      secret-id: ${OCR_TENCENT_SECRET_ID:}
+      secret-key: ${OCR_TENCENT_SECRET_KEY:}
+      region: ${OCR_TENCENT_REGION:ap-hongkong}
+    volcengine:
+      endpoint: ${OCR_VOLCENGINE_ENDPOINT:https://visual.volcengineapi.com}
+      region: ${OCR_VOLCENGINE_REGION:cn-north-1}
+      access-key-id: ${OCR_VOLCENGINE_ACCESS_KEY_ID:}
+      secret-access-key: ${OCR_VOLCENGINE_SECRET_ACCESS_KEY:}
+      session-token: ${OCR_VOLCENGINE_SESSION_TOKEN:}
+    huawei:
+      endpoint: ${OCR_HUAWEI_ENDPOINT:https://ocr.cn-north-4.myhuaweicloud.com}
+      project-id: ${OCR_HUAWEI_PROJECT_ID:}
+      access-key-id: ${OCR_HUAWEI_ACCESS_KEY_ID:}
+      secret-access-key: ${OCR_HUAWEI_SECRET_ACCESS_KEY:}
+      session-token: ${OCR_HUAWEI_SESSION_TOKEN:}
+      text-operation: ${OCR_HUAWEI_TEXT_OPERATION:GENERAL_TEXT}
+      single-orientation-mode: ${OCR_HUAWEI_SINGLE_ORIENTATION_MODE:false}
+      erase-seal: ${OCR_HUAWEI_ERASE_SEAL:true}
+    local:
+      endpoint: ${OCR_LOCAL_ENDPOINT:}
+      authorization: ${OCR_LOCAL_AUTHORIZATION:}
+      protocol: ${OCR_LOCAL_PROTOCOL:BASE64_FORM}
+      source-allowed-hosts: ${OCR_LOCAL_SOURCE_ALLOWED_HOSTS:}
+      allow-private-sources: ${OCR_LOCAL_ALLOW_PRIVATE_SOURCES:false}
+      maximum-source-bytes: ${OCR_LOCAL_MAXIMUM_SOURCE_BYTES:10485760}
+      source-timeout: ${OCR_LOCAL_SOURCE_TIMEOUT:30s}
+    custom-http:
+      base-url: ${OCR_CUSTOM_HTTP_BASE_URL:}
+      auth-mode: ${OCR_CUSTOM_HTTP_AUTH_MODE:}
+      provider-id: ${OCR_CUSTOM_HTTP_PROVIDER_ID:}
+      provider-revision: ${OCR_CUSTOM_HTTP_PROVIDER_REVISION:1}
+  ai:
+    enabled: ${AI_ENABLED:false}
+    # Vendor / gateway identity (e.g. oneapi, azure). Not the wire protocol.
+    provider: ${AI_PROVIDER:}
+    # Wire protocol / adapter: openai-compatible or managed-function.
+    protocol: ${AI_PROTOCOL:openai-compatible}
+    request-timeout: ${AI_REQUEST_TIMEOUT:60s}
+    max-attempts: ${AI_MAX_ATTEMPTS:3}
+    openai-compatible:
+      base-url: ${AI_OPENAI_COMPATIBLE_BASE_URL:}
+      api-key: ${AI_OPENAI_COMPATIBLE_API_KEY:}
+      provider-id: ${AI_OPENAI_COMPATIBLE_PROVIDER_ID:}
+      provider-revision: ${AI_OPENAI_COMPATIBLE_PROVIDER_REVISION:1}
+      agent-provider-id: ${AI_OPENAI_COMPATIBLE_AGENT_PROVIDER_ID:}
+      agent-provider-revision: ${AI_OPENAI_COMPATIBLE_AGENT_PROVIDER_REVISION:1}
+      models-provider-id: ${AI_OPENAI_COMPATIBLE_MODELS_PROVIDER_ID:}
+      models-provider-revision: ${AI_OPENAI_COMPATIBLE_MODELS_PROVIDER_REVISION:1}
+    managed-function:
+      function-code: ${AI_MANAGED_FUNCTION_CODE:ai.chat-completion}
+      local-provider-id: ${AI_MANAGED_FUNCTION_LOCAL_PROVIDER_ID:}
+      local-provider-revision: ${AI_MANAGED_FUNCTION_LOCAL_PROVIDER_REVISION:1}
+    model-profiles:
+      structured-default:
+        model: ${AI_MODEL_STRUCTURED_DEFAULT:}
+        max-input-tokens: ${AI_MODEL_STRUCTURED_DEFAULT_MAX_INPUT_TOKENS:16000}
+        max-output-tokens: ${AI_MODEL_STRUCTURED_DEFAULT_MAX_OUTPUT_TOKENS:2000}
+      multimodal-default:
+        model: ${AI_MODEL_MULTIMODAL_DEFAULT:${AI_MODEL_STRUCTURED_DEFAULT:}}
+        max-input-tokens: ${AI_MODEL_MULTIMODAL_DEFAULT_MAX_INPUT_TOKENS:64000}
+        max-output-tokens: ${AI_MODEL_MULTIMODAL_DEFAULT_MAX_OUTPUT_TOKENS:12000}
+  agent:
+    studio:
+      staged-release-retention: ${AGENT_STUDIO_STAGED_RELEASE_RETENTION:PT24H}
+    max-inline-sensitive-payload-bytes: ${AGENT_MAX_INLINE_SENSITIVE_PAYLOAD_BYTES:65536}
+    max-event-payload-bytes: ${AGENT_MAX_EVENT_PAYLOAD_BYTES:16384}
+    max-event-page-size: ${AGENT_MAX_EVENT_PAGE_SIZE:500}
+    event-stream:
+      connection-timeout: ${AGENT_EVENT_STREAM_CONNECTION_TIMEOUT:30s}
+      poll-interval: ${AGENT_EVENT_STREAM_POLL_INTERVAL:1s}
+      batch-size: ${AGENT_EVENT_STREAM_BATCH_SIZE:100}
+    platform-hard-policy:
+      execution-enabled: ${AGENT_EXECUTION_ENABLED:${saasforge.ai.enabled}}
+      max-model-turns-per-run: ${AGENT_MAX_MODEL_TURNS_PER_RUN:8}
+      max-tool-calls-per-run: ${AGENT_MAX_TOOL_CALLS_PER_RUN:16}
+      max-write-actions-per-run: ${AGENT_MAX_WRITE_ACTIONS_PER_RUN:3}
+      max-wall-clock-millis-per-run: ${AGENT_MAX_WALL_CLOCK_MILLIS_PER_RUN:600000}
+      max-input-tokens-per-run: ${AGENT_MAX_INPUT_TOKENS_PER_RUN:128000}
+      max-output-tokens-per-run: ${AGENT_MAX_OUTPUT_TOKENS_PER_RUN:16000}
+      max-output-bytes-per-run: ${AGENT_MAX_OUTPUT_BYTES_PER_RUN:1048576}
+      minimum-risk-level: ${AGENT_MINIMUM_RISK_LEVEL:READ_ONLY}
+      minimum-approval-mode: ${AGENT_MINIMUM_APPROVAL_MODE:NONE}
+      maximum-retention-policy:
+        message-content: ${AGENT_RETENTION_MESSAGE_CONTENT:30d}
+        tool-arguments: ${AGENT_RETENTION_TOOL_ARGUMENTS:30d}
+        tool-result: ${AGENT_RETENTION_TOOL_RESULT:30d}
+        approval-frozen-arguments: ${AGENT_RETENTION_APPROVAL_FROZEN_ARGUMENTS:30d}
+      maximum-timing-policy:
+        approval-ttl: ${AGENT_APPROVAL_TTL:15m}
+
+logging:
+  file:
+    name: ${LOG_FILE:${LOG_PATH:logs}/saasforge-app.log}
+  logback:
+    rollingpolicy:
+      max-file-size: ${LOG_FILE_MAX_SIZE:100MB}
+      max-history: ${LOG_FILE_MAX_HISTORY:30}
+      total-size-cap: ${LOG_FILE_TOTAL_SIZE_CAP:3GB}
+  level:
+    root: ${LOG_LEVEL_ROOT:INFO}
+    io.saasforge: ${LOG_LEVEL_SAASFORGE:INFO}
+    org.mybatis: ${LOG_LEVEL_MYBATIS:WARN}
+    # COS SDK connection failures include full request headers, including Authorization.
+    com.qcloud.cos.http.DefaultCosHttpClient: 'OFF'

@@ -1,0 +1,6 @@
+io.saasforge.ocr.autoconfigure.OcrPersistenceAutoConfiguration
+io.saasforge.ocr.autoconfigure.OcrProviderAutoConfiguration
+io.saasforge.ocr.autoconfigure.OcrRuntimeAutoConfiguration
+io.saasforge.ocr.autoconfigure.OcrSynchronousRuntimeAutoConfiguration
+io.saasforge.ocr.autoconfigure.OcrNativeAutoConfiguration
+io.saasforge.ocr.autoconfigure.OcrNativeIdentityAutoConfiguration

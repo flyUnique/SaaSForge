@@ -1,0 +1,447 @@
+{
+  "id": "9007199254740993",
+  "time": "2026-09-09 09:02:03",
+  "scope": {
+    "tenantId": "960101",
+    "sourceAppId": "960201"
+  },
+  "textContent": {
+    "parts": [
+      {
+        "kind": "TEXT",
+        "text": "  原文\n",
+        "fileCode": null,
+        "fileId": null,
+        "bizType": null,
+        "bizId": null,
+        "referenceId": null,
+        "filename": null
+      }
+    ]
+  },
+  "fixtures": {
+    "availability": {
+      "enabled": true,
+      "canSend": true,
+      "canRead": true,
+      "canManageChannels": false,
+      "canManageMembers": false,
+      "canHandle": false,
+      "canManageBindings": true,
+      "canDecide": false,
+      "canReadFeedback": true,
+      "canWriteFeedback": true,
+      "canReadDiagnostics": true
+    },
+    "nativeChannel": {
+      "id": "9007199254740993",
+      "name": "Assistant",
+      "definitionId": "42",
+      "alias": "main"
+    },
+    "route": {
+      "aliasId": "9007199254740993",
+      "definitionId": "42",
+      "definitionName": "Assistant",
+      "alias": "main",
+      "releaseId": "44",
+      "releaseNo": 2
+    },
+    "user": {
+      "id": "9007199254740993",
+      "displayName": "Reviewer"
+    },
+    "channel": {
+      "id": "9007199254740993",
+      "tenantId": "960101",
+      "sourceAppId": "960201",
+      "publicKey": "public-key",
+      "type": "NATIVE",
+      "status": "ACTIVE",
+      "definitionId": "42",
+      "alias": "main",
+      "ingressConfigured": false,
+      "outboundConfigured": false,
+      "ingressCredentialId": null,
+      "outboundCredentialId": null,
+      "destination": null,
+      "receiverDedupe": true,
+      "createdBy": "51",
+      "updatedBy": "51",
+      "createdAt": "2026-09-09 09:02:03",
+      "updatedAt": "2026-09-09 09:02:03",
+      "version": "0"
+    },
+    "binding": {
+      "id": "9007199254740993",
+      "channelId": "41",
+      "externalSubject": "subject",
+      "principalId": "51",
+      "status": "PENDING",
+      "boundAt": "2026-09-09 09:02:03",
+      "activatedAt": null,
+      "revokedAt": null
+    },
+    "conversation": {
+      "id": "9007199254740993",
+      "tenantId": "960101",
+      "sourceAppId": "960201",
+      "channelId": "41",
+      "externalKey": null,
+      "mode": "BOT",
+      "handlerId": null,
+      "sequenceNo": "0",
+      "activeDispatchId": null,
+      "createdBy": "51",
+      "updatedByType": "SYS_USER",
+      "updatedBy": "51",
+      "createdAt": "2026-09-09 09:02:03",
+      "updatedAt": "2026-09-09 09:02:03",
+      "version": "0"
+    },
+    "member": {
+      "id": "9007199254740993",
+      "tenantId": "960101",
+      "sourceAppId": "960201",
+      "conversationId": "61",
+      "principalId": "51",
+      "handler": false,
+      "active": true,
+      "readSequence": "0",
+      "boundBy": "51",
+      "unboundBy": null,
+      "readBy": null,
+      "boundAt": "2026-09-09 09:02:03",
+      "unboundAt": null,
+      "readAt": null,
+      "displayName": "IM User"
+    },
+    "message": {
+      "id": "9007199254740993",
+      "conversationId": "61",
+      "sequenceNo": "2",
+      "role": "BOT",
+      "senderId": null,
+      "recipientId": "51",
+      "visibility": "RECIPIENT",
+      "draft": false,
+      "replyToId": "62",
+      "runId": "64",
+      "content": {
+        "parts": [
+          {
+            "kind": "TEXT",
+            "text": "  原文\n",
+            "fileCode": null,
+            "fileId": null,
+            "bizType": null,
+            "bizId": null,
+            "referenceId": null,
+            "filename": null
+          }
+        ]
+      },
+      "createdAt": "2026-09-09 09:02:03",
+      "contentStatus": "AVAILABLE"
+    },
+    "acceptance": {
+      "messageId": "9007199254740993",
+      "dispatchId": "63",
+      "sequenceNo": "1",
+      "state": "QUEUED",
+      "mode": "BOT",
+      "automaticExecutionPaused": false,
+      "replayed": false
+    },
+    "humanAcceptance": {
+      "messageId": "9007199254740993",
+      "deliveryId": "65",
+      "sequenceNo": "3",
+      "state": "PENDING",
+      "replayed": false
+    },
+    "dispatch": {
+      "id": "9007199254740993",
+      "messageId": "62",
+      "requestedBy": "51",
+      "state": "COMPLETE",
+      "threadId": "66",
+      "runId": "64",
+      "cancelRequested": false,
+      "failureCode": null,
+      "createdAt": "2026-09-09 09:02:03",
+      "agentState": "FAILED"
+    },
+    "delivery": {
+      "id": "9007199254740993",
+      "messageId": "62",
+      "dispatchId": "63",
+      "state": "UNKNOWN",
+      "attempts": 1,
+      "unresolvedAcceptance": true,
+      "failureCode": null,
+      "nextAttemptAt": null,
+      "receipt": null
+    },
+    "draft": {
+      "id": "9007199254740993",
+      "conversationId": "61",
+      "bizType": "IM_ATTACHMENT_DRAFT",
+      "bizId": "9007199254740993",
+      "bizRole": "IM_ATTACHMENT",
+      "visibility": "INTERNAL",
+      "sensitivityLevel": "INTERNAL",
+      "expiresAt": "2026-09-09 09:02:03"
+    },
+    "discard": {
+      "draftId": "9007199254740993",
+      "fileCode": "fixture-file",
+      "state": "DELETED",
+      "cleanupComplete": false
+    },
+    "card": {
+      "actionId": "9007199254740993",
+      "messageId": "62",
+      "runId": "64",
+      "approvalId": "67",
+      "expiresAt": "2026-09-09 09:02:03",
+      "used": false
+    },
+    "citation": {
+      "id": "9007199254740993",
+      "runId": "9007199254740996",
+      "messageId": "9007199254740997",
+      "sourceReference": "external:document/policy#revision-2",
+      "kind": "EXTERNAL_DOCUMENT",
+      "title": "Source",
+      "text": "Original source"
+    },
+    "feedback": {
+      "id": "9007199254740993",
+      "messageId": "62",
+      "revision": "1",
+      "rating": "NEGATIVE",
+      "reason": "INACCURATE",
+      "submittedBy": "51",
+      "createdAt": "2026-09-09 09:02:03",
+      "replayed": false
+    },
+    "event": {
+      "cursor": "9007199254740993",
+      "kind": "STREAM_DELTA",
+      "referenceId": "9007199254740994",
+      "runId": "9007199254740995",
+      "state": null,
+      "invocationId": "9007199254740996",
+      "attemptNo": 2,
+      "sequence": "9007199254740997",
+      "text": "hello",
+      "lifecycle": "ACTIVE",
+      "occurredAt": "2026-09-09 09:02:03",
+      "bodyExpiresAt": "2026-09-09 09:12:03",
+      "ttftMillis": "7",
+      "authority": null
+    },
+    "operations": {
+      "conversationId": "61",
+      "dispatches": [
+        {
+          "state": "COMPLETE",
+          "count": "2"
+        }
+      ],
+      "deliveries": [
+        {
+          "state": "UNKNOWN",
+          "count": "1"
+        }
+      ],
+      "runs": {
+        "total": "2",
+        "succeeded": "1",
+        "failed": "1",
+        "cancelled": "0",
+        "expired": "0",
+        "unfinished": "0"
+      },
+      "currentFeedback": [
+        {
+          "state": "NEGATIVE",
+          "count": "1"
+        }
+      ],
+      "feedbackRevisionCount": "2",
+      "handoffs": "0",
+      "dispatchAdmissionFailures": "0",
+      "deliveryRejections": "0",
+      "deliveryUnknownAcceptances": "1",
+      "failures": "1",
+      "queueLatency": {
+        "observedCount": "0",
+        "averageMillis": null,
+        "minimumMillis": null,
+        "maximumMillis": null
+      },
+      "deliveryLatency": {
+        "observedCount": "1",
+        "averageMillis": "0",
+        "minimumMillis": "0",
+        "maximumMillis": "0"
+      },
+      "ttft": {
+        "observedCount": "0",
+        "averageMillis": null,
+        "minimumMillis": null,
+        "maximumMillis": null
+      }
+    },
+    "diagnostics": {
+      "messageId": "62",
+      "conversationId": "61",
+      "role": "BOT",
+      "executionStatus": "ASSOCIATED",
+      "dispatch": {
+        "id": "63",
+        "state": "COMPLETE",
+        "attempts": 1,
+        "failureCode": null,
+        "queuedAt": "2026-09-09 09:02:03"
+      },
+      "run": {
+        "id": "64",
+        "status": "FAILED",
+        "traceId": "trace",
+        "queuedAt": "2026-09-09 09:02:03",
+        "startedAt": "2026-09-09 09:02:03",
+        "terminalAt": "2026-09-09 09:02:03"
+      },
+      "delivery": {
+        "id": "65",
+        "state": "UNKNOWN",
+        "attempts": 1,
+        "unresolvedAcceptance": true,
+        "failureCode": null,
+        "createdAt": "2026-09-09 09:02:03",
+        "terminalAt": null
+      },
+      "tools": {
+        "items": [],
+        "nextCursor": null
+      },
+      "invocations": {
+        "total": 3,
+        "pending": 1,
+        "failed": 0,
+        "measured": 1,
+        "unknown": 1,
+        "knownZero": 1
+      },
+      "settledUsage": [
+        {
+          "unit": "INPUT_TOKEN",
+          "amount": 0,
+          "entryCount": "1"
+        }
+      ],
+      "reservations": [
+        {
+          "status": "RESERVED",
+          "unit": "INPUT_TOKEN",
+          "reserved": 100,
+          "consumed": 0,
+          "entryCount": "1"
+        }
+      ],
+      "embedding": {
+        "associationStatus": "NO_EXACT_USAGE_ASSOCIATION",
+        "measured": null,
+        "pending": null,
+        "failed": null,
+        "unknown": null,
+        "promptTokens": null
+      },
+      "ttftMillis": null,
+      "monetaryCostStatus": "NOT_RECORDED"
+    }
+  },
+  "approvalDetail": {
+    "approval": {
+      "approvalId": "67",
+      "runId": "64",
+      "stepId": "68",
+      "toolCallId": "69",
+      "asyncJobId": "70",
+      "mode": "SINGLE",
+      "riskLevel": "BUSINESS_MUTATION",
+      "frozenArgumentDigest": "digest",
+      "status": "PENDING",
+      "requiredDecisionCount": 1,
+      "acceptedDecisionCount": 0,
+      "expiresAt": "2026-09-09 09:02:03",
+      "createdAt": "2026-09-09 09:02:03",
+      "consumedAt": null,
+      "terminalAt": null,
+      "versionNo": "0"
+    },
+    "decisions": []
+  },
+  "preview": {
+    "detail": {
+      "approval": {
+        "approvalId": "67",
+        "runId": "64",
+        "stepId": "68",
+        "toolCallId": "69",
+        "asyncJobId": "70",
+        "mode": "SINGLE",
+        "riskLevel": "BUSINESS_MUTATION",
+        "frozenArgumentDigest": "digest",
+        "status": "PENDING",
+        "requiredDecisionCount": 1,
+        "acceptedDecisionCount": 0,
+        "expiresAt": "2026-09-09 09:02:03",
+        "createdAt": "2026-09-09 09:02:03",
+        "consumedAt": null,
+        "terminalAt": null,
+        "versionNo": "0"
+      },
+      "decisions": []
+    },
+    "capabilityCode": "fixture",
+    "capabilityVersion": 1,
+    "requesterType": "SYS_USER",
+    "requesterId": "51",
+    "arguments": {
+      "label": "safe preview"
+    },
+    "argumentsAvailable": true,
+    "previewTruncated": false,
+    "canDecide": false,
+    "decisionUnavailableReason": "SELF_APPROVAL_FORBIDDEN"
+  },
+  "decisionResult": {
+    "detail": {
+      "approval": {
+        "approvalId": "67",
+        "runId": "64",
+        "stepId": "68",
+        "toolCallId": "69",
+        "asyncJobId": "70",
+        "mode": "SINGLE",
+        "riskLevel": "BUSINESS_MUTATION",
+        "frozenArgumentDigest": "digest",
+        "status": "PENDING",
+        "requiredDecisionCount": 1,
+        "acceptedDecisionCount": 0,
+        "expiresAt": "2026-09-09 09:02:03",
+        "createdAt": "2026-09-09 09:02:03",
+        "consumedAt": null,
+        "terminalAt": null,
+        "versionNo": "0"
+      },
+      "decisions": []
+    },
+    "changed": true,
+    "idempotentReplay": false
+  }
+}

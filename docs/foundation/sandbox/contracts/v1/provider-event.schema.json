@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://saasforge.local/sandbox/contracts/v1/provider-event.schema.json",
+  "title": "Sandbox Function v1 Provider Event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "providerEventId",
+    "canonicalEventDigest",
+    "operationId",
+    "operation",
+    "sandboxId",
+    "tenantId",
+    "sourceAppId",
+    "providerBindingDigest",
+    "capabilityNonceDigest",
+    "sequence",
+    "fencingToken",
+    "eventType",
+    "occurredAt",
+    "payload"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "sandbox-function-v1"
+    },
+    "providerEventId": {
+      "$ref": "#/$defs/stableCode"
+    },
+    "canonicalEventDigest": {
+      "$ref": "#/$defs/sha256Digest"
+    },
+    "operationId": {
+      "$ref": "#/$defs/decimalId"
+    },
+    "operation": {
+      "$ref": "operation-envelope.schema.json#/$defs/operationCode"
+    },
+    "sandboxId": {
+      "$ref": "#/$defs/decimalId"
+    },
+    "processId": {
+      "$ref": "#/$defs/decimalId"
+    },
+    "tenantId": {
+      "$ref": "#/$defs/decimalId"
+    },
+    "sourceAppId": {
+      "$ref": "#/$defs/decimalId"
+    },
+    "providerBindingDigest": {
+      "$ref": "#/$defs/sha256Digest"
+    },
+    "capabilityNonceDigest": {
+      "$ref": "#/$defs/sha256Digest"
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "fencingToken": {
+      "$ref": "#/$defs/decimalId"
+    },
+    "eventType": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "decimalId": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "stableCode": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  }
+}

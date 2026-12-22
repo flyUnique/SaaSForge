@@ -1,0 +1,3 @@
+bootTimestamp                   : 1790877677184
+brokerActive                    : true
+brokerVersionDesc               : V5_3_2

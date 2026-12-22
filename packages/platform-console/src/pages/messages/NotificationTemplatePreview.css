@@ -1,0 +1,110 @@
+.notification-preview {
+  overflow: hidden;
+  border: 1px solid #d9d9d9;
+  border-radius: 12px;
+  background: #fff;
+  color: #1f1f1f;
+}
+
+.notification-preview__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid #f0f0f0;
+  background: #fafafa;
+  font-weight: 600;
+}
+
+.notification-preview__meta,
+.notification-preview__section-label {
+  color: #515966;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.notification-preview__title,
+.notification-preview__plain,
+.notification-preview__markdown {
+  display: block;
+  padding: 14px;
+}
+
+.notification-preview__title + .notification-preview__plain,
+.notification-preview__title + .notification-preview__markdown {
+  padding-top: 0;
+}
+
+.notification-preview__plain {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notification-preview__markdown {
+  overflow-wrap: anywhere;
+}
+
+.notification-preview__markdown > :first-child {
+  margin-top: 0;
+}
+
+.notification-preview__markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.notification-preview__html-frame {
+  display: block;
+  width: 100%;
+  min-height: 220px;
+  border: 0;
+  background: #fff;
+}
+
+.notification-preview__email-subject {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.notification-preview__email-subject > span {
+  color: #515966;
+}
+
+.notification-preview__signature,
+.notification-preview__files {
+  border-top: 1px dashed #d9d9d9;
+}
+
+.notification-preview__signature > .notification-preview__section-label,
+.notification-preview__files > .notification-preview__section-label {
+  display: block;
+  padding: 10px 14px 0;
+}
+
+.notification-preview__files ul {
+  margin: 6px 0 12px;
+  padding: 0 28px;
+}
+
+.notification-preview--sms {
+  max-width: 360px;
+  background: #f5f5f5;
+}
+
+.notification-preview__sms-bubble {
+  margin: 18px;
+  border-radius: 14px 14px 4px 14px;
+  background: #d9f7be;
+}
+
+.notification-preview--dingtalk .notification-preview__header {
+  background: #e6f4ff;
+  color: #1554ad;
+}
+
+.notification-preview--inbox .notification-preview__header {
+  background: #f6ffed;
+  color: #276b13;
+}

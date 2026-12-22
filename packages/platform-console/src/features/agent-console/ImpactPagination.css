@@ -1,0 +1,18 @@
+.impact-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.impact-pagination .ant-btn {
+  padding-inline: 9px;
+}
+
+@media (max-width: 767px) {
+  .impact-pagination .ant-btn,
+  .impact-pagination .ant-input {
+    min-height: 44px;
+  }
+}

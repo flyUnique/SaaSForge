@@ -1,0 +1,9 @@
+{
+  "templateID": "template-v1",
+  "sandboxID": "sandbox-123",
+  "clientID": "client-123",
+  "envdVersion": "0.1.0",
+  "envdAccessToken": "envd-secret",
+  "trafficAccessToken": "traffic-secret",
+  "domain": "e2b.test"
+}

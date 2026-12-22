@@ -1,0 +1,76 @@
+.console-filter-panel { width: 100%; min-width: 0; background: #fff; border: 1px solid #e6e8eb; border-radius: 8px; }
+.console-filter-panel .ant-collapse-content-box { min-width: 0; }
+.console-filter-panel--desktop { border: 0; border-radius: 0; background: transparent; }
+.console-filter-panel--desktop > .ant-collapse-item > .ant-collapse-header { display: none; }
+.console-filter-panel > .ant-collapse-item > .ant-collapse-header { min-height: 44px; }
+
+.console-filter-set {
+  min-width: 0;
+  width: 100%;
+}
+.console-applied-filters {
+  margin-block-start: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #515966;
+}
+.console-applied-filters > .ant-tag {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+@media (max-width: 767px) {
+  .console-filter-set .ant-form-inline {
+    align-items: end;
+    gap: 10px 8px;
+  }
+  .console-filter-set .ant-form-inline .ant-form-item-row {
+    align-items: center;
+    flex-flow: row nowrap;
+  }
+  .console-filter-set .ant-form-inline .ant-form-item-label {
+    flex: 0 0 clamp(78px, 30%, 90px);
+    max-width: 90px;
+    text-align: start;
+    padding: 0 6px 0 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .console-filter-set .ant-form-inline .ant-form-item-label > label {
+    height: auto;
+    line-height: 20px;
+  }
+  .console-filter-set .ant-form-inline .ant-form-item-control {
+    flex: 1 1 0;
+  }
+  .console-filter-set .ant-form-inline .ant-form-item:has(.console-date-range) .ant-form-item-row {
+    display: block;
+  }
+  .console-filter-set .ant-form-inline .ant-form-item:has(.console-date-range) .ant-form-item-label {
+    max-width: none;
+    margin-bottom: 6px;
+  }
+  .console-filter-set .ant-form-inline .ant-form-item:has(.ant-form-item-control-input-content > button:only-child) {
+    width: auto;
+  }
+  .console-filter-set .ant-form-inline .ant-form-item-control-input-content > :is(.ant-input-affix-wrapper, .ant-select, .ant-picker, .ant-input) {
+    min-width: 100%;
+    min-height: 44px;
+  }
+  .console-filter-set .ant-space-horizontal {
+    flex-wrap: wrap;
+  }
+  .console-filter-set .ant-btn {
+    min-height: 44px;
+  }
+}
+
+@media (min-width: 576px) and (max-width: 767px) {
+  .console-filter-set .ant-form-inline > .ant-form-item:not(:has(.console-date-range, .ant-btn)) {
+    flex: 1 1 calc(50% - 8px);
+  }
+}
