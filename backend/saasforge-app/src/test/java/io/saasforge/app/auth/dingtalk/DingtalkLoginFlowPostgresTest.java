@@ -44,7 +44,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
-    "saasforge.dingtalk.login.url=https://sso.example.test/login-ding.html?url=https%3A%2F%2Fweb.example.test%2F&channel=controlled&appid=synthetic-app#/login"
+    "saasforge.dingtalk.login.tenants[0].tenant-id=1", "saasforge.dingtalk.login.tenants[0].tenant-code=admin",
+    "saasforge.dingtalk.login.tenants[0].login-entry-code=admin-dingtalk",
+    "saasforge.dingtalk.login.tenants[0].url=https://sso.example.test/login-ding.html?url=https%3A%2F%2Fweb.example.test%2F&channel=controlled&appid=synthetic-app#/login",
+    "saasforge.dingtalk.login.tenants[0].source-code=employees", "saasforge.dingtalk.login.tenants[0].enterprise-namespace=company-a"
 })
 @Testcontainers
 @Import(DingtalkLoginFlowPostgresTest.SourceFixture.class)
@@ -65,7 +68,7 @@ class DingtalkLoginFlowPostgresTest {
         var now = Instant.now(); var actor = MetadataMaintenanceActor.system("test:dingtalk-flow-fixture");
         users.insert(new IamUser(5001L, IamUserType.INTERNAL, "existing-account", null, null, "synthetic-native-hash", "Local user",
                 IamUserStatus.ACTIVE, false, null, now, now, actor, actor, 0L));
-        var observed = IamExternalIdentity.observed(6001L, KEY, snapshot(false), null, null, actor, now); identities.insert(observed);
+        var observed = IamExternalIdentity.observed(6001L, 1L, KEY, snapshot(false), null, null, actor, now); identities.insert(observed);
         var bound = observed.bind(5001L, new MetadataMaintenanceActor(PrincipalType.SYS_USER, 1L, null), now);
         assertThat(identities.update(bound, 0L)).isTrue();
         long memberships = count("sys_user_tenant"), roles = count("sys_user_role"), sessionsBefore = count("auth_refresh_session");
@@ -91,6 +94,8 @@ class DingtalkLoginFlowPostgresTest {
         assertThat(count("auth_refresh_session") - sessionsBefore).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_external_login_attempt WHERE status='CONSUMED'", Long.class)).isEqualTo(2);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM auth_refresh_session WHERE authentication_origin='EXTERNAL_IDENTITY' AND authentication_version=1", Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT tenant_id FROM auth_refresh_session WHERE authentication_origin='EXTERNAL_IDENTITY' AND authentication_version=1", Long.class))
+                .isEqualTo(1L);
         String stoppedCode = scanAndCallback();
         var inactive = bound.synchronize(snapshot(true), null, actor, Instant.now());
         assertThat(identities.update(inactive, bound.versionNo())).isTrue();
@@ -103,15 +108,15 @@ class DingtalkLoginFlowPostgresTest {
     private String scanAndCallback() throws Exception {
         var challenge = io.saasforge.common.crypto.Sha256Digests.bytes(BROWSER_VERIFIER.getBytes(StandardCharsets.UTF_8));
         var started = login.start(CLIENT, challenge);
-        assertThat(started.scanUri().getFragment()).isEqualTo("/login");
-        URI callback = URI.create(query(started.scanUri(), "url"));
-        assertThat(callback.getPath()).startsWith("/api/v1/auth/dingtalk/callback/");
+        assertThat(started.authorizationUri().getFragment()).isEqualTo("/login");
+        URI callback = URI.create(query(started.authorizationUri(), "url"));
+        assertThat(callback.getPath()).startsWith("/api/v1/auth/external/dingtalk/callback/");
         String attempt = callback.getPath().substring(callback.getPath().lastIndexOf('/') + 1);
         String token = DingtalkSsoTokenDecoderTest.token("HS256", DingtalkSsoTokenDecoderTest.payload("-101", Instant.now().plusSeconds(300).getEpochSecond()));
-        var redirect = login.callback(attempt, token);
-        assertThat(redirect.getPath()).isEqualTo("/login/dingtalk/callback");
+        var redirect = login.callback(attempt, Map.of("access_token", token));
+        assertThat(redirect.getPath()).isEqualTo("/login/external/dingtalk/callback");
         assertThat(redirect.getQuery()).startsWith("code=").doesNotContain("access_token");
-        assertThatThrownBy(() -> login.callback(attempt, token)).isInstanceOf(RuntimeException.class);
+        assertThatThrownBy(() -> login.callback(attempt, Map.of("access_token", token))).isInstanceOf(RuntimeException.class);
         return query(redirect, "code");
     }
     private long count(String table) { return jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class); }

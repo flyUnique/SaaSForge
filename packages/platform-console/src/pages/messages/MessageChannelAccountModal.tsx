@@ -278,7 +278,7 @@ function providerPlaceholder(channel: MessageChannel) {
     return 'smtp';
   }
   if (channel === 'SMS') {
-    return 'aliyun-mainland';
+    return 'sms';
   }
   return 'ops-alerts';
 }
@@ -289,7 +289,7 @@ function accountNamePlaceholder(channel: MessageChannel) {
     return '网易企业邮箱';
   }
   if (channel === 'SMS') {
-    return '阿里云大陆短信';
+    return '短信通道';
   }
   return '运营提醒群';
 }
@@ -306,7 +306,7 @@ function senderAddressPlaceholder(channel: MessageChannel) {
 
 function configPayloadDescription(channel: MessageChannel) {
   if (channel === 'SMS') {
-    return '例如 providerRoute: ALIYUN_MAINLAND';
+    return '例如 providerRoute: TENCENT_CLOUD';
   }
   if (channel === 'EMAIL') {
     return '例如 region: ap-east-1';

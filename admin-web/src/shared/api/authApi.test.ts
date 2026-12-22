@@ -216,11 +216,11 @@ describe('authApi', () => {
   });
 });
 
-it('exchanges a DingTalk one-time code without inheriting an existing bearer or tenant scope', async () => {
-  const { exchangeDingtalkLogin } = await import('./authApi');
+it('exchanges an external one-time code without inheriting an existing bearer or tenant scope', async () => {
+  const { exchangeExternalLogin } = await import('./authApi');
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, data: { status: 'TENANT_SELECTION_REQUIRED', selectionToken: 'selection', selectionTokenExpiresAt: '2099-01-01', tenants: [] } }) });
   vi.stubGlobal('fetch', fetchMock);
-  await exchangeDingtalkLogin('C'.repeat(43), 'V'.repeat(43), 'platform-admin-web');
+  await exchangeExternalLogin('dingtalk', 'C'.repeat(43), 'V'.repeat(43), 'platform-admin-web');
   expect(fetchMock).toHaveBeenCalledOnce();
   const init = fetchMock.mock.calls[0][1] as RequestInit;
   expect(new Headers(init.headers).get('Authorization')).toBeNull();

@@ -5,13 +5,13 @@ import io.saasforge.iam.core.directory.IamExternalIdentity;
 
 import java.util.Optional;
 
-/** Explicit GLOBAL IAM lookup. Reading an identity never grants tenant or App access. */
+/** Tenant-scoped IAM identity lookup. Reading an identity never grants App access. */
 public interface ExternalIdentityRepository {
-    io.saasforge.iam.core.directory.DirectoryResultPage<IamExternalIdentity> pageGlobalBySource(
-            DirectorySourceKey key, String keyword, long offset, int limit);
+    io.saasforge.iam.core.directory.DirectoryResultPage<IamExternalIdentity> pageBySource(
+            Long tenantId, DirectorySourceKey key, String keyword, long offset, int limit);
     void insert(IamExternalIdentity identity);
     boolean update(IamExternalIdentity identity, long expectedVersion);
-    Optional<IamExternalIdentity> findGlobalByKey(DirectorySourceKey key, String uuid);
-    Optional<IamExternalIdentity> findGlobalByIdForUpdate(Long identityId);
-    Optional<IamExternalIdentity> findGlobalById(Long identityId);
+    Optional<IamExternalIdentity> findByKey(Long tenantId, DirectorySourceKey key, String uuid);
+    Optional<IamExternalIdentity> findByIdForUpdate(Long tenantId, Long identityId);
+    Optional<IamExternalIdentity> findById(Long tenantId, Long identityId);
 }

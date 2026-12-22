@@ -74,14 +74,6 @@ class SecretBackedModuleDefaultsTest {
     }
 
     @Test
-    void aliyunWrappedSmsChannelIsDisabledByDefaultWithoutSecretToken() {
-        Properties properties = loadApplicationProperties();
-
-        assertThat(properties.getProperty("saasforge.notification.sms.aliyun-wrapper.enabled"))
-                .isEqualTo("${NOTIFICATION_SMS_ALIYUN_WRAPPER_ENABLED:false}");
-    }
-
-    @Test
     void apolloConfigIsDisabledByDefaultAndRequiresExplicitImport() {
         Properties properties = loadApplicationProperties();
 

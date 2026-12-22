@@ -15,7 +15,7 @@ public final class MybatisExternalLoginAttemptRepository implements ExternalLogi
         if (attempt.versionNo() != version + 1) { throw new IllegalArgumentException("External attempt CAS version must advance once"); }
         return mapper.updateVersion(entity(attempt), version) == 1;
     }
-    public Optional<ExternalLoginAttempt> lockGlobalByAttemptCode(String code) {
+    public Optional<ExternalLoginAttempt> lockByAttemptCode(String code) {
         return Optional.ofNullable(mapper.lockAttempt(code)).map(MybatisExternalLoginAttemptRepository::domain);
     }
     public Optional<ExternalLoginAttempt> lockExchangeScoped(Long app, String client, String digest) {
@@ -26,6 +26,7 @@ public final class MybatisExternalLoginAttemptRepository implements ExternalLogi
         var row = new ExternalLoginAttemptEntity();
         row.setId(attempt.id());
         row.setSourceAppId(attempt.sourceAppId());
+        row.setTenantId(attempt.tenantId());
         row.setClientCode(attempt.clientCode());
         row.setSourceCode(attempt.sourceKey().sourceCode());
         row.setEnterpriseNamespace(attempt.sourceKey().enterpriseNamespace());
@@ -48,7 +49,7 @@ public final class MybatisExternalLoginAttemptRepository implements ExternalLogi
         return row;
     }
     private static ExternalLoginAttempt domain(ExternalLoginAttemptEntity row) {
-        return new ExternalLoginAttempt(row.getId(), row.getSourceAppId(), row.getClientCode(),
+        return new ExternalLoginAttempt(row.getId(), row.getSourceAppId(), row.getTenantId(), row.getClientCode(),
                 new DirectorySourceKey(row.getSourceCode(), row.getEnterpriseNamespace()), row.getAttemptCode(), row.getChallengeDigest(),
                 ExternalLoginAttempt.Status.valueOf(row.getStatus()), row.getRequestReference(), row.getRequestedAt(), row.getExpiresAt(),
                 row.getExternalIdentityId(), row.getVerifiedUserId(), row.getVerifiedAuthenticationVersion(), row.getVerifiedAt(), row.getTokenExpiresAt(),

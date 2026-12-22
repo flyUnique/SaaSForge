@@ -382,7 +382,6 @@ Agent MCP Header 关联属于技术过程关联，复用凭据绑定的 SYS_USER
 
 2026-11-09 SMTP 托管凭据（AUDIT-ACTOR-001）。`notification_smtp_credential_binding` 是连接修订与凭据绑定的关联，真实维护主体与绑定动作发生时间沿 `credential_binding`。既有 `message_delivery` 追加技术目标与 DATA 准入事实，引用实际 Job/物理尝试或会话，发起人沿原请求保存。SYSTEM 用量记录保存真实执行 App、租户和 Job，主体 ID 为空。存量终态没有补造 DATA 事实。
 
-2026-11-09 阿里云包装短信（AUDIT-ACTOR-001）。`notification_wrapped_sms_credential_binding` 是精确路由策略与凭据绑定的关联，实际操作者和绑定动作时间记录于 `credential_binding`。投递的发包准入属于技术过程，保存实际 Job/物理尝试或真实会话。用量记录单独保存实际 App、租户及执行身份。历史投递保留原状态、正文及回执事实。
 
 
 2026-11-09 HTTP AI 与 OCR 托管凭据（AUDIT-ACTOR-001）。`http_provider_registration` 记录不可变配置修订和实际创建主体，后台管理为 SYS_USER，离线导入为 SYSTEM 空 ID 加实际维护执行引用。`http_provider_credential_binding` 沿用凭据绑定的动作主体。`http_provider_dispatch` 为技术过程，记录实际来源 App、租户、调用尝试、Job、绑定和已确认返回时间。未取得确定结果的发包准入保留原身份，历史调用不补造发包事实。

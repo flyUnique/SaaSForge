@@ -7,8 +7,8 @@ import org.apache.ibatis.annotations.Update;
 
 @Mapper
 public interface IamExternalIdentityMapper extends BaseMapper<IamExternalIdentityEntity> {
-    @org.apache.ibatis.annotations.Select("SELECT * FROM sys_user_external_identity WHERE id=#{id} FOR UPDATE")
-    IamExternalIdentityEntity lockGlobalById(@Param("id") Long id);
+    @org.apache.ibatis.annotations.Select("SELECT * FROM sys_user_external_identity WHERE tenant_id=#{tenantId} AND id=#{id} FOR UPDATE")
+    IamExternalIdentityEntity lockByTenantAndId(@Param("tenantId") Long tenantId, @Param("id") Long id);
 
     @Update("""
             update sys_user_external_identity set user_id=#{row.userId},ding_user_id=#{row.dingUserId},
@@ -20,7 +20,7 @@ public interface IamExternalIdentityMapper extends BaseMapper<IamExternalIdentit
                 updated_by_type=#{row.updatedByType},updated_by_id=#{row.updatedById},
                 updated_execution_reference=#{row.updatedExecutionReference},updated_at=#{row.updatedAt},
                 version_no=#{row.versionNo}, authentication_version=#{row.authenticationVersion}
-            where id=#{row.id} and source_code=#{row.sourceCode} and enterprise_namespace=#{row.enterpriseNamespace}
+            where id=#{row.id} and tenant_id=#{row.tenantId} and source_code=#{row.sourceCode} and enterprise_namespace=#{row.enterpriseNamespace}
                 and external_user_uuid=#{row.externalUserUuid} and version_no=#{expectedVersion}
             """)
     int updateIdentity(@Param("row") IamExternalIdentityEntity row, @Param("expectedVersion") long expectedVersion);

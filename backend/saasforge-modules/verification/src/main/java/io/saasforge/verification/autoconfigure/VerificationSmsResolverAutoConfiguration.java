@@ -14,10 +14,7 @@ import org.springframework.context.annotation.Bean;
 
 @AutoConfiguration(
         after = VerificationPersistenceAutoConfiguration.class,
-        beforeName = {
-                "io.saasforge.notification.autoconfigure.NotificationAliyunWrappedSmsAutoConfiguration",
-                "io.saasforge.notification.autoconfigure.NotificationRuntimeAutoConfiguration"
-        }
+        beforeName = "io.saasforge.notification.autoconfigure.NotificationRuntimeAutoConfiguration"
 )
 public class VerificationSmsResolverAutoConfiguration {
 

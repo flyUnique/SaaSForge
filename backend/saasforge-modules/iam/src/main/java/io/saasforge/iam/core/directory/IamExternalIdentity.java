@@ -5,7 +5,7 @@ import io.saasforge.metadata.installation.MetadataMaintenanceActor;
 import java.time.Instant;
 import java.util.Objects;
 
-public record IamExternalIdentity(Long identityId, DirectorySourceKey sourceKey, String externalUuid,
+public record IamExternalIdentity(Long identityId, Long tenantId, DirectorySourceKey sourceKey, String externalUuid,
         Long userId, String dingUserId, String unionId, String reportedUpdateTime, Status status, Mode mode,
         Long lastSyncRunId, MetadataMaintenanceActor boundBy, Instant boundAt, Long unboundBy, Instant unboundAt,
         MetadataMaintenanceActor createdBy, MetadataMaintenanceActor updatedBy,
@@ -21,8 +21,9 @@ public record IamExternalIdentity(Long identityId, DirectorySourceKey sourceKey,
         Objects.requireNonNull(updatedBy, "updatedBy");
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(updatedAt, "updatedAt");
-        if (identityId == null || identityId <= 0 || externalUuid == null || externalUuid.length() > 80
-                || !externalUuid.matches("0|-?[1-9][0-9]*") || authenticationVersion < 0 || versionNo < 0 || updatedAt.isBefore(createdAt)
+        if (identityId == null || identityId <= 0 || tenantId == null || tenantId <= 0
+                || !ExternalIdentityCoordinates.validExternalUuid(externalUuid)
+                || authenticationVersion < 0 || versionNo < 0 || updatedAt.isBefore(createdAt)
                 || userId != null && (userId <= 0 || boundBy == null || boundAt == null)
                 || lastSyncRunId != null && lastSyncRunId <= 0
                 || (unboundBy == null) != (unboundAt == null) || unboundBy != null && unboundBy <= 0) {
@@ -30,9 +31,9 @@ public record IamExternalIdentity(Long identityId, DirectorySourceKey sourceKey,
         }
     }
 
-    public static IamExternalIdentity observed(Long id, DirectorySourceKey key, DirectoryUserSnapshot snapshot,
+    public static IamExternalIdentity observed(Long id, Long tenantId, DirectorySourceKey key, DirectoryUserSnapshot snapshot,
             Long userId, Long runId, MetadataMaintenanceActor actor, Instant now) {
-        return new IamExternalIdentity(id, key, snapshot.uuid(), userId, snapshot.dingUserId(), snapshot.unionId(),
+        return new IamExternalIdentity(id, tenantId, key, snapshot.uuid(), userId, snapshot.dingUserId(), snapshot.unionId(),
                 snapshot.reportedUpdateTime(), snapshot.departed() ? Status.INACTIVE : Status.ACTIVE,
                 userId == null ? Mode.AUTHENTICATION_ONLY : Mode.DIRECTORY_MANAGED, runId,
                 userId == null ? null : actor, userId == null ? null : now, null, null,
@@ -50,7 +51,7 @@ public record IamExternalIdentity(Long identityId, DirectorySourceKey sourceKey,
                 && Objects.equals(lastSyncRunId, runId)) {
             return this;
         }
-        return new IamExternalIdentity(identityId, sourceKey, externalUuid, userId, snapshot.dingUserId(),
+        return new IamExternalIdentity(identityId, tenantId, sourceKey, externalUuid, userId, snapshot.dingUserId(),
                 snapshot.unionId(), snapshot.reportedUpdateTime(), nextStatus, mode, runId, boundBy, boundAt,
                 unboundBy, unboundAt, createdBy, actor, createdAt, now, Math.incrementExact(versionNo),
                 status == nextStatus ? authenticationVersion : Math.incrementExact(authenticationVersion));
@@ -60,7 +61,7 @@ public record IamExternalIdentity(Long identityId, DirectorySourceKey sourceKey,
         if (userId != null || status != Status.ACTIVE) {
             throw new IllegalArgumentException("Identity must be active and unbound");
         }
-        return new IamExternalIdentity(identityId, sourceKey, externalUuid, localUserId, dingUserId, unionId,
+        return new IamExternalIdentity(identityId, tenantId, sourceKey, externalUuid, localUserId, dingUserId, unionId,
                 reportedUpdateTime, status, Mode.AUTHENTICATION_ONLY, lastSyncRunId, actor, now,
                 unboundBy, unboundAt, createdBy, actor, createdAt, now, Math.incrementExact(versionNo), Math.incrementExact(authenticationVersion));
     }
@@ -69,7 +70,7 @@ public record IamExternalIdentity(Long identityId, DirectorySourceKey sourceKey,
         if (userId == null) {
             return this;
         }
-        return new IamExternalIdentity(identityId, sourceKey, externalUuid, null, dingUserId, unionId,
+        return new IamExternalIdentity(identityId, tenantId, sourceKey, externalUuid, null, dingUserId, unionId,
                 reportedUpdateTime, status, mode, lastSyncRunId, boundBy, boundAt, operatorId, now,
                 createdBy, actor, createdAt, now, Math.incrementExact(versionNo), Math.incrementExact(authenticationVersion));
     }

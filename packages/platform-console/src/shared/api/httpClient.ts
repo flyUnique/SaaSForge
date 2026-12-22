@@ -14,7 +14,7 @@ import type { AuthRefreshPayload } from './authTypes';
 import { parseIssuedSession } from './authContract';
 import { parseJsonSource, type JsonSourceNode } from '../utils/jsonSource';
 
-const publicAuthPaths = new Set(['/auth/login', '/auth/tenant-selection', '/auth/refresh', '/auth/logout', '/auth/bootstrap', '/auth/dingtalk/start', '/auth/dingtalk/exchange']);
+const publicAuthPaths = new Set(['/auth/login', '/auth/tenant-selection', '/auth/refresh', '/auth/logout', '/auth/bootstrap']);
 const publicAuthPathPrefixes = ['/public/share-links/', '/report-shares/'];
 const authRefreshPath = '/auth/refresh';
 const TOKEN_REFRESH_WINDOW_MS = 5 * 60 * 1000;
@@ -616,7 +616,9 @@ function isWebResponse<TResponse>(payload: WebResponse<TResponse> | TResponse): 
 }
 
 function shouldSendAuthentication(path: string) {
-  return !publicAuthPaths.has(path.split('?')[0]) && !publicAuthPathPrefixes.some((prefix) => path.startsWith(prefix));
+  const normalized = path.split('?')[0];
+  const externalLogin = /^\/auth\/external\/[a-z0-9][a-z0-9_-]{0,63}\/(start|exchange)$/.test(normalized);
+  return !publicAuthPaths.has(normalized) && !externalLogin && !publicAuthPathPrefixes.some((prefix) => normalized.startsWith(prefix));
 }
 
 function shouldClearSessionAfterRefreshFailure(error: unknown, startedSession: StoredAuthSession) {

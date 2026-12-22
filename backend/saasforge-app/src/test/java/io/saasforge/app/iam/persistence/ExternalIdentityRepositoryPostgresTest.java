@@ -35,7 +35,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ExternalIdentityRepositoryPostgresTest {
     @Test
-    void persistsGlobalUsersOnlyAndPreservesInactiveBindingFacts() throws Exception {
+    void persistsTenantScopedUsersAndPreservesInactiveBindingFacts() throws Exception {
         try (var database = new PostgreSQLContainer("postgres:16-alpine")) {
             database.start();
             var source = new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword());
@@ -79,7 +79,7 @@ class ExternalIdentityRepositoryPostgresTest {
                 var snapshot = new DirectoryUserSnapshot("-101", "ding-a", "union-a", "Employee", null, null, null, false);
                 var collision = new DirectoryUserSnapshot("-102", "ding-b", "union-b", "Candidate", null, null, null, false);
                 identities.insert(io.saasforge.iam.core.directory.IamExternalIdentity.observed(
-                        1002L, key, collision, null, 101L, execution.actor(), now));
+                        1002L, 1L, key, collision, null, 101L, execution.actor(), now));
                 assertThatThrownBy(() -> service.importUser(key, snapshot, execution)).isInstanceOf(RuntimeException.class);
                 assertThat(users.findById(1001L)).isEmpty();
                 assertThat(jdbc.queryForObject("select count(*) from sys_user", Integer.class)).isEqualTo(1);
@@ -87,7 +87,11 @@ class ExternalIdentityRepositoryPostgresTest {
                 ids.set(1000);
                 var first = service.importUser(key, snapshot, execution);
                 assertThat(first.identity().userId()).isPositive();
-                assertThat(identities.findGlobalByKey(key, "-101")).contains(first.identity());
+                assertThat(identities.findByKey(1L, key, "-101")).contains(first.identity());
+                identities.insert(io.saasforge.iam.core.directory.IamExternalIdentity.observed(
+                        1003L, 2L, key, snapshot, null, 101L, execution.actor(), now));
+                assertThat(identities.findByKey(2L, key, "-101"))
+                        .hasValueSatisfying(identity -> assertThat(identity.tenantId()).isEqualTo(2L));
                 assertThat(users.findById(first.identity().userId()).orElseThrow().passwordHash()).isNull();
                 assertThat(jdbc.queryForObject("select count(*) from sys_user_tenant", Integer.class)).isEqualTo(1);
                 assertThat(jdbc.queryForObject("select count(*) from sys_user_role", Integer.class)).isEqualTo(1);
@@ -97,7 +101,7 @@ class ExternalIdentityRepositoryPostgresTest {
                 failEvents.set(true);
                 assertThatThrownBy(() -> service.importUser(key, departed, execution)).isInstanceOf(IllegalStateException.class);
                 assertThat(users.findById(first.identity().userId()).orElseThrow().status()).isEqualTo(IamUserStatus.ACTIVE);
-                assertThat(identities.findGlobalById(first.identity().identityId()).orElseThrow().versionNo()).isZero();
+                assertThat(identities.findById(1L, first.identity().identityId()).orElseThrow().versionNo()).isZero();
                 failEvents.set(false);
                 var stopped = service.importUser(key, departed, execution);
                 assertThat(stopped.outcome().name()).isEqualTo("DEPARTED");

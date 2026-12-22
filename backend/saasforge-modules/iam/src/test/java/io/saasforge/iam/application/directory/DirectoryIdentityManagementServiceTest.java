@@ -58,10 +58,10 @@ class DirectoryIdentityManagementServiceTest {
     void bindsForAuthenticationOnlyAndPreservesUnbindingActorAndEvent() {
         var actor = MetadataMaintenanceActor.system("test:directory-observation");
         var snapshot = new DirectoryUserSnapshot("-101", "ding-a", "union-a", "Source name", null, null, null, false);
-        var candidate = IamExternalIdentity.observed(31L, KEY, snapshot, null, null, actor, NOW);
+        var candidate = IamExternalIdentity.observed(31L, 1L, KEY, snapshot, null, null, actor, NOW);
         var current = new AtomicReference<>(candidate);
-        when(identities.findGlobalByKey(KEY, "-101")).thenAnswer(invocation -> Optional.of(current.get()));
-        when(identities.findGlobalById(31L)).thenAnswer(invocation -> Optional.of(current.get()));
+        when(identities.findByKey(1L, KEY, "-101")).thenAnswer(invocation -> Optional.of(current.get()));
+        when(identities.findById(1L, 31L)).thenAnswer(invocation -> Optional.of(current.get()));
         when(identities.update(any(), anyLong())).thenAnswer(invocation -> {
             current.set(invocation.getArgument(0)); return true;
         });

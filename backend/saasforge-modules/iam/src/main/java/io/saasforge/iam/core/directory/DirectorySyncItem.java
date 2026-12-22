@@ -8,7 +8,7 @@ public record DirectorySyncItem(Long itemId, Long runId, Long sourceAppId, Long 
         Objects.requireNonNull(sourceKey); Objects.requireNonNull(outcome); Objects.requireNonNull(occurredAt);
         if (itemId == null || itemId <= 0 || runId == null || runId <= 0 || sourceAppId == null || sourceAppId <= 0
                 || tenantId == null || tenantId <= 0 || attempt <= 0 || pageNo <= 0 || itemPosition <= 0
-                || externalUuid == null || !externalUuid.matches("0|-?[1-9][0-9]*") || externalUuid.length() > 80
+                || !ExternalIdentityCoordinates.validExternalUuid(externalUuid)
                 || executionReference == null || executionReference.isBlank()) { throw new IllegalArgumentException("Invalid directory item"); }
     }
 }

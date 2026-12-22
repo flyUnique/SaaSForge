@@ -9,6 +9,7 @@ public final class IamExternalIdentityConverter {
     public IamExternalIdentityEntity toEntity(IamExternalIdentity identity) {
         var entity = new IamExternalIdentityEntity();
         entity.setId(identity.identityId());
+        entity.setTenantId(identity.tenantId());
         entity.setAuthenticationVersion(identity.authenticationVersion());
         entity.setUserId(identity.userId());
         entity.setSourceCode(identity.sourceKey().sourceCode());
@@ -42,7 +43,7 @@ public final class IamExternalIdentityConverter {
     }
 
     public IamExternalIdentity toDomain(IamExternalIdentityEntity entity) {
-        return new IamExternalIdentity(entity.getId(),
+        return new IamExternalIdentity(entity.getId(), entity.getTenantId(),
                 new DirectorySourceKey(entity.getSourceCode(), entity.getEnterpriseNamespace()),
                 entity.getExternalUserUuid(), entity.getUserId(), entity.getDingUserId(), entity.getUnionId(),
                 entity.getReportedUpdateTime(), IamExternalIdentity.Status.valueOf(entity.getStatus()),

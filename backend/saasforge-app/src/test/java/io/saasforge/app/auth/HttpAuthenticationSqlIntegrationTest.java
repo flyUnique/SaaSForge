@@ -681,7 +681,7 @@ class HttpAuthenticationSqlIntegrationTest {
         assertThat(created.statusCode()).isEqualTo(200);
         long userId = Long.parseLong(json.readTree(created.body()).path("data").path("userId").asText());
         var actor = io.saasforge.metadata.installation.MetadataMaintenanceActor.system("test:http-external-authority");
-        var observed = io.saasforge.iam.core.directory.IamExternalIdentity.observed(750001L, EXTERNAL_SOURCE,
+        var observed = io.saasforge.iam.core.directory.IamExternalIdentity.observed(750001L, 1L, EXTERNAL_SOURCE,
                 new io.saasforge.iam.core.directory.DirectoryUserSnapshot("-750001", "sql-ding-id", null,
                         "SQL employee", null, null, null, false), null, null, actor, clock.instant());
         externalIdentities.insert(observed);
@@ -826,9 +826,9 @@ class HttpAuthenticationSqlIntegrationTest {
         }
         @Bean io.saasforge.app.auth.dingtalk.DingtalkSsoPolicyRegistry probeSsoPolicies() {
             return new io.saasforge.app.auth.dingtalk.DingtalkSsoPolicyRegistry(List.of(
-                    new io.saasforge.app.auth.dingtalk.DingtalkSsoPolicy(1L, "platform-admin-web", EXTERNAL_SOURCE,
+                    new io.saasforge.app.auth.dingtalk.DingtalkSsoPolicy(1L, 1L, "admin", "admin-dingtalk", "platform-admin-web", EXTERNAL_SOURCE,
                             URI.create("https://sso.example.test/login-ding.html#/login"), URI.create("https://api.example.test/"),
-                            URI.create("https://web.example.test/login/dingtalk/callback"), "sql-probe", "synthetic-app")));
+                            URI.create("https://web.example.test/login/external/dingtalk/callback"), "sql-probe", "synthetic-app")));
         }
         @Bean SqlProbe sqlProbe() { return new SqlProbe(); }
         @Bean GrantProbeController grantProbeController() { return new GrantProbeController(); }

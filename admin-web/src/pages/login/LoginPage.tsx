@@ -23,7 +23,7 @@ export function LoginPage() {
   const returnPath = readReturnPath(useLocation().state);
   const {
     pending, errorMessage, scanError, tenantSelection, selectedTenantId, selectionExpired,
-    signIn, signInWithDingtalk, chooseTenant, enterTenant, returnToLogin
+    signIn, signInWithExternal, chooseTenant, enterTenant, returnToLogin
   } = useLoginActions(returnPath);
   const submitting = Boolean(pending);
 
@@ -84,9 +84,9 @@ export function LoginPage() {
           </Form>
           <ExternalLoginOptions
             disabled={Boolean(tenantSelection) || pending === 'password'}
-            starting={pending === 'dingtalk'}
+            starting={pending === 'external'}
             error={scanError}
-            onScan={signInWithDingtalk}
+            onScan={signInWithExternal}
             onReturn={() => account.current?.focus()}
           />
           <Typography.Paragraph type="secondary" className="login-page__note">仅进入当前账号已授权的工作空间</Typography.Paragraph>

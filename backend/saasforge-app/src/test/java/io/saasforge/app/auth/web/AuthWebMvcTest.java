@@ -6,6 +6,8 @@ import io.saasforge.app.auth.otp.OtpLoginVerificationResult;
 import io.saasforge.app.auth.client.AppClientContext;
 import io.saasforge.app.auth.client.AppClientResolutionException;
 import io.saasforge.app.auth.client.AppClientResolver;
+import io.saasforge.app.auth.external.ExternalLoginProvider;
+import io.saasforge.app.auth.external.ExternalLoginProviderRegistry;
 import io.saasforge.app.auth.token.IssuedAuthToken;
 import io.saasforge.app.auth.token.TenantSelectionClaims;
 import io.saasforge.app.auth.token.TenantSelectionTokenService;
@@ -113,7 +115,7 @@ class AuthWebMvcTest extends AbstractWebMvcSliceTest {
     private OtpLoginApplicationService otpLoginApplicationService;
 
     @MockitoBean
-    private io.saasforge.app.auth.dingtalk.DingtalkSsoPolicyRegistry dingtalkPolicies;
+    private ExternalLoginProviderRegistry externalLoginProviders;
 
     @MockitoBean
     private AppClientResolver appClientResolver;
@@ -164,12 +166,15 @@ class AuthWebMvcTest extends AbstractWebMvcSliceTest {
     void bootstrapAdvertisesOnlyPublicConfiguredProviderFields() throws Exception {
         var client = new AppClientContext(new AppContext(2L, "app-b", "Secondary App", 0L), "app-b-web", RefreshClientType.BUSINESS_WEB);
         when(appClientResolver.resolve(eq("app-b-web"), nullable(RefreshClientType.class), any())).thenReturn(client);
-        when(dingtalkPolicies.find(client)).thenReturn(java.util.Optional.of(org.mockito.Mockito.mock(io.saasforge.app.auth.dingtalk.DingtalkSsoPolicy.class)));
+        var provider = org.mockito.Mockito.mock(ExternalLoginProvider.class);
+        when(provider.code()).thenReturn("test-sso");
+        when(provider.displayName()).thenReturn("通用单点登录");
+        when(externalLoginProviders.available(client)).thenReturn(List.of(provider));
         mockMvc.perform(get("/api/v1/auth/bootstrap").param("clientCode", "app-b-web"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.externalLoginProviders[0].code").value("dingtalk"))
-                .andExpect(jsonPath("$.data.externalLoginProviders[0].displayName").value("钉钉登录"))
-                .andExpect(jsonPath("$.data.externalLoginProviders[0].scanUri").doesNotExist())
+                .andExpect(jsonPath("$.data.externalLoginProviders[0].code").value("test-sso"))
+                .andExpect(jsonPath("$.data.externalLoginProviders[0].displayName").value("通用单点登录"))
+                .andExpect(jsonPath("$.data.externalLoginProviders[0].authorizationUri").doesNotExist())
                 .andExpect(jsonPath("$.data.externalLoginProviders[0].hmacKeyBase64").doesNotExist());
     }
 

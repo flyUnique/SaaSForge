@@ -120,7 +120,7 @@ class DirectorySyncFlowPostgresTest {
             assertThat(persisted.scanComplete()).isFalse();
             assertThat(persisted.counts().processed()).isEqualTo(2);
             assertThat(persisted.lastErrorCode()).isEqualTo("DIRECTORY_INCOMPLETE_SCAN");
-            assertThat(identities.findGlobalByKey(key, "-103").orElseThrow().status().name()).isEqualTo("ACTIVE");
+            assertThat(identities.findByKey(1L, key, "-103").orElseThrow().status().name()).isEqualTo("ACTIVE");
             mode.set(0);
             var retry = sync.execute(execution(persisted, firstContext, 2, persisted.fenceNo()));
             assertThat(retry.status()).isEqualTo(DirectorySyncRunStatus.COMPLETED);
@@ -133,7 +133,7 @@ class DirectorySyncFlowPostgresTest {
             assertThat(issues.status()).isEqualTo(DirectorySyncRunStatus.COMPLETED_WITH_ISSUES);
             assertThat(issues.counts().failed()).isEqualTo(1);
             assertThat(issues.counts().processed()).isEqualTo(3);
-            assertThat(users.findById(identities.findGlobalByKey(key, "-101").orElseThrow().userId()).orElseThrow().status()).isEqualTo(IamUserStatus.ACTIVE);
+            assertThat(users.findById(identities.findByKey(1L, key, "-101").orElseThrow().userId()).orElseThrow().status()).isEqualTo(IamUserStatus.ACTIVE);
             failEvents.set(false); mode.set(0);
 
             mode.set(3);

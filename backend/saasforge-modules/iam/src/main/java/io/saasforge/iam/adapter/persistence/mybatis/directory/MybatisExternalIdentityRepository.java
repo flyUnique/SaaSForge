@@ -16,10 +16,11 @@ public final class MybatisExternalIdentityRepository implements ExternalIdentity
         this.mapper = Objects.requireNonNull(mapper, "mapper");
     }
 
-    public io.saasforge.iam.core.directory.DirectoryResultPage<IamExternalIdentity> pageGlobalBySource(
-            DirectorySourceKey key, String keyword, long offset, int limit) {
+    public io.saasforge.iam.core.directory.DirectoryResultPage<IamExternalIdentity> pageBySource(
+            Long tenantId, DirectorySourceKey key, String keyword, long offset, int limit) {
+        requireTenant(tenantId);
         if (offset < 0 || limit < 1 || limit > 100 || keyword != null && keyword.length() > 100) { throw new IllegalArgumentException("Identity page bounds"); }
-        var query = new QueryWrapper<IamExternalIdentityEntity>().eq("source_code", key.sourceCode())
+        var query = new QueryWrapper<IamExternalIdentityEntity>().eq("tenant_id", tenantId).eq("source_code", key.sourceCode())
                 .eq("enterprise_namespace", key.enterpriseNamespace());
         if (keyword != null && !keyword.isBlank()) { query.like("external_user_uuid", keyword.trim()); }
         long total = mapper.selectCount(query);
@@ -41,17 +42,27 @@ public final class MybatisExternalIdentityRepository implements ExternalIdentity
         return mapper.updateIdentity(converter.toEntity(identity), expectedVersion) == 1;
     }
 
-    public Optional<IamExternalIdentity> findGlobalByKey(DirectorySourceKey key, String uuid) {
+    public Optional<IamExternalIdentity> findByKey(Long tenantId, DirectorySourceKey key, String uuid) {
+        requireTenant(tenantId);
         return Optional.ofNullable(mapper.selectOne(new QueryWrapper<IamExternalIdentityEntity>()
-                .eq("source_code", key.sourceCode()).eq("enterprise_namespace", key.enterpriseNamespace())
+                .eq("tenant_id", tenantId).eq("source_code", key.sourceCode()).eq("enterprise_namespace", key.enterpriseNamespace())
                 .eq("external_user_uuid", uuid))).map(converter::toDomain);
     }
 
-    public Optional<IamExternalIdentity> findGlobalByIdForUpdate(Long identityId) {
-        return Optional.ofNullable(mapper.lockGlobalById(identityId)).map(converter::toDomain);
+    public Optional<IamExternalIdentity> findByIdForUpdate(Long tenantId, Long identityId) {
+        requireTenant(tenantId);
+        return Optional.ofNullable(mapper.lockByTenantAndId(tenantId, identityId)).map(converter::toDomain);
     }
 
-    public Optional<IamExternalIdentity> findGlobalById(Long identityId) {
-        return Optional.ofNullable(mapper.selectById(identityId)).map(converter::toDomain);
+    public Optional<IamExternalIdentity> findById(Long tenantId, Long identityId) {
+        requireTenant(tenantId);
+        return Optional.ofNullable(mapper.selectOne(new QueryWrapper<IamExternalIdentityEntity>()
+                .eq("tenant_id", tenantId).eq("id", identityId))).map(converter::toDomain);
+    }
+
+    private static void requireTenant(Long tenantId) {
+        if (tenantId == null || tenantId <= 0) {
+            throw new IllegalArgumentException("Explicit identity tenant is required");
+        }
     }
 }

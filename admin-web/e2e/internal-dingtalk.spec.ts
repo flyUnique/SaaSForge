@@ -54,7 +54,7 @@ for (const width of [320, 1440]) {
         } } });
       }
       if (request.method() === 'POST') submissions.push(path);
-      if (path === '/api/v1/auth/dingtalk/start') await waiting;
+      if (path === '/api/v1/auth/external/dingtalk/start') await waiting;
       return route.fulfill({ status: 503, json: { success: false } });
     });
 
@@ -76,14 +76,14 @@ for (const width of [320, 1440]) {
       await expect(submit).toBeDisabled();
       await expect(submit).not.toHaveAttribute('aria-busy', 'true');
       await page.keyboard.press('Enter');
-      await expect.poll(() => submissions).toEqual(['/api/v1/auth/dingtalk/start']);
+      await expect.poll(() => submissions).toEqual(['/api/v1/auth/external/dingtalk/start']);
     } finally {
       release();
     }
     await expect(page.getByText('扫码入口暂不可用，请重新发起登录')).toBeVisible();
     await expect(scan).toBeFocused();
     await expect(submit).toBeEnabled();
-    expect(submissions).toEqual(['/api/v1/auth/dingtalk/start']);
+    expect(submissions).toEqual(['/api/v1/auth/external/dingtalk/start']);
   });
 }
 
@@ -94,8 +94,8 @@ test('controlled scan completes once, clears the code and preserves the existing
     const path = new URL(route.request().url()).pathname;
     let data: unknown;
     if (path === '/api/v1/auth/bootstrap') data = { externalLoginProviders: [{ code: 'dingtalk', displayName: '钉钉登录' }] };
-    else if (path === '/api/v1/auth/dingtalk/start') { challenge = route.request().postDataJSON().challengeDigest; data = { scanUri: 'https://sso.example.test/scan', expiresAt: '2099-01-01' }; }
-    else if (path === '/api/v1/auth/dingtalk/exchange') {
+    else if (path === '/api/v1/auth/external/dingtalk/start') { challenge = route.request().postDataJSON().challengeDigest; data = { authorizationUri: 'https://sso.example.test/scan', expiresAt: '2099-01-01' }; }
+    else if (path === '/api/v1/auth/external/dingtalk/exchange') {
       exchanges++; const body = route.request().postDataJSON();
       expect(body.code).toBe(code); expect(createHash('sha256').update(body.verifier).digest('hex')).toBe(challenge);
       expect(route.request().headers().authorization).toBeUndefined();
@@ -106,7 +106,7 @@ test('controlled scan completes once, clears the code and preserves the existing
     else data = [];
     await route.fulfill({ json: { success: true, data } });
   });
-  const callback = new URL('/login/dingtalk/callback', baseURL);
+  const callback = new URL('/login/external/dingtalk/callback', baseURL);
   callback.searchParams.set('code', code);
   await page.route('https://sso.example.test/scan', route => route.fulfill({
     contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(callback.href)})</script>`
@@ -115,9 +115,9 @@ test('controlled scan completes once, clears the code and preserves the existing
   await expect(page).toHaveURL(/\/platform\/user-sync$/);
   await expect(page.getByText('尚未配置可用的内部员工来源')).toBeVisible();
   expect(exchanges).toBe(1);
-  const storage = await page.evaluate(() => ({ attempt: sessionStorage.getItem('saasforge.dingtalk.login-attempt'), session: localStorage.getItem('saasforge.admin.authSession') }));
+  const storage = await page.evaluate(() => ({ attempt: sessionStorage.getItem('saasforge.external.login-attempt'), session: localStorage.getItem('saasforge.admin.authSession') }));
   expect(storage.attempt).toBeNull(); expect(storage.session).toContain('controlled-local-token'); expect(JSON.stringify(storage)).not.toContain('access_token');
-  await page.goto(`/login/dingtalk/callback?code=${code}`);
+  await page.goto(`/login/external/dingtalk/callback?code=${code}`);
   await expect(page.getByRole('alert')).toContainText('缺少当前标签页');
   expect(exchanges).toBe(1); expect(new URL(page.url()).search).toBe('');
 });

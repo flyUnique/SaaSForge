@@ -40,7 +40,7 @@ class OwnedNotificationProviderBindingTest {
         when(channel.providerCode()).thenReturn("controlled-dingtalk-runtime");
         var authorization = mock(MetadataOwnerAuthorizationPort.class);
         var catalog = new ConfiguredNotificationProviderBindingCatalog(repository, credentials, List.of(channel), List.of(),
-                null, null, null, authorization);
+                null, null, authorization);
         var original = new SecurityContext(new TenantContext(11L,"operation","INTERNAL","Operation",1),
                 new AppContext(21L,"saasforge","SaaSForge",1),new SecurityActor(PrincipalType.SYS_USER,31L,"Operator","INTERNAL"),
                 Set.of(),Set.of("notification:message:read"),List.of(),"owner-test");

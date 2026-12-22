@@ -48,6 +48,23 @@ public class SysUserLoginIssuanceService {
                 client.clientCode(), Set.copyOf(tenants.stream().map(TenantContext::tenantId).toList()), origin, credentialExpiresAt));
         return AdminLoginOutcome.selectionRequired(selection, tenants);
     }
+
+    @Transactional
+    public AdminLoginOutcome completeForTenant(Long userId, AppClientContext client, Long tenantId,
+            SessionAuthenticationOrigin origin, Instant credentialExpiresAt) {
+        requireCredential(origin, credentialExpiresAt);
+        if (tenantId == null || tenantId <= 0) {
+            throw new ApplicationException(ErrorType.FORBIDDEN, "AUTH_TENANT_REQUIRED", "外部登录未绑定租户");
+        }
+        var tenants = authentication.availableTenants(userId, client.appContext().appId());
+        var tenant = tenants.stream().filter(candidate -> tenantId.equals(candidate.tenantId())).findFirst()
+                .orElseThrow(() -> new ApplicationException(ErrorType.FORBIDDEN, "AUTH_TENANT_DENIED", "账号未获得该租户授权"));
+        sessions.requireAuthorityForCreation(new RefreshSessionPrincipal(tenant.tenantId(), client.appContext().appId(),
+                PrincipalType.SYS_USER, userId, client.clientCode(), origin), client.appContext());
+        requireCredential(origin, credentialExpiresAt);
+        return issue(authentication.createSecurityContext(userId, tenant.tenantId(), client.appContext()), client,
+                origin, credentialExpiresAt);
+    }
     @Transactional
     public AdminLoginOutcome select(TenantSelectionClaims claims, AppClientContext client, Long tenantId) {
         if (!claims.appId().equals(client.appContext().appId()) || !claims.appCode().equals(client.appContext().appCode())

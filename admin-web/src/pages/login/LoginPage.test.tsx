@@ -6,10 +6,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../shared/api/httpClient';
 import { resolvePostLoginPath } from '../../features/auth/tenantSwitchLanding';
-import { beginDingtalkLogin } from '../../features/auth/dingtalk/dingtalkLoginAttempt';
+import { beginExternalLogin } from '../../features/auth/externalLoginAttempt';
 import { LoginPage } from './LoginPage';
 import { fetchLoginProviders } from '../../shared/api/authApi';
-vi.mock('../../features/auth/dingtalk/dingtalkLoginAttempt', () => ({ beginDingtalkLogin: vi.fn() }));
+vi.mock('../../features/auth/externalLoginAttempt', () => ({ beginExternalLogin: vi.fn() }));
 vi.mock('../../shared/api/authApi', () => ({ fetchLoginProviders: vi.fn().mockResolvedValue([]) }));
 
 const authMock = vi.hoisted(() => ({
@@ -35,7 +35,7 @@ describe('LoginPage', () => {
     cleanup();
     vi.clearAllMocks();
     vi.mocked(fetchLoginProviders).mockReset().mockResolvedValue([]);
-    vi.mocked(beginDingtalkLogin).mockReset();
+    vi.mocked(beginExternalLogin).mockReset();
     authMock.tenantSelection = null;
   });
 
@@ -54,7 +54,7 @@ describe('LoginPage', () => {
     expect(screen.getByLabelText('账号')).toHaveValue('demo');
     expect(screen.getByLabelText('密码')).toHaveValue('test-input');
     expect(fetchLoginProviders).toHaveBeenCalledTimes(2);
-    expect(beginDingtalkLogin).not.toHaveBeenCalled();
+    expect(beginExternalLogin).not.toHaveBeenCalled();
     expect(authMock.login).not.toHaveBeenCalled();
   });
 
@@ -95,7 +95,7 @@ describe('LoginPage', () => {
   it('marks only the scan button busy and refuses competing credential submissions', async () => {
     let fail!: (e: Error) => void;
     vi.mocked(fetchLoginProviders).mockResolvedValueOnce([{ code: 'dingtalk', displayName: '钉钉登录' }]);
-    vi.mocked(beginDingtalkLogin).mockImplementationOnce(() => new Promise<string>((_, reject) => { fail = reject; }));
+    vi.mocked(beginExternalLogin).mockImplementationOnce(() => new Promise<string>((_, reject) => { fail = reject; }));
     render(<MemoryRouter><LoginPage /></MemoryRouter>);
     fireEvent.change(screen.getByLabelText('账号'), { target: { value: 'demo' } });
     fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'test-input' } });
@@ -104,17 +104,17 @@ describe('LoginPage', () => {
     await userEvent.click(scan);
     fireEvent.click(scan);
     fireEvent.submit(screen.getByLabelText('账号').closest('form')!);
-    await waitFor(() => expect(beginDingtalkLogin).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(beginExternalLogin).toHaveBeenCalledTimes(1));
     expect(scan).toHaveAttribute('aria-busy', 'true');
     expect(scan).toHaveAccessibleName('钉钉登录');
     expect(submit).toBeDisabled();
     expect(submit).not.toHaveAttribute('aria-busy', 'true');
     fail(new Error('provider unavailable'));
-    expect(await screen.findByText('扫码入口暂不可用，请重新发起登录')).toBeInTheDocument();
+    expect(await screen.findByText('外部登录入口暂不可用，请重新发起登录')).toBeInTheDocument();
     expect(submit).toBeEnabled();
     expect(scan).toBeEnabled();
     expect(scan).toHaveFocus();
-    expect(scan).toHaveAccessibleDescription('扫码入口暂不可用，请重新发起登录');
+    expect(scan).toHaveAccessibleDescription('外部登录入口暂不可用，请重新发起登录');
     expect(authMock.login).not.toHaveBeenCalled();
   });
 
@@ -382,7 +382,7 @@ describe('LoginPage', () => {
     '//other.example/platform/async-jobs',
     '/\\other.example/platform/async-jobs',
     '/platform/../../login',
-    '/login/dingtalk/callback',
+    '/login/external/dingtalk/callback',
     '/platform/unknown',
     '/PLATFORM/REPORTS/sales/viewer/?run=1',
     '/platform/tenants',

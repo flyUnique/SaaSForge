@@ -88,7 +88,17 @@ saasforge:
       key: ${DINGTALK_SYNC_KEY:}
       enterprise-namespace: ${DINGTALK_ENTERPRISE_NAMESPACE:dingtalk-directory}
     login:
-      url: ${DINGTALK_LOGIN_URL:}
+      tenants:
+        - tenant-id: ${DINGTALK_TENANT_0_ID:}
+          tenant-code: ${DINGTALK_TENANT_0_CODE:}
+          login-entry-code: ${DINGTALK_TENANT_0_LOGIN_ENTRY_CODE:}
+          url: ${DINGTALK_TENANT_0_LOGIN_URL:}
+          source-code: ${DINGTALK_TENANT_0_SOURCE_CODE:}
+          enterprise-namespace: ${DINGTALK_TENANT_0_ENTERPRISE_NAMESPACE:}
+  wecom:
+    login:
+      backend-base-url: ${WECOM_LOGIN_BACKEND_BASE_URL:}
+      frontend-base-url: ${WECOM_LOGIN_FRONTEND_BASE_URL:}
   # Explicit one-time administrator activation for a fresh database.
   bootstrap:
     admin:
@@ -419,30 +429,6 @@ saasforge:
         sdk-app-id: ${NOTIFICATION_SMS_TENCENT_SDK_APP_ID:}
         sign: ${NOTIFICATION_SMS_TENCENT_SIGN:}
         sender-id: ${NOTIFICATION_SMS_TENCENT_SENDER_ID:}
-      aliyun-wrapper:
-        enabled: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_ENABLED:false}
-        provider-code: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_PROVIDER_CODE:aliyun-wrapper-sms}
-        endpoint: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_ENDPOINT:}
-        api-code: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_API_CODE:}
-        resource-id: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_RESOURCE_ID:}
-        policy-revision: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_POLICY_REVISION:1}
-        owner-scope: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_OWNER_SCOPE:GLOBAL}
-        owner-app-id: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_OWNER_APP_ID:}
-        request-timeout: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_REQUEST_TIMEOUT:10s}
-        global-enabled: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_ENABLED:false}
-        global-provider-code: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_PROVIDER_CODE:aliyun-global-sms}
-        global-endpoint: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_ENDPOINT:}
-        global-api-code: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_API_CODE:}
-        global-resource-id: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_RESOURCE_ID:}
-        global-policy-revision: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_POLICY_REVISION:1}
-        global-owner-scope: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_OWNER_SCOPE:GLOBAL}
-        global-owner-app-id: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_OWNER_APP_ID:}
-        global-from: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_FROM:}
-        global-sms-type: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_SMS_TYPE:NOTIFY}
-        global-region: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_REGION:ap-southeast-5}
-        global-endpoint-override: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_ENDPOINT_OVERRIDE:dysmsapi.ap-southeast-5.aliyuncs.com}
-        global-validity-period: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_VALIDITY_PERIOD:}
-        global-channel-id: ${NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_CHANNEL_ID:}
     dingtalk:
       robot:
         enabled: ${NOTIFICATION_DINGTALK_ROBOT_ENABLED:false}

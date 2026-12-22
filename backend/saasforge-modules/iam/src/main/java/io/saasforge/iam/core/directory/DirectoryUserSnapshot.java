@@ -3,8 +3,8 @@ package io.saasforge.iam.core.directory;
 public record DirectoryUserSnapshot(String uuid, String dingUserId, String unionId, String displayName,
         String mobile, String email, String reportedUpdateTime, boolean departed) {
     public DirectoryUserSnapshot {
-        if (uuid == null || uuid.length() > 80 || !uuid.matches("0|-?[1-9][0-9]*")) {
-            throw new IllegalArgumentException("External user UUID must be canonical decimal text");
+        if (!ExternalIdentityCoordinates.validExternalUuid(uuid)) {
+            throw new IllegalArgumentException("External user UUID must use a stable provider identifier");
         }
         if (dingUserId == null || dingUserId.isBlank() || dingUserId.length() > 150
                 || displayName == null || displayName.isBlank() || displayName.length() > 100) {

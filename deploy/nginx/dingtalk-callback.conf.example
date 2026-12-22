@@ -2,7 +2,7 @@
 # saasforge_backend is an operator-owned upstream. Never log $request, $args or $request_uri for this callback.
 log_format auth_callback_safe '$remote_addr [$time_local] "$request_method $uri" $status $body_bytes_sent';
 
-location ^~ /api/v1/auth/dingtalk/callback/ {
+location ^~ /api/v1/auth/external/dingtalk/callback/ {
     access_log /var/log/nginx/auth_callback.log auth_callback_safe;
     # Nginx error logs can include the complete request query on upstream errors.
     # Observe failures in the sanitized access log instead of request-bearing error logs here.

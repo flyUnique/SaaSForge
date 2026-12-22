@@ -12,10 +12,6 @@ import io.saasforge.notification.adapter.channel.email.SmtpEmailMessageChannelPo
 import io.saasforge.notification.adapter.channel.email.SmtpConnection;
 import io.saasforge.notification.adapter.channel.sms.RoutingSmsMessageChannelPort;
 import io.saasforge.notification.adapter.channel.sms.SmsSender;
-import io.saasforge.notification.adapter.channel.sms.aliyun.AliyunWrappedDomesticSmsSender;
-import io.saasforge.notification.adapter.channel.sms.aliyun.AliyunWrappedGlobalSmsSender;
-import io.saasforge.notification.adapter.channel.sms.aliyun.AliyunWrappedSmsMessageChannelPort;
-import io.saasforge.notification.adapter.channel.sms.aliyun.AliyunWrappedSmsProperties;
 import io.saasforge.notification.adapter.channel.sms.tencent.TencentCloudSmsMessageChannelPort;
 import io.saasforge.notification.adapter.channel.sms.tencent.TencentCloudSmsProperties;
 import io.saasforge.notification.adapter.channel.sms.tencent.TencentCloudSmsSender;
@@ -29,7 +25,6 @@ import io.saasforge.notification.port.MessageChannelPort;
 import io.saasforge.notification.port.NotificationProviderBindingCatalog;
 import io.saasforge.notification.port.NotificationRepository;
 import io.saasforge.notification.port.SmsProviderSendMode;
-import io.saasforge.notification.port.sms.aliyun.AliyunWrappedSmsRoute;
 import io.saasforge.security.PrincipalType;
 import io.saasforge.security.SecurityContext;
 
@@ -53,17 +48,16 @@ public final class ConfiguredNotificationProviderBindingCatalog implements Notif
     private final List<SmsSender> senders;
     private final EmailChannelProperties email;
     private final TencentCloudSmsProperties tencent;
-    private final AliyunWrappedSmsProperties aliyun;
 
     public ConfiguredNotificationProviderBindingCatalog(NotificationRepository repository, DingTalkRobotCredentialPort credentials,
             List<MessageChannelPort> channels, List<SmsSender> senders, EmailChannelProperties email,
-            TencentCloudSmsProperties tencent, AliyunWrappedSmsProperties aliyun, MetadataOwnerAuthorizationPort ownership) {
+            TencentCloudSmsProperties tencent, MetadataOwnerAuthorizationPort ownership) {
         this.ownership = Objects.requireNonNull(ownership, "ownership");
         this.repository = Objects.requireNonNull(repository);
         this.credentials = credentials;
         channels.forEach(port -> this.channels.putIfAbsent(port.channel(), port));
         this.senders = List.copyOf(senders);
-        this.email = email; this.tencent = tencent; this.aliyun = aliyun;
+        this.email = email; this.tencent = tencent;
     }
 
     @Override
@@ -132,21 +126,6 @@ public final class ConfiguredNotificationProviderBindingCatalog implements Notif
         senders.stream().filter(TencentCloudSmsSender.class::isInstance).map(TencentCloudSmsSender.class::cast)
                 .filter(sender -> TencentCloudSmsMessageChannelPort.PROVIDER_ROUTE.equals(sender.providerRoute()))
                 .findFirst().flatMap(sender -> tencentSmsDefinition(sender, appId)).ifPresent(result::add);
-        if (aliyun != null && aliyun.isEnabled()) {
-            aliyun.validate();
-            if (senders.stream().anyMatch(s -> s instanceof AliyunWrappedDomesticSmsSender domestic && domestic.isCredentialReady())) {
-                result.add(wrappedSmsDefinition(aliyun.route(false),
-                        fields(aliyun.getProviderCode(), aliyun.getEndpoint(), aliyun.getApiCode(), aliyun.getRequestTimeout()),
-                        Set.of(SmsProviderSendMode.TEMPLATE_CODE, SmsProviderSendMode.DIRECT_CONTENT)));
-            }
-            if (aliyun.isGlobalEnabled() && senders.stream().anyMatch(s -> s instanceof AliyunWrappedGlobalSmsSender global && global.isCredentialReady())) {
-                result.add(wrappedSmsDefinition(aliyun.route(true),
-                        fields(aliyun.getGlobalProviderCode(), aliyun.getGlobalEndpoint(), aliyun.getGlobalApiCode(), aliyun.getGlobalFrom(),
-                                aliyun.getGlobalSmsType(), aliyun.getGlobalRegion(), aliyun.getGlobalEndpointOverride(),
-                                aliyun.getGlobalValidityPeriod(), aliyun.getGlobalChannelId(), aliyun.getRequestTimeout()),
-                        Set.of(SmsProviderSendMode.DIRECT_CONTENT)));
-            }
-        }
         return List.copyOf(result);
     }
 
@@ -233,12 +212,6 @@ public final class ConfiguredNotificationProviderBindingCatalog implements Notif
         return Optional.of(definition(MessageChannel.SMS, route,
                 fields(tencent.getProviderCode(), tencent.getSdkAppId(), tencent.getSign(), tencent.getSenderId(),
                         mapDigest(tencent.getRecipientPhoneNumbers())), formats, modes));
-    }
-
-    private static Definition wrappedSmsDefinition(AliyunWrappedSmsRoute route, String revisionDigest, Set<SmsProviderSendMode> modes) {
-        var owner = new NativeMetadataOwner(route.owner().scope(), route.owner().appId(), null);
-        return new Definition(owner, MessageChannel.SMS, route.route(), Long.toString(route.revision()), revisionDigest,
-                Set.of(MessageContentFormat.PLAIN_TEXT), modes);
     }
 
     private static Definition definition(MessageChannel channel, String code, String revision, Set<MessageContentFormat> formats, Set<SmsProviderSendMode> modes) {

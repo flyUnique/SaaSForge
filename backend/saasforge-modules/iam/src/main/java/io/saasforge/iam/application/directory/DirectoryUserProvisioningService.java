@@ -41,20 +41,20 @@ public class DirectoryUserProvisioningService {
         Objects.requireNonNull(key, "key");
         Objects.requireNonNull(snapshot, "snapshot");
         Objects.requireNonNull(execution, "execution");
-        var existing = identities.findGlobalByKey(key, snapshot.uuid()).orElse(null);
+        var existing = identities.findByKey(execution.operationTenantId(), key, snapshot.uuid()).orElse(null);
         var now = clock.instant();
         var actor = execution.actor();
         if (existing == null) {
             String username = "directory-" + Sha256Digests.framed(key.sourceCode(), key.enterpriseNamespace(), snapshot.uuid());
             if (conflicts(username, null) || conflicts(snapshot.mobile(), null) || conflicts(snapshot.email(), null)) {
-                var candidate = IamExternalIdentity.observed(nextId(), key, snapshot, null, execution.runId(), actor, now);
+                var candidate = IamExternalIdentity.observed(nextId(), execution.operationTenantId(), key, snapshot, null, execution.runId(), actor, now);
                 identities.insert(candidate);
                 return new DirectoryImportResult(candidate, DirectoryImportResult.Outcome.CONFLICT, "IAM_ACCOUNT_CONFLICT");
             }
             var user = new IamUser(nextId(), IamUserType.INTERNAL, username, snapshot.mobile(), snapshot.email(),
                     null, snapshot.displayName(), snapshot.departed() ? IamUserStatus.DISABLED : IamUserStatus.ACTIVE,
                     false, null, now, now, actor, actor, 0L);
-            var identity = IamExternalIdentity.observed(nextId(), key, snapshot, user.userId(), execution.runId(), actor, now);
+            var identity = IamExternalIdentity.observed(nextId(), execution.operationTenantId(), key, snapshot, user.userId(), execution.runId(), actor, now);
             // Both inserts join this transaction; a uniqueness race must roll back the user too.
             users.insert(user);
             identities.insert(identity);

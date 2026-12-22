@@ -46,7 +46,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Testcontainers
 @Import(InternalDingtalkIntegrationPostgresTest.Sources.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE, properties = {
-    "saasforge.dingtalk.login.url=https://sso.example.test/login-ding.html?url=https%3A%2F%2Fweb.example.test%2F&channel=controlled&appid=synthetic-app#/login"
+    "saasforge.dingtalk.login.tenants[0].tenant-id=1",
+    "saasforge.dingtalk.login.tenants[0].tenant-code=admin",
+    "saasforge.dingtalk.login.tenants[0].login-entry-code=admin-dingtalk",
+    "saasforge.dingtalk.login.tenants[0].url=https://sso.example.test/login-ding.html?url=https%3A%2F%2Fweb.example.test%2F&channel=controlled&appid=synthetic-app#/login",
+    "saasforge.dingtalk.login.tenants[0].source-code=employees",
+    "saasforge.dingtalk.login.tenants[0].enterprise-namespace=company-a"
 })
 class InternalDingtalkIntegrationPostgresTest {
     @Container static final PostgreSQLContainer DATABASE = new PostgreSQLContainer("postgres:18-alpine");
@@ -75,7 +80,7 @@ class InternalDingtalkIntegrationPostgresTest {
         var first = execute(APP_A, 1L, "employees", "first");
         var second = execute(APP_B, 2L, "subsidiary", "second");
         assertThat(first.counts().created()).isEqualTo(1); assertThat(second.counts().created()).isEqualTo(1);
-        var a = identities.findGlobalByKey(A, "-202").orElseThrow(); var b = identities.findGlobalByKey(B, "-202").orElseThrow();
+        var a = identities.findByKey(1L, A, "-202").orElseThrow(); var b = identities.findByKey(2L, B, "-202").orElseThrow();
         assertThat(a.userId()).isNotEqualTo(b.userId()); assertThat(users.findById(a.userId()).orElseThrow().passwordHash()).isNull();
         assertThat(count("sys_user_tenant")).isEqualTo(members); assertThat(count("sys_user_role")).isEqualTo(roles);
         assertThatThrownBy(() -> login.exchange(CLIENT_A, code(), "v".repeat(43))).isInstanceOf(RuntimeException.class);
@@ -90,7 +95,7 @@ class InternalDingtalkIntegrationPostgresTest {
         DEPARTED.set(true); assertThat(execute(APP_A, 1L, "employees", "departure").counts().departed()).isEqualTo(1);
         assertThatThrownBy(() -> sessions.requireCurrentAuthority(session, APP_A)).isInstanceOf(RuntimeException.class);
         assertThat(users.findById(b.userId()).orElseThrow().status().name()).isEqualTo("ACTIVE");
-        assertThat(identities.findGlobalByKey(B, "-202").orElseThrow().status().name()).isEqualTo("ACTIVE");
+        assertThat(identities.findByKey(2L, B, "-202").orElseThrow().status().name()).isEqualTo("ACTIVE");
     }
     private io.saasforge.iam.core.directory.DirectorySyncRun execute(AppContext app, Long tenantId, String source, String request) {
         var run = sync.startScheduled(app, new TenantContext(tenantId, "admin-" + tenantId, "ADMIN", "Admin", 0L), source, request, "test:controlled-sync:" + request);
@@ -101,10 +106,10 @@ class InternalDingtalkIntegrationPostgresTest {
     private String code() throws Exception {
         String verifier = "v".repeat(43);
         var start = login.start(CLIENT_A, io.saasforge.common.crypto.Sha256Digests.bytes(verifier.getBytes(StandardCharsets.UTF_8)));
-        URI callback = URI.create(query(start.scanUri(), "url"));
+        URI callback = URI.create(query(start.authorizationUri(), "url"));
         String attempt = callback.getPath().substring(callback.getPath().lastIndexOf('/') + 1);
         String token = DingtalkSsoTokenDecoderTest.token("HS256", DingtalkSsoTokenDecoderTest.payload("-202", Instant.now().plusSeconds(300).getEpochSecond()));
-        return query(login.callback(attempt, token), "code");
+        return query(login.callback(attempt, Map.of("access_token", token)), "code");
     }
     private long count(String table) { return jdbc.queryForObject("SELECT count(*) FROM " + table, Long.class); }
     private static String query(URI uri, String name) {

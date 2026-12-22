@@ -5,13 +5,14 @@ import { useEffect, useId, useState } from 'react';
 
 import { fetchLoginProviders } from '../../shared/api/authApi';
 
-type State = 'initial' | 'hidden' | 'failed' | 'retrying' | 'password' | 'dingtalk';
+type State = 'initial' | 'hidden' | 'failed' | 'retrying' | 'password' | 'external';
+type LoginProvider = { code: string; displayName: string; loginEntryCode?: string; tenantCode?: string };
 
 interface ExternalLoginOptionsProps {
   disabled: boolean;
   starting: boolean;
   error?: string;
-  onScan: () => void;
+  onScan: (provider: LoginProvider) => void;
   onReturn: () => void;
 }
 
@@ -19,14 +20,16 @@ export function ExternalLoginOptions({ disabled, starting, error, onScan, onRetu
   const requests = useRequestEpoch();
   const feedbackId = useId();
   const [state, setState] = useState<State>('initial');
+  const [provider, setProvider] = useState<LoginProvider>();
 
   useEffect(() => {
     if (state !== 'initial' && state !== 'retrying') return;
     const current = requests.begin('login-providers');
     void fetchLoginProviders().then(providers => {
       if (!current()) return;
-      const registered = providers.some(provider => provider.code === 'dingtalk');
-      setState(registered ? 'dingtalk' : state === 'initial' ? 'hidden' : 'password');
+      const first = providers[0];
+      setProvider(first);
+      setState(first ? 'external' : state === 'initial' ? 'hidden' : 'password');
     }).catch(() => {
       if (current()) setState('failed');
     });
@@ -34,15 +37,15 @@ export function ExternalLoginOptions({ disabled, starting, error, onScan, onRetu
 
   if (state === 'initial' || state === 'hidden') return null;
   const busy = starting || state === 'retrying';
-  const scan = state === 'dingtalk';
+  const scan = state === 'external' && provider !== undefined;
   const password = state === 'password';
-  const label = scan ? '钉钉登录' : password ? '返回账号登录' : '重新加载登录方式';
+  const label = scan ? provider.displayName : password ? '返回账号登录' : '重新加载登录方式';
   const feedback = scan ? error : password ? '当前仅支持账号密码登录'
     : busy ? '正在重新加载登录方式' : '其他登录方式加载失败';
 
   function activate() {
     if (busy || disabled) return;
-    if (scan) onScan();
+    if (scan) onScan(provider!);
     else if (password) onReturn();
     else setState('retrying');
   }

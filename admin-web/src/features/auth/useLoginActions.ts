@@ -5,10 +5,11 @@ import { useNavigate } from 'react-router-dom';
 import type { LoginRequest } from '../../shared/api/authTypes';
 import { ApiError } from '../../shared/api/httpClient';
 import { useAuth } from './AuthProvider';
-import { beginDingtalkLogin } from './dingtalk/dingtalkLoginAttempt';
+import { beginExternalLogin } from './externalLoginAttempt';
 import { resolvePostLoginPath } from './tenantSwitchLanding';
 
-type LoginAction = 'password' | 'dingtalk' | 'tenant';
+type LoginAction = 'password' | 'external' | 'tenant';
+type LoginProvider = { code: string; displayName: string; loginEntryCode?: string; tenantCode?: string };
 
 export function useLoginActions(returnPath?: string) {
   const navigate = useNavigate();
@@ -52,12 +53,12 @@ export function useLoginActions(returnPath?: string) {
     });
   }
 
-  function signInWithDingtalk() {
-    return submit('dingtalk', async () => {
+  function signInWithExternal(provider: LoginProvider) {
+    return submit('external', async () => {
       try {
-        window.location.assign(await beginDingtalkLogin(returnPath));
+      window.location.assign(await beginExternalLogin(provider.code, returnPath, provider.loginEntryCode));
       } catch {
-        setError('扫码入口暂不可用，请重新发起登录');
+        setError('外部登录入口暂不可用，请重新发起登录');
       }
     });
   }
@@ -93,9 +94,9 @@ export function useLoginActions(returnPath?: string) {
 
   return {
     pending: submission.pending ? action : undefined,
-    errorMessage: action === 'dingtalk' ? undefined : error,
-    scanError: action === 'dingtalk' ? error : undefined,
+    errorMessage: action === 'external' ? undefined : error,
+    scanError: action === 'external' ? error : undefined,
     tenantSelection, selectedTenantId, selectionExpired,
-    signIn, signInWithDingtalk, chooseTenant, enterTenant, returnToLogin
+    signIn, signInWithExternal, chooseTenant, enterTenant, returnToLogin
   };
 }

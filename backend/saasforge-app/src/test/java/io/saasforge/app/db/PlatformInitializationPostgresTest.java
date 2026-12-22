@@ -22,7 +22,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class PlatformInitializationPostgresTest {
     private static final Map<String, Integer> PLATFORM_ROWS = Map.ofEntries(
             Map.entry("sys_app", 1), Map.entry("sys_app_client", 1),
-            Map.entry("credential_adoption_batch", 20), Map.entry("sys_tenant", 1), Map.entry("sys_tenant_app", 1),
+            Map.entry("credential_adoption_batch", 19), Map.entry("sys_tenant", 1), Map.entry("sys_tenant_app", 1),
             Map.entry("sys_user", 1), Map.entry("sys_user_login_identifier", 1),
             Map.entry("sys_user_tenant", 1), Map.entry("sys_user_role", 1),
             Map.entry("sys_org_unit", 1), Map.entry("sys_org_member", 1),
@@ -195,6 +195,10 @@ class PlatformInitializationPostgresTest {
                 .contains("ocr_native_provider_registration", "ocr_native_provider_dispatch",
                 "ocr_native_provider_app_grant", "ocr_native_provider_management_action",
                 "ocr_native_provider_effect_pin", "ocr_native_provider_result");
+        assertThat(jdbc.queryForObject("select to_regclass('public.notification_wrapped_sms_credential_binding')::text", String.class))
+                .isNull();
+        assertThat(jdbc.queryForObject("select count(*) from credential_adoption_batch where batch_code='NOTIFICATION_WRAPPED_SMS'", Integer.class))
+                .isZero();
         int totalRows = 0;
         for (String table : tables) {
             int rows = jdbc.queryForObject("select count(*) from public.\"" + table + "\"", Integer.class);
@@ -211,9 +215,9 @@ class PlatformInitializationPostgresTest {
                 "AGENT_MCP", "ESIGNBAO_PROVIDER", "EXCHANGE_JDBC", "EXCHANGE_JDBC_REJECTED",
                 "FILE_PARSE_DELIVERY", "FILE_STORAGE_TARGET", "HTTP_PROVIDER", "IM_HTTP", "MANAGED_FUNCTION",
                 "MESSAGING_KAFKA", "MESSAGING_ROCKET_RABBIT", "METADATA_RELEASE_TARGET", "NOTIFICATION_DINGTALK_ROBOT",
-                "NOTIFICATION_SMTP", "NOTIFICATION_TENCENT_SMS", "NOTIFICATION_WRAPPED_SMS", "OCR_NATIVE_PROVIDER",
+                "NOTIFICATION_SMTP", "NOTIFICATION_TENCENT_SMS", "OCR_NATIVE_PROVIDER",
                 "OCR_SIGNED_PROVIDER", "SANDBOX_CONTROL", "WECHAT_PAYMENT_MERCHANT");
-        assertThat(totalRows).as("initial platform and empty-source readiness rows").isEqualTo(425);
+        assertThat(totalRows).as("initial platform and empty-source readiness rows").isEqualTo(424);
         assertThat(jdbc.queryForMap("select status,password_hash from sys_user where username='admin'"))
                 .containsEntry("status", "DISABLED").containsEntry("password_hash", "!INITIALIZATION_REQUIRED");
         assertThat(jdbc.queryForObject("""

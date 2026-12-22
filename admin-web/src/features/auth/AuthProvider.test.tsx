@@ -370,19 +370,19 @@ describe('AuthProvider', () => {
 
 });
 
-describe('pending DingTalk browser authority', () => {
+describe('pending external browser authority', () => {
   afterEach(() => { cleanup(); clearAuthSession(); vi.unstubAllGlobals(); window.sessionStorage.clear(); });
   it('cancels a pending scan when another tab changes authentication and then returns to signed out', async () => {
-    const { saveDingtalkAttempt, currentDingtalkAttempt } = await import('./dingtalk/dingtalkLoginAttempt');
+    const { saveExternalLoginAttempt, currentExternalLoginAttempt } = await import('./externalLoginAttempt');
     clearAuthSession();
-    saveDingtalkAttempt({ id: 'before-aba', verifier: 'V'.repeat(43), clientCode: 'platform-admin-web', sessionRevision: (await import('../../shared/api/authSessionStorage')).getAuthSessionRevision(), expiresAt: Date.now() + 60000 });
+    saveExternalLoginAttempt({ providerCode: 'dingtalk', id: 'before-aba', verifier: 'V'.repeat(43), clientCode: 'platform-admin-web', sessionRevision: (await import('../../shared/api/authSessionStorage')).getAuthSessionRevision(), expiresAt: Date.now() + 60000 });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, data: authMe('1') }) }));
     render(<AuthProvider><div>owner</div></AuthProvider>);
     setAuthSession({ accessToken: 'other-tab-token', accessTokenExpiresAt: '2099-01-01T00:00:00Z', refreshToken: 'other-refresh', refreshTokenExpiresAt: '2099-02-01T00:00:00Z', sessionId: '9001' });
     window.dispatchEvent(new StorageEvent('storage', { key: 'saasforge.admin.authSession', newValue: window.localStorage.getItem('saasforge.admin.authSession') }));
     clearAuthSession();
     window.dispatchEvent(new StorageEvent('storage', { key: 'saasforge.admin.authSession' }));
-    expect(currentDingtalkAttempt()).toBeNull();
+    expect(currentExternalLoginAttempt()).toBeNull();
   });
 });
 

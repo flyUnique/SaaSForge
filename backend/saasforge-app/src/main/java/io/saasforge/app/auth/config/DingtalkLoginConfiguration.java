@@ -7,6 +7,7 @@ import io.saasforge.app.auth.dingtalk.DingtalkSsoPolicyRegistry;
 import io.saasforge.app.auth.dingtalk.DingtalkSsoTokenDecoder;
 import io.saasforge.app.auth.dingtalk.ExternalLoginAttemptRepository;
 import io.saasforge.app.auth.dingtalk.ExternalLoginAttemptService;
+import io.saasforge.app.auth.external.ExternalLoginPolicyResolver;
 import io.saasforge.app.auth.dingtalk.persistence.ExternalLoginAttemptMapper;
 import io.saasforge.app.auth.dingtalk.persistence.MybatisExternalLoginAttemptRepository;
 import io.saasforge.authsession.adapter.security.SecureRandomRefreshTokenGenerator;
@@ -24,17 +25,18 @@ public class DingtalkLoginConfiguration {
     ExternalLoginAttemptRepository externalLoginAttemptRepository(ExternalLoginAttemptMapper mapper) { return new MybatisExternalLoginAttemptRepository(mapper); }
     @Bean
     ExternalLoginAttemptService externalLoginAttemptService(ExternalLoginAttemptRepository attempts, ExternalIdentityRepository identities,
-            DingtalkSsoPolicyRegistry policies, DingtalkSsoTokenDecoder decoder,
+            DingtalkSsoPolicyRegistry policies, ExternalLoginPolicyResolver allPolicies, DingtalkSsoTokenDecoder decoder,
             io.saasforge.iam.port.IamUserRepository users, io.saasforge.iam.port.IamAppClientRepository clients,
             io.saasforge.iam.port.directory.DirectorySourceRegistry sources,
             AppContextResolver apps, Clock clock) {
         var codes = new SecureRandomRefreshTokenGenerator();
-        var authority = new IamExternalSessionAuthority(identities, users, policies, sources, clients);
-        return new ExternalLoginAttemptService(attempts, identities, policies, decoder, authority, apps,
+        var authority = new IamExternalSessionAuthority(identities, users, allPolicies, sources, clients);
+        return new ExternalLoginAttemptService(attempts, identities, policies, allPolicies, decoder, authority, apps,
                 MybatisPlusIdGenerator::nextId, codes::generate, clock);
     }
     @Bean
-    DingtalkLoginApplicationService dingtalkLoginApplicationService(ExternalLoginAttemptService attempts, SysUserLoginIssuanceService issuance) {
-        return new DingtalkLoginApplicationService(attempts, issuance);
+    DingtalkLoginApplicationService dingtalkLoginApplicationService(ExternalLoginAttemptService attempts,
+            SysUserLoginIssuanceService issuance, DingtalkSsoPolicyRegistry policies) {
+        return new DingtalkLoginApplicationService(attempts, issuance, policies);
     }
 }

@@ -97,8 +97,13 @@ class DingtalkSimpleConfigurationFlowPostgresTest {
         // These are the only DingTalk properties; source/client/page size are application registration.
         registry.add("saasforge.dingtalk.sync.url", () -> ORIGIN + "/dingTalk/api/v1/open/getDingUser?companyObject=controlled-company");
         registry.add("saasforge.dingtalk.sync.key", () -> Base64.getEncoder().encodeToString(RSA.getPrivate().getEncoded()));
-        registry.add("saasforge.dingtalk.login.url", () -> ORIGIN + "/login-ding.html?url="
+        registry.add("saasforge.dingtalk.login.tenants[0].tenant-id", () -> "1");
+        registry.add("saasforge.dingtalk.login.tenants[0].tenant-code", () -> "admin");
+        registry.add("saasforge.dingtalk.login.tenants[0].login-entry-code", () -> "admin-dingtalk");
+        registry.add("saasforge.dingtalk.login.tenants[0].url", () -> ORIGIN + "/login-ding.html?url="
                 + encode(BASE.toString()) + "&channel=controlled&appid=controlled-external-app#/login");
+        registry.add("saasforge.dingtalk.login.tenants[0].source-code", () -> "employees");
+        registry.add("saasforge.dingtalk.login.tenants[0].enterprise-namespace", () -> NAMESPACE);
     }
 
     @AfterAll
@@ -161,11 +166,11 @@ class DingtalkSimpleConfigurationFlowPostgresTest {
                 + "AND enterprise_namespace=? AND external_user_uuid='-101'", Long.class, NAMESPACE);
         assertThat(employee).isPositive();
         var startBody = Map.of("clientCode", CLIENT, "challengeDigest", challenge());
-        assertThat(request("POST", "/api/v1/auth/dingtalk/start", null, startBody, null).statusCode()).isEqualTo(401);
-        assertThat(request("POST", "/api/v1/auth/dingtalk/start", null, startBody, "https://unregistered.example.test").statusCode())
+        assertThat(request("POST", "/api/v1/auth/external/dingtalk/start", null, startBody, null).statusCode()).isEqualTo(401);
+        assertThat(request("POST", "/api/v1/auth/external/dingtalk/start", null, startBody, "https://unregistered.example.test").statusCode())
                 .isEqualTo(401);
         var forged = Map.of("clientCode", CLIENT, "challengeDigest", challenge(), "tenantId", "1");
-        assertThat(request("POST", "/api/v1/auth/dingtalk/start", null, forged, ORIGIN).statusCode()).isEqualTo(400);
+        assertThat(request("POST", "/api/v1/auth/external/dingtalk/start", null, forged, ORIGIN).statusCode()).isEqualTo(400);
         String ungrantedCode = scanAndCallback();
         var denied = exchange(ungrantedCode);
         assertThat(denied.statusCode()).isEqualTo(403);
@@ -252,11 +257,11 @@ class DingtalkSimpleConfigurationFlowPostgresTest {
     }
 
     private String scanAndCallback() throws Exception {
-        var started = request("POST", "/api/v1/auth/dingtalk/start", null,
+        var started = request("POST", "/api/v1/auth/external/dingtalk/start", null,
                 Map.of("clientCode", CLIENT, "challengeDigest", challenge()), ORIGIN);
         assertThat(started.statusCode()).isEqualTo(200);
         assertThat(started.headers().firstValue("Cache-Control")).contains("no-store");
-        URI scan = URI.create(data(started).path("scanUri").asText());
+        URI scan = URI.create(data(started).path("authorizationUri").asText());
         assertThat(scan.getFragment()).isEqualTo("/login");
         assertThat(scan.getPath()).isEqualTo("/login-ding.html");
         assertThat(query(scan, "channel")).isEqualTo("controlled");
@@ -264,13 +269,13 @@ class DingtalkSimpleConfigurationFlowPostgresTest {
         var scanResponse = browserGet(URI.create(scan.toASCIIString().split("#", 2)[0]));
         assertThat(scanResponse.statusCode()).isEqualTo(303);
         URI callback = URI.create(scanResponse.headers().firstValue("Location").orElseThrow());
-        assertThat(callback.getPath()).startsWith("/api/v1/auth/dingtalk/callback/");
+        assertThat(callback.getPath()).startsWith("/api/v1/auth/external/dingtalk/callback/");
         var verified = browserGet(callback);
         assertThat(verified.statusCode()).isEqualTo(303);
         assertThat(verified.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(verified.headers().firstValue("Referrer-Policy")).contains("no-referrer");
         URI frontend = URI.create(verified.headers().firstValue("Location").orElseThrow());
-        assertThat(frontend.getPath()).isEqualTo("/login/dingtalk/callback");
+        assertThat(frontend.getPath()).isEqualTo("/login/external/dingtalk/callback");
         assertThat(frontend.getQuery()).startsWith("code=").doesNotContain("access_token", "refresh_token", "token_prefix");
         assertThat(browserGet(frontend).statusCode()).isEqualTo(200);
         return query(frontend, "code");
@@ -301,7 +306,7 @@ class DingtalkSimpleConfigurationFlowPostgresTest {
     }
 
     private HttpResponse<String> exchange(String code) throws Exception {
-        return request("POST", "/api/v1/auth/dingtalk/exchange", null,
+        return request("POST", "/api/v1/auth/external/dingtalk/exchange", null,
                 Map.of("clientCode", CLIENT, "code", code, "verifier", VERIFIER), ORIGIN);
     }
 
@@ -347,7 +352,7 @@ class DingtalkSimpleConfigurationFlowPostgresTest {
             server.createContext("/dingTalk/api/v1/open/getDingUser", exchange -> guarded(exchange, () -> directory(exchange)));
             server.createContext("/login-ding.html", exchange -> guarded(exchange, () -> companyScan(exchange)));
             server.createContext("/api/v1", exchange -> guarded(exchange, () -> application(exchange)));
-            server.createContext("/login/dingtalk/callback", exchange -> guarded(exchange,
+            server.createContext("/login/external/dingtalk/callback", exchange -> guarded(exchange,
                     () -> respond(exchange, 200, "Controlled browser callback".getBytes(StandardCharsets.UTF_8))));
             server.start();
             return server;
@@ -385,7 +390,7 @@ class DingtalkSimpleConfigurationFlowPostgresTest {
         URI callback = URI.create(query(exchange.getRequestURI(), "url"));
         assertThat(callback.getHost()).isEqualTo("127.0.0.1");
         assertThat(callback.getPort()).isEqualTo(COMPANY.getAddress().getPort());
-        assertThat(callback.getPath()).startsWith("/api/v1/auth/dingtalk/callback/");
+        assertThat(callback.getPath()).startsWith("/api/v1/auth/external/dingtalk/callback/");
         String token = DingtalkSsoTokenDecoderTest.token("HS256",
                 Map.of("userId", "-101", "exp", Instant.now().plusSeconds(300).getEpochSecond(),
                         "tenantId", "999", "appId", "999", "sourceCode", "other", "roles", List.of("SUPER_ADMIN")));

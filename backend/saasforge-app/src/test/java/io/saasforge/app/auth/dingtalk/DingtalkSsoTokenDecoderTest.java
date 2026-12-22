@@ -93,10 +93,11 @@ class DingtalkSsoTokenDecoderTest {
 
     @Test
     void selectsDirectoryScopeOnlyByRegisteredAppAndClient() {
-        var other = new DingtalkSsoPolicy(2L, "admin-b-web", new DirectorySourceKey("employees-b", "company-b"),
+        var other = new DingtalkSsoPolicy(2L, 2L, "tenant-b", "tenant-b-dingtalk", "admin-b-web", new DirectorySourceKey("employees-b", "company-b"),
                 policy.scanPageUri(), policy.callbackBaseUri(), policy.frontendCallbackUri(), policy.channel(), policy.externalAppId());
         var registry = new DingtalkSsoPolicyRegistry(List.of(policy, other));
-        assertThat(registry.require(2L, "admin-b-web").sourceKey()).isEqualTo(other.sourceKey());
+        assertThat(registry.entries(2L, "admin-b-web")).singleElement().extracting(DingtalkSsoPolicy::sourceKey)
+                .isEqualTo(other.sourceKey());
         assertThat(registry.find(2L, "platform-admin-web")).isEmpty();
         assertThatThrownBy(() -> new DingtalkSsoPolicyRegistry(List.of(policy, policy))).isInstanceOf(IllegalArgumentException.class);
         var app = new AppContext(1L, "platform", "Platform", 0L);
@@ -105,9 +106,9 @@ class DingtalkSsoTokenDecoderTest {
     }
 
     static DingtalkSsoPolicy policy(DirectorySourceKey source) {
-        return new DingtalkSsoPolicy(1L, "platform-admin-web", source,
+        return new DingtalkSsoPolicy(1L, 1L, "tenant-a", "tenant-a-dingtalk", "platform-admin-web", source,
                 URI.create("https://sso.example.test/login-ding.html#/login"), URI.create("https://api.example.test/"),
-                URI.create("https://web.example.test/login/dingtalk/callback"), "saasforge", "synthetic-external-app");
+                URI.create("https://web.example.test/login/external/dingtalk/callback"), "saasforge", "synthetic-external-app");
     }
 
     static Map<String, Object> payload(Object uuid, Object expiry) {

@@ -81,7 +81,6 @@ class NotificationAfterCommitIntegrationTest {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
-        registry.add("saasforge.notification.sms.aliyun-wrapper.enabled", () -> "false");
     }
 
     @Autowired

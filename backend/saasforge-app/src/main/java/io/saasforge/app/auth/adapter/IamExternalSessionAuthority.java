@@ -1,6 +1,6 @@
 package io.saasforge.app.auth.adapter;
 
-import io.saasforge.app.auth.dingtalk.DingtalkSsoPolicyRegistry;
+import io.saasforge.app.auth.external.ExternalLoginPolicyResolver;
 import io.saasforge.app.auth.token.AuthTokenException;
 import io.saasforge.authsession.application.RefreshSessionPrincipal;
 import io.saasforge.authsession.domain.SessionAuthenticationOrigin;
@@ -23,18 +23,18 @@ import java.util.Set;
 public final class IamExternalSessionAuthority implements ExternalSessionAuthority {
     private final ExternalIdentityRepository identities;
     private final IamUserRepository users;
-    private final DingtalkSsoPolicyRegistry policies;
+    private final ExternalLoginPolicyResolver policies;
     private final DirectorySourceRegistry sources;
     private final IamAppClientRepository clients;
     public IamExternalSessionAuthority(ExternalIdentityRepository identities, IamUserRepository users,
-            DingtalkSsoPolicyRegistry policies, DirectorySourceRegistry sources, IamAppClientRepository clients) {
+            ExternalLoginPolicyResolver policies, DirectorySourceRegistry sources, IamAppClientRepository clients) {
         this.identities = Objects.requireNonNull(identities); this.users = Objects.requireNonNull(users);
         this.policies = Objects.requireNonNull(policies); this.sources = Objects.requireNonNull(sources); this.clients = Objects.requireNonNull(clients);
     }
     public void requireCurrent(RefreshSessionPrincipal principal, AppContext app) {
         if (principal.origin().external() && principal.principalType() != PrincipalType.SYS_USER) { throw unavailable(); }
         if (!principal.appId().equals(app.appId())) { throw unavailable(); }
-        requireIdentityCurrent(principal.origin(), principal.principalId(), app, principal.clientCode(), false);
+        requireIdentityCurrent(principal.origin(), principal.principalId(), app, principal.clientCode(), principal.tenantId(), false);
     }
     @Override
     public void requireCurrentContext(RefreshSessionPrincipal principal, SecurityContext current) {
@@ -45,30 +45,36 @@ public final class IamExternalSessionAuthority implements ExternalSessionAuthori
         if (current.actor().actorType() != PrincipalType.SYS_USER
                 || !IamUserType.INTERNAL.name().equals(current.actor().userType())) { throw unavailable(); }
         requireExternalIdentityCurrent(principal.origin(), principal.principalId(), current.appContext(),
-                principal.clientCode(), false);
+                principal.clientCode(), principal.tenantId(), false);
     }
     public void requireForCreation(RefreshSessionPrincipal principal, AppContext app) {
         if (principal.origin().external() && principal.principalType() != PrincipalType.SYS_USER || !principal.appId().equals(app.appId())) { throw unavailable(); }
-        requireIdentityCurrent(principal.origin(), principal.principalId(), app, principal.clientCode(), true);
+        requireIdentityCurrent(principal.origin(), principal.principalId(), app, principal.clientCode(), principal.tenantId(), true);
     }
-    public void requireIdentityCurrent(SessionAuthenticationOrigin origin, Long userId, AppContext app, String clientCode) {
-        requireIdentityCurrent(origin, userId, app, clientCode, true);
+    public void requireIdentityCurrent(SessionAuthenticationOrigin origin, Long userId, AppContext app, String clientCode,
+            Long tenantId) {
+        requireIdentityCurrent(origin, userId, app, clientCode, tenantId, true);
     }
-    private void requireIdentityCurrent(SessionAuthenticationOrigin origin, Long userId, AppContext app, String clientCode, boolean lock) {
+    private void requireIdentityCurrent(SessionAuthenticationOrigin origin, Long userId, AppContext app, String clientCode,
+            Long tenantId, boolean lock) {
         Objects.requireNonNull(origin);
         if (!origin.external()) { return; }
-        requireExternalIdentityCurrent(origin, userId, app, clientCode, lock);
+        requireExternalIdentityCurrent(origin, userId, app, clientCode, tenantId, lock);
         var user = users.findById(userId).orElseThrow(IamExternalSessionAuthority::unavailable);
         if (user.status() != IamUserStatus.ACTIVE || user.userType() != IamUserType.INTERNAL) { throw unavailable(); }
     }
     private void requireExternalIdentityCurrent(SessionAuthenticationOrigin origin, Long userId, AppContext app,
-            String clientCode, boolean lock) {
-        var policy = policies.require(app.appId(), clientCode);
-        var identity = (lock ? identities.findGlobalByIdForUpdate(origin.externalIdentityId()) : identities.findGlobalById(origin.externalIdentityId())).orElseThrow(IamExternalSessionAuthority::unavailable);
+            String clientCode, Long tenantId, boolean lock) {
+        if (tenantId == null || tenantId <= 0) {
+            throw unavailable();
+        }
+        var identity = (lock ? identities.findByIdForUpdate(tenantId, origin.externalIdentityId())
+                : identities.findById(tenantId, origin.externalIdentityId())).orElseThrow(IamExternalSessionAuthority::unavailable);
+        var policy = policies.require(app.appId(), tenantId, clientCode, identity.sourceKey());
         var source = sources.source(origin.sourceCode());
         var client = clients.findByClientCode(clientCode).orElseThrow(IamExternalSessionAuthority::unavailable);
         if (identity.status() != IamExternalIdentity.Status.ACTIVE || !Objects.equals(identity.userId(), userId)
-                || identity.authenticationVersion() != origin.authenticationVersion()
+                || !tenantId.equals(identity.tenantId()) || identity.authenticationVersion() != origin.authenticationVersion()
                 || !identity.sourceKey().sourceCode().equals(origin.sourceCode())
                 || !identity.sourceKey().equals(policy.sourceKey()) || !identity.sourceKey().equals(source.key())
                 || !app.appId().equals(client.appId()) || !app.appCode().equals(client.appCode())

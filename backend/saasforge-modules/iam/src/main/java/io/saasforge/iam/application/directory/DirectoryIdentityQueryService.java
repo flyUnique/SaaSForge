@@ -18,7 +18,7 @@ public final class DirectoryIdentityQueryService {
     }
     public DirectoryResultPage<IdentityView> identities(SecurityContext context, String code, String keyword, long offset, int limit) {
         var source = authorization.require(context, code, "read");
-        var page = identities.pageGlobalBySource(source.key(), keyword, offset, limit);
+        var page = identities.pageBySource(context.tenantId(), source.key(), keyword, offset, limit);
         return new DirectoryResultPage<>(page.items().stream().map(this::view).toList(), page.total());
     }
     public DirectoryResultPage<UserCandidate> users(SecurityContext context, String keyword, long offset, int limit) {

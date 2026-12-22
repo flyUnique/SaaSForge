@@ -10,6 +10,8 @@ public class ExternalLoginAttemptEntity {
     private Long id;
     @TableField("source_app_id")
     private Long sourceAppId;
+    @TableField("tenant_id")
+    private Long tenantId;
     @TableField("client_code")
     private String clientCode;
     @TableField("source_code")
@@ -52,6 +54,8 @@ public class ExternalLoginAttemptEntity {
     public void setId(Long value) { id = value; }
     public Long getSourceAppId() { return sourceAppId; }
     public void setSourceAppId(Long value) { sourceAppId = value; }
+    public Long getTenantId() { return tenantId; }
+    public void setTenantId(Long value) { tenantId = value; }
     public String getClientCode() { return clientCode; }
     public void setClientCode(String value) { clientCode = value; }
     public String getSourceCode() { return sourceCode; }

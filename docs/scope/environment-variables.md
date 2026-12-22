@@ -208,18 +208,50 @@ OTEL_TRACES_SAMPLER_ARG=<sampling-ratio>
 | `DINGTALK_SYNC_URL` | 外部目录服务的完整同步接口 URL |
 | `DINGTALK_SYNC_KEY` | 目录请求签名使用的 Base64 PKCS#8 RSA 私钥 |
 | `DINGTALK_ENTERPRISE_NAMESPACE` | 外部目录的稳定命名空间，部署方必须按实际目录设置 |
-| `DINGTALK_LOGIN_URL` | 外部身份供应商提供的扫码登录页链接 |
+| `DINGTALK_TENANT_0_ID` | 第一个钉钉绑定的 SaaS 租户 ID |
+| `DINGTALK_TENANT_0_CODE` | 第一个钉钉绑定的租户代码 |
+| `DINGTALK_TENANT_0_LOGIN_ENTRY_CODE` | 钉钉登录入口代码，必须在该客户端内唯一 |
+| `DINGTALK_TENANT_0_LOGIN_URL` | 该租户的钉钉扫码登录页链接 |
+| `DINGTALK_TENANT_0_SOURCE_CODE` | 该租户目录来源代码，必须已注册 |
+| `DINGTALK_TENANT_0_ENTERPRISE_NAMESPACE` | 该租户目录的稳定命名空间，必须匹配已注册来源 |
+| `WECOM_LOGIN_BACKEND_BASE_URL` | 企业微信回调使用的后端公开 HTTPS 基地址 |
+| `WECOM_LOGIN_FRONTEND_BASE_URL` | 登录完成后跳转的前端公开 HTTPS 基地址 |
+| `WECOM_TENANT_0_ID` | 第一个企业微信绑定的 SaaS 租户 ID |
+| `WECOM_TENANT_0_CODE` | 第一个企业微信绑定的租户代码 |
+| `WECOM_TENANT_0_LOGIN_ENTRY_CODE` | 登录入口代码，必须在该客户端内唯一 |
+| `WECOM_TENANT_0_CORP_ID` | 该租户的企业微信企业 ID |
+| `WECOM_TENANT_0_AGENT_ID` | 该租户的企业微信自建应用 AgentId |
+| `WECOM_TENANT_0_SECRET` | 该租户的企业微信自建应用 Secret，仅服务端使用 |
+| `WECOM_TENANT_0_SOURCE_CODE` | 该租户目录来源代码 |
+| `WECOM_TENANT_0_ENTERPRISE_NAMESPACE` | 该租户目录的稳定命名空间 |
+| `WECOM_TENANT_0_DEPARTMENT_ID` | 该租户目录同步的根部门 ID |
 
 ```dotenv
 DINGTALK_SYNC_URL=https://directory.example.com/api/users
 DINGTALK_SYNC_KEY=<Base64 PKCS#8 私钥>
 DINGTALK_ENTERPRISE_NAMESPACE=<部署方目录命名空间>
-DINGTALK_LOGIN_URL=https://identity.example.com/login
+DINGTALK_TENANT_0_ID=<租户 ID>
+DINGTALK_TENANT_0_CODE=<租户代码>
+DINGTALK_TENANT_0_LOGIN_ENTRY_CODE=<登录入口代码>
+DINGTALK_TENANT_0_LOGIN_URL=https://identity.example.com/login
+DINGTALK_TENANT_0_SOURCE_CODE=<租户目录来源代码>
+DINGTALK_TENANT_0_ENTERPRISE_NAMESPACE=<租户目录命名空间>
+WECOM_LOGIN_BACKEND_BASE_URL=https://api.example.com/
+WECOM_LOGIN_FRONTEND_BASE_URL=https://console.example.com/
+WECOM_TENANT_0_ID=<租户 ID>
+WECOM_TENANT_0_CODE=<租户代码>
+WECOM_TENANT_0_LOGIN_ENTRY_CODE=<登录入口代码>
+WECOM_TENANT_0_CORP_ID=<企业微信企业 ID>
+WECOM_TENANT_0_AGENT_ID=<企业微信自建应用 AgentId>
+WECOM_TENANT_0_SECRET=<企业微信自建应用 Secret>
+WECOM_TENANT_0_SOURCE_CODE=<租户目录来源代码>
+WECOM_TENANT_0_ENTERPRISE_NAMESPACE=<租户目录命名空间>
+WECOM_TENANT_0_DEPARTMENT_ID=1
 ```
 
-同步 URL 和签名密钥必须成对配置，命名空间在启用同步时必须明确提供。扫码登录只使用部署方的登录页 URL。全部留空时保留原生登录且不注册目录来源。服务拒绝使用请求 Host、Forwarded Header 或客户端 returnUrl 推断回调地址，目录凭据只在服务端使用。
+同步 URL 和签名密钥必须成对配置，命名空间在启用同步时必须明确提供。钉钉扫码登录只使用部署方的登录页 URL。企业微信登录需要同时配置企业 ID、AgentId、Secret 和前后端公开基地址。全部留空时保留原生登录且不注册对应目录来源。服务拒绝使用请求 Host、Forwarded Header 或客户端 returnUrl 推断回调地址，目录凭据只在服务端使用。
 
-目录来源代码固定为 `employees`，客户端和 App 必须来自持久化注册记录。应用不会创建 App、租户、成员或角色，也不会把 URL 变化当作身份坐标变化。外部身份映射、登录尝试和会话均继续执行现有授权与版本校验。
+钉钉和企业微信都按 `<PROVIDER>_TENANT_<n>_*` 为每个租户声明独立目录和登录入口。钉钉目录来源代码通常为 `employees`，必须与已注册来源代码一致。Apollo 或 YAML 配置需要为每个额外租户复制一组带递增索引的 `tenants[n]` 属性。客户端、App 和租户必须来自持久化注册记录。应用不会创建 App、租户、成员或角色，也不会把 URL 变化当作身份坐标变化。外部身份映射、登录尝试和会话均继续执行现有授权与版本校验。
 
 ### 应用与数据库
 
@@ -543,38 +575,6 @@ mvn -f backend/pom.xml -pl saasforge-modules/notification -am \
 ```
 
 测试和应用日志不得输出邮箱密码、授权码或完整外部供应商响应。
-
-### 阿里云包装 SMS
-
-阿里云包装 SMS 适配器默认关闭，用于部署方提供的短信包装接口和国际短信接口。真实 token、签名、Sender、模板参数和完整手机号都不得写入 `.env.*.example`、日志、投递表或异步任务 payload。
-
-| 变量 | 说明 | 默认值 |
-|---|---|---|
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_ENABLED` | 国内包装短信真实端口开关 | `false` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_PROVIDER_CODE` | 国内包装短信供应商代码 | `aliyun-wrapper-sms` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_ENDPOINT` | 国内包装短信接口地址；启用时必填 | 空 |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_API_CODE` | 国内包装短信 API code | `959` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_RESOURCE_ID` | 国内包装短信凭据绑定使用的注册资源 ID | `2026110919000001` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_POLICY_REVISION` | 国内包装短信认证策略修订 | `1` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_OWNER_SCOPE` | 国内包装短信材料归属，`APP` 或 `GLOBAL` | `GLOBAL` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_OWNER_APP_ID` | 国内包装短信 APP 归属时的显式注册 App ID | 空 |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_REQUEST_TIMEOUT` | 国内包装短信请求超时 | `10s` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_ENABLED` | 国际包装短信真实端口开关 | `false` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_PROVIDER_CODE` | 国际包装短信供应商代码 | `aliyun-global-sms` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_ENDPOINT` | 国际包装短信接口地址；启用时必填 | 空 |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_API_CODE` | 国际包装短信 API code | `960` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_RESOURCE_ID` | 国际包装短信凭据绑定使用的注册资源 ID | `2026110919000002` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_POLICY_REVISION` | 国际包装短信认证策略修订 | `1` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_OWNER_SCOPE` | 国际包装短信材料归属，`APP` 或 `GLOBAL` | `GLOBAL` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_OWNER_APP_ID` | 国际包装短信 APP 归属时的显式注册 App ID | 空 |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_FROM` | 国际短信 Sender/From；启用国际通道时必填 | 空 |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_SMS_TYPE` | 国际短信类型 | `NOTIFY` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_REGION` | 国际短信区域 | `ap-southeast-5` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_ENDPOINT_OVERRIDE` | 国际短信 endpoint override | `dysmsapi.ap-southeast-5.aliyuncs.com` |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_VALIDITY_PERIOD` | 国际短信可选有效期 | 空 |
-| `NOTIFICATION_SMS_ALIYUN_WRAPPER_GLOBAL_CHANNEL_ID` | 国际短信可选渠道 ID | 空 |
-
-包装短信通过「消息中心 → 通道账号」分别选择国内和国际路由的 API Key。配置只保存 HTTPS 包装端点、提供方、用途和归属。旧 `NOTIFICATION_SMS_ALIYUN_WRAPPER_TOKEN` 仅由离线维护命令按[包装短信切换](../security/credential-upgrade.md#阿里云包装短信)读取。
 
 ### 钉钉群机器人
 
@@ -969,7 +969,7 @@ cp functions/external-automation/config/env/.env.local.example \
 | `FILE_MAX_MULTIPART_SIZE`、`FILE_MAX_MULTIPART_REQUEST_SIZE` | `SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE`、`SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE` |
 | `FLYWAY_BASELINE_ON_MIGRATE`、`FLYWAY_VALIDATE_ON_MIGRATE`、`FLYWAY_OUT_OF_ORDER` | 删除，沿用主配置的迁移策略。 |
 | `AGENT_ENABLED`、`AGENT_STUDIO_ENABLED`、`AGENT_STUDIO_PREVIEW_ENABLED`、`BI_ENABLED`、`DATA_EXCHANGE_ENABLED`、`REPORTING_ENABLED` | 删除旧模块开关。Agent 执行默认跟随 AI，部署可用 `AGENT_EXECUTION_ENABLED` 覆盖。 |
-| `ASYNC_TASK_LOCK_*`、`MQ_PUBLISH_MODE`、`NOTIFICATION_DELIVERY_TRIGGER_MODE`、`DATA_EXCHANGE_LOCAL_DEV_KEY`、`NOTIFICATION_SMS_ALIYUN_WRAPPER_SIGN_NAME` | 删除旧部署键。消息路由由持久化目标决定，外部数据源运行凭据由通用凭据提供。 |
+| `ASYNC_TASK_LOCK_*`、`MQ_PUBLISH_MODE`、`NOTIFICATION_DELIVERY_TRIGGER_MODE`、`DATA_EXCHANGE_LOCAL_DEV_KEY` | 删除旧部署键。消息路由由持久化目标决定，外部数据源运行凭据由通用凭据提供。 |
 | `KAFKA_BOOTSTRAP_SERVERS`、`RABBITMQ_HOST` | 删除本地脚本中未使用的键。Kafka 对外地址继续用 `KAFKA_HOST` 与 `KAFKA_PORT`，运行连接在后台登记。 |
 | `EXTERNAL_AUTOMATION_MAINTENANCE_INTERVAL_MS`、`SAASFORGE_FILE_PARSING_DEBUG_ENABLED`、旧元数据发布及通知通道加密短名 | 从仍保存这些字段的运行配置移除。历史密钥材料按对应凭据迁移契约留存。 |
 
@@ -1032,9 +1032,9 @@ logs/saasforge-backend-prod.env
 
 ### 外部身份扫码登录
 
-扫码只配置 `DINGTALK_LOGIN_URL`。客户端和目录来源来自应用注册与同步配置，缺少注册或目录来源时拒绝登录。回调只接受约定的 token 参数，服务端不保存原始外部 token，也不把它传给前端。
+钉钉和企业微信都使用 `*_TENANT_<n>_*` 租户绑定。登录入口代码只来自服务端配置，开始登录时将入口绑定到租户，回调成功后直接创建该租户会话。客户端和目录来源来自应用注册与同步配置，缺少注册、租户 App 授权或目录来源时拒绝登录。钉钉回调接受供应商 token，企业微信回调接受 `code` 和 `state`，服务端不保存原始外部凭据，也不把它传给前端。
 
-服务根据外部 token 中的目录用户标识查找已同步或已绑定的身份，仍复核来源、客户端、用户状态、租户成员和认证版本。外部身份变更会撤销对应旧会话，原生账号资料、密码和独立原生会话保持独立。
+服务根据供应商回调解析出的目录用户标识查找已同步或已绑定的身份，仍复核来源、客户端、用户状态、租户成员和认证版本。外部身份变更会撤销对应旧会话，原生账号资料、密码和独立原生会话保持独立。
 
 会话创建、刷新和租户切换均在服务端复核当前注册客户端、来源策略和本地授权。回调入口设置 no-store/no-referrer，部署网关还应从访问日志中排除 query 和 request line 中的凭据。这里描述的是代码约束，不代表任何外部身份供应商已经完成真实环境验收。
 
@@ -1044,7 +1044,7 @@ logs/saasforge-backend-prod.env
 
 `/start` 与 `/exchange` 的 Origin 必须等于受控前端回调 origin，并先通过 AppClientResolver 的注册与类型验证；即使 client 目录 allowed_origins 暂为空，也不能绕过此来源绑定。换码消费在短事务独占完成后提交，后续本地授权失败或进程中断时必须重新扫码，不恢复旧代码。callback 校验失败会终结尚未校验的尝试；重复已成功 callback 不破坏可用换码。
 
-应用为三个入口（含失败响应）设置 no-store/no-referrer；callback access_token 参数不写应用日志。正式网关同时需排除 query/request_line 凭据，参见 [Nginx 模板](../../deploy/nginx/dingtalk-callback.conf.example)，该模板覆盖整个 callback 前缀（含错误路径），并关闭可能包含完整请求行的该 location 错误日志，失败状态通过脱敏 access log 观测；另检查上游负载均衡日志。此处为部署契约及受控代码验证，不表示外部身份供应商或网关配置已验收。
+应用为三个入口（含失败响应）设置 no-store/no-referrer；callback 参数不写应用日志。正式网关同时需排除 query/request_line 凭据，参见 [钉钉 Nginx 模板](../../deploy/nginx/dingtalk-callback.conf.example) 和 [企业微信 Nginx 模板](../../deploy/nginx/wecom-callback.conf.example)，模板覆盖整个 callback 前缀（含错误路径），并关闭可能包含完整请求行的该 location 错误日志，失败状态通过脱敏 access log 观测；另检查上游负载均衡日志。此处为部署契约及受控代码验证，不表示外部身份供应商或网关配置已验收。
 
 ### 文件解析本地备用渲染器
 

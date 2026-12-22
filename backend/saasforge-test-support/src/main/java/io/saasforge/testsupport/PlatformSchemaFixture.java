@@ -13,7 +13,7 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 /** Exercises the exact current initialization used by the application. */
 public final class PlatformSchemaFixture {
     public static final int BASELINE_PLATFORM_TABLE_COUNT = 395;
-    public static final int CURRENT_PLATFORM_TABLE_COUNT = 407;
+    public static final int CURRENT_PLATFORM_TABLE_COUNT = 406;
 
     private static final String RESOURCES = "classpath*:saasforge-test-schema/V*.sql";
 

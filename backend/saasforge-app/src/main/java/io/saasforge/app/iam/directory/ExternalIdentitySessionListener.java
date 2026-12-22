@@ -23,10 +23,10 @@ public final class ExternalIdentitySessionListener implements DomainEventListene
     public String eventType() { return ExternalIdentityStateChanged.EVENT_TYPE; }
     public EventDispatchMode dispatchMode() { return EventDispatchMode.SYNC_IN_TX; }
     public void onEvent(EventEnvelope envelope) {
-        StandardEventContext.from(envelope.context(), apps);
         Long identityId = InternalIdStrings.requirePositive(Objects.toString(envelope.payload().get("externalIdentityId"), null));
         String sourceCode = Objects.toString(envelope.payload().get("sourceCode"), null);
-        var identity = identities.findGlobalById(identityId).orElseThrow();
+        var context = StandardEventContext.from(envelope.context(), apps);
+        var identity = identities.findById(context.tenantId(), identityId).orElseThrow();
         if (!identity.sourceKey().sourceCode().equals(sourceCode)) { throw new IllegalArgumentException("External identity event source mismatch"); }
         sessions.revokeExternalIdentityGlobally(sourceCode, identityId, identity.authenticationVersion(), "event:" + envelope.eventId());
     }

@@ -14,6 +14,8 @@ public class IamExternalIdentityEntity {
     public void setAuthenticationVersion(Long value) { authenticationVersion = value; }
     @TableId(value = "id", type = IdType.ASSIGN_ID)
     private Long id;
+    @TableField("tenant_id")
+    private Long tenantId;
     @TableField("user_id")
     private Long userId;
     @TableField("source_code")
@@ -69,6 +71,8 @@ public class IamExternalIdentityEntity {
 
     public Long getId() { return id; }
     public void setId(Long value) { id = value; }
+    public Long getTenantId() { return tenantId; }
+    public void setTenantId(Long value) { tenantId = value; }
 
     public Long getUserId() { return userId; }
     public void setUserId(Long value) { userId = value; }

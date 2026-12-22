@@ -18,7 +18,7 @@
 
 [策略状态约束](../../backend/saasforge-app/src/main/resources/db/migration/V20261212220530__agent_policy_active_retired.sql)只允许启用和退役。升级已有环境前运行 `SELECT count(*) FROM agent_policy WHERE status = 'STAGED';`。结果必须为零。存在待发布的历史策略时迁移会拒绝继续，须先由数据负责人核实来源及后续处置，禁止补造激活人或批量改状态。
 
-完整迁移后共有 **407 张平台表、1 个视图、零物理外键**。权限合计 384 项，含 322 项 API 动作和 62 项菜单权限。目录 405 行，加上就绪记录共 425 行。追加权限均未写入角色关联。上线前核对 [Agent 资源通配授权](../security/permission-design.md)和 ALL 数据范围。
+完整迁移后共有 **406 张平台表、1 个视图、零物理外键**。权限合计 384 项，含 322 项 API 动作和 62 项菜单权限。目录 405 行，加上 19 条就绪记录共 424 行。追加权限均未写入角色关联。上线前核对 [Agent 资源通配授权](../security/permission-design.md)和 ALL 数据范围。
 
 MCP 连接启用状态从 `ENABLED` 一次性转换为 `ACTIVE`，停用值不变。配置更新不再接受状态，改由独立启停接口控制。切换前应暂停相关读写与派发，备份数据库，协调迁移与前后端切换。核对原启用和停用数量、权限及新操作回执后再恢复流量。旧服务不能与新状态混跑，回退须恢复匹配的应用与数据快照。
 
@@ -48,7 +48,7 @@ MCP 连接启用状态从 `ENABLED` 一次性转换为 `ACTIVE`，停用值不�
 | 权限目录 | `sys_permission` 368 行：306 项 API 动作（304 GLOBAL、2 APP）及 62 项菜单权限（59 APP、3 GLOBAL） |
 | 菜单目录 | `sys_menu` 10 行，包含身份同步和 AI 模型管理入口 |
 
-上述 13 张目录表共 389 行；`credential_adoption_batch` 另有 20 条空库就绪记录，合计 409 行。批次覆盖发布目标、外部 JDBC（含拒绝版本）、文件解析完成订阅、Agent MCP、签名 IM HTTP、SMTP、包装短信、钉钉机器人、HTTP 服务商、Kafka、RocketMQ/RabbitMQ、沙箱控制面、托管函数、文件存储、电子签章、两类原生 OCR、微信支付及腾讯云短信；见[通用凭据离线采用](../security/credential-upgrade.md)。这些记录不包含供应商凭据，也不会启用外部连接。目录登记不会自动授予普通用户或租户角色权限。
+上述 13 张目录表共 389 行；两份初始化基线中的 `credential_adoption_batch` 另有 20 条空库就绪记录，合计 409 行。后续迁移会清理已废弃的 `NOTIFICATION_WRAPPED_SMS` 记录，当前完整迁移保留 19 条就绪记录。其余批次覆盖发布目标、外部 JDBC（含拒绝版本）、文件解析完成订阅、Agent MCP、签名 IM HTTP、SMTP、钉钉机器人、HTTP 服务商、Kafka、RocketMQ/RabbitMQ、沙箱控制面、托管函数、文件存储、电子签章、两类原生 OCR、微信支付及腾讯云短信；见[通用凭据离线采用](../security/credential-upgrade.md)。这些记录不包含供应商凭据，也不会启用外部连接。目录登记不会自动授予普通用户或租户角色权限。
 
 管理员初始为 `DISABLED`，密码字段为 `!INITIALIZATION_REQUIRED`。应用仅用显式部署凭据激活，并记录 SYSTEM 初始化来源。SQL 没有可登录的通用密码。`sys_user` 和 `sys_permission` 的种子使用 SYSTEM、空主体 ID、`migration:V20261117102501` 执行来源与初始版本 0。空库就绪记录的执行来源是 `credential-adoption:migration:V20261117102501`。
 

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
 import io.saasforge.app.auth.dingtalk.DingtalkSsoPolicy;
 import io.saasforge.app.auth.dingtalk.DingtalkSsoPolicyRegistry;
+import io.saasforge.app.auth.external.ExternalLoginPolicyResolver;
 import io.saasforge.app.iam.directory.ExternalIdentitySessionListener;
 import io.saasforge.authsession.adapter.persistence.mybatis.AuthRefreshSessionMapper;
 import io.saasforge.authsession.adapter.persistence.mybatis.AuthRefreshTokenMapper;
@@ -82,15 +83,16 @@ class ExternalIdentitySessionAuthorityPostgresTest {
             users.insert(new IamUser(5001L, IamUserType.INTERNAL, "existing-account", null, null, "synthetic-native-hash", "Local user",
                     IamUserStatus.ACTIVE, false, null, now, now, actor, actor, 0L));
             var key = new DirectorySourceKey("employees", "company-a");
-            var candidate = IamExternalIdentity.observed(6001L, key, new DirectoryUserSnapshot("-101", "ding-a", null, "Employee", null, null, null, false),
+            var candidate = IamExternalIdentity.observed(6001L, 1L, key, new DirectoryUserSnapshot("-101", "ding-a", null, "Employee", null, null, null, false),
                     null, null, actor, now); identities.insert(candidate);
             var bound = candidate.bind(5001L, new MetadataMaintenanceActor(PrincipalType.SYS_USER, 1L, null), now);
             assertThat(identities.update(bound, candidate.versionNo())).isTrue();
             var sources = new ConfiguredDirectorySourceRegistry(List.of(new DirectorySourceDefinition(key, "员工", Set.of("platform"), 100)), Map.of(key, mock(UserDirectoryGateway.class)));
-            var policy = new DingtalkSsoPolicy(1L, "platform-admin-web", key,
+            var policy = new DingtalkSsoPolicy(1L, 1L, "tenant-a", "tenant-a-dingtalk", "platform-admin-web", key,
                     URI.create("https://sso.example.test/login-ding.html#/login"), URI.create("https://api.example.test/"),
-                    URI.create("https://web.example.test/login/dingtalk/callback"), "saasforge", "synthetic-app");
-            var authority = new IamExternalSessionAuthority(identities, users, new DingtalkSsoPolicyRegistry(List.of(policy)), sources, clients);
+                    URI.create("https://web.example.test/login/external/dingtalk/callback"), "saasforge", "synthetic-app");
+            var authority = new IamExternalSessionAuthority(identities, users,
+                    new ExternalLoginPolicyResolver(List.of(new DingtalkSsoPolicyRegistry(List.of(policy)))), sources, clients);
             var sequence = new AtomicInteger(); var target = new RefreshSessionService(repository, () -> "synthetic-refresh-" + sequence.incrementAndGet(),
                     token -> "hash:" + token, clock, new RefreshSessionTtlPolicy(Duration.ofDays(7), Duration.ofDays(30), Duration.ofDays(90)), authority);
             var proxy = new ProxyFactory(target); proxy.setProxyTargetClass(true); proxy.addAdvice(new TransactionInterceptor(manager, new AnnotationTransactionAttributeSource()));
@@ -116,7 +118,7 @@ class ExternalIdentitySessionAuthorityPostgresTest {
                     .isEqualTo(nativeSession.sessionId());
             var rebound = unbound.bind(5001L, new MetadataMaintenanceActor(PrincipalType.SYS_USER, 1L, null), now);
             assertThat(identities.update(rebound, unbound.versionNo())).isTrue();
-            assertThatThrownBy(() -> authority.requireIdentityCurrent(origin, 5001L, app, "platform-admin-web")).isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(() -> authority.requireIdentityCurrent(origin, 5001L, app, "platform-admin-web", 1L)).isInstanceOf(RuntimeException.class);
             var current = sessions.create(new CreateRefreshSessionCommand(context, RefreshClientType.ADMIN_WEB, "platform-admin-web",
                     SessionAuthenticationOrigin.externalIdentity("employees", 6001L, rebound.authenticationVersion())));
             tx.executeWithoutResult(status -> listener.onEvent(event));

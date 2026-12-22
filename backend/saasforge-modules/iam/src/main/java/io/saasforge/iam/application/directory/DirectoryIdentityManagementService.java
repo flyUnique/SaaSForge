@@ -41,7 +41,7 @@ public class DirectoryIdentityManagementService {
         if (!source.key().equals(key)) {
             throw new IllegalArgumentException("Directory namespace must match registered configuration");
         }
-        var identity = identities.findGlobalByKey(key, uuid).orElseThrow(DirectoryIdentityManagementService::notFound);
+        var identity = identities.findByKey(context.tenantId(), key, uuid).orElseThrow(DirectoryIdentityManagementService::notFound);
         var user = users.findById(localUserId).orElseThrow(DirectoryIdentityManagementService::notFound);
         if (user.userType() != IamUserType.INTERNAL || user.status() != IamUserStatus.ACTIVE) {
             throw new ApplicationException(ErrorType.CONFLICT, "DIRECTORY_BINDING_USER_INVALID", "Choose an active internal user");
@@ -57,7 +57,7 @@ public class DirectoryIdentityManagementService {
     @Transactional
     public void unbind(SecurityContext context, Long identityId) {
         authorization.requireControlPlane(context, "unbind");
-        var identity = identities.findGlobalById(identityId).orElseThrow(DirectoryIdentityManagementService::notFound);
+        var identity = identities.findById(context.tenantId(), identityId).orElseThrow(DirectoryIdentityManagementService::notFound);
         var source = authorization.require(context, identity.sourceKey().sourceCode(), "unbind");
         if (!source.key().equals(identity.sourceKey())) {
             throw new IllegalArgumentException("Directory namespace must match registered configuration");

@@ -36,7 +36,6 @@ const apiMocks = vi.hoisted(() => {
     getEmailSettings: vi.fn().mockResolvedValue({}),
     getMessageDelivery: vi.fn(),
     listMessageChannelAccounts: vi.fn().mockResolvedValue(emptyPage),
-    listWrappedSmsCredentials: vi.fn().mockResolvedValue([]),
     listMessageDeliveries: vi.fn().mockResolvedValue(emptyPage),
     listMessageEventRules: vi.fn().mockResolvedValue(emptyPage),
     listMessageTemplateVersions: vi.fn().mockResolvedValue([]),

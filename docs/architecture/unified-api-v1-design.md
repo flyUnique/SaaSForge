@@ -56,14 +56,14 @@ MVC slice 验证 HTTP 状态、错误码、字符串 ID、参数校验、响应�
 
 详细约束见 [权限设计](../security/permission-design.md)、[API Key](../security/api-key-access-design.md)、[App 与租户](./app-tenant-data-scope.md) 和 [质量门禁](../scope/quality-gates-scope.md)。
 
-### 内部钉钉扫码公开能力
+### 外部登录公开能力
 
-以下三个入口逐个声明 `@PublicApi`，不会建立默认 App/租户上下文：
+以下三个 provider-neutral 入口逐个声明 `@PublicApi`，不会建立默认 App/租户上下文。`{provider}` 当前可配置为 `dingtalk` 或 `wecom`，新的外部身份源复用同一契约：
 
 | 方法与路径 | 上下文与凭据边界 |
 |---|---|
-| POST `/api/v1/auth/dingtalk/start` | 已注册 SYS_USER Web client + 受控 Origin；challengeDigest 为浏览器 verifier 的 SHA-256 hex，不接受 returnUrl/appId/tenantId/actor |
-| GET `/api/v1/auth/dingtalk/callback/{attemptCode}` | 32 字节随机公开尝试能力，服务端恢复持久 App/client/来源；access_token 按既有 HS256 格式解析 userId／exp，不执行公司 JWT 验签，303 仅返回一次性换码 |
-| POST `/api/v1/auth/dingtalk/exchange` | 相同 App/client/Origin、一次性 code 与同标签页 verifier；消费后复核本地来源认证版本、账号及租户授权，失败须重新扫码 |
+| POST `/api/v1/auth/external/{provider}/start` | 已注册 SYS_USER Web client + 受控 Origin；challengeDigest 为浏览器 verifier 的 SHA-256 hex，不接受 returnUrl/appId/tenantId/actor |
+| GET `/api/v1/auth/external/{provider}/callback/{attemptCode}` | provider 声明并校验回调参数，服务端恢复持久 App/client/来源，303 仅返回一次性换码 |
+| POST `/api/v1/auth/external/{provider}/exchange` | 相同 App/client/Origin、一次性 code 与同标签页 verifier；消费后复核本地来源认证版本、账号及租户授权，失败须重新登录 |
 
-入口不扩大为 `/auth/dingtalk/**` 通配公开策略。成功与失败均发送 no-store/no-referrer；浏览器只接收一次性 code，不收到公司 token。callback query 不写入应用日志；网关必须使用排除 query 的日志格式，示例见 [回调网关模板](../../deploy/nginx/dingtalk-callback.conf.example)。该模板须按实际 http/server/upstream 配置合入，不表示真实网关已验收。
+入口不扩大为 `/auth/external/**` 通配公开策略。成功与失败均发送 no-store/no-referrer；浏览器只接收一次性 code，不收到 provider token。callback query 不写入应用日志；网关必须使用排除 query 的日志格式，示例见 [钉钉回调网关模板](../../deploy/nginx/dingtalk-callback.conf.example) 和 [企业微信回调网关模板](../../deploy/nginx/wecom-callback.conf.example)。模板须按实际 http/server/upstream 配置合入，不表示真实网关已验收。

@@ -14,8 +14,8 @@ import { AdminLayout } from '../../layouts/AdminLayout/AdminLayout';
 import { PlatformLayout } from '../../layouts/PlatformLayout/PlatformLayout';
 import { ForbiddenPage } from '../../pages/forbidden/ForbiddenPage';
 import { LoginPage } from '../../pages/login/LoginPage';
-import { DingtalkCallbackPage } from '../../pages/login/DingtalkCallbackPage';
-import { dingtalkCallbackLoader } from '../../features/auth/dingtalk/dingtalkCallbackLoader';
+import { ExternalCallbackPage } from '../../pages/login/ExternalCallbackPage';
+import { externalLoginCallbackLoader } from '../../features/auth/externalCallbackLoader';
 import { NotFoundPage } from '../../pages/not-found/NotFoundPage';
 import { RequireTenantTypeRoute } from '../../features/permissions/RequireTenantTypeRoute';
 import { RequireAuthRoute } from '../../features/permissions/RequireAuthRoute';
@@ -60,7 +60,7 @@ export const router = createBrowserRouter([
         path: 'login',
         element: <LoginPage />
       },
-      { path: 'login/dingtalk/callback', element: <DingtalkCallbackPage />, loader: dingtalkCallbackLoader },
+      { path: 'login/external/:provider/callback', element: <ExternalCallbackPage />, loader: externalLoginCallbackLoader },
       {
         path: 'forbidden',
         element: <ForbiddenPage />

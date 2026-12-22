@@ -89,13 +89,13 @@ class ConfiguredNotificationProviderBindingCatalogTest {
         when(gateway.legacyAvailable()).thenReturn(true);
         var sender = new TencentCloudSmsSender(new TencentCloudSmsMessageChannelPort(props, gateway));
         var router = new io.saasforge.notification.adapter.channel.sms.RoutingSmsMessageChannelPort("sms-router", List.of(), List.of(sender));
-        var catalog = new ConfiguredNotificationProviderBindingCatalog(mock(NotificationRepository.class), null, List.of(router), List.of(sender), null, props, null, org.mockito.Mockito.mock(io.saasforge.metadata.installation.MetadataOwnerAuthorizationPort.class));
+        var catalog = new ConfiguredNotificationProviderBindingCatalog(mock(NotificationRepository.class), null, List.of(router), List.of(sender), null, props, org.mockito.Mockito.mock(io.saasforge.metadata.installation.MetadataOwnerAuthorizationPort.class));
         assertThat(catalog.candidates(access, RESOURCE_OWNER, MessageChannel.SMS, 0, 20, "").items()).singleElement().satisfies(d -> {
             assertThat(d.code()).isEqualTo("TENCENT_CLOUD");
             assertThat(d.supportedSendModes()).containsExactly(io.saasforge.notification.port.SmsProviderSendMode.TEMPLATE_CODE);
             assertThat(d.toString()).doesNotContain("test-secret-id", "test-secret-key", "target-app");
         });
-        assertThat(new ConfiguredNotificationProviderBindingCatalog(mock(NotificationRepository.class), null, List.of(router), List.of(), null, props, null, org.mockito.Mockito.mock(io.saasforge.metadata.installation.MetadataOwnerAuthorizationPort.class))
+        assertThat(new ConfiguredNotificationProviderBindingCatalog(mock(NotificationRepository.class), null, List.of(router), List.of(), null, props, org.mockito.Mockito.mock(io.saasforge.metadata.installation.MetadataOwnerAuthorizationPort.class))
                 .candidates(access, RESOURCE_OWNER, MessageChannel.SMS, 0, 20, "").items()).isEmpty();
     }
 
@@ -110,7 +110,7 @@ class ConfiguredNotificationProviderBindingCatalogTest {
         var sender = new TencentCloudSmsSender(new TencentCloudSmsMessageChannelPort(properties, gateway));
         var router = new RoutingSmsMessageChannelPort("sms-router", List.of(), List.of(sender));
         var catalog = new ConfiguredNotificationProviderBindingCatalog(mock(NotificationRepository.class), null,
-                List.of(router), List.of(sender), null, properties, null,
+                List.of(router), List.of(sender), null, properties,
                 mock(io.saasforge.metadata.installation.MetadataOwnerAuthorizationPort.class));
         assertThat(catalog.candidates(access, RESOURCE_OWNER, MessageChannel.SMS, 0, 20, "").items()).isEmpty();
     }
@@ -122,7 +122,7 @@ class ConfiguredNotificationProviderBindingCatalogTest {
         var port = mock(io.saasforge.notification.adapter.channel.dingtalk.DingTalkRobotMessageChannelPort.class);
         when(port.channel()).thenReturn(MessageChannel.DINGTALK);
         when(port.providerCode()).thenReturn("DINGTALK_ROBOT");
-        var catalog = new ConfiguredNotificationProviderBindingCatalog(repository, credentials, List.of(port), List.of(), null, null, null,
+        var catalog = new ConfiguredNotificationProviderBindingCatalog(repository, credentials, List.of(port), List.of(), null, null,
                 mock(io.saasforge.metadata.installation.MetadataOwnerAuthorizationPort.class));
         var app = new NativeMetadataOwner(MetadataScope.APP, 21L, null);
         var page = catalog.candidates(access, app, MessageChannel.DINGTALK, 0, 20, "");
@@ -134,7 +134,7 @@ class ConfiguredNotificationProviderBindingCatalogTest {
         });
         assertThat(catalog.candidates(access, app, MessageChannel.DINGTALK, 1, 20, "").items()).isEmpty();
         org.mockito.Mockito.verifyNoInteractions(repository, credentials);
-        assertThat(new ConfiguredNotificationProviderBindingCatalog(repository, null, List.of(port), List.of(), null, null, null,
+        assertThat(new ConfiguredNotificationProviderBindingCatalog(repository, null, List.of(port), List.of(), null, null,
                 mock(io.saasforge.metadata.installation.MetadataOwnerAuthorizationPort.class))
                 .candidates(access, app, MessageChannel.DINGTALK, 0, 20, "").items()).isEmpty();
     }
@@ -145,7 +145,7 @@ class ConfiguredNotificationProviderBindingCatalogTest {
         var credentials = mock(io.saasforge.notification.port.DingTalkRobotCredentialPort.class);
         var port = mock(io.saasforge.notification.adapter.channel.dingtalk.DingTalkRobotMessageChannelPort.class);
         when(port.channel()).thenReturn(MessageChannel.DINGTALK);
-        var catalog = new ConfiguredNotificationProviderBindingCatalog(repository, credentials, List.of(port), List.of(), null, null, null, org.mockito.Mockito.mock(io.saasforge.metadata.installation.MetadataOwnerAuthorizationPort.class));
+        var catalog = new ConfiguredNotificationProviderBindingCatalog(repository, credentials, List.of(port), List.of(), null, null, org.mockito.Mockito.mock(io.saasforge.metadata.installation.MetadataOwnerAuthorizationPort.class));
         var now = java.time.Instant.parse("2026-10-03T00:00:00Z");
         var account = new io.saasforge.notification.domain.MessageChannelAccount(41L, 21L, 11L, MessageChannel.DINGTALK, "target-group", "Group",
                 null, null, 0, io.saasforge.notification.domain.MessageChannelAccountStatus.ENABLED, "{}", "secret://target", null, null, null, null, now, now, 2L);
@@ -164,6 +164,6 @@ class ConfiguredNotificationProviderBindingCatalogTest {
     }
 
     private ConfiguredNotificationProviderBindingCatalog catalog(List<io.saasforge.notification.port.MessageChannelPort> ports, EmailChannelProperties email) {
-        return new ConfiguredNotificationProviderBindingCatalog(mock(NotificationRepository.class), null, ports, List.of(), email, null, null, org.mockito.Mockito.mock(io.saasforge.metadata.installation.MetadataOwnerAuthorizationPort.class));
+        return new ConfiguredNotificationProviderBindingCatalog(mock(NotificationRepository.class), null, ports, List.of(), email, null, org.mockito.Mockito.mock(io.saasforge.metadata.installation.MetadataOwnerAuthorizationPort.class));
     }
 }

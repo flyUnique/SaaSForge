@@ -21,7 +21,6 @@ import { useMessageRules } from '../../features/messages/useMessageRules';
 import { useMessageTemplates } from '../../features/messages/useMessageTemplates';
 import { useMessageChannelAccounts } from '../../features/messages/useMessageChannelAccounts';
 import { SmtpCredentialSettings } from '../../features/messages/SmtpCredentialSettings';
-import { WrappedSmsCredentialSettings } from '../../features/messages/WrappedSmsCredentialSettings';
 import { useMessageEmailSettings } from '../../features/messages/useMessageEmailSettings';
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
 
@@ -1050,7 +1049,6 @@ export function MessagesPage({
       label: '通道账号',
       children: (
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          {activeTab === 'channel-accounts' && <WrappedSmsCredentialSettings />}
           {channelAccountQueryToolbar}
           <DataTableShell<MessageChannelAccount>
             recordLayout={{

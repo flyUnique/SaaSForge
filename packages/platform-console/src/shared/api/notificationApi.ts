@@ -90,17 +90,6 @@ export type SmtpCredentialSelection = {
   canSelect: boolean;
 };
 
-export type WrappedSmsCredentialSelection = {
-  route: 'ALIYUN_DOMESTIC' | 'ALIYUN_GLOBAL';
-  ownerScope: 'APP' | 'GLOBAL';
-  providerId: string;
-  policyRevision: string;
-  credentialId: string | undefined;
-  bindingId: string | undefined;
-  bindingVersion: string | undefined;
-  canChange: boolean;
-};
-
 export type UpdateEmailChannelSettingsPayload = {
   defaultSignature: EmailDefaultSignature;
 };
@@ -663,47 +652,6 @@ function parseSmtpCredentialSelection(value: unknown): SmtpCredentialSelection |
     connectionRevision: internalId(raw.connectionRevision),
     credentialId: raw.credentialId == null ? undefined : internalId(raw.credentialId),
     canSelect: raw.canSelect === true
-  };
-}
-
-const wrappedSmsCredentialPath = '/notifications/sms-providers/aliyun-wrapper-credentials';
-
-export async function listWrappedSmsCredentials(): Promise<WrappedSmsCredentialSelection[]> {
-  const response = await requestJson<unknown>(wrappedSmsCredentialPath);
-  if (!Array.isArray(response)) throw new Error('Invalid SMS credential selections');
-  return response.map(parseWrappedSmsCredential);
-}
-
-export async function bindWrappedSmsCredential(selection: WrappedSmsCredentialSelection, credentialId: string): Promise<WrappedSmsCredentialSelection> {
-  const { providerId, policyRevision } = selection;
-  return parseWrappedSmsCredential(await requestJson<unknown>(wrappedSmsCredentialPath, {
-    method: 'PUT',
-    body: JSON.stringify({ providerId, policyRevision, credentialId })
-  }));
-}
-
-export async function unbindWrappedSmsCredential(selection: WrappedSmsCredentialSelection): Promise<void> {
-  const { ownerScope, bindingId, bindingVersion } = selection;
-  await requestJson<unknown>(`${wrappedSmsCredentialPath}/unbind`, {
-    method: 'POST',
-    body: JSON.stringify({ ownerScope, bindingId, bindingVersion })
-  });
-}
-
-function parseWrappedSmsCredential(value: unknown): WrappedSmsCredentialSelection {
-  if (!value || typeof value !== 'object') throw new Error('Invalid SMS credential selection');
-  const raw = value as Record<string, unknown>;
-  if ((raw.route !== 'ALIYUN_DOMESTIC' && raw.route !== 'ALIYUN_GLOBAL') ||
-      (raw.ownerScope !== 'APP' && raw.ownerScope !== 'GLOBAL')) throw new Error('Invalid SMS credential selection');
-  return {
-    route: raw.route,
-    ownerScope: raw.ownerScope,
-    providerId: internalId(raw.providerId),
-    policyRevision: internalId(raw.policyRevision),
-    credentialId: raw.credentialId == null ? undefined : internalId(raw.credentialId),
-    bindingId: raw.bindingId == null ? undefined : internalId(raw.bindingId),
-    bindingVersion: raw.bindingVersion == null ? undefined : internalId(raw.bindingVersion),
-    canChange: raw.canChange === true
   };
 }
 

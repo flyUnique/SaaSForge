@@ -182,9 +182,6 @@ export function inferSmsRegion(config: Record<string, unknown>): SmsRegion {
   ) {
     return 'HONG_KONG';
   }
-  if (config.providerRoute === 'ALIYUN_GLOBAL') {
-    return 'HONG_KONG';
-  }
   return 'MAINLAND';
 }
 

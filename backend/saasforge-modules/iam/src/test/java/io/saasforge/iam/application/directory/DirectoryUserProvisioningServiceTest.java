@@ -71,7 +71,7 @@ class DirectoryUserProvisioningServiceTest {
         assertThat(result.outcome().name()).isEqualTo("CONFLICT");
         assertThat(result.identity().userId()).isNull();
         assertThat(users.values).hasSize(1);
-        assertThat(identities.findGlobalByKey(KEY, "-101")).contains(existing);
+        assertThat(identities.findByKey(1L, KEY, "-101")).contains(existing);
     }
 
     private static DirectoryUserSnapshot snapshot(boolean fired, String mobile) {
@@ -94,8 +94,8 @@ class DirectoryUserProvisioningServiceTest {
     }
 
     private static final class Identities implements ExternalIdentityRepository {
-        public io.saasforge.iam.core.directory.DirectoryResultPage<IamExternalIdentity> pageGlobalBySource(
-                DirectorySourceKey key, String keyword, long offset, int limit) {
+        public io.saasforge.iam.core.directory.DirectoryResultPage<IamExternalIdentity> pageBySource(
+                Long tenantId, DirectorySourceKey key, String keyword, long offset, int limit) {
             return new io.saasforge.iam.core.directory.DirectoryResultPage<>(List.of(), 0);
         }
         final Map<Long, IamExternalIdentity> values = new HashMap<>();
@@ -104,10 +104,10 @@ class DirectoryUserProvisioningServiceTest {
             if (values.get(identity.identityId()).versionNo() != version) { return false; }
             values.put(identity.identityId(), identity); return true;
         }
-        public Optional<IamExternalIdentity> findGlobalByKey(DirectorySourceKey key, String uuid) {
+        public Optional<IamExternalIdentity> findByKey(Long tenantId, DirectorySourceKey key, String uuid) {
             return values.values().stream().filter(i -> i.sourceKey().equals(key) && i.externalUuid().equals(uuid)).findFirst();
         }
-        public Optional<IamExternalIdentity> findGlobalByIdForUpdate(Long id) { return findGlobalById(id); }
-        public Optional<IamExternalIdentity> findGlobalById(Long id) { return Optional.ofNullable(values.get(id)); }
+        public Optional<IamExternalIdentity> findByIdForUpdate(Long tenantId, Long id) { return findById(tenantId, id); }
+        public Optional<IamExternalIdentity> findById(Long tenantId, Long id) { return Optional.ofNullable(values.get(id)); }
     }
 }

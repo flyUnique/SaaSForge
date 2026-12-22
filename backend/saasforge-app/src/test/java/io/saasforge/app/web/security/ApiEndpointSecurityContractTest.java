@@ -25,7 +25,7 @@ class ApiEndpointSecurityContractTest {
 
     private static final Set<String> PUBLIC = Set.of(
             "GET /api/v1/auth/bootstrap",
-            "GET /api/v1/auth/dingtalk/callback/{attemptCode}",
+            "GET /api/v1/auth/external/dingtalk/callback/{attemptCode}",
             "GET /api/v1/credential-oauth/authorizations/{attemptId}/complete",
             "GET /api/v1/credential-oauth/callback/{registrationId}",
             "GET /api/v1/credential-oauth/result",
@@ -34,8 +34,8 @@ class ApiEndpointSecurityContractTest {
             "GET /api/v1/report-shares/{token}/regions/{regionKey}",
             "GET /api/v1/report-shares/{token}/slots/{slotKey}",
             "GET /api/v1/report-shares/{token}/viewer",
-            "POST /api/v1/auth/dingtalk/exchange",
-            "POST /api/v1/auth/dingtalk/start",
+            "POST /api/v1/auth/external/dingtalk/exchange",
+            "POST /api/v1/auth/external/dingtalk/start",
             "POST /api/v1/auth/login",
             "POST /api/v1/auth/login-verifications",
             "POST /api/v1/auth/logout",

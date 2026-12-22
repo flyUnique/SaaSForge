@@ -47,7 +47,7 @@ class DirectorySyncWebMvcTest extends AbstractWebMvcSliceTest {
         var key = new io.saasforge.iam.core.directory.DirectorySourceKey("employees", "company-a");
         var now = java.time.Instant.parse("2026-10-14T00:00:00Z");
         var actor = io.saasforge.metadata.installation.MetadataMaintenanceActor.system("test:directory-binding-transport");
-        var identity = io.saasforge.iam.core.directory.IamExternalIdentity.observed(9007199254740995L, key,
+        var identity = io.saasforge.iam.core.directory.IamExternalIdentity.observed(9007199254740995L, 1L, key,
                 new io.saasforge.iam.core.directory.DirectoryUserSnapshot("-101", "ding-a", null, "Fixture", null, null, null, false),
                 9007199254740993L, null, actor, now);
         when(sources.source("employees")).thenReturn(new io.saasforge.iam.core.directory.DirectorySourceDefinition(key, "员工", java.util.Set.of("app-one"), 100));

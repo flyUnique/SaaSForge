@@ -43,7 +43,7 @@ import {
 import { clearAuthMeSession, getAuthMeFromSession, setAuthMeSession } from './authMeSessionStorage';
 import { reloadAuthenticatedApp } from './reloadAuthenticatedApp';
 import { resolveTenantSwitchLandingPath } from './tenantSwitchLanding';
-import { clearDingtalkAttempt } from './dingtalk/dingtalkLoginAttempt';
+import { clearExternalLoginAttempt } from './externalLoginAttempt';
 
 type AuthContextValue = {
   accessToken: string | null;
@@ -101,7 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const clearLocalState = useCallback(() => {
     advancePasswordAttempt();
     selectionIntent.current = null;
-    clearDingtalkAttempt();
+    clearExternalLoginAttempt();
     clearAuthSession();
     clearAuthMeSession();
     setRecoveryFailure(null);
@@ -173,7 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(async (request: LoginRequest) => {
     selectionIntent.current = null;
     setTenantSelection(null);
-    clearDingtalkAttempt();
+    clearExternalLoginAttempt();
     const attempt = advancePasswordAttempt();
     const revision = getAuthSessionRevision();
     const result = await loginAdmin(request);
@@ -291,7 +291,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => subscribeAuthSession((nextSession) => {
     if (!nextSession || observedSessionVersion.current !== nextSession.version) {
       selectionIntent.current = null;
-      clearDingtalkAttempt();
+      clearExternalLoginAttempt();
       setTenantSelection(null);
     }
     observedSessionVersion.current = nextSession?.version ?? null;

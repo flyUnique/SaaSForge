@@ -315,3 +315,87 @@ IAM、认证会话、租户与 App 作用域、缓存、元数据、异步任务
 - 初始整理过程中产生的不可达旧报告对象已清理，`git fsck --no-reflogs --unreachable` 无输出。
 
 该 Git 仓库是从当前清理后的 SaaSForge 文件树建立的新基线，没有携带原始上游历史。正式公开前仍需在将要发布的远端仓库上运行一次完整历史 secret scanning，并确认远端只接收这份审查后的基线。
+
+## 企业微信配置装配与目录同步测试
+
+复核时间为 2026-12-22。本轮只运行企业微信相关聚焦测试，没有执行耗时的后端、前端或 Python 全量验收。
+
+### 新增测试
+
+- `WecomLoginConfigurationTest` 验证企业微信配置为空时保持安全未启用状态，完整配置时注册 `wecom-employees` 目录来源和外部登录策略，并拒绝非正部门 ID。
+- `WecomDirectoryGatewayTest` 验证官方 `gettoken` 和 `user/list` 地址、参数编码、员工字段映射、离职状态、30 秒缓存、缓存刷新、跨来源分页拒绝、供应商错误、重复用户和禁止跟随重定向。
+
+### 聚焦验证
+
+- `mvn -f backend/pom.xml -pl saasforge-app -Dtest=WecomLoginConfigurationTest,WecomDirectoryGatewayTest,WecomLoginApplicationServiceTest -Dsurefire.failIfNoSpecifiedTests=false test` 通过，9 个测试全部通过。
+- `git diff --check` 通过。
+- `python3 scripts/check_no_physical_foreign_keys.py` 通过，输出为没有物理外键声明且交付基线校验值未变化。
+- 快速扫描未发现旧 Framework 标识、AKIA/私钥边界模式或生成物残留。
+
+### 本轮变更清单
+
+- 新增 `backend/saasforge-app/src/test/java/io/saasforge/app/auth/config/WecomLoginConfigurationTest.java`。
+- 新增 `backend/saasforge-app/src/test/java/io/saasforge/app/iam/config/WecomDirectoryGatewayTest.java`。
+- 本报告同步记录企业微信配置装配与目录同步测试结果。
+
+本轮没有提交或推送，也没有进行真实企业微信凭据、生产回调地址或真实目录接口验收。
+
+## 企业微信租户级身份与登录重构
+
+复核时间为 2026-12-22。本轮按租户内维护配置、身份和登录尝试的设计完成重构，未运行耗时的后端、前端或 Python 全量验收。
+
+### 实际变更
+
+- `sys_user_external_identity` 和 `auth_external_login_attempt` 增加必填 `tenant_id`，外部身份唯一坐标改为租户内唯一，查询、锁定、会话授权和目录同步均显式携带租户。
+- 新增 `V20261222201000__tenant_scope_external_identity_login.sql`，只通过目录同步运行记录或唯一用户租户关系做显式映射，冲突或无法映射的历史记录抛出 `TENANT_MAPPING_REQUIRED` 并回滚，同时完成租户约束、索引、唯一约束和不可变保护函数更新。
+- 企业微信配置改为租户绑定列表，每个绑定包含租户、登录入口编码、企业微信凭据、目录来源和部门；启动装配会校验租户及 App 客户端处于有效状态。
+- 登录入口由服务端策略绑定租户。回调只依据持久化登录尝试恢复租户，兑换后直接按该租户创建会话，不接受客户端覆盖租户。
+- 管理端登录选项和登录尝试状态传递 `loginEntryCode` 与 `tenantCode`。配置样例和环境变量文档改为 `WECOM_TENANT_<n>_*`，移除旧的全局企业微信变量。
+- 补充跨租户身份坐标、登录入口装配、直接租户会话、目录同步和 schema 约束测试，并删除已不再支持的全局身份兼容接口与旧构造器。
+
+### 验证结果
+
+- Maven 编译通过：`mvn -f backend/pom.xml -pl saasforge-app -am -DskipTests -Dspotless.check.skip=true compile`。
+- 企业微信、钉钉配置、登录服务和会话授权聚焦测试通过，16 个测试全部通过。
+- PostgreSQL 聚焦测试通过，8 个测试全部通过，覆盖 PostgreSQL 16/18、跨租户同坐标、身份查询隔离、租户会话授权、显式历史映射、无映射失败和冲突映射回滚。
+- 前端定向 Vitest 通过，38 个测试全部通过。`admin-web` TypeScript 构建检查 `tsc -b` 通过。前端包管理器 `corepack` 在当前环境不可用，因此使用仓库现有 Vitest 直接执行。
+- `git diff --check` 通过。
+- `python3 scripts/check_no_physical_foreign_keys.py` 通过，仍为零物理外键且交付基线校验值未变化。
+- 旧企业微信全局配置键扫描为 0 命中。IAM 身份接口扫描未发现旧的全局身份查找入口。
+
+### 发布前注意事项
+
+- 迁移不再声明或使用 `tenant_id` 默认值。生产旧库如果存在无法从目录同步运行记录、唯一用户租户关系或已关联身份恢复租户的记录，迁移会失败，发布前必须先完成显式租户映射。
+- 企业微信 `sourceCode` 仍要求在当前装配范围内唯一，因为目录来源注册表按来源码索引。多租户部署需要为每个绑定配置不同来源码。
+- 本轮未使用真实企业微信凭据、真实回调地址或真实目录接口验收，也未运行全量 CI。当前工作树包含此前任务留下的其他变更，本节列出的文件范围仅表示本轮租户级重构相关内容，未提交或推送。
+
+## 钉钉租户级登录重构
+
+复核时间为 2026-12-22。本轮将钉钉登录入口改为租户绑定列表，复用已落地的 `tenant_id` 迁移，并完成定向配置、登录流程和 PostgreSQL 验证。没有运行后端、前端或 Python 全量验收。
+
+### 实际变更
+
+- `saasforge.dingtalk.login` 改为 `tenants[]` 配置。每个绑定声明 `tenantId`、`tenantCode`、`loginEntryCode`、扫码 URL、目录来源代码和目录命名空间，装配时校验租户存在、状态为 ACTIVE、已授权当前 App，且目录命名空间与注册来源一致。
+- `DingtalkSsoPolicyRegistry` 按 App、客户端和登录入口索引策略，登录入口响应返回 `tenantCode`。多入口时不再隐式选择租户，缺少入口代码会拒绝开始登录。
+- 登录尝试仍把策略的 `tenant_id` 持久化。回调、换码和外部会话重新校验 App、客户端、租户和目录来源，兑换调用 `completeForTenant`，直接创建登录尝试绑定的租户会话。
+- 外部策略解析器和会话授权增加 tenant-aware 查询，避免多个租户共用目录来源时由来源代码选中错误策略。
+- 删除会话授权类的钉钉专用旧构造重载，应用装配和测试统一使用 `ExternalLoginPolicyResolver`。
+- 旧的单值钉钉登录配置路径已移除。环境模板和变量文档改为 `DINGTALK_TENANT_<n>_*`。
+- `config/apollo/PRO/application.properties` 增加钉钉目录同步和第一个租户登录入口的索引配置。额外租户按相同的 `tenants[n]` 属性组递增索引配置。
+- 现有 `V20261222201000__tenant_scope_external_identity_login.sql` 已覆盖钉钉身份和登录尝试的 `tenant_id` 映射。本轮保留显式目录运行记录或唯一租户成员关系映射，无法映射或冲突时仍抛出 `TENANT_MAPPING_REQUIRED` 并回滚，没有引入默认租户回填。
+
+### 聚焦验证
+
+- 钉钉配置、环境变量、策略、登录入口和会话授权测试通过，18 个单元测试全部通过，其中本轮新增双租户配置断言和 3 个登录服务测试。
+- `DingtalkLoginFlowPostgresTest` 通过，1 个测试覆盖扫码、回调、换码消费、租户成员授权和会话创建，并断言会话持久化为登录尝试绑定的 `tenant_id`。
+- `InternalDingtalkSchemaPostgresTest` 通过，9 个测试覆盖 PostgreSQL 16/18、显式历史租户映射、无映射失败、冲突映射回滚、租户内身份唯一性和登录尝试约束。
+- `git diff --check` 通过。
+- `python3 scripts/check_no_physical_foreign_keys.py` 通过，仍为零物理外键且交付基线校验值未变化。
+- 旧钉钉单值登录配置键扫描为 0 命中。
+- 直接以 `saasforge-app/pom.xml` 单模块编译时会读取本地过期的依赖产物并出现与当前源码不一致的 IAM 测试编译错误，随后已按 reactor 方式使用 `backend/pom.xml -pl saasforge-app -am` 重跑，新增 3 个钉钉服务测试通过。该单模块命令不作为本轮验证结果。
+- 刷新本地 `saasforge-iam` 依赖产物后，单模块钉钉配置测试也通过。该依赖刷新只用于消除本地构建缓存差异，没有改变源码范围。
+
+### 发布前注意事项
+
+- 生产部署必须为每个钉钉登录入口配置完整的 `DINGTALK_TENANT_<n>_*` 组，并确保来源代码和命名空间已经由目录注册配置提供。
+- 本轮只做定向测试，没有验证真实钉钉供应商 token、真实回调地址、真实目录接口或完整 CI。当前工作树仍包含此前任务留下的其他变更，本节只列钉钉租户登录相关内容，未提交或推送。

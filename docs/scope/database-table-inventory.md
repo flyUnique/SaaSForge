@@ -13,7 +13,7 @@
 ## 如何阅读
 
 - 使用表名在 Flyway 迁移中定位定义；“代码依据”定位所属 Entity、Mapper、Repository、应用服务或数据库维护机制。作用域和主体字段以结构及所属契约为准。
-- 完整迁移后的 407 张平台表中，388 张列在下方的模块表格，另 19 张按调试、诊断和回调流程在文末单列。模块表数已包含这些表。
+- 完整迁移后的 406 张平台表中，387 张列在下方的模块表格，另 19 张按调试、诊断和回调流程在文末单列。模块表数已包含这些表。
 - “职责”是阅读分类：配置、版本内容、运行聚合、技术过程、关联、动作历史、日志、授权凭据、协调状态；不替代正式审计类型登记。全部跨表关联均为逻辑引用，不表示存在物理外键；存在性、状态、作用域、授权和删除规则由所属应用服务及其事务/锁协议维护。
 - `app_id` / `source_app_id` 与 `tenant_id` 必须沿可信上下文贯穿查询和执行。字段可空要由该表的 APP/GLOBAL/PLATFORM、App 共享或平台目录契约解释，不表示可默认补 App。
 - 子表可能通过父表继承作用域，例如刷新 Token 和 Exchange 原生版本；没有直接 App/Tenant 列不表示可以绕过父表授权。行级维护主体、动作主体和执行来源见[主体字段索引](#主体字段索引)。
@@ -37,7 +37,7 @@
 | [工作流](#tables-workflow) | 15 | 模板与实例、节点/尝试/Token、分支汇合、审批与信号各自保存运行事实；业务表单主数据由独立业务模块持有。 |
 | [异步任务](#tables-async) | 1 | 通用任务生命周期、重试、进度、步骤和发起主体；Worker 通过所属业务应用服务推进业务状态。 |
 | [统一 MQ 与 Outbox](#tables-messaging) | 12 | Outbox 记录待投递事件，消费日志记录受理/去重/处理结果；Broker 投递与下游业务成功是不同事实。 |
-| [通知与站内信](#tables-notification) | 22 | 通知模板、渠道账户、事件规则、请求、投递及站内信；规则启停校验真实已发布修订，模板原生安装与恢复使用统一原生账本；当前不追加中央摘要。 |
+| [通知与站内信](#tables-notification) | 21 | 通知模板、渠道账户、事件规则、请求、投递及站内信；规则启停校验真实已发布修订，模板原生安装与恢复使用统一原生账本；当前不追加中央摘要。 |
 | [定时任务](#tables-scheduled) | 3 | 任务定义、调度与每次触发；元数据作用域和实际执行作用域分别声明。 |
 | [审计](#tables-audit) | 1 | 独立中央日志机制与既有历史查询/留存，当前没有业务生产方；行级主体和原生恢复/运行事实独立保留。 |
 | [数据留存](#tables-retention) | 1 | 按资源/范围登记保留冻结，供留存清理链路核验。 |
@@ -58,7 +58,7 @@
 | [通用凭据与 OAuth2](#tables-credential) | 15 | 类型化材料、用途绑定、使用准入、OAuth 原生过程与受控导入；基础设施密钥退役独立为 PLATFORM 协调。 |
 | [通用 HTTP 服务商与调用](#tables-http) | 4 | Endpoint Profile、服务商注册修订、用途绑定和独立发包记录。 |
 | [入站 MCP Server](#tables-mcp) | 3 | 受租户限制的 Server、工具清单及维护动作。 |
-| **合计** | **407** | 完整迁移后的持久化平台表，不含视图和 Flyway 自管理表。 |
+| **合计** | **406** | 完整迁移后的持久化平台表，不含视图和 Flyway 自管理表。 |
 
 ## 关键数据链路
 
@@ -116,7 +116,7 @@
 |---|---|---|---|---|
 | `auth_refresh_session` | 保存绑定 App、租户、已认证主体和 clientCode 的持续会话、绝对/闲置到期与撤销状态，供刷新和已登录会话复验。 | **授权凭据。**一个会话具有 auth_refresh_token 轮换链；注销或重放风险可撤销会话及其关联 token。 | `tenant_id`、`app_id` | [AuthRefreshSessionEntity](../../backend/saasforge-modules/auth-session/src/main/java/io/saasforge/authsession/adapter/persistence/mybatis/AuthRefreshSessionEntity.java#L10)；[RefreshSessionService](../../backend/saasforge-modules/auth-session/src/main/java/io/saasforge/authsession/application/RefreshSessionService.java#L45) |
 | `auth_refresh_token` | 保存刷新令牌哈希、轮换序号、使用状态、到期及替代 token 引用，识别一次性刷新和旧令牌重放。 | **授权凭据。**归属 auth_refresh_session；刷新创建新 token 并标记旧 token，而主体/App/租户等安全归属保存在会话。 | 通过 session_id 继承 auth_refresh_session 的 App/Tenant。 | [AuthRefreshTokenEntity](../../backend/saasforge-modules/auth-session/src/main/java/io/saasforge/authsession/adapter/persistence/mybatis/AuthRefreshTokenEntity.java#L10)；[RefreshSessionService](../../backend/saasforge-modules/auth-session/src/main/java/io/saasforge/authsession/application/RefreshSessionService.java#L79) |
-| `auth_external_login_attempt` | 10 分钟扫码尝试，保存浏览器 challenge 摘要、已验证身份/用户/认证代次、原凭据到期和 60 秒换码摘要。 | **认证技术过程。**匿名请求引用；换码先独立消费再签发会话，失败须重启扫码。无公司 token、换码原文或 verifier。 | `source_app_id`、已注册 `client_code`；选择租户前没有 tenant | [DingtalkLoginApplicationService](../../backend/saasforge-app/src/main/java/io/saasforge/app/auth/dingtalk/DingtalkLoginApplicationService.java) |
+| `auth_external_login_attempt` | 10 分钟扫码尝试，保存浏览器 challenge 摘要、已验证身份/用户/认证代次、原凭据到期和 60 秒换码摘要。 | **认证技术过程。**匿名请求引用；换码先独立消费再签发会话，失败须重启扫码。无公司 token、换码原文或 verifier。 | `source_app_id`、已注册 `client_code`；选择租户前没有 tenant | [ExternalLoginAttemptService](../../backend/saasforge-app/src/main/java/io/saasforge/app/auth/dingtalk/ExternalLoginAttemptService.java) |
 
 <a id="tables-verification"></a>
 
@@ -351,7 +351,7 @@ Outbox 记录待投递事件，消费日志记录受理/去重/处理结果；Br
 
 <a id="tables-notification"></a>
 
-### 15. 通知与站内信（22 张，含 HTTP 回调技术事实）
+### 15. 通知与站内信（21 张，含 HTTP 回调技术事实）
 
 通知模板、渠道账户、事件规则、请求、投递及站内信；规则启停校验真实已发布修订，模板原生安装与恢复使用统一原生账本；当前不追加中央摘要。
 
@@ -363,7 +363,6 @@ Outbox 记录待投递事件，消费日志记录受理/去重/处理结果；Br
 | `message_channel_account` | 保存 App 共享或租户配置的发送渠道账号、服务商、发件身份、优先级/状态、配额、非敏感配置及加密凭据/secret 引用。 | **配置。**发送时选择账号并在 message_delivery 固定实际 Provider/account；账号配置与消息正文模板、接收人和单次投递结果分开。 | `tenant_id`（可空）、`app_id` | [MessageChannelAccountEntity](../../backend/saasforge-modules/notification/src/main/java/io/saasforge/notification/adapter/persistence/mybatis/MessageChannelAccountEntity.java#L11) |
 | `message_delivery` | 保存请求面向一个接收人/渠道的模板版本和渲染内容快照、地址摘要/脱敏值、计划/重试、实际账号及服务商回执状态。 | **技术过程。**归属 message_request；INBOX 成功生成 inbox_message，外部渠道通过 Provider 发送和 recordReceipt 反馈，发送受理不等于最终送达。 | `tenant_id` | [MessageDeliveryEntity](../../backend/saasforge-modules/notification/src/main/java/io/saasforge/notification/adapter/persistence/mybatis/MessageDeliveryEntity.java#L11)；[MessageDeliveryMapper](../../backend/saasforge-modules/notification/src/main/java/io/saasforge/notification/adapter/persistence/mybatis/MessageDeliveryMapper.java#L17) |
 | `notification_dingtalk_robot_credential` | 精确 App／租户机器人账号的公开目标和凭据关联。配置动作记录在所属账号，绑定动作记录在凭据绑定。 |
-| `notification_wrapped_sms_credential_binding` | 保存包装短信路由、策略修订和凭据绑定的精确关联。 | **关联。**凭据绑定保存实际维护人和时间。投递自身记录真实 Job/会话发包准入和结果。 | 显式 APP/GLOBAL，APP 带 app_id | [包装短信切换](../security/credential-upgrade.md#阿里云包装短信) |
 | `message_event_rule` | 保存 App/租户消息触发键、条件、上下文补充、接收人策略、模板绑定、限流/幂等与运行启停配置。 | **配置。**内容草稿/发布由统一元数据 revision/head 协调，运行读取已发布选择；启停追加 status_action，触发后生成 message_request。 | `tenant_id`（可空）、`app_id` | [MessageEventRuleEntity](../../backend/saasforge-modules/notification/src/main/java/io/saasforge/notification/adapter/persistence/mybatis/MessageEventRuleEntity.java#L11)；[MessageEventRuleMapper](../../backend/saasforge-modules/notification/src/main/java/io/saasforge/notification/adapter/persistence/mybatis/MessageEventRuleMapper.java#L8) |
 | `message_request` | 保存一次事件或手工发送请求的来源、规则/业务引用、幂等键、变量与接收人快照、状态、可信发起主体和留存信息。 | **技术过程。**一个逻辑请求拆成多个 channel/recipient 的 message_delivery；来源 App 在请求保存，投递与站内消息查询通过请求恢复 App。 | `tenant_id`、`source_app_id` | [MessageRequestEntity](../../backend/saasforge-modules/notification/src/main/java/io/saasforge/notification/adapter/persistence/mybatis/MessageRequestEntity.java#L11)；[MessageRequestMapper](../../backend/saasforge-modules/notification/src/main/java/io/saasforge/notification/adapter/persistence/mybatis/MessageRequestMapper.java#L21) |
 | `message_rule_installation_status` | 保存跨环境安装选择对应规则的安装前/安装后启停状态和实际原生版本计数，作为合格恢复的状态事实。 | **关联。**按 headId/publicationVersion 关联统一 metadata_installation_selection_action，再关联 message_event_rule；不另存一份规则正文历史。 | 通过 rule_id 和安装选择动作确定作用域。 | [JdbcMessageInstallationRepository](../../backend/saasforge-modules/notification/src/main/java/io/saasforge/notification/adapter/persistence/jdbc/JdbcMessageInstallationRepository.java#L30) |
@@ -1126,7 +1125,6 @@ Sandbox 的 binding/session 保存普通 JSON，`content` 是原始 JSON/text，
 | `notification_tencent_sms_effect` | `delivery_id`、`execution_reference`、`job_id`、`job_attempt`、`session_id`、`actor_type`、`actor_id` |
 | `notification_tencent_sms_provider` | `created_by_type`、`created_by_id`、`created_execution_reference`、`updated_by_type`、`updated_by_id`、`updated_execution_reference` |
 | `notification_tencent_sms_registration` | `actor_type`、`actor_id`、`execution_reference` |
-| `notification_wrapped_sms_credential_binding` | 技术来源或关联字段为 `provider_id`、`binding_id`。 |
 | `oauth_authorization_attempt` | `crypto_execution_reference`、`requested_by`、`session_id`、`expires_at`、`exchange_deadline`、`operation_id`、`execution_reference`。保留请求、原生操作或授权尝试的来源与期限。技术更新不冒充用户维护。 |
 | `oauth_client_registration` | `created_by_type`、`created_by_id`、`created_execution_reference`、`created_at`、`updated_by_type`、`updated_by_id`、`updated_execution_reference`、`updated_at`。普通维护为可信 SYS_USER，受控导入或执行为 SYSTEM、空主体 ID 和明确引用。 |
 | `oauth_connection` | `created_by_type`、`created_by_id`、`created_execution_reference`、`created_at`、`updated_by_type`、`updated_by_id`、`updated_execution_reference`、`updated_at`。普通维护为可信 SYS_USER，受控导入或执行为 SYSTEM、空主体 ID 和明确引用。 |

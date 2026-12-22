@@ -136,17 +136,6 @@ scripts/credential-upgrade.sh adopt im-provider \
 
 更新目标或认证策略时先排空当前修订，再选择更高连接修订和新凭据。通过 `POST /api/v1/notifications/email-settings/smtp-credential/retire` 解除已排空的旧绑定，提交归属、绑定 ID 及版本。后台「邮件设置」中的绑定动作要求通知维护与对应 App 或平台凭据的读、绑定和取用权限。平台连接要求 ADMIN 管理租户的 SUPER_ADMIN。授权回环接收器适合验证 AUTH、DATA 和结果语义，供应商联调使用独立获准的测试环境。
 
-### 阿里云包装短信
-
-使用独立批次 `NOTIFICATION_WRAPPED_SMS` 采用已有包装短信配置。旧部署是显式 GLOBAL 归属，国内路由资源 `2026110919000001`，国际路由资源 `2026110919000002`，初始修订均为 `1`。两个路由分别绑定各自的完整 HTTPS 端点、API code 与认证策略。同一旧部署只存在一个共享 token 来源，两条授权均从该实际来源取材，导入后可以独立轮换。
-
-预检从独立旧部署读取实际 `NOTIFICATION_SMS_ALIYUN_WRAPPER_*` 环境变量，也接受 Spring 的 `SAASFORGE_NOTIFICATION_SMS_ALIYUN_WRAPPER_*` 形式。缺省值按前一版应用配置求值。Apollo 等其他配置源以 `SAASFORGE_WRAPPED_SMS_LEGACY_INVENTORY` 指向的受控文件导出旧进程的实际生效配置。文件字段为 `enabled`、`providerCode`、`endpoint`、`apiCode`、`requestTimeout`、`globalEnabled`、`globalProviderCode`、`globalEndpoint`、`globalApiCode`、`globalFrom`、`globalSmsType`、`globalRegion`、`globalEndpointOverride`、`globalValidityPeriod`、`globalChannelId` 和共享 `token` 引用。引用使用 `{"environmentVariable":"实际旧变量名"}` 或 `{"file":"/run/secrets/legacy-wrapper-token"}`，库存文件只含来源引用。停写前执行 `adopt preflight`，将输出的精确路由授权放入独立批准清单。
-
-暂停旧进程受理和领取，等待正在运行的包装发送尝试退出，再按上述通用步骤准备、导入、验证与切换。未发出的排队与重试继续走原通知渠道、接收人解析和路由。终态和原幂等键保留。确实未启用的旧部署使用明确的 `NOTIFICATION_SMS_ALIYUN_WRAPPER_ENABLED=false` 或等价库存及空授权清单登记 `VERIFIED_EMPTY`。
-
-新运行环境清除旧 token、文件与库存入口。管理人员在「消息中心 → 通道账号」为路由选择对应归属的 API Key。路由目标、API code 或安全配置变化时递增策略修订并绑定对应材料。后台运行核对原通知投递、Job 物理尝试、App 与租户授权，人工发送使用当前授权会话。发送前将实际目标策略和派发准入作为投递技术事实持久化。对端明确拒绝按原投递重试策略处理，发包后无法确认结果进入 `UNKNOWN` 并阻止重发。用本地受控 TLS 证明协议与准入，外部供应商联调需要独立授权。
-
-
 ## 钉钉通知机器人
 
 选择 `NOTIFICATION_DINGTALK_ROBOT` 批次。按精确 App、租户、账号和旧版本盘点仍可启用的机器人及活动投递。账号只有旧密文或启用状态时也进入盘点，旧数据缺少可核实材料时阻止切换。排空正在发送的投递及已运行的所属 Job 后，保留排队项与历史结果的原身份。

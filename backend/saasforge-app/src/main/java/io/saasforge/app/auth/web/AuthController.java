@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import io.saasforge.app.auth.client.AppClientContext;
 import io.saasforge.app.auth.client.AppClientResolver;
 import io.saasforge.app.auth.client.ClientRequestOrigin;
+import io.saasforge.app.auth.external.ExternalLoginProviderRegistry;
 import io.saasforge.app.auth.otp.AdminOtpLoginResult;
 import io.saasforge.app.auth.otp.OtpLoginApplicationService;
 import io.saasforge.app.auth.otp.OtpLoginCodeCommand;
@@ -78,7 +79,7 @@ public class AuthController {
     private final TenantSelectionTokenService selectionTokenService;
     private final ObjectProvider<OtpLoginApplicationService> otpLoginApplicationService;
     private final ObjectProvider<RefreshSessionService> refreshSessionService;
-    private final ObjectProvider<io.saasforge.app.auth.dingtalk.DingtalkSsoPolicyRegistry> dingtalkPolicies;
+    private final ObjectProvider<ExternalLoginProviderRegistry> externalLoginProviders;
     private final AppClientResolver appClientResolver;
     private final ObjectProvider<RefreshPrincipalContextRegistry> principalContextRegistry;
 
@@ -89,7 +90,7 @@ public class AuthController {
             TenantSelectionTokenService selectionTokenService,
             ObjectProvider<OtpLoginApplicationService> otpLoginApplicationService,
             ObjectProvider<RefreshSessionService> refreshSessionService,
-            ObjectProvider<io.saasforge.app.auth.dingtalk.DingtalkSsoPolicyRegistry> dingtalkPolicies,
+            ObjectProvider<ExternalLoginProviderRegistry> externalLoginProviders,
             AppClientResolver appClientResolver,
             ObjectProvider<RefreshPrincipalContextRegistry> principalContextRegistry
     ) {
@@ -99,7 +100,7 @@ public class AuthController {
         this.selectionTokenService = selectionTokenService;
         this.otpLoginApplicationService = otpLoginApplicationService;
         this.refreshSessionService = refreshSessionService;
-        this.dingtalkPolicies = dingtalkPolicies;
+        this.externalLoginProviders = externalLoginProviders;
         this.appClientResolver = appClientResolver;
         this.principalContextRegistry = principalContextRegistry;
     }
@@ -238,10 +239,14 @@ public class AuthController {
                 (RefreshClientType) null,
                 ClientRequestOrigin.resolve(request)
         );
-        var policies = dingtalkPolicies.getIfAvailable();
-        var providers = policies != null && policies.find(appClient).isPresent()
-                ? List.of(new AuthBootstrapResponse.ExternalLoginProvider("dingtalk", "钉钉登录"))
-                : List.<AuthBootstrapResponse.ExternalLoginProvider>of();
+        var registry = externalLoginProviders.getIfAvailable();
+        var providers = registry == null ? List.<AuthBootstrapResponse.ExternalLoginProvider>of()
+                : registry.available(appClient).stream()
+                .map(provider -> new AuthBootstrapResponse.ExternalLoginProvider(provider.code(), provider.displayName(),
+                        provider.loginEntries(appClient).stream()
+                                .map(entry -> new AuthBootstrapResponse.ExternalLoginEntry(entry.code(), entry.displayName(), entry.tenantCode()))
+                                .toList()))
+                .toList();
         return WebResponse.success(AuthBootstrapResponse.from(appClient, providers));
     }
 
@@ -453,7 +458,9 @@ public class AuthController {
             );
         }
 
-        public record ExternalLoginProvider(String code, String displayName) { }
+        public record ExternalLoginProvider(String code, String displayName, List<ExternalLoginEntry> entries) { }
+
+        public record ExternalLoginEntry(String code, String displayName, String tenantCode) { }
 
         public record App(Long appId, String appCode, String appName) {
         }
