@@ -16,6 +16,7 @@
 | --- | --- |
 | 能力设计与运维 | [基础能力目录](./foundation/README.md) |
 | 工程规范与配置 | [范围目录](./scope/README.md)、[环境变量](./scope/environment-variables.md)、[工程命名](./scope/namespace-standardization.md) |
+| 依赖与许可证 | [依赖许可证与再分发风险](./scope/dependency-license-risk.md) |
 | HTTP、认证与授权 | [统一 API](./architecture/unified-api-v1-design.md)、[权限](./security/permission-design.md)、[API Key](./security/api-key-access-design.md)、[认证查询设计](./security/http-authentication-query-design.md)、[凭据密文生命周期](./security/credential-material-lifecycle.md)、[OAuth 部署](./security/credential-oauth-deployment.md)、[凭据离线采用](./security/credential-upgrade.md)、[凭据控制台](./security/credential-console.md) |
 | 外部目录与 SSO | [环境变量与接入约束](./scope/environment-variables.md) |
 | 数据库初始化 | [数据库初始化](./scope/database-initialization.md)、[数据表用途目录](./scope/database-table-inventory.md) |
