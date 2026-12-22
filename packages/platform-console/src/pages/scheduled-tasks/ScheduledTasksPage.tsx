@@ -37,7 +37,6 @@ import type {
   ScheduledTaskDefinition,
   ScheduledTaskDefinitionScope,
   ScheduledTaskExecutionMode,
-  ScheduledTaskExternalSyncStatus,
   ScheduledTaskSchedule,
   ScheduledTaskSchedulePayload,
   ScheduledTaskScheduleStatus,
@@ -56,7 +55,6 @@ import {
   listScheduledTaskDefinitions,
   listScheduledTaskSchedules,
   listScheduledTaskTriggers,
-  syncScheduledTaskSchedule,
   triggerScheduledTaskSchedule,
   updateScheduledTaskSchedule,
   updateScheduledTaskDefinitionScope
@@ -100,7 +98,7 @@ type ScheduleFormValues = {
 
 
 
-type ScheduleAction = 'save' | 'enable' | 'disable' | 'sync' | 'trigger';
+type ScheduleAction = 'save' | 'enable' | 'disable' | 'trigger';
 type DefinitionAction = 'activate-definition' | 'disable-definition' | 'scope';
 type ViewingScheduleDetail = {
   record: ScheduledTaskTriggerRecord;
@@ -131,7 +129,6 @@ const emptyTriggerPage: PageResult<ScheduledTaskTriggerRecord> = {
 
 const schedulerTypeLabels: Record<ScheduledTaskSchedulerType, string> = {
   SPRING: 'Spring',
-  XXL_JOB: 'XXLJob',
   ELASTIC_JOB: 'ElasticJob'
 };
 
@@ -157,13 +154,6 @@ const scheduleStatusLabels: Record<ScheduledTaskScheduleStatus, string> = {
   DISABLED: '停用'
 };
 
-const externalSyncStatusLabels: Record<ScheduledTaskExternalSyncStatus, string> = {
-  NOT_SYNCED: '未同步',
-  SYNCED: '已同步',
-  FAILED: '同步失败',
-  DISABLED: '已停用'
-};
-
 const triggerStatusLabels: Record<ScheduledTaskTriggerStatus, string> = {
   RUNNING: '运行中',
   SUCCEEDED: '成功',
@@ -185,7 +175,6 @@ export function ScheduledTasksPage() {
   const submitScheduleLock = useSubmissionLock();
   const changeScheduleStatusLock = useSubmissionLock();
   const triggerScheduleLock = useSubmissionLock();
-  const syncScheduleLock = useSubmissionLock();
   const changeDefinitionStatusLock = useSubmissionLock();
   const requests = useRequestEpoch();
   const { message, feedbackError } = usePageFeedback();
@@ -459,28 +448,6 @@ export function ScheduledTasksPage() {
     });
   }
 
-  async function syncSchedule(schedule: ScheduledTaskSchedule) {
-    return syncScheduleLock.run(async () => {
-    setAction({ type: 'sync', scheduleId: schedule.id });
-    try {
-      const syncedSchedule = await syncScheduledTaskSchedule(schedule.id);
-      if (syncedSchedule.externalSchedulerSyncStatus === 'FAILED') {
-        message.error('外部调度同步失败');
-      } else if (isExternalSyncComplete(syncedSchedule)) {
-        message.success('外部调度已同步');
-      } else {
-        message.warning('外部调度仍未同步');
-      }
-      await loadSchedules();
-    } catch {
-      message.error('外部调度同步失败');
-    } finally {
-      setAction(null);
-    }
-
-    });
-  }
-
   async function changeDefinitionStatus(definition: ScheduledTaskDefinition, enabled: boolean) {
     return changeDefinitionStatusLock.run(async () => {
     setDefinitionAction({
@@ -627,27 +594,6 @@ export function ScheduledTasksPage() {
       )
     },
     {
-      title: '外部同步',
-      key: 'externalSync',
-      width: 210,
-      render: (_, schedule) => schedule.schedulerType === 'XXL_JOB' ? (
-        <Space direction="vertical" size={2}>
-          <StatusTag tone={externalSyncStatusTone(schedule.externalSchedulerSyncStatus)}>
-            {externalSyncStatusLabels[schedule.externalSchedulerSyncStatus ?? 'NOT_SYNCED']}
-          </StatusTag>
-          <Typography.Text type="secondary">
-            {schedule.externalSchedulerJobId ? `Job ${schedule.externalSchedulerJobId}` : '-'}
-          </Typography.Text>
-          <Typography.Text type="secondary">
-            {schedule.externalSchedulerSyncedAt ? formatDateTime(schedule.externalSchedulerSyncedAt) : '未同步'}
-          </Typography.Text>
-          {schedule.externalSchedulerError ? (
-            <Typography.Text type="danger">{schedule.externalSchedulerError}</Typography.Text>
-          ) : null}
-        </Space>
-      ) : '-'
-    },
-    {
       title: '下次触发',
       dataIndex: 'nextTriggerAt',
       width: 180,
@@ -692,20 +638,6 @@ export function ScheduledTasksPage() {
               </Button>
             </Popconfirm>
           </PermissionGate>
-          {schedule.schedulerType === 'XXL_JOB'
-              && (schedule.externalSchedulerSyncStatus === 'FAILED'
-                || schedule.externalSchedulerSyncStatus === 'NOT_SYNCED') ? (
-            <PermissionGate permissions={['scheduled-task:schedule:write']}>
-              <Button
-                type="link"
-                size="small"
-                loading={action?.type === 'sync' && action.scheduleId === schedule.id}
-                onClick={() => syncSchedule(schedule)}
-              >
-                重试同步
-              </Button>
-            </PermissionGate>
-          ) : null}
           <PermissionGate permissions={['scheduled-task:schedule:trigger']}>
             <Popconfirm
               title="确认立即触发该运行计划？"
@@ -1333,24 +1265,6 @@ function renderScheduleDetail(detail: ViewingScheduleDetail) {
           </StatusTag>
         ) : '-'}
       </Descriptions.Item>
-      {schedule?.schedulerType === 'XXL_JOB' ? (
-        <>
-          <Descriptions.Item label="外部同步">
-            <StatusTag tone={externalSyncStatusTone(schedule.externalSchedulerSyncStatus)}>
-              {externalSyncStatusLabels[schedule.externalSchedulerSyncStatus ?? 'NOT_SYNCED']}
-            </StatusTag>
-          </Descriptions.Item>
-          <Descriptions.Item label="外部 Job ID">
-            {schedule.externalSchedulerJobId ?? '-'}
-          </Descriptions.Item>
-          <Descriptions.Item label="同步时间">
-            {schedule.externalSchedulerSyncedAt ? formatDateTime(schedule.externalSchedulerSyncedAt) : '-'}
-          </Descriptions.Item>
-          <Descriptions.Item label="同步错误">
-            {schedule.externalSchedulerError ?? '-'}
-          </Descriptions.Item>
-        </>
-      ) : null}
       <Descriptions.Item label="下次触发">
         {schedule?.nextTriggerAt ? formatDateTime(schedule.nextTriggerAt) : '-'}
       </Descriptions.Item>
@@ -1518,24 +1432,6 @@ function summaryLabel(key: string) {
     failedTargetCount: '失败'
   };
   return labels[key] ?? key;
-}
-
-function externalSyncStatusTone(status?: ScheduledTaskExternalSyncStatus) {
-  if (status === 'SYNCED') {
-    return 'success';
-  }
-  if (status === 'FAILED') {
-    return 'error';
-  }
-  if (status === 'NOT_SYNCED') {
-    return 'warning';
-  }
-  return 'default';
-}
-
-function isExternalSyncComplete(schedule: ScheduledTaskSchedule) {
-  return schedule.externalSchedulerSyncStatus === 'SYNCED'
-    || (schedule.status === 'DISABLED' && schedule.externalSchedulerSyncStatus === 'DISABLED');
 }
 
 function normalize(value?: string) {

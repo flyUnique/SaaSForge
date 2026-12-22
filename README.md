@@ -9,7 +9,7 @@ SaaSForge 是业务中立的 SaaS 能力平台脚手架。新增业务使用独�
 - 共享控制台：packages/platform-console 的平台页面、菜单、路由权限、API 与组件。
 - 本地依赖：PostgreSQL、Redis、MinIO；MQ、模型、沙箱和外部服务按配置启用。
 
-当前仓库不包含行业业务聚合或独立客户前端。数据库使用结构与最小目录两份新库初始化脚本，直接创建 288 张平台表和 1 个视图；已有数据库的校验值边界见[数据库初始化](./docs/scope/database-initialization.md)。验证结果以当前版本的实际执行记录为准。
+当前仓库不包含行业业务聚合或独立客户前端。数据库使用结构与最小目录两份新库初始化脚本，直接创建 395 张平台表和 1 个视图；已有数据库的校验值边界见[数据库初始化](./docs/scope/database-initialization.md)。验证结果以当前版本的实际执行记录为准。
 
 ## 接入业务
 
@@ -27,7 +27,7 @@ scripts/start-admin-web.sh
 
 前后端共同读取 `config/env/.env.local`（可用 `APP_ENV_FILE` 显式选择），命令前环境变量优先。默认后端为 `http://127.0.0.1:19080`，前端为 `http://127.0.0.1:15173/`。启动参数与环境来源见 [环境配置](./docs/scope/environment-variables.md)，验证要求见 [质量门禁](./docs/scope/quality-gates-scope.md)。上述地址和命令是启动约定，实际运行结果以本次日志和健康检查为准。
 
-[许可证](LICENSE) · [贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md)
+[许可证](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.md) · [贡献指南](CONTRIBUTING.md) · [安全报告](SECURITY.md)
 
 后端 Java 和 Maven 命名空间为 `io.saasforge`，共享控制台包为 `@saasforge/platform-console`，Python 函数包使用 `saasforge_*`。模块目录和 Spring 配置前缀仍保留 `saasforge`，以兼容现有构建与部署配置。
 

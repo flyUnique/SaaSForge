@@ -71,11 +71,11 @@
       "@univerjs/preset-sheets-core/*": [
         "node_modules/@univerjs/preset-sheets-core/*"
       ],
-      "@univerjs/presets": [
-        "node_modules/@univerjs/presets"
+      "@univerjs/core": [
+        "node_modules/@univerjs/core"
       ],
-      "@univerjs/presets/*": [
-        "node_modules/@univerjs/presets/*"
+      "@univerjs/core/*": [
+        "node_modules/@univerjs/core/*"
       ],
       "antd": [
         "node_modules/antd"

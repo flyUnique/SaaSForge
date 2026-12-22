@@ -15,8 +15,6 @@ import io.saasforge.fileparsing.config.FileParsingProperties;
 import io.saasforge.messaging.autoconfigure.MessagingProperties;
 import io.saasforge.notification.adapter.channel.sms.tencent.TencentCloudSmsProperties;
 import io.saasforge.pdf.PdfProperties;
-import io.saasforge.scheduledtask.adapter.scheduler.xxl.ScheduledTaskXxlJobProperties;
-import io.saasforge.scheduledtask.autoconfigure.ScheduledTaskXxlJobValidationAutoConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -66,11 +64,6 @@ class DeploymentEnvironmentBindingTest {
 
     private static Map<String, Object> variables() {
         return Map.ofEntries(
-                Map.entry("SCHEDULED_TASK_XXL_JOB_ENABLED", "true"),
-                Map.entry("SCHEDULED_TASK_XXL_JOB_ADMIN_ADDRESSES", "http://127.0.0.1:28080"),
-                Map.entry("SCHEDULED_TASK_XXL_JOB_ADMIN_JOB_GROUP_ID", "3"),
-                Map.entry("SCHEDULED_TASK_XXL_JOB_EXECUTOR_PORT", "29999"),
-                Map.entry("SCHEDULED_TASK_XXL_JOB_EXECUTOR_ACCESS_TOKEN", "synthetic-xxl-token"),
                 Map.entry("ESIGN_PROVIDER", "esignbao"),
                 Map.entry("ESIGN_ESIGNBAO_BASE_URL", "https://esign.example.invalid"),
                 Map.entry("ESIGN_ESIGNBAO_APP_ID", "fixture-esign-app"),
@@ -94,14 +87,6 @@ class DeploymentEnvironmentBindingTest {
 
     private static void assertAdapterBindings(ApplicationContextRunner runner) {
         runner.run(context -> {
-            assertThat(context).hasSingleBean(ScheduledTaskXxlJobProperties.class);
-            var xxl = context.getBean(ScheduledTaskXxlJobProperties.class);
-            assertThat(xxl.getAdmin().getAddresses()).isEqualTo("http://127.0.0.1:28080");
-            assertThat(xxl.getAdmin().getJobGroupId()).isEqualTo(3);
-            assertThat(xxl.getExecutor().getPort()).isEqualTo(29999);
-            assertThat(xxl.getExecutor().getAccessToken()).isEqualTo("synthetic-xxl-token");
-            assertThat(xxl.getExecutor().getAppname()).isEqualTo("saasforge-scheduled-task");
-
             assertThat(context).hasSingleBean(EsignProviderPort.class);
             assertThat(context.getBean(EsignProviderPort.class).provider()).isEqualTo(EsignProvider.ESIGNBAO);
             var esign = context.getBean(EsignbaoProperties.class);
@@ -157,9 +142,7 @@ class DeploymentEnvironmentBindingTest {
                     yaml.afterPropertiesSet();
                     environment.getPropertySources().addLast(new PropertiesPropertySource("appYaml", yaml.getObject()));
                 })
-                .withConfiguration(AutoConfigurations.of(
-                        ScheduledTaskXxlJobValidationAutoConfiguration.class, EsignProviderAutoConfiguration.class
-                ))
+                .withConfiguration(AutoConfigurations.of(EsignProviderAutoConfiguration.class))
                 .withUserConfiguration(DeploymentProperties.class);
     }
 

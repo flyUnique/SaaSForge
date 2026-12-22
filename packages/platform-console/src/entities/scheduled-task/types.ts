@@ -3,7 +3,7 @@ import type { ExecutionContext } from '../../shared/types/executionScope';
 
 export type ApiId = string;
 
-export type ScheduledTaskSchedulerType = 'SPRING' | 'XXL_JOB' | 'ELASTIC_JOB';
+export type ScheduledTaskSchedulerType = 'SPRING' | 'ELASTIC_JOB';
 export type ScheduledTaskClusterPolicy = 'SINGLETON' | 'BROADCAST';
 export type ScheduledTaskExecutionMode = 'ASYNC_JOB' | 'DIRECT';
 export type ScheduledTaskKind = 'CODE' | 'HTTP_CALLBACK';

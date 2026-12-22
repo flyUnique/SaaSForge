@@ -64,7 +64,7 @@ export const platformConsoleAliasTargets = {
   '@testing-library/user-event': './node_modules/@testing-library/user-event',
   '@univerjs/preset-sheets-core/locales/zh-CN': './node_modules/@univerjs/preset-sheets-core/lib/es/locales/zh-CN.js',
   '@univerjs/preset-sheets-core': './node_modules/@univerjs/preset-sheets-core',
-  '@univerjs/presets': './node_modules/@univerjs/presets',
+  '@univerjs/core': './node_modules/@univerjs/core',
   antd: './node_modules/antd',
   dayjs: './node_modules/dayjs',
   dompurify: './node_modules/dompurify',

@@ -438,7 +438,7 @@ class ScheduledTaskTriggerOrchestratorTest {
         assertThatThrownBy(() -> orchestrator.trigger(new TriggerScheduledTaskCommand(2L,
                 1L,
                 101L,
-                ScheduledTaskSchedulerType.XXL_JOB,
+                ScheduledTaskSchedulerType.SPRING,
                 ScheduledTaskTriggerType.CRON,
                 CLOCK.instant(),
                 null,

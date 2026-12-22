@@ -69,7 +69,6 @@
         <fesod.version>2.0.2-incubating</fesod.version>
         <wechatpay-java.version>0.2.17</wechatpay-java.version>
         <pinyin4j.version>2.5.1</pinyin4j.version>
-        <xxl-job.version>3.4.2</xxl-job.version>
         <rocketmq-client.version>5.3.3</rocketmq-client.version>
         <apollo-client.version>2.5.0</apollo-client.version>
         <owasp-java-html-sanitizer.version>20260313.1</owasp-java-html-sanitizer.version>
@@ -503,11 +502,6 @@
                 <groupId>com.github.wechatpay-apiv3</groupId>
                 <artifactId>wechatpay-java</artifactId>
                 <version>${wechatpay-java.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>com.xuxueli</groupId>
-                <artifactId>xxl-job-core</artifactId>
-                <version>${xxl-job.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>

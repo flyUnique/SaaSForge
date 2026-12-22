@@ -1,141 +1,50 @@
 # 依赖许可证与再分发风险清单
 
-复核时间为 2026-12-22。本文按当前仓库的 Maven POM、前端 package.json 与 pnpm lockfile、Python pyproject.toml、Compose 配置以及随附 LICENSE/NOTICE 文件整理。本文列出直接依赖和关键传递依赖类别，没有替代干净安装后的完整 SBOM 或法律意见。
+复核时间为 2026-12-22。本文按当前仓库的 Maven POM、前端 package.json 与 pnpm lockfile、Python pyproject.toml、Compose 配置以及随附 LICENSE/NOTICE 文件整理。本文是人工复核摘要，不能替代干净环境生成的 SBOM 或法律意见。
 
-## 结论摘要
+## 本轮处理结果
 
-- 平台主体使用 Apache-2.0，仓库根目录的 `LICENSE`、Coze 静态资源的 `LICENSE-APACHE` 和 `NOTICE` 已存在。
-- XXL-JOB 3.4.2 是当前声明的可选调度集成，官方项目标注 GPL-3.0。它进入后端编译依赖，保留它会带来组合、链接和分发义务，需要在公开发布前完成法律确认或移除该集成。
-- `admin-web/pnpm-lock.yaml` 解析出 `@univerjs-pro/license@0.25.1`。该包属于 Univer Pro，当前 npm 页面没有声明许可证。它是前端再分发的高风险项，需要确认商业授权、替换为开源包或从构建中移除。
-- Aviator 5.4.4 的 Maven 元数据标注 LGPL。它属于表达式能力，需保留许可证文本并确认链接、修改和再分发方式。
-- 其余主要依赖集中在 Apache-2.0、MIT、BSD 类许可证。当前仓库没有统一的 `THIRD_PARTY_NOTICES`，也没有对 Maven、npm、Python 和容器镜像生成统一许可证报告。
+- README 的空库平台表数量已从 288 修正为 395，与当前 Flyway 基线和 AGENTS.md 一致。
+- XXL-JOB 3.4.2 及其 GPL-3.0 运行集成已移除。后端 Maven 依赖、自动配置、Compose 服务、本地镜像准备脚本、环境变量、初始化 SQL 和集成测试均已删除。调度器类型迁移会在当前基线之后拒绝 `XXL_JOB`，历史基线文件本身保持不可改写。
+- 前端不再依赖聚合入口 `@univerjs/presets`。工作表画布改为直接使用 Apache-2.0 的 `@univerjs/core` 和 `@univerjs/preset-sheets-core`，pnpm lockfile 已清除 `@univerjs-pro/*`，包括 `@univerjs-pro/license`。
+- Aviator 5.4.4 仍是表达式模块的运行依赖，Maven 元数据标注 LGPL。它没有在本轮替换，已在 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md) 记录许可证、来源、未修改状态和再分发义务。
 
-## 运行依赖分类
+## 运行必需依赖
 
-### 平台启动基线
-
-这些依赖用于启动和运行基础平台，实际启用范围仍受配置控制。
-
-| 依赖 | 用途 | 版本来源 | 许可证状态 | 再分发风险 |
-| --- | --- | --- | --- | --- |
-| Java、Spring Boot、Spring Framework | 应用启动、Web、事务、校验、Actuator | `backend/pom.xml` | Apache-2.0 | 低，保留许可证与 NOTICE |
-| Jackson 3、OpenAPI nullable | JSON 和 API 契约 | `backend/pom.xml` | Apache-2.0 或需以最终包元数据复核 | 低至中 |
-| MyBatis-Plus、JSqlParser | ORM、SQL 解析和分页 | `backend/pom.xml` | Apache-2.0，JSqlParser 需随包复核 | 低至中 |
-| PostgreSQL JDBC、HikariCP、Flyway | 数据库连接、连接池和迁移 | `backend/pom.xml` | BSD/Apache 类许可证，需记录具体版本 | 低 |
-| Redis、Redisson、Caffeine | 缓存和分布式协调 | `backend/pom.xml` | Apache-2.0 或 BSD 类许可证 | 低 |
-| Micrometer、Prometheus registry、OpenTelemetry | 指标和链路观测 | `backend/pom.xml` | Apache-2.0 | 低 |
-| Springdoc OpenAPI | API 文档 | `backend/pom.xml` | Apache-2.0 | 低 |
-
-### 按能力启用的运行依赖
-
-这些依赖在源码中被装配，但对应服务或能力可以通过配置关闭。关闭配置不会自动消除发布包中的库，因此仍需做许可证审查。
-
-| 能力 | 依赖或服务 | 许可证或条款状态 | 风险 |
+| 依赖类别 | 代表组件 | 许可证状态 | 处理结果 |
 | --- | --- | --- | --- |
-| 消息 | Spring AMQP、Spring Kafka、RocketMQ Client | Apache-2.0 类许可证 | 低，需保留各组件 NOTICE |
-| 调度 | XXL-JOB 3.4.2 | GPL-3.0，见[官方仓库](https://github.com/xuxueli/xxl-job) | **高**，需要法律确认、隔离分发或移除 |
-| 配置中心 | Apollo Client | Apache-2.0 | 低 |
-| 对象存储 | MinIO、AWS SigV4、腾讯云 COS | Apache-2.0 或厂商 SDK 条款 | 中，需保留 SDK 许可证并检查商标、服务条款 |
-| AI 与 Agent | AgentScope、OpenAI 扩展、MCP Java SDK、Protobuf | 主要为 Apache-2.0 类许可证，MCP 版本需复核 | 低至中 |
-| 文件和文档 | PDFBox、POI、Fesod、TwelveMonkeys、ZXing、CommonMark、OWASP Sanitizer、pinyin4j | Apache-2.0、BSD 或厂商声明，需按最终版本归档 | 低至中 |
-| 表达式 | Aviator 5.4.4 | LGPL | **中**，需要 LGPL 文本、修改记录和链接方式审查 |
-| 数据库 | MySQL Connector/J、ClickHouse JDBC | 厂商或 Apache/BSD 类许可证，需按最终包版本复核 | 中 |
-| OCR 与云函数 | 阿里云 OCR/FC、腾讯云 OCR/SMS/SCF、华为 FunctionGraph | 厂商 SDK 许可证与云服务条款 | 中，代码许可证与服务使用条款分开审查 |
-| 支付 | 微信支付 Java SDK | Apache-2.0，支付服务另有平台条款 | 中 |
-| 沙箱 | Alibaba OpenSandbox、E2B 适配 | SDK 许可证、服务条款和运行时镜像分别确认 | 中至高 |
-| 邮件与外部自动化 | Jakarta Mail、Playwright、Python `httpx`、`cryptography`、Pillow、Pydantic、Redis 客户端 | Apache/BSD/MIT/HPND 类许可证混合 | 中，需生成 Python 依赖清单 |
-| 受控 Coze 静态资源 | 固定 Coze Studio bundle | 已附 Apache-2.0 和 NOTICE，包含来源修订 | 中，需核对压缩包内全部第三方资源和再分发范围 |
+| Java 与 Web | Java 21、Spring Boot、Spring Framework、Jackson | Apache-2.0 或组件自带宽松许可证 | 根目录 `LICENSE` 和第三方清单保留来源说明 |
+| 数据访问 | MyBatis-Plus、JSqlParser、PostgreSQL JDBC、HikariCP、Flyway | Apache-2.0、BSD 或组件声明 | 以最终 Maven 包附带文件为准归档 |
+| 缓存与观测 | Redis、Redisson、Caffeine、Micrometer、OpenTelemetry | Apache-2.0、BSD 类 | 以最终 Maven 包附带文件为准归档 |
+| 表达式 | Aviator 5.4.4 | LGPL，见 [Maven POM](https://repo1.maven.org/maven2/com/googlecode/aviator/aviator/5.4.4/aviator-5.4.4.pom) | 保留 LGPL 说明、来源链接和可替换运行方式，详见 NOTICE |
+| 文档与文件 | PDFBox、POI、Fesod、ZXing、CommonMark、OWASP Sanitizer | Apache-2.0、BSD 或组件声明 | 需要按发布包版本归档 LICENSE/NOTICE |
 
-## 前端依赖分类
+## 可选集成依赖
 
-### 管理后台运行依赖
+- 消息适配包含 Spring AMQP、Spring Kafka 和 RocketMQ Client。Broker 镜像和云服务条款不由软件许可证覆盖。
+- 对象存储包含 MinIO、AWS SigV4、腾讯云 COS 等 SDK。实际发布仍需核对各厂商 SDK 版本和商标条款。
+- AI、MCP、OCR、云函数、支付、沙箱、电子签和邮件适配器包含第三方 SDK。它们属于可选能力，发布镜像仍需按实际依赖图生成许可证清单。
+- XXL-JOB 不再属于可选集成，仓库不再编译或分发其 GPL-3.0 代码和镜像。
 
-`admin-web/package.json` 和 `@saasforge/platform-console` 的 peer dependencies 共同构成前端运行和构建基线。
+## 前端与静态资源
 
-- React 18、React DOM、React Router、TypeScript、Vite
-- Ant Design、Ant Design Icons、Ant Design CSS-in-JS
-- AntV X6 及 clipboard、history、keyboard、minimap、selection、snapline 插件
-- ECharts、Day.js、RxJS、Zod
-- React Markdown、Remark GFM、DOMPurify、React Quill
-- PDF.js、React Grid Layout
-- Univer `@univerjs/presets` 与 `@univerjs/preset-sheets-core`
-- Assistant UI 和 AG-UI
+- 运行和构建使用 React、Ant Design、AntV X6、ECharts、RxJS、PDF.js、React Markdown、DOMPurify、Univer 开源核心包和测试工具。主要许可证为 Apache-2.0、MIT、BSD 类，具体版本以 `admin-web/pnpm-lock.yaml` 为准。
+- `@univerjs/presets` 已从直接依赖移除，避免其聚合入口带入 Univer Pro 包。当前锁文件不含 `@univerjs-pro/`。
+- Noto Sans CJK TC 是随报表模块分发的字体，使用 SIL Open Font License 1.1，许可证全文位于 `backend/saasforge-modules/reporting/src/main/resources/reporting/fonts/OFL.txt`。
+- `admin-web/coze-native/coze-workflow.tar.gz` 是受控静态资源包，随包保留 `LICENSE-APACHE` 和 `NOTICE`。压缩包内其他资源仍需在生成发布 bundle 时复核。
 
-Univer 开源包页面标注 Apache-2.0，见[`@univerjs/presets`](https://www.npmjs.com/package/%40univerjs/presets)。当前锁文件同时包含 `@univerjs-pro/license@0.25.1`。npm 页面将其描述为 Univer Pro 的许可证管理插件且许可证字段为 `none`，见[`@univerjs-pro/license`](https://www.npmjs.com/package/%40univerjs-pro/license)。在该项完成授权确认前，不应把生产前端 bundle 视为许可证闭合。
+## Python 与容器
 
-### 前端测试和构建依赖
+- Python 函数直接使用 `cryptography`、`httpx`、`Pillow`、`Playwright`、`Pydantic`、Redis 客户端、`aiohttp`、`jsonschema` 等。仓库没有 Python lockfile，本清单不能代替安装后的逐项许可证报告。
+- 本地 Compose 只保留 PostgreSQL、Redis、MinIO、RabbitMQ、Kafka 和 RocketMQ 组件。镜像使用 `saasforge-local/*:container-storage`，发布镜像前必须记录基础镜像 digest、系统包和镜像 SBOM。
 
-- Playwright
-- Vitest
-- Testing Library
-- jsdom
-- ESLint、Prettier、TypeScript ESLint
-- Vite React 插件和 Node 类型包
+## 仍需完成的发布门禁
 
-这些依赖通常只进入开发和测试环境。若发布源码仓库和 lockfile，仍应在第三方声明中记录其许可证。若发布预构建前端产物，需要从实际 bundle 生成许可证清单。
-
-## Python 依赖分类
-
-### 运行依赖
-
-`functions/external-automation` 使用 cryptography、httpx、OpenTelemetry API、Pillow、Playwright、Pydantic 和 Redis。`functions/sandbox-runtime` 使用 aiohttp、inotify-simple 和 jsonschema。`functions/file-parse-tool-sdk` 当前没有运行时第三方依赖。
-
-这些项目的许可证字段只声明继承仓库 Apache-2.0。第三方包许可证没有写入 pyproject.toml，且仓库没有 Python lockfile，因此需要在 Python 3.12 的干净环境安装后生成依赖和许可证报告。
-
-### Python 测试依赖
-
-- pytest
-- pytest-asyncio
-- pytest-playwright
-
-测试依赖不进入生产函数镜像时风险较低。若把测试环境或开发镜像公开分发，仍需保留其许可证信息。
-
-## Compose 和镜像依赖
-
-`docker-compose.local.yml` 声明以下服务镜像：
-
-- PostgreSQL
-- Redis
-- MinIO
-- RabbitMQ
-- Kafka
-- RocketMQ NameServer 和 Broker
-- XXL-JOB MySQL
-- XXL-JOB Admin
-
-当前镜像名使用 `saasforge-local/*:container-storage`，仓库没有在本报告中展开其基础镜像、系统包和镜像内二进制的许可证。镜像 SBOM 和基础镜像来源必须单独生成。XXL-JOB Admin 镜像还继承 XXL-JOB GPL-3.0 风险。
-
-## 许可证义务和风险分级
-
-### 低风险
-
-- Apache-2.0、MIT、BSD、ISC 等宽松许可证
-- 保留许可证文本、版权声明和 NOTICE
-- 记录修改内容和第三方来源
-
-### 中风险
-
-- LGPL 组件，例如 Aviator
-- 厂商 SDK、支付 SDK、云函数 SDK和服务绑定
-- 包含字体、图片、压缩静态资源或预构建 bundle
-- Maven、npm、Python 传递依赖没有逐项确认
-
-### 高风险
-
-- GPL-3.0 的 XXL-JOB 与当前 Apache-2.0 项目组合分发
-- `@univerjs-pro/license` 的许可证字段为空且属于 Univer Pro
-- 未确认基础镜像、商业 SDK 或第三方服务条款就发布可运行镜像
-
-## 发布前必须完成
-
-1. 决定 XXL-JOB 的处理方式。可移除该模块，或由法律审查确认 GPL-3.0 组合、源代码提供和下游义务，并在仓库中保留完整许可证和 NOTICE。
-2. 确认 `@univerjs-pro/license` 的授权与版本条款。优先使用已确认 Apache-2.0 的开源 Univer 包，避免将未声明许可证的 Pro 包带入发布 bundle。
-3. 使用 Maven、pnpm 和 Python 干净环境生成 SBOM 与完整许可证清单，覆盖传递依赖和实际打包内容。
-4. 新增 `THIRD_PARTY_NOTICES.md` 或等价目录，收录运行依赖、前端 bundle、Python 包、字体、图片、Coze 资源和镜像内第三方组件的许可证文本。
-5. 对所有 Docker 镜像生成 SBOM，记录基础镜像 digest、来源和许可证。
-6. 复核云厂商、支付、电子签、短信、邮件、OAuth、模型和沙箱服务条款。软件许可证不能替代服务授权。
-7. 在发布前保存一份机器生成的报告和人工复核结论，避免仅依赖本文件中的许可证类别推断。
+1. 在干净环境使用 Maven、pnpm 和 Python 生成 SBOM 与完整许可证清单，覆盖传递依赖和实际打包内容。
+2. 对所有 Docker 镜像生成 SBOM，记录基础镜像来源、digest 和许可证。
+3. 对 Aviator 的 LGPL 运行方式做最终法律复核，确认下游能够取得许可证和对应源代码，并保留可替换或重新链接所需的构建信息。
+4. 复核云厂商、支付、电子签、短信、邮件、OAuth、模型和沙箱服务条款。软件许可证不能替代服务授权。
 
 ## 审查边界
 
-本清单没有执行全量构建、依赖下载或商业服务验收。当前仓库未安装 `syft`、`trivy`、`pip-licenses` 或 `licensee`，因此未生成完整传递依赖 SBOM。Apache、MIT、BSD 类别中的个别版本仍应以最终下载包附带的 LICENSE/NOTICE 为准。
+本轮没有运行 Maven 全量测试、前端全量构建、镜像构建或商业服务验收。没有安装 `syft`、`trivy`、`pip-licenses` 或 `licensee`，因此上述剩余门禁仍需在发布流程中完成。

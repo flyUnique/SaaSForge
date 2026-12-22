@@ -77,7 +77,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(classes = SaaSForgeApplication.class, properties = {
         "saasforge.redis.enabled=false", "saasforge.messaging.enabled=false", "saasforge.sandbox.enabled=false",
-        "saasforge.scheduled-task.xxl-job.enabled=false", "saasforge.apollo.enabled=false",
         "saasforge.file.storage.endpoint=http://127.0.0.1:1",
         "saasforge.bootstrap.admin.enabled=true", "saasforge.bootstrap.admin.execution-id=bi-managed-jdbc-fixture",
         "saasforge.bootstrap.admin.username=admin", "saasforge.bootstrap.admin.password=Local-BI-Share-Fixture-Only",

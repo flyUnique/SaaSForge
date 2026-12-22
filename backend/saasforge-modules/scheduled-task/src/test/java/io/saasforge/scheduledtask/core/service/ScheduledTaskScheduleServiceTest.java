@@ -81,7 +81,7 @@ class ScheduledTaskScheduleServiceTest {
         ScheduledTaskScheduleService service = service(
                 schedules,
                 definitions,
-                new ScheduledTaskDefaults(ScheduledTaskSchedulerType.XXL_JOB)
+                new ScheduledTaskDefaults(ScheduledTaskSchedulerType.SPRING)
         );
 
         ScheduledTaskSchedule schedule = service.createSchedule(new CreateScheduledTaskScheduleCommand(
@@ -104,7 +104,7 @@ class ScheduledTaskScheduleServiceTest {
                 Duration.ofMinutes(10)
         , io.saasforge.security.ExecutionScope.APP));
 
-        assertThat(schedule.schedulerType()).isEqualTo(ScheduledTaskSchedulerType.XXL_JOB);
+        assertThat(schedule.schedulerType()).isEqualTo(ScheduledTaskSchedulerType.SPRING);
     }
 
     @Test
@@ -117,9 +117,9 @@ class ScheduledTaskScheduleServiceTest {
                 2L,
                 1L,
                 201L,
-                "cleanup-xxl",
-                "Cleanup XXL",
-                ScheduledTaskSchedulerType.XXL_JOB,
+                "cleanup-spring",
+                "Cleanup Spring",
+                ScheduledTaskSchedulerType.SPRING,
                 ScheduledTaskExecutionMode.ASYNC_JOB,
                 ScheduledTaskScheduleType.FIXED_RATE,
                 null,
@@ -136,7 +136,7 @@ class ScheduledTaskScheduleServiceTest {
         ScheduledTaskSchedule updated = service.updateSchedule(new UpdateScheduledTaskScheduleCommand(
                 2L,
                 created.id(),
-                "Cleanup XXL Renamed",
+                "Cleanup Spring Renamed",
                 null,
                 ScheduledTaskExecutionMode.ASYNC_JOB,
                 ScheduledTaskScheduleType.FIXED_RATE,
@@ -151,7 +151,7 @@ class ScheduledTaskScheduleServiceTest {
                 Duration.ofMinutes(10)
         ));
 
-        assertThat(updated.schedulerType()).isEqualTo(ScheduledTaskSchedulerType.XXL_JOB);
+        assertThat(updated.schedulerType()).isEqualTo(ScheduledTaskSchedulerType.SPRING);
         assertThat(updated.fixedDelay()).isEqualTo(Duration.ofMinutes(45));
     }
 

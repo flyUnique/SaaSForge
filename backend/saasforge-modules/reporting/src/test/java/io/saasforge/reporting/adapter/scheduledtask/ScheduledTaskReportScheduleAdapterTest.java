@@ -68,7 +68,7 @@ class ScheduledTaskReportScheduleAdapterTest {
         var triggers = mock(ScheduledTaskTriggerOrchestrator.class);
         var records = mock(ScheduledTaskTriggerRecordRepository.class);
         var record = mock(io.saasforge.scheduledtask.core.model.ScheduledTaskTriggerRecord.class);
-        when(schedules.get(9L, 801L)).thenReturn(schedule(801L, ScheduledTaskSchedulerType.XXL_JOB));
+        when(schedules.get(9L, 801L)).thenReturn(schedule(801L, ScheduledTaskSchedulerType.SPRING));
         when(triggers.trigger(any())).thenReturn(
                 io.saasforge.scheduledtask.core.service.ScheduledTaskTriggerResult.direct(901L));
         when(records.findById(9L, 901L)).thenReturn(Optional.of(record));
@@ -83,7 +83,7 @@ class ScheduledTaskReportScheduleAdapterTest {
         ScheduledTaskDefinitionService definitions = mock(ScheduledTaskDefinitionService.class);
         ScheduledTaskScheduleService schedules = mock(ScheduledTaskScheduleService.class);
         when(definitions.listActive(1L)).thenReturn(List.of(reportTaskDefinition()));
-        when(schedules.createSchedule(any())).thenReturn(schedule(801L, ScheduledTaskSchedulerType.XXL_JOB));
+        when(schedules.createSchedule(any())).thenReturn(schedule(801L, ScheduledTaskSchedulerType.SPRING));
         ScheduledTaskReportScheduleAdapter adapter = adapter(definitions, schedules);
 
         ReportSchedulePort.CreatedReportScheduleTrigger created = adapter.create(
@@ -107,8 +107,8 @@ class ScheduledTaskReportScheduleAdapterTest {
     @Test
     void updateDelegatesSchedulerChoiceToScheduledTaskDefaults() {
         ScheduledTaskScheduleService schedules = mock(ScheduledTaskScheduleService.class);
-        when(schedules.get(9L, 801L)).thenReturn(schedule(801L, ScheduledTaskSchedulerType.XXL_JOB));
-        when(schedules.updateSchedule(any())).thenReturn(schedule(801L, ScheduledTaskSchedulerType.XXL_JOB));
+        when(schedules.get(9L, 801L)).thenReturn(schedule(801L, ScheduledTaskSchedulerType.SPRING));
+        when(schedules.updateSchedule(any())).thenReturn(schedule(801L, ScheduledTaskSchedulerType.SPRING));
         ScheduledTaskReportScheduleAdapter adapter = adapter(mock(ScheduledTaskDefinitionService.class), schedules);
 
         adapter.update(

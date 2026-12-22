@@ -64,7 +64,7 @@ scripts/local-test-service.sh start
 
 `scripts/start-admin-web.sh` 使用相同的 `APP_ENV` / `APP_ENV_FILE` 和覆盖优先级。直接在 `admin-web` 执行 `corepack pnpm start` 也读取同一文件；Vite 默认监听 `127.0.0.1:15173`，`strictPort=true`，代理 `/api/v1` 到 `http://127.0.0.1:19080`。浏览器 Cookie 继续从代理请求剥离，App/client 认证仍由后端验证。
 
-本地默认 PostgreSQL `15432`、Redis `16379`、MinIO API/Console `19000/19001`，所有 Compose 发布端口绑定 `127.0.0.1`。项目名为 `saasforge-local`，主容器为 `saasforge-postgres` / `saasforge-redis` / `saasforge-minio`；MQ/XXL 容器采用 `saasforge-` 前缀，所有本地组件的数据写入各自容器可写层，不创建命名或匿名数据卷。可选 RabbitMQ `25672/25673`、Kafka `29092`、RocketMQ `29876/30911/30909`、XXL MySQL/Admin/Executor `23306/28080/29999`；Kafka advertised listener 和 XXL 执行器地址均随对应端口覆盖生成。`test` 模板使用后端/前端 `19081/15174`、PostgreSQL `25432`、Redis `26379`、MinIO `29000/29001` 和 `saasforge-test` 资源名；`prod` 模板保持明确部署配置。非 local 环境要求显式前后端及依赖端口，缺少配置不会套用本地端口。
+本地默认 PostgreSQL `15432`、Redis `16379`、MinIO API/Console `19000/19001`，所有 Compose 发布端口绑定 `127.0.0.1`。项目名为 `saasforge-local`，主容器为 `saasforge-postgres` / `saasforge-redis` / `saasforge-minio`；MQ 容器采用 `saasforge-` 前缀，所有本地组件的数据写入各自容器可写层，不创建命名或匿名数据卷。可选 RabbitMQ `25672/25673`、Kafka `29092`、RocketMQ `29876/30911/30909`。`test` 模板使用后端/前端 `19081/15174`、PostgreSQL `25432`、Redis `26379`、MinIO `29000/29001` 和 `saasforge-test` 资源名；`prod` 模板保持明确部署配置。非 local 环境要求显式前后端及依赖端口，缺少配置不会套用本地端口。
 
 启动前先校验端口与容器归属，再创建依赖；遇到已有外部进程、重复端口或其他项目容器会失败。已运行容器只有 Compose project/service 标签与精确发布端口都匹配才可复用。重复启动已管理的后端不重建依赖。停止只接受本仓库绝对 jar 路径与 `-Dsaasforge.runtime.owner=<repo>:<env>` 标记共同对应的 PID，stale/foreign PID 文件会清理，外部进程不发信号。
 
@@ -84,11 +84,10 @@ scripts/local-test-service.sh start
 | Kafka | `/var/lib/kafka/data`、`/etc/kafka/secrets`、`/mnt/shared/config` |
 | RocketMQ NameServer | `/home/rocketmq/logs`、`/home/rocketmq/namesrv` |
 | RocketMQ Broker | `/home/rocketmq/logs`、`/home/rocketmq/store` |
-| XXL-JOB MySQL / Admin | `/var/lib/mysql`、`/data/applogs` |
 
 启动脚本通过 `scripts/lib/local-component-images.py` 统一准备 `saasforge-local/*:container-storage` 本地镜像，只移除上游镜像的 VOLUME 声明，逐层保留文件系统字节和完整启动配置。准备和复用时核对 RootFS、架构、系统及环境、用户、工作目录、入口、命令等配置；原镜像不修改。未声明 VOLUME 的镜像直接本地标记，已准备且一致的镜像复用。仅为本次启用的组件准备镜像，源镜像仍由原有 `POSTGRES_IMAGE`、`REDIS_IMAGE` 等变量选择。Compose 使用 `pull_policy: never`，不会从外部仓库拉取这些本地镜像。
 
-首次启动请使用 `scripts/local-test-service.sh deps/start/restart`。启动脚本使用 `docker compose up -d --no-recreate`，在库名或镜像配置变化时保留现有容器及其数据。镜像准备完成后，手动使用 Compose 启动也应加 `--no-recreate`。手动启用尚未准备的可选服务前，先运行 `python3 scripts/lib/local-component-images.py <源镜像> saasforge-local/<组件>:container-storage`，指定平台时增加 `--platform <平台>`。XXL-JOB Admin 的准备、拉取、归档与运行使用同一个 `XXL_JOB_ADMIN_PLATFORM`。Kafka 的实际 `log.dirs` 固定为 `/var/lib/kafka/data`。RocketMQ 管理脚本和 XXL-JOB 初始化 SQL 仍只读挂载，它们是配置输入，不保存测试数据。
+首次启动请使用 `scripts/local-test-service.sh deps/start/restart`。启动脚本使用 `docker compose up -d --no-recreate`，在库名或镜像配置变化时保留现有容器及其数据。镜像准备完成后，手动使用 Compose 启动也应加 `--no-recreate`。手动启用尚未准备的可选服务前，先运行 `python3 scripts/lib/local-component-images.py <源镜像> saasforge-local/<组件>:container-storage`，指定平台时增加 `--platform <平台>`。Kafka 的实际 `log.dirs` 固定为 `/var/lib/kafka/data`。RocketMQ 管理脚本只读挂载，它是配置输入，不保存测试数据。
 
 重建容器后，数据库通过镜像初始化和当前 Flyway 完整迁移链重新创建；管理员按显式本地初始化凭据激活，MinIO 桶在首次上传时由文件存储适配器按需创建。测试定义、文件、会话和消息需要重新创建。
 
@@ -283,7 +282,7 @@ WECOM_TENANT_0_DEPARTMENT_ID=1
 
 Flyway 迁移采用项目基线策略，启动校验开启，自动 baseline 和乱序迁移关闭。
 
-本地和测试模板中的 PostgreSQL、RabbitMQ、MinIO 与 XXL-JOB 数据库密码都使用 `CHANGE_ME_*` 占位符。启动本地依赖前必须在选中的环境文件或进程环境中提供实际值，仓库不再提供可直接使用的默认密码。
+本地和测试模板中的 PostgreSQL、RabbitMQ、MinIO 密码都使用 `CHANGE_ME_*` 占位符。启动本地依赖前必须在选中的环境文件或进程环境中提供实际值，仓库不再提供可直接使用的默认密码。
 
 ### Apollo 配置中心
 
@@ -494,47 +493,6 @@ COS 新对象的服务端写入显式设置 `private` 对象 ACL，避免继承�
 普通 Java 进程和脚本共用 `MESSAGING_*`。脚本中 `MESSAGING_OUTBOX_ENABLED` 未设时跟随 `MESSAGING_ENABLED`。启用 MQ 时，`MQ_BROKER` 选择本地 Docker 组件，默认 `rabbitmq`，也可选 `kafka`、`rocketmq` 或 `none`。使用已部署的外部 Broker 时设为 `none`。运行路由、连接和订阅在数据库登记。Kafka、RocketMQ、RabbitMQ 的认证材料由通用凭据绑定提供。旧密文的离线采用从上表的历史密钥文件读取版本及材料。
 
 生产者可以关闭消费角色。消费节点和新建订阅默认使用 `default` 执行组。节点标识使用主机名和进程 ID，主机名无法取得时使用进程 ID，每次启动另生成 boot UUID。生产者与消费者共享数据库和通用凭据密钥。管理端空配置可启动且不会连接默认 Broker；通知由持久化发送目标决定：指定目标或有可用 APP 默认时走 MQ；两者未配置走 THREAD；目标失效或读取失败报错。显式 MQ 调用仍必须解析有效目标，不回退 GLOBAL 或 THREAD。旧 `NOTIFICATION_DELIVERY_TRIGGER_MODE` 已移除，不参与判定。配置更改通过修订/激活生效，旧任务及 Outbox 保持原精确引用。
-
-### 定时任务 XXL-JOB
-
-XXL-JOB 适配默认关闭。启用后，SaaSForge 仍是运行计划事实源；后台保存、启停和重试同步会同步 XXL-JOB Admin，执行器回调只接受 `scheduleId` 并重新读取 SaaSForge 运行计划。
-
-本地联调可直接让启动脚本拉起 XXL-JOB 3.4.2：
-
-```bash
-XXL_JOB_ENABLED=true scripts/local-test-service.sh start
-```
-
-脚本会额外启动 `xxl-job-mysql` 和 `xxl-job-admin`，默认 Admin 地址为 `http://localhost:28080`，登录页为 `http://localhost:28080/auth/login`，并预置本地平台执行器组 `id=3`。XXL-JOB Admin context path 是 `/`。启用前必须设置 `XXL_JOB_MYSQL_ROOT_PASSWORD`、`XXL_JOB_DB_PASSWORD` 和 `SCHEDULED_TASK_XXL_JOB_ADMIN_PASSWORD`，并把初始化 SQL 中的 `CHANGE_ME_LOCAL_XXL_JOB_ADMIN_PASSWORD_SHA256` 替换为对应 SHA-256 摘要。
-
-本地 Docker 启动开关和端口：
-
-| 变量 | 说明 | 本地默认值 |
-|---|---|---|
-| `XXL_JOB_ENABLED` | `scripts/local-test-service.sh` 是否启动 XXL-JOB MySQL/Admin，并派生后端 XXL-JOB 配置 | `false` |
-| `XXL_JOB_MYSQL_PORT` | XXL-JOB MySQL 暴露到宿主机的端口 | `23306` |
-| `XXL_JOB_ADMIN_PORT` | XXL-JOB Admin 暴露到宿主机的端口 | `28080` |
-
-本地 Admin 初始化预置执行器组 ID 为 `3`，组的 appname 为 `saasforge-scheduled-task`。脚本开启 `XXL_JOB_ENABLED` 时默认启用后端适配器，派生 Admin 地址、登录配置、执行器端口和注册地址。覆盖执行器 appname 时需同步修改实际 Admin 执行器组。连接外部 Admin 时保持 `XXL_JOB_ENABLED=false`，显式设置下列后端配置。
-
-| 变量 | 对应属性 | 说明 | 默认值 |
-|---|---|---|---|
-| `SCHEDULED_TASK_DEFAULT_SCHEDULER_TYPE` | `saasforge.scheduled-task.default-scheduler-type` | 未显式指定调度器类型时使用的 scheduled-task 默认调度器，可选 `SPRING`、`XXL_JOB`、`ELASTIC_JOB` | `SPRING` |
-| `SCHEDULED_TASK_XXL_JOB_ENABLED` | `saasforge.scheduled-task.xxl-job.enabled` | 是否启用 XXL-JOB executor 和 Admin 同步 | `false` |
-| `SCHEDULED_TASK_XXL_JOB_ADMIN_ADDRESSES` | `saasforge.scheduled-task.xxl-job.admin.addresses` | XXL-JOB Admin 基地址；启用时必填；XXL-JOB 3.4.2 使用根地址，例如 `http://localhost:28080` | 空 |
-| `SCHEDULED_TASK_XXL_JOB_ADMIN_USERNAME` | `saasforge.scheduled-task.xxl-job.admin.username` | XXL-JOB Admin 登录用户名，敏感 | 空 |
-| `SCHEDULED_TASK_XXL_JOB_ADMIN_PASSWORD` | `saasforge.scheduled-task.xxl-job.admin.password` | XXL-JOB Admin 登录密码，敏感 | 空 |
-| `SCHEDULED_TASK_XXL_JOB_ADMIN_TIMEOUT` | `saasforge.scheduled-task.xxl-job.admin.timeout` | Admin HTTP 请求超时 | `3s` |
-| `SCHEDULED_TASK_XXL_JOB_ADMIN_JOB_GROUP_ID` | `saasforge.scheduled-task.xxl-job.admin.job-group-id` | 同步任务使用的 XXL-JOB 执行器组 ID；启用时必填 | 空 |
-| `SCHEDULED_TASK_XXL_JOB_ADMIN_AUTHOR` | `saasforge.scheduled-task.xxl-job.admin.author` | 同步到 XXL-JOB Admin 的 author | `saasforge` |
-| `SCHEDULED_TASK_XXL_JOB_EXECUTOR_APPNAME` | `saasforge.scheduled-task.xxl-job.executor.appname` | XXL-JOB 执行器 appname；启用时必填 | `saasforge-scheduled-task` |
-| `SCHEDULED_TASK_XXL_JOB_EXECUTOR_ADDRESS` | `saasforge.scheduled-task.xxl-job.executor.address` | XXL-JOB 执行器注册地址；本地容器联调由执行器端口派生为 `http://host.docker.internal:<端口>` | 空 |
-| `SCHEDULED_TASK_XXL_JOB_EXECUTOR_IP` | `saasforge.scheduled-task.xxl-job.executor.ip` | XXL-JOB 执行器 IP；为空时自动探测 | 空 |
-| `SCHEDULED_TASK_XXL_JOB_EXECUTOR_PORT` | `saasforge.scheduled-task.xxl-job.executor.port` | XXL-JOB 执行器端口 | JAR `9999`，本地脚本 `29999` |
-| `SCHEDULED_TASK_XXL_JOB_EXECUTOR_ACCESS_TOKEN` | `saasforge.scheduled-task.xxl-job.executor.access-token` | XXL-JOB executor access token，敏感。本地 Compose Admin 与 JVM 使用同一个变量 | 空 |
-| `SCHEDULED_TASK_XXL_JOB_EXECUTOR_LOG_PATH` | `saasforge.scheduled-task.xxl-job.executor.log-path` | XXL-JOB 执行日志目录 | `/tmp/saasforge/xxl-job` |
-| `SCHEDULED_TASK_XXL_JOB_EXECUTOR_LOG_RETENTION_DAYS` | `saasforge.scheduled-task.xxl-job.executor.log-retention-days` | XXL-JOB 执行日志保留天数 | `30` |
-| `SCHEDULED_TASK_XXL_JOB_EXECUTOR_HANDLER_NAME` | `saasforge.scheduled-task.xxl-job.executor.handler-name` | 固定 handler 名称；自定义值会被拒绝，以匹配编译期 `@XxlJob` 注册 | `saasforgeScheduledTaskHandler` |
 
 ### 网易企业邮箱
 
@@ -965,7 +923,6 @@ cp functions/external-automation/config/env/.env.local.example \
 | `saasforge.sandbox.provider-credentials.references.*`、`saasforge.managed-function.control-plane-credentials.*` | 删除旧部署配置。在控制台登记凭据，并按归属绑定 Sandbox 路由或托管函数控制面。 |
 | `saasforge.agent.mcp-client.credential-grants` | 删除旧部署配置。Agent MCP 连接维护 API 绑定当前租户凭据。 |
 | `MQ_ENABLED`、`MQ_CONSUMER_ENABLED`、`MQ_OUTBOX_ENABLED` | 对应的 `MESSAGING_ENABLED`、`MESSAGING_CONSUMER_ENABLED`、`MESSAGING_OUTBOX_ENABLED`。脚本接外部 Broker 时设置 `MQ_BROKER=none`。 |
-| 原本地 Admin 登录与 Executor 别名，例如 `XXL_JOB_ADMIN_USERNAME`、`XXL_JOB_EXECUTOR_PORT` | 使用[定时任务 XXL-JOB](#定时任务-xxl-job)表中的 `SCHEDULED_TASK_XXL_JOB_*`。本地容器启停仍使用 `XXL_JOB_ENABLED`。 |
 | `FILE_MAX_MULTIPART_SIZE`、`FILE_MAX_MULTIPART_REQUEST_SIZE` | `SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE`、`SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE` |
 | `FLYWAY_BASELINE_ON_MIGRATE`、`FLYWAY_VALIDATE_ON_MIGRATE`、`FLYWAY_OUT_OF_ORDER` | 删除，沿用主配置的迁移策略。 |
 | `AGENT_ENABLED`、`AGENT_STUDIO_ENABLED`、`AGENT_STUDIO_PREVIEW_ENABLED`、`BI_ENABLED`、`DATA_EXCHANGE_ENABLED`、`REPORTING_ENABLED` | 删除旧模块开关。Agent 执行默认跟随 AI，部署可用 `AGENT_EXECUTION_ENABLED` 覆盖。 |
@@ -973,7 +930,7 @@ cp functions/external-automation/config/env/.env.local.example \
 | `KAFKA_BOOTSTRAP_SERVERS`、`RABBITMQ_HOST` | 删除本地脚本中未使用的键。Kafka 对外地址继续用 `KAFKA_HOST` 与 `KAFKA_PORT`，运行连接在后台登记。 |
 | `EXTERNAL_AUTOMATION_MAINTENANCE_INTERVAL_MS`、`SAASFORGE_FILE_PARSING_DEBUG_ENABLED`、旧元数据发布及通知通道加密短名 | 从仍保存这些字段的运行配置移除。历史密钥材料按对应凭据迁移契约留存。 |
 
-`SCHEDULED_TASK_XXL_JOB_*`、`ESIGN_ESIGNBAO_*`、`AUTH_CLIENT_ADDITIONAL_ALLOWED_ORIGINS` 和 `NOTIFICATION_SMS_TENCENT_*` 现由应用显式绑定。历史凭据离线采用命令仍按实际旧部署清单读取材料引用。
+`ESIGN_ESIGNBAO_*`、`AUTH_CLIENT_ADDITIONAL_ALLOWED_ORIGINS` 和 `NOTIFICATION_SMS_TENCENT_*` 现由应用显式绑定。历史凭据离线采用命令仍按实际旧部署清单读取材料引用。
 
 ## 生效与排查
 

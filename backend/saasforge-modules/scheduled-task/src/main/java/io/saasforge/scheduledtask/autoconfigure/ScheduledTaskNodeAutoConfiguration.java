@@ -9,7 +9,7 @@ import org.springframework.core.env.Environment;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 
-@AutoConfiguration(before = {ScheduledTaskSpringSchedulerAutoConfiguration.class, ScheduledTaskXxlJobAutoConfiguration.class})
+@AutoConfiguration(before = ScheduledTaskSpringSchedulerAutoConfiguration.class)
 public class ScheduledTaskNodeAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(ScheduledTaskNodeIdentity.class)

@@ -121,21 +121,6 @@ ROCKETMQ_BROKER_PORT="${ROCKETMQ_BROKER_PORT:-30911}"
 ROCKETMQ_BROKER_FAST_PORT="${ROCKETMQ_BROKER_FAST_PORT:-30909}"
 LOCAL_ROCKETMQ_NAME_SERVER="${ROCKETMQ_HOST}:${ROCKETMQ_NAMESRV_PORT}"
 
-XXL_JOB_ENABLED="${XXL_JOB_ENABLED:-false}"
-XXL_JOB_MYSQL_CONTAINER="${XXL_JOB_MYSQL_CONTAINER:-saasforge-xxl-job-mysql}"
-XXL_JOB_MYSQL_IMAGE="${XXL_JOB_MYSQL_IMAGE:-mysql:8.4}"
-XXL_JOB_MYSQL_ROOT_PASSWORD="${XXL_JOB_MYSQL_ROOT_PASSWORD:-CHANGE_ME_LOCAL_XXL_JOB_MYSQL_ROOT_PASSWORD}"
-XXL_JOB_MYSQL_PORT="${XXL_JOB_MYSQL_PORT:-23306}"
-XXL_JOB_DB_NAME="${XXL_JOB_DB_NAME:-xxl_job}"
-XXL_JOB_DB_USERNAME="${XXL_JOB_DB_USERNAME:-xxl_job}"
-XXL_JOB_DB_PASSWORD="${XXL_JOB_DB_PASSWORD:-CHANGE_ME_LOCAL_XXL_JOB_DB_PASSWORD}"
-XXL_JOB_ADMIN_CONTAINER="${XXL_JOB_ADMIN_CONTAINER:-saasforge-xxl-job-admin}"
-XXL_JOB_ADMIN_IMAGE="${XXL_JOB_ADMIN_IMAGE:-xuxueli/xxl-job-admin:3.4.2}"
-XXL_JOB_ADMIN_PLATFORM="${XXL_JOB_ADMIN_PLATFORM:-linux/amd64}"
-XXL_JOB_ADMIN_PORT="${XXL_JOB_ADMIN_PORT:-28080}"
-XXL_JOB_ADMIN_BASE_URL="${XXL_JOB_ADMIN_BASE_URL:-http://localhost:${XXL_JOB_ADMIN_PORT}}"
-XXL_JOB_ADMIN_HEALTH_URL="${XXL_JOB_ADMIN_HEALTH_URL:-${XXL_JOB_ADMIN_BASE_URL}/auth/login}"
-
 SERVER_PORT="${SERVER_PORT:-$(local_stack_default 19080)}"
 DB_HOST="${DB_HOST:-localhost}"
 DB_PORT="${DB_PORT:-$(local_stack_default 15432)}"
@@ -186,17 +171,6 @@ truthy() {
     esac
 }
 
-# Only the local Compose Admin needs these derived executor settings.
-if truthy "$XXL_JOB_ENABLED"; then
-    export SCHEDULED_TASK_XXL_JOB_ENABLED="${SCHEDULED_TASK_XXL_JOB_ENABLED:-true}"
-    export SCHEDULED_TASK_XXL_JOB_ADMIN_ADDRESSES="${SCHEDULED_TASK_XXL_JOB_ADMIN_ADDRESSES:-$XXL_JOB_ADMIN_BASE_URL}"
-    export SCHEDULED_TASK_XXL_JOB_ADMIN_USERNAME="${SCHEDULED_TASK_XXL_JOB_ADMIN_USERNAME:-admin}"
-    export SCHEDULED_TASK_XXL_JOB_ADMIN_PASSWORD="${SCHEDULED_TASK_XXL_JOB_ADMIN_PASSWORD:-CHANGE_ME_LOCAL_XXL_JOB_ADMIN_PASSWORD}"
-    export SCHEDULED_TASK_XXL_JOB_ADMIN_JOB_GROUP_ID="${SCHEDULED_TASK_XXL_JOB_ADMIN_JOB_GROUP_ID:-3}"
-    export SCHEDULED_TASK_XXL_JOB_EXECUTOR_PORT="${SCHEDULED_TASK_XXL_JOB_EXECUTOR_PORT:-29999}"
-    export SCHEDULED_TASK_XXL_JOB_EXECUTOR_ADDRESS="${SCHEDULED_TASK_XXL_JOB_EXECUTOR_ADDRESS:-http://host.docker.internal:${SCHEDULED_TASK_XXL_JOB_EXECUTOR_PORT}}"
-    export SCHEDULED_TASK_XXL_JOB_EXECUTOR_LOG_PATH="${SCHEDULED_TASK_XXL_JOB_EXECUTOR_LOG_PATH:-$LOG_DIR/xxl-job}"
-fi
 NOTIFICATION_EMAIL_ENABLED="${NOTIFICATION_EMAIL_ENABLED:-false}"
 NOTIFICATION_EMAIL_PROVIDER_CODE="${NOTIFICATION_EMAIL_PROVIDER_CODE:-smtp-email}"
 NOTIFICATION_EMAIL_HOST="${NOTIFICATION_EMAIL_HOST:-}"
@@ -256,8 +230,6 @@ Commands:
   run         Start dependencies, build backend, then run backend in foreground
   stop        Stop the backend process started by this script
   restart     Stop then start the backend
-  deps        Start PostgreSQL, Redis and MinIO containers; also MQ/XXL-JOB when enabled
-  deps-stop   Stop PostgreSQL, Redis and MinIO containers; also MQ/XXL-JOB when enabled
   status      Show backend and dependency status
   logs        Tail backend logs
   env-init    Create the selected editable environment file from its example
@@ -277,9 +249,6 @@ Environment overrides:
   RABBITMQ_AMQP_PORT=25672 RABBITMQ_MANAGEMENT_PORT=25673
   KAFKA_PORT=29092
   ROCKETMQ_NAMESRV_PORT=29876 ROCKETMQ_BROKER_PORT=30911
-  XXL_JOB_ENABLED=false
-  XXL_JOB_ADMIN_PORT=28080 XXL_JOB_MYSQL_PORT=23306
-  SCHEDULED_TASK_XXL_JOB_EXECUTOR_PORT=29999 SCHEDULED_TASK_XXL_JOB_EXECUTOR_ADDRESS=http://host.docker.internal:29999
   SKIP_BUILD=1
   START_MODE=auto|launchctl|nohup
   COMPOSE_FILE=/path/to/docker-compose.local.yml
@@ -295,10 +264,6 @@ log() {
 fail() {
     printf '[local-test] ERROR: %s\n' "$*" >&2
     exit 1
-}
-
-xxl_job_enabled() {
-    truthy "$XXL_JOB_ENABLED"
 }
 
 mq_enabled() {
@@ -464,17 +429,6 @@ compose_cmd() {
         ROCKETMQ_NAMESRV_PORT="$ROCKETMQ_NAMESRV_PORT" \
         ROCKETMQ_BROKER_PORT="$ROCKETMQ_BROKER_PORT" \
         ROCKETMQ_BROKER_FAST_PORT="$ROCKETMQ_BROKER_FAST_PORT" \
-        XXL_JOB_MYSQL_CONTAINER="$XXL_JOB_MYSQL_CONTAINER" \
-        XXL_JOB_MYSQL_IMAGE="$XXL_JOB_MYSQL_IMAGE" \
-        XXL_JOB_MYSQL_ROOT_PASSWORD="$XXL_JOB_MYSQL_ROOT_PASSWORD" \
-        XXL_JOB_MYSQL_PORT="$XXL_JOB_MYSQL_PORT" \
-        XXL_JOB_DB_NAME="$XXL_JOB_DB_NAME" \
-        XXL_JOB_DB_USERNAME="$XXL_JOB_DB_USERNAME" \
-        XXL_JOB_DB_PASSWORD="$XXL_JOB_DB_PASSWORD" \
-        XXL_JOB_ADMIN_CONTAINER="$XXL_JOB_ADMIN_CONTAINER" \
-        XXL_JOB_ADMIN_IMAGE="$XXL_JOB_ADMIN_IMAGE" \
-        XXL_JOB_ADMIN_PLATFORM="$XXL_JOB_ADMIN_PLATFORM" \
-        XXL_JOB_ADMIN_PORT="$XXL_JOB_ADMIN_PORT" \
         DB_PORT="$DB_PORT" \
         DB_NAME="$DB_NAME" \
         DB_USERNAME="$DB_USERNAME" \
@@ -523,26 +477,6 @@ wait_for_dependencies() {
         wait_for_mq_dependency
     fi
 
-    if xxl_job_enabled; then
-        log "Waiting for XXL-JOB MySQL on localhost:$XXL_JOB_MYSQL_PORT"
-        for _ in {1..90}; do
-            if compose_cmd exec -T xxl-job-mysql mysqladmin ping -h 127.0.0.1 -uroot -p"$XXL_JOB_MYSQL_ROOT_PASSWORD" >/dev/null 2>&1; then
-                break
-            fi
-            sleep 1
-        done
-        compose_cmd exec -T xxl-job-mysql mysqladmin ping -h 127.0.0.1 -uroot -p"$XXL_JOB_MYSQL_ROOT_PASSWORD" >/dev/null 2>&1 \
-            || fail "XXL-JOB MySQL did not become ready"
-
-        log "Waiting for XXL-JOB Admin on $XXL_JOB_ADMIN_HEALTH_URL"
-        for _ in {1..120}; do
-            if curl -fsS "$XXL_JOB_ADMIN_HEALTH_URL" >/dev/null 2>&1; then
-                return
-            fi
-            sleep 1
-        done
-        fail "XXL-JOB Admin did not become ready"
-    fi
 }
 
 wait_for_mq_dependency() {
@@ -596,10 +530,6 @@ prepare_local_dependency_images() {
             rocketmq) python3 "$prepare" "$ROCKETMQ_IMAGE" saasforge-local/rocketmq:container-storage ;;
         esac
     fi
-    if xxl_job_enabled; then
-        python3 "$prepare" "$XXL_JOB_MYSQL_IMAGE" saasforge-local/xxl-job-mysql:container-storage
-        python3 "$prepare" "$XXL_JOB_ADMIN_IMAGE" saasforge-local/xxl-job-admin:container-storage --platform "$XXL_JOB_ADMIN_PLATFORM"
-    fi
 }
 
 start_dependencies() {
@@ -614,9 +544,6 @@ start_dependencies() {
         while IFS= read -r service; do
             services+=("$service")
         done < <(mq_services)
-    fi
-    if xxl_job_enabled; then
-        services+=(xxl-job-mysql xxl-job-admin)
     fi
     prepare_local_dependency_images
     # Local dependency data lives in writable container layers.
@@ -636,7 +563,6 @@ stop_dependencies() {
             rocketmq) owned+=("rocketmq-namesrv:$ROCKETMQ_NAMESRV_CONTAINER" "rocketmq-broker:$ROCKETMQ_BROKER_CONTAINER") ;;
         esac
     fi
-    if xxl_job_enabled; then owned+=("xxl-job-mysql:$XXL_JOB_MYSQL_CONTAINER" "xxl-job-admin:$XXL_JOB_ADMIN_CONTAINER"); fi
     for entry in "${owned[@]}"; do
         service="${entry%%:*}"; container="${entry#*:}"
         state="$(container_state "$container" || true)"
@@ -651,9 +577,6 @@ stop_dependencies() {
             mq_services_to_stop+=("$service")
         done < <(mq_stop_services)
         services=("${mq_services_to_stop[@]}" "${services[@]}")
-    fi
-    if xxl_job_enabled; then
-        services=(xxl-job-admin xxl-job-mysql "${services[@]}")
     fi
     compose_cmd stop "${services[@]}"
 }
@@ -756,7 +679,6 @@ preflight_dependencies() {
             rocketmq) keys+=(ROCKETMQ_NAMESRV_PORT ROCKETMQ_BROKER_PORT ROCKETMQ_BROKER_FAST_PORT) ;;
         esac
     fi
-    if xxl_job_enabled; then keys+=(XXL_JOB_MYSQL_PORT XXL_JOB_ADMIN_PORT SCHEDULED_TASK_XXL_JOB_EXECUTOR_PORT); fi
     if mq_enabled && [[ "$MQ_BROKER" == rocketmq ]]; then
         validate_port ROCKETMQ_BROKER_PORT
         validate_port ROCKETMQ_BROKER_FAST_PORT
@@ -784,11 +706,6 @@ preflight_dependencies() {
                 check_dependency rocketmq-broker "$ROCKETMQ_BROKER_CONTAINER" ROCKETMQ_BROKER_PORT "$ROCKETMQ_BROKER_PORT"
                 check_dependency rocketmq-broker "$ROCKETMQ_BROKER_CONTAINER" ROCKETMQ_BROKER_FAST_PORT "$ROCKETMQ_BROKER_FAST_PORT" ;;
         esac
-    fi
-    if xxl_job_enabled; then
-        check_dependency xxl-job-mysql "$XXL_JOB_MYSQL_CONTAINER" XXL_JOB_MYSQL_PORT 3306
-        check_dependency xxl-job-admin "$XXL_JOB_ADMIN_CONTAINER" XXL_JOB_ADMIN_PORT 8080
-        if ! backend_running; then require_free_port "$SCHEDULED_TASK_XXL_JOB_EXECUTOR_PORT"; fi
     fi
 }
 
@@ -1026,8 +943,6 @@ show_status() {
     printf '  name=%s file=%s\n' "$APP_ENV" "$CONFIG_ENV_FILE"
     printf '  mq_enabled=%s broker=%s consumer=%s\n' \
         "$MESSAGING_ENABLED" "$MQ_BROKER" "$MESSAGING_CONSUMER_ENABLED"
-    printf '  xxl_job_enabled=%s admin=%s executor=%s\n' \
-        "$XXL_JOB_ENABLED" "$XXL_JOB_ADMIN_BASE_URL" "${SCHEDULED_TASK_XXL_JOB_EXECUTOR_ADDRESS:-}"
 
     log "Docker dependencies"
     if command -v docker >/dev/null 2>&1; then

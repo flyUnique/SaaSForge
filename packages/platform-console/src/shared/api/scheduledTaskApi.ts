@@ -35,7 +35,7 @@ export type ListScheduledTaskTriggersQuery = PageQuery & {
 };
 
 
-const schedulerTypes = ['SPRING', 'XXL_JOB', 'ELASTIC_JOB'] as const;
+const schedulerTypes = ['SPRING', 'ELASTIC_JOB'] as const;
 const clusterPolicies = ['SINGLETON', 'BROADCAST'] as const;
 const executionModes = ['ASYNC_JOB', 'DIRECT'] as const;
 const taskKinds = ['CODE', 'HTTP_CALLBACK'] as const;

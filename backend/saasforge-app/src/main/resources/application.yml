@@ -332,24 +332,6 @@ saasforge:
       clock-skew: ${ASYNC_TASK_WRITEBACK_TOKEN_CLOCK_SKEW:30s}
   scheduled-task:
     default-scheduler-type: ${SCHEDULED_TASK_DEFAULT_SCHEDULER_TYPE:SPRING}
-    xxl-job:
-      enabled: ${SCHEDULED_TASK_XXL_JOB_ENABLED:false}
-      admin:
-        addresses: ${SCHEDULED_TASK_XXL_JOB_ADMIN_ADDRESSES:}
-        username: ${SCHEDULED_TASK_XXL_JOB_ADMIN_USERNAME:}
-        password: ${SCHEDULED_TASK_XXL_JOB_ADMIN_PASSWORD:}
-        timeout: ${SCHEDULED_TASK_XXL_JOB_ADMIN_TIMEOUT:3s}
-        job-group-id: ${SCHEDULED_TASK_XXL_JOB_ADMIN_JOB_GROUP_ID:}
-        author: ${SCHEDULED_TASK_XXL_JOB_ADMIN_AUTHOR:saasforge}
-      executor:
-        appname: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_APPNAME:saasforge-scheduled-task}
-        address: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_ADDRESS:}
-        ip: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_IP:}
-        port: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_PORT:9999}
-        access-token: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_ACCESS_TOKEN:}
-        log-path: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_LOG_PATH:/tmp/saasforge/xxl-job}
-        log-retention-days: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_LOG_RETENTION_DAYS:30}
-        handler-name: ${SCHEDULED_TASK_XXL_JOB_EXECUTOR_HANDLER_NAME:saasforgeScheduledTaskHandler}
   managed-function:
     allow-insecure-http: ${MANAGED_FUNCTION_ALLOW_INSECURE_HTTP:false}
     trusted-internal-hosts: []

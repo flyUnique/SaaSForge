@@ -40,7 +40,7 @@ Handler 通过 `executionScope()` 声明执行语义，默认 APP：
 
 定义 GLOBAL / APP 仅控制可见性。修改定义作用域不会将业务任务变成平台执行，后台请求也不能自行覆盖 executionScope 或 sourceAppId。
 
-Spring、XXL、手工触发、触发记录、异步入队和 Worker 都传递已持久化的执行上下文。Handler 必须显式支持 PLATFORM；MQ 信封完整传递 APP 或 PLATFORM，外部回写使用契约声明的可信来源上下文。
+Spring、手工触发、触发记录、异步入队和 Worker 都传递已持久化的执行上下文。Handler 必须显式支持 PLATFORM；MQ 信封完整传递 APP 或 PLATFORM，外部回写使用契约声明的可信来源上下文。
 
 ## 初始化与审计
 

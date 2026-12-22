@@ -139,7 +139,6 @@ class BiCsvStoragePostgresTest {
                             "--spring.datasource.password=" + database.getPassword(),
                             "--saasforge.redis.enabled=false", "--saasforge.messaging.enabled=false",
                             "--saasforge.sandbox.enabled=false", "--saasforge.apollo.enabled=false",
-                            "--saasforge.scheduled-task.xxl-job.enabled=false",
                             "--saasforge.bootstrap.admin.enabled=true", "--saasforge.bootstrap.admin.execution-id=bi-csv-storage-fixture",
                             "--saasforge.bootstrap.admin.username=admin", "--saasforge.bootstrap.admin.password=Synthetic-BI-CSV-Storage",
                             "--saasforge.credential.keyring.active-version=test",

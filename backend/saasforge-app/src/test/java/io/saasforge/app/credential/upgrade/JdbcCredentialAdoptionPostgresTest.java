@@ -275,7 +275,6 @@ class JdbcCredentialAdoptionPostgresTest {
                     """, Long.class)).isEqualTo(2);
 
             try (var context = new SpringApplicationBuilder(SaaSForgeApplication.class).web(WebApplicationType.SERVLET).run(
-                    "--server.port=0", "--saasforge.scheduled-task.xxl-job.enabled=false", "--saasforge.sandbox.enabled=false",
                     "--spring.datasource.url=" + database.getJdbcUrl(), "--spring.datasource.username=" + database.getUsername(),
                     "--spring.datasource.password=" + database.getPassword(), "--saasforge.redis.enabled=false",
                     "--saasforge.messaging.enabled=false", "--saasforge.bootstrap.admin.enabled=true",

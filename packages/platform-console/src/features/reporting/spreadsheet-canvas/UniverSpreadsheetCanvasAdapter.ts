@@ -2,7 +2,6 @@ import {
   BooleanNumber,
   BorderStyleTypes,
   CellValueType,
-  createUniver,
   HorizontalAlign,
   LifecycleStages,
   LocaleType,
@@ -10,7 +9,7 @@ import {
   type ICommandInfo,
   type IStyleData,
   type IWorkbookData
-} from '@univerjs/presets';
+} from '@univerjs/core';
 import {
   AddWorksheetMergeCommand,
   CalculationMode,
@@ -37,6 +36,7 @@ import { reportExpressionDisplay } from '../formula-editor/reportExpressionDispl
 import { inferPastedFormulaTypes } from '../formula-editor/reportFormulaValueType';
 import { reserveCellKey, workbookCellKeys } from './reportWorkbookModel';
 import { initialReportGridSize, type SpreadsheetCanvasAdapter } from './SpreadsheetCanvasAdapter';
+import { createUniver } from './univerRuntime';
 
 const workbookId = 'reporting-workbook';
 type UniverCellValue = { f?: unknown; v?: unknown } | null;

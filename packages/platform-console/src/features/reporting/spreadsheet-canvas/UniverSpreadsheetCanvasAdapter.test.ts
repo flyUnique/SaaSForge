@@ -126,14 +126,7 @@ const univerState = vi.hoisted(() => {
   };
 });
 
-vi.mock('@univerjs/presets', () => ({
-  BooleanNumber: { FALSE: 0, TRUE: 1 },
-  BorderStyleTypes: { NONE: 0, THIN: 1, MEDIUM: 2, THICK: 3 },
-  CellValueType: { STRING: 1, NUMBER: 2, BOOLEAN: 3 },
-  HorizontalAlign: { LEFT: 1, CENTER: 2, RIGHT: 3 },
-  LocaleType: { ZH_CN: 'zhCN' },
-  LifecycleStages: { Starting: 0, Ready: 1, Rendered: 2, Steady: 3 },
-  VerticalAlign: { TOP: 1, MIDDLE: 2, BOTTOM: 3 },
+vi.mock('./univerRuntime', () => ({
   createUniver: univerState.createUniver
 }));
 

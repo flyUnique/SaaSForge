@@ -55,9 +55,9 @@ class ScheduledTaskRuntimeAutoConfigurationTest {
     @Test
     void bindsConfiguredDefaultSchedulerType() {
         runtimeContextRunner
-                .withPropertyValues("saasforge.scheduled-task.default-scheduler-type=XXL_JOB")
+                .withPropertyValues("saasforge.scheduled-task.default-scheduler-type=SPRING")
                 .run(context -> assertThat(context.getBean(ScheduledTaskDefaults.class).schedulerType())
-                        .isEqualTo(ScheduledTaskSchedulerType.XXL_JOB));
+                        .isEqualTo(ScheduledTaskSchedulerType.SPRING));
     }
 
     @Test
