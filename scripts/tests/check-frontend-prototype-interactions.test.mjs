@@ -50,6 +50,11 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   assert.match(pages, /messaging-detail-drawer/);
   assert.match(pages, /新增消费订阅/);
   assert.match(consoleSource, /sync-models/);
+  assert.match(pages, /查询指标管理/);
+  assert.match(pages, /bi-exchange-detail-drawer/);
+  assert.match(pages, /打开查询工作区/);
+  assert.match(pages, /导入导出任务/);
+  assert.match(pages, /解析 SQL 并填充 Schema/);
   assert.match(pages, /insert-email-variable/);
   assert.match(pages, /metadata-release-card/);
   assert.match(pages, /metadata-installation-progress/);
