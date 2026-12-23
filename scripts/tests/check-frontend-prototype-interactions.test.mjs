@@ -53,6 +53,11 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   assert.match(pages, /http-callback-drawer/);
   assert.match(pages, /发送异步请求/);
   assert.match(consoleSource, /send-http-callback/);
+  assert.match(consoleSource, /activeMenuPath/);
+  assert.match(pages, /IM 渠道管理/);
+  assert.match(pages, /im-detail-drawer/);
+  assert.match(pages, /自助绑定外部身份/);
+  assert.match(pages, /更换签名凭据/);
   assert.match(pages, /查询指标管理/);
   assert.match(pages, /bi-exchange-detail-drawer/);
   assert.match(pages, /打开查询工作区/);
