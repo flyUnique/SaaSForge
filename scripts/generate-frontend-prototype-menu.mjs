@@ -7,7 +7,7 @@ const sourcePath = resolve(root, 'packages/platform-console/src/iam/console-menu
 const outputPath = resolve(root, 'admin-web/preview/prototype-menu-manifest.json');
 const catalog = JSON.parse(readFileSync(sourcePath, 'utf8'));
 const rbac = catalog.businessMenus.find((item) => item.key === 'rbac');
-const platformMenus = [...catalog.platformMenus, { ...rbac, path: '/platform/rbac', group: '系统管理' }];
+const sourcePlatformMenus = [...catalog.platformMenus, { ...rbac, path: '/platform/rbac', group: '系统管理' }];
 
 const simplify = (item) => ({
   key: item.key,
@@ -17,6 +17,39 @@ const simplify = (item) => ({
   description: item.description,
   children: item.children?.map(simplify)
 });
+
+const platformMenus = [];
+let messagingWorkspaceAdded = false;
+let credentialWorkspaceAdded = false;
+for (const item of sourcePlatformMenus) {
+  if (item.messagingTab) {
+    if (!messagingWorkspaceAdded && item.messagingTab === 'connections') {
+      platformMenus.push({
+        key: 'messaging',
+        label: '消息队列',
+        path: '/platform/messaging',
+        group: item.group,
+        description: '维护消息集群、发送目标和消费订阅'
+      });
+      messagingWorkspaceAdded = true;
+    }
+    continue;
+  }
+  if (item.credentialTab) {
+    if (!credentialWorkspaceAdded && item.credentialTab === 'tenant') {
+      platformMenus.push({
+        key: 'credentials',
+        label: '凭据与外部账号',
+        path: '/platform/credentials',
+        group: item.group,
+        description: '维护认证材料与外部站点账号'
+      });
+      credentialWorkspaceAdded = true;
+    }
+    continue;
+  }
+  platformMenus.push(item);
+}
 
 const output = {
   version: 1,

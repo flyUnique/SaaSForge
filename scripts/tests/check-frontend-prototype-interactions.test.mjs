@@ -4,6 +4,7 @@ import test from 'node:test';
 
 const pages = fs.readFileSync('admin-web/preview/prototype-console-pages.js', 'utf8');
 const consoleSource = fs.readFileSync('admin-web/preview/prototype-console.js', 'utf8');
+const menuManifest = fs.readFileSync('admin-web/preview/prototype-menu-manifest.json', 'utf8');
 
 test('prototype buttons expose a route or interaction contract', () => {
   const unbound = [];
@@ -37,6 +38,7 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   assert.match(pages, /质量与留存/);
   assert.match(pages, /email-settings-card/);
   assert.match(pages, /发送消息记录/);
+  assert.match(pages, /外部站点账号/);
   assert.match(pages, /insert-email-variable/);
   assert.match(pages, /metadata-release-card/);
   assert.match(pages, /metadata-installation-progress/);
@@ -46,4 +48,8 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   assert.match(pages, /http-profile-modal/);
   assert.match(pages, /Billing API/);
   assert.match(pages, /Agent 定义/);
+  assert.match(menuManifest, /"key": "credentials"/);
+  assert.match(menuManifest, /"label": "凭据与外部账号"/);
+  assert.doesNotMatch(menuManifest, /"key": "tenant-credentials"/);
+  assert.doesNotMatch(menuManifest, /"key": "messaging-bindings"/);
 });

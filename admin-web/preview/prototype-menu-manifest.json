@@ -64,25 +64,11 @@
           "description": "受控 HTTP 端点配置与认证引用"
         },
         {
-          "key": "messaging-connections",
-          "label": "消息集群",
-          "path": "/platform/messaging/connections",
+          "key": "messaging",
+          "label": "消息队列",
+          "path": "/platform/messaging",
           "group": "运行与集成",
-          "description": "配置消息队列集群连接、认证与连接修订"
-        },
-        {
-          "key": "messaging-bindings",
-          "label": "发送目标",
-          "path": "/platform/messaging/bindings",
-          "group": "运行与集成",
-          "description": "配置消息发送目标、连接绑定与默认目标"
-        },
-        {
-          "key": "messaging-subscriptions",
-          "label": "消费订阅",
-          "path": "/platform/messaging/subscriptions",
-          "group": "运行与集成",
-          "description": "配置消费订阅、消费者与运行状态"
+          "description": "维护消息集群、发送目标和消费订阅"
         },
         {
           "key": "async-jobs",
@@ -267,32 +253,11 @@
           "description": "查看消息发送记录、投递状态和失败原因"
         },
         {
-          "key": "tenant-credentials",
-          "label": "租户凭据",
+          "key": "credentials",
+          "label": "凭据与外部账号",
           "path": "/platform/credentials",
           "group": "运行与集成",
-          "description": "认证材料、受控绑定与 OAuth2 授权连接"
-        },
-        {
-          "key": "app-credentials",
-          "label": "App 凭据",
-          "path": "/platform/credentials",
-          "group": "运行与集成",
-          "description": "App 凭据材料、版本与资源引用"
-        },
-        {
-          "key": "platform-credentials",
-          "label": "平台全局凭据",
-          "path": "/platform/credentials",
-          "group": "运行与集成",
-          "description": "平台凭据材料、版本与资源引用"
-        },
-        {
-          "key": "external-site-accounts",
-          "label": "外部站点账号",
-          "path": "/platform/credentials",
-          "group": "运行与集成",
-          "description": "客户外部站点登录账号、凭据替换和验证"
+          "description": "维护认证材料与外部站点账号"
         },
         {
           "key": "tenants",

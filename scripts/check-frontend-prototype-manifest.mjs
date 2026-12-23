@@ -27,7 +27,27 @@ const missing = [...expected].filter((path) => !actual.has(path));
 const stale = [...actual].filter((path) => !expected.has(path));
 const missingSources = entries.filter((entry) => !entry.pageSource || !existsSync(resolve(root, entry.pageSource)));
 const rbacMenu = menuCatalog.businessMenus.find((item) => item.key === 'rbac');
-const expectedMenus = [...menuCatalog.businessMenus, ...menuCatalog.platformMenus, { ...rbacMenu, path: '/platform/rbac' }];
+const expectedPlatformMenus = [];
+let messagingWorkspaceAdded = false;
+let credentialWorkspaceAdded = false;
+for (const item of [...menuCatalog.platformMenus, { ...rbacMenu, path: '/platform/rbac' }]) {
+  if (item.messagingTab) {
+    if (!messagingWorkspaceAdded && item.messagingTab === 'connections') {
+      expectedPlatformMenus.push({ key: 'messaging', path: '/platform/messaging' });
+      messagingWorkspaceAdded = true;
+    }
+    continue;
+  }
+  if (item.credentialTab) {
+    if (!credentialWorkspaceAdded && item.credentialTab === 'tenant') {
+      expectedPlatformMenus.push({ key: 'credentials', path: '/platform/credentials' });
+      credentialWorkspaceAdded = true;
+    }
+    continue;
+  }
+  expectedPlatformMenus.push(item);
+}
+const expectedMenus = [...menuCatalog.businessMenus, ...expectedPlatformMenus];
 const expectedMenuKeys = new Set(expectedMenus.flatMap(flattenMenu).map((item) => `${item.key}|${item.path}`));
 const actualMenuItems = (menuManifest.areas ?? []).flatMap((area) => area.menus ?? []).flatMap(flattenMenu);
 const actualMenuKeys = new Set(actualMenuItems.map((item) => `${item.key}|${item.path}`));
