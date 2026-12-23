@@ -529,3 +529,40 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 .file-profile-editor-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; margin-bottom: 16px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-surface-soft); color: var(--color-text-muted); font-size: 12px; }
 .file-profile-editor-summary .status-pill { margin-right: 4px; }
+.email-settings-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; padding: 12px; background: var(--color-surface-soft); }
+.email-settings-summary div { display: grid; gap: 4px; }
+.email-settings-summary span { color: var(--color-text-muted); font-size: 12px; }
+.email-settings-summary strong { overflow-wrap: anywhere; font-size: 13px; }
+.email-variable-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.email-variable-buttons .button { min-height: 28px; padding: 0 8px; font-size: 12px; }
+.email-signature-images { display: grid; gap: 8px; margin-bottom: 8px; }
+.email-signature-image { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); }
+.email-signature-image strong { min-width: 92px; font-size: 12px; }
+.email-signature-image input { min-width: 180px; flex: 1; }
+@media (max-width: 767px) {
+  .email-settings-summary { grid-template-columns: 1fr 1fr; }
+  .email-signature-image input { min-width: 100%; }
+}
+.metadata-release-card { overflow: hidden; }
+.metadata-release-card .card-heading { align-items: flex-start; }
+.metadata-page-controls { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 12px; color: var(--color-text-muted); font-size: 12px; }
+.metadata-type-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.metadata-type-grid div { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-surface-soft); }
+.metadata-type-grid span { color: var(--color-text-muted); font-size: 12px; }
+.metadata-installation-progress { padding: 20px; }
+.metadata-installation-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.metadata-installation-heading h2 { margin: 0; font-size: 18px; }
+.metadata-installation-heading p { margin: 5px 0 0; color: var(--color-text-muted); font-size: 12px; }
+.metadata-installation-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 20px 0 12px; }
+.metadata-installation-steps div { display: flex; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); color: var(--color-text-muted); }
+.metadata-installation-steps div[data-selected="true"] { border-color: var(--color-brand); background: var(--color-brand-soft); color: var(--color-brand-strong); }
+.metadata-installation-steps strong { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; background: var(--color-surface); }
+.metadata-detail-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.metadata-detail-summary div { display: grid; gap: 4px; }
+.metadata-detail-summary span { color: var(--color-text-muted); font-size: 12px; }
+.metadata-detail-summary strong { overflow-wrap: anywhere; font-size: 13px; }
+@media (max-width: 767px) {
+  .metadata-type-grid, .metadata-installation-steps { grid-template-columns: 1fr; }
+  .metadata-detail-summary { grid-template-columns: 1fr 1fr; }
+  .metadata-installation-heading { flex-direction: column; }
+}

@@ -35,6 +35,11 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   assert.match(pages, /file-profile-editor-workspace/);
   assert.match(pages, /输入策略/);
   assert.match(pages, /质量与留存/);
+  assert.match(pages, /email-settings-card/);
+  assert.match(pages, /发送消息记录/);
+  assert.match(pages, /insert-email-variable/);
+  assert.match(pages, /metadata-release-card/);
+  assert.match(pages, /metadata-installation-progress/);
   assert.match(pages, /返回运行查询/);
   assert.match(pages, /im-workbench-mock/);
   assert.match(pages, /im-list-header/);
