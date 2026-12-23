@@ -54,6 +54,10 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   assert.match(pages, /发送异步请求/);
   assert.match(consoleSource, /send-http-callback/);
   assert.match(consoleSource, /activeMenuPath/);
+  assert.match(pages, /MCP Server/);
+  assert.match(pages, /mcp-editor-drawer/);
+  assert.match(pages, /工具参数结构/);
+  assert.match(consoleSource, /mcp-tool-usage/);
   assert.match(pages, /IM 渠道管理/);
   assert.match(pages, /im-detail-drawer/);
   assert.match(pages, /自助绑定外部身份/);
