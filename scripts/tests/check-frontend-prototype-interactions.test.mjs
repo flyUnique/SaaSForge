@@ -25,5 +25,5 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   assert.match(consoleSource, /document\.addEventListener\('click', event =>/);
   assert.match(consoleSource, /\}, true\); \} const searchInput/);
   assert.match(consoleSource, /if \(action\) \{ state\.actionResult/);
-  assert.doesNotMatch(consoleSource, /if \(action\) \{ state\.toast/);
+  assert.doesNotMatch(consoleSource, /toast/);
 });
