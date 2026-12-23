@@ -1,0 +1,421 @@
+{
+  "version": 1,
+  "generatedFrom": [
+    "packages/platform-console/src/iam/console-menus.json",
+    "admin-web/src/features/menu/adminMenu.tsx",
+    "admin-web/src/layouts/AdminLayout/AdminLayout.tsx",
+    "admin-web/src/layouts/PlatformLayout/PlatformLayout.tsx"
+  ],
+  "areas": [
+    {
+      "key": "business",
+      "label": "业务后台",
+      "subtitle": "平台管理后台",
+      "menus": [
+        {
+          "key": "dashboard",
+          "label": "数据驾驶舱",
+          "path": "/dashboard",
+          "group": "概览",
+          "description": "后台经营、待办和风险摘要"
+        },
+        {
+          "key": "rbac",
+          "label": "员工和角色",
+          "path": "/rbac",
+          "group": "系统与权限",
+          "description": "内部员工和角色",
+          "children": [
+            {
+              "key": "rbac-organization",
+              "label": "组织架构",
+              "path": "/rbac",
+              "group": "系统与权限",
+              "description": "内部组织、员工和成员关系"
+            },
+            {
+              "key": "rbac-roles",
+              "label": "角色管理",
+              "path": "/rbac",
+              "group": "系统与权限",
+              "description": "角色列表、角色用户和角色权限"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "key": "platform",
+      "label": "平台配置",
+      "subtitle": "控制台",
+      "menus": [
+        {
+          "key": "scheduled-tasks",
+          "label": "定时任务",
+          "path": "/platform/scheduled-tasks",
+          "group": "流程与任务",
+          "description": "任务模板、运行计划和触发记录"
+        },
+        {
+          "key": "http-endpoint-profiles",
+          "label": "HTTP 端点",
+          "path": "/platform/http-endpoint-profiles",
+          "group": "运行与集成",
+          "description": "受控 HTTP 端点配置与认证引用"
+        },
+        {
+          "key": "messaging-connections",
+          "label": "消息集群",
+          "path": "/platform/messaging/connections",
+          "group": "运行与集成",
+          "description": "配置消息队列集群连接、认证与连接修订"
+        },
+        {
+          "key": "messaging-bindings",
+          "label": "发送目标",
+          "path": "/platform/messaging/bindings",
+          "group": "运行与集成",
+          "description": "配置消息发送目标、连接绑定与默认目标"
+        },
+        {
+          "key": "messaging-subscriptions",
+          "label": "消费订阅",
+          "path": "/platform/messaging/subscriptions",
+          "group": "运行与集成",
+          "description": "配置消费订阅、消费者与运行状态"
+        },
+        {
+          "key": "async-jobs",
+          "label": "任务中心",
+          "path": "/platform/async-jobs",
+          "group": "流程与任务",
+          "description": "查看异步任务执行状态、失败原因和手动重试"
+        },
+        {
+          "key": "todos",
+          "label": "待办事项",
+          "path": "/platform/todos",
+          "group": "流程与任务",
+          "description": "查看分派给自己的待办、标记已读、完成或取消"
+        },
+        {
+          "key": "workflow-runs",
+          "label": "工作流运行",
+          "path": "/platform/workflow-runs",
+          "group": "流程与任务",
+          "description": "启动已发布流程、查看运行态并排查节点调度"
+        },
+        {
+          "key": "ai-invocations",
+          "label": "AI 调用",
+          "path": "/platform/ai/invocations",
+          "group": "Agent 工作台",
+          "description": "查看 AI Provider 调用、Agent 模型轮次和敏感结果授权"
+        },
+        {
+          "key": "ai-models",
+          "label": "AI 模型管理",
+          "path": "/platform/ai/models",
+          "group": "Agent 工作台",
+          "description": "维护当前 App 的统一网关模型、能力预算、启停和修订历史"
+        },
+        {
+          "key": "ai-use-cases",
+          "label": "AI 用例与提示词",
+          "path": "/platform/ai/use-cases",
+          "group": "Agent 工作台",
+          "description": "维护当前租户的 AI 用例覆盖、提示词草稿和激活版本"
+        },
+        {
+          "key": "file-parsing-requests",
+          "label": "文件解析任务",
+          "path": "/platform/file-parsing/requests",
+          "group": "文档与解析",
+          "description": "新建正式解析，查看任务、候选结果、人审和重试取消"
+        },
+        {
+          "key": "file-parsing-debug",
+          "label": "文件解析 Golden 调试",
+          "path": "/platform/file-parsing/debug",
+          "group": "文档与解析",
+          "description": "维护 Golden 样例、运行精确版本评估并查看差异"
+        },
+        {
+          "key": "file-parsing-profiles",
+          "label": "文件解析配置",
+          "path": "/platform/file-parsing/profiles",
+          "group": "文档与解析",
+          "description": "维护文件解析 profile、阶段路由和发布版本"
+        },
+        {
+          "key": "file-parsing-delivery-subscriptions",
+          "label": "文件解析完成订阅",
+          "path": "/platform/file-parsing/delivery-subscriptions",
+          "group": "文档与解析",
+          "description": "维护当前租户的事件投递地址和签名凭据"
+        },
+        {
+          "key": "file-parsing-tools",
+          "label": "文件解析工具目录",
+          "path": "/platform/file-parsing/tools",
+          "group": "文档与解析",
+          "description": "查看已注册工具的用途、版本、适用阶段、参数和所需依赖"
+        },
+        {
+          "key": "workflow-templates",
+          "label": "工作流模板",
+          "path": "/platform/workflow-templates",
+          "group": "流程与任务",
+          "description": "通用工作流模板、版本和图设计器"
+        },
+        {
+          "key": "managed-function-routes",
+          "label": "受控函数路由",
+          "path": "/platform/managed-function-routes",
+          "group": "运行与集成",
+          "description": "受控逻辑函数路由查看与整单发布"
+        },
+        {
+          "key": "sandbox-configs",
+          "label": "沙箱配置",
+          "path": "/platform/sandbox-configs",
+          "group": "运行与集成",
+          "description": "维护 Sandbox 模板、资源 Profile 和 Provider Route 版本"
+        },
+        {
+          "key": "mcp-servers",
+          "label": "MCP Server",
+          "path": "/platform/mcp-servers",
+          "group": "运行与集成",
+          "description": "管理 SaaSForge 对外提供的 MCP Server 和本地工具"
+        },
+        {
+          "key": "agent-console",
+          "label": "Agent 控制台",
+          "path": "/platform/agents",
+          "group": "Agent 工作台",
+          "description": "Agent 定义、运行、审批、Skill、MCP、策略和用量治理"
+        },
+        {
+          "key": "im-operations",
+          "label": "所选会话运营",
+          "path": "/platform/im/operations",
+          "group": "Agent 工作台",
+          "description": "当前指派人工会话的队列、运行结果、投递和反馈事实"
+        },
+        {
+          "key": "im-console",
+          "label": "IM 会话",
+          "path": "/platform/im",
+          "group": "Agent 工作台",
+          "description": "当前应用与租户授权的会话、消息与处理队列"
+        },
+        {
+          "key": "im-channels",
+          "label": "IM 渠道",
+          "path": "/platform/im/channels",
+          "group": "Agent 工作台",
+          "description": "当前应用与租户的渠道路由和外部身份提议"
+        },
+        {
+          "key": "im-bindings",
+          "label": "我的外部身份",
+          "path": "/platform/im/bindings",
+          "group": "Agent 工作台",
+          "description": "验证、激活和撤销本人外部身份绑定"
+        },
+        {
+          "key": "sandboxes",
+          "label": "沙箱运行时",
+          "path": "/platform/sandboxes",
+          "group": "运行与集成",
+          "description": "查看 Sandbox 实例、Provider、进程、事件、终止和 UNKNOWN 对账"
+        },
+        {
+          "key": "compliance",
+          "label": "合规与审计",
+          "path": "/platform/compliance",
+          "group": "系统管理",
+          "description": "敏感数据访问、操作记录和审计"
+        },
+        {
+          "key": "user-sync",
+          "label": "内部员工同步",
+          "path": "/platform/user-sync",
+          "group": "系统管理",
+          "description": "同步公司内部员工与维护登录身份关联"
+        },
+        {
+          "key": "data-retention",
+          "label": "数据保留",
+          "path": "/platform/data-retention",
+          "group": "系统管理",
+          "description": "数据保留策略、平台清理任务和当前租户的保全记录"
+        },
+        {
+          "key": "contract-instances",
+          "label": "合同实例",
+          "path": "/platform/contracts/instances",
+          "group": "通知与合同",
+          "description": "查看合同实例、签约快照和电子签运行状态"
+        },
+        {
+          "key": "message-records",
+          "label": "通知投递记录",
+          "path": "/platform/messages/records",
+          "group": "通知与合同",
+          "description": "查看消息发送记录、投递状态和失败原因"
+        },
+        {
+          "key": "tenant-credentials",
+          "label": "租户凭据",
+          "path": "/platform/credentials",
+          "group": "运行与集成",
+          "description": "认证材料、受控绑定与 OAuth2 授权连接"
+        },
+        {
+          "key": "app-credentials",
+          "label": "App 凭据",
+          "path": "/platform/credentials",
+          "group": "运行与集成",
+          "description": "App 凭据材料、版本与资源引用"
+        },
+        {
+          "key": "platform-credentials",
+          "label": "平台全局凭据",
+          "path": "/platform/credentials",
+          "group": "运行与集成",
+          "description": "平台凭据材料、版本与资源引用"
+        },
+        {
+          "key": "external-site-accounts",
+          "label": "外部站点账号",
+          "path": "/platform/credentials",
+          "group": "运行与集成",
+          "description": "客户外部站点登录账号、凭据替换和验证"
+        },
+        {
+          "key": "tenants",
+          "label": "租户管理",
+          "path": "/platform/tenants",
+          "group": "系统管理",
+          "description": "租户主数据、启停和挂载业务 App"
+        },
+        {
+          "key": "tenant-app-initialization",
+          "label": "租户初始化",
+          "path": "/platform/tenant-app-initialization",
+          "group": "系统管理",
+          "description": "维护 App 开通时的角色、权限和数据范围初始化配置"
+        },
+        {
+          "key": "rbac-permissions",
+          "label": "权限点",
+          "path": "/platform/permissions",
+          "group": "系统管理",
+          "description": "权限点查询、新建和编辑"
+        },
+        {
+          "key": "contracts",
+          "label": "合同管理",
+          "path": "/platform/contracts",
+          "group": "通知与合同",
+          "description": "签署身份、合同模板、实例快照与 eSign 绑定"
+        },
+        {
+          "key": "messages",
+          "label": "通知管理",
+          "path": "/platform/messages",
+          "group": "通知与合同",
+          "description": "维护通知模板、事件规则和通道账号，查看投递记录"
+        },
+        {
+          "key": "document-templates",
+          "label": "文档模板",
+          "path": "/platform/document-templates",
+          "group": "文档与解析",
+          "description": "维护通用文档模板和字段映射"
+        },
+        {
+          "key": "cache-policies",
+          "label": "缓存策略",
+          "path": "/platform/cache-policies",
+          "group": "系统管理",
+          "description": "按场景管理本地与 Redis 缓存、元数据版本和节点状态"
+        },
+        {
+          "key": "metadata-releases",
+          "label": "元数据发布",
+          "path": "/platform/metadata-releases",
+          "group": "系统管理",
+          "description": "跨环境元数据发布、目标依赖绑定、安装和报表灰度"
+        },
+        {
+          "key": "bi-data-exchange",
+          "label": "数据接入",
+          "path": "/platform/bi/data-exchange",
+          "group": "数据分析",
+          "description": "维护数据源、查询和工作簿模板，查看导入导出任务"
+        },
+        {
+          "key": "bi-datasets",
+          "label": "数据集",
+          "path": "/platform/bi/datasets",
+          "group": "数据分析",
+          "description": "BI 数据集、查询绑定和发布版本"
+        },
+        {
+          "key": "bi-semantics",
+          "label": "指标语义",
+          "path": "/platform/bi/semantics",
+          "group": "数据分析",
+          "description": "维度、指标和时间语义配置"
+        },
+        {
+          "key": "bi-charts",
+          "label": "图表",
+          "path": "/platform/bi/charts",
+          "group": "数据分析",
+          "description": "图表定义、校验和发布"
+        },
+        {
+          "key": "bi-dashboards",
+          "label": "看板",
+          "path": "/platform/bi/dashboards",
+          "group": "数据分析",
+          "description": "看板设计、导航和发布"
+        },
+        {
+          "key": "reports",
+          "label": "报表",
+          "path": "/platform/reports",
+          "group": "数据分析",
+          "description": "语义报表设计、发布和结果查看"
+        },
+        {
+          "key": "rbac",
+          "label": "员工和角色",
+          "path": "/platform/rbac",
+          "group": "系统管理",
+          "description": "内部员工和角色",
+          "children": [
+            {
+              "key": "rbac-organization",
+              "label": "组织架构",
+              "path": "/rbac",
+              "group": "系统与权限",
+              "description": "内部组织、员工和成员关系"
+            },
+            {
+              "key": "rbac-roles",
+              "label": "角色管理",
+              "path": "/rbac",
+              "group": "系统与权限",
+              "description": "角色列表、角色用户和角色权限"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -91,6 +91,10 @@ common     saasforge-modules  独立业务模块
 
 数据库使用单一完整 Flyway migration 初始化空库，创建 406 张平台表、1 个视图、零物理外键、405 行平台目录和 19 条空库就绪记录。已有数据库的边界见[数据库初始化](./docs/scope/database-initialization.md)。验证结果以当前版本的实际执行记录为准。
 
+## 原型与交互
+
+当前交互原型是独立的 mock 页面，按生产用户动线组织。前端启动后打开 `/preview/prototype-hub.html`，从 mock 登录页开始，提交演示账号密码后进入 mock 租户选择、首页、业务后台和平台配置。菜单名称、顺序和路由元数据来自生产配置，页面数据、登录结果和提交反馈均为 mock，不调用真实认证或业务接口。交互原型说明见[交互原型说明](./docs/prototypes/README.md)。新增交互先交付可操作原型，再进入正式实现。
+
 ## 接入业务
 
 1. 在 backend 下新增与 common/modules/app 并列的独立业务模块，内部按 domain/application/adapter/config 组织。

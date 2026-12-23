@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SaaSForge 交互原型</title>
+    <style>
+      :root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: rgba(0,0,0,.88); background: #f5f5f5; --gold: #87620a; --blue: #1677ff; --line: #f0f0f0; --muted: rgba(0,0,0,.65); }
+      * { box-sizing: border-box; }
+      body { margin: 0; min-width: 320px; background: #f5f5f5; }
+      button, input { font: inherit; }
+      button { cursor: pointer; }
+      button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+      .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+      .login-page { display: flex; flex-direction: column; min-height: 100dvh; background: #fafafa; }
+      .login-page__header { display: flex; align-items: center; padding: 8px 24px; }
+      .login-page__brand { display: flex; align-items: center; gap: 8px; height: 52px; }
+      .login-page__brand img { width: 28px; height: 28px; border-radius: 6px; }
+      .login-page__brand strong { font-size: 16px; letter-spacing: -.4px; }
+      .login-page__content { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 80px; align-items: start; width: 100%; max-width: 1040px; margin: max(0px, 50svh - 22rem) auto auto; padding: 32px; }
+      .login-page__story { min-width: 0; }
+      .login-page__story .eyebrow { color: var(--muted); font-size: 13px; }
+      .login-page__story .tagline { margin: 16px 0; font-size: 36px; line-height: 1.5; font-weight: 600; letter-spacing: -1px; }
+      .login-page__story .description { max-width: 340px; color: var(--muted); font-size: 13px; line-height: 24px; }
+      .login-page__story .points { display: flex; gap: 16px; margin-top: 16px; color: var(--muted); font-size: 12px; }
+      .login-page__decoration { display: flex; align-items: flex-end; gap: 12px; margin-top: 32px; }
+      .login-page__decoration i { display: block; width: 40px; border-radius: 8px 8px 0 0; background: var(--gold); }
+      .login-card { padding: 24px; border: 1px solid #d9d9d9; border-radius: 8px; background: #fff; box-shadow: 0 6px 16px rgba(0,0,0,.05); }
+      .login-card h1 { margin: 0 0 8px; font-size: 24px; line-height: 32px; font-weight: 600; }
+      .login-card .subtitle { margin: 0 0 24px; color: var(--muted); }
+      .form-item { margin-bottom: 18px; }
+      .form-item label { display: block; margin-bottom: 8px; font-size: 14px; }
+      .form-item input { width: 100%; min-height: 40px; padding: 6px 11px; border: 1px solid #d9d9d9; border-radius: 6px; background: #fff; }
+      .form-item input:hover { border-color: var(--blue); }
+      .button { min-height: 32px; padding: 4px 15px; border: 1px solid #d9d9d9; border-radius: 6px; color: rgba(0,0,0,.88); background: #fff; transition: all .15s; }
+      .button:hover { border-color: var(--blue); color: var(--blue); }
+      .button.primary { border-color: var(--blue); color: #fff; background: var(--blue); }
+      .button.primary:hover { border-color: #4096ff; background: #4096ff; color: #fff; }
+      .button.block { width: 100%; }
+      .login-note { margin: 20px 0 14px; color: var(--muted); font-size: 12px; text-align: center; }
+      .alert { margin-bottom: 16px; padding: 8px 12px; border: 1px solid #ffccc7; border-radius: 6px; color: #a8071a; background: #fff2f0; font-size: 14px; }
+      .login-page__footer { padding: 16px; color: #646b76; font-size: 12px; text-align: center; }
+      .modal-mask { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(0,0,0,.45); }
+      .modal { width: min(520px, 100%); padding: 24px; border-radius: 8px; background: #fff; box-shadow: 0 12px 32px rgba(0,0,0,.18); }
+      .modal h2 { margin: 0 0 8px; font-size: 20px; }
+      .modal p { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
+      .tenant-option { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 12px; border: 1px solid #d9d9d9; border-radius: 6px; background: #fff; text-align: left; }
+      .tenant-option[data-selected="true"] { border-color: var(--blue); box-shadow: 0 0 0 2px rgba(22,119,255,.12); }
+      .tenant-option strong { display: block; font-size: 14px; }
+      .tenant-option span { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+      .modal__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
+      .admin-layout { min-height: 100vh; display: grid; grid-template-columns: 216px minmax(0, 1fr); background: #f5f5f5; }
+      .admin-layout__sider { position: sticky; top: 0; display: flex; height: 100vh; flex-direction: column; overflow: hidden; border-right: 1px solid var(--line); background: #fff; }
+      .admin-layout__brand { flex: 0 0 52px; display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 20px; }
+      .admin-layout__brand img { width: 28px; height: 28px; border-radius: 6px; }
+      .admin-layout__brand-name { font-size: 16px; font-weight: 600; }
+      .admin-layout__brand-subtitle { color: var(--muted); font-size: 11px; }
+      .admin-layout__menu-scroll { flex: 1; overflow: auto; padding: 8px 0; }
+      .menu-group__title { padding: 7px 16px; color: rgba(0,0,0,.45); font-size: 12px; }
+      .menu-item { display: flex; width: calc(100% - 16px); min-height: 40px; align-items: center; margin: 2px 8px; padding: 0 16px; border: 0; border-radius: 6px; color: rgba(0,0,0,.88); background: transparent; text-align: left; }
+      .menu-item:hover, .menu-child:hover { background: #f5f5f5; }
+      .menu-item[data-active="true"], .menu-child[data-active="true"] { color: var(--gold); background: #fffbe6; font-weight: 600; }
+      .menu-item__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .menu-item__arrow { color: rgba(0,0,0,.45); }
+      .menu-children { display: grid; gap: 2px; padding: 0 8px 4px 20px; }
+      .menu-child { display: block; width: 100%; min-height: 34px; padding: 7px 16px; border: 0; border-radius: 6px; color: rgba(0,0,0,.65); background: transparent; text-align: left; font-size: 13px; }
+      .admin-layout__main { min-width: 0; display: grid; grid-template-rows: 52px minmax(0, 1fr); }
+      .admin-layout__header { display: flex; align-items: center; gap: 8px; height: 52px; padding: 0 24px; border-bottom: 1px solid var(--line); background: #fff; }
+      .admin-layout__title { flex: 1; min-width: 0; overflow: hidden; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+      .admin-layout__actions { position: relative; display: flex; align-items: center; gap: 12px; margin-left: auto; }
+      .user-trigger { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 6px; background: transparent; }
+      .user-trigger:hover { background: #f5f5f5; }
+      .avatar { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; color: #fff; background: #87620a; font-size: 12px; }
+      .user-dropdown { position: absolute; z-index: 10; top: 42px; right: 0; width: 210px; padding: 6px; border: 1px solid #d9d9d9; border-radius: 8px; background: #fff; box-shadow: 0 6px 16px rgba(0,0,0,.12); }
+      .user-dropdown__identity { padding: 8px 10px; border-bottom: 1px solid var(--line); font-size: 13px; }
+      .user-dropdown__identity span { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+      .user-dropdown button { display: block; width: 100%; padding: 9px 10px; border: 0; border-radius: 5px; background: #fff; text-align: left; }
+      .user-dropdown button:hover { background: #f5f5f5; }
+      .user-dropdown .danger { color: #cf1322; }
+      .admin-layout__content { min-width: 0; padding: 20px 24px; overflow: auto; }
+      .navigation-toggle { display: none; min-width: 32px; height: 32px; border: 1px solid #d9d9d9; border-radius: 6px; background: #fff; }
+      .page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+      .page-header h2 { margin: 0; font-size: 22px; line-height: 30px; font-weight: 600; }
+      .page-header p { margin: 6px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+      .page-header__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+      .card { padding: 16px; border: 1px solid #f0f0f0; border-radius: 8px; background: #fff; }
+      .card h3 { margin: 0 0 14px; font-size: 16px; }
+      .summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+      .summary-label { color: var(--muted); font-size: 12px; }
+      .summary-value { margin-top: 8px; font-size: 24px; font-weight: 600; }
+      .summary-extra { margin-top: 8px; color: #389e0d; font-size: 12px; }
+      .home-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr); gap: 16px; margin-top: 16px; }
+      .activity { display: grid; gap: 0; }
+      .activity-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+      .activity-item:last-child { border-bottom: 0; }
+      .activity-item strong { display: block; font-size: 13px; }
+      .activity-item span { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+      .status-success { color: #389e0d; font-size: 12px; white-space: nowrap; }
+      .page-meta { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+      .meta { padding: 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+      .meta span { display: block; color: var(--muted); font-size: 11px; }
+      .meta strong { display: block; margin-top: 6px; overflow-wrap: anywhere; font-size: 13px; }
+      .table { width: 100%; border-collapse: collapse; }
+      .table th, .table td { padding: 12px 10px; border-bottom: 1px solid var(--line); text-align: left; font-size: 13px; }
+      .table th { color: var(--muted); font-size: 12px; font-weight: 400; }
+      .toast { position: fixed; z-index: 30; top: 64px; right: 24px; padding: 10px 14px; border: 1px solid #b7eb8f; border-radius: 6px; color: #135200; background: #f6ffed; box-shadow: 0 6px 16px rgba(0,0,0,.1); font-size: 13px; }
+      @media (max-width: 1023px) { .login-page__content { gap: 40px; grid-template-columns: minmax(0, 1fr) min(400px, 46vw); } .admin-layout__header { padding-inline: 16px; } .admin-layout__content { padding: 20px 24px; } }
+      @media (max-width: 767px) {
+        .login-page__header { padding: 8px 12px; }
+        .login-page__content { display: block; max-width: 460px; padding: 20px; }
+        .login-page__story { display: none; }
+        .login-card input, .login-card .button { min-height: 44px; }
+        .login-page__footer { padding: 12px; }
+        .admin-layout { display: block; }
+        .admin-layout__sider { position: fixed; z-index: 20; top: 0; bottom: 0; left: 0; width: 216px; transform: translateX(-100%); box-shadow: 4px 0 16px rgba(0,0,0,.14); transition: transform .15s; }
+        .admin-layout__sider[data-open="true"] { transform: translateX(0); }
+        .navigation-toggle { display: inline-block; }
+        .admin-layout__header { padding: 0 12px; }
+        .admin-layout__content { padding: 12px; }
+        .summary-grid { grid-template-columns: 1fr 1fr; gap: 12px; }
+        .home-grid, .page-meta { grid-template-columns: 1fr; }
+        .page-header { flex-direction: column; }
+        .user-trigger__label { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"><div style="padding:32px;color:#666">正在加载原型…</div></div>
+    <script>
+      const app = document.querySelector('#app');
+      const state = { phase: 'login', area: 'business', loginPending: false, loginError: '', tenantModal: false, tenant: '演示租户', selectedPath: '/dashboard', selectedLabel: '数据驾驶舱', userMenu: false, menuOpen: false, toast: '', menus: null, routes: null };
+      const logo = '/brand/saasforge-mark.svg';
+      const area = () => state.menus.areas.find(item => item.key === state.area);
+      const entry = () => state.routes.entries.find(item => item.previewPath === state.selectedPath) ?? state.routes.entries.find(item => `/${item.routePattern}` === state.selectedPath);
+      const setHash = path => window.history.replaceState({}, '', `#${path}`);
+      function toast(message) { state.toast = message; render(); setTimeout(() => { if (state.toast === message) { state.toast = ''; render(); } }, 2200); }
+      function loginSubmit(event) { event.preventDefault(); const data = new FormData(event.currentTarget); if (!String(data.get('account') || '').trim() || !String(data.get('password') || '')) { state.loginError = '请输入账号和密码'; render(); return; } state.loginPending = true; state.loginError = ''; render(); setTimeout(() => { state.loginPending = false; state.tenantModal = true; render(); }, 500); }
+      function enterTenant() { state.tenantModal = false; state.phase = 'console'; state.area = 'business'; state.selectedPath = '/dashboard'; state.selectedLabel = '数据驾驶舱'; setHash('/dashboard'); render(); }
+      function logout() { state.phase = 'login'; state.userMenu = false; state.menuOpen = false; state.selectedPath = '/dashboard'; state.selectedLabel = '数据驾驶舱'; window.history.replaceState({}, '', window.location.pathname); render(); }
+      function selectMenu(path, label) { state.selectedPath = path; state.selectedLabel = label; state.userMenu = false; state.menuOpen = false; setHash(path); render(); }
+      function switchArea(areaKey) { state.area = areaKey; state.selectedPath = areaKey === 'business' ? '/dashboard' : '/platform/reports'; state.selectedLabel = areaKey === 'business' ? '数据驾驶舱' : '报表'; state.userMenu = false; setHash(state.selectedPath); render(); }
+      function renderLogin() {
+        app.innerHTML = `<main class="login-page" aria-label="管理后台登录原型"><header class="login-page__header"><div class="login-page__brand"><img src="${logo}" alt="" /><strong>SaaSForge</strong></div></header><div class="login-page__content"><section class="login-page__story"><div class="eyebrow">PLATFORM CONSOLE</div><p class="tagline">让能力有序协作，<br />让工作清晰展开。</p><p class="description">一个入口，连接资源配置、流程运行与团队协作。轻量界面，专注每一次操作。</p><div class="points"><span>♢ 可信范围</span><span>▦ 能力协作</span><span>◎ 运行可见</span></div><div class="login-page__decoration" aria-hidden="true"><i style="height:48px;opacity:.2"></i><i style="height:78px;opacity:.4"></i><i style="height:108px;opacity:.6"></i><i style="height:142px;opacity:.8"></i><i style="height:178px"></i></div></section><section class="login-card"><h1>欢迎回来</h1><p class="subtitle">登录你的平台工作空间</p>${state.loginError ? `<div class="alert" role="alert">${state.loginError}</div>` : ''}<form id="login-form"><div class="form-item"><label for="account">账号</label><input id="account" name="account" placeholder="请输入账号" autocomplete="username" ${state.loginPending ? 'disabled' : ''} /></div><div class="form-item"><label for="password">密码</label><input id="password" name="password" type="password" placeholder="请输入密码" autocomplete="current-password" ${state.loginPending ? 'disabled' : ''} /></div><p style="color:var(--muted);font-size:13px">请使用已授权的账号登录</p><button class="button primary block" type="submit" ${state.loginPending ? 'disabled' : ''}>${state.loginPending ? '登录中…' : '登录'} <span aria-hidden>→</span></button></form><p class="login-note">仅进入当前账号已授权的工作空间</p></section></div><footer class="login-page__footer">SaaSForge · 平台工作空间</footer>${state.tenantModal ? `<div class="modal-mask"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="tenant-title"><h2 id="tenant-title">选择本次登录租户</h2><p>仅本次会话生效，不记住默认租户。</p><button class="tenant-option" data-action="select-tenant" data-selected="true"><span><strong>演示租户</strong><span>demo-tenant</span></span><span>✓</span></button><div class="modal__actions"><button class="button" data-action="return-login">返回登录</button><button class="button primary" data-action="enter-tenant">进入租户 · 演示租户</button></div></section></div>` : ''}</main>`;
+        document.querySelector('#login-form').addEventListener('submit', loginSubmit);
+        document.querySelectorAll('[data-action="enter-tenant"]').forEach(button => button.addEventListener('click', enterTenant));
+        document.querySelectorAll('[data-action="return-login"]').forEach(button => button.addEventListener('click', () => { state.tenantModal = false; state.loginPending = false; render(); }));
+      }
+      function groupedMenus() { const groups = new Map(); area().menus.forEach(item => groups.set(item.group, [...(groups.get(item.group) || []), item])); return [...groups.entries()]; }
+      function renderMenu() { return groupedMenus().map(([group, items]) => `<section class="menu-group"><div class="menu-group__title">${group}</div>${items.map(item => `<button class="menu-item" type="button" data-path="${item.path}" data-label="${item.label}" data-active="${item.path === state.selectedPath}"><span class="menu-item__label">${item.label}</span>${item.children?.length ? '<span class="menu-item__arrow">›</span>' : ''}</button>${item.children?.length ? `<div class="menu-children">${item.children.map(child => `<button class="menu-child" type="button" data-path="${child.path}" data-label="${child.label}" data-active="${child.path === state.selectedPath && child.label === state.selectedLabel}">${child.label}</button>`).join('')}</div>` : ''}`).join('')}</section>`).join(''); }
+      function homeContent() { return `<div class="page-header"><div><h2>数据驾驶舱</h2><p>后台经营、待办和风险摘要</p></div><div class="page-header__actions"><button class="button" data-action="refresh">刷新</button><button class="button primary" data-path="/platform/todos" data-label="待办事项">查看待办</button></div></div><div class="summary-grid"><div class="card"><div class="summary-label">待处理事项</div><div class="summary-value">12</div><div class="summary-extra">较昨日减少 3</div></div><div class="card"><div class="summary-label">运行中任务</div><div class="summary-value">8</div><div class="summary-extra">2 个需要关注</div></div><div class="card"><div class="summary-label">已发布看板</div><div class="summary-value">24</div><div class="summary-extra">全部可访问</div></div><div class="card"><div class="summary-label">今日风险</div><div class="summary-value">3</div><div class="summary-extra">已生成处理建议</div></div></div><div class="home-grid"><section class="card"><h3>最近活动</h3><div class="activity"><div class="activity-item"><div><strong>工作流运行完成</strong><span>员工入职流程 · 10 分钟前</span></div><span class="status-success">成功</span></div><div class="activity-item"><div><strong>报表快照生成</strong><span>经营分析报表 · 36 分钟前</span></div><span class="status-success">成功</span></div><div class="activity-item"><div><strong>待办事项需要处理</strong><span>租户初始化 · 1 小时前</span></div><span>待处理</span></div></div></section><section class="card"><h3>快速进入</h3><div class="activity"><button class="button" data-path="/rbac" data-label="员工和角色">员工和角色</button><button class="button" data-path="/platform/workflow-runs" data-label="工作流运行">工作流运行</button><button class="button" data-action="platform">平台配置</button></div></section></div>`; }
+      function pageContent() { const current = entry(); return `<div class="page-header"><div><h2>${state.selectedLabel}</h2><p>${current?.title || state.selectedLabel} · mock 交互状态</p></div><div class="page-header__actions"><button class="button" data-action="refresh">刷新</button><button class="button primary" data-action="submit">新建 / 执行</button></div></div><div class="page-meta"><div class="meta"><span>当前路由</span><strong>${state.selectedPath}</strong></div><div class="meta"><span>生产页面</span><strong>${current?.pageSource || '当前菜单页面'}</strong></div><div class="meta"><span>交互状态</span><strong>加载完成 · 可操作</strong></div></div><section class="card"><h3>数据列表</h3><table class="table"><thead><tr><th>名称</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead><tbody><tr><td>${state.selectedLabel}示例</td><td><span class="status-success">可用</span></td><td>刚刚</td><td><button class="button" data-action="detail">查看详情</button></td></tr><tr><td>待处理配置</td><td>待处理</td><td>今天 09:30</td><td><button class="button" data-action="detail">打开处理</button></td></tr><tr><td>历史记录</td><td>已完成</td><td>昨天 18:20</td><td><button class="button" data-action="detail">查看记录</button></td></tr></tbody></table></section>`; }
+      function renderConsole() { const config = area(); app.innerHTML = `<main class="admin-layout" aria-label="${config.label} mock 原型"><aside class="admin-layout__sider" data-open="${state.menuOpen}"><div class="admin-layout__brand"><img src="${logo}" alt="" /><div><div class="admin-layout__brand-name">SaaSForge</div><div class="admin-layout__brand-subtitle">${config.subtitle}</div></div></div><div class="admin-layout__menu-scroll">${renderMenu()}</div></aside><section class="admin-layout__main"><header class="admin-layout__header"><button class="navigation-toggle" data-action="toggle-menu" aria-label="打开导航">☰</button><div class="admin-layout__title">${state.selectedLabel}</div><div class="admin-layout__actions"><button class="user-trigger" data-action="toggle-user"><span class="avatar">常</span><span class="user-trigger__label">常飞</span><span aria-hidden>⌄</span></button>${state.userMenu ? `<div class="user-dropdown"><div class="user-dropdown__identity">常飞<span>${state.tenant} · ${config.label}</span></div><button data-action="${state.area === 'business' ? 'platform' : 'business'}">${state.area === 'business' ? '平台配置' : '业务后台'}</button><button data-path="${state.area === 'business' ? '/account/security' : '/platform/account/security'}" data-label="账号安全">账号安全</button><button class="danger" data-action="logout">退出登录</button></div>` : ''}</div></header><main class="admin-layout__content" aria-label="${state.selectedLabel}">${state.selectedPath === '/dashboard' ? homeContent() : pageContent()}</main></section></main>${state.toast ? `<div class="toast" role="status">${state.toast}</div>` : ''}`; bindConsole(); }
+      function bindConsole() { document.querySelectorAll('[data-path]').forEach(button => button.addEventListener('click', () => selectMenu(button.dataset.path, button.dataset.label))); document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', () => { const action = button.dataset.action; if (action === 'toggle-menu') { state.menuOpen = !state.menuOpen; render(); } if (action === 'toggle-user') { state.userMenu = !state.userMenu; render(); } if (action === 'logout') logout(); if (action === 'platform') switchArea('platform'); if (action === 'business') switchArea('business'); if (action === 'refresh') toast('已刷新当前 mock 页面数据'); if (action === 'submit') toast('已提交 mock 操作，保留成功结果反馈'); if (action === 'detail') toast('已打开 mock 详情交互'); })); }
+      function render() { if (!state.menus || !state.routes) return; if (state.phase === 'login') renderLogin(); else renderConsole(); }
+      Promise.all([fetch('./prototype-menu-manifest.json').then(response => response.json()), fetch('./prototype-manifest.json').then(response => response.json())]).then(([menus, routes]) => { state.menus = menus; state.routes = routes; render(); }).catch(error => { app.textContent = `原型资源加载失败：${error.message}`; });
+    </script>
+  </body>
+</html>

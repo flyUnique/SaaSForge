@@ -1,0 +1,2160 @@
+{
+  "version": 1,
+  "generatedFrom": [
+    "admin-web/src/app/router/router.tsx",
+    "packages/platform-console/src/routes.tsx",
+    "packages/platform-console/src/pages.ts"
+  ],
+  "entries": [
+    {
+      "id": "share-reports-token",
+      "routePattern": "share/reports/:token",
+      "previewPath": "/share/reports/prototype-token",
+      "title": "报表分享",
+      "group": "公开查看",
+      "kind": "viewer",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "PublicReportSharePage",
+      "sourceProject": "platform-console",
+      "pageLayer": "feature",
+      "pageSource": "packages/platform-console/src/features/reporting/sharing/PublicReportSharePage.tsx",
+      "sourceModule": "features/reporting/sharing",
+      "featureRoots": [
+        "packages/platform-console/src/features/reporting"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "share-bi-dashboard-shareToken",
+      "routePattern": "share/bi/dashboard/:shareToken",
+      "previewPath": "/share/bi/dashboard/prototype-share-token",
+      "title": "BI 看板分享",
+      "group": "公开查看",
+      "kind": "viewer",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "DashboardShareViewerPage",
+      "sourceProject": "admin-web",
+      "pageLayer": "page",
+      "pageSource": "admin-web/src/pages/dashboard/DashboardShareViewerPage.tsx",
+      "sourceModule": "pages/dashboard",
+      "featureRoots": [],
+      "sharedRoots": [
+        "admin-web/src/shared/hooks"
+      ]
+    },
+    {
+      "id": "platform-reports",
+      "routePattern": "platform/reports",
+      "previewPath": "/platform/reports",
+      "title": "报表",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "ReportsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/reports/ReportsPage.tsx",
+      "sourceModule": "pages/reports",
+      "featureRoots": [
+        "packages/platform-console/src/features/permissions",
+        "packages/platform-console/src/features/reporting"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-reports-reportCode-viewer",
+      "routePattern": "platform/reports/:reportCode/viewer",
+      "previewPath": "/platform/reports/1/viewer",
+      "title": "报表 / 查看器",
+      "group": "平台控制台",
+      "kind": "viewer",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "内容可见",
+        "过期",
+        "无权限"
+      ],
+      "componentName": "ReportViewerPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/reports/ReportViewerPage.tsx",
+      "sourceModule": "pages/reports",
+      "featureRoots": [
+        "packages/platform-console/src/features/permissions",
+        "packages/platform-console/src/features/reporting"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-reports-snapshots-snapshotId-viewer",
+      "routePattern": "platform/reports/snapshots/:snapshotId/viewer",
+      "previewPath": "/platform/reports/snapshots/1/viewer",
+      "title": "报表 / 快照 / 查看器",
+      "group": "平台控制台",
+      "kind": "viewer",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "内容可见",
+        "过期",
+        "无权限"
+      ],
+      "componentName": "ReportViewerPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/reports/ReportViewerPage.tsx",
+      "sourceModule": "pages/reports",
+      "featureRoots": [
+        "packages/platform-console/src/features/permissions",
+        "packages/platform-console/src/features/reporting"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-reports-reportId-designer",
+      "routePattern": "platform/reports/:reportId/designer",
+      "previewPath": "/platform/reports/1/designer",
+      "title": "报表 / 设计器",
+      "group": "平台控制台",
+      "kind": "workspace",
+      "implementation": "real-route",
+      "states": [
+        "只读",
+        "编辑",
+        "校验失败",
+        "保存中",
+        "未保存离开"
+      ],
+      "componentName": "ReportDesignerPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/reports/ReportDesignerPage.tsx",
+      "sourceModule": "pages/reports",
+      "featureRoots": [
+        "packages/platform-console/src/features/permissions",
+        "packages/platform-console/src/features/reporting"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-reports-reportCode-published-designer",
+      "routePattern": "platform/reports/:reportCode/published-designer",
+      "previewPath": "/platform/reports/1/published-designer",
+      "title": "报表 / 已发布设计器",
+      "group": "平台控制台",
+      "kind": "workspace",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "ReportDesignerPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/reports/ReportDesignerPage.tsx",
+      "sourceModule": "pages/reports",
+      "featureRoots": [
+        "packages/platform-console/src/features/permissions",
+        "packages/platform-console/src/features/reporting"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-todos",
+      "routePattern": "platform/todos",
+      "previewPath": "/platform/todos",
+      "title": "待办事项",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "TodosPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/todos/TodosPage.tsx",
+      "sourceModule": "pages/todos",
+      "featureRoots": [
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-scheduled-tasks",
+      "routePattern": "platform/scheduled-tasks",
+      "previewPath": "/platform/scheduled-tasks",
+      "title": "定时任务",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "ScheduledTasksPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/scheduled-tasks/ScheduledTasksPage.tsx",
+      "sourceModule": "pages/scheduled-tasks",
+      "featureRoots": [
+        "packages/platform-console/src/features/http-profiles",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/constants",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/types",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-workflow-templates",
+      "routePattern": "platform/workflow-templates",
+      "previewPath": "/platform/workflow-templates",
+      "title": "工作流模板",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "WorkflowTemplatesPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/workflow-templates/WorkflowTemplatesPage.tsx",
+      "sourceModule": "pages/workflow-templates",
+      "featureRoots": [
+        "packages/platform-console/src/features/metadata-change",
+        "packages/platform-console/src/features/permissions",
+        "packages/platform-console/src/features/workflow-designer",
+        "packages/platform-console/src/features/workflow-lists",
+        "packages/platform-console/src/features/workflow-start"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-workflow-templates-flowCode-versions-version-designer",
+      "routePattern": "platform/workflow-templates/:flowCode/versions/:version/designer",
+      "previewPath": "/platform/workflow-templates/1/versions/1/designer",
+      "title": "工作流模板 / 版本 / 设计器",
+      "group": "平台控制台",
+      "kind": "workspace",
+      "implementation": "real-route",
+      "states": [
+        "只读",
+        "编辑",
+        "校验失败",
+        "保存中",
+        "未保存离开"
+      ],
+      "componentName": "WorkflowTemplateDesignerPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/workflow-template-designer/WorkflowTemplateDesignerPage.tsx",
+      "sourceModule": "pages/workflow-template-designer",
+      "featureRoots": [
+        "packages/platform-console/src/features/http-profiles",
+        "packages/platform-console/src/features/permissions",
+        "packages/platform-console/src/features/workflow-designer"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-workflow-runs",
+      "routePattern": "platform/workflow-runs",
+      "previewPath": "/platform/workflow-runs",
+      "title": "工作流运行",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "WorkflowRunsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/workflow-runs/WorkflowRunsPage.tsx",
+      "sourceModule": "pages/workflow-runs",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/permissions",
+        "packages/platform-console/src/features/workflow-lists",
+        "packages/platform-console/src/features/workflow-runtime",
+        "packages/platform-console/src/features/workflow-start"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-workflow-runs-runId-runtime",
+      "routePattern": "platform/workflow-runs/:runId/runtime",
+      "previewPath": "/platform/workflow-runs/1/runtime",
+      "title": "工作流运行 / 运行态",
+      "group": "平台控制台",
+      "kind": "runtime",
+      "implementation": "real-route",
+      "states": [
+        "受理",
+        "执行中",
+        "完成",
+        "失败",
+        "结果未知"
+      ],
+      "componentName": "WorkflowRunRuntimePage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/workflow-run-runtime/WorkflowRunRuntimePage.tsx",
+      "sourceModule": "pages/workflow-run-runtime",
+      "featureRoots": [
+        "packages/platform-console/src/features/workflow-runtime"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-compliance",
+      "routePattern": "platform/compliance",
+      "previewPath": "/platform/compliance",
+      "title": "合规与审计",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "AuditLogsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/audit-logs/AuditLogsPage.tsx",
+      "sourceModule": "pages/audit-logs",
+      "featureRoots": [],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-contracts",
+      "routePattern": "platform/contracts",
+      "previewPath": "/platform/contracts",
+      "title": "合同",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "ContractsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/contracts/ContractsPage.tsx",
+      "sourceModule": "pages/contracts",
+      "featureRoots": [
+        "packages/platform-console/src/features/contract",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks"
+      ]
+    },
+    {
+      "id": "platform-contracts-instances",
+      "routePattern": "platform/contracts/instances",
+      "previewPath": "/platform/contracts/instances",
+      "title": "合同 / 实例",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "ContractInstancesPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/contracts/ContractsPage.tsx",
+      "sourceModule": "pages/contracts",
+      "featureRoots": [
+        "packages/platform-console/src/features/contract",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks"
+      ]
+    },
+    {
+      "id": "platform-cache-policies",
+      "routePattern": "platform/cache-policies",
+      "previewPath": "/platform/cache-policies",
+      "title": "缓存策略",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "CachePoliciesPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/cache-policies/CachePoliciesPage.tsx",
+      "sourceModule": "pages/cache-policies",
+      "featureRoots": [
+        "packages/platform-console/src/features/cache"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-credentials",
+      "routePattern": "platform/credentials",
+      "previewPath": "/platform/credentials",
+      "title": "凭据",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "CredentialsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/credentials/CredentialsPage.tsx",
+      "sourceModule": "pages/credentials",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/credentials",
+        "packages/platform-console/src/features/external-automation",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-permissions",
+      "routePattern": "platform/permissions",
+      "previewPath": "/platform/permissions",
+      "title": "权限点",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "PermissionsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/permissions/PermissionsPage.tsx",
+      "sourceModule": "pages/permissions",
+      "featureRoots": [
+        "packages/platform-console/src/features/permission-catalog"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks"
+      ]
+    },
+    {
+      "id": "platform-async-jobs",
+      "routePattern": "platform/async-jobs",
+      "previewPath": "/platform/async-jobs",
+      "title": "任务中心",
+      "group": "平台控制台",
+      "kind": "runtime",
+      "implementation": "real-route",
+      "states": [
+        "受理",
+        "执行中",
+        "完成",
+        "失败",
+        "结果未知"
+      ],
+      "componentName": "AsyncJobsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/async-jobs/AsyncJobsPage.tsx",
+      "sourceModule": "pages/async-jobs",
+      "featureRoots": [
+        "packages/platform-console/src/features/async-jobs",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/constants",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/types",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-sandbox-configs",
+      "routePattern": "platform/sandbox-configs",
+      "previewPath": "/platform/sandbox-configs",
+      "title": "沙箱配置",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "SandboxConfigsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/sandbox-configs/SandboxConfigsPage.tsx",
+      "sourceModule": "pages/sandbox-configs",
+      "featureRoots": [
+        "packages/platform-console/src/features/sandbox-configuration"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-sandboxes",
+      "routePattern": "platform/sandboxes",
+      "previewPath": "/platform/sandboxes",
+      "title": "沙箱运行时",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "SandboxesPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/sandboxes/SandboxesPage.tsx",
+      "sourceModule": "pages/sandboxes",
+      "featureRoots": [
+        "packages/platform-console/src/features/sandbox-management"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-managed-function-routes",
+      "routePattern": "platform/managed-function-routes",
+      "previewPath": "/platform/managed-function-routes",
+      "title": "受控函数路由",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "ManagedFunctionRoutesPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/managed-function-routes/ManagedFunctionRoutesPage.tsx",
+      "sourceModule": "pages/managed-function-routes",
+      "featureRoots": [
+        "packages/platform-console/src/features/managed-function",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-data-retention",
+      "routePattern": "platform/data-retention",
+      "previewPath": "/platform/data-retention",
+      "title": "数据保留",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "DataRetentionPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/data-retention/DataRetentionPage.tsx",
+      "sourceModule": "pages/data-retention",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/data-retention",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-messages",
+      "routePattern": "platform/messages",
+      "previewPath": "/platform/messages",
+      "title": "通知",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "MessagesPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/messages/MessagesPage.tsx",
+      "sourceModule": "pages/messages",
+      "featureRoots": [
+        "packages/platform-console/src/features/messages",
+        "packages/platform-console/src/features/metadata-change",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-messages-records",
+      "routePattern": "platform/messages/records",
+      "previewPath": "/platform/messages/records",
+      "title": "通知 / 投递记录",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "MessageRecordsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/messages/MessagesPage.tsx",
+      "sourceModule": "pages/messages",
+      "featureRoots": [
+        "packages/platform-console/src/features/messages",
+        "packages/platform-console/src/features/metadata-change",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-document-templates",
+      "routePattern": "platform/document-templates",
+      "previewPath": "/platform/document-templates",
+      "title": "文档模板",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "DocumentTemplatesPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/document-templates/DocumentTemplatesPage.tsx",
+      "sourceModule": "pages/document-templates",
+      "featureRoots": [
+        "packages/platform-console/src/features/document-template",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-file-parsing-tools",
+      "routePattern": "platform/file-parsing/tools",
+      "previewPath": "/platform/file-parsing/tools",
+      "title": "文件解析 / 工具目录",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "FileParsingToolsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/file-parsing-tools/FileParsingToolsPage.tsx",
+      "sourceModule": "pages/file-parsing-tools",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/file-parsing"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-file-parsing-profiles",
+      "routePattern": "platform/file-parsing/profiles",
+      "previewPath": "/platform/file-parsing/profiles",
+      "title": "文件解析 / 配置",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "FileParsingProfilesPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/file-parsing-profiles/FileParsingProfilesPage.tsx",
+      "sourceModule": "pages/file-parsing-profiles",
+      "featureRoots": [
+        "packages/platform-console/src/features/file-parsing"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-file-parsing-profiles-profileId",
+      "routePattern": "platform/file-parsing/profiles/:profileId",
+      "previewPath": "/platform/file-parsing/profiles/1",
+      "title": "文件解析 / 配置",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "FileParseProfileDetailPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/file-parsing-profiles/FileParseProfileDetailPage.tsx",
+      "sourceModule": "pages/file-parsing-profiles",
+      "featureRoots": [
+        "packages/platform-console/src/features/file-parsing"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-file-parsing-profiles-profileId-editor",
+      "routePattern": "platform/file-parsing/profiles/:profileId/editor",
+      "previewPath": "/platform/file-parsing/profiles/1/editor",
+      "title": "文件解析 / 配置 / 编辑",
+      "group": "平台控制台",
+      "kind": "workspace",
+      "implementation": "real-route",
+      "states": [
+        "只读",
+        "编辑",
+        "校验失败",
+        "保存中",
+        "未保存离开"
+      ],
+      "componentName": "FileParseProfileEditorPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/file-parsing-profiles/FileParseProfileEditorPage.tsx",
+      "sourceModule": "pages/file-parsing-profiles",
+      "featureRoots": [
+        "packages/platform-console/src/features/file-parsing"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-file-parsing-requests",
+      "routePattern": "platform/file-parsing/requests",
+      "previewPath": "/platform/file-parsing/requests",
+      "title": "文件解析 / 任务",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "FileParsingRequestsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/file-parsing-requests/FileParsingRequestsPage.tsx",
+      "sourceModule": "pages/file-parsing-requests",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/file-parsing",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-file-parsing-delivery-subscriptions",
+      "routePattern": "platform/file-parsing/delivery-subscriptions",
+      "previewPath": "/platform/file-parsing/delivery-subscriptions",
+      "title": "文件解析 / 完成订阅",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "FileParseDeliverySubscriptionsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/file-parsing-delivery/FileParseDeliverySubscriptionsPage.tsx",
+      "sourceModule": "pages/file-parsing-delivery",
+      "featureRoots": [
+        "packages/platform-console/src/features/file-parsing"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-file-parsing-debug",
+      "routePattern": "platform/file-parsing/debug",
+      "previewPath": "/platform/file-parsing/debug",
+      "title": "文件解析 / Golden 调试",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "FileParsingGoldenPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/file-parsing-debug/FileParsingGoldenPage.tsx",
+      "sourceModule": "pages/file-parsing-debug",
+      "featureRoots": [
+        "packages/platform-console/src/features/file-parsing"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-messaging",
+      "routePattern": "platform/messaging",
+      "previewPath": "/platform/messaging",
+      "title": "消息队列",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "MessagingWorkspacePage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/messaging/MessagingWorkspacePage.tsx",
+      "sourceModule": "pages/messaging",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/messaging"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-messaging-bindings",
+      "routePattern": "platform/messaging/bindings",
+      "previewPath": "/platform/messaging/bindings",
+      "title": "消息队列 / 绑定",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "MessagingWorkspacePage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/messaging/MessagingWorkspacePage.tsx",
+      "sourceModule": "pages/messaging",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/messaging"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-messaging-subscriptions",
+      "routePattern": "platform/messaging/subscriptions",
+      "previewPath": "/platform/messaging/subscriptions",
+      "title": "消息队列 / 订阅",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "MessagingWorkspacePage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/messaging/MessagingWorkspacePage.tsx",
+      "sourceModule": "pages/messaging",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/messaging"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-messaging-connections",
+      "routePattern": "platform/messaging/connections",
+      "previewPath": "/platform/messaging/connections",
+      "title": "消息队列 / 连接",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "MessagingWorkspacePage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/messaging/MessagingWorkspacePage.tsx",
+      "sourceModule": "pages/messaging",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/messaging"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-metadata-releases",
+      "routePattern": "platform/metadata-releases",
+      "previewPath": "/platform/metadata-releases",
+      "title": "元数据发布",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "MetadataReleasesPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/metadata-releases/MetadataReleasesPage.tsx",
+      "sourceModule": "pages/metadata-releases",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/credentials",
+        "packages/platform-console/src/features/metadata-release",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-metadata-releases-installations-installationId",
+      "routePattern": "platform/metadata-releases/installations/:installationId",
+      "previewPath": "/platform/metadata-releases/installations/1",
+      "title": "元数据发布 / 安装详情",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "MetadataReleaseDetailPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/metadata-releases/MetadataReleaseDetailPage.tsx",
+      "sourceModule": "pages/metadata-releases",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/metadata-change",
+        "packages/platform-console/src/features/metadata-release",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks"
+      ]
+    },
+    {
+      "id": "platform-user-sync",
+      "routePattern": "platform/user-sync",
+      "previewPath": "/platform/user-sync",
+      "title": "员工同步",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "IdentitySyncPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/identity-sync/IdentitySyncPage.tsx",
+      "sourceModule": "pages/identity-sync",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/identity-sync",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-tenant-app-initialization",
+      "routePattern": "platform/tenant-app-initialization",
+      "previewPath": "/platform/tenant-app-initialization",
+      "title": "租户初始化",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "TenantAppInitializationPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/tenant-app-initialization/TenantAppInitializationPage.tsx",
+      "sourceModule": "pages/tenant-app-initialization",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/metadata-change",
+        "packages/platform-console/src/features/permissions",
+        "packages/platform-console/src/features/tenant-initialization"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-tenants",
+      "routePattern": "platform/tenants",
+      "previewPath": "/platform/tenants",
+      "title": "租户管理",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "TenantsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/tenants/TenantsPage.tsx",
+      "sourceModule": "pages/tenants",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/permissions",
+        "packages/platform-console/src/features/tenant-management"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-agents",
+      "routePattern": "platform/agents",
+      "previewPath": "/platform/agents",
+      "title": "Agent 控制台",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "AgentConsolePage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/agent-console/AgentConsolePage.tsx",
+      "sourceModule": "pages/agent-console",
+      "featureRoots": [
+        "packages/platform-console/src/features/agent-console",
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-agents-definitionId-studio",
+      "routePattern": "platform/agents/:definitionId/studio",
+      "previewPath": "/platform/agents/1/studio",
+      "title": "Agent 控制台 / Studio",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "AgentStudioPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/agent-studio/AgentStudioPage.tsx",
+      "sourceModule": "pages/agent-studio",
+      "featureRoots": [
+        "packages/platform-console/src/features/agent-console",
+        "packages/platform-console/src/features/agent-studio",
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/metadata-change",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-ai-invocations",
+      "routePattern": "platform/ai/invocations",
+      "previewPath": "/platform/ai/invocations",
+      "title": "AI / 调用",
+      "group": "平台控制台",
+      "kind": "runtime",
+      "implementation": "real-route",
+      "states": [
+        "受理",
+        "执行中",
+        "完成",
+        "失败",
+        "结果未知"
+      ],
+      "componentName": "AiInvocationsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/ai-invocations/AiInvocationsPage.tsx",
+      "sourceModule": "pages/ai-invocations",
+      "featureRoots": [
+        "packages/platform-console/src/features/ai"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/ui",
+        "packages/platform-console/src/shared/utils"
+      ]
+    },
+    {
+      "id": "platform-ai-models",
+      "routePattern": "platform/ai/models",
+      "previewPath": "/platform/ai/models",
+      "title": "AI / 模型管理",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "AiModelsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/ai-models/AiModelsPage.tsx",
+      "sourceModule": "pages/ai-models",
+      "featureRoots": [
+        "packages/platform-console/src/features/ai",
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-ai-use-cases",
+      "routePattern": "platform/ai/use-cases",
+      "previewPath": "/platform/ai/use-cases",
+      "title": "AI / 用例与提示词",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "AiUseCasesPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/ai-use-cases/AiUseCasesPage.tsx",
+      "sourceModule": "pages/ai-use-cases",
+      "featureRoots": [
+        "packages/platform-console/src/features/ai",
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/metadata-change",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui"
+      ]
+    },
+    {
+      "id": "platform-http-endpoint-profiles",
+      "routePattern": "platform/http-endpoint-profiles",
+      "previewPath": "/platform/http-endpoint-profiles",
+      "title": "HTTP 端点",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "HttpProfilesPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/http-profiles/HttpProfilesPage.tsx",
+      "sourceModule": "pages/http-profiles",
+      "featureRoots": [
+        "packages/platform-console/src/features/http-profiles"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-im",
+      "routePattern": "platform/im",
+      "previewPath": "/platform/im",
+      "title": "IM 会话",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "ImConsolePage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/im-console/ImConsolePage.tsx",
+      "sourceModule": "pages/im-console",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/im-console",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-im-bindings",
+      "routePattern": "platform/im/bindings",
+      "previewPath": "/platform/im/bindings",
+      "title": "IM 会话 / 绑定",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "ImBindingsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/im-console/ImAdministrationPages.tsx",
+      "sourceModule": "pages/im-console",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/im-console",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-im-operations",
+      "routePattern": "platform/im/operations",
+      "previewPath": "/platform/im/operations",
+      "title": "IM 会话 / 会话运营",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "ImOperationsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/im-console/ImOperationsPage.tsx",
+      "sourceModule": "pages/im-console",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/im-console",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-im-channels",
+      "routePattern": "platform/im/channels",
+      "previewPath": "/platform/im/channels",
+      "title": "IM 会话 / 渠道",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "ImChannelsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/im-console/ImAdministrationPages.tsx",
+      "sourceModule": "pages/im-console",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/im-console",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-mcp-servers",
+      "routePattern": "platform/mcp-servers",
+      "previewPath": "/platform/mcp-servers",
+      "title": "MCP Server",
+      "group": "平台控制台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "McpServersPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/mcp-servers/McpServersPage.tsx",
+      "sourceModule": "pages/mcp-servers",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/mcp-servers",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "login",
+      "routePattern": "login",
+      "previewPath": "/login",
+      "title": "登录",
+      "group": "认证与宿主",
+      "kind": "auth",
+      "implementation": "real-route",
+      "states": [
+        "处理中",
+        "成功",
+        "失效",
+        "失败"
+      ],
+      "componentName": "LoginPage",
+      "sourceProject": "admin-web",
+      "pageLayer": "page",
+      "pageSource": "admin-web/src/pages/login/LoginPage.tsx",
+      "sourceModule": "pages/login",
+      "featureRoots": [
+        "admin-web/src/features/auth"
+      ],
+      "sharedRoots": [
+        "admin-web/src/shared/api",
+        "admin-web/src/shared/hooks"
+      ]
+    },
+    {
+      "id": "root",
+      "routePattern": "/",
+      "previewPath": "//",
+      "title": "根入口",
+      "group": "认证与宿主",
+      "kind": "auth",
+      "implementation": "real-route",
+      "states": [
+        "处理中",
+        "成功",
+        "失效",
+        "失败"
+      ],
+      "componentName": "ConsoleHomeRedirect",
+      "sourceProject": "admin-web",
+      "pageLayer": "app",
+      "pageSource": "admin-web/src/app/router/router.tsx",
+      "sourceModule": "app/router",
+      "featureRoots": [
+        "admin-web/src/features/auth",
+        "admin-web/src/features/permissions"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "login-external-provider-callback",
+      "routePattern": "login/external/:provider/callback",
+      "previewPath": "/login/external/dingtalk/callback",
+      "title": "外部身份回调",
+      "group": "认证与宿主",
+      "kind": "auth",
+      "implementation": "real-route",
+      "states": [
+        "处理中",
+        "成功",
+        "失效",
+        "失败"
+      ],
+      "componentName": "ExternalCallbackPage",
+      "sourceProject": "admin-web",
+      "pageLayer": "page",
+      "pageSource": "admin-web/src/pages/login/ExternalCallbackPage.tsx",
+      "sourceModule": "pages/login",
+      "featureRoots": [
+        "admin-web/src/features/auth"
+      ],
+      "sharedRoots": [
+        "admin-web/src/shared/hooks"
+      ]
+    },
+    {
+      "id": "forbidden",
+      "routePattern": "forbidden",
+      "previewPath": "/forbidden",
+      "title": "无权限",
+      "group": "认证与宿主",
+      "kind": "auth",
+      "implementation": "real-route",
+      "states": [
+        "处理中",
+        "成功",
+        "失效",
+        "失败"
+      ],
+      "componentName": "ForbiddenPage",
+      "sourceProject": "admin-web",
+      "pageLayer": "page",
+      "pageSource": "admin-web/src/pages/forbidden/ForbiddenPage.tsx",
+      "sourceModule": "pages/forbidden",
+      "featureRoots": [
+        "admin-web/src/features/auth"
+      ],
+      "sharedRoots": [
+        "admin-web/src/shared/hooks"
+      ]
+    },
+    {
+      "id": "account-security",
+      "routePattern": "account/security",
+      "previewPath": "/account/security",
+      "title": "账号安全",
+      "group": "认证与宿主",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "AccountSecurityPage",
+      "sourceProject": "admin-web",
+      "pageLayer": "page",
+      "pageSource": "admin-web/src/pages/account-security/AccountSecurityPage.tsx",
+      "sourceModule": "pages/account-security",
+      "featureRoots": [
+        "admin-web/src/features/auth"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-bi-dashboards",
+      "routePattern": "platform/bi/dashboards",
+      "previewPath": "/platform/bi/dashboards",
+      "title": "BI / 看板",
+      "group": "数据分析",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "BiDashboardsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/bi-dashboards/BiDashboardsPage.tsx",
+      "sourceModule": "pages/bi-dashboards",
+      "featureRoots": [
+        "packages/platform-console/src/features/bi",
+        "packages/platform-console/src/features/metadata-change",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api"
+      ]
+    },
+    {
+      "id": "platform-bi-dashboards-dashboardId-designer",
+      "routePattern": "platform/bi/dashboards/:dashboardId/designer",
+      "previewPath": "/platform/bi/dashboards/1/designer",
+      "title": "BI / 看板 / 设计器",
+      "group": "数据分析",
+      "kind": "workspace",
+      "implementation": "real-route",
+      "states": [
+        "只读",
+        "编辑",
+        "校验失败",
+        "保存中",
+        "未保存离开"
+      ],
+      "componentName": "BiDashboardDesignerPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/bi-dashboard-designer/BiDashboardDesignerPage.tsx",
+      "sourceModule": "pages/bi-dashboard-designer",
+      "featureRoots": [
+        "packages/platform-console/src/features/bi"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-bi-datasets",
+      "routePattern": "platform/bi/datasets",
+      "previewPath": "/platform/bi/datasets",
+      "title": "BI / 数据集",
+      "group": "数据分析",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "BiDatasetsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/bi-datasets/BiDatasetsPage.tsx",
+      "sourceModule": "pages/bi-datasets",
+      "featureRoots": [
+        "packages/platform-console/src/features/bi",
+        "packages/platform-console/src/features/installed-resources",
+        "packages/platform-console/src/features/metadata-change",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-bi-datasets-datasetId",
+      "routePattern": "platform/bi/datasets/:datasetId",
+      "previewPath": "/platform/bi/datasets/1",
+      "title": "BI / 数据集",
+      "group": "数据分析",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "BiDatasetEditorPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/bi-datasets/BiDatasetEditorPage.tsx",
+      "sourceModule": "pages/bi-datasets",
+      "featureRoots": [
+        "packages/platform-console/src/features/bi"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-bi-data-exchange",
+      "routePattern": "platform/bi/data-exchange",
+      "previewPath": "/platform/bi/data-exchange",
+      "title": "BI / 数据接入",
+      "group": "数据分析",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "BiDataExchangePage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/bi-data-exchange/BiDataExchangePage.tsx",
+      "sourceModule": "pages/bi-data-exchange",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/bi"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-bi-data-exchange-queries-queryId",
+      "routePattern": "platform/bi/data-exchange/queries/:queryId",
+      "previewPath": "/platform/bi/data-exchange/queries/1",
+      "title": "BI / 数据接入 / 查询",
+      "group": "数据分析",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "ExchangeQueryWorkspacePage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/bi-data-exchange/ExchangeWorkspacePages.tsx",
+      "sourceModule": "pages/bi-data-exchange",
+      "featureRoots": [
+        "packages/platform-console/src/features/bi"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-bi-data-exchange-templates-templateId",
+      "routePattern": "platform/bi/data-exchange/templates/:templateId",
+      "previewPath": "/platform/bi/data-exchange/templates/1",
+      "title": "BI / 数据接入 / 模板",
+      "group": "数据分析",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "ExchangeTemplateWorkspacePage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/bi-data-exchange/ExchangeWorkspacePages.tsx",
+      "sourceModule": "pages/bi-data-exchange",
+      "featureRoots": [
+        "packages/platform-console/src/features/bi"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-bi-data-exchange-sources-dataSourceId",
+      "routePattern": "platform/bi/data-exchange/sources/:dataSourceId",
+      "previewPath": "/platform/bi/data-exchange/sources/1",
+      "title": "BI / 数据接入 / 数据源",
+      "group": "数据分析",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "ExchangeDataSourceWorkspacePage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/bi-data-exchange/ExchangeWorkspacePages.tsx",
+      "sourceModule": "pages/bi-data-exchange",
+      "featureRoots": [
+        "packages/platform-console/src/features/bi"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "platform-bi-charts",
+      "routePattern": "platform/bi/charts",
+      "previewPath": "/platform/bi/charts",
+      "title": "BI / 图表",
+      "group": "数据分析",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "BiChartsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/bi-charts/BiChartsPage.tsx",
+      "sourceModule": "pages/bi-charts",
+      "featureRoots": [
+        "packages/platform-console/src/features/bi",
+        "packages/platform-console/src/features/metadata-change",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api"
+      ]
+    },
+    {
+      "id": "platform-bi-charts-chartId",
+      "routePattern": "platform/bi/charts/:chartId",
+      "previewPath": "/platform/bi/charts/1",
+      "title": "BI / 图表",
+      "group": "数据分析",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "BiChartEditorPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/bi-charts/BiChartEditorPage.tsx",
+      "sourceModule": "pages/bi-charts",
+      "featureRoots": [
+        "packages/platform-console/src/features/bi"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-bi-semantics",
+      "routePattern": "platform/bi/semantics",
+      "previewPath": "/platform/bi/semantics",
+      "title": "BI / 指标语义",
+      "group": "数据分析",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "BiSemanticsPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/bi-semantics/BiSemanticsPage.tsx",
+      "sourceModule": "pages/bi-semantics",
+      "featureRoots": [
+        "packages/platform-console/src/features/bi",
+        "packages/platform-console/src/features/metadata-change",
+        "packages/platform-console/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-bi-semantics-dimensions-dimensionId",
+      "routePattern": "platform/bi/semantics/dimensions/:dimensionId",
+      "previewPath": "/platform/bi/semantics/dimensions/1",
+      "title": "BI / 指标语义 / 维度",
+      "group": "数据分析",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "BiDimensionEditorPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/bi-semantics/BiDimensionEditorPage.tsx",
+      "sourceModule": "pages/bi-semantics",
+      "featureRoots": [
+        "packages/platform-console/src/features/bi"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-bi-semantics-metrics-metricId",
+      "routePattern": "platform/bi/semantics/metrics/:metricId",
+      "previewPath": "/platform/bi/semantics/metrics/1",
+      "title": "BI / 指标语义 / 指标",
+      "group": "数据分析",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "BiMetricEditorPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/bi-semantics/BiMetricEditorPage.tsx",
+      "sourceModule": "pages/bi-semantics",
+      "featureRoots": [
+        "packages/platform-console/src/features/bi"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/design"
+      ]
+    },
+    {
+      "id": "platform-rbac",
+      "routePattern": "platform/rbac",
+      "previewPath": "/platform/rbac",
+      "title": "平台员工和角色",
+      "group": "系统管理",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "RbacPage",
+      "sourceProject": "admin-web",
+      "pageLayer": "page",
+      "pageSource": "admin-web/src/pages/rbac/RbacPage.tsx",
+      "sourceModule": "pages/rbac",
+      "featureRoots": [
+        "admin-web/src/features/iam",
+        "admin-web/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "admin-web/src/shared/api"
+      ]
+    },
+    {
+      "id": "rbac",
+      "routePattern": "rbac",
+      "previewPath": "/rbac",
+      "title": "员工和角色",
+      "group": "系统管理",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "RbacPage",
+      "sourceProject": "admin-web",
+      "pageLayer": "page",
+      "pageSource": "admin-web/src/pages/rbac/RbacPage.tsx",
+      "sourceModule": "pages/rbac",
+      "featureRoots": [
+        "admin-web/src/features/iam",
+        "admin-web/src/features/permissions"
+      ],
+      "sharedRoots": [
+        "admin-web/src/shared/api"
+      ]
+    },
+    {
+      "id": "dashboard-dashboardCode",
+      "routePattern": "dashboard/:dashboardCode",
+      "previewPath": "/dashboard/1",
+      "title": "看板查看",
+      "group": "业务后台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "DashboardViewerPage",
+      "sourceProject": "admin-web",
+      "pageLayer": "page",
+      "pageSource": "admin-web/src/pages/dashboard/DashboardViewerPage.tsx",
+      "sourceModule": "pages/dashboard",
+      "featureRoots": [
+        "admin-web/src/features/auth"
+      ],
+      "sharedRoots": []
+    },
+    {
+      "id": "dashboard",
+      "routePattern": "dashboard",
+      "previewPath": "/dashboard",
+      "title": "数据驾驶舱",
+      "group": "业务后台",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "DashboardPage",
+      "sourceProject": "admin-web",
+      "pageLayer": "page",
+      "pageSource": "admin-web/src/pages/dashboard/DashboardPage.tsx",
+      "sourceModule": "pages/dashboard",
+      "featureRoots": [
+        "admin-web/src/features/permissions"
+      ],
+      "sharedRoots": []
+    }
+  ],
+  "organization": "production-code"
+}

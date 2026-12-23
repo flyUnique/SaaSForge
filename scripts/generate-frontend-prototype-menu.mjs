@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const root = resolve(import.meta.dirname, '..');
+const sourcePath = resolve(root, 'packages/platform-console/src/iam/console-menus.json');
+const outputPath = resolve(root, 'admin-web/preview/prototype-menu-manifest.json');
+const catalog = JSON.parse(readFileSync(sourcePath, 'utf8'));
+const rbac = catalog.businessMenus.find((item) => item.key === 'rbac');
+const platformMenus = [...catalog.platformMenus, { ...rbac, path: '/platform/rbac', group: '系统管理' }];
+
+const simplify = (item) => ({
+  key: item.key,
+  label: item.label,
+  path: item.path,
+  group: item.group,
+  description: item.description,
+  children: item.children?.map(simplify)
+});
+
+const output = {
+  version: 1,
+  generatedFrom: [
+    'packages/platform-console/src/iam/console-menus.json',
+    'admin-web/src/features/menu/adminMenu.tsx',
+    'admin-web/src/layouts/AdminLayout/AdminLayout.tsx',
+    'admin-web/src/layouts/PlatformLayout/PlatformLayout.tsx'
+  ],
+  areas: [
+    { key: 'business', label: '业务后台', subtitle: '平台管理后台', menus: catalog.businessMenus.map(simplify) },
+    { key: 'platform', label: '平台配置', subtitle: '控制台', menus: platformMenus.map(simplify) }
+  ]
+};
+
+writeFileSync(outputPath, `${JSON.stringify(output, null, 2)}\n`);
+console.log(`Generated prototype navigation for ${output.areas.reduce((count, area) => count + area.menus.length, 0)} production menu entries.`);
