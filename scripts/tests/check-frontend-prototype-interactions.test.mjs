@@ -34,5 +34,8 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   assert.match(pages, /workflow-runtime-page/);
   assert.match(pages, /返回运行查询/);
   assert.match(pages, /im-workbench-mock/);
+  assert.match(pages, /im-list-header/);
+  assert.match(pages, /http-profile-modal/);
+  assert.match(pages, /Billing API/);
   assert.match(pages, /Agent 定义/);
 });
