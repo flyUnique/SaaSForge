@@ -13,6 +13,7 @@
     "check:prototype": "node ../scripts/check-frontend-prototype-manifest.mjs",
     "generate:prototype": "node ../scripts/generate-frontend-prototype-manifest.mjs",
     "generate:prototype-menu": "node ../scripts/generate-frontend-prototype-menu.mjs",
+    "generate:prototype-pages": "node ../scripts/generate-frontend-prototype-pages.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "test": "vitest run --root .. --config admin-web/vitest.config.ts --test-timeout 30000",
     "test:e2e": "playwright test",
