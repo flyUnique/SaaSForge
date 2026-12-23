@@ -20,10 +20,15 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   for (const action of ['workflow-panel', 'workflow-node', 'workflow-add-end', 'select-item', 'confirm', 'cancel-confirm', 'accept-confirm', 'form', 'import', 'drawer', 'refresh', 'query', 'reset']) {
     assert.match(consoleSource, new RegExp(`action === '${action}'`));
   }
+  for (const action of ['change-password', 'close-password', 'save-password', 'page-size']) {
+    assert.match(consoleSource + pages, new RegExp(`(?:action === '${action}'|data-action="${action}")`));
+  }
   assert.match(consoleSource, /if \(action === 'path'\)/);
   assert.match(consoleSource, /const routeItems = \(state\.routes\?\.entries \|\| \[\]\)/);
   assert.match(consoleSource, /document\.addEventListener\('click', event =>/);
   assert.match(consoleSource, /\}, true\); \} const searchInput/);
   assert.match(consoleSource, /if \(action\) \{ state\.actionResult/);
   assert.doesNotMatch(consoleSource, /toast/);
+  assert.match(pages, /workflow-runtime-page/);
+  assert.match(pages, /返回运行查询/);
 });
