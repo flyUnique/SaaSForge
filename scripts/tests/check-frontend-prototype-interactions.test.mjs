@@ -24,6 +24,8 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
     assert.match(consoleSource + pages, new RegExp(`(?:action === '${action}'|data-action="${action}")`));
   }
   assert.match(consoleSource, /if \(action === 'path'\)/);
+  assert.match(consoleSource, /data-path="\/platform\/reports"/);
+  assert.match(consoleSource, /data-path="\/dashboard"/);
   assert.match(consoleSource, /const routeItems = \(state\.routes\?\.entries \|\| \[\]\)/);
   assert.match(consoleSource, /document\.addEventListener\('click', event =>/);
   assert.match(consoleSource, /\}, true\); \} const searchInput/);
@@ -31,4 +33,6 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   assert.doesNotMatch(consoleSource, /toast/);
   assert.match(pages, /workflow-runtime-page/);
   assert.match(pages, /返回运行查询/);
+  assert.match(pages, /im-workbench-mock/);
+  assert.match(pages, /Agent 定义/);
 });
