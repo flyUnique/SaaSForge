@@ -78,7 +78,7 @@ expired invocation 恢复不能释放或重新发出这笔模型调用。流式 
 
 ## 审查修复：锁序与 canonical 恢复
 
-当前完整 Flyway 链在两份已交付基线之后移除全部物理外键，见[数据库初始化](../../scope/database-initialization.md)。
+当前完整 Flyway 迁移保留零物理外键结构，见[数据库初始化](../../scope/database-initialization.md)。
 新会话 INSERT trigger 在任何事件前创建 cursor。运行时 append 只 UPDATE 非 key 的 cursor 字段，
 不再懒创建/upsert；缺 cursor 明确失败。`im_event`、`im_stream_attempt`、cursor 与 conversation
 使用完整 App/tenant/conversation 的逻辑引用，所属服务、SQL 条件和既有领域保护维护作用域与运行资格。

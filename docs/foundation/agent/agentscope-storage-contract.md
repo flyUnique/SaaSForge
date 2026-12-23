@@ -36,7 +36,7 @@ State/workspace 正文到期后继续保存，读取与执行仍校验期限、�
 
 来源到期或撤权时只失效整个 session 并递增 fence、释放当前租约；不清空 State/workspace 或历史输出正文，不删除来源依赖。旧 Worker 无法继续读写，其他 App/tenant 不受影响。来源不再有效的历史仍不可被读取或恢复，不能靠重新授权或重写依赖集合复活失效 session。SDK 明确的 delete/evict 与用户主动删除仍按原生业务语义处理，墓碑和版本继续生效。
 
-审计类型登记见 [质量范围](../../scope/quality-gates-scope.md)。结构见[当前初始化基线](../../../backend/saasforge-app/src/main/resources/db/migration/V20261117102500__initialize_platform.sql)。验证使用一次性 PostgreSQL 容器，不清理任何已运行的开发数据库。
+审计类型登记见 [质量范围](../../scope/quality-gates-scope.md)。结构见[当前初始化基线](../../../backend/saasforge-app/src/main/resources/db/migration/V20261222223000__complete_platform_schema.sql)。验证使用一次性 PostgreSQL 容器，不清理任何已运行的开发数据库。
 
 ## 原生轮次提交与中断隔离
 

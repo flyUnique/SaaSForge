@@ -41,27 +41,18 @@ class NoPhysicalForeignKeysSchemaPostgresTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"postgres:16-alpine", "postgres:18-alpine"})
-    void structureIsForeignKeyFreeBeforeSeedingAndReentryPreservesPopulatedAppScopes(String image)
+    void structureIsForeignKeyFreeAndReentryPreservesPopulatedAppScopes(String image)
             throws Exception {
         try (var database = new PostgreSQLContainer(image)) {
             database.start();
             var source = new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword());
             var jdbc = new JdbcTemplate(source);
-            var baseline = Flyway.configure().dataSource(source).locations("classpath:db/migration")
-                    .target("20261117102500").load();
-            assertThat(baseline.migrate().migrationsExecuted).isEqualTo(1);
+            var flyway = Flyway.configure().dataSource(source).locations("classpath:db/migration").load();
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
             assertNoPhysicalForeignKeys(jdbc);
-            assertThat(rows(jdbc)).hasSize(PlatformSchemaFixture.BASELINE_PLATFORM_TABLE_COUNT);
-            assertThat(rows(jdbc).values()).allSatisfy(value -> assertThat(value).isEmpty());
             var structure = structure(jdbc);
             assertThat(structure.get("views")).hasSize(1);
-            var seed = Flyway.configure().dataSource(source).locations("classpath:db/migration")
-                    .target("20261117102501").load();
-            assertThat(seed.migrate().migrationsExecuted).isEqualTo(1);
-            assertNoPhysicalForeignKeys(jdbc);
-            assertThat(structure(jdbc)).isEqualTo(structure);
-            assertThat(rows(jdbc).values().stream().mapToInt(List::size).sum()).isEqualTo(409);
-            assertThat(seed.info().pending()).isEmpty();
+            assertThat(rows(jdbc).values().stream().mapToInt(List::size).sum()).isEqualTo(424);
             for (long app : List.of(2L, 3L)) {
                 PlatformSchemaFixture.seedScope(source, app, 9L);
                 jdbc.update("""
@@ -81,8 +72,8 @@ class NoPhysicalForeignKeysSchemaPostgresTest {
             var history = jdbc.queryForList("""
                     select version,script,checksum,success from flyway_schema_history order by installed_rank
                     """);
-            seed.validate();
-            assertThat(seed.migrate().migrationsExecuted).isZero();
+            flyway.validate();
+            assertThat(flyway.migrate().migrationsExecuted).isZero();
             assertNoPhysicalForeignKeys(jdbc);
             assertThat(rows(jdbc)).isEqualTo(rows);
             assertThat(structure(jdbc)).isEqualTo(structure);

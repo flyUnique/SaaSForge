@@ -38,8 +38,8 @@ class PlatformInitializationPostgresTest {
             var flyway = Flyway.configure().dataSource(source).locations("classpath:db/migration").load();
             var available = Arrays.asList(flyway.info().pending());
             assertThat(available).extracting(info -> info.getScript())
-                    .startsWith("V20261117102500__initialize_platform.sql", "V20261117102501__seed_platform.sql");
-            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(available.size());
+                    .containsExactly("V20261222223000__complete_platform_schema.sql");
+            assertThat(flyway.migrate().migrationsExecuted).isEqualTo(1);
             assertThat(flyway.info().pending()).isEmpty();
             assertThat(flyway.info().current().getVersion()).isEqualTo(available.getLast().getVersion());
             assertThat(jdbc.queryForObject("""

@@ -12,7 +12,7 @@
 | [质量门禁](./quality-gates-scope.md) | 验证层级、PostgreSQL 测试隔离、审计主体基线和交付检查 |
 | [环境变量](./environment-variables.md) | 环境配置、启动方式与有效配置来源 |
 | [工程命名](./namespace-standardization.md) | 包、模块、配置和运行标识 |
-| [数据库初始化](./database-initialization.md) | 两份零外键基线、最小目录、审计与旧库校验值边界 |
+| [数据库初始化](./database-initialization.md) | 完整零外键迁移、平台目录、审计与旧库校验值边界 |
 | [数据表用途目录](./database-table-inventory.md) | 全表用途、模块分组、作用域、关键关联与源码依据 |
 | [枚举字典](./enum-dictionary.md) | 通用核心契约与责任 code |
 

@@ -69,7 +69,7 @@ var binding = routes.bind(context, identity, mode, explicitReference,
 
 `METADATA_ROUTE_OBSERVATION` 任务保存精确 policyId、revision、typed owner 与资源身份，并核对任务 business/source scope。样本由 REPORT 观测端口按实际候选版本、策略修订及激活窗口统计。WAIT 到期重调度；到期样本不足为 INSUFFICIENT_SAMPLES 正常结束；HEALTHY 不自动扩量。异常按配置暂停或撤回候选，并记录 SYSTEM 空主体 ID 与 `async-job:<id>` 来源；任务成功不能解释为业务验证成功。
 
-[结构初始化基线](../../../backend/saasforge-app/src/main/resources/db/migration/V20261117102500__initialize_platform.sql) 直接声明统一路由结构与完整约束，不创建并行的旧路由表；后续演进只新增 migration。原生安装/发布闭包事实仍由安装存储管理，路由只引用真实准备结果，不再复制一套 Report release binding 或策略历史。
+[结构初始化基线](../../../backend/saasforge-app/src/main/resources/db/migration/V20261222223000__complete_platform_schema.sql) 直接声明统一路由结构与完整约束，不创建并行的旧路由表；后续演进只新增 migration。原生安装/发布闭包事实仍由安装存储管理，路由只引用真实准备结果，不再复制一套 Report release binding 或策略历史。
 
 ## 报表当前依赖与计划执行
 

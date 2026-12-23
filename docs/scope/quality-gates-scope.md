@@ -78,8 +78,8 @@ JAVA_HOME=$(/usr/libexec/java_home -v 21) TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1
 ## 模块和数据门禁
 
 - common/modules 不通过 POM、import、反射、Spring 扫描、配置规则或逻辑引用依赖 app/独立业务模块；业务能力通过所属端口装配。
-- 所有模块禁止新增物理外键；运行 `python3 scripts/check_no_physical_foreign_keys.py` 检查生产/测试 SQL 和 Java/XML 内嵌 DDL，两份初始化基线同样扫描，不提供历史语句豁免，并独立校验已交付基线 hash。Git 工作区检查已跟踪文件和未被忽略的未跟踪源码，不扫描本地忽略的草稿或构建产物；已跟踪文件不会因后来新增的忽略规则而豁免。非 Git 源码目录仍扫描全树。完整迁移后的应用 schema 外键数必须为零。源码门禁自身回归使用 `python3 -m unittest discover -s scripts/tests -p 'test_no_physical_foreign_keys.py'`。
-- `NoPhysicalForeignKeysSchemaPostgresTest` 覆盖结构/种子两阶段新库初始化、填充数据后的 Flyway 重入，以及非外键约束、索引、表/视图和种子保持。关系变更还必须验证所属服务的逻辑存在性/状态/作用域校验、事务回滚、并发和显式删除/解除引用，保留 Hold 与引用守卫；直接 SQL 不再报外键异常不表示业务入口应接受非法关联。
+- 所有模块禁止新增物理外键；运行 `python3 scripts/check_no_physical_foreign_keys.py` 检查生产/测试 SQL 和 Java/XML 内嵌 DDL，完整初始化迁移同样扫描，不提供历史语句豁免，并独立校验已交付迁移 hash。Git 工作区检查已跟踪文件和未被忽略的未跟踪源码，不扫描本地忽略的草稿或构建产物；已跟踪文件不会因后来新增的忽略规则而豁免。非 Git 源码目录仍扫描全树。完整迁移后的应用 schema 外键数必须为零。源码门禁自身回归使用 `python3 -m unittest discover -s scripts/tests -p 'test_no_physical_foreign_keys.py'`。
+- `NoPhysicalForeignKeysSchemaPostgresTest` 覆盖完整迁移的新库初始化、填充数据后的 Flyway 重入，以及非外键约束、索引、表/视图和种子保持。关系变更还必须验证所属服务的逻辑存在性/状态/作用域校验、事务回滚、并发和显式删除/解除引用，保留 Hold 与引用守卫；直接 SQL 不再报外键异常不表示业务入口应接受非法关联。
 - 默认规则只注册通用机制和扩展点；行业用途、权限、事件映射和文案在业务模块注入。
 - APP 元数据从应用入口贯穿 Domain、Command/Query、Repository、Entity、SQL、事件、任务和审计；双 App 同 code 证明无串读/串写/错误默认回退。
 - GLOBAL 元数据有独立 scope、查询与唯一索引，空 App 不代表兼容默认值；PLATFORM 执行有白名单和平台租户约束。
@@ -126,11 +126,11 @@ JAVA_HOME=$(/usr/libexec/java_home -v 21) TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1
 
 2026-11-08 通知目标驱动路由：`messaging_binding` 为既有可维护配置主表，仅允许可信 SYS_USER；`V20261108005109` 调整默认选择与可用性的 CHECK，不新增表或主体字段。取消默认沿用真实会话维护主体、CAS 和不可变 SET_DEFAULT 动作（before 为原修订、after 为空）；创建主体不变，幂等取消不伪造修改。双 App、GLOBAL 独立默认、越权拒绝、旧版本冲突及动作失败原子回滚以 `TargetDrivenDefaultPostgresTest` 验证；无新增或扩大主体缺口。
 
-结构和种子两份基线从空库创建 395 张平台表、1 个视图和 389 行最小平台目录（含 368 项权限与 10 条菜单），物理外键为零。各表审计类型、允许主体子集和可信来源由结构及所属能力声明。主键、唯一性、CHECK、NOT NULL、不可变历史和领域保护继续验证。[数据库初始化](database-initialization.md)规定新库与旧校验值边界；历史验证记录（历史资料已从开源副本移除）只适用于记载的源码和环境。
+完整平台迁移从空库创建 406 张平台表、1 个视图和当前平台目录，物理外键为零。各表审计类型、允许主体子集和可信来源由结构及所属能力声明。主键、唯一性、CHECK、NOT NULL、不可变历史和领域保护继续验证。[数据库初始化](database-initialization.md)规定新库与旧校验值边界；历史验证记录（历史资料已从开源副本移除）只适用于记载的源码和环境。
 
 `async_job.steps_payload` 是关联实际 job/attempt 的技术检查点，请求人和 SYSTEM 执行来源分别保存。`data_retention_hold` 的创建与释放为可信 SYS_USER 动作，变更不能覆盖原动作人、原因和时间；凭据秘密销毁不能冒充普通用户编辑，也不构成业务中央审计自动接入。
 
-内部目录身份新增结构由 [当前结构基线](../../backend/saasforge-app/src/main/resources/db/migration/V20261117102500__initialize_platform.sql) 声明：`sys_user` / `sys_user_external_identity` 是 GLOBAL 可变聚合，创建与修改仅允许可信 SYS_USER 或空 ID、真实执行引用的 SYSTEM，并保持创建事实与版本约束；`iam_user_directory_sync_run` 为带真实 App/操作租户的技术过程，请求人与实际 SYSTEM 执行来源分开；`iam_user_directory_sync_item` 为不可变处理动作；`auth_external_login_attempt` 为租户选择前的 App 认证技术过程，保存匿名请求引用、验证后的本地身份及期限，不存 token。不得将员工外部 UUID 作为操作主体，不提供未知历史作者修补路径。用户写入口与会话来源的实施验证随对应任务记录，结构测试不代表扫码或真实同步已经验收。
+内部目录身份新增结构由 [当前结构基线](../../backend/saasforge-app/src/main/resources/db/migration/V20261222223000__complete_platform_schema.sql) 声明：`sys_user` / `sys_user_external_identity` 是 GLOBAL 可变聚合，创建与修改仅允许可信 SYS_USER 或空 ID、真实执行引用的 SYSTEM，并保持创建事实与版本约束；`iam_user_directory_sync_run` 为带真实 App/操作租户的技术过程，请求人与实际 SYSTEM 执行来源分开；`iam_user_directory_sync_item` 为不可变处理动作；`auth_external_login_attempt` 为租户选择前的 App 认证技术过程，保存匿名请求引用、验证后的本地身份及期限，不存 token。不得将员工外部 UUID 作为操作主体，不提供未知历史作者修补路径。用户写入口与会话来源的实施验证随对应任务记录，结构测试不代表扫码或真实同步已经验收。
 
 每项能力按真实持久化和执行链路验证审计主体。主体 ID 必须表达已注册身份，技术执行来源使用独立引用。表级字段、中央日志和不可变动作分别验收，不能只凭静态字段目录宣称全库合规。
 
@@ -159,7 +159,7 @@ JAVA_HOME=$(/usr/libexec/java_home -v 21) TESTCONTAINERS_HOST_OVERRIDE=127.0.0.1
 
 - 通用凭据的版本/动作、关联准入、OAuth 技术过程以及显式 PLATFORM 根密钥排空/退役，按[凭据材料生命周期清单](../security/credential-material-lifecycle.md#审计分类)登记。重包仅更新独立 crypto CAS 与实际执行引用，不伪造维护人、不改变业务版本；无新增或扩大 AUDIT-ACTOR-001 主体缺口。此项为未合并功能迁移，不能改写上文已交付48份基线事实。
 
-权限目录结构、审计类型及维护约束登记在[结构基线](../../backend/saasforge-app/src/main/resources/db/migration/V20261117102500__initialize_platform.sql)，最小权限目录登记在[平台种子](../../backend/saasforge-app/src/main/resources/db/migration/V20261117102501__seed_platform.sql)。`sys_permission` 初始化使用 SYSTEM、空主体 ID 与明确的 migration 执行来源，创建和修改时间一致、版本从 0 开始；不伪造历史作者。IAM 权限、文档和工作流维护共用 `MetadataMaintenanceActor`，不保存历史 provenance。正常维护来自可信上下文，创建事实不可改，编辑采用精确版本 CAS，无变化不推进版本。新库只接收现行审计契约。
+权限目录结构、审计类型及维护约束登记在[结构基线](../../backend/saasforge-app/src/main/resources/db/migration/V20261222223000__complete_platform_schema.sql)，最小权限目录登记在[平台种子](../../backend/saasforge-app/src/main/resources/db/migration/V20261222223000__complete_platform_schema.sql)。`sys_permission` 初始化使用 SYSTEM、空主体 ID 与明确的 migration 执行来源，创建和修改时间一致、版本从 0 开始；不伪造历史作者。IAM 权限、文档和工作流维护共用 `MetadataMaintenanceActor`，不保存历史 provenance。正常维护来自可信上下文，创建事实不可改，编辑采用精确版本 CAS，无变化不推进版本。新库只接收现行审计契约。
 
 2026-10-12 的新库聚合保持各表的审计类型、允许主体和可信来源约束，未新增或扩大 `AUDIT-ACTOR-001` 缺口。权限种子只记录本次初始化，所有条目从版本 0 开始；不继承旧迁移中的修改计数或执行引用。独立中央审计的不可变、留存脱敏与 payload 安全机制继续由其核心测试覆盖。
 
@@ -290,7 +290,7 @@ Agent/IM 与外部接入契约检查脚本按本次生成的报告验证运行�
 
 内部目录认证补充（AUDIT-ACTOR-001）：`sys_user_external_identity.authentication_version` 属于原可变身份聚合，沿用可信 SYS_USER/SYSTEM 维护主体、创建事实和 version_no；认证版本仅描述授权代次，不替代行维护审计。`auth_refresh_session` 为技术认证过程，外部来源和认证版本为不可变认证事实；主体字段表示真实已认证用户，撤销由独立实际 event 执行引用记录。`auth_external_login_attempt.verified_authentication_version` 与 verified_user_id 同属不可变校验事实，不来源于客户端或公司 token 的授权字段；源变更后不可重放旧凭据。上述补充没有使用默认 App、默认租户、0 主体或假 SYSTEM SecurityPrincipal。
 
-当前两份初始化基线沿用各表审计类型和允许主体子集。最小目录使用 SYSTEM、空主体 ID 与实际种子执行引用，不继承旧库维护历史或补造创建/修改人。正常演进追加 migration，不通过 repair 或改写校验值绕过门禁。具体范围见[数据库初始化](./database-initialization.md)。
+当前完整平台迁移沿用各表审计类型和允许主体子集。平台目录使用 SYSTEM、空主体 ID 与实际种子执行引用，不继承旧库维护历史或补造创建/修改人。正常演进追加 migration，不通过 repair 或改写校验值绕过门禁。具体范围见[数据库初始化](./database-initialization.md)。
 
 文件解析资源准入补充（AUDIT-ACTOR-001）：`file_parse_resource_pool_state` / `file_parse_resource_lease` 均为技术协调过程，使用明确 `execution_ref`（async job / request / call）记录 SYSTEM 执行来源，不伪造创建人、修改人或 0 主体；pool 的 APP/GLOBAL scope 与 lease 的 tenant/sourceApp 分别表示配额归属及调用来源。GLOBAL 的允许 App 由服务端注册显式提供，不以空 App 回退。WAITING_RESOURCE/DEFERRED 复用既有单元/阶段审计，不清空真实失败预算。
 

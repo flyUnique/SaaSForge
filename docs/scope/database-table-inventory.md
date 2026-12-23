@@ -2,13 +2,13 @@
 
 更新于 2026-12-12
 
-[结构基线](../../backend/saasforge-app/src/main/resources/db/migration/V20261117102500__initialize_platform.sql)定义 **395 张平台表、1 个视图和零物理外键**。独立的[平台种子](../../backend/saasforge-app/src/main/resources/db/migration/V20261117102501__seed_platform.sql)建立 389 行最小目录（368 项权限、10 条菜单），并登记 20 条空库就绪记录。
+[完整平台迁移](../../backend/saasforge-app/src/main/resources/db/migration/V20261222223000__complete_platform_schema.sql)定义 **406 张平台表、1 个视图和零物理外键**，建立当前平台目录并登记空库就绪记录。
 
 知识库、长期记忆和评测由外部服务提供，不在本地建立对应业务表或替代表，见[接入契约](../foundation/agent/external-services-contract.md)。
 
 本目录是当前源码导航，不是运行环境验收。初始化、权限及审计来源和旧库校验值边界见[数据库初始化](./database-initialization.md)，实际执行证据见验证记录索引（历史资料已从开源副本移除）。
 
-下表可以按表名在结构基线及追加迁移中检索定义；基线与追加迁移遵守同一外键扫描规则，基线另受校验值门禁保护。
+下表可以按表名在完整平台迁移中检索定义。迁移遵守统一的外键扫描规则，并受校验值门禁保护。
 
 ## 如何阅读
 
@@ -603,7 +603,7 @@ Outbox 记录待投递事件，消费日志记录受理/去重/处理结果；Br
 | `agent_definition` | 保存 Agent 稳定编码、名称、描述、启停和发布序号分配计数，作为配置管理的根对象。 | **配置。**agent_draft 是可编辑内容，agent_release 是冻结版本，agent_alias 是执行选择；本表不保存运行会话。 | `app_id`、`tenant_id`（可空） | [AgentDefinitionMapper](../../backend/saasforge-modules/agent/src/main/java/io/saasforge/agent/adapter/persistence/mybatis/metadata/AgentDefinitionMapper.java#L37) |
 | `agent_draft` | 保存 Agent Studio 唯一可变草稿的规范正文、摘要、安全概要、基准与物化 Release 引用、mutation 幂等信息，用于 CAS 编辑和预览物化。<br>**边界：**草稿修改不会自动改变生产 alias 或既有 Release。 | **配置。**归属 agent_definition；能力与 Skill 草稿绑定在各自 draft 子表；物化后生成 STAGED agent_release。 | `app_id`、`tenant_id`（可空） | [AgentDraftMapper](../../backend/saasforge-modules/agent/src/main/java/io/saasforge/agent/adapter/persistence/mybatis/metadata/AgentDraftMapper.java#L27) |
 | `agent_draft_capability` | 保存草稿所选能力精确版本及排序，用于编辑读取、依赖校验和物化白名单。 | **关联。**draft_id 指向 agent_draft，capability_version_id 指向 agent_capability_version；发布冻结结果另存 agent_release_capability。 | `app_id`、`tenant_id`（可空） | [AgentDraftCapabilityMapper](../../backend/saasforge-modules/agent/src/main/java/io/saasforge/agent/adapter/persistence/mybatis/metadata/AgentDraftCapabilityMapper.java#L16) |
-| `agent_draft_deletion` | 保存删除草稿的精确标识与修订、原因、请求摘要和幂等回执。 | **不可变动作历史。**原草稿删除后仍保留操作主体和版本记录，防止旧编辑请求覆盖重建草稿。 | `app_id`、`tenant_id`（可空）、`operation_tenant_id` | [草稿删除迁移](../../backend/saasforge-app/src/main/resources/db/migration/V20261212220454__agent_draft_deletion.sql) |
+| `agent_draft_deletion` | 保存删除草稿的精确标识与修订、原因、请求摘要和幂等回执。 | **不可变动作历史。**原草稿删除后仍保留操作主体和版本记录，防止旧编辑请求覆盖重建草稿。 | `app_id`、`tenant_id`（可空）、`operation_tenant_id` | [草稿删除迁移](../../backend/saasforge-app/src/main/resources/db/migration/V20261222223000__complete_platform_schema.sql) |
 | `agent_draft_skill` | 保存草稿引用的精确 Skill Release 及排序，用于编辑读取与递归依赖校验。 | **关联。**关联 agent_draft 与 agent_skill_release；物化后的独立固定引用在 agent_release_skill。 | `app_id`、`tenant_id`（可空） | [AgentDraftSkillMapper](../../backend/saasforge-modules/agent/src/main/java/io/saasforge/agent/adapter/persistence/mybatis/metadata/AgentDraftSkillMapper.java#L16) |
 | `agent_mcp_auth_binding` | 保存精确连接、规范 Header、认证方式和托管绑定 ID。 | **技术关联。**绑定/解绑主体及材料使用事实保存在通用凭据模块。 | `app_id`、`tenant_id` | [AgentMcpCredentialSlots](../../backend/saasforge-app/src/main/java/io/saasforge/app/credential/mcp/AgentMcpCredentialSlots.java) |
 | `agent_mcp_capability_snapshot` | 保存某次 MCP 发现的 tools/resources/prompts/resource templates、schema 摘要、成功/失败及发现主体，供能力预览和发布工具时精确校验。<br>**边界：**发现快照是远端能力声明，不能自动降低风险、授权工具或证明实际调用成功。 | **技术过程。**connection_id 与 connection_version_no 绑定 agent_mcp_connection 的当时配置；发布产物进入 agent_capability_version。 | `app_id`、`tenant_id` | [AgentMcpDiscoverySnapshotMapper](../../backend/saasforge-modules/agent/src/main/java/io/saasforge/agent/adapter/persistence/mybatis/metadata/AgentMcpDiscoverySnapshotMapper.java#L12) |
@@ -800,7 +800,7 @@ Outbox 记录待投递事件，消费日志记录受理/去重/处理结果；Br
 
 | 对象 | 类型 | 用途与依据 |
 |---|---|---|
-| `im_canonical_stream_run` | 视图 | 联结标准 IM BOT 消息、成功 Agent Run、精确 RunResult 与最终 Agent Message，表达标准接受输出关系；生产 [ImEventService](../../backend/saasforge-app/src/main/java/io/saasforge/app/im/stream/ImEventService.java#L142) 用于 SSE 重放，[ImStreamLifecycleReconciliation](../../backend/saasforge-app/src/main/java/io/saasforge/app/im/stream/ImStreamLifecycleReconciliation.java#L23) 用于流生命周期清理判定。[视图定义](../../backend/saasforge-app/src/main/resources/db/migration/V20261117102500__initialize_platform.sql)。 |
+| `im_canonical_stream_run` | 视图 | 联结标准 IM BOT 消息、成功 Agent Run、精确 RunResult 与最终 Agent Message，表达标准接受输出关系；生产 [ImEventService](../../backend/saasforge-app/src/main/java/io/saasforge/app/im/stream/ImEventService.java#L142) 用于 SSE 重放，[ImStreamLifecycleReconciliation](../../backend/saasforge-app/src/main/java/io/saasforge/app/im/stream/ImStreamLifecycleReconciliation.java#L23) 用于流生命周期清理判定。[视图定义](../../backend/saasforge-app/src/main/resources/db/migration/V20261222223000__complete_platform_schema.sql)。 |
 | `flyway_schema_history` | Flyway 自管理表 | 记录实际迁移版本、脚本校验和、执行结果等；不由本仓库平台 CREATE TABLE 声明，部署数据库中单独核验。 |
 
 ## 普通内容与凭据存储

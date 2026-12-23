@@ -11,8 +11,8 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 public final class CredentialAdoptionReadiness {
     public enum Status { MISSING, LEGACY_CONFIGURED, UNVERIFIED, VERIFIED_EMPTY, CUTOVER }
 
-    public static final String BASELINE_SEED_VERSION = "20261117102501";
-    public static final String BASELINE_SEED_SCRIPT = "V20261117102501__seed_platform.sql";
+    public static final String BASELINE_SEED_VERSION = "20261222223000";
+    public static final String BASELINE_SEED_SCRIPT = "V20261222223000__complete_platform_schema.sql";
 
     private final JdbcTemplate jdbc;
 

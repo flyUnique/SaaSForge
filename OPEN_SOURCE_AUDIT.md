@@ -75,7 +75,7 @@ IAM、认证会话、租户与 App 作用域、缓存、元数据、异步任务
 - 顶层 `saasforge-*` 模块目录保持完整，包含 `backend/saasforge-common`、`backend/saasforge-modules`、`backend/saasforge-app` 和 `backend/saasforge-test-support`，目录检查结果为 4/4。
 - 排除构建产物后的 Maven POM 直接项目 artifactId 共 57 个，全部为 `saasforge-backend` 或 `saasforge-*`，没有非 SaaSForge artifactId。
 - Java groupId、共享前端包 `@saasforge/platform-console`、Python `saasforge_*` 包名和 `saasforge` Spring 配置前缀均保留。源码和配置中的 SaaSForge 前缀存在，项目自有旧 Framework 标识扫描为 0。
-- 旧 `framework.file_parse_flow_retention_run` 仍出现在已交付且受校验值保护的 `V20261117102500__initialize_platform.sql` 中。为保持基线摘要不变，新增 `V20261221155000__saasforge_file_parse_retention_setting.sql`，将运行时设置迁移到 `saasforge.file_parse_flow_retention_run`，并通过物理外键门禁的基线校验。
+- 旧 `framework.file_parse_flow_retention_run` 仍保留在完整平台迁移的历史段落中，并在同一脚本内迁移到 `saasforge.file_parse_flow_retention_run`。完整平台迁移继续通过物理外键门禁校验。
 
 ### 后端验证
 
@@ -347,7 +347,7 @@ IAM、认证会话、租户与 App 作用域、缓存、元数据、异步任务
 ### 实际变更
 
 - `sys_user_external_identity` 和 `auth_external_login_attempt` 增加必填 `tenant_id`，外部身份唯一坐标改为租户内唯一，查询、锁定、会话授权和目录同步均显式携带租户。
-- 新增 `V20261222201000__tenant_scope_external_identity_login.sql`，只通过目录同步运行记录或唯一用户租户关系做显式映射，冲突或无法映射的历史记录抛出 `TENANT_MAPPING_REQUIRED` 并回滚，同时完成租户约束、索引、唯一约束和不可变保护函数更新。
+- 完整平台迁移中的外部身份段落只通过目录同步运行记录或唯一用户租户关系做显式映射，冲突或无法映射的历史记录抛出 `TENANT_MAPPING_REQUIRED` 并回滚，同时完成租户约束、索引、唯一约束和不可变保护函数更新。
 - 企业微信配置改为租户绑定列表，每个绑定包含租户、登录入口编码、企业微信凭据、目录来源和部门；启动装配会校验租户及 App 客户端处于有效状态。
 - 登录入口由服务端策略绑定租户。回调只依据持久化登录尝试恢复租户，兑换后直接按该租户创建会话，不接受客户端覆盖租户。
 - 管理端登录选项和登录尝试状态传递 `loginEntryCode` 与 `tenantCode`。配置样例和环境变量文档改为 `WECOM_TENANT_<n>_*`，移除旧的全局企业微信变量。
@@ -382,7 +382,7 @@ IAM、认证会话、租户与 App 作用域、缓存、元数据、异步任务
 - 删除会话授权类的钉钉专用旧构造重载，应用装配和测试统一使用 `ExternalLoginPolicyResolver`。
 - 旧的单值钉钉登录配置路径已移除。环境模板和变量文档改为 `DINGTALK_TENANT_<n>_*`。
 - `config/apollo/PRO/application.properties` 增加钉钉目录同步和第一个租户登录入口的索引配置。额外租户按相同的 `tenants[n]` 属性组递增索引配置。
-- 现有 `V20261222201000__tenant_scope_external_identity_login.sql` 已覆盖钉钉身份和登录尝试的 `tenant_id` 映射。本轮保留显式目录运行记录或唯一租户成员关系映射，无法映射或冲突时仍抛出 `TENANT_MAPPING_REQUIRED` 并回滚，没有引入默认租户回填。
+- 现有完整平台迁移已覆盖钉钉身份和登录尝试的 `tenant_id` 映射。本轮保留显式目录运行记录或唯一租户成员关系映射，无法映射或冲突时仍抛出 `TENANT_MAPPING_REQUIRED` 并回滚，没有引入默认租户回填。
 
 ### 聚焦验证
 

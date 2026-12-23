@@ -393,7 +393,7 @@ io.saasforge.<module>/
 - 同一需求若有多个 migration，按依赖顺序创建，时间戳相差至少 1 秒。
 - 未上线可改号消冲突；已在共享环境执行过的版本不得改号，只能追加修复 migration。
 - 版本号全局唯一；子目录（若使用）不能消解撞号。
-- 当前脚手架的初始化基线为[结构初始化基线](../../backend/saasforge-app/src/main/resources/db/migration/V20261117102500__initialize_platform.sql)和独立最小平台种子，新库直接创建零物理外键结构；不先建立外键再删除，不恢复更早升级链或示例资源。后续正常演进只追加迁移；当前基线受校验值门禁保护，具体边界见[数据库初始化](./database-initialization.md)。
+- 当前脚手架使用[完整平台迁移](../../backend/saasforge-app/src/main/resources/db/migration/V20261222223000__complete_platform_schema.sql)初始化空库，包含结构、种子和历史增量，直接创建零物理外键结构；不先建立外键再删除，不恢复更早升级链或示例资源。后续正常演进只追加更晚版本的迁移，具体边界见[数据库初始化](./database-initialization.md)。
 - 新库基线重整必须有明确授权，不能据此回改后续已交付 migration。旧校验值或旧迁移链的数据库不提供原地兼容，不通过 repair 或改写历史校验值绕过；新库资源、构建和部署边界见[数据库初始化](./database-initialization.md)。
 - 后续迁移必须使用比当前已交付版本更晚的时间戳，并遵守已交付 migration 不回改的规则。
 - 所有平台模块和独立业务模块均禁止物理外键。生产/测试 SQL、内嵌 DDL 与初始化基线均不得声明 `FOREIGN KEY` 或 `REFERENCES`；源码扫描不设基线豁免，初始化及完整迁移后的 schema 均必须为零外键。

@@ -22,34 +22,32 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class InternalDingtalkSchemaPostgresTest {
 
     @Test
-    void mapsExistingRowsFromExplicitDirectoryTenantRelations() throws Exception {
+    void requiresExplicitTenantOnExternalIdentityAndLoginAttempt() throws Exception {
         try (var database = new PostgreSQLContainer("postgres:16-alpine")) {
             database.start();
             var source = new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword());
             var jdbc = new JdbcTemplate(source);
-            Flyway.configure().dataSource(source).locations("classpath:db/migration").target("20261222192300").load().migrate();
+            var flyway = Flyway.configure().dataSource(source).locations("classpath:db/migration").load();
+            flyway.migrate();
             PlatformSchemaFixture.seedScope(source, 2L, 2L);
-            insertRun(jdbc, 9101L, 2L, 2L);
             jdbc.update("""
                     insert into sys_user_external_identity
                         (id,user_id,source_code,enterprise_namespace,external_user_uuid,ding_user_id,union_id,
-                         status,binding_status,maintenance_mode,last_sync_run_id,
+                         status,binding_status,maintenance_mode,last_sync_run_id,tenant_id,
                          created_by_type,created_execution_reference,updated_by_type,updated_execution_reference,
                          created_at,updated_at,version_no,authentication_version)
-                    values (701,null,'employees','company-a','-701',null,null,'ACTIVE','UNBOUND','DIRECTORY_MANAGED',9101,
+                    values (701,null,'employees','company-a','-701',null,null,'ACTIVE','UNBOUND','AUTHENTICATION_ONLY',null,2,
                             'SYSTEM','migration:test','SYSTEM','migration:test',now(),now(),0,0)
                     """);
             jdbc.update("""
                     insert into auth_external_login_attempt
-                        (id,source_app_id,client_code,source_code,enterprise_namespace,attempt_code,challenge_digest,
+                        (id,source_app_id,tenant_id,client_code,source_code,enterprise_namespace,attempt_code,challenge_digest,
                          status,request_reference,requested_at,expires_at,external_identity_id,verified_user_id,
                          verified_at,token_expires_at,exchange_digest,exchange_expires_at,verified_authentication_version,version_no)
-                    values (702,2,'platform-admin-web','employees','company-a',?,?,
+                    values (702,2,2,'platform-admin-web','employees','company-a',?,?,
                             'TOKEN_VERIFIED','migration:test',now(),now()+interval '10 minutes',701,1,
                             now(),now()+interval '5 minutes',?,now()+interval '60 seconds',1,1)
                     """, "A".repeat(43), "b".repeat(64), "c".repeat(64));
-
-            Flyway.configure().dataSource(source).locations("classpath:db/migration").load().migrate();
 
             assertThat(jdbc.queryForObject("select tenant_id from sys_user_external_identity where id=701", Long.class))
                     .isEqualTo(2L);
@@ -57,17 +55,19 @@ class InternalDingtalkSchemaPostgresTest {
                     .isEqualTo(2L);
             assertThat(jdbc.queryForObject("select column_default from information_schema.columns "
                     + "where table_name='sys_user_external_identity' and column_name='tenant_id'", String.class)).isNull();
+            flyway.validate();
+            assertThat(flyway.migrate().migrationsExecuted).isZero();
         }
     }
 
     @Test
-    void abortsWhenExistingRowsHaveNoExplicitTenantMapping() throws Exception {
+    void rejectsExternalIdentityWithoutTenant() throws Exception {
         try (var database = new PostgreSQLContainer("postgres:16-alpine")) {
             database.start();
             var source = new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword());
             var jdbc = new JdbcTemplate(source);
-            Flyway.configure().dataSource(source).locations("classpath:db/migration").target("20261222192300").load().migrate();
-            jdbc.update("""
+            Flyway.configure().dataSource(source).locations("classpath:db/migration").load().migrate();
+            assertThatThrownBy(() -> jdbc.update("""
                     insert into sys_user_external_identity
                         (id,user_id,source_code,enterprise_namespace,external_user_uuid,ding_user_id,union_id,
                          status,binding_status,maintenance_mode,last_sync_run_id,
@@ -75,40 +75,27 @@ class InternalDingtalkSchemaPostgresTest {
                          created_at,updated_at,version_no,authentication_version)
                     values (703,null,'employees','company-a','-703',null,null,'ACTIVE','UNBOUND','AUTHENTICATION_ONLY',null,
                             'SYSTEM','migration:test','SYSTEM','migration:test',now(),now(),0,0)
-                    """);
-
-            assertThatThrownBy(() -> Flyway.configure().dataSource(source).locations("classpath:db/migration").load().migrate())
-                    .hasStackTraceContaining("TENANT_MAPPING_REQUIRED");
+                    """)).isInstanceOf(DataIntegrityViolationException.class);
         }
     }
 
     @Test
-    void abortsAndRollsBackWhenExistingTenantMappingsConflict() throws Exception {
+    void rejectsNonPositiveExternalIdentityTenant() throws Exception {
         try (var database = new PostgreSQLContainer("postgres:16-alpine")) {
             database.start();
             var source = new DriverManagerDataSource(database.getJdbcUrl(), database.getUsername(), database.getPassword());
             var jdbc = new JdbcTemplate(source);
-            Flyway.configure().dataSource(source).locations("classpath:db/migration").target("20261222192300").load().migrate();
-            PlatformSchemaFixture.seedScope(source, 2L, 2L);
-            insertRun(jdbc, 9102L, 2L, 2L);
-            jdbc.update("""
+            Flyway.configure().dataSource(source).locations("classpath:db/migration").load().migrate();
+            assertThatThrownBy(() -> jdbc.update("""
                     insert into sys_user_external_identity
                         (id,user_id,source_code,enterprise_namespace,external_user_uuid,ding_user_id,union_id,
-                         status,binding_status,maintenance_mode,last_sync_run_id,
+                         status,binding_status,maintenance_mode,last_sync_run_id,tenant_id,
                          bound_by_type,bound_execution_reference,bound_at,
                          created_by_type,created_execution_reference,updated_by_type,updated_execution_reference,
                          created_at,updated_at,version_no,authentication_version)
-                    values (704,1,'employees','company-a','-704',null,null,'ACTIVE','BOUND','DIRECTORY_MANAGED',9102,
+                    values (704,1,'employees','company-a','-704',null,null,'ACTIVE','BOUND','DIRECTORY_MANAGED',null,0,
                             'SYSTEM','migration:test',now(),'SYSTEM','migration:test','SYSTEM','migration:test',now(),now(),0,0)
-                    """);
-
-            assertThatThrownBy(() -> Flyway.configure().dataSource(source).locations("classpath:db/migration").load().migrate())
-                    .hasStackTraceContaining("TENANT_MAPPING_REQUIRED")
-                    .hasStackTraceContaining("conflicting_identity_mappings=1");
-            assertThat(jdbc.queryForObject("select count(*) from information_schema.columns "
-                    + "where table_name='sys_user_external_identity' and column_name='tenant_id'", Integer.class)).isZero();
-            assertThat(jdbc.queryForObject("select count(*) from sys_user_external_identity where id=704", Integer.class))
-                    .isEqualTo(1);
+                    """)).isInstanceOf(DataIntegrityViolationException.class);
         }
     }
 

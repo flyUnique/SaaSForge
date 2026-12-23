@@ -45,7 +45,7 @@ Worker 先于生产者写回绑定时，在发送前每秒等待一次，不消�
 
 ## 数据演进与审计
 
-[结构基线](../../../backend/saasforge-app/src/main/resources/db/migration/V20261117102500__initialize_platform.sql)直接声明 `http_endpoint_profile`。该表为仅 SYS_USER 维护的独立配置，`created_by` 和 `updated_by` 记录实际的创建人与最后修改人。登记见 [AUDIT-ACTOR-001](../../scope/quality-gates-scope.md#审计主体基线-audit-actor-001)。
+[结构基线](../../../backend/saasforge-app/src/main/resources/db/migration/V20261222223000__complete_platform_schema.sql)直接声明 `http_endpoint_profile`。该表为仅 SYS_USER 维护的独立配置，`created_by` 和 `updated_by` 记录实际的创建人与最后修改人。登记见 [AUDIT-ACTOR-001](../../scope/quality-gates-scope.md#审计主体基线-audit-actor-001)。
 
 ## 所属调用的持久发送围栏
 

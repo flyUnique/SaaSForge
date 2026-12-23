@@ -109,6 +109,6 @@ Stage 内部可用[Tool Flow](../foundation/file-parsing/stage-tool-flow.md) 配
 
 ## 验证与迁移
 
-Flyway 位于 app 的 `src/main/resources/db/migration`。当前发行分为结构和种子两份 SQL，从空库创建 395 张平台表、1 个视图、零物理外键和 389 行最小平台目录（含 368 项权限与 10 条菜单），另登记 20 条空库就绪记录。历史数据库仅使用匹配的旧发行；当前两份基线不提供原地升级。后续已交付迁移只追加演进。初始化与构建要求见[数据库初始化](../scope/database-initialization.md)，运行验收按独立记录（历史资料已从开源副本移除）注明的源码和环境解释。
+Flyway 位于 app 的 `src/main/resources/db/migration`。当前发行使用单一完整平台迁移，从空库创建 406 张平台表、1 个视图、零物理外键、405 行平台目录和 19 条空库就绪记录。历史数据库不能直接套用重写后的完整基线，初始化与构建要求见[数据库初始化](../scope/database-initialization.md)，运行验收按独立记录注明的源码和环境解释。
 
 以 [质量门禁](../scope/quality-gates-scope.md) 记录本次实际运行结果。部署环境和外部服务必须单独验收，模块单测不替代实际环境验证。

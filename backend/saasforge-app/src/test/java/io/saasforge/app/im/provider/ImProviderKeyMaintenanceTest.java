@@ -10,11 +10,10 @@ import io.saasforge.security.crypto.EncryptedCredential;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.core.io.ClassPathResource;
+import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -47,16 +46,19 @@ class ImProviderKeyMaintenanceTest {
     static void schema() {
         dataSource = new DriverManagerDataSource(DATABASE.getJdbcUrl(), DATABASE.getUsername(), DATABASE.getPassword());
         jdbc = new JdbcTemplate(dataSource);
-        jdbc.execute("create table sys_app (id bigint primary key, status text not null)");
-        jdbc.execute("create table sys_tenant (id bigint primary key, status text not null)");
-        jdbc.execute("create table sys_tenant_app (tenant_id bigint, app_id bigint, status text not null, primary key (tenant_id, app_id))");
-        jdbc.update("insert into sys_app (id, status) values (?, 'ACTIVE'), (?, 'ACTIVE')", SCOPE.sourceAppId(), OTHER_APP.sourceAppId());
-        jdbc.update("insert into sys_tenant (id, status) values (?, 'ACTIVE'), (?, 'ACTIVE')", SCOPE.tenantId(), OTHER_TENANT.tenantId());
-        jdbc.update("insert into sys_tenant_app (tenant_id, app_id, status) values (?, ?, 'ACTIVE'), (?, ?, 'DISABLED')",
-                SCOPE.tenantId(), SCOPE.sourceAppId(), OTHER_APP.tenantId(), OTHER_APP.sourceAppId());
-        jdbc.execute("create table im_channel (type text, destination text, receiver_dedupe boolean, constraint im_channel_type_check check (type='NATIVE'))");
-        jdbc.execute("create table im_delivery (attempts integer)");
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V20261128234111__im_provider_channels.sql")).execute(dataSource);
+        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
+        jdbc.update("insert into sys_app (id, app_code, app_name, app_type, status, created_at, updated_at) "
+                        + "values (?, ?, ?, 'BUSINESS', 'ACTIVE', now(), now()), (?, ?, ?, 'BUSINESS', 'ACTIVE', now(), now())",
+                SCOPE.sourceAppId(), "app-" + SCOPE.sourceAppId(), "App " + SCOPE.sourceAppId(),
+                OTHER_APP.sourceAppId(), "app-" + OTHER_APP.sourceAppId(), "App " + OTHER_APP.sourceAppId());
+        jdbc.update("insert into sys_tenant (id, tenant_code, tenant_name, tenant_type, status, isolation_mode, created_at, updated_at) "
+                        + "values (?, ?, ?, 'ORGANIZATION', 'ACTIVE', 'SHARED_SCHEMA', now(), now()), "
+                        + "(?, ?, ?, 'ORGANIZATION', 'ACTIVE', 'SHARED_SCHEMA', now(), now())",
+                SCOPE.tenantId(), "tenant-" + SCOPE.tenantId(), "Tenant " + SCOPE.tenantId(),
+                OTHER_TENANT.tenantId(), "tenant-" + OTHER_TENANT.tenantId(), "Tenant " + OTHER_TENANT.tenantId());
+        jdbc.update("insert into sys_tenant_app (id, tenant_id, app_id, status, enabled_at, disabled_at, created_at, updated_at) "
+                        + "values (?, ?, ?, 'ACTIVE', now(), null, now(), now()), (?, ?, ?, 'DISABLED', now(), now(), now(), now())",
+                911L, SCOPE.tenantId(), SCOPE.sourceAppId(), 912L, OTHER_TENANT.tenantId(), OTHER_APP.sourceAppId());
     }
 
     @BeforeEach

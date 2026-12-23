@@ -68,7 +68,7 @@ ownerType 是符合 `[A-Z][A-Z0-9_]{0,29}` 的责任 code 值对象，保留 CUS
 | workflow_run_event | 图运行追加事件 |
 | workflow_join_arrival | 图运行收敛到达事实 |
 
-实际字段和约束以[结构初始化基线](../../../backend/saasforge-app/src/main/resources/db/migration/V20261117102500__initialize_platform.sql)与当前持久化 Entity 为准；此处不是完整 schema 或数据库执行证明。
+实际字段和约束以[结构初始化基线](../../../backend/saasforge-app/src/main/resources/db/migration/V20261222223000__complete_platform_schema.sql)与当前持久化 Entity 为准；此处不是完整 schema 或数据库执行证明。
 
 ## 设计器中的 HTTP 端点
 
@@ -82,7 +82,7 @@ ownerType 是符合 `[A-Z][A-Z0-9_]{0,29}` 的责任 code 值对象，保留 CUS
 
 1. `GET /api/v1/workflows/runs/manual/preview?flowCode=...` 以可信 App 和实际运行租户选择有效发布版。优先使用租户覆盖版，其次使用同一 App 的共享版。返回实际作用域、版本、确认摘要、START 的参数声明及可能产生外部影响的节点类型。没有有效声明时拒绝启动，不回传节点配置或凭据。指定版本只用于核对当前有效版本，不能选择历史版本绕过发布策略。
 2. 用户检查应用、租户、版本和调用影响，再次确认后提交 `POST /api/v1/workflows/runs/manual`。请求仅包含 `requestId`（UUID v4）、`flowCode`、`version`、`confirmationDigest` 和 `input`。服务端校验声明、必填与可空、类型、闭合字段和大小限制。确认摘要绑定调用主体、App、租户、模板 ID、版本和内容摘要。引擎在读已提交事务中锁定当前发布行，创建实例前再核对模板身份和摘要。同版本号的租户覆盖也会使先前的共享版确认失效。
-3. 同一来源 App、租户、用户和请求编号的提交串行执行。实例、运行授权和调度在同一事务写入，提交前再次校验当前会话和权限。完全相同的重试返回既有回执，同号不同内容拒绝。结构与唯一索引见[手动启动迁移](../../../backend/saasforge-app/src/main/resources/db/migration/V20261212212825__workflow_manual_start_receipt.sql)。程序化启动的两个手动请求字段均为空。
+3. 同一来源 App、租户、用户和请求编号的提交串行执行。实例、运行授权和调度在同一事务写入，提交前再次校验当前会话和权限。完全相同的重试返回既有回执，同号不同内容拒绝。结构与唯一索引见[手动启动迁移](../../../backend/saasforge-app/src/main/resources/db/migration/V20261222223000__complete_platform_schema.sql)。程序化启动的两个手动请求字段均为空。
 4. 结果不明时用 `GET /api/v1/workflows/runs/manual/receipts/{requestId}` 核对。回执限原 App、租户和发起人，重新验证实时启动授权，仅提供请求编号、运行 ID、流程编码、版本及启动时间。未找到回执也可能是事务尚未提交，不能据此自动创建新请求。当前对话框允许用户再次确认后按原编号与原内容重试。标签页会话仅保存核对用的编号、编码与版本，关闭后不恢复输入。回执只说明实例已创建，节点效果需查看运行结果。
 
 设计器与启动页共用字段路径校验。预检若返回重复、父子重叠或保留路径，控制台不展示参数表单。数字和数字列表在确认前逐项核对原始十进制值与 JSON 序列化值。等值的尾零和指数写法可用，舍入、下溢、非有限值和超出 JavaScript 安全整数范围的整数会阻止提交。报错时聚焦对应字段，列表精度错误会选中原文中的出错数字，并将选区滚动到文本框可视范围内。服务端返回字段位置时只定位本次声明中的字段。

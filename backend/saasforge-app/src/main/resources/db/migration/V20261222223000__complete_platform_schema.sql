@@ -1,3 +1,8 @@
+
+-- ============================================================================
+-- Merged source migration: V20261117102500__initialize_platform.sql
+-- ============================================================================
+
 -- Current platform structure for a fresh database.
 SET LOCAL standard_conforming_strings = on;
 SET LOCAL search_path = public, pg_catalog;
@@ -19477,3 +19482,1665 @@ CREATE TRIGGER usage_measurement_update_guard BEFORE UPDATE ON public.usage_meas
 CREATE TRIGGER usage_record_update_guard BEFORE UPDATE ON public.usage_record FOR EACH ROW EXECUTE FUNCTION public.guard_usage_record_update();
 
 CREATE TRIGGER workflow_template_audit_guard BEFORE INSERT OR UPDATE ON public.workflow_template FOR EACH ROW EXECUTE FUNCTION public.enforce_workflow_template_audit();
+
+
+-- ============================================================================
+-- Merged source migration: V20261117102501__seed_platform.sql
+-- ============================================================================
+
+-- Minimal platform directory and empty-source credential eligibility.
+-- The initial administrator is disabled and has no usable password.
+SET LOCAL standard_conforming_strings = on;
+SET LOCAL search_path = public, pg_catalog;
+
+INSERT INTO public.sys_app (id, app_code, app_name, app_type, status, config_payload, created_at, updated_at, version_no) VALUES
+    (1, 'platform', 'Platform Console', 'BUSINESS', 'ACTIVE', '{}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0);
+
+INSERT INTO public.sys_tenant (id, tenant_code, tenant_name, tenant_type, status, isolation_mode, created_at, updated_at) VALUES
+    (1, 'admin', '内置租户', 'ADMIN', 'ACTIVE', 'SHARED_SCHEMA', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+
+INSERT INTO public.sys_app_client (id, app_id, client_code, client_name, client_type, status, allowed_origins, config_payload, created_at, updated_at, version) VALUES
+    (202608191600001, 1, 'platform-admin-web', 'Platform Admin Web', 'ADMIN_WEB', 'ACTIVE', '[]', '{}', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0);
+
+INSERT INTO public.sys_user (id, user_type, username, mobile, email, password_hash, display_name, status, mfa_enabled, last_login_at, created_at, updated_at, created_by_type, created_by_id, created_execution_reference, updated_by_type, updated_by_id, updated_execution_reference, version_no) VALUES
+    (1, 'INTERNAL', 'admin', NULL, NULL, '!INITIALIZATION_REQUIRED', '超级管理员', 'DISABLED', false, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0);
+
+INSERT INTO public.sys_user_tenant (id, user_id, tenant_id, status, created_at, updated_at) VALUES
+    (1, 1, 1, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+
+INSERT INTO public.sys_org_unit (id, tenant_id, parent_id, org_code, org_name, org_type, path, level, sort_no, leader_user_id, status, created_at, updated_at) VALUES
+    (1, 1, NULL, 'ROOT', '全公司', 'PLATFORM', '/1', 0, 0, NULL, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+
+INSERT INTO public.sys_org_member (id, tenant_id, org_id, user_id, position_id, primary_member, leader, status, effective_from, effective_to, created_at, updated_at) VALUES
+    (1, 1, 1, 1, NULL, true, true, 'ACTIVE', CURRENT_TIMESTAMP, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+
+INSERT INTO public.sys_permission (id, tenant_id, permission_code, permission_name, permission_type, resource_code, action_code, status, description, created_at, updated_at, api_key_enabled, api_key_risk_level, app_id, metadata_scope, created_by_type, created_by_id, created_execution_reference, updated_by_type, updated_by_id, updated_execution_reference, version_no) VALUES
+    (202607200101, NULL, 'audit:operation-log:read', '合规与审计菜单入口', 'API', 'audit:operation-log', 'read', 'ACTIVE', '进入合规与审计菜单', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200201, NULL, 'iam:role:read', '员工和角色菜单入口', 'API', 'iam:role', 'read', 'ACTIVE', '进入员工和角色菜单', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200202, NULL, 'iam:role:*', '角色全部权限', 'MENU', 'iam:role', '*', 'ACTIVE', '角色资源全部权限，覆盖后续新增按钮', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200203, NULL, 'iam:role:create', '新建角色', 'API', 'iam:role', 'create', 'ACTIVE', '创建角色', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200205, NULL, 'iam:role:grant-permission', '配置角色权限', 'API', 'iam:role', 'grant-permission', 'ACTIVE', '配置角色功能权限和数据权限', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200206, NULL, 'iam:permission:*', '权限点全部权限', 'MENU', 'iam:permission', '*', 'ACTIVE', '权限点资源全部权限，覆盖后续新增按钮', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200207, NULL, 'iam:permission:create', '新建权限点', 'API', 'iam:permission', 'create', 'ACTIVE', '创建权限点', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200208, NULL, 'iam:permission:update', '编辑权限点', 'API', 'iam:permission', 'update', 'ACTIVE', '编辑权限点', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200209, NULL, 'iam:org:*', '组织全部权限', 'MENU', 'iam:org', '*', 'ACTIVE', '组织资源全部权限，覆盖后续新增按钮', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200210, NULL, 'iam:org:create', '新建下级组织', 'API', 'iam:org', 'create', 'ACTIVE', '创建下级组织', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200211, NULL, 'iam:org:update', '编辑组织和员工部门', 'API', 'iam:org', 'update', 'ACTIVE', '编辑组织、员工和组织成员关系', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200212, NULL, 'iam:org:delete', '删除组织和员工', 'API', 'iam:org', 'delete', 'ACTIVE', '删除组织和停用员工', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200213, NULL, 'iam:user:*', '用户全部权限', 'MENU', 'iam:user', '*', 'ACTIVE', '用户资源全部权限，覆盖后续新增按钮', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200214, NULL, 'iam:user:create', '新建员工', 'API', 'iam:user', 'create', 'ACTIVE', '创建内部员工', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200215, NULL, 'iam:user:grant-role', '分配用户角色', 'API', 'iam:user', 'grant-role', 'ACTIVE', '为用户分配或移除角色', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607200529, NULL, 'audit:operation-log:*', '合规与审计全部权限', 'MENU', 'audit:operation-log', '*', 'ACTIVE', '合规与审计菜单全部权限，覆盖后续新增按钮', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072101201, NULL, 'external-automation:account:read', '外部站点账号菜单入口', 'API', 'external-automation:account', 'read', 'ACTIVE', '进入外部站点账号管理菜单并查看脱敏账号列表', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072101202, NULL, 'external-automation:account:*', '外部站点账号全部权限', 'MENU', 'external-automation:account', '*', 'ACTIVE', '外部站点账号资源全部权限，覆盖后续新增按钮', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072101203, NULL, 'external-automation:account:create', '新增外部站点账号', 'API', 'external-automation:account', 'create', 'ACTIVE', '新增客户外部站点账号', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072101204, NULL, 'external-automation:account:update', '编辑外部站点账号', 'API', 'external-automation:account', 'update', 'ACTIVE', '编辑外部站点账号别名、公司关联和站点配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072101205, NULL, 'external-automation:account:update-credentials', '替换外部站点账号凭据', 'API', 'external-automation:account', 'update-credentials', 'ACTIVE', '整体替换外部站点账号登录凭据', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072101206, NULL, 'external-automation:account:verify', '验证外部站点账号', 'API', 'external-automation:account', 'verify', 'ACTIVE', '发起外部函数账号验证任务', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072101207, NULL, 'external-automation:account:disable', '停用外部站点账号', 'API', 'external-automation:account', 'disable', 'ACTIVE', '停用外部站点账号', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072101401, NULL, 'external-automation:account:activate', '激活外部站点账号', 'API', 'external-automation:account', 'activate', 'ACTIVE', '手动激活已停用的外部站点账号', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072200101, NULL, 'external-automation:account:delete', '删除外部站点账号', 'API', 'external-automation:account', 'delete', 'ACTIVE', '删除外部站点账号及其保存的凭据记录', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072201101, NULL, 'scheduled-task:schedule:read', '定时任务菜单入口', 'API', 'scheduled-task:schedule', 'read', 'ACTIVE', '进入定时任务管理菜单并查看调度列表', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072201102, NULL, 'scheduled-task:schedule:*', '定时任务调度全部权限', 'MENU', 'scheduled-task:schedule', '*', 'ACTIVE', '定时任务调度资源全部权限，覆盖后续新增按钮', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072201103, NULL, 'scheduled-task:schedule:write', '维护定时任务调度', 'API', 'scheduled-task:schedule', 'write', 'ACTIVE', '新增、编辑、启用、停用定时任务调度', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072201104, NULL, 'scheduled-task:schedule:trigger', '手动触发定时任务', 'API', 'scheduled-task:schedule', 'trigger', 'ACTIVE', '手动触发一次定时任务调度', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072201105, NULL, 'scheduled-task:trigger:read', '查看定时任务执行记录', 'API', 'scheduled-task:trigger', 'read', 'ACTIVE', '查看定时任务触发记录和异步任务关联', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072201106, NULL, 'scheduled-task:definition:read', '查看定时任务定义', 'API', 'scheduled-task:definition', 'read', 'ACTIVE', '查看代码注册和动态回调定时任务定义', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072201107, NULL, 'scheduled-task:definition:write', '维护定时任务定义', 'API', 'scheduled-task:definition', 'write', 'ACTIVE', '启用或停用定时任务定义', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072500201, NULL, 'managed-function:route:read', '查看受控函数路由', 'API', 'managed-function:route', 'read', 'ACTIVE', '查询受控逻辑函数路由及目标配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072500202, NULL, 'managed-function:route:publish', '发布受控函数路由', 'API', 'managed-function:route', 'publish', 'ACTIVE', '发布受控逻辑函数路由新版本并替换目标配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072500301, NULL, 'managed-function:route:delete', '删除受控函数路由', 'API', 'managed-function:route', 'delete', 'ACTIVE', '删除受控逻辑函数路由及其全部目标配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072700401, NULL, 'esign:flow:read', '电子签流程菜单入口', 'API', 'esign:flow', 'read', 'ACTIVE', '查看电子签流程及签署状态', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072700402, NULL, 'esign:flow:create', '创建电子签流程', 'API', 'esign:flow', 'create', 'ACTIVE', '创建电子签流程并提交签署准备任务', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072700403, NULL, 'esign:flow:*', '电子签流程全部权限', 'MENU', 'esign:flow', '*', 'ACTIVE', '电子签流程资源全部权限，覆盖后续新增按钮', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607290011, NULL, 'notification:message:read', '查看消息通知', 'API', 'notification:message', 'read', 'ACTIVE', '查看通知规则、策略和投递记录', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607290012, NULL, 'notification:message:manage', '管理消息通知', 'API', 'notification:message', 'manage', 'ACTIVE', '创建通知规则和手动发送通知', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202607290013, NULL, 'notification:message:*', '消息通知全部权限', 'MENU', 'notification:message', '*', 'ACTIVE', '消息通知全部权限，覆盖后续新增按钮', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080300501, NULL, 'contract:template:read', '合同模板菜单入口', 'API', 'contract:template', 'read', 'ACTIVE', '查看合同模板、版本和签署配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080300508, NULL, 'contract:template:*', '合同模板全部权限', 'MENU', 'contract:template', '*', 'ACTIVE', '合同模板资源全部权限，覆盖后续新增按钮', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080400401, NULL, 'contract:instance:read', '合同记录查询', 'API', 'contract:instance', 'read', 'ACTIVE', '查看合同实例及不可变签约快照', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080915544501, NULL, 'maintenance:data-retention:read', '查看数据留存策略', 'API', 'maintenance:data-retention', 'read', 'ACTIVE', '查看清理目标、运行结果和法律保留', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080915544502, NULL, 'maintenance:data-retention:execute', '执行数据留存清理', 'API', 'maintenance:data-retention', 'execute', 'ACTIVE', '提交数据留存 Dry Run 或正式清理任务', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080915544503, NULL, 'maintenance:data-retention:hold', '维护法律保留', 'API', 'maintenance:data-retention', 'hold', 'ACTIVE', '创建和释放数据留存法律保留', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080916350001, NULL, 'contract:signing-identity:read', '合同签署身份查询', 'API', 'contract:signing-identity', 'read', 'ACTIVE', '查看 App 级签署主体、签署人授权和印章', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080916350002, NULL, 'contract:signing-identity:manage', '合同签署身份管理', 'API', 'contract:signing-identity', 'manage', 'ACTIVE', '维护 App 级签署主体、签署人授权和印章', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080916350004, NULL, 'contract:template:manage', '合同模板管理', 'API', 'contract:template', 'manage', 'ACTIVE', '维护、校验和发布合同模板版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080916350006, NULL, 'contract:instance:create', '创建合同实例', 'API', 'contract:instance', 'create', 'ACTIVE', '创建和重试生成合同实例', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080916350007, NULL, 'contract:instance:start-signing', '发起合同签署', 'API', 'contract:instance', 'start-signing', 'ACTIVE', '为已生成合同发起电子签署', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080916350008, NULL, 'contract:instance:cancel', '取消合同', 'API', 'contract:instance', 'cancel', 'ACTIVE', '取消合同及允许取消的电子签署尝试', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080916350009, NULL, 'esign:provider-binding:read', '电子签供应商绑定查询', 'API', 'esign:provider-binding', 'read', 'ACTIVE', '查看脱敏的电子签供应商业务引用绑定', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026080916350010, NULL, 'esign:provider-binding:manage', '电子签供应商绑定管理', 'API', 'esign:provider-binding', 'manage', 'ACTIVE', '维护电子签供应商业务引用绑定', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013801, NULL, 'bi:dataset:read', 'BI Dataset 查看', 'API', 'bi:dataset', 'read', 'ACTIVE', '查看 Dataset 元数据与版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013802, NULL, 'bi:dataset:write', 'BI Dataset 设计', 'API', 'bi:dataset', 'write', 'ACTIVE', '创建和编辑 Dataset 草稿', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013803, NULL, 'bi:dataset:publish', 'BI Dataset 发布', 'API', 'bi:dataset', 'publish', 'ACTIVE', '发布和上下线 Dataset', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013804, NULL, 'bi:semantic:read', 'BI 语义 查看', 'API', 'bi:semantic', 'read', 'ACTIVE', '查看维度和指标元数据', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013805, NULL, 'bi:semantic:write', 'BI 语义 设计', 'API', 'bi:semantic', 'write', 'ACTIVE', '创建和编辑维度、指标草稿', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013806, NULL, 'bi:semantic:publish', 'BI 语义 发布', 'API', 'bi:semantic', 'publish', 'ACTIVE', '发布和上下线维度、指标', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013807, NULL, 'bi:chart:read', 'BI 图表 查看', 'API', 'bi:chart', 'read', 'ACTIVE', '查看图表元数据与版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013808, NULL, 'bi:chart:write', 'BI 图表 设计', 'API', 'bi:chart', 'write', 'ACTIVE', '创建和编辑图表草稿', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013809, NULL, 'bi:chart:publish', 'BI 图表 发布', 'API', 'bi:chart', 'publish', 'ACTIVE', '发布和上下线图表', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013810, NULL, 'bi:dashboard:view', '查看数据驾驶舱', 'API', 'bi:dashboard', 'view', 'ACTIVE', '进入数据驾驶舱菜单并查看已发布看板空态或后续 BI 看板', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013811, NULL, 'bi:dashboard:read', 'BI 看板 管理查看', 'API', 'bi:dashboard', 'read', 'ACTIVE', '查看看板管理元数据与草稿版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013812, NULL, 'bi:dashboard:write', 'BI 看板 设计', 'API', 'bi:dashboard', 'write', 'ACTIVE', '创建和编辑看板草稿', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013813, NULL, 'bi:dashboard:publish', 'BI 看板 发布', 'API', 'bi:dashboard', 'publish', 'ACTIVE', '发布、上下线和导航配置看板', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081000013814, NULL, 'bi:dashboard:export', 'BI 看板 导出', 'API', 'bi:dashboard', 'export', 'ACTIVE', '导出看板图表 CSV 或授权 PNG', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081217000001, NULL, 'document:template:read', '文档模板查看', 'API', 'document:template', 'read', 'ACTIVE', '查看文档模板、文件和字段映射', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081217000002, NULL, 'document:template:*', '文档模板全部权限', 'MENU', 'document:template', '*', 'ACTIVE', '文档模板全部权限', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081217000003, NULL, 'document:template:manage', '文档模板维护', 'API', 'document:template', 'manage', 'ACTIVE', '新增、修改、停用、替换文档模板及字段映射', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081217000004, NULL, 'document:template:delete', '文档模板删除', 'API', 'document:template', 'delete', 'ACTIVE', '删除无业务关联的停用文档模板', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081409000001, NULL, 'async-task:job:read', '查看任务中心', 'API', 'async-task:job', 'read', 'ACTIVE', '查看异步任务中心、任务详情和执行步骤', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081409000002, NULL, 'async-task:job:*', '任务中心全部权限', 'MENU', 'async-task:job', '*', 'ACTIVE', '任务中心资源全部权限，覆盖查看、重试和取消', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081409000003, NULL, 'async-task:job:retry', '重试异步任务', 'API', 'async-task:job', 'retry', 'ACTIVE', '对失败、超时或取消的异步任务提交手动重试', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081409000004, NULL, 'async-task:job:cancel', '取消异步任务', 'API', 'async-task:job', 'cancel', 'ACTIVE', '取消待执行、运行中或等待中的异步任务', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026081910300001, NULL, 'data-exchange:query:platform', '创建平台授权查询', 'API', 'data-exchange:query', 'platform', 'ACTIVE', '允许创建、预览和解析不绑定当前租户参数的平台授权 Query；仍受 Data Source resourcePolicy 白名单约束', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500001, NULL, 'data-exchange:data-source:approve', '数据源审批发布', 'API', 'data-exchange:data-source', 'approve', 'ACTIVE', '审批、发布或驳回 Data Source 版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500002, NULL, 'data-exchange:data-source:archive', '数据源归档', 'API', 'data-exchange:data-source', 'archive', 'ACTIVE', '归档 Data Source', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500003, NULL, 'data-exchange:data-source:create', '数据源创建', 'API', 'data-exchange:data-source', 'create', 'ACTIVE', '创建 Data Source 和新版本草稿', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500004, NULL, 'data-exchange:data-source:disable', '数据源停用', 'API', 'data-exchange:data-source', 'disable', 'ACTIVE', '停用 Data Source', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500005, NULL, 'data-exchange:data-source:grant', '数据源授权租户', 'API', 'data-exchange:data-source', 'grant', 'ACTIVE', '将平台 Data Source 授权给当前租户', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500006, NULL, 'data-exchange:data-source:read', '数据源查看', 'API', 'data-exchange:data-source', 'read', 'ACTIVE', '查看数据接入 Data Source 列表、详情和版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500007, NULL, 'data-exchange:data-source:submit', '数据源提交审核', 'API', 'data-exchange:data-source', 'submit', 'ACTIVE', '提交 Data Source 版本审核', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500008, NULL, 'data-exchange:data-source:test', '数据源连接测试', 'API', 'data-exchange:data-source', 'test', 'ACTIVE', '测试 Data Source 版本连接', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500009, NULL, 'data-exchange:data-source:update', '数据源更新', 'API', 'data-exchange:data-source', 'update', 'ACTIVE', '维护 Data Source 版本配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500010, NULL, 'data-exchange:job:cancel', '数据任务取消', 'API', 'data-exchange:job', 'cancel', 'ACTIVE', '取消数据交换任务', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500011, NULL, 'data-exchange:job:confirm', '数据任务确认', 'API', 'data-exchange:job', 'confirm', 'ACTIVE', '确认数据交换任务结果', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500012, NULL, 'data-exchange:job:download', '数据任务文件下载', 'API', 'data-exchange:job', 'download', 'ACTIVE', '下载数据交换任务文件', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500013, NULL, 'data-exchange:job:export', '数据任务导出', 'API', 'data-exchange:job', 'export', 'ACTIVE', '创建数据导出任务', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500014, NULL, 'data-exchange:job:import', '数据任务导入', 'API', 'data-exchange:job', 'import', 'ACTIVE', '创建数据导入任务', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500015, NULL, 'data-exchange:job:read', '数据任务查看', 'API', 'data-exchange:job', 'read', 'ACTIVE', '查看数据交换任务列表、详情和结果', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500016, NULL, 'data-exchange:job:retry', '数据任务重试', 'API', 'data-exchange:job', 'retry', 'ACTIVE', '重试数据交换任务', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500017, NULL, 'data-exchange:query:approve', '数据查询审批发布', 'API', 'data-exchange:query', 'approve', 'ACTIVE', '审批、发布或驳回 Query 版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500018, NULL, 'data-exchange:query:archive', '数据查询归档', 'API', 'data-exchange:query', 'archive', 'ACTIVE', '归档 Query', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500019, NULL, 'data-exchange:query:create', '数据查询创建', 'API', 'data-exchange:query', 'create', 'ACTIVE', '创建 Query 和新版本草稿', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500020, NULL, 'data-exchange:query:disable', '数据查询停用', 'API', 'data-exchange:query', 'disable', 'ACTIVE', '停用 Query', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500022, NULL, 'data-exchange:query:preview', '数据查询预览', 'API', 'data-exchange:query', 'preview', 'ACTIVE', '预览、解析或推断 Query 输出结构', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500023, NULL, 'data-exchange:query:read', '数据查询查看', 'API', 'data-exchange:query', 'read', 'ACTIVE', '查看数据接入 Query 列表、详情和版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500024, NULL, 'data-exchange:query:submit', '数据查询提交审核', 'API', 'data-exchange:query', 'submit', 'ACTIVE', '提交 Query 版本审核', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500025, NULL, 'data-exchange:query:update', '数据查询更新', 'API', 'data-exchange:query', 'update', 'ACTIVE', '维护 Query 版本配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500026, NULL, 'data-exchange:template:approve', '数据模板审批发布', 'API', 'data-exchange:template', 'approve', 'ACTIVE', '审批、发布或驳回数据交换模板版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500027, NULL, 'data-exchange:template:archive', '数据模板归档', 'API', 'data-exchange:template', 'archive', 'ACTIVE', '归档数据交换模板', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500028, NULL, 'data-exchange:template:create', '数据模板创建', 'API', 'data-exchange:template', 'create', 'ACTIVE', '创建数据交换模板和新版本草稿', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500029, NULL, 'data-exchange:template:disable', '数据模板停用', 'API', 'data-exchange:template', 'disable', 'ACTIVE', '停用数据交换模板', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500030, NULL, 'data-exchange:template:download', '数据模板下载', 'API', 'data-exchange:template', 'download', 'ACTIVE', '下载数据交换模板文件', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500031, NULL, 'data-exchange:template:read', '数据模板查看', 'API', 'data-exchange:template', 'read', 'ACTIVE', '查看数据交换模板列表、详情和版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092620333201, NULL, 'cache:policy:read', '查看缓存策略', 'API', 'cache:policy', 'read', 'ACTIVE', '动态缓存平台能力', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500032, NULL, 'data-exchange:template:submit', '数据模板提交审核', 'API', 'data-exchange:template', 'submit', 'ACTIVE', '提交数据交换模板版本审核', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082110500033, NULL, 'data-exchange:template:update', '数据模板更新', 'API', 'data-exchange:template', 'update', 'ACTIVE', '维护数据交换模板版本配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082117101801, NULL, 'report:definition:read', 'Report definition read', 'API', 'report:definition', 'read', 'ACTIVE', 'Read reporting definitions and versions', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082117101802, NULL, 'report:definition:write', 'Report definition write', 'API', 'report:definition', 'write', 'ACTIVE', 'Create and update reporting definition drafts', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082117101803, NULL, 'report:definition:publish', 'Report definition publish', 'API', 'report:definition', 'publish', 'ACTIVE', 'Validate, publish and archive reporting definitions', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082117101804, NULL, 'report:execution:run', 'Report execution run', 'API', 'report:execution', 'run', 'ACTIVE', 'Submit report executions', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082117101805, NULL, 'report:execution:read', 'Report execution read', 'API', 'report:execution', 'read', 'ACTIVE', 'Read report execution status and diagnostics', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082117101806, NULL, 'report:execution:cancel', 'Report execution cancel', 'API', 'report:execution', 'cancel', 'ACTIVE', 'Cancel report executions', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082117101807, NULL, 'report:snapshot:view', 'Report snapshot view', 'API', 'report:snapshot', 'view', 'ACTIVE', 'View report snapshots', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082117101808, NULL, 'report:snapshot:export', 'Report snapshot export', 'API', 'report:snapshot', 'export', 'ACTIVE', 'Export report snapshots', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082117101809, NULL, 'report:snapshot:share', 'Report snapshot share', 'API', 'report:snapshot', 'share', 'ACTIVE', 'Share report snapshots', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082123050001, NULL, 'iam:role:delete', '删除角色', 'API', 'iam:role', 'delete', 'ACTIVE', '删除没有关联用户的角色', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082123450001, NULL, 'iam:tenant:*', '租户全部权限', 'MENU', 'iam:tenant', '*', 'ACTIVE', '租户资源全部权限，覆盖后续新增按钮', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082123450002, NULL, 'iam:tenant:read', '查看租户', 'API', 'iam:tenant', 'read', 'ACTIVE', '查看租户列表和详情', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082123450003, NULL, 'iam:tenant:create', '新建租户', 'API', 'iam:tenant', 'create', 'ACTIVE', '新建租户', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082123450004, NULL, 'iam:tenant:update', '编辑租户', 'API', 'iam:tenant', 'update', 'ACTIVE', '编辑租户', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082123450005, NULL, 'iam:tenant:delete', '删除租户', 'API', 'iam:tenant', 'delete', 'ACTIVE', '删除租户', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082209300001, NULL, 'iam:tenant:bind-user', '绑定租户用户', 'API', 'iam:tenant', 'bind-user', 'ACTIVE', '把已有后台用户绑定或解绑到租户', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082311000001, NULL, 'report:renderer:read', 'Report renderer read', 'API', 'report:renderer', 'read', 'ACTIVE', 'Read reporting renderer catalog', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082311000002, NULL, 'report:schedule:write', 'Report schedule write', 'API', 'report:schedule', 'write', 'ACTIVE', 'Create and update reporting schedules', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082322210201, NULL, 'report:operation:read', 'Report operation read', 'API', 'report:operation', 'read', 'ACTIVE', 'Read reporting operations metrics, quotas, trends and cache status', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082322210202, NULL, 'report:operation:write', 'Report operation write', 'API', 'report:operation', 'write', 'ACTIVE', 'Invalidate reporting compiled-plan cache', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082323180401, NULL, 'file-parsing:request:read', '文件解析请求查看', 'API', 'file-parsing:request', 'read', 'ACTIVE', '查看文件解析请求列表和普通详情', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082323180402, NULL, 'file-parsing:request:read-sensitive', '文件解析候选敏感读取', 'API', 'file-parsing:request', 'read-sensitive', 'ACTIVE', '读取文件解析敏感候选结果', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082323180403, NULL, 'file-parsing:request:review', '文件解析候选审核', 'API', 'file-parsing:request', 'review', 'ACTIVE', '接受或拒绝文件解析候选结果', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082323180404, NULL, 'file-parsing:request:retry', '文件解析请求重试', 'API', 'file-parsing:request', 'retry', 'ACTIVE', '重试可恢复失败的文件解析请求', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082323180405, NULL, 'file-parsing:request:cancel', '文件解析请求取消', 'API', 'file-parsing:request', 'cancel', 'ACTIVE', '取消尚未完成的文件解析请求', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082420500001, NULL, 'file-parsing:profile:read', '文件解析配置查看', 'API', 'file-parsing:profile', 'read', 'ACTIVE', '查看文件解析 Profile、版本和草稿配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082420500002, NULL, 'file-parsing:profile:write', '文件解析配置编辑', 'API', 'file-parsing:profile', 'write', 'ACTIVE', '创建文件解析 Profile 草稿并保存草稿配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082420500003, NULL, 'file-parsing:profile:publish', '文件解析配置发布', 'API', 'file-parsing:profile', 'publish', 'ACTIVE', '校验并发布文件解析 Profile 草稿版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082420500004, NULL, 'file-parsing:profile:disable', '文件解析配置启停', 'API', 'file-parsing:profile', 'disable', 'ACTIVE', '启用或禁用文件解析 Profile', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082517422601, NULL, 'ai:invocation:read', '查看 AI 调用记录', 'API', 'ai:invocation', 'read', 'ACTIVE', '查看 AI 调用列表和非敏感调用详情', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082517422602, NULL, 'ai:invocation:read-sensitive', '查看 AI 敏感调用结果', 'API', 'ai:invocation', 'read-sensitive', 'ACTIVE', '查看仍在保留期内的 AI 敏感调用结果，并记录访问审计', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082517422603, NULL, 'ai:use-case:invoke-sensitive', '调用 AI 敏感用例', 'API', 'ai:use-case', 'invoke-sensitive', 'ACTIVE', '允许 AI 用例渲染和发送受限输入变量', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082522350001, NULL, 'workflow:run:read', '通用工作流运行查看', 'API', 'workflow:run', 'read', 'ACTIVE', '查看通用工作流运行、节点和事件', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082522350002, NULL, 'workflow:run:start', '通用工作流运行启动', 'API', 'workflow:run', 'start', 'ACTIVE', '启动通用工作流运行', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082522350003, NULL, 'workflow:run:signal', '通用工作流信号接收', 'API', 'workflow:run', 'signal', 'ACTIVE', '向通用工作流运行提交信号', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082522350004, NULL, 'workflow:run:cancel', '通用工作流运行取消', 'API', 'workflow:run', 'cancel', 'ACTIVE', '取消通用工作流运行', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082611101301, NULL, 'workflow:run:form-read', '通用工作流运行表单读取', 'API', 'workflow:run', 'form-read', 'ACTIVE', '读取 Graph 工作流运行节点表单页面契约和草稿', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082611101302, NULL, 'workflow:run:form-save-draft', '通用工作流运行表单草稿保存', 'API', 'workflow:run', 'form-save-draft', 'ACTIVE', '保存 Graph 工作流运行节点表单草稿', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082611101303, NULL, 'workflow:run:form-submit', '通用工作流运行表单提交', 'API', 'workflow:run', 'form-submit', 'ACTIVE', '提交 Graph 工作流运行节点表单并推进流转', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082613150001, NULL, 'sandbox:instance:operate', '操作沙盒实例', 'API', 'sandbox:instance', 'operate', 'ACTIVE', '终止沙盒实例等运行时操作', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082613150002, NULL, 'sandbox:instance:read', '查看沙盒实例', 'API', 'sandbox:instance', 'read', 'ACTIVE', '查看沙盒实例、进程和事件', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082613150003, NULL, 'sandbox:operation:reconcile', '对账沙盒操作', 'API', 'sandbox:operation', 'reconcile', 'ACTIVE', '触发沙盒操作状态对账', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082613213701, NULL, 'workflow:run:attempt-result', '通用工作流执行结果回写', 'API', 'workflow:run', 'attempt-result', 'ACTIVE', '回写通用工作流节点执行 attempt 结果并推进流转', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082614172401, NULL, 'workflow:run:runtime-read', '通用工作流运行态查看', 'API', 'workflow:run', 'runtime-read', 'ACTIVE', '查看通用工作流 Graph 运行态快照、attempt、token、signal subscription 和事件', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082614172402, NULL, 'workflow:run:dispatch', '通用工作流手动重新调度', 'API', 'workflow:run', 'dispatch', 'ACTIVE', '重新提交通用工作流 Graph ready 执行调度任务，不直接修改运行事实', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082618261401, NULL, 'workflow:run:approval-decide', '通用工作流审批决策', 'API', 'workflow:run', 'approval-decide', 'ACTIVE', '提交通用工作流 APPROVAL 节点决策，按已发布出口继续流转', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082712300001, NULL, 'agent:tool-todo:read-open', 'AI Agent 查看打开待办', 'API', 'agent:tool-todo', 'read-open', 'ACTIVE', '允许 AI Agent 以当前可信上下文读取可见的打开待办列表', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180201, NULL, 'agent:approval:decide', '处理 Agent 审批', 'API', 'agent:approval', 'decide', 'ACTIVE', '审批或拒绝 Agent 工具执行请求', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180202, NULL, 'agent:approval:read', '查看 Agent 审批', 'API', 'agent:approval', 'read', 'ACTIVE', '查询 Agent 审批列表和详情', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180203, NULL, 'agent:capability:read', '查看 Agent 能力目录', 'API', 'agent:capability', 'read', 'ACTIVE', '查看可用 Agent Capability 和模型档案目录', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180204, NULL, 'agent:definition:manage', '管理 Agent 定义', 'API', 'agent:definition', 'manage', 'ACTIVE', '创建 Agent Definition、Release 和 Alias 元数据', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180205, NULL, 'agent:definition:publish', '发布 Agent Release', 'API', 'agent:definition', 'publish', 'ACTIVE', '发布不可变 Agent Release', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180206, NULL, 'agent:definition:read', '查看 Agent 定义', 'API', 'agent:definition', 'read', 'ACTIVE', '查看 Agent Definition、Release 和 Alias 元数据', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180207, NULL, 'agent:mcp:discover', '记录 Agent MCP 发现结果', 'API', 'agent:mcp', 'discover', 'ACTIVE', '记录 Agent MCP 工具、资源和 Prompt 发现快照', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180208, NULL, 'agent:mcp:manage', '管理 Agent MCP 连接', 'API', 'agent:mcp', 'manage', 'ACTIVE', '创建和维护 Agent MCP Connection 配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180209, NULL, 'agent:mcp:read', '查看 Agent MCP 连接', 'API', 'agent:mcp', 'read', 'ACTIVE', '查看 Agent MCP Connection 元数据和发现快照', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180210, NULL, 'agent:policy:manage', '管理 Agent 策略', 'API', 'agent:policy', 'manage', 'ACTIVE', '收紧或恢复 Agent Kill Switch 和预算策略', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180211, NULL, 'agent:policy:read', '查看 Agent 策略', 'API', 'agent:policy', 'read', 'ACTIVE', '查询 Agent Kill Switch 和预算策略', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180212, NULL, 'agent:run:cancel', '取消 Agent Run', 'API', 'agent:run', 'cancel', 'ACTIVE', '取消当前用户可见的 Agent Run', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180213, NULL, 'agent:run:read', '查看 Agent Run', 'API', 'agent:run', 'read', 'ACTIVE', '查询 Agent Thread、Message、Run、Event 和 Usage', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180214, NULL, 'agent:skill:manage', '管理 Agent Skill', 'API', 'agent:skill', 'manage', 'ACTIVE', '创建和维护 Agent Skill Definition 与 Release 草稿', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180215, NULL, 'agent:skill:publish', '发布 Agent Skill', 'API', 'agent:skill', 'publish', 'ACTIVE', '发布或停用不可变 Agent Skill Release', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180216, NULL, 'agent:skill:read', '查看 Agent Skill', 'API', 'agent:skill', 'read', 'ACTIVE', '查看 Agent Skill Definition 和 Release 元数据', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180217, NULL, 'agent:thread:run', '运行 Agent 会话', 'API', 'agent:thread', 'run', 'ACTIVE', '创建 Agent Thread、追加用户输入并创建 Run', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718180218, NULL, 'agent:usage:read', '查看 Agent 用量', 'API', 'agent:usage', 'read', 'ACTIVE', '查询 Agent 模型、工具、沙箱等预算用量聚合', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082718581201, NULL, 'agent:tool-todo:create-follow-up', 'AI Agent 创建跟进待办', 'API', 'agent:tool-todo', 'create-follow-up', 'ACTIVE', '允许 AI Agent 在人工审批后以当前可信后台用户上下文创建跟进待办', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082719050101, NULL, 'iam:tenant-initialization:*', '租户应用初始化菜单入口', 'MENU', 'iam:tenant-initialization', '*', 'ACTIVE', '进入租户应用初始化配置菜单', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082719050102, NULL, 'iam:tenant-initialization:read', '查看租户应用初始化配置', 'API', 'iam:tenant-initialization', 'read', 'ACTIVE', '查看租户应用初始化模板、模板版本和可选资源', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082719050103, NULL, 'iam:tenant-initialization:write', '维护租户应用初始化配置', 'API', 'iam:tenant-initialization', 'write', 'ACTIVE', '创建模板、发布版本、切换当前版本和删除未使用历史版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026082719050104, NULL, 'iam:tenant-initialization:run', '执行租户应用初始化', 'API', 'iam:tenant-initialization', 'run', 'ACTIVE', '手动提交指定租户与应用的初始化任务', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026083123050001, NULL, 'ai:use-case:disable', '启停 AI 用例租户覆盖', 'API', 'ai:use-case', 'disable', 'ACTIVE', '启用或停用当前租户的 AI 用例覆盖', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026083123050002, NULL, 'ai:use-case:publish', '激活 AI 提示词版本', 'API', 'ai:use-case', 'publish', 'ACTIVE', '将当前租户提示词草稿激活为运行版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026083123050003, NULL, 'ai:use-case:read', '查看 AI 用例与提示词', 'API', 'ai:use-case', 'read', 'ACTIVE', '查看当前 App 可见的 AI 用例、提示词版本和模型档案目录', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026083123050004, NULL, 'ai:use-case:write', '维护 AI 用例租户覆盖', 'API', 'ai:use-case', 'write', 'ACTIVE', '创建租户覆盖、保存提示词草稿并移除租户覆盖', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026090118453601, NULL, 'iam:api-key:self-read', '查看自己的 API Key', 'API', 'iam:api-key', 'self-read', 'ACTIVE', '查看当前后台用户创建的 API Key', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026090118453602, NULL, 'iam:api-key:self-create', '创建自己的 API Key', 'API', 'iam:api-key', 'self-create', 'ACTIVE', '为当前后台用户创建 API Key', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026090118453603, NULL, 'iam:api-key:self-update', '更新自己的 API Key', 'API', 'iam:api-key', 'self-update', 'ACTIVE', '更新当前后台用户的 API Key 配置、权限与启停状态', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026090118453604, NULL, 'iam:api-key:self-reset', '重置自己的 API Key', 'API', 'iam:api-key', 'self-reset', 'ACTIVE', '重置当前后台用户的 API Key 并使旧 Key 立即失效', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026090118453605, NULL, 'iam:api-key:self-revoke', '撤销自己的 API Key', 'API', 'iam:api-key', 'self-revoke', 'ACTIVE', '永久撤销当前后台用户的 API Key', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026090215450001, NULL, 'file-parsing:request:debug', '文件解析调试', 'API', 'file-parsing:request', 'debug', 'ACTIVE', '初始化文件解析内置示例 Profile，并按 Profile 发起通用多文件调试解析请求', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026090414550001, NULL, 'sandbox:config:manage', '维护沙箱配置', 'API', 'sandbox:config', 'manage', 'ACTIVE', '发布沙箱模板和 Provider Route 配置，维护资源 Profile 配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026090414550002, NULL, 'sandbox:config:read', '查看沙箱配置', 'API', 'sandbox:config', 'read', 'ACTIVE', '查看沙箱模板、资源 Profile 和 Provider Route 配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026090811000001, NULL, 'agent:mcp:publish', '发布 Agent MCP 工具', 'API', 'agent:mcp', 'publish', 'ACTIVE', '从可信发现快照发布具备显式治理约束的 MCP Capability', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026090907200001, NULL, 'im:feedback:read', 'Read own IM feedback', 'API', 'im:feedback', 'read', 'ACTIVE', 'Requires current im ALL plus current message/member/handler authorization; API Keys forbidden', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026090907200002, NULL, 'im:feedback:write', 'Submit IM feedback', 'API', 'im:feedback', 'write', 'ACTIVE', 'Requires current im ALL plus current message/member/handler authorization; API Keys forbidden', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026090907200003, NULL, 'im:diagnostic:read', 'Read visible IM diagnostics', 'API', 'im:diagnostic', 'read', 'ACTIVE', 'Requires current im ALL plus current message/member/handler authorization; API Keys forbidden', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026091712000001, NULL, 'agent:run:replay', '重放 Agent Run', 'API', 'agent:run', 'replay', 'ACTIVE', '基于不可变 Release 和受控用户输入创建新的调试 Run', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026091716450001, NULL, 'agent:definition:preview', '预览 Agent 草稿', 'API', 'agent:definition', 'preview', 'ACTIVE', '使用不可变候选版本运行只读 Agent 预览', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026091812100001, NULL, 'file-parsing:request:delete-candidate-item', '文件解析候选项删除', 'API', 'file-parsing:request', 'delete-candidate-item', 'ACTIVE', '删除或批量删除文件解析候选明细项', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092014030001, NULL, 'ledger:query:run', '执行台账查询', 'API', 'ledger:query', 'run', 'ACTIVE', '按当前数据源权限生成本人有界台账快照', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092014030002, NULL, 'ledger:query:read', '查看及钻取台账', 'API', 'ledger:query', 'read', 'ACTIVE', '当前 App 租户本人快照并重新校验来源授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092014030003, NULL, 'ledger:lineage:read', '查看台账来源', 'API', 'ledger:lineage', 'read', 'ACTIVE', '逐节点校验当前权限且仅查询服务端固定的对象版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313501, NULL, 'metadata-release:bundle:read', '查看元数据发布包', 'API', 'metadata-release:bundle', 'read', 'ACTIVE', '查看当前应用的发布包', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313502, NULL, 'metadata-release:bundle:write', '创建元数据发布包', 'API', 'metadata-release:bundle', 'write', 'ACTIVE', '从当前应用已发布版本创建不可变发布包', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313503, NULL, 'metadata-release:bundle:push', '推送元数据发布包', 'API', 'metadata-release:bundle', 'push', 'ACTIVE', '向已登记目标环境推送发布包', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313504, NULL, 'metadata-release:target:read', '查看元数据发布目标', 'API', 'metadata-release:target', 'read', 'ACTIVE', '查看当前应用的目标环境登记', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313505, NULL, 'metadata-release:target:write', '维护元数据发布目标', 'API', 'metadata-release:target', 'write', 'ACTIVE', '维护目标环境和来源服务账号绑定', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313506, NULL, 'metadata-release:installation:read', '查看元数据安装', 'API', 'metadata-release:installation', 'read', 'ACTIVE', '查看目标环境安装状态和预检结果', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313507, NULL, 'metadata-release:installation:install', '执行元数据安装', 'API', 'metadata-release:installation', 'install', 'ACTIVE', '预检并安装当前应用的元数据发布包', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313508, NULL, 'metadata-release:binding:read', '查看元数据环境绑定', 'API', 'metadata-release:binding', 'read', 'ACTIVE', '查看目标环境依赖绑定', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313509, NULL, 'metadata-release:binding:write', '维护元数据环境绑定', 'API', 'metadata-release:binding', 'write', 'ACTIVE', '配置目标环境依赖并创建安装变体', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313510, NULL, 'metadata:version-route:read', '查看元数据版本路由', 'API', 'metadata:version-route', 'read', 'ACTIVE', '管理显式作用域的元数据版本路由', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313511, NULL, 'metadata:version-route:write', '维护元数据版本路由', 'API', 'metadata:version-route', 'write', 'ACTIVE', '管理显式作用域的元数据版本路由', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313512, NULL, 'metadata:version-route:activate', '启用元数据版本路由', 'API', 'metadata:version-route', 'activate', 'ACTIVE', '管理显式作用域的元数据版本路由', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313513, NULL, 'metadata:version-route:rollback', '回滚元数据版本路由', 'API', 'metadata:version-route', 'rollback', 'ACTIVE', '管理显式作用域的元数据版本路由', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313514, NULL, 'metadata-release:receiver:receive', '接收元数据发布包', 'API', 'metadata-release:receiver', 'receive', 'ACTIVE', '由已登记来源服务账号接收发布包', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, true, 'HIGH', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092211313515, NULL, 'metadata-release:receiver:read', '查询元数据接收回执', 'API', 'metadata-release:receiver', 'read', 'ACTIVE', '由已登记来源服务账号查询接收回执', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, true, 'LOW', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092219244901, NULL, 'metadata:version-route:pause', '暂停元数据版本路由', 'API', 'metadata:version-route', 'pause', 'ACTIVE', '管理显式作用域的元数据版本路由', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092620333202, NULL, 'cache:policy:write', '维护缓存策略', 'API', 'cache:policy', 'write', 'ACTIVE', '动态缓存平台能力', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092620333203, NULL, 'cache:policy:restore', '恢复缓存策略版本', 'API', 'cache:policy', 'restore', 'ACTIVE', '动态缓存平台能力', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092620333204, NULL, 'cache:runtime:read', '查看缓存节点状态', 'API', 'cache:runtime', 'read', 'ACTIVE', '动态缓存平台能力', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092816043801, NULL, 'metadata-release:application:read', '查看正式应用记录', 'API', 'metadata-release:application', 'read', 'ACTIVE', '查看正式应用记录', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092816043802, NULL, 'metadata-release:application:apply', '将已安装元数据正式应用为本地版本', 'API', 'metadata-release:application', 'apply', 'ACTIVE', '将已安装元数据正式应用为本地版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026092816043803, NULL, 'metadata-release:application:revert', '撤回正式应用并恢复原本地版本', 'API', 'metadata-release:application', 'revert', 'ACTIVE', '撤回正式应用并恢复原本地版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010013000001, NULL, 'verification:grant:create', '创建验证授权', 'API', 'verification:grant', 'create', 'ACTIVE', '按已注册验证策略创建授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000001, NULL, 'async-task:job:create', '创建异步任务', 'API', 'async-task:job', 'create', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000002, NULL, 'async-task:job:update-progress', '回写异步任务进度', 'API', 'async-task:job', 'update-progress', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000003, NULL, 'async-task:job:update-result', '回写异步任务结果', 'API', 'async-task:job', 'update-result', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000004, NULL, 'async-task:job:update-step-result', '回写异步任务步骤结果', 'API', 'async-task:job', 'update-step-result', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000005, NULL, 'external-automation:collection:create', '提交外部自动化采集', 'API', 'external-automation:collection', 'create', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000006, NULL, 'im:action:decide', '处理IM动作审批', 'API', 'im:action', 'decide', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000007, NULL, 'im:action:read', '读取IM动作审批', 'API', 'im:action', 'read', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000008, NULL, 'im:binding:manage', '管理IM外部绑定', 'API', 'im:binding', 'manage', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000009, NULL, 'im:channel:manage', '管理IM渠道', 'API', 'im:channel', 'manage', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000010, NULL, 'im:conversation:handle', '处理IM会话', 'API', 'im:conversation', 'handle', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000011, NULL, 'im:conversation:read', '读取IM会话', 'API', 'im:conversation', 'read', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000012, NULL, 'im:delivery:manage', '管理IM交付', 'API', 'im:delivery', 'manage', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000013, NULL, 'im:member:manage', '管理IM成员', 'API', 'im:member', 'manage', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000014, NULL, 'im:message:cancel', '取消IM消息执行', 'API', 'im:message', 'cancel', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000015, NULL, 'im:message:send', '发送IM消息', 'API', 'im:message', 'send', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000020, NULL, 'workflow:form:read', '读取工作流表单', 'API', 'workflow:form', 'read', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000021, NULL, 'workflow:form:save-draft', '保存工作流表单草稿', 'API', 'workflow:form', 'save-draft', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000022, NULL, 'workflow:form:submit', '提交工作流表单', 'API', 'workflow:form', 'submit', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000023, NULL, 'workflow:template:edit', '编辑工作流模板', 'API', 'workflow:template', 'edit', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (202610010900000024, NULL, 'workflow:template:publish', '发布工作流模板', 'API', 'workflow:template', 'publish', 'ACTIVE', 'Requires explicit grant and current trusted App, tenant and resource authorization', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026100214592801, NULL, 'todo:item:read', '待办读取与已读', 'API', 'todo:item', 'read', 'ACTIVE', '分页读取当前用户可见待办、查看详情并标记已读', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026100214592802, NULL, 'todo:item:done', '待办完成', 'API', 'todo:item', 'done', 'ACTIVE', '完成当前用户被分派的待办', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026100214592803, NULL, 'todo:item:cancel', '待办取消', 'API', 'todo:item', 'cancel', 'ACTIVE', '取消当前用户被分派的待办', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026100218093801, NULL, 'agent:capability:manage', '管理 Agent 能力版本', 'API', 'agent:capability', 'manage', 'ACTIVE', '为已注册可信本地处理器暂存能力版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026100218093802, NULL, 'agent:capability:publish', '发布 Agent 能力版本', 'API', 'agent:capability', 'publish', 'ACTIVE', '发布暂存能力版本或退役已发布版本', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026100311345801, NULL, 'metadata-release:receiver:attachment', '接收元数据发布附件', 'API', 'metadata-release:receiver', 'attachment', 'ACTIVE', '经明确接收能力、冻结描述和原生文件授权接收有界附件', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, true, 'HIGH', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050501, NULL, 'agent:approval:*', 'Agent 审批全部权限', 'MENU', 'agent:approval', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050502, NULL, 'agent:capability:*', 'Agent 能力目录全部权限', 'MENU', 'agent:capability', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050503, NULL, 'agent:definition:*', 'Agent 定义全部权限', 'MENU', 'agent:definition', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050505, NULL, 'agent:mcp:*', 'Agent MCP 连接全部权限', 'MENU', 'agent:mcp', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050506, NULL, 'agent:policy:*', 'Agent 策略全部权限', 'MENU', 'agent:policy', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050507, NULL, 'agent:run:*', 'Agent Run全部权限', 'MENU', 'agent:run', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050508, NULL, 'agent:skill:*', 'Agent Skill全部权限', 'MENU', 'agent:skill', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050509, NULL, 'agent:thread:*', '运行 Agent 会话全部权限', 'MENU', 'agent:thread', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050510, NULL, 'agent:usage:*', 'Agent 用量全部权限', 'MENU', 'agent:usage', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050511, NULL, 'ai:invocation:*', 'AI 调用记录全部权限', 'MENU', 'ai:invocation', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050512, NULL, 'ai:use-case:*', 'AI 用例与提示词全部权限', 'MENU', 'ai:use-case', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050513, NULL, 'bi:chart:*', 'BI 图表全部权限', 'MENU', 'bi:chart', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050514, NULL, 'bi:dashboard:*', 'BI 看板 管理全部权限', 'MENU', 'bi:dashboard', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050515, NULL, 'bi:dataset:*', 'BI Dataset全部权限', 'MENU', 'bi:dataset', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050516, NULL, 'bi:semantic:*', 'BI 语义全部权限', 'MENU', 'bi:semantic', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050517, NULL, 'cache:policy:*', '缓存策略全部权限', 'MENU', 'cache:policy', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050518, NULL, 'contract:instance:*', '合同记录查询全部权限', 'MENU', 'contract:instance', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050519, NULL, 'contract:signing-identity:*', '合同签署身份查询全部权限', 'MENU', 'contract:signing-identity', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050520, NULL, 'data-exchange:data-source:*', '数据源全部权限', 'MENU', 'data-exchange:data-source', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050521, NULL, 'data-exchange:job:*', '数据任务全部权限', 'MENU', 'data-exchange:job', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050522, NULL, 'data-exchange:query:*', '数据查询全部权限', 'MENU', 'data-exchange:query', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050523, NULL, 'data-exchange:template:*', '数据模板全部权限', 'MENU', 'data-exchange:template', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050524, NULL, 'file-parsing:profile:*', '文件解析配置全部权限', 'MENU', 'file-parsing:profile', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050525, NULL, 'file-parsing:request:*', '文件解析请求全部权限', 'MENU', 'file-parsing:request', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050526, NULL, 'iam:api-key:*', 'API Key全部权限', 'MENU', 'iam:api-key', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050527, NULL, 'im:binding:*', '管理IM外部绑定全部权限', 'MENU', 'im:binding', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050528, NULL, 'im:channel:*', '管理IM渠道全部权限', 'MENU', 'im:channel', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050529, NULL, 'im:conversation:*', 'IM会话全部权限', 'MENU', 'im:conversation', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050530, NULL, 'im:diagnostic:*', 'Read visible IM diagnostics全部权限', 'MENU', 'im:diagnostic', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050533, NULL, 'maintenance:data-retention:*', '数据留存策略全部权限', 'MENU', 'maintenance:data-retention', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050534, NULL, 'managed-function:route:*', '受控函数路由全部权限', 'MENU', 'managed-function:route', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050535, NULL, 'metadata-release:bundle:*', '元数据发布包全部权限', 'MENU', 'metadata-release:bundle', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050536, NULL, 'metadata-release:installation:*', '元数据安装全部权限', 'MENU', 'metadata-release:installation', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050537, NULL, 'metadata:version-route:*', '元数据版本路由全部权限', 'MENU', 'metadata:version-route', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050538, NULL, 'report:definition:*', 'Report definition read全部权限', 'MENU', 'report:definition', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050539, NULL, 'sandbox:config:*', '沙箱配置全部权限', 'MENU', 'sandbox:config', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050540, NULL, 'sandbox:instance:*', '沙盒实例全部权限', 'MENU', 'sandbox:instance', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050541, NULL, 'scheduled-task:definition:*', '定时任务定义全部权限', 'MENU', 'scheduled-task:definition', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050543, NULL, 'scheduled-task:trigger:*', '定时任务执行记录全部权限', 'MENU', 'scheduled-task:trigger', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050544, NULL, 'todo:item:*', '待办读取与已读全部权限', 'MENU', 'todo:item', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050545, NULL, 'workflow:run:*', '通用工作流运行态全部权限', 'MENU', 'workflow:run', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050546, NULL, 'workflow:template:*', '编辑工作流模板全部权限', 'MENU', 'workflow:template', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050547, NULL, 'iam:permission:read', '查看权限目录', 'API', 'iam:permission', 'read', 'ACTIVE', '读取当前 App 与租户可用的权限目录，角色及 API Key 配置精确关联此读点', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101417073601, NULL, 'iam:identity-sync:read', '查看用户目录同步', 'API', 'iam:identity-sync', 'read', 'ACTIVE', '内部目录控制面动作', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101417073602, NULL, 'iam:identity-sync:run', '执行用户目录同步', 'API', 'iam:identity-sync', 'run', 'ACTIVE', '内部目录控制面动作', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101417073603, NULL, 'iam:identity-sync:bind', '绑定用户目录同步', 'API', 'iam:identity-sync', 'bind', 'ACTIVE', '内部目录控制面动作', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101417073604, NULL, 'iam:identity-sync:unbind', '解绑用户目录同步', 'API', 'iam:identity-sync', 'unbind', 'ACTIVE', '内部目录控制面动作', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101417073605, NULL, 'iam:identity-sync:*', '用户目录同步全部操作', 'MENU', 'iam:identity-sync', '*', 'ACTIVE', '当前 App 用户目录同步入口', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101516250701, NULL, 'ai:model:read', '查看 AI 模型目录', 'API', 'ai:model', 'read', 'ACTIVE', '查看当前 App 模型与修订', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101516250702, NULL, 'ai:model:write', '维护 AI 模型目录', 'API', 'ai:model', 'write', 'ACTIVE', '新增修改启用当前 App 模型', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101516250703, NULL, 'ai:model:disable', '停用 AI 模型', 'API', 'ai:model', 'disable', 'ACTIVE', '停用当前 App 模型', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101516250704, NULL, 'ai:model:*', 'AI 模型全部权限', 'MENU', 'ai:model', '*', 'ACTIVE', 'AI 模型资源全部权限，覆盖当前与后续动作', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2107302658439999489, NULL, 'agent:policy:relax', '放宽 Agent 策略', 'API', 'agent:policy', 'relax', 'ACTIVE', '允许放宽或撤回 Agent 执行限制；发布时重新校验当前授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026102400094001, NULL, 'file-parsing:request:submit', '文件解析请求提交', 'API', 'file-parsing:request', 'submit', 'ACTIVE', '从受控 URL 来源发起文件解析请求', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026102808130001, NULL, 'file-parsing:debug-case:manage', 'Golden用例维护', 'API', 'file-parsing:debug-case', 'manage', 'ACTIVE', '创建与维护Golden用例和不可变修订', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026102808130002, NULL, 'file-parsing:debug-run:execute', '调试运行执行', 'API', 'file-parsing:debug-run', 'execute', 'ACTIVE', '提交取消或按精确快照新建调试运行', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026102808130003, NULL, 'file-parsing:debug-result:read', '调试结果查看', 'API', 'file-parsing:debug-result', 'read', 'ACTIVE', '在当前来源和目标授权下读取Golden与调试结果', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072201108, NULL, 'http-client:profile:read', '查看HTTP 端点配置', 'API', 'http-client:profile', 'read', 'ACTIVE', '查看受控 HTTP endpoint profile 脱敏配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072201109, NULL, 'http-client:profile:write', '维护HTTP 端点配置', 'API', 'http-client:profile', 'write', 'ACTIVE', '维护受控 HTTP endpoint profile allowlist 和密钥引用', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026072201110, NULL, 'http-client:profile:private-network', '允许定时 HTTP 回调访问私网', 'API', 'http-client:profile', 'private-network', 'ACTIVE', '高风险能力：允许受控 HTTP endpoint profile 访问私网或本机地址', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026101310050542, NULL, 'http-client:profile:*', 'HTTP 端点配置全部权限', 'MENU', 'http-client:profile', '*', 'ACTIVE', '覆盖该资源当前及未来动作；数据范围与资源归属仍独立校验', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110612200001, NULL, 'file-parsing:tool-debug:execute', '单工具调试执行', 'API', 'file-parsing:tool-debug', 'execute', 'ACTIVE', '为当前请求者创建会话上传输入并执行精确工具', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110612200002, NULL, 'file-parsing:tool-debug:read', '单工具调试读取', 'API', 'file-parsing:tool-debug', 'read', 'ACTIVE', '仅当前请求者读取独立运行状态输出与技术产物', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', 1, 'APP', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110618194701, NULL, 'credential:record:read', '凭据元数据读取', 'API', 'credential:record', 'read', 'ACTIVE', '凭据元数据读取；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110618194702, NULL, 'credential:record:write', '凭据配置维护', 'API', 'credential:record', 'write', 'ACTIVE', '凭据配置维护；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110618194703, NULL, 'credential:record:rotate', '凭据材料替换', 'API', 'credential:record', 'rotate', 'ACTIVE', '凭据材料替换；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110618194704, NULL, 'credential:record:disable', '凭据启用停用', 'API', 'credential:record', 'disable', 'ACTIVE', '凭据启用停用；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110618194705, NULL, 'credential:record:revoke', '凭据永久撤销', 'API', 'credential:record', 'revoke', 'ACTIVE', '凭据永久撤销；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110618194706, NULL, 'credential:binding:write', '凭据用途绑定', 'API', 'credential:binding', 'write', 'ACTIVE', '凭据用途绑定；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110618194707, NULL, 'credential:material:use', '受控凭据使用', 'API', 'credential:material', 'use', 'ACTIVE', '受控凭据使用；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110618194708, NULL, 'credential:oauth:authorize', 'OAuth连接授权与撤销', 'API', 'credential:oauth', 'authorize', 'ACTIVE', 'OAuth连接授权与撤销；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110618194709, NULL, 'credential:oauth:private-network', 'OAuth私网端点配置', 'API', 'credential:oauth', 'private-network', 'ACTIVE', 'OAuth私网端点配置；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324901, NULL, 'messaging:connection:read', '消息集群连接:read', 'API', 'messaging:connection', 'read', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324902, NULL, 'messaging:connection:write', '消息集群连接:write', 'API', 'messaging:connection', 'write', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324903, NULL, 'messaging:connection:activate', '消息集群连接:activate', 'API', 'messaging:connection', 'activate', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324904, NULL, 'messaging:connection:disable', '消息集群连接:disable', 'API', 'messaging:connection', 'disable', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324905, NULL, 'messaging:connection:archive', '消息集群连接:archive', 'API', 'messaging:connection', 'archive', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324906, NULL, 'messaging:connection:test', '消息集群连接:test', 'API', 'messaging:connection', 'test', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324907, NULL, 'messaging:connection:*', '消息集群连接:*', 'MENU', 'messaging:connection', '*', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324908, NULL, 'messaging:binding:read', '消息发送目标:read', 'API', 'messaging:binding', 'read', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324909, NULL, 'messaging:binding:write', '消息发送目标:write', 'API', 'messaging:binding', 'write', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324910, NULL, 'messaging:binding:activate', '消息发送目标:activate', 'API', 'messaging:binding', 'activate', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324911, NULL, 'messaging:binding:disable', '消息发送目标:disable', 'API', 'messaging:binding', 'disable', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324912, NULL, 'messaging:binding:archive', '消息发送目标:archive', 'API', 'messaging:binding', 'archive', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324913, NULL, 'messaging:binding:default', '消息发送目标:default', 'API', 'messaging:binding', 'default', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324914, NULL, 'messaging:binding:use', '消息发送目标:use', 'API', 'messaging:binding', 'use', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324915, NULL, 'messaging:binding:*', '消息发送目标:*', 'MENU', 'messaging:binding', '*', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324916, NULL, 'messaging:subscription:read', '消息消费订阅:read', 'API', 'messaging:subscription', 'read', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324917, NULL, 'messaging:subscription:write', '消息消费订阅:write', 'API', 'messaging:subscription', 'write', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324918, NULL, 'messaging:subscription:activate', '消息消费订阅:activate', 'API', 'messaging:subscription', 'activate', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324919, NULL, 'messaging:subscription:disable', '消息消费订阅:disable', 'API', 'messaging:subscription', 'disable', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324920, NULL, 'messaging:subscription:archive', '消息消费订阅:archive', 'API', 'messaging:subscription', 'archive', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324921, NULL, 'messaging:subscription:drain', '消息消费订阅:drain', 'API', 'messaging:subscription', 'drain', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110709324922, NULL, 'messaging:subscription:*', '消息消费订阅:*', 'MENU', 'messaging:subscription', '*', 'ACTIVE', '统一MQ平台能力；配置对象仍按可信App或显式GLOBAL授权', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110719260201, NULL, 'notification:message:reconcile', '核对 HTTP 通知投递', 'API', 'notification:message', 'reconcile', 'ACTIVE', '核对未知 HTTP 投递；不自动授予角色', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473701, NULL, 'credential:app-record:read', 'App 凭据元数据读取', 'API', 'credential:app-record', 'read', 'ACTIVE', 'App 凭据元数据读取；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473702, NULL, 'credential:app-record:write', 'App 凭据配置维护', 'API', 'credential:app-record', 'write', 'ACTIVE', 'App 凭据配置维护；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473703, NULL, 'credential:app-record:rotate', 'App 凭据材料替换', 'API', 'credential:app-record', 'rotate', 'ACTIVE', 'App 凭据材料替换；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473704, NULL, 'credential:app-record:disable', 'App 凭据启用停用', 'API', 'credential:app-record', 'disable', 'ACTIVE', 'App 凭据启用停用；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473705, NULL, 'credential:app-record:revoke', 'App 凭据永久撤销', 'API', 'credential:app-record', 'revoke', 'ACTIVE', 'App 凭据永久撤销；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473706, NULL, 'credential:app-binding:write', 'App 凭据用途绑定', 'API', 'credential:app-binding', 'write', 'ACTIVE', 'App 凭据用途绑定；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473707, NULL, 'credential:app-material:use', 'App 受控凭据使用', 'API', 'credential:app-material', 'use', 'ACTIVE', 'App 受控凭据使用；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473708, NULL, 'credential:platform-record:read', '平台凭据元数据读取', 'API', 'credential:platform-record', 'read', 'ACTIVE', '平台凭据元数据读取；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473709, NULL, 'credential:platform-record:write', '平台凭据配置维护', 'API', 'credential:platform-record', 'write', 'ACTIVE', '平台凭据配置维护；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473710, NULL, 'credential:platform-record:rotate', '平台凭据材料替换', 'API', 'credential:platform-record', 'rotate', 'ACTIVE', '平台凭据材料替换；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473711, NULL, 'credential:platform-record:disable', '平台凭据启用停用', 'API', 'credential:platform-record', 'disable', 'ACTIVE', '平台凭据启用停用；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473712, NULL, 'credential:platform-record:revoke', '平台凭据永久撤销', 'API', 'credential:platform-record', 'revoke', 'ACTIVE', '平台凭据永久撤销；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473713, NULL, 'credential:platform-binding:write', '平台凭据用途绑定', 'API', 'credential:platform-binding', 'write', 'ACTIVE', '平台凭据用途绑定；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110912473714, NULL, 'credential:platform-material:use', '平台受控凭据使用', 'API', 'credential:platform-material', 'use', 'ACTIVE', '平台受控凭据使用；仅可信后台会话', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110914400001, NULL, 'file-parsing:delivery-subscription:read', '文件解析完成订阅查看', 'API', 'file-parsing:delivery-subscription', 'read', 'ACTIVE', '文件解析完成订阅查看', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110914400002, NULL, 'file-parsing:delivery-subscription:write', '文件解析完成订阅维护', 'API', 'file-parsing:delivery-subscription', 'write', 'ACTIVE', '文件解析完成订阅维护', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110921190401, NULL, 'credential:http-provider:read', 'HTTP 服务商凭据引用读取', 'API', 'credential:http-provider', 'read', 'ACTIVE', '按归属查看服务商配置', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026110921190402, NULL, 'credential:http-provider:manage', 'HTTP 服务商凭据引用维护', 'API', 'credential:http-provider', 'manage', 'ACTIVE', '按归属维护服务商配置和凭据引用', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026111321321701, NULL, 'mcp:tool:add', 'MCP 加法工具调用', 'API', 'mcp:tool', 'add', 'ACTIVE', '调用不访问业务数据的 MCP 加法示例', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, true, 'LOW', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026111410150001, NULL, 'mcp:server:read', 'MCP Server 查看', 'API', 'mcp:server', 'read', 'ACTIVE', '读取 Server 和本地工具目录', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0),
+    (2026111410150002, NULL, 'mcp:server:manage', 'MCP Server 管理', 'API', 'mcp:server', 'manage', 'ACTIVE', '维护 Server 的工具组合和启用状态', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261117102501', 'SYSTEM', NULL, 'migration:V20261117102501', 0);
+
+INSERT INTO public.sys_role (id, tenant_id, role_code, role_name, user_type, status, description, created_at, updated_at) VALUES
+    (1, 1, 'SUPER_ADMIN', '超级管理员', 'INTERNAL', 'ACTIVE', '内置超级管理员角色', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);
+
+INSERT INTO public.sys_user_role (id, tenant_id, user_id, role_id, created_at) VALUES
+    (1, 1, 1, 1, CURRENT_TIMESTAMP);
+
+INSERT INTO public.sys_tenant_app (id, tenant_id, app_id, status, config_payload, enabled_at, disabled_at, created_at, updated_at, version_no) VALUES
+    (202607180300001, 1, 1, 'ACTIVE', '{}', CURRENT_TIMESTAMP, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 0);
+
+INSERT INTO public.sys_menu (id, tenant_id, parent_id, menu_code, menu_name, menu_type, permission_code, route_path, component_path, redirect_path, icon, sort_no, visible, keep_alive, external_url, status, created_at, updated_at, app_id) VALUES
+    (20260810000138301, NULL, NULL, 'bi.dashboard', '数据看板', 'MENU', 'bi:dashboard:view', '/dashboard', 'DashboardPage', NULL, 'dashboard', 300, true, true, NULL, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1),
+    (20260810000138302, 1, NULL, 'bi.management', 'BI 管理', 'DIRECTORY', 'bi:dashboard:read', NULL, NULL, '/platform/bi/datasets', 'dashboard', 900, true, false, NULL, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1),
+    (20260810000138303, 1, 20260810000138302, 'bi.management.dataset', 'Dataset', 'MENU', 'bi:dataset:read', '/platform/bi/datasets', 'BiDatasetsPage', NULL, 'table', 10, true, true, NULL, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1),
+    (20260810000138304, 1, 20260810000138302, 'bi.management.semantic', '语义模型', 'MENU', 'bi:semantic:read', '/platform/bi/semantics', 'BiSemanticsPage', NULL, 'cluster', 20, true, true, NULL, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1),
+    (20260810000138305, 1, 20260810000138302, 'bi.management.chart', '图表', 'MENU', 'bi:chart:read', '/platform/bi/charts', 'BiChartsPage', NULL, 'bar-chart', 30, true, true, NULL, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1),
+    (20260810000138306, 1, 20260810000138302, 'bi.management.dashboard', '看板', 'MENU', 'bi:dashboard:read', '/platform/bi/dashboards', 'BiDashboardsPage', NULL, 'dashboard', 40, true, true, NULL, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1),
+    (2026100214592811, NULL, NULL, 'platform.todos', '待办事项', 'MENU', 'todo:item:read', '/platform/todos', 'TodosPage', NULL, 'audit', 320, true, false, NULL, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1),
+    (2026100214592812, NULL, NULL, 'platform.data-retention', '数据保留', 'MENU', 'maintenance:data-retention:read', '/platform/data-retention', 'DataRetentionPage', NULL, 'safety', 330, true, false, NULL, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1),
+    (2026101417073611, NULL, NULL, 'platform.user-sync', '用户同步', 'MENU', 'iam:identity-sync:read', '/platform/user-sync', 'IdentitySyncPage', NULL, 'team', 180, true, false, NULL, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1),
+    (2026101516250711, NULL, NULL, 'platform.ai-models', 'AI 模型', 'MENU', 'ai:model:read', '/platform/ai/models', 'AiModelsPage', NULL, 'robot', 181, true, false, NULL, 'ACTIVE', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 1);
+
+-- Stage identifiers stay fixed for each consumer contract. All rows are created by this seed.
+INSERT INTO public.credential_adoption_batch (
+    id, batch_code, execution_scope, stage_version, manifest_sha256, source_count, state,
+    stage_execution_reference, stage_maintenance_expires_at, staged_at
+)
+SELECT batch.id, batch.code, 'PLATFORM', batch.stage_version,
+    '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945',
+    0, 'VERIFIED_EMPTY', 'credential-adoption:migration:V20261117102501',
+    CURRENT_TIMESTAMP + interval '1 minute', CURRENT_TIMESTAMP
+FROM (VALUES
+    (2026110914400001, 'FILE_PARSE_DELIVERY', '20261109144000'),
+    (2026110915500001, 'AGENT_MCP', '20261109155000'),
+    (2026110916300001, 'IM_HTTP', '20261109163000'),
+    (2026110918234501, 'NOTIFICATION_SMTP', '20261109182345'),
+    (2026110919170201, 'NOTIFICATION_WRAPPED_SMS', '20261109191702'),
+    (2026110920064401, 'NOTIFICATION_DINGTALK_ROBOT', '20261109200644'),
+    (2026110921190401, 'HTTP_PROVIDER', '20261109211904'),
+    (2026110923342901, 'METADATA_RELEASE_TARGET', '20261109233429'),
+    (2026111004211901, 'EXCHANGE_JDBC', '20261110042119'),
+    (2026111005264501, 'EXCHANGE_JDBC_REJECTED', '20261110052645'),
+    (2026111005580601, 'MESSAGING_KAFKA', '20261110055806'),
+    (2026111007400101, 'MESSAGING_ROCKET_RABBIT', '20261110074001'),
+    (2026111009213801, 'SANDBOX_CONTROL', '20261110092138'),
+    (2026111010410001, 'MANAGED_FUNCTION', '20261110104100'),
+    (2026111023050001, 'FILE_STORAGE_TARGET', '20261110230500'),
+    (2026111104255301, 'OCR_NATIVE_PROVIDER', '20261111042553'),
+    (2026111104442001, 'WECHAT_PAYMENT_MERCHANT', '20261111044420'),
+    (2026111105051001, 'ESIGNBAO_PROVIDER', '20261111050510'),
+    (2026111105110001, 'NOTIFICATION_TENCENT_SMS', '20261111051100'),
+    (2026111105500301, 'OCR_SIGNED_PROVIDER', '20261111055003')
+) AS batch(id, code, stage_version);
+
+
+-- ============================================================================
+-- Merged source migration: V20261128180232__index_agent_run_conversation_input.sql
+-- ============================================================================
+
+-- agent_run is a technical execution record. This index supports scoped conversation reads.
+create index idx_agent_run_conversation_input
+    on agent_run (tenant_id, source_app_id, thread_id, input_message_id, id desc);
+
+
+-- ============================================================================
+-- Merged source migration: V20261128234111__im_provider_channels.sql
+-- ============================================================================
+
+ALTER TABLE im_channel DROP CONSTRAINT im_channel_type_check;
+ALTER TABLE im_channel ADD CONSTRAINT im_channel_type_check CHECK (type IN ('NATIVE', 'SIGNED_HTTP', 'PROVIDER'));
+ALTER TABLE im_channel ADD CONSTRAINT im_channel_provider_delivery_check
+    CHECK (type <> 'PROVIDER' OR (destination IS NULL AND NOT receiver_dedupe));
+
+-- Independently maintained configuration. Only authenticated SYS_USER actors create this record.
+CREATE TABLE im_provider_channel (
+    tenant_id bigint NOT NULL CHECK (tenant_id > 0),
+    source_app_id bigint NOT NULL CHECK (source_app_id > 0),
+    channel_id bigint NOT NULL CHECK (channel_id > 0),
+    provider_code varchar(32) NOT NULL,
+    transport_mode varchar(16) NOT NULL CHECK (transport_mode IN ('WEBHOOK', 'POLLING', 'STREAM')),
+    account_id varchar(256) NOT NULL,
+    settings jsonb NOT NULL CHECK (jsonb_typeof(settings) = 'object'),
+    allowed_groups jsonb NOT NULL CHECK (jsonb_typeof(allowed_groups) = 'array'),
+    upstream_key varchar(64),
+    receiver_credential_digest varchar(64),
+    secret_ciphertext text NOT NULL,
+    secret_nonce text NOT NULL,
+    secret_key_version varchar(128) NOT NULL,
+    secret_generation bigint NOT NULL CHECK (secret_generation > 0),
+    created_by bigint NOT NULL CHECK (created_by > 0),
+    updated_by bigint NOT NULL CHECK (updated_by > 0),
+    created_at timestamptz NOT NULL,
+    updated_at timestamptz NOT NULL,
+    PRIMARY KEY (tenant_id, source_app_id, channel_id),
+    UNIQUE (tenant_id, source_app_id, provider_code, account_id),
+    UNIQUE (upstream_key),
+    UNIQUE (receiver_credential_digest),
+    CHECK ((transport_mode = 'WEBHOOK') = (upstream_key IS NULL))
+);
+
+-- Technical lease and polling checkpoint. The worker token identifies the executing runtime.
+CREATE TABLE im_provider_runtime (
+    tenant_id bigint NOT NULL CHECK (tenant_id > 0),
+    source_app_id bigint NOT NULL CHECK (source_app_id > 0),
+    channel_id bigint NOT NULL CHECK (channel_id > 0),
+    lease_token varchar(36),
+    lease_until timestamptz NOT NULL,
+    polling_cursor text,
+    last_event_at timestamptz,
+    failure_code varchar(96),
+    PRIMARY KEY (tenant_id, source_app_id, channel_id)
+);
+CREATE INDEX idx_im_provider_runtime_lease ON im_provider_runtime (lease_until, channel_id);
+
+-- Immutable technical routing fact. The original user message supplies the execution reference.
+CREATE TABLE im_provider_reply_address (
+    tenant_id bigint NOT NULL CHECK (tenant_id > 0),
+    source_app_id bigint NOT NULL CHECK (source_app_id > 0),
+    input_message_id bigint NOT NULL CHECK (input_message_id > 0),
+    channel_id bigint NOT NULL CHECK (channel_id > 0),
+    group_id varchar(256),
+    address_ciphertext text NOT NULL,
+    address_nonce text NOT NULL,
+    address_key_version varchar(128) NOT NULL,
+    received_at timestamptz NOT NULL,
+    PRIMARY KEY (tenant_id, source_app_id, input_message_id)
+);
+
+ALTER TABLE im_delivery ADD COLUMN provider_dispatched_attempt integer;
+ALTER TABLE im_delivery ADD CONSTRAINT im_delivery_provider_dispatch_check
+    CHECK (provider_dispatched_attempt > 0 AND provider_dispatched_attempt <= attempts);
+
+-- Device enrollment is a bounded technical process with a real requesting user and session.
+CREATE TABLE im_provider_enrollment (
+    tenant_id bigint NOT NULL CHECK (tenant_id > 0),
+    source_app_id bigint NOT NULL CHECK (source_app_id > 0),
+    id bigint NOT NULL CHECK (id > 0),
+    provider_code varchar(32) NOT NULL,
+    definition_id bigint NOT NULL CHECK (definition_id > 0),
+    route_alias varchar(128) NOT NULL,
+    requested_by bigint NOT NULL CHECK (requested_by > 0),
+    requested_session_id bigint NOT NULL CHECK (requested_session_id > 0),
+    requested_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL,
+    phase varchar(16) NOT NULL CHECK (phase IN ('WAIT_SCAN', 'WAIT_PIN', 'WAIT_MESSAGE', 'EXPIRED', 'CANCELLED', 'COMPLETE')),
+    state_ciphertext text,
+    state_nonce text,
+    state_key_version varchar(128),
+    channel_id bigint,
+    poll_after timestamptz NOT NULL,
+    version bigint NOT NULL CHECK (version >= 0),
+    PRIMARY KEY (tenant_id, source_app_id, id),
+    CHECK ((state_ciphertext IS NOT NULL) = (phase IN ('WAIT_SCAN', 'WAIT_PIN', 'WAIT_MESSAGE'))),
+    CHECK ((state_ciphertext IS NULL) = (state_nonce IS NULL) AND (state_nonce IS NULL) = (state_key_version IS NULL)),
+    CHECK ((phase = 'COMPLETE') = (channel_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX uq_im_provider_enrollment_pending
+    ON im_provider_enrollment (tenant_id, source_app_id, requested_by, requested_session_id, provider_code)
+    WHERE phase IN ('WAIT_SCAN', 'WAIT_PIN', 'WAIT_MESSAGE');
+CREATE INDEX idx_im_provider_enrollment_expiry ON im_provider_enrollment (tenant_id, source_app_id, expires_at)
+    WHERE phase IN ('WAIT_SCAN', 'WAIT_PIN', 'WAIT_MESSAGE');
+
+
+-- ============================================================================
+-- Merged source migration: V20261129093226__im_provider_commands.sql
+-- ============================================================================
+
+ALTER TABLE im_message DROP CONSTRAINT im_message_role_check;
+ALTER TABLE im_message ADD CONSTRAINT im_message_role_check CHECK (role IN ('USER', 'BOT', 'HUMAN', 'SYSTEM'));
+ALTER TABLE im_message DROP CONSTRAINT im_message_check1;
+ALTER TABLE im_message ADD CONSTRAINT im_message_check1 CHECK (
+    (role IN ('USER', 'HUMAN') AND sender_id IS NOT NULL AND sender_id > 0)
+    OR (role = 'BOT' AND sender_id IS NULL AND run_id IS NOT NULL)
+    OR (role = 'SYSTEM' AND sender_id IS NULL AND run_id IS NULL AND result_key IS NOT NULL
+        AND visibility = 'RECIPIENT' AND NOT draft AND reply_to_id IS NULL)
+);
+
+-- Technical route generation. The original authenticated command inbox receipt is the execution reference.
+CREATE TABLE im_provider_route (
+    tenant_id bigint NOT NULL CHECK (tenant_id > 0),
+    source_app_id bigint NOT NULL CHECK (source_app_id > 0),
+    channel_id bigint NOT NULL CHECK (channel_id > 0),
+    route_key varchar(73) NOT NULL CHECK (route_key ~ '^provider:[0-9a-f]{64}$'),
+    generation bigint NOT NULL CHECK (generation > 0),
+    advanced_by_message_id bigint NOT NULL CHECK (advanced_by_message_id > 0),
+    advanced_at timestamptz NOT NULL,
+    PRIMARY KEY (tenant_id, source_app_id, channel_id, route_key)
+);
+
+
+-- ============================================================================
+-- Merged source migration: V20261129093320__im_provider_dingtalk_card.sql
+-- ============================================================================
+
+-- Technical delivery process. The original dispatch and the reserved operation identify execution.
+-- No reply bodies, provider credentials or synthetic actor IDs are stored.
+CREATE TABLE im_provider_dingtalk_card (
+    tenant_id bigint NOT NULL CHECK (tenant_id > 0),
+    source_app_id bigint NOT NULL CHECK (source_app_id > 0),
+    dispatch_id bigint NOT NULL CHECK (dispatch_id > 0),
+    run_id bigint NOT NULL CHECK (run_id > 0),
+    conversation_id bigint NOT NULL CHECK (conversation_id > 0),
+    channel_id bigint NOT NULL CHECK (channel_id > 0),
+    channel_version bigint NOT NULL CHECK (channel_version >= 0),
+    secret_generation bigint NOT NULL CHECK (secret_generation > 0),
+    track_id uuid NOT NULL UNIQUE,
+    state varchar(16) NOT NULL CHECK (state IN ('NEW','ACTIVE','FALLBACK','FINALIZED','FAILED','UNKNOWN')),
+    receipt varchar(512),
+    result_code varchar(128),
+    last_projection varchar(64),
+    attempt_id uuid,
+    operation varchar(8) CHECK (operation IN ('CREATE','UPDATE','FINAL')),
+    lease_until timestamptz,
+    wire_started boolean NOT NULL DEFAULT false,
+    expires_at timestamptz NOT NULL,
+    due_at timestamptz NOT NULL,
+    PRIMARY KEY (tenant_id, source_app_id, dispatch_id),
+    CHECK ((attempt_id IS NULL) = (operation IS NULL)),
+    CHECK (attempt_id IS NOT NULL OR (lease_until IS NULL AND NOT wire_started)),
+    CHECK (lease_until IS NOT NULL OR state = 'UNKNOWN' OR attempt_id IS NULL)
+);
+
+CREATE INDEX idx_im_dingtalk_card_due
+    ON im_provider_dingtalk_card (tenant_id, source_app_id, due_at, dispatch_id)
+    WHERE state IN ('NEW','ACTIVE');
+
+CREATE INDEX idx_im_event_dingtalk_card_delta
+    ON im_event (tenant_id, source_app_id, conversation_id, run_id, cursor DESC)
+    WHERE kind = 'STREAM_DELTA';
+
+
+-- ============================================================================
+-- Merged source migration: V20261129094547__im_provider_attachment_inbox.sql
+-- ============================================================================
+
+-- Short-lived technical staging of authenticated external events. The message key and verified binding identify the source.
+CREATE TABLE im_provider_attachment_inbox (
+    id bigint PRIMARY KEY CHECK (id > 0),
+    tenant_id bigint NOT NULL CHECK (tenant_id > 0),
+    source_app_id bigint NOT NULL CHECK (source_app_id > 0),
+    channel_id bigint NOT NULL CHECK (channel_id > 0),
+    channel_version bigint NOT NULL CHECK (channel_version >= 0),
+    secret_generation bigint NOT NULL CHECK (secret_generation > 0),
+    external_binding_id bigint NOT NULL CHECK (external_binding_id > 0),
+    external_session_id bigint NOT NULL CHECK (external_session_id > 0),
+    route_key varchar(73) NOT NULL CHECK (route_key ~ '^provider:[0-9a-f]{64}$'),
+    message_key varchar(73) NOT NULL CHECK (message_key ~ '^provider:[0-9a-f]{64}$'),
+    received_at timestamptz NOT NULL,
+    contains_media boolean NOT NULL,
+    next_attempt_at timestamptz NOT NULL,
+    attempts integer NOT NULL CHECK (attempts >= 0),
+    lease_token varchar(36),
+    event_ciphertext text,
+    event_nonce text,
+    event_key_version varchar(64),
+    completed_at timestamptz,
+    failure_code varchar(64),
+    UNIQUE (tenant_id, source_app_id, channel_id, message_key),
+    CHECK ((completed_at IS NULL AND event_ciphertext IS NOT NULL AND event_nonce IS NOT NULL AND event_key_version IS NOT NULL)
+        OR (completed_at IS NOT NULL AND event_ciphertext IS NULL AND event_nonce IS NULL AND event_key_version IS NULL AND lease_token IS NULL))
+);
+
+CREATE INDEX im_provider_attachment_inbox_due
+    ON im_provider_attachment_inbox (tenant_id, source_app_id, next_attempt_at, id) WHERE completed_at IS NULL;
+CREATE INDEX im_provider_attachment_inbox_route
+    ON im_provider_attachment_inbox (tenant_id, source_app_id, channel_id, route_key, id) WHERE completed_at IS NULL;
+CREATE INDEX im_provider_attachment_inbox_completed
+    ON im_provider_attachment_inbox (tenant_id, source_app_id, completed_at, id) WHERE completed_at IS NOT NULL;
+CREATE INDEX im_provider_attachment_inbox_key
+    ON im_provider_attachment_inbox (event_key_version) WHERE event_key_version IS NOT NULL;
+
+
+-- ============================================================================
+-- Merged source migration: V20261129123750__im_provider_managed_credentials.sql
+-- ============================================================================
+
+-- Independently maintained channel configuration. Offline adoption preserves the original SYS_USER facts.
+ALTER TABLE im_provider_channel
+    ALTER COLUMN secret_ciphertext DROP NOT NULL,
+    ALTER COLUMN secret_nonce DROP NOT NULL,
+    ALTER COLUMN secret_key_version DROP NOT NULL,
+    ADD CONSTRAINT im_provider_channel_legacy_envelope_check CHECK (
+        (secret_ciphertext IS NULL AND secret_nonce IS NULL AND secret_key_version IS NULL)
+        OR (secret_ciphertext IS NOT NULL AND secret_nonce IS NOT NULL AND secret_key_version IS NOT NULL)
+    );
+
+-- Each channel slot has one active association even when the destination policy changes.
+CREATE UNIQUE INDEX uk_credential_active_im_provider_slot
+    ON credential_binding (consumer_app_id, consumer_tenant_id, consumer_id, use_purpose)
+    WHERE consumer_owner_scope = 'TENANT' AND consumer_type = 'IM_PROVIDER_CHANNEL' AND status = 'ACTIVE';
+
+
+-- ============================================================================
+-- Merged source migration: V20261129182116__index_directory_sync_reconciliation.sql
+-- ============================================================================
+
+-- Technical directory synchronization runs. Index the outstanding reconciliation candidates.
+CREATE INDEX ix_directory_run_unsettled_job
+    ON iam_user_directory_sync_run (requested_at, id)
+    INCLUDE (source_app_id, tenant_id, job_id)
+    WHERE status IN ('QUEUED', 'RUNNING') AND job_id IS NOT NULL;
+
+
+-- ============================================================================
+-- Merged source migration: V20261212160018__iam_role_data_scope_actions.sql
+-- ============================================================================
+
+-- AUDIT-ACTOR-001: immutable association actions. Current bindings remain in sys_role_data_scope.
+-- No historical actor is inferred for grants created before this migration.
+CREATE TABLE sys_role_data_scope_action (
+    id bigint PRIMARY KEY,
+    tenant_id bigint NOT NULL,
+    source_app_id bigint NOT NULL,
+    role_id bigint NOT NULL,
+    data_scope_id bigint NOT NULL,
+    grant_id bigint NOT NULL,
+    action_type varchar(16) NOT NULL CHECK (action_type IN ('GRANTED', 'REVOKED')),
+    origin varchar(24) NOT NULL,
+    actor_type varchar(16) NOT NULL,
+    actor_id bigint,
+    initialization_execution_id bigint,
+    trace_id text,
+    acted_at timestamp with time zone NOT NULL,
+    CONSTRAINT sys_role_scope_action_once UNIQUE (tenant_id, grant_id, action_type),
+    CONSTRAINT sys_role_scope_action_actor CHECK (
+        (origin IN ('ROLE_MAINTENANCE', 'ROLE_DELETION', 'TENANT_DELETION')
+         AND actor_type = 'SYS_USER' AND actor_id IS NOT NULL AND actor_id > 0
+         AND initialization_execution_id IS NULL
+         AND (origin = 'ROLE_MAINTENANCE' OR action_type = 'REVOKED'))
+        OR
+        (origin = 'INITIALIZATION' AND action_type = 'GRANTED'
+         AND actor_type = 'SYSTEM' AND actor_id IS NULL
+         AND initialization_execution_id IS NOT NULL AND initialization_execution_id > 0)
+    )
+);
+
+CREATE INDEX sys_role_scope_action_role_time
+    ON sys_role_data_scope_action (tenant_id, role_id, acted_at DESC, id DESC);
+
+CREATE FUNCTION iam_reject_scope_action_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'Role data scope actions are immutable';
+END;
+$$;
+
+CREATE TRIGGER iam_role_scope_action_append_only
+    BEFORE UPDATE OR DELETE ON sys_role_data_scope_action
+    FOR EACH ROW EXECUTE FUNCTION iam_reject_scope_action_mutation();
+
+
+-- ============================================================================
+-- Merged source migration: V20261212172822__index_agent_skill_retirement.sql
+-- ============================================================================
+
+-- Immutable release bindings (association facts). Shared skills can be referenced by any
+-- tenant of this App. The target version must precede tenant_id for these reverse lookups.
+CREATE INDEX idx_agent_release_skill_target
+    ON agent_release_skill (app_id, skill_release_id, tenant_id, agent_release_id);
+
+CREATE INDEX idx_agent_skill_dependency_target
+    ON agent_skill_release_skill (app_id, dependency_release_id, tenant_id, skill_release_id);
+
+-- Technical execution and installation records. Only outstanding runs and restorable
+-- Skill publications need to participate in the retirement check.
+CREATE INDEX idx_agent_run_inflight_release
+    ON agent_run (source_app_id, agent_release_id, tenant_id)
+    WHERE status IN ('QUEUED', 'RUNNING', 'WAITING_APPROVAL', 'CANCEL_REQUESTED');
+
+CREATE INDEX idx_agent_skill_publication_previous
+    ON agent_metadata_installation_publication (app_id, previous_selected_version_id, tenant_id)
+    WHERE resource_type = 'AGENT_SKILL_RELEASE' AND disposition = 'CURRENT';
+
+
+-- ============================================================================
+-- Merged source migration: V20261212182358__agent_skill_lifecycle_actions.sql
+-- ============================================================================
+
+-- AUDIT-ACTOR-001: immutable native action facts for skill retirement and deletion.
+-- app_id/tenant_id identify the metadata owner. operation_tenant_id and actor_id identify
+-- the authenticated operator, including for a skill shared across tenants of this App.
+CREATE TABLE agent_skill_lifecycle_action (
+    id bigint PRIMARY KEY CHECK (id > 0),
+    app_id bigint NOT NULL CHECK (app_id > 0),
+    tenant_id bigint,
+    operation_tenant_id bigint NOT NULL CHECK (operation_tenant_id > 0),
+    actor_type varchar(16) NOT NULL CHECK (actor_type = 'SYS_USER'),
+    actor_id bigint NOT NULL CHECK (actor_id > 0),
+    action_type varchar(24) NOT NULL CHECK (action_type IN ('RETIRE', 'SECURITY_RETIRE', 'DELETE_EMPTY')),
+    definition_id bigint NOT NULL CHECK (definition_id > 0),
+    skill_code varchar(140) NOT NULL CHECK (btrim(skill_code) <> ''),
+    release_id bigint,
+    expected_version_no bigint NOT NULL CHECK (expected_version_no >= 0),
+    result_version_no bigint NOT NULL CHECK (result_version_no = expected_version_no + 1),
+    reason varchar(1000) NOT NULL CHECK (btrim(reason) <> ''),
+    idempotency_key varchar(128) NOT NULL CHECK (idempotency_key ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'),
+    request_hash varchar(64) NOT NULL CHECK (request_hash ~ '^[0-9a-f]{64}$'),
+    impact_snapshot jsonb NOT NULL CHECK (jsonb_typeof(impact_snapshot) = 'object'),
+    trace_id text,
+    occurred_at timestamp with time zone NOT NULL,
+    CONSTRAINT ck_agent_skill_action_owner CHECK (tenant_id IS NULL OR tenant_id = operation_tenant_id),
+    CONSTRAINT ck_agent_skill_action_target CHECK (
+        (action_type = 'DELETE_EMPTY' AND release_id IS NULL)
+        OR (action_type IN ('RETIRE', 'SECURITY_RETIRE') AND release_id IS NOT NULL AND release_id > 0)
+    ),
+    CONSTRAINT uk_agent_skill_action_request UNIQUE NULLS NOT DISTINCT
+        (app_id, tenant_id, operation_tenant_id, actor_id, idempotency_key),
+    CONSTRAINT uk_agent_skill_action_target UNIQUE NULLS NOT DISTINCT
+        (app_id, tenant_id, definition_id, release_id)
+);
+
+CREATE FUNCTION agent_reject_skill_action_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'Agent skill lifecycle actions are immutable';
+END;
+$$;
+
+CREATE TRIGGER trg_agent_skill_action_append_only
+    BEFORE UPDATE OR DELETE ON agent_skill_lifecycle_action
+    FOR EACH ROW EXECUTE FUNCTION agent_reject_skill_action_mutation();
+
+-- Existing mutable configuration catalog: SYSTEM creation by this migration. No grants.
+INSERT INTO sys_permission (
+    id, tenant_id, permission_code, permission_name, permission_type, resource_code, action_code,
+    status, description, created_at, updated_at, api_key_enabled, api_key_risk_level, app_id,
+    metadata_scope, created_by_type, created_by_id, created_execution_reference,
+    updated_by_type, updated_by_id, updated_execution_reference, version_no
+) VALUES
+    (2026121218235801, NULL, 'agent:skill:security-retire', '安全退役 Agent Skill', 'API', 'agent:skill', 'security-retire',
+     'ACTIVE', '保留依赖和影响记录，立即撤销指定技能版本的使用资格', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+     false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261212182358',
+     'SYSTEM', NULL, 'migration:V20261212182358', 0),
+    (2026121218235802, NULL, 'agent:skill:delete', '删除空 Agent Skill 目录', 'API', 'agent:skill', 'delete',
+     'ACTIVE', '仅删除从未产生版本、绑定和安装事实的空技能目录', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP,
+     false, 'FORBIDDEN', NULL, 'GLOBAL', 'SYSTEM', NULL, 'migration:V20261212182358',
+     'SYSTEM', NULL, 'migration:V20261212182358', 0);
+
+-- Existing technical execution records include accepted history, not just active runs.
+-- App-shared dependencies can have consumers in every tenant of the same App.
+CREATE INDEX idx_agent_run_impact ON agent_run (source_app_id, agent_release_id, tenant_id, id);
+-- Existing draft and session association facts, addressed from their precise source.
+CREATE INDEX idx_agent_draft_skill_target ON agent_draft_skill (app_id, skill_release_id, tenant_id, draft_id);
+CREATE INDEX idx_agent_session_impact
+    ON agent_scope_source_dependency (source_app_id, source_kind, source_id, tenant_id, session_id);
+
+
+-- ============================================================================
+-- Merged source migration: V20261212193800__agent_directory_actions.sql
+-- ============================================================================
+
+-- AUDIT-ACTOR-001: immutable operator actions. Original directories remain mutable
+-- configuration, with separate last-modifier columns. Permission registration is SYSTEM.
+CREATE TABLE agent_directory_action (
+    id bigint PRIMARY KEY CHECK (id > 0),
+    app_id bigint NOT NULL CHECK (app_id > 0),
+    tenant_id bigint,
+    operation_tenant_id bigint NOT NULL CHECK (operation_tenant_id > 0),
+    actor_type varchar(24) NOT NULL CHECK (actor_type = 'SYS_USER'),
+    actor_id bigint NOT NULL CHECK (actor_id > 0),
+    resource_type varchar(24) NOT NULL CHECK (resource_type IN ('DEFINITION','ALIAS','CAPABILITY','SKILL','MCP')),
+    resource_id bigint NOT NULL CHECK (resource_id > 0),
+    resource_code varchar(200) NOT NULL CHECK (btrim(resource_code) <> ''),
+    action_type varchar(12) NOT NULL CHECK (action_type IN ('ENABLE','DISABLE')),
+    expected_version_no bigint NOT NULL CHECK (expected_version_no >= 0),
+    result_version_no bigint NOT NULL CHECK (result_version_no = expected_version_no + 1),
+    idempotency_key varchar(128) NOT NULL CHECK (idempotency_key ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'),
+    request_hash varchar(64) NOT NULL CHECK (request_hash ~ '^[a-f0-9]{64}$'),
+    reason varchar(1000) NOT NULL CHECK (btrim(reason) <> ''),
+    active_versions bigint NOT NULL CHECK (active_versions >= 0),
+    active_aliases bigint NOT NULL CHECK (active_aliases >= 0),
+    in_flight_runs bigint NOT NULL CHECK (in_flight_runs >= 0),
+    trace_id text,
+    occurred_at timestamptz NOT NULL,
+    CHECK (tenant_id IS NULL OR tenant_id = operation_tenant_id),
+    CHECK (resource_type <> 'MCP' OR tenant_id IS NOT NULL),
+    UNIQUE NULLS NOT DISTINCT (app_id, tenant_id, operation_tenant_id, actor_id, resource_type, idempotency_key),
+    UNIQUE NULLS NOT DISTINCT (app_id, tenant_id, resource_type, resource_id, result_version_no)
+);
+
+CREATE INDEX idx_agent_directory_disabled ON agent_directory_action (app_id, resource_type, resource_id, occurred_at)
+    WHERE action_type = 'DISABLE';
+
+-- Only live aliases and in-flight runs contribute to the directory impact preview.
+-- The latter uses idx_agent_run_inflight_release from the Skill retirement migration.
+CREATE INDEX idx_agent_directory_live_alias ON agent_alias (app_id, release_id, tenant_id)
+    WHERE status = 'ACTIVE';
+CREATE INDEX idx_agent_directory_mcp_version ON agent_capability_version
+    (app_id, tenant_id, (input_schema #>> '{x-saasforge-mcp,connectionId}'))
+    WHERE status = 'ACTIVE' AND execution_target = 'MCP';
+
+CREATE FUNCTION agent_reject_directory_action_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'Agent directory actions are immutable';
+END;
+$$;
+
+CREATE TRIGGER trg_agent_directory_action_append_only
+    BEFORE UPDATE OR DELETE ON agent_directory_action
+    FOR EACH ROW EXECUTE FUNCTION agent_reject_directory_action_mutation();
+
+-- MCP is a mutable configuration. Normalize the status vocabulary without changing
+-- configuration/security revisions, actor attribution, discovery or credentials.
+ALTER TABLE agent_mcp_connection DROP CONSTRAINT ck_agent_mcp_connection_status;
+UPDATE agent_mcp_connection SET status = 'ACTIVE' WHERE status = 'ENABLED';
+ALTER TABLE agent_mcp_connection ADD CONSTRAINT ck_agent_mcp_connection_status CHECK (status IN ('ACTIVE','DISABLED'));
+
+INSERT INTO sys_permission (
+    id,tenant_id,permission_code,permission_name,permission_type,resource_code,action_code,status,description,
+    created_at,updated_at,api_key_enabled,api_key_risk_level,app_id,metadata_scope,
+    created_by_type,created_by_id,created_execution_reference,updated_by_type,updated_by_id,updated_execution_reference,version_no
+)
+SELECT id, NULL, resource || ':' || action, label, 'API', resource, action, 'ACTIVE', label,
+       CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL',
+       'SYSTEM', NULL, 'migration:V20261212193800', 'SYSTEM', NULL, 'migration:V20261212193800', 0
+  FROM (VALUES
+    (2026121219380001, 'agent:definition', 'disable', '停用 Agent 定义或别名'),
+    (2026121219380002, 'agent:definition', 'enable', '启用 Agent 定义或别名'),
+    (2026121219380003, 'agent:skill', 'disable', '停用 Agent 技能目录'),
+    (2026121219380004, 'agent:skill', 'enable', '启用 Agent 技能目录'),
+    (2026121219380005, 'agent:capability', 'disable', '停用 Agent 能力目录'),
+    (2026121219380006, 'agent:capability', 'enable', '启用 Agent 能力目录'),
+    (2026121219380007, 'agent:mcp', 'disable', '停用 MCP 连接'),
+    (2026121219380008, 'agent:mcp', 'enable', '启用 MCP 连接')
+  ) AS actions(id, resource, action, label);
+
+-- Exact immutable edges only. A missing or out-of-scope version produces a failed
+-- dependency, never a lookup by code or a fallback to another tenant or App.
+CREATE FUNCTION agent_directory_graph(p_app bigint, p_tenant bigint, p_kind text, p_version bigint)
+RETURNS TABLE (kind text, resource_id bigint, owner_tenant bigint, version_id bigint,
+               parent_active boolean, version_active boolean)
+LANGUAGE sql STABLE AS $$
+    WITH RECURSIVE nodes(kind, id) AS (
+        SELECT p_kind, p_version
+        UNION
+        SELECT child.kind, child.id FROM nodes n CROSS JOIN LATERAL (
+            SELECT 'SKILL' AS kind, b.skill_release_id AS id FROM agent_release_skill b
+             WHERE n.kind = 'DEFINITION' AND b.app_id = p_app AND b.agent_release_id = n.id
+               AND (b.tenant_id IS NULL OR b.tenant_id = p_tenant)
+            UNION ALL
+            SELECT 'CAPABILITY', b.capability_version_id FROM agent_release_capability b
+             WHERE n.kind = 'DEFINITION' AND b.app_id = p_app AND b.agent_release_id = n.id
+               AND (b.tenant_id IS NULL OR b.tenant_id = p_tenant)
+            UNION ALL
+            SELECT 'SKILL', b.dependency_release_id FROM agent_skill_release_skill b
+             WHERE n.kind = 'SKILL' AND b.app_id = p_app AND b.skill_release_id = n.id
+               AND (b.tenant_id IS NULL OR b.tenant_id = p_tenant)
+            UNION ALL
+            SELECT 'CAPABILITY', b.capability_version_id FROM agent_skill_release_capability b
+             WHERE n.kind = 'SKILL' AND b.app_id = p_app AND b.skill_release_id = n.id
+               AND (b.tenant_id IS NULL OR b.tenant_id = p_tenant)
+            UNION ALL
+            SELECT 'CAPABILITY', c.compensation_capability_version_id FROM agent_capability_version c
+             WHERE n.kind = 'CAPABILITY' AND c.app_id = p_app AND c.id = n.id
+               AND c.compensation_capability_version_id IS NOT NULL
+               AND (c.tenant_id IS NULL OR c.tenant_id = p_tenant)
+        ) child
+    )
+    SELECT n.kind, d.id, d.tenant_id, n.id, d.status='ACTIVE', r.status IN ('ACTIVE','STAGED')
+      FROM nodes n LEFT JOIN agent_release r ON r.id=n.id AND r.app_id=p_app AND (r.tenant_id IS NULL OR r.tenant_id=p_tenant)
+      LEFT JOIN agent_definition d ON d.id=r.definition_id AND d.app_id=r.app_id AND d.tenant_id IS NOT DISTINCT FROM r.tenant_id
+      WHERE n.kind='DEFINITION'
+    UNION ALL
+    -- A root may itself be awaiting activation. Descendant skills must already be active.
+    SELECT n.kind, d.id, d.tenant_id, n.id, d.status='ACTIVE',
+           r.status='ACTIVE' OR (p_kind='SKILL' AND n.id=p_version AND r.status='STAGED')
+      FROM nodes n LEFT JOIN agent_skill_release r ON r.id=n.id AND r.app_id=p_app AND (r.tenant_id IS NULL OR r.tenant_id=p_tenant)
+      LEFT JOIN agent_skill_definition d ON d.id=r.definition_id AND d.app_id=r.app_id AND d.tenant_id IS NOT DISTINCT FROM r.tenant_id
+      WHERE n.kind='SKILL'
+    UNION ALL
+    SELECT n.kind, c.id, c.tenant_id, n.id, c.status='ACTIVE', v.status='ACTIVE'
+      FROM nodes n LEFT JOIN agent_capability_version v ON v.id=n.id AND v.app_id=p_app AND (v.tenant_id IS NULL OR v.tenant_id=p_tenant)
+      LEFT JOIN agent_capability c ON c.id=v.capability_id AND c.app_id=v.app_id AND c.tenant_id IS NOT DISTINCT FROM v.tenant_id
+      WHERE n.kind='CAPABILITY'
+    UNION ALL
+    SELECT 'MCP', m.id, m.tenant_id, n.id, m.status='ACTIVE',
+           m.version_no::text = (v.input_schema #>> '{x-saasforge-mcp,connectionVersionNo}')
+      FROM nodes n JOIN agent_capability_version v ON v.id=n.id AND v.app_id=p_app
+           AND v.tenant_id=p_tenant AND v.execution_target='MCP'
+      LEFT JOIN agent_mcp_connection m ON m.app_id=p_app AND m.tenant_id=p_tenant
+           AND m.id::text = (v.input_schema #>> '{x-saasforge-mcp,connectionId}')
+           AND m.connection_code = (v.input_schema #>> '{x-saasforge-mcp,connectionCode}')
+      WHERE n.kind='CAPABILITY'
+    UNION ALL
+    SELECT 'MCP', m.id, m.tenant_id, n.id, m.status='ACTIVE', m.id IS NOT NULL
+      FROM nodes n JOIN agent_skill_release r ON r.app_id=p_app AND r.id=n.id
+           AND (r.tenant_id IS NULL OR r.tenant_id=p_tenant)
+      CROSS JOIN LATERAL jsonb_array_elements(r.content_payload->'resourceRefs') ref
+      LEFT JOIN agent_mcp_connection m ON m.app_id=p_app AND m.tenant_id=p_tenant
+           AND m.connection_code = ref->>'connectionCode'
+      WHERE n.kind='SKILL' AND p_tenant IS NOT NULL AND ref ? 'connectionCode'
+$$;
+
+-- Lock only on short admission transactions. The second read after waiting checks
+-- current status and immutable disable history even if an operator already re-enabled.
+CREATE FUNCTION agent_directory_admit(p_app bigint, p_tenant bigint, p_kind text, p_version bigint,
+    p_lock boolean, p_since timestamptz, p_enabling bigint)
+RETURNS boolean LANGUAGE plpgsql AS $$
+DECLARE
+    dependency record;
+BEGIN
+    IF p_lock THEN
+        FOR dependency IN
+            SELECT DISTINCT g.kind,g.resource_id,g.version_id FROM agent_directory_graph(p_app,p_tenant,p_kind,p_version) g
+            ORDER BY g.kind,g.version_id,g.resource_id
+        LOOP
+            IF dependency.kind='CAPABILITY' THEN
+                PERFORM v.id FROM agent_capability_version v JOIN agent_capability c ON c.id = v.capability_id AND c.app_id = v.app_id
+                    WHERE v.app_id=p_app AND v.id=dependency.version_id AND c.id=dependency.resource_id FOR SHARE OF v,c;
+            ELSIF dependency.kind='DEFINITION' THEN
+                PERFORM d.id FROM agent_definition d WHERE d.app_id=p_app AND d.id=dependency.resource_id FOR SHARE;
+            ELSIF dependency.kind='MCP' THEN
+                PERFORM m.id FROM agent_mcp_connection m WHERE m.app_id=p_app AND m.tenant_id=p_tenant AND m.id=dependency.resource_id FOR SHARE;
+            ELSIF dependency.kind='SKILL' THEN
+                PERFORM r.id FROM agent_skill_release r JOIN agent_skill_definition d ON d.id=r.definition_id AND d.app_id = r.app_id
+                    WHERE r.app_id=p_app AND r.id=dependency.version_id AND d.id=dependency.resource_id FOR SHARE OF r,d;
+            END IF;
+        END LOOP;
+    END IF;
+    RETURN NOT EXISTS (
+        SELECT 1 FROM agent_directory_graph(p_app,p_tenant,p_kind,p_version) g
+         WHERE g.resource_id IS NULL OR g.version_active IS NOT TRUE
+            OR (g.parent_active IS NOT TRUE AND (p_enabling IS NULL OR g.kind <> p_kind OR g.resource_id <> p_enabling))
+            OR (p_since IS NOT NULL AND EXISTS (
+                SELECT 1 FROM agent_directory_action a WHERE a.app_id=p_app AND a.resource_type=g.kind
+                   AND a.resource_id=g.resource_id AND a.tenant_id IS NOT DISTINCT FROM g.owner_tenant
+                   AND a.action_type='DISABLE' AND a.occurred_at>=p_since))
+    );
+END;
+$$;
+
+
+-- ============================================================================
+-- Merged source migration: V20261212212337__agent_lifecycle_actions.sql
+-- ============================================================================
+
+-- AUDIT-ACTOR-001: immutable action facts for authenticated SYS_USER operations.
+-- Capability versions remain immutable content with a mutable lifecycle. An abandonment
+-- actor, reason and timestamp live in the append-only action, never in retirement fields.
+CREATE TABLE agent_lifecycle_action (
+    id bigint PRIMARY KEY CHECK (id > 0),
+    app_id bigint NOT NULL CHECK (app_id > 0),
+    tenant_id bigint,
+    operation_tenant_id bigint NOT NULL CHECK (operation_tenant_id > 0),
+    actor_type varchar(24) NOT NULL CHECK (actor_type = 'SYS_USER'),
+    actor_id bigint NOT NULL CHECK (actor_id > 0),
+    resource_type varchar(24) NOT NULL CHECK (resource_type IN ('DEFINITION','CAPABILITY','ALIAS','MCP')),
+    resource_id bigint NOT NULL CHECK (resource_id > 0),
+    resource_code varchar(200) NOT NULL CHECK (btrim(resource_code) <> ''),
+    version_id bigint CHECK (version_id > 0),
+    action_type varchar(24) NOT NULL,
+    result_status varchar(24) NOT NULL,
+    expected_version_no bigint NOT NULL CHECK (expected_version_no >= 0),
+    result_version_no bigint NOT NULL CHECK (result_version_no = expected_version_no + 1),
+    idempotency_key varchar(128) NOT NULL CHECK (idempotency_key ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'),
+    request_hash varchar(64) NOT NULL CHECK (request_hash ~ '^[0-9a-f]{64}$'),
+    reason varchar(1000) NOT NULL CHECK (btrim(reason) <> ''),
+    impact_snapshot jsonb NOT NULL CHECK (jsonb_typeof(impact_snapshot) = 'object'),
+    trace_id text,
+    occurred_at timestamptz NOT NULL,
+    CHECK (tenant_id IS NULL OR tenant_id = operation_tenant_id),
+    CHECK (resource_type <> 'MCP' OR tenant_id IS NOT NULL),
+    CHECK ((version_id IS NOT NULL AND resource_type IN ('DEFINITION','CAPABILITY') AND
+          ((action_type IN ('RETIRE','SECURITY_RETIRE') AND result_status='RETIRED') OR
+           (action_type='ABANDON' AND result_status='ABANDONED'))) OR
+           (version_id IS NULL AND action_type='DELETE' AND resource_type<>'ALIAS' AND result_status='DELETED') OR
+           (version_id IS NULL AND action_type='UNBIND' AND resource_type='ALIAS' AND result_status='UNBOUND')),
+    UNIQUE NULLS NOT DISTINCT (app_id, tenant_id, operation_tenant_id, actor_id, resource_type, idempotency_key),
+    UNIQUE NULLS NOT DISTINCT (app_id, tenant_id, resource_type, resource_id, version_id)
+);
+
+CREATE TRIGGER trg_agent_lifecycle_action_immutable BEFORE UPDATE OR DELETE ON agent_lifecycle_action
+    FOR EACH ROW EXECUTE FUNCTION agent_reject_directory_action_mutation();
+
+ALTER TABLE agent_capability_version
+    DROP CONSTRAINT ck_agent_capability_version_status,
+    DROP CONSTRAINT ck_agent_capability_version_retired,
+    ADD CONSTRAINT ck_agent_capability_version_status CHECK (status IN ('STAGED','ACTIVE','RETIRED','ABANDONED')),
+    ADD CONSTRAINT ck_agent_capability_version_retired CHECK (
+        (status IN ('STAGED','ABANDONED') AND published_at IS NULL AND retired_by IS NULL AND retired_at IS NULL)
+        OR (status='ACTIVE' AND published_at IS NOT NULL AND retired_by IS NULL AND retired_at IS NULL)
+        OR (status='RETIRED' AND published_at IS NOT NULL AND retired_by IS NOT NULL AND retired_at IS NOT NULL));
+
+CREATE OR REPLACE FUNCTION prevent_agent_capability_content_mutation() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'Capability native history is immutable'; END IF;
+    IF (to_jsonb(NEW) - ARRAY['status','published_at','retired_by','retired_at','updated_at','version_no'])
+        IS DISTINCT FROM
+       (to_jsonb(OLD) - ARRAY['status','published_at','retired_by','retired_at','updated_at','version_no']) THEN
+        RAISE EXCEPTION 'Capability native content is immutable';
+    END IF;
+    IF NEW IS NOT DISTINCT FROM OLD THEN RETURN NEW; END IF;
+    IF NOT ((OLD.status='STAGED' AND NEW.status IN ('ACTIVE','ABANDONED'))
+            OR (OLD.status='ACTIVE' AND NEW.status='RETIRED')) OR NEW.version_no <> OLD.version_no+1 THEN
+        RAISE EXCEPTION 'Capability native lifecycle cannot be rewritten';
+    END IF;
+    IF OLD.published_at IS NOT NULL AND NEW.published_at IS DISTINCT FROM OLD.published_at THEN
+        RAISE EXCEPTION 'Capability publication fact is immutable';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE INDEX idx_agent_lifecycle_cap_compensation ON agent_capability_version
+    (app_id, compensation_capability_version_id, tenant_id) WHERE compensation_capability_version_id IS NOT NULL;
+CREATE INDEX idx_agent_lifecycle_draft_cap ON agent_draft_capability (app_id, capability_version_id, tenant_id, draft_id);
+CREATE INDEX idx_agent_lifecycle_draft_base ON agent_draft (app_id, base_release_id, tenant_id);
+CREATE INDEX idx_agent_lifecycle_draft_frozen ON agent_draft (app_id, materialized_release_id, tenant_id);
+CREATE INDEX idx_agent_lifecycle_sessions ON agent_scope_session (source_app_id, agent_release_id, tenant_id);
+CREATE INDEX idx_agent_lifecycle_mcp_version ON agent_capability_version
+    (app_id, tenant_id, (input_schema #>> '{x-saasforge-mcp,connectionId}')) WHERE execution_target='MCP';
+CREATE INDEX idx_agent_lifecycle_mcp_skills ON agent_skill_release USING gin ((content_payload->'resourceRefs') jsonb_path_ops);
+
+INSERT INTO sys_permission (
+    id,tenant_id,permission_code,permission_name,permission_type,resource_code,action_code,status,description,
+    created_at,updated_at,api_key_enabled,api_key_risk_level,app_id,metadata_scope,
+    created_by_type,created_by_id,created_execution_reference,updated_by_type,updated_by_id,updated_execution_reference,version_no
+)
+SELECT id, NULL, resource || ':' || action, label, 'API', resource, action, 'ACTIVE', label,
+       CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, false, 'FORBIDDEN', NULL, 'GLOBAL',
+       'SYSTEM', NULL, 'migration:V20261212212337', 'SYSTEM', NULL, 'migration:V20261212212337', 0
+  FROM (VALUES
+    (2026121221233701, 'agent:definition', 'security-retire', '安全退役 Agent 版本'),
+    (2026121221233702, 'agent:capability', 'security-retire', '安全退役 Agent 能力版本'),
+    (2026121221233703, 'agent:definition', 'delete', '删除未使用的 Agent 定义'),
+    (2026121221233704, 'agent:capability', 'delete', '删除空的 Agent 能力目录'),
+    (2026121221233705, 'agent:definition', 'unbind', '解除已停用的 Agent 别名绑定'),
+    (2026121221233706, 'agent:mcp', 'delete', '删除未使用的 MCP 连接')
+  ) AS actions(id, resource, action, label);
+
+-- Read-only reverse closure, shared by preflight, locked retirement, restoration and staged cleanup.
+-- UNION reaches a fixed point even on a cycle. Depth saturates at two because only directness is exposed.
+CREATE FUNCTION agent_version_impacts(p_app bigint, p_tenant bigint, p_publication text, p_version bigint, p_abandon boolean)
+RETURNS TABLE(kind text, tenant_id bigint, id bigint, status text, direct boolean, blocking boolean, in_flight boolean,
+              actor_id bigint, via_skill boolean, native_kind text, operation_tenant bigint)
+LANGUAGE sql STABLE AS $$
+    with recursive walk(kind,tenant_id,id,depth,via_skill) as (
+        select cast(p_publication as text),p_tenant,p_version,0,false
+        union
+        select n.kind,n.tenant_id,n.id,least(2,w.depth+1),w.via_skill or n.kind='AGENT_SKILL_RELEASE'
+        from walk w cross join lateral (
+            select 'AGENT_CAPABILITY' as kind,tenant_id,id from agent_capability_version
+             where w.kind='AGENT_CAPABILITY' and app_id=p_app and compensation_capability_version_id=w.id
+            union all select 'AGENT_SKILL_RELEASE',tenant_id,skill_release_id from agent_skill_release_capability
+             where w.kind='AGENT_CAPABILITY' and app_id=p_app and capability_version_id=w.id
+            union all select 'AGENT_SKILL_RELEASE',tenant_id,skill_release_id from agent_skill_release_skill
+             where w.kind='AGENT_SKILL_RELEASE' and app_id=p_app and dependency_release_id=w.id
+            union all select 'AGENT_RELEASE',tenant_id,agent_release_id from agent_release_capability
+             where w.kind='AGENT_CAPABILITY' and app_id=p_app and capability_version_id=w.id
+            union all select 'AGENT_RELEASE',tenant_id,agent_release_id from agent_release_skill
+             where w.kind='AGENT_SKILL_RELEASE' and app_id=p_app and skill_release_id=w.id
+        ) n where w.tenant_id is null or n.tenant_id=w.tenant_id
+    ), nodes as (
+        select kind,tenant_id,id,min(depth) as depth,bool_and(via_skill) as via_skill
+        from walk group by kind,tenant_id,id
+    ), versions as (
+        select n.*,v.status,v.parent_id from nodes n cross join lateral (
+            select status,definition_id as parent_id from agent_release
+              where n.kind='AGENT_RELEASE' and app_id=p_app and id=n.id and tenant_id is not distinct from n.tenant_id
+            union all select status,definition_id from agent_skill_release
+              where n.kind='AGENT_SKILL_RELEASE' and app_id=p_app and id=n.id and tenant_id is not distinct from n.tenant_id
+            union all select status,capability_id from agent_capability_version
+              where n.kind='AGENT_CAPABILITY' and app_id=p_app and id=n.id and tenant_id is not distinct from n.tenant_id
+        ) v
+    ), agents as (select * from versions where kind='AGENT_RELEASE'),
+    runs as (
+        select r.id,r.tenant_id,r.status,a.depth,a.via_skill,
+               r.status in ('QUEUED','RUNNING','WAITING_APPROVAL','CANCEL_REQUESTED') as pending,
+               case when t.created_by_type='SYS_USER' then t.created_by_id end as actor
+          from agents a join agent_run r on r.source_app_id=p_app and r.agent_release_id=a.id
+            and (a.tenant_id is null or a.tenant_id=r.tenant_id)
+          left join agent_thread t on t.source_app_id=p_app and t.tenant_id=r.tenant_id
+            and t.id=r.thread_id and t.agent_release_id=a.id
+    ), drafts as (
+        select d.id,d.tenant_id,v.depth,v.via_skill from versions v cross join lateral (
+            select id,tenant_id from agent_draft where v.kind='AGENT_RELEASE' and app_id=p_app
+              and (base_release_id=v.id or materialized_release_id=v.id)
+            union all select draft_id,tenant_id from agent_draft_capability
+              where v.kind='AGENT_CAPABILITY' and app_id=p_app and capability_version_id=v.id
+            union all select draft_id,tenant_id from agent_draft_skill
+              where v.kind='AGENT_SKILL_RELEASE' and app_id=p_app and skill_release_id=v.id
+        ) d where v.tenant_id is null or v.tenant_id=d.tenant_id
+    ), impacts(kind,tenant_id,id,status,direct,blocking,in_flight,actor_id,via_skill,native_kind,operation_tenant) as (
+        select kind,tenant_id,id,status,depth=1,status='ACTIVE' or p_abandon,false,null::bigint,via_skill,
+               null::varchar,null::bigint from versions where depth>0
+        union all select 'AGENT_ALIAS',x.tenant_id,x.id,x.status,a.depth=0,x.status='ACTIVE' or p_abandon,
+               false,null,a.via_skill,null,null
+          from agents a join agent_alias x on x.app_id=p_app and x.definition_id=a.parent_id and x.release_id=a.id
+            and x.tenant_id is not distinct from a.tenant_id
+        union all select 'AGENT_POLICY',p.tenant_id,p.id,p.status,v.depth=0,true,false,null,v.via_skill,v.kind,null
+          from versions v join agent_policy p on p.app_id=p_app and p.tenant_id is not distinct from v.tenant_id
+           and p.scope_ref_id=v.id and p.status='ACTIVE' and
+            ((v.kind='AGENT_RELEASE' and p.policy_scope='AGENT_RELEASE')
+              or (v.kind='AGENT_CAPABILITY' and p.policy_scope='CAPABILITY'))
+        union all select 'AGENT_DRAFT',tenant_id,id,'DRAFT',min(depth)=0,p_abandon,false,null,bool_and(via_skill),null,null
+          from drafts group by tenant_id,id
+        union all select 'AGENT_RUN',tenant_id,id,status,depth=0,pending or p_abandon,pending,actor,via_skill,null,null from runs
+        union all select 'AGENT_APPROVAL',p.tenant_id,p.id,p.status,false,
+               r.pending and p.status in ('PENDING','APPROVED'),r.pending and p.status in ('PENDING','APPROVED'),
+               r.actor,r.via_skill,null,null
+          from runs r join agent_approval p on p.source_app_id=p_app and p.tenant_id=r.tenant_id and p.run_id=r.id
+        union all select 'AGENT_TOOL_CALL',c.tenant_id,c.id,c.status,false,
+               (r.pending and c.status in ('PROPOSED','WAITING_APPROVAL','APPROVED')) or c.status='EXECUTING',
+               c.status in ('EXECUTING','UNKNOWN') or (r.pending and c.status in ('PROPOSED','WAITING_APPROVAL','APPROVED')),
+               r.actor,r.via_skill,null,null
+          from runs r join agent_tool_call c on c.source_app_id=p_app and c.tenant_id=r.tenant_id and c.run_id=r.id
+        union all select 'AGENT_SESSION',s.tenant_id,s.id,
+               case when s.invalidated_at is not null then 'INVALIDATED'
+                    when s.execution_blocked_at is not null then 'BLOCKED' else 'ACTIVE' end,
+               a.depth=0,p_abandon or r.pending is true,r.pending is true,
+               case when s.requested_by_type='SYS_USER' then s.requested_by_id end,a.via_skill,null,null
+          from agents a join agent_scope_session s on s.source_app_id=p_app and s.agent_release_id=a.id
+           and (a.tenant_id is null or a.tenant_id=s.tenant_id)
+          left join runs r on r.id=s.active_run_id and r.tenant_id=s.tenant_id
+        union all select 'METADATA_INSTALLATION',p.tenant_id,p.installation_id,'CURRENT',v.depth=0,true,
+               false,null,v.via_skill,v.kind,i.operation_tenant_id
+          from versions v join agent_metadata_installation_publication p on p.resource_type=v.kind and p.app_id=p_app
+           and p.tenant_id is not distinct from v.tenant_id and p.parent_id=v.parent_id
+           and p.disposition='CURRENT' and p.previous_selected_version_id=v.id
+          join agent_metadata_publication_selection s on s.app_id=p.app_id and s.resource_type=p.resource_type
+           and s.tenant_id is not distinct from p.tenant_id and s.parent_id=p.parent_id
+           and s.resource_code=p.resource_code and s.selected_version_id=p.native_version_id
+          left join metadata_native_installation_action i on i.id=p.installation_action_id and i.action='INSTALL'
+           and i.entry_app_id=p.app_id and i.owner_app_id=p.app_id and i.owner_tenant_id is not distinct from p.tenant_id
+           and i.installation_id=p.installation_id and i.resource_type=p.resource_type and i.native_version_id=p.native_version_id
+    )
+    select i.kind::text,i.tenant_id,i.id,i.status::text,i.direct,i.blocking,i.in_flight,
+           i.actor_id,i.via_skill,i.native_kind::text,i.operation_tenant
+      from impacts i
+$$;
+
+
+-- ============================================================================
+-- Merged source migration: V20261212212825__workflow_manual_start_receipt.sql
+-- ============================================================================
+
+-- Immutable execution authority: a manual acceptance belongs to the initiating SYS_USER.
+-- The request and its digest are written only with the initial authority. No input values are duplicated.
+ALTER TABLE workflow_run_execution_authority
+    ADD COLUMN manual_start_request_id varchar(36),
+    ADD COLUMN manual_start_digest varchar(71),
+    ADD CONSTRAINT ck_workflow_manual_start_request CHECK (
+        (manual_start_request_id IS NULL AND manual_start_digest IS NULL)
+        OR (manual_start_request_id IS NOT NULL AND manual_start_digest IS NOT NULL
+            AND principal_type = 'SYS_USER' AND authentication_method = 'BEARER'
+            AND manual_start_request_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+            AND manual_start_digest ~ '^sha256:[0-9a-f]{64}$')
+    );
+
+CREATE UNIQUE INDEX uk_workflow_manual_start_request
+    ON workflow_run_execution_authority (source_app_id, tenant_id, principal_id, manual_start_request_id)
+    WHERE manual_start_request_id IS NOT NULL;
+
+
+-- ============================================================================
+-- Merged source migration: V20261212220226__agent_skill_abandonment.sql
+-- ============================================================================
+
+-- AUDIT-ACTOR-001: frozen Skill content retains its lifecycle metadata.
+-- The authenticated SYS_USER, timestamp and reason for abandonment belong to
+-- the immutable action log, never to the publication or retirement fields.
+ALTER TABLE agent_skill_lifecycle_action
+    DROP CONSTRAINT agent_skill_lifecycle_action_action_type_check,
+    DROP CONSTRAINT ck_agent_skill_action_target,
+    ADD CONSTRAINT ck_agent_skill_action_type CHECK (action_type IN ('RETIRE','SECURITY_RETIRE','ABANDON','DELETE_EMPTY')),
+    ADD CONSTRAINT ck_agent_skill_action_target CHECK (
+        (action_type='DELETE_EMPTY' AND release_id IS NULL)
+        OR (action_type IN ('RETIRE','SECURITY_RETIRE','ABANDON') AND release_id IS NOT NULL AND release_id>0)
+    );
+
+ALTER TABLE agent_skill_release
+    DROP CONSTRAINT ck_agent_skill_release_status,
+    DROP CONSTRAINT ck_agent_skill_release_lifecycle,
+    ADD CONSTRAINT ck_agent_skill_release_status CHECK (status IN ('STAGED','ACTIVE','RETIRED','ABANDONED')),
+    ADD CONSTRAINT ck_agent_skill_release_lifecycle CHECK (
+        (status IN ('STAGED','ABANDONED') AND published_by_type IS NULL AND published_by_id IS NULL
+            AND published_at IS NULL AND retired_by_type IS NULL AND retired_by_id IS NULL AND retired_at IS NULL)
+        OR (status='ACTIVE' AND published_by_type IS NOT NULL AND published_by_id IS NOT NULL
+            AND published_at IS NOT NULL AND retired_by_type IS NULL AND retired_by_id IS NULL AND retired_at IS NULL)
+        OR (status='RETIRED' AND published_by_type IS NOT NULL AND published_by_id IS NOT NULL
+            AND published_at IS NOT NULL AND retired_by_type IS NOT NULL AND retired_by_id IS NOT NULL AND retired_at IS NOT NULL)
+    );
+
+CREATE OR REPLACE FUNCTION guard_agent_skill_native_history() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'Agent skill native history is immutable'; END IF;
+    IF (to_jsonb(NEW) - ARRAY['status','published_by_type','published_by_id','published_at','retired_by_type','retired_by_id','retired_at','updated_at','version_no'])
+       IS DISTINCT FROM
+       (to_jsonb(OLD) - ARRAY['status','published_by_type','published_by_id','published_at','retired_by_type','retired_by_id','retired_at','updated_at','version_no']) THEN
+        RAISE EXCEPTION 'Agent skill native content is immutable';
+    END IF;
+    IF NEW IS NOT DISTINCT FROM OLD THEN RETURN NEW; END IF;
+    IF NOT ((OLD.status='STAGED' AND NEW.status IN ('ACTIVE','ABANDONED')) OR (OLD.status='ACTIVE' AND NEW.status='RETIRED'))
+            OR NEW.version_no <> OLD.version_no + 1 THEN
+        RAISE EXCEPTION 'Agent skill native lifecycle cannot be rewritten';
+    END IF;
+    IF OLD.status='ACTIVE' AND (NEW.published_by_type IS DISTINCT FROM OLD.published_by_type
+            OR NEW.published_by_id IS DISTINCT FROM OLD.published_by_id OR NEW.published_at IS DISTINCT FROM OLD.published_at) THEN
+        RAISE EXCEPTION 'Agent skill native publication facts are immutable';
+    END IF;
+    RETURN NEW;
+END $$;
+
+
+-- ============================================================================
+-- Merged source migration: V20261212220454__agent_draft_deletion.sql
+-- ============================================================================
+
+-- AUDIT-ACTOR-001: immutable deletion facts for unsubmitted Agent Studio drafts.
+-- Revision numbers continue across deletion. No draft content or credentials are retained here.
+CREATE TABLE agent_draft_deletion (
+    id bigint PRIMARY KEY CHECK (id > 0),
+    app_id bigint NOT NULL CHECK (app_id > 0),
+    tenant_id bigint,
+    operation_tenant_id bigint NOT NULL CHECK (operation_tenant_id > 0),
+    definition_id bigint NOT NULL CHECK (definition_id > 0),
+    draft_id bigint NOT NULL UNIQUE CHECK (draft_id > 0),
+    expected_version_no bigint NOT NULL CHECK (expected_version_no >= 0),
+    result_version_no bigint NOT NULL CHECK (result_version_no = expected_version_no + 1),
+    actor_type varchar(24) NOT NULL CHECK (actor_type = 'SYS_USER'),
+    actor_id bigint NOT NULL CHECK (actor_id > 0),
+    reason varchar(1000) NOT NULL CHECK (btrim(reason) <> ''),
+    idempotency_key varchar(128) NOT NULL CHECK (idempotency_key ~ '^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$'),
+    request_hash varchar(64) NOT NULL CHECK (request_hash ~ '^[0-9a-f]{64}$'),
+    trace_id text,
+    occurred_at timestamptz NOT NULL,
+    CHECK (tenant_id IS NULL OR tenant_id = operation_tenant_id),
+    UNIQUE NULLS NOT DISTINCT (app_id, tenant_id, operation_tenant_id, actor_id, idempotency_key),
+    UNIQUE NULLS NOT DISTINCT (app_id, tenant_id, definition_id, result_version_no)
+);
+
+CREATE TRIGGER trg_agent_draft_deletion_immutable BEFORE UPDATE OR DELETE ON agent_draft_deletion
+    FOR EACH ROW EXECUTE FUNCTION agent_reject_directory_action_mutation();
+
+
+-- ============================================================================
+-- Merged source migration: V20261212220530__agent_policy_active_retired.sql
+-- ============================================================================
+
+-- AUDIT-ACTOR-001: immutable policy revisions with their activation and retirement
+-- actors. No policy history is rewritten and no operator is synthesized.
+-- Preflight: SELECT count(*) FROM agent_policy WHERE status='STAGED' must return zero.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM agent_policy WHERE status='STAGED') THEN
+        RAISE EXCEPTION 'Agent policy migration cannot proceed with STAGED history; review the affected policy revisions before upgrading';
+    END IF;
+END $$;
+
+ALTER TABLE agent_policy
+    DROP CONSTRAINT ck_agent_policy_status,
+    DROP CONSTRAINT ck_agent_policy_lifecycle,
+    ADD CONSTRAINT ck_agent_policy_status CHECK (status IN ('ACTIVE','RETIRED')),
+    ADD CONSTRAINT ck_agent_policy_lifecycle CHECK (
+        activated_by IS NOT NULL AND activated_by>0 AND activated_at IS NOT NULL
+        AND ((status='ACTIVE' AND retired_by IS NULL AND retired_at IS NULL)
+          OR (status='RETIRED' AND retired_by IS NOT NULL AND retired_by>0 AND retired_at IS NOT NULL))
+    );
+
+
+-- ============================================================================
+-- Merged source migration: V20261221155000__saasforge_file_parse_retention_setting.sql
+-- ============================================================================
+
+-- Move the owned-retention session setting into the public saasforge namespace.
+-- The delivered initialization baseline remains byte-identical and is protected
+-- by scripts/check_no_physical_foreign_keys.py.
+
+CREATE OR REPLACE FUNCTION public.guard_file_parse_flow_attempt() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF TG_OP='DELETE' THEN
+        IF current_setting('saasforge.file_parse_flow_retention_run',true)=OLD.flow_run_id::text THEN RETURN OLD; END IF;
+        RAISE EXCEPTION 'flow attempt deletion requires owned retention';
+    END IF;
+    IF OLD.outcome<>'RUNNING' THEN RAISE EXCEPTION 'terminal flow attempts are immutable'; END IF;
+    IF (to_jsonb(NEW)-ARRAY['outcome','lease_until','native_ref_kind','native_ref_id','native_use','native_slot','target_binding_digest','reused_from_attempt_id','output_payload','output_ref','output_digest','error_type','error_code','completed_at'])
+        IS DISTINCT FROM (to_jsonb(OLD)-ARRAY['outcome','lease_until','native_ref_kind','native_ref_id','native_use','native_slot','target_binding_digest','reused_from_attempt_id','output_payload','output_ref','output_digest','error_type','error_code','completed_at']) THEN
+        RAISE EXCEPTION 'flow attempt execution identity is immutable';
+    END IF;
+    IF OLD.native_ref_id IS NOT NULL AND ROW(NEW.native_ref_kind,NEW.native_ref_id,NEW.native_use,NEW.native_slot,NEW.target_binding_digest)
+        IS DISTINCT FROM ROW(OLD.native_ref_kind,OLD.native_ref_id,OLD.native_use,OLD.native_slot,OLD.target_binding_digest) THEN
+        RAISE EXCEPTION 'flow native effect identity cannot change';
+    END IF;
+    IF NEW.reused_from_attempt_id IS DISTINCT FROM OLD.reused_from_attempt_id AND
+        (OLD.reused_from_attempt_id IS NOT NULL OR OLD.native_ref_id IS NOT NULL OR NEW.reused_from_attempt_id IS NULL
+            OR NEW.native_ref_id IS NULL OR NEW.native_use IS DISTINCT FROM 'REUSE') THEN
+        RAISE EXCEPTION 'flow reuse origin may only bind with the first native reuse';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.guard_file_parse_flow_immutable_fact() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF TG_OP='DELETE' AND current_setting('saasforge.file_parse_flow_retention_run',true)=OLD.flow_run_id::text THEN RETURN OLD; END IF;
+    RAISE EXCEPTION 'flow decisions manifests and dependency links are immutable';
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.guard_file_parse_flow_node() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF TG_OP='DELETE' THEN
+        IF current_setting('saasforge.file_parse_flow_retention_run',true)=OLD.flow_run_id::text THEN RETURN OLD; END IF;
+        RAISE EXCEPTION 'flow node deletion requires owned retention';
+    END IF;
+    IF (to_jsonb(NEW)-ARRAY['state','current_attempt','activation_no','current_job_id','accepted_attempt_id','reuse_decision_id','result_digest','next_run_at','error_type','error_code','execution_ref','updated_at','version_no'])
+        IS DISTINCT FROM (to_jsonb(OLD)-ARRAY['state','current_attempt','activation_no','current_job_id','accepted_attempt_id','reuse_decision_id','result_digest','next_run_at','error_type','error_code','execution_ref','updated_at','version_no']) THEN
+        RAISE EXCEPTION 'flow node instance identity is immutable';
+    END IF;
+    IF NEW.current_attempt<OLD.current_attempt OR NEW.activation_no<OLD.activation_no
+        OR (OLD.accepted_attempt_id IS NOT NULL AND NEW.accepted_attempt_id IS DISTINCT FROM OLD.accepted_attempt_id) THEN RAISE EXCEPTION 'flow accepted attempt cannot be rewritten'; END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.guard_file_parse_flow_run() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF TG_OP='DELETE' THEN
+        IF current_setting('saasforge.file_parse_flow_retention_run',true)=OLD.id::text THEN RETURN OLD; END IF;
+        RAISE EXCEPTION 'flow run deletion requires owned retention';
+    END IF;
+    IF (to_jsonb(NEW)-ARRAY['state','generation','owner_generation','parent_job_id','active_receipt_id','execution_window_no','deadline','expression_evaluation_count','dynamic_node_count','persisted_bytes','result_digest','safe_error_code','wait_reason','execution_ref','updated_at','version_no'])
+        IS DISTINCT FROM (to_jsonb(OLD)-ARRAY['state','generation','owner_generation','parent_job_id','active_receipt_id','execution_window_no','deadline','expression_evaluation_count','dynamic_node_count','persisted_bytes','result_digest','safe_error_code','wait_reason','execution_ref','updated_at','version_no']) THEN
+        RAISE EXCEPTION 'flow first plan input and owner are immutable';
+    END IF;
+    IF NEW.expression_evaluation_count<OLD.expression_evaluation_count OR NEW.dynamic_node_count<OLD.dynamic_node_count OR NEW.persisted_bytes<OLD.persisted_bytes
+        OR NEW.generation<OLD.generation OR NEW.execution_window_no<OLD.execution_window_no THEN RAISE EXCEPTION 'flow cumulative facts cannot be reset'; END IF;
+    IF NEW.execution_window_no=OLD.execution_window_no AND NEW.deadline IS DISTINCT FROM OLD.deadline THEN RAISE EXCEPTION 'flow deadline requires a new execution window'; END IF;
+    RETURN NEW;
+END;
+$$;
+
+
+-- ============================================================================
+-- Merged source migration: V20261222185256__allow_provider_external_identity_ids.sql
+-- ============================================================================
+
+-- Allow directory providers to use numeric or protocol-defined external identity identifiers.
+ALTER TABLE public.iam_user_directory_sync_item
+    DROP CONSTRAINT iam_user_directory_sync_item_external_user_uuid_check;
+
+ALTER TABLE public.iam_user_directory_sync_item
+    ADD CONSTRAINT iam_user_directory_sync_item_external_user_uuid_check
+        CHECK (external_user_uuid ~ '^(0|-?[1-9][0-9]*|[A-Za-z0-9][A-Za-z0-9._:@-]{0,79})$');
+
+ALTER TABLE public.sys_user_external_identity
+    DROP CONSTRAINT sys_user_external_identity_external_user_uuid_check;
+
+ALTER TABLE public.sys_user_external_identity
+    ADD CONSTRAINT sys_user_external_identity_external_user_uuid_check
+        CHECK (external_user_uuid ~ '^(0|-?[1-9][0-9]*|[A-Za-z0-9][A-Za-z0-9._:@-]{0,79})$');
+
+-- ============================================================================
+-- Merged source migration: V20261222192300__remove_wrapped_sms_legacy.sql
+-- ============================================================================
+
+-- Remove the retired wrapped SMS credential binding and readiness record.
+DELETE FROM public.credential_adoption_batch
+WHERE batch_code = 'NOTIFICATION_WRAPPED_SMS'
+  AND execution_scope = 'PLATFORM'
+  AND state = 'VERIFIED_EMPTY'
+  AND source_count = 0;
+
+DROP TABLE public.notification_wrapped_sms_credential_binding;
+
+-- ============================================================================
+-- Merged source migration: V20261222201000__tenant_scope_external_identity_login.sql
+-- ============================================================================
+
+-- Bind external identities and login attempts to an explicit tenant.
+ALTER TABLE public.sys_user_external_identity
+    ADD COLUMN tenant_id bigint;
+
+-- Existing rows are mapped only through an explicit persisted tenant relation.
+-- Rows without a unique directory-run or user-membership mapping abort this migration.
+-- Tenant assignment is a migration fact update, so the old state-transition guards are
+-- paused only for these updates and are restored before the new constraints are installed.
+ALTER TABLE public.sys_user_external_identity
+    DISABLE TRIGGER external_identity_authority_guard,
+    DISABLE TRIGGER external_identity_coordinate_guard,
+    DISABLE TRIGGER external_identity_maintenance_guard;
+
+ALTER TABLE public.auth_external_login_attempt
+    DISABLE TRIGGER external_attempt_authority_guard,
+    DISABLE TRIGGER external_login_attempt_guard;
+
+DO $$
+DECLARE
+    conflicting_identity_count bigint;
+BEGIN
+    SELECT count(*) INTO conflicting_identity_count
+    FROM public.sys_user_external_identity identity_row
+    JOIN public.iam_user_directory_sync_run sync_run ON sync_run.id = identity_row.last_sync_run_id
+    JOIN (
+        SELECT user_id, min(tenant_id) AS tenant_id
+        FROM public.sys_user_tenant
+        WHERE status = 'ACTIVE'
+        GROUP BY user_id
+        HAVING count(DISTINCT tenant_id) = 1
+    ) membership ON membership.user_id = identity_row.user_id
+    WHERE sync_run.tenant_id <> membership.tenant_id;
+    IF conflicting_identity_count > 0 THEN
+        RAISE EXCEPTION USING
+            MESSAGE = format('TENANT_MAPPING_REQUIRED conflicting_identity_mappings=%s', conflicting_identity_count),
+            ERRCODE = '23514';
+    END IF;
+END $$;
+
+UPDATE public.sys_user_external_identity identity_row
+SET tenant_id = sync_run.tenant_id,
+    updated_at = GREATEST(identity_row.updated_at, CURRENT_TIMESTAMP),
+    version_no = identity_row.version_no + 1
+FROM public.iam_user_directory_sync_run sync_run
+WHERE identity_row.tenant_id IS NULL
+  AND identity_row.last_sync_run_id = sync_run.id;
+
+UPDATE public.sys_user_external_identity identity_row
+SET tenant_id = membership.tenant_id,
+    updated_at = GREATEST(identity_row.updated_at, CURRENT_TIMESTAMP),
+    version_no = identity_row.version_no + 1
+FROM (
+    SELECT user_id, min(tenant_id) AS tenant_id
+    FROM public.sys_user_tenant
+    WHERE status = 'ACTIVE'
+    GROUP BY user_id
+    HAVING count(DISTINCT tenant_id) = 1
+) membership
+WHERE identity_row.tenant_id IS NULL
+  AND identity_row.user_id = membership.user_id;
+
+ALTER TABLE public.sys_user_external_identity
+    DROP CONSTRAINT IF EXISTS uq_external_identity_key;
+
+ALTER TABLE public.sys_user_external_identity
+    ADD CONSTRAINT sys_user_external_identity_tenant_id_check CHECK (tenant_id > 0),
+    ADD CONSTRAINT uq_external_identity_tenant_key UNIQUE (tenant_id, source_code, enterprise_namespace, external_user_uuid);
+
+ALTER TABLE public.auth_external_login_attempt
+    ADD COLUMN tenant_id bigint;
+
+UPDATE public.auth_external_login_attempt attempt
+SET tenant_id = identity_row.tenant_id,
+    version_no = attempt.version_no + 1
+FROM public.sys_user_external_identity identity_row
+WHERE attempt.tenant_id IS NULL
+  AND attempt.external_identity_id = identity_row.id;
+
+ALTER TABLE public.sys_user_external_identity
+    ENABLE TRIGGER external_identity_authority_guard,
+    ENABLE TRIGGER external_identity_coordinate_guard,
+    ENABLE TRIGGER external_identity_maintenance_guard;
+
+ALTER TABLE public.auth_external_login_attempt
+    ENABLE TRIGGER external_attempt_authority_guard,
+    ENABLE TRIGGER external_login_attempt_guard;
+
+DO $$
+DECLARE
+    unmapped_identity_count bigint;
+    unmapped_attempt_count bigint;
+    invalid_identity_tenant_count bigint;
+    invalid_attempt_tenant_count bigint;
+BEGIN
+    SELECT count(*) INTO unmapped_identity_count
+    FROM public.sys_user_external_identity
+    WHERE tenant_id IS NULL;
+    SELECT count(*) INTO unmapped_attempt_count
+    FROM public.auth_external_login_attempt
+    WHERE tenant_id IS NULL;
+    SELECT count(*) INTO invalid_identity_tenant_count
+    FROM public.sys_user_external_identity identity_row
+    LEFT JOIN public.sys_tenant tenant ON tenant.id = identity_row.tenant_id
+    WHERE identity_row.tenant_id IS NOT NULL AND tenant.id IS NULL;
+    SELECT count(*) INTO invalid_attempt_tenant_count
+    FROM public.auth_external_login_attempt attempt
+    LEFT JOIN public.sys_tenant tenant ON tenant.id = attempt.tenant_id
+    WHERE attempt.tenant_id IS NOT NULL AND tenant.id IS NULL;
+    IF unmapped_identity_count > 0 OR unmapped_attempt_count > 0
+            OR invalid_identity_tenant_count > 0 OR invalid_attempt_tenant_count > 0 THEN
+        RAISE EXCEPTION USING
+            MESSAGE = format('TENANT_MAPPING_REQUIRED identities_unmapped=%s attempts_unmapped=%s identities_invalid=%s attempts_invalid=%s',
+                unmapped_identity_count, unmapped_attempt_count,
+                invalid_identity_tenant_count, invalid_attempt_tenant_count),
+            ERRCODE = '23514';
+    END IF;
+END $$;
+
+ALTER TABLE public.sys_user_external_identity
+    ALTER COLUMN tenant_id SET NOT NULL;
+
+ALTER TABLE public.auth_external_login_attempt
+    ALTER COLUMN tenant_id SET NOT NULL;
+
+ALTER TABLE public.auth_external_login_attempt
+    ADD CONSTRAINT auth_external_login_attempt_tenant_id_check CHECK (tenant_id > 0);
+
+CREATE INDEX ix_external_attempt_tenant_expiry
+    ON public.auth_external_login_attempt (tenant_id, source_app_id, expires_at, id);
+
+CREATE INDEX ix_external_identity_tenant_candidates
+    ON public.sys_user_external_identity (tenant_id, source_code, enterprise_namespace, binding_status, id);
+
+CREATE OR REPLACE FUNCTION public.auth_external_login_attempt_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF OLD.status IN ('CONSUMED','FAILED') THEN
+        RAISE EXCEPTION USING MESSAGE='EXTERNAL_LOGIN_ATTEMPT_TERMINAL',ERRCODE='23514';
+    END IF;
+    IF ROW(NEW.id,NEW.source_app_id,NEW.tenant_id,NEW.client_code,NEW.source_code,NEW.enterprise_namespace,
+        NEW.attempt_code,NEW.challenge_digest,NEW.request_reference,NEW.requested_at)
+        IS DISTINCT FROM ROW(OLD.id,OLD.source_app_id,OLD.tenant_id,OLD.client_code,OLD.source_code,OLD.enterprise_namespace,
+        OLD.attempt_code,OLD.challenge_digest,OLD.request_reference,OLD.requested_at)
+        OR NEW.expires_at>OLD.expires_at OR NEW.version_no<>OLD.version_no+1
+        OR (OLD.status='CREATED' AND NEW.status NOT IN ('TOKEN_VERIFIED','FAILED'))
+        OR (OLD.status='TOKEN_VERIFIED' AND NEW.status NOT IN ('CONSUMED','FAILED'))
+        OR (OLD.status='TOKEN_VERIFIED' AND ROW(NEW.external_identity_id,NEW.verified_user_id,NEW.verified_at,
+            NEW.token_expires_at,NEW.exchange_digest,NEW.exchange_expires_at) IS DISTINCT FROM
+            ROW(OLD.external_identity_id,OLD.verified_user_id,OLD.verified_at,
+            OLD.token_expires_at,OLD.exchange_digest,OLD.exchange_expires_at)) THEN
+        RAISE EXCEPTION USING MESSAGE='EXTERNAL_LOGIN_ATTEMPT_TRANSITION_INVALID',ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.iam_external_identity_coordinate_guard() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF ROW(NEW.tenant_id,NEW.source_code,NEW.enterprise_namespace,NEW.external_user_uuid)
+        IS DISTINCT FROM ROW(OLD.tenant_id,OLD.source_code,OLD.enterprise_namespace,OLD.external_user_uuid) THEN
+        RAISE EXCEPTION USING MESSAGE='IAM_EXTERNAL_IDENTITY_COORDINATE_IMMUTABLE',ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END $$;
+
+COMMENT ON TABLE public.sys_user_external_identity IS 'Tenant-scoped mutable IAM identity; external coordinates are unique within a tenant.';
+COMMENT ON TABLE public.auth_external_login_attempt IS 'Tenant-bound external authentication attempt; anonymous request reference and verified SYS_USER; no tokens';
+
+-- ============================================================================
+-- Merged source migration: V20261222223000__remove_xxl_job_scheduler_type.sql
+-- ============================================================================
+
+-- Remove the retired XXL-JOB scheduler type from platform schedule contracts.
+ALTER TABLE scheduled_task_schedule
+    DROP CONSTRAINT scheduled_task_schedule_scheduler_type_check,
+    ADD CONSTRAINT scheduled_task_schedule_scheduler_type_check
+        CHECK (scheduler_type IN ('SPRING', 'ELASTIC_JOB', 'MANUAL'));
+
+ALTER TABLE scheduled_task_trigger_record
+    DROP CONSTRAINT scheduled_task_trigger_scheduler_type_check,
+    ADD CONSTRAINT scheduled_task_trigger_scheduler_type_check
+        CHECK (scheduler_type IN ('SPRING', 'ELASTIC_JOB', 'MANUAL'));
+

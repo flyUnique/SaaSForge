@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reject all physical foreign keys while preserving delivered Flyway baselines."""
+"""Reject all physical foreign keys while preserving the delivered complete Flyway migration."""
 import hashlib
 import os
 import pathlib
@@ -8,10 +8,8 @@ import subprocess
 import sys
 
 DELIVERED_BASELINES = {
-    "backend/saasforge-app/src/main/resources/db/migration/V20261117102500__initialize_platform.sql":
-        "3f793cf43aeecc2cc3b485e1ae3bffc00764fd2f40497343eaa991cd6a70ad90",
-    "backend/saasforge-app/src/main/resources/db/migration/V20261117102501__seed_platform.sql":
-        "1c4753c85c66f58bd1c16466cb46519f67477346929b448be3f7a12375e57eb4",
+    "backend/saasforge-app/src/main/resources/db/migration/V20261222223000__complete_platform_schema.sql":
+        "7f202e71451198dbbf28f2a6bddc3633785cdf17413fe57c1671cae9a9684bb2",
 }
 
 IGNORED_DIRECTORIES = {".git", "target", "node_modules", ".venv", "__pycache__"}
@@ -101,7 +99,7 @@ def violations(root: pathlib.Path) -> list[str]:
         if not source.is_file():
             failures.append(f"{relative}: delivered baseline missing")
         elif hashlib.sha256(source.read_bytes()).hexdigest() != expected:
-            failures.append(f"{relative}: delivered baseline checksum changed; append a migration instead")
+            failures.append(f"{relative}: delivered baseline checksum changed; update the complete migration checksum intentionally")
     for source in sorted(source_files(root)):
         relative = source.relative_to(root)
         if any(part in IGNORED_DIRECTORIES for part in relative.parts) or not source.is_file():
@@ -120,7 +118,7 @@ def main() -> int:
     if failures:
         print("\n".join(failures), file=sys.stderr)
         return 1
-    print("No physical foreign key declarations; delivered baseline checksums unchanged.")
+    print("No physical foreign key declarations; delivered migration checksum unchanged.")
     return 0
 
 

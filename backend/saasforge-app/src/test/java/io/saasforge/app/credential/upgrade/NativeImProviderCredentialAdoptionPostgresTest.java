@@ -50,8 +50,7 @@ class NativeImProviderCredentialAdoptionPostgresTest {
 
     static void verifyMigration(DriverManagerDataSource database) throws Exception {
         var jdbc = new JdbcTemplate(database);
-        Flyway.configure().dataSource(database).locations("classpath:db/migration")
-                .target("20261129094547").load().migrate();
+        Flyway.configure().dataSource(database).locations("classpath:db/migration").load().migrate();
         PlatformSchemaFixture.seedScope(database, 2L, 2L);
         var first = new CredentialScope(1L, 1L);
         var second = new CredentialScope(2L, 2L);
