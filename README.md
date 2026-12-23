@@ -1,15 +1,95 @@
 # SaaSForge
 
-SaaSForge 是业务中立的 SaaS 能力平台脚手架。新增业务使用独立模块接入，能力模块只提供机制和扩展端口。
+SaaSForge 是业务中立的 SaaS 能力平台。当前仓库以模块化单体承载通用平台能力，新增行业业务使用独立模块接入。能力模块只提供机制、持久化契约和扩展端口，业务模块拥有自己的领域模型、规则、权限和迁移。
 
-## 当前内容
+## 架构概览
 
-- 后端：common 公共契约、modules 可复用能力、app 启动与 API 装配。
-- 管理后台：admin-web 的登录、IAM、权限和平台控制台宿主。
-- 共享控制台：packages/platform-console 的平台页面、菜单、路由权限、API 与组件。
-- 本地依赖：PostgreSQL、Redis、MinIO；MQ、模型、沙箱和外部服务按配置启用。
+```text
+admin-web + packages/platform-console
+                │
+                ▼
+        saasforge-app /api/v1
+                │
+   ┌────────────┼────────────┐
+   ▼            ▼            ▼
+common     saasforge-modules  独立业务模块
+公共契约    通用平台能力        领域规则与业务数据
+                │
+                ▼
+ PostgreSQL / Redis / 对象存储 / MQ / 外部 Provider
+```
 
-当前仓库不包含行业业务聚合或独立客户前端。数据库使用结构与最小目录两份新库初始化脚本，直接创建 395 张平台表和 1 个视图；已有数据库的校验值边界见[数据库初始化](./docs/scope/database-initialization.md)。验证结果以当前版本的实际执行记录为准。
+- `saasforge-common` 提供错误、ID、安全上下文、事件运行时和持久化支撑。
+- `saasforge-modules` 提供可复用能力，模块之间通过公开端口、事件和受控桥接协作。
+- `saasforge-app` 负责启动、配置、Flyway、跨模块装配和 `/api/v1/**` Web API。
+- `admin-web` 是管理后台宿主，`packages/platform-console` 提供平台页面、菜单、路由权限、API 和共享组件。
+- 新业务与 `common/modules/app` 并列，按 `domain / application / adapter / config` 组织，由 app 负责装配。
+
+## 当前架构具备的能力
+
+平台能力按职责拆分如下。模块已经提供通用机制，具体行业策略仍由接入业务提供。
+
+### 平台治理与安全
+
+- IAM 支持用户、组织、成员关系、App、租户、角色、权限和数据范围。
+- Auth Session 支持 Bearer、API Key、Grant、外部登录尝试和认证会话生命周期。
+- Credential 提供类型化凭据、加密材料、租户/App/平台归属、OAuth2 获取刷新、授权回调和原生凭据操作。
+- Audit、Verification 和 Share Link 提供独立审计、受控验证和分享凭证能力。
+- App、Tenant、`source_app_id` 和操作主体贯穿命令、查询、Repository、事件、任务和审计记录。
+
+### 异步任务、调度与消息
+
+- Async Task 提供持久化任务、重试、步骤、锁、恢复和调度端口。
+- Scheduled Task 提供任务定义、触发记录和执行作用域。
+- Messaging 提供统一消息接口、Outbox、消费分发和消费日志，并桥接 Kafka、RabbitMQ、RocketMQ。
+- Notification 提供消息请求、投递状态、去重、可靠受理和恢复机制。
+- Workflow 和 Todo 提供模板、实例、节点、编排状态、业务引用和待办生命周期。
+
+### 文件、文档与签署
+
+- File 提供对象存储抽象、文件状态、业务绑定、预览、替换、删除和留存守卫。
+- File Parsing 提供来源管理、文档路由、预处理、OCR/AI 抽取、候选结果、质量修复、采纳和投递。
+- Document、PDF 和 OCR 提供文档处理、版面、坐标、字段来源及多厂商路由契约。
+- Contract 和 E-sign 提供合同结构、签署执行、回调和签署状态管理。
+
+### AI、Agent 与隔离执行
+
+- AI 提供模型目录、模型版本、路由选择、调用边界和执行证据。
+- Agent 提供 Agent、Tool、Skill、MCP、会话、工作区、发布和运行治理。
+- IM 提供标准消息、HTTP 接入、流式输出和 Agent 集成。
+- Sandbox 提供隔离执行、运行时客户端、E2B/OpenSandbox 适配和操作结果契约。
+- Managed Function 与 External Automation 提供受控云函数、异步回写和外部自动化桥接。
+- 知识库、长期记忆和评测通过外部服务端口接入，当前仓库不内置对应业务数据库。
+
+### 数据、元数据与分析
+
+- Data Exchange 提供外部数据库连接、数据源、导入导出、候选隔离和独立审核。
+- Metadata 提供版本化资源、草稿、发布、恢复和通用选版路由。
+- BI 和 Reporting 提供查询、校验、预览、报表计划、执行和结果快照。
+- Ledger 提供快照、钻取和当前授权下的事实溯源。
+- Expression 提供表达式解析与执行，Cache 提供统一缓存入口。
+- Apollo Config 提供配置接入与运行时配置装配。
+
+### 支付、用量与留存
+
+- Payment 提供支付单、通道尝试、回调处理和幂等去重。
+- Usage 记录类型化请求、计量事实、真实请求主体和独立执行引用，不负责定价与结算策略。
+- Data Retention 提供资源目标、保留策略、法律保留、清理编排和任务恢复。
+
+### 外部 HTTP 与基础接入
+
+- HTTP Client 提供受控端点、凭据授权、独立 mTLS 和单次有界 HTTP 调用。
+- Verification、外部目录和 SSO 接入使用可信 App、租户和会话上下文。
+- 对象存储、Redis、PostgreSQL 和统一 MQ 是平台基础依赖。模型、沙箱、云函数和外部服务 Provider 是否可用取决于部署配置、凭据和实际授权。
+
+## 当前不包含的内容
+
+- 当前仓库不包含具体行业业务聚合、交易流程或独立客户前端。
+- `packages/api-client`、`packages/shared-types` 和 `packages/ui` 尚未抽取为独立共享包。
+- 外部 Provider 的生产凭据、真实业务数据切换和旧格式恢复工具不随脚手架提供。
+- 平台只提供通用机制，不在 `common` 或 `modules` 中固化行业权限码、业务文案、指派规则或业务状态。
+
+数据库使用单一完整 Flyway migration 初始化空库，创建 406 张平台表、1 个视图、零物理外键、405 行平台目录和 19 条空库就绪记录。已有数据库的边界见[数据库初始化](./docs/scope/database-initialization.md)。验证结果以当前版本的实际执行记录为准。
 
 ## 接入业务
 
