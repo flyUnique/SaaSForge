@@ -32,6 +32,9 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   assert.match(consoleSource, /if \(action\) \{ state\.actionResult/);
   assert.doesNotMatch(consoleSource, /toast/);
   assert.match(pages, /workflow-runtime-page/);
+  assert.match(pages, /file-profile-editor-workspace/);
+  assert.match(pages, /输入策略/);
+  assert.match(pages, /质量与留存/);
   assert.match(pages, /返回运行查询/);
   assert.match(pages, /im-workbench-mock/);
   assert.match(pages, /im-list-header/);
