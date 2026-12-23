@@ -4,9 +4,7 @@ import { resolve } from 'node:path';
 import vm from 'node:vm';
 
 const root = resolve(import.meta.dirname, '..');
-const html = readFileSync(resolve(root, 'admin-web/preview/prototype-hub.html'), 'utf8');
-const script = html.match(/<script>([\s\S]*)<\/script>/)?.[1];
-if (!script) throw new Error('prototype-hub.html is missing its inline script');
+const script = readFileSync(resolve(root, 'admin-web/preview/prototype-console-pages.js'), 'utf8');
 const pageSpecSource = script.slice(script.indexOf('function pageSpec()'), script.indexOf('function pageFrame'));
 const context = { state: { selectedPath: '', selectedLabel: '' } };
 vm.createContext(context);
@@ -35,7 +33,7 @@ const entries = (manifest.entries ?? []).map((entry) => {
 });
 
 const output = {
-  generatedFrom: 'admin-web/preview/prototype-hub.html::pageSpec',
+  generatedFrom: 'admin-web/preview/prototype-console-pages.js::pageSpec',
   entries
 };
 writeFileSync(resolve(root, 'admin-web/preview/prototype-page-map.json'), `${JSON.stringify(output, null, 2)}\n`);
