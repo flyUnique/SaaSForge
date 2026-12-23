@@ -355,3 +355,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .workflow-canvas { padding: 18px; }
   .workflow-canvas .canvas-grid { grid-template-columns: 1fr 1fr; }
 }
+
+/* Stateful mock interaction affordances */
+.table-shell { overflow-x: auto; }
+.table-pagination { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 12px; color: var(--color-text-muted); font-size: 12px; }
+.table-pagination__actions { display: flex; align-items: center; gap: 10px; }
+.table-pagination .button { min-height: 30px; padding: 0 10px; }
+.page-notice { color: var(--color-brand-strong); font-weight: 600; }
+.action-result { border-left: 3px solid var(--color-success); }
+@media (max-width: 767px) {
+  .table-pagination { align-items: flex-start; flex-direction: column; }
+}
