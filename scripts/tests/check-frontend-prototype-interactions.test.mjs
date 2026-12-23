@@ -39,6 +39,17 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   assert.match(pages, /email-settings-card/);
   assert.match(pages, /发送消息记录/);
   assert.match(pages, /外部站点账号/);
+  assert.match(pages, /security-account-summary/);
+  assert.match(pages, /配置 API Key 权限/);
+  assert.match(consoleSource, /renderRawApiKey/);
+  assert.match(consoleSource, /copy-api-key/);
+  assert.match(pages, /App 管理模型/);
+  assert.match(pages, /全局网关模型/);
+  assert.match(pages, /修订历史 · gateway\/default/);
+  assert.match(pages, /消息集群连接/);
+  assert.match(pages, /messaging-detail-drawer/);
+  assert.match(pages, /新增消费订阅/);
+  assert.match(consoleSource, /sync-models/);
   assert.match(pages, /insert-email-variable/);
   assert.match(pages, /metadata-release-card/);
   assert.match(pages, /metadata-installation-progress/);

@@ -545,6 +545,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 .metadata-release-card { overflow: hidden; }
 .metadata-release-card .card-heading { align-items: flex-start; }
+.security-account-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.security-account-summary div { display: grid; gap: 4px; }
+.security-account-summary span { color: var(--color-text-muted); font-size: 12px; }
+.security-permission-tree { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-surface-soft); }
+.security-permission-tree label { display: flex; align-items: center; gap: 8px; }
+.inline-control { display: flex; gap: 8px; align-items: center; }
+.inline-control input { flex: 1; }
 .metadata-type-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .metadata-type-grid div { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-surface-soft); }
 .metadata-type-grid span { color: var(--color-text-muted); font-size: 12px; }
@@ -561,7 +568,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .metadata-detail-summary span { color: var(--color-text-muted); font-size: 12px; }
 .metadata-detail-summary strong { overflow-wrap: anywhere; font-size: 13px; }
 @media (max-width: 767px) {
-  .metadata-type-grid, .metadata-installation-steps { grid-template-columns: 1fr; }
+  .security-account-summary, .metadata-type-grid, .metadata-installation-steps { grid-template-columns: 1fr; }
   .metadata-detail-summary { grid-template-columns: 1fr 1fr; }
   .metadata-installation-heading { flex-direction: column; }
 }
