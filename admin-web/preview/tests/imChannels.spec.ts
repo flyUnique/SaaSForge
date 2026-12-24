@@ -84,7 +84,13 @@ test('扫码接入可取消、关闭重开等待扫码状态、确认 PIN 后新
 test('管理员提议、本人的待确认绑定、激活、撤销与自助验证', async ({ consolePage: page }) => {
   const { main, button, pick } = await channels(page);
   await button('管理渠道身份').click();
-  await pick('目标用户', '常飞 · 1001');
+  await button('加载更多目标用户').click();
+  const target = main.getByRole('combobox', { name: '目标用户', exact: true });
+  await choose(page, target, '员工 28 · 1028', '员工 28');
+  await expect(main.getByTitle('员工 28 · 1028')).toBeVisible();
+  await expect(button('提议绑定')).toBeDisabled();
+  await choose(page, target, '常飞 · 1001', '常飞');
+  await expect(main.getByTitle('常飞 · 1001')).toBeVisible();
   await main.getByLabel('提议的外部身份').fill('demo-qa');
   await button('提议绑定').click();
   await expect(main).toContainText('demo-qa');
