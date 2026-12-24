@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, cleanup } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
+import { BrowserRouter } from 'react-router-dom';
 import { renderWithDesign } from '../../test-support/renderWithDesign';
 import { PlatformConsoleAuthProvider } from '../../features/auth/AuthProvider';
 import type { PlatformConsoleAuthState } from '../../types';
@@ -20,7 +21,7 @@ it.each(['success', 'failure'] as const)('reset owns the list after a stale ID %
   let resolve!: (v: ReturnType<typeof invocation>) => void;
   let reject!: (e: Error) => void;
   vi.spyOn(api, 'getAiInvocation').mockImplementation(() => new Promise<AiInvocation>((ok, fail) => { resolve = ok; reject = fail; }));
-  renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><AiInvocationsPage /></PlatformConsoleAuthProvider>);
+  renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><BrowserRouter><AiInvocationsPage /></BrowserRouter></PlatformConsoleAuthProvider>);
   await waitFor(() => expect(api.listAiInvocations).toHaveBeenCalledOnce());
   fireEvent.change(screen.getByLabelText('调用 ID'), { target: { value: '5001' } });
   await userEvent.click(screen.getByRole('button', { name: /查询/ }));
@@ -37,7 +38,7 @@ it.each(['success', 'failure'] as const)('ID search remains visible after an old
   let reject!: (e: Error) => void;
   vi.mocked(api.listAiInvocations).mockImplementationOnce(() => new Promise<PageResult<AiInvocation>>((ok, fail) => { resolve = ok; reject = fail; }));
   vi.spyOn(api, 'getAiInvocation').mockResolvedValue(invocation());
-  renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><AiInvocationsPage /></PlatformConsoleAuthProvider>);
+  renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><BrowserRouter><AiInvocationsPage /></BrowserRouter></PlatformConsoleAuthProvider>);
   await waitFor(() => expect(api.listAiInvocations).toHaveBeenCalledOnce());
   fireEvent.change(screen.getByLabelText('调用 ID'), { target: { value: '5001' } });
   await userEvent.click(screen.getByRole('button', { name: /查询/ }));
@@ -47,7 +48,7 @@ it.each(['success', 'failure'] as const)('ID search remains visible after an old
   expect(screen.queryByText('stale list failure')).not.toBeInTheDocument();
 });
 it('clears an applied provider filter from a successful no-match result', async () => {
-  renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><AiInvocationsPage /></PlatformConsoleAuthProvider>);
+  renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><BrowserRouter><AiInvocationsPage /></BrowserRouter></PlatformConsoleAuthProvider>);
   await screen.findByText('暂无 AI 调用记录');
   fireEvent.change(screen.getByLabelText('Provider'), { target: { value: 'example' } });
   await userEvent.click(screen.getByRole('button', { name: /查询/ }));
@@ -65,7 +66,7 @@ it('never renders request or response content to summary-only readers even when 
     request: 'fixture-private-input', result: 'fixture-private-result', requestStatus: 'AVAILABLE'
   }));
   window.history.replaceState({}, '', '/platform/ai/invocations?invocationId=5001');
-  renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><AiInvocationsPage /></PlatformConsoleAuthProvider>);
+  renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><BrowserRouter><AiInvocationsPage /></BrowserRouter></PlatformConsoleAuthProvider>);
   expect(await screen.findByRole('dialog', { name: 'AI 调用详情' })).toBeVisible();
   expect(screen.getByText('安全摘要')).toBeVisible();
   expect(screen.queryByText('请求信息')).not.toBeInTheDocument();
@@ -76,7 +77,7 @@ it('never renders request or response content to summary-only readers even when 
 it('keeps a malformed exact ID in place and retains the draft for a combined search', async () => {
   const user = userEvent.setup();
   const detail = vi.spyOn(api, 'getAiInvocation');
-  renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><AiInvocationsPage /></PlatformConsoleAuthProvider>);
+  renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><BrowserRouter><AiInvocationsPage /></BrowserRouter></PlatformConsoleAuthProvider>);
   await screen.findByText('暂无 AI 调用记录');
   const provider = screen.getByLabelText('Provider');
   const id = screen.getByPlaceholderText('输入 AI 调用 ID');

@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { Form } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 
@@ -44,8 +45,9 @@ export function useAiInvocationDirectory() {
   const requests = useRequestEpoch();
   const { message, feedbackError, clearError } = usePageFeedback();
   const [form] = Form.useForm<AiInvocationFilterForm>();
+  const [query, setQuery] = useSearchParams();
   const [filters, setFilters] = useState<AiInvocationFilters>(() => {
-    const invocationId = new URLSearchParams(window.location.search).get('invocationId')?.trim();
+    const invocationId = query.get('invocationId')?.trim();
     return invocationId ? { invocationId } : {};
   });
   const pagination = usePaginationState();
@@ -102,10 +104,10 @@ export function useAiInvocationDirectory() {
   }
 
   function handleReset() {
-    const url = new URL(window.location.href);
-    if (url.searchParams.has('invocationId')) {
-      url.searchParams.delete('invocationId');
-      window.history.replaceState(window.history.state, '', url);
+    if (query.has('invocationId')) {
+      const next = new URLSearchParams(query);
+      next.delete('invocationId');
+      setQuery(next, { replace: true });
     }
     form.resetFields();
     handleSearch({});

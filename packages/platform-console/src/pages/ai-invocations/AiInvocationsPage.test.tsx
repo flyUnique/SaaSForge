@@ -1,3 +1,4 @@
+import { BrowserRouter, HashRouter } from 'react-router-dom';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App as AntdApp } from 'antd';
@@ -101,6 +102,19 @@ describe('AiInvocationsPage', () => {
     expect(aiInvocationApiMock.listAiInvocations).toHaveBeenCalledTimes(1);
   });
 
+  it('reads the router query and resets just the invocation id', async () => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, '', '/preview/#/platform/ai/invocations?invocationId=5001&source=studio');
+    render(<HashRouter><AntdApp><AiInvocationsPage /></AntdApp></HashRouter>);
+    const dialog = await screen.findByRole('dialog', { name: 'AI 调用详情' });
+    expect(aiInvocationApiMock.getAiInvocation).toHaveBeenCalledWith('5001');
+    await user.click(within(dialog).getAllByRole('button', { name: '关闭' }).at(-1)!);
+    await user.click(screen.getByRole('button', { name: /^重\s*置$/ }));
+    await waitFor(() => expect(aiInvocationApiMock.listAiInvocations).toHaveBeenCalledTimes(1));
+    expect(window.location.hash).toBe('#/platform/ai/invocations?source=studio');
+    expect(screen.getByPlaceholderText('输入 AI 调用 ID')).toHaveValue('');
+  });
+
   it('opens the invocation passed by Agent Studio in the URL', async () => {
     window.history.replaceState({}, '', '/platform/ai/invocations?invocationId=5001');
 
@@ -116,7 +130,7 @@ describe('AiInvocationsPage', () => {
 function renderPage() {
   render(
     <AntdApp>
-      <AiInvocationsPage />
+      <BrowserRouter><AiInvocationsPage /></BrowserRouter>
     </AntdApp>
   );
 }
