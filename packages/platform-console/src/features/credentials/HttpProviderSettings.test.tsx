@@ -51,6 +51,23 @@ describe('HTTP provider credentials', () => {
     expect(screen.getByText('9007199254740999')).toBeVisible();
   });
 
+  it('keeps the revision dialog independent after cancelling a binding for the same provider', async () => {
+    const errors = vi.spyOn(console, 'error');
+    try {
+      renderWithDesign(<HttpProviderSettings scope="app" />);
+      fireEvent.click(await screen.findByRole('button', { name: '绑定凭据' }));
+      const binding = await screen.findByRole('dialog', { name: '绑定凭据' });
+      fireEvent.click(within(binding).getByRole('button', { name: /取\s*消/ }));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '绑定凭据' })).not.toBeInTheDocument());
+      fireEvent.click(screen.getByRole('button', { name: '修订连接' }));
+      const editor = await screen.findByRole('dialog', { name: '修订连接' });
+      expect(within(editor).getByLabelText('完整 POST 地址')).toHaveValue(provider.endpoint);
+      expect(errors.mock.calls.some(([message]) => String(message).includes('same key'))).toBe(false);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it('shows safe provider metadata for readers without rendering writes', async () => {
     api.canManage = false;
     api.list.mockResolvedValue([{ ...provider, canChange: false }]);

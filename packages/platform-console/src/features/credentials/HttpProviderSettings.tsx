@@ -95,12 +95,12 @@ export function HttpProviderSettings({ scope, onOverlayChange }: {
               onBind={() => { setBinding(provider); setBindingOpen(true); }} />
           </List.Item>} />
       </>}
-      {canRegister && <HttpProviderEditor key={editing?.id ?? 'new'} open={editorOpen} scope={scope} provider={editing}
+      {canRegister && <HttpProviderEditor key={`connection:${editing?.id ?? 'new'}`} open={editorOpen} scope={scope} provider={editing}
         onClose={() => setEditorOpen(false)} onSave={item => {
           if (editing) replaceProvider(item);
           else setProviders(previous => [...previous, item]);
         }} />}
-      {binding && <ProviderBindingEditor key={binding.id} open={bindingOpen} provider={binding} scope={scope}
+      {binding && <ProviderBindingEditor key={`binding:${binding.id}`} open={bindingOpen} provider={binding} scope={scope}
         onClose={() => setBindingOpen(false)} onSave={replaceProvider} />}
     </Flex>
   );
