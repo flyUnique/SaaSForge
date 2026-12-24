@@ -1,0 +1,209 @@
+import type {
+  AiUseCaseDetail,
+  AiPromptTemplateSnapshot,
+  AiUseCaseSnapshot,
+  CreateAiUseCasePayload
+} from '../../../packages/platform-console/src/entities/ai/types';
+import { historyResult } from './history';
+import { advance, MockFailure, record, type DemoRequest } from './runtime';
+const now = () => new Date().toISOString();
+
+function snapshot(data: CreateAiUseCasePayload): AiUseCaseSnapshot {
+  const { useCaseCode, executionMode, allowRawInput, requiredSensitivePermission, modelProfileCode } = data;
+  return {
+    useCaseCode,
+    executionMode,
+    allowRawInput,
+    requiredSensitivePermission,
+    modelProfileCode,
+    enabled: true,
+    activeTemplateVersion: 1,
+    versionNo: '0',
+    createdAt: now(),
+    updatedAt: now()
+  };
+}
+
+function draft(
+  data: Omit<AiPromptTemplateSnapshot, 'status' | 'versionNo' | 'createdAt' | 'updatedAt' | 'templateVersion'>,
+  templateVersion: number
+): AiPromptTemplateSnapshot {
+  const {
+    systemPromptTemplate,
+    userPromptTemplate,
+    variableSchemaJson,
+    outputJsonSchema,
+    temperature,
+    maxOutputTokens
+  } = data;
+  return {
+    systemPromptTemplate,
+    userPromptTemplate,
+    variableSchemaJson,
+    outputJsonSchema,
+    temperature,
+    maxOutputTokens,
+    status: 'DRAFT',
+    templateVersion,
+    versionNo: '0',
+    createdAt: now(),
+    updatedAt: now()
+  };
+}
+
+function modify(entry: AiPromptTemplateSnapshot | AiUseCaseSnapshot) {
+  entry.versionNo = String(Number(entry.versionNo) + 1);
+  entry.updatedAt = now();
+}
+function activate(owner: AiUseCaseSnapshot, templates: AiPromptTemplateSnapshot[], next: AiPromptTemplateSnapshot) {
+  if (next.status !== 'DRAFT') throw new MockFailure('仅可激活草稿');
+  for (const item of templates) {
+    if (item.status === 'ACTIVE') {
+      item.status = 'RETIRED';
+      modify(item);
+    }
+  }
+  next.status = 'ACTIVE';
+  modify(next);
+  owner.activeTemplateVersion = next.templateVersion;
+  modify(owner);
+}
+export function createPrompts(tenantId: string, profiles: () => { code: string }[]) {
+  const cases: AiUseCaseDetail[] = [];
+  function create(data: CreateAiUseCasePayload, active = false) {
+    const { useCaseCode, ownerScope } = data;
+    if (cases.some((c) => c.useCaseCode === useCaseCode)) throw new MockFailure('用例编码已存在');
+    record(profiles(), (m) => m.code === data.modelProfileCode);
+    const shared = ownerScope === 'APP',
+      owner = snapshot(data),
+      template = draft(data, 1);
+    if (active) activate(owner, [template], template);
+    const detail = {
+      useCaseCode,
+      sharedUseCase: shared ? owner : undefined,
+      tenantUseCase: shared ? undefined : owner,
+      sharedTemplates: shared ? [template] : [],
+      tenantTemplates: shared ? [] : [template]
+    };
+    cases.push(detail);
+    return detail;
+  }
+  const sample: CreateAiUseCasePayload = {
+    ownerScope: 'APP',
+    useCaseCode: 'document-summary',
+    executionMode: 'SYNC',
+    allowRawInput: false,
+    modelProfileCode: 'structured',
+    systemPromptTemplate: '核对提供的文档，仅提取文档中的信息。',
+    userPromptTemplate: '提取文档摘要和发起部门。',
+    variableSchemaJson: '{"type":"object"}',
+    outputJsonSchema: '{"type":"object","properties":{"summary":{"type":"string"}}}',
+    temperature: '0.2',
+    maxOutputTokens: 2048
+  };
+  create(sample, true);
+  create(
+    {
+      ...sample,
+      ownerScope: 'TENANT',
+      useCaseCode: 'task-review',
+      systemPromptTemplate: '提取任务的跟进人和截止时间。',
+      executionMode: 'ASYNC',
+      modelProfileCode: 'balanced'
+    },
+    true
+  );
+  return (request: DemoRequest) => {
+    const { path, params, method, body } = request;
+    const [, root, , code, action, ordinal] = path.split('/');
+    const data = body as CreateAiUseCasePayload;
+    if (!code)
+      return method === 'POST'
+        ? create(data)
+        : cases
+            .map((item) => ({
+              ...(item.tenantUseCase ?? item.sharedUseCase),
+              scope: item.tenantUseCase ? 'TENANT_OVERRIDE' : 'APP_SHARED',
+              hasTenantOverride: !!item.tenantUseCase
+            }))
+            .sort((a, b) => a.useCaseCode!.localeCompare(b.useCaseCode!));
+    const item = record(cases, (c) => c.useCaseCode === decodeURIComponent(code));
+    if (!action) return item;
+    if (action === 'tenant-override' && method === 'POST') {
+      if (!item.sharedUseCase || item.tenantUseCase) throw new MockFailure('该用例不能新建租户覆盖');
+      const source = record(item.sharedTemplates, (t) => t.status === 'ACTIVE');
+      item.tenantUseCase = { ...item.sharedUseCase, versionNo: '0', updatedAt: now(), createdAt: now() };
+      item.tenantTemplates.unshift(draft(source, (item.tenantTemplates[0]?.templateVersion ?? 0) + 1));
+      return item;
+    }
+    const shared = action.startsWith('shared-') || params.get('metadataScope') === 'APP';
+    const owner = shared ? item.sharedUseCase : item.tenantUseCase;
+    const templates = shared ? item.sharedTemplates : item.tenantTemplates;
+    if (root === 'metadata-changes') {
+      return historyResult(
+        request,
+        () =>
+          templates.map((t) => ({
+            id: String(t.templateVersion),
+            revisionNo: t.templateVersion,
+            versionNo: t.versionNo,
+            status: t.status,
+            effective: t.status === 'ACTIVE',
+            snapshot: t,
+            actions: t.status === 'DRAFT' ? [{ action: 'ACTIVATE', label: '激活', available: true }] : [],
+            apply: () => activate(owner!, templates, t)
+          })),
+        shared ? { scope: 'APP', appId: '10' } : { scope: 'TENANT', appId: '10', tenantId }
+      );
+    }
+    if (!owner) throw new MockFailure('未找到对应作用域的用例');
+    if (body.expectedUseCaseVersionNo != null) advance(owner.versionNo, body.expectedUseCaseVersionNo);
+    if (action === 'tenant-override' && method === 'DELETE') {
+      delete item.tenantUseCase;
+      item.tenantTemplates = templates.filter((t) => t.status !== 'DRAFT');
+      for (const t of item.tenantTemplates)
+        if (t.status === 'ACTIVE') {
+          t.status = 'RETIRED';
+          modify(t);
+        }
+      if (!item.sharedUseCase) cases.splice(cases.indexOf(item), 1);
+      return null;
+    }
+    if (action === 'enable' || action === 'disable') {
+      owner.enabled = action === 'enable';
+      modify(owner);
+    } else if (action === 'model-profile') {
+      record(profiles(), (m) => m.code === data.modelProfileCode);
+      owner.modelProfileCode = data.modelProfileCode;
+      modify(owner);
+    } else if (action.endsWith('draft')) {
+      const current = templates.find((t) => t.status === 'DRAFT');
+      if (method === 'POST') {
+        if (current) throw new MockFailure('已存在草稿');
+        const source = record(templates, (t) => t.status === 'ACTIVE');
+        templates.unshift(draft(source, templates[0].templateVersion + 1));
+      } else {
+        if (!current) throw new MockFailure('草稿已变化');
+        advance(current.versionNo, body.expectedTemplateVersionNo);
+        record(profiles(), (m) => m.code === data.modelProfileCode);
+        Object.assign(owner, snapshot({ ...data, useCaseCode: item.useCaseCode }), {
+          createdAt: owner.createdAt,
+          enabled: owner.enabled,
+          versionNo: owner.versionNo,
+          activeTemplateVersion: owner.activeTemplateVersion
+        });
+        Object.assign(current, draft(data, current.templateVersion), {
+          createdAt: current.createdAt,
+          versionNo: current.versionNo
+        });
+        modify(owner);
+        modify(current);
+      }
+    } else if (action.endsWith('templates')) {
+      const target = record(templates, (t) => t.templateVersion === Number(ordinal));
+      advance(target.versionNo, body.expectedTemplateVersionNo);
+      activate(owner, templates, target);
+    } else return;
+    return item;
+  };
+}

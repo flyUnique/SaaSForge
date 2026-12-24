@@ -367,15 +367,15 @@
             {
               "key": "rbac-organization",
               "label": "组织架构",
-              "path": "/rbac",
-              "group": "系统与权限",
+              "path": "/platform/rbac",
+              "group": "系统管理",
               "description": "内部组织、员工和成员关系"
             },
             {
               "key": "rbac-roles",
               "label": "角色管理",
-              "path": "/rbac",
-              "group": "系统与权限",
+              "path": "/platform/rbac",
+              "group": "系统管理",
               "description": "角色列表、角色用户和角色权限"
             }
           ]

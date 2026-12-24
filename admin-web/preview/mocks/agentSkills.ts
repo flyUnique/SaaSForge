@@ -1,0 +1,259 @@
+import { cursorPage, now, releaseHistory, type AgentCatalog, type AgentSkill } from './agentCatalog';
+import { advance, contentDigest, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+
+export function impactPage<T extends { blocking: boolean; inFlight: boolean }>(values: T[], params: URLSearchParams) {
+  return {
+    ...pageOf(values, params),
+    blockingTotal: String(values.filter((x) => x.blocking).length),
+    inFlightTotal: String(values.filter((x) => x.inFlight).length)
+  };
+}
+export function createAgentSkills(catalog: AgentCatalog) {
+  const { skills, next } = catalog;
+  const receipts = new Map<unknown, Fields>();
+  function create({ code, name, description, metadataScope }: Fields) {
+    if (skills.some((s) => s.definition.skillCode === code && s.definition.metadataScope === metadataScope))
+      throw new MockFailure('同一范围内已存在此 Skill 编码', 409);
+    const item: AgentSkill = {
+      definition: {
+        definitionId: next(),
+        skillCode: code,
+        skillName: name,
+        description,
+        metadataScope,
+        status: 'ACTIVE',
+        lastReleaseNo: 0,
+        versionNo: '1',
+        createdAt: now(),
+        updatedAt: now()
+      },
+      releases: [],
+      contents: new Map()
+    };
+    skills.unshift(item);
+    return item;
+  }
+  function stage(item: AgentSkill, input: Fields, contentHash: string) {
+    const { definition: d } = item;
+    const { definitionId, metadataScope } = d;
+    const { body, resourceRefs, applicability, skillRefs, capabilityRefs, idempotencyKey } = input;
+    const prior = item.releases.find((r) => r.idempotencyKey === idempotencyKey);
+    if (prior) return prior;
+    const skillDependencies = (skillRefs as Fields[]).map((ref) => {
+      const s = record(
+        catalog.publishedSkills(metadataScope),
+        (s) => s.skillCode === ref.skillCode && s.releaseNo === ref.releaseNo && s.definitionId !== definitionId
+      );
+      return { ...ref, skillReleaseId: s.releaseId };
+    });
+    const capabilityDependencies = (capabilityRefs as Fields[]).map((ref) => {
+      const c = record(
+        catalog.available(metadataScope),
+        (c) => c.capabilityCode === ref.capabilityCode && c.capabilityVersion === ref.capabilityVersion
+      );
+      return { ...ref, capabilityVersionId: c.capabilityVersionId };
+    });
+    const releaseId = next(),
+      releaseNo = Number(d.lastReleaseNo) + 1;
+    const release: Fields = {
+      releaseId,
+      definitionId,
+      metadataScope,
+      releaseNo,
+      status: 'STAGED',
+      bodyAvailable: true,
+      bodyBytes: new TextEncoder().encode(String(body)).length,
+      skillDependencies,
+      capabilityDependencies,
+      idempotencyKey,
+      contentHash,
+      versionNo: '0',
+      createdAt: now(),
+      createdByType: 'SYS_USER',
+      createdById: '1001'
+    };
+    item.releases.unshift(release);
+    item.contents.set(releaseId, {
+      releaseId,
+      releaseNo,
+      definitionId,
+      contentHash,
+      body,
+      resourceRefs,
+      applicability
+    });
+    Object.assign(d, { lastReleaseNo: releaseNo, versionNo: String(Number(d.versionNo) + 1), updatedAt: now() });
+    return release;
+  }
+  function publish(row: Fields, expected: unknown = row.versionNo) {
+    return Object.assign(catalog.publish(row, expected), { publishedByType: 'SYS_USER', publishedById: '1001' });
+  }
+  const seed = create({
+    metadataScope: 'APP',
+    code: 'review-checklist',
+    name: '资料核对清单',
+    description: '检查资料的提交要素'
+  });
+  publish(
+    stage(
+      seed,
+      {
+        body: '先核对名称、来源和生效日期，再列出需要补充的材料。',
+        resourceRefs: [],
+        applicability: {},
+        skillRefs: [],
+        capabilityRefs: [],
+        idempotencyKey: 'demo-checklist'
+      },
+      '01'.repeat(32)
+    )
+  );
+  const examples = [
+    '会议纪要',
+    '工单分类',
+    '排期提醒',
+    '文档校对',
+    '周报整理',
+    '团队通知',
+    '反馈归纳',
+    '发票核验',
+    '名录整理',
+    '报表摘要',
+    '指标释义',
+    '导入检查',
+    '知识检索',
+    '合同清点',
+    '表单复核',
+    '流程跟踪',
+    '邮件草拟',
+    '事件复盘',
+    '清单比对',
+    '附件检查',
+    '记录归档'
+  ];
+  examples.forEach((name, index) => {
+    const code = 'office-' + (index + 1);
+    const item = create({ code, name, description: '按任务材料完成' + name, metadataScope: 'TENANT' });
+    if (index === examples.length - 1) return;
+    const release = stage(
+      item,
+      {
+        body: '根据已提供的资料完成' + name + '，保留出处并标记待核实的内容。',
+        resourceRefs: [],
+        applicability: {},
+        skillRefs: [],
+        capabilityRefs: [],
+        idempotencyKey: code
+      },
+      String(index + 10).repeat(32)
+    );
+    if (index < examples.length - 2) publish(release);
+  });
+  function references(releaseId: unknown) {
+    const result: {
+      resourceType: string;
+      metadataScope: unknown;
+      resourceCode: unknown;
+      versionId: unknown;
+      status: unknown;
+      blocking: boolean;
+      depth: number;
+      inFlight: boolean;
+    }[] = [];
+    function check(type: string, definition: Fields, row: Fields, refs: unknown) {
+      if (!Array.isArray(refs) || !refs.some((r) => r.skillReleaseId === releaseId)) return;
+      result.push({
+        resourceType: type,
+        metadataScope: definition.metadataScope,
+        resourceCode: definition.skillCode ?? definition.code,
+        versionId: row.releaseId ?? row.draftId,
+        status: row.status ?? 'DRAFT',
+        depth: 1,
+        blocking: !['ABANDONED', 'RETIRED'].includes(String(row.status)),
+        inFlight: false
+      });
+    }
+    for (const agent of catalog.definitions) {
+      if (agent.draft.persisted)
+        check('AGENT_DRAFT', agent.definition, agent.draft, (agent.draft.content as Fields).skillBindings);
+      for (const r of agent.releases) check('AGENT_RELEASE', agent.definition, r, r.skillBindings);
+    }
+    for (const s of skills)
+      for (const r of s.releases) check('AGENT_SKILL_RELEASE', s.definition, r, r.skillDependencies);
+    return result;
+  }
+  function change(item: AgentSkill, row: Fields, action: string, body: Fields) {
+    const { definitionId, metadataScope, releaseId } = row;
+    const { idempotencyKey, expectedVersionNo } = body;
+    const versionNo = advance(String(row.versionNo), expectedVersionNo);
+    const status = action === 'ABANDON' ? 'ABANDONED' : action === 'DELETE_EMPTY' ? 'DELETED' : 'RETIRED';
+    if (action === 'DELETE_EMPTY') {
+      if (item.releases.length) throw new MockFailure('请先处理目录中的版本', 409);
+      skills.splice(skills.indexOf(item), 1);
+    } else {
+      if ((action === 'ABANDON' ? 'STAGED' : 'ACTIVE') !== row.status) throw new MockFailure('版本状态已变化', 409);
+      if (action !== 'SECURITY_RETIRE' && references(releaseId).some((r) => r.blocking))
+        throw new MockFailure('仍有引用，请先处理', 409);
+      Object.assign(row, { versionNo, status, retiredAt: now() });
+    }
+    const result = {
+      operationId: next(),
+      definitionId,
+      metadataScope,
+      releaseId,
+      action,
+      idempotencyKey,
+      versionNo,
+      status,
+      occurredAt: now()
+    };
+    receipts.set(idempotencyKey, result);
+    return result;
+  }
+  return function handle(request: DemoRequest) {
+    const { path, params, method, body } = request;
+    const [, resource, id, op, key, action] = path.split('/');
+    if (resource === 'metadata-changes' && id === 'AGENT_SKILL_RELEASE') {
+      const item = record(skills, (s) => s.definition.definitionId === op);
+      return releaseHistory(request, catalog.tenantId, item.definition.metadataScope, item.releases, publish);
+    }
+    if (resource !== 'agent-skills') return;
+    if (id === 'operations') return receipts.get(decodeURIComponent(op)) ?? null;
+    if (receipts.has(body.idempotencyKey)) return receipts.get(body.idempotencyKey);
+    if (!id && method === 'GET')
+      return cursorPage(
+        skills
+          .map((s) => s.definition)
+          .filter((d) => !params.get('metadataScope') || d.metadataScope === params.get('metadataScope')),
+        params,
+        'definitionId'
+      );
+    const item = id ? record(skills, (s) => s.definition.definitionId === id) : create(body);
+    const { definition, releases, contents } = item;
+    if (!op) return { definition, releases };
+    if (method === 'POST' && body.metadataScope !== definition.metadataScope) throw new MockFailure('Skill 归属不匹配');
+    if (op === 'delete-empty') return change(item, definition, 'DELETE_EMPTY', body);
+    if (op !== 'releases') return;
+    if (!key) return contentDigest(body).then((hash) => stage(item, body, hash.slice(7)));
+    const row = record(releases, (r) => r.releaseId === key);
+    if (action === 'content') return contents.get(key);
+    if (action === 'publish') return publish(row, body.expectedVersionNo);
+    if (action.endsWith('-impact')) {
+      const page = impactPage(references(key), params);
+      const blocked = page.blockingTotal !== '0';
+      return {
+        ...row,
+        ...page,
+        references: page.items,
+        hasOtherBlockers: false,
+        canAbandon: action === 'abandonment-impact' && row.status === 'STAGED' && !blocked,
+        canRetire:
+          action !== 'abandonment-impact' &&
+          row.status === 'ACTIVE' &&
+          (!blocked || action === 'security-retirement-impact')
+      };
+    }
+    if (['abandon', 'retire', 'security-retire'].includes(action))
+      return change(item, row, action.replace('-', '_').toUpperCase(), body);
+  };
+}

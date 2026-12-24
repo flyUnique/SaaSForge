@@ -1,613 +1,782 @@
 {
-  "generatedFrom": "admin-web/preview/prototype-console-pages.js::pageSpec",
+  "generatedFrom": "admin-web/preview/prototype-manifest.json",
   "entries": [
     {
       "previewPath": "/share/reports/prototype-token",
       "routePattern": "share/reports/:token",
-      "title": "报表分享",
+      "componentName": "PublicReportSharePage",
       "pageSource": "packages/platform-console/src/features/reporting/sharing/PublicReportSharePage.tsx",
-      "kind": "share-viewer",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "reports.spec.ts"
+      ]
     },
     {
       "previewPath": "/share/bi/dashboard/prototype-share-token",
       "routePattern": "share/bi/dashboard/:shareToken",
-      "title": "BI 看板分享",
+      "componentName": "DashboardShareViewerPage",
       "pageSource": "admin-web/src/pages/dashboard/DashboardShareViewerPage.tsx",
-      "kind": "share-viewer",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "bi.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/reports",
       "routePattern": "platform/reports",
-      "title": "报表",
+      "componentName": "ReportsPage",
       "pageSource": "packages/platform-console/src/pages/reports/ReportsPage.tsx",
-      "kind": "reports",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "reports.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/reports/1/viewer",
       "routePattern": "platform/reports/:reportCode/viewer",
-      "title": "报表 / 查看器",
+      "componentName": "ReportViewerPage",
       "pageSource": "packages/platform-console/src/pages/reports/ReportViewerPage.tsx",
-      "kind": "report-viewer",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "reports.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/reports/snapshots/1/viewer",
       "routePattern": "platform/reports/snapshots/:snapshotId/viewer",
-      "title": "报表 / 快照 / 查看器",
+      "componentName": "ReportViewerPage",
       "pageSource": "packages/platform-console/src/pages/reports/ReportViewerPage.tsx",
-      "kind": "report-viewer",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "reports.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/reports/1/designer",
       "routePattern": "platform/reports/:reportId/designer",
-      "title": "报表 / 设计器",
+      "componentName": "ReportDesignerPage",
       "pageSource": "packages/platform-console/src/pages/reports/ReportDesignerPage.tsx",
-      "kind": "report-designer",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "reports.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/reports/1/published-designer",
       "routePattern": "platform/reports/:reportCode/published-designer",
-      "title": "报表 / 已发布设计器",
+      "componentName": "ReportDesignerPage",
       "pageSource": "packages/platform-console/src/pages/reports/ReportDesignerPage.tsx",
-      "kind": "report-designer",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "reports.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/todos",
       "routePattern": "platform/todos",
-      "title": "待办事项",
+      "componentName": "TodosPage",
       "pageSource": "packages/platform-console/src/pages/todos/TodosPage.tsx",
-      "kind": "todos",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "operations.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/scheduled-tasks",
       "routePattern": "platform/scheduled-tasks",
-      "title": "定时任务",
+      "componentName": "ScheduledTasksPage",
       "pageSource": "packages/platform-console/src/pages/scheduled-tasks/ScheduledTasksPage.tsx",
-      "kind": "scheduled",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "schedules.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/workflow-templates",
       "routePattern": "platform/workflow-templates",
-      "title": "工作流模板",
+      "componentName": "WorkflowTemplatesPage",
       "pageSource": "packages/platform-console/src/pages/workflow-templates/WorkflowTemplatesPage.tsx",
-      "kind": "workflow-templates",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "workflows.spec.ts"
+      ]
     },
     {
-      "previewPath": "/platform/workflow-templates/1/versions/1/designer",
+      "previewPath": "/platform/workflow-templates/quick-check/versions/1/designer?metadataScope=APP",
       "routePattern": "platform/workflow-templates/:flowCode/versions/:version/designer",
-      "title": "工作流模板 / 版本 / 设计器",
+      "componentName": "WorkflowTemplateDesignerPage",
       "pageSource": "packages/platform-console/src/pages/workflow-template-designer/WorkflowTemplateDesignerPage.tsx",
-      "kind": "workflow-designer",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "workflows.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/workflow-runs",
       "routePattern": "platform/workflow-runs",
-      "title": "工作流运行",
+      "componentName": "WorkflowRunsPage",
       "pageSource": "packages/platform-console/src/pages/workflow-runs/WorkflowRunsPage.tsx",
-      "kind": "workflow-runs",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "workflows.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/workflow-runs/1/runtime",
       "routePattern": "platform/workflow-runs/:runId/runtime",
-      "title": "工作流运行 / 运行态",
+      "componentName": "WorkflowRunRuntimePage",
       "pageSource": "packages/platform-console/src/pages/workflow-run-runtime/WorkflowRunRuntimePage.tsx",
-      "kind": "workflow-runtime",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "workflows.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/compliance",
       "routePattern": "platform/compliance",
-      "title": "合规与审计",
+      "componentName": "AuditLogsPage",
       "pageSource": "packages/platform-console/src/pages/audit-logs/AuditLogsPage.tsx",
-      "kind": "audit",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "security.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/contracts",
       "routePattern": "platform/contracts",
-      "title": "合同",
+      "componentName": "ContractsPage",
       "pageSource": "packages/platform-console/src/pages/contracts/ContractsPage.tsx",
-      "kind": "contracts",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "contracts.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/contracts/instances",
       "routePattern": "platform/contracts/instances",
-      "title": "合同 / 实例",
+      "componentName": "ContractInstancesPage",
       "pageSource": "packages/platform-console/src/pages/contracts/ContractsPage.tsx",
-      "kind": "contract-instances",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "contracts.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/cache-policies",
       "routePattern": "platform/cache-policies",
-      "title": "缓存策略",
+      "componentName": "CachePoliciesPage",
       "pageSource": "packages/platform-console/src/pages/cache-policies/CachePoliciesPage.tsx",
-      "kind": "cache",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "maintenance.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/credentials",
       "routePattern": "platform/credentials",
-      "title": "凭据",
+      "componentName": "CredentialsPage",
       "pageSource": "packages/platform-console/src/pages/credentials/CredentialsPage.tsx",
-      "kind": "credentials",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "credentials.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/permissions",
       "routePattern": "platform/permissions",
-      "title": "权限点",
+      "componentName": "PermissionsPage",
       "pageSource": "packages/platform-console/src/pages/permissions/PermissionsPage.tsx",
-      "kind": "permissions",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "security.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/async-jobs",
       "routePattern": "platform/async-jobs",
-      "title": "任务中心",
+      "componentName": "AsyncJobsPage",
       "pageSource": "packages/platform-console/src/pages/async-jobs/AsyncJobsPage.tsx",
-      "kind": "async",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "operations.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/sandbox-configs",
       "routePattern": "platform/sandbox-configs",
-      "title": "沙箱配置",
+      "componentName": "SandboxConfigsPage",
       "pageSource": "packages/platform-console/src/pages/sandbox-configs/SandboxConfigsPage.tsx",
-      "kind": "sandbox-config",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "sandbox.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/sandboxes",
       "routePattern": "platform/sandboxes",
-      "title": "沙箱运行时",
+      "componentName": "SandboxesPage",
       "pageSource": "packages/platform-console/src/pages/sandboxes/SandboxesPage.tsx",
-      "kind": "sandboxes",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "sandbox.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/managed-function-routes",
       "routePattern": "platform/managed-function-routes",
-      "title": "受控函数路由",
+      "componentName": "ManagedFunctionRoutesPage",
       "pageSource": "packages/platform-console/src/pages/managed-function-routes/ManagedFunctionRoutesPage.tsx",
-      "kind": "function-routes",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "maintenance.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/data-retention",
       "routePattern": "platform/data-retention",
-      "title": "数据保留",
+      "componentName": "DataRetentionPage",
       "pageSource": "packages/platform-console/src/pages/data-retention/DataRetentionPage.tsx",
-      "kind": "retention",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "maintenance.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/messages",
       "routePattern": "platform/messages",
-      "title": "通知",
+      "componentName": "MessagesPage",
       "pageSource": "packages/platform-console/src/pages/messages/MessagesPage.tsx",
-      "kind": "messages",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "messages.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/messages/records",
       "routePattern": "platform/messages/records",
-      "title": "通知 / 投递记录",
+      "componentName": "MessageRecordsPage",
       "pageSource": "packages/platform-console/src/pages/messages/MessagesPage.tsx",
-      "kind": "message-records",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "messages.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/document-templates",
       "routePattern": "platform/document-templates",
-      "title": "文档模板",
+      "componentName": "DocumentTemplatesPage",
       "pageSource": "packages/platform-console/src/pages/document-templates/DocumentTemplatesPage.tsx",
-      "kind": "document-templates",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "contracts.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/file-parsing/tools",
       "routePattern": "platform/file-parsing/tools",
-      "title": "文件解析 / 工具目录",
+      "componentName": "FileParsingToolsPage",
       "pageSource": "packages/platform-console/src/pages/file-parsing-tools/FileParsingToolsPage.tsx",
-      "kind": "file-tools",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "golden.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/file-parsing/profiles",
       "routePattern": "platform/file-parsing/profiles",
-      "title": "文件解析 / 配置",
+      "componentName": "FileParsingProfilesPage",
       "pageSource": "packages/platform-console/src/pages/file-parsing-profiles/FileParsingProfilesPage.tsx",
-      "kind": "file-profiles",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "parsing.spec.ts",
+        "golden.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/file-parsing/profiles/1",
       "routePattern": "platform/file-parsing/profiles/:profileId",
-      "title": "文件解析 / 配置",
+      "componentName": "FileParseProfileDetailPage",
       "pageSource": "packages/platform-console/src/pages/file-parsing-profiles/FileParseProfileDetailPage.tsx",
-      "kind": "file-profile-detail",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "parsing.spec.ts",
+        "golden.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/file-parsing/profiles/1/editor",
       "routePattern": "platform/file-parsing/profiles/:profileId/editor",
-      "title": "文件解析 / 配置 / 编辑",
+      "componentName": "FileParseProfileEditorPage",
       "pageSource": "packages/platform-console/src/pages/file-parsing-profiles/FileParseProfileEditorPage.tsx",
-      "kind": "file-profile-editor",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "parsing.spec.ts",
+        "golden.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/file-parsing/requests",
       "routePattern": "platform/file-parsing/requests",
-      "title": "文件解析 / 任务",
+      "componentName": "FileParsingRequestsPage",
       "pageSource": "packages/platform-console/src/pages/file-parsing-requests/FileParsingRequestsPage.tsx",
-      "kind": "file-requests",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "parsing.spec.ts",
+        "golden.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/file-parsing/delivery-subscriptions",
       "routePattern": "platform/file-parsing/delivery-subscriptions",
-      "title": "文件解析 / 完成订阅",
+      "componentName": "FileParseDeliverySubscriptionsPage",
       "pageSource": "packages/platform-console/src/pages/file-parsing-delivery/FileParseDeliverySubscriptionsPage.tsx",
-      "kind": "file-delivery",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "parsing.spec.ts",
+        "golden.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/file-parsing/debug",
       "routePattern": "platform/file-parsing/debug",
-      "title": "文件解析 / Golden 调试",
+      "componentName": "FileParsingGoldenPage",
       "pageSource": "packages/platform-console/src/pages/file-parsing-debug/FileParsingGoldenPage.tsx",
-      "kind": "file-debug",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "golden.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/messaging",
       "routePattern": "platform/messaging",
-      "title": "消息队列",
+      "componentName": "MessagingWorkspacePage",
       "pageSource": "packages/platform-console/src/pages/messaging/MessagingWorkspacePage.tsx",
-      "kind": "messaging",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "messaging.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/messaging/bindings",
       "routePattern": "platform/messaging/bindings",
-      "title": "消息队列 / 绑定",
+      "componentName": "MessagingWorkspacePage",
       "pageSource": "packages/platform-console/src/pages/messaging/MessagingWorkspacePage.tsx",
-      "kind": "messaging",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "messaging.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/messaging/subscriptions",
       "routePattern": "platform/messaging/subscriptions",
-      "title": "消息队列 / 订阅",
+      "componentName": "MessagingWorkspacePage",
       "pageSource": "packages/platform-console/src/pages/messaging/MessagingWorkspacePage.tsx",
-      "kind": "messaging",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "messaging.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/messaging/connections",
       "routePattern": "platform/messaging/connections",
-      "title": "消息队列 / 连接",
+      "componentName": "MessagingWorkspacePage",
       "pageSource": "packages/platform-console/src/pages/messaging/MessagingWorkspacePage.tsx",
-      "kind": "messaging",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "messaging.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/metadata-releases",
       "routePattern": "platform/metadata-releases",
-      "title": "元数据发布",
+      "componentName": "MetadataReleasesPage",
       "pageSource": "packages/platform-console/src/pages/metadata-releases/MetadataReleasesPage.tsx",
-      "kind": "metadata",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "releases.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/metadata-releases/installations/1",
       "routePattern": "platform/metadata-releases/installations/:installationId",
-      "title": "元数据发布 / 安装详情",
+      "componentName": "MetadataReleaseDetailPage",
       "pageSource": "packages/platform-console/src/pages/metadata-releases/MetadataReleaseDetailPage.tsx",
-      "kind": "metadata-detail",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "releases.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/user-sync",
       "routePattern": "platform/user-sync",
-      "title": "员工同步",
+      "componentName": "IdentitySyncPage",
       "pageSource": "packages/platform-console/src/pages/identity-sync/IdentitySyncPage.tsx",
-      "kind": "identity-sync",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "messaging.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/tenant-app-initialization",
       "routePattern": "platform/tenant-app-initialization",
-      "title": "租户初始化",
+      "componentName": "TenantAppInitializationPage",
       "pageSource": "packages/platform-console/src/pages/tenant-app-initialization/TenantAppInitializationPage.tsx",
-      "kind": "tenant-init",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "tenants.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/tenants",
       "routePattern": "platform/tenants",
-      "title": "租户管理",
+      "componentName": "TenantsPage",
       "pageSource": "packages/platform-console/src/pages/tenants/TenantsPage.tsx",
-      "kind": "tenants",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "tenants.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/agents",
       "routePattern": "platform/agents",
-      "title": "Agent 控制台",
+      "componentName": "AgentConsolePage",
       "pageSource": "packages/platform-console/src/pages/agent-console/AgentConsolePage.tsx",
-      "kind": "agent-console",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "agents.spec.ts",
+        "agentResources.spec.ts",
+        "agentRuns.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/agents/1/studio",
       "routePattern": "platform/agents/:definitionId/studio",
-      "title": "Agent 控制台 / Studio",
+      "componentName": "AgentStudioPage",
       "pageSource": "packages/platform-console/src/pages/agent-studio/AgentStudioPage.tsx",
-      "kind": "agent-studio",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "studio.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/ai/invocations",
       "routePattern": "platform/ai/invocations",
-      "title": "AI / 调用",
+      "componentName": "AiInvocationsPage",
       "pageSource": "packages/platform-console/src/pages/ai-invocations/AiInvocationsPage.tsx",
-      "kind": "ai-invocations",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "ai.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/ai/models",
       "routePattern": "platform/ai/models",
-      "title": "AI / 模型管理",
+      "componentName": "AiModelsPage",
       "pageSource": "packages/platform-console/src/pages/ai-models/AiModelsPage.tsx",
-      "kind": "ai-models",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "ai.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/ai/use-cases",
       "routePattern": "platform/ai/use-cases",
-      "title": "AI / 用例与提示词",
+      "componentName": "AiUseCasesPage",
       "pageSource": "packages/platform-console/src/pages/ai-use-cases/AiUseCasesPage.tsx",
-      "kind": "ai-use-cases",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "ai.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/http-endpoint-profiles",
       "routePattern": "platform/http-endpoint-profiles",
-      "title": "HTTP 端点",
+      "componentName": "HttpProfilesPage",
       "pageSource": "packages/platform-console/src/pages/http-profiles/HttpProfilesPage.tsx",
-      "kind": "http-profiles",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "operations.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/im",
       "routePattern": "platform/im",
-      "title": "IM 会话",
+      "componentName": "ImConsolePage",
       "pageSource": "packages/platform-console/src/pages/im-console/ImConsolePage.tsx",
-      "kind": "im",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "im.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/im/bindings",
       "routePattern": "platform/im/bindings",
-      "title": "IM 会话 / 绑定",
+      "componentName": "ImBindingsPage",
       "pageSource": "packages/platform-console/src/pages/im-console/ImAdministrationPages.tsx",
-      "kind": "im-bindings",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "imChannels.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/im/operations",
       "routePattern": "platform/im/operations",
-      "title": "IM 会话 / 会话运营",
+      "componentName": "ImOperationsPage",
       "pageSource": "packages/platform-console/src/pages/im-console/ImOperationsPage.tsx",
-      "kind": "im-operations",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "im.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/im/channels",
       "routePattern": "platform/im/channels",
-      "title": "IM 会话 / 渠道",
+      "componentName": "ImChannelsPage",
       "pageSource": "packages/platform-console/src/pages/im-console/ImAdministrationPages.tsx",
-      "kind": "im-channels",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "imChannels.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/mcp-servers",
       "routePattern": "platform/mcp-servers",
-      "title": "MCP Server",
+      "componentName": "McpServersPage",
       "pageSource": "packages/platform-console/src/pages/mcp-servers/McpServersPage.tsx",
-      "kind": "mcp",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "operations.spec.ts"
+      ]
     },
     {
       "previewPath": "/login",
       "routePattern": "login",
-      "title": "登录",
+      "componentName": "LoginPage",
       "pageSource": "admin-web/src/pages/login/LoginPage.tsx",
-      "kind": "login",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "navigation.spec.ts"
+      ]
     },
     {
-      "previewPath": "//",
+      "previewPath": "/",
       "routePattern": "/",
-      "title": "根入口",
+      "componentName": "ConsoleHomeRedirect",
       "pageSource": "admin-web/src/app/router/router.tsx",
-      "kind": "root-redirect",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "navigation.spec.ts"
+      ]
     },
     {
       "previewPath": "/login/external/dingtalk/callback",
       "routePattern": "login/external/:provider/callback",
-      "title": "外部身份回调",
+      "componentName": "ExternalCallbackPage",
       "pageSource": "admin-web/src/pages/login/ExternalCallbackPage.tsx",
-      "kind": "external-callback",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "navigation.spec.ts"
+      ]
     },
     {
       "previewPath": "/forbidden",
       "routePattern": "forbidden",
-      "title": "无权限",
+      "componentName": "ForbiddenPage",
       "pageSource": "admin-web/src/pages/forbidden/ForbiddenPage.tsx",
-      "kind": "forbidden",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "navigation.spec.ts"
+      ]
     },
     {
       "previewPath": "/account/security",
       "routePattern": "account/security",
-      "title": "账号安全",
+      "componentName": "AccountSecurityPage",
       "pageSource": "admin-web/src/pages/account-security/AccountSecurityPage.tsx",
-      "kind": "security",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "security.spec.ts"
+      ]
+    },
+    {
+      "previewPath": "/platform/account/security",
+      "routePattern": "platform/account/security",
+      "componentName": "AccountSecurityPage",
+      "pageSource": "packages/platform-console/src/pages/account-security/AccountSecurityPage.tsx",
+      "rendering": "production-component",
+      "tests": [
+        "security.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/bi/dashboards",
       "routePattern": "platform/bi/dashboards",
-      "title": "BI / 看板",
+      "componentName": "BiDashboardsPage",
       "pageSource": "packages/platform-console/src/pages/bi-dashboards/BiDashboardsPage.tsx",
-      "kind": "bi-dashboards",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "bi.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/bi/dashboards/1/designer",
       "routePattern": "platform/bi/dashboards/:dashboardId/designer",
-      "title": "BI / 看板 / 设计器",
+      "componentName": "BiDashboardDesignerPage",
       "pageSource": "packages/platform-console/src/pages/bi-dashboard-designer/BiDashboardDesignerPage.tsx",
-      "kind": "bi-dashboard-designer",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "bi.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/bi/datasets",
       "routePattern": "platform/bi/datasets",
-      "title": "BI / 数据集",
+      "componentName": "BiDatasetsPage",
       "pageSource": "packages/platform-console/src/pages/bi-datasets/BiDatasetsPage.tsx",
-      "kind": "bi-datasets",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "bi.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/bi/datasets/1",
       "routePattern": "platform/bi/datasets/:datasetId",
-      "title": "BI / 数据集",
+      "componentName": "BiDatasetEditorPage",
       "pageSource": "packages/platform-console/src/pages/bi-datasets/BiDatasetEditorPage.tsx",
-      "kind": "bi-dataset-editor",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "bi.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/bi/data-exchange",
       "routePattern": "platform/bi/data-exchange",
-      "title": "BI / 数据接入",
+      "componentName": "BiDataExchangePage",
       "pageSource": "packages/platform-console/src/pages/bi-data-exchange/BiDataExchangePage.tsx",
-      "kind": "bi-exchange",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "exchange.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/bi/data-exchange/queries/1",
       "routePattern": "platform/bi/data-exchange/queries/:queryId",
-      "title": "BI / 数据接入 / 查询",
+      "componentName": "ExchangeQueryWorkspacePage",
       "pageSource": "packages/platform-console/src/pages/bi-data-exchange/ExchangeWorkspacePages.tsx",
-      "kind": "bi-query-editor",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "exchange.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/bi/data-exchange/templates/1",
       "routePattern": "platform/bi/data-exchange/templates/:templateId",
-      "title": "BI / 数据接入 / 模板",
+      "componentName": "ExchangeTemplateWorkspacePage",
       "pageSource": "packages/platform-console/src/pages/bi-data-exchange/ExchangeWorkspacePages.tsx",
-      "kind": "bi-template-editor",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "exchange.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/bi/data-exchange/sources/1",
       "routePattern": "platform/bi/data-exchange/sources/:dataSourceId",
-      "title": "BI / 数据接入 / 数据源",
+      "componentName": "ExchangeDataSourceWorkspacePage",
       "pageSource": "packages/platform-console/src/pages/bi-data-exchange/ExchangeWorkspacePages.tsx",
-      "kind": "bi-source-editor",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "exchange.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/bi/charts",
       "routePattern": "platform/bi/charts",
-      "title": "BI / 图表",
+      "componentName": "BiChartsPage",
       "pageSource": "packages/platform-console/src/pages/bi-charts/BiChartsPage.tsx",
-      "kind": "bi-charts",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "bi.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/bi/charts/1",
       "routePattern": "platform/bi/charts/:chartId",
-      "title": "BI / 图表",
+      "componentName": "BiChartEditorPage",
       "pageSource": "packages/platform-console/src/pages/bi-charts/BiChartEditorPage.tsx",
-      "kind": "bi-chart-editor",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "bi.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/bi/semantics",
       "routePattern": "platform/bi/semantics",
-      "title": "BI / 指标语义",
+      "componentName": "BiSemanticsPage",
       "pageSource": "packages/platform-console/src/pages/bi-semantics/BiSemanticsPage.tsx",
-      "kind": "bi-semantics",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "bi.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/bi/semantics/dimensions/1",
       "routePattern": "platform/bi/semantics/dimensions/:dimensionId",
-      "title": "BI / 指标语义 / 维度",
+      "componentName": "BiDimensionEditorPage",
       "pageSource": "packages/platform-console/src/pages/bi-semantics/BiDimensionEditorPage.tsx",
-      "kind": "bi-dimension-editor",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "bi.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/bi/semantics/metrics/1",
       "routePattern": "platform/bi/semantics/metrics/:metricId",
-      "title": "BI / 指标语义 / 指标",
+      "componentName": "BiMetricEditorPage",
       "pageSource": "packages/platform-console/src/pages/bi-semantics/BiMetricEditorPage.tsx",
-      "kind": "bi-metric-editor",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "bi.spec.ts"
+      ]
     },
     {
       "previewPath": "/platform/rbac",
       "routePattern": "platform/rbac",
-      "title": "平台员工和角色",
+      "componentName": "RbacPage",
       "pageSource": "admin-web/src/pages/rbac/RbacPage.tsx",
-      "kind": "rbac",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "directory.spec.ts"
+      ]
     },
     {
       "previewPath": "/rbac",
       "routePattern": "rbac",
-      "title": "员工和角色",
+      "componentName": "RbacPage",
       "pageSource": "admin-web/src/pages/rbac/RbacPage.tsx",
-      "kind": "rbac",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "directory.spec.ts"
+      ]
     },
     {
       "previewPath": "/dashboard/1",
       "routePattern": "dashboard/:dashboardCode",
-      "title": "看板查看",
+      "componentName": "DashboardViewerPage",
       "pageSource": "admin-web/src/pages/dashboard/DashboardViewerPage.tsx",
-      "kind": "dashboard-viewer",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "bi.spec.ts"
+      ]
     },
     {
       "previewPath": "/dashboard",
       "routePattern": "dashboard",
-      "title": "数据驾驶舱",
+      "componentName": "DashboardPage",
       "pageSource": "admin-web/src/pages/dashboard/DashboardPage.tsx",
-      "kind": "dashboard-entry",
-      "rendering": "page-specific"
+      "rendering": "production-component",
+      "tests": [
+        "bi.spec.ts"
+      ]
     }
   ]
 }

@@ -577,5 +577,16 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
           : null;
     return pageOf<unknown>(data?.rows ?? [], params);
   }
-  return { handle, close: sharing.close };
+  function releaseSources() {
+    return reports.map(({ id, code, name, enabled, currentPublishedVersionId }) => ({
+      id,
+      code,
+      label: name,
+      head: { enabled, currentPublishedVersionId },
+      versions: versions
+        .filter((v) => v.reportDefinitionId === id && v.status === 'PUBLISHED')
+        .map((v) => ({ id: v.id, label: name + ' · v' + v.revisionNo }))
+    }));
+  }
+  return { handle, releaseSources, close: sharing.close };
 }

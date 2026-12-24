@@ -1,0 +1,187 @@
+import { expect, type Page } from '@playwright/test';
+import { choose, openMenu, test } from './console';
+
+async function room(page: Page, id = '61') {
+  await openMenu(page, '/platform/im');
+  const main = page.locator('main');
+  const btn = (name: string) => main.getByRole('button', { name, exact: true });
+  const pick = (name: string, value: string) => choose(page, main.getByRole('combobox', { name, exact: true }), value);
+  const drawer = page.getByRole('dialog').last();
+  const input = main.getByRole('textbox', { name: '消息', exact: true });
+  const entries = main.locator('article.im-message');
+  if (id) {
+    await btn('打开会话 · ' + id).click();
+    await expect(input).toBeVisible();
+    await expect(entries.last()).toBeVisible();
+  }
+  return { main, btn, pick, drawer, input, entries };
+}
+
+test('新建会话取消、选择原生渠道、公开输入、私密回答与会话草稿', async ({ consolePage: page }) => {
+  const { main, btn, pick, drawer, input, entries } = await room(page, '');
+  await btn('新建会话').click();
+  await drawer.getByText('关闭新建').click();
+  await expect(drawer).toBeHidden();
+  await btn('新建会话').click();
+  await expect(drawer.getByRole('button', { name: '创建会话' })).toBeDisabled();
+  await choose(page, drawer.getByRole('combobox', { name: '渠道' }), '资料核对助手 · main');
+  await drawer.getByText('创建会话').click();
+  await expect(drawer).toBeHidden();
+  await pick('可见范围', '会话成员可见');
+  await input.fill('检查这些资料');
+  await input.press('Control+Enter');
+  await expect(entries.first()).toContainText('会话公开');
+  await expect(entries.last()).toContainText('已收到你的问题');
+  await expect(entries.last()).toContainText('收件人私密');
+  await input.fill('未发送草稿');
+  await btn('打开会话 · 61').click();
+  await expect(input).toHaveValue('');
+  await main
+    .getByRole('button', { name: /打开会话 · / })
+    .first()
+    .click();
+  await expect(input).toHaveValue('未发送草稿');
+  await btn('返回会话列表').click();
+  await expect(main.getByText('今天想完成什么？')).toBeVisible();
+});
+
+test('历史翻页、引用抽屉、两次评价与消息诊断', async ({ consolePage: page }) => {
+  const { main, btn, drawer, entries } = await room(page);
+  await expect(entries).toHaveCount(20);
+  await btn('加载更早消息').click();
+  await expect(entries).toHaveCount(22);
+  await expect(entries.first()).toContainText('请帮我核对本周的资料');
+  await main.getByRole('button', { name: /查看引用/ }).click();
+  await expect(drawer).toContainText('资料提交清单');
+  await drawer.getByText('关闭引用').click();
+  await expect(drawer).toBeHidden();
+  await btn('评价回答').last().click();
+  await drawer.getByText('提交评价').click();
+  await expect(drawer).toContainText('满意 · 有帮助 · 修订 1');
+  await choose(page, drawer.getByRole('combobox', { name: '评价', exact: true }), '不满意');
+  await choose(page, drawer.getByRole('combobox', { name: '评价原因' }), '不准确');
+  await drawer.getByText('提交评价').click();
+  await expect(drawer).toContainText('不满意 · 不准确 · 修订 2');
+  await drawer.getByText('关闭消息详情').click();
+  await expect(drawer).toBeHidden();
+  await btn('消息诊断').last().click();
+  await drawer.getByText('刷新消息诊断').click();
+  await expect(drawer).toContainText('360');
+  await drawer.getByText('关闭消息详情').click();
+  await expect(drawer).toBeHidden();
+});
+
+test('回复取消、发送后取消调度，刷新核对取消状态', async ({ consolePage: page }) => {
+  const { btn, input, main } = await room(page);
+  await btn('回复此消息').last().click();
+  await btn('取消回复').click();
+  await btn('回复此消息').last().click();
+  await input.fill('请稍后再核对');
+  await btn('会话详情').click();
+  await btn('发送').click();
+  await btn('取消此输入').click();
+  await expect(main).toContainText('已取消');
+  await btn('刷新状态').click();
+  await expect(btn('取消此输入')).toHaveCount(0);
+  await btn('收起会话详情').click();
+  await expect(main.locator('article').last()).toContainText('请稍后再核对');
+});
+
+test('附件草稿可放弃、重新上传，发送后在新标签页预览本地内容', async ({ consolePage: page }) => {
+  const { main, btn } = await room(page);
+  const upload = async () => {
+    const dialog = page.waitForEvent('filechooser');
+    await btn('添加附件').click();
+    await (
+      await dialog
+    ).setFiles({ name: '核对资料.txt', mimeType: 'text/plain', buffer: Buffer.from('演示附件内容') });
+  };
+  await upload();
+  await btn('放弃附件 核对资料.txt').click();
+  await expect(main).not.toContainText('核对资料.txt');
+  await expect(btn('发送')).toBeDisabled();
+  await upload();
+  await btn('发送').click();
+  await btn('预览附件 核对资料.txt').click();
+  const popup = page.context().waitForEvent('page');
+  await main.getByRole('link', { name: '打开授权附件 核对资料.txt' }).click();
+  const preview = await popup;
+  await expect(preview.locator('pre')).toHaveText('演示附件内容');
+  await preview.close();
+});
+
+test('管理成员、请求人工、认领、转交、重新转回和恢复自动处理', async ({ consolePage: page }) => {
+  const { btn, main, pick } = await room(page);
+  await btn('会话详情').click();
+  await btn('管理会话成员').click();
+  await pick('候选成员', '王珊 · 1003');
+  await btn('绑定成员').click();
+  await expect(main.locator('.ant-tag').filter({ hasText: '王珊' })).toBeVisible();
+  await btn('管理会话成员').click();
+  await btn('移除 王珊').click();
+  await expect(main.locator('.ant-tag').filter({ hasText: '王珊' })).toContainText('已移除');
+  await btn('管理会话成员').click();
+  await expect(btn('移除 王珊')).toHaveCount(0);
+  await btn('关闭成员管理').click();
+  await btn('请求人工处理').click();
+  await btn('认领会话').click();
+  await pick('转交处理人', '周宁 · 1002');
+  await btn('确认转交').click();
+  await expect(btn('发送人工回复')).toHaveCount(0);
+  await pick('转交处理人', '常飞 · 1001');
+  await btn('确认转交').click();
+  await btn('处理人历史').click();
+  await expect(main).toContainText('HUMAN_TRANSFERRED');
+  await btn('恢复 Agent 处理').click();
+  await expect(btn('请求人工处理')).toBeVisible();
+  await expect(btn('发送人工回复')).toHaveCount(0);
+});
+
+test('投递重试、人工回复、发布暂存消息，运营概览复核投递', async ({ consolePage: page }) => {
+  const { btn, main, pick, entries } = await room(page, '62');
+  await btn('会话详情').click();
+  await btn('投递状态').click();
+  await btn('重试投递').click();
+  await expect(main).toContainText('尝试 2 次');
+  await btn('刷新投递状态').click();
+  await expect(btn('重试投递')).toHaveCount(0);
+  await btn('关闭投递记录').click();
+  await main.getByRole('button', { name: /发布暂存消息/ }).click();
+  await expect(main).not.toContainText('暂存，未发布');
+  await pick('回复输入', '周宁 · 输入 667 · 处理完成');
+  await main.getByLabel('人工回复正文').fill('已确认，感谢反馈。');
+  await btn('发送人工回复').click();
+  await expect(entries.last()).toContainText('已确认，感谢反馈。');
+  await main.locator('.agent-workspace-subnav').getByText('会话运营').click();
+  await btn('打开会话 · 62').click();
+  await btn('所选会话运营概览').click();
+  await expect(main).toContainText('Agent 执行总数 3');
+  await btn('刷新运营概览').click();
+  await expect(main).toContainText('接收方已接受');
+  await btn('关闭运营概览').click();
+  await btn('返回运营会话选择').click();
+  await expect(btn('打开会话 · 62')).toBeVisible();
+});
+
+for (const decision of ['批准', '拒绝']) {
+  test('审批预览关闭、重新发现、' + decision + '后状态与回答联动', async ({ consolePage: page }) => {
+    const { main, btn, drawer } = await room(page, '62');
+    await btn('会话详情').click();
+    await btn('审批事项').click();
+    const preview = main.getByRole('button', { name: /查看审批 ·/ });
+    await preview.click();
+    await expect(drawer).toContainText('复核资料清单');
+    await drawer.getByText('关闭审批预览').click();
+    await btn('发现待处理审批').click();
+    await preview.click();
+    const submit = drawer.getByRole('button', { name: decision });
+    await expect(submit).toBeDisabled();
+    await drawer.getByLabel('审批理由').fill('已核对本次演示输入');
+    await submit.click();
+    await expect(drawer).toBeHidden();
+    await expect(main).toContainText(decision === '批准' ? '已在演示会话中登记待办' : '没有登记待办');
+    await expect(preview).toBeDisabled();
+    await btn('关闭审批列表').click();
+    await expect(preview).toHaveCount(0);
+  });
+}

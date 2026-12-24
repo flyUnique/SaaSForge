@@ -1,12 +1,60 @@
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Page, type Locator } from '@playwright/test';
+import { getAgentWorkspaceSections } from '../../../packages/platform-console/src/features/agent-workspace/agentWorkspaceNavigation';
+import { readFileSync } from 'node:fs';
 
-export const test = base.extend<{ consolePage: Page }>({
-  consolePage: async ({ page }, use) => {
+export const { areas } = JSON.parse(readFileSync('preview/prototype-menu-manifest.json', 'utf8')) as {
+  areas: Array<{
+    key: string;
+    menus: Array<{
+      path: string;
+      group: string;
+      key: string;
+      label: string;
+      description: string;
+      children?: Array<{ path: string; label: string }>;
+    }>;
+  }>;
+};
+
+export async function choose(page: Page, field: Locator, value: string) {
+  await expect(field).toBeEnabled();
+  await field.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+  await field.press('ArrowDown');
+  await expect(field).toHaveAttribute('aria-expanded', 'true');
+  const menu = await field.getAttribute('aria-controls');
+  const dropdown = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
+  await (menu ? dropdown.filter({ has: page.locator('[id="' + menu + '"]') }) : dropdown)
+    .getByTitle(value, { exact: true })
+    .click();
+  await expect(field).toHaveAttribute('aria-expanded', 'false');
+}
+
+export async function login(page: Page, tenant = '演示租户') {
+  await page.getByLabel('账号', { exact: true }).fill('admin');
+  await page.getByLabel('密码', { exact: true }).fill('demo');
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await choose(page, page.getByRole('combobox', { name: '选择租户' }), tenant);
+  await page.getByRole('button', { name: '进入租户 · ' + tenant }).click();
+}
+
+export async function platform(page: Page) {
+  await page.locator('button[title="常飞"]').click();
+  await page.getByRole('menuitem', { name: '平台配置' }).click();
+  await expect(page).toHaveURL(/#\/platform\/scheduled-tasks/);
+  await expect(page.locator('main tr[data-row-key]').first()).toBeVisible();
+}
+
+export const test = base.extend<{ entryPage: Page; homePage: Page; consolePage: Page }>({
+  entryPage: async ({ page }, use) => {
     const unexpected: string[] = [];
-    page.on('pageerror', (error) => unexpected.push(error.message));
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') unexpected.push(msg.text());
-    });
+    const watch = (tab: Page) => {
+      tab.on('pageerror', (error) => unexpected.push(error.message));
+      tab.on('console', (msg) => {
+        if (msg.type() === 'error') unexpected.push(msg.text());
+      });
+    };
+    watch(page);
+    page.context().on('page', watch);
     await page.context().route(
       (url) => url.pathname.startsWith('/api/'),
       (route) => {
@@ -15,18 +63,42 @@ export const test = base.extend<{ consolePage: Page }>({
       }
     );
     await page.goto('/preview/prototype-hub.html');
-    await page.fill('#account', 'admin');
-    await page.fill('#password', 'demo');
-    await page.locator('#login-form button[type=submit]').click();
-    await page.locator('[data-action="enter-tenant"]').first().click();
-    await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
-    await page.locator('[data-action="toggle-user"]').click();
-    await page.locator('button[data-path="/platform/reports"]').click();
     await use(page);
     expect(unexpected).toEqual([]);
+  },
+  homePage: async ({ entryPage: page }, use) => {
+    await login(page);
+    await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+    await use(page);
+  },
+  consolePage: async ({ homePage: page }, use) => {
+    await platform(page);
+    await use(page);
   }
 });
 
+const sections = getAgentWorkspaceSections(
+  areas
+    .flatMap((area) => area.menus)
+    .map((row) => ({ ...row, children: undefined, consoleArea: 'PLATFORM_CONFIG', icon: null }))
+);
+
 export async function openMenu(page: Page, path: string) {
-  await page.locator('.menu-item[data-path="' + path + '"]').click();
+  const menu = areas.flatMap((area) => area.menus).find((item) => item.path === path);
+  if (!menu) throw new Error('找不到菜单 ' + path);
+  const section = sections.find((s) => s.entries.some((e) => e.path === path));
+  const route = section?.entries[0].path ?? path;
+  const item = page.locator('li[data-menu-id$="-' + route + '"]');
+  if (path.startsWith('/platform/')) {
+    // A just-collapsed submenu can still be visible while its parent is already closed.
+    const group = page.locator('.ant-menu-submenu-title').filter({ hasText: menu.group });
+    if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click();
+    await expect(group).toHaveAttribute('aria-expanded', 'true');
+  }
+  await item.click();
+  // The selected section keeps its current child, including on a return to its first entry.
+  if (section && section.entries.length > 1) {
+    const label = section.entries.find((e) => e.path === path)!.label;
+    await page.locator('.agent-workspace-subnav').getByText(label, { exact: true }).click();
+  }
 }

@@ -2,22 +2,14 @@ import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { test } from './console';
+import { test, openMenu, choose } from './console';
 
 function button(parent: Page | Locator, name: string) {
   return parent.getByRole('button', { name, exact: true });
 }
-async function choose(page: Page, field: Locator, value: string) {
-  await expect(field).toBeEnabled();
-  await field.evaluate((node) => node.scrollIntoView({ block: 'center' }));
-  await field.press('ArrowDown');
-  await expect(field).toHaveAttribute('aria-expanded', 'true');
-  await page
-    .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')
-    .getByTitle(value, { exact: true })
-    .click();
-  await expect(field).toHaveAttribute('aria-expanded', 'false');
-}
+test.beforeEach(async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/reports');
+});
 
 test('报表筛选、详情、历史对比和已发布设计只读状态一致', async ({ consolePage: page }) => {
   const rows = page.locator('tr[data-row-key]');

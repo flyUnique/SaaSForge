@@ -1,0 +1,123 @@
+import { expect } from '@playwright/test';
+import { openMenu, test } from './console';
+
+test('缓存覆盖草稿发布、历史恢复生成新草稿，切换全局策略不串读', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/cache-policies');
+  const main = page.locator('main');
+  const row = main.locator('tr[data-row-key]').filter({ hasText: 'workflow-template' });
+  await row.getByText('配置', { exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '工作流模板正文' });
+  const ttl = editor.locator('#localTtlSeconds');
+  await expect(ttl).toHaveValue('30');
+  await ttl.fill('47');
+  await editor.getByText('保存草稿').click();
+  await expect(row).toContainText('有待发布草稿');
+  await editor.getByRole('button', { name: '关闭' }).click();
+  await row.getByText('版本历史', { exact: true }).click();
+  const history = page.getByRole('dialog', { name: /缓存策略/ });
+  await expect(history).toContainText('47 秒');
+  await history.getByRole('button', { name: '发布', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '确认发布' });
+  await confirm.locator('#metadata-publication-reason').fill('校准本地有效期');
+  await confirm.getByRole('button', { name: '确认发布' }).click();
+  await expect(row).toContainText('已发布');
+  await history.getByRole('button', { name: '查看V1' }).click();
+  await history.getByText('恢复为新版本', { exact: true }).click();
+  await page.getByText('确认恢复并创建新版本').click();
+  await expect(history.getByRole('button', { name: '查看V3' })).toBeVisible();
+  await history.getByRole('button', { name: '关闭' }).click();
+  await expect(row).toContainText('有待发布草稿');
+  await main.getByText('全局策略', { exact: true }).click();
+  await expect(row).toContainText('已发布');
+  await row.getByText('配置', { exact: true }).click();
+  await expect(ttl).toHaveValue('120');
+  await editor.getByRole('button', { name: '关闭' }).click();
+  await main.getByText('当前应用策略', { exact: true }).click();
+  await expect(row).toContainText('有待发布草稿');
+  await row.getByText('配置', { exact: true }).click();
+  await expect(ttl).toHaveValue('30');
+});
+
+test('法律保留表单校验、二次确认、取消和释放后，从模拟运行回执跳转任务', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/data-retention');
+  const main = page.locator('main');
+  const target = main.getByRole('region', { name: '保留目标' }).locator('tr[data-row-key]').first();
+  await target.getByText('创建法律保留').click();
+  const drawer = page.getByRole('dialog', { name: '创建法律保留', exact: true });
+  await drawer.getByText('提交法律保留').click();
+  await expect(drawer).toContainText('请输入保留原因');
+  await drawer.locator('#reason').fill('对账复核');
+  await drawer.locator('#resourceId').fill('9007199254740993');
+  await drawer.getByText('提交法律保留').click();
+  await page.getByText('确认创建保留').click();
+  await expect(drawer).toBeHidden();
+  const hold = main.locator('tr[data-row-key]').filter({ hasText: '对账复核' });
+  await expect(hold).toContainText('9007199254740993');
+  await hold.getByText('释放保留').click();
+  await page.getByText('保留不变').click();
+  await expect(hold).toContainText('有效');
+  await hold.getByText('释放保留').click();
+  await page.getByText('确认释放').click();
+  await expect(hold).toContainText('已释放');
+  await target.getByText('模拟运行').click();
+  await page.getByText('确认模拟运行', { exact: true }).click();
+  await main.getByText('查看任务中心').click();
+  await expect(page).toHaveURL(/async-jobs\?jobId=\d+/);
+  await expect(main).toContainText('maintenance.data-retention');
+});
+
+test('受控函数路由重命名、发布并按函数编码筛选，删除取消与确认', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/managed-function-routes');
+  const main = page.locator('main');
+  await main.getByRole('button', { name: '编辑 document-render' }).click();
+  const editor = page.getByRole('dialog', { name: /编辑受控函数路由/ });
+  await editor.locator('#function-route-editor_functionCode').fill('summary-render');
+  await editor.getByRole('button', { name: '发布', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: /确认重命名并发布/ })
+    .getByRole('button', { name: '发布', exact: true })
+    .click();
+  await expect(editor).toBeHidden();
+  const row = main.locator('tr[data-row-key]');
+  await expect(row).toContainText('summary-render');
+  const input = main.getByRole('textbox').first();
+  await input.fill('document');
+  await main.getByRole('button', { name: '筛选路由' }).click();
+  await expect(row).toHaveCount(0);
+  await main.getByText('重置', { exact: true }).click();
+  const remove = main.getByRole('button', { name: '删除 summary-render' });
+  await remove.click();
+  await page.getByRole('dialog').getByText('取消', { exact: true }).click();
+  await expect(row).toContainText('v2');
+  await remove.click();
+  await page.getByText('删除路由', { exact: true }).click();
+  await expect(row).toHaveCount(0);
+});
+
+test('实际执行取消不产生任务，确认后从任务详情核对目标、保留数和执行模式', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/data-retention');
+  const main = page.locator('main');
+  const target = main.getByRole('region', { name: '保留目标' }).locator('tr[data-row-key]').first();
+  const dialog = page.getByRole('dialog', { name: /确认实际执行/ });
+  await target.getByText('实际执行').click();
+  await dialog.getByText('取消', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(main.getByText('查看任务中心')).toBeHidden();
+  await target.getByText('创建法律保留').click();
+  const form = page.getByRole('dialog', { name: '创建法律保留', exact: true });
+  await form.locator('#reason').fill('审计核对');
+  await form.locator('#resourceId').fill('9007199254740993');
+  await form.getByText('提交法律保留').click();
+  await page.getByText('确认创建保留').click();
+  await expect(form).toBeHidden();
+  await target.getByText('实际执行').click();
+  await dialog.getByText('确认实际执行', { exact: true }).click();
+  await main.getByText('查看任务中心').click();
+  const detail = page.getByRole('dialog', { name: /任务详情/ });
+  await expect(detail).toContainText('maintenance.data-retention');
+  await expect(detail).toContainText('"dryRun": false');
+  await expect(detail).toContainText('"targetCode": "async-job"');
+  await expect(detail).toContainText('"held": 1');
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  await expect(detail).toBeHidden();
+});

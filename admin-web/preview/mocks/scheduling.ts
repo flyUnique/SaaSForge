@@ -11,7 +11,10 @@ dayjs.extend(utc);
 dayjs.extend(timezone);
 
 export function nextOccurrence(cron: string, zone: string) {
-  const { frequency, hour, minute, day, weekday } = parseTiming(cron);
+  // Spring accepts “?” for an unspecified day of month or week.
+  const parts = cron.trim().split(/\s+/);
+  for (const index of [3, 5]) if (parts[index] === '?') parts[index] = '*';
+  const { frequency, hour, minute, day, weekday } = parseTiming(parts.join(' '));
   if (frequency === 'custom') return null;
   try {
     const today = dayjs().tz(zone);

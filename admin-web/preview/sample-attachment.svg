@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 920" width="720" height="920">
+  <title>确认单附件</title>
+  <path fill="white" d="M0 0H720V920H0z"/>
+  <path fill="#2965cd" d="M54 52h12v30H54zm19 0h12v18H73z"/>
+  <g font-family="system-ui,sans-serif" font-size="18" fill="#24374c">
+    <text x="100" y="76" font-weight="700" font-size="23">SaaSForge</text>
+    <text x="666" y="75" text-anchor="end" fill="#466688">演示文档　02 / 02</text>
+    <path stroke="#bed1e6" d="M54 119H666M54 787H666"/>
+    <text x="54" y="222" font-size="37" font-weight="600">附件清单</text>
+    <text x="54" y="273" fill="#466688">关联材料编号　DOC-001</text>
+    <rect x="54" y="331" width="612" height="60" fill="#edf4ff"/>
+    <text x="74" y="369">所属部门</text><text x="298" y="369">材料</text>
+    <text x="74" y="449">运营组</text><text x="298" y="449">资料提交确认单</text>
+    <path stroke="#dfe8f1" d="M54 478H666"/>
+    <text x="54" y="840" fill="#58708c" font-size="16">样本仅用于本地预览，所有字段均为模拟数据。</text>
+  </g>
+</svg>

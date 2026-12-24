@@ -2,6 +2,8 @@ import { defineConfig } from '@playwright/test';
 
 const baseURL = 'http://127.0.0.1:15173';
 export default defineConfig({
+  workers: 2,
+  fullyParallel: true,
   testDir: './preview/tests',
   outputDir: './node_modules/.cache/prototype-results',
   use: {

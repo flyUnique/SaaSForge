@@ -1,64 +1,197 @@
 import { expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { test } from './console';
+import { areas, login, openMenu, platform, test } from './console';
 
 const { entries } = JSON.parse(readFileSync('preview/prototype-manifest.json', 'utf8')) as {
-  entries: { previewPath: string; title: string }[];
+  entries: { previewPath: string; title: string; componentName: string }[];
 };
+const organization = new Set(['/platform/contracts/instances', '/platform/messages/records']);
+
+// Suspense can still be showing the previous screen after the URL has changed.
+// Wait for visible page content rather than accepting any nonempty container.
+const landmarks: Record<string, string> = {
+  PublicReportSharePage: '只读分享',
+  DashboardShareViewerPage: '销售经营分析',
+  ReportsPage: '报表资源',
+  ReportViewerPage: '经营日报',
+  ReportDesignerPage: '经营日报',
+  TodosPage: '我的待办',
+  ScheduledTasksPage: '定时任务',
+  WorkflowTemplatesPage: '工作流模板',
+  WorkflowTemplateDesignerPage: '信息核对',
+  WorkflowRunsPage: '运行记录',
+  WorkflowRunRuntimePage: '申请审批',
+  AuditLogsPage: '发生时间',
+  ContractsPage: '合同管理',
+  ContractInstancesPage: '合同实例',
+  CachePoliciesPage: '缓存策略',
+  CredentialsPage: '凭据与外部账号',
+  PermissionsPage: '权限管理',
+  AsyncJobsPage: '异步任务',
+  SandboxConfigsPage: '沙箱配置',
+  SandboxesPage: '沙箱运行时',
+  ManagedFunctionRoutesPage: '受控函数路由',
+  DataRetentionPage: '数据保留',
+  MessagesPage: '通知管理',
+  MessageRecordsPage: '通知投递记录',
+  DocumentTemplatesPage: '文档模板',
+  FileParsingToolsPage: '文件解析工具目录',
+  FileParsingProfilesPage: '文件解析配置',
+  FileParseProfileDetailPage: '详情 · 批量文档解析',
+  FileParseProfileEditorPage: '编辑 · 批量文档解析',
+  FileParsingRequestsPage: '文件解析任务',
+  FileParseDeliverySubscriptionsPage: '文件解析完成订阅',
+  FileParsingGoldenPage: 'Golden 调试',
+  MessagingWorkspacePage: '消息队列',
+  MetadataReleasesPage: '跨环境元数据发布',
+  MetadataReleaseDetailPage: 'ops-daily',
+  IdentitySyncPage: '内部员工同步',
+  TenantAppInitializationPage: '租户初始化',
+  TenantsPage: '租户管理',
+  AgentConsolePage: 'Agent 控制台',
+  AgentStudioPage: '资料核对助手',
+  AiInvocationsPage: '列表展示调用摘要',
+  AiModelsPage: 'AI 模型管理',
+  AiUseCasesPage: 'AI 用例与提示词',
+  HttpProfilesPage: 'HTTP 端点',
+  ImConsolePage: '新建会话',
+  ImBindingsPage: '我的外部身份',
+  ImOperationsPage: '所选会话运营',
+  ImChannelsPage: 'IM 渠道管理',
+  McpServersPage: 'MCP Server',
+  LoginPage: '欢迎回来',
+  ConsoleHomeRedirect: '销售经营分析',
+  ExternalCallbackPage: '外部登录回调无效',
+  ForbiddenPage: '无权访问',
+  AccountSecurityPage: '账号安全',
+  BiDashboardsPage: '看板',
+  BiDashboardDesignerPage: '返回看板列表',
+  BiDatasetsPage: '数据集',
+  BiDatasetEditorPage: '数据集编辑',
+  BiDataExchangePage: '数据接入',
+  ExchangeQueryWorkspacePage: 'sales_daily',
+  ExchangeTemplateWorkspacePage: '模板管理',
+  ExchangeDataSourceWorkspacePage: 'current',
+  BiChartsPage: '图表',
+  BiChartEditorPage: '图表编辑',
+  BiSemanticsPage: '指标语义',
+  BiDimensionEditorPage: '维度编辑',
+  BiMetricEditorPage: '指标编辑',
+  RbacPage: '组织架构',
+  DashboardViewerPage: '销售经营分析',
+  DashboardPage: '销售经营分析'
+};
+const routeContent: Record<string, string> = {
+  '/platform/reports/1/viewer': '运行报表',
+  '/platform/reports/snapshots/1/viewer': '本次结果',
+  '/platform/reports/1/designer': '保存草稿',
+  '/platform/reports/1/published-designer': '已发布只读',
+  '/platform/messaging/connections': '新增连接',
+  '/platform/messaging/bindings': '新增发送目标',
+  '/platform/messaging/subscriptions': '新增消费订阅'
+};
+
 for (const [width, height] of [
   [1440, 930],
   [820, 1024],
   [390, 844],
   [320, 760]
 ]) {
-  test('逐路由打开、检查加载和横向溢出 ' + width, async ({ consolePage: page }) => {
-    test.setTimeout(180000);
+  test('逐路由打开、检查加载和横向溢出 ' + width, async ({ entryPage: page }) => {
+    test.setTimeout(240000);
     await page.setViewportSize({ width, height });
     const failures: string[] = [];
-    // The fixture has already opened login, tenant selection, the home page and the platform menu.
-    for (const { previewPath, title } of entries) {
-      if (previewPath === '/login') continue;
-      await test.step(title + ' ' + previewPath, async () => {
-        const path = previewPath === '//' ? '/' : previewPath;
-        await page.evaluate((target) => {
-          location.hash = target;
-        }, path);
-        if (path === '/' || path === '/dashboard') await expect(page).toHaveURL(/#\/dashboard\/sales/);
-        else await expect(page).toHaveURL(new RegExp('#' + path + '(?:[?].*)?$'));
-        await page.waitForFunction(
-          () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))
-        );
-        const content = page.locator(path.startsWith('/share/') ? '.prototype-workspace' : '.admin-layout__content');
-        await expect(content).toBeVisible();
-        await expect
-          .poll(
-            async () => {
-              const text = (await content.innerText()).trim();
-              return Boolean(text && !/^正在加载|^加载中/.test(text));
-            },
-            { timeout: 15000 }
-          )
-          .toBe(true);
-        const result = await content.evaluate((element) => {
-          const root = document.documentElement;
-          return {
-            page: root.scrollWidth - root.clientWidth,
-            workspace: element.scrollWidth - element.clientWidth,
-            errors: Array.from(element.querySelectorAll('.ant-alert-error,.ant-result-error,.ant-result-404')).map(
-              (el) => el.textContent?.slice(0, 90)
-            ),
-            first: (element as HTMLElement).innerText.slice(0, 48).replace(/\s+/g, ' ')
-          };
-        });
-        if (
-          result.page > 1 ||
-          result.workspace > 1 ||
-          result.errors.length ||
-          /页面不存在|Application Error/.test(result.first)
-        )
-          failures.push(path + ' ' + JSON.stringify(result));
+    async function inspect(path: string, componentName: string) {
+      const content = page.locator('main').first();
+      await expect(content).toBeVisible();
+      const marker = routeContent[path] ?? landmarks[componentName];
+      expect(marker, componentName).toBeTruthy();
+      await expect.soft(content, path).toContainText(marker, { useInnerText: true, timeout: 5000 });
+      const result = await content.evaluate((element) => {
+        const root = document.documentElement;
+        return {
+          page: root.scrollWidth - root.clientWidth,
+          workspace: element.scrollWidth - element.clientWidth,
+          errors: Array.from(element.querySelectorAll('.ant-alert-error,.ant-result-error,.ant-result-404')).map((el) =>
+            el.textContent?.slice(0, 90)
+          ),
+          first: (element as HTMLElement).innerText.slice(0, 60).replace(/\s+/g, ' ')
+        };
       });
+      if (path.startsWith('/login/external/')) {
+        expect(result.errors).toEqual(['外部登录回调无效，请重新登录']);
+      } else if (result.errors.length) failures.push(path + ' ' + JSON.stringify(result.errors));
+      if (
+        result.page > 1 ||
+        result.workspace > 1 ||
+        /页面不存在|Application Error/.test(result.first) ||
+        (path !== '/forbidden' && result.first.includes('无权访问'))
+      )
+        failures.push(path + ' ' + JSON.stringify(result));
+    }
+    await inspect('/login', 'LoginPage');
+    for (const org of [false, true]) {
+      if (org) {
+        await page.goto('/preview/prototype-hub.html');
+        await page.reload();
+      }
+      await login(page, org ? '协作组织' : '演示租户');
+      await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+      for (const { previewPath: path, title, componentName } of entries) {
+        if (path === '/login' || organization.has(path) !== org) continue;
+        await test.step(title + ' ' + path, async () => {
+          await page.evaluate((target) => {
+            location.hash = target;
+          }, path);
+          const target = path === '/' || path === '/dashboard' ? '/dashboard/sales' : path;
+          await expect.poll(() => new URL(page.url()).hash.slice(1)).toBe(target);
+          await inspect(path, componentName);
+        });
+      }
     }
     expect(failures).toEqual([]);
   });
+}
+
+// Exercise the menu tree independently of direct links. In particular the Agent workspace
+// combines several destinations under one sidebar entry and RBAC keeps tabs on the same URL.
+for (const org of [false, true]) {
+  test(
+    org ? '从协作组织的运行中心逐项进入菜单' : '从业务首页和平台配置逐项进入菜单及页签',
+    async ({ entryPage: page }) => {
+      test.setTimeout(180000);
+      await login(page, org ? '协作组织' : '演示租户');
+      await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+      const main = page.locator('main').first();
+      for (const area of areas) {
+        if (area.key === 'business' && org) continue;
+        if (area.key === 'platform') {
+          if (org) {
+            await page.locator('button[title="常飞"]').click();
+            await page.getByRole('menuitem', { name: '运行中心' }).click();
+            await expect(page).toHaveURL(/#\/platform\/scheduled-tasks/);
+          } else await platform(page);
+        }
+        const menus = area.menus.filter((menu) => organization.has(menu.path) === org);
+        for (const menu of menus) {
+          await test.step(menu.path + ' ' + menu.label, async () => {
+            await openMenu(page, menu.path);
+            const path = menu.path === '/dashboard' ? '/dashboard/sales' : menu.path;
+            await expect.poll(() => new URL(page.url()).hash.split('?')[0].slice(1)).toBe(path);
+            const entry = entries.find((item) => item.previewPath === menu.path)!;
+            await expect(main).toContainText(routeContent[menu.path] ?? landmarks[entry.componentName], {
+              useInnerText: true
+            });
+            await expect(main.locator('.ant-alert-error:visible,.ant-result-error:visible')).toHaveCount(0);
+            for (const child of menu.children ?? []) {
+              const tab = main.getByRole('tab', { name: child.label, exact: true });
+              await tab.click();
+              await expect(tab).toHaveAttribute('aria-selected', 'true');
+              expect(new URL(page.url()).hash.split('?')[0].slice(1)).toBe(child.path);
+            }
+          });
+        }
+      }
+    }
+  );
 }

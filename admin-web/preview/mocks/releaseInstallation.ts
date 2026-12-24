@@ -1,0 +1,178 @@
+import type { Enqueue } from './operations';
+import { digest, type ReleaseBundle, type createReleaseCatalog } from './releaseCatalog';
+import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import type { ArtifactRef } from '../../../packages/platform-console/src/shared/api/metadataReleaseApi';
+import { createReleaseRouting } from './releaseRouting';
+
+export function metadataOwner(source: ArtifactRef, tenantId: string) {
+  const scope = source.key.metadataScope;
+  return { scope, appId: scope === 'GLOBAL' ? null : '10', tenantId: scope === 'TENANT' ? tenantId : null };
+}
+
+export function receive(
+  bundle: ReleaseBundle,
+  installationId: string,
+  tenantId: string,
+  enqueue: Enqueue,
+  local: ReturnType<typeof createReleaseCatalog>['local']
+) {
+  const roots = bundle.roots.map(({ key, originDomain, version }) => ({ ...key, originDomain, version }));
+  const installation = {
+    installationId,
+    bundleId: bundle.bundleId,
+    roots,
+    planRevision: '0',
+    planDigest: null as string | null,
+    contentDigest: bundle.bundleDigest,
+    bindingSetDigest: bundle.bundleDigest,
+    versionNo: '1',
+    state: 'RECEIVED',
+    publicationStatus: 'NOT_INSTALLED',
+    pendingPublicationRevision: false
+  };
+  const environmentRequirements = bundle.bundle.artifacts.flatMap((a) => a.environmentRequirements);
+  const bindings: Fields[] = [];
+  const context = { installation, environmentRequirements, roots, releaseCompleted: false };
+  const prepared = bundle.bundle.artifacts.map(({ ref, payloadJson }, i) => {
+    const { resourceType, resourceCode } = ref.key;
+    const owner = metadataOwner(ref, tenantId);
+    const resourceId = local(ref)?.id ?? String(7000 + i),
+      versionId = installationId + String(100 + i);
+    const review = { state: 'NOT_SUBMITTED' };
+    return {
+      resourceType,
+      resourceCode,
+      resourceId,
+      versionId,
+      owner,
+      source: ref,
+      review,
+      inputJson: payloadJson,
+      createdBy: '1002',
+      lastEditedBy: '1002',
+      createdAt: new Date().toISOString(),
+      subjectDigest: ref.portableDigest,
+      contentDigest: ref.portableDigest,
+      bindingDigest: installation.bindingSetDigest,
+      validationState: 'VALID',
+      validationExpiresAt: new Date(Date.now() + 86400000).toISOString(),
+      canSubmit: true,
+      canReview: false,
+      canOverride: true
+    };
+  });
+  const routes = prepared
+    .filter((a) => a.resourceType === 'REPORT_VERSION')
+    .map((entry) => createReleaseRouting(installation, entry));
+  const candidates = prepared.filter(
+    (a) => a.resourceType.startsWith('EXCHANGE_') && roots.some((r) => r.resourceType === a.resourceType)
+  );
+  const jobs = new Map<unknown, Fields>();
+  function transition(state: string) {
+    installation.state = state;
+    installation.versionNo = String(Number(installation.versionNo) + 1);
+  }
+  function handle({ path, params, body, method }: DemoRequest) {
+    const [, , , , action, id, operation] = path.split('/');
+    if (!action) return installation;
+    if (action === 'activation-context')
+      return { ...context, routes: installation.state === 'READY' ? routes.map((route) => route.target()) : [] };
+    if (action === 'binding-candidates') {
+      const search = params.get('search')?.trim().toLowerCase() ?? '';
+      const items = ['1001', '1002']
+        .map((configRevisionId) => ({
+          value: { kind: 'EXCHANGE_DATA_SOURCE', versionId: '601', configRevisionId },
+          label: 'current · 配置修订 ' + configRevisionId,
+          targetConfigRevision: configRevisionId
+        }))
+        .filter((c) => c.label.toLowerCase().includes(search));
+      return { items, nextOffset: null };
+    }
+    if (action === 'bindings') {
+      if (method === 'GET') return bindings;
+      const existing = bindings.find((row) => row.logicalKey === body.logicalKey);
+      const revision = advance(String(existing?.revision ?? '0'), body.expectedRevision);
+      const binding = {
+        installationId,
+        logicalKey: body.logicalKey,
+        bindingId: existing?.bindingId ?? String(bindings.length + 1),
+        revision,
+        newVariant: false,
+        value: body.value,
+        targetConfigRevision: String((body.value as Fields).configRevisionId ?? revision),
+        bindingDigest: bundle.bundleDigest,
+        targetEvidenceDigest: bundle.bundleDigest
+      };
+
+      if (existing) Object.assign(existing, binding);
+      else bindings.push(binding);
+      transition('RECEIVED');
+      return digest(bindings).then((hash) => {
+        installation.bindingSetDigest = hash;
+        return binding;
+      });
+    }
+    if (action === 'preflight') {
+      if (installation.state === 'APPROVAL_REQUIRED') throw new MockFailure('请先完成独立审核');
+      const issues = environmentRequirements
+        .filter((req) => !bindings.some((b) => b.logicalKey === req.logicalKey))
+        .map((req) => ({
+          code: 'BINDING_REQUIRED',
+          resourceKey: req.logicalKey,
+          fieldPath: 'value'
+        }));
+      installation.planRevision = String(Number(installation.planRevision) + 1);
+      transition(issues.length ? 'BINDING_REQUIRED' : 'READY_TO_INSTALL');
+      return digest([installation.planRevision, installation.bindingSetDigest]).then((hash) => {
+        installation.planDigest = hash;
+        return { ...installation, validationReport: { issues, evidenceDigest: hash } };
+      });
+    }
+    if (action === 'exchange-candidates') {
+      if (!id) return { installationId, ...pageOf(candidates, params) };
+      const candidate = record(candidates, (c) => c.versionId === id);
+      if (candidate.subjectDigest !== body.subjectDigest) throw new MockFailure('审核内容已变化');
+      const submit = operation === 'submissions',
+        now = new Date().toISOString();
+      if (submit ? candidate.review.state !== 'NOT_SUBMITTED' : candidate.review.state !== 'PENDING')
+        throw new MockFailure('审核状态已变化', 409);
+      if (!submit && (!body.superAdministratorOverride || !body.reason))
+        throw new MockFailure('提交人必须使用超级管理员审核例外并填写原因');
+      Object.assign(
+        candidate.review,
+        submit
+          ? { state: 'PENDING', submittedBy: '1001', submittedAt: now }
+          : {
+              state: body.outcome,
+              reviewedBy: '1001',
+              reviewedAt: now,
+              authority: body.superAdministratorOverride ? 'SUPER_ADMIN_OVERRIDE' : 'ORDINARY',
+              reason: body.reason
+            }
+      );
+      if (body.outcome === 'REJECTED') transition('BLOCKED');
+      return candidate;
+    }
+    if (action === 'install') {
+      if (jobs.has(body.idempotencyKey)) return jobs.get(body.idempotencyKey);
+      if (
+        !['READY_TO_INSTALL', 'APPROVAL_REQUIRED'].includes(installation.state) ||
+        installation.planRevision !== body.planRevision
+      )
+        throw new MockFailure('请重新检查安装计划', 409);
+      const pending = candidates.some((c) => c.review.state !== 'APPROVED');
+      if (pending && installation.state === 'APPROVAL_REQUIRED') throw new MockFailure('请完成独立审核后再继续安装');
+      transition(pending ? 'APPROVAL_REQUIRED' : 'READY');
+      if (!pending) installation.publicationStatus = routes.length ? 'PENDING_ACTIVATION' : 'PENDING_APPLICATION';
+      const job = enqueue('metadata.install', 'metadata-installation', installationId, {
+        installationId,
+        state: installation.state
+      });
+      const receipt = { installationId, jobId: job.jobId, status: job.status };
+      jobs.set(body.idempotencyKey, receipt);
+      return receipt;
+    }
+  }
+  return { handle, installation, context, prepared, routes, bindings };
+}
+export type Installation = ReturnType<typeof receive>;

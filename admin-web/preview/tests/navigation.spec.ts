@@ -1,0 +1,147 @@
+import { expect } from '@playwright/test';
+import { choose, login, openMenu, test } from './console';
+
+test('登录校验、搜索租户、返回重选、组织运行中心与退出', async ({ entryPage: page }) => {
+  const submit = page.getByRole('button', { name: '登录', exact: true });
+  await submit.click();
+  await expect(page.locator('.ant-form-item-explain-error').first()).toBeVisible();
+  await page.getByLabel('账号', { exact: true }).fill('admin');
+  await page.getByLabel('密码', { exact: true }).fill('demo');
+  await submit.click();
+  const dialog = page.getByRole('dialog', { name: '选择本次登录租户' });
+  await expect(dialog.getByRole('button', { name: '进入租户' })).toBeDisabled();
+  await dialog.getByRole('combobox').fill('dev');
+  await page.locator('.ant-select-item-option').filter({ hasText: '研发租户' }).click();
+  await expect(dialog.getByRole('button', { name: '进入租户 · 研发租户' })).toBeEnabled();
+  await dialog.getByText('返回登录').click();
+  await expect(dialog).toBeHidden();
+  await login(page, '协作组织');
+  await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+  await page.locator('button[title="常飞"]').click();
+  await expect(page.getByRole('menuitem', { name: '平台配置' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: '运行中心' }).click();
+  await expect(page).toHaveURL(/\/platform\/scheduled-tasks/);
+  await page.getByText('退出', { exact: true }).click();
+  await expect(submit).toBeVisible();
+  await page.goBack();
+  await expect(submit).toBeVisible();
+  await expect(page.locator('#console-main')).toHaveCount(0);
+});
+
+test('切换租户隔离计划并在切回时恢复，退出后丢弃本次修改', async ({ consolePage: page }) => {
+  const first = page.locator('main tr[data-row-key]').first();
+  const tenants = page.getByRole('combobox', { name: '当前租户' });
+  await first.getByRole('button', { name: '停用' }).click();
+  await page.getByRole('button', { name: '确认停用' }).click();
+  await expect(first.getByRole('button', { name: '启用' })).toBeVisible();
+  await choose(page, tenants, '研发租户');
+  await expect(first.getByRole('button', { name: '停用' })).toBeVisible();
+  await choose(page, tenants, '演示租户');
+  await expect(first.getByRole('button', { name: '启用' })).toBeVisible();
+  await page.getByText('退出', { exact: true }).click();
+  await login(page);
+  await expect(page).toHaveURL(/\/platform\/scheduled-tasks/);
+  await expect(first.getByRole('button', { name: '停用' })).toBeVisible();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => /authSession/i.test(key)))).toEqual([]);
+});
+
+test('修改密码校验不一致，取消后清空表单，提交返回当前首页', async ({ homePage: page }) => {
+  const form = page.getByRole('dialog', { name: '修改密码' });
+  const open = async () => {
+    await page.locator('button[title="常飞"]').click();
+    await page.getByRole('menuitem', { name: '修改密码' }).click();
+  };
+  const fill = async () => {
+    await form.getByLabel('当前密码', { exact: true }).fill('demo');
+    await form.getByLabel('新密码', { exact: true }).fill('preview-only');
+  };
+  const ok = form.getByRole('button', { name: /确\s*定/ });
+  await open();
+  await fill();
+  await form.getByLabel('确认新密码').fill('different');
+  await ok.click();
+  await expect(form).toContainText('两次输入的新密码不一致');
+  await form.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(form).toBeHidden();
+  await open();
+  await expect(form.getByLabel('当前密码', { exact: true })).toHaveValue('');
+  await fill();
+  await form.getByLabel('确认新密码').fill('preview-only');
+  await ok.click();
+  await expect(form).toBeHidden();
+  await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+});
+
+test('桌面折叠、键盘搜索与小屏导航抽屉跳转并关闭', async ({ consolePage: page }) => {
+  await page.getByLabel('收起导航').click();
+  await page.getByLabel('展开导航').click();
+  await page.keyboard.press('Control+k');
+  const input = page.getByRole('textbox', { name: '搜索导航' });
+  await expect(input).toBeFocused();
+  await input.fill('不存在的导航目标');
+  await expect(page.getByRole('navigation').locator('li[role=menuitem]:visible')).toHaveCount(0);
+  await input.fill('数据集');
+  await input.press('Enter');
+  await expect(page).toHaveURL(/\/bi\/datasets/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: '打开导航' }).click();
+  const drawer = page.getByRole('dialog', { name: '导航' });
+  await expect(drawer).toBeVisible();
+  await openMenu(page, '/platform/todos');
+  await expect(drawer).toBeHidden();
+  await expect(page).toHaveURL(/\/todos/);
+  await page.getByRole('button', { name: '打开导航' }).click();
+  await drawer.getByLabel('搜索导航').press('Escape');
+  await expect(drawer).toBeHidden();
+});
+
+test('失效的外部登录回调可返回登录，无权页面可回平台可访问页面或退出', async ({ entryPage: page }) => {
+  await page.goto('/preview/prototype-hub.html#/login/external/dingtalk/callback');
+  await expect(page.locator('main')).toContainText('外部登录回调无效');
+  await page.getByRole('button', { name: '返回登录' }).click();
+  await login(page);
+  await expect(page).toHaveURL(/#\/dashboard\/sales/);
+  await page.goto('/preview/prototype-hub.html#/platform/contracts/instances');
+  await expect(page.locator('main')).toContainText('当前租户类型不支持访问该页面');
+  await page.getByRole('button', { name: '返回可访问页面' }).click();
+  await expect(page).toHaveURL(/#\/platform\/scheduled-tasks/);
+  await expect(page.locator('main')).toContainText('定时任务');
+  await page.goto('/preview/prototype-hub.html#/forbidden');
+  await page.getByRole('button', { name: '退出登录' }).click();
+  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
+});
+
+test('模拟账号拒绝错误密码，修改后两个工作区共用新值，退出重置演示数据', async ({ entryPage: page }) => {
+  await page.getByLabel('账号', { exact: true }).fill('admin');
+  await page.getByLabel('密码', { exact: true }).fill('incorrect');
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await expect(page.locator('main')).toContainText('账号或密码不正确');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await login(page);
+  const form = page.getByRole('dialog', { name: '修改密码' });
+  const open = async () => {
+    await page.locator('button[title="常飞"]').click();
+    await page.getByRole('menuitem', { name: '修改密码' }).click();
+  };
+  const submit = async (current: string, next: string) => {
+    await form.getByLabel('当前密码', { exact: true }).fill(current);
+    await form.getByLabel('新密码', { exact: true }).fill(next);
+    await form.getByLabel('确认新密码').fill(next);
+    await form.getByRole('button', { name: /确\s*定/ }).click();
+  };
+  await open();
+  await submit('demo', 'preview-only');
+  await expect(form).toBeHidden();
+  await page.locator('button[title="常飞"]').click();
+  await page.getByRole('menuitem', { name: '平台配置' }).click();
+  await expect(page).toHaveURL(/#\/platform\/scheduled-tasks/);
+  await open();
+  await submit('demo', 'demo-second');
+  await expect(form).toContainText('当前密码不正确');
+  await expect(form.getByLabel('新密码', { exact: true })).toHaveValue('demo-second');
+  await submit('preview-only', 'demo-second');
+  await expect(form).toBeHidden();
+  await page.getByText('退出', { exact: true }).click();
+  await login(page);
+  await expect(page.locator('main')).toContainText('定时任务');
+});

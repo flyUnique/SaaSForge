@@ -1,11 +1,12 @@
 export type Fields = Record<string, unknown>;
 
 export class MockFailure extends Error {
-  constructor(
-    message: string,
-    readonly status = 400
-  ) {
+  readonly status: number;
+  readonly code?: string;
+  constructor(message: string, status = 400, code?: string) {
     super(message);
+    this.status = status;
+    this.code = code;
   }
 }
 
@@ -49,7 +50,14 @@ export function withinRange(params: URLSearchParams, date: string, start = 'crea
   return (!from || Date.parse(date) >= Date.parse(from)) && (!to || Date.parse(date) <= Date.parse(to));
 }
 
-export type DemoRequest = { path: string; method: string; params: URLSearchParams; body: Fields; headers: Headers };
+export type DemoRequest = {
+  path: string;
+  method: string;
+  params: URLSearchParams;
+  body: Fields;
+  headers: Headers;
+  signal: AbortSignal;
+};
 type Handler = (request: DemoRequest) => unknown;
 
 // The prototype owns this document. Never forward any business or auth request,
@@ -69,7 +77,7 @@ export function installMockTransport(handle: Handler) {
       const multipart = request.headers.get('Content-Type')?.startsWith('multipart/form-data');
       const body = !request.body ? {} : multipart ? Object.fromEntries(await request.formData()) : await request.json();
       signal.throwIfAborted();
-      const data = await handle({ path, method, params: url.searchParams, body, headers: request.headers });
+      const data = await handle({ path, method, params: url.searchParams, body, headers: request.headers, signal });
       signal.throwIfAborted();
       if (data === undefined) {
         console.error('未实现的原型操作', method, path);
@@ -78,7 +86,18 @@ export function installMockTransport(handle: Handler) {
       return data instanceof Response ? data : Response.json({ success: true, data });
     } catch (error) {
       if (!(error instanceof MockFailure)) throw error;
-      return Response.json({ success: false, message: error.message, data: null }, { status: error.status });
+      return Response.json(
+        { success: false, code: error.code, message: error.message, data: null },
+        { status: error.status }
+      );
     }
   };
+}
+export async function checksum(bytes: ArrayBuffer) {
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('');
+}
+
+export async function contentDigest(data: unknown) {
+  return 'sha256:' + (await checksum(new TextEncoder().encode(JSON.stringify(data)).buffer));
 }

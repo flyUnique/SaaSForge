@@ -1,0 +1,350 @@
+import { historyResult, publicationActions } from './history';
+import { advance, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+
+export function cursorPage(items: Fields[], params: URLSearchParams, field: string) {
+  const key = field[0].toUpperCase() + field.slice(1);
+  const cursor = params.get('after' + key);
+  const first = cursor ? items.findIndex((item) => item[field] === cursor) + 1 : 0;
+  const page = items.slice(first, first + Number(params.get('pageSize') ?? params.get('limit') ?? 20));
+  return { items: page, ['next' + key]: first + page.length < items.length ? page.at(-1)?.[field] : null };
+}
+export const now = () => new Date().toISOString();
+export function releaseHistory(
+  request: DemoRequest,
+  tenantId: string,
+  scope: unknown,
+  versions: Fields[],
+  publish: (item: Fields) => void
+) {
+  return historyResult(
+    request,
+    () =>
+      versions.map((item) => ({
+        id: String(item.releaseId ?? item.capabilityVersionId),
+        revisionNo: Number(item.releaseNo ?? item.capabilityVersion),
+        versionNo: String(item.versionNo),
+        status: String(item.status),
+        effective: item.status === 'ACTIVE',
+        changedAt: String(item.publishedAt ?? item.createdAt),
+        snapshot: item,
+        actions: publicationActions(item.status === 'STAGED', true),
+        apply: () => publish(item)
+      })),
+    scope === 'TENANT' ? { scope: 'TENANT', tenantId, appId: '10' } : { scope: 'APP', appId: '10' }
+  );
+}
+export function draftDefaults(): Fields {
+  return {
+    modelProfileCode: 'balanced',
+    modelParameterOverrides: {},
+    inputMessageClassification: 'INTERNAL',
+    outputMessageClassification: 'INTERNAL',
+    systemInstruction: '',
+    outputSchema: {},
+    conversationExperience: { prologue: '', suggestedQuestions: [], suggestReplies: false },
+    retentionPolicy: { messageContent: 'P7D', toolArguments: 'P7D', toolResult: 'P7D', approvalFrozenArguments: 'P7D' },
+    timingPolicy: { approvalTtl: 'PT1H' },
+    audiences: ['platform'],
+    allowedPrincipalTypes: ['SYS_USER'],
+    allowedAuthenticationMethods: ['BEARER'],
+    maxModelTurns: 8,
+    maxToolCalls: 12,
+    maxWriteActions: 3,
+    maxWallClockMillis: '3600000',
+    maxInputTokens: '16000',
+    maxOutputTokens: '4000',
+    maxOutputBytes: '1048576',
+    minimumRiskLevel: 'READ_ONLY',
+    minimumApprovalMode: 'NONE',
+    capabilityBindings: [],
+    skillBindings: []
+  };
+}
+export type AgentItem = {
+  definition: Fields;
+  releases: Fields[];
+  aliases: Fields[];
+  draft: Fields;
+  contents: Map<string, Fields>;
+};
+export type AgentSkill = { definition: Fields; releases: Fields[]; contents: Map<string, Fields> };
+
+function policy(input: Fields) {
+  const { systemInstruction, ...limits } = input;
+  for (const key of [
+    'outputSchema',
+    'skillBindings',
+    'capabilityBindings',
+    'conversationExperience',
+    'modelParameterOverrides'
+  ])
+    delete limits[key];
+  const bytes = new TextEncoder().encode(String(systemInstruction)).length;
+  return {
+    ...limits,
+    requiredProviderCapabilities: [],
+    systemInstructionPresent: bytes > 0,
+    systemInstructionBytes: bytes
+  };
+}
+export function createAgentCatalog(tenantId: string) {
+  let sequence = 9200;
+  const next = () => String(++sequence);
+  const definitions: AgentItem[] = [];
+  const skills: AgentSkill[] = [];
+  const capabilities: Fields[] = ['APP', 'TENANT'].map((metadataScope, i) => ({
+    capabilityVersionId: String(9101 + i),
+    metadataScope,
+    capabilityCode: i ? 'tenant.task.lookup' : 'document.lookup',
+    capabilityVersion: 1,
+    name: i ? '待办查询' : '资料检索',
+    executionTarget: 'LOCAL_TRUSTED',
+    status: 'ACTIVE',
+    dataClassification: 'INTERNAL',
+    requiredPermissions: [],
+    allowedPrincipalTypes: ['SYS_USER'],
+    allowedAuthenticationMethods: ['BEARER'],
+    audiences: ['platform'],
+    riskLevel: 'READ_ONLY',
+    minimumApprovalMode: 'NONE',
+    idempotencyMode: 'IDEMPOTENT',
+    timeoutMillis: '30000',
+    maxInputBytes: '65536',
+    maxOutputBytes: '262144',
+    publishedAt: now(),
+    createdAt: now(),
+    versionNo: '1'
+  }));
+  function create(body: Fields, definitionId = next()) {
+    const { metadataScope, code, name, description } = body;
+    if (definitions.some((d) => d.definition.metadataScope === metadataScope && d.definition.code === code))
+      throw new MockFailure('Agent 编码已存在', 409);
+    const definition = {
+      definitionId,
+      code,
+      name,
+      description,
+      metadataScope,
+      status: 'ACTIVE',
+      lastReleaseNo: 0,
+      versionNo: '1',
+      studioAvailable: true,
+      previewAvailable: true,
+      createdAt: now(),
+      updatedAt: now()
+    };
+    const draft = {
+      definitionId,
+      metadataScope,
+      persisted: false,
+      versionNo: '0',
+      safeSummary: {},
+      content: draftDefaults()
+    };
+    const entry: AgentItem = { definition, draft, releases: [], aliases: [], contents: new Map() };
+    definitions.push(entry);
+    return entry;
+  }
+  const get = (id: string) => record(definitions, (a) => a.definition.definitionId === id);
+  const fixed = (agent: AgentItem, releaseId: unknown) => record(agent.releases, (r) => r.releaseId === releaseId);
+  function stage(agent: AgentItem, content: Fields, contentHash: string, releaseId = next()) {
+    const { definition } = agent;
+    const { definitionId, metadataScope } = definition;
+    const releaseNo = Number(definition.lastReleaseNo) + 1;
+    const capabilityBindings = (content.capabilityBindings as Fields[]).map((binding) => ({
+      ...binding,
+      ...(binding.capabilityRef as Fields)
+    }));
+    const skillBindings = (content.skillBindings as Fields[]).map((binding) => ({
+      ...binding,
+      ...(binding.skillRef as Fields)
+    }));
+    const release: Fields = {
+      definitionId,
+      metadataScope,
+      releaseId,
+      releaseNo,
+      contentHash,
+      content: policy(content),
+      capabilityBindings,
+      skillBindings,
+      createdAt: now(),
+      createdBy: '1001',
+      status: 'STAGED',
+      versionNo: '0'
+    };
+    agent.contents.set(releaseId, structuredClone(content));
+    agent.releases.unshift(release);
+    Object.assign(definition, {
+      lastReleaseNo: releaseNo,
+      versionNo: String(Number(definition.versionNo) + 1),
+      updatedAt: now()
+    });
+    return release;
+  }
+  function publish(release: Fields, version: unknown = release.versionNo) {
+    if (release.status !== 'STAGED') throw new MockFailure('只能发布待发布版本', 409);
+    return Object.assign(release, {
+      versionNo: advance(String(release.versionNo), version),
+      status: 'ACTIVE',
+      publishedBy: '1001',
+      publishedAt: now()
+    });
+  }
+  function bind(agent: AgentItem, aliasCode: string, releaseId: unknown, expected: unknown, aliasId = next()) {
+    const release = fixed(agent, releaseId);
+    if (release.status !== 'ACTIVE') throw new MockFailure('只能绑定已发布的版本', 409);
+    const previous = agent.aliases.find((a) => a.aliasCode === aliasCode);
+    const versionNo = advance(String(previous?.versionNo ?? '0'), expected);
+    if (previous) return Object.assign(previous, { versionNo, releaseId, updatedAt: now() });
+    const row = {
+      definitionId: agent.definition.definitionId,
+      aliasId,
+      aliasCode,
+      releaseId,
+      status: 'ACTIVE',
+      versionNo,
+      createdBy: '1001',
+      createdAt: now()
+    };
+    agent.aliases.push(row);
+    return row;
+  }
+  function seed(id: string, code: string, name: string, metadataScope: string) {
+    const description = id === '1' ? '核对资料版本、提交日期和复核人，列出缺失项。' : '汇总待办事项，按截止日期排序。';
+    const entry = create({ code, name, metadataScope, description }, id);
+    const content = {
+      ...draftDefaults(),
+      systemInstruction: '你是' + name + '。' + description + '信息不足时先向用户确认。',
+      conversationExperience: {
+        prologue: '你好，我是' + name + '。' + description,
+        suggestedQuestions: id === '1' ? ['核对提交清单', '帮我查找缺失项'] : ['整理今天的待办'],
+        suggestReplies: true
+      }
+    };
+    const release = publish(stage(entry, content, 'demo-' + id, id + '01'));
+    bind(entry, 'main', release.releaseId, '0', id + '02');
+    Object.assign(entry.draft, {
+      content,
+      persisted: true,
+      draftId: id + '03',
+      baseReleaseId: release.releaseId,
+      versionNo: '1',
+      updatedAt: now()
+    });
+  }
+  seed('1', 'document-reviewer', '资料核对助手', 'APP');
+  seed('2', 'task-assistant', '待办助手', 'TENANT');
+
+  function publishedSkills(scope: unknown) {
+    return skills.flatMap(({ definition: d, releases }) =>
+      d.status === 'DISABLED' || (scope === 'APP' && d.metadataScope !== 'APP')
+        ? []
+        : releases
+            .filter((r) => r.status === 'ACTIVE')
+            .map((r) => ({
+              definitionId: d.definitionId,
+              releaseId: r.releaseId,
+              skillCode: d.skillCode,
+              skillName: d.skillName,
+              releaseNo: r.releaseNo,
+              metadataScope: d.metadataScope,
+              contentHash: r.contentHash,
+              available: true
+            }))
+    );
+  }
+  function available(scope: unknown) {
+    return capabilities.filter(
+      (c) => !c.disabled && c.status === 'ACTIVE' && (scope === 'TENANT' || c.metadataScope === 'APP')
+    );
+  }
+  async function manualRelease(agent: AgentItem, body: Fields) {
+    const { metadataScope, capabilityRefs, skillRefs, idempotencyKey, ...config } = body;
+    const existing = agent.releases.find((r) => r.idempotencyKey === idempotencyKey);
+    if (existing) return existing;
+    const capabilityBindings = (capabilityRefs as Fields[]).map((capabilityRef) => {
+      const c = record(
+        available(metadataScope),
+        (c) =>
+          c.capabilityCode === capabilityRef.capabilityCode && c.capabilityVersion === capabilityRef.capabilityVersion
+      );
+      return {
+        capabilityRef,
+        capabilityVersionId: c.capabilityVersionId,
+        riskLevel: c.riskLevel,
+        minimumApprovalMode: c.minimumApprovalMode
+      };
+    });
+    const skillBindings = (skillRefs as Fields[]).map((skillRef) => {
+      const s = record(
+        publishedSkills(metadataScope),
+        (s) => s.skillCode === skillRef.skillCode && s.releaseNo === skillRef.releaseNo
+      );
+      return { skillRef, skillReleaseId: s.releaseId, contentHash: s.contentHash };
+    });
+    const content = { ...draftDefaults(), ...config, capabilityBindings, skillBindings };
+    const release = stage(agent, content, await contentDigest(content));
+    return Object.assign(release, { idempotencyKey });
+  }
+  function handle(request: DemoRequest) {
+    const { method, path, params, body } = request;
+    const [, resource, id, op, key, action] = path.split('/');
+    if (resource === 'metadata-changes' && id === 'AGENT_RELEASE') {
+      const agent = get(op);
+      return releaseHistory(request, tenantId, agent.definition.metadataScope, agent.releases, publish);
+    }
+    if (resource !== 'agents') return;
+    if (!id && method === 'GET')
+      return cursorPage(
+        definitions.map((item) => item.definition),
+        params,
+        'definitionId'
+      );
+    const agent = id ? get(id) : create(body);
+    const { definition, releases, aliases } = agent;
+    if (!op) return { definition, releases, aliases };
+    if (body.metadataScope !== definition.metadataScope) throw new MockFailure('范围与 Agent 不一致', 409);
+    if (op === 'releases' && !key) return manualRelease(agent, body);
+    if (op === 'releases' && action === 'publish') return publish(fixed(agent, key), body.expectedVersionNo);
+    if (op === 'aliases') return bind(agent, decodeURIComponent(key), body.releaseId, body.expectedVersionNo);
+  }
+  const routes = () =>
+    definitions.flatMap(({ definition, releases, aliases }) =>
+      definition.status !== 'ACTIVE'
+        ? []
+        : aliases.flatMap((alias) => {
+            const release = releases.find((r) => r.releaseId === alias.releaseId && r.status === 'ACTIVE');
+            return release && alias.status === 'ACTIVE'
+              ? [
+                  {
+                    aliasId: String(alias.aliasId),
+                    definitionId: String(definition.definitionId),
+                    definitionName: String(definition.name),
+                    alias: String(alias.aliasCode),
+                    releaseId: String(alias.releaseId),
+                    releaseNo: Number(release.releaseNo)
+                  }
+                ]
+              : [];
+          })
+    );
+  return {
+    next,
+    tenantId,
+    definitions,
+    get,
+    create,
+    skills,
+    capabilities,
+    stage,
+    publish,
+    bind,
+    fixed,
+    available,
+    publishedSkills,
+    handle,
+    routes
+  };
+}
+export type AgentCatalog = ReturnType<typeof createAgentCatalog>;

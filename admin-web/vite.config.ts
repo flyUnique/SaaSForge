@@ -32,6 +32,8 @@ export default defineConfig(() => {
       host: localStack.host,
       port: localStack.port,
       strictPort: localStack.strictPort,
+      // A parallel production build must not reload the in-memory prototype session.
+      watch: { ignored: ['**/dist/**'] },
       fs: {
         allow: createPlatformConsoleServerFsAllow(import.meta.url)
       },

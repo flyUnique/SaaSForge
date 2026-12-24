@@ -7,7 +7,11 @@ const sourcePath = resolve(root, 'packages/platform-console/src/iam/console-menu
 const outputPath = resolve(root, 'admin-web/preview/prototype-menu-manifest.json');
 const catalog = JSON.parse(readFileSync(sourcePath, 'utf8'));
 const rbac = catalog.businessMenus.find((item) => item.key === 'rbac');
-const sourcePlatformMenus = [...catalog.platformMenus, { ...rbac, path: '/platform/rbac', group: '系统管理' }];
+// The same two tabs live under their respective business and platform hosts.
+const platformRbac = { path: '/platform/rbac', group: '系统管理' };
+const sourcePlatformMenus = [...catalog.platformMenus, {
+  ...rbac, ...platformRbac, children: rbac.children.map((child) => ({ ...child, ...platformRbac }))
+}];
 
 const simplify = (item) => ({
   key: item.key,

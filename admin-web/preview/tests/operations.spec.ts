@@ -12,11 +12,11 @@ test('HTTP 端点校验并提交本地调用，点击回执进入对应的异步
   await button(rows.first(), '异步调用').click();
   const dialog = page.getByRole('dialog');
   await page.getByLabel('请求路径').fill('callbacks');
-  await button(dialog, '提交调用').click();
+  await dialog.locator('button').filter({ hasText: '提交调用' }).click();
   await expect(dialog).toContainText('请输入端点下的绝对路径');
   await page.getByLabel('请求路径').fill('/callbacks');
   await page.getByLabel('请求正文').fill('{"event":"order.created"}');
-  await button(dialog, '提交调用').click();
+  await dialog.locator('button').filter({ hasText: '提交调用' }).click();
   await expect(dialog).toContainText('调用已提交');
   await expect(dialog).toContainText('8001');
   await dialog.getByRole('link', { name: '查看异步任务' }).click();

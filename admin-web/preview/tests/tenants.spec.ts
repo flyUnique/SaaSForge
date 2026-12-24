@@ -1,0 +1,157 @@
+import { expect } from '@playwright/test';
+import { choose, openMenu, test } from './console';
+
+test('租户成员分页、按姓名查询、批量绑定和解绑后重开抽屉', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/tenants');
+  const row = page.locator('main tr[data-row-key]').filter({ hasText: '演示租户' });
+  const drawer = page.getByRole('dialog', { name: '演示租户 · 成员' });
+  const open = () => row.getByText('成员', { exact: true }).click();
+  await open();
+  await expect(drawer.getByLabel('选择 常飞（admin）')).toBeDisabled();
+  await drawer.locator('li.ant-pagination-item-2').click();
+  await expect(drawer.getByText('员工 28', { exact: true })).toBeVisible();
+  await drawer.getByLabel('账号或姓名').fill('李言');
+  await drawer.getByText('查询', { exact: true }).click();
+  await expect(drawer.getByText('未绑定', { exact: true })).toHaveCount(1);
+  const select = drawer.getByLabel('选择 李言（employee3）');
+  await select.check();
+  await drawer.getByText('批量绑定（1）').click();
+  await expect(drawer.getByText('已绑定', { exact: true })).toHaveCount(1);
+  await drawer.getByRole('button', { name: '关闭' }).last().click();
+  await expect(drawer).toBeHidden();
+  await open();
+  await select.check();
+  await drawer.getByText('批量解绑（1）').click();
+  const confirm = page.getByRole('dialog', { name: /确认解绑这/ });
+  await confirm.getByText('取消', { exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await drawer.getByText('批量解绑（1）').click();
+  await confirm.getByText('确认解绑', { exact: true }).click();
+  await expect(confirm).toBeHidden();
+  await drawer.getByLabel('账号或姓名').fill('李言');
+  await drawer.getByText('查询', { exact: true }).click();
+  await expect(drawer.getByText('未绑定', { exact: true })).toHaveCount(1);
+  await drawer.getByText('重置', { exact: true }).click();
+  await expect(drawer.getByText('员工 20', { exact: true })).toBeVisible();
+});
+
+test('租户应用按名称过滤，解绑后表格视图重新绑定', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/tenants');
+  const row = page.locator('main tr[data-row-key]').filter({ hasText: '演示租户' });
+  await row.getByText('应用', { exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: '演示租户 · 应用' });
+  await expect(drawer.getByLabel('选择 管理后台（demo）')).toBeDisabled();
+  await drawer.getByLabel('编码或名称').fill('studio');
+  const select = drawer.getByLabel('选择 协作中心（studio）');
+  await select.check();
+  await drawer.getByText('批量解绑（1）').click();
+  await page.getByText('确认解绑', { exact: true }).click();
+  await expect(drawer.getByText('未绑定', { exact: true })).toBeVisible();
+  await drawer.getByRole('button', { name: '切换为表格视图' }).click();
+  await select.check();
+  await drawer.getByText('批量绑定（1）').click();
+  await expect(drawer.getByText('未绑定', { exact: true })).toBeHidden();
+  await drawer.getByRole('button', { name: '关闭' }).last().click();
+  await expect(drawer).toBeHidden();
+});
+
+test('按应用发布初始化版本，切换旧版本并检查各自的历史记录', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/tenant-app-initialization');
+  const main = page.locator('main');
+  const app = main.getByRole('combobox', { name: '选择应用' });
+  await main.getByText('配置版本', { exact: true }).click();
+  const form = page.getByRole('dialog', { name: /发布新版本/ });
+  await form.locator('#description').fill('默认授权复核');
+  await form.getByRole('button', { name: '发布版本' }).click();
+  await expect(form).toBeHidden();
+  const latest = main.locator('tr').filter({ hasText: '默认授权复核' });
+  await expect(latest).toContainText('当前版本');
+  await main.getByText('设为当前', { exact: true }).click();
+  await page.getByText('确认切换', { exact: true }).click();
+  await expect(latest).toContainText('设为当前');
+  const history = page.getByRole('dialog', { name: /应用初始化模板版本/ });
+  await main.getByText('版本历史', { exact: true }).click();
+  await expect(history.getByRole('button', { name: '查看V2' })).toBeVisible();
+  await expect(history.getByText('设为当前版本', { exact: true })).toBeEnabled();
+  await history.getByRole('button', { name: '关闭' }).first().click();
+  await choose(page, app, '协作中心（studio）');
+  await expect(main).toContainText('协作中心初始权限');
+  await expect(latest).toHaveCount(0);
+  await main.getByText('版本历史', { exact: true }).click();
+  await expect(history).toContainText('302');
+  await expect(history.getByRole('button', { name: '查看V1' })).toBeVisible();
+  await expect(history.getByRole('button', { name: '查看V2' })).toHaveCount(0);
+});
+
+test('禁止初始化当前租户当前应用，切换目标后关联任务并按编号回查', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/tenant-app-initialization');
+  const main = page.locator('main');
+  await main.getByText('执行与结果', { exact: true }).click();
+  await main.getByText('新建初始化', { exact: true }).click();
+  const form = page.getByRole('dialog', { name: '新建初始化' });
+  const submit = form.getByRole('button', { name: '提交初始化' });
+  await expect(submit).toBeDisabled();
+  await choose(page, form.getByRole('combobox', { name: '执行目标应用' }), '协作中心（studio）');
+  await submit.click();
+  const detail = page.getByRole('dialog', { name: /初始化执行 / });
+  await expect(detail).toContainText('402');
+  await expect(detail).toContainText('异步任务 ID');
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  await expect(detail).toBeHidden();
+  await main.getByText('查询', { exact: true }).click();
+  await expect(main.locator('tr[data-row-key]:visible')).toContainText('已完成');
+  await main.getByText('查看', { exact: true }).click();
+  await expect(detail).toContainText('402');
+});
+
+test('租户创建重名保留输入，默认绑定创建人，暂停、取消删除和确认删除都可回查', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/tenants');
+  const main = page.locator('main');
+  await main.getByText('新建租户', { exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: '新建租户' });
+  await drawer.getByText('创建', { exact: true }).click();
+  await expect(drawer).toContainText('请输入租户编码');
+  await drawer.getByLabel('租户编码').fill('team');
+  await drawer.getByLabel('租户名称').fill('归档演练');
+  await choose(page, drawer.getByRole('combobox', { name: '类型' }), '组织租户');
+  await drawer.getByText('创建', { exact: true }).click();
+  await expect(drawer).toContainText('租户编码已存在');
+  await expect(drawer.getByLabel('租户名称')).toHaveValue('归档演练');
+  await drawer.getByLabel('租户编码').fill('archive-demo');
+  await drawer.getByText('创建', { exact: true }).click();
+  await expect(drawer).toBeHidden();
+  const row = main.locator('tr[data-row-key]').filter({ hasText: 'archive-demo' });
+  await row.getByText('成员', { exact: true }).click();
+  const members = page.getByRole('dialog', { name: '归档演练 · 成员' });
+  await expect(members.getByRole('row').filter({ hasText: '常飞' })).toContainText('已绑定');
+  await members.getByRole('button', { name: '关闭' }).last().click();
+  await row.getByText('编辑', { exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '编辑租户' });
+  await expect(editor.getByLabel('租户编码')).toBeDisabled();
+  await choose(page, editor.getByRole('combobox', { name: '状态' }), '已暂停');
+  await editor.getByText('保存', { exact: true }).click();
+  await expect(row).toContainText('已暂停');
+  await row.getByText('删除', { exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: /删除租户/ });
+  await confirm.getByText('取消', { exact: true }).click();
+  await expect(row).toHaveCount(1);
+  await row.getByText('删除', { exact: true }).click();
+  await confirm.getByText('删除租户', { exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await main.getByText('刷新', { exact: true }).click();
+  await expect(row).toHaveCount(0);
+});
+
+test('保留额外成员的租户拒绝删除，错误留在确认框，取消后成员不丢失', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/tenants');
+  const row = page.locator('main tr[data-row-key]').filter({ hasText: '协作组织' });
+  await row.getByText('删除', { exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: /删除租户/ });
+  await confirm.getByText('删除租户', { exact: true }).click();
+  await expect(confirm).toContainText('租户仍有关联数据，无法删除');
+  await confirm.getByText('取消', { exact: true }).click();
+  await row.getByText('成员', { exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '协作组织 · 成员' }).getByText('已绑定', { exact: true })).toHaveCount(
+    2
+  );
+});

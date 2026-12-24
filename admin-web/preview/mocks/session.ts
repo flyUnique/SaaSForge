@@ -1,0 +1,133 @@
+import { createMessaging } from './messaging';
+import { createSync } from './sync';
+import { createCache } from './cache';
+import { createRetention } from './retention';
+import { createManagedFunctions } from './managedFunctions';
+import { createSandbox } from './sandbox';
+import { createContracts } from './contracts';
+import { createDocuments } from './documents';
+import { createNotifications } from './notifications';
+import { createWorkflows } from './workflows';
+import { createAi } from './ai';
+import { createIm } from './im';
+import { createImChannels } from './imChannels';
+import { createAgents } from './agents';
+import { createParsing } from './parsing';
+import { createReleaseCatalog } from './releaseCatalog';
+import { createReleases } from './releases';
+import { createDirectory } from './directory';
+import { createTenants } from './tenants';
+import { createSecurity } from './security';
+import { createExchange } from './exchange';
+import { createBiDemo } from './bi';
+import { createCredentialsDemo } from './credentials';
+import { createFilesDemo } from './files';
+import { createOperationsDemo } from './operations';
+import { createReportsDemo } from './reports';
+import { contentDigest, installMockTransport, MockFailure, type Fields } from './runtime';
+
+function createSession(tenantId: string) {
+  const ai = createAi(tenantId);
+  const messaging = createMessaging();
+  const operations = createOperationsDemo(tenantId);
+  const agents = createAgents(tenantId, ai, operations);
+  const credentials = createCredentialsDemo(operations.enqueue);
+  const security = createSecurity(tenantId);
+  const directory = createDirectory(tenantId, security.permissions);
+  const files = createFilesDemo();
+  const im = createIm(tenantId, createImChannels(tenantId, agents, directory), files);
+  const documents = createDocuments(files);
+  const exchange = createExchange(tenantId, files);
+  const bi = createBiDemo(exchange.catalog);
+  const reports = createReportsDemo(bi.reportDatasets, files);
+  return {
+    permissions: security.permissions,
+    handlers: [
+      im.handle,
+      ai.handle,
+      createReleases(tenantId, createReleaseCatalog(tenantId, reports, bi, exchange), credentials, operations.enqueue),
+      createParsing(tenantId, operations.enqueue),
+      agents.handle,
+      createWorkflows(tenantId),
+      createNotifications(tenantId, messaging, operations.enqueue, directory),
+      documents.handle,
+      createContracts(files, operations.enqueue),
+      createSandbox(),
+      createManagedFunctions(),
+      createCache(),
+      createRetention(tenantId, operations.enqueue),
+      messaging.handle,
+      createSync(directory, operations.enqueue),
+      security.handle,
+      directory.handle,
+      createTenants(tenantId, security.permissions, operations.enqueue, directory),
+      operations.handle,
+      credentials.handle,
+      files.handle,
+      exchange.handle,
+      reports.handle,
+      bi.handle
+    ],
+    close() {
+      im.close();
+      agents.close();
+      credentials.close();
+      reports.close();
+      files.close();
+      bi.close();
+    }
+  };
+}
+
+const sessions = new Map<string, ReturnType<typeof createSession>>();
+let active = '';
+// A demo password change only affects this tab until logout.
+let changedPassword: string | undefined;
+const nonce = crypto.randomUUID();
+export async function matchesDemoPassword(value: unknown) {
+  return changedPassword ? (await contentDigest([nonce, value])) === changedPassword : value === 'demo';
+}
+async function changePassword({ currentPassword, newPassword }: Fields) {
+  const session = active;
+  if (!session || !(await matchesDemoPassword(currentPassword))) throw new MockFailure('当前密码不正确');
+  if (typeof newPassword !== 'string' || !newPassword) throw new MockFailure('请输入新密码');
+  const next = await contentDigest([nonce, newPassword]);
+  if (active !== session) throw new MockFailure('登录状态已变化', 409);
+  changedPassword = next;
+  return null;
+}
+
+function sessionFor(tenantId: string) {
+  let session = sessions.get(tenantId);
+  if (!session) {
+    session = createSession(tenantId);
+    sessions.set(tenantId, session);
+  }
+  return session;
+}
+
+export function selectDemoTenant(tenantId: string) {
+  active = tenantId;
+  return sessionFor(tenantId).permissions.map((permission) => String(permission.permissionCode));
+}
+
+export function resetDemo() {
+  sessions.forEach((session) => session.close());
+  sessions.clear();
+  changedPassword = undefined;
+  active = '';
+}
+
+export function installDemo() {
+  installMockTransport((request) => {
+    if (request.path === '/auth/bootstrap') return { externalLoginProviders: [] };
+    if (request.path === '/auth/password' && request.method === 'PUT') return changePassword(request.body);
+    // A public viewer can load a sample or read a token from its owning tab before login.
+    const key = request.path.startsWith('/public/') ? '' : active;
+    const session = sessionFor(key);
+    for (const handle of session.handlers) {
+      const result = handle(request);
+      if (result !== undefined) return result;
+    }
+  });
+}

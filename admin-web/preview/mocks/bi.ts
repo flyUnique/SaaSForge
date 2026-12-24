@@ -40,14 +40,14 @@ function without(fields: Fields, keys: string[]): Fields {
   return Object.fromEntries(Object.entries(fields).filter(([key]) => !keys.includes(key)));
 }
 
-function definition(kind: Kind, body: Fields, datasetVersionId?: string): Fields {
+function definition(entries: typeof catalog, kind: Kind, body: Fields, datasetVersionId?: string): Fields {
   const { code, description } = body;
   const fields = without(body, ['code', 'name', 'description', 'expectedVersionNo']);
   switch (kind) {
     case 'dataset':
       return {
         ...fields,
-        ...querySnapshot(body.queryVersionId),
+        ...querySnapshot(body.queryVersionId, entries),
         bindings: rows(body.bindings).map((item) => ({
           name: item.parameterName,
           type: item.bindingType,
@@ -214,7 +214,7 @@ function seed() {
   return { resources, versions };
 }
 
-export function createBiDemo() {
+export function createBiDemo(entries = catalog) {
   const { resources, versions } = seed();
   const shares = createShareSession();
   let sequence = 100;
@@ -240,10 +240,10 @@ export function createBiDemo() {
   }
 
   function draftFields(kind: Kind, body: Fields, summary: Summary) {
-    if (kind !== 'metric' && kind !== 'dimension') return definition(kind, body);
+    if (kind !== 'metric' && kind !== 'dimension') return definition(entries, kind, body);
     const dataset = resource('dataset', summary.datasetId);
     if (!dataset.currentPublishedVersionId) throw new MockFailure('数据集尚未发布');
-    return { ...definition(kind, body, dataset.currentPublishedVersionId), datasetId: summary.datasetId };
+    return { ...definition(entries, kind, body, dataset.currentPublishedVersionId), datasetId: summary.datasetId };
   }
 
   function create(kind: Kind, body: Fields) {
@@ -472,7 +472,11 @@ export function createBiDemo() {
     };
   }
 
-  function publishedDashboard(code: string, action: string, { method, body }: DemoRequest): unknown {
+  function publishedDashboard(
+    code: string,
+    action: string,
+    { method, body }: Pick<DemoRequest, 'method' | 'body'>
+  ): unknown {
     const published = resources.dashboard.filter((row) => row.currentPublishedVersionId && row.enabled);
     if (!code && method === 'GET') return published.map(dashboardDefinition);
     const item = requireRecord(published.find((row) => row.code === code || row.dashboardId === code));
@@ -488,10 +492,7 @@ export function createBiDemo() {
           query
             ? publishedDashboard(code, 'query', {
                 method: 'POST',
-                body: { ...query, expectedRevision: definition.revisionNo },
-                path: '',
-                params: new URLSearchParams(),
-                headers: new Headers()
+                body: { ...query, expectedRevision: definition.revisionNo }
               })
             : definition
         ),
@@ -541,7 +542,7 @@ export function createBiDemo() {
       const content = without(item, ['versionId', 'revisionNo', 'versionNo', 'status', 'validation', kind + 'Id']);
       if (kind === 'dataset') {
         const { queryVersionId, bindings, ...fields } = content;
-        const query = catalog.find((entry) => entry.queryVersionId === queryVersionId);
+        const query = entries.find((entry) => entry.queryVersionId === queryVersionId);
         return {
           ...fields,
           exchangeQueryId: query?.queryId,
@@ -582,8 +583,6 @@ export function createBiDemo() {
       /^\/metadata-changes\/BI_(DATASET|DIMENSION|METRIC|CHART|DASHBOARD)\/(\d+)\/versions(?:\/(compare|\d+)(?:\/(publication))?)?$/
     );
     if (metadata) return history(request, metadata[1].toLowerCase() as Kind, metadata[2]);
-    if (path === '/installed-resources' && method === 'GET') return [];
-    if (path === '/bi/published-query-catalog' && method === 'GET') return catalog;
     const match = path.match(
       /^\/bi\/(?:published-)?(dataset|dimension|metric|chart|dashboard)(-versions|s)(?:\/(\d+)(?:\/([a-z-]+))?)?$/
     );
@@ -618,5 +617,16 @@ export function createBiDemo() {
     });
   }
 
-  return { handle, reportDatasets, close: shares.close };
+  function releaseSources(kind: Kind) {
+    return resources[kind].map((row) => ({
+      id: String(row[kind + 'Id']),
+      code: row.code,
+      label: row.name,
+      head: { enabled: row.enabled, currentPublishedVersionId: row.currentPublishedVersionId },
+      versions: versions[kind]
+        .filter((v) => v[kind + 'Id'] === row[kind + 'Id'] && v.status === 'PUBLISHED')
+        .map((v) => ({ id: v.versionId, label: row.name + ' · v' + v.revisionNo }))
+    }));
+  }
+  return { handle, releaseSources, reportDatasets, close: shares.close };
 }

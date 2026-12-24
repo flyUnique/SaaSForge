@@ -1,40 +1,51 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import vm from 'node:vm';
 
 const root = resolve(import.meta.dirname, '..');
-const script = readFileSync(resolve(root, 'admin-web/preview/prototype-console-pages.js'), 'utf8');
-const pageSpecSource = script.slice(script.indexOf('function pageSpec()'), script.indexOf('function pageFrame'));
-const context = { state: { selectedPath: '', selectedLabel: '' } };
-vm.createContext(context);
-vm.runInContext(pageSpecSource, context);
+const source = 'admin-web/preview/prototype-manifest.json';
+const manifest = JSON.parse(readFileSync(resolve(root, source), 'utf8'));
 
-const manifest = JSON.parse(readFileSync(resolve(root, 'admin-web/preview/prototype-manifest.json'), 'utf8'));
-const entries = (manifest.entries ?? []).map((entry) => {
-  context.state.selectedPath = entry.previewPath;
-  context.state.selectedLabel = entry.title;
-  const spec = context.pageSpec();
-  const specialKind = entry.previewPath === '/login'
-    ? 'login'
-    : entry.previewPath === '//'
-      ? 'root-redirect'
-      : entry.previewPath === '/dashboard'
-        ? 'dashboard-entry'
-        : spec.kind;
+// Each route opens its production component. Record the browser tests that
+// exercise that flow so new routes cannot silently inherit an unrelated page.
+const suites = [
+  [/^(?:\/|login(?:\/.*)?|forbidden)$/, 'navigation'],
+  [/^(?:platform\/)?account\/security$/, 'security'],
+  [/^(?:platform\/)?rbac$/, 'directory'],
+  [/^(?:dashboard(?:\/.*)?|share\/bi\/.*)$/, 'bi'],
+  [/^(?:platform\/reports(?:\/.*)?|share\/reports\/.*)$/, 'reports'],
+  [/^platform\/bi\/(?:datasets|charts|semantics|dashboards)(?:\/.*)?$/, 'bi'],
+  [/^platform\/bi\/data-exchange(?:\/.*)?$/, 'exchange'],
+  [/^platform\/(?:todos|async-jobs|http-endpoint-profiles|mcp-servers)$/, 'operations'],
+  [/^platform\/scheduled-tasks$/, 'schedules'],
+  [/^platform\/workflow-(?:templates|runs)(?:\/.*)?$/, 'workflows'],
+  [/^platform\/(?:compliance|permissions)$/, 'security'],
+  [/^platform\/(?:contracts(?:\/instances)?|document-templates)$/, 'contracts'],
+  [/^platform\/(?:cache-policies|managed-function-routes|data-retention)$/, 'maintenance'],
+  [/^platform\/credentials$/, 'credentials'],
+  [/^platform\/(?:sandboxes|sandbox-configs)$/, 'sandbox'],
+  [/^platform\/messages(?:\/records)?$/, 'messages'],
+  [/^platform\/file-parsing\/(?:profiles(?:\/.*)?|requests|delivery-subscriptions)$/, 'parsing', 'golden'],
+  [/^platform\/file-parsing\/(?:tools|debug)$/, 'golden'],
+  [/^platform\/(?:messaging(?:\/.*)?|user-sync)$/, 'messaging'],
+  [/^platform\/metadata-releases(?:\/.*)?$/, 'releases'],
+  [/^platform\/(?:tenants|tenant-app-initialization)$/, 'tenants'],
+  [/^platform\/agents$/, 'agents', 'agentResources', 'agentRuns'],
+  [/^platform\/agents\/:definitionId\/studio$/, 'studio'],
+  [/^platform\/ai\/(?:models|invocations|use-cases)$/, 'ai'],
+  [/^platform\/im(?:\/operations)?$/, 'im'],
+  [/^platform\/im\/(?:bindings|channels)$/, 'imChannels']
+];
+
+const entries = manifest.entries.map(({ routePattern, previewPath, pageSource, componentName }) => {
+  const matches = suites.filter(([pattern]) => pattern.test(routePattern));
+  if (matches.length !== 1) throw new Error(`Expected one interaction suite mapping for ${routePattern}`);
   return {
-    previewPath: entry.previewPath,
-    routePattern: entry.routePattern,
-    title: entry.title,
-    pageSource: entry.pageSource,
-    kind: specialKind,
-    rendering: specialKind === 'unknown' ? 'unmapped' : 'page-specific'
+    previewPath, routePattern, componentName, pageSource,
+    rendering: 'production-component',
+    tests: matches[0].slice(1).map((name) => `${name}.spec.ts`)
   };
 });
-
-const output = {
-  generatedFrom: 'admin-web/preview/prototype-console-pages.js::pageSpec',
-  entries
-};
+const output = { generatedFrom: source, entries };
 writeFileSync(resolve(root, 'admin-web/preview/prototype-page-map.json'), `${JSON.stringify(output, null, 2)}\n`);
 console.log(`Generated page-specific mock mappings for ${entries.length} routes.`);

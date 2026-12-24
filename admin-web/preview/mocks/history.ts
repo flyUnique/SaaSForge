@@ -6,13 +6,20 @@ type Revision = {
   versionNo: string;
   status: string;
   effective: boolean;
+  canRestore?: boolean;
+  changedAt?: string;
+  operation?: 'CREATE' | 'UPDATE' | 'RESTORE' | 'DELETE';
   snapshot: Fields;
   actions?: { action: string; label: string; available: boolean; reason?: string }[];
   apply?: (action: string) => void;
 };
 
 // The history, comparison and publication drawers read the same records as their owning editors.
-export function historyResult({ path, method, params, body }: DemoRequest, source: () => Revision[]) {
+export function historyResult(
+  { path, method, params, body }: DemoRequest,
+  source: () => Revision[],
+  scope: { scope: 'APP' | 'TENANT' | 'GLOBAL'; appId?: string; tenantId?: string } = { scope: 'APP', appId: '10' }
+) {
   const [, , resourceType, resourceKey, , revisionId, publication] = path.split('/');
   const revisions = source().sort((a, b) => a.revisionNo - b.revisionNo);
   const find = (id: string | null) => record(revisions, (row) => row.id === id);
@@ -54,13 +61,14 @@ export function historyResult({ path, method, params, body }: DemoRequest, sourc
       id: item.id,
       versionNo: String(item.revisionNo),
       predecessorId: revisions[index - 1]?.id,
-      identity: { scope: 'APP', resourceType, resourceKey: decodeURIComponent(resourceKey), appId: '10' },
+      identity: { ...scope, resourceType, resourceKey: decodeURIComponent(resourceKey) },
       changedBy: '1001',
-      operation: index ? 'UPDATE' : 'CREATE',
+      changedAt: item.changedAt ?? item.snapshot.updatedAt ?? item.snapshot.createdAt,
+      operation: item.operation ?? (index ? 'UPDATE' : 'CREATE'),
       lifecycle: item.status,
       effective: item.effective,
       current: index === revisions.length - 1,
-      canRestore: false,
+      canRestore: item.canRestore ?? false,
       versionLabel: 'V' + item.revisionNo,
       contentRevision: item.versionNo,
       snapshot: { schemaVersion: 1, canonicalJson: JSON.stringify(item.snapshot), digest: 'demo-' + item.id }

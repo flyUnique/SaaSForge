@@ -1,0 +1,167 @@
+import { cursorPage, now, releaseHistory, type AgentCatalog } from './agentCatalog';
+import { advance, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+
+export function createAgentCapabilities(catalog: AgentCatalog) {
+  const { next, capabilities, tenantId } = catalog;
+  const connections: Fields[] = [];
+  const groups: Fields[] = [];
+  function group(scope: unknown, code: unknown, name: unknown) {
+    let entry = groups.find((r) => r.metadataScope === scope && r.code === code);
+    if (!entry) {
+      entry = { resourceId: next(), metadataScope: scope, name, code, versionNo: '1', status: 'ACTIVE' };
+      groups.push(entry);
+    }
+    return entry;
+  }
+  for (const row of capabilities) row.capabilityId = group(row.metadataScope, row.capabilityCode, row.name).resourceId;
+  async function stage(metadataScope: unknown, code: unknown, name: unknown, version: unknown, specification: Fields) {
+    const contentHash = (await contentDigest(specification)).slice(7);
+    const entry = group(metadataScope, code, name);
+    if (entry.status !== 'ACTIVE') throw new MockFailure('能力目录已停用');
+    if (capabilities.some((c) => c.capabilityId === entry.resourceId && c.capabilityVersion === version))
+      throw new MockFailure('版本号已存在，请选择新版本', 409);
+    const row = {
+      audiences: ['platform'],
+      allowedPrincipalTypes: ['SYS_USER'],
+      allowedAuthenticationMethods: ['BEARER'],
+      ...specification,
+      capabilityCode: code,
+      capabilityVersion: version,
+      capabilityVersionId: next(),
+      name,
+      metadataScope,
+      contentHash,
+      capabilityId: entry.resourceId,
+      status: 'STAGED',
+      versionNo: '0',
+      createdAt: now()
+    };
+    capabilities.unshift(row);
+    return row;
+  }
+  function create({ code, name, description, transport, endpointUri, credentialBindings, egressPolicy }: Fields) {
+    if (connections.some((c) => c.connectionCode === code)) throw new MockFailure('连接编码重复', 409);
+    const item = {
+      connectionId: next(),
+      connectionCode: code,
+      connectionName: name,
+      description,
+      transport,
+      endpointUri,
+      credentialBindings,
+      egressPolicy,
+      tenantId,
+      appId: '10',
+      discoveryCurrent: false,
+      status: 'ACTIVE',
+      createdByType: 'SYS_USER',
+      createdById: '1001',
+      createdAt: now(),
+      versionNo: '1'
+    };
+    connections.push(item);
+    return item;
+  }
+  create({
+    code: 'review-tools',
+    name: '资料查询工具',
+    transport: 'STREAMABLE_HTTP',
+    endpointUri: 'https://review.example.invalid/mcp',
+    description: '演示资料查询与清单核对',
+    credentialBindings: [],
+    egressPolicy: {}
+  });
+  function discover(connection: Fields) {
+    if (connection.status !== 'ACTIVE') throw new MockFailure('请先启用连接');
+    const previous = connection.recentDiscovery as Fields | undefined;
+    const snapshot = {
+      snapshotId: next(),
+      tenantId,
+      appId: '10',
+      connectionId: connection.connectionId,
+      snapshotNo: Number(previous?.snapshotNo ?? 0) + 1,
+      connectionVersionNo: connection.versionNo,
+      discoveryStatus: 'SUCCEEDED',
+      discoveredAt: now(),
+      discoveredByType: 'SYS_USER',
+      discoveredById: '1001',
+      toolsPayload: [
+        {
+          name: 'lookup_document',
+          description: '查询资料摘要',
+          inputSchema: { type: 'object', properties: { code: { type: 'string' } }, required: ['code'] }
+        },
+        {
+          name: 'list_revisions',
+          description: '查看版本清单',
+          inputSchema: { type: 'object', properties: { limit: { type: 'integer' } } }
+        }
+      ],
+      resourcesPayload: [{ name: '资料提交清单', uri: 'demo://checklists/submission' }],
+      promptsPayload: [{ name: 'review', description: '检查提交资料的完整性' }],
+      resourceTemplatesPayload: []
+    };
+    Object.assign(connection, { recentDiscovery: snapshot, discoveryCurrent: true });
+    return snapshot;
+  }
+  function handle(request: DemoRequest) {
+    const { method, path, params, body } = request;
+    const [, resource, id, action] = path.split('/');
+    if (resource === 'metadata-changes' && id === 'AGENT_CAPABILITY') {
+      const key = decodeURIComponent(action);
+      const versions = capabilities.filter(
+        (c) => c.metadataScope === params.get('metadataScope') && (c.capabilityCode === key || c.capabilityId === key)
+      );
+      return releaseHistory(request, tenantId, params.get('metadataScope'), versions, catalog.publish);
+    }
+    if (resource === 'agent-capabilities') {
+      if (!id)
+        return cursorPage(
+          capabilities.filter((c) => c.metadataScope === params.get('metadataScope')),
+          params,
+          'capabilityVersionId'
+        );
+      if (id === 'publication-targets') return ['LOCAL_TRUSTED', 'MANAGED_FUNCTION', 'WORKFLOW', 'SANDBOX'];
+      if (id === 'versions' && action === 'stage') {
+        return stage(body.metadataScope, body.code, body.name, body.version, body.specification as Fields).then(
+          (row) => ({ ...row, versionId: row.capabilityVersionId, lifecycle: row.status })
+        );
+      }
+    }
+    if (resource !== 'agent-mcp-connections') return;
+    if (!id) return method === 'GET' ? cursorPage(connections, params, 'connectionId') : create(body);
+    const item = record(connections, (c) => c.connectionId === id);
+    if (action === 'discover') return discover(item);
+    if (action === 'stage-tool') {
+      const snapshot = item.recentDiscovery as Fields;
+      if (!item.discoveryCurrent || body.snapshotId !== snapshot?.snapshotId || item.status !== 'ACTIVE')
+        throw new MockFailure('请重新执行发现', 409);
+      const tool = record(snapshot.toolsPayload as Fields[], (t) => t.name === body.toolName);
+      const { capabilityCode, capabilityName, capabilityVersion, ...specification } = body;
+      return stage('TENANT', capabilityCode, capabilityName, capabilityVersion, {
+        ...specification,
+        executionTarget: 'MCP',
+        connectionId: id,
+        inputSchema: tool.inputSchema
+      });
+    }
+    if (method === 'GET') return item;
+    if (method === 'PUT') {
+      const { name, description, transport, endpointUri } = body;
+      return Object.assign(item, {
+        connectionName: name,
+        description,
+        transport,
+        endpointUri,
+        discoveryCurrent: false,
+        credentialBindings: body.credentialBindings ?? item.credentialBindings,
+        egressPolicy: body.egressPolicy ?? item.egressPolicy,
+        versionNo: advance(String(item.versionNo), body.expectedVersionNo),
+        updatedAt: now(),
+        updatedByType: 'SYS_USER',
+        updatedById: '1001'
+      });
+    }
+  }
+  return { handle, connections, groups };
+}

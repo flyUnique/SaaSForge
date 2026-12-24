@@ -1,19 +1,71 @@
+import { createShareSession } from './sharing';
 import { MockFailure, type DemoRequest } from './runtime';
 
 export function createFilesDemo() {
+  const previews = createShareSession('attachment-');
   const files = new Map<string, { name: string; create: () => Promise<Blob>; url?: string; type?: string }>();
   function add(code: string, name: string, create: () => Promise<Blob>) {
     const previous = files.get(code);
     if (previous?.url) URL.revokeObjectURL(previous.url);
     files.set(code, { name, create });
   }
-  function handle({ path, method, body }: DemoRequest) {
+  const uploads = new Map<string, Record<string, unknown>>();
+  function handle({ path, method, body, params }: DemoRequest) {
+    if (path === '/files/direct-upload' && method === 'POST') {
+      const file = body.file;
+      if (!(file instanceof File) || !file.size) throw new MockFailure('请选择非空文件');
+      const fileCode = 'demo-' + crypto.randomUUID();
+      const now = new Date().toISOString();
+      const info = {
+        ...body,
+        file: undefined,
+        fileCode,
+        originalFilename: file.name,
+        contentType: file.type || 'application/octet-stream',
+        extension: file.name.split('.').pop(),
+        sizeBytes: String(file.size),
+        uploadMode: 'DIRECT',
+        status: 'AVAILABLE',
+        sensitivityLevel: body.sensitivityLevel ?? 'INTERNAL',
+        createdAt: now,
+        updatedAt: now
+      };
+      uploads.set(fileCode, info);
+      add(fileCode, file.name, async () => file);
+      return info;
+    }
+    if (path === '/files' && method === 'GET')
+      return [...uploads.values()].filter((item) =>
+        ['bizType', 'bizId', 'bizRole'].every((field) => !params.has(field) || params.get(field) === item[field])
+      );
+    if (path.startsWith('/files/') && method === 'GET' && !path.slice(7).includes('/'))
+      return uploads.get(path.slice(7));
     const match = path.match(/^\/files\/([^/]+)\/access-urls$/);
     if (!match || method !== 'POST') return undefined;
     const fileCode = decodeURIComponent(match[1]);
     const entry = files.get(fileCode);
     if (!entry) throw new MockFailure('未找到演示文件', 404);
     async function access(file: NonNullable<typeof entry>) {
+      const upload = uploads.get(fileCode);
+      const expiresAt = new Date(Date.now() + 600000).toISOString();
+      if (upload?.bizType === 'IM_ATTACHMENT_DRAFT' && body.action === 'PREVIEW') {
+        const blob = await file.create();
+        const token = previews.publish(fileCode, () => {
+          if (files.get(fileCode) !== file || Date.parse(expiresAt) < Date.now())
+            throw new MockFailure('附件已过期', 410);
+          return blob;
+        });
+        return {
+          fileCode,
+          action: body.action,
+          method: 'GET',
+          headers: {},
+          filename: file.name,
+          contentType: blob.type,
+          expiresAt,
+          url: new URL('./attachment.html#' + token, location.href).href
+        };
+      }
       if (!file.url) {
         const blob = await file.create();
         if (files.get(fileCode) !== file) throw new MockFailure('演示文件已过期', 410);
@@ -28,14 +80,26 @@ export function createFilesDemo() {
         headers: {},
         contentType: file.type,
         filename: file.name,
-        expiresAt: new Date(Date.now() + 600000).toISOString()
+        expiresAt
       };
     }
     return access(entry);
   }
+  function discard(bizType: string, bizId: string, fileCode: unknown) {
+    for (const [code, entry] of uploads) {
+      if ((!fileCode || code === fileCode) && entry.bizType === bizType && entry.bizId === bizId) {
+        const url = files.get(code)?.url;
+        if (url) URL.revokeObjectURL(url);
+        files.delete(code);
+        uploads.delete(code);
+      }
+    }
+  }
   function close() {
     for (const file of files.values()) if (file.url) URL.revokeObjectURL(file.url);
+    previews.close();
     files.clear();
+    uploads.clear();
   }
-  return { add, handle, close };
+  return { add, handle, close, discard };
 }

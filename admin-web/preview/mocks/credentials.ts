@@ -1,9 +1,25 @@
+import { createVisibleBindings } from './credentialBindings';
+import { createSmsProviders } from './smsProviders';
+import { createCredentialProviders } from './credentialProviders';
 import {
   credentialKindsFor,
   type CredentialRecordScope,
-  type Credential
+  type Credential,
+  type CredentialPayload
 } from '../../../packages/platform-console/src/entities/credential/types';
-import { MockFailure, pageOf, type DemoRequest } from './runtime';
+import { createAuthorization } from './credentialAuthorization';
+import { createExternalAccounts } from './externalAccounts';
+import type { Enqueue } from './operations';
+import {
+  advance,
+  keywordMatches,
+  matchesFields,
+  record,
+  MockFailure,
+  pageOf,
+  type Fields,
+  type DemoRequest
+} from './runtime';
 
 const scopes: Record<string, CredentialRecordScope> = {
   credentials: 'tenant',
@@ -13,58 +29,147 @@ const scopes: Record<string, CredentialRecordScope> = {
 
 function catalog(scope: CredentialRecordScope, start: number): Credential[] {
   const instant = new Date().toISOString();
-  return credentialKindsFor(scope).map((kind, index) => ({
-    id: String(start + index),
-    code: scope + '-' + kind.toLowerCase().replace(/_/g, '-'),
-    name: kind === 'USERNAME_PASSWORD' ? '演示服务账号' : '演示 ' + kind,
-    kind,
-    ...(kind === 'CLOUD_ACCESS_KEY' ? { cloudVendor: 'ALIYUN' as const } : {}),
-    status: 'ACTIVE',
-    currentVersion: '1',
-    policyGeneration: '1',
-    versionNo: '1',
-    createdAt: instant,
-    updatedAt: instant
-  }));
+  const entries = credentialKindsFor(scope).map(
+    (kind, index): Credential => ({
+      id: String(start + index),
+      code: scope + '-' + kind.toLowerCase().replace(/_/g, '-'),
+      name: kind === 'USERNAME_PASSWORD' ? '演示服务账号' : '演示 ' + kind,
+      kind,
+      ...(kind === 'CLOUD_ACCESS_KEY' ? { cloudVendor: 'ALIYUN' as const } : {}),
+      status: 'ACTIVE',
+      currentVersion: '1',
+      policyGeneration: '1',
+      versionNo: '1',
+      createdAt: instant,
+      updatedAt: instant
+    })
+  );
+  if (scope === 'tenant') {
+    for (const [kind, code, name] of [
+      ['API_KEY', 'im-callback', '消息回调'],
+      ['API_KEY', 'im-replacement', '备用连接'],
+      ['SIGNING_KEY', 'im-outbound', '消息出站']
+    ]) {
+      const original = record(entries, (item) => item.kind === kind);
+      entries.push({ ...original, id: String(start + entries.length), name, code });
+    }
+  }
+  if (scope === 'app') {
+    const key = record(entries, (item) => item.kind === 'API_KEY');
+    entries.push({ ...key, id: String(start + entries.length), name: '验收环境 API Key', code: 'app-acceptance' });
+  }
+  if (scope === 'platform') {
+    const cloud = record(entries, (row) => row.kind === 'CLOUD_ACCESS_KEY');
+    for (const cloudVendor of ['TENCENT', 'VOLCENGINE', 'HUAWEI'] as const)
+      entries.push({
+        ...cloud,
+        cloudVendor,
+        id: String(start + entries.length),
+        code: 'cloud-' + cloudVendor.toLowerCase(),
+        name: '云服务 ' + cloudVendor
+      });
+  }
+  return entries;
 }
 
-export function createCredentialsDemo() {
+export function createCredentialsDemo(enqueue: Enqueue) {
   const catalogs = { tenant: catalog('tenant', 501), app: catalog('app', 601), platform: catalog('platform', 701) };
-  return ({ path, params, method }: DemoRequest) => {
+  const bindings = createVisibleBindings();
+  const oauth = createAuthorization(bindings);
+  const accounts = createExternalAccounts(catalogs.tenant, enqueue, oauth.requireConnection, bindings);
+  const providers = createCredentialProviders(catalogs.platform, bindings);
+  const sms = createSmsProviders();
+  const versions: Fields[] = [];
+  const actions: Fields[] = [];
+  let seq = 1000;
+
+  // Keep only summaries in the catalog and history, never input material.
+  function track(item: Credential, type: string) {
+    const fields = { credentialId: item.id, id: String(++seq) };
+    if (type === 'CREATE' || type === 'ROTATE')
+      versions.unshift({
+        ...fields,
+        materialVersion: item.currentVersion,
+        kind: item.kind,
+        createdAt: item.updatedAt,
+        expiresAt: item.expiresAt
+      });
+    actions.unshift({ ...fields, type, occurredAt: item.updatedAt, toMaterialVersion: item.currentVersion });
+  }
+  Object.values(catalogs)
+    .flat()
+    .forEach((item) => track(item, 'CREATE'));
+
+  function handle(request: DemoRequest) {
+    const { path, params, method, body } = request;
     const [, segment, id, action] = path.split('/');
+    if (segment === 'external-site-accounts' || segment === 'external-auth-challenges') return accounts.handle(request);
+    if (segment === 'credential-oauth' || segment === 'credential-bindings') return oauth.handle(request);
     const scope = scopes[segment];
-    if (!scope || method !== 'GET') return undefined;
+    if (!scope) return path.startsWith('/notifications/sms-providers/') ? sms(request) : providers.handle(request);
     const entries = catalogs[scope];
-    if (!id) {
-      const keyword = params.get('keyword')?.toLowerCase();
+    if (!id && method === 'GET')
       return pageOf(
         entries.filter(
           (item) =>
-            (['status', 'kind', 'cloudVendor'] as const).every(
-              (key) => !params.get(key) || item[key] === params.get(key)
-            ) &&
-            (!keyword || [item.code, item.name].some((value) => value.toLowerCase().includes(keyword)))
+            matchesFields(params, item, ['status', 'kind', 'cloudVendor']) &&
+            keywordMatches(params, [item.code, item.name])
         ),
         params
       );
+    const now = new Date().toISOString();
+    if (!id && method === 'POST') {
+      const { code, material, name, expiresAt } = body as CredentialPayload;
+      if (entries.some((row) => row.code === code)) throw new MockFailure('凭据编码已存在');
+      const item: Credential = {
+        id: String(++seq),
+        code,
+        name,
+        kind: material.kind,
+        status: 'ACTIVE',
+        versionNo: '1',
+        currentVersion: '1',
+        cloudVendor: material.kind === 'CLOUD_ACCESS_KEY' ? material.vendor : undefined,
+        policyGeneration: '1',
+        expiresAt: expiresAt ?? ('expiresAt' in material ? material.expiresAt : undefined),
+        createdAt: now,
+        updatedAt: now
+      };
+      entries.unshift(item);
+      track(item, 'CREATE');
+      return item;
     }
-    const item = entries.find((row) => row.id === id);
-    if (!item) throw new MockFailure('找不到当前作用域下的凭据', 404);
-    if (!action) return item;
-    if (action === 'oauth-connections' && item.kind === 'OAUTH2_CLIENT')
-      return [
-        {
-          id: '1',
-          credentialId: id,
-          code: 'demo-authorization',
-          status: 'READY',
-          generation: '1',
-          versionNo: '1',
-          consentScopes: ['read'],
-          consentAudiences: ['demo'],
-          primaryAudience: 'demo'
-        }
-      ];
-    return undefined;
-  };
+    const item = record(entries, (row) => row.id === id);
+    if (item.kind === 'OAUTH2_CLIENT' && action?.startsWith('oauth-')) return oauth.configure(item, request);
+    if (method === 'GET') {
+      if (!action) return item;
+      if (action === 'versions' || action === 'actions')
+        return (action === 'versions' ? versions : actions).filter((row) => row.credentialId === id);
+      if (action === 'bindings')
+        return bindings
+          .forCredential(id)
+          .filter((row) => row.consumer.type !== 'EXTERNAL_SITE_ACCOUNT' || accounts.exists(row.consumer.id));
+      return;
+    }
+    if (item.status === 'REVOKED') throw new MockFailure('凭据已撤销');
+    const versionNo = advance(item.versionNo, body.versionNo);
+    if (method === 'PUT' && !action) item.name = String(body.name);
+    else if (method === 'POST' && action === 'versions') {
+      const material = body.material as CredentialPayload['material'];
+      item.currentVersion = String(Number(item.currentVersion) + 1);
+      item.expiresAt = (body.expiresAt as string) ?? ('expiresAt' in material ? material.expiresAt : undefined);
+    } else if (method === 'POST' && ['activate', 'disable', 'revoke'].includes(action)) {
+      item.status = action === 'activate' ? 'ACTIVE' : action === 'disable' ? 'DISABLED' : 'REVOKED';
+      item.policyGeneration = String(Number(item.policyGeneration) + 1);
+    } else return;
+    Object.assign(item, { versionNo, updatedAt: now });
+    track(item, action === 'versions' ? 'ROTATE' : (action?.toUpperCase() ?? 'RENAME'));
+    return item;
+  }
+  function appCredential(id?: unknown) {
+    const entry = record(catalogs.app, (row) => row.kind === 'API_KEY' && (!id || row.id === id));
+    if (entry.status !== 'ACTIVE') throw new MockFailure('发布目标的 App 凭据不可用，请重新选择');
+    return { credentialId: entry.id, name: entry.name, materialVersion: entry.currentVersion };
+  }
+  return { handle, appCredential, bindings, close: oauth.close };
 }

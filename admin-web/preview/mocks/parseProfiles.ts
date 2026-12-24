@@ -1,0 +1,209 @@
+import {
+  fileParseStageCodes,
+  type FileParseCapabilityCatalog
+} from '../../../packages/platform-console/src/entities/file-parsing/types';
+import {
+  createDefaultDefinitionFormValue,
+  defaultRoutePolicyCode,
+  NON_SKIPPABLE_STAGES,
+  REQUIRED_STAGES
+} from '../../../packages/platform-console/src/features/file-parsing/profile-editor/fileParseProfileEditorOptions';
+import { advance, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import { historyResult, publicationActions } from './history';
+
+const now = () => new Date().toISOString();
+const catalog: FileParseCapabilityCatalog = {
+  businessHandlers: [{ handlerCode: 'generic-file-parse' }, { handlerCode: 'file-parsing.demo-batch-v1' }],
+  processors: fileParseStageCodes.flatMap((stageCode) =>
+    ['builtin', 'flow'].map((prefix) => ({
+      stageCode,
+      processorCode: prefix + '.' + stageCode.toLowerCase().replace(/_/g, '-'),
+      processorVersion: '1',
+      allowedTargets: ['IN_PROCESS'] as ['IN_PROCESS'],
+      skippable: !NON_SKIPPABLE_STAGES.has(stageCode),
+      safeParameterSchema: { type: 'object', properties: {}, additionalProperties: true }
+    }))
+  ),
+  routePolicies: [{ policyCode: defaultRoutePolicyCode() }, { policyCode: 'sandbox-only-v1' }],
+  contentTypes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+};
+export const demoCode = 'demo-batch-document';
+type Version = Fields & {
+  profileVersionId: string;
+  versionNo: number;
+  rowVersionNo: string;
+  status: string;
+  stageConfig: Fields[];
+};
+export type Profile = {
+  profileId: string;
+  profileCode: string;
+  displayName: string;
+  businessHandlerCode: string;
+  rowVersionNo: string;
+  status: string;
+  summaryColumns: Fields[];
+  currentVersionId?: string;
+  currentVersion?: Version;
+  draftVersion?: Version;
+  versions: Version[];
+};
+function definition(data: Fields) {
+  const policy = data.inputPolicy as Fields;
+  return {
+    ...data,
+    stageConfig: data.stageConfig as Fields[],
+    inputPolicy: { ...policy, maxBytes: String(policy.maxBytes), maxPixelsPerPage: String(policy.maxPixelsPerPage) }
+  };
+}
+function validate(draft: Version) {
+  const errors: string[] = [];
+  for (const code of REQUIRED_STAGES) {
+    if (!draft.stageConfig.some((stage) => stage.stageCode === code && !stage.skipped))
+      errors.push('缺少必需阶段 ' + code);
+  }
+  if (draft.stageConfig.reduce((sum, row) => sum + Number(row.weight), 0) !== 100)
+    errors.push('阶段权重合计必须为 100');
+  return { errors, valid: !errors.length };
+}
+export function createParseProfiles() {
+  const profiles: Profile[] = [];
+  let seq = 300;
+  const pendingHashes = new Map<Version, Promise<void>>();
+  async function detail(item: Profile) {
+    await Promise.all(item.versions.map((row) => pendingHashes.get(row)));
+    return item;
+  }
+  function createDraft(item: Profile, data: Fields) {
+    if (item.draftVersion) throw new MockFailure('已有未发布草稿');
+    const versionNo = (item.versions[0]?.versionNo ?? 0) + 1;
+    const draft = {
+      ...definition(data),
+      profileVersionId: String(++seq),
+      profileId: item.profileId,
+      profileCode: item.profileCode,
+      businessHandlerCode: item.businessHandlerCode,
+      versionNo,
+      rowVersionNo: '1',
+      status: 'DRAFT',
+      contentHash: '',
+      updatedAt: now()
+    };
+    pendingHashes.set(
+      draft,
+      contentDigest(definition(data)).then((hash) => {
+        draft.contentHash = hash.slice(7);
+        pendingHashes.delete(draft);
+      })
+    );
+    item.draftVersion = draft;
+    item.versions.unshift(draft);
+  }
+  function publish(item: Profile, draft: Version) {
+    if (draft !== item.draftVersion) throw new MockFailure('请先建立草稿');
+    const result = validate(draft);
+    if (!result.valid) throw new MockFailure(result.errors[0]);
+    if (item.currentVersion) item.currentVersion.status = 'RETIRED';
+    draft.status = 'PUBLISHED';
+    item.currentVersion = draft;
+    item.currentVersionId = draft.profileVersionId;
+    delete item.draftVersion;
+    item.status = 'ACTIVE';
+    item.rowVersionNo = String(Number(item.rowVersionNo) + 1);
+    return item;
+  }
+  function create(data: Fields, published = false) {
+    if (profiles.some((item) => item.profileCode === data.profileCode)) throw new MockFailure('方案编码已存在');
+    const item: Profile = {
+      profileId: String(1 + profiles.length),
+      profileCode: String(data.profileCode),
+      displayName: String(data.displayName),
+      businessHandlerCode: String(data.businessHandlerCode),
+      rowVersionNo: '1',
+      status: 'DRAFT',
+      versions: [],
+      summaryColumns: [
+        { key: 'title', title: '文件名称', width: 178 },
+        { key: 'documentType', title: '类型', width: 110 }
+      ]
+    };
+    createDraft(item, data);
+    if (published) publish(item, item.draftVersion!);
+    profiles.push(item);
+    return item;
+  }
+  const demo = create(
+    {
+      profileCode: demoCode,
+      displayName: '批量文档解析',
+      businessHandlerCode: 'file-parsing.demo-batch-v1',
+      ...createDefaultDefinitionFormValue(catalog)
+    },
+    true
+  );
+  create({
+    profileCode: 'file-review',
+    displayName: '文件内容核对',
+    businessHandlerCode: 'generic-file-parse',
+    ...createDefaultDefinitionFormValue(catalog)
+  });
+  const get = (key: string) => record(profiles, (row) => row.profileCode === key || row.profileId === key);
+  function handle(request: DemoRequest) {
+    const { path, method, body } = request;
+    const [, , resource, key, action, operation, stageCode] = path.split('/');
+    if (path === '/file-parsing/catalog') return catalog;
+    if (path === '/file-parsing/debug/demo-profile') return { ...demo, ...demo.currentVersion };
+    if (resource !== 'profiles' && resource !== 'FILE_PARSE_PROFILE') return;
+    if (!key) return method === 'POST' ? detail(create(body)) : profiles;
+    const item = get(decodeURIComponent(key));
+    if (resource === 'FILE_PARSE_PROFILE')
+      return historyResult(request, () =>
+        item.versions.map((version) => ({
+          id: version.profileVersionId,
+          revisionNo: version.versionNo,
+          versionNo: version.rowVersionNo,
+          status: version.status,
+          effective: item.currentVersion === version,
+          snapshot: version,
+          actions: publicationActions(item.draftVersion === version, validate(version).valid),
+          apply: () => publish(item, version)
+        }))
+      );
+    if (!action) return detail(item);
+    if (action === 'enable' || action === 'disable') {
+      item.rowVersionNo = advance(item.rowVersionNo, body.expectedVersionNo);
+      item.status = action === 'enable' ? 'ACTIVE' : 'DISABLED';
+      return item;
+    }
+    if (action !== 'draft') return;
+    if (!operation && method === 'POST') {
+      createDraft(item, item.currentVersion ?? createDefaultDefinitionFormValue(catalog));
+      return detail(item);
+    }
+    const draft = item.draftVersion;
+    if (!draft) throw new MockFailure('草稿不存在');
+    if (operation === 'validate') return validate(draft);
+    if (operation === 'tool-flows') {
+      const definition = body.flow;
+      const cost = {
+        staticNodes: '1',
+        dynamicNodes: '1',
+        toolAttempts: '1',
+        expressionEvaluations: '0',
+        persistedOutputBytes: '4096'
+      };
+      return contentDigest(definition).then((digest) => ({
+        profileVersionId: draft.profileVersionId,
+        rowVersionNo: draft.rowVersionNo,
+        preview: { plan: { definition, digest, cost }, stageContract: { stageCode } }
+      }));
+    }
+    const rowVersionNo = advance(draft.rowVersionNo, body.expectedVersionNo);
+    if (operation === 'publish') return publish(item, draft);
+    if (method === 'PUT')
+      return contentDigest(body).then((contentHash) =>
+        Object.assign(draft, definition(body), { rowVersionNo, contentHash: contentHash.slice(7), updatedAt: now() })
+      );
+  }
+  return { profiles, get, detail, handle };
+}

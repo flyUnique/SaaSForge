@@ -293,7 +293,7 @@
     {
       "id": "platform-workflow-templates-flowCode-versions-version-designer",
       "routePattern": "platform/workflow-templates/:flowCode/versions/:version/designer",
-      "previewPath": "/platform/workflow-templates/1/versions/1/designer",
+      "previewPath": "/platform/workflow-templates/quick-check/versions/1/designer?metadataScope=APP",
       "title": "工作流模板 / 版本 / 设计器",
       "group": "平台控制台",
       "kind": "workspace",
@@ -1595,7 +1595,7 @@
     {
       "id": "root",
       "routePattern": "/",
-      "previewPath": "//",
+      "previewPath": "/",
       "title": "根入口",
       "group": "认证与宿主",
       "kind": "auth",
@@ -1693,6 +1693,36 @@
         "admin-web/src/features/auth"
       ],
       "sharedRoots": []
+    },
+    {
+      "id": "platform-account-security",
+      "routePattern": "platform/account/security",
+      "previewPath": "/platform/account/security",
+      "title": "账号安全",
+      "group": "平台配置",
+      "kind": "list",
+      "implementation": "real-route",
+      "states": [
+        "加载中",
+        "空集合",
+        "无匹配",
+        "无权限",
+        "加载失败"
+      ],
+      "componentName": "AccountSecurityPage",
+      "sourceProject": "platform-console",
+      "pageLayer": "page",
+      "pageSource": "packages/platform-console/src/pages/account-security/AccountSecurityPage.tsx",
+      "sourceModule": "pages/account-security",
+      "featureRoots": [
+        "packages/platform-console/src/features/auth"
+      ],
+      "sharedRoots": [
+        "packages/platform-console/src/shared/api",
+        "packages/platform-console/src/shared/design",
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/utils"
+      ]
     },
     {
       "id": "platform-bi-dashboards",

@@ -10,8 +10,9 @@ const platformPages = fs.readFileSync(path.join(root, 'packages/platform-console
 const hostRouter = fs.readFileSync(path.join(root, 'admin-web/src/app/router/router.tsx'), 'utf8');
 
 const sourceByComponent = new Map();
+const platformSources = new Map();
 for (const match of platformPages.matchAll(/^const\s+(\w+)\s*=\s*lazyPage[^\n]*import\(['"]([^'"]+)['"]\).*?module\.([A-Za-z0-9_]+)/gm)) {
-  sourceByComponent.set(match[1], resolveSource('packages/platform-console/src', match[2]));
+  platformSources.set(match[1], resolveSource('packages/platform-console/src', match[2]));
 }
 for (const match of hostRouter.matchAll(/^const\s+(\w+)\s*=\s*lazyPage[^\n]*import\(['"]([^'"]+)['"]\).*?module\.([A-Za-z0-9_]+)/gm)) {
   sourceByComponent.set(match[1], resolveSource('admin-web/src/app/router', match[2]));
@@ -54,7 +55,8 @@ sourceByComponent.set('AccountSecurityPage', 'admin-web/src/pages/account-securi
 for (const entry of manifest.entries) {
   const component = platformRouteComponents.get(entry.routePattern) ?? hostRouteComponents.get(entry.routePattern);
   if (!component) throw new Error(`No production component mapping for ${entry.routePattern}`);
-  const source = sourceByComponent.get(component);
+  const sources = platformRouteComponents.has(entry.routePattern) ? platformSources : sourceByComponent;
+  const source = sources.get(component);
   if (!source) throw new Error(`No production source mapping for ${entry.routePattern} (${component})`);
   const sourcePath = path.join(root, source);
   if (!fs.existsSync(sourcePath)) throw new Error(`Missing production source ${source}`);

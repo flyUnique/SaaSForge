@@ -13,6 +13,7 @@ const hostSource = readFileSync(resolve(root, 'admin-web/src/app/router/router.t
 
 const routePatterns = [
   ...routeSource.matchAll(/platform(?:Permission|Admin)Route\(\s*(['"])([^'"]+)\1/g),
+  ...routeSource.matchAll(/path:\s*(['"])([^'"]+)\1/g),
   ...hostSource.matchAll(/path:\s*(['"])([^'"]+)\1/g)
 ].map((match) => match[2]).filter((path) => path !== '*' && path !== 'platform/reports/test-canvas');
 const expected = new Set(routePatterns);
@@ -30,7 +31,10 @@ const rbacMenu = menuCatalog.businessMenus.find((item) => item.key === 'rbac');
 const expectedPlatformMenus = [];
 let messagingWorkspaceAdded = false;
 let credentialWorkspaceAdded = false;
-for (const item of [...menuCatalog.platformMenus, { ...rbacMenu, path: '/platform/rbac' }]) {
+for (const item of [...menuCatalog.platformMenus, {
+  ...rbacMenu, path: '/platform/rbac',
+  children: rbacMenu.children.map((child) => ({ ...child, path: '/platform/rbac' }))
+}]) {
   if (item.messagingTab) {
     if (!messagingWorkspaceAdded && item.messagingTab === 'connections') {
       expectedPlatformMenus.push({ key: 'messaging', path: '/platform/messaging' });
@@ -51,6 +55,7 @@ const expectedMenus = [...menuCatalog.businessMenus, ...expectedPlatformMenus];
 const expectedMenuKeys = new Set(expectedMenus.flatMap(flattenMenu).map((item) => `${item.key}|${item.path}`));
 const actualMenuItems = (menuManifest.areas ?? []).flatMap((area) => area.menus ?? []).flatMap(flattenMenu);
 const actualMenuKeys = new Set(actualMenuItems.map((item) => `${item.key}|${item.path}`));
+if (actualMenuItems.length !== actualMenuKeys.size) throw new Error('Duplicate navigation entry in the same workspace');
 const missingMenus = [...expectedMenuKeys].filter((key) => !actualMenuKeys.has(key));
 const staleMenus = [...actualMenuKeys].filter((key) => !expectedMenuKeys.has(key));
 const invalid = entries.filter((entry) => (
@@ -63,11 +68,23 @@ const invalid = entries.filter((entry) => (
 ));
 const missingPageMocks = [...expectedPreviewPaths].filter((path) => !actualPreviewPaths.has(path));
 const stalePageMocks = [...actualPreviewPaths].filter((path) => !expectedPreviewPaths.has(path));
-const unmappedPageMocks = pageEntries.filter((entry) => entry.rendering !== 'page-specific');
+const unmappedPageMocks = pageEntries.filter((entry) => {
+  const source = entries.find((route) => route.previewPath === entry.previewPath);
+  return entry.rendering !== 'production-component'
+    || source?.componentName !== entry.componentName || source?.pageSource !== entry.pageSource
+    || source?.routePattern !== entry.routePattern
+    || !Array.isArray(entry.tests) || !entry.tests.length
+    || entry.tests.some((name) => !/^[a-zA-Z]+\.spec\.ts$/.test(name)
+      || !existsSync(resolve(root, 'admin-web/preview/tests', name)));
+});
 
 if (missing.length || stale.length || duplicateIds.length || missingSources.length
   || missingMenus.length || staleMenus.length || duplicateRoutes.length || invalid.length
+  || entries.length !== expectedPreviewPaths.size || pageEntries.length !== actualPreviewPaths.size
   || missingPageMocks.length || stalePageMocks.length || unmappedPageMocks.length) {
+  if (entries.length !== expectedPreviewPaths.size || pageEntries.length !== actualPreviewPaths.size) {
+    console.error('Duplicate preview paths in prototype manifest or page map');
+  }
   if (missing.length) console.error(`Missing prototype entries: ${missing.join(', ')}`);
   if (stale.length) console.error(`Stale prototype entries: ${stale.join(', ')}`);
   if (missingSources.length) console.error(`Missing production sources: ${missingSources.map((entry) => entry.pageSource ?? entry.routePattern).join(', ')}`);

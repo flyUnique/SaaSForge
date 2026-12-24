@@ -29,11 +29,11 @@ export const datasets = [
 
 const types = { region: 'STRING', day: 'DATE', amount: 'DECIMAL', quantity: 'INTEGER' };
 export const catalog = datasets.map(([code], index) => ({
-  queryId: String(index + 301),
+  queryId: String(index + 1),
   queryCode: code + '_query',
   queryVersionId: String(index + 401),
   queryVersionDigest: 'demo-' + code,
-  dataSourceId: '501',
+  dataSourceId: '1',
   dataSourceVersionId: '601',
   dataScopeResourceCode: 'analytics:' + code,
   dataScopeEnforcement: 'SQL_GUARD',
@@ -47,8 +47,8 @@ export const catalog = datasets.map(([code], index) => ({
   queryTimeoutSeconds: 15
 }));
 
-export function querySnapshot(id: unknown) {
-  const query = catalog.find((item) => item.queryVersionId === id);
+export function querySnapshot(id: unknown, entries = catalog) {
+  const query = entries.find((item) => item.queryVersionId === id);
   if (!query) throw new MockFailure('请选择已发布查询');
   const { queryVersionId, parameterSchemaSnapshot, outputSchemaSnapshot } = query;
   return { queryVersionId, parameterSchemaSnapshot, outputSchemaSnapshot };

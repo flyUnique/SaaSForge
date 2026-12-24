@@ -1,8 +1,17 @@
+import { createScheduledTasks } from './scheduledTasks';
 import { MockFailure, record, advance, pageOf, type DemoRequest, type Fields } from './runtime';
 
 const now = () => new Date().toISOString();
 
-function job(jobId: string, jobType: string, bizType: string, bizId: string, status: string, createdAt: string) {
+function job(
+  tenantId: string,
+  jobId: string,
+  jobType: string,
+  bizType: string,
+  bizId: string,
+  status: string,
+  createdAt: string
+) {
   const failed = status === 'FAILED';
   const running = status === 'RUNNING';
   const done = status === 'SUCCEEDED';
@@ -11,7 +20,7 @@ function job(jobId: string, jobType: string, bizType: string, bizId: string, sta
     jobType,
     bizType,
     bizId,
-    tenantId: '101',
+    tenantId,
     executionScope: 'APP',
     sourceAppId: '10',
     status,
@@ -27,10 +36,11 @@ function job(jobId: string, jobType: string, bizType: string, bizId: string, sta
     versionNo: '1',
     progressPercent: done ? 100 : failed ? 0 : 35,
     payload: { bizType, bizId },
+    resultPayload: {} as Fields,
     lastError: failed ? '等待资源超时' : undefined,
     steps: [
       { stepName: '接收任务', status: 'SUCCEEDED' },
-      { stepName: '执行任务', status }
+      { stepName: '执行任务', status: done || failed || running ? status : 'PENDING' }
     ]
   };
 }
@@ -89,7 +99,7 @@ function makeProfile(id: string, body: Fields) {
   };
 }
 
-export function createOperationsDemo() {
+export function createOperationsDemo(tenantId = '101') {
   let sequence = 8000;
   const jobs = Array.from({ length: 26 }, (_, i) => {
     const [jobType, bizType, status] = [
@@ -97,7 +107,9 @@ export function createOperationsDemo() {
       ['report.snapshot', 'report', 'SUCCEEDED'],
       ['file.parse', 'file', 'FAILED']
     ][i % 3];
+    if (i === 0) return job(tenantId, '1001', jobType, 'notification-delivery', '5102', 'SUCCEEDED', now());
     return job(
+      tenantId,
       String(1001 + i),
       jobType,
       bizType,
@@ -267,7 +279,7 @@ export function createOperationsDemo() {
         const existing = submitted.get(key);
         if (existing) return { jobId: existing };
         const jobId = String(++sequence);
-        jobs.unshift(job(jobId, 'http.callback', 'http-endpoint-profile', id, 'RUNNING', now()));
+        jobs.unshift(job(tenantId, jobId, 'http.callback', 'http-endpoint-profile', id, 'RUNNING', now()));
         submitted.set(key, jobId);
         return { jobId };
       }
@@ -281,5 +293,27 @@ export function createOperationsDemo() {
     }
     return undefined;
   }
-  return tasks;
+  function enqueue(
+    jobType: string,
+    bizType: string,
+    bizId: string,
+    resultPayload: Fields = {},
+    status = 'SUCCEEDED',
+    payload: Fields = {}
+  ) {
+    const entry = job(tenantId, String(++sequence), jobType, bizType, bizId, status, now());
+    Object.assign(entry.payload, payload);
+    entry.resultPayload = resultPayload;
+    jobs.unshift(entry);
+    return entry;
+  }
+  const schedules = createScheduledTasks((id) => enqueue('scheduled.task', 'schedule', id).jobId);
+  return {
+    enqueue,
+    schedules,
+    handle: (request: DemoRequest) =>
+      request.path.startsWith('/scheduled-tasks/') ? schedules.handle(request) : tasks(request)
+  };
 }
+
+export type Enqueue = ReturnType<typeof createOperationsDemo>['enqueue'];

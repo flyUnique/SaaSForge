@@ -1,0 +1,32 @@
+import { expect } from '@playwright/test';
+import { test, openMenu } from './console';
+
+test('创建向导校验必填项，发布后只绑定新版本，查看详情与版本历史', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/agents');
+  const main = page.locator('main');
+  const drawer = page.getByRole('dialog').last();
+  await main.getByText('创建 Agent', { exact: true }).click();
+  const next = drawer.getByText('下一步', { exact: true });
+  await next.click();
+  await expect(drawer.locator('.ant-form-item-has-error')).toHaveCount(2);
+  await drawer.getByLabel('编码', { exact: true }).fill('demo-writer');
+  await drawer.getByLabel('名称', { exact: true }).fill('写作助手');
+  await next.click();
+  await drawer.getByLabel('系统指令').fill('通过摘要说明关键信息');
+  await next.click();
+  await next.click();
+  await drawer.getByText('上一步', { exact: true }).click();
+  await next.click();
+  await next.click();
+  await expect(drawer.getByLabel('Alias Code')).toHaveValue('prod');
+  await drawer.getByText('完成', { exact: true }).click();
+  await expect(drawer).toBeHidden();
+  const row = main.locator('tr[data-row-key]').filter({ hasText: 'demo-writer' });
+  await row.getByText('查看', { exact: true }).click();
+  await expect(drawer).toContainText('prod');
+  await expect(drawer).toContainText('写作助手');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await row.getByText('版本历史').click();
+  await expect(drawer).toContainText('V1');
+});

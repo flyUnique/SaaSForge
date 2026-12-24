@@ -12,7 +12,7 @@ function columnName(index: number): string {
   return (index < 26 ? '' : columnName(Math.floor(index / 26) - 1)) + String.fromCharCode(65 + (index % 26));
 }
 
-function workbook(sheets: Sheet[]) {
+export function workbook(sheets: Sheet[]) {
   const formats = 'http://schemas.openxmlformats.org/';
   const office = formats + 'officeDocument/2006/relationships';
   const rels = formats + 'package/2006/relationships';

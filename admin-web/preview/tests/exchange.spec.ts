@@ -1,0 +1,244 @@
+import { expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { test, openMenu, choose } from './console';
+import { workbook } from '../mocks/reportExport';
+
+test.beforeEach(async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/data-exchange');
+  await expect(page.getByRole('tab', { name: '查询指标管理' })).toBeVisible();
+});
+
+test('录入租户查询、解析 SQL、审阅发布，数据集直接选用新版本', async ({ consolePage: page }) => {
+  await page.getByText('新增 Query', { exact: true }).click();
+  const editor = page.getByRole('dialog');
+  await editor.getByLabel('Query 编码').fill('user_daily_query');
+  await editor.locator('button').filter({ hasText: '保存草稿' }).click();
+  await expect(editor).toContainText('请输入 SQL');
+  await expect(editor.getByLabel('Query 编码')).toHaveValue('user_daily_query');
+  await editor
+    .getByLabel(/^SQL 编/)
+    .fill('SELECT f.region, f.amount FROM public.sales f WHERE f.tenant_id = :__tenantId AND :__allScope = true');
+  await editor.locator('[aria-label="作用域资源码"]').fill('bi:dataset');
+  await editor.locator('[aria-label="受保护表或视图"]').fill('public.sales');
+  await editor.getByText('解析 SQL 并填充 Schema').click();
+  await expect(editor.getByLabel('Schema 字段名 1')).toHaveValue('region');
+  await expect(editor.getByLabel('Schema 字段名 2')).toHaveValue('amount');
+  await editor.locator('button').filter({ hasText: '保存草稿' }).click();
+  await expect(editor.getByText('打开完整工作区')).toBeVisible();
+  await editor.getByText('提交审核 Query').click();
+  await expect(editor.locator('button').filter({ hasText: '保存草稿' })).toBeDisabled();
+  await editor.getByText('审批发布 Query').click();
+  await expect(editor).toBeHidden();
+  const row = page.locator('tr[data-row-key]').filter({ hasText: 'user_daily_query' });
+  await expect(row).toContainText('已发布版本');
+  await row.getByText('版本历史').click();
+  await expect(editor).toContainText('V1');
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeHidden();
+  await openMenu(page, '/platform/bi/datasets');
+  await page.getByText('新增数据集', { exact: true }).click();
+  await expect(editor).toContainText('user_daily_query');
+});
+
+test('新建数据源提交后首版审批，工作区与列表同步显示发布状态', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '数据源管理' }).click();
+  await page.getByText('新增数据源', { exact: true }).click();
+  const form = page.getByRole('dialog');
+  await form.getByText('复用服务端配置').click();
+  await form.getByLabel('Data Source 编码').fill('sample_source');
+  await form.locator('[aria-label="授权表"]').fill('public.sales');
+  await form.getByText('创建并提交审核数据源').click();
+  await expect(form).toBeHidden();
+  const row = page.locator('tr[data-row-key]:visible').filter({ hasText: 'sample_source' });
+  await expect(row).toContainText('待审核新版本');
+  await row.getByRole('button', { name: '审批发布首版 sample_source' }).click();
+  await expect(row).toContainText('已发布版本');
+  await row.getByText('打开工作区').click();
+  await expect(page.locator('main')).toContainText('sample_source');
+  await expect(page.locator('main')).toContainText('配置新版本');
+  await page.getByText('返回数据接入').click();
+  await expect(row).toContainText('已发布版本');
+});
+
+test('上传工作簿并校验，取消确认后再提交，关闭抽屉重查结果', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '导入导出任务' }).click();
+  const open = page.getByRole('button', { name: '查看交换任务 9101' });
+  await open.click();
+  const drawer = page.getByRole('dialog', { name: '交换任务 9101' });
+  const file = workbook([
+    {
+      title: 'Sheet1',
+      rows: [
+        ['订单号', '数量'],
+        ['demo', 4]
+      ]
+    }
+  ]);
+  await drawer.locator('input[type=file]').setInputFiles({
+    name: 'orders.xlsx',
+    mimeType: file.type,
+    buffer: Buffer.from(await file.arrayBuffer())
+  });
+  await drawer.getByText('上传导入源文件').click();
+  await expect(drawer).toContainText('源文件已上传');
+  await drawer.getByText('开始校验', { exact: true }).click();
+  await expect(drawer).toContainText('validate:rows');
+  const submit = drawer.getByText('确认执行导入', { exact: true });
+  await submit.click();
+  const confirm = page.getByRole('dialog', { name: '确认执行导入？' });
+  await confirm.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await confirm.getByText('确认导入').click();
+  await expect(drawer).toContainText('已导入');
+  await drawer.getByText('关闭任务详情').click();
+  await expect(drawer).toBeHidden();
+  await open.click();
+  await expect(drawer).toContainText('import:commit');
+  await expect(submit).toHaveCount(0);
+});
+
+test('待审核数据源审批首版，默认数据源按当前租户授权并在工作区测试连接', async ({ consolePage: page }) => {
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '数据源管理' }).click();
+  const analytics = main.locator('tr[data-row-key]:visible').filter({ hasText: 'analytics' });
+  await analytics.getByRole('button', { name: '审批发布首版 analytics' }).click();
+  await expect(analytics).toContainText('已发布版本 602');
+  await expect(analytics.getByRole('button', { name: '授权当前租户 analytics' })).toBeDisabled();
+  await main.getByText('创建默认数据源并提交审核').click();
+  const db = main.locator('tr[data-row-key]:visible').filter({ hasText: 'CURRENT_APP_DB' });
+  await expect(db).toContainText('待审核新版本');
+  await db.getByRole('button', { name: '审批发布首版 CURRENT_APP_DB' }).click();
+  await expect(db).toContainText('已发布版本');
+  await db.getByText('授权当前租户').click();
+  await expect(page.getByText('数据源已授权当前租户，可返回数据集选择已发布 Query')).toBeVisible();
+  await db.getByText('打开工作区').click();
+  await main.getByText('测试当前发布版本连接').click();
+  await expect(main).toContainText('演示连接测试通过');
+  await main.getByText('返回数据接入').click();
+  await expect(db).toContainText('已发布版本');
+  await expect(main.getByText('创建默认数据源并提交审核')).toBeHidden();
+});
+
+test('交换任务用途和状态联筛、失败重试、刷新抽屉后下载导出结果', async ({ consolePage: page }) => {
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '导入导出任务' }).click();
+  const jobs = main.getByRole('region', { name: '导入导出任务' });
+  const rows = jobs.locator('tr[data-row-key]');
+  await choose(page, jobs.getByRole('combobox', { name: '交换任务用途' }), '导出');
+  await expect(rows).toHaveCount(2);
+  await choose(page, jobs.getByRole('combobox', { name: '交换任务状态' }), '执行失败');
+  await expect(rows).toHaveCount(1);
+  await jobs.getByRole('button', { name: '查看交换任务 9103' }).click();
+  const drawer = page.getByRole('dialog', { name: '交换任务 9103' });
+  await expect(drawer).toContainText('数据源临时不可用');
+  await drawer.getByText('重试任务').click();
+  await expect(drawer).toContainText('已导出');
+  await drawer.getByText('刷新任务', { exact: true }).click();
+  await expect(drawer.getByText('重试任务')).toBeHidden();
+  const download = page.waitForEvent('download');
+  await drawer.getByText('下载导出结果').click();
+  const file = await download;
+  expect((await readFile((await file.path())!)).subarray(0, 2).toString()).toBe('PK');
+  await drawer.getByText('关闭任务详情').click();
+  await expect(rows).toHaveCount(0);
+  await jobs.getByText('重置', { exact: true }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(rows.filter({ hasText: '9103' })).toContainText('已完成');
+});
+
+test('新增导出任务必须选择模板，CSV 结果可下载，新增导入可二次确认取消', async ({ consolePage: page }) => {
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '导入导出任务' }).click();
+  const jobs = main.getByRole('region', { name: '导入导出任务' });
+  await jobs.getByText('新增导出任务').click();
+  const dialog = page.getByRole('dialog').last();
+  await dialog.getByText('创建交换任务').click();
+  await expect(dialog).toContainText('请选择已发布模板');
+  await choose(page, dialog.getByRole('combobox', { name: '已发布模板' }), 'sales_export');
+  await choose(page, dialog.getByRole('combobox', { name: '输出格式' }), 'CSV');
+  await dialog.getByText('创建交换任务').click();
+  const exporting = page.getByRole('dialog', { name: '交换任务 9104' });
+  await expect(exporting).toContainText('已导出');
+  const download = page.waitForEvent('download');
+  await exporting.getByText('下载导出结果').click();
+  const file = await download;
+  expect(await readFile((await file.path())!, 'utf-8')).toContain('amount');
+  await exporting.getByText('关闭任务详情').click();
+  await jobs.getByText('新增导入任务').click();
+  await choose(page, dialog.getByRole('combobox', { name: '已发布模板' }), 'orders_import');
+  await dialog.getByText('创建交换任务').click();
+  const importing = page.getByRole('dialog', { name: '交换任务 9105' });
+  await expect(importing).toContainText('等待输入');
+  await importing.getByText('取消任务', { exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: /取消交换任务/ });
+  await confirm.getByText('取消任务', { exact: true }).click();
+  await expect(importing).toContainText('已取消');
+  await expect(importing.getByText('开始校验')).toBeHidden();
+  await importing.getByText('关闭任务详情').click();
+  await expect(jobs.locator('tr[data-row-key]').filter({ hasText: '9105' })).toContainText('已取消');
+});
+
+test('新建交换模板、草稿选择查询、驳回再发布，按编码筛选并停用、启用、归档', async ({ consolePage: page }) => {
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '导入导出模板' }).click();
+  const templates = main.getByRole('region', { name: '导入导出模板' });
+  await templates.getByText('新增模板').click();
+  const create = page.getByRole('dialog', { name: '新增交换模板' });
+  await create.getByText('创建模板').click();
+  await expect(create).toContainText('请输入模板编码');
+  await create.getByLabel('模板编码', { exact: true }).fill('monthly_export');
+  await create.getByText('创建模板').click();
+  const drawer = page.getByRole('dialog', { name: '模板管理 monthly_export' });
+  const draft = async () => {
+    await drawer.getByText('新建版本').click();
+    await choose(page, drawer.getByRole('combobox', { name: '已发布查询' }), 'sales_daily_query · 401');
+    await drawer.getByText('创建版本草稿', { exact: true }).click();
+    await expect(drawer.getByText('保存模板配置', { exact: true })).toBeVisible();
+    await drawer.getByText('校验与发布').click();
+    await drawer.getByText('校验模板', { exact: true }).click();
+    await expect(page.getByText('模板校验通过')).toBeVisible();
+    await drawer.getByText('提交审核', { exact: true }).click();
+    await expect(drawer.getByText('审批发布', { exact: true })).toBeVisible();
+  };
+  await draft();
+  await expect(drawer.getByRole('button', { name: '驳回版本' })).toBeDisabled();
+  await drawer.getByLabel('驳回原因').fill('请复核字段映射');
+  await drawer.getByText('驳回版本', { exact: true }).click();
+  await expect(drawer.getByText('审批发布', { exact: true })).toBeHidden();
+  await drawer.getByText('返回版本列表').click();
+  await expect(drawer).toContainText('已驳回');
+  await draft();
+  await drawer.getByText('审批发布', { exact: true }).click();
+  await page
+    .getByRole('dialog', { name: /发布模板版本/ })
+    .getByRole('button', { name: /发\s*布/ })
+    .click();
+  await expect(drawer.getByText('归档版本', { exact: true })).toBeVisible();
+  await drawer.getByText('关闭模板管理').click();
+  await expect(drawer).toBeHidden();
+  const search = templates.getByLabel('模板编码筛选');
+  await search.fill('monthly');
+  await search.press('Enter');
+  const rows = templates.locator('tr[data-row-key]');
+  await expect(rows).toHaveCount(1);
+  await rows.getByText('停用', { exact: true }).click();
+  await page
+    .getByRole('dialog', { name: /停用模板/ })
+    .getByRole('button', { name: /停\s*用/ })
+    .click();
+  await expect(rows).toContainText('已停用');
+  await rows.getByText('启用', { exact: true }).click();
+  await expect(rows).toContainText('已启用');
+  await rows.getByRole('button', { name: '管理模板 monthly_export' }).click();
+  await drawer.getByText('查看版本 2', { exact: true }).click();
+  await drawer.getByText('校验与发布').click();
+  await drawer.getByText('归档版本', { exact: true }).click();
+  await page
+    .getByRole('dialog', { name: /归档模板/ })
+    .getByRole('button', { name: '归档版本' })
+    .click();
+  await drawer.getByText('返回版本列表').click();
+  await expect(drawer).toContainText('已归档');
+  await expect(drawer).toContainText('已驳回');
+});

@@ -1,0 +1,146 @@
+import { expect, type Page } from '@playwright/test';
+import { choose, openMenu, test } from './console';
+
+export async function openStudio(page: Page) {
+  await openMenu(page, '/platform/agents');
+  const main = page.locator('main');
+  const detail = page.getByRole('dialog').last();
+  const action = (text: string) => main.getByText(text, { exact: true }).first();
+  await main.locator('tr[data-row-key]').filter({ hasText: 'document-reviewer' }).getByText('打开工作室').click();
+  await expect(page).toHaveURL(/agents\/1\/studio/);
+  const instruction = main.getByLabel('人设与回复逻辑', { exact: true });
+  await expect(instruction).toBeVisible();
+  return { main, detail, action, instruction };
+}
+
+test('工作室自动保存、模型切换、工具和技能绑定、取消发布、发布后回滚与恢复', async ({ consolePage: page }) => {
+  const { main, detail, action, instruction } = await openStudio(page);
+  const old = await instruction.inputValue();
+  await instruction.fill('核对提交清单并生成复核建议');
+  await choose(page, main.getByRole('combobox', { name: '模型', exact: true }), 'compact · 64000/8192');
+  await action('工具').click();
+  await main.getByRole('checkbox').first().check();
+  await action('技能').click();
+  await main.getByLabel('搜索技能').fill('核对');
+  await main.getByRole('checkbox').first().check();
+  await expect(main).toContainText('已保存');
+  await action('校验').click();
+  await expect(page.getByText('草稿校验通过')).toBeVisible();
+  const publish = main.getByRole('button', { name: '发布', exact: true });
+  await publish.click();
+  await detail.getByText('取消操作').click();
+  await action('发布与别名').click();
+  await expect(detail).toContainText('共 1 条');
+  await detail.getByRole('button', { name: '关闭', exact: true }).first().click();
+  await publish.click();
+  await detail.getByRole('button', { name: '确认发布', exact: true }).click();
+  await expect(detail).toBeHidden();
+  await action('发布与别名').click();
+  await expect(detail).toContainText('1 个工具 · 1 个技能');
+  await expect(detail).toContainText('compact');
+  await detail.getByText('回滚 main').last().click();
+  await detail.getByRole('button', { name: '确认回滚', exact: true }).click();
+  await expect(detail.getByRole('button', { name: '回滚 main' }).last()).toBeDisabled();
+  await expect(instruction).toHaveValue('核对提交清单并生成复核建议');
+  await detail.getByText('恢复为草稿').last().click();
+  await detail.getByRole('button', { name: '确认恢复', exact: true }).click();
+  await expect(instruction).toHaveValue(old);
+});
+
+test('系统指令优化建议可清除和应用，调用详情指向对应输入', async ({ consolePage: page }) => {
+  const { main, detail, action, instruction } = await openStudio(page);
+  const before = await instruction.inputValue();
+  await action('优化指令').click();
+  await detail.getByLabel('指令优化目标').fill('按风险和页码分类');
+  await detail.getByText('生成优化建议').click();
+  await expect(instruction).toHaveValue(before);
+  await detail.getByText('清除建议').click();
+  await expect(detail.getByText('应用到草稿')).toHaveCount(0);
+  await detail.getByText('生成优化建议').click();
+  await detail.getByText('应用到草稿').click();
+  await expect(instruction).toHaveValue(/按风险和页码分类/);
+  await expect(main).toContainText('已保存');
+  await action('优化指令').click();
+  await detail.getByLabel('指令优化目标').fill('标注资料版本');
+  await detail.getByText('生成优化建议').click();
+  await detail.getByText('查看调用记录').click();
+  await expect(page).toHaveURL(/ai\/invocations\?invocationId=\d+/);
+  await expect(detail).toContainText('标注资料版本');
+  await expect(detail).toContainText('按风险和页码分类');
+});
+
+test('复制为独立草稿，填写必填原因后取消并再次确认删除，保留定义', async ({ consolePage: page }) => {
+  const { main, detail, action, instruction } = await openStudio(page);
+  const before = await instruction.inputValue();
+  await action('复制').click();
+  await detail.getByText('取消', { exact: true }).click();
+  await expect(detail).toBeHidden();
+  await action('复制').click();
+  await detail.getByText('创建副本').click();
+  await expect(main).toContainText('资料核对助手 副本');
+  await expect(instruction).toHaveValue(before);
+  await action('删除未提交草稿').click();
+  await expect(detail.getByRole('button', { name: '继续删除' })).toBeDisabled();
+  await detail.getByLabel('删除原因').fill('演示清理');
+  await detail.getByText('继续删除').click();
+  await detail.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(detail.getByLabel('删除原因')).toHaveValue('演示清理');
+  await detail.getByText('继续删除').click();
+  await detail.getByRole('button', { name: '永久删除', exact: true }).click();
+  await expect(detail).toBeHidden();
+  await expect(instruction).toHaveValue('');
+  await expect(action('删除未提交草稿')).toHaveCount(0);
+  await main.getByRole('button', { name: '返回 Agent 管理' }).click();
+  await expect(main).toContainText('document-reviewer-copy');
+});
+
+test('运行计划验证、启停，以及调度中心与工作室之间的双向同步', async ({ consolePage: page }) => {
+  const { main, detail, action } = await openStudio(page);
+  await action('运行计划').click();
+  await detail.getByText('新建运行计划').click();
+  await detail.getByLabel('运行别名', { exact: true }).fill('invalid');
+  await detail.getByText('创建并启用').click();
+  await expect(detail).toContainText('运行别名未绑定已发布版本');
+  await detail.getByLabel('运行别名', { exact: true }).fill('main');
+  await detail.getByText('创建并启用').click();
+  await expect(detail).toContainText('09:00:00');
+  await detail.getByLabel('每日 Agent 运行启停').click();
+  await expect(detail).toContainText('已停用');
+  await detail.getByText('前往调度中心查看配置与执行记录').click();
+  const row = main.locator('tr[data-row-key]:visible').filter({ hasText: '每日 Agent 运行' });
+  await row.getByText('启用', { exact: true }).click();
+  await page.getByRole('button', { name: '确认启用', exact: true }).click();
+  await expect(row.getByText('停用', { exact: true })).toBeVisible();
+  await openStudio(page);
+  await action('运行计划').click();
+  await expect(detail).toContainText('已启用');
+  await expect(detail).toContainText('09:00:00');
+});
+
+test('预览同一草稿的对话、查看 AI 调试详情，取消追问、刷新并重建会话', async ({ consolePage: page }) => {
+  const { main, detail, action } = await openStudio(page);
+  const input = main.getByLabel('预览消息');
+  await input.fill('资料版本是否有效');
+  await main.getByRole('button', { name: '发送消息' }).click();
+  await expect(main).toContainText('预览会话 · 草稿 v1');
+  await expect(main).toContainText('本次输入：资料版本是否有效');
+  await action('查看完整运行轨迹').click();
+  await expect(detail).toContainText('MODEL_TURN_ACCEPTED');
+  await detail.getByText('调试', { exact: true }).click();
+  await expect(detail).toContainText('AI 调试详情');
+  await expect(detail).toContainText('AGENT_RUN');
+  await page.keyboard.press('Escape');
+  await expect(detail).toContainText('Agent Run 详情');
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  await input.fill('缺少哪些资料');
+  await input.press('Enter');
+  await action('取消运行').click();
+  await expect(main).toContainText('已取消');
+  await action('刷新预览对话').click();
+  await expect(main).toContainText('本次输入：资料版本是否有效');
+  await expect(main).not.toContainText('本次输入：缺少哪些资料');
+  await action('新建预览会话').click();
+  await expect(main).not.toContainText('资料版本是否有效');
+  await expect(main).toContainText('发送消息后可查看模型、工具和审批轨迹');
+});

@@ -68,7 +68,7 @@ test('新增数据集保留校验失败的输入，提交后校验、预览、�
   await dialog.getByLabel('编码', { exact: true }).fill('region_review');
   await dialog.getByLabel('保存草稿').click();
   await expect(page).toHaveURL(/#\/platform\/bi\/datasets\/\d+$/);
-  const editor = page.locator('.prototype-workspace');
+  const editor = page.locator('#console-main');
   await expect(editor.getByLabel('编码', { exact: true })).toBeDisabled();
   await expect(editor.getByLabel('发布', { exact: true })).toBeDisabled();
   await editor.getByLabel('校验', { exact: true }).click();
@@ -109,8 +109,8 @@ test('未保存编辑的关闭与路由保护，返回原筛选及对应记录',
   await expect(page.getByLabel('region 固定值')).toHaveValue('华东');
   const name = page.getByLabel('名称', { exact: true });
   await name.fill('风险日报修改');
-  await page.locator('[data-action="toggle-user"]').click();
-  await page.locator('[data-action="toggle-user"]').click();
+  await page.locator('button[title="常飞"]').click();
+  await page.locator('button[title="常飞"]').click();
   await expect(name).toHaveValue('风险日报修改');
   await openMenu(page, '/platform/bi/charts');
   await page.getByText('继续编辑').click();
@@ -235,7 +235,7 @@ test('看板发布的标题在首页和新标签页一致，筛选为空后可�
   const shared = await popup;
   await expect(shared.locator('.bi-dashboard-grid')).toContainText('已发布地区销售额');
   await expect(shared.locator('.bi-dashboard-grid canvas')).toHaveCount(3);
-  await expect(shared.locator('.admin-layout__sider, #login-form')).toHaveCount(0);
+  await expect(shared.locator('.admin-layout__sider, .login-page')).toHaveCount(0);
   await expect(shared.getByText('分享预览')).toHaveCount(0);
   await shared.close();
   await page.keyboard.press('Escape');
@@ -253,9 +253,9 @@ test('看板画布可用鼠标拖动缩放手柄，保存后组件尺寸保留',
   await widget.hover();
   await expect(handle).toBeVisible();
   const original = await widget.locator('.bi-widget-size').innerText();
-  await handle.scrollIntoViewIfNeeded();
+  await handle.evaluate((node) => node.scrollIntoView({ block: 'center', inline: 'center' }));
+  await handle.hover();
   const box = (await handle.boundingBox())!;
-  await page.mouse.move(box.x + 10, box.y + 10);
   await page.mouse.down();
   await page.mouse.move(box.x - 80, box.y - 40, { steps: 12 });
   await page.mouse.up();
