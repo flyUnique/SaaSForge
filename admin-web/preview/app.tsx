@@ -10,13 +10,15 @@ import { PublicRouteBase } from '../../packages/platform-console/src/shared/hook
 import { adminTheme } from '../src/app/providers/theme';
 import { adminRoutes } from '../src/app/router/router';
 import '../src/shared/styles/global.css';
+import { DemoScan } from './DemoScan';
+import { scanRoute } from './mocks/externalLogin';
 import { SessionProvider } from './SessionProvider';
 import { installDemo } from './mocks/session';
 
 configureAuthSessionStorage({ namespace: 'saasforge.prototype', storage: 'memory' });
 installDemo();
 installAuthorizationWindow();
-const router = createHashRouter(adminRoutes);
+const router = createHashRouter([...adminRoutes, { path: scanRoute, element: <DemoScan /> }]);
 
 // Plain links in the console (including portalled modals) target BrowserRouter
 // paths in production. Keep them in this tab's in-memory session and history.

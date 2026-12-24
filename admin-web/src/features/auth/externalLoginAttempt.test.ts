@@ -51,3 +51,26 @@ it('passes the server-owned tenant login entry through the start request', async
   expect(startExternalLogin).toHaveBeenCalledWith('wecom', expect.stringMatching(/^[0-9a-f]{64}$/), 'tenant-a-wecom');
   expect(currentExternalLoginAttempt()?.loginEntryCode).toBe('tenant-a-wecom');
 });
+
+it('keeps a memory-only login attempt independent of a pending browser sign-in', async () => {
+  const { configureAuthSessionStorage, getAuthSessionRevision } = await import('../../shared/api/authSessionStorage');
+  const { saveExternalLoginAttempt } = await import('./externalLoginAttempt');
+  const save = (id: string) => saveExternalLoginAttempt({
+    id, providerCode: 'dingtalk', verifier: 'V'.repeat(43), clientCode: 'platform-admin-web',
+    sessionRevision: getAuthSessionRevision(), expiresAt: Date.now() + 60000
+  });
+  save('browser');
+  const before = { ...sessionStorage };
+  try {
+    configureAuthSessionStorage({ namespace: 'saasforge.prototype', storage: 'memory' });
+    expect(currentExternalLoginAttempt()).toBeNull();
+    save('memory');
+    expect(currentExternalLoginAttempt()?.id).toBe('memory');
+    expect({ ...sessionStorage }).toEqual(before);
+    clearExternalLoginAttempt();
+    expect(currentExternalLoginAttempt()).toBeNull();
+  } finally {
+    configureAuthSessionStorage({ namespace: 'saasforge.admin' });
+  }
+  expect(currentExternalLoginAttempt()?.id).toBe('browser');
+});

@@ -1,5 +1,5 @@
 import { authClientCode, startExternalLogin } from '../../shared/api/authApi';
-import { getAuthSessionRevision } from '../../shared/api/authSessionStorage';
+import { getAuthSessionRevision, getAuthTabStorage } from '../../shared/api/authSessionStorage';
 import { safeInternalPath } from './navigationReturnPath';
 
 export type ExternalLoginAttempt = {
@@ -16,16 +16,16 @@ export type ExternalLoginAttempt = {
 const key = 'saasforge.external.login-attempt';
 
 export function saveExternalLoginAttempt(attempt: ExternalLoginAttempt) {
-  sessionStorage.setItem(key, JSON.stringify(attempt));
+  getAuthTabStorage().setItem(key, JSON.stringify(attempt));
 }
 
 export function clearExternalLoginAttempt() {
-  sessionStorage.removeItem(key);
+  getAuthTabStorage().removeItem(key);
 }
 
 export function currentExternalLoginAttempt(): ExternalLoginAttempt | null {
   try {
-    const raw: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    const raw: unknown = JSON.parse(getAuthTabStorage().getItem(key) ?? 'null');
     if (!raw || typeof raw !== 'object') return null;
     const value = raw as Partial<ExternalLoginAttempt>;
     const sessionRevision = getAuthSessionRevision();

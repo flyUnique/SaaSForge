@@ -4,6 +4,7 @@ import { clearAuthSession, setAuthSession } from '../src/shared/api/authSessionS
 import { AuthContext } from '../src/features/auth/AuthProvider';
 import type { AuthMeResponse, TenantContext, TenantSelectionLoginResponse } from '../src/shared/api/authTypes';
 import { ApiError } from '../src/shared/api/httpClient';
+import { tenantSelection } from './mocks/externalLogin';
 import { matchesDemoPassword, resetDemo, selectDemoTenant } from './mocks/session';
 
 import { demoAdminUserId, demoTenants as tenants } from './mocks/tenants';
@@ -75,17 +76,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       async login({ account, password }) {
         if (account.trim() !== 'admin' || !(await matchesDemoPassword(password)))
           throw new ApiError('auth', '账号或密码不正确', 401);
-        const result: TenantSelectionLoginResponse = {
-          status: 'TENANT_SELECTION_REQUIRED',
-          selectionToken: crypto.randomUUID(),
-          selectionTokenExpiresAt: new Date(Date.now() + 300000).toISOString(),
-          tenants
-        };
+        const result = tenantSelection();
         setSelection(result);
         return result;
       },
-      async acceptExternalLogin() {
-        throw new Error('外部登录尝试已失效，请重新登录');
+      async acceptExternalLogin(result) {
+        if (result.status !== 'TENANT_SELECTION_REQUIRED') throw new Error('请重新登录');
+        setSelection(result);
+        return result;
       },
       cancelTenantSelection() {
         setSelection(null);

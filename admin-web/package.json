@@ -15,6 +15,7 @@
     "generate:prototype-menu": "node ../scripts/generate-frontend-prototype-menu.mjs",
     "generate:prototype-pages": "node ../scripts/generate-frontend-prototype-pages.mjs",
     "preview": "vite preview --host 0.0.0.0",
+    "preview:prototype": "node preview/serve-prototype.mjs",
     "test": "vitest run --root .. --config admin-web/vitest.config.ts --test-timeout 30000",
     "test:e2e": "playwright test",
     "test:prototype": "tsc -p preview/tsconfig.json && playwright test --config playwright.prototype.config.ts",

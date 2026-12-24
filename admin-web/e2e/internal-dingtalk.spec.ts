@@ -80,7 +80,8 @@ for (const width of [320, 1440]) {
     } finally {
       release();
     }
-    await expect(page.getByText('扫码入口暂不可用，请重新发起登录')).toBeVisible();
+    await expect(page.getByText('外部登录入口暂不可用，请重新发起登录')).toBeVisible();
+    await expect(scan).toHaveAccessibleDescription('外部登录入口暂不可用，请重新发起登录');
     await expect(scan).toBeFocused();
     await expect(submit).toBeEnabled();
     expect(submissions).toEqual(['/api/v1/auth/external/dingtalk/start']);

@@ -11,13 +11,24 @@ const menus = JSON.parse(read('prototype-menu-manifest.json')).areas.flatMap((ar
 test('the hub mounts the production router and design providers with an isolated session', () => {
   assert.match(read('prototype-hub.html'), /src="\.\/app\.tsx"/);
   assert.match(app, /import \{ adminRoutes \} from '\.\.\/src\/app\/router\/router'/);
-  assert.match(app, /createHashRouter\(adminRoutes\)/);
+  assert.match(app, /createHashRouter\(\[\.\.\.adminRoutes,/);
+  assert.match(app, /path: scanRoute, element: <DemoScan \/>/);
   assert.match(app, /<DesignProvider [^>]*theme=\{adminTheme\}/);
   assert.match(app, /<DraftNavigationProvider>/);
   assert.match(app, /<SessionProvider>/);
   assert.match(app, /configureAuthSessionStorage\([\s\S]*?storage: 'memory'/);
   assert.match(read('SessionProvider.tsx'), /<AuthContext.Provider/);
-  assert.ok(app.indexOf('installDemo();') >= 0 && app.indexOf('installDemo();') < app.indexOf('createHashRouter(adminRoutes)'));
+  assert.ok(app.indexOf('installDemo();') >= 0 && app.indexOf('installDemo();') < app.indexOf('createHashRouter('));
+});
+
+test('manual and automated preview builds have separate output and no development API proxy', () => {
+  const script = read('serve-prototype.mjs');
+  const commands = JSON.parse(read('../package.json')).scripts;
+  assert.equal(commands['preview:prototype'], 'node preview/serve-prototype.mjs');
+  assert.match(read('../playwright.prototype.config.ts'), /node preview\/serve-prototype\.mjs --test/);
+  assert.match(script, /testing \? 'node_modules\/\.cache\/prototype-dist' : 'node_modules\/\.cache\/prototype-live'/);
+  assert.match(script, /await preview\(\{\s*configFile: false,/);
+  assert.doesNotMatch(script, /\bproxy\s*:/);
 });
 
 test('unknown business calls fail locally and the browser fixture fails on leaks or script errors', () => {

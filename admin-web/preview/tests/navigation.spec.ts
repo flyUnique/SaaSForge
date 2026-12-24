@@ -145,3 +145,40 @@ test('模拟账号拒绝错误密码，修改后两个工作区共用新值，�
   await login(page);
   await expect(page.locator('main')).toContainText('定时任务');
 });
+
+test('钉钉登录可取消和重新确认，选择租户后回到原页面，不读写管理后台的登录尝试', async ({ entryPage: page }) => {
+  await page.goto('/preview/prototype-hub.html#/platform/todos');
+  const scan = page.getByRole('button', { name: '钉钉登录' });
+  await expect(scan).toBeVisible();
+  const key = 'saasforge.external.login-attempt';
+  await page.evaluate((name) => sessionStorage.setItem(name, 'unrelated'), key);
+  await scan.click();
+  const confirm = page.getByRole('button', { name: '确认登录' });
+  await expect(confirm).toBeVisible();
+  await page.getByRole('button', { name: '取消登录' }).click();
+  await expect(scan).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await scan.click();
+  await confirm.click();
+  const dialog = page.getByRole('dialog', { name: '选择本次登录租户' });
+  await choose(page, dialog.getByRole('combobox'), '演示租户');
+  await dialog.getByRole('button', { name: '进入租户 · 演示租户' }).click();
+  await expect(page).toHaveURL(/#\/platform\/todos$/);
+  await expect(page.locator('main')).toContainText('审核租户初始化配置');
+  await page.getByText('退出', { exact: true }).click();
+  await expect(scan).toBeVisible();
+  expect(await page.evaluate((name) => sessionStorage.getItem(name), key)).toBe('unrelated');
+  expect(await page.evaluate(() => localStorage.getItem('saasforge.admin.authSession'))).toBeNull();
+});
+
+test('窄屏外部登录确认页刷新后失效，返回账号登录仍然可用', async ({ entryPage: page }) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.getByRole('button', { name: '钉钉登录' }).click();
+  await expect(page.getByRole('button', { name: '确认登录' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('本次登录已失效');
+  await page.getByRole('button', { name: '返回登录' }).click();
+  await login(page);
+  await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+});

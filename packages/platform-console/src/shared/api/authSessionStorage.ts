@@ -26,6 +26,18 @@ export type AuthRefreshLock = {
 };
 
 let memoryOnly = false;
+const tabValues = new Map<string, string>();
+const memoryTabStorage = {
+  getItem(key: string) { return tabValues.get(key) ?? null; },
+  setItem(key: string, value: string) { tabValues.set(key, value); },
+  removeItem(key: string) { tabValues.delete(key); }
+};
+
+/** Login attempts survive a provider redirect only in a browser-backed session. */
+export function getAuthTabStorage(): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> {
+  return memoryOnly ? memoryTabStorage : window.sessionStorage;
+}
+
 const memoryUpdates = new EventTarget();
 let memoryAuthRevision: string | null = null;
 let memoryAuthSession: StoredAuthSession | null = null;
@@ -40,6 +52,7 @@ export function configureAuthSessionStorage(config: AuthSessionStorageConfig) {
   }
   memoryAuthSession = null;
   memoryAuthRevision = null;
+  tabValues.clear();
   memoryAuthSessionRawValue = undefined;
   storageNames = nextNames;
   memoryOnly = nextMemoryOnly;

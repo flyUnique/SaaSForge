@@ -2,7 +2,9 @@
 
 ## 从登录开始验收
 
-在 `admin-web` 执行 `corepack pnpm dev`。打开终端显示的地址，在路径后加上 `/preview/prototype-hub.html`。使用演示账号 `admin` 和密码 `demo` 登录。请使用测试数据，不要输入真实凭据或个人资料。
+在 `admin-web` 执行 `corepack pnpm preview:prototype`。构建完成后打开[原型登录页](http://127.0.0.1:15173/preview/prototype-hub.html)。此命令使用独立的静态目录，不启用后端代理。前端开发服务已占用默认端口时，可执行 `PROTOTYPE_PORT=15175 corepack pnpm preview:prototype`，打开终端输出的链接。修改代码后重新运行该命令即可更新页面。
+
+使用演示账号 `admin` 和密码 `demo` 登录，或点“钉钉登录”进入本地模拟的扫码确认页。点“确认登录”后继续选择租户，点“取消登录”则返回登录页。确认页刷新后本次登录失效。无需打开钉钉，请勿输入真实凭据或个人资料。
 
 1. 选择“演示租户”，进入销售经营分析首页。业务后台可以查看看板、进入员工和角色管理。
 2. 打开右上角用户菜单，选择“平台配置”。从左侧分组菜单进入业务页面。小屏点击左上角打开导航，搜索后按 Enter 可直接跳转。
@@ -51,4 +53,4 @@ corepack pnpm check:prototype
 corepack pnpm test:prototype
 ```
 
-浏览器测试在 `node_modules/.cache/prototype-dist` 单独构建原型，使用 `127.0.0.1:15174` 提供静态页面，不启用后端代理。测试不会占用手工验收的开发服务，也不会写入管理后台的 `dist`。默认使用 Playwright Chromium，也可以将 `PW_CHROMIUM_EXECUTABLE_PATH` 指向本机 Chrome 可执行文件。测试会检查页面异常、控制台错误和漏到网络层的业务请求，并在 1440、820、390、320 像素宽度下逐页检查显示内容和横向溢出。[路由测试](../../admin-web/preview/tests/routes.spec.ts)还会分别从业务首页、平台配置和运行中心打开菜单，检查页面内容、地址及角色管理页签的选中状态。逐路由检查与业务交互用例分开执行，路由数量只表示页面覆盖范围。
+浏览器测试在 `node_modules/.cache/prototype-dist` 单独构建原型，使用 `127.0.0.1:15174` 提供静态页面，不启用后端代理。测试使用独立的目录和端口，不会打断手工验收，也不会写入管理后台的 `dist`。默认使用 Playwright Chromium，也可以将 `PW_CHROMIUM_EXECUTABLE_PATH` 指向本机 Chrome 可执行文件。测试会检查页面异常、控制台错误和漏到网络层的业务请求，并在 1440、820、390、320 像素宽度下逐页检查显示内容和横向溢出。[路由测试](../../admin-web/preview/tests/routes.spec.ts)还会分别从业务首页、平台配置和运行中心打开菜单，检查页面内容、地址及角色管理页签的选中状态。逐路由检查与业务交互用例分开执行，路由数量只表示页面覆盖范围。

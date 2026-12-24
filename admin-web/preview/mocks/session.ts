@@ -1,3 +1,4 @@
+import { cancelScan, externalLogin } from './externalLogin';
 import { createMessaging } from './messaging';
 import { createSync } from './sync';
 import { createCache } from './cache';
@@ -112,6 +113,7 @@ export function selectDemoTenant(tenantId: string) {
 }
 
 export function resetDemo() {
+  cancelScan();
   sessions.forEach((session) => session.close());
   sessions.clear();
   changedPassword = undefined;
@@ -120,7 +122,7 @@ export function resetDemo() {
 
 export function installDemo() {
   installMockTransport((request) => {
-    if (request.path === '/auth/bootstrap') return { externalLoginProviders: [] };
+    if (request.path === '/auth/bootstrap' || request.path.startsWith('/auth/external/')) return externalLogin(request);
     if (request.path === '/auth/password' && request.method === 'PUT') return changePassword(request.body);
     // A public viewer can load a sample or read a token from its owning tab before login.
     const key = request.path.startsWith('/public/') ? '' : active;

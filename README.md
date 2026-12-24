@@ -93,7 +93,7 @@ common     saasforge-modules  独立业务模块
 
 ## 原型与交互
 
-前端启动后打开 `/preview/prototype-hub.html`，使用 `admin` 和 `demo` 登录。进入首页后，从右上角用户菜单切换工作区。
+在 `admin-web` 运行 `corepack pnpm preview:prototype`，打开[交互原型](http://127.0.0.1:15173/preview/prototype-hub.html)。使用 `admin` 和 `demo` 登录，或通过本地模拟的钉钉确认页登录。选择租户进入首页后，从右上角用户菜单切换工作区。
 
 - 选择“演示租户”或“研发租户”，从“平台配置”管理资源。两个租户的模拟数据相互独立，可切换后再返回核对。
 - 选择“协作组织”，从“运行中心”查看合同实例、通知投递记录等运行数据。

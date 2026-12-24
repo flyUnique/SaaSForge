@@ -17,7 +17,7 @@ export default defineConfig({
   timeout: 45_000,
   expect: { timeout: 10_000 },
   webServer: {
-    command: 'node preview/serve-tests.mjs',
+    command: 'node preview/serve-prototype.mjs --test',
     url: baseURL + '/preview/prototype-hub.html',
     reuseExistingServer: process.env.PW_REUSE_SERVER === '1',
     timeout: 180_000
