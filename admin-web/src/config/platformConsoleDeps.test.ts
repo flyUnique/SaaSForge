@@ -4,6 +4,7 @@ import {
   createPlatformConsoleAlias,
   createPlatformConsoleServerFsAllow,
   platformConsoleOptimizeDepsExclude,
+  platformConsoleOptimizeDepsInclude,
   platformConsoleChunks
 } from './platformConsoleDeps';
 
@@ -76,6 +77,13 @@ describe('platformConsoleDeps', () => {
     expect(await emitted([...modules].reverse())).toEqual(names);
     expect(names.sort()).toEqual(['univer-core', 'univer-engine-render', 'univer-fonts', 'univer-sheets-ui']);
     expect(await emitted([entry('core'), renderer])).toEqual([]);
+  });
+
+  it('prebundles the lazy chart, report and canvas modules before opening editors', () => {
+    expect(platformConsoleOptimizeDepsInclude).toEqual(expect.arrayContaining([
+      'react-dom', 'dayjs/plugin/timezone', 'echarts/core', 'react-grid-layout',
+      '@univerjs/core/lib/facade', '@univerjs/preset-sheets-core', '@antv/x6'
+    ]));
   });
 
   it('excludes the standalone pdfjs worker from Vite dependency optimization', () => {

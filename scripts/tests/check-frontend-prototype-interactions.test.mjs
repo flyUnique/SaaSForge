@@ -4,6 +4,9 @@ import test from 'node:test';
 
 const pages = fs.readFileSync('admin-web/preview/prototype-console-pages.js', 'utf8');
 const consoleSource = fs.readFileSync('admin-web/preview/prototype-console.js', 'utf8');
+const lists = fs.readFileSync('admin-web/preview/prototype-lists.ts', 'utf8');
+const workspaces = fs.readFileSync('admin-web/preview/workspaces.tsx', 'utf8');
+const transport = fs.readFileSync('admin-web/preview/mocks/runtime.ts', 'utf8');
 const menuManifest = fs.readFileSync('admin-web/preview/prototype-menu-manifest.json', 'utf8');
 
 test('prototype buttons expose a route or interaction contract', () => {
@@ -17,21 +20,39 @@ test('prototype buttons expose a route or interaction contract', () => {
   assert.deepEqual(unbound, []);
 });
 
-test('prototype console keeps explicit handlers and a mock fallback for new actions', () => {
-  for (const action of ['workflow-panel', 'workflow-node', 'workflow-add-end', 'select-item', 'confirm', 'cancel-confirm', 'accept-confirm', 'form', 'import', 'drawer', 'refresh', 'query', 'reset']) {
-    assert.match(consoleSource, new RegExp(`action === '${action}'`));
+test('prototype binds explicit navigation and list actions without an unknown-action success fallback', () => {
+  const templates = pages + consoleSource + lists;
+  const actions = new Set([
+    ...Array.from(templates.matchAll(/data-action="([a-z-]+)"/g), match => match[1]),
+    ...Array.from(pages.matchAll(/actionButton\(\s*'[^']*',\s*'([a-z-]+)'/g), match => match[1])
+  ]);
+  const handled = new Set([
+    ...Array.from(consoleSource.matchAll(/action === '([a-z-]+)'/g), match => match[1]),
+    ...Array.from((consoleSource + lists.slice(lists.indexOf('function connect'))).matchAll(/querySelector(?:All)?(?:<[^>]+>)?\('\[data-action="([a-z-]+)"\]'/g), match => match[1])
+  ]);
+  assert.deepEqual([...actions].filter(action => !handled.has(action)), []);
+  for (const action of ['change-password', 'cancel-confirm', 'accept-confirm', 'query', 'reset', 'page-size', 'page-prev', 'page-next']) {
+    assert.ok(actions.has(action), action);
   }
-  for (const action of ['change-password', 'close-password', 'save-password', 'page-size']) {
-    assert.match(consoleSource + pages, new RegExp(`(?:action === '${action}'|data-action="${action}")`));
+  assert.ok(!/state\.actionResult|toast|rows\.length\s*\*\s*6/.test(templates));
+  assert.ok(consoleSource.includes('activeMenuPath'));
+  assert.ok(lists.includes('filtered.slice('));
+});
+
+test('production workspaces run under the prototype history and a local-only API transport', () => {
+  for (const name of ['createHashRouter', 'createPlatformConsoleRouteChildren', 'DraftNavigationProvider', 'installMockTransport']) {
+    assert.ok(workspaces.includes(name), name);
   }
-  assert.match(consoleSource, /if \(action === 'path'\)/);
-  assert.match(consoleSource, /data-path="\/platform\/reports"/);
-  assert.match(consoleSource, /data-path="\/dashboard"/);
-  assert.match(consoleSource, /const routeItems = \(state\.routes\?\.entries \|\| \[\]\)/);
-  assert.match(consoleSource, /document\.addEventListener\('click', event =>/);
-  assert.match(consoleSource, /\}, true\); \} const searchInput/);
-  assert.match(consoleSource, /if \(action\) \{ state\.actionResult/);
-  assert.doesNotMatch(consoleSource, /toast/);
+  for (const path of ['bi/datasets', 'bi/semantics', 'bi/charts', 'bi/dashboards', 'reports', 'http-endpoint-profiles', 'mcp-servers', 'todos', 'async-jobs']) {
+    assert.ok(workspaces.includes(`'platform/${path}'`), path);
+  }
+  assert.ok(transport.includes("url.origin === location.origin && !url.pathname.startsWith('/api/')"));
+  assert.ok(transport.includes('data === undefined'));
+  const harness = fs.readFileSync('admin-web/preview/tests/console.ts', 'utf8');
+  assert.ok(harness.includes('route.abort()') && harness.includes('expect(unexpected).toEqual([])'));
+});
+
+test('page-specific interactions and menu entries remain registered', () => {
   assert.match(pages, /workflow-runtime-page/);
   assert.match(pages, /file-profile-editor-workspace/);
   assert.match(pages, /输入策略/);
@@ -50,18 +71,6 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   assert.match(pages, /messaging-detail-drawer/);
   assert.match(pages, /新增消费订阅/);
   assert.match(consoleSource, /sync-models/);
-  assert.match(pages, /http-callback-drawer/);
-  assert.match(pages, /发送异步请求/);
-  assert.match(consoleSource, /send-http-callback/);
-  assert.match(consoleSource, /activeMenuPath/);
-  assert.match(pages, /MCP Server/);
-  assert.match(pages, /mcp-editor-drawer/);
-  assert.match(pages, /工具参数结构/);
-  assert.match(consoleSource, /mcp-tool-usage/);
-  assert.match(pages, /报表资源/);
-  assert.match(pages, /report-detail-drawer/);
-  assert.match(pages, /运行运维/);
-  assert.match(pages, /新增报表定时计划/);
   assert.match(pages, /IM 渠道管理/);
   assert.match(pages, /im-detail-drawer/);
   assert.match(pages, /自助绑定外部身份/);
@@ -77,8 +86,6 @@ test('prototype console keeps explicit handlers and a mock fallback for new acti
   assert.match(pages, /返回运行查询/);
   assert.match(pages, /im-workbench-mock/);
   assert.match(pages, /im-list-header/);
-  assert.match(pages, /http-profile-modal/);
-  assert.match(pages, /Billing API/);
   assert.match(pages, /Agent 定义/);
   assert.match(menuManifest, /"key": "credentials"/);
   assert.match(menuManifest, /"label": "凭据与外部账号"/);

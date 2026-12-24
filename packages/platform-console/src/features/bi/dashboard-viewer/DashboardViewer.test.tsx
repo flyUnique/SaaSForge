@@ -1,3 +1,4 @@
+import { PublicRouteBase } from '../../../shared/hooks/usePublicRoute';
 import { formatDateTime } from '../../../shared/utils/dateTime';
 import { renderWithDesign as render } from '../../../test-support/renderWithDesign';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
@@ -42,6 +43,20 @@ vi.mock('../visualization/BiChartRenderer', () => ({
 }));
 
 describe('DashboardViewer', () => {
+  it('keeps a mounted console share route separate from the default route', async () => {
+    biApiMock.getPublishedDashboard.mockResolvedValue(definition());
+    biApiMock.queryPublishedDashboard.mockResolvedValue(queryResult([]));
+    biApiMock.createDashboardShareLink.mockResolvedValueOnce({ shareToken: 'local/path' }).mockResolvedValueOnce({ shareToken: 'standard' });
+    const view = render(<PublicRouteBase.Provider value="/app/#">
+      <DashboardViewer dashboardCode="SALES" enableShare shareCacheScope="same-owner" />
+    </PublicRouteBase.Provider>);
+    await userEvent.click(await screen.findByRole('button', { name: '分享预览' }));
+    await screen.findByDisplayValue(`${window.location.origin}/app/#/share/bi/dashboard/local%2Fpath`);
+    view.rerender(<DashboardViewer dashboardCode="SALES" enableShare shareCacheScope="same-owner" />);
+    await userEvent.click(await screen.findByRole('button', { name: '分享预览' }));
+    expect(await screen.findByDisplayValue(`${window.location.origin}/share/bi/dashboard/standard`)).toBeInTheDocument();
+  });
+
   it('does not reuse a share URL after the authenticated owner changes', async () => {
     biApiMock.getPublishedDashboard.mockResolvedValue(definition());
     biApiMock.queryPublishedDashboard.mockResolvedValue(queryResult([]));

@@ -1,0 +1,581 @@
+import type { createFilesDemo } from './files';
+import { historyResult, publicationActions } from './history';
+import { nextOccurrence } from './scheduling';
+import type {
+  ReportDefinitionPayload,
+  ReportDefinitionSummary,
+  ReportVersionDetail
+} from '../../../packages/platform-console/src/entities/reporting/definitionTypes';
+import type { ReportScalar } from '../../../packages/platform-console/src/entities/reporting/formulaTypes';
+import type { ReportSnapshotShareView } from '../../../packages/platform-console/src/entities/reporting/shareTypes';
+import type {
+  ReportExportView,
+  ReportSnapshotListItem
+} from '../../../packages/platform-console/src/entities/reporting/snapshotTypes';
+import type { ReportScheduleView } from '../../../packages/platform-console/src/entities/reporting/scheduleTypes';
+import type { ReportExecutionView } from '../../../packages/platform-console/src/entities/reporting/executionTypes';
+import type { ReportCatalogDataset } from '../../../packages/platform-console/src/shared/api/reportingApi';
+import renderers from '../../../packages/platform-console/src/features/reporting/renderer/reportRendererCapabilities.json';
+import {
+  MockFailure,
+  advance,
+  keywordMatches,
+  matchesFields,
+  pageOf,
+  record,
+  withinRange,
+  type DemoRequest,
+  type Fields
+} from './runtime';
+import { sampleWorkbook, previewWorkbook } from './reportWorkbook';
+import { createShareSession, readShare } from './sharing';
+
+const now = () => new Date().toISOString();
+type Report = ReportDefinitionSummary;
+type Version = ReportVersionDetail;
+type Execution = ReportExecutionView & { requestedBy: string; traceId: string };
+type Snapshot = ReportSnapshotListItem & { result: ReturnType<typeof previewWorkbook> };
+
+function validate(version: Version) {
+  const { definitionContentDigest } = version;
+  const issues = previewWorkbook(version.definition).diagnostics.filter((issue) => issue.code === 'CYCLE');
+  version.validation = {
+    successful: issues.length === 0,
+    definitionContentDigest,
+    compiledPlanDigest: 'compiled-' + definitionContentDigest,
+    dependencies: [],
+    issues,
+    validatedAt: now()
+  };
+  return version;
+}
+
+export function createReportsDemo(datasets: () => ReportCatalogDataset[], files: ReturnType<typeof createFilesDemo>) {
+  let sequence = 1000;
+  const next = () => String(++sequence);
+  const reports: Report[] = [];
+  const versions: Version[] = [];
+  const executions: Execution[] = [];
+  const snapshots: Snapshot[] = [];
+  const schedules: ReportScheduleView[] = [];
+  const shares: ReportSnapshotShareView[] = [];
+  const exports: ReportExportView[] = [];
+  const sharing = createShareSession('demo-report-');
+  const submitted = new Map<string, Execution>();
+  const cache = {
+    hits: '8',
+    misses: '2',
+    puts: '4',
+    invalidations: '0',
+    degraded: '0',
+    estimatedSize: '10',
+    hitRate: 0.8
+  };
+  const owner = { requesterId: '1001', displayName: '常飞', username: 'admin' };
+  const versionOf = (reportId: string, id?: string | null) =>
+    record(versions, (v) => v.id === id && v.reportDefinitionId === reportId);
+  function version(report: Report, definition: ReportDefinitionPayload, id = next(), published = false) {
+    const item: Version = {
+      id,
+      reportDefinitionId: report.id,
+      revisionNo: 1 + versions.filter((v) => v.reportDefinitionId === report.id).length,
+      status: published ? 'PUBLISHED' : 'DRAFT',
+      versionNo: '1',
+      createdAt: now(),
+      updatedAt: now(),
+      validation: null,
+      definition: structuredClone(definition),
+      definitionContentDigest: 'demo-' + id + '-1',
+      publishedAt: published ? now() : null
+    };
+    versions.unshift(item);
+    if (published) {
+      validate(item);
+      report.currentPublishedVersionId = id;
+    } else report.currentDraftVersionId = id;
+    return item;
+  }
+  function create(name: string, code: string, id = next(), description?: string) {
+    if (reports.some((item) => item.code === code)) throw new MockFailure('报表编码已存在');
+    const report: Report = {
+      id,
+      name,
+      code,
+      description,
+      enabled: true,
+      versionNo: '1',
+      currentDraftVersionId: null,
+      currentPublishedVersionId: null,
+      createdAt: now(),
+      updatedAt: now()
+    };
+    reports.unshift(report);
+    return report;
+  }
+  function execute(
+    report: Report,
+    source: Version,
+    triggerType: Execution['triggerType'],
+    parameters: Record<string, ReportScalar> = {},
+    status: Execution['status'] = 'SUCCEEDED',
+    id = next(),
+    snapshotId = next()
+  ) {
+    if (!report.enabled) throw new MockFailure('该报表已归档');
+    const success = status === 'SUCCEEDED';
+    const instant = now();
+    const ref = {
+      reportDefinitionId: report.id,
+      reportVersionId: source.id,
+      reportCode: report.code,
+      reportName: report.name
+    };
+    const execution = {
+      id,
+      ...ref,
+      asyncJobId: next(),
+      triggerType,
+      status,
+      submittedAt: instant,
+      startedAt: instant,
+      finishedAt: status === 'RUNNING' ? null : instant,
+      snapshotId: success ? snapshotId : null,
+      snapshotAvailable: success,
+      requestedBy: owner.requesterId,
+      requesterUsername: owner.username,
+      requesterDisplayName: owner.displayName,
+      traceId: 'report-trace-' + id,
+      versionNo: '1',
+      ...(status === 'FAILED' ? { errorCode: 'REPORT_BI_TIMEOUT', errorMessage: '查询超过演示时限' } : {})
+    };
+    executions.unshift(execution);
+    if (success)
+      snapshots.unshift({
+        id: snapshotId,
+        ...ref,
+        executionId: id,
+        reportRevisionNo: source.revisionNo,
+        reportVersionStatus: source.status,
+        shared: false,
+        createdAt: instant,
+        exports: [],
+        result: previewWorkbook(source.definition, parameters)
+      });
+    return execution;
+  }
+  function viewer(snapshot: Snapshot) {
+    const { id, executionId, reportDefinitionId, reportVersionId, createdAt, result } = snapshot;
+    const version = versionOf(reportDefinitionId, reportVersionId);
+    const { presentation, title, workbook, resultSlots, zoneId, locale } = version.definition;
+    return {
+      id,
+      executionId,
+      reportDefinitionId,
+      reportVersionId,
+      createdAt,
+      ...result,
+      presentation,
+      workbookProjection: { title, workbook, resultSlots },
+      manifest: {
+        schemaVersion: 1,
+        executionId,
+        reportDefinitionId,
+        reportVersionId,
+        definitionContentDigest: version.definitionContentDigest,
+        compiledPlanDigest: version.validation?.compiledPlanDigest,
+        compilerVersion: '1.0',
+        executedAt: createdAt,
+        zoneId,
+        locale,
+        datasetExecutionStamps: {},
+        slotSchemas: {},
+        repeatRegionRowCounts: {},
+        encodedPayloadBytes: String(new Blob([JSON.stringify(result)]).size)
+      }
+    };
+  }
+  function schedule(report: Report, body: Fields, previous?: ReportScheduleView) {
+    const enabled = Boolean(body.enabled);
+    const updatedAt = now();
+    const item: ReportScheduleView = {
+      id: previous?.id ?? next(),
+      reportDefinitionId: report.id,
+      reportCode: report.code,
+      reportVersionId:
+        body.selectionMode === 'FOLLOW' ? null : String(body.reportVersionId ?? report.currentPublishedVersionId),
+      scheduledTaskScheduleId: previous?.scheduledTaskScheduleId ?? next(),
+      selectionMode: body.selectionMode === 'FOLLOW' ? 'FOLLOW' : 'FIXED',
+      routeBindingId: null,
+      scheduleName: String(body.scheduleName),
+      cronExpression: String(body.cronExpression),
+      timezone: String(body.timezone),
+      parameters: (body.parameters ?? {}) as Record<string, ReportScalar>,
+      notificationPolicy: (body.notificationPolicy ?? {}) as Fields,
+      sharePolicy: (body.sharePolicy ?? {}) as Fields,
+      status: enabled ? 'ENABLED' : 'DISABLED',
+      lastExecutionId: previous?.lastExecutionId ?? null,
+      lastSnapshotId: previous?.lastSnapshotId ?? null,
+      lastTriggerAt: previous?.lastTriggerAt ?? null,
+      nextTriggerAt: enabled ? nextOccurrence(String(body.cronExpression), String(body.timezone)) : null,
+      createdAt: previous?.createdAt ?? updatedAt,
+      updatedAt,
+      versionNo: String(Number(previous?.versionNo ?? 0) + 1)
+    };
+    if (previous) Object.assign(previous, item);
+    else schedules.unshift(item);
+    return item;
+  }
+  const weekly = create('风险周报', 'risk-weekly', '2');
+  const previous = version(weekly, sampleWorkbook(weekly.name), '2', true);
+  execute(weekly, previous, 'SCHEDULED', {}, 'FAILED');
+  const daily = create('经营日报', 'ops-daily', '1');
+  const initial = version(daily, sampleWorkbook(daily.name), '1', true);
+  const pending = version(daily, initial.definition, '3');
+  pending.definition.title = '经营日报（地区汇总）';
+  execute(daily, initial, 'MANUAL', {}, 'RUNNING');
+  execute(daily, initial, 'MANUAL', {}, 'SUCCEEDED', '1', '1');
+  schedule(daily, {
+    scheduleName: '每日经营日报',
+    cronExpression: '0 0 9 * * *',
+    timezone: 'Asia/Shanghai',
+    enabled: true
+  });
+
+  function operations(path: string) {
+    const failures = executions
+      .filter((item) => item.status === 'FAILED')
+      .map((item) => ({ ...item, executionId: item.id }));
+    const payloadBytes = String(new Blob([JSON.stringify(snapshots)]).size);
+    switch (path) {
+      case 'overview':
+        return {
+          activeExecutions: String(executions.filter((item) => item.status === 'RUNNING').length),
+          activeExports: '0',
+          recentFailures: String(failures.length),
+          cache,
+          failures,
+          storage: [
+            {
+              storageType: 'INLINE',
+              snapshotCount: String(snapshots.length),
+              payloadBytes,
+              maxPayloadBytes: payloadBytes
+            }
+          ]
+        };
+      case 'quotas':
+        return [
+          {
+            operation: 'EXECUTION',
+            scope: 'TENANT',
+            limit: '4',
+            current: String(executions.filter((item) => item.status === 'RUNNING').length),
+            allowed: true
+          }
+        ];
+      case 'trends':
+        return {
+          buckets: [
+            {
+              bucketStart: now(),
+              executions: String(executions.length),
+              failedExecutions: String(failures.length),
+              exports: String(exports.length),
+              snapshots: String(snapshots.length),
+              snapshotBytes: payloadBytes
+            }
+          ]
+        };
+      case 'cache/invalidate':
+        cache.invalidations = String(Number(cache.invalidations) + 1);
+        cache.estimatedSize = '0';
+        return cache;
+      default:
+        return undefined;
+    }
+  }
+
+  function definitions({ path, method, params, body, headers }: DemoRequest) {
+    const [, , key, action, sub, operation] = path.split('/');
+    if (key === 'catalog') {
+      if (action === 'renderers')
+        return renderers.map((renderer) => ({
+          ...renderer,
+          displayName: '经营日报 ' + renderer.contractVersion,
+          defaultConfig: { title: '经营日报' },
+          configSchema: { type: 'object', properties: { title: { type: 'string' } } }
+        }));
+      if (action !== 'datasets') return undefined;
+      return sub
+        ? record(datasets(), (row) => row.datasetVersionId === sub)
+        : pageOf(
+            datasets().filter((row) => keywordMatches(params, [row.datasetName, row.datasetCode])),
+            params
+          );
+    }
+    if (key === 'operations') return operations(path.slice('/reports/operations/'.length));
+    if (!key) {
+      if (method === 'GET')
+        return pageOf(
+          reports.filter(
+            (row) => keywordMatches(params, [row.code, row.name]) && matchesFields(params, row, ['enabled'])
+          ),
+          params
+        );
+      if (method !== 'POST') return undefined;
+      const report = create(String(body.name), String(body.code), next(), body.description as string);
+      version(report, body.definition as ReportDefinitionPayload);
+      return report;
+    }
+    if (key === 'by-code') {
+      const report = record(
+        reports,
+        (row) => row.enabled && (row.code === decodeURIComponent(action) || row.id === action)
+      );
+      const published = versionOf(report.id, report.currentPublishedVersionId);
+      return sub === 'runtime-definition'
+        ? { version: published, managed: false }
+        : sub === 'published'
+          ? published
+          : undefined;
+    }
+    if (action === 'executions' && method === 'POST') {
+      const report = record(reports, (row) => row.code === decodeURIComponent(key) || row.id === key);
+      const requestId = headers.get('Idempotency-Key');
+      const submittedKey = report.id + '/' + requestId;
+      if (requestId && submitted.has(submittedKey)) return submitted.get(submittedKey);
+      const result = execute(
+        report,
+        versionOf(report.id, report.currentPublishedVersionId),
+        'MANUAL',
+        body.parameters as Record<string, ReportScalar>
+      );
+      if (requestId) submitted.set(submittedKey, result);
+      return result;
+    }
+    const report = record(reports, (row) => row.id === key);
+    if (!action && method === 'GET') return report;
+    if (action === 'versions' && method === 'GET')
+      return sub
+        ? versionOf(key, sub)
+        : pageOf(
+            versions.filter((v) => v.reportDefinitionId === key),
+            params
+          );
+    if (action === 'schedules') {
+      if (!sub && method === 'POST') return schedule(report, body);
+      const item = record(schedules, (row) => row.id === sub && row.reportDefinitionId === key);
+      if (method === 'PUT') return schedule(report, body, item);
+      if (method !== 'POST') return undefined;
+      if (operation === 'enable' || operation === 'disable')
+        return schedule(report, { ...item, enabled: operation === 'enable' }, item);
+      if (operation === 'trigger') {
+        const result = execute(
+          report,
+          versionOf(key, item.reportVersionId ?? report.currentPublishedVersionId),
+          'SCHEDULED',
+          item.parameters
+        );
+        Object.assign(item, {
+          lastTriggerAt: now(),
+          lastExecutionId: result.id,
+          lastSnapshotId: result.snapshotId,
+          versionNo: String(Number(item.versionNo) + 1)
+        });
+        return result;
+      }
+      return undefined;
+    }
+    if (method === 'POST' && (action === 'enable' || action === 'archive' || action === 'drafts')) {
+      const versionNo = advance(report.versionNo, body.expectedDefinitionVersionNo);
+      if (action === 'drafts') {
+        if (report.currentDraftVersionId) throw new MockFailure('已存在编辑中的草稿', 409);
+        const source = versionOf(key, String(body.sourceVersionId ?? report.currentPublishedVersionId));
+        const draft = version(report, source.definition);
+        Object.assign(report, { versionNo, updatedAt: now() });
+        return draft;
+      }
+      Object.assign(report, {
+        enabled: action === 'enable',
+        archivedAt: action === 'archive' ? now() : null,
+        versionNo,
+        updatedAt: now()
+      });
+      return report;
+    }
+    if (action === 'preview' && method === 'POST') {
+      const target = versionOf(key, String(body.reportVersionId ?? report.currentDraftVersionId));
+      return previewWorkbook(target.definition, body.parameters as Record<string, ReportScalar>);
+    }
+    if (!['draft', 'publish', 'validate'].includes(action)) return undefined;
+    const draft = versionOf(key, report.currentDraftVersionId);
+    if (method === 'GET' && action === 'draft') return draft;
+    if (body.draftVersionId && draft.id !== body.draftVersionId) throw new MockFailure('草稿已变更，请重新加载', 409);
+    const versionNo = advance(draft.versionNo, body.expectedVersionNo ?? body.expectedDraftVersionNo);
+    if (method === 'PUT' && action === 'draft') {
+      Object.assign(draft, {
+        definition: body.definition,
+        versionNo,
+        updatedAt: now(),
+        validation: null,
+        definitionContentDigest: 'demo-' + draft.id + '-' + versionNo
+      });
+      report.updatedAt = now();
+      return draft;
+    }
+    if (method === 'POST' && action === 'validate') return validate(draft);
+    if (method === 'POST' && action === 'publish') {
+      if (!validate(draft).validation?.successful) throw new MockFailure('请先通过报表校验');
+      Object.assign(draft, { status: 'PUBLISHED', versionNo, updatedAt: now(), publishedAt: now() });
+      Object.assign(report, {
+        currentPublishedVersionId: draft.id,
+        currentDraftVersionId: null,
+        updatedAt: now(),
+        versionNo: String(Number(report.versionNo) + 1)
+      });
+      return draft;
+    }
+    return undefined;
+  }
+
+  function handle(request: DemoRequest) {
+    const { method, path, params, body } = request;
+    const [, kind, id, action, sub, command] = path.split('/');
+    if (kind === 'metadata-changes' && id === 'REPORT') {
+      const report = record(reports, (row) => row.code === decodeURIComponent(action));
+      return historyResult(request, () =>
+        versions
+          .filter((row) => row.reportDefinitionId === report.id)
+          .map((row) => ({
+            id: row.id,
+            revisionNo: row.revisionNo,
+            versionNo: row.versionNo,
+            status: row.status,
+            effective: report.currentPublishedVersionId === row.id,
+            snapshot: row.definition,
+            actions: publicationActions(row.status === 'DRAFT', Boolean(row.validation?.successful)),
+            apply: () =>
+              definitions({
+                ...request,
+                path: '/reports/' + report.id + '/publish',
+                body: { expectedDraftVersionNo: row.versionNo }
+              })
+          }))
+      );
+    }
+    if (kind === 'reports') return definitions(request);
+    if (kind === 'report-executions') {
+      if (!id)
+        return pageOf(
+          executions.filter(
+            (item) =>
+              matchesFields(params, item, ['reportDefinitionId', 'triggerType', 'status', 'traceId']) &&
+              (!params.get('requesterId') || params.get('requesterId') === item.requestedBy) &&
+              withinRange(params, item.submittedAt)
+          ),
+          params
+        );
+      if (id === 'requesters') return keywordMatches(params, [owner.username, owner.displayName]) ? [owner] : [];
+      const item = record(executions, (row) => row.id === id);
+      if (method === 'GET' && !action) return item;
+      if (method === 'POST' && action === 'cancel') {
+        if (item.status !== 'RUNNING' && item.status !== 'QUEUED') throw new MockFailure('执行已结束');
+        Object.assign(item, { status: 'CANCELLED', finishedAt: now(), versionNo: String(Number(item.versionNo) + 1) });
+        return item;
+      }
+    }
+    if (kind === 'report-schedules')
+      return pageOf(
+        schedules.filter((row) => matchesFields(params, row, ['reportDefinitionId'])),
+        params
+      );
+    if (kind === 'report-shares') {
+      if (id === 'prototype-token') return viewer(record(snapshots, (row) => row.id === '1'));
+      if (!/^demo-report-[0-9a-f-]{36}$/.test(id)) throw new MockFailure('分享链接不可用', 410);
+      return readShare(id, { action, sub, page: params.toString() });
+    }
+    if (kind !== 'report-snapshots') return undefined;
+    if (!id)
+      return pageOf(
+        snapshots.filter(
+          (item) =>
+            matchesFields(params, item, ['reportDefinitionId', 'reportVersionId', 'shared']) &&
+            (!params.get('exportStatus') ||
+              item.exports.some((value) => value.status === params.get('exportStatus'))) &&
+            withinRange(params, item.createdAt)
+        ),
+        params
+      );
+    const item = record(snapshots, (row) => row.id === id);
+    if (method === 'GET' && (!action || action === 'viewer')) return viewer(item);
+    if (action === 'slots' || action === 'regions') return pageRows(item, action, sub, params);
+    if (action === 'shares') {
+      if (method === 'GET')
+        return pageOf(
+          shares.filter((share) => share.snapshotId === id),
+          params
+        );
+      if (command === 'revoke') {
+        const share = record(shares, (entry) => entry.id === sub && entry.snapshotId === id);
+        share.versionNo = advance(share.versionNo, body.expectedVersionNo);
+        share.status = 'REVOKED';
+        item.shared = shares.some((entry) => entry.snapshotId === id && entry.status === 'ACTIVE');
+        return share;
+      }
+      if (method !== 'POST' || sub) return undefined;
+      const share: ReportSnapshotShareView = {
+        id: next(),
+        snapshotId: id,
+        shareCode: 'demo-' + sequence,
+        status: 'ACTIVE',
+        allowedViewType: body.allowedViewType === 'CUSTOM' ? 'CUSTOM' : 'WORKBOOK',
+        allowExport: false,
+        versionNo: '1',
+        expiresAt: String(body.expiresAt ?? new Date(Date.now() + 86400000).toISOString())
+      };
+      const token = sharing.publish(share.id, (query) => {
+        if (share.status !== 'ACTIVE' || Date.parse(share.expiresAt) <= Date.now())
+          throw new MockFailure('分享已失效', 410);
+        if (query?.action === 'slots' || query?.action === 'regions')
+          return pageRows(item, query.action, String(query.sub), new URLSearchParams(String(query.page)));
+        return viewer(item);
+      });
+      item.shared = true;
+      shares.unshift(share);
+      return { ...share, token };
+    }
+    if (action === 'exports') {
+      if (method === 'GET') return record(exports, (row) => row.id === sub && row.snapshotId === id);
+      const value: ReportExportView = {
+        id: next(),
+        snapshotId: id,
+        format: body.format as ReportExportView['format'],
+        status: 'SUCCEEDED',
+        fileCode: 'report-demo-' + sequence,
+        asyncJobId: next(),
+        createdAt: now(),
+        finishedAt: now()
+      };
+      const version = versionOf(item.reportDefinitionId, item.reportVersionId);
+      files.add(value.fileCode!, item.reportCode + '-' + item.id + '.' + value.format.toLowerCase(), async () => {
+        const { exportReport } = await import('./reportExport');
+        return exportReport(value.format, version.definition, item.result.cellValues);
+      });
+      item.exports.unshift(value);
+      exports.unshift(value);
+      return value;
+    }
+    return undefined;
+  }
+  function pageRows(item: Snapshot, action: string, key: string, params: URLSearchParams) {
+    const slot = item.result.slotResults[decodeURIComponent(key)];
+    const data =
+      action === 'regions'
+        ? item.result.regionResults[decodeURIComponent(key)]
+        : slot?.type === 'TABLE'
+          ? slot.value
+          : null;
+    return pageOf<unknown>(data?.rows ?? [], params);
+  }
+  return { handle, close: sharing.close };
+}

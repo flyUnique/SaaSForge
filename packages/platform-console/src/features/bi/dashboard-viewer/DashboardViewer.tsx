@@ -1,3 +1,4 @@
+import { usePublicRoute } from '../../../shared/hooks/usePublicRoute';
 import { ConsolePageHeader } from '../../../shared/design/ConsolePageHeader';
 import { formatDateTime } from '../../../shared/utils/dateTime';
 import { useEffect, useRef, useState } from 'react';
@@ -38,11 +39,16 @@ type DashboardShareCacheEntry = {
 const DASHBOARD_SHARE_CACHE_PREFIX = 'saasforge.bi.dashboardShare.';
 const DASHBOARD_SHARE_CACHE_TTL_MS = 10 * 60 * 1000;
 
-export function DashboardViewer({ dashboardCode, api, enableShare = false, shareCacheScope }: DashboardViewerProps) {
+export function DashboardViewer({
+  dashboardCode, api, enableShare = false, shareCacheScope
+}: DashboardViewerProps) {
+  const shareBasePath = usePublicRoute('/share/bi/dashboard/');
+  const cacheScope = shareCacheScope && shareBasePath !== window.location.origin + '/share/bi/dashboard/'
+    ? JSON.stringify([shareCacheScope, shareBasePath]) : shareCacheScope;
   const { message } = useFeedback();
   const state = useDashboardViewer(dashboardCode, api);
   const requests = useRequestEpoch();
-  const owner = JSON.stringify([shareCacheScope, dashboardCode, state.definition?.dashboardVersionId, state.definition?.revisionNo, enableShare]);
+  const owner = JSON.stringify([cacheScope, dashboardCode, state.definition?.dashboardVersionId, state.definition?.revisionNo, enableShare]);
   const currentOwner = useRef(owner);
   currentOwner.current = owner;
   const [shareOwner, setShareOwner] = useState<string>();
@@ -87,7 +93,7 @@ export function DashboardViewer({ dashboardCode, api, enableShare = false, share
     setShareUrl(undefined);
     setShareWarning(undefined);
     try {
-      const cachedUrl = readCachedDashboardShareUrl(definition, shareCacheScope);
+      const cachedUrl = readCachedDashboardShareUrl(definition, cacheScope);
       if (cachedUrl) {
         setShareUrl(cachedUrl);
         const copied = await copyShareUrl(cachedUrl);
@@ -100,8 +106,8 @@ export function DashboardViewer({ dashboardCode, api, enableShare = false, share
         expectedRevision: definition.revisionNo
       });
       if (!isCurrent()) return;
-      const url = publicShareUrl(link.shareToken);
-      writeCachedDashboardShareUrl(definition, url, shareCacheScope);
+      const url = shareBasePath + encodeURIComponent(link.shareToken);
+      writeCachedDashboardShareUrl(definition, url, cacheScope);
       setShareUrl(url);
       const copied = await copyShareUrl(url);
       if (!isCurrent()) return;
@@ -226,10 +232,6 @@ function printDashboard() {
   window.setTimeout(cleanup, 1000);
 }
 
-
-function publicShareUrl(token: string) {
-  return new URL(`/share/bi/dashboard/${encodeURIComponent(token)}`, window.location.origin).toString();
-}
 
 function dashboardShareCacheKey(definition: DashboardShareCacheDefinition, scope: string) {
   return `${DASHBOARD_SHARE_CACHE_PREFIX}${encodeURIComponent(scope)}:${encodeURIComponent(definition.dashboardCode)}:${encodeURIComponent(definition.dashboardVersionId)}:${definition.revisionNo}`;

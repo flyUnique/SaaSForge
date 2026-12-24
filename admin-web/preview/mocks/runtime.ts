@@ -1,0 +1,84 @@
+export type Fields = Record<string, unknown>;
+
+export class MockFailure extends Error {
+  constructor(
+    message: string,
+    readonly status = 400
+  ) {
+    super(message);
+  }
+}
+
+export function pageOf<T>(items: T[], params: URLSearchParams) {
+  const pageNo = Math.max(1, Number(params.get('pageNo')) || 1);
+  const pageSize = Math.max(1, Number(params.get('pageSize')) || 20);
+  const first = (pageNo - 1) * pageSize;
+  return {
+    items: items.slice(first, first + pageSize),
+    pageNo,
+    pageSize,
+    total: String(items.length),
+    totalPages: String(Math.ceil(items.length / pageSize)),
+    hasNext: first + pageSize < items.length
+  };
+}
+
+export function record<T>(list: T[], match: (item: T) => boolean) {
+  const item = list.find(match);
+  if (!item) throw new MockFailure('记录不存在，请刷新列表', 404);
+  return item;
+}
+
+export function advance(current: string, expected: unknown) {
+  if (current !== expected) throw new MockFailure('记录已变更，请刷新后重试', 409);
+  return String(Number(current) + 1);
+}
+
+export function keywordMatches(params: URLSearchParams, values: string[], name = 'keyword') {
+  const keyword = params.get(name)?.trim().toLowerCase();
+  return !keyword || values.some((value) => value.toLowerCase().includes(keyword));
+}
+
+export function matchesFields(params: URLSearchParams, item: Fields, keys: string[]) {
+  return keys.every((key) => !params.get(key) || params.get(key) === String(item[key]));
+}
+
+export function withinRange(params: URLSearchParams, date: string, start = 'createdFrom', end = 'createdTo') {
+  const from = params.get(start);
+  const to = params.get(end);
+  return (!from || Date.parse(date) >= Date.parse(from)) && (!to || Date.parse(date) <= Date.parse(to));
+}
+
+export type DemoRequest = { path: string; method: string; params: URLSearchParams; body: Fields; headers: Headers };
+type Handler = (request: DemoRequest) => unknown;
+
+// The prototype owns this document. Never forward any business or auth request,
+// including operations added to a shared UI component after this demo was written.
+export function installMockTransport(handle: Handler) {
+  const assets = window.fetch.bind(window);
+  window.fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
+    if (url.origin === location.origin && !url.pathname.startsWith('/api/')) return assets(input, init);
+    const request = new Request(input, init);
+    const { method, signal } = request;
+    const path = url.pathname.replace(/^\/api\/v1(?=\/)/, '');
+    try {
+      if (url.origin !== location.origin || !url.pathname.startsWith('/api/v1/')) {
+        throw new MockFailure('原型仅支持本地演示数据', 403);
+      }
+      const multipart = request.headers.get('Content-Type')?.startsWith('multipart/form-data');
+      const body = !request.body ? {} : multipart ? Object.fromEntries(await request.formData()) : await request.json();
+      signal.throwIfAborted();
+      const data = await handle({ path, method, params: url.searchParams, body, headers: request.headers });
+      signal.throwIfAborted();
+      if (data === undefined) {
+        console.error('未实现的原型操作', method, path);
+        throw new MockFailure('当前演示数据没有这项操作', 404);
+      }
+      return data instanceof Response ? data : Response.json({ success: true, data });
+    } catch (error) {
+      if (!(error instanceof MockFailure)) throw error;
+      return Response.json({ success: false, message: error.message, data: null }, { status: error.status });
+    }
+  };
+}

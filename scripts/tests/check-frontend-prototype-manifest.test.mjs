@@ -9,5 +9,5 @@ test('covers every current frontend route with a real-route prototype entry', ()
   });
 
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Frontend prototype manifest: 76 production routes, 76 page-specific mock mappings, and 56 production menu entries mapped to source\./);
+  assert.match(result.stdout, /Frontend prototype manifest: 76 production routes, 76 page-specific mock mappings, and 51 production menu entries mapped to source\./);
 });

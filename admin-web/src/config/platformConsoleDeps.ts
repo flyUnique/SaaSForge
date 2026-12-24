@@ -82,10 +82,24 @@ export const platformConsoleAliasTargets = {
   vitest: './node_modules/vitest'
 } as const;
 
-// Prebundle on the dev server so opening a lazy conversation does not trigger a browser reload.
+// Resolve lazy workspace dependencies up front. A Vite reload discards unsaved edits and mock sessions.
 export const platformConsoleOptimizeDepsInclude = [
-  // First visits to the lazy BI viewer and designer must not force a Vite reload.
+  'react-dom',
   'dayjs',
+  'dayjs/plugin/timezone',
+  'dayjs/plugin/utc',
+  'dompurify',
+  'pdf-lib',
+  'fflate',
+  '@univerjs/core',
+  '@univerjs/core/lib/facade',
+  '@univerjs/preset-sheets-core',
+  '@univerjs/preset-sheets-core/locales/zh-CN',
+  '@antv/x6',
+  '@antv/x6-plugin-keyboard',
+  '@antv/x6-plugin-minimap',
+  '@antv/x6-plugin-selection',
+  '@antv/x6-plugin-snapline',
   '@ant-design/icons',
   'echarts/core',
   'echarts/charts',

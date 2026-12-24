@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 
 import type { BiDashboardLayout } from '../../../entities/bi/dashboardTypes';
 import type { DashboardDraftWidget } from './dashboardLayoutModel';
+import 'react-grid-layout/css/styles.css';
 import './dashboardDesigner.css';
 
 type DashboardGridProps = {

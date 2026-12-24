@@ -1,3 +1,4 @@
+import { usePublicRoute } from '../../../shared/hooks/usePublicRoute';
 import { CopyOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Empty, Form, Input, Radio, Space, Spin, Tag, Typography, type InputRef } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -24,6 +25,7 @@ export function ReportShareDrawer(props: ShareProps) {
 }
 
 function ShareEditor({ snapshotId, viewType, onClose }: ShareProps) {
+  const shareBasePath = usePublicRoute('/share/reports/');
   const requests = useRequestEpoch();
   const submission = useSubmissionLock();
   const confirm = useConfirmAction();
@@ -93,7 +95,7 @@ function ShareEditor({ snapshotId, viewType, onClose }: ShareProps) {
         }
         created.current += 1;
         setNow(Date.now());
-        setLink({ id: share.id, expiresAt: share.expiresAt, url: `${window.location.origin}/share/reports/${encodeURIComponent(share.token)}` });
+        setLink({ id: share.id, expiresAt: share.expiresAt, url: shareBasePath + encodeURIComponent(share.token) });
         setShares(current => [{ ...share, token: undefined }, ...current.filter(item => item.id !== share.id)]);
       } catch (caught) {
         if (isCurrent()) setError(caught instanceof Error ? caught.message : '分享创建失败');
