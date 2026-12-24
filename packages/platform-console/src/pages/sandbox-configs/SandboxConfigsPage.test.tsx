@@ -584,6 +584,7 @@ describe('SandboxConfigsPage', () => {
     await user.click(within(row).getByRole('button', { name: /编辑/ }));
 
     expect(await screen.findByLabelText('函数编码')).toBeDisabled();
+    expect(screen.getByText('全局共享 / file-parse-python / v1')).toBeVisible();
     await user.click(screen.getByRole('button', { name: '发布' }));
     await user.click(await screen.findByRole('button', { name: '确认发布' }));
 

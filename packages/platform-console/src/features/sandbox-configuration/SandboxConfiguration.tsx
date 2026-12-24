@@ -1298,7 +1298,11 @@ function recordFormValues(
       ...base,
       providerCode: providerRoute.providerCode,
       protocolVersion: providerRoute.protocolVersion,
-      templateSelection: templateSelectionKey(providerRoute),
+      templateSelection: templateSelectionKey({
+        metadataScope: providerRoute.templateScope,
+        code: providerRoute.templateCode,
+        version: providerRoute.templateVersion
+      }),
       templateScope: providerRoute.templateScope,
       templateCode: providerRoute.templateCode,
       templateVersion: providerRoute.templateVersion,
