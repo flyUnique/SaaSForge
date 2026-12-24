@@ -33,7 +33,7 @@ function snapshot(value: unknown) {
     : (value ?? null);
 }
 
-function at(value: unknown, pointer: string): unknown {
+export function at(value: unknown, pointer: string): unknown {
   for (const part of pointer.split('/').slice(1)) {
     const key = part.replace(/~1/g, '/').replace(/~0/g, '~');
     if (!value || typeof value !== 'object' || !Object.prototype.hasOwnProperty.call(value, key)) return;

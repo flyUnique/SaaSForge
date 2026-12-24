@@ -69,4 +69,6 @@ Session、Run、file staging、native call 为技术过程；accepted Artifact �
 
 本次统一工具版本沿用这些记录与权限，不新增迁移，也不修改旧 Session、Run、Artifact 或冻结定义。
 
-可运行交互原型位于 `admin-web/preview/file-parsing-tool-debug.html`，使用明确 fixture transport，不能当作真实后端或供应商验收。启动 admin-web Vite 后可访问 `/preview/file-parsing-tool-debug.html`。生产页面使用同一 Drawer 和真实 API。实际自动化、PostgreSQL、浏览器和外部服务验证分别以验收索引（历史资料已从开源副本移除）中的对应记录为准。
+逐页验收请从[交互原型登录页](../../prototypes/README.md)进入，选择“演示租户”，打开用户菜单中的“平台配置 → 文档与解析 → 文件解析工具目录”。点击列表中的“调试”，或从详情进入“在线调试此版本”。选用本地演示数据，关闭抽屉后可凭运行编号查看结果。示例 PDF 固定为两页，OCR 和 AI 使用模拟结果，不会向外部服务传送文件。
+
+需要单独复现等待资源、失败或结果未知时，可在 admin-web 的 Vite 开发服务上访问 `/preview/file-parsing-tool-debug.html`。这个开发用页面使用独立的测试数据。两种方式都复用生产调试抽屉，真实服务的处理结果与权限需要另行验证。

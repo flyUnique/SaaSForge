@@ -1,0 +1,389 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { zipSync } from 'fflate';
+import { openMenu, test, choose } from './console';
+
+async function catalog(page: Page) {
+  await openMenu(page, '/platform/file-parsing/tools');
+  const main = page.locator('main');
+  const dialog = page.getByRole('dialog').last();
+  async function debug(code: string) {
+    await main.getByRole('button', { name: '调试 ' + code + '@1', exact: true }).click();
+    await expect(dialog).toContainText('在线调试：' + code + '@1');
+    return dialog;
+  }
+  return { main, dialog, debug, rows: main.locator('tr[data-row-key]:visible') };
+}
+
+async function edit(dialog: Locator, label: string, value: unknown) {
+  const field = dialog.getByLabel(label + ' JSON 源码', { exact: true });
+  const details = dialog.getByRole('region', { name: label, exact: true }).locator('details');
+  await expect(details).toBeVisible();
+  if ((await details.getAttribute('open')) === null) await details.locator('summary').click();
+  await field.fill(typeof value === 'string' ? value : JSON.stringify(value));
+}
+
+const pdf = { name: 'demo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%demo\n%%EOF') };
+async function upload(dialog: Locator, file = pdf) {
+  await dialog.locator('input[type=file]').setInputFiles(file);
+  await expect(dialog).toContainText(file.name + ' · ' + file.buffer.length + ' 字节 · 已上传');
+}
+
+async function execute(dialog: Locator, key: string) {
+  await dialog.getByRole('button', { name: '执行工具' }).click();
+  const output = dialog.getByLabel('工具 JSON 输出');
+  await expect(output).toContainText('"' + key + '"');
+  return JSON.parse(await output.innerText());
+}
+
+test('工具目录切换页大小、翻页、组合筛选、重置和详情字段收展', async ({ consolePage: page }) => {
+  const { main, rows, dialog } = await catalog(page);
+  await expect(rows).toHaveCount(17);
+  await main.locator('.ant-pagination-options .ant-select-selector').click();
+  await page.locator('.ant-select-dropdown:visible .ant-select-item-option').filter({ hasText: /^10\s/ }).click();
+  await expect(rows).toHaveCount(10);
+  await main.locator('.ant-pagination-next').click();
+  await expect(rows).toHaveCount(7);
+  await choose(page, main.getByRole('combobox', { name: '所需依赖' }), 'OCR 引擎');
+  await main.getByRole('button', { name: '查询', exact: true }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: '版面内容抽取' })).toHaveCount(1);
+  const trigger = main.getByRole('button', { name: '查看 document.ocr-extract@1' });
+  await trigger.click();
+  await expect(dialog).toContainText('需要绑定原生执行目标');
+  const fields = dialog.getByRole('region', { name: '参数字段' });
+  await expect(fields).toContainText('executionProfile');
+  await fields.getByRole('button', { name: '收起 根节点 字段' }).click();
+  await expect(fields.getByText('executionProfile', { exact: true })).toBeHidden();
+  await fields.getByRole('button', { name: '展开 根节点 字段' }).click();
+  await dialog.getByText('原始参数 Schema').click();
+  await expect(dialog.locator('pre')).toContainText('executionProfile');
+  for (const [tab, content] of [
+    ['输入', 'page'],
+    ['输出', 'candidate'],
+    ['运行约束', 'OCR_RAW']
+  ]) {
+    await dialog.getByRole('tab', { name: tab, exact: true }).click();
+    await expect(dialog.getByRole('tabpanel', { name: tab })).toContainText(content);
+  }
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await choose(page, main.getByRole('combobox', { name: '适用阶段' }), '清洗');
+  await main.getByRole('button', { name: '查询', exact: true }).click();
+  await expect(main).toContainText('当前筛选没有匹配的工具');
+  await main.getByRole('button', { name: '重置', exact: true }).click();
+  await expect(main).toContainText('共 17 条');
+});
+
+test('工具目录按阶段筛选，从详情新建调试会话、修正输入、预览和下载清洗结果', async ({ consolePage: page }) => {
+  const { main, dialog, rows } = await catalog(page);
+  await choose(page, main.getByRole('combobox', { name: '适用阶段' }), '清洗');
+  await main.getByRole('button', { name: '查询', exact: true }).click();
+  await expect(rows).toHaveCount(2);
+  await main.getByRole('button', { name: '查看 builtin.clean@1' }).click();
+  await dialog.getByText('在线调试此版本').click();
+  await dialog.getByRole('button', { name: '执行工具' }).click();
+  await expect(dialog).toContainText('candidate');
+  const amount = '900719925474099312345';
+  const rate = '0.12345678901234567890123456789';
+  await edit(dialog, '测试输入', '{"candidate":{"title":"  验收  ","amount":' + amount + ',"rate":' + rate + '}}');
+  await edit(dialog, '工具参数', { rules: { version: 'v1', trim: true } });
+  const output = await execute(dialog, 'projection');
+  expect(output.projection.candidates[0].value.title).toBe('验收');
+  await expect(dialog.getByLabel('工具 JSON 输出')).toContainText(amount);
+  await expect(dialog.getByLabel('工具 JSON 输出')).toContainText(rate);
+  await dialog.getByText('预览 output.json').click();
+  await expect(dialog).toContainText('"title": "验收"');
+  await dialog.getByText('关闭预览').click();
+  const result = page.waitForEvent('download');
+  await dialog.getByText('下载 output.json').click();
+  const downloaded = await result;
+  expect(downloaded.suggestedFilename()).toBe('output.json');
+  const saved = await readFile(await downloaded.path(), 'utf8');
+  expect(saved).toContain(amount);
+  expect(saved).toContain(rate);
+  expect(JSON.parse(saved)).toEqual(output);
+  await dialog.getByText('刷新运行状态').click();
+  await dialog.getByText('关闭', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+});
+
+test('OCR 授权目标翻页和跨页保留，执行后按编号回查、刷新并关闭', async ({ consolePage: page }) => {
+  const { debug } = await catalog(page);
+  const dialog = await debug('document.ocr-extract');
+  await upload(dialog);
+  const submit = dialog.getByRole('button', { name: '执行工具' });
+  await expect(submit).toBeDisabled();
+  await expect(dialog.getByText('显式抽取定义')).toHaveCount(0);
+  const prev = dialog.getByRole('button', { name: '上一页目标' });
+  const next = dialog.getByRole('button', { name: '下一页目标' });
+  await expect(prev).toBeDisabled();
+  await next.click();
+  await expect(next).toBeDisabled();
+  const label = 'ocr-document-21 · 1 · demo-ocr';
+  await choose(page, dialog.getByRole('combobox', { name: 'OCR 授权目标' }), label, 'ocr-document-21');
+  await prev.click();
+  await expect(next).toBeEnabled();
+  await expect(dialog.getByTitle(label)).toBeVisible();
+  await submit.click();
+  await expect(dialog).toContainText('正在轮询此运行');
+  await expect(submit).toBeDisabled();
+  await expect(dialog.getByLabel('工具 JSON 输出')).toContainText('nativeRecognitionId');
+  const previous = await runId(dialog);
+  await dialog.getByText('预览 ocr-raw.json').click();
+  await expect(dialog).toContainText('ocr-document-21');
+  await dialog.getByText('关闭预览').click();
+  await dialog.getByText('关闭', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await debug('document.ai-extract');
+  const lookup = dialog.getByLabel('继续查看运行编号');
+  const read = dialog.getByRole('button', { name: '继续查看运行' });
+  await lookup.fill('000');
+  await expect(read).toBeDisabled();
+  await lookup.fill(previous);
+  await read.click();
+  await expect(dialog.getByLabel('历史运行 JSON 输出')).toContainText('nativeRecognitionId');
+  await dialog.getByText('刷新历史运行').click();
+  await expect(dialog).toContainText('历史来源工具：document.ocr-extract@1');
+  await expect(dialog.getByLabel('工具 JSON 输出', { exact: true })).toHaveCount(0);
+});
+
+test('AI 授权目标读取共享用例，变量校验可修正，模型停用后不能再次选择', async ({ consolePage: page }) => {
+  const { main, debug } = await catalog(page);
+  const dialog = await debug('document.ai-extract');
+  await upload(dialog);
+  await expect(dialog.getByText('显式抽取定义')).toBeVisible();
+  const picker = dialog.getByRole('combobox', { name: 'AI 授权目标' });
+  await choose(page, picker, 'document-summary · 1');
+  await expect(dialog.getByLabel('模板变量编辑方式')).toBeVisible();
+  await edit(dialog, '模板变量', { page: 1 });
+  await dialog.getByRole('button', { name: '执行工具' }).click();
+  await expect(dialog).toContainText('保留变量');
+  await edit(dialog, '模板变量', {});
+  await edit(dialog, '输出结构', { type: 'object', properties: { summary: { type: 'string' } } });
+  const output = await execute(dialog, 'nativeInvocationId');
+  expect(output.candidate.summary).toContain('资料提交确认单');
+  await dialog.getByText('关闭', { exact: true }).click();
+  await openMenu(page, '/platform/ai/models');
+  await main.getByRole('button', { name: '停用 structured' }).click();
+  await page.getByText('确认停用').click();
+  await expect(main.getByRole('button', { name: '启用 structured' })).toBeVisible();
+  await openMenu(page, '/platform/file-parsing/tools');
+  await debug('document.ai-extract');
+  await expect(picker).toBeEnabled();
+  await picker.press('ArrowDown');
+  await expect(page.locator('.ant-select-dropdown:visible')).toContainText('暂无有权使用的目标');
+});
+
+async function runId(dialog: Locator) {
+  const id = (await dialog.locator('.ant-descriptions-item-content').first().innerText()).trim();
+  expect(id).toMatch(/^[1-9]\d*$/);
+  return id;
+}
+
+async function closeTool(dialog: Locator) {
+  await dialog.getByText('关闭', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
+
+test('PDF 页码校验、离开保护，跨工具复用渲染图片、裁剪、缩放并预览', async ({ consolePage: page }) => {
+  const { debug } = await catalog(page);
+  const dialog = await debug('pdf.render');
+  await upload(dialog);
+  await edit(dialog, '文件输入选项', { pageIndex: 2 });
+  await dialog.getByRole('button', { name: '执行工具' }).click();
+  await expect(dialog).toContainText('演示 PDF 仅包含两页');
+  await dialog.getByText('关闭', { exact: true }).click();
+  await page.getByText('继续编辑', { exact: true }).click();
+  await expect(dialog.getByLabel('文件输入选项 JSON 源码')).toHaveValue(/"pageIndex":\s*2/);
+  await edit(dialog, '文件输入选项', { pageIndex: 0 });
+  await execute(dialog, 'artifact');
+  const renderId = await runId(dialog);
+  await dialog.getByText('预览 page-1.png').click();
+  await expect(dialog.getByRole('img', { name: 'page-1.png' })).toHaveJSProperty('naturalWidth', 720);
+  await dialog.getByText('关闭预览').click();
+  await expect(dialog.getByText('用作本次输入')).toHaveCount(0);
+  await closeTool(dialog);
+
+  await debug('region.crop');
+  await dialog.getByLabel('继续查看运行编号').fill(renderId);
+  await dialog.getByText('继续查看运行', { exact: true }).click();
+  await dialog.getByText('用作本次输入').click();
+  await expect(dialog).toContainText('来源运行 ' + renderId);
+  await dialog.getByRole('button', { name: '执行工具' }).click();
+  await expect(dialog).toContainText('请提供 rectangle');
+  await edit(dialog, '工具参数', { rectangle: { x: 0, y: 0, width: 0.5, height: 1 } });
+  await execute(dialog, 'artifact');
+  await dialog.getByText('预览 crop.png').click();
+  await expect(dialog.getByRole('img', { name: 'crop.png' })).toHaveJSProperty('naturalWidth', 360);
+  await dialog.getByText('关闭预览').click();
+  const download = page.waitForEvent('download');
+  await dialog.getByText('下载 crop.png').click();
+  const data = await readFile(await (await download).path());
+  await closeTool(dialog);
+  await debug('image.normalize');
+  await upload(dialog, { name: 'crop.png', mimeType: 'image/png', buffer: data });
+  await edit(dialog, '工具参数', { maxWidth: 90 });
+  await execute(dialog, 'artifact');
+  await dialog.getByText('预览 normalized.png').click();
+  await expect(dialog.getByRole('img', { name: 'normalized.png' })).toHaveJSProperty('naturalWidth', 90);
+  await dialog.getByText('关闭预览').click();
+  await dialog.getByText('用作本次输入').click();
+  await expect(dialog).toContainText('来源产物：normalized.png');
+  await dialog.getByRole('button', { name: '执行工具' }).click();
+  await expect(dialog).toContainText('再次执行工具');
+});
+
+test('检查 PDF 页数与原生文本，读取页面长度并抽取上传的文本内容', async ({ consolePage: page }) => {
+  const { debug } = await catalog(page);
+  const dialog = await debug('pdf.inspect');
+  await dialog
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'wrong.txt', mimeType: 'text/plain', buffer: Buffer.from('test') });
+  await expect(dialog).toContainText('文件类型不符合此工具要求');
+  await expect(dialog.getByRole('button', { name: '执行工具' })).toBeDisabled();
+  await upload(dialog);
+  expect((await execute(dialog, 'pageCount')).pages).toEqual([{ pageIndex: 0 }, { pageIndex: 1 }]);
+  await closeTool(dialog);
+  await debug('pdf.native-text');
+  await upload(dialog);
+  await edit(dialog, '文件输入选项', { pageIndex: 1 });
+  await execute(dialog, 'textLength');
+  await dialog.getByText('预览 page-2.txt').click();
+  await expect(dialog).toContainText('附件清单');
+  await dialog.getByText('关闭预览').click();
+  await closeTool(dialog);
+  const text = '资料已经复核';
+  const local = { name: 'review.txt', mimeType: 'text/plain', buffer: Buffer.from(text) };
+  await debug('document.inspect-page');
+  await upload(dialog, local);
+  expect((await execute(dialog, 'nativeTextLength')).nativeTextLength).toBe(text.length);
+  await closeTool(dialog);
+  await debug('document.native-extract');
+  await upload(dialog, local);
+  expect((await execute(dialog, 'candidate')).candidate.text).toBe(text);
+});
+
+test('ZIP 成员序号校验、失败后重试，预览、放弃修改并从任务中心核对两次运行', async ({ consolePage: page }) => {
+  const { debug, rows, main } = await catalog(page);
+  const dialog = await debug('zip.member');
+  const zip = zipSync({ 'first.txt': Buffer.from('第一页'), 'second.txt': Buffer.from('第二页') });
+  await upload(dialog, { name: 'demo.zip', mimeType: 'application/zip', buffer: Buffer.from(zip) });
+  await dialog.getByRole('button', { name: '执行工具' }).click();
+  await expect(dialog).toContainText('请填写 memberOrder');
+  await edit(dialog, '文件输入选项', { memberOrder: 8 });
+  await dialog.getByRole('button', { name: '执行工具' }).click();
+  await expect(dialog.getByText('失败', { exact: true })).toBeVisible();
+  await expect(dialog).toContainText('该成员序号不存在');
+  const failed = await runId(dialog);
+  await dialog.getByText('刷新运行状态').click();
+  await expect(dialog.getByLabel('工具 JSON 输出')).toHaveCount(0);
+  await edit(dialog, '文件输入选项', { memberOrder: 1 });
+  await execute(dialog, 'artifact');
+  const succeeded = await runId(dialog);
+  expect(succeeded).not.toBe(failed);
+  await expect(dialog.getByText('失败', { exact: true })).toHaveCount(0);
+  await dialog.getByText('预览 member-2.txt').click();
+  await expect(dialog).toContainText('第二页');
+  await dialog.getByText('关闭预览').click();
+  await edit(dialog, '文件输入选项', { memberOrder: 0 });
+  await dialog.getByText('关闭', { exact: true }).click();
+  await page.getByText('放弃并关闭').click();
+  await expect(dialog).toBeHidden();
+  await debug('zip.member');
+  await expect(dialog).not.toContainText('demo.zip');
+  await expect(dialog.getByRole('button', { name: '执行工具' })).toBeDisabled();
+  await dialog.getByLabel('继续查看运行编号').fill(failed);
+  await dialog.getByText('继续查看运行', { exact: true }).click();
+  await expect(dialog).toContainText('该成员序号不存在');
+  await closeTool(dialog);
+  await openMenu(page, '/platform/async-jobs');
+  await main.getByLabel('任务类型').fill('file.parse.tool');
+  await main.getByRole('button', { name: '查询' }).click();
+  await expect(rows).toHaveCount(2);
+  const first = rows.filter({ hasText: failed });
+  await expect(first).toContainText('失败');
+  await expect(rows.filter({ hasText: succeeded })).toContainText('成功');
+  await first.getByRole('button', { name: '查看' }).click();
+  await expect(dialog).toContainText('该成员序号不存在');
+});
+
+test('版面抽取校验规则并按锚点返回候选', async ({ consolePage: page }) => {
+  const { debug } = await catalog(page);
+  const dialog = await debug('document.layout-extract');
+  await upload(dialog);
+  await choose(
+    page,
+    dialog.getByRole('combobox', { name: 'OCR 授权目标' }),
+    'ocr-document-01 · 1 · demo-ocr',
+    'ocr-document-01'
+  );
+  await expect(dialog.getByText('显式抽取定义')).toBeVisible();
+  await expect(dialog.getByLabel('模板变量编辑方式')).toHaveCount(0);
+  await dialog.getByRole('button', { name: '执行工具' }).click();
+  await expect(dialog).toContainText('请提供 layoutRules');
+  await edit(dialog, '工具参数', {
+    layoutRules: {
+      version: 'v2',
+      fields: [
+        {
+          target: '/amount',
+          anchor: { text: 'Total:', match: 'PREFIX' },
+          direction: 'SELF',
+          required: true,
+          value: { selection: 'AFTER_ANCHOR', trim: true }
+        }
+      ]
+    }
+  });
+  await edit(dialog, '输出结构', { type: 'object', properties: { amount: { type: 'string' } } });
+  const output = await execute(dialog, 'nativeRecognitionId');
+  expect(output.candidate).toEqual({ amount: '123.45' });
+  await closeTool(dialog);
+});
+
+test('表达式选择提供者、校验结果类型，改变变量后再次执行产生新运行', async ({ consolePage: page }) => {
+  const { debug } = await catalog(page);
+  const dialog = await debug('expression.eval');
+  const submit = dialog.getByRole('button', { name: '执行工具' });
+  const type = dialog.getByRole('combobox', { name: '表达式结果类型' });
+  await type.press('ArrowDown');
+  await expect(page.locator('.ant-select-dropdown:visible .ant-select-item-option-content')).toHaveText(['BOOLEAN']);
+  await type.press('Escape');
+  await expect(submit).toBeDisabled();
+  await choose(page, dialog.getByRole('combobox', { name: '表达式提供者' }), 'aviator · 1 · 1');
+  await dialog.getByLabel('表达式源码').fill('amount >= 100');
+  await edit(dialog, '变量结构', { type: 'object', properties: { amount: { type: 'number' } } });
+  await edit(dialog, '测试输入', { amount: 150 });
+  expect((await execute(dialog, 'value')).value).toBe(true);
+  const before = await runId(dialog);
+  await edit(dialog, '测试输入', { amount: 50 });
+  await submit.click();
+  await expect(dialog.getByLabel('工具 JSON 输出')).toContainText('"value": false');
+  expect(await runId(dialog)).not.toBe(before);
+});
+
+test('按序收集多页、候选归一化、映射字段与聚合不同输入', async ({ consolePage: page }) => {
+  const { debug } = await catalog(page);
+  const dialog = await debug('candidate.collect-pages');
+  const candidates = [{ name: '复核' }, { count: 2 }];
+  await edit(dialog, '测试输入', { candidates });
+  const collection = await execute(dialog, 'extractedCandidate');
+  expect(collection.extractedCandidate.pages).toEqual(candidates);
+  expect(collection.sourceArtifactIds).toEqual([]);
+  await closeTool(dialog);
+  await debug('candidate.normalize');
+  await edit(dialog, '测试输入', { candidate: { name: '  复核  ' } });
+  expect((await execute(dialog, 'projection')).projection.candidates[0].value).toEqual(candidates[0]);
+  await closeTool(dialog);
+  await debug('builtin.map');
+  await edit(dialog, '测试输入', { candidate: candidates[1] });
+  await edit(dialog, '工具参数', {
+    rules: { version: 'v1', fields: [{ source: '/count', target: '/number', type: 'integer' }] }
+  });
+  expect((await execute(dialog, 'projection')).projection.candidates[0].value).toEqual({ number: 2 });
+  await closeTool(dialog);
+  await debug('builtin.aggregate');
+  await edit(dialog, '测试输入', { candidates });
+  expect((await execute(dialog, 'projection')).projection.candidates[0].value).toEqual({ name: '复核', count: 2 });
+});

@@ -9,47 +9,6 @@ async function workspace(page: Page, path = 'debug') {
   return { main, dialog: page.getByRole('dialog').last(), rows: main.locator('tr[data-row-key]') };
 }
 
-test('工具目录按阶段筛选，新建调试会话、编辑源码、预览和下载独立结果', async ({ consolePage: page }) => {
-  const { main, dialog, rows } = await workspace(page, 'tools');
-  await choose(page, main.getByRole('combobox', { name: '适用阶段' }), '清洗');
-  await main.getByText('查询', { exact: true }).click();
-  await expect(rows).toHaveCount(1);
-  await main.getByRole('button', { name: '查看 builtin.clean@1' }).click();
-  await dialog.getByText('在线调试此版本').click();
-  await dialog.getByText('JSON 源码', { exact: true }).first().click();
-  await dialog.getByLabel('测试输入 JSON 源码').fill('{"title":"验收"}');
-  await dialog.getByRole('button', { name: '执行工具' }).click();
-  await dialog.getByText('预览 output.json').click();
-  await expect(dialog).toContainText('"title": "验收"');
-  await dialog.getByText('关闭预览').click();
-  const result = page.waitForEvent('download');
-  await dialog.getByText('下载 output.json').click();
-  const downloaded = await result;
-  expect(downloaded.suggestedFilename()).toBe('output.json');
-  expect(JSON.parse(await readFile(await downloaded.path(), 'utf8'))).toEqual({ projection: { title: '验收' } });
-  await dialog.getByText('刷新运行状态').click();
-  await dialog.getByText('关闭', { exact: true }).click();
-  await expect(dialog).toBeHidden();
-  await main.getByText('重置', { exact: true }).click();
-  await expect(rows).toHaveCount(8);
-});
-
-test('PDF 工具调试使用上传会话，显示并重用图片产物', async ({ consolePage: page }) => {
-  const { main, dialog } = await workspace(page, 'tools');
-  await main.getByRole('button', { name: '调试 pdf.render@1' }).click();
-  await dialog
-    .locator('input[type=file]')
-    .setInputFiles({ name: 'demo.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%demo\n%%EOF') });
-  await dialog.getByRole('button', { name: '执行工具' }).click();
-  await dialog.getByText('预览 page-1.png').click();
-  await expect(dialog.getByRole('img', { name: 'page-1.png' })).toHaveJSProperty('naturalWidth', 720);
-  await dialog.getByText('关闭预览').click();
-  await dialog.getByText('用作本次输入').click();
-  await expect(dialog).toContainText('page-1.png');
-  await dialog.getByRole('button', { name: '执行工具' }).click();
-  await expect(dialog).toContainText('再次执行工具');
-});
-
 test('示例配置下载两页 ZIP、上传并确认同一分组，再读取候选', async ({ consolePage: page }) => {
   const { main, dialog } = await workspace(page, 'requests');
   await main.getByText('新建解析', { exact: true }).click();

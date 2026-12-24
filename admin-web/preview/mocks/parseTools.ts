@@ -1,33 +1,37 @@
-import { fixtureTool } from '../../../packages/platform-console/src/features/file-parsing/tool-debug/toolDebugFixtureTransport';
-import {
-  fileParseStageCodes,
-  type FileParseStageCode
-} from '../../../packages/platform-console/src/entities/file-parsing/types';
-import type { FileParseToolCapability } from '../../../packages/platform-console/src/shared/api/fileParsingToolFlowApi';
+import { fileParseStageCodes } from '../../../packages/platform-console/src/entities/file-parsing/types';
+import type { ToolDebugRun } from '../../../packages/platform-console/src/shared/api/fileParsingToolDebugApi';
 import { pageOf, record, MockFailure, checksum, type DemoRequest, type Fields } from './runtime';
-import { sampleImage } from './parseEvidence';
-import { sampleDocument, attachmentUrl } from './parseRequests';
 import type { Enqueue } from './operations';
+import type { ExtractionProfiles } from './aiPrompts';
+import { executeTool, jsonBlob, ToolRunFailure, type ToolFile, type StoreArtifact } from './parseToolExecution';
+import { candidateCommand } from './parseToolCandidates';
+import catalog from './parseToolCatalog.json';
 
-type Kind = 'FILE' | 'JSON' | 'EXPRESSION';
-function tool(inputKind: Kind, code: string, stage: FileParseStageCode, portGrants: FileParseToolCapability[] = []) {
-  const { descriptor } = fixtureTool(inputKind);
+// Catalog descriptors describe flow inputs. The same registered version has
+// a different form for standalone execution (BuiltinToolDebugOperations).
+const tools = catalog.map(({ descriptor }) => ({
+  descriptor,
+  requiresTargetBinding: descriptor.effectClass !== 'PURE'
+}));
+function capability(code: unknown, version: unknown) {
+  const { descriptor, debug } = record(
+    catalog,
+    (item) => item.descriptor.code === code && item.descriptor.version === version
+  );
   return {
-    descriptor: { ...descriptor, code, allowedStages: [stage], portGrants, implementationDigest: code + '-v1' },
-    inputKind,
-    requiresTargetBinding: portGrants.some((item) => item === 'OCR' || item === 'AI')
+    ...debug,
+    toolCode: descriptor.code,
+    toolVersion: descriptor.version,
+    implementationDigest: descriptor.implementationDigest,
+    supported: true,
+    unavailableReason: null
   };
 }
-const tools = [
-  tool('FILE', 'pdf.render', 'PREPROCESS', ['ARTIFACT_READ', 'ARTIFACT_WRITE', 'PREPROCESS']),
-  tool('JSON', 'builtin.clean', 'CLEAN'),
-  tool('EXPRESSION', 'expression.eval', 'ROUTE'),
-  tool('FILE', 'document.ocr-extract', 'EXTRACT', ['OCR', 'ARTIFACT_READ']),
-  tool('FILE', 'document.ai-extract', 'EXTRACT', ['AI', 'ARTIFACT_READ']),
-  tool('JSON', 'candidate.normalize', 'NORMALIZE'),
-  tool('JSON', 'builtin.map', 'MAP'),
-  tool('JSON', 'builtin.aggregate', 'AGGREGATE')
-];
+type Capability = ReturnType<typeof capability>;
+const ocrProfiles = Array.from({ length: 22 }, (_, i) => ({
+  code: 'ocr-document-' + String(i + 1).padStart(2, '0'),
+  version: '1'
+}));
 const providers = [
   {
     coordinates: { providerCode: 'aviator', providerContractVersion: '1', dialectVersion: '1' },
@@ -51,169 +55,204 @@ const stages = fileParseStageCodes.map((stage) => ({
   input: { schema },
   output: { schema }
 }));
-function output(toolCode: string, body: Fields) {
-  if (toolCode === 'expression.eval')
-    return { value: (body.execution as { definition?: { source: string } }).definition?.source.trim() !== 'false' };
-  const input = body.input as Fields,
-    parameters = body.parameters as Fields;
-  if (toolCode.startsWith('builtin.') || toolCode === 'candidate.normalize') {
-    const projection = Object.fromEntries(
-      Object.entries(input).map(([key, value]) => [
-        key,
-        typeof value === 'string' && parameters.trimStrings ? value.trim() : value
-      ])
-    );
-    return { projection };
-  }
-  return { fileCode: body.fileCode, toolCode, candidates: [sampleDocument], parameters };
-}
-export function createParseTools(enqueue: Enqueue) {
+
+export function createParseTools(enqueue: Enqueue, extractionProfiles: ExtractionProfiles) {
   let seq = 5100;
   const next = () => String(++seq);
-  const sessions = new Map<string, Fields>();
-  const runs = new Map<string, { run: Fields; blob: Blob; outputs: Map<string, Blob> }>();
-  const receipts = new Map<string, Fields>();
-  async function upload(file: File) {
-    return {
-      fileCode: 'input-' + next(),
-      originalFilename: file.name,
-      contentType: file.type,
-      sizeBytes: String(file.size),
-      checksumSha256: await checksum(await file.arrayBuffer()),
-      status: 'AVAILABLE'
-    };
+  const sessions = new Map<string, { capability: Capability; expiresAt: string; file?: ToolFile }>();
+  const runs = new Map<string, { run: ToolDebugRun; blob?: Blob; outputs: Map<string, ToolFile> }>();
+  const receipts = new Map<string, ToolDebugRun>();
+
+  function targets(kind: string | null) {
+    const ai = kind === 'AI';
+    const profiles = ai ? extractionProfiles() : ocrProfiles;
+    return profiles.map(({ code, version, ...options }) => ({
+      kind,
+      targetId: code + '@' + version,
+      label: code + ' · ' + version + (ai ? '' : ' · demo-ocr'),
+      execution: { executionProfile: { code, version }, ...options }
+    }));
   }
-  async function submit(session: Fields, body: Fields) {
-    const key = String(body.idempotencyKey);
-    if (receipts.has(key)) return receipts.get(key);
-    const { sessionId, toolCode, toolVersion } = session;
-    const runId = next(),
-      artifactId = next();
-    const blob = new Blob([JSON.stringify(output(String(toolCode), body))], { type: 'application/json' });
-    const hash = await checksum(await blob.arrayBuffer());
-    const at = new Date().toISOString();
-    const run = {
+
+  async function submit(sessionId: string, tool: Capability, file: ToolFile | undefined, body: Fields) {
+    const key = sessionId + '/' + body.idempotencyKey;
+    const previous = receipts.get(key);
+    if (previous) return previous;
+    const { toolCode, toolVersion } = tool;
+    const { input, parameters, execution } = body as { input: Fields; parameters: Fields; execution: Fields };
+    for (const kind of tool.targetKinds) {
+      const selected = execution.executionProfile as Fields | undefined;
+      if (
+        !selected ||
+        !targets(kind).some(
+          ({ execution: { executionProfile: p } }) => p.code === selected.code && p.version === selected.version
+        )
+      )
+        throw new MockFailure('授权目标已变化，请重新选择');
+    }
+    if (body.inputArtifactId) {
+      const id = String(body.inputArtifactId);
+      file = Array.from(runs.values())
+        .find((entry) => entry.outputs.has(id))
+        ?.outputs.get(id);
+    }
+    if (
+      tool.inputKind === 'FILE' &&
+      (!file ||
+        (!body.inputArtifactId && file.fileCode !== body.fileCode) ||
+        !tool.contentTypes.some((type) => type === file?.blob.type))
+    )
+      throw new MockFailure('请选择与工具类型相符的输入文件');
+    const runId = next();
+    const outputs = new Map<string, ToolFile>();
+    const artifacts: ToolDebugRun['artifacts'] = [];
+    const store: StoreArtifact = async (role, filename, blob) => {
+      const artifactId = next();
+      const ref = { toolDebugArtifactId: artifactId, checksumSha256: await checksum(await blob.arrayBuffer()) };
+      outputs.set(artifactId, { ref, blob });
+      artifacts.push({
+        artifactId,
+        role,
+        filename,
+        contentType: blob.type,
+        sizeBytes: String(blob.size),
+        checksumSha256: ref.checksumSha256
+      });
+      return ref;
+    };
+    const createdAt = new Date().toISOString();
+    let failure: ToolRunFailure | undefined;
+    let blob: Blob | undefined;
+    try {
+      const result = await executeTool({ toolCode, sessionId, runId, input, parameters, execution, file, store });
+      blob = jsonBlob(result);
+      await store('OUTPUT', 'output.json', blob);
+    } catch (error) {
+      if (!(error instanceof ToolRunFailure)) throw error;
+      failure = error;
+    }
+    const finishedAt = new Date().toISOString();
+    const state = failure ? 'FAILED' : 'SUCCEEDED';
+    const job = enqueue(
+      'file.parse.tool',
+      'file-tool',
+      runId,
+      {
+        toolCode,
+        artifactId: artifacts.find((item) => item.role === 'OUTPUT')?.artifactId,
+        errorCode: failure?.code
+      },
+      state
+    );
+    if (failure) job.lastError = failure.message;
+    const run: ToolDebugRun = {
       runId,
       sessionId,
       toolCode,
       toolVersion,
-      asyncJobId: '',
-      state: 'SUCCEEDED',
-      createdAt: at,
-      startedAt: at,
-      finishedAt: at,
-      elapsedMillis: 18,
-      resultAvailable: true,
-      errorCode: null,
-      errorMessage: null,
-      artifacts: [
-        {
-          artifactId,
-          role: 'OUTPUT',
-          filename: 'output.json',
-          contentType: blob.type,
-          sizeBytes: String(blob.size),
-          checksumSha256: hash
-        }
-      ]
+      asyncJobId: job.jobId,
+      state,
+      createdAt,
+      startedAt: createdAt,
+      finishedAt,
+      elapsedMillis: Date.parse(finishedAt) - Date.parse(createdAt),
+      resultAvailable: !!blob,
+      errorCode: failure?.code ?? null,
+      errorMessage: failure?.message ?? null,
+      artifacts
     };
-    const outputs = new Map([[artifactId, blob]]);
-    if (toolCode === 'pdf.render') {
-      const index = Number((body.parameters as Fields).pageIndex ?? 0);
-      if (![0, 1].includes(index)) throw new MockFailure('示例仅包含两页，请选择页码 0 或 1');
-      const image = await sampleImage(index === 1 ? attachmentUrl : undefined);
-      const code = next();
-      outputs.set(code, image);
-      run.artifacts.push({
-        artifactId: code,
-        role: 'PREPROCESS_PAGE',
-        filename: 'page-' + (index + 1) + '.png',
-        contentType: image.type,
-        sizeBytes: String(image.size),
-        checksumSha256: await checksum(await image.arrayBuffer())
-      });
-    }
-    run.asyncJobId = enqueue('file.parse.tool', 'file-tool', runId, { toolCode, artifactId }).jobId;
     runs.set(runId, { run, blob, outputs });
-    receipts.set(key, run);
-    return run;
+    // Native calls are acknowledged first. The drawer polls the job by id,
+    // including after the original editor is closed and reopened.
+    const accepted: ToolDebugRun = tool.targetKinds.length
+      ? {
+          ...run,
+          state: 'WAITING_RESOURCE',
+          startedAt: null,
+          finishedAt: null,
+          elapsedMillis: null,
+          resultAvailable: false,
+          artifacts: []
+        }
+      : run;
+    receipts.set(key, accepted);
+    return accepted;
   }
-  return ({ path, params, body }: DemoRequest) => {
+
+  return function handle({ path, params, body, bodySource }: DemoRequest) {
     const [, , section, op, id, action, artifactId] = path.split('/');
     if (section === 'catalog') {
       if (op === 'expressions') return providers;
       if (op === 'flow-stage-schemas') return stages;
-      if (op === 'tools')
+      if (op === 'tools') {
+        const stage = params.get('stageCode'),
+          grant = params.get('capability');
         return pageOf(
           tools.filter(
             ({ descriptor }) =>
-              (!params.get('stageCode') ||
-                descriptor.allowedStages.includes(params.get('stageCode') as FileParseStageCode)) &&
-              (!params.get('capability') ||
-                descriptor.portGrants.includes(params.get('capability') as FileParseToolCapability))
+              (!stage || descriptor.allowedStages.includes(stage)) &&
+              (!grant || descriptor.portGrants.some((item) => item === grant))
           ),
           params
         );
+      }
       return;
     }
     if (section !== 'tool-debug') return;
-    if (op === 'capabilities') {
-      const { inputKind, descriptor } = record(tools, (item) => item.descriptor.code === params.get('toolCode'));
-      return {
-        toolCode: descriptor.code,
-        toolVersion: descriptor.version,
-        implementationDigest: descriptor.implementationDigest,
-        supported: true,
-        unavailableReason: null,
-        inputKind,
-        contentTypes: ['application/pdf', 'image/jpeg', 'image/png'],
-        maximumInputBytes: '10485760',
-        inputSchema: descriptor.inputSchema,
-        parameterSchema: descriptor.parameterSchema,
-        requiresOutputSchema: descriptor.code.startsWith('document.'),
-        targetKinds: descriptor.portGrants.filter((item) => item === 'OCR' || item === 'AI')
-      };
-    }
-    if (op === 'targets') {
-      const kind = params.get('kind');
-      return pageOf(
-        [
-          {
-            kind,
-            targetId: '1',
-            label: kind === 'AI' ? '文档提取模型' : '通用文字识别',
-            execution: { executionProfile: { kind, profileCode: 'demo-document' } }
-          }
-        ],
-        params
-      );
-    }
+    if (op === 'capabilities') return capability(params.get('toolCode'), params.get('toolVersion'));
+    if (op === 'targets') return pageOf(targets(params.get('kind')), params);
     if (op === 'sessions') {
       if (!id) {
         const sessionId = next();
-        const session = {
+        const descriptor = capability(body.toolCode, body.toolVersion);
+        if (descriptor.implementationDigest !== body.implementationDigest)
+          throw new MockFailure('工具实现已变化，请刷新目录');
+        const expiresAt = new Date(Date.now() + 3600000).toISOString();
+        sessions.set(sessionId, { capability: descriptor, expiresAt });
+        return {
           ...body,
           sessionId,
-          expiresAt: new Date(Date.now() + 3600000).toISOString(),
+          expiresAt,
           upload: { filePurpose: 'FILE_PARSE', bizType: 'TOOL_DEBUG', bizId: sessionId, bizRole: 'INPUT' }
         };
-        sessions.set(sessionId, session);
-        return session;
       }
       const session = sessions.get(id);
-      if (!session) throw new MockFailure('调试会话已结束');
-      if (action === 'files' && body.file instanceof File) return upload(body.file);
-      if (action === 'runs') return submit(session, body);
+      if (!session || Date.parse(session.expiresAt) <= Date.now()) throw new MockFailure('调试会话已结束');
+      if (action === 'files' && body.file instanceof File) {
+        const file = body.file,
+          fileCode = 'input-' + next();
+        return file
+          .arrayBuffer()
+          .then(checksum)
+          .then((checksumSha256) => {
+            session.file = { fileCode, blob: file, ref: { toolDebugArtifactId: next(), checksumSha256 } };
+            return {
+              fileCode,
+              originalFilename: file.name,
+              contentType: file.type,
+              sizeBytes: String(file.size),
+              checksumSha256,
+              status: 'AVAILABLE'
+            };
+          });
+      }
+      if (action === 'runs') {
+        const command = session.capability.inputKind === 'JSON' && bodySource ? candidateCommand(bodySource) : body;
+        return submit(id, session.capability, session.file, command);
+      }
     }
     if (op === 'runs') {
       const result = runs.get(id);
       if (!result) throw new MockFailure('运行记录不存在', 404);
       if (!action) return result.run;
-      if (action === 'output') return new Response(result.blob);
+      if (action === 'output') {
+        if (!result.blob) throw new MockFailure('该运行没有可用结果', 404);
+        return new Response(result.blob);
+      }
       if (action === 'artifacts') {
-        const artifact = record(result.run.artifacts as Fields[], (item) => item.artifactId === artifactId);
-        return new Response(result.outputs.get(artifactId), {
-          headers: { 'Content-Disposition': 'attachment; filename="' + artifact.filename + '"' }
+        const artifact = record(result.run.artifacts, (item) => item.artifactId === artifactId);
+        return new Response(result.outputs.get(artifactId)?.blob, {
+          headers: { 'Content-Disposition': "attachment; filename*=UTF-8''" + encodeURIComponent(artifact.filename) }
         });
       }
     }

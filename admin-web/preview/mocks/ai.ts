@@ -192,7 +192,8 @@ export function createAi(tenantId: string) {
     const { params, path, body, method } = request;
     if (path === '/ai/model-profiles' || path === '/agent-model-profiles') return pageOf(profiles(), params);
     if (path.startsWith('/ai/invocations')) return invocations.handle(request);
-    if (path.startsWith('/ai/use-cases') || path.startsWith('/metadata-changes/AI_PROMPT/')) return prompts(request);
+    if (path.startsWith('/ai/use-cases') || path.startsWith('/metadata-changes/AI_PROMPT/'))
+      return prompts.handle(request);
     if (!path.startsWith('/ai/models')) return;
     const [, , , key, action] = path.split('/');
     if (key === 'deployment-defaults') return deployment;
@@ -221,5 +222,5 @@ export function createAi(tenantId: string) {
     const updated = action ? { ...current, enabled: action === 'enable' } : { ...current, ...body };
     return store(updated, action?.toUpperCase() ?? 'UPDATE', current);
   }
-  return { handle, profiles, trace: invocations.trace };
+  return { handle, profiles, trace: invocations.trace, extractionProfiles: prompts.extractionProfiles };
 }

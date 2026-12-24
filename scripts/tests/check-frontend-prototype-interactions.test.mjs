@@ -65,3 +65,20 @@ test('business and platform menus have production components and browser interac
   const designer = entries.find((entry) => entry.componentName === 'WorkflowTemplateDesignerPage');
   assert.match(designer.previewPath, /\/versions\/\d+\/designer\?metadataScope=(APP|GLOBAL)$/);
 });
+
+test('file parsing tools match the registered v1 catalog and its standalone input contract', () => {
+  const catalog = JSON.parse(read('mocks/parseToolCatalog.json'));
+  const builtins = read('../../backend/saasforge-modules/file-parsing/src/main/java/io/saasforge/fileparsing/adapter/tooldebug/BuiltinToolDebugOperations.java');
+  const cases = builtins.matchAll(/case\s+("[\w.-]+"(?:\s*,\s*"[\w.-]+")*)\s*->\s*tool\.getClass\(\)/g);
+  const codes = Array.from(cases, ([, names]) => JSON.parse('[' + names + ']')).flat().sort();
+  assert.ok(codes.length);
+  assert.deepEqual(catalog.map(({ descriptor }) => descriptor.code), codes);
+  for (const { descriptor, debug } of catalog) {
+    const { code, portGrants } = descriptor;
+    assert.equal(descriptor.version, '1', code);
+    assert.deepEqual(debug.targetKinds, portGrants.filter((grant) => ['OCR', 'AI'].includes(grant)), code);
+    assert.equal(debug.requiresOutputSchema, ['document.ai-extract', 'document.layout-extract'].includes(code), code);
+    assert.equal(debug.parameterSchema.properties?.executionProfile, undefined, code);
+    assert.equal(typeof debug.maximumInputBytes, 'string', code);
+  }
+});

@@ -1,3 +1,4 @@
+import type { ExtractionProfiles } from './aiPrompts';
 import type { Enqueue } from './operations';
 import { createGolden } from './golden';
 import { createParseTools } from './parseTools';
@@ -5,9 +6,9 @@ import { createParseRequests } from './parseRequests';
 import { createParseProfiles } from './parseProfiles';
 import { advance, pageOf, record, MockFailure, type DemoRequest } from './runtime';
 
-export function createParsing(tenantId: string, enqueue: Enqueue) {
+export function createParsing(tenantId: string, enqueue: Enqueue, extractionProfiles: ExtractionProfiles) {
   const profiles = createParseProfiles();
-  const tools = createParseTools(enqueue);
+  const tools = createParseTools(enqueue, extractionProfiles);
   const requests = createParseRequests(tenantId, profiles, enqueue);
   const golden = createGolden(tenantId, profiles, requests, enqueue);
   const subscriptions = Array.from({ length: 24 }, (_, index) => ({

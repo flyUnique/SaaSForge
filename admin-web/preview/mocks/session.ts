@@ -47,7 +47,7 @@ function createSession(tenantId: string) {
       im.handle,
       ai.handle,
       createReleases(tenantId, createReleaseCatalog(tenantId, reports, bi, exchange), credentials, operations.enqueue),
-      createParsing(tenantId, operations.enqueue),
+      createParsing(tenantId, operations.enqueue, ai.extractionProfiles),
       agents.handle,
       createWorkflows(tenantId),
       createNotifications(tenantId, messaging, operations.enqueue, directory),

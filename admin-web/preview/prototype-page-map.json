@@ -280,7 +280,7 @@
       "pageSource": "packages/platform-console/src/pages/file-parsing-tools/FileParsingToolsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "golden.spec.ts"
+        "parseTools.spec.ts"
       ]
     },
     {

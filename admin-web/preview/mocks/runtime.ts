@@ -55,6 +55,7 @@ export type DemoRequest = {
   method: string;
   params: URLSearchParams;
   body: Fields;
+  bodySource?: string;
   headers: Headers;
   signal: AbortSignal;
 };
@@ -75,9 +76,23 @@ export function installMockTransport(handle: Handler) {
         throw new MockFailure('原型仅支持本地演示数据', 403);
       }
       const multipart = request.headers.get('Content-Type')?.startsWith('multipart/form-data');
-      const body = !request.body ? {} : multipart ? Object.fromEntries(await request.formData()) : await request.json();
+      const bodySource = request.body && !multipart ? await request.text() : undefined;
+      const body =
+        bodySource !== undefined
+          ? JSON.parse(bodySource)
+          : multipart
+            ? Object.fromEntries(await request.formData())
+            : {};
       signal.throwIfAborted();
-      const data = await handle({ path, method, params: url.searchParams, body, headers: request.headers, signal });
+      const data = await handle({
+        path,
+        method,
+        params: url.searchParams,
+        body,
+        bodySource,
+        headers: request.headers,
+        signal
+      });
       signal.throwIfAborted();
       if (data === undefined) {
         console.error('未实现的原型操作', method, path);

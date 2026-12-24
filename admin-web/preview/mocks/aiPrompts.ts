@@ -4,8 +4,9 @@ import type {
   AiUseCaseSnapshot,
   CreateAiUseCasePayload
 } from '../../../packages/platform-console/src/entities/ai/types';
+import type { AiModelConfig } from '../../../packages/platform-console/src/entities/ai/modelTypes';
 import { historyResult } from './history';
-import { advance, MockFailure, record, type DemoRequest } from './runtime';
+import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 const now = () => new Date().toISOString();
 
 function snapshot(data: CreateAiUseCasePayload): AiUseCaseSnapshot {
@@ -68,7 +69,7 @@ function activate(owner: AiUseCaseSnapshot, templates: AiPromptTemplateSnapshot[
   owner.activeTemplateVersion = next.templateVersion;
   modify(owner);
 }
-export function createPrompts(tenantId: string, profiles: () => { code: string }[]) {
+export function createPrompts(tenantId: string, profiles: () => AiModelConfig[]) {
   const cases: AiUseCaseDetail[] = [];
   function create(data: CreateAiUseCasePayload, active = false) {
     const { useCaseCode, ownerScope } = data;
@@ -113,7 +114,31 @@ export function createPrompts(tenantId: string, profiles: () => { code: string }
     },
     true
   );
-  return (request: DemoRequest) => {
+  // File parsing offers only executable, app-shared image prompts. Version
+  // refers to the use case revision, not the active template's ordinal.
+  function extractionProfiles() {
+    const models = profiles();
+    return cases.flatMap(({ sharedUseCase: owner, sharedTemplates }) => {
+      if (!owner?.enabled || owner.executionMode !== 'SYNC') return [];
+      const template = sharedTemplates.find(
+        (item) => item.templateVersion === owner.activeTemplateVersion && item.status === 'ACTIVE'
+      );
+      const model = models.find((item) => item.code === owner.modelProfileCode);
+      if (!template || !model?.inputModalities.includes('IMAGE') || template.maxOutputTokens > model.maxOutputTokens)
+        return [];
+      const variablesSchema: Fields = JSON.parse(template.variableSchemaJson);
+      const properties = variablesSchema.properties as Fields | undefined;
+      if (properties) {
+        delete properties.page;
+        delete properties.outputSchema;
+      }
+      if (Array.isArray(variablesSchema.required)) {
+        variablesSchema.required = variablesSchema.required.filter((key) => key !== 'page' && key !== 'outputSchema');
+      }
+      return [{ code: owner.useCaseCode, version: owner.versionNo, variablesSchema }];
+    });
+  }
+  function handle(request: DemoRequest) {
     const { path, params, method, body } = request;
     const [, root, , code, action, ordinal] = path.split('/');
     const data = body as CreateAiUseCasePayload;
@@ -205,5 +230,8 @@ export function createPrompts(tenantId: string, profiles: () => { code: string }
       activate(owner, templates, target);
     } else return;
     return item;
-  };
+  }
+  return { handle, extractionProfiles };
 }
+
+export type ExtractionProfiles = ReturnType<typeof createPrompts>['extractionProfiles'];
