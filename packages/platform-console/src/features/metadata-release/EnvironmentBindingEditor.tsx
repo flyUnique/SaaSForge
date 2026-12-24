@@ -166,7 +166,7 @@ export function EnvironmentBindingEditor({ installationId, installation, install
       </Form.Item>
       {selectedLogicalKey && selectedKind && <Form.Item name="value" label="目标资源" rules={[{ required: true, message: '请选择符合要求的目标资源' }]}>
         <TypedEnvironmentBindingPicker key={`${installationId}:${selectedLogicalKey}`} installationId={installationId}
-          logicalKey={selectedLogicalKey} kind={selectedKind} disabled={saveBindingLock.pending} onChange={(value) => form.setFieldValue('value', value)} />
+          logicalKey={selectedLogicalKey} kind={selectedKind} disabled={saveBindingLock.pending} />
       </Form.Item>}
       {!requirements && <Alert type="warning" showIcon message="依赖目录尚未加载，请刷新安装记录后继续。" />}
     </Form>}

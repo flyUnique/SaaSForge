@@ -317,7 +317,10 @@ describe('metadata release target flow', () => {
     renderWithAuth(<EnvironmentBindingEditor installationId="701" />, permissions('metadata-release:binding:read', 'metadata-release:binding:write'));
     await screen.findByText(/当前绑定 · finance-db/);
     await userEvent.click(screen.getByRole('button', { name: '修改环境绑定' }));
-    await userEvent.click(await screen.findByRole('radio', { name: '当前数据源配置' }));
+    const candidate = await screen.findByRole('radio', { name: '当前数据源配置' });
+    expect(candidate).not.toBeChecked();
+    await userEvent.click(candidate);
+    expect(candidate).toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: '保存绑定修订' }));
     await waitFor(() => expect(api.saveEnvironmentBinding).toHaveBeenCalledWith('701', { logicalKey: 'finance-db', value: next, expectedRevision: '3' }));
   });

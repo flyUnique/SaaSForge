@@ -5,7 +5,7 @@ import type { EnvironmentBindingValue } from '../../shared/api/metadataBindingCo
 
 export function TypedEnvironmentBindingPicker({ installationId, logicalKey, kind, value, disabled, onChange }: {
   installationId: string; logicalKey: string; kind: string; value?: EnvironmentBindingValue; disabled?: boolean;
-  onChange: (value: EnvironmentBindingValue) => void;
+  onChange?: (value: EnvironmentBindingValue) => void;
 }) {
   const [items, setItems] = useState<EnvironmentBindingCandidate[]>([]);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
@@ -47,7 +47,7 @@ export function TypedEnvironmentBindingPicker({ installationId, logicalKey, kind
     {error && <Alert type="error" showIcon message={error} />}
     <Radio.Group value={selected} disabled={disabled || loading} style={{ width: '100%' }} onChange={(event) => {
       const candidate = items.find((item) => JSON.stringify(item.value) === event.target.value);
-      if (candidate) onChange(candidate.value);
+      if (candidate) onChange?.(candidate.value);
     }}>
       <List size="small" loading={loading} dataSource={items} rowKey={(item) => JSON.stringify(item.value)}
         locale={{ emptyText: loading ? '正在加载候选' : '未找到符合要求的目标资源，请维护目标配置后刷新候选。' }}
