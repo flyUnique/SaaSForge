@@ -97,8 +97,13 @@ test('管理员提议、本人的待确认绑定、激活、撤销与自助验�
   await expect(entry).toContainText('已撤销');
   await button('自助绑定外部身份').click();
   await pick('签名渠道', '签名 HTTP · https://im.example.invalid/events · 42');
-  await main.getByRole('textbox', { name: '外部身份', exact: true }).fill('demo-self');
+  const subject = main.getByRole('textbox', { name: '外部身份', exact: true });
+  await subject.click();
+  await subject.fill('demo-self');
+  await expect(subject).toHaveValue('demo-self');
+  await expect(button('验证并绑定')).toBeDisabled();
   await main.getByLabel('绑定证明').fill('local-only');
+  await expect(button('验证并绑定')).toBeEnabled();
   await button('验证并绑定').click();
   await expect(main.locator('article').filter({ hasText: 'demo-self' })).toContainText('已激活');
 });

@@ -192,7 +192,7 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
   const drawer = page.getByRole('dialog', { name: '模板管理 monthly_export' });
   const draft = async () => {
     await drawer.getByText('新建版本').click();
-    await choose(page, drawer.getByRole('combobox', { name: '已发布查询' }), 'sales_daily_query · 401');
+    await choose(page, drawer.getByRole('combobox', { name: '已发布查询' }), 'sales_daily_query · 401', 'sales_daily_query');
     await drawer.getByText('创建版本草稿', { exact: true }).click();
     await expect(drawer.getByText('保存模板配置', { exact: true })).toBeVisible();
     await drawer.getByText('校验与发布').click();

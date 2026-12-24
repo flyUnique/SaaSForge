@@ -1,5 +1,5 @@
 import { expect, type Page, type Locator } from '@playwright/test';
-import { test, openMenu } from './console';
+import { test, openMenu, choose } from './console';
 
 function button(parent: Page | Locator, name: string) {
   return parent.getByRole('button', { name, exact: true });
@@ -169,10 +169,16 @@ test('HTTP 端点可选择本地凭据，编辑回显，按名称筛选并切换
   await dialog.getByLabel('Profile 编码').fill('demo-ingress');
   await dialog.getByLabel('Profile 名称').fill('接收事件');
   await dialog.getByLabel('Base URL').fill('https://events.example.com');
-  await dialog.getByRole('combobox', { name: '认证方式' }).press('ArrowDown');
-  await page.locator('.ant-select-item-option[title="BASIC"]').click();
-  await dialog.getByRole('combobox', { name: '认证凭据' }).press('ArrowDown');
-  await page.locator('.ant-select-item-option').filter({ hasText: '演示服务账号' }).click();
+  await choose(page, dialog.getByRole('combobox', { name: '认证方式' }), 'BASIC');
+  const credential = dialog.getByRole('combobox', { name: '认证凭据' });
+  await credential.click();
+  await credential.fill('演示服务账号');
+  await page
+    .locator('.ant-select-dropdown:visible')
+    .getByTitle('演示服务账号 · USERNAME_PASSWORD', { exact: true })
+    .click();
+  await expect(credential).toHaveAttribute('aria-expanded', 'false');
+  await expect(dialog).toContainText('演示服务账号');
   await button(dialog, '保存').click();
   await expect(dialog).toBeHidden();
   const rows = page.locator('tr[data-row-key]');

@@ -202,13 +202,17 @@ test('安装就绪后报表和依赖查询显示最新安装，可从状态返�
   await page.keyboard.press('Escape');
   await expect(detail).toBeHidden();
   await report.getByRole('link', { name: '发布中心' }).click();
-  await expect(page).toHaveURL(/#\/platform\/metadata-releases\/installations\/1$/);
-  await expect(main).toContainText('ops-daily');
+  async function expectInstalledReport() {
+    await expect(page).toHaveURL(/#\/platform\/metadata-releases\/installations\/1$/);
+    await expect(main.getByRole('tab', { name: '验证与放量' })).toBeVisible();
+    await expect(main).toContainText('ops-daily');
+  }
+  await expectInstalledReport();
   await openMenu(page, '/platform/bi/data-exchange');
   const query = main.locator('tr[data-row-key]:visible').filter({ hasText: 'sales_daily_query' });
   await expect(query).toContainText('已安装·随报表使用');
   await query.getByRole('link', { name: '发布中心' }).click();
-  await expect(page).toHaveURL(/#\/platform\/metadata-releases\/installations\/1$/);
+  await expectInstalledReport();
 });
 
 test('数据集安装并正式应用后，停用本地版本只改变对应资源的应用状态', async ({ consolePage: page }) => {
