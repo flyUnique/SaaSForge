@@ -144,6 +144,13 @@ describe('AgentConsolePage', () => {
     vi.clearAllMocks();
   });
 
+  it('opens the selected Studio through the current router', async () => {
+    agentApiMock.listAgentDefinitions.mockResolvedValueOnce({ items: [definition({ studioAvailable: true })] });
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: '打开工作室' }));
+    expect(screen.getByTestId('agent-console-address')).toHaveTextContent('/platform/agents/1001/studio');
+  });
+
   it('loads only the visible tab and follows definition cursors on demand', async () => {
     agentApiMock.listAgentDefinitions.mockResolvedValueOnce({ items: [definition()], nextDefinitionId: '1001' })
       .mockResolvedValueOnce({ items: [definition({ definitionId: '1002', name: 'Next Agent' })] });

@@ -6,7 +6,7 @@ import { usePageFeedback } from '../../shared/design/usePageFeedback';
 import { ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Select, Space, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import type {
   AgentDefinitionDetail,
@@ -110,6 +110,7 @@ function AgentConsoleSession({ access, directories, tabs }: {
     mode: 'create' | 'edit';
     initialValues: PolicyFormValues;
   }>();
+  const navigate = useNavigate();
   const [search, setSearch] = useSearchParams();
   const [runOpen, setRunOpen] = useState(() => canRun && !search.has('thread') && !!restoreAgentThreadCreation());
   const runDrawer = useAgentRunDrawer();
@@ -365,7 +366,7 @@ function AgentConsoleSession({ access, directories, tabs }: {
             children: (
               <DefinitionsPanel
                 list={data.definitions}
-                onStudio={(id) => navigateInApp(`/platform/agents/${id}/studio`)}
+                onStudio={(id) => navigate(`/platform/agents/${id}/studio`)}
                 onOpen={(id) => void openDefinition(id)}
                 onCreate={(mode, definition) => {
                   setScope(definition?.metadataScope ?? 'TENANT');
@@ -571,9 +572,4 @@ function AgentConsoleSession({ access, directories, tabs }: {
 }
 function errorText(caught: unknown) {
   return caught instanceof Error ? caught.message : '操作失败';
-}
-
-function navigateInApp(path: string) {
-  window.history.pushState({}, '', path);
-  window.dispatchEvent(new PopStateEvent('popstate'));
 }

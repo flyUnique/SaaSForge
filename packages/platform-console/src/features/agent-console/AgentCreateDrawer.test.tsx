@@ -171,6 +171,13 @@ describe('AgentCreateDrawer', () => {
   });
 
   it('publishes STAGED release before binding prod alias on finish', async () => {
+    agentApiMock.getAgentDefinition.mockResolvedValueOnce({
+      ...definitionDetail,
+      releases: [
+        { ...definitionDetail.releases[0], releaseId: '1999', status: 'ACTIVE' },
+        { ...definitionDetail.releases[0], status: 'ACTIVE', versionNo: '2' }
+      ]
+    });
     renderDrawer();
     await advanceFromDefinitionToAlias();
     expect(agentApiMock.publishAgentDefinitionRelease).toHaveBeenCalledWith('1001', '2001', { metadataScope: 'TENANT', expectedVersionNo: '1' });

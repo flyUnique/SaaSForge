@@ -153,7 +153,7 @@ export function AgentCreateDrawer({
     [modelProfiles]
   );
 
-  const loadAliasContext = useCallback(async (definitionId: string) => {
+  const loadAliasContext = useCallback(async (definitionId: string, selectedReleaseId?: string) => {
     const generation = ++aliasContextGeneration.current;
     try {
       const detail = await getAgentDefinition(definitionId);
@@ -161,10 +161,8 @@ export function AgentCreateDrawer({
       setCreatedDefinition(detail.definition);
       setAliasReleases(detail.releases.filter((release) => release.status === 'ACTIVE'));
       setAliases(detail.aliases);
-      const firstRelease = detail.releases.find((release) => release.status === 'ACTIVE');
-      if (firstRelease) {
-        aliasForm.setFieldValue('releaseId', firstRelease.releaseId);
-      }
+      const releaseId = selectedReleaseId ?? detail.releases.find((release) => release.status === 'ACTIVE')?.releaseId;
+      if (releaseId) aliasForm.setFieldsValue({ releaseId });
     } catch (caught) {
       if (generation === aliasContextGeneration.current) setError(errorMessage(caught, 'Release 列表加载失败'));
     }
@@ -353,8 +351,7 @@ export function AgentCreateDrawer({
       });
     }
     setCreatedRelease(active);
-    await loadAliasContext(release.definitionId);
-    aliasForm.setFieldValue('releaseId', active.releaseId);
+    await loadAliasContext(release.definitionId, active.releaseId);
     setCurrent(4);
   }
 
