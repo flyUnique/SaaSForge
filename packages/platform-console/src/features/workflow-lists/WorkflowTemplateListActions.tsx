@@ -4,6 +4,7 @@ import type { MenuProps } from 'antd';
 import { Link } from 'react-router-dom';
 
 import type { WorkflowTemplateSummary } from '../../entities/workflow/types';
+import { ApiError } from '../../shared/api/httpClient';
 import { useConfirmAction } from '../../shared/design/useFeedback';
 import { usePermission } from '../permissions/usePermission';
 import { WorkflowTemplateCopyOutcomeUnknownError } from './copyWorkflowTemplateAsDraft';
@@ -48,10 +49,12 @@ export function WorkflowTemplateListActions({ template, designerPath, returnTo, 
           getErrorMessage: error => error instanceof Error ? error.message : '工作流模板发布失败'
         });
       } },
-      { key: 'archive', label: '归档', danger: true, disabled: template.latestStatus === 'ARCHIVED', onClick: () => {
+      { key: 'archive', label: '归档', danger: true, disabled: template.latestStatus !== 'PUBLISHED', onClick: () => {
         void confirmAction({
-          title: `确认归档 ${target}？`, content: '归档后该版本不能用于新启动的流程，已有运行实例不受影响。',
-          okText: '确定归档', danger: true, onConfirm: onArchive, getErrorMessage: () => '工作流模板归档失败'
+          title: `确认归档 ${target}？`, content: '归档后该版本不能用于新启动的流程。请先确认该版本的实例已全部结束。',
+          okText: '确定归档', danger: true, onConfirm: onArchive,
+          getErrorMessage: error => error instanceof ApiError && error.code === 'WORKFLOW_TEMPLATE_IN_USE'
+            ? '该版本仍有运行中的工作流，暂时无法归档' : '工作流模板归档失败'
         });
       } }
     );

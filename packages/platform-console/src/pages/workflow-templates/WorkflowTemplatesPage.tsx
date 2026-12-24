@@ -40,7 +40,8 @@ import { defaultPortsForNodeType } from '../../features/workflow-designer/workfl
 import {
   buildWorkflowTemplateExportPayload,
   parseWorkflowTemplateImportPayload,
-  serializeWorkflowTemplateExportPayload
+  serializeWorkflowTemplateExportPayload,
+  WORKFLOW_TEMPLATE_EXPORT_FORMAT
 } from '../../features/workflow-designer/workflowTemplateImportExport';
 import {
   archiveWorkflowTemplate,
@@ -418,7 +419,7 @@ export function WorkflowTemplatesPage() {
                 value={importPayloadText}
                 onChange={(event) => setImportPayloadText(event.target.value)}
                 rows={12}
-                placeholder="粘贴 platform.workflow-template.v1 导出 JSON"
+                placeholder={`粘贴 ${WORKFLOW_TEMPLATE_EXPORT_FORMAT} 导出 JSON`}
               />
             </Form.Item>
           </Form>

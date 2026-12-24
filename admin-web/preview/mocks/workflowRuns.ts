@@ -243,7 +243,7 @@ function execution(tenantId: string, runId: string, template: Template, input: F
       allowedPorts: ['success']
     };
   }
-  return { run, handle, complete, nodeRuns };
+  return { run, templateId: template.id, handle, complete, nodeRuns };
 }
 export function createWorkflowRuns(tenantId: string, templates: Template[]) {
   const tenant = demoTenants.find((row) => row.tenantId === tenantId);
@@ -301,7 +301,7 @@ export function createWorkflowRuns(tenantId: string, templates: Template[]) {
     receipts.set(requestId, receipt);
     return receipt;
   }
-  return (request: DemoRequest) => {
+  function handle(request: DemoRequest) {
     const { path, params } = request;
     const id = path.split('/')[3];
     if (!id)
@@ -313,5 +313,9 @@ export function createWorkflowRuns(tenantId: string, templates: Template[]) {
       );
     if (id === 'manual') return manual(request);
     return record(runs, (row) => row.run.runId === id).handle(request);
+  }
+  return {
+    handle,
+    hasActive: (templateId: string) => runs.some((row) => row.templateId === templateId && row.run.status === 'ACTIVE')
   };
 }

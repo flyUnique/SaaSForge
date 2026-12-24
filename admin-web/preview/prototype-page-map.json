@@ -98,7 +98,8 @@
       "pageSource": "packages/platform-console/src/pages/workflow-templates/WorkflowTemplatesPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "workflows.spec.ts"
+        "workflows.spec.ts",
+        "workflowVersions.spec.ts"
       ]
     },
     {
@@ -108,7 +109,8 @@
       "pageSource": "packages/platform-console/src/pages/workflow-template-designer/WorkflowTemplateDesignerPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "workflows.spec.ts"
+        "workflows.spec.ts",
+        "workflowVersions.spec.ts"
       ]
     },
     {

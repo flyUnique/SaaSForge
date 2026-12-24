@@ -1,0 +1,104 @@
+import { readFile } from 'node:fs/promises';
+import { expect, type Page } from '@playwright/test';
+import { test, openMenu, choose } from './console';
+
+async function templates(page: Page) {
+  await openMenu(page, '/platform/workflow-templates');
+  const main = page.locator('main');
+  const row = (code: string) => main.locator('tr[data-row-key]').filter({ hasText: code });
+  const more = (name: string) => main.getByRole('button', { name: '更多操作：' + name }).click();
+  const option = (name: string) =>
+    page.locator('.ant-dropdown:visible').getByRole('menuitem').filter({ hasText: name });
+  const dialog = page.getByRole('dialog').last();
+  return { main, row, more, option, dialog };
+}
+
+test('模板导出、无效导入保留输入、取消后选择原文件导入新版本并核对历史', async ({ consolePage: page }) => {
+  const { main, row, more, option, dialog } = await templates(page);
+  await more('信息核对');
+  const pending = page.waitForEvent('download');
+  await option('导出').click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe('quick-check-v1.workflow-template.json');
+  const content = await readFile(await file.path(), 'utf8');
+  expect(JSON.parse(content)).toMatchObject({
+    format: 'platform.workflow-template.v2',
+    flowCode: 'quick-check',
+    sourceVersion: 1,
+    template: { metadataScope: 'APP', flowName: '信息核对' }
+  });
+  const open = main.getByText('导入模板', { exact: true });
+  await open.click();
+  const json = dialog.getByLabel('模板 JSON');
+  await json.fill('{"format":"invalid"}');
+  await dialog.getByText('导入为草稿').click();
+  await expect(page.getByText('模板 JSON 无效')).toBeVisible();
+  await expect(json).toHaveValue('{"format":"invalid"}');
+  await dialog.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row('quick-check')).toContainText('最新草稿 v1');
+  await open.click();
+  await expect(json).toHaveValue('');
+  const select = page.waitForEvent('filechooser');
+  await dialog.getByText('选择 JSON 文件').click();
+  await (
+    await select
+  ).setFiles({ name: file.suggestedFilename(), mimeType: 'application/json', buffer: Buffer.from(content) });
+  await expect(json).toHaveValue(content);
+  await dialog.getByText('导入为草稿').click();
+  await expect(page).toHaveURL(/quick-check\/versions\/2\/designer\?metadataScope=APP/);
+  await main.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(row('quick-check')).toContainText('最新草稿 v2');
+  await row('quick-check').getByText('版本历史', { exact: true }).click();
+  await expect(dialog).toContainText('2 条记录');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+});
+
+test('复制已有草稿，发布后可归档，归档取消、确认和状态筛选相互一致', async ({ consolePage: page }) => {
+  const { main, row, more, option, dialog } = await templates(page);
+  const target = row('quick-check');
+  await more('信息核对');
+  await option('复制草稿').click();
+  await dialog.getByText('确定复制').click();
+  await expect(page).toHaveURL(/quick-check\/versions\/2\/designer\?metadataScope=APP/);
+  await main.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(target).toContainText('最新草稿 v2');
+  await more('信息核对');
+  await expect(option('归档')).toBeDisabled();
+  await option('发布').click();
+  await dialog.getByText('确定发布').click();
+  await expect(target).toContainText('已发布 v2');
+  await more('信息核对');
+  await expect(option('发布')).toBeDisabled();
+  await option('归档').click();
+  await dialog.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(dialog).toBeHidden();
+  await expect(target).toContainText('最新发布 v2');
+  await more('信息核对');
+  await option('归档').click();
+  await dialog.getByText('确定归档').click();
+  await expect(target).toContainText('最新归档 v2');
+  await expect(target).toContainText('尚未发布');
+  await choose(page, main.getByRole('combobox', { name: '模板状态', exact: true }), '已归档');
+  await main.getByRole('button', { name: /查\s*询/ }).click();
+  await expect(main.locator('tr[data-row-key]')).toHaveCount(1);
+  await expect(target).toBeVisible();
+  await main.getByRole('button', { name: /重\s*置/ }).click();
+  await expect(row('request-review')).toBeVisible();
+});
+
+test('发布版本仍有活动实例时，归档失败保留原发布状态，切换范围后只显示对应模板', async ({ consolePage: page }) => {
+  const { main, row, more, option, dialog } = await templates(page);
+  await more('申请审批');
+  await option('归档').click();
+  await dialog.getByText('确定归档').click();
+  await expect(dialog).toContainText('该版本仍有运行中的工作流，暂时无法归档');
+  await dialog.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row('request-review')).toContainText('已发布 v1');
+  await choose(page, main.getByRole('combobox', { name: '模板范围', exact: true }), '当前租户');
+  await main.getByRole('button', { name: /查\s*询/ }).click();
+  await expect(row('team-request')).toBeVisible();
+  await expect(row('request-review')).toHaveCount(0);
+});

@@ -166,6 +166,10 @@ describe('WorkflowTemplatesPage', () => {
 
     await screen.findByText('agent-onboarding');
     await user.click(screen.getByRole('button', { name: /更多操作/ }));
+    expect(await screen.findByRole('menuitem', { name: /归\s*档/ })).toHaveAttribute('aria-disabled', 'true');
+    workflowTemplateApiMock.listWorkflowTemplates.mockResolvedValue({
+      ...templatePage(), items: [template({ latestStatus: 'PUBLISHED', publishedVersion: 2 })]
+    });
     await user.click(await screen.findByRole('menuitem', { name: /发\s*布/ }));
     await user.click(await screen.findByRole('button', { name: /确\s*定\s*发\s*布/ }));
 
@@ -174,6 +178,7 @@ describe('WorkflowTemplatesPage', () => {
       2,'APP',  { expectedAuthoringDigest: 'sha256:' + 'a'.repeat(64), expectedRevisionDigest: 'sha256:' + 'b'.repeat(64) }
     ));
 
+    await screen.findByText('最新发布 v2');
     await user.click(screen.getByRole('button', { name: /更多操作/ }));
     await user.click(await screen.findByRole('menuitem', { name: /归\s*档/ }));
     await user.click(await screen.findByRole('button', { name: /确\s*定\s*归\s*档/ }));
@@ -273,7 +278,9 @@ describe('WorkflowTemplatesPage', () => {
 
     await screen.findByText('agent-onboarding');
     await user.click(screen.getByRole('button', { name: /导\s*入\s*模\s*板/ }));
-    fireEvent.change(screen.getByLabelText('模板 JSON'), {
+    const field = screen.getByLabelText('模板 JSON');
+    expect(field).toHaveAttribute('placeholder', '粘贴 platform.workflow-template.v2 导出 JSON');
+    fireEvent.change(field, {
       target: {
         value: serializeWorkflowTemplateExportPayload(buildWorkflowTemplateExportPayload(templateDetail()))
       }

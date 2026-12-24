@@ -29,7 +29,7 @@ export function createWorkflows(tenantId: string) {
   const runs = createWorkflowRuns(tenantId, templates);
   return (request: DemoRequest) => {
     const { method, path, params, body } = request;
-    if (path.startsWith('/workflows/runs')) return runs(request);
+    if (path.startsWith('/workflows/runs')) return runs.handle(request);
     if (path.startsWith('/workflows/designer/')) return designer(request, templates);
     const history = path.startsWith('/metadata-changes/WORKFLOW_TEMPLATE/');
     if (!history && !path.startsWith('/workflow/templates')) return;
@@ -76,7 +76,6 @@ export function createWorkflows(tenantId: string) {
     const draft = body as WorkflowTemplateDraftInput;
     if (code === 'validate' && method === 'POST') return validation(draft);
     if (resource === 'drafts' && method === 'POST') {
-      if (versions[0]?.status === 'DRAFT') throw new MockFailure('该工作流已有草稿');
       const item: Template = {
         ...draft,
         id: String(++seq),
@@ -93,7 +92,10 @@ export function createWorkflows(tenantId: string) {
     if (!version) return versions;
     const item = record(versions, (row) => row.version === Number(version));
     if (method === 'GET') return view(item);
-    if (action === 'archive') {
+    if (action === 'archive' && method === 'POST') {
+      if (item.status !== 'PUBLISHED') throw new MockFailure('只能归档已发布的工作流模板', 409);
+      if (runs.hasActive(item.id))
+        throw new MockFailure('该版本仍有运行中的工作流，暂时无法归档', 409, 'WORKFLOW_TEMPLATE_IN_USE');
       item.status = 'ARCHIVED';
       item.updatedAt = now();
       item.revision = String(Number(item.revision) + 1);
