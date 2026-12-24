@@ -4,7 +4,16 @@ import type { createAgentCapabilities } from './agentCapabilities';
 import type { createAgentRuns } from './agentRuns';
 import type { createAgentPolicies } from './agentPolicies';
 import type { createAgentStudio } from './agentStudio';
-import { advance, contentDigest, keywordMatches, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import {
+  advance,
+  contentDigest,
+  keywordMatches,
+  MockFailure,
+  record,
+  rowsAfterId,
+  type DemoRequest,
+  type Fields
+} from './runtime';
 
 const operations: Record<string, string> = {
   ENABLE: 'ACTIVE',
@@ -20,9 +29,7 @@ type Reference = { type: string; id: string; status: string; direct: boolean; bl
 
 function page(rows: Fields[], params: URLSearchParams, key: string) {
   const limit = Number(params.get('pageSize') || 20);
-  const matches = rows
-    .filter((r) => Number(r[key]) > Number(params.get('afterId')))
-    .sort((a, b) => Number(a[key]) - Number(b[key]));
+  const matches = rowsAfterId(rows, key, params.get('afterId'));
   const items = matches.slice(0, limit);
   return { items, nextId: matches.length > limit ? items.at(-1)?.[key] : null };
 }

@@ -24,6 +24,19 @@ export function pageOf<T>(items: T[], params: URLSearchParams) {
   };
 }
 
+// Cursor order follows the numeric id, independently of insertion order in the owning list.
+export function rowsAfterId<T extends Fields>(items: T[], field: string, cursor: string | null) {
+  const after = BigInt(cursor || '0');
+  const id = (row: T) => BigInt(String(row[field]));
+  return items
+    .filter((item) => id(item) > after)
+    .sort((a, b) => {
+      const left = id(a);
+      const right = id(b);
+      return left < right ? -1 : left > right ? 1 : 0;
+    });
+}
+
 export function record<T>(list: T[], match: (item: T) => boolean) {
   const item = list.find(match);
   if (!item) throw new MockFailure('记录不存在，请刷新列表', 404);

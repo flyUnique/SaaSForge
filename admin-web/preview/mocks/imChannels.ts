@@ -1,11 +1,10 @@
 import type { createAgents } from './agents';
 import type { Directory } from './directory';
 import { providerCatalog } from './imProviders';
-import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import { advance, MockFailure, record, rowsAfterId, type DemoRequest, type Fields } from './runtime';
 
 export function imPage<T extends Fields>(items: T[], params: URLSearchParams, field = 'id') {
-  const after = BigInt(params.get('after') || 0);
-  return items.filter((item) => BigInt(String(item[field])) > after).slice(0, Number(params.get('limit') || 20));
+  return rowsAfterId(items, field, params.get('after')).slice(0, Number(params.get('limit') || 20));
 }
 const actor = '1001';
 const now = () => new Date().toISOString();

@@ -113,3 +113,35 @@ test('管理员提议、本人的待确认绑定、激活、撤销与自助验�
   await button('验证并绑定').click();
   await expect(main.locator('article').filter({ hasText: 'demo-self' })).toContainText('已激活');
 });
+
+test('新增员工后按用户编号翻页，第二页可提议绑定且仅本人能激活', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/rbac');
+  const list = page.locator('main');
+  await list.locator('.ant-tree').getByText('产品部', { exact: true }).click();
+  await list.getByText('新建员工', { exact: true }).click();
+  const form = page.getByRole('dialog', { name: '新建员工' });
+  await form.locator('#createEmployee_username').fill('im_new_user');
+  await form.locator('#createEmployee_password').fill('Preview-1234');
+  await form.locator('#createEmployee_displayName').fill('渠道新同事');
+  await form.getByText('确定', { exact: true }).click();
+  await expect(list.locator('tr[data-row-key]').filter({ hasText: '渠道新同事' })).toBeVisible();
+
+  const { main, button } = await channels(page);
+  await button('管理渠道身份').click();
+  const target = main.getByRole('combobox', { name: '目标用户', exact: true });
+  await choose(page, target, '员工 20 · 1020', '员工 20');
+  await button('加载更多目标用户').click();
+  await choose(page, target, '渠道新同事 · 3001', '渠道新同事');
+  await button('加载更多目标用户').click();
+  await expect(button('加载更多目标用户')).toBeHidden();
+  await main.getByLabel('提议的外部身份').fill('demo-other');
+  await button('提议绑定').click();
+  await expect(main).toContainText('等待目标本人激活');
+  await button('刷新渠道绑定').click();
+  const entry = main.locator('.im-queue-row').filter({ hasText: 'demo-other' });
+  await expect(entry).toContainText('渠道新同事');
+  await button('关闭渠道身份').click();
+  await main.locator('.agent-workspace-subnav').getByText('外部身份').click();
+  await expect(main).toContainText('demo-member');
+  await expect(main).not.toContainText('demo-other');
+});
