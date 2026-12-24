@@ -175,7 +175,8 @@ for (const org of [false, true]) {
         const menus = area.menus.filter((menu) => organization.has(menu.path) === org);
         for (const menu of menus) {
           await test.step(menu.path + ' ' + menu.label, async () => {
-            await openMenu(page, menu.path);
+            const item = await openMenu(page, menu.path);
+            await expect(item).toHaveClass(/\bant-menu-item-selected\b/);
             const path = menu.path === '/dashboard' ? '/dashboard/sales' : menu.path;
             await expect.poll(() => new URL(page.url()).hash.split('?')[0].slice(1)).toBe(path);
             const entry = entries.find((item) => item.previewPath === menu.path)!;

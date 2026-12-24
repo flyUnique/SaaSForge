@@ -100,6 +100,9 @@ export async function openMenu(page: Page, path: string) {
   // The selected section keeps its current child, including on a return to its first entry.
   if (section && section.entries.length > 1) {
     const label = section.entries.find((e) => e.path === path)!.label;
-    await page.locator('.agent-workspace-subnav').getByText(label, { exact: true }).click();
+    const subnav = page.locator('.agent-workspace-subnav');
+    await subnav.getByText(label, { exact: true }).click();
+    await expect(subnav.getByRole('radio', { name: label, exact: true })).toBeChecked();
   }
+  return item;
 }

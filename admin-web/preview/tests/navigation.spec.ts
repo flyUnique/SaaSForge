@@ -87,10 +87,11 @@ test('桌面折叠、键盘搜索与小屏导航抽屉跳转并关闭', async ({
   await page.getByRole('button', { name: '打开导航' }).click();
   const drawer = page.getByRole('dialog', { name: '导航' });
   await expect(drawer).toBeVisible();
-  await openMenu(page, '/platform/todos');
+  const selected = await openMenu(page, '/platform/todos');
   await expect(drawer).toBeHidden();
   await expect(page).toHaveURL(/\/todos/);
   await page.getByRole('button', { name: '打开导航' }).click();
+  await expect(selected).toHaveClass(/\bant-menu-item-selected\b/);
   await drawer.getByLabel('搜索导航').press('Escape');
   await expect(drawer).toBeHidden();
 });

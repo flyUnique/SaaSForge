@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { openMenu, test } from './console';
+import { openMenu, platform, test } from './console';
 
 test('审计组合查询、明细、翻页和重置，筛选文本不改变 DOM', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/compliance');
@@ -106,4 +106,76 @@ test('平台配置的账号安全可取消新建并通过浏览器历史返回�
   await page.goForward();
   await expect(create).toBeVisible();
   await expect(page.locator('main')).not.toContainText('未确认的名称');
+});
+
+test('编辑密钥时校验并去重 IP 白名单，跨工作区核对保存与放弃修改', async ({ homePage: page }) => {
+  const openKeys = async () => {
+    await page.locator('button[title="常飞"]').click();
+    await page.getByRole('menuitem', { name: '账号安全' }).click();
+  };
+  await openKeys();
+  const main = page.locator('main');
+  await expect(main.getByRole('button', { name: '停用 过期调试' })).toBeDisabled();
+  await expect(main.getByRole('button', { name: '启用 临时同步' })).toBeEnabled();
+  await main.getByRole('button', { name: '编辑 报表只读' }).click();
+  const form = page.getByRole('dialog', { name: '编辑 API Key' });
+  const address = form.getByPlaceholder('添加 IPv4 或 CIDR');
+  const save = form.getByRole('button', { name: /确\s*定/ });
+  await expect(form.locator('#api-key-type')).toBeDisabled();
+  await form.locator('#api-key-name').fill('报表集成');
+  await form.getByText('30 天', { exact: true }).click();
+  await expect(form.getByRole('radio', { name: '30 天' })).toBeChecked();
+  await expect(form.getByPlaceholder('选择到期时间')).toBeHidden();
+  await address.fill('192.0.2.0/33');
+  await save.click();
+  await expect(form).toContainText('IP 或 CIDR 格式不正确');
+  await address.fill('192.0.2.0/24');
+  await form.getByRole('button', { name: '添加 IP 白名单项' }).click();
+  await address.fill('192.0.2.0/24, 198.51.100.7');
+  await address.press('Enter');
+  await expect(form.getByRole('button', { name: '移除 192.0.2.0/24' })).toHaveCount(1);
+  await form.getByRole('button', { name: '移除 198.51.100.7' }).click();
+  await save.click();
+  await expect(form).toBeHidden();
+  const row = main.locator('tr[data-row-key]').filter({ hasText: '报表集成' });
+  await expect(row).toContainText('192.0.2.0/24');
+  await expect(row).not.toContainText('198.51.100.7');
+  await platform(page);
+  await openKeys();
+  await row.getByRole('button', { name: '编辑 报表集成' }).click();
+  await form.getByRole('button', { name: '移除 192.0.2.0/24' }).click();
+  await form.getByRole('button', { name: /取\s*消/ }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(form).toBeHidden();
+  await main.getByRole('button', { name: '刷新 API Key' }).click();
+  await expect(row).toContainText('192.0.2.0/24');
+});
+
+test('窄屏从更多操作启用和停用密钥，取消保留状态，返回桌面核对同一行', async ({ homePage: page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.locator('button[title="常飞"]').click();
+  await page.getByRole('menuitem', { name: '账号安全' }).click();
+  const row = page.locator('tr[data-row-key]').filter({ hasText: '临时同步' });
+  const more = row.getByRole('button', { name: /更多操作 临时同步/ });
+  const action = async (name: string) => {
+    await more.click();
+    await page.getByRole('menuitem').getByText(name, { exact: true }).click();
+  };
+  await expect(row).toContainText('已停用');
+  await action('启用');
+  await expect(row).toContainText('已启用');
+  await action('停用');
+  const confirm = page.getByRole('dialog');
+  await expect(confirm).toContainText('临时同步');
+  await confirm.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(confirm).toBeHidden();
+  await expect(row).toContainText('已启用');
+  await action('停用');
+  await confirm.getByRole('button', { name: '停用密钥' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(row).toContainText('已停用');
+  await page.setViewportSize({ width: 1440, height: 930 });
+  await expect(more).toBeHidden();
+  await expect(row.getByRole('button', { name: '启用 临时同步' })).toBeEnabled();
+  await expect(row).toContainText('已停用');
 });
