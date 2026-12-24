@@ -287,6 +287,14 @@ describe('RunCreateDrawer', () => {
     expect(screen.getByLabelText('用户消息 JSON键 2')).toHaveValue('');
     expect(api.createAgentThread).not.toHaveBeenCalled();
   });
+  it('uses the first active alias when the definition has no prod alias', async () => {
+    api.getAgentDefinition.mockResolvedValueOnce({ definition: definitions[1], releases: [{ releaseId: '2001', status: 'ACTIVE', releaseNo: 1 }],
+      aliases: [{ aliasCode: 'main', status: 'ACTIVE', releaseId: '2001' }] });
+    show();
+    await enterAndSubmit();
+    await waitFor(() => expect(api.createAgentThread).toHaveBeenCalledWith(expect.objectContaining({ definitionId: '1002', aliasCode: 'main' })));
+  });
+
   it('submits a text message for an actually published alias of the preferred definition', async () => {
     const onCreated = vi.fn().mockResolvedValue(undefined);
     show(onCreated);

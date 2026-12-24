@@ -109,7 +109,7 @@ export function RunCreateDrawer({ open, definitions, referencesFooter, onClose, 
 
   useEffect(() => {
     if (open && !form.getFieldValue('definitionId') && preferred?.definitionId && !attempt.current) {
-      form.setFieldValue('definitionId', preferred.definitionId);
+      form.setFieldsValue({ definitionId: preferred.definitionId });
     }
   }, [form, open, preferred?.definitionId]);
 
@@ -132,7 +132,7 @@ export function RunCreateDrawer({ open, definitions, referencesFooter, onClose, 
       const existing = form.getFieldValue('aliasCode') as string | undefined;
       if (runnable.some(alias => alias.aliasCode === existing)) return;
       const next = runnable.find(alias => alias.aliasCode === 'prod')?.aliasCode ?? runnable[0]?.aliasCode;
-      if (next !== existing) form.setFieldValue('aliasCode', next);
+      if (next !== existing) form.setFieldsValue({ aliasCode: next });
     }).catch((caught: unknown) => {
       if (!signal.aborted) setLoadingError(caught instanceof Error ? caught.message : '运行入口读取失败');
     }).finally(() => { if (!signal.aborted) setLoadingAliases(false); });
