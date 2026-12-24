@@ -121,3 +121,37 @@ test('实际执行取消不产生任务，确认后从任务详情核对目标�
   await detail.getByRole('button', { name: '关闭' }).last().click();
   await expect(detail).toBeHidden();
 });
+
+test('缓存覆盖取消不改变发布版，确认生成删除草稿，发布后可按最新版本重新配置', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/cache-policies');
+  const row = page.locator('main tr[data-row-key]').filter({ hasText: 'workflow-template' });
+  const popup = page.locator('.ant-popover:visible');
+  const remove = row.getByText('删除覆盖', { exact: true });
+  await remove.click();
+  await popup.getByText('取消', { exact: true }).click();
+  await expect(row).toContainText('已发布');
+  await remove.click();
+  await popup.getByText('确定', { exact: true }).click();
+  await expect(row).toContainText('有待发布草稿');
+  await row.getByText('版本历史').click();
+  const history = page.getByRole('dialog', { name: /缓存策略版本/ });
+  await expect(history).toContainText('删除尚未发布，当前生效策略保持不变');
+  await history.getByRole('button', { name: '发布', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '确认发布' });
+  await confirm.locator('#metadata-publication-reason').fill('继承默认策略');
+  await confirm.getByRole('button', { name: '确认发布' }).click();
+  await expect(history).toContainText('当前已删除');
+  await history.getByRole('button', { name: '关闭' }).click();
+  await expect(row).toContainText('未设置');
+  await expect(remove).toBeHidden();
+  await row.getByText('配置', { exact: true }).click();
+  const form = page.getByRole('dialog', { name: '工作流模板正文' });
+  await expect(form.locator('#localTtlSeconds')).toHaveValue('60');
+  await form.locator('#localTtlSeconds').fill('45');
+  await form.getByText('保存草稿').click();
+  await expect(row).toContainText('有待发布草稿');
+  await form.getByRole('button', { name: '关闭' }).click();
+  await row.getByText('版本历史').click();
+  await expect(history).toContainText('45 秒');
+  await expect(history.getByRole('button', { name: '查看V3' })).toBeVisible();
+});

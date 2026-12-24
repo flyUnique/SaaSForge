@@ -1,6 +1,6 @@
 import { defineConfig } from '@playwright/test';
 
-const baseURL = 'http://127.0.0.1:15173';
+const baseURL = 'http://127.0.0.1:15174';
 export default defineConfig({
   workers: 2,
   fullyParallel: true,
@@ -17,8 +17,9 @@ export default defineConfig({
   timeout: 45_000,
   expect: { timeout: 10_000 },
   webServer: {
-    command: 'node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 15173 --strictPort',
+    command: 'node preview/serve-tests.mjs',
     url: baseURL + '/preview/prototype-hub.html',
-    reuseExistingServer: !process.env.CI
+    reuseExistingServer: process.env.PW_REUSE_SERVER === '1',
+    timeout: 180_000
   }
 });

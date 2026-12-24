@@ -111,10 +111,12 @@ test('附件草稿可放弃、重新上传，发送后在新标签页预览本�
 });
 
 test('管理成员、请求人工、认领、转交、重新转回和恢复自动处理', async ({ consolePage: page }) => {
-  const { btn, main, pick } = await room(page);
+  const { btn, main } = await room(page);
+  const selectPerson = (field: string, name: string, id: string) =>
+    choose(page, main.getByRole('combobox', { name: field, exact: true }), name + ' · ' + id, name);
   await btn('会话详情').click();
   await btn('管理会话成员').click();
-  await pick('候选成员', '王珊 · 1003');
+  await selectPerson('候选成员', '王珊', '1003');
   await btn('绑定成员').click();
   await expect(main.locator('.ant-tag').filter({ hasText: '王珊' })).toBeVisible();
   await btn('管理会话成员').click();
@@ -125,10 +127,10 @@ test('管理成员、请求人工、认领、转交、重新转回和恢复自�
   await btn('关闭成员管理').click();
   await btn('请求人工处理').click();
   await btn('认领会话').click();
-  await pick('转交处理人', '周宁 · 1002');
+  await selectPerson('转交处理人', '周宁', '1002');
   await btn('确认转交').click();
   await expect(btn('发送人工回复')).toHaveCount(0);
-  await pick('转交处理人', '常飞 · 1001');
+  await selectPerson('转交处理人', '常飞', '1001');
   await btn('确认转交').click();
   await btn('处理人历史').click();
   await expect(main).toContainText('HUMAN_TRANSFERRED');

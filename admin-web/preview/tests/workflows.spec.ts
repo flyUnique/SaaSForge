@@ -109,3 +109,30 @@ test('工作流运行列表分页、组合筛选、回车按 ID 查询、重置�
   await main.getByText('收起', { exact: true }).click();
   await expect(main).not.toContainText('运行事实 · 1');
 });
+
+test('查看待审批节点，拒绝后刷新核对审批意见和投票数，再返回运行列表', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/workflow-runs');
+  const main = page.locator('main');
+  const row = main
+    .locator('tr[data-row-key]')
+    .filter({ has: page.getByRole('button', { name: '更多操作：运行 2', exact: true }) });
+  await row.getByText('查看 / 办理', { exact: true }).click();
+  await expect(page).toHaveURL(/workflow-runs\/2\/runtime/);
+  await main.getByText('查看节点详情', { exact: true }).click();
+  await expect(main).toContainText('WAITING_APPROVAL');
+  await expect(main).toContainText('审批任务');
+  await main.getByText('办理内容', { exact: true }).click();
+  await main.getByLabel('审批意见').fill('请补充材料');
+  await main.getByText('拒绝', { exact: true }).click();
+  await expect(main).toContainText('流程已完成');
+  await main.getByText('刷新', { exact: true }).click();
+  await main.getByText('流程进度', { exact: true }).click();
+  await main.getByText('执行详情', { exact: true }).nth(2).click();
+  await expect(main).toContainText('请补充材料');
+  await expect(main).toContainText('已投票 1/1 · 同意 0/1');
+  await expect(main).toContainText('SYS_USER:1001 拒绝');
+  await main.getByText('检查新事件', { exact: true }).click();
+  await expect(main.getByText(/#\d+ RUN_COMPLETED/)).toHaveCount(1);
+  await main.getByText('返回运行查询', { exact: true }).click();
+  await expect(row).toContainText('已完成');
+});

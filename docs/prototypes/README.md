@@ -51,4 +51,4 @@ corepack pnpm check:prototype
 corepack pnpm test:prototype
 ```
 
-浏览器测试会启动或复用 `127.0.0.1:15173` 上的 Vite 服务。默认使用 Playwright Chromium，也可以将 `PW_CHROMIUM_EXECUTABLE_PATH` 指向本机 Chrome 可执行文件。测试会检查页面异常、控制台错误和漏到网络层的业务请求，并在 1440、820、390、320 像素宽度下逐页检查显示内容和横向溢出。[路由测试](../../admin-web/preview/tests/routes.spec.ts)还会分别从业务首页、平台配置和运行中心打开菜单，检查页面内容、地址及角色管理页签的选中状态。逐路由检查与业务交互用例分开执行，路由数量只表示页面覆盖范围。
+浏览器测试在 `node_modules/.cache/prototype-dist` 单独构建原型，使用 `127.0.0.1:15174` 提供静态页面，不启用后端代理。测试不会占用手工验收的开发服务，也不会写入管理后台的 `dist`。默认使用 Playwright Chromium，也可以将 `PW_CHROMIUM_EXECUTABLE_PATH` 指向本机 Chrome 可执行文件。测试会检查页面异常、控制台错误和漏到网络层的业务请求，并在 1440、820、390、320 像素宽度下逐页检查显示内容和横向溢出。[路由测试](../../admin-web/preview/tests/routes.spec.ts)还会分别从业务首页、平台配置和运行中心打开菜单，检查页面内容、地址及角色管理页签的选中状态。逐路由检查与业务交互用例分开执行，路由数量只表示页面覆盖范围。

@@ -16,11 +16,12 @@ export const { areas } = JSON.parse(readFileSync('preview/prototype-menu-manifes
   }>;
 };
 
-export async function choose(page: Page, field: Locator, value: string) {
+export async function choose(page: Page, field: Locator, value: string, search?: string) {
   await expect(field).toBeEnabled();
   await field.evaluate((node) => node.scrollIntoView({ block: 'center' }));
   await field.press('ArrowDown');
   await expect(field).toHaveAttribute('aria-expanded', 'true');
+  if (search) await field.fill(search);
   const menu = await field.getAttribute('aria-controls');
   const dropdown = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
   await (menu ? dropdown.filter({ has: page.locator('[id="' + menu + '"]') }) : dropdown)
