@@ -64,6 +64,9 @@ export const platformConsoleAliasTargets = {
   '@testing-library/user-event': './node_modules/@testing-library/user-event',
   '@univerjs/preset-sheets-core/locales/zh-CN': './node_modules/@univerjs/preset-sheets-core/lib/es/locales/zh-CN.js',
   '@univerjs/preset-sheets-core': './node_modules/@univerjs/preset-sheets-core',
+  // Resolve both entry points before the package alias consumes the subpath.
+  '@univerjs/core/facade': './node_modules/@univerjs/core/lib/es/facade.js',
+  '@univerjs/core/lib/facade': './node_modules/@univerjs/core/lib/es/facade.js',
   '@univerjs/core': './node_modules/@univerjs/core',
   antd: './node_modules/antd',
   dayjs: './node_modules/dayjs',
@@ -81,6 +84,14 @@ export const platformConsoleAliasTargets = {
 
 // Prebundle on the dev server so opening a lazy conversation does not trigger a browser reload.
 export const platformConsoleOptimizeDepsInclude = [
+  // First visits to the lazy BI viewer and designer must not force a Vite reload.
+  'dayjs',
+  '@ant-design/icons',
+  'echarts/core',
+  'echarts/charts',
+  'echarts/components',
+  'echarts/renderers',
+  'react-grid-layout',
   '@ag-ui/core',
   '@ag-ui/core/schemas',
   '@assistant-ui/react',

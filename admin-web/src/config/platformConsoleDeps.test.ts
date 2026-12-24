@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  createPlatformConsoleAlias,
   createPlatformConsoleServerFsAllow,
   platformConsoleOptimizeDepsExclude,
   platformConsoleChunks
@@ -83,6 +84,14 @@ describe('platformConsoleDeps', () => {
       'pdfjs-dist/build/pdf.worker.min.mjs',
       'pdfjs-dist/build/pdf.worker.min.mjs?worker'
     ]));
+  });
+
+  it('uses one ES facade for the workbook and its transitive imports before matching the package root', () => {
+    const aliases = createPlatformConsoleAlias('file:///workspace/saasforge/admin-web/vite.config.ts');
+    for (const path of ['@univerjs/core/facade', '@univerjs/core/lib/facade'] as const) {
+      expect(aliases[path]).toBe('/workspace/saasforge/admin-web/node_modules/@univerjs/core/lib/es/facade.js');
+      expect(Object.keys(aliases).indexOf(path)).toBeLessThan(Object.keys(aliases).indexOf('@univerjs/core'));
+    }
   });
 
   it('allows Vite dev server to serve the platform console workspace package', () => {
