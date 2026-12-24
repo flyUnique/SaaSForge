@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   acquireAuthRefreshLock,
   clearAuthSession,
+  configureAuthSessionStorage,
   getAuthSession,
   getAuthRefreshLock,
   replaceAuthSession,
@@ -13,8 +14,30 @@ import {
 describe('authSessionStorage', () => {
   afterEach(() => {
     clearAuthSession();
+    configureAuthSessionStorage({ namespace: 'saasforge.admin' });
     window.localStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it('isolates in-memory sessions from stored credentials and storage events even for the same namespace', () => {
+    const tokens = { accessToken: 'local', accessTokenExpiresAt: '2099-01-01T00:00:00Z', refreshToken: 'demo', refreshTokenExpiresAt: '2099-02-01T00:00:00Z', sessionId: '1' };
+    const original = replaceAuthSession(tokens);
+    const before = { ...window.localStorage };
+    configureAuthSessionStorage({ namespace: 'saasforge.admin', storage: 'memory' });
+    expect(getAuthSession()).toBeNull();
+    const listener = vi.fn();
+    const unsubscribe = subscribeAuthSession(listener);
+    const demo = replaceAuthSession({ ...tokens, sessionId: '2' });
+    expect(getAuthSession()).toEqual(demo);
+    expect(listener).toHaveBeenCalledWith(demo);
+    window.dispatchEvent(new StorageEvent('storage', { key: 'saasforge.admin.authSession' }));
+    expect(listener).toHaveBeenCalledTimes(1);
+    clearAuthSession();
+    expect(listener).toHaveBeenLastCalledWith(null);
+    unsubscribe();
+    expect({ ...window.localStorage }).toEqual(before);
+    configureAuthSessionStorage({ namespace: 'saasforge.admin' });
+    expect(getAuthSession()).toEqual(original);
   });
 
   it('clears credentials and refresh locks even when revision persistence fails', () => {

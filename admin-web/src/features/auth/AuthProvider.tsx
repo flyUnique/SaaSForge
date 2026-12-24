@@ -68,7 +68,7 @@ type AuthContextValue = {
   refreshMe: () => Promise<AuthMeResponse | null>;
 };
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+export const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const initialSession = getAuthSession();

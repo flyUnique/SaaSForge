@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate } from 'react-router-dom';
+import { Navigate, type RouteObject } from 'react-router-dom';
 import {
   lazyPage,
   preloadRoutePage,
@@ -30,7 +30,7 @@ const RbacPage = lazyPage<{ area?: 'BUSINESS' | 'PLATFORM_CONFIG' }>(() => impor
 const AccountSecurityPage = lazyPage<object>(() => import('../../pages/account-security/AccountSecurityPage').then(module => ({ default: module.AccountSecurityPage })));
 
 function preloadPage(path: string) {
-  preloadRoutePage(router.routes, path);
+  preloadRoutePage(adminRoutes, path);
 }
 
 function ConsoleHomeRedirect() {
@@ -47,7 +47,7 @@ const e2eRoutes = import.meta.env.MODE === 'e2e'
   }]
   : [];
 
-export const router = createBrowserRouter([
+export const adminRoutes: RouteObject[] = [
   {
     path: '/',
     element: <App />,
@@ -141,4 +141,4 @@ export const router = createBrowserRouter([
       }
     ]
   }
-]);
+];

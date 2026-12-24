@@ -12,6 +12,7 @@ type AuthSessionStorageNames = {
 
 export type AuthSessionStorageConfig = {
   namespace: string;
+  storage?: 'local' | 'memory';
 };
 
 export type StoredAuthSession = AuthTokenSession & { version: string };
@@ -24,6 +25,8 @@ export type AuthRefreshLock = {
   expiresAt: number;
 };
 
+let memoryOnly = false;
+const memoryUpdates = new EventTarget();
 let memoryAuthRevision: string | null = null;
 let memoryAuthSession: StoredAuthSession | null = null;
 let memoryAuthSessionRawValue: string | null | undefined;
@@ -31,13 +34,15 @@ let storageNames = createStorageNames(DEFAULT_AUTH_SESSION_NAMESPACE);
 
 export function configureAuthSessionStorage(config: AuthSessionStorageConfig) {
   const nextNames = createStorageNames(config.namespace);
-  if (sameStorageNames(storageNames, nextNames)) {
+  const nextMemoryOnly = config.storage === 'memory';
+  if (sameStorageNames(storageNames, nextNames) && nextMemoryOnly === memoryOnly) {
     return;
   }
   memoryAuthSession = null;
   memoryAuthRevision = null;
   memoryAuthSessionRawValue = undefined;
   storageNames = nextNames;
+  memoryOnly = nextMemoryOnly;
 }
 
 export function getAuthSession(): StoredAuthSession | null {
@@ -149,6 +154,10 @@ export function subscribeAuthSession(listener: (session: StoredAuthSession | nul
   const onMessage = () => {
     if (storageNames === subscribedStorageNames) listener(getAuthSession());
   };
+  if (memoryOnly) {
+    memoryUpdates.addEventListener('change', onMessage);
+    return () => memoryUpdates.removeEventListener('change', onMessage);
+  }
   const onStorage = (event: StorageEvent) => {
     if (event.key === subscribedStorageNames.authSessionStorageKey || event.key === null) onMessage();
   };
@@ -214,6 +223,10 @@ function parseRefreshLock(rawValue: string | null): AuthRefreshLock | null {
 }
 
 function publishSessionChange() {
+  if (memoryOnly) {
+    memoryUpdates.dispatchEvent(new Event('change'));
+    return;
+  }
   if (typeof BroadcastChannel === 'undefined') {
     return;
   }
@@ -223,7 +236,7 @@ function publishSessionChange() {
 }
 
 function publishRefreshLockChange(lock: AuthRefreshLock | null) {
-  if (typeof BroadcastChannel === 'undefined') {
+  if (memoryOnly || typeof BroadcastChannel === 'undefined') {
     return;
   }
   const channel = new BroadcastChannel(storageNames.authRefreshLockChannel);
@@ -236,7 +249,7 @@ function createSessionVersion() {
 }
 
 function getLocalStorage() {
-  if (typeof window === 'undefined') {
+  if (memoryOnly || typeof window === 'undefined') {
     return null;
   }
   try {

@@ -101,6 +101,7 @@ export const platformConsoleOptimizeDepsInclude = [
   '@antv/x6-plugin-selection',
   '@antv/x6-plugin-snapline',
   '@ant-design/icons',
+  '@ant-design/cssinjs',
   'echarts/core',
   'echarts/charts',
   'echarts/components',
