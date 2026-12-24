@@ -258,6 +258,29 @@ describe('RbacPage', () => {
     vi.clearAllMocks();
   });
 
+  it('opens a connected role form and discards its values before reopening', async () => {
+    const user = userEvent.setup();
+    const errors = vi.spyOn(console, 'error');
+    try {
+      render(<RbacPage />);
+      await user.click(await screen.findByRole('tab', { name: '角色管理' }));
+      const create = await screen.findByRole('button', { name: '新建角色' });
+      await user.click(create);
+      const code = await screen.findByLabelText('角色编码');
+      const dialog = code.closest<HTMLElement>('[role="dialog"]')!;
+      await user.type(code, 'DRAFT');
+      await user.click(within(dialog).getByRole('button', { name: '关闭' }));
+      await user.click(await screen.findByRole('button', { name: '放弃修改' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await user.click(create);
+      expect(await screen.findByLabelText('角色编码')).toHaveValue('');
+      expect(iamApiMock.createRole).not.toHaveBeenCalled();
+      expect(errors.mock.calls.flat().join(' ')).not.toContain('is not connected to any Form element');
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it('shows organization first and keeps the access tabs backed by IAM APIs', async () => {
     render(<RbacPage />);
 

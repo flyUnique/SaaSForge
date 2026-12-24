@@ -92,6 +92,29 @@ export function createDirectory(tenantId: string, permissions: Fields[]) {
   const assignments = new Map(
     users.map((user, i) => [user.userId, new Set([i === 0 ? '101' : i === 1 ? '103' : '102'])])
   );
+  const adminRoleId = String(record(roles, (role) => role.roleCode === 'SUPER_ADMIN').roleId);
+  const isAdmin = (userId: string) => assignments.get(userId)?.has(adminRoleId);
+
+  function checkRoleUpdate(userId: string, selected: Set<string>) {
+    const user = record(users, (row) => row.userId === userId);
+    for (const roleId of selected) {
+      const role = record(roles, (row) => row.roleId === roleId);
+      if (role.userType !== user.userType)
+        throw new MockFailure('角色与用户类型不一致', 400, 'IAM_ROLE_USER_TYPE_MISMATCH');
+    }
+    if (
+      isAdmin(userId) &&
+      !selected.has(adminRoleId) &&
+      !users.some((other) => other.userId !== userId && other.status === 'ACTIVE' && isAdmin(other.userId))
+    ) {
+      throw new MockFailure('至少保留一位已启用的超级管理员', 409, 'IAM_LAST_SUPER_ADMIN_REQUIRED');
+    }
+  }
+
+  function replaceRoles(userId: string, selected: Set<string>) {
+    checkRoleUpdate(userId, selected);
+    assignments.set(userId, selected);
+  }
   const members: Fields[] = users.map((user, i) => ({
     ...active(),
     tenantId,
@@ -192,12 +215,28 @@ export function createDirectory(tenantId: string, permissions: Fields[]) {
     const org = orgById(id);
     if (method === 'PUT') return Object.assign(org, { leaderUserId: undefined }, body, { updatedAt: now() });
     if (method === 'DELETE') {
+      if (!org.parentId) throw new MockFailure('不能删除根组织', 400, 'IAM_ORG_ROOT_DELETE_FORBIDDEN');
       const target = orgById(params.get('targetOrgId'));
-      if (target.path.startsWith(org.path) || orgs.some((row) => row.parentId === id))
-        throw new MockFailure('请先处理下级组织');
+      if (target.status !== 'ACTIVE' || target.path.startsWith(org.path))
+        throw new MockFailure('请选择组织及其下级以外的迁移目标', 400, 'IAM_ORG_TARGET_INVALID');
+      for (const child of orgs) {
+        if (child.orgId === id || !child.path.startsWith(org.path)) continue;
+        if (child.parentId === id) child.parentId = target.orgId;
+        child.path = target.path + child.path.slice(org.path.length);
+        child.level += target.level - org.level;
+        child.updatedAt = now();
+      }
+      for (const position of positions)
+        if (position.orgId === id) Object.assign(position, { orgId: target.orgId, updatedAt: now() });
       for (const member of members.filter((item) => item.orgId === id)) {
-        removeMember(member.userId, id);
-        assign({ userId: member.userId, orgId: target.orgId, primaryMember: member.primaryMember });
+        const existing = members.find((row) => row.orgId === target.orgId && row.userId === member.userId);
+        members.splice(members.indexOf(member), 1);
+        assign({
+          userId: member.userId,
+          orgId: target.orgId,
+          positionId: existing ? existing.positionId : member.positionId,
+          primaryMember: !!member.primaryMember || !!existing?.primaryMember
+        });
       }
       orgs.splice(orgs.indexOf(org), 1);
       return null;
@@ -244,15 +283,24 @@ export function createDirectory(tenantId: string, permissions: Fields[]) {
     if (op === 'organizations') {
       const membership = record(members, (item) => item.userId === id && item.orgId === orgId);
       if (action === 'primary' && method === 'PUT') assign({ ...membership, primaryMember: true });
-      else if (method === 'DELETE') removeMember(id, orgId);
-      else return;
+      else if (method === 'DELETE') {
+        if (members.filter((row) => row.userId === id).length <= 1)
+          throw new MockFailure('至少保留一个部门', 400, 'IAM_ORG_MEMBER_LAST_REMOVAL_FORBIDDEN');
+        removeMember(id, orgId);
+      } else return;
       return null;
     }
     if (method === 'GET')
       return { employee: employee(user), roles: roles.filter((role) => assignments.get(id)?.has(String(role.roleId))) };
-    if (method === 'PUT') return Object.assign(user, body, { updatedAt: now() });
+    if (method === 'PUT')
+      return Object.assign(user, {
+        displayName: body.displayName,
+        mobile: body.mobile,
+        email: body.email,
+        updatedAt: now()
+      });
     if (method === 'DELETE') {
-      if (id === '1001') throw new MockFailure('不可删除当前登录员工');
+      if (isAdmin(id)) throw new MockFailure('不能删除超级管理员', 409, 'IAM_SUPER_ADMIN_DELETE_FORBIDDEN');
       assignments.delete(id);
       for (const member of members.filter((item) => item.userId === id)) removeMember(id, member.orgId);
       users.splice(users.indexOf(user), 1);
@@ -271,9 +319,11 @@ export function createDirectory(tenantId: string, permissions: Fields[]) {
     }
     const role = record(roles, (item) => item.roleId === roleId);
     if (!action && method === 'DELETE') {
-      if (role.roleCode === 'SUPER_ADMIN') throw new MockFailure('不能删除内置角色');
+      if ([...assignments.values()].some((ids) => ids.has(roleId)))
+        throw new MockFailure('角色仍有关联用户，无法删除', 409, 'IAM_ROLE_IN_USE');
       roles.splice(roles.indexOf(role), 1);
-      assignments.forEach((ids) => ids.delete(roleId));
+      roleScopes.delete(roleId);
+      access.delete(roleId);
       return null;
     }
     if (action === 'data-scopes') {
@@ -310,11 +360,14 @@ export function createDirectory(tenantId: string, permissions: Fields[]) {
     }
     if (!['users', 'assignable-users', 'employees'].includes(action)) return;
     if (method === 'POST') {
-      for (const id of body.userIds as string[]) assignments.get(id)?.add(roleId);
+      const ids = body.userIds as string[];
+      for (const id of ids) checkRoleUpdate(id, new Set([...(assignments.get(id) ?? []), roleId]));
+      for (const id of ids) assignments.get(id)?.add(roleId);
       return null;
     }
     if (method === 'DELETE') {
-      assignments.get(userId)?.delete(roleId);
+      const selected = new Set(assignments.get(userId));
+      if (selected.delete(roleId)) replaceRoles(userId, selected);
       return null;
     }
     const selected = users.filter(
@@ -340,7 +393,7 @@ export function createDirectory(tenantId: string, permissions: Fields[]) {
     if (resource === 'employees') return employees(request);
     if (resource === 'roles') return roleActions(request);
     if (resource === 'users' && action === 'roles' && method === 'POST') {
-      assignments.set(id, new Set(body.roleIds as string[]));
+      replaceRoles(id, new Set(body.roleIds as string[]));
       return null;
     }
     return organization(request);

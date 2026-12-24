@@ -76,3 +76,172 @@ test('平台角色核对、修改数据范围后重新读取生效范围', async
   await review.getByRole('button', { name: '关闭' }).last().click();
   await expect(review).toBeHidden();
 });
+
+test('有成员的角色删除受阻，移除成员后可以删除，取消确认保持列表不变', async ({ homePage: page }) => {
+  await openMenu(page, '/rbac');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '角色管理' }).click();
+  const row = main.locator('tr[data-row-key]:visible').filter({ hasText: 'AUDITOR' });
+  const remove = row.getByRole('button', { name: '删除 审计员' });
+  const dialog = page.getByRole('dialog');
+  await remove.click();
+  await dialog.getByRole('button', { name: '删除角色' }).click();
+  await expect(dialog).toContainText('角色仍有关联用户，无法删除');
+  await dialog.getByText('取消', { exact: true }).click();
+  await row.getByText('配置权限').click();
+  await main.getByRole('tab', { name: '用户', exact: true }).click();
+  await main.getByRole('button', { name: '移除 周宁' }).click();
+  await page
+    .locator('.ant-popover:visible')
+    .getByRole('button', { name: /确\s*定/ })
+    .click();
+  await expect(main.getByRole('button', { name: '移除 周宁' })).toBeHidden();
+  await main.getByRole('button', { name: '返回角色管理' }).click();
+  await remove.click();
+  await dialog.getByText('取消', { exact: true }).click();
+  await expect(row).toBeVisible();
+  await remove.click();
+  await dialog.getByRole('button', { name: '删除角色' }).click();
+  await expect(dialog).toBeHidden();
+  await main.getByRole('button', { name: '刷新角色列表' }).click();
+  await expect(row).toHaveCount(0);
+});
+
+test('最后一位超级管理员不可移除，按姓名增补后可移除新增成员', async ({ homePage: page }) => {
+  await openMenu(page, '/rbac');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '角色管理' }).click();
+  await main.locator('tr[data-row-key]:visible').filter({ hasText: 'SUPER_ADMIN' }).getByText('配置权限').click();
+  await main.getByRole('tab', { name: '用户', exact: true }).click();
+  const current = main.getByRole('button', { name: '移除 常飞' });
+  const confirm = page.locator('.ant-popover:visible').getByRole('button', { name: /确\s*定/ });
+  await current.click();
+  await confirm.click();
+  await expect(main).toContainText('移除角色用户失败');
+  await expect(current).toBeVisible();
+  await main.getByText('添加用户', { exact: true }).click();
+  const form = page.getByRole('dialog', { name: '添加角色用户' });
+  const search = form.getByLabel('搜索可添加用户');
+  await search.fill('王珊');
+  await search.press('Enter');
+  await expect(form.getByRole('checkbox')).toHaveCount(1);
+  await form.getByRole('checkbox').check();
+  await form.getByRole('button', { name: '确认授权' }).click();
+  await expect(form).toBeHidden();
+  const added = main.getByRole('button', { name: '移除 王珊' });
+  await expect(added).toBeVisible();
+  await added.click();
+  await confirm.click();
+  await expect(added).toBeHidden();
+  await expect(current).toBeVisible();
+});
+
+test('部门删除可迁移下级、岗位和员工，树选中迁移目标后按新部门筛选', async ({ homePage: page }) => {
+  await openMenu(page, '/rbac');
+  const main = page.locator('main');
+  const tree = main.locator('.ant-tree');
+  const action = async (name: string) => {
+    await main.getByRole('button', { name: '组织操作' }).click();
+    await page.locator('.ant-dropdown:visible').getByText(name, { exact: true }).click();
+  };
+  await tree.getByText('产品部', { exact: true }).click();
+  const rows = main.locator('tr[data-row-key]:visible');
+  await expect(rows).toHaveCount(7);
+  await action('新建下级组织');
+  const form = page.getByRole('dialog', { name: '新建组织' });
+  await form.getByLabel('组织名称').fill('原型验收组');
+  await form.getByText('确定', { exact: true }).click();
+  await expect(form).toBeHidden();
+  await expect(main).toContainText('原型验收组及下级员工');
+  await tree.getByText('产品部', { exact: true }).click();
+  await action('删除部门');
+  const dialog = page.getByRole('dialog', { name: '删除部门' });
+  await choose(page, dialog.getByRole('combobox'), '研发部');
+  await dialog.getByText('确定', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(tree.getByText('产品部', { exact: true })).toBeHidden();
+  const target = tree.getByRole('treeitem', { name: /研发部/ });
+  await target.locator('.ant-tree-switcher').click();
+  await expect(tree.getByText('原型验收组', { exact: true })).toBeVisible();
+  await tree.getByText('研发部', { exact: true }).click();
+  await expect(rows).toHaveCount(14);
+  const moved = rows.filter({ hasText: '周宁' });
+  await expect(moved).toContainText('研发部');
+  await moved.getByText('查看详情').click();
+  await main.getByRole('tab', { name: '部门', exact: true }).click();
+  await expect(rows).toContainText('研发部');
+  await expect(rows).toContainText('成员');
+});
+
+test('新建角色首次打开不触发未挂载表单警告，放弃填写后重新建档并核对重名错误', async ({ homePage: page }) => {
+  await openMenu(page, '/rbac');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '角色管理' }).click();
+  const create = main.getByRole('button', { name: '新建角色' });
+  const modal = page.getByRole('dialog', { name: '新建角色' });
+  const code = modal.locator('#roleCode');
+  await create.click();
+  await code.fill('MANAGER');
+  await modal.getByText('取消', { exact: true }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(modal).toBeHidden();
+  await create.click();
+  await expect(code).toHaveValue('');
+  await code.fill('MEMBER');
+  await modal.locator('#roleName').fill('验收主管');
+  await choose(page, modal.locator('#userType'), '内部用户');
+  await modal.getByText('确定', { exact: true }).click();
+  await expect(modal).toContainText('保存失败，输入已保留');
+  await expect(modal.locator('#roleName')).toHaveValue('验收主管');
+  await code.fill('MANAGER');
+  await modal.getByText('确定', { exact: true }).click();
+  await expect(modal).toBeHidden();
+  await expect(main.locator('tr[data-row-key]:visible').filter({ hasText: 'MANAGER' })).toContainText('验收主管');
+});
+
+test('员工资料保存后新增部门、指定主部门、移除原部门及删除后回查', async ({ homePage: page }) => {
+  await openMenu(page, '/rbac');
+  const main = page.locator('main');
+  const employee = main
+    .locator('tr[data-row-key]:visible')
+    .filter({ has: page.getByText('employee1', { exact: true }) });
+  await employee.getByText('查看详情').click();
+  await main.getByText('编辑员工', { exact: true }).click();
+  const edit = page.getByRole('dialog', { name: '编辑员工' });
+  await edit.getByLabel('姓名').fill('周宁验收');
+  await edit.getByLabel('邮箱').fill('preview@example.invalid');
+  await edit.getByText('确定', { exact: true }).click();
+  await expect(edit).toBeHidden();
+  await expect(main).toContainText('preview@example.invalid');
+  await main.getByRole('tab', { name: '部门', exact: true }).click();
+  await main.getByText('新增部门', { exact: true }).click();
+  const add = page.getByRole('dialog', { name: '新增部门' });
+  await choose(page, add.locator('#employee-add-department'), '研发部');
+  await choose(page, add.locator('#employee-add-position'), '成员');
+  await add.getByText('确定', { exact: true }).click();
+  await expect(add).toBeHidden();
+  const primary = main.getByRole('button', { name: '设为主部门 研发部' });
+  await primary.click();
+  await expect(primary).toBeDisabled();
+  const remove = main.getByRole('button', { name: '移除部门 产品部' });
+  await remove.click();
+  await page.locator('.ant-popover:visible').getByText('确定', { exact: true }).click();
+  await expect(remove).toBeHidden();
+  await expect(main.getByRole('button', { name: '移除部门 研发部' })).toBeDisabled();
+  await main.getByRole('button', { name: '返回组织架构' }).click();
+  await main.locator('.ant-tree').getByText('研发部', { exact: true }).click();
+  await expect(employee).toContainText('周宁验收');
+  await expect(employee).not.toContainText('产品部');
+  await employee.getByText('查看详情').click();
+  const drop = page.getByRole('dialog', { name: '删除员工' });
+  await main.getByText('删除员工', { exact: true }).click();
+  await drop.getByText('取消', { exact: true }).click();
+  await expect(drop).toBeHidden();
+  await main.getByText('删除员工', { exact: true }).click();
+  await drop.getByText('确定', { exact: true }).click();
+  await expect(drop).toBeHidden();
+  await expect(main.getByText('新建员工', { exact: true })).toBeVisible();
+  await main.getByText('刷新', { exact: true }).click();
+  await expect(main.locator('tr[data-row-key]:visible').first()).toBeVisible();
+  await expect(employee).toHaveCount(0);
+});

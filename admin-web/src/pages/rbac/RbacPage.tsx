@@ -137,7 +137,6 @@ function RbacContent({ area }: { area: IamPermissionArea }) {
   }
 
   function openRoleModal() {
-    form.resetFields();
     setRoleModalOpen(true);
   }
 
