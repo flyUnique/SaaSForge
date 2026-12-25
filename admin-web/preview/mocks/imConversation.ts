@@ -12,13 +12,15 @@ import { imPage, type createImChannels } from './imChannels';
 import { conversationEvents } from './imEvents';
 import { imOperations } from './imOperations';
 import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import { demoAdminUserId as actor } from './tenants';
 
-const actor = '1001';
 const now = () => new Date().toISOString();
 const fields = { fileCode: null, fileId: null, bizType: null, bizId: null, filename: null };
 const textPart = (text: string) => ({ ...fields, referenceId: null, kind: 'TEXT' as const, text });
 const note = (text: string) => ({ parts: [textPart(text)] });
+export type ConversationSample = 'review' | 'handoff' | 'archive' | 'team';
 type Options = {
+  sample?: ConversationSample;
   tenantId: string;
   id: string;
   channelId: string;
@@ -26,14 +28,14 @@ type Options = {
   directory: ReturnType<typeof createImChannels>;
 };
 
-export function imConversation({ tenantId, id, channelId, next, directory }: Options) {
+export function imConversation({ tenantId, id, channelId, next, directory, sample }: Options) {
   const events = conversationEvents();
   const scope = { tenantId, sourceAppId: '10' };
   const conversation: ImConversation = {
     id,
     ...scope,
     channelId,
-    externalKey: null,
+    externalKey: sample === 'handoff' ? null : 'native:' + crypto.randomUUID(),
     mode: 'BOT',
     handlerId: null,
     sequenceNo: '0',
@@ -59,27 +61,41 @@ export function imConversation({ tenantId, id, channelId, next, directory }: Opt
     history.push({ id: next(), ...scope, conversationId: id, action, actorId: actor, targetId, occurredAt: now() });
   }
   function bind(principalId: string, handler: boolean, active: boolean) {
-    if (principalId === conversation.handlerId && (!handler || !active))
-      throw new MockFailure('请先转交会话，再移除当前处理人');
     const previous = members.find((m) => m.principalId === principalId);
-    const displayName = String(record(directory.users(), (u) => u.id === principalId).displayName);
-    const member = {
-      ...scope,
-      conversationId: id,
-      principalId,
-      active,
-      handler,
-      displayName,
-      boundBy: actor,
-      unboundBy: active ? null : actor,
-      unboundAt: active ? null : now(),
-      boundAt: now()
-    };
-    if (previous) Object.assign(previous, member);
-    else members.push({ ...member, id: next(), readAt: null, readBy: null, readSequence: '0' });
-    audit(active ? 'MEMBER_BOUND' : 'MEMBER_REMOVED', principalId);
+    if (!active) {
+      if (!previous) throw new MockFailure('当前成员不存在', 400, 'IM_PARTICIPANT_NOT_FOUND');
+      Object.assign(previous, { active, handler, unboundBy: actor, unboundAt: now() });
+    } else {
+      const displayName = String(record(directory.users(), (u) => u.id === principalId).displayName);
+      const member = {
+        ...scope,
+        conversationId: id,
+        principalId,
+        active,
+        handler,
+        displayName,
+        boundBy: previous?.active ? previous.boundBy : actor,
+        unboundBy: null,
+        unboundAt: null,
+        boundAt: previous?.active ? previous.boundAt : now()
+      };
+      if (previous) Object.assign(previous, member);
+      else members.push({ ...member, id: next(), readAt: null, readBy: null, readSequence: '0' });
+    }
+    if (principalId !== actor || previous || handler) audit(active ? 'MEMBER_BOUND' : 'MEMBER_REMOVED', principalId);
   }
 
+  const membership = () => members.find((m) => m.principalId === actor && m.active);
+  const isMember = () => Boolean(membership());
+  const assigned = () =>
+    conversation.mode === 'HUMAN' && conversation.handlerId === actor && membership()?.handler === true;
+  function visibleMessage(m: ImMessage) {
+    return assigned() || (!m.draft && (m.visibility === 'PUBLIC' || m.senderId === actor || m.recipientId === actor));
+  }
+  const visibleDispatch = (dispatch: ImDispatch) => assigned() || dispatch.requestedBy === actor;
+  function requireHandler() {
+    if (!assigned()) throw new MockFailure('请先认领会话', 403, 'IM_ASSIGNED_HANDLER_REQUIRED');
+  }
   function message(role: ImMessage['role'], content: ImContent, extra: Partial<ImMessage> = {}) {
     const createdAt = now(),
       sequenceNo = String(messages.length + 1);
@@ -183,26 +199,41 @@ export function imConversation({ tenantId, id, channelId, next, directory }: Opt
   }
   function changeMode(mode: ImConversation['mode'], target?: string) {
     const handlerId = mode === 'HUMAN' ? (target ?? actor) : null;
-    if (handlerId) record(members, (m) => m.handler && m.active && m.principalId === handlerId);
+    if (target) {
+      if (
+        conversation.mode !== 'HUMAN' ||
+        !membership()?.handler ||
+        !members.some((m) => m.handler && m.active && m.principalId === target)
+      )
+        throw new MockFailure('只能转交给有效处理人', 409, 'IM_HANDLER_TRANSFER_DENIED');
+    } else {
+      const transitions = { BOT: 'WAIT_HUMAN', WAIT_HUMAN: 'HUMAN', HUMAN: 'BOT' };
+      if (transitions[conversation.mode] !== mode)
+        throw new MockFailure('会话状态已变化，请刷新后重试', 409, 'IM_INVALID_MODE_TRANSITION');
+      if (mode === 'HUMAN' && !membership()?.handler)
+        throw new MockFailure('当前成员未配置为处理人', 403, 'IM_HANDLER_REQUIRED');
+      if (mode === 'BOT') requireHandler();
+    }
     Object.assign(conversation, {
       mode,
       handlerId,
       updatedAt: now(),
       version: String(Number(conversation.version) + 1)
     });
-    audit(target ? 'HUMAN_TRANSFERRED' : 'MODE_' + mode, handlerId);
+    audit(target ? 'HUMAN_TRANSFERRED' : 'MODE_' + mode, target);
     events.emit('MODE', { state: mode, referenceId: handlerId });
     resume();
     return conversation;
   }
   function send(body: Fields, human: boolean) {
+    if (human) requireHandler();
+    else directory.requireNative(channelId);
     const key = String(body.messageKey);
     const saved = accepted.get(key);
     if (saved) return { ...saved, replayed: true };
     const content = body.content as ImContent;
     if (!content?.parts.length) throw new MockFailure('消息不能为空');
     if (human) {
-      if (conversation.handlerId !== actor) throw new MockFailure('请先认领会话', 403);
       const dispatch = record(dispatches, (d) => d.id === body.recipientDispatchId);
       const reply = message('HUMAN', content, { recipientId: dispatch.requestedBy, replyToId: dispatch.messageId });
       const delivery = deliver(reply, dispatch, 'ACCEPTED');
@@ -253,7 +284,7 @@ export function imConversation({ tenantId, id, channelId, next, directory }: Opt
 
   function readState() {
     const member = record(members, (m) => m.principalId === actor);
-    const visible = messages.filter((m) => !m.draft || conversation.handlerId === actor);
+    const visible = messages.filter(visibleMessage);
     return {
       conversationId: id,
       readSequence: member.readSequence,
@@ -264,7 +295,7 @@ export function imConversation({ tenantId, id, channelId, next, directory }: Opt
     };
   }
   function windowOfMessages(params: URLSearchParams, lookup?: string) {
-    const list = messages.filter((m) => !m.draft || conversation.handlerId === actor);
+    const list = messages.filter(visibleMessage);
     if (lookup) return [record(list, (m) => m.id === lookup)];
     const limit = Number(params.get('limit') || 20);
     const before = Number(params.get('before'));
@@ -283,6 +314,7 @@ export function imConversation({ tenantId, id, channelId, next, directory }: Opt
     };
   }
   function approve(target: string, action: string, body: Fields) {
+    requireHandler();
     const card = record(cards, (c) => c.actionId === target);
     if (action === 'preview') return card.approval.preview();
     if (action !== 'decision') return;
@@ -300,6 +332,7 @@ export function imConversation({ tenantId, id, channelId, next, directory }: Opt
     return result;
   }
   function retry(target: string) {
+    requireHandler();
     const entry = record(deliveries, (d) => d.id === target);
     if (!['RETRYABLE', 'UNKNOWN'].includes(entry.state) || entry.attempts >= 5)
       throw new MockFailure('当前投递不可重试', 409);
@@ -317,7 +350,7 @@ export function imConversation({ tenantId, id, channelId, next, directory }: Opt
     const { path, body, params, method } = request;
     const [, , resource, target, action, operation, reference] = path.split('/');
     if (resource === 'messages') {
-      const m = record(messages, (m) => m.id === target);
+      const m = record(messages, (m) => m.id === target && visibleMessage(m));
       if (action === 'feedback') return operations.feedback(m, request);
       if (action === 'diagnostics') return operations.diagnostics(m);
       return m;
@@ -333,7 +366,10 @@ export function imConversation({ tenantId, id, channelId, next, directory }: Opt
       if (operation === 'runs' || operation === 'human-replies') return run(body, operation === 'human-replies');
       return;
     }
-    if (action === 'history') return imPage(history, params);
+    if (action === 'history') {
+      requireHandler();
+      return imPage(history, params);
+    }
     if (action === 'read-state') return readState();
     if (action === 'read') {
       const member = record(members, (m) => m.principalId === actor);
@@ -359,8 +395,8 @@ export function imConversation({ tenantId, id, channelId, next, directory }: Opt
         : changeMode('HUMAN', String(body.handlerId));
     }
     if (action === 'dispatches') {
-      if (!operation) return imPage(dispatches, params);
-      const dispatch = record(dispatches, (d) => d.id === operation);
+      if (!operation) return imPage(dispatches.filter(visibleDispatch), params);
+      const dispatch = record(dispatches, (d) => d.id === operation && visibleDispatch(d));
       if (reference === 'cancel') {
         if (!['ACTIVE', 'QUEUED', 'CLAIMED'].includes(dispatch.state)) throw new MockFailure('该调度已经结束', 409);
         dispatch.cancelRequested = true;
@@ -373,7 +409,7 @@ export function imConversation({ tenantId, id, channelId, next, directory }: Opt
       }
     }
     if (action === 'messages' && reference === 'publish') {
-      if (conversation.handlerId !== actor) throw new MockFailure('请先认领会话', 403);
+      requireHandler();
       const m = record(messages, (m) => m.id === operation && m.draft);
       m.draft = false;
       Object.assign(
@@ -386,9 +422,19 @@ export function imConversation({ tenantId, id, channelId, next, directory }: Opt
     }
     if (action === 'messages' && method === 'GET') return windowOfMessages(params);
     if (action === 'messages' || action === 'human-replies') return send(body, action === 'human-replies');
-    if (action === 'deliveries' || action === 'delivery-diagnostics') return imPage(deliveries, params);
+    if (action === 'delivery-diagnostics') {
+      requireHandler();
+      return imPage(deliveries, params);
+    }
+    if (action === 'deliveries') {
+      const visible = new Set(dispatches.filter(visibleDispatch).map((d) => d.id));
+      return imPage(
+        deliveries.filter((d) => visible.has(d.dispatchId)),
+        params
+      );
+    }
     if (action === 'operations') {
-      if (conversation.handlerId !== actor) throw new MockFailure('请先认领会话', 403);
+      requireHandler();
       return operations.overview(id, history);
     }
     if (action === 'actions') {
@@ -414,11 +460,33 @@ export function imConversation({ tenantId, id, channelId, next, directory }: Opt
     if (action === 'events') return events.facts(params);
   }
 
-  audit('CREATED');
-  bind(actor, true, true);
-  if (id === '61' || id === '62') {
+  audit('CREATED', id);
+  bind(actor, sample === 'review' || sample === 'handoff' || sample === 'team', true);
+  if (sample === 'archive') {
+    respond(
+      admit(message('USER', note('请确认第 ' + id + ' 号资料的归档进度。')), true),
+      note('资料已复核，归档清单已更新。')
+    );
+    members[0].readSequence = conversation.sequenceNo;
+  }
+  if (sample === 'team') {
+    for (const user of directory.users().slice(1, 22)) bind(user.id, user.id === '1002', true);
+    for (const [i, member] of members.entries()) {
+      const question = '请复核第 ' + (i + 1) + ' 页资料的提交人和日期。';
+      const response = '第 ' + (i + 1) + ' 页已核对，提交人和提交日期齐全。';
+      const input = message('USER', note(question), {
+        visibility: 'PUBLIC',
+        recipientId: null,
+        senderId: member.principalId
+      });
+      respond(admit(input, true), note(response));
+    }
+    changeMode('WAIT_HUMAN');
+    changeMode('HUMAN');
+  }
+  if (sample === 'review' || sample === 'handoff') {
     bind('1002', true, true);
-    if (id === '61') {
+    if (sample === 'review') {
       for (const [question, answer] of [
         ['请帮我核对本周的资料。', '好的，先确认资料清单。'],
         ['要检查哪些内容？', '请核对标题、来源、版本和更新时间。'],
@@ -478,6 +546,8 @@ export function imConversation({ tenantId, id, channelId, next, directory }: Opt
     messages,
     deliveries,
     cards,
+    isMember,
+    requireHandler,
     handle,
     close() {
       timers.forEach((t) => window.clearTimeout(t));

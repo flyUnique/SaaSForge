@@ -5,6 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" href="/brand/saasforge-mark.svg" />
     <title>SaaSForge 交互原型</title>
+    <style>
+      /* A mock response can finish before the spinner's first paint. In that
+         case there is no transitionend to retire the icon and its "loading"
+         label. Give the normal Ant exit motion an animation end as well. */
+      @keyframes preview-loading-exit {
+        to { visibility: hidden; }
+      }
+      .ant-btn-loading-icon-motion-leave-active {
+        animation: preview-loading-exit 0.3s;
+      }
+    </style>
   </head>
   <body>
     <div id="root"><div style="padding:32px;color:#666">正在加载原型…</div></div>

@@ -339,3 +339,36 @@ test('RabbitMQ 未配置只读管理地址时可投递，新增消费订阅不�
   await expect(editor.getByLabel('Queue', { exact: true })).toHaveValue('worker.queue');
   await expect(row('仓储订阅')).toHaveCount(0);
 });
+
+test('窄屏从激活历史返回列表，刷新和新增连接恢复可用名称，可继续打开和取消表单', async ({ consolePage: page }) => {
+  const { main, row, drawer, editor, open, close, operate, save } = await workspace(page);
+  await page.setViewportSize({ width: 450, height: 905 });
+  await main.getByRole('button', { name: '切换为表格视图' }).click();
+  await open('应用事件集群');
+  await drawer.getByText('以此新增修订').click();
+  const address = editor.getByLabel('连接地址');
+  await expect(address).toHaveValue('events.example.invalid:9092');
+  await address.fill('events.example.invalid:65536');
+  await save();
+  await expect(editor).toContainText('保存失败');
+  await expect(address).toHaveValue('events.example.invalid:65536');
+  await address.fill('events.example.invalid:9093');
+  await save();
+  await expect(editor).toBeHidden();
+  await open('应用事件集群');
+  await expect(drawer).toContainText('events.example.invalid:9093');
+  await operate('激活');
+  await expect(drawer.getByRole('row', { name: '修订 2 当前激活' })).toBeVisible();
+  await drawer.getByRole('tab', { name: '动作历史' }).click();
+  await expect(drawer).toContainText('SAVE_REVISION');
+  await close();
+  const refresh = main.getByRole('button', { name: '刷新', exact: true });
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect(row('应用事件集群')).toContainText('启用');
+  await main.getByRole('button', { name: '新增连接', exact: true }).click();
+  await expect(editor.getByLabel('连接地址')).toHaveValue('');
+  await editor.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(main.getByRole('button', { name: '新增连接', exact: true })).toBeEnabled();
+});

@@ -33,6 +33,10 @@ test('消息集群筛选与作用域隔离，新增修订、测试连接、激�
   await expect(drawer).toContainText('ACTIVATE');
   await drawer.getByText('返回列表').click();
   await expect(drawer).toBeHidden();
+  const refresh = main.getByRole('button', { name: '刷新', exact: true });
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await expect(row).toContainText('修订后的事件集群');
 });
 
 test('发送目标取消默认、重新设为默认，消费订阅排空、观察、停用和归档', async ({ consolePage: page }) => {

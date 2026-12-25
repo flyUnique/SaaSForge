@@ -4,11 +4,11 @@ import { httpEndpoint, httpsOrigin } from './httpTarget';
 import type { Directory } from './directory';
 import { providerCatalog } from './imProviders';
 import { advance, MockFailure, record, rowsAfterId, type DemoRequest, type Fields } from './runtime';
+import { demoAdminUserId as actor } from './tenants';
 
 export function imPage<T extends Fields>(items: T[], params: URLSearchParams, field = 'id') {
   return rowsAfterId(items, field, params.get('after')).slice(0, Number(params.get('limit') || 20));
 }
-const actor = '1001';
 const now = () => new Date().toISOString();
 const availability = {
   enabled: true,
@@ -182,6 +182,19 @@ export function createImChannels(
     outboundCredentialId: '513'
   });
   link(http.id, 'demo-member', actor);
+  function nativeChannels() {
+    const routes = agents.routes();
+    return channels.flatMap((c) => {
+      const route = routes.find((r) => r.definitionId === c.definitionId && r.alias === c.alias);
+      return c.type === 'NATIVE' && c.status === 'ACTIVE' && route
+        ? [{ id: c.id, name: route.definitionName, definitionId: c.definitionId, alias: c.alias }]
+        : [];
+    });
+  }
+  function requireNative(channelId: string) {
+    if (!nativeChannels().some((c) => c.id === channelId))
+      throw new MockFailure('当前渠道无法接收原生消息，请使用已启用的原生渠道', 400, 'IM_NATIVE_ORIGIN_REQUIRED');
+  }
   function handle(request: DemoRequest) {
     const { method, path, params, body } = request;
     const [, , resource, id, action, operation] = path.split('/');
@@ -228,18 +241,7 @@ export function createImChannels(
       return Object.assign(provider, { ...body, credentialIds, version: channel.version });
     }
     if (resource !== 'channels') return;
-    if (id === 'native') {
-      const routes = agents.routes();
-      return imPage(
-        channels.flatMap((c) => {
-          const route = routes.find((r) => r.definitionId === c.definitionId && r.alias === c.alias);
-          return c.type === 'NATIVE' && c.status === 'ACTIVE' && route
-            ? [{ id: c.id, name: route.definitionName, definitionId: c.definitionId, alias: c.alias }]
-            : [];
-        }),
-        params
-      );
-    }
+    if (id === 'native') return imPage(nativeChannels(), params);
     if (!id) return method === 'GET' ? imPage(channels, params) : create(body);
     const channel = record(channels, (c) => c.id === id);
     if (action === 'bindings') {
@@ -265,5 +267,5 @@ export function createImChannels(
       return channel;
     }
   }
-  return { handle, users, channels };
+  return { handle, users, channels, requireNative };
 }

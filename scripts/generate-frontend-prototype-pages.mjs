@@ -40,7 +40,7 @@ const suites = [
   [/^platform\/agents$/, 'agents', 'agentResources', 'agentRuns'],
   [/^platform\/agents\/:definitionId\/studio$/, 'studio'],
   [/^platform\/ai\/(?:models|invocations|use-cases)$/, 'ai'],
-  [/^platform\/im(?:\/operations)?$/, 'im'],
+  [/^platform\/im(?:\/operations)?$/, 'im', 'imAccess'],
   [/^platform\/im\/(?:bindings|channels)$/, 'imChannels']
 ];
 

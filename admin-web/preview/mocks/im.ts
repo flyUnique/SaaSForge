@@ -1,7 +1,8 @@
 import { imPage, type createImChannels } from './imChannels';
 import type { createFilesDemo } from './files';
-import { imConversation } from './imConversation';
-import { record, type DemoRequest } from './runtime';
+import { imConversation, type ConversationSample } from './imConversation';
+import { demoTenants } from './tenants';
+import { MockFailure, record, type DemoRequest } from './runtime';
 
 export function createIm(
   tenantId: string,
@@ -11,14 +12,19 @@ export function createIm(
   let sequence = 600;
   const next = () => String(++sequence);
   const rooms: ReturnType<typeof imConversation>[] = [];
-  function create(id: string, channelId: string) {
+  function create(id: string, channelId: string, sample?: ConversationSample) {
     record(directory.channels, (c) => c.id === channelId && c.status === 'ACTIVE');
-    const room = imConversation({ tenantId, id, channelId, next, directory });
+    const room = imConversation({ tenantId, id, channelId, next, directory, sample });
     rooms.push(room);
     return room.conversation;
   }
-  create('61', '41');
-  create('62', '42');
+  create('61', '41', 'review');
+  create('62', '42', 'handoff');
+  // Exercise real 20-item cursors without changing the first tenant's short list.
+  if (demoTenants.some((t) => t.tenantId === tenantId && t.tenantCode === 'dev')) {
+    for (let n = 63; n < 82; n++) create(String(n), '41', 'archive');
+    create('82', '41', 'team');
+  }
   const drafts = new Set<string>();
   function handle(request: DemoRequest) {
     if (!request.path.startsWith('/im/')) return;
@@ -30,13 +36,16 @@ export function createIm(
       if (drafts.delete(id)) files.discard('IM_ATTACHMENT_DRAFT', id, body.fileCode);
       return { draftId: id, fileCode: body.fileCode, state: 'DELETED', cleanupComplete: true };
     }
-    if (resource === 'conversations' && !id)
-      return method === 'GET'
-        ? imPage(
-            rooms.map((r) => r.conversation),
-            params
-          )
-        : create(next(), String(body.channelId));
+    if (resource === 'conversations' && !id) {
+      if (method === 'GET')
+        return imPage(
+          rooms.filter((r) => r.isMember()).map((r) => r.conversation),
+          params
+        );
+      const channelId = String(body.channelId);
+      directory.requireNative(channelId);
+      return create(next(), channelId);
+    }
     if (!['conversations', 'messages', 'deliveries', 'actions'].includes(resource)) return;
     const room = record(rooms, (r) =>
       resource === 'conversations'
@@ -47,7 +56,11 @@ export function createIm(
             ? r.messages.some((m) => m.id === id)
             : r.deliveries.some((d) => d.id === id)
     );
+    if (!room.isMember()) throw new MockFailure('你已不在该会话中', 403, 'IM_MEMBERSHIP_REQUIRED');
     if (resource === 'conversations' && ['attachment-drafts', 'reply-attachment-drafts'].includes(action)) {
+      if (action === 'reply-attachment-drafts') room.requireHandler();
+      else if (!directory.channels.some((c) => c.id === room.conversation.channelId && c.type === 'NATIVE'))
+        throw new MockFailure('只有原生渠道支持上传消息附件', 400, 'IM_NATIVE_ORIGIN_REQUIRED');
       const draftId = next();
       drafts.add(draftId);
       return {
@@ -58,7 +71,7 @@ export function createIm(
         bizRole: 'IM_ATTACHMENT',
         visibility: 'INTERNAL',
         sensitivityLevel: 'INTERNAL',
-        expiresAt: new Date(Date.now() + 3600000).toISOString()
+        expiresAt: new Date(Date.now() + 86400000).toISOString()
       };
     }
     return room.handle(request);

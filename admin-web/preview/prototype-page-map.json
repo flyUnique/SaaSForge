@@ -525,7 +525,8 @@
       "pageSource": "packages/platform-console/src/pages/im-console/ImConsolePage.tsx",
       "rendering": "production-component",
       "tests": [
-        "im.spec.ts"
+        "im.spec.ts",
+        "imAccess.spec.ts"
       ]
     },
     {
@@ -545,7 +546,8 @@
       "pageSource": "packages/platform-console/src/pages/im-console/ImOperationsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "im.spec.ts"
+        "im.spec.ts",
+        "imAccess.spec.ts"
       ]
     },
     {
