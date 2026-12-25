@@ -1,4 +1,5 @@
-import { Alert, Button, Flex, Form, Input, List, Popconfirm, Select, Space, Spin, Tag, Typography } from 'antd';
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
+import { Alert, Button, Flex, Form, Input, List, Select, Space, Spin, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
@@ -166,12 +167,12 @@ function StorageRevision({ revision, current, canBind, canSelect, disabled, erro
           onClick={() => { if (credentialId) void onBind(credentialId, () => setCredentialId(undefined)); }}>绑定凭据</Button></Flex>
       </Flex>}
       <Space wrap>
-        {selectable && <Popconfirm title="将该修订设为当前存储目标？" okText="确认选择" onConfirm={onSelect}>
+        {selectable && <ActionPopconfirm title="将该修订设为当前存储目标？" okText="确认选择" onConfirm={onSelect}>
           <Button disabled={disabled}>选择当前修订</Button>
-        </Popconfirm>}
-        {unbindable && <Popconfirm title="解除该修订的凭据绑定？" okText="确认解除" onConfirm={onUnbind}>
+        </ActionPopconfirm>}
+        {unbindable && <ActionPopconfirm title="解除该修订的凭据绑定？" okText="确认解除" onConfirm={onUnbind}>
           <Button disabled={disabled}>解除凭据绑定</Button>
-        </Popconfirm>}
+        </ActionPopconfirm>}
       </Space>
     </> : undefined} />;
 }

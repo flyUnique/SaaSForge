@@ -1,3 +1,4 @@
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { useInitializationConfiguration } from '../../features/tenant-initialization/useInitializationConfiguration';
 import {
   countRoleDataScopeGrants,
@@ -34,7 +35,7 @@ import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
 
 import { IamInitializationVersionsAction } from '../../features/metadata-change/IamInitializationVersionsAction';
-import { Alert, Button, Card, Checkbox, Collapse, Descriptions, Form, Input, Modal, Popconfirm, Select, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Checkbox, Collapse, Descriptions, Form, Input, Modal, Select, Space, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { Key } from 'react';
 import { useMemo, useState } from 'react';
@@ -219,7 +220,7 @@ export function TenantAppInitializationPage() {
           <PermissionGate permissions={['iam:tenant-initialization:write']}>
             {(allowed) => (
               <Space size={4}>
-                <Popconfirm
+                <ActionPopconfirm
                   title="确认切换当前版本？"
                   description={`后续初始化将使用版本 ${version.versionNo} 的配置快照。`}
                   okText="确认切换"
@@ -234,7 +235,7 @@ export function TenantAppInitializationPage() {
                   >
                     设为当前
                   </Button>
-                </Popconfirm>
+                </ActionPopconfirm>
               </Space>
             )}
           </PermissionGate>

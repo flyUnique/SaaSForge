@@ -1,3 +1,4 @@
+import { ActionPopconfirm } from '../../../shared/design/ActionPopconfirm';
 import {
   Alert,
   Button,
@@ -5,7 +6,6 @@ import {
   Descriptions,
   Empty,
   Modal,
-  Popconfirm,
   Space,
   Tag,
   Typography
@@ -161,7 +161,7 @@ export function GoldenRunDetailDrawer({
             {run &&
               canExecute &&
               (isGoldenRunActive(run) ? (
-                <Popconfirm
+                <ActionPopconfirm
                   title="取消此运行？"
                   description="已完成远端效果不会重放或撤销。"
                   okText="确认取消"
@@ -179,7 +179,7 @@ export function GoldenRunDetailDrawer({
                   <Button danger disabled={mutation.pending}>
                     取消运行
                   </Button>
-                </Popconfirm>
+                </ActionPopconfirm>
               ) : (
                 <Button
                   type="primary"

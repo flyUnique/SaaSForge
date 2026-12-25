@@ -1,4 +1,5 @@
-import { Alert, Button, Card, Modal, Popconfirm, Radio, Space, Tag, Typography } from 'antd';
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
+import { Alert, Button, Card, Modal, Radio, Space, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import type { CacheScene, CacheSaveResult } from '../../entities/cache/types';
 import type { MetadataScope } from '../../entities/metadata-change/types';
@@ -119,7 +120,7 @@ function CachePolicyWorkspace({ appId, platform }: { appId?: string; platform: b
       { title: '操作', key: 'actions', render: (_, scene: CacheScene) => <Space size={4} wrap>
         <Button type="link" onClick={() => setSelected(scene)}>{canWrite ? '配置' : '查看'}</Button>
         <Button type="link" onClick={() => setHistory(scene.code)}>版本历史</Button>
-        {canWrite && metadataScope === 'APP' && record(scene.code) && <Popconfirm title="生成删除草稿？发布后将继承全局策略或场景默认。" onConfirm={() => remove(scene.code)}><Button type="link" danger disabled={removeLock.pending || !consistent(scene.code)}>删除覆盖</Button></Popconfirm>}
+        {canWrite && metadataScope === 'APP' && record(scene.code) && <ActionPopconfirm title="生成删除草稿？发布后将继承全局策略或场景默认。" onConfirm={() => remove(scene.code)}><Button type="link" danger disabled={removeLock.pending || !consistent(scene.code)}>删除覆盖</Button></ActionPopconfirm>}
       </Space> }
     ]} />
     <Card title="策略配置缓存（CACHE_POLICY）">

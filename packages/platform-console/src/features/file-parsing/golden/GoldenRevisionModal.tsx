@@ -1,3 +1,4 @@
+import { ActionPopconfirm } from '../../../shared/design/ActionPopconfirm';
 import { useOverlayFocusRestore } from '../../../shared/hooks/useOverlayFocusRestore';
 import {
   Alert,
@@ -5,7 +6,6 @@ import {
   Collapse,
   Descriptions,
   Modal,
-  Popconfirm,
   Space,
   Tag,
   Typography
@@ -173,7 +173,7 @@ export function GoldenRevisionModal({
             </Button>
           )}
           {canManage && (
-            <Popconfirm
+            <ActionPopconfirm
               disabled={!state || state.isRetired || state.caseArchived || state.isCurrent}
               title="确认退役此版本？"
               description="历史内容会保留，退役后不能用于新运行。"
@@ -202,7 +202,7 @@ export function GoldenRevisionModal({
               >
                 退役版本
               </Button>
-            </Popconfirm>
+            </ActionPopconfirm>
           )}
         </Space>
       </Space>

@@ -1,4 +1,5 @@
-import { Alert, Button, Input, Popconfirm, Select, Space } from 'antd';
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
+import { Alert, Button, Input, Select, Space } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as api from '../../shared/api/identitySyncApi';
@@ -75,7 +76,7 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
         dataSource={(identities?.items ?? []).map(identity => ({ ...identity, id: identity.identityId }))}
         columns={[{ title: '来源 UUID', dataIndex: 'externalUuid' }, { title: '本地用户', key: 'user', render: (_, identity) => identity.displayName ?? identity.username ?? '尚未绑定' },
           { title: '来源状态', key: 'status', render: (_, identity) => identity.status === 'ACTIVE' ? '在职' : '已离职' }, { title: '维护方式', key: 'maintenance', render: (_, identity) => identity.maintenanceMode === 'DIRECTORY_MANAGED' ? '目录管理用户' : '仅登录身份关联' },
-          { title: '操作', key: 'actions', render: (_, identity) => identity.bindingStatus === 'UNBOUND' ? canBind && identity.status === 'ACTIVE' && <Button disabled={lock.pending} onClick={() => setBinding(identity)}>绑定用户</Button> : canUnbind && <Popconfirm title="解绑后，该来源的登录会话将失效，是否继续？" onConfirm={() => unbind(identity.identityId)}><Button disabled={lock.pending} danger>解绑</Button></Popconfirm> }]}
+          { title: '操作', key: 'actions', render: (_, identity) => identity.bindingStatus === 'UNBOUND' ? canBind && identity.status === 'ACTIVE' && <Button disabled={lock.pending} onClick={() => setBinding(identity)}>绑定用户</Button> : canUnbind && <ActionPopconfirm title="解绑后，该来源的登录会话将失效，是否继续？" onConfirm={() => unbind(identity.identityId)}><Button disabled={lock.pending} danger>解绑</Button></ActionPopconfirm> }]}
         pagination={{ ...identityQuery, total: identities?.total ?? 0, onChange: (pageNo, pageSize) => setIdentityQuery({ pageNo, pageSize }) }} />
     </>}
     {binding && <IdentityBindingDialog key={binding.identityId} identity={binding} onClose={() => setBinding(undefined)} onBound={() => { setBinding(undefined); void loadIdentities(); }} />}

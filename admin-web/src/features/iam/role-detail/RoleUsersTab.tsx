@@ -1,9 +1,9 @@
 import { renderIamStatus } from '../IamPresentation';
-import { ResponsiveTable } from '@saasforge/platform-console';
+import { ActionPopconfirm, ResponsiveTable } from '@saasforge/platform-console';
 import { useEditorInteraction, useSubmissionLock } from '@saasforge/platform-console';
 import { usePageFeedback } from '@saasforge/platform-console';
 
-import { Alert, Button, Card, Checkbox, Empty, Input, Modal, Pagination, Popconfirm, Space } from 'antd';
+import { Alert, Button, Card, Checkbox, Empty, Input, Modal, Pagination, Space } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -43,6 +43,7 @@ export function RoleUsersTab(props: RoleUsersTabProps) { return <RoleUsersConten
 
 function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
   const removeUserLock = useSubmissionLock();
+  const refreshButton = useRef<HTMLButtonElement>(null);
   const { message, feedbackError } = usePageFeedback();
   const [assignedPage, setAssignedPage] = useState<PageResult<IamRoleUser>>(emptyRoleUserPage);
   const [assignedKeyword, setAssignedKeyword] = useState('');
@@ -238,11 +239,12 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
       title: '操作',
       key: 'actions',
       render: (_, user) => (
-        <Popconfirm
+        <ActionPopconfirm
           title={`确认从该角色移除 ${userLabel(user)}？`}
           disabled={!canGrantRole}
           okButtonProps={{ disabled: !canGrantRole }}
-          onConfirm={() => void removeUser(user)}
+          returnFocusTo={() => refreshButton.current}
+          onConfirm={() => removeUser(user)}
         >
           <Button
             danger
@@ -253,7 +255,7 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
           >
             移除
           </Button>
-        </Popconfirm>
+        </ActionPopconfirm>
       )
     }
   ];
@@ -269,7 +271,7 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
               placeholder="搜索用户名或姓名"
               onSearch={searchAssignedUsers}
             />
-            <Button onClick={() => void loadAssignedUsers()}>刷新</Button>
+            <Button ref={refreshButton} onClick={() => void loadAssignedUsers()}>刷新</Button>
             <Button type="primary" disabled={!canGrantRole} onClick={openAddModal}>添加用户</Button>
           </Space>
         )}

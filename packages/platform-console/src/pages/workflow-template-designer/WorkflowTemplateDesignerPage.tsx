@@ -1,3 +1,4 @@
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { useWorkflowTemplateAuthoring } from '../../features/workflow-designer/useWorkflowTemplateAuthoring';
@@ -7,7 +8,7 @@ import {
   type RemoteResource
 } from '../../features/workflow-designer/useWorkflowDesignerResources';
 import { WorkflowFieldDraftContext } from '../../features/workflow-designer/WorkflowFieldDraftContext';
-import { Alert, Button, Popconfirm, Select, Space, Spin, Typography } from 'antd';
+import { Alert, Button, Select, Space, Spin, Typography } from 'antd';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -567,7 +568,7 @@ function ValidationPanel({
             <Space wrap>
               {canAddEnd ? <Button size="small" type="primary" onClick={onAddEnd}>添加结束节点</Button> : null}
               {onDiscardIncomplete ? (
-                <Popconfirm
+                <ActionPopconfirm
                   title="放弃所有未完成的字段输入？"
                   description="这些字段将恢复为上一个有效值。"
                   okText="放弃输入"
@@ -575,7 +576,7 @@ function ValidationPanel({
                   onConfirm={onDiscardIncomplete}
                 >
                   <Button size="small">放弃未完成的输入</Button>
-                </Popconfirm>
+                </ActionPopconfirm>
               ) : null}
             </Space>
           ) : undefined}

@@ -1,6 +1,7 @@
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
-import { Alert, Button, Card, Collapse, Descriptions, Empty, Input, InputNumber, Pagination, Popconfirm, Radio, Select, Space, Spin, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Collapse, Descriptions, Empty, Input, InputNumber, Pagination, Radio, Select, Space, Spin, Tag, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MetadataIdentity } from '../../entities/metadata-change/types';
@@ -160,13 +161,13 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
         <label>变更说明<Input.TextArea aria-label="变更说明" value={reason} maxLength={500} disabled={busy} rows={2} onChange={event => setReason(event.target.value)} placeholder="记录本次调整的目的" /></label>
         <Space wrap>
           {permissions.write && <Button type="primary" disabled={busy || (!dirty && Boolean(policy))} loading={busy} onClick={() => void mutate('save')}>保存草稿</Button>}
-          {permissions.write&&candidate&&<Popconfirm title="服务器将当前完整受众冻结为新草稿，未来新增主体不会自动纳入。" onConfirm={()=>fullAudience()}><Button disabled={busy}>保存当前全量受众草稿</Button></Popconfirm>}
-          {permissions.activate && <Popconfirm title="激活已保存规则，影响后续新请求？" onConfirm={() => mutate('activate')} disabled={!canActivate}>
+          {permissions.write&&candidate&&<ActionPopconfirm title="服务器将当前完整受众冻结为新草稿，未来新增主体不会自动纳入。" onConfirm={()=>fullAudience()}><Button disabled={busy}>保存当前全量受众草稿</Button></ActionPopconfirm>}
+          {permissions.activate && <ActionPopconfirm title="激活已保存规则，影响后续新请求？" onConfirm={() => mutate('activate')} disabled={!canActivate}>
             <Button disabled={!canActivate}>激活已保存规则</Button>
-          </Popconfirm>}
-          {permissions.pause && <Popconfirm title="暂停候选，新请求使用稳定版本；无稳定基线的请求将不可执行。" onConfirm={() => mutate('pause')} disabled={busy || !policy?.activeRevision || policy.paused}>
+          </ActionPopconfirm>}
+          {permissions.pause && <ActionPopconfirm title="暂停候选，新请求使用稳定版本；无稳定基线的请求将不可执行。" onConfirm={() => mutate('pause')} disabled={busy || !policy?.activeRevision || policy.paused}>
             <Button disabled={busy || !policy?.activeRevision || policy.paused}>暂停灰度</Button>
-          </Popconfirm>}
+          </ActionPopconfirm>}
           <Button disabled={busy || !policy} onClick={() => void loadHistory()}>策略修订</Button>
         </Space>
         {historyOpen && <Card size="small" title="策略修订历史">
@@ -175,8 +176,8 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
             rowKey="revision" size="small" pagination={false} scroll={{ x: 'max-content' }} dataSource={history} columns={[
             { title: '修订', dataIndex: 'revision' }, { title: '稳定版本', key: 'live', render: (_, row) => row.policy?.stableVersion?.version ?? '无稳定基线' },
             { title: '说明', dataIndex: 'reason' }, { title: '时间', dataIndex: 'changedAt', render: formatDateTime },
-            { title: '操作', key: 'actions', render: (_, row) => permissions.rollback && row.policy && row.revision !== policy?.currentRevision ? <Popconfirm title={`用修订 ${row.revision} 创建并激活新的策略？`} onConfirm={() => mutate('rollback', row.revision)}>
-              <Button type="link" disabled={busy || dirty}>回滚至此规则</Button></Popconfirm> : null }
+            { title: '操作', key: 'actions', render: (_, row) => permissions.rollback && row.policy && row.revision !== policy?.currentRevision ? <ActionPopconfirm title={`用修订 ${row.revision} 创建并激活新的策略？`} onConfirm={() => mutate('rollback', row.revision)}>
+              <Button type="link" disabled={busy || dirty}>回滚至此规则</Button></ActionPopconfirm> : null }
           ]} />
           <Pagination size="small" current={historyPage} total={historyTotal} pageSize={10} showSizeChanger={false} onChange={page => void loadHistory(page)} disabled={busy} />
         </Card>}

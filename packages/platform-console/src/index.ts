@@ -125,6 +125,7 @@ export type {
   BiWidgetResult
 } from './entities/bi/dashboardTypes';
 
+export { ActionPopconfirm } from './shared/design/ActionPopconfirm';
 export { DesignProvider } from './shared/design/DesignProvider';
 export { platformTheme } from './shared/design/theme';
 export { useFeedback, useConfirmAction } from './shared/design/useFeedback';

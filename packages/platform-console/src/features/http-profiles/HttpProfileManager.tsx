@@ -1,10 +1,11 @@
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { FilterPanel } from '../../shared/design/FilterPanel';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { HttpCallbackDialog } from './HttpCallbackDialog';
 import { CredentialSelect } from '../credentials/CredentialSelect';
 import { CredentialConnectionSelect } from '../credentials/CredentialConnectionSelect';
 import type { CredentialKind } from '../../entities/credential/types';
-import { Alert, App, Button, Card, Col, ConfigProvider, Form, Input, InputNumber, Modal, Popconfirm, Row, Select, Space, Switch, Typography } from 'antd';
+import { Alert, App, Button, Card, Col, ConfigProvider, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HttpAuthType, HttpEndpointProfile, HttpMethod, HttpProfilePayload } from '../../entities/http-profile/types';
@@ -118,9 +119,9 @@ function ProfilePanel({ canRead, canWrite, canUseMaterial, canPrivate }: ReturnT
     { title: '操作', key: 'actions', fixed: 'right', render: (_, profile) => canWrite ? <Space>
       <Button type="link" disabled={!profile.enabled || !canUseMaterial} onClick={() => setInvoking(profile)}>异步调用</Button>
       <Button type="link" disabled={profile.allowPrivateNetwork && !canPrivate} onClick={() => edit(profile)}>编辑</Button>
-      <Popconfirm title={`确认${profile.enabled ? '停用' : '启用'}该 HTTP 端点？`} okText="确认" cancelText="取消" onConfirm={() => changeStatus(profile)}>
+      <ActionPopconfirm title={`确认${profile.enabled ? '停用' : '启用'}该 HTTP 端点？`} okText="确认" cancelText="取消" onConfirm={() => changeStatus(profile)}>
         <Button type="link" danger={profile.enabled} loading={statusAction === profile.id} disabled={statusLock.pending || (!profile.enabled && profile.allowPrivateNetwork && !canPrivate)}>{profile.enabled ? '停用' : '启用'}</Button>
-      </Popconfirm>
+      </ActionPopconfirm>
     </Space> : null }
   ];
   if (!canRead) {

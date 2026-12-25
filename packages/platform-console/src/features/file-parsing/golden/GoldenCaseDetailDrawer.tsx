@@ -1,4 +1,5 @@
-import { Button, Descriptions, Empty, Popconfirm, Space, Tag } from 'antd';
+import { ActionPopconfirm } from '../../../shared/design/ActionPopconfirm';
+import { Button, Descriptions, Empty, Space, Tag } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ColumnsType } from 'antd/es/table';
 import type {
@@ -206,7 +207,7 @@ export function GoldenCaseDetailDrawer({
                   >
                     追加版本
                   </Button>
-                  <Popconfirm
+                  <ActionPopconfirm
                     title="确认归档此样本？"
                     description="归档后不能继续创建版本或执行，历史数据会保留。"
                     okText="确认归档"
@@ -232,7 +233,7 @@ export function GoldenCaseDetailDrawer({
                     >
                       归档样本
                     </Button>
-                  </Popconfirm>
+                  </ActionPopconfirm>
                 </Space>
               )}
             </>

@@ -78,11 +78,6 @@ export function useMessageChannelAccounts(active: boolean) {
       }
       closeChannelAccountModal();
       await loadChannelAccounts();
-    } catch {
-      message.error(
-        editingChannelAccount ? '通道账号更新失败' : '通道账号新增失败'
-      );
-      throw new Error('channel-account-save-failed');
     } finally {
       setSavingChannelAccount(false);
     }

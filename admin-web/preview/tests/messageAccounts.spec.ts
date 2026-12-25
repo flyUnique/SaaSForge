@@ -36,7 +36,8 @@ test('邮件通道拒绝同供应商编码，修正后按优先级排序，可�
   await editor.getByLabel('发送方名称').fill('数据协作组');
   await editor.getByLabel('发送方地址').fill('team@example.invalid');
   await save();
-  await expect(editor.getByRole('alert').filter({ hasText: '保存失败' })).toBeVisible();
+  await expect(editor.getByText('当前通道的供应商编码已存在，请更换编码。')).toBeVisible();
+  await expect(editor.getByLabel('供应商编码')).toBeFocused();
   await expect(editor.getByLabel('发送方名称')).toHaveValue('数据协作组');
   await editor.getByLabel('供应商编码').fill('SMTP-backup');
   await save();
@@ -104,7 +105,8 @@ test('HTTP 回调支持同供应商多个目标，拒绝带查询参数的路径
   await expect(editor).toContainText('请选择 HTTP Profile');
   const profile = editor.getByRole('combobox', { name: /HTTP Profile/ });
   await profile.press('ArrowDown');
-  const options = page.locator('.ant-select-dropdown:visible');
+  const options = page.locator('.ant-select-dropdown:visible').filter({ hasText: 'Billing API' });
+  await expect(options).toBeVisible();
   await expect(options).not.toContainText('Notification API');
   await options.getByText('Billing API', { exact: true }).click();
   await editor.getByLabel('回调路径').fill('/sync');

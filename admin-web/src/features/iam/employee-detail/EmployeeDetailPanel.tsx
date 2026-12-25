@@ -1,5 +1,5 @@
 import { renderIamStatus, userTypeName } from '../IamPresentation';
-import { ConsoleTabs, ResponsiveTable } from '@saasforge/platform-console';
+import { ActionPopconfirm, ConsoleTabs, ResponsiveTable } from '@saasforge/platform-console';
 import { useEditorInteraction } from '@saasforge/platform-console';
 import { useSubmissionLock } from '@saasforge/platform-console';
 import { useRequestEpoch } from '@saasforge/platform-console';
@@ -16,7 +16,6 @@ import {
   Form,
   Input,
   Modal,
-  Popconfirm,
   Select,
   Space,
   Spin,
@@ -93,6 +92,8 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
     primaryMember: false
   });
   const requestVersion = useRef(0);
+  const addRoleButton = useRef<HTMLButtonElement>(null);
+  const addDepartmentButton = useRef<HTMLButtonElement>(null);
   const canUpdateOrg = usePermission(['iam:org:update']);
   const canDeleteOrg = usePermission(['iam:org:delete']);
   const canGrantRole = usePermission(['iam:user:grant-role']);
@@ -146,12 +147,13 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
         const onlyRole = (detail?.roles.length ?? 0) <= 1;
         return (
           <PermissionGate permissions={['iam:user:grant-role']}>
-            <Popconfirm
+            <ActionPopconfirm
               title="确认移除该角色？"
               okText="确定"
               cancelText="取消"
               disabled={!canGrantRole || onlyRole}
-              onConfirm={() => void removeRole(role)}
+              returnFocusTo={() => addRoleButton.current}
+              onConfirm={() => removeRole(role)}
             >
               <Button
                 aria-label={`移除角色 ${role.roleName}`}
@@ -162,7 +164,7 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
               >
                 移除角色
               </Button>
-            </Popconfirm>
+            </ActionPopconfirm>
           </PermissionGate>
         );
       }
@@ -198,12 +200,13 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
               >
                 设为主部门
               </Button>
-              <Popconfirm
+              <ActionPopconfirm
                 title="确认移除该部门？"
                 okText="确定"
                 cancelText="取消"
                 disabled={!canUpdateOrg || onlyDepartment}
-                onConfirm={() => void removeDepartment(membership)}
+                returnFocusTo={() => addDepartmentButton.current}
+                onConfirm={() => removeDepartment(membership)}
               >
                 <Button
                   aria-label={`移除部门 ${membership.orgName}`}
@@ -214,7 +217,7 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
                 >
                   移除部门
                 </Button>
-              </Popconfirm>
+              </ActionPopconfirm>
             </Space>
           </PermissionGate>
         );
@@ -498,7 +501,7 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
                     title="角色列表"
                     extra={(
                       <PermissionGate permissions={['iam:user:grant-role']}>
-                        <Button disabled={!canGrantRole} type="primary" onClick={() => void openAddRoleDialog()}>
+                        <Button ref={addRoleButton} disabled={!canGrantRole} type="primary" onClick={() => void openAddRoleDialog()}>
                           新增角色
                         </Button>
                       </PermissionGate>
@@ -524,7 +527,7 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
                     title="部门列表"
                     extra={(
                       <PermissionGate permissions={['iam:org:update']}>
-                        <Button disabled={!canUpdateOrg} type="primary" onClick={() => void openAddDepartmentDialog()}>
+                        <Button ref={addDepartmentButton} disabled={!canUpdateOrg} type="primary" onClick={() => void openAddDepartmentDialog()}>
                           新增部门
                         </Button>
                       </PermissionGate>

@@ -1,4 +1,5 @@
-import { Alert, Button, Popconfirm, Space, Tag, Typography } from 'antd';
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
+import { Alert, Button, Space, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo } from 'react';
 import type {
@@ -126,10 +127,10 @@ export function MessagingHistory({ kind, scope, resource, refresh, busy, probing
         <Space wrap>
           {canWrite && <Button onClick={event => onEdit(row, event.currentTarget)} disabled={busy}>以此新增修订</Button>}
           {canActivate && (!active || row.id !== resource.activeRevisionId) && (
-            <Popconfirm title={`激活修订 ${row.revisionNo}？`} okText="激活" cancelText="取消"
+            <ActionPopconfirm title={`激活修订 ${row.revisionNo}？`} okText="激活" cancelText="取消"
               onConfirm={() => onActivate(row.id)}>
               <Button disabled={busy}>激活</Button>
-            </Popconfirm>
+            </ActionPopconfirm>
           )}
           {kind === 'connections' && canTest && (
             <Button disabled={busy || probing} onClick={() => onTest(row)}>测试连接</Button>

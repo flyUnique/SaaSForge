@@ -196,11 +196,14 @@ test('停用回调账号可取消，重新启用后旧代次仍保留原配置�
   const confirm = page.locator('.ant-popover:visible');
   await confirm.getByText('取消', { exact: true }).click();
   await expect(account).toContainText('已启用');
+  await expect(account.getByRole('button', { name: '停用', exact: true })).toBeFocused();
   await account.getByText('停用', { exact: true }).click();
   await confirm.getByText('确定停用', { exact: true }).click();
   await expect(account).toContainText('已停用');
+  await expect(main.getByRole('region', { name: '消息通道账号' })).toBeFocused();
   await account.getByText('启用', { exact: true }).click();
   await expect(account).toContainText('已启用');
+  await expect(main.getByRole('region', { name: '消息通道账号' })).toBeFocused();
   await main.getByText('发送消息记录', { exact: true }).click();
   await main.locator('tr[data-row-key]:visible').filter({ hasText: '结果未知' }).getByText('详情').click();
   const dialog = page.getByRole('dialog');

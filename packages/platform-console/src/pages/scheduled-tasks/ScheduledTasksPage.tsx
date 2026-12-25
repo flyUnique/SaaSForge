@@ -1,3 +1,4 @@
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { useConsoleTab } from '../../shared/hooks/useConsoleTab';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
@@ -26,7 +27,6 @@ import { Alert,
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Select,
   Space,
   Typography} from 'antd';
@@ -622,7 +622,7 @@ export function ScheduledTasksPage() {
             </Button>
           </PermissionGate>
           <PermissionGate permissions={['scheduled-task:schedule:write']}>
-            <Popconfirm
+            <ActionPopconfirm
               title={`确认${schedule.status === 'ENABLED' ? '停用' : '启用'}该运行计划？`}
               okText={`确认${schedule.status === 'ENABLED' ? '停用' : '启用'}`}
               cancelText="取消"
@@ -640,10 +640,10 @@ export function ScheduledTasksPage() {
               >
                 {schedule.status === 'ENABLED' ? '停用' : '启用'}
               </Button>
-            </Popconfirm>
+            </ActionPopconfirm>
           </PermissionGate>
           <PermissionGate permissions={['scheduled-task:schedule:trigger']}>
-            <Popconfirm
+            <ActionPopconfirm
               title="确认立即触发该运行计划？"
               okText="确认触发"
               cancelText="取消"
@@ -657,7 +657,7 @@ export function ScheduledTasksPage() {
               >
                 触发
               </Button>
-            </Popconfirm>
+            </ActionPopconfirm>
           </PermissionGate>
         </Space>
       )
@@ -735,7 +735,7 @@ export function ScheduledTasksPage() {
                 setDefinitionScope(definition.metadataScope);
                 setEditingDefinitionScope(definition);
               })}>修改作用域</Button>
-            <Popconfirm
+            <ActionPopconfirm
               title={`确认${definition.enabled ? '停用' : '启用'}该任务模板？`}
               okText={`确认${definition.enabled ? '停用' : '启用'}`}
               cancelText="取消"
@@ -754,7 +754,7 @@ export function ScheduledTasksPage() {
               >
                 {definition.enabled ? '停用' : '启用'}
               </Button>
-            </Popconfirm>
+            </ActionPopconfirm>
           </Space>
         </PermissionGate>
       )

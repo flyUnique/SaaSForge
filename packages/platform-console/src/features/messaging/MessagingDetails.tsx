@@ -1,4 +1,5 @@
-import { Alert, Button, Descriptions, Modal, Popconfirm, Space, Typography } from 'antd';
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
+import { Alert, Button, Descriptions, Modal, Space, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import type { MessagingKind, MessagingReferences, MessagingResource, MessagingRevision, MessagingScope } from '../../entities/messaging/types';
 import { getMessagingResource, getMessagingDraining, getMessagingReferences, probeMessaging } from '../../shared/api/messagingApi';
@@ -114,7 +115,7 @@ export function MessagingDetails({
   }
   const blocked = busy || loading || Boolean(error);
   const confirm = (label: string, action: 'disable' | 'archive' | 'default' | 'drain') => (
-    <Popconfirm
+    <ActionPopconfirm
       title={`确认${label}“${resource.name}”？`}
       description={action === 'default' ? '仅影响新消息。已受理消息继续使用原目标。' :
         action === 'drain' ? '继续消费存量，确认后还需显式停用。积压未知不会自动关闭。' :
@@ -122,7 +123,7 @@ export function MessagingDetails({
       okText="确认" cancelText="取消" onConfirm={() => apply(action)}
     >
       <Button disabled={blocked} danger={action === 'disable' || action === 'archive'}>{label}</Button>
-    </Popconfirm>
+    </ActionPopconfirm>
   );
   return <DetailDrawer open title={resource.name} aria-label={`${resource.name}详情`} width={800}
     onClose={onClose} returnFocusTo={returnFocusTo}

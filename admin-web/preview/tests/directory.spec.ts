@@ -90,12 +90,19 @@ test('有成员的角色删除受阻，移除成员后可以删除，取消确�
   await dialog.getByText('取消', { exact: true }).click();
   await row.getByText('配置权限').click();
   await main.getByRole('tab', { name: '用户', exact: true }).click();
-  await main.getByRole('button', { name: '移除 周宁' }).click();
+  const dismiss = main.getByRole('button', { name: '移除 周宁' });
+  await dismiss.press('Enter');
+  const cancel = page.locator('.ant-popconfirm:visible').getByRole('button', { name: '取消' });
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dismiss).toBeFocused();
+  await dismiss.click();
   await page
     .locator('.ant-popover:visible')
     .getByRole('button', { name: /确\s*定/ })
     .click();
-  await expect(main.getByRole('button', { name: '移除 周宁' })).toBeHidden();
+  await expect(dismiss).toBeHidden();
+  await expect(main.getByRole('button', { name: '刷新', exact: true })).toBeFocused();
   await main.getByRole('button', { name: '返回角色管理' }).click();
   await remove.click();
   await dialog.getByText('取消', { exact: true }).click();
@@ -227,6 +234,7 @@ test('员工资料保存后新增部门、指定主部门、移除原部门及�
   await remove.click();
   await page.locator('.ant-popover:visible').getByText('确定', { exact: true }).click();
   await expect(remove).toBeHidden();
+  await expect(main.getByRole('button', { name: '新增部门' })).toBeFocused();
   await expect(main.getByRole('button', { name: '移除部门 研发部' })).toBeDisabled();
   await main.getByRole('button', { name: '返回组织架构' }).click();
   await main.locator('.ant-tree').getByText('研发部', { exact: true }).click();

@@ -125,9 +125,16 @@ test('创建样本、编辑并取消归档，确认归档后保持历史且不�
   await dialog.getByText('保存样本').click();
   await expect(detail).toContainText('已核对');
   const pop = page.locator('.ant-popover:visible');
-  await detail.getByText('归档样本').click();
+  const archive = detail.getByRole('button', { name: '归档样本' });
+  await archive.press('Enter');
+  await expect(pop.getByRole('button', { name: '取消' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(pop).toBeHidden();
+  await expect(archive).toBeFocused();
+  await archive.click();
   await pop.getByText('取消', { exact: true }).click();
   await expect(detail).toContainText('可使用');
+  await expect(archive).toBeFocused();
   await detail.getByText('归档样本').click();
   await pop.getByText('确认归档', { exact: true }).click();
   await expect(detail).toContainText('已归档');

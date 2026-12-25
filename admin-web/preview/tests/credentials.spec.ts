@@ -146,6 +146,7 @@ test('HTTP 连接绑定、取消解绑、解除后修订连接保留新地址且
   await drawer.getByText('解除凭据绑定').click();
   await pop.getByText('取消', { exact: true }).click();
   await expect(drawer).toContainText('已绑定');
+  await expect(drawer.getByRole('button', { name: '解除凭据绑定' })).toBeFocused();
   await drawer.getByText('解除凭据绑定').click();
   await pop.getByText('解除绑定', { exact: true }).click();
   await expect(drawer).toContainText('待绑定');

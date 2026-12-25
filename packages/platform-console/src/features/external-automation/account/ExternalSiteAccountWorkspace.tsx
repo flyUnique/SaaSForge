@@ -1,3 +1,4 @@
+import { ActionPopconfirm } from '../../../shared/design/ActionPopconfirm';
 import { formatDateTime } from '../../../shared/utils/dateTime';
 import { FilterPanel } from '../../../shared/design/FilterPanel';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
@@ -13,7 +14,7 @@ import {
   SafetyCertificateOutlined,
   StopOutlined
 } from '@ant-design/icons';
-import { Alert, Button, Form, Input, Popconfirm, Space, Typography} from 'antd';
+import { Alert, Button, Form, Input, Space, Typography} from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -360,7 +361,7 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
             </Button>
           </PermissionGate>
           <PermissionGate permissions={['external-automation:account:verify']}>
-            <Popconfirm
+            <ActionPopconfirm
               title="确认验证该外部账号？"
               description="会发起外部函数验证账号，不执行采集动作。"
               okText="确认验证"
@@ -375,11 +376,11 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
               >
                 验证
               </Button>
-            </Popconfirm>
+            </ActionPopconfirm>
           </PermissionGate>
           {account.status === 'REVOKED' ? (
             <PermissionGate permissions={['external-automation:account:activate']}>
-              <Popconfirm
+              <ActionPopconfirm
                 title="确认激活该外部账号？"
                 okText="确认激活"
                 cancelText="取消"
@@ -393,11 +394,11 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
                 >
                   激活
                 </Button>
-              </Popconfirm>
+              </ActionPopconfirm>
             </PermissionGate>
           ) : (
             <PermissionGate permissions={['external-automation:account:disable']}>
-              <Popconfirm
+              <ActionPopconfirm
                 title="确认停用该外部账号？"
                 okText="确认停用"
                 cancelText="取消"
@@ -412,11 +413,11 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
                 >
                   停用
                 </Button>
-              </Popconfirm>
+              </ActionPopconfirm>
             </PermissionGate>
           )}
           <PermissionGate permissions={['external-automation:account:delete']}>
-            <Popconfirm
+            <ActionPopconfirm
               title="确认删除该外部账号？"
               description="删除后会移除保存的账号凭据，无法手动激活恢复。"
               okText="确认删除"
@@ -432,7 +433,7 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
               >
                 删除
               </Button>
-            </Popconfirm>
+            </ActionPopconfirm>
           </PermissionGate>
         </Space>
       )

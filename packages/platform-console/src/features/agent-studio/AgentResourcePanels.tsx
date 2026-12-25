@@ -1,4 +1,5 @@
-import { Alert, Button, Checkbox, Empty, Input, Popconfirm, Tag } from 'antd';
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
+import { Alert, Button, Checkbox, Empty, Input, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import type {
   AgentStudioCapabilityBinding, AgentStudioResourceCatalog, AgentStudioSkillBinding, AgentStudioSkillResource
@@ -127,10 +128,10 @@ export function AgentSkillsPanel({ definitionId, resources, bindings, onChange, 
       const info = <span><strong>{item.skillName}</strong><small>{item.skillCode} · v{item.releaseNo} · {item.metadataScope}</small></span>;
       if (current && current.skillReleaseId !== item.releaseId) return <div key={item.releaseId} className="agent-studio-resource-item">
         <Tag>可选</Tag>{info}
-        <Popconfirm okText="确认切换" cancelText="保持原版本" title={`将 ${item.skillCode} 从 v${current.skillRef.releaseNo} 改为 v${item.releaseNo}？`} disabled={disabled}
+        <ActionPopconfirm okText="确认切换" cancelText="保持原版本" title={`将 ${item.skillCode} 从 v${current.skillRef.releaseNo} 改为 v${item.releaseNo}？`} disabled={disabled}
           onConfirm={() => onChange(bindings.map(entry => entry === current ? bindingFor(item) : entry))}>
           <Button size="small" disabled={disabled}>改用 v{item.releaseNo}</Button>
-        </Popconfirm>
+        </ActionPopconfirm>
       </div>;
       return <label key={item.releaseId} className="agent-studio-resource-item">
         <Checkbox disabled={disabled} checked={Boolean(current)}

@@ -34,7 +34,6 @@ import {
   Descriptions,
   Form,
   Input,
-  Popconfirm,
   Row,
   Select,
   Space,
@@ -42,6 +41,8 @@ import {
   Typography
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
+import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
 import { useConsoleTab } from '../../shared/hooks/useConsoleTab';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -253,6 +254,10 @@ export function MessagesPage({
     handleDisableChannelAccount,
     handleEnableChannelAccount
   } = useMessageChannelAccounts(activeTab === 'channel-accounts');
+  // Successful state changes can remove the initiating action or its entire filtered row.
+  useOverlayFocusRestore(Boolean(publishingId));
+  useOverlayFocusRestore(Boolean(enablingRuleId));
+  useOverlayFocusRestore(Boolean(togglingChannelAccountId));
   const {
     feedbackError: emailSettingsFeedback,
     emailSettingsForm,
@@ -457,7 +462,7 @@ export function MessagesPage({
               版本操作
             </Button>
           ) : null}
-          {canManage && <Popconfirm
+          {canManage && <ActionPopconfirm
             title="确认删除该模板？"
             okText="确定删除"
             cancelText="取消"
@@ -473,7 +478,7 @@ export function MessagesPage({
             >
               删除
             </Button>
-          </Popconfirm>}
+          </ActionPopconfirm>}
         </Space>
       )
     }
@@ -545,7 +550,7 @@ export function MessagesPage({
               启用
             </Button>
           ) : (
-            <Popconfirm
+            <ActionPopconfirm
               title="确认停用该规则？"
               okText="确定停用"
               cancelText="取消"
@@ -554,7 +559,7 @@ export function MessagesPage({
               <Button type="link" size="small" danger loading={disablingRuleId === rule.id}>
                 停用
               </Button>
-            </Popconfirm>
+            </ActionPopconfirm>
           )}
         </Space>
       )
@@ -630,7 +635,7 @@ export function MessagesPage({
               启用
             </Button>
           ) : (
-            <Popconfirm
+            <ActionPopconfirm
               title="确认停用该通道账号？"
               okText="确定停用"
               cancelText="取消"
@@ -644,7 +649,7 @@ export function MessagesPage({
               >
                 停用
               </Button>
-            </Popconfirm>
+            </ActionPopconfirm>
           )}
         </Space>
       )

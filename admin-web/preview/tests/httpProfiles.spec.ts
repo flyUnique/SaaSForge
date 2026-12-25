@@ -74,8 +74,14 @@ test('HTTP 端点可选择本地凭据，编辑回显，按名称筛选并切换
   await button(dialog, '保存').click();
   await expect(rows).toContainText('接收事件 API');
   await button(rows, '停用').click();
-  await button(page.locator('.ant-popconfirm'), '确认').click();
+  const pop = page.locator('.ant-popconfirm:visible');
+  await expect(button(pop, '取消')).toBeFocused();
+  await button(pop, '取消').click();
+  await expect(button(rows, '停用')).toBeFocused();
+  await button(rows, '停用').press('Enter');
+  await button(pop, '确认').click();
   await expect(button(rows, '异步调用')).toBeDisabled();
+  await expect(button(rows, '启用')).toBeFocused();
   await button(rows, '启用').click();
   await button(page.locator('.ant-popconfirm'), '确认').click();
   await expect(button(rows, '异步调用')).toBeEnabled();

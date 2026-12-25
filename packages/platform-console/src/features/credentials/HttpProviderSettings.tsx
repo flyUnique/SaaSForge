@@ -1,5 +1,6 @@
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Descriptions, Flex, Form, Input, List, Modal, Popconfirm, Select, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Descriptions, Flex, Form, Input, List, Modal, Select, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useId, useState } from 'react';
 import type { CredentialRecordScope } from '../../entities/credential/types';
 import { credentialPermissions } from '../../iam/consoleMenuCatalog';
@@ -204,11 +205,11 @@ function ProviderCard({ provider, onEdit, onBind, onUpdate }: {
       ]} />
       {provider.canChange && <Flex justify="end" gap={8} wrap>
         {onEdit && <Button disabled={removal.pending} onClick={onEdit}>修订连接</Button>}
-        {provider.bindingId ? <Popconfirm title="解除服务商凭据绑定？"
+        {provider.bindingId ? <ActionPopconfirm title="解除服务商凭据绑定？"
           description="解除后，使用此连接的请求可能无法通过认证。" okText="解除绑定" okButtonProps={{ danger: true }}
           onConfirm={removeBinding}>
           <Button danger loading={removal.pending}>解除凭据绑定</Button>
-        </Popconfirm> : <Button onClick={onBind}>绑定凭据</Button>}
+        </ActionPopconfirm> : <Button onClick={onBind}>绑定凭据</Button>}
       </Flex>}
       {failed && <Alert type="error" showIcon message="解除凭据绑定失败，请重试。" />}
     </Flex>

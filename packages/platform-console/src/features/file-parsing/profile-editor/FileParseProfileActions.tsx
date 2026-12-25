@@ -1,4 +1,5 @@
-import { Button, Dropdown, Popconfirm, Space, Tooltip } from 'antd';
+import { ActionPopconfirm } from '../../../shared/design/ActionPopconfirm';
+import { Button, Dropdown, Space, Tooltip } from 'antd';
 import type { ReactNode } from 'react';
 import type { MenuProps } from 'antd';
 import { CheckCircleOutlined, DownOutlined, EditOutlined } from '@ant-design/icons';
@@ -19,9 +20,9 @@ export function FileParseProfileActions({ busy, dirty, invalid, hasDraft, canWri
     {canCreateDraft && <Button icon={<EditOutlined />} disabled={busy} loading={action === 'create-draft'} onClick={() => void onCreateDraft()}>创建草稿</Button>}
     {hasDraft && canWrite && <Tooltip title={dirty ? '请先保存当前修改，再校验已保存草稿' : undefined}><Button aria-label="校验草稿" icon={<CheckCircleOutlined />} disabled={busy || dirty} loading={action === 'validate-draft'} onClick={() => void onValidate()}>校验草稿</Button></Tooltip>}
     {saveAction}
-    {hasDraft && canPublish && <Popconfirm disabled={busy || dirty || invalid} title="确认发布草稿？" description="发布后会成为该 profile 的当前版本，运行时读取新版本。" okText="发布" cancelText="取消" onConfirm={onPublish}>
+    {hasDraft && canPublish && <ActionPopconfirm disabled={busy || dirty || invalid} title="确认发布草稿？" description="发布后会成为该 profile 的当前版本，运行时读取新版本。" okText="发布" cancelText="取消" onConfirm={onPublish}>
       <Button disabled={busy || dirty || invalid} loading={action === 'publish-draft'}>发布</Button>
-    </Popconfirm>}
+    </ActionPopconfirm>}
     <Dropdown trigger={['click']} menu={{ items, onClick: ({ key }) => {
       if (key === 'refresh') onRefresh();
       if (key === 'history') onHistory();

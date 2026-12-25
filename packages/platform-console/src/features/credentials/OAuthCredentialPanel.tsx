@@ -1,10 +1,11 @@
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { CredentialSelect } from './CredentialSelect';
-import { Alert, Button, Col, Collapse, ConfigProvider, Descriptions, Divider, Form, Input, InputNumber, Popconfirm, Row, Select, Space, Switch, Tag, Typography } from 'antd';
+import { Alert, Button, Col, Collapse, ConfigProvider, Descriptions, Divider, Form, Input, InputNumber, Row, Select, Space, Switch, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Credential, CredentialConnection, OAuthConfiguration, OAuthRegistration } from '../../entities/credential/types';
 import { bindOAuthTls, createCredentialConnection, credentialAuthorizationStatus, getOAuthRegistration, listCredentialConnections, revokeCredentialConnection, saveOAuthRegistration, startCredentialAuthorization } from '../../shared/api/credentialApi';
@@ -196,12 +197,12 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
      { title: '状态', dataIndex: 'status', render: (status: CredentialConnection['status']) => <Tag color={status === 'READY' ? 'success' : 'default'}>{connectionStatuses[status]}</Tag> },
      { title: '操作', key: 'actions', render: (_, c: CredentialConnection) => <Space wrap>
        {canAuthorize && c.status !== 'REVOKED' && <Button disabled={pending} onClick={() => void authorize(c)}>开始授权</Button>}
-       {canAuthorize && c.status !== 'REVOKED' && <Popconfirm title="本地立即撤销，并尝试提供方撤销？"
+       {canAuthorize && c.status !== 'REVOKED' && <ActionPopconfirm title="本地立即撤销，并尝试提供方撤销？"
          onConfirm={() => action(async () => {
            const result = await revokeCredentialConnection(c, true);
            setAttempt(undefined);
            setError(`已本地撤销；远端状态：${result.remoteStatus}`);
-         })}><Button danger disabled={pending}>撤销</Button></Popconfirm>}
+         })}><Button danger disabled={pending}>撤销</Button></ActionPopconfirm>}
      </Space> }
    ]} />
    {canWrite && registration?.configuration.grantType === 'AUTHORIZATION_CODE' && <Collapse size="small"

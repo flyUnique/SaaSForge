@@ -49,10 +49,13 @@ test('新增模板留空编码按名称生成，预览和发布后可取消删�
   await expect(preview).toBeHidden();
   await template.getByText('发布', { exact: true }).click();
   await expect(template).toContainText('已发布');
+  await expect(template.getByRole('button', { name: '新建下一版' })).toBeFocused();
   await remove(template, false);
+  await expect(template.getByRole('button', { name: '删除', exact: true })).toBeFocused();
   await expect(template).toContainText('已发布');
   await remove(template);
   await expect(template).toContainText('已归档');
+  await expect(main.getByRole('region', { name: '消息模板' })).toBeFocused();
   await status('已归档');
   await expect(template.getByRole('button', { name: '删除' })).toBeDisabled();
   await expect(template.getByText('新建下一版')).toHaveCount(0);
@@ -104,7 +107,11 @@ test('手填第 7 版后按生效状态查询，版本历史按业务版本号�
   await expect(history).toContainText('仅草稿可发布');
   await page.keyboard.press('Escape');
   await expect(history).toBeHidden();
+  await status('草稿');
   await template.getByText('发布', { exact: true }).click();
+  await expect(template).toHaveCount(0);
+  await expect(main.getByRole('region', { name: '消息模板' })).toBeFocused();
+  await main.getByText('重置', { exact: true }).click();
   await expect(template).toContainText('已发布');
   await template.getByText('版本操作', { exact: true }).click();
   const versions = page.getByRole('dialog', { name: '版本操作 · task-notice' });
@@ -231,6 +238,7 @@ test('研发租户第二页的事件规则启用后按更新时间前移，筛�
   const rule = row('备份恢复提醒');
   await rule.getByText('启用', { exact: true }).click();
   await expect(rule).toHaveCount(0);
+  await expect(main.getByRole('region', { name: '事件规则' })).toBeFocused();
   await main.locator('.ant-pagination-prev:visible').click();
   await expect(rows.first()).toContainText('备份恢复提醒');
   await expect(rule).toContainText('已启用');
@@ -242,9 +250,11 @@ test('研发租户第二页的事件规则启用后按更新时间前移，筛�
   await pop.getByText('取消', { exact: true }).click();
   await expect(pop).toBeHidden();
   await expect(rule).toContainText('已启用');
+  await expect(rule.getByRole('button', { name: '停用' })).toBeFocused();
   await rule.getByText('停用', { exact: true }).click();
   await pop.getByText('确定停用').click();
   await expect(rows).toHaveCount(0);
+  await expect(main.getByRole('region', { name: '事件规则' })).toBeFocused();
   await status('已停用');
   await expect(rule).toContainText('已停用');
   await main.getByText('重置', { exact: true }).click();

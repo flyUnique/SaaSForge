@@ -1,4 +1,5 @@
-import { Alert, Button, Card, Flex, Form, Input, List, Popconfirm, Select, Space, Tag, Typography } from 'antd';
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
+import { Alert, Button, Card, Flex, Form, Input, List, Select, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { credentialPermissions } from '../../iam/consoleMenuCatalog';
@@ -86,10 +87,10 @@ function SmsProvider({ provider, workspace, appOptions, canWrite, canBind, savin
         {appId && <Flex justify="end">
           {!grant?.authorized && <Button disabled={disabled} onClick={() => void save(() =>
             grantTencentSmsApp(appId, provider.providerId, grant?.versionNo ?? '0', true))}>授权使用</Button>}
-          {grant?.authorized && <Popconfirm title="撤销此 App 的腾讯云短信供应商授权？"
+          {grant?.authorized && <ActionPopconfirm title="撤销此 App 的腾讯云短信供应商授权？"
             onConfirm={() => save(() => grantTencentSmsApp(appId, provider.providerId, grant.versionNo, false))}>
             <Button disabled={disabled}>撤销授权</Button>
-          </Popconfirm>}
+          </ActionPopconfirm>}
         </Flex>}
         {appId && grant?.authorized && <>
           <Select aria-label="短信派发修订" value={revision} onChange={setRevision} disabled={disabled} placeholder="选择可用修订"
@@ -123,10 +124,10 @@ function SmsRevision({ providerId, revision, canBind, disabled, save }: {
         <Button type="primary" disabled={!credentialId || disabled} onClick={() => {
           if (credentialId) void save(() => bindTencentSmsCredential(providerId, revision, credentialId), () => setCredentialId(undefined));
         }}>绑定短信凭据</Button>
-        {revision.bindingId && revision.bindingVersion !== undefined && <Popconfirm title="解除此修订的凭据绑定？"
+        {revision.bindingId && revision.bindingVersion !== undefined && <ActionPopconfirm title="解除此修订的凭据绑定？"
           onConfirm={() => save(() => unbindTencentSmsCredential(providerId, revision))}>
           <Button disabled={disabled}>解除绑定</Button>
-        </Popconfirm>}
+        </ActionPopconfirm>}
       </Space>
     </>}
   </Flex></Card>;

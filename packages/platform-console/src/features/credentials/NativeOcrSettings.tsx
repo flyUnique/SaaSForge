@@ -1,4 +1,5 @@
-import { Alert, Button, Card, Flex, Form, Input, List, Popconfirm, Select, Switch, Tag, Typography } from 'antd';
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
+import { Alert, Button, Card, Flex, Form, Input, List, Select, Switch, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import {
@@ -79,9 +80,9 @@ function OcrRevision({ provider, apps, disabled, canManage, canBind, save, error
         {provider.appIds.length > 0 && <List size="small" dataSource={provider.appIds} rowKey={id => id}
           renderItem={id => <List.Item><Flex align="center" wrap gap={8} justify="space-between" style={{ width: '100%' }}>
             <Typography.Text>{appName(id)}</Typography.Text>
-            <Popconfirm title="撤销此 App 对该修订的使用授权？" onConfirm={() => save(() => revokeNativeOcrApp(provider, id))}>
+            <ActionPopconfirm title="撤销此 App 对该修订的使用授权？" onConfirm={() => save(() => revokeNativeOcrApp(provider, id))}>
               <Button size="small" disabled={disabled}>撤销 App 授权</Button>
-            </Popconfirm>
+            </ActionPopconfirm>
           </Flex></List.Item>} />}
         <Select aria-label="OCR 授权 App" showSearch optionFilterProp="label" placeholder="请选择 App"
           disabled={disabled} value={appId} options={apps.filter(option => !provider.appIds.includes(option.value))} onChange={setAppId} />

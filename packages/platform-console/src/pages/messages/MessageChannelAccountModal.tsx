@@ -2,6 +2,7 @@ import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { Alert, Checkbox, Form, Input, InputNumber, Modal, Select } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
+import { ApiError } from '../../shared/api/httpClient';
 import type {
   MessageChannel,
   MessageChannelAccount,
@@ -99,7 +100,7 @@ export function MessageChannelAccountModal({
     setConfigPayloadError(parsedConfig.error);
   }, [account, form, open]);
 
-  async function handleFinish(values: MessageChannelAccountFormValues) {
+  async function handleFinish(values: MessageChannelAccountFormValues, isCurrent: () => boolean) {
     if (httpBlocked) return;
     const nextChannel = values.channel ?? 'DINGTALK';
     // Omitting an unedited configuration asks the service to retain its stored JSON.
@@ -135,7 +136,16 @@ export function MessageChannelAccountModal({
       payload.callbackPath = values.callbackPath?.trim();
       payload.configPayload = '{}';
     }
-    await onSubmit(payload);
+    try {
+      await onSubmit(payload);
+    } catch (failure) {
+      if (!isCurrent()) return;
+      if (failure instanceof ApiError && failure.code === 'MESSAGE_CHANNEL_ACCOUNT_DUPLICATED') {
+        editor.reportFieldError(form, 'providerCode', '当前通道的供应商编码已存在，请更换编码。');
+        return;
+      }
+      throw failure;
+    }
   }
 
   return (
@@ -165,7 +175,7 @@ export function MessageChannelAccountModal({
       <Form<MessageChannelAccountFormValues> disabled={editor.pending} scrollToFirstError={{ focus: true }} onValuesChange={editor.markDirty}
         form={form}
         layout="vertical"
-        onFinish={(values) => editor.submit(() => handleFinish(values), form)}
+        onFinish={(values) => editor.submit(isCurrent => handleFinish(values, isCurrent), form)}
       >
         <Form.Item
           label="通道"
