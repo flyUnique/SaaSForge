@@ -164,4 +164,9 @@ test('发布后手动启动，运行进度、尝试记录和结束输出与映�
   await expect(main).not.toContainText('"nodeKey": "review"');
   await expect(main.getByText(/"action": "直接归档"/)).toHaveCount(2);
   await expect(main).toContainText('"total": 50');
+  await main.getByText('流程进度', { exact: true }).click();
+  await main.getByText('执行详情', { exact: true }).nth(1).click();
+  await expect(main).toContainText('冻结动态分支');
+  await expect(main.getByText('check-finish-false', { exact: true })).toBeVisible();
+  await expect(main.getByText('check-review-true', { exact: true })).toHaveCount(0);
 });

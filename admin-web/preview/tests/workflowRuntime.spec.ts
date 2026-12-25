@@ -1,6 +1,33 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu } from './console';
+import { test, openMenu, choose } from './console';
 
+const initial = { startInput: { schemaVersion: 1, mode: 'EMPTY', fields: [] } };
+const node = (
+  nodeKey: string,
+  type: string,
+  sortNo: number,
+  settings: Record<string, unknown> = {},
+  actions: string[] = []
+) => ({
+  nodeKey,
+  nodeType: type,
+  nodeName: nodeKey,
+  viewCode: nodeKey,
+  ownerType: 'PLATFORM',
+  sortNo,
+  config: settings,
+  required: true,
+  nextRules: {},
+  actionSchema: type === 'FORM' ? { actions } : {},
+  extension: {}
+});
+const edge = (sourceNodeKey: string, targetNodeKey: string, sourcePort: string) => ({
+  edgeKey: sourceNodeKey + '-' + sourcePort,
+  sourceNodeKey,
+  targetNodeKey,
+  sourcePort,
+  inputMapping: {}
+});
 async function startWithNode(
   page: Page,
   nodeType: 'WAIT' | 'APPROVAL' | 'FORM',
@@ -8,28 +35,20 @@ async function startWithNode(
   ports: string[],
   actions: string[] = []
 ) {
+  return startGraph(
+    page,
+    [
+      node('start', 'START', 10, initial),
+      node('pending', nodeType, 20, config, actions),
+      ...ports.map((port, i) => node('end_' + port, 'END', 30 + i))
+    ],
+    [edge('start', 'pending', 'success'), ...ports.map((port) => edge('pending', 'end_' + port, port))]
+  );
+}
+
+async function startGraph(page: Page, nodes: ReturnType<typeof node>[], edges: ReturnType<typeof edge>[]) {
   await openMenu(page, '/platform/workflow-templates');
   const main = page.locator('main');
-  const node = (nodeKey: string, type: string, sortNo: number, settings: Record<string, unknown> = {}) => ({
-    nodeKey,
-    nodeType: type,
-    nodeName: nodeKey,
-    viewCode: nodeKey,
-    ownerType: 'PLATFORM',
-    sortNo,
-    config: settings,
-    required: true,
-    nextRules: {},
-    actionSchema: type === 'FORM' ? { actions } : {},
-    extension: {}
-  });
-  const edge = (sourceNodeKey: string, targetNodeKey: string, sourcePort: string) => ({
-    edgeKey: sourceNodeKey + '-' + sourcePort,
-    sourceNodeKey,
-    targetNodeKey,
-    sourcePort,
-    inputMapping: {}
-  });
   const payload = {
     format: 'platform.workflow-template.v2',
     flowCode: 'waiting-step',
@@ -38,13 +57,9 @@ async function startWithNode(
       metadataScope: 'APP',
       flowName: '待办核对',
       flowMode: 'GRAPH',
-      nodes: [
-        node('start', 'START', 10, { startInput: { schemaVersion: 1, mode: 'EMPTY', fields: [] } }),
-        node('pending', nodeType, 20, config),
-        ...ports.map((port, i) => node('end_' + port, 'END', 30 + i))
-      ],
+      nodes,
       graphDefinition: {
-        edges: [edge('start', 'pending', 'success'), ...ports.map((port) => edge('pending', 'end_' + port, port))],
+        edges,
         limits: {},
         designerPayload: {}
       }
@@ -198,3 +213,60 @@ test('没有允许动作的表单只读，不能保存、提交或编辑字段',
   await expect(main.getByText('保存草稿', { exact: true })).toBeHidden();
   await expect(main.getByText('提交表单', { exact: true })).toBeHidden();
 });
+
+for (const mode of ['ALL', 'ANY', 'N_OF'] as const) {
+  test('并行分支按 ' + mode + ' 汇聚，分批到达和连续刷新只生成一个后续节点', async ({ consolePage: page }) => {
+    const now = Date.now();
+    await page.clock.setFixedTime(now);
+    const names = mode === 'N_OF' ? ['east', 'west', 'south'] : ['east', 'west'];
+    const branches = names.map((portKey) => ({ portKey, label: portKey }));
+    const main = await startGraph(
+      page,
+      [
+        node('start', 'START', 10, initial),
+        node('split', 'FORK', 20, { branches }),
+        ...names.map((name, i) => node(name, 'WAIT', 30 + i, { wait: { mode: 'DELAY', delaySeconds: 60 * (i + 1) } })),
+        node('merge', 'JOIN', 40, mode === 'N_OF' ? { joinMode: mode, requiredArrivals: 2 } : { joinMode: mode }),
+        node('end', 'END', 50)
+      ],
+      [
+        edge('start', 'split', 'success'),
+        ...names.flatMap((name) => [edge('split', name, name), edge(name, 'merge', 'success')]),
+        edge('merge', 'end', 'success')
+      ]
+    );
+    const waiting = main.getByRole('region', { name: '等待' }).getByText('查看节点详情', { exact: true });
+    await expect(waiting).toHaveCount(names.length);
+    const refresh = main.getByText('刷新', { exact: true });
+    const progress = main.getByRole('tab', { name: '流程进度' });
+    const details = main.getByText('执行详情', { exact: true });
+    const required = mode === 'ANY' ? 1 : 2;
+    for (let i = 1; i <= names.length; i++) {
+      await page.clock.setFixedTime(now + 60000 * i + 1000);
+      await refresh.click();
+      await expect(waiting).toHaveCount(names.length - i);
+      await refresh.click();
+      await progress.click();
+      await expect(details).toHaveCount(2 + names.length + (i >= required ? 2 : 0));
+      await main.getByRole('tab', { name: '办理内容' }).click();
+    }
+    await expect(main).toContainText('流程已完成');
+    await progress.click();
+    await details.nth(1).click();
+    await expect(main).toContainText('冻结动态分支');
+    await expect(main.getByText('split-east', { exact: true })).toBeVisible();
+    const selection = main.getByRole('combobox', { name: '选择节点', exact: true });
+    await choose(page, selection, 'merge');
+    await expect(main).toContainText('冻结 JOIN 分支');
+    await expect(main.getByText('required ' + required, { exact: true })).toBeVisible();
+    for (const name of names) await expect(main.getByText(name + '-success', { exact: true })).toBeVisible();
+    await expect(main.getByText(/#\d+ JOIN_ARRIVED$/)).toHaveCount(names.length);
+    await expect(main.getByText(/#\d+ JOIN_SNAPSHOT_FROZEN$/)).toHaveCount(1);
+    await expect(main.getByText(/#\d+ RUN_COMPLETED$/)).toHaveCount(1);
+    await choose(page, selection, 'end');
+    await expect(main).toContainText('此结束路径的输出');
+    await expect(main.locator('pre').filter({ hasText: 'arrivedEdges' }).last()).toContainText(
+      '"joinMode": "' + mode + '"'
+    );
+  });
+}

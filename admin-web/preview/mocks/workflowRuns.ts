@@ -11,12 +11,14 @@ import {
 import type {
   WorkflowApprovalDecision,
   WorkflowApprovalTask,
+  WorkflowGraphEdge,
   WorkflowSignalSubscription
 } from '../../../packages/platform-console/src/entities/workflow/types';
 import { recordValue } from '../../../packages/platform-console/src/features/workflow-designer/inspectors/WorkflowInspectorFields';
 import { approvalTask, recordDecision, waitState, waitSummary } from './workflowWait';
 import type { Template } from './workflowFixtures';
 import { startFields, workflowFields, endOutput, mapInput, requireSample } from './workflowData';
+import { branchHistory, nextIteration } from './workflowBranches';
 import { conditionPorts } from './workflowCondition';
 import { demoTenants } from './tenants';
 
@@ -51,6 +53,8 @@ function execution(tenantId: string, runId: string, template: Template, input: F
     approvalTasks: WorkflowApprovalTask[] = [],
     approvalDecisions: WorkflowApprovalDecision[] = [],
     signalSubscriptions: WorkflowSignalSubscription[] = [];
+  const { edges } = template.graphDefinition;
+  const branches = branchHistory(runId, edges, event);
   const facts = {
     run,
     nodeRuns,
@@ -61,8 +65,8 @@ function execution(tenantId: string, runId: string, template: Template, input: F
     nodeRunsTruncated: false,
     tokens: [],
     signalSubscriptions,
-    joinSnapshots: [],
-    branchSnapshots: []
+    joinSnapshots: branches.joinSnapshots,
+    branchSnapshots: branches.branchSnapshots
   };
   function event(eventType: string, payload: Fields, at = now()) {
     events.push({ sequence: String(events.length + 1), eventType, payload, occurredAt: at });
@@ -74,22 +78,26 @@ function execution(tenantId: string, runId: string, template: Template, input: F
     event('RUN_COMPLETED', {}, at);
   }
   const fields = workflowFields(template);
-  const { edges } = template.graphDefinition;
-  type Entry = { nodeKey: string; inputRefs: Fields };
-  function destinations(key: unknown, ports: string[], output: Fields): Entry[] {
+  type Entry = { nodeKey: string; inputRefs: Fields; via?: WorkflowGraphEdge; iterationPath: string };
+  function destinations(key: unknown, ports: string[], output: Fields, iterationPath: string): Entry[] {
     return edges
       .filter((edge) => edge.sourceNodeKey === key && ports.includes(edge.sourcePort))
       .map((edge) => ({
         nodeKey: edge.targetNodeKey,
+        via: edge,
+        iterationPath,
         inputRefs: mapInput(edge, output, fields.source(edge) ?? [])
       }));
   }
   function step(queue: Entry[], at = now()) {
     // Only simulate graph transitions locally. No tool, network, or sandbox code is invoked.
     while (queue.length && nodeRuns.length < 100) {
-      const { nodeKey, inputRefs } = queue.shift()!;
+      const entry = queue.shift()!;
+      const { nodeKey, via, iterationPath } = entry;
       const definition = record(template.nodes, (row) => row.nodeKey === nodeKey);
       const { nodeType, config } = definition;
+      const inputRefs = nodeType === 'JOIN' && via ? branches.arrive(via, config, iterationPath, at) : entry.inputRefs;
+      if (!inputRefs) continue;
       const nodeRunId = runId + String(nodeRuns.length + 1).padStart(3, '0');
       const attemptId = nodeRunId + '1';
       const outgoing = edges.filter((edge) => edge.sourceNodeKey === nodeKey);
@@ -105,18 +113,16 @@ function execution(tenantId: string, runId: string, template: Template, input: F
           outputRefs = nodeType === 'END' ? endOutput(config, inputRefs, inputs) : inputRefs;
           if (nodeType === 'CONDITION' || nodeType === 'LOOP') {
             selectedPorts = conditionPorts(definition, inputRefs, inputs, template);
-            if (nodeType === 'LOOP' && selectedPorts.includes('body')) {
-              requireSample(
-                nodeRuns.filter((item) => item.nodeKey === nodeKey).length < Number(config.maxIterations),
-                '循环已达到最大次数'
-              );
-            }
           } else if (nodeType === 'FORK') selectedPorts = outgoing.map((edge) => edge.sourcePort);
           else if (outgoing.length)
             selectedPorts = [
               outgoing.find((edge) => edge.sourcePort === 'success')?.sourcePort ?? outgoing[0].sourcePort
             ];
-          const next = destinations(nodeKey, selectedPorts, outputRefs);
+          const nextPath =
+            nodeType === 'LOOP' ? nextIteration(iterationPath, nodeKey, selectedPorts[0]) : iterationPath;
+          if (nodeType === 'LOOP' && selectedPorts[0] === 'body')
+            requireSample(Number(nextPath.split('/').pop()) <= Number(config.maxIterations), '循环已达到最大次数');
+          const next = destinations(nodeKey, selectedPorts, outputRefs, nextPath);
           requireSample(nodeType === 'END' || next.length > 0, '未找到对应的输出连线');
           requireSample(
             !next.length || nodeRuns.length + queue.length + next.length < 100,
@@ -151,8 +157,8 @@ function execution(tenantId: string, runId: string, template: Template, input: F
       };
       nodeRuns.push({
         ...base,
-        iterationNo: 0,
-        iterationPath: '/',
+        iterationNo: iterationPath === 'root' ? 0 : Number(iterationPath.split('/').pop()),
+        iterationPath,
         inputRefs,
         outputRefs,
         selectedPorts
@@ -181,6 +187,8 @@ function execution(tenantId: string, runId: string, template: Template, input: F
         },
         at
       );
+      if ((nodeType === 'FORK' || nodeType === 'CONDITION') && selectedPorts.length)
+        branches.freeze(nodeKey, nodeRunId, iterationPath, selectedPorts, at);
       if (nodeType === 'APPROVAL' && deadlineAt) {
         approvalTasks.push(approvalTask(config, runId, nodeRunId, attemptId, at, deadlineAt));
       }
@@ -199,7 +207,7 @@ function execution(tenantId: string, runId: string, template: Template, input: F
         });
       }
     }
-    if (!queue.length && nodeRuns.every((node) => node.status === 'SUCCEEDED')) finish(at);
+    if (!queue.length && branches.allJoined() && nodeRuns.every((node) => node.status === 'SUCCEEDED')) finish(at);
   }
   function settle(
     row: Fields,
@@ -209,7 +217,7 @@ function execution(tenantId: string, runId: string, template: Template, input: F
     timeoutCode?: 'APPROVAL_TIMEOUT' | 'WAIT_TIMEOUT'
   ) {
     const selectedPorts = port ? [port] : [];
-    const next = destinations(row.nodeKey, selectedPorts, data);
+    const next = destinations(row.nodeKey, selectedPorts, data, String(row.iterationPath));
     const status = port ? 'SUCCEEDED' : 'FAILED';
     const error = port
       ? {}
@@ -296,7 +304,7 @@ function execution(tenantId: string, runId: string, template: Template, input: F
   }
   event('RUN_STARTED', { input }, createdAt);
   const start = record(template.nodes, (node) => node.nodeType === 'START');
-  step([{ nodeKey: start.nodeKey, inputRefs: input }], createdAt);
+  step([{ nodeKey: start.nodeKey, inputRefs: input, iterationPath: 'root' }], createdAt);
   function handle({ path, params, body }: DemoRequest) {
     refresh();
     const [, , , , section, resource, id] = path.split('/');
