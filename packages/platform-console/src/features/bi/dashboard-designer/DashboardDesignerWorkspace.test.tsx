@@ -135,6 +135,54 @@ describe('DashboardDesigner workspace', () => {
     expect(preview).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps a new widget separate from the selected one and commits it only once after a successful lookup', async () => {
+    const user = userEvent.setup();
+    let finish!: () => void;
+    const lookup = vi.spyOn(biApi, 'getChartVersion')
+      .mockRejectedValueOnce(new Error('图表暂不可用'))
+      .mockImplementationOnce(id => new Promise(resolve => {
+        finish = () => resolve({
+          versionId: id, chartId: 'chart-2', datasetVersionId: '1', chartType: 'BAR', status: 'PUBLISHED',
+          versionNo: '1', revisionNo: 1, dimensions: [], metrics: []
+        });
+      }));
+    const save = vi.spyOn(biApi, 'updateDashboardDraft').mockResolvedValue({ ...version, versionNo: '4' });
+    render(<DashboardDesigner embedded versionId="dashboard-version" permissions={{ canRead: true, canWrite: true, canPublish: true }} />);
+    await screen.findByDisplayValue('运营看板');
+    const key = screen.getByLabelText('Widget key');
+    const button = (name: string) => screen.getByRole('button', { name });
+    await user.click(button('添加 Widget'));
+    expect(key).toHaveValue('');
+    expect(button('保存草稿')).toBeDisabled();
+    await user.click(button('确认添加'));
+    expect(lookup).not.toHaveBeenCalled();
+    await user.click(button('取消添加'));
+    expect(key).toHaveValue('orders');
+    expect(button('校验')).toBeEnabled();
+
+    await user.click(button('添加 Widget'));
+    fireEvent.change(key, { target: { value: 'monthly' } });
+    await user.click(screen.getByRole('combobox', { name: 'Chart' }));
+    await user.click(await screen.findByText('收入 (revenue)', { selector: '.ant-select-item-option-content' }));
+    await user.click(button('确认添加'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('图表暂不可用');
+    expect(key).toHaveValue('monthly');
+    await user.click(button('确认添加'));
+    expect(button('确认添加')).toBeDisabled();
+    expect(button('取消添加')).toBeDisabled();
+    await act(async () => finish());
+    expect(button('校验')).toBeDisabled();
+    await user.click(button('保存草稿'));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(version.versionId, expect.objectContaining({
+      widgets: [
+        expect.objectContaining({ widgetKey: 'orders', chartVersionId: 'chart-1' }),
+        expect.objectContaining({ widgetKey: 'revenue', chartVersionId: 'chart-2' }),
+        expect.objectContaining({ widgetKey: 'monthly', chartVersionId: 'chart-2' })
+      ]
+    })));
+    expect(lookup).toHaveBeenCalledTimes(2);
+  });
+
   it('shows invalid capacity alongside the canvas and blocks publish', async () => {
     vi.spyOn(biApi, 'getDashboardVersion').mockResolvedValue({ ...version, widgets: [] });
     render(<DashboardDesigner embedded versionId="dashboard-version" permissions={{ canRead: true, canWrite: true, canPublish: true }} />);

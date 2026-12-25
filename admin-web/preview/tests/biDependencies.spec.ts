@@ -1,0 +1,265 @@
+import { expect, type Page } from '@playwright/test';
+import { choose, openMenu, platform, test } from './console';
+
+async function addDataset(page: Page, query: string) {
+  await openMenu(page, '/platform/bi/datasets');
+  await page.getByText('新增数据集', { exact: true }).click();
+  const editor = page.getByRole('dialog');
+  await editor.getByLabel('编码', { exact: true }).fill('WEEKLY_SALES');
+  await editor.getByLabel('名称', { exact: true }).fill('周销售汇总');
+  const source = editor.getByRole('combobox', { name: '已发布查询', exact: true });
+  await choose(page, source, query, query);
+  return editor;
+}
+
+async function pickChartItem(page: Page, label: string, text: string) {
+  const field = page.locator('.analytics-editor-shell').getByRole('combobox', { name: label, exact: true });
+  await expect(field).toBeEnabled();
+  await field.press('ArrowDown');
+  await page
+    .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')
+    .filter({ hasText: text })
+    .click();
+  await expect(field).toHaveAttribute('aria-expanded', 'false');
+}
+
+test('数据集校验不得超过来源查询的行数和超时，修正后才能发布', async ({ consolePage: page }) => {
+  const editor = await addDataset(page, 'sales_daily_query');
+  await editor.getByText('高级设置', { exact: true }).click();
+  await editor.getByLabel('最大行数').fill('501');
+  await editor.getByLabel('查询超时').fill('16');
+  await editor.getByLabel('保存草稿').click();
+  await expect(editor).toBeHidden();
+  const main = page.locator('main');
+  const check = main.getByLabel('校验', { exact: true });
+  const publish = main.getByLabel('发布', { exact: true });
+  await check.click();
+  await expect(main.getByText('校验失败', { exact: true })).toBeVisible();
+  await expect(publish).toBeDisabled();
+  await expect(main.getByText('校验问题', { exact: true })).toBeVisible();
+  await main.getByText('高级设置', { exact: true }).click();
+  await main.getByLabel('最大行数').fill('500');
+  await main.getByLabel('保存草稿').click();
+  await check.click();
+  await expect(main.getByText('校验失败', { exact: true })).toBeVisible();
+  await expect(publish).toBeDisabled();
+  await main.getByLabel('查询超时').fill('15');
+  await main.getByLabel('保存草稿').click();
+  await check.click();
+  await expect(main.getByText('校验通过', { exact: true })).toBeVisible();
+  await expect(publish).toBeEnabled();
+  await publish.click();
+  await expect(main).toContainText('版本定义只读');
+});
+test('必填的查看者筛选未输入时预览报错，输入后按值预览，重复修改支持空结果', async ({ consolePage: page }) => {
+  const editor = await addDataset(page, 'risk_daily_query');
+  await choose(page, editor.getByRole('combobox', { name: 'region 绑定类型' }), 'VIEWER_FILTER');
+  await editor.getByLabel('保存草稿').click();
+  await expect(editor).toBeHidden();
+  const main = page.locator('main');
+  const preview = main.getByLabel('预览', { exact: true });
+  const region = main.getByLabel('region 预览值', { exact: true });
+  await expect(region).toBeVisible();
+  await preview.click();
+  await expect(main).toContainText(/缺少.*region|region.*必填/);
+  await expect(main).not.toContainText('预览成功');
+  await region.fill('华北');
+  await preview.click();
+  await expect(main).toContainText('预览成功，返回 1 行');
+  await expect(main.getByRole('cell', { name: '华北', exact: true })).toBeVisible();
+  await region.fill('无匹配地区');
+  await preview.click();
+  await expect(main).toContainText('预览成功，没有返回数据');
+  await expect(main.getByRole('cell', { name: '华北', exact: true })).toHaveCount(0);
+});
+
+test('查询新版本发布后，旧数据集草稿须改选新版本才能继续校验和发布', async ({ consolePage: page }) => {
+  const form = await addDataset(page, 'sales_daily_query');
+  await form.getByLabel('保存草稿').click();
+  await expect(form).toBeHidden();
+  const main = page.locator('main');
+  await expect(main).toContainText('当前查询版本 401');
+  const check = main.getByLabel('校验', { exact: true });
+  await check.click();
+  await expect(main.getByText('校验通过', { exact: true })).toBeVisible();
+  await openMenu(page, '/platform/bi/data-exchange');
+  await main.getByRole('button', { name: '编辑 sales_daily_query', exact: true }).click();
+  const query = page.getByRole('dialog', { name: '编辑 Query' });
+  await query
+    .getByLabel(/^SQL 编/)
+    .fill('SELECT f.region, f.amount FROM public.sales f WHERE f.tenant_id = :__tenantId AND :__allScope = true');
+  await query.getByText('解析 SQL 并填充 Schema').click();
+  await expect(query.getByLabel('Schema 字段名 2')).toHaveValue('amount');
+  await query.getByText('提交审核 Query').click();
+  await query.getByText('审批发布 Query').click();
+  await expect(query).toBeHidden();
+  await openMenu(page, '/platform/bi/datasets');
+  await main.locator('tr[data-row-key]').filter({ hasText: 'WEEKLY_SALES' }).getByText('编辑草稿').click();
+  await expect(main).toContainText('当前查询版本 401');
+  await check.click();
+  await expect(main).toContainText('版本已变化，请重新加载后再操作');
+  await choose(
+    page,
+    main.getByRole('combobox', { name: '已发布查询', exact: true }),
+    'sales_daily_query',
+    'sales_daily_query'
+  );
+  await main.getByLabel('保存草稿').click();
+  await check.click();
+  await expect(main.getByText('校验通过', { exact: true })).toBeVisible();
+  await main.getByLabel('发布', { exact: true }).click();
+  await expect(main).toContainText('版本定义只读');
+});
+
+test('来源列切换为地区后求和不允许发布，改成计数校验通过', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/semantics');
+  await page.getByRole('tab', { name: '指标', exact: true }).click();
+  await page
+    .locator('.ant-tabs-tabpane-active tr[data-row-key]')
+    .filter({ hasText: 'quantity' })
+    .getByText('编辑草稿')
+    .click();
+  const editor = page.locator('.analytics-editor-shell');
+  const action = (name: string) => editor.getByLabel(name, { exact: true }).click();
+  await expect(editor.getByLabel('名称', { exact: true })).toHaveValue('订单量');
+  await choose(page, editor.getByRole('combobox', { name: '来源列' }), 'region');
+  await action('保存草稿');
+  await action('校验');
+  await expect(editor.getByText('校验失败', { exact: true })).toBeVisible();
+  await expect(editor.getByLabel('发布', { exact: true })).toBeDisabled();
+  await choose(page, editor.getByRole('combobox', { name: '聚合方式' }), 'COUNT_DISTINCT');
+  await action('保存草稿');
+  await action('校验');
+  await action('发布');
+  await expect(editor).toContainText('版本定义只读');
+});
+
+test('指标切换为 COUNT 并发布，新增 KPI 预览按行数统计', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/semantics');
+  const editor = page.locator('.analytics-editor-shell');
+  const combo = (name: string) => editor.getByRole('combobox', { name, exact: true });
+  const action = (name: string) => editor.getByLabel(name, { exact: true }).click();
+  await page.getByRole('tab', { name: '指标', exact: true }).click();
+  const row = page.locator('.ant-tabs-tabpane-active tr[data-row-key]').filter({ hasText: 'quantity' });
+  await row.getByText('编辑草稿').click();
+  await expect(editor.getByLabel('名称', { exact: true })).toHaveValue('订单量');
+  await choose(page, combo('聚合方式'), 'COUNT');
+  await action('保存草稿');
+  await action('校验');
+  await action('发布');
+  await expect(editor).toContainText('版本定义只读');
+  await openMenu(page, '/platform/bi/charts');
+  await page.getByText('新增图表', { exact: true }).click();
+  await editor.getByLabel('编码', { exact: true }).fill('QUANTITY_COUNT');
+  await editor.getByLabel('名称', { exact: true }).fill('订单记录数');
+  await choose(page, combo('图表类型'), 'KPI');
+  await pickChartItem(page, 'Dataset', '销售日报 (SALES_DAILY)');
+  await pickChartItem(page, '指标', '订单量 (QUANTITY)');
+  await action('保存草稿');
+  await expect(page).toHaveURL(/#\/platform\/bi\/charts\/\d+$/);
+  await action('校验');
+  await expect(editor.getByLabel('发布', { exact: true })).toBeEnabled();
+  await action('预览');
+  await expect(editor).toContainText('预览成功，数据 6 行');
+  await expect(editor.locator('.ant-statistic-content-value')).toHaveText('6');
+  await action('发布');
+  await expect(editor).toContainText('版本定义只读');
+});
+
+test('图表引用的指标已换版，首页仍展示原版，草稿需刷新并改选新版后才能保存并预览', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/semantics');
+  const editor = page.locator('.analytics-editor-shell');
+  const field = (name: string) => editor.getByRole('combobox', { name, exact: true });
+  const action = (name: string) => editor.getByLabel(name, { exact: true }).click();
+  await page.getByRole('tab', { name: '指标', exact: true }).click();
+  await page
+    .locator('.ant-tabs-tabpane-active tr[data-row-key]')
+    .filter({ hasText: 'quantity' })
+    .getByText('编辑草稿')
+    .click();
+  await expect(editor.getByLabel('名称', { exact: true })).toHaveValue('订单量');
+  await choose(page, field('聚合方式'), 'COUNT_ROWS');
+  await action('保存草稿');
+  await action('校验');
+  await action('发布');
+  await expect(editor).toContainText('版本定义只读');
+  await page.getByText('返回业务后台').click();
+  await expect(page.locator('.bi-dashboard-grid canvas')).toHaveCount(3);
+  await platform(page);
+  await openMenu(page, '/platform/bi/charts');
+  await page.locator('tr[data-row-key]').filter({ hasText: 'ORDER_MIX' }).getByText('编辑草稿').click();
+  await expect(editor.getByLabel('名称', { exact: true })).toHaveValue('各地区订单占比');
+  await choose(page, field('图表类型'), 'TABLE');
+  await page.getByText('确认切换').click();
+  await action('保存草稿');
+  await expect(editor).toContainText('数据集、维度或指标的发布版本已变更');
+  await expect(editor.getByLabel('保存草稿')).toBeDisabled();
+  await editor.getByRole('button', { name: '刷新可选版本', exact: true }).click();
+  await pickChartItem(page, '指标', '订单量 (QUANTITY)');
+  await action('保存草稿');
+  await action('校验');
+  await expect(editor.getByLabel('发布', { exact: true })).toBeEnabled();
+  await action('预览');
+  await expect(editor.getByRole('columnheader')).toHaveText(['销售地区', '订单量']);
+  await expect(editor.getByRole('row').filter({ hasText: '华东' }).getByRole('cell')).toHaveText(['华东', '1']);
+});
+
+test('表格可只选维度，预览只返回一列并允许发布', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/charts');
+  await page.getByText('新增图表', { exact: true }).click();
+  const editor = page.locator('.analytics-editor-shell');
+  const action = (name: string) => editor.getByLabel(name, { exact: true }).click();
+  await editor.getByLabel('编码', { exact: true }).fill('SALES_REGIONS');
+  await editor.getByLabel('名称', { exact: true }).fill('销售地区表');
+  await choose(page, editor.getByRole('combobox', { name: '图表类型', exact: true }), 'TABLE');
+  await pickChartItem(page, 'Dataset', '销售日报 (SALES_DAILY)');
+  await pickChartItem(page, '维度', '销售地区 (REGION)');
+  await action('保存草稿');
+  await expect(page).toHaveURL(/#\/platform\/bi\/charts\/\d+$/);
+  await action('校验');
+  await expect(editor.getByLabel('发布', { exact: true })).toBeEnabled();
+  await action('预览');
+  await expect(editor.getByRole('columnheader')).toHaveText(['销售地区']);
+  await expect(editor.getByRole('cell')).toHaveCount(6);
+  await action('发布');
+  await expect(editor).toContainText('版本定义只读');
+});
+
+test('停用销售日报后看板按组件报错，重试保留独立的趋势图，重新启用后恢复', async ({ consolePage: page }) => {
+  const toggle = async (state: string) => {
+    await openMenu(page, '/platform/bi/datasets');
+    const row = page.locator('tr[data-row-key]').filter({ hasText: 'SALES_DAILY' });
+    await row.getByText(state, { exact: true }).click();
+    const confirm = page.locator('.ant-popconfirm');
+    await confirm.getByText('确定' + state).click();
+    await expect(row).toContainText('已' + state);
+    await page.getByText('返回业务后台').click();
+  };
+  const grid = page.locator('.bi-dashboard-grid');
+  await toggle('停用');
+  await expect(grid).toContainText('BI_DEPENDENCY_UNAVAILABLE');
+  await expect(grid.getByRole('button', { name: /重试/ })).toHaveCount(2);
+  await expect(grid.locator('canvas')).toHaveCount(1);
+  await grid.getByLabel('重试 chart_2').click();
+  await expect(grid).toContainText('BI_DEPENDENCY_UNAVAILABLE');
+  await expect(grid.getByRole('button', { name: /重试/ })).toHaveCount(2);
+  await expect(grid.locator('canvas')).toHaveCount(1);
+  await platform(page);
+  await toggle('启用');
+  await expect(grid.locator('canvas')).toHaveCount(3);
+  await expect(grid.getByLabel('重试 chart_2')).toBeHidden();
+});
+
+test('订单看板的查询参数未填时等待输入，填入地区后展示该地区订单量', async ({ homePage: page }) => {
+  await page.goto('/preview/prototype-hub.html#/dashboard/ORDERS');
+  await expect(page).toHaveURL(/#\/dashboard\/ORDERS/);
+  const grid = page.locator('.bi-dashboard-grid');
+  await expect(grid).toContainText('等待筛选条件');
+  const filter = page.getByLabel('订单地区', { exact: true });
+  await filter.fill('华南');
+  await expect(grid.locator('.ant-statistic-content-value')).toHaveText('187');
+  await filter.fill('华东');
+  await expect(grid.locator('.ant-statistic-content-value')).toHaveText('213');
+  await filter.clear();
+  await expect(grid).toContainText('等待筛选条件');
+});

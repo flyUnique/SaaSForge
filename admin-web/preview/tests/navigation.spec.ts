@@ -101,7 +101,7 @@ test('失效的外部登录回调可返回登录，无权页面可回平台可�
   await expect(page.locator('main')).toContainText('外部登录回调无效');
   await page.getByRole('button', { name: '返回登录' }).click();
   await login(page);
-  await expect(page).toHaveURL(/#\/dashboard\/sales/);
+  await expect(page).toHaveURL(/#\/dashboard\/SALES/);
   await page.goto('/preview/prototype-hub.html#/platform/contracts/instances');
   await expect(page.locator('main')).toContainText('当前租户类型不支持访问该页面');
   await page.getByRole('button', { name: '返回可访问页面' }).click();

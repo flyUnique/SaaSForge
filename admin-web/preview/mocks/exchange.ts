@@ -75,7 +75,13 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
     dataScope: 'TENANT',
     dataSourceId: item.dataSourceId,
     dataSourceVersionId: item.dataSourceVersionId,
-    sql: 'SELECT region, day, amount, quantity FROM sales',
+    sql:
+      'SELECT f.region, f.day, f.amount, f.quantity FROM public.sales f WHERE f.tenant_id = :__tenantId AND :__allScope = true' +
+      (JSON.parse(item.parameterSchemaSnapshot).required.includes('region')
+        ? ' AND f.region = :region'
+        : JSON.parse(item.parameterSchemaSnapshot).properties.region
+          ? ' AND (:region IS NULL OR f.region = :region)'
+          : ''),
     parameterSchema: JSON.parse(item.parameterSchemaSnapshot),
     outputSchema: JSON.parse(item.outputSchemaSnapshot),
     maxRows: item.maxRows,
@@ -85,7 +91,7 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
       contractVersion: 1,
       enforcementMode: 'SQL_GUARD',
       supportedDataScopeTypes: ['ALL'],
-      protectedRelationsOrViews: ['sales'],
+      protectedRelationsOrViews: ['public.sales'],
       requiredSessionKeys: ['tenantId']
     }
   }));
@@ -151,22 +157,23 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
     catalog.unshift(entry);
   }
 
+  function publishedQueries() {
+    // Keep pinned snapshots for existing datasets, but offer only currently usable queries to new ones.
+    const available = new Set(
+      sources
+        .filter((row) => row.enabled && row.metadataScope === 'APP' && row.granted && row.currentPublishedVersionId)
+        .map((row) => row.currentPublishedVersionId)
+    );
+    const currentQueries = new Set(
+      queries.filter((row) => row.enabled && row.metadataScope === 'APP').map((row) => row.currentPublishedVersionId)
+    );
+    return catalog.filter(
+      (entry) => currentQueries.has(entry.queryVersionId) && available.has(entry.dataSourceVersionId)
+    );
+  }
   function handle(request: DemoRequest) {
     const { path, method, params, body } = request;
-    if (path === '/bi/published-query-catalog' && method === 'GET') {
-      // Keep pinned snapshots for existing datasets, but offer only currently usable queries to new ones.
-      const available = new Set(
-        sources
-          .filter((row) => row.enabled && row.metadataScope === 'APP' && row.granted && row.currentPublishedVersionId)
-          .map((row) => row.currentPublishedVersionId)
-      );
-      const currentQueries = new Set(
-        queries.filter((row) => row.enabled && row.metadataScope === 'APP').map((row) => row.currentPublishedVersionId)
-      );
-      return catalog.filter(
-        (entry) => currentQueries.has(entry.queryVersionId) && available.has(entry.dataSourceVersionId)
-      );
-    }
+    if (path === '/bi/published-query-catalog' && method === 'GET') return publishedQueries();
     const history = path.match(/^\/metadata-changes\/EXCHANGE_(DATA_SOURCE|QUERY|TEMPLATE)\/(\d+)\/versions/);
     if (history) {
       const group = groups[['DATA_SOURCE', 'QUERY', 'TEMPLATE'].indexOf(history[1])];
@@ -364,5 +371,5 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
         targetConfigRevision: configRevisionId
       }));
   }
-  return { handle, catalog, releaseSources, sourceForRelease, bindingCandidates };
+  return { handle, catalog, publishedQueries, releaseSources, sourceForRelease, bindingCandidates };
 }

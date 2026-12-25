@@ -143,7 +143,7 @@ for (const [width, height] of [
           await page.evaluate((target) => {
             location.hash = target;
           }, path);
-          const target = path === '/' || path === '/dashboard' ? '/dashboard/sales' : path;
+          const target = path === '/' || path === '/dashboard' ? '/dashboard/SALES' : path;
           await expect.poll(() => new URL(page.url()).hash.slice(1)).toBe(target);
           await inspect(path, componentName);
         });
@@ -177,7 +177,7 @@ for (const org of [false, true]) {
           await test.step(menu.path + ' ' + menu.label, async () => {
             const item = await openMenu(page, menu.path);
             await expect(item).toHaveClass(/\bant-menu-item-selected\b/);
-            const path = menu.path === '/dashboard' ? '/dashboard/sales' : menu.path;
+            const path = menu.path === '/dashboard' ? '/dashboard/SALES' : menu.path;
             await expect.poll(() => new URL(page.url()).hash.split('?')[0].slice(1)).toBe(path);
             const entry = entries.find((item) => item.previewPath === menu.path)!;
             await expect(main).toContainText(routeContent[menu.path] ?? landmarks[entry.componentName], {

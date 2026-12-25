@@ -2138,7 +2138,7 @@
     {
       "id": "dashboard-dashboardCode",
       "routePattern": "dashboard/:dashboardCode",
-      "previewPath": "/dashboard/1",
+      "previewPath": "/dashboard/SALES",
       "title": "看板查看",
       "group": "业务后台",
       "kind": "list",

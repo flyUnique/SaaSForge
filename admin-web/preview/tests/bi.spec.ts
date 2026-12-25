@@ -18,7 +18,7 @@ test('数据集按实际记录翻页，筛选和清空恢复查询，查看与�
   await rows.getByText('详情').click();
   const detail = page.getByRole('dialog');
   await expect(detail).toContainText('风险日报');
-  await expect(detail).toContainText('risk_daily');
+  await expect(detail).toContainText('RISK_DAILY');
   await page.keyboard.press('Escape');
   await expect(detail).toBeHidden();
   await rows.getByText('停用', { exact: true }).click();
@@ -60,12 +60,16 @@ test('新增数据集保留校验失败的输入，提交后校验、预览、�
   await page.getByText('新增数据集', { exact: true }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByLabel('校验', { exact: true })).toBeDisabled();
-  await dialog.getByLabel('编码', { exact: true }).fill('sales_daily');
+  await dialog.getByLabel('编码', { exact: true }).fill('SALES_DAILY');
   await dialog.getByLabel('名称', { exact: true }).fill('重点地区业绩');
   await dialog.getByLabel('保存草稿').click();
   await expect(dialog).toContainText('编码已存在');
   await expect(dialog.getByLabel('名称', { exact: true })).toHaveValue('重点地区业绩');
   await dialog.getByLabel('编码', { exact: true }).fill('region_review');
+  await dialog.getByLabel('保存草稿').click();
+  await expect(dialog).toContainText('大写字母');
+  await expect(dialog.getByLabel('名称', { exact: true })).toHaveValue('重点地区业绩');
+  await dialog.getByLabel('编码', { exact: true }).fill('REGION_REVIEW');
   await dialog.getByLabel('保存草稿').click();
   await expect(page).toHaveURL(/#\/platform\/bi\/datasets\/\d+$/);
   const editor = page.locator('#console-main');
@@ -85,7 +89,7 @@ test('新增数据集保留校验失败的输入，提交后校验、预览、�
   await expect(editor).toContainText('版本定义只读');
   await expect(editor.getByLabel('最大行数')).toBeDisabled();
   await editor.getByText('返回数据集列表').click();
-  const row = page.locator('tr[data-row-key]').filter({ hasText: 'region_review' });
+  const row = page.locator('tr[data-row-key]').filter({ hasText: 'REGION_REVIEW' });
   await expect(row).toContainText('已发布');
   await row.getByText('详情').click();
   await expect(dialog).toContainText('重点地区业绩');
@@ -126,7 +130,7 @@ test('维度和指标分开编辑，发布前禁止脏草稿，返回指标页�
   const editor = page.locator('.analytics-editor-shell');
   const row = page.locator('tr[data-row-key]').first();
   await row.getByText('编辑草稿').click();
-  await expect(editor.getByLabel('编码', { exact: true })).toHaveValue('region');
+  await expect(editor.getByLabel('编码', { exact: true })).toHaveValue('REGION');
   await editor.getByLabel('名称', { exact: true }).fill('销售区域');
   await expect(editor.getByLabel('校验', { exact: true })).toBeDisabled();
   await editor.getByLabel('保存草稿').click();
@@ -146,7 +150,7 @@ test('维度和指标分开编辑，发布前禁止脏草稿，返回指标页�
   await expect(page.getByRole('dialog')).toContainText('订单量');
   await page.locator('button.ant-drawer-close').click();
   await metric.getByText('编辑草稿').click();
-  await expect(editor.getByLabel('编码', { exact: true })).toHaveValue('quantity');
+  await expect(editor.getByLabel('编码', { exact: true })).toHaveValue('QUANTITY');
   await editor.getByRole('combobox', { name: '聚合方式' }).press('ArrowDown');
   await page.locator('.ant-select-item-option[title="COUNT_ROWS"]').click();
   await expect(editor.getByRole('combobox', { name: '来源列' })).toBeDisabled();
@@ -157,7 +161,7 @@ test('维度和指标分开编辑，发布前禁止脏草稿，返回指标页�
   await page.getByText('返回查询指标管理').click();
   await expect(page.getByRole('tab', { name: '指标', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(metric).toHaveCount(1);
-  await expect(metric).toContainText('quantity');
+  await expect(metric).toContainText('QUANTITY');
 });
 
 test('图表切换类型先取消再确认，保存、校验、预览表格并发布', async ({ consolePage: page }) => {

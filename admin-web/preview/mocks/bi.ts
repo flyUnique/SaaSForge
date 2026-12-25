@@ -1,6 +1,26 @@
+import type {
+  BiDatasetQueryResult,
+  DatasetParameterBinding
+} from '../../../packages/platform-console/src/entities/bi/catalogTypes';
+import type {
+  BiChartVersion,
+  BiDimensionVersion,
+  BiMetricVersion
+} from '../../../packages/platform-console/src/entities/bi/visualizationTypes';
+import type { BiDashboardWidget } from '../../../packages/platform-console/src/entities/bi/dashboardTypes';
+import { chartIssues, semanticIssues, shapeChart } from './biChart';
 import { historyResult, publicationActions } from './history';
 import { createShareSession, loadSharedPreview } from './sharing';
-import { catalog, datasetResult, datasets, querySnapshot, sales } from './biFixtures';
+import type { createExchange } from './exchange';
+import {
+  catalog,
+  datasetIssues,
+  datasetResult,
+  datasets,
+  outputColumns,
+  querySnapshot,
+  type BiIssue
+} from './biFixtures';
 import { MockFailure, pageOf, type DemoRequest, type Fields } from './runtime';
 
 type Kind = 'dataset' | 'dimension' | 'metric' | 'chart' | 'dashboard';
@@ -16,7 +36,7 @@ type Version = Fields & {
   revisionNo: number;
   versionNo: string;
   status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED' | 'WITHDRAWN';
-  validation?: { valid: boolean; contentDigest: string; issues: string[]; validatedAt: string };
+  validation?: { valid: boolean; contentDigest: string; issues: BiIssue[]; validatedAt: string };
 };
 
 function bump(item: { versionNo: string }) {
@@ -30,6 +50,33 @@ function check(item: { versionNo: string }, expected: unknown) {
 function requireRecord<T>(value: T | undefined): T {
   if (!value) throw new MockFailure('找不到对应的演示资源或版本', 404);
   return value;
+}
+
+function requireMetadata(body: Fields) {
+  const name = String(body.name ?? '').trim();
+  if (!name || name.length > 120) throw new MockFailure('名称需填写 1 到 120 个字符');
+  if (String(body.description ?? '').length > 500) throw new MockFailure('描述不能超过 500 个字符');
+  return name;
+}
+
+function requireLayout(widgets: BiDashboardWidget[]) {
+  if (widgets.length > 50) throw new MockFailure('看板最多支持 50 个组件');
+  const keys = new Set<string>();
+  for (const [i, widget] of widgets.entries()) {
+    const { widgetKey, titleOverride, x, y, w, h } = widget;
+    if (!widgetKey.trim() || widgetKey.trim() !== widgetKey || widgetKey.length > 64 || keys.has(widgetKey))
+      throw new MockFailure('Widget key 不能为空或重复，长度上限为 64 个字符');
+    keys.add(widgetKey);
+    if (titleOverride && titleOverride.length > 120) throw new MockFailure('Widget 标题不能超过 120 个字符');
+    if (x < 0 || y < 0 || x + w > 12 || w < (widget.minW ?? 1) || h < (widget.minH ?? 1))
+      throw new MockFailure('组件尺寸超出画布或小于限制');
+    if (
+      widgets
+        .slice(0, i)
+        .some((other) => x < other.x + other.w && other.x < x + w && y < other.y + other.h && other.y < y + h)
+    )
+      throw new MockFailure('看板组件不能重叠，请调整布局');
+  }
 }
 
 function rows(value: unknown): Fields[] {
@@ -121,20 +168,37 @@ function seed() {
         maxRows: 500,
         queryTimeoutSeconds: 15,
         cacheTtlSeconds: 60,
-        bindings: i === 1 ? [{ name: 'region', type: 'FIXED', value: '华东', required: true }] : []
+        bindings:
+          code === 'RISK_DAILY'
+            ? [{ name: 'region', type: 'FIXED', value: '华东', required: true }]
+            : ['ORDER_SUMMARY', 'SALES_REGION'].includes(code)
+              ? [
+                  {
+                    name: 'region',
+                    type: 'VIEWER_FILTER',
+                    viewerFilterKey: 'region',
+                    value: null,
+                    required: code === 'ORDER_SUMMARY'
+                  }
+                ]
+              : []
       },
       i !== 3
     )
   );
-  const source = { datasetId: '1', datasetVersionId: '1' };
-  add('dimension', 'region', '销售地区', {
+  function sourceFor(code: string) {
+    const dataset = requireRecord(resources.dataset.find((item) => item.code === code));
+    return { datasetId: dataset.datasetId, datasetVersionId: dataset.currentPublishedVersionId };
+  }
+  const source = sourceFor('SALES_DAILY');
+  add('dimension', 'REGION', '销售地区', {
     ...source,
     sourceColumn: 'region',
     valueType: 'STRING',
     semanticType: 'CATEGORY',
     filterOperators: ['EQ', 'IN']
   });
-  add('dimension', 'day', '交易日期', {
+  add('dimension', 'DAY', '交易日期', {
     ...source,
     sourceColumn: 'day',
     valueType: 'DATE',
@@ -142,7 +206,7 @@ function seed() {
     timeGranularities: ['DAY', 'WEEK', 'MONTH'],
     filterOperators: ['EQ', 'BETWEEN']
   });
-  add('metric', 'amount', '销售额', {
+  add('metric', 'AMOUNT', '销售额', {
     ...source,
     sourceColumn: 'amount',
     aggregation: 'SUM',
@@ -150,7 +214,7 @@ function seed() {
     emptyValuePolicy: 'ZERO',
     currencyOrUnit: '元'
   });
-  add('metric', 'quantity', '订单量', {
+  add('metric', 'QUANTITY', '订单量', {
     ...source,
     sourceColumn: 'quantity',
     aggregation: 'SUM',
@@ -164,16 +228,51 @@ function seed() {
     dimensions: [{ dimensionVersionId: '1', role: 'CATEGORY', orderNo: 0 }],
     metrics: [{ metricVersionId: '1', role: 'VALUE', orderNo: 0 }]
   };
-  add('chart', 'regional_sales', '地区销售额', { ...chart, chartType: 'BAR' });
-  add('chart', 'order_mix', '各地区订单占比', {
+  add('chart', 'REGIONAL_SALES', '地区销售额', { ...chart, chartType: 'BAR' });
+  add('chart', 'ORDER_MIX', '各地区订单占比', {
     ...chart,
     chartType: 'DONUT',
     metrics: [{ metricVersionId: '2', role: 'VALUE', orderNo: 0 }]
   });
-  add('chart', 'sales_trend', '每日销售趋势', {
-    ...chart,
+
+  add('metric', 'REGIONAL_ORDERS', '地区订单量', {
+    ...sourceFor('ORDER_SUMMARY'),
+    sourceColumn: 'quantity',
+    aggregation: 'SUM',
+    resultType: 'INTEGER',
+    emptyValuePolicy: 'ZERO',
+    currencyOrUnit: '单'
+  });
+  const regional = sourceFor('SALES_REGION');
+  add('dimension', 'SALES_DATE', '销售日期', {
+    ...regional,
+    sourceColumn: 'day',
+    valueType: 'DATE',
+    semanticType: 'TIME',
+    timeGranularities: ['DAY'],
+    filterOperators: ['EQ', 'BETWEEN']
+  });
+  add('metric', 'REGIONAL_REVENUE', '地区销售额', {
+    ...regional,
+    sourceColumn: 'amount',
+    aggregation: 'SUM',
+    resultType: 'DECIMAL',
+    emptyValuePolicy: 'ZERO',
+    currencyOrUnit: '元'
+  });
+  add('chart', 'SALES_TREND', '每日销售趋势', {
+    datasetVersionId: regional.datasetVersionId,
+    style: {},
     chartType: 'LINE',
-    dimensions: [{ dimensionVersionId: '2', role: 'CATEGORY', orderNo: 0, timeGranularity: 'DAY' }]
+    dimensions: [{ dimensionVersionId: '3', role: 'CATEGORY', orderNo: 0, timeGranularity: 'DAY' }],
+    metrics: [{ metricVersionId: '4', role: 'VALUE', orderNo: 0 }]
+  });
+  add('chart', 'REGIONAL_ORDERS', '地区订单量', {
+    datasetVersionId: sourceFor('ORDER_SUMMARY').datasetVersionId,
+    chartType: 'KPI',
+    style: { legend: false },
+    dimensions: [],
+    metrics: [{ metricVersionId: '3', role: 'VALUE', orderNo: 0 }]
   });
   const widgets = ['1', '2', '3'].map((chartVersionId, i) => ({
     chartVersionId,
@@ -195,7 +294,7 @@ function seed() {
     filters: [],
     filterBindings: []
   };
-  add('dashboard', 'sales', '销售看板', {
+  add('dashboard', 'SALES', '销售看板', {
     ...grid,
     title: '销售经营分析',
     widgets,
@@ -204,17 +303,30 @@ function seed() {
       filterKey: 'region',
       widgetKey,
       chartVersionId,
-      dimensionVersionId: '1'
+      ...(chartVersionId === '3' ? { queryParameterName: 'region' } : { dimensionVersionId: '1' })
     }))
   });
-  add('dashboard', 'orders', '订单看板', { ...grid, title: '订单分析', widgets: [widgets[1]] });
+  add('dashboard', 'ORDERS', '订单看板', {
+    ...grid,
+    title: '订单分析',
+    widgets: [{ ...widgets[0], widgetKey: 'orders', chartVersionId: '4' }, widgets[1]],
+    filters: [{ filterKey: 'region', label: '订单地区', valueType: 'STRING', operator: 'EQ', required: true }],
+    filterBindings: [{ filterKey: 'region', widgetKey: 'orders', chartVersionId: '4', queryParameterName: 'region' }]
+  });
   const current = versions.dataset[0];
   versions.dataset.unshift({ ...current, versionId: '90', status: 'ARCHIVED', maxRows: 100, cacheTtlSeconds: 120 });
   current.revisionNo = 2;
   return { resources, versions };
 }
 
-export function createBiDemo(entries = catalog) {
+export function createBiDemo({
+  catalog: entries,
+  publishedQueries
+}: Pick<ReturnType<typeof createExchange>, 'catalog' | 'publishedQueries'>) {
+  function requireValidDataset(dataset: Version) {
+    const issue = datasetIssues(dataset, publishedQueries())[0];
+    if (issue) throw new MockFailure(issue.message, 400, issue.code);
+  }
   const { resources, versions } = seed();
   const shares = createShareSession();
   let sequence = 100;
@@ -240,16 +352,25 @@ export function createBiDemo(entries = catalog) {
   }
 
   function draftFields(kind: Kind, body: Fields, summary: Summary) {
-    if (kind !== 'metric' && kind !== 'dimension') return definition(entries, kind, body);
+    if (kind !== 'metric' && kind !== 'dimension') {
+      const draft = definition(publishedQueries(), kind, body);
+      if (kind === 'chart') chartSources(draft as BiChartVersion, 'current');
+      if (kind === 'dashboard') requireDashboardSources(draft);
+      return draft;
+    }
     const dataset = resource('dataset', summary.datasetId);
-    if (!dataset.currentPublishedVersionId) throw new MockFailure('数据集尚未发布');
-    return { ...definition(entries, kind, body, dataset.currentPublishedVersionId), datasetId: summary.datasetId };
+    if (!dataset.enabled || !dataset.currentPublishedVersionId) throw new MockFailure('数据集未启用或尚未发布');
+    return {
+      ...definition(publishedQueries(), kind, body, dataset.currentPublishedVersionId),
+      datasetId: summary.datasetId
+    };
   }
 
   function create(kind: Kind, body: Fields) {
     const code = String(body.code || '').trim();
-    const name = String(body.name || '').trim();
-    if (!name || !code) throw new MockFailure('请填写编码和名称');
+    const name = requireMetadata(body);
+    if (!/^[A-Z][A-Z0-9_]{0,63}$/.test(code))
+      throw new MockFailure('编码须以大写字母开头，只能包含大写字母、数字和下划线，最长 64 个字符');
     const semantic = kind === 'metric' || kind === 'dimension';
     if (resources[kind].some((row) => row.code === code && (!semantic || row.datasetId === body.datasetId))) {
       throw new MockFailure('编码已存在，请更换编码后重试');
@@ -302,8 +423,7 @@ export function createBiDemo(entries = catalog) {
     if (method === 'GET' && !action) return summary;
     if (method === 'POST' && action === 'drafts') return edit(kind, id);
     if (method === 'PUT' && !action) {
-      if (!String(body.name ?? '').trim()) throw new MockFailure('名称不能为空');
-      summary.name = String(body.name);
+      summary.name = requireMetadata(body);
       summary.description = body.description;
     } else if (method === 'PUT' && kind === 'dashboard' && action === 'navigation') {
       if (body.isDefault)
@@ -329,10 +449,18 @@ export function createBiDemo(entries = catalog) {
     check(current, body.expectedVersionNo ?? params.get('expectedVersionNo'));
     const summary = resource(kind, current[kind + 'Id']);
     if (method === 'POST' && action === 'preview') {
-      if (kind === 'dataset') return datasetResult(current, body);
-      if (kind === 'chart') return chartResult(current, body.result as Fields);
-      if (kind === 'dashboard')
-        return { definition: current, validation: current.validation ?? validate(kind, current) };
+      if (kind === 'dataset') {
+        requireValidDataset(current);
+        return datasetResult(current, body);
+      }
+      if (kind === 'chart') {
+        const chart = current as BiChartVersion;
+        const { dimensions, metrics } = chartSources(chart, 'current');
+        const problem = chartIssues(chart)[0];
+        if (problem) throw new MockFailure(problem.message, 400, problem.code);
+        return shapeChart(chart, body.result as BiDatasetQueryResult, dimensions, metrics);
+      }
+      if (kind === 'dashboard') return { definition: current, validation: validate(kind, current) };
     }
     if (current.status !== 'DRAFT') throw new MockFailure('此版本只读，请先创建草稿');
     if (method === 'PUT' && !action) {
@@ -355,12 +483,19 @@ export function createBiDemo(entries = catalog) {
     }
     if (method === 'POST' && action === 'validate') {
       current.validation = validate(kind, current);
+      bump(current);
       return current.validation;
     }
     if (method === 'POST' && action === 'publish') {
       check(summary, body['expected' + kind[0].toUpperCase() + kind.slice(1) + 'VersionNo']);
       if (!current.validation?.valid) throw new MockFailure('请先通过校验');
-      if (summary.currentPublishedVersionId) version(kind, summary.currentPublishedVersionId).status = 'ARCHIVED';
+      const issue = validate(kind, current).issues[0];
+      if (issue) throw new MockFailure(issue.message, 400, issue.code);
+      if (summary.currentPublishedVersionId) {
+        const previous = version(kind, summary.currentPublishedVersionId);
+        previous.status = 'ARCHIVED';
+        bump(previous);
+      }
       current.status = 'PUBLISHED';
       summary.currentPublishedVersionId = id;
       bump(summary);
@@ -371,9 +506,19 @@ export function createBiDemo(entries = catalog) {
   }
 
   function validate(kind: Kind, draft: Version) {
-    const issues = [];
-    if (kind === 'chart' && !rows(draft.metrics).length) issues.push('请选择指标');
-    if (kind === 'dashboard' && !rows(draft.widgets).length) issues.push('请至少添加一个组件');
+    let issues: BiIssue[] = [];
+    if (kind === 'dataset') issues = datasetIssues(draft, publishedQueries());
+    if (kind === 'dimension' || kind === 'metric') {
+      const dataset = resource('dataset', draft.datasetId);
+      if (!dataset.enabled || dataset.currentPublishedVersionId !== draft.datasetVersionId)
+        throw new MockFailure('数据集版本已变化，请重新加载后再操作', 409, 'BI_SEMANTIC_DATASET_CHANGED');
+      issues = semanticIssues(kind, draft, version('dataset', draft.datasetVersionId));
+    }
+    if (kind === 'chart') {
+      chartSources(draft as BiChartVersion, 'current');
+      issues = chartIssues(draft as BiChartVersion);
+    }
+    if (kind === 'dashboard') requireDashboardSources(draft);
     return {
       valid: !issues.length,
       issues,
@@ -382,38 +527,60 @@ export function createBiDemo(entries = catalog) {
     };
   }
 
-  function chartResult(chart: Version, result?: Fields) {
-    const records = result
-      ? rows(result.rows).map((row) =>
-          Object.fromEntries(Object.entries(row.values as Fields).map(([key, item]) => [key, (item as Fields).value]))
-        )
-      : sales;
-    const dimension = rows(chart.dimensions)[0];
-    const category = dimension ? String(version('dimension', dimension.dimensionVersionId).sourceColumn) : 'region';
-    const metrics = rows(chart.metrics).map((binding) => {
-      const metric = version('metric', binding.metricVersionId);
-      const item = resource('metric', metric.metricId);
-      return { key: item.code, name: item.name, column: String(metric.sourceColumn || 'quantity') };
-    });
-    const cells = records.slice(0, Number(chart.topN) || records.length) as Fields[];
-    const series = metrics.map(({ key, name, column }) => ({
-      key,
-      name,
-      values: cells.map((row) => Number(row[column]) || 0)
-    }));
+  // A new draft references current dependencies. A published viewer keeps its pinned revisions.
+  function chartSources(chart: BiChartVersion, selection: 'current' | 'pinned') {
+    function source(kind: 'dataset' | 'dimension' | 'metric', id: string): Version & { code: string; name: string } {
+      const def = version(kind, id);
+      const stable = resource(kind, def[kind + 'Id']);
+      if (selection === 'pinned') {
+        if (!stable.enabled || (def.status !== 'PUBLISHED' && def.status !== 'ARCHIVED')) {
+          throw new MockFailure('看板依赖已不可用', 409, 'BI_DEPENDENCY_UNAVAILABLE');
+        }
+      } else if (
+        !stable.enabled ||
+        stable.currentPublishedVersionId !== id ||
+        (kind !== 'dataset' && def.datasetVersionId !== chart.datasetVersionId)
+      ) {
+        throw new MockFailure(
+          '数据集、维度或指标的发布版本已变更',
+          409,
+          kind === 'dataset' ? 'BI_CHART_DATASET_CHANGED' : 'BI_CHART_DEPENDENCY_CHANGED'
+        );
+      }
+      return { ...def, code: stable.code, name: stable.name };
+    }
     return {
-      categories: cells.map((row) => String(row[category])),
-      series,
-      metrics: Object.fromEntries(series.map((item) => [item.key, item.values.reduce((sum, value) => sum + value, 0)])),
-      columns: [
-        { key: category, label: category === 'day' ? '交易日期' : '地区', scalarType: 'STRING', role: 'DIMENSION' },
-        ...metrics.map(({ key, name }) => ({ key, label: name, scalarType: 'DECIMAL', role: 'METRIC' }))
-      ],
-      rows: cells.map((row, i) => ({
-        [category]: { type: 'STRING', value: String(row[category]) },
-        ...Object.fromEntries(series.map((item) => [item.key, { type: 'DECIMAL', value: item.values[i] }]))
-      }))
+      dataset: source('dataset', chart.datasetVersionId),
+      dimensions: chart.dimensions.map(
+        (item) => source('dimension', item.dimensionVersionId) as BiDimensionVersion & { code: string; name: string }
+      ),
+      metrics: chart.metrics.map(
+        (item) => source('metric', item.metricVersionId) as BiMetricVersion & { code: string; name: string }
+      )
     };
+  }
+
+  function requireDashboardSources(draft: Fields) {
+    requireLayout(draft.widgets as BiDashboardWidget[]);
+    for (const widget of rows(draft.widgets)) {
+      const chart = version('chart', widget.chartVersionId) as BiChartVersion;
+      const stable = resource('chart', chart.chartId);
+      if (!stable.enabled || stable.currentPublishedVersionId !== chart.versionId)
+        throw new MockFailure('图表版本已变更，请重新选择已发布图表', 409, 'BI_DASHBOARD_DEPENDENCY_CHANGED');
+      const { dataset, dimensions } = chartSources(chart, 'current');
+      for (const binding of rows(draft.filterBindings).filter((b) => b.widgetKey === widget.widgetKey)) {
+        const valid = binding.dimensionVersionId
+          ? dimensions.some((d) => d.versionId === binding.dimensionVersionId)
+          : (dataset.bindings as DatasetParameterBinding[]).some(
+              (p) =>
+                p.name === binding.queryParameterName &&
+                p.type === 'VIEWER_FILTER' &&
+                p.viewerFilterKey === binding.filterKey
+            );
+        if (!valid || binding.chartVersionId !== chart.versionId)
+          throw new MockFailure('筛选器与图表不兼容，请重新选择图表', 400, 'BI_DASHBOARD_BINDING_INVALID');
+      }
+    }
   }
 
   function dashboardDefinition(item: Summary) {
@@ -478,14 +645,24 @@ export function createBiDemo(entries = catalog) {
     { method, body }: Pick<DemoRequest, 'method' | 'body'>
   ): unknown {
     const published = resources.dashboard.filter((row) => row.currentPublishedVersionId && row.enabled);
-    if (!code && method === 'GET') return published.map(dashboardDefinition);
-    const item = requireRecord(published.find((row) => row.code === code || row.dashboardId === code));
+    if (!code && method === 'GET')
+      return published
+        .map(dashboardDefinition)
+        .sort(
+          (a, b) =>
+            Number(b.isDefault) - Number(a.isDefault) ||
+            Number(a.displayOrder) - Number(b.displayOrder) ||
+            a.dashboardName.localeCompare(b.dashboardName)
+        );
+    const item = requireRecord(published.find((row) => row.code === code));
     const definition = dashboardDefinition(item);
     if (method === 'GET' && action === 'published') return definition;
     if (method !== 'POST') return undefined;
     if (body.expectedRevision && body.expectedRevision !== definition.revisionNo)
       throw new MockFailure('请先刷新看板', 409);
     if (action === 'share-links') {
+      for (const widget of rows(definition.widgets))
+        chartSources(version('chart', widget.chartVersionId) as BiChartVersion, 'pinned');
       return {
         shareLinkId: String(++sequence),
         shareToken: shares.publish(code, (query) =>
@@ -508,22 +685,45 @@ export function createBiDemo(entries = catalog) {
     const keys = Array.isArray(body.widgetKeys) ? body.widgetKeys : [];
     const filters = body.filters as Record<string, Fields>;
     const widgets = rows(definition.widgets)
-      .filter((widget) => !keys.length || keys.includes(widget.widgetKey))
+      .filter((widget) => (keys.length ? keys.includes(widget.widgetKey) : widget.visible !== false))
       .map((widget) => {
-        const selected = rows(definition.filterBindings).find((binding) => binding.widgetKey === widget.widgetKey);
-        const region = selected && filters?.[String(selected.filterKey)]?.value;
-        const result = datasetResult(
-          { bindings: [], maxRows: sales.length },
-          { viewerFilterValues: { region: { value: region } } }
-        );
-        const data = chartResult(version('chart', widget.chartVersionId), result);
-        return {
-          widgetKey: widget.widgetKey,
-          status: data.rows.length ? 'SUCCESS' : 'EMPTY',
-          data,
-          cacheHit: false,
-          refreshedAt: now
-        };
+        const base = { widgetKey: widget.widgetKey, cacheHit: false, refreshedAt: now };
+        try {
+          const chart = version('chart', widget.chartVersionId) as BiChartVersion;
+          const { dataset, dimensions, metrics } = chartSources(chart, 'pinned');
+          const viewerFilterValues: Fields = {};
+          const constraints = new Map<string, unknown>();
+          for (const binding of rows(definition.filterBindings).filter((b) => b.widgetKey === widget.widgetKey)) {
+            const filter = requireRecord(rows(definition.filters).find((f) => f.filterKey === binding.filterKey));
+            const parameter = (dataset.bindings as DatasetParameterBinding[]).find(
+              (b) => b.name === binding.queryParameterName
+            );
+            const target =
+              filters?.[String(binding.filterKey)]?.value ??
+              parameter?.value ??
+              (filter.defaultValue as Fields | undefined)?.value;
+            if (target == null || target === '') {
+              if (filter.required || parameter?.required)
+                return { ...base, status: 'WAITING_INPUT', errorCode: 'BI_REQUIRED_INPUT_MISSING' };
+              continue;
+            }
+            if (binding.queryParameterName) {
+              viewerFilterValues[String(filter.filterKey)] = { type: filter.valueType, value: target };
+            } else {
+              const column = version('dimension', binding.dimensionVersionId).sourceColumn;
+              constraints.set(String(column), target);
+            }
+          }
+          const result = datasetResult(dataset, { viewerFilterValues });
+          for (const [column, target] of constraints)
+            result.rows = result.rows.filter((row) => String(row.values[column]?.value) === String(target));
+          const data = shapeChart(chart, result, dimensions, metrics);
+          const hasData = data.rows.length || data.categories.length || Object.keys(data.metrics).length;
+          return { ...base, status: hasData ? 'SUCCESS' : 'EMPTY', data };
+        } catch (error) {
+          if (!(error instanceof MockFailure)) throw error;
+          return { ...base, status: 'ERROR', errorCode: error.code ?? 'BI_SCHEMA_CHANGED', message: error.message };
+        }
       });
     return {
       dashboardVersionId: definition.dashboardVersionId,
@@ -577,7 +777,7 @@ export function createBiDemo(entries = catalog) {
     const view = path.match(/^\/bi\/dashboards\/([^/]+)\/(published|query|share-links)$/);
     if (view) return publishedDashboard(decodeURIComponent(view[1]), view[2], request);
     const shared = path.match(/^\/public\/share-links\/prototype-share-token\/bi-dashboard(\/query)?$/);
-    if (shared) return publishedDashboard('sales', shared[1] ? 'query' : 'published', request);
+    if (shared) return publishedDashboard('SALES', shared[1] ? 'query' : 'published', request);
     if (path.startsWith('/public/share-links/')) return loadSharedPreview(request);
     const metadata = path.match(
       /^\/metadata-changes\/BI_(DATASET|DIMENSION|METRIC|CHART|DASHBOARD)\/(\d+)\/versions(?:\/(compare|\d+)(?:\/(publication))?)?$/
@@ -600,7 +800,7 @@ export function createBiDemo(entries = catalog) {
     return resources.dataset.flatMap((row) => {
       if (!row.enabled || !row.currentPublishedVersionId) return [];
       const data = version('dataset', row.currentPublishedVersionId);
-      const fields = JSON.parse(String(data.outputSchemaSnapshot)) as { name: string; type: string }[];
+      const fields = outputColumns(String(data.outputSchemaSnapshot));
       return [
         {
           datasetId: String(row.datasetId),

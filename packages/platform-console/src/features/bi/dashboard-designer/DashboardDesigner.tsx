@@ -1,7 +1,7 @@
 import { useBiEditorLoad } from '../resource-editor/useBiEditorLoad';
 import { usePagedCatalog } from '../../../shared/hooks/usePagedCatalog';
 import type { PageResult } from '../../../shared/api/pageTypes';
-import { useFeedback } from '../../../shared/design/useFeedback';
+import { useConfirmAction, useFeedback } from '../../../shared/design/useFeedback';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
 import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
@@ -75,6 +75,7 @@ export function DashboardDesigner({
   onPublished
 }: DashboardDesignerProps) {
   const { message } = useFeedback();
+  const confirm = useConfirmAction();
   const requests = useRequestEpoch();
   const changes = useBiDraftChanges();
   const metadata = useBiMetadataSave(getDashboard, updateDashboardMetadata);
@@ -85,7 +86,7 @@ export function DashboardDesigner({
   const [chartPage, setChartPage] = useState<PageResult<BiChartSummary>>();
   const chartSearch = usePagedCatalog(chartPage, query => listCharts({ ...query, enabled: true, versionStatus: 'PUBLISHED' }), item => item.chartId, '图表');
   const [pinnedLabels, setPinnedLabels] = useState<Record<string, string>>({});
-  const [draftWidget, setDraftWidget] = useState<DashboardDraftWidget>(emptyWidget);
+  const [draftWidget, setDraftWidget] = useState<DashboardDraftWidget>();
   const [widgets, setWidgets] = useState<DashboardDraftWidget[]>([]);
   const [layoutEdited, setLayoutEdited] = useState(false);
   const [filterBindings, setFilterBindings] = useState<BiDashboardFilterBinding[]>([]);
@@ -98,14 +99,17 @@ export function DashboardDesigner({
   const [versionNo, setVersionNo] = useState<string>();
   const [validation, setValidation] = useState<BiValidationResult>();
   const [error, setError] = useState<string>();
-  const operation = useBiEditorAction(initialVersionId, setError);
+  const [widgetError, setWidgetError] = useState<string>();
+  const addingWidget = draftWidget !== undefined;
+  const operation = useBiEditorAction(initialVersionId, addingWidget ? setWidgetError : setError);
   const [previewWarning, setPreviewWarning] = useState<string>();
   const [previewDefinition, setPreviewDefinition] = useState<BiDashboardVersion>();
   const [previewLoading, setPreviewLoading] = useState(false);
 
   const immutableDefinition = Boolean(loadedVersion && loadedVersion.status !== 'DRAFT');
-  const selectedWidget = widgets.find((widget) => widget.widgetKey === selectedWidgetKey) ?? draftWidget;
-  const offPageCharts = [...new Set([...widgets, draftWidget].map(widget => widget.chartVersionId)
+  const addWidgetLabel = addingWidget && widgets.length > 0 ? '确认添加' : '添加 Widget';
+  const selectedWidget = draftWidget ?? widgets.find(widget => widget.widgetKey === selectedWidgetKey) ?? emptyWidget;
+  const offPageCharts = [...new Set([...widgets, draftWidget].map(widget => widget?.chartVersionId)
     .filter(id => id && !chartPage?.items.some(chart => chart.currentPublishedVersionId === id)))].sort().join(',');
   useEffect(() => {
     if (!offPageCharts || !chartPage) return;
@@ -170,6 +174,8 @@ export function DashboardDesigner({
       setCode(dashboard.code);
       setName(dashboard.name);
       setDescription(dashboard.description ?? '');
+      setDraftWidget(undefined);
+      setWidgetError(undefined);
       setWidgets(version.widgets.map(toDraftWidget));
       setLayoutEdited(false);
       setFilterBindings(version.filterBindings);
@@ -185,21 +191,55 @@ export function DashboardDesigner({
   const metadataReadonly = !initialReady || !permissions.canWrite || operation.pending;
   const readonly = metadataReadonly || immutableDefinition;
 
-  async function addDraftWidget() {
-    setError(undefined);
-    const chart = await getChartVersion(draftWidget.chartVersionId.trim());
-    if (chart.status !== 'PUBLISHED') {
-      setError('请选择已发布 Chart Version');
+  function cancelWidget() {
+    setDraftWidget(undefined);
+    setWidgetError(undefined);
+  }
+
+  async function selectWidget(key: string) {
+    if (operation.isLocked()) return;
+    if (addingWidget) {
+      if (!await confirm({
+        title: '放弃正在添加的 Widget？',
+        content: '当前输入尚未添加到看板。',
+        okText: '放弃添加', cancelText: '继续添加'
+      })) return;
+      cancelWidget();
+    }
+    setWidgetError(undefined);
+    setSelectedWidgetKey(key);
+  }
+
+  function addDraftWidget() {
+    if (readonly || operation.isLocked()) return;
+    if (!addingWidget && widgets.length) {
+      setWidgetError(undefined);
+      const bottom = Math.max(...widgets.map(widget => widget.y + widget.h));
+      setDraftWidget({ ...emptyWidget, y: bottom });
       return;
     }
-    try {
+    if (!draftWidget?.chartVersionId) {
+      setWidgetError('请选择已发布 Chart Version');
+      return;
+    }
+    const widgetKey = normalizeWidgetKey(draftWidget.widgetKey);
+    if (!widgetKey) {
+      setWidgetError('请填写包含字母或数字的 Widget key');
+      return;
+    }
+    return operation.run('添加 Widget', async isCurrent => {
+      const chart = await getChartVersion(draftWidget.chartVersionId);
+      if (!isCurrent()) return;
+      if (chart.status !== 'PUBLISHED') {
+        setWidgetError('请选择已发布 Chart Version');
+        return;
+      }
       const nextWidget = {
-        ...draftWidget,
-        widgetKey: normalizeWidgetKey(draftWidget.widgetKey),
-        chartVersionId: chart.versionId,
+        ...draftWidget, widgetKey, chartVersionId: chart.versionId,
         title: draftWidget.title.trim() || chart.chartType
       };
       const next = addWidget(widgets, nextWidget);
+      changes.markDirty();
       setLayoutEdited(true);
       setWidgets(next);
       setSelectedWidgetKey(nextWidget.widgetKey);
@@ -213,18 +253,16 @@ export function DashboardDesigner({
           }));
         }
       }
-      setDraftWidget({ ...emptyWidget, y: next.length * 3 });
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Widget 添加失败');
-    }
+      setDraftWidget(undefined);
+    });
   }
 
   function commitWidget(next: DashboardDraftWidget, previousKey: string | undefined, remappedBindings?: BiDashboardFilterBinding[]) {
-    changes.markDirty();
     if (previousKey === undefined) {
       setDraftWidget(next);
       return;
     }
+    changes.markDirty();
     const previous = widgets.find(widget => widget.widgetKey === previousKey);
     if (previous && (previous.x !== next.x || previous.y !== next.y || previous.w !== next.w || previous.h !== next.h)) setLayoutEdited(true);
     setWidgets(current => current.map(widget => widget.widgetKey === previousKey ? next : widget));
@@ -238,9 +276,10 @@ export function DashboardDesigner({
   }
 
   function updateSelectedWidget(next: DashboardDraftWidget) {
-    const previousKey = selectedWidgetKey;
+    setWidgetError(undefined);
+    const previousKey = addingWidget ? undefined : selectedWidgetKey;
     if (previousKey !== undefined && widgets.some(widget => widget.widgetKey !== previousKey && widget.widgetKey === next.widgetKey)) {
-      setError('Widget key 必须唯一，请选择其他编码');
+      setWidgetError('Widget key 必须唯一，请选择其他编码');
       return;
     }
     const bound = filterBindings.filter(binding => binding.widgetKey === previousKey);
@@ -257,7 +296,7 @@ export function DashboardDesigner({
         ? chart.dimensions.some(dimension => dimension.dimensionVersionId === binding.dimensionVersionId)
         : previousChart?.datasetVersionId === chart.datasetVersionId);
       if (!compatible) {
-        setError('所选图表与已绑定筛选器不兼容。请选择保留原维度且绑定相同 Dataset Version 的图表，或保留当前图表后编辑其他配置。');
+        setWidgetError('所选图表与已绑定筛选器不兼容。请选择保留原维度且绑定相同 Dataset Version 的图表，或保留当前图表后编辑其他配置。');
         return;
       }
       commitWidget(next, previousKey, filterBindings.map(binding => binding.widgetKey === previousKey
@@ -456,25 +495,25 @@ export function DashboardDesigner({
 
   const actions = (
     <Space className="bi-dashboard-action-bar" wrap>
-      <Button aria-label={immutableDefinition ? '保存信息' : '保存草稿'} disabled={!initialReady || !permissions.canWrite || operation.pending} loading={operation.activeAction === '保存'} onClick={saveDraft}>{immutableDefinition ? '保存信息' : '保存草稿'}</Button>
-      <Button aria-label="校验" disabled={!initialReady || immutableDefinition || changes.dirty || !permissions.canWrite || operation.pending || !versionId} loading={operation.activeAction === '校验'} onClick={validateDraft}>校验</Button>
+      <Button aria-label={immutableDefinition ? '保存信息' : '保存草稿'} disabled={!initialReady || addingWidget || !permissions.canWrite || operation.pending} loading={operation.activeAction === '保存'} onClick={saveDraft}>{immutableDefinition ? '保存信息' : '保存草稿'}</Button>
+      <Button aria-label="校验" disabled={!initialReady || immutableDefinition || addingWidget || changes.dirty || !permissions.canWrite || operation.pending || !versionId} loading={operation.activeAction === '校验'} onClick={validateDraft}>校验</Button>
       <Button
         aria-label="预览"
-        disabled={!initialReady || immutableDefinition || changes.dirty || !permissions.canWrite || operation.pending || !versionId || previewLoading}
+        disabled={!initialReady || immutableDefinition || addingWidget || changes.dirty || !permissions.canWrite || operation.pending || !versionId || previewLoading}
         loading={previewLoading}
         onClick={previewDraft}
       >预览</Button>
       <Button
         aria-label="发布"
         type="primary"
-        disabled={!initialReady || immutableDefinition || changes.dirty || !permissions.canPublish || operation.pending || !versionId || widgets.length === 0 || capacityIssues.length > 0 || validation?.valid !== true}
+        disabled={!initialReady || immutableDefinition || addingWidget || changes.dirty || !permissions.canPublish || operation.pending || !versionId || widgets.length === 0 || capacityIssues.length > 0 || validation?.valid !== true}
         loading={operation.activeAction === '发布'} onClick={publishDraft}
       >发布</Button>
     </Space>
   );
 
   const content = (
-    <AnalyticsEditorShell dirty={changes.dirty} busy={operation.pending} showHeading={!embedded}
+    <AnalyticsEditorShell dirty={changes.dirty || addingWidget} busy={operation.pending} showHeading={!embedded}
       title="看板设计"
       actions={actions}
     >
@@ -575,12 +614,12 @@ export function DashboardDesigner({
                 layoutConfig={loadedVersion ? { gridColumns: loadedVersion.gridColumns, rowHeight: loadedVersion.rowHeight, gridGap: loadedVersion.gridGap } : undefined}
                 widgets={widgets}
                 chartLabelByVersionId={chartLabelByVersionId}
-                selectedWidgetKey={selectedWidgetKey}
-                canWrite={!readonly}
+                selectedWidgetKey={addingWidget ? undefined : selectedWidgetKey}
+                canWrite={!readonly && !addingWidget}
                 onLayoutChange={handleLayoutChange}
                 acceptAutomaticLayout={layoutEdited}
                 onUserChange={() => { setLayoutEdited(true); changes.markDirty(); }}
-                onSelectWidget={setSelectedWidgetKey}
+                onSelectWidget={key => void selectWidget(key)}
               />
             </Card>
             <Card title="筛选器绑定" size="small" className="bi-dashboard-filter-card">
@@ -594,9 +633,18 @@ export function DashboardDesigner({
           </div>
           <Card title="Widget 配置" size="small" className="bi-dashboard-sidebar">
             <DashboardWidgetInspector widget={selectedWidget} charts={chartSearch.items} search={chartSearch} pinnedLabel={chartLabelByVersionId[selectedWidget.chartVersionId]} readonly={readonly} onChange={updateSelectedWidget} />
-            <Button disabled={readonly} onClick={() => void addDraftWidget()}>
-              添加 Widget
-            </Button>
+            {widgetError && <Alert type="error" showIcon message={widgetError} />}
+            <Space wrap>
+              <Button
+                aria-label={addWidgetLabel}
+                disabled={readonly}
+                loading={operation.activeAction === '添加 Widget'}
+                onClick={() => void addDraftWidget()}
+              >
+                {addWidgetLabel}
+              </Button>
+              {addingWidget && <Button disabled={readonly} onClick={cancelWidget}>取消添加</Button>}
+            </Space>
           </Card>
         </div>
         </div>

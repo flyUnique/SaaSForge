@@ -41,7 +41,7 @@ function createSession(tenantId: string) {
   const im = createIm(tenantId, createImChannels(tenantId, agents, directory, credentials), files);
   const documents = createDocuments(files);
   const exchange = createExchange(tenantId, files);
-  const bi = createBiDemo(exchange.catalog);
+  const bi = createBiDemo(exchange);
   const reports = createReportsDemo(bi.reportDatasets, files);
   return {
     permissions: security.permissions,

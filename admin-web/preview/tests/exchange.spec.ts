@@ -38,6 +38,23 @@ test('录入租户查询、解析 SQL、审阅发布，数据集直接选用新�
   await openMenu(page, '/platform/bi/datasets');
   await page.getByText('新增数据集', { exact: true }).click();
   await expect(editor).toContainText('user_daily_query');
+  await editor.getByLabel('编码', { exact: true }).fill('WEEKLY_SALES');
+  await editor.getByLabel('名称', { exact: true }).fill('周销售汇总');
+  await choose(
+    page,
+    editor.getByRole('combobox', { name: '已发布查询', exact: true }),
+    'user_daily_query',
+    'user_daily_query'
+  );
+  await editor.getByLabel('保存草稿').click();
+  await expect(editor).toBeHidden();
+  const main = page.locator('main');
+  await main.getByLabel('校验', { exact: true }).click();
+  await expect(main.getByLabel('发布', { exact: true })).toBeEnabled();
+  await main.getByLabel('预览', { exact: true }).click();
+  await expect(main).toContainText('预览成功，返回');
+  await expect(main.getByRole('columnheader')).toHaveText(['region', 'amount']);
+  await expect(main.getByRole('row').filter({ hasText: '华东' })).toContainText('18260');
 });
 
 test('新建数据源提交后首版审批，工作区与列表同步显示发布状态', async ({ consolePage: page }) => {

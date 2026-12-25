@@ -221,7 +221,7 @@ test('数据集安装并正式应用后，停用本地版本只改变对应资�
   const select = (name: string, value: string) =>
     choose(page, dialog.getByRole('combobox', { name, exact: true }), value);
   await select('资源类型', '数据集');
-  await select('资源', '销售日报 (sales_daily)');
+  await select('资源', '销售日报 (SALES_DAILY)');
   await select('已发布版本', '销售日报 · v2');
   await dialog.getByText('生成发布包并检查依赖').click();
   await select('已登记目标', 'test · demo');
@@ -229,7 +229,7 @@ test('数据集安装并正式应用后，停用本地版本只改变对应资�
   await expect(dialog).toContainText('安装 ID：2');
   await dialog.getByText('关闭', { exact: true }).last().click();
   await history.getByText('刷新').click();
-  await history.getByRole('row').filter({ hasText: 'sales_daily' }).getByText('查看').click();
+  await history.getByRole('row').filter({ hasText: 'SALES_DAILY' }).getByText('查看').click();
   await main.getByText('保存并检查', { exact: true }).click();
   await main.getByText('开始安装', { exact: true }).click();
   await main.getByRole('tab', { name: '正式应用' }).click();

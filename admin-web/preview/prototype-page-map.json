@@ -637,7 +637,8 @@
       "pageSource": "packages/platform-console/src/pages/bi-dashboards/BiDashboardsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "bi.spec.ts"
+        "bi.spec.ts",
+        "biWidgets.spec.ts"
       ]
     },
     {
@@ -647,7 +648,8 @@
       "pageSource": "packages/platform-console/src/pages/bi-dashboard-designer/BiDashboardDesignerPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "bi.spec.ts"
+        "bi.spec.ts",
+        "biWidgets.spec.ts"
       ]
     },
     {
@@ -657,7 +659,9 @@
       "pageSource": "packages/platform-console/src/pages/bi-datasets/BiDatasetsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "bi.spec.ts"
+        "bi.spec.ts",
+        "biDependencies.spec.ts",
+        "exchange.spec.ts"
       ]
     },
     {
@@ -667,7 +671,9 @@
       "pageSource": "packages/platform-console/src/pages/bi-datasets/BiDatasetEditorPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "bi.spec.ts"
+        "bi.spec.ts",
+        "biDependencies.spec.ts",
+        "exchange.spec.ts"
       ]
     },
     {
@@ -678,6 +684,7 @@
       "rendering": "production-component",
       "tests": [
         "exchange.spec.ts",
+        "biDependencies.spec.ts",
         "linkedTabs.spec.ts"
       ]
     },
@@ -689,6 +696,7 @@
       "rendering": "production-component",
       "tests": [
         "exchange.spec.ts",
+        "biDependencies.spec.ts",
         "linkedTabs.spec.ts"
       ]
     },
@@ -700,6 +708,7 @@
       "rendering": "production-component",
       "tests": [
         "exchange.spec.ts",
+        "biDependencies.spec.ts",
         "linkedTabs.spec.ts"
       ]
     },
@@ -711,6 +720,7 @@
       "rendering": "production-component",
       "tests": [
         "exchange.spec.ts",
+        "biDependencies.spec.ts",
         "linkedTabs.spec.ts"
       ]
     },
@@ -721,7 +731,8 @@
       "pageSource": "packages/platform-console/src/pages/bi-charts/BiChartsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "bi.spec.ts"
+        "bi.spec.ts",
+        "biDependencies.spec.ts"
       ]
     },
     {
@@ -731,7 +742,8 @@
       "pageSource": "packages/platform-console/src/pages/bi-charts/BiChartEditorPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "bi.spec.ts"
+        "bi.spec.ts",
+        "biDependencies.spec.ts"
       ]
     },
     {
@@ -741,7 +753,8 @@
       "pageSource": "packages/platform-console/src/pages/bi-semantics/BiSemanticsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "bi.spec.ts"
+        "bi.spec.ts",
+        "biDependencies.spec.ts"
       ]
     },
     {
@@ -751,7 +764,8 @@
       "pageSource": "packages/platform-console/src/pages/bi-semantics/BiDimensionEditorPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "bi.spec.ts"
+        "bi.spec.ts",
+        "biDependencies.spec.ts"
       ]
     },
     {
@@ -761,7 +775,8 @@
       "pageSource": "packages/platform-console/src/pages/bi-semantics/BiMetricEditorPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "bi.spec.ts"
+        "bi.spec.ts",
+        "biDependencies.spec.ts"
       ]
     },
     {
@@ -785,13 +800,15 @@
       ]
     },
     {
-      "previewPath": "/dashboard/1",
+      "previewPath": "/dashboard/SALES",
       "routePattern": "dashboard/:dashboardCode",
       "componentName": "DashboardViewerPage",
       "pageSource": "admin-web/src/pages/dashboard/DashboardViewerPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "bi.spec.ts"
+        "bi.spec.ts",
+        "biDependencies.spec.ts",
+        "biWidgets.spec.ts"
       ]
     },
     {
@@ -801,7 +818,9 @@
       "pageSource": "admin-web/src/pages/dashboard/DashboardPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "bi.spec.ts"
+        "bi.spec.ts",
+        "biDependencies.spec.ts",
+        "biWidgets.spec.ts"
       ]
     }
   ]
