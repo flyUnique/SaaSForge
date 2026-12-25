@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { choose, openMenu, platform, test } from './console';
+import { changeDatasetStatus } from './datasets';
 
 async function addDataset(page: Page, query: string) {
   await openMenu(page, '/platform/bi/datasets');
@@ -226,13 +227,8 @@ test('表格可只选维度，预览只返回一列并允许发布', async ({ co
 });
 
 test('停用销售日报后看板按组件报错，重试保留独立的趋势图，重新启用后恢复', async ({ consolePage: page }) => {
-  const toggle = async (state: string) => {
-    await openMenu(page, '/platform/bi/datasets');
-    const row = page.locator('tr[data-row-key]').filter({ hasText: 'SALES_DAILY' });
-    await row.getByText(state, { exact: true }).click();
-    const confirm = page.locator('.ant-popconfirm');
-    await confirm.getByText('确定' + state).click();
-    await expect(row).toContainText('已' + state);
+  const toggle = async (state: '启用' | '停用') => {
+    await changeDatasetStatus(page, 'SALES_DAILY', state);
     await page.getByText('返回业务后台').click();
   };
   const grid = page.locator('.bi-dashboard-grid');

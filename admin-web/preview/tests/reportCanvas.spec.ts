@@ -1,0 +1,154 @@
+import { expect } from '@playwright/test';
+import { test } from './console';
+import { startReport, publishAndRun, firstSheetXml } from './reportDesigner';
+
+test('使用单元格引用和舍入函数，预览、运行、导出 Excel 都显示计算后的值', async ({ consolePage: page }) => {
+  const { go, formula, btn, saveAndCheck } = await startReport(page);
+  await go('E4');
+  await expect(page.getByRole('complementary', { name: '属性' })).toContainText('profit_rate');
+  await formula.fill('=ROUND(ABS(D4-B4)/B4,2)');
+  await page.getByLabel('应用公式').click();
+  await saveAndCheck();
+  await btn('预览').click();
+  await expect(page.getByRole('region', { name: '用户呈现预览' })).toContainText('0.75');
+  await btn('返回设计').click();
+  await publishAndRun(page);
+  await expect(page.getByTestId('spreadsheet-viewer-grid')).toContainText('0.75');
+  expect(await firstSheetXml(page)).toContain('0.75');
+});
+
+test('键盘定位错误纠正后进入专注模式，取消错误公式、保存并预览正确值', async ({ consolePage: page }) => {
+  const { canvas, address, formula, go, btn } = await startReport(page, false);
+  await canvas.click({ position: { x: 140, y: 86 } });
+  await page.keyboard.press('Control+g');
+  await expect(address).toBeFocused();
+  await address.fill('Z999');
+  await address.press('Enter');
+  await expect(page.getByText(/请输入 A1 到 Z100/)).toBeVisible();
+  await go('c5');
+  await expect(address).toHaveValue('C5');
+  await btn('专注模式').click();
+  await expect(page.getByRole('complementary', { name: '属性' })).toBeHidden();
+  await formula.fill('=1+');
+  await formula.press('Enter');
+  await expect(page.getByLabel('取消公式编辑')).toBeVisible();
+  await formula.press('Escape');
+  await expect(formula).toHaveValue('');
+  await expect(page.getByLabel('保存草稿')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('complementary', { name: '属性' })).toBeVisible();
+  await formula.fill('=4*8+7');
+  await formula.press('Enter');
+  await expect(page.getByLabel('保存草稿')).toBeEnabled();
+  await page.keyboard.press('Control+s');
+  await expect(page.getByLabel('保存草稿')).toBeDisabled();
+  await page.getByLabel('校验', { exact: true }).click();
+  await btn('预览').click();
+  await expect(page.getByRole('region', { name: '用户呈现预览' })).toContainText('39');
+});
+
+test('循环引用和参数数量错误时阻止发布，修正后重新校验并按十进制舍入', async ({ consolePage: page }) => {
+  const { go, formula, btn, saveAndCheck } = await startReport(page);
+  for (const value of ['=E4+1', '=ROUND(1,2,3)']) {
+    await go('E4');
+    await formula.fill(value);
+    await formula.press('Enter');
+    await saveAndCheck();
+    await expect(page.getByText('校验未通过，请处理下方问题')).toBeVisible({ timeout: 3200 });
+    await expect(btn('发布')).toBeDisabled();
+    await btn('设计画布').click();
+  }
+  await go('E4');
+  await formula.fill('=ROUND(1.005,2)+ROUND_EVEN(2.5)');
+  await formula.press('Enter');
+  await saveAndCheck();
+  await btn('检查发布条件').click();
+  await expect(page.getByText('当前草稿校验通过')).toBeVisible();
+  await expect(btn('发布')).toBeEnabled();
+  await btn('预览').click();
+  await expect(page.getByRole('region', { name: '用户呈现预览' })).toContainText('3.01');
+});
+
+test('窄屏工作区收起格式菜单后可切换画布与属性，复制格式、清除后重新粘贴并保存', async ({ consolePage: page }) => {
+  const { canvas, btn } = await startReport(page, false);
+  await page.setViewportSize({ width: 320, height: 760 });
+  const more = btn('更多格式');
+  const right = page.getByRole('menuitem', { name: '右对齐' });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(right).toBeVisible();
+  const menu = page.getByRole('menu').filter({ has: right });
+  await expect.poll(() => menu.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(right).toBeHidden();
+  await expect(more).toBeFocused();
+  await more.click();
+  await right.click();
+  const save = page.getByLabel('保存草稿');
+  await expect(save).toBeEnabled();
+  await page.setViewportSize({ width: 1024, height: 760 });
+  const workspace = page.getByRole('radiogroup', { name: '报表工作区' });
+  for (const panel of ['资源', '属性']) {
+    await workspace.getByText(panel).click();
+    await expect(page.getByRole('complementary', { name: panel })).toBeVisible();
+  }
+  await workspace.getByText('画布').click();
+  await expect(canvas).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(btn('右对齐')).toHaveClass(/ant-btn-primary/);
+  await btn('斜体').click();
+  await btn('垂直居中').click();
+  await btn('复制格式').click();
+  await btn('清除格式').click();
+  await expect(btn('右对齐')).not.toHaveClass(/ant-btn-primary/);
+  await expect(btn('斜体')).not.toHaveClass(/ant-btn-primary/);
+  await btn('粘贴格式').click();
+  for (const name of ['右对齐', '垂直居中', '斜体']) await expect(btn(name)).toHaveClass(/ant-btn-primary/);
+  await save.click();
+  await expect(save).toBeDisabled();
+  await btn('返回').click();
+  const row = page.getByRole('row').filter({ hasText: '月度收益' });
+  await row.getByRole('button', { name: '设计' }).click();
+  await expect(canvas).toBeVisible();
+  for (const name of ['右对齐', '垂直居中', '斜体']) await expect(btn(name)).toHaveClass(/ant-btn-primary/);
+});
+
+test('编辑参数和数据集时取消支持继续编辑或放弃，引用中的参数不能删除', async ({ consolePage: page }) => {
+  const { btn, go, formula, saveAndCheck } = await startReport(page, false);
+  await btn('新增参数').click();
+  const drawer = page.getByRole('dialog', { name: '新增参数' });
+  await drawer.getByLabel('参数键').fill('nickname');
+  await drawer.getByLabel('参数默认值').fill('南方销售部');
+  await drawer.getByRole('button', { name: '取消' }).click();
+  await btn('继续编辑').click();
+  await expect(drawer.getByLabel('参数键')).toHaveValue('nickname');
+  await btn('保存参数').click();
+  await expect(drawer).toBeHidden();
+  await btn('新增数据集').click();
+  const dataset = page.getByRole('dialog', { name: '新增数据集' });
+  await dataset.getByLabel('数据集键').fill('discarded');
+  await dataset.getByRole('button', { name: '取消' }).click();
+  await btn('放弃修改').click();
+  await expect(dataset).toBeHidden();
+  await expect(page.getByRole('button', { name: '编辑数据集 discarded' })).toHaveCount(0);
+  await go('A1');
+  await formula.fill('PARAM(nickname)');
+  await formula.press('Enter');
+  await btn('删除参数 nickname').click();
+  await expect(page.getByText('资源仍被引用，无法删除')).toBeVisible();
+  await btn('编辑参数 nickname').click();
+  const editor = page.getByRole('dialog', { name: '编辑参数' });
+  await editor.getByLabel('参数键').fill('department');
+  await btn('保存参数').click();
+  await expect(editor).toContainText('A1 引用了参数 nickname');
+  await editor.getByLabel('参数键').fill('nickname');
+  await editor.getByLabel('参数默认值').fill('北方销售部');
+  await btn('保存参数').click();
+  await expect(editor).toBeHidden();
+  await expect(btn('删除参数 nickname')).toBeVisible();
+  await expect(formula).toHaveValue(/PARAM\(nickname\)/);
+  await page.getByRole('region', { name: '预览参数' }).getByLabel('nickname', { exact: true }).fill('西部销售部');
+  await saveAndCheck();
+  await btn('预览').click();
+  await expect(page.getByRole('region', { name: '用户呈现预览' })).toContainText('西部销售部');
+});

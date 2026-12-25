@@ -13,8 +13,11 @@ import type {
   ReportSnapshotListItem
 } from '../../../packages/platform-console/src/entities/reporting/snapshotTypes';
 import type { ReportScheduleView } from '../../../packages/platform-console/src/entities/reporting/scheduleTypes';
-import type { ReportExecutionView } from '../../../packages/platform-console/src/entities/reporting/executionTypes';
-import type { ReportCatalogDataset } from '../../../packages/platform-console/src/shared/api/reportingApi';
+import type {
+  ReportExecutionView,
+  ReportExecutionListItem
+} from '../../../packages/platform-console/src/entities/reporting/executionTypes';
+import type { ReportDataset } from './reportDataset';
 import renderers from '../../../packages/platform-console/src/features/reporting/renderer/reportRendererCapabilities.json';
 import {
   MockFailure,
@@ -27,30 +30,68 @@ import {
   type DemoRequest,
   type Fields
 } from './runtime';
+import { validationError } from './reportFormula';
 import { sampleWorkbook, previewWorkbook } from './reportWorkbook';
 import { createShareSession, readShare } from './sharing';
+
+// The two built-in operation_summary contracts use different editing controls.
+const rendererCatalog = renderers.map((renderer) => {
+  const structured = renderer.contractVersion === 'v2';
+  return {
+    ...renderer,
+    displayName: 'Operation summary',
+    description: 'Presents report scalar and table slots as an operation summary.',
+    defaultConfig: structured
+      ? { density: 'COMFORTABLE', showSlotTitles: true, emptyText: '暂无数据', tablePageSize: 20 }
+      : {},
+    configSchema: structured
+      ? {
+          type: 'object',
+          additionalProperties: false,
+          required: ['density', 'showSlotTitles', 'emptyText', 'tablePageSize'],
+          properties: {
+            title: { type: 'string' },
+            density: { type: 'string', enum: ['COMPACT', 'COMFORTABLE'] },
+            showSlotTitles: { type: 'boolean' },
+            emptyText: { type: 'string' },
+            tablePageSize: { type: 'integer' }
+          }
+        }
+      : {}
+  };
+});
 
 const now = () => new Date().toISOString();
 type Report = ReportDefinitionSummary;
 type Version = ReportVersionDetail;
-type Execution = ReportExecutionView & { requestedBy: string; traceId: string };
+type Execution = ReportExecutionView & ReportExecutionListItem & { traceId: string };
 type Snapshot = ReportSnapshotListItem & { result: ReturnType<typeof previewWorkbook> };
 
-function validate(version: Version) {
-  const { definitionContentDigest } = version;
-  const issues = previewWorkbook(version.definition).diagnostics.filter((issue) => issue.code === 'CYCLE');
-  version.validation = {
-    successful: issues.length === 0,
-    definitionContentDigest,
-    compiledPlanDigest: 'compiled-' + definitionContentDigest,
-    dependencies: [],
-    issues,
-    validatedAt: now()
-  };
-  return version;
-}
+export function createReportsDemo(
+  datasets: (pins?: string[]) => ReportDataset[],
+  files: ReturnType<typeof createFilesDemo>
+) {
+  function calculate(version: Version, parameters: Record<string, ReportScalar> = {}, validating = false) {
+    const { definition } = version;
+    const sources = datasets(definition.datasets.map((item) => item.datasetVersionId));
+    return previewWorkbook(definition, parameters, sources, validating);
+  }
 
-export function createReportsDemo(datasets: () => ReportCatalogDataset[], files: ReturnType<typeof createFilesDemo>) {
+  function validate(version: Version) {
+    const { definitionContentDigest } = version;
+    const { diagnostics, dependencies } = calculate(version, {}, true);
+    const issues = diagnostics.filter(validationError);
+    version.validation = {
+      successful: issues.length === 0,
+      definitionContentDigest,
+      compiledPlanDigest: 'compiled-' + definitionContentDigest,
+      dependencies,
+      issues,
+      validatedAt: now()
+    };
+    return version;
+  }
+
   let sequence = 1000;
   const next = () => String(++sequence);
   const reports: Report[] = [];
@@ -62,6 +103,7 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
   const exports: ReportExportView[] = [];
   const sharing = createShareSession('demo-report-');
   const submitted = new Map<string, Execution>();
+  const running = new Map<string, () => void>();
   const cache = {
     hits: '8',
     misses: '2',
@@ -122,7 +164,6 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
     snapshotId = next()
   ) {
     if (!report.enabled) throw new MockFailure('该报表已归档');
-    const success = status === 'SUCCEEDED';
     const instant = now();
     const ref = {
       reportDefinitionId: report.id,
@@ -130,17 +171,17 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
       reportCode: report.code,
       reportName: report.name
     };
-    const execution = {
+    const execution: Execution = {
       id,
       ...ref,
       asyncJobId: next(),
       triggerType,
       status,
       submittedAt: instant,
-      startedAt: instant,
-      finishedAt: status === 'RUNNING' ? null : instant,
-      snapshotId: success ? snapshotId : null,
-      snapshotAvailable: success,
+      startedAt: status === 'QUEUED' ? null : instant,
+      finishedAt: status === 'RUNNING' || status === 'QUEUED' ? null : instant,
+      snapshotId: null,
+      snapshotAvailable: false,
       requestedBy: owner.requesterId,
       requesterUsername: owner.username,
       requesterDisplayName: owner.displayName,
@@ -149,17 +190,48 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
       ...(status === 'FAILED' ? { errorCode: 'REPORT_BI_TIMEOUT', errorMessage: '查询超过演示时限' } : {})
     };
     executions.unshift(execution);
-    if (success)
-      snapshots.unshift({
-        id: snapshotId,
-        ...ref,
-        executionId: id,
-        reportRevisionNo: source.revisionNo,
-        reportVersionStatus: source.status,
-        shared: false,
-        createdAt: instant,
-        exports: [],
-        result: previewWorkbook(source.definition, parameters)
+    function finish() {
+      execution.finishedAt = now();
+      try {
+        const result = calculate(source, parameters);
+        if (result.diagnostics.length)
+          throw new MockFailure(result.diagnostics[0].message, 400, result.diagnostics[0].code);
+        snapshots.unshift({
+          id: snapshotId,
+          ...ref,
+          executionId: id,
+          reportRevisionNo: source.revisionNo,
+          reportVersionStatus: source.status,
+          shared: false,
+          createdAt: execution.finishedAt,
+          exports: [],
+          result
+        });
+        Object.assign(execution, { status: 'SUCCEEDED', snapshotId, snapshotAvailable: true });
+      } catch (error) {
+        if (!(error instanceof MockFailure)) throw error;
+        Object.assign(execution, {
+          status: 'FAILED',
+          errorCode: error.code ?? 'REPORT_EXECUTION_FAILED',
+          errorMessage: error.message
+        });
+      }
+    }
+    if (status === 'SUCCEEDED') finish();
+    // Advance on reads, including list refreshes after leaving the viewer. No timer survives the mock session.
+    if (status === 'QUEUED')
+      running.set(id, () => {
+        const elapsed = Date.now() - Date.parse(instant);
+        if (elapsed >= 1000 && execution.status === 'QUEUED') {
+          execution.status = 'RUNNING';
+          execution.startedAt = now();
+          execution.versionNo = '2';
+        }
+        if (elapsed >= 2700) {
+          running.delete(id);
+          finish();
+          execution.versionNo = '3';
+        }
       });
     return execution;
   }
@@ -167,6 +239,7 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
     const { id, executionId, reportDefinitionId, reportVersionId, createdAt, result } = snapshot;
     const version = versionOf(reportDefinitionId, reportVersionId);
     const { presentation, title, workbook, resultSlots, zoneId, locale } = version.definition;
+    if (!version.validation?.successful) throw new MockFailure('快照缺少发布时的校验记录');
     return {
       id,
       executionId,
@@ -182,14 +255,22 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
         reportDefinitionId,
         reportVersionId,
         definitionContentDigest: version.definitionContentDigest,
-        compiledPlanDigest: version.validation?.compiledPlanDigest,
+        compiledPlanDigest: version.validation.compiledPlanDigest,
         compilerVersion: '1.0',
         executedAt: createdAt,
         zoneId,
         locale,
-        datasetExecutionStamps: {},
-        slotSchemas: {},
-        repeatRegionRowCounts: {},
+        datasetExecutionStamps: result.datasetExecutionStamps,
+        slotSchemas: Object.fromEntries(
+          Object.values(result.slotResults).flatMap((slot) =>
+            slot.type === 'TABLE' && 'columns' in slot.value
+              ? [[slot.slotKey, slot.value.columns.map((col) => col.columnKey)]]
+              : []
+          )
+        ),
+        repeatRegionRowCounts: Object.fromEntries(
+          Object.entries(result.regionResults).map(([key, value]) => [key, String(value.rows.length)])
+        ),
         encodedPayloadBytes: String(new Blob([JSON.stringify(result)]).size)
       }
     };
@@ -298,18 +379,19 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
   function definitions({ path, method, params, body, headers }: DemoRequest) {
     const [, , key, action, sub, operation] = path.split('/');
     if (key === 'catalog') {
-      if (action === 'renderers')
-        return renderers.map((renderer) => ({
-          ...renderer,
-          displayName: '经营日报 ' + renderer.contractVersion,
-          defaultConfig: { title: '经营日报' },
-          configSchema: { type: 'object', properties: { title: { type: 'string' } } }
-        }));
+      if (action === 'renderers') return rendererCatalog;
       if (action !== 'datasets') return undefined;
+      if (operation === 'binding') {
+        const source = versionOf(String(params.get('reportId')), params.get('reportVersionId'));
+        if (!source.definition.datasets.some((binding) => binding.datasetVersionId === sub))
+          throw new MockFailure('当前报表版本没有该绑定', 404);
+        return record(datasets([sub]), (row) => row.catalog.datasetVersionId === sub).catalog;
+      }
+      const current = datasets().map((row) => row.catalog);
       return sub
-        ? record(datasets(), (row) => row.datasetVersionId === sub)
+        ? record(current, (row) => row.datasetVersionId === sub)
         : pageOf(
-            datasets().filter((row) => keywordMatches(params, [row.datasetName, row.datasetCode])),
+            current.filter((row) => keywordMatches(params, [row.datasetName, row.datasetCode])),
             params
           );
     }
@@ -328,10 +410,7 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
       return report;
     }
     if (key === 'by-code') {
-      const report = record(
-        reports,
-        (row) => row.enabled && (row.code === decodeURIComponent(action) || row.id === action)
-      );
+      const report = record(reports, (row) => row.enabled && row.code === decodeURIComponent(action));
       const published = versionOf(report.id, report.currentPublishedVersionId);
       return sub === 'runtime-definition'
         ? { version: published, managed: false }
@@ -340,7 +419,7 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
           : undefined;
     }
     if (action === 'executions' && method === 'POST') {
-      const report = record(reports, (row) => row.code === decodeURIComponent(key) || row.id === key);
+      const report = record(reports, (row) => row.code === decodeURIComponent(key));
       const requestId = headers.get('Idempotency-Key');
       const submittedKey = report.id + '/' + requestId;
       if (requestId && submitted.has(submittedKey)) return submitted.get(submittedKey);
@@ -348,7 +427,8 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
         report,
         versionOf(report.id, report.currentPublishedVersionId),
         'MANUAL',
-        body.parameters as Record<string, ReportScalar>
+        body.parameters as Record<string, ReportScalar>,
+        'QUEUED'
       );
       if (requestId) submitted.set(submittedKey, result);
       return result;
@@ -405,7 +485,7 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
     }
     if (action === 'preview' && method === 'POST') {
       const target = versionOf(key, String(body.reportVersionId ?? report.currentDraftVersionId));
-      return previewWorkbook(target.definition, body.parameters as Record<string, ReportScalar>);
+      return calculate(target, body.parameters as Record<string, ReportScalar>);
     }
     if (!['draft', 'publish', 'validate'].includes(action)) return undefined;
     const draft = versionOf(key, report.currentDraftVersionId);
@@ -441,6 +521,7 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
   function handle(request: DemoRequest) {
     const { method, path, params, body } = request;
     const [, kind, id, action, sub, command] = path.split('/');
+    if (kind.startsWith('report')) running.forEach((tick) => tick());
     if (kind === 'metadata-changes' && id === 'REPORT') {
       const report = record(reports, (row) => row.code === decodeURIComponent(action));
       return historyResult(request, () =>
@@ -480,6 +561,7 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
       if (method === 'GET' && !action) return item;
       if (method === 'POST' && action === 'cancel') {
         if (item.status !== 'RUNNING' && item.status !== 'QUEUED') throw new MockFailure('执行已结束');
+        running.delete(item.id);
         Object.assign(item, { status: 'CANCELLED', finishedAt: now(), versionNo: String(Number(item.versionNo) + 1) });
         return item;
       }
@@ -559,7 +641,7 @@ export function createReportsDemo(datasets: () => ReportCatalogDataset[], files:
       const version = versionOf(item.reportDefinitionId, item.reportVersionId);
       files.add(value.fileCode!, item.reportCode + '-' + item.id + '.' + value.format.toLowerCase(), async () => {
         const { exportReport } = await import('./reportExport');
-        return exportReport(value.format, version.definition, item.result.cellValues);
+        return exportReport(value.format, version.definition, viewer(item));
       });
       item.exports.unshift(value);
       exports.unshift(value);

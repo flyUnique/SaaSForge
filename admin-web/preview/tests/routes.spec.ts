@@ -82,10 +82,10 @@ const landmarks: Record<string, string> = {
   DashboardPage: '销售经营分析'
 };
 const routeContent: Record<string, string> = {
-  '/platform/reports/1/viewer': '运行报表',
+  '/platform/reports/ops-daily/viewer': '运行报表',
   '/platform/reports/snapshots/1/viewer': '本次结果',
   '/platform/reports/1/designer': '保存草稿',
-  '/platform/reports/1/published-designer': '已发布只读',
+  '/platform/reports/ops-daily/published-designer': '已发布只读',
   '/platform/messaging/connections': '新增连接',
   '/platform/messaging/bindings': '新增发送目标',
   '/platform/messaging/subscriptions': '新增消费订阅'

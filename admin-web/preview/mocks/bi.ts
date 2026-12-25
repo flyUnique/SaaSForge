@@ -8,19 +8,12 @@ import type {
   BiMetricVersion
 } from '../../../packages/platform-console/src/entities/bi/visualizationTypes';
 import type { BiDashboardWidget } from '../../../packages/platform-console/src/entities/bi/dashboardTypes';
+import { reportDataset } from './reportDataset';
 import { chartIssues, semanticIssues, shapeChart } from './biChart';
 import { historyResult, publicationActions } from './history';
 import { createShareSession, loadSharedPreview } from './sharing';
 import type { createExchange } from './exchange';
-import {
-  catalog,
-  datasetIssues,
-  datasetResult,
-  datasets,
-  outputColumns,
-  querySnapshot,
-  type BiIssue
-} from './biFixtures';
+import { catalog, datasetIssues, datasetResult, datasets, querySnapshot, type BiIssue } from './biFixtures';
 import { MockFailure, pageOf, type DemoRequest, type Fields } from './runtime';
 
 type Kind = 'dataset' | 'dimension' | 'metric' | 'chart' | 'dashboard';
@@ -796,24 +789,13 @@ export function createBiDemo({
     return undefined;
   }
 
-  function reportDatasets() {
-    return resources.dataset.flatMap((row) => {
-      if (!row.enabled || !row.currentPublishedVersionId) return [];
-      const data = version('dataset', row.currentPublishedVersionId);
-      const fields = outputColumns(String(data.outputSchemaSnapshot));
-      return [
-        {
-          datasetId: String(row.datasetId),
-          datasetCode: row.code,
-          datasetName: row.name,
-          datasetVersionId: data.versionId,
-          revisionNo: data.revisionNo,
-          maximumRows: Number(data.maxRows),
-          contentDigest: 'dataset-' + data.versionId,
-          inputParameters: [],
-          outputFields: fields.map(({ name, type }) => ({ fieldKey: name, valueType: type }))
-        }
-      ];
+  function reportDatasets(pinned?: string[]) {
+    return versions.dataset.flatMap((data) => {
+      if (!['PUBLISHED', 'ARCHIVED'].includes(data.status)) return [];
+      const row = resource('dataset', data.datasetId);
+      if (pinned ? !pinned.includes(data.versionId) : !row.enabled || row.currentPublishedVersionId !== data.versionId)
+        return [];
+      return [reportDataset(row, data)];
     });
   }
 

@@ -9,6 +9,14 @@ import type {
 import type { ReportPreviewResult } from '../../../packages/platform-console/src/entities/reporting/executionTypes';
 import { createEmptyReportDefinition } from '../../../packages/platform-console/src/features/reporting/resource-center/ReportCreateModal';
 import { sales } from './biFixtures';
+import { collectExpressionDependencies } from '../../../packages/platform-console/src/features/reporting/designer/reportDesignerModel';
+import type {
+  ReportTableView,
+  ReportRepeatRegionView
+} from '../../../packages/platform-console/src/entities/reporting/snapshotTypes';
+import { loadReportTables, type ReportDataset } from './reportDataset';
+import { MockFailure } from './runtime';
+import { aggregate, applyFunction, binary, compareValues, empty, formulaError, scalarKey } from './reportFormula';
 
 export function sampleWorkbook(name: string) {
   const definition = createEmptyReportDefinition(name);
@@ -42,110 +50,226 @@ export function sampleWorkbook(name: string) {
   return definition;
 }
 
-// The prototype evaluates local values and references only. It never runs user code or SQL.
+type Values = Record<string, ReportScalar>;
+type TableRow = ReportTableView['rows'][number];
+type RowContext = { values: Values; region?: string; all?: TableRow[]; group?: TableRow[] };
+
+// Resolve the saved model locally for the designer, viewer, snapshot and exports.
 export function previewWorkbook(
   definition: ReportDefinitionPayload,
-  parameters: Record<string, ReportScalar> = {}
+  parameters: Values,
+  sources: ReportDataset[],
+  validating = false
 ): ReportPreviewResult {
   const cells = new Map(
     definition.workbook.sheets.flatMap((sheet) => sheet.cells.map((cell) => [cell.cellKey, cell] as const))
   );
-  const cellValues: Record<string, ReportScalar> = Object.create(null);
+  const result: ReportPreviewResult = {
+    cellValues: Object.create(null),
+    regionResults: Object.create(null),
+    slotResults: Object.create(null),
+    diagnostics: [],
+    dependencies: [],
+    datasetExecutionStamps: Object.create(null)
+  };
   const visiting = new Set<string>();
-  const empty: ReportScalar = { type: 'NULL' };
-  const unsupported: ReportScalar = { type: 'ERROR', code: 'MOCK_FORMULA', message: '此公式需要服务端数据' };
-  function read(key: string): ReportScalar {
-    if (visiting.has(key)) return { type: 'ERROR', code: 'CYCLE', message: '循环引用' };
-    if (cellValues[key]) return cellValues[key];
+  const inputs = new Map(
+    definition.parameters.map((p) => [p.parameterKey, parameters[p.parameterKey] ?? p.defaultValue ?? empty])
+  );
+  const tables = loadReportTables(definition, sources, (expr) => evaluate(expr), result, validating);
+
+  function read(key: string, row?: RowContext): ReportScalar {
+    if (visiting.has(key)) return formulaError('单元格存在循环引用', 'REPORT_FORMULA_CYCLE');
+    if (!row && result.cellValues[key]) return result.cellValues[key];
     const cell = cells.get(key);
-    if (!cell) return empty;
+    if (!cell) return formulaError('找不到引用的单元格 ' + key, 'REPORT_UNKNOWN_CELL');
     visiting.add(key);
-    const result = cell.expression
-      ? evaluate(cell.expression)
-      : (cell.literal ?? (cell.label ? { type: 'TEXT' as const, value: cell.label } : empty));
+    const value: ReportScalar = cell.expression
+      ? evaluate(cell.expression, row)
+      : (cell.literal ?? (cell.label ? { type: 'TEXT', value: cell.label } : empty));
     visiting.delete(key);
-    cellValues[key] = result;
-    return result;
+    if (!row) result.cellValues[key] = value;
+    if (value.type === 'ERROR')
+      result.diagnostics.push({ code: value.code, message: value.message, location: key, logicalPath: [key] });
+    return value;
   }
-  function evaluate(expr: ReportExpression): ReportScalar {
+  function evaluate(expr: ReportExpression, row?: RowContext): ReportScalar {
+    const compute = (child: ReportExpression) => evaluate(child, row);
     switch (expr.type) {
       case 'LITERAL':
         return expr.value;
       case 'PARAM_REF':
-        return parameters[expr.parameterKey] ?? empty;
+        return (
+          inputs.get(expr.parameterKey) ??
+          formulaError('找不到报表参数 ' + expr.parameterKey, 'REPORT_UNKNOWN_PARAMETER')
+        );
       case 'CELL_REF':
-        return read(expr.cellKey);
-      case 'BINARY': {
-        const l = evaluate(expr.left);
-        const r = evaluate(expr.right);
-        if (l.type !== 'NUMBER' || r.type !== 'NUMBER') return unsupported;
-        const a = Number(l.value),
-          b = Number(r.value);
-        const values: Record<string, number | boolean> = {
-          ADD: a + b,
-          SUBTRACT: a - b,
-          MULTIPLY: a * b,
-          DIVIDE: a / b,
-          MODULO: a % b,
-          EQUAL: a === b,
-          NOT_EQUAL: a !== b,
-          GREATER_THAN: a > b,
-          GREATER_THAN_OR_EQUAL: a >= b,
-          LESS_THAN: a < b,
-          LESS_THAN_OR_EQUAL: a <= b
-        };
-        const value = values[expr.operator];
-        if (typeof value === 'boolean') return { type: 'BOOLEAN', value };
-        return Number.isFinite(value) ? { type: 'NUMBER', value } : unsupported;
+        return read(expr.cellKey, row);
+      case 'BINARY':
+        return binary(expr.operator, compute(expr.left), compute(expr.right));
+      case 'UNARY':
+        return expr.operator === 'NEGATE'
+          ? binary('SUBTRACT', { type: 'NUMBER', value: 0 }, compute(expr.operand))
+          : applyFunction('NOT', [compute(expr.operand)]);
+      case 'CONDITIONAL':
+        return applyFunction('IF', [compute(expr.condition), compute(expr.whenTrue), compute(expr.whenFalse)]);
+      case 'FUNCTION_CALL':
+        return applyFunction(expr.functionKey, expr.arguments.map(compute), definition);
+      case 'ROW_FIELD_REF':
+      case 'DATASET_FIELD_REF':
+        if (row) return row.values[expr.fieldKey] ?? empty;
+        return formulaError('字段引用需要重复区域或汇总范围', 'REPORT_FUNCTION_SCOPE');
+      case 'AGGREGATE': {
+        const field = collectExpressionDependencies(expr.expression).find((dep) => dep.type === 'DATASET_FIELD');
+        const rows =
+          expr.scope === 'DATASET'
+            ? field?.type === 'DATASET_FIELD'
+              ? tables.get(field.datasetKey)?.rows
+              : undefined
+            : expr.scope === 'CURRENT_GROUP'
+              ? row?.group
+              : row?.all;
+        if (!rows) return formulaError('请检查汇总的数据集和适用范围', 'REPORT_FUNCTION_SCOPE');
+        return aggregate(
+          expr.operation,
+          rows.map((item) => evaluate(expr.expression, item))
+        );
       }
-      case 'CONDITIONAL': {
-        const condition = evaluate(expr.condition);
-        return condition.type === 'BOOLEAN' ? evaluate(condition.value ? expr.whenTrue : expr.whenFalse) : unsupported;
+      case 'LOOKUP': {
+        const binding = definition.datasets.find((item) => item.datasetKey === expr.datasetKey);
+        if (!binding?.uniqueLookupFields.includes(expr.keyField))
+          return formulaError('请选择唯一查找字段 ' + expr.keyField, 'REPORT_LOOKUP_KEY');
+        const key = compute(expr.key);
+        if (key.type === 'ERROR') return key;
+        const hit = tables
+          .get(expr.datasetKey)
+          ?.rows.find((item) => compareValues(key, item.values[expr.keyField]) === 0);
+        const match = hit?.values[expr.valueField];
+        return match && match.type !== 'NULL' ? match : expr.defaultValue ? compute(expr.defaultValue) : empty;
       }
       default:
-        return unsupported;
+        return formulaError('无法解析当前工作簿的引用 ' + expr.type, 'REPORT_FUNCTION_SCOPE');
     }
   }
-  const result: ReportPreviewResult = {
-    cellValues,
-    regionResults: {},
-    slotResults: {},
-    diagnostics: [],
-    dependencies: [],
-    datasetExecutionStamps: {}
-  };
-  cells.forEach((cell) => {
-    const value = read(cell.cellKey);
-    if (value.type === 'ERROR')
-      result.diagnostics.push({
-        code: value.code,
-        message: value.message,
-        location: cell.cellKey,
-        logicalPath: [cell.cellKey]
+
+  for (const sheet of definition.workbook.sheets) {
+    const repeated = new Set<string>();
+    for (const region of sheet.repeatRegions) {
+      const { regionKey, datasetKey, itemBand, groupByField, rowKeyField } = region;
+      const template = sheet.cells.filter(
+        ({ position: p }) =>
+          p.rowIndex >= itemBand.startRowIndex &&
+          p.rowIndex <= itemBand.endRowIndex &&
+          (!region.layout ||
+            (p.columnIndex >= region.layout.startColumnIndex && p.columnIndex <= region.layout.endColumnIndex))
+      );
+      template.forEach((cell) => repeated.add(cell.cellKey));
+      const rows = tables.get(datasetKey)?.rows;
+      if (!rows) {
+        result.diagnostics.push({
+          code: 'REPORT_REPEAT_DATASET',
+          message: '请为重复区域绑定数据集',
+          location: regionKey,
+          logicalPath: [regionKey]
+        });
+        continue;
+      }
+      const view: ReportRepeatRegionView = { regionKey, rows: [], groups: [], regionAggregates: {} };
+      const all = rows.filter((item) => {
+        if (!region.rowFilter) return true;
+        const keep = evaluate(region.rowFilter, item);
+        return keep.type === 'BOOLEAN' && keep.value;
       });
-  });
-  for (const slot of definition.resultSlots) {
-    if (slot.type === 'SCALAR')
-      result.slotResults[slot.slotKey] = { slotKey: slot.slotKey, type: 'SCALAR', value: read(slot.cellKey) };
-    if (slot.type === 'TABLE' && slot.datasetKey) {
-      result.slotResults[slot.slotKey] = {
-        slotKey: slot.slotKey,
-        type: 'TABLE',
-        value: {
-          columns: [
-            { columnKey: 'region', valueType: 'TEXT' },
-            { columnKey: 'amount', valueType: 'NUMBER' }
-          ],
-          rowCount: String(sales.length),
-          rows: sales.map((row) => ({
-            values: {
-              region: { type: 'TEXT' as const, value: row.region },
-              amount: { type: 'NUMBER' as const, value: row.amount }
-            }
-          }))
+      if (all.length > region.maximumRows) throw new MockFailure('重复区域 ' + regionKey + ' 超过最大行数');
+      const keys = new Set<string>();
+      const groups = new Map<string, ReportRepeatRegionView['groups'][number]>();
+      all.forEach(({ values }, rowIndex) => {
+        const rowKey = rowKeyField ? values[rowKeyField] : empty;
+        if (rowKeyField && keys.has(scalarKey(rowKey)))
+          throw new MockFailure('重复区域 ' + regionKey + ' 的行键不唯一');
+        keys.add(scalarKey(rowKey));
+        const groupValue = groupByField ? values[groupByField] : null;
+        const group = groupValue
+          ? all.filter((other) => compareValues(groupValue, other.values[groupByField!]) === 0)
+          : all;
+        const ctx = { values, all, group, region: regionKey };
+        const calculatedCells = Object.fromEntries(template.map((cell) => [cell.cellKey, read(cell.cellKey, ctx)]));
+        const output = { rowIndex, rowKey, sourceValues: values, calculatedCells, groupValue };
+        view.rows.push(output);
+        if (groupValue) {
+          const key = scalarKey(groupValue);
+          if (!groups.has(key)) groups.set(key, { groupValue, rows: [], aggregates: {} });
+          groups.get(key)!.rows.push(output);
         }
-      };
+      });
+      view.groups = Array.from(groups.values(), (group) => ({ ...group, rowCount: String(group.rows.length) }));
+      view.rowCount = String(view.rows.length);
+      result.regionResults[regionKey] = view;
     }
+    for (const cell of sheet.cells) if (!repeated.has(cell.cellKey)) read(cell.cellKey);
   }
+  fillSlots(definition, tables, result);
   return result;
+}
+
+function fillSlots(
+  definition: ReportDefinitionPayload,
+  tables: Map<string, ReportTableView>,
+  result: ReportPreviewResult
+) {
+  const slots = new Map(definition.resultSlots.map((slot) => [slot.slotKey, slot]));
+  const resolving = new Set<string>();
+  function resolve(slotKey: string) {
+    const slot = slots.get(slotKey);
+    if (!slot || resolving.has(slotKey) || result.slotResults[slotKey]) return;
+    resolving.add(slotKey);
+    if (slot.type === 'SCALAR')
+      result.slotResults[slotKey] = { slotKey, type: 'SCALAR', value: result.cellValues[slot.cellKey] ?? empty };
+    if (slot.type === 'TABLE') {
+      if (slot.sourceSlotKey) resolve(slot.sourceSlotKey);
+      const previous = slot.sourceSlotKey && result.slotResults[slot.sourceSlotKey];
+      const value = slot.datasetKey
+        ? tables.get(slot.datasetKey)
+        : slot.regionKey
+          ? result.regionResults[slot.regionKey]
+          : previous && previous.type === 'TABLE'
+            ? previous.value
+            : undefined;
+      if (value) result.slotResults[slotKey] = { slotKey, type: 'TABLE', value };
+    }
+    if (slot.type === 'CHART') {
+      const { chartSpec } = slot;
+      resolve(chartSpec.tableSlotKey);
+      const table = result.slotResults[chartSpec.tableSlotKey];
+      if (table?.type === 'TABLE')
+        result.slotResults[slotKey] = { slotKey, type: 'CHART', value: { chartSpec, tableValue: table.value } };
+    }
+    if (slot.type === 'CELL_RANGE') {
+      const { startCellKey, endCellKey } = slot;
+      const cells = definition.workbook.sheets.flatMap((sheet) => sheet.cells);
+      const start = cells.find((c) => c.cellKey === startCellKey)?.position;
+      const end = cells.find((c) => c.cellKey === endCellKey)?.position;
+      if (start && end) {
+        const selected = cells.filter(
+          ({ position: p }) =>
+            p.sheetKey === start.sheetKey &&
+            p.rowIndex >= start.rowIndex &&
+            p.rowIndex <= end.rowIndex &&
+            p.columnIndex >= start.columnIndex &&
+            p.columnIndex <= end.columnIndex
+        );
+        const values = Object.fromEntries(selected.map((c) => [c.cellKey, result.cellValues[c.cellKey] ?? empty]));
+        result.slotResults[slotKey] = { slotKey, type: 'CELL_RANGE', value: { startCellKey, endCellKey, values } };
+      }
+    }
+    resolving.delete(slotKey);
+    if (!result.slotResults[slotKey])
+      result.diagnostics.push({
+        code: 'REPORT_SLOT_SOURCE_NOT_FOUND',
+        message: '请检查结果槽位的来源',
+        location: 'resultSlots/' + slotKey,
+        logicalPath: ['resultSlots', slotKey]
+      });
+  }
+  slots.forEach((slot) => resolve(slot.slotKey));
 }

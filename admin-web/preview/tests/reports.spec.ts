@@ -175,3 +175,80 @@ test('导出按钮从本次快照生成可读的工作簿、PDF 和图片', asyn
     await tab.close();
   }
 });
+
+test('从更多操作取消和确认报表归档，按归档状态筛选，重新启用恢复运行入口', async ({ consolePage: page }) => {
+  const row = page.locator('tr[data-row-key]').filter({ hasText: '风险周报' });
+  const pop = page.getByRole('group', { name: '更多报表操作' });
+  const more = row.getByRole('button', { name: '更多' });
+  const run = row.getByRole('button', { name: '运行', exact: true });
+  const action = async (name: string) => {
+    await more.click();
+    await pop.getByRole('button', { name, exact: true }).click();
+  };
+  const dialog = page.getByRole('dialog');
+  await action('归档');
+  await expect(dialog).toContainText('风险周报');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(run).toBeEnabled();
+  await action('归档');
+  await dialog.getByRole('button', { name: '确认归档' }).click();
+  await expect(row).toContainText('已归档');
+  await expect(run).toHaveCount(0);
+  await choose(page, page.getByRole('combobox', { name: '启用状态' }), '已归档');
+  await page.getByRole('button', { name: '查询', exact: true }).click();
+  await expect(page.locator('tr[data-row-key]')).toHaveCount(1);
+  await action('启用');
+  await expect(row).toBeHidden();
+  await page.getByRole('button', { name: '重置', exact: true }).click();
+  await expect(row).toContainText('已启用');
+  await expect(run).toBeEnabled();
+});
+
+test('报表运维的失败记录导航带入报表和状态，详情可关闭，筛选重置后可查看成功结果', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '运行运维' }).click();
+  await page.getByRole('button', { name: '查看失败记录' }).click();
+  const panel = page.getByRole('tabpanel', { name: '执行记录' });
+  const rows = panel.locator('tr[data-row-key]');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('风险周报');
+  await rows.getByRole('button', { name: '详情' }).click();
+  const details = page.getByRole('dialog', { name: '执行详情' });
+  await expect(details).toContainText('查询超过演示时限');
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
+  await panel.getByRole('button', { name: '重置', exact: true }).click();
+  await expect(rows).toHaveCount(3);
+  await rows.filter({ hasText: '成功' }).getByRole('button', { name: '详情' }).click();
+  await details.getByRole('button', { name: '查看结果' }).click();
+  await expect(page.getByTestId('spreadsheet-viewer-grid')).toContainText('18260');
+});
+
+test('手动运行先排队，执行中可取消，重新运行成功后只生成一份快照', async ({ consolePage: page }) => {
+  const row = page.locator('tr[data-row-key]').filter({ hasText: '风险周报' });
+  await button(row, '运行').click();
+  await expect(page).toHaveURL(/\/reports\/risk-weekly\/viewer/);
+  await button(page, '运行报表').click();
+  await expect(page.getByText('排队中', { exact: true })).toBeVisible();
+  await expect(page.getByText('执行中', { exact: true })).toBeVisible();
+  await button(page, '取消执行').click();
+  await expect(page.getByText('已取消', { exact: true })).toBeVisible();
+  await expect(button(page, '取消执行')).toBeHidden();
+  const grid = page.getByTestId('spreadsheet-viewer-grid');
+  await expect(grid).toBeHidden();
+  await button(page, '运行报表').click();
+  await expect(grid).toContainText('18260');
+  await button(page, '返回报表列表').click();
+  await page.getByRole('tab', { name: '执行记录' }).click();
+  const entries = page
+    .getByRole('tabpanel', { name: '执行记录' })
+    .locator('tr[data-row-key]')
+    .filter({ hasText: '风险周报' });
+  await expect(entries).toHaveCount(3);
+  await expect(entries.filter({ hasText: '已取消' })).toHaveCount(1);
+  await expect(entries.filter({ hasText: '已取消' }).getByRole('button', { name: '查看结果' })).toHaveCount(0);
+  await page.getByRole('tab', { name: '快照记录' }).click();
+  await expect(
+    page.getByRole('tabpanel', { name: '快照记录' }).locator('tr[data-row-key]').filter({ hasText: '风险周报' })
+  ).toHaveCount(1);
+});

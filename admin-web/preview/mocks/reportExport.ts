@@ -1,8 +1,11 @@
 import { strToU8, zipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import type { ReportDefinitionPayload } from '../../../packages/platform-console/src/entities/reporting/definitionTypes';
-import type { ReportScalar } from '../../../packages/platform-console/src/entities/reporting/formulaTypes';
-import type { ReportExportFormat } from '../../../packages/platform-console/src/entities/reporting/snapshotTypes';
+import { projectSnapshotToWorkbook } from '../../../packages/platform-console/src/features/reporting/viewer/snapshotWorkbookProjection';
+import type {
+  ReportExportFormat,
+  ReportSnapshotView
+} from '../../../packages/platform-console/src/entities/reporting/snapshotTypes';
 
 const escapeXml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -101,17 +104,18 @@ function render(sheet: Sheet) {
 export async function exportReport(
   format: ReportExportFormat,
   definition: ReportDefinitionPayload,
-  values: Record<string, ReportScalar>
+  snapshot: ReportSnapshotView
 ) {
-  const sheets = definition.workbook.sheets.map((sheet) => {
+  const sheets = projectSnapshotToWorkbook(definition.workbook, snapshot).sheets.map((sheet) => {
     const rows: Sheet['rows'] = [];
-    for (const cell of sheet.cells) {
-      const { rowIndex, columnIndex } = cell.position;
-      const scalar = values[cell.cellKey];
-      if (!scalar || !cell.style.visible) continue;
-      const value = scalar.type === 'ERROR' ? scalar.message : scalar.type === 'NULL' ? '' : scalar.value;
-      const row = (rows[rowIndex] ??= []);
-      row[columnIndex] = typeof value === 'number' ? value : String(value);
+    for (const { displayRowIndex, cells } of sheet.rows) {
+      const row: (string | number)[] = [];
+      for (const { columnIndex, value, style } of cells) {
+        if (!value || !style.visible) continue;
+        const display = value.type === 'ERROR' ? value.message : value.type === 'NULL' ? '' : value.value;
+        row[columnIndex] = typeof display === 'number' ? display : String(display);
+      }
+      rows[displayRowIndex] = row;
     }
     return { title: sheet.title, rows };
   });

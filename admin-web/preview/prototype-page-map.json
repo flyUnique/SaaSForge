@@ -8,7 +8,8 @@
       "pageSource": "packages/platform-console/src/features/reporting/sharing/PublicReportSharePage.tsx",
       "rendering": "production-component",
       "tests": [
-        "reports.spec.ts"
+        "reports.spec.ts",
+        "reportResources.spec.ts"
       ]
     },
     {
@@ -28,17 +29,21 @@
       "pageSource": "packages/platform-console/src/pages/reports/ReportsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "reports.spec.ts"
+        "reports.spec.ts",
+        "reportCanvas.spec.ts",
+        "reportResources.spec.ts"
       ]
     },
     {
-      "previewPath": "/platform/reports/1/viewer",
+      "previewPath": "/platform/reports/ops-daily/viewer",
       "routePattern": "platform/reports/:reportCode/viewer",
       "componentName": "ReportViewerPage",
       "pageSource": "packages/platform-console/src/pages/reports/ReportViewerPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "reports.spec.ts"
+        "reports.spec.ts",
+        "reportCanvas.spec.ts",
+        "reportResources.spec.ts"
       ]
     },
     {
@@ -48,7 +53,8 @@
       "pageSource": "packages/platform-console/src/pages/reports/ReportViewerPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "reports.spec.ts"
+        "reports.spec.ts",
+        "reportResources.spec.ts"
       ]
     },
     {
@@ -58,11 +64,13 @@
       "pageSource": "packages/platform-console/src/pages/reports/ReportDesignerPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "reports.spec.ts"
+        "reports.spec.ts",
+        "reportCanvas.spec.ts",
+        "reportResources.spec.ts"
       ]
     },
     {
-      "previewPath": "/platform/reports/1/published-designer",
+      "previewPath": "/platform/reports/ops-daily/published-designer",
       "routePattern": "platform/reports/:reportCode/published-designer",
       "componentName": "ReportDesignerPage",
       "pageSource": "packages/platform-console/src/pages/reports/ReportDesignerPage.tsx",
