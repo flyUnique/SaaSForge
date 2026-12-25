@@ -27,12 +27,13 @@ import { createCredentialsDemo } from './credentials';
 import { createFilesDemo } from './files';
 import { createOperationsDemo } from './operations';
 import { createReportsDemo } from './reports';
-import { contentDigest, installMockTransport, MockFailure, type Fields } from './runtime';
+import { contentDigest, installMockTransport, MockFailure, type DemoRequest, type Fields } from './runtime';
 
 function createSession(tenantId: string) {
   const ai = createAi(tenantId);
   const operations = createOperationsDemo(tenantId);
   const credentials = createCredentialsDemo(operations.enqueue);
+  const httpProfiles = createHttpProfiles(credentials, operations.enqueue);
   const messaging = createMessaging(credentials);
   const agents = createAgents(tenantId, ai, operations, credentials);
   const security = createSecurity(tenantId);
@@ -65,7 +66,8 @@ function createSession(tenantId: string) {
       security.handle,
       directory.handle,
       createTenants(tenantId, security.permissions, operations.enqueue, directory),
-      createHttpProfiles(credentials, operations.enqueue),
+      httpProfiles.handle,
+      (request: DemoRequest) => operations.schedules.handle(request, httpProfiles.requireScheduleProfile),
       operations.handle,
       credentials.handle,
       files.handle,

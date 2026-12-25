@@ -1,13 +1,4 @@
-import {
-  advance,
-  keywordMatches,
-  matchesFields,
-  MockFailure,
-  pageOf,
-  record,
-  type DemoRequest,
-  type Fields
-} from './runtime';
+import { advance, matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 import { nextOccurrence } from './scheduling';
 
 const execution = { executionScope: 'APP', sourceAppId: '10' };
@@ -41,9 +32,9 @@ export function createScheduledTasks(queue: (id: string) => string) {
     updatedAt: now()
   }));
 
-  function schedule(values: Fields, id: string): Fields {
+  function schedule(values: Fields, id: string, existing = false): Fields {
     const definition = record(definitions, (item) => item.id === values.definitionId);
-    if (!definition.enabled) throw new MockFailure('模板已停用');
+    if (!existing && !definition.enabled) throw new MockFailure('模板已停用');
     const { definitionCode, definitionName, taskKind } = definition;
     const plan: Fields = {
       ...execution,
@@ -86,15 +77,13 @@ export function createScheduledTasks(queue: (id: string) => string) {
     );
   });
   function trigger(plan: Fields, status: string, manual: boolean) {
-    const { id: scheduleId, definitionId, scheduleName, scheduleCode, executionMode } = plan;
+    const { id: scheduleId, definitionId, scheduleCode, executionMode } = plan;
     const id = String(++sequence);
     return {
       ...execution,
       id,
       scheduleId,
       definitionId,
-      scheduleName,
-      scheduleCode,
       executionMode,
       triggerType: manual ? 'MANUAL' : plan.triggerType,
       status,
@@ -111,10 +100,19 @@ export function createScheduledTasks(queue: (id: string) => string) {
   }
   const triggers = plans.map((plan, i) => trigger(plan, i % 4 === 3 ? 'FAILED' : 'SUCCEEDED', false));
 
-  function setEnabled(plan: Fields, enabled: boolean) {
-    plan.status = enabled ? 'ENABLED' : 'DISABLED';
-    plan.nextTriggerAt = nextTrigger(plan);
+  // The studio holds a reference to the same plan. Reorder it without replacing the record.
+  function touch(plan: Fields) {
+    const index = plans.indexOf(plan);
+    if (index >= 0) plans.splice(index, 1);
     plan.updatedAt = now();
+    plans.unshift(plan);
+    return plan;
+  }
+  function setEnabled(plan: Fields, enabled: boolean) {
+    const status = enabled ? 'ENABLED' : 'DISABLED';
+    plan.nextTriggerAt = nextTrigger({ ...plan, status });
+    plan.status = status;
+    touch(plan);
   }
   function agentPlan(definitionId: string, bindingId: string, input: Fields) {
     const row = schedule(
@@ -137,7 +135,10 @@ export function createScheduledTasks(queue: (id: string) => string) {
     plans.unshift(row);
     return row;
   }
-  function handle({ path, method, params, body }: DemoRequest) {
+  function handle(
+    { path, method, params, body }: DemoRequest,
+    requireProfile: (id: unknown, previous?: unknown) => string
+  ) {
     if (!path.startsWith('/scheduled-tasks/')) return;
     const [, , resource, id, action] = path.split('/');
     if (resource === 'triggers' && method === 'GET') {
@@ -161,7 +162,8 @@ export function createScheduledTasks(queue: (id: string) => string) {
       return item;
     }
     if (resource !== 'schedules') return;
-    if (!id && method === 'GET')
+    if (!id && method === 'GET') {
+      const keyword = params.get('keyword')?.trim() ?? '';
       return pageOf(
         plans.filter(
           (item) =>
@@ -170,29 +172,43 @@ export function createScheduledTasks(queue: (id: string) => string) {
               'schedulerType',
               'definitionCode'
             ]) &&
-            keywordMatches(params, [String(item.scheduleName), String(item.scheduleCode), String(item.definitionName)])
+            (String(item.scheduleName).includes(keyword) || String(item.scheduleCode).includes(keyword))
         ),
         params
       );
+    }
     if ((!id && method === 'POST') || (id && method === 'PUT')) {
-      if (plans.some((row) => row.scheduleCode === body.scheduleCode && row.id !== id))
+      const current = id ? record(plans, (row) => row.id === id) : undefined;
+      const definitionId = current?.definitionId ?? body.definitionId;
+      const definition = record(definitions, (row) => row.id === definitionId);
+      if (!current && plans.some((row) => row.scheduleCode === body.scheduleCode))
         throw new MockFailure('计划编码已存在');
-      if (!id) {
-        const created = schedule(body, String(++sequence));
-        plans.unshift(created);
-        return created;
-      }
-      const item = record(plans, (row) => row.id === id);
-      return Object.assign(
-        item,
-        schedule({ ...item, fixedDelaySeconds: null, fixedRateSeconds: null, cronExpression: null, ...body }, id)
-      );
+      const httpEndpointProfileId =
+        definition.taskKind === 'HTTP_CALLBACK'
+          ? requireProfile(body.httpEndpointProfileId, current?.httpEndpointProfileId)
+          : null;
+      const values = {
+        ...current,
+        fixedDelaySeconds: null,
+        fixedRateSeconds: null,
+        cronExpression: null,
+        ...body,
+        definitionId,
+        scheduleCode: current?.scheduleCode ?? body.scheduleCode,
+        httpEndpointProfileId,
+        parameters: httpEndpointProfileId
+          ? { ...(body.parameters as Fields), profileId: httpEndpointProfileId }
+          : body.parameters
+      };
+      const saved = schedule(values, id || String(++sequence), Boolean(current));
+      return touch(current ? Object.assign(current, saved) : saved);
     }
     if (method !== 'POST') return;
     const item = record(plans, (row) => row.id === id);
     if (action === 'trigger') {
       const result = trigger(item, 'SUCCEEDED', true);
       item.lastTriggerAt = result.startedAt;
+      touch(item);
       triggers.unshift(result);
       return result;
     }
@@ -200,10 +216,10 @@ export function createScheduledTasks(queue: (id: string) => string) {
       item.externalSchedulerSyncStatus = 'SYNCED';
       item.externalSchedulerJobId = id;
       item.externalSchedulerSyncedAt = now();
+      touch(item);
     } else if (action === 'enable' || action === 'disable') {
       setEnabled(item, action === 'enable');
     } else return;
-    item.updatedAt = now();
     return item;
   }
   return { handle, agentPlan, setEnabled };

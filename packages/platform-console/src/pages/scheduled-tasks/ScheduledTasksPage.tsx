@@ -4,6 +4,7 @@ import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { FilterPanel } from '../../shared/design/FilterPanel';
 import { Link } from 'react-router-dom';
+import { useTriggerSchedules } from '../../features/scheduled-tasks/useTriggerSchedules';
 import { HttpProfileSelect } from '../../features/http-profiles/HttpProfileSelect';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
@@ -197,7 +198,10 @@ export function ScheduledTasksPage() {
   const [triggerError, setTriggerError] = useState<string>();
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState<ScheduledTaskSchedule | null>(null);
-  const [viewingScheduleDetail, setViewingScheduleDetail] = useState<ViewingScheduleDetail | null>(null);
+  const triggerSchedules = useTriggerSchedules(activeTab === 'triggers');
+  const plans = [...triggerSchedules.items, ...schedulePage.items];
+  const [viewingTrigger, setViewingTrigger] = useState<ScheduledTaskTriggerRecord | null>(null);
+  const viewingPlan = viewingTrigger ? findScheduleForTrigger(viewingTrigger, plans) : undefined;
   const [viewingDefinitionDetail, setViewingDefinitionDetail] = useState<ViewingDefinitionDetail | null>(null);
   const [parameters, setParameters] = useState<Record<string, unknown>>({});
   const [action, setAction] = useState<{ type: ScheduleAction; scheduleId?: string } | null>(null);
@@ -209,6 +213,7 @@ export function ScheduledTasksPage() {
   const selectedTriggerType = Form.useWatch('triggerType', scheduleForm);
   const selectedDefinitionId = Form.useWatch('definitionId', scheduleForm);
   const selectedDefinition = definitions.find((definition) => definition.id === selectedDefinitionId);
+  const firstActiveDefinition = definitions.find((definition) => definition.enabled);
   const definitionScopeEditor = useEditorInteraction({
     open: editingDefinitionScope !== null,
     identity: editingDefinitionScope?.id,
@@ -320,20 +325,21 @@ export function ScheduledTasksPage() {
   }
 
   function handleTriggerReset() {
+    triggerSchedules.reset();
     triggerFilterForm.resetFields();
     setTriggerFilters({});
     triggerPagination.setPage(1);
   }
 
   function openCreateModal() {
-    const firstDefinition = definitions[0];
+    if (!firstActiveDefinition) return;
     const values: ScheduleFormValues = {
-      definitionId: firstDefinition?.id ?? '',
+      definitionId: firstActiveDefinition.id,
       scheduleCode: '',
       scheduleName: '',
       schedulerType: 'SPRING',
       clusterPolicy: 'SINGLETON',
-      executionMode: firstDefinition?.defaultExecutionMode ?? 'ASYNC_JOB',
+      executionMode: firstActiveDefinition.defaultExecutionMode,
       triggerType: 'CRON',
       cronExpression: '0 0 3 * * *',
       timezone: 'Asia/Hong_Kong'
@@ -388,7 +394,7 @@ export function ScheduledTasksPage() {
     } catch {
       return;
     }
-    const payload = toSchedulePayload(values, nextParameters);
+    const payload = toSchedulePayload(values, nextParameters, selectedDefinition?.taskKind === 'HTTP_CALLBACK');
     setAction({ type: 'save', scheduleId: editingSchedule?.id });
     try {
       if (editingSchedule) {
@@ -500,14 +506,12 @@ export function ScheduledTasksPage() {
   }
 
   function openScheduleDetail(record: ScheduledTaskTriggerRecord) {
-    setViewingScheduleDetail({
-      record,
-      schedule: findScheduleForTrigger(record, schedulePage.items)
-    });
+    setViewingTrigger(record);
+    if (!findScheduleForTrigger(record, plans)) triggerSchedules.loadMore?.();
   }
 
   function closeScheduleDetail() {
-    setViewingScheduleDetail(null);
+    setViewingTrigger(null);
   }
 
   function openDefinitionDetail(schedule: ScheduledTaskSchedule) {
@@ -763,8 +767,9 @@ export function ScheduledTasksPage() {
       key: 'schedule',
       width: 220,
       render: (_, record) => {
-        const schedule = findScheduleForTrigger(record, schedulePage.items);
-        const scheduleName = record.scheduleName ?? schedule?.scheduleName ?? record.scheduleCode ?? schedule?.scheduleCode;
+        const schedule = findScheduleForTrigger(record, plans);
+        const scheduleName = schedule?.scheduleName ?? record.scheduleName ?? record.scheduleCode ?? schedule?.scheduleCode
+          ?? (record.scheduleId ? `计划 ID ${record.scheduleId}` : undefined);
         const scheduleCode = record.scheduleCode ?? schedule?.scheduleCode;
         return (
           <Space direction="vertical" size={2}>
@@ -845,7 +850,7 @@ export function ScheduledTasksPage() {
     const modalEditor1 = useEditorInteraction({ open: Boolean(scheduleModalOpen), busy: false, onClose: closeScheduleModal });
   const createAction = (
     <PermissionGate permissions={['scheduled-task:schedule:write']}>
-      <Button type="primary" icon={<PlusOutlined aria-hidden />} disabled={referenceLoading || !definitions.length} onClick={openCreateModal}>新增计划</Button>
+      <Button type="primary" icon={<PlusOutlined aria-hidden />} disabled={referenceLoading || Boolean(referenceError) || !firstActiveDefinition} onClick={openCreateModal}>新增计划</Button>
     </PermissionGate>
   );
 
@@ -855,9 +860,10 @@ export function ScheduledTasksPage() {
       {activeTab === 'schedules' && referenceError && <Alert type="error" showIcon message={referenceError}
         description="暂时无法按模板筛选或编辑计划，可继续查看运行计划。"
         action={<Button onClick={() => void loadReferences()}>重试加载任务模板</Button>} />}
-      {activeTab === 'schedules' && !referenceError && !referenceLoading && !definitions.length &&
+      {activeTab === 'schedules' && !referenceError && !referenceLoading && !firstActiveDefinition &&
         <PermissionGate permissions={['scheduled-task:schedule:write']}>
-          <Alert type="info" showIcon message="暂无任务模板，暂时无法新增计划。"
+          <Alert type="info" showIcon
+            message={definitions.length ? '暂无启用的任务模板，暂时无法新增计划。' : '暂无任务模板，暂时无法新增计划。'}
             action={<Button onClick={() => void loadReferences()}>刷新任务模板</Button>} />
         </PermissionGate>}
       <ConsoleTabs tabListLabel="定时任务"
@@ -962,7 +968,7 @@ export function ScheduledTasksPage() {
       </Modal>
 
       <Modal
-        open={Boolean(viewingScheduleDetail)}
+        open={Boolean(viewingTrigger)}
         title="运行计划详情"
         onCancel={closeScheduleDetail}
         destroyOnHidden
@@ -970,7 +976,12 @@ export function ScheduledTasksPage() {
           <Button key="close" type="primary" onClick={closeScheduleDetail}>关闭</Button>
         ]}
       >
-        {viewingScheduleDetail && renderScheduleDetail(viewingScheduleDetail)}
+        {!viewingPlan && viewingTrigger && (triggerSchedules.retry || triggerSchedules.loadMore) && (
+          <Button loading={triggerSchedules.loading} onClick={triggerSchedules.retry ?? triggerSchedules.loadMore}>
+            {triggerSchedules.retry ? '重试加载运行计划' : '加载更多运行计划'}
+          </Button>
+        )}
+        {viewingTrigger && renderScheduleDetail({ record: viewingTrigger, schedule: viewingPlan }, definitions)}
       </Modal>
       <Modal
         open={Boolean(viewingDefinitionDetail)}
@@ -1013,9 +1024,11 @@ export function ScheduledTasksPage() {
           <Form.Item label="任务模板" name="definitionId" rules={[{ required: true, message: '请选择任务模板' }]}>
             <Select
               aria-label="任务模板"
+              disabled={Boolean(editingSchedule) || modalEditor1.pending}
               options={definitions.map((definition) => ({
-                label: definition.definitionName,
-                value: definition.id
+                label: definition.enabled ? definition.definitionName : definition.definitionName + '（已停用）',
+                value: definition.id,
+                disabled: !definition.enabled
               }))}
             />
           </Form.Item>
@@ -1072,7 +1085,12 @@ export function ScheduledTasksPage() {
               <Input aria-label="Cron 表达式" />
             </Form.Item>
           )}
-          <Form.Item label="HTTP Profile" name="httpEndpointProfileId">
+          <Form.Item
+            label="HTTP Profile"
+            name="httpEndpointProfileId"
+            dependencies={['definitionId']}
+            rules={selectedDefinition?.taskKind === 'HTTP_CALLBACK' ? [{ required: true, message: '请选择 HTTP 端点' }] : []}
+          >
             <HttpProfileSelect disabled={selectedDefinition?.taskKind !== 'HTTP_CALLBACK' || modalEditor1.pending} />
           </Form.Item>
           <PermissionGate permissions={['http-client:profile:read']}><Link to="/platform/http-endpoint-profiles">管理 HTTP 端点</Link></PermissionGate>
@@ -1162,10 +1180,7 @@ export function ScheduledTasksPage() {
             aria-label="运行计划"
             placeholder="运行计划"
             style={{ width: 220 }}
-            options={schedulePage.items.map((schedule) => ({
-              label: schedule.scheduleName,
-              value: schedule.id
-            }))}
+            {...triggerSchedules.selectProps}
           />
         </Form.Item>
         <Form.Item label="状态" name="status">
@@ -1228,15 +1243,18 @@ function renderDefinitionDetail(detail: ViewingDefinitionDetail) {
   );
 }
 
-function renderScheduleDetail(detail: ViewingScheduleDetail) {
+function renderScheduleDetail(detail: ViewingScheduleDetail, definitions: ScheduledTaskDefinition[]) {
   const { record, schedule } = detail;
   const scheduleName = schedule?.scheduleName ?? record.scheduleName ?? '-';
   const scheduleCode = schedule?.scheduleCode ?? record.scheduleCode ?? '-';
-  const definition = schedule?.definitionName ?? schedule?.definitionCode ?? '-';
+  const definition = schedule?.definitionName
+    ?? definitions.find(item => item.id === (schedule?.definitionId ?? record.definitionId))?.definitionName
+    ?? schedule?.definitionCode ?? '-';
   const executionMode = schedule?.executionMode ?? record.executionMode;
   const executionContext = schedule ?? record;
   return (
     <Descriptions column={1} size="small" bordered>
+      <Descriptions.Item label="计划 ID">{record.scheduleId ?? schedule?.id ?? '-'}</Descriptions.Item>
       <Descriptions.Item label="计划名称">{scheduleName}</Descriptions.Item>
       <Descriptions.Item label="计划编码">{scheduleCode}</Descriptions.Item>
       <Descriptions.Item label="任务模板">{definition}</Descriptions.Item>
@@ -1315,7 +1333,8 @@ function normalizeScheduleFilters(values: ScheduleFilters): ScheduleFilters {
 
 function toSchedulePayload(
   values: ScheduleFormValues,
-  parameters: Record<string, unknown>
+  parameters: Record<string, unknown>,
+  httpCallback: boolean
 ): ScheduledTaskSchedulePayload {
   return {
     definitionId: values.definitionId,
@@ -1329,7 +1348,7 @@ function toSchedulePayload(
     fixedDelaySeconds: values.triggerType === 'FIXED_DELAY' ? values.fixedDelaySeconds : undefined,
     fixedRateSeconds: values.triggerType === 'FIXED_RATE' ? values.fixedRateSeconds : undefined,
     timezone: normalize(values.timezone),
-    httpEndpointProfileId: normalize(values.httpEndpointProfileId),
+    httpEndpointProfileId: httpCallback ? normalize(values.httpEndpointProfileId) : undefined,
     parameters
   };
 }

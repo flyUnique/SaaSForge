@@ -82,6 +82,37 @@ describe('ScheduledTasksPage', () => {
     expect(scheduledTaskApiMock.listScheduledTaskDefinitions).toHaveBeenCalledTimes(3);
   });
 
+  it('skips inactive templates when adding a plan and asks for the HTTP profile before submission', async () => {
+    const user = userEvent.setup();
+    scheduledTaskApiMock.listScheduledTaskDefinitions.mockResolvedValue([
+      { ...definition(), enabled: false },
+      { ...definition(), id: '202', definitionCode: 'billing', definitionName: '调用回调', taskKind: 'HTTP_CALLBACK' }
+    ]);
+    renderPage();
+    const create = screen.getByRole('button', { name: '新增计划' });
+    await waitFor(() => expect(create).toBeEnabled());
+    await user.click(create);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('调用回调')).toBeInTheDocument();
+    await user.type(within(dialog).getByRole('textbox', { name: '计划编码' }), 'billing');
+    await user.type(within(dialog).getByRole('textbox', { name: '计划名称' }), '通知');
+    await user.click(within(dialog).getByRole('button', { name: '保存计划' }));
+    expect(await within(dialog).findByText('请选择 HTTP 端点')).toBeInTheDocument();
+    expect(scheduledTaskApiMock.createScheduledTaskSchedule).not.toHaveBeenCalled();
+  });
+
+  it('keeps an existing plan editable when all task definitions are disabled', async () => {
+    const user = userEvent.setup();
+    scheduledTaskApiMock.listScheduledTaskDefinitions.mockResolvedValue([{ ...definition(), enabled: false }]);
+    renderPage();
+    expect(await screen.findByText('暂无启用的任务模板，暂时无法新增计划。')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新增计划' })).toBeDisabled();
+    await user.click(await screen.findByRole('button', { name: /编辑/ }));
+    const dialog = await screen.findByRole('dialog', { name: '编辑运行计划' });
+    expect(within(dialog).getByRole('combobox', { name: '任务模板' })).toBeDisabled();
+    expect(within(dialog).getByRole('textbox', { name: '计划名称' })).toBeEnabled();
+  });
+
   it('retries a failed schedule search and clears its no-match result', async () => {
     const user = userEvent.setup();
     renderPage();
@@ -172,6 +203,21 @@ describe('ScheduledTasksPage', () => {
     expect(screen.getByRole('dialog', { name: '编辑运行计划' })).toBeInTheDocument();
     expect(scheduledTaskApiMock.updateScheduledTaskSchedule).not.toHaveBeenCalled();
   });
+  it('looks up trigger plans independently of schedule table filters and handles ID-only records', async () => {
+    const user = userEvent.setup();
+    scheduledTaskApiMock.listScheduledTaskSchedules.mockResolvedValueOnce(page([]));
+    scheduledTaskApiMock.listScheduledTaskTriggers.mockResolvedValue(page([{
+      ...triggerRecord(), scheduleName: undefined, scheduleCode: undefined
+    }]));
+    renderPage();
+    await user.click(await screen.getByRole('tab', { name: '触发记录' }));
+    await user.click(await screen.findByRole('button', { name: '异步任务到期扫描' }));
+    const detail = await screen.findByRole('dialog', { name: '运行计划详情' });
+    expect(within(detail).getByText('async-job-due-job-scanner')).toBeInTheDocument();
+    expect(within(detail).getAllByText('异步任务到期扫描')).toHaveLength(2);
+    expect(scheduledTaskApiMock.listScheduledTaskSchedules).toHaveBeenCalledTimes(2);
+  });
+
   it('shows execution result summary in trigger records', async () => {
     const user = userEvent.setup();
     renderPage();

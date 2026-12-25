@@ -1,0 +1,156 @@
+import { expect } from '@playwright/test';
+import { test, choose } from './console';
+
+test('停用模板后已有计划仍能更名，编辑保留原模板，新建会跳过停用项', async ({ consolePage: page }) => {
+  const main = page.locator('main');
+  const templates = main.getByRole('tab', { name: '任务模板' });
+  await templates.click();
+  const definition = main
+    .getByRole('tabpanel', { name: '任务模板' })
+    .locator('tr[data-row-key]')
+    .filter({ hasText: 'report.refresh' });
+  await definition.getByRole('button', { name: '停用' }).click();
+  await page.getByText('确认停用', { exact: true }).click();
+  await expect(definition.getByRole('button', { name: '启用' })).toBeVisible();
+  await main.getByRole('tab', { name: '运行计划' }).click();
+  await expect(templates).toHaveAttribute('aria-selected', 'false');
+  const row = main
+    .getByRole('tabpanel', { name: '运行计划' })
+    .locator('tr[data-row-key]')
+    .filter({ hasText: /report-1(?!\d)/ });
+  await row.getByRole('button', { name: '编辑' }).click();
+  const form = page.getByRole('dialog', { name: '编辑运行计划' });
+  await form.getByLabel('计划名称').fill('季度汇总复核');
+  await form.getByText('保存计划').click();
+  await expect(form).toBeHidden();
+  await expect(row).toContainText('季度汇总复核');
+  await row.getByRole('button', { name: '编辑' }).click();
+  await expect(form.getByRole('combobox', { name: '任务模板' })).toBeDisabled();
+  await expect(form.getByLabel('计划编码')).toBeDisabled();
+  await form.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(form).toBeHidden();
+  await main.getByText('新增计划').click();
+  const create = page.getByRole('dialog');
+  await expect(create).toContainText('调用 HTTP 端点');
+  await create.getByRole('button', { name: /取\s*消/ }).click();
+  await templates.click();
+  await definition.getByRole('button', { name: '启用' }).click();
+  await page.getByText('确认启用', { exact: true }).click();
+  await expect(definition.getByRole('button', { name: '停用' })).toBeVisible();
+  await main.getByRole('tab', { name: '运行计划' }).click();
+  await expect(row).toContainText('季度汇总复核');
+});
+
+test('HTTP 计划必须选端点，保存后可修改固定频率、回看绑定和手动触发的结果', async ({ consolePage: page }) => {
+  const main = page.locator('main');
+  const rows = main.locator('tr[data-row-key]:visible');
+  await main.getByText('新增计划').click();
+  const form = page.getByRole('dialog');
+  const select = (name: string, value: string) =>
+    choose(page, form.getByRole('combobox', { name, exact: true }), value);
+  await select('任务模板', '调用 HTTP 端点');
+  await form.getByLabel('计划编码').fill('callback-daily');
+  await form.getByLabel('计划名称').fill('每日推送');
+  await select('触发方式', '固定频率');
+  await form.getByLabel('固定频率秒数').fill('90');
+  await form.getByText('保存计划').click();
+  await expect(form.locator('.ant-form-item-explain-error')).toHaveText('请选择 HTTP 端点');
+  await expect(rows.filter({ hasText: '每日推送' })).toHaveCount(0);
+  const profile = form.getByRole('combobox', { name: /HTTP Profile/ });
+  await profile.press('ArrowDown');
+  const dropdown = page
+    .locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')
+    .filter({ has: page.locator('[id="' + (await profile.getAttribute('aria-controls')) + '"]') });
+  await expect(dropdown).toContainText('Billing API');
+  await expect(dropdown).not.toContainText('Notification API');
+  await dropdown.getByText('Billing API', { exact: true }).click();
+  await form.getByText('保存计划').click();
+  await expect(form).toBeHidden();
+  const row = rows.filter({ hasText: 'callback-daily' });
+  await expect(row).toContainText('90 秒频率');
+  await row.getByRole('button', { name: '编辑' }).click();
+  await expect(form).toContainText('Billing API');
+  await expect(form.getByLabel('固定频率秒数')).toHaveValue('90');
+  await select('触发方式', '固定延迟');
+  await form.getByLabel('固定延迟秒数').fill('180');
+  await form.getByText('保存计划').click();
+  await expect(form).toBeHidden();
+  await expect(row).toContainText('180 秒延迟');
+  await row.getByRole('button', { name: '触发' }).click();
+  await page.getByText('确认触发', { exact: true }).click();
+  await main.getByRole('tab', { name: '触发记录' }).click();
+  await expect(rows.first()).toContainText('每日推送');
+  await expect(rows.first()).toContainText('手动');
+  await expect(rows.first()).toContainText('8001');
+});
+
+test('定时计划关键词仅查计划编码和名称，触发记录按计划和状态查询，重置后可跨页开关详情', async ({
+  consolePage: page
+}) => {
+  const main = page.locator('main');
+  const rows = main.locator('tr[data-row-key]:visible');
+  const filter = main.getByLabel('计划编码 / 名称');
+  await filter.fill('刷新报表快照');
+  await filter.press('Enter');
+  await expect(rows).toHaveCount(0);
+  await main.getByRole('button', { name: '清除筛选' }).click();
+  await expect(rows).toHaveCount(20);
+  await main.getByRole('tab', { name: '触发记录' }).click();
+  await choose(page, main.getByRole('combobox', { name: '运行计划', exact: true }), '更新经营日报');
+  await choose(page, main.getByRole('combobox', { name: '触发状态' }), '失败');
+  await main.getByText('查询', { exact: true }).last().click();
+  await expect(rows).toHaveCount(0);
+  await choose(page, main.getByRole('combobox', { name: '触发状态' }), '成功');
+  await main.getByText('查询', { exact: true }).last().click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('更新经营日报');
+  await main.getByText('重置', { exact: true }).last().click();
+  await expect(rows).toHaveCount(20);
+  await main.locator('.ant-pagination-next:visible').click();
+  await expect(rows).toHaveCount(4);
+  await rows.first().getByRole('button', { name: '计划 ID 21' }).click();
+  const detail = page.getByRole('dialog');
+  await expect(detail).toContainText('report-21');
+  await expect(detail).toContainText('3600 秒延迟');
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  await expect(detail).toBeHidden();
+  await expect(rows).toHaveCount(4);
+  await expect(main.locator('.ant-pagination-next:visible')).toHaveClass(/disabled/);
+});
+test('触发记录可独立翻页选择第 21 条计划，支持按编码搜索并回看详情', async ({ consolePage: page }) => {
+  const main = page.locator('main');
+  const rows = main.locator('tr[data-row-key]:visible');
+  const filter = main.getByLabel('计划编码 / 名称');
+  await filter.fill('billing-24');
+  await filter.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await main.getByRole('tab', { name: '触发记录' }).click();
+  const trigger = main.getByRole('tabpanel', { name: '触发记录' });
+  const field = trigger.getByRole('combobox', { name: '运行计划', exact: true });
+  await field.press('ArrowDown');
+  const menu = page
+    .locator('.ant-select-dropdown:visible')
+    .filter({ has: page.locator('[id="' + (await field.getAttribute('aria-controls')) + '"]') });
+  await expect(menu.getByTitle('更新经营日报', { exact: true })).toBeVisible();
+  await field.press('PageDown');
+  await menu.getByTitle('更新经营日报 20', { exact: true }).click();
+  await trigger.getByText('查询', { exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('report-21');
+  await rows.getByRole('button', { name: '更新经营日报 20' }).click();
+  const detail = page.getByRole('dialog', { name: '运行计划详情' });
+  await expect(detail).toContainText('刷新报表快照');
+  await expect(detail).toContainText('3600 秒延迟');
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  await expect(detail).toBeHidden();
+  await trigger.getByText('重置', { exact: true }).click();
+  await expect(rows).toHaveCount(20);
+  await choose(page, field, '核对账单回调 21', 'billing-22');
+  await trigger.getByText('查询', { exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('billing-22');
+  await main.getByRole('tab', { name: '运行计划' }).click();
+  await expect(filter).toHaveValue('billing-24');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('billing-24');
+});

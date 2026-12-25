@@ -70,7 +70,8 @@ export async function disableScheduledTaskDefinition(definitionId: string): Prom
 }
 
 export async function listScheduledTaskSchedules(
-  query: ListScheduledTaskSchedulesQuery
+  query: ListScheduledTaskSchedulesQuery,
+  signal?: AbortSignal
 ): Promise<PageResult<ScheduledTaskSchedule>> {
   const params = toPageQuerySearchParams(query);
   setOptionalTextParam(params, 'keyword', query.keyword);
@@ -78,7 +79,7 @@ export async function listScheduledTaskSchedules(
   setOptionalTextParam(params, 'schedulerType', query.schedulerType);
   setOptionalTextParam(params, 'definitionCode', query.definitionCode);
   return parsePageResult(
-    await requestJson<unknown>(`/scheduled-tasks/schedules?${params}`),
+    await requestJson<unknown>(`/scheduled-tasks/schedules?${params}`, { signal }),
     parseSchedule
   );
 }

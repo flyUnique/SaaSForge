@@ -97,7 +97,9 @@
       "rendering": "production-component",
       "tests": [
         "schedules.spec.ts",
-        "httpProfiles.spec.ts"
+        "scheduleFilters.spec.ts",
+        "httpProfiles.spec.ts",
+        "studio.spec.ts"
       ]
     },
     {

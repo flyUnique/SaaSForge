@@ -189,7 +189,7 @@ export function createHttpProfiles(credentials: Credentials, enqueue: Enqueue) {
     return { jobId: job.jobId };
   }
 
-  return ({ path, method, body, params }: DemoRequest) => {
+  function handle({ path, method, body, params }: DemoRequest) {
     const [, resource, id, action] = path.split('/');
     if (resource !== 'http-endpoint-profiles') return;
     if (!id && method === 'GET') {
@@ -227,5 +227,11 @@ export function createHttpProfiles(credentials: Credentials, enqueue: Enqueue) {
     profiles.splice(profiles.indexOf(current), 1);
     profiles.unshift(updated);
     return updated;
-  };
+  }
+  function requireScheduleProfile(id: unknown, previous?: unknown) {
+    const profile = record(profiles, (row) => row.id === id);
+    if (!profile.enabled && id !== previous) throw new MockFailure('请选择启用的 HTTP 端点');
+    return profile.id;
+  }
+  return { handle, requireScheduleProfile };
 }

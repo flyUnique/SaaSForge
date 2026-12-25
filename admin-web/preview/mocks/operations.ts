@@ -229,8 +229,7 @@ export function createOperationsDemo(tenantId = '101') {
   return {
     enqueue,
     schedules,
-    handle: (request: DemoRequest) =>
-      request.path.startsWith('/scheduled-tasks/') ? schedules.handle(request) : tasks(request)
+    handle: tasks
   };
 }
 

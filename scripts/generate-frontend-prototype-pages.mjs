@@ -24,7 +24,7 @@ const suites = [
   [/^platform\/(?:todos|mcp-servers)$/, 'operations'],
   [/^platform\/http-endpoint-profiles$/, 'httpProfiles', 'linkedTabs'],
   [/^platform\/async-jobs$/, 'operations', 'parsing', 'golden', 'httpProfiles', 'linkedTabs'],
-  [/^platform\/scheduled-tasks$/, 'schedules', 'httpProfiles'],
+  [/^platform\/scheduled-tasks$/, 'schedules', 'scheduleFilters', 'httpProfiles', 'studio'],
   [/^platform\/workflow-templates(?:\/.*)?$/, 'workflows', 'workflowVersions'],
   [/^platform\/workflow-runs(?:\/.*)?$/, 'workflows'],
   [/^platform\/(?:compliance|permissions)$/, 'security'],

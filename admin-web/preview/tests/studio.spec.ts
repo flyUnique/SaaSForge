@@ -111,10 +111,23 @@ test('运行计划验证、启停，以及调度中心与工作室之间的双�
   await row.getByText('启用', { exact: true }).click();
   await page.getByRole('button', { name: '确认启用', exact: true }).click();
   await expect(row.getByText('停用', { exact: true })).toBeVisible();
+  await row.getByRole('button', { name: '编辑' }).click();
+  const edit = page.getByRole('dialog', { name: '编辑运行计划' });
+  await edit.getByLabel('计划名称').fill('每日资料复核');
+  await edit.getByLabel('Cron 表达式').fill('0 30 11 * * *');
+  await edit.getByText('保存计划').click();
+  await expect(edit).toBeHidden();
+  await expect(main.locator('tr[data-row-key]:visible').first()).toContainText('每日资料复核');
   await openStudio(page);
   await action('运行计划').click();
   await expect(detail).toContainText('已启用');
-  await expect(detail).toContainText('09:00:00');
+  await expect(detail).toContainText('每日资料复核');
+  await expect(detail).toContainText('11:30:00');
+  await detail.getByLabel('每日资料复核启停').click();
+  await expect(detail).toContainText('已停用');
+  await detail.getByText('前往调度中心查看配置与执行记录').click();
+  const updated = main.locator('tr[data-row-key]:visible').filter({ hasText: '每日资料复核' });
+  await expect(updated.getByRole('button', { name: '启用' })).toBeVisible();
 });
 
 test('预览同一草稿的对话、查看 AI 调试详情，取消追问、刷新并重建会话', async ({ consolePage: page }) => {
