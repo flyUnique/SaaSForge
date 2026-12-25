@@ -311,7 +311,8 @@
       "rendering": "production-component",
       "tests": [
         "parsing.spec.ts",
-        "golden.spec.ts"
+        "golden.spec.ts",
+        "parseFlows.spec.ts"
       ]
     },
     {
@@ -322,7 +323,8 @@
       "rendering": "production-component",
       "tests": [
         "parsing.spec.ts",
-        "golden.spec.ts"
+        "golden.spec.ts",
+        "parseFlows.spec.ts"
       ]
     },
     {
@@ -333,7 +335,8 @@
       "rendering": "production-component",
       "tests": [
         "parsing.spec.ts",
-        "golden.spec.ts"
+        "golden.spec.ts",
+        "parseFlows.spec.ts"
       ]
     },
     {
@@ -344,7 +347,8 @@
       "rendering": "production-component",
       "tests": [
         "parsing.spec.ts",
-        "golden.spec.ts"
+        "golden.spec.ts",
+        "parseFlows.spec.ts"
       ]
     },
     {
@@ -364,7 +368,8 @@
       "pageSource": "packages/platform-console/src/pages/file-parsing-debug/FileParsingGoldenPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "golden.spec.ts"
+        "golden.spec.ts",
+        "parseFlows.spec.ts"
       ]
     },
     {

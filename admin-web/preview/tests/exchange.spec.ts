@@ -209,12 +209,20 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
   const drawer = page.getByRole('dialog', { name: '模板管理 monthly_export' });
   const draft = async () => {
     await drawer.getByText('新建版本').click();
-    await choose(page, drawer.getByRole('combobox', { name: '已发布查询' }), 'sales_daily_query · 401', 'sales_daily_query');
+    await choose(
+      page,
+      drawer.getByRole('combobox', { name: '已发布查询' }),
+      'sales_daily_query · 401',
+      'sales_daily_query'
+    );
     await drawer.getByText('创建版本草稿', { exact: true }).click();
     await expect(drawer.getByText('保存模板配置', { exact: true })).toBeVisible();
     await drawer.getByText('校验与发布').click();
+    // 驳回后立即重建时，上一版的成功提示可能仍在淡出。
+    const validated = page.getByText('模板校验通过', { exact: true });
+    await expect(validated).toHaveCount(0);
     await drawer.getByText('校验模板', { exact: true }).click();
-    await expect(page.getByText('模板校验通过')).toBeVisible();
+    await expect(validated).toBeVisible();
     await drawer.getByText('提交审核', { exact: true }).click();
     await expect(drawer.getByText('审批发布', { exact: true })).toBeVisible();
   };

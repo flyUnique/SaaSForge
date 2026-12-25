@@ -314,20 +314,29 @@ export function createParseRequests(
       const receiptId = action === 'flows' ? ref.slice(0, -2) : ref;
       const stage = record(row.stageTimeline, (item) => item.receiptId === receiptId);
       const state = ['FAILED', 'SUCCEEDED', 'CANCELLED'].includes(stage.status) ? stage.status : 'RUNNING';
-      return parseFlowFacts(
-        request,
-        {
-          ownerKind: 'PRODUCTION_STAGE',
-          scope: { tenantId, sourceAppId: '10' },
-          requestId: id,
-          owningStage: stage.stageCode
-        },
+      const { artifactIds } = row.groups[0].safeSummary as { artifactIds?: string[] };
+      const sources =
+        artifactIds?.map((id) => record(row.artifacts, (item) => item.artifactId === id)) ?? row.artifacts;
+      return parseFlowFacts(request, {
         receiptId,
-        row.asyncJobId,
+        jobId: row.asyncJobId,
+        jobAttempt: stage.jobAttempt,
         state,
-        stage.createdAt,
-        sampleDocument
-      );
+        at: stage.createdAt,
+        flows: [
+          {
+            value: sampleDocument,
+            flowId: receiptId + '01',
+            sources,
+            owner: {
+              ownerKind: 'PRODUCTION_STAGE',
+              scope: { tenantId, sourceAppId: '10' },
+              requestId: id,
+              owningStage: stage.stageCode
+            }
+          }
+        ]
+      });
     }
     if (action === 'checkpoint') {
       if (method === 'GET') return checkpoint?.state === 'OPEN' ? checkpoint : null;

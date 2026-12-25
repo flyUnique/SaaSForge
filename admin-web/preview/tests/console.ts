@@ -27,7 +27,8 @@ export async function choose(page: Page, field: Locator, value: string, search?:
   await (menu ? dropdown.filter({ has: page.locator('[id="' + menu + '"]') }) : dropdown)
     .getByTitle(value, { exact: true })
     .click();
-  await expect(field).toHaveAttribute('aria-expanded', 'false');
+  // 扫码接入等选择会直接替换整个表单，此时原来的选择器已卸载。
+  await expect(field.and(page.locator('[aria-expanded="true"]'))).toHaveCount(0);
 }
 
 export async function login(page: Page, tenant = '演示租户') {

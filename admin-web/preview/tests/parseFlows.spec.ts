@@ -1,0 +1,110 @@
+import { expect, type Page } from '@playwright/test';
+import { test, openMenu } from './console';
+
+const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true });
+
+async function requestDiagnosis(page: Page, id: string) {
+  await openMenu(page, '/platform/file-parsing/requests');
+  const request = page.locator('tr[data-row-key]:visible').filter({ hasText: 'DOC-' + id });
+  await request.getByText('详情').click();
+  const dialog = page.getByRole('dialog').last();
+  await dialog.getByText('执行与恢复').click();
+  await dialog.getByText('回执诊断').last().click();
+  await dialog.getByText('打开 Flow ' + id + '0301').click();
+  await button(page, '查看节点 ' + id + '03011').click();
+  return dialog;
+}
+
+test('解析回执逐页查看冻结集合、决策依据、子节点和各自的来源与正文', async ({ consolePage: page }) => {
+  const dialog = await requestDiagnosis(page, '101');
+  await expect(dialog).toContainText('FOREACH_MANIFEST');
+  const manifest = button(page, /读取决策依据 /);
+  await manifest.click();
+  const proof = page.getByRole('region', { name: '受保护决策依据' });
+  await expect(proof).toContainText('10101');
+  await expect(proof).toContainText('10106');
+  await proof.getByText('关闭正文').click();
+  await expect(proof).toBeHidden();
+  await expect(button(page, '下一页集合项')).toBeDisabled();
+  await button(page, '查看集合项 1 的节点').click();
+  const nodes = button(page, /^查看节点 /);
+  await expect(nodes).toHaveCount(1);
+  await nodes.click();
+  await expect(dialog).toContainText('实例顺序 1');
+  await expect(dialog).toContainText('ARTIFACT 10106');
+  await expect(dialog).not.toContainText('ARTIFACT 10101');
+  await button(page, '读取节点正文').click();
+  const output = page.getByRole('region', { name: '受保护节点正文' });
+  await expect(output).toContainText('附件清单');
+  await output.getByText('关闭正文').click();
+  await expect(output).toBeHidden();
+  await button(page, '返回根节点').click();
+  await button(page, '展开子节点 10103011').click();
+  await expect(nodes).toHaveCount(2);
+  await nodes.first().click();
+  await expect(dialog).toContainText('ARTIFACT 10101');
+  await button(page, '刷新执行状态').click();
+  await expect(nodes).toHaveCount(2);
+  await button(page, '返回根节点').click();
+  await expect(nodes).toHaveCount(1);
+  await button(page, 'extract · TOOL').click();
+  await expect(nodes).toHaveCount(2);
+  await dialog.getByText('返回列表').click();
+  await expect(dialog).toBeHidden();
+});
+
+test('失败回执不能读取成功正文，可查失败尝试与依据，重试后历史仍为失败', async ({ consolePage: page }) => {
+  const dialog = await requestDiagnosis(page, '102');
+  await expect(dialog).toContainText('KNOWN_FAILED');
+  await expect(button(page, '读取节点正文')).toBeDisabled();
+  await button(page, /读取决策依据 /).click();
+  const proof = page.getByRole('region', { name: '受保护决策依据' });
+  await expect(proof).toContainText('FORMAT_UNSUPPORTED');
+  await proof.getByText('关闭正文').click();
+  await dialog.getByText('返回列表').click();
+  await page.locator('tr[data-row-key]:visible').filter({ hasText: 'DOC-102' }).getByText('重试').click();
+  await page.locator('tr[data-row-key]:visible').filter({ hasText: 'DOC-102' }).getByText('详情').click();
+  await dialog.getByText('执行与恢复').click();
+  await dialog.getByText('回执诊断').first().click();
+  await dialog.getByText('打开 Flow 1020301').click();
+  await button(page, '查看节点 10203011').click();
+  await expect(dialog).toContainText('KNOWN_FAILED');
+  await expect(button(page, '读取节点正文')).toBeDisabled();
+});
+
+test('Golden 执行诊断按集合项定位来源，验证并定位结果字段', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/file-parsing/debug');
+  const main = page.locator('main');
+  await main.getByText('运行记录', { exact: true }).click();
+  await button(page, '查看运行 6105').click();
+  await button(page, '查看执行项 6107').click();
+  await main.getByText('执行诊断', { exact: true }).click();
+  await button(page, '打开 Flow 610701').click();
+  await button(page, '查看节点 6107011').click();
+  await button(page, '定位来源 10106').click();
+  await expect(main).toContainText('原页 2 · 720 × 920');
+  await expect(button(page, '选择字段 /fields/department')).toHaveClass(/is-selected/);
+  await main.getByText('执行诊断', { exact: true }).click();
+  await button(page, '定位来源 10101').click();
+  await expect(main).toContainText('原页 1 · 720 × 920');
+  await expect(button(page, '选择字段 /fields/code')).toHaveClass(/is-selected/);
+  await main.getByText('执行诊断', { exact: true }).click();
+  await button(page, '读取节点正文').click();
+  const output = page.getByRole('region', { name: '受保护节点正文' });
+  await expect(output).toContainText('运营组');
+  const pointer = output.getByLabel('结果字段 JSON Pointer');
+  await pointer.fill('code');
+  const locate = button(page, '定位结果字段');
+  await expect(locate).toBeDisabled();
+  await pointer.fill('/fake');
+  await locate.click();
+  await expect(main).toContainText('当前结果不存在此字段路径');
+  await pointer.fill('/fields/department');
+  await locate.click();
+  await expect(main).not.toContainText('当前结果不存在此字段路径');
+  await expect(button(page, '选择字段 /fields/department')).toHaveClass(/is-selected/);
+  await main.getByText('原文联动', { exact: true }).click();
+  await expect(main).toContainText('原页 2 · 720 × 920');
+  await button(page, '选择字段 /fields/code').click();
+  await expect(main).toContainText('原页 1 · 720 × 920');
+});

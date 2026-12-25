@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
-import { openMenu, test, choose } from './console';
+import { openMenu, test, choose, login, platform } from './console';
 
 async function workspace(page: Page, path = 'debug') {
   await openMenu(page, '/platform/file-parsing/' + path);
@@ -64,7 +64,7 @@ test('Golden 样本从解析来源追加两页不可变版本，应用内置比�
   await expect(dialog).toContainText('期望结果缺少必需字段 /missing');
   await expect(required).toHaveValue('/missing');
   await expect(dialog.getByLabel('页 10106', { exact: true })).toBeChecked();
-  await required.fill('/title');
+  await required.fill('/fields/title');
   await dialog.getByText('保存新版本').click();
   await expect(dialog).toContainText('版本编号');
   await expect(dialog).toContainText('资料提交确认单');
@@ -160,3 +160,44 @@ test('发布配置新版本后，Golden 选择历史解析任务仍展示提交�
   await dialog.getByText('读取来源目录').click();
   await expect(dialog).toContainText('Profile demo-batch-document v1');
 });
+
+for (const label of ['样本库', '运行记录'] as const) {
+  test('Golden 研发租户' + label + '翻页看详情、空页返回和切换条数', async ({ entryPage: page }) => {
+    await login(page, '研发租户');
+    await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+    await platform(page);
+    await openMenu(page, '/platform/file-parsing/debug');
+    const main = page.locator('main');
+    await main.getByText(label, { exact: true }).click();
+    const sample = label === '样本库';
+    const pager = main.getByRole('region', { name: label + '分页' });
+    const prev = pager.getByRole('button', { name: '上一页' + (sample ? '样本' : '运行') });
+    const next = pager.getByRole('button', { name: '下一页' + (sample ? '样本' : '运行') });
+    await expect(pager).toContainText('第 1 页 · 本页 20 条');
+    await expect(prev).toBeDisabled();
+    await next.click();
+    await expect(pager).toContainText('第 2 页 · 本页 2 条');
+    const view = main.getByRole('button', { name: sample ? /^查看样本 / : /^查看运行 / });
+    await expect(view).toHaveCount(2);
+    const detailButton = view.last();
+    const title = await detailButton.getAttribute('aria-label');
+    await detailButton.click();
+    const detail = page.getByRole('dialog').last();
+    await expect(detail).toContainText(sample ? '当前版本编号' : '执行项');
+    await expect(detail).toContainText(title!.split(' ')[1]);
+    await detail
+      .getByRole('button', { name: sample ? '关闭' : '关闭运行详情' })
+      .last()
+      .click();
+    await expect(detail).toBeHidden();
+    await expect(pager).toContainText('第 2 页 · 本页 2 条');
+    await next.click();
+    await expect(main).toContainText(sample ? '本页暂无可见样本' : '本页没有可见运行');
+    await prev.click();
+    await expect(pager).toContainText('第 2 页 · 本页 2 条');
+    await choose(page, pager.getByRole('combobox', { name: label + '每页条数' }), '50 条 / 页');
+    await expect(pager).toContainText('第 1 页 · 本页 22 条');
+    await expect(prev).toBeDisabled();
+    await expect(view).toHaveCount(22);
+  });
+}

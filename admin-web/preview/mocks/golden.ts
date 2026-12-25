@@ -1,14 +1,16 @@
 import { advance, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 import type {
   FileParseDebugCase as Example,
-  FileParseDebugSourceSelection
+  FileParseDebugSourceSelection,
+  FileParseDebugTargetSelection
 } from '../../../packages/platform-console/src/entities/file-parsing/debugTypes';
-import { createEvidence, offsetPage } from './parseEvidence';
+import { createEvidence, layoutAssertions, layoutEvidence, offsetPage } from './parseEvidence';
 import { assertions, compareGolden, validateGolden } from './goldenComparison';
 import { sampleDocument, sampleArtifact, type createParseRequests } from './parseRequests';
 import { parseFlowFacts } from './parseFlows';
 import { demoCode, type createParseProfiles } from './parseProfiles';
 import type { Enqueue } from './operations';
+import { demoTenants } from './tenants';
 
 const now = () => new Date().toISOString();
 const hash = async (data: unknown) => (await contentDigest(data)).slice(7);
@@ -73,10 +75,41 @@ export function createGolden(
     revisions.unshift(revision);
     return revision;
   }
-  const source = {
-    sourceRequestId: '101',
-    roots: [{ rootCode, groupId: '10102', pageArtifactIds: ['10101', '10106'], replayArtifactIds: ['10107'] }]
-  };
+  function selection(sourceRequestId: string) {
+    const { row } = requests.find(sourceRequestId);
+    return {
+      sourceRequestId,
+      roots: [
+        {
+          rootCode,
+          groupId: row.groups[0].groupId,
+          pageArtifactIds: row.artifacts.map((artifact) => artifact.artifactId),
+          replayArtifactIds: [sourceRequestId + '07']
+        }
+      ]
+    };
+  }
+  // Keep the short demo library. The development tenant has multiple authorized pages.
+  if (demoTenants.some((tenant) => tenant.tenantId === tenantId && tenant.tenantCode === 'dev')) {
+    for (const id of ['105', '109', '113', '117', '121']) {
+      const source = selection(id);
+      const variants = [
+        ['original', '原始确认单', sampleDocument],
+        ['department', '部门差异', { ...sampleDocument, department: '行政组' }],
+        ['code', '编号差异', { ...sampleDocument, code: 'DOC-' + id }],
+        ['pages', '页数差异', { ...sampleDocument, pages: 1 }]
+      ] as const;
+      for (const [name, description, expected] of variants) {
+        const item = create({
+          code: 'doc-' + id + '-' + name,
+          description: 'DOC-' + id + ' · ' + description,
+          tags: ['文件解析', description]
+        });
+        append(item, { source, expected: { fields: expected }, assertions: layoutAssertions });
+      }
+    }
+  }
+  const source = selection('101');
   for (const mismatch of [true, false]) {
     const example = create({
       code: mismatch ? 'doc-review' : 'doc-sample',
@@ -85,8 +118,8 @@ export function createGolden(
     });
     append(example, {
       source,
-      expected: mismatch ? { ...sampleDocument, department: '行政组' } : sampleDocument,
-      assertions
+      expected: { fields: mismatch ? { ...sampleDocument, department: '行政组' } : sampleDocument },
+      assertions: layoutAssertions
     });
   }
   const getRevision = (id: string) => record(revisions, (row) => row.revisionId === id);
@@ -99,7 +132,7 @@ export function createGolden(
       createdAt = now();
     const entries = commands.map((command, caseOrder) => {
       const revision = getRevision(String(command.revisionId));
-      const targets = (command.targets as Fields[]).map((target) => {
+      const targets = (command.targets as FileParseDebugTargetSelection[]).map((target) => {
         const version = record(versions(), (row) => row.profileVersionId === target.versionId);
         if (!seed && (target.rowVersion !== version.rowVersionNo || target.contentHash !== version.contentHash))
           throw new MockFailure('配置版本已变化，请重新选择', 409);
@@ -111,7 +144,18 @@ export function createGolden(
         pageCount: revision.source.roots.reduce((sum, root) => sum + root.pageArtifactIds.length, 0),
         candidateCount: revision.source.roots.length
       };
-      const candidateGolden = compareGolden(revision.expected, sampleDocument, revision.assertions, counts);
+      const candidates = revision.source.roots.map((root) => {
+        const evidence = layoutEvidence(revision.source.sourceRequestId, root.pageArtifactIds);
+        return {
+          rootCode: root.rootCode ?? rootCode,
+          sourceGroupId: root.groupId,
+          sourceRefs: root.pageArtifactIds.map((id) => 'artifact:' + id),
+          value: { fields: sampleDocument, fieldEvidence: evidence },
+          evidence
+        };
+      });
+      const candidateValue = candidates.length === 1 ? candidates[0].value : candidates.map((item) => item.value);
+      const candidateGolden = compareGolden(revision.expected, candidateValue, revision.assertions, counts);
       const selection = {
         caseOrder,
         revisionId: revision.revisionId,
@@ -128,13 +172,7 @@ export function createGolden(
           : { candidateGolden };
       const candidate = {
         completeness: 'COMPLETE_SELECTED_ROOTS',
-        candidates: revision.source.roots.map((root) => ({
-          rootCode: root.rootCode ?? rootCode,
-          sourceGroupId: root.groupId,
-          sourceRefs: root.pageArtifactIds,
-          value: sampleDocument,
-          evidence: { code: sampleDocument.code }
-        })),
+        candidates,
         issues: [],
         transformations: [],
         diagnostics: [],
@@ -143,8 +181,8 @@ export function createGolden(
       };
       const output = {
         candidate,
-        candidateValue: sampleDocument,
-        ...(targets.length === 2 ? { baseline: candidate, baselineValue: sampleDocument } : {})
+        candidateValue,
+        ...(targets.length === 2 ? { baseline: candidate, baselineValue: candidateValue } : {})
       };
       const resultAvailable = state === 'COMPLETED';
       const detail = {
@@ -206,8 +244,9 @@ export function createGolden(
       ]
     }));
     runs.push(
-      run('RULE_REPLAY', samples, 'COMPLETED', null, true),
-      run('RULE_REPLAY', samples.slice(0, 1), 'RUNNING', null, true)
+      run('RULE_REPLAY', samples.slice(0, 2), 'COMPLETED', null, true),
+      run('RULE_REPLAY', samples.slice(0, 1), 'RUNNING', null, true),
+      ...samples.slice(2).map((sample) => run('RULE_REPLAY', [sample], 'COMPLETED', null, true))
     );
   });
 
@@ -295,29 +334,45 @@ export function createGolden(
     if (!subId) return entries.map((entry) => entry.detail);
     const entry = record(entries, (row) => row.detail.runCaseId === subId);
     if (action === 'diff' || action === 'output') return entry[action];
-    if (action === 'flows')
-      return parseFlowFacts(
-        request,
-        {
-          ownerKind: 'DEBUG_CASE',
-          scope: { tenantId, sourceAppId: '10' },
-          runId: id,
-          runCaseId: subId,
-          side: params.get('side') ?? 'CANDIDATE',
-          rootCode,
-          owningStage: 'EXTRACT',
-          purpose: 'INITIAL_EXTRACT',
-          repairRoundCode: null,
-          sidePlanDigest: receipt.frozenDigest,
-          repairSourceDigest: null
-        },
-        null,
-        receipt.asyncJobId,
-        receipt.state === 'COMPLETED' ? 'SUCCEEDED' : receipt.state,
-        receipt.createdAt,
-        sampleDocument
-      );
-    return evidence(request, entry.selection.sourceRequestId);
+    const { source } = getRevision(entry.selection.revisionId);
+    if (action === 'flows') {
+      const { row } = requests.find(source.sourceRequestId);
+      // The runtime lists both sides and filters by owner in the selected workspace.
+      const flows = entry.selection.targets
+        .flatMap((target) =>
+          source.roots.map((root, index) => ({
+            value: entry.output.candidate.candidates[index].value,
+            owner: {
+              ownerKind: 'DEBUG_CASE',
+              scope: { tenantId, sourceAppId: '10' },
+              runId: id,
+              runCaseId: subId,
+              side: target.side,
+              rootCode: root.rootCode ?? rootCode,
+              owningStage: 'EXTRACT',
+              purpose: 'INITIAL_EXTRACT',
+              repairRoundCode: null,
+              sidePlanDigest: target.planDigest,
+              repairSourceDigest: null
+            },
+            sources: root.pageArtifactIds.map((id) => record(row.artifacts, (item) => item.artifactId === id))
+          }))
+        )
+        .map((flow, index) => ({ ...flow, flowId: subId + String(index + 1).padStart(2, '0') }));
+      return parseFlowFacts(request, {
+        flows,
+        receiptId: null,
+        jobId: receipt.asyncJobId,
+        jobAttempt: entry.detail.attempt,
+        state: receipt.state === 'COMPLETED' ? 'SUCCEEDED' : receipt.state,
+        at: receipt.createdAt
+      });
+    }
+    return evidence(
+      request,
+      entry.selection.sourceRequestId,
+      source.roots.flatMap((root) => root.pageArtifactIds)
+    );
   }
   return (request: DemoRequest) =>
     ready.then<unknown>(() =>

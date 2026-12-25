@@ -1,6 +1,6 @@
 import { assertions } from './goldenComparison';
 import { zipSync } from 'fflate';
-import { checksum, record, type DemoRequest } from './runtime';
+import { checksum, matchesFields, record, type DemoRequest } from './runtime';
 import { attachmentUrl, sampleArtifact, sampleDocument, sampleUrl, type createParseRequests } from './parseRequests';
 import { demoCode, type createParseProfiles } from './parseProfiles';
 
@@ -27,6 +27,27 @@ export function sampleImage(url = sampleUrl) {
     })();
   images.set(url, image);
   return image;
+}
+// Only the fields are business expectations. Source IDs belong to the selected request.
+export const layoutAssertions = { ...assertions, ignoredPaths: ['/fieldEvidence'] };
+const blocks = [
+  { blockId: 'code', left: 0.4, right: 0.566 },
+  { blockId: 'department', left: 0.1, right: 0.21 }
+];
+export function layoutEvidence(requestId: string, pageIds: string[]) {
+  return blocks.flatMap(({ blockId }, pageIndex) => {
+    const sourceArtifactId = requestId + (pageIndex === 0 ? '01' : '06');
+    return pageIds.includes(sourceArtifactId)
+      ? [
+          {
+            target: '/' + blockId,
+            sourceArtifactId,
+            rawArtifactId: requestId + '07',
+            sources: [{ blockId, providerPath: '/pages/' + pageIndex + '/blocks/0' }]
+          }
+        ]
+      : [];
+  });
 }
 let archive: Promise<Blob> | undefined;
 async function reference(download: boolean) {
@@ -55,8 +76,8 @@ async function reference(download: boolean) {
     sampleChecksumSha256: await checksum(await blob.arrayBuffer()),
     description: '资料提交确认单',
     instructions: ['上传示例文件并创建解析任务', '用任务编号选择来源，核对样本与候选字段。'],
-    expected: sampleDocument,
-    assertions
+    expected: { fields: sampleDocument },
+    assertions: layoutAssertions
   };
 }
 
@@ -65,7 +86,7 @@ export function createEvidence(
   profiles: ReturnType<typeof createParseProfiles>,
   requests: ReturnType<typeof createParseRequests>
 ) {
-  return ({ path, params }: DemoRequest, requestId: string) => {
+  return ({ path, params }: DemoRequest, requestId: string, selectedPages?: string[]) => {
     if (path.startsWith('/file-parsing/debug/demo-profile/reference')) return reference(path.endsWith('/file'));
     const { row } = requests.find(requestId);
     const artifact = row.artifacts[0],
@@ -203,43 +224,44 @@ export function createEvidence(
       ).then((blob) => new Response(blob, { headers: { 'Content-Disposition': 'inline; filename="sample.png"' } }));
     if (path.includes('/diagnostics')) {
       const context = { rootCode, location, state: 'SUCCEEDED', errorCode: null };
-      const entry = {
-        ...context,
-        evidenceArtifactId,
-        sourceArtifactId,
-        rawArtifactId,
-        debugRawFileId: null,
-        rulePath: '/fields/0',
-        ruleDigest: artifact.checksumSha256,
-        target: '/code',
-        layer: 'VALUE',
-        reason: 'SELECTED',
-        pageId: '1',
-        frameIndex: 0,
-        blockId: 'code',
-        providerPath: '/pages/0/blocks/0',
-        inputBounds: null,
-        geometry: {
-          space: 'SOURCE_NORMALIZED_TOP_LEFT',
-          artifactId: sourceArtifactId,
-          pageIndex: 0,
-          width: 720,
-          height: 920,
-          polygon: [
-            { x: 0.4, y: 0.465 },
-            { x: 0.566, y: 0.465 },
-            { x: 0.566, y: 0.5 },
-            { x: 0.4, y: 0.5 }
-          ],
-          chain: [],
-          unlocatableReason: null
-        }
-      };
-      const entries =
-        (!params.get('target') || params.get('target') === entry.target) &&
-        (!params.get('layer') || params.get('layer') === entry.layer)
-          ? [entry]
-          : [];
+      const entries = layoutEvidence(requestId, selectedPages ?? row.artifacts.map((item) => item.artifactId))
+        .map((item) => {
+          const source = record(row.artifacts, (page) => page.artifactId === item.sourceArtifactId);
+          const { pageIndex } = source;
+          const { left, right } = blocks[pageIndex];
+          return {
+            ...context,
+            evidenceArtifactId,
+            sourceArtifactId: item.sourceArtifactId,
+            rawArtifactId: item.rawArtifactId,
+            debugRawFileId: null,
+            rulePath: '/fields/' + pageIndex,
+            ruleDigest: source.checksumSha256,
+            target: item.target,
+            layer: 'VALUE',
+            reason: 'SELECTED',
+            pageId: String(pageIndex + 1),
+            frameIndex: pageIndex,
+            ...item.sources[0],
+            inputBounds: null,
+            geometry: {
+              space: 'SOURCE_NORMALIZED_TOP_LEFT',
+              artifactId: source.artifactId,
+              pageIndex,
+              width: source.width,
+              height: source.height,
+              polygon: [
+                { x: left, y: 0.465 },
+                { x: right, y: 0.465 },
+                { x: right, y: 0.5 },
+                { x: left, y: 0.5 }
+              ],
+              chain: [],
+              unlocatableReason: null
+            }
+          };
+        })
+        .filter((item) => matchesFields(params, item, ['target', 'layer']));
       return {
         version: 2,
         schema: 'layout-diagnostics-v2',
