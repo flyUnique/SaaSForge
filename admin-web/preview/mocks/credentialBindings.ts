@@ -1,8 +1,20 @@
-import type { CredentialBindingSummary } from '../../../packages/platform-console/src/entities/credential/types';
+import { MockFailure, record } from './runtime';
+import type {
+  Credential,
+  CredentialKind,
+  CredentialBindingSummary
+} from '../../../packages/platform-console/src/entities/credential/types';
+
+export function requireActiveCredential(entries: Credential[], id: unknown, kind?: CredentialKind) {
+  const entry = record(entries, (row) => row.id === id && (!kind || row.kind === kind));
+  if (entry.status !== 'ACTIVE' || (entry.expiresAt && Date.parse(entry.expiresAt) <= Date.now()))
+    throw new MockFailure('请先更换不可用的凭据');
+  return entry;
+}
 
 // Match CredentialBindingReferences. Scoped consumers without a reference reader
 // (storage, native OCR, WeChat and SMS) are visible only in their own settings.
-type Binding = CredentialBindingSummary & { credentialId: string };
+type Binding = CredentialBindingSummary & { credentialId: string; policyGeneration?: string };
 export function createVisibleBindings() {
   const rows: Binding[] = [];
   let sequence = 22000;
@@ -22,6 +34,18 @@ export function createVisibleBindings() {
     bind,
     unbind,
     find: (id: unknown) => rows.find((row) => row.id === id),
+    active: (type: string, id: string, purpose: string) =>
+      rows.find(
+        (row) =>
+          row.consumer.type === type && row.consumer.id === id && row.purpose === purpose && row.status === 'ACTIVE'
+      ),
+    forConsumer: (type: string, id: string) =>
+      rows.filter((row) => row.consumer.type === type && row.consumer.id === id),
+    forgetConsumer(type: string, id: string) {
+      for (let i = rows.length - 1; i >= 0; i--) {
+        if (rows[i].consumer.type === type && rows[i].consumer.id === id) rows.splice(i, 1);
+      }
+    },
     forCredential: (id: string) => rows.filter((row) => row.credentialId === id)
   };
 }

@@ -1,4 +1,6 @@
 import type { createAgents } from './agents';
+import type { SigningRegistry } from './credentialSigning';
+import { httpEndpoint, httpsOrigin } from './httpTarget';
 import type { Directory } from './directory';
 import { providerCatalog } from './imProviders';
 import { advance, MockFailure, record, rowsAfterId, type DemoRequest, type Fields } from './runtime';
@@ -21,7 +23,12 @@ const availability = {
   canWriteFeedback: true,
   canReadDiagnostics: true
 };
-export function createImChannels(tenantId: string, agents: ReturnType<typeof createAgents>, directory: Directory) {
+export function createImChannels(
+  tenantId: string,
+  agents: ReturnType<typeof createAgents>,
+  directory: Directory,
+  credentials: SigningRegistry
+) {
   const channels: Fields[] = [],
     bindings: Fields[] = [],
     providers: Fields[] = [];
@@ -32,6 +39,28 @@ export function createImChannels(tenantId: string, agents: ReturnType<typeof cre
     directory.users
       .filter((user) => user.status === 'ACTIVE')
       .map((u) => ({ id: u.userId, displayName: u.displayName }));
+  function signedCredentials(channel: Fields, selection: Fields, activate = false) {
+    const type = 'IM_SIGNED_HTTP_CHANNEL';
+    const id = String(channel.id);
+    const targetOrigin = httpsOrigin(httpEndpoint(String(channel.destination)));
+    const slots = [
+      ['IM_INGRESS', String(selection.ingressCredentialId)],
+      ['IM_OUTBOUND', String(selection.outboundCredentialId)]
+    ] as const;
+    // Validate both selections before changing either binding.
+    for (const [purpose, credentialId] of slots) {
+      credentials.signing.requireKey(credentialId, type);
+      if (activate && credentials.bindings.active(type, id, purpose)?.credentialId !== credentialId)
+        throw new MockFailure('渠道需要有效的签名凭据');
+    }
+    if (activate) return;
+    for (const [purpose, credentialId] of slots) {
+      const previous = credentials.bindings.active(type, id, purpose);
+      if (previous?.credentialId === credentialId) continue;
+      if (previous) credentials.bindings.unbind(previous.id);
+      credentials.bindings.bind({ credentialId, consumer: { type, id }, purpose, targetOrigin });
+    }
+  }
   function create(input: Fields) {
     const { type, definitionId, alias, destination, ingressCredentialId, outboundCredentialId } = input;
     record(agents.routes(), (r) => r.definitionId === definitionId && r.alias === alias);
@@ -56,6 +85,7 @@ export function createImChannels(tenantId: string, agents: ReturnType<typeof cre
       updatedAt: now(),
       version: '0'
     };
+    if (type === 'SIGNED_HTTP') signedCredentials(row, row);
     channels.push(row);
     return row;
   }
@@ -222,6 +252,10 @@ export function createImChannels(tenantId: string, agents: ReturnType<typeof cre
     }
     if (action === 'status' || action === 'credentials') {
       const version = advance(String(channel.version), body.version);
+      if (action === 'credentials') {
+        if (channel.type !== 'SIGNED_HTTP') throw new MockFailure('渠道不支持签名配置');
+        signedCredentials(channel, body);
+      } else if (channel.type === 'SIGNED_HTTP' && body.status === 'ACTIVE') signedCredentials(channel, channel, true);
       Object.assign(channel, body, { version, updatedAt: now() });
       const provider = providers.find((p) => p.id === id);
       if (provider) {

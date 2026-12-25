@@ -23,6 +23,14 @@ test('原生渠道停启、按路由创建、签名凭据替换', async ({ conso
   await button('保存签名凭据').click();
   await expect(button('更换签名凭据')).toBeVisible();
   await expect(main.locator('dt:has-text("入站验签凭据") + dd')).toHaveText('513');
+  await openMenu(page, '/platform/credentials');
+  await main.getByText('消息出站', { exact: true }).click();
+  const detail = page.getByRole('dialog', { name: '消息出站' });
+  await detail.getByRole('tab', { name: '资源绑定' }).click();
+  const entries = detail.locator('tr[data-row-key]:visible').filter({ hasText: 'IM_SIGNED_HTTP_CHANNEL · 42' });
+  await expect(entries).toHaveCount(2);
+  await expect(entries.filter({ hasText: 'IM_INGRESS' })).toContainText('已绑定');
+  await expect(entries.filter({ hasText: 'IM_OUTBOUND' })).toContainText('已解绑');
 });
 
 test('平台接入、更换一个凭据、保存群组、停用并恢复', async ({ consolePage: page }) => {
@@ -144,4 +152,76 @@ test('新增员工后按用户编号翻页，第二页可提议绑定且仅本�
   await main.locator('.agent-workspace-subnav').getByText('外部身份').click();
   await expect(main).toContainText('demo-member');
   await expect(main).not.toContainText('demo-other');
+});
+
+test('已绑定 IM 的凭据拒绝过短材料，修正后只增加一个版本且保留出站绑定', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/credentials');
+  const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: 'im-outbound' });
+  await row.getByText('替换材料').click();
+  const form = page.getByRole('dialog', { name: '整体替换材料' });
+  await choose(page, form.getByRole('combobox', { name: '签名算法' }), 'NATIVE_HMAC_SHA256');
+  const material = form.getByLabel('签名密钥', { exact: true });
+  await material.fill(Buffer.alloc(16).toString('base64'));
+  await form.getByText('保存', { exact: true }).click();
+  await expect(form).toContainText('保存失败，输入已保留');
+  const corrected = Buffer.alloc(32).toString('base64');
+  await material.fill(corrected);
+  await form.getByText('保存', { exact: true }).click();
+  await expect(form).toBeHidden();
+  await row.getByText('消息出站', { exact: true }).click();
+  const detail = page.getByRole('dialog', { name: '消息出站' });
+  await expect(detail).toContainText('共 2 条');
+  await expect(detail).not.toContainText(corrected);
+  await detail.getByRole('tab', { name: '资源绑定' }).click();
+  await expect(detail.locator('tr[data-row-key]:visible').filter({ hasText: 'IM_OUTBOUND' })).toContainText('已绑定');
+});
+
+test('新签名渠道校验地址后保留表单，修正后生成两条绑定，关闭创建不新增渠道', async ({ consolePage: page }) => {
+  const { main, button, pick } = await channels(page);
+  await button('新增渠道').click();
+  await pick('渠道类型', '签名 HTTP');
+  await pick('Agent 路由', '待办助手 · main · 发布 1');
+  await main.getByLabel('投递地址').fill('http://hooks.example.invalid/events');
+  await pick('入站验签凭据', '消息出站 · SIGNING_KEY');
+  await expect(button('创建渠道')).toBeDisabled();
+  await pick('出站签名凭据', '消息出站 · SIGNING_KEY');
+  await main.getByRole('checkbox', { name: '接收方支持幂等去重' }).click();
+  await button('创建渠道').click();
+  await expect(main.locator('.ant-alert-error').first()).toBeVisible();
+  await expect(main.getByLabel('投递地址')).toBeEnabled();
+  await main.getByLabel('投递地址').fill('https://hooks.example.invalid/events');
+  await button('创建渠道').click();
+  await expect(button('创建渠道')).toBeHidden();
+  await expect(button('更换签名凭据')).toHaveCount(2);
+  await button('新增渠道').click();
+  await button('关闭渠道创建').click();
+  await expect(button('更换签名凭据')).toHaveCount(2);
+  await openMenu(page, '/platform/credentials');
+  await main.getByText('消息出站', { exact: true }).click();
+  const detail = page.getByRole('dialog', { name: '消息出站' });
+  await detail.getByRole('tab', { name: '资源绑定' }).click();
+  const rows = detail.locator('tr[data-row-key]:visible').filter({ hasText: 'hooks.example.invalid' });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'IM_INGRESS' })).toContainText('已绑定');
+  await expect(rows.filter({ hasText: 'IM_OUTBOUND' })).toContainText('已绑定');
+});
+
+test('停用出站凭据后不能重新启用签名渠道，恢复凭据后可重试', async ({ consolePage: page }) => {
+  const { button, main } = await channels(page);
+  const signed = main.locator('.ant-card').filter({ hasText: '签名 HTTP · 42' }).last();
+  await signed.getByRole('button', { name: '停用渠道' }).click();
+  await expect(signed).toContainText('已停用');
+  const change = async (action: string) => {
+    await openMenu(page, '/platform/credentials');
+    await button(action + ' 消息出站').click();
+    await page.getByRole('button', { name: action + '凭据', exact: true }).click();
+    await expect(button((action === '停用' ? '启用' : '停用') + ' 消息出站')).toBeVisible();
+    await openMenu(page, '/platform/im/channels');
+    await signed.getByRole('button', { name: '启用渠道' }).click();
+  };
+  await change('停用');
+  await expect(main.locator('.ant-alert-error').first()).toBeVisible();
+  await expect(signed).toContainText('已停用');
+  await change('启用');
+  await expect(signed).toContainText('已启用');
 });

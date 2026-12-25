@@ -74,31 +74,6 @@ function makeServer(id: string, code: string, settings: Fields) {
   };
 }
 
-function makeProfile(id: string, body: Fields) {
-  return {
-    id,
-    profileCode: String(body.profileCode),
-    profileName: String(body.profileName),
-    baseUrl: String(body.baseUrl),
-    allowedPathPatterns: body.allowedPathPatterns ?? ['/*'],
-    allowedMethods: body.allowedMethods ?? ['POST'],
-    allowedHeaderNames: body.allowedHeaderNames ?? ['Content-Type'],
-    allowPrivateNetwork: body.allowPrivateNetwork ?? false,
-    authType: body.authType ?? 'NONE',
-    timeoutSeconds: String(body.timeoutSeconds ?? 20),
-    credentialId: body.credentialId,
-    tlsCredentialId: body.tlsCredentialId,
-    oauthConnectionId: body.oauthConnectionId,
-    scopes: body.scopes,
-    audience: body.audience,
-    authOptions: body.authOptions,
-    enabled: true,
-    versionNo: '1',
-    createdAt: now(),
-    updatedAt: now()
-  };
-}
-
 export function createOperationsDemo(tenantId = '101') {
   let sequence = 8000;
   const jobs = Array.from({ length: 26 }, (_, i) => {
@@ -139,25 +114,6 @@ export function createOperationsDemo(tenantId = '101') {
     makeServer('1', 'filesystem', { name: '文件服务', enabled: true, toolNames: ['files.read', 'files.list'] }),
     makeServer('2', 'browser', { name: '浏览器服务', enabled: false, toolNames: ['browser.open', 'browser.snapshot'] })
   ];
-  const profiles = [
-    makeProfile('1', {
-      profileName: 'Billing API',
-      profileCode: 'billing-api',
-      baseUrl: 'https://billing.example.com'
-    }),
-    {
-      ...makeProfile('2', {
-        profileName: 'Notification API',
-        profileCode: 'notification-api',
-        baseUrl: 'https://notify.example.com',
-        allowedMethods: ['GET', 'POST'],
-        timeoutSeconds: 15
-      }),
-      enabled: false
-    }
-  ];
-  const submitted = new Map<string, string>();
-
   function tasks({ path, method, body, params }: DemoRequest) {
     const [, , id, action] = path.split('/');
     if (path === '/async-jobs' && method === 'GET') {
@@ -252,44 +208,6 @@ export function createOperationsDemo(tenantId = '101') {
         servers.splice(servers.indexOf(item), 1);
         return null;
       }
-    }
-    if (path === '/http-endpoint-profiles') {
-      if (method === 'GET') {
-        const keyword = params.get('keyword')?.toLowerCase();
-        return pageOf(
-          profiles.filter(
-            (item) =>
-              !keyword || [item.profileCode, item.profileName].some((value) => value.toLowerCase().includes(keyword))
-          ),
-          params
-        );
-      }
-      if (method !== 'POST') return undefined;
-      if (profiles.some((row) => row.profileCode === body.profileCode)) throw new MockFailure('端点编码已存在');
-      const item = makeProfile(String(++sequence), body);
-      profiles.unshift(item);
-      return item;
-    }
-    if (path.startsWith('/http-endpoint-profiles/')) {
-      const item = record(profiles, (profile) => profile.id === id);
-      if (method === 'GET' && !action) return item;
-      if (method === 'POST' && action === 'async-invocations') {
-        if (!item.enabled) throw new MockFailure('端点已停用');
-        const key = id + '/' + body.idempotencyKey;
-        const existing = submitted.get(key);
-        if (existing) return { jobId: existing };
-        const jobId = String(++sequence);
-        jobs.unshift(job(tenantId, jobId, 'http.callback', 'http-endpoint-profile', id, 'RUNNING', now()));
-        submitted.set(key, jobId);
-        return { jobId };
-      }
-      const versionNo = advance(item.versionNo, body.versionNo);
-      if (method === 'POST' && (action === 'activate' || action === 'disable')) {
-        Object.assign(item, { enabled: action === 'activate', versionNo, updatedAt: now() });
-      } else if (method === 'PUT' && !action) {
-        Object.assign(item, makeProfile(id, body), { enabled: item.enabled, createdAt: item.createdAt, versionNo });
-      } else return undefined;
-      return item;
     }
     return undefined;
   }

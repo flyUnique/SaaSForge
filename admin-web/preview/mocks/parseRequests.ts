@@ -1,5 +1,6 @@
+import type { SubmitFileParseDebugRequestPayload } from '../../../packages/platform-console/src/entities/file-parsing/types';
 import { parseFlowFacts } from './parseFlows';
-import { advance, keywordMatches, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 import { demoCode, type createParseProfiles } from './parseProfiles';
 import type { Enqueue } from './operations';
 export const attachmentUrl = new URL('../sample-attachment.svg', import.meta.url).href;
@@ -23,9 +24,17 @@ export const sampleArtifact = {
   height: 920
 };
 
-function makeRequest(requestId: string, status: string, createdAt: string, submission?: Fields) {
-  const asyncJobId = String(submission?.asyncJobId ?? requestId + '90');
-  const files = submission?.files as Fields[] | undefined;
+function makeRequest(
+  requestId: string,
+  status: string,
+  createdAt: string,
+  profileVersionId: string,
+  submission?: SubmitFileParseDebugRequestPayload,
+  job?: ReturnType<Enqueue>
+) {
+  const asyncJobId = job?.jobId ?? requestId + '90';
+  const files = submission?.files;
+  const routeConfirmation = requestId === '107';
   const safeSummary = { title: sampleDocument.title, documentType: sampleDocument.documentType };
   const inputFileCode = files?.[0].fileCode ?? sampleArtifact.fileCode;
   const artifactId = requestId + '01',
@@ -39,12 +48,14 @@ function makeRequest(requestId: string, status: string, createdAt: string, submi
         checkpointId: requestId + '21',
         requestId,
         asyncJobId,
-        stageCode: 'PREPROCESS',
+        stageCode: routeConfirmation ? 'ROUTE' : 'PREPROCESS',
         stageOrder: 2,
         stageAttempt: 1,
-        checkpointType: 'GROUP_CONFIRMATION',
+        checkpointType: routeConfirmation ? 'ROUTE_CONFIRMATION' : 'GROUP_CONFIRMATION',
         state: 'OPEN',
-        safeSummary: { groupCount: 1 },
+        safeSummary: routeConfirmation
+          ? { choices: { [groupId]: ['document.review', 'document.archive'] } }
+          : { groupCount: 1 },
         versionNo: '1',
         deadlineAt: new Date(Date.now() + 3600000).toISOString(),
         createdAt
@@ -52,14 +63,14 @@ function makeRequest(requestId: string, status: string, createdAt: string, submi
     : null;
   const stage = {
     receiptId,
-    stageCode: 'EXTRACT',
-    stageOrder: 3,
-    processorCode: 'builtin.extract',
+    stageCode: checkpoint?.stageCode ?? 'EXTRACT',
+    stageOrder: checkpoint?.stageOrder ?? 3,
+    processorCode: 'builtin.' + (checkpoint?.stageCode ?? 'EXTRACT').toLowerCase(),
     processorVersion: '1',
     stageAttempt: 1,
     jobAttempt: 1,
     executionTarget: 'IN_PROCESS',
-    invocationCode: 'stage.extract',
+    invocationCode: 'stage.' + (checkpoint?.stageCode ?? 'EXTRACT').toLowerCase(),
     status: failed ? 'FAILED' : pending ? 'WAITING_CONFIRMATION' : ready ? 'SUCCEEDED' : 'WAITING_CALLBACK',
     errorCode: failed ? 'FORMAT_UNSUPPORTED' : null,
     retryable: failed,
@@ -123,8 +134,9 @@ function makeRequest(requestId: string, status: string, createdAt: string, submi
     requestId,
     asyncJobId,
     status,
-    profileCode: String(submission?.profileCode ?? demoCode),
-    bizType: String(submission?.bizType ?? 'DOCUMENT'),
+    profileCode: submission?.profileCode ?? demoCode,
+    profileVersionId,
+    bizType: submission?.bizType ?? 'FILE_PARSE_DEMO_BATCH',
     bizId: String(submission?.bizId ?? 'DOC-' + requestId),
     inputFileCode,
     inputItemCount: files?.length ?? 1,
@@ -184,7 +196,7 @@ function makeRequest(requestId: string, status: string, createdAt: string, submi
     });
   }
   if (ready) provide(requestId === '101' ? 3 : 1);
-  return { row, items, checkpoint, provide };
+  return { row, items, checkpoint, provide, job };
 }
 export function createParseRequests(
   tenantId: string,
@@ -192,56 +204,68 @@ export function createParseRequests(
   enqueue: Enqueue
 ) {
   let seq = 200;
+  const demoVersionId = profiles.get(demoCode).currentVersionId!;
   const requests = Array.from({ length: 27 }, (_, i) =>
     makeRequest(
       String(101 + i),
       ['CANDIDATE_READY', 'FAILED', 'WAITING_CONFIRMATION', 'PROCESSING'][i % 4],
-      new Date(Date.now() - i * 3600000).toISOString()
+      new Date(Date.now() - i * 3600000).toISOString(),
+      demoVersionId
     )
   );
-  const receipts = new Map<string, Fields>();
+  const receipts = new Map<string, { requestId: string; fingerprint: string }>();
   const find = (id: string) => record(requests, (item) => item.row.requestId === id);
   function handle(request: DemoRequest) {
     const { path, method, params, body } = request;
     if (path === '/file-parsing/debug/requests') {
-      const key = String(body.idempotencyKey),
-        receipt = receipts.get(key);
-      if (receipt) return { ...receipt, reusedExisting: true };
-      const profile = profiles.get(String(body.profileCode));
-      if (profile.status !== 'ACTIVE') throw new MockFailure('请先启用该配置');
+      const input = body as SubmitFileParseDebugRequestPayload;
+      const { profileCode, bizType, bizId, files, idempotencyKey } = input;
+      const profile = profiles.get(profileCode);
+      const profileVersionId = profile.currentVersionId;
+      if (profile.status !== 'ACTIVE' || !profileVersionId) throw new MockFailure('请先启用已发布的配置');
+      const demo = profile.businessHandlerCode === 'file-parsing.demo-batch-v1';
+      if (demo && bizType !== 'FILE_PARSE_DEMO_BATCH')
+        throw new MockFailure('示例配置需要 FILE_PARSE_DEMO_BATCH 业务类型');
+      const key = JSON.stringify([profileCode, idempotencyKey]);
+      const fingerprint = JSON.stringify([profileVersionId, bizType, bizId, files]);
+      const prior = receipts.get(key);
+      if (prior) {
+        if (prior.fingerprint !== fingerprint) throw new MockFailure('幂等键已用于不同的配置、业务引用或输入文件', 409);
+        const { requestId, asyncJobId, status } = find(prior.requestId).row;
+        return { requestId, asyncJobId, profileVersionId, status, reusedExisting: true };
+      }
       const requestId = String(++seq);
-      const { jobId } = enqueue('file.parse', 'file', requestId, { requestId });
-      const result = {
-        requestId,
-        profileVersionId: profile.currentVersionId,
-        status: body.bizType === 'FILE_PARSE_DEMO_BATCH' ? 'WAITING_CONFIRMATION' : 'CANDIDATE_READY',
-        asyncJobId: jobId,
-        reusedExisting: false
-      };
-      requests.unshift(makeRequest(requestId, result.status, now(), { ...body, asyncJobId: jobId }));
-      receipts.set(key, result);
-      return result;
+      const status = demo ? 'WAITING_CONFIRMATION' : 'CANDIDATE_READY';
+      const job = enqueue(
+        'file-parsing.pipeline',
+        bizType,
+        bizId,
+        demo ? {} : { requestId },
+        demo ? 'WAITING_INPUT' : 'SUCCEEDED',
+        { requestId, profileCode, profileVersionId }
+      );
+      job.priority = input.priority ?? job.priority;
+      requests.unshift(makeRequest(requestId, status, now(), profileVersionId, input, job));
+      receipts.set(key, { requestId, fingerprint });
+      return { requestId, profileVersionId, status, asyncJobId: job.jobId, reusedExisting: false };
     }
     const [, , resource, id, action, ref, op, decision] = path.split('/');
     if (resource !== 'requests') return;
-    if (!id)
+    if (!id) {
+      const keyword = params.get('keyword')?.trim() ?? '';
+      const requestId = /^\d+$/.test(keyword) ? keyword.replace(/^0+/, '') : undefined;
       return pageOf(
         requests
           .map((item) => item.row)
           .filter(
             (row) =>
               row.profileCode === params.get('profileCode') &&
-              keywordMatches(params, [
-                row.requestId,
-                row.bizId,
-                row.bizType,
-                row.safeSummary.title,
-                String(row.inputFileCode)
-              ])
+              (row.bizId.includes(keyword) || row.inputFileCode.includes(keyword) || row.requestId === requestId)
           ),
         params
       );
-    const { row, items, checkpoint, provide } = find(id);
+    }
+    const { row, items, checkpoint, provide, job } = find(id);
     if (!action) return row;
     if (action === 'artifacts' && op === 'preview-url') {
       const artifact = record(row.artifacts, (item) => item.artifactId === ref);
@@ -256,6 +280,19 @@ export function createParseRequests(
     function update(status: string) {
       row.versionNo = String(Number(row.versionNo) + 1);
       row.status = status;
+      if (job?.status === 'WAITING_INPUT' && (status === 'CANCELLED' || status === 'CANDIDATE_READY')) {
+        const done = status === 'CANDIDATE_READY';
+        const finishedAt = now();
+        Object.assign(job, {
+          status: done ? 'SUCCEEDED' : 'CANCELLED',
+          updatedAt: finishedAt,
+          finishedAt,
+          versionNo: String(Number(job.versionNo) + 1),
+          progressPercent: done ? 100 : job.progressPercent,
+          resultPayload: done ? { requestId: id } : {}
+        });
+        job.steps[1].status = done ? 'SUCCEEDED' : 'FAILED';
+      }
       row.retryEligible = false;
       row.cancelEligible = false;
       if (['ACCEPTED', 'REJECTED', 'PARTIALLY_ACCEPTED', 'CANCELLED', 'FAILED'].includes(status))
@@ -283,7 +320,7 @@ export function createParseRequests(
           ownerKind: 'PRODUCTION_STAGE',
           scope: { tenantId, sourceAppId: '10' },
           requestId: id,
-          owningStage: 'EXTRACT'
+          owningStage: stage.stageCode
         },
         receiptId,
         row.asyncJobId,
@@ -293,15 +330,28 @@ export function createParseRequests(
       );
     }
     if (action === 'checkpoint') {
-      if (method === 'GET') return checkpoint;
+      if (method === 'GET') return checkpoint?.state === 'OPEN' ? checkpoint : null;
       if (!checkpoint || checkpoint.state !== 'OPEN' || checkpoint.checkpointId !== body.checkpointId)
         throw new MockFailure('确认单已更新', 409);
-      if (
-        ref === 'confirm' &&
-        row.bizType === 'FILE_PARSE_DEMO_BATCH' &&
-        (body.confirmedArtifactOrder as string[]).length !== row.artifacts.length
-      )
-        throw new MockFailure('请将两页示例工件归入同一分组');
+      const route = checkpoint.checkpointType === 'ROUTE_CONFIRMATION';
+      if (ref === 'confirm-route') {
+        const choices = checkpoint.safeSummary.choices;
+        const selected = body.selectedRoutes as Record<string, string>;
+        if (
+          !choices ||
+          !String(body.reason ?? '').trim() ||
+          Object.entries(choices).some(([key, options]) => !options.includes(selected?.[key]))
+        )
+          throw new MockFailure('请选择分组允许的路由并填写确认原因');
+      } else if (ref === 'confirm') {
+        const order = body.confirmedArtifactOrder as string[];
+        if (
+          route ||
+          !order.length ||
+          order.some((id) => !row.artifacts.some((page) => page.groupable && page.artifactId === id))
+        )
+          throw new MockFailure('请检查确认的工件');
+      } else if (ref !== 'reject') return;
       checkpoint.versionNo = advance(checkpoint.versionNo, body.checkpointVersionNo);
       const reject = ref === 'reject';
       Object.assign(checkpoint, {
@@ -310,9 +360,13 @@ export function createParseRequests(
         resolvedByType: 'SYS_USER',
         resolvedAt: now()
       });
+      if (!reject)
+        Object.assign(
+          row.groups[0].safeSummary,
+          route ? { selectedRoutes: body.selectedRoutes } : { artifactIds: body.confirmedArtifactOrder }
+        );
       row.groups[0].state = checkpoint.state;
-      if (!reject) Object.assign(row.groups[0].safeSummary, { artifactIds: body.confirmedArtifactOrder });
-      row.stageTimeline[0].status = reject ? 'CANCELLED' : 'SUCCEEDED';
+      Object.assign(row.stageTimeline[0], { status: reject || route ? 'CANCELLED' : 'SUCCEEDED', completedAt: now() });
       delete row.activeCheckpointId;
       update(reject ? 'CANCELLED' : 'CANDIDATE_READY');
       if (!reject) provide(1);

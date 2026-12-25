@@ -88,7 +88,8 @@
       "pageSource": "packages/platform-console/src/pages/scheduled-tasks/ScheduledTasksPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "schedules.spec.ts"
+        "schedules.spec.ts",
+        "httpProfiles.spec.ts"
       ]
     },
     {
@@ -180,7 +181,11 @@
       "pageSource": "packages/platform-console/src/pages/credentials/CredentialsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "credentials.spec.ts"
+        "credentials.spec.ts",
+        "parseSubscriptions.spec.ts",
+        "imChannels.spec.ts",
+        "httpProfiles.spec.ts",
+        "agentResources.spec.ts"
       ]
     },
     {
@@ -200,7 +205,10 @@
       "pageSource": "packages/platform-console/src/pages/async-jobs/AsyncJobsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "operations.spec.ts"
+        "operations.spec.ts",
+        "parsing.spec.ts",
+        "golden.spec.ts",
+        "httpProfiles.spec.ts"
       ]
     },
     {
@@ -334,8 +342,7 @@
       "pageSource": "packages/platform-console/src/pages/file-parsing-delivery/FileParseDeliverySubscriptionsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "parsing.spec.ts",
-        "golden.spec.ts"
+        "parseSubscriptions.spec.ts"
       ]
     },
     {
@@ -497,7 +504,7 @@
       "pageSource": "packages/platform-console/src/pages/http-profiles/HttpProfilesPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "operations.spec.ts"
+        "httpProfiles.spec.ts"
       ]
     },
     {

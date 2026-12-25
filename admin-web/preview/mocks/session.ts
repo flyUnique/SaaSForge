@@ -10,6 +10,7 @@ import { createDocuments } from './documents';
 import { createNotifications } from './notifications';
 import { createWorkflows } from './workflows';
 import { createAi } from './ai';
+import { createHttpProfiles } from './httpProfiles';
 import { createIm } from './im';
 import { createImChannels } from './imChannels';
 import { createAgents } from './agents';
@@ -31,12 +32,12 @@ function createSession(tenantId: string) {
   const ai = createAi(tenantId);
   const messaging = createMessaging();
   const operations = createOperationsDemo(tenantId);
-  const agents = createAgents(tenantId, ai, operations);
   const credentials = createCredentialsDemo(operations.enqueue);
+  const agents = createAgents(tenantId, ai, operations, credentials);
   const security = createSecurity(tenantId);
   const directory = createDirectory(tenantId, security.permissions);
   const files = createFilesDemo();
-  const im = createIm(tenantId, createImChannels(tenantId, agents, directory), files);
+  const im = createIm(tenantId, createImChannels(tenantId, agents, directory, credentials), files);
   const documents = createDocuments(files);
   const exchange = createExchange(tenantId, files);
   const bi = createBiDemo(exchange.catalog);
@@ -47,7 +48,7 @@ function createSession(tenantId: string) {
       im.handle,
       ai.handle,
       createReleases(tenantId, createReleaseCatalog(tenantId, reports, bi, exchange), credentials, operations.enqueue),
-      createParsing(tenantId, operations.enqueue, ai.extractionProfiles),
+      createParsing(tenantId, operations.enqueue, ai.extractionProfiles, credentials),
       agents.handle,
       createWorkflows(tenantId),
       createNotifications(tenantId, messaging, operations.enqueue, directory),
@@ -62,6 +63,7 @@ function createSession(tenantId: string) {
       security.handle,
       directory.handle,
       createTenants(tenantId, security.permissions, operations.enqueue, directory),
+      createHttpProfiles(credentials, operations.enqueue),
       operations.handle,
       credentials.handle,
       files.handle,

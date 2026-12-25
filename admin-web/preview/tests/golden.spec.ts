@@ -33,7 +33,14 @@ test('示例配置下载两页 ZIP、上传并确认同一分组，再读取候�
   await field.press('Escape');
   await dialog.getByText('确认 checkpoint').click();
   await expect(dialog).toContainText('DOC-201-1');
-  await expect(dialog).toContainText('CONFIRMED');
+  await expect(dialog).toContainText('当前请求没有打开的 checkpoint');
+  await dialog.getByText('返回列表').click();
+  await openMenu(page, '/platform/async-jobs');
+  const job = main.locator('tr[data-row-key]:visible').filter({ hasText: 'file-parsing.pipeline' });
+  await expect(job).toContainText('成功');
+  await expect(job.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+  await job.getByRole('button', { name: '查看' }).click();
+  await expect(dialog).toContainText('100%');
 });
 
 test('Golden 样本从解析来源追加两页不可变版本，应用内置比较期望', async ({ consolePage: page }) => {
@@ -131,4 +138,25 @@ test('创建样本、编辑并取消归档，确认归档后保持历史且不�
   const row = main.getByRole('row').filter({ hasText: 'doc-check' });
   await expect(row).toContainText('已归档');
   await expect(row).toContainText('已核对');
+});
+
+test('发布配置新版本后，Golden 选择历史解析任务仍展示提交时的版本', async ({ consolePage: page }) => {
+  const { main, dialog, rows } = await workspace(page, 'profiles');
+  await rows.filter({ hasText: '批量文档解析' }).getByRole('button', { name: '编辑' }).click();
+  await dialog.getByText('打开完整编辑').click();
+  await main.getByText('创建草稿').click();
+  await expect(main).toContainText('草稿 v2');
+  await main.locator('#maxPages').fill('28');
+  await main.getByText('保存草稿', { exact: true }).click();
+  await expect(page.getByText('草稿已保存', { exact: true })).toBeVisible();
+  await main.getByText('发布', { exact: true }).click();
+  await page.locator('.ant-popover:visible').getByText('发布', { exact: true }).click();
+  await expect(main).toContainText('已发布 v2');
+  await openMenu(page, '/platform/file-parsing/debug');
+  await main.getByText('样本库', { exact: true }).click();
+  await main.getByRole('button', { name: '查看样本 doc-sample' }).click();
+  await dialog.getByText('追加版本').click();
+  await dialog.getByLabel('来源请求 ID').fill('101');
+  await dialog.getByText('读取来源目录').click();
+  await expect(dialog).toContainText('Profile demo-batch-document v1');
 });

@@ -48,8 +48,12 @@ test('新建会话取消、选择原生渠道、公开输入、私密回答与�
 test('历史翻页、引用抽屉、两次评价与消息诊断', async ({ consolePage: page }) => {
   const { main, btn, drawer, entries } = await room(page);
   await expect(entries).toHaveCount(20);
-  await btn('加载更早消息').click();
+  // A pointer click first scrolls this control into the auto-load zone. Use the
+  // keyboard here to exercise the button before the timeline replaces it.
+  await btn('加载更早消息').press('Enter');
   await expect(entries).toHaveCount(22);
+  await expect(main.getByText('已到最早可见消息')).toBeVisible();
+  await expect(btn('加载更早消息')).toHaveCount(0);
   await expect(entries.first()).toContainText('请帮我核对本周的资料');
   await main.getByRole('button', { name: /查看引用/ }).click();
   await expect(drawer).toContainText('资料提交清单');
@@ -69,6 +73,23 @@ test('历史翻页、引用抽屉、两次评价与消息诊断', async ({ conso
   await expect(drawer).toContainText('360');
   await drawer.getByText('关闭消息详情').click();
   await expect(drawer).toBeHidden();
+});
+
+test('消息记录滚到顶部自动补齐历史，回到最新再上翻不重复加载', async ({ consolePage: page }) => {
+  const { main, btn, entries } = await room(page);
+  const timeline = main.getByRole('region', { name: '消息记录' });
+  await expect(entries).toHaveCount(20);
+  await expect(entries.last()).toBeInViewport();
+  await timeline.press('Home');
+  await expect(entries).toHaveCount(22);
+  await expect(timeline.getByText('已到最早可见消息')).toBeVisible();
+  await expect(btn('加载更早消息')).toHaveCount(0);
+  await btn('回到最新消息 ↓').click();
+  await expect(entries.last()).toBeInViewport();
+  await timeline.press('Home');
+  await expect(entries.first()).toBeInViewport();
+  await expect(entries).toHaveCount(22);
+  await expect(entries.first()).toContainText('请帮我核对本周的资料');
 });
 
 test('回复取消、发送后取消调度，刷新核对取消状态', async ({ consolePage: page }) => {

@@ -1,6 +1,6 @@
 import { assertions } from './goldenComparison';
 import { zipSync } from 'fflate';
-import { checksum, type DemoRequest } from './runtime';
+import { checksum, record, type DemoRequest } from './runtime';
 import { attachmentUrl, sampleArtifact, sampleDocument, sampleUrl, type createParseRequests } from './parseRequests';
 import { demoCode, type createParseProfiles } from './parseProfiles';
 
@@ -73,7 +73,7 @@ export function createEvidence(
       rawArtifactId = requestId + '07',
       evidenceArtifactId = requestId + '08';
     const profile = profiles.get(row.profileCode);
-    const version = profile.currentVersion ?? profile.versions[0];
+    const version = record(profile.versions, (item) => item.profileVersionId === row.profileVersionId);
     const unitId = requestId + '15',
       rootCode = 'document-1';
     const location = 'body';

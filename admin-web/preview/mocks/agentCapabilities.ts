@@ -1,7 +1,9 @@
+import { createMcpAccess, type McpCredentials } from './agentMcpCredentials';
 import { cursorPage, now, releaseHistory, type AgentCatalog } from './agentCatalog';
 import { advance, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 
-export function createAgentCapabilities(catalog: AgentCatalog) {
+export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpCredentials) {
+  const access = createMcpAccess(credentials);
   const { next, capabilities, tenantId } = catalog;
   const connections: Fields[] = [];
   const groups: Fields[] = [];
@@ -39,9 +41,9 @@ export function createAgentCapabilities(catalog: AgentCatalog) {
     capabilities.unshift(row);
     return row;
   }
-  function create({ code, name, description, transport, endpointUri, credentialBindings, egressPolicy }: Fields) {
+  function connection({ code, name, description, transport, endpointUri, credentialBindings, egressPolicy }: Fields) {
     if (connections.some((c) => c.connectionCode === code)) throw new MockFailure('连接编码重复', 409);
-    const item = {
+    return {
       connectionId: next(),
       connectionCode: code,
       connectionName: name,
@@ -59,20 +61,27 @@ export function createAgentCapabilities(catalog: AgentCatalog) {
       createdAt: now(),
       versionNo: '1'
     };
-    connections.push(item);
-    return item;
   }
-  create({
-    code: 'review-tools',
-    name: '资料查询工具',
-    transport: 'STREAMABLE_HTTP',
-    endpointUri: 'https://review.example.invalid/mcp',
-    description: '演示资料查询与清单核对',
-    credentialBindings: [],
-    egressPolicy: {}
-  });
+  async function create(input: Fields) {
+    const item = connection(input);
+    await access.configure(item);
+    connections.push(item);
+    return access.view(item);
+  }
+  connections.push(
+    connection({
+      code: 'review-tools',
+      name: '资料查询工具',
+      transport: 'STREAMABLE_HTTP',
+      endpointUri: 'https://review.example.invalid/mcp',
+      description: '演示资料查询与清单核对',
+      credentialBindings: [],
+      egressPolicy: {}
+    })
+  );
   function discover(connection: Fields) {
     if (connection.status !== 'ACTIVE') throw new MockFailure('请先启用连接');
+    const failureCode = access.discover(connection);
     const previous = connection.recentDiscovery as Fields | undefined;
     const snapshot = {
       snapshotId: next(),
@@ -101,7 +110,16 @@ export function createAgentCapabilities(catalog: AgentCatalog) {
       promptsPayload: [{ name: 'review', description: '检查提交资料的完整性' }],
       resourceTemplatesPayload: []
     };
-    Object.assign(connection, { recentDiscovery: snapshot, discoveryCurrent: true });
+    if (failureCode)
+      Object.assign(snapshot, {
+        discoveryStatus: 'FAILED',
+        failureCode,
+        failureMessage: 'MCP discovery failed',
+        toolsPayload: [],
+        resourcesPayload: [],
+        promptsPayload: []
+      });
+    connection.recentDiscovery = snapshot;
     return snapshot;
   }
   function handle(request: DemoRequest) {
@@ -129,12 +147,17 @@ export function createAgentCapabilities(catalog: AgentCatalog) {
       }
     }
     if (resource !== 'agent-mcp-connections') return;
-    if (!id) return method === 'GET' ? cursorPage(connections, params, 'connectionId') : create(body);
+    if (!id) return method === 'GET' ? cursorPage(connections.map(access.view), params, 'connectionId') : create(body);
     const item = record(connections, (c) => c.connectionId === id);
     if (action === 'discover') return discover(item);
     if (action === 'stage-tool') {
       const snapshot = item.recentDiscovery as Fields;
-      if (!item.discoveryCurrent || body.snapshotId !== snapshot?.snapshotId || item.status !== 'ACTIVE')
+      if (
+        !access.view(item).discoveryCurrent ||
+        snapshot?.discoveryStatus !== 'SUCCEEDED' ||
+        body.snapshotId !== snapshot.snapshotId ||
+        item.status !== 'ACTIVE'
+      )
         throw new MockFailure('请重新执行发现', 409);
       const tool = record(snapshot.toolsPayload as Fields[], (t) => t.name === body.toolName);
       const { capabilityCode, capabilityName, capabilityVersion, ...specification } = body;
@@ -145,10 +168,11 @@ export function createAgentCapabilities(catalog: AgentCatalog) {
         inputSchema: tool.inputSchema
       });
     }
-    if (method === 'GET') return item;
+    if (method === 'GET') return access.view(item);
     if (method === 'PUT') {
       const { name, description, transport, endpointUri } = body;
-      return Object.assign(item, {
+      const updated = {
+        ...item,
         connectionName: name,
         description,
         transport,
@@ -160,8 +184,16 @@ export function createAgentCapabilities(catalog: AgentCatalog) {
         updatedAt: now(),
         updatedByType: 'SYS_USER',
         updatedById: '1001'
+      };
+      return access.configure(updated, item).then(() => {
+        Object.assign(item, updated);
+        return access.view(item);
       });
     }
   }
-  return { handle, connections, groups };
+  function removeConnection(item: Fields) {
+    access.remove(String(item.connectionId));
+    connections.splice(connections.indexOf(item), 1);
+  }
+  return { handle, connections, groups, removeConnection };
 }

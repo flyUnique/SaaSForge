@@ -97,9 +97,7 @@ export function createAgentDirectory(
       }
     if (kind === 'mcp' && scope === 'TENANT')
       for (const c of connections)
-        add('MCP', c, c.connectionId, c.connectionCode, c.connectionName, [], () =>
-          connections.splice(connections.indexOf(c), 1)
-        );
+        add('MCP', c, c.connectionId, c.connectionCode, c.connectionName, [], () => resources.removeConnection(c));
     return entries;
   }
 

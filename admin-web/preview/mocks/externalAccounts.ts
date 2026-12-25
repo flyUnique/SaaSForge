@@ -1,6 +1,6 @@
 import type { Credential } from '../../../packages/platform-console/src/entities/credential/types';
 import type { Enqueue } from './operations';
-import type { createVisibleBindings } from './credentialBindings';
+import { requireActiveCredential, type createVisibleBindings } from './credentialBindings';
 import { advance, matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
 const now = () => new Date().toISOString();
@@ -33,9 +33,7 @@ export function createExternalAccounts(
     }).id;
   }
   function requireCredential(input: Fields) {
-    const credential = record(credentials, (row) => row.id === input.credentialId);
-    if (credential.status !== 'ACTIVE' || (credential.expiresAt && Date.parse(credential.expiresAt) <= Date.now()))
-      throw new MockFailure('请先更换不可用的凭据');
+    const credential = requireActiveCredential(credentials, input.credentialId);
     if (credential.kind === 'OAUTH2_CLIENT') requireConnection(credential.id, input.oauthConnectionId);
     return credential;
   }

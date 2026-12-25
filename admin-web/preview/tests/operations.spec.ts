@@ -1,43 +1,9 @@
 import { expect, type Page, type Locator } from '@playwright/test';
-import { test, openMenu, choose } from './console';
+import { test, openMenu } from './console';
 
 function button(parent: Page | Locator, name: string) {
   return parent.getByRole('button', { name, exact: true });
 }
-
-test('HTTP 端点校验并提交本地调用，点击回执进入对应的异步任务，保留或确认取消', async ({ consolePage: page }) => {
-  await openMenu(page, '/platform/http-endpoint-profiles');
-  const rows = page.locator('tr[data-row-key]');
-  await expect(button(rows.nth(1), '异步调用')).toBeDisabled();
-  await button(rows.first(), '异步调用').click();
-  const dialog = page.getByRole('dialog');
-  await page.getByLabel('请求路径').fill('callbacks');
-  await dialog.locator('button').filter({ hasText: '提交调用' }).click();
-  await expect(dialog).toContainText('请输入端点下的绝对路径');
-  await page.getByLabel('请求路径').fill('/callbacks');
-  await page.getByLabel('请求正文').fill('{"event":"order.created"}');
-  await dialog.locator('button').filter({ hasText: '提交调用' }).click();
-  await expect(dialog).toContainText('调用已提交');
-  await expect(dialog).toContainText('8001');
-  await dialog.getByRole('link', { name: '查看异步任务' }).click();
-  await expect(page).toHaveURL(/prototype-hub\.html#\/platform\/async-jobs\?jobId=8001$/);
-  await expect(dialog).toContainText('任务详情');
-  await expect(dialog).toContainText('http.callback');
-  await expect(dialog).toContainText('8001');
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-  await page.getByLabel('任务类型').fill('http.callback');
-  await page.getByRole('button', { name: '查询' }).click();
-  await expect(rows).toHaveCount(1);
-  await button(rows, '取消').click();
-  await button(dialog, '保留任务').click();
-  await expect(rows).toContainText('运行中');
-  await button(rows, '取消').click();
-  await button(dialog, '确认取消').click();
-  await expect(rows).toContainText('已取消');
-  await button(rows, '查看').click();
-  await expect(dialog).toContainText('申请取消时间');
-});
 
 test('异步任务按真实页数翻页，失败任务可查看、重试并刷新', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/async-jobs');
@@ -158,46 +124,4 @@ test('新建 MCP Server 校验标识，勾选工具后回显，取消编辑不�
   await button(drawer, '取消').click();
   await page.getByText('放弃修改').click();
   await expect(row).toContainText('只读目录');
-});
-
-test('HTTP 端点可选择本地凭据，编辑回显，按名称筛选并切换启停状态', async ({ consolePage: page }) => {
-  await openMenu(page, '/platform/http-endpoint-profiles');
-  await button(page, '新增端点').click();
-  const dialog = page.getByRole('dialog');
-  await button(dialog, '保存').click();
-  await expect(dialog).toContainText('请输入编码');
-  await dialog.getByLabel('Profile 编码').fill('demo-ingress');
-  await dialog.getByLabel('Profile 名称').fill('接收事件');
-  await dialog.getByLabel('Base URL').fill('https://events.example.com');
-  await choose(page, dialog.getByRole('combobox', { name: '认证方式' }), 'BASIC');
-  const credential = dialog.getByRole('combobox', { name: '认证凭据' });
-  await credential.click();
-  await credential.fill('演示服务账号');
-  await page
-    .locator('.ant-select-dropdown:visible')
-    .getByTitle('演示服务账号 · USERNAME_PASSWORD', { exact: true })
-    .click();
-  await expect(credential).toHaveAttribute('aria-expanded', 'false');
-  await expect(dialog).toContainText('演示服务账号');
-  await button(dialog, '保存').click();
-  await expect(dialog).toBeHidden();
-  const rows = page.locator('tr[data-row-key]');
-  await expect(rows).toHaveCount(3);
-  await page.getByLabel('编码 / 名称').fill('接收事件');
-  await button(page, '查询').click();
-  await expect(rows).toHaveCount(1);
-  await button(rows, '编辑').click();
-  await expect(dialog.getByLabel('Profile 编码')).toBeDisabled();
-  await expect(dialog).toContainText('演示服务账号');
-  await dialog.getByLabel('Profile 名称').fill('接收事件 API');
-  await button(dialog, '保存').click();
-  await expect(rows).toContainText('接收事件 API');
-  await button(rows, '停用').click();
-  await button(page.locator('.ant-popconfirm'), '确认').click();
-  await expect(button(rows, '异步调用')).toBeDisabled();
-  await button(rows, '启用').click();
-  await button(page.locator('.ant-popconfirm'), '确认').click();
-  await expect(button(rows, '异步调用')).toBeEnabled();
-  await button(page, '重置').click();
-  await expect(rows).toHaveCount(3);
 });

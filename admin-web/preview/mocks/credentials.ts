@@ -1,9 +1,11 @@
-import { createVisibleBindings } from './credentialBindings';
+import { createTenantSigning } from './credentialSigning';
+import { createVisibleBindings, requireActiveCredential } from './credentialBindings';
 import { createSmsProviders } from './smsProviders';
 import { createCredentialProviders } from './credentialProviders';
 import {
   credentialKindsFor,
   type CredentialRecordScope,
+  type CredentialKind,
   type Credential,
   type CredentialPayload
 } from '../../../packages/platform-console/src/entities/credential/types';
@@ -75,6 +77,7 @@ function catalog(scope: CredentialRecordScope, start: number): Credential[] {
 export function createCredentialsDemo(enqueue: Enqueue) {
   const catalogs = { tenant: catalog('tenant', 501), app: catalog('app', 601), platform: catalog('platform', 701) };
   const bindings = createVisibleBindings();
+  const signing = createTenantSigning(catalogs.tenant, bindings);
   const oauth = createAuthorization(bindings);
   const accounts = createExternalAccounts(catalogs.tenant, enqueue, oauth.requireConnection, bindings);
   const providers = createCredentialProviders(catalogs.platform, bindings);
@@ -135,6 +138,7 @@ export function createCredentialsDemo(enqueue: Enqueue) {
         createdAt: now,
         updatedAt: now
       };
+      if (scope === 'tenant') signing.replace(item.id, material);
       entries.unshift(item);
       track(item, 'CREATE');
       return item;
@@ -156,6 +160,7 @@ export function createCredentialsDemo(enqueue: Enqueue) {
     if (method === 'PUT' && !action) item.name = String(body.name);
     else if (method === 'POST' && action === 'versions') {
       const material = body.material as CredentialPayload['material'];
+      if (scope === 'tenant') signing.replace(item.id, material);
       item.currentVersion = String(Number(item.currentVersion) + 1);
       item.expiresAt = (body.expiresAt as string) ?? ('expiresAt' in material ? material.expiresAt : undefined);
     } else if (method === 'POST' && ['activate', 'disable', 'revoke'].includes(action)) {
@@ -171,5 +176,16 @@ export function createCredentialsDemo(enqueue: Enqueue) {
     if (entry.status !== 'ACTIVE') throw new MockFailure('发布目标的 App 凭据不可用，请重新选择');
     return { credentialId: entry.id, name: entry.name, materialVersion: entry.currentVersion };
   }
-  return { handle, appCredential, bindings, close: oauth.close };
+  function requireTenant(id: string, kind: CredentialKind) {
+    return requireActiveCredential(catalogs.tenant, id, kind);
+  }
+  return {
+    handle,
+    appCredential,
+    requireTenant,
+    requireConnection: oauth.requireConnection,
+    bindings,
+    signing,
+    close: oauth.close
+  };
 }
