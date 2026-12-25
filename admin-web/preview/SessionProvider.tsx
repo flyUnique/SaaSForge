@@ -7,12 +7,12 @@ import { ApiError } from '../src/shared/api/httpClient';
 import { tenantSelection } from './mocks/externalLogin';
 import { matchesDemoPassword, resetDemo, selectDemoTenant } from './mocks/session';
 
-import { demoAdminUserId, demoTenants as tenants } from './mocks/tenants';
+import { consoleApp, demoAdminUserId, demoTenants as tenants } from './mocks/tenants';
 
 function demoMe(tenant: TenantContext): AuthMeResponse {
   return {
     tenant,
-    app: { appId: '10', appCode: 'demo', appName: '管理后台', appVersion: '1' },
+    app: consoleApp,
     principal: { principalType: 'SYS_USER', principalId: demoAdminUserId, displayName: '常飞', userType: 'INTERNAL' },
     roleCodes: ['SUPER_ADMIN'],
     permissionCodes: selectDemoTenant(tenant.tenantId),

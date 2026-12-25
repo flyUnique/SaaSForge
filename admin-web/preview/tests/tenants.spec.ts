@@ -90,12 +90,16 @@ test('禁止初始化当前租户当前应用，切换目标后关联任务并�
   await main.getByText('新建初始化', { exact: true }).click();
   const form = page.getByRole('dialog', { name: '新建初始化' });
   const submit = form.getByRole('button', { name: '提交初始化' });
+  const start = Date.now();
+  await page.clock.setFixedTime(start);
   await expect(submit).toBeDisabled();
   await choose(page, form.getByRole('combobox', { name: '执行目标应用' }), '协作中心（studio）');
   await submit.click();
   const detail = page.getByRole('dialog', { name: /初始化执行 / });
   await expect(detail).toContainText('402');
   await expect(detail).toContainText('异步任务 ID');
+  await expect(detail).toContainText('待执行');
+  await page.clock.setFixedTime(start + 5000);
   await detail.getByRole('button', { name: '关闭' }).last().click();
   await expect(detail).toBeHidden();
   await main.getByText('查询', { exact: true }).click();

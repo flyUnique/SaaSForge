@@ -5,6 +5,7 @@ const now = () => new Date().toISOString();
 
 function job(
   tenantId: string,
+  sourceAppId: string,
   jobId: string,
   jobType: string,
   bizType: string,
@@ -22,7 +23,7 @@ function job(
     bizId,
     tenantId,
     executionScope: 'APP',
-    sourceAppId: '10',
+    sourceAppId,
     status,
     createdAt,
     updatedAt: createdAt,
@@ -79,7 +80,7 @@ function makeServer(id: string, code: string, settings: Fields) {
   };
 }
 
-export function createOperationsDemo(tenantId = '101') {
+export function createOperationsDemo(tenantId: string, appId: string) {
   let sequence = 8000;
   const jobs = Array.from({ length: 26 }, (_, i) => {
     const [jobType, bizType, status] = [
@@ -90,6 +91,7 @@ export function createOperationsDemo(tenantId = '101') {
     if (i === 0) {
       const unknown = job(
         tenantId,
+        appId,
         '1001',
         'notification.send-delivery',
         'message_delivery',
@@ -108,6 +110,7 @@ export function createOperationsDemo(tenantId = '101') {
     }
     return job(
       tenantId,
+      appId,
       String(1001 + i),
       jobType,
       bizType,
@@ -170,6 +173,7 @@ export function createOperationsDemo(tenantId = '101') {
       return pageOf(
         jobs.filter(
           (item) =>
+            item.sourceAppId === appId &&
             (['jobType', 'bizType', 'bizId', 'status'] as const).every(
               (key) => !params.get(key) || params.get(key) === item[key]
             ) &&
@@ -180,7 +184,7 @@ export function createOperationsDemo(tenantId = '101') {
       );
     }
     if (path.startsWith('/async-jobs/')) {
-      const item = record(jobs, (row) => row.jobId === id);
+      const item = record(jobs, (row) => row.jobId === id && row.sourceAppId === appId);
       if (method === 'GET' && !action) return item;
       if (method !== 'POST') return undefined;
       if (action === 'retry' && item.canRetry) {
@@ -263,7 +267,8 @@ export function createOperationsDemo(tenantId = '101') {
     }
     return undefined;
   }
-  function enqueue(
+  function enqueueForApp(
+    targetAppId: string,
     jobType: string,
     bizType: string,
     bizId: string,
@@ -271,18 +276,21 @@ export function createOperationsDemo(tenantId = '101') {
     status = 'SUCCEEDED',
     payload: Fields = {}
   ) {
-    const entry = job(tenantId, String(++sequence), jobType, bizType, bizId, status, now());
+    const entry = job(tenantId, targetAppId, String(++sequence), jobType, bizType, bizId, status, now());
     Object.assign(entry.payload, payload);
     entry.resultPayload = resultPayload;
     jobs.unshift(entry);
     return entry;
   }
+  const enqueue = enqueueForApp.bind(undefined, appId);
   const schedules = createScheduledTasks((id) => enqueue('scheduled.task', 'schedule', id).jobId);
   return {
     enqueue,
+    enqueueForApp,
     schedules,
     handle: tasks
   };
 }
 
 export type Enqueue = ReturnType<typeof createOperationsDemo>['enqueue'];
+export type EnqueueForApp = ReturnType<typeof createOperationsDemo>['enqueueForApp'];

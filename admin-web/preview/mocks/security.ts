@@ -1,3 +1,4 @@
+import { apps, consoleApp } from './tenants';
 import {
   businessMenuDefinitions,
   platformMenuDefinitions,
@@ -17,7 +18,7 @@ import {
 const now = () => new Date().toISOString();
 const ago = (hours: number) => new Date(Date.now() - hours * 3600000).toISOString();
 
-function permissionDirectory() {
+function permissionDirectory(appId: string, nextId: () => string) {
   const entries: Fields[] = [];
   function add(permissionType: string, permissionCode: string, permissionName: string) {
     if (entries.some((entry) => entry.permissionCode === permissionCode)) return;
@@ -25,13 +26,13 @@ function permissionDirectory() {
     const actionCode = parts.pop();
     const apiKeyEnabled = permissionType === 'API' && ['view', 'read', 'list', 'export'].includes(actionCode ?? '');
     entries.push({
-      appId: '10',
+      appId,
       metadataScope: 'APP',
       permissionType,
       permissionName,
       permissionCode,
       actionCode,
-      permissionId: String(entries.length + 310),
+      permissionId: nextId(),
       resourceCode: parts.join(':'),
       status: 'ACTIVE',
       createdAt: ago(48),
@@ -82,8 +83,19 @@ function event(action: string, resourceType: string, id: string, index: number, 
   };
 }
 
-export function createSecurity(tenantId: string) {
-  const permissions = permissionDirectory();
+export function createPermissionCatalog() {
+  let sequence = 310;
+  const catalogs = apps.map(({ appId }) => ({
+    appId,
+    entries: permissionDirectory(appId, () => String(sequence++))
+  }));
+  return (appId: string) => record(catalogs, (catalog) => catalog.appId === appId).entries;
+}
+
+export type PermissionCatalog = ReturnType<typeof createPermissionCatalog>;
+
+export function createSecurity(tenantId: string, permissionsFor: PermissionCatalog) {
+  const permissions = permissionsFor(consoleApp.appId);
   const logs = Array.from({ length: 36 }, (_, index) => {
     const type = ['workflow.run.start', 'report.snapshot.create', 'iam.role.update'][index % 3];
     return event(type, type.split('.')[0], String(101 + index), index + 1, index);

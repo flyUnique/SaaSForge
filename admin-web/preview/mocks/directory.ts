@@ -1,3 +1,9 @@
+import type {
+  IamDataScope,
+  IamTenantAppInitializationTemplateVersion
+} from '../../../packages/platform-console/src/shared/api/iamApi';
+import type { PermissionCatalog } from './security';
+import { dataScopeKey } from '../../../packages/platform-console/src/features/tenant-initialization/initializationModel';
 import { normalizeIamAudienceConfig } from '../../../packages/platform-console/src/features/messages/notificationRecipientModel';
 import {
   businessMenuDefinitions,
@@ -9,7 +15,8 @@ import { advance, keywordMatches, MockFailure, pageOf, record, type DemoRequest,
 const now = () => new Date().toISOString();
 const active = () => ({ status: 'ACTIVE', createdAt: now(), updatedAt: now() });
 
-export function createDirectory(tenantId: string, permissions: Fields[]) {
+export function createDirectory(tenantId: string, permissionsFor: PermissionCatalog, appId: string) {
+  const permissions = permissionsFor(appId);
   let sequence = 3000;
   const next = () => String(++sequence);
   const orgs = ['总部', '产品部', '研发部', '运营部'].map((orgName, i) => ({
@@ -45,14 +52,83 @@ export function createDirectory(tenantId: string, permissions: Fields[]) {
     roleName,
     userType: 'INTERNAL'
   }));
-  const scopes = ['SELF', 'DEPARTMENT', 'ALL'].map((scopeType, i) => ({
+  const scopes: IamDataScope[] = (['SELF', 'DEPARTMENT', 'ALL'] as const).map((scopeType, i) => ({
     tenantId,
     dataScopeId: String(i + 21),
     resourceCode: 'bi:dashboard',
     scopeType
   }));
   const roleScopes = new Map<string, string[]>([['102', ['21']]]);
-  const access = new Map<string, { revision: string; permissionIds: string[] }>();
+  type RoleAccess = Map<string, { revision: string; permissionIds: string[] }>;
+  const accessByApp = new Map<string, RoleAccess>();
+  function permissionAccess(targetAppId: string) {
+    let grants = accessByApp.get(targetAppId);
+    if (!grants) {
+      grants = new Map();
+      accessByApp.set(targetAppId, grants);
+    }
+    return grants;
+  }
+  const access = permissionAccess(appId);
+  // Roles and data scopes belong to the tenant. Permission grants also carry the target app.
+  function applyInitialization(version: IamTenantAppInitializationTemplateVersion) {
+    const plannedRoles = new Map<string, Fields>();
+    const plannedScopes = new Map<string, IamDataScope>();
+    for (const definition of version.roles) {
+      const role = roles.find((row) => row.roleCode === definition.roleCode);
+      if (role && role.userType !== definition.userType)
+        throw new MockFailure('角色用户类型冲突：' + definition.roleCode);
+      plannedRoles.set(definition.roleCode, role ?? { ...definition, ...active(), tenantId, roleId: next() });
+    }
+    for (const definition of version.dataScopes) {
+      const key = dataScopeKey(definition);
+      const existing = scopes.find((row) => dataScopeKey(row) === key);
+      plannedScopes.set(key, existing ?? { ...definition, tenantId, dataScopeId: next() });
+    }
+    const roleIdFor = (code: string) => {
+      const role = plannedRoles.get(code);
+      if (!role) throw new MockFailure('初始化配置引用的角色未定义：' + code);
+      return String(role.roleId);
+    };
+    const scopeGrants = version.roleDataScopeGrants.map((grant) => {
+      const scope = plannedScopes.get(dataScopeKey(grant));
+      if (!scope) throw new MockFailure('初始化配置引用的数据范围未定义');
+      return { roleId: roleIdFor(grant.roleCode), id: scope.dataScopeId };
+    });
+    const targetPermissions = permissionsFor(version.appId);
+    const permissionGrants = version.rolePermissionGrants.map((grant) => {
+      const permission = record(targetPermissions, (item) => item.permissionCode === grant.permissionCode);
+      return { roleId: roleIdFor(grant.roleCode), id: String(permission.permissionId) };
+    });
+
+    for (const role of plannedRoles.values()) if (!roles.includes(role)) roles.push(role);
+    for (const scope of plannedScopes.values()) if (!scopes.includes(scope)) scopes.push(scope);
+    let roleDataScopeGrantCount = 0;
+    for (const { roleId, id } of scopeGrants) {
+      const ids = roleScopes.get(roleId) ?? [];
+      if (ids.includes(id)) continue;
+      roleScopes.set(roleId, [...ids, id]);
+      roleDataScopeGrantCount++;
+    }
+    const selectedApp = permissionAccess(version.appId);
+    let rolePermissionGrantCount = 0;
+    for (const { roleId, id } of permissionGrants) {
+      const selection = selectedApp.get(roleId) ?? { revision: '1', permissionIds: [] };
+      if (selection.permissionIds.includes(id)) continue;
+      selectedApp.set(roleId, {
+        revision: String(Number(selection.revision) + 1),
+        permissionIds: [...selection.permissionIds, id]
+      });
+      rolePermissionGrantCount++;
+    }
+    return {
+      roleCount: plannedRoles.size,
+      dataScopeCount: plannedScopes.size,
+      rolePermissionGrantCount,
+      roleDataScopeGrantCount
+    };
+  }
+
   function menuCatalog(area: unknown) {
     const allowed = area === 'BUSINESS' ? 'RUNTIME_CENTER' : 'PLATFORM_CONFIG';
     const source: MenuDefinition[] = platformMenuDefinitions.filter(
@@ -323,7 +399,7 @@ export function createDirectory(tenantId: string, permissions: Fields[]) {
         throw new MockFailure('角色仍有关联用户，无法删除', 409, 'IAM_ROLE_IN_USE');
       roles.splice(roles.indexOf(role), 1);
       roleScopes.delete(roleId);
-      access.delete(roleId);
+      for (const grants of accessByApp.values()) grants.delete(roleId);
       return null;
     }
     if (action === 'data-scopes') {
@@ -424,7 +500,7 @@ export function createDirectory(tenantId: string, permissions: Fields[]) {
       )
       .map(employee);
   }
-  return { handle, users, audience };
+  return { handle, users, audience, applyInitialization };
 }
 
 export type Directory = ReturnType<typeof createDirectory>;

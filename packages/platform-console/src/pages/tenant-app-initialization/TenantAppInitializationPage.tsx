@@ -1,3 +1,4 @@
+import { focusDialogButton } from '../../shared/utils/overlayFocus';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { useInitializationConfiguration } from '../../features/tenant-initialization/useInitializationConfiguration';
 import {
@@ -74,8 +75,8 @@ export function TenantAppInitializationPage() {
   const requests = useRequestEpoch();
   const { message, feedbackError } = usePageFeedback();
   const { me } = useAuth();
-  const [executionModalOpen, setExecutionModalOpen] = useState(false);
-  const [executionDirty, setExecutionDirty] = useState(false);
+  const [executionDraft, setExecutionDraft] = useState<{ tenantId?: string; appId?: string }>();
+  const executionModalOpen = Boolean(executionDraft);
   const [executionDetailOpen, setExecutionDetailOpen] = useState(false);
   const [executionError, setExecutionError] = useState<string>();
   const [executionQueryError, setExecutionQueryError] = useState<string>();
@@ -99,13 +100,16 @@ export function TenantAppInitializationPage() {
   const [versionForm] = Form.useForm<VersionFormValues>();
 
   const {
-    apps, tenants, selectedAppId, setSelectedAppId, executionAppId, setExecutionAppId,
-    selectedTenantId, setSelectedTenantId, selectedApp, catalogLoading, catalogError, loadCatalogs,
+    apps, tenants, selectedAppId, setSelectedAppId, executionAppId: savedAppId, setExecutionAppId,
+    selectedTenantId: savedTenantId, setSelectedTenantId, selectedApp, catalogLoading, catalogError, loadCatalogs,
     refreshSelectedApp, selectedTemplate, selectedTemplateId, configurationLoading, configurationError,
     permissions, roles, dataScopes, versions, versionLoading, versionError, loadVersions
   } = useInitializationConfiguration();
   const configurationPending = configurationLoading || handleCreateDefaultTemplateLock.pending;
   const configurationLocked = handleCreateDefaultTemplateLock.pending || publishing || Boolean(versionActionLoadingKey);
+  const selectedTenantId = executionDraft?.tenantId;
+  const executionAppId = executionDraft?.appId;
+  const executionDirty = executionModalOpen && (selectedTenantId !== savedTenantId || executionAppId !== savedAppId);
   const currentTenantCurrentAppSelected = Boolean(
     selectedTenantId
       && executionAppId
@@ -338,6 +342,10 @@ export function TenantAppInitializationPage() {
   async function openVersionDrawer(template: IamTenantAppInitializationTemplate) {
     const active = requests.begin('versionEditor');
     setPublicationSection('summary');
+    setRoleKeyword('');
+    setDataScopeKeyword('');
+    setPermissionKeyword('');
+    setSelectedPermissionType('API');
     setVersionDrawerOpen(true);
     const nextVersions = await loadVersions(template.templateId);
     if (active() && nextVersions) seedVersionForm(nextVersions);
@@ -480,9 +488,20 @@ export function TenantAppInitializationPage() {
     });
   }
 
-  const executionEditor = useEditorInteraction({ open: executionModalOpen, busy: submitting, isDirty: () => executionDirty, onClose: () => { setExecutionModalOpen(false); setExecutionDirty(false); } });
-  function openExecutionForm() { setExecutionError(undefined); setExecutionDirty(false); executionEditor.markClean(); setExecutionModalOpen(true); }
-  function changeExecutionTarget(change: () => void) { executionEditor.markDirty(); setExecutionDirty(true); change(); }
+  const executionEditor = useEditorInteraction({
+    open: executionModalOpen,
+    busy: submitting,
+    isDirty: () => executionDirty,
+    onClose: () => setExecutionDraft(undefined)
+  });
+  function openExecutionForm() {
+    setExecutionError(undefined);
+    setExecutionDraft({ tenantId: savedTenantId, appId: savedAppId });
+  }
+  function changeExecutionTarget(change: { tenantId: string } | { appId: string }) {
+    setExecutionError(undefined);
+    setExecutionDraft(current => current && { ...current, ...change });
+  }
   async function handleSubmitExecution() {
     return handleSubmitExecutionLock.run(async () => {
       if (!selectedTenantId || !executionAppId) { setExecutionError('请选择租户和应用'); return; }
@@ -492,8 +511,12 @@ export function TenantAppInitializationPage() {
       try {
         const next = await submitTenantAppInitializationExecution(target);
         if (!current()) return;
-        setExecution(next); setExecutionSearchId(next.executionId); executionEditor.markClean(); setExecutionDirty(false);
-        setExecutionModalOpen(false); setExecutionDetailOpen(true);
+        setExecution(next);
+        setExecutionSearchId(next.executionId);
+        setSelectedTenantId(next.tenantId);
+        setExecutionAppId(next.appId);
+        setExecutionDraft(undefined);
+        setExecutionDetailOpen(true);
         message.success(next.asyncJobId ? `初始化任务已提交：${next.asyncJobId}` : '初始化执行已提交');
       } catch (error) { if (current()) setExecutionError(initializationErrorMessage(error, '初始化提交失败')); }
       finally { if (current()) setSubmitting(false); }
@@ -629,13 +652,14 @@ export function TenantAppInitializationPage() {
         </Space> }
       ].map(item => ({ ...item, disabled: submitting }))} />
       {executionGuard.hasRouter && <DraftRouteGuard blocked={executionDirty || submitting || modalEditor1.dirty || publishing} pending={submitting || publishing || modalEditor1.pending} />}
-      <Modal title="新建初始化" open={executionModalOpen} width="min(600px, calc(100vw - 24px))" okText="提交初始化" cancelText="取消"
+      <Modal title="新建初始化" open={executionModalOpen} destroyOnHidden width="min(600px, calc(100vw - 24px))"
+        okText="提交初始化" cancelText={<span ref={focusDialogButton}>取消</span>}
         onOk={() => void handleSubmitExecution()} onCancel={() => void executionEditor.close()} closable={!submitting} keyboard={!submitting} maskClosable={false}
         confirmLoading={submitting} okButtonProps={{ disabled: currentTenantCurrentAppSelected || !selectedTenantId || !executionAppId }} cancelButtonProps={{ disabled: submitting, 'aria-label': '取消初始化' }}>
         {executionError && <Alert type="error" showIcon message={executionError} />}
         <Form layout="vertical" component="div">
-          <Form.Item label="目标租户"><Select aria-label="执行目标租户" value={selectedTenantId} disabled={submitting} options={tenants.map(tenant => ({ value: tenant.tenantId, label: `${tenant.tenantName}（${tenant.tenantCode}）`, disabled: tenant.status !== 'ACTIVE' }))} onChange={value => changeExecutionTarget(() => setSelectedTenantId(value))} /></Form.Item>
-          <Form.Item label="目标应用"><Select aria-label="执行目标应用" value={executionAppId} disabled={submitting} options={apps.map(app => ({ value: app.appId, label: `${app.appName}（${app.appCode}）`, disabled: app.status !== 'ACTIVE' }))} onChange={value => changeExecutionTarget(() => setExecutionAppId(value))} /></Form.Item>
+          <Form.Item label="目标租户"><Select aria-label="执行目标租户" value={selectedTenantId} disabled={submitting} options={tenants.map(tenant => ({ value: tenant.tenantId, label: `${tenant.tenantName}（${tenant.tenantCode}）`, disabled: tenant.status !== 'ACTIVE' }))} onChange={value => changeExecutionTarget({ tenantId: value })} /></Form.Item>
+          <Form.Item label="目标应用"><Select aria-label="执行目标应用" value={executionAppId} disabled={submitting} options={apps.map(app => ({ value: app.appId, label: `${app.appName}（${app.appCode}）`, disabled: app.status !== 'ACTIVE' }))} onChange={value => changeExecutionTarget({ appId: value })} /></Form.Item>
         </Form>
         {currentTenantCurrentAppSelected && <Alert type="warning" showIcon message="当前租户当前应用不允许初始化" description="请选择其他目标租户或目标应用。" />}
       </Modal>
@@ -705,6 +729,7 @@ export function TenantAppInitializationPage() {
                 columns={roleColumns}
                 dataSource={visibleRoles}
                 rowSelection={{
+                  preserveSelectedRowKeys: true,
                   getCheckboxProps: role => ({
                     'aria-label': `选择角色 ${role.roleName}（${role.roleCode}）`,
                     disabled: modalEditor1.pending
@@ -737,6 +762,7 @@ export function TenantAppInitializationPage() {
                 columns={dataScopeColumns}
                 dataSource={visibleDataScopes}
                 rowSelection={{
+                  preserveSelectedRowKeys: true,
                   getCheckboxProps: scope => ({
                     'aria-label': `选择数据范围 ${scope.resourceCode}（${scope.scopeType}，${formatBinding(scope.bindingType, scope.bindingId)}）`,
                     disabled: modalEditor1.pending
@@ -784,7 +810,7 @@ export function TenantAppInitializationPage() {
                   选择角色后直接勾选该角色拥有的权限点
                 </Typography.Text>
               </Space>
-              <ConsoleTabs tabListLabel="权限类型"
+              <ConsoleTabs tabListLabel="权限类型" destroyOnHidden
                 activeKey={selectedPermissionType}
                 onChange={(value) => {
                   setSelectedPermissionType(value as PermissionType);
@@ -802,6 +828,7 @@ export function TenantAppInitializationPage() {
                       columns={permissionColumns}
                       dataSource={visiblePermissions}
                       rowSelection={{
+                        preserveSelectedRowKeys: true,
                         selectedRowKeys: selectedPermissionCodes,
                         onChange: (keys) => handlePermissionSelectionChange(selectedPermissionRoleCode, keys),
                         getCheckboxProps: permission => ({

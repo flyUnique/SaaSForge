@@ -164,6 +164,25 @@ it('separates configuration from execution targets without changing the inspecte
  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'新建初始化'})).not.toBeInTheDocument());
  fireEvent.click(screen.getByRole('tab',{name:'配置管理'}));expect(screen.getByText('示例应用默认初始化')).toBeVisible();expect(load).toHaveBeenCalledTimes(1);expect(load).toHaveBeenLastCalledWith('1');
 });
+it('keeps the target while editing and restores the original target after discarding the form', async () => {
+  runtimeSetup(true, true);
+  const dialog = await openExecution();
+  const button = (name: string) => within(dialog).getByRole('button', { name });
+  expect(button('提交初始化')).toBeDisabled();
+  fireEvent.mouseDown(within(dialog).getByRole('combobox', { name: '执行目标应用' }));
+  fireEvent.click(await screen.findByText('Beta（beta）'));
+  fireEvent.click(button('取消初始化'));
+  fireEvent.click(await screen.findByRole('button', { name: '继续编辑' }));
+  await waitFor(() => expect(button('提交初始化')).toBeEnabled());
+  expect(within(dialog).getByText('Beta（beta）')).toBeVisible();
+  fireEvent.click(button('取消初始化'));
+  fireEvent.click(await screen.findByRole('button', { name: '放弃修改' }));
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: '新建初始化' })).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole('button', { name: '新建初始化' }));
+  const reopened = within(await screen.findByRole('dialog', { name: '新建初始化' }));
+  expect(reopened.getByRole('button', { name: '提交初始化' })).toBeDisabled();
+});
+
 it('keeps the selected execution target after a rejected submit and blocks duplicate writes and close',async()=>{
  let reject!:(reason:Error)=>void;const submit=vi.spyOn(iamApi,'submitTenantAppInitializationExecution').mockImplementation(()=>new Promise<never>((_resolve,fail)=>{reject=fail;}));
  runtimeSetup();const dialog=await openExecution();fireEvent.mouseDown(within(dialog).getByRole('combobox',{name:'执行目标应用'}));fireEvent.click(await screen.findByText('Beta（beta）'));
@@ -207,6 +226,51 @@ it.each(['success','failure'] as const)('keeps a newly submitted execution after
  fireEvent.click(screen.getByRole('button',{name:'新建初始化'}));const modal=await screen.findByRole('dialog',{name:'新建初始化'});fireEvent.mouseDown(within(modal).getByRole('combobox',{name:'执行目标应用'}));fireEvent.click(await screen.findByText('Beta（beta）'));fireEvent.click(within(modal).getByRole('button',{name:'提交初始化'}));
  await screen.findByRole('dialog',{name:'初始化执行 801'});await act(async()=>{if(outcome==='success')resolve(execution);else reject(new Error('late failed lookup'));});
  expect(screen.getByRole('dialog',{name:'初始化执行 801'})).toBeVisible();expect(input).toHaveValue('801');expect(screen.queryByText('执行记录查询失败')).not.toBeInTheDocument();
+});
+
+it('publishes grants from different permission tabs and resets the search only for a new draft', async () => {
+  const dataPermission = {
+    ...permission, permissionId: '501', permissionType: 'DATA' as const,
+    permissionCode: 'sample:object:team', permissionName: '所属团队'
+  };
+  const publish = vi.spyOn(iamApi, 'publishTenantAppInitializationVersion').mockImplementation(async (_, values) => ({
+    ...template, ...values, versionId: '602', status: 'PUBLISHED' as const
+  }));
+  vi.spyOn(iamApi, 'listIamApps').mockResolvedValue([app]);
+  vi.spyOn(iamApi, 'listManagedTenants').mockResolvedValue([tenant]);
+  vi.spyOn(iamApi, 'listTenantAppInitializationTemplates').mockResolvedValue([template]);
+  vi.spyOn(iamApi, 'listTenantAppInitializationTemplateVersions').mockResolvedValue([]);
+  vi.spyOn(iamApi, 'listTenantAppInitializationPermissions').mockResolvedValue([permission, dataPermission]);
+  vi.spyOn(iamApi, 'listRoles').mockResolvedValue([role]);
+  vi.spyOn(iamApi, 'listDataScopes').mockResolvedValue([]);
+  const user = userEvent.setup();
+  renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><TenantAppInitializationPage /></PlatformConsoleAuthProvider>);
+  await screen.findByText('示例应用默认初始化');
+  const open = () => user.click(screen.getByRole('button', { name: '配置版本' }));
+  const tab = (name: string) => user.click(screen.getByRole('tab', { name }));
+  const search = () => screen.getByLabelText('查找权限编码 / 名称 / 资源 / 动作');
+  await open();
+  await tab('角色定义');
+  await user.click(screen.getByRole('checkbox', { name: /选择角色 外部审核员/ }));
+  await tab('权限授权');
+  await user.click(screen.getByRole('checkbox', { name: /选择权限 查看客户/ }));
+  await tab('DATA');
+  await user.type(search(), 'team');
+  await user.click(screen.getByRole('checkbox', { name: /选择权限 所属团队/ }));
+  await user.click(screen.getByRole('button', { name: '取消发布' }));
+  await user.click(await screen.findByRole('button', { name: '继续编辑' }));
+  expect(search()).toHaveValue('team');
+  await user.click(screen.getByRole('button', { name: '发布版本' }));
+  await waitFor(() => expect(publish).toHaveBeenCalledOnce());
+  expect(publish.mock.calls[0][1].rolePermissionGrants).toEqual([
+    { roleCode: role.roleCode, permissionCode: permission.permissionCode },
+    { roleCode: role.roleCode, permissionCode: dataPermission.permissionCode }
+  ]);
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await open();
+  await tab('权限授权');
+  expect(search()).toHaveValue('');
+  expect(screen.getByRole('tab', { name: 'API' })).toHaveAttribute('aria-selected', 'true');
 });
 
 it('keeps publication selections and description mounted across sections and preserves them after cancelled close', async () => {

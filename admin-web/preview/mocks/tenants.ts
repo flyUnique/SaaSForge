@@ -2,7 +2,12 @@ import { historyResult } from './history';
 import type { Directory } from './directory';
 import type { TenantContext } from '../../../packages/platform-console/src/shared/api/authTypes';
 import { keywordMatches, matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
-import type { Enqueue } from './operations';
+import type {
+  IamTenantAppInitializationTemplateVersion as Version,
+  PublishTenantAppInitializationVersionPayload
+} from '../../../packages/platform-console/src/shared/api/iamApi';
+import type { PermissionCatalog } from './security';
+import type { TenantExecutions } from './tenantInitialization';
 
 export const demoAdminUserId = '1001';
 export const demoTenants: TenantContext[] = [
@@ -10,17 +15,19 @@ export const demoTenants: TenantContext[] = [
   { tenantId: '102', tenantCode: 'dev', tenantType: 'ADMIN', tenantName: '研发租户', tenantVersion: '1' },
   { tenantId: '103', tenantCode: 'team', tenantType: 'ORGANIZATION', tenantName: '协作组织', tenantVersion: '1' }
 ];
-export const apps = [
-  { appId: '10', appCode: 'demo', appName: '管理后台', status: 'ACTIVE' },
+export const consoleApp = { appId: '10', appCode: 'demo', appName: '管理后台', appVersion: '1' };
+const configuredApps = [
+  { ...consoleApp, status: 'ACTIVE' },
   { appId: '20', appCode: 'studio', appName: '协作中心', status: 'ACTIVE' }
 ];
+export const apps = [...configuredApps, { appId: '30', appCode: 'trial', appName: '演练应用', status: 'ACTIVE' }];
 const now = () => new Date().toISOString();
 
 export function isDevelopmentTenant(tenantId: string) {
   return demoTenants.some((tenant) => tenant.tenantId === tenantId && tenant.tenantCode === 'dev');
 }
 
-export function createTenants(activeTenantId: string, permissions: Fields[], enqueue: Enqueue, { users }: Directory) {
+export function createTenantCatalog({ users }: Directory) {
   let sequence = 1500;
   const next = () => String(++sequence);
   const builtin = { createdAt: now(), updatedAt: now(), isolationMode: 'SHARED_SCHEMA', status: 'ACTIVE' };
@@ -38,8 +45,8 @@ export function createTenants(activeTenantId: string, permissions: Fields[], enq
     createdById: demoAdminUserId,
     updatedByType: 'SYS_USER',
     updatedById: demoAdminUserId
-  };
-  const templates: Fields[] = apps.map((app, index) => ({
+  } as const;
+  const templates: Fields[] = configuredApps.map((app, index) => ({
     ...audit,
     appId: app.appId,
     templateCode: app.appCode + '_base',
@@ -51,11 +58,11 @@ export function createTenants(activeTenantId: string, permissions: Fields[], enq
     updatedAt: now(),
     versionNo: 1
   }));
-  const versions: Fields[] = templates.map((template) => ({
+  const versions: Version[] = templates.map((template) => ({
     ...audit,
-    templateId: template.templateId,
-    appId: template.appId,
-    versionId: template.activeVersionId,
+    templateId: String(template.templateId),
+    appId: String(template.appId),
+    versionId: String(template.activeVersionId),
     versionNo: 1,
     status: 'PUBLISHED',
     description: '成员默认可查看看板',
@@ -66,45 +73,55 @@ export function createTenants(activeTenantId: string, permissions: Fields[], enq
     roleDataScopeGrants: [{ roleCode: 'MEMBER', resourceCode: 'bi:dashboard', scopeType: 'SELF' }],
     rolePermissionGrants: [{ roleCode: 'MEMBER', permissionCode: 'bi:dashboard:view' }]
   }));
-  const executions: Fields[] = [];
+  return { tenants, members, templates, versions, next, builtin, audit };
+}
+
+export function createTenants(
+  activeTenantId: string,
+  permissionsFor: PermissionCatalog,
+  executions: TenantExecutions,
+  { users }: Directory,
+  { tenants, members, templates, versions, next, builtin, audit }: ReturnType<typeof createTenantCatalog>
+) {
+  function submit(tenant: Fields, appId: string, mode: 'MANUAL' | 'TENANT_CREATED' | 'TENANT_APP_CHANGED') {
+    const tenantId = String(tenant.tenantId);
+    if (tenantId === activeTenantId && appId === consoleApp.appId) {
+      if (mode !== 'MANUAL') return;
+      throw new MockFailure('当前租户当前应用不允许初始化', 400, 'IAM_TENANT_APP_INIT_CURRENT_TENANT_APP_NOT_ALLOWED');
+    }
+    if (
+      tenant.status !== 'ACTIVE' ||
+      !(tenant.apps as typeof apps).some((app) => app.appId === appId && app.status === 'ACTIVE')
+    ) {
+      if (mode !== 'MANUAL') return;
+      throw new MockFailure('租户尚未开通此应用', 409, 'IAM_TENANT_APP_INIT_TENANT_APP_NOT_ACTIVE');
+    }
+    const selected = templates.find((item) => item.appId === appId && item.status === 'ACTIVE' && item.activeVersionId);
+    const version = versions.find(
+      (item) =>
+        item.appId === appId &&
+        item.templateId === selected?.templateId &&
+        item.versionId === selected.activeVersionId &&
+        item.status === 'PUBLISHED'
+    );
+    if (!version) {
+      if (mode !== 'MANUAL') return;
+      throw new MockFailure('应用没有生效的初始化版本', 409, 'IAM_TENANT_APP_INIT_ACTIVE_TEMPLATE_NOT_FOUND');
+    }
+    return executions.submit(tenantId, version, mode, demoAdminUserId);
+  }
   function initialization(request: DemoRequest) {
     const { path, method, body, params } = request;
     const [, , , kind, id, operation, versionId, action] = path.split('/');
     if (kind === 'permissions' && method === 'GET') {
       const app = record(apps, (row) => row.appId === params.get('appId'));
-      return permissions
-        .filter((item) => matchesFields(params, item, ['permissionType']))
-        .map((item) => ({ ...item, appId: app.appId }));
+      return permissionsFor(app.appId).filter((item) => matchesFields(params, item, ['permissionType']));
     }
     if (kind === 'executions') {
-      if (method === 'GET') return record(executions, (item) => item.executionId === id);
-      const { tenantId, appId } = body;
-      const tenant = record(tenants, (row) => row.tenantId === tenantId);
-      if (!(tenant.apps as typeof apps).some((row) => row.appId === appId)) throw new MockFailure('租户尚未开通此应用');
-      const selected = record(templates, (row) => row.appId === appId && !!row.activeVersionId);
-      const executionId = next();
-      const job = enqueue('tenant-app-initialization', 'tenant', String(tenantId), { executionId });
-      const result = {
-        executionId,
-        tenantId,
-        appId,
-        templateId: selected.templateId,
-        templateVersionId: selected.activeVersionId,
-        triggerMode: 'MANUAL',
-        triggeredByType: 'SYS_USER',
-        triggeredById: demoAdminUserId,
-        asyncJobId: job.jobId,
-        idempotencyKey: 'init-' + executionId,
-        status: 'SUCCEEDED',
-        createdAt: now(),
-        updatedAt: now(),
-        startedAt: now(),
-        finishedAt: now(),
-        summary: { templateCode: selected.templateCode },
-        versionNo: 1
-      };
-      executions.unshift(result);
-      return result;
+      if (method === 'GET' && id) return executions.get(id);
+      if (method !== 'POST' || id || typeof body.appId !== 'string') return;
+      const tenant = record(tenants, (row) => row.tenantId === body.tenantId);
+      return submit(tenant, body.appId, 'MANUAL');
     }
     if (kind !== 'templates') return;
     if (!id && method === 'GET') return templates.filter((item) => item.appId === params.get('appId'));
@@ -136,14 +153,17 @@ export function createTenants(activeTenantId: string, permissions: Fields[], enq
             revisionNo: Number(row.versionNo),
             versionNo: String(row.versionNo),
             status: String(row.status),
-            effective: row.versionId === template.activeVersionId,
+            effective: template.status === 'ACTIVE' && row.versionId === template.activeVersionId,
             snapshot: row,
             actions: [
               {
                 action: 'ACTIVATE',
                 label: '设为当前版本',
-                available: row.versionId !== template.activeVersionId,
-                reason: row.versionId === template.activeVersionId ? '仅未生效的已发布版本可激活' : undefined
+                available: template.status !== 'ACTIVE' || row.versionId !== template.activeVersionId,
+                reason:
+                  template.status === 'ACTIVE' && row.versionId === template.activeVersionId
+                    ? '仅未生效的已发布版本可激活'
+                    : undefined
               }
             ],
             apply: () => activate(String(row.versionId))
@@ -155,7 +175,8 @@ export function createTenants(activeTenantId: string, permissions: Fields[], enq
     if (method === 'GET') return history;
     if (method !== 'POST') return;
     function activate(selectedId: string) {
-      for (const item of templates) if (item.appId === template.appId) item.activeVersionId = null;
+      for (const item of templates)
+        if (item.appId === template.appId) item.status = item === template ? 'ACTIVE' : 'DISABLED';
       template.activeVersionId = selectedId;
       template.updatedAt = now();
     }
@@ -164,12 +185,12 @@ export function createTenants(activeTenantId: string, permissions: Fields[], enq
       activate(versionId);
       return version;
     }
-    const version = {
-      ...body,
+    const version: Version = {
+      ...(body as PublishTenantAppInitializationVersionPayload),
       ...audit,
       versionId: next(),
       templateId: id,
-      appId: template.appId,
+      appId: String(template.appId),
       status: 'PUBLISHED',
       versionNo: history.length + 1,
       createdAt: now(),
@@ -216,10 +237,13 @@ export function createTenants(activeTenantId: string, permissions: Fields[], enq
           throw new MockFailure('内置管理租户受保护', 409, 'IAM_BUILTIN_TENANT_PROTECTED');
         if (id === activeTenantId) {
           if (body.status !== 'ACTIVE') throw new MockFailure('不能停用当前租户', 409, 'IAM_CURRENT_TENANT_PROTECTED');
-          if (!assigned.some((app) => app.appId === '10'))
+          if (!assigned.some((app) => app.appId === consoleApp.appId))
             throw new MockFailure('不能解绑当前应用', 409, 'IAM_TENANT_CURRENT_APP_UNBIND');
         }
-        return Object.assign(item, body, { apps: assigned, updatedAt: now() });
+        const previousApps = new Set((item.apps as typeof apps).map((app) => app.appId));
+        Object.assign(item, body, { apps: assigned, updatedAt: now() });
+        for (const app of assigned) if (!previousApps.has(app.appId)) submit(item, app.appId, 'TENANT_APP_CHANGED');
+        return item;
       }
       if (tenants.some((row) => row.tenantCode === body.tenantCode))
         throw new MockFailure('租户编码重复', 409, 'IAM_TENANT_CODE_DUPLICATE');
@@ -234,6 +258,7 @@ export function createTenants(activeTenantId: string, permissions: Fields[], enq
       };
       tenants.unshift(item);
       members.set(item.tenantId, new Map([[demoAdminUserId, item.createdAt]]));
+      for (const app of assigned) submit(item, app.appId, 'TENANT_CREATED');
       return item;
     }
     const tenant = record(tenants, (row) => row.tenantId === id);

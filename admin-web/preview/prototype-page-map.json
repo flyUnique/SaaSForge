@@ -222,7 +222,8 @@
       "pageSource": "packages/platform-console/src/pages/permissions/PermissionsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "security.spec.ts"
+        "security.spec.ts",
+        "tenantInitialization.spec.ts"
       ]
     },
     {
@@ -237,7 +238,8 @@
         "golden.spec.ts",
         "httpProfiles.spec.ts",
         "messagesHttp.spec.ts",
-        "linkedTabs.spec.ts"
+        "linkedTabs.spec.ts",
+        "tenantInitialization.spec.ts"
       ]
     },
     {
@@ -487,7 +489,8 @@
       "pageSource": "packages/platform-console/src/pages/tenant-app-initialization/TenantAppInitializationPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "tenants.spec.ts"
+        "tenants.spec.ts",
+        "tenantInitialization.spec.ts"
       ]
     },
     {
@@ -497,7 +500,8 @@
       "pageSource": "packages/platform-console/src/pages/tenants/TenantsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "tenants.spec.ts"
+        "tenants.spec.ts",
+        "tenantInitialization.spec.ts"
       ]
     },
     {

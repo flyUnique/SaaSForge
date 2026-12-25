@@ -19,8 +19,9 @@ import { createParsing } from './parsing';
 import { createReleaseCatalog } from './releaseCatalog';
 import { createReleases } from './releases';
 import { createDirectory } from './directory';
-import { createTenants } from './tenants';
-import { createSecurity } from './security';
+import { createTenantExecutions } from './tenantInitialization';
+import { consoleApp, createTenantCatalog, createTenants } from './tenants';
+import { createPermissionCatalog, createSecurity } from './security';
 import { createExchange } from './exchange';
 import { createBiDemo } from './bi';
 import { createCredentialsDemo } from './credentials';
@@ -29,15 +30,20 @@ import { createOperationsDemo } from './operations';
 import { createReportsDemo } from './reports';
 import { contentDigest, installMockTransport, MockFailure, type DemoRequest, type Fields } from './runtime';
 
+let permissionsFor = createPermissionCatalog();
+let tenantCatalog: ReturnType<typeof createTenantCatalog> | undefined;
+let executions = createTenantExecutions(sessionFor);
+
 function createSession(tenantId: string) {
   const ai = createAi(tenantId);
-  const operations = createOperationsDemo(tenantId);
+  const operations = createOperationsDemo(tenantId, consoleApp.appId);
   const credentials = createCredentialsDemo(operations.enqueue);
   const httpProfiles = createHttpProfiles(credentials, operations.enqueue);
   const messaging = createMessaging(credentials);
   const agents = createAgents(tenantId, ai, operations, credentials);
-  const security = createSecurity(tenantId);
-  const directory = createDirectory(tenantId, security.permissions);
+  const security = createSecurity(tenantId, permissionsFor);
+  const directory = createDirectory(tenantId, permissionsFor, consoleApp.appId);
+  tenantCatalog ??= createTenantCatalog(directory);
   const files = createFilesDemo();
   const im = createIm(tenantId, createImChannels(tenantId, agents, directory, credentials), files);
   const contracts = createContracts(tenantId, files, operations.enqueue);
@@ -47,6 +53,8 @@ function createSession(tenantId: string) {
   const reports = createReportsDemo(bi.reportDatasets, files);
   return {
     permissions: security.permissions,
+    enqueueForApp: operations.enqueueForApp,
+    directory,
     handlers: [
       im.handle,
       ai.handle,
@@ -72,7 +80,7 @@ function createSession(tenantId: string) {
       createSync(tenantId, directory, operations.enqueue),
       security.handle,
       directory.handle,
-      createTenants(tenantId, security.permissions, operations.enqueue, directory),
+      createTenants(tenantId, permissionsFor, executions, directory, tenantCatalog),
       httpProfiles.handle,
       (request: DemoRequest) => operations.schedules.handle(request, httpProfiles.requireScheduleProfile),
       operations.handle,
@@ -136,6 +144,9 @@ export function resetDemo() {
   cancelScan();
   sessions.forEach((session) => session.close());
   sessions.clear();
+  permissionsFor = createPermissionCatalog();
+  tenantCatalog = undefined;
+  executions = createTenantExecutions(sessionFor);
   changedPassword = undefined;
   active = '';
 }
@@ -146,6 +157,7 @@ export function installDemo() {
     if (request.path === '/auth/password' && request.method === 'PUT') return changePassword(request.body);
     // A public viewer can load a sample or read a token from its owning tab before login.
     const key = request.path.startsWith('/public/') ? '' : active;
+    if (key) executions.advance();
     const session = sessionFor(key);
     for (const handle of session.handlers) {
       const result = handle(request);
