@@ -16,17 +16,21 @@ export const { areas } = JSON.parse(readFileSync('preview/prototype-menu-manifes
   }>;
 };
 
+export async function selectMenu(page: Page, field: Locator) {
+  const menu = await field.getAttribute('aria-controls');
+  const dropdown = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
+  // A closing dropdown can remain visible while its successor opens.
+  return menu ? dropdown.filter({ has: page.locator('[id="' + menu + '"]') }) : dropdown;
+}
+
 export async function choose(page: Page, field: Locator, value: string, search?: string) {
   await expect(field).toBeEnabled();
   await field.evaluate((node) => node.scrollIntoView({ block: 'center' }));
   await field.press('ArrowDown');
   await expect(field).toHaveAttribute('aria-expanded', 'true');
   if (search) await field.fill(search);
-  const menu = await field.getAttribute('aria-controls');
-  const dropdown = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
-  await (menu ? dropdown.filter({ has: page.locator('[id="' + menu + '"]') }) : dropdown)
-    .getByTitle(value, { exact: true })
-    .click();
+  const dropdown = await selectMenu(page, field);
+  await dropdown.getByTitle(value, { exact: true }).click();
   // 扫码接入等选择会直接替换整个表单，此时原来的选择器已卸载。
   await expect(field.and(page.locator('[aria-expanded="true"]'))).toHaveCount(0);
 }

@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose, login } from './console';
+import { test, openMenu, choose, login, selectMenu } from './console';
 
 async function notifications(page: Page) {
   await openMenu(page, '/platform/messages');
@@ -166,7 +166,8 @@ async function audience(page: Page) {
     const input = dialog.getByRole('combobox', { name: field, exact: true });
     await input.click();
     await input.fill(label.split(' · ')[0]);
-    await page.locator('.ant-select-dropdown:visible').getByTitle(label, { exact: true }).click();
+    const menu = await selectMenu(page, input);
+    await menu.getByTitle(label, { exact: true }).click();
     await input.press('Escape');
   }
   await add('指定用户', '周宁 · employee1');

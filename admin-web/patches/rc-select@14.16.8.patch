@@ -18,3 +18,41 @@ diff --git a/lib/Select.js b/lib/Select.js
 +var OMIT_DOM_PROPS = ['inputValue', 'aria-required'];
  function isRawValue(value) {
    return !value || (0, _typeof2.default)(value) !== 'object';
+diff --git a/es/BaseSelect/index.js b/es/BaseSelect/index.js
+--- a/es/BaseSelect/index.js
++++ b/es/BaseSelect/index.js
+@@ -414,2 +414,4 @@
+     if (popupElement && popupElement.contains(target)) {
++      var ownerDocument = popupElement.ownerDocument;
++      var focusedOnPress = ownerDocument.activeElement;
+       var timeoutId = setTimeout(function () {
+@@ -419,4 +421,9 @@
+         }
++        var active = ownerDocument.activeElement;
++        // If focus moved to another field, let this select finish blurring.
++        if (active && active !== focusedOnPress && active !== ownerDocument.body && !popupElement.contains(active)) {
++          return;
++        }
+         cancelSetMockFocused();
+-        if (!mobile && !popupElement.contains(document.activeElement)) {
++        if (!mobile && !popupElement.contains(active)) {
+           var _selectorRef$current3;
+diff --git a/lib/BaseSelect/index.js b/lib/BaseSelect/index.js
+--- a/lib/BaseSelect/index.js
++++ b/lib/BaseSelect/index.js
+@@ -424,2 +424,4 @@
+     if (popupElement && popupElement.contains(target)) {
++      var ownerDocument = popupElement.ownerDocument;
++      var focusedOnPress = ownerDocument.activeElement;
+       var timeoutId = setTimeout(function () {
+@@ -429,4 +431,9 @@
+         }
++        var active = ownerDocument.activeElement;
++        // If focus moved to another field, let this select finish blurring.
++        if (active && active !== focusedOnPress && active !== ownerDocument.body && !popupElement.contains(active)) {
++          return;
++        }
+         cancelSetMockFocused();
+-        if (!mobile && !popupElement.contains(document.activeElement)) {
++        if (!mobile && !popupElement.contains(active)) {
+           var _selectorRef$current3;

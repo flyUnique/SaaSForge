@@ -138,6 +138,33 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('notification composition', () => {
+  it('keeps the channel list open when the user moves on immediately after choosing a strategy', async () => {
+    render(<NotificationCompositionModal {...props(rule('101', [['CUSTOM', {}]]))} />);
+    await openRecipients();
+    const type = await screen.findByRole('combobox', { name: /策略类型/ });
+    const channel = screen.getByRole('combobox', { name: /渠道/ });
+    const open = (field: HTMLElement) => {
+      act(() => field.focus());
+      fireEvent.keyDown(field, { key: 'ArrowDown', which: 40, keyCode: 40 });
+    };
+    open(type);
+    const option = await screen.findByTitle('FIXED_RECIPIENTS (FIXED_RECIPIENTS)');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldClearNativeTimers: true });
+    try {
+      fireEvent.mouseDown(option);
+      fireEvent.click(option);
+      open(channel);
+      expect(channel).toHaveFocus();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20);
+      });
+      expect(channel).toHaveFocus();
+      expect(channel).toHaveAttribute('aria-expanded', 'true');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('saves the surviving recipient configuration after deleting an earlier strategy', async () => {
     const options = props(
       rule('101', [

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
-import { choose, login, openMenu, platform, test } from './console';
+import { choose, login, openMenu, platform, selectMenu, test } from './console';
 
 async function callback(page: Page) {
   await openMenu(page, '/platform/messages');
@@ -56,7 +56,7 @@ test('结果未知时保留核对历史，放弃后进入已取消筛选，关�
 test('无证明服务时只能记录结论，原任务展示未知结果并禁止通用重试', async ({ consolePage: page }) => {
   const { dialog, decision } = await callback(page);
   await decision.press('ArrowDown');
-  const menu = page.locator('.ant-select-dropdown:visible');
+  const menu = await selectMenu(page, decision);
   await expect(menu).toContainText('继续保留未知');
   await expect(menu).not.toContainText(resume);
   await decision.press('Escape');
@@ -114,8 +114,12 @@ async function bindCallback(page: Page) {
   await choose(page, dialog.getByRole('combobox', { name: '策略类型' }), '固定收件人 (FIXED_RECIPIENTS)');
   await channel.press('Backspace');
   await channel.press('ArrowDown');
-  await page.locator('.ant-select-dropdown:visible').getByTitle('HTTP 回调', { exact: true }).click();
+  await expect(channel).toHaveAttribute('aria-expanded', 'true');
+  const menu = await selectMenu(page, channel);
+  await menu.getByTitle('HTTP 回调', { exact: true }).click();
+  await expect(channel).toBeFocused();
   await channel.press('Escape');
+  await expect(channel).toHaveAttribute('aria-expanded', 'false');
   await dialog.getByText('新增固定收件人').click();
   await choose(page, dialog.getByRole('combobox', { name: '收件人类型' }), 'HTTP 回调目标');
   await choose(page, dialog.getByRole('combobox', { name: '收件人', exact: true }), '任务状态回调');
