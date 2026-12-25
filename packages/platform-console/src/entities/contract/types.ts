@@ -63,7 +63,9 @@ export const contractTemplatePreviewErrorCodes = [
   'CONTRACT_PDF_CONVERSION_RESULT_UNKNOWN',
   'CONTRACT_PREVIEW_PDF_INVALID',
   'CONTRACT_SIGN_KEYWORD_NOT_FOUND',
-  'CONTRACT_SIGN_KEYWORD_AMBIGUOUS'
+  'CONTRACT_SIGN_KEYWORD_AMBIGUOUS',
+  'CONTRACT_SIGN_KEYWORD_OCCURRENCE_INVALID',
+  'CONTRACT_SIGN_FIELD_OUT_OF_BOUNDS'
 ] as const;
 export type ContractTemplatePreviewErrorCode = typeof contractTemplatePreviewErrorCodes[number];
 

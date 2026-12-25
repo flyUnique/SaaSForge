@@ -117,7 +117,10 @@ export function createSigningInvitations(files: ReturnType<typeof createFilesDem
         const archivedAt = new Date().toISOString();
         const signedFileCode = 'signed-' + id;
         files.add(signedFileCode, document.contractNo + '-signed.pdf', () =>
-          renderContract(document.title, document.variables, flow.completedAt)
+          renderContract(document.title, document.variables, {
+            fields: contract.signFieldSnapshot as ContractSignFieldDefinition[],
+            signers: flow.signers
+          })
         );
         Object.assign(flow, { signedFileCode, archivedAt });
         contract.signedFileCode = signedFileCode;

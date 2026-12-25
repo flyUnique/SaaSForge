@@ -96,7 +96,9 @@ const errorMessages: Record<ContractTemplatePreviewErrorCode, string> = {
   CONTRACT_PDF_CONVERSION_RESULT_UNKNOWN: 'PDF 转换结果未知，请核对原请求',
   CONTRACT_PREVIEW_PDF_INVALID: 'PDF 预览文件无效，请检查模板文档',
   CONTRACT_SIGN_KEYWORD_NOT_FOUND: '未找到签署关键字，请检查关键字配置',
-  CONTRACT_SIGN_KEYWORD_AMBIGUOUS: '关键字匹配到多个位置，请选择签署区出现次数'
+  CONTRACT_SIGN_KEYWORD_AMBIGUOUS: '关键字匹配到多个位置，请选择签署区出现次数',
+  CONTRACT_SIGN_KEYWORD_OCCURRENCE_INVALID: '匹配序号超出范围，请修改“匹配第几处”',
+  CONTRACT_SIGN_FIELD_OUT_OF_BOUNDS: '签署区超出页面范围，请调整位置或尺寸'
 };
 
 function stableJson(value: unknown): string {

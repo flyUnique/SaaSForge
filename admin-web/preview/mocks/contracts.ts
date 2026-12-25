@@ -195,7 +195,7 @@ export function createContracts(tenantId: string, files: ReturnType<typeof creat
     }
     const version = record(list, (row) => row.id === versionId);
     if (action === 'preview-jobs') {
-      if (method === 'POST') return previews.submit(version, body);
+      if (method === 'POST') return previews.submit(version, body, String(template.templateName));
       if (method === 'GET') return record(previews.jobs, (row) => row.jobId === jobId && row.versionId === versionId);
     }
     const rowVersionNo = advance(String(version.rowVersionNo), body.versionNo);
@@ -222,7 +222,7 @@ export function createContracts(tenantId: string, files: ReturnType<typeof creat
     }
     if (method !== 'PUT') return;
     const options = (rows: unknown) => (rows as Fields[]).map((row) => ({ ...row, id: next() }));
-    const preview = previews.jobs.find((job) => job.previewId === body.previewId && job.versionId === version.id);
+    const preview = previews.proof(versionId, body);
     const fields = [
       'versionName',
       'documentTemplateId',
