@@ -1,42 +1,82 @@
+import type {
+  CreateRetentionHold,
+  RetentionHold
+} from '../../../packages/platform-console/src/shared/api/dataRetentionApi';
 import type { Enqueue } from './operations';
-import { matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import { retentionTargets } from './retentionCatalog';
+import { matchesFields, MockFailure, pageOf, record, type DemoRequest } from './runtime';
+import { apps, demoAdminUserId, isDevelopmentTenant } from './tenants';
 
 export function createRetention(tenantId: string, enqueue: Enqueue) {
   let sequence = 5900;
   const next = () => String(++sequence);
-  const targets = [
-    ['async-job', 'TENANT', 'async-job', 'async-job-failed'],
-    ['scheduled-task-trigger', 'TENANT', 'scheduled-task-trigger', 'scheduled-task-trigger-failed'],
-    ['messaging-outbox', 'APP', 'messaging-outbox', 'messaging-outbox-failed'],
-    ['messaging-consume', 'TENANT', 'messaging-consume', 'messaging-consume-failed'],
-    ['audit-log', 'TENANT', 'audit-log-operational', 'audit-log-security', 'audit-log-regulated'],
-    ['notification', 'TENANT', 'notification-operational', 'notification-security', 'notification-regulated'],
-    ['file-parse-artifact', 'TENANT', 'file-parse-artifact'],
-    ['credential-platform-secret-material', 'PLATFORM', 'credential-platform-secret-material']
-  ].map(([targetCode, resourceScope, ...stages]) => ({
-    targetCode,
-    resourceScope,
-    holdsSupported: resourceScope !== 'PLATFORM',
-    stages: stages.map((code, index) => ({
-      targetCode: code,
-      order: index + 1,
-      action: 'DELETE',
-      recordDeadline: code === 'file-parse-artifact',
-      defaultAge: 'P' + (index + 1) * 90 + 'D',
-      minimumAge: 'P30D'
-    }))
-  }));
-  const holds: Fields[] = [];
-  const target = (code: unknown) => record(targets, (item) => item.targetCode === code);
+  const { appId } = record(apps, (app) => app.appCode === 'demo');
+  const holds: RetentionHold[] = [];
+  const target = (code: unknown) => record(retentionTargets, (item) => item.targetCode === code);
+
+  function store(
+    { targetCode, reason, resourceId, holdUntil }: Omit<CreateRetentionHold, 'tenantId'>,
+    createdAt = new Date().toISOString()
+  ) {
+    const row: RetentionHold = {
+      id: next(),
+      appId,
+      tenantId,
+      targetCode,
+      resourceId,
+      reason: reason.trim(),
+      holdUntil,
+      status: 'ACTIVE',
+      createdAt,
+      createdBy: demoAdminUserId,
+      versionNo: '0'
+    };
+    holds.unshift(row);
+    return row;
+  }
+
+  function release(row: RetentionHold, releasedAt = new Date().toISOString()) {
+    if (row.status === 'RELEASED') return row;
+    row.releasedBy = demoAdminUserId;
+    row.releasedAt = releasedAt;
+    row.status = 'RELEASED';
+    row.versionNo = '1';
+    return row;
+  }
+
+  if (isDevelopmentTenant(tenantId)) {
+    const now = Date.now();
+    const daysAgo = (days: number) => new Date(now - days * 86400000).toISOString();
+    store({ targetCode: 'async-job', reason: '历史任务复核', holdUntil: daysAgo(1) }, daysAgo(24));
+    release(store({ targetCode: 'async-job', reason: '任务抽检完成' }, daysAgo(23)), daysAgo(2));
+    for (let i = 1; i < 20; i++) {
+      store(
+        {
+          targetCode: i % 2 ? 'report-runtime' : 'file-parse-request',
+          resourceId: String(9500 + i),
+          reason: (i % 2 ? '报表运行复核 ' : '解析请求复核 ') + i
+        },
+        daysAgo(22 - i)
+      );
+    }
+    store({ targetCode: 'async-job', resourceId: '8001', reason: '任务执行复核' }, daysAgo(1));
+  }
+
   return ({ path, method, body, params }: DemoRequest) => {
     const [, domain, resource, id, op] = path.split('/');
     if (domain !== 'data-retention') return;
-    if (resource === 'targets') return pageOf(targets, params);
+    if (resource === 'targets') return pageOf(retentionTargets, params);
     if (resource === 'runs' && method === 'POST') {
       const targets = (body.targetCodes as string[]).map(target);
+      const now = Date.now();
       const result = targets.map(({ targetCode }) => ({
         targetCode,
-        held: holds.filter((row) => row.targetCode === targetCode && row.status === 'ACTIVE').length
+        held: holds.filter(
+          (row) =>
+            row.targetCode === targetCode &&
+            row.status === 'ACTIVE' &&
+            (!row.holdUntil || Date.parse(row.holdUntil) > now)
+        ).length
       }));
       const { jobId } = enqueue(
         'maintenance.data-retention',
@@ -57,27 +97,10 @@ export function createRetention(tenantId: string, enqueue: Enqueue) {
     if (!id && method === 'POST') {
       if (body.tenantId !== tenantId || !target(body.targetCode).holdsSupported)
         throw new MockFailure('当前目标不支持该租户创建法律保留');
-      const row = {
-        ...body,
-        id: next(),
-        appId: '10',
-        tenantId,
-        status: 'ACTIVE',
-        createdAt: new Date().toISOString(),
-        createdBy: '1001',
-        versionNo: '1'
-      };
-      holds.unshift(row);
-      return row;
+      if (body.holdUntil != null && !(Date.parse(String(body.holdUntil)) > Date.now()))
+        throw new MockFailure('保留至必须晚于当前时间');
+      return store(body as CreateRetentionHold);
     }
-    if (op === 'release' && method === 'POST') {
-      const row = record(holds, (item) => item.id === id && item.status === 'ACTIVE');
-      return Object.assign(row, {
-        releasedBy: '1001',
-        releasedAt: new Date().toISOString(),
-        status: 'RELEASED',
-        versionNo: '2'
-      });
-    }
+    if (op === 'release' && method === 'POST') return release(record(holds, (item) => item.id === id));
   };
 }

@@ -147,6 +147,50 @@ describe('data retention interactions', () => {
     expect(screen.getByRole('link', { name: '查看任务中心' })).toHaveAttribute('href', '/platform/async-jobs?jobId=9007199254740995');
     expect(screen.queryByText('清理成功')).not.toBeInTheDocument();
   });
+  it('rejects out-of-range and blank-looking resource IDs before confirming a hold', async () => {
+    renderWithDesign(<DataRetentionPage />);
+    await screen.findByText('90 天');
+    fireEvent.click(within(targetRow()).getByRole('button', { name: '创建法律保留' }));
+    fireEvent.change(screen.getByLabelText('保留原因'), { target: { value: 'Legal review' } });
+    const resource = screen.getByLabelText('资源 ID（可选）');
+    for (const value of ['9223372036854775808', ' ', '0']) {
+      fireEvent.change(resource, { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: '提交法律保留' }));
+      expect(await screen.findByText('请输入有效的资源 ID')).toBeVisible();
+      expect(screen.queryByRole('button', { name: '确认创建保留' })).toBeNull();
+    }
+    expect(api.createRetentionHold).not.toHaveBeenCalled();
+    fireEvent.change(resource, { target: { value: '9223372036854775807' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交法律保留' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认创建保留' }));
+    await waitFor(() => expect(api.createRetentionHold).toHaveBeenCalledWith(expect.objectContaining({ resourceId: '9223372036854775807' })));
+  });
+  it('returns to the previous page when the last filtered hold on page two is released', async () => {
+    let released = false;
+    vi.mocked(api.listRetentionHolds).mockImplementation(async ({ pageNo }) => {
+      const row = { ...hold, id: '101', reason: 'First page' };
+      const rows = pageNo === 1 ? [row] : released ? [] : [hold];
+      return { ...page(rows, released ? 20 : 21), pageNo, hasNext: pageNo === 1 && !released };
+    });
+    vi.mocked(api.releaseRetentionHold).mockImplementation(async () => {
+      released = true;
+      return { ...hold, status: 'RELEASED' as const };
+    });
+    renderWithDesign(<DataRetentionPage />);
+    const status = screen.getByRole('combobox', { name: '保留状态' });
+    fireEvent.mouseDown(status);
+    fireEvent.click(await screen.findByText('未释放（含到期）', { selector: '.ant-select-item-option-content' }));
+    fireEvent.click(screen.getByRole('button', { name: '查询保留' }));
+    await waitFor(() => expect(api.listRetentionHolds).toHaveBeenLastCalledWith(expect.objectContaining({ pageNo: 1, status: 'ACTIVE' })));
+    const list = within(screen.getByRole('region', { name: '法律保留' }));
+    fireEvent.click(await list.findByTitle('2'));
+    await list.findByText('Legal review');
+    fireEvent.click(list.getByRole('button', { name: '释放保留' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认释放' }));
+    expect(await list.findByText('First page')).toBeVisible();
+    expect(api.listRetentionHolds).toHaveBeenLastCalledWith(expect.objectContaining({ tenantId: '1', pageNo: 1, status: 'ACTIVE' }));
+    expect(api.releaseRetentionHold).toHaveBeenCalledTimes(1);
+  });
   it('creates a legal hold for the trusted tenant only after explicit confirmation', async () => {
     renderWithDesign(<DataRetentionPage />); await screen.findByText('90 天');
     fireEvent.click(within(targetRow()).getByRole('button', { name: '创建法律保留' }));

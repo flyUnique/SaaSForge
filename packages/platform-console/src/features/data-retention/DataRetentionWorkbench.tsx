@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createRetentionHold, listRetentionHolds, listRetentionTargetCatalog, listRetentionTargets, releaseRetentionHold, startRetentionRun } from '../../shared/api/dataRetentionApi';
 import type { CreateRetentionHold, RetentionHold, RetentionTarget } from '../../shared/api/dataRetentionApi';
 import { ApiError } from '../../shared/api/httpClient';
-import type { PageResult } from '../../shared/api/pageTypes';
+import type { PageQuery, PageResult } from '../../shared/api/pageTypes';
 import { retentionStageAge, retentionStageName } from './retentionPresentation';
 import { DetailDrawer } from '../../shared/design/DetailDrawer';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
@@ -13,10 +13,12 @@ import { FilterPanel } from '../../shared/design/FilterPanel';
 import { useConfirmAction, useFeedback } from '../../shared/design/useFeedback';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useMediaQuery } from '../../shared/hooks/useMediaQuery';
+import { usePageRequest } from '../../shared/hooks/usePageRequest';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
 import { formatDateTime } from '../../shared/utils/dateTime';
+import { isInternalId } from '../../shared/utils/internalId';
 
 type HoldForm = { reason: string; resourceId?: string; holdUntil?: Dayjs };
 type Filters = { targetCode?: string; status?: RetentionHold['status'] };
@@ -36,17 +38,14 @@ export function DataRetentionWorkbench({ tenantId, tenantName, canExecute, canHo
   const { message } = useFeedback();
   const mobile = useMediaQuery('(max-width: 767px)');
   const [targets, setTargets] = useState(emptyPage<RetentionTarget>());
-  const [holds, setHolds] = useState(emptyPage<RetentionHold>());
   const [targetQuery, setTargetQuery] = useState({ pageNo: 1, pageSize: 20 });
   const [holdQuery, setHoldQuery] = useState({ pageNo: 1, pageSize: 20 });
   const [filters, setFilters] = useState<Filters>({});
   const [targetLoading, setTargetLoading] = useState(false);
-  const [holdLoading, setHoldLoading] = useState(false);
   const [targetError, setTargetError] = useState(false);
   const [targetCatalog, setTargetCatalog] = useState<RetentionTarget[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState(false);
-  const [holdError, setHoldError] = useState(false);
   const [holdTarget, setHoldTarget] = useState<RetentionTarget>();
   const [writeBlocked, setWriteBlocked] = useState(false);
   const [notice, setNotice] = useState<string>();
@@ -62,16 +61,14 @@ export function DataRetentionWorkbench({ tenantId, tenantName, canExecute, canHo
     catch { if (current()) { setTargets(emptyPage()); setTargetError(true); } }
     finally { if (current()) setTargetLoading(false); }
   }, [requests, targetQuery]);
-  const loadHolds = useCallback(async () => {
-    const current = requests.begin('holds'); setHoldLoading(true); setHoldError(false);
-    try {
-      const response = await listRetentionHolds({ tenantId, ...holdQuery, ...filters });
-      if (!current()) return;
-      if (response.items.some(item => item.tenantId !== tenantId)) throw new Error('Unexpected hold tenant');
-      setHolds(response);
-    } catch { if (current()) { setHolds(emptyPage()); setHoldError(true); } }
-    finally { if (current()) setHoldLoading(false); }
-  }, [requests, tenantId, holdQuery, filters]);
+  const readHolds = useCallback(async (query: PageQuery) => {
+    const response = await listRetentionHolds({ tenantId, ...query, ...filters });
+    if (response.items.some(item => item.tenantId !== tenantId)) throw new Error('Unexpected hold tenant');
+    return response;
+  }, [tenantId, filters]);
+  const changeHoldPage = useCallback((pageNo: number) => setHoldQuery(query => ({ ...query, pageNo })), []);
+  const { page: holds, loading: holdLoading, error: holdError, reload: loadHolds } =
+    usePageRequest(true, readHolds, holdQuery, '法律保留加载失败', changeHoldPage);
   const loadCatalog = useCallback(async () => {
     const current = requests.begin('targetCatalog'); setCatalogLoading(true); setCatalogError(false);
     try { const response = await listRetentionTargetCatalog(); if (current()) setTargetCatalog(response); }
@@ -79,7 +76,6 @@ export function DataRetentionWorkbench({ tenantId, tenantName, canExecute, canHo
     finally { if (current()) setCatalogLoading(false); }
   }, [requests]);
   useEffect(() => { void loadTargets(); }, [loadTargets]);
-  useEffect(() => { void loadHolds(); }, [loadHolds]);
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
 
   async function write(action: () => Promise<void>) {
@@ -198,13 +194,16 @@ export function DataRetentionWorkbench({ tenantId, tenantName, canExecute, canHo
           ['createdAt', 'createdBy'], ['releasedAt', 'releasedBy']
         ]
       }}
-      title="法律保留" columns={holdColumns} dataSource={holds.items} loading={holdLoading} error={holdError ? '法律保留加载失败' : undefined} onRetry={() => { void loadHolds(); }} emptyText="当前租户没有匹配的法律保留" toolbar={<Button onClick={() => { void loadHolds(); }}>刷新保留</Button>} pagination={{ ...holdQuery, total: holds.total, onChange: (pageNo, pageSize) => setHoldQuery({ pageNo, pageSize }) }} />
+      title="法律保留" columns={holdColumns} dataSource={holdError ? [] : holds.items} loading={holdLoading} error={holdError} onRetry={() => { void loadHolds(); }} emptyText="当前租户没有匹配的法律保留" toolbar={<Button onClick={() => { void loadHolds(); }}>刷新保留</Button>} pagination={{ ...holdQuery, total: holds.total, onChange: (pageNo, pageSize) => setHoldQuery({ pageNo, pageSize }) }} />
     <DetailDrawer title="创建法律保留" open={!!holdTarget} width={560} onClose={() => { void editor.close(); }} closable={!lock.pending} keyboard={!lock.pending} maskClosable={false} destroyOnClose footer={<Space><Button disabled={lock.pending} onClick={() => { void editor.close(); }}>取消</Button><Button type="primary" disabled={disabled} loading={lock.pending} onClick={() => form.submit()}>提交法律保留</Button></Space>}>
       <Typography.Paragraph>当前租户：{tenantName}（{tenantId}）；目标：{holdTarget?.targetCode}</Typography.Paragraph>
       {writeBlocked ? <Alert type="warning" showIcon message="保留提交结果未知，输入已保留。请关闭后刷新法律保留列表核对；本页不会自动重发。" /> : null}
       <Form form={form} layout="vertical" clearOnDestroy onValuesChange={editor.markDirty} scrollToFirstError={{ focus: true }} onFinish={values => { void create(values); }} disabled={disabled}>
         <Form.Item name="reason" label="保留原因" rules={[{ required: true, whitespace: true, message: '请输入保留原因' }, { max: 500, message: '保留原因不能超过 500 字' }]}><Input.TextArea rows={3} maxLength={500} /></Form.Item>
-        <Form.Item name="resourceId" label="资源 ID（可选）" extra="留空表示保护此租户内该目标的全部资源。" rules={[{ pattern: /^[1-9]\d*$/, message: '请输入正整数 ID，并保持字符串形式' }]}><Input /></Form.Item>
+        <Form.Item name="resourceId" label="资源 ID（可选）" extra="留空表示保护此租户内该目标的全部资源。" rules={[{
+          validator: (_, value?: string) => !value || isInternalId(value)
+            ? Promise.resolve() : Promise.reject(new Error('请输入有效的资源 ID'))
+        }]}><Input /></Form.Item>
         <Form.Item name="holdUntil" label="保留至（可选）" extra="按浏览器本地时区选择；留空表示不限期。" rules={[{ validator: (_, value: Dayjs | undefined) => !value || (value.isValid() && value.valueOf() > Date.now()) ? Promise.resolve() : Promise.reject(new Error('请选择未来的保留时间')) }]}><DatePicker showTime format="YYYY-MM-DD HH:mm:ss" style={{ width: '100%' }} placeholder="请选择保留日期与时间" /></Form.Item>
       </Form>
     </DetailDrawer>
