@@ -199,7 +199,8 @@ it('opens the actual submitted result with its immutable target and does not inv
  expect(result.getByText('角色数据范围授权')).toBeVisible();expect(result.getByText('0')).toBeVisible();
  expect(result.queryByText(/from-server/)).not.toBeInTheDocument();
  fireEvent.click(result.getByRole('button',{name:/执行摘要原文/}));expect(result.getByText(/from-server/)).toBeVisible();
- fireEvent.click(within(detail).getByRole('button',{name:'关闭执行详情'}));await screen.findByRole('button',{name:'查看初始化执行 800'});
+ fireEvent.click(within(detail).getByRole('button',{name:'关闭执行详情'}));
+ await waitFor(() => expect(screen.getByRole('button', { name: '查看初始化执行 800' })).toHaveFocus());
  expect(screen.getByText(/仅展示最近提交或按ID查询的执行/)).toBeVisible();expect(screen.queryByRole('button',{name:'下一页'})).not.toBeInTheDocument();
 });
 it('allows read-only execution lookup while keeping the execute permission boundary',async()=>{
@@ -267,6 +268,7 @@ it('publishes grants from different permission tabs and resets the search only f
     { roleCode: role.roleCode, permissionCode: dataPermission.permissionCode }
   ]);
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole('button', { name: '配置版本' })).toHaveFocus());
   await open();
   await tab('权限授权');
   expect(search()).toHaveValue('');

@@ -11,7 +11,8 @@ const manifest = JSON.parse(readFileSync(resolve(root, source), 'utf8'));
 const suites = [
   [/^(?:\/|login(?:\/.*)?|forbidden)$/, 'navigation'],
   [/^(?:platform\/)?account\/security$/, 'security'],
-  [/^(?:platform\/)?rbac$/, 'directory'],
+  [/^rbac$/, 'directory'],
+  [/^platform\/rbac$/, 'directory', 'tenantInitialization'],
   [/^dashboard(?:\/.*)?$/, 'bi', 'biDependencies', 'biWidgets'],
   [/^share\/bi\/.*$/, 'bi'],
   [/^(?:platform\/reports|platform\/reports\/:reportId\/designer|platform\/reports\/:reportCode\/viewer)$/, 'reports', 'reportCanvas', 'reportResources'],
@@ -23,7 +24,7 @@ const suites = [
   [/^platform\/bi\/data-exchange(?:\/.*)?$/, 'exchange', 'biDependencies', 'linkedTabs'],
   [/^platform\/(?:todos|mcp-servers)$/, 'operations'],
   [/^platform\/http-endpoint-profiles$/, 'httpProfiles', 'messagesHttp', 'messageAccounts', 'linkedTabs'],
-  [/^platform\/async-jobs$/, 'operations', 'parsing', 'golden', 'httpProfiles', 'messagesHttp', 'linkedTabs', 'tenantInitialization'],
+  [/^platform\/async-jobs$/, 'operations', 'parsing', 'golden', 'httpProfiles', 'messagesHttp', 'linkedTabs', 'tenantInitialization', 'credentials', 'agentRuns'],
   [/^platform\/scheduled-tasks$/, 'schedules', 'scheduleFilters', 'httpProfiles', 'studio'],
   [/^platform\/workflow-templates(?:\/.*)?$/, 'workflows', 'workflowVersions', 'workflowSamples', 'workflowRuntime'],
   [/^platform\/workflow-runs(?:\/.*)?$/, 'workflows', 'workflowSamples', 'workflowRuntime'],

@@ -31,6 +31,7 @@ import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
+import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
@@ -39,7 +40,7 @@ import { IamInitializationVersionsAction } from '../../features/metadata-change/
 import { Alert, Button, Card, Checkbox, Collapse, Descriptions, Form, Input, Modal, Select, Space, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { Key } from 'react';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import { useAuth } from '../../features/auth/AuthProvider';
 import { PermissionGate } from '../../features/permissions/PermissionGate';
@@ -107,6 +108,12 @@ export function TenantAppInitializationPage() {
   } = useInitializationConfiguration();
   const configurationPending = configurationLoading || handleCreateDefaultTemplateLock.pending;
   const configurationLocked = handleCreateDefaultTemplateLock.pending || publishing || Boolean(versionActionLoadingKey);
+  const versionTrigger = useRef<HTMLButtonElement>(null);
+  const refreshTrigger = useRef<HTMLButtonElement>(null);
+  const executionTrigger = useRef<HTMLButtonElement>(null);
+  // Reloading the configuration replaces both the template and its action buttons.
+  useOverlayFocusRestore(versionDrawerOpen || configurationLocked, undefined,
+    () => versionTrigger.current ?? refreshTrigger.current);
   const selectedTenantId = executionDraft?.tenantId;
   const executionAppId = executionDraft?.appId;
   const executionDirty = executionModalOpen && (selectedTenantId !== savedTenantId || executionAppId !== savedAppId);
@@ -566,7 +573,7 @@ export function TenantAppInitializationPage() {
                 disabled: app.status !== 'ACTIVE'
               }))}
             />
-            <Button onClick={() => void refreshSelectedApp()} disabled={!selectedApp || configurationLocked} loading={configurationPending}>
+            <Button ref={refreshTrigger} onClick={() => void refreshSelectedApp()} disabled={!selectedApp || configurationLocked} loading={configurationPending}>
               刷新
             </Button>
           </Space>
@@ -594,7 +601,7 @@ export function TenantAppInitializationPage() {
             ) : null}
             <Typography.Text type="secondary">更新时间：{formatDateTime(selectedTemplate.updatedAt)}</Typography.Text>
             <PermissionGate permissions={['iam:tenant-initialization:write']}>
-              <Button disabled={configurationLocked} onClick={() => void openVersionDrawer(selectedTemplate)}>
+              <Button ref={versionTrigger} disabled={configurationLocked} onClick={() => void openVersionDrawer(selectedTemplate)}>
                 配置版本
               </Button>
             </PermissionGate>
@@ -647,7 +654,7 @@ export function TenantAppInitializationPage() {
               { title: '执行编号', dataIndex: 'executionId', width: 190 }, { title: '目标租户', dataIndex: 'tenantId', width: 180 },
               { title: '目标应用', dataIndex: 'appId', width: 180 }, { title: '状态', dataIndex: 'status', render: (_, row) => <ExecutionStatus status={row.status} /> },
               { title: '创建时间', dataIndex: 'createdAt', width: 180, render: formatDateTime },
-              { title: '操作', key: 'actions', width: 100, render: (_, row) => <Button type="link" aria-label={`查看初始化执行 ${row.executionId}`} onClick={() => setExecutionDetailOpen(true)}>查看</Button> }
+              { title: '操作', key: 'actions', width: 100, render: (_, row) => <Button ref={executionTrigger} type="link" aria-label={`查看初始化执行 ${row.executionId}`} onClick={() => setExecutionDetailOpen(true)}>查看</Button> }
             ]} />
         </Space> }
       ].map(item => ({ ...item, disabled: submitting }))} />
@@ -663,7 +670,8 @@ export function TenantAppInitializationPage() {
         </Form>
         {currentTenantCurrentAppSelected && <Alert type="warning" showIcon message="当前租户当前应用不允许初始化" description="请选择其他目标租户或目标应用。" />}
       </Modal>
-      <Drawer title={`初始化执行 ${execution?.executionId ?? ''}`} open={executionDetailOpen && Boolean(execution)} onClose={() => setExecutionDetailOpen(false)} width="min(760px, calc(100vw - 24px))"
+      <Drawer returnFocusTo={() => executionTrigger.current}
+        title={`初始化执行 ${execution?.executionId ?? ''}`} open={executionDetailOpen && Boolean(execution)} onClose={() => setExecutionDetailOpen(false)} width="min(760px, calc(100vw - 24px))"
         footer={<Button aria-label="关闭执行详情" onClick={() => setExecutionDetailOpen(false)}>关闭</Button>}>
         {execution && <ExecutionSummary execution={execution} />}
       </Drawer>

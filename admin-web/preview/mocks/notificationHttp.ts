@@ -82,7 +82,7 @@ export function createNotificationHttp(tenantId: string, enqueue: Enqueue, resol
   const pending = new Map<Job, History>();
   function submit(id: string, triggerMode: DeliveryMode) {
     const job = enqueue('notification.send-delivery', 'message_delivery', id, {}, 'PENDING', { deliveryId: id });
-    Object.assign(job, { triggerMode, priority: 0, attempts: 0, startedAt: undefined, progressPercent: 0 });
+    Object.assign(job, { ownerManaged: true, triggerMode, priority: 0 });
     return job;
   }
   function accept(row: Fields, target: Target, mode: DeliveryMode) {
@@ -102,6 +102,7 @@ export function createNotificationHttp(tenantId: string, enqueue: Enqueue, resol
       Object.assign(job, {
         status: 'SUCCEEDED',
         progressPercent: 100,
+        nextRunAt: undefined,
         startedAt: job.createdAt,
         finishedAt,
         attempts: 1,

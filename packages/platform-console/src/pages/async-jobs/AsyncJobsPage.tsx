@@ -6,13 +6,15 @@ import { FilterPanel } from '../../shared/design/FilterPanel';
 import { useConfirmAction } from '../../shared/design/useFeedback';
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
+import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
+import { usePageRequest } from '../../shared/hooks/usePageRequest';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
 
 import { EyeOutlined, ReloadOutlined, SearchOutlined, StopOutlined, SyncOutlined } from '@ant-design/icons';
 import { Alert, Button, Descriptions, Form, Input, Progress, Select, Space, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import type { AsyncJobRecord, AsyncJobSummary, AsyncJobStatus } from '../../entities/async-job/types';
@@ -26,7 +28,6 @@ import {
 } from '../../shared/api/asyncJobApi';
 import { ApiError } from '../../shared/api/httpClient';
 import type { ListAsyncJobsQuery } from '../../shared/api/asyncJobApi';
-import type { PageResult } from '../../shared/api/pageTypes';
 import { executionScopeLabels } from '../../shared/constants/status';
 import { usePaginationState } from '../../shared/hooks/usePaginationState';
 import type { ExecutionScope } from '../../shared/types/executionScope';
@@ -57,14 +58,7 @@ const readOnlyLabels: Record<NonNullable<AsyncJobSummary['readOnlyReason']>, str
   FINISHED: '任务已结束'
 };
 
-const emptyPage: PageResult<AsyncJobSummary> = {
-  items: [],
-  total: 0,
-  pageNo: 1,
-  pageSize: 20,
-  totalPages: 0,
-  hasNext: false
-};
+type CancellationReceipt = Pick<AsyncJobRecord, 'status' | 'cancellationRequestedAt' | 'versionNo'>;
 
 const statusLabels: Record<AsyncJobStatus, string> = {
   PENDING: '待执行',
@@ -80,60 +74,51 @@ const statusLabels: Record<AsyncJobStatus, string> = {
 
 export function AsyncJobsPage() {
   const retryJobLock = useSubmissionLock();
+  useOverlayFocusRestore(retryJobLock.pending);
   const confirmAction = useConfirmAction();
   const cancelJobLock = useSubmissionLock();
   const requests = useRequestEpoch();
   const { message, feedbackError } = usePageFeedback();
   const [form] = Form.useForm<AsyncJobFilters>();
   const [filters, setFilters] = useState<Omit<ListAsyncJobsQuery, 'pageNo' | 'pageSize'>>({});
-  const [page, setPage] = useState<PageResult<AsyncJobSummary>>(emptyPage);
-  const [loading, setLoading] = useState(true);
-  const [listError, setListError] = useState<string>();
   const [selectedJob, setSelectedJob] = useState<AsyncJobRecord | null>(null);
-  const [requested, setRequested] = useState<ReadonlySet<string>>(new Set());
+  const [receipts, setReceipts] = useState<ReadonlyMap<string, CancellationReceipt>>(new Map());
   const [action, setAction] = useState<JobAction | null>(null);
   const [detailError, setDetailError] = useState<string>();
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedJobId = searchParams.get('jobId');
   const pagination = usePaginationState();
 
-  const loadJobs = useCallback(async () => {
-    const isCurrent = requests.begin('loadJobs');
-    setLoading(true);
-    setListError(undefined);
-    try {
-      const response = await listAsyncJobs({
-        ...pagination.pageQuery,
-        ...filters
-      });
-      if (!isCurrent()) return;
-      setPage(response);
-      setRequested(previous => {
-        const resolved = response.items.filter(job => previous.has(job.jobId) && job.status !== 'RUNNING');
-        if (!resolved.length) return previous;
-        const next = new Set(previous);
-        for (const job of resolved) next.delete(job.jobId);
-        return next;
-      });
-    } catch {
-      if (!isCurrent()) return;
-      setPage({
-        ...emptyPage,
-        pageNo: pagination.pageQuery.pageNo,
-        pageSize: pagination.pageQuery.pageSize
-      });
-      setListError('任务列表加载失败');
-    } finally {
-      if (isCurrent()) {
-      setLoading(false);
+  const query = useMemo(() => ({ ...pagination.pageQuery, ...filters }), [pagination.pageQuery, filters]);
+  const { page, loading, error: listError, reload: loadJobs } = usePageRequest(
+    true, listAsyncJobs, query, '任务列表加载失败', pagination.setPage
+  );
 
-      }
-    }
-  }, [requests, filters, pagination.pageQuery]);
-
+  // Changing pages clears the rows, but must keep the active jump field mounted.
+  const [lastCount, setLastCount] = useState({ filters, total: 0 });
   useEffect(() => {
-    void loadJobs();
-  }, [loadJobs]);
+    if (!loading && !listError) setLastCount({ filters, total: page.total });
+  }, [filters, loading, listError, page.total]);
+
+  // Keep an accepted cancellation visible until the list catches up with its version.
+  useEffect(() => {
+    setReceipts(previous => {
+      if (!previous.size) return previous;
+      const next = new Map(previous);
+      for (const job of page.items) {
+        const receipt = previous.get(job.jobId);
+        if (receipt && BigInt(job.versionNo) >= BigInt(receipt.versionNo)) next.delete(job.jobId);
+      }
+      return next.size === previous.size ? previous : next;
+    });
+  }, [page.items]);
+
+  const items = page.items.map(job => {
+    const receipt = receipts.get(job.jobId);
+    return receipt && BigInt(receipt.versionNo) > BigInt(job.versionNo)
+      ? { ...job, ...receipt, canCancel: false, canRetry: false }
+      : job;
+  });
 
   function handleSearch(values: AsyncJobFilters) {
     setFilters(normalizeFilters(values));
@@ -206,7 +191,7 @@ export function AsyncJobsPage() {
   }
 
   function waitingForStop(job: Pick<AsyncJobRecord, 'jobId' | 'status' | 'cancellationRequestedAt'>) {
-    return job.status === 'RUNNING' && Boolean(job.cancellationRequestedAt || requested.has(job.jobId));
+    return job.status === 'RUNNING' && Boolean(job.cancellationRequestedAt || receipts.get(job.jobId)?.status === 'RUNNING');
   }
 
   async function cancelJob(record: AsyncJobSummary) {
@@ -225,11 +210,12 @@ export function AsyncJobsPage() {
             const receipt = await cancelAsyncJob(record.jobId);
             if (!current()) return;
             if (receipt.jobId !== record.jobId) throw new Error('任务响应与当前任务不一致');
-            setPage(page => ({ ...page, items: page.items.map(job => job.jobId === record.jobId
-              ? { ...job, status: receipt.status, cancellationRequestedAt: receipt.cancellationRequestedAt, canCancel: false, canRetry: false }
-              : job) }));
+            setReceipts(previous => new Map(previous).set(record.jobId, {
+              status: receipt.status,
+              cancellationRequestedAt: receipt.cancellationRequestedAt,
+              versionNo: receipt.versionNo
+            }));
             if (receipt.status === 'RUNNING') {
-              setRequested(previous => new Set(previous).add(record.jobId));
               message.success('已申请取消，等待任务停止');
             } else if (receipt.status === 'CANCELLED') {
               message.success('已取消任务');
@@ -443,12 +429,12 @@ export function AsyncJobsPage() {
         error={listError}
         onRetry={() => void loadJobs()}
         columns={columns}
-        dataSource={page.items}
+        dataSource={items}
         loading={loading}
         pagination={{
           pageNo: page.pageNo,
           pageSize: page.pageSize,
-          total: page.total,
+          total: loading && lastCount.filters === filters ? lastCount.total : page.total,
           onChange: pagination.onTablePageChange
         }}
         scrollX={1500}

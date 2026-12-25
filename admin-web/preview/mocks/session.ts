@@ -54,6 +54,7 @@ function createSession(tenantId: string) {
   return {
     permissions: security.permissions,
     enqueueForApp: operations.enqueueForApp,
+    advanceJobs: operations.advance,
     directory,
     handlers: [
       im.handle,
@@ -157,7 +158,8 @@ export function installDemo() {
     if (request.path === '/auth/password' && request.method === 'PUT') return changePassword(request.body);
     // A public viewer can load a sample or read a token from its owning tab before login.
     const key = request.path.startsWith('/public/') ? '' : active;
-    if (key) executions.advance();
+    // A platform administrator can follow a job running under a different tenant.
+    if (key) for (const state of sessions.values()) state.advanceJobs();
     const session = sessionFor(key);
     for (const handle of session.handlers) {
       const result = handle(request);

@@ -1,50 +1,8 @@
+import { createAsyncJobs } from './asyncJobs';
 import { createScheduledTasks } from './scheduledTasks';
 import { MockFailure, record, pageOf, type DemoRequest, type Fields } from './runtime';
 
 const now = () => new Date().toISOString();
-
-function job(
-  tenantId: string,
-  sourceAppId: string,
-  jobId: string,
-  jobType: string,
-  bizType: string,
-  bizId: string,
-  status: string,
-  createdAt: string
-) {
-  const failed = status === 'FAILED';
-  const running = status === 'RUNNING';
-  const done = status === 'SUCCEEDED';
-  return {
-    jobId,
-    jobType,
-    bizType,
-    bizId,
-    tenantId,
-    executionScope: 'APP',
-    sourceAppId,
-    status,
-    createdAt,
-    updatedAt: createdAt,
-    startedAt: createdAt,
-    triggerMode: 'MANUAL',
-    priority: 1,
-    canRetry: failed,
-    canCancel: running,
-    attempts: failed ? 3 : 1,
-    maxAttempts: 3,
-    versionNo: '1',
-    progressPercent: done ? 100 : failed ? 0 : 35,
-    payload: { bizType, bizId },
-    resultPayload: {} as Fields,
-    lastError: failed ? '等待资源超时' : undefined,
-    steps: [
-      { stepName: '接收任务', status: 'SUCCEEDED' },
-      { stepName: '执行任务', status: done || failed || running ? status : 'PENDING' }
-    ]
-  };
-}
 
 const tools = [
   ['files.read', '读取文件', 'fileCode', '文件编码'],
@@ -82,43 +40,12 @@ function makeServer(id: string, code: string, settings: Fields) {
 
 export function createOperationsDemo(tenantId: string, appId: string) {
   let sequence = 8000;
-  const jobs = Array.from({ length: 26 }, (_, i) => {
-    const [jobType, bizType, status] = [
-      ['notification.delivery', 'message', 'RUNNING'],
-      ['report.snapshot', 'report', 'SUCCEEDED'],
-      ['file.parse', 'file', 'FAILED']
-    ][i % 3];
-    if (i === 0) {
-      const unknown = job(
-        tenantId,
-        appId,
-        '1001',
-        'notification.send-delivery',
-        'message_delivery',
-        '5102',
-        'FAILED',
-        new Date(Date.now() - 3600000).toISOString()
-      );
-      Object.assign(unknown, {
-        canRetry: false,
-        attempts: 1,
-        triggerMode: 'THREAD',
-        lastError: 'NOTIFICATION_HTTP_UNKNOWN',
-        payload: { deliveryId: '5102' }
-      });
-      return unknown;
-    }
-    return job(
-      tenantId,
-      appId,
-      String(1001 + i),
-      jobType,
-      bizType,
-      String(2001 + i),
-      status,
-      new Date(Date.now() - i * 3600000).toISOString()
-    );
-  });
+  const {
+    enqueue,
+    enqueueForApp,
+    advance,
+    handle: handleJob
+  } = createAsyncJobs(tenantId, appId, () => String(++sequence));
   const opened = Date.now();
   const todos: Fields[] = ['审核租户初始化配置', '确认报表发布版本', '核对文件解析结果', '复核通知配置'].map(
     (title, index) => ({
@@ -165,51 +92,10 @@ export function createOperationsDemo(tenantId: string, appId: string) {
       );
     }
   }
-  function tasks({ path, method, body, params }: DemoRequest) {
+  function tasks(request: DemoRequest) {
+    const { path, method, body, params } = request;
     const [, , id, action] = path.split('/');
-    if (path === '/async-jobs' && method === 'GET') {
-      const from = params.get('createdFrom');
-      const to = params.get('createdTo');
-      return pageOf(
-        jobs.filter(
-          (item) =>
-            item.sourceAppId === appId &&
-            (['jobType', 'bizType', 'bizId', 'status'] as const).every(
-              (key) => !params.get(key) || params.get(key) === item[key]
-            ) &&
-            (!from || Date.parse(item.createdAt) >= Date.parse(from)) &&
-            (!to || Date.parse(item.createdAt) <= Date.parse(to))
-        ),
-        params
-      );
-    }
-    if (path.startsWith('/async-jobs/')) {
-      const item = record(jobs, (row) => row.jobId === id && row.sourceAppId === appId);
-      if (method === 'GET' && !action) return item;
-      if (method !== 'POST') return undefined;
-      if (action === 'retry' && item.canRetry) {
-        Object.assign(item, {
-          status: 'RUNNING',
-          canCancel: true,
-          canRetry: false,
-          attempts: 1,
-          progressPercent: 10,
-          lastError: undefined,
-          startedAt: now()
-        });
-      } else if (action === 'cancel' && item.canCancel) {
-        Object.assign(item, {
-          status: 'CANCELLED',
-          canCancel: false,
-          cancellationRequestedAt: now(),
-          finishedAt: now()
-        });
-      } else throw new MockFailure('任务状态已变更', 409);
-      item.steps[1].status = action === 'cancel' ? 'FAILED' : 'RUNNING';
-      item.versionNo = String(Number(item.versionNo) + 1);
-      item.updatedAt = now();
-      return item;
-    }
+    if (path === '/async-jobs' || path.startsWith('/async-jobs/')) return handleJob(request);
     if (path === '/todos' && method === 'GET')
       return pageOf(
         todos.filter((item) => item.status === params.get('status')),
@@ -267,26 +153,11 @@ export function createOperationsDemo(tenantId: string, appId: string) {
     }
     return undefined;
   }
-  function enqueueForApp(
-    targetAppId: string,
-    jobType: string,
-    bizType: string,
-    bizId: string,
-    resultPayload: Fields = {},
-    status = 'SUCCEEDED',
-    payload: Fields = {}
-  ) {
-    const entry = job(tenantId, targetAppId, String(++sequence), jobType, bizType, bizId, status, now());
-    Object.assign(entry.payload, payload);
-    entry.resultPayload = resultPayload;
-    jobs.unshift(entry);
-    return entry;
-  }
-  const enqueue = enqueueForApp.bind(undefined, appId);
   const schedules = createScheduledTasks((id) => enqueue('scheduled.task', 'schedule', id).jobId);
   return {
     enqueue,
     enqueueForApp,
+    advance,
     schedules,
     handle: tasks
   };

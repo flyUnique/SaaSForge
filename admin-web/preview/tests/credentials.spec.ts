@@ -402,3 +402,45 @@ test('电子签章出站绑定从修订和全局凭据双向核对', async ({ co
   await expect(detail).toContainText('已绑定');
   await expect(detail).not.toContainText('ESIGNBAO_CALLBACK_HMAC');
 });
+
+test('从任务中心取消等待输入的账号验证，验证记录立即失效，重新验证使用新任务', async ({ consolePage: page }) => {
+  const accounts = page.getByRole('tab', { name: '外部站点账号' });
+  const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: '协作站点' });
+  const history = page.getByRole('dialog', { name: /验证记录/ });
+  const launch = async () => {
+    await row.getByText('验证', { exact: true }).click();
+    await page.getByText('确认验证', { exact: true }).click();
+    await row.getByText('验证记录').click();
+    await expect(history).toContainText('WAITING_INPUT');
+    await page.keyboard.press('Escape');
+    await expect(history).toBeHidden();
+  };
+  await accounts.click();
+  await launch();
+  await openMenu(page, '/platform/async-jobs');
+  const job = page.locator('main tr[data-row-key="8001"]');
+  await expect(job).toContainText('等待输入');
+  await job.getByRole('button', { name: '取消', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: /确认取消任务/ });
+  await confirm.getByRole('button', { name: '确认取消' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(job).toContainText('已取消');
+  await openMenu(page, '/platform/credentials');
+  await accounts.click();
+  await row.getByText('验证记录').click();
+  await expect(history).toContainText('CANCELLED');
+  await history.getByText('查看任务 8001').click();
+  const detail = page.getByRole('dialog', { name: /账号验证/ });
+  await expect(detail).toContainText('CANCELLED');
+  await expect(detail.getByLabel('验证码', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  await expect(history).toBeHidden();
+  await launch();
+  await row.getByText('验证记录').click();
+  await history.getByText('查看任务 8002').click();
+  await detail.getByLabel('验证码', { exact: true }).fill('123456');
+  await detail.getByText('确认并提交验证码').click();
+  await expect(detail).toContainText('VERIFIED');
+  await expect(row).toContainText('当前身份已验证');
+});

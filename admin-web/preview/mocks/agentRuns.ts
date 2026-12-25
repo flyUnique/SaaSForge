@@ -219,11 +219,13 @@ export function createAgentRuns(
     if (job)
       Object.assign(job, {
         status,
-        canCancel: false,
+        finishedAt: at,
         updatedAt: at,
         progressPercent: 100,
         resultPayload: { runId, status },
-        steps: job.steps.map((step, i) => (i ? { ...step, status } : step))
+        steps: job.steps.map((step, i) =>
+          i ? { ...step, status: status === 'SUCCEEDED' ? 'SUCCEEDED' : 'FAILED' } : step
+        )
       });
     events.add('RUN_' + status, { status, safeErrorCode: errorCode });
     room.events.refresh();
@@ -243,7 +245,7 @@ export function createAgentRuns(
     const { run, input } = entry;
     const { runId, threadId, inputMessageId, asyncJobId, status } = run;
     entry.timer = window.setTimeout(() => {
-      if (entry.job?.status === 'CANCELLED') return finish(entry, 'CANCELLED');
+      if (entry.job?.status === 'CANCELLED' || entry.job?.cancellationRequestedAt) return finish(entry, 'CANCELLED');
       const subject = agentContentText(content).slice(0, 80);
       const text =
         agent.definition.code === 'task-assistant'

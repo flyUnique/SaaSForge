@@ -5,7 +5,7 @@ function button(parent: Page | Locator, name: string) {
   return parent.getByRole('button', { name, exact: true });
 }
 
-test('HTTP 端点校验并提交本地调用，点击回执进入对应的异步任务，保留或确认取消', async ({ consolePage: page }) => {
+test('HTTP 端点校验提交后用回执查看专属任务，普通任务列表不可接管或重复触发', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/http-endpoint-profiles');
   const rows = page.locator('tr[data-row-key]');
   await expect(button(rows.nth(1), '异步调用')).toBeDisabled();
@@ -15,6 +15,8 @@ test('HTTP 端点校验并提交本地调用，点击回执进入对应的异步
   await dialog.locator('button').filter({ hasText: '提交调用' }).click();
   await expect(dialog).toContainText('请输入端点下的绝对路径');
   await page.getByLabel('请求路径').fill('/callbacks');
+  const start = Date.now();
+  await page.clock.setFixedTime(start);
   await page.getByLabel('请求正文').fill('{"event":"order.created"}');
   await dialog.locator('button').filter({ hasText: '提交调用' }).click();
   await expect(dialog).toContainText('调用已提交');
@@ -31,14 +33,17 @@ test('HTTP 端点校验并提交本地调用，点击回执进入对应的异步
   await page.getByLabel('任务类型').fill('http-callback');
   await page.getByRole('button', { name: '查询' }).click();
   await expect(rows).toHaveCount(1);
-  await button(rows, '取消').click();
-  await button(dialog, '保留任务').click();
   await expect(rows).toContainText('运行中');
-  await button(rows, '取消').click();
-  await button(dialog, '确认取消').click();
-  await expect(rows).toContainText('已取消');
+  await expect(rows).toContainText('由所属模块管理');
+  await expect(button(rows, '取消')).toHaveCount(0);
+  await expect(button(rows, '重试')).toHaveCount(0);
+  await page.clock.setFixedTime(start + 5000);
+  await button(page, '刷新').click();
+  await expect(rows).toContainText('成功');
   await button(rows, '查看').click();
-  await expect(dialog).toContainText('申请取消时间');
+  await expect(dialog).toContainText('"statusCode": 202');
+  await expect(dialog).toContainText('"responseDigest"');
+  await expect(dialog).not.toContainText('order.created');
 });
 
 test('HTTP 端点可选择本地凭据，编辑回显，按名称筛选并切换启停状态', async ({ consolePage: page }) => {

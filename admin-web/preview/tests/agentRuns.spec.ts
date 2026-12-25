@@ -157,3 +157,27 @@ test('租户策略限额、取消修改、版本历史和停用执行约束', as
   await action('提交运行').click();
   await expect(drawer).toContainText('执行策略已停用');
 });
+
+test('对话中取消新运行，任务中心可继续打开终态详情，步骤与执行结果均能读取', async ({ consolePage: page }) => {
+  const { main, drawer, action } = await agents(page);
+  await main.getByText('发起 Agent Run').click();
+  await drawer.getByLabel('用户消息').fill('核对取消任务的结果');
+  await action('提交运行').click();
+  await action('取消运行').click();
+  await expect(action('取消运行')).toBeHidden();
+  await expect(drawer).toContainText('已取消');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await openMenu(page, '/platform/async-jobs');
+  const job = main.locator('tr[data-row-key]').filter({ hasText: 'agent.run' });
+  await expect(job).toContainText('已取消');
+  await expect(job.getByRole('button', { name: '取消', exact: true })).toHaveCount(0);
+  await job.getByRole('button', { name: '查看' }).click();
+  const detail = page.getByRole('dialog', { name: '任务详情' });
+  await expect(detail).toContainText('已取消');
+  await expect(detail).toContainText('"status": "CANCELLED"');
+  await expect(detail).toContainText('执行任务');
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  await expect(job.getByRole('button', { name: '查看' })).toBeFocused();
+});

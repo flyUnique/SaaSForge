@@ -240,6 +240,8 @@ test('模板试发先预览和校验，取消后不创建记录，确认后回�
   await expect(confirmation).toBeHidden();
   await expect(dialog).not.toContainText('异步任务 8001');
   await dialog.getByText('真实发送', { exact: true }).click();
+  const acceptedAt = Date.now();
+  await page.clock.setFixedTime(acceptedAt);
   await confirmation.getByText('确认发送').click();
   await expect(dialog).toContainText('已受理，正在由异步任务投递');
   await expect(dialog).toContainText('目标=HTTP 回调 任务状态回调');
@@ -247,6 +249,17 @@ test('模板试发先预览和校验，取消后不创建记录，确认后回�
   await expect(page).toHaveURL(/#\/platform\/async-jobs\?jobId=8001$/);
   await expect(page.getByRole('dialog')).toContainText('10302');
   await expect(page.getByRole('dialog').getByText('MQ', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toBeHidden();
+  const job = main.locator('tr[data-row-key="8001"]');
+  await expect(job).toContainText('待执行');
+  await expect(job).toContainText('由所属模块管理');
+  await expect(job.getByRole('button', { name: '取消', exact: true })).toHaveCount(0);
+  await page.clock.setFixedTime(acceptedAt + 3000);
+  await main.getByRole('button', { name: '刷新', exact: true }).click();
+  await expect(job).toContainText('成功');
+  await job.getByRole('button', { name: '查看', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('"status": "SENT"');
 });
 
 test('事件规则试发只使用测试收件人，确认后显示目标并能查回消息记录', async ({ consolePage: page }) => {

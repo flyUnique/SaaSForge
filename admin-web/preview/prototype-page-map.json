@@ -239,7 +239,9 @@
         "httpProfiles.spec.ts",
         "messagesHttp.spec.ts",
         "linkedTabs.spec.ts",
-        "tenantInitialization.spec.ts"
+        "tenantInitialization.spec.ts",
+        "credentials.spec.ts",
+        "agentRuns.spec.ts"
       ]
     },
     {
@@ -837,7 +839,8 @@
       "pageSource": "admin-web/src/pages/rbac/RbacPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "directory.spec.ts"
+        "directory.spec.ts",
+        "tenantInitialization.spec.ts"
       ]
     },
     {

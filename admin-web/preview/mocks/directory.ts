@@ -77,7 +77,11 @@ export function createDirectory(tenantId: string, permissionsFor: PermissionCata
     for (const definition of version.roles) {
       const role = roles.find((row) => row.roleCode === definition.roleCode);
       if (role && role.userType !== definition.userType)
-        throw new MockFailure('角色用户类型冲突：' + definition.roleCode);
+        throw new MockFailure(
+          `initialization conflict for template version ${version.versionId}, role ${definition.roleCode}: expected ${definition.userType}, found ${role.userType}`,
+          409,
+          'IAM_TENANT_APP_INIT_ROLE_CONFLICT'
+        );
       plannedRoles.set(definition.roleCode, role ?? { ...definition, ...active(), tenantId, roleId: next() });
     }
     for (const definition of version.dataScopes) {
