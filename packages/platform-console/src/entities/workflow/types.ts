@@ -255,7 +255,7 @@ export type WorkflowRunEvent = {
   occurredAt: string;
 };
 
-export type WorkflowApprovalTaskStatus = 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+export type WorkflowApprovalTaskStatus = 'ACTIVE' | 'COMPLETED' | 'TIMED_OUT' | 'CANCELLED';
 
 export type WorkflowApprovalPolicyMode = 'FIRST_DECISION' | 'ALL_APPROVE' | 'APPROVE_QUORUM';
 

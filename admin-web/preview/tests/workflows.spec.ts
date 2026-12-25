@@ -60,6 +60,7 @@ test('从发布版手动启动并填写表单，重载草稿、审批完成后�
   await expect(dialog).toContainText('运行 ID 27');
   await dialog.getByText('查看运行详情', { exact: true }).click();
   await expect(page).toHaveURL(/workflow-runs\/27\/runtime/);
+  await expect(main).toContainText('等待填写表单');
   await main.getByText('提交表单', { exact: true }).click();
   await expect(main).toContainText('请填写申请说明');
   const text = main.getByLabel('申请说明');
@@ -69,6 +70,7 @@ test('从发布版手动启动并填写表单，重载草稿、审批完成后�
   await main.getByText('重新加载表单', { exact: true }).click();
   await expect(text).toHaveValue('材料齐全');
   await main.getByText('提交表单', { exact: true }).click();
+  await expect(main).toContainText('等待审批人处理');
   await main.getByLabel('审批意见').fill('允许归档');
   await main.getByText('同意', { exact: true }).click();
   await expect(main).toContainText('流程已完成');
@@ -106,6 +108,7 @@ test('工作流运行列表分页、组合筛选、回车按 ID 查询、重置�
   await more.click();
   await menu.getByText('查看运行事实').click();
   await expect(main).toContainText('RUN_DISPATCHED');
+  await expect(main).toContainText('有节点等待处理');
   await main.getByText('收起', { exact: true }).click();
   await expect(main).not.toContainText('运行事实 · 1');
 });

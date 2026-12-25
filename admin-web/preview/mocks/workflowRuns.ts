@@ -8,6 +8,13 @@ import {
   type DemoRequest,
   type Fields
 } from './runtime';
+import type {
+  WorkflowApprovalDecision,
+  WorkflowApprovalTask,
+  WorkflowSignalSubscription
+} from '../../../packages/platform-console/src/entities/workflow/types';
+import { recordValue } from '../../../packages/platform-console/src/features/workflow-designer/inspectors/WorkflowInspectorFields';
+import { approvalTask, recordDecision, waitState, waitSummary } from './workflowWait';
 import type { Template } from './workflowFixtures';
 import { startFields, workflowFields, endOutput, mapInput, requireSample } from './workflowData';
 import { conditionPorts } from './workflowCondition';
@@ -41,8 +48,9 @@ function execution(tenantId: string, runId: string, template: Template, input: F
   const events: Fields[] = [],
     nodeRuns: Fields[] = [],
     attempts: Fields[] = [],
-    approvalTasks: Fields[] = [],
-    approvalDecisions: Fields[] = [];
+    approvalTasks: WorkflowApprovalTask[] = [],
+    approvalDecisions: WorkflowApprovalDecision[] = [],
+    signalSubscriptions: WorkflowSignalSubscription[] = [];
   const facts = {
     run,
     nodeRuns,
@@ -52,7 +60,7 @@ function execution(tenantId: string, runId: string, template: Template, input: F
     events,
     nodeRunsTruncated: false,
     tokens: [],
-    signalSubscriptions: [],
+    signalSubscriptions,
     joinSnapshots: [],
     branchSnapshots: []
   };
@@ -85,7 +93,9 @@ function execution(tenantId: string, runId: string, template: Template, input: F
       const nodeRunId = runId + String(nodeRuns.length + 1).padStart(3, '0');
       const attemptId = nodeRunId + '1';
       const outgoing = edges.filter((edge) => edge.sourceNodeKey === nodeKey);
-      let status = nodeType === 'FORM' ? 'WAITING_SIGNAL' : nodeType === 'APPROVAL' ? 'WAITING_APPROVAL' : 'SUCCEEDED';
+      const waiting = waitState(definition, at);
+      let status = waiting.status;
+      const { deadlineAt } = waiting;
       let selectedPorts: string[] = [];
       let outputRefs: Fields = {};
       let error: Fields = {};
@@ -130,8 +140,10 @@ function execution(tenantId: string, runId: string, template: Template, input: F
         nodeKey,
         nodeType,
         status,
+        deadlineAt,
         versionNo: 1,
-        startedAt: at,
+        readyAt: at,
+        startedAt: status === 'READY' ? undefined : at,
         createdAt: at,
         updatedAt: at,
         completedAt: status === 'SUCCEEDED' || status === 'FAILED' ? at : undefined,
@@ -145,19 +157,20 @@ function execution(tenantId: string, runId: string, template: Template, input: F
         outputRefs,
         selectedPorts
       });
-      attempts.push({
-        ...base,
-        status: status === 'FAILED' ? 'TERMINAL_FAILED' : status,
-        attemptId,
-        attemptNo: 1,
-        executorType: nodeType,
-        inputDigest: 'input-' + attemptId,
-        idempotencyKey: 'run-' + nodeRunId,
-        deliveryKey: 'delivery-' + attemptId,
-        receipt: {},
-        result: outputRefs,
-        usage: {}
-      });
+      if (nodeType !== 'FORM')
+        attempts.push({
+          ...base,
+          status: status === 'FAILED' ? 'TERMINAL_FAILED' : status,
+          attemptId,
+          attemptNo: 1,
+          executorType: nodeType,
+          inputDigest: 'input-' + attemptId,
+          idempotencyKey: 'run-' + nodeRunId,
+          deliveryKey: 'delivery-' + attemptId,
+          receipt: {},
+          result: status === 'WAITING_TIMER' ? { resumeAt: deadlineAt } : outputRefs,
+          usage: {}
+        });
       event(
         'NODE_' + status,
         {
@@ -168,21 +181,18 @@ function execution(tenantId: string, runId: string, template: Template, input: F
         },
         at
       );
-      if (nodeType === 'APPROVAL') {
-        approvalTasks.push({
+      if (nodeType === 'APPROVAL' && deadlineAt) {
+        approvalTasks.push(approvalTask(config, runId, nodeRunId, attemptId, at, deadlineAt));
+      }
+      if (nodeType === 'WAIT' && status === 'WAITING_SIGNAL') {
+        signalSubscriptions.push({
+          subscriptionId: attemptId + '2',
           runId,
           nodeRunId,
-          attemptId,
-          taskId: attemptId + '1',
-          status: 'ACTIVE',
-          policyMode: 'FIRST_DECISION',
-          requiredApprovals: 1,
-          allowedActions: ['approved', 'rejected'],
-          candidateKeys: ['SYS_USER:1001'],
-          policy: definition.config.policy ?? {},
-          assigneePolicy: definition.config.assigneePolicy ?? {},
-          decisionSchema: {},
-          deadlineAt: new Date(Date.parse(at) + 86400000).toISOString(),
+          signalType: String(recordValue(config.wait).signalType),
+          correlationKey: 'signal-' + nodeRunId,
+          successPort: 'success',
+          status: 'WAITING',
           createdAt: at,
           updatedAt: at,
           versionNo: 1
@@ -191,41 +201,104 @@ function execution(tenantId: string, runId: string, template: Template, input: F
     }
     if (!queue.length && nodeRuns.every((node) => node.status === 'SUCCEEDED')) finish(at);
   }
-  function complete(row: Fields, data: Fields, port: string, at = now()) {
-    const next = destinations(row.nodeKey, [port], data);
-    const task = approvalTasks.find((item) => item.nodeRunId === row.nodeRunId);
-    if (task) {
-      Object.assign(task, { status: 'COMPLETED', completedAt: at, updatedAt: at, allowedActions: [], versionNo: 2 });
-      approvalDecisions.push({
-        decisionId: task.taskId + '1',
-        runId,
-        approvalTaskId: task.taskId,
-        nodeRunId: row.nodeRunId,
-        attemptId: task.attemptId,
-        deciderType: 'SYS_USER',
-        deciderId: '1001',
-        decision: port,
-        outputRefs: data,
-        selectedPorts: [port],
-        decidedAt: at,
-        createdAt: at
-      });
-    }
-    const ended = { status: 'SUCCEEDED', updatedAt: at, completedAt: at, versionNo: Number(row.versionNo) + 1 };
-    Object.assign(row, ended, { outputRefs: data, selectedPorts: [port] });
-    Object.assign(
-      record(attempts, (item) => item.nodeRunId === row.nodeRunId),
-      ended,
-      { result: data }
+  function settle(
+    row: Fields,
+    data: Fields,
+    port: string | undefined,
+    at: string,
+    timeoutCode?: 'APPROVAL_TIMEOUT' | 'WAIT_TIMEOUT'
+  ) {
+    const selectedPorts = port ? [port] : [];
+    const next = destinations(row.nodeKey, selectedPorts, data);
+    const status = port ? 'SUCCEEDED' : 'FAILED';
+    const error = port
+      ? {}
+      : {
+          errorCode: timeoutCode,
+          safeSummary: timeoutCode === 'APPROVAL_TIMEOUT' ? 'Approval task timed out' : 'Workflow signal wait expired',
+          ...data
+        };
+    const ended = { status, updatedAt: at, completedAt: at, versionNo: Number(row.versionNo) + 1, error };
+    Object.assign(row, ended, { outputRefs: port ? data : {}, selectedPorts });
+    if (row.nodeType === 'FORM')
+      Object.assign(row, { draftPayload: {}, draftClientRevision: undefined, startedAt: at });
+    else
+      Object.assign(
+        record(attempts, (item) => item.nodeRunId === row.nodeRunId),
+        ended,
+        {
+          status: timeoutCode === 'APPROVAL_TIMEOUT' ? 'TIMED_OUT' : port ? 'SUCCEEDED' : 'TERMINAL_FAILED',
+          result: data
+        }
+      );
+    event(
+      'NODE_' + status,
+      { nodeKey: row.nodeKey, nodeRunId: row.nodeRunId, selectedPorts, ...(port ? {} : { error }) },
+      at
     );
-    event('NODE_SUCCEEDED', { nodeKey: row.nodeKey, selectedPorts: [port] }, at);
-    step(next, at);
+    if (port) step(next, at);
     return run;
+  }
+  function complete(row: Fields, data: Fields, port: string, at = now()) {
+    const task = approvalTasks.find((item) => item.nodeRunId === row.nodeRunId);
+    if (!task) return settle(row, data, port, at);
+    const result = recordDecision(task, approvalDecisions, data, port, at);
+    event(
+      result ? 'APPROVAL_DECIDED' : 'APPROVAL_DECISION_RECORDED',
+      {
+        nodeKey: row.nodeKey,
+        nodeRunId: row.nodeRunId,
+        approvalTaskId: task.taskId,
+        requiredApprovals: task.requiredApprovals
+      },
+      at
+    );
+    return result ? settle(row, result, result.decision, at) : run;
+  }
+  // The mock has no worker. Advance expired waits on the next read or user action.
+  function refresh() {
+    if (run.status !== 'ACTIVE') return;
+    const at = now();
+    for (const row of [...nodeRuns]) {
+      if (typeof row.deadlineAt !== 'string' || row.completedAt || Date.parse(row.deadlineAt) > Date.parse(at))
+        continue;
+      const { nodeRunId } = row;
+      const { config } = record(template.nodes, (node) => node.nodeKey === row.nodeKey);
+      if (row.status === 'WAITING_TIMER') {
+        event('WAIT_RESUMED', { nodeRunId }, at);
+        settle(row, row.inputRefs as Fields, 'success', at);
+      } else if (row.status === 'WAITING_SIGNAL') {
+        const subscription = record(signalSubscriptions, (item) => item.nodeRunId === nodeRunId);
+        Object.assign(subscription, {
+          status: 'TIMED_OUT',
+          consumedAt: at,
+          updatedAt: at,
+          versionNo: subscription.versionNo + 1
+        });
+        event('WAIT_TIMED_OUT', { nodeRunId }, at);
+        const { timeoutPort } = recordValue(config.wait);
+        const port = typeof timeoutPort === 'string' ? timeoutPort : undefined;
+        settle(row, port ? { outcome: 'TIMED_OUT' } : {}, port, at, 'WAIT_TIMEOUT');
+      } else if (row.status === 'WAITING_APPROVAL') {
+        const task = record(approvalTasks, (item) => item.nodeRunId === nodeRunId);
+        Object.assign(task, {
+          status: 'TIMED_OUT',
+          allowedActions: [],
+          updatedAt: at,
+          completedAt: at,
+          versionNo: task.versionNo + 1
+        });
+        event('APPROVAL_TIMED_OUT', { nodeRunId, approvalTaskId: task.taskId }, at);
+        const port = typeof config.timeoutPort === 'string' ? config.timeoutPort : undefined;
+        settle(row, { approvalTaskStatus: 'TIMED_OUT', approvalTaskId: task.taskId }, port, at, 'APPROVAL_TIMEOUT');
+      }
+    }
   }
   event('RUN_STARTED', { input }, createdAt);
   const start = record(template.nodes, (node) => node.nodeType === 'START');
   step([{ nodeKey: start.nodeKey, inputRefs: input }], createdAt);
   function handle({ path, params, body }: DemoRequest) {
+    refresh();
     const [, , , , section, resource, id] = path.split('/');
     if (!section) return run;
     if (section === 'template') return template;
@@ -255,11 +328,12 @@ function execution(tenantId: string, runId: string, template: Template, input: F
       return {
         ...facts,
         summary: {
+          ...waitSummary(run.status, nodeRuns),
           nodeRunStatusCounts: counts(nodeRuns),
           attemptStatusCounts: counts(attempts),
           tokenStatusCounts: {},
-          signalSubscriptionStatusCounts: {},
-          hasReadyNode: false,
+          signalSubscriptionStatusCounts: counts(signalSubscriptions),
+          hasReadyNode: nodeRuns.some((row) => row.status === 'READY'),
           hasRunningNode: false,
           hasWaitingNode: nodeRuns.some((row) => String(row.status).startsWith('WAITING')),
           hasRetryScheduledNode: false
@@ -276,31 +350,50 @@ function execution(tenantId: string, runId: string, template: Template, input: F
     if (!resource) return nodeRuns;
     const row = record(nodeRuns, (item) => item.nodeRunId === resource);
     const node = record(template.nodes, (item) => item.nodeKey === row.nodeKey);
-    const writable = run.status === 'ACTIVE' && row.status === 'WAITING_SIGNAL';
     if (id === 'approval') {
       if (row.status !== 'WAITING_APPROVAL') throw new MockFailure('审批已处理');
       return complete(row, body.outputRefs as Fields, (body.selectedPorts as string[])[0]);
     }
+    if (node.nodeType !== 'FORM') throw new MockFailure('该节点不是表单', 404);
+    const writable = run.status === 'ACTIVE' && row.status === 'READY';
+    const { actions } = node.actionSchema;
+    const configured = Array.isArray(actions)
+      ? actions.map((action) => String(action).trim().toUpperCase().replace(/-/g, '_'))
+      : [];
+    const allowedActions = [
+      'VIEW',
+      ...['SAVE_DRAFT', 'SUBMIT'].filter((action) => writable && configured.includes(action))
+    ];
+    const allowedPorts = [
+      ...new Set(edges.filter((edge) => edge.sourceNodeKey === row.nodeKey).map((edge) => edge.sourcePort))
+    ];
     if (id === 'draft' || id === 'submit') {
       if (!writable || body.expectedVersionNo !== row.versionNo) throw new MockFailure('表单已更新', 409);
+      if (!allowedActions.includes(id === 'draft' ? 'SAVE_DRAFT' : 'SUBMIT'))
+        throw new MockFailure('此表单不允许该操作', 403);
+      if (id === 'submit') {
+        const port = (body.selectedPorts as string[])[0];
+        if (!allowedPorts.includes(port)) throw new MockFailure('请选择有效的提交后流向');
+        return complete(row, body.data as Fields, port);
+      }
       row.draftPayload = body.data;
-      if (id === 'submit') return complete(row, body.data as Fields, (body.selectedPorts as string[])[0] ?? 'success');
       row.versionNo = Number(row.versionNo) + 1;
       row.draftClientRevision = body.clientRevision;
-      event('FORM_DRAFT_SAVED', { nodeKey: row.nodeKey });
+      row.updatedAt = now();
+      event('FORM_DRAFT_SAVED', { nodeKey: row.nodeKey, nodeRunId: row.nodeRunId });
     } else if (id !== 'form') return;
     return {
       ...row,
       viewCode: node.viewCode,
       nodeName: node.nodeName,
       formConfig: node.config.form ?? {},
-      actionSchema: node.actionSchema,
+      actionSchema: { ...node.actionSchema, allowedActions, allowedPorts },
       draftPayload: row.draftPayload ?? {},
-      allowedActions: writable ? ['VIEW', 'SAVE_DRAFT', 'SUBMIT'] : ['VIEW'],
-      allowedPorts: ['success']
+      allowedActions,
+      allowedPorts
     };
   }
-  return { run, templateId: template.id, handle, complete, nodeRuns };
+  return { run, templateId: template.id, handle, complete, nodeRuns, refresh };
 }
 export function createWorkflowRuns(tenantId: string, templates: Template[]) {
   const tenant = demoTenants.find((row) => row.tenantId === tenantId);
@@ -361,18 +454,26 @@ export function createWorkflowRuns(tenantId: string, templates: Template[]) {
   function handle(request: DemoRequest) {
     const { path, params } = request;
     const id = path.split('/')[3];
-    if (!id)
+    if (!id) {
+      runs.forEach((row) => row.refresh());
       return pageOf(
         runs
           .map((row) => row.run)
           .filter((row) => matchesFields(params, row, ['flowCode', 'status']) && withinRange(params, row.createdAt)),
         params
       );
+    }
     if (id === 'manual') return manual(request);
     return record(runs, (row) => row.run.runId === id).handle(request);
   }
   return {
     handle,
-    hasActive: (templateId: string) => runs.some((row) => row.templateId === templateId && row.run.status === 'ACTIVE')
+    hasActive(templateId: string) {
+      return runs.some((row) => {
+        if (row.templateId !== templateId) return false;
+        row.refresh();
+        return row.run.status === 'ACTIVE';
+      });
+    }
   };
 }

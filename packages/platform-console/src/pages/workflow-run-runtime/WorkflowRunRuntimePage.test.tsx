@@ -132,14 +132,22 @@ describe('WorkflowRunRuntimePage', () => {
   it('retains unsaved graph form input and dirty guard across tabs', async () => {
     const flowMode = 'GRAPH';
     const user = userEvent.setup();
-    const data = runtimeResponse();
-    data.run.flowMode = flowMode;
-    data.nodeRuns = [{ ...data.nodeRuns[0], nodeKey: 'collect', nodeType: 'FORM', status: 'WAITING_SIGNAL' }];
-    data.approvalTasks = [];
+    const fixture = runtimeResponse();
+    const data = {
+      ...fixture,
+      run: { ...fixture.run, flowMode },
+      nodeRuns: [{ ...fixture.nodeRuns[0], nodeKey: 'collect', nodeType: 'FORM', status: 'READY' }],
+      summary: {
+        ...fixture.summary, nodeRunStatusCounts: { READY: 1 }, attemptStatusCounts: {},
+        hasReadyNode: true, hasWaitingNode: false, waitReason: 'WAITING_FORM'
+      },
+      approvalTasks: []
+    };
     workflowRunApiMock.getWorkflowRunSummary.mockResolvedValue(data);
     workflowRunApiMock.getWorkflowRunTemplate.mockResolvedValue({ ...templateDetail(), flowMode, nodes: [{ ...templateDetail().nodes[0], nodeKey: 'collect', nodeName: '填写材料' }] });
-    workflowRunApiMock.getWorkflowRunForm.mockResolvedValue({ runId: '9201', nodeRunId: '9304', nodeKey: 'collect', nodeName: '填写材料', nodeType: 'FORM', status: 'WAITING_SIGNAL', viewCode: 'collect', actionSchema: {}, inputRefs: {}, versionNo: 1, allowedPorts: ['success'], allowedActions: ['VIEW', 'SUBMIT'], draftPayload: { name: '' }, formConfig: { fields: [{ key: 'name', label: '公司名称', type: 'TEXT', required: true }] } });
+    workflowRunApiMock.getWorkflowRunForm.mockResolvedValue({ runId: '9201', nodeRunId: '9304', nodeKey: 'collect', nodeName: '填写材料', nodeType: 'FORM', status: 'READY', viewCode: 'collect', actionSchema: {}, inputRefs: {}, versionNo: 1, allowedPorts: ['success'], allowedActions: ['VIEW', 'SUBMIT'], draftPayload: { name: '' }, formConfig: { fields: [{ key: 'name', label: '公司名称', type: 'TEXT', required: true }] } });
     renderRuntimePage();
+    expect(await screen.findByText('等待填写表单')).toBeVisible();
     await user.type(await screen.findByLabelText('公司名称'), '未提交的公司');
     await user.click(screen.getByRole('tab', { name: '流程进度' }));
     await user.click(screen.getByRole('tab', { name: '执行记录' }));

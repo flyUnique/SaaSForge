@@ -21,7 +21,7 @@ import type {
 import { useAuth } from '../../features/auth/AuthProvider';
 import { hasAllDataScopes } from '../../features/permissions/dataScopeUtils';
 import { usePermission } from '../../features/permissions/usePermission';
-import { nodeStatusLabel } from '../../features/workflow-runtime/workflowRuntimePresentation';
+import { nodeRunStatusTone, nodeStatusLabel } from '../../features/workflow-runtime/workflowRuntimePresentation';
 import { WorkflowStartButton } from '../../features/workflow-start/WorkflowStartButton';
 import { WorkflowRunListActions } from '../../features/workflow-lists/WorkflowRunListActions';
 import { readWorkflowListOption, readWorkflowListPage, useWorkflowListLocation } from '../../features/workflow-lists/workflowListQuery';
@@ -516,20 +516,4 @@ function readDateFilter(value: string | null) {
 function normalize(value?: string) {
   const normalizedValue = value?.trim();
   return normalizedValue || undefined;
-}
-
-function nodeRunStatusTone(status: WorkflowNodeRun['status']) {
-  if (status === 'SUCCEEDED') {
-    return 'success' as const;
-  }
-  if (status === 'READY' || status === 'RUNNING') {
-    return 'processing' as const;
-  }
-  if (status === 'WAITING_SIGNAL' || status === 'WAITING_APPROVAL' || status === 'RETRY_SCHEDULED') {
-    return 'warning' as const;
-  }
-  if (status === 'FAILED' || status === 'RECONCILIATION_REQUIRED') {
-    return 'error' as const;
-  }
-  return 'default' as const;
 }

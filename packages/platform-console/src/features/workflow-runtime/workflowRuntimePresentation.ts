@@ -40,6 +40,7 @@ export function nodeStatusLabel(status: WorkflowNodeRun['status']) {
 
 export function waitReasonLabel(reason?: string) {
   const labels: Record<string, string> = {
+    WAITING_FORM: '等待填写表单', WAITING_BRANCH: '等待分支汇聚',
     WAITING_TIMER: '等待设定时间到达', WAITING_APPROVAL: '等待审批人处理', WAITING_SIGNAL: '等待外部回执或表单提交', RETRY_SCHEDULED: '已安排自动重试',
     READY: '等待系统继续处理', RUNNING: '系统正在处理', RECONCILIATION_REQUIRED: '需要人工核对执行结果',
     BLOCKED: '等待前置步骤', FAILED: '处理失败，请查看异常环节'

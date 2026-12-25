@@ -111,7 +111,8 @@
       "tests": [
         "workflows.spec.ts",
         "workflowVersions.spec.ts",
-        "workflowSamples.spec.ts"
+        "workflowSamples.spec.ts",
+        "workflowRuntime.spec.ts"
       ]
     },
     {
@@ -123,7 +124,8 @@
       "tests": [
         "workflows.spec.ts",
         "workflowVersions.spec.ts",
-        "workflowSamples.spec.ts"
+        "workflowSamples.spec.ts",
+        "workflowRuntime.spec.ts"
       ]
     },
     {
@@ -134,7 +136,8 @@
       "rendering": "production-component",
       "tests": [
         "workflows.spec.ts",
-        "workflowSamples.spec.ts"
+        "workflowSamples.spec.ts",
+        "workflowRuntime.spec.ts"
       ]
     },
     {
@@ -145,7 +148,8 @@
       "rendering": "production-component",
       "tests": [
         "workflows.spec.ts",
-        "workflowSamples.spec.ts"
+        "workflowSamples.spec.ts",
+        "workflowRuntime.spec.ts"
       ]
     },
     {

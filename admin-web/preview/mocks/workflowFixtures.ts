@@ -63,20 +63,29 @@ export function demoWorkflow(
         deadline: { mode: 'RELATIVE', seconds: 86400 }
       })
     );
-  nodes.push(node('end', '结束', 'END', 40));
+  nodes.push(node('end', review ? '审批通过' : '结束', 'END', 40));
+  if (review) nodes.push(node('rejected', '审批拒绝', 'END', 50));
   const graphDefinition = {
     edges: review
       ? [
           edge('start', 'collect'),
           edge('collect', 'review'),
           edge('review', 'end', 'approved'),
-          edge('review', 'end', 'rejected')
+          edge('review', 'rejected', 'rejected')
         ]
       : [edge('start', 'end')],
     limits: {},
     designerPayload: {
       nodes: Object.fromEntries(
-        nodes.map((item, i) => [item.nodeKey, { x: 96 + 310 * i, y: 160, width: 232, height: 116 }])
+        nodes.map((item, i) => [
+          item.nodeKey,
+          {
+            x: 96 + 310 * Math.min(i, 3),
+            y: i === 4 ? 350 : 160,
+            width: 232,
+            height: 116
+          }
+        ])
       )
     }
   };

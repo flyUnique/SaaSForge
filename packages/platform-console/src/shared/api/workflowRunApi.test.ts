@@ -90,6 +90,14 @@ describe('workflowRunApi', () => {
     expect(summary.nodeRunsTruncated).toBe(true);
   });
 
+  it('keeps a timed-out approval visible without offering a new decision', async () => {
+    const data = runtimeResponse();
+    const task = { ...data.approvalTasks[0], status: 'TIMED_OUT', allowedActions: [] };
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({ ...data, approvalTasks: [task] })));
+    const summary = await getWorkflowRunSummary('9201');
+    expect(summary.approvalTasks[0]).toMatchObject({ status: 'TIMED_OUT', allowedActions: [] });
+  });
+
   it('uses event sequence cursors without converting them to offsets', async () => {
     const fetchMock = vi.fn().mockResolvedValue(response({ events: runtimeResponse().events, nextSequence: '100', hasMore: true }));
     vi.stubGlobal('fetch', fetchMock);

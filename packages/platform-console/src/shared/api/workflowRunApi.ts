@@ -93,7 +93,7 @@ const attemptStatuses: WorkflowNodeAttemptStatus[] = [
   'CANCELLED',
   'UNKNOWN'
 ];
-const approvalTaskStatuses: WorkflowApprovalTaskStatus[] = ['ACTIVE', 'COMPLETED', 'CANCELLED'];
+const approvalTaskStatuses: WorkflowApprovalTaskStatus[] = ['ACTIVE', 'COMPLETED', 'TIMED_OUT', 'CANCELLED'];
 const approvalPolicyModes: WorkflowApprovalPolicyMode[] = ['FIRST_DECISION', 'ALL_APPROVE', 'APPROVE_QUORUM'];
 
 export type ListWorkflowRunsQuery = PageQuery & {

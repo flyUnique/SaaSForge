@@ -102,3 +102,17 @@ test('发布版本仍有活动实例时，归档失败保留原发布状态，�
   await expect(row('team-request')).toBeVisible();
   await expect(row('request-review')).toHaveCount(0);
 });
+
+test('复制已发布的申请审批后，通过与拒绝分别有终点，草稿能够通过校验', async ({ consolePage: page }) => {
+  const { main, more, option, dialog } = await templates(page);
+  await more('申请审批');
+  await option('复制草稿').click();
+  await dialog.getByText('确定复制').click();
+  await expect(page).toHaveURL(/request-review\/versions\/2\/designer\?metadataScope=APP/);
+  const canvas = page.frameLocator('iframe[title="Coze Studio 工作流画布"]');
+  await canvas.getByText('知道了', { exact: true }).click();
+  await expect(canvas.getByText('审批通过', { exact: true })).toBeVisible();
+  await expect(canvas.getByText('审批拒绝', { exact: true })).toBeVisible();
+  await main.getByText('检查问题', { exact: true }).click();
+  await expect(page.getByText('后端校验通过')).toBeVisible();
+});
