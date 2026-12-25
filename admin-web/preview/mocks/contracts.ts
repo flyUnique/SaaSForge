@@ -290,7 +290,9 @@ export function createContracts(tenantId: string, files: ReturnType<typeof creat
     if (op === 'disable' || op === 'enable')
       return Object.assign(template, { status: op === 'disable' ? 'DISABLED' : 'ACTIVE', versionNo, updatedAt: now() });
   }
-  return { handle, close: invitations.close };
+  const referencesMapping = (templateId: string, mappingId: string) =>
+    versions.some((version) => version.documentTemplateId === templateId && version.documentMappingId === mappingId);
+  return { handle, close: invitations.close, referencesMapping };
 }
 
 function createInstances(

@@ -1,0 +1,386 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { PDFDocument } from 'pdf-lib';
+import { demoDocumentSource } from '../mocks/documentSource';
+import { choose, openMenu, test } from './console';
+
+async function library(page: Page) {
+  await openMenu(page, '/platform/document-templates');
+  const main = page.locator('main');
+  const rows = main.locator('tr[data-row-key]:visible');
+  const original = rows.filter({ hasText: 'SERVICE_DOC' });
+  const editor = page.getByRole('dialog', { name: /新增文档模板|编辑文档模板/ });
+  const upload = editor.locator('input[type=file]');
+  const confirm = page.locator('.ant-popconfirm:visible');
+  const revisions = page.getByRole('dialog', { name: /文档模板版本/ });
+  async function save(scope: Locator = editor) {
+    await scope.getByRole('button', { name: '确定', exact: true }).click();
+  }
+  async function create(code = 'NDA', name = '保密协议') {
+    await main.getByText('新增模板', { exact: true }).click();
+    await editor.getByLabel('模板编码').fill(code);
+    await editor.getByLabel('模板名称').fill(name);
+    await expect(editor.getByLabel('模板版本')).toHaveValue('v1');
+  }
+  async function publish(row: Locator) {
+    await row.getByText('版本与发布').click();
+    await revisions.getByRole('button', { name: '发布', exact: true }).click();
+    const publication = page.getByRole('dialog', { name: '确认发布' });
+    await publication.locator('#metadata-publication-reason').fill('复核文档和映射');
+    await publication.getByRole('button', { name: '确认发布' }).click();
+    await expect(publication).toBeHidden();
+    await expect(revisions.getByRole('button', { name: '发布', exact: true })).toBeDisabled();
+    await revisions.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(row).not.toContainText('有待发布修改');
+  }
+  async function rejectPublication(reasonText: string) {
+    await original.getByText('版本与发布').click();
+    await revisions.getByRole('button', { name: '发布', exact: true }).click();
+    const publication = page.getByRole('dialog', { name: '确认发布' });
+    const reason = publication.getByLabel('操作原因');
+    await reason.fill('核对文档');
+    await publication.getByRole('button', { name: '确认发布' }).click();
+    await expect(publication).toContainText(reasonText);
+    await expect(reason).toHaveValue('核对文档');
+    await publication.getByText('取消', { exact: true }).click();
+    const discard = page.getByRole('dialog').filter({ hasText: '放弃未提交的操作原因' });
+    await discard.getByText('继续编辑', { exact: true }).click();
+    await expect(reason).toHaveValue('核对文档');
+    await publication.getByText('取消', { exact: true }).click();
+    await discard.getByText('放弃', { exact: true }).click();
+    await expect(publication).toBeHidden();
+    await revisions.getByRole('button', { name: '关闭', exact: true }).click();
+    await expect(original).toContainText('有待发布修改');
+  }
+  async function replace(row: Locator, file: { name: string; mimeType: string; buffer: Buffer }) {
+    const selection = page.waitForEvent('filechooser');
+    await row.getByText('替换文件', { exact: true }).click();
+    await (await selection).setFiles(file);
+  }
+  await expect(original).toBeVisible();
+  return {
+    main,
+    rows,
+    original,
+    editor,
+    upload,
+    confirm,
+    revisions,
+    create,
+    save,
+    publish,
+    rejectPublication,
+    replace
+  };
+}
+
+async function docxFile() {
+  const file = demoDocumentSource();
+  return { name: '保密协议.docx', mimeType: file.type, buffer: Buffer.from(await file.arrayBuffer()) };
+}
+
+async function pdfFile() {
+  const document = await PDFDocument.create();
+  const page = document.addPage([490, 620]);
+  page.drawText('Agreement', { x: 40, y: 575, size: 18 });
+  document.getForm().createTextField('customerName').addToPage(page, { x: 40, y: 500, width: 300, height: 32 });
+  return { name: '签约单位.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await document.save()) };
+}
+
+test('新增文档模板校验编码、文件类型和重复版本，修正后带有默认字段映射并按编码排序', async ({ consolePage: page }) => {
+  const { rows, editor, upload, create, save } = await library(page);
+  await create('NDA!');
+  await save();
+  await expect(editor).toContainText('请选择文档模板文件');
+  await upload.setInputFiles(await docxFile());
+  await save();
+  await expect(editor).toContainText('编码只能包含');
+  await editor.getByLabel('模板编码').fill('SERVICE_DOC');
+  await save();
+  await expect(editor).toContainText('模板编码和版本已存在');
+  await editor.getByLabel('模板编码').fill('NDA');
+  await choose(page, editor.getByRole('combobox', { name: /模板类型/ }), 'PDF 表单模板');
+  await save();
+  await expect(editor).toContainText('文件与模板类型不匹配');
+  await expect(editor.getByLabel('模板名称')).toHaveValue('保密协议');
+  await choose(page, editor.getByRole('combobox', { name: /模板类型/ }), 'DOCX 文本模板');
+  await save();
+  await expect(editor).toBeHidden();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('NDA / v1');
+  await expect(rows.first()).toContainText('保密协议.docx');
+  await expect(rows.first()).toContainText('默认字段映射');
+  await expect(rows.first()).toContainText('共 1 个映射');
+  await expect(rows.first()).toContainText('发布后启用');
+});
+
+test('替换文档拒绝空文件，换为 PDF 后保留字段映射，取消停用并发布退役修订后仍保留内容历史', async ({
+  consolePage: page
+}) => {
+  const { original, replace, confirm, publish, editor, revisions } = await library(page);
+  const pdf = await pdfFile();
+  await replace(original, { ...pdf, buffer: Buffer.alloc(0) });
+  await expect(original).toContainText('文档模板文件不能为空');
+  await expect(original).toContainText('服务协议.docx');
+  await replace(original, pdf);
+  await expect(original).toContainText('签约单位.pdf');
+  await expect(original).toContainText('PDF 表单');
+  await expect(original).toContainText('默认映射');
+  await expect(original).toContainText('有待发布修改');
+  await publish(original);
+  await original.getByText('停用', { exact: true }).click();
+  await confirm.getByText('取消', { exact: true }).click();
+  await expect(original.getByRole('button', { name: /停用/ })).toBeFocused();
+  await expect(original).not.toContainText('有待发布修改');
+  await original.getByText('停用', { exact: true }).click();
+  await confirm.getByText('确定', { exact: true }).click();
+  await expect(original).toContainText('发布后停用');
+  await publish(original);
+  await expect(original.getByRole('button', { name: /删除/ })).toHaveCount(0);
+  await original.getByText('编辑', { exact: true }).click();
+  await expect(editor.getByLabel('模板编码')).toBeDisabled();
+  await expect(editor.getByLabel('模板版本')).toBeDisabled();
+  await editor.getByText('取消', { exact: true }).click();
+  await original.getByText('版本与发布').click();
+  await expect(revisions).toContainText('版本 3');
+  await expect(revisions.getByText('当前生效', { exact: true })).toHaveCount(0);
+  await expect(revisions.getByRole('button', { name: '发布', exact: true })).toBeDisabled();
+  await revisions.getByRole('button', { name: '关闭', exact: true }).click();
+  await openMenu(page, '/platform/contracts');
+  await page.getByRole('button', { name: '管理版本 服务协议' }).click();
+  await page.getByRole('button', { name: '编辑版本 2', exact: true }).click();
+  const workspace = page.getByRole('dialog', { name: /版本工作区/ });
+  await workspace.getByRole('combobox', { name: '文档发布版本' }).press('ArrowDown');
+  const choices = page.locator('.ant-select-dropdown:visible');
+  await expect(choices).toContainText('已固定历史修订 7101');
+  await expect(choices).not.toContainText('服务协议文档 / v1');
+});
+
+test('删除新映射可取消，确认后可直接编辑模板，受引用的映射禁止删除并保留表单', async ({ consolePage: page }) => {
+  const { original, editor, save, confirm } = await library(page);
+  const mapping = page.getByRole('dialog', { name: /管理字段映射/ });
+  const form = page.getByRole('dialog', { name: /新增字段映射|编辑字段映射/ });
+  await original.getByText('管理映射').click();
+  await mapping.getByRole('button', { name: '新增映射' }).click();
+  await form.getByLabel('映射编码').fill('DEFAULT');
+  await form.getByLabel('映射名称').fill('补充字段');
+  await save(form);
+  await expect(form).toContainText('字段映射编码重复');
+  await form.getByLabel('映射编码').fill('EXTRA');
+  await save(form);
+  await expect(form).toBeHidden();
+  await expect(original).toContainText('共 2 个映射');
+  await expect(original.getByRole('button', { name: /管理映射/ })).toBeFocused();
+  await original.getByText('管理映射').click();
+  await mapping.getByRole('button', { name: '编辑映射 补充字段' }).click();
+  const remove = form.getByRole('button', { name: '删除映射' });
+  await remove.click();
+  await confirm.getByText('取消', { exact: true }).click();
+  await expect(remove).toBeFocused();
+  await expect(form.getByLabel('映射编码')).toHaveValue('EXTRA');
+  await remove.click();
+  await confirm.getByText('确定', { exact: true }).click();
+  await expect(form).toBeHidden();
+  await expect(original).toContainText('共 1 个映射');
+  await expect(original.getByRole('button', { name: /管理映射/ })).toBeFocused();
+  await original.getByText('编辑', { exact: true }).click();
+  await editor.getByLabel('模板名称').fill('映射删减后保存');
+  await save();
+  await expect(editor).toBeHidden();
+  await expect(original).toContainText('映射删减后保存');
+  await original.getByText('管理映射').click();
+  await mapping.getByRole('button', { name: '编辑映射 默认映射' }).click();
+  await remove.click();
+  await confirm.getByText('确定', { exact: true }).click();
+  await expect(form).toContainText('该字段映射已被业务引用，不能删除');
+  await expect(form.getByLabel('映射编码')).toHaveValue('DEFAULT');
+  await form.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(form).toBeHidden();
+  await expect(original).toContainText('默认映射');
+  await expect(original.getByRole('button', { name: /管理映射/ })).toBeFocused();
+});
+
+test('文档模板修改类型需替换源文件，不改内容保存不产生空白修订', async ({ consolePage: page }) => {
+  const { original, editor, save } = await library(page);
+  await original.getByText('编辑', { exact: true }).click();
+  const type = editor.getByRole('combobox', { name: /模板类型/ });
+  await choose(page, type, 'PDF 表单模板');
+  await save();
+  await expect(editor).toContainText('请通过替换文件更改模板类型');
+  await choose(page, type, 'DOCX 文本模板');
+  await save();
+  await expect(editor).toBeHidden();
+  await expect(original).not.toContainText('有待发布修改');
+  await expect(original).toContainText('服务协议.docx');
+});
+
+async function firstContractVariables(page: Page, main: Locator) {
+  await openMenu(page, '/platform/contracts');
+  await main.getByText('新增模板', { exact: true }).click();
+  const modal = page.getByRole('dialog', { name: '新增合同模板' });
+  await modal.getByLabel('模板编码').fill('CONFIDENTIAL');
+  await modal.getByLabel('模板名称').fill('保密合同');
+  await modal.getByLabel('业务场景').fill('LEGAL');
+  await modal.getByRole('button', { name: '确定', exact: true }).click();
+  await main.getByRole('button', { name: '管理版本 保密合同' }).click();
+  await page.getByText('新建草稿版本', { exact: true }).click();
+  const workspace = page.getByRole('dialog', { name: /版本工作区/ });
+  await workspace.getByText('变量与样例', { exact: true }).click();
+  return workspace;
+}
+
+test('新合同从已发布的 DOCX 读取跨文字片段的变量，重复变量去重，替换草稿不影响新合同', async ({
+  consolePage: page
+}) => {
+  const { original, replace, publish, main } = await library(page);
+  const file = await docxFile();
+  const archive = unzipSync(file.buffer);
+  const entry = 'word/document.xml';
+  archive[entry] = strToU8(
+    strFromU8(archive[entry]).replace(
+      '</w:body>',
+      '<w:p><w:r><w:t>${service</w:t></w:r><w:r><w:t>Date} ${serviceDate} ${非法} ${bad.path}</w:t></w:r></w:p>' +
+        '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>${clauseTitle}</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body>'
+    )
+  );
+  await replace(original, { ...file, name: '签署时间.docx', buffer: Buffer.from(zipSync(archive)) });
+  await expect(original).toContainText('签署时间.docx');
+  await publish(original);
+  await replace(original, file);
+  await expect(original).toContainText('保密协议.docx');
+  const workspace = await firstContractVariables(page, main);
+  await expect(workspace.getByLabel('变量 1 标识')).toHaveValue('customerName');
+  await expect(workspace.getByLabel('变量 2 标识')).toHaveValue('serviceDate');
+  await expect(workspace.getByLabel('变量 3 标识')).toHaveValue('clauseTitle');
+  await expect(workspace.getByLabel('变量 4 标识')).toHaveCount(0);
+});
+
+test('新合同读取已发布的 PDF 可写字段，跳过只读字段，按字段名补齐默认映射', async ({ consolePage: page }) => {
+  const { original, replace, publish, main } = await library(page);
+  const pdf = await pdfFile();
+  const document = await PDFDocument.load(pdf.buffer);
+  const form = document.getForm();
+  const sheet = document.getPage(0);
+  for (const [index, name] of ['validUntil', 'serialNo', 'address'].entries()) {
+    const field = form.createTextField(name);
+    field.addToPage(sheet, { x: 40, y: 400 - index * 70, width: 300, height: 32 });
+    if (name === 'serialNo') field.enableReadOnly();
+  }
+  await replace(original, { ...pdf, buffer: Buffer.from(await document.save()) });
+  await expect(original).toContainText('签约单位.pdf');
+  await publish(original);
+  const workspace = await firstContractVariables(page, main);
+  await expect(workspace.getByLabel('变量 1 标识')).toHaveValue('customerName');
+  await expect(workspace.getByLabel('变量 2 标识')).toHaveValue('address');
+  await expect(workspace.getByLabel('变量 3 标识')).toHaveValue('validUntil');
+  await expect(workspace.getByLabel('变量 4 标识')).toHaveCount(0);
+});
+
+for (const format of ['损坏的 DOCX', '无表单的 PDF']) {
+  test(format + ' 不能发布，保留失败原因和草稿，替换文件后可以重新发布', async ({ consolePage: page }) => {
+    const { original, replace, publish, rejectPublication } = await library(page);
+    const blank = await PDFDocument.create();
+    blank.addPage([300, 500]);
+    const file =
+      format === '损坏的 DOCX'
+        ? { ...(await docxFile()), buffer: Buffer.from('Invalid document') }
+        : { ...(await pdfFile()), buffer: Buffer.from(await blank.save()) };
+    await replace(original, file);
+    await expect(original).toContainText('有待发布修改');
+    await rejectPublication(format === '损坏的 DOCX' ? '文档内容无法读取' : 'PDF 缺少表单');
+    await replace(original, { ...(await docxFile()), name: '修订文件.docx' });
+    await expect(original).toContainText('修订文件.docx');
+    await publish(original);
+  });
+}
+
+test('文件类型修改失败后可继续编辑或放弃，错误和输入留在当前表单，返回原行', async ({ consolePage: page }) => {
+  const { main, original, editor, save } = await library(page);
+  const edit = original.getByRole('button', { name: /编辑/ });
+  await edit.click();
+  const type = editor.getByRole('combobox', { name: /模板类型/ });
+  await choose(page, type, 'PDF 表单模板');
+  await save();
+  await expect(editor).toContainText('请通过替换文件更改模板类型');
+  await editor.getByRole('button', { name: '取消', exact: true }).click();
+  const discard = page.getByRole('dialog').filter({ hasText: '放弃未保存的修改' });
+  await discard.getByText('继续编辑', { exact: true }).click();
+  await expect(editor).toContainText('PDF 表单模板');
+  await expect(editor).toContainText('请通过替换文件更改模板类型');
+  await editor.getByRole('button', { name: '取消', exact: true }).click();
+  await discard.getByText('放弃修改', { exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(main).not.toContainText('请通过替换文件更改模板类型');
+  await expect(edit).toBeFocused();
+  await edit.click();
+  await expect(editor).toContainText('DOCX 文本模板');
+  await expect(editor).not.toContainText('请通过替换文件更改模板类型');
+  await editor.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(edit).toBeFocused();
+});
+
+test('新合同草稿引用的映射不能直接删除，取消删除草稿后仍保留，删除草稿后可移除映射', async ({ consolePage: page }) => {
+  const { main, original, publish, save, confirm } = await library(page);
+  const manager = page.getByRole('dialog', { name: /管理字段映射/ });
+  const form = page.getByRole('dialog', { name: /新增字段映射|编辑字段映射/ });
+  await original.getByText('管理映射').click();
+  await manager.getByRole('button', { name: '新增映射' }).click();
+  await form.getByLabel('映射编码').fill('A_CONTRACT');
+  await form.getByLabel('映射名称').fill('保密条款');
+  await save(form);
+  await expect(form).toBeHidden();
+  await expect(original).toContainText('共 2 个映射');
+  await publish(original);
+  const workspace = await firstContractVariables(page, main);
+  await page.getByRole('button', { name: '关闭版本工作区' }).click();
+  await expect(workspace).toBeHidden();
+
+  const removeMapping = async () => {
+    await openMenu(page, '/platform/document-templates');
+    await original.getByText('管理映射').click();
+    await manager.getByRole('button', { name: '编辑映射 保密条款' }).click();
+    await form.getByRole('button', { name: '删除映射' }).click();
+    await confirm.getByText('确定', { exact: true }).click();
+  };
+  await removeMapping();
+  await expect(form).toContainText('该字段映射已被业务引用，不能删除');
+  await form.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(form).toBeHidden();
+
+  await openMenu(page, '/platform/contracts');
+  await main.getByRole('button', { name: '管理版本 保密合同' }).click();
+  const list = page.getByRole('dialog', { name: '保密合同 · 版本管理' });
+  const removeDraft = list.getByRole('button', { name: /删除草稿版本/ });
+  await removeDraft.click();
+  const discard = page.getByRole('dialog').filter({ hasText: '确认删除草稿版本？' });
+  await discard.getByText('取消', { exact: true }).click();
+  await expect(removeDraft).toBeFocused();
+  await removeDraft.click();
+  await discard.getByText('删除草稿', { exact: true }).click();
+  await expect(removeDraft).toHaveCount(0);
+  await page.getByRole('button', { name: '关闭版本工作区' }).click();
+  await expect(list).toBeHidden();
+  await removeMapping();
+  await expect(form).toBeHidden();
+  await expect(original).toContainText('共 1 个映射');
+  await expect(original).toContainText('有待发布修改');
+});
+
+test('草稿状态不能直接发布，改为启用后同一份模板可以发布', async ({ consolePage: page }) => {
+  const { original, editor, save, rejectPublication, publish } = await library(page);
+  const change = async (status: string) => {
+    await original.getByText('编辑', { exact: true }).click();
+    await choose(page, editor.getByRole('combobox', { name: /发布后的状态/ }), status);
+    await save();
+    await expect(editor).toBeHidden();
+    await expect(original).toContainText('有待发布修改');
+  };
+  await change('草稿');
+  await expect(original.getByText('草稿', { exact: true })).toBeVisible();
+  await rejectPublication('请先将发布后的状态设为启用或停用');
+  await change('启用');
+  await expect(original).toContainText('发布后启用');
+  await publish(original);
+  await expect(original.getByText('启用', { exact: true })).toBeVisible();
+});

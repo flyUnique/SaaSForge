@@ -1,5 +1,7 @@
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
+import { captureOverlayOpener } from '../../shared/hooks/useOverlayFocusRestore';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useFeedback } from '../../shared/design/useFeedback';
@@ -13,7 +15,7 @@ import {
   StopOutlined,
   UploadOutlined
 } from '@ant-design/icons';
-import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Space, Tag, Typography, Upload } from 'antd';
+import { Alert, Button, Form, Input, Modal, Select, Space, Tag, Typography, Upload } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -67,6 +69,8 @@ type ObjectDraft = { value: Record<string, unknown>; error?: string };
 export function DocumentTemplateLibraryPanel() {
   const replacementLock = useSubmissionLock();
   const picker = useRef<HTMLInputElement>(null);
+  const mappingOpener = useRef<ReturnType<typeof captureOverlayOpener>>();
+  const mappingFooter = useRef<HTMLDivElement>(null);
   const target = useRef<DocumentTemplate>();
   const [replacementError, setReplacementError] = useState<{ id: string; message: string }>();
   const handleDeleteLock = useSubmissionLock();
@@ -172,7 +176,11 @@ export function DocumentTemplateLibraryPanel() {
                   type="link"
                   size="small"
                   aria-label={`管理映射 ${template.templateName}`}
-                  onClick={() => setMappingManagerTemplate(template)}
+                  key="manage-mapping"
+                  onClick={event => {
+                    mappingOpener.current = captureOverlayOpener(event.currentTarget);
+                    setMappingManagerTemplate(template);
+                  }}
                 >
                   管理映射
                 </Button>
@@ -204,16 +212,14 @@ export function DocumentTemplateLibraryPanel() {
               替换文件
             </Button>
             {template.status !== 'RETIRED' && (
-              <Popconfirm
+              <ActionPopconfirm
                 title="保存停用草稿？发布后停止使用该模板。"
                 okText="确定"
                 cancelText="取消"
-                onConfirm={() => {
-                  void handleRetire(template);
-                }}
+                onConfirm={() => handleRetire(template)}
               >
                 <Button disabled={fileBusy} icon={<StopOutlined />}>停用</Button>
-              </Popconfirm>
+              </ActionPopconfirm>
             )}
           </PermissionGate>
           {replacementError?.id === template.id && (
@@ -223,16 +229,14 @@ export function DocumentTemplateLibraryPanel() {
             label="版本与发布" onPublished={() => { void loadTemplates(); }} />
           {template.status === 'RETIRED' && !template.draftRevisionId && !template.publishedRevisionId && (
             <PermissionGate permissions={[TEMPLATE_DELETE_PERMISSION]}>
-              <Popconfirm
+              <ActionPopconfirm
                 title="仅无业务关联时可删除，确认删除？"
                 okText="确定"
                 cancelText="取消"
-                onConfirm={() => {
-                  void handleDelete(template);
-                }}
+                onConfirm={() => handleDelete(template)}
               >
                 <Button danger disabled={fileBusy} icon={<DeleteOutlined />}>删除</Button>
-              </Popconfirm>
+              </ActionPopconfirm>
             </PermissionGate>
           )}
         </Space>
@@ -447,7 +451,8 @@ export function DocumentTemplateLibraryPanel() {
         editingMapping.mapping.versionNo
       );
       message.success('字段映射已删除');
-      removeTemplateMapping(editingMapping.template.id, editingMapping.mapping.id);
+      // A mapping removal advances the template revision. The DELETE response has no new version.
+      await loadTemplates();
       setEditingMapping(null);
     } catch (reason) {
       setError(errorMessage(reason, '字段映射删除失败', 'mapping'));
@@ -458,12 +463,25 @@ export function DocumentTemplateLibraryPanel() {
     });
   }
 
-    const modalEditor1 = useEditorInteraction({ open: Boolean(creating || Boolean(editingTemplate)), busy: saving, onClose: () => {
-          setCreating(false);
-          setEditingTemplate(null);
-          setSelectedFile(null);
-        } });
-  const modalEditor2 = useEditorInteraction({ open: Boolean(editingMapping), busy: saving, onClose: () => { setEditingMapping(null); } });
+  const templateOpen = creating || Boolean(editingTemplate);
+  const templateEditor = useEditorInteraction({
+    open: templateOpen,
+    busy: saving,
+    onClose: () => {
+      setCreating(false);
+      setEditingTemplate(null);
+      setSelectedFile(null);
+      setError(null);
+    }
+  });
+  const mappingEditor = useEditorInteraction({
+    open: Boolean(editingMapping),
+    busy: saving,
+    onClose: () => {
+      setEditingMapping(null);
+      setError(null);
+    }
+  });
 
   return (
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
@@ -488,7 +506,7 @@ export function DocumentTemplateLibraryPanel() {
             </Button>
           </PermissionGate>
         </Space>} />
-      {error && <Alert type="error" message={error} showIcon />}
+      {error && !templateOpen && !editingMapping && <Alert type="error" message={error} showIcon />}
       <DataTableShell
         recordLayout={{ title: 'templateName', fields: ['templateType', 'currentFile'] }}
         ariaLabel="文档模板列表"
@@ -500,25 +518,25 @@ export function DocumentTemplateLibraryPanel() {
         scrollX={1100}
       />
 
-      <Modal maskClosable={!modalEditor1.pending} keyboard={!modalEditor1.pending} closable={!modalEditor1.pending} cancelButtonProps={{ ...({}), disabled: modalEditor1.pending }}
+      <Modal maskClosable={!templateEditor.pending} keyboard={!templateEditor.pending} closable={!templateEditor.pending} cancelButtonProps={{ disabled: templateEditor.pending }}
         title={creating ? '新增文档模板' : '编辑文档模板'}
-        open={creating || Boolean(editingTemplate)}
-        onCancel={() => void modalEditor1.close()}
-        onOk={() => void modalEditor1.submit(async () => { await handleTemplateSubmit(); }, templateForm)}
+        open={templateOpen}
+        onCancel={() => void templateEditor.close()}
+        onOk={() => void templateEditor.submit(async () => { await handleTemplateSubmit(); }, templateForm)}
         okText="确定"
         cancelText="取消"
-        confirmLoading={modalEditor1.pending}
+        confirmLoading={templateEditor.pending}
         forceRender
       >
-      {modalEditor1.error && <Alert type="error" showIcon message={modalEditor1.error} />}
-      {error && <Alert type="error" showIcon message={error} />}
-        <Form disabled={modalEditor1.pending} scrollToFirstError={{ focus: true }} onValuesChange={modalEditor1.markDirty} form={templateForm} layout="vertical">
+        {templateEditor.error && <Alert type="error" showIcon message={templateEditor.error} />}
+        {templateOpen && error && <Alert type="error" showIcon message={error} />}
+        <Form disabled={templateEditor.pending} scrollToFirstError={{ focus: true }} onValuesChange={templateEditor.markDirty} form={templateForm} layout="vertical">
           {editingTemplate?.publishedRevisionId && <Alert type="info" message="首次发布后模板编码和模板版本固定；需要另一标识时请新增模板。名称和内容仍可编辑后发布。" />}
           <Form.Item name="templateCode" label="模板编码" rules={[{ required: true }]}>
-            <Input disabled={modalEditor1.pending || Boolean(editingTemplate?.publishedRevisionId)} />
+            <Input disabled={templateEditor.pending || Boolean(editingTemplate?.publishedRevisionId)} />
           </Form.Item>
           <Form.Item name="templateVersion" label="模板版本" rules={[{ required: true }]}>
-            <Input disabled={modalEditor1.pending || Boolean(editingTemplate?.publishedRevisionId)} />
+            <Input disabled={templateEditor.pending || Boolean(editingTemplate?.publishedRevisionId)} />
           </Form.Item>
           <Form.Item name="templateName" label="模板名称" rules={[{ required: true }]}>
             <Input />
@@ -545,22 +563,22 @@ export function DocumentTemplateLibraryPanel() {
               <Upload
                 accept={TEMPLATE_FILE_TYPES}
                 maxCount={1}
-                disabled={modalEditor1.pending}
+                disabled={templateEditor.pending}
                 beforeUpload={(file) => {
-                  if (modalEditor1.isLocked()) return Upload.LIST_IGNORE;
+                  if (templateEditor.isLocked()) return Upload.LIST_IGNORE;
                   const fileError = validateDocumentTemplateFile(file);
                   if (fileError) {
                     setError(fileError);
                     return Upload.LIST_IGNORE;
                   }
                   setError(null);
-                  modalEditor1.markDirty();
+                  templateEditor.markDirty();
                   setSelectedFile(file);
                   return false;
                 }}
                 onRemove={() => {
-                  if (modalEditor1.isLocked()) return false;
-                  modalEditor1.markDirty();
+                  if (templateEditor.isLocked()) return false;
+                  templateEditor.markDirty();
                   setSelectedFile(null);
                 }}
               >
@@ -570,32 +588,41 @@ export function DocumentTemplateLibraryPanel() {
           )}
           {(creating || editingTemplate) && <Form.Item label="配置 JSON">
             <DocumentObjectEditor label="配置" value={editingTemplate?.configPayload} draft={configurationDraft.current}
-              disabled={modalEditor1.pending} onEdit={modalEditor1.markDirty} />
+              disabled={templateEditor.pending} onEdit={templateEditor.markDirty} />
           </Form.Item>}
         </Form>
       </Modal>
 
-      <Modal maskClosable={!modalEditor2.pending} keyboard={!modalEditor2.pending} closable={!modalEditor2.pending} cancelButtonProps={{ ...({}), disabled: modalEditor2.pending }}
+      <Modal maskClosable={!mappingEditor.pending} keyboard={!mappingEditor.pending} closable={!mappingEditor.pending} cancelButtonProps={{ disabled: mappingEditor.pending }}
         title={editingMapping?.mapping ? '编辑字段映射' : '新增字段映射'}
         open={Boolean(editingMapping)}
-        onCancel={() => void modalEditor2.close()}
-        onOk={() => void modalEditor2.submit(async () => { await handleMappingSubmit(); }, mappingForm)}
+        focusTriggerAfterClose={false}
+        afterClose={() => {
+          // Chrome can keep focus inside the closing modal until the next paint.
+          const focused = document.activeElement;
+          if (focused instanceof HTMLElement && mappingFooter.current?.closest('[role="dialog"]')?.contains(focused)) {
+            focused.blur();
+          }
+          mappingOpener.current?.();
+        }}
+        onCancel={() => void mappingEditor.close()}
+        onOk={() => void mappingEditor.submit(async () => { await handleMappingSubmit(); }, mappingForm)}
         okText="确定"
         cancelText="取消"
-        confirmLoading={modalEditor2.pending}
+        confirmLoading={mappingEditor.pending}
         forceRender
         footer={(_, { OkBtn, CancelBtn }) => (
-          <Space>
+          <Space ref={mappingFooter}>
             {editingMapping?.mapping && (
               <PermissionGate permissions={[TEMPLATE_MANAGE_PERMISSION]}>
-                <Popconfirm
+                <ActionPopconfirm
                   title="确认删除该字段映射？"
                   okText="确定"
                   cancelText="取消"
                   onConfirm={handleDeleteMapping}
                 >
                   <Button danger>删除映射</Button>
-                </Popconfirm>
+                </ActionPopconfirm>
               </PermissionGate>
             )}
             <CancelBtn />
@@ -603,9 +630,9 @@ export function DocumentTemplateLibraryPanel() {
           </Space>
         )}
       >
-      {modalEditor2.error && <Alert type="error" showIcon message={modalEditor2.error} />}
-      {error && <Alert type="error" showIcon message={error} />}
-        <Form disabled={modalEditor2.pending} scrollToFirstError={{ focus: true }} onValuesChange={modalEditor2.markDirty} form={mappingForm} layout="vertical">
+        {mappingEditor.error && <Alert type="error" showIcon message={mappingEditor.error} />}
+        {editingMapping && error && <Alert type="error" showIcon message={error} />}
+        <Form disabled={mappingEditor.pending} scrollToFirstError={{ focus: true }} onValuesChange={mappingEditor.markDirty} form={mappingForm} layout="vertical">
           <Form.Item name="mappingCode" label="映射编码" rules={[{ required: true }]}>
             <Input />
           </Form.Item>
@@ -623,7 +650,7 @@ export function DocumentTemplateLibraryPanel() {
           </Form.Item>
           {editingMapping && <Form.Item label="字段映射 JSON" required>
             <DocumentObjectEditor label="字段映射" value={editingMapping.mapping?.definition ?? EMPTY_MAPPING}
-              draft={mappingDraft.current} disabled={modalEditor2.pending} onEdit={modalEditor2.markDirty} />
+              draft={mappingDraft.current} disabled={mappingEditor.pending} onEdit={mappingEditor.markDirty} />
           </Form.Item>}
         </Form>
       </Modal>
@@ -707,18 +734,6 @@ export function DocumentTemplateLibraryPanel() {
     ));
   }
 
-  function removeTemplateMapping(templateId: string, mappingId: string) {
-    setTemplates((current) => current.map((template) => (
-      template.id === templateId
-        ? { ...template, mappings: template.mappings.filter((mapping) => mapping.id !== mappingId) }
-        : template
-    )));
-    setMappingManagerTemplate((current) => (
-      current?.id === templateId
-        ? { ...current, mappings: current.mappings.filter((mapping) => mapping.id !== mappingId) }
-        : current
-    ));
-  }
 }
 
 function primaryMapping(mappings: DocumentTemplateMapping[]) {

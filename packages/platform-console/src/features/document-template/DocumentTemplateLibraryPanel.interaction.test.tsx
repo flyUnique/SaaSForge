@@ -160,6 +160,35 @@ it('freezes the actual upload and metadata snapshot until failed save restores e
   expect(within(dialog).getByLabelText('模板名称')).toHaveValue('Fixture');
 });
 
+it('uses the new template version for the next edit after a mapping deletion', async () => {
+  const original = sampleTemplate();
+  original.mappings = [{
+    id: '13', appId: original.appId, templateId: original.id, mappingCode: 'extra', mappingName: '额外映射',
+    status: 'ACTIVE', versionNo: '3', definition: { fields: [] }
+  }];
+  const afterRemoval = { ...original, versionNo: '8', mappings: [], draftRevisionId: '9001' };
+  const list = vi.spyOn(api, 'listDocumentTemplates').mockResolvedValueOnce([original]).mockResolvedValue([afterRemoval]);
+  const remove = vi.spyOn(api, 'deleteDocumentTemplateMapping').mockResolvedValue(undefined);
+  const save = vi.spyOn(api, 'updateDocumentTemplate').mockResolvedValue(afterRemoval);
+  const user = userEvent.setup();
+  renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><DocumentTemplateLibraryPanel /></PlatformConsoleAuthProvider>);
+  const manage = await screen.findByRole('button', { name: '管理映射 Agreement' });
+  await user.click(manage);
+  await user.click(await screen.findByRole('button', { name: '编辑映射 额外映射' }));
+  await user.click(await screen.findByRole('button', { name: '删除映射' }));
+  await user.click(within(await screen.findByRole('tooltip')).getByText('确定'));
+  await waitFor(() => expect(remove).toHaveBeenCalledWith('12', '13', '3'));
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  await screen.findByText('有待发布修改');
+  await waitFor(() => expect(manage).toHaveFocus());
+  expect(screen.getByRole('button', { name: '管理映射 Agreement' })).toBe(manage);
+  await user.click(screen.getByText('编辑'));
+  const editor = within(await screen.findByRole('dialog', { name: '编辑文档模板' }));
+  await user.type(editor.getByLabelText('模板名称'), '修改');
+  await user.click(editor.getByRole('button', { name: '确定' }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith('12', expect.objectContaining({ versionNo: '8' })));
+});
+
 it('shows pending document content and reloads after the atomic publication callback', async () => {
   const template: api.DocumentTemplate = {
     id: '90071992547409933', appId: '2', templateCode: 'AGREEMENT', templateVersion: 'v1', templateName: 'Agreement',
