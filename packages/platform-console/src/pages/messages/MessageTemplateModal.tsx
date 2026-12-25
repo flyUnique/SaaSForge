@@ -872,7 +872,7 @@ export function MessageTemplateModal({
               name="version"
               extra={mode === 'revise' ? '默认原版本 + 1，可按需调整' : undefined}
             >
-              <InputNumber min={1} style={{ width: '100%' }} />
+              <InputNumber disabled={mode === 'edit' || readOnly || editor.pending} min={1} style={{ width: '100%' }} />
             </Form.Item>
           </Col>
         </Row>

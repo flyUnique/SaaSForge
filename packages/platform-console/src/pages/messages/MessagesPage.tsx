@@ -677,7 +677,7 @@ export function MessagesPage({
       渠道: deliveryFilters.channel && channelLabel(deliveryFilters.channel),
       消息类型: deliveryFilters.messageType && messageTypeLabel(deliveryFilters.messageType),
       状态: deliveryFilters.status && deliveryStatusLabel(deliveryFilters.status)
-    }} onClear={handleDeliveryReset} disabled={deliveryRetry.pending}><Form scrollToFirstError={{ focus: true }} form={deliveryForm} onValuesChange={markFiltersChanged} layout="inline" onFinish={handleDeliverySearch}>
+    }} onClear={handleDeliveryReset} disabled={deliveryRetry.pending}><Form name="notification-delivery-filters" scrollToFirstError={{ focus: true }} form={deliveryForm} onValuesChange={markFiltersChanged} layout="inline" onFinish={handleDeliverySearch}>
       <Form.Item name="keyword">
         <Input aria-label="模板编码 / 收件人 / 供应商消息 ID" placeholder="模板编码 / 收件人 / 供应商消息 ID" allowClear style={{ width: 260 }} />
       </Form.Item>
@@ -717,7 +717,7 @@ export function MessagesPage({
       关键词: templateFilters.keyword,
       渠道: templateFilters.channel && channelLabel(templateFilters.channel),
       状态: templateFilters.status && statusLabel(templateFilters.status)
-    }} onClear={handleTemplateReset}><Form scrollToFirstError={{ focus: true }} form={templateForm} layout="inline" onFinish={handleTemplateSearch}>
+    }} onClear={handleTemplateReset}><Form name="notification-template-filters" scrollToFirstError={{ focus: true }} form={templateForm} layout="inline" onFinish={handleTemplateSearch}>
       <Form.Item name="keyword">
         <Input aria-label="模板编码 / 名称" placeholder="模板编码 / 名称" allowClear />
       </Form.Item>
@@ -742,7 +742,7 @@ export function MessagesPage({
     <FilterPanel applied={{
       关键词: ruleFilters.keyword,
       状态: ruleFilters.status && eventRuleStatusLabel(ruleFilters.status)
-    }} onClear={handleRuleReset}><Form scrollToFirstError={{ focus: true }} form={ruleForm} layout="inline" onFinish={handleRuleSearch}>
+    }} onClear={handleRuleReset}><Form name="notification-rule-filters" scrollToFirstError={{ focus: true }} form={ruleForm} layout="inline" onFinish={handleRuleSearch}>
       <Form.Item name="keyword">
         <Input aria-label="规则编码 / 名称 / 触发编码" placeholder="规则编码 / 名称 / 触发编码" allowClear />
       </Form.Item>
@@ -765,7 +765,7 @@ export function MessagesPage({
       关键词: channelAccountFilters.keyword,
       渠道: channelAccountFilters.channel && channelLabel(channelAccountFilters.channel),
       状态: channelAccountFilters.status && channelAccountStatusLabel(channelAccountFilters.status)
-    }} onClear={handleChannelAccountReset}><Form scrollToFirstError={{ focus: true }} form={channelAccountForm} layout="inline" onFinish={handleChannelAccountSearch}>
+    }} onClear={handleChannelAccountReset}><Form name="notification-channelAccount-filters" scrollToFirstError={{ focus: true }} form={channelAccountForm} layout="inline" onFinish={handleChannelAccountSearch}>
       <Form.Item name="channel">
         <Select aria-label="通道" placeholder="通道" allowClear style={{ width: 120 }} options={externalChannelOptions} />
       </Form.Item>

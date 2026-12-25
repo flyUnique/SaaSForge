@@ -43,7 +43,7 @@ test('查看数据集版本，逐项比较新旧值并关闭抽屉', async ({ co
   await page.locator('tr[data-row-key="1"]').getByText('版本历史').click();
   const drawer = page.getByRole('dialog');
   await expect(drawer).toContainText('2 条记录');
-  await drawer.getByLabel('查看V1', { exact: true }).click();
+  await drawer.getByLabel('查看版本 1', { exact: true }).click();
   await expect(drawer).toContainText('100');
   await drawer.getByRole('checkbox').first().check();
   await drawer.getByRole('checkbox').last().check();

@@ -65,7 +65,7 @@ function VersionBrowser({ open, identity, onClose, onRestore, presentation, data
   useEffect(() => {
     const request = ++generation.current;
     ++detailRequest.current; ++compareRequest.current;
-    setVersions([]); setSelected(undefined); setReferences({}); setCompared([]); setComparison(undefined);
+    setVersions([]); setSelected(undefined); setReferences({}); setComparison(undefined);
     setError(undefined); setDetailLoading(false); setComparing(false); setRestoreTarget(undefined); setTab('content');
     if (!open) return;
     setLoading(true);
@@ -116,6 +116,15 @@ function VersionBrowser({ open, identity, onClose, onRestore, presentation, data
     } catch { if (session === generation.current && request === detailRequest.current) setError('版本内容加载失败，请重试'); }
     finally { if (session === generation.current && request === detailRequest.current) setDetailLoading(false); }
   }
+  function reloadVersions() {
+    setCompared([]);
+    setRefresh(value => value + 1);
+  }
+  function changePage(next: number) {
+    // Keep the first selection while looking for its counterpart on another page.
+    if (compared.length === 2) setCompared([]);
+    setPage(next);
+  }
   function toggleComparison(revision: MetadataRevision, checked: boolean) {
     ++compareRequest.current; setComparing(false); setComparison(undefined);
     setCompared(previous => checked ? [...previous, revision].slice(-2) : previous.filter(row => row.id !== revision.id));
@@ -139,7 +148,7 @@ function VersionBrowser({ open, identity, onClose, onRestore, presentation, data
     const session = generation.current; setRestoring(true); setError(undefined);
     try {
       await onRestore(restoreTarget.id);
-      if (session === generation.current) { setRestoreTarget(undefined); setPage(1); setRefresh(value => value + 1); }
+      if (session === generation.current) { setRestoreTarget(undefined); setPage(1); reloadVersions(); }
     } catch (failure) { if (session === generation.current) { setRestoreTarget(undefined); setError(failure instanceof Error ? failure.message : '恢复失败，请重试'); } }
     finally { if (session === generation.current) setRestoring(false); }
   }
@@ -178,13 +187,13 @@ function VersionBrowser({ open, identity, onClose, onRestore, presentation, data
           </ol>
           {!loading && versions.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="此范围尚未配置版本记录" />}
           {total > 20 && <div className="metadata-version-pagination"><Pagination size="small" current={page} total={total} pageSize={20}
-            showSizeChanger={false} showLessItems onChange={setPage} /></div>}
+            showSizeChanger={false} showLessItems onChange={changePage} /></div>}
         </aside>
         <section className="metadata-version-main" aria-label="版本详情">
-          {error && <Alert type="error" showIcon message={error} action={<Button size="small" onClick={() => setRefresh(value => value + 1)}>重新加载</Button>} />}
+          {error && <Alert type="error" showIcon message={error} action={<Button size="small" onClick={reloadVersions}>重新加载</Button>} />}
           <div className="metadata-version-toolbar">
             <div><Typography.Text>{ordered.length ? ordered.map(versionLabel).join(' → ') : '选择两个版本，查看内容变化'}</Typography.Text>
-              <p>勾选左侧版本 · 从较早版本比较到较新版本</p></div>
+              <p>{total > 20 && compared.length === 1 ? '已选 1 个版本，可翻页选择另一个版本' : '勾选左侧版本 · 从较早版本比较到较新版本'}</p></div>
             <Button disabled={compared.length !== 2} loading={comparing} onClick={() => void compare()}>比较所选版本</Button>
           </div>
           {selected ? <>
@@ -206,7 +215,7 @@ function VersionBrowser({ open, identity, onClose, onRestore, presentation, data
                     </Button></Typography.Paragraph>}
                   {publicationEnabled && <MetadataPublicationPanel identity={identity} revisionId={selected.id} onPublished={id => {
                     preferredRevision.current = id;
-                    setPage(1); setRefresh(value => value + 1);
+                    setPage(1); reloadVersions();
                     onPublished?.(id);
                   }} />}
                   {selected.operation === 'DELETE' ? <Space direction="vertical" size="middle" style={{ width: '100%' }}>

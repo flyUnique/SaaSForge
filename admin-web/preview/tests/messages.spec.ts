@@ -78,7 +78,8 @@ test('模板下一版取消和发布、回查版本，事件调试读到新版�
   await expect(first).toContainText('已发布');
   await first.getByText('版本历史', { exact: true }).click();
   await expect(dialog).toContainText('2 条记录');
-  await expect(dialog).toContainText('当前生效');
+  await expect(dialog.getByRole('button', { name: '查看版本 2' })).toContainText('最新编辑');
+  await expect(dialog.getByRole('button', { name: '发布', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await main.getByText('事件规则', { exact: true }).click();

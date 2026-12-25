@@ -24,7 +24,7 @@ test('沙箱配置绑定模板回显，校验与测试执行路由，复制新�
   await expect(main.locator('tr[data-row-key]:visible')).toHaveCount(2);
   await row.getByText('版本历史').click();
   const history = page.getByRole('dialog', { name: /沙箱模板版本/ });
-  await history.getByRole('button', { name: '查看V2' }).click();
+  await history.getByRole('button', { name: '查看版本 2' }).click();
   await history.getByText('禁用版本', { exact: true }).click();
   const confirm = page.getByRole('dialog', { name: /确认禁用/ });
   await confirm.locator('#metadata-publication-reason').fill('检查引用');

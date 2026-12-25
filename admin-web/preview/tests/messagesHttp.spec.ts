@@ -349,14 +349,14 @@ test('已启用规则保存 HTTP 草稿后仍能试发，取消再确认发布�
   await page.getByText('放弃修改', { exact: true }).click();
   await row.getByText('版本与发布').click();
   const versions = page.getByRole('dialog', { name: /版本 · 801/ });
-  const v1 = versions.getByRole('button', { name: '查看V1' });
-  const v2 = versions.getByRole('button', { name: '查看V2' });
+  const v1 = versions.getByRole('button', { name: '查看版本 1' });
+  const v2 = versions.getByRole('button', { name: '查看版本 2' });
   await expect(v1).toContainText('当前生效');
   await expect(v2).not.toContainText('当前生效');
-  await versions.getByRole('checkbox', { name: '选择V1 参与比较' }).check();
-  await versions.getByRole('checkbox', { name: '选择V2 参与比较' }).check();
+  await versions.getByRole('checkbox', { name: '选择版本 1 参与比较' }).check();
+  await versions.getByRole('checkbox', { name: '选择版本 2 参与比较' }).check();
   await versions.getByText('比较所选版本').click();
-  await expect(versions).toContainText('V1 → V2');
+  await expect(versions).toContainText('版本 1 → 版本 2');
   const diff = versions.getByRole('region', { name: '版本差异' });
   await expect(diff).toContainText('任务结果 HTTP 通知');
   await expect(diff).toContainText('任务完成提醒');
@@ -378,7 +378,7 @@ test('已启用规则保存 HTTP 草稿后仍能试发，取消再确认发布�
   await expect(v2).toContainText('当前生效');
   await expect(v1).not.toContainText('当前生效');
   await v1.click();
-  await expect(versions).toContainText('此版本没有可执行的发布动作');
+  await expect(versions).toContainText('仅草稿可发布');
   await page.keyboard.press('Escape');
   await expect(versions).toBeHidden();
   await expect(row).toContainText('已启用');
@@ -405,13 +405,13 @@ test('应用规则停用后多次保存和发布，只有重新启用才生效�
     await expect(row).toContainText('有未发布草稿');
   }
   const versions = page.getByRole('dialog', { name: /版本 · 811/ });
-  const oldDraft = versions.getByRole('button', { name: '查看V2' });
-  const latest = versions.getByRole('button', { name: '查看V3' });
+  const oldDraft = versions.getByRole('button', { name: '查看版本 2' });
+  const latest = versions.getByRole('button', { name: '查看版本 3' });
   await row.getByText('版本与发布').click();
   await expect(latest).toBeVisible();
   await expect(versions.getByText('当前生效', { exact: true })).toHaveCount(0);
   await oldDraft.click();
-  await expect(versions).toContainText('此版本没有可执行的发布动作');
+  await expect(versions).toContainText('仅草稿可发布');
   await latest.click();
   await versions.getByRole('button', { name: '发布', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '确认发布' });
@@ -421,7 +421,7 @@ test('应用规则停用后多次保存和发布，只有重新启用才生效�
   await expect(row).toContainText('已停用');
   await expect(confirm).toBeHidden();
   await expect(versions.getByRole('heading', { name: /版本 · 811/ })).toBeFocused();
-  await expect(versions).toContainText('此版本没有可执行的发布动作');
+  await expect(versions).toContainText('仅草稿可发布');
   await expect(versions.getByText('当前生效', { exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(versions).toBeHidden();
@@ -438,8 +438,8 @@ test('应用规则停用后多次保存和发布，只有重新启用才生效�
   await expect(tenant).toContainText('已启用');
   await tenant.getByText('版本与发布').click();
   const history = page.getByRole('dialog', { name: /版本 · 801/ });
-  await expect(history.getByRole('button', { name: '查看V1' })).toContainText('当前生效');
-  await expect(history.getByRole('button', { name: '查看V2' })).toHaveCount(0);
+  await expect(history.getByRole('button', { name: '查看版本 1' })).toContainText('当前生效');
+  await expect(history.getByRole('button', { name: '查看版本 2' })).toHaveCount(0);
 });
 
 test('协作组织从运行中心筛选回调记录、查看发送事实并返回原列表', async ({ entryPage: page }) => {

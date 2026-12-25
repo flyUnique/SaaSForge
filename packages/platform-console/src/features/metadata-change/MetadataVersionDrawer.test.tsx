@@ -102,6 +102,26 @@ it('orders comparisons by version, presents direction and discards response when
   expect(screen.getByRole('columnheader', { name: '版本 2 · 原值' })).toBeInTheDocument();
   expect(screen.getByRole('columnheader', { name: '版本 3 · 新值' })).toBeInTheDocument();
 });
+it('can compare an older page with the initial selection and clears it on resource change', async () => {
+  const first = { ...latest, id: '121', versionNo: '21' };
+  vi.mocked(listMetadataVersions).mockResolvedValueOnce({ ...page, total: 21, items: [first] })
+    .mockResolvedValueOnce({ ...page, pageNo: 2, total: 21 })
+    .mockResolvedValueOnce({ ...page, total: 21, items: [first] });
+  vi.mocked(compareMetadataVersions).mockResolvedValue({ leftId: '101', rightId: '121', compatible: true, differences: [] });
+  const view = render(<MetadataVersionDrawer open identity={revision.identity} onClose={() => {}} />);
+  fireEvent.click(await screen.findByRole('checkbox', { name: '选择版本 21 参与比较' }));
+  fireEvent.click(screen.getByTitle('2'));
+  fireEvent.click(await screen.findByRole('checkbox', { name: '选择版本 1 参与比较' }));
+  const compare = screen.getByRole('button', { name: '比较所选版本' });
+  expect(compare).toBeEnabled();
+  fireEvent.click(compare);
+  expect(compareMetadataVersions).toHaveBeenCalledWith(revision.identity, '101', '121');
+  expect(await screen.findByRole('region', { name: '版本差异' })).toHaveTextContent('版本 1 → 版本 21');
+  view.rerender(<MetadataVersionDrawer open identity={{ ...revision.identity, resourceKey: 'two' }} onClose={() => {}} />);
+  expect(await screen.findByRole('checkbox', { name: '选择版本 21 参与比较' })).not.toBeChecked();
+  expect(screen.getByRole('button', { name: '比较所选版本' })).toBeDisabled();
+});
+
 it('discards detail and comparison results from an old page', async () => {
   const detail = deferred<MetadataRevision>();
   const comparison = deferred<{ leftId: string; rightId: string; compatible: boolean; differences: [] }>();

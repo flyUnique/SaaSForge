@@ -54,7 +54,14 @@ function createSession(tenantId: string) {
       createParsing(tenantId, operations.enqueue, ai.extractionProfiles, credentials),
       agents.handle,
       createWorkflows(tenantId),
-      createNotifications(tenantId, messaging, operations.enqueue, directory, httpProfiles.notificationTarget),
+      createNotifications(
+        tenantId,
+        messaging,
+        operations.enqueue,
+        directory,
+        httpProfiles.notificationTarget,
+        credentials
+      ),
       documents.handle,
       contracts.handle,
       createSandbox(),

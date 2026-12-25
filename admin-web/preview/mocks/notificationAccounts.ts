@@ -1,27 +1,41 @@
+import type {
+  DingTalkRobotConfiguration,
+  DingTalkRobotSelection
+} from '../../../packages/platform-console/src/shared/api/notificationApi';
+import type { createCredentialsDemo } from './credentials';
 import type { createHttpProfiles } from './httpProfiles';
-import {
-  MockFailure,
-  advance,
-  keywordMatches,
-  matchesFields,
-  pageOf,
-  record,
-  type DemoRequest,
-  type Fields
-} from './runtime';
+import { createRobotBindings, type NotificationCredentials } from './notificationDingTalk';
+import { notificationTopics } from './notificationSamples';
+import { MockFailure, advance, matchesFields, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
 export type NotificationTarget = ReturnType<typeof createHttpProfiles>['notificationTarget'];
-export function createNotificationAccounts(resolve: NotificationTarget) {
+export type AccountCredentials = NotificationCredentials &
+  Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>;
+
+function accountOrder(a: Fields, b: Fields) {
+  return (
+    Number(b.priority) - Number(a.priority) ||
+    Date.parse(String(b.updatedAt)) - Date.parse(String(a.updatedAt)) ||
+    String(a.id).localeCompare(String(b.id), 'en', { numeric: true })
+  );
+}
+export function createNotificationAccounts(
+  tenantId: string,
+  resolve: NotificationTarget,
+  credentials: AccountCredentials
+) {
+  const robots = createRobotBindings(credentials);
+  const started = Date.now();
   const now = () => new Date().toISOString();
   let seq = 710;
-  const account = (data: Fields): Fields => ({
+  const account = (data: Fields, at = new Date(started).toISOString()): Fields => ({
     status: 'ENABLED',
     atAll: false,
-    credentialConfigured: true,
+    credentialConfigured: false,
     priority: 1,
     configPayload: '{}',
-    createdAt: now(),
-    updatedAt: now(),
+    createdAt: at,
+    updatedAt: at,
     versionNo: '1',
     ...data
   });
@@ -30,6 +44,7 @@ export function createNotificationAccounts(resolve: NotificationTarget) {
     accountName: '系统通知邮箱',
     providerCode: 'SMTP',
     channel: 'EMAIL',
+    credentialConfigured: true,
     senderName: '消息中心',
     senderAddress: 'preview@example.invalid'
   });
@@ -41,7 +56,10 @@ export function createNotificationAccounts(resolve: NotificationTarget) {
       channel: 'DINGTALK',
       providerCode: 'DINGTALK',
       robotName: '任务提醒',
-      dingTalkConfiguration: { endpoint: 'https://notify.example.invalid/robot', policyRevision: '1' }
+      dingTalkConfiguration: robots.configure('703', {
+        endpoint: 'https://oapi.dingtalk.com/robot/send',
+        tokenCredentialId: '503'
+      })
     }),
     account({
       id: '704',
@@ -52,6 +70,26 @@ export function createNotificationAccounts(resolve: NotificationTarget) {
       callbackPath: '/jobs'
     })
   ];
+  if (tenantId === '102') {
+    notificationTopics.forEach(([code, name], index) =>
+      list.push(
+        account(
+          {
+            id: String(2700 + index),
+            accountName: name + '邮箱',
+            senderName: name + '服务',
+            senderAddress: code + '@example.invalid',
+            channel: 'EMAIL',
+            providerCode: 'mail-' + code,
+            priority: 0
+          },
+          new Date(started - (index + 1) * 60000).toISOString()
+        )
+      )
+    );
+  }
+  const view = (row: Fields) =>
+    row.channel === 'DINGTALK' ? { ...row, credentialConfigured: robots.ready(row) } : row;
   const selection = {
     ownerScope: 'APP',
     connectionId: '701',
@@ -63,6 +101,7 @@ export function createNotificationAccounts(resolve: NotificationTarget) {
   function enabled(channel: unknown, id: unknown) {
     const account = record(list, (row) => row.id === id && row.channel === channel);
     if (account.status !== 'ENABLED') throw new MockFailure('通道账号已停用');
+    if (channel === 'DINGTALK' && !robots.ready(account)) throw new MockFailure('钉钉凭据已不可用');
     return account;
   }
   function target(id: unknown) {
@@ -78,6 +117,7 @@ export function createNotificationAccounts(resolve: NotificationTarget) {
     if (resource === 'email-settings') {
       if (id === 'smtp-credential') {
         if (method === 'PUT') {
+          credentials.requireScoped('app', body.credentialId, 'USERNAME_PASSWORD');
           selection.connectionRevision = advance(selection.connectionRevision, body.connectionRevision);
           selection.credentialId = body.credentialId;
         }
@@ -102,44 +142,75 @@ export function createNotificationAccounts(resolve: NotificationTarget) {
           robotName: item.robotName
         }));
     if (resource !== 'channel-accounts') return;
-    if (!id && method === 'GET')
-      return pageOf(
-        list.filter(
+    if (!id && method === 'GET') {
+      const keyword = params.get('keyword')?.trim();
+      const items = list
+        .filter(
           (item) =>
             matchesFields(params, item, ['channel', 'status']) &&
-            keywordMatches(params, [
-              String(item.accountName),
-              String(item.providerCode),
-              String(item.senderAddress ?? '')
-            ])
-        ),
-        params
-      );
-    if ((method === 'POST' || method === 'PUT') && body.channel === 'HTTP_CALLBACK')
-      resolve(body.httpEndpointProfileId, body.callbackPath);
-    if (!id && method === 'POST') {
-      const item = account({
-        ...body,
-        id: String(++seq),
-        dingTalkConfiguration: body.dingTalkSelection ? { ...body.dingTalkSelection, policyRevision: '1' } : undefined
-      });
-      list.unshift(item);
-      return item;
+            (!keyword ||
+              ['accountName', 'providerCode', 'senderName', 'senderAddress'].some((key) =>
+                String(item[key] ?? '').includes(keyword)
+              ))
+        )
+        .sort(accountOrder);
+      const page = pageOf(items, params);
+      return { ...page, items: page.items.map(view) };
     }
-    const item = record(list, (row) => row.id === id);
-    if (action === 'disable' || action === 'enable') item.status = action === 'disable' ? 'DISABLED' : 'ENABLED';
-    else if (method === 'PUT')
-      Object.assign(
-        item,
-        body,
-        body.dingTalkSelection
-          ? { dingTalkConfiguration: { ...body.dingTalkSelection, policyRevision: String(Number(item.versionNo) + 1) } }
-          : {}
-      );
-    else return;
-    item.versionNo = String(Number(item.versionNo) + 1);
-    item.updatedAt = now();
-    return item;
+    const current = id ? record(list, (row) => row.id === id) : undefined;
+    if (current && (action === 'disable' || action === 'enable')) {
+      const status = action === 'disable' ? 'DISABLED' : 'ENABLED';
+      if (status === 'ENABLED') {
+        if (current.channel === 'HTTP_CALLBACK') resolve(current.httpEndpointProfileId, current.callbackPath);
+        if (current.channel === 'DINGTALK' && !robots.ready(current)) throw new MockFailure('钉钉凭据已不可用');
+      }
+      if (current.status !== status)
+        Object.assign(current, {
+          status,
+          updatedAt: now(),
+          versionNo: String(Number(current.versionNo) + 1)
+        });
+      return view(current);
+    }
+    if (action || (current ? method !== 'PUT' : method !== 'POST')) return;
+    const { channel, providerCode, dingTalkSelection, expectedVersion } = body;
+    if (current && current.channel !== channel) throw new MockFailure('不能更改通道');
+    if (channel === 'HTTP_CALLBACK') resolve(body.httpEndpointProfileId, body.callbackPath);
+    else if (list.some((row) => row !== current && row.channel === channel && row.providerCode === providerCode))
+      throw new MockFailure('当前通道的供应商编码重复', 409, 'MESSAGE_CHANNEL_ACCOUNT_DUPLICATED');
+
+    const accountId = id || String(++seq);
+    const versionNo = !current
+      ? '0'
+      : channel === 'DINGTALK'
+        ? advance(String(current.versionNo), expectedVersion)
+        : String(Number(current.versionNo) + 1);
+    let configuration = current?.dingTalkConfiguration as DingTalkRobotConfiguration | undefined;
+    if (channel === 'DINGTALK') {
+      if (dingTalkSelection)
+        configuration = robots.configure(accountId, dingTalkSelection as DingTalkRobotSelection, configuration);
+      if (!configuration) throw new MockFailure('请选择机器人访问令牌');
+    }
+    const fields = {
+      channel,
+      providerCode,
+      versionNo,
+      accountName: body.accountName,
+      priority: body.priority ?? 0,
+      senderName: body.senderName,
+      senderAddress: body.senderAddress,
+      atAll: Boolean(body.atAll),
+      robotName: body.robotName,
+      dingTalkConfiguration: configuration,
+      httpEndpointProfileId: body.httpEndpointProfileId,
+      callbackPath: body.callbackPath,
+      configPayload: body.configPayload ?? current?.configPayload ?? '{}',
+      updatedAt: now()
+    };
+    if (current) return view(Object.assign(current, fields));
+    const created = account({ ...fields, id: accountId }, fields.updatedAt);
+    list.push(created);
+    return view(created);
   }
   return { handle, target, enabled };
 }

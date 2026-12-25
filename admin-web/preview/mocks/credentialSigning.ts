@@ -7,7 +7,11 @@ import { requireActiveCredential, type createVisibleBindings } from './credentia
 import { MockFailure } from './runtime';
 
 type SigningFacts = { algorithm: CredentialSigningAlgorithm; bytes?: number };
-type Consumer = 'IM_SIGNED_HTTP_CHANNEL' | 'FILE_PARSE_DELIVERY_SUBSCRIPTION' | 'HTTP_ENDPOINT_PROFILE';
+type Consumer =
+  | 'IM_SIGNED_HTTP_CHANNEL'
+  | 'FILE_PARSE_DELIVERY_SUBSCRIPTION'
+  | 'HTTP_ENDPOINT_PROFILE'
+  | 'NOTIFICATION_DINGTALK_ROBOT';
 
 function validate(facts: SigningFacts, consumer: Consumer) {
   const http = consumer === 'HTTP_ENDPOINT_PROFILE';
@@ -17,6 +21,9 @@ function validate(facts: SigningFacts, consumer: Consumer) {
   if (consumer === 'IM_SIGNED_HTTP_CHANNEL') {
     if (!facts.bytes || facts.bytes < 32 || facts.bytes > 64)
       throw new MockFailure('签名凭据须为 32 至 64 字节', 400, 'IM_CHANNEL_SIGNING_MATERIAL_INVALID');
+  } else if (consumer === 'NOTIFICATION_DINGTALK_ROBOT') {
+    if (!facts.bytes || facts.bytes > 1024)
+      throw new MockFailure('钉钉签名凭据须为 1 至 1024 字节', 400, 'DINGTALK_SIGNING_MATERIAL_INVALID');
   } else if (!facts.bytes || facts.bytes < 16) {
     throw new MockFailure('签名凭据不足 16 字节', 400, 'FILE_PARSE_DELIVERY_SIGNING_KEY_TOO_SHORT');
   }
@@ -50,6 +57,7 @@ export function createTenantSigning(entries: Credential[], bindings: ReturnType<
         row.status === 'ACTIVE' &&
         (type === 'IM_SIGNED_HTTP_CHANNEL' ||
           type === 'FILE_PARSE_DELIVERY_SUBSCRIPTION' ||
+          type === 'NOTIFICATION_DINGTALK_ROBOT' ||
           type === 'HTTP_ENDPOINT_PROFILE')
       )
         validate(next, type);

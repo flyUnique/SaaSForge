@@ -33,7 +33,7 @@ test('录入租户查询、解析 SQL、审阅发布，数据集直接选用新�
   const row = page.locator('tr[data-row-key]').filter({ hasText: 'user_daily_query' });
   await expect(row).toContainText('已发布版本');
   await row.getByText('版本历史').click();
-  await expect(editor).toContainText('V1');
+  await expect(editor).toContainText('版本 1');
   await page.keyboard.press('Escape');
   await expect(editor).toBeHidden();
   await openMenu(page, '/platform/bi/datasets');

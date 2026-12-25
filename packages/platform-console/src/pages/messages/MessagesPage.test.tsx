@@ -278,6 +278,19 @@ describe('MessagesPage', () => {
     expect(screen.getByRole('tab', { name: '邮件设置' })).toBeInTheDocument();
   });
 
+  it('associates the new account channel label with the editor even after opening the delivery and template filters', async () => {
+    const user = userEvent.setup();
+    render(<MessagesPage />);
+    await user.click(screen.getByRole('tab', { name: '消息模板' }));
+    await user.click(screen.getByRole('tab', { name: '通道账号' }));
+    const filter = screen.getByRole('combobox', { name: '通道' });
+    await user.click(screen.getByRole('button', { name: '新增通道账号' }));
+    const dialog = await screen.findByRole('dialog', { name: '新增通道账号' });
+    const channel = within(dialog).getByRole('combobox', { name: /通道$/ });
+    expect(channel.id).not.toEqual(filter.id);
+    expect(document.getElementById(channel.id)).toBe(channel);
+  });
+
   it('reloads the published template choices for the rule owner without resetting authored fields', async () => {
     const user = userEvent.setup();
     render(<MessagesPage />);

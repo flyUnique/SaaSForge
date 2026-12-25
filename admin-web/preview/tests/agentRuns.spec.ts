@@ -147,8 +147,8 @@ test('租户策略限额、取消修改、版本历史和停用执行约束', as
   await action('完成').click();
   await expect(tenant).toContainText('停用');
   await tenant.getByText('版本历史').click();
-  await expect(drawer).toContainText('V2');
-  await expect(drawer).toContainText('V1');
+  await expect(drawer).toContainText('版本 2');
+  await expect(drawer).toContainText('版本 1');
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   await area('运行调试');

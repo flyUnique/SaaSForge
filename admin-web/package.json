@@ -69,6 +69,7 @@
     "fflate": "0.8.2",
     "jsdom": "22.1.0",
     "pdf-lib": "1.17.1",
+    "pinyin-pro": "3.29.5",
     "prettier": "3.3.3",
     "typescript": "5.4.5",
     "vite": "3.2.11",

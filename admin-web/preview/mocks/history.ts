@@ -5,7 +5,8 @@ type Revision = {
   revisionNo: number;
   versionNo: string;
   status: string;
-  effective: boolean;
+  effective?: boolean;
+  native?: boolean;
   canRestore?: boolean;
   changedAt?: string;
   operation?: 'CREATE' | 'UPDATE' | 'RESTORE' | 'DELETE';
@@ -61,16 +62,15 @@ export function historyResult(
     .map((item, index) => ({
       id: item.id,
       versionNo: String(item.revisionNo),
-      predecessorId: revisions[index - 1]?.id,
+      predecessorId: item.native ? undefined : revisions[index - 1]?.id,
       identity: { ...scope, resourceType, resourceKey: decodeURIComponent(resourceKey) },
       changedBy: '1001',
       changedAt: item.changedAt ?? item.snapshot.updatedAt ?? item.snapshot.createdAt,
-      operation: item.operation ?? (index ? 'UPDATE' : 'CREATE'),
+      operation: item.native ? undefined : (item.operation ?? (index ? 'UPDATE' : 'CREATE')),
       lifecycle: item.status,
       effective: item.effective,
       current: index === revisions.length - 1,
       canRestore: item.canRestore ?? false,
-      versionLabel: 'V' + item.revisionNo,
       contentRevision: item.versionNo,
       snapshot: {
         schemaVersion: item.schemaVersion ?? 1,

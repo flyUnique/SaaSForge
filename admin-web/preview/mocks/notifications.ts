@@ -1,11 +1,13 @@
 import type { RecipientStrategyBinding } from '../../../packages/platform-console/src/shared/api/notificationApi';
 import type { Directory } from './directory';
 import { estimate, lookups, resolveRecipients, taskFields, taskSample, testTarget } from './notificationRecipients';
-import { createNotificationAccounts, type NotificationTarget } from './notificationAccounts';
+import { createNotificationAccounts, type NotificationTarget, type AccountCredentials } from './notificationAccounts';
 import { createDeliveries } from './deliveries';
 import type { createMessaging } from './messaging';
 import type { Enqueue } from './operations';
-import { historyResult, publicationActions } from './history';
+import { notificationSamples, newestNotificationFirst } from './notificationSamples';
+import { historyResult } from './history';
+import { createNotificationTemplates, notificationPublicationActions } from './notificationTemplates';
 import {
   advance,
   keywordMatches,
@@ -18,7 +20,6 @@ import {
 } from './runtime';
 
 const now = () => new Date().toISOString();
-const recipient = { strategyType: 'TASK_OWNER', channels: ['INBOX'], configPayload: {}, required: true };
 const recipientStrategies = [
   { strategyType: 'TASK_OWNER', displayName: '任务负责人', configUiSchema: {} },
   {
@@ -113,92 +114,27 @@ export function createNotifications(
   messaging: ReturnType<typeof createMessaging>,
   enqueue: Enqueue,
   directory: Directory,
-  notificationTarget: NotificationTarget
+  notificationTarget: NotificationTarget,
+  credentials: AccountCredentials
 ) {
-  const accounts = createNotificationAccounts(notificationTarget);
+  const accounts = createNotificationAccounts(tenantId, notificationTarget, credentials);
   const deliveries = createDeliveries(tenantId, messaging, enqueue, accounts.target);
   let seq = 11900;
   const next = () => String(++seq);
-  const templates: Fields[] = [],
-    rules: Fields[] = [];
-  const common = {
-    appId: '10',
-    createdBy: '1001',
-    updatedBy: '1001',
-    createdAt: now(),
-    updatedAt: now(),
-    versionNo: '1'
-  };
-  for (const owner of [tenantId, null]) {
-    const template = {
-      ...common,
-      tenantId: owner,
-      templateCode: 'task-notice',
-      templateName: '任务状态通知',
-      channels: ['INBOX', 'EMAIL'],
-      contentFormat: 'PLAIN_TEXT',
-      messageType: 'TRANSACTIONAL',
-      languageTag: 'zh-CN',
-      version: 1,
-      status: 'PUBLISHED',
-      subjectTemplate: '任务状态',
-      bodyTemplate: '任务状态已更新',
-      variablesSchema: '{}',
-      configPayload: '{}',
-      publishedAt: now()
-    };
-    templates.push(
-      { ...template, id: owner ? '601' : '611' },
-      {
-        ...template,
-        id: owner ? '604' : '614',
-        templateCode: 'job-hook',
-        templateName: '任务回调',
-        channels: ['HTTP_CALLBACK'],
-        bodyTemplate: '{"status":"completed"}'
-      }
-    );
-    rules.push({
-      ...common,
-      tenantId: owner,
-      id: owner ? '801' : '811',
-      ruleCode: 'task-completion',
-      ruleName: '任务完成提醒',
-      triggerKind: 'EVENT',
-      triggerCode: 'task.completed',
-      triggerSchemaVersion: 1,
-      status: 'ENABLED',
-      priority: 1,
-      conditionPayload: '{}',
-      recipientStrategy: JSON.stringify([recipient]),
-      templateBindings: JSON.stringify([{ channel: 'INBOX', templateCode: 'task-notice', required: true }]),
-      contextEnrichments: '[]',
-      throttlePolicy: '{}',
-      idempotencyPolicy: '{}',
-      mqBindingCode: null,
-      publicationVersion: '1',
-      draftRevisionId: null,
-      publishedRevisionId: next()
-    });
-  }
+  const { templates, rules } = notificationSamples(tenantId, next);
   // Staging appends a content revision. Enabling or publishing only moves the runtime state or its head.
   const ruleHistory = new Map<string, Fields[]>(rules.map((rule) => [String(rule.id), [{ ...rule }]]));
-  const related = (item: Fields) =>
-    templates.filter((row) => row.templateCode === item.templateCode && row.tenantId === item.tenantId);
+  const catalog = createNotificationTemplates(templates, next);
   function publish(item: Fields) {
-    if (item.ruleCode ? !item.draftRevisionId : item.status !== 'DRAFT') throw new MockFailure('请先保存草稿');
-    if (item.ruleCode) {
-      messaging.deliveryMode(item.mqBindingCode);
-      Object.assign(item, {
-        status: item.status === 'DISABLED' ? 'DISABLED' : 'ENABLED',
-        publishedRevisionId: item.draftRevisionId,
-        draftRevisionId: null,
-        publicationVersion: String(Number(item.publicationVersion) + 1)
-      });
-    } else {
-      for (const row of related(item)) if (row.status === 'PUBLISHED') row.status = 'ARCHIVED';
-      Object.assign(item, { status: 'PUBLISHED', publishedAt: now(), publishedBy: '1001' });
-    }
+    if (!item.ruleCode) return catalog.changeStatus(item, 'PUBLISHED');
+    if (!item.draftRevisionId) throw new MockFailure('请先保存草稿');
+    messaging.deliveryMode(item.mqBindingCode);
+    Object.assign(item, {
+      status: item.status === 'DISABLED' ? 'DISABLED' : 'ENABLED',
+      publishedRevisionId: item.draftRevisionId,
+      draftRevisionId: null,
+      publicationVersion: String(Number(item.publicationVersion) + 1)
+    });
     item.versionNo = String(Number(item.versionNo) + 1);
     item.updatedAt = now();
     return item;
@@ -208,7 +144,7 @@ export function createNotifications(
     const isRule = request.path.startsWith('/metadata-changes/MESSAGE_EVENT_RULE/');
     const scope = request.params.get('metadataScope') === 'APP' ? null : tenantId;
     const rule = isRule ? record(rules, (row) => row.id === key && row.tenantId === scope) : null;
-    const owner = rule ? rule.tenantId : scope;
+    const owner = scope;
     return historyResult(
       request,
       () => {
@@ -226,24 +162,12 @@ export function createNotifications(
               changedAt: String(row.updatedAt),
               snapshot: ruleSnapshot(row),
               schemaVersion: 2,
-              actions: publicationActions(draft, true),
+              actions: notificationPublicationActions(draft),
               apply: () => publish(rule)
             };
           });
         }
-        const rows = templates
-          .filter((row) => row.templateCode === decodeURIComponent(key) && row.tenantId === owner)
-          .reverse();
-        return rows.map((row, i) => ({
-          id: String(row.id),
-          revisionNo: i + 1,
-          versionNo: String(row.versionNo),
-          status: String(row.status),
-          effective: row.status === 'PUBLISHED',
-          snapshot: row,
-          actions: publicationActions(row.status === 'DRAFT' && i === rows.length - 1, true),
-          apply: () => publish(row)
-        }));
+        return catalog.revisions(scope, decodeURIComponent(key));
       },
       owner ? { scope: 'TENANT', tenantId, appId: '10' } : { scope: 'APP', appId: '10' }
     );
@@ -258,7 +182,8 @@ export function createNotifications(
     if (result !== undefined) return result;
     const [, , resource, id, action] = path.split('/');
     const owner = (params.get('ownerScope') ?? body.ownerScope) === 'APP' ? null : tenantId;
-    const scoped = templates.filter((row) => row.tenantId === owner);
+    if (resource === 'templates' && !id && method === 'GET') return catalog.list(owner, params);
+    const scoped = catalog.scoped(owner);
     const renderBindings = (bindings: Fields[]) =>
       bindings
         .filter((item) => !body.testChannel || item.channel === body.testChannel)
@@ -317,30 +242,14 @@ export function createNotifications(
       return { valid: !issues.length, issues, warnings: [] };
     }
     if (!id && method === 'GET') {
-      const items = list.filter(
-        (row) =>
-          matchesFields(params, row, ['status']) &&
-          keywordMatches(params, [
-            String(row.templateCode ?? row.ruleCode),
-            String(row.templateName ?? row.ruleName),
-            String(row.triggerCode ?? '')
-          ]) &&
-          (!params.get('channel') || (row.channels as string[]).includes(String(params.get('channel'))))
-      );
-      if (isRule) return pageOf(items, params);
-      const latest = items.filter(
-        (item, index) => items.findIndex((row) => row.templateCode === item.templateCode) === index
-      );
       return pageOf(
-        latest.map((row) => {
-          const group = related(row);
-          return {
-            ...row,
-            latestVersion: group[0].version,
-            versionCount: group.length,
-            livePublishedVersion: group.find((item) => item.status === 'PUBLISHED')?.version
-          };
-        }),
+        list
+          .filter(
+            (row) =>
+              matchesFields(params, row, ['status']) &&
+              keywordMatches(params, [String(row.ruleCode), String(row.ruleName), String(row.triggerCode ?? '')])
+          )
+          .sort(newestNotificationFirst),
         params
       );
     }
@@ -441,63 +350,45 @@ export function createNotifications(
       current.updatedAt = now();
       return current;
     }
-    if (current && !isRule && method === 'DELETE') {
-      templates.splice(templates.indexOf(current), 1);
-      return current;
-    }
+    if (current && !isRule && method === 'DELETE') return catalog.changeStatus(current, 'ARCHIVED');
     if (action || (!current && method !== 'POST') || (current && method !== 'PUT')) return;
+    if (!isRule) return catalog.save(body, owner, current);
     const base = {
-      ...common,
       ...current,
       ...body,
+      appId: '10',
+      createdAt: current?.createdAt ?? now(),
+      createdBy: '1001',
+      updatedBy: '1001',
       id: current?.id ?? next(),
       tenantId: owner,
-      status: 'DRAFT',
-      versionNo: String(Number(current?.versionNo ?? 0) + 1),
       updatedAt: now()
     };
-    if (isRule) {
-      messaging.deliveryMode(body.mqBindingCode);
-      if (!current && list.some((r) => r.ruleCode === body.ruleCode)) throw new MockFailure('规则编码已存在');
-      const item = {
-        ...base,
-        ruleCode: current?.ruleCode ?? body.ruleCode,
-        status: current?.status ?? 'DRAFT',
-        versionNo: current?.versionNo ?? '1',
-        triggerSchemaVersion: body.triggerSchemaVersion ?? 1,
-        triggerOutcome: body.triggerOutcome ?? null,
-        bizType: body.bizType ?? null,
-        bizId: body.bizId ?? null,
-        mqBindingCode: body.mqBindingCode ?? null,
-        conditionPayload: '{}',
-        recipientStrategy: JSON.stringify(body.recipientStrategies),
-        templateBindings: JSON.stringify(body.templateBindings),
-        contextEnrichments: JSON.stringify(body.contextEnrichments ?? []),
-        throttlePolicy: JSON.stringify({ rateLimitSeconds: body.rateLimitSeconds }),
-        idempotencyPolicy: '{}',
-        publicationVersion: current
-          ? advance(String(current.publicationVersion), body.expectedPublicationVersion)
-          : '1',
-        publishedRevisionId: current?.publishedRevisionId ?? null,
-        draftRevisionId: next()
-      };
-      ruleHistory.set(String(item.id), [...(ruleHistory.get(id) ?? []), item]);
-      if (current) Object.assign(current, item);
-      else rules.unshift({ ...item });
-      return item;
-    }
-    const prior = scoped.find((item) => item.templateCode === (body.templateCode ?? current?.templateCode));
-    if (!current && prior?.status === 'DRAFT') throw new MockFailure('同编码的草稿已存在');
-    const draft = current?.status === 'DRAFT' ? current : undefined;
+    messaging.deliveryMode(body.mqBindingCode);
+    if (!current && list.some((r) => r.ruleCode === body.ruleCode)) throw new MockFailure('规则编码已存在');
     const item = {
       ...base,
-      id: draft?.id ?? next(),
-      languageTag: body.languageTag ?? 'zh-CN',
-      version: draft?.version ?? Number(prior?.version ?? 0) + 1,
-      publishedAt: undefined
+      ruleCode: current?.ruleCode ?? body.ruleCode,
+      status: current?.status ?? 'DRAFT',
+      versionNo: current?.versionNo ?? '1',
+      triggerSchemaVersion: body.triggerSchemaVersion ?? 1,
+      triggerOutcome: body.triggerOutcome ?? null,
+      bizType: body.bizType ?? null,
+      bizId: body.bizId ?? null,
+      mqBindingCode: body.mqBindingCode ?? null,
+      conditionPayload: '{}',
+      recipientStrategy: JSON.stringify(body.recipientStrategies),
+      templateBindings: JSON.stringify(body.templateBindings),
+      contextEnrichments: JSON.stringify(body.contextEnrichments ?? []),
+      throttlePolicy: JSON.stringify({ rateLimitSeconds: body.rateLimitSeconds }),
+      idempotencyPolicy: '{}',
+      publicationVersion: current ? advance(String(current.publicationVersion), body.expectedPublicationVersion) : '1',
+      publishedRevisionId: current?.publishedRevisionId ?? null,
+      draftRevisionId: next()
     };
-    if (draft) Object.assign(draft, item);
-    else templates.unshift(item);
+    ruleHistory.set(String(item.id), [...(ruleHistory.get(id) ?? []), item]);
+    if (current) Object.assign(current, item);
+    else rules.unshift({ ...item });
     return item;
   };
 }

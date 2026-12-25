@@ -21,10 +21,10 @@ test('缓存覆盖草稿发布、历史恢复生成新草稿，切换全局策�
   await confirm.locator('#metadata-publication-reason').fill('校准本地有效期');
   await confirm.getByRole('button', { name: '确认发布' }).click();
   await expect(row).toContainText('已发布');
-  await history.getByRole('button', { name: '查看V1' }).click();
+  await history.getByRole('button', { name: '查看版本 1' }).click();
   await history.getByText('恢复为新版本', { exact: true }).click();
   await page.getByText('确认恢复并创建新版本').click();
-  await expect(history.getByRole('button', { name: '查看V3' })).toBeVisible();
+  await expect(history.getByRole('button', { name: '查看版本 3' })).toBeVisible();
   await history.getByRole('button', { name: '关闭' }).click();
   await expect(row).toContainText('有待发布草稿');
   await main.getByText('全局策略', { exact: true }).click();
@@ -155,7 +155,7 @@ test('缓存覆盖取消不改变发布版，确认生成删除草稿，发布�
   await form.getByRole('button', { name: '关闭' }).click();
   await row.getByText('版本历史').click();
   await expect(history).toContainText('45 秒');
-  await expect(history.getByRole('button', { name: '查看V3' })).toBeVisible();
+  await expect(history.getByRole('button', { name: '查看版本 3' })).toBeVisible();
 });
 
 test('保留目标和法律保留分开翻页，固定销毁期限、已到期与释放的操作范围一致', async ({ entryPage: page }) => {

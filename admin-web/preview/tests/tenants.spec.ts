@@ -71,7 +71,7 @@ test('按应用发布初始化版本，切换旧版本并检查各自的历史�
   await expect(latest).toContainText('设为当前');
   const history = page.getByRole('dialog', { name: /应用初始化模板版本/ });
   await main.getByText('版本历史', { exact: true }).click();
-  await expect(history.getByRole('button', { name: '查看V2' })).toBeVisible();
+  await expect(history.getByRole('button', { name: '查看版本 2' })).toBeVisible();
   await expect(history.getByText('设为当前版本', { exact: true })).toBeEnabled();
   await history.getByRole('button', { name: '关闭' }).first().click();
   await choose(page, app, '协作中心（studio）');
@@ -79,8 +79,8 @@ test('按应用发布初始化版本，切换旧版本并检查各自的历史�
   await expect(latest).toHaveCount(0);
   await main.getByText('版本历史', { exact: true }).click();
   await expect(history).toContainText('302');
-  await expect(history.getByRole('button', { name: '查看V1' })).toBeVisible();
-  await expect(history.getByRole('button', { name: '查看V2' })).toHaveCount(0);
+  await expect(history.getByRole('button', { name: '查看版本 1' })).toBeVisible();
+  await expect(history.getByRole('button', { name: '查看版本 2' })).toHaveCount(0);
 });
 
 test('禁止初始化当前租户当前应用，切换目标后关联任务并按编号回查', async ({ consolePage: page }) => {

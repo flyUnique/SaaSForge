@@ -43,6 +43,24 @@ it('merges captured-save pending with explicit editable template fields', async 
   expect(await screen.findByText('保存失败，输入已保留，请检查后重试。')).toBeInTheDocument();
 });
 
+it.each(['edit', 'view', 'revise'] as const)('only allows setting a new business version when revising (%s)', async mode => {
+  renderWithDesign(<MessageTemplateModal
+    ownerScope="TENANT" open saving={false} mode={mode} onCancel={vi.fn()} onSubmit={vi.fn()}
+    template={{
+      id: '800', appId: '10', tenantId: '102', templateCode: 'notice', templateName: '任务通知',
+      channels: ['INBOX'], contentFormat: 'PLAIN_TEXT', messageType: 'TRANSACTIONAL',
+      version: 7, latestVersion: 9, languageTag: 'zh-CN', status: mode === 'edit' ? 'DRAFT' : 'PUBLISHED',
+      bodyTemplate: '任务已完成', variablesSchema: '{}', configPayload: '{}', versionNo: '1',
+      createdAt: '2026-12-24T09:00:00Z', updatedAt: '2026-12-24T09:00:00Z', createdBy: '1', updatedBy: '1'
+    }}
+  />);
+  const version = await screen.findByRole('spinbutton', { name: '版本号' });
+  expect(screen.getByLabelText('模板编码')).toBeDisabled();
+  expect(version).toHaveValue(mode === 'revise' ? '10' : '7');
+  if (mode === 'revise') expect(version).toBeEnabled();
+  else expect(version).toBeDisabled();
+});
+
 it.each(['APP', 'TENANT'] as const)('creates a template with explicit %s ownership', async ownerScope => {
   const submit = vi.fn();
   renderWithDesign(<MessageTemplateModal ownerScope={ownerScope} open saving={false} mode="create" template={null} onCancel={vi.fn()} onSubmit={submit} />);

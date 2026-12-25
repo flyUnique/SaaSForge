@@ -28,5 +28,5 @@ test('创建向导校验必填项，发布后只绑定新版本，查看详情�
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   await row.getByText('版本历史').click();
-  await expect(drawer).toContainText('V1');
+  await expect(drawer).toContainText('版本 1');
 });
