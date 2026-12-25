@@ -3,7 +3,7 @@ import type { createFilesDemo } from './files';
 import { checksum, type Fields } from './runtime';
 import type { Enqueue } from './operations';
 
-export async function renderContract(title: string, values: Fields) {
+export async function renderContract(title: string, values: Fields, signedAt?: string) {
   const doc = await PDFDocument.create();
   doc.setTitle(title);
   const pairs = Object.entries(values);
@@ -18,7 +18,7 @@ export async function renderContract(title: string, values: Fields) {
     ctx.fillRect(0, 0, 595, 842);
     ctx.fillStyle = '#2c5593';
     ctx.font = '600 12px sans-serif';
-    ctx.fillText('SaaSForge    /    签署版面预览', 52, 55);
+    ctx.fillText(signedAt ? 'SaaSForge    /    模拟签署存档' : 'SaaSForge    /    签署版面预览', 52, 55);
     ctx.fillStyle = '#17233a';
     ctx.font = '600 24px sans-serif';
     ctx.fillText(index ? title + ' · 签署页' : title, 52, 121, 490);
@@ -40,6 +40,12 @@ export async function renderContract(title: string, values: Fields) {
     ctx.strokeStyle = '#c1ccdc';
     ctx.strokeRect(72, 722, 120, 48);
     ctx.strokeRect(367, 722, 120, 48);
+    if (signedAt) {
+      ctx.fillStyle = '#2c5593';
+      ctx.font = '600 12px sans-serif';
+      ctx.fillText('已模拟签署', 100, 750);
+      ctx.fillText(signedAt.slice(0, 10), 387, 750);
+    }
     ctx.fillText(String(index + 1) + ' / ' + count, 506, 807);
     const page = doc.addPage([595, 842]);
     page.drawImage(await doc.embedPng(canvas.toDataURL('image/png')), { x: 0, y: 0, width: 595, height: 842 });

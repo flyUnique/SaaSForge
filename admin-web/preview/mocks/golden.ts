@@ -10,7 +10,7 @@ import { sampleDocument, sampleArtifact, type createParseRequests } from './pars
 import { parseFlowFacts } from './parseFlows';
 import { demoCode, type createParseProfiles } from './parseProfiles';
 import type { Enqueue } from './operations';
-import { demoTenants } from './tenants';
+import { isDevelopmentTenant } from './tenants';
 
 const now = () => new Date().toISOString();
 const hash = async (data: unknown) => (await contentDigest(data)).slice(7);
@@ -90,7 +90,7 @@ export function createGolden(
     };
   }
   // Keep the short demo library. The development tenant has multiple authorized pages.
-  if (demoTenants.some((tenant) => tenant.tenantId === tenantId && tenant.tenantCode === 'dev')) {
+  if (isDevelopmentTenant(tenantId)) {
     for (const id of ['105', '109', '113', '117', '121']) {
       const source = selection(id);
       const variants = [

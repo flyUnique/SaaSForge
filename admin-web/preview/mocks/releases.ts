@@ -1,4 +1,4 @@
-import { demoTenants } from './tenants';
+import { isDevelopmentTenant } from './tenants';
 import type { createCredentialsDemo } from './credentials';
 import type { Enqueue } from './operations';
 import type {
@@ -73,7 +73,7 @@ export function createReleases(
       ],
       '1',
       // This received package points to the source created by the default data-source action.
-      demoTenants.find((t) => t.tenantId === tenantId)?.tenantCode === 'dev' ? 'CURRENT_APP_DB' : undefined
+      isDevelopmentTenant(tenantId) ? 'CURRENT_APP_DB' : undefined
     )
     .then((bundle) => {
       bundles.push(bundle);

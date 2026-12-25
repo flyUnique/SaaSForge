@@ -1,7 +1,7 @@
 import { imPage, type createImChannels } from './imChannels';
 import type { createFilesDemo } from './files';
 import { imConversation, type ConversationSample } from './imConversation';
-import { demoTenants } from './tenants';
+import { isDevelopmentTenant } from './tenants';
 import { MockFailure, record, type DemoRequest } from './runtime';
 
 export function createIm(
@@ -21,7 +21,7 @@ export function createIm(
   create('61', '41', 'review');
   create('62', '42', 'handoff');
   // Exercise real 20-item cursors without changing the first tenant's short list.
-  if (demoTenants.some((t) => t.tenantId === tenantId && t.tenantCode === 'dev')) {
+  if (isDevelopmentTenant(tenantId)) {
     for (let n = 63; n < 82; n++) create(String(n), '41', 'archive');
     create('82', '41', 'team');
   }

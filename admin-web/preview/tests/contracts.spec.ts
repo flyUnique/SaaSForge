@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { login, openMenu, test } from './console';
+import { choose, login, openMenu, platform, test } from './console';
 
 test('文档模板编辑与字段映射，合同选择器仅在文档发布后读取新快照', async ({ consolePage: page }) => {
   const main = page.locator('main');
@@ -199,4 +199,43 @@ test('eSign 编辑保留脱敏值，停用印章使就绪检查失败，补绑�
   await main.getByText('检查就绪状态').click();
   await expect(main).toContainText('eSign 配置已就绪');
   await expect(main).not.toContainText('demo-seal-6');
+});
+
+test('合同编号允许小写，组合业务和状态筛选可清空，末页打开详情后仍保留页码', async ({ entryPage: page }) => {
+  await login(page, '研发租户');
+  await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+  await platform(page);
+  await openMenu(page, '/platform/contracts');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '合同实例' }).click();
+  const rows = main.locator('tr[data-row-key]:visible');
+  const search = main.getByRole('textbox', { name: '合同编号' });
+  await search.fill('ct-6002');
+  await search.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('CT-6002');
+  await main.locator('#bizType').fill('SERVICE');
+  await main.locator('#bizId').fill('202');
+  await choose(page, main.getByRole('combobox', { name: '状态', exact: true }), '失败');
+  await main.getByText('查询', { exact: true }).click();
+  await expect(rows).toHaveCount(0);
+  await main.getByText('重置', { exact: true }).click();
+  await expect(rows).toHaveCount(20);
+  await expect(search).toHaveValue('');
+  await main.locator('.ant-pagination-next').click();
+  await expect(rows).toHaveCount(2);
+  await expect(main.locator('.ant-pagination-next')).toHaveClass(/disabled/);
+  await main.getByRole('button', { name: '查看合同 CT-6002' }).click();
+  const detail = page.getByRole('dialog', { name: /合同 CT-6002/ });
+  await expect(detail).toContainText('示例技术有限公司');
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  await expect(detail).toBeHidden();
+  await expect(rows).toHaveCount(2);
+  await search.fill('ct-6022');
+  await main.getByText('查询', { exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('CT-6022');
+  await main.getByText('重置', { exact: true }).click();
+  await expect(rows).toHaveCount(20);
+  await expect(main.locator('.ant-pagination-prev')).toHaveClass(/disabled/);
 });

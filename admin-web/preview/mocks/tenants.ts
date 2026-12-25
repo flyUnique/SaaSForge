@@ -16,6 +16,10 @@ export const apps = [
 ];
 const now = () => new Date().toISOString();
 
+export function isDevelopmentTenant(tenantId: string) {
+  return demoTenants.some((tenant) => tenant.tenantId === tenantId && tenant.tenantCode === 'dev');
+}
+
 export function createTenants(activeTenantId: string, permissions: Fields[], enqueue: Enqueue, { users }: Directory) {
   let sequence = 1500;
   const next = () => String(++sequence);

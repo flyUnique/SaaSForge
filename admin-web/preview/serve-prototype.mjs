@@ -5,7 +5,7 @@ import { build, preview } from 'vite';
 const testing = process.argv.includes('--test');
 const port = testing ? 15174 : Number(process.env.PROTOTYPE_PORT || 15173);
 const outDir = testing ? 'node_modules/.cache/prototype-dist' : 'node_modules/.cache/prototype-live';
-const input = ['prototype-hub', 'consent', 'attachment'].map((name) => resolve('preview', name + '.html'));
+const input = ['prototype-hub', 'consent', 'attachment', 'signing'].map((name) => resolve('preview', name + '.html'));
 await build({
   logLevel: 'warn',
   build: { outDir, emptyOutDir: true, assetsInlineLimit: 0, rollupOptions: { input } }

@@ -62,6 +62,20 @@ export function createSigning() {
     ],
     seals: [{ ...provider, id: '1503', sealProfileId: '1301', providerSealIdMasked: '***3' }]
   };
+  function bound(type: 'SIGNER_PROFILE' | 'SIGNING_ENTITY' | 'SEAL_PROFILE', id: unknown) {
+    const seal = type === 'SEAL_PROFILE';
+    return (seal ? bindings.seals : bindings.subjects).some(
+      (row) =>
+        row.status === 'ACTIVE' && (seal ? row.sealProfileId === id : row.subjectType === type && row.subjectId === id)
+    );
+  }
+  function canSign(contract: Fields) {
+    return (
+      bound('SIGNER_PROFILE', contract.signerProfileId) &&
+      bound('SIGNING_ENTITY', contract.signingEntityId) &&
+      (!contract.sealProfileId || bound('SEAL_PROFILE', contract.sealProfileId))
+    );
+  }
   function handle({ path, method, params, body }: DemoRequest) {
     const [, area, resource, kind, id, operation] = path.split('/');
     if (area === 'contracts' && resource === 'signing-identities') {
@@ -97,9 +111,13 @@ export function createSigning() {
       for (const slot of ['accountSubjectRef', 'organizationSubjectRef', 'sealSubjectRef']) {
         const subjectRef = body[slot] as Fields;
         if (!subjectRef) continue;
-        const list = slot === 'sealSubjectRef' ? bindings.seals : bindings.subjects;
-        if (!list.some((row) => row.status === 'ACTIVE' && (row.subjectId ?? row.sealProfileId) === subjectRef.id))
-          errors.push({ slot, subjectRef, message: '缺少启用的供应商绑定' });
+        const type =
+          slot === 'sealSubjectRef'
+            ? 'SEAL_PROFILE'
+            : slot === 'accountSubjectRef'
+              ? 'SIGNER_PROFILE'
+              : 'SIGNING_ENTITY';
+        if (!bound(type, subjectRef.id)) errors.push({ slot, subjectRef, message: '缺少启用的供应商绑定' });
       }
       return { ready: !errors.length, errors };
     }
@@ -121,5 +139,5 @@ export function createSigning() {
     list.unshift(created);
     return created;
   }
-  return { handle, directory };
+  return { handle, directory, canSign };
 }

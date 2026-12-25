@@ -5,16 +5,17 @@ import { MockFailure, type DemoRequest, type Fields } from './runtime';
 export function createShareSession(prefix = 'demo-') {
   const channels = new Map<string, BroadcastChannel>();
 
-  function publish(code: string, read: (query?: Fields) => unknown) {
+  function publish(code: string, read: (query?: Fields) => unknown, submit?: (payload: Fields) => unknown) {
     const previous = channels.get(code);
     previous?.close();
     const token = prefix + crypto.randomUUID();
     const channel = new BroadcastChannel(token);
     channels.set(code, channel);
     channel.onmessage = ({ data }) => {
-      if (data.type !== 'read') return;
+      if (data?.type !== 'read' && !(data?.type === 'submit' && submit)) return;
       try {
-        channel.postMessage({ type: 'result', id: data.id, value: read(data.query) });
+        const value = data.type === 'submit' ? submit!(data.query) : read(data.query);
+        channel.postMessage({ type: 'result', id: data.id, value });
       } catch {
         channel.postMessage({ type: 'result', id: data.id, error: '该演示版本已失效，请重新分享' });
       }
@@ -37,6 +38,14 @@ export function loadSharedPreview({ path, method, body }: DemoRequest) {
 }
 
 export function readShare(token: string, query?: Fields) {
+  return send(token, 'read', query);
+}
+
+export function submitShare(token: string, payload: Fields) {
+  return send(token, 'submit', payload);
+}
+
+function send(token: string, type: 'read' | 'submit', query?: Fields) {
   return new Promise((resolve, reject) => {
     const channel = new BroadcastChannel(token);
     const id = crypto.randomUUID();
@@ -51,6 +60,6 @@ export function readShare(token: string, query?: Fields) {
       if (data.error) reject(new MockFailure(data.error, 410));
       else resolve(data.value);
     };
-    channel.postMessage({ type: 'read', id, query });
+    channel.postMessage({ type, id, query });
   });
 }

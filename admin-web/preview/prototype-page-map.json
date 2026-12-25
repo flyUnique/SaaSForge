@@ -159,7 +159,9 @@
       "pageSource": "packages/platform-console/src/pages/contracts/ContractsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "contracts.spec.ts"
+        "contracts.spec.ts",
+        "contractSign.spec.ts",
+        "contractSigners.spec.ts"
       ]
     },
     {
@@ -169,7 +171,9 @@
       "pageSource": "packages/platform-console/src/pages/contracts/ContractsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "contracts.spec.ts"
+        "contracts.spec.ts",
+        "contractSign.spec.ts",
+        "contractSigners.spec.ts"
       ]
     },
     {

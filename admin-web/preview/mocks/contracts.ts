@@ -1,7 +1,23 @@
-import { advance, matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import type {
+  ContractSignerDefinition,
+  ContractBusinessSignerPayload,
+  EsignFlow
+} from '../../../packages/platform-console/src/entities/contract/types';
+import { isDevelopmentTenant } from './tenants';
+import {
+  advance,
+  keywordMatches,
+  matchesFields,
+  MockFailure,
+  pageOf,
+  record,
+  type DemoRequest,
+  type Fields
+} from './runtime';
 import type { createFilesDemo } from './files';
 import type { Enqueue } from './operations';
 import { createSigning } from './signing';
+import { closeSigningLinks, createSigningInvitations, freezeSigners, signingFlow } from './contractSigning';
 import { historyResult } from './history';
 import { createContractPreview, renderContract } from './contractPreview';
 
@@ -65,7 +81,7 @@ function initialVersion() {
   };
 }
 
-export function createContracts(files: ReturnType<typeof createFilesDemo>, enqueue: Enqueue) {
+export function createContracts(tenantId: string, files: ReturnType<typeof createFilesDemo>, enqueue: Enqueue) {
   const signing = createSigning();
   const previews = createContractPreview(files, enqueue);
   let sequence = 3300;
@@ -243,8 +259,9 @@ export function createContracts(files: ReturnType<typeof createFilesDemo>, enque
       }
     });
   }
-  const instances = createInstances(files, enqueue, templates, versions, signing.directory);
-  return (request: DemoRequest) => {
+  const invitations = createSigningInvitations(files);
+  const instances = createInstances(tenantId, files, enqueue, templates, versions, signing, invitations);
+  function handle(request: DemoRequest) {
     const { path, method, body, params } = request;
     const [, area, resource, id, op, versionId, action, jobId] = path.split('/');
     if (area === 'metadata-changes' && resource === 'CONTRACT_TEMPLATE')
@@ -272,56 +289,38 @@ export function createContracts(files: ReturnType<typeof createFilesDemo>, enque
     if (method === 'PUT') return Object.assign(template, body, { versionNo, updatedAt: now() });
     if (op === 'disable' || op === 'enable')
       return Object.assign(template, { status: op === 'disable' ? 'DISABLED' : 'ACTIVE', versionNo, updatedAt: now() });
-  };
+  }
+  return { handle, close: invitations.close };
 }
 
 function createInstances(
+  tenantId: string,
   files: ReturnType<typeof createFilesDemo>,
   enqueue: Enqueue,
   templates: Fields[],
   versions: Fields[],
-  roles: Record<string, Fields[]>
+  signing: ReturnType<typeof createSigning>,
+  invitations: ReturnType<typeof createSigningInvitations>
 ) {
+  const roles = signing.directory;
   let sequence = 6000;
   const next = () => String(++sequence);
   const list: Fields[] = [];
   const receipts = new Map<string, Fields>();
-  const flows = new Map<string, Fields>();
+  const flows = new Map<string, EsignFlow>();
   function startSigning(item: Fields) {
     const id = String(item.id);
-    const signerId = next();
-    const signer = (item.signerSnapshot as Fields[])[0];
-    const organizationName = (item.signingEntitySnapshot as Fields).entityName;
-    const flow = {
-      flowId: next(),
-      flowNo: 'ES-' + id,
-      provider: 'ESIGNBAO',
-      bizType: 'CONTRACT_INSTANCE',
-      bizId: id,
-      sourceFileCode: item.generatedFileCode,
-      status: 'SIGNING',
-      signMode: (item.signingPolicySnapshot as Fields).signMode,
-      signers: [
-        {
-          signerId,
-          signerKey: signer.signerKey,
-          signerType: 'ORGANIZATION',
-          signerRole: '我方',
-          operatorName: signer.signerName,
-          organizationName,
-          required: true,
-          status: 'PENDING',
-          signOrder: 1
-        }
-      ],
-      signFields: (item.signFieldSnapshot as Fields[]).map((field) => ({
-        ...field,
-        fieldId: next(),
-        signerId,
-        action: 'ORG_SEAL'
-      }))
-    };
+    const flow = signingFlow(item, next);
     flows.set(id, flow);
+    if (!signing.canSign(item)) {
+      Object.assign(flow, { status: 'FAILED', lastError: '缺少启用的供应商绑定' });
+      Object.assign(item, {
+        status: 'GENERATED',
+        latestSigningAttempt: { status: 'FAILED', failureReason: flow.lastError }
+      });
+      return;
+    }
+    invitations.invite(item, flow);
     Object.assign(item, { status: 'SIGNING', latestSigningAttempt: { status: 'SIGNING' } });
   }
   function create(body: Fields, status = 'GENERATED') {
@@ -340,6 +339,7 @@ function createInstances(
       bizId: body.bizId,
       contractNo: 'CT-' + id,
       templateId: template.id,
+      templateName: template.templateName,
       templateVersionId: version.id,
       status,
       signingEntityId: entity.id,
@@ -347,7 +347,12 @@ function createInstances(
       sealProfileId: body.sealProfileId,
       variableSnapshot: structuredClone(body.variables as Fields),
       signingEntitySnapshot: structuredClone(entity),
-      signerSnapshot: [{ ...signer, source: 'OUR_SIDE', signerKey: 'OUR_SIDE' }],
+      signerSnapshot: freezeSigners(
+        version.signerSchema as ContractSignerDefinition[],
+        (body.businessSigners ?? []) as ContractBusinessSignerPayload[],
+        entity,
+        signer
+      ),
       signingPolicySnapshot: structuredClone(version.signingPolicy ?? {}),
       signFieldSnapshot: structuredClone(version.signFieldSchema ?? []),
       createdAt: now(),
@@ -360,20 +365,24 @@ function createInstances(
     list.unshift(item);
     return item;
   }
-  for (const status of ['FAILED', 'GENERATED'])
+  const sampleCount = isDevelopmentTenant(tenantId) ? 22 : 2;
+  for (let i = 1; i <= sampleCount; i++) {
+    const status = i % 4 === 1 ? 'FAILED' : 'GENERATED';
     create(
       {
         bizType: 'SERVICE',
-        bizId: status === 'FAILED' ? '201' : '202',
+        bizId: String(200 + i),
         contractTemplateCode: 'SERVICE',
-        variables: { customerName: '演示企业' },
+        variables: { customerName: i <= 2 ? '演示企业' : '演示企业 ' + i },
         signingEntityId: '1101',
         signingAuthorizationId: '1251',
         sealProfileId: '1301'
       },
       status
     );
+  }
   return ({ path, params, method, body }: DemoRequest) => {
+    invitations.refresh();
     if (path === '/esign/flows/latest') {
       const flow = flows.get(String(params.get('bizId')));
       if (!flow) throw new MockFailure('尚未发起签署', 404);
@@ -385,7 +394,7 @@ function createInstances(
         list.filter(
           (item) =>
             matchesFields(params, item, ['bizType', 'bizId', 'status']) &&
-            String(item.contractNo).includes(params.get('contractNo') ?? '')
+            keywordMatches(params, [String(item.contractNo)], 'contractNo')
         ),
         params
       );
@@ -407,10 +416,11 @@ function createInstances(
       enqueue('contract.generate', 'CONTRACT_INSTANCE', id, { contractNo: item.contractNo });
     } else if (op === 'start-signing' && item.status === 'GENERATED') {
       startSigning(item);
-    } else if (op === 'cancel') {
+    } else if (op === 'cancel' && ['PREPARING', 'GENERATED', 'SIGNING'].includes(String(item.status))) {
       const flow = flows.get(id);
       if (flow) {
         Object.assign(flow, { status: 'CANCELLED', cancelledAt: now() });
+        closeSigningLinks(flow, 'CANCELLED');
         item.latestSigningAttempt = { status: 'CANCELLED' };
       }
       item.status = 'CANCELLED';

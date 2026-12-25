@@ -40,6 +40,7 @@ function createSession(tenantId: string) {
   const files = createFilesDemo();
   const im = createIm(tenantId, createImChannels(tenantId, agents, directory, credentials), files);
   const documents = createDocuments(files);
+  const contracts = createContracts(tenantId, files, operations.enqueue);
   const exchange = createExchange(tenantId, files);
   const bi = createBiDemo(exchange);
   const reports = createReportsDemo(bi.reportDatasets, files);
@@ -54,7 +55,7 @@ function createSession(tenantId: string) {
       createWorkflows(tenantId),
       createNotifications(tenantId, messaging, operations.enqueue, directory),
       documents.handle,
-      createContracts(files, operations.enqueue),
+      contracts.handle,
       createSandbox(),
       createManagedFunctions(),
       createCache(),
@@ -77,6 +78,7 @@ function createSession(tenantId: string) {
       agents.close();
       credentials.close();
       reports.close();
+      contracts.close();
       files.close();
       bi.close();
     }
