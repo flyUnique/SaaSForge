@@ -26,7 +26,10 @@ export function ReleasePushAction({ submission, disabled, history }: {
     const { button, keyboard, focus } = action;
     const { activeElement, body } = button.ownerDocument;
     // A delayed response must not take the user back from another field or section.
-    if (activeElement !== button && activeElement !== body && activeElement !== focus) return;
+    // Disabling this trigger can temporarily park focus on its own drawer title.
+    const onTitle = button.matches(':disabled') && activeElement?.id
+      && activeElement.id === button.closest('[role="dialog"]')?.getAttribute('aria-labelledby');
+    if (!onTitle && activeElement !== button && activeElement !== body && activeElement !== focus) return;
     const panel = button.closest('.ant-drawer-body');
     const frame = panel?.getBoundingClientRect();
     const bounds = button.getBoundingClientRect();

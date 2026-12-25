@@ -50,9 +50,12 @@ test('发布包选择精确版本、检查依赖、推送并从历史抽屉再�
   await dialog.getByText('生成发布包并检查依赖').click();
   await expect(dialog).toContainText('source.current');
   await choose(page, dialog.getByRole('combobox', { name: '已登记目标' }), 'test · demo');
-  await dialog.getByText('推送到目标').click();
-  await expect(dialog).toContainText('安装 ID：2');
-  await dialog.getByText('关闭', { exact: true }).last().click();
+  const push = dialog.getByRole('button', { name: '推送到目标', exact: true });
+  await push.press('Enter');
+  await expect(push).toBeDisabled();
+  await expect(dialog.getByRole('status', { name: /目标已接收，安装 ID：2/ })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
   await main.getByRole('row').filter({ hasText: 'risk-weekly' }).getByText('查看并推送').click();
   await expect(dialog).toContainText('不可变摘要');
   await choose(page, dialog.getByRole('combobox', { name: '已登记目标' }), 'test · demo');

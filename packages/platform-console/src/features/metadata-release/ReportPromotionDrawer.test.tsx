@@ -43,6 +43,25 @@ describe('ReportPromotionDrawer', () => {
     expect(screen.getByRole('status', { name: /目标已接收/ })).toHaveFocus();
   });
 
+  it('leaves focus in a different field when the keyboard push finishes later', async () => {
+    prepare();
+    const pending = deferred<{ targetEnvironmentId: string; installationId: string; state: string }>();
+    releaseApi.pushReleaseBundle.mockReturnValue(pending.promise);
+    renderDrawer();
+    await chooseOption('已发布版本', '修订 3');
+    await userEvent.click(screen.getByRole('button', { name: '生成发布包并检查依赖' }));
+    await chooseTarget('target-a');
+    screen.getByRole('button', { name: '推送到目标' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(releaseApi.pushReleaseBundle).toHaveBeenCalledOnce());
+    const selector = screen.getByRole('combobox', { name: '已发布版本' });
+    selector.focus();
+    expect(selector).toHaveFocus();
+    pending.resolve({ targetEnvironmentId: 'target-a', installationId: '701', state: 'RECEIVED' });
+    await screen.findByRole('status', { name: /目标已接收/ });
+    expect(selector).toHaveFocus();
+  });
+
   it('retries an uncertain push with the same idempotency key', async () => {
     prepare();
     releaseApi.pushReleaseBundle
