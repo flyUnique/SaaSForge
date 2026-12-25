@@ -18,9 +18,9 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
     const restore = () => {
       if (cancelled() || session !== getAuthSessionVersion() || !needsFocus()) return;
       restoreOverlayFocus(() => element);
-      if (!parent?.isConnected || parent.closest('[hidden], [inert], [aria-hidden="true"]')) return;
+      if (parent && (!parent.isConnected || parent.closest('[hidden], [inert], [aria-hidden="true"]'))) return;
       if (needsFocus()) restoreOverlayFocus(fallback);
-      if (needsFocus()) {
+      if (parent && needsFocus()) {
         restoreOverlayFocus(() => parent.querySelector<HTMLElement>('[role="heading"][tabindex="-1"]'));
       }
     };

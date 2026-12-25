@@ -1,7 +1,7 @@
 import { Alert, Button, DatePicker, Form, Input, Select, Space, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { Dayjs } from 'dayjs';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRetentionHold, listRetentionHolds, listRetentionTargetCatalog, listRetentionTargets, releaseRetentionHold, startRetentionRun } from '../../shared/api/dataRetentionApi';
 import type { CreateRetentionHold, RetentionHold, RetentionTarget } from '../../shared/api/dataRetentionApi';
 import { ApiError } from '../../shared/api/httpClient';
@@ -34,6 +34,7 @@ export function DataRetentionWorkbench({ tenantId, tenantName, canExecute, canHo
 }) {
   const requests = useRequestEpoch();
   const lock = useSubmissionLock();
+  const refreshHolds = useRef<HTMLButtonElement>(null);
   const confirm = useConfirmAction();
   const { message } = useFeedback();
   const mobile = useMediaQuery('(max-width: 767px)');
@@ -111,6 +112,7 @@ export function DataRetentionWorkbench({ tenantId, tenantName, canExecute, canHo
     if (!canHold || disabled || hold.status !== 'ACTIVE' || hold.tenantId !== tenantId) return;
     return lock.run(async () => {
       await confirm({ title: '释放法律保留？', content: `释放 ${hold.id} 后，${hold.targetCode} 中受此保留保护的数据可能在后续任务中被删除。当前操作不会立即清理数据。`, okText: '确认释放', cancelText: '保留不变', danger: true,
+        returnFocusTo: () => refreshHolds.current,
         onConfirm: () => write(async () => {
           const current = requests.begin('release-result');
           const result = await releaseRetentionHold(hold.id);
@@ -194,7 +196,7 @@ export function DataRetentionWorkbench({ tenantId, tenantName, canExecute, canHo
           ['createdAt', 'createdBy'], ['releasedAt', 'releasedBy']
         ]
       }}
-      title="法律保留" columns={holdColumns} dataSource={holdError ? [] : holds.items} loading={holdLoading} error={holdError} onRetry={() => { void loadHolds(); }} emptyText="当前租户没有匹配的法律保留" toolbar={<Button onClick={() => { void loadHolds(); }}>刷新保留</Button>} pagination={{ ...holdQuery, total: holds.total, onChange: (pageNo, pageSize) => setHoldQuery({ pageNo, pageSize }) }} />
+      title="法律保留" columns={holdColumns} dataSource={holdError ? [] : holds.items} loading={holdLoading} error={holdError} onRetry={() => { void loadHolds(); }} emptyText="当前租户没有匹配的法律保留" toolbar={<Button ref={refreshHolds} onClick={() => { void loadHolds(); }}>刷新保留</Button>} pagination={{ ...holdQuery, total: holds.total, onChange: (pageNo, pageSize) => setHoldQuery({ pageNo, pageSize }) }} />
     <DetailDrawer title="创建法律保留" open={!!holdTarget} width={560} onClose={() => { void editor.close(); }} closable={!lock.pending} keyboard={!lock.pending} maskClosable={false} destroyOnClose footer={<Space><Button disabled={lock.pending} onClick={() => { void editor.close(); }}>取消</Button><Button type="primary" disabled={disabled} loading={lock.pending} onClick={() => form.submit()}>提交法律保留</Button></Space>}>
       <Typography.Paragraph>当前租户：{tenantName}（{tenantId}）；目标：{holdTarget?.targetCode}</Typography.Paragraph>
       {writeBlocked ? <Alert type="warning" showIcon message="保留提交结果未知，输入已保留。请关闭后刷新法律保留列表核对；本页不会自动重发。" /> : null}

@@ -94,3 +94,30 @@ it('returns to a replacement control only inside its surviving parent dialog', a
   await Promise.resolve();
   expect(next).not.toHaveFocus();
 });
+
+it('uses an explicit page target only when the opening action disappears and focus is unclaimed', async () => {
+  const view = render(<><Button>刷新保留</Button><Button>释放保留</Button><Input /></>);
+  const refresh = screen.getByRole('button', { name: '刷新保留' });
+  const release = screen.getByRole('button', { name: '释放保留' });
+  release.focus();
+  const restore = captureOverlayOpener(undefined, () => refresh);
+  view.rerender(<><Button>刷新保留</Button><Input /></>);
+  const field = screen.getByRole('textbox');
+  field.focus();
+  restore?.();
+  await Promise.resolve();
+  expect(field).toHaveFocus();
+  field.blur();
+  restore?.();
+  await waitFor(() => expect(refresh).toHaveFocus());
+});
+
+it('ignores a fallback after the parent dialog has disappeared', async () => {
+  const view = render(<><Button>刷新列表</Button><div role="dialog"><Button>提交修改</Button></div></>);
+  const refresh = screen.getByRole('button', { name: '刷新列表' });
+  const restore = captureOverlayOpener(screen.getByRole('button', { name: '提交修改' }), () => refresh);
+  view.rerender(<><Button>刷新列表</Button></>);
+  restore?.();
+  await Promise.resolve();
+  expect(refresh).not.toHaveFocus();
+});

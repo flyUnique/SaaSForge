@@ -201,9 +201,14 @@ test('保留目标和法律保留分开翻页，固定销毁期限、已到期�
   await holds.locator('.ant-pagination-next').click();
   await expect(holdRows).toHaveCount(1);
   await expect(holdRows.first()).toContainText('已到期');
-  await holdRows.getByRole('button', { name: '释放保留', exact: true }).click();
-  await page.getByText('确认释放').click();
+  const release = holdRows.getByRole('button', { name: '释放保留', exact: true });
+  await release.press('Enter');
+  await page.getByRole('button', { name: '保留不变' }).press('Enter');
+  await expect(release).toBeFocused();
+  await release.press('Enter');
+  await page.getByRole('button', { name: '确认释放' }).press('Enter');
   await expect(holdRows).toHaveCount(20);
+  await expect(holds.getByRole('button', { name: '刷新保留' })).toBeFocused();
   await expect(holds).toContainText('共 20 条');
   await expect(holds.locator('.ant-pagination-next')).toHaveClass(/disabled/);
   await expect(targetRows).toHaveCount(9);
