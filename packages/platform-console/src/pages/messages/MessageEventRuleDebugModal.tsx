@@ -13,7 +13,7 @@ import type {
   TriggerDefinition,
   TriggerFieldDefinition
 } from '../../shared/api/notificationApi';
-import { channelLabel } from './messageCatalog';
+import { channelLabel, channelOptions } from './messageCatalog';
 import {
   buildNotificationTestRecipient,
   notificationLiveSendConfirmConfig,
@@ -45,7 +45,7 @@ type BoundChannelResult = {
   error?: string;
 };
 
-const CHANNEL_ORDER: readonly MessageChannel[] = ['INBOX', 'EMAIL', 'SMS', 'DINGTALK'];
+const CHANNEL_ORDER = channelOptions.map(option => option.value);
 
 function parseBoundChannels(templateBindings: string): BoundChannelResult {
   try {
@@ -178,7 +178,7 @@ export function MessageEventRuleDebugModal({
       ...buildNotificationTestRecipient(values)
     };
     if (values.liveSend && values.testChannel) {
-      confirmAction({
+      await confirmAction({
         ...notificationLiveSendConfirmConfig(values.testChannel, 'rule'),
         title: notificationLiveSendConfirmConfig(values.testChannel, 'rule').title,
         danger: true,

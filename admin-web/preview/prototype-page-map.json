@@ -234,6 +234,7 @@
         "parsing.spec.ts",
         "golden.spec.ts",
         "httpProfiles.spec.ts",
+        "messagesHttp.spec.ts",
         "linkedTabs.spec.ts"
       ]
     },
@@ -285,7 +286,8 @@
       "pageSource": "packages/platform-console/src/pages/messages/MessagesPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "messages.spec.ts"
+        "messages.spec.ts",
+        "messagesHttp.spec.ts"
       ]
     },
     {
@@ -295,7 +297,8 @@
       "pageSource": "packages/platform-console/src/pages/messages/MessagesPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "messages.spec.ts"
+        "messages.spec.ts",
+        "messagesHttp.spec.ts"
       ]
     },
     {
@@ -395,7 +398,8 @@
       "rendering": "production-component",
       "tests": [
         "messaging.spec.ts",
-        "messagingRevisions.spec.ts"
+        "messagingRevisions.spec.ts",
+        "messagesHttp.spec.ts"
       ]
     },
     {
@@ -406,7 +410,8 @@
       "rendering": "production-component",
       "tests": [
         "messaging.spec.ts",
-        "messagingRevisions.spec.ts"
+        "messagingRevisions.spec.ts",
+        "messagesHttp.spec.ts"
       ]
     },
     {
@@ -428,7 +433,8 @@
       "rendering": "production-component",
       "tests": [
         "messaging.spec.ts",
-        "messagingRevisions.spec.ts"
+        "messagingRevisions.spec.ts",
+        "messagesHttp.spec.ts"
       ]
     },
     {
@@ -543,6 +549,7 @@
       "rendering": "production-component",
       "tests": [
         "httpProfiles.spec.ts",
+        "messagesHttp.spec.ts",
         "linkedTabs.spec.ts"
       ]
     },
@@ -712,7 +719,6 @@
       "rendering": "production-component",
       "tests": [
         "exchange.spec.ts",
-        "exchangeImport.spec.ts",
         "biDependencies.spec.ts",
         "linkedTabs.spec.ts"
       ]
@@ -737,7 +743,6 @@
       "rendering": "production-component",
       "tests": [
         "exchange.spec.ts",
-        "exchangeImport.spec.ts",
         "biDependencies.spec.ts",
         "linkedTabs.spec.ts"
       ]

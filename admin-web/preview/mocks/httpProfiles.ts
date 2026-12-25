@@ -141,7 +141,7 @@ export function createHttpProfiles(credentials: Credentials, enqueue: Enqueue) {
     baseUrl: 'https://billing.example.com',
     allowedPathPatterns: ['/*'],
     allowedMethods: ['POST'],
-    allowedHeaderNames: ['Content-Type'],
+    allowedHeaderNames: ['Content-Type', 'Idempotency-Key', 'X-Request-Id'],
     allowPrivateNetwork: false,
     authType: 'NONE',
     timeoutSeconds: 20
@@ -162,6 +162,29 @@ export function createHttpProfiles(credentials: Credentials, enqueue: Enqueue) {
   ];
   const submitted = new Map<string, { fingerprint: string; jobId: string }>();
 
+  function requireTarget(profile: Profile, path: string, method: string, headers: string[]) {
+    const target = targetPath(path);
+    if (
+      !profile.enabled ||
+      !profile.allowedMethods.some((value) => value === method) ||
+      !profile.allowedPathPatterns.some((pattern) => matchesPath(pattern, target)) ||
+      headers.some((name) => !profile.allowedHeaderNames.includes(header(name)))
+    )
+      throw new MockFailure('请求不符合端点的调用限制');
+  }
+
+  function notificationTarget(id: unknown, path: unknown) {
+    const profile = record(profiles, (row) => row.id === id);
+    if (typeof path !== 'string' || path.includes('?')) throw new MockFailure('回调路径无效');
+    requireTarget(profile, path, 'POST', ['Content-Type', 'Idempotency-Key', 'X-Request-Id']);
+    return {
+      profileId: profile.id,
+      profileVersion: profile.versionNo,
+      origin: profileOrigin(profile.baseUrl, profile.allowPrivateNetwork),
+      finalPath: new URL(profile.baseUrl).pathname.replace(/\/$/, '') + path
+    };
+  }
+
   async function invoke(profile: Profile, input: HttpCallbackPayload) {
     const { idempotencyKey, path, method, body, headers } = input;
     const fingerprint = await contentDigest([profile.id, path, method, headers, body]);
@@ -170,15 +193,8 @@ export function createHttpProfiles(credentials: Credentials, enqueue: Enqueue) {
       if (prior.fingerprint !== fingerprint) throw new MockFailure('调用参数已改变', 409);
       return { jobId: prior.jobId };
     }
-    const target = targetPath(path);
-    if (
-      !profile.enabled ||
-      !profile.allowedMethods.some((value) => value === method) ||
-      !profile.allowedPathPatterns.some((pattern) => matchesPath(pattern, target)) ||
-      Object.keys(headers).some((name) => !profile.allowedHeaderNames.includes(header(name))) ||
-      new TextEncoder().encode(body).length > 2 * 1024 * 1024
-    )
-      throw new MockFailure('请求不符合端点的调用限制');
+    requireTarget(profile, path, method, Object.keys(headers));
+    if (new TextEncoder().encode(body).length > 2 * 1024 * 1024) throw new MockFailure('请求不符合端点的调用限制');
     // The local job contains no header values or request body. It never makes an HTTP call.
     const job = enqueue('http-callback', 'http_endpoint_profile', profile.id, {}, 'RUNNING', {
       profileId: profile.id,
@@ -233,5 +249,5 @@ export function createHttpProfiles(credentials: Credentials, enqueue: Enqueue) {
     if (!profile.enabled && id !== previous) throw new MockFailure('请选择启用的 HTTP 端点');
     return profile.id;
   }
-  return { handle, requireScheduleProfile };
+  return { handle, requireScheduleProfile, notificationTarget };
 }

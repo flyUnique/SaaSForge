@@ -11,6 +11,7 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
   const doc = element.ownerDocument;
   const session = getAuthSessionVersion();
   const parent = element.closest('[role="dialog"]');
+  const results = !fallback && !parent ? element.closest<HTMLElement>('.data-table-shell[role="region"][tabindex]') : null;
   return (cancelled: () => boolean = () => false) => {
     // A newly disabled opener can still be the active element until the next focus update.
     const needsFocus = () => doc.activeElement === doc.body ||
@@ -20,6 +21,10 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
       restoreOverlayFocus(() => element);
       if (parent && (!parent.isConnected || parent.closest('[hidden], [inert], [aria-hidden="true"]'))) return;
       if (needsFocus()) restoreOverlayFocus(fallback);
+      // A refreshed filter can remove the opening row while the detail drawer is still open.
+      if (!element.isConnected && results && !results.closest('[hidden], [aria-hidden="true"]') && needsFocus()) {
+        restoreOverlayFocus(() => results);
+      }
       if (parent && needsFocus()) {
         restoreOverlayFocus(() => parent.querySelector<HTMLElement>('[role="heading"][tabindex="-1"]'));
       }
@@ -27,8 +32,9 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
     queueMicrotask(() => {
       if (cancelled()) return;
       const focused = doc.activeElement;
-      // Confirmations can still own focus at afterClose. Removal does not always emit blur.
-      if (!focused?.closest('.ant-modal-confirm')) return restore();
+      // A closing overlay can still own focus until the exit animation removes it.
+      const closingDrawer = results && !element.isConnected && focused?.closest('.ant-drawer:not(.ant-drawer-open)');
+      if (!focused || (!closingDrawer && !focused.closest('.ant-modal-confirm'))) return restore();
       const onRelease = () => {
         observer.disconnect();
         focused.removeEventListener('blur', onRelease);

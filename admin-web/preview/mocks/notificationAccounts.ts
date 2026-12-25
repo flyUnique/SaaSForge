@@ -1,6 +1,17 @@
-import { advance, keywordMatches, matchesFields, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import type { createHttpProfiles } from './httpProfiles';
+import {
+  MockFailure,
+  advance,
+  keywordMatches,
+  matchesFields,
+  pageOf,
+  record,
+  type DemoRequest,
+  type Fields
+} from './runtime';
 
-export function createNotificationAccounts() {
+export type NotificationTarget = ReturnType<typeof createHttpProfiles>['notificationTarget'];
+export function createNotificationAccounts(resolve: NotificationTarget) {
   const now = () => new Date().toISOString();
   let seq = 710;
   const account = (data: Fields): Fields => ({
@@ -36,7 +47,7 @@ export function createNotificationAccounts() {
       id: '704',
       accountName: '任务状态回调',
       channel: 'HTTP_CALLBACK',
-      providerCode: 'HTTP_CALLBACK',
+      providerCode: 'http-callback',
       httpEndpointProfileId: '1',
       callbackPath: '/jobs'
     })
@@ -49,7 +60,20 @@ export function createNotificationAccounts() {
     canSelect: true
   };
   let defaultSignature: unknown = { textTemplate: '消息中心', inlineImages: [] };
-  return ({ method, path, body, params }: DemoRequest) => {
+  function enabled(channel: unknown, id: unknown) {
+    const account = record(list, (row) => row.id === id && row.channel === channel);
+    if (account.status !== 'ENABLED') throw new MockFailure('通道账号已停用');
+    return account;
+  }
+  function target(id: unknown) {
+    const account = enabled('HTTP_CALLBACK', id);
+    return {
+      accountId: String(id),
+      accountVersion: account.versionNo,
+      ...resolve(account.httpEndpointProfileId, account.callbackPath)
+    };
+  }
+  function handle({ method, path, body, params }: DemoRequest) {
     const [, , resource, id, action] = path.split('/');
     if (resource === 'email-settings') {
       if (id === 'smtp-credential') {
@@ -91,6 +115,8 @@ export function createNotificationAccounts() {
         ),
         params
       );
+    if ((method === 'POST' || method === 'PUT') && body.channel === 'HTTP_CALLBACK')
+      resolve(body.httpEndpointProfileId, body.callbackPath);
     if (!id && method === 'POST') {
       const item = account({
         ...body,
@@ -114,5 +140,7 @@ export function createNotificationAccounts() {
     item.versionNo = String(Number(item.versionNo) + 1);
     item.updatedAt = now();
     return item;
-  };
+  }
+  return { handle, target, enabled };
 }
+export type CallbackTarget = ReturnType<typeof createNotificationAccounts>['target'];

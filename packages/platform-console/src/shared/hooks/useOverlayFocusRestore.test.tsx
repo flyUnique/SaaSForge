@@ -121,3 +121,36 @@ it('ignores a fallback after the parent dialog has disappeared', async () => {
   await Promise.resolve();
   expect(refresh).not.toHaveFocus();
 });
+
+it('returns to the visible results region when a filtered row disappears, unless a target is supplied', async () => {
+  const table = (row: boolean, hidden = false, closing = false) => <>
+    <Button>刷新记录</Button>
+    <div role="region" className="data-table-shell" tabIndex={-1} hidden={hidden}>
+      {row && <Button>查看详情</Button>}
+    </div>
+    {closing && <div className="ant-drawer"><Button>关闭详情</Button></div>}
+  </>;
+  const view = render(table(true));
+  const region = screen.getByRole('region');
+  const trigger = screen.getByRole('button', { name: '查看详情' });
+  const refresh = screen.getByRole('button', { name: '刷新记录' });
+  trigger.focus();
+  const restore = captureOverlayOpener();
+  const explicit = captureOverlayOpener(trigger, () => refresh);
+  view.rerender(table(false, false, true));
+  const close = screen.getByRole('button', { name: '关闭详情' });
+  close.focus();
+  restore?.();
+  await Promise.resolve();
+  expect(close).toHaveFocus();
+  view.rerender(table(false));
+  await waitFor(() => expect(region).toHaveFocus());
+  region.blur();
+  explicit?.();
+  await waitFor(() => expect(refresh).toHaveFocus());
+  refresh.blur();
+  view.rerender(table(false, true));
+  restore?.();
+  await Promise.resolve();
+  expect(region).not.toHaveFocus();
+});

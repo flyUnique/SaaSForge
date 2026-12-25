@@ -21,10 +21,15 @@ it('publishes selected history and refreshes both authoritative history and owni
   });
   render(<App><MetadataVersionDrawer open identity={revision.identity} onClose={vi.fn()} dataSource={source}
     publicationEnabled onPublished={onPublished} /></App>);
-  fireEvent.click(await screen.findByRole('button', { name: /^发\s*布$/ }));
+  const publish = await screen.findByRole('button', { name: /^发\s*布$/ });
+  publish.focus();
+  fireEvent.click(publish);
   fireEvent.change(screen.getByRole('textbox', { name: '操作原因' }), { target: { value: '依赖检查完成' } });
-  fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+  const confirm = screen.getByRole('button', { name: '确认发布' });
+  confirm.focus();
+  fireEvent.click(confirm);
   await waitFor(() => expect(onPublished).toHaveBeenCalledWith('81'));
   await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   expect(await screen.findAllByText('当前生效')).not.toHaveLength(0);
+  await waitFor(() => expect(screen.getByRole('heading', { name: /版本 · sample/ })).toHaveFocus());
 });

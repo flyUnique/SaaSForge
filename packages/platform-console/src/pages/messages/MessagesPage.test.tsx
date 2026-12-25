@@ -88,6 +88,8 @@ describe('MessagesPage', () => {
     expect(await screen.findByText('尚未受理 HTTP 投递，未创建发送任务')).toBeInTheDocument();
     const detail = within(screen.getByRole('dialog', { name: '投递详情 · 30' }));
     expect(detail.getByText('正文预览')).toBeVisible();
+    expect(detail.getByRole('region', { name: 'HTTP 回调预览' })).toHaveTextContent('body');
+    expect(detail.queryByRole('region', { name: '站内信预览' })).not.toBeInTheDocument();
     expect(detail.queryByText('upstream-80')).not.toBeInTheDocument();
     await user.click(detail.getByRole('button', { name: /供应商与投递时间/ }));
     expect(detail.getByText('upstream-80')).toBeVisible();

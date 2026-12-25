@@ -1,12 +1,21 @@
 import type { RecipientStrategyBinding } from '../../../packages/platform-console/src/shared/api/notificationApi';
 import type { Directory } from './directory';
-import { estimate, lookups, resolveRecipients, taskFields, taskSample, testMessages } from './notificationRecipients';
-import { createNotificationAccounts } from './notificationAccounts';
+import { estimate, lookups, resolveRecipients, taskFields, taskSample, testTarget } from './notificationRecipients';
+import { createNotificationAccounts, type NotificationTarget } from './notificationAccounts';
 import { createDeliveries } from './deliveries';
 import type { createMessaging } from './messaging';
 import type { Enqueue } from './operations';
 import { historyResult, publicationActions } from './history';
-import { keywordMatches, matchesFields, pageOf, record, MockFailure, type DemoRequest, type Fields } from './runtime';
+import {
+  advance,
+  keywordMatches,
+  matchesFields,
+  pageOf,
+  record,
+  MockFailure,
+  type DemoRequest,
+  type Fields
+} from './runtime';
 
 const now = () => new Date().toISOString();
 const recipient = { strategyType: 'TASK_OWNER', channels: ['INBOX'], configPayload: {}, required: true };
@@ -56,6 +65,29 @@ const definitions = ['EVENT', 'ACTION'].map((kind) => ({
   resolvedTemplateVariables: taskFields
 }));
 
+function ruleSnapshot(row: Fields) {
+  return {
+    ruleCode: row.ruleCode,
+    ruleName: row.ruleName,
+    triggerKey: {
+      kind: row.triggerKind,
+      code: row.triggerCode,
+      outcome: row.triggerOutcome ?? null,
+      schemaVersion: row.triggerSchemaVersion
+    },
+    priority: row.priority,
+    conditionPayload: row.conditionPayload,
+    recipientStrategy: row.recipientStrategy,
+    templateBindings: row.templateBindings,
+    contextEnrichments: row.contextEnrichments,
+    throttlePolicy: row.throttlePolicy,
+    idempotencyPolicy: row.idempotencyPolicy,
+    bizType: row.bizType ?? null,
+    bizId: row.bizId ?? null,
+    mqBindingCode: row.mqBindingCode
+  };
+}
+
 function render(item: Fields, channel: unknown, variables: Fields = {}) {
   function interpolate(text: unknown) {
     return String(text ?? '').replace(/(?:\$\{|\{\{)\s*([\w.]+)\s*\}\}?/g, (match, key) =>
@@ -80,10 +112,11 @@ export function createNotifications(
   tenantId: string,
   messaging: ReturnType<typeof createMessaging>,
   enqueue: Enqueue,
-  directory: Directory
+  directory: Directory,
+  notificationTarget: NotificationTarget
 ) {
-  const deliveries = createDeliveries(tenantId, messaging, enqueue);
-  const accounts = createNotificationAccounts();
+  const accounts = createNotificationAccounts(notificationTarget);
+  const deliveries = createDeliveries(tenantId, messaging, enqueue, accounts.target);
   let seq = 11900;
   const next = () => String(++seq);
   const templates: Fields[] = [],
@@ -148,14 +181,16 @@ export function createNotifications(
       publishedRevisionId: next()
     });
   }
-  const ruleHistory = new Map<string, Fields[]>();
+  // Staging appends a content revision. Enabling or publishing only moves the runtime state or its head.
+  const ruleHistory = new Map<string, Fields[]>(rules.map((rule) => [String(rule.id), [{ ...rule }]]));
   const related = (item: Fields) =>
     templates.filter((row) => row.templateCode === item.templateCode && row.tenantId === item.tenantId);
   function publish(item: Fields) {
-    if (item.status !== 'DRAFT') throw new MockFailure('请先保存草稿');
+    if (item.ruleCode ? !item.draftRevisionId : item.status !== 'DRAFT') throw new MockFailure('请先保存草稿');
     if (item.ruleCode) {
+      messaging.deliveryMode(item.mqBindingCode);
       Object.assign(item, {
-        status: 'ENABLED',
+        status: item.status === 'DISABLED' ? 'DISABLED' : 'ENABLED',
         publishedRevisionId: item.draftRevisionId,
         draftRevisionId: null,
         publicationVersion: String(Number(item.publicationVersion) + 1)
@@ -172,20 +207,39 @@ export function createNotifications(
     const [, , , key] = request.path.split('/');
     const isRule = request.path.startsWith('/metadata-changes/MESSAGE_EVENT_RULE/');
     const scope = request.params.get('metadataScope') === 'APP' ? null : tenantId;
-    const rule = isRule ? record(rules, (row) => row.id === key) : null;
+    const rule = isRule ? record(rules, (row) => row.id === key && row.tenantId === scope) : null;
     const owner = rule ? rule.tenantId : scope;
     return historyResult(
       request,
       () => {
-        const rows = rule
-          ? [...(ruleHistory.get(key) ?? []), rule]
-          : templates.filter((row) => row.templateCode === decodeURIComponent(key) && row.tenantId === owner).reverse();
+        if (rule) {
+          return (ruleHistory.get(key) ?? []).map((row, i) => {
+            const id = String(row.draftRevisionId ?? row.publishedRevisionId);
+            const draft = rule.draftRevisionId === id;
+            const published = rule.publishedRevisionId === id;
+            return {
+              id,
+              revisionNo: i + 1,
+              versionNo: id,
+              status: draft ? 'DRAFT' : published ? 'PUBLISHED' : 'HISTORICAL',
+              effective: published && rule.status === 'ENABLED',
+              changedAt: String(row.updatedAt),
+              snapshot: ruleSnapshot(row),
+              schemaVersion: 2,
+              actions: publicationActions(draft, true),
+              apply: () => publish(rule)
+            };
+          });
+        }
+        const rows = templates
+          .filter((row) => row.templateCode === decodeURIComponent(key) && row.tenantId === owner)
+          .reverse();
         return rows.map((row, i) => ({
-          id: String(row.draftRevisionId ?? row.publishedRevisionId ?? row.id),
+          id: String(row.id),
           revisionNo: i + 1,
           versionNo: String(row.versionNo),
           status: String(row.status),
-          effective: row.status === 'PUBLISHED' || row.status === 'ENABLED',
+          effective: row.status === 'PUBLISHED',
           snapshot: row,
           actions: publicationActions(row.status === 'DRAFT' && i === rows.length - 1, true),
           apply: () => publish(row)
@@ -197,8 +251,10 @@ export function createNotifications(
   return (request: DemoRequest) => {
     const { path, params, method, body } = request;
     if (/^\/metadata-changes\/MESSAGE_(TEMPLATE|EVENT_RULE)\//.test(path)) return versions(request);
+    if (method === 'GET' && (path.startsWith('/async-jobs') || path.startsWith('/notifications/deliveries')))
+      deliveries.advance();
     if (!path.startsWith('/notifications/')) return;
-    const result = deliveries.handle(request) ?? accounts(request);
+    const result = deliveries.handle(request) ?? accounts.handle(request);
     if (result !== undefined) return result;
     const [, , resource, id, action] = path.split('/');
     const owner = (params.get('ownerScope') ?? body.ownerScope) === 'APP' ? null : tenantId;
@@ -235,13 +291,14 @@ export function createNotifications(
         renderBindings(body.templateBindings as Fields[]),
         body
       );
-      return deliveries.send(messages, String(body.idempotencyKey));
+      return deliveries.send(messages, String(body.idempotencyKey), body.mqBindingCode);
     }
     if (resource !== 'templates' && resource !== 'event-rules') return;
     const isRule = resource === 'event-rules';
     const list = isRule ? rules.filter((row) => row.tenantId === owner) : scoped;
     if (id === 'codes') return scoped.filter((row) => row.templateCode === decodeURIComponent(action));
     if (id === 'validate') {
+      if (isRule) messaging.deliveryMode(body.mqBindingCode);
       const issues = ((body.templateBindings as Fields[]) ?? [])
         .filter(
           (binding) =>
@@ -294,18 +351,50 @@ export function createNotifications(
         : (current.channels as string[])
             .filter((channel) => !body.testChannel || body.testChannel === channel)
             .map((channel) => render(current, channel, body.variables as Fields));
-      const recipients = isRule
-        ? resolveRecipients(directory, JSON.parse(String(current.recipientStrategy)), rendered, body)
+      const disabled = isRule && current.status === 'DISABLED';
+      if (disabled && body.liveSend) throw new MockFailure('已停用的规则仅支持干跑校验');
+      const target = body.liveSend
+        ? testTarget(body.testChannel, accounts.enabled, body.testRecipient as Fields)
         : null;
-      const sent = body.liveSend
-        ? deliveries.send(recipients?.messages ?? testMessages(rendered, body.testRecipient as Fields))
+      const diagnostics = !isRule
+        ? []
+        : target
+          ? [
+              {
+                strategyType: 'FIXED_RECIPIENTS',
+                status: 'RESOLVED',
+                resolvedCount: 1,
+                detail: '本次真发临时覆盖为 ' + target.description + '（规则原策略未改库）'
+              }
+            ]
+          : resolveRecipients(directory, JSON.parse(String(current.recipientStrategy)), rendered, body).diagnostics;
+      const sent = target
+        ? deliveries.send(
+            rendered.map((item) => ({ ...item, ...target.recipient })),
+            undefined,
+            isRule ? current.mqBindingCode : undefined
+          )
         : null;
+      const accepted = sent?.request.status === 'DISPATCHING';
       return {
         dryRun: !body.liveSend,
         success: true,
-        status: 'SUCCESS',
+        status: disabled ? 'RULE_DISABLED' : accepted ? 'ACCEPTED' : 'OK',
+        message: disabled ? '规则已停用，干跑校验通过，真实发送将被拒绝' : undefined,
         requestId: sent?.request.id,
-        deliveries: sent?.deliveries ?? [],
+        deliveries:
+          sent?.deliveries.map(
+            ({ id, channel, status, providerCode, providerStatus, providerErrorCode, asyncJobId }) => ({
+              id,
+              channel,
+              status,
+              providerCode,
+              providerStatus,
+              providerErrorCode,
+              target: target?.description,
+              asyncJobId: channel === 'HTTP_CALLBACK' ? asyncJobId : undefined
+            })
+          ) ?? [],
         ...(isRule
           ? {
               ruleCode: current.ruleCode,
@@ -316,7 +405,7 @@ export function createNotifications(
                 schemaVersion: current.triggerSchemaVersion
               },
               renderedBindings: rendered,
-              recipientDiagnostics: recipients?.diagnostics
+              recipientDiagnostics: diagnostics
             }
           : {
               templateId: current.id,
@@ -327,9 +416,27 @@ export function createNotifications(
             })
       };
     }
-    if (current && action === 'publish') return publish(current);
-    if (current && (action === 'enable' || action === 'disable')) {
-      current.status = action === 'enable' ? 'ENABLED' : 'DISABLED';
+    if (current && action === 'publish') {
+      if (
+        isRule &&
+        (body.metadataRevisionId !== current.draftRevisionId ||
+          body.expectedContentRevision !== current.draftRevisionId)
+      )
+        throw new MockFailure('版本已变更，请刷新重试', 409);
+      return publish(current);
+    }
+    if (current && isRule && (action === 'enable' || action === 'disable')) {
+      if (!current.publishedRevisionId) throw new MockFailure('请先发布规则');
+      const status = action === 'enable' ? 'ENABLED' : 'DISABLED';
+      if (current.status === status) return current;
+      if (status === 'ENABLED') {
+        const published = record(
+          ruleHistory.get(id) ?? [],
+          (row) => (row.draftRevisionId ?? row.publishedRevisionId) === current.publishedRevisionId
+        );
+        messaging.deliveryMode(published.mqBindingCode);
+      }
+      current.status = status;
       current.versionNo = String(Number(current.versionNo) + 1);
       current.updatedAt = now();
       return current;
@@ -350,10 +457,17 @@ export function createNotifications(
       updatedAt: now()
     };
     if (isRule) {
+      messaging.deliveryMode(body.mqBindingCode);
       if (!current && list.some((r) => r.ruleCode === body.ruleCode)) throw new MockFailure('规则编码已存在');
       const item = {
         ...base,
+        ruleCode: current?.ruleCode ?? body.ruleCode,
+        status: current?.status ?? 'DRAFT',
+        versionNo: current?.versionNo ?? '1',
         triggerSchemaVersion: body.triggerSchemaVersion ?? 1,
+        triggerOutcome: body.triggerOutcome ?? null,
+        bizType: body.bizType ?? null,
+        bizId: body.bizId ?? null,
         mqBindingCode: body.mqBindingCode ?? null,
         conditionPayload: '{}',
         recipientStrategy: JSON.stringify(body.recipientStrategies),
@@ -361,14 +475,15 @@ export function createNotifications(
         contextEnrichments: JSON.stringify(body.contextEnrichments ?? []),
         throttlePolicy: JSON.stringify({ rateLimitSeconds: body.rateLimitSeconds }),
         idempotencyPolicy: '{}',
-        publicationVersion: current?.publicationVersion ?? '1',
+        publicationVersion: current
+          ? advance(String(current.publicationVersion), body.expectedPublicationVersion)
+          : '1',
         publishedRevisionId: current?.publishedRevisionId ?? null,
         draftRevisionId: next()
       };
-      if (current) {
-        ruleHistory.set(id, [...(ruleHistory.get(id) ?? []), { ...current }]);
-        Object.assign(current, item);
-      } else rules.unshift(item);
+      ruleHistory.set(String(item.id), [...(ruleHistory.get(id) ?? []), item]);
+      if (current) Object.assign(current, item);
+      else rules.unshift({ ...item });
       return item;
     }
     const prior = scoped.find((item) => item.templateCode === (body.templateCode ?? current?.templateCode));

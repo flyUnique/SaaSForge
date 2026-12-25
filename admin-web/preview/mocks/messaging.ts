@@ -374,26 +374,65 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
     item.versionNo = version;
     return view(item);
   };
-  function targets() {
-    return resources
-      .filter(
-        (row) =>
-          row.kind === 'bindings' &&
-          row.owner.scope === 'APP' &&
-          row.channelCode === 'async-job' &&
-          row.status === 'ACTIVE'
-      )
-      .map((row) => {
-        const revision = active(row)!;
+  // A disabled default is still configured. Automatic delivery must not silently fall back to THREAD.
+  function deliveryOptions(selectedCode?: unknown) {
+    const bindings = resources.filter(
+      (row) => row.kind === 'bindings' && row.owner.scope === 'APP' && row.channelCode === 'async-job'
+    );
+    const targets = bindings
+      .flatMap((row) => {
+        const revision = active(row);
+        if (
+          row.status !== 'ACTIVE' ||
+          revision?.publishMode !== 'RELIABLE_OUTBOX' ||
+          revision.connection?.owner.scope !== 'APP'
+        )
+          return [];
+        const connection = resources.find((item) => item.kind === 'connections' && item.id === revision.connectionId);
+        if (
+          connection?.status !== 'ACTIVE' ||
+          !connection.actions.some(
+            (action) => action.action === 'ACTIVATE' && action.afterRevisionId === revision.connection?.revisionId
+          )
+        )
+          return [];
         const destination = revision.destination as Fields;
-        return {
-          code: row.code,
-          name: row.name,
-          brokerType: revision.brokerType,
-          destinationLabel: destination.topic ?? destination.exchange,
-          defaultTarget: row.defaultTarget
-        };
-      });
+        return [
+          {
+            code: row.code,
+            name: row.name,
+            brokerType: revision.brokerType,
+            destinationLabel:
+              revision.brokerType === 'RABBITMQ'
+                ? destination.exchange + ' / ' + destination.routingKey
+                : destination.topic,
+            defaultTarget: row.defaultTarget
+          }
+        ];
+      })
+      .sort((a, b) => a.code.localeCompare(b.code));
+    const defaultTarget = targets.find((item) => item.defaultTarget) ?? null;
+    const defaultState = defaultTarget
+      ? 'AVAILABLE'
+      : bindings.some((item) => item.defaultTarget)
+        ? 'UNAVAILABLE'
+        : 'UNCONFIGURED';
+    return {
+      targets,
+      selectedTarget: targets.find((item) => item.code === selectedCode) ?? null,
+      defaultTarget,
+      defaultAvailable: !!defaultTarget,
+      defaultState,
+      canSelectTarget: true,
+      mode: selectedCode || defaultState !== 'UNCONFIGURED' ? ('MQ' as const) : ('THREAD' as const)
+    };
   }
-  return { handle, targets };
+  function deliveryMode(code?: unknown) {
+    const options = deliveryOptions(code);
+    if (code && !options.selectedTarget) throw new MockFailure('指定 MQ 目标不可用或没有使用权限，请重新选择。');
+    if (!code && options.defaultState === 'UNAVAILABLE')
+      throw new MockFailure('应用默认 MQ 目标不可用，请恢复、改选或明确取消默认。');
+    return options.mode;
+  }
+  return { handle, deliveryOptions, deliveryMode };
 }

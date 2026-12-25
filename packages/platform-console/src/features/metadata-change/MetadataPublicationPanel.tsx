@@ -2,6 +2,7 @@ import { Alert, App, Button, Empty, Input, Modal, Space, Spin, Typography } from
 import { useEffect, useRef, useState } from 'react';
 import type { MetadataIdentity } from '../../entities/metadata-change/types';
 import { confirmCancelProps } from '../../shared/design/confirmCancelProps';
+import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
 import { ApiError } from '../../shared/api/httpClient';
 import { getMetadataPublication, publishMetadata } from '../../shared/api/metadataPublicationApi';
 import type { MetadataPublicationCapability, MetadataPublicationState } from '../../shared/api/metadataPublicationApi';
@@ -31,6 +32,8 @@ function PublicationPanel({ identity, revisionId, onPublished }: Props) {
   const { message, modal } = App.useApp();
   const [state, setState] = useState<MetadataPublicationState>();
   const [selected, setSelected] = useState<MetadataPublicationCapability>();
+  // A successful publication refreshes the parent drawer and can remove both dialog and opener.
+  useOverlayFocusRestore(Boolean(selected));
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [actionError, setActionError] = useState<string>();

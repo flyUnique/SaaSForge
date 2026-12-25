@@ -14,6 +14,7 @@ vi.mock('../../shared/api/iamApi', () => ({
 }));
 
 import { MessageEventRuleModal } from './MessageEventRuleModal';
+import { MessageEventRuleDebugModal } from './MessageEventRuleDebugModal';
 import type { RecipientStrategyDefinition, UpdateMessageEventRulePayload } from '../../shared/api/notificationApi';
 
 const audience: RecipientStrategyDefinition = {
@@ -128,4 +129,34 @@ it.each([false, true])('preserves an HTTP callback recipient with explicit MQ or
   await waitFor(() => expect(submit).toHaveBeenCalledOnce());
   expect(submit.mock.calls[0][0]).toMatchObject({mqBindingCode:clear ? null : 'rocket-jobs',templateBindings:[{channel:'HTTP_CALLBACK',templateCode:'callback'}],
     recipientStrategies:[{strategyType:'FIXED_RECIPIENTS',channels:['HTTP_CALLBACK'],configPayload:{recipients:[{recipientType:'HTTP_CALLBACK_TARGET',recipientId:'9007199254740993',channels:['HTTP_CALLBACK']}]}}]});
+});
+
+it('keeps an HTTP rule test locked during confirmation and sends the selected registered target', async () => {
+  const submit = vi.fn();
+  render(<MessageEventRuleDebugModal open saving={false} result={null} triggerDefinitions={[]}
+    rule={{
+      mqBindingCode: null, id: '101', appId: '2', tenantId: '9', ruleCode: 'callback', ruleName: 'Callback',
+      triggerKind: 'EVENT', triggerCode: 'test', triggerSchemaVersion: 1, status: 'ENABLED', priority: 0,
+      conditionPayload: '{}', recipientStrategy: '[]', throttlePolicy: '{}', idempotencyPolicy: '{}',
+      templateBindings: JSON.stringify([{ channel: 'HTTP_CALLBACK', templateCode: 'callback', required: true }]),
+      createdBy: '1', updatedBy: '1', createdAt: '', updatedAt: '', versionNo: '1',
+      publicationVersion: '2', draftRevisionId: null, publishedRevisionId: '102'
+    }} onSubmit={submit} onCancel={vi.fn()} />);
+  const live = await screen.findByRole('checkbox', { name: '真实发送到测试通道' });
+  expect(live).toBeEnabled();
+  fireEvent.click(live);
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '测试通道' }));
+  fireEvent.click(await screen.findByText('HTTP 回调', { selector: '.ant-select-item-option-content' }));
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: 'HTTP 回调目标' }));
+  fireEvent.click(await screen.findByText('Callback receiver', { selector: '.ant-select-item-option-content' }));
+  fireEvent.click(screen.getByRole('button', { name: '真实发送' }));
+  const confirm = await screen.findByRole('button', { name: '确认发送' });
+  expect(screen.getAllByRole('button', { name: /关\s*闭/ }).at(-1)).toBeDisabled();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(confirm);
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  expect(submit).toHaveBeenCalledWith(expect.objectContaining({
+    liveSend: true, testChannel: 'HTTP_CALLBACK', testRecipient: { channelAccountId: '9007199254740993' }
+  }));
+  await waitFor(() => expect(confirm).not.toBeInTheDocument());
 });

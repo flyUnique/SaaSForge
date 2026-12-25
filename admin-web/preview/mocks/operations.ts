@@ -82,7 +82,25 @@ export function createOperationsDemo(tenantId = '101') {
       ['report.snapshot', 'report', 'SUCCEEDED'],
       ['file.parse', 'file', 'FAILED']
     ][i % 3];
-    if (i === 0) return job(tenantId, '1001', jobType, 'notification-delivery', '5102', 'SUCCEEDED', now());
+    if (i === 0) {
+      const unknown = job(
+        tenantId,
+        '1001',
+        'notification.send-delivery',
+        'message_delivery',
+        '5102',
+        'FAILED',
+        new Date(Date.now() - 3600000).toISOString()
+      );
+      Object.assign(unknown, {
+        canRetry: false,
+        attempts: 1,
+        triggerMode: 'THREAD',
+        lastError: 'NOTIFICATION_HTTP_UNKNOWN',
+        payload: { deliveryId: '5102' }
+      });
+      return unknown;
+    }
     return job(
       tenantId,
       String(1001 + i),

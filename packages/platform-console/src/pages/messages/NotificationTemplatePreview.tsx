@@ -138,6 +138,16 @@ export function NotificationTemplatePreview({
   const emailSignatureContentFormat: MessageContentFormat =
     contentFormat === 'PLAIN_TEXT' ? 'PLAIN_TEXT' : 'HTML';
 
+  if (channel === 'HTTP_CALLBACK') {
+    return (
+      <section className="notification-preview" aria-label="HTTP 回调预览">
+        <PreviewHeader label="HTTP 回调预览" meta={contentFormat} />
+        {renderedSubject ? <strong className="notification-preview__title">{renderedSubject}</strong> : null}
+        <div className="notification-preview__plain">{renderedBody}</div>
+      </section>
+    );
+  }
+
   if (channel === 'EMAIL') {
     return (
       <section className="notification-preview notification-preview--email" aria-label="邮件预览">

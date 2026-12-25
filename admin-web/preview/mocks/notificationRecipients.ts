@@ -101,14 +101,40 @@ export function resolveRecipients(
   return { diagnostics, messages: [...unique.values()] };
 }
 
-export function testMessages(rendered: Fields[], testRecipient: Fields = {}) {
-  return rendered.map((item) => {
-    if (item.channel === 'EMAIL' && testRecipient.emailAddress)
-      return { ...item, ...address('EMAIL_ADDRESS', String(testRecipient.emailAddress)) };
-    if (item.channel === 'SMS' && testRecipient.phoneNumber)
-      return { ...item, ...address('PHONE_NUMBER', String(testRecipient.phoneNumber)) };
-    if (item.channel === 'DINGTALK')
-      return { ...item, ...address('DINGTALK_GROUP', String(testRecipient.channelAccountId)) };
-    return { ...item, ...address('SYS_USER', '1001') };
-  });
+// Trial sends override the recipient only for this request. Never echo an unmasked address in the receipt.
+export function testTarget(
+  channel: unknown,
+  enabled: (channel: unknown, id: unknown) => Fields,
+  selected: Fields = {}
+) {
+  if (channel === 'INBOX') return { description: '当前系统用户', recipient: address('SYS_USER', '1001') };
+  if (channel === 'EMAIL' && selected.emailAddress) {
+    const email = String(selected.emailAddress);
+    const masked = (email.indexOf('@') > 1 ? email[0] : '') + '***' + email.slice(email.indexOf('@'));
+    return {
+      description: '邮箱 ' + masked,
+      recipient: { recipientType: 'EMAIL_ADDRESS', recipientAddressMask: masked }
+    };
+  }
+  if (channel === 'SMS' && selected.phoneNumber) {
+    const phone = String(selected.phoneNumber);
+    const masked = phone.length > 6 ? phone.slice(0, 4) + '****' + phone.slice(-4) : '****';
+    return {
+      description: '手机号 ' + masked,
+      recipient: { recipientType: 'PHONE_NUMBER', recipientAddressMask: masked }
+    };
+  }
+  if (channel === 'HTTP_CALLBACK' || channel === 'DINGTALK') {
+    const account = enabled(channel, selected.channelAccountId);
+    return channel === 'HTTP_CALLBACK'
+      ? {
+          description: 'HTTP 回调 ' + account.accountName,
+          recipient: address('HTTP_CALLBACK_TARGET', String(account.id))
+        }
+      : {
+          description: '钉钉群 ' + account.accountName,
+          recipient: address('DINGTALK_GROUP', String(account.providerCode))
+        };
+  }
+  throw new MockFailure('请选择测试通道并填写测试收件人');
 }

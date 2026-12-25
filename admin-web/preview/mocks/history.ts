@@ -10,6 +10,7 @@ type Revision = {
   changedAt?: string;
   operation?: 'CREATE' | 'UPDATE' | 'RESTORE' | 'DELETE';
   snapshot: Fields;
+  schemaVersion?: number;
   actions?: { action: string; label: string; available: boolean; reason?: string }[];
   apply?: (action: string) => void;
 };
@@ -71,7 +72,11 @@ export function historyResult(
       canRestore: item.canRestore ?? false,
       versionLabel: 'V' + item.revisionNo,
       contentRevision: item.versionNo,
-      snapshot: { schemaVersion: 1, canonicalJson: JSON.stringify(item.snapshot), digest: 'demo-' + item.id }
+      snapshot: {
+        schemaVersion: item.schemaVersion ?? 1,
+        canonicalJson: JSON.stringify(item.snapshot),
+        digest: 'demo-' + item.id
+      }
     }))
     .reverse();
   return revisionId ? record(items, (row) => row.id === revisionId) : pageOf(items, params);
