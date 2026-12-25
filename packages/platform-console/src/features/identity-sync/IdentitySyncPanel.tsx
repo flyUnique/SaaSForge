@@ -8,6 +8,7 @@ import type { PageResult } from '../../shared/api/pageTypes';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
+import { formatDateTime } from '../../shared/utils/dateTime';
 import { IdentityBindingDialog } from './IdentityBindingDialog';
 import { IdentitySyncRunDetails, syncStatusLabels } from './IdentitySyncRunDetails';
 
@@ -65,12 +66,12 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
       <DataTableShell
         recordLayout={{ title: 'sourceCode', status: 'status' }}
         title="同步记录" loading={runLoading} error={runError} onRetry={() => void loadRuns()} dataSource={(runs?.items ?? []).map(run => ({ ...run, id: run.runId }))}
-        columns={[{ title: '来源', dataIndex: 'sourceCode' }, { title: '状态', key: 'status', render: (_, run) => syncStatusLabels[run.status] }, { title: '已处理', dataIndex: 'processedCount' }, { title: '提交时间', dataIndex: 'requestedAt' }, { title: '操作', key: 'actions', render: (_, run) => <Button onClick={() => setDetail(run.runId)}>查看详情</Button> }]}
+        columns={[{ title: '来源', dataIndex: 'sourceCode' }, { title: '状态', key: 'status', render: (_, run) => syncStatusLabels[run.status] }, { title: '已处理', dataIndex: 'processedCount' }, { title: '提交时间', dataIndex: 'requestedAt', render: formatDateTime }, { title: '操作', key: 'actions', render: (_, run) => <Button onClick={() => setDetail(run.runId)}>查看详情</Button> }]}
         pagination={{ ...runQuery, total: runs?.total ?? 0, onChange: (pageNo, pageSize) => setRunQuery({ pageNo, pageSize }) }} />
       <DataTableShell
         recordLayout={{ title: 'externalUuid', status: 'status' }}
-        title="来源身份与本地用户" loading={identityLoading} error={identityError} onRetry={() => void loadIdentities()} emptyText={source ? '暂无来源身份，请先执行同步' : '请先选择来源'}
-        toolbar={<Space><Input aria-label="搜索来源身份" placeholder="搜索来源 UUID 或本地用户" value={keyword} onChange={e => setKeyword(e.target.value)} /><Button disabled={!source} onClick={() => { setFilter(keyword); setIdentityQuery({ pageNo: 1, pageSize: 20 }); }}>查询</Button></Space>}
+        title="来源身份与本地用户" loading={identityLoading} error={identityError} onRetry={() => void loadIdentities()} emptyText={!source ? '请先选择来源' : filter.trim() ? '未找到匹配的来源身份' : '暂无来源身份，请先执行同步'}
+        toolbar={<Space><Input aria-label="搜索来源身份" placeholder="搜索来源 UUID" value={keyword} onChange={e => setKeyword(e.target.value)} /><Button disabled={!source} onClick={() => { setFilter(keyword); setIdentityQuery({ pageNo: 1, pageSize: 20 }); }}>查询</Button></Space>}
         dataSource={(identities?.items ?? []).map(identity => ({ ...identity, id: identity.identityId }))}
         columns={[{ title: '来源 UUID', dataIndex: 'externalUuid' }, { title: '本地用户', key: 'user', render: (_, identity) => identity.displayName ?? identity.username ?? '尚未绑定' },
           { title: '来源状态', key: 'status', render: (_, identity) => identity.status === 'ACTIVE' ? '在职' : '已离职' }, { title: '维护方式', key: 'maintenance', render: (_, identity) => identity.maintenanceMode === 'DIRECTORY_MANAGED' ? '目录管理用户' : '仅登录身份关联' },

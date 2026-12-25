@@ -1,8 +1,10 @@
 import type { Directory } from './directory';
 import type { Enqueue } from './operations';
-import { keywordMatches, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import { MockFailure, pageOf, record, rowsAfterId, type DemoRequest, type Fields } from './runtime';
+import { isDevelopmentTenant } from './tenants';
 
-export function createSync({ users }: Directory, enqueue: Enqueue) {
+export function createSync(tenantId: string, { users }: Directory, enqueue: Enqueue) {
+  const development = isDevelopmentTenant(tenantId);
   let sequence = 6600;
   const next = () => String(++sequence);
   const sources = [
@@ -17,20 +19,21 @@ export function createSync({ users }: Directory, enqueue: Enqueue) {
         externalUuid: String(30100 + index),
         dingUserId: 'demo-' + (index + 1),
         sourceCode,
-        status: 'ACTIVE',
+        status: development && sourceCode === 'staff' && index === 27 ? 'INACTIVE' : 'ACTIVE',
         userId,
-        maintenanceMode: index % 2 ? 'DIRECTORY_MANAGED' : 'AUTHENTICATION_ONLY'
+        maintenanceMode: userId && sourceCode === 'staff' && index % 2 ? 'DIRECTORY_MANAGED' : 'AUTHENTICATION_ONLY'
       };
     })
   );
   const runs: Fields[] = [];
   const receipts = new Map<string, Fields>();
   const items = new Map<string, Fields[]>();
-  function sync(sourceCode: string, initial = false) {
+  function sync(sourceCode: string, hoursAgo = 0) {
+    const initial = !runs.some((run) => run.sourceCode === sourceCode);
     record(sources, (item) => item.sourceCode === sourceCode);
     const runId = next();
     const records = identities.filter((identity) => identity.sourceCode === sourceCode);
-    const requestedAt = new Date(Date.now() - (initial ? 3600000 : 0)).toISOString();
+    const requestedAt = new Date(Date.now() - hoursAgo * 3600000).toISOString();
     const results = records.map((identity, index) => ({
       itemId: next(),
       runId,
@@ -41,11 +44,11 @@ export function createSync({ users }: Directory, enqueue: Enqueue) {
       externalIdentityId: identity.identityId,
       userId: identity.userId ?? null,
       outcome: identity.userId ? (initial ? 'CREATED' : 'UNCHANGED') : 'CONFLICT',
-      errorCode: identity.userId ? null : 'UNBOUND_IDENTITY',
+      errorCode: identity.userId ? null : 'IAM_ACCOUNT_CONFLICT',
       occurredAt: requestedAt
     }));
     const count = (status: string) => String(results.filter((item) => item.outcome === status).length);
-    const jobId = initial ? '6600' : enqueue('directory.sync', 'directory', runId, { runId, sourceCode }).jobId;
+    const jobId = hoursAgo ? next() : enqueue('directory.sync', 'directory', runId, { runId, sourceCode }).jobId;
     const run = {
       errorCode: null,
       sourceCode,
@@ -69,7 +72,9 @@ export function createSync({ users }: Directory, enqueue: Enqueue) {
     runs.unshift(run);
     return run;
   }
-  sync(sources[0].sourceCode, true);
+  for (let hoursAgo = development ? 22 : 1; hoursAgo > 0; hoursAgo--) {
+    sync(sources[(hoursAgo - 1) % sources.length].sourceCode, hoursAgo);
+  }
   return ({ path, params, body, method }: DemoRequest) => {
     if (!path.startsWith('/iam/identity-sync/')) return;
     const [, , , resource, id, op] = path.split('/');
@@ -84,6 +89,8 @@ export function createSync({ users }: Directory, enqueue: Enqueue) {
       if (op === 'items') return pageOf(items.get(id) ?? [], params);
       return record(runs, (run) => run.runId === id);
     }
+    const keyword = params.get('keyword')?.trim() ?? '';
+    if (keyword.length > 100) throw new MockFailure('搜索词不能超过 100 个字符');
     if (resource === 'identities') {
       const rows = identities
         .filter((identity) => identity.sourceCode === params.get('sourceCode'))
@@ -98,17 +105,19 @@ export function createSync({ users }: Directory, enqueue: Enqueue) {
           };
         });
       return pageOf(
-        rows.filter((row) =>
-          keywordMatches(params, [row.externalUuid, row.dingUserId, row.username ?? '', row.displayName ?? ''])
-        ),
+        rows.filter((row) => row.externalUuid.includes(keyword)),
         params
       );
     }
-    if (resource === 'user-candidates')
-      return pageOf(
-        users.filter((user) => keywordMatches(params, [user.username, user.displayName, user.userId])),
-        params
+    if (resource === 'user-candidates') {
+      const available = users.filter(
+        (user) =>
+          user.status === 'ACTIVE' &&
+          user.userType === 'INTERNAL' &&
+          (user.username.includes(keyword) || user.displayName.includes(keyword))
       );
+      return pageOf(rowsAfterId(available, 'userId', null), params);
+    }
     if (resource === 'bindings') {
       if (method === 'DELETE') {
         const identity = record(identities, (item) => item.identityId === id);
@@ -120,14 +129,13 @@ export function createSync({ users }: Directory, enqueue: Enqueue) {
           identities,
           (item) => item.sourceCode === body.sourceCode && item.externalUuid === body.externalUuid
         );
+        if (identity.userId || identity.status !== 'ACTIVE')
+          throw new MockFailure('只能绑定在职且未关联的来源身份', 409);
         const user = record(users, (item) => item.userId === body.localUserId);
-        if (
-          identities.some(
-            (item) => item.sourceCode === identity.sourceCode && item.userId === user.userId && item !== identity
-          )
-        )
-          throw new MockFailure('该账号已绑定此来源的其他身份');
+        if (user.status !== 'ACTIVE' || user.userType !== 'INTERNAL')
+          throw new MockFailure('请选择有效的内部用户', 409);
         identity.userId = user.userId;
+        identity.maintenanceMode = 'AUTHENTICATION_ONLY';
         return identity.identityId;
       }
     }

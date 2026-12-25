@@ -62,7 +62,7 @@ function createSession(tenantId: string) {
       createCache(),
       createRetention(tenantId, operations.enqueue),
       messaging.handle,
-      createSync(directory, operations.enqueue),
+      createSync(tenantId, directory, operations.enqueue),
       security.handle,
       directory.handle,
       createTenants(tenantId, security.permissions, operations.enqueue, directory),
