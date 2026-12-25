@@ -1,6 +1,7 @@
 import { Popconfirm, type ButtonProps, type PopconfirmProps } from 'antd';
 import { useRef, useState, type ComponentRef } from 'react';
 import { useOverlayFocusRestore } from '../hooks/useOverlayFocusRestore';
+import { getConfirmationContainer } from '../utils/popupContainer';
 import { focusDialogButton, type OverlayFocusReturnTarget } from '../utils/overlayFocus';
 
 type Props = Omit<PopconfirmProps, 'open' | 'defaultOpen' | 'onOpenChange' | 'destroyOnHidden'> & {
@@ -31,6 +32,7 @@ export function ActionPopconfirm({ returnFocusTo, cancelButtonProps, okButtonPro
 
   const cancel = { ...withEscape(cancelButtonProps), ref: focusDialogButton };
   return <Popconfirm
+    getPopupContainer={getConfirmationContainer}
     {...props}
     ref={trigger}
     open={open}

@@ -192,7 +192,9 @@ test('删除新映射可取消，确认后可直接编辑模板，受引用的�
   await mapping.getByRole('button', { name: '编辑映射 默认映射' }).click();
   await remove.click();
   await confirm.getByText('确定', { exact: true }).click();
+  await expect(confirm).toBeHidden();
   await expect(form).toContainText('该字段映射已被业务引用，不能删除');
+  await expect(form.getByRole('button', { name: '删除映射' })).toBeFocused();
   await expect(form.getByLabel('映射编码')).toHaveValue('DEFAULT');
   await form.getByRole('button', { name: '取消', exact: true }).click();
   await expect(form).toBeHidden();
@@ -344,7 +346,9 @@ test('新合同草稿引用的映射不能直接删除，取消删除草稿后�
     await confirm.getByText('确定', { exact: true }).click();
   };
   await removeMapping();
+  await expect(confirm).toBeHidden();
   await expect(form).toContainText('该字段映射已被业务引用，不能删除');
+  await expect(form.getByRole('button', { name: '删除映射' })).toBeFocused();
   await form.getByRole('button', { name: '取消', exact: true }).click();
   await expect(form).toBeHidden();
 
@@ -384,3 +388,42 @@ test('草稿状态不能直接发布，改为启用后同一份模板可以发�
   await publish(original);
   await expect(original.getByText('启用', { exact: true })).toBeVisible();
 });
+
+for (const width of [320, 390]) {
+  test('窄屏连续打开映射和删除确认时保持取消按钮焦点，退出只关闭最内层 ' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: 780 });
+    await page.getByRole('button', { name: '打开导航' }).click();
+    await openMenu(page, '/platform/document-templates');
+    const card = page.getByRole('article', { name: /服务协议文档/ });
+    await card.getByRole('button', { name: '更多字段' }).click();
+    const manage = card.getByRole('button', { name: '管理映射 服务协议文档' });
+    await manage.click();
+    await page.getByRole('button', { name: '编辑映射 默认映射' }).click();
+    const form = page.getByRole('dialog', { name: '编辑字段映射' });
+    const remove = form.getByRole('button', { name: '删除映射' });
+    await remove.click();
+    const popup = page.getByRole('tooltip');
+    await expect(popup).toBeVisible();
+    await form.evaluate(async (element) => {
+      await Promise.allSettled(
+        element
+          .getAnimations({ subtree: true })
+          .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
+          .map((animation) => animation.finished)
+      );
+    });
+    await expect(popup.getByRole('button', { name: '取消' })).toBeFocused();
+    await expect(form.getByRole('tooltip')).toBeVisible();
+    await expect(popup).toBeInViewport({ ratio: 0.99 });
+    await page.keyboard.press('Tab');
+    await expect(popup.getByRole('button', { name: '确定' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(popup).toBeHidden();
+    await expect(remove).toBeFocused();
+    await expect(form.getByLabel('映射编码')).toHaveValue('DEFAULT');
+    await page.keyboard.press('Escape');
+    await expect(form).toBeHidden();
+    await expect(manage).toBeFocused();
+    await expect(card).toContainText('共 1 个映射');
+  });
+}

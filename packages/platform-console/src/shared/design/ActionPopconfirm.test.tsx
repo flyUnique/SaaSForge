@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { renderWithDesign } from '../../test-support/renderWithDesign';
 import { ActionPopconfirm } from './ActionPopconfirm';
+import { DetailDrawer } from './DetailDrawer';
 
 it('returns a cancelled confirmation to its opener and leaves deliberate focus changes alone', async () => {
   const user = userEvent.setup();
@@ -28,20 +29,36 @@ it('returns a cancelled confirmation to its opener and leaves deliberate focus c
   expect(submit).not.toHaveBeenCalled();
 });
 
+it('returns cancellation inside a detail drawer to the triggering button instead of the title', async () => {
+  const user = userEvent.setup();
+  renderWithDesign(<DetailDrawer open title="服务配置" onClose={() => {}}>
+    <ActionPopconfirm title="解除此项？" cancelText="保留绑定">
+      <Button>解除绑定</Button>
+    </ActionPopconfirm>
+  </DetailDrawer>);
+  const opener = screen.getByRole('button', { name: '解除绑定' });
+  await user.click(opener);
+  await user.click(await screen.findByRole('button', { name: '保留绑定' }));
+  await waitFor(() => expect(opener).toHaveFocus());
+});
+
 it('starts at the safe action and dismisses only the confirmation when Escape is pressed on either button', async () => {
   const user = userEvent.setup();
   const submit = vi.fn();
   const parentEscape = vi.fn();
   renderWithDesign(<div role="dialog" onKeyDown={event => { if (event.key === 'Escape') parentEscape(); }}>
-    <ActionPopconfirm title="解除此项？" okText="确认解除" cancelText="保留绑定" onConfirm={submit}>
-      <Button>解除绑定</Button>
-    </ActionPopconfirm>
+    <div className="ant-modal-content">
+      <ActionPopconfirm title="解除此项？" okText="确认解除" cancelText="保留绑定" onConfirm={submit}>
+        <Button>解除绑定</Button>
+      </ActionPopconfirm>
+    </div>
   </div>);
   const opener = screen.getByRole('button', { name: '解除绑定' });
   for (const goToConfirm of [false, true]) {
     opener.focus();
     await user.keyboard('{Enter}');
     await waitFor(() => expect(screen.getByRole('button', { name: '保留绑定' })).toHaveFocus());
+    expect(opener.closest('.ant-modal-content')).toContainElement(screen.getByRole('tooltip'));
     if (goToConfirm) {
       await user.tab();
       expect(screen.getByRole('button', { name: '确认解除' })).toHaveFocus();
