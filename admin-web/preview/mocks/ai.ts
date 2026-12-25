@@ -9,6 +9,7 @@ import {
   type DemoRequest,
   type Fields
 } from './runtime';
+import { demoAdminUserId, isDevelopmentTenant } from './tenants';
 import { createPrompts } from './aiPrompts';
 import type { AiManagedModel, AiModelConfig } from '../../../packages/platform-console/src/entities/ai/modelTypes';
 
@@ -162,11 +163,20 @@ function calls() {
 export function createAi(tenantId: string) {
   const deployment = [config('balanced', 'demo-chat'), config('compact', 'demo-small')];
   const gateway = [config('demo-general', 'demo-general')];
+  const development = isDevelopmentTenant(tenantId);
+  if (development) {
+    for (const family of ['chat', 'extract', 'reason', 'translate', 'vision', 'summarize', 'classify']) {
+      for (const tier of ['compact', 'standard', 'pro']) {
+        const name = 'gateway-' + family + '-' + tier;
+        gateway.push(config(name, name, family === 'vision'));
+      }
+    }
+  }
   const upstream = [...gateway, config('demo-analysis', 'demo-analysis'), config('demo-vision', 'demo-vision', true)];
+  const byCode = (a: AiModelConfig, b: AiModelConfig) => a.code.localeCompare(b.code);
   const models: AiManagedModel[] = [];
   const revisions: Fields[] = [];
-  function store(data: AiModelConfig, action: string, target?: AiManagedModel) {
-    const at = now();
+  function store(data: AiModelConfig, action: string, target?: AiManagedModel, at = now()) {
     const row = {
       ...data,
       createdAt: target?.createdAt ?? at,
@@ -174,23 +184,46 @@ export function createAi(tenantId: string) {
       versionNo: String(Number(target?.versionNo ?? 0) + 1)
     };
     if (target) Object.assign(target, row);
-    else models.unshift(row);
-    revisions.unshift({ ...row, action, actorId: '1001', occurredAt: at });
-    return row;
+    else models.push(row);
+    revisions.unshift({ ...row, action, actorId: demoAdminUserId, occurredAt: at });
+    return target ?? row;
   }
   store(config('balanced', 'demo-chat'), 'CREATE');
   store(config('structured', 'demo-document', true), 'CREATE');
+  if (development) {
+    const tiers = ['small', 'standard', 'large', 'pro'];
+    const families = ['summary', 'document', 'translate', 'tagging', 'archive'];
+    for (let i = 0; i < 19; i++) {
+      const name = families[Math.floor(i / tiers.length)] + '-' + tiers[i % tiers.length];
+      store(config('workspace-' + String(i + 1).padStart(2, '0'), name, name.startsWith('document-')), 'CREATE');
+    }
+    let archive: AiManagedModel | undefined;
+    const currentTime = Date.now();
+    for (let version = 1; version <= 22; version++) {
+      const updatedAt = new Date(currentTime - (23 - version) * 3600000).toISOString();
+      archive = store(
+        config('workspace-20', 'archive-reader-v' + version, true),
+        version === 1 ? 'CREATE' : 'UPDATE',
+        archive,
+        updatedAt
+      );
+    }
+  }
   function profiles() {
-    return [
-      ...models.filter((m) => m.enabled),
-      ...[...deployment, ...gateway].filter((d) => !models.some((m) => m.code === d.code))
-    ].map((row) => ({ ...row, providerCode: 'gateway' }));
+    // Resolve each code once. A disabled App configuration also hides its default.
+    const effective = new Map([...gateway, ...deployment, ...models].map((row) => [row.code, row]));
+    return [...effective.values()]
+      .filter((row) => row.enabled)
+      .sort(byCode)
+      .map((row) => ({ ...row, providerCode: 'gateway' }));
   }
   const prompts = createPrompts(tenantId, profiles);
   const invocations = calls();
   function handle(request: DemoRequest) {
     const { params, path, body, method } = request;
-    if (path === '/ai/model-profiles' || path === '/agent-model-profiles') return pageOf(profiles(), params);
+    const matches = (model: AiModelConfig) => keywordMatches(params, [model.code, model.modelName], 'search');
+    if (path === '/ai/model-profiles' || path === '/agent-model-profiles')
+      return pageOf(profiles().filter(matches), params);
     if (path.startsWith('/ai/invocations')) return invocations.handle(request);
     if (path.startsWith('/ai/use-cases') || path.startsWith('/metadata-changes/AI_PROMPT/'))
       return prompts.handle(request);
@@ -198,17 +231,13 @@ export function createAi(tenantId: string) {
     const [, , , key, action] = path.split('/');
     if (key === 'deployment-defaults') return deployment;
     if (key === 'gateway') {
-      if (!action) return pageOf(gateway, params);
+      if (!action) return pageOf([...gateway].sort(byCode), params);
       const missing = upstream.filter((d) => !gateway.some((m) => m.code === d.code));
       gateway.push(...missing);
       return { imported: missing.length, skipped: upstream.length - missing.length };
     }
     if (!key) {
-      if (method === 'GET')
-        return pageOf(
-          models.filter((m) => keywordMatches(params, [m.code, m.modelName], 'search')),
-          params
-        );
+      if (method === 'GET') return pageOf(models.filter(matches).sort(byCode), params);
       if (models.some((m) => m.code === body.code)) throw new MockFailure('模型编码已存在');
       return store(body as AiModelConfig, 'CREATE');
     }
