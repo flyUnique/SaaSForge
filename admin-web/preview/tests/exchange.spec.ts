@@ -1,8 +1,8 @@
+import { configureSheet } from './exchangeTemplate';
 import { expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { test, openMenu, choose } from './console';
-import { workbook } from '../mocks/reportExport';
 
 test.beforeEach(async ({ consolePage: page }) => {
   await openMenu(page, '/platform/bi/data-exchange');
@@ -78,44 +78,6 @@ test('新建数据源提交后首版审批，工作区与列表同步显示发�
   await expect(row).toContainText('已发布版本');
 });
 
-test('上传工作簿并校验，取消确认后再提交，关闭抽屉重查结果', async ({ consolePage: page }) => {
-  await page.getByRole('tab', { name: '导入导出任务' }).click();
-  const open = page.getByRole('button', { name: '查看交换任务 9101' });
-  await open.click();
-  const drawer = page.getByRole('dialog', { name: '交换任务 9101' });
-  const file = workbook([
-    {
-      title: 'Sheet1',
-      rows: [
-        ['订单号', '数量'],
-        ['demo', 4]
-      ]
-    }
-  ]);
-  await drawer.locator('input[type=file]').setInputFiles({
-    name: 'orders.xlsx',
-    mimeType: file.type,
-    buffer: Buffer.from(await file.arrayBuffer())
-  });
-  await drawer.getByText('上传导入源文件').click();
-  await expect(drawer).toContainText('源文件已上传');
-  await drawer.getByText('开始校验', { exact: true }).click();
-  await expect(drawer).toContainText('validate:rows');
-  const submit = drawer.getByText('确认执行导入', { exact: true });
-  await submit.click();
-  const confirm = page.getByRole('dialog', { name: '确认执行导入？' });
-  await confirm.getByRole('button', { name: /取\s*消/ }).click();
-  await expect(submit).toBeEnabled();
-  await submit.click();
-  await confirm.getByText('确认导入').click();
-  await expect(drawer).toContainText('已导入');
-  await drawer.getByText('关闭任务详情').click();
-  await expect(drawer).toBeHidden();
-  await open.click();
-  await expect(drawer).toContainText('import:commit');
-  await expect(submit).toHaveCount(0);
-});
-
 test('待审核数据源审批首版，默认数据源按当前租户授权并在工作区测试连接', async ({ consolePage: page }) => {
   const main = page.locator('main');
   await main.getByRole('tab', { name: '数据源管理' }).click();
@@ -149,7 +111,8 @@ test('交换任务用途和状态联筛、失败重试、刷新抽屉后下载�
   await expect(rows).toHaveCount(1);
   await jobs.getByRole('button', { name: '查看交换任务 9103' }).click();
   const drawer = page.getByRole('dialog', { name: '交换任务 9103' });
-  await expect(drawer).toContainText('数据源临时不可用');
+  await expect(drawer).toContainText('执行失败');
+  await expect(drawer).toContainText('generate:result');
   await drawer.getByText('重试任务').click();
   await expect(drawer).toContainText('已导出');
   await drawer.getByText('刷新任务', { exact: true }).click();
@@ -179,6 +142,9 @@ test('新增导出任务必须选择模板，CSV 结果可下载，新增导入�
   await expect(dialog).toContainText('请选择已发布模板');
   await choose(page, dialog.getByRole('combobox', { name: '已发布模板' }), 'sales_export');
   await choose(page, dialog.getByRole('combobox', { name: '输出格式' }), 'CSV');
+  await dialog.getByText('新增参数', { exact: true }).click();
+  await dialog.getByLabel('导出参数键 1').fill('region');
+  await dialog.getByLabel('导出参数值 1').fill('华南');
   await dialog.getByText('创建交换任务').click();
   const exporting = page.getByRole('dialog', { name: '交换任务 9104' });
   await expect(exporting).toContainText('已导出');
@@ -189,6 +155,9 @@ test('新增导出任务必须选择模板，CSV 结果可下载，新增导入�
   const csv = await readFile((await file.path())!, 'utf-8');
   expect(csv).toContain('region,day,amount,quantity');
   expect(csv).toContain('华南,2026-12-02,14680,187');
+  expect(csv).not.toContain('华东');
+  expect(csv.trim().split(/\r?\n/)).toHaveLength(2);
+  await expect(exporting).toContainText('rowCount: 1');
   await exporting.getByText('关闭任务详情').click();
   await jobs.getByText('新增导入任务').click();
   await choose(page, dialog.getByRole('combobox', { name: '已发布模板' }), 'orders_import');
@@ -274,4 +243,47 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
   await drawer.getByText('返回版本列表').click();
   await expect(drawer).toContainText('已归档');
   await expect(drawer).toContainText('已驳回');
+});
+
+test('直接导出遵循发布模板的列顺序、工作表名称和最大行数', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '导入导出模板' }).click();
+  await page.getByRole('button', { name: '管理模板 sales_export' }).click();
+  const template = page.getByRole('dialog', { name: '模板管理 sales_export' });
+  await template.getByText('新建版本').click();
+  await choose(
+    page,
+    template.getByRole('combobox', { name: '已发布查询' }),
+    'sales_daily_query · 401',
+    'sales_daily_query'
+  );
+  await template.getByLabel('最大行数').fill('1');
+  await configureSheet(page, template, '月度明细', ['amount', 'region']);
+  await template.getByText('创建版本草稿', { exact: true }).click();
+  await expect(template.getByText('保存模板配置')).toBeVisible();
+  await template.getByText('校验与发布').click();
+  await template.getByText('提交审核', { exact: true }).click();
+  await template.getByText('审批发布', { exact: true }).click();
+  await page
+    .getByRole('dialog', { name: /发布模板版本/ })
+    .getByRole('button', { name: /发\s*布/ })
+    .click();
+  await expect(template.getByText('归档版本', { exact: true })).toBeVisible();
+  await template.getByText('关闭模板管理').click();
+  await expect(template).toBeHidden();
+  await page.getByRole('tab', { name: '导入导出任务' }).click();
+  await page.getByText('新增导出任务', { exact: true }).click();
+  const modal = page.getByRole('dialog', { name: '新增导出任务' });
+  await choose(page, modal.getByRole('combobox', { name: '已发布模板' }), 'sales_export');
+  await modal.getByText('创建交换任务').click();
+  const drawer = page.getByRole('dialog', { name: '交换任务 9104' });
+  await expect(drawer).toContainText('已导出');
+  const pending = page.waitForEvent('download');
+  await drawer.getByText('下载导出结果').click();
+  const archive = unzipSync(await readFile((await (await pending).path())!));
+  expect(strFromU8(archive['xl/workbook.xml'])).toContain('月度明细');
+  const data = strFromU8(archive['xl/worksheets/sheet1.xml']);
+  expect(data.match(/<row /g)).toHaveLength(2);
+  expect(data).toMatch(/amount.*region.*18260.*华东/s);
+  expect(data).not.toContain('quantity');
+  await expect(drawer).toContainText('rowCount: 1');
 });

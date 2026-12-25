@@ -1,6 +1,9 @@
 import { historyResult } from './history';
 import { catalog as initial } from './biFixtures';
 import { createExchangeJobs } from './exchangeJobs';
+import { sealWorkbook } from './exchangeWorkbook';
+import { workbook } from './workbook';
+import { isDevelopmentTenant } from './tenants';
 import type { createFilesDemo } from './files';
 import { keywordMatches, matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
@@ -107,17 +110,66 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
     contentDigest: revision(),
     maxRows: 500,
     timeoutSeconds: 60,
-    definition: { sheet: 'Sheet1' },
+    definition: i
+      ? { sheetName: 'Sheet1', headers: ['订单号', '数量'] }
+      : { sheetName: '地区销售', headers: ['region', 'day', 'amount', 'quantity'] },
     processingMode: i ? 'STRICT_TEMPLATE' : 'DIRECT_WRITE',
     ...(i
       ? {
+          templateFileCode: 'orders-import-702',
           importHandlerCode: handler.handlerCode,
           importCommitMode: 'ATOMIC',
           importExecutionMode: 'REQUIRE_CONFIRMATION'
         }
-      : { queryVersionId: catalog[0].queryVersionId })
+      : { queryVersionId: record(catalog, (query) => query.queryCode === 'sales_region_query').queryVersionId })
   }));
-  const jobs = createExchangeJobs(files, templateVersions);
+  const sample = templateVersions[1];
+  files.add(String(sample.templateFileCode), 'orders_import-v1.xlsx', () =>
+    sealWorkbook(
+      workbook([
+        {
+          title: 'Sheet1',
+          rows: [
+            ['订单号', '数量'],
+            ['demo', 4]
+          ]
+        }
+      ]),
+      'orders_import',
+      sample
+    )
+  );
+  function exportQuery(versionId: unknown) {
+    const version = record(queryVersions, (q) => q.versionId === versionId);
+    const query = record(queries, (q) => q.id === version.resourceId);
+    const source = record(sources, (s) => s.id === version.dataSourceId);
+    if (
+      !query.enabled ||
+      query.currentPublishedVersionId !== version.versionId ||
+      version.status !== 'PUBLISHED' ||
+      !source.enabled ||
+      source.currentPublishedVersionId !== version.dataSourceVersionId ||
+      (source.metadataScope === 'APP' && !source.granted)
+    )
+      throw new MockFailure('请核对导出查询版本和数据源授权', 409);
+    return version;
+  }
+  const jobs = createExchangeJobs(files, templates, templateVersions, exportQuery, isDevelopmentTenant(tenantId));
+
+  async function attachWorkbook(item: Entry, version: Version, fileCode: string) {
+    const expected = version.contentDigest;
+    const source = await files.templateSource(fileCode, version.versionId);
+    const code = String(item.templateCode);
+    const sealed = await sealWorkbook(source, code, version);
+    if (version.status !== 'DRAFT' || version.contentDigest !== expected)
+      throw new MockFailure('版本已变更，请刷新后再操作', 409);
+    const sealedCode = 'sealed-' + fileCode;
+    files.add(sealedCode, code + '-v' + version.versionNo + '.xlsx', async () => sealed);
+    version.templateFileCode = sealedCode;
+    version.contentDigest = revision();
+    item.updatedAt = now();
+    return { ...version, valid: true, validationStatus: 'VALID' };
+  }
   const captures = ['1001', '1002'].map((configRevisionId) => ({ versionId: '601', configRevisionId }));
   let sequence = 1000;
   const groups = [
@@ -293,17 +345,24 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
     if (method === 'PUT' && items === templates) {
       if (version.status !== 'DRAFT' || version.contentDigest !== body.expectedContentDigest)
         throw new MockFailure('版本已变更，请刷新后再操作', 409);
-      if (action === 'workbook') version.templateFileCode = body.fileCode;
-      else version.definition = body.definition;
+      if (action === 'workbook') {
+        if (version.processingMode === 'DIRECT_WRITE') throw new MockFailure('直接输出模式无需模板工作簿');
+        return attachWorkbook(item, version, String(body.fileCode));
+      }
+      if (action) return;
+      if (JSON.stringify(version.definition) !== JSON.stringify(body.definition)) delete version.templateFileCode;
+      version.definition = body.definition;
       version.contentDigest = revision();
       item.updatedAt = now();
-      if (!action) return null;
-    }
-    if (action === 'validate' || action === 'workbook') {
-      const valid = version.processingMode === 'DIRECT_WRITE' || Boolean(version.templateFileCode);
-      return { ...version, valid, validationStatus: valid ? 'VALID' : 'WORKBOOK_REQUIRED' };
+      return null;
     }
     if (method !== 'POST') return;
+    if (items === templates && (action === 'validate' || action === 'submit')) {
+      if (version.status !== 'DRAFT') throw new MockFailure('仅可校验和提交草稿版本');
+      if (version.processingMode !== 'DIRECT_WRITE' && !version.templateFileCode)
+        throw new MockFailure('请先上传并封存工作簿');
+    }
+    if (action === 'validate') return { ...version, valid: true, validationStatus: 'VALID' };
     if (action === 'submit' && version.status === 'DRAFT') version.status = 'PENDING_REVIEW';
     else if (action === 'approve' && version.status === 'PENDING_REVIEW') {
       const previous = versions.find((row) => row.versionId === item.currentPublishedVersionId);

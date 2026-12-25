@@ -712,6 +712,7 @@
       "rendering": "production-component",
       "tests": [
         "exchange.spec.ts",
+        "exchangeImport.spec.ts",
         "biDependencies.spec.ts",
         "linkedTabs.spec.ts"
       ]
@@ -736,6 +737,7 @@
       "rendering": "production-component",
       "tests": [
         "exchange.spec.ts",
+        "exchangeImport.spec.ts",
         "biDependencies.spec.ts",
         "linkedTabs.spec.ts"
       ]

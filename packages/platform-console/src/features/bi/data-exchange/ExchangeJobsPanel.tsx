@@ -1,6 +1,6 @@
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { Alert, Button, Card, Form, Modal, Select, Space, Tag } from 'antd';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import * as api from '../../../shared/api/dataExchangeJobApi';
 import type { ExchangeTemplate } from '../../../shared/api/exchangeTemplateApi';
 import { ApiError } from '../../../shared/api/httpClient';
@@ -40,6 +40,8 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
   const [template, setTemplate] = useState<ExchangeTemplate>();
   const [format, setFormat] = useState<'XLSX' | 'CSV'>(pending?.format ?? 'XLSX');
   const [selectedJob, setSelectedJob] = useState<string>();
+  const jobActions = useId();
+  const refreshJobs = useRef<HTMLButtonElement>(null);
   const jsonEditor = useRef<JsonObjectEditorHandle>(null);
   const requests = useRequestEpoch();
   const canImport = usePermission(['data-exchange:job:import']);
@@ -131,7 +133,7 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
       <Select aria-label="交换任务状态" allowClear placeholder="全部状态" value={status} style={{ width: 180 }} options={api.exchangeJobStatuses.map(value => ({ value, label: exchangeJobStatusLabel(value) }))}
         onChange={value => { requests.invalidate('list'); setStatus(value); setPage(1); }} />
       <Button onClick={() => { requests.invalidate('list'); setJobType(undefined); setStatus(undefined); setPage(1); setRefresh(value => value + 1); }}>重置</Button>
-      <Button onClick={() => setRefresh(value => value + 1)}>刷新任务列表</Button>
+      <Button ref={refreshJobs} onClick={() => setRefresh(value => value + 1)}>刷新任务列表</Button>
     </Space>
     <ResponsiveTable
       recordLayout={{ title: 'jobId', showTitleLabel: true, status: 'status', fields: ['use', 'progress', 'result'] }}
@@ -140,7 +142,7 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
       { title: '任务 ID', dataIndex: 'jobId' }, { title: '用途', key: 'use', render: (_, row) => row.jobType === 'data_exchange_import' ? '导入' : '导出' },
       { title: '状态', dataIndex: 'status', render: (value: api.ExchangeJobStatus) => <Tag>{exchangeJobStatusLabel(value)}</Tag> }, { title: '进度', key: 'progress', render: (_, row) => `${row.progressPercent}%` },
       { title: '业务结果', key: 'result', render: (_, row) => exchangeJobOutcomeLabel(row.statistics.businessOutcome) },
-      { title: '操作', key: 'actions', render: (_, row) => <Button aria-label={`查看交换任务 ${row.jobId}`} onClick={() => setSelectedJob(row.jobId)}>详情</Button> }
+      { title: '操作', key: 'actions', render: (_, row) => <Button id={`${jobActions}-${row.jobId}`} aria-label={`查看交换任务 ${row.jobId}`} onClick={() => setSelectedJob(row.jobId)}>详情</Button> }
     ]} />
     <Modal aria-label={`新增${direction === 'IMPORT' ? '导入' : '导出'}任务`} title={`新增${direction === 'IMPORT' ? '导入' : '导出'}任务`} open={createOpen}
       destroyOnHidden onCancel={closeCreate} maskClosable={!editor.pending} closable={!editor.pending} keyboard={!editor.pending}
@@ -157,6 +159,8 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
         </>}
       </Form>
     </Modal>
-    {selectedJob && <ExchangeJobDrawer key={selectedJob} jobId={selectedJob} onClose={() => setSelectedJob(undefined)} onChanged={() => setRefresh(value => value + 1)} />}
+    {selectedJob && <ExchangeJobDrawer key={selectedJob} jobId={selectedJob} onClose={() => setSelectedJob(undefined)}
+      returnFocusTo={() => document.getElementById(`${jobActions}-${selectedJob}`) ?? refreshJobs.current}
+      onChanged={() => setRefresh(value => value + 1)} />}
   </Card>;
 }

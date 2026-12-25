@@ -101,6 +101,21 @@ describe('exchange job interactions', () => {
     expect(screen.queryByRole('button', { name: '确认执行导入' })).not.toBeInTheDocument();
   });
 
+  it('refreshes the list when reloading observes a new outcome, without replaying an unchanged result', async () => {
+    const changed = vi.fn();
+    vi.mocked(api.getExchangeJob).mockResolvedValueOnce({ ...job, status: 'RUNNING' })
+      .mockResolvedValue({ ...job, status: 'SUCCEEDED', progressPercent: 100, statistics: { businessOutcome: 'VALIDATION_FAILED' } });
+    render(<ExchangeJobDrawer jobId={job.jobId} onClose={vi.fn()} onChanged={changed} />);
+    expect(await screen.findByText('执行中')).toBeInTheDocument();
+    expect(changed).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
+    expect(await screen.findByText('校验未通过')).toBeInTheDocument();
+    expect(changed).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: '刷新任务' }));
+    await waitFor(() => expect(api.getExchangeJob).toHaveBeenCalledTimes(3));
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
   it('does not apply a late mutation to a replacement drawer', async () => {
     let finish!: (value: api.ExchangeJob) => void;
     vi.mocked(api.getExchangeJob).mockResolvedValue({ ...job, status: 'FAILED' });

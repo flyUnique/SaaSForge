@@ -85,6 +85,18 @@ export function createFilesDemo() {
     }
     return access(entry);
   }
+  async function templateSource(fileCode: string, versionId: string) {
+    const upload = uploads.get(fileCode);
+    const entry = files.get(fileCode);
+    if (
+      !entry ||
+      upload?.bizType !== 'exchange_template_version' ||
+      upload.bizId !== versionId ||
+      upload.bizRole !== 'EXCHANGE_TEMPLATE_SOURCE'
+    )
+      throw new MockFailure('模板工作簿与当前版本不匹配');
+    return entry.create();
+  }
   function discard(bizType: string, bizId: string, fileCode: unknown) {
     for (const [code, entry] of uploads) {
       if ((!fileCode || code === fileCode) && entry.bizType === bizType && entry.bizId === bizId) {
@@ -101,5 +113,5 @@ export function createFilesDemo() {
     files.clear();
     uploads.clear();
   }
-  return { add, handle, close, discard };
+  return { add, handle, close, discard, templateSource };
 }

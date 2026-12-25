@@ -1,5 +1,6 @@
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
-import { Alert, Button, Descriptions, Drawer, Progress, Space, Typography, Upload } from 'antd';
+import { Alert, Button, Descriptions, Progress, Space, Typography, Upload } from 'antd';
+import { DetailDrawer, type DrawerFocusReturnTarget } from '../../../shared/design/DetailDrawer';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '../../../shared/api/dataExchangeJobApi';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
@@ -10,8 +11,11 @@ import { usePermission } from '../../permissions/usePermission';
 import { downloadExchangeFile } from './exchangeFiles';
 import { exchangeJobOutcomeLabel, exchangeJobStatusLabel } from './exchangeJobPresentation';
 
-export function ExchangeJobDrawer({ jobId, onClose, onChanged }: { jobId: string; onClose: () => void; onChanged: () => void }) {
+export function ExchangeJobDrawer({ jobId, onClose, onChanged, returnFocusTo }: {
+  jobId: string; onClose: () => void; onChanged: () => void; returnFocusTo?: DrawerFocusReturnTarget;
+}) {
   const [job, setJob] = useState<api.ExchangeJob>();
+  const previousJob = useRef<api.ExchangeJob>();
   const [file, setFile] = useState<File>();
   const [uploaded, setUploaded] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -29,6 +33,15 @@ export function ExchangeJobDrawer({ jobId, onClose, onChanged }: { jobId: string
   const canDownload = usePermission(['data-exchange:job:download']);
   const confirm = useConfirmAction();
   const editor = useEditorInteraction({ open: true, identity: jobId, busy: lock.pending, onClose });
+  // Polling and manual refresh can finish an operation after its submission receipt.
+  useEffect(() => {
+    const previous = previousJob.current;
+    previousJob.current = job;
+    if (job && previous?.jobId === job.jobId && (previous.status !== job.status ||
+      previous.progressPercent !== job.progressPercent || previous.statistics.businessOutcome !== job.statistics.businessOutcome)) {
+      onChanged();
+    }
+  }, [job, onChanged]);
   const refresh = useCallback(async () => {
     const current = requests.begin('detail'); setLoading(true);
     try {
@@ -52,7 +65,7 @@ export function ExchangeJobDrawer({ jobId, onClose, onChanged }: { jobId: string
         const next = await action();
         if (!current()) return;
         if (next.jobId !== jobId) throw new Error('任务响应与当前对象不一致');
-        setJob(next); setPollStopped(false); message.success(acknowledgement); onChanged();
+        setJob(next); setPollStopped(false); message.success(acknowledgement);
       } catch (caught) {
         if (!current()) return;
         setError(errorText(caught));
@@ -86,7 +99,7 @@ export function ExchangeJobDrawer({ jobId, onClose, onChanged }: { jobId: string
   const waitingSource = job?.jobType === 'data_exchange_import' && job.status === 'WAITING_INPUT' && job.progressDescription === 'waiting for import source';
   const busy = loading || lock.pending;
   const outcome = job?.statistics.businessOutcome;
-  return <Drawer aria-label={`交换任务 ${jobId}`} title={`交换任务 · ${jobId}`} open width={760}
+  return <DetailDrawer returnFocusTo={returnFocusTo} footer={null} aria-label={`交换任务 ${jobId}`} title={`交换任务 · ${jobId}`} open width={760}
     onClose={() => void editor.close()} maskClosable={!lock.pending} keyboard={!lock.pending} closable={!lock.pending}
     extra={<Button disabled={lock.pending} onClick={() => void editor.close()}>关闭任务详情</Button>}>
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -125,6 +138,6 @@ export function ExchangeJobDrawer({ jobId, onClose, onChanged }: { jobId: string
         </Space>
       </>}
     </Space>
-  </Drawer>;
+  </DetailDrawer>;
 }
 function errorText(caught: unknown) { return caught instanceof Error ? caught.message : '任务操作失败，请刷新后确认服务端结果'; }
