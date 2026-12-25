@@ -1,3 +1,4 @@
+import { demoTenants } from './tenants';
 import type { createCredentialsDemo } from './credentials';
 import type { Enqueue } from './operations';
 import type {
@@ -48,7 +49,7 @@ export function createReleases(
   }
   bindTarget(targets[0]);
   function accept(bundle: ReleaseBundle, environment: string) {
-    const item = receive(bundle, String(installations.length + 1), tenantId, enqueue, catalog.local);
+    const item = receive(bundle, String(installations.length + 1), tenantId, enqueue, catalog);
     installations.unshift(item);
     bundle.pushCount = String(Number(bundle.pushCount) + 1);
     bundle.receivedCount = String(Number(bundle.receivedCount) + 1);
@@ -70,7 +71,9 @@ export function createReleases(
           originDomain: 'reporting'
         }
       ],
-      '1'
+      '1',
+      // This received package points to the source created by the default data-source action.
+      demoTenants.find((t) => t.tenantId === tenantId)?.tenantCode === 'dev' ? 'CURRENT_APP_DB' : undefined
     )
     .then((bundle) => {
       bundles.push(bundle);
@@ -180,7 +183,7 @@ export function createReleases(
         !['RECEIVED', 'BINDING_REQUIRED', 'READY_TO_INSTALL'].includes(entry.installation.state)
       ) {
         const bundle = record(bundles, (b) => b.bundleId === entry.installation.bundleId);
-        const variant = receive(bundle, String(installations.length + 1), tenantId, enqueue, catalog.local);
+        const variant = receive(bundle, String(installations.length + 1), tenantId, enqueue, catalog);
         variant.bindings.push(
           ...entry.bindings.map((b) => ({ ...b, installationId: variant.installation.installationId }))
         );

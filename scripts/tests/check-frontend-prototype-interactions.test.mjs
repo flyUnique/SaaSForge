@@ -15,7 +15,8 @@ test('the hub mounts the production router and design providers with an isolated
   assert.match(app, /path: scanRoute, element: <DemoScan \/>/);
   assert.match(app, /<DesignProvider [^>]*theme=\{adminTheme\}/);
   assert.match(app, /<DraftNavigationProvider>/);
-  assert.match(app, /<SessionProvider>/);
+  assert.match(app, /const linkedTenant = installDemo\(\);/);
+  assert.match(app, /<SessionProvider linkedTenant=\{linkedTenant\}>/);
   assert.match(app, /configureAuthSessionStorage\([\s\S]*?storage: 'memory'/);
   assert.match(read('SessionProvider.tsx'), /<AuthContext.Provider/);
   assert.ok(app.indexOf('installDemo();') >= 0 && app.indexOf('installDemo();') < app.indexOf('createHashRouter('));

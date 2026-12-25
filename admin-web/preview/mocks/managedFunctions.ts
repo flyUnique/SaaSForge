@@ -1,7 +1,11 @@
-import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import { advance, MockFailure, record, type DemoRequest } from './runtime';
+import type {
+  ManagedFunctionRoute,
+  PublishManagedFunctionRoutePayload
+} from '../../../packages/platform-console/src/entities/managed-function/types';
 
 export function createManagedFunctions() {
-  const routes: Fields[] = [
+  const routes: ManagedFunctionRoute[] = [
     {
       functionCode: 'document-render',
       metadataScope: 'APP',
@@ -30,11 +34,19 @@ export function createManagedFunctions() {
     const code = decodeURIComponent(id);
     const existing = routes.find((route) => route.functionCode === code);
     if (method === 'PUT') {
-      const { functionCode, metadataScope, routeConfigVersion, targets, expectedVersionNo } = body;
+      const {
+        functionCode = code,
+        metadataScope,
+        routeConfigVersion,
+        targets,
+        expectedVersionNo
+      } = body as PublishManagedFunctionRoutePayload;
       const versionNo = advance(String(existing?.versionNo ?? '0'), expectedVersionNo);
       if (routes.some((route) => route !== existing && route.functionCode === functionCode))
-        throw new MockFailure('该函数编码已被占用');
-      if (!(targets as Fields[]).some((target) => target.enabled && Number(target.weight) > 0))
+        throw new MockFailure('该函数编码已被占用', 409);
+      if (new Set(targets.map((target) => target.code)).size !== targets.length)
+        throw new MockFailure('Target 编码不能重复');
+      if (!targets.some((target) => target.enabled && Number(target.weight) > 0))
         throw new MockFailure('请至少启用一个有效目标');
       const route = {
         functionCode,

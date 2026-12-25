@@ -165,7 +165,6 @@ export function createCredentialsDemo(enqueue: Enqueue) {
       item.expiresAt = (body.expiresAt as string) ?? ('expiresAt' in material ? material.expiresAt : undefined);
     } else if (method === 'POST' && ['activate', 'disable', 'revoke'].includes(action)) {
       item.status = action === 'activate' ? 'ACTIVE' : action === 'disable' ? 'DISABLED' : 'REVOKED';
-      item.policyGeneration = String(Number(item.policyGeneration) + 1);
     } else return;
     Object.assign(item, { versionNo, updatedAt: now });
     track(item, action === 'versions' ? 'ROTATE' : (action?.toUpperCase() ?? 'RENAME'));
@@ -176,12 +175,16 @@ export function createCredentialsDemo(enqueue: Enqueue) {
     if (entry.status !== 'ACTIVE') throw new MockFailure('发布目标的 App 凭据不可用，请重新选择');
     return { credentialId: entry.id, name: entry.name, materialVersion: entry.currentVersion };
   }
+  function requireScoped(scope: CredentialRecordScope, id: unknown, kind: CredentialKind) {
+    return requireActiveCredential(catalogs[scope], id, kind);
+  }
   function requireTenant(id: string, kind: CredentialKind) {
-    return requireActiveCredential(catalogs.tenant, id, kind);
+    return requireScoped('tenant', id, kind);
   }
   return {
     handle,
     appCredential,
+    requireScoped,
     requireTenant,
     requireConnection: oauth.requireConnection,
     bindings,

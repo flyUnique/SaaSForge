@@ -1,5 +1,6 @@
 import { cancelScan, externalLogin } from './externalLogin';
 import { createMessaging } from './messaging';
+import { disconnectTabs, installLinkedTabs, openConsoleTab } from './linkedTabs';
 import { createSync } from './sync';
 import { createCache } from './cache';
 import { createRetention } from './retention';
@@ -30,9 +31,9 @@ import { contentDigest, installMockTransport, MockFailure, type Fields } from '.
 
 function createSession(tenantId: string) {
   const ai = createAi(tenantId);
-  const messaging = createMessaging();
   const operations = createOperationsDemo(tenantId);
   const credentials = createCredentialsDemo(operations.enqueue);
+  const messaging = createMessaging(credentials);
   const agents = createAgents(tenantId, ai, operations, credentials);
   const security = createSecurity(tenantId);
   const directory = createDirectory(tenantId, security.permissions);
@@ -109,12 +110,18 @@ function sessionFor(tenantId: string) {
   return session;
 }
 
+export function followInNewTab(path: string) {
+  openConsoleTab(path, active);
+}
+
 export function selectDemoTenant(tenantId: string) {
+  if (active && active !== tenantId) disconnectTabs();
   active = tenantId;
   return sessionFor(tenantId).permissions.map((permission) => String(permission.permissionCode));
 }
 
 export function resetDemo() {
+  disconnectTabs();
   cancelScan();
   sessions.forEach((session) => session.close());
   sessions.clear();
@@ -134,4 +141,5 @@ export function installDemo() {
       if (result !== undefined) return result;
     }
   });
+  return installLinkedTabs();
 }

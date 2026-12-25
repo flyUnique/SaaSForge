@@ -13,22 +13,25 @@ import '../src/shared/styles/global.css';
 import { DemoScan } from './DemoScan';
 import { scanRoute } from './mocks/externalLogin';
 import { SessionProvider } from './SessionProvider';
-import { installDemo } from './mocks/session';
+import { followInNewTab, installDemo } from './mocks/session';
 
 configureAuthSessionStorage({ namespace: 'saasforge.prototype', storage: 'memory' });
-installDemo();
+const linkedTenant = installDemo();
 installAuthorizationWindow();
 const router = createHashRouter([...adminRoutes, { path: scanRoute, element: <DemoScan /> }]);
 
 // Plain links in the console (including portalled modals) target BrowserRouter
-// paths in production. Keep them in this tab's in-memory session and history.
+// paths in production. Preserve normal navigation and explicit new-tab actions.
 function followConsoleLink(event: MouseEvent) {
-  if (event.defaultPrevented || !(event.target instanceof Element)) return;
+  if (event.defaultPrevented || event.button > 1 || event.altKey || !(event.target instanceof Element)) return;
   const link = event.target.closest<HTMLAnchorElement>('a[href]');
   if (!link || link.hasAttribute('download') || link.origin !== location.origin) return;
   if (!/^\/(platform|dashboard|account|rbac)(\/|$)/.test(link.pathname)) return;
   event.preventDefault();
-  void router.navigate(link.pathname + link.search + link.hash);
+  const path = link.pathname + link.search + link.hash;
+  if (link.target === '_blank' || event.button === 1 || event.ctrlKey || event.metaKey || event.shiftKey)
+    followInNewTab(path);
+  else void router.navigate(path);
 }
 document.addEventListener('click', followConsoleLink);
 document.addEventListener('auxclick', followConsoleLink);
@@ -36,7 +39,7 @@ document.addEventListener('auxclick', followConsoleLink);
 createRoot(document.getElementById('root')!).render(
   <DesignProvider locale={zhCN} theme={adminTheme}>
     <DraftNavigationProvider>
-      <SessionProvider>
+      <SessionProvider linkedTenant={linkedTenant}>
         <PublicRouteBase.Provider value={location.pathname + '#'}>
           <RouterProvider router={router} future={{ v7_startTransition: true }} />
         </PublicRouteBase.Provider>

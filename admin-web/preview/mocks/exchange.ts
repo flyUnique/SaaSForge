@@ -112,6 +112,7 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
       : { queryVersionId: catalog[0].queryVersionId })
   }));
   const jobs = createExchangeJobs(files, templateVersions);
+  const captures = ['1001', '1002'].map((configRevisionId) => ({ versionId: '601', configRevisionId }));
   let sequence = 1000;
   const groups = [
     {
@@ -269,7 +270,18 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
     if (method === 'GET' && !action) return version;
     if (action === 'selection' && method === 'GET')
       return { versionId: id, queryId: item.id, metadataScope: item.metadataScope, dataScope: version.dataScope };
-    if (action === 'configuration-revisions') return { revisionId: String(++sequence) };
+    if (action === 'configuration-revisions' && items === sources && method === 'POST') {
+      if (
+        !item.enabled ||
+        item.metadataScope !== 'APP' ||
+        item.currentPublishedVersionId !== id ||
+        version.status !== 'PUBLISHED'
+      )
+        throw new MockFailure('仅能固定已启用的平台数据源当前发布版本', 409, 'DATA_SOURCE_CONFIG_REVISION_INVALID');
+      const revisionId = String(1001 + captures.length);
+      captures.unshift({ versionId: id, configRevisionId: revisionId });
+      return { revisionId };
+    }
     if (action === 'test') return { versionId: id, status: 'SUCCEEDED', message: '演示连接测试通过' };
     if (method === 'PUT' && items === templates) {
       if (version.status !== 'DRAFT' || version.contentDigest !== body.expectedContentDigest)
@@ -328,5 +340,29 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
           .map((v) => ({ id: v.versionId, label: String(item[group.code]) + ' · v' + v.versionNo }))
       }));
   }
-  return { handle, catalog, releaseSources };
+  function sourceForRelease(resourceType: string, versionId: string) {
+    if (!resourceType.startsWith('EXCHANGE_')) return;
+    const queryId =
+      resourceType === 'EXCHANGE_TEMPLATE'
+        ? record(templateVersions, (v) => v.versionId === versionId).queryVersionId
+        : versionId;
+    if (!queryId) return;
+    const sourceVersion =
+      resourceType === 'EXCHANGE_DATA_SOURCE'
+        ? versionId
+        : record(queryVersions, (v) => v.versionId === queryId).dataSourceVersionId;
+    const sourceId = record(sourceVersions, (v) => v.versionId === sourceVersion).resourceId;
+    return String(record(sources, (s) => s.id === sourceId).dataSourceCode);
+  }
+  function bindingCandidates(sourceCode: string) {
+    const source = sources.find((s) => s.dataSourceCode === sourceCode && s.metadataScope === 'APP' && s.enabled);
+    return captures
+      .filter((c) => source?.currentPublishedVersionId === c.versionId)
+      .map(({ versionId, configRevisionId }) => ({
+        value: { kind: 'EXCHANGE_DATA_SOURCE', versionId, configRevisionId },
+        label: sourceCode + ' · 配置修订 ' + configRevisionId,
+        targetConfigRevision: configRevisionId
+      }));
+  }
+  return { handle, catalog, releaseSources, sourceForRelease, bindingCandidates };
 }

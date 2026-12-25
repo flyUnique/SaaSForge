@@ -31,25 +31,30 @@ function tenantById(id: string) {
   return tenant;
 }
 
+function startSession(tenant: TenantContext) {
+  const me = demoMe(tenant);
+  const version = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + 86400000).toISOString();
+  setAuthSession({
+    version,
+    accessToken: '',
+    refreshToken: '',
+    sessionId: version,
+    accessTokenExpiresAt: expiresAt,
+    refreshTokenExpiresAt: expiresAt
+  });
+  return { me, version };
+}
+
 // Use the production forms and navigation guards without creating an access token,
 // storing a password or touching the admin application's authenticated session.
-export function SessionProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<{ me: AuthMeResponse; version: string }>();
+export function SessionProvider({ children, linkedTenant }: { children: ReactNode; linkedTenant?: string }) {
+  const [session, setSession] = useState(() => (linkedTenant ? startSession(tenantById(linkedTenant)) : undefined));
   const [selection, setSelection] = useState<TenantSelectionLoginResponse | null>(null);
   const allowChange = useTenantChangeGuard();
   const enter = useCallback((tenant: TenantContext) => {
-    const me = demoMe(tenant);
+    const { me, version } = startSession(tenant);
     setSelection(null);
-    const version = crypto.randomUUID();
-    const expiresAt = new Date(Date.now() + 86400000).toISOString();
-    setAuthSession({
-      version,
-      accessToken: '',
-      refreshToken: '',
-      sessionId: version,
-      accessTokenExpiresAt: expiresAt,
-      refreshTokenExpiresAt: expiresAt
-    });
     setSession({ me, version });
     return me;
   }, []);

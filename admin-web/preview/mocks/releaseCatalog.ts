@@ -107,7 +107,7 @@ export function createReleaseCatalog(
     }));
     return versionId ? record(versions, (row) => row.id === versionId) : pageOf(versions, params);
   }
-  async function build(roots: ReleaseRootInput[], bundleId: string) {
+  async function build(roots: ReleaseRootInput[], bundleId: string, importedSource?: string) {
     async function reference({ originDomain, localVersionId, ...key }: ReleaseRootInput): Promise<ArtifactRef> {
       const list = sources(key.resourceType, key.metadataScope);
       const version = list.find((r) => r.code === key.resourceCode)?.versions.find((v) => v.id === localVersionId);
@@ -133,15 +133,16 @@ export function createReleaseCatalog(
       : null;
     const artifacts = await Promise.all(
       (query ? [...refs, query] : refs).map(async (ref) => {
-        const hasSource = ref.key.resourceType.startsWith('EXCHANGE_');
-        const contractJson = JSON.stringify({ sourceResourceCode: 'current' });
-        const environmentRequirements = hasSource
+        const source = exchange.sourceForRelease(ref.key.resourceType, ref.version);
+        const sourceResourceCode = source && (importedSource ?? source);
+        const contractJson = JSON.stringify({ sourceResourceCode });
+        const environmentRequirements = sourceResourceCode
           ? [
               {
                 kind: 'EXCHANGE_DATA_SOURCE',
-                logicalKey: 'source.current',
+                logicalKey: 'source.' + sourceResourceCode,
                 contractJson,
-                sourceResourceCode: 'current',
+                sourceResourceCode,
                 contractDigest: await digest(contractJson)
               }
             ]
@@ -173,6 +174,6 @@ export function createReleaseCatalog(
     const source = sources(key.resourceType, key.metadataScope).find((item) => item.code === key.resourceCode);
     return source && 'head' in source ? { id: source.id, state: JSON.stringify(source.head) } : undefined;
   }
-  return { handle, build, local };
+  return { handle, build, local, bindingCandidates: exchange.bindingCandidates };
 }
 export type ReleaseBundle = Awaited<ReturnType<ReturnType<typeof createReleaseCatalog>['build']>>;

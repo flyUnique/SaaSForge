@@ -74,12 +74,17 @@ export type DemoRequest = {
 };
 type Handler = (request: DemoRequest) => unknown;
 
+// Request instances from a linked window have a different constructor.
+export function requestUrl(input: RequestInfo | URL) {
+  return new URL(typeof input === 'object' && 'url' in input ? input.url : String(input), document.baseURI);
+}
+
 // The prototype owns this document. Never forward any business or auth request,
 // including operations added to a shared UI component after this demo was written.
 export function installMockTransport(handle: Handler) {
   const assets = window.fetch.bind(window);
   window.fetch = async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input), document.baseURI);
+    const url = requestUrl(input);
     if (url.origin === location.origin && !url.pathname.startsWith('/api/')) return assets(input, init);
     const request = new Request(input, init);
     const { method, signal } = request;

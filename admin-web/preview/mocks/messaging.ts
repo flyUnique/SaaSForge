@@ -11,9 +11,10 @@ import {
 import type {
   MessagingKind,
   MessagingOwner,
-  MessagingResource,
-  BrokerType
+  MessagingResource
 } from '../../../packages/platform-console/src/entities/messaging/types';
+import { createBrokerConnections } from './messagingConnections';
+import type { createCredentialsDemo } from './credentials';
 
 const now = () => new Date().toISOString();
 const catalog = {
@@ -35,44 +36,73 @@ const catalog = {
     { consumerCode: 'audit-writer', channelCode: 'audit' }
   ]
 };
-type Revision = Fields & { id: string; owner: MessagingOwner; revisionNo: string };
+type Reference = { owner: MessagingOwner; revisionId: string };
+type Revision = Fields & {
+  id: string;
+  owner: MessagingOwner;
+  revisionNo: string;
+  connection?: Reference;
+  binding?: Reference;
+};
 type Entry = MessagingResource & { kind: MessagingKind; revisions: Revision[]; actions: Fields[]; draining: boolean };
 
-export function createMessaging() {
+export function createMessaging(credentials: ReturnType<typeof createCredentialsDemo>) {
+  const connections = createBrokerConnections(credentials);
   let sequence = 5100;
   const next = () => String(++sequence);
   const resources: Entry[] = [];
   const active = (item: Entry) => item.revisions.find((rev) => rev.id === item.activeRevisionId);
-  function log(item: Entry, action: string, revisionId = item.activeRevisionId) {
+  function log(item: Entry, action: string, revisionId: string | null | undefined = item.activeRevisionId) {
     item.actions.unshift({ id: next(), action, afterRevisionId: revisionId, actorId: '1001', occurredAt: now() });
+  }
+  // A pinned revision stays usable after a newer one has gone live. Drafts can
+  // be saved against other drafts, but activation checks the full chain.
+  function resolveRevision(kind: 'connections' | 'bindings', scope: unknown, id: unknown, activating: boolean) {
+    const root = record(
+      resources,
+      (row) => row.kind === kind && row.owner.scope === scope && row.revisions.some((r) => r.id === id)
+    );
+    const revision = record(root.revisions, (r) => r.id === id);
+    const wasActive = root.actions.some((a) => a.action === 'ACTIVATE' && a.afterRevisionId === id);
+    if (root.status === 'ARCHIVED' || (activating && (root.status !== 'ACTIVE' || !wasActive)))
+      throw new MockFailure('请先启用引用的资源和修订', 409);
+    if (revision.connection) {
+      const connection = resolveRevision(
+        'connections',
+        revision.connection.owner.scope,
+        revision.connection.revisionId,
+        activating
+      );
+      if (revision.brokerType === 'RABBITMQ' && !(connection.revision.settings as Fields).managementEndpoint)
+        throw new MockFailure('RabbitMQ 消费订阅需要管理 API 地址和只读凭据');
+    }
+    return { root, revision };
+  }
+  function references(item: Entry, kind: 'bindings' | 'subscriptions') {
+    return resources.filter((row) => {
+      if (row.kind !== kind || row.status !== 'ACTIVE') return false;
+      const revision = active(row);
+      return item.kind === 'connections'
+        ? revision?.connectionId === item.id
+        : item.kind === 'bindings' && item.revisions.some((rev) => rev.id === revision?.binding?.revisionId);
+    }).length;
   }
   function revise(item: Entry, body: Fields) {
     const revisionNo = String(Number(item.latestRevisionNo) + 1);
     const rev: Revision = { id: next(), owner: item.owner, changedBy: '1001', createdAt: now(), revisionNo };
     const { settings, credentials } = body as { settings: Fields; credentials: Fields };
     if (item.kind === 'connections') {
-      const configured =
-        credentials.change === 'BIND' ||
-        (credentials.change === 'KEEP' && item.revisions[0]?.credentialConfigured === true);
-      Object.assign(rev, {
-        connectionId: item.id,
-        settings: { ...settings, timeout: 'PT' + settings.timeoutSeconds + 'S' },
-        credentialConfigured: configured
-      });
-      item.brokerType = settings.brokerType as BrokerType;
+      const prepared = connections.configure(rev, item.revisions[0], settings, credentials);
+      Object.assign(rev, { connectionId: item.id, ...prepared });
+      item.brokerType = prepared.settings.brokerType;
     } else {
       const binding = item.kind === 'bindings';
-      const parent = record(
-        resources,
-        (entry) =>
-          entry.kind === (binding ? 'connections' : 'bindings') &&
-          entry.owner.scope === (binding ? body.connectionScope : body.bindingScope) &&
-          entry.revisions.some((value) => value.id === (binding ? body.connectionRevisionId : body.bindingRevisionId))
-      );
-      const target = record(
-        parent.revisions,
-        (value) => value.id === (binding ? body.connectionRevisionId : body.bindingRevisionId)
-      );
+      const parentKind = binding ? 'connections' : 'bindings';
+      const scope = binding ? body.connectionScope : body.bindingScope;
+      const targetId = binding ? body.connectionRevisionId : body.bindingRevisionId;
+      if (!binding && scope !== item.owner.scope) throw new MockFailure('消费订阅和发送目标必须使用相同范围');
+      if (item.owner.scope === 'GLOBAL' && scope !== 'GLOBAL') throw new MockFailure('全局发送目标只能引用全局连接');
+      const { root: parent, revision: target } = resolveRevision(parentKind, scope, targetId, false);
       const reference = { owner: parent.owner, revisionId: target.id };
       if (binding)
         Object.assign(rev, {
@@ -83,21 +113,47 @@ export function createMessaging() {
           destination: body.destination,
           publishMode: body.publishMode
         });
-      else
+      else {
+        if (
+          !catalog.consumers.some(
+            (row) => row.consumerCode === settings.consumerCode && row.channelCode === parent.channelCode
+          )
+        )
+          throw new MockFailure('所选处理器不支持此发送目标的逻辑通道');
+        if (
+          target.publishMode === 'RELIABLE_OUTBOX' &&
+          target.brokerType !== 'RABBITMQ' &&
+          settings.initialPosition !== 'EARLIEST'
+        )
+          throw new MockFailure('可靠投递需要从 EARLIEST 开始消费');
+        const previous = item.revisions[0];
+        if (previous?.binding) {
+          const prior = resolveRevision('bindings', previous.binding.owner.scope, previous.binding.revisionId, false);
+          const old = previous.settings as Fields;
+          if (
+            old.consumerCode !== settings.consumerCode ||
+            old.groupName !== settings.groupName ||
+            old.queueName !== settings.queueName ||
+            prior.revision.connectionId !== target.connectionId ||
+            JSON.stringify(prior.revision.destination) !== JSON.stringify(target.destination)
+          )
+            throw new MockFailure('变更消费组、队列或目标时请新建订阅');
+        }
         Object.assign(rev, {
           subscriptionId: item.id,
           binding: reference,
           connectionId: target.connectionId,
-          workerGroup: body.workerGroup ?? item.workerGroup ?? 'default',
+          workerGroup: body.workerGroup ?? previous?.workerGroup ?? item.workerGroup ?? 'default',
           settings,
           physicalGroup: settings.groupName,
           physicalQueue: settings.queueName
         });
+      }
     }
     item.name = String(body.name);
     item.latestRevisionNo = revisionNo;
     item.revisions.unshift(rev);
-    log(item, revisionNo === '1' ? 'CREATE' : 'REVISE', rev.id);
+    log(item, revisionNo === '1' ? 'CREATE' : 'SAVE_REVISION', rev.id);
   }
   function create(kind: MessagingKind, owner: MessagingOwner, body: Fields, enabled = false) {
     if (resources.some((item) => item.kind === kind && item.owner.scope === owner.scope && item.code === body.code))
@@ -223,26 +279,29 @@ export function createMessaging() {
     const item = record(list, (value) => value.id === id);
     if (method === 'GET') {
       if (!op) return view(item);
-      if (op === 'revisions') return pageOf(item.revisions, params);
+      if (op === 'revisions') {
+        const page = pageOf(item.revisions, params);
+        if (kind !== 'connections') return page;
+        return {
+          ...page,
+          items: page.items.map((rev) => ({
+            ...rev,
+            credentialConfigured: rev.credentialConfigured && connections.usable(rev)
+          }))
+        };
+      }
       if (op === 'actions') return pageOf(item.actions, params);
       if (op === 'draining') return item.draining;
       if (op === 'references') {
-        const count = resources.filter(
-          (row) =>
-            row.kind === 'subscriptions' &&
-            row.status === 'ACTIVE' &&
-            (kind === 'connections'
-              ? active(row)?.connectionId === id
-              : item.revisions.some((rev) => rev.id === (active(row)?.binding as Fields)?.revisionId))
-        ).length;
         return {
           pendingOutbox: '0',
           retainedTaskTargets: '0',
-          activeSubscriptions: String(count),
+          activeSubscriptions: String(references(item, 'subscriptions')),
           brokerBacklog: 'UNKNOWN'
         };
       }
-      if (op === 'observations')
+      if (op === 'observations') {
+        const state = item.draining ? 'DRAINING' : item.status === 'ACTIVE' ? 'RUNNING' : 'STOPPED';
         return pageOf(
           item.activeRevisionId
             ? [
@@ -251,20 +310,22 @@ export function createMessaging() {
                     id: item.id,
                     subscriptionRevisionId: item.activeRevisionId,
                     node: { workerGroup: item.workerGroup, nodeRef: 'preview-worker', bootRef: 'demo' },
-                    state: item.status === 'ACTIVE' ? 'RUNNING' : 'STOPPED',
+                    state,
                     heartbeatAt: now()
                   },
-                  effectiveStatus: item.draining ? 'DRAINING' : item.status
+                  effectiveStatus: state
                 }
               ]
             : [],
           params
         );
+      }
       return;
     }
-    if (op === 'test') {
-      record(item.revisions, (rev) => rev.id === body.revisionId);
-      return { connected: true, checkedAt: now() };
+    if (op === 'test' && kind === 'connections' && method === 'POST') {
+      const selected = record(item.revisions, (rev) => rev.id === body.revisionId);
+      const connected = item.status !== 'ARCHIVED' && connections.usable(selected);
+      return { connected, errorCode: connected ? undefined : 'MESSAGING_CONNECTION_PROBE_FAILED', checkedAt: now() };
     }
     const version = advance(item.versionNo, body.versionNo);
     if (item.status === 'ARCHIVED') throw new MockFailure('已归档配置不可修改');
@@ -272,6 +333,11 @@ export function createMessaging() {
     else if (method === 'POST') {
       if (op === 'activate') {
         const selected = record(item.revisions, (rev) => rev.id === body.revisionId);
+        if (kind === 'connections') connections.check(selected);
+        if (selected.connection)
+          resolveRevision('connections', selected.connection.owner.scope, selected.connection.revisionId, true);
+        if (selected.binding)
+          resolveRevision('bindings', selected.binding.owner.scope, selected.binding.revisionId, true);
         item.activeRevisionId = selected.id;
         item.status = 'ACTIVE';
         item.draining = false;
@@ -281,18 +347,29 @@ export function createMessaging() {
         item.draining = false;
       } else if (op === 'archive') {
         if (item.defaultTarget || item.status !== 'DISABLED') throw new MockFailure('请先取消默认并停用');
+        if (references(item, 'bindings') || references(item, 'subscriptions'))
+          throw new MockFailure('配置仍被启用的发送目标或订阅引用', 409);
         item.status = 'ARCHIVED';
-      } else if (op === 'drain') item.draining = true;
-      else if (op === 'clear-default') item.defaultTarget = false;
+      } else if (op === 'drain') {
+        if (item.status !== 'ACTIVE') throw new MockFailure('请先激活订阅', 409);
+        item.draining = true;
+      } else if (op === 'clear-default') item.defaultTarget = false;
       else if (op === 'default') {
+        const connection = active(item)?.connection;
+        if (item.status !== 'ACTIVE' || !connection) throw new MockFailure('请先激活发送目标', 409);
+        resolveRevision('connections', connection.owner.scope, connection.revisionId, true);
+        if (item.defaultTarget) return view(item);
         for (const row of list)
           if (row.defaultTarget && row.channelCode === item.channelCode) {
             row.defaultTarget = false;
-            log(row, 'CLEAR_DEFAULT');
+            row.versionNo = String(Number(row.versionNo) + 1);
+            log(row, 'SET_DEFAULT', null);
           }
         item.defaultTarget = true;
       } else return;
-      log(item, op.toUpperCase().replace('-', '_'));
+      if (op === 'default' || op === 'clear-default')
+        log(item, 'SET_DEFAULT', item.defaultTarget ? item.activeRevisionId : null);
+      else log(item, op.toUpperCase());
     } else return;
     item.versionNo = version;
     return view(item);

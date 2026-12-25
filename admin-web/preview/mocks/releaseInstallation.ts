@@ -14,7 +14,7 @@ export function receive(
   installationId: string,
   tenantId: string,
   enqueue: Enqueue,
-  local: ReturnType<typeof createReleaseCatalog>['local']
+  { local, bindingCandidates }: ReturnType<typeof createReleaseCatalog>
 ) {
   const roots = bundle.roots.map(({ key, originDomain, version }) => ({ ...key, originDomain, version }));
   const installation = {
@@ -79,17 +79,27 @@ export function receive(
       return { ...context, routes: installation.state === 'READY' ? routes.map((route) => route.target()) : [] };
     if (action === 'binding-candidates') {
       const search = params.get('search')?.trim().toLowerCase() ?? '';
-      const items = ['1001', '1002']
-        .map((configRevisionId) => ({
-          value: { kind: 'EXCHANGE_DATA_SOURCE', versionId: '601', configRevisionId },
-          label: 'current · 配置修订 ' + configRevisionId,
-          targetConfigRevision: configRevisionId
-        }))
-        .filter((c) => c.label.toLowerCase().includes(search));
-      return { items, nextOffset: null };
+      const requirement = record(environmentRequirements, (row) => row.logicalKey === params.get('logicalKey'));
+      const items = bindingCandidates(requirement.sourceResourceCode).filter((c) =>
+        c.label.toLowerCase().includes(search)
+      );
+      const offset = Number(params.get('offset') ?? 0);
+      const end = offset + Number(params.get('limit') ?? 20);
+      return { items: items.slice(offset, end), nextOffset: end < items.length ? end : null };
     }
     if (action === 'bindings') {
       if (method === 'GET') return bindings;
+      const requirement = record(environmentRequirements, (row) => row.logicalKey === body.logicalKey);
+      const value = body.value as Fields;
+      if (
+        !bindingCandidates(requirement.sourceResourceCode).some(
+          (c) =>
+            c.value.versionId === value.versionId &&
+            c.value.configRevisionId === value.configRevisionId &&
+            c.value.kind === value.kind
+        )
+      )
+        throw new MockFailure('数据源修订不可用，请重新匹配', 409, 'DATA_SOURCE_CONFIG_REVISION_INVALID');
       const existing = bindings.find((row) => row.logicalKey === body.logicalKey);
       const revision = advance(String(existing?.revision ?? '0'), body.expectedRevision);
       const binding = {
