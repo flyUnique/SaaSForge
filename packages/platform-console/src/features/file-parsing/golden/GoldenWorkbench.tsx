@@ -720,7 +720,7 @@ function ProductionEvidence({
   const query = useGoldenQuery(requestId, load, onForbidden);
   const [evidenceArtifactId, setEvidenceArtifactId] = useState<string>();
   return (
-    <Space direction="vertical">
+    <Space direction="vertical" className="golden-full-width golden-production">
       <QueryFeedback query={query} />
       {renderTimeline?.(requestId, { onForbidden })}
       {query.data?.artifacts

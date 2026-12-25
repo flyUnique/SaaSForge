@@ -41,12 +41,18 @@ it('shows actual ROOT and immutable old failure attempt, keeps RAW receipt separ
   const fact = { id: '61', tenantId: '1', sourceAppId: '2', requestId: '3', unitId: '11', rootUnitCode: 'root-real', generation: '1', attempt: 2, planDigest: 'a'.repeat(64), stageReceiptId: '401', rawStageReceiptId: '399', sourceArtifactId: '10', rawArtifactId: '20', evidenceArtifactId: '30', sourceDigest: 'b'.repeat(64), rawDigest: 'c'.repeat(64), evidenceDigest: 'd'.repeat(64), failedAt: '2026-10-28T00:00:00Z', errorCode: 'FIELD_MISSING', retryable: false, failureKind: 'STANDARD', executionReference: 'file-parse-unit:11:1:2' };
   vi.stubGlobal('fetch', vi.fn((url: string) => { urls.push(url); return Promise.resolve(wire(url.includes('failed-diagnostics') ? { entries: url.includes('afterId=61') ? [] : [fact], nextAfterId: url.includes('afterId=61') ? null : '61', hasMore: !url.includes('afterId=61') } : { entries: [event], offset: 0, limit: 100, hasMore: false, truncated: false })); }));
   renderWithDesign(<DiagnosticTimeline target={{ kind: 'PRODUCTION', requestId: '3' }} />);
-  fireEvent.click(await screen.findByRole('button', { name: '查看 root-real 失败历史' }));
+  const opener = await screen.findByRole('button', { name: '查看 root-real 失败历史' });
+  opener.focus();
+  fireEvent.click(opener);
   expect(await screen.findByText(/捕获 generation 1 · attempt 2/)).toBeVisible();
   expect(screen.getByText(/EVIDENCE receipt 401 · RAW receipt 399/)).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '下一页失败历史' }));
   await waitFor(() => expect(urls.some(url => url.includes('afterId=61'))).toBe(true));
   expect(urls.some(url => url.includes('rootCode=root-real'))).toBe(true);
+  const close = screen.getByRole('button', { name: '关闭失败历史' });
+  close.focus();
+  fireEvent.click(close);
+  await waitFor(() => expect(opener).toHaveFocus());
 });
 it('preserves REUSED_FROM, OCR UNKNOWN and native File identity without interpreting job completion', async () => {
   vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(wire({ entries: [{ ...event, kind: 'REUSED_FROM', state: 'REUSED', relatedId: '77' }, { ...event, kind: 'OCR_CALL', state: 'UNKNOWN', relatedId: '88' }, { ...event, kind: 'TECHNICAL_FILE', id: '88', nativeFileId: '999', state: 'SUCCEEDED' }], offset: 0, limit: 100, hasMore: false, truncated: false }))));

@@ -8,7 +8,7 @@ import { useGoldenQuery } from './useGoldenQuery';
 export function GoldenProductionPicker({ onChange, onForbidden, disabled }: { onChange: (request: FileParseRequestRecord | null) => void; onForbidden?: () => void; disabled?: boolean }) {
   const profiles = useGoldenQuery('production-profiles', listFileParseProfiles, onForbidden);
   const [profile, setProfile] = useState<string>();
-  return <Space direction="vertical" style={{ width: '100%' }}>
+  return <Space direction="vertical" className="golden-full-width golden-production">
     <Typography.Text>选择真实生产来源（只读）</Typography.Text>
     <QueryFeedback query={profiles} />
     <List dataSource={profiles.data ?? []} renderItem={item => <List.Item key={item.profileId}><Button disabled={disabled} onClick={() => { onChange(null); setProfile(item.profileCode); }}>选择 Profile {item.displayName} ({item.profileCode})</Button></List.Item>} />
@@ -22,6 +22,6 @@ function RequestPage({ profile, onChange, onForbidden, disabled }: { profile: st
   return <>
     <QueryFeedback query={query} />
     {query.data && <List locale={{ emptyText: <Empty description="当前页没有可见生产请求" /> }} dataSource={query.data.items} renderItem={item => <List.Item key={item.requestId}><Space wrap><Button disabled={disabled} onClick={() => onChange(item)}>选择请求 {item.requestId}</Button><Typography.Text>{item.status} · {item.createdAt} · {item.inputItemCount} 个输入 · {item.groupCount} 个分组</Typography.Text></Space></List.Item>} />}
-    <Space><Button disabled={disabled || pageNo === 1 || query.loading} onClick={() => { onChange(null); setPageNo(pageNo - 1); }}>上一页生产请求</Button><Typography.Text>第 {pageNo} 页</Typography.Text><Button disabled={disabled || !query.data?.hasNext || query.loading} onClick={() => { onChange(null); setPageNo(pageNo + 1); }}>下一页生产请求</Button></Space>
+    <Space wrap><Button disabled={disabled || pageNo === 1 || query.loading} onClick={() => { onChange(null); setPageNo(pageNo - 1); }}>上一页生产请求</Button><Typography.Text>第 {pageNo} 页</Typography.Text><Button disabled={disabled || !query.data?.hasNext || query.loading} onClick={() => { onChange(null); setPageNo(pageNo + 1); }}>下一页生产请求</Button></Space>
   </>;
 }

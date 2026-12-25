@@ -335,7 +335,8 @@
       "tests": [
         "parsing.spec.ts",
         "golden.spec.ts",
-        "parseFlows.spec.ts"
+        "parseFlows.spec.ts",
+        "parseDiagnostics.spec.ts"
       ]
     },
     {
@@ -347,7 +348,8 @@
       "tests": [
         "parsing.spec.ts",
         "golden.spec.ts",
-        "parseFlows.spec.ts"
+        "parseFlows.spec.ts",
+        "parseDiagnostics.spec.ts"
       ]
     },
     {
@@ -359,7 +361,8 @@
       "tests": [
         "parsing.spec.ts",
         "golden.spec.ts",
-        "parseFlows.spec.ts"
+        "parseFlows.spec.ts",
+        "parseDiagnostics.spec.ts"
       ]
     },
     {
@@ -371,7 +374,8 @@
       "tests": [
         "parsing.spec.ts",
         "golden.spec.ts",
-        "parseFlows.spec.ts"
+        "parseFlows.spec.ts",
+        "parseDiagnostics.spec.ts"
       ]
     },
     {
@@ -392,7 +396,8 @@
       "rendering": "production-component",
       "tests": [
         "golden.spec.ts",
-        "parseFlows.spec.ts"
+        "parseFlows.spec.ts",
+        "parseDiagnostics.spec.ts"
       ]
     },
     {

@@ -1,4 +1,5 @@
 import type { SubmitFileParseDebugRequestPayload } from '../../../packages/platform-console/src/entities/file-parsing/types';
+import { evidenceArtifact, extractionPages, extractions } from './parseTimeline';
 import { parseFlowFacts } from './parseFlows';
 import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 import { demoCode, type createParseProfiles } from './parseProfiles';
@@ -256,7 +257,7 @@ export function createParseRequests(
       const requestId = /^\d+$/.test(keyword) ? keyword.replace(/^0+/, '') : undefined;
       return pageOf(
         requests
-          .map((item) => item.row)
+          .map(({ row }) => ({ ...row, artifactCount: row.artifacts.length + extractions(row).length }))
           .filter(
             (row) =>
               row.profileCode === params.get('profileCode') &&
@@ -266,7 +267,16 @@ export function createParseRequests(
       );
     }
     const { row, items, checkpoint, provide, job } = find(id);
-    if (!action) return row;
+    if (!action) {
+      const stages = extractions(row);
+      if (!stages.length) return row;
+      // Keep diagnostic JSON out of page grouping, preview navigation and Golden source selections.
+      return Promise.all(stages.map((stage) => evidenceArtifact(row, stage))).then((evidence) => ({
+        ...row,
+        artifactCount: row.artifacts.length + evidence.length,
+        artifacts: [...row.artifacts, ...evidence]
+      }));
+    }
     if (action === 'artifacts' && op === 'preview-url') {
       const artifact = record(row.artifacts, (item) => item.artifactId === ref);
       return {
@@ -314,9 +324,7 @@ export function createParseRequests(
       const receiptId = action === 'flows' ? ref.slice(0, -2) : ref;
       const stage = record(row.stageTimeline, (item) => item.receiptId === receiptId);
       const state = ['FAILED', 'SUCCEEDED', 'CANCELLED'].includes(stage.status) ? stage.status : 'RUNNING';
-      const { artifactIds } = row.groups[0].safeSummary as { artifactIds?: string[] };
-      const sources =
-        artifactIds?.map((id) => record(row.artifacts, (item) => item.artifactId === id)) ?? row.artifacts;
+      const sources = extractionPages(row);
       return parseFlowFacts(request, {
         receiptId,
         jobId: row.asyncJobId,
@@ -357,6 +365,7 @@ export function createParseRequests(
         if (
           route ||
           !order.length ||
+          new Set(order).size !== order.length ||
           order.some((id) => !row.artifacts.some((page) => page.groupable && page.artifactId === id))
         )
           throw new MockFailure('请检查确认的工件');
@@ -372,13 +381,31 @@ export function createParseRequests(
       if (!reject)
         Object.assign(
           row.groups[0].safeSummary,
-          route ? { selectedRoutes: body.selectedRoutes } : { artifactIds: body.confirmedArtifactOrder }
+          route
+            ? { selectedRoutes: body.selectedRoutes }
+            : { artifactIds: body.confirmedArtifactOrder, pageCount: (body.confirmedArtifactOrder as string[]).length }
         );
       row.groups[0].state = checkpoint.state;
       Object.assign(row.stageTimeline[0], { status: reject || route ? 'CANCELLED' : 'SUCCEEDED', completedAt: now() });
       delete row.activeCheckpointId;
       update(reject ? 'CANCELLED' : 'CANDIDATE_READY');
-      if (!reject) provide(1);
+      if (!reject) {
+        const at = now();
+        row.stageTimeline.push({
+          ...row.stageTimeline[0],
+          receiptId: id + '04',
+          stageCode: 'EXTRACT',
+          stageOrder: 3,
+          processorCode: 'builtin.extract',
+          invocationCode: 'stage.extract',
+          status: 'SUCCEEDED',
+          createdAt: at,
+          dispatchedAt: at,
+          completedAt: at,
+          safeMetrics: { pages: extractionPages(row).length }
+        });
+        provide(1);
+      }
       return checkpoint;
     }
     if (action === 'retry' || action === 'cancel' || (action === 'stages' && op === 'retry')) {

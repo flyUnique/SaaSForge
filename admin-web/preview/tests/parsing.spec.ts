@@ -144,6 +144,7 @@ test('配置编辑、保存、校验、取消发布、重新发布，查看版�
   const pop = page.locator('.ant-popover:visible');
   await main.getByText('发布', { exact: true }).click();
   await pop.getByText('取消', { exact: true }).click();
+  await expect(pop).toBeHidden();
   await expect(main.locator('#maxPages')).toBeEnabled();
   await main.getByText('发布', { exact: true }).click();
   await pop.getByText('发布', { exact: true }).click();
@@ -290,6 +291,8 @@ test('路由确认需要选择分组路由并填写原因，重新打开不再�
   const { main, rows, dialog } = await parsing(page, 'requests');
   await main.getByLabel('关键字').fill('DOC-107');
   await main.getByText('查询', { exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('DOC-107');
   await rows.getByText('详情', { exact: true }).click();
   const confirm = dialog.getByRole('button', { name: '确认路由' });
   await expect(confirm).toBeDisabled();

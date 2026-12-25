@@ -1,3 +1,4 @@
+import { focusDialogButton, restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import { Alert, Button, Card, Collapse, Modal, Space, Typography } from 'antd';
 import { useCallback, useRef, useState } from 'react';
 import { getFileParseDebugTechnicalBody, getFileParseDebugTimeline, getFileParseFailedDiagnostics, getFileParseRequestDiagnosticTimeline } from '../../../shared/api/fileParsingApi';
@@ -16,7 +17,7 @@ export function DiagnosticTimeline({ target, onForbidden }: { target: TimelineTa
 }
 function TimelineSession({ target, onForbidden }: { target: TimelineTarget; onForbidden?: () => void }) {
   const [offset, setOffset] = useState(0);
-  const [root, setRoot] = useState<string>();
+  const [history, setHistory] = useState<{ code: string; opener: HTMLElement }>();
   const [fileId, setFileId] = useState<string>();
   const load = useCallback((signal: AbortSignal) => target.kind === 'DEBUG' ? getFileParseDebugTimeline(target.runId, target.runCaseId, { offset, limit: 100 }, signal) : getFileParseRequestDiagnosticTimeline(target.requestId, { offset, limit: 100 }, signal), [target, offset]);
   const query = useGoldenQuery(`${JSON.stringify(target)}:${offset}`, load, onForbidden);
@@ -32,14 +33,17 @@ function TimelineSession({ target, onForbidden }: { target: TimelineTarget; onFo
           <Typography.Paragraph>发生时间 {entry.at ?? '未记录'} · 下次执行 {entry.nextRunAt ?? '未记录'}</Typography.Paragraph>
           <Typography.Paragraph>关联 {entry.relatedId ?? '无'} · 策略 {entry.strategyCode ?? '无'} · 原生 File {entry.nativeFileId ?? '无'}</Typography.Paragraph>
           {entry.inputDigest && <Typography.Paragraph>输入摘要 {entry.inputDigest}</Typography.Paragraph>}
-          {target.kind === 'PRODUCTION' && entry.kind === 'ROOT' && entry.code && <Button onClick={() => setRoot(entry.code!)}>查看 {entry.code} 失败历史</Button>}
+          {target.kind === 'PRODUCTION' && entry.kind === 'ROOT' && entry.code && <Button aria-expanded={history?.code === entry.code} onClick={event => setHistory({ code: entry.code!, opener: event.currentTarget })}>查看 {entry.code} 失败历史</Button>}
           {target.kind === 'DEBUG' && entry.kind === 'TECHNICAL_FILE' && entry.nativeFileId && <Button onClick={() => setFileId(entry.nativeFileId!)}>查看原生 File {entry.nativeFileId}</Button>}
         </Card>)}
-        <Space wrap><Button disabled={offset === 0} onClick={() => { setRoot(undefined); setFileId(undefined); setOffset(value => Math.max(0, value - 100)); }}>上一页时间线</Button><span>偏移 {query.data.offset} · {query.data.entries.length} 条</span><Button disabled={!query.data.hasMore || offset >= 1000} onClick={() => { setRoot(undefined); setFileId(undefined); setOffset(value => value + 100); }}>下一页时间线</Button></Space>
+        <Space wrap><Button disabled={offset === 0} onClick={() => { setHistory(undefined); setFileId(undefined); setOffset(value => Math.max(0, value - 100)); }}>上一页时间线</Button><span>偏移 {query.data.offset} · {query.data.entries.length} 条</span><Button disabled={!query.data.hasMore || offset >= 1000} onClick={() => { setHistory(undefined); setFileId(undefined); setOffset(value => value + 100); }}>下一页时间线</Button></Space>
       </>}
-      {target.kind === 'PRODUCTION' && root && <FailureHistory key={root} requestId={target.requestId} rootCode={root} onForbidden={onForbidden} onClose={() => setRoot(undefined)} />}
+      {target.kind === 'PRODUCTION' && history && <FailureHistory key={history.code} requestId={target.requestId} rootCode={history.code} onForbidden={onForbidden} onClose={() => {
+        restoreOverlayFocus(() => history.opener);
+        setHistory(undefined);
+      }} />}
     </Space>
-    <Modal title="原生技术正文" open={Boolean(fileId)} onCancel={() => setFileId(undefined)} destroyOnHidden width="min(1000px, calc(100vw - 32px))" footer={<Button onClick={() => setFileId(undefined)}>关闭技术正文</Button>}>
+    <Modal title="原生技术正文" open={Boolean(fileId)} onCancel={() => setFileId(undefined)} destroyOnHidden width="min(1000px, calc(100vw - 32px))" footer={<Button ref={focusDialogButton} onClick={() => setFileId(undefined)}>关闭技术正文</Button>}>
       {target.kind === 'DEBUG' && fileId && <TechnicalBody key={fileId} runId={target.runId} runCaseId={target.runCaseId} fileId={fileId} onForbidden={onForbidden} />}
     </Modal>
   </Card>;
@@ -54,7 +58,7 @@ function FailureHistory({ requestId, rootCode, onForbidden, onClose }: { request
   const [evidence, setEvidence] = useState<string>();
   const load = useCallback((signal: AbortSignal) => getFileParseFailedDiagnostics(requestId, { rootCode, afterId, limit: 100 }, signal), [requestId, rootCode, afterId]);
   const query = useGoldenQuery(`${requestId}:${rootCode}:${afterId}`, load, onForbidden);
-  return <Card title={`${rootCode} 不可变失败历史`} extra={<Button onClick={onClose}>关闭失败历史</Button>}>
+  return <Card className="file-parse-history" title={`${rootCode} 不可变失败历史`} extra={<Button onClick={onClose}>关闭失败历史</Button>}>
     <Space direction="vertical" style={{ width: '100%' }}><QueryFeedback query={query} />
       {query.data && <>
         {!query.data.entries.length && <Alert type="info" message="本页没有失败关联" />}

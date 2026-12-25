@@ -2,6 +2,17 @@ import { assertions } from './goldenComparison';
 import { zipSync } from 'fflate';
 import { checksum, matchesFields, record, type DemoRequest } from './runtime';
 import { attachmentUrl, sampleArtifact, sampleDocument, sampleUrl, type createParseRequests } from './parseRequests';
+import {
+  debugTimeline,
+  evidenceArtifact,
+  evidenceId,
+  extractions,
+  productionTimeline,
+  rootCode,
+  extractionPages,
+  selectedDecision,
+  type DebugExecution
+} from './parseTimeline';
 import { demoCode, type createParseProfiles } from './parseProfiles';
 
 export function offsetPage<T>(items: T[], params: URLSearchParams) {
@@ -34,15 +45,17 @@ const blocks = [
   { blockId: 'code', left: 0.4, right: 0.566 },
   { blockId: 'department', left: 0.1, right: 0.21 }
 ];
-export function layoutEvidence(requestId: string, pageIds: string[]) {
+export function layoutEvidence(requestId: string, pageIds: string[], files: DebugExecution['files'] = []) {
   return blocks.flatMap(({ blockId }, pageIndex) => {
     const sourceArtifactId = requestId + (pageIndex === 0 ? '01' : '06');
+    const file = files.find((item) => item.page.artifactId === sourceArtifactId);
     return pageIds.includes(sourceArtifactId)
       ? [
           {
             target: '/' + blockId,
             sourceArtifactId,
-            rawArtifactId: requestId + '07',
+            rawArtifactId: file ? undefined : requestId + '07',
+            debugRawFileId: file?.fileId,
             sources: [{ blockId, providerPath: '/pages/' + pageIndex + '/blocks/0' }]
           }
         ]
@@ -86,21 +99,31 @@ export function createEvidence(
   profiles: ReturnType<typeof createParseProfiles>,
   requests: ReturnType<typeof createParseRequests>
 ) {
-  return ({ path, params }: DemoRequest, requestId: string, selectedPages?: string[]) => {
+  return async ({ path, params }: DemoRequest, requestId: string, debug?: DebugExecution) => {
     if (path.startsWith('/file-parsing/debug/demo-profile/reference')) return reference(path.endsWith('/file'));
     const { row } = requests.find(requestId);
-    const artifact = row.artifacts[0],
+    const sources = extractionPages(row);
+    const artifact = sources[0],
       sourceArtifactId = artifact.artifactId,
-      rawArtifactId = requestId + '07',
-      evidenceArtifactId = requestId + '08';
+      rawArtifactId = requestId + '07';
     const profile = profiles.get(row.profileCode);
     const version = record(profile.versions, (item) => item.profileVersionId === row.profileVersionId);
-    const unitId = requestId + '15',
-      rootCode = 'document-1';
-    const location = 'body';
+    const unitId = requestId + '15';
     const mode = params.get('mode') ?? 'RULE_REPLAY';
     if (path.startsWith('/file-parsing/debug/sources/')) {
       const group = row.groups[0];
+      const stage = extractions(row).at(-1);
+      if (!stage || BigInt(unitId) <= BigInt(params.get('afterId') ?? 0)) {
+        return {
+          requestId,
+          mode,
+          entries: [],
+          nextAfterId: null,
+          hasMore: false,
+          requiresAdmission: true,
+          availability: 'NO_ROOTS_ON_THIS_PAGE'
+        };
+      }
       const root = {
         requestId,
         rootUnitId: unitId,
@@ -116,11 +139,11 @@ export function createEvidence(
         profileVersion: version.versionNo,
         profileContentHash: version.contentHash,
         businessHandlerCode: profile.businessHandlerCode,
-        unitState: 'SUCCEEDED',
+        unitState: stage.status,
         generation: '1',
-        attempt: 1,
-        pageCount: row.artifactCount,
-        availability: 'AVAILABLE'
+        attempt: stage.stageAttempt,
+        pageCount: sources.length,
+        availability: 'METADATA_ONLY'
       };
       if (path.endsWith('/roots'))
         return {
@@ -130,16 +153,16 @@ export function createEvidence(
           nextAfterId: null,
           hasMore: false,
           requiresAdmission: true,
-          availability: 'AVAILABLE'
+          availability: 'METADATA_ONLY'
         };
-      const pages = row.artifacts.map((item, i) => ({
+      const pages = sources.map((item, i) => ({
         ...item,
         role: item.artifactRole,
         rootOrder: i,
         groupItemOrder: i,
         groupItemRole: 'PAGE',
         selectable: true,
-        availability: 'AVAILABLE'
+        availability: 'REQUIRES_ADMISSION'
       }));
       const raw = {
         artifactId: rawArtifactId,
@@ -149,50 +172,53 @@ export function createEvidence(
         checksumSha256: sampleArtifact.checksumSha256,
         producerUnitId: unitId,
         producerCode: rootCode,
-        producerState: 'SUCCEEDED',
+        producerState: stage.status,
         pageArtifactIds: pages.map((item) => item.artifactId),
         coverageTruncated: false,
-        selectable: true,
-        availability: 'AVAILABLE'
+        selectable: stage.status === 'SUCCEEDED',
+        availability: stage.status === 'SUCCEEDED' ? 'REQUIRES_ADMISSION' : 'PRODUCER_OUTPUT_UNAVAILABLE'
       };
+      const offset = Number(params.get('pageOffset') ?? 0);
+      const end = offset + Number(params.get('limit') ?? 100);
       return {
         root,
         mode,
-        pages,
-        nextPageOffset: null,
-        hasMorePages: false,
-        replay: [raw],
+        pages: pages.slice(offset, end),
+        nextPageOffset: end < pages.length ? end : null,
+        hasMorePages: end < pages.length,
+        replay: BigInt(rawArtifactId) > BigInt(params.get('replayAfterId') ?? 0) ? [raw] : [],
         nextReplayAfterId: null,
         hasMoreReplay: false,
         requiresAdmission: true,
-        availability: 'AVAILABLE'
+        availability: 'METADATA_ONLY'
       };
     }
     const offset = Number(params.get('offset') ?? 0),
       limit = Number(params.get('limit') ?? 20);
-    const paging = { offset, limit, hasMore: false, truncated: false };
+    function page<T>(entries: T[]) {
+      return {
+        entries: offsetPage(entries, params),
+        offset,
+        limit,
+        hasMore: offset + limit < entries.length,
+        truncated: false
+      };
+    }
+    const files = debug?.files ?? [];
     if (path.endsWith('/timeline')) {
-      const entries = row.stageTimeline.map((stage) => ({
-        kind: 'STAGE',
-        id: stage.receiptId,
-        code: stage.stageCode,
-        state: stage.status,
-        attempt: stage.stageAttempt,
-        classification: null,
-        errorCode: stage.errorCode,
-        at: stage.createdAt,
-        nextRunAt: null,
-        relatedId: null,
-        inputDigest: sampleArtifact.checksumSha256,
-        strategyCode: null,
-        nativeFileId: null
-      }));
-      return { ...paging, entries: offsetPage(entries, params) };
+      if (debug) return page(debugTimeline(debug));
+      return page(matchesFields(params, { rootCode }, ['rootCode']) ? productionTimeline(row) : []);
     }
     if (path.endsWith('/failed-diagnostics')) {
-      const entries = row.stageTimeline
-        .filter((stage) => stage.status === 'FAILED')
-        .map((stage) => ({
+      const afterId = BigInt(params.get('afterId') ?? 0);
+      const failed = extractions(row).filter(
+        (stage) =>
+          stage.status === 'FAILED' &&
+          matchesFields(params, { rootCode }, ['rootCode']) &&
+          BigInt(stage.receiptId) > afterId
+      );
+      const entries = await Promise.all(
+        failed.slice(0, limit).map(async (stage) => ({
           id: stage.receiptId,
           tenantId,
           sourceAppId: '10',
@@ -206,35 +232,68 @@ export function createEvidence(
           rawStageReceiptId: stage.receiptId,
           sourceArtifactId,
           rawArtifactId,
-          evidenceArtifactId,
+          evidenceArtifactId: evidenceId(row, stage),
           sourceDigest: artifact.checksumSha256,
           rawDigest: artifact.checksumSha256,
-          evidenceDigest: artifact.checksumSha256,
+          evidenceDigest: (await evidenceArtifact(row, stage)).checksumSha256,
           failedAt: stage.createdAt,
           errorCode: stage.errorCode,
           retryable: stage.retryable,
           failureKind: 'CONTENT',
           executionReference: stage.invocationCode
-        }));
-      return { entries, nextAfterId: null, hasMore: false };
+        }))
+      );
+      const hasMore = failed.length > entries.length;
+      return { entries, nextAfterId: hasMore ? entries.at(-1)?.id : null, hasMore };
     }
-    if (path.endsWith('/content'))
-      return sampleImage(
-        path.endsWith('/' + row.artifacts[1].artifactId + '/content') ? attachmentUrl : sampleUrl
-      ).then((blob) => new Response(blob, { headers: { 'Content-Disposition': 'inline; filename="sample.png"' } }));
+    if (path.endsWith('/content')) {
+      const id = path.split('/').at(-2);
+      if (path.includes('/technical-files/')) {
+        const file = record(files, (item) => item.fileId === id);
+        const key = file.page.pageIndex === 0 ? 'code' : 'department';
+        const value = sampleDocument[key];
+        return Response.json(
+          {
+            providerRequestId: [file.side, file.page.artifactId, file.callId].join('-'),
+            documentType: sampleDocument.documentType,
+            fields: [{ key, value, confidence: 0.99 }],
+            textBlocks: [{ text: value, confidence: 0.99 }],
+            tables: [],
+            warnings: []
+          },
+          { headers: { 'Content-Disposition': 'inline; filename="ocr.json"' } }
+        );
+      }
+      const source = record(
+        sources,
+        (item) => item.artifactId === id && (!debug || debug.pageIds.includes(item.artifactId))
+      );
+      const body = await sampleImage(source.pageIndex === 1 ? attachmentUrl : sampleUrl);
+      return new Response(body, { headers: { 'Content-Disposition': 'inline; filename="sample.png"' } });
+    }
     if (path.includes('/diagnostics')) {
-      const context = { rootCode, location, state: 'SUCCEEDED', errorCode: null };
-      const entries = layoutEvidence(requestId, selectedPages ?? row.artifacts.map((item) => item.artifactId))
+      const stage = debug
+        ? undefined
+        : record(extractions(row), (entry) => evidenceId(row, entry) === path.split('/').at(-1));
+      const side = debug && record(debug.sides, (value) => value === params.get('side'));
+      const context = {
+        rootCode,
+        location: debug ? selectedDecision.location : rootCode,
+        state: debug ? selectedDecision.state : stage?.status === 'FAILED' ? 'CONTENT_FAILED' : 'SUCCEEDED',
+        errorCode: stage?.errorCode ?? null
+      };
+      const sideFiles = files.filter((item) => item.side === side);
+      const entries = layoutEvidence(requestId, debug?.pageIds ?? sources.map((item) => item.artifactId), sideFiles)
         .map((item) => {
           const source = record(row.artifacts, (page) => page.artifactId === item.sourceArtifactId);
           const { pageIndex } = source;
           const { left, right } = blocks[pageIndex];
           return {
             ...context,
-            evidenceArtifactId,
+            evidenceArtifactId: stage ? evidenceId(row, stage) : null,
             sourceArtifactId: item.sourceArtifactId,
-            rawArtifactId: item.rawArtifactId,
-            debugRawFileId: null,
+            rawArtifactId: item.rawArtifactId ?? null,
+            debugRawFileId: item.debugRawFileId ?? null,
             rulePath: '/fields/' + pageIndex,
             ruleDigest: source.checksumSha256,
             target: item.target,
@@ -261,14 +320,35 @@ export function createEvidence(
             }
           };
         })
-        .filter((item) => matchesFields(params, item, ['target', 'layer']));
+        .filter((item) =>
+          matchesFields(
+            params,
+            { ...item, originalArtifactId: item.geometry.artifactId, originalPageIndex: item.geometry.pageIndex },
+            [
+              'rulePath',
+              'ruleDigest',
+              'pageId',
+              'layer',
+              'originalArtifactId',
+              'originalPageIndex',
+              'rootCode',
+              'location'
+            ]
+          )
+        );
       return {
         version: 2,
         schema: 'layout-diagnostics-v2',
-        entries: offsetPage(entries, params),
-        ...paging,
+        ...page(entries),
         truncatedRules: [],
-        contexts: [{ ...context, unitId, generation: '1', attempt: 1 }]
+        contexts: [
+          {
+            ...context,
+            unitId: debug ? null : unitId,
+            generation: debug ? null : '1',
+            attempt: debug?.detail.attempt ?? stage?.stageAttempt
+          }
+        ]
       };
     }
   };

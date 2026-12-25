@@ -56,6 +56,10 @@ it('renders real diagnostic states and independent accessible layers, collector 
   fireEvent.change(screen.getByRole('textbox', { name: '精确规则摘要' }), { target: { value: 'f'.repeat(64) } });
   fireEvent.click(screen.getByRole('button', { name: '查询诊断' }));
   await waitFor(() => expect(urls.at(-1)).toContain(`ruleDigest=${'f'.repeat(64)}`));
+  fireEvent.click(screen.getByRole('button', { name: '重置诊断筛选' }));
+  await waitFor(() => expect(urls).toHaveLength(3));
+  expect(urls.at(-1)).not.toContain('ruleDigest=');
+  expect(screen.getByRole('textbox', { name: '精确规则摘要' })).toHaveValue('');
   expect(urls.every(url => !url.includes('adopt') && !url.includes('execute'))).toBe(true);
 });
 it.each(['success', '403'])('discards stale %s when the selected side changes', async late => {

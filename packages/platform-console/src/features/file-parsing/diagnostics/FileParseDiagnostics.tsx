@@ -1,3 +1,4 @@
+import { focusDialogButton } from '../../../shared/utils/overlayFocus';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import { FileParseFlowRuntime } from '../tool-flow/FileParseFlowRuntime';
 import { FileParseFlowWorkspaceContext } from '../tool-flow/fileParseFlowWorkspaceContext';
@@ -31,7 +32,9 @@ function DiagnosticsViews({target,onForbidden,embedded}:{target:DiagnosticTarget
   return <ConsoleTabs tabListLabel="解析诊断" activeKey={tab} onChange={setTab} items={[{key:'evidence',label:'证据与规则',children:evidence},{key:'flow',label:'Tool Flow',children:<FileParseFlowRuntime target={target} onForbidden={onForbidden} onLocateSource={item=>{setSource(item);setTab('evidence');}}/>}]}/>;
 }
 function DiagnosticsSession({ target, onForbidden, source }: { target: DiagnosticTarget; onForbidden?: () => void;source?:FileParseFlowItemView }) {
-  const [filters, setFilters] = useState<FileParseDiagnosticQuery>(()=>source&&['ARTIFACT','DEBUG_SOURCE'].includes(source.sourceKind)?{originalArtifactId:source.sourceId}:{});
+  const [initialFilters] = useState<FileParseDiagnosticQuery>(() => source && ['ARTIFACT', 'DEBUG_SOURCE'].includes(source.sourceKind)
+    ? { originalArtifactId: source.sourceId } : {});
+  const [filters, setFilters] = useState(initialFilters);
   const [offset, setOffset] = useState(0);
   const [layers, setLayers] = useState<FileParseDiagnosticLayer[]>(diagnosticLayers);
   const [selected, setSelected] = useState<number>();
@@ -46,7 +49,7 @@ function DiagnosticsSession({ target, onForbidden, source }: { target: Diagnosti
     <Space direction="vertical" style={{ width: '100%' }} size="middle">
       {source&&!['ARTIFACT','DEBUG_SOURCE'].includes(source.sourceKind)?<Alert type="info" message={`来源 ${source.sourceKind} ${source.sourceId}：请通过原始来源证明查看对应正文；不会将此 ID 当作原文件或页索引。`}/>:null}
       <Alert type="info" message="以下原因与状态来自已存执行证据。技术提取成功不代表业务采纳；失败尝试中的 VALUE 未被接受。" />
-      <Form form={form} layout="vertical" initialValues={filters} onFinish={values => { setFilters(Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined && value !== ''))); setOffset(0); setSelected(undefined); }}>
+      <Form form={form} layout="vertical" initialValues={initialFilters} onFinish={values => { setFilters(Object.fromEntries(Object.entries(values).filter(([, value]) => value != null && value !== ''))); setOffset(0); setSelected(undefined); }}>
         <div className="file-parse-diagnostics-filters">
           <Form.Item name="rulePath" label="精确规则路径"><Input placeholder="/fields/0 或 /tables/0" /></Form.Item>
           <Form.Item name="ruleDigest" label="精确规则摘要" rules={[{ pattern: /^[a-f0-9]{64}$/, message: '请输入 64 位 SHA-256' }]}><Input /></Form.Item>
@@ -57,7 +60,7 @@ function DiagnosticsSession({ target, onForbidden, source }: { target: Diagnosti
           <Form.Item name="originalPageIndex" label="原文件页索引（从 0 开始）"><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item>
           <Form.Item name="layer" label="服务端图层筛选"><Select allowClear options={diagnosticLayers.map(value => ({ value, label: `${diagnosticLayerLabels[value]} (${value})` }))} /></Form.Item>
         </div>
-        <Space wrap><Button htmlType="submit" type="primary">查询诊断</Button><Button onClick={() => { form.resetFields(); setFilters({}); setOffset(0); setSelected(undefined); }}>重置诊断筛选</Button></Space>
+        <Space wrap><Button htmlType="submit" type="primary">查询诊断</Button><Button onClick={() => { form.resetFields(); setFilters(initialFilters); setOffset(0); setSelected(undefined); }}>重置诊断筛选</Button></Space>
       </Form>
       <LayerControls layers={layers} onChange={setLayers} />
       <QueryFeedback query={query} />
@@ -76,7 +79,7 @@ function DiagnosticsSession({ target, onForbidden, source }: { target: Diagnosti
         <Space wrap><Button disabled={offset === 0} onClick={() => { setSelected(undefined); setOffset(value => Math.max(0, value - 100)); }}>上一页诊断</Button><span>偏移 {query.data.offset} · 本页 {query.data.entries.length} 条</span><Button disabled={!query.data.hasMore || offset >= 1000} onClick={() => { setSelected(undefined); setOffset(value => value + 100); }}>下一页诊断</Button></Space>
       </>}
     </Space>
-    <Modal title="受保护证据预览" open={Boolean(selectedEntry)} onCancel={() => setSelected(undefined)} destroyOnHidden width="min(1100px, calc(100vw - 32px))" footer={<Button onClick={() => setSelected(undefined)}>关闭预览</Button>}>
+    <Modal title="受保护证据预览" open={Boolean(selectedEntry)} onCancel={() => setSelected(undefined)} destroyOnHidden width="min(1100px, calc(100vw - 32px))" footer={<Button ref={focusDialogButton} onClick={() => setSelected(undefined)}>关闭预览</Button>}>
       {selectedEntry && <DiagnosticPreview key={`${identity}:${selected}`} target={target} entry={selectedEntry} entries={query.data?.entries ?? []} layers={layers} onLayers={setLayers} onForbidden={onForbidden} />}
     </Modal>
   </Card>;

@@ -17,3 +17,11 @@
 .file-parse-diagnostics-proof { margin: 0; }
 .file-parse-diagnostics-proof dt { font-weight: 600; margin-top: 8px; }
 .file-parse-diagnostics-proof dd { margin: 0; overflow-wrap: anywhere; }
+.file-parse-diagnostics .ant-card-head-title { white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .file-parse-diagnostics .ant-card-head, .file-parse-diagnostics .ant-card-body { padding-inline: 12px; }
+  .file-parse-diagnostics .ant-card-head-wrapper { flex-wrap: wrap; gap: 8px; padding-block: 8px; }
+  .file-parse-diagnostics .file-parse-history > .ant-card-head .ant-card-head-title { flex-basis: 100%; }
+  .file-parse-diagnostics .file-parse-history > .ant-card-body { padding-inline: 0; }
+  .file-parse-diagnostics fieldset { min-inline-size: 0; }
+}

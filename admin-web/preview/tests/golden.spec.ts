@@ -107,7 +107,8 @@ test('Golden 运行取消、续跑、切换样本、版本差异和执行诊断'
   await expect(main).toContainText('行政组');
   await expect(main).toContainText('运营组');
   await main.getByText('执行诊断', { exact: true }).click();
-  await expect(main).toContainText('EXTRACT');
+  await expect(main).toContainText('RUN_CASE · 6107');
+  await expect(main).toContainText('attempt 1');
 });
 
 test('创建样本、编辑并取消归档，确认归档后保持历史且不再接受新版本', async ({ consolePage: page }) => {

@@ -76,7 +76,8 @@
 .golden-management-pagination { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
 .golden-break-word { overflow-wrap: anywhere; }
 .golden-management-detail .ant-descriptions-item-content { overflow-wrap: anywhere; }
-.golden-management-detail .ant-btn, .golden-management-modal .ant-btn { max-width: 100%; white-space: normal; height: auto; min-height: 32px; }
+.golden-production .ant-space-item { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.golden-production .ant-btn, .golden-management-detail .ant-btn, .golden-management-modal .ant-btn { max-width: 100%; white-space: normal; height: auto; min-height: 32px; }
 .golden-management-modal .ant-space, .golden-management-modal .ant-space-item { max-width: 100%; min-width: 0; }
 @media (max-width: 600px) { .golden-management-pagination { align-items: flex-start; flex-direction: column; } }
 

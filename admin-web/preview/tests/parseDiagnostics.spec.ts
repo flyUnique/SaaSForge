@@ -1,0 +1,321 @@
+import { expect, type Page } from '@playwright/test';
+import { choose, openMenu, test } from './console';
+
+const demo = '批量文档解析 (demo-batch-document)';
+async function sources(page: Page) {
+  await openMenu(page, '/platform/file-parsing/debug');
+  await page.getByRole('button', { name: '生产来源诊断' }).click();
+  const drawer = page.getByRole('dialog', { name: '生产来源诊断' });
+  await drawer.getByRole('button', { name: '选择 Profile ' + demo }).click();
+  return drawer;
+}
+async function debug(page: Page) {
+  await openMenu(page, '/platform/file-parsing/debug');
+  const main = page.locator('main');
+  await main.getByText('运行记录', { exact: true }).click();
+  await main.getByRole('button', { name: '查看运行 6105' }).click();
+  await page.getByRole('button', { name: '查看执行项 6107' }).click();
+  await main.getByText('执行诊断', { exact: true }).click();
+  return main;
+}
+
+test('生产来源诊断按 ROOT 查不可变失败历史，预览失败证据，切换请求清除上次选择', async ({ consolePage: page }) => {
+  const drawer = await sources(page);
+  await drawer.getByRole('button', { name: '选择请求 102', exact: true }).click();
+  const history = drawer.getByRole('button', { name: '查看 document-1 失败历史' });
+  await history.click();
+  await expect(history).toHaveAttribute('aria-expanded', 'true');
+  await expect(drawer).toContainText('CONTENT · FORMAT_UNSUPPORTED');
+  await expect(drawer).toContainText('捕获 generation 1 · attempt 1 · 可重试');
+  await drawer.getByText('捕获时的身份与摘要', { exact: true }).click();
+  await expect(drawer).toContainText('stage.extract');
+  await drawer.getByRole('button', { name: '查看历史诊断 10208' }).click();
+  await expect(drawer).toContainText('失败尝试中的值，未接受');
+  const first = drawer.getByRole('button', { name: '打开诊断预览 1 VALUE' });
+  await first.click();
+  const preview = page.getByRole('dialog', { name: '受保护证据预览' });
+  await expect(preview.getByRole('img', { name: '受保护诊断正文' })).toHaveJSProperty('naturalWidth', 720);
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeHidden();
+  await expect(first).toBeFocused();
+  await drawer.getByRole('button', { name: '关闭失败历史' }).click();
+  await expect(drawer).not.toContainText('不可变失败历史');
+  await expect(history).toBeFocused();
+  await expect(history).toHaveAttribute('aria-expanded', 'false');
+  await drawer.getByRole('button', { name: '选择请求 101', exact: true }).click();
+  await history.click();
+  await expect(drawer).toContainText('本页没有失败关联');
+  await expect(drawer).not.toContainText('FORMAT_UNSUPPORTED');
+});
+
+test('规则回放诊断精确匹配页码、规则和原件，重置还原两页，时间线不伪造外部调用', async ({ consolePage: page }) => {
+  const main = await debug(page);
+  const previews = main.getByRole('button', { name: /打开诊断预览/ });
+  await expect(previews).toHaveCount(2);
+  const query = main.getByRole('button', { name: '查询诊断' });
+  await main.getByLabel('原文件 Artifact ID').fill('10106');
+  await query.click();
+  await expect(previews).toHaveCount(1);
+  await expect(main).toContainText('原文件 10106 · 原页索引 1');
+  await main.getByLabel('精确规则路径').fill('/fields/0');
+  await query.click();
+  await expect(main).toContainText('没有匹配的诊断条目');
+  await main.getByRole('button', { name: '重置诊断筛选' }).click();
+  await expect(previews).toHaveCount(2);
+  const pageIndex = main.getByLabel('原文件页索引（从 0 开始）');
+  await pageIndex.fill('0');
+  await query.click();
+  await expect(previews).toHaveCount(1);
+  await expect(main).toContainText('原文件 10101 · 原页索引 0');
+  await pageIndex.fill('');
+  await query.click();
+  await expect(previews).toHaveCount(2);
+  await expect(main).toContainText('RUN_CASE');
+  await expect(main).not.toContainText('OCR_CALL');
+  await expect(main.getByRole('button', { name: /查看原生 File/ })).toHaveCount(0);
+});
+
+test('解析对比选择基线后提交评估，能从执行时间线分别读取候选及基线的原生 OCR 结果', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/file-parsing/profiles');
+  const main = page.locator('main');
+  await main.locator('tr[data-row-key]').filter({ hasText: '批量文档解析' }).getByText('查看', { exact: true }).click();
+  await page.getByRole('dialog').getByText('查看完整详情').click();
+  await main.getByText('进入 Golden 验证').click();
+  await main.getByRole('button', { name: '打开样例 doc-sample' }).click();
+  await choose(page, main.getByRole('combobox', { name: '工作区 Golden 版本' }), 'Golden v1');
+  await main.getByText('运行此样本', { exact: true }).click();
+  const form = page.getByRole('dialog');
+  await choose(page, form.getByRole('combobox', { name: '评估模式' }), '解析对比（两侧可能调用 OCR/AI）');
+  const submit = form.getByRole('button', { name: '提交评估' });
+  await expect(submit).toBeDisabled();
+  await form.getByRole('button', { name: '基线 Profile ' + demo }).click();
+  await form.getByRole('button', { name: /基线 .* ID 301/ }).click();
+  await submit.click();
+  await expect(main).toContainText('通过 1 · 差异 0');
+  await main.getByText('执行诊断', { exact: true }).click();
+  await expect(main).toContainText('OCR_CALL');
+  const files = main.getByRole('button', { name: /查看原生 File / });
+  await expect(files).toHaveCount(4);
+  const body = page.getByRole('dialog', { name: '原生技术正文' });
+  for (const index of [0, 3]) {
+    await files.nth(index).click();
+    await expect(body.locator('pre')).toContainText(index === 0 ? 'CANDIDATE' : 'BASELINE');
+    await expect(body.locator('pre')).toContainText(index === 0 ? '10101' : '10106');
+    await page.keyboard.press('Escape');
+    await expect(body).toBeHidden();
+    await expect(files.nth(index)).toBeFocused();
+  }
+  const rawId = async (index: number) => (await files.nth(index).innerText()).replace('查看原生 File ', '');
+  const candidate = await rawId(1),
+    baseline = await rawId(3);
+  expect(candidate).not.toEqual(baseline);
+  for (const id of [candidate, baseline]) {
+    if (id === baseline) await choose(page, main.getByRole('combobox', { name: '工作区结果侧' }), '基线');
+    const inspector = main.getByRole('complementary', { name: '字段规则与来源' });
+    await inspector.getByRole('button', { name: '选择字段 /fields/department' }).click();
+    await main.getByText('原文联动', { exact: true }).click();
+    await expect(main).toContainText('原页 2 · 720 × 920');
+    await inspector.getByRole('button', { name: '追溯来源' }).click();
+    await expect(inspector).toContainText('10106 · 第 2 页');
+    await inspector.getByText('完整规则、坐标与派生证明').click();
+    await expect(inspector).toContainText('RAW File ' + id);
+    await inspector.getByRole('button', { name: '定位原文' }).click();
+  }
+});
+
+test('重试后新证据显示第二次成功，原证据与失败历史仍是第一次，关闭再进能回到请求列表', async ({
+  consolePage: page
+}) => {
+  await openMenu(page, '/platform/file-parsing/requests');
+  const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: 'DOC-102' });
+  await row.getByText('重试').click();
+  await expect(row).toContainText('待人审');
+  const drawer = await sources(page);
+  await drawer.getByRole('button', { name: '选择请求 102', exact: true }).click();
+  await expect(drawer).toContainText('ROOT · document-1 · SUCCEEDED');
+  await expect(drawer).toContainText('RECEIPT · EXTRACT · FAILED');
+  await expect(drawer).toContainText('RECEIPT · EXTRACT · SUCCEEDED');
+  const latest = drawer.getByRole('button', { name: '选择诊断 Evidence 10209' });
+  await latest.click();
+  await expect(drawer).toContainText('document-1 · document-1 · SUCCEEDED · 无错误码 · generation 1 · attempt 2');
+  await drawer.getByRole('button', { name: '选择诊断 Evidence 10208' }).click();
+  await expect(drawer).toContainText('CONTENT_FAILED · FORMAT_UNSUPPORTED · generation 1 · attempt 1');
+  await expect(drawer).toContainText('失败尝试中的值，未接受');
+  await latest.click();
+  await expect(drawer).toContainText('SUCCEEDED · 无错误码 · generation 1 · attempt 2');
+  await expect(drawer).not.toContainText('失败尝试中的值，未接受');
+  await drawer.getByRole('button', { name: '查看 document-1 失败历史' }).click();
+  await expect(drawer.getByRole('button', { name: '查看历史诊断 10208' })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: '查看历史诊断 10209' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await page.getByRole('button', { name: '生产来源诊断' }).click();
+  await expect(drawer.getByRole('button', { name: '选择 Profile ' + demo })).toBeVisible();
+  await expect(drawer).not.toContainText('不可变失败历史');
+});
+
+test('诊断摘要校验、规则与执行位置交叉筛选、图层筛选和分页边界', async ({ consolePage: page }) => {
+  const main = await debug(page);
+  const query = main.getByRole('button', { name: '查询诊断' });
+  const digest = main.getByLabel('精确规则摘要');
+  await digest.fill('abc');
+  await query.click();
+  await expect(main).toContainText('请输入 64 位 SHA-256');
+  await digest.fill('8d1de5427d26cc9b078500ae1eb9814a15c401e88684d74efdd6ad9c7279045c');
+  await query.click();
+  await expect(main).toContainText('偏移 0 · 本页 1 条');
+  await expect(main).toContainText('原文件 10106 · 原页索引 1');
+  for (const [name, value] of [
+    ['原生 OCR pageId', '2'],
+    ['精确 ROOT 编码', 'document-1'],
+    ['精确执行位置', 'body']
+  ]) {
+    const field = main.getByLabel(name);
+    await field.fill('missing');
+    await query.click();
+    await expect(main).toContainText('没有匹配的诊断条目');
+    await field.fill(value);
+    await query.click();
+    await expect(main).toContainText('偏移 0 · 本页 1 条');
+  }
+  const layer = main.getByRole('combobox', { name: '服务端图层筛选' });
+  await choose(page, layer, '排除候选 (EXCLUDED)');
+  await query.click();
+  await expect(main).toContainText('没有匹配的诊断条目');
+  await choose(page, layer, '值 (VALUE)');
+  await query.click();
+  await expect(main).toContainText('偏移 0 · 本页 1 条');
+  await main.getByRole('button', { name: '重置诊断筛选' }).click();
+  await expect(main).toContainText('偏移 0 · 本页 2 条');
+  await expect(digest).toHaveValue('');
+  for (const name of ['上一页诊断', '下一页诊断', '上一页时间线', '下一页时间线'])
+    await expect(main.getByRole('button', { name })).toBeDisabled();
+});
+
+async function appendFrom(page: Page, requestId: string) {
+  await openMenu(page, '/platform/file-parsing/debug');
+  const main = page.locator('main');
+  await main.getByText('样本库', { exact: true }).click();
+  await main.getByRole('button', { name: '查看样本 doc-sample' }).click();
+  const dialog = page.getByRole('dialog').last();
+  await dialog.getByText('追加版本').click();
+  await dialog.getByLabel('来源请求 ID').fill(requestId);
+  await dialog.getByText('读取来源目录').click();
+  return dialog;
+}
+
+test('追加版本不能回放尚未确认或可重试失败的来源，解析对比可选原件，刷新清空选择', async ({ consolePage: page }) => {
+  const dialog = await appendFrom(page, '103');
+  const root = dialog.getByRole('button', { name: '选择 ROOT document-1' });
+  await expect(dialog).toContainText('本页无可见 ROOT');
+  await expect(root).toHaveCount(0);
+  await dialog.getByLabel('来源请求 ID').fill('102');
+  await dialog.getByText('读取来源目录').click();
+  await root.click();
+  await expect(dialog).toContainText('2 页 · FAILED · METADATA_ONLY');
+  const first = dialog.getByLabel('页 10201', { exact: true });
+  await first.check();
+  await dialog.getByLabel('页 10206', { exact: true }).check();
+  await expect(dialog.getByLabel('回放 10207', { exact: true })).toBeDisabled();
+  await expect(dialog).toContainText('PRODUCER_OUTPUT_UNAVAILABLE');
+  await expect(dialog).toContainText('尚无满足此模式的页与回放选择');
+  await choose(page, dialog.getByRole('combobox', { name: '来源捕获模式' }), '解析对比来源（可仅选择原始页）');
+  await root.click();
+  await expect(first).not.toBeChecked();
+  await first.check();
+  await expect(dialog).toContainText('已选择 1 个 ROOT');
+  await dialog.getByRole('button', { name: '刷新来源目录并清空选择' }).click();
+  await expect(dialog).toContainText('尚无满足此模式的页与回放选择');
+  await root.click();
+  await expect(first).not.toBeChecked();
+});
+
+test('只确认附件页的任务在 Golden 只显示这一页，回放覆盖、原文件和诊断保持一致', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/file-parsing/requests');
+  const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: 'DOC-103' });
+  await row.getByText('详情', { exact: true }).click();
+  const detail = page.getByRole('dialog').last();
+  await detail.getByRole('combobox').first().press('ArrowDown');
+  await page.locator('.ant-select-dropdown:visible').getByTitle('10306 / parse-attachment').click();
+  await detail.getByRole('combobox').first().press('Escape');
+  await detail.getByRole('button', { name: '确认 checkpoint' }).click();
+  await expect(detail).toContainText('DOC-103-1');
+  await detail.getByText('返回列表').click();
+  await expect(row).toContainText('待人审');
+  const drawer = await sources(page);
+  await drawer.getByRole('button', { name: '选择请求 103', exact: true }).click();
+  await drawer.getByRole('button', { name: '选择诊断 Evidence 10308' }).click();
+  await expect(drawer).toContainText('原文件 10306 · 原页索引 1');
+  await expect(drawer.getByRole('button', { name: /打开诊断预览/ })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  const dialog = await appendFrom(page, '103');
+  await dialog.getByRole('button', { name: '选择 ROOT document-1' }).click();
+  await expect(dialog).toContainText('1 页 · SUCCEEDED · METADATA_ONLY');
+  await expect(dialog.getByLabel('页 10301', { exact: true })).toHaveCount(0);
+  const replay = dialog.getByLabel('回放 10307', { exact: true });
+  await expect(replay).toBeDisabled();
+  await dialog.getByLabel('页 10306', { exact: true }).check();
+  await replay.check();
+  await expect(dialog).toContainText('已选择 1 个 ROOT');
+});
+
+test('生产来源请求翻页清除上次诊断，末页返回后重新选择不残留失败记录', async ({ consolePage: page }) => {
+  const drawer = await sources(page);
+  const select = (id: string) => drawer.getByRole('button', { name: '选择请求 ' + id, exact: true });
+  const prev = drawer.getByRole('button', { name: '上一页生产请求' });
+  const next = drawer.getByRole('button', { name: '下一页生产请求' });
+  await expect(prev).toBeDisabled();
+  await select('101').click();
+  await drawer.getByRole('button', { name: '选择诊断 Evidence 10108' }).click();
+  await expect(drawer).toContainText('原文件 10101');
+  await next.click();
+  await expect(select('127')).toBeVisible();
+  await expect(next).toBeDisabled();
+  await expect(drawer).not.toContainText('实际执行时间线');
+  await select('122').click();
+  await drawer.getByRole('button', { name: '查看 document-1 失败历史' }).click();
+  await expect(drawer).toContainText('FORMAT_UNSUPPORTED');
+  await prev.click();
+  await expect(select('101')).toBeVisible();
+  await expect(drawer).not.toContainText('FORMAT_UNSUPPORTED');
+  await expect(drawer).not.toContainText('不可变失败历史');
+});
+
+for (const width of [320, 390]) {
+  test('窄屏生产来源诊断能查看完整证明、筛选、预览后逐层关闭 ' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: 780 });
+    await page.getByRole('button', { name: '打开导航' }).click();
+    const drawer = await sources(page);
+    const container = drawer.locator('.ant-drawer-body');
+    const overflow = () => container.evaluate((element) => element.scrollWidth - element.clientWidth);
+    await expect.poll(overflow).toBeLessThanOrEqual(1);
+    await drawer.getByRole('button', { name: '选择请求 102', exact: true }).click();
+    await drawer.getByRole('button', { name: '查看 document-1 失败历史' }).click();
+    await drawer.getByText('捕获时的身份与摘要', { exact: true }).click();
+    await drawer.getByRole('button', { name: '查看历史诊断 10208' }).click();
+    await drawer.getByLabel('精确规则路径').fill('/fields/1');
+    const query = drawer.getByRole('button', { name: '查询诊断' });
+    await query.evaluate((button) => button.scrollIntoView({ block: 'center' }));
+    await expect(query).toBeInViewport({ ratio: 0.99 });
+    await query.click();
+    await expect(drawer).toContainText('偏移 0 · 本页 1 条');
+    await drawer.getByText('规则、来源与完整派生证明', { exact: true }).click();
+    await expect(drawer).toContainText('RAW Artifact 10207');
+    await expect.poll(overflow).toBeLessThanOrEqual(1);
+    const open = drawer.getByRole('button', { name: '打开诊断预览 1 VALUE' });
+    await open.click();
+    const preview = page.getByRole('dialog', { name: '受保护证据预览' });
+    const close = preview.getByRole('button', { name: '关闭预览' });
+    await expect(preview.getByRole('img', { name: '受保护诊断正文' })).toHaveJSProperty('naturalWidth', 720);
+    await expect
+      .poll(() => preview.evaluate((element) => element.scrollWidth - element.clientWidth))
+      .toBeLessThanOrEqual(1);
+    await close.click();
+    await expect(open).toBeFocused();
+    await expect(drawer.getByLabel('精确规则路径')).toHaveValue('/fields/1');
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(page.getByRole('button', { name: '生产来源诊断' })).toBeFocused();
+  });
+}

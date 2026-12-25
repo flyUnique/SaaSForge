@@ -2,11 +2,13 @@ import { advance, contentDigest, MockFailure, record, type DemoRequest, type Fie
 import type {
   FileParseDebugCase as Example,
   FileParseDebugSourceSelection,
+  FileParseDebugSide,
   FileParseDebugTargetSelection
 } from '../../../packages/platform-console/src/entities/file-parsing/debugTypes';
 import { createEvidence, layoutAssertions, layoutEvidence, offsetPage } from './parseEvidence';
 import { assertions, compareGolden, validateGolden } from './goldenComparison';
 import { sampleDocument, sampleArtifact, type createParseRequests } from './parseRequests';
+import { rootCode, selectedDecision, technicalFiles } from './parseTimeline';
 import { parseFlowFacts } from './parseFlows';
 import { demoCode, type createParseProfiles } from './parseProfiles';
 import type { Enqueue } from './operations';
@@ -14,7 +16,7 @@ import { isDevelopmentTenant } from './tenants';
 
 const now = () => new Date().toISOString();
 const hash = async (data: unknown) => (await contentDigest(data)).slice(7);
-const rootCode = 'document-1';
+
 type Revision = {
   revisionId: string;
   caseId: string;
@@ -144,49 +146,62 @@ export function createGolden(
         pageCount: revision.source.roots.reduce((sum, root) => sum + root.pageArtifactIds.length, 0),
         candidateCount: revision.source.roots.length
       };
-      const candidates = revision.source.roots.map((root) => {
-        const evidence = layoutEvidence(revision.source.sourceRequestId, root.pageArtifactIds);
-        return {
-          rootCode: root.rootCode ?? rootCode,
-          sourceGroupId: root.groupId,
-          sourceRefs: root.pageArtifactIds.map((id) => 'artifact:' + id),
-          value: { fields: sampleDocument, fieldEvidence: evidence },
-          evidence
-        };
-      });
-      const candidateValue = candidates.length === 1 ? candidates[0].value : candidates.map((item) => item.value);
-      const candidateGolden = compareGolden(revision.expected, candidateValue, revision.assertions, counts);
-      const selection = {
-        caseOrder,
-        revisionId: revision.revisionId,
-        sourceRequestId: revision.source.sourceRequestId,
-        targets
-      };
-      const diff =
-        targets.length === 2
-          ? {
-              candidateGolden,
-              baselineGolden: candidateGolden,
-              baselineCandidate: { status: 'PASS', differences: [], truncated: false, errorCode: null }
-            }
-          : { candidateGolden };
-      const candidate = {
-        completeness: 'COMPLETE_SELECTED_ROOTS',
-        candidates,
-        issues: [],
-        transformations: [],
-        diagnostics: [],
-        decisions: [],
-        counts
-      };
-      const output = {
-        candidate,
-        candidateValue,
-        ...(targets.length === 2 ? { baseline: candidate, baselineValue: candidateValue } : {})
-      };
+      const runCaseId = next();
       const resultAvailable = state === 'COMPLETED';
+      const { sourceRequestId, roots } = revision.source;
+      const files =
+        mode === 'PARSE_COMPARE' && resultAvailable
+          ? technicalFiles(
+              requests.find(sourceRequestId).row,
+              runCaseId,
+              targets.map((target) => target.side),
+              roots.flatMap((root) => root.pageArtifactIds)
+            )
+          : [];
+      function outcome(side: FileParseDebugSide) {
+        const sideFiles = files.filter((file) => file.side === side);
+        const candidates = roots.map((root) => {
+          const evidence = layoutEvidence(sourceRequestId, root.pageArtifactIds, sideFiles);
+          return {
+            rootCode: root.rootCode ?? rootCode,
+            sourceGroupId: root.groupId,
+            sourceRefs: root.pageArtifactIds.map((id) => 'artifact:' + id),
+            value: { fields: sampleDocument, fieldEvidence: evidence },
+            evidence
+          };
+        });
+        const value = candidates.length === 1 ? candidates[0].value : candidates.map((item) => item.value);
+        return {
+          value,
+          result: {
+            completeness: 'COMPLETE_SELECTED_ROOTS',
+            candidates,
+            issues: [],
+            transformations: [],
+            diagnostics: candidates.flatMap((item) => item.evidence),
+            decisions: [selectedDecision],
+            counts
+          }
+        };
+      }
+      const candidate = outcome('CANDIDATE');
+      const baseline = targets.some((target) => target.side === 'BASELINE') ? outcome('BASELINE') : undefined;
+      const candidateGolden = compareGolden(revision.expected, candidate.value, revision.assertions, counts);
+      const selection = { caseOrder, revisionId: revision.revisionId, sourceRequestId, targets };
+      const diff = baseline
+        ? {
+            candidateGolden,
+            baselineGolden: compareGolden(revision.expected, baseline.value, revision.assertions, counts),
+            baselineCandidate: compareGolden(baseline.value, candidate.value, revision.assertions, counts)
+          }
+        : { candidateGolden };
+      const output = {
+        candidate: candidate.result,
+        candidateValue: candidate.value,
+        ...(baseline ? { baseline: baseline.result, baselineValue: baseline.value } : {})
+      };
       const detail = {
-        runCaseId: next(),
+        runCaseId,
         revisionId: revision.revisionId,
         caseOrder,
         state: resultAvailable ? candidateGolden.status : state,
@@ -197,7 +212,7 @@ export function createGolden(
         resultAvailable,
         errorCode: resultAvailable ? candidateGolden.errorCode : null
       };
-      return { selection, detail, diff: { schemaVersion: 'file-parse-debug-diff/v2', ...diff }, output };
+      return { selection, detail, files, diff: { schemaVersion: 'file-parse-debug-diff/v2', ...diff }, output };
     });
     const results = entries.map((entry) => entry.detail);
     const asyncJobId = seed ? runId + '30' : enqueue('file.parse.debug', 'parse-debug', runId, { runId }).jobId;
@@ -341,7 +356,8 @@ export function createGolden(
       const flows = entry.selection.targets
         .flatMap((target) =>
           source.roots.map((root, index) => ({
-            value: entry.output.candidate.candidates[index].value,
+            value: (target.side === 'BASELINE' ? entry.output.baseline! : entry.output.candidate).candidates[index]
+              .value,
             owner: {
               ownerKind: 'DEBUG_CASE',
               scope: { tenantId, sourceAppId: '10' },
@@ -368,11 +384,13 @@ export function createGolden(
         at: receipt.createdAt
       });
     }
-    return evidence(
-      request,
-      entry.selection.sourceRequestId,
-      source.roots.flatMap((root) => root.pageArtifactIds)
-    );
+    return evidence(request, entry.selection.sourceRequestId, {
+      detail: entry.detail,
+      files: entry.files,
+      receipt,
+      sides: entry.selection.targets.map((target) => target.side),
+      pageIds: source.roots.flatMap((root) => root.pageArtifactIds)
+    });
   }
   return (request: DemoRequest) =>
     ready.then<unknown>(() =>
