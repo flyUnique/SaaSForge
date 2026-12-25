@@ -83,7 +83,7 @@ function ActionScope({ id, canDecide, onChanged }: ActionProps) {
       <Flex vertical gap={12}>
         {error && <Alert type="error" showIcon message={error} />}
         {selected && selected !== 'resume' && !preview && !pending && !error &&
-          <span role="status">正在核对审批内容</span>}
+          <span role="status" ref={pendingRef} tabIndex={-1}>正在核对审批内容</span>}
         {preview && approval && <>
           <Descriptions size="small" column={1} items={[
             { key: 'capability', label: '能力', children: preview.capabilityCode },

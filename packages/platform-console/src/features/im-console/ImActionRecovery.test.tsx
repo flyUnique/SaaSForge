@@ -98,6 +98,39 @@ it('does not confirm a different approval receipt and still requires a read-only
   expect(writes).toEqual([decision]);
 });
 
+it.each([false, true])('keeps keyboard focus during approval recheck unless the operator moves it (move: %s)', async move => {
+  let resolve!: (response: Response) => void;
+  const recheck = new Promise<Response>(done => { resolve = done; });
+  let reviewed = false;
+  const writes: string[] = [];
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      writes.push(String(init.body));
+      throw new TypeError('Lost receipt');
+    }
+    if (!path.endsWith('/preview')) return json([fixtures.card]);
+    if (reviewed) return recheck;
+    reviewed = true;
+    return json({ ...preview, canDecide: true });
+  });
+  render(<ImActions id="21" canDecide onChanged={vi.fn()} />);
+  click('审批事项');
+  fireEvent.click(await screen.findByRole('button', { name: /查看审批/ }));
+  await screen.findByText(preview.capabilityCode);
+  fireEvent.change(screen.getByRole('textbox', { name: '审批理由' }), { target: { value: '保留原理由' } });
+  const reject = screen.getByRole('button', { name: '拒绝' });
+  reject.focus();
+  fireEvent.click(reject);
+  expect(await screen.findByText('正在核对审批内容')).toHaveFocus();
+  expect(writes).toEqual([]);
+  const close = screen.getByRole('button', { name: '关闭审批预览' });
+  if (move) close.focus();
+  await act(async () => { resolve(json({ ...preview, canDecide: true })); });
+  const check = await screen.findByRole('button', { name: '核对原审批' });
+  expect(move ? close : check).toHaveFocus();
+  expect(writes).toEqual([decision]);
+});
+
 it('only repairs a damaged local decision after explicit confirmation, without contacting the server', () => {
   rememberImControl('decision:21', { actionId: fixtures.card.actionId, body: 'damaged sensitive contents' });
   const request = vi.fn();

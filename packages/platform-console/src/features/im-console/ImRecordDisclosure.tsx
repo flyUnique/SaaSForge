@@ -28,7 +28,11 @@ export function useImCheckFocus(busy: boolean, fallback?: RefObject<HTMLElement>
     const target = busy ? pendingRef.current : checkRef.current ?? fallback?.current;
     if (!busy) requested.current = false;
     if (!target || target.closest('[hidden], [inert], [aria-hidden="true"]')) return;
-    if (target.ownerDocument.activeElement === target.ownerDocument.body) target.focus();
+    const { activeElement, body } = target.ownerDocument;
+    // The decision is disabled during the preflight read, before it leaves the DOM.
+    const disabledHere = activeElement?.matches(':disabled')
+      && activeElement.closest('[role="dialog"]') === target.closest('[role="dialog"]');
+    if (activeElement === body || disabledHere) target.focus();
   });
   return { pendingRef, checkRef, requestFocus: () => { requested.current = true; } };
 }
