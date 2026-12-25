@@ -1,3 +1,4 @@
+import { revealDiagnostic } from './revealDiagnostic';
 import { focusDialogButton } from '../../../shared/utils/overlayFocus';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import { FileParseFlowRuntime } from '../tool-flow/FileParseFlowRuntime';
@@ -45,7 +46,7 @@ function DiagnosticsSession({ target, onForbidden, source }: { target: Diagnosti
     : getFileParseRequestDiagnostics(target.requestId, target.evidenceArtifactId, { rootCode: target.rootCode, ...filters, offset, limit: 100 }, signal), [target, filters, offset]);
   const query = useGoldenQuery(`${identity}:${JSON.stringify(filters)}:${offset}`, load, onForbidden);
   const selectedEntry = selected === undefined ? undefined : query.data?.entries[selected];
-  return <Card title="证据与规则诊断" className="file-parse-diagnostics">
+  return <Card title={<span ref={target.kind === 'PRODUCTION' ? revealDiagnostic : undefined} tabIndex={-1}>证据与规则诊断</span>} className="file-parse-diagnostics">
     <Space direction="vertical" style={{ width: '100%' }} size="middle">
       {source&&!['ARTIFACT','DEBUG_SOURCE'].includes(source.sourceKind)?<Alert type="info" message={`来源 ${source.sourceKind} ${source.sourceId}：请通过原始来源证明查看对应正文；不会将此 ID 当作原文件或页索引。`}/>:null}
       <Alert type="info" message="以下原因与状态来自已存执行证据。技术提取成功不代表业务采纳；失败尝试中的 VALUE 未被接受。" />

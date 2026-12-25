@@ -1,4 +1,5 @@
-import { focusDialogButton, restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
+import { revealDiagnostic } from './revealDiagnostic';
+import { focusDialogButton } from '../../../shared/utils/overlayFocus';
 import { Alert, Button, Card, Collapse, Modal, Space, Typography } from 'antd';
 import { useCallback, useRef, useState } from 'react';
 import { getFileParseDebugTechnicalBody, getFileParseDebugTimeline, getFileParseFailedDiagnostics, getFileParseRequestDiagnosticTimeline } from '../../../shared/api/fileParsingApi';
@@ -21,7 +22,7 @@ function TimelineSession({ target, onForbidden }: { target: TimelineTarget; onFo
   const [fileId, setFileId] = useState<string>();
   const load = useCallback((signal: AbortSignal) => target.kind === 'DEBUG' ? getFileParseDebugTimeline(target.runId, target.runCaseId, { offset, limit: 100 }, signal) : getFileParseRequestDiagnosticTimeline(target.requestId, { offset, limit: 100 }, signal), [target, offset]);
   const query = useGoldenQuery(`${JSON.stringify(target)}:${offset}`, load, onForbidden);
-  return <Card title="实际执行时间线与失败历史" className="file-parse-diagnostics">
+  return <Card title="实际执行时间线与失败历史" className="file-parse-diagnostics" aria-busy={query.loading}>
     <Space direction="vertical" style={{ width: '100%' }}>
       <Alert type="info" message="只展示已有执行事实。UNKNOWN 不触发重发；技术 SUCCEEDED 不表示 Golden PASS 或业务采纳。未记录的时刻保持未知。" />
       <QueryFeedback query={query} />
@@ -39,7 +40,7 @@ function TimelineSession({ target, onForbidden }: { target: TimelineTarget; onFo
         <Space wrap><Button disabled={offset === 0} onClick={() => { setHistory(undefined); setFileId(undefined); setOffset(value => Math.max(0, value - 100)); }}>上一页时间线</Button><span>偏移 {query.data.offset} · {query.data.entries.length} 条</span><Button disabled={!query.data.hasMore || offset >= 1000} onClick={() => { setHistory(undefined); setFileId(undefined); setOffset(value => value + 100); }}>下一页时间线</Button></Space>
       </>}
       {target.kind === 'PRODUCTION' && history && <FailureHistory key={history.code} requestId={target.requestId} rootCode={history.code} onForbidden={onForbidden} onClose={() => {
-        restoreOverlayFocus(() => history.opener);
+        revealDiagnostic(history.opener);
         setHistory(undefined);
       }} />}
     </Space>
@@ -58,7 +59,7 @@ function FailureHistory({ requestId, rootCode, onForbidden, onClose }: { request
   const [evidence, setEvidence] = useState<string>();
   const load = useCallback((signal: AbortSignal) => getFileParseFailedDiagnostics(requestId, { rootCode, afterId, limit: 100 }, signal), [requestId, rootCode, afterId]);
   const query = useGoldenQuery(`${requestId}:${rootCode}:${afterId}`, load, onForbidden);
-  return <Card className="file-parse-history" title={`${rootCode} 不可变失败历史`} extra={<Button onClick={onClose}>关闭失败历史</Button>}>
+  return <Card className="file-parse-history" aria-busy={query.loading} title={<span ref={revealDiagnostic} tabIndex={-1}>{rootCode} 不可变失败历史</span>} extra={<Button onClick={onClose}>关闭失败历史</Button>}>
     <Space direction="vertical" style={{ width: '100%' }}><QueryFeedback query={query} />
       {query.data && <>
         {!query.data.entries.length && <Alert type="info" message="本页没有失败关联" />}

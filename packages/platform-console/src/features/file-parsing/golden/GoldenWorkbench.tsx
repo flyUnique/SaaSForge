@@ -18,6 +18,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import {
   Fragment,
   useCallback,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore
@@ -45,6 +46,7 @@ import type {
   GoldenDiagnosticRenderer,
   GoldenDiagnosticSelection
 } from './GoldenRuns';
+import { revealDiagnostic } from '../diagnostics/revealDiagnostic';
 import { GoldenProductionPicker } from './GoldenProductionPicker';
 import { useGoldenQuery } from './useGoldenQuery';
 import { QueryFeedback } from './GoldenFeedback';
@@ -286,7 +288,12 @@ function WorkbenchSession({
   const guard = useDraftNavigationGuard(navigationBlocked, undefined, { pending: pending || (locked && !acceptedRunId) || draftPending || caseForm.pending });
   const [selectionError, setSelectionError] = useState<string>();
   const [browse, setBrowse] = useState(false);
-  const [requestId, setRequestId] = useState<string>();
+  const [request, setRequest] = useState<{ id: string; opener?: HTMLElement }>();
+  const requestId = request?.id;
+  const requestHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (request) revealDiagnostic(requestHeading.current);
+  }, [request]);
   const selectRevision = useCallback(
     (revision: FileParseDebugRevision) => {
       if (locked) {
@@ -675,13 +682,23 @@ function WorkbenchSession({
           open={browse}
           onClose={() => {
             setBrowse(false);
-            setRequestId(undefined);
+            setRequest(undefined);
           }}
         >
           <GoldenProductionPicker
-            onChange={(request) => setRequestId(request?.requestId)}
+            selectedRequestId={requestId}
+            onChange={(row, opener) => setRequest(row ? { id: row.requestId, opener } : undefined)}
             onForbidden={onForbidden}
           />
+          {request && (
+            <Flex gap="small" align="center" justify="space-between" wrap className="golden-production-heading">
+              <h2 className="console-section-heading" tabIndex={-1} ref={requestHeading}>请求 {request.id} 的诊断</h2>
+              <Button onClick={() => {
+                revealDiagnostic(request.opener ?? null);
+                setRequest(undefined);
+              }}>返回请求列表</Button>
+            </Flex>
+          )}
           {requestId && !canSensitive && (
             <Alert
               type="warning"
@@ -728,6 +745,8 @@ function ProductionEvidence({
         .map((artifact) => (
           <Button
             key={artifact.artifactId}
+            aria-pressed={evidenceArtifactId === artifact.artifactId}
+            type={evidenceArtifactId === artifact.artifactId ? 'primary' : 'default'}
             onClick={() => setEvidenceArtifactId(artifact.artifactId)}
           >
             选择诊断 Evidence {artifact.artifactId}

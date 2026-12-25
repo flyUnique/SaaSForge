@@ -128,6 +128,7 @@ export const GoldenRevisionForm = forwardRef<
       )}
       {browse && canBrowseProduction && (
         <GoldenProductionPicker
+          selectedRequestId={requestId}
           disabled={locked}
           onForbidden={onForbidden}
           onChange={(request) => {

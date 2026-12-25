@@ -21,7 +21,8 @@ it('returns the actual selected request metadata and clears selection before swi
   vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(wire(url.endsWith('/profiles') ? [{ profileId: '4', profileCode: 'actual', displayName: 'Actual', businessHandlerCode: 'h', status: 'ACTIVE', rowVersionNo: '1', summaryColumns: [] }] : { items: [request], total: '1', pageNo: 1, pageSize: 20, totalPages: '1', hasNext: false }))));
   renderWithDesign(<GoldenProductionPicker onChange={selected} />);
   fireEvent.click(await screen.findByRole('button', { name: /选择 Profile Actual/ }));
-  fireEvent.click(await screen.findByRole('button', { name: '选择请求 9007199254740993' }));
-  expect(selected).toHaveBeenLastCalledWith(expect.objectContaining({ requestId: '9007199254740993', profileCode: 'actual', status: 'FAILED' }));
+  const row = await screen.findByRole('button', { name: '选择请求 9007199254740993' });
+  fireEvent.click(row);
+  expect(selected).toHaveBeenLastCalledWith(expect.objectContaining({ requestId: '9007199254740993', profileCode: 'actual', status: 'FAILED' }), row);
   fireEvent.click(screen.getByRole('button', { name: /选择 Profile Actual/ })); expect(selected).toHaveBeenLastCalledWith(null);
 });

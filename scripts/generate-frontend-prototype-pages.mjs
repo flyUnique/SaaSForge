@@ -40,7 +40,7 @@ const suites = [
   [/^platform\/file-parsing\/(?:profiles(?:\/.*)?|requests)$/, 'parsing', 'golden', 'parseFlows', 'parseDiagnostics'],
   [/^platform\/file-parsing\/delivery-subscriptions$/, 'parseSubscriptions'],
   [/^platform\/file-parsing\/tools$/, 'parseTools'],
-  [/^platform\/file-parsing\/debug$/, 'golden', 'parseFlows', 'parseDiagnostics'],
+  [/^platform\/file-parsing\/debug$/, 'golden', 'parseFlows', 'parseDiagnostics', 'parseNavigation'],
   [/^platform\/messaging(?:\/(?:bindings|connections))?$/, 'messaging', 'messagingRevisions', 'messagesHttp'],
   [/^platform\/messaging\/subscriptions$/, 'messaging', 'messagingRevisions'],
   [/^platform\/user-sync$/, 'messaging'],

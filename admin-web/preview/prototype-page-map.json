@@ -397,7 +397,8 @@
       "tests": [
         "golden.spec.ts",
         "parseFlows.spec.ts",
-        "parseDiagnostics.spec.ts"
+        "parseDiagnostics.spec.ts",
+        "parseNavigation.spec.ts"
       ]
     },
     {
