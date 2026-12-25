@@ -46,7 +46,7 @@ function createSession(tenantId: string) {
   tenantCatalog ??= createTenantCatalog(directory);
   const files = createFilesDemo();
   const im = createIm(tenantId, createImChannels(tenantId, agents, directory, credentials), files);
-  const contracts = createContracts(tenantId, files, operations.enqueue);
+  const contracts = createContracts(tenantId, consoleApp.appId, files, operations.enqueue);
   const documents = createDocuments(files, tenantId, contracts.referencesMapping);
   const exchange = createExchange(tenantId, files);
   const bi = createBiDemo(exchange);

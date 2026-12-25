@@ -94,3 +94,47 @@ test('签署预览一天内可以保存，过期时保留草稿并允许重新�
   await editor.getByRole('button', { name: '后端校验' }).click();
   await expect(editor.getByRole('button', { name: '发布版本' })).toBeEnabled();
 });
+
+test('合同版面从工作区重新预览，失败任务仅供查看，详情保留错误码和字段摘要', async ({ consolePage: page }) => {
+  const { editor, refresh, field } = await openDraft(page);
+  await refresh();
+  await expect(field).toBeVisible();
+  await choose(page, editor.getByRole('combobox', { name: '定位方式' }), '关键字');
+  await editor.getByLabel('定位关键字').fill('不存在的签署锚点');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await refresh();
+    await expect(editor).toContainText('未找到签署关键字，请检查关键字配置');
+  }
+  await editor.getByRole('button', { name: '关闭版本工作区' }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(editor).toBeHidden();
+  await openMenu(page, '/platform/async-jobs');
+  const main = page.locator('main');
+  const type = main.getByRole('textbox', { name: '任务类型' });
+  await type.fill('contract_template_preview');
+  await main.getByRole('button', { name: '查询' }).click();
+  const rows = main.locator('tr[data-row-key]');
+  await expect(rows).toHaveCount(2);
+  const failed = rows.filter({ hasText: '失败' });
+  await expect(failed).toContainText('由所属模块管理');
+  await expect(failed.getByRole('button', { name: '重试' })).toHaveCount(0);
+  const inspect = failed.getByRole('button', { name: '查看' });
+  await inspect.click();
+  const detail = page.getByRole('dialog', { name: '任务详情' });
+  await expect(detail).toContainText('CONTRACT_SIGN_KEYWORD_NOT_FOUND');
+  await expect(detail).toContainText('CONTRACT_TEMPLATE_PREVIEW / ctpr-');
+  await expect(detail).toContainText('2 次');
+  await expect(detail).toContainText('"signFieldCount": 1');
+  await expect(detail).toContainText('sampleDataKeys');
+  await expect(detail).toContainText('customerName');
+  await expect(detail).not.toContainText('演示企业');
+  await expect(detail).not.toContainText('不存在的签署锚点');
+  await page.keyboard.press('Escape');
+  await expect(inspect).toBeFocused();
+  await expect(type).toHaveValue('contract_template_preview');
+  await rows.filter({ hasText: '成功' }).getByRole('button', { name: '查看' }).click();
+  await expect(detail).toContainText('"pageCount": 2');
+  await expect(detail).toContainText('pdfChecksum');
+  await expect(detail).toContainText('contract-preview-');
+  await expect(detail).not.toContainText('演示企业');
+});

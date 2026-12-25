@@ -239,3 +239,28 @@ test('合同编号允许小写，组合业务和状态筛选可清空，末页�
   await expect(rows).toHaveCount(20);
   await expect(main.locator('.ant-pagination-prev')).toHaveClass(/disabled/);
 });
+
+test('合同重试生成可从异步任务按实例反查，任务只暴露实例编号和生成文件标识', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/contracts');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '合同实例' }).click();
+  const contract = main.locator('tr[data-row-key]').filter({ hasText: 'CT-6001' });
+  await contract.getByText('重试生成').click();
+  await page.getByText('确认重试生成', { exact: true }).click();
+  await expect(contract.getByText('发起签署')).toBeVisible();
+  await openMenu(page, '/platform/async-jobs');
+  await main.getByLabel('任务类型').fill('contract_generate');
+  await main.getByLabel('业务 ID').fill('6001');
+  await main.getByRole('button', { name: '查询' }).click();
+  const row = main.locator('tr[data-row-key]');
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('CONTRACT_INSTANCE / 6001');
+  await row.getByRole('button', { name: '查看' }).click();
+  const detail = page.getByRole('dialog', { name: '任务详情' });
+  await expect(detail).toContainText('"contractInstanceId": "6001"');
+  await expect(detail).toContainText('"generatedFileCode": "generated-6001"');
+  await expect(detail).not.toContainText('CT-6001');
+  await expect(detail).not.toContainText('演示企业');
+  await detail.getByRole('button', { name: '关闭', exact: true }).last().click();
+  await expect(row.getByRole('button', { name: '查看' })).toBeFocused();
+});

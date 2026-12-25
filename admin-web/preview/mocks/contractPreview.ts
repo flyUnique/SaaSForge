@@ -203,50 +203,113 @@ async function createPdf(
 
 type Preview = ContractTemplatePreviewJob & { versionId: string };
 
-export function createContractPreview(files: ReturnType<typeof createFilesDemo>, enqueue: Enqueue) {
+export function createContractPreview(
+  tenantId: string,
+  appId: string,
+  files: ReturnType<typeof createFilesDemo>,
+  enqueue: Enqueue
+) {
   const jobs: Preview[] = [];
+  const latest = new Map<string, { task: ReturnType<Enqueue>; layout: string; preview: Preview }>();
+  const digest = (value: string) => checksum(new TextEncoder().encode(value).buffer);
+
   async function submit(version: Fields, body: Fields, title: string) {
     advance(String(version.rowVersionNo), body.versionNo);
     const versionId = String(version.id);
-    const { blob, pages, keywordMatches, resolvedFields, errorCode } = await createPdf(
-      title,
-      body.sampleData as Fields,
-      body.signFields as ContractSignFieldDefinition[]
-    );
-    if (errorCode) {
-      const job = enqueue('contract.preview', 'contract-template-version', versionId, { errorCode }, 'FAILED');
-      job.lastError = previewErrorCodeMessage(errorCode);
-      jobs.unshift({
-        jobId: job.jobId,
+    const { versionNo, documentTemplateId, documentRevisionId, documentMappingId } = body;
+    const sampleData = body.sampleData as Fields;
+    const signFields = body.signFields as ContractSignFieldDefinition[];
+    const keywordPlacements = signFields
+      .filter((field) => field.positionType === 'KEYWORD')
+      .map(({ fieldKey, keyword, keywordOccurrence, keywordOffsetX, keywordOffsetY }) => ({
+        fieldKey,
+        keyword,
+        keywordOccurrence,
+        keywordOffsetX,
+        keywordOffsetY
+      }));
+    const inputHash = (
+      await contentDigest({
+        appId,
+        templateId: version.templateId,
         versionId,
-        errorCode,
-        status: 'FAILED',
-        pages: [],
-        keywordMatches: [],
-        resolvedFields: []
-      });
-      return { jobId: job.jobId };
+        documentTemplateId,
+        documentRevisionId,
+        documentMappingId,
+        sampleData,
+        keywordPlacements
+      })
+    ).slice(7);
+    const reuseKey = 'ctpr-' + (await digest([tenantId, appId, versionId, inputHash].join('\n')));
+    // The same document can have a different layout or version. Only exact matches are reusable.
+    const layout = await contentDigest({ versionNo, signFields });
+    const previous = latest.get(reuseKey);
+    if (previous?.layout === layout) {
+      const { preview, task } = previous;
+      if (preview.expiresAt && Date.parse(preview.expiresAt) > Date.now()) return { jobId: task.jobId };
+      // An unchanged invalid layout fails deterministically when retried by the contract editor.
+      if (preview.status === 'FAILED') {
+        const at = new Date().toISOString();
+        task.attempts++;
+        task.updatedAt = task.finishedAt = at;
+        task.versionNo = String(Number(task.versionNo) + 1);
+        return { jobId: task.jobId };
+      }
     }
-    const pdfChecksum = await checksum(await blob.arrayBuffer());
-    const inputHash = (await contentDigest(body)).slice(7);
-    const previewId = 'ctpa-' + inputHash;
-    const { jobId } = enqueue('contract.preview', 'contract-template-version', versionId, { previewId });
-    const fileCode = 'contract-preview-' + jobId;
-    files.add(fileCode, '签署版面.pdf', async () => blob);
-    jobs.unshift({
-      jobId,
-      previewId,
-      versionId,
-      fileCode,
-      pdfChecksum,
-      inputHash,
-      status: 'SUCCEEDED',
-      pageCount: pages.length,
-      pages,
-      resolvedFields,
-      keywordMatches,
-      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+
+    const { blob, pages, keywordMatches, resolvedFields, errorCode } = await createPdf(title, sampleData, signFields);
+    const previewId = 'ctpa-' + (await digest(reuseKey + '\n' + (previous?.task.jobId ?? 'initial')));
+    const task = enqueue(
+      'contract_template_preview',
+      'CONTRACT_TEMPLATE_PREVIEW',
+      reuseKey,
+      {},
+      errorCode ? 'FAILED' : 'SUCCEEDED'
+    );
+    // Never put the sample values, signature placements or provider details in task history.
+    Object.assign(task, {
+      ownerManaged: true,
+      triggerMode: 'SCHEDULED',
+      priority: 0,
+      attempts: 1,
+      retryAttempts: 0,
+      idempotencyKey: previewId,
+      lastError: errorCode,
+      payload: {
+        templateId: version.templateId,
+        versionId,
+        versionNo,
+        documentTemplateId,
+        documentMappingId,
+        inputHash,
+        sampleDataKeys: Object.keys(sampleData).sort(),
+        signFieldCount: signFields.length
+      }
     });
+    const { jobId } = task;
+    const preview: Preview = {
+      jobId,
+      versionId,
+      errorCode,
+      status: errorCode ? 'FAILED' : 'SUCCEEDED',
+      pages: [],
+      keywordMatches: [],
+      resolvedFields: []
+    };
+    if (!errorCode) {
+      const pdfChecksum = await checksum(await blob.arrayBuffer());
+      const fileCode = 'contract-preview-' + jobId;
+      files.add(fileCode, '签署版面.pdf', async () => blob);
+      task.resultPayload = { previewId, fileCode, pdfChecksum, inputHash, pageCount: pages.length };
+      Object.assign(preview, task.resultPayload, {
+        pages,
+        resolvedFields,
+        keywordMatches,
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
+      });
+    }
+    latest.set(reuseKey, { task, layout, preview });
+    jobs.unshift(preview);
     return { jobId };
   }
   function proof(versionId: string, body: Fields) {

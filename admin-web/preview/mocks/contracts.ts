@@ -81,9 +81,14 @@ function initialVersion() {
   };
 }
 
-export function createContracts(tenantId: string, files: ReturnType<typeof createFilesDemo>, enqueue: Enqueue) {
+export function createContracts(
+  tenantId: string,
+  appId: string,
+  files: ReturnType<typeof createFilesDemo>,
+  enqueue: Enqueue
+) {
   const signing = createSigning();
-  const previews = createContractPreview(files, enqueue);
+  const previews = createContractPreview(tenantId, appId, files, enqueue);
   let sequence = 3300;
   const next = () => String(++sequence);
   const templates: Fields[] = [
@@ -304,6 +309,20 @@ function createInstances(
   signing: ReturnType<typeof createSigning>,
   invitations: ReturnType<typeof createSigningInvitations>
 ) {
+  // Generation is controlled by the contract instance. The task drawer only receives its display fields.
+  function generated(contractInstanceId: string, generatedFileCode: string) {
+    const task = enqueue('contract_generate', 'CONTRACT_INSTANCE', contractInstanceId, {
+      contractInstanceId,
+      generatedFileCode
+    });
+    return Object.assign(task, {
+      ownerManaged: true,
+      triggerMode: 'SCHEDULED',
+      priority: 0,
+      idempotencyKey: 'contract-generate:' + contractInstanceId,
+      payload: { contractInstanceId }
+    });
+  }
   const roles = signing.directory;
   let sequence = 6000;
   const next = () => String(++sequence);
@@ -405,7 +424,7 @@ function createInstances(
       if (!receipts.has(key)) {
         const item = create(body);
         startSigning(item);
-        const { jobId } = enqueue('contract.generate', 'CONTRACT_INSTANCE', item.id, { contractNo: item.contractNo });
+        const { jobId } = generated(item.id, item.generatedFileCode!);
         receipts.set(key, { contractInstanceId: item.id, contractNo: item.contractNo, status: item.status, jobId });
       }
       return receipts.get(key);
@@ -415,7 +434,7 @@ function createInstances(
     const versionNo = advance(String(item.versionNo), body.versionNo);
     if (op === 'retry-generation' && item.status === 'FAILED') {
       Object.assign(item, { status: 'GENERATED', generatedFileCode: 'generated-' + id });
-      enqueue('contract.generate', 'CONTRACT_INSTANCE', id, { contractNo: item.contractNo });
+      generated(id, String(item.generatedFileCode));
     } else if (op === 'start-signing' && item.status === 'GENERATED') {
       startSigning(item);
     } else if (op === 'cancel' && ['PREPARING', 'GENERATED', 'SIGNING'].includes(String(item.status))) {
