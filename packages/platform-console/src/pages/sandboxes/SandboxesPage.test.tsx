@@ -302,6 +302,24 @@ describe('SandboxesPage', () => {
     expect(await screen.findByText('暂停中')).toBeInTheDocument();
   });
 
+  it('keeps the accepted pause across an older poll and shows the next confirmed version', async () => {
+    vi.useFakeTimers();
+    renderPage('/?sandboxId=7001');
+    await act(async () => {});
+    const pause = screen.getByRole('button', { name: '暂停沙箱' });
+    await act(async () => { fireEvent.click(pause); });
+    expect(screen.getByText('暂停中')).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(sandboxApiMock.getSandbox).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('暂停中')).toBeInTheDocument();
+    expect(pause).toBeDisabled();
+
+    sandboxApiMock.getSandbox.mockResolvedValue(sandbox({ status: 'PAUSED', versionNo: '5' }));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '刷新详情' })); });
+    expect(screen.getByText('已暂停')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '恢复沙箱' })).toBeEnabled();
+  });
+
   it('loads a specifically linked operation outside the first operation page', async () => {
     sandboxApiMock.getSandboxOperation.mockResolvedValue(
       operation({

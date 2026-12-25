@@ -110,7 +110,8 @@
       "rendering": "production-component",
       "tests": [
         "workflows.spec.ts",
-        "workflowVersions.spec.ts"
+        "workflowVersions.spec.ts",
+        "workflowSamples.spec.ts"
       ]
     },
     {
@@ -121,7 +122,8 @@
       "rendering": "production-component",
       "tests": [
         "workflows.spec.ts",
-        "workflowVersions.spec.ts"
+        "workflowVersions.spec.ts",
+        "workflowSamples.spec.ts"
       ]
     },
     {
@@ -131,7 +133,8 @@
       "pageSource": "packages/platform-console/src/pages/workflow-runs/WorkflowRunsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "workflows.spec.ts"
+        "workflows.spec.ts",
+        "workflowSamples.spec.ts"
       ]
     },
     {
@@ -141,7 +144,8 @@
       "pageSource": "packages/platform-console/src/pages/workflow-run-runtime/WorkflowRunRuntimePage.tsx",
       "rendering": "production-component",
       "tests": [
-        "workflows.spec.ts"
+        "workflows.spec.ts",
+        "workflowSamples.spec.ts"
       ]
     },
     {

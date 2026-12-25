@@ -84,6 +84,7 @@ function createWorkspace() {
 
 type Instance = {
   info: Fields;
+  pending?: { operation: Fields; target: string; started: number };
   operations: Fields[];
   events: Fields[];
   processes: Fields[];
@@ -95,15 +96,22 @@ export function createSandbox() {
   let sequence = 8500;
   const next = () => String(++sequence);
   const instances: Instance[] = [];
-  function log(sandbox: Instance, operationType: string, body: Fields, operationId = next(), payload?: Fields) {
-    const { info, operations, events, results } = sandbox;
+  function log(
+    sandbox: Instance,
+    operationType: string,
+    body: Fields,
+    operationId = next(),
+    payload?: Fields,
+    status = 'SUCCEEDED'
+  ) {
+    const { info, operations, results } = sandbox;
     const { sandboxId } = info;
     const action = {
       sandboxId,
       operationType,
       operationId,
       versionNo: '1',
-      status: 'SUCCEEDED',
+      status,
       idempotencyKey: body.idempotencyKey ?? 'operation-' + operationId,
       origin: { actorType: 'SYS_USER', actorId: '1001', reason: body.reason || '控制台操作' },
       requestDigest: 'preview-' + operationId,
@@ -116,6 +124,11 @@ export function createSandbox() {
         payloadKind: operationType === 'PROCESS_ATTACH' ? 'PROCESS_ATTACHMENT' : operationType,
         payload
       });
+    event(sandbox, action);
+    return action;
+  }
+  function event({ info, events }: Instance, operation: Fields) {
+    const { operationType, operationId, sandboxId } = operation;
     const eventId = next();
     events.push({
       eventId,
@@ -125,12 +138,51 @@ export function createSandbox() {
       providerEventId: 'evt-' + eventId,
       operationType,
       eventDigest: 'preview-' + eventId,
-      payloadJson: JSON.stringify({ operationType, status: info.status }),
+      payloadJson: JSON.stringify({ operationType, status: info.status, operationStatus: operation.status }),
       createdAt: now()
     });
-    return action;
   }
-  function create(body: Fields) {
+  function change(instance: Instance, status: string) {
+    const { info } = instance;
+    Object.assign(info, { status, versionNo: String(Number(info.versionNo) + 1), updatedAt: now() });
+  }
+  function complete(instance: Instance, operation: Fields, status = 'SUCCEEDED') {
+    Object.assign(operation, { status, versionNo: String(Number(operation.versionNo) + 1), updatedAt: now() });
+    delete operation.safeErrorCode;
+    delete operation.safeErrorMessage;
+    event(instance, operation);
+  }
+  function begin(instance: Instance, action: string, status: string, target: string, body: Fields) {
+    if (instance.pending) complete(instance, instance.pending.operation, 'CANCELLED');
+    change(instance, status);
+    const operation = log(instance, 'SANDBOX_' + action, body, next(), undefined, 'PENDING');
+    instance.pending = { operation, target, started: Date.now() };
+  }
+  // Advance on the production page's refresh cadence, including a manual refresh or reopening a drawer.
+  function progress(instance: Instance) {
+    const { pending, info } = instance;
+    if (!pending) return;
+    const elapsed = Date.now() - pending.started;
+    if (elapsed >= 600 && info.status === 'REQUESTED') {
+      change(instance, 'PROVISIONING');
+      Object.assign(pending.operation, {
+        status: 'IN_FLIGHT',
+        versionNo: String(Number(pending.operation.versionNo) + 1),
+        updatedAt: now()
+      });
+      event(instance, pending.operation);
+    }
+    if (elapsed < 1800) return;
+    change(instance, pending.target);
+    if (pending.target === 'TERMINATED')
+      for (const item of instance.processes) {
+        if (item.status === 'RUNNING')
+          Object.assign(item, { status: 'CANCELLED', updatedAt: now(), versionNo: String(Number(item.versionNo) + 1) });
+      }
+    complete(instance, pending.operation);
+    delete instance.pending;
+  }
+  function create(body: Fields, initial = false) {
     const { template, profile, route } = config.configuration(body);
     const info = {
       sandboxId: next(),
@@ -161,7 +213,8 @@ export function createSandbox() {
       workspace: createWorkspace()
     };
     instances.unshift(instance);
-    log(instance, 'SANDBOX_CREATE', body);
+    if (initial) log(instance, 'SANDBOX_CREATE', body);
+    else begin(instance, 'CREATE', 'REQUESTED', 'RUNNING', body);
     return info;
   }
   const initial = {
@@ -173,12 +226,18 @@ export function createSandbox() {
     providerRouteVersion: 1
   };
   for (let index = 0; index < 21; index++) {
-    const info = create(initial);
+    const info = create(initial, true);
     if (index % 3 === 0) {
       info.status = 'TERMINATED';
       log(instances[0], 'SANDBOX_KILL', {});
     }
   }
+  // Keep the most recent workspace empty. The next one has a pending result on page two.
+  const history = instances[1];
+  const unknown = log(history, 'SANDBOX_INSPECT', { reason: '同步实例状态' }, next(), undefined, 'UNKNOWN');
+  Object.assign(unknown, { safeErrorCode: 'SANDBOX_ACCEPTANCE_UNKNOWN', safeErrorMessage: '执行服务尚未返回最终状态' });
+  for (let i = 0; i < 20; i++) log(history, 'SANDBOX_INSPECT', { reason: '检查实例状态' });
+
   function processes(sandbox: Instance, id: string, body: Fields) {
     const { processes, info } = sandbox;
     if (!id) {
@@ -225,25 +284,27 @@ export function createSandbox() {
     const [, area, id, kind, key, op] = path.split('/');
     if (area !== 'sandboxes') return;
     if (!id && method === 'POST') return create(body);
-    if (!id && method === 'GET')
+    if (!id && method === 'GET') {
+      instances.forEach(progress);
       return cursorPage(
         instances
           .map((item) => item.info)
           .filter((item) => matchesFields(params, item, ['status', 'providerCode', 'ownerType', 'ownerRef'])),
         params
       );
+    }
     const sandbox = record(instances, (item) => item.info.sandboxId === id);
-    const { info, operations, events, results } = sandbox;
+    progress(sandbox);
+    const { info, operations, results, events } = sandbox;
     if (kind === 'operations') {
       if (!key) return cursorPage(operations, params);
       const operation = record(operations, (item) => item.operationId === key);
       if (op === 'result') return { operation, result: results.get(key) ?? null };
-      if (op === 'reconcile')
-        Object.assign(operation, {
-          status: 'SUCCEEDED',
-          updatedAt: now(),
-          versionNo: advance(String(operation.versionNo), body.expectedVersionNo)
-        });
+      if (op === 'reconcile') {
+        if (operation.status !== 'UNKNOWN') throw new MockFailure('仅结果待确认的操作可对账', 409);
+        advance(String(operation.versionNo), body.expectedVersionNo);
+        complete(sandbox, operation);
+      }
       return operation;
     }
     if (method === 'GET') {
@@ -255,19 +316,16 @@ export function createSandbox() {
     if (method !== 'POST') return;
     if (kind === 'lifecycle' || kind === 'terminate') {
       const action = kind === 'terminate' ? 'KILL' : body.action;
-      if (info.status === 'TERMINATED') throw new MockFailure('实例已终止');
+      if (['TERMINATING', 'TERMINATED', 'EXPIRED', 'FAILED'].includes(String(info.status)))
+        throw new MockFailure('实例已终止或正在终止', 409);
       const versionNo = advance(String(info.versionNo), body.expectedVersionNo);
-      if (action === 'RENEW') info.expiresAt = expires(body.ttlSeconds);
-      if (action === 'PAUSE') info.status = 'PAUSED';
-      if (action === 'RESUME') info.status = 'RUNNING';
-      if (action === 'KILL') {
-        info.status = 'TERMINATED';
-        sandbox.processes.forEach((item) => {
-          if (item.status === 'RUNNING') item.status = 'CANCELLED';
-        });
-      }
-      Object.assign(info, { versionNo, updatedAt: now() });
-      log(sandbox, 'SANDBOX_' + action, body);
+      if (action === 'KILL') begin(sandbox, 'KILL', 'TERMINATING', 'TERMINATED', body);
+      else if (action === 'PAUSE' && info.status === 'RUNNING') begin(sandbox, action, 'PAUSING', 'PAUSED', body);
+      else if (action === 'RESUME' && info.status === 'PAUSED') begin(sandbox, action, 'RESUMING', 'RUNNING', body);
+      else if (action === 'RENEW' && !sandbox.pending) {
+        Object.assign(info, { versionNo, updatedAt: now(), expiresAt: expires(body.ttlSeconds) });
+        log(sandbox, 'SANDBOX_RENEW', body);
+      } else throw new MockFailure('实例状态已变化，请刷新详情', 409);
       return info;
     }
     if (info.status !== 'RUNNING') throw new MockFailure('仅运行中的沙箱可操作');

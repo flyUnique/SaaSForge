@@ -1,106 +1,14 @@
-import type {
-  WorkflowTemplateDetail,
-  WorkflowNodeType,
-  WorkflowTemplateDraftInput
-} from '../../../packages/platform-console/src/entities/workflow/types';
-import {
-  defaultPortsForNodeType,
-  fromTemplateDetail
-} from '../../../packages/platform-console/src/features/workflow-designer/workflowGraphMapper';
+import type { WorkflowTemplateDraftInput } from '../../../packages/platform-console/src/entities/workflow/types';
+import { fromTemplateDetail } from '../../../packages/platform-console/src/features/workflow-designer/workflowGraphMapper';
+import type { Template } from './workflowFixtures';
 import { validateDesignerDocument } from '../../../packages/platform-console/src/features/workflow-designer/workflowDesignerValidation';
-import { contentDigest, type Fields, type DemoRequest, record } from './runtime';
-
-export type Template = WorkflowTemplateDetail & { id: string; revision: string; updatedAt: string };
-
-export function demoWorkflow(
-  flowCode: string,
-  flowName: string,
-  id: string,
-  metadataScope: 'TENANT' | 'APP',
-  review: boolean
-): Template {
-  const updatedAt = new Date().toISOString();
-  const node = (
-    nodeKey: string,
-    nodeName: string,
-    nodeType: WorkflowNodeType,
-    sortNo: number,
-    config: Fields = {}
-  ) => ({
-    nodeKey,
-    nodeName,
-    nodeType,
-    sortNo,
-    config,
-    ownerType: 'PLATFORM',
-    viewCode: nodeKey,
-    required: true,
-    nextRules: {},
-    actionSchema: nodeType === 'FORM' ? { actions: ['SAVE_DRAFT', 'SUBMIT'] } : {},
-    extension: { ports: defaultPortsForNodeType(nodeType) }
-  });
-  const edge = (sourceNodeKey: string, targetNodeKey: string, sourcePort = 'success') => ({
-    edgeKey: [sourceNodeKey, targetNodeKey, sourcePort].join('-'),
-    sourceNodeKey,
-    targetNodeKey,
-    sourcePort,
-    inputMapping: {}
-  });
-  const fields = review ? [{ path: 'title', type: 'STRING', required: true, nullable: false }] : [];
-  const nodes = [
-    node('start', '开始', 'START', 10, {
-      startInput: { schemaVersion: 1, mode: review ? 'DECLARED' : 'EMPTY', fields }
-    })
-  ];
-  if (review)
-    nodes.push(
-      node('collect', '填写申请', 'FORM', 20, {
-        form: {
-          schemaVersion: 1,
-          fields: [
-            { key: 'reason', label: '申请说明', type: 'TEXT', required: true },
-            { key: 'verified', label: '已核对信息', type: 'BOOLEAN', required: false }
-          ]
-        }
-      }),
-      node('review', '审核申请', 'APPROVAL', 30, {
-        policy: { mode: 'FIRST_DECISION' },
-        assigneePolicy: { userIds: ['1001'] },
-        deadline: { mode: 'RELATIVE', seconds: 86400 }
-      })
-    );
-  nodes.push(node('end', '结束', 'END', 40));
-  const graphDefinition = {
-    edges: review
-      ? [
-          edge('start', 'collect'),
-          edge('collect', 'review'),
-          edge('review', 'end', 'approved'),
-          edge('review', 'end', 'rejected')
-        ]
-      : [edge('start', 'end')],
-    limits: {},
-    designerPayload: {
-      nodes: Object.fromEntries(
-        nodes.map((item, i) => [item.nodeKey, { x: 96 + 310 * i, y: 160, width: 232, height: 116 }])
-      )
-    }
-  };
-  return {
-    id,
-    flowCode,
-    flowName,
-    metadataScope,
-    flowMode: 'GRAPH',
-    nodes,
-    graphDefinition,
-    status: review ? 'PUBLISHED' : 'DRAFT',
-    publishedAt: review ? updatedAt : undefined,
-    updatedAt,
-    revision: '1',
-    version: 1
-  };
-}
+import { contentDigest, type DemoRequest, MockFailure, record } from './runtime';
+import { workflowFields, endOutput, mapInput, toolArguments } from './workflowData';
+import { conditionPorts } from './workflowCondition';
+import type {
+  WorkflowDesignerNodeTestRequest,
+  WorkflowDesignerNodeTestResult
+} from '../../../packages/platform-console/src/entities/workflow/designerAnalysisTypes';
 
 export function validation(draft: WorkflowTemplateDraftInput) {
   const doc = fromTemplateDetail({ ...draft, flowCode: 'preview', version: 1, status: 'DRAFT' });
@@ -118,12 +26,6 @@ export async function digests(detail: Template, draft: WorkflowTemplateDraftInpu
   });
   const revisionDigest = await contentDigest({ id, revision });
   return { authoringDigest, revisionDigest };
-}
-
-export function startFields(template: WorkflowTemplateDraftInput): Fields[] {
-  const start = template.nodes.find((node) => node.nodeType === 'START');
-  const declaration = start?.config.startInput as { fields?: Fields[] } | undefined;
-  return (declaration?.fields ?? []).map((field) => ({ ...field, elementType: field.elementType ?? null }));
 }
 
 export function designer(request: DemoRequest, templates: Template[]) {
@@ -150,69 +52,151 @@ export function designer(request: DemoRequest, templates: Template[]) {
 async function analyze(item: Template, draft: WorkflowTemplateDraftInput, { path, body }: DemoRequest) {
   const { authoringDigest, revisionDigest } = await digests(item, draft);
   const { flowCode, version, id: templateId } = item;
-  const diagnostics = validation(draft).errors;
-  const fields = startFields(draft).map((field) => ({ ...field, label: field.path, enumValues: [] }));
-  const document = fromTemplateDetail({ ...item, ...draft });
   if (path === '/workflows/designer/node-tests') {
-    const node = document.nodes.find((node) => node.nodeKey === body.nodeKey);
-    const port = node?.ports.find((port) => port.direction === 'output')?.portKey;
-    return {
-      mode: body.mode,
-      status: 'SUCCEEDED',
-      templateId,
-      authoringDigest,
-      nodeKey: body.nodeKey,
-      edgeKey: body.edgeKey,
-      diagnostics,
-      output: body.sampleInput,
-      selectedPorts: port ? [port] : []
-    };
+    return sample(body as WorkflowDesignerNodeTestRequest, templateId, authoringDigest);
   }
+  const fields = workflowFields(draft);
+  const edges = draft.graphDefinition.edges;
   return {
     templateId,
     flowCode,
     version,
     authoringDigest,
     revisionDigest,
-    diagnostics,
+    diagnostics: validation(draft).errors,
     nativeConditionAvailable: true,
     nativeConditionUnavailableReason: null,
-    nodes: document.nodes.map((node) => ({
-      nodeKey: node.nodeKey,
-      inputFields: node.nodeType === 'START' ? fields : [],
-      argumentFields: [],
-      argumentsSchema: {},
-      availableInputs:
-        node.nodeType === 'START'
-          ? []
-          : fields.map((field) => ({
-              ...field,
-              referenceKey: field.label,
-              sourceNodeKey: 'start',
-              sourcePort: 'success',
-              available: true,
-              argumentReference: true
-            })),
-      inputAvailable: true,
-      runtimeAvailable: true,
-      testModes: ['CONDITION', 'LOOP'].includes(node.nodeType)
-        ? ['CONDITION']
-        : node.nodeType === 'TOOL'
-          ? ['ARGUMENTS']
-          : ['FORM', 'APPROVAL', 'END'].includes(node.nodeType)
-            ? ['SAMPLE_OUTPUT']
-            : [],
-      outputPorts: node.ports
-        .filter((port) => port.direction === 'output')
-        .map(({ portKey }) => ({ portKey, available: true, fields }))
-    })),
-    edges: document.edges.map((edge) => ({
-      ...edge,
-      sourceFields: fields,
-      targetFields: [],
-      available: true,
-      runtimeAvailable: true,
-      testModes: ['MAPPING']
-    }))
+    nodes: draft.nodes.map((node) => {
+      const input = fields.input(node.nodeKey);
+      const incoming = edges.filter((edge) => edge.targetNodeKey === node.nodeKey);
+      const source = incoming.length === 1 ? incoming[0] : undefined;
+      const ports = edges.filter((edge) => edge.sourceNodeKey === node.nodeKey);
+      return {
+        nodeKey: node.nodeKey,
+        inputFields: input ?? [],
+        argumentFields: [],
+        argumentsSchema: {},
+        availableInputs: (input ?? []).map((field) => ({
+          ...field,
+          referenceKey: field.path.includes('.') ? null : field.path,
+          sourceNodeKey: source?.sourceNodeKey ?? node.nodeKey,
+          sourcePort: source?.sourcePort,
+          available: true,
+          argumentReference: !field.path.includes('.')
+        })),
+        inputAvailable: input !== undefined,
+        unavailableReason: input ? undefined : 'WORKFLOW_DATA_SCHEMA_UNAVAILABLE',
+        runtimeAvailable: true,
+        testModes: ['CONDITION', 'LOOP'].includes(node.nodeType)
+          ? ['CONDITION']
+          : node.nodeType === 'TOOL'
+            ? ['ARGUMENTS']
+            : ['FORM', 'APPROVAL', 'END'].includes(node.nodeType)
+              ? ['SAMPLE_OUTPUT']
+              : [],
+        outputPorts: ports
+          .filter((edge, i) => ports.findIndex((row) => row.sourcePort === edge.sourcePort) === i)
+          .map((edge) => {
+            const output = fields.source(edge);
+            return {
+              portKey: edge.sourcePort,
+              available: !!output,
+              fields: output ?? []
+            };
+          })
+      };
+    }),
+    edges: edges.map((edge) => {
+      const sourceFields = fields.source(edge);
+      const targetFields = fields.target(edge);
+      const available = !!sourceFields && !!targetFields;
+      return {
+        ...edge,
+        sourceFields: sourceFields ?? [],
+        targetFields: targetFields ?? [],
+        available,
+        unavailableReason: available ? undefined : 'WORKFLOW_DATA_SCHEMA_UNAVAILABLE',
+        runtimeAvailable: available || !Object.keys(edge.inputMapping).length,
+        testModes: available ? ['MAPPING'] : []
+      };
+    })
   };
+}
+
+function sample(
+  request: WorkflowDesignerNodeTestRequest,
+  templateId: string,
+  authoringDigest: string
+): WorkflowDesignerNodeTestResult {
+  const { draft, mode, nodeKey, edgeKey, sampleInput } = request;
+  const fields = workflowFields(draft);
+  const result: WorkflowDesignerNodeTestResult = {
+    mode,
+    nodeKey,
+    edgeKey,
+    templateId,
+    authoringDigest,
+    status: 'SUCCEEDED',
+    output: {},
+    selectedPorts: [],
+    diagnostics: []
+  };
+  try {
+    if (mode === 'MAPPING') {
+      const edge = record(draft.graphDefinition.edges, (item) => item.edgeKey === edgeKey);
+      result.output = mapInput(edge, sampleInput, fields.source(edge) ?? []);
+      return result;
+    }
+    const node = record(draft.nodes, (item) => item.nodeKey === nodeKey);
+    const input = fields.input(node.nodeKey);
+    if (mode === 'SAMPLE_OUTPUT' && node.nodeType === 'END')
+      result.output = endOutput(node.config, sampleInput, input ?? []);
+    else if (mode === 'SAMPLE_OUTPUT' && ['FORM', 'APPROVAL'].includes(node.nodeType)) result.output = sampleInput;
+    else if (mode === 'ARGUMENTS' && node.nodeType === 'TOOL') result.output = toolArguments(node.config, sampleInput);
+    else if (mode === 'CONDITION' && ['CONDITION', 'LOOP'].includes(node.nodeType)) {
+      if (!input)
+        return {
+          ...result,
+          status: 'UNSUPPORTED',
+          unavailableReason: 'WORKFLOW_DATA_SCHEMA_UNAVAILABLE'
+        };
+      result.selectedPorts = conditionPorts(node, sampleInput, input, {
+        flowCode: request.flowCode,
+        version: request.version,
+        authoringDigest
+      });
+    } else
+      return {
+        ...result,
+        status: 'UNSUPPORTED',
+        unavailableReason: 'WORKFLOW_TOOL_TEST_EXECUTION_UNAVAILABLE'
+      };
+  } catch (error) {
+    if (!(error instanceof MockFailure)) throw error;
+    if (error.code)
+      return {
+        ...result,
+        status: 'UNSUPPORTED',
+        unavailableReason: error.code
+      };
+    const field =
+      mode === 'MAPPING'
+        ? 'inputMapping'
+        : mode === 'CONDITION'
+          ? 'condition'
+          : mode === 'SAMPLE_OUTPUT'
+            ? 'end'
+            : 'arguments';
+    result.status = 'FAILED';
+    result.diagnostics = [
+      {
+        code: 'WORKFLOW_SAMPLE_INPUT_INVALID',
+        message: error.message,
+        field,
+        nodeKey,
+        edgeKey
+      }
+    ];
+  }
+  return result;
 }

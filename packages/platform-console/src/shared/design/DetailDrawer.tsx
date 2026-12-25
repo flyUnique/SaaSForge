@@ -98,7 +98,7 @@ function DrawerTitle({ id, open, children }: { id: string; open?: boolean; child
     const title = ref.current;
     const dialog = title?.closest<HTMLElement>('[role="dialog"]');
     if (!open || !title || !dialog) return;
-    // Retrying a query may unmount its trigger. Keep Escape and Tab inside this drawer,
+    // A request may disable or remove its trigger. Keep Escape and Tab inside this drawer,
     // without moving focus from an editor, a new target, or an overlaid confirmation.
     const doc = dialog.ownerDocument;
     let focused: HTMLElement | undefined;
@@ -106,12 +106,15 @@ function DrawerTitle({ id, open, children }: { id: string; open?: boolean; child
       focused = event.target instanceof HTMLElement && dialog.contains(event.target) ? event.target : undefined;
     };
     const changes = new MutationObserver(() => {
-      if (!focused || focused.isConnected || !dialog.isConnected || doc.activeElement !== doc.body) return;
+      if (!focused || !dialog.isConnected) return;
+      // A disabled button may still be active until the browser's next focus update.
+      if (doc.activeElement !== doc.body && doc.activeElement !== focused) return;
+      if (focused.isConnected && !focused.matches(':disabled')) return;
       focused = undefined;
       title.focus({ preventScroll: true });
     });
     doc.addEventListener('focusin', track);
-    changes.observe(dialog, { childList: true, subtree: true });
+    changes.observe(dialog, { childList: true, subtree: true, attributeFilter: ['disabled'] });
     return () => {
       doc.removeEventListener('focusin', track);
       changes.disconnect();

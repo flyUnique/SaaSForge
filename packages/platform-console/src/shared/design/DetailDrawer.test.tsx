@@ -86,3 +86,25 @@ it('recovers drawer focus after retry removes its button without overriding a li
   view.rerender(content(false));
   await waitFor(() => expect(field).toHaveFocus());
 });
+
+it('keeps Escape in the drawer when submitting disables the focused button', async () => {
+  const onClose = vi.fn();
+  const content = (checking: boolean) => <DetailDrawer open title="节点试运行" onClose={onClose}>
+    <Input aria-label="样例输入" />
+    <Button disabled={checking}>检查样例</Button>
+  </DetailDrawer>;
+  const view = renderWithDesign(content(false));
+  const submit = screen.getByRole('button', { name: '检查样例' });
+  submit.focus();
+  // Chrome can report the disabled mutation just before blurring the submit button.
+  view.rerender(content(true));
+  await waitFor(() => expect(screen.getByRole('heading', { name: '节点试运行' })).toHaveFocus());
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape', keyCode: 27 });
+  expect(onClose).toHaveBeenCalledOnce();
+
+  view.rerender(content(false));
+  const input = screen.getByRole('textbox', { name: '样例输入' });
+  input.focus();
+  view.rerender(content(true));
+  await waitFor(() => expect(input).toHaveFocus());
+});

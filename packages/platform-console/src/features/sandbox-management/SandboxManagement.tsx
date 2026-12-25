@@ -102,6 +102,9 @@ export function SandboxManagement() {
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const cursor = cursors[cursors.length - 1];
   const newest = useRef(new Map<string, SandboxInstance>());
+  // A lifecycle receipt can be newer than the next detail poll or a reopened drawer.
+  const loadDetail = useCallback(async (id: string) =>
+    latestInstance(await getSandbox(id), newest.current.get(id)), []);
   const load = useCallback(async () => {
     const isCurrent = requests.begin('load');
     const response = await listSandboxes({ ...filters, cursor, limit: 20 });
@@ -298,6 +301,7 @@ export function SandboxManagement() {
           <SandboxDetail
             key={selectedId}
             sandboxId={selectedId}
+            loadDetail={loadDetail}
             onUpdated={updateInstance}
             operationId={selectedOperationId}
             activeTab={activeTab}
@@ -312,6 +316,7 @@ export function SandboxManagement() {
 
 function SandboxDetail({
   sandboxId,
+  loadDetail,
   onUpdated,
   operationId,
   activeTab,
@@ -319,6 +324,7 @@ function SandboxDetail({
   onOperationSelect
 }: {
   sandboxId: string;
+  loadDetail: (id: string) => Promise<SandboxInstance>;
   onUpdated: (value: SandboxInstance) => void;
   operationId?: string;
   activeTab: string;
@@ -326,7 +332,7 @@ function SandboxDetail({
   onOperationSelect: (id?: string) => void;
 }) {
   const { message, feedbackError } = usePageFeedback();
-  const load = useCallback(async () => getSandbox(sandboxId), [sandboxId]);
+  const load = useCallback(() => loadDetail(sandboxId), [loadDetail, sandboxId]);
   const detail = useSandboxResource(load);
   const [terminationOpen, setTerminationOpen] = useState(false);
   const [reason, setReason] = useState('');
@@ -347,7 +353,7 @@ function SandboxDetail({
     actionLock.current = true;
     setSubmitting(true);
     try {
-      const latest = await getSandbox(sandboxId);
+      const latest = await loadDetail(sandboxId);
       detail.replaceData(latest);
       onUpdated(latest);
       if (!canTerminate(latest)) {

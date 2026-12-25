@@ -8,7 +8,9 @@ import {
   type DemoRequest,
   type Fields
 } from './runtime';
-import { startFields, type Template } from './workflowDesigner';
+import type { Template } from './workflowFixtures';
+import { startFields, workflowFields, endOutput, mapInput, requireSample } from './workflowData';
+import { conditionPorts } from './workflowCondition';
 import { demoTenants } from './tenants';
 
 const now = () => new Date().toISOString();
@@ -63,17 +65,65 @@ function execution(tenantId: string, runId: string, template: Template, input: F
     Object.assign(run, { status: 'COMPLETED', completedAt: at });
     event('RUN_COMPLETED', {}, at);
   }
-  function step(nodeKey: string | undefined, inputRefs: Fields, at = now()) {
+  const fields = workflowFields(template);
+  const { edges } = template.graphDefinition;
+  type Entry = { nodeKey: string; inputRefs: Fields };
+  function destinations(key: unknown, ports: string[], output: Fields): Entry[] {
+    return edges
+      .filter((edge) => edge.sourceNodeKey === key && ports.includes(edge.sourcePort))
+      .map((edge) => ({
+        nodeKey: edge.targetNodeKey,
+        inputRefs: mapInput(edge, output, fields.source(edge) ?? [])
+      }));
+  }
+  function step(queue: Entry[], at = now()) {
     // Only simulate graph transitions locally. No tool, network, or sandbox code is invoked.
-    while (nodeKey && nodeRuns.length < 100) {
+    while (queue.length && nodeRuns.length < 100) {
+      const { nodeKey, inputRefs } = queue.shift()!;
       const definition = record(template.nodes, (row) => row.nodeKey === nodeKey);
-      const { nodeType } = definition;
-      const status =
-        nodeType === 'FORM' ? 'WAITING_SIGNAL' : nodeType === 'APPROVAL' ? 'WAITING_APPROVAL' : 'SUCCEEDED';
+      const { nodeType, config } = definition;
       const nodeRunId = runId + String(nodeRuns.length + 1).padStart(3, '0');
       const attemptId = nodeRunId + '1';
-      const success = status === 'SUCCEEDED';
-      const edge = template.graphDefinition.edges.find((edge) => edge.sourceNodeKey === nodeKey);
+      const outgoing = edges.filter((edge) => edge.sourceNodeKey === nodeKey);
+      let status = nodeType === 'FORM' ? 'WAITING_SIGNAL' : nodeType === 'APPROVAL' ? 'WAITING_APPROVAL' : 'SUCCEEDED';
+      let selectedPorts: string[] = [];
+      let outputRefs: Fields = {};
+      let error: Fields = {};
+      if (status === 'SUCCEEDED') {
+        try {
+          const inputs = fields.input(nodeKey) ?? [];
+          outputRefs = nodeType === 'END' ? endOutput(config, inputRefs, inputs) : inputRefs;
+          if (nodeType === 'CONDITION' || nodeType === 'LOOP') {
+            selectedPorts = conditionPorts(definition, inputRefs, inputs, template);
+            if (nodeType === 'LOOP' && selectedPorts.includes('body')) {
+              requireSample(
+                nodeRuns.filter((item) => item.nodeKey === nodeKey).length < Number(config.maxIterations),
+                '循环已达到最大次数'
+              );
+            }
+          } else if (nodeType === 'FORK') selectedPorts = outgoing.map((edge) => edge.sourcePort);
+          else if (outgoing.length)
+            selectedPorts = [
+              outgoing.find((edge) => edge.sourcePort === 'success')?.sourcePort ?? outgoing[0].sourcePort
+            ];
+          const next = destinations(nodeKey, selectedPorts, outputRefs);
+          requireSample(nodeType === 'END' || next.length > 0, '未找到对应的输出连线');
+          requireSample(
+            !next.length || nodeRuns.length + queue.length + next.length < 100,
+            '本地运行已达到节点执行上限'
+          );
+          queue.push(...next);
+        } catch (failure) {
+          if (!(failure instanceof MockFailure)) throw failure;
+          status = 'FAILED';
+          error = {
+            message: failure.message,
+            code: failure.code ?? 'WORKFLOW_NODE_EXECUTION_FAILED'
+          };
+          outputRefs = {};
+          selectedPorts = [];
+        }
+      }
       const base = {
         runId,
         nodeRunId,
@@ -84,19 +134,20 @@ function execution(tenantId: string, runId: string, template: Template, input: F
         startedAt: at,
         createdAt: at,
         updatedAt: at,
-        completedAt: success ? at : undefined,
-        error: {}
+        completedAt: status === 'SUCCEEDED' || status === 'FAILED' ? at : undefined,
+        error
       };
       nodeRuns.push({
         ...base,
         iterationNo: 0,
         iterationPath: '/',
         inputRefs,
-        outputRefs: success ? inputRefs : {},
-        selectedPorts: success && edge ? [edge.sourcePort] : []
+        outputRefs,
+        selectedPorts
       });
       attempts.push({
         ...base,
+        status: status === 'FAILED' ? 'TERMINAL_FAILED' : status,
         attemptId,
         attemptNo: 1,
         executorType: nodeType,
@@ -104,10 +155,19 @@ function execution(tenantId: string, runId: string, template: Template, input: F
         idempotencyKey: 'run-' + nodeRunId,
         deliveryKey: 'delivery-' + attemptId,
         receipt: {},
-        result: success ? inputRefs : {},
+        result: outputRefs,
         usage: {}
       });
-      event('NODE_' + status, { nodeKey, nodeRunId }, at);
+      event(
+        'NODE_' + status,
+        {
+          nodeKey,
+          nodeRunId,
+          selectedPorts,
+          ...(status === 'FAILED' ? { error } : {})
+        },
+        at
+      );
       if (nodeType === 'APPROVAL') {
         approvalTasks.push({
           runId,
@@ -128,12 +188,11 @@ function execution(tenantId: string, runId: string, template: Template, input: F
           versionNo: 1
         });
       }
-      if (!success) return;
-      nodeKey = edge?.targetNodeKey;
     }
-    if (!nodeKey) finish(at);
+    if (!queue.length && nodeRuns.every((node) => node.status === 'SUCCEEDED')) finish(at);
   }
   function complete(row: Fields, data: Fields, port: string, at = now()) {
+    const next = destinations(row.nodeKey, [port], data);
     const task = approvalTasks.find((item) => item.nodeRunId === row.nodeRunId);
     if (task) {
       Object.assign(task, { status: 'COMPLETED', completedAt: at, updatedAt: at, allowedActions: [], versionNo: 2 });
@@ -160,14 +219,12 @@ function execution(tenantId: string, runId: string, template: Template, input: F
       { result: data }
     );
     event('NODE_SUCCEEDED', { nodeKey: row.nodeKey, selectedPorts: [port] }, at);
-    const edge = template.graphDefinition.edges.find(
-      (edge) => edge.sourceNodeKey === row.nodeKey && edge.sourcePort === port
-    );
-    step(edge?.targetNodeKey, data, at);
+    step(next, at);
     return run;
   }
   event('RUN_STARTED', { input }, createdAt);
-  step(template.nodes.find((node) => node.nodeType === 'START')?.nodeKey, input, createdAt);
+  const start = record(template.nodes, (node) => node.nodeType === 'START');
+  step([{ nodeKey: start.nodeKey, inputRefs: input }], createdAt);
   function handle({ path, params, body }: DemoRequest) {
     const [, , , , section, resource, id] = path.split('/');
     if (!section) return run;

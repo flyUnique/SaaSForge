@@ -1,4 +1,5 @@
-import { designer, demoWorkflow, digests, validation, type Template } from './workflowDesigner';
+import { designer, digests, validation } from './workflowDesigner';
+import { demoWorkflow, expenseWorkflow, type Template } from './workflowFixtures';
 import { historyResult, publicationActions } from './history';
 import { createWorkflowRuns } from './workflowRuns';
 import { keywordMatches, MockFailure, pageOf, record, type DemoRequest } from './runtime';
@@ -23,9 +24,10 @@ export function createWorkflows(tenantId: string) {
   const templates = [
     demoWorkflow('request-review', '申请审批', '7101', 'APP', true),
     demoWorkflow('quick-check', '信息核对', '7102', 'APP', false),
-    demoWorkflow('team-request', '团队申请', '7103', 'TENANT', true)
+    demoWorkflow('team-request', '团队申请', '7103', 'TENANT', true),
+    expenseWorkflow()
   ];
-  let seq = 7103;
+  let seq = 7104;
   const runs = createWorkflowRuns(tenantId, templates);
   return (request: DemoRequest) => {
     const { method, path, params, body } = request;
