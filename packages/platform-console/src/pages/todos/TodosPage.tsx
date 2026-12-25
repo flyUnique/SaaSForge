@@ -4,12 +4,13 @@ import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
 import { Alert, Button, Descriptions, Empty, Form, Modal, Select, Space, Spin, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TodoItem, TodoStatus } from '../../entities/todo/types';
 import { PermissionGate } from '../../features/permissions/PermissionGate';
 import { cancelTodo, completeTodo, getTodo, listTodos, markTodoRead } from '../../shared/api/todoApi';
 import type { PageResult } from '../../shared/api/pageTypes';
 import { usePaginationState } from '../../shared/hooks/usePaginationState';
+import { captureOverlayOpener, useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
@@ -34,6 +35,14 @@ export function TodosPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string>();
   const [confirmation, setConfirmation] = useState<Confirmation>();
+  const confirmationOpener = useRef<ReturnType<typeof captureOverlayOpener>>();
+  useOverlayFocusRestore(Boolean(detailId) && submission.pending);
+
+  function confirmAction(item: TodoItem, action: Confirmation['action'], trigger: HTMLElement) {
+    confirmationOpener.current = captureOverlayOpener(trigger);
+    setActionError(undefined);
+    setConfirmation({ item, action });
+  }
 
   const load = useCallback(async () => {
     const current = requests.begin('list');
@@ -69,8 +78,8 @@ export function TodosPage() {
         const result = await (action === 'read' ? markTodoRead : action === 'done' ? completeTodo : cancelTodo)(item.id);
         if (!current()) return;
         setDetail(existing => existing?.id === result.id ? result : existing);
-        setConfirmation(undefined);
         await load();
+        if (current()) setConfirmation(undefined);
       } catch (error) { if (current()) setActionError(errorText(error, '待办操作失败')); }
     });
   }
@@ -84,8 +93,8 @@ export function TodosPage() {
     { title: '操作', key: 'actions', width: 280, render: (_, item) => <Space wrap>
       <Button type="link" aria-label="查看待办" disabled={submission.pending} onClick={() => void openDetail(item.id)}>查看</Button>
       {item.status === 'OPEN' && <>
-        <PermissionGate permissions={['todo:item:done']}><Button type="link" aria-label="完成待办" disabled={submission.pending} onClick={() => { setActionError(undefined); setConfirmation({ item, action: 'done' }); }}>完成</Button></PermissionGate>
-        <PermissionGate permissions={['todo:item:cancel']}><Button type="link" danger aria-label="取消待办" disabled={submission.pending} onClick={() => { setActionError(undefined); setConfirmation({ item, action: 'cancel' }); }}>取消</Button></PermissionGate>
+        <PermissionGate permissions={['todo:item:done']}><Button type="link" aria-label="完成待办" disabled={submission.pending} onClick={event => confirmAction(item, 'done', event.currentTarget)}>完成</Button></PermissionGate>
+        <PermissionGate permissions={['todo:item:cancel']}><Button type="link" danger aria-label="取消待办" disabled={submission.pending} onClick={event => confirmAction(item, 'cancel', event.currentTarget)}>取消</Button></PermissionGate>
       </>}
     </Space> }
   ];
@@ -120,7 +129,7 @@ export function TodosPage() {
         {!detail.readAt && <PermissionGate permissions={['todo:item:read']}><Button loading={submission.pending} onClick={() => void execute(detail, 'read')}>标为已读</Button></PermissionGate>}
       </Space> : <Empty description="暂无待办详情" />}
     </Drawer>
-    <Modal open={confirmation !== undefined} title={confirmation?.action === 'done' ? '完成待办' : '取消待办'} onCancel={() => { setConfirmation(undefined); setActionError(undefined); }} onOk={() => confirmation && execute(confirmation.item, confirmation.action)} okText={confirmation?.action === 'done' ? '确认完成' : '确认取消'} cancelText="返回" confirmLoading={submission.pending} maskClosable={!submission.pending} keyboard={!submission.pending} closable={!submission.pending} cancelButtonProps={{ disabled: submission.pending }} okButtonProps={{ danger: confirmation?.action === 'cancel' }}>
+    <Modal destroyOnHidden open={confirmation !== undefined} afterClose={() => confirmationOpener.current?.()} title={confirmation?.action === 'done' ? '完成待办' : '取消待办'} onCancel={() => { setConfirmation(undefined); setActionError(undefined); }} onOk={() => confirmation && execute(confirmation.item, confirmation.action)} okText={confirmation?.action === 'done' ? '确认完成' : '确认取消'} cancelText="返回" confirmLoading={submission.pending} maskClosable={!submission.pending} keyboard={!submission.pending} closable={!submission.pending} cancelButtonProps={{ disabled: submission.pending }} okButtonProps={{ danger: confirmation?.action === 'cancel' }}>
       <Typography.Paragraph>{confirmation?.item.title}</Typography.Paragraph>
       <Typography.Paragraph>仅关闭这条待办，业务状态由所属功能办理。</Typography.Paragraph>
       {actionError && <Alert type="error" showIcon message={actionError} />}

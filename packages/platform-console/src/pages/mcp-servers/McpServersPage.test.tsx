@@ -46,6 +46,23 @@ describe('MCP Server workspace', () => {
     expect(screen.getByRole('button', { name: '启用 Server 联调工具' })).toBeInTheDocument();
   });
 
+  it('preserves the form and focuses the conflicting code once editing is enabled again', async () => {
+    api.createMcpServer.mockRejectedValue(new ApiError('validation', 'Duplicate', 409, 'MCP_SERVER_CODE_IN_USE'));
+    renderWithDesign(<McpServersPage />);
+    const create = await screen.findByRole('button', { name: '新建 Server' });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
+    const editor = within(await screen.findByRole('dialog'));
+    fireEvent.change(editor.getByLabelText('名称'), { target: { value: '另一台服务器' } });
+    fireEvent.change(editor.getByLabelText('标识'), { target: { value: 'sandbox' } });
+    fireEvent.click(editor.getByRole('checkbox', { name: /saasforge_add/ }));
+    fireEvent.click(editor.getByRole('button', { name: '保存' }));
+    expect(await editor.findByText('此 Server 标识已存在。')).toBeInTheDocument();
+    await waitFor(() => expect(editor.getByLabelText('标识')).toHaveFocus());
+    expect(editor.getByLabelText('名称')).toHaveValue('另一台服务器');
+    expect(editor.getByRole('checkbox', { name: /saasforge_add/ })).toBeChecked();
+  });
+
   it('keeps input available after a stale edit is rejected', async () => {
     api.listMcpServers.mockResolvedValue(page([sandbox]));
     api.updateMcpServer.mockRejectedValue(new ApiError('validation', 'MCP Server has changed', 409, 'MCP_SERVER_VERSION_CONFLICT'));
@@ -138,11 +155,14 @@ describe('MCP Server workspace', () => {
     api.listMcpServers.mockResolvedValue(page([sandbox]));
     api.deleteMcpServer.mockImplementation(async () => { api.listMcpServers.mockResolvedValue(page([])); });
     renderWithDesign(<McpServersPage />);
-    fireEvent.click(await screen.findByRole('button', { name: '移除联调工具' }));
+    const remove = await screen.findByRole('button', { name: '移除联调工具' });
+    remove.focus();
+    fireEvent.click(remove);
     const dialog = within(await screen.findByRole('dialog'));
     fireEvent.click(dialog.getByRole('button', { name: /^移\s*除$/ }));
     expect(await screen.findByText('已移除 联调工具')).toBeInTheDocument();
     expect(api.deleteMcpServer).toHaveBeenCalledWith(sandbox.id, '0');
+    await waitFor(() => expect(screen.getByRole('button', { name: /刷新 Server/ })).toHaveFocus());
   });
 
   it('closes stale removal confirmation so the refreshed version can be selected', async () => {

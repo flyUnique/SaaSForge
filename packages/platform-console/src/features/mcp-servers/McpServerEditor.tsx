@@ -39,8 +39,7 @@ export function McpServerEditor({ server, tools, returnFocusTo, onClose, onSaved
         if (failure instanceof ApiError && failure.code === 'MCP_SERVER_VERSION_CONFLICT') {
           editor.setError('此 Server 已被其他操作更新。可复制当前输入，关闭后刷新列表，再从最新配置编辑。');
         } else if (failure instanceof ApiError && failure.code === 'MCP_SERVER_CODE_IN_USE') {
-          form.setFields([{ name: 'code', errors: ['此 Server 标识已存在。'] }]);
-          form.scrollToField('code', { focus: true });
+          editor.reportFieldError(form, 'code', '此 Server 标识已存在。');
         } else if (failure instanceof ApiError && failure.status === 403) {
           editor.setError('当前账号没有权限保存此 Server，输入已保留。');
         } else {

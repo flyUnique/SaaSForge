@@ -122,6 +122,24 @@ it('ignores a fallback after the parent dialog has disappeared', async () => {
   expect(refresh).not.toHaveFocus();
 });
 
+it('waits for a closing confirmation and returns to the table if its action became disabled', async () => {
+  const content = (disabled: boolean, closing: boolean) => <>
+    <div role="region" className="data-table-shell" tabIndex={-1}><Button disabled={disabled}>归档操作</Button></div>
+    {closing && <div className="ant-popconfirm"><Button>确认归档</Button></div>}
+  </>;
+  const view = render(content(false, true));
+  const trigger = screen.getByRole('button', { name: '归档操作' });
+  const restore = captureOverlayOpener(trigger);
+  const confirm = screen.getByRole('button', { name: '确认归档' });
+  confirm.focus();
+  view.rerender(content(true, true));
+  restore?.();
+  await Promise.resolve();
+  expect(confirm).toHaveFocus();
+  view.rerender(content(true, false));
+  await waitFor(() => expect(screen.getByRole('region')).toHaveFocus());
+});
+
 it('returns to the visible results region when a filtered row disappears, unless a target is supplied', async () => {
   const table = (row: boolean, hidden = false, closing = false) => <>
     <Button>刷新记录</Button>

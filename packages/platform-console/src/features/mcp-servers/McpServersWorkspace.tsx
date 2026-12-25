@@ -2,7 +2,7 @@ import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Empty, Space, Spin, Tag, Typography } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { usePermission } from '../permissions/usePermission';
 import { ApiError } from '../../shared/api/httpClient';
 import { deleteMcpServer, listMcpServers, listMcpTools, mcpServerUrl, updateMcpServer } from '../../shared/api/mcpServerApi';
@@ -28,6 +28,7 @@ export function McpServersWorkspace() {
   const [serverError, setServerError] = useState<string>();
   const [toolError, setToolError] = useState<string>();
   const [serverReload, reloadServers] = useState(0);
+  const refreshButton = useRef<HTMLButtonElement>(null);
   const [toolReload, reloadTools] = useState(0);
   const { pageQuery, setPage: setPageNo, onTablePageChange } = usePaginationState();
   const queryKey = `${pageQuery.pageNo}:${pageQuery.pageSize}:${toolFilter ?? ''}`;
@@ -101,7 +102,8 @@ export function McpServersWorkspace() {
 
   function remove(server: McpServer) {
     void confirm({ title: `移除 ${server.name}？`, content: '此 Server 的连接地址与工具配置将被移除。',
-      okText: '移除', cancelText: '取消', danger: true, onConfirm: async () => {
+      okText: '移除', cancelText: '取消', danger: true, returnFocusTo: () => refreshButton.current,
+      onConfirm: async () => {
         try {
           await deleteMcpServer(server.id, server.version);
         } catch (failure) {
@@ -121,7 +123,7 @@ export function McpServersWorkspace() {
         <Space wrap>
           {canManage && <Button type="primary" aria-label="新建 Server" icon={<PlusOutlined aria-hidden />} disabled={!tools}
             onClick={event => { setFeedbackWarning(undefined); setEditing({ trigger: event.currentTarget }); }}>新建 Server</Button>}
-          <Button icon={<ReloadOutlined />} onClick={() => reloadServers(value => value + 1)}>刷新 Server</Button>
+          <Button ref={refreshButton} icon={<ReloadOutlined />} onClick={() => reloadServers(value => value + 1)}>刷新 Server</Button>
           {toolFilter && <Tag closable onClose={() => showToolUsage()}>包含 {toolFilter}</Tag>}
         </Space>
         {feedbackWarning && <Alert type="warning" showIcon message={feedbackWarning} closable onClose={() => setFeedbackWarning(undefined)} />}

@@ -60,9 +60,12 @@ describe('TodosPage', () => {
     const row = await screen.findByRole('row', { name: /审批跟进/ });
     await user.click(within(row).getByRole('button', { name: '完成待办' }));
     expect(api.completeTodo).not.toHaveBeenCalled();
+    api.listTodos.mockResolvedValue({ ...page, items: [], total: 0, totalPages: 0 });
     await user.click(screen.getByRole('button', { name: '确认完成' }));
     await waitFor(() => expect(api.completeTodo).toHaveBeenCalledWith(item.id));
     await waitFor(() => expect(api.listTodos).toHaveBeenCalledTimes(2));
+    expect(api.markTodoRead).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByRole('region', { name: '待办列表' })).toHaveFocus());
   });
 
   it('retains the todo and presents a persistent error when completion fails', async () => {

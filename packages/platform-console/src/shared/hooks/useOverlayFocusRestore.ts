@@ -22,7 +22,8 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
       if (parent && (!parent.isConnected || parent.closest('[hidden], [inert], [aria-hidden="true"]'))) return;
       if (needsFocus()) restoreOverlayFocus(fallback);
       // A refreshed filter can remove the opening row while the detail drawer is still open.
-      if (!element.isConnected && results && !results.closest('[hidden], [aria-hidden="true"]') && needsFocus()) {
+      if (results && (!element.isConnected || element.matches(':disabled')) &&
+        !results.closest('[hidden], [aria-hidden="true"]') && needsFocus()) {
         restoreOverlayFocus(() => results);
       }
       if (parent && needsFocus()) {
@@ -33,8 +34,9 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
       if (cancelled()) return;
       const focused = doc.activeElement;
       // A closing overlay can still own focus until the exit animation removes it.
-      const closingDrawer = results && !element.isConnected && focused?.closest('.ant-drawer:not(.ant-drawer-open)');
-      if (!focused || (!closingDrawer && !focused.closest('.ant-modal-confirm'))) return restore();
+      const closingDetail = results && !element.isConnected &&
+        focused?.closest('.ant-drawer:not(.ant-drawer-open), .ant-modal');
+      if (!focused || (!closingDetail && !focused.closest('.ant-modal-confirm, .ant-popconfirm'))) return restore();
       const onRelease = () => {
         observer.disconnect();
         focused.removeEventListener('blur', onRelease);

@@ -41,6 +41,10 @@ export function useEditorInteraction({ open, identity, busy = false, isDirty, on
     if (token === generation.current && !lock.isLocked()) action();
   }
   function close() { return discard(onClose); }
+  function reportFieldError(form: FormInstance, name: Parameters<FormInstance['scrollToField']>[0], message: string) {
+    form.setFields([{ name, errors: [message] }]);
+    setInvalidField({ form, name, token: generation.current });
+  }
   function submit(action: (isCurrent: () => boolean) => Promise<void>, form?: FormInstance) {
     if (busy) return Promise.resolve();
     const token = generation.current;
@@ -62,5 +66,5 @@ export function useEditorInteraction({ open, identity, busy = false, isDirty, on
       }
     });
   }
-  return { dirty: open && (touchedState || Boolean(isDirty?.())), markDirty, markClean, discard, pending, isLocked: lock.isLocked, close, submit, error, setError };
+  return { dirty: open && (touchedState || Boolean(isDirty?.())), markDirty, markClean, discard, pending, isLocked: lock.isLocked, close, submit, error, setError, reportFieldError };
 }
