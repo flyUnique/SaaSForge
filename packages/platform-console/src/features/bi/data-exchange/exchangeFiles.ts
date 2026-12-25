@@ -1,4 +1,5 @@
 import { createFileAccessUrl, directUploadFile } from '../../../shared/api/fileApi';
+import { downloadUrl } from '../../../shared/utils/downloadBlob';
 
 export function uploadExchangeWorkbook(file: File, bizType: 'async_job' | 'exchange_template_version', bizId: string,
   bizRole: 'IMPORT_SOURCE' | 'EXCHANGE_TEMPLATE_SOURCE', signal?: AbortSignal) {
@@ -8,5 +9,5 @@ export function uploadExchangeWorkbook(file: File, bizType: 'async_job' | 'excha
 }
 export async function downloadExchangeFile(fileCode: string, bizType: 'async_job' | 'exchange_template_version', bizId: string, signal?: AbortSignal) {
   const access = await createFileAccessUrl(fileCode, { action: 'DOWNLOAD', bizType, bizId }, signal);
-  if (!signal?.aborted) window.open(access.url, '_blank', 'noopener,noreferrer');
+  if (!signal?.aborted) downloadUrl(access.url, access.filename);
 }

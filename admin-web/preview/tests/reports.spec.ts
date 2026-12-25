@@ -148,7 +148,7 @@ test('导出按钮从本次快照生成可读的工作簿、PDF 和图片', asyn
   const downloaded = page.waitForEvent('download');
   await button(page, '下载 XLSX').click();
   const file = await downloaded;
-  expect(file.suggestedFilename()).toMatch(/\.xlsx$/);
+  expect(file.suggestedFilename()).toMatch(/^ops-daily-\d+\.xlsx$/);
   const path = await file.path();
   const archive = unzipSync(await readFile(path!));
   const sheet = strFromU8(archive['xl/worksheets/sheet1.xml']);

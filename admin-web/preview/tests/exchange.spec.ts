@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { strFromU8, unzipSync } from 'fflate';
 import { test, openMenu, choose } from './console';
 import { workbook } from '../mocks/reportExport';
 
@@ -156,7 +157,11 @@ test('交换任务用途和状态联筛、失败重试、刷新抽屉后下载�
   const download = page.waitForEvent('download');
   await drawer.getByText('下载导出结果').click();
   const file = await download;
-  expect((await readFile((await file.path())!)).subarray(0, 2).toString()).toBe('PK');
+  expect(file.suggestedFilename()).toBe('export-9103.xlsx');
+  const archive = unzipSync(await readFile((await file.path())!));
+  const sheet = strFromU8(archive['xl/worksheets/sheet1.xml']);
+  expect(sheet).toContain('华南');
+  expect(sheet).toContain('14680');
   await drawer.getByText('关闭任务详情').click();
   await expect(rows).toHaveCount(0);
   await jobs.getByText('重置', { exact: true }).click();
@@ -180,7 +185,10 @@ test('新增导出任务必须选择模板，CSV 结果可下载，新增导入�
   const download = page.waitForEvent('download');
   await exporting.getByText('下载导出结果').click();
   const file = await download;
-  expect(await readFile((await file.path())!, 'utf-8')).toContain('amount');
+  expect(file.suggestedFilename()).toBe('export-9104.csv');
+  const csv = await readFile((await file.path())!, 'utf-8');
+  expect(csv).toContain('region,day,amount,quantity');
+  expect(csv).toContain('华南,2026-12-02,14680,187');
   await exporting.getByText('关闭任务详情').click();
   await jobs.getByText('新增导入任务').click();
   await choose(page, dialog.getByRole('combobox', { name: '已发布模板' }), 'orders_import');

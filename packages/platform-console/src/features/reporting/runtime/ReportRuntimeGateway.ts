@@ -2,6 +2,7 @@ import type { ReportExportView, ReportSnapshotView } from '../../../entities/rep
 import type { ReportWorkbookViewDefinition } from '../../../entities/reporting/definitionTypes';
 import { createFileAccessUrl } from '../../../shared/api/fileApi';
 import { reportingApi } from '../../../shared/api/reportingApi';
+import { downloadUrl } from '../../../shared/utils/downloadBlob';
 import type { ReportExecutionGateway } from '../execution/ReportRunPanel';
 
 /** A business gateway must enforce object ownership on the server; parameter locks are only UI controls. */
@@ -30,6 +31,7 @@ export const defaultReportRuntimeGateway: ReportRuntimeGateway = {
     if (!result.fileCode) throw new Error('导出文件尚不可用');
     const access = await createFileAccessUrl(result.fileCode, { action: 'DOWNLOAD', bizType: 'REPORT_SNAPSHOT', bizId: snapshotId });
     if (signal?.aborted) return;
-    window.open(access.url, '_blank', 'noopener,noreferrer');
+    if (result.format === 'XLSX') downloadUrl(access.url, access.filename);
+    else window.open(access.url, '_blank', 'noopener,noreferrer');
   }
 };
