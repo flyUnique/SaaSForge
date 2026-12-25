@@ -113,6 +113,30 @@ describe('BiResourceTable', () => {
   });
 });
 
+it('recovers the previous page when a filtered last page empties without losing other URL state or draft filters', async () => {
+  const user = userEvent.setup();
+  const load = vi.fn()
+    .mockResolvedValueOnce({ ...page([{ id: '21', name: '末页记录' }]), pageNo: 2, total: 21, totalPages: 2 })
+    .mockResolvedValueOnce({ ...page([]), pageNo: 2, total: 20, totalPages: 1 })
+    .mockResolvedValueOnce(page([{ id: '1', name: '首页记录' }]));
+  render(<MemoryRouter initialEntries={['/tables?metricKeyword=keep&datasetEnabled=true&datasetPageNo=2']}>
+    <BiResourceTable<Row> title="数据集" rowKey="id" columns={columns} loadResources={load} queryKey="dataset" />
+    <QueryLocation />
+  </MemoryRouter>);
+  await screen.findByText('末页记录');
+  const field = screen.getByLabelText('编码或名称');
+  await user.type(field, '暂未提交');
+  const refresh = screen.getByRole('button', { name: '刷新' });
+  await user.click(refresh);
+  expect(await screen.findByText('首页记录')).toBeVisible();
+  expect(load).toHaveBeenCalledTimes(3);
+  expect(load).toHaveBeenLastCalledWith(expect.objectContaining({ pageNo: 1, enabled: true, keyword: undefined }));
+  expect(field).toHaveValue('暂未提交');
+  expect(refresh).toHaveFocus();
+  expect(screen.getByLabelText('查询地址')).toHaveTextContent('metricKeyword=keep');
+  expect(screen.getByLabelText('查询地址')).toHaveTextContent('datasetPageNo=1');
+});
+
 it('ignores malformed table query values without losing unrelated resource scope or filters', async () => {
   const load = vi.fn().mockResolvedValue(page([{ id: '1', name: '受控数据集' }]));
   render(<MemoryRouter initialEntries={['/tables?metadataScope=GLOBAL&metricKeyword=keep&datasetPageNo=-3&datasetPageSize=999&datasetVersionStatus=NOPE&datasetEnabled=invalid']}>

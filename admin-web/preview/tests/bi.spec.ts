@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { test, openMenu } from './console';
+import { choose, test, openMenu } from './console';
 
 test('数据集按实际记录翻页，筛选和清空恢复查询，查看与启停只作用于选中行', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/bi/datasets');
@@ -21,12 +21,25 @@ test('数据集按实际记录翻页，筛选和清空恢复查询，查看与�
   await expect(detail).toContainText('RISK_DAILY');
   await page.keyboard.press('Escape');
   await expect(detail).toBeHidden();
-  await rows.getByText('停用', { exact: true }).click();
-  await page.locator('.ant-popconfirm').getByText('取消').click();
+  const disable = rows.getByRole('button', { name: '停用', exact: true });
+  const confirmation = page.locator('.ant-popconfirm:visible');
+  await disable.press('Enter');
+  await expect(confirmation.getByRole('button', { name: '取消' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(confirmation.getByRole('button', { name: '确定停用' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(confirmation).toBeHidden();
+  await expect(disable).toBeFocused();
+  await disable.click();
+  await confirmation.getByText('取消').click();
   await expect(rows).toContainText('已启用');
-  await rows.getByText('停用', { exact: true }).click();
-  await page.getByText('确定停用').click();
+  await expect(disable).toBeFocused();
+  await keyword.fill('待查询');
+  await disable.click();
+  await confirmation.getByText('确定停用').click();
   await expect(rows).toContainText('已停用');
+  await expect(rows.getByRole('button', { name: '启用', exact: true })).toBeFocused();
+  await expect(keyword).toHaveValue('待查询');
   await page.getByRole('button', { name: '刷新', exact: true }).click();
   await expect(rows).toContainText('已停用');
   await keyword.fill('不存在的记录');
@@ -36,6 +49,32 @@ test('数据集按实际记录翻页，筛选和清空恢复查询，查看与�
   await expect(rows).toHaveCount(20);
   await expect(rows.first()).toContainText('已启用');
   await expect(rows.nth(1)).toContainText('已停用');
+});
+
+test('启用状态筛选下停用末页最后两项，回退后保留筛选，重置可重新查看', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/datasets');
+  await choose(page, page.getByRole('combobox', { name: '启用状态' }), '已启用');
+  await page.getByRole('button', { name: '查询', exact: true }).click();
+  const region = page.getByRole('region', { name: '数据集定义' });
+  const rows = region.locator('tr[data-row-key]:visible');
+  const next = region.locator('.ant-pagination-next');
+  await next.click();
+  await expect(rows).toHaveCount(2);
+  for (const expected of [1, 20]) {
+    const key = await rows.last().getAttribute('data-row-key');
+    await rows.last().getByRole('button', { name: '停用', exact: true }).click();
+    await page.locator('.ant-popconfirm:visible').getByText('确定停用').click();
+    await expect(rows).toHaveCount(expected);
+    await expect(region.locator('tr[data-row-key="' + key + '"]')).toHaveCount(0);
+    await expect(region).toBeFocused();
+  }
+  await expect(next).toHaveClass(/disabled/);
+  await expect(page.getByLabel('生效中的筛选条件')).toContainText('已启用');
+  await page.getByRole('button', { name: '重置', exact: true }).click();
+  await expect(next).not.toHaveClass(/disabled/);
+  await next.click();
+  await expect(rows).toHaveCount(4);
+  await expect(rows.filter({ hasText: '已停用' })).toHaveCount(2);
 });
 
 test('查看数据集版本，逐项比较新旧值并关闭抽屉', async ({ consolePage: page }) => {

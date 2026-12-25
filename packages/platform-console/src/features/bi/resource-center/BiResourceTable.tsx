@@ -4,8 +4,8 @@ import { normalizePageQuery } from '../../../shared/api/pageResult';
 import { FilterPanel } from '../../../shared/design/FilterPanel';
 import { Alert, Button, Form, Input, Space, Select } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import type { ReactNode } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode, Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react';
 
 import type { BiResourceListQuery, BiVersionStatus } from '../../../entities/bi/commonTypes';
 import { MAX_PAGE_SIZE, type PageResult } from '../../../shared/api/pageTypes';
@@ -33,6 +33,7 @@ export type BiResourceTableProps<T extends object> = {
   toolbar?: ReactNode;
   createAction?: ReactNode;
   queryKey?: string;
+  reloadRef?: Ref<() => Promise<void>>;
 };
 
 const versionLabels: Record<BiVersionStatus, string> = {
@@ -62,7 +63,7 @@ function RoutedResourceTable<T extends object>(props: BiResourceTableProps<T> & 
     enabled: enabled === 'true' ? true : enabled === 'false' ? false : undefined,
     versionStatus: biVersionStatuses.find(item => item === versionStatus)
   };
-  function update(next: TableQueryState) {
+  const update = useCallback((next: TableQueryState) => {
     const search = new URLSearchParams(location.search);
     const values = { Keyword: next.keyword, Enabled: next.enabled, VersionStatus: next.versionStatus || undefined, PageNo: next.pageNo, PageSize: next.pageSize };
     Object.entries(values).forEach(([suffix, value]) => {
@@ -71,7 +72,7 @@ function RoutedResourceTable<T extends object>(props: BiResourceTableProps<T> & 
     });
     const state = { ...location.state, biRestoreScrollY: undefined };
     navigate({ pathname: location.pathname, search: search.toString(), hash: location.hash }, { replace: true, state });
-  }
+  }, [key, location, navigate]);
   const restoreScrollY = (location.state as { biRestoreScrollY?: number } | null)?.biRestoreScrollY;
   return <BiResourceTableContent {...props} routedQuery={initialState} onQueryChange={update} restoreScrollY={restoreScrollY} />;
 }
@@ -82,6 +83,7 @@ function BiResourceTableContent<T extends object>({
   columns,
   recordLayout,
   loadResources,
+  reloadRef,
   alert,
   toolbar,
   createAction, routedQuery, onQueryChange, restoreScrollY
@@ -93,7 +95,13 @@ function BiResourceTableContent<T extends object>({
     () => ({ pageNo, pageSize, keyword, enabled, versionStatus }),
     [pageNo, pageSize, keyword, enabled, versionStatus]
   );
-  const { page, loading, error, hasResult, reload } = usePageRequest(true, loadResources, query, `${title}加载失败`);
+  const recoverPage = useCallback((nextPage: number) => {
+    const next = { ...query, pageNo: nextPage };
+    if (onQueryChange) onQueryChange(next);
+    else setLocalQuery(next);
+  }, [onQueryChange, query]);
+  const { page, loading, error, hasResult, reload } = usePageRequest(true, loadResources, query, `${title}加载失败`, recoverPage);
+  useImperativeHandle(reloadRef, () => reload, [reload]);
   useListScrollRestore(restoreScrollY, hasResult && !loading);
 
   // URL navigation replaces the submitted filters. Paging leaves unsent input and focus intact.

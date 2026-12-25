@@ -1,9 +1,10 @@
+import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { useBiWorkspaceNavigation, useBiWorkspaceOwner } from '../../features/bi/workspace/useBiWorkspaceNavigation';
 import { BiEditorModal as Modal } from '../../features/bi/workspace/BiEditorModal';
 import { useBiLifecyclePermissions } from '../../features/bi/resource-editor/useBiLifecyclePermissions';
 import { useFeedback } from '../../shared/design/useFeedback';
 import { MetadataVersionsAction } from '../../features/metadata-change/MetadataVersionsAction';
-import { Alert, Button, Popconfirm, Space, Tag, Tooltip, Typography} from 'antd';
+import { Alert, Button, Space, Tag, Tooltip, Typography} from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useRef, useState } from 'react';
 
@@ -35,7 +36,7 @@ function BiDatasetsPageContent() {
   const { message } = useFeedback();
   const [detail, setDetail] = useState<BiDatasetSummary>();
   const [editorModal, setEditorModal] = useState<DatasetEditorModalState>();
-  const [tableKey, setTableKey] = useState(0);
+  const reloadList = useRef<() => Promise<void>>(null);
   const draftAction = useBiResourceActionFeedback();
   const { statuses: installed, error: installationError, load: loadInstalled } = useInstalledResources('BI_DATASET_VERSION');
   const datasetRequestSequence = useRef(0);
@@ -57,7 +58,7 @@ function BiDatasetsPageContent() {
         await enableDataset(item.datasetId, item.versionNo);
         message.success('数据集已启用');
       }
-      refreshDatasetList();
+      await refreshDatasetList();
     }, `数据集${item.enabled ? '停用' : '启用'}失败`);
   }
 
@@ -81,7 +82,7 @@ function BiDatasetsPageContent() {
   }
 
   function refreshDatasetList() {
-    setTableKey((value) => value + 1);
+    return reloadList.current?.();
   }
 
   const columns: ColumnsType<BiDatasetSummary> = [
@@ -159,14 +160,14 @@ function BiDatasetsPageContent() {
                   <span>{toggleButton}</span>
                 </Tooltip>
               ) : (
-                <Popconfirm
+                <ActionPopconfirm
                   title={`确认${item.enabled ? '停用' : '启用'}该数据集？`}
                   okText={`确定${item.enabled ? '停用' : '启用'}`}
                   cancelText="取消"
                   onConfirm={() => toggleEnabled(item)}
                 >
                   {toggleButton}
-                </Popconfirm>
+                </ActionPopconfirm>
               )}
             </PermissionGate>}
           </Space>
@@ -188,7 +189,7 @@ function BiDatasetsPageContent() {
       />
       <BiResourceTable
         recordLayout={{ title: 'dataset', status: 'enabled' }}
-        key={`datasets-${tableKey}`}
+        reloadRef={reloadList}
         title="数据集定义"
         rowKey="datasetId"
         columns={columns}

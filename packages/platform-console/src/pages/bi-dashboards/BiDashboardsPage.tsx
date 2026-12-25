@@ -4,7 +4,7 @@ import { useBiLifecyclePermissions } from '../../features/bi/resource-editor/use
 import { MetadataVersionsAction } from '../../features/metadata-change/MetadataVersionsAction';
 import { Button, Space, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import type { BiDashboardSummary } from '../../entities/bi/dashboardTypes';
 import { DashboardDesigner } from '../../features/bi/dashboard-designer/DashboardDesigner';
@@ -31,7 +31,7 @@ function BiDashboardsPageContent() {
   const permissions = useBiLifecyclePermissions('dashboard');
   const [detail, setDetail] = useState<BiDashboardSummary>();
   const [designerModal, setDesignerModal] = useState<DashboardDesignerModalState>();
-  const [tableKey, setTableKey] = useState(0);
+  const reloadList = useRef<() => Promise<void>>(null);
   const draftAction = useBiResourceActionFeedback();
 
   async function designDraft(item: BiDashboardSummary) {
@@ -54,7 +54,7 @@ function BiDashboardsPageContent() {
   }
 
   function refreshDashboardList() {
-    setTableKey((value) => value + 1);
+    return reloadList.current?.();
   }
 
   return (
@@ -70,7 +70,7 @@ function BiDashboardsPageContent() {
       />
       <BiResourceTable
         recordLayout={{ title: 'dashboard', status: 'state' }}
-        key={`dashboards-${tableKey}`}
+        reloadRef={reloadList}
         title="看板"
         rowKey="dashboardId"
         columns={dashboardColumns(setDetail, designDraft, draftAction.runningKey, refreshDashboardList)}

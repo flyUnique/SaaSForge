@@ -4,7 +4,7 @@ import { useBiLifecyclePermissions } from '../../features/bi/resource-editor/use
 import { MetadataVersionsAction } from '../../features/metadata-change/MetadataVersionsAction';
 import { Button, Space, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import type { BiChartSummary } from '../../entities/bi/visualizationTypes';
 import { ChartEditor } from '../../features/bi/chart-editor/ChartEditor';
@@ -31,7 +31,7 @@ function BiChartsPageContent() {
   const permissions = useBiLifecyclePermissions('chart');
   const [detail, setDetail] = useState<BiChartSummary>();
   const [editorModal, setEditorModal] = useState<ChartEditorModalState>();
-  const [tableKey, setTableKey] = useState(0);
+  const reloadList = useRef<() => Promise<void>>(null);
   const draftAction = useBiResourceActionFeedback();
 
   async function editDraft(item: BiChartSummary) {
@@ -54,7 +54,7 @@ function BiChartsPageContent() {
   }
 
   function refreshChartList() {
-    setTableKey((value) => value + 1);
+    return reloadList.current?.();
   }
 
   return (
@@ -70,7 +70,7 @@ function BiChartsPageContent() {
       />
       <BiResourceTable
         recordLayout={{ title: 'chart', status: 'state' }}
-        key={`charts-${tableKey}`}
+        reloadRef={reloadList}
         title="图表"
         rowKey="chartId"
         columns={chartColumns(setDetail, editDraft, draftAction.runningKey, refreshChartList)}
