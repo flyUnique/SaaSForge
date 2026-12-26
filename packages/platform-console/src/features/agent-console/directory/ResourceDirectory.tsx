@@ -16,6 +16,7 @@ import { useNarrowContainer } from '../../../shared/hooks/useNarrowContainer';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { DataTableShell } from '../../../shared/ui/DataTableShell/DataTableShell';
 import { SessionRecoveryWarning } from '../../../shared/design/SessionRecoveryWarning';
+import { MetadataVersionsAction } from '../../metadata-change/MetadataVersionsAction';
 import { LifecycleDrawer } from './LifecycleDrawer';
 import { lifecycle, lifecycleError, missingLifecycleReceipt, verbs } from './lifecycleOperations';
 import { DirectoryActionDrawer } from './DirectoryActionDrawer';
@@ -207,6 +208,9 @@ export default function ResourceDirectory({ access, invalidate }: Props) {
       {manage && <Button type="link" aria-label={`${openText} ${item.code} ID ${item.resourceId}`}
         disabled={disabled || Boolean(prior || unresolved)}
         onClick={event => setManaged({ item, opener: event.currentTarget })}>{openText}</Button>}
+      {item.resourceType === 'CAPABILITY' && !disabled && !prior && !unresolved && <MetadataVersionsAction
+        identity={{ scope: item.metadataScope, resourceType: 'AGENT_CAPABILITY', resourceKey: item.code }}
+        label="版本历史" onPublished={() => invalidate('CAPABILITY')} />}
     </Space>;
   }
   return <Space ref={ref} direction="vertical" size="middle" style={{ width: '100%' }}>

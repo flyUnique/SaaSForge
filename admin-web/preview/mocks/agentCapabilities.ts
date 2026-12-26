@@ -2,7 +2,7 @@ import { stageTargets, validateCapability } from './agentCapabilityValidation';
 import type { SandboxConfig } from './sandboxConfig';
 import { createMcpAccess, type McpCredentials } from './agentMcpCredentials';
 import { cursorPage, now, releaseHistory, type AgentCatalog } from './agentCatalog';
-import { advance, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import { advance, contentDigest, MockFailure, record, rowsAfterId, type DemoRequest, type Fields } from './runtime';
 
 export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpCredentials, sandbox: SandboxConfig) {
   const access = createMcpAccess(credentials);
@@ -147,17 +147,25 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
         (c) => c.metadataScope === params.get('metadataScope') && (c.capabilityCode === key || c.capabilityId === key)
       );
       return releaseHistory(request, tenantId, params.get('metadataScope'), versions, (item) => {
+        if (!groups.some((g) => g.resourceId === item.capabilityId && g.status === 'ACTIVE'))
+          throw new MockFailure('能力目录已停用', 409);
         if (item.executionTarget !== 'MCP') validate(item.metadataScope, item.capabilityCode, item);
         catalog.publish(item);
       });
     }
     if (resource === 'agent-capabilities') {
-      if (!id)
-        return cursorPage(
-          capabilities.filter((c) => c.metadataScope === params.get('metadataScope')),
-          params,
-          'capabilityVersionId'
+      if (!id) {
+        const limit = Number(params.get('pageSize') ?? 20);
+        const visible = rowsAfterId(
+          catalog.available(params.get('metadataScope')),
+          'capabilityVersionId',
+          params.get('afterCapabilityVersionId')
         );
+        return {
+          items: visible.slice(0, limit),
+          nextCapabilityVersionId: visible.length > limit ? visible[limit - 1].capabilityVersionId : null
+        };
+      }
       if (id === 'publication-targets') return stageTargets;
       if (id === 'versions' && action === 'stage') {
         const spec = body.specification as Fields;

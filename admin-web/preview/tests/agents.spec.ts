@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { test, openMenu } from './console';
+import { test, openMenu, choose } from './console';
 
 test('创建向导校验必填项，发布后只绑定新版本，查看详情与版本历史', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/agents');
@@ -23,8 +23,48 @@ test('创建向导校验必填项，发布后只绑定新版本，查看详情�
   await expect(instruction).toBeFocused();
   await instruction.fill('通过摘要说明关键信息');
   await next.click();
+
+  const action = (name: string) => drawer.getByRole('button', { name, exact: true });
+  const combo = (name: string) => drawer.getByRole('combobox', { name, exact: true });
+  await action('添加能力').click();
+  await choose(page, combo('能力 1'), 'tenant.task.lookup / v1', 'tenant.task');
+  await action('添加能力').click();
+  await expect(combo('能力 2')).toBeVisible();
+  await action('移除能力 2').click();
+  await expect(combo('能力 2')).toHaveCount(0);
+  await action('添加 Skill').click();
+  await choose(page, combo('Skill 1'), 'office-8', 'office-8');
+  await expect(action('预览 Skill')).toBeDisabled();
+  await next.click();
+  await expect(combo('Skill 版本 1')).toBeFocused();
+  await expect(drawer).toContainText('请选择 Skill 版本');
+  await expect(drawer).toContainText('tenant.task.lookup / v1');
+  await choose(page, combo('Skill 版本 1'), 'r1');
+  await action('预览 Skill').click();
+  await expect(page.getByRole('dialog')).toHaveCount(2);
+  await expect(drawer).toContainText('发票核验');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(action('预览 Skill')).toBeFocused();
+  await action('添加 Skill').click();
+  await action('移除 Skill 2').click();
+  await expect(combo('Skill 2')).toHaveCount(0);
   await next.click();
   await drawer.getByText('上一步', { exact: true }).click();
+  await expect(drawer).toContainText('tenant.task.lookup / v1');
+  await expect(action('预览 Skill')).toBeEnabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const remove = action('移除能力 1');
+  await expect
+    .poll(() =>
+      remove.evaluate((button) => {
+        const dialog = button.closest('[role="dialog"]')!.getBoundingClientRect();
+        const rect = button.getBoundingClientRect();
+        return rect.left >= dialog.left && rect.right <= Math.min(innerWidth, dialog.right);
+      })
+    )
+    .toBe(true);
+  await page.setViewportSize({ width: 1366, height: 900 });
   await next.click();
   const advanced = drawer.getByText('高级', { exact: true });
   await advanced.click();
@@ -41,6 +81,14 @@ test('创建向导校验必填项，发布后只绑定新版本，查看详情�
   await next.click();
   await expect(bytes).toBeFocused();
   await bytes.fill('65536');
+  await action('新增字段').click();
+  await drawer.getByLabel('输出 Schema键 2').fill('type');
+  await drawer.getByLabel('输出 Schema值 2').fill('string');
+  await advanced.click();
+  await next.click();
+  await expect(drawer).toContainText('配置 key 不能重复');
+  await action('删除输出 Schema 2').click();
+  await expect(drawer.getByLabel('输出 Schema键 2')).toHaveCount(0);
   await next.click();
   await expect(drawer.getByLabel('Alias Code')).toHaveValue('prod');
   await drawer.getByText('完成', { exact: true }).click();

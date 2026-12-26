@@ -1,10 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { useState } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { createRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentCapability, AgentSkillSummary } from '../../entities/agent/types';
 import { CapabilityRefList, type CapabilityRefValue } from './CapabilityRefList';
-import { SkillRefList, type SkillRefValue } from './SkillRefList';
+import { SkillRefList, type SkillRefListHandle, type SkillRefValue } from './SkillRefList';
 
 const api = vi.hoisted(() => ({ getAgentSkill: vi.fn() }));
 vi.mock('../../shared/api/agentApi', () => api);
@@ -49,6 +49,21 @@ describe('agent console ref lists', () => {
     fireEvent.mouseDown(screen.getByRole('combobox', { name: '能力 1' }));
     fireEvent.click(screen.getByText('saasforge.sandbox.run-code / v1'));
     expect(screen.getByText('saasforge.sandbox.run-code / v1')).toBeInTheDocument();
+  });
+
+  it('focuses the first missing release and clears its error when the row changes', () => {
+    const ref = createRef<SkillRefListHandle>();
+    const rows = [{ skillCode: '', releaseNo: 0 }, { skillCode: 'audit', releaseNo: 0 }];
+    const list = (value: SkillRefValue[]) => <SkillRefList ref={ref} value={value} onChange={vi.fn()} skills={[]} />;
+    const { rerender } = render(list(rows));
+    act(() => { expect(ref.current?.validate()).toBe(false); });
+    const version = screen.getByRole('combobox', { name: 'Skill 版本 2' });
+    expect(version).toHaveFocus();
+    expect(version).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('请选择 Skill 版本')).toBeVisible();
+    rerender(list([rows[0], { ...rows[1], releaseNo: 3 }]));
+    expect(screen.queryByText('请选择 Skill 版本')).not.toBeInTheDocument();
+    act(() => { expect(ref.current?.validate()).toBe(true); });
   });
 
   it('offers exact ACTIVE releases rather than the latest staged version', async () => {

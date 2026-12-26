@@ -93,6 +93,8 @@ test('别名停用后解绑，IM 新建渠道排除已解绑的路由', async ({
 
 test('新增能力、填写输入输出、从版本历史发布，切换范围后独立可见', async ({ consolePage: page }) => {
   const { main, section, field, find, select, publish, action } = await resources(page, '能力与模型');
+  await expect(find('tenant.task.lookup')).toBeVisible();
+  await expect(find('document.lookup')).toBeVisible();
   await main.getByText('暂存能力版本').click();
   await field('code').fill('review.lookup');
   await field('name').fill('查询清单');
@@ -139,6 +141,46 @@ test('新增能力、填写输入输出、从版本历史发布，切换范围�
     .click();
   await expect(find('document.lookup')).toBeVisible();
   await expect(find('review.lookup')).toHaveCount(0);
+});
+
+test('暂存后关闭抽屉，可从能力目录找回首版并发布，停用和启用同步更新可引用列表', async ({ consolePage: page }) => {
+  const { main, section, field, find, select, action, pick, confirm } = await resources(page, '能力与模型');
+  const tab = (name: string) => main.getByRole('tab', { name, exact: true }).click();
+  const staged = find('review.lookup');
+  await main.getByText('暂存能力版本').click();
+  await field('code').fill('review.lookup');
+  await field('name').fill('待发布清单');
+  await select('executionTarget', '本地已注册处理器');
+  await action('暂存版本').click();
+  await expect(section).toContainText('尚未发布');
+  await action('关闭').first().click();
+  await expect(section).toBeHidden();
+  await pick('能力范围', 'APP');
+  await expect(find('tenant.task.lookup')).toHaveCount(0);
+  await pick('能力范围', 'TENANT');
+  await expect(find('tenant.task.lookup')).toBeVisible();
+  await expect(staged).toHaveCount(0);
+  await tab('资源与版本');
+  await pick('资源类型', '能力目录');
+  await expect(staged).toHaveCount(1);
+  await staged.getByText('版本历史', { exact: true }).click();
+  await action('发布').click();
+  await section.locator('textarea').fill('核对原暂存版本');
+  await action('确认发布').click();
+  await expect(section).toContainText('当前生效');
+  await action('关闭').first().click();
+  await tab('能力与模型');
+  await expect(staged).toHaveCount(1);
+  for (const verb of ['停用', '启用']) {
+    await tab('资源与版本');
+    await pick('资源类型', '能力目录');
+    await staged.getByText('检查' + verb).click();
+    await confirm(verb);
+    await expect(staged).toContainText('已' + verb);
+    await tab('能力与模型');
+    await expect(find('tenant.task.lookup')).toBeVisible();
+    await expect(staged).toHaveCount(verb === '启用' ? 1 : 0);
+  }
 });
 
 test('Sandbox 能力按范围解析资源，暂存后停用规格会阻止发布，恢复后可重试同一版本', async () => {
@@ -230,6 +272,14 @@ test('新建 Skill、发布、停用，废弃另一项待发布版本并删除�
   await field('name').fill('记录核对');
   await action('下一步').click();
   await field('body').fill('检查数据的格式，列出缺失的字段。');
+  await action('添加 Skill').click();
+  await choose(page, section.getByRole('combobox', { name: 'Skill 1', exact: true }), 'office-8', 'office-8');
+  await action('完成').click();
+  await expect(section.getByRole('combobox', { name: 'Skill 版本 1', exact: true })).toBeFocused();
+  await expect(section).toContainText('请选择 Skill 版本');
+  await action('移除 Skill 1').click();
+  await expect(section).not.toContainText('请选择 Skill 版本');
+  await expect(field('body')).toHaveValue('检查数据的格式，列出缺失的字段。');
   await action('完成').click();
   await expect(section).toBeHidden();
   const view = (name: string) => find(name).getByText('版本与正文').click();

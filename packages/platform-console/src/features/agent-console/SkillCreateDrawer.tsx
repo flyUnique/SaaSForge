@@ -14,7 +14,7 @@ import { CapabilityRefList, type CapabilityRefValue } from './CapabilityRefList'
 import { CreateWizardShell } from './CreateWizardShell';
 import { createIdempotencyKey } from './createIdempotencyKey';
 import { isAgentMutationRejected } from './mutationOutcome';
-import { SkillRefList, type SkillRefValue } from './SkillRefList';
+import { SkillRefList, type SkillRefListHandle, type SkillRefValue } from './SkillRefList';
 import { SkillApplicabilityEditor, type SkillApplicability } from './SkillApplicabilityEditor';
 import {
   SkillExternalReferenceEditor,
@@ -59,6 +59,7 @@ export function SkillCreateDrawer({
   const [submitting, setSubmitting] = useState(false);
   const [createdSkill, setCreatedSkill] = useState<AgentSkillSummary | undefined>(skill);
   const [capabilityRefs, setCapabilityRefs] = useState<CapabilityRefValue[]>([]);
+  const skillRefList = useRef<SkillRefListHandle>(null);
   const [skillRefs, setSkillRefs] = useState<SkillRefValue[]>([]);
   const [definitionUnknown, setDefinitionUnknown] = useState(false);
   const [resources, setResources] = useState<SkillExternalReferenceDraft[]>([]);
@@ -134,6 +135,7 @@ export function SkillCreateDrawer({
       setError('请填写 Skill Body');
       return;
     }
+    if (!request.current && skillRefList.current?.validate() === false) return;
     setSubmitting(true);
     try {
       request.current ??= {
@@ -200,7 +202,7 @@ export function SkillCreateDrawer({
           </div>
           <div>
             <Typography.Text>Skill 引用</Typography.Text>
-            <SkillRefList value={skillRefs} onChange={setSkillRefs} skills={skills.filter((candidate) => (createdSkill ?? skill)?.metadataScope !== 'APP' || candidate.metadataScope === 'APP')} disabled={locked} />
+            <SkillRefList ref={skillRefList} value={skillRefs} onChange={setSkillRefs} skills={skills.filter((candidate) => (createdSkill ?? skill)?.metadataScope !== 'APP' || candidate.metadataScope === 'APP')} disabled={locked} />
           </div>
           {referencesFooter}
           <SkillExternalReferenceEditor value={resources} onChange={setResources} disabled={locked} />

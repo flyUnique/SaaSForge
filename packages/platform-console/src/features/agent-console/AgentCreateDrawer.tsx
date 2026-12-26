@@ -42,7 +42,7 @@ import { CapabilityRefList, type CapabilityRefValue } from './CapabilityRefList'
 import { CreateWizardShell } from './CreateWizardShell';
 import { isAgentMutationRejected } from './mutationOutcome';
 import { buildCreateReleaseRequest } from './releaseRequest';
-import { SkillRefList, type SkillRefValue } from './SkillRefList';
+import { SkillRefList, type SkillRefListHandle, type SkillRefValue } from './SkillRefList';
 
 export type AgentCreateDrawerMode = 'create' | 'release' | 'alias';
 
@@ -125,6 +125,7 @@ export function AgentCreateDrawer({
   const [createdRelease, setCreatedRelease] = useState<AgentReleaseDetail>();
   const [aliasReleases, setAliasReleases] = useState<AgentReleaseDetail[]>([]);
   const [capabilityRefs, setCapabilityRefs] = useState<CapabilityRefValue[]>([]);
+  const skillRefList = useRef<SkillRefListHandle>(null);
   const [skillRefs, setSkillRefs] = useState<SkillRefValue[]>([]);
   const [outputSchema, setOutputSchema] = useState<Record<string, unknown>>(DEFAULT_OUTPUT_SCHEMA);
   const [definitionUnknown, setDefinitionUnknown] = useState(false);
@@ -235,6 +236,7 @@ export function AgentCreateDrawer({
       editor.reportFieldError(releaseForm, 'systemInstruction', '请填写系统指令');
       return;
     }
+    if (current === 2 && !releaseLocked && skillRefList.current?.validate() === false) return;
     if (current < 3) {
       setCurrent(current + 1);
       return;
@@ -475,7 +477,7 @@ export function AgentCreateDrawer({
               </div>
               <div>
                 <Typography.Text>Skill 引用</Typography.Text>
-                <SkillRefList
+                <SkillRefList ref={skillRefList}
                   value={skillRefs}
                   onChange={(value) => { editor.markDirty(); setSkillRefs(value); }}
                   skills={skills.filter((skill) => (createdDefinition ?? definition)?.metadataScope !== 'APP' || skill.metadataScope === 'APP')}
