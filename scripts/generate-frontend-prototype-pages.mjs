@@ -29,7 +29,7 @@ const suites = [
   [/^platform\/http-endpoint-profiles$/, 'httpProfiles', 'messagesHttp', 'messageAccounts', 'linkedTabs'],
   [/^platform\/async-jobs$/, 'operations', 'parsing', 'golden', 'httpProfiles', 'messagesHttp', 'linkedTabs', 'tenantInitialization', 'credentials', 'agentRuns', 'agentResources', 'contractLayout', 'contracts', 'maintenance', 'messaging', 'parseTools', 'releases', 'schedules', 'scheduleFilters', 'messages'],
   [/^platform\/scheduled-tasks$/, 'schedules', 'scheduleFilters', 'httpProfiles', 'studio'],
-  [/^platform\/workflow-templates(?:\/.*)?$/, 'workflows', 'workflowVersions', 'workflowSamples', 'workflowRuntime'],
+  [/^platform\/workflow-templates(?:\/.*)?$/, 'workflows', 'workflowVersions', 'workflowSamples', 'workflowRuntime', 'workflowDesigner'],
   [/^platform\/workflow-runs(?:\/.*)?$/, 'workflows', 'workflowSamples', 'workflowRuntime'],
   [/^platform\/compliance$/, 'security'],
   [/^platform\/permissions$/, 'security', 'tenantInitialization'],

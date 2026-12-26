@@ -1,6 +1,7 @@
 import { Alert, Form, Modal, Select } from 'antd';
 import { useState } from 'react';
 
+import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { primaryInputPort, type WorkflowConnectionCandidate } from './workflowConnectionPolicy';
 import type { WorkflowDesignerDocument, WorkflowDesignerNode } from './workflowDesignerModel';
@@ -14,6 +15,7 @@ type WorkflowConnectionDialogProps = {
 };
 
 export function WorkflowConnectionDialog({ document, onConnect, onClose }: WorkflowConnectionDialogProps) {
+  useOverlayFocusRestore();
   const [form] = Form.useForm<ConnectionFields>();
   const [error, setError] = useState<string>();
   const submission = useSubmissionLock();
@@ -73,7 +75,7 @@ export function WorkflowConnectionDialog({ document, onConnect, onClose }: Workf
         <Select aria-label="来源节点" showSearch optionFilterProp="label" options={sourceNodes.map(nodeOption)} />
       </Form.Item>
       <Form.Item name="sourcePort" label="输出端口" rules={[{ required: true, message: '请选择输出端口' }]}>
-        <Select aria-label="输出端口" disabled={!source} options={source?.ports.filter(port => port.direction === 'output')
+        <Select aria-label="输出端口" disabled={!source || submission.pending} options={source?.ports.filter(port => port.direction === 'output')
           .map(port => ({ value: port.portKey, label: port.label || port.portKey }))} />
       </Form.Item>
       <Form.Item name="targetNodeKey" label="目标节点" rules={[{ required: true, message: '请选择目标节点' }]}>

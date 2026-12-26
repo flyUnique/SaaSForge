@@ -113,7 +113,8 @@
         "workflows.spec.ts",
         "workflowVersions.spec.ts",
         "workflowSamples.spec.ts",
-        "workflowRuntime.spec.ts"
+        "workflowRuntime.spec.ts",
+        "workflowDesigner.spec.ts"
       ]
     },
     {
@@ -126,7 +127,8 @@
         "workflows.spec.ts",
         "workflowVersions.spec.ts",
         "workflowSamples.spec.ts",
-        "workflowRuntime.spec.ts"
+        "workflowRuntime.spec.ts",
+        "workflowDesigner.spec.ts"
       ]
     },
     {
