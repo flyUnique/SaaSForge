@@ -308,6 +308,7 @@
         "messages.spec.ts",
         "messagesHttp.spec.ts",
         "messageTemplates.spec.ts",
+        "messageRules.spec.ts",
         "messageAccounts.spec.ts"
       ]
     },

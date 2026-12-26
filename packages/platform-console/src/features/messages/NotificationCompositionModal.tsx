@@ -268,20 +268,23 @@ function CompositionEditor({
     if (!currentStrategies?.some((item) => item.strategyType) && recommendedDefinitions.length > 0) {
       const definition = recommendedDefinitions[0];
       const configPayload = defaultRecipientStrategyConfig(definition, triggerDefinition, recipientLookups, bizType);
-      form.setFieldValue('recipientStrategies', [
-        {
-          strategyType: definition.strategyType,
-          configPayload,
-          channels: defaultRecipientStrategyChannels(
-            definition,
-            configPayload,
-            recipientLookups,
-            triggerDefinition,
-            bizType
-          ),
-          required: true
-        }
-      ]);
+      // setFieldValue on the list alone retains errors on previously validated child fields.
+      form.setFieldsValue({
+        recipientStrategies: [
+          {
+            strategyType: definition.strategyType,
+            channels: defaultRecipientStrategyChannels(
+              definition,
+              configPayload,
+              recipientLookups,
+              triggerDefinition,
+              bizType
+            ),
+            required: true
+          }
+        ]
+      });
+      form.setFieldValue(['recipientStrategies', 0, 'configPayload'], configPayload);
     }
   }
 

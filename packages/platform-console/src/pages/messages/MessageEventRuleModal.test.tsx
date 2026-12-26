@@ -92,6 +92,27 @@ it.each([false, true])('locks rule composition and persists or explicitly clears
   expect(screen.getByLabelText('规则名称')).not.toBeDisabled();
 });
 
+it('clears the stale strategy error after applying the first trigger recommendation', async () => {
+  const trigger = {
+    kind: 'EVENT' as const, code: 'task.completed', displayName: '任务完成', sourceModule: 'task', schemaVersion: 1,
+    fields: [], templateVariables: [], eventPayloadVariables: [], conditionFields: [],
+    recommendedStrategyTypes: ['TASK_OWNER'], sampleVariables: {}, availableContextEnrichers: [], resolvedTemplateVariables: []
+  };
+  const owner = { ...audience, strategyType: 'TASK_OWNER', displayName: '任务负责人', configUiSchema: {} };
+  render(<MessageEventRuleModal ownerScope="TENANT" open saving={false} editingRule={null}
+    triggerDefinitions={[trigger]} recipientStrategies={[owner]} publishedTemplateOptions={[]}
+    onCancel={vi.fn()} onSubmit={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: '保存草稿' }));
+  await waitFor(() => expect(screen.getByLabelText('规则编码')).toHaveFocus());
+  fireEvent.click(screen.getByRole('tab', { name: '触发与上下文' }));
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: /触发定义/ }));
+  fireEvent.click(await screen.findByText(/任务完成 .*task.completed/, { selector: '.ant-select-item-option-content' }));
+  fireEvent.click(screen.getByRole('tab', { name: '收件人策略' }));
+  expect(await screen.findByText('任务负责人 (TASK_OWNER)')).toBeVisible();
+  expect(screen.getByRole('combobox', { name: /策略类型/ })).not.toHaveAttribute('aria-invalid', 'true');
+  await waitFor(() => expect(screen.queryByText('请选择策略')).not.toBeInTheDocument());
+});
+
 it('routes a hidden required trigger error to its section and retains added template bindings', async () => {
   render(modal([]));
   fireEvent.change(await screen.findByLabelText('规则编码'), { target: { value: 'new_rule' } });
