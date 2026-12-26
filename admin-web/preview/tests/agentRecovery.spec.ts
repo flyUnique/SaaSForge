@@ -1,0 +1,176 @@
+import { expect, type Page } from '@playwright/test';
+import { test, openMenu } from './console';
+
+// Fail exactly once, before the local handler sees the request or after it has accepted it.
+// Keep receipt reads and retries on the original prototype transport.
+async function interrupt(page: Page, endpoint: RegExp, phase: 'send' | 'response', method = 'POST') {
+  await page.evaluate(
+    ({ pattern, phase, method }) => {
+      const local = window.fetch;
+      const match = new RegExp(pattern);
+      window.fetch = async (input, init) => {
+        const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+        const verb = init?.method ?? (input instanceof Request ? input.method : 'GET');
+        if (verb !== method || !match.test(path)) return local(input, init);
+        window.fetch = local;
+        if (phase === 'response') await local(input, init);
+        throw new TypeError('Failed to fetch');
+      };
+    },
+    { pattern: endpoint.source, phase, method }
+  );
+}
+
+async function runDesk(page: Page) {
+  await openMenu(page, '/platform/agents');
+  const main = page.locator('main');
+  const dialog = page.getByRole('dialog').last();
+  const action = (name: string) => dialog.getByRole('button', { name, exact: true });
+  await main.getByRole('tab', { name: '运行调试' }).click();
+  const create = main.getByText('发起 Agent Run');
+  const rows = main.locator('tr[data-row-key]:visible');
+  const threads = rows.filter({ hasText: '继续对话' });
+  await expect(threads.first()).toBeVisible();
+  const message = dialog.getByLabel('用户消息');
+  return { main, dialog, action, create, message, threads };
+}
+
+for (const phase of ['send', 'response'] as const) {
+  test(
+    phase === 'send' ? '会话未受理时只读核对再按原请求重试' : '会话已受理但响应丢失，核对后复用会话发送一次',
+    async ({ consolePage: page }) => {
+      const { dialog, action, create, message } = await runDesk(page);
+      await create.click();
+      await expect(dialog).toContainText('main');
+      await message.fill('请核对合同付款时间');
+      await interrupt(page, /\/agent-threads$/, phase);
+      await action('提交运行').click();
+      await expect(dialog).toContainText('提交结果尚未确认');
+      await expect(message).toBeDisabled();
+      await action('查询提交结果').click();
+      await expect(dialog).toContainText(phase === 'send' ? '暂未查到会话回执' : '会话已创建，尚无消息提交记录');
+      await action('按原请求重试').click();
+      await expect(dialog).toContainText('本次输入：请核对合同付款时间');
+      await expect(dialog.getByText('请核对合同付款时间', { exact: true })).toHaveCount(1);
+    }
+  );
+}
+
+test('运行未受理时核对消息回执，再用原消息原会话重试', async ({ consolePage: page }) => {
+  const { dialog, action, create, message } = await runDesk(page);
+  await create.click();
+  await expect(dialog).toContainText('main');
+  await message.fill('确认本周进度');
+  await interrupt(page, /\/agent-threads\/\d+\/runs$/, 'send');
+  await action('提交运行').click();
+  await action('查询提交结果').click();
+  await expect(dialog).toContainText('暂未查到消息回执');
+  await action('按原请求重试').click();
+  await expect(dialog).toContainText('本次输入：确认本周进度');
+});
+
+test('发起运行时丢失消息响应，自动核对后对话里只出现一条消息', async ({ consolePage: page }) => {
+  const { dialog, action, create, message } = await runDesk(page);
+  await create.click();
+  await expect(dialog).toContainText('main');
+  await message.fill('检查合同资料');
+  await interrupt(page, /\/agent-threads\/\d+\/runs$/, 'response');
+  await action('提交运行').click();
+  await expect(dialog).toContainText('本次输入：检查合同资料');
+  await expect(dialog.getByText('检查合同资料', { exact: true })).toHaveCount(1);
+});
+
+test('会话列表刷新失败时仍可查看已成功提交的对话，返回后能重新加载', async ({ consolePage: page }) => {
+  const { dialog, action, create, message } = await runDesk(page);
+  await create.click();
+  await expect(dialog).toContainText('main');
+  await message.fill('本周还有哪些待办');
+  await interrupt(page, /\/agent-threads$/, 'send', 'GET');
+  await action('提交运行').click();
+  await expect(dialog).toContainText('本次输入：本周还有哪些待办');
+  await action('关闭').last().click();
+  await expect(dialog).toBeHidden();
+  const main = page.locator('main');
+  await expect(main).toContainText('部分 Agent 数据加载失败');
+  await main.getByRole('button', { name: '刷新 Agent 控制台' }).click();
+  await expect(main).not.toContainText('部分 Agent 数据加载失败');
+});
+
+async function previousRun(page: Page) {
+  const desk = await runDesk(page);
+  await desk.threads.nth(4).getByText('继续对话').click();
+  await desk.dialog.getByText('查看完整运行轨迹').first().click();
+  await expect(desk.dialog).toContainText('已接受结果');
+  return desk;
+}
+
+test('重放未受理，核对结果后保留记录再重试，对比列表只增加一次', async ({ consolePage: page }) => {
+  const { action, dialog } = await previousRun(page);
+  await interrupt(page, /\/agent-runs\/\d+\/replays$/, 'send');
+  await action('重放此 Run').click();
+  await expect(dialog).toContainText('重放结果待核对');
+  await action('核对重放结果').click();
+  await expect(dialog).toContainText('暂未查到受理记录');
+  await action('移除核对记录').click();
+  await action('保留记录').click();
+  await action('按原请求重试').click();
+  await expect(dialog).toContainText('REPLAY');
+  await expect(dialog.getByText('对比', { exact: true })).toHaveCount(1);
+  await expect(action('核对重放结果')).toHaveCount(0);
+});
+
+test('分叉已受理但响应中断，输入锁定，核对后自动打开对比', async ({ consolePage: page }) => {
+  const { action, dialog } = await previousRun(page);
+  await action('修改输入后分叉').click();
+  const input = dialog.getByLabel('分叉运行输入');
+  await input.fill('检查分叉任务');
+  await interrupt(page, /\/agent-runs\/\d+\/replays$/, 'response');
+  await action('创建分叉 Run').click();
+  await expect(dialog).toContainText('分叉结果待核对');
+  await expect(input).toBeDisabled();
+  await action('核对分叉结果').click();
+  await expect(dialog).toContainText('FORK');
+  await expect(dialog.getByText('对比', { exact: true })).toHaveCount(1);
+  await expect(dialog).toContainText('原运行状态');
+});
+
+test('分叉未受理后关闭弹窗，核对记录仍可查，重填原消息并重试', async ({ consolePage: page }) => {
+  const { action, dialog } = await previousRun(page);
+  await action('修改输入后分叉').click();
+  const input = dialog.getByLabel('分叉运行输入');
+  await input.fill('请校对日期');
+  await interrupt(page, /\/agent-runs\/\d+\/replays$/, 'send');
+  await action('创建分叉 Run').click();
+  await expect(dialog).toContainText('分叉结果待核对');
+  await action('取消').click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(page.getByRole('dialog', { name: '修改用户输入后分叉' })).toBeHidden();
+  await action('核对分叉结果').click();
+  await action('重新输入后重试').click();
+  await expect(input).toHaveValue('');
+  await input.fill('请校对日期');
+  await action('按原请求重试').click();
+  await expect(dialog).toContainText('FORK');
+});
+
+test('分叉空输入、重复字段和 null 错误保留在表单并聚焦，修正后清除', async ({ consolePage: page }) => {
+  const { action, dialog } = await previousRun(page);
+  await action('修改输入后分叉').click();
+  const input = dialog.getByLabel('分叉运行输入');
+  for (const [text, error] of [
+    ['  ', '请输入分叉后的用户输入'],
+    ['{"t":1,"t":2}', 'JSON 字段名重复'],
+    ['null', '分叉输入不能为 null']
+  ]) {
+    await input.fill(text);
+    await action('创建分叉 Run').click();
+    await expect(dialog).toContainText(error);
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await input.fill('修正后的内容');
+    await expect(dialog).not.toContainText(error);
+    await expect(input).not.toHaveAttribute('aria-invalid', 'true');
+  }
+  await action('创建分叉 Run').click();
+  await expect(dialog).toContainText('FORK');
+});

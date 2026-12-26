@@ -295,6 +295,27 @@ describe('AgentRunDetailDrawer', () => {
     expect(agentApi.replayAgentRun).toHaveBeenCalledOnce();
   });
 
+  it('keeps fork validation next to the input until it is edited', async () => {
+    agentApi.getAgentRun.mockResolvedValue(run('SUCCEEDED'));
+    agentApi.listAgentRunEvents.mockResolvedValue({ items: [] });
+    renderDrawer(vi.fn());
+    fireEvent.click(await screen.findByRole('button', { name: '修改输入后分叉' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '修改用户输入后分叉' }));
+    const input = dialog.getByRole('textbox', { name: '分叉运行输入' });
+    const submit = dialog.getByRole('button', { name: '创建分叉 Run' });
+    for (const [value, error] of [['  ', /请输入分叉/], ['null', /不能为 null/], ['{"a":1,"a":2}', /字段名重复/]] as const) {
+      fireEvent.change(input, { target: { value } });
+      fireEvent.click(submit);
+      expect(input).toHaveFocus();
+      expect(input).toHaveAccessibleDescription(error);
+      expect(input).toBeInvalid();
+      fireEvent.change(input, { target: { value: 'new input' } });
+      expect(input).toBeValid();
+      expect(dialog.queryByText(error)).not.toBeInTheDocument();
+    }
+    expect(agentApi.replayAgentRun).not.toHaveBeenCalled();
+  });
+
   it('locks fork input and every close path until submission settles', async () => {
     agentApi.getAgentRun.mockResolvedValue(run('SUCCEEDED'));
     agentApi.listAgentRunEvents.mockResolvedValue({ items: [] });

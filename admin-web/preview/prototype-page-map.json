@@ -555,7 +555,8 @@
       "tests": [
         "agents.spec.ts",
         "agentResources.spec.ts",
-        "agentRuns.spec.ts"
+        "agentRuns.spec.ts",
+        "agentRecovery.spec.ts"
       ]
     },
     {

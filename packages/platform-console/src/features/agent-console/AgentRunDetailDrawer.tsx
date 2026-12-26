@@ -9,7 +9,7 @@ import { SessionRecoveryWarning } from '../../shared/design/SessionRecoveryWarni
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useNarrowContainer } from '../../shared/hooks/useNarrowContainer';
 import { Alert, Button, Card, Descriptions, Input, Modal, Space, Tag, Timeline, Typography } from 'antd';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type { AiInvocationDebug } from '../../entities/ai/types';
 import type { AgentRunEvent, AgentRunReplay } from '../../entities/agent/types';
@@ -76,6 +76,8 @@ function AgentRunDetailDrawerContent({
   const [comparison, setComparison] = useState<AgentRunReplay>();
   const [forkOpen, setForkOpen] = useState(false);
   const [forkInput, setForkInput] = useState('');
+  const forkField = useRef<ComponentRef<typeof Input.TextArea>>(null);
+  const forkErrorId = useId();
   const replay = useAgentRunReplay({ runId, target, principalId, terminal, allowed: canReplay, onAccepted });
   const pendingFork = replay.pending?.mode === 'FORK';
   const forkEditor = useEditorInteraction({
@@ -157,11 +159,16 @@ function AgentRunDetailDrawerContent({
     message.success(recovered ? '已找到原运行回执' : result.mode === 'REPLAY' ? '已创建独立重放 Run' : '已创建输入分叉 Run');
   }
 
+  function reportForkError(error: string) {
+    forkEditor.setError(error);
+    forkField.current?.focus();
+  }
+
   function submitFork() {
     if (pendingFork && !replay.missing) { void replay.check(); return; }
     const input = forkInput.trim();
     if (!input) {
-      message.warning('请输入分叉后的用户输入');
+      reportForkError('请输入分叉后的用户输入');
       return;
     }
     let content: unknown = input;
@@ -169,12 +176,12 @@ function AgentRunDetailDrawerContent({
     catch (caught) {
       // Only unstructured text is eligible for the plain-text fallback.
       if (!(caught instanceof SyntaxError)) {
-        forkEditor.setError(caught instanceof DuplicateJsonKeyError ? 'JSON 字段名重复，请调整后重试。'
+        reportForkError(caught instanceof DuplicateJsonKeyError ? 'JSON 字段名重复，请调整后重试。'
           : caught instanceof JsonNumberPrecisionError ? caught.message : '无法读取这段 JSON，请检查嵌套层级。');
         return;
       }
     }
-    if (content === null) { forkEditor.setError('分叉输入不能为 null。若要发送这段文字，请输入 "null"。'); return; }
+    if (content === null) { reportForkError('分叉输入不能为 null。若要发送这段文字，请输入 "null"。'); return; }
     forkEditor.setError(undefined);
     void replay.submit(content);
   }
@@ -328,9 +335,11 @@ function AgentRunDetailDrawerContent({
             : replay.missing ? '暂未查到受理记录。请使用原输入重试，系统将沿用原请求标识。'
               : '分叉结果待核对。核对只读取回执，关闭将丢弃输入并保留核对记录。'} />
         {replay.issue && <SessionRecoveryWarning cause={replay.issue.cause} onRetry={replay.restore} />}
-        {(forkEditor.error || replay.error) && <Alert type="error" showIcon message={forkEditor.error ?? replay.error}
+        {(forkEditor.error || replay.error) && <Alert id={forkErrorId} type="error" showIcon message={forkEditor.error ?? replay.error}
           style={{ marginBottom: 12 }} />}
-        <Input.TextArea aria-label="分叉运行输入" disabled={forkEditor.pending || (pendingFork && !replay.missing)} value={forkInput}
+        <Input.TextArea ref={forkField} aria-label="分叉运行输入" aria-invalid={Boolean(forkEditor.error)}
+          aria-describedby={forkEditor.error ? forkErrorId : undefined} status={forkEditor.error ? 'error' : undefined}
+          disabled={forkEditor.pending || (pendingFork && !replay.missing)} value={forkInput}
           onChange={(event) => {
             setForkInput(event.target.value);
             replay.clearError();
