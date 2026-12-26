@@ -4,6 +4,7 @@ import { act, cleanup, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiError } from '../../../shared/api/httpClient';
 import { EmployeeDetailPanel } from './EmployeeDetailPanel';
 
 vi.mock('../../auth/AuthProvider', () => ({
@@ -250,6 +251,21 @@ describe('EmployeeDetailPanel', () => {
     });
     expect(screen.getByRole('heading', { name: '后续员工' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: '跨组织员工' })).not.toBeInTheDocument();
+  });
+
+  it('explains conflicting account identifiers in the editor without clearing inputs or exposing server details', async () => {
+    const user = userEvent.setup();
+    iamApiMock.getEmployeeDetail.mockResolvedValue(employeeDetail);
+    iamApiMock.updateEmployee.mockRejectedValueOnce(new ApiError('validation', 'private', 409, 'IAM_ACCOUNT_ALREADY_EXISTS'));
+    render(<EmployeeDetailPanel userId="1001" onBack={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: '编辑员工' }));
+    const editor = within(await screen.findByRole('dialog'));
+    await user.clear(editor.getByLabelText('邮箱'));
+    await user.type(editor.getByLabelText('邮箱'), 'team@example.invalid');
+    await user.click(editor.getByRole('button', { name: 'OK' }));
+    expect(await editor.findByText(/手机号或邮箱已被使用/)).toBeVisible();
+    expect(editor.getByLabelText('邮箱')).toHaveValue('team@example.invalid');
+    expect(screen.queryByText('private')).not.toBeInTheDocument();
   });
 
   it('edits employee profile from the employee detail page', async () => {

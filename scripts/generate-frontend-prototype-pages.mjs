@@ -11,7 +11,7 @@ const manifest = JSON.parse(readFileSync(resolve(root, source), 'utf8'));
 const suites = [
   [/^(?:\/|login(?:\/.*)?|forbidden)$/, 'navigation'],
   [/^(?:platform\/)?account\/security$/, 'security', 'apiKeyActions'],
-  [/^rbac$/, 'directory', 'roleUsers'],
+  [/^rbac$/, 'directory', 'roleUsers', 'organizationEditor'],
   [/^platform\/rbac$/, 'directory', 'tenantInitialization', 'tenantMembers'],
   [/^dashboard(?:\/.*)?$/, 'bi', 'biDependencies', 'biWidgets'],
   [/^share\/bi\/.*$/, 'bi'],

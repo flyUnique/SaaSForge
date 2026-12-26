@@ -148,7 +148,7 @@ function RbacContent({ area }: { area: IamPermissionArea }) {
   async function handleRoleSubmit() {
     const values = await form.validateFields();
     try {
-      await createRole(values);
+      await createRole({ ...values, roleCode: values.roleCode.trim(), roleName: values.roleName.trim() });
       message.success('操作成功');
       closeRoleModal();
       await loadAccess();
@@ -250,10 +250,10 @@ function RbacContent({ area }: { area: IamPermissionArea }) {
       >
       {modalEditor1.error && <Alert type="error" showIcon message={modalEditor1.error} />}
         <Form disabled={modalEditor1.pending} scrollToFirstError={{ focus: true }} onValuesChange={modalEditor1.markDirty} form={form} layout="vertical" preserve={false}>
-          <Form.Item label="角色编码" name="roleCode" rules={[{ required: true }]}>
+          <Form.Item label="角色编码" name="roleCode" rules={[{ required: true, whitespace: true, message: '请输入角色编码' }]}>
             <Input />
           </Form.Item>
-          <Form.Item label="角色名称" name="roleName" rules={[{ required: true }]}>
+          <Form.Item label="角色名称" name="roleName" rules={[{ required: true, whitespace: true, message: '请输入角色名称' }]}>
             <Input />
           </Form.Item>
           <Form.Item label="用户类型" name="userType" rules={[{ required: true }]}>

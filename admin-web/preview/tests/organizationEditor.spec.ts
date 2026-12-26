@@ -1,0 +1,151 @@
+import { expect, type Page } from '@playwright/test';
+import { choose, openMenu, selectMenu, test } from './console';
+
+async function organization(page: Page) {
+  await openMenu(page, '/rbac');
+  const main = page.locator('main');
+  const tree = main.locator('.ant-tree');
+  const trigger = main.getByRole('button', { name: '组织操作' });
+  const action = async (name: string) => {
+    await trigger.press('Enter');
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  const select = (name: string) => tree.getByText(name, { exact: true }).click();
+  const rows = main.locator('tr[data-row-key]:visible');
+  return { main, tree, trigger, action, select, rows };
+}
+
+test('部门迁移排除当前部门及其所有下级，取消后层级和员工都不变', async ({ homePage: page }) => {
+  const { main, select, action, rows, trigger } = await organization(page);
+  await select('产品部');
+  const create = page.getByRole('dialog', { name: '新建组织' });
+  for (const name of ['产品一组', '体验小组']) {
+    await action('新建下级组织');
+    await create.getByLabel('组织名称').fill(name);
+    await create.getByText('确定', { exact: true }).click();
+    await expect(create).toBeHidden();
+    await expect(main.getByRole('heading', { name: name + '及下级员工' })).toBeVisible();
+  }
+  await select('产品部');
+  await expect(rows).toHaveCount(7);
+  await action('删除部门');
+  const dialog = page.getByRole('dialog', { name: '删除部门' });
+  await dialog.getByText('确定', { exact: true }).click();
+  await expect(dialog).toContainText('请选择迁移目标组织');
+  const field = dialog.getByRole('combobox');
+  await field.press('ArrowDown');
+  const menu = await selectMenu(page, field);
+  await expect(menu.getByTitle('研发部', { exact: true })).toBeVisible();
+  for (const name of ['产品部', '产品一组', '体验小组'])
+    await expect(menu.getByTitle(name, { exact: true })).toHaveCount(0);
+  await field.press('Escape');
+  await choose(page, field, '研发部');
+  await dialog.getByText('取消', { exact: true }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(trigger).toBeFocused();
+  await expect(rows).toHaveCount(7);
+  await select('产品一组');
+  await expect(main).toContainText('产品一组及下级员工');
+});
+
+test('新建组织拒绝全空格，负责人可检索、替换、放弃修改和清空后回查', async ({ homePage: page }) => {
+  const { main, select, action, trigger } = await organization(page);
+  await select('研发部');
+  await action('新建下级组织');
+  const create = page.getByRole('dialog', { name: '新建组织' });
+  const name = create.getByLabel('组织名称');
+  await name.fill('   ');
+  await create.getByText('确定', { exact: true }).click();
+  await expect(create).toContainText('请输入组织名称');
+  await expect(name).toBeFocused();
+  await name.fill('前端研发');
+  await choose(page, create.getByRole('combobox', { name: '负责人' }), '王珊（employee2）', '王珊');
+  await create.getByText('确定', { exact: true }).click();
+  await expect(create).toBeHidden();
+  await expect(main).toContainText('前端研发及下级员工');
+  await expect(trigger).toBeFocused();
+
+  const edit = page.getByRole('dialog', { name: '编辑组织' });
+  await action('编辑组织');
+  await expect(edit).toContainText('王珊（employee2）');
+  await choose(page, edit.getByRole('combobox', { name: '负责人' }), '周宁（employee1）', '周宁');
+  await edit.getByLabel('组织名称').fill('变更名称');
+  await edit.getByText('取消', { exact: true }).click();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(edit).toContainText('周宁（employee1）');
+  await edit.getByText('取消', { exact: true }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(edit).toBeHidden();
+  await action('编辑组织');
+  await expect(edit.getByLabel('组织名称')).toHaveValue('前端研发');
+  await expect(edit).toContainText('王珊（employee2）');
+  const control = page.getByRole('combobox', { name: '负责人' });
+  const selector = edit.locator('.ant-select').filter({ has: control });
+  await selector.hover();
+  await selector.locator('.ant-select-clear').click();
+  await expect(edit).not.toContainText('王珊（employee2）');
+  await edit.getByLabel('组织名称').fill('产品研发');
+  await edit.getByText('确定', { exact: true }).click();
+  await expect(edit).toBeHidden();
+  await expect(main).toContainText('产品研发及下级员工');
+  await action('编辑组织');
+  await expect(edit).not.toContainText('王珊（employee2）');
+  const savedName = edit.getByLabel('组织名称');
+  await expect(savedName).toHaveValue('产品研发');
+  await savedName.press('Escape');
+  await expect(edit).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test('员工表单拦截空白，新建及修改都拒绝重复联系方式且允许修正重试', async ({ homePage: page }) => {
+  const { main, select, rows } = await organization(page);
+  await select('研发部');
+  const add = main.getByRole('button', { name: '新建员工' });
+  await add.click();
+  const form = page.getByRole('dialog', { name: '新建员工' });
+  const username = form.locator('#createEmployee_username');
+  const displayName = form.locator('#createEmployee_displayName');
+  const password = form.locator('#createEmployee_password');
+  const mail = form.getByLabel('邮箱');
+  const submit = form.getByRole('button', { name: '确定' });
+  for (const field of [username, displayName, password]) await field.fill('   ');
+  await submit.click();
+  for (const text of ['请输入账号', '请输入初始密码', '请输入姓名']) await expect(form).toContainText(text);
+  await expect(username).toBeFocused();
+  await username.fill('   qa_staff   ');
+  await displayName.fill('   样例组员   ');
+  await password.fill('Preview-1234');
+  await mail.fill('staff@example.invalid');
+  await choose(page, form.getByRole('combobox', { name: '岗位' }), '成员');
+  await submit.click();
+  await expect(form).toBeHidden();
+  const row = rows.filter({ has: page.getByText('qa_staff', { exact: true }) });
+  await expect(row).toContainText('样例组员');
+  await add.click();
+  await username.fill('qa_peer');
+  await displayName.fill('协作组员');
+  await password.fill('Preview-5678');
+  await mail.fill('staff@example.invalid');
+  await submit.click();
+  await expect(form).toContainText('账号、手机号或邮箱已被使用');
+  await expect(username).toHaveValue('qa_peer');
+  await mail.fill('peer@example.invalid');
+  await submit.click();
+  await expect(form).toBeHidden();
+  await rows.filter({ hasText: 'qa_peer' }).getByText('查看详情').click();
+  await main.getByText('编辑员工', { exact: true }).click();
+  const edit = page.getByRole('dialog', { name: '编辑员工' });
+  await edit.getByLabel('姓名').fill('   ');
+  await edit.getByText('确定', { exact: true }).click();
+  await expect(edit).toContainText('请输入姓名');
+  await expect(edit.getByLabel('姓名')).toBeFocused();
+  await edit.getByLabel('姓名').fill('协作组员');
+  await edit.getByLabel('邮箱').fill('staff@example.invalid');
+  await edit.getByText('确定', { exact: true }).click();
+  await expect(edit).toContainText('手机号或邮箱已被使用');
+  await expect(edit.getByLabel('姓名')).toHaveValue('协作组员');
+  await edit.getByLabel('邮箱').fill('peer-2@example.invalid');
+  await edit.getByText('确定', { exact: true }).click();
+  await expect(edit).toBeHidden();
+  await expect(main).toContainText('peer-2@example.invalid');
+});

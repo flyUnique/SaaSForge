@@ -35,8 +35,8 @@ export function createDirectory(
     orgName,
     orgCode: i ? 'org-' + i : 'ROOT',
     orgType: i ? 'DEPARTMENT' : 'PLATFORM',
-    path: i ? '/11/' + (11 + i) + '/' : '/11/',
-    level: i ? 2 : 1,
+    path: i ? '/11/' + (11 + i) : '/11',
+    level: i ? 1 : 0,
     parentId: i ? '11' : undefined,
     sortNo: i,
     leaderUserId: !i && sample ? demoAdminUserId : undefined
@@ -213,6 +213,10 @@ export function createDirectory(
   }));
 
   const orgById = (id: unknown) => record(orgs, (org) => org.orgId === id);
+  function inSubtree(root: (typeof orgs)[number], candidate: (typeof orgs)[number]) {
+    return candidate.path === root.path || candidate.path.startsWith(root.path + '/');
+  }
+
   function employee(user: (typeof users)[number]) {
     const organizationMemberships = members
       .filter((member) => member.userId === user.userId)
@@ -319,9 +323,9 @@ export function createDirectory(
         orgName: String(body.orgName),
         orgType: String(body.orgType ?? 'DEPARTMENT'),
         parentId: parent?.orgId,
-        path: (parent?.path ?? '/') + orgId + '/',
+        path: (parent?.path ?? '') + '/' + orgId,
         sortNo: orgs.length,
-        level: (parent?.level ?? 0) + 1,
+        level: parent ? parent.level + 1 : 0,
         leaderUserId: body.leaderUserId as string | undefined
       };
       orgs.push(org);
@@ -332,10 +336,10 @@ export function createDirectory(
     if (method === 'DELETE') {
       if (!org.parentId) throw new MockFailure('不能删除根组织', 400, 'IAM_ORG_ROOT_DELETE_FORBIDDEN');
       const target = orgById(params.get('targetOrgId'));
-      if (target.status !== 'ACTIVE' || target.path.startsWith(org.path))
+      if (target.status !== 'ACTIVE' || inSubtree(org, target))
         throw new MockFailure('请选择组织及其下级以外的迁移目标', 400, 'IAM_ORG_TARGET_INVALID');
       for (const child of orgs) {
-        if (child.orgId === id || !child.path.startsWith(org.path)) continue;
+        if (child.orgId === id || !inSubtree(org, child)) continue;
         if (child.parentId === id) child.parentId = target.orgId;
         child.path = target.path + child.path.slice(org.path.length);
         child.level += target.level - org.level;
@@ -368,9 +372,8 @@ export function createDirectory(
           .filter(
             (user) =>
               !selected ||
-              members.some(
-                (member) => member.userId === user.userId && orgById(member.orgId).path.startsWith(selected.path)
-              )
+              selected.orgCode === 'ROOT' ||
+              members.some((member) => member.userId === user.userId && inSubtree(selected, orgById(member.orgId)))
           )
           .map(employee),
         params
@@ -397,12 +400,7 @@ export function createDirectory(
     if (method === 'GET')
       return { employee: employee(user), roles: roles.filter((role) => assignments.get(id)?.has(String(role.roleId))) };
     if (method === 'PUT') {
-      Object.assign(user, {
-        displayName: body.displayName,
-        mobile: body.mobile,
-        email: body.email,
-        updatedAt: now()
-      });
+      catalog.updateProfile(user, body);
       return { ...user, tenantId };
     }
     if (method === 'DELETE') {
@@ -512,7 +510,7 @@ export function createDirectory(
           (org) =>
             org.status === 'ACTIVE' &&
             selectedOrgs.some(
-              (selected) => selected.orgId === org.orgId || (includeChildOrgs && org.path.startsWith(selected.path))
+              (selected) => selected.orgId === org.orgId || (includeChildOrgs && inSubtree(selected, org))
             )
         )
         .map((org) => org.orgId)

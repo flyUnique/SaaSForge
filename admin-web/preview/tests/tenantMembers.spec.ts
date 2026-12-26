@@ -134,3 +134,36 @@ test('解除本人绑定再以普通成员加入后，不继承原租户的管�
   await expect(page.locator('main')).not.toContainText('新建租户');
   await expect(page.locator('main')).toContainText(/无权访问|账号安全/);
 });
+
+test('新绑定成员先出现在总部，指定首个部门后可按该部门回查，不影响其他租户', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/tenants');
+  const { person, done } = await findMember(page, '演示租户', 'employee3');
+  await person.getByRole('button', { name: '绑定', exact: true }).click();
+  await page.getByRole('button', { name: '确认绑定' }).click();
+  await expect(person).toContainText('已绑定');
+  await done();
+  await openMenu(page, '/platform/rbac');
+  const main = page.locator('main');
+  const row = main.locator('tr[data-row-key]:visible').filter({ hasText: 'employee3' });
+  await expect(row).toContainText('李言');
+  await row.getByText('查看详情').click();
+  await expect(main).toContainText('当前员工暂无角色');
+  await main.getByRole('tab', { name: '部门', exact: true }).click();
+  await expect(main).toContainText('当前员工暂无部门');
+  await main.getByText('新增部门', { exact: true }).click();
+  const form = page.getByRole('dialog', { name: '新增部门' });
+  await expect(form.getByRole('checkbox', { name: '设为主部门' })).toBeChecked();
+  await choose(page, form.locator('#employee-add-department'), '产品部');
+  await choose(page, form.locator('#employee-add-position'), '成员');
+  await form.getByText('确定', { exact: true }).click();
+  await expect(form).toBeHidden();
+  await expect(main.getByRole('button', { name: '设为主部门 产品部' })).toBeDisabled();
+  await main.getByRole('button', { name: '返回组织架构' }).click();
+  await main.locator('.ant-tree').getByText('产品部', { exact: true }).click();
+  await expect(row).toContainText('产品部');
+  await switchTo(page, '研发租户');
+  await openMenu(page, '/platform/rbac');
+  await main.locator('.ant-tree').getByText('运营部', { exact: true }).click();
+  await expect(row).toContainText('运营部');
+  await expect(row).not.toContainText('产品部');
+});

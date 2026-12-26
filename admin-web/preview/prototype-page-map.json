@@ -866,7 +866,8 @@
       "rendering": "production-component",
       "tests": [
         "directory.spec.ts",
-        "roleUsers.spec.ts"
+        "roleUsers.spec.ts",
+        "organizationEditor.spec.ts"
       ]
     },
     {

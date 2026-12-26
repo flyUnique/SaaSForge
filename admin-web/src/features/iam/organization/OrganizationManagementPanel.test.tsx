@@ -350,6 +350,22 @@ describe('OrganizationManagementPanel', () => {
     expect(within(deleteDialog).getByText(/将运营部及其下级部门迁移到指定组织/)).toBeInTheDocument();
   });
 
+  it('reveals a selected child when its parent becomes a branch after creation', async () => {
+    const user = userEvent.setup();
+    const child = { ...riskOrg, parentId: '2002', path: '/2001/2002/2004', level: 2 };
+    iamApiMock.createOrgUnit.mockResolvedValueOnce(child);
+    iamApiMock.listOrgUnits.mockResolvedValueOnce(orgUnits).mockResolvedValue([...orgUnits, child]);
+    render(<OrganizationManagementPanel onViewEmployee={vi.fn()} />);
+    const tree = within(await screen.findByRole('tree'));
+    await user.click(tree.getByText('运营部'));
+    await chooseOrganizationAction(user, '新建下级组织');
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('组织名称'), '风险部');
+    await user.click(dialog.getByRole('button', { name: 'OK' }));
+    expect(await screen.findByRole('heading', { name: '风险部及下级员工' })).toBeVisible();
+    expect(await tree.findByRole('treeitem', { name: /风险部/ })).toHaveClass('ant-tree-treenode-selected');
+  });
+
   it('creates an organization under the selected parent and refreshes the tree', async () => {
     const user = userEvent.setup();
     iamApiMock.listOrgUnits.mockReset();
@@ -396,6 +412,32 @@ describe('OrganizationManagementPanel', () => {
     });
   });
 
+  it('rejects whitespace-only credentials and names before creating an employee', async () => {
+    const user = userEvent.setup();
+    render(<OrganizationManagementPanel onViewEmployee={vi.fn()} />);
+    await user.click(within(await screen.findByRole('tree')).getByText('运营部'));
+    await user.click(screen.getByRole('button', { name: '新建员工' }));
+    const editor = within(await screen.findByRole('dialog'));
+    for (const label of ['账号', '初始密码', '姓名']) await user.type(editor.getByLabelText(label), '   ');
+    await user.click(editor.getByRole('button', { name: 'OK' }));
+    expect(await editor.findByText('请输入账号')).toBeVisible();
+    expect(editor.getByText('请输入初始密码')).toBeVisible();
+    expect(editor.getByText('请输入姓名')).toBeVisible();
+    expect(iamApiMock.createEmployee).not.toHaveBeenCalled();
+  });
+
+  it('keeps the department name editable when the submitted value is blank', async () => {
+    const user = userEvent.setup();
+    render(<OrganizationManagementPanel onViewEmployee={vi.fn()} />);
+    await user.click(within(await screen.findByRole('tree')).getByText('运营部'));
+    await chooseOrganizationAction(user, '新建下级组织');
+    const editor = within(await screen.findByRole('dialog'));
+    await user.type(editor.getByLabelText('组织名称'), '   ');
+    await user.click(editor.getByRole('button', { name: 'OK' }));
+    expect(await editor.findByText('请输入组织名称')).toBeVisible();
+    expect(iamApiMock.createOrgUnit).not.toHaveBeenCalled();
+  });
+
   it('creates an employee in the selected organization and refreshes the scoped list', async () => {
     const user = userEvent.setup();
     render(<OrganizationManagementPanel onViewEmployee={vi.fn()} />);
@@ -403,9 +445,9 @@ describe('OrganizationManagementPanel', () => {
     await user.click(within(await screen.findByRole('tree')).getByText('运营部'));
     await user.click(screen.getByRole('button', { name: '新建员工' }));
     const dialog = await screen.findByRole('dialog');
-    await user.type(within(dialog).getByLabelText('账号'), 'alice');
+    await user.type(within(dialog).getByLabelText('账号'), ' alice ');
     await user.type(within(dialog).getByLabelText('初始密码'), 'Secret123!');
-    await user.type(within(dialog).getByLabelText('姓名'), 'Alice');
+    await user.type(within(dialog).getByLabelText('姓名'), ' Alice ');
     await user.click(within(dialog).getByRole('button', { name: 'OK' }));
 
     await waitFor(() => {

@@ -1,4 +1,4 @@
-import { renderIamStatus } from '../IamPresentation';
+import { isAccountConflict, renderIamStatus } from '../IamPresentation';
 import { useListPosition } from '../useListPosition';
 import { MoreOutlined } from '@ant-design/icons';
 import { ResponsiveTable, useEditorInteraction, usePageFeedback, usePageRequest, useRequestEpoch, useSubmissionLock } from '@saasforge/platform-console';
@@ -85,6 +85,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
   const { message, feedbackError } = usePageFeedback();
   const [orgUnits, setOrgUnits] = useState<IamOrgUnit[]>([]);
   const [orgError, setOrgError] = useState(false);
+  const [expanded, setExpanded] = useState<string[]>();
   const [scopeOrgId, setScopeOrgId] = useState<string>();
   const [orgLoading, setOrgLoading] = useState(false);
   const [dialogKind, setDialogKind] = useState<DialogKind>(null);
@@ -121,6 +122,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
       const response = await listOrgUnits();
       if (!isCurrent()) return;
       setOrgUnits(response);
+      setExpanded(keys => keys ?? [...new Set(response.flatMap(org => org.parentId ? [org.parentId] : []))]);
     } catch {
       if (!isCurrent()) return;
       setOrgError(true);
@@ -277,12 +279,14 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
       const leaderUserId = values.leaderUserId?.trim();
       const createdOrg = await createOrgUnit({
         parentId: values.parentId,
-        orgName: values.orgName,
+        orgName: values.orgName.trim(),
         orgType: values.orgType,
         ...(leaderUserId ? { leaderUserId } : {})
       });
       message.success('组织已创建');
       closeDialog();
+      const parents = createdOrg.path.split('/').slice(1, -1);
+      setExpanded(keys => [...new Set([...(keys ?? []), ...parents])]);
       setScopeOrgId(createdOrg.orgId);
       setPage(1);
       await loadOrgUnits();
@@ -304,7 +308,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
     try {
       const leaderUserId = values.leaderUserId?.trim();
       await updateOrgUnit(selectedOrg.orgId, {
-        orgName: values.orgName,
+        orgName: values.orgName.trim(),
         orgType: values.orgType ?? selectedOrg.orgType,
         ...(leaderUserId ? { leaderUserId } : {})
       });
@@ -329,9 +333,9 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
     try {
       await createEmployee({
         orgId: selectedOrg.orgId,
-        username: values.username,
+        username: values.username.trim(),
         password: values.password,
-        displayName: values.displayName,
+        displayName: values.displayName.trim(),
         ...(values.positionId ? { positionId: values.positionId } : {}),
         ...(values.mobile?.trim() ? { mobile: values.mobile.trim() } : {}),
         ...(values.email?.trim() ? { email: values.email.trim() } : {})
@@ -340,8 +344,10 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
       closeDialog();
       await loadEmployees();
     } catch (failure) {
-      message.error('员工创建失败');
-
+      if (isAccountConflict(failure)) {
+        modalEditor1.setError('账号、手机号或邮箱已被使用，请修改后重试。');
+        return;
+      }
       throw failure;
     }
 
@@ -432,7 +438,8 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
             disabled={orgUnits.length === 0}
             treeData={treeData}
             fieldNames={{ label: 'title', value: 'key' }}
-            treeDefaultExpandAll
+            treeExpandedKeys={expanded}
+            onTreeExpand={keys => setExpanded(keys.map(String))}
             showSearch
             treeNodeFilterProp="title"
             onChange={selectScope}
@@ -449,7 +456,8 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
             <div className="organization-management__tree">
               {orgUnits.length > 0 ? <Tree
                 blockNode
-                defaultExpandAll
+                expandedKeys={expanded}
+                onExpand={keys => setExpanded(keys.map(String))}
                 selectedKeys={scopeOrgId ? [scopeOrgId] : []}
                 treeData={treeData}
                 onSelect={(keys) => { if (keys[0]) selectScope(String(keys[0])); }}
@@ -534,13 +542,13 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
       {modalEditor1.error && <Alert type="error" showIcon message={modalEditor1.error} />}
         <Form disabled={modalEditor1.pending} scrollToFirstError={{ focus: true }} onValuesChange={modalEditor1.markDirty} name="createEmployee" form={createEmployeeForm} layout="vertical" preserve={false}>
           <Typography.Paragraph type="secondary">所属组织：{selectedOrg?.orgName ?? '-'}</Typography.Paragraph>
-          <Form.Item label="账号" name="username" rules={[{ required: true, message: '请输入账号' }]}>
+          <Form.Item label="账号" name="username" rules={[{ required: true, whitespace: true, message: '请输入账号' }]}>
             <Input />
           </Form.Item>
-          <Form.Item label="初始密码" name="password" rules={[{ required: true, message: '请输入初始密码' }]}>
+          <Form.Item label="初始密码" name="password" rules={[{ required: true, whitespace: true, message: '请输入初始密码' }]}>
             <Input.Password />
           </Form.Item>
-          <Form.Item label="姓名" name="displayName" rules={[{ required: true, message: '请输入姓名' }]}>
+          <Form.Item label="姓名" name="displayName" rules={[{ required: true, whitespace: true, message: '请输入姓名' }]}>
             <Input />
           </Form.Item>
           <Form.Item label="手机号" name="mobile">
@@ -579,7 +587,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
                 .map((orgUnit) => ({ label: orgUnit.orgName, value: orgUnit.orgId }))}
             />
           </Form.Item>}
-          <Form.Item label="组织名称" name="orgName" rules={[{ required: true, message: '请输入组织名称' }]}>
+          <Form.Item label="组织名称" name="orgName" rules={[{ required: true, whitespace: true, message: '请输入组织名称' }]}>
             <Input />
           </Form.Item>
           <Form.Item label="组织类型" name="orgType" rules={[{ required: true, message: '请选择组织类型' }]}>

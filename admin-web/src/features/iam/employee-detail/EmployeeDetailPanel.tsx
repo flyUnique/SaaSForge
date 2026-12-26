@@ -1,4 +1,4 @@
-import { renderIamStatus, userTypeName } from '../IamPresentation';
+import { isAccountConflict, renderIamStatus, userTypeName } from '../IamPresentation';
 import { ActionPopconfirm, ConsoleTabs, ResponsiveTable } from '@saasforge/platform-console';
 import { useEditorInteraction } from '@saasforge/platform-console';
 import { useSubmissionLock } from '@saasforge/platform-console';
@@ -318,18 +318,25 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
   }
 
   async function submitEditEmployee() {
+    const values = editEmployeeValues;
+    if (!values.displayName?.trim()) {
+      editInteraction.setError('请输入姓名');
+      document.getElementById('employee-display-name')?.focus();
+      return;
+    }
     return editInteraction.submit(async (isCurrent) => {
-      const values = editEmployeeValues;
-      if (!values.displayName?.trim()) {
-        editInteraction.setError('请输入姓名');
-        document.getElementById('employee-display-name')?.focus();
+      try {
+        await updateEmployee(userId, {
+          displayName: values.displayName.trim(),
+          ...(values.mobile?.trim() ? { mobile: values.mobile.trim() } : {}),
+          ...(values.email?.trim() ? { email: values.email.trim() } : {})
+        });
+      } catch (error) {
+        if (!isCurrent()) return;
+        if (!isAccountConflict(error)) throw error;
+        editInteraction.setError('手机号或邮箱已被使用，请修改后重试。');
         return;
       }
-      await updateEmployee(userId, {
-        displayName: values.displayName.trim(),
-        ...(values.mobile?.trim() ? { mobile: values.mobile.trim() } : {}),
-        ...(values.email?.trim() ? { email: values.email.trim() } : {})
-      });
       if (!isCurrent()) return;
       message.success('员工资料已更新');
       closeDialog();

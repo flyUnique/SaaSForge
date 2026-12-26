@@ -7,8 +7,8 @@ type Account = {
   displayName: string;
   userType: 'INTERNAL';
   status: 'ACTIVE' | 'DISABLED';
-  mobile?: unknown;
-  email?: unknown;
+  mobile?: string;
+  email?: string;
   createdAt: string;
   updatedAt: string;
 };
@@ -25,15 +25,33 @@ export function createTenantAccounts(tenants: TenantContext[]) {
   const accounts: Account[] = [];
   const members = new Map<string, Map<string, string | null>>();
 
+  function profileFields(username: string, displayName: string, profile?: Fields, exclude?: string) {
+    const mobile = String(profile?.mobile ?? '').trim() || undefined;
+    const email = String(profile?.email ?? '').trim() || undefined;
+    const identifiers = [username, mobile, email].filter(Boolean);
+    if (
+      accounts.some(
+        (user) =>
+          user.userId !== exclude &&
+          [user.username, user.mobile, user.email].some((id) => id && identifiers.includes(id))
+      )
+    ) {
+      throw new MockFailure('员工账号或联系方式已存在', 409, 'IAM_ACCOUNT_ALREADY_EXISTS');
+    }
+    return { username, displayName: displayName.trim(), mobile, email };
+  }
+
+  function updateProfile(user: Account, profile: Fields) {
+    const fields = profileFields(user.username, String(profile.displayName), profile, user.userId);
+    Object.assign(user, fields, { updatedAt: new Date().toISOString() });
+  }
+
   function register(username: string, displayName: string, profile?: Fields) {
-    if (accounts.some((user) => user.username === username)) throw new MockFailure('员工账号已存在');
+    const fields = profileFields(username.trim(), displayName, profile);
     const now = new Date().toISOString();
     const user: Account = {
       userId: String(++sequence),
-      username,
-      displayName,
-      mobile: profile?.mobile,
-      email: profile?.email,
+      ...fields,
       status: 'ACTIVE',
       userType: 'INTERNAL',
       createdAt: now,
@@ -56,7 +74,7 @@ export function createTenantAccounts(tenants: TenantContext[]) {
           : accounts.filter((user) => user.username !== 'employee3');
     members.set(tenant.tenantId, new Map(initial.map((user) => [user.userId, user.createdAt])));
   }
-  return { accounts, members, register };
+  return { accounts, members, register, updateProfile };
 }
 
 export type TenantAccounts = ReturnType<typeof createTenantAccounts>;

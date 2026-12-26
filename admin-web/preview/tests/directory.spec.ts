@@ -203,9 +203,15 @@ test('新建角色首次打开不触发未挂载表单警告，放弃填写后�
   await expect(modal).toBeHidden();
   await create.click();
   await expect(code).toHaveValue('');
-  await code.fill('MEMBER');
-  await modal.locator('#roleName').fill('验收主管');
+  await code.fill('   ');
+  await modal.locator('#roleName').fill('   ');
   await choose(page, modal.locator('#userType'), '内部用户');
+  await modal.getByText('确定', { exact: true }).click();
+  await expect(modal).toContainText('请输入角色编码');
+  await expect(modal).toContainText('请输入角色名称');
+  await expect(code).toBeFocused();
+  await code.fill(' MEMBER ');
+  await modal.locator('#roleName').fill('验收主管');
   await modal.getByText('确定', { exact: true }).click();
   await expect(modal).toContainText('保存失败，输入已保留');
   await expect(modal.locator('#roleName')).toHaveValue('验收主管');

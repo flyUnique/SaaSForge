@@ -1,5 +1,10 @@
 import { StatusTag } from '../../shared/ui/StatusTag/StatusTag';
+import { ApiError } from '../../shared/api/httpClient';
 import type { IamRole, IamUserStatus } from '../../shared/api/iamApi';
+
+export function isAccountConflict(error: unknown) {
+  return error instanceof ApiError && error.code === 'IAM_ACCOUNT_ALREADY_EXISTS';
+}
 
 const statusNames: Record<IamUserStatus, string> = {
   ACTIVE: '已启用',
