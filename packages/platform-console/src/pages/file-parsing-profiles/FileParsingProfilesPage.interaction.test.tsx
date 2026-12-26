@@ -411,3 +411,15 @@ it('restores list filters after the full workspace and resets both controls and 
   expect(await screen.findByText('另一配置')).toBeInTheDocument(); expect(screen.getByLabelText('关键字')).toHaveValue('');
   expect(screen.getByLabelText('当前路由')).not.toHaveTextContent('keyword=');
 });
+
+it('moves keyboard focus into the current step of the creation dialog', async () => {
+  renderWithDesign(subject());
+  await userEvent.click(await screen.findByRole('button', { name: /新建配置/ }));
+  const modal = await screen.findByRole('dialog', { name: '新建文件解析配置' });
+  await advanceCreate(modal);
+  await waitFor(() => expect(modal.querySelector('[role="tab"][aria-selected="true"]')).toHaveFocus());
+  expect(document.activeElement).toHaveTextContent('输入策略');
+  await userEvent.click(within(modal).getByRole('button', { name: '返回基础信息' }));
+  await waitFor(() => expect(within(modal).getByLabelText('profileCode')).toHaveFocus());
+  expect(within(modal).getByLabelText('显示名称')).toHaveValue('新配置');
+});

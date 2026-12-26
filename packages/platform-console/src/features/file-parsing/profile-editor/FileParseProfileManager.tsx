@@ -139,6 +139,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   const [createOpen, setCreateOpen] = useState(false);
   const [createConfigured, setCreateConfigured] = useState(false);
   const createdProfile = useRef<FileParseProfileDetail>();
+  const createSections = useRef<HTMLDivElement>(null);
   const [createDirty, setCreateDirty] = useState(false);
   const [editor, setEditor] = useState<FileParseProfileDefinitionFormValue>(createDefaultDefinitionFormValue);
   const [editorKey, setEditorKey] = useState('default');
@@ -411,6 +412,16 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
     setDetail(null);
     setDetailDirty(false);
     setValidation(undefined);
+  }
+
+  function switchCreateStep(configure: boolean) {
+    setCreateConfigured(configure);
+    // The previous step's button leaves the DOM. Keep keyboard navigation and Esc inside the modal.
+    requestAnimationFrame(() => {
+      if (!createSections.current) return;
+      if (configure) createSections.current.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+      else createForm.getFieldInstance('profileCode')?.focus();
+    });
   }
 
   function openCreate() {
@@ -860,13 +871,13 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
         title="新建文件解析配置" open={createOpen} width={createConfigured ? 736 : 520}
         style={createConfigured ? { top: 24 } : undefined}
         footer={createConfigured ? <FileParseProfileNavigation page={createPage} onChange={setCreatePage} busy={modalEditor1.pending}
-          left={<Button disabled={modalEditor1.pending} onClick={() => setCreateConfigured(false)}>返回基础信息</Button>}
+          left={<Button disabled={modalEditor1.pending} onClick={() => switchCreateStep(false)}>返回基础信息</Button>}
           actions={createPage === 'quality' ? <Button type="primary" disabled={modalEditor1.pending || !catalog} loading={actionKey === 'create'} onClick={submitCreate}>创建草稿</Button> : undefined} />
           : <Space wrap><Button disabled={modalEditor1.pending} onClick={() => void modalEditor1.close()}>取消</Button>
             <Button type="primary" disabled={modalEditor1.pending || !catalog || !businessHandlerOptions.length}
               onClick={() => void modalEditor1.submit(async isCurrent => {
                 await createForm.validateFields();
-                if (isCurrent()) setCreateConfigured(true);
+                if (isCurrent()) switchCreateStep(true);
               }, createForm)}>继续配置</Button></Space>}
         onCancel={() => void modalEditor1.close()} destroyOnHidden
         afterOpenChange={open => {
@@ -916,7 +927,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
             </Form.Item>
         </Form>
         </div>
-        {catalog && createOpen && <div hidden={!createConfigured}>
+        {catalog && createOpen && <div ref={createSections} hidden={!createConfigured}>
           <FileParseProfileDefinitionEditor
             page={createPage} onPageChange={setCreatePage} showNavigation={false}
             key={createEditorKey} disabled={modalEditor1.pending} ref={createEditorRef} value={createEditor}

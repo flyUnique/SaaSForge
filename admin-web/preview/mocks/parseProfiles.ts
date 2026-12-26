@@ -8,7 +8,9 @@ import {
   NON_SKIPPABLE_STAGES,
   REQUIRED_STAGES
 } from '../../../packages/platform-console/src/features/file-parsing/profile-editor/fileParseProfileEditorOptions';
-import { advance, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
+import { consoleApp } from './tenants';
+import { advance, checksum, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 import { historyResult, publicationActions } from './history';
 
 const now = () => new Date().toISOString();
@@ -51,10 +53,38 @@ export type Profile = {
 function definition(data: Fields) {
   const policy = data.inputPolicy as Fields;
   return {
-    ...data,
     stageConfig: data.stageConfig as Fields[],
-    inputPolicy: { ...policy, maxBytes: String(policy.maxBytes), maxPixelsPerPage: String(policy.maxPixelsPerPage) }
+    outputSchema: data.outputSchema,
+    qualityPolicy: data.qualityPolicy,
+    reviewPolicy: data.reviewPolicy,
+    retentionPolicy: data.retentionPolicy,
+    inputPolicy: {
+      ...policy,
+      allowedContentTypes: policy.allowedContentTypes as string[],
+      maxBytes: String(policy.maxBytes),
+      maxPixelsPerPage: String(policy.maxPixelsPerPage)
+    }
   };
+}
+function profileHash(profile: Profile, versionNo: number, value: ReturnType<typeof definition>) {
+  const { profileCode, displayName, businessHandlerCode } = profile;
+  const { stageConfig, inputPolicy, ...policies } = value;
+  const snapshot = canonicalJsonValue({
+    appId: Number(consoleApp.appId),
+    profileCode,
+    displayName,
+    businessHandlerCode,
+    versionNo,
+    inputPolicy: {
+      ...inputPolicy,
+      allowedContentTypes: [...inputPolicy.allowedContentTypes].sort(),
+      maxBytes: Number(inputPolicy.maxBytes),
+      maxPixelsPerPage: Number(inputPolicy.maxPixelsPerPage)
+    },
+    stages: stageConfig,
+    ...policies
+  });
+  return checksum(new TextEncoder().encode(snapshot).buffer);
 }
 function validate(draft: Version) {
   const errors: string[] = [];
@@ -84,15 +114,15 @@ export function createParseProfiles() {
       profileCode: item.profileCode,
       businessHandlerCode: item.businessHandlerCode,
       versionNo,
-      rowVersionNo: '1',
+      rowVersionNo: '0',
       status: 'DRAFT',
       contentHash: '',
       updatedAt: now()
     };
     pendingHashes.set(
       draft,
-      contentDigest(definition(data)).then((hash) => {
-        draft.contentHash = hash.slice(7);
+      profileHash(item, versionNo, draft).then((hash) => {
+        draft.contentHash = hash;
         pendingHashes.delete(draft);
       })
     );
@@ -103,7 +133,8 @@ export function createParseProfiles() {
     if (draft !== item.draftVersion) throw new MockFailure('请先建立草稿');
     const result = validate(draft);
     if (!result.valid) throw new MockFailure(result.errors[0]);
-    if (item.currentVersion) item.currentVersion.status = 'RETIRED';
+    draft.rowVersionNo = String(Number(draft.rowVersionNo) + 1);
+    draft.updatedAt = now();
     draft.status = 'PUBLISHED';
     item.currentVersion = draft;
     item.currentVersionId = draft.profileVersionId;
@@ -119,7 +150,7 @@ export function createParseProfiles() {
       profileCode: String(data.profileCode),
       displayName: String(data.displayName),
       businessHandlerCode: String(data.businessHandlerCode),
-      rowVersionNo: '1',
+      rowVersionNo: '0',
       status: 'DRAFT',
       versions: [],
       summaryColumns: [
@@ -200,10 +231,12 @@ export function createParseProfiles() {
     }
     const rowVersionNo = advance(draft.rowVersionNo, body.expectedVersionNo);
     if (operation === 'publish') return publish(item, draft);
-    if (method === 'PUT')
-      return contentDigest(body).then((contentHash) =>
-        Object.assign(draft, definition(body), { rowVersionNo, contentHash: contentHash.slice(7), updatedAt: now() })
+    if (method === 'PUT') {
+      const saved = definition(body);
+      return profileHash(item, draft.versionNo, saved).then((contentHash) =>
+        Object.assign(draft, saved, { rowVersionNo, contentHash, updatedAt: now() })
       );
+    }
   }
   return { profiles, get, detail, handle };
 }
