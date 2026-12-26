@@ -1,3 +1,4 @@
+import { workbook } from '../mocks/workbook';
 import { configureSheet } from './exchangeTemplate';
 import { expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
@@ -120,7 +121,7 @@ test('交换任务用途和状态联筛、失败重试、刷新抽屉后下载�
   const download = page.waitForEvent('download');
   await drawer.getByText('下载导出结果').click();
   const file = await download;
-  expect(file.suggestedFilename()).toBe('export-9103.xlsx');
+  expect(file.suggestedFilename()).toBe('data-exchange-export.xlsx');
   const archive = unzipSync(await readFile((await file.path())!));
   const sheet = strFromU8(archive['xl/worksheets/sheet1.xml']);
   expect(sheet).toContain('华南');
@@ -143,6 +144,10 @@ test('新增导出任务必须选择模板，CSV 结果可下载，新增导入�
   await choose(page, dialog.getByRole('combobox', { name: '已发布模板' }), 'sales_export');
   await choose(page, dialog.getByRole('combobox', { name: '输出格式' }), 'CSV');
   await dialog.getByText('新增参数', { exact: true }).click();
+  await dialog.getByLabel('导出参数键 1').fill('removed');
+  await dialog.getByRole('button', { name: '删除导出参数 1' }).click();
+  await expect(dialog.getByLabel('导出参数键 1')).toBeHidden();
+  await dialog.getByText('新增参数', { exact: true }).click();
   await dialog.getByLabel('导出参数键 1').fill('region');
   await dialog.getByLabel('导出参数值 1').fill('华南');
   await dialog.getByText('创建交换任务').click();
@@ -151,9 +156,9 @@ test('新增导出任务必须选择模板，CSV 结果可下载，新增导入�
   const download = page.waitForEvent('download');
   await exporting.getByText('下载导出结果').click();
   const file = await download;
-  expect(file.suggestedFilename()).toBe('export-9104.csv');
+  expect(file.suggestedFilename()).toBe('data-exchange-export.csv');
   const csv = await readFile((await file.path())!, 'utf-8');
-  expect(csv).toContain('region,day,amount,quantity');
+  expect(csv).toMatch(/^region,day,amount,quantity\r?\n/);
   expect(csv).toContain('华南,2026-12-02,14680,187');
   expect(csv).not.toContain('华东');
   expect(csv.trim().split(/\r?\n/)).toHaveLength(2);
@@ -286,4 +291,70 @@ test('直接导出遵循发布模板的列顺序、工作表名称和最大行�
   expect(data).toMatch(/amount.*region.*18260.*华东/s);
   expect(data).not.toContain('quantity');
   await expect(drawer).toContainText('rowCount: 1');
+});
+
+test('填充工作簿模式按当前导出适配器保留模板内容与文件名前缀，任务详情回显零新增行', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '导入导出模板' }).click();
+  await page.getByRole('button', { name: '管理模板 sales_export' }).click();
+  const template = page.getByRole('dialog', { name: '模板管理 sales_export' });
+  const click = (text: string) => template.getByText(text, { exact: true }).first().click();
+  await click('新建版本');
+  await choose(page, template.getByRole('combobox', { name: '处理方式' }), '填充工作簿模板');
+  await choose(
+    page,
+    template.getByRole('combobox', { name: '已发布查询' }),
+    'sales_daily_query · 401',
+    'sales_daily_query'
+  );
+  await configureSheet(page, template, '业绩汇总', ['region', 'amount']);
+  await click('新增参数');
+  await template.getByLabel('模板配置键 3').fill('filenamePrefix');
+  await template.getByLabel('模板配置值 3').fill('weekly-sales');
+  await click('创建版本草稿');
+  await expect(template.getByText('保存模板配置')).toBeVisible();
+  await click('模板工作簿');
+  const buffer = Buffer.from(
+    await workbook([
+      {
+        title: '业绩汇总',
+        rows: [
+          ['region', 'amount'],
+          ['保留示例', '32']
+        ]
+      }
+    ]).arrayBuffer()
+  );
+  await template
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'sample.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer
+    });
+  await click('上传并封存工作簿');
+  await expect(template.getByText('sample.xlsx', { exact: true })).toBeHidden();
+  await click('校验与发布');
+  await click('提交审核');
+  await click('审批发布');
+  await page
+    .getByRole('dialog', { name: /发布模板版本/ })
+    .getByRole('button', { name: /发\s*布/ })
+    .click();
+  await expect(template.getByText('归档版本', { exact: true })).toBeVisible();
+  await click('关闭模板管理');
+  await expect(template).toBeHidden();
+  await page.getByRole('tab', { name: '导入导出任务' }).click();
+  await page.getByRole('button', { name: '刷新任务列表' }).click();
+  await page.getByText('新增导出任务', { exact: true }).click();
+  const modal = page.getByRole('dialog', { name: '新增导出任务' });
+  await choose(page, modal.getByRole('combobox', { name: '已发布模板' }), 'sales_export');
+  await modal.getByText('创建交换任务').click();
+  const drawer = page.getByRole('dialog', { name: '交换任务 9104' });
+  await expect(drawer).toContainText('已导出');
+  await expect(drawer).toContainText('rowCount: 0');
+  const pending = page.waitForEvent('download');
+  await drawer.getByText('下载导出结果').click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe('weekly-sales.xlsx');
+  expect(await readFile((await file.path())!)).toEqual(buffer);
 });

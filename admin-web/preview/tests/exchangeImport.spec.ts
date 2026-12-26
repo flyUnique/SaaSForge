@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test, choose, login, openMenu, platform } from './console';
-import { workbook } from '../mocks/workbook';
+import { csvFile, workbook } from '../mocks/workbook';
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click();
 
@@ -374,4 +374,16 @@ test('模板选择文件可撤回，保存表头变化后用已封存的工作�
   await section('配置定义');
   await expect(header).toHaveValue('数量');
   await expect(header).toBeDisabled();
+});
+
+test('CSV 单元格按导出适配器转义引号、逗号、换行和公式前缀', async () => {
+  const file = csvFile({
+    title: '导出',
+    rows: [
+      ['名称', '备注', '数量'],
+      ['华南,华北', '换行\n"说明"', 10],
+      ['=1+2', '@示例', -2]
+    ]
+  });
+  expect(await file.text()).toBe('名称,备注,数量\n"华南,华北","换行\n""说明""",10\n\'=1+2,\'@示例,\'-2\n');
 });

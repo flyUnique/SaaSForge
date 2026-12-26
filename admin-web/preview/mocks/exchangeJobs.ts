@@ -1,7 +1,7 @@
 import { matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 import type { createFilesDemo } from './files';
 import { exportSheet, validateSource } from './exchangeWorkbook';
-import { workbook } from './workbook';
+import { csvFile, workbook } from './workbook';
 import type { ExchangeJob } from '../../../packages/platform-console/src/shared/api/dataExchangeJobApi';
 
 const waitingSource = 'waiting for import source';
@@ -61,10 +61,22 @@ export function createExchangeJobs(
   function finishExport(job: ExchangeJob) {
     const version = versionFor(job.bizId);
     const input = exportsById.get(job.jobId);
-    const csv = version.processingMode !== 'TEMPLATE_FILL' && input?.format === 'CSV';
-    let sheet;
+    const fileCode = 'export-' + job.jobId;
+    const prefix = (version.definition as Fields).filenamePrefix;
+    const name = typeof prefix === 'string' && prefix.trim() ? prefix : 'data-exchange-export';
+    let rowCount = 0;
     try {
-      sheet = exportSheet(version, exportQuery(version.queryVersionId), input?.parameters ?? {});
+      const query = exportQuery(version.queryVersionId);
+      if (version.processingMode === 'TEMPLATE_FILL') {
+        // The current Fesod adapter copies the sealed workbook without consuming the query rows.
+        const source = String(version.templateFileCode);
+        files.add(fileCode, name + '.xlsx', () => files.templateSource(source, String(version.versionId)));
+      } else {
+        const sheet = exportSheet(version, query, input?.parameters ?? {});
+        const csv = input?.format === 'CSV';
+        rowCount = sheet.rows.length - 1;
+        files.add(fileCode, name + (csv ? '.csv' : '.xlsx'), async () => (csv ? csvFile(sheet) : workbook([sheet])));
+      }
     } catch (error) {
       if (!(error instanceof MockFailure)) throw error;
       job.status = 'FAILED';
@@ -72,12 +84,6 @@ export function createExchangeJobs(
       job.steps = [load(job), step('generate:result', {}, 'FAILED')];
       return;
     }
-    const fileCode = 'export-' + job.jobId;
-    files.add(fileCode, fileCode + (csv ? '.csv' : '.xlsx'), async () =>
-      csv
-        ? new Blob(['\uFEFF', sheet.rows.map((row) => row.join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' })
-        : workbook([sheet])
-    );
     job.status = 'SUCCEEDED';
     job.progressPercent = 100;
     job.progressDescription = '导出完成';
@@ -85,7 +91,7 @@ export function createExchangeJobs(
       businessOutcome: 'EXPORTED',
       resultFileCode: fileCode,
       templateVersionId: job.bizId,
-      rowCount: sheet.rows.length - 1
+      rowCount
     };
     job.steps = [load(job), step('generate:result', job.statistics)];
   }

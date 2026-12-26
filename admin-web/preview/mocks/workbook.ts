@@ -4,6 +4,18 @@ const escapeXml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 export type Sheet = { title: string; rows: (string | number)[][] };
 
+export function csvFile(sheet: Sheet) {
+  const escapeCell = (cell: string | number) => {
+    const value = String(cell);
+    const safe = /^[=+@-]/.test(value) ? "'" + value : value;
+    return /[",\n\r]/.test(safe) ? '"' + safe.replace(/"/g, '""') + '"' : safe;
+  };
+  return new Blob(
+    sheet.rows.map((row) => row.map(escapeCell).join(',') + '\n'),
+    { type: 'text/csv;charset=utf-8' }
+  );
+}
+
 function columnName(index: number): string {
   return (index < 26 ? '' : columnName(Math.floor(index / 26) - 1)) + String.fromCharCode(65 + (index % 26));
 }
