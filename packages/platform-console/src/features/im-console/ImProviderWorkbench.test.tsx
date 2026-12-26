@@ -268,3 +268,43 @@ it('resumes a message confirmation with its private instruction and cancels the 
   expect(screen.queryByLabelText('连接指令')).not.toBeInTheDocument();
   expect(writes).toEqual([`/api/v1/im/provider-enrollments/${enrollment.id}/cancel`]);
 });
+
+it('requires both Mattermost credentials for a changed address and drops them when access changes', async () => {
+  login('9124');
+  const writes = vi.fn();
+  const catalog = { ...manual, id: 'mattermost', label: 'Mattermost', modes: [{ mode: 'WEBHOOK', fields: [
+    { key: 'serverUrl', label: 'Mattermost HTTPS 地址', secret: false, required: true },
+    { key: 'botToken', label: '机器人令牌', secret: true, required: true },
+    { key: 'webhookToken', label: 'Webhook 校验令牌', secret: true, required: true }
+  ] }] };
+  const configured = { ...channel, provider: catalog.id, settings: { serverUrl: 'https://chat.example.test' },
+    credentialIds: { botToken: credential.id, webhookToken: nextCredential.id } };
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path.endsWith('/availability')) return json({ ...fixtures.availability, enabled: true, canManageChannels: true });
+    if (path.endsWith('/providers')) return json([catalog]);
+    if (path.includes('/provider-channels?')) return json([configured]);
+    if (path.includes('/credentials?')) return json(credentialPage([credential, nextCredential]));
+    if (path.endsWith(`/credentials/${credential.id}`)) return json(credential);
+    if (path.endsWith(`/credentials/${nextCredential.id}`)) return json(nextCredential);
+    if (path.endsWith('/configuration')) writes();
+    return json([]);
+  }));
+  const view = renderWorkbench();
+  fireEvent.click(await screen.findByRole('button', { name: '编辑平台配置' }));
+  const address = screen.getByLabelText('Mattermost HTTPS 地址');
+  const save = screen.getByRole('button', { name: '保存平台配置' });
+  fireEvent.change(address, { target: { value: 'https://new.example.test' } });
+  expect(save).toBeDisabled();
+  await selectOption('机器人令牌', 'Slack bot · API_KEY');
+  expect(save).toBeDisabled();
+  await selectOption('Webhook 校验令牌', 'New Slack bot · API_KEY');
+  expect(save).toBeEnabled();
+  view.rerender(workbench(true, 'credential:binding'));
+  expect(save).toBeDisabled();
+  fireEvent.submit(address.closest('form')!);
+  expect(writes).not.toHaveBeenCalled();
+  view.rerender(workbench());
+  expect(save).toBeDisabled();
+  fireEvent.change(address, { target: { value: configured.settings.serverUrl } });
+  expect(save).toBeEnabled();
+});

@@ -5,7 +5,8 @@ async function channels(page: Page) {
   await openMenu(page, '/platform/im/channels');
   const main = page.locator('main');
   const button = (name: string) => main.getByRole('button', { name, exact: true });
-  const pick = (name: string, value: string) => choose(page, main.getByRole('combobox', { name, exact: true }), value);
+  const pick = (name: string, value: string) =>
+    choose(page, main.getByRole('combobox', { name, exact: true }), value, name === 'IM 平台' ? value : undefined);
   return { main, button, pick };
 }
 
@@ -438,10 +439,14 @@ test('云之家渠道只允许所选群聊，创建和修改均拒绝错配，�
   const origin = main.getByLabel('机器人发送 HTTPS 源站');
   const groups = main.getByLabel('允许的群组 ID');
   await chat.fill('group-1');
-  await origin.fill('https://chat.yunzhijia.com');
+  await origin.fill('https://chat.yunzhijia.com/robot');
   await pick('签名 Secret', '演示 API_KEY · API_KEY');
   await pick('机器人发送地址', '消息回调 · API_KEY');
   const create = button('接入渠道');
+  await create.click();
+  await expect(main).toContainText('请填写云之家 HTTPS 源站');
+  await expect(origin).toBeFocused();
+  await origin.fill('https://chat.yunzhijia.com');
   const error = '允许的群组 ID 必须只包含上方填写的群聊 ID';
   await create.click();
   await expect(main).toContainText(error);
@@ -468,5 +473,70 @@ test('云之家渠道只允许所选群聊，创建和修改均拒绝错配，�
   await button('编辑平台配置').click();
   await expect(groups).toHaveValue('group-2');
   await expect(chat).toHaveValue('group-2');
+  await button('关闭配置编辑').click();
+});
+
+test('Mattermost 变更服务地址必须为目标重新选择两个凭据，恢复原地址和取消都不改已保存配置', async ({
+  consolePage: page
+}) => {
+  const { main, button, pick } = await channels(page);
+  await button('接入 IM 平台').click();
+  await pick('IM 平台', 'Mattermost');
+  await pick('Agent 路由', '资料核对助手 · main · 发布 1');
+  await main.getByLabel('Team ID', { exact: true }).fill('staff-chat');
+  await main.getByLabel('机器人用户 ID').fill('operator');
+  const url = main.getByLabel('Mattermost HTTPS 地址');
+  const original = 'https://chat.example.test/team';
+  await url.fill(original + '?team=staff');
+  await pick('机器人令牌', '演示 API_KEY · API_KEY');
+  await pick('Webhook 校验令牌', '消息回调 · API_KEY');
+  await button('接入渠道').click();
+  await expect(main).toContainText('请输入有效的 Mattermost HTTPS 地址');
+  await expect(url).toBeFocused();
+  await url.fill(original);
+  await button('接入渠道').click();
+  await expect(main).toContainText('需要至少一个允许的群组 ID');
+  await main.getByLabel('允许的群组 ID').fill('sales');
+  await button('接入渠道').click();
+  const card = main.locator('.ant-card').filter({ hasText: 'Mattermost · staff-chat' }).last();
+  await expect(card).toContainText('等待回调');
+  const edit = button('编辑平台配置');
+  const save = button('保存平台配置');
+  const form = main.locator('form').filter({ has: page.getByLabel('Mattermost HTTPS 地址') });
+  await edit.click();
+  await expect(form).toContainText('消息回调');
+  await expect(save).toBeEnabled();
+  const next = 'https://news.example.test';
+  await url.fill(next);
+  const hint = '服务地址已变更，请为新地址重新选择机器人令牌和 Webhook 校验令牌';
+  await expect(form).toContainText(hint);
+  await expect(form).not.toContainText('消息回调');
+  await expect(save).toBeDisabled();
+  await pick('机器人令牌', '备用连接 · API_KEY');
+  await expect(save).toBeDisabled();
+  await pick('Webhook 校验令牌', '消息回调 · API_KEY');
+  await expect(save).toBeEnabled();
+  await url.fill('https://news.example.test/new-path');
+  await expect(save).toBeDisabled();
+  await expect(form).not.toContainText('备用连接');
+  await url.fill(original);
+  await expect(form).not.toContainText(hint);
+  await expect(form).toContainText('演示 API_KEY');
+  await expect(form).toContainText('消息回调');
+  await expect(save).toBeEnabled();
+  await url.fill(next);
+  await button('关闭配置编辑').click();
+  await edit.click();
+  await expect(url).toHaveValue(original);
+  await url.fill(next);
+  await pick('机器人令牌', '备用连接 · API_KEY');
+  await pick('Webhook 校验令牌', '消息回调 · API_KEY');
+  await save.click();
+  await expect(url).toHaveCount(0);
+  await edit.click();
+  await expect(url).toHaveValue(next);
+  await expect(form).toContainText('备用连接');
+  await expect(form).toContainText('消息回调');
+  await expect(save).toBeEnabled();
   await button('关闭配置编辑').click();
 });

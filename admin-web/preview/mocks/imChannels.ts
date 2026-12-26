@@ -1,5 +1,6 @@
 import { providerConfigurationIssue } from '../../../packages/platform-console/src/features/im-console/providerConfiguration';
 import type { createAgents } from './agents';
+import type { createCredentialsDemo } from './credentials';
 import type { SigningRegistry } from './credentialSigning';
 import { httpEndpoint, httpsOrigin } from './httpTarget';
 import type { Directory } from './directory';
@@ -28,7 +29,7 @@ export function createImChannels(
   tenantId: string,
   agents: ReturnType<typeof createAgents>,
   directory: Directory,
-  credentials: SigningRegistry
+  credentials: SigningRegistry & Pick<ReturnType<typeof createCredentialsDemo>, 'requireTenant'>
 ) {
   const channels: Fields[] = [],
     bindings: Fields[] = [],
@@ -130,6 +131,8 @@ export function createImChannels(
       input.allowedGroups as string[]
     );
     if (issue) throw new MockFailure(issue.message);
+    for (const id of Object.values((input.credentialIds ?? {}) as Fields))
+      credentials.requireTenant(String(id), 'API_KEY');
   }
   function connect(input: Fields) {
     if (providers.some((p) => p.provider === input.provider && p.accountId === input.accountId))
@@ -262,9 +265,17 @@ export function createImChannels(
       if (!id) return method === 'GET' ? imPage(providers, params) : connect(body);
       const provider = record(providers, (p) => p.id === id);
       const channel = record(channels, (c) => c.id === id);
+      const selected = body.credentialIds as Fields;
+      if (
+        provider.provider === 'mattermost' &&
+        (provider.settings as Fields).serverUrl !== (body.settings as Fields).serverUrl &&
+        (!selected.botToken || !selected.webhookToken)
+      ) {
+        throw new MockFailure('服务地址已变更，请为新地址重新选择机器人令牌和 Webhook 校验令牌');
+      }
       validateProvider(String(provider.provider), body);
       channel.version = advance(String(channel.version), body.version);
-      const credentialIds = { ...(provider.credentialIds as Fields), ...(body.credentialIds as Fields) };
+      const credentialIds = { ...(provider.credentialIds as Fields), ...selected };
       return Object.assign(provider, { ...body, credentialIds, version: channel.version });
     }
     if (resource !== 'channels') return;
