@@ -52,7 +52,7 @@ describe('SandboxesPage', () => {
     ]);
     configApiMock.listSandboxConfigCatalog.mockResolvedValue({
       templates: [
-        { code: 'python', version: 1, metadataScope: 'GLOBAL', enabled: true }
+        { code: 'python', version: 1, metadataScope: 'GLOBAL', digest: 'template-v1', enabled: true }
       ],
       profiles: [{ code: 'default', version: 1, metadataScope: 'GLOBAL' }],
       providerRoutes: [
@@ -60,6 +60,10 @@ describe('SandboxesPage', () => {
           code: 'local',
           version: 1,
           metadataScope: 'GLOBAL',
+          templateScope: 'GLOBAL',
+          templateCode: 'python',
+          templateVersion: 1,
+          templateDigest: 'template-v1',
           enabled: true,
           providerCode: 'opensandbox',
           protocolVersion: 'opensandbox-v1'
@@ -152,6 +156,24 @@ describe('SandboxesPage', () => {
     expect(await screen.findByText('沙箱详情')).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('source=workflow');
     expect(screen.getByTestId('location')).toHaveTextContent('sandboxId=7001');
+  });
+
+  it.each([
+    { templateVersion: 2 },
+    { templateDigest: 'moved' },
+    { templateScope: 'APP', templateAppId: '2' },
+    { templateCode: 'node' }
+  ])('does not pair a template with a mismatching route binding %j', async mismatch => {
+    const catalog = await configApiMock.listSandboxConfigCatalog();
+    configApiMock.listSandboxConfigCatalog.mockResolvedValue({
+      ...catalog, providerRoutes: [{ ...catalog.providerRoutes[0], ...mismatch }]
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole('button', { name: '新建沙箱' }));
+    expect(await screen.findByText(/所选模板版本没有可用的执行路由/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '确认创建' })).toBeDisabled();
+    expect(sandboxApiMock.createSandbox).not.toHaveBeenCalled();
   });
 
   it('creates a sandbox from published configuration without client actor or owner fields', async () => {

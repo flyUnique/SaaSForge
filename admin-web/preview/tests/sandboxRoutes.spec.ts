@@ -125,3 +125,66 @@ test('远程路由切换托管 API Key，切回 NONE 清空原选择，重新绑
   await copy.getByRole('button', { name: '关闭编辑' }).click();
   await expect(copy).toBeHidden();
 });
+
+async function addPythonTemplate(page: Page) {
+  await openMenu(page, '/platform/sandbox-configs');
+  const main = page.locator('main');
+  await main.getByRole('button', { name: '新建模板' }).click();
+  const panel = page.getByRole('dialog', { name: '新建模板配置' });
+  await panel.locator('#code').fill('python');
+  await panel
+    .locator('#templateSnapshot')
+    .fill('{"runtimeContract":"saasforge-sandbox-runtime-v1","runtimeFamily":"PYTHON"}');
+  await panel.getByRole('button', { name: '发布', exact: true }).click();
+  await page.getByRole('button', { name: '确认发布' }).click();
+  await expect(panel).toBeHidden();
+  await expect(main.locator('tr[data-row-key]:visible').filter({ hasText: 'python' })).toHaveCount(1);
+}
+
+async function newInstance(page: Page) {
+  await openMenu(page, '/platform/sandboxes');
+  await page.locator('main').getByText('新建沙箱', { exact: true }).click();
+  const panel = page.getByRole('dialog', { name: '新建沙箱' });
+  const template = panel.getByRole('combobox', { name: /模板/ });
+  const route = panel.getByRole('combobox', { name: /执行路由/ });
+  const submit = panel.getByRole('button', { name: '确认创建' });
+  return { panel, template, route, submit };
+}
+
+test('新模板尚未绑定路由时默认选择能执行的版本，手动选中无路由模板会阻止创建，切回可重试', async ({
+  consolePage: page
+}) => {
+  await addPythonTemplate(page);
+  const { panel, template, route, submit } = await newInstance(page);
+  await expect(panel).toContainText('base@1 · 应用');
+  await expect(panel).toContainText('local@1 · 应用');
+  await choose(page, template, 'python@1 · 应用');
+  await expect(submit).toBeDisabled();
+  await expect(route).toBeDisabled();
+  await expect(panel).toContainText('所选模板版本没有可用的执行路由');
+  await expect(panel).not.toContainText('local@1 · 应用');
+  await choose(page, template, 'base@1 · 应用');
+  await expect(route).toBeEnabled();
+  await expect(panel).toContainText('local@1 · 应用');
+  await submit.click();
+  await expect(page.getByRole('dialog', { name: '沙箱详情' })).toContainText('base@1');
+});
+
+test('创建路由后切换模板会同步匹配绑定的路由，成功后实例详情回读所选版本', async ({ consolePage: page }) => {
+  await addPythonTemplate(page);
+  const { form, configure, submit } = await openRoutes(page);
+  await expect(form).toContainText('应用共享 / python / v1');
+  await configure('python-local');
+  await submit.click();
+  await page.getByRole('button', { name: '确认发布' }).click();
+  await expect(form).toBeHidden();
+  const creation = await newInstance(page);
+  await expect(creation.panel).toContainText('python-local@1 · 应用');
+  await choose(page, creation.template, 'base@1 · 应用');
+  await expect(creation.panel).not.toContainText('python-local@1 · 应用');
+  await expect(creation.panel).toContainText('local@1 · 应用');
+  await choose(page, creation.template, 'python@1 · 应用');
+  await expect(creation.panel).toContainText('python-local@1 · 应用');
+  await creation.submit.click();
+  await expect(page.getByRole('dialog', { name: '沙箱详情' })).toContainText('python@1');
+});

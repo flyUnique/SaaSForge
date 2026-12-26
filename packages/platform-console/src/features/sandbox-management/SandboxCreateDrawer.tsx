@@ -40,6 +40,18 @@ function availableRoutes(
   );
 }
 
+function routesFor(catalog: SandboxConfigCatalog, selected: string | undefined) {
+  const template = catalog.templates.find(item => identity(item) === selected);
+  if (!template) return [];
+  return catalog.providerRoutes.filter(route =>
+    route.templateScope === template.metadataScope &&
+    route.templateAppId === template.appId &&
+    route.templateCode === template.code &&
+    route.templateVersion === template.version &&
+    route.templateDigest === template.digest
+  );
+}
+
 export function SandboxCreateDrawer({
   onClose,
   onCreated
@@ -48,9 +60,8 @@ export function SandboxCreateDrawer({
   onCreated: (instance: SandboxInstance) => void;
 }) {
   const [form] = Form.useForm();
-  const [catalog, setCatalog] = useState<
-    SandboxConfigCatalog & { providers: SandboxProviderDescriptor[] }
-  >();
+  const selectedTemplate = Form.useWatch('template', form);
+  const [catalog, setCatalog] = useState<SandboxConfigCatalog>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -62,21 +73,19 @@ export function SandboxCreateDrawer({
     void Promise.all([listSandboxConfigCatalog(), listSandboxProviders()])
       .then(([value, providers]) => {
         if (!alive) return;
-        setCatalog({ ...value, providers });
+        const options = {
+          templates: effective(value.templates),
+          profiles: effective(value.profiles),
+          providerRoutes: availableRoutes(value, providers)
+        };
+        setCatalog(options);
         setError(undefined);
-        const defaults: Record<string, string | undefined> = {};
-        const groups = [
-          effective(value.templates),
-          effective(value.profiles),
-          availableRoutes(value, providers)
-        ];
-        (['template', 'profile', 'route'] as const).forEach((name, index) => {
-          const current = form.getFieldValue(name);
-          if (!groups[index].some((record) => identity(record) === current)) {
-            defaults[name] = identity(groups[index][0]);
-          }
+        const template = options.templates.find(item => routesFor(options, identity(item)).length) ?? options.templates[0];
+        form.setFieldsValue({
+          template: identity(template),
+          profile: identity(options.profiles[0]),
+          route: identity(routesFor(options, identity(template))[0])
         });
-        form.setFieldsValue(defaults);
       })
       .catch((cause) => {
         if (alive) {
@@ -91,11 +100,7 @@ export function SandboxCreateDrawer({
     };
   }, [form]);
   const choices = catalog
-    ? [
-        effective(catalog.templates),
-        effective(catalog.profiles),
-        availableRoutes(catalog, catalog.providers ?? [])
-      ]
+    ? [catalog.templates, catalog.profiles, routesFor(catalog, selectedTemplate)]
     : [[], [], []];
   const available = choices.every((records) => records.length > 0);
   return (
@@ -126,14 +131,17 @@ export function SandboxCreateDrawer({
           message="使用已发布配置创建当前租户、当前应用的沙箱。关闭窗口后，可通过运行时列表继续查看创建进度。"
         />
         {error && <Alert type="error" showIcon message={error} />}
-        {catalog && choices[2].length === 0 && (
+        {catalog && catalog.providerRoutes.length === 0 && (
           <Alert
             type="warning"
             showIcon
             message="没有可用执行路由：需启用路由且 Provider 已装配、协议一致；同版本 APP 路由会覆盖 GLOBAL，请到沙箱配置检查。"
           />
         )}
-        {catalog && choices[2].length > 0 && !available && (
+        {catalog && catalog.providerRoutes.length > 0 && selectedTemplate && !choices[2].length && (
+          <Alert type="warning" showIcon message="所选模板版本没有可用的执行路由，请切换模板或先在沙箱配置中绑定并启用路由。" />
+        )}
+        {catalog && catalog.providerRoutes.length > 0 && (!catalog.templates.length || !catalog.profiles.length) && (
           <Alert
             type="warning"
             showIcon
@@ -144,7 +152,11 @@ export function SandboxCreateDrawer({
           scrollToFirstError={{ focus: true }} form={form}
           layout="vertical"
           disabled={busy}
-          onValuesChange={() => {
+          onValuesChange={(changed: { template?: string }) => {
+            if (catalog && 'template' in changed) {
+              form.setFieldValue('route', identity(routesFor(catalog, changed.template)[0]));
+            }
+            setError(undefined);
             idempotencyKey.current = `sandbox-console-create-${crypto.randomUUID()}`;
           }}
           onFinish={async (values) => {
@@ -193,6 +205,7 @@ export function SandboxCreateDrawer({
             >
               <Select
                 loading={!catalog && !error}
+                disabled={busy || !choices[index].length}
                 options={choices[index].map((record) => ({
                   value: identity(record),
                   label: `${record.code}@${record.version} · ${record.metadataScope === 'APP' ? '应用' : '全局'}`
