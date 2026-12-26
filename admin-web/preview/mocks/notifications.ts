@@ -5,13 +5,14 @@ import { createNotificationAccounts, type NotificationTarget, type AccountCreden
 import { createDeliveries } from './deliveries';
 import type { createMessaging } from './messaging';
 import type { Enqueue } from './operations';
-import { notificationSamples, newestNotificationFirst } from './notificationSamples';
+import { notificationSamples } from './notificationSamples';
 import { historyResult } from './history';
 import { createNotificationTemplates, notificationPublicationActions } from './notificationTemplates';
 import {
   advance,
   keywordMatches,
   matchesFields,
+  recentlyUpdatedFirst,
   pageOf,
   record,
   MockFailure,
@@ -248,7 +249,7 @@ export function createNotifications(
               matchesFields(params, row, ['status']) &&
               keywordMatches(params, [String(row.ruleCode), String(row.ruleName), String(row.triggerCode ?? '')])
           )
-          .sort(newestNotificationFirst),
+          .sort(recentlyUpdatedFirst),
         params
       );
     }

@@ -63,9 +63,15 @@ it('keeps a failed rename draft in the themed dialog and retries explicitly',asy
  render(<App><CredentialManager/></App>);
  fireEvent.click(await screen.findByRole('button',{name:'first'}));await screen.findByRole('dialog',{name:'first'});
  fireEvent.click(screen.getByRole('button',{name:'修改名称'}));
- const input=await screen.findByRole('textbox',{name:'凭据名称'});fireEvent.change(input,{target:{value:'renamed'}});
+ const input=await screen.findByRole('textbox',{name:'凭据名称'});
+ fireEvent.change(input,{target:{value:'  '}});
  fireEvent.click(screen.getByRole('button',{name:'保存名称'}));
- expect(await screen.findByText('操作失败，请重试')).toBeInTheDocument();expect(screen.getByRole('textbox',{name:'凭据名称'})).toHaveValue('renamed');
+ expect(await screen.findByText('请输入凭据名称')).toBeInTheDocument();
+ expect(input).toHaveFocus();
+ expect(api.renameCredential).not.toHaveBeenCalled();
+ fireEvent.change(input,{target:{value:'  renamed  '}});
+ fireEvent.click(screen.getByRole('button',{name:'保存名称'}));
+ expect(await screen.findByText('操作失败，请重试')).toBeInTheDocument();expect(screen.getByRole('textbox',{name:'凭据名称'})).toHaveValue('  renamed  ');
  expect(screen.queryByText('private detail')).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'保存名称'}));await waitFor(()=>expect(api.renameCredential).toHaveBeenCalledTimes(2));
  expect(api.renameCredential).toHaveBeenLastCalledWith('41','renamed','0','tenant');

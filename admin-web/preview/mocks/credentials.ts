@@ -16,6 +16,7 @@ import {
   advance,
   keywordMatches,
   matchesFields,
+  recentlyUpdatedFirst,
   record,
   MockFailure,
   pageOf,
@@ -87,17 +88,23 @@ export function createCredentialsDemo(enqueue: Enqueue) {
   let seq = 1000;
 
   // Keep only summaries in the catalog and history, never input material.
-  function track(item: Credential, type: string) {
+  function track(item: Credential, type: string, fromMaterialVersion?: string) {
     const fields = { credentialId: item.id, id: String(++seq) };
     if (type === 'CREATE' || type === 'ROTATE')
-      versions.unshift({
+      versions.push({
         ...fields,
         materialVersion: item.currentVersion,
         kind: item.kind,
         createdAt: item.updatedAt,
         expiresAt: item.expiresAt
       });
-    actions.unshift({ ...fields, type, occurredAt: item.updatedAt, toMaterialVersion: item.currentVersion });
+    actions.push({
+      ...fields,
+      type,
+      occurredAt: item.updatedAt,
+      fromMaterialVersion,
+      toMaterialVersion: item.currentVersion
+    });
   }
   Object.values(catalogs)
     .flat()
@@ -113,11 +120,13 @@ export function createCredentialsDemo(enqueue: Enqueue) {
     const entries = catalogs[scope];
     if (!id && method === 'GET')
       return pageOf(
-        entries.filter(
-          (item) =>
-            matchesFields(params, item, ['status', 'kind', 'cloudVendor']) &&
-            keywordMatches(params, [item.code, item.name])
-        ),
+        entries
+          .filter(
+            (item) =>
+              matchesFields(params, item, ['status', 'kind', 'cloudVendor']) &&
+              keywordMatches(params, [item.code, item.name])
+          )
+          .sort(recentlyUpdatedFirst),
         params
       );
     const now = new Date().toISOString();
@@ -157,6 +166,7 @@ export function createCredentialsDemo(enqueue: Enqueue) {
     }
     if (item.status === 'REVOKED') throw new MockFailure('凭据已撤销');
     const versionNo = advance(item.versionNo, body.versionNo);
+    const previousVersion = item.currentVersion;
     if (method === 'PUT' && !action) item.name = String(body.name);
     else if (method === 'POST' && action === 'versions') {
       const material = body.material as CredentialPayload['material'];
@@ -167,7 +177,7 @@ export function createCredentialsDemo(enqueue: Enqueue) {
       item.status = action === 'activate' ? 'ACTIVE' : action === 'disable' ? 'DISABLED' : 'REVOKED';
     } else return;
     Object.assign(item, { versionNo, updatedAt: now });
-    track(item, action === 'versions' ? 'ROTATE' : (action?.toUpperCase() ?? 'RENAME'));
+    track(item, action === 'versions' ? 'ROTATE' : (action?.toUpperCase() ?? 'RENAME'), previousVersion);
     return item;
   }
   function appCredential(id?: unknown) {

@@ -1,5 +1,5 @@
-import { Alert, Button, Descriptions, Input, Space, Spin } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { Alert, Button, Descriptions, Input, type InputRef, Space, Spin } from 'antd';
+import { createRef, useCallback, useEffect, useState } from 'react';
 import type { Credential, CredentialBindingSummary, CredentialRecordScope } from '../../entities/credential/types';
 import { credentialPermissions } from '../../iam/consoleMenuCatalog';
 import {
@@ -76,13 +76,17 @@ export function CredentialDetailDrawer({ initial, scope, onClose, onUpdated, ret
   useEffect(() => { void load(); }, [load]);
 
   function rename() {
+    const input = createRef<InputRef>();
     let name = record.name;
     void confirm({
       title: '修改凭据名称', okText: '保存名称',
       getErrorMessage: () => name.trim() ? '操作失败，请重试' : '请输入凭据名称',
-      content: <Input aria-label="凭据名称" defaultValue={name} onChange={event => { name = event.target.value; }} maxLength={128} />,
+      content: <Input ref={input} aria-label="凭据名称" defaultValue={name} onChange={event => { name = event.target.value; }} maxLength={128} />,
       onConfirm: () => lock.run(async () => {
-        if (!name.trim()) throw new Error('请输入凭据名称');
+        if (!name.trim()) {
+          input.current?.focus();
+          throw new Error('请输入凭据名称');
+        }
         const current = requests.begin('rename');
         await renameCredential(record.id, name.trim(), record.versionNo, scope);
         if (current()) await load();

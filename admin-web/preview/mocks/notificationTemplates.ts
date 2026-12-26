@@ -1,5 +1,4 @@
-import { newestNotificationFirst } from './notificationSamples';
-import { keywordMatches, pageOf, MockFailure, type Fields } from './runtime';
+import { recentlyUpdatedFirst, keywordMatches, pageOf, MockFailure, type Fields } from './runtime';
 
 export function notificationPublicationActions(draft: boolean) {
   return [{ action: 'PUBLISH', label: '发布', available: draft, reason: draft ? undefined : '仅草稿可发布' }];
@@ -60,7 +59,7 @@ export function createNotificationTemplates(templates: Fields[], next: () => str
           } as Fields
         ];
       })
-      .sort(newestNotificationFirst);
+      .sort(recentlyUpdatedFirst);
     return pageOf(items, params);
   }
 

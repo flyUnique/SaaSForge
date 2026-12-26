@@ -19,6 +19,8 @@ test('替换凭据材料后更新历史及外部账号身份，完成验证后�
   const detail = page.getByRole('dialog', { name: '演示服务账号' });
   await expect(detail).toContainText('共 2 条');
   await expect(detail).not.toContainText('local-only');
+  await detail.getByRole('button', { name: '切换为表格视图' }).click();
+  await expect(detail.locator('tr[data-row-key] td:first-child')).toHaveText(['1', '2']);
   await detail.getByRole('tab', { name: '动作历史' }).click();
   await expect(detail).toContainText('ROTATE');
   await detail.getByRole('tab', { name: '资源绑定' }).click();
@@ -443,4 +445,91 @@ test('从任务中心取消等待输入的账号验证，验证记录立即失�
   await detail.getByText('确认并提交验证码').click();
   await expect(detail).toContainText('VERIFIED');
   await expect(row).toContainText('当前身份已验证');
+});
+
+test('凭据改名先校验，取消不落库，保存和刷新后可查历史且最近修改排在首行', async ({ consolePage: page }) => {
+  const main = page.locator('main');
+  const rows = main.locator('tr[data-row-key]:visible');
+  const row = rows.filter({ hasText: 'im-replacement' });
+  await row.getByRole('button', { name: '备用连接', exact: true }).click();
+  const detail = page.getByRole('dialog', { name: '备用连接' });
+  const rename = detail.getByRole('button', { name: '修改名称' });
+  const dialog = page.getByRole('dialog').filter({ hasText: '修改凭据名称' });
+  const name = dialog.getByLabel('凭据名称');
+  await rename.click();
+  await expect(name).toHaveValue('备用连接');
+  await name.fill('  ');
+  await dialog.getByText('保存名称').click();
+  await expect(dialog.getByText('请输入凭据名称')).toBeVisible();
+  await expect(name).toBeFocused();
+  await name.fill('临时名称');
+  await dialog.getByText('取消', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(rename).toBeFocused();
+  await rename.click();
+  await expect(name).toHaveValue('备用连接');
+  await name.fill('  验收备用连接  ');
+  await dialog.getByText('保存名称').click();
+  await expect(dialog).toBeHidden();
+  const updated = page.getByRole('dialog', { name: '验收备用连接' });
+  await updated.getByText('刷新详情').click();
+  await updated.getByRole('tab', { name: '动作历史' }).click();
+  await expect(updated.getByRole('tabpanel')).toHaveText(/CREATE.*RENAME/);
+  await updated.getByRole('tab', { name: '版本', exact: true }).click();
+  await expect(updated.getByRole('tabpanel').getByText('API_KEY', { exact: true })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(updated).toBeHidden();
+  await expect(row.getByRole('button', { name: '验收备用连接', exact: true })).toBeFocused();
+  await expect(rows.first()).toContainText('验收备用连接');
+});
+
+test('按凭据名称、材料和状态筛选，停用后移出结果并能重新查到和启用', async ({ consolePage: page }) => {
+  const main = page.locator('main');
+  const rows = main.locator('tr[data-row-key]:visible');
+  const keyword = main.getByLabel('搜索凭据');
+  const status = main.getByRole('combobox', { name: '凭据状态' });
+  await keyword.fill('  备用连接  ');
+  await choose(page, main.getByRole('combobox', { name: '按材料类型筛选' }), 'API Key');
+  await choose(page, status, '已启用');
+  await keyword.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await rows.getByRole('button', { name: '停用 备用连接' }).click();
+  await page.getByText('停用凭据', { exact: true }).click();
+  await expect(rows).toHaveCount(0);
+  await choose(page, status, '已停用');
+  await main.getByRole('button', { name: '查询' }).click();
+  await expect(rows).toHaveCount(1);
+  await rows.getByRole('button', { name: '启用 备用连接' }).click();
+  await page.getByText('启用凭据', { exact: true }).click();
+  await expect(rows).toHaveCount(0);
+  await main.getByRole('button', { name: '重置' }).click();
+  await expect(keyword).toHaveValue('');
+  await expect(rows.first()).toContainText('备用连接');
+  await expect(rows.first()).toContainText('已启用');
+});
+
+test('凭据动作按发生顺序跨页查看，刷新详情保留历史页码', async ({ consolePage: page }) => {
+  const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: 'im-replacement' });
+  for (let i = 0; i < 5; i++) {
+    for (const label of ['停用', '启用']) {
+      await row.getByText(label, { exact: true }).click();
+      await page.getByText(label + '凭据', { exact: true }).click();
+      await expect(row).toContainText('已' + label);
+    }
+  }
+  await row.getByText('备用连接').click();
+  const detail = page.getByRole('dialog', { name: '备用连接' });
+  await detail.getByRole('tab', { name: '动作历史' }).click();
+  const panel = detail.getByRole('tabpanel');
+  await expect(panel).toContainText('CREATE');
+  await expect(panel.getByRole('article', { name: /DISABLE/ })).toHaveCount(5);
+  await panel.getByTitle('2', { exact: true }).click();
+  await expect(panel).not.toContainText('CREATE');
+  await expect(panel.getByRole('article', { name: /ACTIVATE/ })).toHaveCount(1);
+  await panel.getByRole('button', { name: '切换为表格视图' }).click();
+  await expect(panel.locator('tr[data-row-key]')).toHaveCount(1);
+  await detail.getByText('刷新详情').click();
+  await expect(panel.getByText('ACTIVATE', { exact: true })).toHaveCount(1);
+  await panel.getByTitle('1', { exact: true }).click();
+  await expect(panel).toContainText('CREATE');
 });

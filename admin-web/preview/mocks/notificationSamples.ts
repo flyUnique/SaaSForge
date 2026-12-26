@@ -1,12 +1,5 @@
 import type { Fields } from './runtime';
 
-export function newestNotificationFirst(a: Fields, b: Fields) {
-  return (
-    Date.parse(String(b.updatedAt)) - Date.parse(String(a.updatedAt)) ||
-    String(b.id).localeCompare(String(a.id), 'en', { numeric: true })
-  );
-}
-
 // Keep the short onboarding catalog in the default tenant. The development tenant also exercises paging.
 export const notificationTopics = [
   ['import', '文件导入'],

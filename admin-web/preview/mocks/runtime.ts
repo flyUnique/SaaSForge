@@ -17,6 +17,13 @@ export function objectValue(value: unknown, label: string) {
   return value as Fields;
 }
 
+export function recentlyUpdatedFirst(a: Fields, b: Fields) {
+  return (
+    Date.parse(String(b.updatedAt)) - Date.parse(String(a.updatedAt)) ||
+    String(b.id).localeCompare(String(a.id), 'en', { numeric: true })
+  );
+}
+
 export function pageOf<T>(items: T[], params: URLSearchParams) {
   const pageNo = Math.max(1, Number(params.get('pageNo')) || 1);
   const pageSize = Math.max(1, Number(params.get('pageSize')) || 20);
