@@ -313,7 +313,7 @@ test('安装就绪后报表和依赖查询显示最新安装，可从状态返�
   await expectInstalledReport();
 });
 
-test('数据集安装并正式应用后，停用本地版本只改变对应资源的应用状态', async ({ consolePage: page }) => {
+async function applyDataset(page: Page) {
   const { main, history, dialog } = await releases(page);
   await main.getByText('创建跨环境发布').click();
   const select = (name: string, value: string) =>
@@ -339,6 +339,11 @@ test('数据集安装并正式应用后，停用本地版本只改变对应资�
   const item = main.locator('tr[data-row-key="1"]');
   await expect(item).toContainText('已正式应用');
   await expect(item).toContainText('编辑本地草稿');
+  return { main, item };
+}
+
+test('数据集安装并正式应用后，停用本地版本只改变对应资源的应用状态', async ({ consolePage: page }) => {
+  const { main, item } = await applyDataset(page);
   await item.getByText(/停用/).click();
   await page.locator('.ant-popconfirm').getByText('确定停用').click();
   await expect(item).toContainText('本地版本已更新');
@@ -683,4 +688,47 @@ test('发布结果管理资源在同一会话打开报表和查询，取消编�
   await expect(page).toHaveURL(/#\/platform\/metadata-releases\/installations\/1$/);
   await expect(resources.getByRole('link')).toHaveCount(2);
   await expect(main).toContainText('应用历史 · 1 次');
+});
+
+test('正式应用的数据集反复打开本地草稿保持版本和缓存设置，发布后才标记本地版本已更新', async ({
+  consolePage: page
+}) => {
+  const { main, item } = await applyDataset(page);
+  const status = main.getByRole('combobox', { name: '版本记录' });
+  await choose(page, status, '有归档版本');
+  await main.getByRole('button', { name: '查询', exact: true }).click();
+  await expect(main.locator('tr[data-row-key]')).toHaveCount(1);
+  await item.getByText('编辑本地草稿').click();
+  await expect(page).toHaveURL(/\/bi\/datasets\/\d+$/);
+  const url = page.url();
+  const ttl = main.getByLabel('缓存 TTL');
+  const publish = main.getByLabel('发布', { exact: true });
+  await main.getByText('高级设置').click();
+  await expect(ttl).toHaveValue('60');
+  await ttl.fill('300');
+  await main.getByLabel('保存草稿').click();
+  await expect(main.getByLabel('校验', { exact: true })).toBeEnabled();
+  await main.getByText('返回数据集列表').click();
+  await expect(main.locator('tr[data-row-key]')).toHaveCount(1);
+  await expect(item).toContainText('已正式应用');
+  await choose(page, status, '有草稿');
+  await main.getByRole('button', { name: '查询', exact: true }).click();
+  await expect(main.locator('tr[data-row-key]')).toHaveCount(2);
+  await item.getByText('编辑本地草稿').click();
+  await expect(page).toHaveURL(url);
+  await main.getByText('高级设置').click();
+  await expect(ttl).toHaveValue('300');
+  await main.getByLabel('校验', { exact: true }).click();
+  await expect(publish).toBeEnabled();
+  await publish.click();
+  await expect(main).toContainText('版本定义只读');
+  await expect(ttl).toBeDisabled();
+  await main.getByText('返回数据集列表').click();
+  await expect(item).toBeHidden();
+  await expect(main.locator('tr[data-row-key]')).toHaveCount(1);
+  await main.getByRole('button', { name: '重置', exact: true }).click();
+  await expect(item).toContainText('本地版本已更新');
+  await expect(main.locator('tr[data-row-key]')).toHaveCount(20);
+  await item.getByRole('link', { name: '发布中心' }).click();
+  await expect(page).toHaveURL(/#\/platform\/metadata-releases\/installations\/2$/);
 });
