@@ -31,7 +31,7 @@ import {
   encodeSandboxText
 } from './sandboxOutput';
 import { isInternalId } from '../../shared/utils/internalId';
-import { validByteOffset, workspacePath } from './sandboxInteractionValidation';
+import { validByteOffset, validPortPath, workspacePath } from './sandboxInteractionValidation';
 import { useSandboxAction } from './useSandboxAction';
 
 type Props = {
@@ -662,15 +662,24 @@ function PortPanel({
   onOperation,
   canExecute = true
 }: Props) {
-  const [port, setPort] = useState(8080);
+  const [port, setPort] = useState<number | null>(8080);
   const [leaseId, setLeaseId] = useState('');
   const [path, setPath] = useState('/');
   const action = useSandboxAction(sandboxId, active, canExecute);
   const blocked = action.busy || !canExecute;
+  const validPath = validPortPath(path);
+  const hasLease = !!leaseId.trim();
+  const validPort = port !== null && Number.isInteger(port) && port >= 1 && port <= 65535;
+  const revoked = action.result?.operation.operationType === 'PORT_REVOKE'
+    && action.result.operation.status === 'SUCCEEDED';
   useEffect(() => {
+    if (revoked) {
+      setLeaseId('');
+      return;
+    }
     const lease = action.result?.result?.payload.leaseId;
     if (typeof lease === 'string') setLeaseId(lease);
-  }, [action.result]);
+  }, [action.result, revoked]);
   const submit = (request: Omit<SandboxPortActionRequest, 'idempotencyKey'>) =>
     action.run(() =>
       sandboxPortAction(sandboxId, { ...request, idempotencyKey: key() })
@@ -690,15 +699,15 @@ function PortPanel({
       <Space>
         <InputNumber
           aria-label="沙箱端口"
-          min={1}
-          max={65535}
+          disabled={blocked}
+          aria-invalid={!validPort}
           value={port}
-          onChange={(value) => setPort(value ?? 8080)}
+          onChange={setPort}
         />
         <Button
-          disabled={blocked}
+          disabled={blocked || !validPort}
           onClick={() =>
-            void submit({
+            validPort && void submit({
               action: 'EXPOSE',
               port,
               protocol: 'http',
@@ -709,25 +718,40 @@ function PortPanel({
           暴露端口
         </Button>
       </Space>
+      {!validPort && (
+        <Typography.Text type="danger" role="alert">端口须为 1 至 65535 之间的整数</Typography.Text>
+      )}
       <label htmlFor="sandbox-port-lease">端口租约 ID</label>
       <Input
         id="sandbox-port-lease"
         value={leaseId}
         disabled={blocked}
-        onChange={(event) => setLeaseId(event.target.value)}
+        onChange={(event) => {
+          action.reset();
+          setLeaseId(event.target.value);
+        }}
       />
       <label htmlFor="sandbox-port-path">请求路径</label>
       <Input
         id="sandbox-port-path"
         value={path}
         disabled={blocked}
-        onChange={(event) => setPath(event.target.value)}
+        aria-invalid={!validPath}
+        onChange={(event) => {
+          if (action.result?.operation.operationType === 'PORT_REQUEST') action.reset();
+          setPath(event.target.value);
+        }}
         placeholder="/health"
       />
+      {!validPath && (
+        <Typography.Text type="danger" role="alert">
+          请输入以单个 / 开头的有效请求路径，不含域名、片段或相对目录
+        </Typography.Text>
+      )}
       <Space>
         <Button
           type="primary"
-          disabled={blocked || !leaseId || !path.startsWith('/')}
+          disabled={blocked || !hasLease || !validPath}
           onClick={() =>
             void submit({
               action: 'REQUEST',
@@ -741,21 +765,22 @@ function PortPanel({
           访问端口
         </Button>
         <Button
-          disabled={blocked || !leaseId}
+          disabled={blocked || !hasLease}
           onClick={() => void submit({ action: 'RESOLVE', leaseId })}
         >
           检查租约
         </Button>
         <Button
           danger
-          disabled={blocked || !leaseId}
+          disabled={blocked || !hasLease}
           onClick={() => void submit({ action: 'REVOKE', leaseId })}
         >
           撤销租约
         </Button>
       </Space>
       <ActionStatus action={action} onOperation={onOperation} />
-      {payload && (
+      {revoked && <Typography.Text role="status">端口租约已撤销</Typography.Text>}
+      {payload && !revoked && (
         <pre style={previewStyle}>
           {body !== undefined
             ? `HTTP ${payload.statusCode}\n${JSON.stringify(payload.headers, null, 2)}`

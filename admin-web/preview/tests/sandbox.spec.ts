@@ -133,7 +133,7 @@ test('沙箱命令输入输出、文件写入回读与端口租约均留在当�
   await expect(drawer).toContainText('HTTP 200');
   await expect(drawer.getByLabel('端口响应')).toContainText('8080');
   await drawer.getByText('撤销租约').click();
-  await expect(drawer).toContainText('"revoked": true');
+  await expect(drawer).toContainText('端口租约已撤销');
 });
 
 test('沙箱关闭输入或中断后能回看进程、事件内容和操作记录', async ({ consolePage: page }) => {

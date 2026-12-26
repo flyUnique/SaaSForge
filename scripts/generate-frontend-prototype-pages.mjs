@@ -39,7 +39,7 @@ const suites = [
   [/^platform\/(?:cache-policies|data-retention)$/, 'maintenance'],
   [/^platform\/managed-function-routes$/, 'managedFunctions', 'maintenance'],
   [/^platform\/credentials$/, 'credentials', 'credentialOAuth', 'credentialProviders', 'credentialNative', 'parseSubscriptions', 'imChannels', 'httpProfiles', 'agentResources', 'messagingRevisions', 'messageAccounts', 'linkedTabs'],
-  [/^platform\/(?:sandboxes|sandbox-configs)$/, 'sandbox', 'sandboxRoutes', 'sandboxConfig', 'sandboxProcesses', 'sandboxFiles'],
+  [/^platform\/(?:sandboxes|sandbox-configs)$/, 'sandbox', 'sandboxRoutes', 'sandboxConfig', 'sandboxProcesses', 'sandboxFiles', 'sandboxPorts'],
   [/^platform\/messages$/, 'messages', 'messagesHttp', 'messageTemplates', 'messageRules', 'messageAccounts', 'messageSignature', 'messageAttachments'],
   [/^platform\/messages\/records$/, 'messages', 'messagesHttp'],
   [/^platform\/file-parsing\/profiles(?:\/.*)?$/, 'parsing', 'golden', 'parseFlows', 'parseDiagnostics', 'parseProfiles'],

@@ -56,23 +56,27 @@ function createProcessOutput(executable: string, limit: number) {
 function createWorkspace() {
   const file = createSandboxFiles();
   const leases = new Map<string, Fields>();
-  function port(body: Fields, operationId: string) {
+  function port(body: Fields, expiresAt: string) {
     if (body.action === 'EXPOSE') {
+      const leaseId = 'sandbox-port-' + crypto.randomUUID();
+      const deadline = Math.min(Date.parse(expiresAt), Date.now() + Number(body.ttlSeconds ?? 600) * 1000);
       const lease = {
-        leaseId: operationId,
+        leaseId,
         port: body.port,
-        protocol: body.protocol,
-        expiresAt: expires(body.ttlSeconds ?? 600)
+        expiresAt: new Date(Math.floor(deadline / 1000) * 1000).toISOString().replace('.000Z', 'Z')
       };
-      leases.set(operationId, lease);
+      leases.set(leaseId, lease);
       return lease;
     }
     const key = String(body.leaseId);
-    const lease = leases.get(key);
-    if (!lease) throw new MockFailure('租约不存在或已经撤销');
     if (body.action === 'REVOKE') {
       leases.delete(key);
-      return { revoked: true };
+      return {};
+    }
+    const lease = leases.get(key);
+    if (!lease || Date.parse(String(lease.expiresAt)) <= Date.now()) {
+      leases.delete(key);
+      return undefined;
     }
     if (body.action === 'REQUEST')
       return {
@@ -388,8 +392,15 @@ export function createSandbox(config: SandboxConfig) {
       );
     }
     if (kind === 'ports') {
-      const operationId = next();
-      return log(sandbox, 'PORT_' + body.action, body, operationId, sandbox.workspace.port(body, operationId));
+      const type = 'PORT_' + body.action;
+      const payload = sandbox.workspace.port(body, String(info.expiresAt));
+      if (!payload)
+        return Object.assign(log(sandbox, type, body, next(), undefined, 'FAILED'), {
+          safeErrorCode: 'SANDBOX_PORT_NOT_FOUND',
+          safeErrorMessage: 'sandbox port lease does not exist'
+        });
+      const resultKind = body.action === 'REQUEST' ? 'PORT_HTTP' : body.action === 'REVOKE' ? 'EMPTY' : 'PORT_LEASE';
+      return log(sandbox, type, body, next(), payload, 'SUCCEEDED', resultKind);
     }
   };
 }
