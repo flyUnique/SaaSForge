@@ -976,6 +976,28 @@ describe('RoleDetailPanel', () => {
     expect(screen.getByText('Alice')).toBeInTheDocument();
   });
 
+  it('refreshes the visible user filter when an earlier removal finishes', async () => {
+    const user = userEvent.setup();
+    arrangeDefaultResponses();
+    const removal = deferred<void>();
+    iamApiMock.removeRoleUser.mockReturnValueOnce(removal.promise);
+    iamApiMock.listRoleUsers.mockImplementation(async (_roleId: string, query: { keyword?: string }) =>
+      query.keyword === 'bob' ? assignableUsersPage : assignedUsersPage
+    );
+
+    render(<RoleDetailPanel area="PLATFORM_CONFIG" role={role} canManageRole canGrantRole onBack={vi.fn()} />);
+    await user.click(await screen.findByRole('tab', { name: '用户' }));
+    await user.click(await screen.findByRole('button', { name: '移除 Alice' }));
+    await user.click(await screen.findByRole('button', { name: 'OK' }));
+    await user.type(screen.getByPlaceholderText('搜索用户名或姓名'), 'bob{enter}');
+    expect(await screen.findByText('Bob')).toBeVisible();
+    await act(async () => removal.resolve());
+    await waitFor(() => expect(iamApiMock.listRoleUsers).toHaveBeenCalledTimes(3));
+    expect(iamApiMock.listRoleUsers).toHaveBeenLastCalledWith('5001', { pageNo: 1, pageSize: 20, keyword: 'bob' });
+    expect(screen.queryByText('Alice')).not.toBeInTheDocument();
+    expect(screen.getByText('Bob')).toBeVisible();
+  });
+
   it('ignores an older assigned-user response after a newer search completes', async () => {
     const user = userEvent.setup();
     arrangeDefaultResponses();

@@ -1,11 +1,11 @@
 import { renderIamStatus } from '../IamPresentation';
 import { ActionPopconfirm, ResponsiveTable } from '@saasforge/platform-console';
-import { useEditorInteraction, useSubmissionLock } from '@saasforge/platform-console';
+import { useEditorInteraction, usePageRequest, useSubmissionLock } from '@saasforge/platform-console';
 import { usePageFeedback } from '@saasforge/platform-console';
 
 import { Alert, Button, Card, Checkbox, Empty, Input, Modal, Pagination, Space } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
 import type { IamRoleUser } from '../../../shared/api/iamApi';
 import {
@@ -14,7 +14,7 @@ import {
   listRoleUsers,
   removeRoleUser
 } from '../../../shared/api/iamApi';
-import type { PageResult } from '../../../shared/api/pageTypes';
+import type { PageQuery } from '../../../shared/api/pageTypes';
 import { usePaginationState } from '../../../shared/hooks/usePaginationState';
 
 type RoleUsersTabProps = {
@@ -22,14 +22,7 @@ type RoleUsersTabProps = {
   canGrantRole: boolean;
 };
 
-const emptyRoleUserPage: PageResult<IamRoleUser> = {
-  items: [],
-  total: 0,
-  pageNo: 1,
-  pageSize: 20,
-  totalPages: 0,
-  hasNext: false
-};
+type UserQuery = PageQuery & { keyword?: string };
 
 function userLabel(user: IamRoleUser) {
   return user.displayName ?? user.username ?? user.userId;
@@ -45,25 +38,16 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
   const removeUserLock = useSubmissionLock();
   const refreshButton = useRef<HTMLButtonElement>(null);
   const { message, feedbackError } = usePageFeedback();
-  const [assignedPage, setAssignedPage] = useState<PageResult<IamRoleUser>>(emptyRoleUserPage);
   const [assignedKeyword, setAssignedKeyword] = useState('');
-  const [assignedLoading, setAssignedLoading] = useState(false);
-  const [assignedError, setAssignedError] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
-  const [assignablePage, setAssignablePage] = useState<PageResult<IamRoleUser>>(emptyRoleUserPage);
   const [assignableKeyword, setAssignableKeyword] = useState('');
   const [assignableSearchValue, setAssignableSearchValue] = useState('');
-  const [assignableLoading, setAssignableLoading] = useState(false);
-  const [assignableError, setAssignableError] = useState(false);
   const [selectedUsers, setSelectedUsers] = useState(() => new Map<string, IamRoleUser>());
   const addInteraction = useEditorInteraction({ open: modalOpen, identity: canGrantRole, onClose: closeAddModal });
   const [removingUserId, setRemovingUserId] = useState<string>();
   const [mutationError, setMutationError] = useState<string>();
   const assignedPagination = usePaginationState();
   const assignablePagination = usePaginationState();
-  const assignedRequestVersion = useRef(0);
-  const assignableRequestVersion = useRef(0);
-
   const assignedQuery = useMemo(
     () => assignedKeyword
       ? { ...assignedPagination.pageQuery, keyword: assignedKeyword }
@@ -77,63 +61,14 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
     [assignableKeyword, assignablePagination.pageQuery]
   );
 
-  const loadAssignedUsers = useCallback(async () => {
-    const currentRequestVersion = ++assignedRequestVersion.current;
-    setAssignedLoading(true);
-    setAssignedError(false);
-    try {
-      const nextPage = await listRoleUsers(roleId, assignedQuery);
-      if (currentRequestVersion === assignedRequestVersion.current) {
-        setAssignedPage(nextPage);
-      }
-    } catch {
-      if (currentRequestVersion === assignedRequestVersion.current) {
-        setAssignedError(true);
-        message.error('角色用户加载失败');
-      }
-    } finally {
-      if (currentRequestVersion === assignedRequestVersion.current) {
-        setAssignedLoading(false);
-      }
-    }
-  }, [message, assignedQuery, roleId]);
-
-  const loadAssignableUsers = useCallback(async () => {
-    const currentRequestVersion = ++assignableRequestVersion.current;
-    setAssignableLoading(true);
-    setAssignableError(false);
-    try {
-      const nextPage = await listAssignableRoleUsers(roleId, assignableQuery);
-      if (currentRequestVersion === assignableRequestVersion.current) {
-        setAssignablePage(nextPage);
-      }
-    } catch {
-      if (currentRequestVersion === assignableRequestVersion.current) {
-        setAssignableError(true);
-        message.error('可添加用户加载失败');
-      }
-    } finally {
-      if (currentRequestVersion === assignableRequestVersion.current) {
-        setAssignableLoading(false);
-      }
-    }
-  }, [message, assignableQuery, roleId]);
-
-  useEffect(() => {
-    void loadAssignedUsers();
-    return () => {
-      assignedRequestVersion.current += 1;
-    };
-  }, [loadAssignedUsers]);
-
-  useEffect(() => {
-    if (modalOpen) {
-      void loadAssignableUsers();
-      return () => {
-        assignableRequestVersion.current += 1;
-      };
-    }
-  }, [loadAssignableUsers, modalOpen]);
+  const fetchAssigned = useCallback((query: UserQuery) => listRoleUsers(roleId, query), [roleId]);
+  const fetchAssignable = useCallback((query: UserQuery) => listAssignableRoleUsers(roleId, query), [roleId]);
+  const {
+    page: assignedPage, loading: assignedLoading, error: assignedError, reload: loadAssignedUsers
+  } = usePageRequest(true, fetchAssigned, assignedQuery, '角色用户加载失败，请重试。', assignedPagination.setPage);
+  const {
+    page: assignablePage, loading: assignableLoading, error: assignableError, reload: loadAssignableUsers
+  } = usePageRequest(modalOpen, fetchAssignable, assignableQuery, '可添加用户加载失败，请重试。', assignablePagination.setPage);
 
   const assignedUserIds = useMemo(
     () => new Set(assignedPage.items.map((user) => user.userId)),
@@ -141,6 +76,7 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
   );
 
   function searchAssignedUsers(value: string) {
+    setMutationError(undefined);
     assignedPagination.setPage(1);
     setAssignedKeyword(value.trim());
   }
@@ -163,24 +99,12 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
 
   function openAddModal() {
     if (addInteraction.isLocked()) return;
-    assignableRequestVersion.current += 1;
     setMutationError(undefined);
-    setAssignableError(false);
-    setAssignableLoading(false);
-    setAssignablePage(emptyRoleUserPage);
-    setSelectedUsers(new Map());
-    setAssignableKeyword('');
-    setAssignableSearchValue('');
-    assignablePagination.setPage(1);
     setModalOpen(true);
   }
 
   function closeAddModal() {
-    assignableRequestVersion.current += 1;
     setModalOpen(false);
-    setAssignableLoading(false);
-    setAssignableError(false);
-    setAssignablePage(emptyRoleUserPage);
     setAssignableKeyword('');
     setAssignableSearchValue('');
     setSelectedUsers(new Map());
@@ -277,7 +201,7 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
         )}
       >
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
-          {assignedError && <Alert type="error" showIcon message="角色用户加载失败，请重试。" />}
+          {assignedError && <Alert type="error" showIcon message={assignedError} />}
           {mutationError && !modalOpen && <Alert type="error" showIcon message={mutationError} />}
           <ResponsiveTable
             recordLayout={{ title: 'displayName', status: 'status' }}
@@ -310,7 +234,7 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
         onCancel={() => void addInteraction.close()}
       >
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
-          {assignableError && <Alert type="error" showIcon message="可添加用户加载失败，请重试。"
+          {assignableError && <Alert type="error" showIcon message={assignableError}
             action={<Button onClick={() => void loadAssignableUsers()} disabled={addInteraction.pending}>重试</Button>} />}
           {mutationError && <Alert type="error" showIcon message={mutationError} />}
           <Input.Search disabled={addInteraction.pending} aria-label="搜索可添加用户"

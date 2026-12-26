@@ -864,7 +864,8 @@
       "pageSource": "admin-web/src/pages/rbac/RbacPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "directory.spec.ts"
+        "directory.spec.ts",
+        "roleUsers.spec.ts"
       ]
     },
     {
