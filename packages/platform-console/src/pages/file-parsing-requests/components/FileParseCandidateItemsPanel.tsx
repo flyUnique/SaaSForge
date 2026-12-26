@@ -5,8 +5,8 @@ import { usePageFeedback } from '../../../shared/design/usePageFeedback';
 
 import { Alert, Button, Card, Descriptions, Input, Space, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import type { Key } from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ComponentRef, Key } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import type {
   FileParseCandidateItem,
@@ -26,6 +26,9 @@ import { PermissionGate } from '../../../features/permissions/PermissionGate';
 import { FileParseSafeSummary } from './FileParseSafeSummary';
 
 const { TextArea } = Input;
+const defaultReasonCode = 'MANUAL_REJECT';
+const defaultReason = '人工拒绝候选项';
+type ReviewField = 'code' | 'reason' | 'candidate';
 const candidateStatePresentation: Record<FileParseCandidateItemState, { label: string; color?: string }> = {
   DRAFT: { label: '草稿' },
   READY: { label: '待审核', color: 'gold' },
@@ -63,7 +66,7 @@ function CandidateItemsOwner({
   const mutations = useSubmissionLock();
   useEffect(() => onPendingChange?.(mutations.pending), [onPendingChange, mutations.pending]);
   useEffect(() => () => onPendingChange?.(false), [onPendingChange]);
-  const { message, feedbackError } = usePageFeedback();
+  const { message, feedbackError, clearError } = usePageFeedback();
   const [items, setItems] = useState<FileParseCandidateItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string>();
@@ -72,8 +75,13 @@ function CandidateItemsOwner({
   const detailOwner = useRef<string>();
   const detailSelection = useRef(0);
   const [candidateEditor, setCandidateEditor] = useState('');
-  const [rejectReasonCode, setRejectReasonCode] = useState('MANUAL_REJECT');
-  const [rejectReason, setRejectReason] = useState('人工拒绝候选项');
+  const [rejectReasonCode, setRejectReasonCode] = useState(defaultReasonCode);
+  const [rejectReason, setRejectReason] = useState(defaultReason);
+  const reviewErrorId = useId();
+  const [reviewError, setReviewError] = useState<{ field: ReviewField; message: string }>();
+  const codeRef = useRef<ComponentRef<typeof Input>>(null);
+  const reasonRef = useRef<ComponentRef<typeof Input>>(null);
+  const editorRef = useRef<ComponentRef<typeof TextArea>>(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [itemsRefreshRevision, setItemsRefreshRevision] = useState(0);
   const itemsReadRevision = useRef(0);
@@ -138,6 +146,11 @@ function CandidateItemsOwner({
 
   async function loadDetail(item: FileParseCandidateItem) {
     const isCurrent = requests.begin('detail');
+    clearError();
+    if (detailOwner.current !== item.candidateItemId) {
+      setDetail(null);
+      setCandidateEditor('');
+    }
     detailOwner.current = item.candidateItemId;
     detailSelection.current += 1;
     setActionKey(`detail:${item.candidateItemId}`);
@@ -145,6 +158,9 @@ function CandidateItemsOwner({
       const loaded = await getFileParseCandidateItem(requestId, item.candidateItemId);
       if (!isCurrent()) return;
       setDetail(loaded);
+      setRejectReasonCode(defaultReasonCode);
+      setRejectReason(defaultReason);
+      setReviewError(undefined);
       setCandidateEditor(stringifyJson(loaded.candidate));
     } catch (error) {
       if (!isCurrent()) return;
@@ -154,6 +170,26 @@ function CandidateItemsOwner({
     }
   }
 
+  function invalidField(field: ReviewField, message: string) {
+    setReviewError({ field, message });
+    const refs = { code: codeRef, reason: reasonRef, candidate: editorRef };
+    refs[field].current?.focus();
+  }
+
+  function reviewInput(field: ReviewField) {
+    const invalid = reviewError?.field === field;
+    return {
+      'aria-invalid': invalid,
+      'aria-describedby': invalid ? reviewErrorId : undefined,
+      status: invalid ? 'error' as const : undefined,
+      onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        if (invalid) setReviewError(undefined);
+        const update = { code: setRejectReasonCode, reason: setRejectReason, candidate: setCandidateEditor };
+        update[field](event.target.value);
+      }
+    };
+  }
+
   async function acceptItem() {
     return mutations.run(async () => {
     const isCurrent = requests.begin('mutation');
@@ -161,12 +197,21 @@ function CandidateItemsOwner({
     if (!detail) {
       return;
     }
+    let reviewedCandidate: unknown;
+    try {
+      reviewedCandidate = JSON.parse(candidateEditor);
+    } catch {
+      return invalidField('candidate', '候选项 JSON 无效');
+    }
+    if (!reviewedCandidate || typeof reviewedCandidate !== 'object' || Array.isArray(reviewedCandidate)) {
+      return invalidField('candidate', '候选内容必须是 JSON 对象');
+    }
     setActionKey('accept-item');
     try {
       await acceptFileParseCandidateItem(requestId, detail.candidateItemId, {
         candidateItemVersionNo: detail.versionNo,
         candidateDigest: detail.candidateDigest,
-        reviewedCandidate: parseJson(candidateEditor)
+        reviewedCandidate
       });
       if (!isCurrent()) return;
       message.success('已保存解析数据');
@@ -191,16 +236,8 @@ function CandidateItemsOwner({
     }
     const normalizedReasonCode = rejectReasonCode.trim();
     const normalizedReason = rejectReason.trim();
-    if (!normalizedReasonCode) {
-      if (!isCurrent()) return;
-      message.error('请输入拒绝原因编码');
-      return;
-    }
-    if (!normalizedReason) {
-      if (!isCurrent()) return;
-      message.error('请输入拒绝原因');
-      return;
-    }
+    if (!normalizedReasonCode) return invalidField('code', '请输入拒绝原因编码');
+    if (!normalizedReason) return invalidField('reason', '请输入拒绝原因');
     setActionKey('reject-item');
     try {
       await rejectFileParseCandidateItem(requestId, detail.candidateItemId, {
@@ -453,16 +490,19 @@ function CandidateItemsOwner({
                 <Descriptions.Item label="结构版本">{detail.schemaVersion}</Descriptions.Item>
                 <Descriptions.Item label="候选项摘要值">{detail.candidateDigest}</Descriptions.Item>
               </Descriptions>
+              {showReviewActions && reviewError && (
+                <Alert id={reviewErrorId} showIcon type="error" message={reviewError.message} />
+              )}
               {showReviewActions ? (
                 <Space direction="vertical" size={8} style={{ width: '100%' }}>
                   <Input aria-label="拒绝原因编码"
                     value={rejectReasonCode}
-                    onChange={(event) => setRejectReasonCode(event.target.value)}
+                    ref={codeRef} {...reviewInput('code')}
                     placeholder="拒绝原因编码"
                   />
                   <Input aria-label="拒绝原因"
                     value={rejectReason}
-                    onChange={(event) => setRejectReason(event.target.value)}
+                    ref={reasonRef} {...reviewInput('reason')}
                     placeholder="拒绝原因"
                   />
                 </Space>
@@ -472,7 +512,7 @@ function CandidateItemsOwner({
                 rows={12}
                 spellCheck={false}
                 disabled={!showReviewActions || Boolean(actionKey)}
-                onChange={(event) => setCandidateEditor(event.target.value)}
+                ref={editorRef} {...reviewInput('candidate')}
               />
             </Space>
           </Card>
@@ -480,14 +520,6 @@ function CandidateItemsOwner({
       </Space>
     </Card>
   )}</>;
-}
-
-function parseJson(value: string): unknown {
-  try {
-    return JSON.parse(value);
-  } catch {
-    throw new Error('候选项 JSON 无效');
-  }
 }
 
 function stringifyJson(value: unknown): string {

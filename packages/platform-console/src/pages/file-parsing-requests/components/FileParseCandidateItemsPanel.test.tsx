@@ -428,6 +428,47 @@ describe('FileParseCandidateItemsPanel', () => {
     expect(screen.getByText(/1002: ALREADY_REVIEWED/)).toBeInTheDocument();
   });
 
+  it('scopes manual reasons and validation feedback to the selected candidate', async () => {
+    const user = userEvent.setup();
+    const second = { ...candidateItem(), candidateItemId: '1001', itemCode: 'item-2' };
+    apiMocks.listFileParseCandidateItems.mockResolvedValue([candidateItem(), second]);
+    apiMocks.getFileParseCandidateItem.mockResolvedValueOnce(candidateItemDetail())
+      .mockResolvedValueOnce({ ...candidateItemDetail(), ...second });
+    renderPanel({ canReadSensitive: true, canReview: true });
+    const buttons = await screen.findAllByRole('button', { name: /加载敏感详情/ });
+    await user.click(buttons[0]);
+    const code = await screen.findByLabelText('拒绝原因编码');
+    const reason = screen.getByLabelText('拒绝原因');
+    fireEvent.change(code, { target: { value: 'MISSING' } });
+    await user.clear(reason);
+    await user.click(screen.getByRole('button', { name: '拒绝候选项' }));
+    expect(reason).toHaveFocus();
+    expect(reason).toHaveAccessibleDescription('请输入拒绝原因');
+    await user.click(buttons[1]);
+    await screen.findByText('候选项敏感详情：item-2');
+    expect(screen.getByLabelText('拒绝原因编码')).toHaveValue('MANUAL_REJECT');
+    expect(screen.getByLabelText('拒绝原因')).toHaveValue('人工拒绝候选项');
+    expect(screen.queryByText('请输入拒绝原因')).not.toBeInTheDocument();
+  });
+
+  it('focuses the invalid candidate instead of accepting malformed or non-object JSON', async () => {
+    const user = userEvent.setup();
+    renderPanel({ canReadSensitive: true, canReview: true });
+    await user.click(await screen.findByRole('button', { name: /加载敏感详情/ }));
+    const editor = await screen.findByLabelText('候选内容 JSON');
+    for (const value of ['{', 'null', '[]', 'true']) {
+      fireEvent.change(editor, { target: { value } });
+      await user.click(screen.getByRole('button', { name: '保存解析数据' }));
+      expect(editor).toHaveFocus();
+      expect(editor).toHaveAttribute('aria-invalid', 'true');
+      expect(editor).toHaveValue(value);
+      expect(apiMocks.acceptFileParseCandidateItem).not.toHaveBeenCalled();
+    }
+    fireEvent.change(editor, { target: { value: '{}' } });
+    expect(editor).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.queryByText('候选内容必须是 JSON 对象')).not.toBeInTheDocument();
+  });
+
   it('does not submit a reject review when the reason is blank', async () => {
     const user = userEvent.setup();
     renderPanel({ canReadSensitive: true, canReview: true });

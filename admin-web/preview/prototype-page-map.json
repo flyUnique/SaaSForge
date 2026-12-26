@@ -401,7 +401,8 @@
         "parsing.spec.ts",
         "golden.spec.ts",
         "parseFlows.spec.ts",
-        "parseDiagnostics.spec.ts"
+        "parseDiagnostics.spec.ts",
+        "parseReview.spec.ts"
       ]
     },
     {
