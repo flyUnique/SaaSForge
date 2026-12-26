@@ -1,6 +1,7 @@
 import type { FormInstance } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConfirmAction } from '../design/useFeedback';
+import { firstInvalidField } from '../utils/formValidation';
 import { useSubmissionLock } from './useSubmissionLock';
 
 /** Opt-in lifecycle for one editor; callers retain validation, permissions and the write contract. */
@@ -54,12 +55,8 @@ export function useEditorInteraction({ open, identity, busy = false, isDirty, on
       catch (failure) {
         if (token !== generation.current) return;
         if (form && failure && typeof failure === 'object' && 'errorFields' in failure) {
-          const { errorFields, outOfDate } = failure as {
-            errorFields?: Array<{ name: (string | number)[] }>;
-            outOfDate?: boolean;
-          };
-          const name = errorFields?.[0]?.name;
-          if (name && !outOfDate) setInvalidField({ form, name, token });
+          const name = firstInvalidField(failure);
+          if (name) setInvalidField({ form, name, token });
           return;
         }
         setError('保存失败，输入已保留，请检查后重试。');

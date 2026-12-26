@@ -61,6 +61,7 @@ test('修改密码校验不一致，取消后清空表单，提交返回当前�
   await form.getByLabel('确认新密码').fill('different');
   await ok.click();
   await expect(form).toContainText('两次输入的新密码不一致');
+  await expect(form.getByLabel('确认新密码')).toBeFocused();
   await form.getByRole('button', { name: /取\s*消/ }).click();
   await expect(form).toBeHidden();
   await open();
@@ -137,6 +138,8 @@ test('模拟账号拒绝错误密码，修改后两个工作区共用新值，�
   await page.getByRole('menuitem', { name: '平台配置' }).click();
   await expect(page).toHaveURL(/#\/platform\/scheduled-tasks/);
   await open();
+  await form.getByRole('button', { name: /确\s*定/ }).click();
+  await expect(form.getByLabel('当前密码', { exact: true })).toBeFocused();
   await submit('demo', 'demo-second');
   await expect(form).toContainText('当前密码不正确');
   await expect(form.getByLabel('新密码', { exact: true })).toHaveValue('demo-second');

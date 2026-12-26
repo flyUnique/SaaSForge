@@ -89,7 +89,11 @@ async function pdfFile() {
 
 test('新增文档模板校验编码、文件类型和重复版本，修正后带有默认字段映射并按编码排序', async ({ consolePage: page }) => {
   const { rows, editor, upload, create, save } = await library(page);
-  await create('NDA!');
+  await create('');
+  await save();
+  await expect(editor.getByLabel('模板编码')).toBeFocused();
+  await expect(editor.getByLabel('模板名称')).toHaveValue('保密协议');
+  await editor.getByLabel('模板编码').fill('NDA!');
   await save();
   await expect(editor).toContainText('请选择文档模板文件');
   await upload.setInputFiles(await docxFile());
@@ -162,6 +166,9 @@ test('删除新映射可取消，确认后可直接编辑模板，受引用的�
   const form = page.getByRole('dialog', { name: /新增字段映射|编辑字段映射/ });
   await original.getByText('管理映射').click();
   await mapping.getByRole('button', { name: '新增映射' }).click();
+  await form.getByLabel('映射编码').fill('');
+  await save(form);
+  await expect(form.getByLabel('映射编码')).toBeFocused();
   await form.getByLabel('映射编码').fill('DEFAULT');
   await form.getByLabel('映射名称').fill('补充字段');
   await save(form);

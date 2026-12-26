@@ -287,12 +287,7 @@ export function DocumentTemplateLibraryPanel() {
   }
 
   async function handleTemplateSubmit() {
-    let values: TemplateFormValues;
-    try {
-      values = await templateForm.validateFields();
-    } catch {
-      return;
-    }
+    const values = await templateForm.validateFields();
     const { value: configPayload, error: configurationError } = configurationDraft.current;
     if (configurationError) return;
     setSaving(true);
@@ -332,12 +327,7 @@ export function DocumentTemplateLibraryPanel() {
     if (!editingMapping) {
       return;
     }
-    let values: MappingFormValues;
-    try {
-      values = await mappingForm.validateFields();
-    } catch {
-      return;
-    }
+    const values = await mappingForm.validateFields();
     let definition: DocumentTemplateMappingDefinition;
     if (mappingDraft.current.error) return;
     try {

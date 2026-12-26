@@ -131,6 +131,10 @@ test('租户策略限额、取消修改、版本历史和停用执行约束', as
   const tenant = rows.filter({ hasText: 'TENANT' });
   await main.getByText('新建策略', { exact: true }).click();
   await action('下一步').click();
+  await drawer.locator('#maxToolCalls').fill('0');
+  await action('完成').click();
+  await expect(drawer).toContainText('请输入正整数');
+  await expect(drawer.locator('#maxToolCalls')).toBeFocused();
   await drawer.locator('#maxToolCalls').fill('9');
   await action('完成').click();
   await expect(tenant).toContainText('9');

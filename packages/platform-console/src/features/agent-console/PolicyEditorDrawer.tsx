@@ -1,6 +1,7 @@
 import { Alert, Form, Input, InputNumber, Select, Switch } from 'antd';
 import { type ReactNode, useEffect, useState } from 'react';
 
+import { validateForm } from '../../shared/utils/formValidation';
 import type {
   AgentCapability,
   AgentDefinitionDetail,
@@ -88,11 +89,7 @@ export function PolicyEditorDrawer({
       setCurrent(1);
       return;
     }
-    try {
-      await form.validateFields(['maxModelTurns', 'maxToolCalls', 'maxWriteActions']);
-    } catch {
-      return;
-    }
+    if (!await validateForm(form, ['maxModelTurns', 'maxToolCalls', 'maxWriteActions'])) return;
     const values = form.getFieldsValue(true);
     const scopeRefId = values.targetScope === 'APP' || values.targetScope === 'TENANT'
       ? undefined

@@ -1,3 +1,4 @@
+import { validateForm } from '../../shared/utils/formValidation';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import type { ReactNode } from 'react';
@@ -580,17 +581,6 @@ function defaultReleaseValues(modelProfileCode: string | undefined): ReleaseForm
     minimumApprovalMode: 'NONE',
     audiences: ['agent-runtime']
   };
-}
-
-async function validateForm<T extends object>(
-  form: { validateFields: (nameList?: Array<keyof T | string>) => Promise<T> },
-  nameList?: Array<keyof T | string>
-) {
-  try {
-    return await form.validateFields(nameList);
-  } catch {
-    return undefined;
-  }
 }
 
 function normalizeOptionalText<T extends Record<string, unknown>>(values: T): T {

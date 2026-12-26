@@ -36,6 +36,7 @@ import {
   Tag,
   Tree,
   Typography} from 'antd';
+import type { InputProps } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { DataNode } from 'antd/es/tree';
 import dayjs from 'dayjs';
@@ -298,23 +299,20 @@ function presetExpiresAt(preset?: ExpiryPreset) {
   return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
 }
 
-const ipAllowlistRules = [
-  {
-    validator: async (_: unknown, values?: string[]) => {
-      const invalidEntry = normalizeIpAllowlist(values).find((value) => !isValidIpAllowlistEntry(value));
-      if (invalidEntry) {
-        throw new Error(`IP 或 CIDR 格式不正确：${invalidEntry}`);
-      }
+function ipAllowlistRule(draft: string) {
+  return {
+    validator: async (_: unknown, values: string[] = []) => {
+      const invalidEntry = normalizeIpAllowlist([...values, draft]).find((value) => !isValidIpAllowlistEntry(value));
+      if (invalidEntry) throw new Error(`IP 或 CIDR 格式不正确：${invalidEntry}`);
     }
-  }
-];
+  };
+}
 
-type IpAllowlistInputProps = {
+type IpAllowlistInputProps = Pick<InputProps, 'id' | 'aria-invalid' | 'aria-describedby'> & {
   disabled?: boolean;
   value?: string[];
   onChange?: (value: string[]) => void;
   draft: string;
-  draftError: string | null;
   onDraftChange: (value: string) => void;
   onDraftErrorChange: (value: string | null) => void;
 };
@@ -324,9 +322,9 @@ function IpAllowlistInput({
   value = [],
   onChange,
   draft,
-  draftError,
   onDraftChange,
-  onDraftErrorChange
+  onDraftErrorChange,
+  ...inputProps
 }: IpAllowlistInputProps) {
   function commitDraft(rawValue = draft) {
     if (disabled) return;
@@ -387,11 +385,10 @@ function IpAllowlistInput({
       )}
       <Space.Compact style={{ width: '100%' }}>
         <Input
-          id="api-key-allowed-ip-cidrs"
+          {...inputProps}
           value={draft}
           placeholder="添加 IPv4 或 CIDR"
           onBlur={() => commitDraft()}
-          status={draftError ? 'error' : undefined}
           onChange={(event) => {
             onDraftChange(event.target.value);
             onDraftErrorChange(null);
@@ -406,7 +403,6 @@ function IpAllowlistInput({
           onClick={() => commitDraft()}
         />
       </Space.Compact>
-      {draftError && <Typography.Text type="danger">{draftError}</Typography.Text>}
     </Space>
   );
 }
@@ -496,7 +492,6 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
     setKeyIssuance(current => current?.signal.aborted ? null : current);
   }, [canCreateApiKeys, canIssueReset]);
   const [ipDraft, setIpDraft] = useState('');
-  const [ipDraftError, setIpDraftError] = useState<string | null>(null);
 
   const availablePermissions = useMemo(() => uniquePermissions(
     permissionCatalog
@@ -666,7 +661,6 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       allowedIpCidrs: []
     });
     setIpDraft('');
-    setIpDraftError(null);
     setDialogMode('create');
   }
 
@@ -682,7 +676,6 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       allowedIpCidrs: apiKey.allowedIpCidrs
     });
     setIpDraft('');
-    setIpDraftError(null);
     setDialogMode('edit');
   }
 
@@ -690,7 +683,6 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
     setDialogMode(null);
     setActiveApiKey(null);
     setIpDraft('');
-    setIpDraftError(null);
     form.resetFields();
   }, [form]);
 
@@ -778,27 +770,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
 
   async function handleSubmit() {
     return handleSubmitLock.run(async () => {
-    const pendingIpEntries = normalizeIpAllowlist([ipDraft]);
-    const invalidPendingIp = pendingIpEntries.find((entry) => !isValidIpAllowlistEntry(entry));
-    if (invalidPendingIp) {
-      setIpDraftError(`IP 或 CIDR 格式不正确：${invalidPendingIp}`);
-      return;
-    }
-    if (pendingIpEntries.length > 0) {
-      form.setFieldValue(
-        'allowedIpCidrs',
-        normalizeIpAllowlist([...(form.getFieldValue('allowedIpCidrs') ?? []), ...pendingIpEntries])
-      );
-      setIpDraft('');
-      setIpDraftError(null);
-    }
-
-    let values: ApiKeyFormValues;
-    try {
-      values = await form.validateFields();
-    } catch {
-      return;
-    }
+    const values = await form.validateFields();
     const scenarioCode = values.scenarioCode?.trim();
     const noExpiryReason = values.noExpiryReason?.trim();
     const expiresAt = values.expiryPreset === 'CUSTOM'
@@ -809,7 +781,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       keyType: values.keyType,
       ...(values.keyType !== 'SHORT_TERM' && scenarioCode ? { scenarioCode } : {}),
       ...(values.keyType === 'NO_EXPIRY' && noExpiryReason ? { noExpiryReason } : {}),
-      allowedIpCidrs: normalizeIpAllowlist(values.allowedIpCidrs),
+      allowedIpCidrs: normalizeIpAllowlist([...(values.allowedIpCidrs ?? []), ipDraft]),
       ...(values.keyType !== 'NO_EXPIRY' && expiresAt ? { expiresAt } : {})
     };
     setSaving(true);
@@ -1222,14 +1194,15 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
           <Form.Item
             label="IP 白名单"
             name="allowedIpCidrs"
-            htmlFor="api-key-allowed-ip-cidrs"
-            rules={ipAllowlistRules}
+            rules={[ipAllowlistRule(ipDraft)]}
           >
             <IpAllowlistInput disabled={modalEditor1.pending}
               draft={ipDraft}
-              draftError={ipDraftError}
-              onDraftChange={setIpDraft}
-              onDraftErrorChange={setIpDraftError}
+              onDraftChange={(value) => {
+                setIpDraft(value);
+                if (value) modalEditor1.markDirty();
+              }}
+              onDraftErrorChange={(error) => form.setFields([{ name: 'allowedIpCidrs', errors: error ? [error] : [] }])}
             />
           </Form.Item>
         </Form>

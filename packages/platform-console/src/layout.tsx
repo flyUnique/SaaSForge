@@ -3,6 +3,7 @@ import { platformSearchShortcuts } from './features/navigation/platformSearchSho
 import { NavigationMenu, NavigationSidebar, NavigationToggle, SkipToContent, useConsoleNavigation } from './shared/design/ConsoleNavigation';
 import { UserMenu } from './shared/design/UserMenu';
 import { useFeedback } from './shared/design/useFeedback';
+import { validateForm } from './shared/utils/formValidation';
 import { useSubmissionLock } from './shared/hooks/useSubmissionLock';
 import { ArrowLeftOutlined, KeyOutlined, LockOutlined, LogoutOutlined } from '@ant-design/icons';
 import { Alert, Button, Empty, Form, Input, Layout, Modal, Space, Spin, Typography } from 'antd';
@@ -174,9 +175,8 @@ export function PlatformConsoleLayout({
   async function handlePasswordSubmit() {
     await passwordSubmission.run(async () => {
       const startedSession = sessionRef.current;
-      let values: ChangePasswordFormValues;
-      try { values = await passwordForm.validateFields(); }
-      catch { return; }
+      const values = await validateForm(passwordForm);
+      if (!values || sessionRef.current !== startedSession) return;
       setPasswordChangeError(null);
       try {
         await changeOwnPassword({ currentPassword: values.currentPassword, newPassword: values.newPassword });

@@ -325,12 +325,7 @@ export function MessageTemplateModal({
       onCancel();
       return;
     }
-    let values: MessageTemplateFormValues;
-    try {
-      values = await form.validateFields();
-    } catch {
-      return;
-    }
+    const values = await form.validateFields();
     let nextVariablesSchema: Record<string, unknown>;
     let nextConfigPayload: Record<string, unknown>;
     try {

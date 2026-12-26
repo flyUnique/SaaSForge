@@ -9,6 +9,7 @@ test('创建向导校验必填项，发布后只绑定新版本，查看详情�
   const next = drawer.getByText('下一步', { exact: true });
   await next.click();
   await expect(drawer.locator('.ant-form-item-has-error')).toHaveCount(2);
+  await expect(drawer.getByLabel('编码', { exact: true })).toBeFocused();
   await drawer.getByLabel('编码', { exact: true }).fill('demo-writer');
   await drawer.getByLabel('名称', { exact: true }).fill('写作助手');
   await next.click();

@@ -31,6 +31,7 @@ test('新增模板留空编码按名称生成，预览和发布后可取消删�
   await main.getByText('新增模板', { exact: true }).click();
   await save();
   await expect(editor.getByLabel('模板名称')).toHaveAttribute('aria-invalid', 'true');
+  await expect(editor.getByLabel('模板名称')).toBeFocused();
   await editor.getByLabel('模板名称').fill('任务结果通知 12');
   await editor.getByLabel('正文模板').fill('请回到任务中心查看处理结果');
   await saveDraft();

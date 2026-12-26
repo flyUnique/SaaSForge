@@ -161,6 +161,7 @@ test('不限时 Key 拒绝全空白，修正后按权限创建并从编辑框回
   await expect(form).toContainText('请输入 Key 名称');
   await expect(form).toContainText('请输入场景编码');
   await expect(form).toContainText('请输入不限时原因');
+  await expect(name).toBeFocused();
   await expect(scope).toBeHidden();
   await name.fill('  日报订阅  ');
   await code.fill('  DAILY_REPORT  ');
@@ -236,6 +237,9 @@ test('编辑密钥时校验并去重 IP 白名单，跨工作区核对保存与�
   await address.fill('192.0.2.0/33');
   await save.click();
   await expect(form).toContainText('IP 或 CIDR 格式不正确');
+  await expect(address).toHaveAccessibleName('IP 白名单');
+  await expect(address).toHaveAttribute('aria-invalid', 'true');
+  await expect(address).toBeFocused();
   await address.fill('192.0.2.0/24');
   await form.getByRole('button', { name: '添加 IP 白名单项' }).click();
   await address.fill('192.0.2.0/24, 198.51.100.7');
