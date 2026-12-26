@@ -1,4 +1,5 @@
 import type { HttpProviderRegistration } from '../../shared/api/httpProviderCredentialApi';
+import type { NativeOcrVendor } from '../../shared/api/nativeOcrCredentialApi';
 
 export function credentialEndpoint(value: string, maxLength: number, allowQuery = false): URL {
   const message = allowQuery ? '请输入不含账号和片段的 HTTPS 地址' : '请输入不含账号、查询参数和片段的 HTTPS 地址';
@@ -36,4 +37,19 @@ export function httpProviderEndpoint(value: string, protocol: HttpProviderRegist
     }
   }
   return url.href;
+}
+
+// NativeOcrManagement accepts only the vendor host for the selected deployment region.
+export function nativeOcrOrigin(value: string, vendor: NativeOcrVendor, region: string) {
+  const hosts = {
+    ALIYUN: ['ocr-api.' + region + '.aliyuncs.com'],
+    TENCENT: ['ocr.tencentcloudapi.com', 'ocr.' + region + '.tencentcloudapi.com'],
+    HUAWEI: ['ocr.' + region + '.myhuaweicloud.com'],
+    VOLCENGINE: ['visual.volcengineapi.com']
+  }[vendor];
+  const url = credentialEndpoint(value, 512);
+  if (!hosts.includes(url.hostname) || url.port || !/^https:\/\/[^/]+\/?$/i.test(value)) {
+    throw new Error('请输入当前地域的服务地址，如 https://' + hosts[0]);
+  }
+  return url.origin + ':443';
 }

@@ -14,6 +14,7 @@ import {
   type NativeOcrRegistration
 } from '../../shared/api/nativeOcrCredentialApi';
 import { CredentialSelect } from './CredentialSelect';
+import { nativeOcrOrigin } from './credentialEndpoint';
 import { ProviderFormDialog, ProviderRevisionCard, ProviderStatus, useAppOptions, useNativeSettings, type AppOption, type Save } from './NativeProviderSettingsShared';
 
 const vendorName = { ALIYUN: '阿里云', TENCENT: '腾讯云', VOLCENGINE: '火山引擎', HUAWEI: '华为云' };
@@ -52,11 +53,13 @@ function OcrRevision({ provider, apps, disabled, canManage, canBind, save, error
 }) {
   const [credentialId, setCredentialId] = useState<string>();
   const [appId, setAppId] = useState<string>();
-  const manage = canManage && provider.state !== 'RETIRED';
-  const bind = canBind && provider.state === 'STAGED';
+  const staged = provider.state === 'STAGED' && provider.source === 'OPERATOR';
   const deployed = provider.state === 'ACTIVE';
+  const manage = canManage && (staged || deployed);
+  const bind = canBind && staged && !provider.binding;
   const appName = (id: string) => apps.find(item => item.value === id)?.label ?? id;
-  return <ProviderRevisionCard title={`${vendorName[provider.vendor]} · 修订 ${provider.revision}`} busy={disabled}
+  const title = `${vendorName[provider.vendor]} · 修订 ${provider.revision}`;
+  return <ProviderRevisionCard title={title} detailTitle={`${title} · 供应商 ${provider.providerId}`} busy={disabled}
     status={<Tag color={deployed ? 'green' : provider.state === 'STAGED' ? 'gold' : undefined}>{providerState[provider.state]}</Tag>}
     items={[
       { key: 'provider', label: '供应商 ID', children: provider.providerId },
@@ -68,6 +71,7 @@ function OcrRevision({ provider, apps, disabled, canManage, canBind, save, error
       ...(provider.source === 'LEGACY_ADOPTION' ? [{ key: 'source', label: '来源', children: '存量迁入' }] : [])
     ]} actionLabel={!manage && !bind ? '查看部署参数' : undefined} error={error} isDirty={() => Boolean(credentialId || appId)}
     onOpen={() => { setCredentialId(undefined); setAppId(undefined); onOpen(); }} settings={manage || bind || deployed ? <>
+      {provider.binding && <Typography.Text>已绑定凭据 {provider.binding.credentialId} · 材料版本 {provider.binding.materialVersion}</Typography.Text>}
       {bind && <Card size="small" title="凭据绑定"><Flex vertical gap={8}>
         <CredentialSelect scope="platform" cloudVendor={provider.vendor} kinds={cloudKinds}
           label={`${vendorName[provider.vendor]} OCR 凭据`} disabled={disabled}
@@ -90,7 +94,7 @@ function OcrRevision({ provider, apps, disabled, canManage, canBind, save, error
           if (appId) void save(() => grantNativeOcrApp(provider, appId), () => setAppId(undefined));
         }}>添加 OCR App 授权</Button></Flex>
       </Flex></Card>}
-      {manage && provider.state === 'STAGED' && <Flex justify="end">
+      {manage && staged && <Flex justify="end">
         <Button type="primary" disabled={disabled || !provider.binding || provider.appIds.length === 0}
           onClick={() => void save(() => activateNativeOcrCredentialProvider(provider))}>激活修订</Button>
       </Flex>}
@@ -114,10 +118,19 @@ function OcrRegistrationForm({ open, saving, loading, error, onClose, save }: {
     <Form.Item name="vendor" label="OCR 供应商" rules={[{ required: true }]}>
       <Select options={nativeOcrVendors.map(value => ({ value, label: vendorName[value] }))} />
     </Form.Item>
-    <Form.Item name="origin" label="供应商 HTTPS 地址" rules={[{ required: true, type: 'url' }]}><Input /></Form.Item>
-    <Form.Item name="region" label="OCR 地域" rules={[{ required: true }]}><Input maxLength={63} /></Form.Item>
+    <Form.Item name="origin" label="供应商 HTTPS 地址" dependencies={['vendor', 'region']} rules={[
+      { required: true },
+      { validator: async (_, value) => {
+        const { vendor: selected, region } = form.getFieldsValue();
+        if (value && selected && region) nativeOcrOrigin(value, selected, region);
+      } }
+    ]}><Input maxLength={512} /></Form.Item>
+    <Form.Item name="region" label="OCR 地域" rules={[{ required: true },
+      { pattern: /^[a-z][a-z0-9-]{0,62}$/, message: '请填写地域编码，如 cn-north-1' }
+    ]}><Input maxLength={63} /></Form.Item>
     {vendor === 'HUAWEI' && <>
-      <Form.Item name="projectId" label="华为云项目 ID" rules={[{ required: true }]}><Input maxLength={64} /></Form.Item>
+      <Form.Item name="projectId" label="华为云项目 ID" rules={[{ required: true },
+        { pattern: /^[A-Za-z0-9_-]{1,64}$/, message: '项目 ID 仅支持字母、数字、下划线和短横线' }]}><Input maxLength={64} /></Form.Item>
       <Form.Item name="textOperation" label="文字识别方式" rules={[{ required: true }]}>
         <Select options={[{ value: 'GENERAL_TEXT', label: '通用文字' }, { value: 'BANK_RECEIPT', label: '银行回单' }]} />
       </Form.Item>

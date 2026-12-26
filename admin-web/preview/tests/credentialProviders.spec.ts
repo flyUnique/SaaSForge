@@ -399,3 +399,93 @@ test('短信已选修订在全局凭据停用期间不可用，启用后恢复�
     await expect(detail).toContainText('凭据 710');
   }
 });
+
+test('华为云 OCR 登记校验地域、主机和项目，激活后回查独立部署参数', async ({ consolePage: page }) => {
+  const drawer = await nativeProvider(page, '原生 OCR 供应商');
+  const register = drawer.getByRole('button', { name: '登记 OCR 供应商修订' });
+  await register.click();
+  const form = page.getByRole('dialog', { name: '登记 OCR 供应商修订' });
+  await choose(page, form.getByLabel('OCR 供应商'), '华为云');
+  const origin = form.getByLabel('供应商 HTTPS 地址');
+  await origin.fill('https://ocr.cn-north-4.myhuaweicloud.com');
+  await form.getByLabel('OCR 地域').fill('cn-north-1');
+  const project = form.getByLabel('华为云项目 ID');
+  await project.fill('bad name');
+  const save = form.getByText('登记', { exact: true });
+  await save.click();
+  await expect(origin).toBeFocused();
+  await expect(form).toContainText('ocr.cn-north-1.myhuaweicloud.com');
+  await origin.fill('https://ocr.cn-north-1.myhuaweicloud.com');
+  await save.click();
+  await expect(project).toBeFocused();
+  await project.fill('qa-huawei');
+  await choose(page, form.getByLabel('文字识别方式'), '银行回单');
+  await form.getByRole('switch', { name: '单一方向识别' }).click();
+  await form.getByRole('switch', { name: '去除印章' }).click();
+  await save.click();
+  await expect(form).toBeHidden();
+  await expect(register).toBeFocused();
+  const card = drawer.locator('.ant-list-item').first();
+  await expect(card).toContainText('华为云');
+  await expect(card).toContainText('https://ocr.cn-north-1.myhuaweicloud.com:443');
+  const open = card.getByRole('button', { name: /配置修订/ });
+  await open.click();
+  const detail = page.getByRole('dialog', { name: /配置修订 · 华为云/ });
+  const bind = detail.getByRole('button', { name: '绑定 OCR 凭据' });
+  await choose(page, detail.getByRole('combobox', { name: '华为云 OCR 凭据' }), '云服务 HUAWEI · HUAWEI');
+  await bind.click();
+  await expect(bind).toBeHidden();
+  const activate = detail.getByRole('button', { name: '激活修订' });
+  await expect(activate).toBeDisabled();
+  await choose(page, detail.getByRole('combobox', { name: 'OCR 授权 App' }), '管理后台');
+  await detail.getByText('添加 OCR App 授权').click();
+  await activate.click();
+  for (const line of [
+    'project-id=qa-huawei',
+    'text-operation=BANK_RECEIPT',
+    'single-orientation-mode=true',
+    'erase-seal=false'
+  ])
+    await expect(detail).toContainText('saasforge.ocr.huawei.' + line);
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  await open.click();
+  await expect(detail).toContainText('project-id=qa-huawei');
+  await expect(activate).toBeHidden();
+  await expect(bind).toBeHidden();
+});
+
+test('同厂商多个 OCR 供应商分别激活，独立保留授权与部署状态', async ({ consolePage: page }) => {
+  const drawer = await nativeProvider(page, '原生 OCR 供应商');
+  const open = drawer.getByRole('button', { name: /配置修订 · 阿里云/ });
+  async function activate(first: boolean) {
+    await open.first().click();
+    const detail = page.getByRole('dialog', { name: /配置修订 · 阿里云/ });
+    await choose(page, detail.getByRole('combobox', { name: '阿里云 OCR 凭据' }), '演示 CLOUD_ACCESS_KEY · ALIYUN');
+    await detail.getByText('绑定 OCR 凭据').click();
+    if (!first) {
+      await choose(page, detail.getByRole('combobox', { name: 'OCR 授权 App' }), '协作中心');
+      await detail.getByText('添加 OCR App 授权').click();
+    }
+    await detail.getByText('激活修订').click();
+    await expect(detail).toContainText('部署选择参数');
+    await detail.getByRole('button', { name: '关闭' }).last().click();
+    await expect(detail).toBeHidden();
+  }
+  await activate(true);
+  await drawer.getByText('登记 OCR 供应商修订').click();
+  const form = page.getByRole('dialog', { name: '登记 OCR 供应商修订' });
+  await choose(page, form.getByLabel('OCR 供应商'), '阿里云');
+  await form.getByLabel('供应商 HTTPS 地址').fill('https://ocr-api.cn-hangzhou.aliyuncs.com');
+  await form.getByLabel('OCR 地域').fill('cn-hangzhou');
+  await form.getByText('登记', { exact: true }).click();
+  await expect(form).toBeHidden();
+  await activate(false);
+  await expect(drawer.getByText('可用于部署', { exact: true })).toHaveCount(2);
+  await expect(open).toHaveCount(2);
+  await open.last().click();
+  const previous = page.getByRole('dialog', { name: /配置修订 · 阿里云/ });
+  await expect(previous).toContainText('saasforge.ocr.aliyun.provider-id=41');
+  await expect(previous).toContainText('管理后台');
+  await expect(previous).not.toContainText('协作中心');
+});

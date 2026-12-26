@@ -197,11 +197,13 @@ test('存储切换当前修订后保护新目标，旧目标可解除绑定', as
 
 test('OCR 修订绑定后撤销再授权其他 App，激活后仅回显当前部署参数', async ({ consolePage: page }) => {
   const drawer = await configure(page, '原生供应商凭据', '原生 OCR 供应商');
+  await expect(drawer).toContainText('重启服务后生效');
   await drawer.getByText('配置修订').click();
   const revision = page.getByRole('dialog').last();
   await expect(revision.getByRole('button', { name: '激活修订' })).toBeDisabled();
   await choose(page, revision.getByRole('combobox', { name: '阿里云 OCR 凭据' }), '演示 CLOUD_ACCESS_KEY · ALIYUN');
   await revision.getByText('绑定 OCR 凭据').click();
+  await expect(revision.getByText('绑定 OCR 凭据')).toBeHidden();
   await revision.getByText('撤销 App 授权').click();
   await page.locator('.ant-popover:visible').getByText('确定', { exact: true }).click();
   await expect(revision).not.toContainText('管理后台');

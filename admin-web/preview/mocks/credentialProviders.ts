@@ -1,8 +1,12 @@
 import type { Credential } from '../../../packages/platform-console/src/entities/credential/types';
-import type { createVisibleBindings } from './credentialBindings';
+import { requireActiveCredential, type createVisibleBindings } from './credentialBindings';
+import type { NativeOcrVendor } from '../../../packages/platform-console/src/shared/api/nativeOcrCredentialApi';
 import { createStorageTargets } from './credentialStorage';
 import type { HttpProviderRegistration } from '../../../packages/platform-console/src/shared/api/httpProviderCredentialApi';
-import { httpProviderEndpoint } from '../../../packages/platform-console/src/features/credentials/credentialEndpoint';
+import {
+  httpProviderEndpoint,
+  nativeOcrOrigin
+} from '../../../packages/platform-console/src/features/credentials/credentialEndpoint';
 import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 
 export function createCredentialProviders(platform: Credential[], bindings: ReturnType<typeof createVisibleBindings>) {
@@ -60,7 +64,7 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
       revision: '1',
       version: '1',
       vendor: 'ALIYUN',
-      origin: 'https://ocr.example.com',
+      origin: 'https://ocr-api.cn-shanghai.aliyuncs.com:443',
       region: 'cn-shanghai',
       state: 'STAGED',
       source: 'OPERATOR',
@@ -69,7 +73,7 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
   ];
 
   function binding(credentialId: unknown) {
-    const item = record(platform, (row) => row.id === credentialId && row.status === 'ACTIVE');
+    const item = requireActiveCredential(platform, credentialId);
     return { id: next(), version: '1', credentialId, materialVersion: item.currentVersion };
   }
 
@@ -194,13 +198,15 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
       return null;
     }
     if (segment === 'platform-ocr-native-providers') {
-      if (method === 'GET') return { providers: ocr, canBind: true, canManage: true, selectionRequiresRestart: false };
+      if (method === 'GET')
+        return { providers: ocr.slice(0, 200), canBind: true, canManage: true, selectionRequiresRestart: true };
       if (!id && method === 'POST') {
         ocr.unshift({
           ...body,
+          origin: nativeOcrOrigin(String(body.origin), body.vendor as NativeOcrVendor, String(body.region)),
           providerId: next(),
           revision: '1',
-          version: '1',
+          version: '0',
           source: 'OPERATOR',
           state: 'STAGED',
           appIds: []
@@ -209,14 +215,19 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
       }
       const item = record(ocr, (row) => row.providerId === id && row.revision === operation);
       const version = advance(String(item.version), body.expectedVersion);
-      if (action === 'binding') item.binding = binding(body.credentialId);
-      else if (action === 'activate') {
-        if (!item.binding) throw new MockFailure('请先绑定凭据');
-        ocr
-          .filter((row) => row.vendor === item.vendor && row.state === 'ACTIVE')
-          .forEach((row) => {
-            row.state = 'RETIRED';
-          });
+      if (action === 'binding') {
+        if (item.binding || item.state !== 'STAGED') throw new MockFailure('当前修订不可再次绑定', 409);
+        const credential = requireActiveCredential(platform, body.credentialId, 'CLOUD_ACCESS_KEY');
+        if (credential.cloudVendor !== item.vendor || credential.currentVersion !== body.materialVersion)
+          throw new MockFailure('凭据不匹配', 409);
+        item.binding = binding(body.credentialId);
+      } else if (action === 'activate') {
+        const current = item.binding as Fields | undefined;
+        if (item.state !== 'STAGED' || !current || !(item.appIds as string[]).length)
+          throw new MockFailure('请先绑定凭据和授权 App', 409);
+        const credential = requireActiveCredential(platform, current.credentialId, 'CLOUD_ACCESS_KEY');
+        if (credential.currentVersion !== current.materialVersion || credential.cloudVendor !== item.vendor)
+          throw new MockFailure('凭据不匹配', 409);
         item.state = 'ACTIVE';
       } else if (action === 'app-grants') {
         const ids = new Set(item.appIds as string[]);
@@ -229,5 +240,15 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
     }
   }
 
-  return { handle, assertUnpinned: storage.assertUnpinned };
+  function assertUnpinned(credential: Credential) {
+    storage.assertUnpinned(credential);
+    if (
+      ocr.some((row) => {
+        const fixed = row.binding as Fields | undefined;
+        return fixed?.credentialId === credential.id && fixed.materialVersion === credential.currentVersion;
+      })
+    )
+      throw new MockFailure('当前材料版本仍由 OCR 修订引用', 409, 'CREDENTIAL_MATERIAL_PINNED');
+  }
+  return { handle, assertUnpinned };
 }

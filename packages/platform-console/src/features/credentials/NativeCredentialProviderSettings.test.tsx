@@ -161,7 +161,7 @@ describe('NativeCredentialProviderSettings', () => {
 
     renderWithDesign(<NativeCredentialProviderSettings />);
     fireEvent.click(screen.getByText('原生 OCR 供应商'));
-    fireEvent.click(await screen.findByRole('button', { name: '配置修订 · 华为云 · 修订 12' }));
+    fireEvent.click(await screen.findByRole('button', { name: '配置修订 · 华为云 · 修订 12 · 供应商 81000000000000005' }));
     const picker = await screen.findByRole('button', { name: '选择 华为云 OCR 凭据' });
     expect(picker).toHaveAttribute('data-scope', 'platform');
     expect(picker).toHaveAttribute('data-kinds', 'CLOUD_ACCESS_KEY');
