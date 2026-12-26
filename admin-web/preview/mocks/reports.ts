@@ -278,15 +278,25 @@ export function createReportsDemo(
   function schedule(report: Report, body: Fields, previous?: ReportScheduleView) {
     const enabled = Boolean(body.enabled);
     const updatedAt = now();
+    const fixedVersion = body.reportVersionId ?? previous?.reportVersionId ?? report.currentPublishedVersionId;
+    if (
+      body.selectionMode !== 'FOLLOW' &&
+      (!fixedVersion || versionOf(report.id, String(fixedVersion)).status !== 'PUBLISHED')
+    )
+      throw new MockFailure('请选择该报表的已发布版本');
     const item: ReportScheduleView = {
       id: previous?.id ?? next(),
       reportDefinitionId: report.id,
       reportCode: report.code,
-      reportVersionId:
-        body.selectionMode === 'FOLLOW' ? null : String(body.reportVersionId ?? report.currentPublishedVersionId),
+      reportVersionId: body.selectionMode === 'FOLLOW' ? null : String(fixedVersion),
       scheduledTaskScheduleId: previous?.scheduledTaskScheduleId ?? next(),
       selectionMode: body.selectionMode === 'FOLLOW' ? 'FOLLOW' : 'FIXED',
-      routeBindingId: null,
+      routeBindingId:
+        body.selectionMode === 'FOLLOW'
+          ? null
+          : previous?.reportVersionId === fixedVersion && previous?.routeBindingId
+            ? previous.routeBindingId
+            : next(),
       scheduleName: String(body.scheduleName),
       cronExpression: String(body.cronExpression),
       timezone: String(body.timezone),
@@ -605,6 +615,11 @@ export function createReportsDemo(
         return share;
       }
       if (method !== 'POST' || sub) return undefined;
+      const createdAt = Date.now();
+      const day = 86_400_000;
+      const expiresAt = body.expiresAt == null ? createdAt + 7 * day : Date.parse(String(body.expiresAt));
+      if (!(expiresAt > createdAt && expiresAt <= createdAt + 30 * day))
+        throw new MockFailure('分享有效期须在 30 天以内');
       const share: ReportSnapshotShareView = {
         id: next(),
         snapshotId: id,
@@ -613,7 +628,7 @@ export function createReportsDemo(
         allowedViewType: body.allowedViewType === 'CUSTOM' ? 'CUSTOM' : 'WORKBOOK',
         allowExport: false,
         versionNo: '1',
-        expiresAt: String(body.expiresAt ?? new Date(Date.now() + 86400000).toISOString())
+        expiresAt: new Date(expiresAt).toISOString()
       };
       const token = sharing.publish(share.id, (query) => {
         if (share.status !== 'ACTIVE' || Date.parse(share.expiresAt) <= Date.now())

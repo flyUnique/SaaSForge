@@ -55,7 +55,17 @@ test('报表绑定订单汇总必填参数，运行时切换地区，已保存�
   const run = page.getByRole('button', { name: '运行报表' });
   const grid = page.getByTestId('spreadsheet-viewer-grid');
   await expect(grid).toContainText('213');
-  await page.getByLabel('area', { exact: true }).fill('华南');
+  const area = page.getByLabel('area', { exact: true });
+  await area.fill('华南');
+  await btn('收起参数').click();
+  await expect(area).toBeHidden();
+  await expect(grid).toContainText('213');
+  await btn('展开参数').click();
+  await expect(area).toHaveValue('华南');
+  await btn('重置参数').click();
+  await expect(area).toHaveValue('华东');
+  await expect(btn('重置参数')).toBeDisabled();
+  await area.fill('华南');
   await run.click();
   await expect(grid).toContainText('187');
   await btn('返回报表列表').click();

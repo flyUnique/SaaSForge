@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { test, openMenu, choose } from './console';
+import { test, openMenu, choose, mockClipboard } from './console';
 
 function button(parent: Page | Locator, name: string) {
   return parent.getByRole('button', { name, exact: true });
@@ -50,8 +50,19 @@ test('运行报表后按快照分享，另一个标签页只读，撤销后旧�
   await button(page, '创建分享链接').click();
   const input = drawer.getByRole('textbox', { name: '分享链接', exact: true });
   await expect(input).toHaveValue(/prototype-hub\.html#\/share\/reports\/demo-report-/);
+  await mockClipboard(page, true);
+  const copy = button(drawer, '复制分享链接');
+  await copy.click();
+  await expect
+    .poll(() => input.evaluate((node: HTMLInputElement) => [node.selectionStart, node.selectionEnd]))
+    .toEqual([0, (await input.inputValue()).length]);
+  await copy.click();
+  const url = await input.inputValue();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(url);
+  await button(drawer, '刷新分享记录').click();
+  await expect(input).toHaveValue(url);
   const shared = await page.context().newPage();
-  await shared.goto(await input.inputValue());
+  await shared.goto(url);
   await expect(shared.getByText('只读分享')).toBeVisible();
   await expect(shared.getByTestId('spreadsheet-viewer-grid')).toContainText('华东');
   await expect(shared.getByRole('button', { name: /分享|导出|设计|发布/ })).toHaveCount(0);
@@ -100,6 +111,10 @@ test('新增调度计划，编辑频率、停启用、确认运行并核对定�
   await expect(dialog).toBeHidden();
   await page.getByRole('tab', { name: '执行记录' }).click();
   await expect(page.locator('tr[data-row-key]:visible').first()).toContainText('定时计划');
+  await page.getByRole('tab', { name: '定时计划' }).click();
+  await button(row, '上次结果').click();
+  await expect(page).toHaveURL(/reports\/snapshots\/\d+\/viewer/);
+  await expect(page.getByTestId('spreadsheet-viewer-grid')).toContainText('18260');
 });
 
 test('从新建报表进入设计器，保存、校验和发布后进入新版本运行页', async ({ consolePage: page }) => {
@@ -251,4 +266,154 @@ test('手动运行先排队，执行中可取消，重新运行成功后只生�
   await expect(
     page.getByRole('tabpanel', { name: '快照记录' }).locator('tr[data-row-key]').filter({ hasText: '风险周报' })
   ).toHaveCount(1);
+});
+
+test('同一快照的 1 天与默认 7 天分享按各自期限到期，刷新、取消撤销或重开抽屉均不泄露旧链接', async ({
+  consolePage: page
+}) => {
+  await button(page.locator('tr[data-row-key]').first(), '运行').click();
+  await button(page, '运行报表').click();
+  await expect(page.getByTestId('spreadsheet-viewer-grid')).toContainText('18260');
+  const now = Date.now();
+  const day = 86400000;
+  await page.clock.setFixedTime(now);
+  const open = () => button(page, '分享').first().click();
+  const drawer = page.getByRole('dialog', { name: '报表分享' });
+  const input = drawer.getByRole('textbox', { name: '分享链接', exact: true });
+  const close = () => button(drawer, '关闭').last().click();
+  await open();
+  await expect(drawer.getByRole('radio', { name: '7 天' })).toBeChecked();
+  await button(drawer, '创建分享链接').click();
+  const long = await input.inputValue();
+  await drawer.getByText('1 天', { exact: true }).click();
+  await button(drawer, '创建分享链接').click();
+  await expect(input).not.toHaveValue(long);
+  const short = await input.inputValue();
+  await expect(drawer.getByText('生效中', { exact: true })).toHaveCount(2);
+  await button(drawer, '撤销分享').first().click();
+  await page
+    .getByRole('dialog')
+    .filter({ has: page.getByText('确认撤销', { exact: true }) })
+    .getByText('取消', { exact: true })
+    .click();
+  await expect(input).toHaveValue(short);
+  await close();
+  await expect(drawer).toBeHidden();
+  const tab = await page.context().newPage();
+  await tab.goto(short);
+  await expect(tab.getByTestId('spreadsheet-viewer-grid')).toContainText('18260');
+  await page.clock.setFixedTime(now + day);
+  await tab.reload();
+  await expect(tab.getByText('重试加载')).toBeVisible();
+  await tab.goto(long);
+  await expect(tab.getByTestId('spreadsheet-viewer-grid')).toContainText('18260');
+  await open();
+  await expect(input).toHaveCount(0);
+  await expect(drawer.getByText('已过期', { exact: true })).toHaveCount(1);
+  await expect(button(drawer, '撤销分享')).toHaveCount(1);
+  await close();
+  await page.clock.setFixedTime(now + 7 * day - 1);
+  await tab.reload();
+  await expect(tab.getByTestId('spreadsheet-viewer-grid')).toContainText('18260');
+  await page.clock.setFixedTime(now + 7 * day);
+  await tab.reload();
+  await expect(tab.getByText('重试加载')).toBeVisible();
+  await expect(tab.getByTestId('spreadsheet-viewer-grid')).toHaveCount(0);
+  await tab.close();
+  await open();
+  await expect(drawer.getByText('已过期', { exact: true })).toHaveCount(2);
+  await expect(button(drawer, '撤销分享')).toHaveCount(0);
+});
+
+test('快照整本打印渲染实际工作表，打印结束清理预览，重复打印保留快照', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '快照记录' }).click();
+  const snapshots = page.locator('tr[data-row-key]:visible');
+  await button(snapshots.first(), '查看结果').click();
+  const grid = page.getByTestId('spreadsheet-viewer-grid');
+  await expect(grid).toContainText('18260');
+  const printed: string[] = [];
+  await page.exposeFunction('capturePrintedReport', (body: string) => printed.push(body));
+  // Keep the browser's native print dialog closed while exercising both access checks and the full document.
+  await page.addInitScript(() => {
+    if (window.frameElement?.getAttribute('title') !== '完整工作簿打印') return;
+    window.print = () => {
+      void (window as Window & { capturePrintedReport?: (body: string) => void }).capturePrintedReport?.(
+        document.body.innerText
+      );
+      window.dispatchEvent(new Event('afterprint'));
+    };
+  });
+  const print = button(page, '打印整本报表');
+  for (const count of [1, 2]) {
+    await print.click();
+    await expect.poll(() => printed.length).toBe(count);
+    expect(printed[count - 1]).toContain('华东');
+    expect(printed[count - 1]).toContain('18260');
+    await expect(page.locator('iframe[title="完整工作簿打印"]')).toHaveCount(0);
+    await expect(grid).toContainText('18260');
+    await expect(print).toBeEnabled();
+  }
+});
+
+test('发布新版后编辑调度，清空固定版本保留原锁定版本，通知和分享策略随保存生效，取消切换不改计划', async ({
+  consolePage: page
+}) => {
+  await button(page.locator('tr[data-row-key]').first(), '设计').click();
+  await button(page, '继续编辑草稿').click();
+  await page.getByLabel('校验', { exact: true }).click();
+  await expect(button(page, '发布')).toBeEnabled();
+  await button(page, '发布').click();
+  await button(page, '确认发布').click();
+  await button(page, '前往运行').click();
+  await button(page, '返回报表列表').click();
+  await page.getByRole('tab', { name: '定时计划' }).click();
+  const row = page.getByRole('row').filter({ hasText: '每日经营日报' });
+  const edit = () => button(row, '编辑').click();
+  const dialog = page.getByRole('dialog', { name: '编辑调度计划' });
+  await edit();
+  const version = dialog
+    .locator('.ant-select')
+    .filter({ has: page.getByRole('combobox', { name: '固定版本', exact: true }) });
+  await expect(version).toContainText('版本 1（已发布）');
+  await version.hover();
+  await version.locator('.ant-select-clear').click();
+  await expect(version).toContainText('保留原版本');
+  const toggle = dialog.getByRole('switch', { name: '启用计划' });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  for (const [policy, key, value] of [
+    ['通知策略', 'topic', 'monthly'],
+    ['分享策略', 'delivery', 'internal']
+  ]) {
+    await button(dialog, '新增' + policy).click();
+    await dialog.getByLabel(policy + '键 1', { exact: true }).fill(key);
+    await dialog.getByLabel(policy + '值 1', { exact: true }).fill(value);
+  }
+  await button(dialog, '保存').click();
+  await expect(dialog).toBeHidden();
+  await expect(button(row, '启用')).toBeEnabled();
+  await edit();
+  await expect(version).toContainText('版本 1（已发布）');
+  await expect(dialog.getByLabel('通知策略值 1')).toHaveValue('monthly');
+  await expect(dialog.getByLabel('分享策略值 1')).toHaveValue('internal');
+  await expect(toggle).not.toBeChecked();
+  const mode = dialog.getByRole('combobox', { name: '版本选择模式' });
+  await choose(page, mode, '跟随当前路由策略');
+  await expect(version).toBeHidden();
+  await button(dialog, '删除通知策略 1').click();
+  await button(dialog, '取消').click();
+  await page.getByText('继续编辑', { exact: true }).click();
+  await expect(dialog.getByLabel('通知策略值 1')).toBeHidden();
+  await button(dialog, '取消').click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await edit();
+  await expect(dialog.getByLabel('通知策略值 1')).toHaveValue('monthly');
+  await expect(version).toContainText('版本 1（已发布）');
+  await choose(page, dialog.getByRole('combobox', { name: '固定版本', exact: true }), '版本 2（已发布）');
+  await toggle.click();
+  await button(dialog, '保存').click();
+  await expect(button(row, '停用')).toBeEnabled();
+  await edit();
+  await expect(version).toContainText('版本 2（已发布）');
 });
