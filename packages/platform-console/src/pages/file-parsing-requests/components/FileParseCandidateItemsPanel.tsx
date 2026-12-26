@@ -1,5 +1,6 @@
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
+import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { usePageFeedback } from '../../../shared/design/usePageFeedback';
 
@@ -46,6 +47,7 @@ type FileParseCandidateItemsPanelProps = {
   canDelete?: boolean;
   onChanged?: () => void | Promise<void>;
   onPendingChange?: (pending: boolean) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 export function FileParseCandidateItemsPanel(props: FileParseCandidateItemsPanelProps) {
@@ -60,7 +62,8 @@ function CandidateItemsOwner({
   canReview = false,
   canDelete = false,
   onChanged,
-  onPendingChange
+  onPendingChange,
+  onDirtyChange
 }: FileParseCandidateItemsPanelProps) {
   const requests = useRequestEpoch();
   const mutations = useSubmissionLock();
@@ -91,6 +94,28 @@ function CandidateItemsOwner({
   const showReviewActions = Boolean(detail?.state === 'READY' && canReview && requestReviewable
     && items.some((item) => item.candidateItemId === detail.candidateItemId && item.state === 'READY'));
   const showDeleteActions = canDelete && requestReviewable;
+  const dirty = detail?.state === 'READY' && (
+    candidateEditor !== stringifyJson(detail.candidate)
+    || rejectReasonCode !== defaultReasonCode
+    || rejectReason !== defaultReason
+  );
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+  const review = useEditorInteraction({
+    open: Boolean(detail), identity: detail?.candidateItemId, isDirty: () => dirty, onClose: clearDetail
+  });
+
+  function clearDetail() {
+    detailOwner.current = undefined;
+    requests.invalidate('detail');
+    setDetail(null);
+    setCandidateEditor('');
+  }
+
+  function removeItems(keys: Key[], action: () => Promise<void>) {
+    if (detail && keys.includes(detail.candidateItemId)) void review.discard(() => void action());
+    else void action();
+  }
 
   const loadItems = useCallback(async (mounted?: () => boolean) => {
     const isCurrent = requests.begin('items');
@@ -273,10 +298,7 @@ function CandidateItemsOwner({
       reportDeleteResult(result);
       if (detailOwner.current === item.candidateItemId
         && [...result.deletedIds, ...result.skippedIds].includes(item.candidateItemId)) {
-        detailOwner.current = undefined;
-        requests.invalidate('detail');
-        setDetail(null);
-        setCandidateEditor('');
+        clearDetail();
       }
       await refreshAfterMutation(isCurrent);
     } catch (error) {
@@ -311,10 +333,7 @@ function CandidateItemsOwner({
       if (!isCurrent()) return;
       reportDeleteResult(result);
       if (detailOwner.current && [...result.deletedIds, ...result.skippedIds].includes(detailOwner.current)) {
-        detailOwner.current = undefined;
-        requests.invalidate('detail');
-        setDetail(null);
-        setCandidateEditor('');
+        clearDetail();
       }
       setSelectedRowKeys([]);
       await refreshAfterMutation(isCurrent);
@@ -380,7 +399,7 @@ function CandidateItemsOwner({
               type="link"
               size="small"
               loading={actionKey === `detail:${item.candidateItemId}`}
-              onClick={() => void loadDetail(item)}
+              onClick={() => void review.discard(() => void loadDetail(item))}
             >
               加载敏感详情
             </Button>
@@ -392,7 +411,7 @@ function CandidateItemsOwner({
                 type="link"
                 size="small"
                 loading={actionKey === `delete:${item.candidateItemId}`}
-                onClick={() => void deleteItem(item)}
+                onClick={() => removeItems([item.candidateItemId], () => deleteItem(item))}
               >
                 删除候选项
               </Button>
@@ -406,7 +425,7 @@ function CandidateItemsOwner({
             type="link"
             size="small"
             loading={actionKey === `delete:${item.candidateItemId}`}
-            onClick={() => void deleteItem(item)}
+            onClick={() => removeItems([item.candidateItemId], () => deleteItem(item))}
           >
             删除候选项
           </Button>
@@ -424,7 +443,7 @@ function CandidateItemsOwner({
               <Button
                 danger
                 loading={actionKey === 'bulk-delete'}
-                onClick={() => void bulkDeleteItems()}
+                onClick={() => removeItems(selectedRowKeys, bulkDeleteItems)}
               >
                 批量删除
               </Button>

@@ -320,6 +320,7 @@ describe('FileParseCandidateItemsPanel', () => {
       await user.click(screen.getAllByRole('checkbox')[1]);
       await user.click(screen.getByRole('button', { name: '批量删除' }));
     } else await user.click(screen.getByRole('button', { name: '删除候选项' }));
+    await user.click(await screen.findByRole('button', { name: '放弃修改' }));
     expect(await screen.findByText(/成功 0，跳过 0，阻止 1.*ALREADY_REVIEWED/)).toBeInTheDocument();
     expect(screen.getByDisplayValue('{"documentType":"preserved-blocked"}')).toBeInTheDocument();
   });
@@ -445,6 +446,11 @@ describe('FileParseCandidateItemsPanel', () => {
     expect(reason).toHaveFocus();
     expect(reason).toHaveAccessibleDescription('请输入拒绝原因');
     await user.click(buttons[1]);
+    await user.click(await screen.findByRole('button', { name: '继续编辑' }));
+    expect(code).toHaveValue('MISSING');
+    expect(reason).toHaveValue('');
+    await user.click(buttons[1]);
+    await user.click(await screen.findByRole('button', { name: '放弃修改' }));
     await screen.findByText('候选项敏感详情：item-2');
     expect(screen.getByLabelText('拒绝原因编码')).toHaveValue('MANUAL_REJECT');
     expect(screen.getByLabelText('拒绝原因')).toHaveValue('人工拒绝候选项');

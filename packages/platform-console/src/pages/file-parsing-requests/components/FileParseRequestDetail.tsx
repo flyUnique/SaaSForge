@@ -12,10 +12,11 @@ import { FileParseIssuesPanel } from './FileParseIssuesPanel';
 import { FileParseStageTimeline } from './FileParseStageTimeline';
 import { FileParseTimingAnalysisPanel } from './FileParseTimingAnalysisPanel';
 
-export function FileParseRequestDetail({ request, status, canReview, canDelete, canReadSensitive, pending, retryLoadingStage, onRetryStage, onChanged, onCheckpointPending, onCandidatePending }: {
+export function FileParseRequestDetail({ request, status, canReview, canDelete, canReadSensitive, pending, retryLoadingStage, onRetryStage, onChanged, onCheckpointPending, onCandidatePending, onCheckpointDirty, onCandidateDirty }: {
   request: FileParseRequestRecord; status: ReactNode; canReview: boolean; canDelete: boolean; canReadSensitive: boolean; pending: boolean;
   retryLoadingStage?: FileParseStageCode; onRetryStage?: (stage: FileParseStageCode) => void; onChanged: () => void | Promise<void>;
-  onCheckpointPending: (pending: boolean) => void; onCandidatePending: (pending: boolean) => void
+  onCheckpointPending: (pending: boolean) => void; onCandidatePending: (pending: boolean) => void;
+  onCheckpointDirty?: (dirty: boolean) => void; onCandidateDirty?: (dirty: boolean) => void
 }) {
   return <Space direction="vertical" size={16} style={{ width: '100%', minWidth: 0 }}>
     <Descriptions size="small" column={{ xs: 1, sm: 2 }} items={[
@@ -27,8 +28,8 @@ export function FileParseRequestDetail({ request, status, canReview, canDelete, 
     ]} />
     <ConsoleTabs tabListLabel="解析请求详情" defaultActiveKey="review" items={[
       { key: 'review', label: '结果与审核', forceRender: true, children: <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        <FileParseCandidateItemsPanel requestId={request.requestId} requestStatus={request.status} requestVersionNo={request.versionNo} canReadSensitive={canReadSensitive} canReview={canReview} canDelete={canDelete} onChanged={onChanged} onPendingChange={onCandidatePending} />
-        <FileParseCheckpointPanel request={request} canReview={canReview} onChanged={onChanged} onPendingChange={onCheckpointPending} />
+        <FileParseCandidateItemsPanel requestId={request.requestId} requestStatus={request.status} requestVersionNo={request.versionNo} canReadSensitive={canReadSensitive} canReview={canReview} canDelete={canDelete} onChanged={onChanged} onPendingChange={onCandidatePending} onDirtyChange={onCandidateDirty} />
+        <FileParseCheckpointPanel request={request} canReview={canReview} onChanged={onChanged} onPendingChange={onCheckpointPending} onDirtyChange={onCheckpointDirty} />
         <FileParseIssuesPanel issues={request.issues} />
       </Space> },
       { key: 'inputs', label: '输入与分组', children: <Space direction="vertical" size={16} style={{ width: '100%' }}><FileParseInputItemsPanel request={request} /><FileParseGroupsPanel groups={request.groups} /></Space> },

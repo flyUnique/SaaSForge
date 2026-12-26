@@ -5,6 +5,8 @@ import { useAuth } from '../../features/auth/AuthProvider';
 import { FileParseRequestCreateModal } from '../../features/file-parsing/requests/FileParseRequestCreateModal';
 import type { FileParseRequestCreated } from '../../features/file-parsing/requests/FileParseRequestCreateModal';
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
+import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
+import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useConfirmAction } from '../../shared/design/useFeedback';
@@ -101,6 +103,14 @@ function FileParsingRequestsSession() {
   const [candidatePending, setCandidatePending] = useState(false);
   const detailBusy = checkpointPending || candidatePending || requestActionLock.pending || Boolean(actionKey && !actionKey.startsWith('detail:'));
   const detailActionsBlocked = refreshingDetail || Boolean(detailWarning);
+  const [checkpointDirty, setCheckpointDirty] = useState(false);
+  const [candidateDirty, setCandidateDirty] = useState(false);
+  const detailEditor = useEditorInteraction({
+    open: detailOpen, identity: selectedRequest?.requestId, busy: detailBusy,
+    isDirty: () => checkpointDirty || candidateDirty, onClose: closeDetail
+  });
+  const detailPending = detailOpen && detailBusy;
+  const navigation = useDraftNavigationGuard(detailEditor.dirty, undefined, { pending: detailPending });
   const pagination = usePaginationState();
   const canReadSensitive = usePermissionRequirement({
     permissions: ['file-parsing:request:read-sensitive']
@@ -548,11 +558,12 @@ function FileParsingRequestsSession() {
       {createOpen && <FileParseRequestCreateModal open initialProfileCode={(canReadRequests ? form.getFieldValue('profileCode') : undefined) ?? filters.profileCode} onClose={() => setCreateOpen(false)} onSubmitted={requestSubmitted}
         onViewRequest={canReadRequests ? result => { setCreateOpen(false); void openDetail(result); } : undefined} />}
 
+      {navigation.hasRouter && <DraftRouteGuard blocked={detailEditor.dirty} pending={detailPending} />}
       {canReadRequests && <Drawer
         title={selectedRequest ? `文件解析任务：${selectedRequest.requestId}` : '文件解析任务'}
         open={detailOpen}
         width={940}
-        onClose={closeDetail}
+        onClose={() => void detailEditor.close()}
         closable={!detailBusy} keyboard={!detailBusy} maskClosable={!detailBusy}
         destroyOnClose
         footer={(
@@ -560,7 +571,7 @@ function FileParsingRequestsSession() {
             {detailWarning && <Alert type="warning" showIcon message={detailWarning}
               style={{ marginBottom: 8, overflowWrap: 'anywhere', maxHeight: '25dvh', overflowY: 'auto' }} />}
             <div style={{ textAlign: 'right' }}>
-              <Button disabled={detailBusy} onClick={closeDetail}>返回列表</Button>
+              <Button disabled={detailBusy} onClick={() => void detailEditor.close()}>返回列表</Button>
             </div>
           </>
         )}
@@ -608,6 +619,7 @@ function FileParsingRequestsSession() {
             canReview={canReview && !actionKey && !detailActionsBlocked} canDelete={canDelete && !actionKey && !detailActionsBlocked} canReadSensitive={canReadSensitive} pending={detailBusy}
             retryLoadingStage={stageRetryLoadingStage(actionKey)} onRetryStage={canRetry && !detailActionsBlocked ? stageCode => { void retryStage(stageCode); } : undefined}
             onChanged={() => refreshSelectedRequest(selectedRequest.requestId)} onCheckpointPending={setCheckpointPending} onCandidatePending={setCandidatePending}
+            onCheckpointDirty={setCheckpointDirty} onCandidateDirty={setCandidateDirty}
           />
         ) : null}
       </Drawer>}

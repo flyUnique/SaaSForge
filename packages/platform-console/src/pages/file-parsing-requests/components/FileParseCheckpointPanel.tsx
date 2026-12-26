@@ -27,6 +27,7 @@ type FileParseCheckpointPanelProps = {
   canReview?: boolean;
   onChanged?: () => void | Promise<void>;
   onPendingChange?: (pending: boolean) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 };
 
 export function FileParseCheckpointPanel(props: FileParseCheckpointPanelProps) {
@@ -37,7 +38,8 @@ function CheckpointOwner({
   request,
   canReview = false,
   onChanged,
-  onPendingChange
+  onPendingChange,
+  onDirtyChange
 }: FileParseCheckpointPanelProps) {
   const requests = useRequestEpoch();
   const submissions = useSubmissionLock();
@@ -60,8 +62,16 @@ function CheckpointOwner({
   const [selectedRoutes, setSelectedRoutes] = useState<Record<string, string>>({});
   const routeCheckpoint = checkpoint?.checkpointType === 'ROUTE_CONFIRMATION' ? checkpoint : null;
   const [rejectReasonCode, setRejectReasonCode] = useState<string>();
-  const rejectionCode = rejectReasonCode ?? (routeCheckpoint ? 'ROUTE_REJECTED' : 'WRONG_GROUPING');
+  const initialReasonCode = routeCheckpoint ? 'ROUTE_REJECTED' : 'WRONG_GROUPING';
+  const rejectionCode = rejectReasonCode ?? initialReasonCode;
   const [rejectReason, setRejectReason] = useState('');
+  const dirty = checkpoint?.state === 'OPEN' && Boolean(
+    comment || riskAcknowledgements || rejectReason || rejectionCode !== initialReasonCode
+    || Object.keys(selectedRoutes).length
+    || JSON.stringify(validArtifactSelection) !== JSON.stringify(initialArtifactSelection(request))
+  );
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const artifactOptions = useMemo(
     () => request.artifacts
       .filter((artifact) => artifact.groupable)
@@ -129,7 +139,7 @@ function CheckpointOwner({
   async function rejectCheckpoint() {
     return submissions.run(async () => {
     const isCurrent = requests.begin('submission');
-    if (!checkpoint || checkpoint.state !== 'OPEN') {
+    if (!checkpoint || checkpoint.state !== 'OPEN' || !rejectionCode.trim()) {
       return;
     }
     setSubmitting(true);
@@ -259,7 +269,7 @@ function CheckpointOwner({
                   <Button
                     danger
                     loading={submitting}
-                    disabled={!canReview}
+                    disabled={!canReview || !rejectionCode.trim()}
                     onClick={() => void rejectCheckpoint()}
                   >
                     拒绝 checkpoint

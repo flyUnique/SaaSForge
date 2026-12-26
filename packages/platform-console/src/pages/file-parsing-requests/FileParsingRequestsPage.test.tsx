@@ -355,6 +355,21 @@ describe('FileParsingRequestsPage', () => {
     await user.click(screen.getByRole('tab',{name:'技术证据'}));expect(await screen.findByText('工件与文件')).toBeVisible();
     await user.click(screen.getByRole('tab',{name:'结果与审核'}));expect(comment).toHaveValue('keep review note');
   });
+  it('keeps edited checkpoint notes until the reviewer confirms leaving and clears the guard if restored', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(await findRequestRow(/GENERIC_DOC.*doc-100/)).getByRole('button', { name: /详情/ }));
+    const notes = await screen.findByPlaceholderText('确认备注');
+    await user.type(notes, '核对分组');
+    await user.click(screen.getByRole('button', { name: '返回列表' }));
+    await user.click(await screen.findByRole('button', { name: '继续编辑' }));
+    expect(notes).toHaveValue('核对分组');
+    await user.clear(notes);
+    await user.click(screen.getByRole('button', { name: '返回列表' }));
+    await waitFor(() => expect(notes).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: '放弃修改' })).not.toBeInTheDocument();
+  });
+
   it('blocks closing and conflicting navigation during a checkpoint submission and retains failed input', async () => {
     let reject!:(reason:Error)=>void;apiMocks.confirmFileParseCheckpoint.mockReturnValueOnce(new Promise((_resolve,fail)=>{reject=fail;}));
     const user=userEvent.setup();renderPage();
