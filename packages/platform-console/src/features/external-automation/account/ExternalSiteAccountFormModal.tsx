@@ -3,6 +3,7 @@ import { CredentialConnectionSelect } from '../../credentials/CredentialConnecti
 import { externalAuthModeLabels } from './externalAccountOptions';
 import type { CredentialKind } from '../../../entities/credential/types';
 import type { ExternalAuthMode } from '../../../entities/external-automation/types';
+import { optionalInternalIdRule } from '../../../shared/utils/internalId';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { Alert, Col, Form, Input, Modal, Row, Select } from 'antd';
 import { useEffect, useRef } from 'react';
@@ -117,14 +118,14 @@ export function ExternalSiteAccountFormModal({
         <Row gutter={16}>
           {!editing && (
             <Col span={8}>
-              <Form.Item name="ownerType" label="归属主体类型" rules={[{ required: true }]}>
+              <Form.Item name="ownerType" label="归属主体类型" rules={[{ required: true, whitespace: true }]}>
                 <Input />
               </Form.Item>
             </Col>
           )}
           {!editing && (
             <Col span={8}>
-              <Form.Item name="ownerId" label="归属主体 ID" rules={[{ required: true }, { pattern: /^[1-9]\d*$/, message: '请输入有效的主体 ID' }]}>
+              <Form.Item name="ownerId" label="归属主体 ID" rules={[{ required: true, whitespace: true }, optionalInternalIdRule('主体 ID')]}>
                 <Input />
               </Form.Item>
             </Col>

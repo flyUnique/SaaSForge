@@ -16,7 +16,7 @@ import {
 } from '@ant-design/icons';
 import { Alert, Button, Form, Input, Space, Typography} from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import type {
@@ -48,6 +48,7 @@ import {
 } from '../../../shared/api/externalAutomationApi';
 import { ApiError } from '../../../shared/api/httpClient';
 import type { PageResult } from '../../../shared/api/pageTypes';
+import { optionalInternalIdRule } from '../../../shared/utils/internalId';
 import { usePaginationState } from '../../../shared/hooks/usePaginationState';
 import { DataTableShell } from '../../../shared/ui/DataTableShell/DataTableShell';
 import { StatusTag } from '../../../shared/ui/StatusTag/StatusTag';
@@ -97,6 +98,8 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
   const [action, setAction] = useState<{ type: AccountAction; accountId?: string } | null>(null);
   const [verification, setVerification] = useState<{ jobId: string; accountId: string; accountAlias: string }>();
   const [verificationHistory, setVerificationHistory] = useState<ExternalSiteAccount>();
+  // 任务详情替换记录抽屉，两次打开共用列表中的入口。
+  const historyTrigger = useRef<HTMLElement | null>(null);
   const { pageQuery, setPage: setPageNo, onTablePageChange } = usePaginationState();
 
   const load = useCallback(async () => {
@@ -180,6 +183,7 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
     try {
       const job = await verifyExternalSiteAccount(account.accountId);
       message.success(`验证任务已提交：${job.jobId}`);
+      if (job.status === 'SUCCEEDED') await load();
     } catch {
       message.error('验证任务提交失败');
     } finally {
@@ -334,7 +338,10 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
       render: (_, account) => (
         <Space size={0}>
           <PermissionGate permissions={['async-task:job:read']}>
-            <Button type="link" size="small" onClick={() => setVerificationHistory(account)}>验证记录</Button>
+            <Button type="link" size="small" onClick={event => {
+              historyTrigger.current = event.currentTarget;
+              setVerificationHistory(account);
+            }}>验证记录</Button>
           </PermissionGate>
           <PermissionGate permissions={['external-automation:account:update']}>
             <Button
@@ -363,6 +370,7 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
           <PermissionGate permissions={['external-automation:account:verify']}>
             <ActionPopconfirm
               title="确认验证该外部账号？"
+              disabled={account.status !== 'ACTIVE'}
               description="会发起外部函数验证账号，不执行采集动作。"
               okText="确认验证"
               cancelText="取消"
@@ -372,6 +380,7 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
                 type="link"
                 size="small"
                 icon={<SafetyCertificateOutlined />}
+                disabled={account.status !== 'ACTIVE'}
                 loading={action?.type === 'verify' && action.accountId === account.accountId}
               >
                 验证
@@ -447,16 +456,24 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
         showIcon
         message="外部站点账号由后台维护，列表仅展示脱敏登录标识；验证会发起异步外部函数任务。"
       />
-      {verification && canReadVerification && <ExternalVerificationDrawer key={verification.jobId} {...verification} canAnswer={canAnswerChallenge} onClose={() => setVerification(undefined)} onUpdated={() => void load()} />}
+      {verification && canReadVerification && <ExternalVerificationDrawer key={verification.jobId} {...verification}
+        returnFocusTo={() => historyTrigger.current} canAnswer={canAnswerChallenge}
+        onClose={() => setVerification(undefined)} onUpdated={() => void load()} />}
       {verificationHistory && canReadVerification && <ExternalVerificationHistoryDrawer key={verificationHistory.accountId} account={verificationHistory} onClose={() => setVerificationHistory(undefined)} onSelect={jobId => { setVerification({ jobId, accountId: verificationHistory.accountId, accountAlias: verificationHistory.accountAlias }); setVerificationHistory(undefined); }} />}
       {accountId !== undefined ? <Link to="/platform/credentials?tab=site">查看全部外部站点账号</Link>
       : <FilterPanel applied={{
           归属主体类型: filters.ownerType, '归属主体 ID': filters.ownerId, 站点: filters.siteCode
         }} onClear={handleReset}><Form scrollToFirstError={{ focus: true }} form={form} layout="inline" onFinish={handleSearch}>
-        <Form.Item name="ownerType" label="归属主体类型">
+        <Form.Item name="ownerType" label="归属主体类型" dependencies={['ownerId']}
+          rules={[({ getFieldValue }) => ({
+            required: Boolean(normalize(getFieldValue('ownerId'))), transform: normalize, message: '请同时填写归属主体类型'
+          })]}>
           <Input allowClear style={{ width: 180 }} />
         </Form.Item>
-        <Form.Item name="ownerId" label="归属主体 ID">
+        <Form.Item name="ownerId" label="归属主体 ID" dependencies={['ownerType']}
+          rules={[({ getFieldValue }) => ({
+            required: Boolean(normalize(getFieldValue('ownerType'))), transform: normalize, message: '请同时填写归属主体 ID'
+          }), optionalInternalIdRule('归属主体 ID')]}>
           <Input allowClear style={{ width: 240 }} />
         </Form.Item>
         <Form.Item name="siteCode" label="站点">

@@ -4,13 +4,14 @@ import type { AsyncJobRecord } from '../../../entities/async-job/types';
 import { getAsyncJob } from '../../../shared/api/asyncJobApi';
 import { answerExternalAuthChallenge, getExternalAuthChallenge, type ExternalAuthChallenge } from '../../../shared/api/externalAutomationApi';
 import { ApiError } from '../../../shared/api/httpClient';
-import { DetailDrawer } from '../../../shared/design/DetailDrawer';
+import { DetailDrawer, type DrawerFocusReturnTarget } from '../../../shared/design/DetailDrawer';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 
 const terminalStatuses = new Set(['SUCCEEDED', 'FAILED', 'CANCELLED', 'TIMEOUT']);
 
 /** One accepted verification job. Codes stay in this open drawer and are never replayed automatically. */
-export function ExternalVerificationDrawer({ jobId, accountId, accountAlias, canAnswer, onClose, onUpdated }: {
+export function ExternalVerificationDrawer({ jobId, accountId, accountAlias, canAnswer, onClose, onUpdated, returnFocusTo }: {
+  returnFocusTo?: DrawerFocusReturnTarget;
   jobId: string; accountId: string; accountAlias: string; canAnswer: boolean; onClose: () => void; onUpdated: () => void;
 }) {
   const requests = useRequestEpoch();
@@ -79,7 +80,7 @@ export function ExternalVerificationDrawer({ jobId, accountId, accountAlias, can
     }
   }
   const expired = !!challenge && Date.parse(challenge.expiresAt) <= now;
-  return <DetailDrawer open title={`账号验证 · ${accountAlias}`} width={640} destroyOnHidden closable={!busy} maskClosable={!busy} keyboard={!busy} onClose={() => { if (!lock.current) onClose(); }}>
+  return <DetailDrawer open {...(returnFocusTo && { returnFocusTo })} title={`账号验证 · ${accountAlias}`} width={640} destroyOnHidden closable={!busy} maskClosable={!busy} keyboard={!busy} onClose={() => { if (!lock.current) onClose(); }}>
     <Space direction="vertical" style={{ width: '100%' }}>
       <Button loading={loading} disabled={busy} onClick={() => void load()}>刷新验证状态</Button>
       <Descriptions column={1} items={[

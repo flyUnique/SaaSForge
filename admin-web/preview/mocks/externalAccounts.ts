@@ -1,7 +1,16 @@
 import type { Credential } from '../../../packages/platform-console/src/entities/credential/types';
 import type { Enqueue } from './operations';
 import { requireActiveCredential, type createVisibleBindings } from './credentialBindings';
-import { advance, matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import {
+  advance,
+  matchesFields,
+  MockFailure,
+  pageOf,
+  recentlyUpdatedFirst,
+  record,
+  type DemoRequest,
+  type Fields
+} from './runtime';
 
 const now = () => new Date().toISOString();
 
@@ -115,7 +124,10 @@ export function createExternalAccounts(
     if (segment !== 'external-site-accounts') return;
     if (!id && method === 'GET')
       return pageOf(
-        accounts.filter((item) => matchesFields(params, item, ['ownerType', 'ownerId', 'siteCode'])).map(view),
+        accounts
+          .filter((item) => matchesFields(params, item, ['ownerType', 'ownerId', 'siteCode']))
+          .sort(recentlyUpdatedFirst)
+          .map(view),
         params
       );
     if (!id && method === 'POST') {
