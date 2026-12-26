@@ -14,8 +14,9 @@ export function receive(
   installationId: string,
   tenantId: string,
   enqueue: Enqueue,
-  { local, bindingCandidates }: ReturnType<typeof createReleaseCatalog>
+  catalog: ReturnType<typeof createReleaseCatalog>
 ) {
+  const { local, bindingCandidates } = catalog;
   const roots = bundle.roots.map(({ key, originDomain, version }) => ({ ...key, originDomain, version }));
   const installation = {
     installationId,
@@ -63,7 +64,7 @@ export function receive(
   });
   const routes = prepared
     .filter((a) => a.resourceType === 'REPORT_VERSION')
-    .map((entry) => createReleaseRouting(installation, entry));
+    .map((entry) => createReleaseRouting(installation, entry, tenantId, catalog));
   const candidates = prepared.filter(
     (a) => a.resourceType.startsWith('EXCHANGE_') && roots.some((r) => r.resourceType === a.resourceType)
   );

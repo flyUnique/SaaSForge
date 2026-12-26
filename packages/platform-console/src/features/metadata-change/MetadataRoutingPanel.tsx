@@ -13,7 +13,7 @@ type Props = { identity: MetadataIdentity; contextKey?: string; candidate?: Rout
   conditionValueEditor?: (condition: RouteCondition, onChange: (condition: RouteCondition) => void, disabled: boolean) => ReactNode;
   permissions?: { write?: boolean; activate?: boolean; pause?: boolean; rollback?: boolean } };
 const emptyPermissions = {};
-const reasons: Record<string, string> = { FIXED: '经授权指定版本', STABLE: '稳定版本', CANDIDATE: '命中灰度候选版本', RULE_REMAINDER: '命中规则的稳定版本区间', EXCLUDED: '已排除灰度', PAUSED_STABLE: '灰度已暂停，使用稳定版本' };
+const reasons: Record<string, string> = { NATIVE_CURRENT: '当前发布版本', FIXED: '经授权指定版本', STABLE: '稳定版本', CANDIDATE: '命中灰度候选版本', RULE_REMAINDER: '命中规则的稳定版本区间', EXCLUDED: '已排除灰度', PAUSED_STABLE: '灰度已暂停，使用稳定版本' };
 
 /** Only explicitly registered resources expose this panel; typed installation candidates come from the server. */
 export function MetadataRoutingPanel({ identity, contextKey = '', candidate = null, onChanged, conditionValueEditor, permissions = emptyPermissions }: Props) {

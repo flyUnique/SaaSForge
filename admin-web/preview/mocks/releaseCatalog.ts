@@ -61,7 +61,8 @@ export function createReleaseCatalog(
   tenant: () => TenantContext,
   reports: ReturnType<typeof createReportsDemo>,
   bi: ReturnType<typeof createBiDemo>,
-  exchange: ReturnType<typeof createExchange>
+  exchange: ReturnType<typeof createExchange>,
+  activeTenants: () => string[]
 ) {
   function sources(type: string, scope: string) {
     const kind = biTypes[type as keyof typeof biTypes];
@@ -173,6 +174,9 @@ export function createReleaseCatalog(
     const source = sources(key.resourceType, key.metadataScope).find((item) => item.code === key.resourceCode);
     return source && 'head' in source ? { id: source.id, state: JSON.stringify(source.head) } : undefined;
   }
-  return { handle, build, local, bindingCandidates: exchange.bindingCandidates };
+  function currentReport(code: string) {
+    return reports.releaseSources().find((item) => item.code === code);
+  }
+  return { handle, build, local, bindingCandidates: exchange.bindingCandidates, currentReport, activeTenants };
 }
 export type ReleaseBundle = Awaited<ReturnType<ReturnType<typeof createReleaseCatalog>['build']>>;

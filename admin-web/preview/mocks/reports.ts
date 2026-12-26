@@ -682,7 +682,7 @@ export function createReportsDemo(
       head: { enabled, currentPublishedVersionId },
       versions: versions
         .filter((v) => v.reportDefinitionId === id && v.status === 'PUBLISHED')
-        .map((v) => ({ id: v.id, label: name + ' · v' + v.revisionNo }))
+        .map((v) => ({ id: v.id, label: name + ' · v' + v.revisionNo, revision: String(v.revisionNo) }))
     }));
   }
   return { handle, releaseSources, close: sharing.close };

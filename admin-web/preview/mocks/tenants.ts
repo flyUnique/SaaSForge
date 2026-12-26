@@ -76,18 +76,20 @@ export function createTenantCatalog() {
   function context(tenantId: string) {
     return parseTenantContext(record(tenants, (row) => row.tenantId === tenantId));
   }
+  function activeForApp(appId: string) {
+    return tenants.filter(
+      (tenant) =>
+        tenant.status === 'ACTIVE' &&
+        (tenant.apps as typeof apps).some((app) => app.appId === appId && app.status === 'ACTIVE')
+    );
+  }
   function available(userId: string, appId: string) {
-    return tenants
-      .filter(
-        (tenant) =>
-          tenant.status === 'ACTIVE' &&
-          accounts.members.get(String(tenant.tenantId))?.get(userId) &&
-          (tenant.apps as typeof apps).some((app) => app.appId === appId && app.status === 'ACTIVE')
-      )
+    return activeForApp(appId)
+      .filter((tenant) => accounts.members.get(String(tenant.tenantId))?.get(userId))
       .map(parseTenantContext)
       .sort((a, b) => a.tenantId.localeCompare(b.tenantId, 'en', { numeric: true }));
   }
-  return { tenants, ...accounts, templates, versions, next, builtin, audit, context, available };
+  return { tenants, ...accounts, templates, versions, next, builtin, audit, context, available, activeForApp };
 }
 
 export function createTenants(

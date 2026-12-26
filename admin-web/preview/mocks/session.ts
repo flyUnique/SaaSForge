@@ -65,7 +65,14 @@ function createSession(tenantId: string) {
     handlers: [
       im.handle,
       ai.handle,
-      createReleases(tenantId, createReleaseCatalog(tenant, reports, bi, exchange), credentials, operations.enqueue),
+      createReleases(
+        tenantId,
+        createReleaseCatalog(tenant, reports, bi, exchange, () =>
+          catalog.activeForApp(consoleApp.appId).map((row) => String(row.tenantId))
+        ),
+        credentials,
+        operations.enqueue
+      ),
       createParsing(tenantId, operations.enqueue, ai.extractionProfiles, credentials),
       agents.handle,
       createWorkflows(tenantId, tenant),

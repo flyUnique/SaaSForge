@@ -1,8 +1,11 @@
+import { parseRouteReference } from '../../../packages/platform-console/src/shared/api/metadataRoutingApi';
 import type { ArtifactRef } from '../../../packages/platform-console/src/shared/api/metadataReleaseApi';
 import type {
   RoutePolicyInput,
   RouteRevision
 } from '../../../packages/platform-console/src/entities/metadata-change/routingTypes';
+import { createReportRouteSelection } from './reportRouteSelection';
+import type { createReleaseCatalog } from './releaseCatalog';
 import { advance, MockFailure, pageOf, record, type DemoRequest } from './runtime';
 
 type Installation = {
@@ -17,23 +20,27 @@ type Report = {
   resourceId: string;
   versionId: string;
   source: ArtifactRef;
-  owner: object;
+  owner: { scope: string; appId: string | null; tenantId: string | null };
   contentDigest: string;
 };
 
-export function createReleaseRouting(installation: Installation, report: Report) {
+export function createReleaseRouting(
+  installation: Installation,
+  report: Report,
+  tenantId: string,
+  catalog: ReturnType<typeof createReleaseCatalog>
+) {
   const { resourceType, resourceCode, owner, resourceId, versionId, source, contentDigest } = report;
   const identity = { ...owner, resourceType, resourceKey: resourceCode };
+  const environmentCode = 'test';
+  const selector = createReportRouteSelection(identity, tenantId, environmentCode, versionId, catalog);
   const descriptor = {
     resourceType,
     label: 'Report',
     fixedSupported: true,
     scopes: ['APP'],
-    bucketDimensions: ['tenant', 'user'],
-    dimensions: [
-      { key: 'tenant', label: '租户', type: 'STRING', operators: ['EQ', 'IN'] },
-      { key: 'user', label: '用户', type: 'STRING', operators: ['EQ', 'IN'] }
-    ]
+    bucketDimensions: ['tenant'],
+    dimensions: [{ key: 'tenant', label: '租户', type: 'STRING', operators: ['EQ', 'IN'] }]
   };
   const history: RouteRevision[] = [];
   let versionNo = '0',
@@ -75,7 +82,7 @@ export function createReleaseRouting(installation: Installation, report: Report)
           ? {
               id: resourceId,
               identity,
-              environmentCode: 'test',
+              environmentCode,
               current,
               active,
               currentRevision: current.revision,
@@ -88,26 +95,26 @@ export function createReleaseRouting(installation: Installation, report: Report)
     if (action === 'observe')
       return { sampleCount: '48', failureCount: '0', windowComplete: true, outcome: paused ? 'PAUSED' : 'HEALTHY' };
     if (action === 'explain') {
-      const rule = paused ? null : active?.policy?.rules[0];
-      const reference = body.reference ??
-        rule?.candidates[0]?.reference ??
-        active?.policy?.stableVersion ?? { origin: 'NATIVE', version: '1', preparation: null };
-      return {
-        mode: body.mode,
-        identity,
-        version: {
-          reference,
-          contentRevision: versionNo,
-          digest: contentDigest,
-          dependencies: [],
-          admissionRevisions: {},
-          expectedResourceStates: {}
-        },
-        policyRevision: active?.revision ?? null,
-        ruleKey: rule?.key ?? null,
-        reason: rule ? '命中演示规则' : '使用稳定版本',
-        bucket: rule ? 0 : null
-      };
+      const fixed = body.mode === 'FIXED';
+      const policyRevision = fixed ? null : (active?.revision ?? null);
+      return selector
+        .explain(fixed ? parseRouteReference(body.reference) : null, Boolean(current), active, paused)
+        .then(({ reference, contentRevision, ruleKey, reason, bucket }) => ({
+          identity,
+          mode: body.mode,
+          version: {
+            reference,
+            contentRevision,
+            digest: contentDigest,
+            dependencies: [],
+            admissionRevisions: {},
+            expectedResourceStates: {}
+          },
+          policyRevision,
+          ruleKey: ruleKey ?? null,
+          reason,
+          bucket: bucket ?? null
+        }));
     }
     const next = advance(versionNo, body.expectedVersion);
     const change =
@@ -128,13 +135,13 @@ export function createReleaseRouting(installation: Installation, report: Report)
         excluded: null,
         rules: [
           {
-            key: 'full',
+            key: 'full-audience',
             condition: {
               kind: 'PREDICATE',
               dimension: 'tenant',
               operator: 'IN',
               children: [],
-              values: ['101', '102', '103']
+              values: catalog.activeTenants()
             },
             candidates: [{ reference: body.candidate, basisPoints: 10000 }]
           }
@@ -143,6 +150,16 @@ export function createReleaseRouting(installation: Installation, report: Report)
       } as RoutePolicyInput;
     if (action === 'rollback') policy = record(history, (item) => item.revision === body.targetRevision).policy;
     if (!policy) throw new MockFailure('请先保存发布规则');
+    if (change === 'PAUSE') {
+      if (!active) throw new MockFailure('请先激活发布规则');
+    } else {
+      if (
+        current?.policy &&
+        (current.policy.salt !== policy.salt || current.policy.bucketDimension !== policy.bucketDimension)
+      )
+        throw new MockFailure('分桶方式不能修改');
+      selector.validate(policy);
+    }
     const item: RouteRevision = {
       policy,
       action: change,

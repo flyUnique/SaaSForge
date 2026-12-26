@@ -1,11 +1,11 @@
 import { expect, type Page } from '@playwright/test';
 import { openMenu, test, choose } from './console';
 
-async function releases(page: Page) {
+async function releases(page: Page, status = '已接收') {
   await openMenu(page, '/platform/metadata-releases');
   const main = page.locator('main');
   const history = main.locator('.ant-card').filter({ hasText: '目标安装记录' }).last();
-  await expect(history).toContainText('已接收');
+  await expect(history).toContainText(status);
   return { main, history, dialog: page.getByRole('dialog').last() };
 }
 async function install(page: Page) {
@@ -272,4 +272,163 @@ test('发布中心安装任务可按安装编号筛选，计划修订与任务�
   await expect(task.getByText(/"planRevision": "1"/)).toHaveCount(2);
   await page.keyboard.press('Escape');
   await expect(view).toBeFocused();
+});
+
+async function routingEditor(page: Page) {
+  const { main } = await install(page);
+  await main.getByRole('tab', { name: '验证与放量' }).click();
+  await main.getByText('配置灰度规则', { exact: true }).click();
+  const text = (name: string) => main.getByText(name, { exact: true });
+  const stable = main.getByLabel('稳定版本', { exact: true });
+  await stable.fill('1');
+  const reason = main.getByLabel('变更说明');
+  const save = text('保存草稿');
+  const explain = text('解释当前上下文');
+  const decision = main.locator('.ant-descriptions').filter({ hasText: '实际命中版本' });
+  const confirm = async (label: string) => {
+    const popup = page.locator('.ant-popconfirm:visible').filter({ hasText: label });
+    await popup.getByText('确定', { exact: true }).click();
+    await expect(popup).toBeHidden();
+  };
+  const activate = async (revision: number) => {
+    await reason.fill('验收策略 ' + revision);
+    await save.click();
+    await expect(main).toContainText('已保存修订 ' + revision);
+    await text('激活已保存规则').click();
+    await confirm('激活已保存规则，');
+    await expect(main).toContainText('已激活 · 修订 ' + (revision + 1));
+  };
+  const predicate = async (which: 'first' | 'last', tenant: string) => {
+    await text('添加条件')[which]().click();
+    const field = main.getByRole('combobox', { name: '匹配租户' })[which]();
+    await field.click();
+    await field.fill(tenant);
+    await page
+      .locator('.ant-select-dropdown:visible')
+      .getByText(new RegExp('^' + tenant + ' ·'))
+      .click();
+  };
+  return { main, text, stable, reason, save, explain, decision, confirm, activate, predicate };
+}
+
+test('报表灰度只按租户匹配，未命中走稳定版，排除优先且固定版本不受候选影响', async ({ consolePage: page }) => {
+  const { main, text, predicate, activate, explain, decision } = await routingEditor(page);
+  await predicate('last', '研发租户');
+  await activate(1);
+  await explain.click();
+  await expect(decision).toContainText('命中原因稳定版本');
+  await expect(decision).toContainText('实际命中版本1');
+  await text('移除条件').click();
+  await expect(decision).toBeHidden();
+  await predicate('first', '演示租户');
+  await activate(3);
+  await explain.click();
+  await expect(decision).toContainText('已排除灰度');
+  await text('指定版本').click();
+  await main.getByLabel('指定版本引用').fill('1');
+  await explain.click();
+  await expect(decision).toContainText('经授权指定版本');
+  await expect(decision).toContainText('策略修订—');
+  await text('跟随发布策略').click();
+  await expect(decision).toBeHidden();
+});
+
+test('报表灰度按顺序使用第一条匹配规则，零分流保留稳定版本，增删候选和移动规则后重新解释', async ({
+  consolePage: page
+}) => {
+  const { main, text, activate, explain, decision, reason, confirm } = await routingEditor(page);
+  const percent = (index: number) => main.getByLabel('规则 ' + index + ' 分流比例 1');
+  const candidate = await main.getByLabel('规则 1 目标版本 1').inputValue();
+  await percent(1).fill('0');
+  await text('添加候选版本').click();
+  const extra = main.getByLabel('规则 1 目标版本 2');
+  await extra.fill('1');
+  await text('移除版本').last().click();
+  await expect(extra).toBeHidden();
+  await text('添加灰度规则').click();
+  await percent(2).fill('100');
+  await activate(1);
+  await explain.click();
+  await expect(decision).toContainText('命中规则的稳定版本区间');
+  await expect(decision).toContainText('规则pilot');
+  await text('上移').last().click();
+  await expect(percent(1)).toHaveValue('100.00');
+  await text('删除规则').last().click();
+  await expect(percent(2)).toBeHidden();
+  await activate(3);
+  await explain.click();
+  await expect(decision).toContainText('命中灰度候选版本');
+  await expect(decision).toContainText('实际命中版本' + candidate);
+  await expect(decision).toContainText('规则rule-1');
+  await reason.fill('暂停租户灰度');
+  await text('暂停灰度').click();
+  await confirm('暂停候选');
+  await explain.click();
+  await expect(decision).toContainText('灰度已暂停，使用稳定版本');
+});
+
+test('报表灰度保存全量受众时冻结当前应用下的活跃租户，新增组织要再次保存才纳入', async ({ consolePage: page }) => {
+  async function addTenant(code: string, name: string) {
+    await openMenu(page, '/platform/tenants');
+    await page.getByRole('button', { name: '新建租户', exact: true }).click();
+    const create = page.getByRole('dialog', { name: '新建租户' });
+    await create.getByLabel('租户编码').fill(code);
+    await create.getByLabel('租户名称').fill(name);
+    await choose(page, create.getByRole('combobox', { name: '类型' }), '组织租户');
+    await create.getByRole('button', { name: '创建', exact: true }).click();
+    await expect(create).toBeHidden();
+    const row = page.locator('main tr[data-row-key]').filter({ hasText: code });
+    await row.getByRole('button', { name: '应用', exact: true }).click();
+    const drawer = page.getByRole('dialog', { name: new RegExp(name + ' · 应用') });
+    await drawer
+      .getByRole('row')
+      .filter({ hasText: '管理后台' })
+      .getByRole('button', { name: '绑定', exact: true })
+      .click();
+    await expect(row).toContainText('管理后台');
+    await drawer.getByRole('button', { name: '关闭' }).last().click();
+    await expect(drawer).toBeHidden();
+  }
+  await addTenant('routing-before', '首批组织');
+  const { main, text, reason, confirm, explain, decision } = await routingEditor(page);
+  await explain.click();
+  await expect(decision).toContainText('当前发布版本');
+  await reason.fill('首批受众');
+  await text('保存当前全量受众草稿').click();
+  await confirm('服务器将当前完整受众冻结为新草稿');
+  await expect(main).toContainText('已保存修订 1');
+  await expect(main).toContainText('首批组织 · routing-before');
+  await addTenant('routing-after', '后续组织');
+  const { history } = await releases(page, '安装就绪');
+  await history.getByText('查看', { exact: true }).click();
+  await main.getByRole('tab', { name: '验证与放量' }).click();
+  await text('配置灰度规则').click();
+  await expect(main).toContainText('首批组织 · routing-before');
+  await expect(main).not.toContainText('后续组织 · routing-after');
+  await reason.fill('补入后续组织');
+  await text('保存当前全量受众草稿').click();
+  await confirm('服务器将当前完整受众冻结为新草稿');
+  await expect(main).toContainText('已保存修订 2');
+  await expect(main).toContainText('后续组织 · routing-after');
+  await text('激活已保存规则').click();
+  await confirm('激活已保存规则，');
+  await explain.click();
+  await expect(decision).toContainText('规则full-audience');
+  await expect(decision).toContainText('命中灰度候选版本');
+});
+
+test('报表灰度在同一分桶跨修订分配流量，边界相等时稳定，增加万分之一后命中候选', async ({ consolePage: page }) => {
+  const { main, activate, explain, decision } = await routingEditor(page);
+  // StableBucket for test / APP 10 / ops-daily / tenant 101 / route-v1 is 2048.
+  const allocation = main.getByLabel('规则 1 分流比例 1');
+  await allocation.fill('20.48');
+  await activate(1);
+  await explain.click();
+  await expect(decision).toContainText('命中规则的稳定版本区间');
+  await expect(main.getByLabel('分桶标识')).toBeDisabled();
+  await allocation.fill('20.49');
+  await activate(3);
+  await explain.click();
+  await expect(decision).toContainText('命中灰度候选版本');
+  await expect(decision).toContainText('策略修订4');
 });
