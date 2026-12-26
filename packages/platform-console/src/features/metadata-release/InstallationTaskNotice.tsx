@@ -27,11 +27,15 @@ export function useInstallationTask(installationId: string | undefined, installa
   const installing = installation?.state === 'INSTALLING';
   const readyToInstall = installation?.state === 'READY_TO_INSTALL';
 
+  // A manual refresh keeps the same card and open task details until the new snapshot arrives.
+  useEffect(() => {
+    setJob(undefined);
+    setError(undefined);
+  }, [canRead, installationId, installing, readyToInstall, planRevision, sessionVersion, submitted, submittedJobId]);
+
   useEffect(() => {
     let active = true;
     let timer: number | undefined;
-    setJob(undefined);
-    setError(undefined);
     if (!canRead || !installationId || (!installing && !readyToInstall && !submitted) || !planRevision) return;
     let shouldPoll = installing || submitted;
     // Unchanged list revisions need no second fetch for the plan and step details.
@@ -74,7 +78,7 @@ export function InstallationTaskNotice({ job, error, failed, refresh }: ReturnTy
   if (!job && !error) return null;
   return <div className="metadata-installation-stack">
     {error && <Alert type="warning" showIcon message="安装任务状态读取失败" description={error} />}
-    {job && <Card className="metadata-installation-card" title={taskLabels[job.status]}
+    {job && <Card key={job.jobId} className="metadata-installation-card" title={taskLabels[job.status]}
       extra={<Button size="small" onClick={refresh}>刷新任务状态</Button>}>
       <div className="metadata-installation-stack">
         <Typography.Text type="secondary">{failed ? '安装已停止，请先处理以下问题。'

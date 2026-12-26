@@ -8,13 +8,17 @@ async function releases(page: Page, status = '已接收') {
   await expect(history).toContainText(status);
   return { main, history, dialog: page.getByRole('dialog').last() };
 }
-async function install(page: Page) {
+async function preflightReport(page: Page) {
   const { main, history, dialog } = await releases(page);
   await history.getByText('查看', { exact: true }).click();
   await expect(page).toHaveURL(/installations\/1$/);
   await expect(main.getByRole('button', { name: '开始安装' })).toBeDisabled();
   await main.getByText('保存并检查', { exact: true }).click();
   await expect(main).toContainText('检查通过，可以安装');
+  return { main, dialog };
+}
+async function install(page: Page) {
+  const { main, dialog } = await preflightReport(page);
   await main.getByText('开始安装', { exact: true }).click();
   await expect(main.getByRole('tab', { name: '验证与放量' })).toBeVisible({ timeout: 10000 });
   return { main, dialog };
@@ -149,7 +153,7 @@ test('正式应用预览取消、重新预览、确认应用并从历史撤回',
   await dialog.getByRole('button', { name: '关闭' }).click();
   await expect(main).toContainText('应用历史 · 0 次');
   await main.getByText('预览正式应用').click();
-  await dialog.getByText('重新预览').click();
+  await dialog.getByRole('button', { name: '重新预览', exact: true }).click();
   await expect(dialog).toContainText('REPORT_VERSION:ops-daily');
   await dialog.getByLabel('操作原因').fill('验收本地稳定版本');
   await dialog.getByText('应用为本地稳定版本', { exact: true }).click();
@@ -583,3 +587,100 @@ for (const withdraw of [false, true]) {
     }
   );
 }
+
+test('安装任务刷新保留焦点和展开进度，核对结果后显示安装详情', async ({ consolePage: page }) => {
+  const { main } = await preflightReport(page);
+  await main.getByText('开始安装', { exact: true }).click();
+  const refresh = main.getByRole('button', { name: '刷新任务状态' });
+  const task = main.locator('details').filter({ has: page.getByText('任务详情', { exact: true }) });
+  await task.locator('summary').click();
+  await expect(task).toContainText('SUCCEEDED');
+  await refresh.click();
+  await expect(refresh).toBeFocused();
+  await expect(task).toHaveAttribute('open', '');
+  await expect(main.getByRole('tab', { name: '验证与放量' })).toBeVisible();
+  await expect(refresh).toBeHidden();
+  await main.getByRole('tab', { name: '安装详情' }).click();
+  await expect(main).toContainText('计划修订1');
+});
+
+for (const revert of [false, true]) {
+  test(
+    (revert ? '撤回' : '正式应用') + '预览十分钟失效，重新预览重置操作原因并核对历史',
+    async ({ consolePage: page }) => {
+      const { main, dialog } = await install(page);
+      await main.getByRole('tab', { name: '正式应用' }).click();
+      const apply = main.getByText('预览正式应用', { exact: true });
+      if (revert) {
+        await apply.click();
+        await dialog.getByLabel('操作原因').fill('先应用报表');
+        await dialog.getByText('应用为本地稳定版本', { exact: true }).click();
+        await main.getByText('应用历史 · 1 次').click();
+      }
+      const open = revert ? main.getByText('预览撤回', { exact: true }) : apply;
+      const confirm = dialog.getByRole('button', { name: revert ? '确认撤回' : '应用为本地稳定版本' });
+      const reason = dialog.getByLabel('操作原因');
+      const start = Date.now();
+      await page.clock.setFixedTime(start);
+      await open.click();
+      await reason.fill('准备确认');
+      await dialog.getByText('技术详情', { exact: true }).click();
+      const details = dialog.locator('details[open]');
+      await expect(details).toContainText('ops-daily');
+      const digest = details.getByText(/^[a-f0-9]{64}$/);
+      const previous = await digest.innerText();
+      await page.clock.setFixedTime(start + 599999);
+      await expect(confirm).toBeEnabled();
+      await page.clock.setFixedTime(start + 600000);
+      await expect(dialog).toContainText('预览已过期，请重新预览');
+      await expect(confirm).toBeDisabled();
+      await dialog.getByRole('button', { name: '重新预览', exact: true }).click();
+      await expect(reason).toHaveValue('');
+      await expect(dialog).not.toContainText('预览已过期');
+      await expect(details).toHaveCount(0);
+      await dialog.getByText('技术详情', { exact: true }).click();
+      await expect(digest).toBeVisible();
+      await expect(digest).not.toHaveText(previous);
+      await reason.fill('重新确认');
+      await confirm.click();
+      await expect(dialog).toBeHidden();
+      await expect(main).toContainText(revert ? '正式应用已撤回' : '已应用资源 · 2 项');
+      const refresh = main.getByRole('button', { name: '刷新应用记录', exact: true });
+      await refresh.click();
+      await expect(main).toContainText(revert ? '应用历史 · 2 次' : '应用历史 · 1 次');
+      await expect(refresh).toBeFocused();
+    }
+  );
+}
+
+test('发布结果管理资源在同一会话打开报表和查询，取消编辑本地草稿后返回原安装', async ({ consolePage: page }) => {
+  const { main, dialog } = await install(page);
+  await main.getByRole('tab', { name: '正式应用' }).click();
+  await main.getByText('预览正式应用').click();
+  await dialog.getByLabel('操作原因').fill('检查目标管理入口');
+  await dialog.getByText('应用为本地稳定版本', { exact: true }).click();
+  const result = main.getByRole('tab', { name: '发布结果' });
+  const resources = main.getByRole('region', { name: '已应用资源' });
+  await expect(resources).toBeVisible();
+  await main.getByRole('tab', { name: '安装详情' }).click();
+  await result.click();
+  await resources.getByRole('link', { name: '管理 ops-daily' }).click();
+  await expect(page).toHaveURL(/#\/platform\/reports$/);
+  const report = main.locator('tr[data-row-key]:visible').filter({ hasText: 'ops-daily' });
+  await report.getByRole('link', { name: '发布中心' }).click();
+  await expect(result).toHaveAttribute('aria-selected', 'true');
+  await resources.getByRole('link', { name: '管理 sales_daily_query' }).click();
+  await expect(page).toHaveURL(/#\/platform\/bi\/data-exchange$/);
+  const query = main.locator('tr[data-row-key]:visible').filter({ hasText: 'sales_daily_query' });
+  const edit = query.getByRole('button', { name: '编辑本地草稿 sales_daily_query' });
+  await edit.click();
+  await expect(dialog).toContainText('编辑 Query');
+  await expect(dialog.getByLabel('查询超时秒数')).toBeVisible();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(edit).toBeFocused();
+  await query.getByRole('link', { name: '发布中心' }).click();
+  await expect(page).toHaveURL(/#\/platform\/metadata-releases\/installations\/1$/);
+  await expect(resources.getByRole('link')).toHaveCount(2);
+  await expect(main).toContainText('应用历史 · 1 次');
+});

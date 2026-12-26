@@ -101,10 +101,12 @@ export function createApplications(
     const items = prepared.map(applied);
     const routeVersions = routes.map((r) => r.revision());
     const heads = prepared.map((item) => local(item.source)?.state);
-    const hash = await digest({ scope, items, routeVersions, heads });
+    const previewDigest = (previewId: string, expiresAt: string) =>
+      digest({ scope, items, routeVersions, heads, previewId, expiresAt });
     if (action.endsWith('previews')) {
       const previewId = String(++seq),
-        expiresAt = new Date(Date.now() + 900000).toISOString();
+        expiresAt = new Date(Date.now() + 600_000).toISOString();
+      const hash = await previewDigest(previewId, expiresAt);
       previews.set(previewId, { ...scope, digest: hash, versionNo: installation.versionNo, expiresAt });
       return {
         ...scope,
@@ -128,20 +130,21 @@ export function createApplications(
           : []
       };
     }
-    const preview = previews.get(String(body.previewId));
+    const previewId = String(body.previewId);
+    const preview = previews.get(previewId);
     if (
       !preview ||
-      body.digest !== hash ||
-      preview.digest !== hash ||
+      body.digest !== preview.digest ||
+      preview.digest !== (await previewDigest(previewId, preview.expiresAt)) ||
       preview.versionNo !== installation.versionNo ||
-      Date.parse(preview.expiresAt) < Date.now()
+      Date.parse(preview.expiresAt) <= Date.now()
     )
       throw new MockFailure('应用预览已失效，请重新预览', 409);
     const applicationId = String(++seq);
     const current = {
       ...scope,
       applicationId,
-      requestDigest: hash,
+      requestDigest: preview.digest,
       appliedAt: new Date().toISOString(),
       appliedBy: '1001',
       reason: body.reason,

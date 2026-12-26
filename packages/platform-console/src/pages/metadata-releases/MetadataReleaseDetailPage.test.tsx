@@ -241,6 +241,26 @@ describe('MetadataReleaseDetailPage', () => {
       jobType: 'METADATA_RELEASE_INSTALL', bizType: 'METADATA_RELEASE_INSTALLATION', bizId: '701' });
   });
 
+  it('preserves focus and open task details only when refreshing the same job', async () => {
+    api.getInstallation.mockResolvedValue({ ...installation(), state: 'INSTALLING' });
+    api.getActivationContext.mockResolvedValue({ roots: [], environmentRequirements: [], routes: [] });
+    const task = taskPage('4', 'FIRST_FAILURE');
+    showTask(task);
+    renderPage(['metadata-release:installation:read', 'async-task:job:read']);
+    await userEvent.click(await screen.findByText('任务详情'));
+    const refresh = screen.getByRole('button', { name: '刷新任务状态' });
+    showTask({ ...task, items: [{ ...task.items[0], versionNo: '7', lastError: 'SECOND_FAILURE' }] });
+    await userEvent.click(refresh);
+    expect(await screen.findByText('SECOND_FAILURE')).toBeVisible();
+    expect(refresh).toHaveFocus();
+    expect(screen.getByText(task.items[0].jobId)).toBeVisible();
+
+    showTask({ ...task, items: [{ ...task.items[0], jobId: '2104213774460063746' }] });
+    await userEvent.click(refresh);
+    expect(await screen.findByText('2104213774460063746')).not.toBeVisible();
+    expect(screen.queryByText(task.items[0].jobId)).not.toBeInTheDocument();
+  });
+
   it('does not present an old plan task as failure of the current installation plan', async () => {
     api.getInstallation.mockResolvedValue({ ...installation(), state: 'INSTALLING' });
     api.getActivationContext.mockResolvedValue({ roots: [], environmentRequirements: [], routes: [] });
