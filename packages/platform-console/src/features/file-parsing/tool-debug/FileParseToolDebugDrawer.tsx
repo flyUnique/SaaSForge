@@ -39,7 +39,13 @@ function ToolDebugOwner({ tool, api = fileParsingToolDebugApi, canExecute, canRe
   const [lastRunDirty, setLastRunDirty] = useState(false);
   const [localError, setLocalError] = useState<string>();
   const [lookupId, setLookupId] = useState('');
-  const markDirty = useCallback(() => { setDirty(true); setLastRunDirty(true); }, []);
+  const { clearValidation } = debug;
+  const markDirty = useCallback(() => {
+    setDirty(true);
+    setLastRunDirty(true);
+    setLocalError(undefined);
+    clearValidation();
+  }, [clearValidation]);
   const expressionValidity = useCallback((value: boolean) => setValidity(previous => ({ ...previous, expression: value })), []);
   const capability = debug.capability;
   const variablesSchema = useMemo(() => { const source = targets.AI ? parseJsonSource(targets.AI.executionSource).children.variablesSchema : undefined; return source ? parseJsonSchemaSource(source) : undefined; }, [targets.AI]);

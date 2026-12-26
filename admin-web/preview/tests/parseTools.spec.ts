@@ -395,3 +395,78 @@ test('按序收集多页、候选归一化、映射字段与聚合不同输入',
   await edit(dialog, '测试输入', { candidates });
   expect((await execute(dialog, 'projection')).projection.candidates[0].value).toEqual({ name: '复核', count: 2 });
 });
+
+test('刷新目录后核对 AI 工具三个原始 Schema，选择文件执行，再逐个预览下载并核对文件内容', async ({
+  consolePage: page
+}) => {
+  const { main, dialog } = await catalog(page);
+  await main.getByRole('button', { name: '刷新目录' }).click();
+  const trigger = main.getByRole('button', { name: '查看 document.ai-extract@1' });
+  await trigger.click();
+  for (const name of ['输入', '输出', '参数']) {
+    await dialog.getByRole('tab', { name, exact: true }).click();
+    const pane = dialog.getByRole('tabpanel', { name, exact: true });
+    const source = pane.getByText('原始' + name + ' Schema', { exact: true });
+    await source.click();
+    const value = pane.locator('pre:visible');
+    await expect(value).toBeVisible();
+    expect(JSON.parse(await value.innerText())).toMatchObject({ type: 'object' });
+    await source.click();
+    await expect(value).toHaveCount(0);
+  }
+  await dialog.getByRole('button', { name: '在线调试此版本' }).click();
+  await expect(dialog).toContainText('在线调试：document.ai-extract@1');
+  const event = page.waitForEvent('filechooser');
+  await dialog.getByRole('button', { name: '选择并上传文件' }).click();
+  await (await event).setFiles(pdf);
+  await expect(dialog).toContainText('demo.pdf · ' + pdf.buffer.length + ' 字节 · 已上传');
+  await choose(page, dialog.getByRole('combobox', { name: 'AI 授权目标' }), 'document-summary · 1');
+  await edit(dialog, '输出结构', { type: 'object', properties: { summary: { type: 'string' } } });
+  const output = await execute(dialog, 'nativeInvocationId');
+  const expected: Record<string, unknown> = {
+    'ai-raw.json': { executionProfile: { code: 'document-summary', version: '1' }, result: output.candidate },
+    'candidate.json': output.candidate,
+    'output.json': output
+  };
+  for (const [name, payload] of Object.entries(expected)) {
+    const preview = dialog.getByRole('button', { name: '预览 ' + name, exact: true });
+    await preview.click();
+    const modal = page.getByRole('dialog', { name: '产物预览：' + name });
+    await expect(modal).toBeVisible();
+    expect(JSON.parse(await modal.locator('pre').innerText())).toEqual(payload);
+    await expect(modal.locator(':focus')).toHaveCount(1);
+    if (name === 'ai-raw.json') await page.keyboard.press('Escape');
+    else await modal.getByRole('button', { name: '关闭预览' }).click();
+    await expect(modal).toBeHidden();
+    await expect(preview).toBeFocused();
+    const pending = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: '下载 ' + name, exact: true }).click();
+    const file = await pending;
+    expect(file.suggestedFilename()).toBe(name);
+    expect(JSON.parse(await readFile(await file.path(), 'utf8'))).toEqual(payload);
+  }
+  await closeTool(dialog);
+  await expect(trigger).toBeFocused();
+});
+
+test('AI 调试的高级配置拒绝重复和额外字段，修正后才产生运行和候选', async ({ consolePage: page }) => {
+  const { debug } = await catalog(page);
+  const dialog = await debug('document.ai-extract');
+  await upload(dialog);
+  await choose(page, dialog.getByRole('combobox', { name: 'AI 授权目标' }), 'document-summary · 1');
+  await edit(dialog, '输出结构', { type: 'object', properties: { summary: { type: 'string' } } });
+  await dialog.getByText('高级执行配置', { exact: true }).click();
+  const executeBtn = dialog.getByRole('button', { name: '执行工具' });
+  await edit(dialog, '其他执行配置', { outputSchema: { type: 'string' } });
+  await executeBtn.click();
+  await expect(dialog).toContainText('执行配置重复字段：outputSchema');
+  await edit(dialog, '其他执行配置', { extraValue: true });
+  await expect(dialog).not.toContainText('执行配置重复字段：outputSchema');
+  await executeBtn.click();
+  await expect(dialog).toContainText('不支持的执行配置字段：extraValue');
+  await expect(dialog.getByLabel('工具 JSON 输出')).toHaveCount(0);
+  await edit(dialog, '其他执行配置', {});
+  await expect(dialog).not.toContainText('不支持的执行配置字段');
+  const output = await execute(dialog, 'nativeInvocationId');
+  expect(output.candidate.summary).toContain('资料提交确认单');
+});

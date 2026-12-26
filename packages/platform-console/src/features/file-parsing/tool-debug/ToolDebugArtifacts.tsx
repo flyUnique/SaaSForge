@@ -8,19 +8,24 @@ import { formatJsonWhitespace } from '../../../shared/utils/jsonFormatting';
 import { toolDebugError } from './useFileParseToolDebug';
 
 type Artifact = ToolDebugRun['artifacts'][number];
+type ArtifactAction = 'preview' | 'download';
 const images = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 function previewable(artifact: Artifact) { return BigInt(artifact.sizeBytes) <= 2097152n && (images.has(artifact.contentType) || ['application/pdf', 'application/json', 'text/plain'].includes(artifact.contentType)); }
 export function ToolDebugArtifacts({ run, api, inputCapability, canUseAsInput, sourceDisabled, onUseAsInput }: { run: ToolDebugRun; api: FileParsingToolDebugApi; inputCapability?: ToolDebugCapability; canUseAsInput: boolean; sourceDisabled: boolean; onUseAsInput: (artifact: Artifact) => void }) {
   const epoch = useRequestEpoch();
-  const [pending, setPending] = useState<string>();
+  const [pending, setPending] = useState<{ id: string; action: ArtifactAction }>();
   const [error, setError] = useState<string>();
   const [preview, setPreview] = useState<{ filename: string; type: string; url?: string; text?: string }>();
   const objectUrl = useRef<string>();
   useEffect(() => () => { if (objectUrl.current) URL.revokeObjectURL(objectUrl.current); }, []);
   function closePreview() { epoch.invalidate('artifact'); if (objectUrl.current) URL.revokeObjectURL(objectUrl.current); objectUrl.current = undefined; setPreview(undefined); }
-  async function read(artifact: Artifact, action: 'preview' | 'download') {
-    if (!run.resultAvailable) return;
-    const current = epoch.begin('artifact'); setPending(artifact.artifactId); setError(undefined);
+  function readButton(artifact: Artifact, action: ArtifactAction) {
+    const loading = pending?.id === artifact.artifactId && pending.action === action;
+    return { loading, disabled: Boolean(pending) && !loading, onClick: () => void read(artifact, action) };
+  }
+  async function read(artifact: Artifact, action: ArtifactAction) {
+    if (!run.resultAvailable || pending) return;
+    const current = epoch.begin('artifact'); setPending({ id: artifact.artifactId, action }); setError(undefined);
     try {
       const response = await api.artifact(run.runId, artifact.artifactId);
       if (!current()) return;
@@ -42,7 +47,7 @@ export function ToolDebugArtifacts({ run, api, inputCapability, canUseAsInput, s
   function reusable(artifact: Artifact) { return canUseAsInput && inputCapability?.inputKind === 'FILE' && (!inputCapability.contentTypes.length || inputCapability.contentTypes.includes(artifact.contentType)) && BigInt(artifact.sizeBytes) <= BigInt(inputCapability.maximumInputBytes); }
   return <>
     {error && <Alert type="error" message={error} />}
-    <List size="small" aria-label="工具产物" dataSource={run.artifacts} renderItem={artifact => <List.Item key={artifact.artifactId}><Space direction="vertical" style={{ minWidth: 0 }}><Typography.Text style={{ overflowWrap: 'anywhere' }}>{artifact.filename} · {artifact.sizeBytes} 字节</Typography.Text><Space wrap>{reusable(artifact) && <Button aria-label={`用作本次输入 ${artifact.filename}`} disabled={sourceDisabled || !!pending} onClick={() => onUseAsInput(artifact)}>用作本次输入</Button>}{previewable(artifact) && <Button disabled={!!pending} loading={pending === artifact.artifactId} onClick={() => { void read(artifact, 'preview'); }}>预览 {artifact.filename}</Button>}<Button disabled={!!pending} onClick={() => { void read(artifact, 'download'); }}>下载 {artifact.filename}</Button></Space></Space></List.Item>} />
+    <List size="small" aria-label="工具产物" dataSource={run.artifacts} renderItem={artifact => <List.Item key={artifact.artifactId}><Space direction="vertical" style={{ minWidth: 0 }}><Typography.Text style={{ overflowWrap: 'anywhere' }}>{artifact.filename} · {artifact.sizeBytes} 字节</Typography.Text><Space wrap>{reusable(artifact) && <Button aria-label={`用作本次输入 ${artifact.filename}`} disabled={sourceDisabled || !!pending} onClick={() => onUseAsInput(artifact)}>用作本次输入</Button>}{previewable(artifact) && <Button {...readButton(artifact, 'preview')}>预览 {artifact.filename}</Button>}<Button {...readButton(artifact, 'download')}>下载 {artifact.filename}</Button></Space></Space></List.Item>} />
     <Modal open={!!preview} title={`产物预览：${preview?.filename ?? ''}`} onCancel={closePreview} footer={<Button onClick={closePreview}>关闭预览</Button>} width={800} destroyOnHidden>
       {preview?.text !== undefined && <pre className="file-parse-tool-debug-output">{preview.text}</pre>}
       {preview?.url && images.has(preview.type) && <img src={preview.url} alt={preview.filename} style={{ maxWidth: '100%', maxHeight: '70vh', objectFit: 'contain' }} />}

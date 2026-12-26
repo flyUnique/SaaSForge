@@ -44,6 +44,9 @@ it('preserves editable input after validation rejection and shows UNKNOWN withou
   renderWithDesign(subject(api));
   const button = await screen.findByRole('button', { name: '执行工具' }); await waitFor(() => expect(button).toBeEnabled());
   await userEvent.click(button); expect(await screen.findByText('参数超出范围')).toBeInTheDocument();
+  await userEvent.click(screen.getAllByText('JSON 源码')[0]);
+  fireEvent.change(screen.getByRole('textbox', { name: '测试输入 JSON 源码' }), { target: { value: '{"x":1}' } });
+  expect(screen.queryByText('参数超出范围')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: '执行工具' })).toBeEnabled();
   await userEvent.click(screen.getByRole('button', { name: '执行工具' }));
   expect(await screen.findByText('结果未知')).toBeInTheDocument();
@@ -76,12 +79,22 @@ it('previews JSON artifacts only after a protected content request', async () =>
   const api = transport(); vi.mocked(api.submit).mockResolvedValue({ ...run, artifacts: [{ artifactId: '11', role: 'EXTRACTED_JSON', filename: 'output.json', contentType: 'application/json', sizeBytes: '30', checksumSha256: 'a'.repeat(64) }] });
   const blob = new Blob(['{"protected":"preview value"}'], { type: 'application/json' });
   Object.defineProperty(blob, 'text', { value: async () => '{"protected":"preview value"}' });
-  vi.mocked(api.artifact).mockResolvedValue({ blob, contentType: 'application/json' });
+  let finish!: () => void;
+  vi.mocked(api.artifact).mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ blob, contentType: 'application/json' });
+  }));
   renderWithDesign(subject(api));
   const execute = await screen.findByRole('button', { name: '执行工具' }); await waitFor(() => expect(execute).toBeEnabled());
   await userEvent.click(execute);
   expect(screen.queryByText(/preview value/)).not.toBeInTheDocument();
-  await userEvent.click(await screen.findByRole('button', { name: '预览 output.json' }));
+  const preview = await screen.findByRole('button', { name: '预览 output.json' });
+  await userEvent.click(preview);
+  expect(preview).toBeEnabled();
+  expect(preview).toHaveFocus();
+  expect(screen.getByRole('button', { name: '下载 output.json' })).toBeDisabled();
+  await userEvent.click(preview);
+  expect(api.artifact).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
   expect(await screen.findByText(/preview value/)).toBeInTheDocument();
 });
 
@@ -139,6 +152,8 @@ it('rejects a non-object input locally without freezing an unsent command', asyn
   fireEvent.change(screen.getByRole('textbox', { name: '测试输入 JSON 源码' }), { target: { value: '[]' } });
   await userEvent.click(execute);
   expect(await screen.findByText('测试输入与工具参数必须是 JSON 对象')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('textbox', { name: '测试输入 JSON 源码' }), { target: { value: '{}' } });
+  expect(screen.queryByText('测试输入与工具参数必须是 JSON 对象')).not.toBeInTheDocument();
   expect(api.submit).not.toHaveBeenCalled();
   expect(execute).toBeEnabled();
 });

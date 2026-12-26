@@ -88,6 +88,17 @@ export function createParseTools(enqueue: Enqueue, extractionProfiles: Extractio
     if (previous) return previous;
     const { toolCode, toolVersion } = tool;
     const { input, parameters, execution } = body as { input: Fields; parameters: Fields; execution: Fields };
+    const allowed = new Set<string>();
+    if (tool.targetKinds.length) allowed.add('executionProfile');
+    if (tool.requiresOutputSchema) allowed.add('outputSchema');
+    if (tool.targetKinds.some((kind) => kind === 'AI')) allowed.add('variables');
+    if (tool.inputKind === 'EXPRESSION') {
+      allowed.add('definition');
+      allowed.add('resultType');
+      allowed.add('inputSchema');
+    }
+    const unexpected = Object.keys(execution).find((key) => !allowed.has(key));
+    if (unexpected !== undefined) throw new MockFailure('不支持的执行配置字段：' + unexpected);
     for (const kind of tool.targetKinds) {
       const selected = execution.executionProfile as Fields | undefined;
       if (

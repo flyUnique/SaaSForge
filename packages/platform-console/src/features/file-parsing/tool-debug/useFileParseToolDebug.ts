@@ -27,6 +27,8 @@ export function useFileParseToolDebug(tool: FileParseToolOption, api: FileParsin
   const [capability, setCapability] = useState<ToolDebugCapability>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
+  const [validationError, setValidationError] = useState<string>();
+  const clearValidation = useCallback(() => setValidationError(undefined), []);
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
   const [session, setSession] = useState<ToolDebugSession>();
@@ -73,7 +75,7 @@ export function useFileParseToolDebug(tool: FileParseToolOption, api: FileParsin
     if (lock.current || !canExecute || !capability?.supported) return;
     if (!uncertain && !command) return;
     if (sourceArtifact && !canRead) { setError('使用既有产物需要当前结果读取权限'); return; }
-    lock.current = true; setPending(true); setError(undefined); epoch.invalidate('run'); const current = epoch.begin('action');
+    lock.current = true; setPending(true); setError(undefined); clearValidation(); epoch.invalidate('run'); const current = epoch.begin('action');
     if (!uncertain && command) frozen.current = { ...command, idempotencyKey: crypto.randomUUID(), fileCode: file?.fileCode ?? null, inputArtifactId: sourceArtifact?.artifactId ?? null };
     try {
       const owner = await ensureSession();
@@ -92,7 +94,9 @@ export function useFileParseToolDebug(tool: FileParseToolOption, api: FileParsin
       if (!current()) return;
       // A timeout, response decoding error or server failure may follow a committed command.
       const knownRejection = failure instanceof ApiError && ['validation', 'permission', 'auth'].includes(failure.kind);
-      setUncertain(!knownRejection); setError(toolDebugError(failure));
+      setUncertain(!knownRejection);
+      if (failure instanceof ApiError && failure.kind === 'validation') setValidationError(toolDebugError(failure));
+      else setError(toolDebugError(failure));
       return false;
     } finally { if (current()) { lock.current = false; setPending(false); } }
   }
@@ -127,5 +131,5 @@ export function useFileParseToolDebug(tool: FileParseToolOption, api: FileParsin
     void api.output(run.runId, controller.current.signal).then(value => { if (current()) setOutput(value.literal); }).catch(failure => { if (current()) setError(toolDebugError(failure)); });
     return () => epoch.invalidate('output');
   }, [api, canRead, epoch, run?.runId, run?.resultAvailable, outputRevision]);
-  return { capability, loading, reload: load, error, pending, uncertain, session, file, sourceArtifact, selectArtifact, upload, submit, run, acceptedId, output, refreshRun };
+  return { capability, loading, reload: load, error: error ?? validationError, clearValidation, pending, uncertain, session, file, sourceArtifact, selectArtifact, upload, submit, run, acceptedId, output, refreshRun };
 }
