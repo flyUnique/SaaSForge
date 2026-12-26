@@ -285,11 +285,15 @@ export type ReportExecutionListQuery = { pageNo: number; pageSize: number; repor
 export type ReportSnapshotListQuery = { pageNo: number; pageSize: number; reportDefinitionId?: string; reportVersionId?: string; shared?: boolean; exportStatus?: string; createdFrom?: string; createdTo?: string };
 export type ReportScheduleListQuery = { pageNo: number; pageSize: number; reportDefinitionId?: string };
 
-function managementParams(query: ReportExecutionListQuery | ReportSnapshotListQuery | ReportScheduleListQuery, keys: string[]) {
+function managementParams<T extends ReportExecutionListQuery | ReportSnapshotListQuery | ReportScheduleListQuery>(
+  query: T, keys: (keyof T & string)[]
+) {
   const params = toPageQuerySearchParams(query);
   for (const key of keys) {
-    const value = query[key as keyof typeof query];
-    if (value !== undefined && value !== '') params.set(key, key.endsWith('Id') ? w.id(value) : String(value));
+    const value = query[key];
+    if (value === undefined || value === '') continue;
+    const internalId = key === 'reportDefinitionId' || key === 'reportVersionId' || key === 'requesterId';
+    params.set(key, internalId ? w.id(value) : String(value));
   }
   return params;
 }

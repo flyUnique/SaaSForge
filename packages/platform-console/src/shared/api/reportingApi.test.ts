@@ -177,6 +177,26 @@ describe('reportingApi', () => {
     });
   });
 
+  it('passes opaque trace IDs through the execution filter and validates internal IDs separately', async () => {
+    const query = {
+      pageNo: 1, pageSize: 20, reportDefinitionId: '101', requesterId: '1001', traceId: 'daily-qa/34+ab&cd'
+    };
+    vi.mocked(requestJson).mockResolvedValueOnce({
+      items: [], total: '0', pageNo: 1, pageSize: 20, totalPages: '0', hasNext: false
+    });
+
+    await reportingApi.listExecutions(query);
+    expect(requestJson).toHaveBeenCalledWith(
+      '/report-executions?pageNo=1&pageSize=20&reportDefinitionId=101&requesterId=1001&traceId=daily-qa%2F34%2Bab%26cd'
+    );
+    for (const id of ['reportDefinitionId', 'requesterId']) {
+      await expect(reportingApi.listExecutions({ ...query, [id]: 'invalid' })).rejects.toThrow(/Long string/);
+    }
+    await expect(reportingApi.listSnapshots({ pageNo: 1, pageSize: 20, reportVersionId: 'invalid' }))
+      .rejects.toThrow(/Long string/);
+    expect(requestJson).toHaveBeenCalledTimes(1);
+  });
+
   it('loads execution requester dropdown options with keyword filtering', async () => {
     await reportingApi.listExecutionRequesterOptions({ keyword: ' zhang ' });
 
