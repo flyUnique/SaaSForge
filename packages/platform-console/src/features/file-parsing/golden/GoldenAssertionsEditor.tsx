@@ -17,7 +17,11 @@ export function GoldenAssertionsEditor({ initial, onChange, onValidityChange, di
   useEffect(() => {
     try {
       for (const [rows, label] of [[decimals, '数值容差'], [keys, '数组配对键']] as const) {
-        if (new Set(rows.map(row => row[0])).size !== rows.length) throw new Error(`${label}路径不能重复`);
+        if (new Set(rows.map(row => row[0])).size !== rows.length) {
+          setError(`${label}路径不能重复`);
+          onValidityChange(false);
+          return;
+        }
       }
       const next = { ...value, decimalTolerances: Object.fromEntries(decimals), arrayKeys: Object.fromEntries(keys) };
       serializeFileParseGoldenAssertions(next);

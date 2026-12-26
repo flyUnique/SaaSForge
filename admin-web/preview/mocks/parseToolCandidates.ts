@@ -1,29 +1,5 @@
-import { parseJsonForSubmission } from '../../../packages/platform-console/src/shared/utils/jsonSource';
-import {
-  canSerializeJsonNumber,
-  JsonNumberPrecisionError
-} from '../../../packages/platform-console/src/shared/utils/jsonNumber';
 import { at } from './goldenComparison';
-import { MockFailure, objectValue, type Fields } from './runtime';
-
-// Preserve numeric tokens across the standalone candidate editor, transformations
-// and artifact download. Older browsers must reject lossy conversions explicitly.
-const json = JSON as JSON & { rawJSON?: (source: string) => unknown; isRawJSON?: (value: unknown) => boolean };
-export function candidateCommand(source: string): Fields {
-  const raw = json.rawJSON;
-  if (raw)
-    return JSON.parse(source, (_key, value, context?: { source: string }) =>
-      typeof value === 'number' && context && !canSerializeJsonNumber(context.source, value)
-        ? raw(context.source)
-        : value
-    );
-  try {
-    return parseJsonForSubmission(source) as Fields;
-  } catch (error) {
-    if (error instanceof JsonNumberPrecisionError) throw new MockFailure(error.message);
-    throw error;
-  }
-}
+import { MockFailure, isRawNumber, objectValue, type Fields } from './runtime';
 
 // Only the comparison examples are simulated. Never evaluate user text as JS.
 export function expressionResult(input: Fields, execution: Fields) {
@@ -46,7 +22,7 @@ export function expressionResult(input: Fields, execution: Fields) {
 }
 
 function trim(value: unknown): unknown {
-  if (json.isRawJSON?.(value)) return value;
+  if (isRawNumber(value)) return value;
   if (typeof value === 'string') return value.trim();
   if (Array.isArray(value)) return value.map(trim);
   if (value && typeof value === 'object')

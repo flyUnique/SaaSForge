@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { assertions, compareGolden, validateGolden } from '../mocks/goldenComparison';
+import { parseExactCommand } from '../mocks/runtime';
+import { assertions, at, compareGolden, validateGolden } from '../mocks/goldenComparison';
 
 const counts = { pageCount: 2, candidateCount: 1 };
 
@@ -51,4 +52,26 @@ test('Golden 数组按指定键配对，容差按预期位置生效，区分缺�
   expect(compareGolden(expected, [expected[0], expected[0]], rules, counts).errorCode).toBe(
     'DEBUG_DUPLICATE_ARRAY_KEY'
   );
+});
+
+test('Golden 按十进制比较容差边界，保留超过浮点精度的容差值', () => {
+  const compare = (a: number, b: number, tolerance: string) =>
+    compareGolden(a, b, { ...assertions, decimalTolerances: { '': tolerance } }, counts);
+  expect(compare(0.4, 0.1, '0.3').status).toBe('PASS');
+  expect(compare(0.4, 0.1, '0.29999999999999999999999999').status).toBe('FAIL');
+  expect(compare(-0.2, 0.1, '3e-1').status).toBe('PASS');
+});
+
+test('Golden 差异保留精确数值，等值的数组编号使用同一键', () => {
+  const expected = parseExactCommand('{"id":9007199254740993,"amount":0.400000000000000000001}');
+  const actual = parseExactCommand('{"id":9007199254740992,"amount":0.1}');
+  const result = compareGolden(expected, actual, { ...assertions, decimalTolerances: { '/amount': '0.3' } }, counts);
+  expect(result.differences.map((row) => [row.reason, row.expectedKind, JSON.stringify(row.expected)])).toEqual([
+    ['DECIMAL', 'NUMBER', '0.400000000000000000001'],
+    ['DECIMAL', 'NUMBER', '9007199254740993']
+  ]);
+  expect(at(expected, '/id/rawJSON')).toBeUndefined();
+  const rules = { ...assertions, arrayKeys: { '': '/id' } };
+  expect(() => validateGolden([expected, actual], rules)).not.toThrow();
+  expect(() => validateGolden([expected, parseExactCommand('{"id":9007199254740993.00}')], rules)).toThrow('唯一');
 });

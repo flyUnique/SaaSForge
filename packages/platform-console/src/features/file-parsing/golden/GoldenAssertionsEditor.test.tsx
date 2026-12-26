@@ -22,3 +22,22 @@ it('supports root pointers, required/absent/date paths, explicit keys and expect
   fireEvent.change(screen.getByLabelText('预期页数'), { target: { value: '0' } });
   expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ requiredPaths: [''], expectedErrorCode: 'CONTENT_INVALID', expectedPageCount: 0, expectedCandidateCount: null }));
 });
+
+it.each([
+  ['数值容差', '容差路径', '容差数值', '0.25'],
+  ['数组配对键', '数组路径', '唯一键路径', '/id']
+])('identifies duplicate %s paths and recovers when a row is removed', (label, path, field, value) => {
+  const validity = vi.fn();
+  renderWithDesign(<GoldenAssertionsEditor initial={emptyGoldenAssertions()} onChange={vi.fn()} onValidityChange={validity} />);
+  for (const index of [1, 2]) {
+    fireEvent.click(screen.getByRole('button', { name: '添加' + label }));
+    fireEvent.change(screen.getByLabelText(path + ' ' + index), { target: { value: '/items' } });
+    fireEvent.change(screen.getByLabelText(field + ' ' + index), { target: { value } });
+  }
+  expect(screen.getByRole('alert')).toHaveTextContent(label + '路径不能重复');
+  expect(validity).toHaveBeenLastCalledWith(false);
+  fireEvent.click(screen.getByRole('button', { name: '删除' + path + ' 2' }));
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(validity).toHaveBeenLastCalledWith(true);
+  expect(screen.getByLabelText(field + ' 1')).toHaveValue(value);
+});

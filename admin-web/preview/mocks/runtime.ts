@@ -1,3 +1,9 @@
+import { parseJsonForSubmission } from '../../../packages/platform-console/src/shared/utils/jsonSource';
+import {
+  canSerializeJsonNumber,
+  JsonNumberPrecisionError
+} from '../../../packages/platform-console/src/shared/utils/jsonNumber';
+
 export type Fields = Record<string, unknown>;
 
 export class MockFailure extends Error {
@@ -10,9 +16,31 @@ export class MockFailure extends Error {
   }
 }
 
+// Preserve numeric tokens across Golden revisions, the candidate editor, transformations
+// and artifact download. Older browsers must reject lossy conversions explicitly.
+const json = JSON as JSON & { rawJSON?: (source: string) => unknown; isRawJSON?: (value: unknown) => boolean };
+export function parseExactCommand(source: string): Fields {
+  const raw = json.rawJSON;
+  if (raw)
+    return JSON.parse(source, (_key, value, context?: { source: string }) =>
+      typeof value === 'number' && context && !canSerializeJsonNumber(context.source, value)
+        ? raw(context.source)
+        : value
+    );
+  try {
+    return parseJsonForSubmission(source) as Fields;
+  } catch (error) {
+    if (error instanceof JsonNumberPrecisionError) throw new MockFailure(error.message);
+    throw error;
+  }
+}
+
+export function isRawNumber(value: unknown): value is { rawJSON: string } {
+  return json.isRawJSON?.(value) === true;
+}
+
 export function objectValue(value: unknown, label: string) {
-  const json = JSON as JSON & { isRawJSON?: (value: unknown) => boolean };
-  if (!value || typeof value !== 'object' || Array.isArray(value) || json.isRawJSON?.(value))
+  if (!value || typeof value !== 'object' || Array.isArray(value) || isRawNumber(value))
     throw new MockFailure('请提供 ' + label + ' 对象');
   return value as Fields;
 }

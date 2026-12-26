@@ -1,4 +1,12 @@
-import { advance, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import {
+  advance,
+  contentDigest,
+  MockFailure,
+  parseExactCommand,
+  record,
+  type DemoRequest,
+  type Fields
+} from './runtime';
 import type {
   FileParseDebugCase as Example,
   FileParseDebugSourceSelection,
@@ -290,8 +298,10 @@ export function createGolden(
     return result.receipt;
   }
   function handle(request: DemoRequest) {
-    const { path, method, params, body } = request;
+    const { path, method, params, bodySource } = request;
     const [, , , resource, id, op, subId, action] = path.split('/');
+    const body =
+      resource === 'cases' && op === 'revisions' && bodySource ? parseExactCommand(bodySource) : request.body;
     if (resource === 'sources' || resource === 'demo-profile') return evidence(request, id);
     if (resource === 'cases') {
       if (!id) return method === 'GET' ? offsetPage(cases, params) : create(body);

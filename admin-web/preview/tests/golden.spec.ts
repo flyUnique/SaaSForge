@@ -218,3 +218,138 @@ for (const label of ['样本库', '运行记录'] as const) {
     await expect(view).toHaveCount(22);
   });
 }
+
+test('批量评估去重、移除、刷新和冻结精确目标，切换运行样本后能回看详情再开始新评估', async ({ consolePage: page }) => {
+  const { main } = await workspace(page);
+  const button = (name: string) => main.getByRole('button', { name, exact: true });
+  const settings = page.getByRole('dialog', { name: '运行设置与提交' });
+  const close = () => settings.getByRole('button', { name: '返回工作区' }).click();
+  const submit = settings.getByRole('button', { name: '提交评估' });
+  const add = async (code: string) => {
+    await button('查看样本 ' + code).click();
+    await page.getByRole('dialog').getByRole('button', { name: '查看样本版本 1' }).click();
+    await page.getByRole('button', { name: '加入运行选择' }).click();
+    await expect(settings).toBeVisible();
+  };
+  const pick = async (index: number) => {
+    await settings.getByRole('button', { name: '候选 Profile 批量文档解析 (demo-batch-document)' }).nth(index).click();
+    await settings
+      .getByRole('button', { name: /候选 .* ID 301/ })
+      .nth(index)
+      .click();
+  };
+  await button('批量评估').click();
+  await expect(settings).toContainText('选中 0 / 100');
+  await expect(submit).toBeDisabled();
+  await close();
+  await main.getByText('样本库', { exact: true }).click();
+  await add('doc-sample');
+  await pick(0);
+  await expect(submit).toBeEnabled();
+  await close();
+  await add('doc-sample');
+  await expect(settings).toContainText('选中 1 / 100');
+  await expect(submit).toBeEnabled();
+  await close();
+  await add('doc-review');
+  await expect(settings).toContainText('选中 2 / 100');
+  await expect(submit).toBeDisabled();
+  await pick(1);
+  await expect(submit).toBeEnabled();
+  await settings.getByRole('button', { name: '刷新候选版本' }).first().click();
+  await expect(submit).toBeDisabled();
+  await pick(0);
+  const remove = settings.getByRole('button', { name: /移除版本/ });
+  await remove.last().click();
+  await expect(settings).toContainText('选中 1 / 100');
+  await expect(submit).toBeEnabled();
+  await close();
+  await add('doc-review');
+  await expect(submit).toBeDisabled();
+  await pick(1);
+  await submit.click();
+  await expect(settings).toBeHidden();
+  await expect(main).toContainText('通过 1 · 差异 1 · 异常 0');
+  await button('打开运行样本 2').click();
+  await main.getByText('版本差异', { exact: true }).click();
+  await expect(main).toContainText('行政组');
+  await button('打开运行样本 1').click();
+  await expect(main).not.toContainText('行政组');
+  await button('查看本次提交').click();
+  await expect(settings).toContainText('已受理 Run');
+  await expect(settings.getByRole('button', { name: '重试相同评估命令' })).toBeDisabled();
+  await expect(remove.first()).toBeDisabled();
+  await expect(settings.getByRole('combobox', { name: '评估模式' })).toBeDisabled();
+  await settings.getByRole('button', { name: '明确开始新的评估' }).click();
+  await expect(remove.first()).toBeEnabled();
+  await expect(submit).toBeEnabled();
+  await expect(settings).not.toContainText('命令已冻结');
+  await close();
+  await button('运行详情').click();
+  const detail = page.getByRole('dialog').last();
+  await expect(detail.getByRole('button', { name: /查看执行项/ })).toHaveCount(2);
+  await detail.getByText('刷新运行详情').click();
+  await expect(detail.getByRole('button', { name: /查看执行项/ })).toHaveCount(2);
+  await detail.getByRole('button', { name: '关闭运行详情' }).click();
+  await expect(detail).toBeHidden();
+  await button('刷新运行列表').click();
+  await expect(main.getByRole('button', { name: /查看运行 \d+/ }).first()).toBeVisible();
+});
+
+test('追加版本逐项填写比较断言，刷新保留草稿并准确保存相邻大整数和小数', async ({ consolePage: page }) => {
+  const { main, dialog } = await workspace(page);
+  await main.getByText('样本库', { exact: true }).click();
+  await main.getByRole('button', { name: '查看样本 doc-sample' }).click();
+  await dialog.getByText('追加版本').click();
+  const input = (name: string) => dialog.getByLabel(name, { exact: true });
+  const click = (name: string) => dialog.getByText(name, { exact: true }).click();
+  await input('来源请求 ID').fill('101');
+  await click('读取来源目录');
+  await click('选择 ROOT document-1');
+  await input('页 10101').check();
+  await input('页 10106').check();
+  await input('回放 10107').check();
+  await dialog.locator('summary').filter({ hasText: 'Golden JSON 源码' }).click();
+  const source = input('Golden JSON 源码');
+  const expected =
+    '{"amount":10.000000000000000001,"date":"2024-02-29","rows":[{"id":9007199254740992},{"id":9007199254740993}]}';
+  await source.fill(expected);
+  const add = async (label: string, value: string) => {
+    await click('添加' + label);
+    await input(label + ' 1').fill(value);
+  };
+  await click('明确比较断言');
+  await expect(dialog.getByText('添加必需路径')).toBeHidden();
+  await click('明确比较断言');
+  await add('必需路径', '/amount');
+  await add('忽略路径', '/unused');
+  await add('禁止路径', '/date');
+  await add('日期规范化路径', '/date');
+  await click('添加数值容差');
+  await input('容差路径 1').fill('/amount');
+  await input('容差数值 1').fill('0.100000000000000001');
+  await click('添加数值容差');
+  await input('容差路径 2').fill('/amount');
+  await expect(dialog).toContainText('数值容差路径不能重复');
+  await input('删除容差路径 2').click();
+  await click('添加数组配对键');
+  await input('数组路径 1').fill('/rows');
+  await input('唯一键路径 1').fill('/id');
+  await input('预期页数').fill('2');
+  await input('预期候选数').fill('1');
+  await input('最多展示差异').fill('8');
+  await click('保存新版本');
+  await expect(dialog).toContainText('期望结果包含禁止字段 /date');
+  await input('禁止路径 1').fill('/secret');
+  await click('刷新样本版本，保留草稿');
+  await expect(input('回放 10107')).toBeChecked();
+  await expect(source).toHaveValue(expected);
+  await expect(input('容差数值 1')).toHaveValue('0.100000000000000001');
+  await click('保存新版本');
+  await expect(dialog).toContainText('版本编号');
+  await expect(dialog.locator('pre.golden-literal').first()).toHaveText(expected);
+  await click('来源、断言与内容摘要');
+  await expect(dialog).toContainText('0.100000000000000001');
+  await expect(dialog).toContainText('"/rows": "/id"');
+  await expect(dialog).toContainText('"maximumDifferences": 8');
+});

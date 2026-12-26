@@ -1,10 +1,18 @@
 import { fileParseStageCodes } from '../../../packages/platform-console/src/entities/file-parsing/types';
 import type { ToolDebugRun } from '../../../packages/platform-console/src/shared/api/fileParsingToolDebugApi';
-import { pageOf, record, MockFailure, checksum, contentDigest, type DemoRequest, type Fields } from './runtime';
+import {
+  pageOf,
+  record,
+  MockFailure,
+  parseExactCommand,
+  checksum,
+  contentDigest,
+  type DemoRequest,
+  type Fields
+} from './runtime';
 import type { Enqueue } from './operations';
 import type { ExtractionProfiles } from './aiPrompts';
 import { executeTool, jsonBlob, ToolRunFailure, type ToolFile, type StoreArtifact } from './parseToolExecution';
-import { candidateCommand } from './parseToolCandidates';
 import catalog from './parseToolCatalog.json';
 
 // Catalog descriptors describe flow inputs. The same registered version has
@@ -235,7 +243,7 @@ export function createParseTools(enqueue: Enqueue, extractionProfiles: Extractio
           });
       }
       if (action === 'runs') {
-        const command = session.capability.inputKind === 'JSON' && bodySource ? candidateCommand(bodySource) : body;
+        const command = session.capability.inputKind === 'JSON' && bodySource ? parseExactCommand(bodySource) : body;
         return submit(id, session.capability, session.file, command);
       }
     }

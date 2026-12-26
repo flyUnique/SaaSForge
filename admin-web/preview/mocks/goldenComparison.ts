@@ -1,5 +1,6 @@
 import type { FileParseGoldenAssertions } from '../../../packages/platform-console/src/entities/file-parsing/debugTypes';
-import { MockFailure, type Fields } from './runtime';
+import Decimal from 'decimal.js';
+import { isRawNumber, MockFailure, type Fields } from './runtime';
 
 export const assertions: FileParseGoldenAssertions = {
   ignoredPaths: [],
@@ -14,7 +15,21 @@ export const assertions: FileParseGoldenAssertions = {
   expectedCandidateCount: 1
 };
 
+function numberText(value: unknown) {
+  return isRawNumber(value) ? value.rawJSON : String(value);
+}
+
+function exceedsTolerance(left: unknown, right: unknown, limit: string) {
+  const tolerance = new Decimal(numberText(limit));
+  if (tolerance.isZero()) return !new Decimal(numberText(left)).eq(numberText(right));
+  // Round the magnitude away from zero at least as precisely as the limit.
+  // A small excess over an exact threshold must not round back to equality.
+  const Exact = Decimal.clone({ precision: Math.max(20, tolerance.sd()), rounding: Decimal.ROUND_UP });
+  return new Exact(numberText(left)).minus(numberText(right)).abs().gt(tolerance);
+}
+
 function kind(value: unknown) {
+  if (isRawNumber(value)) return 'NUMBER';
   if (value === undefined) return 'MISSING';
   if (value === null) return 'NULL';
   return Array.isArray(value)
@@ -28,15 +43,15 @@ function kind(value: unknown) {
           : 'BOOLEAN';
 }
 function snapshot(value: unknown) {
-  return typeof value === 'object' || (typeof value === 'string' && JSON.stringify(value).length > 4096)
-    ? null
-    : (value ?? null);
+  if (value == null || (typeof value === 'object' && !isRawNumber(value))) return null;
+  return JSON.stringify(value).length > 4096 ? null : value;
 }
 
 export function at(value: unknown, pointer: string): unknown {
   for (const part of pointer.split('/').slice(1)) {
     const key = part.replace(/~1/g, '/').replace(/~0/g, '~');
-    if (!value || typeof value !== 'object' || !Object.prototype.hasOwnProperty.call(value, key)) return;
+    if (!value || typeof value !== 'object' || isRawNumber(value) || !Object.prototype.hasOwnProperty.call(value, key))
+      return;
     if (Array.isArray(value) && !/^(0|[1-9]\d*)$/.test(key)) return;
     value = (value as Fields)[key];
   }
@@ -54,11 +69,11 @@ function index(values: unknown[], key: string) {
   let invalid = false;
   for (const [position, row] of values.entries()) {
     const value = at(row, key);
-    if (value == null || typeof value === 'object') {
+    if (value == null || (typeof value === 'object' && !isRawNumber(value))) {
       invalid = true;
       continue;
     }
-    const identity = JSON.stringify(value);
+    const identity = kind(value) === 'NUMBER' ? new Decimal(numberText(value)).toString() : JSON.stringify(value);
     if (entries.has(identity)) return { entries, invalid, duplicate: true };
     entries.set(identity, position);
   }
@@ -73,7 +88,7 @@ export function validateGolden(expected: unknown, rules: FileParseGoldenAssertio
   for (const path of rules.canonicalDatePaths)
     if (!date(at(expected, path))) throw new MockFailure('日期必须是有效的 YYYY-MM-DD 格式 ' + path);
   for (const path of Object.keys(rules.decimalTolerances))
-    if (typeof at(expected, path) !== 'number') throw new MockFailure('数值容差必须指向期望结果中的数字 ' + path);
+    if (kind(at(expected, path)) !== 'NUMBER') throw new MockFailure('数值容差必须指向期望结果中的数字 ' + path);
   for (const [path, key] of Object.entries(rules.arrayKeys)) {
     const list = at(expected, path);
     if (!Array.isArray(list)) throw new MockFailure('配对路径必须指向数组 ' + path);
@@ -109,8 +124,8 @@ export function compareGolden(
   }
   function visit(path: string, left: unknown, right: unknown) {
     if (truncated || ignoredPaths.includes(path) || left === right) return;
-    if (typeof left === 'number' && typeof right === 'number') {
-      if (Math.abs(left - right) > Number(decimalTolerances[path] ?? 0)) add(path, 'DECIMAL', left, right);
+    if (kind(left) === 'NUMBER' && kind(right) === 'NUMBER') {
+      if (exceedsTolerance(left, right, decimalTolerances[path] ?? '0')) add(path, 'DECIMAL', left, right);
     } else if (Array.isArray(left) && Array.isArray(right)) {
       const key = arrayKeys[path];
       if (key === undefined) {
