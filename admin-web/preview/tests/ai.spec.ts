@@ -77,6 +77,8 @@ test('模型网关同步、新增、脏表单取消、修改、历史及禁用�
   await model.press('ArrowDown');
   const picker = page.locator('.ant-select-dropdown:visible');
   await expect(picker).toContainText('demo-chat');
+  await model.fill('review-model');
+  await expect(picker).not.toContainText('demo-chat');
   await expect(picker).not.toContainText('demo-updated');
   await model.press('Escape');
   await dialog.getByRole('button', { name: '关闭' }).last().click();
@@ -85,7 +87,7 @@ test('模型网关同步、新增、脏表单取消、修改、历史及禁用�
   await expect(main.getByRole('button', { name: '停用 review-model' })).toBeVisible();
   await section('用例与提示词');
   await rows.filter({ hasText: 'task-review' }).getByText('查看').click();
-  await choose(page, model, 'demo-updated · review-model');
+  await choose(page, model, 'demo-updated · review-model', 'review-model');
   await dialog.getByText('保存模型', { exact: true }).click();
   await expect(dialog.getByRole('button', { name: '保存模型' })).toBeDisabled();
   await dialog.getByRole('button', { name: '关闭' }).last().click();

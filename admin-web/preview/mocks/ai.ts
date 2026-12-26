@@ -9,8 +9,8 @@ import {
   type DemoRequest,
   type Fields
 } from './runtime';
-import { demoAdminUserId, isDevelopmentTenant } from './tenants';
-import { createPrompts } from './aiPrompts';
+import { demoAdminUserId } from './tenants';
+import { createPromptCatalog, createPrompts } from './aiPrompts';
 import type { AiManagedModel, AiModelConfig } from '../../../packages/platform-console/src/entities/ai/modelTypes';
 
 const now = () => new Date().toISOString();
@@ -160,18 +160,19 @@ function calls() {
   return { handle, trace };
 }
 
-export function createAi(tenantId: string) {
-  const deployment = [config('balanced', 'demo-chat'), config('compact', 'demo-small')];
+export function createModelGateway() {
   const gateway = [config('demo-general', 'demo-general')];
-  const development = isDevelopmentTenant(tenantId);
-  if (development) {
-    for (const family of ['chat', 'extract', 'reason', 'translate', 'vision', 'summarize', 'classify']) {
-      for (const tier of ['compact', 'standard', 'pro']) {
-        const name = 'gateway-' + family + '-' + tier;
-        gateway.push(config(name, name, family === 'vision'));
-      }
+  for (const family of ['chat', 'extract', 'reason', 'translate', 'vision', 'summarize', 'classify']) {
+    for (const tier of ['compact', 'standard', 'pro']) {
+      const name = 'gateway-' + family + '-' + tier;
+      gateway.push(config(name, name, family === 'vision'));
     }
   }
+  return gateway;
+}
+
+export function createAiCatalog(appId: string, gateway: AiModelConfig[]) {
+  const deployment = [config('balanced', 'demo-chat'), config('compact', 'demo-small')];
   const upstream = [...gateway, config('demo-analysis', 'demo-analysis'), config('demo-vision', 'demo-vision', true)];
   const byCode = (a: AiModelConfig, b: AiModelConfig) => a.code.localeCompare(b.code);
   const models: AiManagedModel[] = [];
@@ -190,24 +191,22 @@ export function createAi(tenantId: string) {
   }
   store(config('balanced', 'demo-chat'), 'CREATE');
   store(config('structured', 'demo-document', true), 'CREATE');
-  if (development) {
-    const tiers = ['small', 'standard', 'large', 'pro'];
-    const families = ['summary', 'document', 'translate', 'tagging', 'archive'];
-    for (let i = 0; i < 19; i++) {
-      const name = families[Math.floor(i / tiers.length)] + '-' + tiers[i % tiers.length];
-      store(config('workspace-' + String(i + 1).padStart(2, '0'), name, name.startsWith('document-')), 'CREATE');
-    }
-    let archive: AiManagedModel | undefined;
-    const currentTime = Date.now();
-    for (let version = 1; version <= 22; version++) {
-      const updatedAt = new Date(currentTime - (23 - version) * 3600000).toISOString();
-      archive = store(
-        config('workspace-20', 'archive-reader-v' + version, true),
-        version === 1 ? 'CREATE' : 'UPDATE',
-        archive,
-        updatedAt
-      );
-    }
+  const tiers = ['small', 'standard', 'large', 'pro'];
+  const families = ['summary', 'document', 'translate', 'tagging', 'archive'];
+  for (let i = 0; i < 19; i++) {
+    const name = families[Math.floor(i / tiers.length)] + '-' + tiers[i % tiers.length];
+    store(config('workspace-' + String(i + 1).padStart(2, '0'), name, name.startsWith('document-')), 'CREATE');
+  }
+  let archive: AiManagedModel | undefined;
+  const currentTime = Date.now();
+  for (let version = 1; version <= 22; version++) {
+    const updatedAt = new Date(currentTime - (23 - version) * 3600000).toISOString();
+    archive = store(
+      config('workspace-20', 'archive-reader-v' + version, true),
+      version === 1 ? 'CREATE' : 'UPDATE',
+      archive,
+      updatedAt
+    );
   }
   function profiles() {
     // Resolve each code once. A disabled App configuration also hides its default.
@@ -217,16 +216,11 @@ export function createAi(tenantId: string) {
       .sort(byCode)
       .map((row) => ({ ...row, providerCode: 'gateway' }));
   }
-  const prompts = createPrompts(tenantId, profiles);
-  const invocations = calls();
   function handle(request: DemoRequest) {
     const { params, path, body, method } = request;
     const matches = (model: AiModelConfig) => keywordMatches(params, [model.code, model.modelName], 'search');
     if (path === '/ai/model-profiles' || path === '/agent-model-profiles')
       return pageOf(profiles().filter(matches), params);
-    if (path.startsWith('/ai/invocations')) return invocations.handle(request);
-    if (path.startsWith('/ai/use-cases') || path.startsWith('/metadata-changes/AI_PROMPT/'))
-      return prompts.handle(request);
     if (!path.startsWith('/ai/models')) return;
     const [, , , key, action] = path.split('/');
     if (key === 'deployment-defaults') return deployment;
@@ -251,5 +245,23 @@ export function createAi(tenantId: string) {
     const updated = action ? { ...current, enabled: action === 'enable' } : { ...current, ...body };
     return store(updated, action?.toUpperCase() ?? 'UPDATE', current);
   }
-  return { handle, profiles, trace: invocations.trace, extractionProfiles: prompts.extractionProfiles };
+  return { handle, profiles, prompts: createPromptCatalog(appId) };
+}
+
+export function createAi(tenantId: string, catalog: ReturnType<typeof createAiCatalog>) {
+  const prompts = createPrompts(tenantId, catalog.profiles, catalog.prompts);
+  const invocations = calls();
+  function handle(request: DemoRequest) {
+    const { path } = request;
+    if (path.startsWith('/ai/invocations')) return invocations.handle(request);
+    if (path.startsWith('/ai/use-cases') || path.startsWith('/metadata-changes/AI_PROMPT/'))
+      return prompts.handle(request);
+    return catalog.handle(request);
+  }
+  return {
+    handle,
+    profiles: catalog.profiles,
+    trace: invocations.trace,
+    extractionProfiles: prompts.extractionProfiles
+  };
 }

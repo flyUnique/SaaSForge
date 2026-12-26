@@ -69,25 +69,50 @@ function activate(owner: AiUseCaseSnapshot, templates: AiPromptTemplateSnapshot[
   owner.activeTemplateVersion = next.templateVersion;
   modify(owner);
 }
-export function createPrompts(tenantId: string, profiles: () => AiModelConfig[]) {
-  const cases: AiUseCaseDetail[] = [];
-  function create(data: CreateAiUseCasePayload, active = false) {
-    const { useCaseCode, ownerScope } = data;
-    if (cases.some((c) => c.useCaseCode === useCaseCode)) throw new MockFailure('用例编码已存在');
-    record(profiles(), (m) => m.code === data.modelProfileCode);
-    const shared = ownerScope === 'APP',
-      owner = snapshot(data),
-      template = draft(data, 1);
-    if (active) activate(owner, [template], template);
-    const detail = {
+type PromptVersions = {
+  owner?: AiUseCaseSnapshot;
+  templates: AiPromptTemplateSnapshot[];
+};
+
+export function createPromptCatalog(appId: string) {
+  return { appId, shared: new Map<string, PromptVersions>(), tenants: new Map<string, Map<string, PromptVersions>>() };
+}
+
+export function createPrompts(
+  tenantId: string,
+  profiles: () => AiModelConfig[],
+  catalog: ReturnType<typeof createPromptCatalog>
+) {
+  const { appId, shared: appCases, tenants } = catalog;
+  const tenantCases = tenants.get(tenantId) ?? new Map<string, PromptVersions>();
+  function detail(useCaseCode: string): AiUseCaseDetail {
+    const shared = appCases.get(useCaseCode);
+    const tenant = tenantCases.get(useCaseCode);
+    return {
       useCaseCode,
-      sharedUseCase: shared ? owner : undefined,
-      tenantUseCase: shared ? undefined : owner,
-      sharedTemplates: shared ? [template] : [],
-      tenantTemplates: shared ? [] : [template]
+      sharedUseCase: shared?.owner,
+      sharedTemplates: shared?.templates ?? [],
+      tenantUseCase: tenant?.owner,
+      tenantTemplates: tenant?.templates ?? []
     };
-    cases.push(detail);
-    return detail;
+  }
+  function cases() {
+    return [...new Set([...appCases.keys(), ...tenantCases.keys()])]
+      .map(detail)
+      .filter((item) => item.sharedUseCase || item.tenantUseCase);
+  }
+  function create(data: CreateAiUseCasePayload, seed = false) {
+    const { useCaseCode, ownerScope } = data;
+    const target = ownerScope === 'APP' ? appCases : tenantCases;
+    const existing = target.get(useCaseCode);
+    if (existing?.owner || existing?.templates.some((t) => t.templateVersion === 1))
+      throw new MockFailure('用例编码已存在');
+    if (!seed) record(profiles(), (m) => m.code === data.modelProfileCode);
+    const owner = snapshot(data);
+    const template = draft(data, 1);
+    if (seed) activate(owner, [template], template);
+    target.set(useCaseCode, { owner, templates: [template] });
+    return detail(useCaseCode);
   }
   const sample: CreateAiUseCasePayload = {
     ownerScope: 'APP',
@@ -102,23 +127,26 @@ export function createPrompts(tenantId: string, profiles: () => AiModelConfig[])
     temperature: '0.2',
     maxOutputTokens: 2048
   };
-  create(sample, true);
-  create(
-    {
-      ...sample,
-      ownerScope: 'TENANT',
-      useCaseCode: 'task-review',
-      systemPromptTemplate: '提取任务的跟进人和截止时间。',
-      executionMode: 'ASYNC',
-      modelProfileCode: 'balanced'
-    },
-    true
-  );
+  if (!appCases.has(sample.useCaseCode)) create(sample, true);
+  if (!tenants.has(tenantId)) {
+    tenants.set(tenantId, tenantCases);
+    create(
+      {
+        ...sample,
+        ownerScope: 'TENANT',
+        useCaseCode: 'task-review',
+        systemPromptTemplate: '提取任务的跟进人和截止时间。',
+        executionMode: 'ASYNC',
+        modelProfileCode: 'balanced'
+      },
+      true
+    );
+  }
   // File parsing offers only executable, app-shared image prompts. Version
   // refers to the use case revision, not the active template's ordinal.
   function extractionProfiles() {
     const models = profiles();
-    return cases.flatMap(({ sharedUseCase: owner, sharedTemplates }) => {
+    return cases().flatMap(({ sharedUseCase: owner, sharedTemplates }) => {
       if (!owner?.enabled || owner.executionMode !== 'SYNC') return [];
       const template = sharedTemplates.find(
         (item) => item.templateVersion === owner.activeTemplateVersion && item.status === 'ACTIVE'
@@ -145,20 +173,21 @@ export function createPrompts(tenantId: string, profiles: () => AiModelConfig[])
     if (!code)
       return method === 'POST'
         ? create(data)
-        : cases
+        : cases()
             .map((item) => ({
               ...(item.tenantUseCase ?? item.sharedUseCase),
               scope: item.tenantUseCase ? 'TENANT_OVERRIDE' : 'APP_SHARED',
               hasTenantOverride: !!item.tenantUseCase
             }))
             .sort((a, b) => a.useCaseCode!.localeCompare(b.useCaseCode!));
-    const item = record(cases, (c) => c.useCaseCode === decodeURIComponent(code));
+    const item = record(cases(), (c) => c.useCaseCode === decodeURIComponent(code));
     if (!action) return item;
     if (action === 'tenant-override' && method === 'POST') {
       if (!item.sharedUseCase || item.tenantUseCase) throw new MockFailure('该用例不能新建租户覆盖');
       const source = record(item.sharedTemplates, (t) => t.status === 'ACTIVE');
       item.tenantUseCase = { ...item.sharedUseCase, versionNo: '0', updatedAt: now(), createdAt: now() };
       item.tenantTemplates.unshift(draft(source, (item.tenantTemplates[0]?.templateVersion ?? 0) + 1));
+      tenantCases.set(item.useCaseCode, { owner: item.tenantUseCase, templates: item.tenantTemplates });
       return item;
     }
     const shared = action.startsWith('shared-') || params.get('metadataScope') === 'APP';
@@ -178,20 +207,19 @@ export function createPrompts(tenantId: string, profiles: () => AiModelConfig[])
             actions: t.status === 'DRAFT' ? [{ action: 'ACTIVATE', label: '激活', available: true }] : [],
             apply: () => activate(owner!, templates, t)
           })),
-        shared ? { scope: 'APP', appId: '10' } : { scope: 'TENANT', appId: '10', tenantId }
+        shared ? { scope: 'APP', appId } : { scope: 'TENANT', appId, tenantId }
       );
     }
     if (!owner) throw new MockFailure('未找到对应作用域的用例');
     if (body.expectedUseCaseVersionNo != null) advance(owner.versionNo, body.expectedUseCaseVersionNo);
     if (action === 'tenant-override' && method === 'DELETE') {
-      delete item.tenantUseCase;
       item.tenantTemplates = templates.filter((t) => t.status !== 'DRAFT');
       for (const t of item.tenantTemplates)
         if (t.status === 'ACTIVE') {
           t.status = 'RETIRED';
           modify(t);
         }
-      if (!item.sharedUseCase) cases.splice(cases.indexOf(item), 1);
+      tenantCases.set(item.useCaseCode, { templates: item.tenantTemplates });
       return null;
     }
     if (action === 'enable' || action === 'disable') {

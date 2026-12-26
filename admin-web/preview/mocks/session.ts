@@ -11,7 +11,7 @@ import { createContracts } from './contracts';
 import { createDocuments } from './documents';
 import { createNotifications } from './notifications';
 import { createWorkflows } from './workflows';
-import { createAi } from './ai';
+import { createAi, createAiCatalog, createModelGateway } from './ai';
 import { createHttpProfiles } from './httpProfiles';
 import { createIm } from './im';
 import { createImChannels } from './imChannels';
@@ -32,6 +32,7 @@ import { createReportsDemo } from './reports';
 import { contentDigest, installMockTransport, MockFailure, type DemoRequest, type Fields } from './runtime';
 
 let permissionsFor = createPermissionCatalog();
+let aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
 let tenantCatalog = createTenantCatalog();
 let executions = createTenantExecutions(sessionFor);
 
@@ -40,7 +41,7 @@ function directoryFor(tenantId: string): Directory {
 }
 
 function createSession(tenantId: string) {
-  const ai = createAi(tenantId);
+  const ai = createAi(tenantId, aiCatalog);
   const operations = createOperationsDemo(tenantId, consoleApp.appId);
   const credentials = createCredentialsDemo(operations.enqueue);
   const httpProfiles = createHttpProfiles(credentials, operations.enqueue);
@@ -181,6 +182,7 @@ export function resetDemo() {
   sessions.forEach((session) => session.close());
   sessions.clear();
   permissionsFor = createPermissionCatalog();
+  aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
   tenantCatalog = createTenantCatalog();
   executions = createTenantExecutions(sessionFor);
   linked = undefined;

@@ -575,7 +575,8 @@
       "pageSource": "packages/platform-console/src/pages/ai-invocations/AiInvocationsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "ai.spec.ts"
+        "ai.spec.ts",
+        "aiScope.spec.ts"
       ]
     },
     {
@@ -585,7 +586,8 @@
       "pageSource": "packages/platform-console/src/pages/ai-models/AiModelsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "ai.spec.ts"
+        "ai.spec.ts",
+        "aiScope.spec.ts"
       ]
     },
     {
@@ -595,7 +597,8 @@
       "pageSource": "packages/platform-console/src/pages/ai-use-cases/AiUseCasesPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "ai.spec.ts"
+        "ai.spec.ts",
+        "aiScope.spec.ts"
       ]
     },
     {
