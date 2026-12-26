@@ -1,5 +1,5 @@
 import { historyResult } from './history';
-import { catalog as initial } from './biFixtures';
+import { catalog as initial, outputColumns } from './biFixtures';
 import { createExchangeJobs } from './exchangeJobs';
 import { sealWorkbook, workbookLayout } from './exchangeWorkbook';
 import { workbook } from './workbook';
@@ -51,9 +51,11 @@ function inferColumns(sql: string) {
       ? 'INTEGER'
       : /amount|sum\(|avg\(/i.test(value)
         ? 'DECIMAL'
-        : /day|date/i.test(value)
-          ? 'DATE'
-          : 'STRING';
+        : name === 'visited_at'
+          ? 'DATETIME'
+          : /day|date/i.test(value)
+            ? 'DATE'
+            : 'STRING';
     return { name, type, sensitive: false };
   });
 }
@@ -105,7 +107,11 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
     dataSourceId: item.dataSourceId,
     dataSourceVersionId: item.dataSourceVersionId,
     sql:
-      'SELECT f.region, f.day, f.amount, f.quantity FROM public.sales f WHERE f.tenant_id = :__tenantId AND :__allScope = true' +
+      'SELECT ' +
+      outputColumns(item.outputSchemaSnapshot)
+        .map((column) => 'f.' + column.name)
+        .join(', ') +
+      ' FROM public.sales f WHERE f.tenant_id = :__tenantId AND :__allScope = true' +
       (JSON.parse(item.parameterSchemaSnapshot).required.includes('region')
         ? ' AND f.region = :region'
         : JSON.parse(item.parameterSchemaSnapshot).properties.region

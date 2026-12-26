@@ -8,6 +8,7 @@ import type {
   BiMetricVersion
 } from '../../../packages/platform-console/src/entities/bi/visualizationTypes';
 import type { BiDashboardWidget } from '../../../packages/platform-console/src/entities/bi/dashboardTypes';
+import ianaZoneIds from '../../../backend/saasforge-modules/bi/src/main/resources/io/saasforge/bi/domain/semantic/iana-zone-ids-2024a.txt?raw';
 import { reportDataset } from './reportDataset';
 import { chartIssues, semanticIssues, shapeChart } from './biChart';
 import { historyResult, publicationActions } from './history';
@@ -31,6 +32,25 @@ type Version = Fields & {
   status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED' | 'WITHDRAWN';
   validation?: { valid: boolean; contentDigest: string; issues: BiIssue[]; validatedAt: string };
 };
+
+// ISO_V1 uses the same frozen catalog as BiAnalysisTimeZone, independent of the browser's ICU version.
+const analysisZones = new Set(ianaZoneIds.trim().split(/\s+/));
+
+function requireDimensionTime(fields: Fields) {
+  const time = fields.semanticType === 'TIME';
+  const granularities = Array.isArray(fields.timeGranularities) && fields.timeGranularities.length > 0;
+  if (time && fields.valueType !== 'DATE' && fields.valueType !== 'DATETIME') {
+    throw new MockFailure('时间维度的值类型必须是 DATE 或 DATETIME');
+  }
+  if (time !== granularities) throw new MockFailure('时间维度需要时间粒度，分类维度不能指定时间粒度');
+  if (time && fields.valueType === 'DATETIME') {
+    if (typeof fields.analysisTimeZone !== 'string' || !analysisZones.has(fields.analysisTimeZone)) {
+      throw new MockFailure('请输入有效的 IANA 时区，例如 Asia/Shanghai 或 UTC');
+    }
+  } else if (fields.analysisTimeZone != null) {
+    throw new MockFailure('日历日期和分类维度不支持分析时区');
+  }
+}
 
 function bump(item: { versionNo: string }) {
   item.versionNo = String(Number(item.versionNo) + 1);
@@ -97,6 +117,7 @@ function definition(entries: typeof catalog, kind: Kind, body: Fields, datasetVe
         }))
       };
     case 'dimension': {
+      requireDimensionTime(fields);
       const { allowedFilterOperators, ...dimension } = fields;
       return { ...dimension, filterOperators: allowedFilterOperators, datasetVersionId };
     }

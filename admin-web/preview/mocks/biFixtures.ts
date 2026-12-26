@@ -52,7 +52,13 @@ export const catalog = datasets.map(([code], index) => ({
     properties: ['RISK_DAILY', 'ORDER_SUMMARY', 'SALES_REGION'].includes(code) ? { region: { type: 'string' } } : {},
     required: ['RISK_DAILY', 'ORDER_SUMMARY'].includes(code) ? ['region'] : []
   }),
-  outputSchemaSnapshot: JSON.stringify(Object.entries(types).map(([name, type]) => ({ name, type, sensitive: false }))),
+  outputSchemaSnapshot: JSON.stringify(
+    Object.entries(code === 'VISIT_DAILY' ? { ...types, visited_at: 'DATETIME' } : types).map(([name, type]) => ({
+      name,
+      type,
+      sensitive: false
+    }))
+  ),
   maxRows: 500,
   queryTimeoutSeconds: 15
 }));

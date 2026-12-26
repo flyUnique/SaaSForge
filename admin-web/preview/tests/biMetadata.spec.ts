@@ -125,3 +125,80 @@ test('编辑后确认离开，返回列表并重开原草稿，不带入未保�
   await expect(name).toHaveValue('风险日报');
   await expect(description).toHaveValue(previous);
 });
+
+test('时间维度在保存前校验值类型和分析时区，修改为日期后不再发送时区', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/semantics');
+  await page.getByRole('button', { name: '新增维度', exact: true }).click();
+  const modal = page.getByRole('dialog', { name: '新增维度', exact: true });
+  const combo = (name: string) => modal.getByRole('combobox', { name, exact: true });
+  const dataset = combo('Dataset');
+  await dataset.click();
+  await dataset.fill('VISIT_DAILY');
+  await (await selectMenu(page, dataset)).getByText('访问日报 (VISIT_DAILY)', { exact: true }).click();
+  await modal.getByLabel('编码', { exact: true }).fill('VISIT_INSTANT');
+  await modal.getByLabel('名称', { exact: true }).fill('访问时间维度');
+  await choose(page, combo('来源列'), 'region');
+  await choose(page, combo('语义类型'), 'TIME');
+  const save = modal.getByLabel('保存草稿');
+  await save.click();
+  await expect(modal).toContainText('时间维度的值类型必须是 DATE 或 DATETIME', { timeout: 3500 });
+  await choose(page, combo('值类型'), 'DATETIME');
+  await save.click();
+  await expect(modal).toContainText('请显式选择分析时区');
+  const zone = modal.getByLabel('分析时区', { exact: true });
+  await zone.fill('UTC+08:00');
+  await save.click();
+  await expect(modal).toContainText('请输入有效的 IANA 时区');
+  await expect(zone).toHaveValue('UTC+08:00');
+  await expect(modal.getByLabel('名称', { exact: true })).toHaveValue('访问时间维度');
+  await choose(page, combo('来源列'), 'visited_at');
+  await zone.fill(' Asia/Shanghai ');
+  await save.click();
+  await expect(modal).toBeHidden();
+  const editor = page.locator('.analytics-editor-shell');
+  const action = (name: string) => editor.getByLabel(name, { exact: true }).click();
+  const savedZone = editor.getByLabel('分析时区', { exact: true });
+  await expect(savedZone).toHaveValue('Asia/Shanghai');
+  await action('校验');
+  await action('发布');
+  await expect(savedZone).toBeDisabled();
+  await page.getByText('返回查询指标管理').click();
+  const row = page.locator('tr[data-row-key]:visible').filter({ hasText: 'VISIT_INSTANT' });
+  await row.getByText('编辑草稿').click();
+  await expect(savedZone).toHaveValue('Asia/Shanghai');
+  await choose(page, editor.getByRole('combobox', { name: '值类型' }), 'DATE');
+  await expect(savedZone).toBeHidden();
+  await choose(page, editor.getByRole('combobox', { name: '来源列' }), 'day');
+  await action('保存草稿');
+  await action('校验');
+  await action('发布');
+  await expect(editor).toContainText('版本定义只读');
+  await page.getByText('返回查询指标管理').click();
+  await row.getByText('编辑草稿').click();
+  await expect(editor.getByLabel('名称', { exact: true })).toHaveValue('访问时间维度');
+  await choose(page, editor.getByRole('combobox', { name: '值类型' }), 'DATETIME');
+  await expect(savedZone).toHaveValue('');
+});
+
+test('求和指标保存不兼容的结果类型后校验失败，改回数值列类型才能发布', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/semantics');
+  await page.getByRole('tab', { name: '指标', exact: true }).click();
+  await page
+    .locator('.ant-tabs-tabpane-active tr[data-row-key]')
+    .filter({ hasText: 'quantity' })
+    .getByText('编辑草稿')
+    .click();
+  const editor = page.locator('.analytics-editor-shell');
+  const action = (name: string) => editor.getByLabel(name, { exact: true }).click();
+  const result = editor.getByRole('combobox', { name: '结果类型' });
+  await choose(page, result, 'DECIMAL');
+  await action('保存草稿');
+  await action('校验');
+  await expect(editor.getByText('校验失败', { exact: true })).toBeVisible();
+  await expect(editor.getByLabel('发布', { exact: true })).toBeDisabled();
+  await choose(page, result, 'INTEGER');
+  await action('保存草稿');
+  await action('校验');
+  await action('发布');
+  await expect(result).toBeDisabled();
+});
