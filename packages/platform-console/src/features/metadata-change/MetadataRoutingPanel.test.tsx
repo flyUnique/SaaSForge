@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MetadataRoutingPanel } from './MetadataRoutingPanel';
-import { explainMetadataRoute, getMetadataRoute, saveMetadataRoute } from '../../shared/api/metadataRoutingApi';
+import { explainMetadataRoute, getMetadataRoute, observeMetadataRoute, saveMetadataRoute } from '../../shared/api/metadataRoutingApi';
 import type { RouteState } from '../../entities/metadata-change/routingTypes';
 
 vi.mock('../../shared/api/metadataRoutingApi', () => ({ getMetadataRoute: vi.fn(), saveMetadataRoute: vi.fn(),
@@ -66,4 +66,31 @@ it('discards obsolete resource loads and keeps denied resources unavailable', as
   expect(await screen.findByText('资源未启用发布路由')).toBeInTheDocument();
   await act(async () => finish(state));
   await waitFor(() => expect(screen.queryByLabelText('稳定版本')).not.toBeInTheDocument());
+});
+
+it('ignores an old observation after switching resources, even if the old policy was paused', async () => {
+  const active = {
+    revision: '2', action: 'ACTIVATE' as const, changedBy: '1', changedAt: '2026-09-27', reason: '试点', executionReference: null,
+    policy: { stableVersion: null, bucketDimension: 'tenantId', salt: 'test', excluded: null, rules: [],
+      health: { windowSeconds: 300, minimumSamples: '10', maximumFailureBasisPoints: 100, automaticRollback: false } }
+  };
+  vi.mocked(getMetadataRoute).mockResolvedValueOnce({ ...state, policy: {
+    id: '22', identity: { ...identity, tenantId: null, appId: '1' }, environmentCode: 'local',
+    currentRevision: '2', versionNo: '2', activeRevision: '2', paused: false, current: active, active
+  } }).mockResolvedValueOnce(state);
+  let finish!: () => void;
+  vi.mocked(observeMetadataRoute).mockReturnValueOnce(new Promise(resolve => {
+    finish = () => resolve({ outcome: 'PAUSED', windowComplete: true, sampleCount: '48', failureCount: '1' });
+  }));
+  const changed = vi.fn();
+  const view = render(<MetadataRoutingPanel identity={identity} permissions={permissions} onChanged={changed} />);
+  fireEvent.click(await screen.findByRole('button', { name: /配置灰度规则/ }));
+  fireEvent.click(await screen.findByRole('button', { name: '查看当前观测' }));
+  expect(observeMetadataRoute).toHaveBeenCalledWith(identity, '2');
+  view.rerender(<MetadataRoutingPanel identity={{ ...identity, resourceKey: 'two' }} permissions={permissions} onChanged={changed} />);
+  await screen.findByText('尚未配置');
+  await act(async () => finish());
+  expect(changed).not.toHaveBeenCalled();
+  expect(getMetadataRoute).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText(/样本 48/)).not.toBeInTheDocument();
 });

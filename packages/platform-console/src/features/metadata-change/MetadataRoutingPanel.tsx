@@ -13,6 +13,10 @@ type Props = { identity: MetadataIdentity; contextKey?: string; candidate?: Rout
   conditionValueEditor?: (condition: RouteCondition, onChange: (condition: RouteCondition) => void, disabled: boolean) => ReactNode;
   permissions?: { write?: boolean; activate?: boolean; pause?: boolean; rollback?: boolean } };
 const emptyPermissions = {};
+const outcomes: Record<RouteObservation['outcome'], string> = {
+  WAIT: '观测中', INSUFFICIENT_SAMPLES: '样本不足', HEALTHY: '健康',
+  PAUSED: '已暂停', ROLLED_BACK: '已撤回候选', SUPERSEDED: '已被新修订替代'
+};
 const reasons: Record<string, string> = { NATIVE_CURRENT: '当前发布版本', FIXED: '经授权指定版本', STABLE: '稳定版本', CANDIDATE: '命中灰度候选版本', RULE_REMAINDER: '命中规则的稳定版本区间', EXCLUDED: '已排除灰度', PAUSED_STABLE: '灰度已暂停，使用稳定版本' };
 
 /** Only explicitly registered resources expose this panel; typed installation candidates come from the server. */
@@ -44,11 +48,11 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
     const candidate = candidateRef.current;
     setState(value); setDraft(value.policy?.current?.policy ?? { stableVersion: null,
       bucketDimension: value.descriptor.bucketDimensions[0] ?? '', salt: 'route-v1', excluded: null, rules: candidate ? [{key:'pilot',condition:null,candidates:[{reference:candidate,basisPoints:10000}]}] : [], health: null });
-    setDirty(false); setDecision(undefined); setHistoryOpen(false); setHistory([]);
+    setDirty(false); setDecision(undefined); setObservation(undefined); setHistoryOpen(false); setHistory([]);
   }, []);
   useEffect(() => {
     const current = ++generation.current;
-    setState(undefined); setDraft(undefined); setDecision(undefined); setError(undefined); setReason('');
+    setState(undefined); setDraft(undefined); setDecision(undefined); setObservation(undefined); setError(undefined); setReason('');
     setHistory([]); setHistoryOpen(false); setFixed(''); setMode('FOLLOW'); setBusy(false); setLoading(true);
     void getMetadataRoute({ scope, resourceType, resourceKey }).then(value => { if (current === generation.current) apply(value); })
       .catch(failure => { if (current === generation.current) setError(message(failure)); })
@@ -56,7 +60,7 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
     return () => { generation.current = current + 1; };
   }, [scope, resourceType, resourceKey, contextKey, retry, apply]);
 
-  function edit(value: RoutePolicyInput) { setDraft(value); setDirty(true); setDecision(undefined); }
+  function edit(value: RoutePolicyInput) { setDraft(value); setDirty(true); setDecision(undefined); setObservation(undefined); }
   async function mutate(action: 'save' | 'activate' | 'pause' | 'rollback', target?: string) {
     if (!state || !draft || busy) return;
     if (!reason.trim()) { setError('请填写变更说明'); return; }
@@ -83,7 +87,24 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
     try { const value=await saveFullAudienceRoute(identity,state.policy?.versionNo??'0',{stableVersion:draft.stableVersion,candidate,dimension:draft.bucketDimension,salt:draft.salt,health:draft.health,reason});if(current===generation.current){apply(value);onChanged?.();} }
     catch(failure){if(current===generation.current)setError(message(failure));}finally{if(current===generation.current)setBusy(false);}
   }
-  async function observe() { if(!policy?.activeRevision)return;setBusy(true);try{setObservation(await observeMetadataRoute(identity,policy.activeRevision));onChanged?.();}catch(failure){setError(message(failure));}finally{setBusy(false);} }
+  async function observe() {
+    if (!policy?.activeRevision || busy || dirty) return;
+    const current = generation.current;
+    setBusy(true); setError(undefined); setObservation(undefined);
+    try {
+      const result = await observeMetadataRoute(identity, policy.activeRevision);
+      if (current !== generation.current) return;
+      if (['PAUSED', 'ROLLED_BACK', 'SUPERSEDED'].includes(result.outcome)) {
+        setDecision(undefined);
+        const latest = await getMetadataRoute(identity);
+        if (current !== generation.current) return;
+        apply(latest);
+      }
+      setObservation(result);
+      onChanged?.();
+    } catch (failure) { if (current === generation.current) setError(message(failure)); }
+    finally { if (current === generation.current) setBusy(false); }
+  }
   async function loadHistory(page = 1) {
     const current = generation.current, request = ++historySerial.current;
     setBusy(true); setError(undefined);
@@ -155,8 +176,8 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
             <label>最少样本<Input aria-label="最少样本" value={draft.health.minimumSamples} disabled={disabled} onChange={e=>edit({...draft,health:{...draft.health!,minimumSamples:e.target.value}})}/></label>
             <label>失败比例（万分比）<InputNumber aria-label="失败阈值" min={0} max={10000} value={draft.health.maximumFailureBasisPoints} disabled={disabled} onChange={value=>edit({...draft,health:{...draft.health!,maximumFailureBasisPoints:value??1000}})}/></label>
             <Button disabled={disabled} onClick={()=>edit({...draft,health:{...draft.health!,automaticRollback:!draft.health!.automaticRollback}})}>{draft.health.automaticRollback?'超限撤回候选':'超限暂停'}</Button></>}
-            {policy?.active?.policy?.health&&<Button disabled={busy} onClick={()=>void observe()}>查看当前观测</Button>}
-          </Space>{observation&&<Typography.Paragraph>样本 {observation.sampleCount} · 失败 {observation.failureCount} · {observation.outcome}</Typography.Paragraph>}
+            {policy?.active?.policy?.health&&<Button disabled={busy || dirty} onClick={()=>void observe()}>查看当前观测</Button>}
+          </Space>{observation&&<Typography.Paragraph>样本 {observation.sampleCount} · 失败 {observation.failureCount} · {outcomes[observation.outcome]}</Typography.Paragraph>}
         </Card>
         <label>变更说明<Input.TextArea aria-label="变更说明" value={reason} maxLength={500} disabled={busy} rows={2} onChange={event => setReason(event.target.value)} placeholder="记录本次调整的目的" /></label>
         <Space wrap>

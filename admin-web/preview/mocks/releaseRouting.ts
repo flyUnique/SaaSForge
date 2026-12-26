@@ -1,6 +1,7 @@
 import { parseRouteReference } from '../../../packages/platform-console/src/shared/api/metadataRoutingApi';
 import type { ArtifactRef } from '../../../packages/platform-console/src/shared/api/metadataReleaseApi';
 import type {
+  RouteObservation,
   RoutePolicyInput,
   RouteRevision
 } from '../../../packages/platform-console/src/entities/metadata-change/routingTypes';
@@ -92,8 +93,7 @@ export function createReleaseRouting(
             }
           : null
       };
-    if (action === 'observe')
-      return { sampleCount: '48', failureCount: '0', windowComplete: true, outcome: paused ? 'PAUSED' : 'HEALTHY' };
+    if (action === 'observe') return observe(body.revision);
     if (action === 'explain') {
       const fixed = body.mode === 'FIXED';
       const policyRevision = fixed ? null : (active?.revision ?? null);
@@ -169,13 +169,53 @@ export function createReleaseRouting(
       executionReference: null,
       revision: next
     };
-    history.unshift(item);
-    versionNo = next;
-    if (change === 'ACTIVATE' || change === 'ROLLBACK') active = item;
-    if (change !== 'SAVE') paused = change === 'PAUSE';
-    installation.pendingPublicationRevision = change === 'SAVE';
-    installation.publicationStatus = paused ? 'PAUSED' : active ? 'ROUTE_ACTIVE' : 'PENDING_ACTIVATION';
+    append(item);
     return null;
+  }
+
+  function append(item: RouteRevision) {
+    history.unshift(item);
+    versionNo = item.revision;
+    if (['ACTIVATE', 'ROLLBACK', 'WITHDRAW_CANDIDATES'].includes(item.action)) active = item;
+    if (item.action !== 'SAVE') paused = item.action === 'PAUSE';
+    installation.pendingPublicationRevision = item.action === 'SAVE';
+    installation.publicationStatus = paused ? 'PAUSED' : active ? 'ROUTE_ACTIVE' : 'PENDING_ACTIVATION';
+  }
+
+  function observe(revision: unknown): RouteObservation {
+    const selected = record(history, (row) => row.revision === revision);
+    const baseline = selected.policy;
+    if (!baseline?.health || !['ACTIVATE', 'ROLLBACK'].includes(selected.action)) {
+      throw new MockFailure('请选择已激活且配置了健康观测的修订');
+    }
+    const health = baseline.health;
+    const elapsed = Date.now() - Date.parse(selected.changedAt);
+    const windowComplete = elapsed >= health.windowSeconds * 1000;
+    // Local fixture replaces only the observation port. The revision's thresholds still decide the outcome.
+    const hasTraffic = elapsed > 0 && baseline.rules.some((rule) => rule.candidates.length > 0);
+    const samples = hasTraffic ? 48 : 0;
+    const failures = hasTraffic ? 1 : 0;
+    const summary = { sampleCount: String(samples), failureCount: String(failures), windowComplete };
+    if (active?.revision !== revision) return { ...summary, outcome: 'SUPERSEDED' };
+    if (paused) return { ...summary, outcome: 'PAUSED' };
+    if (BigInt(samples) < BigInt(health.minimumSamples)) {
+      return { ...summary, outcome: windowComplete ? 'INSUFFICIENT_SAMPLES' : 'WAIT' };
+    }
+    if (Math.floor((failures * 10000) / samples) <= health.maximumFailureBasisPoints) {
+      return { ...summary, outcome: windowComplete ? 'HEALTHY' : 'WAIT' };
+    }
+    const current = history[0];
+    const withdraw = health.automaticRollback && baseline.stableVersion !== null && current.revision === revision;
+    append({
+      revision: advance(versionNo, versionNo),
+      action: withdraw ? 'WITHDRAW_CANDIDATES' : 'PAUSE',
+      policy: withdraw ? { ...baseline, rules: [], health: null } : current.policy,
+      changedBy: null,
+      changedAt: new Date().toISOString(),
+      executionReference: 'observe-' + selected.revision,
+      reason: 'Health threshold exceeded'
+    });
+    return { ...summary, outcome: withdraw ? 'ROLLED_BACK' : 'PAUSED' };
   }
   return {
     handle,

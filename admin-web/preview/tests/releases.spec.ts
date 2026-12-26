@@ -432,3 +432,63 @@ test('报表灰度在同一分桶跨修订分配流量，边界相等时稳定�
   await expect(decision).toContainText('命中灰度候选版本');
   await expect(decision).toContainText('策略修订4');
 });
+
+test('健康观测区分等待、样本不足和阈值相等，修改配置后清除旧的观测结果', async ({ consolePage: page }) => {
+  const { main, text, activate } = await routingEditor(page);
+  const start = Date.now();
+  await page.clock.setFixedTime(start);
+  await text('配置健康观测').click();
+  const samples = main.getByLabel('最少样本');
+  await samples.fill('49');
+  await text('关闭健康观测').click();
+  await expect(samples).toBeHidden();
+  await text('配置健康观测').click();
+  await expect(samples).toHaveValue('10');
+  await samples.fill('49');
+  await activate(1);
+  await page.clock.setFixedTime(start + 1000);
+  await text('查看当前观测').click();
+  await expect(main).toContainText('样本 48 · 失败 1 · 观测中');
+  await page.clock.setFixedTime(start + 300000);
+  await text('查看当前观测').click();
+  await expect(main).toContainText('样本不足');
+  await samples.fill('48');
+  await expect(main).not.toContainText('样本不足');
+  await expect(text('查看当前观测')).toBeDisabled();
+  await main.getByLabel('失败阈值').fill('208');
+  await activate(3);
+  await page.clock.setFixedTime(start + 600000);
+  await text('查看当前观测').click();
+  await expect(main).toContainText('样本 48 · 失败 1 · 健康');
+  await expect(main).toContainText('已激活 · 修订 4');
+});
+
+for (const withdraw of [false, true]) {
+  test(
+    '健康观测超限' + (withdraw ? '撤回候选' : '暂停灰度') + '后立即更新修订、解释和历史',
+    async ({ consolePage: page }) => {
+      const { main, text, activate, decision, explain } = await routingEditor(page);
+      await text('配置健康观测').click();
+      await main.getByLabel('失败阈值').fill('207');
+      if (withdraw) await text('超限暂停').click();
+      await activate(1);
+      await explain.click();
+      await expect(decision).toContainText('命中灰度候选版本');
+      await text('查看当前观测').click();
+      await expect(main).toContainText('已保存修订 3');
+      await expect(decision).toBeHidden();
+      await expect(main).toContainText(withdraw ? '已激活 · 修订 3' : '已暂停 · 修订 2');
+      await expect(main).toContainText(withdraw ? '失败 1 · 已撤回候选' : '失败 1 · 已暂停');
+      if (withdraw) {
+        await expect(text('查看当前观测')).toBeHidden();
+        await expect(main.getByLabel('规则 1 目标版本 1')).toBeHidden();
+      } else {
+        await expect(text('暂停灰度')).toBeDisabled();
+      }
+      await explain.click();
+      await expect(decision).toContainText(withdraw ? '命中原因稳定版本' : '灰度已暂停，使用稳定版本');
+      await main.getByRole('button', { name: '策略修订' }).click();
+      await expect(main.locator('tr[data-row-key="3"]')).toContainText('Health threshold exceeded');
+    }
+  );
+}
