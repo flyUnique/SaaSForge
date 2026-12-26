@@ -134,6 +134,53 @@ it('accepts Escape as soon as the confirmation appears, before animation timers 
   }
 });
 
+it('closes an unanswered confirmation when the selection changes without submitting it', async () => {
+  const owner = new AbortController();
+  const submit = vi.fn();
+  const settled = vi.fn();
+  function Subject() {
+    const confirm = useConfirmAction();
+    return <button onClick={() => {
+      void confirm({ title: '确认重发？', signal: owner.signal, onConfirm: submit }).then(settled);
+    }}>打开重发确认</button>;
+  }
+  render(<ConfigProvider><App><Subject /></App></ConfigProvider>);
+  await userEvent.click(screen.getByRole('button', { name: '打开重发确认' }));
+  const dialog = await screen.findByRole('dialog', { name: '确认重发？' });
+  act(() => owner.abort());
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  expect(submit).not.toHaveBeenCalled();
+  expect(settled).toHaveBeenCalledWith(false);
+});
+
+it('restores focus to the result even if refreshing the selection aborts the completed confirmation', async () => {
+  const owner = new AbortController();
+  function Subject() {
+    const confirm = useConfirmAction();
+    return <>
+      <button onClick={event => {
+        const trigger = event.currentTarget;
+        void confirm({
+          title: '重发本页？', okText: '确认重发', signal: owner.signal,
+          returnFocusTo: () => document.getElementById('retry-result')
+        }).then(accepted => {
+          if (accepted) {
+            trigger.disabled = true;
+            owner.abort();
+          }
+        });
+      }}>重发入口</button>
+      <div id="retry-result" tabIndex={-1}>重发结果</div>
+    </>;
+  }
+  render(<ConfigProvider><App><Subject /></App></ConfigProvider>);
+  await userEvent.click(screen.getByRole('button', { name: '重发入口' }));
+  await userEvent.click(await screen.findByRole('button', { name: '确认重发' }));
+  expect(owner.signal.aborted).toBe(true);
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText('重发结果')).toHaveFocus());
+});
+
 it('opens only one confirmation when the same action is triggered twice', async () => {
   function Subject() {
     const confirm = useConfirmAction();

@@ -65,7 +65,9 @@ export function useConfirmAction() {
       let retryAllowed = true;
       let settled = false;
       let disposed = false;
-      const abort = () => { if (!submitting) ownedConfirmation.dispose(); };
+      // A successful refresh can invalidate the selection while the dialog is closing.
+      // Only an unanswered confirmation may be aborted before afterClose returns focus.
+      const abort = () => { if (!settled && !submitting) ownedConfirmation.dispose(); };
       const settle = (result: boolean) => {
         if (settled) return;
         settled = true;

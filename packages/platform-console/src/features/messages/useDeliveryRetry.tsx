@@ -35,6 +35,7 @@ export function useDeliveryRetry({
   const canManage = useMessageManagementPermission();
   const [revoked, setRevoked] = useState(false);
   const [receipt, setReceipt] = useState<{ items: DeliveryDispatchItem[]; detailId?: string }>();
+  const batchResult = useRef<HTMLDivElement>(null);
   const confirm = useConfirmAction();
   const lock = useSubmissionLock();
   const owner = useRef<AbortController>();
@@ -56,6 +57,8 @@ export function useDeliveryRetry({
     if (!selected.length || !selected.every(canRetryDelivery)) return;
     void confirm({
       title: single ? '确认重发这条通知？' : `确认重发本页 ${selected.length} 条通知？`,
+      // The refreshed page may have no retryable rows left, disabling the original button.
+      returnFocusTo: single ? undefined : () => batchResult.current,
       danger: true, okText: '确认重发', cancelText: '取消', signal, canRetry: () => false,
       content: <Space direction="vertical" style={{ width: '100%', overflowWrap: 'anywhere' }}>
         <span>仅重发以下投递，发送后无法撤回。</span>
@@ -97,9 +100,12 @@ export function useDeliveryRetry({
 
   const denied = revoked && <Alert type="warning" showIcon message="已无权重发通知，请核对当前权限。" />;
   const feedback = receipt && <RetryReceipt items={receipt.items} />;
+  const listFeedback = revoked && !activeDelivery ? denied : receipt?.detailId ? null : feedback;
   return {
     allowed, pending: lock.pending, retry,
-    listFeedback: revoked && !activeDelivery ? denied : receipt?.detailId ? null : feedback,
+    listFeedback: listFeedback && <div ref={batchResult} role="group" aria-label="批量重发结果" tabIndex={-1}>
+      {listFeedback}
+    </div>,
     detailFeedback: revoked ? denied : activeDelivery && receipt?.detailId === activeDelivery.id ? feedback : null
   };
 }

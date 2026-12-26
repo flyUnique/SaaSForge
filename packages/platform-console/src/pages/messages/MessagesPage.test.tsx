@@ -454,6 +454,7 @@ describe('MessagesPage mutation confirmations', () => {
     ]);
     await act(async () => resolve({ items: [{ deliveryId: failedDelivery.id, status: 'DISPATCHED' }, { deliveryId: '87', status: 'FAILED' }] }));
     expect(await screen.findByText(/已受理 1 条，失败 1 条，跳过 0 条/)).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('group', { name: '批量重发结果' })).toHaveFocus());
     expect(apiMocks.batchDispatchMessageDeliveries).not.toHaveBeenCalled();
   });
 
