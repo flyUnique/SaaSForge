@@ -1,5 +1,6 @@
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
+import { captureOverlayOpener } from '../../shared/hooks/useOverlayFocusRestore';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { useNarrowContainer } from '../../shared/hooks/useNarrowContainer';
@@ -41,7 +42,7 @@ import type { ColumnsType } from 'antd/es/table';
 import type { DataNode } from 'antd/es/tree';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, KeyboardEvent, ReactNode } from 'react';
 
 import { useAuth } from '../../features/auth/AuthProvider';
@@ -91,6 +92,47 @@ type ApiKeyAction = {
   loading?: boolean;
   execute: () => void;
 };
+
+function ApiKeyMenu({ apiKey, actions, busy, onAction }: {
+  apiKey: IamApiKey;
+  actions: ApiKeyAction[];
+  busy: boolean;
+  onAction: (trigger: HTMLElement, execute: () => void) => void;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menuId = useId();
+  const [open, setOpen] = useState(false);
+  // Dropdown's delayed autoFocus can take focus back from an already opened dialog.
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement !== trigger.current && document.activeElement !== document.body) return;
+      document.getElementById(menuId)?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, menuId]);
+  return <Dropdown trigger={['click']} destroyOnHidden placement="bottomRight"
+    open={open} onOpenChange={setOpen}
+    menu={{ id: menuId, items: actions.map(action => ({
+      key: action.name, label: action.name, icon: action.icon, danger: action.danger,
+      disabled: action.disabled || busy,
+      onClick: ({ domEvent }) => {
+        if (domEvent.type === 'keydown') domEvent.preventDefault();
+        setOpen(false);
+        if (trigger.current) onAction(trigger.current, action.execute);
+      }
+    })) }}>
+    <Button ref={trigger} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
+      aria-label={`更多操作 ${apiKey.keyName} 尾号 ${apiKey.keyLast4}`}
+      disabled={busy || actions.every(action => action.disabled)} style={{ minHeight: 44 }}
+      onKeyDown={event => {
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          setOpen(true);
+        }
+      }}>更多操作</Button>
+  </Dropdown>;
+}
 
 type ApiKeyDialogMode = 'create' | 'edit' | null;
 type PermissionDialogMode = 'create' | 'edit' | null;
@@ -388,7 +430,11 @@ function IpAllowlistInput({
           {...inputProps}
           value={draft}
           placeholder="添加 IPv4 或 CIDR"
-          onBlur={() => commitDraft()}
+          onBlur={(event) => {
+            // Inserting a tag on pointer-down moves the footer out from under the click.
+            // Submit already validates and includes the uncommitted draft.
+            if (!event.relatedTarget?.closest('button')) commitDraft();
+          }}
           onChange={(event) => {
             onDraftChange(event.target.value);
             onDraftErrorChange(null);
@@ -492,6 +538,22 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
     setKeyIssuance(current => current?.signal.aborted ? null : current);
   }, [canCreateApiKeys, canIssueReset]);
   const [ipDraft, setIpDraft] = useState('');
+  const refreshTrigger = useRef<HTMLButtonElement>(null);
+  const keyOpener = useRef<ReturnType<typeof captureOverlayOpener>>();
+
+  // Keep the original trigger through the form, permission picker and one-time secret.
+  function startKeyAction(trigger: HTMLElement, execute: () => void) {
+    trigger.focus({ preventScroll: true });
+    keyOpener.current = captureOverlayOpener(trigger, () => refreshTrigger.current);
+    execute();
+  }
+
+  const keyListBusy = loading || keyActionLock.pending || protectIssuance;
+  const returnToKeyList = useCallback(() => {
+    if (!keyListBusy && !dialogMode && !permissionDialogMode) keyOpener.current?.();
+  }, [keyListBusy, dialogMode, permissionDialogMode]);
+  // A confirmation may close while both the row and the refresh button are still disabled.
+  useEffect(returnToKeyList, [returnToKeyList]);
 
   const availablePermissions = useMemo(() => uniquePermissions(
     permissionCatalog
@@ -565,23 +627,13 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
 
   function renderKeyActions(key: IamApiKey) {
     const actions = rowActions(key);
-    const busy = loading || keyActionLock.pending || protectIssuance;
     if (!actions.length) return null;
-    if (narrow) {
-      return <Dropdown autoFocus trigger={['click']} destroyOnHidden placement="bottomRight"
-        menu={{ items: actions.map(action => ({
-          key: action.name, label: action.name, icon: action.icon, danger: action.danger,
-          disabled: action.disabled || busy, onClick: action.execute
-        })) }}>
-        <Button aria-haspopup="menu" aria-label={`更多操作 ${key.keyName} 尾号 ${key.keyLast4}`}
-          disabled={busy || actions.every(action => action.disabled)} style={{ minHeight: 44 }}>更多操作</Button>
-      </Dropdown>;
-    }
+    if (narrow) return <ApiKeyMenu apiKey={key} actions={actions} busy={keyListBusy} onAction={startKeyAction} />;
     return <Space size={4} wrap>
       {actions.map(action => (
         <Button key={action.name} aria-label={`${action.name} ${key.keyName}`} aria-describedby={`key-${key.apiKeyId}`}
-          icon={action.icon} danger={action.danger} loading={action.loading} disabled={busy || action.disabled}
-          size="small" onClick={action.execute}>
+          icon={action.icon} danger={action.danger} loading={action.loading} disabled={keyListBusy || action.disabled}
+          size="small" onClick={event => startKeyAction(event.currentTarget, action.execute)}>
           {action.name === '配置权限' ? '权限' : action.name}
         </Button>
       ))}
@@ -1018,6 +1070,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       title: `${label} API Key“${apiKey.keyName}”？`,
       content: `密钥标识 ${displayKey(apiKey)}。${description}`,
       okText: `${label}密钥`,
+      returnFocusTo: () => refreshTrigger.current,
       danger: true,
       signal,
       getErrorMessage: error => apiKeyErrorMessage(error, `API Key ${label}失败，请重试。`),
@@ -1079,7 +1132,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
           账号安全
         </Typography.Title>
         {canCreateApiKeys && (
-          <Button aria-label="新建 API Key" icon={<PlusOutlined />} type="primary" disabled={protectIssuance} onClick={openCreateDialog}>
+          <Button aria-label="新建 API Key" icon={<PlusOutlined />} type="primary" disabled={protectIssuance} onClick={event => startKeyAction(event.currentTarget, openCreateDialog)}>
             新建 API Key
           </Button>
         )}
@@ -1098,8 +1151,8 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
         </Descriptions>
       </Card>
       {canReadApiKeys && (
-        <Card title="API Key" extra={<Button aria-label="刷新 API Key" icon={<ReloadOutlined />}
-          disabled={loading || protectIssuance || keyActionLock.pending} onClick={() => void loadApiKeys()}>刷新</Button>}>
+        <Card title="API Key" extra={<Button ref={refreshTrigger} aria-label="刷新 API Key" icon={<ReloadOutlined />}
+          disabled={keyListBusy} onClick={event => startKeyAction(event.currentTarget, loadApiKeys)}>刷新</Button>}>
           <div ref={listContainer} aria-busy={loading}>
             {listError ? <Alert type="error" showIcon message={listError}
               action={<Button onClick={() => void loadApiKeys()}>重试</Button>} /> : <Table size="small"
@@ -1119,6 +1172,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       <Modal maskClosable={!modalEditor1.pending} keyboard={!modalEditor1.pending} closable={!modalEditor1.pending} cancelButtonProps={{ ...({}), disabled: modalEditor1.pending }}
         title={dialogMode === 'edit' ? '编辑 API Key' : '新建 API Key'}
         open={dialogMode !== null}
+        afterClose={returnToKeyList}
         onCancel={() => void modalEditor1.close()}
         onOk={() => void modalEditor1.submit(async () => { await handleSubmit(); }, form)}
         confirmLoading={modalEditor1.pending}
@@ -1210,6 +1264,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       <Modal
         title="配置 API Key 权限"
         open={permissionDialogMode !== null}
+        afterClose={returnToKeyList}
         onCancel={closePermissionDialog}
         onOk={() => void handlePermissionSubmit()}
         confirmLoading={saving}
@@ -1242,6 +1297,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       <Modal
         title="保存 API Key"
         open={Boolean(rawApiKey)}
+        afterClose={returnToKeyList}
         closable={false}
         keyboard={false}
         maskClosable={false}

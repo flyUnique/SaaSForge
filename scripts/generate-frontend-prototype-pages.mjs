@@ -10,7 +10,7 @@ const manifest = JSON.parse(readFileSync(resolve(root, source), 'utf8'));
 // exercise that flow so new routes cannot silently inherit an unrelated page.
 const suites = [
   [/^(?:\/|login(?:\/.*)?|forbidden)$/, 'navigation'],
-  [/^(?:platform\/)?account\/security$/, 'security'],
+  [/^(?:platform\/)?account\/security$/, 'security', 'apiKeyActions'],
   [/^rbac$/, 'directory'],
   [/^platform\/rbac$/, 'directory', 'tenantInitialization'],
   [/^dashboard(?:\/.*)?$/, 'bi', 'biDependencies', 'biWidgets'],

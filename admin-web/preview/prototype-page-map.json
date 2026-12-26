@@ -679,7 +679,8 @@
       "pageSource": "admin-web/src/pages/account-security/AccountSecurityPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "security.spec.ts"
+        "security.spec.ts",
+        "apiKeyActions.spec.ts"
       ]
     },
     {
@@ -689,7 +690,8 @@
       "pageSource": "packages/platform-console/src/pages/account-security/AccountSecurityPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "security.spec.ts"
+        "security.spec.ts",
+        "apiKeyActions.spec.ts"
       ]
     },
     {
