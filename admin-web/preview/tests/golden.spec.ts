@@ -232,11 +232,13 @@ test('批量评估去重、移除、刷新和冻结精确目标，切换运行�
     await expect(settings).toBeVisible();
   };
   const pick = async (index: number) => {
-    await settings.getByRole('button', { name: '候选 Profile 批量文档解析 (demo-batch-document)' }).nth(index).click();
-    await settings
-      .getByRole('button', { name: /候选 .* ID 301/ })
-      .nth(index)
-      .click();
+    const card = settings
+      .locator('.ant-card')
+      .filter({ hasText: /^Golden \d+ · v/ })
+      .nth(index);
+    await card.getByRole('button', { name: '候选 Profile 批量文档解析 (demo-batch-document)' }).click();
+    await card.getByRole('button', { name: /候选 .* ID 301/ }).click();
+    await expect(card.getByText('已选择候选配置版本')).toBeVisible();
   };
   await button('批量评估').click();
   await expect(settings).toContainText('选中 0 / 100');

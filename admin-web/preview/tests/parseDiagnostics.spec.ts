@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, test } from './console';
+import { choose, login, openMenu, platform, test } from './console';
 
 const demo = '批量文档解析 (demo-batch-document)';
 async function sources(page: Page) {
@@ -9,12 +9,16 @@ async function sources(page: Page) {
   await drawer.getByRole('button', { name: '选择 Profile ' + demo }).click();
   return drawer;
 }
-async function debug(page: Page) {
+async function replayResult(page: Page) {
   await openMenu(page, '/platform/file-parsing/debug');
   const main = page.locator('main');
   await main.getByText('运行记录', { exact: true }).click();
   await main.getByRole('button', { name: '查看运行 6105' }).click();
   await page.getByRole('button', { name: '查看执行项 6107' }).click();
+  return main;
+}
+async function debug(page: Page) {
+  const main = await replayResult(page);
   await main.getByText('执行诊断', { exact: true }).click();
   return main;
 }
@@ -317,5 +321,211 @@ for (const width of [320, 390]) {
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
     await expect(page.getByRole('button', { name: '生产来源诊断' })).toBeFocused();
+  });
+}
+
+test('字段联动两页原文，缩放、图层与定位在切换字段后对应新的证据', async ({ consolePage: page }) => {
+  const main = await replayResult(page);
+  const inspector = main.getByRole('complementary', { name: '字段规则与来源' });
+  const field = (name: string) => inspector.getByRole('button', { name: '选择字段 /fields/' + name, exact: true });
+  const zoom = main.locator('.file-parse-diagnostics-zoom:visible');
+  const button = (name: string) => main.getByRole('button', { name, exact: true });
+  const select = inspector.getByLabel('筛选本页字段');
+  await select.fill('department');
+  await expect(field('code')).toBeHidden();
+  await field('department').click();
+  await main.getByText('原文联动', { exact: true }).click();
+  await expect(main).toContainText('原页 2 · 720 × 920');
+  const image = main.locator('img[alt="受保护诊断正文"]:visible');
+  const polygon = main.locator('polygon[data-layer="VALUE"]:visible');
+  await expect(image).toBeVisible();
+  await expect(polygon).toHaveCount(1);
+  await button('原始尺寸').click();
+  await expect(zoom).toContainText('100%');
+  await expect(image).toHaveCSS('width', '720px');
+  await button('放大原文').click();
+  await expect(zoom).toContainText('125%');
+  await expect(image).toHaveCSS('width', '900px');
+  await button('缩小原文').click();
+  await expect(zoom).toContainText('100%');
+  await button('适应宽度').click();
+  await expect(zoom).not.toContainText('%');
+  await button('图层').click();
+  const layers = page.locator('.ant-popover:visible');
+  const values = layers.getByRole('checkbox', { name: /值/ });
+  await values.uncheck();
+  await expect(polygon).toHaveCount(0);
+  await layers.getByRole('checkbox', { name: '显示本页其他字段证据' }).click();
+  await values.check();
+  await expect(polygon).toHaveCount(1);
+  await button('图层').click();
+  await select.fill('');
+  await field('code').click();
+  await expect(main).toContainText('原页 1 · 720 × 920');
+  await expect(polygon).toHaveCount(1);
+  await polygon.press('Enter');
+  await expect(field('code')).toHaveClass(/is-selected/);
+  await inspector.getByRole('button', { name: '追溯来源' }).click();
+  await expect(inspector).toContainText('10101 · 第 1 页');
+  await expect(inspector).not.toContainText('10106 · 第 2 页');
+});
+
+test('字段规则、原始诊断与冻结来源从运行结果查看，返回列表保留所选运行', async ({ consolePage: page }) => {
+  const main = await replayResult(page);
+  const inspector = main.getByRole('complementary', { name: '字段规则与来源' });
+  const click = (name: string) => inspector.getByText(name, { exact: true }).click();
+  await inspector.getByRole('button', { name: '选择字段 /fields/code', exact: true }).click();
+  await click('查看规则');
+  await click('已存规则摘要');
+  await expect(inspector).toContainText(/[a-f0-9]{64}/);
+  await click('原运行规则内容');
+  await expect(inspector.locator('pre.golden-literal:visible')).not.toBeEmpty();
+  await click('来源');
+  await expect(inspector).toContainText('10101 · 第 1 页');
+  await click('规则');
+  await click('字段');
+  const details = inspector.getByRole('button', { name: '技术详情' });
+  await details.click();
+  const drawer = page.getByRole('dialog', { name: '运行技术详情' });
+  await drawer.getByText('完整候选原文', { exact: true }).click();
+  await expect(drawer).toContainText('DOC-001');
+  await drawer.getByText('候选来源原文', { exact: true }).click();
+  await expect(drawer).toContainText('/pages/1/blocks/0');
+  await drawer.getByText('转换记录', { exact: true }).click();
+  await drawer.getByText('原始诊断', { exact: true }).click();
+  await expect(drawer).toContainText('10106');
+  await drawer.getByText('实际路由决策', { exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(details).toBeFocused();
+  await main.getByRole('button', { name: '运行详情' }).click();
+  const run = page.getByRole('dialog').last();
+  await run.getByText('冻结来源与配置', { exact: true }).click();
+  await expect(run).toContainText('候选配置');
+  await expect(run).toContainText('来源请求 101');
+  await run.getByRole('button', { name: '关闭运行详情' }).click();
+  await expect(run).toBeHidden();
+  await expect(main.getByRole('button', { name: '查看运行 6105' })).toBeFocused();
+});
+
+test('手机切换样本和版本，筛选、分页、返回后保留当前工作区版本', async ({ entryPage: page }) => {
+  await login(page, '研发租户');
+  await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+  await platform(page);
+  await openMenu(page, '/platform/file-parsing/debug');
+  await page.setViewportSize({ width: 390, height: 828 });
+  const main = page.locator('main');
+  const open = main.getByRole('button', { name: '切换样本与版本' });
+  const samples = page.getByRole('dialog', { name: '样本与版本' });
+  const search = samples.getByLabel('筛选本页样本');
+  const rows = samples.getByRole('button', { name: /^打开样例 / });
+  const prev = samples.getByRole('button', { name: '上一页样本' });
+  const next = samples.getByRole('button', { name: '下一页样本' });
+  const selected = main.locator('.golden-workspace-toolbar');
+  await open.click();
+  await expect(rows).toHaveCount(20);
+  await expect(prev).toBeDisabled();
+  await search.fill('doc-sample');
+  await expect(rows).toHaveCount(1);
+  await rows.click();
+  await choose(page, samples.getByRole('combobox', { name: '工作区 Golden 版本' }), 'Golden v1');
+  await expect(samples).toBeHidden();
+  await expect(open).toBeFocused();
+  await expect(selected).toContainText('Golden v1');
+  const first = await selected.innerText();
+  await open.click();
+  await expect(search).toHaveValue('doc-sample');
+  await next.click();
+  await expect(search).toHaveValue('');
+  await expect(rows).toHaveCount(2);
+  await expect(samples).toContainText('第 2 页');
+  await next.click();
+  await expect(rows).toHaveCount(0);
+  await expect(samples).toContainText('第 3 页');
+  await prev.click();
+  await expect(rows).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await expect(samples).toBeHidden();
+  await expect(open).toBeFocused();
+  await expect(selected).toHaveText(first, { useInnerText: true });
+  await open.click();
+  await expect(samples).toContainText('第 2 页');
+  await rows.last().click();
+  await choose(page, samples.getByRole('combobox', { name: '工作区 Golden 版本' }), 'Golden v1');
+  await expect(samples).toBeHidden();
+  await expect(selected).toContainText('Golden v1');
+  await expect(selected).not.toHaveText(first, { useInnerText: true });
+  await main.getByRole('button', { name: '运行设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '运行设置与提交' });
+  await expect(settings).toContainText('选中 0 / 100');
+  await settings.getByText('返回工作区').click();
+  await main.getByText('运行此样本', { exact: true }).click();
+  await expect(settings).toContainText('选中 1 / 100');
+  await expect(settings.getByRole('button', { name: '提交评估' })).toBeDisabled();
+});
+
+test('配置入口可进入样本库、清除默认候选，再从工作区手动选版本', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/file-parsing/profiles');
+  const main = page.locator('main');
+  await main.locator('tr[data-row-key]').filter({ hasText: '批量文档解析' }).getByText('查看', { exact: true }).click();
+  await page.getByRole('dialog').getByText('查看完整详情').click();
+  await main.getByText('进入 Golden 验证').click();
+  await main.getByText('选择 Golden 样本', { exact: true }).click();
+  await expect(main.getByRole('button', { name: '查看样本 doc-sample' })).toBeVisible();
+  await main.getByRole('button', { name: '清除入口目标' }).click();
+  await expect(page).not.toHaveURL(/profileVersionId|profileContentHash/);
+  await expect(main).not.toContainText('入口默认候选版本');
+  await main.getByText('工作区', { exact: true }).click();
+  await main.getByRole('button', { name: '打开样例 doc-review' }).click();
+  await choose(page, main.getByRole('combobox', { name: '工作区 Golden 版本' }), 'Golden v1');
+  await main.getByText('运行此样本', { exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '运行设置与提交' });
+  const submit = settings.getByRole('button', { name: '提交评估' });
+  await expect(submit).toBeDisabled();
+  await settings.getByRole('button', { name: '候选 Profile ' + demo }).click();
+  await settings.getByRole('button', { name: /候选 .* ID 301/ }).click();
+  await submit.click();
+  await expect(main).toContainText('通过 0 · 差异 1');
+});
+
+for (const width of [320, 390]) {
+  test('手机运行结果在原文、字段和运行样本之间切换并返回 ' + width, async ({ consolePage: page }) => {
+    const main = await replayResult(page);
+    await page.setViewportSize({ width, height: 800 });
+    const open = main.getByRole('button', { name: '切换运行样本' });
+    const chooser = page.getByRole('dialog', { name: '本次运行的样本' });
+    const sample = (index: number) => chooser.getByRole('button', { name: '打开运行样本 ' + index });
+    const fit = async () =>
+      expect
+        .poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth))
+        .toBeLessThanOrEqual(1);
+    const fields = main.getByText('字段、规则与来源', { exact: true });
+    const original = main.getByText('原文与差异', { exact: true });
+    await fields.click();
+    const department = main.getByRole('button', { name: '选择字段 /fields/department', exact: true });
+    await department.click();
+    await expect(department).toHaveClass(/is-selected/);
+    await fit();
+    await original.click();
+    await main.getByText('原文联动', { exact: true }).click();
+    await expect(main).toContainText('原页 2 · 720 × 920');
+    await main.getByRole('button', { name: '原始尺寸' }).click();
+    await main.getByRole('button', { name: '放大原文' }).click();
+    await expect(main.locator('.file-parse-diagnostics-zoom:visible')).toContainText('125%');
+    await fit();
+    await open.click();
+    await expect(sample(2)).toHaveClass(/is-selected/);
+    await expect(chooser.getByRole('button', { name: '上一页' })).toBeDisabled();
+    await expect(chooser.getByRole('button', { name: '下一页' })).toBeDisabled();
+    await sample(1).click();
+    await expect(chooser).toBeHidden();
+    await expect(open).toBeFocused();
+    await open.click();
+    await expect(sample(1)).toHaveClass(/is-selected/);
+    await expect(sample(2)).not.toHaveClass(/is-selected/);
+    await page.keyboard.press('Escape');
+    await expect(chooser).toBeHidden();
+    await expect(open).toBeFocused();
+    await fit();
   });
 }
