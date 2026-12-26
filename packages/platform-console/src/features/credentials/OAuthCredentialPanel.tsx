@@ -12,9 +12,12 @@ import { bindOAuthTls, createCredentialConnection, credentialAuthorizationStatus
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { usePermission } from '../permissions/usePermission';
+import {
+  endpointRule, expiryRule, oauthWords as words, permittedValuesRule, primaryAudienceRule, tlsBindingRule
+} from './oauthFormRules';
 
 type Values={issuer:string;clientId:string;grantType:OAuthConfiguration['grantType'];clientAuthentication:OAuthConfiguration['clientAuthentication'];token:string;authorization?:string;revocation?:string;scopes:string;audiences:string;fixedTtlSeconds?:string;timeoutSeconds:number;maximumResponseBytes:number;tlsBindingId?:string;allowPrivateNetwork:boolean;certificateBoundAccessTokens:boolean;responseMode:'QUERY'|'FORM_POST';supportsIssuerParameter:boolean;audienceParameter:'NONE'|'AUDIENCE'|'RESOURCE';assertionKeyId?:string;accessType?:string;prompt?:string};
-const words=(value?:string)=>(value??'').split(/\s+/).filter(Boolean);
+
 const connectionStatuses: Record<CredentialConnection['status'], string> = {
   PENDING_AUTHORIZATION: '待授权', READY: '可用', REAUTH_REQUIRED: '需要重新授权', REVOKED: '已撤销'
 };
@@ -29,12 +32,18 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
  const statusButton=useRef<HTMLButtonElement>(null);
  const restoreFocus = useRef(false);
  const [tlsCredentialId,setTlsCredentialId]=useState<string>();
+ const [revocation, setRevocation] = useState<string>();
  const [previousAttempt, setPreviousAttempt] = useState<{status:string; endedAt:string}>();
  const [connectionOpen,setConnectionOpen]=useState(false);
  const [advancedOpen,setAdvancedOpen]=useState(false);
  const [form]=Form.useForm<Values>();const [connectionForm]=Form.useForm<{code:string;scopes:string;audiences:string;primaryAudience?:string}>();
  const [registration,setRegistration]=useState<OAuthRegistration|null>();const [connections,setConnections]=useState<CredentialConnection[]>([]);const [error,setError]=useState<string>();const [loading,setLoading]=useState(false);const [attempt,setAttempt]=useState<{id:string;connectionId:string;status:string;url?:string;versionNo:string;registrationId:string}>();
- const canWrite=usePermission(['credential:record:write']);const canAuthorize=usePermission(['credential:oauth:authorize']);const canPrivate=usePermission(['credential:oauth:private-network']);
+ const active = credential.status === 'ACTIVE';
+ const canWrite = usePermission(['credential:record:write']) && active;
+ const canAuthorize = usePermission(['credential:oauth:authorize']);
+ const canStart = canAuthorize && active && registration?.configuration.grantType === 'AUTHORIZATION_CODE'
+   && (!credential.expiresAt || Date.parse(credential.expiresAt) > Date.now());
+ const canPrivate = usePermission(['credential:oauth:private-network']);
  const epoch=useRef(0);const invalidate=useCallback(()=>{epoch.current++;},[]);const lock=useSubmissionLock();const editor=useEditorInteraction({open:true,identity:credential.id,onClose:()=>undefined});
  const [connectionDirty, setConnectionDirty] = useState(false);
  const dirty = editor.dirty || connectionDirty;
@@ -54,7 +63,8 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
    setAttempt(undefined);
  }, [attempt, activeAttempt]);
  const grant=Form.useWatch('grantType',form);
- const load=useCallback(async()=>{const token=++epoch.current;setLoading(true);setError(undefined);try{const [r,c]=await Promise.all([getOAuthRegistration(credential.id),listCredentialConnections(credential.id)]);if(token!==epoch.current)return;applyRegistration(r);setConnections(c);if(form.isFieldsTouched())form.resetFields();const config=r?.configuration;
+ const authentication = Form.useWatch('clientAuthentication', form);
+ const load=useCallback(async()=>{const token=++epoch.current;setLoading(true);setError(undefined);setRevocation(undefined);try{const [r,c]=await Promise.all([getOAuthRegistration(credential.id),listCredentialConnections(credential.id)]);if(token!==epoch.current)return;applyRegistration(r);setConnections(c);if(form.isFieldsTouched())form.resetFields();const config=r?.configuration;
  form.setFieldsValue(config?{...config,token:config.endpoints.token,authorization:config.endpoints.authorization,revocation:config.endpoints.revocation,scopes:config.allowedScopes.join(' '),audiences:config.allowedAudiences.join(' '),...config.tokenPolicy,...config.authorizationPolicy,accessType:config.authorizationPolicy.parameters.access_type,prompt:config.authorizationPolicy.parameters.prompt}:{issuer:'',clientId:'',grantType:'CLIENT_CREDENTIALS',clientAuthentication:'CLIENT_SECRET_BASIC',scopes:'',audiences:'',timeoutSeconds:10,maximumResponseBytes:65536,allowPrivateNetwork:false,certificateBoundAccessTokens:false,responseMode:'QUERY',supportsIssuerParameter:false,audienceParameter:'NONE'});
  }catch{if(token===epoch.current)setError('OAuth 配置加载失败，请重试。');}finally{if(token===epoch.current)setLoading(false);}},[credential.id,form,applyRegistration]);
  useEffect(()=>{void load();return invalidate;},[load,invalidate]);
@@ -65,7 +75,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
    await onChanged();
    if (current()) await load();
  }},form);}
- async function action(operation:()=>Promise<unknown>){return lock.run(async()=>{const token=epoch.current;setError(undefined);try{await operation();if(token===epoch.current){const result=await listCredentialConnections(credential.id);if(token===epoch.current)setConnections(result);}}catch{if(token===epoch.current)setError('OAuth 操作失败，请刷新状态后重试。');}finally{if(token===epoch.current)restoreFocus.current=true;}});}
+ async function action(operation:()=>Promise<unknown>){return lock.run(async()=>{const token=epoch.current;setError(undefined);setRevocation(undefined);try{await operation();if(token===epoch.current){const result=await listCredentialConnections(credential.id);if(token===epoch.current)setConnections(result);}}catch{if(token===epoch.current)setError('OAuth 操作失败，请刷新状态后重试。');}finally{if(token===epoch.current)restoreFocus.current=true;}});}
  async function authorize(c:CredentialConnection){if(!registration)return;return action(async()=>{const token=epoch.current;const result=await startCredentialAuthorization(c);if(token!==epoch.current)return;const uri=new URL(result.authorizationUrl);if(uri.protocol!=='https:')throw Error('invalid authorization URI');setAttempt({id:result.attemptId,connectionId:c.id,status:'等待授权',url:uri.href,versionNo:registration.versionNo,registrationId:registration.id});window.open(uri.href,'_blank','noopener,noreferrer');});}
  useEffect(() => {
    if (!pending && restoreFocus.current) {
@@ -107,16 +117,17 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
    <Form name="credential-oauth-client" form={form} layout="vertical" onValuesChange={editor.markDirty}
      onFinish={save} disabled={!canWrite || loading || pending || registration === undefined} scrollToFirstError={{ focus: true }}
      onFinishFailed={({ errorFields }) => {
-       if (errorFields[0]?.name[0] !== 'fixedTtlSeconds') return;
+       const name = errorFields[0]?.name[0];
+       if (typeof name !== 'string' || !['fixedTtlSeconds', 'timeoutSeconds', 'maximumResponseBytes', 'tlsBindingId', 'assertionKeyId'].includes(name)) return;
        setAdvancedOpen(true);
-       requestAnimationFrame(() => form.scrollToField('fixedTtlSeconds', { focus: true }));
+       requestAnimationFrame(() => form.scrollToField(name, { focus: true }));
      }}>
      <Alert type="info" showIcon message="配置改变会使旧绑定与授权失效，需要重新绑定并授权。" />
      {editor.error && <Alert type="error" showIcon message={editor.error} />}
      <Divider orientation="left" plain>客户端</Divider>
      <Row gutter={12}>
-       <Col xs={24} sm={12}><Form.Item name="issuer" label="Issuer" rules={[{ required: true }]}><Input /></Form.Item></Col>
-       <Col xs={24} sm={12}><Form.Item name="clientId" label="Client ID" rules={[{ required: true }]}><Input /></Form.Item></Col>
+       <Col xs={24} sm={12}><Form.Item name="issuer" label="Issuer" rules={[{ required: true }, endpointRule(512)]}><Input /></Form.Item></Col>
+       <Col xs={24} sm={12}><Form.Item name="clientId" label="Client ID" rules={[{ required: true, whitespace: true, max: 512 }]}><Input /></Form.Item></Col>
        <Col xs={24} sm={12}><Form.Item name="grantType" label="授权方式" rules={[{ required: true }]}>
          <Select options={[{ value: 'CLIENT_CREDENTIALS', label: '客户端凭据' }, { value: 'AUTHORIZATION_CODE', label: '授权码' }]} />
        </Form.Item></Col>
@@ -133,9 +144,9 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
      {registration?.callbackUri && <Descriptions size="small" column={1} items={[
        { key: 'callback', label: '提供方回调地址', children: <Typography.Text copyable style={{ overflowWrap: 'anywhere' }}>{registration.callbackUri}</Typography.Text> }
      ]} />}
-     <Form.Item name="token" label="Token 端点" rules={[{ required: true }]}><Input /></Form.Item>
-     {grant === 'AUTHORIZATION_CODE' && <Form.Item name="authorization" label="授权端点" rules={[{ required: true }]}><Input /></Form.Item>}
-     <Form.Item name="revocation" label="撤销端点（可选）"><Input /></Form.Item>
+     <Form.Item name="token" label="Token 端点" rules={[{ required: true }, endpointRule()]}><Input /></Form.Item>
+     {grant === 'AUTHORIZATION_CODE' && <Form.Item name="authorization" label="授权端点" rules={[{ required: true }, endpointRule()]}><Input /></Form.Item>}
+     <Form.Item name="revocation" label="撤销端点（可选）" rules={[endpointRule()]}><Input /></Form.Item>
      <Row gutter={12}>
        <Col xs={24} sm={12}><Form.Item name="scopes" label="允许 Scope（空格分隔）"><Input /></Form.Item></Col>
        <Col xs={24} sm={12}><Form.Item name="audiences" label="允许 Audience（空格分隔）"><Input /></Form.Item></Col>
@@ -146,11 +157,11 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
          <Col xs={24} sm={12}><Form.Item name="audienceParameter" label="Audience 传递方式">
            <Select options={[{ value: 'NONE', label: '不传递' }, { value: 'AUDIENCE', label: 'audience 参数' }, { value: 'RESOURCE', label: 'resource 参数' }]} />
          </Form.Item></Col>
-         <Col xs={24} sm={12}><Form.Item name="timeoutSeconds" label="Token 请求超时（秒）"><InputNumber min={1} max={30} style={{ width: '100%' }} /></Form.Item></Col>
-         <Col xs={24} sm={12}><Form.Item name="maximumResponseBytes" label="响应上限（字节）"><InputNumber min={1} max={262144} style={{ width: '100%' }} /></Form.Item></Col>
-         <Col xs={24} sm={12}><Form.Item name="fixedTtlSeconds" label="无 expires_in 时的期限（秒）" rules={[{ pattern: /^[1-9]\d*$/, message: '请输入正整数字符串' }]}><Input /></Form.Item></Col>
+         <Col xs={24} sm={12}><Form.Item name="timeoutSeconds" label="Token 请求超时（秒）" rules={[{ required: true, type: 'integer', min: 1, max: 30, message: '请输入 1 至 30 的整数' }]}><InputNumber min={1} max={30} style={{ width: '100%' }} /></Form.Item></Col>
+         <Col xs={24} sm={12}><Form.Item name="maximumResponseBytes" label="响应上限（字节）" rules={[{ required: true, type: 'integer', min: 1, max: 262144, message: '请输入 1 至 262144 的整数' }]}><InputNumber min={1} max={262144} style={{ width: '100%' }} /></Form.Item></Col>
+         <Col xs={24} sm={12}><Form.Item name="fixedTtlSeconds" label="无 expires_in 时的期限（秒）" rules={[expiryRule]}><Input /></Form.Item></Col>
        </Row>
-       {registration && <Space direction="vertical" style={{ width: '100%', marginBottom: 12 }}>
+       {registration && canWrite && <Space direction="vertical" style={{ width: '100%', marginBottom: 12 }}>
          <Typography.Text strong>为已注册端点授权客户端证书</Typography.Text>
          <CredentialSelect label="OAuth Token 客户端证书" kinds={['CLIENT_CERTIFICATE']} value={tlsCredentialId} onChange={setTlsCredentialId} />
          <Space wrap>
@@ -167,10 +178,10 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
            })}>建立独立撤销证书绑定</Button>}
          </Space>
        </Space>}
-       <Form.Item name="tlsBindingId" label="Token TLS 绑定 ID（可选）" extra="只接受本客户端已授权、目标完全一致的证书用途绑定。"><Input /></Form.Item>
+       <Form.Item name="tlsBindingId" label="Token TLS 绑定 ID（可选）" dependencies={['certificateBoundAccessTokens']} rules={[tlsBindingRule]} extra="只接受本客户端已授权、目标完全一致的证书用途绑定。"><Input /></Form.Item>
        <Row gutter={12}>
          <Col xs={24} sm={12}><Form.Item name="certificateBoundAccessTokens" label="证书绑定 Access Token" valuePropName="checked"><Switch /></Form.Item></Col>
-         <Col xs={24} sm={12}><Form.Item name="allowPrivateNetwork" label="允许私网" valuePropName="checked"><Switch disabled={!canPrivate} /></Form.Item></Col>
+         <Col xs={24} sm={12}><Form.Item name="allowPrivateNetwork" label="允许私网" valuePropName="checked"><Switch disabled={!canPrivate || !canWrite || loading || pending || registration === undefined} /></Form.Item></Col>
          {grant === 'AUTHORIZATION_CODE' && <>
            <Col xs={24} sm={12}><Form.Item name="responseMode" label="回调方式">
              <Select options={[{ value: 'QUERY', label: 'URL 查询参数' }, { value: 'FORM_POST', label: '表单 POST' }]} />
@@ -180,12 +191,14 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
            <Col xs={24} sm={12}><Form.Item name="prompt" label="prompt（可选）"><Input /></Form.Item></Col>
          </>}
        </Row>
-       <Form.Item name="assertionKeyId" label="private_key_jwt Key ID（可选）"><Input /></Form.Item>
+       {authentication === 'PRIVATE_KEY_JWT' &&
+         <Form.Item name="assertionKeyId" label="private_key_jwt Key ID（可选）" rules={[{ max: 128 }]}><Input /></Form.Item>}
      </> }]} />
      <Button htmlType="submit" type="primary" loading={editor.pending} style={{ marginTop: 12 }}>保存 OAuth 配置</Button>
    </Form>
  </ConfigProvider>;
  const connectionPanel = <Space direction="vertical" style={{ width: '100%' }}>
+   {revocation && <Alert type="info" showIcon message={revocation} />}
    {previousAttempt && <Typography.Text type="secondary">上一版配置的授权记录 · {attemptStatuses[previousAttempt.status] ?? previousAttempt.status} · {formatDateTime(previousAttempt.endedAt)} 已失效</Typography.Text>}
    {activeAttempt?.url && <Typography.Link href={activeAttempt.url} target="_blank" rel="noopener noreferrer">打开授权页面</Typography.Link>}
    {activeAttempt && <Alert type="info" showIcon message={`当前授权：${attemptStatuses[activeAttempt.status] ?? activeAttempt.status}`}
@@ -196,12 +209,12 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
      { title: '连接', dataIndex: 'code' },
      { title: '状态', dataIndex: 'status', render: (status: CredentialConnection['status']) => <Tag color={status === 'READY' ? 'success' : 'default'}>{connectionStatuses[status]}</Tag> },
      { title: '操作', key: 'actions', render: (_, c: CredentialConnection) => <Space wrap>
-       {canAuthorize && c.status !== 'REVOKED' && <Button disabled={pending} onClick={() => void authorize(c)}>开始授权</Button>}
+       {canStart && c.status !== 'REVOKED' && <Button disabled={pending} onClick={() => void authorize(c)}>开始授权</Button>}
        {canAuthorize && c.status !== 'REVOKED' && <ActionPopconfirm title="本地立即撤销，并尝试提供方撤销？"
          onConfirm={() => action(async () => {
            const result = await revokeCredentialConnection(c, true);
            setAttempt(current => current?.connectionId === c.id ? undefined : current);
-           setError(`已本地撤销；远端状态：${result.remoteStatus}`);
+           setRevocation(`已在本地撤销连接 ${c.code}。远端状态：${result.remoteStatus}`);
          })}><Button danger disabled={pending}>撤销</Button></ActionPopconfirm>}
      </Space> }
    ]} />
@@ -215,12 +228,14 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
            setConnectionDirty(false);
            setConnectionOpen(false);
          })}>
-         <Form.Item name="code" label="连接编码" rules={[{ required: true }]}><Input /></Form.Item>
+         <Form.Item name="code" label="连接编码" rules={[{ required: true, whitespace: true, max: 128 }]}><Input /></Form.Item>
          <Row gutter={12}>
-           <Col xs={24} sm={12}><Form.Item name="scopes" label="授权 Scope（空格分隔）"><Input /></Form.Item></Col>
-           <Col xs={24} sm={12}><Form.Item name="audiences" label="授权 Audience（空格分隔）"><Input /></Form.Item></Col>
+           <Col xs={24} sm={12}><Form.Item name="scopes" label="授权 Scope（空格分隔）"
+             rules={[permittedValuesRule(registration.configuration.allowedScopes, 'Scope')]}><Input /></Form.Item></Col>
+           <Col xs={24} sm={12}><Form.Item name="audiences" label="授权 Audience（空格分隔）"
+             rules={[permittedValuesRule(registration.configuration.allowedAudiences, 'Audience')]}><Input /></Form.Item></Col>
          </Row>
-         <Form.Item name="primaryAudience" label="主要 Audience"><Input /></Form.Item>
+         <Form.Item name="primaryAudience" label="主要 Audience" dependencies={['audiences']} rules={[primaryAudienceRule]}><Input /></Form.Item>
          <Button htmlType="submit" type="primary" loading={lock.pending}>创建连接</Button>
        </Form>
      </ConfigProvider> }]} />}
@@ -235,6 +250,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
        void load();
      })}>{registration === undefined ? '重试加载配置' : '重载客户端配置'}</Button>
    </Space>
+   {!active && <Alert type="warning" showIcon message="凭据未启用，无法修改配置、创建连接或发起授权。" />}
    {error && <Alert type="error" showIcon message={error} />}
    <ConsoleTabs tabListLabel="OAuth 凭据设置" items={[{ key: 'config', label: '客户端配置', children: config },
      { key: 'connections', label: '授权连接', children: connectionPanel }]} />

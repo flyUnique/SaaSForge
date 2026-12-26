@@ -107,3 +107,100 @@ test('上一次授权窗口不能覆盖新请求，取消撤销后仍可授权�
   await expect(row).toContainText('已撤销');
   await expect(row.getByRole('button')).toHaveCount(0);
 });
+
+test('无效端点和隐藏的令牌期限不会保存，展开高级字段后可逐项更正', async ({ consolePage: page }) => {
+  const detail = await openOAuth(page);
+  const token = detail.getByLabel('Token 端点');
+  const save = detail.getByText('保存 OAuth 配置');
+  await token.fill('http://example.invalid/token');
+  await save.click();
+  await expect(detail.getByText(/请输入.*HTTPS/)).toBeVisible();
+  await expect(token).toBeFocused();
+  await token.fill('https://example.invalid/token');
+  const advanced = detail.getByText('Token、证书与回调设置');
+  await advanced.click();
+  const expiry = detail.locator('#credential-oauth-client_fixedTtlSeconds');
+  await expiry.fill('31622401');
+  await advanced.click();
+  await save.click();
+  await expect(detail.getByText(/31622400/)).toBeVisible();
+  await expect(expiry).toBeFocused();
+  await expiry.fill('3600');
+  await save.click();
+  await detail.getByRole('tab', { name: '授权连接' }).click();
+  await expect(detail.getByText('需要重新授权')).toBeVisible();
+  await detail.getByRole('tab', { name: '客户端配置' }).click();
+  await detail.getByText('重载客户端配置').click();
+  await expect(token).toHaveValue('https://example.invalid/token');
+  await expect(expiry).toHaveValue('3600');
+});
+
+test('创建授权连接时检查允许范围与主要受众，失败保留草稿，改正后才能创建', async ({ consolePage: page }) => {
+  const detail = await openOAuth(page);
+  await detail.getByRole('tab', { name: '授权连接' }).click();
+  await detail.getByText('创建授权连接').click();
+  const code = detail.getByLabel('连接编码');
+  const scopes = detail.getByLabel('授权 Scope（空格分隔）');
+  const audiences = detail.getByLabel('授权 Audience（空格分隔）');
+  const primary = detail.getByLabel('主要 Audience');
+  const create = detail.getByText('创建连接', { exact: true });
+  const row = detail.locator('tr[data-row-key]:visible').filter({ hasText: 'scope-check' });
+  await code.fill('scope-check');
+  await scopes.fill('read write');
+  await audiences.fill('demo');
+  await primary.fill('invalid');
+  await create.click();
+  await expect(scopes).toBeFocused();
+  await expect(row).toHaveCount(0);
+  await expect(code).toHaveValue('scope-check');
+  await scopes.fill('read');
+  await create.click();
+  await expect(primary).toBeFocused();
+  await primary.fill('demo');
+  await create.click();
+  await expect(row).toContainText('待授权');
+  await expect(code).toBeHidden();
+});
+
+test('停用的凭据可查看 OAuth 并撤销旧连接，不能再编辑、创建或发起授权', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/credentials');
+  const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: 'tenant-oauth2-client' });
+  await row.getByText('停用', { exact: true }).click();
+  await page.getByText('停用凭据', { exact: true }).click();
+  await expect(row).toContainText('已停用');
+  await row.getByText('演示 OAUTH2_CLIENT').click();
+  const detail = page.getByRole('dialog', { name: '演示 OAUTH2_CLIENT' });
+  await detail.getByRole('tab', { name: 'OAuth2' }).click();
+  await expect(detail.getByLabel('Client ID')).toHaveValue('demo');
+  await expect(detail.getByLabel('Client ID')).toBeDisabled();
+  await detail.getByRole('tab', { name: '授权连接' }).click();
+  await expect(detail.getByText('开始授权')).toHaveCount(0);
+  await expect(detail.getByText('创建授权连接')).toHaveCount(0);
+  await detail.getByRole('button', { name: /撤\s*销/ }).click();
+  await page
+    .locator('.ant-popover:visible')
+    .getByRole('button', { name: /确\s*定/ })
+    .click();
+  await expect(detail).toContainText('已撤销');
+  await expect(detail).toContainText('UNSUPPORTED');
+});
+
+test('撤销凭据后已授权连接只读，刷新与重新进入仍为已撤销', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/credentials');
+  const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: 'tenant-oauth2-client' });
+  await row.getByText('撤销', { exact: true }).click();
+  await page.getByText('撤销凭据', { exact: true }).click();
+  await expect(row).toContainText('已撤销');
+  for (let visit = 0; visit < 2; visit++) {
+    await row.getByText('演示 OAUTH2_CLIENT').click();
+    const detail = page.getByRole('dialog', { name: '演示 OAUTH2_CLIENT' });
+    await detail.getByRole('tab', { name: 'OAuth2' }).click();
+    await detail.getByRole('tab', { name: '授权连接' }).click();
+    const linked = detail.locator('tr[data-row-key]:visible').filter({ hasText: 'demo-authorization' });
+    await expect(linked).toContainText('已撤销');
+    await detail.getByText('刷新 OAuth 状态').click();
+    await expect(linked.getByRole('button')).toHaveCount(0);
+    await detail.getByRole('button', { name: '关闭' }).last().click();
+    await expect(detail).toBeHidden();
+  }
+});

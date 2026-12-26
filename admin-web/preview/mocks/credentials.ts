@@ -149,7 +149,10 @@ export function createCredentialsDemo(enqueue: Enqueue) {
         createdAt: now,
         updatedAt: now
       };
-      if (scope === 'tenant') signing.replace(item.id, material);
+      if (scope === 'tenant') {
+        signing.replace(item.id, material);
+        oauth.replace(item.id, material);
+      }
       entries.unshift(item);
       track(item, 'CREATE');
       return item;
@@ -172,13 +175,17 @@ export function createCredentialsDemo(enqueue: Enqueue) {
     if (method === 'PUT' && !action) item.name = String(body.name);
     else if (method === 'POST' && action === 'versions') {
       const material = body.material as CredentialPayload['material'];
-      if (scope === 'tenant') signing.replace(item.id, material);
+      if (scope === 'tenant') {
+        signing.replace(item.id, material);
+        oauth.replace(item.id, material);
+      }
       item.currentVersion = String(Number(item.currentVersion) + 1);
       item.expiresAt = (body.expiresAt as string) ?? ('expiresAt' in material ? material.expiresAt : undefined);
     } else if (method === 'POST' && ['activate', 'disable', 'revoke'].includes(action)) {
       item.status = action === 'activate' ? 'ACTIVE' : action === 'disable' ? 'DISABLED' : 'REVOKED';
     } else return;
     Object.assign(item, { versionNo, updatedAt: now });
+    if (scope === 'tenant' && action) oauth.credentialChanged(item, action === 'versions');
     track(item, action === 'versions' ? 'ROTATE' : (action?.toUpperCase() ?? 'RENAME'), previousVersion);
     return item;
   }

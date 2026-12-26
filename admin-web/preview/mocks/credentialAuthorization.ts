@@ -1,6 +1,7 @@
 import type {
   Credential,
   CredentialConnection,
+  CredentialMaterial,
   OAuthRegistration
 } from '../../../packages/platform-console/src/entities/credential/types';
 import { advance, MockFailure, record, type DemoRequest } from './runtime';
@@ -23,6 +24,10 @@ export function createAuthorization(
   credentials: Credential[],
   onPolicyChanged: (credential: Credential) => void
 ) {
+  // Only keep the authentication method. Never retain client secrets or key material.
+  const methods = new Map<string, OAuthRegistration['configuration']['clientAuthentication']>([
+    ['504', 'CLIENT_SECRET_BASIC']
+  ]);
   const registrations = new Map<string, OAuthRegistration>();
   registrations.set('504', {
     id: '40',
@@ -78,6 +83,41 @@ export function createAuthorization(
     }
   }
 
+  function changeStatus(connection: CredentialConnection, status: CredentialConnection['status']) {
+    endAttempts(connection.id);
+    connection.status = status;
+    connection.generation = String(Number(connection.generation) + 1);
+    connection.versionNo = String(Number(connection.versionNo) + 1);
+  }
+
+  function replace(id: string, material: CredentialMaterial) {
+    if (material.kind !== 'OAUTH2_CLIENT') return;
+    const registration = registrations.get(id);
+    if (registration && registration.configuration.clientAuthentication !== material.authentication)
+      throw new MockFailure('客户端认证方式与已注册的配置不一致');
+    methods.set(id, material.authentication);
+  }
+
+  function credentialChanged(credential: Credential, rotated: boolean) {
+    if (credential.kind === 'OAUTH2_CLIENT') {
+      for (const connection of connections) {
+        if (connection.credentialId !== credential.id || connection.status === 'REVOKED') continue;
+        if (credential.status === 'REVOKED') changeStatus(connection, 'REVOKED');
+        else endAttempts(connection.id);
+      }
+    }
+    if (credential.kind === 'CLIENT_CERTIFICATE' && (rotated || credential.status === 'REVOKED')) {
+      for (const [id, registration] of registrations) {
+        const tls = bindings.find(registration.configuration.tokenPolicy.tlsBindingId);
+        if (tls?.credentialId !== credential.id || tls.status !== 'ACTIVE') continue;
+        for (const connection of connections) {
+          if (connection.credentialId === id && connection.status !== 'REVOKED')
+            changeStatus(connection, 'REAUTH_REQUIRED');
+        }
+      }
+    }
+  }
+
   function requireConnection(credentialId: string, connectionId: unknown) {
     const registration = registrations.get(credentialId);
     if (!registration) throw new MockFailure('请先保存 OAuth 配置');
@@ -102,6 +142,8 @@ export function createAuthorization(
       const versionNo = advance(credential.versionNo, body.versionNo);
       const registrationVersion = advance(registration?.versionNo ?? '0', body.registrationVersionNo);
       const configuration = body.configuration as OAuthRegistration['configuration'];
+      if (configuration.clientAuthentication !== methods.get(id))
+        throw new MockFailure('客户端认证方式与凭据材料不一致');
       const bindingId = configuration.tokenPolicy.tlsBindingId;
       if (bindingId) {
         const binding = bindings.find(bindingId);
@@ -132,17 +174,22 @@ export function createAuthorization(
       onPolicyChanged(credential);
       connections
         .filter((row) => row.credentialId === id && row.status !== 'REVOKED')
-        .forEach((row) => {
-          endAttempts(row.id);
-          row.status = 'REAUTH_REQUIRED';
-          row.generation = String(Number(row.generation) + 1);
-          row.versionNo = String(Number(row.versionNo) + 1);
-        });
+        .forEach((row) => changeStatus(row, 'REAUTH_REQUIRED'));
       return updated;
     }
     if (path.endsWith('/oauth-connections')) {
       if (method === 'GET') return connections.filter((row) => row.credentialId === id);
       if (method !== 'POST') return;
+      if (credential.status !== 'ACTIVE' || registration?.configuration.grantType !== 'AUTHORIZATION_CODE')
+        throw new MockFailure('当前凭据不能创建授权连接');
+      const scopes = body.scopes as string[];
+      const audiences = body.audiences as string[];
+      if (
+        scopes.some((value) => !registration.configuration.allowedScopes.includes(value)) ||
+        audiences.some((value) => !registration.configuration.allowedAudiences.includes(value)) ||
+        (body.primaryAudience && !audiences.includes(String(body.primaryAudience)))
+      )
+        throw new MockFailure('请检查授权范围与主要受众');
       if (connections.some((row) => row.credentialId === id && row.code === body.code))
         throw new MockFailure('连接编码重复');
       const created: CredentialConnection = {
@@ -151,9 +198,9 @@ export function createAuthorization(
         code: String(body.code),
         status: 'PENDING_AUTHORIZATION',
         generation: '1',
-        versionNo: '1',
-        consentScopes: body.scopes as string[],
-        consentAudiences: body.audiences as string[],
+        versionNo: '0',
+        consentScopes: scopes,
+        consentAudiences: audiences,
         primaryAudience: body.primaryAudience as string | undefined
       };
       connections.unshift(created);
@@ -206,20 +253,22 @@ export function createAuthorization(
           : connection.status !== 'READY'
             ? 'NO_REFRESH_TOKEN'
             : 'PREPARED';
-      endAttempts(connection.id);
-      connection.versionNo = versionNo;
-      connection.generation = String(Number(connection.generation) + 1);
-      connection.status = 'REVOKED';
+      changeStatus(connection, 'REVOKED');
       return { remoteStatus };
     }
     if (action === 'authorizations') {
       const credential = requireActiveCredential(credentials, connection.credentialId, 'OAUTH2_CLIENT');
       if (connection.status === 'REVOKED' || registration.configuration.grantType !== 'AUTHORIZATION_CODE')
         throw new MockFailure('当前连接不可授权');
-      endAttempts(connection.id);
-      connection.versionNo = versionNo;
-      connection.generation = String(Number(connection.generation) + 1);
-      connection.status = 'PENDING_AUTHORIZATION';
+      const config = registration.configuration;
+      if (
+        connection.consentScopes.some((value) => !config.allowedScopes.includes(value)) ||
+        connection.consentAudiences.some((value) => !config.allowedAudiences.includes(value)) ||
+        (connection.consentAudiences.length && !connection.primaryAudience) ||
+        (config.authorizationPolicy.audienceParameter !== 'RESOURCE' && connection.consentAudiences.length > 1)
+      )
+        throw new MockFailure('当前连接超出客户端的授权范围');
+      changeStatus(connection, 'PENDING_AUTHORIZATION');
       const materialVersion = credential.currentVersion;
       const attemptId = String(++sequence);
       const key = crypto.randomUUID();
@@ -249,6 +298,8 @@ export function createAuthorization(
   }
   return {
     configure,
+    replace,
+    credentialChanged,
     handle,
     requireConnection,
     close: () => attempts.forEach(({ channel }) => channel.close())
