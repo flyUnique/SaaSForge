@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { openMenu, platform, test } from './console';
+import { mockClipboard, openMenu, platform, test } from './console';
 import { changeDatasetStatus } from './datasets';
 
 async function share(page: Page) {
@@ -104,24 +104,8 @@ test('停用趋势图的数据集后首页仅对应组件失败，不能创建�
 });
 
 test('复制被拒绝可手动选取链接，再复制成功清除警告，打印完成恢复原页面', async ({ homePage: page }) => {
-  // Keep the link in this isolated test. Never put preview addresses on the system clipboard.
+  await mockClipboard(page, true);
   await page.evaluate(() => {
-    let blocked = true;
-    let copied = '';
-    Object.defineProperty(navigator, 'clipboard', {
-      value: {
-        async writeText(text: string) {
-          if (blocked) {
-            blocked = false;
-            throw new DOMException('Blocked', 'NotAllowedError');
-          }
-          copied = text;
-        },
-        async readText() {
-          return copied;
-        }
-      }
-    });
     window.print = () => {
       if (document.body.classList.contains('bi-dashboard-printing')) document.body.dataset.printed = 'true';
       window.dispatchEvent(new Event('afterprint'));

@@ -24,6 +24,9 @@ test('新建会话取消、选择原生渠道、公开输入、私密回答与�
   await expect(drawer).toBeHidden();
   await btn('新建会话').click();
   await expect(drawer.getByRole('button', { name: '创建会话' })).toBeDisabled();
+  await drawer.getByText('刷新渠道选项').click();
+  await drawer.getByText('加载更多渠道').click();
+  await expect(drawer.getByText('加载更多渠道')).toBeHidden();
   await choose(page, drawer.getByRole('combobox', { name: '渠道' }), '资料核对助手 · main');
   await drawer.getByText('创建会话').click();
   await expect(drawer).toBeHidden();
@@ -66,6 +69,9 @@ test('历史翻页、引用抽屉、两次评价与消息诊断', async ({ conso
   await choose(page, drawer.getByRole('combobox', { name: '评价原因' }), '不准确');
   await drawer.getByText('提交评价').click();
   await expect(drawer).toContainText('不满意 · 不准确 · 修订 2');
+  await drawer.getByText('加载更多评价').click();
+  await expect(drawer.getByText('加载更多评价')).toBeHidden();
+  await expect(drawer.getByText(/不满意 · 不准确 · 修订 2/)).toHaveCount(1);
   await drawer.getByText('关闭消息详情').click();
   await expect(drawer).toBeHidden();
   await btn('消息诊断').last().click();
@@ -208,3 +214,102 @@ for (const decision of ['批准', '拒绝']) {
     await expect(preview).toHaveCount(0);
   });
 }
+
+test('快捷键帮助、会话上下切换与首尾选择，聚焦输入、换行、快捷发送只影响当前会话', async ({ consolePage: page }) => {
+  const { btn, entries, input } = await room(page);
+  const help = btn('快捷键说明');
+  await help.click();
+  await expect(help).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText('会话快捷键', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(help).toHaveAttribute('aria-expanded', 'false');
+  await expect(help).toBeFocused();
+  await input.fill('只在第一条会话');
+  const first = btn('打开会话 · 61');
+  const last = btn('打开会话 · 62');
+  await first.press('ArrowDown');
+  await expect(last).toBeFocused();
+  await expect(input).toHaveValue('');
+  await last.press('ArrowUp');
+  await expect(first).toBeFocused();
+  await expect(input).toHaveValue('只在第一条会话');
+  await first.press('End');
+  await expect(last).toBeFocused();
+  await last.press('Home');
+  await expect(first).toBeFocused();
+  await first.press('Alt+m');
+  await expect(input).toBeFocused();
+  await input.press('End');
+  await input.press('Enter');
+  await expect(input).toHaveValue('只在第一条会话\n');
+  await input.pressSequentially('review');
+  await input.press('Control+Enter');
+  await expect(input).toHaveValue('');
+  await expect(entries.filter({ hasText: '只在第一条会话' })).toHaveCount(1);
+  await last.click();
+  await expect(input).toHaveValue('');
+  await expect(entries.filter({ hasText: '只在第一条会话' })).toHaveCount(0);
+});
+
+test('等待审批可直达处理状态，展开成员和处理历史，读完审批末页关闭详情', async ({ consolePage: page }) => {
+  const { main, btn } = await room(page, '62');
+  await btn('查看处理状态').click();
+  const members = main.getByRole('button', { name: /当前成员/ });
+  await expect(members).toHaveAttribute('aria-expanded', 'true');
+  await members.click();
+  await expect(members).toHaveAttribute('aria-expanded', 'false');
+  await members.click();
+  await expect(members).toHaveAttribute('aria-expanded', 'true');
+  await btn('处理人历史').click();
+  await expect(btn('关闭处理历史')).toBeVisible();
+  await btn('关闭处理历史').click();
+  await expect(btn('处理人历史')).toBeVisible();
+  await btn('审批事项').click();
+  const preview = main.getByRole('button', { name: /查看审批 ·/ });
+  await expect(preview).toHaveCount(1);
+  await btn('加载更多审批').click();
+  await expect(btn('加载更多审批')).toBeHidden();
+  await expect(preview).toHaveCount(1);
+  await btn('关闭审批列表').click();
+  await btn('收起会话详情').click();
+  await expect(members).toBeHidden();
+  await expect(btn('查看处理状态')).toBeFocused();
+});
+
+test('人工回复附件可以放弃再上传，发送后可预览，重新进入仍保留附件和正文', async ({ consolePage: page }) => {
+  const { main, btn, pick, entries } = await room(page, '62');
+  await btn('会话详情').click();
+  await pick('回复输入', '周宁 · 输入 667 · 处理完成');
+  const submit = btn('发送人工回复');
+  const upload = async () => {
+    const selecting = page.waitForEvent('filechooser');
+    await btn('添加回复附件').click();
+    await (
+      await selecting
+    ).setFiles({ name: '回复说明.txt', mimeType: 'text/plain', buffer: Buffer.from('核对结果已补齐') });
+    await expect(btn('放弃附件')).toBeEnabled();
+  };
+  await upload();
+  await expect(submit).toBeEnabled();
+  await btn('放弃附件').click();
+  await expect(submit).toBeDisabled();
+  await expect(main).not.toContainText('回复说明.txt');
+  await upload();
+  const text = main.getByLabel('人工回复正文');
+  await text.fill('详情参见说明');
+  await submit.click();
+  await expect(entries.last()).toContainText('详情参见说明');
+  await expect(text).toHaveValue('');
+  await expect(btn('放弃附件')).toBeHidden();
+  await btn('收起会话详情').click();
+  await btn('打开会话 · 61').click();
+  await expect(entries.filter({ hasText: '详情参见说明' })).toHaveCount(0);
+  await btn('打开会话 · 62').click();
+  await expect(entries.last()).toContainText('详情参见说明');
+  await btn('预览附件 回复说明.txt').click();
+  const popup = page.context().waitForEvent('page');
+  await main.getByRole('link', { name: '打开授权附件 回复说明.txt' }).click();
+  const file = await popup;
+  await expect(file.locator('pre')).toHaveText('核对结果已补齐');
+  await file.close();
+});

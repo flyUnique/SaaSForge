@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, login, platform, test, openMenu } from './console';
+import { choose, login, mockClipboard, platform, test, openMenu } from './console';
 
 async function channels(page: Page) {
   await openMenu(page, '/platform/im/channels');
@@ -47,7 +47,22 @@ test('平台接入、更换一个凭据、保存群组、停用并恢复', async
   await pick('Webhook 校验令牌', '消息回调 · API_KEY');
   await expect(account).toHaveValue('67211');
   await button('接入渠道').click();
-  await expect(main.getByLabel('回调地址')).toHaveValue(/im\/provider-callbacks\//);
+  const address = main.getByLabel('回调地址', { exact: true });
+  await expect(address).toHaveValue(/im\/provider-callbacks\//);
+  await expect(address).not.toBeEditable();
+  await mockClipboard(page, true);
+  await button('复制回调地址').click();
+  await expect(main).toContainText('无法自动复制，请选择内容后手动复制');
+  await address.focus();
+  const value = await address.inputValue();
+  expect(
+    await address.evaluate((input: HTMLInputElement) =>
+      input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0)
+    )
+  ).toBe(value);
+  await button('复制回调地址').click();
+  await expect(main).toContainText('回调地址已复制');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(value);
   await button('编辑平台配置').click();
   await pick('机器人令牌', '备用连接 · API_KEY');
   await main.getByLabel('允许的群组 ID').fill('review-team');
@@ -254,6 +269,9 @@ test('新增渠道后继续加载和刷新只显示一份，刷新路由和关�
   await button('关闭凭据更换').click();
   await expect(button('保存签名凭据')).toBeHidden();
   await expect(ingress).toHaveText(previous);
+  await main.getByRole('link', { name: '前往 IM 会话', exact: true }).first().click();
+  await expect(page).toHaveURL(/#\/platform\/im$/);
+  await expect(button('新建会话')).toBeVisible();
 });
 
 test('自助绑定关闭清空证明，新增后加载下一页无重复，管理员撤销后本人可回查', async ({ consolePage: page }) => {

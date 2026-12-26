@@ -16,6 +16,28 @@ export const { areas } = JSON.parse(readFileSync('preview/prototype-menu-manifes
   }>;
 };
 
+export async function mockClipboard(page: Page, rejectFirst = false) {
+  // Confine test writes to the current page, including denied-permission paths.
+  await page.evaluate((rejectFirst) => {
+    let blocked = rejectFirst;
+    let copied = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        async writeText(text: string) {
+          if (blocked) {
+            blocked = false;
+            throw new DOMException('Blocked', 'NotAllowedError');
+          }
+          copied = text;
+        },
+        async readText() {
+          return copied;
+        }
+      }
+    });
+  }, rejectFirst);
+}
+
 export async function selectMenu(page: Page, field: Locator) {
   const menu = await field.getAttribute('aria-controls');
   const dropdown = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
