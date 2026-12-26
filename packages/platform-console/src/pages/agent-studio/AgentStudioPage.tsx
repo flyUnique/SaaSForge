@@ -24,6 +24,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { AgentSkillsPanel, AgentToolsPanel, loadStudioResources } from '../../features/agent-studio/AgentResourcePanels';
+import { agentAliasError } from '../../entities/agent/alias';
 import type { AgentDefinitionDetail, AgentModelProfile } from '../../entities/agent/types';
 import type { AgentStudioDraftContent, AgentStudioResourceCatalog, AgentStudioSchedule, AgentStudioValidationIssue, AgentStudioVersionHistory } from '../../entities/agent-studio/types';
 import { draftTextErrors, validateAgentStudioDraft } from '../../entities/agent-studio/validation';
@@ -131,7 +132,10 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   const runDrawer = useAgentRunDrawer();
   const [conversation, setConversation] = useState<{ threadId: string; runId?: string }>();
   const [publishing, setPublishing] = useState(false);
-  const [aliasCode, setAliasCode] = useState('prod');
+  const [aliasInput, setAliasCode] = useState('prod');
+  const aliasCode = aliasInput.trim();
+  const aliasError = agentAliasError(aliasCode);
+  const aliasErrorId = useId();
   const aliasInitialized = useRef(false);
   const [versions, setVersions] = useState<AgentStudioVersionHistory>();
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -399,6 +403,9 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
     ? versions?.releases.find(item => item.releaseId === alias.releaseId) ?? definition?.releases?.find(item => item.releaseId === alias.releaseId)
     : undefined;
   const activeVersion = activeRelease ? '版本 ' + activeRelease.releaseNo : alias ? '版本 ID ' + alias.releaseId : '尚未绑定';
+  const pausedNotice = alias?.status === 'DISABLED'
+    ? '该别名已停用，改绑后仍保持停用。如需恢复使用，请在“资源与版本”中单独启用。'
+    : '';
   const confirmOptions = {
     danger: true,
     cancelText: '取消操作',
@@ -407,6 +414,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   };
 
   async function publish() {
+    if (aliasError) return;
     const revision = draftRevision.current;
     return draftSubmission.run(() => publishLock.run(async () => {
       const isCurrent = requests.begin('publish');
@@ -421,7 +429,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
           ...confirmOptions,
           title: '确认发布 Agent？',
           content: agentName + ' 的草稿 v' + expectedDraftVersionNo + ' 将发布为新版本。运行别名 ' + aliasCode
-            + '（当前' + activeVersion + '）将指向新版本。',
+            + '（当前' + activeVersion + '）将指向新版本。' + pausedNotice,
           okText: '确认发布',
           onConfirm: async () => {
             if (!snapshotIsCurrent(revision, isCurrent)) return;
@@ -429,7 +437,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
               expectedDraftVersionNo, aliasCode, expectedAliasVersionNo: alias?.versionNo ?? '0',
               operationKey: createIdempotencyKey('agent-studio-publish')
             });
-            if (isCurrent()) void message.success(`版本 ${result.releaseNo} 已发布到 ${result.aliasCode}`);
+            if (isCurrent()) void message.success(`版本 ${result.releaseNo} 已发布到 ${result.aliasCode}` + (pausedNotice ? '，别名仍停用' : ''));
           }
         });
         if (published && isCurrent()) await refreshPublishedRelease();
@@ -492,13 +500,14 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   }
 
   async function rollbackRelease(releaseId: string, releaseNo: number) {
+    if (aliasError) return;
     return rollbackReleaseLock.run(async () => {
       const isCurrent = requests.begin('rollbackRelease');
       const rolledBack = await confirmVersion({
         ...confirmOptions,
         title: '确认回滚运行别名？',
         content: agentName + ' 的运行别名 ' + aliasCode + '（当前' + activeVersion
-          + '）将指向版本 ' + releaseNo + '，之后使用此别名的运行将受影响。',
+          + '）将指向版本 ' + releaseNo + '。' + (pausedNotice || '之后使用此别名的运行将受影响。'),
         okText: '确认回滚',
         onConfirm: async () => {
           if (!isCurrent()) return;
@@ -506,7 +515,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
             releaseId, aliasCode, expectedAliasVersionNo: alias?.versionNo ?? '0',
             operationKey: createIdempotencyKey('agent-studio-rollback')
           });
-          if (isCurrent()) void message.success(`已将 ${aliasCode} 回滚到版本 ${releaseNo}`);
+          if (isCurrent()) void message.success(`已将 ${aliasCode} 回滚到版本 ${releaseNo}` + (pausedNotice ? '，别名仍停用' : ''));
         }
       });
       if (rolledBack && isCurrent()) await refreshPublishedRelease();
@@ -669,9 +678,12 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
           <Button size="small" icon={<ExperimentOutlined />} onClick={optimization.show}>优化指令</Button>
           <Button size="small" icon={<CalendarOutlined />} onClick={() => void openTools()}>运行计划</Button>
           <Button size="small" disabled={draftPending} onClick={() => void validate()}>校验</Button>
-          <Input size="small" aria-label="发布别名" disabled={draftPending} value={aliasCode}
+          <Input size="small" aria-label="发布别名" disabled={draftPending} value={aliasInput}
+            aria-invalid={Boolean(aliasError)} aria-describedby={aliasError ? aliasErrorId : undefined}
+            status={aliasError ? 'error' : undefined} onBlur={() => setAliasCode(aliasCode)}
             onChange={(event) => changeDraftInput(() => { aliasInitialized.current = true; setAliasCode(event.target.value); })} className="agent-studio-alias" />
-          <Button type="primary" size="small" loading={publishing} disabled={draftPending || !studio.shell?.permissions.canPublish || Boolean(inputError)}
+          {aliasError && <Typography.Text role="alert" type="danger" id={aliasErrorId}>{aliasError}</Typography.Text>}
+          <Button type="primary" size="small" loading={publishing} disabled={draftPending || !studio.shell?.permissions.canPublish || Boolean(inputError || aliasError)}
             onClick={() => void publish()}>发布</Button>
         </Space>
       </header>
@@ -830,7 +842,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
         onClose={() => { if (restoreDraftLock.isLocked() || rollbackReleaseLock.isLocked()) return; requests.invalidate('versions'); setVersionsOpen(false); }}>
         <AgentStudioVersions releases={versions?.releases ?? []} loading={versionsLoading} error={versionsError} onRetry={() => void openVersions()} actions={release => <>
           <Button size="small" disabled={draftPending || Boolean(inputError) || rollbackReleaseLock.pending} loading={restoreDraftLock.pending} onClick={() => void restoreDraft(release.releaseId, release.releaseNo)}>恢复为草稿</Button>
-          <Button size="small" disabled={draftPending || restoreDraftLock.pending || release.status !== 'ACTIVE' || alias?.releaseId === release.releaseId} loading={rollbackReleaseLock.pending} onClick={() => void rollbackRelease(release.releaseId, release.releaseNo)}>回滚 {aliasCode}</Button>
+          <Button size="small" disabled={draftPending || restoreDraftLock.pending || Boolean(aliasError) || release.status !== 'ACTIVE' || alias?.releaseId === release.releaseId} loading={rollbackReleaseLock.pending} onClick={() => void rollbackRelease(release.releaseId, release.releaseNo)}>{aliasError ? '回滚' : '回滚 ' + aliasCode}</Button>
           <Button size="small" disabled={draftPending} onClick={() => openCopy(release.releaseId)}>复制此版本</Button>
         </>} />
       </Drawer>

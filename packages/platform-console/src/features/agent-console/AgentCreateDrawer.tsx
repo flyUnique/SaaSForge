@@ -1,3 +1,4 @@
+import { agentAliasError } from '../../entities/agent/alias';
 import { validateForm } from '../../shared/utils/formValidation';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
@@ -550,7 +551,12 @@ export function AgentCreateDrawer({
           {selectedAlias?.status === 'DISABLED' && <Alert type="warning" showIcon
             message="该别名已停用，改绑后仍会保持停用。"
             description="如需恢复访问，请在「资源与版本」中检查新目标并单独启用该别名。" />}
-          <Form.Item label="Alias Code" name="aliasCode" rules={[{ required: true, whitespace: true }]}>
+          <Form.Item label="Alias Code" name="aliasCode" required rules={[{
+            validator: async (_, value: string | undefined) => {
+              const error = agentAliasError(value);
+              if (error) throw new Error(error);
+            }
+          }]}>
             <Input />
           </Form.Item>
           <Form.Item label="Release" name="releaseId" rules={[{ required: true }]}>

@@ -928,6 +928,41 @@ describe('AgentStudioPage', () => {
     expect(studioState.saveNow).not.toHaveBeenCalled();
   });
 
+  it('explains that changing a disabled alias does not enable it', async () => {
+    agentApiMock.getAgentDefinition.mockResolvedValueOnce({
+      definition: { definitionId: '10', code: 'support', name: 'Support Agent' },
+      aliases: [{ aliasCode: 'paused', status: 'DISABLED', releaseId: '11', versionNo: '9' }]
+    });
+    renderStudio();
+    await screen.findByDisplayValue('paused');
+    fireEvent.click(screen.getByRole('button', { name: /^发\s*布$/ }));
+    expect(await screen.findByText(/改绑后仍保持停用/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '取消操作' }));
+    expect(agentApiMock.publishAgentStudioDraft).not.toHaveBeenCalled();
+  });
+
+  it('checks the trimmed alias separately from draft validation before publishing', async () => {
+    renderStudio();
+    const alias = await screen.findByRole('textbox', { name: '发布别名' });
+    const publish = screen.getByRole('button', { name: /^发\s*布$/ });
+    fireEvent.change(alias, { target: { value: '   ' } });
+    expect(alias).toHaveAccessibleDescription('请输入发布别名');
+    expect(publish).toBeDisabled();
+    fireEvent.change(alias, { target: { value: 'a'.repeat(81) } });
+    expect(alias).toHaveAccessibleDescription('发布别名最多 80 个字符');
+    expect(publish).toBeDisabled();
+    fireEvent.change(alias, { target: { value: '  ' + '测'.repeat(80) + ' ' } });
+    expect(publish).toBeEnabled();
+    fireEvent.change(alias, { target: { value: ' review ' } });
+    fireEvent.blur(alias);
+    expect(alias).toHaveValue('review');
+    fireEvent.click(publish);
+    fireEvent.click(await screen.findByRole('button', { name: '确认发布' }));
+    await waitFor(() => expect(agentApiMock.publishAgentStudioDraft).toHaveBeenCalledWith(
+      expect.any(String), expect.objectContaining({ aliasCode: 'review', expectedAliasVersionNo: '0' })
+    ));
+  });
+
   it('locks draft and action inputs throughout pending server validation', async () => {
     const pending = deferred<{ valid: boolean; issues: unknown[] }>();
     agentApiMock.validateAgentStudioDraftOnServer.mockReturnValueOnce(pending.promise);

@@ -5,6 +5,7 @@ import {
   agentOperationKey,
   draftDefaults,
   now,
+  readAliasCode,
   requireAgentReceipt,
   type AgentCatalog,
   type AgentItem
@@ -127,7 +128,12 @@ export function createAgentStudio(
     };
     return agent.draft;
   }
-  async function materialize(agent: AgentItem, expected: unknown) {
+  function activeBinding(agent: AgentItem, code: string, releaseId: unknown) {
+    return agent.aliases.find(
+      (alias) => alias.aliasCode === code && alias.status === 'ACTIVE' && alias.releaseId === releaseId
+    );
+  }
+  async function materialize(agent: AgentItem, expected: unknown, binding?: { code: string; expected: unknown }) {
     const { draft } = agent;
     advance(String(draft.versionNo), expected);
     const { issues } = validation(agent, draft.content);
@@ -137,6 +143,12 @@ export function createAgentStudio(
     const cached = agent.releases.find(
       (r) => r.contentHash === hash && ['ACTIVE', 'STAGED'].includes(String(r.status))
     );
+    // Check the alias before staging anything. Publishing the same active
+    // target again is a replay, even if the first response was lost.
+    if (binding && !activeBinding(agent, binding.code, cached?.releaseId)) {
+      const current = agent.aliases.find((alias) => alias.aliasCode === binding.code);
+      advance(String(current?.versionNo ?? '0'), binding.expected);
+    }
     const release = cached ?? catalog.stage(agent, draft.content as Fields, hash);
     Object.assign(draft, {
       materializedReleaseId: release.releaseId,
@@ -152,13 +164,17 @@ export function createAgentStudio(
     };
   }
   async function publish(agent: AgentItem, body: Fields) {
-    const { aliasCode, expectedAliasVersionNo } = body;
-    const current = agent.aliases.find((a) => a.aliasCode === aliasCode);
-    advance(String(current?.versionNo ?? '0'), expectedAliasVersionNo);
-    const result = await materialize(agent, body.expectedDraftVersionNo);
+    const aliasCode = readAliasCode(body.aliasCode);
+    const { expectedAliasVersionNo } = body;
+    const result = await materialize(agent, body.expectedDraftVersionNo, {
+      code: aliasCode,
+      expected: expectedAliasVersionNo
+    });
     const release = catalog.fixed(agent, result.releaseId);
     if (release.status === 'STAGED') catalog.publish(release);
-    const alias = catalog.bind(agent, String(aliasCode), result.releaseId, expectedAliasVersionNo);
+    const alias =
+      activeBinding(agent, aliasCode, result.releaseId) ??
+      catalog.bind(agent, aliasCode, result.releaseId, expectedAliasVersionNo);
     return { ...result, aliasId: alias.aliasId, aliasCode, aliasVersionNo: alias.versionNo };
   }
   function schedule(agent: AgentItem, { method, body }: DemoRequest, bindingId: string, action: string) {
@@ -237,8 +253,13 @@ export function createAgentStudio(
     if (!part) return shell(agent);
     if (part === 'resources') return resources(agent, params);
     if (part === 'versions') {
-      if (action === 'rollback')
-        return catalog.bind(agent, String(body.aliasCode), body.releaseId, body.expectedAliasVersionNo);
+      if (action === 'rollback') {
+        const aliasCode = readAliasCode(body.aliasCode);
+        return (
+          activeBinding(agent, aliasCode, body.releaseId) ??
+          catalog.bind(agent, aliasCode, body.releaseId, body.expectedAliasVersionNo)
+        );
+      }
       return { definitionId: id, releases, aliases };
     }
     if (part === 'schedules') return schedule(agent, request, action, detail);

@@ -1,3 +1,4 @@
+import { agentAliasError } from '../../../packages/platform-console/src/entities/agent/alias';
 import { historyResult, publicationActions } from './history';
 import {
   advance,
@@ -19,6 +20,13 @@ export function agentOperationKey(scope: unknown, idempotencyKey: unknown, ...ta
 export function requireAgentReceipt(receipt: Fields | undefined, code: string) {
   if (!receipt) throw new MockFailure('暂未查到操作回执', 404, code);
   return receipt;
+}
+
+export function readAliasCode(input: unknown) {
+  const code = typeof input === 'string' ? input.trim() : '';
+  const error = agentAliasError(code);
+  if (error) throw new MockFailure(error);
+  return code;
 }
 
 export function cursorPage(items: Fields[], params: URLSearchParams, field: string) {
@@ -360,7 +368,8 @@ export function createAgentCatalog(tenantId: string) {
     if (body.metadataScope !== definition.metadataScope) throw new MockFailure('范围与 Agent 不一致', 409);
     if (op === 'releases' && !key) return manualRelease(agent, body);
     if (op === 'releases' && action === 'publish') return publish(fixed(agent, key), body.expectedVersionNo);
-    if (op === 'aliases') return bind(agent, decodeURIComponent(key), body.releaseId, body.expectedVersionNo);
+    if (op === 'aliases')
+      return bind(agent, readAliasCode(decodeURIComponent(key)), body.releaseId, body.expectedVersionNo);
   }
   const routes = () =>
     definitions.flatMap(({ definition, releases, aliases }) =>

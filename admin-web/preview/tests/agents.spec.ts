@@ -90,7 +90,17 @@ test('创建向导校验必填项，发布后只绑定新版本，查看详情�
   await action('删除输出 Schema 2').click();
   await expect(drawer.getByLabel('输出 Schema键 2')).toHaveCount(0);
   await next.click();
-  await expect(drawer.getByLabel('Alias Code')).toHaveValue('prod');
+  const alias = drawer.getByLabel('Alias Code');
+  await expect(alias).toHaveValue('prod');
+  await alias.fill('  ');
+  await drawer.getByText('完成', { exact: true }).click();
+  await expect(drawer).toContainText('请输入发布别名');
+  await expect(alias).toBeFocused();
+  await alias.fill('x'.repeat(81));
+  await drawer.getByText('完成', { exact: true }).click();
+  await expect(drawer).toContainText('发布别名最多 80 个字符');
+  await expect(alias).toBeFocused();
+  await alias.fill(' prod ');
   await drawer.getByText('完成', { exact: true }).click();
   await expect(drawer).toBeHidden();
   const row = main.locator('tr[data-row-key]').filter({ hasText: 'demo-writer' });
