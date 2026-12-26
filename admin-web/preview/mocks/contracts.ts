@@ -168,8 +168,9 @@ export function createContracts(
     if (!versionId && method === 'GET') return pageOf(list, params);
     if (!versionId && method === 'POST') {
       const versionNo = String(Math.max(0, ...list.map((item) => Number(item.versionNo))) + 1);
-      const base = list[0]
-        ? structuredClone(list[0])
+      const source = list.find((item) => item.id === template.currentPublishedVersionId) ?? list[0];
+      const base = source
+        ? structuredClone(source)
         : {
             variableSchema: {},
             sampleData: {},
@@ -208,6 +209,7 @@ export function createContracts(
     if (version.status === 'PUBLISHED' || version.status === 'RETIRED')
       throw new MockFailure('已发布的合同版本不可编辑');
     if (method === 'DELETE') {
+      if (version.status !== 'DRAFT') throw new MockFailure('仅可删除草稿版本');
       versions.splice(versions.indexOf(version), 1);
       return null;
     }
@@ -277,9 +279,31 @@ export function createContracts(
     if ((resource === 'instances' && area === 'contracts') || path === '/esign/flows/latest') return instances(request);
     if (area !== 'contracts' || resource !== 'templates') return signing.handle(request);
     if (!id && method === 'GET') return pageOf(templates, params);
-    if (!id && method === 'POST') {
-      if (templates.some((row) => row.templateCode === body.templateCode)) throw new MockFailure('合同模板编码已存在');
-      const item = { ...body, id: next(), status: 'DRAFT', createdAt: now(), updatedAt: now(), versionNo: '1' };
+    if ((!id && method === 'POST') || (method === 'PUT' && !op)) {
+      const templateName = String(body.templateName ?? '').trim();
+      const bizScene = String(body.bizScene ?? '').trim();
+      if (!templateName || !bizScene) throw new MockFailure('请填写模板名称和业务场景');
+      const fields = { templateName, bizScene, description: String(body.description ?? '').trim() || undefined };
+      if (id) {
+        const template = record(templates, (item) => item.id === id);
+        const versionNo = advance(String(template.versionNo), body.versionNo);
+        return Object.assign(template, fields, { versionNo, updatedAt: now() });
+      }
+      const templateCode = String(body.templateCode ?? '')
+        .trim()
+        .toUpperCase();
+      if (!/^[A-Z0-9][A-Z0-9_-]{1,78}[A-Z0-9]$/.test(templateCode))
+        throw new MockFailure('模板编码应为 3 至 80 位字母、数字、下划线或短横线，首尾为字母或数字');
+      if (templates.some((row) => row.templateCode === templateCode)) throw new MockFailure('合同模板编码已存在');
+      const item = {
+        ...fields,
+        templateCode,
+        id: next(),
+        status: 'DRAFT',
+        createdAt: now(),
+        updatedAt: now(),
+        versionNo: '1'
+      };
       templates.unshift(item);
       return item;
     }
@@ -287,13 +311,21 @@ export function createContracts(
     if (op === 'versions') return changes(request, template, versionId, action, jobId);
     const versionNo = advance(String(template.versionNo), body.versionNo);
     if (method === 'DELETE') {
-      if (template.currentPublishedVersionId) throw new MockFailure('已有发布版本，无法删除');
+      if (template.status !== 'DISABLED') throw new MockFailure('仅可删除已停用的合同模板');
+      const owned = byTemplate(template.id);
+      if (
+        template.currentPublishedVersionId ||
+        owned.some((row) => row.status === 'PUBLISHED' || row.status === 'RETIRED')
+      )
+        throw new MockFailure('已有发布版本，无法删除');
+      for (const row of owned) versions.splice(versions.indexOf(row), 1);
       templates.splice(templates.indexOf(template), 1);
       return null;
     }
-    if (method === 'PUT') return Object.assign(template, body, { versionNo, updatedAt: now() });
-    if (op === 'disable' || op === 'enable')
-      return Object.assign(template, { status: op === 'disable' ? 'DISABLED' : 'ACTIVE', versionNo, updatedAt: now() });
+    if (op === 'disable' || op === 'enable') {
+      const status = op === 'disable' ? 'DISABLED' : template.currentPublishedVersionId ? 'ACTIVE' : 'DRAFT';
+      return Object.assign(template, { status, versionNo, updatedAt: now() });
+    }
   }
   const referencesMapping = (templateId: string, mappingId: string) =>
     versions.some((version) => version.documentTemplateId === templateId && version.documentMappingId === mappingId);

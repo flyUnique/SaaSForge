@@ -329,54 +329,70 @@ test('文件类型修改失败后可继续编辑或放弃，错误和输入留�
   await expect(edit).toBeFocused();
 });
 
-test('新合同草稿引用的映射不能直接删除，取消删除草稿后仍保留，删除草稿后可移除映射', async ({ consolePage: page }) => {
-  const { main, original, publish, save, confirm } = await library(page);
-  const manager = page.getByRole('dialog', { name: /管理字段映射/ });
-  const form = page.getByRole('dialog', { name: /新增字段映射|编辑字段映射/ });
-  await original.getByText('管理映射').click();
-  await manager.getByRole('button', { name: '新增映射' }).click();
-  await form.getByLabel('映射编码').fill('A_CONTRACT');
-  await form.getByLabel('映射名称').fill('保密条款');
-  await save(form);
-  await expect(form).toBeHidden();
-  await expect(original).toContainText('共 2 个映射');
-  await publish(original);
-  const workspace = await firstContractVariables(page, main);
-  await page.getByRole('button', { name: '关闭版本工作区' }).click();
-  await expect(workspace).toBeHidden();
-
-  const removeMapping = async () => {
-    await openMenu(page, '/platform/document-templates');
+for (const target of ['草稿版本', '停用模板']) {
+  test(`新合同草稿引用的映射不能直接删除，取消删除后仍保留，删除${target}后可移除映射`, async ({
+    consolePage: page
+  }) => {
+    const { main, original, publish, save, confirm } = await library(page);
+    const manager = page.getByRole('dialog', { name: /管理字段映射/ });
+    const form = page.getByRole('dialog', { name: /新增字段映射|编辑字段映射/ });
     await original.getByText('管理映射').click();
-    await manager.getByRole('button', { name: '编辑映射 保密条款' }).click();
-    await form.getByRole('button', { name: '删除映射' }).click();
-    await confirm.getByText('确定', { exact: true }).click();
-  };
-  await removeMapping();
-  await expect(confirm).toBeHidden();
-  await expect(form).toContainText('该字段映射已被业务引用，不能删除');
-  await expect(form.getByRole('button', { name: '删除映射' })).toBeFocused();
-  await form.getByRole('button', { name: '取消', exact: true }).click();
-  await expect(form).toBeHidden();
+    await manager.getByRole('button', { name: '新增映射' }).click();
+    await form.getByLabel('映射编码').fill('A_CONTRACT');
+    await form.getByLabel('映射名称').fill('保密条款');
+    await save(form);
+    await expect(form).toBeHidden();
+    await expect(original).toContainText('共 2 个映射');
+    await publish(original);
+    const workspace = await firstContractVariables(page, main);
+    await page.getByRole('button', { name: '关闭版本工作区' }).click();
+    await expect(workspace).toBeHidden();
 
-  await openMenu(page, '/platform/contracts');
-  await main.getByRole('button', { name: '管理版本 保密合同' }).click();
-  const list = page.getByRole('dialog', { name: '保密合同 · 版本管理' });
-  const removeDraft = list.getByRole('button', { name: /删除草稿版本/ });
-  await removeDraft.click();
-  const discard = page.getByRole('dialog').filter({ hasText: '确认删除草稿版本？' });
-  await discard.getByText('取消', { exact: true }).click();
-  await expect(removeDraft).toBeFocused();
-  await removeDraft.click();
-  await discard.getByText('删除草稿', { exact: true }).click();
-  await expect(removeDraft).toHaveCount(0);
-  await page.getByRole('button', { name: '关闭版本工作区' }).click();
-  await expect(list).toBeHidden();
-  await removeMapping();
-  await expect(form).toBeHidden();
-  await expect(original).toContainText('共 1 个映射');
-  await expect(original).toContainText('有待发布修改');
-});
+    const removeMapping = async () => {
+      await openMenu(page, '/platform/document-templates');
+      await original.getByText('管理映射').click();
+      await manager.getByRole('button', { name: '编辑映射 保密条款' }).click();
+      await form.getByRole('button', { name: '删除映射' }).click();
+      await confirm.getByText('确定', { exact: true }).click();
+    };
+    await removeMapping();
+    await expect(confirm).toBeHidden();
+    await expect(form).toContainText('该字段映射已被业务引用，不能删除');
+    await expect(form.getByRole('button', { name: '删除映射' })).toBeFocused();
+    await form.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(form).toBeHidden();
+
+    await openMenu(page, '/platform/contracts');
+    if (target === '停用模板') {
+      await main.getByRole('button', { name: '停用模板 保密合同' }).click();
+      await page.getByRole('dialog').getByText('停用', { exact: true }).click();
+      const drop = main.getByRole('button', { name: '删除模板 保密合同' });
+      await drop.click();
+      await page.getByRole('dialog').getByText('取消', { exact: true }).click();
+      await expect(drop).toBeVisible();
+      await drop.click();
+      await page.getByRole('dialog').getByText('删除模板', { exact: true }).click();
+      await expect(drop).toHaveCount(0);
+    } else {
+      await main.getByRole('button', { name: '管理版本 保密合同' }).click();
+      const list = page.getByRole('dialog', { name: '保密合同 · 版本管理' });
+      const removeDraft = list.getByRole('button', { name: /删除草稿版本/ });
+      await removeDraft.click();
+      const discard = page.getByRole('dialog').filter({ hasText: '确认删除草稿版本？' });
+      await discard.getByText('取消', { exact: true }).click();
+      await expect(removeDraft).toBeFocused();
+      await removeDraft.click();
+      await discard.getByText('删除草稿', { exact: true }).click();
+      await expect(removeDraft).toHaveCount(0);
+      await page.getByRole('button', { name: '关闭版本工作区' }).click();
+      await expect(list).toBeHidden();
+    }
+    await removeMapping();
+    await expect(form).toBeHidden();
+    await expect(original).toContainText('共 1 个映射');
+    await expect(original).toContainText('有待发布修改');
+  });
+}
 
 test('草稿状态不能直接发布，改为启用后同一份模板可以发布', async ({ consolePage: page }) => {
   const { original, editor, save, rejectPublication, publish } = await library(page);

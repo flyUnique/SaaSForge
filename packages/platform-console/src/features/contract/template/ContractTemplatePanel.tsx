@@ -420,7 +420,7 @@ export function ContractTemplatePanel() {
     setCreateVisible(true);
   }
 
-  async function saveTemplate(values: TemplateForm) {
+  async function saveTemplate(values: TemplateForm, isCurrent: () => boolean) {
     return saveTemplateLock.run(async () => {
     setSaving(true);
     try {
@@ -442,9 +442,7 @@ export function ContractTemplatePanel() {
       setEditingTemplate(undefined);
       templateForm.resetFields();
     } catch (reason) {
-      message.error(errorText(reason, editingTemplate ? '合同模板更新失败' : '合同模板创建失败'));
-
-      throw reason;
+      if (isCurrent()) modalEditor1.setError(errorText(reason, editingTemplate ? '合同模板更新失败' : '合同模板创建失败'));
     } finally {
       setSaving(false);
     }
@@ -488,6 +486,7 @@ export function ContractTemplatePanel() {
     confirmAction({
       title: '确认删除停用合同模板？',
       content: '仅没有业务合同实例引用的停用模板可以删除；删除后模板、版本和签署配置不可恢复。',
+      getErrorMessage: (reason) => errorText(reason, '合同模板删除失败'),
       okText: '删除模板',
       cancelText: '取消',
       danger: true,
@@ -505,10 +504,6 @@ export function ContractTemplatePanel() {
             setSelectedVersion(undefined);
           }
           message.success('合同模板已删除');
-        } catch (reason) {
-          message.error(errorText(reason, '合同模板删除失败'));
-
-          throw reason;
         } finally {
           setSaving(false);
         }
@@ -999,7 +994,7 @@ export function ContractTemplatePanel() {
         onOk={() => void templateForm.submit()} okText="确定" cancelText="取消" confirmLoading={modalEditor1.pending}
       >
       {modalEditor1.error && <Alert type="error" showIcon message={modalEditor1.error} />}
-        <Form disabled={modalEditor1.pending} scrollToFirstError={{ focus: true }} onValuesChange={modalEditor1.markDirty} form={templateForm} layout="vertical" onFinish={(values) => modalEditor1.submit(async () => { await ((values) => saveTemplate(values))(values); }, templateForm)}>
+        <Form disabled={modalEditor1.pending} scrollToFirstError={{ focus: true }} onValuesChange={modalEditor1.markDirty} form={templateForm} layout="vertical" onFinish={(values) => modalEditor1.submit(async (isCurrent) => { await saveTemplate(values, isCurrent); }, templateForm)}>
           <Form.Item name="templateCode" label="模板编码" rules={editingTemplate ? [] : [{ required: true }]}>
             <Input disabled={(Boolean(editingTemplate)) || modalEditor1.pending} />
           </Form.Item>

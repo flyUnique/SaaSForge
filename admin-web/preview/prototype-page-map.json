@@ -173,6 +173,7 @@
         "contracts.spec.ts",
         "documents.spec.ts",
         "contractLayout.spec.ts",
+        "contractTemplates.spec.ts",
         "contractIdentity.spec.ts",
         "contractSign.spec.ts",
         "contractSigners.spec.ts"

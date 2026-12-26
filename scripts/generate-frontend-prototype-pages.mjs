@@ -33,7 +33,7 @@ const suites = [
   [/^platform\/workflow-runs(?:\/.*)?$/, 'workflows', 'workflowSamples', 'workflowRuntime'],
   [/^platform\/compliance$/, 'security'],
   [/^platform\/permissions$/, 'security', 'tenantInitialization'],
-  [/^platform\/contracts$/, 'contracts', 'documents', 'contractLayout', 'contractIdentity', 'contractSign', 'contractSigners'],
+  [/^platform\/contracts$/, 'contracts', 'documents', 'contractLayout', 'contractTemplates', 'contractIdentity', 'contractSign', 'contractSigners'],
   [/^platform\/contracts\/instances$/, 'contracts', 'contractSign', 'contractSigners'],
   [/^platform\/document-templates$/, 'documents', 'contracts'],
   [/^platform\/(?:cache-policies|data-retention)$/, 'maintenance'],
