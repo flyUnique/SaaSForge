@@ -218,6 +218,7 @@
         "imChannels.spec.ts",
         "httpProfiles.spec.ts",
         "agentResources.spec.ts",
+        "agentRecovery.spec.ts",
         "messagingRevisions.spec.ts",
         "messageAccounts.spec.ts",
         "linkedTabs.spec.ts"

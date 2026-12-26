@@ -1,5 +1,6 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { test, openMenu, choose } from './console';
+import { bindMcpCredential, rotateMcpCredential } from './agentMcp';
 
 // Fail exactly once, before the local handler sees the request or after it has accepted it.
 // Keep receipt reads and retries on the original prototype transport.
@@ -314,3 +315,125 @@ for (const phase of ['send', 'response'] as const) {
     }
   );
 }
+
+async function stageMcp(page: Page, options: { lostResponse?: boolean; credential?: boolean } = {}) {
+  const { lostResponse, credential } = options;
+  const tools = await resources(page, 'Skill 与 MCP');
+  const { find, dialog, action } = tools;
+  const item = find('review-tools');
+  if (credential) await bindMcpCredential(page, item);
+  await item.getByText('发现与暂存').click();
+  await action('执行发现').click();
+  await expect(dialog).toContainText('发现结果与当前连接配置一致');
+  await fillMcpTool(page, dialog, '单人审批');
+  const field = (id: string) => dialog.locator('#' + id);
+  if (lostResponse) await interrupt(page, /\/agent-mcp-connections\/\d+\/stage-tool$/, 'response');
+  await action('暂存所选工具').click();
+  if (lostResponse) {
+    await expect(dialog).toContainText('暂存结果待核对');
+    await expect(field('toolName')).toBeDisabled();
+    await expect(field('capabilityVersion')).toBeDisabled();
+    await action('核对暂存结果').click();
+  }
+  await expect(dialog).toContainText('已暂存 review.revisions v1');
+  return { ...tools, item };
+}
+
+async function fillMcpTool(page: Page, dialog: Locator, approval: string) {
+  const field = (id: string) => dialog.locator('#' + id);
+  const select = (id: string, label: string) => choose(page, field(id), label);
+  await select('toolName', 'list_revisions');
+  await field('capabilityCode').fill('review.revisions');
+  await field('capabilityName').fill('版本复核清单');
+  await field('capabilityVersion').fill('1');
+  await field('requiredPermissions').fill('agent:definition:read');
+  await field('requiredPermissions').press('Enter');
+  await field('requiredPermissions').press('Escape');
+  await select('riskLevel', '只读');
+  await select('minimumApprovalMode', approval);
+  await select('idempotencyMode', 'IDEMPOTENT');
+  await select('dataClassification', '内部');
+  await field('timeoutMillis').fill('120000');
+  await field('maxInputBytes').fill('131072');
+  await field('maxOutputBytes').fill('524288');
+}
+
+test('MCP 暂存响应丢失，原工具和治理规则锁定，核对后仅发布一个版本', async ({ consolePage: page }) => {
+  const { main, dialog, action, find } = await stageMcp(page, { lostResponse: true });
+  await dialog.getByText('查看并发布暂存版本').click();
+  await expect(action('发布')).toHaveCount(1);
+  await action('发布').click();
+  await dialog.locator('textarea').fill('核对暂存结果和权限');
+  await action('确认发布').click();
+  await expect(dialog.locator('button[aria-current="true"]').getByText('当前生效', { exact: true })).toBeVisible();
+  await action('关闭').first().click();
+  await expect(dialog).toContainText('已发布 review.revisions v1');
+  await action('关闭').first().click();
+  await main.getByRole('tab', { name: '能力与模型' }).click();
+  await expect(find('review.revisions')).toHaveCount(1);
+});
+
+for (const change of ['重新发现', '修改连接', '轮换凭据'] as const) {
+  test('MCP 暂存后' + change + '，能力目录阻止发布旧快照并保留原版本', async ({ consolePage: page }) => {
+    const { main, dialog, action, find, item } = await stageMcp(page, { credential: change === '轮换凭据' });
+    await action('关闭').first().click();
+    await expect(dialog).toBeHidden();
+    if (change === '轮换凭据') {
+      await rotateMcpCredential(page);
+      await openMenu(page, '/platform/agents');
+    } else if (change === '重新发现') {
+      await item.getByText('发现与暂存').click();
+      await action('执行发现').click();
+      await expect(dialog).toContainText('发现结果与当前连接配置一致');
+      await action('关闭').first().click();
+    } else {
+      await item.getByText('编辑').click();
+      await dialog.locator('#name').fill('新版工具连接');
+      await action('下一步').click();
+      await action('完成').click();
+      await expect(item).toContainText('新版工具连接');
+    }
+    await expect(dialog).toBeHidden();
+    await main.getByRole('tab', { name: '资源与版本' }).click();
+    await choose(page, main.getByRole('combobox', { name: '资源类型', exact: true }), '能力目录');
+    const history = find('review.revisions').getByText('版本历史', { exact: true });
+    await history.click();
+    await action('发布').click();
+    await dialog.locator('textarea').fill('检查工具发现版本');
+    await action('确认发布').click();
+    await expect(dialog).toContainText('重新发现并暂存新版本');
+    await expect(dialog.locator('textarea')).toHaveValue('检查工具发现版本');
+    await action('取消').click();
+    await action('放弃').click();
+    await expect(page.getByRole('dialog', { name: '确认发布' })).toBeHidden();
+    await expect(dialog.locator('button[aria-current="true"]')).toBeVisible();
+    await expect(dialog.locator('button[aria-current="true"]').getByText('当前生效', { exact: true })).toHaveCount(0);
+    await action('关闭').first().click();
+    await expect(dialog).toBeHidden();
+    await history.click();
+    await expect(action('发布')).toHaveCount(1);
+    await action('关闭').first().click();
+    await main.getByRole('tab', { name: '能力与模型' }).click();
+    await expect(find('review.revisions')).toHaveCount(0);
+  });
+}
+
+test('相同发现结果改为双人审批后不能覆盖待发布版本，修正版本号保留两个版本', async ({ consolePage: page }) => {
+  const { dialog, action, item } = await stageMcp(page);
+  await action('关闭').first().click();
+  await expect(dialog).toBeHidden();
+  await item.getByText('发现与暂存').click();
+  await expect(dialog).toContainText('发现结果与当前连接配置一致');
+  await fillMcpTool(page, dialog, '双人审批');
+  await action('暂存所选工具').click();
+  await expect(dialog).toContainText('版本号已存在');
+  await expect(dialog).toContainText('双人审批');
+  await dialog.locator('#capabilityVersion').fill('2');
+  await action('暂存所选工具').click();
+  await expect(dialog).toContainText('已暂存 review.revisions v2');
+  await dialog.getByText('查看并发布暂存版本').click();
+  const current = dialog.locator('button[aria-current="true"]');
+  await expect(current).toContainText('版本 2');
+  await expect(dialog.getByRole('button', { name: '查看版本 1', exact: true })).toBeVisible();
+  await expect(dialog.getByText('当前生效', { exact: true })).toHaveCount(0);
+});

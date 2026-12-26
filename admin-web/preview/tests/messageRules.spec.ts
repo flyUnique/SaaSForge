@@ -64,7 +64,7 @@ test('空规则定位、触发推荐策略、增删模板和收件人后保存�
   await expect(button('确认发布')).toBeDisabled();
   await dialog.getByRole('textbox', { name: '操作原因' }).fill('核对任务提醒');
   await button('确认发布').click();
-  await expect(dialog).toContainText('当前生效');
+  await expect(dialog.locator('button[aria-current="true"]').getByText('当前生效', { exact: true })).toBeVisible();
   await button('关闭').first().click();
   await expect(history).toBeFocused();
   await expect(item).toContainText('已启用');

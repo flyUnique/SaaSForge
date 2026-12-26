@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose } from './console';
+import { bindMcpCredential, rotateMcpCredential } from './agentMcp';
 import { createAgentCapabilities } from '../mocks/agentCapabilities';
 import { createCredentialsDemo } from '../mocks/credentials';
 import { createSandboxConfig } from '../mocks/sandboxConfig';
@@ -29,7 +30,7 @@ async function resources(page: Page, tab = 'Skill 与 MCP') {
     await expect(action('确认发布')).toBeDisabled();
     await section.locator('textarea').fill('已完成能力核验');
     await action('确认发布').click();
-    await expect(section).toContainText('当前生效');
+    await expect(section.locator('button[aria-current="true"]').getByText('当前生效', { exact: true })).toBeVisible();
     await action('关闭').first().click();
   };
   return { main, section, find, field, select, pick, action, confirm, publish };
@@ -167,7 +168,7 @@ test('暂存后关闭抽屉，可从能力目录找回首版并发布，停用�
   await action('发布').click();
   await section.locator('textarea').fill('核对原暂存版本');
   await action('确认发布').click();
-  await expect(section).toContainText('当前生效');
+  await expect(section.locator('button[aria-current="true"]').getByText('当前生效', { exact: true })).toBeVisible();
   await action('关闭').first().click();
   await tab('能力与模型');
   await expect(staged).toHaveCount(1);
@@ -457,26 +458,14 @@ test('MCP 认证 Header 与出站规则校验，主机不匹配发现失败，�
 });
 
 test('MCP 发现后轮换已绑定材料，原发现失效，重新发现才可暂存', async ({ consolePage: page }) => {
-  const { main, section, find, action } = await resources(page);
+  const { section, find, action } = await resources(page);
   const item = find('review-tools');
-  await item.getByText('编辑').click();
-  await action('下一步').click();
-  await section.getByRole('checkbox', { name: /替换认证凭据/ }).check();
-  await action('新增认证 Header').click();
-  await section.getByLabel('认证 Header 1').fill('X-Review');
-  await choose(page, section.getByRole('combobox', { name: '通用凭据 1' }), '消息回调 · API_KEY');
-  await action('完成').click();
-  await expect(section).toBeHidden();
+  await bindMcpCredential(page, item);
   await item.getByText('发现与暂存').click();
   await action('执行发现').click();
   await expect(section).toContainText('发现结果与当前连接配置一致');
   await action('关闭').first().click();
-  await openMenu(page, '/platform/credentials');
-  const row = main.locator('tr[data-row-key]:visible').filter({ hasText: 'im-callback' });
-  await row.getByText('替换材料').click();
-  await section.getByLabel('API Key', { exact: true }).fill('prototype-only-material');
-  await section.getByRole('button', { name: /保\s*存/ }).click();
-  await expect(section).toBeHidden();
+  await rotateMcpCredential(page);
   await resources(page);
   await item.getByText('发现与暂存').click();
   await expect(section).toContainText('发现结果已失效');

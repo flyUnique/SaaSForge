@@ -36,8 +36,18 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     const contentHash = (await contentDigest(specification)).slice(7);
     const entry = group(metadataScope, code, name);
     if (entry.status !== 'ACTIVE') throw new MockFailure('能力目录已停用');
-    if (capabilities.some((c) => c.capabilityId === entry.resourceId && c.capabilityVersion === version))
+    const existing = capabilities.find((c) => c.capabilityId === entry.resourceId && c.capabilityVersion === version);
+    if (existing) {
+      // Only MCP retries with the original discovery and governance rules can
+      // recover an already staged version after a lost response.
+      if (
+        specification.executionTarget === 'MCP' &&
+        existing.status === 'STAGED' &&
+        existing.contentHash === contentHash
+      )
+        return existing;
       throw new MockFailure('版本号已存在，请选择新版本', 409);
+    }
     const row = {
       audiences: ['platform'],
       allowedPrincipalTypes: ['SYS_USER'],
@@ -138,6 +148,24 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     connection.recentDiscovery = snapshot;
     return snapshot;
   }
+  function currentTool(connection: Fields | undefined, request: Fields) {
+    const snapshot = connection?.recentDiscovery as Fields | undefined;
+    if (
+      connection &&
+      access.view(connection).discoveryCurrent &&
+      snapshot?.discoveryStatus === 'SUCCEEDED' &&
+      snapshot.snapshotId === request.snapshotId
+    ) {
+      const tool = (snapshot.toolsPayload as Fields[]).find((item) => item.name === request.toolName);
+      if (tool) return tool;
+    }
+    throw new MockFailure(
+      'MCP 连接或工具发现结果已变化，请重新发现并暂存新版本',
+      409,
+      'AGENT_MCP_SNAPSHOT_NOT_CURRENT'
+    );
+  }
+
   function handle(request: DemoRequest) {
     const { method, path, params, body } = request;
     const [, resource, id, action] = path.split('/');
@@ -149,7 +177,12 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
       return releaseHistory(request, tenantId, params.get('metadataScope'), versions, (item) => {
         if (!groups.some((g) => g.resourceId === item.capabilityId && g.status === 'ACTIVE'))
           throw new MockFailure('能力目录已停用', 409);
-        if (item.executionTarget !== 'MCP') validate(item.metadataScope, item.capabilityCode, item);
+        if (item.executionTarget === 'MCP')
+          currentTool(
+            connections.find((connection) => connection.connectionId === item.connectionId),
+            item
+          );
+        else validate(item.metadataScope, item.capabilityCode, item);
         catalog.publish(item);
       });
     }
@@ -182,18 +215,17 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     const item = record(connections, (c) => c.connectionId === id);
     if (action === 'discover') return discover(item);
     if (action === 'stage-tool') {
-      const snapshot = item.recentDiscovery as Fields;
+      const tool = currentTool(item, body);
+      const { capabilityCode, capabilityName, capabilityVersion, requiredPermissions, ...specification } = body;
       if (
-        !access.view(item).discoveryCurrent ||
-        snapshot?.discoveryStatus !== 'SUCCEEDED' ||
-        body.snapshotId !== snapshot.snapshotId ||
-        item.status !== 'ACTIVE'
+        !Array.isArray(requiredPermissions) ||
+        !requiredPermissions.length ||
+        requiredPermissions.some((permission) => typeof permission !== 'string' || !permission.trim())
       )
-        throw new MockFailure('请重新执行发现', 409);
-      const tool = record(snapshot.toolsPayload as Fields[], (t) => t.name === body.toolName);
-      const { capabilityCode, capabilityName, capabilityVersion, ...specification } = body;
+        throw new MockFailure('请填写有效的所需权限');
       return stage('TENANT', capabilityCode, capabilityName, capabilityVersion, {
         ...specification,
+        requiredPermissions: [...new Set(requiredPermissions.map((permission) => permission.trim()))].sort(),
         executionTarget: 'MCP',
         connectionId: id,
         inputSchema: tool.inputSchema
