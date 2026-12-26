@@ -1,12 +1,12 @@
-import type {
-  Credential,
-  CredentialSigningAlgorithm
-} from '../../../packages/platform-console/src/entities/credential/types';
 import {
   wechatPurposes,
-  type WechatMerchant,
-  type WechatPurpose,
-  type WechatRegistration
+  type Credential,
+  type CredentialSigningAlgorithm,
+  type WechatPurpose
+} from '../../../packages/platform-console/src/entities/credential/types';
+import type {
+  WechatMerchant,
+  WechatRegistration
 } from '../../../packages/platform-console/src/shared/api/nativeCredentialProviderApi';
 import { validWechatOverlap } from '../../../packages/platform-console/src/features/credentials/wechatMerchantRules';
 import { requireActiveCredential } from './credentialBindings';

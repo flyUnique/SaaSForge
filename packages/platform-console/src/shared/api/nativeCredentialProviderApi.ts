@@ -1,3 +1,4 @@
+import type { WechatPurpose } from '../../entities/credential/types';
 import { getCredential } from './credentialApi';
 import { requestJson } from './httpClient';
 import { arrayValue, booleanValue, enumValue, internalId, longString, objectValue, textValue, versionString } from './strictValues';
@@ -5,8 +6,7 @@ import { arrayValue, booleanValue, enumValue, internalId, longString, objectValu
 const wechatPath = '/credential-wechat-merchants';
 const esignPath = '/credential-esignbao-providers';
 
-export const wechatPurposes = ['WECHAT_REQUEST_SIGN', 'WECHAT_CALLBACK_DECRYPT', 'WECHAT_CALLBACK_OVERLAP'] as const;
-export type WechatPurpose = typeof wechatPurposes[number];
+export { wechatPurposes, type WechatPurpose } from '../../entities/credential/types';
 export type EsignPurpose = 'OUTBOUND' | 'CALLBACK';
 
 export type WechatRegistration = {

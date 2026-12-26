@@ -1,5 +1,8 @@
 export const credentialKinds = ['USERNAME_PASSWORD','BEARER_TOKEN','API_KEY','OAUTH2_CLIENT','CLIENT_CERTIFICATE','SIGNING_KEY','AES_256_GCM_KEY','AWS_ACCESS_KEY','CLOUD_ACCESS_KEY','ROCKETMQ_ACL'] as const;
 export type CredentialKind = typeof credentialKinds[number];
+export const wechatPurposes = ['WECHAT_REQUEST_SIGN', 'WECHAT_CALLBACK_DECRYPT', 'WECHAT_CALLBACK_OVERLAP'] as const;
+export type WechatPurpose = typeof wechatPurposes[number];
+
 export type CredentialRecordScope = 'tenant' | 'app' | 'platform';
 export function credentialKindsFor(scope: CredentialRecordScope) {
   return scope === 'tenant' ? credentialKinds : credentialKinds.filter(kind => kind !== 'OAUTH2_CLIENT');
