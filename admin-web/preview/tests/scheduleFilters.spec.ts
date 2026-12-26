@@ -64,6 +64,19 @@ test('HTTP 计划必须选端点，保存后可修改固定频率、回看绑定
   await expect(dropdown).toContainText('Billing API');
   await expect(dropdown).not.toContainText('Notification API');
   await dropdown.getByText('Billing API', { exact: true }).click();
+  const add = form.getByRole('button', { name: '新增执行参数' });
+  const key = (n: number | string) => form.getByRole('textbox', { name: '执行参数键 ' + n, exact: true });
+  const value = (n: number | string) => form.getByRole('textbox', { name: '执行参数值 ' + n, exact: true });
+  await add.click();
+  await key(1).fill('batchLabel');
+  await value(1).fill('季末结算');
+  await add.click();
+  await key(2).fill('batchLabel');
+  await value(2).fill('重复项');
+  await form.getByText('保存计划').click();
+  await expect(key(2)).toBeFocused();
+  await form.getByRole('button', { name: '删除执行参数 2' }).click();
+  await expect(value(1)).toHaveValue('季末结算');
   await form.getByText('保存计划').click();
   await expect(form).toBeHidden();
   const row = rows.filter({ hasText: 'callback-daily' });
@@ -71,6 +84,24 @@ test('HTTP 计划必须选端点，保存后可修改固定频率、回看绑定
   await row.getByRole('button', { name: '编辑' }).click();
   await expect(form).toContainText('Billing API');
   await expect(form.getByLabel('固定频率秒数')).toHaveValue('90');
+  await expect(value(1)).toHaveValue('季末结算');
+  await expect(key(2)).toHaveCount(0);
+  await value(1).fill('季末复核');
+  await add.click();
+  await key(2).fill('providerFileId');
+  await value(2).fill('mock-private-reference');
+  await add.click();
+  await key(3).fill('triggerRecordId');
+  await value(3).fill('draft-record');
+  await add.click();
+  await key(4).fill('detail');
+  await select('执行参数类型 4', '对象');
+  await form.getByText('新增子参数 4', { exact: true }).click();
+  await key('4.1').fill('area');
+  await value('4.1').fill('上海');
+  await form.getByText('新增子参数 4', { exact: true }).click();
+  await key('4.2').fill('archiveStoragePath');
+  await value('4.2').fill('mock-storage-reference');
   await select('触发方式', '固定延迟');
   await form.getByLabel('固定延迟秒数').fill('180');
   await form.getByText('保存计划').click();
@@ -80,6 +111,15 @@ test('HTTP 计划必须选端点，保存后可修改固定频率、回看绑定
   await page.getByText('确认触发', { exact: true }).click();
   await main.getByRole('tab', { name: '触发记录' }).click();
   await expect(rows.first()).toContainText('每日推送');
+  const plan = rows.first().getByRole('button', { name: '每日推送' });
+  await plan.click();
+  await expect(form).toContainText('运行计划详情');
+  await expect(form).toContainText('callback-daily');
+  await form
+    .getByRole('button', { name: /关\s*闭/ })
+    .last()
+    .click();
+  await expect(plan).toBeFocused();
   await expect(rows.first()).toContainText('手动');
   await expect(rows.first()).toContainText('8001');
   await openMenu(page, '/platform/async-jobs');
@@ -90,6 +130,12 @@ test('HTTP 计划必须选端点，保存后可修改固定频率、回看绑定
   await rows.getByRole('button', { name: '查看' }).click();
   await expect(form).toContainText('THREAD');
   await expect(form).toContainText('"profileId": "1"');
+  await expect(form).toContainText('"batchLabel": "季末复核"');
+  await expect(form).toContainText('"triggerRecordId":');
+  await expect(form).not.toContainText('draft-record');
+  await expect(form).not.toContainText('mock-private-reference');
+  await expect(form).toContainText('"area": "上海"');
+  await expect(form).not.toContainText('mock-storage-reference');
   await expect(form).toContainText('"statusCode": 202');
   await expect(form).toContainText('"responseDigest"');
   await expect(form).not.toContainText('"headers"');

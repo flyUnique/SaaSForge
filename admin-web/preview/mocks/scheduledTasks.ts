@@ -1,4 +1,5 @@
 import { advance, matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import { visibleJobParameters } from './asyncJobPayload';
 import type { Enqueue } from './operations';
 import { mockCallbackResult } from './httpTarget';
 import { nextOccurrence } from './scheduling';
@@ -92,16 +93,15 @@ export function createScheduledTasks(enqueue: Enqueue) {
         : plan.definitionCode === 'agent-run'
           ? 'agent-schedule-dispatch'
           : String(plan.definitionCode);
-      const parameters = plan.parameters as Fields;
       const payload = {
+        ...visibleJobParameters(plan.parameters as Fields),
         scheduleId,
         triggerRecordId: id,
         scheduledFireAt: startedAt,
         clusterPolicy: plan.clusterPolicy,
         nodeId,
         fireInstanceKey,
-        ...(callback ? { profileId: plan.httpEndpointProfileId } : {}),
-        ...(parameters?.agentScheduleBindingId ? { agentScheduleBindingId: parameters.agentScheduleBindingId } : {})
+        ...(callback ? { profileId: plan.httpEndpointProfileId } : {})
       };
       const task = enqueue(handler, 'scheduled_task', String(scheduleId), result, 'SUCCEEDED', payload);
       if (callback) Object.assign(task, { ownerManaged: true, triggerMode: 'THREAD' });

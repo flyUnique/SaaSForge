@@ -205,8 +205,18 @@ test('研发租户处理待办末页唯一一行，取消确认回到原按钮�
   await expect(rows).toHaveCount(2);
   await expect(rows.last()).toContainText('复查第 19 批同步结果');
   await expect(rows.last()).toContainText('未读');
-  await button(page, '重置').click();
+  const current = page.getByRole('group', { name: '生效中的筛选条件' });
+  await expect(current).toContainText('已完成');
+  const status = page.getByRole('combobox', { name: '待办状态' });
+  await choose(page, status, '已取消');
+  await expect(current).toContainText('已完成');
+  await button(current, '恢复待处理').click();
+  await expect(status).toBeFocused();
+  await expect(current).toContainText('待处理');
+  await expect(button(current, '恢复待处理')).toHaveCount(0);
   await expect(rows).toHaveCount(20);
+  await button(page, '查询').click();
+  await expect(rows.first()).toContainText('待处理');
 });
 
 test('MCP 重复标识定位错误输入并保留工具，改名后按标识及工具名称升序展示', async ({ consolePage: page }) => {
