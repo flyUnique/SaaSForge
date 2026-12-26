@@ -6,7 +6,7 @@ import { ArrowLeftOutlined, CheckCircleOutlined, CopyOutlined, DeleteOutlined, E
 import { useConfirmAction, useFeedback } from '../../../shared/design/useFeedback';
 import { Alert, Button, Collapse, Dropdown, Empty, Input, Segmented, Select, Space, Spin, Tag, Tooltip, Typography, type InputRef } from 'antd';
 import type { ButtonProps } from 'antd/es/button';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type { ReportCanvasCellHighlight, ReportCanvasEvent, ReportCanvasSelection, ReportGridRange } from '../../../entities/reporting/canvasTypes';
 import type { ReportCellDefinition, ReportCellStyle, ReportDefinitionPayload, ReportId, ReportSheetDefinition, ReportVersionDetail, ReportVersionId, ReportWorkbookDocument } from '../../../entities/reporting/definitionTypes';
@@ -197,6 +197,7 @@ export function ReportDesigner({
   const currentDraftRef = useRef(draft);
   const initializedDraftVersionRef = useRef<string>();
   const pendingProgrammaticSelectionRef = useRef<ReportCanvasSelection>();
+  const pendingSheetSelection = useRef<ReportCanvasSelection>();
   const pendingProgrammaticSelectionTimerRef = useRef<ReturnType<typeof setTimeout>>();
   const formulaReferenceInsertionSequenceRef = useRef(0);
   const actionSequence = useRef(0);
@@ -288,6 +289,27 @@ export function ReportDesigner({
       setSelection({ sheetKey: sheet.sheetKey, cellKey: initial.activeCellKey, range: initial.range });
     }
   }, [draft]);
+
+  const syncCanvasSelection = useCallback((nextSelection: ReportCanvasSelection) => {
+    if (!canvasAdapter) return;
+    pendingProgrammaticSelectionRef.current = nextSelection;
+    if (pendingProgrammaticSelectionTimerRef.current !== undefined) {
+      clearTimeout(pendingProgrammaticSelectionTimerRef.current);
+    }
+    pendingProgrammaticSelectionTimerRef.current = setTimeout(() => {
+      pendingProgrammaticSelectionRef.current = undefined;
+      pendingProgrammaticSelectionTimerRef.current = undefined;
+    }, 150);
+    canvasAdapter.execute({ type: 'SELECT', selection: nextSelection });
+  }, [canvasAdapter]);
+
+  useEffect(() => {
+    // The canvas host applies the new workbook before this effect selects its sheet.
+    const next = pendingSheetSelection.current;
+    if (!next || !canvasAdapter || !workbook?.sheets.some((item) => item.sheetKey === next.sheetKey)) return;
+    pendingSheetSelection.current = undefined;
+    syncCanvasSelection(next);
+  }, [canvasAdapter, syncCanvasSelection, workbook]);
 
   useEffect(() => {
     if (rendererCatalogStatus !== 'LOADING') return;
@@ -728,7 +750,7 @@ export function ReportDesigner({
     setFormulaPicking(false);
     setFormulaReferenceInsertion(undefined);
     lastFormulaReferenceSelectionRef.current = undefined;
-    syncCanvasSelection(nextSelection, 50);
+    pendingSheetSelection.current = nextSelection;
     setWarning(undefined);
   }
 
@@ -770,6 +792,7 @@ export function ReportDesigner({
   function cancelRenameWorksheet() {
     setRenamingSheetKey(undefined);
     setRenamingSheetTitle('');
+    setWarning(undefined);
   }
 
   function deleteWorksheet(sheetKey: string) {
@@ -809,29 +832,8 @@ export function ReportDesigner({
       setFormulaPicking(false);
       setFormulaReferenceInsertion(undefined);
       lastFormulaReferenceSelectionRef.current = undefined;
-      syncCanvasSelection(nextSelection);
+      pendingSheetSelection.current = nextSelection;
     }
-  }
-
-  function syncCanvasSelection(nextSelection: ReportCanvasSelection, delayMs = 0) {
-    if (!canvasAdapter) return;
-    armProgrammaticSelection(nextSelection);
-    if (delayMs > 0) {
-      setTimeout(() => canvasAdapter.execute({ type: 'SELECT', selection: nextSelection }), delayMs);
-      return;
-    }
-    canvasAdapter.execute({ type: 'SELECT', selection: nextSelection });
-  }
-
-  function armProgrammaticSelection(nextSelection: ReportCanvasSelection) {
-    pendingProgrammaticSelectionRef.current = nextSelection;
-    if (pendingProgrammaticSelectionTimerRef.current !== undefined) {
-      clearTimeout(pendingProgrammaticSelectionTimerRef.current);
-    }
-    pendingProgrammaticSelectionTimerRef.current = setTimeout(() => {
-      pendingProgrammaticSelectionRef.current = undefined;
-      pendingProgrammaticSelectionTimerRef.current = undefined;
-    }, 150);
   }
 
   function clearProgrammaticSelection() {
@@ -1410,7 +1412,8 @@ function WorksheetTabs({
           );
         })}
         {editable && (
-          <Tooltip title="新增工作表" mouseEnterDelay={0} mouseLeaveDelay={0}>
+          <Tooltip title="新增工作表" placement="right" mouseEnterDelay={0} mouseLeaveDelay={0}
+            styles={{ root: { pointerEvents: 'none' } }}>
             <Button
               aria-label="新增工作表"
               className="report-designer-sheet-add"

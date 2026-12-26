@@ -16,6 +16,7 @@ import {
   RemoveWorksheetMergeCommand,
   ScrollToCellCommand,
   SelectRangeCommand,
+  SetActivateCellEditOperation,
   SetColWidthCommand,
   SetFrozenCommand,
   SetRangeValuesCommand,
@@ -39,6 +40,7 @@ import { initialReportGridSize, type SpreadsheetCanvasAdapter } from './Spreadsh
 import { createUniver } from './univerRuntime';
 
 const workbookId = 'reporting-workbook';
+const editorSelector = '[data-u-comp="editor"][contenteditable="true"]';
 type UniverCellValue = { f?: unknown; v?: unknown } | null;
 type NativeEdit = { rowIndex: number; columnIndex: number; value: UniverCellValue };
 type SheetHighlights = Map<string, ReportCanvasCellHighlight['kind']>;
@@ -54,7 +56,7 @@ function prepareGridAccessibility(container: HTMLElement) {
   container.querySelectorAll<HTMLCanvasElement>('canvas[data-u-comp="render-canvas"]').forEach(canvas => {
     canvas.tabIndex = -1;
   });
-  container.querySelectorAll<HTMLElement>('[data-u-comp="editor"][contenteditable="true"]').forEach(editor => {
+  container.querySelectorAll<HTMLElement>(editorSelector).forEach(editor => {
     editor.tabIndex = -1;
     if (!editor.hasAttribute('role')) editor.setAttribute('role', 'textbox');
     if (!editor.hasAttribute('aria-label') && !editor.hasAttribute('aria-labelledby')) {
@@ -82,6 +84,7 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
   private container: HTMLElement | undefined;
   private document: ReportWorkbookDocument | undefined;
   private session: ReturnType<typeof createUniver> | undefined;
+  private activationListener: { dispose(): void } | undefined;
   private commandListener: { dispose(): void } | undefined;
   private lifecycleListener: { dispose(): void } | undefined;
   private sidebarObserver?: ResizeObserver;
@@ -91,6 +94,8 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
   private indexes: WorkbookIndex = new Map();
   private nativeCellEdits = new Set<string>();
   private projectionDepth = 0;
+  private rendered = false;
+  private pendingSelection?: ReportCanvasSelection;
   private listeners = new Set<(event: ReportCanvasEvent) => void>();
   private selection: ReportCanvasSelection = {
     sheetKey: '',
@@ -126,7 +131,8 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
     if (previous !== undefined && this.renderProjectionTimer === undefined && this.patchDocument(previous, document, previousIndexes)) {
       return;
     }
-    this.resetSelection(document);
+    if (!this.indexes.has(this.selection.sheetKey)) this.resetSelection(document);
+    if (this.pendingSelection && !this.indexes.has(this.pendingSelection.sheetKey)) this.pendingSelection = undefined;
     this.scheduleRenderProjection();
   }
 
@@ -141,6 +147,12 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
   }
 
   execute(command: ReportCanvasCommand): void {
+    // A new sheet is present in the document before the native viewport has a scroll controller.
+    if (command.type === 'SELECT' && (!this.rendered || this.renderProjectionTimer !== undefined)
+      && this.indexes.has(command.selection.sheetKey)) {
+      this.pendingSelection = command.selection;
+      return;
+    }
     const projection = this.projectCommand(command);
     if (projection === undefined) {
       this.emitUnsupportedCommand();
@@ -196,9 +208,13 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
     }
     const session = this.session;
     this.session = undefined;
+    this.rendered = false;
+    this.pendingSelection = undefined;
     this.sidebarObserver?.disconnect();
     this.lifecycleListener?.dispose();
     this.lifecycleListener = undefined;
+    this.activationListener?.dispose();
+    this.activationListener = undefined;
     this.commandListener?.dispose();
     this.commandListener = undefined;
     this.container = undefined;
@@ -219,11 +235,14 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
       clearTimeout(this.renderProjectionTimer);
       this.renderProjectionTimer = undefined;
     }
+    this.activationListener?.dispose();
+    this.activationListener = undefined;
     this.commandListener?.dispose();
     this.sidebarObserver?.disconnect();
     this.lifecycleListener?.dispose();
     this.lifecycleListener = undefined;
     this.nativeCellEdits.clear();
+    this.rendered = false;
     const previousSession = this.session;
     const sessionContainer = document.createElement('div');
     // Initial range projection activates the internal cell editor even with
@@ -253,6 +272,21 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
       })]
     });
     const session = this.session;
+    // Rebuilding the sheet activates its editor after rendering. Keep the address
+    // or formula input focused during that synchronous command.
+    this.activationListener = session.univerAPI.onBeforeCommandExecute(({ id }) => {
+      if (id !== SetActivateCellEditOperation.id) return;
+      const { body, activeElement } = sessionContainer.ownerDocument;
+      if (!activeElement || activeElement === body || sessionContainer.contains(activeElement)) return;
+      // Univer temporarily mounts the selection editor under body if the layout isn't ready.
+      const editor = sessionContainer.querySelector<HTMLElement>(editorSelector)
+        ?? body.querySelector<HTMLElement>(`:scope > [id^="univer-doc-selection-container-"] ${editorSelector}`);
+      if (!editor || editor.inert || editor.contains(activeElement)) return;
+      editor.inert = true;
+      queueMicrotask(() => {
+        editor.inert = false;
+      });
+    });
     const workbook = session.univerAPI.createWorkbook(toUniverWorkbook(this.document, this.indexes, this.highlights));
     workbook.setEditable(!this.readOnly);
     this.commandListener = session.univerAPI.onCommandExecuted((command, options) => {
@@ -261,11 +295,15 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
     });
     let initialized = false;
     const initializeSelection = (stage: LifecycleStages) => {
-      if (initialized || stage < LifecycleStages.Rendered || this.session !== session) return;
+      if (initialized || stage < LifecycleStages.Rendered || this.session !== session || this.renderProjectionTimer !== undefined) return;
       initialized = true;
       // Native Ready initialization restores default permissions after workbook creation.
       workbook.setEditable(!this.readOnly);
-      void this.projectCommand({ type: 'SELECT', selection: this.selection });
+      this.rendered = true;
+      const selection = this.pendingSelection;
+      this.pendingSelection = undefined;
+      if (selection) this.execute({ type: 'SELECT', selection });
+      else void this.projectCommand({ type: 'SELECT', selection: this.selection });
       queueMicrotask(() => {
         if (this.session !== session) return;
         this.sidebarObserver = prepareGridAccessibility(sessionContainer);
@@ -361,6 +399,7 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
       return;
     }
     if (command.id === SetSelectionsOperation.id) {
+      if (!this.rendered || this.renderProjectionTimer !== undefined) return;
       const selection = this.toReportSelection(command.params as Partial<ISetSelectionsOperationParams> | undefined);
       if (selection !== undefined) {
         this.selection = selection;
@@ -407,6 +446,7 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
       case 'SELECT': {
         this.projectionDepth += 1;
         try {
+          if (session.univerAPI.getActiveSheet()?.worksheet.getSheetId() !== sheetKey) workbook.setActiveSheet(sheetKey);
           const target = toUniverGridRange(command.selection.range);
           const selected = session.univerAPI.syncExecuteCommand(SelectRangeCommand.id, {
             ...sheetParams,

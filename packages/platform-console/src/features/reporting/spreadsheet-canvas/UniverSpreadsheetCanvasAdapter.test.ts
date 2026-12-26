@@ -39,6 +39,7 @@ const univerState = vi.hoisted(() => {
   };
   const workbooks: Array<{ sheets?: Record<string, unknown> }> = [];
   const workbook = {
+    setActiveSheet: vi.fn(),
     setEditable: vi.fn((value: boolean) => { editable = value; }),
     getSheetBySheetId: vi.fn((sheetId: string) => {
       if (workbookData?.sheets?.[sheetId] === undefined) {
@@ -78,8 +79,9 @@ const univerState = vi.hoisted(() => {
       }
       return true;
     }),
-    getActiveSheet: vi.fn(() => null),
+    getActiveSheet: vi.fn(() => ({ worksheet: { getSheetId: () => 'summary' } })),
     getActiveWorkbook: vi.fn(() => workbook),
+    onBeforeCommandExecute: vi.fn<[CommandListener], { dispose(): void }>(() => ({ dispose: vi.fn() })),
     onCommandExecuted: vi.fn((listener: CommandListener) => {
       commandListener = listener;
       return { dispose: vi.fn() };
@@ -119,6 +121,7 @@ const univerState = vi.hoisted(() => {
       lifecycleListeners.clear();
       workbook.getSheetBySheetId.mockClear();
       workbook.setEditable.mockClear();
+      workbook.setActiveSheet.mockClear();
       Object.values(univerAPI).forEach((mock) => { if (typeof mock === 'function') mock.mockClear(); });
     },
     emitCommand: (command: NativeCommand, options?: { fromFormula?: boolean }) => commandListener?.(command, options),
@@ -136,6 +139,7 @@ vi.mock('@univerjs/preset-sheets-core', () => ({
   RemoveWorksheetMergeCommand: { id: 'remove-merge' },
   ScrollToCellCommand: { id: 'scroll-to-cell' },
   SelectRangeCommand: { id: 'select-range' },
+  SetActivateCellEditOperation: { id: 'activate-editor' },
   SetColWidthCommand: { id: 'set-col-width' },
   SetFrozenCommand: { id: 'set-frozen' },
   SetRangeValuesCommand: { id: 'set-range-values' },
@@ -175,6 +179,81 @@ describe('UniverSpreadsheetCanvasAdapter', () => {
       .toMatchObject({ unitId: 'reporting-workbook', subUnit: 'summary' });
     univerState.lifecycle(3);
     expect(univerState.commands.filter((command) => command.id === 'select-range')).toHaveLength(1);
+    adapter.dispose();
+  });
+
+  it('prevents deferred editor activation from taking focus outside the sheet and permits grid entry', async () => {
+    const adapter = new UniverSpreadsheetCanvasAdapter();
+    const container = document.createElement('div');
+    const formula = document.createElement('input');
+    const portal = document.createElement('div');
+    portal.id = 'univer-doc-selection-container-test';
+    const editor = document.createElement('div');
+    editor.dataset.uComp = 'editor';
+    editor.setAttribute('contenteditable', 'true');
+    portal.appendChild(editor);
+    document.body.append(formula, container, portal);
+    try {
+      adapter.mount(container, workbook());
+      await Promise.resolve();
+      const before = univerState.univerAPI.onBeforeCommandExecute.mock.calls.at(-1)![0];
+      const viewport = container.firstElementChild as HTMLElement;
+      formula.focus();
+      before({ id: 'activate-editor', params: {} });
+      expect(editor.inert).toBe(true);
+      await Promise.resolve();
+      expect(editor.inert).toBe(false);
+      viewport.appendChild(editor);
+      before({ id: 'activate-editor', params: {} });
+      expect(editor.inert).toBe(true);
+      await Promise.resolve();
+      expect(editor.inert).toBe(false);
+      const grid = document.createElement('canvas');
+      grid.tabIndex = -1;
+      viewport.appendChild(grid);
+      grid.focus();
+      before({ id: 'activate-editor', params: {} });
+      expect(editor.inert).toBe(false);
+    } finally {
+      adapter.dispose();
+      portal.remove();
+      container.remove();
+      formula.remove();
+    }
+  });
+
+  it('applies only the latest sheet and range after rendering, including during a document rebuild', async () => {
+    const adapter = new UniverSpreadsheetCanvasAdapter();
+    const initial = workbook();
+    adapter.mount(document.createElement('div'), initial);
+    const second = { ...initial.sheets[0], sheetKey: 'cash', title: '现金流', cells: [] };
+    const next = { ...initial, sheets: [...initial.sheets, second] };
+    const select = (row: number) => adapter.execute({
+      type: 'SELECT',
+      selection: {
+        sheetKey: 'cash',
+        range: { startRowIndex: row, endRowIndex: row, startColumnIndex: 0, endColumnIndex: 0 }
+      }
+    });
+    univerState.commands.length = 0;
+    univerState.lifecycle(1);
+    adapter.applyDocument(next);
+    select(0);
+    await vi.waitFor(() => expect(univerState.createUniver).toHaveBeenCalledTimes(2));
+    select(3);
+    expect(univerState.commands).toEqual([]);
+    univerState.lifecycle(2);
+    await Promise.resolve();
+    expect(univerState.workbook.setActiveSheet).toHaveBeenCalledWith('cash');
+    expect(univerState.commands.map((command) => command.id)).toEqual(['select-range', 'scroll-to-cell']);
+    expect(univerState.commands[0].params).toMatchObject({ subUnitId: 'cash', range: { startRow: 3 } });
+    expect(adapter.getSelection().sheetKey).toBe('cash');
+    adapter.applyDocument({ ...next, sheets: [initial.sheets[0], { ...second, title: '明细' }] });
+    await vi.waitFor(() => expect(univerState.createUniver).toHaveBeenCalledTimes(3));
+    expect(univerState.commands.at(-2)?.params).toMatchObject({ subUnitId: 'cash', range: { startRow: 3 } });
+    adapter.applyDocument(initial);
+    await vi.waitFor(() => expect(univerState.createUniver).toHaveBeenCalledTimes(4));
+    expect(adapter.getSelection().sheetKey).toBe('summary');
     adapter.dispose();
   });
 

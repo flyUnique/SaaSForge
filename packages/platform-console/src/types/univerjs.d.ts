@@ -17,6 +17,7 @@ declare module '@univerjs/preset-sheets-core' {
   export const CalculationMode: { NO_CALCULATION: number };
   export const AddWorksheetMergeCommand: { id: string };
   export const RemoveWorksheetMergeCommand: { id: string };
+  export const SetActivateCellEditOperation: { id: string };
   export const SetColWidthCommand: { id: string };
   export const SetFrozenCommand: { id: string };
   export const SetRangeValuesCommand: { id: string };
@@ -45,6 +46,7 @@ declare module '@univerjs/core/lib/facade' {
 
   type UniverWorkbookFacade = {
     getSheetBySheetId(sheetId: string): UniverWorksheet | null | undefined;
+    setActiveSheet(sheetId: string): UniverWorksheet;
     setEditable(value: boolean): UniverWorkbookFacade;
     isCellEditing(): boolean;
   };
@@ -57,6 +59,7 @@ declare module '@univerjs/core/lib/facade' {
     getActiveSheet(): UniverSheetFacade | null | undefined;
     getActiveWorkbook(): UniverWorkbookFacade | null | undefined;
     getCurrentLifecycleStage(): number;
+    onBeforeCommandExecute(listener: (command: Readonly<{ id: string }>) => void): { dispose(): void };
     onCommandExecuted(listener: (command: Readonly<{ id: string; params?: object }>, options?: { fromFormula?: boolean }) => void): { dispose(): void };
     syncExecuteCommand(commandId: string, params?: object): boolean;
   };

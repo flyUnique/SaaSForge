@@ -1,13 +1,18 @@
 import { expect } from '@playwright/test';
-import { test } from './console';
+import { choose, test } from './console';
 import { startReport, publishAndRun, firstSheetXml } from './reportDesigner';
 
 test('使用单元格引用和舍入函数，预览、运行、导出 Excel 都显示计算后的值', async ({ consolePage: page }) => {
-  const { go, formula, btn, saveAndCheck } = await startReport(page);
+  const { go, formula, btn, saveAndCheck, address } = await startReport(page);
   await go('E4');
   await expect(page.getByRole('complementary', { name: '属性' })).toContainText('profit_rate');
   await formula.fill('=ROUND(ABS(D4-B4)/B4,2)');
   await page.getByLabel('应用公式').click();
+  await page.getByRole('button', { name: /定位依赖 .* B4$/ }).click();
+  await expect(address).toHaveValue('B4');
+  await go('E4');
+  await page.getByRole('button', { name: /定位依赖 .* D4$/ }).click();
+  await expect(address).toHaveValue('D4');
   await saveAndCheck();
   await btn('预览').click();
   await expect(page.getByRole('region', { name: '用户呈现预览' })).toContainText('0.75');
@@ -36,6 +41,9 @@ test('键盘定位错误纠正后进入专注模式，取消错误公式、保�
   await expect(formula).toHaveValue('');
   await expect(page.getByLabel('保存草稿')).toBeDisabled();
   await page.keyboard.press('Escape');
+  await expect(page.getByRole('complementary', { name: '属性' })).toBeVisible();
+  await btn('专注模式').click();
+  await btn('退出专注模式').click();
   await expect(page.getByRole('complementary', { name: '属性' })).toBeVisible();
   await formula.fill('=4*8+7');
   await formula.press('Enter');
@@ -151,4 +159,189 @@ test('编辑参数和数据集时取消支持继续编辑或放弃，引用中�
   await saveAndCheck();
   await btn('预览').click();
   await expect(page.getByRole('region', { name: '用户呈现预览' })).toContainText('西部销售部');
+});
+
+test('工作表新增、重名拦截、重命名放弃、跨表切换和删除。重开后发布运行仍按表保留同地址的值', async ({
+  consolePage: page
+}) => {
+  const { go, formula, btn } = await startReport(page, false);
+  const menus = page.getByRole('button', { name: /^工作表操作 / });
+  const sheetName = async (index: number) =>
+    (await menus.nth(index).getAttribute('aria-label'))!.slice('工作表操作 '.length);
+  await expect(menus).toHaveCount(1);
+  const first = await sheetName(0);
+  const menu = (name: string) => page.getByRole('menuitem', { name });
+  await menus.first().click();
+  await expect(menu('删除工作表')).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
+  await go('A1');
+  await formula.fill('=42+2');
+  await formula.press('Enter');
+  await btn('新增工作表').click();
+  await expect(menus).toHaveCount(2);
+  const next = await sheetName(1);
+  await expect(btn(next)).toHaveAttribute('aria-current', 'true');
+  await go('A1');
+  await expect(formula).toHaveValue('');
+  await formula.fill('=55+3');
+  await formula.press('Enter');
+  const rename = async () => {
+    await menus.nth(1).click();
+    await menu('重命名工作表').click();
+    return page.getByRole('textbox', { name: '工作表名称 ' + next });
+  };
+  const input = await rename();
+  await input.fill(' ');
+  await input.press('Enter');
+  await expect(page.getByText('工作表名称不能为空。')).toBeVisible();
+  await input.fill(first);
+  await input.press('Enter');
+  await expect(page.getByText('工作表名称不能重复。')).toBeVisible();
+  await input.press('Escape');
+  await expect(btn(next)).toBeVisible();
+  await expect(page.getByText('工作表名称不能重复。')).toBeHidden();
+  await rename();
+  await input.fill(' 现金流 ');
+  await input.press('Enter');
+  await expect(btn('现金流')).toBeVisible();
+  await btn('新增工作表').click();
+  await expect(menus).toHaveCount(3);
+  await menus.nth(2).click();
+  await expect(menu('删除工作表')).toHaveCount(1);
+  await menu('删除工作表').click();
+  await expect(menus).toHaveCount(2);
+  await expect(btn('现金流')).toHaveAttribute('aria-current', 'true');
+  await btn(first).click();
+  await go('A1');
+  await expect(formula).toHaveValue(/42.*2/);
+  await btn('现金流').click();
+  await go('A1');
+  await expect(formula).toHaveValue(/55.*3/);
+  const save = btn('保存草稿');
+  await save.click();
+  await expect(save).toBeDisabled();
+  await btn('返回').click();
+  await page.getByRole('row').filter({ hasText: '月度收益' }).getByRole('button', { name: '设计' }).click();
+  await expect(btn('现金流')).toBeVisible();
+  await expect(menus).toHaveCount(2);
+  await btn('现金流').click();
+  await go('A1');
+  await expect(formula).toHaveValue(/55.*3/);
+  await btn('校验').click();
+  await expect(btn('发布')).toBeEnabled();
+  await publishAndRun(page);
+  const grid = page.getByTestId('spreadsheet-viewer-grid');
+  await expect(grid).toContainText('44');
+  await page.getByText('现金流', { exact: true }).click();
+  await expect(grid).toContainText('58');
+  await expect(grid).not.toContainText('44');
+});
+
+test('粗体、对齐、填充、四边、日期数字格式和可见性可编辑，属性栏随选择切换，保存后格式仍在', async ({
+  consolePage: page
+}) => {
+  const { go, formula, btn } = await startReport(page, false);
+  await page.setViewportSize({ width: 1536, height: 960 });
+  await go('C2');
+  await formula.fill('=12+34');
+  await formula.press('Enter');
+  await go('C2');
+  const menu = async (name: string, option: string) => {
+    await btn(name).click();
+    await page.getByRole('menuitem', { name: option, exact: true }).click();
+  };
+  await btn('粗体').click();
+  for (const name of ['左对齐', '居中对齐', '右对齐', '顶端对齐', '垂直居中', '底端对齐']) {
+    await btn(name).click();
+    await expect(btn(name)).toHaveClass(/ant-btn-primary/);
+  }
+  await menu('填充色', '蓝色填充');
+  await menu('边框', '细边框');
+  await menu('日期格式', 'yyyy-MM-dd');
+  const panel = page.getByRole('complementary', { name: '属性' });
+  await expect(panel.getByRole('textbox', { name: '日期格式' })).toHaveValue('yyyy-MM-dd');
+  await menu('数字格式', '#,##0.00');
+  const numeric = panel.getByRole('textbox', { name: '数字格式' });
+  await expect(numeric).toHaveValue('#,##0.00');
+  await numeric.fill('<invalid>');
+  await numeric.press('Tab');
+  await expect(panel).toContainText('格式不能包含危险标记');
+  await numeric.fill('0.00');
+  await numeric.press('Tab');
+  await expect(panel).not.toContainText('格式不能包含危险标记');
+  await panel.getByText('单独设置四边', { exact: true }).click();
+  const top = panel.getByRole('combobox', { name: '上边框', exact: true });
+  await choose(page, top, '粗边框');
+  await choose(page, panel.getByRole('combobox', { name: '下边框', exact: true }), '无边框');
+  const visible = panel.getByRole('switch', { name: '显示单元格' });
+  await visible.click();
+  await expect(visible).not.toBeChecked();
+  await visible.click();
+  await expect(visible).toBeChecked();
+  await btn('字体颜色').click();
+  const color = page.locator('.ant-color-picker-hex-input input:visible');
+  await expect(color).toBeVisible();
+  await color.fill('884411');
+  await color.press('Enter');
+  await btn('字体颜色').click();
+  await expect(color).toBeHidden();
+  await panel.getByText('单独设置四边', { exact: true }).click();
+  await expect(btn('字体颜色').locator('i')).toHaveCSS('background-color', 'rgb(136, 68, 17)');
+  await go('D2');
+  await expect(btn('粗体')).not.toHaveClass(/ant-btn-primary/);
+  await go('C2');
+  await expect(btn('粗体')).toHaveClass(/ant-btn-primary/);
+  await btn('保存草稿').click();
+  await expect(btn('保存草稿')).toBeDisabled();
+  await btn('返回').click();
+  await page.getByRole('row').filter({ hasText: '月度收益' }).getByRole('button', { name: '设计' }).click();
+  await go('C2');
+  for (const name of ['粗体', '右对齐', '底端对齐']) await expect(btn(name)).toHaveClass(/ant-btn-primary/);
+  await expect(panel).toContainText('蓝色填充');
+  await expect(panel).toContainText('细边框');
+  await expect(numeric).toHaveValue('0.00');
+  await expect(btn('字体颜色').locator('i')).toHaveCSS('background-color', 'rgb(136, 68, 17)');
+  await panel.getByText('单独设置四边', { exact: true }).click();
+  await expect(panel).toContainText('粗边框');
+  await expect(panel).toContainText('无边框');
+});
+
+test('键盘进入与退出工作表，多选区域合并后可取消合并，两次保存均写回当前选区', async ({ consolePage: page }) => {
+  const { go, btn, formula } = await startReport(page, false);
+  const gridFocus = page
+    .getByTestId('report-spreadsheet-canvas')
+    .locator('canvas:focus, [contenteditable="true"]:focus');
+  await go('B2');
+  await formula.fill('=3+5');
+  await formula.press('Enter');
+  const save = btn('保存草稿');
+  await save.click();
+  await expect(save).toBeDisabled();
+  await go('B2');
+  const enter = btn('进入工作表');
+  await enter.focus();
+  await enter.press('Enter');
+  await expect(gridFocus).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(enter).toBeFocused();
+  await enter.press('Enter');
+  await expect(gridFocus).toHaveCount(1);
+  const merge = btn('合并单元格');
+  await expect(merge).toBeDisabled();
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect(merge).toBeEnabled();
+  await merge.click();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await go('B2');
+  await expect(formula).toHaveValue(/3.*5/);
+  await btn('取消合并').click();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await go('C2');
+  await expect(formula).toHaveValue('');
+  await go('B2');
+  await expect(formula).toHaveValue(/3.*5/);
 });
