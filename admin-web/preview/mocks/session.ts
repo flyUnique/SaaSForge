@@ -1,6 +1,6 @@
 import { cancelScan, externalLogin } from './externalLogin';
 import { createMessaging } from './messaging';
-import { disconnectTabs, installLinkedTabs, openConsoleTab } from './linkedTabs';
+import { disconnectTabs, installLinkedTabs, openConsoleTab, type LinkedIdentity } from './linkedTabs';
 import { createSync } from './sync';
 import { createCache } from './cache';
 import { createRetention } from './retention';
@@ -18,7 +18,7 @@ import { createAgents } from './agents';
 import { createParsing } from './parsing';
 import { createReleaseCatalog } from './releaseCatalog';
 import { createReleases } from './releases';
-import { createDirectory } from './directory';
+import { createDirectory, type Directory } from './directory';
 import { createTenantExecutions } from './tenantInitialization';
 import { consoleApp, createTenantCatalog, createTenants, demoAdminUserId } from './tenants';
 import { createPermissionCatalog, createSecurity } from './security';
@@ -31,8 +31,12 @@ import { createReportsDemo } from './reports';
 import { contentDigest, installMockTransport, MockFailure, type DemoRequest, type Fields } from './runtime';
 
 let permissionsFor = createPermissionCatalog();
-let tenantCatalog: ReturnType<typeof createTenantCatalog> | undefined;
+let tenantCatalog = createTenantCatalog();
 let executions = createTenantExecutions(sessionFor);
+
+function directoryFor(tenantId: string): Directory {
+  return sessionFor(tenantId).directory;
+}
 
 function createSession(tenantId: string) {
   const ai = createAi(tenantId);
@@ -42,8 +46,8 @@ function createSession(tenantId: string) {
   const messaging = createMessaging(credentials);
   const agents = createAgents(tenantId, ai, operations, credentials);
   const security = createSecurity(tenantId, permissionsFor);
-  const directory = createDirectory(tenantId, permissionsFor, consoleApp.appId);
-  const catalog = (tenantCatalog ??= createTenantCatalog(directory));
+  const catalog = tenantCatalog;
+  const directory = createDirectory(tenantId, permissionsFor, consoleApp.appId, catalog);
   const tenant = () => catalog.context(tenantId);
   const files = createFilesDemo();
   const im = createIm(tenantId, createImChannels(tenantId, agents, directory, credentials), files);
@@ -53,7 +57,6 @@ function createSession(tenantId: string) {
   const bi = createBiDemo(exchange);
   const reports = createReportsDemo(bi.reportDatasets, files);
   return {
-    permissions: security.permissions,
     enqueueForApp: operations.enqueueForApp,
     advanceJobs: operations.advance,
     directory,
@@ -82,7 +85,7 @@ function createSession(tenantId: string) {
       createSync(tenantId, directory, operations.enqueue),
       security.handle,
       directory.handle,
-      createTenants(tenantId, permissionsFor, executions, directory, catalog),
+      createTenants(tenantId, permissionsFor, executions, directoryFor, catalog),
       httpProfiles.handle,
       (request: DemoRequest) => operations.schedules.handle(request, httpProfiles.requireScheduleProfile),
       operations.handle,
@@ -106,6 +109,7 @@ function createSession(tenantId: string) {
 
 const sessions = new Map<string, ReturnType<typeof createSession>>();
 let active = '';
+let linked: LinkedIdentity | undefined;
 // A demo password change only affects this tab until logout.
 let changedPassword: string | undefined;
 const nonce = crypto.randomUUID();
@@ -132,13 +136,26 @@ function sessionFor(tenantId: string) {
 }
 
 export function followInNewTab(path: string) {
-  openConsoleTab(path, active ? tenantCatalog?.context(active) : undefined);
+  const identity =
+    linked ??
+    (active
+      ? {
+          tenant: tenantCatalog.context(active),
+          profile: sessionFor(active).directory.profile(demoAdminUserId)
+        }
+      : undefined);
+  openConsoleTab(path, identity);
 }
 
 export function selectDemoTenant(tenantId: string) {
-  if (active && active !== tenantId) disconnectTabs();
+  const profile =
+    linked?.tenant.tenantId === tenantId ? linked.profile : sessionFor(tenantId).directory.profile(demoAdminUserId);
+  if (active && active !== tenantId) {
+    disconnectTabs();
+    linked = undefined;
+  }
   active = tenantId;
-  return sessionFor(tenantId).permissions.map((permission) => String(permission.permissionCode));
+  return profile;
 }
 
 export function resetDemo() {
@@ -147,8 +164,9 @@ export function resetDemo() {
   sessions.forEach((session) => session.close());
   sessions.clear();
   permissionsFor = createPermissionCatalog();
-  tenantCatalog = undefined;
+  tenantCatalog = createTenantCatalog();
   executions = createTenantExecutions(sessionFor);
+  linked = undefined;
   changedPassword = undefined;
   active = '';
 }
@@ -156,7 +174,7 @@ export function resetDemo() {
 export function installDemo() {
   installMockTransport((request) => {
     if (request.path === '/auth/bootstrap' || request.path.startsWith('/auth/external/')) return externalLogin(request);
-    if (request.path === '/auth/tenants' && request.method === 'GET' && active && tenantCatalog)
+    if (request.path === '/auth/tenants' && request.method === 'GET' && active)
       return tenantCatalog.available(demoAdminUserId, consoleApp.appId);
     if (request.path === '/auth/password' && request.method === 'PUT') return changePassword(request.body);
     // A public viewer can load a sample or read a token from its owning tab before login.
@@ -169,5 +187,6 @@ export function installDemo() {
       if (result !== undefined) return result;
     }
   });
-  return installLinkedTabs();
+  linked = installLinkedTabs();
+  return linked?.tenant;
 }

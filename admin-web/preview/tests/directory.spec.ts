@@ -36,7 +36,16 @@ test('组织树与员工分页，取消建档后重新创建，员工授权同�
   await main.getByRole('tab', { name: '角色管理' }).click();
   await rows.filter({ hasText: 'MEMBER' }).getByText('配置权限').click();
   await main.getByRole('tab', { name: '用户' }).click();
+  await expect(rows).toHaveCount(20);
+  await expect(rows.first()).toContainText('employee10');
+  await main.locator('.ant-pagination-next:visible').click();
+  await expect(rows).toHaveCount(7);
   await expect(employee).toContainText('preview_user');
+  const filter = main.getByLabel('搜索用户名或姓名');
+  await filter.fill('PREVIEW_USER');
+  await filter.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await expect(employee).toContainText('产品部');
 });
 
 test('业务角色按整组授权，保存后退出重进并检查回显', async ({ homePage: page }) => {

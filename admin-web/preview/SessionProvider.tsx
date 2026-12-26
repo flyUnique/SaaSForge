@@ -11,12 +11,13 @@ import { matchesDemoPassword, resetDemo, selectDemoTenant } from './mocks/sessio
 import { consoleApp, demoAdminUserId } from './mocks/tenants';
 
 function demoMe(tenant: TenantContext): AuthMeResponse {
+  const { displayName, roleCodes, permissionCodes } = selectDemoTenant(tenant.tenantId);
   return {
     tenant,
     app: consoleApp,
-    principal: { principalType: 'SYS_USER', principalId: demoAdminUserId, displayName: '常飞', userType: 'INTERNAL' },
-    roleCodes: ['SUPER_ADMIN'],
-    permissionCodes: selectDemoTenant(tenant.tenantId),
+    principal: { principalType: 'SYS_USER', principalId: demoAdminUserId, displayName, userType: 'INTERNAL' },
+    roleCodes,
+    permissionCodes,
     dataScopes: [],
     primaryOrgId: null,
     orgIds: [],
@@ -80,7 +81,10 @@ export function SessionProvider({ children, linkedTenant }: { children: ReactNod
       availableTenants,
       loadAvailableTenants,
       async refreshMe() {
-        return session?.me ?? null;
+        if (!session || getAuthSessionVersion() !== session.version) return null;
+        const me = demoMe(session.me.tenant);
+        setSession({ ...session, me });
+        return me;
       },
       async login({ account, password }) {
         if (account.trim() !== 'admin' || !(await matchesDemoPassword(password)))

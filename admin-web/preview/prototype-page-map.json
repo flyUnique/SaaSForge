@@ -513,7 +513,8 @@
       "tests": [
         "tenants.spec.ts",
         "tenantInitialization.spec.ts",
-        "tenantAccess.spec.ts"
+        "tenantAccess.spec.ts",
+        "tenantMembers.spec.ts"
       ]
     },
     {
@@ -852,7 +853,8 @@
       "rendering": "production-component",
       "tests": [
         "directory.spec.ts",
-        "tenantInitialization.spec.ts"
+        "tenantInitialization.spec.ts",
+        "tenantMembers.spec.ts"
       ]
     },
     {

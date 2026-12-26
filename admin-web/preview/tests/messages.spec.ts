@@ -212,7 +212,11 @@ test('手动发送按所选受众逐人生成记录，用户和角色重合时�
   await expect(dialog).toBeHidden();
   await expect(main).toContainText('共 37 条');
   await expect(rows.filter({ hasText: '1002' })).toHaveCount(1);
-  await expect(rows.first()).toContainText('1027');
+  // 周宁也是审计员，另外七名收件人来自研发部。
+  for (const id of ['1003', '1008', '1012', '1016', '1020', '1024', '1028']) {
+    await expect(rows.filter({ hasText: id })).toHaveCount(1);
+  }
+  await expect(rows.first()).toContainText('1028');
 });
 
 test('协作组织在窄屏确认重发后核对回执，清除筛选仍可继续查看记录', async ({ entryPage: page }) => {

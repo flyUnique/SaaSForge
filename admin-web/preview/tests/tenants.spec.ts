@@ -8,8 +8,10 @@ test('租户成员分页、按姓名查询、批量绑定和解绑后重开抽�
   const open = () => row.getByText('成员', { exact: true }).click();
   await open();
   await expect(drawer.getByLabel('选择 常飞（admin）')).toBeDisabled();
+  await expect(drawer.getByText('员工 27', { exact: true })).toBeVisible();
   await drawer.locator('li.ant-pagination-item-2').click();
   await expect(drawer.getByText('员工 28', { exact: true })).toBeVisible();
+  await expect(drawer.getByText('李言', { exact: true })).toBeVisible();
   await drawer.getByLabel('账号或姓名').fill('李言');
   await drawer.getByText('查询', { exact: true }).click();
   await expect(drawer.getByText('未绑定', { exact: true })).toHaveCount(1);
@@ -20,6 +22,9 @@ test('租户成员分页、按姓名查询、批量绑定和解绑后重开抽�
   await drawer.getByRole('button', { name: '关闭' }).last().click();
   await expect(drawer).toBeHidden();
   await open();
+  await drawer.getByLabel('账号或姓名').fill('EMPLOYEE3');
+  await drawer.getByLabel('账号或姓名').press('Enter');
+  await expect(drawer.getByText('已绑定', { exact: true })).toHaveCount(1);
   await select.check();
   await drawer.getByText('批量解绑（1）').click();
   const confirm = page.getByRole('dialog', { name: /确认解绑这/ });

@@ -132,14 +132,17 @@ test('新增员工后按用户编号翻页，第二页可提议绑定且仅本�
   await form.locator('#createEmployee_password').fill('Preview-1234');
   await form.locator('#createEmployee_displayName').fill('渠道新同事');
   await form.getByText('确定', { exact: true }).click();
-  await expect(list.locator('tr[data-row-key]').filter({ hasText: '渠道新同事' })).toBeVisible();
+  const employee = list.locator('tr[data-row-key]').filter({ hasText: '渠道新同事' });
+  await expect(employee).toBeVisible();
+  const userId = await employee.getAttribute('data-row-key');
+  expect(userId).toMatch(/^\d+$/);
 
   const { main, button } = await channels(page);
   await button('管理渠道身份').click();
   const target = main.getByRole('combobox', { name: '目标用户', exact: true });
   await choose(page, target, '员工 20 · 1020', '员工 20');
   await button('加载更多目标用户').click();
-  await choose(page, target, '渠道新同事 · 3001', '渠道新同事');
+  await choose(page, target, '渠道新同事 · ' + userId, '渠道新同事');
   await button('加载更多目标用户').click();
   await expect(button('加载更多目标用户')).toBeHidden();
   await main.getByLabel('提议的外部身份').fill('demo-other');

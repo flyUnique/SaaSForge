@@ -3,6 +3,8 @@ import type {
   IamTenantAppInitializationTemplateVersion
 } from '../../../packages/platform-console/src/shared/api/iamApi';
 import type { PermissionCatalog } from './security';
+import { demoAdminUserId, demoTenants } from './tenants';
+import { searchAccounts, type TenantAccounts } from './tenantAccounts';
 import { dataScopeKey } from '../../../packages/platform-console/src/features/tenant-initialization/initializationModel';
 import { normalizeIamAudienceConfig } from '../../../packages/platform-console/src/features/messages/notificationRecipientModel';
 import {
@@ -10,29 +12,36 @@ import {
   platformMenuDefinitions,
   type MenuDefinition
 } from '../../../packages/platform-console/src/iam/consoleMenuCatalog';
-import { advance, keywordMatches, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
 const now = () => new Date().toISOString();
 const active = () => ({ status: 'ACTIVE', createdAt: now(), updatedAt: now() });
 
-export function createDirectory(tenantId: string, permissionsFor: PermissionCatalog, appId: string) {
+export function createDirectory(
+  tenantId: string,
+  permissionsFor: PermissionCatalog,
+  appId: string,
+  catalog: TenantAccounts
+) {
+  const sample = demoTenants.some((tenant) => tenant.tenantId === tenantId);
+  const roster = catalog.members.get(tenantId) ?? new Map<string, string>();
   const permissions = permissionsFor(appId);
   let sequence = 3000;
   const next = () => String(++sequence);
-  const orgs = ['总部', '产品部', '研发部', '运营部'].map((orgName, i) => ({
+  const orgs = (sample ? ['总部', '产品部', '研发部', '运营部'] : ['全公司']).map((orgName, i) => ({
     ...active(),
     tenantId,
     orgId: String(11 + i),
     orgName,
-    orgCode: 'org-' + i,
+    orgCode: i ? 'org-' + i : 'ROOT',
     orgType: i ? 'DEPARTMENT' : 'PLATFORM',
     path: i ? '/11/' + (11 + i) + '/' : '/11/',
     level: i ? 2 : 1,
     parentId: i ? '11' : undefined,
     sortNo: i,
-    leaderUserId: i ? undefined : '1001'
+    leaderUserId: !i && sample ? demoAdminUserId : undefined
   }));
-  const positions: Fields[] = orgs.map((org, index) => ({
+  const positions: Fields[] = (sample ? orgs : []).map((org, index) => ({
     ...active(),
     tenantId,
     orgId: org.orgId,
@@ -44,21 +53,25 @@ export function createDirectory(tenantId: string, permissionsFor: PermissionCata
     ['SUPER_ADMIN', '超级管理员'],
     ['MEMBER', '成员'],
     ['AUDITOR', '审计员']
-  ].map(([roleCode, roleName], i) => ({
-    ...active(),
-    tenantId,
-    roleId: String(i + 101),
-    roleCode,
-    roleName,
-    userType: 'INTERNAL'
-  }));
-  const scopes: IamDataScope[] = (['SELF', 'DEPARTMENT', 'ALL'] as const).map((scopeType, i) => ({
-    tenantId,
-    dataScopeId: String(i + 21),
-    resourceCode: 'bi:dashboard',
-    scopeType
-  }));
-  const roleScopes = new Map<string, string[]>([['102', ['21']]]);
+  ]
+    .slice(0, sample ? 3 : 1)
+    .map(([roleCode, roleName], i) => ({
+      ...active(),
+      tenantId,
+      roleId: String(i + 101),
+      roleCode,
+      roleName,
+      userType: 'INTERNAL'
+    }));
+  const scopes: IamDataScope[] = (['SELF', 'DEPARTMENT', 'ALL'] as const)
+    .slice(0, sample ? 3 : 0)
+    .map((scopeType, i) => ({
+      tenantId,
+      dataScopeId: String(i + 21),
+      resourceCode: 'bi:dashboard',
+      scopeType
+    }));
+  const roleScopes = new Map<string, string[]>(sample ? [['102', ['21']]] : []);
   type RoleAccess = Map<string, { revision: string; permissionIds: string[] }>;
   const accessByApp = new Map<string, RoleAccess>();
   function permissionAccess(targetAppId: string) {
@@ -161,14 +174,7 @@ export function createDirectory(tenantId: string, permissionsFor: PermissionCata
     );
     return { menus, permissions: directory };
   }
-  const users = Array.from({ length: 28 }, (_, index) => ({
-    ...active(),
-    tenantId,
-    userId: String(index + 1001),
-    username: index ? 'employee' + index : 'admin',
-    displayName: ['常飞', '周宁', '王珊', '李言'][index] ?? '员工 ' + (index + 1),
-    userType: 'INTERNAL'
-  }));
+  const users = catalog.accounts.filter((user) => roster.has(user.userId));
   const assignments = new Map(
     users.map((user, i) => [user.userId, new Set([i === 0 ? '101' : i === 1 ? '103' : '102'])])
   );
@@ -203,7 +209,7 @@ export function createDirectory(tenantId: string, permissionsFor: PermissionCata
     orgId: orgs[i % orgs.length].orgId,
     primaryMember: true,
     leader: i === 0,
-    positionId: positions[i % positions.length].positionId
+    positionId: positions[i % orgs.length]?.positionId
   }));
 
   const orgById = (id: unknown) => record(orgs, (org) => org.orgId === id);
@@ -218,6 +224,7 @@ export function createDirectory(tenantId: string, permissionsFor: PermissionCata
       }));
     return {
       ...user,
+      tenantId,
       organizationMemberships,
       primaryOrganization: organizationMemberships.find((item) => item.primaryMember)
     };
@@ -243,6 +250,34 @@ export function createDirectory(tenantId: string, permissionsFor: PermissionCata
     if (index !== -1) members.splice(index, 1);
     const rest = members.filter((member) => member.userId === userId);
     if (rest.length && !rest.some((member) => member.primaryMember)) rest[0].primaryMember = true;
+  }
+  function bind(selected: typeof users, grantSuperAdmin: boolean) {
+    for (const user of selected) {
+      roster.set(user.userId, now());
+      users.push(user);
+      assignments.set(user.userId, new Set(grantSuperAdmin ? [adminRoleId] : []));
+    }
+    users.sort((a, b) => a.userId.localeCompare(b.userId, 'en', { numeric: true }));
+  }
+  function unbind(userId: string) {
+    const user = record(users, (candidate) => candidate.userId === userId);
+    roster.delete(userId);
+    assignments.delete(userId);
+    for (const member of members.filter((item) => item.userId === userId)) removeMember(userId, member.orgId);
+    for (const org of orgs) if (org.leaderUserId === userId) org.leaderUserId = undefined;
+    users.splice(users.indexOf(user), 1);
+  }
+  function profile(userId: string) {
+    const { displayName } = record(users, (user) => user.userId === userId);
+    const assigned = roles.filter(
+      (role) => role.status === 'ACTIVE' && assignments.get(userId)?.has(String(role.roleId))
+    );
+    const roleCodes = assigned.map((role) => String(role.roleCode));
+    const grants = new Set(assigned.flatMap((role) => access.get(String(role.roleId))?.permissionIds ?? []));
+    const permissionCodes = permissions
+      .filter((item) => roleCodes.includes('SUPER_ADMIN') || grants.has(String(item.permissionId)))
+      .map((item) => String(item.permissionCode));
+    return { displayName, roleCodes, permissionCodes };
   }
   function organization({ method, path, body, params }: DemoRequest) {
     const [, , kind, id, operation] = path.split('/');
@@ -342,22 +377,11 @@ export function createDirectory(tenantId: string, permissionsFor: PermissionCata
       );
     }
     if (!id && method === 'POST') {
-      if (users.some((item) => item.username === body.username)) throw new MockFailure('员工账号已存在');
       orgById(body.orgId);
-      const user = {
-        ...active(),
-        tenantId,
-        userId: next(),
-        username: String(body.username),
-        displayName: String(body.displayName),
-        email: body.email,
-        mobile: body.mobile,
-        userType: 'INTERNAL'
-      };
-      users.unshift(user);
-      assignments.set(user.userId, new Set());
+      const user = catalog.register(String(body.username), String(body.displayName), body);
+      bind([user], false);
       assign({ orgId: body.orgId, userId: user.userId, positionId: body.positionId, primaryMember: true });
-      return user;
+      return { ...user, tenantId };
     }
     const user = record(users, (item) => item.userId === id);
     if (op === 'organizations') {
@@ -372,18 +396,19 @@ export function createDirectory(tenantId: string, permissionsFor: PermissionCata
     }
     if (method === 'GET')
       return { employee: employee(user), roles: roles.filter((role) => assignments.get(id)?.has(String(role.roleId))) };
-    if (method === 'PUT')
-      return Object.assign(user, {
+    if (method === 'PUT') {
+      Object.assign(user, {
         displayName: body.displayName,
         mobile: body.mobile,
         email: body.email,
         updatedAt: now()
       });
+      return { ...user, tenantId };
+    }
     if (method === 'DELETE') {
       if (isAdmin(id)) throw new MockFailure('不能删除超级管理员', 409, 'IAM_SUPER_ADMIN_DELETE_FORBIDDEN');
-      assignments.delete(id);
-      for (const member of members.filter((item) => item.userId === id)) removeMember(id, member.orgId);
-      users.splice(users.indexOf(user), 1);
+      unbind(id);
+      if (![...catalog.members.values()].some((bindings) => bindings.has(id))) user.status = 'DISABLED';
       return null;
     }
   }
@@ -452,12 +477,11 @@ export function createDirectory(tenantId: string, permissionsFor: PermissionCata
     }
     const selected = users.filter(
       (user) =>
-        user.userType === role.userType &&
-        assignments.get(user.userId)?.has(roleId) === (action !== 'assignable-users') &&
-        keywordMatches(params, [user.displayName, user.username])
+        user.userType === role.userType && assignments.get(user.userId)?.has(roleId) === (action !== 'assignable-users')
     );
+    if (action === 'employees') return pageOf(selected.map(employee), params);
     return pageOf(
-      selected.map((user) => ({
+      searchAccounts(selected, params).map((user) => ({
         ...employee(user),
         primaryOrganizationName: employee(user).primaryOrganization?.orgName
       })),
@@ -504,7 +528,7 @@ export function createDirectory(tenantId: string, permissionsFor: PermissionCata
       )
       .map(employee);
   }
-  return { handle, users, audience, applyInitialization };
+  return { handle, users, audience, applyInitialization, bind, unbind, profile };
 }
 
 export type Directory = ReturnType<typeof createDirectory>;

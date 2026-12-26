@@ -1,5 +1,6 @@
 import { historyResult } from './history';
 import type { Directory } from './directory';
+import { createTenantAccounts, searchAccounts } from './tenantAccounts';
 import { parseTenantContext } from '../../../packages/platform-console/src/shared/api/authContract';
 import type { TenantContext } from '../../../packages/platform-console/src/shared/api/authTypes';
 import { keywordMatches, matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
@@ -28,7 +29,7 @@ export function isDevelopmentTenant(tenantId: string) {
   return demoTenants.some((tenant) => tenant.tenantId === tenantId && tenant.tenantCode === 'dev');
 }
 
-export function createTenantCatalog({ users }: Directory) {
+export function createTenantCatalog() {
   let sequence = 1500;
   const next = () => String(++sequence);
   const builtin = { createdAt: now(), updatedAt: now(), isolationMode: 'SHARED_SCHEMA', status: 'ACTIVE' };
@@ -38,9 +39,7 @@ export function createTenantCatalog({ users }: Directory) {
     builtin: owner.tenantType === 'ADMIN',
     apps
   }));
-  const members = new Map(
-    tenants.map((tenant) => [tenant.tenantId, new Map(users.slice(0, 2).map((user) => [user.userId, now()]))])
-  );
+  const accounts = createTenantAccounts(demoTenants);
   const audit = {
     createdByType: 'SYS_USER',
     createdById: demoAdminUserId,
@@ -82,21 +81,21 @@ export function createTenantCatalog({ users }: Directory) {
       .filter(
         (tenant) =>
           tenant.status === 'ACTIVE' &&
-          members.get(tenant.tenantId)?.has(userId) &&
+          accounts.members.get(String(tenant.tenantId))?.has(userId) &&
           (tenant.apps as typeof apps).some((app) => app.appId === appId && app.status === 'ACTIVE')
       )
       .map(parseTenantContext)
       .sort((a, b) => a.tenantId.localeCompare(b.tenantId, 'en', { numeric: true }));
   }
-  return { tenants, members, templates, versions, next, builtin, audit, context, available };
+  return { tenants, ...accounts, templates, versions, next, builtin, audit, context, available };
 }
 
 export function createTenants(
   activeTenantId: string,
   permissionsFor: PermissionCatalog,
   executions: TenantExecutions,
-  { users }: Directory,
-  { tenants, members, templates, versions, next, builtin, audit }: ReturnType<typeof createTenantCatalog>
+  directoryFor: (tenantId: string) => Directory,
+  { tenants, members, accounts, templates, versions, next, builtin, audit }: ReturnType<typeof createTenantCatalog>
 ) {
   function submit(tenant: Fields, appId: string, mode: 'MANUAL' | 'TENANT_CREATED' | 'TENANT_APP_CHANGED') {
     const tenantId = String(tenant.tenantId);
@@ -289,12 +288,15 @@ export function createTenants(
     }
     if (operation === 'user-candidates')
       return pageOf(
-        users
-          .filter((user) => keywordMatches(params, [user.displayName, user.username, user.userId]))
-          .map((user) => ({ ...user, bound: bound.has(user.userId), boundAt: bound.get(user.userId) })),
+        searchAccounts(accounts, params).map((user) => ({
+          ...user,
+          bound: bound.has(user.userId),
+          boundAt: bound.get(user.userId)
+        })),
         params
       );
     if (operation !== 'users') return;
+    const users = accounts.filter((user) => user.status === 'ACTIVE');
     if (method === 'GET')
       return users
         .filter((user) => bound.has(user.userId))
@@ -302,11 +304,14 @@ export function createTenants(
     if (method === 'DELETE') {
       if (id === activeTenantId && userId === demoAdminUserId)
         throw new MockFailure('不能解绑当前用户', 409, 'IAM_TENANT_USER_SELF_UNBIND');
-      if (!bound.delete(userId)) throw new MockFailure('用户未绑定', 409, 'IAM_TENANT_USER_NOT_BOUND');
+      if (!bound.has(userId)) throw new MockFailure('用户未绑定', 409, 'IAM_TENANT_USER_NOT_BOUND');
+      directoryFor(id).unbind(userId);
     } else if (method === 'POST') {
       const ids = body.userIds as string[];
       if (ids.some((key) => bound.has(key))) throw new MockFailure('用户已绑定', 409, 'IAM_TENANT_USER_ALREADY_BOUND');
-      ids.forEach((key) => bound.set(key, now()));
+      const selected = users.filter((user) => ids.includes(user.userId));
+      if (selected.length !== ids.length) throw new MockFailure('用户不存在或已停用', 409, 'IAM_USER_NOT_FOUND');
+      directoryFor(id).bind(selected, body.grantSuperAdmin === true);
     } else return;
     return null;
   };

@@ -1,7 +1,7 @@
 import { imPage, type createImChannels } from './imChannels';
 import type { createFilesDemo } from './files';
 import { imConversation, type ConversationSample } from './imConversation';
-import { isDevelopmentTenant } from './tenants';
+import { demoAdminUserId, isDevelopmentTenant } from './tenants';
 import { MockFailure, record, type DemoRequest } from './runtime';
 
 export function createIm(
@@ -18,8 +18,11 @@ export function createIm(
     rooms.push(room);
     return room.conversation;
   }
-  create('61', '41', 'review');
-  create('62', '42', 'handoff');
+  const people = directory.users();
+  if (people.some((user) => user.id === '1002') && people.some((user) => user.id === demoAdminUserId)) {
+    create('61', '41', 'review');
+    create('62', '42', 'handoff');
+  }
   // Exercise real 20-item cursors without changing the first tenant's short list.
   if (isDevelopmentTenant(tenantId)) {
     for (let n = 63; n < 82; n++) create(String(n), '41', 'archive');
