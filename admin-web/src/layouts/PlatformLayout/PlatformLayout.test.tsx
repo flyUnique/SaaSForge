@@ -438,6 +438,19 @@ describe('PlatformLayout', () => {
     return <><button onClick={() => navigate('/platform/im/channels')}>跳至 IM 渠道</button><button onClick={() => navigate(-1)}>返回上一页</button></>;
   }
 
+  it('returns from a nested studio to the Agent list through its only navigation entry', async () => {
+    authMock.state.permissionsSet = new Set(['agent:definition:read']);
+    render(<MemoryRouter initialEntries={['/platform/agents/1/studio']}>
+      <Routes><Route element={<PlatformLayout />}>
+        <Route path="/platform/agents/:id/studio" element={<div>正在编排</div>} />
+        <Route path="/platform/agents" element={<div>定义与发布</div>} />
+      </Route></Routes>
+    </MemoryRouter>);
+    expect(screen.getByText('正在编排')).toBeVisible();
+    await userEvent.click(screen.getByRole('menuitem', { name: /Agent 管理/ }));
+    expect(await screen.findByText('定义与发布')).toBeVisible();
+  });
+
   it('uses the Agent directory as primary navigation without rendering duplicate page tabs', async () => {
     const user = userEvent.setup();
     authMock.state.permissionsSet = new Set(['im:conversation:read', 'im:channel:manage', 'im:diagnostic:read']);

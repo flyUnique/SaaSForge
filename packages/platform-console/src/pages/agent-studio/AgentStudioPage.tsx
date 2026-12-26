@@ -956,11 +956,11 @@ function ModelPanel({ content, models, update, onSchemaError, disabled }: PanelP
         onChange={(modelProfileCode) => update({ modelProfileCode })} />
     </label>
     <label className="agent-studio-field"><span>Temperature</span>
-      <InputNumber disabled={disabled} min={0} max={2} step={0.1} value={Number(content.modelParameterOverrides.temperature ?? 0.3)}
+      <InputNumber aria-label="Temperature" disabled={disabled} min={0} max={2} step={0.1} value={Number(content.modelParameterOverrides.temperature ?? 0.3)}
         onChange={(value) => update({ modelParameterOverrides: { ...content.modelParameterOverrides, temperature: value ?? 0.3 } })} />
     </label>
     <label className="agent-studio-field"><span>最大输出 Token</span>
-      <InputNumber disabled={disabled} min={1} value={Number(content.maxOutputTokens)}
+      <InputNumber aria-label="最大输出 Token" disabled={disabled} min={1} value={Number(content.maxOutputTokens)}
         onChange={(value) => update({ maxOutputTokens: String(value ?? 1) })} />
     </label>
     <OutputSchemaEditor disabled={disabled} value={content.outputSchema} onChange={(outputSchema) => update({ outputSchema })} onError={onSchemaError} />
@@ -998,10 +998,10 @@ function OutputSchemaEditor({ value, onChange, onError, disabled }: {
 
 function LimitsPanel({ content, update, disabled }: PanelProps) {
   return <div className="agent-studio-form-grid">
-    <label className="agent-studio-field"><span>模型轮次</span><InputNumber disabled={disabled} min={1} value={content.maxModelTurns} onChange={(value) => update({ maxModelTurns: value ?? 1 })} /></label>
-    <label className="agent-studio-field"><span>工具调用</span><InputNumber disabled={disabled} min={1} value={content.maxToolCalls} onChange={(value) => update({ maxToolCalls: value ?? 1 })} /></label>
-    <label className="agent-studio-field"><span>写操作</span><InputNumber disabled={disabled} min={1} value={content.maxWriteActions} onChange={(value) => update({ maxWriteActions: value ?? 1 })} /></label>
-    <label className="agent-studio-field"><span>最长运行（毫秒）</span><InputNumber disabled={disabled} min={1000} value={Number(content.maxWallClockMillis)} onChange={(value) => update({ maxWallClockMillis: String(value ?? 1000) })} /></label>
+    <label className="agent-studio-field"><span>模型轮次</span><InputNumber aria-label="模型轮次" disabled={disabled} min={1} value={content.maxModelTurns} onChange={(value) => update({ maxModelTurns: value ?? 1 })} /></label>
+    <label className="agent-studio-field"><span>工具调用</span><InputNumber aria-label="工具调用" disabled={disabled} min={1} value={content.maxToolCalls} onChange={(value) => update({ maxToolCalls: value ?? 1 })} /></label>
+    <label className="agent-studio-field"><span>写操作</span><InputNumber aria-label="写操作" disabled={disabled} min={1} value={content.maxWriteActions} onChange={(value) => update({ maxWriteActions: value ?? 1 })} /></label>
+    <label className="agent-studio-field"><span>最长运行（毫秒）</span><InputNumber aria-label="最长运行（毫秒）" disabled={disabled} min={1000} value={Number(content.maxWallClockMillis)} onChange={(value) => update({ maxWallClockMillis: String(value ?? 1000) })} /></label>
     <label className="agent-studio-field agent-studio-field-wide"><span>最低审批</span><Select aria-label="最低审批" disabled={disabled} value={content.minimumApprovalMode}
       options={['NONE', 'SINGLE', 'DUAL'].map((value) => ({ value }))} onChange={(minimumApprovalMode) => update({ minimumApprovalMode })} /></label>
   </div>;

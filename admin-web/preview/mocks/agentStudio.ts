@@ -157,15 +157,19 @@ export function createAgentStudio(
   function schedule(agent: AgentItem, { method, body }: DemoRequest, bindingId: string, action: string) {
     const { definitionId } = agent.definition;
     const rows = schedules.filter((r) => r.definitionId === definitionId);
+    const requireRoute = (alias: unknown) => {
+      if (!catalog.routes().some((route) => route.definitionId === definitionId && route.alias === alias))
+        throw new MockFailure('运行别名未绑定已发布版本', 409);
+    };
     if (method === 'GET') return rows.map(view);
     if (bindingId) {
       const row = record(rows, (r) => r.bindingId === bindingId);
+      if (action === 'enable') requireRoute(row.aliasName);
       scheduler.setEnabled(row.plan, action === 'enable');
       return view(row);
     }
     const { aliasName, cronExpression } = body;
-    if (!agent.aliases.some((a) => a.aliasCode === aliasName && a.status === 'ACTIVE'))
-      throw new MockFailure('运行别名未绑定已发布版本');
+    if (body.enabled) requireRoute(aliasName);
     const parts = String(cronExpression).trim().split(/\s+/);
     if (parts.length !== 6 || parts.some((p) => !/^[0-9*?/#,A-Z-]+$/i.test(p)))
       throw new MockFailure('请填写有效的六段 Cron 表达式');

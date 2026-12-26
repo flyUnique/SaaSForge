@@ -228,8 +228,10 @@ export function PlatformConsoleLayout({
           onPreload={preloadPage}
           onClick={({ key, keyPath }) => {
             navigation.closeOnSelect();
-            // Clicking the current section keeps its active secondary page.
-            if (key !== activeWorkspaceSection?.entries[0].path || keyPath.length === 1) navigate(String(key));
+            // Preserve the active subtab only when a section has multiple secondary pages.
+            const keepSubtab = activeWorkspaceSection && activeWorkspaceSection.entries.length > 1
+              && key === activeWorkspaceSection.entries[0].path && keyPath.length > 1;
+            if (!keepSubtab) navigate(String(key));
           }}
         />
       </NavigationSidebar>
