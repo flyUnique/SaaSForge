@@ -133,7 +133,7 @@ it.each([false, true])('preserves an HTTP callback recipient with explicit MQ or
 
 it('keeps an HTTP rule test locked during confirmation and sends the selected registered target', async () => {
   const submit = vi.fn();
-  render(<MessageEventRuleDebugModal open saving={false} result={null} triggerDefinitions={[]}
+  render(<MessageEventRuleDebugModal open saving={false} result={null} onClearResult={vi.fn()} triggerDefinitions={[]}
     rule={{
       mqBindingCode: null, id: '101', appId: '2', tenantId: '9', ruleCode: 'callback', ruleName: 'Callback',
       triggerKind: 'EVENT', triggerCode: 'test', triggerSchemaVersion: 1, status: 'ENABLED', priority: 0,

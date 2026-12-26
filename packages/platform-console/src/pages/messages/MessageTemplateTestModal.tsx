@@ -1,4 +1,3 @@
-import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useConfirmAction } from '../../shared/design/useFeedback';
 import { Alert, Collapse, Descriptions, Form, Input, Modal, Select, Space, Tag } from 'antd';
@@ -28,6 +27,7 @@ type MessageTemplateTestModalProps = {
   saving: boolean;
   template: MessageTemplate | null;
   result: MessageTemplateTestResult | null;
+  onClearResult: () => void;
   onCancel: () => void;
   onSubmit: (payload: MessageTemplateTestPayload) => Promise<void> | void;
 };
@@ -42,14 +42,14 @@ export function MessageTemplateTestModal({
   saving,
   template,
   result,
+  onClearResult,
   onCancel,
   onSubmit
 }: MessageTemplateTestModalProps) {
-  const submitLock = useSubmissionLock();
   const confirmAction = useConfirmAction();
   const [form] = Form.useForm<TemplateTestFormValues>();
   const editor = useEditorInteraction({ open, identity: template, busy: saving, onClose: onCancel });
-  const [localError, setLocalError] = useState<string>();
+  const [advanced, setAdvanced] = useState<string[]>([]);
   const schema = useMemo(() => parseSchema(template?.variablesSchema), [template?.variablesSchema]);
   const liveSend = Boolean(Form.useWatch('liveSend', form));
   const testChannel = Form.useWatch('testChannel', form);
@@ -73,54 +73,43 @@ export function MessageTemplateTestModal({
       channelAccountId: undefined,
       testSignName: undefined
     });
-    setLocalError(undefined);
+    setAdvanced([]);
   }, [form, open, schema.fields, template]);
 
-  async function submit(values: TemplateTestFormValues) {
-    return submitLock.run(async () => {
-    if (!template || schema.error) {
-      return;
-    }
-    try {
-      const variables = buildTemplateTestVariables(
-        schema.fields,
-        values.variables ?? {},
-        values.advancedVariablesJson
-      );
-      setLocalError(undefined);
-      await onSubmit({
-        variables,
-        liveSend: Boolean(values.liveSend),
-        ...buildNotificationTestRecipient(values)
-      });
-    } catch (error) {
-      setLocalError(error instanceof Error ? error.message : '模板预览/试发失败');
-      throw error;
-    }
-
-    });
-  }
-
   async function handleOk() {
-    if (schema.error) {
-      setLocalError(schema.error);
-      return;
-    }
+    if (!template || schema.error) return;
     const values = await form.validateFields();
-    if (template?.status === 'ARCHIVED' && values.liveSend) {
-      setLocalError('归档版本仅支持预览');
+    if (template.status === 'ARCHIVED' && values.liveSend) {
+      editor.setError('归档版本仅支持预览');
       return;
     }
+    let variables: Record<string, string>;
+    try {
+      variables = buildTemplateTestVariables(schema.fields, values.variables ?? {}, values.advancedVariablesJson);
+    } catch (error) {
+      setAdvanced(['advanced-variables']);
+      editor.reportFieldError(form, 'advancedVariablesJson',
+        error instanceof Error ? error.message : '高级变量 JSON 无效');
+      return;
+    }
+    const submit = async () => onSubmit({
+      variables,
+      liveSend: Boolean(values.liveSend),
+      ...buildNotificationTestRecipient(values)
+    });
     if (values.liveSend && values.testChannel) {
       await confirmAction({
         ...notificationLiveSendConfirmConfig(values.testChannel, 'template'),
-        title: notificationLiveSendConfirmConfig(values.testChannel, 'template').title,
         danger: true,
-        onConfirm: async () => submit(values)
+        onConfirm: submit
       });
       return;
     }
-    await submit(values);
+    try {
+      await submit();
+    } catch (error) {
+      editor.setError(error instanceof Error ? error.message : '模板预览失败，请检查输入后重试。');
+    }
   }
 
   return (
@@ -157,9 +146,15 @@ export function MessageTemplateTestModal({
           </Descriptions>
         ) : null}
         {schema.error ? <Alert type="error" showIcon message="模板变量 Schema 无效" description={schema.error} /> : null}
-        {localError ? <Alert type="error" showIcon message="模板预览/试发失败" description={localError} /> : null}
 
-        <Form scrollToFirstError={{ focus: true }} onValuesChange={editor.markDirty}
+        <Form scrollToFirstError={{ focus: true }} disabled={editor.pending}
+          onValuesChange={() => {
+            editor.markDirty();
+            editor.setError(undefined);
+            if (result) onClearResult();
+            if (form.getFieldError('advancedVariablesJson').length)
+              form.setFields([{ name: 'advancedVariablesJson', errors: [] }]);
+          }}
           form={form}
           layout="vertical"
           initialValues={{ variables: {}, advancedVariablesJson: '{}', liveSend: false, phoneCountryCode: '+86' }}
@@ -172,6 +167,8 @@ export function MessageTemplateTestModal({
           ) : null}
 
           <Collapse
+            activeKey={advanced}
+            onChange={setAdvanced}
             ghost
             items={[{
               key: 'advanced-variables',

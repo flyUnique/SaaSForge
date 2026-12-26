@@ -167,6 +167,7 @@ export function useMessageTemplates(
     if (!templateTestTemplate) {
       return;
     }
+    setTemplateTestResult(null);
     setTemplateTestSaving(true);
     try {
       const next = await testMessageTemplate(
@@ -181,8 +182,7 @@ export function useMessageTemplates(
         message.warning(next.message || '模板预览/试发未成功');
       }
     } catch {
-      message.error('模板预览/试发失败');
-      throw new Error('template-test-failed');
+      throw new Error('模板预览/试发失败，请检查输入后重试。');
     } finally {
       setTemplateTestSaving(false);
     }
@@ -297,6 +297,7 @@ export function useMessageTemplates(
     templateTestSaving,
     templateTestTemplate,
     templateTestResult,
+    clearTemplateTestResult: () => setTemplateTestResult(null),
     historyOpen,
     historyCode,
     historyVersions,

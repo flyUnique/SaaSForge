@@ -164,6 +164,7 @@ export function MessagesPage({
     debugModalOpen,
     debugSaving,
     debugResult,
+    clearDebugResult,
     rulePagination,
     templateChoiceOwnerScope,
     setRuleEditorOwnerScope,
@@ -199,6 +200,7 @@ export function MessagesPage({
     templateTestSaving,
     templateTestTemplate,
     templateTestResult,
+    clearTemplateTestResult,
     historyOpen,
     historyCode,
     historyVersions,
@@ -1121,6 +1123,7 @@ export function MessagesPage({
         saving={templateTestSaving}
         template={templateTestTemplate}
         result={templateTestResult}
+        onClearResult={clearTemplateTestResult}
         onCancel={closeTemplateTestModal}
         onSubmit={handleTemplateTestSubmit}
       />
@@ -1156,6 +1159,7 @@ export function MessagesPage({
         triggerCatalog={triggerCatalog}
         triggerDefinitions={triggerDefinitions}
         result={debugResult}
+        onClearResult={clearDebugResult}
         onCancel={closeDebugRuleModal}
         onSubmit={handleDebugRuleSubmit}
       />

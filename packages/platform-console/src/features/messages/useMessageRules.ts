@@ -100,6 +100,7 @@ export function useMessageRules(
     if (!debugRule) {
       return;
     }
+    setDebugResult(null);
     setDebugSaving(true);
     try {
       const next = await testMessageEventRule(
@@ -114,8 +115,7 @@ export function useMessageRules(
         message.warning(next.message || '调试未通过');
       }
     } catch {
-      message.error('规则调试失败');
-      throw new Error('rule-debug-failed');
+      throw new Error('规则调试失败，请检查输入后重试。');
     } finally {
       setDebugSaving(false);
     }
@@ -189,6 +189,7 @@ export function useMessageRules(
     debugModalOpen,
     debugSaving,
     debugResult,
+    clearDebugResult: () => setDebugResult(null),
     rulePagination,
     templateChoiceOwnerScope,
     setRuleEditorOwnerScope,

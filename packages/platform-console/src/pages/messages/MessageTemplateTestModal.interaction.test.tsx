@@ -14,7 +14,7 @@ it('keeps the real-send confirmation and parent pending through rejection, then 
   let reject!: (error: Error) => void;
   const submit = vi.fn(() => new Promise<void>((_, fail) => { reject = fail; }));
   const cancel = vi.fn();
-  renderWithDesign(<MessageTemplateTestModal open saving={false} template={template} result={null} onSubmit={submit} onCancel={cancel} />);
+  renderWithDesign(<MessageTemplateTestModal open saving={false} template={template} result={null} onClearResult={vi.fn()} onSubmit={submit} onCancel={cancel} />);
   await userEvent.click(screen.getByRole('checkbox', { name: '真实发送到测试通道' }));
   await userEvent.click(screen.getByRole('combobox', { name: '测试通道' }));
   await userEvent.click(screen.getByText('邮件', { selector: '.ant-select-item-option-content' }));

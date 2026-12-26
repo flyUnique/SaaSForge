@@ -3,7 +3,7 @@ import type { CatalogProgress } from '../../features/messages/notificationCompos
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useConfirmAction } from '../../shared/design/useFeedback';
 import { Alert, Collapse, Form, Input, Modal, Space, Typography } from 'antd';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import type {
   MessageChannel,
@@ -29,6 +29,7 @@ type MessageEventRuleDebugModalProps = {
   triggerCatalog?: CatalogProgress;
   triggerDefinitions: TriggerDefinition[];
   result: MessageEventRuleTestResult | null;
+  onClearResult: () => void;
   onCancel: () => void;
   onSubmit: (payload: MessageEventRuleTestPayload) => Promise<void> | void;
 };
@@ -98,11 +99,13 @@ export function MessageEventRuleDebugModal({
   triggerCatalog,
   triggerDefinitions,
   result,
+  onClearResult,
   onCancel,
   onSubmit
 }: MessageEventRuleDebugModalProps) {
   const confirmAction = useConfirmAction();
   const [form] = Form.useForm<DebugFormValues>();
+  const [advanced, setAdvanced] = useState<string[]>([]);
   const editor = useEditorInteraction({ open, identity: rule, busy: saving, onClose: onCancel });
   const trigger = useMemo(() => findTrigger(rule, triggerDefinitions), [rule, triggerDefinitions]);
   const fields = useMemo(() => templateFields(trigger), [trigger]);
@@ -126,6 +129,7 @@ export function MessageEventRuleDebugModal({
     if (!open || !rule || editor.dirty) {
       return;
     }
+    setAdvanced([]);
     form.setFieldsValue({
       code: codeDefault,
       extraVariablesJson: extraVariablesDefault,
@@ -151,7 +155,7 @@ export function MessageEventRuleDebugModal({
       variables.code = values.code?.trim() || '123456';
     }
     try {
-      const parsed = JSON.parse(values.extraVariablesJson || '{}') as unknown;
+      const parsed = JSON.parse(values.extraVariablesJson?.trim() || '{}') as unknown;
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
         throw new Error('额外变量必须是 JSON 对象');
       }
@@ -164,9 +168,10 @@ export function MessageEventRuleDebugModal({
         }
       }
     } catch (error) {
-      form.setFields([{ name: 'extraVariablesJson', errors: [
-        error instanceof Error ? error.message : '额外变量 JSON 无效'
-      ] }]);
+      setAdvanced(['advanced']);
+      editor.reportFieldError(form, 'extraVariablesJson',
+        error instanceof SyntaxError ? '额外变量不是有效 JSON' :
+          error instanceof Error ? error.message : '额外变量 JSON 无效');
       return;
     }
 
@@ -186,7 +191,11 @@ export function MessageEventRuleDebugModal({
       });
       return;
     }
-    await onSubmit(payload);
+    try {
+      await onSubmit(payload);
+    } catch (error) {
+      editor.setError(error instanceof Error ? error.message : '规则调试失败，请检查输入后重试。');
+    }
   }
 
   return (
@@ -216,7 +225,14 @@ export function MessageEventRuleDebugModal({
         {boundChannelResult.error ? (
           <Alert type="error" showIcon message="模板绑定配置无效，无法真实发送" description={boundChannelResult.error} />
         ) : null}
-        <Form scrollToFirstError={{ focus: true }} onValuesChange={editor.markDirty}
+        <Form scrollToFirstError={{ focus: true }} disabled={editor.pending}
+          onValuesChange={(changed) => {
+            editor.markDirty();
+            editor.setError(undefined);
+            if (result) onClearResult();
+            if ('extraVariablesJson' in changed && form.getFieldError('extraVariablesJson').length)
+              form.setFields([{ name: 'extraVariablesJson', errors: [] }]);
+          }}
           form={form}
           layout="vertical"
           initialValues={{ liveSend: false, phoneCountryCode: '+86', code: '123456' }}
@@ -242,6 +258,8 @@ export function MessageEventRuleDebugModal({
           />
 
           <Collapse
+            activeKey={advanced}
+            onChange={setAdvanced}
             ghost
             items={[{
               key: 'advanced',
