@@ -21,7 +21,13 @@ import { useMessageRules } from '../../features/messages/useMessageRules';
 import { useMessageTemplates } from '../../features/messages/useMessageTemplates';
 import { useMessageChannelAccounts } from '../../features/messages/useMessageChannelAccounts';
 import { SmtpCredentialSettings } from '../../features/messages/SmtpCredentialSettings';
-import { useMessageEmailSettings } from '../../features/messages/useMessageEmailSettings';
+import {
+  emailSignatureVariableNames,
+  useMessageEmailSettings,
+  validateEmailSignatureVariables
+} from '../../features/messages/useMessageEmailSettings';
+import { cidPattern, selectInlineImage } from '../../features/messages/emailInlineImageHelpers';
+import type { EmailInlineImageFormItem, NotificationFileSelection } from '../../features/messages/messageManagementTypes';
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
 
 import { MetadataVersionsAction } from '../../features/metadata-change/MetadataVersionsAction';
@@ -93,9 +99,6 @@ import {
 type MessagesPageProps = {
   allowedTabs?: MessagePageTabKey[];
 };
-
-const emailSignatureVariableNames = ['senderName', 'senderAddress', 'providerCode'] as const;
-const emailInlineImageCidPattern = /^[A-Za-z0-9._-]{1,80}$/;
 
 const allMessagePageTabs: MessagePageTabKey[] = [
   'send-records',
@@ -269,7 +272,7 @@ export function MessagesPage({
     loadEmailSettings,
     handleEmailSettingsSubmit,
     insertEmailSettingsVariable,
-    handleEmailSettingsInlineImageSelection,
+    revealEmailSettingsErrors,
     insertEmailSettingsInlineImage
   } = useMessageEmailSettings(activeTab === 'email-settings');
 
@@ -813,11 +816,13 @@ export function MessagesPage({
         scrollToFirstError={{ focus: true }} form={emailSettingsForm}
         layout="vertical"
         onFinish={canManage ? handleEmailSettingsSubmit : undefined}
+        onFinishFailed={revealEmailSettingsErrors}
         disabled={!canManage || loadingEmailSettings || savingEmailSettings}
       >
         <Form.Item
           label="文本签名模板"
           name="textTemplate"
+          rules={[{ validator: validateEmailSignatureVariables }]}
           extra={renderEmailSignatureVariableButtons('textTemplate', '文本签名')}
         >
           <Input.TextArea rows={4} placeholder="Regards, {{senderName}}" allowClear />
@@ -825,6 +830,7 @@ export function MessagesPage({
         <Form.Item
           label="HTML 签名模板"
           name="htmlTemplate"
+          rules={[{ validator: validateEmailSignatureVariables }]}
           extra={renderEmailSignatureVariableButtons('htmlTemplate', 'HTML 签名')}
         >
           <Input.TextArea rows={5} placeholder="<p>{{senderName}}</p>" allowClear />
@@ -851,24 +857,30 @@ export function MessagesPage({
                     <Row gutter={12} align="top">
                       <Col span={21}>
                         <Typography.Text strong>签名图片 {index + 1}</Typography.Text>
-                        <Form.Item noStyle shouldUpdate>
-                          {() => (
-                            <NotificationFileCodePicker
-                              disabled={!canManage || loadingEmailSettings || savingEmailSettings}
-                              value={emailSettingsForm.getFieldValue(['inlineImages', field.name])}
-                              bizType="message_channel_account"
-                              bizId={emailSettings?.accountId}
-                              bizRole="email_signature_image"
-                              filePurpose="notification_email_attachment"
-                              accept="image/png,image/jpeg,image/gif,image/webp"
-                              uploadLabel="上传签名图片"
-                              selectLabel="选择已有图片"
-                              manualLabel={`签名图片 ${index + 1} 文件编码`}
-                              uploadDisabledReason="邮件通道账号加载完成后才能选择已有图片"
-                              previewImage
-                              onChange={(selection) => handleEmailSettingsInlineImageSelection(field.name, selection)}
-                            />
-                          )}
+                        <Form.Item
+                          name={[field.name]}
+                          getValueFromEvent={(selection: NotificationFileSelection) =>
+                            selectInlineImage(emailSettingsForm.getFieldValue('inlineImages'), field.name, selection)}
+                          rules={[{
+                            validator: async (_, value?: EmailInlineImageFormItem) => {
+                              if (!value?.fileCode?.trim()) throw new Error('请选择签名图片或输入文件编码');
+                            }
+                          }]}
+                          style={{ marginBottom: 0 }}
+                        >
+                          <NotificationFileCodePicker
+                            disabled={!canManage || loadingEmailSettings || savingEmailSettings}
+                            bizType="message_channel_account"
+                            bizId={emailSettings?.accountId}
+                            bizRole="email_signature_image"
+                            filePurpose="notification_email_attachment"
+                            accept="image/png,image/jpeg,image/gif,image/webp"
+                            uploadLabel="上传签名图片"
+                            selectLabel="选择已有图片"
+                            manualLabel={`签名图片 ${index + 1} 文件编码`}
+                            uploadDisabledReason="邮件通道账号加载完成后才能选择已有图片"
+                            previewImage
+                          />
                         </Form.Item>
                         <Space style={{ marginTop: 8 }} wrap>
                           <Button
@@ -885,11 +897,23 @@ export function MessagesPage({
                             <Form.Item
                               label="CID（自动生成，可调整）"
                               name={[field.name, 'cid']}
+                              dependencies={[
+                                ['inlineImages', field.name],
+                                ...fields.slice(0, index).map(previous => ['inlineImages', previous.name, 'cid'])
+                              ]}
                               rules={[
                                 { required: true, whitespace: true, message: '请填写 CID' },
                                 {
-                                  pattern: emailInlineImageCidPattern,
+                                  pattern: cidPattern,
                                   message: 'CID 只能包含字母、数字、点、下划线和短横线，最多 80 位'
+                                },
+                                {
+                                  validator: async (_, value?: string) => {
+                                    const images: EmailInlineImageFormItem[] = emailSettingsForm.getFieldValue('inlineImages') ?? [];
+                                    if (value && images.slice(0, index).some(item => item?.cid === value)) {
+                                      throw new Error('签名图片 CID 不能重复');
+                                    }
+                                  }
                                 }
                               ]}
                               style={{ marginTop: 8, marginBottom: 0 }}
@@ -916,7 +940,7 @@ export function MessagesPage({
                 <Button
                   icon={<PlusOutlined />}
                   disabled={!canManage || loadingEmailSettings || savingEmailSettings || fields.length >= 5}
-                  onClick={() => add()}
+                  onClick={() => add({})}
                 >
                   新增签名图片
                 </Button>

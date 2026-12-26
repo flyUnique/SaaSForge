@@ -1,12 +1,11 @@
-import { Form } from 'antd';
+import { Form, type FormProps, type InputRef } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
 import type {
   EmailSettingsFormValues,
   EmailInlineImageFormItem,
-  EmailSignatureTemplateField,
-  NotificationFileSelection
+  EmailSignatureTemplateField
 } from './messageManagementTypes';
 import {
   getEmailSettings,
@@ -17,16 +16,22 @@ import type {
   EmailInlineImage
 } from '../../shared/api/notificationApi';
 import { blankToUndefined } from './messageObjectValues';
-import {
-  generateCid,
-  insertCidImage,
-  normalizeCid
-} from './emailInlineImageHelpers';
+import { insertCidImage, selectInlineImage } from './emailInlineImageHelpers';
+
+export const emailSignatureVariableNames = ['senderName', 'senderAddress', 'providerCode'];
+
+export async function validateEmailSignatureVariables(_: unknown, value?: string) {
+  for (const [, variable] of (value ?? '').matchAll(/\{\{([^{}]+)}}/g)) {
+    if (!emailSignatureVariableNames.includes(variable)) {
+      throw new Error(`签名不支持变量 ${variable}，可用变量为 ${emailSignatureVariableNames.join('、')}`);
+    }
+  }
+}
 
 /** Owns EmailSettings queries, editor state and explicit user mutations. */
 export function useMessageEmailSettings(active: boolean) {
   const requests = useRequestEpoch();
-  const { message, feedbackError } = usePageFeedback();
+  const { message, feedbackError, clearError } = usePageFeedback();
   const [emailSettingsForm] = Form.useForm<EmailSettingsFormValues>();
   const [loadingEmailSettings, setLoadingEmailSettings] = useState(false);
   const [savingEmailSettings, setSavingEmailSettings] = useState(false);
@@ -39,6 +44,7 @@ export function useMessageEmailSettings(active: boolean) {
     try {
       const nextSettings = await getEmailSettings();
       if (!isCurrent()) return;
+      clearError();
       setEmailSettings(nextSettings);
       emailSettingsForm.setFieldsValue(toEmailSettingsFormValues(nextSettings));
     } catch {
@@ -49,7 +55,7 @@ export function useMessageEmailSettings(active: boolean) {
         setLoadingEmailSettings(false);
       }
     }
-  }, [message, requests, emailSettingsForm]);
+  }, [message, requests, emailSettingsForm, clearError]);
 
   useEffect(() => {
     if (active) void loadEmailSettings();
@@ -66,7 +72,6 @@ export function useMessageEmailSettings(active: boolean) {
       message.success('邮件设置已保存');
     } catch {
       message.error('邮件设置保存失败');
-      throw new Error('email-settings-save-failed');
     } finally {
       setSavingEmailSettings(false);
     }
@@ -83,59 +88,30 @@ export function useMessageEmailSettings(active: boolean) {
     );
   }
 
-  function handleEmailSettingsInlineImageSelection(
-    index: number,
-    selection: NotificationFileSelection
-  ) {
-    const inlineImages = emailSettingsForm.getFieldValue('inlineImages') ?? [];
-    const current = inlineImages[index] ?? {};
-    const existingCids = inlineImages.flatMap(
-      (item: EmailInlineImageFormItem, itemIndex: number) => {
-        const cid = itemIndex === index ? undefined : normalizeCid(item.cid);
-        return cid ? [cid] : [];
-      }
-    );
-    const filename =
-      selection.file?.originalFilename ??
-      selection.pendingFile?.name ??
-      selection.fileCode ??
-      current.fileCode;
-    const cid =
-      normalizeCid(current.cid) ?? generateCid(filename, existingCids);
-    emailSettingsForm.setFieldValue(['inlineImages', index], {
-      ...current,
-      ...selection,
-      cid
-    });
-  }
+  const revealEmailSettingsErrors: FormProps<EmailSettingsFormValues>['onFinishFailed'] = ({ errorFields }) => {
+    for (const { name } of errorFields) {
+      if (name[0] !== 'inlineImages' || name[2] !== 'cid') continue;
+      const field: InputRef | undefined = emailSettingsForm.getFieldInstance(name);
+      const details = field?.input?.closest('details');
+      if (details) details.open = true;
+    }
+  };
 
   function insertEmailSettingsInlineImage(index: number) {
-    const inlineImages = emailSettingsForm.getFieldValue('inlineImages') ?? [];
-    const current = inlineImages[index] as EmailInlineImageFormItem | undefined;
-    if (!current) {
+    const images: EmailInlineImageFormItem[] = emailSettingsForm.getFieldValue('inlineImages') ?? [];
+    const current = images[index];
+    if (!current?.fileCode) {
+      void emailSettingsForm.validateFields([['inlineImages', index]]).catch(() =>
+        emailSettingsForm.scrollToField(['inlineImages', index], { focus: true })
+      );
       return;
     }
-    const existingCids = inlineImages.flatMap(
-      (item: EmailInlineImageFormItem, itemIndex: number) => {
-        const cid = itemIndex === index ? undefined : normalizeCid(item.cid);
-        return cid ? [cid] : [];
-      }
-    );
-    const filename =
-      current.file?.originalFilename ??
-      current.pendingFile?.name ??
-      current.fileCode ??
-      'signature-image';
-    const cid =
-      normalizeCid(current.cid) ?? generateCid(filename, existingCids);
+    const { cid } = selectInlineImage(images, index, current);
+    if (!cid) return;
     emailSettingsForm.setFieldValue(['inlineImages', index, 'cid'], cid);
     emailSettingsForm.setFieldValue(
       'htmlTemplate',
-      insertCidImage(
-        emailSettingsForm.getFieldValue('htmlTemplate'),
-        cid,
-        filename
-      )
+      insertCidImage(emailSettingsForm.getFieldValue('htmlTemplate'), cid, current.file?.originalFilename ?? current.fileCode)
     );
   }
 
@@ -148,7 +124,7 @@ export function useMessageEmailSettings(active: boolean) {
     loadEmailSettings,
     handleEmailSettingsSubmit,
     insertEmailSettingsVariable,
-    handleEmailSettingsInlineImageSelection,
+    revealEmailSettingsErrors,
     insertEmailSettingsInlineImage
   };
 }

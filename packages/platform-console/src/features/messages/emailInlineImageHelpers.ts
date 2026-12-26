@@ -1,4 +1,6 @@
-const cidPattern = /^[A-Za-z0-9._-]{1,80}$/;
+import type { EmailInlineImageFormItem, NotificationFileSelection } from './messageManagementTypes';
+
+export const cidPattern = /^[A-Za-z0-9._-]{1,80}$/;
 
 export function normalizeCid(value?: string) {
   if (!value) {
@@ -27,6 +29,23 @@ export function generateCid(filename?: string, existingCids: string[] = []) {
     index += 1;
   }
   return candidate;
+}
+
+// Ant Form.List can contain untouched rows while another image is being uploaded.
+export function selectInlineImage(
+  items: (EmailInlineImageFormItem | undefined)[] | undefined,
+  index: number,
+  selection: NotificationFileSelection
+): EmailInlineImageFormItem {
+  const used = (items ?? []).flatMap((item, i) => {
+    const cid = i !== index && normalizeCid(item?.cid);
+    return cid ? [cid] : [];
+  });
+  const filename = selection.file?.originalFilename ?? selection.pendingFile?.name ?? selection.fileCode;
+  return {
+    ...selection,
+    cid: normalizeCid(items?.[index]?.cid) ?? (filename ? generateCid(filename, used) : undefined)
+  };
 }
 
 export function extractCidReferences(html?: string) {

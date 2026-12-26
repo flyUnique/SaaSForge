@@ -32,6 +32,24 @@ describe('NotificationFileCodePicker interaction', () => {
     expect(await within(dialog).findByText('说明.pdf')).toBeInTheDocument();
   });
 
+  it('uses Enter for lookup only and clears an old error when the code changes', async () => {
+    const submit = vi.fn();
+    const user = userEvent.setup();
+    api.getFileByCode.mockRejectedValueOnce(new Error('missing')).mockResolvedValueOnce(file);
+    renderWithDesign(<form onSubmit={event => { event.preventDefault(); submit(); }}>
+      <NotificationFileCodePicker {...props} />
+      <button type="submit">保存设置</button>
+    </form>);
+    const field = screen.getByRole('searchbox', { name: '附件编码' });
+    await user.type(field, 'missing{Enter}');
+    expect(await screen.findByText('文件编码不存在或无权访问')).toBeVisible();
+    await user.clear(field);
+    await user.type(field, 'file-A{Enter}');
+    expect(await screen.findByText('说明.pdf')).toBeVisible();
+    expect(screen.queryByText('文件编码不存在或无权访问')).not.toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
   it('discards a file lookup when the user has typed a different reference', async () => {
     let resolve!: (value: FileAsset) => void;
     api.getFileByCode.mockImplementation(() => new Promise<FileAsset>((done) => { resolve = done; }));

@@ -26,6 +26,7 @@ export type PendingNotificationFile = {
 };
 
 type NotificationFileCodePickerProps = {
+  id?: string;
   value?: NotificationFileSelection;
   onChange?: (value: NotificationFileSelection) => void;
   bizType: string;
@@ -42,6 +43,7 @@ type NotificationFileCodePickerProps = {
 };
 
 export function NotificationFileCodePicker({
+  id,
   value,
   onChange,
   bizType,
@@ -56,7 +58,7 @@ export function NotificationFileCodePicker({
   disabled,
   previewImage = false
 }: NotificationFileCodePickerProps) {
-  const { message, feedbackError } = usePageFeedback();
+  const { message, feedbackError, clearError } = usePageFeedback();
   const requests = useRequestEpoch();
   const upload = useSubmissionLock();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -166,6 +168,7 @@ export function NotificationFileCodePicker({
       return;
     }
     if (disabled || upload.isLocked()) return;
+    clearError();
     requests.invalidate('lookup');
     requests.invalidate('files');
     setLookupLoading(false);
@@ -224,6 +227,7 @@ export function NotificationFileCodePicker({
 
   async function lookupManualCode(code: string) {
     if (disabled || upload.isLocked()) return;
+    clearError();
     const isCurrent = requests.begin('lookup');
     const trimmed = code.trim();
     if (!trimmed) {
@@ -252,6 +256,7 @@ export function NotificationFileCodePicker({
   }
 
   function handleManualCodeChange(nextCode: string) {
+    clearError();
     requests.invalidate('lookup');
     setLookupLoading(false);
     setManualCode(nextCode);
@@ -266,6 +271,7 @@ export function NotificationFileCodePicker({
 
   function selectFile(file: FileAsset) {
     if (disabled || upload.isLocked()) return;
+    clearError();
     requests.invalidate('lookup');
     setLookupLoading(false);
     setManualCode(file.fileCode);
@@ -356,6 +362,7 @@ export function NotificationFileCodePicker({
         </Button>
       </Space>
       <Input.Search
+        id={id}
         allowClear
         value={manualCode}
         aria-label={manualLabel}
@@ -364,6 +371,7 @@ export function NotificationFileCodePicker({
         loading={lookupLoading}
         disabled={disabled || upload.pending}
         onChange={(event) => handleManualCodeChange(event.target.value)}
+        onPressEnter={event => event.preventDefault()}
         onSearch={(code) => void lookupManualCode(code)}
       />
       {previewUrl && !previewError && previewFilename ? (

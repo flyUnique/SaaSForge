@@ -41,8 +41,11 @@ export function createFilesDemo() {
       return [...uploads.values()].filter((item) =>
         ['bizType', 'bizId', 'bizRole'].every((field) => !params.has(field) || params.get(field) === item[field])
       );
-    if (path.startsWith('/files/') && method === 'GET' && !path.slice(7).includes('/'))
-      return uploads.get(path.slice(7));
+    if (path.startsWith('/files/') && method === 'GET' && !path.slice(7).includes('/')) {
+      const asset = uploads.get(decodeURIComponent(path.slice(7)));
+      if (!asset) throw new MockFailure('未找到演示文件', 404);
+      return asset;
+    }
     const match = path.match(/^\/files\/([^/]+)\/access-urls$/);
     if (!match || method !== 'POST') return undefined;
     const fileCode = decodeURIComponent(match[1]);
