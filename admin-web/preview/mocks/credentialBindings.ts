@@ -5,10 +5,13 @@ import type {
   CredentialBindingSummary
 } from '../../../packages/platform-console/src/entities/credential/types';
 
+export function isCredentialActive(credential: Credential) {
+  return credential.status === 'ACTIVE' && (!credential.expiresAt || Date.parse(credential.expiresAt) > Date.now());
+}
+
 export function requireActiveCredential(entries: Credential[], id: unknown, kind?: CredentialKind) {
   const entry = record(entries, (row) => row.id === id && (!kind || row.kind === kind));
-  if (entry.status !== 'ACTIVE' || (entry.expiresAt && Date.parse(entry.expiresAt) <= Date.now()))
-    throw new MockFailure('请先更换不可用的凭据');
+  if (!isCredentialActive(entry)) throw new MockFailure('请先更换不可用的凭据');
   return entry;
 }
 

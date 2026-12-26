@@ -3,7 +3,7 @@ import type {
   StorageTargetRegistration,
   StorageTargetRevision
 } from '../../../packages/platform-console/src/shared/api/platformStorageTargetApi';
-import { requireActiveCredential } from './credentialBindings';
+import { isCredentialActive, requireActiveCredential } from './credentialBindings';
 import { httpEndpoint } from './httpTarget';
 import { advance, MockFailure, record, type DemoRequest } from './runtime';
 
@@ -103,11 +103,7 @@ export function createStorageTargets(platform: Credential[], next: () => string)
       if (body.expectedCurrentRevisionId !== currentRevisionId || !binding || binding.id !== body.bindingId)
         throw conflict();
       const credential = record(platform, (row) => row.id === binding.credentialId);
-      if (
-        credential.status !== 'ACTIVE' ||
-        credential.currentVersion !== binding.materialVersion ||
-        (credential.expiresAt && Date.parse(credential.expiresAt) <= Date.now())
-      )
+      if (!isCredentialActive(credential) || credential.currentVersion !== binding.materialVersion)
         throw new MockFailure('此修订绑定的凭据不可用', 409, 'FILE_STORAGE_BINDING_INACTIVE');
       if (currentRevisionId !== target.revisionId) {
         currentRevisionId = target.revisionId;

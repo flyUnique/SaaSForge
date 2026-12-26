@@ -84,7 +84,7 @@ export function createCredentialsDemo(enqueue: Enqueue) {
   );
   const accounts = createExternalAccounts(catalogs.tenant, enqueue, oauth.requireConnection, bindings);
   const providers = createCredentialProviders(catalogs.platform, bindings);
-  const sms = createSmsProviders();
+  const sms = createSmsProviders(catalogs.platform);
   const versions: Fields[] = [];
   const actions: Fields[] = [];
   let seq = 1000;

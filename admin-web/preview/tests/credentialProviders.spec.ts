@@ -263,3 +263,139 @@ test('登记 MinIO 保留独立区域，重新进入后选择凭据再放弃，�
   await open.click();
   await expect(revision.getByRole('button', { name: '绑定凭据', exact: true })).toBeDisabled();
 });
+
+async function nativeProvider(page: Page, name: string) {
+  const drawer = await settings(page, '原生供应商凭据');
+  await drawer.getByText(name, { exact: true }).click();
+  return drawer;
+}
+
+test('短信供应商登记校验和取消，连续新增修订从最新配置继承，取消新修订不影响历史', async ({ consolePage: page }) => {
+  const drawer = await nativeProvider(page, '腾讯云短信');
+  const register = drawer.getByRole('button', { name: '登记短信供应商' });
+  const form = page.getByRole('dialog', { name: '登记短信供应商', exact: true });
+  await register.click();
+  await form.getByLabel('短信供应商编码').fill('draft-only');
+  await form.getByText('取消', { exact: true }).click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(register).toBeFocused();
+  await register.click();
+  const code = form.getByLabel('短信供应商编码');
+  await expect(code).toHaveValue('');
+  await code.fill('regional');
+  await form.getByLabel('短信 SDK AppID').fill('1400000001');
+  const template = form.getByLabel('供应商模板 ID（逗号分隔）');
+  await template.fill('10，x');
+  const save = form.getByText('登记', { exact: true });
+  await save.click();
+  await expect(template).toBeFocused();
+  await template.fill('1200，1200');
+  const region = form.getByLabel('腾讯云地域');
+  await region.fill('ap Shanghai');
+  await save.click();
+  await expect(region).toBeFocused();
+  await region.fill('ap-shanghai');
+  await form.getByLabel('短信签名').fill('模拟消息');
+  await save.click();
+  await expect(form).toBeHidden();
+  const open = drawer.getByRole('button', { name: '配置供应商 · regional' });
+  await open.click();
+  const detail = page.getByRole('dialog', { name: '配置供应商 · regional' });
+  const add = detail.getByText('新增供应商修订', { exact: true });
+  const editor = page.getByRole('dialog', { name: '新增供应商修订', exact: true });
+  for (const [from, to] of [
+    ['1200', '1201'],
+    ['1201', '1202']
+  ]) {
+    await add.click();
+    await expect(editor.getByLabel('短信供应商编码')).toBeDisabled();
+    await expect(editor.getByLabel('短信签名')).toHaveValue('模拟消息');
+    const field = editor.getByLabel('供应商模板 ID（逗号分隔）');
+    await expect(field).toHaveValue(from);
+    await field.fill(to);
+    await editor.getByText('保存新修订').click();
+    await expect(editor).toBeHidden();
+    await expect(detail.locator('.ant-list-item').first()).toContainText('模板 ' + to);
+  }
+  await add.click();
+  await expect(editor.getByLabel('供应商模板 ID（逗号分隔）')).toHaveValue('1202');
+  await editor.getByLabel('腾讯云地域').fill('ap-nanjing');
+  await editor.getByText('取消', { exact: true }).click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(detail).not.toContainText('ap-nanjing');
+  await expect(detail.getByText('待绑定凭据')).toHaveCount(3);
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  await expect(open).toBeFocused();
+});
+
+test('短信派发选择随解绑和撤销授权失效，重开可重新绑定并重新授权', async ({ consolePage: page }) => {
+  const drawer = await nativeProvider(page, '腾讯云短信');
+  const open = drawer.getByRole('button', { name: /配置供应商 · notification/ });
+  await open.click();
+  const detail = page.getByRole('dialog', { name: /配置供应商 · notification/ });
+  const bind = async () => {
+    await choose(page, detail.getByRole('combobox', { name: /腾讯云短信凭据/ }), '云服务 TENCENT · TENCENT');
+    await detail.getByText('绑定短信凭据').click();
+    await expect(detail.getByText('解除绑定', { exact: true })).toBeVisible();
+  };
+  await bind();
+  const app = detail.getByRole('combobox', { name: '短信授权 App' });
+  await choose(page, app, '管理后台');
+  await detail.getByText('授权使用').click();
+  const revision = detail.getByRole('combobox', { name: '短信派发修订' });
+  const select = detail.getByRole('button', { name: '设为 App 当前修订' });
+  await choose(page, revision, '修订 1');
+  await select.click();
+  await expect(detail).toContainText('使用修订 1');
+  await detail.getByText('解除绑定', { exact: true }).click();
+  const pop = page.locator('.ant-popover:visible');
+  await pop.getByText('确定', { exact: true }).click();
+  await expect(detail).toContainText('待绑定凭据');
+  await expect(detail).not.toContainText('使用修订 1');
+  await expect(select).toBeDisabled();
+  await detail.getByText('撤销授权', { exact: true }).click();
+  await pop.getByText('取消', { exact: true }).click();
+  await expect(revision).toBeVisible();
+  await detail.getByText('撤销授权', { exact: true }).click();
+  await pop.getByText('确定', { exact: true }).click();
+  await expect(detail).toContainText('暂无授权 App');
+  await expect(revision).toBeHidden();
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  await expect(open).toBeFocused();
+  await open.click();
+  await bind();
+  await choose(page, app, '管理后台');
+  await detail.getByText('授权使用').click();
+  await expect(detail).toContainText('使用修订 1');
+  await expect(select).toBeDisabled();
+});
+
+test('短信已选修订在全局凭据停用期间不可用，启用后恢复，保留 App 和绑定关系', async ({ consolePage: page }) => {
+  const drawer = await nativeProvider(page, '腾讯云短信');
+  const open = drawer.getByRole('button', { name: /配置供应商 · notification/ });
+  await open.click();
+  const detail = page.getByRole('dialog', { name: /配置供应商 · notification/ });
+  await choose(page, detail.getByRole('combobox', { name: /腾讯云短信凭据/ }), '云服务 TENCENT · TENCENT');
+  await detail.getByText('绑定短信凭据').click();
+  await choose(page, detail.getByRole('combobox', { name: '短信授权 App' }), '管理后台');
+  await detail.getByText('授权使用').click();
+  await choose(page, detail.getByRole('combobox', { name: '短信派发修订' }), '修订 1');
+  await detail.getByText('设为 App 当前修订').click();
+  await expect(detail).toContainText('使用修订 1');
+  for (const action of ['停用', '启用']) {
+    for (const d of [detail, drawer]) {
+      await d.getByRole('button', { name: '关闭' }).last().click();
+      await expect(d).toBeHidden();
+    }
+    const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: 'cloud-tencent' });
+    await row.getByText(action, { exact: true }).click();
+    await page.getByText(action + '凭据', { exact: true }).click();
+    await expect(row).toContainText('已' + action);
+    await nativeProvider(page, '腾讯云短信');
+    await expect(drawer).toContainText(action === '停用' ? '最新修订凭据不可用' : '最新修订可用');
+    await open.click();
+    await expect(detail).toContainText(action === '停用' ? '修订 1 不可用' : '使用修订 1');
+    await expect(detail).toContainText('凭据 710');
+  }
+});

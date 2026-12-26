@@ -59,10 +59,14 @@ function SmsProvider({ provider, workspace, appOptions, canWrite, canBind, savin
   const authorized = grants.filter(item => item.authorized);
   const grant = grants.find(item => item.appId === appId);
   const selection = workspace.appSelections.find(item => item.appId === appId);
-  const latest = provider.revisions[0];
+  // The management endpoint returns registrations in ascending revision order.
+  const revisions = [...provider.revisions].sort((a, b) => b.revision.localeCompare(a.revision, 'en', { numeric: true }));
+  const latest = revisions[0];
+  const available = revisions.filter(item => item.ready);
+  const chosen = available.find(item => item.revision === revision);
   const disabled = saving || loading;
   return <ProviderRevisionCard title={provider.providerCode} busy={disabled} actionLabel={canWrite || canBind ? '配置供应商' : '查看供应商'}
-    status={latest && <Tag color={latest.ready ? 'green' : 'gold'}>{latest.ready ? '最新修订可用' : '最新修订待绑定'}</Tag>}
+    status={latest && <Tag color={latest.ready ? 'green' : 'gold'}>{latest.ready ? '最新修订可用' : latest.bindingId ? '最新修订凭据不可用' : '最新修订待绑定'}</Tag>}
     items={[
       { key: 'revision', label: '最新修订', children: latest?.revision ?? '暂无' },
       { key: 'region', label: '腾讯云地域', children: latest?.region ?? '暂无' },
@@ -72,14 +76,16 @@ function SmsProvider({ provider, workspace, appOptions, canWrite, canBind, savin
     {canWrite && latest && <Flex justify="end"><Button type="primary" disabled={disabled} onClick={() => {
       onOpen(); setEditing(true);
     }}>新增供应商修订</Button></Flex>}
-    <List size="small" dataSource={provider.revisions} rowKey="registrationId" locale={{ emptyText: '暂无短信供应商修订' }}
+    <List size="small" dataSource={revisions} rowKey="registrationId" locale={{ emptyText: '暂无短信供应商修订' }}
       renderItem={item => <List.Item style={{ paddingInline: 0 }}><SmsRevision providerId={provider.providerId}
         revision={item} canBind={canBind} disabled={disabled} save={save} /></List.Item>} />
     <Card size="small" title="App 授权"><Flex vertical gap={12}>
       <List size="small" dataSource={authorized} rowKey="appId" locale={{ emptyText: '暂无授权 App' }} renderItem={item => {
         const active = workspace.appSelections.find(choice => choice.appId === item.appId && choice.providerId === provider.providerId);
         const name = appOptions.find(option => option.value === item.appId)?.label ?? item.appId;
-        return <List.Item><Space wrap><Typography.Text>{name}</Typography.Text><Tag>{active ? `使用修订 ${active.revision}` : '已授权'}</Tag></Space></List.Item>;
+        const usable = active && available.some(option => option.registrationId === active.registrationId);
+        return <List.Item><Space wrap><Typography.Text>{name}</Typography.Text><Tag>{!active ? '已授权' : usable
+          ? `使用修订 ${active.revision}` : `修订 ${active.revision} 不可用`}</Tag></Space></List.Item>;
       }} />
       {canWrite && <>
         <Select aria-label="短信授权 App" options={appOptions} value={appId} showSearch optionFilterProp="label" placeholder="请选择 App"
@@ -88,15 +94,16 @@ function SmsProvider({ provider, workspace, appOptions, canWrite, canBind, savin
           {!grant?.authorized && <Button disabled={disabled} onClick={() => void save(() =>
             grantTencentSmsApp(appId, provider.providerId, grant?.versionNo ?? '0', true))}>授权使用</Button>}
           {grant?.authorized && <ActionPopconfirm title="撤销此 App 的腾讯云短信供应商授权？"
-            onConfirm={() => save(() => grantTencentSmsApp(appId, provider.providerId, grant.versionNo, false))}>
+            onConfirm={() => save(() => grantTencentSmsApp(appId, provider.providerId, grant.versionNo, false), () => setRevision(undefined))}>
             <Button disabled={disabled}>撤销授权</Button>
           </ActionPopconfirm>}
         </Flex>}
         {appId && grant?.authorized && <>
-          <Select aria-label="短信派发修订" value={revision} onChange={setRevision} disabled={disabled} placeholder="选择可用修订"
-            options={provider.revisions.filter(item => item.ready).map(item => ({ value: item.revision, label: `修订 ${item.revision}` }))} />
-          <Flex justify="end"><Button disabled={!revision || disabled} onClick={() => {
-            if (revision) void save(() => selectTencentSmsApp(appId, provider.providerId, revision, selection?.versionNo ?? '0'));
+          <Select aria-label="短信派发修订" value={chosen?.revision} onChange={setRevision} disabled={disabled} placeholder="选择可用修订"
+            options={available.map(item => ({ value: item.revision, label: `修订 ${item.revision}` }))} />
+          <Flex justify="end"><Button disabled={!chosen || disabled} onClick={() => {
+            if (chosen) void save(() => selectTencentSmsApp(appId, provider.providerId, chosen.revision, selection?.versionNo ?? '0'),
+              () => setRevision(undefined));
           }}>设为 App 当前修订</Button></Flex>
         </>}
       </>}
@@ -120,6 +127,7 @@ function SmsRevision({ providerId, revision, canBind, disabled, save }: {
     {canBind && <>
       <CredentialSelect scope="platform" cloudVendor="TENCENT" kinds={cloudKinds} label={`腾讯云短信凭据（修订 ${revision.revision}）`}
         disabled={disabled} {...(credentialId ? { value: credentialId } : {})} onChange={setCredentialId} />
+      {revision.bindingId && !revision.ready && <Alert type="warning" showIcon message="绑定凭据不可用，请核对凭据状态或更换绑定" />}
       <Space wrap>
         <Button type="primary" disabled={!credentialId || disabled} onClick={() => {
           if (credentialId) void save(() => bindTencentSmsCredential(providerId, revision, credentialId), () => setCredentialId(undefined));
@@ -142,15 +150,18 @@ function SmsConfigurationForm({ title, submitLabel, current, open, saving, loadi
   const [form] = Form.useForm<SmsForm>();
   return <ProviderFormDialog title={title} submitLabel={submitLabel} open={open} saving={saving} loading={loading} error={error} form={form} onClose={onClose}
     initialValues={current ? { ...current, templateIds: current.templateIds.join(',') } : { region: 'ap-guangzhou' }}
-    onSave={(value, onSuccess) => save(() => action({ ...value, templateIds: value.templateIds.split(/[,，]/)
-      .map(item => item.trim()).filter(Boolean) }), onSuccess)}>
-    <Form.Item name="providerCode" label="短信供应商编码" rules={[{ required: true }]}><Input disabled={!!current || saving || loading} /></Form.Item>
-    <Form.Item name="sdkAppId" label="短信 SDK AppID" rules={[{ required: true }]}><Input /></Form.Item>
-    <Form.Item name="region" label="腾讯云地域" rules={[{ required: true }]}><Input /></Form.Item>
-    <Form.Item name="sign" label="短信签名"><Input /></Form.Item>
-    <Form.Item name="senderId" label="国际短信 Sender ID"><Input /></Form.Item>
+    onSave={(value, onSuccess) => save(() => action({
+      ...value, sign: value.sign || undefined, senderId: value.senderId || undefined,
+      templateIds: [...new Set(value.templateIds.split(/[,，]/).map(item => item.trim()).filter(Boolean))]
+    }), onSuccess)}>
+    <Form.Item name="providerCode" label="短信供应商编码" rules={[{ required: true, whitespace: true, max: 60 }]}><Input disabled={!!current || saving || loading} /></Form.Item>
+    <Form.Item name="sdkAppId" label="短信 SDK AppID" rules={[{ required: true, whitespace: true, max: 128 }]}><Input /></Form.Item>
+    <Form.Item name="region" label="腾讯云地域" rules={[{ required: true },
+      { pattern: /^[a-z][a-z0-9-]{1,63}$/, message: '请输入腾讯云地域编码，如 ap-guangzhou' }]}><Input /></Form.Item>
+    <Form.Item name="sign" label="短信签名"><Input maxLength={256} /></Form.Item>
+    <Form.Item name="senderId" label="国际短信 Sender ID"><Input maxLength={128} /></Form.Item>
     <Form.Item name="templateIds" label="供应商模板 ID（逗号分隔）"
-      rules={[{ required: true }, { pattern: /^\s*\d+(?:\s*[,，]\s*\d+)*\s*$/, message: '请输入以逗号分隔的模板 ID' }]}>
+      rules={[{ required: true }, { pattern: /^\s*\d{1,128}(?:\s*[,，]\s*\d{1,128})*\s*$/, message: '请输入以逗号分隔的模板 ID' }]}>
       <Input />
     </Form.Item>
   </ProviderFormDialog>;

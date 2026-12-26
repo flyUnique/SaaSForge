@@ -126,6 +126,27 @@ describe('NativeCredentialProviderSettings', () => {
       .toHaveBeenCalledWith('81000000000000004', revision, '91000000000000001'));
   });
 
+  it('opens the next SMS revision from the newest registration and identifies an inactive selection', async () => {
+    const revision = {
+      registrationId: '501', revision: '9', origin: 'https://sms.tencentcloudapi.com',
+      region: 'ap-guangzhou', sdkAppId: 'mock-client', sign: undefined, senderId: undefined,
+      templateIds: ['1200'], credentialId: '51', bindingId: '71', bindingVersion: '1', ready: true
+    };
+    const latest = { ...revision, registrationId: '502', revision: '10', templateIds: ['1201'], ready: false };
+    vi.mocked(listTencentSmsCredentialProviders).mockResolvedValue({
+      providers: [{ providerId: '61', providerCode: 'regional', versionNo: '10', revisions: [revision, latest] }],
+      appGrants: [{ providerId: '61', appId: '21', versionNo: '1', authorized: true }],
+      appSelections: [{ providerId: '61', appId: '21', versionNo: '1', revision: '10', registrationId: '502' }]
+    });
+    renderWithDesign(<NativeCredentialProviderSettings />);
+    fireEvent.click(screen.getByText('腾讯云短信'));
+    expect(await screen.findByText('最新修订凭据不可用')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '配置供应商 · regional' }));
+    expect(await screen.findByText('修订 10 不可用')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '新增供应商修订' }));
+    expect(await screen.findByLabelText('供应商模板 ID（逗号分隔）')).toHaveValue('1201');
+  });
+
   it('limits OCR bindings to the exact vendor and provider revision and honors the API write flags', async () => {
     const provider: NativeOcrCredentialProvider = {
       providerId: '81000000000000005', revision: '12', version: '4', vendor: 'HUAWEI',

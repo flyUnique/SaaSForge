@@ -5,7 +5,7 @@ import type {
   OAuthRegistration
 } from '../../../packages/platform-console/src/entities/credential/types';
 import { advance, MockFailure, record, type DemoRequest } from './runtime';
-import { requireActiveCredential, type createVisibleBindings } from './credentialBindings';
+import { isCredentialActive, requireActiveCredential, type createVisibleBindings } from './credentialBindings';
 import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
 
 export const authorizationOrigin = 'https://authorization.invalid';
@@ -281,9 +281,8 @@ export function createAuthorization(
         const valid =
           Date.now() < Date.parse(expiresAt) &&
           attempt.status === 'PENDING' &&
-          credential.status === 'ACTIVE' &&
+          isCredentialActive(credential) &&
           credential.currentVersion === materialVersion &&
-          (!credential.expiresAt || Date.parse(credential.expiresAt) > Date.now()) &&
           connection.versionNo === versionNo &&
           registrations.get(connection.credentialId)?.versionNo === version;
         attempt.status = valid && data === 'approve' ? 'SUCCEEDED' : 'FAILED';
