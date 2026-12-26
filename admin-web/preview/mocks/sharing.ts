@@ -34,7 +34,10 @@ export function createShareSession(prefix = 'demo-') {
 export function loadSharedPreview({ path, method, body }: DemoRequest) {
   const match = path.match(/^\/public\/share-links\/(demo-[0-9a-f-]{36})\/bi-dashboard(\/query)?$/);
   if (!match || method !== (match[2] ? 'POST' : 'GET')) return undefined;
-  return readShare(match[1], match[2] ? body : undefined);
+  return readShare(match[1], match[2] ? body : undefined).catch((error) => {
+    if (!(error instanceof MockFailure)) throw error;
+    throw new MockFailure('分享已失效或当前授权已变更，请重新创建分享。', 404, 'SHARE_LINK_UNAVAILABLE');
+  });
 }
 
 export function readShare(token: string, query?: Fields) {

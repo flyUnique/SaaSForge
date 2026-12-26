@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { BiDashboardDefinition, BiDashboardQueryResult } from '../../../entities/bi/dashboardTypes';
+import { ApiError } from '../../../shared/api/httpClient';
 import { useDashboardViewer } from './useDashboardViewer';
 
 const biApiMock = vi.hoisted(() => ({
@@ -68,6 +69,55 @@ describe('useDashboardViewer', () => {
 
     act(() => result.current.applyWidgetClick('w1', { name: 'HK' }));
     expect(result.current.filters).toEqual({ region: { value: 'HK' } });
+  });
+
+  it.each(['BI_SHARE_UNAVAILABLE', 'SHARE_LINK_UNAVAILABLE'])('clears an invalid share on %s and reloads the definition on retry', async (code) => {
+    const api = {
+      loadDefinition: vi.fn().mockResolvedValue(definition()),
+      queryDashboard: vi.fn().mockResolvedValue(queryResult({ message: 'available' }))
+    };
+    const { result } = renderHook(() => useDashboardViewer('share', api));
+    await waitFor(() => expect(result.current.widgetsByKey.size).toBe(1));
+    api.queryDashboard.mockRejectedValueOnce(new ApiError('validation', 'Unavailable', 404, code));
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).toBe('分享已失效或当前授权已变更，请重新创建分享。'));
+    expect(result.current.definition).toBeUndefined();
+    expect(result.current.widgetsByKey.size).toBe(0);
+    expect(result.current.lastCompletedAt).toBeUndefined();
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.widgetsByKey.size).toBe(1));
+    expect(api.loadDefinition).toHaveBeenCalledTimes(2);
+  });
+
+  it('retains the current dashboard and filters after a transient refresh failure', async () => {
+    const api = {
+      loadDefinition: vi.fn().mockResolvedValue(definition()),
+      queryDashboard: vi.fn().mockResolvedValue(queryResult({ message: 'available' }))
+    };
+    const { result } = renderHook(() => useDashboardViewer('share', api));
+    await waitFor(() => expect(result.current.widgetsByKey.size).toBe(1));
+    api.queryDashboard.mockRejectedValueOnce(new ApiError('network', 'Offline'));
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.queryError).toBe('看板查询失败'));
+    expect(result.current.definition?.dashboardCode).toBe('SALES');
+    expect(result.current.widgetsByKey.get('w1')?.message).toBe('available');
+  });
+
+  it('ignores the previous link when a new definition arrives first', async () => {
+    const slow = deferred<BiDashboardDefinition>();
+    const api = {
+      loadDefinition: vi.fn().mockReturnValueOnce(slow.promise).mockResolvedValue(definition({ dashboardCode: 'NEXT' })),
+      queryDashboard: vi.fn().mockResolvedValue(queryResult())
+    };
+    const { result, rerender } = renderHook((key) => useDashboardViewer(key, api), { initialProps: 'first' });
+    rerender('second');
+    await waitFor(() => expect(result.current.definition?.dashboardCode).toBe('NEXT'));
+    await act(async () => {
+      slow.resolve(definition());
+      await slow.promise;
+    });
+    expect(result.current.definition?.dashboardCode).toBe('NEXT');
+    expect(api.queryDashboard).toHaveBeenCalledTimes(1);
   });
 
   it('can use a public share-link transport without published dashboard auth APIs', async () => {

@@ -553,6 +553,14 @@ export function createBiDemo({
     };
   }
 
+  function pinnedChart(chartVersionId: unknown) {
+    const chart = version('chart', chartVersionId) as BiChartVersion;
+    if (!resource('chart', chart.chartId).enabled || (chart.status !== 'PUBLISHED' && chart.status !== 'ARCHIVED')) {
+      throw new MockFailure('看板依赖已不可用', 409, 'BI_DEPENDENCY_UNAVAILABLE');
+    }
+    return { chart, ...chartSources(chart, 'pinned') };
+  }
+
   function requireDashboardSources(draft: Fields) {
     requireLayout(draft.widgets as BiDashboardWidget[]);
     for (const widget of rows(draft.widgets)) {
@@ -654,18 +662,32 @@ export function createBiDemo({
     if (body.expectedRevision && body.expectedRevision !== definition.revisionNo)
       throw new MockFailure('请先刷新看板', 409);
     if (action === 'share-links') {
-      for (const widget of rows(definition.widgets))
-        chartSources(version('chart', widget.chartVersionId) as BiChartVersion, 'pinned');
+      // A public grant covers all declared widgets, even those waiting for a required filter.
+      const requireDependencies = () => {
+        for (const widget of rows(definition.widgets)) pinnedChart(widget.chartVersionId);
+      };
+      requireDependencies();
+      const shareLinkId = String(++sequence);
+      const expiresAt = Date.now() + 7 * 86400000;
       return {
-        shareLinkId: String(++sequence),
-        shareToken: shares.publish(code, (query) =>
-          query
+        shareLinkId,
+        expiresAt: new Date(expiresAt).toISOString(),
+        shareToken: shares.publish(shareLinkId, (query) => {
+          if (
+            Date.now() >= expiresAt ||
+            !item.enabled ||
+            item.currentPublishedVersionId !== definition.dashboardVersionId
+          ) {
+            throw new MockFailure('看板分享已失效', 404);
+          }
+          requireDependencies();
+          return query
             ? publishedDashboard(code, 'query', {
                 method: 'POST',
                 body: { ...query, expectedRevision: definition.revisionNo }
               })
-            : definition
-        ),
+            : dashboardDefinition(item);
+        }),
         scenario: 'DASHBOARD',
         resourceType: 'BI_DASHBOARD',
         resourceCode: item.code,
@@ -682,8 +704,7 @@ export function createBiDemo({
       .map((widget) => {
         const base = { widgetKey: widget.widgetKey, cacheHit: false, refreshedAt: now };
         try {
-          const chart = version('chart', widget.chartVersionId) as BiChartVersion;
-          const { dataset, dimensions, metrics } = chartSources(chart, 'pinned');
+          const { chart, dataset, dimensions, metrics } = pinnedChart(widget.chartVersionId);
           const viewerFilterValues: Fields = {};
           const constraints = new Map<string, unknown>();
           for (const binding of rows(definition.filterBindings).filter((b) => b.widgetKey === widget.widgetKey)) {

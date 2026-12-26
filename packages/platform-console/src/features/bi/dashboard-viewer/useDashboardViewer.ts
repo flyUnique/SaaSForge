@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import type {
   BiDashboardDefinition,
@@ -8,6 +8,14 @@ import type {
   BiWidgetResult
 } from '../../../entities/bi/dashboardTypes';
 import { getPublishedDashboard, queryPublishedDashboard } from '../../../shared/api/biApi';
+import { ApiError } from '../../../shared/api/httpClient';
+import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
+
+function unavailableShare(error: unknown) {
+  return error instanceof ApiError && (error.code === 'BI_SHARE_UNAVAILABLE' || error.code === 'SHARE_LINK_UNAVAILABLE')
+    ? '分享已失效或当前授权已变更，请重新创建分享。'
+    : undefined;
+}
 
 export type DashboardViewerApi = {
   loadDefinition: (dashboardCode: string) => Promise<BiDashboardDefinition>;
@@ -49,14 +57,20 @@ export function useDashboardViewer(
   const [error, setError] = useState<string>();
   const [queryError, setQueryError] = useState<string>();
   const [lastCompletedAt, setLastCompletedAt] = useState<string>();
-  const requestSeq = useRef(0);
+  const requests = useRequestEpoch();
+  const clearDashboard = useCallback(() => {
+    setDefinition(undefined);
+    setFilters({});
+    setWidgetsByKey(new Map());
+    setLastCompletedAt(undefined);
+  }, []);
 
   const executeQuery = useCallback((
     nextDefinition: BiDashboardDefinition,
     nextFilters: Record<string, BiFilterValue>,
     options: { widgetKeys?: string[]; forceRefresh?: boolean } = {}
   ) => {
-    const seq = ++requestSeq.current;
+    const current = requests.begin('query');
     setQuerying(true);
     setQueryError(undefined);
     const request: BiDashboardQueryRequest = {
@@ -67,7 +81,7 @@ export function useDashboardViewer(
     };
     void api.queryDashboard(nextDefinition.dashboardCode, request)
       .then((result: BiDashboardQueryResult) => {
-        if (seq !== requestSeq.current) {
+        if (!current()) {
           return;
         }
         setWidgetsByKey((previous) => {
@@ -77,37 +91,44 @@ export function useDashboardViewer(
         });
         setLastCompletedAt(result.completedAt);
       })
-      .catch(() => {
-        if (seq === requestSeq.current) {
+      .catch((error: unknown) => {
+        if (!current()) return;
+        const message = unavailableShare(error);
+        if (message) {
+          clearDashboard();
+          setError(message);
+        } else {
           setQueryError('看板查询失败');
         }
       })
       .finally(() => {
-        if (seq === requestSeq.current) {
+        if (current()) {
           setQuerying(false);
         }
       });
-  }, [api]);
+  }, [api, clearDashboard, requests]);
 
   const loadDefinition = useCallback(async () => {
+    const current = requests.begin('definition');
+    requests.invalidate('query');
+    setQuerying(false);
+    clearDashboard();
     setLoading(true);
     setError(undefined);
     setQueryError(undefined);
-    setWidgetsByKey(new Map());
-    setLastCompletedAt(undefined);
     try {
       const nextDefinition = await api.loadDefinition(dashboardCode);
+      if (!current()) return;
       const initialFilters = initialFilterValues(nextDefinition);
       setDefinition(nextDefinition);
       setFilters(initialFilters);
       executeQuery(nextDefinition, initialFilters);
-    } catch {
-      setDefinition(undefined);
-      setError('看板加载失败');
+    } catch (error) {
+      if (current()) setError(unavailableShare(error) ?? '看板加载失败');
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
-  }, [api, dashboardCode, executeQuery]);
+  }, [api, clearDashboard, dashboardCode, executeQuery, requests]);
 
   useEffect(() => {
     void loadDefinition();

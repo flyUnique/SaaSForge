@@ -19,7 +19,8 @@
       "pageSource": "admin-web/src/pages/dashboard/DashboardShareViewerPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "bi.spec.ts"
+        "bi.spec.ts",
+        "biSharing.spec.ts"
       ]
     },
     {
@@ -705,7 +706,8 @@
       "rendering": "production-component",
       "tests": [
         "bi.spec.ts",
-        "biWidgets.spec.ts"
+        "biWidgets.spec.ts",
+        "biSharing.spec.ts"
       ]
     },
     {
@@ -716,7 +718,8 @@
       "rendering": "production-component",
       "tests": [
         "bi.spec.ts",
-        "biWidgets.spec.ts"
+        "biWidgets.spec.ts",
+        "biSharing.spec.ts"
       ]
     },
     {
@@ -728,6 +731,7 @@
       "tests": [
         "bi.spec.ts",
         "biDependencies.spec.ts",
+        "biSharing.spec.ts",
         "exchange.spec.ts"
       ]
     },
@@ -740,6 +744,7 @@
       "tests": [
         "bi.spec.ts",
         "biDependencies.spec.ts",
+        "biSharing.spec.ts",
         "exchange.spec.ts"
       ]
     },
@@ -879,7 +884,8 @@
       "tests": [
         "bi.spec.ts",
         "biDependencies.spec.ts",
-        "biWidgets.spec.ts"
+        "biWidgets.spec.ts",
+        "biSharing.spec.ts"
       ]
     },
     {
@@ -891,7 +897,8 @@
       "tests": [
         "bi.spec.ts",
         "biDependencies.spec.ts",
-        "biWidgets.spec.ts"
+        "biWidgets.spec.ts",
+        "biSharing.spec.ts"
       ]
     }
   ]
