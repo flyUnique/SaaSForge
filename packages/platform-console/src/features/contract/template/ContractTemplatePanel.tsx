@@ -188,6 +188,26 @@ export function ContractTemplatePanel() {
   const [pdfFailure, setPdfFailure] = useState(false);
   const [error, setError] = useState<string>();
   const [advancedJsonMode, setAdvancedJsonMode] = useState(false);
+  const identifierFields = useRef<HTMLDivElement>(null);
+  const [conflicts, setConflicts] = useState<Record<string, string>>({});
+  const hasConflict = Object.keys(conflicts).length > 0;
+  const edits = {
+    conflicts,
+    setConflict(id: string, text?: string) {
+      setConflicts(current => {
+        const next = { ...current };
+        if (text === undefined) delete next[id];
+        else next[id] = text;
+        return next;
+      });
+    }
+  };
+  function revealIdentifierConflict() {
+    setDraftSection('content');
+    window.requestAnimationFrame(() => {
+      identifierFields.current?.querySelector<HTMLInputElement>('input[data-contract-key][aria-invalid="true"]')?.focus();
+    });
+  }
   const [debugRun, setDebugRun] = useState<DebugSigningRun>({
     open: false, creating: false, refreshing: false
   });
@@ -198,7 +218,8 @@ export function ContractTemplatePanel() {
     versionId: selectedVersion?.id
   });
   const debugInstance = debugRun.instance;
-  const draftDirty = Boolean(versionWorkspace && selectedVersion?.status === 'DRAFT' && JSON.stringify(watchedDraft ?? draftForm.getFieldsValue(true)) !== draftSnapshot.current);
+  const draftDirty = Boolean(versionWorkspace && selectedVersion?.status === 'DRAFT' &&
+    (hasConflict || JSON.stringify(watchedDraft ?? draftForm.getFieldsValue(true)) !== draftSnapshot.current));
   const versionEditor = useEditorInteraction({ open: versionWorkspace, identity: selectedVersion?.id, busy: saving, isDirty: () => draftDirty, onClose: closeVersionManager });
   const navigationGuard = useDraftNavigationGuard(draftDirty || saving, undefined, { pending: saving });
   function closeVersionManager() {
@@ -379,6 +400,7 @@ export function ContractTemplatePanel() {
     preview.reset();
     setPdfDocument(undefined);
     setSelectedVersion(version);
+    setConflicts({});
     setVersionError(undefined);
     if (!version) return;
     setAdvancedJsonMode(false); setDraftSection('basic'); setDraftFieldFocus(undefined);
@@ -550,6 +572,7 @@ export function ContractTemplatePanel() {
   }
 
   async function saveDraft(values: DraftForm) {
+    if (hasConflict) return revealIdentifierConflict();
     return saveDraftLock.run(async () => {
     if (!selectedTemplate || !selectedVersion) return;
     setVersionError(undefined);
@@ -1300,6 +1323,7 @@ export function ContractTemplatePanel() {
     }
 
     function changeSection(next: string) {
+      if (next === 'layout' && hasConflict) return revealIdentifierConflict();
       if (next === 'layout' && advancedJsonMode) applyJson(next);
       else setDraftSection(next);
     }
@@ -1394,7 +1418,7 @@ export function ContractTemplatePanel() {
             { key: 'content', label: '变量与样例', forceRender: true, children: <>
           <Checkbox
             checked={advancedJsonMode}
-            disabled={editorDisabled}
+            disabled={editorDisabled || hasConflict}
             onChange={event => event.target.checked ? setAdvancedJsonMode(true) : applyJson()}
             style={{ marginBottom: 12 }}
           >高级 JSON 模式</Checkbox>
@@ -1424,8 +1448,8 @@ export function ContractTemplatePanel() {
               <Form.Item name="signerSchema" hidden rules={[{ required: true }]}><Input /></Form.Item>
               <Form.Item name="signFieldSchema" hidden rules={[{ required: true }]}><Input /></Form.Item>
               <Form.Item name="sampleData" hidden rules={[{ required: true }]}><Input /></Form.Item>
-              <Space direction="vertical" size={16} style={{ width: '100%' }}>
-                <ContractVariableSchemaEditor
+              <Space ref={identifierFields} direction="vertical" size={16} style={{ width: '100%' }}>
+                <ContractVariableSchemaEditor edits={edits}
                   value={variableSchema}
                   disabled={editorDisabled}
                   onChange={(next) => {
@@ -1438,7 +1462,7 @@ export function ContractTemplatePanel() {
                     draftForm.setFieldValue('sampleData', pretty(nextSampleData));
                   }}
                 />
-                <ContractSignerSchemaEditor
+                <ContractSignerSchemaEditor edits={edits}
                   value={signerSchema}
                   disabled={editorDisabled}
                   onChange={(next) => {

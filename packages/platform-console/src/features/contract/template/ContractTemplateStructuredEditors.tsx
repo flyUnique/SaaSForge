@@ -1,6 +1,6 @@
-import { usePageFeedback } from '../../../shared/design/usePageFeedback';
+import { useId } from 'react';
 
-import { Button, Card, Checkbox, Input, InputNumber, Select, Space, Tag, Typography} from 'antd';
+import { Button, Card, Checkbox, Input, InputNumber, Select, Space, Tag, Typography } from 'antd';
 
 import type {
   ContractSignFieldDefinition,
@@ -34,16 +34,47 @@ const signerTypeOptions = [
 
 type ValueProps<T> = { value: T; onChange: (value: T) => void; disabled?: boolean };
 
-export function ContractVariableSchemaEditor({ value, onChange, disabled }: ValueProps<JsonObject>) {
-  const { message, feedbackError } = usePageFeedback();
+type KeyEdits = {
+  conflicts: Record<string, string>;
+  setConflict: (id: string, text?: string) => void;
+};
+
+// Keep a duplicate prefix editable (e.g. customerName → customerNameExtra) without merging two definitions.
+function IdentifierInput({ kind, index, keys, disabled, onChange, edits }: {
+  edits: KeyEdits;
+  kind: '变量' | '角色'; index: number; keys: string[]; disabled?: boolean; onChange: (key: string) => void;
+}) {
+  const id = kind + keys[index];
+  const conflict = edits.conflicts[id];
+  const errorId = useId();
+  return (
+    <label>
+      <Typography.Text>{kind}标识</Typography.Text>
+      <Input aria-label={`${kind} ${index + 1} 标识`} disabled={disabled} style={{ width: 160, maxWidth: '100%' }}
+        aria-invalid={conflict !== undefined} aria-describedby={conflict !== undefined ? errorId : undefined}
+        status={conflict !== undefined ? 'error' : undefined} value={conflict ?? keys[index]}
+        data-contract-key={id}
+        onChange={event => {
+          const text = event.target.value;
+          if (keys.some((key, row) => row !== index && key === text.trim())) {
+            edits.setConflict(id, text);
+          } else {
+            if (conflict !== undefined) edits.setConflict(id);
+            onChange(text);
+          }
+        }} />
+      {conflict !== undefined && <Typography.Text id={errorId} type="danger" role="alert">
+        {kind}标识 {conflict.trim()} 已存在，请继续输入或改用其他标识
+      </Typography.Text>}
+    </label>
+  );
+}
+
+export function ContractVariableSchemaEditor({ value, onChange, disabled, edits }: ValueProps<JsonObject> & { edits: KeyEdits }) {
   const definitions = readVariableDefinitions(value);
+  const keys = definitions.map(item => item.key);
 
   function update(index: number, patch: Partial<(typeof definitions)[number]>) {
-    const nextKey = patch.key?.trim();
-    if (nextKey && definitions.some((definition, current) => current !== index && definition.key === nextKey)) {
-      message.error(`变量标识 ${nextKey} 已存在`);
-      return;
-    }
     const next = definitions.map((definition, current) => current === index ? { ...definition, ...patch } : definition);
     onChange(buildVariableSchema(next, value));
   }
@@ -62,7 +93,7 @@ export function ContractVariableSchemaEditor({ value, onChange, disabled }: Valu
     }], value));
   }
 
-  return <>{feedbackError}{(
+  return (
     <Card
       size="small"
       title="业务变量"
@@ -74,18 +105,10 @@ export function ContractVariableSchemaEditor({ value, onChange, disabled }: Valu
       {definitions.length === 0 ? <Typography.Text type="secondary">尚未配置变量</Typography.Text> : null}
       <Space direction="vertical" style={{ width: '100%' }}>
         {definitions.map((definition, index) => (
-          <Card key={`${definition.key}-${index}`} size="small">
+          <Card key={index} size="small">
             <Space wrap align="start">
-              <label>
-                <Typography.Text>变量标识</Typography.Text>
-                <Input
-                  aria-label={`变量 ${index + 1} 标识`}
-                  disabled={disabled}
-                  value={definition.key}
-                  onChange={(event) => update(index, { key: event.target.value })}
-                  style={{ width: 160, maxWidth: '100%' }}
-                />
-              </label>
+              <IdentifierInput kind="变量" index={index} keys={keys} disabled={disabled} edits={edits}
+                onChange={key => update(index, { key })} />
               <label>
                 <Typography.Text>显示名称</Typography.Text>
                 <Input
@@ -115,7 +138,10 @@ export function ContractVariableSchemaEditor({ value, onChange, disabled }: Valu
               <Button
                 danger
                 disabled={disabled}
-                onClick={() => onChange(buildVariableSchema(definitions.filter((_, current) => current !== index), value))}
+                onClick={() => {
+                  edits.setConflict('变量' + definition.key);
+                  onChange(buildVariableSchema(definitions.filter((_, current) => current !== index), value));
+                }}
               >删除</Button>
             </Space>
             <Input
@@ -130,14 +156,16 @@ export function ContractVariableSchemaEditor({ value, onChange, disabled }: Valu
         ))}
       </Space>
     </Card>
-  )}</>;
+  );
 }
 
 export function ContractSignerSchemaEditor({
   value,
   onChange,
-  disabled
-}: ValueProps<ContractSignerDefinition[]>) {
+  disabled,
+  edits
+}: ValueProps<ContractSignerDefinition[]> & { edits: KeyEdits }) {
+  const keys = value.map(item => item.signerKey);
   function update(index: number, patch: Partial<ContractSignerDefinition>) {
     onChange(normalizeSignerOrder(value.map((signer, current) => current === index ? { ...signer, ...patch } : signer)));
   }
@@ -176,7 +204,7 @@ export function ContractSignerSchemaEditor({
       <Space direction="vertical" style={{ width: '100%' }}>
         {value.map((signer, index) => (
           <Card
-            key={`${signer.signerKey}-${index}`}
+            key={index}
             size="small"
             title={<Space><Tag>{signer.signOrder}</Tag><span>{signer.signerRole || signer.signerKey}</span></Space>}
             extra={<Space>
@@ -185,21 +213,16 @@ export function ContractSignerSchemaEditor({
               <Button
                 danger
                 disabled={disabled}
-                onClick={() => onChange(normalizeSignerOrder(value.filter((_, current) => current !== index)))}
+                onClick={() => {
+                  edits.setConflict('角色' + signer.signerKey);
+                  onChange(normalizeSignerOrder(value.filter((_, current) => current !== index)));
+                }}
               >删除</Button>
             </Space>}
           >
             <Space wrap align="start">
-              <label>
-                <Typography.Text>角色标识</Typography.Text>
-                <Input
-                  aria-label={`角色 ${index + 1} 标识`}
-                  disabled={disabled}
-                  value={signer.signerKey}
-                  onChange={(event) => update(index, { signerKey: event.target.value })}
-                  style={{ width: 160, maxWidth: '100%' }}
-                />
-              </label>
+              <IdentifierInput kind="角色" index={index} keys={keys} disabled={disabled} edits={edits}
+                onChange={signerKey => update(index, { signerKey })} />
               <label>
                 <Typography.Text>角色名称</Typography.Text>
                 <Input
@@ -296,7 +319,7 @@ export function ContractSignFieldSchemaEditor({ value, signers, onChange, disabl
           const signer = signers.find((item) => item.signerKey === field.signerKey);
           return (
             <Card
-              key={`${field.fieldKey}-${index}`}
+              key={index}
               size="small"
               title={field.fieldKey || `签署区域 ${index + 1}`}
               extra={<Button

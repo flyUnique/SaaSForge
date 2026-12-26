@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { openMenu, test } from './console';
+import { choose, openMenu, test } from './console';
 
 async function templates(page: Page) {
   await openMenu(page, '/platform/contracts');
@@ -139,4 +139,122 @@ test('新草稿沿用当前发布配置，不采纳未发布的期限和模式�
   await signature.click();
   await expect(editor.getByRole('button', { name: '新增坐标签署区' })).toBeDisabled();
   await expect(editor.getByRole('button', { name: '保存草稿' })).toHaveCount(0);
+});
+
+async function contentDraft(page: Page) {
+  const { button, drawer, editor } = await templates(page);
+  await button('管理版本 服务协议').click();
+  await drawer.getByText('新建草稿版本', { exact: true }).click();
+  const content = editor.getByRole('tab', { name: '变量与样例' });
+  await content.click();
+  const edit = (name: string) => editor.getByLabel(name, { exact: true });
+  const act = (name: string) => editor.getByRole('button', { name, exact: true });
+  const mode = editor.getByRole('checkbox', { name: '高级 JSON 模式' });
+  async function rename(label: string, key: string) {
+    const input = edit(label);
+    await input.selectText();
+    await input.pressSequentially(key);
+    await expect(input).toBeFocused({ timeout: 2500 });
+    await expect(input).toHaveValue(key);
+  }
+  async function reopen() {
+    await editor.getByRole('tab', { name: '签署版面' }).click();
+    await act('刷新 PDF 预览').click();
+    await expect(act('签署区 OUR_SEAL').or(act('最终签署区 OUR_SEAL'))).toBeVisible();
+    await act('保存草稿').click();
+    await expect(act('后端校验')).toBeEnabled();
+    await act('返回版本列表').click();
+    await drawer.getByRole('button', { name: '编辑版本 3', exact: true }).click();
+    await content.click();
+  }
+  return { editor, edit, act, mode, rename, reopen };
+}
+
+test('业务变量连续键入不失焦，改名保留样例，重复标识修正后保存并重开', async ({ consolePage: page }) => {
+  const { editor, edit, act, mode, rename, reopen } = await contentDraft(page);
+  await act('新增变量').click();
+  const key = edit('变量 2 标识');
+  await rename('变量 2 标识', 'orderCode');
+  await expect(edit('变量 1 标识')).toHaveValue('customerName');
+  await expect(edit('customerName 样例值')).toHaveValue('演示企业');
+  await edit('orderCode 样例值').fill('XYZ2026');
+  await key.fill('customerName');
+  await expect(editor).toContainText('变量标识 customerName 已存在');
+  await editor.getByRole('tab', { name: '基础配置' }).click();
+  await act('保存草稿').click();
+  await expect(key).toBeFocused({ timeout: 3000 });
+  await expect(key).toHaveValue('customerName');
+  await expect(key).toHaveAttribute('aria-invalid', 'true');
+  await expect(mode).toBeDisabled();
+  await expect(act('后端校验')).toBeDisabled();
+  await act('返回版本列表').click();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(key).toHaveValue('customerName');
+  await rename('变量 2 标识', 'customerNameExtra');
+  await key.clear();
+  await key.pressSequentially('orderNumber');
+  await expect(editor).not.toContainText('变量标识 customerName 已存在');
+  await expect(edit('orderNumber 样例值')).toHaveValue('XYZ2026');
+  await mode.check();
+  const sample = JSON.parse(await edit('校验样例 JSON').inputValue());
+  expect(sample).toEqual({ customerName: '演示企业', orderNumber: 'XYZ2026' });
+  await mode.uncheck();
+  await reopen();
+  await expect(edit('变量 2 标识')).toHaveValue('orderNumber');
+  await expect(edit('orderNumber 样例值')).toHaveValue('XYZ2026');
+});
+
+test('签署角色改名、下移再上移后顺序连续，签署区始终引用原角色，删除新角色可保存重开', async ({
+  consolePage: page
+}) => {
+  const { editor, edit, act, mode, rename, reopen } = await contentDraft(page);
+  await editor.getByRole('tab', { name: '签署版面' }).click();
+  await act('刷新 PDF 预览').click();
+  await act('签署区 OUR_SEAL').or(act('最终签署区 OUR_SEAL')).click();
+  await choose(page, editor.getByRole('combobox', { name: '签署用途' }), '合同签署章');
+  await editor.getByRole('tab', { name: '变量与样例' }).click();
+  await rename('角色 1 标识', 'ISSUER');
+  await act('新增签署角色').click();
+  await expect(edit('角色 2 标识')).toHaveValue('SIGNER_2');
+  await edit('角色 2 标识').fill('ISSUER');
+  await editor.getByRole('tab', { name: '签署版面' }).click();
+  await expect(edit('角色 2 标识')).toBeFocused({ timeout: 3000 });
+  await expect(editor).toContainText('角色标识 ISSUER 已存在');
+  await rename('角色 2 标识', 'SIGNER_2');
+  await expect(act('上移').first()).toBeDisabled();
+  await expect(act('下移').last()).toBeDisabled();
+  await act('下移').first().click();
+  await expect(edit('角色 2 标识')).toHaveValue('ISSUER');
+  await mode.check();
+  const roles = JSON.parse(await edit('签署角色定义 JSON').inputValue());
+  expect(roles).toEqual([
+    expect.objectContaining({ signerKey: 'SIGNER_2', signOrder: 1 }),
+    expect.objectContaining({ signerKey: 'ISSUER', signOrder: 2 })
+  ]);
+  expect(JSON.parse(await edit('签署区域定义 JSON').inputValue())[0]).toMatchObject({
+    signerKey: 'ISSUER',
+    sealPurpose: 'CONTRACT_SEAL'
+  });
+  await mode.uncheck();
+  await act('上移').last().click();
+  await expect(edit('角色 1 标识')).toHaveValue('ISSUER');
+  await edit('角色 2 标识').fill('ISSUER');
+  await expect(mode).toBeDisabled();
+  await editor
+    .locator('.ant-card-small')
+    .filter({ has: page.getByLabel('角色 2 标识', { exact: true }) })
+    .last()
+    .getByText('删除', { exact: true })
+    .click();
+  await expect(edit('角色 2 标识')).toBeHidden();
+  await expect(mode).toBeEnabled();
+  await reopen();
+  await mode.check();
+  expect(JSON.parse(await edit('签署角色定义 JSON').inputValue())).toEqual([
+    expect.objectContaining({ signerKey: 'ISSUER', signOrder: 1 })
+  ]);
+  expect(JSON.parse(await edit('签署区域定义 JSON').inputValue())[0]).toMatchObject({
+    signerKey: 'ISSUER',
+    sealPurpose: 'CONTRACT_SEAL'
+  });
 });

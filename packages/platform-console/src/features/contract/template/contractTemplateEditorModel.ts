@@ -139,7 +139,7 @@ export function buildVariableSchema(
       description: definition.description?.trim() || undefined
     })]));
   const required = definitions
-    .filter((definition) => definition.required && definition.key.trim())
+    .filter((definition) => definition.required)
     .map((definition) => definition.key.trim());
   return compact({
     ...baseSchema,
@@ -250,6 +250,12 @@ export function reconcileSignFields(
       renamedSigner && !previousKeys.has(renamedSigner.signerKey) ? renamedSigner : undefined
     );
     if (!nextSigner) return field;
+    const previous = index === undefined ? undefined : previousSigners[index];
+    if (previous?.source === nextSigner.source
+      && previous.allowedSignerTypes.length === nextSigner.allowedSignerTypes.length
+      && previous.allowedSignerTypes.every(type => nextSigner.allowedSignerTypes.includes(type))) {
+      return field.signerKey === nextSigner.signerKey ? field : { ...field, signerKey: nextSigner.signerKey };
+    }
     return synchronizeSignFieldForSigner(field, nextSigner);
   });
 }
@@ -507,7 +513,7 @@ export function reconcileSampleData(
   const nextKeys = new Set(nextDefinitions.map((definition) => definition.key));
   const renames = previousDefinitions.flatMap((previous, index) => {
     const nextKey = nextDefinitions[index]?.key;
-    return nextKey && nextKey !== previous.key
+    return nextKey !== undefined && nextKey !== previous.key
       && !nextKeys.has(previous.key) && !previousKeys.has(nextKey)
       ? [[previous.key, nextKey] as const]
       : [];

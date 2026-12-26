@@ -32,7 +32,11 @@ function initialVersion() {
     documentTemplateId: '4101',
     documentRevisionId: '7101',
     documentMappingId: '4201',
-    variableSchema: { customerName: { type: 'STRING', label: '客户名称' } },
+    variableSchema: {
+      type: 'object',
+      properties: { customerName: { type: 'string', title: '客户名称' } },
+      required: ['customerName']
+    },
     sampleData: { customerName: '演示企业' },
     signerSchema: [
       {
