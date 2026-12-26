@@ -81,7 +81,7 @@ export function createTenantCatalog() {
       .filter(
         (tenant) =>
           tenant.status === 'ACTIVE' &&
-          accounts.members.get(String(tenant.tenantId))?.has(userId) &&
+          accounts.members.get(String(tenant.tenantId))?.get(userId) &&
           (tenant.apps as typeof apps).some((app) => app.appId === appId && app.status === 'ACTIVE')
       )
       .map(parseTenantContext)
@@ -278,10 +278,11 @@ export function createTenants(
     }
     const tenant = record(tenants, (row) => row.tenantId === id);
     const bound = members.get(id)!;
+    const isBound = (userId: string) => !!bound.get(userId);
     if (!operation && method === 'DELETE') {
       if (tenant.builtin) throw new MockFailure('内置租户不能删除', 409, 'IAM_BUILTIN_TENANT_PROTECTED');
       if (id === activeTenantId) throw new MockFailure('不能删除当前租户', 409, 'IAM_CURRENT_TENANT_PROTECTED');
-      if (bound.size > 1) throw new MockFailure('租户仍有关联数据', 409, 'IAM_TENANT_IN_USE');
+      if (directoryFor(id).hasTenantDependencies()) throw new MockFailure('租户仍有关联数据', 409, 'IAM_TENANT_IN_USE');
       tenants.splice(tenants.indexOf(tenant), 1);
       members.delete(id);
       return null;
@@ -290,8 +291,8 @@ export function createTenants(
       return pageOf(
         searchAccounts(accounts, params).map((user) => ({
           ...user,
-          bound: bound.has(user.userId),
-          boundAt: bound.get(user.userId)
+          bound: isBound(user.userId),
+          boundAt: bound.get(user.userId) ?? undefined
         })),
         params
       );
@@ -299,16 +300,16 @@ export function createTenants(
     const users = accounts.filter((user) => user.status === 'ACTIVE');
     if (method === 'GET')
       return users
-        .filter((user) => bound.has(user.userId))
-        .map((user) => ({ ...user, boundAt: bound.get(user.userId) }));
+        .filter((user) => isBound(user.userId))
+        .map((user) => ({ ...user, boundAt: bound.get(user.userId) ?? undefined }));
     if (method === 'DELETE') {
       if (id === activeTenantId && userId === demoAdminUserId)
         throw new MockFailure('不能解绑当前用户', 409, 'IAM_TENANT_USER_SELF_UNBIND');
-      if (!bound.has(userId)) throw new MockFailure('用户未绑定', 409, 'IAM_TENANT_USER_NOT_BOUND');
+      if (!isBound(userId)) throw new MockFailure('用户未绑定', 409, 'IAM_TENANT_USER_NOT_BOUND');
       directoryFor(id).unbind(userId);
     } else if (method === 'POST') {
       const ids = body.userIds as string[];
-      if (ids.some((key) => bound.has(key))) throw new MockFailure('用户已绑定', 409, 'IAM_TENANT_USER_ALREADY_BOUND');
+      if (ids.some(isBound)) throw new MockFailure('用户已绑定', 409, 'IAM_TENANT_USER_ALREADY_BOUND');
       const selected = users.filter((user) => ids.includes(user.userId));
       if (selected.length !== ids.length) throw new MockFailure('用户不存在或已停用', 409, 'IAM_USER_NOT_FOUND');
       directoryFor(id).bind(selected, body.grantSuperAdmin === true);

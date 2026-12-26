@@ -251,6 +251,38 @@ for (const slow of [false, true]) {
   });
 }
 
+it('returns keyboard focus to the bound app after an immediate grant', async () => {
+  api.updateManagedTenant.mockResolvedValueOnce({ ...tenant, apps: [app, second] });
+  const user = await start('应用');
+  const checkbox = await screen.findByRole('checkbox', { name: /选择 应用乙/ });
+  const bind = screen.getByRole('button', { name: '绑定' });
+  bind.focus();
+  await user.keyboard('{Enter}');
+  await waitFor(() => expect(bind).not.toBeInTheDocument());
+  await waitFor(() => expect(checkbox).toHaveFocus());
+  await user.keyboard('{Enter}');
+  expect(api.updateManagedTenant).toHaveBeenCalledTimes(1);
+});
+
+it('returns to the tenant filter after renaming the only matching result or clearing the query', async () => {
+  api.updateManagedTenant.mockResolvedValueOnce({ ...branch, tenantName: '新名称' });
+  const user = userEvent.setup();
+  renderWithDesign(<TenantsPage />);
+  await screen.findByText('分公司');
+  const field = screen.getByLabelText('搜索租户');
+  await user.type(field, '分公司');
+  await user.click(screen.getByRole('button', { name: '编辑' }));
+  const editor = within(await screen.findByRole('dialog'));
+  await user.clear(editor.getByLabelText('租户名称'));
+  await user.type(editor.getByLabelText('租户名称'), '新名称');
+  await user.click(editor.getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(field).toHaveFocus());
+  await user.click(screen.getByRole('button', { name: '清除搜索' }));
+  expect(screen.getByText('新名称')).toBeVisible();
+  expect(field).toHaveFocus();
+});
+
 it('returns to the app checkbox after unbinding, never to the replacement bind button', async () => {
   api.listManagedTenants.mockResolvedValueOnce([{ ...tenant, apps: [app, second] }, branch]);
   api.updateManagedTenant.mockResolvedValueOnce(tenant);

@@ -19,11 +19,11 @@ export function searchAccounts(users: Account[], params: URLSearchParams) {
     .sort((a, b) => a.username.localeCompare(b.username, 'en'));
 }
 
-// Accounts are global. Only active memberships with their own binding times are tenant-specific.
+// Unbinding clears the active timestamp but retains the membership for tenant deletion checks.
 export function createTenantAccounts(tenants: TenantContext[]) {
   let sequence = 1000;
   const accounts: Account[] = [];
-  const members = new Map<string, Map<string, string>>();
+  const members = new Map<string, Map<string, string | null>>();
 
   function register(username: string, displayName: string, profile?: Fields) {
     if (accounts.some((user) => user.username === username)) throw new MockFailure('员工账号已存在');

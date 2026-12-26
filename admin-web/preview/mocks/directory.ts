@@ -24,7 +24,7 @@ export function createDirectory(
   catalog: TenantAccounts
 ) {
   const sample = demoTenants.some((tenant) => tenant.tenantId === tenantId);
-  const roster = catalog.members.get(tenantId) ?? new Map<string, string>();
+  const roster = catalog.members.get(tenantId) ?? new Map<string, string | null>();
   const permissions = permissionsFor(appId);
   let sequence = 3000;
   const next = () => String(++sequence);
@@ -174,7 +174,7 @@ export function createDirectory(
     );
     return { menus, permissions: directory };
   }
-  const users = catalog.accounts.filter((user) => roster.has(user.userId));
+  const users = catalog.accounts.filter((user) => roster.get(user.userId));
   const assignments = new Map(
     users.map((user, i) => [user.userId, new Set([i === 0 ? '101' : i === 1 ? '103' : '102'])])
   );
@@ -261,7 +261,7 @@ export function createDirectory(
   }
   function unbind(userId: string) {
     const user = record(users, (candidate) => candidate.userId === userId);
-    roster.delete(userId);
+    roster.set(userId, null);
     assignments.delete(userId);
     for (const member of members.filter((item) => item.userId === userId)) removeMember(userId, member.orgId);
     for (const org of orgs) if (org.leaderUserId === userId) org.leaderUserId = undefined;
@@ -408,7 +408,7 @@ export function createDirectory(
     if (method === 'DELETE') {
       if (isAdmin(id)) throw new MockFailure('不能删除超级管理员', 409, 'IAM_SUPER_ADMIN_DELETE_FORBIDDEN');
       unbind(id);
-      if (![...catalog.members.values()].some((bindings) => bindings.has(id))) user.status = 'DISABLED';
+      if (![...catalog.members.values()].some((bindings) => bindings.get(id))) user.status = 'DISABLED';
       return null;
     }
   }
@@ -528,7 +528,20 @@ export function createDirectory(
       )
       .map(employee);
   }
-  return { handle, users, audience, applyInitialization, bind, unbind, profile };
+  // Only the creator, ROOT and the original super administrator role may remain.
+  function hasTenantDependencies() {
+    return (
+      roster.size > 1 ||
+      orgs.length > 1 ||
+      orgs.some((org) => org.orgCode !== 'ROOT') ||
+      members.length > 1 ||
+      positions.length > 0 ||
+      roles.length > 1 ||
+      roles.some((role) => role.roleCode !== 'SUPER_ADMIN')
+    );
+  }
+
+  return { handle, users, audience, applyInitialization, bind, unbind, profile, hasTenantDependencies };
 }
 
 export type Directory = ReturnType<typeof createDirectory>;

@@ -514,7 +514,8 @@
         "tenants.spec.ts",
         "tenantInitialization.spec.ts",
         "tenantAccess.spec.ts",
-        "tenantMembers.spec.ts"
+        "tenantMembers.spec.ts",
+        "tenantLifecycle.spec.ts"
       ]
     },
     {

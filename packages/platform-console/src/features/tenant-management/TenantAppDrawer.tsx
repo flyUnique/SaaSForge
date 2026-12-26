@@ -12,7 +12,8 @@ import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { directoryFilter } from '../../shared/utils/directorySearch';
-import { focusOverlayButtonOnMouseDown } from '../../shared/utils/overlayFocus';
+import { focusOverlayButtonOnMouseDown, restoreOverlayFocus } from '../../shared/utils/overlayFocus';
+import { useBindingFocus } from './useBindingFocus';
 import { TenantBatchActions } from './TenantBatchActions';
 import { activeAppIds, tenantErrorMessage } from './tenantPresentation';
 
@@ -42,6 +43,7 @@ export function TenantAppDrawer({ tenant, protectedAppId, onUpdated, onClose, re
   const currentIds = new Set(activeAppIds(tenant));
   const visible = directoryFilter(apps, keyword, app => [app.appName, app.appCode])
     .map(app => ({ ...app, bound: currentIds.has(app.appId) }));
+  const captureBind = useBindingFocus(pending);
   const protectedApp = (app: AppRow) => app.bound && app.appId === protectedAppId;
   const selected = visible.filter(app => selection.includes(app.appId) && !protectedApp(app));
   const bound = selected.filter(app => app.bound);
@@ -120,8 +122,15 @@ export function TenantAppDrawer({ tenant, protectedAppId, onUpdated, onClose, re
       {error && <Alert showIcon type="error" message={error} action={<Button onClick={() => void refresh()}>重试</Button>} />}
       {canChange && !error && !unverified && (
         <TenantBatchActions status={`已选 ${selected.length} 个应用`} pending={pending}
-          bound={bound.length} unbound={unbound.length} onClear={() => setSelection([])}
-          onBind={() => void change(unbound, true)}
+          bound={bound.length} unbound={unbound.length}
+          onClear={() => {
+            if (selected.length) restoreOverlayFocus(() => document.getElementById(appCheckboxId(selected[0])));
+            setSelection([]);
+          }}
+          onBind={() => {
+            captureBind(() => reloadButton.current ?? document.getElementById(appCheckboxId(unbound[0])));
+            void change(unbound, true);
+          }}
           onUnbind={() => confirmUnbind(bound, `解绑选中的 ${bound.length} 个应用？`)} />
       )}
       {!error && !unverified && <ResponsiveTable<AppRow> loading={loading} rowKey="appId" size="small" recordLayout={{ title: 'appName', status: 'bound' }}
@@ -140,7 +149,11 @@ export function TenantAppDrawer({ tenant, protectedAppId, onUpdated, onClose, re
               protectedApp(app) ? <Button danger disabled size="small" title="不能解绑当前租户正在使用的应用">解绑</Button>
                 : app.bound ? <Button key="unbind" danger size="small" disabled={pending} onMouseDown={focusOverlayButtonOnMouseDown}
                     onClick={() => confirmUnbind([app], `解绑 ${app.appName}？`)}>解绑</Button>
-                  : <Button key="bind" size="small" disabled={pending} onClick={() => void change([app], true)}>绑定</Button>
+                  : <Button key="bind" size="small" disabled={pending} onMouseDown={focusOverlayButtonOnMouseDown}
+                    onClick={() => {
+                      captureBind(() => reloadButton.current ?? document.getElementById(appCheckboxId(app)));
+                      void change([app], true);
+                    }}>绑定</Button>
           ) }
         ]} />}
     </Space>

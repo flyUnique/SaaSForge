@@ -1,5 +1,5 @@
-import { Alert, Button, Card, Space, Tag } from 'antd';
-import { useState } from 'react';
+import { Alert, Button, Card, Space, Tag, type InputRef } from 'antd';
+import { useRef, useState } from 'react';
 
 import { useAuth } from '../../features/auth/AuthProvider';
 import { PermissionGate } from '../../features/permissions/PermissionGate';
@@ -30,7 +30,9 @@ export function TenantsPage() {
   const { items, setItems, loading, error, refresh } = useDirectory(listManagedTenants, loadError);
   const [keyword, setKeyword] = useState('');
   const [panel, setPanel] = useState<Panel>();
-  const { captureOpener, returnFocusTo } = useDrawerFocusReturn(Boolean(panel));
+  const search = useRef<InputRef>(null);
+  const searchTarget = () => search.current?.input;
+  const { captureOpener, returnFocusTo } = useDrawerFocusReturn(Boolean(panel), searchTarget);
   const visible = directoryFilter(items, keyword, tenant => [
     tenant.tenantName, tenant.tenantCode, tenantTypes[tenant.tenantType], tenantStatuses[tenant.status], mountedAppNames(tenant)
   ]);
@@ -59,7 +61,7 @@ export function TenantsPage() {
     const deleted = await confirm({
       title: `删除租户“${row.tenantName}”？`,
       content: `租户编码为 ${row.tenantCode}。仅无额外关联数据的租户可以删除，删除后无法恢复。`,
-      danger: true, okText: '删除租户', cancelText: '取消',
+      danger: true, okText: '删除租户', cancelText: '取消', returnFocusTo: searchTarget,
       onConfirm: async () => { await deleteManagedTenant(row.tenantId); },
       getErrorMessage: failure => tenantErrorMessage(failure, '删除租户失败，请重试。')
     });
@@ -80,7 +82,7 @@ export function TenantsPage() {
     </Space>} />
     <Card className="directory-card" role="region" aria-label="租户列表" tabIndex={-1}>
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
-        {!error && <DirectorySearch label="搜索租户" placeholder="名称、编码或应用" count={visible.length}
+        {!error && <DirectorySearch inputRef={search} label="搜索租户" placeholder="名称、编码或应用" count={visible.length}
           loadingMessage={loading ? '正在加载租户…' : undefined}
           total={items.length} value={keyword} onChange={setKeyword} disabled={loading} />}
         {error ? <Alert type="error" showIcon message={error} action={<Button onClick={() => void refresh()}>重试</Button>} />

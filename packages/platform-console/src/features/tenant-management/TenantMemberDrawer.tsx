@@ -11,7 +11,7 @@ import type { PageResult } from '../../shared/api/pageTypes';
 import { DetailDrawer, type DrawerFocusReturnTarget } from '../../shared/design/DetailDrawer';
 import { ConfirmationError, useConfirmAction } from '../../shared/design/useFeedback';
 import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
-import { focusOverlayButtonOnMouseDown } from '../../shared/utils/overlayFocus';
+import { focusOverlayButtonOnMouseDown, restoreOverlayFocus } from '../../shared/utils/overlayFocus';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
 import { usePaginationState } from '../../shared/hooks/usePaginationState';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
@@ -19,6 +19,7 @@ import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import '../../shared/design/DirectorySearch.css';
+import { useBindingFocus } from './useBindingFocus';
 import { TenantBatchActions } from './TenantBatchActions';
 import { tenantErrorMessage, unbindProgress } from './tenantPresentation';
 
@@ -46,6 +47,7 @@ export function TenantMemberDrawer({ tenant, protectedUserId, onMembershipChange
   const [selection, setSelection] = useState<string[]>([]);
   const loading = !page && !error;
   const pending = submission.pending;
+  const captureBind = useBindingFocus(pending);
   const protectedMember = (user: Member) => user.bound && user.userId === protectedUserId;
 
   const load = useCallback(async () => {
@@ -148,8 +150,14 @@ export function TenantMemberDrawer({ tenant, protectedUserId, onMembershipChange
       {error ? <Alert showIcon type="error" message={error} action={<Button onClick={() => void load()}>重试</Button>} /> : <>
         {canChange && (
           <TenantBatchActions status={`本页已选 ${selected.length} 人`} pending={pending}
-              bound={bound.length} unbound={unbound.length} onClear={() => setSelection([])}
-              onBind={() => void bind(unbound)}
+              bound={bound.length} unbound={unbound.length} onClear={() => {
+                if (selected.length) restoreOverlayFocus(() => document.getElementById(memberId(selected[0])));
+                setSelection([]);
+              }}
+              onBind={() => {
+                captureBind(() => document.getElementById(memberId(unbound[0])));
+                void bind(unbound);
+              }}
               onUnbind={() => confirmUnbind(bound, `确认解绑这 ${bound.length} 名用户？`)} />
         )}
         <ResponsiveTable<Member> rowKey="userId" size="small" loading={loading} dataSource={items}

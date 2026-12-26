@@ -13,9 +13,12 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
   const parent = element.closest('[role="dialog"]');
   const results = !fallback && !parent ? element.closest<HTMLElement>('.data-table-shell[role="region"][tabindex]') : null;
   return (cancelled: () => boolean = () => false) => {
-    // A newly disabled opener can still be the active element until the next focus update.
+    // DetailDrawer temporarily focuses its title when a busy action disappears.
+    // An explicit replacement can then take over, unless the user moved to another control.
     const needsFocus = () => doc.activeElement === doc.body ||
-      (doc.activeElement === element && element.matches(':disabled'));
+      (doc.activeElement === element && element.matches(':disabled')) ||
+      (fallback && parent && (!element.isConnected || element.matches(':disabled')) &&
+        doc.activeElement === parent.querySelector('[role="heading"][tabindex="-1"]'));
     const restore = () => {
       if (cancelled() || session !== getAuthSessionVersion() || !needsFocus()) return;
       restoreOverlayFocus(() => element);

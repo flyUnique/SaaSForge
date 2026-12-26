@@ -112,6 +112,29 @@ it('uses an explicit page target only when the opening action disappears and foc
   await waitFor(() => expect(refresh).toHaveFocus());
 });
 
+it('continues from a drawer’s temporary title focus only for a replaced action, never from a chosen input', async () => {
+  const content = (changing: boolean) => <div role="dialog">
+    <span role="heading" aria-level={2} tabIndex={-1}>应用</span>
+    <input aria-label="搜索" />
+    <input type="checkbox" aria-label="选中应用" />
+    {changing && <Button>绑定</Button>}
+  </div>;
+  const view = render(content(true));
+  const bind = screen.getByRole('button');
+  const target = screen.getByRole('checkbox');
+  bind.focus();
+  const restore = captureOverlayOpener(bind, () => target);
+  view.rerender(content(false));
+  const field = screen.getByRole('textbox');
+  field.focus();
+  restore?.();
+  await Promise.resolve();
+  expect(field).toHaveFocus();
+  screen.getByRole('heading').focus();
+  restore?.();
+  await waitFor(() => expect(target).toHaveFocus());
+});
+
 it('ignores a fallback after the parent dialog has disappeared', async () => {
   const view = render(<><Button>刷新列表</Button><div role="dialog"><Button>提交修改</Button></div></>);
   const refresh = screen.getByRole('button', { name: '刷新列表' });
