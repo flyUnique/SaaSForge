@@ -5,6 +5,22 @@ import type { JsonEntry } from './jsonObjectEditorModel';
 
 afterEach(cleanup);
 describe('JsonValueEditor source mode', () => {
+  it('moves focus to a new sibling or the local add button when removing nested fields', () => {
+    render(<JsonValueEditor mode="source" label="工具" value='{"tags":["a"]}' onChange={vi.fn()} />);
+    const add = screen.getByRole('button', { name: '新增数组项 1.1' });
+    fireEvent.click(add);
+    expect(screen.getByLabelText('工具值 1.1.2')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: '删除工具 1.1.2' }));
+    expect(screen.getByLabelText('工具值 1.1.1')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: '删除工具 1.1.1' }));
+    expect(add).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: '新增子参数 1' }));
+    expect(screen.getByLabelText('工具键 1.2')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: '删除工具 1.1' }));
+    expect(screen.getByLabelText('工具键 1.1')).toHaveFocus();
+    expect(screen.getByLabelText('工具键 1.1')).toHaveValue('');
+  });
+
   it('edits exact numbers and mixed nested arrays as typed structured rows', () => {
     const onChange = vi.fn();
     render(<JsonValueEditor mode="source" label="Golden" value={'{"amount":9007199254740993.01,"mixed":[0.123456789012345678901,"text",{"n":1.234567890123456789e+80},null]}'} onChange={onChange} />);

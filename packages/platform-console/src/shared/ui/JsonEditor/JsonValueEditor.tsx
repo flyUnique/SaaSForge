@@ -128,6 +128,7 @@ function SourceValueEditor({ label, value, sourceSummary, disabled, layout, onCh
   const incoming = useMemo(() => {
     try {
       const entry = draftText ? JSON.parse(draftText) as JsonEntry : sourceEditorEntry(value);
+      if (entry.sourceDraft) return { entry: undefined, ...entry.sourceDraft };
       try { return { entry, source: draftText ? jsonEntryToSource(entry) : value, error: undefined }; }
       catch (error) { return { entry, source: value, error: errorMessage(error) }; }
     } catch (error) { return { entry: undefined, source: value, error: errorMessage(error) }; }
@@ -159,7 +160,7 @@ function SourceValueEditor({ label, value, sourceSummary, disabled, layout, onCh
     } catch (error) {
       const message = errorMessage(error);
       setState({ entry: undefined, source, error: message });
-      onDraftChange?.(undefined, message);
+      onDraftChange?.({ type: state.entry?.type ?? draft?.type, sourceDraft: { source, error: message } }, message);
     }
   }
   return <section aria-label={label}><Space direction="vertical" size={8} style={{ width: '100%' }}>

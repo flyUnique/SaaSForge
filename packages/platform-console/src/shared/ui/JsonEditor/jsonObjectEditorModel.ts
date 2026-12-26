@@ -8,6 +8,8 @@ export type JsonEntry = {
   value?: string;
   children?: JsonEntry[];
   arrayItemType?: JsonEntryType;
+  /** Incomplete source is retained only for editing. It cannot be serialized as a JSON value. */
+  sourceDraft?: { source: string; error: string };
 };
 
 export function normalizeEntryForType(entry: JsonEntry, type: JsonEntryType): JsonEntry {

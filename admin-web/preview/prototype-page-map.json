@@ -346,7 +346,8 @@
       "pageSource": "packages/platform-console/src/pages/file-parsing-tools/FileParsingToolsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "parseTools.spec.ts"
+        "parseTools.spec.ts",
+        "parseToolFields.spec.ts"
       ]
     },
     {

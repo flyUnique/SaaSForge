@@ -14,7 +14,12 @@ export function jsonSourceToEntry(node: JsonSourceNode, key?: string): JsonEntry
   return { key, type: 'NUMBER', value: node.literal };
 }
 
+export function hasSourceDraft(entry?: JsonEntry): boolean {
+  return Boolean(entry?.sourceDraft || entry?.children?.some(hasSourceDraft));
+}
+
 export function jsonEntryToSource(entry: JsonEntry): string {
+  if (entry.sourceDraft) throw new Error(entry.sourceDraft.error);
   switch (entry.type) {
     case 'OBJECT': {
       const seen = new Set<string>();

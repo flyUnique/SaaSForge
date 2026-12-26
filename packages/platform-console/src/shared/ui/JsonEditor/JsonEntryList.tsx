@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Button, Col, Form, Input, Row, Select, Space, Typography } from 'antd';
 import './JsonEntryList.css';
@@ -65,6 +66,19 @@ export function JsonEntryList({
 }: JsonEntryListProps) {
   const resolvedArrayItemType = arrayItemType ?? 'STRING';
   const stacked = layout === 'stacked';
+  const rows = useRef<Array<HTMLDivElement | null>>([]);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const nextFocus = useRef<number | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    const index = nextFocus.current;
+    if (index === undefined) return;
+    nextFocus.current = undefined;
+    const row = rows.current[index];
+    const field = row?.querySelector<HTMLElement>('input:not(:disabled):not([role="combobox"]):not([type="hidden"])')
+      ?? row?.querySelector<HTMLElement>('input[role="combobox"]:not(:disabled),button:not(:disabled)');
+    (field ?? addButton.current)?.focus();
+  }, [entries.length]);
 
   function updateEntry(index: number, nextEntry: JsonEntry) {
     onChange(
@@ -75,10 +89,12 @@ export function JsonEntryList({
   }
 
   function removeEntry(index: number) {
+    nextFocus.current = Math.min(index, entries.length - 2);
     onChange(entries.filter((_, entryIndex) => entryIndex !== index));
   }
 
   function addEntry() {
+    nextFocus.current = entries.length;
     onChange([
       ...entries,
       normalizeEntryForType(
@@ -133,6 +149,7 @@ export function JsonEntryList({
         return (
           <div
             key={rowLabel}
+            ref={(node) => { rows.current[index] = node; }}
             className={
               stacked && !fixedItems ? 'json-entry-list__card' : undefined
             }
@@ -295,6 +312,8 @@ export function JsonEntryList({
       {!fixedItems && (
         <Button
           type="dashed"
+          key="add"
+          ref={addButton}
           className="json-entry-list__add"
           icon={<PlusOutlined aria-hidden="true" />}
           disabled={disabled}
