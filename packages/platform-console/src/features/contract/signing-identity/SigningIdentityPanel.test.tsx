@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import * as api from '../../../shared/api/contractApi';
 import { renderWithDesign as render } from '../../../test-support/renderWithDesign';
+import { selectableSigningIdentities } from './selectableSigningIdentities';
 import { SigningIdentityPanel } from './SigningIdentityPanel';
 
 vi.mock('../../permissions/usePermission', () => ({ usePermission: () => false }));
@@ -36,6 +37,48 @@ describe('signing identity selection', () => {
     });
     expect(screen.queryByText('eSign 配置已就绪')).not.toBeInTheDocument();
     expect(screen.queryByText('旧授权检查失败')).not.toBeInTheDocument();
+  });
+
+  it('offers authorizations only from their start through the instant before their expiry', () => {
+    const catalog = readinessCatalog();
+    const at = Date.parse('2026-01-10T00:00:00Z');
+    const list = selectableSigningIdentities({
+      ...catalog,
+      authorizations: [
+        { ...catalog.authorizations[0], effectiveFrom: '2026-01-10T08:00:00+08:00' },
+        { ...catalog.authorizations[1], effectiveTo: '2026-01-10T00:00:00Z' }
+      ]
+    }, at);
+    expect(list.authorizations.map((item) => item.id)).toEqual([catalog.authorizations[0].id]);
+    const disabled = selectableSigningIdentities({ ...catalog, entities: [] }, at);
+    expect(disabled.authorizations).toEqual([]);
+    expect(disabled.seals).toEqual([]);
+  });
+
+  it('retains the submitted values and the specific authorization error in the dialog', async () => {
+    vi.spyOn(api, 'listSigningIdentities').mockResolvedValue(readinessCatalog());
+    vi.spyOn(api, 'createSigningAuthorization').mockRejectedValue(new Error('该授权有效期重叠'));
+    const user = userEvent.setup();
+    render(<SigningIdentityPanel />);
+    await screen.findByText('甲印章', { selector: 'td' });
+    await user.click(screen.getByRole('button', { name: /新增授权/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'OK' }));
+    expect(await dialog.findByText('该授权有效期重叠')).toBeInTheDocument();
+    expect(dialog.getByRole('combobox', { name: /签署人档案/ }).closest('.ant-select')).toHaveTextContent('甲签署人');
+  });
+
+  it('keeps orphan grants manageable without using them for readiness or bindings', async () => {
+    const catalog = readinessCatalog();
+    vi.spyOn(api, 'listSigningIdentities').mockResolvedValue({ ...catalog, signers: [] });
+    const user = userEvent.setup();
+    render(<SigningIdentityPanel />);
+    await screen.findByText('甲印章', { selector: 'td' });
+    expect(screen.getByRole('combobox', { name: '签署人授权' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /检查就绪状态/ })).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: /停用签署授权/ })).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: /配置 eSign 绑定/ }));
+    expect(await screen.findByRole('dialog')).not.toHaveTextContent('21');
   });
 
   it('clears a completed readiness result when a different seal is selected', async () => {

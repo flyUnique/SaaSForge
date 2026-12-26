@@ -1,3 +1,4 @@
+import { selectableSigningIdentities } from './selectableSigningIdentities';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
@@ -154,13 +155,13 @@ export function SigningIdentityPanel() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const authorizations = useMemo(() => catalog.authorizations.filter(
+  const selectable = useMemo(() => selectableSigningIdentities(catalog), [catalog]);
+  const authorizations = useMemo(() => selectable.authorizations.filter(
     (authorization) => authorization.signingEntityId === selectedEntityId
-      && authorization.authorizationStatus === 'ACTIVE'
-  ), [catalog.authorizations, selectedEntityId]);
-  const seals = useMemo(() => catalog.seals.filter(
-    (seal) => seal.signingEntityId === selectedEntityId && seal.status === 'ACTIVE'
-  ), [catalog.seals, selectedEntityId]);
+  ), [selectable.authorizations, selectedEntityId]);
+  const seals = useMemo(() => selectable.seals.filter(
+    (seal) => seal.signingEntityId === selectedEntityId
+  ), [selectable.seals, selectedEntityId]);
 
   useEffect(() => {
     setSelectedAuthorizationId((current) => authorizations.some((item) => item.id === current)
@@ -207,7 +208,7 @@ export function SigningIdentityPanel() {
     createMode, form, sealBindings, subjectBindings
   ]);
 
-  async function saveCreate() {
+  async function saveCreate(isCurrent: () => boolean) {
     return saveCreateLock.run(async () => {
     const values = await form.validateFields();
     setSaving(true);
@@ -333,9 +334,7 @@ export function SigningIdentityPanel() {
       form.resetFields();
       await load();
     } catch (reason) {
-      message.error(reason instanceof Error ? reason.message : '签署配置保存失败');
-
-      throw reason;
+      if (isCurrent()) modalEditor1.setError(reason instanceof Error ? reason.message : '签署配置保存失败');
     } finally {
       setSaving(false);
     }
@@ -345,7 +344,9 @@ export function SigningIdentityPanel() {
 
   async function verifyReadiness() {
     const isCurrent = requests.begin('readiness');
-    const authorization = authorizations.find((item) => item.id === selectedAuthorizationId);
+    const authorization = selectableSigningIdentities(catalog).authorizations.find(
+      (item) => item.id === selectedAuthorizationId && item.signingEntityId === selectedEntityId
+    );
     if (!authorization || !selectedEntityId || !selectedSealId) {
       setReadiness({ ready: false, messages: ['请选择完整的主体、签署授权与印章'] });
       return;
@@ -514,13 +515,13 @@ export function SigningIdentityPanel() {
         open={createMode !== null || Boolean(editTarget)}
         title={editorTitle(editTarget?.kind ?? createMode)}
         onCancel={() => void modalEditor1.close()}
-        onOk={() => void modalEditor1.submit(async () => { await saveCreate(); }, form)}
+        onOk={() => void modalEditor1.submit(async (isCurrent) => { await saveCreate(isCurrent); }, form)}
         confirmLoading={modalEditor1.pending}
         destroyOnHidden
       >
       {modalEditor1.error && <Alert type="error" showIcon message={modalEditor1.error} />}
         <Form disabled={modalEditor1.pending} scrollToFirstError={{ focus: true }} onValuesChange={modalEditor1.markDirty} form={form} layout="vertical">
-          {editorFields(editTarget?.kind ?? createMode, catalog, Boolean(editTarget), bindingSlots, modalEditor1.pending)}
+          {editorFields(editTarget?.kind ?? createMode, selectable, Boolean(editTarget), bindingSlots, modalEditor1.pending)}
         </Form>
       </Modal>
     </Space>
@@ -727,7 +728,7 @@ function editorFields(
       {entityField(catalog, editing, disabled)}
       <Form.Item name="sealCode" label="印章编码" rules={[{ required: true }]}><Input /></Form.Item>
       <Form.Item name="sealName" label="印章名称" rules={[{ required: true }]}><Input /></Form.Item>
-      <Form.Item name="purpose" label="用途"><Input /></Form.Item>
+      <Form.Item name="purpose" label="用途" rules={[{ required: true, whitespace: true, message: '请输入用途' }]}><Input /></Form.Item>
     </>;
   }
   if (mode === 'binding') {

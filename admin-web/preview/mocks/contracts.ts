@@ -351,7 +351,7 @@ function createInstances(
     );
     const version = record(versions, (row) => row.id === template.currentPublishedVersionId);
     const entity = record(roles.entities, (row) => row.id === body.signingEntityId);
-    const auth = record(roles.authorizations, (row) => row.id === body.signingAuthorizationId);
+    const auth = signing.requireSigningOptions(body);
     const signer = record(roles.signers, (row) => row.id === auth.signerProfileId);
     const id = next();
     const item = {

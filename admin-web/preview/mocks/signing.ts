@@ -1,6 +1,64 @@
 import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
 const masked = (value: unknown) => (value ? '***' + String(value).slice(-1) : undefined);
+
+const identityFields: Record<string, [string, string]> = {
+  entities: ['entityCode', 'entityName'],
+  signers: ['signerCode', 'signerName'],
+  seals: ['sealCode', 'sealName']
+};
+
+function validateIdentity(kind: string, records: Fields[], data: Fields, entry?: Fields) {
+  const [codeKey, nameKey] = identityFields[kind];
+  const code = String(data[codeKey] ?? '')
+    .trim()
+    .toUpperCase();
+  const name = String(data[nameKey] ?? '').trim();
+  if (!/^[A-Z0-9][A-Z0-9_-]{0,79}$/.test(code))
+    throw new MockFailure('编码应以字母或数字开头，只能包含字母、数字、下划线和短横线，最长 80 位');
+  if (!name) throw new MockFailure('名称不能为空');
+  if (kind === 'seals') {
+    data.purpose = String(data.purpose ?? '').trim();
+    if (!data.purpose) throw new MockFailure('请输入用途');
+  }
+  const entityId = entry?.signingEntityId ?? data.signingEntityId;
+  if (
+    records.some(
+      (item) => item !== entry && item[codeKey] === code && (kind !== 'seals' || item.signingEntityId === entityId)
+    )
+  )
+    throw new MockFailure('该编码已存在');
+  data[codeKey] = code;
+  data[nameKey] = name;
+}
+
+function grantStart(row: Fields) {
+  return row.effectiveFrom ? Date.parse(String(row.effectiveFrom)) : -Infinity;
+}
+function grantEnd(row: Fields) {
+  return row.effectiveTo ? Date.parse(String(row.effectiveTo)) : Infinity;
+}
+function validateGrant(records: Fields[], data: Fields, entry?: Fields) {
+  const from = grantStart(data);
+  const to = grantEnd(data);
+  if (!(from < to)) throw new MockFailure('失效时间必须晚于生效时间');
+  const owner = entry ?? data;
+  if (
+    records.some(
+      (item) =>
+        item !== entry &&
+        item.authorizationStatus === 'ACTIVE' &&
+        item.signingEntityId === owner.signingEntityId &&
+        item.signerProfileId === owner.signerProfileId &&
+        item.capacity === data.capacity &&
+        grantStart(item) < to &&
+        from < grantEnd(item)
+    )
+  ) {
+    throw new MockFailure('该主体、签署人和授权身份的授权有效期重叠');
+  }
+}
+
 export function createSigning() {
   let sequence = 1750;
   const next = () => String(++sequence);
@@ -69,6 +127,30 @@ export function createSigning() {
         row.status === 'ACTIVE' && (seal ? row.sealProfileId === id : row.subjectType === type && row.subjectId === id)
     );
   }
+  const activeProfile = (kind: string, id: unknown) =>
+    directory[kind].some((row) => row.id === id && row.status === 'ACTIVE');
+  function requireSigningOptions(input: Fields) {
+    const now = Date.now();
+    const grant = directory.authorizations.find((row) => row.id === input.signingAuthorizationId);
+    if (
+      !activeProfile('entities', input.signingEntityId) ||
+      !grant ||
+      grant.signingEntityId !== input.signingEntityId ||
+      grant.authorizationStatus !== 'ACTIVE' ||
+      !activeProfile('signers', grant.signerProfileId) ||
+      !(grantStart(grant) <= now && now < grantEnd(grant))
+    )
+      throw new MockFailure('请选择有效的签署主体和签署人授权');
+    if (
+      input.sealProfileId &&
+      !directory.seals.some(
+        (item) =>
+          item.id === input.sealProfileId && item.signingEntityId === input.signingEntityId && item.status === 'ACTIVE'
+      )
+    )
+      throw new MockFailure('请选择该主体下已启用的印章');
+    return grant;
+  }
   function canSign(contract: Fields) {
     return (
       bound('SIGNER_PROFILE', contract.signerProfileId) &&
@@ -97,10 +179,18 @@ export function createSigning() {
       if (registeredAddress) data.registeredAddressMasked = masked(registeredAddress);
       if (email) data.emailMasked = masked(email);
       if (mobile) data.mobileMasked = masked(mobile);
+      if (entry && entry[statusKey] !== 'ACTIVE') throw new MockFailure('已停用的签署配置不能修改');
+      if (!entry && (kind === 'authorizations' || kind === 'seals') && !activeProfile('entities', data.signingEntityId))
+        throw new MockFailure('请选择已启用的签署主体');
+      if (kind === 'authorizations') {
+        if (!entry && !activeProfile('signers', data.signerProfileId))
+          throw new MockFailure('请选择已启用的签署人档案');
+        // Clearing a date removes the previous bound, including when the request omitted the key.
+        data.effectiveFrom = body.effectiveFrom;
+        data.effectiveTo = body.effectiveTo;
+        validateGrant(records, data, entry);
+      } else validateIdentity(kind, records, data, entry);
       if (entry) return Object.assign(entry, data);
-      const code = body.entityCode ?? body.signerCode ?? body.sealCode;
-      if (code && records.some((item) => (item.entityCode ?? item.signerCode ?? item.sealCode) === code))
-        throw new MockFailure('该编码已存在');
       const created = { ...data, id: next(), [statusKey]: 'ACTIVE' };
       records.unshift(created);
       return created;
@@ -139,5 +229,5 @@ export function createSigning() {
     list.unshift(created);
     return created;
   }
-  return { handle, directory, canSign };
+  return { handle, directory, canSign, requireSigningOptions };
 }

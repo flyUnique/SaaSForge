@@ -1,3 +1,4 @@
+import { selectableSigningIdentities } from '../signing-identity/selectableSigningIdentities';
 import { draftInput, parseJsonObject, readDraftFields, readDraftSigners } from './contractDraftJson';
 import {
   esignSignerName, isFailedSigningAttempt, isSignedButArchivePending, providerSmsNoticeText, statusLabels, statusTag, templateStatusTag
@@ -354,7 +355,7 @@ export function ContractTemplatePanel() {
       const [versionPage, documentCatalog, identityCatalog] = await Promise.all([
         listContractTemplateVersions(template.id, { pageNo: 1, pageSize: 100 }),
         listContractDocumentOptions(),
-        listSigningIdentities()
+        listSigningIdentities().then(selectableSigningIdentities)
       ]);
       if (versionRequestRef.current !== requestId) return;
       setVersions(versionPage.items);
@@ -788,7 +789,7 @@ export function ContractTemplatePanel() {
       }
       const [versionPage, identityCatalog] = await Promise.all([
         listContractTemplateVersions(template.id, { pageNo: 1, pageSize: 100 }),
-        listSigningIdentities()
+        listSigningIdentities().then(selectableSigningIdentities)
       ]);
       if (debugRequestRef.current !== requestId) {
         return;
