@@ -170,7 +170,7 @@ test('HTTP 连接绑定、取消解绑、解除后修订连接保留新地址且
 test('存储切换当前修订后保护新目标，旧目标可解除绑定', async ({ consolePage: page }) => {
   const drawer = await configure(page, '对象存储目标');
   await drawer.getByRole('button', { name: '配置修订 · MinIO · archive · 修订 12' }).click();
-  const revision = page.getByRole('dialog').last();
+  const revision = page.getByRole('dialog', { name: '配置修订 · MinIO · archive · 修订 12' });
   const unbind = revision.getByText('解除凭据绑定');
   await expect(revision.getByRole('button', { name: '绑定凭据', exact: true })).toBeDisabled();
   await choose(
@@ -183,13 +183,16 @@ test('存储切换当前修订后保护新目标，旧目标可解除绑定', as
   await revision.getByText('选择当前修订').click();
   const pop = page.locator('.ant-popover:visible');
   await pop.getByText('确认选择', { exact: true }).click();
-  await expect(unbind).toBeHidden();
-  await revision.getByRole('button', { name: '关闭' }).last().click();
-  await drawer.getByRole('button', { name: '配置修订 · MinIO · documents · 修订 11' }).click();
-  await unbind.click();
+  await expect(revision).toBeHidden();
+  await expect(drawer.locator('.ant-list-item').filter({ hasText: 'archive' })).toContainText('当前选择');
+  const original = '配置修订 · MinIO · documents · 修订 11';
+  await drawer.getByRole('button', { name: original }).click();
+  const previous = page.getByRole('dialog', { name: original });
+  await previous.getByText('解除凭据绑定').click();
   await pop.getByText('确认解除', { exact: true }).click();
-  await expect(unbind).toBeHidden();
-  await expect(revision.getByText('选择当前修订')).toBeHidden();
+  await expect(previous).toBeHidden();
+  await expect(drawer.getByRole('button', { name: original })).toHaveCount(0);
+  await expect(drawer.locator('.ant-list-item').filter({ hasText: 'documents' })).toContainText('暂无可用绑定');
 });
 
 test('OCR 修订绑定后撤销再授权其他 App，激活后仅回显当前部署参数', async ({ consolePage: page }) => {

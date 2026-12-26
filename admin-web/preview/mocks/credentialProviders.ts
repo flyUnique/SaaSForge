@@ -1,5 +1,6 @@
 import type { Credential } from '../../../packages/platform-console/src/entities/credential/types';
 import type { createVisibleBindings } from './credentialBindings';
+import { createStorageTargets } from './credentialStorage';
 import type { HttpProviderRegistration } from '../../../packages/platform-console/src/shared/api/httpProviderCredentialApi';
 import { httpProviderEndpoint } from '../../../packages/platform-console/src/features/credentials/credentialEndpoint';
 import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
@@ -28,27 +29,7 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
     registered.add(key);
   }
 
-  const storage: Fields[] = [
-    {
-      revisionId: '11',
-      provider: 'MINIO',
-      bucket: 'documents',
-      endpoint: 'https://storage.example.com',
-      region: 'us-east-1',
-      canBind: true,
-      binding: { id: '91', version: '1', credentialId: '707', materialVersion: '1' }
-    },
-    {
-      revisionId: '12',
-      provider: 'MINIO',
-      bucket: 'archive',
-      endpoint: 'https://archive.example.com',
-      region: 'us-east-1',
-      canBind: true
-    }
-  ];
-  let selectedTarget = '11',
-    selectionVersion = '1';
+  const storage = createStorageTargets(platform, next);
   const merchants: Fields[] = [
     {
       id: '21',
@@ -157,31 +138,7 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
     const { method, path, body } = request;
     const [, segment, id, operation, action, appId] = path.split('/');
     if (segment === 'credential-http-providers') return http(request);
-    if (segment === 'platform-storage-targets') {
-      if (!id && method === 'GET')
-        return {
-          canRegister: true,
-          canBind: true,
-          currentRevisionId: selectedTarget,
-          selectionVersion,
-          revisions: storage.map((row) => ({
-            ...row,
-            unbindBlockedBy: selectedTarget === row.revisionId ? 'CURRENT' : null
-          }))
-        };
-      if (!id && method === 'POST') storage.unshift({ ...body, revisionId: next(), canBind: true });
-      else if (id === 'current' && method === 'PUT') {
-        const target = record(storage, (row) => row.revisionId === body.revisionId);
-        if (!target.binding || (target.binding as Fields).id !== body.bindingId) throw new MockFailure('请先绑定凭据');
-        selectionVersion = advance(selectionVersion, body.expectedSelectionVersion);
-        selectedTarget = String(target.revisionId);
-      } else if (operation === 'binding') {
-        const target = record(storage, (row) => row.revisionId === id);
-        if (action === 'unbind' && selectedTarget === id) throw new MockFailure('当前目标不可解绑');
-        target.binding = action === 'unbind' ? null : binding(body.credentialId);
-      } else return;
-      return null;
-    }
+    if (segment === 'platform-storage-targets') return storage.handle(request);
     if (segment === 'credential-wechat-merchants') {
       if (method === 'GET')
         return {
@@ -272,5 +229,5 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
     }
   }
 
-  return { handle };
+  return { handle, assertUnpinned: storage.assertUnpinned };
 }

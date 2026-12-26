@@ -123,3 +123,143 @@ test('自定义 OCR 锁定服务商编码，限制查询参数，修订时继续
   await expect(card).toContainText('format=pdf');
   await expect(card.getByRole('button', { name: '修订连接' })).toBeFocused();
 });
+
+test('存储修订切换 MinIO 和 COS 时清除独立区域，地址无效保留草稿，绑定后不可再次绑定', async ({
+  consolePage: page
+}) => {
+  const drawer = await settings(page, '对象存储目标');
+  const register = drawer.getByRole('button', { name: '登记存储修订' });
+  await register.click();
+  const form = page.getByRole('dialog', { name: '登记存储修订', exact: true });
+  const save = form.getByRole('button', { name: /^登\s*记$/ });
+  await save.click();
+  const bucket = form.getByLabel('存储桶');
+  await expect(bucket).toBeFocused();
+  await bucket.fill('qa-assets-1250000011');
+  const provider = form.getByLabel('存储服务商');
+  const bounded = form.getByLabel('MinIO 有界读签名区域');
+  await bounded.fill('read-test');
+  await choose(page, provider, '腾讯云 COS');
+  await expect(bounded).toBeHidden();
+  await choose(page, provider, 'MinIO');
+  await expect(bounded).toHaveValue('');
+  await choose(page, provider, '腾讯云 COS');
+  const endpoint = form.getByLabel('存储端点');
+  await endpoint.fill('https://cos.ap-guangzhou.myqcloud.com/folder');
+  await form.getByLabel('SDK 区域').fill('ap-guangzhou');
+  await save.click();
+  await expect(form).toContainText('存储目标参数无效，请核对后重试');
+  await expect(bucket).toHaveValue('qa-assets-1250000011');
+  await endpoint.fill('https://cos.ap-guangzhou.myqcloud.com');
+  await save.click();
+  await expect(form).toBeHidden();
+  const card = drawer.locator('.ant-list-item').first();
+  await expect(card).toContainText('腾讯云 COS · qa-assets-1250000011');
+  await expect(card).not.toContainText('read-test');
+  const open = card.getByRole('button', { name: /配置修订/ });
+  await open.click();
+  const revision = page.getByRole('dialog', { name: /配置修订 · 腾讯云 COS/ });
+  await choose(page, revision.getByRole('combobox', { name: /存储修订/ }), '云服务 TENCENT · TENCENT');
+  await revision.getByText('绑定凭据', { exact: true }).click();
+  await expect(revision.getByText('选择当前修订')).toBeVisible();
+  await expect(revision.getByRole('combobox')).toHaveCount(0);
+  await revision.getByText('解除凭据绑定').click();
+  const pop = page.locator('.ant-popover:visible');
+  await pop.getByText('取消', { exact: true }).click();
+  await expect(revision.getByRole('button', { name: '解除凭据绑定' })).toBeFocused();
+  await revision.getByText('解除凭据绑定').click();
+  await pop.getByText('确认解除').click();
+  await expect(revision).toBeHidden();
+  await expect(open).toHaveCount(0);
+  await expect(card).toContainText('暂无可用绑定');
+  await drawer.getByRole('button', { name: '关闭' }).last().click();
+  await expect(drawer).toBeHidden();
+  await settings(page, '对象存储目标');
+  await expect(card).toContainText('暂无可用绑定');
+  await expect(open).toHaveCount(0);
+});
+
+test('绑定材料已停用时不能切换当前存储目标，恢复后可重新选择', async ({ consolePage: page }) => {
+  const drawer = await settings(page, '对象存储目标');
+  const open = drawer.getByRole('button', { name: '配置修订 · MinIO · archive · 修订 12' });
+  await open.click();
+  const detail = page.getByRole('dialog', { name: '配置修订 · MinIO · archive · 修订 12' });
+  await choose(
+    page,
+    detail.getByRole('combobox', { name: '存储修订 12 凭据' }),
+    '演示 AWS_ACCESS_KEY · AWS_ACCESS_KEY'
+  );
+  await detail.getByText('绑定凭据', { exact: true }).click();
+  await expect(detail.getByText('选择当前修订')).toBeVisible();
+  const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: 'platform-aws-access-key' });
+  for (const action of ['停用', '启用']) {
+    await detail.getByRole('button', { name: '关闭' }).last().click();
+    await expect(detail).toBeHidden();
+    await drawer.getByRole('button', { name: '关闭' }).last().click();
+    await expect(drawer).toBeHidden();
+    await row.getByText(action, { exact: true }).click();
+    await page.getByText(action + '凭据', { exact: true }).click();
+    await expect(row).toContainText('已' + action);
+    await settings(page, '对象存储目标');
+    await open.click();
+    await detail.getByText('选择当前修订').click();
+    await page.locator('.ant-popover:visible').getByText('确认选择').click();
+    if (action === '停用') {
+      await expect(detail).toContainText('此修订绑定的凭据不可用');
+      await expect(drawer.locator('.ant-list-item').filter({ hasText: 'documents' })).toContainText('当前选择');
+    }
+  }
+  await expect(detail).toBeHidden();
+  await expect(open).toHaveCount(0);
+  await expect(drawer.locator('.ant-list-item').filter({ hasText: 'archive' })).toContainText('当前选择');
+});
+
+test('当前存储引用阻止轮换，取消后材料不变，仍可按现有绑定查看', async ({ consolePage: page }) => {
+  const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: 'platform-aws-access-key' });
+  await row.getByText('替换材料').click();
+  const form = page.getByRole('dialog', { name: '整体替换材料' });
+  await form.getByLabel('Access Key ID', { exact: true }).fill('local-storage');
+  await form.getByLabel('Secret Access Key', { exact: true }).fill('local-mock-material');
+  await form.getByRole('button', { name: /保\s*存/ }).click();
+  await expect(form).toContainText('输入已保留');
+  await form.getByText('取消', { exact: true }).click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(form).toBeHidden();
+  await row.getByText('演示 AWS_ACCESS_KEY').click();
+  const detail = page.getByRole('dialog', { name: '演示 AWS_ACCESS_KEY' });
+  await expect(detail.getByRole('article')).toHaveCount(1);
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  const drawer = await settings(page, '对象存储目标');
+  await expect(drawer.locator('.ant-list-item').filter({ hasText: 'documents' })).toContainText('材料版本 1');
+});
+
+test('登记 MinIO 保留独立区域，重新进入后选择凭据再放弃，目标仍待绑定', async ({ consolePage: page }) => {
+  const drawer = await settings(page, '对象存储目标');
+  await drawer.getByRole('button', { name: '登记存储修订' }).click();
+  const form = page.getByRole('dialog', { name: '登记存储修订', exact: true });
+  await form.getByLabel('存储桶').fill('qa-inbox');
+  await form.getByLabel('存储端点').fill('https://storage.example.invalid');
+  await form.getByLabel('SDK 区域').fill('us-east-1');
+  await form.getByLabel('MinIO 有界读签名区域').fill('us-west-2');
+  await form.getByRole('button', { name: /^登\s*记$/ }).click();
+  await expect(form).toBeHidden();
+  await drawer.getByRole('button', { name: '关闭' }).last().click();
+  await expect(drawer).toBeHidden();
+  await settings(page, '对象存储目标');
+  const card = drawer.locator('.ant-list-item').first();
+  await expect(card).toContainText('qa-inbox');
+  await expect(card).toContainText('us-west-2');
+  const open = card.getByRole('button', { name: /配置修订 · MinIO · qa-inbox/ });
+  await open.click();
+  const revision = page.getByRole('dialog', { name: /配置修订 · MinIO · qa-inbox/ });
+  await choose(page, revision.getByRole('combobox', { name: /存储修订/ }), '演示 AWS_ACCESS_KEY · AWS_ACCESS_KEY');
+  await revision.getByRole('button', { name: '关闭' }).last().click();
+  await page.getByText('继续编辑', { exact: true }).click();
+  await expect(revision.getByText('绑定凭据', { exact: true })).toBeVisible();
+  await expect(revision.getByRole('button', { name: '绑定凭据', exact: true })).toBeEnabled();
+  await revision.getByRole('button', { name: '关闭' }).last().click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(open).toBeFocused();
+  await open.click();
+  await expect(revision.getByRole('button', { name: '绑定凭据', exact: true })).toBeDisabled();
+});

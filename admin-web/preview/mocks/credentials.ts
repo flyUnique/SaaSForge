@@ -175,6 +175,7 @@ export function createCredentialsDemo(enqueue: Enqueue) {
     if (method === 'PUT' && !action) item.name = String(body.name);
     else if (method === 'POST' && action === 'versions') {
       const material = body.material as CredentialPayload['material'];
+      if (scope === 'platform') providers.assertUnpinned(item);
       if (scope === 'tenant') {
         signing.replace(item.id, material);
         oauth.replace(item.id, material);
