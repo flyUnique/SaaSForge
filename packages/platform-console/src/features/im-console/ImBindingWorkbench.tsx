@@ -13,7 +13,7 @@ import { useImManagementList } from './useImManagementList';
 function BindingScope({ userId }: { userId: string }) {
   const recovery = useImUnkeyedRecovery('self-binding', w.record({ channelId: w.id, externalSubject: w.text }));
   const unconfirmed = Boolean(recovery.snapshot);
-  const { scope, availability, checkAvailability, rows, setRows, load, more } = useImManagementList(
+  const { scope, availability, checkAvailability, rows, setRows, replaceRow, load, more } = useImManagementList(
     'canManageBindings',
     (query, signal) => imApi.bindings({ ...query, own: true }, signal)
   );
@@ -45,8 +45,8 @@ function BindingScope({ userId }: { userId: string }) {
       </div></Card>}
       {more !== undefined && !rows.length && !scope.busy && !scope.error && <ImEmpty description="暂无我的绑定" />}
       {rows.length > 0 && <div className="im-list">{!scope.denied && rows.map((row) => <article className="im-list-row" key={row.id}><div className="im-row-main"><div className="im-row-heading"><strong>{row.externalSubject}</strong><Tag color={row.status === 'PENDING' ? 'warning' : row.status === 'ACTIVE' ? 'success' : 'default'}>{row.status === 'PENDING' ? '待本人激活' : row.status === 'ACTIVE' ? '已激活' : '已撤销'}</Tag></div><div className="im-row-meta"><span>渠道 · {row.channelId.slice(-6)}</span><span>绑定于 {row.boundAt}</span></div></div><div className="im-toolbar">
-        {row.principalId === userId && row.status === 'PENDING' && <Button type="primary" disabled={scope.busy} onClick={() => { void scope.run((signal) => imApi.activateBinding(row.id, signal), () => { void load(true); }); }}>激活我的绑定</Button>}
-        {row.principalId === userId && row.status !== 'REVOKED' && <Button disabled={scope.busy} onClick={() => { void scope.run((signal) => imApi.revokeBinding(row.id, signal), () => { void load(true); }); }}>撤销我的绑定</Button>}
+        {row.principalId === userId && row.status === 'PENDING' && <Button type="primary" disabled={scope.busy} onClick={() => { void scope.run((signal) => imApi.activateBinding(row.id, signal), replaceRow); }}>激活我的绑定</Button>}
+        {row.principalId === userId && row.status !== 'REVOKED' && <Button disabled={scope.busy} onClick={() => { void scope.run((signal) => imApi.revokeBinding(row.id, signal), () => replaceRow({ ...row, status: 'REVOKED' })); }}>撤销我的绑定</Button>}
         {!scope.denied && unconfirmed && row.status !== 'REVOKED' && row.channelId === channel && row.externalSubject === subject && <Button onClick={() => { recovery.clear(); setCreating(false); setProof(''); }}>使用匹配的已有绑定</Button>}
       </div></article>)}</div>}
       {more && <Button className="im-list-more" disabled={scope.busy} onClick={() => { void load(); }}>加载更多我的绑定</Button>}

@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ImAvailability } from '../../entities/im/catalog';
 import type { ImCursorQuery } from '../../entities/im/requests';
 import { imApi } from '../../shared/api/im/imApi';
+import { imCursors, imFirstBy } from './imHelpers';
 import { useImControlScope } from './useImControlScope';
 
 export function useImManagementList<Row extends { id: string }>(
@@ -13,12 +14,19 @@ export function useImManagementList<Row extends { id: string }>(
   const [rows, setRows] = useState<Row[]>([]);
   const [more, setMore] = useState<boolean>();
 
+  // Newly created rows are pinned at the top. Only a server page advances the cursor.
+  const cursor = useRef('0');
   function load(reset = false) {
-    const after = reset ? '0' : rows.at(-1)?.id ?? '0';
+    const after = reset ? '0' : cursor.current;
     return scope.run(signal => request({ after, limit: 20 }, signal), next => {
-      setRows(current => reset ? next : [...current, ...next]);
+      cursor.current = imCursors.ids(next, after);
+      setRows(current => reset ? next : [...imFirstBy([...current, ...next], row => row.id).values()]);
       setMore(next.length > 0);
     });
+  }
+
+  function replaceRow(updated: Row) {
+    setRows(current => current.map(row => row.id === updated.id ? updated : row));
   }
 
   function checkAvailability() {
@@ -34,5 +42,5 @@ export function useImManagementList<Row extends { id: string }>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  return { scope, availability, checkAvailability, rows, setRows, load, more };
+  return { scope, availability, checkAvailability, rows, setRows, replaceRow, load, more };
 }

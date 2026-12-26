@@ -3,8 +3,8 @@ import type { SigningRegistry } from './credentialSigning';
 import { httpEndpoint, httpsOrigin } from './httpTarget';
 import type { Directory } from './directory';
 import { providerCatalog } from './imProviders';
-import { advance, MockFailure, record, rowsAfterId, type DemoRequest, type Fields } from './runtime';
-import { demoAdminUserId as actor } from './tenants';
+import { advance, contentDigest, MockFailure, record, rowsAfterId, type DemoRequest, type Fields } from './runtime';
+import { demoAdminUserId as actor, isDevelopmentTenant } from './tenants';
 
 export function imPage<T extends Fields>(items: T[], params: URLSearchParams, field = 'id') {
   return rowsAfterId(items, field, params.get('after')).slice(0, Number(params.get('limit') || 20));
@@ -33,6 +33,7 @@ export function createImChannels(
     bindings: Fields[] = [],
     providers: Fields[] = [];
   const sessions = new Map<string, Fields>();
+  const usedProofs = new Set<string>();
   let seq = 40;
   const next = () => String(++seq);
   const users = () =>
@@ -87,6 +88,18 @@ export function createImChannels(
     };
     if (type === 'SIGNED_HTTP') signedCredentials(row, row);
     channels.push(row);
+    return row;
+  }
+  async function bindSelf(channel: Fields, body: Fields) {
+    if (channel.type !== 'SIGNED_HTTP' || channel.status !== 'ACTIVE')
+      throw new MockFailure('请选择已启用的签名渠道', 400, 'IM_BINDING_DENIED');
+    if (typeof body.proof !== 'string' || !body.proof.trim())
+      throw new MockFailure('请填写绑定证明', 400, 'IM_BINDING_PROOF_INVALID');
+    // Demo proof labels are local to the tenant and channel. Never retain their plaintext.
+    const digest = await contentDigest([channel.id, body.proof]);
+    if (usedProofs.has(digest)) throw new MockFailure('绑定证明已使用，请更换后重试', 409, 'IM_BINDING_PROOF_REPLAYED');
+    const row = link(String(channel.id), body.externalSubject);
+    usedProofs.add(digest);
     return row;
   }
   function link(channelId: string, subject: unknown, target?: unknown) {
@@ -182,6 +195,9 @@ export function createImChannels(
     outboundCredentialId: '513'
   });
   link(http.id, 'demo-member', actor);
+  if (isDevelopmentTenant(tenantId)) {
+    for (let index = 2; index <= 22; index++) link(http.id, 'review-member-' + index, actor);
+  }
   function nativeChannels() {
     const routes = agents.routes();
     return channels.flatMap((c) => {
@@ -250,7 +266,7 @@ export function createImChannels(
           bindings.filter((b) => b.channelId === id),
           params
         );
-      return link(id, body.externalSubject, operation === 'self' ? undefined : body.targetId);
+      return operation === 'self' ? bindSelf(channel, body) : link(id, body.externalSubject, body.targetId);
     }
     if (action === 'status' || action === 'credentials') {
       const version = advance(String(channel.version), body.version);

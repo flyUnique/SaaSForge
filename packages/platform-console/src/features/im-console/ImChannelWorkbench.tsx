@@ -53,7 +53,7 @@ type ChannelAccess = { canManageAgents: boolean; canBindCredentials: boolean; ca
 function ChannelScope({ canManageAgents, canBindCredentials, canReadCredentials }: ChannelAccess) {
   const recovery = useImUnkeyedRecovery('create-channel', createSnapshot);
   const unknown = Boolean(recovery.snapshot);
-  const { scope, availability, checkAvailability, rows, setRows, load, more } = useImManagementList(
+  const { scope, availability, checkAvailability, rows, setRows, replaceRow, load, more } = useImManagementList(
     'canManageChannels',
     imApi.channels
   );
@@ -150,7 +150,7 @@ function ChannelScope({ canManageAgents, canBindCredentials, canReadCredentials 
           </>}
           <dt>接收方去重</dt><dd>{row.receiverDedupe ? '支持' : '不支持'}</dd>
         </dl><div className="im-toolbar">
-          <Button disabled={scope.busy} onClick={() => { void scope.run((signal) => imApi.channelStatus(row.id, { status: row.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE', version: row.version }, signal), () => { void load(true); }); }}>{row.status === 'ACTIVE' ? '停用渠道' : '启用渠道'}</Button>
+          <Button disabled={scope.busy} onClick={() => { void scope.run((signal) => imApi.channelStatus(row.id, { status: row.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE', version: row.version }, signal), replaceRow); }}>{row.status === 'ACTIVE' ? '停用渠道' : '启用渠道'}</Button>
           {row.type === 'NATIVE' && row.status === 'ACTIVE' && availability.canRead && <Button href="/platform/im">前往 IM 会话</Button>}
           {recovery.snapshot && (row.type === 'NATIVE' || canReadCredentials) && matchesCreation(row, recovery.snapshot.request) && <Button onClick={() => {
             recovery.clear(); setCreating(false);
@@ -168,7 +168,7 @@ function ChannelScope({ canManageAgents, canBindCredentials, canReadCredentials 
             <Button type="primary" disabled={scope.busy || !replacement.ingress || !replacement.outbound || replacement.version !== row.version}
               onClick={() => void scope.run(signal => imApi.channelCredentials(row.id, {
                 version: replacement.version, ingressCredentialId: replacement.ingress, outboundCredentialId: replacement.outbound
-              }, signal), () => { setReplacement(undefined); void load(true); })}>保存签名凭据</Button>
+              }, signal), updated => { setReplacement(undefined); replaceRow(updated); })}>保存签名凭据</Button>
             <Button disabled={scope.busy} onClick={() => setReplacement(undefined)}>关闭凭据更换</Button>
           </Space>
         </div>}

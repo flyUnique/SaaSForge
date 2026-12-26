@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, test, openMenu } from './console';
+import { choose, login, platform, test, openMenu } from './console';
 
 async function channels(page: Page) {
   await openMenu(page, '/platform/im/channels');
@@ -227,4 +227,144 @@ test('停用出站凭据后不能重新启用签名渠道，恢复凭据后可�
   await expect(signed).toContainText('已停用');
   await change('启用');
   await expect(signed).toContainText('已启用');
+});
+
+test('新增渠道后继续加载和刷新只显示一份，刷新路由和关闭凭据更换不改签名值', async ({ consolePage: page }) => {
+  const { main, button, pick } = await channels(page);
+  await button('新增渠道').click();
+  await button('刷新发布路由').click();
+  await button('加载更多路由').click();
+  await expect(button('加载更多路由')).toBeHidden();
+  await pick('Agent 路由', '待办助手 · main · 发布 1');
+  await button('创建渠道').click();
+  const native = main.getByText(/原生会话 ·/);
+  await expect(native).toHaveCount(2);
+  const more = button('加载更多管理渠道');
+  await more.click();
+  await expect(native).toHaveCount(2);
+  await more.click();
+  await expect(more).toBeHidden();
+  await expect(native).toHaveCount(2);
+  await button('刷新渠道').click();
+  await expect(native).toHaveCount(2);
+  const ingress = main.locator('dt:has-text("入站验签凭据") + dd');
+  const previous = await ingress.innerText();
+  await button('更换签名凭据').click();
+  await pick('入站验签凭据', '消息出站 · SIGNING_KEY');
+  await button('关闭凭据更换').click();
+  await expect(button('保存签名凭据')).toBeHidden();
+  await expect(ingress).toHaveText(previous);
+});
+
+test('自助绑定关闭清空证明，新增后加载下一页无重复，管理员撤销后本人可回查', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/im/bindings');
+  const main = page.locator('main');
+  const click = (name: string) => main.getByRole('button', { name, exact: true }).click();
+  await click('自助绑定外部身份');
+  await click('加载更多签名渠道');
+  await expect(main.getByText('加载更多签名渠道')).toBeHidden();
+  await choose(
+    page,
+    main.getByRole('combobox', { name: '签名渠道' }),
+    '签名 HTTP · https://im.example.invalid/events · 42'
+  );
+  const subject = main.getByRole('textbox', { name: '外部身份', exact: true });
+  const proof = main.getByLabel('绑定证明');
+  await subject.fill('demo-recheck');
+  await proof.fill('demo-tmp');
+  await click('关闭自助绑定');
+  await expect(proof).toBeHidden();
+  await click('自助绑定外部身份');
+  await expect(proof).toHaveValue('');
+  await expect(subject).toHaveValue('demo-recheck');
+  await proof.fill('demo-check');
+  await click('验证并绑定');
+  const entry = main.locator('article').filter({ hasText: 'demo-recheck' });
+  await expect(entry).toContainText('已激活');
+  await click('加载更多我的绑定');
+  await click('加载更多我的绑定');
+  await expect(main.getByText('加载更多我的绑定')).toBeHidden();
+  await expect(entry).toHaveCount(1);
+  await click('刷新我的绑定');
+  await expect(entry).toContainText('已激活');
+  await openMenu(page, '/platform/im/channels');
+  await click('管理渠道身份');
+  const row = main.locator('.im-queue-row').filter({ hasText: 'demo-recheck' });
+  await row.getByText('撤销此渠道绑定').click();
+  await expect(row).toContainText('已撤销');
+  await click('刷新渠道绑定');
+  await expect(row).toContainText('已撤销');
+  await openMenu(page, '/platform/im/bindings');
+  await expect(entry).toContainText('已撤销');
+  await expect(entry.getByText('撤销我的绑定')).toBeHidden();
+});
+
+test('自助绑定的证明只能使用一次，撤销后重填新证明可再次绑定', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/im/bindings');
+  const main = page.locator('main');
+  const button = (name: string) => main.getByRole('button', { name, exact: true });
+  const subject = main.getByRole('textbox', { name: '外部身份', exact: true });
+  const proof = main.getByLabel('绑定证明');
+  const rows = main.locator('article').filter({ hasText: 'demo-repeat' });
+  const attempt = async () => {
+    await button('自助绑定外部身份').click();
+    await choose(
+      page,
+      main.getByRole('combobox', { name: '签名渠道' }),
+      '签名 HTTP · https://im.example.invalid/events · 42'
+    );
+    await subject.fill('demo-repeat');
+    await proof.fill('demo-proof-once');
+    await button('验证并绑定').click();
+  };
+  await attempt();
+  await rows.getByText('撤销我的绑定').click();
+  await expect(rows).toContainText('已撤销');
+  await attempt();
+  await expect(main).toContainText('IM_BINDING_PROOF_REPLAYED');
+  await expect(subject).toHaveValue('demo-repeat');
+  await expect(rows).toHaveCount(1);
+  await proof.fill('demo-proof-replacement');
+  await button('验证并绑定').click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: '已激活' })).toHaveCount(1);
+  await expect(rows.filter({ hasText: '已撤销' })).toHaveCount(1);
+});
+
+test('研发租户末页激活、撤销个人绑定和渠道绑定后保持当前列表，显式刷新再从首页加载', async ({ entryPage: page }) => {
+  await login(page, '研发租户');
+  await platform(page);
+  await openMenu(page, '/platform/im/bindings');
+  const main = page.locator('main');
+  const button = (name: string) => main.getByRole('button', { name, exact: true });
+  const entries = main.locator('article.im-list-row');
+  await expect(entries).toHaveCount(20);
+  await button('加载更多我的绑定').click();
+  await expect(entries).toHaveCount(22);
+  await button('加载更多我的绑定').click();
+  await expect(button('加载更多我的绑定')).toBeHidden();
+  const last = entries.filter({ hasText: 'review-member-22' });
+  await last.getByText('激活我的绑定').click();
+  await expect(last).toContainText('已激活');
+  await last.getByText('撤销我的绑定').click();
+  await expect(last).toContainText('已撤销');
+  await expect(entries).toHaveCount(22);
+  await button('刷新我的绑定').click();
+  await expect(entries).toHaveCount(20);
+  await button('加载更多我的绑定').click();
+  await expect(last).toContainText('已撤销');
+  await openMenu(page, '/platform/im/channels');
+  await button('管理渠道身份').click();
+  const rows = main.locator('.im-queue-row').filter({ hasText: /review-member-|demo-member/ });
+  await expect(rows).toHaveCount(20);
+  await button('加载更多渠道绑定').click();
+  await expect(rows).toHaveCount(22);
+  const target = rows.filter({ hasText: 'review-member-21' });
+  await target.getByText('撤销此渠道绑定').click();
+  await expect(target).toContainText('已撤销');
+  await expect(rows).toHaveCount(22);
+  await button('刷新渠道绑定').click();
+  await expect(rows).toHaveCount(20);
+  await button('加载更多渠道绑定').click();
+  await expect(target).toContainText('已撤销');
 });
