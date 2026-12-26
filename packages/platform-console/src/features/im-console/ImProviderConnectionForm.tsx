@@ -5,7 +5,7 @@ import type { ImProvider, ImProviderChannel, ImProviderEnrollment, ImProviderMod
 import { imApi } from '../../shared/api/im/imApi';
 import { isAgentMutationRejected } from '../agent-console/mutationOutcome';
 import { imProviderModes } from './ImProviderChannelCards';
-import { ImProviderConnectionFields, ImProviderCopyValue, providerFieldValues, providerGroupError, providerGroups } from './ImProviderConnectionFields';
+import { ImProviderConnectionFields, ImProviderCopyValue, useProviderConfiguration } from './ImProviderConnectionFields';
 import { useImControlScope } from './useImControlScope';
 import { useImProviderCredentialDraft } from './useImProviderCredentialDraft';
 
@@ -27,13 +27,13 @@ export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRout
   const [enrollment, setEnrollment] = useState<ImProviderEnrollment>();
   const [pin, setPin] = useState('');
   const [unconfirmed, setUnconfirmed] = useState(false);
-  const [validation, setValidation] = useState('');
   useEffect(() => {
     if (!canEnroll) setPin('');
   }, [canEnroll]);
 
   const provider = catalog.find(item => item.id === providerId);
   const fields = provider?.modes.find(item => item.mode === method)?.fields ?? [];
+  const configuration = useProviderConfiguration(providerId, fields, settings, credentialIds, groups);
   const route = routes.find(item => item.aliasId === routeId);
   const enrollmentRoute = enrollment && routes.find(item => item.definitionId === enrollment.definitionId && item.alias === enrollment.alias);
   const inProgress = enrollment?.phase === 'WAIT_SCAN' || enrollment?.phase === 'WAIT_PIN' || enrollment?.phase === 'WAIT_MESSAGE';
@@ -47,7 +47,7 @@ export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRout
   function run<T>(request: (signal: AbortSignal) => Promise<T>, accept: (value: T) => void, reject?: (error: unknown) => void) {
     if (pending.current) return;
     pending.current = true;
-    setValidation('');
+    configuration.reset();
     void scope.run(request, accept, reject).finally(() => { pending.current = false; });
   }
 
@@ -56,7 +56,7 @@ export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRout
     setProviderId(id);
     setMethod(selected?.modes[0]?.mode);
     setAccountId(''); setSettings({}); clearCredentials(); setGroups(''); setEnrollment(undefined); setPin('');
-    setValidation(''); scope.setError('');
+    configuration.reset(); scope.setError('');
   }
 
   function acceptEnrollment(view: ImProviderEnrollment) {
@@ -67,7 +67,7 @@ export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRout
 
   function selectMethod(next: ConnectionMethod) {
     setMethod(next);
-    setSettings({}); clearCredentials(); setEnrollment(undefined); setPin(''); setValidation(''); scope.setError('');
+    setSettings({}); clearCredentials(); setEnrollment(undefined); setPin(''); configuration.reset(); scope.setError('');
     if (next === 'QR' && provider?.enrollmentMode) {
       run(signal => imApi.currentProviderEnrollment(provider.id, signal), view => { if (view) acceptEnrollment(view); });
     }
@@ -82,12 +82,9 @@ export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRout
       run(signal => imApi.startProviderEnrollment(routeSelection, signal), acceptEnrollment);
       return;
     }
-    if (missingRequired) return;
-    const allowedGroups = providerGroups(groups);
-    const invalidGroups = providerGroupError(provider.id, allowedGroups);
-    if (invalidGroups) { setValidation(invalidGroups); return; }
+    if (missingRequired || !configuration.validate(event.currentTarget)) return;
     run(signal => imApi.createProviderChannel({ ...routeSelection, mode: method, accountId: accountId.trim(),
-      allowedGroups, ...providerFieldValues(fields, settings, credentialIds) }, signal), onCreated, error => {
+      ...configuration.payload }, signal), onCreated, error => {
       if (!isAgentMutationRejected(error)) setUnconfirmed(true);
     });
   }
@@ -107,7 +104,6 @@ export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRout
   return <Card className="im-panel" title="接入 IM 平台" extra={<Button type="text" disabled={scope.busy} onClick={onClose}>关闭平台接入</Button>}>
     <div className="im-form">
       {scope.error && <Alert type="error" message={scope.error} />}
-      {validation && <Alert type="error" message={validation} />}
       {method === 'QR' && !canEnroll && <Alert type="warning" message="扫码接入需要凭据创建、绑定和使用权限，以及相应的全部数据范围。"
         description={inProgress ? '仍可取消当前接入。' : undefined} />}
       {unconfirmed && <Alert type="warning" message="接入结果待核对。请关闭表单并刷新渠道列表，确认是否已接入。" />}
@@ -128,7 +124,8 @@ export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRout
         {provider && method && method !== 'QR' && <>
           <label className="im-field">{provider.accountLabel}<Input aria-label={provider.accountLabel} value={accountId} required
             maxLength={256} disabled={frozen} onChange={event => setAccountId(event.target.value)} /></label>
-          <ImProviderConnectionFields key={`${provider.id}:${method}`} fields={fields} settings={settings}
+          <ImProviderConnectionFields provider={provider.id} issue={configuration.issue}
+            key={`${provider.id}:${method}`} fields={fields} settings={settings}
             credentialIds={credentialIds} canBind={canBind} groups={groups} disabled={frozen}
             onSettingChange={(key, value) => setSettings(current => ({ ...current, [key]: value }))}
             onCredentialChange={selectCredential} onGroupsChange={setGroups} />

@@ -1,38 +1,47 @@
-import { Button, Input } from 'antd';
+import { Button, Input, Typography } from 'antd';
 import { useId, useState } from 'react';
 import type { ImProviderField } from '../../entities/im/providerChannels';
+import { providerConfigurationIssue, type ProviderConfigurationIssue } from './providerConfiguration';
 import { CredentialSelect } from '../credentials/CredentialSelect';
 
 const providerCredentialKinds = ['API_KEY'] as const;
 
-export function providerGroups(value: string) {
-  return [...new Set(value.split(/\r?\n/).map(group => group.trim()).filter(Boolean))];
-}
-
-export function providerGroupError(provider: string, allowedGroups: string[]) {
-  if (allowedGroups.length > 100 || allowedGroups.some(group => group.length > 256)) {
-    return '最多填写 100 个群组 ID。单个 ID 最多 256 字符。';
-  }
-  return provider === 'mattermost' && !allowedGroups.length ? 'Mattermost 出站 Webhook 需要至少一个允许的群组 ID。' : '';
-}
-
-export function providerFieldValues(fields: ImProviderField[], settings: Record<string, string>, credentialIds: Record<string, string>) {
-  return {
+export function useProviderConfiguration(provider: string, fields: ImProviderField[], settings: Record<string, string>,
+  credentialIds: Record<string, string>, groups: string) {
+  const [checked, setChecked] = useState(false);
+  const payload = {
+    allowedGroups: [...new Set(groups.split(/\r?\n/).map(group => group.trim()).filter(Boolean))],
     settings: Object.fromEntries(fields.filter(field => !field.secret && settings[field.key]?.trim())
       .map(field => [field.key, settings[field.key]!.trim()])),
     credentialIds: Object.fromEntries(fields.filter(field => field.secret && credentialIds[field.key])
       .map(field => [field.key, credentialIds[field.key]!]))
   };
+  const issue = providerConfigurationIssue(provider, payload.settings, payload.allowedGroups);
+  return {
+    payload, issue: checked ? issue : undefined,
+    reset: () => setChecked(false),
+    validate(form: HTMLFormElement) {
+      setChecked(Boolean(issue));
+      if (!issue) return true;
+      const input = form.elements.namedItem(issue.field);
+      if (input instanceof HTMLElement) input.focus();
+      return false;
+    }
+  };
 }
 
-export function ImProviderConnectionFields({ fields, settings, credentialIds, savedCredentialIds, groups, disabled, canBind,
+export function ImProviderConnectionFields({ provider, issue, fields, settings, credentialIds, savedCredentialIds, groups, disabled, canBind,
   onSettingChange, onCredentialChange, onGroupsChange }: {
+  provider: string; issue?: ProviderConfigurationIssue;
   fields: ImProviderField[]; settings: Record<string, string>; credentialIds: Record<string, string>;
   savedCredentialIds?: Record<string, string>; groups: string; disabled: boolean; canBind: boolean;
   onSettingChange: (key: string, value: string) => void; onCredentialChange: (key: string, id: string) => void;
   onGroupsChange: (value: string) => void;
 }) {
   const helpId = useId();
+  const errorId = useId();
+  const error = issue && <Typography.Text id={errorId} type="danger" role="alert">{issue.message}</Typography.Text>;
+  const groupError = issue?.field === 'allowedGroups';
   const hint = canBind
     ? savedCredentialIds ? '未更换的凭据会保留。' : '请在当前租户的凭据目录中创建 API_KEY 凭据，再选择对应记录。'
     : savedCredentialIds ? '当前无权更换凭据。保存其他设置时会保留已绑定的凭据。'
@@ -40,8 +49,10 @@ export function ImProviderConnectionFields({ fields, settings, credentialIds, sa
   return <>{fields.some(field => field.secret) && <p className="im-help" role="status">{hint}</p>}
   {fields.map(field => {
     if (!field.secret) return <label className="im-field" key={field.key}>{field.label}
-      <Input aria-label={field.label} value={settings[field.key] ?? ''} maxLength={4096} required={field.required}
+      <Input name={field.key} aria-invalid={issue?.field === field.key}
+        aria-describedby={issue?.field === field.key ? errorId : undefined} aria-label={field.label} value={settings[field.key] ?? ''} maxLength={4096} required={field.required}
         disabled={disabled} onChange={event => onSettingChange(field.key, event.target.value)} />
+      {issue?.field === field.key && error}
     </label>;
     const savedId = savedCredentialIds?.[field.key];
     const nextId = credentialIds[field.key];
@@ -53,9 +64,12 @@ export function ImProviderConnectionFields({ fields, settings, credentialIds, sa
         onChange={id => onCredentialChange(field.key, id === savedId ? '' : id ?? '')} />
     </label>;
   })}
-  <label className="im-field">允许的群组 ID<Input.TextArea aria-label="允许的群组 ID" aria-describedby={helpId}
+  <label className="im-field">允许的群组 ID<Input.TextArea name="allowedGroups" aria-label="允许的群组 ID"
+    aria-invalid={groupError} aria-describedby={groupError ? `${errorId} ${helpId}` : helpId}
     rows={3} maxLength={25_700} value={groups} disabled={disabled} onChange={event => onGroupsChange(event.target.value)} /></label>
-  <p className="im-help" id={helpId}>每行填写一个群组 ID。留空时不接收群组消息。</p></>;
+  {groupError && error}
+  <p className="im-help" id={helpId}>{provider === 'yunzhijia' ? '仅填写上方的群聊 ID。'
+    : provider === 'mattermost' ? '每行填写一个群组 ID，至少填写一个。' : '每行填写一个群组 ID。留空时不接收群组消息。'}</p></>;
 }
 
 export function ImProviderCopyValue({ label, value }: { label: string; value: string }) {

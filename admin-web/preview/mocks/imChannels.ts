@@ -1,3 +1,4 @@
+import { providerConfigurationIssue } from '../../../packages/platform-console/src/features/im-console/providerConfiguration';
 import type { createAgents } from './agents';
 import type { SigningRegistry } from './credentialSigning';
 import { httpEndpoint, httpsOrigin } from './httpTarget';
@@ -121,11 +122,20 @@ export function createImChannels(
     return row;
   }
   const runtime = (item: Fields) =>
-    item.status === 'DISABLED' ? 'DISABLED' : item.mode === 'WEBHOOK' ? 'WAITING_CALLBACK' : 'RUNNING';
+    item.status === 'DISABLED' ? 'DISABLED' : item.mode === 'WEBHOOK' ? 'WAITING_CALLBACK' : 'WAITING_CONNECTION';
+  function validateProvider(provider: string, input: Fields) {
+    const issue = providerConfigurationIssue(
+      provider,
+      input.settings as Record<string, string>,
+      input.allowedGroups as string[]
+    );
+    if (issue) throw new MockFailure(issue.message);
+  }
   function connect(input: Fields) {
     if (providers.some((p) => p.provider === input.provider && p.accountId === input.accountId))
       throw new MockFailure('该平台账号已经接入', 409);
     const { definitionId, alias, mode, provider, accountId, settings, credentialIds, allowedGroups } = input;
+    validateProvider(String(provider), input);
     const base = create({ type: 'PROVIDER', definitionId, alias });
     const row = {
       ...base,
@@ -252,6 +262,7 @@ export function createImChannels(
       if (!id) return method === 'GET' ? imPage(providers, params) : connect(body);
       const provider = record(providers, (p) => p.id === id);
       const channel = record(channels, (c) => c.id === id);
+      validateProvider(String(provider.provider), body);
       channel.version = advance(String(channel.version), body.version);
       const credentialIds = { ...(provider.credentialIds as Fields), ...(body.credentialIds as Fields) };
       return Object.assign(provider, { ...body, credentialIds, version: channel.version });
