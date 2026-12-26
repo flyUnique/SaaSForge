@@ -1,7 +1,7 @@
 import { historyResult } from './history';
 import { catalog as initial } from './biFixtures';
 import { createExchangeJobs } from './exchangeJobs';
-import { sealWorkbook } from './exchangeWorkbook';
+import { sealWorkbook, workbookLayout } from './exchangeWorkbook';
 import { workbook } from './workbook';
 import { isDevelopmentTenant } from './tenants';
 import type { createFilesDemo } from './files';
@@ -12,6 +12,32 @@ type Version = Fields & { resourceId: string; versionId: string; status: string;
 const now = () => new Date().toISOString();
 const revision = () => 'revision-' + crypto.randomUUID();
 const current = 'saasforge.data-exchange.sources.current';
+
+// Match the identifier rules in ExchangeDataSourceJsonPolicy before storing a draft.
+function requireSourcePolicy({ resourcePolicy, databaseType }: Fields) {
+  if (!resourcePolicy || typeof resourcePolicy !== 'object' || Array.isArray(resourcePolicy))
+    throw new MockFailure('请填写数据源资源权限');
+  const policy = resourcePolicy as Fields;
+  const simple = /^[a-z_][a-z0-9_]{0,62}$/;
+  const qualified = /^[a-z_][a-z0-9_]{0,62}(?:\.[a-z_][a-z0-9_]{0,62})?$/;
+  const functionName = databaseType === 'POSTGRESQL' ? qualified : new RegExp(qualified, 'i');
+  for (const [key, label, pattern] of [
+    ['tables', '授权表', qualified],
+    ['views', '授权视图', qualified],
+    ['functions', '授权函数', functionName],
+    ['schemas', 'Schema', simple]
+  ] as const) {
+    const names = policy[key];
+    if (names === undefined) continue;
+    if (
+      !Array.isArray(names) ||
+      !names.length ||
+      names.some((name) => typeof name !== 'string' || !pattern.test(name))
+    ) {
+      throw new MockFailure(label + '格式不正确，请检查标识符及限定名称');
+    }
+  }
+}
 
 function inferColumns(sql: string) {
   // Demo only. Extract result labels for ordinary projections, never execute the SQL.
@@ -163,8 +189,8 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
     const sealed = await sealWorkbook(source, code, version);
     if (version.status !== 'DRAFT' || version.contentDigest !== expected)
       throw new MockFailure('版本已变更，请刷新后再操作', 409);
-    const sealedCode = 'sealed-' + fileCode;
-    files.add(sealedCode, code + '-v' + version.versionNo + '.xlsx', async () => sealed);
+    const sealedCode = 'sealed-' + crypto.randomUUID();
+    files.add(sealedCode, code + '-v' + version.versionNo + '.xlsx', async () => sealed, version.versionId);
     version.templateFileCode = sealedCode;
     version.contentDigest = revision();
     item.updatedAt = now();
@@ -308,6 +334,7 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
       }
       if (action !== 'versions') return;
       if (pending) throw new MockFailure('已有待处理版本，请先处理后再创建');
+      if (items === sources) requireSourcePolicy(body);
       const version: Version = {
         ...body,
         versionId: String(++sequence),
@@ -350,17 +377,21 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
         return attachWorkbook(item, version, String(body.fileCode));
       }
       if (action) return;
-      if (JSON.stringify(version.definition) !== JSON.stringify(body.definition)) delete version.templateFileCode;
-      version.definition = body.definition;
-      version.contentDigest = revision();
+      if (JSON.stringify(version.definition) !== JSON.stringify(body.definition)) {
+        version.definition = body.definition;
+        version.contentDigest = revision();
+      }
       item.updatedAt = now();
       return null;
     }
     if (method !== 'POST') return;
     if (items === templates && (action === 'validate' || action === 'submit')) {
       if (version.status !== 'DRAFT') throw new MockFailure('仅可校验和提交草稿版本');
-      if (version.processingMode !== 'DIRECT_WRITE' && !version.templateFileCode)
-        throw new MockFailure('请先上传并封存工作簿');
+      if (version.processingMode !== 'DIRECT_WRITE') {
+        if (!version.templateFileCode) throw new MockFailure('请先上传并封存工作簿');
+        if (action === 'validate') return attachWorkbook(item, version, String(version.templateFileCode));
+        workbookLayout(version);
+      }
     }
     if (action === 'validate') return { ...version, valid: true, validationStatus: 'VALID' };
     if (action === 'submit' && version.status === 'DRAFT') version.status = 'PENDING_REVIEW';

@@ -300,3 +300,78 @@ test('从已筛选的模板进入指定版本工作区，返回后保留页签�
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('orders_import');
 });
+
+test('模板选择文件可撤回，保存表头变化后用已封存的工作簿重验，改回后能直接发布', async ({ consolePage: page }) => {
+  const template = await openTemplate(page);
+  const section = (name: string) => template.getByText(name, { exact: true }).first().click();
+  await section('新建版本');
+  await choose(page, template.getByRole('combobox', { name: '导入处理器' }), 'orders');
+  await configureSheet(page, template, '订单', ['订单号', '数量', '待移除']);
+  await template.getByRole('button', { name: /删除模板配置\s*2\.3/ }).click();
+  await expect(template.getByLabel('模板配置值 2.3')).toBeHidden();
+  await section('创建版本草稿');
+  const save = template.getByRole('button', { name: '保存模板配置' });
+  await expect(save).toBeVisible();
+  await section('模板工作簿');
+  const file = {
+    name: '检查订单.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: Buffer.from(
+      await workbook([
+        {
+          title: '订单',
+          rows: [
+            ['订单号', '数量'],
+            ['item-7', 7]
+          ]
+        }
+      ]).arrayBuffer()
+    )
+  };
+  const pick = async () => {
+    const selecting = page.waitForEvent('filechooser');
+    await section('选择模板工作簿');
+    await (await selecting).setFiles(file);
+    await expect(template.getByText(file.name, { exact: true })).toBeVisible();
+  };
+  const seal = template.getByRole('button', { name: '上传并封存工作簿' });
+  await pick();
+  await template.getByText(file.name, { exact: true }).hover();
+  await template.getByTitle('删除文件', { exact: true }).click();
+  await expect(seal).toBeDisabled();
+  await expect(template.getByText(file.name, { exact: true })).toBeHidden();
+  await pick();
+  await seal.click();
+  await expect(template.getByText(file.name, { exact: true })).toBeHidden();
+  await section('配置定义');
+  const header = template.getByLabel('模板配置值 2.2');
+  const submit = template.getByRole('button', { name: '提交审核' });
+  const validate = template.getByRole('button', { name: '校验模板' });
+  await header.fill('金额');
+  await section('校验与发布');
+  await expect(validate).toBeDisabled();
+  await expect(submit).toBeDisabled();
+  await section('配置定义');
+  await save.click();
+  await section('校验与发布');
+  await validate.click();
+  await expect(template).toContainText('工作表表头与模板配置不一致');
+  await section('配置定义');
+  await header.fill('数量');
+  await save.click();
+  await section('校验与发布');
+  await validate.click();
+  await expect(template).not.toContainText('工作表表头与模板配置不一致');
+  await submit.click();
+  await section('审批发布');
+  await page
+    .getByRole('dialog', { name: /发布模板版本/ })
+    .getByRole('button', { name: /发\s*布/ })
+    .click();
+  const exported = await download(page, template, '下载模板工作簿', 'orders_import-v2.xlsx');
+  const archive = unzipSync(exported);
+  expect(strFromU8(archive['xl/worksheets/sheet1.xml'])).toContain('item-7');
+  await section('配置定义');
+  await expect(header).toHaveValue('数量');
+  await expect(header).toBeDisabled();
+});

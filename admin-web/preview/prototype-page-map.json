@@ -760,6 +760,8 @@
       "rendering": "production-component",
       "tests": [
         "exchange.spec.ts",
+        "exchangeSource.spec.ts",
+        "exchangeImport.spec.ts",
         "biDependencies.spec.ts",
         "linkedTabs.spec.ts"
       ]
@@ -772,8 +774,7 @@
       "rendering": "production-component",
       "tests": [
         "exchange.spec.ts",
-        "biDependencies.spec.ts",
-        "linkedTabs.spec.ts"
+        "biDependencies.spec.ts"
       ]
     },
     {
@@ -783,9 +784,7 @@
       "pageSource": "packages/platform-console/src/pages/bi-data-exchange/ExchangeWorkspacePages.tsx",
       "rendering": "production-component",
       "tests": [
-        "exchange.spec.ts",
-        "biDependencies.spec.ts",
-        "linkedTabs.spec.ts"
+        "exchangeImport.spec.ts"
       ]
     },
     {
@@ -796,8 +795,7 @@
       "rendering": "production-component",
       "tests": [
         "exchange.spec.ts",
-        "biDependencies.spec.ts",
-        "linkedTabs.spec.ts"
+        "exchangeSource.spec.ts"
       ]
     },
     {

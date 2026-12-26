@@ -3,11 +3,14 @@ import { MockFailure, type DemoRequest } from './runtime';
 
 export function createFilesDemo() {
   const previews = createShareSession('attachment-');
-  const files = new Map<string, { name: string; create: () => Promise<Blob>; url?: string; type?: string }>();
-  function add(code: string, name: string, create: () => Promise<Blob>) {
+  const files = new Map<
+    string,
+    { name: string; create: () => Promise<Blob>; url?: string; type?: string; templateVersionId?: string }
+  >();
+  function add(code: string, name: string, create: () => Promise<Blob>, templateVersionId?: string) {
     const previous = files.get(code);
     if (previous?.url) URL.revokeObjectURL(previous.url);
-    files.set(code, { name, create });
+    files.set(code, { name, create, templateVersionId });
   }
   const uploads = new Map<string, Record<string, unknown>>();
   function handle({ path, method, body, params }: DemoRequest) {
@@ -88,6 +91,8 @@ export function createFilesDemo() {
   async function templateSource(fileCode: string, versionId: string) {
     const upload = uploads.get(fileCode);
     const entry = files.get(fileCode);
+    // Revalidation can read a sealed workbook only for its owning version.
+    if (entry && entry.templateVersionId === versionId) return entry.create();
     if (
       !entry ||
       upload?.bizType !== 'exchange_template_version' ||

@@ -50,7 +50,7 @@ function xml(archive: Unzipped, path: string) {
 }
 const nodes = (parent: Document | Element, tag: string) => Array.from(parent.getElementsByTagNameNS('*', tag));
 
-function layout(version: Fields) {
+export function workbookLayout(version: Fields) {
   const value = version.definition as Fields;
   const sheet =
     value?.sheetName ??
@@ -94,7 +94,7 @@ function readRows(sheet: Document, shared: string[], maxColumns: number) {
 }
 
 async function inspect(file: Blob, version: Fields) {
-  const { sheet, headers, headerRow, maxColumns } = layout(version);
+  const { sheet, headers, headerRow, maxColumns } = workbookLayout(version);
   const archive = await unpack(file);
   const book = xml(archive, bookPath);
   const relations = xml(archive, relsPath);
@@ -192,7 +192,7 @@ export async function validateSource(file: Blob, code: string, version: Fields) 
 }
 
 export function exportSheet(version: Fields, query: Fields, parameters: Fields): Sheet {
-  const { sheet, headers } = layout(version);
+  const { sheet, headers } = workbookLayout(version);
   const schema = query.parameterSchema as { properties?: Fields; required?: string[] };
   const names = Object.keys(schema.properties ?? {});
   if (Object.keys(parameters).some((key) => !names.includes(key))) throw new MockFailure('导出参数未在查询中声明');
