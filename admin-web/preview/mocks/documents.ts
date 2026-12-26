@@ -35,10 +35,14 @@ function changed(current: Fields, next: Fields) {
 function mappingDefinition(input: unknown) {
   const fields = (input as Fields)?.fields;
   if (!Array.isArray(fields)) throw new MockFailure('字段映射需要 fields 数组');
+  const targets = new Set<string>();
   return {
     fields: fields.map((field: Fields) => {
       text(field.targetField, '目标字段');
       text(field.sourcePath, '来源路径');
+      const target = String(field.targetField);
+      if (targets.has(target)) throw new MockFailure('目标字段重复：' + target);
+      targets.add(target);
       if (field.type === 'CHECKBOX') {
         text(field.onValue, '选中值');
         text(field.offValue, '未选中值');

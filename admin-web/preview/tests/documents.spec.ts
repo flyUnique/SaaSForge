@@ -450,3 +450,107 @@ for (const width of [320, 390]) {
     await expect(card).toContainText('共 1 个映射');
   });
 }
+
+test('配置新增、重复键改正、版本内容来回切换及差异比较。移除配置后已发布版保持原样', async ({ consolePage: page }) => {
+  const { original, editor, revisions, save, publish } = await library(page);
+  const edit = () => original.getByText('编辑', { exact: true }).click();
+  const add = editor.getByRole('button', { name: /新增配置字段/ });
+  await edit();
+  await add.click();
+  await editor.getByLabel('配置键 1', { exact: true }).fill('region');
+  await editor.getByLabel('配置值 1', { exact: true }).fill('East');
+  await add.click();
+  await editor.getByLabel('配置键 2', { exact: true }).fill('region');
+  await editor.getByLabel('配置值 2', { exact: true }).fill('North');
+  await save();
+  await expect(editor).toContainText(/重复/);
+  await editor.getByLabel('配置键 2', { exact: true }).fill('backup');
+  await save();
+  await expect(editor).toBeHidden();
+  await expect(original).toContainText('有待发布修改');
+  await publish(original);
+  await edit();
+  await expect(editor.getByLabel('配置值 2', { exact: true })).toHaveValue('North');
+  await editor.getByRole('button', { name: '删除配置 2', exact: true }).click();
+  await expect(editor.getByLabel('配置值 2', { exact: true })).toHaveCount(0);
+  await editor.getByLabel('配置值 1', { exact: true }).fill('South');
+  await save();
+  await expect(editor).toBeHidden();
+  await original.getByText('版本与发布').click();
+  const choices = revisions.getByRole('checkbox', { name: /参与比较/ });
+  await expect(choices).toHaveCount(3);
+  await choices.nth(0).check();
+  await choices.nth(1).check();
+  await revisions.getByText('比较所选版本', { exact: true }).click();
+  const comparison = revisions.getByRole('region', { name: '版本差异' });
+  await expect(comparison).toContainText('North');
+  await expect(comparison).toContainText('South');
+  const tabs = revisions.getByRole('tab');
+  await tabs.first().click();
+  await expect(comparison).toBeHidden();
+  await revisions.getByRole('tab', { name: '内容差异' }).click();
+  await expect(comparison).toContainText('North');
+  await revisions.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(original).toContainText('有待发布修改');
+});
+
+test('映射数组增删、转换规则和重复目标字段校验，保留原行和错误行并能原地修正', async ({ consolePage: page }) => {
+  const { original, save } = await library(page);
+  const editor = page.getByRole('dialog', { name: '编辑字段映射' });
+  const manager = page.getByRole('dialog', { name: /管理字段映射/ });
+  const button = (name: string) => editor.getByRole('button', { name, exact: true });
+  const key = (index: string) => editor.getByLabel('字段映射键 ' + index, { exact: true });
+  const value = (index: string) => editor.getByLabel('字段映射值 ' + index, { exact: true });
+  const edit = async () => {
+    await original.getByText('管理映射', { exact: true }).click();
+    await manager.getByRole('button', { name: '编辑映射 默认映射' }).click();
+    await expect(value('1.1.1')).toHaveValue('customerName');
+  };
+  await edit();
+  await button('新增字段映射字段').click();
+  await key('2').fill('invalid');
+  await value('2').fill('extra');
+  await save(editor);
+  await expect(editor).toContainText('字段映射只支持 fields 属性');
+  await button('删除字段映射 2').click();
+  await expect(key('2')).toHaveCount(0);
+  await button('新增数组项 1.1.6').click();
+  await value('1.1.6.1').fill('BAD');
+  await save(editor);
+  await expect(editor).toContainText('字段转换规则不正确');
+  await value('1.1.6.1').fill('TRIM');
+  await button('新增数组项 1').click();
+  for (const [i, [name, text]] of [
+    ['targetField', 'customerName'],
+    ['sourcePath', 'contact'],
+    ['type', 'TEXT']
+  ].entries()) {
+    await button('新增子参数 1.2').click();
+    await key('1.2.' + (i + 1)).fill(name);
+    await value('1.2.' + (i + 1)).fill(text);
+  }
+  await save(editor);
+  await expect(editor).toContainText(/目标字段.*重复/);
+  await expect(value('1.2.2')).toHaveValue('contact');
+  await value('1.2.1').fill('contactName');
+  await save(editor);
+  await expect(editor).toBeHidden();
+  await edit();
+  await expect(value('1.2.1')).toHaveValue('contactName');
+  await expect(value('1.1.6.1')).toHaveValue('TRIM');
+  await button('删除字段映射 1.1.6.1').click();
+  await button('删除字段映射 1.2').click();
+  await expect(value('1.2.1')).toHaveCount(0);
+  await save(editor);
+  await expect(editor).toBeHidden();
+  await edit();
+  await expect(value('1.2.1')).toHaveCount(0);
+  await expect(value('1.1.6.1')).toHaveCount(0);
+  await button('删除字段映射 1').click();
+  await save(editor);
+  await expect(editor).toContainText('字段映射的 fields 必须是数组');
+  await editor.getByRole('button', { name: '取消', exact: true }).click();
+  await page.getByRole('dialog').filter({ hasText: '放弃未保存的修改' }).getByText('放弃修改', { exact: true }).click();
+  await expect(editor).toBeHidden();
+  await edit();
+});
