@@ -353,6 +353,28 @@ describe('data retention interactions', () => {
     expect(await screen.findByText('2026-10-16 13:50:59')).toBeInTheDocument();
     expect(screen.getByText('2026-10-16 14:01:02')).toBeInTheDocument();
   });
+  it('keeps an expired confirmation out of the write path and lets the user edit the deadline', async () => {
+    renderWithDesign(<DataRetentionPage />);
+    await screen.findByText('90 天');
+    fireEvent.click(within(targetRow()).getByRole('button', { name: '创建法律保留' }));
+    const input = screen.getByLabelText('保留至（可选）');
+    fireEvent.change(screen.getByLabelText('保留原因'), { target: { value: '复核待归档记录' } });
+    fireEvent.change(input, { target: { value: '2099-01-02 03:04:05' } });
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+    fireEvent.blur(input);
+    fireEvent.click(screen.getByRole('button', { name: '提交法律保留' }));
+    const confirm = await screen.findByRole('button', { name: '确认创建保留' });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date('2099-01-02T03:04:05').getTime());
+    try {
+      fireEvent.click(confirm);
+      expect(await screen.findByText('保留时间已过，请返回修改')).toBeInTheDocument();
+      expect(confirm).toBeDisabled();
+      expect(api.createRetentionHold).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
+      await waitFor(() => expect(screen.getByLabelText('保留原因')).toHaveValue('复核待归档记录'));
+      expect(input).toHaveValue('2099-01-02 03:04:05');
+    } finally { clock.mockRestore(); }
+  });
   it('uses the standard date-time picker, displays local dates and sends only an ISO instant', async () => {
     vi.mocked(api.listRetentionHolds).mockResolvedValue(page([{ ...hold, holdUntil: '2099-01-02T03:04:05Z', releasedAt: '2026-10-02T01:02:03Z', releasedBy: '10' }]));
     renderWithDesign(<DataRetentionPage />);

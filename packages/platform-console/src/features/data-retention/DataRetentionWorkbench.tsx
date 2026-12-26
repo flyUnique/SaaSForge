@@ -127,16 +127,22 @@ export function DataRetentionWorkbench({ tenantId, tenantName, canExecute, canHo
     if (!canHold || disabled || !holdTarget?.holdsSupported) return;
     const targetCode = holdTarget.targetCode;
     const holdUntil = values.holdUntil?.toISOString();
+    const expired = new Error('保留时间已过，请返回修改');
     const payload: CreateRetentionHold = { tenantId, targetCode, reason: values.reason.trim(), resourceId: values.resourceId?.trim() || undefined, holdUntil };
     return lock.run(async () => {
       await confirm({ title: '创建法律保留？', content: `当前租户 ${tenantName}（${tenantId}），目标 ${targetCode}，${payload.resourceId ? `资源 ${payload.resourceId}` : '全部资源'}。${holdUntil ? `保留至 ${formatDateTime(holdUntil)}` : '保留有效期不限，需要显式释放。'}`, okText: '确认创建保留', cancelText: '继续编辑',
-        onConfirm: () => write(async () => {
-          const current = requests.begin('create-result');
-          const result = await createRetentionHold(payload);
-          if (!current()) return;
-          if (result.tenantId !== tenantId || result.targetCode !== targetCode || result.status !== 'ACTIVE') throw new Error('Unexpected hold result');
-          editor.markClean(); setHoldTarget(undefined); message.success('法律保留已创建'); await loadHolds();
-        })
+        canRetry: error => error !== expired,
+        getErrorMessage: error => error === expired ? expired.message : '操作失败，请重试',
+        onConfirm: () => {
+          if (values.holdUntil && values.holdUntil.valueOf() <= Date.now()) throw expired;
+          return write(async () => {
+            const current = requests.begin('create-result');
+            const result = await createRetentionHold(payload);
+            if (!current()) return;
+            if (result.tenantId !== tenantId || result.targetCode !== targetCode || result.status !== 'ACTIVE') throw new Error('Unexpected hold result');
+            editor.markClean(); setHoldTarget(undefined); message.success('法律保留已创建'); await loadHolds();
+          });
+        }
       });
     });
   }
