@@ -329,8 +329,13 @@ function defaultExpiryPreset(keyType: IamApiKeyType): ExpiryPreset | undefined {
   return undefined;
 }
 
-function expiryOptions(keyType: IamApiKeyType) {
-  return keyType === 'SCENARIO' ? scenarioExpiryOptions : shortTermExpiryOptions;
+function expiryOptions(keyType: IamApiKeyType, existingExpiry?: string | null) {
+  // An omitted PATCH value preserves an existing expiry. It cannot clear it.
+  return keyType === 'SCENARIO' && !existingExpiry ? scenarioExpiryOptions : shortTermExpiryOptions;
+}
+
+function hasElapsedExpiry(key: IamApiKey) {
+  return key.keyType !== 'NO_EXPIRY' && !!key.expiresAt && Date.parse(key.expiresAt) <= Date.now();
 }
 
 function presetExpiresAt(preset?: ExpiryPreset) {
@@ -1063,17 +1068,41 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
     const { label, description } = keyActions[action];
     const signal = action === 'reset' ? resetOwner.current?.signal : undefined;
     if (action === 'reset' && !signal) return;
+    const needsExpiry = action === 'reset' && hasElapsedExpiry(apiKey);
+    const expiryRequired = new Error('请为新密钥选择有效期');
+    const justExpired = new Error('原有效期已过，请重新打开重置窗口选择有效期');
+    let renewal: ExpiryPreset | undefined;
     const execute = action === 'reset'
-      ? (id: string) => issueSecret('reset', signal, () => resetApiKey(id))
+      ? (id: string) => {
+          const expiresAt = presetExpiresAt(renewal);
+          if (needsExpiry && !expiresAt) throw expiryRequired;
+          if (!needsExpiry && hasElapsedExpiry(apiKey)) throw justExpired;
+          return issueSecret('reset', signal, () => expiresAt ? resetApiKey(id, { expiresAt }) : resetApiKey(id));
+        }
       : keyActions[action].execute;
+    const summary = `密钥标识 ${displayKey(apiKey)}。${description}`;
     void confirm({
       title: `${label} API Key“${apiKey.keyName}”？`,
-      content: `密钥标识 ${displayKey(apiKey)}。${description}`,
+      content: needsExpiry ? (
+        <Space direction="vertical">
+          <span>{summary}</span>
+          <span>原有效期已过，请选择新密钥的有效期。</span>
+          <Radio.Group
+            {...{ role: 'radiogroup' }}
+            aria-label="新密钥有效期"
+            options={shortTermExpiryOptions.filter(option => option.value !== 'CUSTOM')}
+            onChange={event => { renewal = event.target.value; }}
+          />
+        </Space>
+      ) : summary,
       okText: `${label}密钥`,
       returnFocusTo: () => refreshTrigger.current,
       danger: true,
       signal,
-      getErrorMessage: error => apiKeyErrorMessage(error, `API Key ${label}失败，请重试。`),
+      getErrorMessage: error => error instanceof Error && (error === expiryRequired || error === justExpired)
+        ? error.message
+        : apiKeyErrorMessage(error, `API Key ${label}失败，请重试。`),
+      canRetry: error => error !== justExpired,
       onConfirm: () => runKeyAction(apiKey, execute, label)
     });
   }
@@ -1224,7 +1253,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
               <Radio.Group {...{ role: 'radiogroup' }} aria-label="有效期"
                 optionType="button"
                 buttonStyle="solid"
-                options={expiryOptions(selectedKeyType)}
+                options={expiryOptions(selectedKeyType, activeApiKey?.expiresAt)}
               />
             </Form.Item>
           )}

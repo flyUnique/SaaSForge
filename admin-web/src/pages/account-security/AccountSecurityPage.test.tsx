@@ -784,6 +784,30 @@ describe('AccountSecurityPage', () => {
     }
   });
 
+  it('requires a new expiry when a reset would reissue an already expired key', async () => {
+    const user = userEvent.setup();
+    iamApiMock.listApiKeys.mockResolvedValueOnce([{
+      ...apiKey, status: 'EXPIRED', keyType: 'SHORT_TERM', expiresAt: new Date(Date.now() - 60000).toISOString()
+    }]);
+    render(<AccountSecurityPage />);
+    await user.click(await screen.findByRole('button', { name: '重置 External sync' }));
+    const dialog = await screen.findByRole('dialog', { name: '重置 API Key“External sync”？' });
+    const confirm = within(dialog).getByRole('button', { name: '重置密钥' });
+    await user.click(confirm);
+    expect(await within(dialog).findByText('请为新密钥选择有效期')).toBeInTheDocument();
+    expect(iamApiMock.resetApiKey).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('radio', { name: '30 天' }));
+    const before = Date.now();
+    await user.click(confirm);
+    await waitFor(() => expect(iamApiMock.resetApiKey).toHaveBeenCalledTimes(1));
+    const [id, body] = iamApiMock.resetApiKey.mock.calls[0];
+    expect(id).toBe('9001');
+    const expiry = Date.parse(body.expiresAt);
+    expect(expiry).toBeGreaterThanOrEqual(before + 30 * 86400000);
+    expect(expiry).toBeLessThanOrEqual(Date.now() + 30 * 86400000);
+    await user.click(await screen.findByRole('button', { name: '我已保存' }));
+  });
+
   it('resets and disables an active API key from the list', async () => {
     const user = userEvent.setup();
 
