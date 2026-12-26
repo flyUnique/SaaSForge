@@ -14,45 +14,39 @@ export async function withUploadedPendingEmailFiles(
   const inlineImages = objectArray(signature.inlineImages);
   const attachments = objectArray(email.attachments);
 
-  for (const pending of pendingFiles) {
+  // The initial draft omits local files, so insert each uploaded item before the next saved row.
+  for (const pending of [...pendingFiles].sort((a, b) => a.index - b.index)) {
     const asset = await directUploadFile(pending.file, {
       filePurpose: 'notification_email_attachment',
       bizType: 'message_template',
       bizId: templateId,
-      bizRole:
-        pending.kind === 'SIGNATURE_IMAGE'
-          ? 'email_signature_image'
-          : 'email_attachment',
+      bizRole: pending.kind === 'SIGNATURE_IMAGE' ? 'email_signature_image' : 'email_attachment',
       visibility: 'INTERNAL',
       sensitivityLevel: 'INTERNAL'
     });
     if (pending.kind === 'SIGNATURE_IMAGE') {
-      inlineImages[pending.index] = {
+      inlineImages.splice(pending.index, 0, {
         cid: pending.cid,
         fileCode: asset.fileCode
-      };
+      });
     } else {
-      attachments[pending.index] = {
+      attachments.splice(pending.index, 0, {
         source: 'STATIC_FILE',
         fileCode: asset.fileCode,
         displayName: pending.displayName ?? pending.file.name,
         required: pending.required
-      };
+      });
     }
   }
 
   const nextSignature = {
     ...signature,
-    ...(inlineImages.length > 0
-      ? { inlineImages: compactObjects(inlineImages) }
-      : {})
+    ...(inlineImages.length > 0 ? { inlineImages } : {})
   };
   const nextEmail = {
     ...email,
     signature: nextSignature,
-    ...(attachments.length > 0
-      ? { attachments: compactObjects(attachments) }
-      : {})
+    ...(attachments.length > 0 ? { attachments } : {})
   };
 
   return {
@@ -76,16 +70,6 @@ function parseJsonObject(value?: string): Record<string, unknown> {
   }
 }
 
-function objectArray(
-  value: unknown
-): Array<Record<string, unknown> | undefined> {
-  return Array.isArray(value)
-    ? value.map((item) => toRecord(item)).filter((item) => item !== undefined)
-    : [];
-}
-
-function compactObjects(
-  items: Array<Record<string, unknown> | undefined>
-): Record<string, unknown>[] {
-  return items.filter((item): item is Record<string, unknown> => Boolean(item));
+function objectArray(value: unknown) {
+  return Array.isArray(value) ? value.map(toRecord).filter((item) => item !== undefined) : [];
 }

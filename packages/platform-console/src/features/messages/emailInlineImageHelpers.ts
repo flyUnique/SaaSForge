@@ -1,3 +1,4 @@
+import type { FormInstance, InputRef } from 'antd';
 import type { EmailInlineImageFormItem, NotificationFileSelection } from './messageManagementTypes';
 
 export const cidPattern = /^[A-Za-z0-9._-]{1,80}$/;
@@ -102,4 +103,13 @@ function escapeHtmlAttribute(value: string) {
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+export function revealInvalidImageCids(form: FormInstance) {
+  for (const { name, errors } of form.getFieldsError()) {
+    if (name[2] !== 'cid' || !errors.length) continue;
+    const field: InputRef | undefined = form.getFieldInstance(name);
+    const details = field?.input?.closest('details');
+    if (details) details.open = true;
+  }
 }

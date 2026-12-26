@@ -26,21 +26,18 @@ import {
   useMessageEmailSettings,
   validateEmailSignatureVariables
 } from '../../features/messages/useMessageEmailSettings';
-import { cidPattern, selectInlineImage } from '../../features/messages/emailInlineImageHelpers';
-import type { EmailInlineImageFormItem, NotificationFileSelection } from '../../features/messages/messageManagementTypes';
+import { revealInvalidImageCids } from '../../features/messages/emailInlineImageHelpers';
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
 
 import { MetadataVersionsAction } from '../../features/metadata-change/MetadataVersionsAction';
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { PlusOutlined } from '@ant-design/icons';
 import {
   Alert,
   Button,
-  Col,
   Collapse,
   Descriptions,
   Form,
   Input,
-  Row,
   Select,
   Space,
   Tag,
@@ -74,7 +71,7 @@ import { MessageEventRuleModal } from './MessageEventRuleModal';
 import { MessageTemplateTestModal } from './MessageTemplateTestModal';
 import { MessageTemplateModal, contentFormatLabel } from './MessageTemplateModal';
 import { NotificationTemplatePreview } from './NotificationTemplatePreview';
-import { NotificationFileCodePicker } from './NotificationFileCodePicker';
+import { EmailSignatureImages } from '../../features/messages/EmailSignatureImages';
 import {
   channelLabel,
   channelAccountStatusLabel,
@@ -271,9 +268,7 @@ export function MessagesPage({
     emailSettings,
     loadEmailSettings,
     handleEmailSettingsSubmit,
-    insertEmailSettingsVariable,
-    revealEmailSettingsErrors,
-    insertEmailSettingsInlineImage
+    insertEmailSettingsVariable
   } = useMessageEmailSettings(activeTab === 'email-settings');
 
   const deliveryColumns: ColumnsType<MessageDelivery> = [
@@ -816,7 +811,7 @@ export function MessagesPage({
         scrollToFirstError={{ focus: true }} form={emailSettingsForm}
         layout="vertical"
         onFinish={canManage ? handleEmailSettingsSubmit : undefined}
-        onFinishFailed={revealEmailSettingsErrors}
+        onFinishFailed={() => revealInvalidImageCids(emailSettingsForm)}
         disabled={!canManage || loadingEmailSettings || savingEmailSettings}
       >
         <Form.Item
@@ -835,119 +830,8 @@ export function MessagesPage({
         >
           <Input.TextArea rows={5} placeholder="<p>{{senderName}}</p>" allowClear />
         </Form.Item>
-        <Form.Item
-          label="签名图片"
-          extra='HTML 签名中用 <img src="cid:signature-logo"> 引用；最多 5 张'
-        >
-          <Form.List name="inlineImages">
-            {(fields, { add, remove }) => (
-              <Space direction="vertical" size={12} style={{ width: '100%' }}>
-                {fields.length === 0 ? (
-                  <Typography.Text type="secondary">暂无签名图片</Typography.Text>
-                ) : null}
-                {fields.map((field, index) => (
-                  <div
-                    key={field.key}
-                    style={{
-                      border: '1px solid #f0f0f0',
-                      borderRadius: 8,
-                      padding: 12
-                    }}
-                  >
-                    <Row gutter={12} align="top">
-                      <Col span={21}>
-                        <Typography.Text strong>签名图片 {index + 1}</Typography.Text>
-                        <Form.Item
-                          name={[field.name]}
-                          getValueFromEvent={(selection: NotificationFileSelection) =>
-                            selectInlineImage(emailSettingsForm.getFieldValue('inlineImages'), field.name, selection)}
-                          rules={[{
-                            validator: async (_, value?: EmailInlineImageFormItem) => {
-                              if (!value?.fileCode?.trim()) throw new Error('请选择签名图片或输入文件编码');
-                            }
-                          }]}
-                          style={{ marginBottom: 0 }}
-                        >
-                          <NotificationFileCodePicker
-                            disabled={!canManage || loadingEmailSettings || savingEmailSettings}
-                            bizType="message_channel_account"
-                            bizId={emailSettings?.accountId}
-                            bizRole="email_signature_image"
-                            filePurpose="notification_email_attachment"
-                            accept="image/png,image/jpeg,image/gif,image/webp"
-                            uploadLabel="上传签名图片"
-                            selectLabel="选择已有图片"
-                            manualLabel={`签名图片 ${index + 1} 文件编码`}
-                            uploadDisabledReason="邮件通道账号加载完成后才能选择已有图片"
-                            previewImage
-                          />
-                        </Form.Item>
-                        <Space style={{ marginTop: 8 }} wrap>
-                          <Button
-                            size="small"
-                            type="dashed"
-                            icon={<PlusOutlined />}
-                            aria-label={`插入签名图片 ${index + 1} 到 HTML 签名`}
-                            onClick={() => insertEmailSettingsInlineImage(field.name)}
-                          >
-                            插入到 HTML 签名
-                          </Button>
-                          <details>
-                            <summary>高级 CID</summary>
-                            <Form.Item
-                              label="CID（自动生成，可调整）"
-                              name={[field.name, 'cid']}
-                              dependencies={[
-                                ['inlineImages', field.name],
-                                ...fields.slice(0, index).map(previous => ['inlineImages', previous.name, 'cid'])
-                              ]}
-                              rules={[
-                                { required: true, whitespace: true, message: '请填写 CID' },
-                                {
-                                  pattern: cidPattern,
-                                  message: 'CID 只能包含字母、数字、点、下划线和短横线，最多 80 位'
-                                },
-                                {
-                                  validator: async (_, value?: string) => {
-                                    const images: EmailInlineImageFormItem[] = emailSettingsForm.getFieldValue('inlineImages') ?? [];
-                                    if (value && images.slice(0, index).some(item => item?.cid === value)) {
-                                      throw new Error('签名图片 CID 不能重复');
-                                    }
-                                  }
-                                }
-                              ]}
-                              style={{ marginTop: 8, marginBottom: 0 }}
-                            >
-                              <Input
-                                aria-label={`签名图片 ${index + 1} CID`}
-                                placeholder="signature-logo"
-                              />
-                            </Form.Item>
-                          </details>
-                        </Space>
-                      </Col>
-                      <Col span={3}>
-                        <Button
-                          danger
-                          icon={<DeleteOutlined />}
-                          aria-label={`删除签名图片 ${index + 1}`}
-                          onClick={() => remove(field.name)}
-                        />
-                      </Col>
-                    </Row>
-                  </div>
-                ))}
-                <Button
-                  icon={<PlusOutlined />}
-                  disabled={!canManage || loadingEmailSettings || savingEmailSettings || fields.length >= 5}
-                  onClick={() => add({})}
-                >
-                  新增签名图片
-                </Button>
-              </Space>
-            )}
-          </Form.List>
-        </Form.Item>
+        <EmailSignatureImages target="account" bizId={emailSettings?.accountId}
+          disabled={!canManage || loadingEmailSettings || savingEmailSettings} />
         <Form.Item>
           <Space>
             {canManage && <Button type="primary" htmlType="submit" loading={savingEmailSettings}>

@@ -1,6 +1,6 @@
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
-import type { NotificationFileSelection } from '../../features/messages/messageManagementTypes';
-export type { NotificationFileSelection } from '../../features/messages/messageManagementTypes';
+import type { NotificationFileSelection } from './messageManagementTypes';
+export type { NotificationFileSelection } from './messageManagementTypes';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
 
 import { FolderOpenOutlined, UploadOutlined } from '@ant-design/icons';
@@ -40,6 +40,7 @@ type NotificationFileCodePickerProps = {
   uploadDisabledReason?: string;
   disabled?: boolean;
   previewImage?: boolean;
+  previewSlot?: { index: number; update: (index: number, url?: string) => void };
 };
 
 export function NotificationFileCodePicker({
@@ -56,6 +57,7 @@ export function NotificationFileCodePicker({
   manualLabel,
   uploadDisabledReason,
   disabled,
+  previewSlot,
   previewImage = false
 }: NotificationFileCodePickerProps) {
   const { message, feedbackError, clearError } = usePageFeedback();
@@ -160,6 +162,14 @@ export function NotificationFileCodePicker({
       cancelled = true;
     };
   }, [bizId, bizType, currentFile?.contentType, currentFileCode, pendingFile, previewImage]);
+
+  const previewIndex = previewSlot?.index;
+  const updatePreview = previewSlot?.update;
+  useEffect(() => {
+    if (!previewUrl || previewIndex === undefined || !updatePreview) return;
+    updatePreview(previewIndex, previewUrl);
+    return () => updatePreview(previewIndex);
+  }, [previewIndex, updatePreview, previewUrl]);
 
   async function handleLocalFileChange(event: React.ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];

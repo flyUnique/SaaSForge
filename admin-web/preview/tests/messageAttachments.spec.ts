@@ -1,0 +1,155 @@
+import { expect, type Page } from '@playwright/test';
+import { test, openMenu, choose } from './console';
+import { image } from './messageImage';
+
+// Playwright's DOM snapshot script is blocked by the script-free HTML preview frame.
+// Keep screenshot traces and assert the frame's restrictions directly.
+test.use({ trace: { mode: 'retain-on-failure', snapshots: false, screenshots: true } });
+
+async function mailTemplate(page: Page) {
+  await openMenu(page, '/platform/messages');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '消息模板' }).click();
+  await main.getByText('新增模板', { exact: true }).click();
+  const editor = page.getByRole('dialog').last();
+  const button = (name: string) => editor.getByRole('button', { name, exact: true });
+  const click = (name: string) => editor.getByText(name, { exact: true }).click();
+  const field = (name: string) => editor.getByLabel(name);
+  const combo = (name: RegExp) => editor.getByRole('combobox', { name });
+  await field('模板名称').fill('对账邮件');
+  await field('模板编码').fill('report-email');
+  const channel = combo(/渠道/);
+  await channel.press('ArrowDown');
+  const options = page.locator('.ant-select-dropdown:visible');
+  await options.getByTitle('邮件', { exact: true }).click();
+  await options.getByTitle('站内信', { exact: true }).click();
+  await channel.press('Escape');
+  await choose(page, combo(/正文格式/), 'HTML');
+  await field('标题模板').fill('对账结果');
+  await field('正文模板').fill('<p>本月对账结果，请查收。</p>');
+  const preview = editor.locator('iframe[title="邮件正文预览"]');
+  await expect(preview).toHaveAttribute('sandbox', 'allow-same-origin');
+  await expect(preview).toHaveAttribute('srcdoc', /本月对账结果/);
+  const row = main.locator('tr[data-row-key]:visible').filter({ hasText: 'report-email' });
+  const save = () => click('保存');
+  const addFile = () => click('新增邮件附件');
+  const addImage = () => click('新增签名图片');
+  const upload = async (n: number) => {
+    await field('上传附件文件选择')
+      .nth(n - 1)
+      .setInputFiles({ name: 'report.txt', mimeType: 'text/plain', buffer: Buffer.from('monthly-report') });
+  };
+  const setSignature = async () => {
+    await choose(page, combo(/签名模式/), '模板自定义签名');
+    await field('自定义签名模板').fill('<p>财务部</p>');
+  };
+  const attach = (n: number, key: string) => field('邮件附件 ' + n + ' ' + key).and(editor.locator('input'));
+  return { editor, button, click, field, combo, row, save, addFile, addImage, upload, setSignature, attach };
+}
+
+test('同一封邮件先上传固定附件再绑定上下文文件，保存后两个附件均保留并能删除其中一个', async ({
+  consolePage: page
+}) => {
+  const { editor, button, row, save, addFile, upload, attach } = await mailTemplate(page);
+  await addFile();
+  await upload(1);
+  await expect(editor.getByText('保存后上传')).toBeVisible();
+  await attach(1, '显示文件名').fill('当月汇总.txt');
+  await addFile();
+  await choose(page, editor.getByRole('combobox', { name: /邮件附件 2 来源/ }), '上下文文件变量');
+  await save();
+  await expect(attach(2, '文件变量名')).toBeFocused();
+  for (const [key, v] of [
+    ['文件变量名', 'reportFile'],
+    ['业务角色', 'document_report'],
+    ['业务类型字段', 'bizType'],
+    ['业务 ID 字段', 'bizId'],
+    ['显示文件名', '明细.txt']
+  ])
+    await attach(2, key).fill(v);
+  await save();
+  await expect(editor).toBeHidden();
+  await row.getByText('编辑', { exact: true }).click();
+  await expect(attach(1, '文件编码')).toHaveValue(/^demo-/);
+  await expect(attach(1, '显示文件名')).toHaveValue('当月汇总.txt');
+  await expect(attach(2, '文件变量名')).toHaveValue('reportFile');
+  await expect(attach(2, '业务角色')).toHaveValue('document_report');
+  await expect(attach(2, '显示文件名')).toHaveValue('明细.txt');
+  await button('删除邮件附件 1').click();
+  await expect(attach(1, '文件变量名')).toHaveValue('reportFile');
+  await save();
+  await expect(editor).toBeHidden();
+  await row.getByText('编辑', { exact: true }).click();
+  await expect(attach(1, '业务 ID 字段')).toHaveValue('bizId');
+  await expect(attach(2, '显示文件名')).toHaveCount(0);
+});
+
+test('邮件模板空附件阻止保存，上传后更改编码不沿用旧文件，发布详情可以另建下一版', async ({ consolePage: page }) => {
+  const { editor, button, field, click, row, save, addFile, upload, attach } = await mailTemplate(page);
+  await addFile();
+  await save();
+  await expect(attach(1, '文件编码')).toBeFocused();
+  await upload(1);
+  await expect(editor.getByText('保存后上传')).toBeVisible();
+  await attach(1, '文件编码').fill('other-attachment');
+  await expect(editor.getByText('保存后上传')).toHaveCount(0);
+  await attach(1, '文件编码').clear();
+  await upload(1);
+  await save();
+  await expect(editor).toBeHidden();
+  await row.getByText('编辑', { exact: true }).click();
+  const source = await attach(1, '文件编码').inputValue();
+  await expect(attach(1, '文件编码')).toHaveValue(/^demo-/);
+  await button('选择已有附件').click();
+  await button('选择 report.txt').click();
+  await expect(attach(1, '文件编码')).toHaveValue(source);
+  await save();
+  await expect(editor).toBeHidden();
+  await row.getByText('发布', { exact: true }).click();
+  await expect(row).toContainText('已发布');
+  await row.getByText('详情', { exact: true }).click();
+  await expect(attach(1, '文件编码')).toBeDisabled();
+  await expect(button('删除邮件附件 1')).toBeDisabled();
+  await click('基于此版本新建下一版');
+  await expect(editor.getByRole('spinbutton', { name: '版本号' })).toHaveValue('2');
+  await expect(attach(1, '文件编码')).toHaveValue(source);
+  await field('标题模板').fill('升级后的对账结果');
+  await save();
+  await expect(editor).toBeHidden();
+  await expect(row).toContainText('v2');
+  await expect(row).toContainText('草稿');
+});
+
+test('模板自定义签名连续添加两张图片，移除未选的一行并插入到签名，保存时仍保留图片与附件', async ({
+  consolePage: page
+}) => {
+  const { editor, button, field, row, save, addFile, upload, setSignature, addImage, attach } =
+    await mailTemplate(page);
+  await setSignature();
+  await addImage();
+  await addImage();
+  await field('上传签名图片文件选择').last().setInputFiles(image);
+  await expect(field('签名图片 2 CID')).toHaveValue('logo');
+  await button('删除签名图片 1').click();
+  await button('插入签名图片 1 到自定义签名').click();
+  const signature = editor.frameLocator('iframe[title="邮件签名预览"]');
+  const logo = signature.locator('img');
+  await expect(logo).toHaveAttribute('src', /^blob:/);
+  await expect(logo).toHaveJSProperty('naturalWidth', 1);
+  await expect(field('自定义签名模板')).toHaveValue(/cid:logo/);
+  await addFile();
+  await upload(1);
+  await save();
+  await expect(editor).toBeHidden();
+  await row.getByText('编辑', { exact: true }).click();
+  await expect(field('签名图片 1 文件编码')).toHaveValue(/^demo-/);
+  await expect(attach(1, '文件编码')).toHaveValue(/^demo-/);
+  await expect(field('自定义签名模板')).toHaveValue(/cid:logo/);
+  await expect(field('签名图片 1 文件编码')).not.toHaveValue(await attach(1, '文件编码').inputValue());
+  await expect(logo).toHaveAttribute('src', /^blob:/);
+  await expect(logo).toHaveJSProperty('naturalWidth', 1);
+  await expect(field('自定义签名模板')).not.toHaveValue(/blob:/);
+  await button('删除签名图片 1').click();
+  await expect(logo).toHaveCount(0);
+  await expect(signature.locator('body')).toContainText('logo.png');
+});

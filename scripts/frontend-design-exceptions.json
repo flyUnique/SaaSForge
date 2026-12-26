@@ -6,7 +6,7 @@
     "maxCount": 1
   },
   {
-    "file": "packages/platform-console/src/pages/messages/NotificationFileCodePicker.tsx",
+    "file": "packages/platform-console/src/features/messages/NotificationFileCodePicker.tsx",
     "tag": "input",
     "reason": "由标准上传Button触发的隐藏文件协议输入，支持重复选择同一文件",
     "maxCount": 1

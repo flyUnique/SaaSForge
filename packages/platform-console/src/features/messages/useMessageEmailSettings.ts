@@ -1,4 +1,4 @@
-import { Form, type FormProps, type InputRef } from 'antd';
+import { Form } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
@@ -16,7 +16,6 @@ import type {
   EmailInlineImage
 } from '../../shared/api/notificationApi';
 import { blankToUndefined } from './messageObjectValues';
-import { insertCidImage, selectInlineImage } from './emailInlineImageHelpers';
 
 export const emailSignatureVariableNames = ['senderName', 'senderAddress', 'providerCode'];
 
@@ -88,33 +87,6 @@ export function useMessageEmailSettings(active: boolean) {
     );
   }
 
-  const revealEmailSettingsErrors: FormProps<EmailSettingsFormValues>['onFinishFailed'] = ({ errorFields }) => {
-    for (const { name } of errorFields) {
-      if (name[0] !== 'inlineImages' || name[2] !== 'cid') continue;
-      const field: InputRef | undefined = emailSettingsForm.getFieldInstance(name);
-      const details = field?.input?.closest('details');
-      if (details) details.open = true;
-    }
-  };
-
-  function insertEmailSettingsInlineImage(index: number) {
-    const images: EmailInlineImageFormItem[] = emailSettingsForm.getFieldValue('inlineImages') ?? [];
-    const current = images[index];
-    if (!current?.fileCode) {
-      void emailSettingsForm.validateFields([['inlineImages', index]]).catch(() =>
-        emailSettingsForm.scrollToField(['inlineImages', index], { focus: true })
-      );
-      return;
-    }
-    const { cid } = selectInlineImage(images, index, current);
-    if (!cid) return;
-    emailSettingsForm.setFieldValue(['inlineImages', index, 'cid'], cid);
-    emailSettingsForm.setFieldValue(
-      'htmlTemplate',
-      insertCidImage(emailSettingsForm.getFieldValue('htmlTemplate'), cid, current.file?.originalFilename ?? current.fileCode)
-    );
-  }
-
   return {
     feedbackError,
     emailSettingsForm,
@@ -123,9 +95,7 @@ export function useMessageEmailSettings(active: boolean) {
     emailSettings,
     loadEmailSettings,
     handleEmailSettingsSubmit,
-    insertEmailSettingsVariable,
-    revealEmailSettingsErrors,
-    insertEmailSettingsInlineImage
+    insertEmailSettingsVariable
   };
 }
 

@@ -310,7 +310,8 @@
         "messageTemplates.spec.ts",
         "messageRules.spec.ts",
         "messageAccounts.spec.ts",
-        "messageSignature.spec.ts"
+        "messageSignature.spec.ts",
+        "messageAttachments.spec.ts"
       ]
     },
     {

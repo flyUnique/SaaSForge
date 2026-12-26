@@ -1,7 +1,7 @@
 import { NotificationCatalogNotice } from '../../features/messages/NotificationCatalogNotice';
 import type { CatalogProgress } from '../../features/messages/notificationCompositionModel';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
-import type { MessageTemplateModalMode, MessageTemplateSubmitOptions, PendingEmailTemplateFileUpload } from '../../features/messages/messageManagementTypes';
+import type { EmailInlineImageFormItem, MessageTemplateModalMode, MessageTemplateSubmitOptions, PendingEmailTemplateFileUpload } from '../../features/messages/messageManagementTypes';
 export type { MessageTemplateModalMode, MessageTemplateSubmitOptions, PendingEmailTemplateFileUpload } from '../../features/messages/messageManagementTypes';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
@@ -50,11 +50,11 @@ import {
 import {
   NotificationFileCodePicker,
   type NotificationFileSelection
-} from './NotificationFileCodePicker';
+} from '../../features/messages/NotificationFileCodePicker';
+import { EmailSignatureImages } from '../../features/messages/EmailSignatureImages';
 import {
-  generateCid,
-  insertCidImage,
-  normalizeCid
+  normalizeCid,
+  revealInvalidImageCids
 } from './emailInlineImageHelpers';
 import { NotificationTemplatePreview } from './NotificationTemplatePreview';
 
@@ -70,10 +70,6 @@ type EmailAttachmentFormItem = NotificationFileSelection & {
   bizTypeField?: string;
   bizIdField?: string;
   bizRole?: string;
-};
-
-type EmailInlineImageFormItem = NotificationFileSelection & {
-  cid?: string;
 };
 
 export type MessageTemplateFormValues = {
@@ -135,8 +131,6 @@ const emailAttachmentSourceOptions: Array<{ label: string; value: EmailAttachmen
   { label: '上下文文件变量', value: 'CONTEXT_FILE' }
 ];
 
-const emailInlineImageCidPattern = /^[A-Za-z0-9._-]{1,80}$/;
-
 const defaultValues: MessageTemplateFormValues = {
   ownerScope: 'TENANT',
   templateCode: undefined,
@@ -187,6 +181,10 @@ export function MessageTemplateModal({
   const watchedChannels = Form.useWatch('channels', form);
   const channels = useMemo(() => watchedChannels ?? [], [watchedChannels]);
   const contentFormat = Form.useWatch('contentFormat', form);
+  const [imagePreviews, setImagePreviews] = useState<Record<number, string | undefined>>({});
+  const onImagePreview = useCallback((index: number, url?: string) => {
+    setImagePreviews(current => current[index] === url ? current : { ...current, [index]: url });
+  }, []);
   const providerSendMode = Form.useWatch('providerSendMode', form);
   const smsRegion = Form.useWatch('smsRegion', form) ?? 'MAINLAND';
   const subjectTemplateValue = Form.useWatch('subjectTemplate', form);
@@ -325,7 +323,10 @@ export function MessageTemplateModal({
       onCancel();
       return;
     }
-    const values = await form.validateFields();
+    const values = await form.validateFields().catch(error => {
+      revealInvalidImageCids(form);
+      throw error;
+    });
     let nextVariablesSchema: Record<string, unknown>;
     let nextConfigPayload: Record<string, unknown>;
     try {
@@ -407,7 +408,7 @@ export function MessageTemplateModal({
       variablesSchema: JSON.stringify(nextVariablesSchema),
       configPayload: JSON.stringify(nextConfigPayload)
     };
-    const pendingEmailFiles = collectPendingEmailFiles(values);
+    const pendingEmailFiles = includesEmail ? collectPendingEmailFiles(values) : [];
     if (pendingEmailFiles.length > 0) {
       await onSubmit(payload, { pendingEmailFiles });
     } else {
@@ -550,56 +551,6 @@ export function MessageTemplateModal({
     );
   }
 
-  function handleTemplateInlineImageSelection(index: number, selection: NotificationFileSelection) {
-    const inlineImages = form.getFieldValue('emailSignatureInlineImages') ?? [];
-    const current = inlineImages[index] ?? {};
-    const existingCids = inlineImages.flatMap((item: EmailInlineImageFormItem, itemIndex: number) => {
-      const cid = itemIndex === index ? undefined : normalizeCid(item.cid);
-      return cid ? [cid] : [];
-    });
-    const filename = selection.file?.originalFilename
-      ?? selection.pendingFile?.name
-      ?? selection.fileCode
-      ?? current.fileCode;
-    const cid = normalizeCid(current.cid) ?? generateCid(filename, existingCids);
-    form.setFieldValue(['emailSignatureInlineImages', index], {
-      ...current,
-      ...selection,
-      cid
-    });
-  }
-
-  function insertTemplateInlineImage(index: number) {
-    const inlineImages = form.getFieldValue('emailSignatureInlineImages') ?? [];
-    const current = inlineImages[index] as EmailInlineImageFormItem | undefined;
-    if (!current) {
-      return;
-    }
-    const existingCids = inlineImages.flatMap((item: EmailInlineImageFormItem, itemIndex: number) => {
-      const cid = itemIndex === index ? undefined : normalizeCid(item.cid);
-      return cid ? [cid] : [];
-    });
-    const filename = current.file?.originalFilename
-      ?? current.pendingFile?.name
-      ?? current.fileCode
-      ?? 'signature-image';
-    const cid = normalizeCid(current.cid) ?? generateCid(filename, existingCids);
-    form.setFieldValue(['emailSignatureInlineImages', index, 'cid'], cid);
-    form.setFieldValue(
-      'emailSignatureContentTemplate',
-      insertCidImage(form.getFieldValue('emailSignatureContentTemplate'), cid, filename)
-    );
-  }
-
-  function handleTemplateAttachmentSelection(index: number, selection: NotificationFileSelection) {
-    const attachments = form.getFieldValue('emailAttachments') ?? [];
-    const current = attachments[index] ?? {};
-    form.setFieldValue(['emailAttachments', index], {
-      ...current,
-      ...selection
-    });
-  }
-
   const previewVariables = selectedTrigger?.sampleVariables ?? {};
   const previewSignature = emailSignatureMode === 'TEMPLATE_CUSTOM'
     ? {
@@ -608,6 +559,7 @@ export function MessageTemplateModal({
         .filter((item): item is EmailInlineImageFormItem => item != null)
         .map((item, index) => ({
           cid: normalizeCid(item.cid) ?? `image-${index + 1}`,
+          previewUrl: imagePreviews[index],
           filename: item.file?.originalFilename
             ?? item.pendingFile?.name
             ?? item.fileCode
@@ -1008,104 +960,8 @@ export function MessageTemplateModal({
                   <Input.TextArea rows={3} placeholder="支持 {{variable}}，HTML 模式会进行服务端安全清洗" />
                 </Form.Item>
                 {contentFormat !== 'PLAIN_TEXT' ? (
-                  <Form.Item
-                    label="签名图片"
-                    extra='HTML 签名中用 <img src="cid:signature-logo"> 引用；最多 5 张'
-                  >
-                    <Form.List name="emailSignatureInlineImages">
-                      {(fields, { add, remove }) => (
-                        <Space direction="vertical" size={12} style={{ width: '100%' }}>
-                          {fields.length === 0 ? (
-                            <Typography.Text type="secondary">暂无签名图片</Typography.Text>
-                          ) : null}
-                          {fields.map((field, index) => (
-                            <div
-                              key={field.key}
-                              style={{
-                                border: '1px solid #f0f0f0',
-                                borderRadius: 8,
-                                padding: 12
-                              }}
-                            >
-                              <Row gutter={12} align="top">
-                                <Col span={21}>
-                                  <Typography.Text strong>签名图片 {index + 1}</Typography.Text>
-                                  <Form.Item noStyle shouldUpdate>
-                                    {() => (
-                                      <NotificationFileCodePicker
-                                        value={form.getFieldValue(['emailSignatureInlineImages', field.name])}
-                                        bizType="message_template"
-                                        bizId={templateFileBizId}
-                                        bizRole="email_signature_image"
-                                        filePurpose="notification_email_attachment"
-                                        accept="image/png,image/jpeg,image/gif,image/webp"
-                                        uploadLabel="上传签名图片"
-                                        selectLabel="选择已有图片"
-                                        manualLabel={`签名图片 ${index + 1} 文件编码`}
-                                        uploadDisabledReason="新建模板保存后才能选择已有图片"
-                                        disabled={(readOnly) || editor.pending}
-                                        previewImage
-                                        onChange={(selection) => handleTemplateInlineImageSelection(field.name, selection)}
-                                      />
-                                    )}
-                                  </Form.Item>
-                                  <Space style={{ marginTop: 8 }} wrap>
-                                    <Button
-                                      size="small"
-                                      type="dashed"
-                                      icon={<PlusOutlined />}
-                                      disabled={(readOnly) || editor.pending}
-                                      aria-label={`插入签名图片 ${index + 1} 到自定义签名`}
-                                      onClick={() => insertTemplateInlineImage(field.name)}
-                                    >
-                                      插入到自定义签名
-                                    </Button>
-                                    <details>
-                                      <summary>高级 CID</summary>
-                                      <Form.Item
-                                        label="CID（自动生成，可调整）"
-                                        name={[field.name, 'cid']}
-                                        rules={[
-                                          { required: true, whitespace: true, message: '请填写 CID' },
-                                          {
-                                            pattern: emailInlineImageCidPattern,
-                                            message: 'CID 只能包含字母、数字、点、下划线和短横线，最多 80 位'
-                                          }
-                                        ]}
-                                        style={{ marginTop: 8, marginBottom: 0 }}
-                                      >
-                                        <Input
-                                          aria-label={`签名图片 ${index + 1} CID`}
-                                          placeholder="signature-logo"
-                                        />
-                                      </Form.Item>
-                                    </details>
-                                  </Space>
-                                </Col>
-                                <Col span={3}>
-                                  <Button
-                                    danger
-                                    icon={<DeleteOutlined />}
-                                    aria-label={`删除签名图片 ${index + 1}`}
-                                    onClick={() => remove(field.name)}
-                                  />
-                                </Col>
-                              </Row>
-                            </div>
-                          ))}
-                          {!readOnly ? (
-                            <Button
-                              icon={<PlusOutlined />}
-                              disabled={(fields.length >= 5) || editor.pending}
-                              onClick={() => add()}
-                            >
-                              新增签名图片
-                            </Button>
-                          ) : null}
-                        </Space>
-                      )}
-                    </Form.List>
-                  </Form.Item>
+                  <EmailSignatureImages target="template" bizId={templateFileBizId}
+                    disabled={readOnly || editor.pending} readOnly={readOnly} onPreview={onImagePreview} />
                 ) : null}
               </>
             ) : null}
@@ -1259,24 +1115,31 @@ export function MessageTemplateModal({
                               </Row>
                             </>
                           ) : (
-                            <Form.Item label="固定附件文件" required>
-                              <Form.Item noStyle shouldUpdate>
-                                {() => (
-                                  <NotificationFileCodePicker
-                                    value={form.getFieldValue(['emailAttachments', field.name])}
-                                    bizType="message_template"
-                                    bizId={templateFileBizId}
-                                    bizRole="email_attachment"
-                                    filePurpose="notification_email_attachment"
-                                    uploadLabel="上传附件"
-                                    selectLabel="选择已有附件"
-                                    manualLabel={`邮件附件 ${index + 1} 文件编码`}
-                                    uploadDisabledReason="新建模板保存后才能选择已有附件"
-                                    disabled={(readOnly) || editor.pending}
-                                    onChange={(selection) => handleTemplateAttachmentSelection(field.name, selection)}
-                                  />
-                                )}
-                              </Form.Item>
+                            <Form.Item
+                              label="固定附件文件" required name={[field.name]}
+                              getValueFromEvent={({ file, pendingFile, fileCode }: NotificationFileSelection) => ({
+                                ...form.getFieldValue(['emailAttachments', field.name]),
+                                file, pendingFile, fileCode
+                              })}
+                              rules={[{
+                                validator: async (_, value?: NotificationFileSelection) => {
+                                  if (!value?.fileCode?.trim() && !value?.pendingFile) {
+                                    throw new Error('请选择附件或输入文件编码');
+                                  }
+                                }
+                              }]}
+                            >
+                              <NotificationFileCodePicker
+                                bizType="message_template"
+                                bizId={templateFileBizId}
+                                bizRole="email_attachment"
+                                filePurpose="notification_email_attachment"
+                                uploadLabel="上传附件"
+                                selectLabel="选择已有附件"
+                                manualLabel={`邮件附件 ${index + 1} 文件编码`}
+                                uploadDisabledReason="新建模板保存后才能选择已有附件"
+                                disabled={readOnly || editor.pending}
+                              />
                             </Form.Item>
                           )}
                         </div>

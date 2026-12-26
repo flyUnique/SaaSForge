@@ -40,7 +40,7 @@ const suites = [
   [/^platform\/managed-function-routes$/, 'managedFunctions', 'maintenance'],
   [/^platform\/credentials$/, 'credentials', 'parseSubscriptions', 'imChannels', 'httpProfiles', 'agentResources', 'messagingRevisions', 'messageAccounts', 'linkedTabs'],
   [/^platform\/(?:sandboxes|sandbox-configs)$/, 'sandbox'],
-  [/^platform\/messages$/, 'messages', 'messagesHttp', 'messageTemplates', 'messageRules', 'messageAccounts', 'messageSignature'],
+  [/^platform\/messages$/, 'messages', 'messagesHttp', 'messageTemplates', 'messageRules', 'messageAccounts', 'messageSignature', 'messageAttachments'],
   [/^platform\/messages\/records$/, 'messages', 'messagesHttp'],
   [/^platform\/file-parsing\/(?:profiles(?:\/.*)?|requests)$/, 'parsing', 'golden', 'parseFlows', 'parseDiagnostics'],
   [/^platform\/file-parsing\/delivery-subscriptions$/, 'parseSubscriptions'],

@@ -1,14 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu } from './console';
-
-const image = {
-  name: 'logo.png',
-  mimeType: 'image/png',
-  buffer: Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lOMAAAAASUVORK5CYII=',
-    'base64'
-  )
-};
+import { image } from './messageImage';
 
 async function settings(page: Page) {
   await openMenu(page, '/platform/messages');

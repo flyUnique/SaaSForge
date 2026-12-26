@@ -15,6 +15,8 @@ import type {
 import { renderPreviewTemplate } from './notificationPreviewModel';
 import './NotificationTemplatePreview.css';
 
+type InlineImage = { cid: string; filename: string; previewUrl?: string };
+
 export type NotificationTemplatePreviewProps = {
   channel: MessageChannel;
   contentFormat: MessageContentFormat;
@@ -23,7 +25,7 @@ export type NotificationTemplatePreviewProps = {
   variables?: Record<string, string>;
   emailSignature?: {
     content?: string;
-    inlineImages?: Array<{ cid: string; filename: string }>;
+    inlineImages?: InlineImage[];
   };
   attachments?: Array<{
     filename: string;
@@ -168,6 +170,7 @@ export function NotificationTemplatePreview({
               <PreviewContent
                 content={renderedSignature}
                 contentFormat={emailSignatureContentFormat}
+                inlineImages={emailSignature?.inlineImages}
                 iframeTitle="邮件签名预览"
               />
             </div>
@@ -231,13 +234,15 @@ function PreviewHeader({ label, meta }: { label: string; meta?: string }) {
 function PreviewContent({
   content,
   contentFormat,
+  inlineImages,
   iframeTitle = 'HTML 正文预览'
 }: {
   content: string;
   contentFormat: MessageContentFormat;
   iframeTitle?: string;
+  inlineImages?: InlineImage[];
 }) {
-  const srcDoc = useMemo(() => safeHtmlDocument(content), [content]);
+  const srcDoc = useMemo(() => contentFormat === 'HTML' ? safeHtmlDocument(content, inlineImages) : '', [content, contentFormat, inlineImages]);
   const [frameHeight, setFrameHeight] = useState(220);
   const resizeFrame = useCallback((element: HTMLIFrameElement | null) => {
     const body = element?.contentDocument?.body;
@@ -320,14 +325,27 @@ function attachmentSummary(attachment: NonNullable<NotificationTemplatePreviewPr
     .join(' · ');
 }
 
-function safeHtmlDocument(content: string) {
+function safeHtmlDocument(content: string, inlineImages?: InlineImage[]) {
   const sanitized = DOMPurify.sanitize(content, {
+    RETURN_DOM: true,
     ALLOWED_TAGS: safeHtmlTags,
     ALLOWED_ATTR: Array.from(safeHtmlAttributes),
     ALLOWED_URI_REGEXP: /^(?:(?:https?):|cid:)/i,
     FORBID_TAGS: ['script', 'style', 'iframe', 'svg', 'math']
   });
-  return `<!doctype html><html><head><meta charset="utf-8"></head><body>${sanitized}</body></html>`;
+  if (!(sanitized instanceof Element)) return '';
+  // The browser cannot resolve a mail client's cid: scheme. Only the file picker supplies preview URLs.
+  for (const image of sanitized.querySelectorAll('img')) {
+    const cid = image.getAttribute('src')?.slice(4);
+    const source = inlineImages?.find(item => item.cid === cid)?.previewUrl;
+    if (source && (source.startsWith('blob:') || safeContentUrl(source))) {
+      image.referrerPolicy = 'no-referrer';
+      image.setAttribute('src', source);
+    } else {
+      image.replaceWith(image.alt || (cid ? `[图片 ${cid}]` : ''));
+    }
+  }
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body>${sanitized.innerHTML}</body></html>`;
 }
 
 function sanitizeInlineStyle(value: string) {
