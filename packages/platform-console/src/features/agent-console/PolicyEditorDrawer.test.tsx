@@ -83,6 +83,32 @@ describe('PolicyEditorDrawer', () => {
     expect(agentApiMock.putAgentPolicy).toHaveBeenCalledWith('TENANT', undefined, expect.objectContaining({ [field]: 1 }));
   });
 
+  it('checks duration and token and byte limits before saving a policy revision', async () => {
+    const user = userEvent.setup();
+    agentApiMock.putAgentPolicy.mockResolvedValue({});
+    render(
+      <AntdApp>
+        <PolicyEditorDrawer open mode="edit" initialValues={initialValues} definitions={[]} capabilities={[]}
+          loadDefinitionDetail={vi.fn()} onClose={vi.fn()} onSaved={vi.fn().mockResolvedValue(undefined)} />
+      </AntdApp>
+    );
+    await user.click(screen.getByRole('button', { name: '下一步' }));
+    const save = screen.getByRole('button', { name: '完成' });
+    for (const [label, value] of [['最大耗时 ms', '0'], ['最大输入 Token', ''], ['最大输出 Token', '1.1'], ['最大输出字节', '9223372036854775808']]) {
+      const field = screen.getByLabelText(label);
+      fireEvent.change(field, { target: { value } });
+      await user.click(save);
+      await waitFor(() => expect(field).toHaveFocus());
+      expect(agentApiMock.putAgentPolicy).not.toHaveBeenCalled();
+      fireEvent.change(field, { target: { value: '1000' } });
+    }
+    await user.click(save);
+    await waitFor(() => expect(agentApiMock.putAgentPolicy).toHaveBeenCalledTimes(1));
+    expect(agentApiMock.putAgentPolicy.mock.calls[0][2]).toMatchObject({
+      maxWallClockMillis: '1000', maxInputTokens: '1000', maxOutputTokens: '1000', maxOutputBytes: '1000'
+    });
+  });
+
   it('creates a tenant policy in two steps', async () => {
     agentApiMock.putAgentPolicy.mockResolvedValue({});
     render(

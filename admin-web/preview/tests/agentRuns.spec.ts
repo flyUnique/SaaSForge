@@ -136,6 +136,15 @@ test('租户策略限额、取消修改、版本历史和停用执行约束', as
   await expect(drawer).toContainText('请输入正整数');
   await expect(drawer.locator('#maxToolCalls')).toBeFocused();
   await drawer.locator('#maxToolCalls').fill('9');
+  const tokens = drawer.getByLabel('最大输入 Token');
+  for (const invalid of ['0', '1.5']) {
+    await tokens.fill(invalid);
+    await action('完成').click();
+    await expect(tokens).toBeFocused();
+    await expect(drawer.locator('#maxToolCalls')).toHaveValue('9');
+    await expect(tenant).toHaveCount(0);
+  }
+  await tokens.fill('0016000');
   await action('完成').click();
   await expect(tenant).toContainText('9');
   await tenant.getByText('编辑').click();
@@ -147,6 +156,7 @@ test('租户策略限额、取消修改、版本历史和停用执行约束', as
   await tenant.getByText('编辑').click();
   await action('下一步').click();
   await expect(drawer.locator('#maxToolCalls')).toHaveValue('9');
+  await expect(tokens).toHaveValue('16000');
   await drawer.getByRole('switch').click();
   await action('完成').click();
   await expect(tenant).toContainText('停用');

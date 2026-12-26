@@ -30,7 +30,7 @@ import {
   JsonObjectEditor,
   type JsonObjectEditorHandle
 } from '../../shared/ui/JsonEditor/JsonObjectEditor';
-import { parseBudgetInput, positiveIntegerBudgetRule } from './agentBudgetFormRules';
+import { normalizeTextBudget, parseBudgetInput, positiveIntegerBudgetRule, textBudgetFields, textBudgetRule, validTextBudget } from './agentBudgetFormRules';
 import {
   approvalModeLabels,
   classificationLabels,
@@ -117,6 +117,7 @@ export function AgentCreateDrawer({
   const outputSchemaRef = useRef<JsonObjectEditorHandle>(null);
   const minCurrent = mode === 'create' ? 0 : mode === 'release' ? 1 : 4;
   const [current, setCurrent] = useState(minCurrent);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const editor = useEditorInteraction({ open, identity: `${mode}:${definition?.definitionId ?? 'new'}`, busy: submitting, onClose });
@@ -180,6 +181,7 @@ export function AgentCreateDrawer({
     session.current = identity;
     aliasContextGeneration.current++;
     setDefinitionUnknown(false);
+    setAdvancedOpen(false);
     definitionRequest.current = undefined;
     releaseRequest.current = undefined;
     aliasRequest.current = undefined;
@@ -227,6 +229,10 @@ export function AgentCreateDrawer({
     setError(undefined);
     if (current === 0) {
       await submitDefinition();
+      return;
+    }
+    if (current === 1 && !releaseLocked && !releaseForm.getFieldValue('systemInstruction')?.trim()) {
+      editor.reportFieldError(releaseForm, 'systemInstruction', '请填写系统指令');
       return;
     }
     if (current < 3) {
@@ -291,13 +297,15 @@ export function AgentCreateDrawer({
       setCurrent(1);
       return;
     }
-    if (!releaseRequest.current && !await validateForm(releaseForm, ['maxModelTurns', 'maxToolCalls', 'maxWriteActions'])) {
-      return;
+    if (!releaseRequest.current) {
+      if (textBudgetFields.some(({ name }) => !validTextBudget(values[name]))) setAdvancedOpen(true);
+      if (!await validateForm(releaseForm)) return;
     }
     let schema = outputSchema;
     try {
       schema = outputSchemaRef.current?.validate() ?? outputSchema;
     } catch (caught) {
+      setAdvancedOpen(true);
       setError(errorMessage(caught, '输出 Schema 无效'));
       return;
     }
@@ -426,10 +434,10 @@ export function AgentCreateDrawer({
             <Form.Item label="范围" name="metadataScope" rules={[{ required: true }]}>
               <Select options={enumOptions(scopeLabels)} />
             </Form.Item>
-            <Form.Item label="编码" name="code" rules={[{ required: true }]}>
+            <Form.Item label="编码" name="code" rules={[{ required: true, whitespace: true }]}>
               <Input placeholder="support-agent" />
             </Form.Item>
-            <Form.Item label="名称" name="name" rules={[{ required: true }]}>
+            <Form.Item label="名称" name="name" rules={[{ required: true, whitespace: true }]}>
               <Input />
             </Form.Item>
             <Form.Item label="描述" name="description">
@@ -450,7 +458,7 @@ export function AgentCreateDrawer({
             <Form.Item label="Model Profile" name="modelProfileCode" rules={[{ required: true }]}>
               <Select options={modelOptions} showSearch />
             </Form.Item>
-            <Form.Item label="系统指令" name="systemInstruction" rules={[{ required: true }]}>
+            <Form.Item label="系统指令" name="systemInstruction" rules={[{ required: true, whitespace: true }]}>
               <Input.TextArea autoSize={{ minRows: 6, maxRows: 12 }} />
             </Form.Item>
           </div>
@@ -503,25 +511,19 @@ export function AgentCreateDrawer({
               <Select mode="tags" tokenSeparators={[',']} />
             </Form.Item>
             <Collapse
-              defaultActiveKey={[]}
+              activeKey={advancedOpen ? ['advanced'] : []}
+              onChange={keys => setAdvancedOpen(keys.includes('advanced'))}
               items={[{
                 key: 'advanced',
                 label: '高级',
                 forceRender: true,
                 children: (
                   <Space direction="vertical" size={12} style={{ width: '100%' }}>
-                    <Form.Item label="最大耗时 ms" name="maxWallClockMillis" rules={[{ required: true }]}>
-                      <Input />
-                    </Form.Item>
-                    <Form.Item label="最大输入 Token" name="maxInputTokens" rules={[{ required: true }]}>
-                      <Input />
-                    </Form.Item>
-                    <Form.Item label="最大输出 Token" name="maxOutputTokens" rules={[{ required: true }]}>
-                      <Input />
-                    </Form.Item>
-                    <Form.Item label="最大输出字节" name="maxOutputBytes" rules={[{ required: true }]}>
-                      <Input />
-                    </Form.Item>
+                    {textBudgetFields.map(({ name, label }) => (
+                      <Form.Item key={name} name={name} label={label} normalize={normalizeTextBudget} rules={[textBudgetRule]}>
+                        <Input inputMode="numeric" />
+                      </Form.Item>
+                    ))}
                     <Typography.Text>输出 Schema</Typography.Text>
                     <JsonObjectEditor
                       ref={outputSchemaRef}

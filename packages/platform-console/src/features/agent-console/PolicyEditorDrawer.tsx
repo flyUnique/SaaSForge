@@ -10,7 +10,7 @@ import type {
   PutAgentPolicyRequest
 } from '../../entities/agent/types';
 import { putAgentPolicy } from '../../shared/api/agentApi';
-import { parseBudgetInput, positiveIntegerBudgetRule } from './agentBudgetFormRules';
+import { normalizeTextBudget, parseBudgetInput, positiveIntegerBudgetRule, textBudgetFields, textBudgetRule } from './agentBudgetFormRules';
 import { approvalModeLabels, enumOptions, riskLabels } from './agentEnumLabels';
 import { CreateWizardShell } from './CreateWizardShell';
 
@@ -89,7 +89,7 @@ export function PolicyEditorDrawer({
       setCurrent(1);
       return;
     }
-    if (!await validateForm(form, ['maxModelTurns', 'maxToolCalls', 'maxWriteActions'])) return;
+    if (!await validateForm(form)) return;
     const values = form.getFieldsValue(true);
     const scopeRefId = values.targetScope === 'APP' || values.targetScope === 'TENANT'
       ? undefined
@@ -181,18 +181,11 @@ export function PolicyEditorDrawer({
           <Form.Item label="最大写操作数" name="maxWriteActions" rules={[positiveIntegerBudgetRule]}>
             <InputNumber min={1} changeOnBlur={false} style={{ width: '100%' }} onInput={(value) => form.setFields([{ name: 'maxWriteActions', value: parseBudgetInput(value) }])} />
           </Form.Item>
-          <Form.Item label="最大耗时 ms" name="maxWallClockMillis" rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-          <Form.Item label="最大输入 Token" name="maxInputTokens">
-            <Input />
-          </Form.Item>
-          <Form.Item label="最大输出 Token" name="maxOutputTokens">
-            <Input />
-          </Form.Item>
-          <Form.Item label="最大输出字节" name="maxOutputBytes">
-            <Input />
-          </Form.Item>
+          {textBudgetFields.map(({ name, label }) => (
+            <Form.Item key={name} name={name} label={label} normalize={normalizeTextBudget} rules={[textBudgetRule]}>
+              <Input inputMode="numeric" />
+            </Form.Item>
+          ))}
           <Form.Item label="最低风险等级" name="minimumRiskLevel">
             <Select options={enumOptions(riskLabels)} />
           </Form.Item>

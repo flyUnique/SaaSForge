@@ -231,6 +231,36 @@ describe('AgentCreateDrawer', () => {
     expect(agentApiMock.createAgentDefinitionRelease).toHaveBeenCalledWith('1001', expect.objectContaining({ [field]: 1 }));
   });
 
+  it('reopens advanced settings at the first invalid limit and keeps decimal strings exact', async () => {
+    const user = userEvent.setup();
+    renderDrawer({ mode: 'release', definition });
+    const next = () => user.click(screen.getByRole('button', { name: '下一步' }));
+    await next();
+    await next();
+    const advanced = screen.getByText('高级');
+    await user.click(advanced);
+    const fields = [
+    ['最大耗时 ms', 'maxWallClockMillis'],
+    ['最大输入 Token', 'maxInputTokens'],
+    ['最大输出 Token', 'maxOutputTokens'],
+    ['最大输出字节', 'maxOutputBytes']
+  ];
+    const invalid = ['', '0', '2.5', '9223372036854775808'];
+    fields.forEach(([label], index) => fireEvent.change(screen.getByLabelText(label), { target: { value: invalid[index] } }));
+    await user.click(advanced);
+    for (const [label] of fields) {
+      await next();
+      const input = screen.getByLabelText(label);
+      await waitFor(() => expect(input).toHaveFocus());
+      expect(input).toBeVisible();
+      expect(agentApiMock.createAgentDefinitionRelease).not.toHaveBeenCalled();
+      fireEvent.change(input, { target: { value: '9007199254740993' } });
+    }
+    await next();
+    const limits = Object.fromEntries(fields.map(([, field]) => [field, '9007199254740993']));
+    await waitFor(() => expect(agentApiMock.createAgentDefinitionRelease).toHaveBeenCalledWith('1001', expect.objectContaining(limits)));
+  });
+
   it('loads releases into a select for alias-only mode', async () => {
     renderDrawer({ mode: 'alias', definition: { ...definition, lastReleaseNo: 1 } });
     expect(await screen.findByRole('combobox', { name: 'Release' })).toBeInTheDocument();
