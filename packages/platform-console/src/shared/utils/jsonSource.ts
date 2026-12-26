@@ -21,6 +21,12 @@ export function parseJsonForSubmission(json: string): unknown {
   return readJson(json, true, true).value;
 }
 
+export function jsonSubmissionError(error: unknown, fallback: string): string {
+  if (error instanceof DuplicateJsonKeyError) return 'JSON 字段名不能重复，请检查后重试。';
+  if (error instanceof JsonNumberPrecisionError) return error.message;
+  return fallback;
+}
+
 function readJson(json: string, rejectDuplicateKeys: boolean, checkNumbers: boolean) {
   // Validate the entire grammar before walking the original tokens.
   const value: unknown = JSON.parse(json);

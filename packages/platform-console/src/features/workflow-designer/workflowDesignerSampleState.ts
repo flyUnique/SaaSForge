@@ -1,13 +1,17 @@
 import type { WorkflowDesignerNodeTestRequest, WorkflowDesignerTestMode } from '../../entities/workflow/designerAnalysisTypes';
 import type { WorkflowDesignerDocument, WorkflowDesignerSelection } from './workflowDesignerModel';
+import { jsonSubmissionError, parseJsonForSubmission } from '../../shared/utils/jsonSource';
 import { toTemplateDraft } from './workflowGraphMapper';
 
 export function parseWorkflowSampleInput(text: string): { value: Record<string, unknown>; error?: never } | { value?: never; error: string } {
+  const invalid = '样例输入必须是有效的 JSON 对象，例如 {"value": 1}';
   try {
-    const value: unknown = JSON.parse(text);
+    const value = parseJsonForSubmission(text);
     if (value !== null && typeof value === 'object' && !Array.isArray(value)) return { value: value as Record<string, unknown> };
-  } catch { /* Keep the user's text intact for correction. */ }
-  return { error: '样例输入必须是有效的 JSON 对象，例如 {"value": 1}' };
+  } catch (error) {
+    return { error: jsonSubmissionError(error, invalid) };
+  }
+  return { error: invalid };
 }
 
 export function workflowSampleFingerprint(value: unknown): string {

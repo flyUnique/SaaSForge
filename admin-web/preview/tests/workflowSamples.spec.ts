@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu } from './console';
+import { choose, test, openMenu } from './console';
 
 async function openExpense(page: Page) {
   await openMenu(page, '/platform/workflow-templates');
@@ -169,4 +169,77 @@ test('发布后手动启动，运行进度、尝试记录和结束输出与映�
   await expect(main).toContainText('冻结动态分支');
   await expect(main.getByText('check-finish-false', { exact: true })).toBeVisible();
   await expect(main.getByText('check-review-true', { exact: true })).toHaveCount(0);
+});
+
+test('样例从空对象逐项填写、修改、删除，重复字段和会改变分支的数值不能误报通过', async ({ consolePage: page }) => {
+  const { canvas } = await openExpense(page);
+  await canvas.getByText('判断金额', { exact: true }).first().click();
+  await canvas.getByText('试运行', { exact: true }).click();
+  const { dialog, input, submit, run } = await samplePanel(page);
+  const add = dialog.getByRole('button', { name: '新增样例输入字段', exact: true });
+  const field = (name: string) => dialog.getByLabel(name, { exact: true });
+  await add.click();
+  await expect(field('样例输入键 1')).toBeFocused();
+  await field('样例输入键 1').fill('amount');
+  await choose(page, dialog.getByRole('combobox', { name: '样例输入类型 1', exact: true }), '数字');
+  await field('样例输入值 1').fill('51');
+  expect(JSON.parse(await input.inputValue())).toEqual({ amount: 51 });
+  await submit.click();
+  await expect(dialog).toContainText('样例选中端口：true');
+  await add.click();
+  await field('样例输入键 2').fill('amount');
+  await expect(submit).toBeDisabled();
+  await expect(dialog).toContainText('旧样例结果');
+  await dialog.getByRole('button', { name: '删除样例输入 2' }).click();
+  await expect(field('样例输入键 1')).toBeFocused();
+  await expect(submit).toBeEnabled();
+  await dialog.getByRole('button', { name: '删除样例输入 1' }).click();
+  await expect(add).toBeFocused();
+  await expect(input).toHaveValue('{}');
+  for (const [raw, error] of [
+    ['{"amount":51,"amount":2}', 'JSON 字段名不能重复'],
+    ['{"amount":50.000000000000001}', '超出可保证的数值精度'],
+    ['{"amount":1e999}', '超出可保证的数值精度']
+  ]) {
+    await input.fill(raw);
+    await expect(submit).toBeDisabled();
+    await expect(dialog).toContainText(error);
+    await expect(input).toHaveValue(raw);
+    await expect(dialog).toContainText('旧样例结果');
+  }
+  await run({ amount: 50 });
+  await expect(dialog).toContainText('样例选中端口：false');
+  await expect(dialog).not.toContainText('旧样例结果');
+});
+
+test('节点高级配置保持有误的原文，改为字符串后可保存并回读准确编号', async ({ consolePage: page }) => {
+  const { main, canvas } = await openExpense(page);
+  const open = async () => {
+    await canvas.getByText('判断金额', { exact: true }).first().click();
+    await canvas.getByText('高级配置', { exact: true }).first().click();
+  };
+  await open();
+  const raw = canvas.getByLabel('扩展数据 JSON', { exact: true });
+  for (const [text, message] of [
+    ['{"rule":{"id":1,"id":2}}', 'JSON 字段名不能重复'],
+    ['{"id":9007199254740993}', '超出可保证的数值精度']
+  ]) {
+    await raw.fill(text);
+    await expect(raw).toHaveAttribute('aria-invalid', 'true');
+    await expect(raw).toHaveValue(text);
+    await expect(canvas.getByText(message, { exact: false }).first()).toBeVisible();
+  }
+  const id = '9007199254740993';
+  await raw.fill(JSON.stringify({ id }));
+  await expect(raw).not.toHaveAttribute('aria-invalid', 'true');
+  await canvas.getByRole('button', { name: '关闭节点属性' }).click();
+  await main.getByText('保存草稿', { exact: true }).click();
+  await expect(main).toContainText('已保存');
+  await main.getByRole('button', { name: '返回', exact: true }).click();
+  await main.locator('tr[data-row-key]').filter({ hasText: 'expense-check' }).getByText('编辑草稿').click();
+  await open();
+  expect(JSON.parse(await raw.inputValue())).toMatchObject({
+    id,
+    ports: [{ portKey: 'in' }, { portKey: 'true' }, { portKey: 'false' }]
+  });
 });

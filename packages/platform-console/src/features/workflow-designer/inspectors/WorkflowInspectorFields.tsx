@@ -1,4 +1,5 @@
 import { AutoComplete, Button, Checkbox, Input, Select } from 'antd';
+import { jsonSubmissionError, parseJsonForSubmission } from '../../../shared/utils/jsonSource';
 import { useWorkflowFieldDraft } from '../WorkflowFieldDraftContext';
 import { useContext, useEffect, useId, useMemo, useState } from 'react';
 import { CozeWorkflowFormSection, CozeWorkflowFormSections } from '../CozeWorkflowFormSection';
@@ -185,13 +186,13 @@ export function JsonObjectField({
   function edit(raw: string) {
     setDraft(raw);
     try {
-      const parsed: unknown = JSON.parse(raw);
+      const parsed = parseJsonForSubmission(raw);
       if (!isRecord(parsed)) throw new Error('请输入 JSON 对象');
       setError(undefined);
       pending.setDraft(undefined);
       onChange(parsed);
-    } catch {
-      const message = '请输入格式正确的 JSON 对象';
+    } catch (error) {
+      const message = jsonSubmissionError(error, '请输入格式正确的 JSON 对象');
       setError(message);
       pending.setDraft({ raw, error: message });
     }
@@ -218,12 +219,12 @@ export function JsonValueField({ label, value, disabled, onChange, fieldPath }: 
         const text = event.target.value;
         setRaw(text);
         try {
-          const parsed: unknown = text.trim() ? JSON.parse(text) : undefined;
           if (new TextEncoder().encode(text).length > 2 * 1024 * 1024) throw new Error();
+          const parsed = text.trim() ? parseJsonForSubmission(text) : undefined;
           pending.setDraft(undefined);
           onChange(parsed);
-        } catch {
-          pending.setDraft({ raw: text, error: '请输入不超过 2 MiB 的有效 JSON' });
+        } catch (error) {
+          pending.setDraft({ raw: text, error: jsonSubmissionError(error, '请输入不超过 2 MiB 的有效 JSON') });
         }
       }} />
     {pending.draft?.error ? <small role="alert">{pending.draft.error}</small> : null}

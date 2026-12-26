@@ -98,6 +98,22 @@ describe('WorkflowDesignerNodeTestPanel', () => {
     expect(api.testWorkflowDesignerNode).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['{"amount":50.000000000000001}', '超出可保证的数值精度'],
+    ['{"rows":[{"id":9007199254740993}]}', '超出可保证的数值精度'],
+    ['{"value":1,"\\u0076alue":2}', 'JSON 字段名不能重复']
+  ])('blocks lossy sample text and keeps it editable: %s', (input, message) => {
+    mount();
+    const raw = screen.getByLabelText('样例输入 JSON');
+    fireEvent.change(raw, { target: { value: input } });
+    expect(screen.getByText(message, { exact: false })).toBeInTheDocument();
+    expect(raw).toHaveValue(input);
+    expect(screen.getByRole('button', { name: '检查样例' })).toBeDisabled();
+    expect(api.testWorkflowDesignerNode).not.toHaveBeenCalled();
+    fireEvent.change(raw, { target: { value: '{"id":"9007199254740993"}' } });
+    expect(screen.getByRole('button', { name: '检查样例' })).toBeEnabled();
+  });
+
   it('freezes the submitted draft and input and labels its later result as an older sample', async () => {
     const pending = deferred<WorkflowDesignerNodeTestResult>();
     api.testWorkflowDesignerNode.mockReturnValue(pending.promise);
