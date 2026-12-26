@@ -245,6 +245,7 @@
         "tenantInitialization.spec.ts",
         "credentials.spec.ts",
         "agentRuns.spec.ts",
+        "agentResources.spec.ts",
         "contractLayout.spec.ts",
         "contracts.spec.ts",
         "maintenance.spec.ts",
@@ -540,7 +541,8 @@
       "pageSource": "packages/platform-console/src/pages/agent-studio/AgentStudioPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "studio.spec.ts"
+        "studio.spec.ts",
+        "agentResources.spec.ts"
       ]
     },
     {

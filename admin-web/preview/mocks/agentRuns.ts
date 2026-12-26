@@ -1,3 +1,4 @@
+import { skillBindingsAvailable } from './agentDependencies';
 import { agentContentText } from '../../../packages/platform-console/src/features/agent-console/agentMessageText';
 import { pendingApproval } from './agentApproval';
 import { cursorPage, now, type AgentCatalog } from './agentCatalog';
@@ -249,6 +250,8 @@ export function createAgentRuns(
     const { runId, threadId, inputMessageId, asyncJobId, status } = run;
     entry.timer = window.setTimeout(() => {
       if (entry.job?.status === 'CANCELLED' || entry.job?.cancellationRequestedAt) return finish(entry, 'CANCELLED');
+      if (!skillBindingsAvailable(catalog, agent.definition.metadataScope, release.skillBindings))
+        return finish(entry, 'FAILED', undefined, 'AGENT_NATIVE_EXECUTION_FAILED');
       const subject = agentContentText(content).slice(0, 80);
       const text =
         agent.definition.code === 'task-assistant'
@@ -438,7 +441,13 @@ export function createAgentRuns(
   function references(releaseIds: Set<unknown>) {
     return runs
       .filter((r) => releaseIds.has(r.run.agentReleaseId))
-      .map((r) => ({ run: r.run, approval: r.approval?.detail.approval, inFlight: active(r) }));
+      .map((r) => ({
+        run: r.run,
+        purpose: r.room.purpose,
+        approval: r.approval?.detail.approval,
+        toolCalls: r.toolCalls,
+        inFlight: active(r)
+      }));
   }
   return { handle, close, references };
 }

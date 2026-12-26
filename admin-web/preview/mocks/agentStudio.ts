@@ -1,9 +1,10 @@
+import { skillBindingsAvailable } from './agentDependencies';
 import type { AgentStudioDraftContent } from '../../../packages/platform-console/src/entities/agent-studio/types';
 import { validateAgentStudioDraft } from '../../../packages/platform-console/src/entities/agent-studio/validation';
 import { draftDefaults, now, type AgentCatalog, type AgentItem } from './agentCatalog';
 import type { createScheduledTasks } from './scheduledTasks';
 import type { createAi } from './ai';
-import { advance, contentDigest, keywordMatches, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import { advance, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 
 export function createAgentStudio(
   catalog: AgentCatalog,
@@ -70,24 +71,9 @@ export function createAgentStudio(
     };
   }
   function resources(agent: AgentItem, params: URLSearchParams) {
-    const scope = agent.definition.metadataScope;
-    const published = catalog.publishedSkills(scope);
-    const ids = params.getAll('skillReleaseIds');
-    const skills = published.filter((s) =>
-      keywordMatches(params, [String(s.skillCode), String(s.skillName)], 'skillKeyword')
-    );
-    const unique = new Map(
-      skills
-        .slice()
-        .reverse()
-        .map((s) => [s.definitionId, s])
-    );
-    return {
-      models: ai.profiles(),
-      capabilities: catalog.available(scope),
-      skills: [...unique.values()],
-      boundSkills: published.filter((s) => ids.includes(String(s.releaseId)))
-    };
+    const page =
+      params.has('afterSkillDefinitionId') || params.has('skillKeyword') || params.has('afterCapabilityVersionId');
+    return { models: page ? [] : ai.profiles(), ...catalog.studioResources(agent.definition.metadataScope, params) };
   }
   function validation(agent: AgentItem, value: unknown) {
     const content = value as AgentStudioDraftContent;
@@ -111,9 +97,7 @@ export function createAgentStudio(
         path: '/capabilityBindings',
         message: '已绑定能力不可用，请移除后重试'
       });
-    if (
-      content.skillBindings.some((b) => !catalog.publishedSkills(scope).some((s) => s.releaseId === b.skillReleaseId))
-    )
+    if (!skillBindingsAvailable(catalog, scope, content.skillBindings))
       issues.push({
         section: 'skills',
         code: 'SKILL_UNAVAILABLE',

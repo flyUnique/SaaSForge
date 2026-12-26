@@ -1,5 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose } from './console';
+import { createAgentCatalog } from '../mocks/agentCatalog';
+import { dependencyDepths, skillBindingsAvailable } from '../mocks/agentDependencies';
 
 async function resources(page: Page, tab = 'Skill 与 MCP') {
   await openMenu(page, '/platform/agents');
@@ -312,4 +314,211 @@ test('MCP 发现后轮换已绑定材料，原发现失效，重新发现才可�
   await expect(section).toContainText('发现结果已失效');
   await action('执行发现').click();
   await expect(section).toContainText('发现结果与当前连接配置一致');
+});
+
+test('工作室已绑定技能时检查引用，普通停用受阻，安全退役可取消和重新检查，退役后校验草稿', async ({
+  consolePage: page
+}) => {
+  await openMenu(page, '/platform/agents');
+  const main = page.locator('main');
+  test.slow();
+  const assistant = main.locator('tr[data-row-key]').filter({ hasText: 'task-assistant' });
+  const studio = () => assistant.getByText('打开工作室').click();
+  await studio();
+  await main.getByLabel('人设与回复逻辑', { exact: true }).fill('请核对资料后整理今天的待办');
+  await main.getByText('技能', { exact: true }).first().click();
+  const keyword = main.getByLabel('搜索技能');
+  await keyword.fill('发票核验');
+  await keyword.press('Enter');
+  await expect(main.getByRole('checkbox')).toHaveCount(1);
+  await main.getByRole('checkbox', { name: /发票核验/ }).check();
+  const unbind = main.getByRole('button', { name: '移除 office-8 v1' });
+  await expect(main.getByRole('checkbox', { name: /发票核验/ })).toBeChecked();
+  await keyword.fill('没有匹配的技能');
+  await keyword.press('Enter');
+  await expect(unbind).toBeVisible();
+  await expect(main).toContainText('已保存');
+  await main.getByText('校验', { exact: true }).first().click();
+  await expect(page.getByText('草稿校验通过')).toBeVisible();
+  const drawer = page.getByRole('dialog').last();
+  const act = (name: string) => drawer.getByRole('button', { name, exact: true });
+  const publishAndLeave = async () => {
+    await main.getByRole('button', { name: '发布', exact: true }).click();
+    await act('确认发布').click();
+    await expect(drawer).toBeHidden();
+    await main.getByRole('button', { name: '返回 Agent 管理' }).click();
+  };
+  await publishAndLeave();
+  await main.getByRole('tab', { name: 'Skill 与 MCP' }).click();
+  const skill = main.locator('tr[data-row-key]').filter({ hasText: '发票核验' });
+  await skill.getByText('版本与正文').click();
+  await act('停用所选版本').click();
+  await expect(drawer).toContainText('暂时无法停用');
+  await expect(drawer).toContainText('草稿');
+  await expect(drawer).toContainText('Agent 版本');
+  await expect(drawer).toContainText('别名 · 租户 · main');
+  await act('重新检查').click();
+  await expect(drawer).toContainText('暂时无法停用');
+  await expect(act('继续停用')).toBeDisabled();
+  await act('取消操作').click();
+  await act('安全退役').click();
+  await expect(drawer).toContainText('可见关联 3 项，阻断普通停用 2 项，在途 0 项');
+  const reason = drawer.getByLabel('操作原因', { exact: true });
+  await reason.fill('   ');
+  await expect(act('继续安全退役')).toBeDisabled();
+  await reason.fill('模拟资源不可用，复核所有引用');
+  await act('继续安全退役').click();
+  await act('取消').click();
+  await expect(reason).toHaveValue('模拟资源不可用，复核所有引用');
+  await act('继续安全退役').click();
+  await act('确认安全退役').click();
+  await expect(drawer).toContainText('已退役');
+  await expect(act('安全退役')).toHaveCount(0);
+  await act('关闭').first().click();
+  await expect(drawer).toBeHidden();
+  const submit = async (message: string) => {
+    await main.getByRole('tab', { name: '运行调试' }).click();
+    await main.getByText('发起 Agent Run').click();
+    await choose(page, drawer.getByRole('combobox', { name: 'Agent Definition' }), '待办助手 (task-assistant)');
+    await expect(drawer).toContainText('main');
+    await drawer.getByLabel('用户消息').fill(message);
+    await act('提交运行').click();
+    await expect(act('取消运行')).toBeVisible();
+  };
+  await submit('核对一份退役后的单据');
+  await expect(drawer).toContainText('AGENT_NATIVE_EXECUTION_FAILED');
+  await expect(drawer).not.toContainText('已整理待办');
+  const openTrace = drawer.getByRole('button', { name: /^查看运行轨迹 / });
+  await openTrace.click();
+  const trace = page.getByRole('dialog', { name: 'Agent Run 详情' });
+  await expect(trace).toContainText('AGENT_NATIVE_EXECUTION_FAILED');
+  await page.keyboard.press('Escape');
+  await expect(trace).toBeHidden();
+  await expect(openTrace).toBeFocused();
+  await act('关闭').first().click();
+  await expect(drawer).toBeHidden();
+  await openMenu(page, '/platform/async-jobs');
+  const job = main.locator('tr[data-row-key]').filter({ hasText: 'agent_run' });
+  await expect(job).toContainText('失败');
+  await job.getByRole('button', { name: '查看' }).click();
+  await expect(drawer).toContainText('"runStatus": "FAILED"');
+  await expect(drawer).toContainText('AGENT_NATIVE_EXECUTION_FAILED');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await openMenu(page, '/platform/agents');
+  await main.getByRole('tab', { name: '定义与发布' }).click();
+  await studio();
+  await main.getByText('校验', { exact: true }).first().click();
+  await expect(main).toContainText('已绑定 Skill 不可用，请移除后重试');
+  await main.getByText('技能 1', { exact: true }).click();
+  await expect(main).toContainText('该版本不可用或内容已变化');
+  await unbind.click();
+  await expect(unbind).toBeHidden();
+  await expect(main).toContainText('已保存');
+  await main.getByText('校验', { exact: true }).first().click();
+  await expect(page.getByText('草稿校验通过')).toBeVisible();
+  await publishAndLeave();
+  await submit('改用不依赖该技能的新版本');
+  await expect(drawer).toContainText('已整理待办');
+  await expect(drawer).not.toContainText('AGENT_NATIVE_EXECUTION_FAILED');
+});
+
+test('工作室目录按编号分页，检索排除不可用版本，已绑定版本保留状态和作用域', () => {
+  const catalog = createAgentCatalog('101');
+  for (let index = 0; index < 103; index++) {
+    const definitionId = String(2000 + index);
+    catalog.skills.unshift({
+      definition: {
+        definitionId,
+        skillCode: 'demo-' + index,
+        skillName: '演示技能 ' + index,
+        metadataScope: index === 0 ? 'APP' : 'TENANT',
+        status: 'ACTIVE'
+      },
+      releases: [{ releaseId: String(5000 + index), releaseNo: 1, status: index === 1 ? 'RETIRED' : 'ACTIVE' }],
+      contents: new Map()
+    });
+  }
+  const read = (query: string, scope = 'TENANT') => catalog.studioResources(scope, new URLSearchParams(query));
+  const first = read('skillReleaseIds=5001');
+  expect(first.skills).toHaveLength(100);
+  expect(first.skills[0].definitionId).toBe('2000');
+  expect(first.nextSkillDefinitionId).toBe('2100');
+  expect(first.boundSkills).toMatchObject([{ releaseId: '5001', available: false }]);
+  const next = read('afterSkillDefinitionId=2100');
+  expect(next.skills.map((item) => item.definitionId)).toEqual(['2101', '2102']);
+  expect(next.nextSkillDefinitionId).toBeNull();
+  expect(next.capabilities).toEqual([]);
+  expect(read('skillKeyword=demo-101').skills).toMatchObject([{ definitionId: '2101' }]);
+  expect(read('skillKeyword=demo-1').skills.some((item) => item.releaseId === '5001')).toBe(false);
+  const app = read('skillReleaseIds=5001&skillReleaseIds=5000', 'APP');
+  expect(app.skills).toMatchObject([{ definitionId: '2000' }]);
+  expect(app.boundSkills).toMatchObject([{ releaseId: '5000', available: true }]);
+  expect(read('afterCapabilityVersionId=9101').capabilities).toMatchObject([{ capabilityVersionId: '9102' }]);
+  expect(read('afterCapabilityVersionId=9101').skills).toEqual([]);
+});
+
+test('技能仅有草稿引用时可停用，重新检查及取消操作均保留版本状态', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/agents');
+  const main = page.locator('main');
+  await main.locator('tr[data-row-key]').filter({ hasText: 'task-assistant' }).getByText('打开工作室').click();
+  await main.getByText('技能', { exact: true }).first().click();
+  await main.getByRole('checkbox', { name: /周报整理/ }).check();
+  await expect(main).toContainText('已保存');
+  await main.getByRole('button', { name: '返回 Agent 管理' }).click();
+  await main.getByRole('tab', { name: 'Skill 与 MCP' }).click();
+  await main.locator('tr[data-row-key]').filter({ hasText: '周报整理' }).getByText('版本与正文').click();
+  const drawer = page.getByRole('dialog').last();
+  const act = (name: string) => drawer.getByRole('button', { name, exact: true });
+  await act('停用所选版本').click();
+  await expect(drawer).toContainText('可见关联 1 项，阻断普通停用 0 项，在途 0 项');
+  await expect(drawer).toContainText('草稿 · 租户 · task-assistant');
+  await act('重新检查').click();
+  await drawer.getByLabel('操作原因', { exact: true }).fill('草稿尚未发布');
+  await expect(act('继续停用')).toBeEnabled();
+  await act('取消操作').click();
+  await expect(drawer).toContainText('r1 · 已发布');
+  await act('停用所选版本').click();
+  const reason = drawer.getByLabel('操作原因', { exact: true });
+  await expect(reason).toHaveValue('');
+  await reason.fill('草稿将更换技能');
+  await act('继续停用').click();
+  await act('确认停用').click();
+  await expect(drawer).toContainText('r1 · 已退役');
+});
+
+test('间接技能引用只计最短路径，退役旧版本后不能用同名新版本代替运行', () => {
+  const catalog = createAgentCatalog('101');
+  const skill = (id: string, dependencies: string[]) => ({
+    releaseId: id,
+    status: 'ACTIVE',
+    contentHash: 'hash-' + id,
+    skillDependencies: dependencies.map((skillReleaseId) => ({ skillReleaseId }))
+  });
+  const original = skill('301', []);
+  const wrap = (code: string, ...releases: ReturnType<typeof skill>[]) => ({
+    definition: { metadataScope: 'TENANT', status: 'ACTIVE', skillCode: code },
+    releases,
+    contents: new Map()
+  });
+  catalog.skills.push(
+    wrap('summary', skill('303', ['302', '301'])),
+    wrap('check', skill('302', ['301'])),
+    wrap('source', skill('304', []), original)
+  );
+  const agent = catalog.get('2');
+  const bindings = [{ skillReleaseId: '303', contentHash: 'hash-303' }];
+  agent.releases[0].skillBindings = bindings;
+  agent.draft.content = { skillBindings: bindings };
+  const depths = dependencyDepths(catalog, ['301']);
+  expect(depths.skills.get('302')).toBe(1);
+  expect(depths.skills.get('303')).toBe(1);
+  expect(depths.agents.get(agent.releases[0].releaseId)).toBe(2);
+  expect(depths.drafts.get(agent.draft.draftId)).toBe(2);
+  expect(skillBindingsAvailable(catalog, 'APP', bindings)).toBe(false);
+  expect(skillBindingsAvailable(catalog, 'TENANT', bindings)).toBe(true);
+  expect(skillBindingsAvailable(catalog, 'TENANT', [{ skillReleaseId: '303', contentHash: 'changed' }])).toBe(false);
+  original.status = 'RETIRED';
+  expect(skillBindingsAvailable(catalog, 'TENANT', bindings)).toBe(false);
+  expect(skillBindingsAvailable(catalog, 'TENANT', [{ skillReleaseId: '304' }])).toBe(true);
 });

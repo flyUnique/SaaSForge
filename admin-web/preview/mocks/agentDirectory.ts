@@ -1,3 +1,4 @@
+import { dependencyDepths } from './agentDependencies';
 import { now, type AgentCatalog } from './agentCatalog';
 import { impactPage } from './agentSkills';
 import type { createAgentCapabilities } from './agentCapabilities';
@@ -113,22 +114,8 @@ export function createAgentDirectory(
           : []
       ).map(versionOf)
     );
-    const skillIds = new Set(resourceType === 'SKILL' ? targets.map(versionOf) : []);
-    const depends = (abilities: unknown, bindings: unknown) =>
-      (Array.isArray(abilities) && abilities.some((c) => capabilityIds.has(c.capabilityVersionId))) ||
-      (Array.isArray(bindings) && bindings.some((s) => skillIds.has(s.skillReleaseId)));
-    const releases = skills.flatMap((s) => s.releases);
-    let size;
-    do {
-      size = skillIds.size;
-      for (const r of releases) if (depends(r.capabilityDependencies, r.skillDependencies)) skillIds.add(r.releaseId);
-    } while (skillIds.size > size);
-    return new Set(
-      definitions
-        .flatMap((a) => a.releases)
-        .filter((r) => depends(r.capabilityBindings, r.skillBindings))
-        .map(versionOf)
-    );
+    const skillIds = resourceType === 'SKILL' ? targets.map(versionOf) : [];
+    return new Set(dependencyDepths(catalog, skillIds, capabilityIds).agents.keys());
   }
   function directoryCounts(owner: Resource) {
     if (owner.item.resourceType === 'ALIAS')

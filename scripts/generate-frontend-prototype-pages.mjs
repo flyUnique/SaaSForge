@@ -27,7 +27,7 @@ const suites = [
   [/^platform\/bi\/data-exchange\/sources\/:dataSourceId$/, 'exchange', 'exchangeSource'],
   [/^platform\/(?:todos|mcp-servers)$/, 'operations'],
   [/^platform\/http-endpoint-profiles$/, 'httpProfiles', 'messagesHttp', 'messageAccounts', 'linkedTabs'],
-  [/^platform\/async-jobs$/, 'operations', 'parsing', 'golden', 'httpProfiles', 'messagesHttp', 'linkedTabs', 'tenantInitialization', 'credentials', 'agentRuns', 'contractLayout', 'contracts', 'maintenance', 'messaging', 'parseTools', 'releases', 'schedules', 'scheduleFilters', 'messages'],
+  [/^platform\/async-jobs$/, 'operations', 'parsing', 'golden', 'httpProfiles', 'messagesHttp', 'linkedTabs', 'tenantInitialization', 'credentials', 'agentRuns', 'agentResources', 'contractLayout', 'contracts', 'maintenance', 'messaging', 'parseTools', 'releases', 'schedules', 'scheduleFilters', 'messages'],
   [/^platform\/scheduled-tasks$/, 'schedules', 'scheduleFilters', 'httpProfiles', 'studio'],
   [/^platform\/workflow-templates(?:\/.*)?$/, 'workflows', 'workflowVersions', 'workflowSamples', 'workflowRuntime'],
   [/^platform\/workflow-runs(?:\/.*)?$/, 'workflows', 'workflowSamples', 'workflowRuntime'],
@@ -53,7 +53,7 @@ const suites = [
   [/^platform\/tenants$/, 'tenants', 'tenantInitialization', 'tenantAccess', 'tenantMembers', 'tenantLifecycle'],
   [/^platform\/tenant-app-initialization$/, 'tenants', 'tenantInitialization'],
   [/^platform\/agents$/, 'agents', 'agentResources', 'agentRuns'],
-  [/^platform\/agents\/:definitionId\/studio$/, 'studio'],
+  [/^platform\/agents\/:definitionId\/studio$/, 'studio', 'agentResources'],
   [/^platform\/ai\/(?:models|invocations|use-cases)$/, 'ai'],
   [/^platform\/im(?:\/operations)?$/, 'im', 'imAccess'],
   [/^platform\/im\/(?:bindings|channels)$/, 'imChannels']

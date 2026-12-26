@@ -18,10 +18,10 @@ export function createAgents(
 ) {
   const catalog = createAgentCatalog(tenantId);
   const resources = createAgentCapabilities(catalog, credentials);
-  const skills = createAgentSkills(catalog);
   const studio = createAgentStudio(catalog, ai, operations.schedules);
   const policies = createAgentPolicies(catalog);
   const runs = createAgentRuns(catalog, studio, ai, policies, operations);
+  const skills = createAgentSkills(catalog, runs, policies);
   const directory = createAgentDirectory(catalog, resources, studio, runs, policies);
   function handle(request: DemoRequest) {
     for (const handle of [

@@ -1,3 +1,6 @@
+import { dependencyDepths } from './agentDependencies';
+import type { createAgentRuns } from './agentRuns';
+import type { createAgentPolicies } from './agentPolicies';
 import { cursorPage, now, releaseHistory, type AgentCatalog, type AgentSkill } from './agentCatalog';
 import { advance, contentDigest, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
@@ -8,7 +11,11 @@ export function impactPage<T extends { blocking: boolean; inFlight: boolean }>(v
     inFlightTotal: String(values.filter((x) => x.inFlight).length)
   };
 }
-export function createAgentSkills(catalog: AgentCatalog) {
+export function createAgentSkills(
+  catalog: AgentCatalog,
+  runs: ReturnType<typeof createAgentRuns>,
+  policies: ReturnType<typeof createAgentPolicies>
+) {
   const { skills, next } = catalog;
   const receipts = new Map<unknown, Fields>();
   function create({ code, name, description, metadataScope }: Fields) {
@@ -150,6 +157,7 @@ export function createAgentSkills(catalog: AgentCatalog) {
     if (index < examples.length - 2) publish(release);
   });
   function references(releaseId: unknown) {
+    const affected = dependencyDepths(catalog, [releaseId]);
     const result: {
       resourceType: string;
       metadataScope: unknown;
@@ -160,27 +168,75 @@ export function createAgentSkills(catalog: AgentCatalog) {
       depth: number;
       inFlight: boolean;
     }[] = [];
-    function check(type: string, definition: Fields, row: Fields, refs: unknown) {
-      if (!Array.isArray(refs) || !refs.some((r) => r.skillReleaseId === releaseId)) return;
-      result.push({
-        resourceType: type,
-        metadataScope: definition.metadataScope,
-        resourceCode: definition.skillCode ?? definition.code,
-        versionId: row.releaseId ?? row.draftId,
-        status: row.status ?? 'DRAFT',
-        depth: 1,
-        blocking: !['ABANDONED', 'RETIRED'].includes(String(row.status)),
-        inFlight: false
-      });
+    function add(
+      resourceType: string,
+      metadataScope: unknown,
+      resourceCode: unknown,
+      versionId: unknown,
+      status: unknown,
+      depth: number,
+      blocking: boolean,
+      inFlight = false
+    ) {
+      result.push({ resourceType, metadataScope, resourceCode, versionId, status, depth, blocking, inFlight });
     }
-    for (const agent of catalog.definitions) {
-      if (agent.draft.persisted)
-        check('AGENT_DRAFT', agent.definition, agent.draft, (agent.draft.content as Fields).skillBindings);
-      for (const r of agent.releases) check('AGENT_RELEASE', agent.definition, r, r.skillBindings);
+    for (const { definition, releases } of skills) {
+      for (const release of releases) {
+        const depth = affected.skills.get(release.releaseId);
+        if (depth)
+          add(
+            'AGENT_SKILL_RELEASE',
+            definition.metadataScope,
+            definition.skillCode,
+            release.releaseId,
+            release.status,
+            depth,
+            release.status === 'ACTIVE'
+          );
+      }
     }
-    for (const s of skills)
-      for (const r of s.releases) check('AGENT_SKILL_RELEASE', s.definition, r, r.skillDependencies);
-    return result;
+    const byRelease = new Map(
+      policies
+        .active()
+        .filter((p) => p.targetScope === 'AGENT_RELEASE')
+        .map((p) => [p.scopeRefId, p])
+    );
+    for (const { definition, draft, releases, aliases } of catalog.definitions) {
+      const { metadataScope, code } = definition;
+      const draftDepth = affected.drafts.get(draft.draftId);
+      if (draftDepth) add('AGENT_DRAFT', metadataScope, code, draft.draftId, 'DRAFT', draftDepth, false);
+      for (const { releaseId, status } of releases) {
+        const depth = affected.agents.get(releaseId);
+        if (!depth) continue;
+        add('AGENT_RELEASE', metadataScope, code, releaseId, status, depth, status === 'ACTIVE');
+        const policy = byRelease.get(releaseId);
+        if (policy)
+          add('AGENT_POLICY', metadataScope, policy.policyCode, policy.policyId, policy.status, depth + 1, true);
+      }
+      for (const { releaseId, aliasCode, aliasId, status } of aliases) {
+        const depth = affected.agents.get(releaseId);
+        if (depth) add('AGENT_ALIAS', metadataScope, aliasCode, aliasId, status, depth + 1, status === 'ACTIVE');
+      }
+    }
+    for (const { run, purpose, approval, toolCalls, inFlight } of runs.references(new Set(affected.agents.keys()))) {
+      const depth = affected.agents.get(run.agentReleaseId)! + 1;
+      add('AGENT_RUN', 'TENANT', purpose, run.runId, run.status, depth, inFlight, inFlight);
+      if (approval) {
+        const pending = inFlight && ['PENDING', 'APPROVED'].includes(String(approval.status));
+        add('AGENT_APPROVAL', 'TENANT', 'APPROVAL', approval.approvalId, approval.status, depth + 1, pending, pending);
+      }
+      for (const tool of toolCalls) {
+        const pending =
+          inFlight && ['PROPOSED', 'WAITING_APPROVAL', 'APPROVED', 'EXECUTING'].includes(String(tool.status));
+        add('AGENT_TOOL_CALL', 'TENANT', 'TOOL_CALL', tool.toolCallId, tool.status, depth + 1, pending, pending);
+      }
+    }
+    return result.sort(
+      (a, b) =>
+        a.depth - b.depth ||
+        a.resourceType.localeCompare(b.resourceType) ||
+        String(a.versionId).localeCompare(String(b.versionId), 'en', { numeric: true })
+    );
   }
   function change(item: AgentSkill, row: Fields, action: string, body: Fields) {
     const { definitionId, metadataScope, releaseId } = row;
