@@ -128,19 +128,34 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
     { ...common, id: '1', templateCode: 'sales_export', direction: 'EXPORT', currentPublishedVersionId: '701' },
     { ...common, id: '2', templateCode: 'orders_import', direction: 'IMPORT', currentPublishedVersionId: '702' }
   ];
+  if (isDevelopmentTenant(tenantId)) {
+    for (let month = 19; month >= 0; month--) {
+      const period = [2025 + Math.floor(month / 12), String((month % 12) + 1).padStart(2, '0')].join('_');
+      templates.push({
+        ...common,
+        id: String(10 + month),
+        templateCode: 'sales_' + period,
+        direction: 'EXPORT',
+        metadataScope: 'TENANT',
+        tenantId,
+        currentPublishedVersionId: String(710 + month)
+      });
+    }
+  }
   const handler = { handlerCode: 'orders', supportedCommitModes: ['ATOMIC', 'PARTIAL'] };
-  const templateVersions: Version[] = templates.map((item, i) => ({
+  const templateVersions: Version[] = templates.map((item) => ({
     ...published,
     resourceId: item.id,
     versionId: String(item.currentPublishedVersionId),
     contentDigest: revision(),
     maxRows: 500,
     timeoutSeconds: 60,
-    definition: i
-      ? { sheetName: 'Sheet1', headers: ['订单号', '数量'] }
-      : { sheetName: '地区销售', headers: ['region', 'day', 'amount', 'quantity'] },
-    processingMode: i ? 'STRICT_TEMPLATE' : 'DIRECT_WRITE',
-    ...(i
+    definition:
+      item.direction === 'IMPORT'
+        ? { sheetName: 'Sheet1', headers: ['订单号', '数量'] }
+        : { sheetName: '地区销售', headers: ['region', 'day', 'amount', 'quantity'] },
+    processingMode: item.direction === 'IMPORT' ? 'STRICT_TEMPLATE' : 'DIRECT_WRITE',
+    ...(item.direction === 'IMPORT'
       ? {
           templateFileCode: 'orders-import-702',
           importHandlerCode: handler.handlerCode,

@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { workbook } from '../mocks/workbook';
-import { test, openMenu, choose, login, platform } from './console';
+import { test, openMenu, choose, login, platform, selectMenu } from './console';
 import { interrupt } from './mockTransport';
 
 async function desk(page: Page) {
@@ -185,4 +185,98 @@ test('移除未上传工作簿后恢复无改动状态，再次关闭不用放�
   await button('关闭任务详情').click();
   await expect(dialog).toBeHidden();
   await expect(open).toBeFocused();
+});
+
+test('已发布模板首次加载失败后在下拉框重试，清空无结果的搜索恢复原目录', async ({ consolePage: page }) => {
+  const { act, dialog, button } = await desk(page);
+  await interrupt(page, /\/data-exchange\/templates$/, 'send', 'GET');
+  await act('新增导入任务').click();
+  const picker = dialog.getByRole('combobox', { name: '已发布模板' });
+  await picker.press('ArrowDown');
+  await page.getByRole('button', { name: '重试', exact: true }).click({ timeout: 3000 });
+  const choice = page.getByRole('option', { name: 'orders_import', exact: true });
+  await expect(choice).toBeVisible();
+  await picker.fill('no_such_template');
+  await expect(page.getByText('本页暂无可用模板，可搜索或加载更多')).toBeVisible();
+  await expect(choice).toBeHidden();
+  await picker.clear();
+  await choice.click();
+  await button('创建交换任务').click();
+  await expect(dialog).toHaveAccessibleName(/交换任务 \d+/);
+  await expect(button('选择导入源文件')).toBeEnabled();
+});
+
+test('新建模板版本的查询选择失败后可用 PageDown 重试，清除筛选后不丢选中项', async ({ consolePage: page }) => {
+  const { tab, main } = await desk(page);
+  await tab('导入导出模板');
+  await main.getByRole('region', { name: '导入导出模板' }).getByText('新增模板').click();
+  const create = page.getByRole('dialog', { name: '新增交换模板' });
+  await create.getByLabel('模板编码', { exact: true }).fill('recovery_export');
+  await create.getByText('创建模板').click();
+  const drawer = page.getByRole('dialog', { name: '模板管理 recovery_export' });
+  await interrupt(page, /\/data-exchange\/queries$/, 'send', 'GET');
+  await drawer.getByText('新建版本').click();
+  const picker = drawer.getByRole('combobox', { name: '已发布查询' });
+  await picker.press('ArrowDown');
+  await expect(page.getByText('可按 PageDown 重试')).toBeVisible({ timeout: 3000 });
+  await picker.press('PageDown');
+  await expect(page.getByRole('option', { name: 'sales_daily_query · 401' })).toBeVisible();
+  await picker.fill('sales_region');
+  await expect(page.getByRole('option', { name: 'sales_daily_query · 401' })).toBeHidden();
+  await page.getByRole('option', { name: /sales_region_query ·/ }).click();
+  await picker.press('ArrowDown');
+  await expect(page.getByRole('option', { name: 'sales_daily_query · 401' })).toBeVisible();
+  await picker.press('Escape');
+  await expect(drawer).toContainText('sales_region_query');
+  await drawer.getByText('创建版本草稿', { exact: true }).click();
+  await expect(drawer.getByText('保存模板配置', { exact: true })).toBeVisible();
+});
+
+test('新建查询搜索数据源时排除旧的默认选项，搜索失败重试后可以重新选择', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/data-exchange');
+  await page.getByText('新增 Query', { exact: true }).click();
+  const editor = page.getByRole('dialog');
+  const picker = editor.getByRole('combobox', { name: 'Data Source', exact: true });
+  await picker.press('ArrowDown');
+  const source = (await selectMenu(page, picker)).getByTitle('current / Published 601');
+  await expect(source).toBeVisible();
+  await picker.fill('unknown_source');
+  await expect(page.getByText('暂无可用数据源')).toBeVisible({ timeout: 3000 });
+  await interrupt(page, /\/data-exchange\/data-sources$/, 'send', 'GET');
+  await picker.fill('current');
+  await page.getByRole('button', { name: '重试', exact: true }).click();
+  await page.getByRole('option', { name: 'current / Published 601' }).click();
+  await expect(picker).toHaveAttribute('aria-expanded', 'false');
+  await expect(editor).toContainText('current / Published 601');
+});
+
+test('研发租户加载第二页模板中断后仍保留第一页，重试选择末页模板并恢复未确认任务', async ({ entryPage: page }) => {
+  await login(page, '研发租户');
+  await platform(page);
+  const { act, dialog, button } = await desk(page);
+  await act('新增导出任务').click();
+  const picker = dialog.getByRole('combobox', { name: '已发布模板' });
+  await picker.press('ArrowDown');
+  const first = page.getByRole('option', { name: 'sales_export', exact: true });
+  await expect(first).toBeVisible();
+  await interrupt(page, /\/data-exchange\/templates$/, 'send', 'GET');
+  const more = page.getByText('加载更多模板', { exact: true });
+  await more.click();
+  await expect(first).toBeVisible();
+  await page.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(more).toBeHidden();
+  await expect(first).toHaveCount(1);
+  await page.getByRole('option', { name: 'sales_2025_01', exact: true }).click();
+  await interrupt(page, /\/data-exchange\/export-jobs$/, 'send');
+  await button('创建交换任务').click();
+  await button('收起并核对任务').click();
+  await expect(dialog).toBeHidden();
+  await act('已核对任务').click();
+  await button('保留请求').click();
+  await act('返回待核对请求').click();
+  await expect(picker).toBeDisabled();
+  await expect(dialog).toContainText('sales_2025_01');
+  await button('重试同一请求').click();
+  await expect(dialog).toHaveAccessibleName(/交换任务 \d+/);
+  await expect(dialog).toContainText('已导出');
 });
