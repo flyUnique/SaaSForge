@@ -94,7 +94,7 @@ function createSession(tenantId: string) {
       cacheFor(consoleApp.appId),
       createRetention(tenantId, operations.enqueuePlatform),
       messaging.handle,
-      createSync(tenantId, directory, operations.enqueue),
+      createSync(tenantId, directory.users, catalog.accounts, operations.enqueue),
       security.handle,
       directory.handle,
       createTenants(tenantId, permissionsFor, executions, directoryFor, catalog),

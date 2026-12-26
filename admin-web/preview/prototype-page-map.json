@@ -517,7 +517,8 @@
       "pageSource": "packages/platform-console/src/pages/identity-sync/IdentitySyncPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "messaging.spec.ts"
+        "messaging.spec.ts",
+        "tenantMembers.spec.ts"
       ]
     },
     {

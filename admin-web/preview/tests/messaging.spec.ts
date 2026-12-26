@@ -123,7 +123,8 @@ test('身份绑定换关键词清空已选用户与上次分页，取消后重�
   await find.click();
   await expect(dialog.getByRole('radio')).toHaveCount(20);
   await next.click();
-  await expect(dialog.getByRole('radio')).toHaveCount(8);
+  await expect(dialog.getByRole('radio')).toHaveCount(9);
+  await expect(dialog.getByRole('radio').last()).toHaveAccessibleName('员工 29（employee28）');
   await dialog.getByText('员工 28（employee27）').click();
   await expect(confirm).toBeEnabled();
   await search.fill('admin');

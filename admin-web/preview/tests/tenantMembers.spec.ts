@@ -167,3 +167,60 @@ test('新绑定成员先出现在总部，指定首个部门后可按该部门�
   await expect(row).toContainText('运营部');
   await expect(row).not.toContainText('产品部');
 });
+
+test('内部员工同步可关联尚未加入当前租户的账号，租户授权独立，移出成员后登录关联仍可查', async ({
+  consolePage: page
+}) => {
+  const main = page.locator('main');
+  const row = main
+    .getByRole('region', { name: '来源身份与本地用户' })
+    .locator('tr[data-row-key]')
+    .filter({ hasText: '30100' });
+  const sync = async () => {
+    await openMenu(page, '/platform/user-sync');
+    await expect(row).toBeVisible();
+  };
+  const member = async () => {
+    await main.getByRole('link', { name: '租户管理' }).click();
+    await expect(page).toHaveURL(/platform\/tenants$/);
+    return findMember(page, '演示租户', 'employee3');
+  };
+  await sync();
+  await row.getByText('绑定用户').click();
+  const dialog = page.getByRole('dialog', { name: '绑定本地用户' });
+  await dialog.getByLabel('搜索本地用户').fill('employee3');
+  await dialog.getByText('搜索用户').click();
+  await dialog.getByText('李言（employee3）').click();
+  await dialog.getByText('确认绑定').click();
+  await expect(dialog).toBeHidden();
+  await expect(row).toContainText('李言');
+  await expect(row).toContainText('仅登录身份关联');
+  const unassigned = await member();
+  await expect(unassigned.person).toContainText('未绑定');
+  await unassigned.person.getByText('绑定', { exact: true }).click();
+  await page.getByRole('button', { name: '确认绑定' }).click();
+  await expect(unassigned.person).toContainText('已绑定');
+  await unassigned.done();
+  await sync();
+  await expect(row).toContainText('李言');
+  const assigned = await member();
+  await assigned.person.getByText('解绑', { exact: true }).click();
+  await page.getByRole('button', { name: '确认解绑' }).click();
+  await expect(assigned.person).toContainText('未绑定');
+  await assigned.done();
+  await sync();
+  await expect(row).toContainText('李言');
+  await switchTo(page, '研发租户');
+  await expect(row).toContainText('尚未绑定');
+  await switchTo(page, '演示租户');
+  await expect(row).toContainText('李言');
+  await row.getByText('解绑', { exact: true }).click();
+  await page
+    .locator('.ant-popover:visible')
+    .getByRole('button', { name: /确\s*定/ })
+    .click();
+  await expect(row).toContainText('尚未绑定');
+  const detached = await member();
+  await expect(detached.person).toContainText('未绑定');
+  await detached.done();
+});

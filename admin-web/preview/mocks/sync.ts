@@ -1,9 +1,14 @@
-import type { Directory } from './directory';
+import type { TenantAccounts } from './tenantAccounts';
 import type { Enqueue } from './operations';
 import { MockFailure, pageOf, record, rowsAfterId, type DemoRequest, type Fields } from './runtime';
 import { isDevelopmentTenant } from './tenants';
 
-export function createSync(tenantId: string, { users }: Directory, enqueue: Enqueue) {
+export function createSync(
+  tenantId: string,
+  sourceUsers: TenantAccounts['accounts'],
+  accounts: TenantAccounts['accounts'],
+  enqueue: Enqueue
+) {
   const development = isDevelopmentTenant(tenantId);
   let sequence = 6600;
   const next = () => String(++sequence);
@@ -12,7 +17,8 @@ export function createSync(tenantId: string, { users }: Directory, enqueue: Enqu
     { sourceCode: 'partners', displayName: '协作通讯录' }
   ];
   const identities = sources.flatMap(({ sourceCode }) =>
-    users.map((user, index) => {
+    // Only the demo source roster comes from the tenant. Login assignments use the internal account directory.
+    sourceUsers.map((user, index) => {
       const userId = index % 3 === 0 ? undefined : user.userId;
       return {
         identityId: next(),
@@ -106,7 +112,7 @@ export function createSync(tenantId: string, { users }: Directory, enqueue: Enqu
       const rows = identities
         .filter((identity) => identity.sourceCode === params.get('sourceCode'))
         .map((identity) => {
-          const user = users.find((user) => user.userId === identity.userId);
+          const user = accounts.find((user) => user.userId === identity.userId);
           return {
             ...identity,
             userId: user?.userId ?? null,
@@ -121,13 +127,20 @@ export function createSync(tenantId: string, { users }: Directory, enqueue: Enqu
       );
     }
     if (resource === 'user-candidates') {
-      const available = users.filter(
+      const available = accounts.filter(
         (user) =>
           user.status === 'ACTIVE' &&
           user.userType === 'INTERNAL' &&
           (user.username.includes(keyword) || user.displayName.includes(keyword))
       );
-      return pageOf(rowsAfterId(available, 'userId', null), params);
+      return pageOf(
+        rowsAfterId(available, 'userId', null).map(({ userId, username, displayName }) => ({
+          userId,
+          username,
+          displayName
+        })),
+        params
+      );
     }
     if (resource === 'bindings') {
       if (method === 'DELETE') {
@@ -142,7 +155,7 @@ export function createSync(tenantId: string, { users }: Directory, enqueue: Enqu
         );
         if (identity.userId || identity.status !== 'ACTIVE')
           throw new MockFailure('只能绑定在职且未关联的来源身份', 409);
-        const user = record(users, (item) => item.userId === body.localUserId);
+        const user = record(accounts, (item) => item.userId === body.localUserId);
         if (user.status !== 'ACTIVE' || user.userType !== 'INTERNAL')
           throw new MockFailure('请选择有效的内部用户', 409);
         identity.userId = user.userId;

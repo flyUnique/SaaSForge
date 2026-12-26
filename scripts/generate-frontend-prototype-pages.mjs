@@ -49,7 +49,7 @@ const suites = [
   [/^platform\/file-parsing\/debug$/, 'golden', 'parseFlows', 'parseDiagnostics', 'parseNavigation'],
   [/^platform\/messaging(?:\/(?:bindings|connections))?$/, 'messaging', 'messagingRevisions', 'messagesHttp'],
   [/^platform\/messaging\/subscriptions$/, 'messaging', 'messagingRevisions'],
-  [/^platform\/user-sync$/, 'messaging'],
+  [/^platform\/user-sync$/, 'messaging', 'tenantMembers'],
   [/^platform\/metadata-releases(?:\/.*)?$/, 'releases', 'linkedTabs'],
   [/^platform\/tenants$/, 'tenants', 'tenantInitialization', 'tenantAccess', 'tenantMembers', 'tenantLifecycle'],
   [/^platform\/tenant-app-initialization$/, 'tenants', 'tenantInitialization'],
