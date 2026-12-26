@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
   bindManagedTenantUsers: vi.fn(), unbindManagedTenantUser: vi.fn()
 }));
 const auth = vi.hoisted(() => ({
-  isAuthenticated: true, permissionsSet: new Set<string>(), rolesSet: new Set<string>(),
+  loadAvailableTenants: vi.fn(), isAuthenticated: true, permissionsSet: new Set<string>(), rolesSet: new Set<string>(),
   me: { tenant: { tenantId: '1' }, principal: { principalId: '9007199254740999' }, app: { appId: '11' } }
 }));
 vi.mock('../../features/auth/AuthProvider', () => ({ useAuth: () => auth }));
@@ -33,6 +33,7 @@ function pending<T>() {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  auth.loadAvailableTenants.mockResolvedValue([]);
   auth.permissionsSet = new Set(['iam:tenant:*']);
   api.listManagedTenants.mockResolvedValue([tenant, branch]);
   api.listIamApps.mockResolvedValue([app, second]);
@@ -46,6 +47,21 @@ async function start(name: string) {
   await user.click((await screen.findAllByRole('button', { name }))[0]);
   return user;
 }
+
+it('refreshes the switcher only after a binding change that affects the signed-in user', async () => {
+  const user = userEvent.setup();
+  renderWithDesign(<TenantsPage />);
+  const row = (await screen.findByText('分公司')).closest('tr')!;
+  await user.click(within(row).getByRole('button', { name: '成员' }));
+  const drawer = within(await screen.findByRole('dialog'));
+  await user.click(await drawer.findByRole('button', { name: '解绑' }));
+  await user.click(await screen.findByRole('button', { name: '取消' }));
+  expect(auth.loadAvailableTenants).not.toHaveBeenCalled();
+  await user.click(drawer.getByRole('button', { name: '解绑' }));
+  await user.click(await screen.findByRole('button', { name: '确认解绑' }));
+  await waitFor(() => expect(auth.loadAvailableTenants).toHaveBeenCalledTimes(1));
+  expect(api.unbindManagedTenantUser).toHaveBeenCalledWith('2', me.userId);
+});
 
 it('retries the failed list and filters only loaded tenant fields, including the app name', async () => {
   api.listManagedTenants.mockRejectedValueOnce(new Error('private'));

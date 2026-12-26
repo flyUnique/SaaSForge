@@ -22,7 +22,6 @@ import type { StoredAuthSession } from '../../shared/api/authSessionStorage';
 import {
   completeTenantSelection,
   fetchAuthMe,
-  fetchAvailableTenants,
   loginAdmin,
   logoutAdmin,
   switchTenant as requestTenantSwitch
@@ -44,6 +43,7 @@ import { clearAuthMeSession, getAuthMeFromSession, setAuthMeSession } from './au
 import { reloadAuthenticatedApp } from './reloadAuthenticatedApp';
 import { resolveTenantSwitchLandingPath } from './tenantSwitchLanding';
 import { clearExternalLoginAttempt } from './externalLoginAttempt';
+import { useAvailableTenants } from './useAvailableTenants';
 
 type AuthContextValue = {
   accessToken: string | null;
@@ -80,7 +80,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const passwordAttempt = useRef(0);
   const advancePasswordAttempt = useCallback(() => ++passwordAttempt.current, []);
   const selectionIntent = useRef<{ id: symbol; value: TenantSelectionLoginResponse } | null>(null);
-  const [availableTenants, setAvailableTenants] = useState<TenantContext[]>([]);
+  const { availableTenants, loadAvailableTenants, clearAvailableTenants } = useAvailableTenants();
   const [isInitializing, setIsInitializing] = useState(Boolean(initialSession));
   const [isSwitchingTenant, setIsSwitchingTenant] = useState(false);
   const [preparingSwitch, setPreparingSwitch] = useState(false);
@@ -108,9 +108,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSession(null);
     setMe(null);
     setTenantSelection(null);
-    setAvailableTenants([]);
+    clearAvailableTenants();
     setIsInitializing(false);
-  }, [advancePasswordAttempt]);
+  }, [advancePasswordAttempt, clearAvailableTenants]);
 
   const logout = useCallback(() => {
     const refreshToken = getAuthSession()?.refreshToken;
@@ -223,12 +223,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [logout]);
 
-  const loadAvailableTenants = useCallback(async () => {
-    const tenants = await fetchAvailableTenants();
-    setAvailableTenants(tenants);
-    return tenants;
-  }, []);
-
   const reloadPauses = useRef(new Set<() => void>());
   useEffect(() => {
     const pauses = reloadPauses.current;
@@ -265,7 +259,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsSwitchingTenant(true);
       clearAuthMeSession();
       setMe(null);
-      setAvailableTenants([]);
+      clearAvailableTenants();
       setSession(replacement);
       let nextPath = '/';
       try {
@@ -286,7 +280,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       switching.current = false;
       setPreparingSwitch(false);
     }
-  }, [allowTenantChange, availableTenants, me, session?.version]);
+  }, [allowTenantChange, availableTenants, clearAvailableTenants, me, session?.version]);
 
   useEffect(() => subscribeAuthSession((nextSession) => {
     if (!nextSession || observedSessionVersion.current !== nextSession.version) {
@@ -302,11 +296,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearAuthMeSession();
       setRecoveryFailure(null);
       setMe(null);
-      setAvailableTenants([]);
+      clearAvailableTenants();
       setIsInitializing(Boolean(nextSession));
       return nextSession;
     });
-  }), []);
+  }), [clearAvailableTenants]);
 
   useEffect(() => {
     if (!session) {

@@ -6,7 +6,7 @@ import type {
   ReleaseRootInput
 } from '../../../packages/platform-console/src/shared/api/metadataReleaseApi';
 import { releaseResourceLabel } from '../../../packages/platform-console/src/features/metadata-release/releaseResourceAdapters';
-import { demoTenants } from './tenants';
+import type { TenantContext } from '../../src/shared/api/authTypes';
 import { contentDigest, keywordMatches, MockFailure, pageOf, record, type DemoRequest } from './runtime';
 
 const biTypes = {
@@ -58,7 +58,7 @@ function descriptor(resourceType: string) {
 
 export const digest = async (value: unknown) => (await contentDigest(value)).slice(7);
 export function createReleaseCatalog(
-  tenantId: string,
+  tenant: () => TenantContext,
   reports: ReturnType<typeof createReportsDemo>,
   bi: ReturnType<typeof createBiDemo>,
   exchange: ReturnType<typeof createExchange>
@@ -95,8 +95,7 @@ export function createReleaseCatalog(
             label: item.label,
             code: item.code,
             metadataScope,
-            tenantCode:
-              metadataScope === 'TENANT' ? record(demoTenants, (t) => t.tenantId === tenantId).tenantCode : undefined
+            tenantCode: metadataScope === 'TENANT' ? tenant().tenantCode : undefined
           })),
         params
       );

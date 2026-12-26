@@ -20,7 +20,7 @@ import { createReleaseCatalog } from './releaseCatalog';
 import { createReleases } from './releases';
 import { createDirectory } from './directory';
 import { createTenantExecutions } from './tenantInitialization';
-import { consoleApp, createTenantCatalog, createTenants } from './tenants';
+import { consoleApp, createTenantCatalog, createTenants, demoAdminUserId } from './tenants';
 import { createPermissionCatalog, createSecurity } from './security';
 import { createExchange } from './exchange';
 import { createBiDemo } from './bi';
@@ -43,7 +43,8 @@ function createSession(tenantId: string) {
   const agents = createAgents(tenantId, ai, operations, credentials);
   const security = createSecurity(tenantId, permissionsFor);
   const directory = createDirectory(tenantId, permissionsFor, consoleApp.appId);
-  tenantCatalog ??= createTenantCatalog(directory);
+  const catalog = (tenantCatalog ??= createTenantCatalog(directory));
+  const tenant = () => catalog.context(tenantId);
   const files = createFilesDemo();
   const im = createIm(tenantId, createImChannels(tenantId, agents, directory, credentials), files);
   const contracts = createContracts(tenantId, consoleApp.appId, files, operations.enqueue);
@@ -59,10 +60,10 @@ function createSession(tenantId: string) {
     handlers: [
       im.handle,
       ai.handle,
-      createReleases(tenantId, createReleaseCatalog(tenantId, reports, bi, exchange), credentials, operations.enqueue),
+      createReleases(tenantId, createReleaseCatalog(tenant, reports, bi, exchange), credentials, operations.enqueue),
       createParsing(tenantId, operations.enqueue, ai.extractionProfiles, credentials),
       agents.handle,
-      createWorkflows(tenantId),
+      createWorkflows(tenantId, tenant),
       createNotifications(
         tenantId,
         messaging,
@@ -81,7 +82,7 @@ function createSession(tenantId: string) {
       createSync(tenantId, directory, operations.enqueue),
       security.handle,
       directory.handle,
-      createTenants(tenantId, permissionsFor, executions, directory, tenantCatalog),
+      createTenants(tenantId, permissionsFor, executions, directory, catalog),
       httpProfiles.handle,
       (request: DemoRequest) => operations.schedules.handle(request, httpProfiles.requireScheduleProfile),
       operations.handle,
@@ -131,7 +132,7 @@ function sessionFor(tenantId: string) {
 }
 
 export function followInNewTab(path: string) {
-  openConsoleTab(path, active);
+  openConsoleTab(path, active ? tenantCatalog?.context(active) : undefined);
 }
 
 export function selectDemoTenant(tenantId: string) {
@@ -155,6 +156,8 @@ export function resetDemo() {
 export function installDemo() {
   installMockTransport((request) => {
     if (request.path === '/auth/bootstrap' || request.path.startsWith('/auth/external/')) return externalLogin(request);
+    if (request.path === '/auth/tenants' && request.method === 'GET' && active && tenantCatalog)
+      return tenantCatalog.available(demoAdminUserId, consoleApp.appId);
     if (request.path === '/auth/password' && request.method === 'PUT') return changePassword(request.body);
     // A public viewer can load a sample or read a token from its owning tab before login.
     const key = request.path.startsWith('/public/') ? '' : active;

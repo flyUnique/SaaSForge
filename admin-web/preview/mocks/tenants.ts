@@ -1,5 +1,6 @@
 import { historyResult } from './history';
 import type { Directory } from './directory';
+import { parseTenantContext } from '../../../packages/platform-console/src/shared/api/authContract';
 import type { TenantContext } from '../../../packages/platform-console/src/shared/api/authTypes';
 import { keywordMatches, matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 import type {
@@ -73,7 +74,21 @@ export function createTenantCatalog({ users }: Directory) {
     roleDataScopeGrants: [{ roleCode: 'MEMBER', resourceCode: 'bi:dashboard', scopeType: 'SELF' }],
     rolePermissionGrants: [{ roleCode: 'MEMBER', permissionCode: 'bi:dashboard:view' }]
   }));
-  return { tenants, members, templates, versions, next, builtin, audit };
+  function context(tenantId: string) {
+    return parseTenantContext(record(tenants, (row) => row.tenantId === tenantId));
+  }
+  function available(userId: string, appId: string) {
+    return tenants
+      .filter(
+        (tenant) =>
+          tenant.status === 'ACTIVE' &&
+          members.get(tenant.tenantId)?.has(userId) &&
+          (tenant.apps as typeof apps).some((app) => app.appId === appId && app.status === 'ACTIVE')
+      )
+      .map(parseTenantContext)
+      .sort((a, b) => a.tenantId.localeCompare(b.tenantId, 'en', { numeric: true }));
+  }
+  return { tenants, members, templates, versions, next, builtin, audit, context, available };
 }
 
 export function createTenants(
@@ -252,6 +267,7 @@ export function createTenants(
         ...body,
         apps: assigned,
         tenantId: next(),
+        tenantVersion: '1',
         builtin: false,
         createdAt: now(),
         updatedAt: now()

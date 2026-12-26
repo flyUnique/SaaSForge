@@ -24,7 +24,8 @@ import { tenantErrorMessage, unbindProgress } from './tenantPresentation';
 
 type Member = IamManagedTenantUserCandidate;
 
-export function TenantMemberDrawer({ tenant, protectedUserId, onClose, returnFocusTo }: {
+export function TenantMemberDrawer({ tenant, protectedUserId, onMembershipChange, onClose, returnFocusTo }: {
+  onMembershipChange: (userIds: string[]) => void;
   tenant: IamManagedTenant; protectedUserId?: string; onClose: () => void; returnFocusTo: DrawerFocusReturnTarget;
 }) {
   const { message, feedbackError, clearError } = usePageFeedback();
@@ -86,6 +87,7 @@ export function TenantMemberDrawer({ tenant, protectedUserId, onClose, returnFoc
         await bindManagedTenantUsers(tenant.tenantId, users.map(user => user.userId), { grantSuperAdmin });
         if (!current()) return;
         confirmed = true;
+        onMembershipChange(users.map(user => user.userId));
         message.success(`已绑定 ${users.length} 名用户`);
       } catch (error) {
         if (!current()) return;
@@ -118,6 +120,7 @@ export function TenantMemberDrawer({ tenant, protectedUserId, onClose, returnFoc
             if (!current()) return;
             await unbindManagedTenantUser(tenant.tenantId, user.userId);
             completed++;
+            if (current()) onMembershipChange([user.userId]);
           }
           if (current()) message.success(`已解绑 ${completed} 名用户`);
         } catch (error) {

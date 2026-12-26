@@ -10,6 +10,7 @@ import {
   mountedAppNames, tenantErrorMessage, tenantStatuses, tenantTypes
 } from '../../features/tenant-management/tenantPresentation';
 import { deleteManagedTenant, listManagedTenants, type IamManagedTenant } from '../../shared/api/iamApi';
+import { StaleAuthSessionError } from '../../shared/api/httpClient';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { DirectorySearch } from '../../shared/design/DirectorySearch';
 import { useConfirmAction, useFeedback } from '../../shared/design/useFeedback';
@@ -23,7 +24,7 @@ type Panel = { kind: 'create' } | { kind: 'members' | 'apps' | 'edit'; tenant: I
 const loadError = (error: unknown) => tenantErrorMessage(error, '租户列表加载失败，请重试。');
 
 export function TenantsPage() {
-  const { me } = useAuth();
+  const { me, loadAvailableTenants } = useAuth();
   const { message } = useFeedback();
   const confirm = useConfirmAction();
   const { items, setItems, loading, error, refresh } = useDirectory(listManagedTenants, loadError);
@@ -42,7 +43,14 @@ export function TenantsPage() {
     setPanel(next);
   }
 
+  function refreshTenantMenu() {
+    void loadAvailableTenants().catch(error => {
+      if (!(error instanceof StaleAuthSessionError)) message.warning('可切换租户刷新失败，请在顶栏重试。');
+    });
+  }
+
   function updated(row: IamManagedTenant) {
+    refreshTenantMenu();
     setItems(list => list.map(item => item.tenantId === row.tenantId ? row : item));
   }
 
@@ -57,6 +65,7 @@ export function TenantsPage() {
     });
     if (deleted) {
       setItems(list => list.filter(item => item.tenantId !== row.tenantId));
+      refreshTenantMenu();
       message.success('租户已删除');
     }
   }
@@ -104,7 +113,10 @@ export function TenantsPage() {
       </Space>
     </Card>
     {panel?.kind === 'members' && <TenantMemberDrawer {...drawer} tenant={panel.tenant}
-      protectedUserId={current ? me?.principal.principalId : undefined} />}
+      protectedUserId={current ? me?.principal.principalId : undefined}
+      onMembershipChange={userIds => {
+        if (me && userIds.includes(me.principal.principalId)) refreshTenantMenu();
+      }} />}
     {panel?.kind === 'apps' && <TenantAppDrawer tenant={panel.tenant} returnFocusTo={returnFocusTo}
       onClose={reload => { setPanel(undefined); if (reload) void refresh(); }}
       protectedAppId={current ? me?.app?.appId : undefined}

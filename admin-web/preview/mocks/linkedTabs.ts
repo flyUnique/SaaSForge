@@ -1,18 +1,19 @@
+import type { TenantContext } from '../../src/shared/api/authTypes';
 import { requestUrl } from './runtime';
 
 // Only a window opened by an internal console link can join its originating
 // mock session. Nothing is persisted or placed in the URL. An independent tab
 // (including a reload of a linked window) still starts at the login screen.
-type Source = { tenantId: string; request: typeof fetch; signal: AbortSignal };
+type Source = { tenant: TenantContext; request: typeof fetch; signal: AbortSignal };
 type Claim = { view: Window; source?: Source };
 const joinEvent = 'saasforge:preview-tab';
 const pending = new WeakMap<Window, Source>();
 let lifetime = new AbortController();
 let ownTransport: typeof fetch;
 
-export function openConsoleTab(path: string, tenantId: string) {
+export function openConsoleTab(path: string, tenant?: TenantContext) {
   const tab = window.open(location.pathname + '#' + path, '_blank');
-  if (tab && tenantId) pending.set(tab, { tenantId, request: window.fetch, signal: lifetime.signal });
+  if (tab && tenant) pending.set(tab, { tenant, request: window.fetch, signal: lifetime.signal });
 }
 
 export function disconnectTabs() {
@@ -56,7 +57,7 @@ export function installLinkedTabs() {
     if (
       url.origin !== location.origin ||
       !url.pathname.startsWith('/api/v1/') ||
-      url.pathname.startsWith('/api/v1/auth/')
+      (url.pathname.startsWith('/api/v1/auth/') && url.pathname !== '/api/v1/auth/tenants')
     )
       return ownTransport(input, init);
     const signal = init?.signal ?? (input instanceof Request ? input.signal : null);
@@ -74,5 +75,5 @@ export function installLinkedTabs() {
       signal.removeEventListener('abort', cancel);
     }
   };
-  return source.tenantId;
+  return source.tenant;
 }

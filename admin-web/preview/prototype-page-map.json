@@ -512,7 +512,8 @@
       "rendering": "production-component",
       "tests": [
         "tenants.spec.ts",
-        "tenantInitialization.spec.ts"
+        "tenantInitialization.spec.ts",
+        "tenantAccess.spec.ts"
       ]
     },
     {

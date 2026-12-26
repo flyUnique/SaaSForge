@@ -1,0 +1,109 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+import { choose, openMenu, selectMenu, test } from './console';
+
+const tenantField = (page: Page) => page.getByRole('combobox', { name: '当前租户' });
+const tenantRow = (page: Page, name: string) => page.locator('main tr[data-row-key]').filter({ hasText: name });
+const button = (scope: Locator | Page, name: string) => scope.getByRole('button', { name, exact: true });
+
+async function close(drawer: Locator) {
+  await button(drawer, '关闭').last().click();
+  await expect(drawer).toBeHidden();
+}
+
+async function checkOption(page: Page, name: string, visible: boolean) {
+  const field = tenantField(page);
+  await field.press('ArrowDown');
+  await expect(field).toHaveAttribute('aria-expanded', 'true');
+  const choices = await selectMenu(page, field);
+  await expect(choices.getByTitle('演示租户', { exact: true })).toBeVisible();
+  await expect(choices.getByTitle(name, { exact: true })).toHaveCount(visible ? 1 : 0);
+  await field.press('Escape');
+  await expect(field).toHaveAttribute('aria-expanded', 'false');
+}
+
+test('新组织绑定当前应用后可切换，修改名称、暂停、恢复和解绑同步更新可选租户', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/tenants');
+  await button(page, '新建租户').click();
+  const create = page.getByRole('dialog', { name: '新建租户' });
+  await create.getByLabel('租户编码').fill('qa-tenant');
+  await create.getByLabel('租户名称').fill('原型验收组织');
+  await choose(page, create.getByRole('combobox', { name: '类型' }), '组织租户');
+  await button(create, '创建').click();
+  await expect(create).toBeHidden();
+
+  const row = tenantRow(page, 'qa-tenant');
+  const apps = page.getByRole('dialog', { name: /验收组织 · 应用/ });
+  const app = apps.getByRole('row').filter({ hasText: '管理后台' });
+  await button(row, '应用').click();
+  await button(apps.getByRole('row').filter({ hasText: '协作中心' }), '绑定').click();
+  await expect(row).toContainText('协作中心');
+  await close(apps);
+  await checkOption(page, '原型验收组织', false);
+
+  await button(row, '应用').click();
+  await button(app, '绑定').click();
+  await expect(row).toContainText('管理后台');
+  await close(apps);
+  await checkOption(page, '原型验收组织', true);
+
+  const edit = page.getByRole('dialog', { name: '编辑租户' });
+  await button(row, '编辑').click();
+  await edit.getByLabel('租户名称').fill('区域验收组织');
+  await button(edit, '保存').click();
+  await expect(row).toContainText('区域验收组织');
+  await checkOption(page, '原型验收组织', false);
+  await checkOption(page, '区域验收组织', true);
+  for (const state of ['已暂停', '已启用']) {
+    await button(row, '编辑').click();
+    await choose(page, edit.getByRole('combobox', { name: '状态' }), state);
+    await button(edit, '保存').click();
+    await expect(row).toContainText(state);
+    await checkOption(page, '区域验收组织', state === '已启用');
+  }
+
+  await choose(page, tenantField(page), '区域验收组织', 'qa-tenant');
+  await expect(page.getByRole('heading', { name: '定时任务' })).toBeVisible();
+  await expect(page.getByText('区域验收组织', { exact: true }).first()).toBeVisible();
+  await choose(page, tenantField(page), '演示租户');
+  await openMenu(page, '/platform/tenants');
+  await button(row, '应用').click();
+  await button(app, '解绑').click();
+  await button(page, '确认解绑').click();
+  await expect(row).not.toContainText('管理后台');
+  await close(apps);
+  await checkOption(page, '区域验收组织', false);
+});
+
+test('窄屏切换菜单随成员解绑与再次绑定更新，取消解绑不改变入口', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/tenants');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const team = page.getByRole('article', { name: '协作组织', exact: true });
+  const drawer = page.getByRole('dialog', { name: '协作组织 · 成员' });
+  const me = drawer.getByRole('article', { name: '常飞', exact: true });
+  const check = async (visible: boolean) => {
+    await button(page, '打开用户菜单：常飞').click();
+    await page.getByRole('menuitem', { name: '切换租户' }).click();
+    await checkOption(page, '协作组织', visible);
+    await close(page.getByRole('dialog', { name: '切换租户' }));
+  };
+  await button(team, '成员').click();
+  await button(me, '解绑').click();
+  const confirm = page.getByRole('dialog', { name: /解绑 常飞/ });
+  await button(confirm, '取消').click();
+  await expect(me).toContainText('已绑定');
+  await close(drawer);
+  await check(true);
+  await button(team, '成员').click();
+  await button(me, '解绑').click();
+  await button(confirm, '确认解绑').click();
+  await expect(me).toContainText('未绑定');
+  await close(drawer);
+  await check(false);
+  await button(team, '成员').click();
+  await button(me, '绑定').click();
+  await page.getByRole('checkbox', { name: '同时授予超级管理员' }).check();
+  await button(page, '绑定并授权').click();
+  await expect(me).toContainText('已绑定');
+  await close(drawer);
+  await check(true);
+});

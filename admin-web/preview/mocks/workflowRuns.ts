@@ -20,7 +20,7 @@ import type { Template } from './workflowFixtures';
 import { startFields, workflowFields, endOutput, mapInput, requireSample } from './workflowData';
 import { branchHistory, nextIteration } from './workflowBranches';
 import { conditionPorts } from './workflowCondition';
-import { demoTenants } from './tenants';
+import type { TenantContext } from '../../src/shared/api/authTypes';
 
 const now = () => new Date().toISOString();
 
@@ -403,8 +403,7 @@ function execution(tenantId: string, runId: string, template: Template, input: F
   }
   return { run, templateId: template.id, handle, complete, nodeRuns, refresh };
 }
-export function createWorkflowRuns(tenantId: string, templates: Template[]) {
-  const tenant = demoTenants.find((row) => row.tenantId === tenantId);
+export function createWorkflowRuns(tenantId: string, templates: Template[], tenant: () => TenantContext) {
   const receipts = new Map<string, Fields>();
   const runs = Array.from({ length: 26 }, (_, i) => {
     const at = new Date(Date.now() - i * 3600000).toISOString();
@@ -433,7 +432,7 @@ export function createWorkflowRuns(tenantId: string, templates: Template[]) {
     if (action === 'preview') {
       const fields = startFields(template);
       return {
-        ...tenant,
+        ...tenant(),
         appId: '10',
         appName: '管理后台',
         flowCode,

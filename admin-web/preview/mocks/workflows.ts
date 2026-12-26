@@ -1,6 +1,7 @@
 import { designer, digests, validation } from './workflowDesigner';
 import { demoWorkflow, expenseWorkflow, type Template } from './workflowFixtures';
 import { historyResult, publicationActions } from './history';
+import type { TenantContext } from '../../src/shared/api/authTypes';
 import { createWorkflowRuns } from './workflowRuns';
 import { keywordMatches, MockFailure, pageOf, record, type DemoRequest } from './runtime';
 import type { WorkflowTemplateDraftInput } from '../../../packages/platform-console/src/entities/workflow/types';
@@ -20,7 +21,7 @@ function publish(item: Template) {
     revision: String(Number(item.revision) + 1)
   });
 }
-export function createWorkflows(tenantId: string) {
+export function createWorkflows(tenantId: string, tenant: () => TenantContext) {
   const templates = [
     demoWorkflow('request-review', '申请审批', '7101', 'APP', true),
     demoWorkflow('quick-check', '信息核对', '7102', 'APP', false),
@@ -28,7 +29,7 @@ export function createWorkflows(tenantId: string) {
     expenseWorkflow()
   ];
   let seq = 7104;
-  const runs = createWorkflowRuns(tenantId, templates);
+  const runs = createWorkflowRuns(tenantId, templates, tenant);
   return (request: DemoRequest) => {
     const { method, path, params, body } = request;
     if (path.startsWith('/workflows/runs')) return runs.handle(request);

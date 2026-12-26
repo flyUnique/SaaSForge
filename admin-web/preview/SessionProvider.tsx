@@ -1,13 +1,14 @@
 import { useCallback, useMemo, useState, type ContextType, type ReactNode } from 'react';
 import { useTenantChangeGuard } from '@saasforge/platform-console';
-import { clearAuthSession, setAuthSession } from '../src/shared/api/authSessionStorage';
+import { clearAuthSession, getAuthSessionVersion, setAuthSession } from '../src/shared/api/authSessionStorage';
+import { useAvailableTenants } from '../src/features/auth/useAvailableTenants';
 import { AuthContext } from '../src/features/auth/AuthProvider';
 import type { AuthMeResponse, TenantContext, TenantSelectionLoginResponse } from '../src/shared/api/authTypes';
 import { ApiError } from '../src/shared/api/httpClient';
 import { tenantSelection } from './mocks/externalLogin';
 import { matchesDemoPassword, resetDemo, selectDemoTenant } from './mocks/session';
 
-import { consoleApp, demoAdminUserId, demoTenants as tenants } from './mocks/tenants';
+import { consoleApp, demoAdminUserId } from './mocks/tenants';
 
 function demoMe(tenant: TenantContext): AuthMeResponse {
   return {
@@ -25,7 +26,7 @@ function demoMe(tenant: TenantContext): AuthMeResponse {
   };
 }
 
-function tenantById(id: string) {
+function tenantById(tenants: TenantContext[], id: string) {
   const tenant = tenants.find((item) => item.tenantId === id);
   if (!tenant) throw new Error('请选择本次登录租户');
   return tenant;
@@ -48,16 +49,21 @@ function startSession(tenant: TenantContext) {
 
 // Use the production forms and navigation guards without creating an access token,
 // storing a password or touching the admin application's authenticated session.
-export function SessionProvider({ children, linkedTenant }: { children: ReactNode; linkedTenant?: string }) {
-  const [session, setSession] = useState(() => (linkedTenant ? startSession(tenantById(linkedTenant)) : undefined));
+export function SessionProvider({ children, linkedTenant }: { children: ReactNode; linkedTenant?: TenantContext }) {
+  const [session, setSession] = useState(() => (linkedTenant ? startSession(linkedTenant) : undefined));
   const [selection, setSelection] = useState<TenantSelectionLoginResponse | null>(null);
   const allowChange = useTenantChangeGuard();
-  const enter = useCallback((tenant: TenantContext) => {
-    const { me, version } = startSession(tenant);
-    setSelection(null);
-    setSession({ me, version });
-    return me;
-  }, []);
+  const { availableTenants, loadAvailableTenants, clearAvailableTenants } = useAvailableTenants();
+  const enter = useCallback(
+    (tenant: TenantContext) => {
+      const next = startSession(tenant);
+      clearAvailableTenants();
+      setSelection(null);
+      setSession(next);
+      return next.me;
+    },
+    [clearAvailableTenants]
+  );
   const auth = useMemo<NonNullable<ContextType<typeof AuthContext>>>(
     () => ({
       accessToken: null,
@@ -71,10 +77,8 @@ export function SessionProvider({ children, linkedTenant }: { children: ReactNod
       isSwitchingTenant: false,
       rolesSet: new Set(session?.me.roleCodes),
       permissionsSet: new Set(session?.me.permissionCodes),
-      availableTenants: session ? tenants : [],
-      async loadAvailableTenants() {
-        return tenants;
-      },
+      availableTenants,
+      loadAvailableTenants,
       async refreshMe() {
         return session?.me ?? null;
       },
@@ -95,21 +99,25 @@ export function SessionProvider({ children, linkedTenant }: { children: ReactNod
       },
       async selectTenant(id) {
         if (!selection || Date.now() >= Date.parse(selection.selectionTokenExpiresAt)) throw new Error('请重新登录');
-        return enter(tenantById(id));
+        return enter(tenantById(selection.tenants, id));
       },
       async switchTenant(id) {
         if (!session || id === session.me.tenant.tenantId) return;
-        const target = tenantById(id);
-        if (!allowChange || (await allowChange(target.tenantName ?? undefined))) enter(target);
+        const target = tenantById(availableTenants, id);
+        if (allowChange && !(await allowChange(target.tenantName ?? undefined))) return;
+        if (getAuthSessionVersion() !== session.version) return;
+        const current = await loadAvailableTenants();
+        if (getAuthSessionVersion() === session.version) enter(tenantById(current, id));
       },
       logout() {
         clearAuthSession();
         resetDemo();
+        clearAvailableTenants();
         setSession(undefined);
         setSelection(null);
       }
     }),
-    [session, selection, enter, allowChange]
+    [session, selection, enter, allowChange, availableTenants, loadAvailableTenants, clearAvailableTenants]
   );
   return <AuthContext.Provider value={auth}>{children}</AuthContext.Provider>;
 }

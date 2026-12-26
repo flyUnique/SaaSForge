@@ -164,6 +164,26 @@ describe('AuthProvider', () => {
     expect(window.localStorage.getItem('saasforge.admin.authSession')).toContain('rotated-second');
   });
 
+  it('keeps the newer tenant list when a previous read finishes after a membership change', async () => {
+    setAuthSession({ sessionId: '1', accessToken: 'access', refreshToken: 'refresh',
+      accessTokenExpiresAt: '2099-01-01T00:00:00Z', refreshTokenExpiresAt: '2099-02-01T00:00:00Z' });
+    const ok = (data: unknown) => new Response(JSON.stringify({ success: true, data }));
+    const pending: ((value: Response) => void)[] = [];
+    vi.stubGlobal('fetch', vi.fn((url: string) => url.endsWith('/auth/tenants')
+      ? new Promise<Response>(resolve => pending.push(resolve))
+      : Promise.resolve(ok(authMe('1')))));
+    render(<AuthProvider><Probe /></AuthProvider>);
+    const user = userEvent.setup();
+    await waitFor(() => expect(screen.getByTestId('current-tenant')).toHaveTextContent('1'));
+    await user.click(screen.getByText('load-tenants'));
+    await user.click(screen.getByText('load-tenants'));
+    await waitFor(() => expect(pending).toHaveLength(2));
+    await act(async () => pending[1](ok([authMe('1').tenant])));
+    expect(screen.getByTestId('available-count')).toHaveTextContent('1');
+    await act(async () => pending[0](ok([authMe('1').tenant, authMe('2').tenant])));
+    expect(screen.getByTestId('available-count')).toHaveTextContent('1');
+  });
+
   it('keeps selection temporary and creates a session only after tenant choice', async () => {
     const tenant2 = { tenantId: '2', tenantCode: 'two', tenantType: 'ORGANIZATION', tenantName: '租户二', tenantVersion: '0' };
     const fetchMock = vi.fn()
