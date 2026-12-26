@@ -125,10 +125,22 @@ export function createNotifications(
   // Staging appends a content revision. Enabling or publishing only moves the runtime state or its head.
   const ruleHistory = new Map<string, Fields[]>(rules.map((rule) => [String(rule.id), [{ ...rule }]]));
   const catalog = createNotificationTemplates(templates, next);
+  function requirePublishedTemplate(owner: string | null, binding: Fields) {
+    const template = catalog.published(owner, binding);
+    if (!template)
+      throw new MockFailure('该通道没有已发布模板 ' + binding.templateCode, 400, 'NOTIFICATION_TEMPLATE_UNAVAILABLE');
+    return template;
+  }
+  function validateRule(rule: Fields) {
+    messaging.deliveryMode(rule.mqBindingCode);
+    for (const binding of JSON.parse(String(rule.templateBindings)) as Fields[]) {
+      requirePublishedTemplate(rule.tenantId as string | null, binding);
+    }
+  }
   function publish(item: Fields) {
     if (!item.ruleCode) return catalog.changeStatus(item, 'PUBLISHED');
     if (!item.draftRevisionId) throw new MockFailure('请先保存草稿');
-    messaging.deliveryMode(item.mqBindingCode);
+    validateRule(item);
     Object.assign(item, {
       status: item.status === 'DISABLED' ? 'DISABLED' : 'ENABLED',
       publishedRevisionId: item.draftRevisionId,
@@ -188,13 +200,8 @@ export function createNotifications(
       bindings
         .filter((item) => !body.testChannel || item.channel === body.testChannel)
         .map((binding) => {
-          const match = scoped.find(
-            (row) =>
-              row.status === 'PUBLISHED' &&
-              row.templateCode === binding.templateCode &&
-              (row.channels as string[]).includes(String(binding.channel))
-          );
-          if (!match) throw new MockFailure('该通道没有已发布模板 ' + binding.templateCode);
+          // Rule ownership controls publication. The caller's tenant controls preview and delivery.
+          const match = requirePublishedTemplate(tenantId, binding);
           return render(match, binding.channel, body.variables as Fields);
         });
     if (resource === 'trigger-definitions')
@@ -225,15 +232,7 @@ export function createNotifications(
     if (id === 'validate') {
       if (isRule) messaging.deliveryMode(body.mqBindingCode);
       const issues = ((body.templateBindings as Fields[]) ?? [])
-        .filter(
-          (binding) =>
-            !scoped.some(
-              (item) =>
-                item.templateCode === binding.templateCode &&
-                item.status === 'PUBLISHED' &&
-                (item.channels as unknown[]).includes(binding.channel)
-            )
-        )
+        .filter((binding) => !catalog.published(owner, binding))
         .map(() => ({
           field: 'templateBindings',
           errorCode: 'TEMPLATE_NOT_FOUND',
@@ -343,7 +342,7 @@ export function createNotifications(
           ruleHistory.get(id) ?? [],
           (row) => (row.draftRevisionId ?? row.publishedRevisionId) === current.publishedRevisionId
         );
-        messaging.deliveryMode(published.mqBindingCode);
+        validateRule(published);
       }
       current.status = status;
       current.versionNo = String(Number(current.versionNo) + 1);
@@ -365,6 +364,7 @@ export function createNotifications(
       updatedAt: now()
     };
     messaging.deliveryMode(body.mqBindingCode);
+    for (const binding of body.templateBindings as Fields[]) requirePublishedTemplate(owner, binding);
     if (!current && list.some((r) => r.ruleCode === body.ruleCode)) throw new MockFailure('规则编码已存在');
     const item = {
       ...base,

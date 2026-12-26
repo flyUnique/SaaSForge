@@ -20,6 +20,14 @@ async function generateCode(name: string) {
 export function createNotificationTemplates(templates: Fields[], next: () => string) {
   const scoped = (owner: string | null) =>
     templates.filter((row) => row.tenantId === owner).sort((a, b) => Number(b.version) - Number(a.version));
+  function published(owner: string | null, binding: Fields) {
+    const matches = (row: Fields) =>
+      row.status === 'PUBLISHED' &&
+      row.templateCode === binding.templateCode &&
+      (row.channels as unknown[]).includes(binding.channel);
+    return scoped(owner).find(matches) ?? (owner === null ? undefined : scoped(null).find(matches));
+  }
+
   function list(owner: string | null, params: URLSearchParams) {
     const status = params.get('status');
     const channel = params.get('channel');
@@ -127,5 +135,5 @@ export function createNotificationTemplates(templates: Fields[], next: () => str
       }));
   }
 
-  return { scoped, list, save, changeStatus, revisions };
+  return { scoped, published, list, save, changeStatus, revisions };
 }

@@ -214,6 +214,22 @@ describe('message feature boundaries', () => {
     expect(result.current.loadingTemplates).toBe(false);
   });
 
+  it('limits a failed enable to the affected owner and allows a retry', async () => {
+    api.enableMessageEventRule.mockRejectedValueOnce(new Error('unavailable'));
+    const { result, rerender } = renderHook(
+      ({ app }) => useMessageRules(true, app ? 'APP' : 'TENANT'),
+      { initialProps: { app: true }, wrapper: DesignProvider }
+    );
+    await act(async () => result.current.handleEnableRule({ ...rule, tenantId: null, status: 'DISABLED' }));
+    expect(api.enableMessageEventRule).toHaveBeenCalledWith('104', 'APP');
+    expect(result.current.feedbackError).not.toBeNull();
+    expect(result.current.enablingRuleId).toBeNull();
+    rerender({ app: false });
+    expect(result.current.feedbackError).toBeNull();
+    rerender({ app: true });
+    expect(result.current.feedbackError).toBeNull();
+  });
+
   it('keeps the rule editor and original publication CAS after a failed save', async () => {
     api.updateMessageEventRule.mockRejectedValueOnce(new Error('conflict'));
     const { result } = renderHook(

@@ -1,5 +1,6 @@
 import { Form } from 'antd';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { ApiError } from '../../shared/api/httpClient';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
 import { usePaginationState } from '../../shared/hooks/usePaginationState';
 import type { MessageEventRuleFilters } from './messageManagementTypes';
@@ -29,7 +30,8 @@ export function useMessageRules(
   active: boolean,
   metadataOwnerScope: NotificationMetadataOwnerScope
 ) {
-  const { message, feedbackError } = usePageFeedback();
+  const { message, feedbackError, clearError } = usePageFeedback();
+  useEffect(clearError, [active, metadataOwnerScope, clearError]);
   const [ruleForm] = Form.useForm<MessageEventRuleFilters>();
   const [ruleFilters, setRuleFilters] = useState<MessageEventRuleFilters>({});
   const [saving, setSaving] = useState(false);
@@ -166,8 +168,10 @@ export function useMessageRules(
       await enableMessageEventRule(rule.id, notificationOwnerScope(rule));
       message.success('事件规则已启用');
       await loadRules();
-    } catch {
-      message.error('事件规则启用失败');
+    } catch (error) {
+      message.error(error instanceof ApiError && error.code === 'NOTIFICATION_TEMPLATE_UNAVAILABLE'
+        ? `事件规则启用失败，请先为“${rule.ruleName}”绑定的通道发布对应模板。`
+        : '事件规则启用失败');
     } finally {
       setEnablingRuleId(null);
     }

@@ -1,5 +1,5 @@
 import { Form } from 'antd';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
@@ -35,7 +35,8 @@ export function useMessageTemplates(
   metadataOwnerScope: NotificationMetadataOwnerScope
 ) {
   const requests = useRequestEpoch();
-  const { message, feedbackError } = usePageFeedback();
+  const { message, feedbackError, clearError } = usePageFeedback();
+  useEffect(clearError, [active, metadataOwnerScope, clearError]);
   const handlePublishTemplateLock = useSubmissionLock();
   const handleDeleteTemplateLock = useSubmissionLock();
   const [templateForm] = Form.useForm<MessageTemplateFilters>();

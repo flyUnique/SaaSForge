@@ -1,5 +1,5 @@
 import { Alert, App, Button, Empty, Input, Modal, Space, Spin, Typography } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import type { MetadataIdentity } from '../../entities/metadata-change/types';
 import { confirmCancelProps } from '../../shared/design/confirmCancelProps';
 import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
@@ -44,6 +44,11 @@ function PublicationPanel({ identity, revisionId, onPublished }: Props) {
   const [refresh, setRefresh] = useState(0);
   const active = useRef(true);
   const submitting = useRef(false);
+  const reasonInput = useRef<ComponentRef<typeof Input.TextArea>>(null);
+
+  useEffect(() => {
+    if (selected && actionError && !busy) reasonInput.current?.focus();
+  }, [selected, actionError, busy]);
   const { scope, resourceType, resourceKey, appId, tenantId } = identity;
   useEffect(() => {
     active.current = true;
@@ -139,7 +144,7 @@ function PublicationPanel({ identity, revisionId, onPublished }: Props) {
       <Typography.Paragraph>资源：{resourceKey}</Typography.Paragraph>
       <Typography.Paragraph type="secondary">操作仅作用于当前选择的版本，并重新校验权限、内容与发布条件。</Typography.Paragraph>
       <label htmlFor="metadata-publication-reason">操作原因</label>
-      <Input.TextArea id="metadata-publication-reason" value={reason} disabled={busy} maxLength={1000}
+      <Input.TextArea ref={reasonInput} id="metadata-publication-reason" value={reason} disabled={busy} maxLength={1000}
         autoSize={{ minRows: 3, maxRows: 6 }} onChange={event => setReason(event.target.value)} />
       {actionError && <Alert style={{ marginTop: 12 }} type="error" showIcon message={actionError} />}
     </Modal>

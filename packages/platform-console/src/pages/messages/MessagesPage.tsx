@@ -800,6 +800,7 @@ export function MessagesPage({
 
   const emailSettingsContent = (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      {emailSettingsFeedback}
       <Typography.Text type="secondary">模板签名模式选择账号默认签名时，会使用这里配置的文本或 HTML 签名。</Typography.Text>
       <Descriptions bordered size="small" column={2}>
         <Descriptions.Item label="通道账号 ID">{emailSettings?.accountId ?? '—'}</Descriptions.Item>
@@ -997,6 +998,7 @@ export function MessagesPage({
       children: (
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
           {scopeSelector}
+          {templateFeedback}
           {templateQueryToolbar}
           <DataTableShell<MessageTemplate>
             recordLayout={{
@@ -1031,6 +1033,7 @@ export function MessagesPage({
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
           {scopeSelector}
           <Typography.Text type="secondary">创建或启用前请先发布对应消息模板。停用后规则不再参与触发路由。</Typography.Text>
+          {ruleFeedback}
           {ruleQueryToolbar}
           <DataTableShell<MessageEventRule>
             recordLayout={{ title: 'ruleName', status: 'status', fields: ['trigger', 'priority'] }}
@@ -1056,6 +1059,7 @@ export function MessagesPage({
       label: '通道账号',
       children: (
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          {channelAccountFeedback}
           {channelAccountQueryToolbar}
           <DataTableShell<MessageChannelAccount>
             recordLayout={{
@@ -1092,7 +1096,7 @@ export function MessagesPage({
     }
   ].filter((item) => visibleTabKeys.has(item.key as MessagePageTabKey));
 
-  return <>{ruleFeedback}{templateFeedback}{channelAccountFeedback}{emailSettingsFeedback}{(
+  return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <ConsolePageHeader title={allowedTabs.length === 1 && firstVisibleTab === 'send-records' ? '通知投递记录' : '通知管理'} primaryAction={tabAction} />
       <ConsoleTabs tabListLabel="通知管理"
@@ -1356,7 +1360,7 @@ export function MessagesPage({
         />
       </Drawer>
     </Space>
-  )}</>;
+  );
 }
 
 export function MessageRecordsPage() {

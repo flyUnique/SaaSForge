@@ -48,6 +48,7 @@ describe('metadata publication interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
     await waitFor(() => expect(screen.getByText('请修改操作原因')).toBeVisible());
     expect(screen.getByRole('textbox', { name: '操作原因' })).toHaveValue('批准上线');
+    expect(screen.getByRole('textbox', { name: '操作原因' })).toHaveFocus();
     expect(screen.getByRole('button', { name: '确认发布' })).toBeEnabled();
   });
   it('checks the committed result revision without resubmitting after a failed refresh', async () => {
