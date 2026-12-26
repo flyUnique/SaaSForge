@@ -83,3 +83,32 @@ it.each([
   rerender(<DesignProvider><Form disabled={false}><JsonObjectEditor value={{ profile: { name: 'kept' } }} /></Form></DesignProvider>);
   expect(screen.getByLabelText('配置值 1.1')).not.toBeDisabled();
 });
+
+it('appends missing definitions without replacing manual or unfinished rows', () => {
+  const ref = createRef<JsonObjectEditorHandle>();
+  const onChange = vi.fn();
+  render(<JsonObjectEditor ref={ref} value={{ area: 'manual', pending: '' }} onChange={onChange} />);
+  fireEvent.change(screen.getByLabelText('配置键 2'), { target: { value: '' } });
+  act(() => ref.current!.appendMissing({ area: 'automatic', owner: 'name' }));
+  expect(screen.getByLabelText('配置值 1')).toHaveValue('manual');
+  expect(screen.getByLabelText('配置键 2')).toHaveValue('');
+  expect(screen.getByLabelText('配置键 3')).toHaveValue('owner');
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it('locates an invalid nested value and the duplicate key without losing valid rows', () => {
+  const ref = createRef<JsonObjectEditorHandle>();
+  render(<JsonObjectEditor ref={ref} value={{ title: 'draft', amounts: [3, 4] }} />);
+  const number = screen.getByLabelText('配置值 2.2');
+  fireEvent.change(number, { target: { value: 'invalid' } });
+  act(() => { expect(() => ref.current!.validate()).toThrow('请输入数字'); });
+  expect(number).toHaveAttribute('aria-invalid', 'true');
+  expect(number).toHaveFocus();
+  fireEvent.change(number, { target: { value: '4.25' } });
+  const key = screen.getByLabelText('配置键 2');
+  fireEvent.change(key, { target: { value: 'title' } });
+  act(() => { expect(() => ref.current!.validate()).toThrow('配置 key 不能重复'); });
+  expect(key).toHaveFocus();
+  expect(number).not.toHaveAttribute('aria-invalid', 'true');
+  expect(screen.getByLabelText('配置值 1')).toHaveValue('draft');
+});

@@ -6,12 +6,14 @@ import {
   normalizeEntriesForType,
   normalizeEntryForType,
   type JsonEntry,
+  type JsonEntryError,
   type JsonEntryType
 } from './jsonObjectEditorModel';
 
 type JsonListKind = 'object' | 'array';
 
 type JsonEntryListProps = {
+  error?: JsonEntryError;
   entries: JsonEntry[];
   onChange: (entries: JsonEntry[]) => void;
   kind: JsonListKind;
@@ -45,6 +47,7 @@ const booleanValueOptions = [
 
 export function JsonEntryList({
   entries,
+  error,
   onChange,
   kind,
   addButtonLabel,
@@ -149,6 +152,7 @@ export function JsonEntryList({
                   >
                     <Input
                       aria-label={`${ariaLabelPrefix}键 ${rowLabel}`}
+                      aria-invalid={error?.row === rowLabel && error.field === 'key' || undefined}
                       placeholder="key"
                       value={entry.key ?? ''}
                       disabled={disabled}
@@ -214,6 +218,7 @@ export function JsonEntryList({
                     rowLabel,
                     type,
                     ariaLabelPrefix,
+                    invalid: error?.row === rowLabel && error.field === 'value',
                     disabled,
                     stacked
                   })}
@@ -262,6 +267,7 @@ export function JsonEntryList({
                         : '暂无子参数'
                   }
                   labelPrefix={`${rowLabel}.`}
+                  error={error}
                   depth={depth + 1}
                   ariaLabelPrefix={ariaLabelPrefix}
                   scopeLabel={rowLabel}
@@ -302,6 +308,7 @@ export function JsonEntryList({
 }
 
 type JsonValueFieldProps = {
+  invalid?: boolean;
   entry: JsonEntry;
   index: number;
   onChange: (entry: JsonEntry) => void;
@@ -313,6 +320,7 @@ type JsonValueFieldProps = {
 };
 
 function renderJsonValueField({
+  invalid,
   entry,
   index,
   onChange,
@@ -329,6 +337,7 @@ function renderJsonValueField({
       <Form.Item label={label} style={{ marginBottom: 0 }}>
         <Select
           aria-label={ariaLabel}
+          aria-invalid={invalid || undefined}
           options={booleanValueOptions}
           placeholder="选择"
           value={entry.value}
@@ -358,6 +367,7 @@ function renderJsonValueField({
     <Form.Item label={label} style={{ marginBottom: 0 }}>
       <Input
         aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
         placeholder={type === 'NUMBER' ? '数字' : '值'}
         value={entry.value ?? ''}
         disabled={disabled}

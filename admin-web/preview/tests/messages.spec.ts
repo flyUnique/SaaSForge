@@ -331,3 +331,33 @@ test('模板高级变量在试发确认前校验，改动立即移除旧预览�
   await expect(result).toContainText('任务状态已更新');
   await expect(dialog).not.toContainText('未在模板 Schema 中声明');
 });
+
+test('投递抽屉能分别查看和收起原始快照、供应商与时间，切换记录不残留上次内容', async ({ consolePage: page }) => {
+  const { main, rows, dialog } = await notifications(page);
+  const details = (n: number) => rows.nth(n).getByRole('button', { name: '详情', exact: true });
+  await details(0).click();
+  const raw = dialog.getByText('原始正文快照', { exact: true });
+  const meta = dialog.getByText('供应商与投递时间', { exact: true });
+  await raw.click();
+  const snapshot = dialog.locator('.ant-collapse-content:visible').filter({ hasText: '任务 1 处理结果' });
+  await expect(snapshot).toBeVisible();
+  await meta.click();
+  await expect(dialog.getByText('5100', { exact: true })).toBeVisible();
+  await expect(snapshot).toBeVisible();
+  await raw.click();
+  await expect(snapshot).toBeHidden();
+  await meta.click();
+  await expect(dialog.getByText('5100', { exact: true })).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(details(0)).toBeFocused();
+  await main.locator('.ant-pagination-next').click();
+  await expect(rows).toHaveCount(9);
+  await details(0).click();
+  await raw.click();
+  await expect(dialog.locator('.ant-collapse-content:visible')).toContainText('任务 21 处理结果');
+  await expect(dialog).not.toContainText('任务 1 处理结果');
+  await dialog.getByText('关闭', { exact: true }).click();
+  await expect(details(0)).toBeFocused();
+  await expect(rows).toHaveCount(9);
+});

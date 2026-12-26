@@ -1,6 +1,7 @@
-import { Space, Typography } from 'antd';
+import { ConfigProvider, Space, Typography } from 'antd';
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useState
@@ -10,12 +11,14 @@ import { useNarrowContainer } from '../../hooks/useNarrowContainer';
 import { JsonEntryList } from './JsonEntryList';
 import {
   buildJsonObject,
+  JsonEntryError,
   jsonObjectToEntries,
   type JsonEntry
 } from './jsonObjectEditorModel';
 
 export type JsonObjectEditorHandle = {
   validate: () => Record<string, unknown>;
+  appendMissing: (fields: Record<string, unknown>) => void;
 };
 
 export type JsonObjectEditorProps = {
@@ -40,16 +43,37 @@ export const JsonObjectEditor = forwardRef<JsonObjectEditorHandle, JsonObjectEdi
     ariaLabelPrefix = '配置',
     disabled
   }: JsonObjectEditorProps, ref) {
-    const { ref: container, narrow } = useNarrowContainer(628);
+    const { ref: container, narrow, element } = useNarrowContainer(628);
+    const { componentDisabled } = ConfigProvider.useConfig();
     const [entries, setEntries] = useState<JsonEntry[]>(() => jsonObjectToEntries(value));
-    const [error, setError] = useState<string>();
+    const [error, setError] = useState<Error>();
+
+    useEffect(() => {
+      if (!error || disabled || componentDisabled) return;
+      element?.querySelector<HTMLInputElement>('input[aria-invalid="true"]:not(:disabled)')?.focus();
+    }, [element, error, disabled, componentDisabled]);
 
     useEffect(() => {
       setEntries(jsonObjectToEntries(value));
       setError(undefined);
     }, [value]);
 
+    const notifyDraft = useCallback((next: JsonEntry[]) => {
+      if (!onDraftChange) return;
+      let draft: Record<string, unknown> | undefined;
+      try { draft = buildJsonObject(next); } catch { /* Unfinished rows have no valid projection. */ }
+      onDraftChange(draft);
+    }, [onDraftChange]);
+
     useImperativeHandle(ref, () => ({
+      appendMissing(fields) {
+        const keys = new Set(entries.map(entry => entry.key?.trim()));
+        const additions = jsonObjectToEntries(fields).filter(entry => !keys.has(entry.key));
+        if (!additions.length) return;
+        const next = [...entries, ...additions];
+        setEntries(next);
+        notifyDraft(next);
+      },
       validate() {
         try {
           const jsonObject = buildJsonObject(entries);
@@ -57,22 +81,18 @@ export const JsonObjectEditor = forwardRef<JsonObjectEditorHandle, JsonObjectEdi
           onChange?.(jsonObject);
           return jsonObject;
         } catch (caught) {
-          const message = caught instanceof Error ? caught.message : 'JSON 配置无效';
-          setError(message);
-          throw new Error(message);
+          const failure = caught instanceof Error ? caught : new Error('JSON 配置无效');
+          setError(failure);
+          throw failure;
         }
       }
-    }), [entries, onChange]);
+    }), [entries, onChange, notifyDraft]);
 
     function updateEntries(nextEntries: JsonEntry[]) {
       setEntries(nextEntries);
       setError(undefined);
       onEdit?.();
-      if (onDraftChange) {
-        let draft: Record<string, unknown> | undefined;
-        try { draft = buildJsonObject(nextEntries); } catch { /* Unfinished rows have no valid projection. */ }
-        onDraftChange(draft);
-      }
+      notifyDraft(nextEntries);
     }
 
     return (
@@ -80,6 +100,7 @@ export const JsonObjectEditor = forwardRef<JsonObjectEditorHandle, JsonObjectEdi
         <JsonEntryList
           layout={narrow ? 'stacked' : 'rows'}
           entries={entries}
+          error={error instanceof JsonEntryError ? error : undefined}
           onChange={updateEntries}
           kind="object"
           addButtonLabel={addButtonLabel}
@@ -89,7 +110,7 @@ export const JsonObjectEditor = forwardRef<JsonObjectEditorHandle, JsonObjectEdi
           ariaLabelPrefix={ariaLabelPrefix}
           disabled={disabled}
         />
-        <Typography.Text aria-live="polite" aria-atomic="true" type="danger">{error}</Typography.Text>
+        <Typography.Text aria-live="polite" aria-atomic="true" type="danger">{error?.message}</Typography.Text>
       </Space>
     );
   }

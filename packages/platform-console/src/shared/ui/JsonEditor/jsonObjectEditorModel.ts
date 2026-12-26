@@ -53,20 +53,27 @@ export function jsonObjectToEntries(value?: Record<string, unknown>): JsonEntry[
   return Object.entries(value ?? {}).map(([key, entryValue]) => jsonValueToEntry(key, entryValue));
 }
 
-export function buildJsonObject(entries?: JsonEntry[]): Record<string, unknown> {
+export class JsonEntryError extends Error {
+  constructor(message: string, readonly row: string, readonly field: 'key' | 'value') {
+    super(message);
+  }
+}
+
+export function buildJsonObject(entries?: JsonEntry[], prefix = ''): Record<string, unknown> {
   const jsonObject: Record<string, unknown> = {};
   const keys = new Set<string>();
-  (entries ?? []).forEach((entry) => {
+  (entries ?? []).forEach((entry, index) => {
+    const row = prefix + (index + 1);
     const key = normalize(entry.key);
     if (!key) {
-      throw new Error('请输入配置 key');
+      throw new JsonEntryError('请输入配置 key', row, 'key');
     }
     if (keys.has(key)) {
-      throw new Error('配置 key 不能重复');
+      throw new JsonEntryError('配置 key 不能重复', row, 'key');
     }
     keys.add(key);
     Object.defineProperty(jsonObject, key, {
-      value: parseJsonEntryValue(entry),
+      value: parseJsonEntryValue(entry, row),
       enumerable: true,
       configurable: true,
       writable: true
@@ -75,34 +82,38 @@ export function buildJsonObject(entries?: JsonEntry[]): Record<string, unknown> 
   return jsonObject;
 }
 
-function buildJsonArray(entries: JsonEntry[] | undefined, itemType: JsonEntryType): unknown[] {
-  return (entries ?? []).map((entry) => (
-    parseJsonEntryValue({ ...entry, type: itemType })
+function buildJsonArray(entries: JsonEntry[] | undefined, itemType: JsonEntryType, prefix: string): unknown[] {
+  return (entries ?? []).map((entry, index) => (
+    parseJsonEntryValue({ ...entry, type: itemType }, prefix + (index + 1))
   ));
 }
 
-export function parseJsonEntryValue(entry: JsonEntry): unknown {
+export function parseJsonEntryValue(entry: JsonEntry, row = ''): unknown {
   const type = entry.type ?? 'STRING';
   if (type === 'NUMBER') {
     const normalized = normalize(entry.value);
     if (!normalized || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(normalized)) {
-      throw new Error('请输入数字');
+      throw new JsonEntryError('请输入数字', row, 'value');
     }
     const numberValue = Number(normalized);
-    if (!canSerializeJsonNumber(normalized, numberValue)) throw new JsonNumberPrecisionError();
+    if (!canSerializeJsonNumber(normalized, numberValue)) {
+      const error = new JsonNumberPrecisionError();
+      if (!row) throw error;
+      throw new JsonEntryError(error.message, row, 'value');
+    }
     return numberValue;
   }
   if (type === 'BOOLEAN') {
     if (entry.value !== 'true' && entry.value !== 'false') {
-      throw new Error('请选择布尔值');
+      throw new JsonEntryError('请选择布尔值', row, 'value');
     }
     return entry.value === 'true';
   }
   if (type === 'OBJECT') {
-    return buildJsonObject(entry.children);
+    return buildJsonObject(entry.children, row ? row + '.' : '');
   }
   if (type === 'ARRAY') {
-    return buildJsonArray(entry.children, entry.arrayItemType ?? 'STRING');
+    return buildJsonArray(entry.children, entry.arrayItemType ?? 'STRING', row ? row + '.' : '');
   }
   if (type === 'NULL') {
     return null;

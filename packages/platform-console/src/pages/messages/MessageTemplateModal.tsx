@@ -179,6 +179,8 @@ export function MessageTemplateModal({
   const [selectedTrigger, setSelectedTrigger] = useState<TriggerDefinition>();
   const [selectedVariableNames, setSelectedVariableNames] = useState<string[]>([]);
   const [variablesEditorKey, setVariablesEditorKey] = useState(0);
+  const [variableDraft, setVariableDraft] = useState<Record<string, unknown>>();
+  useEffect(() => setVariableDraft(undefined), [variablesEditorKey]);
   const [configEditorKey, setConfigEditorKey] = useState(0);
   const watchedChannels = Form.useWatch('channels', form);
   const channels = useMemo(() => watchedChannels ?? [], [watchedChannels]);
@@ -235,9 +237,9 @@ export function MessageTemplateModal({
   const availableTemplateVariables = useMemo(
     () => mergeTemplateVariableDefinitions([
       ...selectedTriggerVariables,
-      ...schemaTemplateVariables(variablesSchema)
+      ...schemaTemplateVariables(variableDraft ?? variablesSchema)
     ]),
-    [selectedTriggerVariables, variablesSchema]
+    [selectedTriggerVariables, variableDraft, variablesSchema]
   );
   const templateVariableOptions = useMemo(
     () => availableTemplateVariables.map((field) => ({
@@ -246,28 +248,6 @@ export function MessageTemplateModal({
     })),
     [availableTemplateVariables]
   );
-  const syncTemplateVariablesToSchema = useCallback((
-    subjectTemplate?: string,
-    bodyTemplate?: string,
-    signatureTemplate?: string
-  ) => {
-    if (!open || readOnly) {
-      return;
-    }
-    setVariablesSchema((current) => {
-      const result = schemaWithTemplateVariables(
-        current,
-        [subjectTemplate, bodyTemplate, signatureTemplate],
-        selectedTriggerVariables
-      );
-      if (!result.changed) {
-        return current;
-      }
-      setVariablesEditorKey((key) => key + 1);
-      return result.schema;
-    });
-  }, [open, readOnly, selectedTriggerVariables]);
-
   useEffect(() => {
     if (!open) {
       return;
@@ -323,15 +303,11 @@ export function MessageTemplateModal({
     if (!open || readOnly) {
       return;
     }
-    syncTemplateVariablesToSchema(subjectTemplateValue, bodyTemplateValue, emailSignatureContentValue);
-  }, [
-    bodyTemplateValue,
-    emailSignatureContentValue,
-    open,
-    readOnly,
-    subjectTemplateValue,
-    syncTemplateVariablesToSchema
-  ]);
+    const referenced = schemaWithTemplateVariables(
+      {}, [subjectTemplateValue, bodyTemplateValue, emailSignatureContentValue], selectedTriggerVariables
+    );
+    variablesSchemaRef.current?.appendMissing(referenced);
+  }, [bodyTemplateValue, emailSignatureContentValue, open, readOnly, subjectTemplateValue, selectedTriggerVariables]);
 
   async function handleOk() {
     if (readOnly) {
@@ -354,7 +330,7 @@ export function MessageTemplateModal({
       nextVariablesSchema,
       [values.subjectTemplate, values.bodyTemplate, values.emailSignatureContentTemplate],
       selectedTriggerVariables
-    ).schema;
+    );
     if (includesSms) {
       const region = values.smsRegion ?? 'MAINLAND';
       if (region === 'HONG_KONG') {
@@ -521,8 +497,8 @@ export function MessageTemplateModal({
         schema[field.fieldName] = triggerVariableSchemaEntry(field);
         return schema;
     }, {});
-    setVariablesSchema(nextSchema);
-    setVariablesEditorKey((current) => current + 1);
+    variablesSchemaRef.current?.appendMissing(nextSchema);
+    editor.markDirty();
   }
 
   function insertTemplateVariable(
@@ -531,15 +507,7 @@ export function MessageTemplateModal({
   ) {
     const current = form.getFieldValue(target) as string | undefined;
     form.setFieldValue(target, `${current ?? ''}{{${field.fieldName}}}`);
-    mergeTemplateVariableToSchema(field);
-  }
-
-  function mergeTemplateVariableToSchema(field: TriggerVariableDefinition) {
-    setVariablesSchema((current) => ({
-      ...current,
-      [field.fieldName]: current[field.fieldName] ?? triggerVariableSchemaEntry(field)
-    }));
-    setVariablesEditorKey((current) => current + 1);
+    editor.markDirty();
   }
 
   function renderVariableInsertButtons(target: 'subjectTemplate' | 'bodyTemplate' | 'emailSignatureContentTemplate') {
@@ -679,14 +647,7 @@ export function MessageTemplateModal({
         layout="vertical"
         preserve={false}
         disabled={(readOnly) || editor.pending}
-        onValuesChange={(_, values) => {
-          editor.markDirty();
-          syncTemplateVariablesToSchema(
-            values.subjectTemplate,
-            values.bodyTemplate,
-            values.emailSignatureContentTemplate
-          );
-        }}
+        onValuesChange={editor.markDirty}
       >
         <Row gutter={[24, 24]}>
           <Col xs={24}>
@@ -1199,6 +1160,7 @@ export function MessageTemplateModal({
               ref={variablesSchemaRef}
               value={variablesSchema}
               onChange={setVariablesSchema}
+              onDraftChange={setVariableDraft}
               addButtonLabel="新增变量"
               emptyText="暂无变量定义"
               ariaLabelPrefix="变量 Schema"
@@ -1537,9 +1499,8 @@ function schemaWithTemplateVariables(
 ) {
   const variableNames = extractTemplateVariableNames(templateValues);
   if (variableNames.length === 0) {
-    return { schema: current, changed: false };
+    return current;
   }
-  let changed = false;
   const nextSchema = { ...current };
   variableNames.forEach((fieldName) => {
     if (Object.prototype.hasOwnProperty.call(nextSchema, fieldName)) {
@@ -1549,9 +1510,8 @@ function schemaWithTemplateVariables(
     nextSchema[fieldName] = triggerVariable
       ? triggerVariableSchemaEntry(triggerVariable)
       : defaultTemplateVariableSchemaEntry();
-    changed = true;
   });
-  return { schema: changed ? nextSchema : current, changed };
+  return nextSchema;
 }
 
 function extractTemplateVariableNames(templateValues: Array<string | undefined>) {
