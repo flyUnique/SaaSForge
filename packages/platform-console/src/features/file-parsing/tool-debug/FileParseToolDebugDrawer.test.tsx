@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithDesign } from '../../../test-support/renderWithDesign';
 import { authoringTool } from '../tool-flow/fileParseToolFlowAuthoringFixtures';
 import { parseJsonSource } from '../../../shared/utils/jsonSource';
-import { ApiError } from '../../../shared/api/httpClient';
+import { ApiError, type BlobResponse } from '../../../shared/api/httpClient';
 import type { FileParsingToolDebugApi, ToolDebugCapability, ToolDebugRun } from '../../../shared/api/fileParsingToolDebugApi';
 import { FileParseToolDebugDrawer } from './FileParseToolDebugDrawer';
 
@@ -80,7 +80,7 @@ it('previews JSON artifacts only after a protected content request', async () =>
   const blob = new Blob(['{"protected":"preview value"}'], { type: 'application/json' });
   Object.defineProperty(blob, 'text', { value: async () => '{"protected":"preview value"}' });
   let finish!: () => void;
-  vi.mocked(api.artifact).mockImplementationOnce(() => new Promise(resolve => {
+  vi.mocked(api.artifact).mockImplementationOnce(() => new Promise<BlobResponse>(resolve => {
     finish = () => resolve({ blob, contentType: 'application/json' });
   }));
   renderWithDesign(subject(api));
