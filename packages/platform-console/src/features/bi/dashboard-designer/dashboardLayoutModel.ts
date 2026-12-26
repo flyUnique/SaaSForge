@@ -1,3 +1,4 @@
+import { getFirstCollision, verticalCompactor } from 'react-grid-layout';
 import type { BiId } from '../../../entities/bi/commonTypes';
 
 export type DashboardDraftWidget = {
@@ -27,6 +28,20 @@ export type DashboardLayoutItem = {
   w: number;
   h: number;
 };
+
+export function toGridLayout(widgets: DashboardDraftWidget[]) {
+  return widgets.map(({ widgetKey, x, y, w, h, minW, minH }) => ({
+    i: widgetKey, x, y, w, h, minW: minW ?? 1, minH: minH ?? 1
+  }));
+}
+
+// Inspector coordinates can deliberately leave empty rows. Only apply the
+// grid's collision handling when an edit would place two widgets on one cell.
+export function resolveWidgetCollisions(widgets: DashboardDraftWidget[]) {
+  const layout = toGridLayout(widgets);
+  if (!layout.some(item => getFirstCollision(layout, item))) return widgets;
+  return applyGridLayout(widgets, verticalCompactor.compact(layout, 12));
+}
 
 export function applyGridLayout(
   widgets: DashboardDraftWidget[],

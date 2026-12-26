@@ -73,3 +73,14 @@ it('keeps native drag collision avoidance and writes the final nonoverlapping la
   expect(moved.y).not.toBe(stacked[0].y);
   expect(moved.y + moved.h <= following.y || following.y + following.h <= moved.y).toBe(true);
 });
+
+it('keeps preview cards out of the tab order while allowing selection in a read-only inspector', () => {
+  const select = vi.fn();
+  const { rerender } = render(<DashboardGrid widgets={widgets} canWrite={false} />);
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  expect(screen.getByText('First').closest('.bi-dashboard-widget')).not.toHaveAttribute('tabindex');
+  rerender(<DashboardGrid widgets={widgets} canWrite={false} onSelectWidget={select} />);
+  const first = screen.getByRole('button', { name: /First/ });
+  fireEvent.keyDown(first, { key: 'Enter' });
+  expect(select).toHaveBeenCalledWith('first');
+});

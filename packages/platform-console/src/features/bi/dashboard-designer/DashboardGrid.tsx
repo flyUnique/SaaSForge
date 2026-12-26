@@ -3,7 +3,7 @@ import type { Layout } from 'react-grid-layout';
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import type { BiDashboardLayout } from '../../../entities/bi/dashboardTypes';
-import type { DashboardDraftWidget } from './dashboardLayoutModel';
+import { toGridLayout, type DashboardDraftWidget } from './dashboardLayoutModel';
 import 'react-grid-layout/css/styles.css';
 import './dashboardDesigner.css';
 
@@ -13,10 +13,9 @@ type DashboardGridProps = {
   chartLabelByVersionId?: Record<string, string>;
   selectedWidgetKey?: string;
   canWrite: boolean;
-  onLayoutChange: (layout: Layout) => void;
-  onSelectWidget: (widgetKey: string) => void;
+  onLayoutChange?: (layout: Layout) => void;
+  onSelectWidget?: (widgetKey: string) => void;
   onUserChange?: () => void;
-  acceptAutomaticLayout?: boolean;
 };
 
 export function DashboardGrid({
@@ -27,8 +26,7 @@ export function DashboardGrid({
   canWrite,
   onLayoutChange,
   onSelectWidget,
-  onUserChange,
-  acceptAutomaticLayout = false
+  onUserChange
 }: DashboardGridProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [gridWidth, setGridWidth] = useState(960);
@@ -60,40 +58,32 @@ export function DashboardGrid({
   }, []);
 
   return (
-    <div ref={containerRef} className="bi-dashboard-grid-shell">
+    <div ref={containerRef} className="bi-dashboard-grid-shell" data-editable={canWrite}>
       <ReactGridLayout
         width={gridWidth}
-        layout={widgets.map((widget) => ({
-          i: widget.widgetKey,
-          x: widget.x,
-          y: widget.y,
-          w: widget.w,
-          h: widget.h,
-          minW: widget.minW ?? 1, minH: widget.minH ?? 1
-        }))}
+        layout={toGridLayout(widgets)}
         gridConfig={{ cols: layoutConfig.gridColumns, rowHeight: layoutConfig.rowHeight, margin: [layoutConfig.gridGap, layoutConfig.gridGap], containerPadding: [0, 0] }}
         dragConfig={{ enabled: canWrite, bounded: true, handle: '.bi-widget-handle' }}
         resizeConfig={{ enabled: canWrite }}
-        compactor={canWrite && (acceptAutomaticLayout || gestureEditing) ? verticalCompactor : noCompactor}
+        compactor={canWrite && gestureEditing ? verticalCompactor : noCompactor}
         onDragStart={() => setGestureEditing(true)}
         onResizeStart={() => setGestureEditing(true)}
-        onLayoutChange={layout => { if (acceptAutomaticLayout) onLayoutChange(layout); }}
-        onDragStop={(layout) => { onLayoutChange(layout); onUserChange?.(); setGestureEditing(false); }}
-        onResizeStop={(layout) => { onLayoutChange(layout); onUserChange?.(); setGestureEditing(false); }}
+        onDragStop={(layout) => { onLayoutChange?.(layout); onUserChange?.(); setGestureEditing(false); }}
+        onResizeStop={(layout) => { onLayoutChange?.(layout); onUserChange?.(); setGestureEditing(false); }}
       >
         {widgets.map((widget) => (
           <div
             key={widget.widgetKey}
             className={`bi-dashboard-widget${selectedWidgetKey === widget.widgetKey ? ' is-selected' : ''}`}
-            role="button"
-            tabIndex={0}
-            onClick={() => onSelectWidget(widget.widgetKey)}
-            onKeyDown={(event) => {
+            role={onSelectWidget ? 'button' : undefined}
+            tabIndex={onSelectWidget ? 0 : undefined}
+            onClick={onSelectWidget && (() => onSelectWidget(widget.widgetKey))}
+            onKeyDown={onSelectWidget && ((event) => {
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
                 onSelectWidget(widget.widgetKey);
               }
-            }}
+            })}
           >
             <div className="bi-widget-handle">
               <span className="bi-widget-title">{widget.title || widget.widgetKey}</span>

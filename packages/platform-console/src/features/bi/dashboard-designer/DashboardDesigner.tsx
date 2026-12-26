@@ -43,7 +43,8 @@ import {
   addWidget,
   applyGridLayout,
   dashboardCapacityIssues,
-  normalizeWidgetKey
+  normalizeWidgetKey,
+  resolveWidgetCollisions
 } from './dashboardLayoutModel';
 import './dashboardDesigner.css';
 
@@ -88,7 +89,6 @@ export function DashboardDesigner({
   const [pinnedLabels, setPinnedLabels] = useState<Record<string, string>>({});
   const [draftWidget, setDraftWidget] = useState<DashboardDraftWidget>();
   const [widgets, setWidgets] = useState<DashboardDraftWidget[]>([]);
-  const [layoutEdited, setLayoutEdited] = useState(false);
   const [filterBindings, setFilterBindings] = useState<BiDashboardFilterBinding[]>([]);
   const [rendererMode, setRendererMode] = useState<DashboardRendererMode>('GRID');
   const [rendererDirty, setRendererDirty] = useState(false);
@@ -177,7 +177,6 @@ export function DashboardDesigner({
       setDraftWidget(undefined);
       setWidgetError(undefined);
       setWidgets(version.widgets.map(toDraftWidget));
-      setLayoutEdited(false);
       setFilterBindings(version.filterBindings);
       setSelectedWidgetKey(version.widgets[0]?.widgetKey);
       applyRendererSpec(version.renderer, version.widgets);
@@ -240,8 +239,7 @@ export function DashboardDesigner({
       };
       const next = addWidget(widgets, nextWidget);
       changes.markDirty();
-      setLayoutEdited(true);
-      setWidgets(next);
+      setWidgets(resolveWidgetCollisions(next));
       setSelectedWidgetKey(nextWidget.widgetKey);
       if (rendererRegistration) {
         const firstEmptySlot = rendererRegistration.dataSlots
@@ -263,9 +261,7 @@ export function DashboardDesigner({
       return;
     }
     changes.markDirty();
-    const previous = widgets.find(widget => widget.widgetKey === previousKey);
-    if (previous && (previous.x !== next.x || previous.y !== next.y || previous.w !== next.w || previous.h !== next.h)) setLayoutEdited(true);
-    setWidgets(current => current.map(widget => widget.widgetKey === previousKey ? next : widget));
+    setWidgets(current => resolveWidgetCollisions(current.map(widget => widget.widgetKey === previousKey ? next : widget)));
     setFilterBindings(current => (remappedBindings ?? current).map(binding => binding.widgetKey === previousKey
       ? { ...binding, widgetKey: next.widgetKey } : binding));
     if (previousKey !== next.widgetKey) {
@@ -617,8 +613,7 @@ export function DashboardDesigner({
                 selectedWidgetKey={addingWidget ? undefined : selectedWidgetKey}
                 canWrite={!readonly && !addingWidget}
                 onLayoutChange={handleLayoutChange}
-                acceptAutomaticLayout={layoutEdited}
-                onUserChange={() => { setLayoutEdited(true); changes.markDirty(); }}
+                onUserChange={changes.markDirty}
                 onSelectWidget={key => void selectWidget(key)}
               />
             </Card>
@@ -702,8 +697,6 @@ function DashboardStructurePreview({ version, chartLabelByVersionId }: Dashboard
       widgets={version.widgets.map(toDraftWidget)}
       chartLabelByVersionId={chartLabelByVersionId}
       canWrite={false}
-      onLayoutChange={() => undefined}
-      onSelectWidget={() => undefined}
     />
   );
 }

@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { choose, login, openMenu, test } from './console';
 
 test('已有看板追加组件能取消、拒绝空值与重复编码、保留输入并保存回显', async ({ consolePage: page }) => {
@@ -182,4 +182,136 @@ test('组件标题超出限制时草稿不落库，纠正后可保存重开', as
   await page.getByText('返回看板列表').click();
   await row.getByText('设计草稿').click();
   await expect(title).toHaveValue('订单数据');
+});
+
+// The seeded sales dashboard uses 44px rows with 12px gutters.
+const gridGap = 12;
+const rowPitch = 44 + gridGap;
+
+async function designLayout(page: Page) {
+  await openMenu(page, '/platform/bi/dashboards');
+  const open = () => page.locator('tr[data-row-key]').filter({ hasText: '销售看板' }).getByText('设计草稿').click();
+  await open();
+  const editor = page.locator('.analytics-editor-shell');
+  const widgets = editor.locator('.bi-dashboard-widget');
+  const key = editor.getByLabel('Widget key', { exact: true });
+  const select = async (index: number) => {
+    await widgets.nth(index).press('Enter');
+    await expect(key).toHaveValue('chart_' + (index + 1));
+  };
+  const field = (label: string) => editor.getByLabel(label, { exact: true });
+  const set = async (label: string, value: number) => {
+    await field(label).fill(String(value));
+    await field(label).blur();
+  };
+  const saved = async () => {
+    await field('保存草稿').click();
+    await page.getByText('返回看板列表').click();
+    await open();
+    await expect(widgets).toHaveCount(3);
+  };
+  await expect(widgets).toHaveCount(3);
+  return { editor, widgets, select, field, set, saved };
+}
+
+test('看板网格允许手填不重叠的起始行列，保存并重新打开后位置尺寸保持一致', async ({ consolePage: page }) => {
+  const { editor, widgets, select, field, set, saved } = await designLayout(page);
+  await choose(page, editor.getByRole('combobox', { name: '看板渲染方式' }), '基础网格');
+  await select(1);
+  await set('宽度', 4);
+  await set('高度', 3);
+  await set('起始列', 8);
+  await set('起始行', 14);
+  await expect(widgets.nth(1)).toContainText('4×3');
+  await select(0);
+  await expect(field('起始行')).toHaveValue('0');
+  await select(1);
+  await expect(field('起始列')).toHaveValue('8');
+  await expect(field('起始行')).toHaveValue('14');
+  const positions = () =>
+    widgets.evaluateAll((items) =>
+      items.map((item) => {
+        const { left, top, right, bottom } = item.getBoundingClientRect();
+        return { left, top, right, bottom };
+      })
+    );
+  async function belowAll() {
+    const [first, second, third] = await positions();
+    return second.top > third.bottom && second.left > first.right;
+  }
+  await expect.poll(belowAll).toBe(true);
+  await saved();
+  await select(1);
+  await expect(field('起始列')).toHaveValue('8');
+  await expect(field('起始行')).toHaveValue('14');
+  await expect(field('宽度')).toHaveValue('4');
+  await expect(field('高度')).toHaveValue('3');
+  await expect.poll(belowAll).toBe(true);
+  await field('校验').click();
+  await field('预览').click();
+  const preview = editor.getByTestId('dashboard-preview').locator('.bi-dashboard-widget');
+  await expect(preview).toHaveCount(3);
+  await expect(preview.nth(1)).toContainText('4×3');
+  await expect(preview.locator('.react-resizable-handle:visible')).toHaveCount(0);
+  await expect(editor.getByTestId('dashboard-preview').getByRole('button')).toHaveCount(0);
+  await expect(preview.first().locator('.bi-widget-handle')).not.toHaveCSS('cursor', 'move');
+  await expect
+    .poll(() =>
+      preview.evaluateAll((items) => items[1].getBoundingClientRect().top - items[0].getBoundingClientRect().top)
+    )
+    .toBe(14 * rowPitch);
+  await field('发布').click();
+  await expect(editor).toContainText('版本定义只读');
+  await expect(field('起始行')).toBeDisabled();
+  await expect(field('起始列')).toBeDisabled();
+  await expect(editor.getByRole('combobox', { name: '看板渲染方式' })).toBeDisabled();
+});
+
+test('看板实际拖动手柄和右下角调整尺寸，保存后坐标、宽度与高度回显', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 1600, height: 995 });
+  const { widgets, select, field, saved } = await designLayout(page);
+  await select(1);
+  const card = widgets.nth(1);
+  const drag = async (selector: string, dx: number, dy: number) => {
+    const handle = card.locator(selector);
+    await handle.scrollIntoViewIfNeeded();
+    const rect = await handle.boundingBox();
+    if (!rect) throw new Error('找不到组件操作手柄');
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + dx, y + dy, { steps: 12 });
+    await page.mouse.up();
+  };
+  const width = await card.evaluate((node) => node.getBoundingClientRect().width);
+  const column = (width + gridGap) / 6;
+  await drag('.react-resizable-handle-se', -2 * column, -2 * rowPitch);
+  await expect(field('宽度')).toHaveValue('4');
+  await expect(field('高度')).toHaveValue('4');
+  await drag('.bi-widget-handle', 2 * column, 0);
+  await expect(field('起始列')).toHaveValue('8');
+  await saved();
+  await select(1);
+  await expect(field('起始列')).toHaveValue('8');
+  await expect(field('宽度')).toHaveValue('4');
+  await expect(field('高度')).toHaveValue('4');
+});
+
+test('手填坐标造成组件重叠时自动避让，调整后的画布与重开后的数值一致', async ({ consolePage: page }) => {
+  const { widgets, select, field, set, saved } = await designLayout(page);
+  await select(1);
+  await set('起始列', 2);
+  await expect(field('起始列')).toHaveValue('2');
+  await expect(field('起始行')).toHaveValue('6');
+  const aligned = () =>
+    widgets.evaluateAll((cards) =>
+      cards.map((card) => Math.round(card.getBoundingClientRect().top - cards[0].getBoundingClientRect().top))
+    );
+  await expect.poll(aligned).toEqual([0, 6 * rowPitch, 12 * rowPitch]);
+  await saved();
+  await select(1);
+  await expect(field('起始列')).toHaveValue('2');
+  await expect(field('起始行')).toHaveValue('6');
+  await expect.poll(aligned).toEqual([0, 6 * rowPitch, 12 * rowPitch]);
 });
