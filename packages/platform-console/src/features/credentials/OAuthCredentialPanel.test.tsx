@@ -33,6 +33,7 @@ it('keeps a safe authorization link when popup is blocked and stops on durable s
  fireEvent.click(await screen.findByRole('button',{name:'开始授权'}));
  expect(await screen.findByRole('link',{name:'打开授权页面'})).toHaveAttribute('href','https://as.example/authorize?state=synthetic');
  await waitFor(()=>expect(screen.getByText('当前授权：已授权')).toBeInTheDocument(),{timeout:4000});
+ expect(screen.queryByRole('link',{name:'打开授权页面'})).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('tab',{name:'客户端配置'}));
  expect(screen.getByLabelText('Client ID')).toHaveValue('unsaved-public-config');
  const calls=vi.mocked(api.credentialAuthorizationStatus).mock.calls.length;

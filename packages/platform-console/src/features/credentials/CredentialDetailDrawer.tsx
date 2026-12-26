@@ -143,7 +143,10 @@ export function CredentialDetailDrawer({ initial, scope, onClose, onUpdated, ret
           { key: 'actions', label: '动作历史', children: <CredentialHistory events={detail.actions} type="actions" /> },
           ...(scope === 'tenant' && record.kind === 'OAUTH2_CLIENT' ? [{
             key: 'oauth', label: 'OAuth2',
-            children: <OAuthCredentialPanel onEditorChange={setOAuth} credential={record} onChanged={load} />
+            children: <OAuthCredentialPanel onEditorChange={setOAuth} credential={record} onChanged={async () => {
+              await load();
+              await onUpdated();
+            }} />
           }] : [])
         ]} />}
       </Space>

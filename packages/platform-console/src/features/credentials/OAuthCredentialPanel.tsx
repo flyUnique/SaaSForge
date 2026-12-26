@@ -33,7 +33,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
  const [connectionOpen,setConnectionOpen]=useState(false);
  const [advancedOpen,setAdvancedOpen]=useState(false);
  const [form]=Form.useForm<Values>();const [connectionForm]=Form.useForm<{code:string;scopes:string;audiences:string;primaryAudience?:string}>();
- const [registration,setRegistration]=useState<OAuthRegistration|null>();const [connections,setConnections]=useState<CredentialConnection[]>([]);const [error,setError]=useState<string>();const [loading,setLoading]=useState(false);const [attempt,setAttempt]=useState<{id:string;status:string;url:string;versionNo:string;registrationId:string}>();
+ const [registration,setRegistration]=useState<OAuthRegistration|null>();const [connections,setConnections]=useState<CredentialConnection[]>([]);const [error,setError]=useState<string>();const [loading,setLoading]=useState(false);const [attempt,setAttempt]=useState<{id:string;connectionId:string;status:string;url?:string;versionNo:string;registrationId:string}>();
  const canWrite=usePermission(['credential:record:write']);const canAuthorize=usePermission(['credential:oauth:authorize']);const canPrivate=usePermission(['credential:oauth:private-network']);
  const epoch=useRef(0);const invalidate=useCallback(()=>{epoch.current++;},[]);const lock=useSubmissionLock();const editor=useEditorInteraction({open:true,identity:credential.id,onClose:()=>undefined});
  const [connectionDirty, setConnectionDirty] = useState(false);
@@ -66,7 +66,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
    if (current()) await load();
  }},form);}
  async function action(operation:()=>Promise<unknown>){return lock.run(async()=>{const token=epoch.current;setError(undefined);try{await operation();if(token===epoch.current){const result=await listCredentialConnections(credential.id);if(token===epoch.current)setConnections(result);}}catch{if(token===epoch.current)setError('OAuth 操作失败，请刷新状态后重试。');}finally{if(token===epoch.current)restoreFocus.current=true;}});}
- async function authorize(c:CredentialConnection){if(!registration)return;return action(async()=>{const token=epoch.current;const result=await startCredentialAuthorization(c);if(token!==epoch.current)return;const uri=new URL(result.authorizationUrl);if(uri.protocol!=='https:')throw Error('invalid authorization URI');setAttempt({id:result.attemptId,status:'等待授权',url:uri.href,versionNo:registration.versionNo,registrationId:registration.id});window.open(uri.href,'_blank','noopener,noreferrer');});}
+ async function authorize(c:CredentialConnection){if(!registration)return;return action(async()=>{const token=epoch.current;const result=await startCredentialAuthorization(c);if(token!==epoch.current)return;const uri=new URL(result.authorizationUrl);if(uri.protocol!=='https:')throw Error('invalid authorization URI');setAttempt({id:result.attemptId,connectionId:c.id,status:'等待授权',url:uri.href,versionNo:registration.versionNo,registrationId:registration.id});window.open(uri.href,'_blank','noopener,noreferrer');});}
  useEffect(() => {
    if (!pending && restoreFocus.current) {
      restoreFocus.current = false;
@@ -85,7 +85,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
      if (!current()) return;
      if (next) setConnections(next);
      if (manual) setError(undefined);
-     if (result) setAttempt(previous => previous?.id === result.attemptId ? { ...previous, status: result.errorCode ?? result.status } : previous);
+     if (result) setAttempt(previous => previous?.id === result.attemptId ? { ...previous, url: complete ? undefined : previous.url, status: result.errorCode ?? result.status } : previous);
      return complete;
    } catch {
      if (current()) setError('授权状态读取失败，请重试。');
@@ -187,7 +187,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
  </ConfigProvider>;
  const connectionPanel = <Space direction="vertical" style={{ width: '100%' }}>
    {previousAttempt && <Typography.Text type="secondary">上一版配置的授权记录 · {attemptStatuses[previousAttempt.status] ?? previousAttempt.status} · {formatDateTime(previousAttempt.endedAt)} 已失效</Typography.Text>}
-   {activeAttempt && <Typography.Link href={activeAttempt.url} target="_blank" rel="noopener noreferrer">打开授权页面</Typography.Link>}
+   {activeAttempt?.url && <Typography.Link href={activeAttempt.url} target="_blank" rel="noopener noreferrer">打开授权页面</Typography.Link>}
    {activeAttempt && <Alert type="info" showIcon message={`当前授权：${attemptStatuses[activeAttempt.status] ?? activeAttempt.status}`}
      description="在授权窗口完成后，此处自动更新；失败时可重新发起授权。" />}
    <ResponsiveTable
@@ -200,7 +200,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
        {canAuthorize && c.status !== 'REVOKED' && <ActionPopconfirm title="本地立即撤销，并尝试提供方撤销？"
          onConfirm={() => action(async () => {
            const result = await revokeCredentialConnection(c, true);
-           setAttempt(undefined);
+           setAttempt(current => current?.connectionId === c.id ? undefined : current);
            setError(`已本地撤销；远端状态：${result.remoteStatus}`);
          })}><Button danger disabled={pending}>撤销</Button></ActionPopconfirm>}
      </Space> }

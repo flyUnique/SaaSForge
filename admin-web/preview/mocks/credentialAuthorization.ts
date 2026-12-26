@@ -4,11 +4,25 @@ import type {
   OAuthRegistration
 } from '../../../packages/platform-console/src/entities/credential/types';
 import { advance, MockFailure, record, type DemoRequest } from './runtime';
-import type { createVisibleBindings } from './credentialBindings';
+import { requireActiveCredential, type createVisibleBindings } from './credentialBindings';
+import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
 
 export const authorizationOrigin = 'https://authorization.invalid';
 
-export function createAuthorization(bindings: ReturnType<typeof createVisibleBindings>) {
+// The service compares scope and audience sets, independent of ordering in the editor.
+function configurationKey(configuration: OAuthRegistration['configuration']) {
+  return canonicalJsonValue({
+    ...configuration,
+    allowedScopes: [...new Set(configuration.allowedScopes)].sort(),
+    allowedAudiences: [...new Set(configuration.allowedAudiences)].sort()
+  });
+}
+
+export function createAuthorization(
+  bindings: ReturnType<typeof createVisibleBindings>,
+  credentials: Credential[],
+  onPolicyChanged: (credential: Credential) => void
+) {
   const registrations = new Map<string, OAuthRegistration>();
   registrations.set('504', {
     id: '40',
@@ -56,6 +70,14 @@ export function createAuthorization(bindings: ReturnType<typeof createVisibleBin
     { attemptId: string; connectionId: string; status: string; expiresAt: string; channel: BroadcastChannel }
   >();
 
+  function endAttempts(connectionId: string) {
+    for (const attempt of attempts.values()) {
+      if (attempt.connectionId !== connectionId || attempt.status !== 'PENDING') continue;
+      attempt.status = 'FAILED';
+      attempt.channel.close();
+    }
+  }
+
   function requireConnection(credentialId: string, connectionId: unknown) {
     const registration = registrations.get(credentialId);
     if (!registration) throw new MockFailure('请先保存 OAuth 配置');
@@ -76,6 +98,9 @@ export function createAuthorization(bindings: ReturnType<typeof createVisibleBin
     if (path.endsWith('/oauth-registration')) {
       if (method === 'GET') return registration ?? null;
       if (method !== 'PUT') return;
+      if (credential.status !== 'ACTIVE') throw new MockFailure('当前凭据不可用');
+      const versionNo = advance(credential.versionNo, body.versionNo);
+      const registrationVersion = advance(registration?.versionNo ?? '0', body.registrationVersionNo);
       const configuration = body.configuration as OAuthRegistration['configuration'];
       const bindingId = configuration.tokenPolicy.tlsBindingId;
       if (bindingId) {
@@ -90,20 +115,28 @@ export function createAuthorization(bindings: ReturnType<typeof createVisibleBin
           throw new MockFailure('请选择当前客户端与 Token 目标一致的有效证书绑定');
         }
       }
+      if (registration && configurationKey(configuration) === configurationKey(registration.configuration))
+        return registration;
       const updated = {
         id: registration?.id ?? String(++sequence),
-        versionNo: registration ? advance(registration.versionNo, body.registrationVersionNo) : '1',
-        policyGeneration: String(Number(credential.policyGeneration) + 1),
+        versionNo: registration ? registrationVersion : '0',
+        policyGeneration: registration ? String(Number(credential.policyGeneration) + 1) : credential.policyGeneration,
         configuration,
         callbackUri: authorizationOrigin + '/callback'
       };
-      credential.versionNo = advance(credential.versionNo, body.versionNo);
-      credential.policyGeneration = updated.policyGeneration;
       registrations.set(id, updated);
+      if (!registration) return updated;
+      credential.versionNo = versionNo;
+      credential.policyGeneration = updated.policyGeneration;
+      credential.updatedAt = new Date().toISOString();
+      onPolicyChanged(credential);
       connections
         .filter((row) => row.credentialId === id && row.status !== 'REVOKED')
         .forEach((row) => {
+          endAttempts(row.id);
           row.status = 'REAUTH_REQUIRED';
+          row.generation = String(Number(row.generation) + 1);
+          row.versionNo = String(Number(row.versionNo) + 1);
         });
       return updated;
     }
@@ -161,28 +194,52 @@ export function createAuthorization(bindings: ReturnType<typeof createVisibleBin
     }
     if (category !== 'connections' || method !== 'POST') return;
     const connection = record(connections, (item) => item.id === id);
+    const registration = registrations.get(connection.credentialId);
+    if (!registration) throw new MockFailure('请先保存 OAuth 配置');
+    const versionNo = advance(connection.versionNo, body.versionNo);
     if (action === 'revoke') {
-      connection.versionNo = advance(connection.versionNo, body.versionNo);
+      if (connection.status === 'REVOKED') return { remoteStatus: 'ALREADY_REVOKED' };
+      const remoteStatus = !body.requestRemote
+        ? 'NOT_REQUESTED'
+        : !registration.configuration.endpoints.revocation
+          ? 'UNSUPPORTED'
+          : connection.status !== 'READY'
+            ? 'NO_REFRESH_TOKEN'
+            : 'PREPARED';
+      endAttempts(connection.id);
+      connection.versionNo = versionNo;
+      connection.generation = String(Number(connection.generation) + 1);
       connection.status = 'REVOKED';
-      return { remoteStatus: 'SUCCEEDED' };
+      return { remoteStatus };
     }
     if (action === 'authorizations') {
+      const credential = requireActiveCredential(credentials, connection.credentialId, 'OAUTH2_CLIENT');
+      if (connection.status === 'REVOKED' || registration.configuration.grantType !== 'AUTHORIZATION_CODE')
+        throw new MockFailure('当前连接不可授权');
+      endAttempts(connection.id);
+      connection.versionNo = versionNo;
+      connection.generation = String(Number(connection.generation) + 1);
+      connection.status = 'PENDING_AUTHORIZATION';
+      const materialVersion = credential.currentVersion;
       const attemptId = String(++sequence);
       const key = crypto.randomUUID();
-      const expiresAt = new Date(Date.now() + 300000).toISOString();
+      const expiresAt = new Date(Date.now() + 600000).toISOString();
       const channel = new BroadcastChannel(key);
       const attempt = { attemptId, connectionId: id, status: 'PENDING', expiresAt, channel };
-      const version = registrations.get(connection.credentialId)?.versionNo;
+      const version = registration.versionNo;
       attempts.set(attemptId, attempt);
       channel.onmessage = ({ data }) => {
         const valid =
           Date.now() < Date.parse(expiresAt) &&
-          connection.status !== 'REVOKED' &&
+          attempt.status === 'PENDING' &&
+          credential.status === 'ACTIVE' &&
+          credential.currentVersion === materialVersion &&
+          (!credential.expiresAt || Date.parse(credential.expiresAt) > Date.now()) &&
+          connection.versionNo === versionNo &&
           registrations.get(connection.credentialId)?.versionNo === version;
         attempt.status = valid && data === 'approve' ? 'SUCCEEDED' : 'FAILED';
         if (attempt.status === 'SUCCEEDED') {
           connection.status = 'READY';
-          connection.generation = String(Number(connection.generation) + 1);
           connection.versionNo = String(Number(connection.versionNo) + 1);
         }
         channel.close();

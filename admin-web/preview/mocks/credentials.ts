@@ -79,7 +79,9 @@ export function createCredentialsDemo(enqueue: Enqueue) {
   const catalogs = { tenant: catalog('tenant', 501), app: catalog('app', 601), platform: catalog('platform', 701) };
   const bindings = createVisibleBindings();
   const signing = createTenantSigning(catalogs.tenant, bindings);
-  const oauth = createAuthorization(bindings);
+  const oauth = createAuthorization(bindings, catalogs.tenant, (credential) =>
+    track(credential, 'POLICY_CHANGE', credential.currentVersion)
+  );
   const accounts = createExternalAccounts(catalogs.tenant, enqueue, oauth.requireConnection, bindings);
   const providers = createCredentialProviders(catalogs.platform, bindings);
   const sms = createSmsProviders();
