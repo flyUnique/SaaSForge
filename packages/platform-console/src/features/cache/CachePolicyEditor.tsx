@@ -53,7 +53,17 @@ export function CachePolicyEditor({ scene, record, expectedVersion, canWrite, on
       <Space align="start" wrap>
         <Form.Item name="maximumEntries" label="最多条数" rules={[{ required: true }]}><InputNumber min={1} max={scene.maximumEntries} precision={0} /></Form.Item>
         <Form.Item name="maximumWeightBytes" label="本地容量（字节）" rules={[{ validator: (_, value: unknown) => typeof value === 'string' && /^[1-9][0-9]*$/.test(value) && (value.length < scene.maximumWeightBytes.length || (value.length === scene.maximumWeightBytes.length && value <= scene.maximumWeightBytes)) ? Promise.resolve() : Promise.reject(new Error(`请输入不超过 ${scene.maximumWeightBytes} 的正整数`)) }]}><Input inputMode="numeric" /></Form.Item>
-        <Form.Item name="maximumEntryBytes" label="单条上限（字节）" rules={[{ required: true }]}><InputNumber min={1} max={scene.maximumEntryBytes} precision={0} /></Form.Item>
+        <Form.Item name="maximumEntryBytes" label="单条上限（字节）" dependencies={['maximumWeightBytes']}
+          rules={[{ required: true }, ({ getFieldValue }) => ({
+            async validator(_, value?: number) {
+              const capacity = getFieldValue('maximumWeightBytes');
+              if (value && /^[1-9][0-9]*$/.test(capacity) && value > Number(capacity)) {
+                throw new Error('单条上限不能超过本地容量');
+              }
+            }
+          })]}>
+          <InputNumber min={1} max={scene.maximumEntryBytes} precision={0} />
+        </Form.Item>
       </Space>
       <Form.Item name="allowSourceFallback" label="Redis 故障时允许回源" valuePropName="checked"><Switch /></Form.Item>
       {canWrite && <Button type="primary" htmlType="submit" loading={saving}>保存草稿</Button>}

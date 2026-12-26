@@ -1,4 +1,6 @@
 import { expect } from '@playwright/test';
+import { createCacheCatalog } from '../mocks/cache';
+import type { Fields } from '../mocks/runtime';
 import { choose, login, openMenu, platform, test } from './console';
 
 test('缓存覆盖草稿发布、历史恢复生成新草稿，切换全局策略不串读', async ({ consolePage: page }) => {
@@ -302,4 +304,143 @@ test('资源 ID 超出 Long 范围时保留抽屉和原因，修正后才进入�
   await confirm.click();
   await expect(form).toBeHidden();
   await expect(page.getByRole('region', { name: '法律保留' })).toContainText('9223372036854775807');
+});
+
+test('缓存删除后定位删除前版本，取消恢复保留删除状态，确认恢复后追溯来源并发布', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/cache-policies');
+  const row = page.locator('main tr[data-row-key]').filter({ hasText: 'workflow-template' });
+  await row.getByText('删除覆盖', { exact: true }).click();
+  await page.locator('.ant-popover:visible').getByText('确定', { exact: true }).click();
+  await expect(row).toContainText('有待发布草稿');
+  const open = row.getByRole('button', { name: '版本历史' });
+  await open.click();
+  const history = page.getByRole('dialog', { name: /缓存策略版本/ });
+  const button = (name: string | RegExp) => history.getByRole('button', { name, exact: typeof name === 'string' });
+  const remove = button('查看版本 2');
+  const publish = async () => {
+    await button('发布').click();
+    const confirm = page.getByRole('dialog', { name: '确认发布' });
+    await confirm.locator('#metadata-publication-reason').fill('缓存策略回查');
+    await confirm.getByRole('button', { name: '确认发布' }).click();
+    await expect(confirm).toHaveCount(0);
+  };
+  await publish();
+  await expect(history).toContainText('当前已删除');
+  await button(/查看删除前版本/).click();
+  await expect(history).toContainText('30 秒');
+  const restore = button('恢复为新版本');
+  await restore.click();
+  const accept = page.getByRole('button', { name: '确认恢复并创建新版本' });
+  await expect(accept).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(accept).toHaveCount(0);
+  await expect(restore).toBeFocused();
+  await remove.click();
+  await expect(history).toContainText('当前已删除');
+  await button(/查看删除前版本/).click();
+  await restore.click();
+  await accept.click();
+  await button('查看版本 3').click();
+  await expect(history).toContainText('30 秒');
+  await button(/恢复来源.*版本 1/).click();
+  await expect(restore).toBeEnabled();
+  await button('查看版本 3').click();
+  await publish();
+  await button('关闭').click();
+  await expect(open).toBeFocused();
+  await expect(row).toContainText('已发布');
+  await row.getByText('配置', { exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '工作流模板正文' }).locator('#localTtlSeconds')).toHaveValue('30');
+});
+
+test('应用缓存的容量和单条上限联动校验，切换同应用租户保留草稿，发布后全局策略不变', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/cache-policies');
+  const main = page.locator('main');
+  const row = main.locator('tr[data-row-key]').filter({ hasText: 'workflow-template' });
+  const edit = row.getByRole('button', { name: /^配\s*置$/ });
+  await edit.click();
+  const editor = page.getByRole('dialog', { name: '工作流模板正文' });
+  const capacity = editor.locator('#maximumWeightBytes');
+  const entry = editor.locator('#maximumEntryBytes');
+  const save = editor.getByText('保存草稿');
+  await capacity.fill('512');
+  await entry.fill('513');
+  await editor.locator('#maximumEntries').fill('253');
+  await editor.locator('#negativeTtlSeconds').fill('9');
+  await save.click();
+  await expect(editor).toContainText('单条上限不能超过本地容量');
+  await expect(entry).toBeFocused();
+  await expect(row).toContainText('已发布');
+  await capacity.fill('1024');
+  await expect(editor).not.toContainText('单条上限不能超过本地容量');
+  await save.click();
+  await expect(row).toContainText('有待发布草稿');
+  const close = editor.getByRole('button', { name: '关闭' });
+  await close.click();
+  await expect(edit).toBeFocused();
+  const tenant = page.getByRole('combobox', { name: '当前租户' });
+  await choose(page, tenant, '研发租户');
+  await expect(row).toContainText('有待发布草稿');
+  await edit.click();
+  await expect(capacity).toHaveValue('1024');
+  await expect(entry).toHaveValue('513');
+  await expect(editor.locator('#maximumEntries')).toHaveValue('253');
+  await expect(editor.locator('#negativeTtlSeconds')).toHaveValue('9');
+  await close.click();
+  await expect(edit).toBeFocused();
+  await choose(page, tenant, '演示租户');
+  await row.getByText('版本历史').click();
+  const history = page.getByRole('dialog', { name: /缓存策略版本/ });
+  await history.getByRole('button', { name: '发布', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '确认发布' });
+  await confirm.locator('#metadata-publication-reason').fill('确认新容量');
+  await confirm.getByRole('button', { name: '确认发布' }).click();
+  await expect(row).toContainText('已发布');
+  await history.getByRole('button', { name: '关闭' }).click();
+  await main.getByText('全局策略', { exact: true }).click();
+  await edit.click();
+  await expect(capacity).toHaveValue('10485760');
+  await expect(entry).toHaveValue('65536');
+});
+
+test('缓存策略的草稿、发布、版本恢复与运行修订按应用隔离，显式全局策略在应用间共享', () => {
+  const cacheFor = createCacheCatalog();
+  const forApp = (appId: string) => {
+    const handle = cacheFor(appId);
+    return (path: string, metadataScope = 'APP', method = 'GET', body: Fields = {}) =>
+      handle({
+        path,
+        params: new URLSearchParams({ metadataScope }),
+        method,
+        body,
+        headers: new Headers(),
+        signal: new AbortController().signal
+      });
+  };
+  const a = forApp('10');
+  const b = forApp('20');
+  const list = '/cache/policies';
+  const editor = list + '/workflow-template';
+  const revisions = '/metadata-changes/CACHE_POLICY/workflow-template/revisions';
+  const [first] = a(list) as Fields[];
+  const policy = { ...(first.policy as Fields), localTtlSeconds: 74 };
+  const draft = { policy, expectedVersion: '1' };
+  const { metadataRevisionId } = a(editor, 'APP', 'PUT', draft) as Fields;
+  const version = revisions + '/' + String(metadataRevisionId);
+  expect(a(list)).toMatchObject([{ appId: '10', policy, versionNo: '2' }]);
+  expect(b(list)).toMatchObject([{ appId: '20', policy: { localTtlSeconds: 30 }, versionNo: '1' }]);
+  const publication = { expectedContentRevision: '2', reason: '发布策略', action: 'PUBLISH' };
+  expect(() => b(version)).toThrow();
+  expect(() => b(version + '/publication', 'APP', 'POST', publication)).toThrow();
+  expect(() => b(editor + '/restore', 'APP', 'POST', { metadataRevisionId, expectedVersion: '1' })).toThrow();
+  expect(() => b(list, '')).toThrow('缺少作用域');
+  a(version + '/publication', 'APP', 'POST', publication);
+  expect(a(list)).toMatchObject([{ versionNo: '3', publishedRevisionId: metadataRevisionId }]);
+  expect(() => a(editor, 'APP', 'PUT', { policy, expectedVersion: '2' })).toThrow('记录已变更');
+  expect(a('/cache/runtime')).toMatchObject({ observedNodes: [{ appliedRevision: '2' }] });
+  expect(b('/cache/runtime')).toMatchObject({ observedNodes: [{ appliedRevision: '1' }] });
+  expect(a('/cache/runtime', 'GLOBAL')).toMatchObject({ observedNodes: [{ appliedRevision: '1' }] });
+  a(editor, 'GLOBAL', 'PUT', draft);
+  expect(b(list, 'GLOBAL')).toMatchObject([{ metadataScope: 'GLOBAL', policy, versionNo: '2' }]);
+  expect(b(list)).toMatchObject([{ appId: '20', policy: { localTtlSeconds: 30 }, versionNo: '1' }]);
 });

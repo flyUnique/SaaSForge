@@ -8,6 +8,7 @@ type Revision = {
   effective?: boolean;
   native?: boolean;
   canRestore?: boolean;
+  restoredFromRevisionId?: string;
   changedAt?: string;
   operation?: 'CREATE' | 'UPDATE' | 'RESTORE' | 'DELETE';
   snapshot: Fields;
@@ -71,6 +72,7 @@ export function historyResult(
       effective: item.effective,
       current: index === revisions.length - 1,
       canRestore: item.canRestore ?? false,
+      restoredFromRevisionId: item.restoredFromRevisionId,
       contentRevision: item.versionNo,
       snapshot: {
         schemaVersion: item.schemaVersion ?? 1,

@@ -1,6 +1,6 @@
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { Alert, Button, Card, Modal, Radio, Space, Tag, Typography } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { CacheScene, CacheSaveResult } from '../../entities/cache/types';
 import type { MetadataScope } from '../../entities/metadata-change/types';
 import { useAuth } from '../auth/AuthProvider';
@@ -38,6 +38,7 @@ function CachePolicyWorkspace({ appId, platform }: { appId?: string; platform: b
   const removeLock = useSubmissionLock();
   const [selected, setSelected] = useState<CacheScene>();
   const [history, setHistory] = useState<string>();
+  const historyButtons = useRef(new Map<string, HTMLElement>());
   const [error, setError] = useState<string>();
   const [pendingResult, setPendingResult] = useState<CacheSaveResult>();
   const [editorBusy, setEditorBusy] = useState(false);
@@ -119,7 +120,10 @@ function CachePolicyWorkspace({ appId, platform }: { appId?: string; platform: b
       { title: '发布状态', key: 'state', render: (_, scene: CacheScene) => <Tag color={publication(scene.code)?.draftRevisionId ? 'orange' : undefined}>{publication(scene.code)?.draftRevisionId ? '有待发布草稿' : publication(scene.code)?.publishedRevisionId ? '已发布' : '未发布'}</Tag> },
       { title: '操作', key: 'actions', render: (_, scene: CacheScene) => <Space size={4} wrap>
         <Button type="link" onClick={() => setSelected(scene)}>{canWrite ? '配置' : '查看'}</Button>
-        <Button type="link" onClick={() => setHistory(scene.code)}>版本历史</Button>
+        <Button type="link" ref={node => {
+          if (node) historyButtons.current.set(scene.code, node);
+          else historyButtons.current.delete(scene.code);
+        }} onClick={() => setHistory(scene.code)}>版本历史</Button>
         {canWrite && metadataScope === 'APP' && record(scene.code) && <ActionPopconfirm title="生成删除草稿？发布后将继承全局策略或场景默认。" onConfirm={() => remove(scene.code)}><Button type="link" danger disabled={removeLock.pending || !consistent(scene.code)}>删除覆盖</Button></ActionPopconfirm>}
       </Space> }
     ]} />
@@ -154,7 +158,8 @@ function CachePolicyWorkspace({ appId, platform }: { appId?: string; platform: b
           return saved;
         }} />}
     </Modal>
-    {history && <MetadataVersionDrawer presentation={cachePolicyVersionPresentation} open publicationEnabled onPublished={() => { setPendingResult(undefined); void refreshRecords(); void loadRuntime(); }} identity={{ scope: metadataScope, appId: metadataScope === 'APP' ? appId : undefined, resourceType: 'CACHE_POLICY', resourceKey: history }} onClose={() => setHistory(undefined)}
+    {history && <MetadataVersionDrawer returnFocusTo={() => historyButtons.current.get(history)}
+      presentation={cachePolicyVersionPresentation} open publicationEnabled onPublished={() => { setPendingResult(undefined); void refreshRecords(); void loadRuntime(); }} identity={{ scope: metadataScope, appId: metadataScope === 'APP' ? appId : undefined, resourceType: 'CACHE_POLICY', resourceKey: history }} onClose={() => setHistory(undefined)}
       onRestore={canRestore && !catalogError && consistent(history) && (metadataScope === 'APP' || platform) ? async revision => {
         const current = requests.begin('write');
         const saved = await restoreCachePolicy(metadataScope, history, revision, expectedVersion(history));

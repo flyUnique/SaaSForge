@@ -2,7 +2,7 @@ import { cancelScan, externalLogin } from './externalLogin';
 import { createMessaging } from './messaging';
 import { disconnectTabs, installLinkedTabs, openConsoleTab, type LinkedIdentity } from './linkedTabs';
 import { createSync } from './sync';
-import { createCache } from './cache';
+import { createCacheCatalog } from './cache';
 import { createRetention } from './retention';
 import { createManagedFunctions } from './managedFunctions';
 import { createSandbox } from './sandbox';
@@ -32,6 +32,7 @@ import { createReportsDemo } from './reports';
 import { contentDigest, installMockTransport, MockFailure, type DemoRequest, type Fields } from './runtime';
 
 let permissionsFor = createPermissionCatalog();
+let cacheFor = createCacheCatalog();
 let aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
 let tenantCatalog = createTenantCatalog();
 let executions = createTenantExecutions(sessionFor);
@@ -90,7 +91,7 @@ function createSession(tenantId: string) {
       contracts.handle,
       sandboxConfig.ready.then(() => createSandbox(sandboxConfig)),
       createManagedFunctions(),
-      createCache(),
+      cacheFor(consoleApp.appId),
       createRetention(tenantId, operations.enqueuePlatform),
       messaging.handle,
       createSync(tenantId, directory, operations.enqueue),
@@ -182,6 +183,7 @@ export function resetDemo() {
   sessions.forEach((session) => session.close());
   sessions.clear();
   permissionsFor = createPermissionCatalog();
+  cacheFor = createCacheCatalog();
   aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
   tenantCatalog = createTenantCatalog();
   executions = createTenantExecutions(sessionFor);

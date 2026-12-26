@@ -42,3 +42,19 @@ it('saves a draft with the retained publication CAS without claiming runtime act
   expect(save).toHaveBeenCalledWith(expect.any(Object), '8');
   expect(screen.queryByText(/当前节点已生效/)).not.toBeInTheDocument();
 });
+
+it('rechecks the entry limit when the local capacity changes', async () => {
+  const save = vi.fn().mockResolvedValue({ configurationStatus: 'DRAFT' });
+  render(<CachePolicyEditor scene={scene} canWrite onSave={save} />);
+  const capacity = screen.getByLabelText('本地容量（字节）');
+  fireEvent.change(capacity, { target: { value: '512' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+  expect(await screen.findByText('单条上限不能超过本地容量')).toBeInTheDocument();
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.change(capacity, { target: { value: '1024' } });
+  await waitFor(() => expect(screen.queryByText('单条上限不能超过本地容量')).not.toBeInTheDocument());
+  fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({ maximumWeightBytes: '1024', maximumEntryBytes: 1024 }), '0'
+  ));
+});

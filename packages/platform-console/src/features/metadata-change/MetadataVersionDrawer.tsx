@@ -1,6 +1,6 @@
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
-import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
+import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../shared/design/DetailDrawer';
 import { ApiError } from '../../shared/api/httpClient';
 import { Alert, Button, Checkbox, Empty, Modal, Pagination, Space, Spin, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -21,6 +21,7 @@ export type MetadataVersionDataSource = {
   compare: (identity: MetadataIdentity, leftId: string, rightId: string) => Promise<MetadataComparison>;
 };
 export type MetadataVersionDrawerProps = {
+  returnFocusTo?: DrawerFocusReturnTarget;
   open: boolean; identity: MetadataIdentity; onClose: () => void; onRestore?: (revisionId: string) => Promise<void>;
   presentation?: MetadataVersionPresentation; dataSource?: MetadataVersionDataSource; sessionKey?: string | number;
   publicationEnabled?: boolean; onPublished?: (revisionId: string) => void;
@@ -40,7 +41,7 @@ export function MetadataVersionDrawer(props: MetadataVersionDrawerProps) {
   return <VersionBrowser key={JSON.stringify([identity.scope, identity.resourceType, identity.resourceKey, identity.appId, identity.tenantId, props.sessionKey, sourceKey(props.dataSource ?? defaultDataSource), open])} {...props} />;
 }
 
-function VersionBrowser({ open, identity, onClose, onRestore, presentation, dataSource = defaultDataSource, publicationEnabled, onPublished }: MetadataVersionDrawerProps) {
+function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, presentation, dataSource = defaultDataSource, publicationEnabled, onPublished }: MetadataVersionDrawerProps) {
   const [versions, setVersions] = useState<MetadataRevision[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -167,7 +168,12 @@ function VersionBrowser({ open, identity, onClose, onRestore, presentation, data
     {canRestore(selected) && <Button type="primary" disabled={detailLoading} loading={restoring} onClick={() => setRestoreTarget(selected)}>恢复为新版本</Button>}
   </div>;
   return <>
-    <Drawer open={open} onClose={onClose} title={`${versionTitle} · ${resourceKey}`}
+    <Drawer open={open} returnFocusTo={returnFocusTo} onClose={() => {
+      // Escape can reach the drawer while the confirmation is still taking focus.
+      if (restoring) return;
+      if (restoreTarget) setRestoreTarget(undefined);
+      else onClose();
+    }} title={`${versionTitle} · ${resourceKey}`}
       width={960} rootClassName="metadata-version-drawer" footer={footer}>
       <div className="metadata-version-layout">
         <aside className="metadata-version-sidebar" aria-label="版本历史">
@@ -246,7 +252,7 @@ function VersionBrowser({ open, identity, onClose, onRestore, presentation, data
         </section>
       </div>
     </Drawer>
-    <Modal open={Boolean(restoreTarget)} title={restoreTarget ? `恢复${versionLabel(restoreTarget)} 的内容` : '恢复历史内容'}
+    <Modal open={Boolean(restoreTarget)} keyboard={!restoring} title={restoreTarget ? `恢复${versionLabel(restoreTarget)} 的内容` : '恢复历史内容'}
       onCancel={() => { if (!restoring) setRestoreTarget(undefined); }} onOk={() => void restore()} confirmLoading={restoring}
       okText="确认恢复并创建新版本" cancelText="取消" width={640} closable={!restoring} maskClosable={!restoring} cancelButtonProps={{ disabled: restoring }}>
       <Alert type="info" showIcon message="将历史内容保存为新的最新编辑版本" description="不会删除现有历史，也不会跳过资源的审核和发布流程。请核对以下恢复内容。" />

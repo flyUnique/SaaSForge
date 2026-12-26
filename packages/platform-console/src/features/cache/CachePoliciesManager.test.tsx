@@ -135,6 +135,8 @@ it('injects cache field labels, mode descriptions and explicit units into versio
   expect(content).toHaveTextContent('1,048,576 字节');
   expect(content).toHaveTextContent('Redis 故障时允许回源');
   expect(content).toHaveTextContent('允许');
+  fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: '版本历史' })).toHaveFocus());
 });
 
 it('recreates a deleted policy using the retained publication version', async () => {
