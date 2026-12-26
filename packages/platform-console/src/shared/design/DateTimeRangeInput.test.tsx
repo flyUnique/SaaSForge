@@ -45,6 +45,26 @@ it('keeps the two desktop date fields distinctly labelled even without a form la
   expect(screen.getByLabelText('创建时间终点')).toHaveValue('');
 });
 
+it('confirms the time endpoint with Enter without submitting the current filters', () => {
+  renderWithDesign(<Range initial={[dayjs('2026-09-09T04:05:06'), null]} />);
+  const start = screen.getByLabelText('创建时间起点');
+  const end = screen.getByLabelText('创建时间终点');
+  expect(fireEvent.keyDown(start, { key: 'Enter' })).toBe(false);
+  expect(fireEvent.keyDown(end, { key: 'Enter' })).toBe(false);
+  expect(fireEvent.keyDown(end, { key: 'Tab' })).toBe(true);
+});
+
+it('reports an open-ended range as soon as the user confirms the first field', () => {
+  const change = vi.fn();
+  renderWithDesign(<DateTimeRangeInput label="创建时间" onChange={change} />);
+  const start = screen.getByLabelText('创建时间起点');
+  fireEvent.focus(start);
+  fireEvent.change(start, { target: { value: '2026-09-09 04:05:06' } });
+  expect(change).not.toHaveBeenCalled();
+  fireEvent.keyDown(start, { key: 'Enter', code: 'Enter' });
+  expect(change).toHaveBeenCalledWith([dayjs('2026-09-09T04:05:06'), null]);
+});
+
 it('accepts either open endpoint and equal boundaries and rejects reversed values', async () => {
   const now = dayjs();
   for (const bounds of [[now, null], [null, now], [now, now], null] as DateTimeRange[]) {

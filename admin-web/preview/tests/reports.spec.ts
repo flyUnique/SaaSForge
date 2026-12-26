@@ -548,3 +548,57 @@ test('手机上筛选执行记录并查看快照，返回后保留查询，重�
   await expect(trace).toHaveValue('');
   await expect(page).toHaveURL(/reports\?tab=executions$/);
 });
+
+test('手机手填报表提交日期和时分秒，反向区间禁用筛选，清除后回到完整记录', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('tab', { name: '执行记录' }).click();
+  const tab = page.getByRole('tabpanel', { name: '执行记录' });
+  const toggle = tab.getByRole('button', { name: /查询条件/ });
+  const cards = tab.getByRole('article');
+  await expect(cards).toHaveCount(3);
+  await toggle.click();
+  const apply = button(tab, '筛选');
+  const field = (suffix: string) => tab.getByLabel('提交时间' + suffix, { exact: true });
+  const enter = async (suffix: string, value: string) => {
+    const input = field(suffix);
+    await input.fill(value);
+    await input.press('Enter');
+    await expect(input).toHaveValue(value);
+  };
+  await enter('起点日期', '2099-01-03');
+  await expect(field('起点时间')).toHaveValue('00:00:00');
+  await enter('终点日期', '2099-01-02');
+  await expect(field('终点时间')).toHaveValue('23:59:59');
+  await expect(tab).toContainText('结束时间不能早于开始时间');
+  await expect(apply).toBeDisabled();
+  await expect(cards).toHaveCount(3);
+  await enter('起点日期', '2099-01-02');
+  await enter('起点时间', '12:15:04');
+  await enter('终点时间', '12:15:03');
+  await expect(apply).toBeDisabled();
+  await enter('终点时间', '12:15:04');
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  await expect(tab.getByText('没有符合筛选条件的记录')).toBeVisible();
+  await expect(toggle).toBeFocused();
+  await expect(page).toHaveURL(/executionCreatedFrom=.*2099/);
+  await toggle.click();
+  await expect(field('终点时间')).toHaveValue('12:15:04');
+  await button(tab, '清除时间').click();
+  await expect(field('起点时间')).toBeDisabled();
+  await expect(field('终点日期')).toHaveValue('');
+  await apply.click();
+  await expect(cards).toHaveCount(3);
+  await expect(page).not.toHaveURL(/executionCreated(From|To)=/);
+  await toggle.click();
+  await button(tab, '今天').click();
+  await expect(field('起点时间')).toHaveValue('00:00:00');
+  await expect(field('终点时间')).toHaveValue('23:59:59');
+  await button(tab, '近 24 小时').click();
+  await expect
+    .poll(async () => (await field('终点时间').inputValue()) === (await field('起点时间').inputValue()))
+    .toBe(true);
+  await apply.click();
+  await expect(toggle).toContainText('已应用');
+  await expect(cards).toHaveCount(3);
+});

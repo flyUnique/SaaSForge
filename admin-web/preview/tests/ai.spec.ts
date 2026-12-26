@@ -216,3 +216,38 @@ test('研发租户独立翻页管理模型、网关和修订历史，取消停�
   await expect(managedRows).toHaveCount(20);
   await expect(managedRows.first()).toContainText('balanced');
 });
+
+test('AI 调用确认单个创建时间后可精确查找范围外 ID，退出详情并清空 ID 后时间仍有效', async ({ entryPage: page }) => {
+  await page.clock.setFixedTime(await page.evaluate(() => new Date(2026, 11, 26, 14, 15, 16).getTime()));
+  await login(page);
+  await platform(page);
+  const { main, rows, dialog } = await ai(page, 'invocations');
+  const start = main.getByPlaceholder('创建开始');
+  const end = main.getByPlaceholder('创建结束');
+  const query = main.getByText('查询', { exact: true });
+  await expect(rows).toHaveCount(20);
+  await start.click();
+  await start.fill('2026-12-26 14:08:16');
+  const ok = page.locator('.ant-picker-dropdown:visible .ant-picker-ok button');
+  await ok.click();
+  await query.click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('3100');
+  await expect(rows.last()).toContainText('3099');
+  const exact = main.getByPlaceholder('输入 AI 调用 ID');
+  await exact.fill('3097');
+  await expect(start).toBeDisabled();
+  await expect(end).toBeDisabled();
+  await query.click();
+  await expect(dialog).toContainText('3097');
+  await dialog.getByRole('button', { name: '关闭' }).first().click();
+  await expect(dialog).toBeHidden();
+  await exact.clear();
+  await expect(start).toBeEnabled();
+  await expect(start).toHaveValue('2026-12-26 14:08:16');
+  await query.click();
+  await expect(rows).toHaveCount(2);
+  await main.getByText('重置', { exact: true }).click();
+  await expect(start).toHaveValue('');
+  await expect(rows).toHaveCount(20);
+});

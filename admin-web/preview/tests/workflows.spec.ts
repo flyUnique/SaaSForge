@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { test, openMenu, choose } from './console';
+import { test, openMenu, choose, login, platform } from './console';
 
 test('模板创建、画布属性修改、保存重进、发布确认和新版本', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/workflow-templates');
@@ -138,4 +138,39 @@ test('查看待审批节点，拒绝后刷新核对审批意见和投票数，�
   await expect(main.getByText(/#\d+ RUN_COMPLETED/)).toHaveCount(1);
   await main.getByText('返回运行查询', { exact: true }).click();
   await expect(row).toContainText('已完成');
+});
+
+test('工作流运行创建时间键盘切换和查询范围，精确运行 ID 独立于时间条件', async ({ entryPage: page }) => {
+  await page.clock.setFixedTime(await page.evaluate(() => new Date(2026, 11, 26, 14, 15, 16).getTime()));
+  await login(page);
+  await platform(page);
+  await openMenu(page, '/platform/workflow-runs');
+  const main = page.locator('main');
+  const rows = main.locator('tr[data-row-key]');
+  const start = main.getByPlaceholder('创建开始');
+  const end = main.getByPlaceholder('创建结束');
+  const query = main.getByText('查询', { exact: true });
+  await expect(rows).toHaveCount(20);
+  await start.click();
+  await start.fill('2026-12-26 10:15:16');
+  await start.press('Tab');
+  await expect(end).toBeFocused();
+  await end.fill('2026-12-26 11:15:16');
+  await end.press('Enter');
+  await expect(rows).toHaveCount(20);
+  await query.click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('11:15:16');
+  await expect(rows.last()).toContainText('10:15:16');
+  const exact = main.locator('#runId');
+  await exact.fill('3');
+  await expect(start).toBeDisabled();
+  await exact.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('12:15:16');
+  await main.getByText('重置', { exact: true }).click();
+  await expect(start).toBeEnabled();
+  await expect(start).toHaveValue('');
+  await expect(end).toHaveValue('');
+  await expect(rows).toHaveCount(20);
 });
