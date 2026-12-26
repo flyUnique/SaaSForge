@@ -62,6 +62,7 @@ export function createTenantExecutions(targetFor: (tenantId: string) => Target) 
     );
     Object.assign(job, {
       idempotencyKey,
+      triggerMode: 'MANUAL',
       priority: 50,
       timeoutAt: new Date(Date.parse(job.createdAt) + 600000).toISOString(),
       payload

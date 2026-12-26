@@ -45,9 +45,14 @@ test('定时任务手动触发产生对应记录，并在任务中心看到同�
   await expect(rows.first()).toContainText('手动');
   await expect(rows.first()).toContainText('8001');
   await openMenu(page, '/platform/async-jobs');
-  await expect(rows.first()).toContainText('scheduled.task');
+  await expect(rows.first()).toContainText('report.refresh');
+  await expect(rows.first()).toContainText('scheduled_task / 1');
   await rows.first().getByRole('button', { name: '查看' }).click();
-  await expect(page.getByRole('dialog')).toContainText('8001');
+  const task = page.getByRole('dialog');
+  await expect(task).toContainText('8001');
+  await expect(task).toContainText('SCHEDULED');
+  await expect(task).toContainText('"scheduleId": "1"');
+  await expect(task).toContainText('"triggerRecordId": "225"');
 });
 
 test('修改任务模板范围后重新进入仍保留，关闭弹窗不改变其他模板', async ({ consolePage: page }) => {

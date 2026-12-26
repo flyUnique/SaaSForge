@@ -43,6 +43,7 @@ export function createOperationsDemo(tenantId: string, appId: string) {
   const {
     enqueue,
     enqueueForApp,
+    enqueuePlatform,
     advance,
     handle: handleJob
   } = createAsyncJobs(tenantId, appId, () => String(++sequence));
@@ -153,15 +154,16 @@ export function createOperationsDemo(tenantId: string, appId: string) {
     }
     return undefined;
   }
-  const schedules = createScheduledTasks((id) => enqueue('scheduled.task', 'schedule', id).jobId);
+  const schedules = createScheduledTasks(enqueue);
   return {
     enqueue,
     enqueueForApp,
+    enqueuePlatform,
     advance,
     schedules,
     handle: tasks
   };
 }
 
-export type Enqueue = ReturnType<typeof createOperationsDemo>['enqueue'];
-export type EnqueueForApp = ReturnType<typeof createOperationsDemo>['enqueueForApp'];
+export type Enqueue = ReturnType<typeof createAsyncJobs>['enqueue'];
+export type EnqueueForApp = ReturnType<typeof createAsyncJobs>['enqueueForApp'];

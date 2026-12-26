@@ -18,7 +18,8 @@ test('异步任务按真实页数翻页，失败任务可查看、重试并刷�
   await expect(rows).toHaveCount(1);
   await button(rows, '查看').click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('等待资源超时');
+  await expect(dialog).toContainText('FILE_PARSE_TIMEOUT');
+  await expect(dialog).toContainText('本轮重试次数2 次');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   const start = Date.now();
@@ -29,9 +30,10 @@ test('异步任务按真实页数翻页，失败任务可查看、重试并刷�
   await page.clock.setFixedTime(start + 900);
   await button(page, '刷新').click();
   await expect(rows).toContainText('运行中');
-  await expect(rows).not.toContainText('等待资源超时');
+  await expect(rows).not.toContainText('FILE_PARSE_TIMEOUT');
   await button(rows, '查看').click();
   await expect(dialog).toContainText('4 次');
+  await expect(dialog).toContainText('本轮重试次数0 次');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await page.clock.setFixedTime(start + 5000);
@@ -41,7 +43,7 @@ test('异步任务按真实页数翻页，失败任务可查看、重试并刷�
   await expect(button(rows.nth(2), '取消')).toHaveCount(0);
   await button(rows.nth(2), '查看').click();
   await expect(dialog).toContainText('100%');
-  await expect(dialog).not.toContainText('等待资源超时');
+  await expect(dialog).not.toContainText('FILE_PARSE_TIMEOUT');
 });
 
 test('待办抽屉标为已读，撤回确认，完成和取消分别进入对应筛选结果', async ({ consolePage: page }) => {

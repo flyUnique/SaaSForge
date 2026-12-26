@@ -94,9 +94,16 @@ export function createDeliveries(
       };
       if (callback) http.accept(row, callback, mode);
       else {
-        const job = enqueue('notification.send-delivery', 'message_delivery', id, { requestId: request.id });
+        const job = enqueue(
+          'notification.send-delivery',
+          'message_delivery',
+          id,
+          { deliveryId: id, status: row.status },
+          'SUCCEEDED',
+          { deliveryId: id }
+        );
         job.triggerMode = mode;
-        row.asyncJobId = job.jobId;
+        job.idempotencyKey = 'notification:delivery:' + id;
       }
       list.unshift(row);
       return row;
@@ -107,12 +114,11 @@ export function createDeliveries(
   }
   function dispatch(row: Fields) {
     if (!['FAILED', 'RETRYING'].includes(String(row.status)) || row.channel === 'HTTP_CALLBACK') return false;
-    const job = enqueue('notification.send-delivery', 'message_delivery', String(row.id));
+    // Manual redispatch updates the chosen delivery directly, including batch selections.
     Object.assign(row, {
       status: 'SENT',
       attempts: Number(row.attempts) + 1,
       versionNo: String(Number(row.versionNo) + 1),
-      asyncJobId: job.jobId,
       providerErrorCode: undefined,
       providerErrorMessage: undefined,
       sentAt: now(),

@@ -245,6 +245,7 @@ export function createParseRequests(
         demo ? 'WAITING_INPUT' : 'SUCCEEDED',
         { requestId, profileCode, profileVersionId }
       );
+      job.triggerMode = 'THREAD';
       job.priority = input.priority ?? job.priority;
       requests.unshift(makeRequest(requestId, status, now(), profileVersionId, input, job));
       receipts.set(key, { requestId, fingerprint });

@@ -63,7 +63,7 @@ test('法律保留表单校验、二次确认、取消和释放后，从模拟�
   await page.getByText('确认模拟运行', { exact: true }).click();
   await main.getByText('查看任务中心').click();
   await expect(page).toHaveURL(/async-jobs\?jobId=\d+/);
-  await expect(main).toContainText('maintenance.data-retention');
+  await expect(main).toContainText('data_retention_cleanup');
 });
 
 test('受控函数路由重命名、发布并按函数编码筛选，删除取消与确认', async ({ consolePage: page }) => {
@@ -116,10 +116,13 @@ test('实际执行取消不产生任务，确认后从任务详情核对目标�
   await dialog.getByText('确认实际执行', { exact: true }).click();
   await main.getByText('查看任务中心').click();
   const detail = page.getByRole('dialog', { name: /任务详情/ });
-  await expect(detail).toContainText('maintenance.data-retention');
+  await expect(detail).toContainText('data_retention_cleanup');
   await expect(detail).toContainText('"dryRun": false');
-  await expect(detail).toContainText('"targetCode": "async-job"');
-  await expect(detail).toContainText('"held": 1');
+  await expect(detail).toContainText('平台执行');
+  await expect(detail).toContainText('data_retention / platform');
+  await expect(detail).toContainText('"async-job": {');
+  await expect(detail).toContainText('"heldCount": 1');
+  await expect(main.locator('tr[data-row-key]').first()).toContainText('平台任务只读');
   await detail.getByRole('button', { name: '关闭' }).last().click();
   await expect(detail).toBeHidden();
 });
@@ -244,8 +247,11 @@ test('已到期的未释放记录仍能筛选，模拟任务只统计有效保�
   await main.getByText('查看任务中心').click();
   const detail = page.getByRole('dialog', { name: /任务详情/ });
   await expect(detail).toContainText('"dryRun": true');
-  await expect(detail).toContainText('"targetCode": "async-job"');
-  await expect(detail).toContainText('"held": 1');
+  await expect(detail).toContainText('平台执行');
+  await expect(detail).toContainText('data_retention / platform');
+  await expect(detail).toContainText('"async-job": {');
+  await expect(detail).toContainText('"heldCount": 1');
+  await expect(main.locator('tr[data-row-key]').first()).toContainText('平台任务只读');
 });
 
 test('资源 ID 超出 Long 范围时保留抽屉和原因，修正后才进入二次确认', async ({ consolePage: page }) => {

@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { test, choose } from './console';
+import { test, choose, openMenu } from './console';
 
 test('停用模板后已有计划仍能更名，编辑保留原模板，新建会跳过停用项', async ({ consolePage: page }) => {
   const main = page.locator('main');
@@ -82,6 +82,18 @@ test('HTTP 计划必须选端点，保存后可修改固定频率、回看绑定
   await expect(rows.first()).toContainText('每日推送');
   await expect(rows.first()).toContainText('手动');
   await expect(rows.first()).toContainText('8001');
+  await openMenu(page, '/platform/async-jobs');
+  await main.getByLabel('任务类型').fill('scheduled-http-callback');
+  await main.getByRole('button', { name: '查询' }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('8001');
+  await rows.getByRole('button', { name: '查看' }).click();
+  await expect(form).toContainText('THREAD');
+  await expect(form).toContainText('"profileId": "1"');
+  await expect(form).toContainText('"statusCode": 202');
+  await expect(form).toContainText('"responseDigest"');
+  await expect(form).not.toContainText('"headers"');
+  await expect(form).not.toContainText('"body"');
 });
 
 test('定时计划关键词仅查计划编码和名称，触发记录按计划和状态查询，重置后可跨页开关详情', async ({

@@ -1,4 +1,6 @@
 import { advance, matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import type { Enqueue } from './operations';
+import { mockCallbackResult } from './httpTarget';
 import { nextOccurrence } from './scheduling';
 
 const execution = { executionScope: 'APP', sourceAppId: '10' };
@@ -11,7 +13,7 @@ function nextTrigger(plan: Fields) {
   return seconds ? new Date(Date.now() + seconds * 1000).toISOString() : null;
 }
 
-export function createScheduledTasks(queue: (id: string) => string) {
+export function createScheduledTasks(enqueue: Enqueue) {
   let sequence = 200;
   const definitions = [
     ['report.refresh', '刷新报表快照', 'CODE', 'ASYNC_JOB'],
@@ -76,9 +78,35 @@ export function createScheduledTasks(queue: (id: string) => string) {
       String(i + 1)
     );
   });
-  function trigger(plan: Fields, status: string, manual: boolean) {
+  function trigger(plan: Fields, status: string, manual: boolean, result: Fields = {}) {
     const { id: scheduleId, definitionId, scheduleCode, executionMode } = plan;
     const id = String(++sequence);
+    const startedAt = new Date(Date.now() - 128).toISOString();
+    const nodeId = 'demo-worker';
+    const fireInstanceKey = scheduleCode + '-' + id;
+    let asyncJobId: string | null = null;
+    if (manual && executionMode === 'ASYNC_JOB') {
+      const callback = plan.taskKind === 'HTTP_CALLBACK';
+      const handler = callback
+        ? 'scheduled-http-callback'
+        : plan.definitionCode === 'agent-run'
+          ? 'agent-schedule-dispatch'
+          : String(plan.definitionCode);
+      const parameters = plan.parameters as Fields;
+      const payload = {
+        scheduleId,
+        triggerRecordId: id,
+        scheduledFireAt: startedAt,
+        clusterPolicy: plan.clusterPolicy,
+        nodeId,
+        fireInstanceKey,
+        ...(callback ? { profileId: plan.httpEndpointProfileId } : {}),
+        ...(parameters?.agentScheduleBindingId ? { agentScheduleBindingId: parameters.agentScheduleBindingId } : {})
+      };
+      const task = enqueue(handler, 'scheduled_task', String(scheduleId), result, 'SUCCEEDED', payload);
+      if (callback) Object.assign(task, { ownerManaged: true, triggerMode: 'THREAD' });
+      asyncJobId = task.jobId;
+    }
     return {
       ...execution,
       id,
@@ -88,12 +116,12 @@ export function createScheduledTasks(queue: (id: string) => string) {
       triggerType: manual ? 'MANUAL' : plan.triggerType,
       status,
       traceId: 'schedule-' + id,
-      startedAt: new Date(Date.now() - 128).toISOString(),
+      startedAt,
       finishedAt: now(),
       durationMs: '128',
-      nodeId: 'demo-worker',
-      fireInstanceKey: scheduleCode + '-' + id,
-      asyncJobId: manual && executionMode === 'ASYNC_JOB' ? queue(String(scheduleId)) : null,
+      nodeId,
+      fireInstanceKey,
+      asyncJobId,
       resultSummary: { scheduleCode, status },
       message: status === 'FAILED' ? '端点响应超时' : '触发成功'
     };
@@ -134,6 +162,14 @@ export function createScheduledTasks(queue: (id: string) => string) {
     );
     plans.unshift(row);
     return row;
+  }
+  async function triggerNow(item: Fields) {
+    const payload = item.taskKind === 'HTTP_CALLBACK' ? await mockCallbackResult() : {};
+    const result = trigger(item, 'SUCCEEDED', true, payload);
+    item.lastTriggerAt = result.startedAt;
+    touch(item);
+    triggers.unshift(result);
+    return result;
   }
   function handle(
     { path, method, params, body }: DemoRequest,
@@ -205,13 +241,7 @@ export function createScheduledTasks(queue: (id: string) => string) {
     }
     if (method !== 'POST') return;
     const item = record(plans, (row) => row.id === id);
-    if (action === 'trigger') {
-      const result = trigger(item, 'SUCCEEDED', true);
-      item.lastTriggerAt = result.startedAt;
-      touch(item);
-      triggers.unshift(result);
-      return result;
-    }
+    if (action === 'trigger') return triggerNow(item);
     if (action === 'sync') {
       item.externalSchedulerSyncStatus = 'SYNCED';
       item.externalSchedulerJobId = id;

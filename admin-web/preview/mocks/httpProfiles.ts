@@ -6,8 +6,8 @@ import type {
 import type { HttpCallbackPayload } from '../../../packages/platform-console/src/shared/api/httpProfileApi';
 import type { createCredentialsDemo } from './credentials';
 import type { Enqueue } from './operations';
-import { profileOrigin, targetPath } from './httpTarget';
-import { checksum, contentDigest, MockFailure, pageOf, record, type DemoRequest } from './runtime';
+import { mockCallbackResult, profileOrigin, targetPath } from './httpTarget';
+import { contentDigest, MockFailure, pageOf, record, type DemoRequest } from './runtime';
 
 type Credentials = Pick<
   ReturnType<typeof createCredentialsDemo>,
@@ -187,10 +187,7 @@ export function createHttpProfiles(credentials: Credentials, enqueue: Enqueue) {
 
   async function invoke(profile: Profile, input: HttpCallbackPayload) {
     const { idempotencyKey, path, method, body, headers } = input;
-    const [fingerprint, responseDigest] = await Promise.all([
-      contentDigest([profile.id, path, method, headers, body]),
-      checksum(new ArrayBuffer(0))
-    ]);
+    const fingerprint = await contentDigest([profile.id, path, method, headers, body]);
     const prior = submitted.get(idempotencyKey);
     if (prior) {
       if (prior.fingerprint !== fingerprint) throw new MockFailure('调用参数已改变', 409);
@@ -199,7 +196,7 @@ export function createHttpProfiles(credentials: Credentials, enqueue: Enqueue) {
     requireTarget(profile, path, method, Object.keys(headers));
     if (new TextEncoder().encode(body).length > 2 * 1024 * 1024) throw new MockFailure('请求不符合端点的调用限制');
     // The local job contains no header values or request body. It never makes an HTTP call.
-    const result = { statusCode: 202, durationMillis: 35, responseDigest };
+    const result = await mockCallbackResult();
     const job = enqueue(
       'http-callback',
       'http_endpoint_profile',

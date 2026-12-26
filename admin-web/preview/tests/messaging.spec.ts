@@ -96,6 +96,17 @@ test('内部员工同步身份绑定与解绑，发起同步后按页回查逐�
   await main.getByText('刷新详情').click();
   await main.getByText('返回同步列表').click();
   await expect(main.getByText('查看详情', { exact: true })).toHaveCount(2);
+  await openMenu(page, '/platform/async-jobs');
+  await main.getByLabel('任务类型').fill('iam-directory-sync');
+  await main.getByRole('button', { name: '查询' }).click();
+  const job = main.locator('tr[data-row-key]');
+  await expect(job).toHaveCount(1);
+  await job.getByRole('button', { name: '查看' }).click();
+  const task = page.getByRole('dialog', { name: '任务详情' });
+  await expect(task).toContainText('iam-directory-sync /');
+  await expect(task).toContainText('SCHEDULED');
+  await expect(task).toContainText('"status": "COMPLETED_WITH_ISSUES"');
+  await expect(task).toContainText('"processedCount": "28"');
 });
 
 test('身份绑定换关键词清空已选用户与上次分页，取消后重开仍未绑定', async ({ consolePage: page }) => {

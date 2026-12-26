@@ -174,10 +174,21 @@ export function receive(
       if (pending && installation.state === 'APPROVAL_REQUIRED') throw new MockFailure('请完成独立审核后再继续安装');
       transition(pending ? 'APPROVAL_REQUIRED' : 'READY');
       if (!pending) installation.publicationStatus = routes.length ? 'PENDING_ACTIVATION' : 'PENDING_APPLICATION';
-      const job = enqueue('metadata.install', 'metadata-installation', installationId, {
+      const { planRevision, state } = installation;
+      const job = enqueue(
+        'METADATA_RELEASE_INSTALL',
+        'METADATA_RELEASE_INSTALLATION',
         installationId,
-        state: installation.state
-      });
+        {
+          installationId,
+          planRevision,
+          state,
+          completedResources: prepared.length,
+          totalResources: prepared.length
+        },
+        'SUCCEEDED',
+        { planRevision }
+      );
       const receipt = { installationId, jobId: job.jobId, status: job.status };
       jobs.set(body.idempotencyKey, receipt);
       return receipt;

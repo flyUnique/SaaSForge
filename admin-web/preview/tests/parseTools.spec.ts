@@ -298,14 +298,22 @@ test('ZIP 成员序号校验、失败后重试，预览、放弃修改并从任�
   await expect(dialog).toContainText('该成员序号不存在');
   await closeTool(dialog);
   await openMenu(page, '/platform/async-jobs');
-  await main.getByLabel('任务类型').fill('file.parse.tool');
+  await main.getByLabel('任务类型').fill('file-parsing.tool-debug');
   await main.getByRole('button', { name: '查询' }).click();
   await expect(rows).toHaveCount(2);
   const first = rows.filter({ hasText: failed });
   await expect(first).toContainText('失败');
   await expect(rows.filter({ hasText: succeeded })).toContainText('成功');
   await first.getByRole('button', { name: '查看' }).click();
-  await expect(dialog).toContainText('该成员序号不存在');
+  await expect(dialog).toContainText('FILE_PARSE_TOOL_DEBUG_RUN / ' + failed);
+  await expect(dialog).toContainText('TOOL_DEBUG_EXECUTION_FAILED');
+  await expect(dialog).not.toContainText('该成员序号不存在');
+  await expect(dialog).toContainText('SCHEDULED');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await rows.filter({ hasText: succeeded }).getByRole('button', { name: '查看' }).click();
+  await expect(dialog).toContainText('outputArtifactId');
+  await expect(dialog).toContainText('"runId": "' + succeeded + '"');
 });
 
 test('版面抽取校验规则并按锚点返回候选', async ({ consolePage: page }) => {

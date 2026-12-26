@@ -1,6 +1,6 @@
 import { fileParseStageCodes } from '../../../packages/platform-console/src/entities/file-parsing/types';
 import type { ToolDebugRun } from '../../../packages/platform-console/src/shared/api/fileParsingToolDebugApi';
-import { pageOf, record, MockFailure, checksum, type DemoRequest, type Fields } from './runtime';
+import { pageOf, record, MockFailure, checksum, contentDigest, type DemoRequest, type Fields } from './runtime';
 import type { Enqueue } from './operations';
 import type { ExtractionProfiles } from './aiPrompts';
 import { executeTool, jsonBlob, ToolRunFailure, type ToolFile, type StoreArtifact } from './parseToolExecution';
@@ -133,18 +133,16 @@ export function createParseTools(enqueue: Enqueue, extractionProfiles: Extractio
     }
     const finishedAt = new Date().toISOString();
     const state = failure ? 'FAILED' : 'SUCCEEDED';
+    const outputArtifactId = artifacts.find((item) => item.role === 'OUTPUT')?.artifactId;
     const job = enqueue(
-      'file.parse.tool',
-      'file-tool',
+      'file-parsing.tool-debug',
+      'FILE_PARSE_TOOL_DEBUG_RUN',
       runId,
-      {
-        toolCode,
-        artifactId: artifacts.find((item) => item.role === 'OUTPUT')?.artifactId,
-        errorCode: failure?.code
-      },
-      state
+      failure ? { runId } : { runId, outputArtifactId },
+      state,
+      { runId, commandDigest: (await contentDigest(body)).slice(7), workloadClass: 'HEAVY' }
     );
-    if (failure) job.lastError = failure.message;
+    if (failure) job.lastError = failure.code;
     const run: ToolDebugRun = {
       runId,
       sessionId,

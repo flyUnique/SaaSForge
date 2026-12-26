@@ -48,7 +48,18 @@ export function createSync(tenantId: string, { users }: Directory, enqueue: Enqu
       occurredAt: requestedAt
     }));
     const count = (status: string) => String(results.filter((item) => item.outcome === status).length);
-    const jobId = hoursAgo ? next() : enqueue('directory.sync', 'directory', runId, { runId, sourceCode }).jobId;
+    const status = count('CONFLICT') === '0' ? 'COMPLETED' : 'COMPLETED_WITH_ISSUES';
+    const processedCount = String(results.length);
+    const jobId = hoursAgo
+      ? next()
+      : enqueue(
+          'iam-directory-sync',
+          'iam-directory-sync',
+          runId,
+          { runId, scanComplete: true, status, processedCount },
+          'SUCCEEDED',
+          { runId }
+        ).jobId;
     const run = {
       errorCode: null,
       sourceCode,
@@ -58,9 +69,9 @@ export function createSync(tenantId: string, { users }: Directory, enqueue: Enqu
       completedAt: requestedAt,
       attempt: 1,
       scanComplete: true,
-      status: count('CONFLICT') === '0' ? 'COMPLETED' : 'COMPLETED_WITH_ISSUES',
+      status,
       sourceTotal: String(records.length),
-      processedCount: String(results.length),
+      processedCount,
       createdCount: count('CREATED'),
       updatedCount: '0',
       unchangedCount: count('UNCHANGED'),

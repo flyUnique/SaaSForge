@@ -69,22 +69,34 @@ export function createRetention(tenantId: string, enqueue: Enqueue) {
     if (resource === 'runs' && method === 'POST') {
       const targets = (body.targetCodes as string[]).map(target);
       const now = Date.now();
-      const result = targets.map(({ targetCode }) => ({
-        targetCode,
-        held: holds.filter(
+      const at = new Date(now).toISOString();
+      const counts = { candidateCount: 0, deletedCount: 0, blockedCount: 0 };
+      const outcomes = targets.map(({ targetCode }) => {
+        const heldCount = holds.filter(
           (row) =>
             row.targetCode === targetCode &&
             row.status === 'ACTIVE' &&
             (!row.holdUntil || Date.parse(row.holdUntil) > now)
-        ).length
-      }));
+        ).length;
+        return [targetCode, { ...counts, heldCount, failed: false }] as const;
+      });
       const { jobId } = enqueue(
-        'maintenance.data-retention',
-        'data-retention',
-        next(),
-        { dryRun: body.dryRun, targets: result },
+        'data_retention_cleanup',
+        'data_retention',
+        'platform',
+        {
+          ...counts,
+          dryRun: body.dryRun,
+          startedAt: at,
+          finishedAt: at,
+          tenantCount: 1,
+          heldCount: outcomes.reduce((sum, [, result]) => sum + result.heldCount, 0),
+          failedTargetCount: 0,
+          truncated: false,
+          targets: Object.fromEntries(outcomes)
+        },
         'SUCCEEDED',
-        body
+        { dryRun: body.dryRun, targetCodes: targets.map((item) => item.targetCode).sort() }
       );
       return { jobId };
     }

@@ -1,4 +1,9 @@
-import { MockFailure } from './runtime';
+import { checksum, MockFailure } from './runtime';
+
+// Direct and scheduled callbacks return the same local 202 with an empty body.
+export async function mockCallbackResult() {
+  return { statusCode: 202, durationMillis: 35, responseDigest: await checksum(new ArrayBuffer(0)) };
+}
 
 export function httpEndpoint(value: string) {
   const invalid = () => new MockFailure('目标地址无效');

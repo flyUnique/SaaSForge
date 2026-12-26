@@ -243,7 +243,14 @@
         "credentials.spec.ts",
         "agentRuns.spec.ts",
         "contractLayout.spec.ts",
-        "contracts.spec.ts"
+        "contracts.spec.ts",
+        "maintenance.spec.ts",
+        "messaging.spec.ts",
+        "parseTools.spec.ts",
+        "releases.spec.ts",
+        "schedules.spec.ts",
+        "scheduleFilters.spec.ts",
+        "messages.spec.ts"
       ]
     },
     {

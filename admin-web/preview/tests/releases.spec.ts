@@ -251,3 +251,25 @@ test('数据集安装并正式应用后，停用本地版本只改变对应资�
   await item.getByRole('link', { name: '发布中心' }).click();
   await expect(page).toHaveURL(/#\/platform\/metadata-releases\/installations\/2$/);
 });
+
+test('发布中心安装任务可按安装编号筛选，计划修订与任务结果一致', async ({ consolePage: page }) => {
+  const { main } = await install(page);
+  await openMenu(page, '/platform/async-jobs');
+  await main.getByLabel('任务类型').fill('METADATA_RELEASE_INSTALL');
+  await main.getByLabel('业务类型').fill('METADATA_RELEASE_INSTALLATION');
+  await main.getByLabel('业务 ID').fill('1');
+  await main.getByRole('button', { name: '查询' }).click();
+  const row = main.locator('tr[data-row-key]');
+  await expect(row).toHaveCount(1);
+  const view = row.getByRole('button', { name: '查看' });
+  await view.click();
+  const task = page.getByRole('dialog', { name: '任务详情' });
+  await expect(task).toContainText('SCHEDULED');
+  await expect(task).toContainText('"installationId": "1"');
+  await expect(task).toContainText('"state": "READY"');
+  await expect(task).toContainText('"completedResources"');
+  await expect(task).not.toContainText('requesterSessionId');
+  await expect(task.getByText(/"planRevision": "1"/)).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await expect(view).toBeFocused();
+});

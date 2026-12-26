@@ -85,6 +85,15 @@ test('配置详情带入 Golden 准确版本，运行单个样本并检查结果
   await dialog.getByText('提交评估').click();
   await expect(main).toContainText('通过 1 · 差异 0');
   await expect(main).toContainText('资料提交确认单');
+  await openMenu(page, '/platform/async-jobs');
+  await main.getByLabel('任务类型').fill('file-parsing.debug');
+  await main.getByRole('button', { name: '查询' }).click();
+  const job = main.locator('tr[data-row-key]');
+  await expect(job).toHaveCount(1);
+  await job.getByRole('button', { name: '查看' }).click();
+  await expect(dialog).toContainText('FILE_PARSE_DEBUG_RUN /');
+  await expect(dialog).toContainText('SCHEDULED');
+  await expect(dialog).toContainText('"workloadClass": "HEAVY"');
 });
 
 test('Golden 运行取消、续跑、切换样本、版本差异和执行诊断', async ({ consolePage: page }) => {

@@ -215,20 +215,31 @@ export function createGolden(
       return { selection, detail, files, diff: { schemaVersion: 'file-parse-debug-diff/v2', ...diff }, output };
     });
     const results = entries.map((entry) => entry.detail);
-    const asyncJobId = seed ? runId + '30' : enqueue('file.parse.debug', 'parse-debug', runId, { runId }).jobId;
-    const receipt = {
+    const summary = {
       runId,
-      asyncJobId,
-      mode,
       state,
-      frozenDigest: sampleArtifact.checksumSha256,
-      resumeFromRunId,
-      reuseDepth: resumeFromRunId ? 1 : 0,
-      caseCount: results.length,
       passCount: results.filter((r) => r.state === 'PASS').length,
       failCount: results.filter((r) => r.state === 'FAIL').length,
       errorCount: results.filter((r) => r.state === 'ERROR').length,
-      cancelledCount: 0,
+      cancelledCount: 0
+    };
+    const frozenDigest = sampleArtifact.checksumSha256;
+    const asyncJobId = seed
+      ? runId + '30'
+      : enqueue('file-parsing.debug', 'FILE_PARSE_DEBUG_RUN', runId, summary, 'SUCCEEDED', {
+          runId,
+          frozenDigest,
+          mediaIdentityContractVersion: 1,
+          workloadClass: 'HEAVY'
+        }).jobId;
+    const receipt = {
+      ...summary,
+      asyncJobId,
+      mode,
+      frozenDigest,
+      resumeFromRunId,
+      reuseDepth: resumeFromRunId ? 1 : 0,
+      caseCount: results.length,
       outputBytes: String(results.reduce((sum, r) => sum + Number(r.outputBytes), 0)),
       createdAt,
       deadline: new Date(Date.now() + 3600000).toISOString(),

@@ -35,6 +35,12 @@ test('通知翻页、详情收起、取消再重发，筛选后仅重发当前�
   await main.getByText('重置', { exact: true }).click();
   await expect(rows).toHaveCount(20);
   await expect(main.getByRole('button', { name: '批量重发' })).toBeDisabled();
+  await openMenu(page, '/platform/async-jobs');
+  await main.getByLabel('业务类型').fill('message_delivery');
+  await main.getByRole('button', { name: '查询' }).click();
+  // Operator dispatch acts on the chosen delivery. It does not schedule a second send.
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('message_delivery / 5102');
 });
 
 test('回调核对必填、提交、重新打开看历史并跟随任务链接', async ({ consolePage: page }) => {

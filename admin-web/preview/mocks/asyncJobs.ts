@@ -3,6 +3,7 @@ import type {
   AsyncJobStatus,
   AsyncJobSummary
 } from '../../../packages/platform-console/src/entities/async-job/types';
+import type { ExecutionContext } from '../../../packages/platform-console/src/shared/types/executionScope';
 import { isDevelopmentTenant } from './tenants';
 import { matchesFields, MockFailure, pageOf, record, withinRange, type DemoRequest, type Fields } from './runtime';
 
@@ -14,7 +15,7 @@ const completionDelay = 3500;
 
 function makeJob(
   tenantId: string,
-  sourceAppId: string,
+  scope: ExecutionContext,
   jobId: string,
   jobType: string,
   bizType: string,
@@ -32,8 +33,7 @@ function makeJob(
     bizType,
     bizId,
     tenantId,
-    executionScope: 'APP',
-    sourceAppId,
+    ...scope,
     status,
     createdAt,
     updatedAt: createdAt,
@@ -42,13 +42,13 @@ function makeJob(
     nextRunAt: pending ? createdAt : undefined,
     triggerMode: 'MANUAL',
     priority: 1,
-    attempts: failed ? 3 : pending ? 0 : 1,
+    attempts: pending ? 0 : 1,
+    retryAttempts: 0,
     maxAttempts: 3,
     versionNo: '1',
     progressPercent: done ? 100 : failed || pending ? 0 : 35,
     payload: { bizType, bizId },
     resultPayload: {},
-    lastError: failed ? '等待资源超时' : undefined,
     steps: [
       { stepName: '接收任务', status: 'SUCCEEDED', resultPayload: {} },
       {
@@ -62,6 +62,7 @@ function makeJob(
 
 // The list and write paths both check the current status and module ownership.
 function actions(job: DemoJob): Pick<AsyncJobSummary, 'canRetry' | 'canCancel' | 'readOnlyReason'> {
+  if (job.executionScope === 'PLATFORM') return { readOnlyReason: 'PLATFORM', canRetry: false, canCancel: false };
   const retry = job.status === 'FAILED' || job.status === 'TIMEOUT';
   const cancel = ['PENDING', 'RUNNING', 'WAITING_RETRY', 'WAITING_INPUT', 'WAITING_CALLBACK'].includes(job.status);
   const readOnlyReason =
@@ -119,6 +120,8 @@ function advanceAttempt(job: DemoJob, now: number, worker: Attempt) {
 
 export function createAsyncJobs(tenantId: string, appId: string, nextId: () => string) {
   const workers = new Map<DemoJob, Attempt>();
+  const app: ExecutionContext = { executionScope: 'APP', sourceAppId: appId };
+  const inScope = (job: DemoJob) => job.executionScope === 'PLATFORM' || job.sourceAppId === appId;
   // The development tenant has 21 failed jobs, including one on the last page.
   const jobs = Array.from({ length: isDevelopmentTenant(tenantId) ? 38 : 26 }, (_, i) => {
     const [jobType, bizType, status] = (
@@ -132,7 +135,7 @@ export function createAsyncJobs(tenantId: string, appId: string, nextId: () => s
     if (i === 0) {
       const unknown = makeJob(
         tenantId,
-        appId,
+        app,
         '1001',
         'notification.send-delivery',
         'message_delivery',
@@ -149,12 +152,15 @@ export function createAsyncJobs(tenantId: string, appId: string, nextId: () => s
       });
       return unknown;
     }
-    const item = makeJob(tenantId, appId, String(1001 + i), jobType, bizType, String(2001 + i), status, createdAt);
-    if (status === 'FAILED') workers.set(item, { finish: () => ({ result: {} }) });
+    const item = makeJob(tenantId, app, String(1001 + i), jobType, bizType, String(2001 + i), status, createdAt);
+    if (status === 'FAILED') {
+      Object.assign(item, { attempts: 3, retryAttempts: 2, lastError: 'FILE_PARSE_TIMEOUT' });
+      workers.set(item, { finish: () => ({ result: {} }) });
+    }
     return item;
   });
-  function enqueueForApp(
-    targetAppId: string,
+  function enqueueForScope(
+    scope: ExecutionContext,
     jobType: string,
     bizType: string,
     bizId: string,
@@ -163,8 +169,10 @@ export function createAsyncJobs(tenantId: string, appId: string, nextId: () => s
     payload: Fields = {},
     worker?: Attempt
   ) {
-    const job = makeJob(tenantId, targetAppId, nextId(), jobType, bizType, bizId, status, time(Date.now()));
-    Object.assign(job.payload, payload);
+    const job = makeJob(tenantId, scope, nextId(), jobType, bizType, bizId, status, time(Date.now()));
+    job.triggerMode = 'SCHEDULED';
+    job.priority = 0;
+    job.payload = payload;
     job.resultPayload = resultPayload;
     if (worker) workers.set(job, worker);
     jobs.unshift(job);
@@ -192,7 +200,7 @@ export function createAsyncJobs(tenantId: string, appId: string, nextId: () => s
     if (path === '/async-jobs' && method === 'GET') {
       const visible = jobs.filter(
         (job) =>
-          job.sourceAppId === appId &&
+          inScope(job) &&
           matchesFields(params, job, ['jobType', 'bizType', 'bizId', 'status']) &&
           withinRange(params, job.createdAt)
       );
@@ -200,21 +208,22 @@ export function createAsyncJobs(tenantId: string, appId: string, nextId: () => s
       return { ...page, items: page.items.map((job) => ({ ...job, ...actions(job) })) };
     }
     const [, , id, action] = path.split('/');
-    const job = record(jobs, (row) => row.jobId === id && row.sourceAppId === appId);
+    const job = record(jobs, (row) => row.jobId === id && inScope(row));
     if (method === 'GET' && !action) return job;
     if (method !== 'POST') return;
     const allowed = actions(job);
-    if (job.ownerManaged) throw new MockFailure('记录不存在，请刷新列表', 404);
+    if (job.executionScope === 'PLATFORM' || job.ownerManaged) throw new MockFailure('记录不存在，请刷新列表', 404);
     const at = time(Date.now());
     if (action === 'retry' && allowed.canRetry) {
       // Reuse a registered worker. Otherwise the same invalid input yields the same failure.
       if (!workers.has(job)) {
-        const failure = { result: job.resultPayload, error: job.lastError ?? '任务执行失败' };
+        const failure = { result: job.resultPayload, error: job.lastError ?? 'TASK_EXECUTION_FAILED' };
         workers.set(job, { finish: () => failure });
       }
       Object.assign(job, {
         status: 'PENDING',
         nextRunAt: at,
+        retryAttempts: 0,
         finishedAt: undefined,
         lastError: undefined,
         progressPercent: 0,
@@ -229,5 +238,9 @@ export function createAsyncJobs(tenantId: string, appId: string, nextId: () => s
     } else throw new MockFailure('任务状态已变更', 409);
     return job;
   }
-  return { advance, handle, enqueueForApp, enqueue: enqueueForApp.bind(undefined, appId) };
+  const enqueue = enqueueForScope.bind(undefined, app);
+  const enqueuePlatform = enqueueForScope.bind(undefined, { executionScope: 'PLATFORM', sourceAppId: null });
+  const enqueueForApp = (sourceAppId: string, ...args: Parameters<typeof enqueue>) =>
+    enqueueForScope({ executionScope: 'APP', sourceAppId }, ...args);
+  return { advance, handle, enqueueForApp, enqueuePlatform, enqueue };
 }

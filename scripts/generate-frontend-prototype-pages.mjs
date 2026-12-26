@@ -24,7 +24,7 @@ const suites = [
   [/^platform\/bi\/data-exchange(?:\/.*)?$/, 'exchange', 'biDependencies', 'linkedTabs'],
   [/^platform\/(?:todos|mcp-servers)$/, 'operations'],
   [/^platform\/http-endpoint-profiles$/, 'httpProfiles', 'messagesHttp', 'messageAccounts', 'linkedTabs'],
-  [/^platform\/async-jobs$/, 'operations', 'parsing', 'golden', 'httpProfiles', 'messagesHttp', 'linkedTabs', 'tenantInitialization', 'credentials', 'agentRuns', 'contractLayout', 'contracts'],
+  [/^platform\/async-jobs$/, 'operations', 'parsing', 'golden', 'httpProfiles', 'messagesHttp', 'linkedTabs', 'tenantInitialization', 'credentials', 'agentRuns', 'contractLayout', 'contracts', 'maintenance', 'messaging', 'parseTools', 'releases', 'schedules', 'scheduleFilters', 'messages'],
   [/^platform\/scheduled-tasks$/, 'schedules', 'scheduleFilters', 'httpProfiles', 'studio'],
   [/^platform\/workflow-templates(?:\/.*)?$/, 'workflows', 'workflowVersions', 'workflowSamples', 'workflowRuntime'],
   [/^platform\/workflow-runs(?:\/.*)?$/, 'workflows', 'workflowSamples', 'workflowRuntime'],

@@ -110,7 +110,8 @@ export function createAgentRuns(
         ? pendingApproval(next(), runId, 'task.create', { title: '确认资料清单', assignee: '周宁' })
         : undefined;
     const stepId = approval?.detail.approval.stepId ?? next();
-    const job = queuedJob ? operations.enqueue('agent.run', 'AGENT_RUN', runId, {}, 'RUNNING') : undefined;
+    const job = queuedJob ? operations.enqueue('agent_run', 'AGENT_RUN', runId, {}, 'RUNNING', { runId }) : undefined;
+    if (job) Object.assign(job, { triggerMode: 'THREAD', idempotencyKey: 'agent-run:' + runId });
     const run: Fields = {
       runId,
       threadId: thread.threadId,
@@ -222,7 +223,9 @@ export function createAgentRuns(
         finishedAt: at,
         updatedAt: at,
         progressPercent: 100,
-        resultPayload: { runId, status },
+        versionNo: String(Number(job.versionNo) + 1),
+        lastError: errorCode,
+        resultPayload: { runId, runStatus: status, safeCode: errorCode },
         steps: job.steps.map((step, i) =>
           i ? { ...step, status: status === 'SUCCEEDED' ? 'SUCCEEDED' : 'FAILED' } : step
         )

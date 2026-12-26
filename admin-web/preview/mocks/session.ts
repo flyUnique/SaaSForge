@@ -76,7 +76,7 @@ function createSession(tenantId: string) {
       createSandbox(),
       createManagedFunctions(),
       createCache(),
-      createRetention(tenantId, operations.enqueue),
+      createRetention(tenantId, operations.enqueuePlatform),
       messaging.handle,
       createSync(tenantId, directory, operations.enqueue),
       security.handle,

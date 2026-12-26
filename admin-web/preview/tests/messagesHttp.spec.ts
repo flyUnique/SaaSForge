@@ -310,7 +310,22 @@ test('邮件模板试发拒绝错误地址，确认后回执只显示脱敏的�
   const first = main.locator('tr[data-row-key]:visible').first();
   await expect(first).toContainText('p***@example.invalid');
   await first.getByText('详情').click();
-  await expect(page.getByRole('dialog')).not.toContainText('preview@example.invalid');
+  const detail = page.getByRole('dialog', { name: /投递详情/ });
+  await expect(detail).not.toContainText('preview@example.invalid');
+  await expect(detail.getByRole('link', { name: /异步任务/ })).toHaveCount(0);
+  await detail.getByText('关闭', { exact: true }).click();
+  await openMenu(page, '/platform/async-jobs');
+  await main.getByLabel('业务类型').fill('message_delivery');
+  await main.getByLabel('业务 ID').fill('10302');
+  await main.getByRole('button', { name: '查询' }).click();
+  const job = main.locator('tr[data-row-key]');
+  await expect(job).toHaveCount(1);
+  await job.getByRole('button', { name: '查看' }).click();
+  const task = page.getByRole('dialog', { name: '任务详情' });
+  await expect(task).toContainText('MQ');
+  await expect(task).toContainText('"deliveryId": "10302"');
+  await expect(task).toContainText('"status": "SENT"');
+  await expect(task).not.toContainText('example.invalid');
 });
 
 test('停用后的事件规则允许干跑，禁止试发，返回投递记录时总数不变', async ({ consolePage: page }) => {
