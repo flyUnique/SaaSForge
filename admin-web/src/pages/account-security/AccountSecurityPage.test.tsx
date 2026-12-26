@@ -756,6 +756,34 @@ describe('AccountSecurityPage', () => {
     expect(iamApiMock.createApiKey).not.toHaveBeenCalled();
   });
 
+  it('does not open the permission step for whitespace-only required fields', async () => {
+    const user = userEvent.setup();
+    render(<AccountSecurityPage />);
+    await screen.findByText('External sync');
+    await user.click(screen.getByRole('button', { name: '新建 API Key' }));
+    const form = within(await screen.findByRole('dialog', { name: '新建 API Key' }));
+    await user.click(form.getByLabelText('Key 类型'));
+    await user.click(await screen.findByTitle('不限时 Key'));
+    for (const field of ['Key 名称', '场景编码', '不限时原因']) {
+      fireEvent.change(form.getByLabelText(field), { target: { value: '  ' } });
+    }
+    await user.click(form.getByRole('button', { name: 'OK' }));
+    for (const message of ['请输入 Key 名称', '请输入场景编码', '请输入不限时原因']) {
+      expect(await form.findByText(message)).toBeInTheDocument();
+    }
+    expect(screen.queryByRole('dialog', { name: '配置 API Key 权限' })).not.toBeInTheDocument();
+    expect(iamApiMock.createApiKey).not.toHaveBeenCalled();
+  });
+
+  it('leaves a revoked API key visible without offering mutations', async () => {
+    iamApiMock.listApiKeys.mockResolvedValueOnce([{ ...apiKey, status: 'REVOKED' }]);
+    render(<AccountSecurityPage />);
+    await screen.findByText('已撤销');
+    for (const label of ['编辑', '配置权限', '停用', '重置', '撤销']) {
+      expect(screen.getByRole('button', { name: label + ' External sync' })).toBeDisabled();
+    }
+  });
+
   it('resets and disables an active API key from the list', async () => {
     const user = userEvent.setup();
 

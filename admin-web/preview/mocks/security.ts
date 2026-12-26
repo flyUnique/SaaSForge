@@ -4,16 +4,7 @@ import {
   platformMenuDefinitions,
   type MenuDefinition
 } from '../../../packages/platform-console/src/iam/consoleMenuCatalog';
-import {
-  keywordMatches,
-  matchesFields,
-  MockFailure,
-  pageOf,
-  record,
-  withinRange,
-  type DemoRequest,
-  type Fields
-} from './runtime';
+import { matchesFields, MockFailure, pageOf, record, withinRange, type DemoRequest, type Fields } from './runtime';
 
 const now = () => new Date().toISOString();
 const ago = (hours: number) => new Date(Date.now() - hours * 3600000).toISOString();
@@ -129,9 +120,8 @@ export function createSecurity(tenantId: string, permissionsFor: PermissionCatal
       return pageOf(
         logs.filter(
           (item) =>
-            ['action', 'resourceType', 'resourceId', 'traceId'].every((key) =>
-              keywordMatches(params, [String(item[key as keyof typeof item])], key)
-            ) && withinRange(params, item.occurredAt, 'occurredFrom', 'occurredTo')
+            matchesFields(params, item, ['action', 'resourceType', 'resourceId', 'traceId']) &&
+            withinRange(params, item.occurredAt, 'occurredFrom', 'occurredTo')
         ),
         params
       );

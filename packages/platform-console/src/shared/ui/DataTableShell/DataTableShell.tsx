@@ -1,6 +1,6 @@
 import { Alert, Button, Card, Space } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import type { RecordPresentation } from './RecordLayout';
 import { ResponsiveTable } from './ResponsiveTable';
 
@@ -46,6 +46,7 @@ export function DataTableShell<T extends object>({
   scrollX = 'max-content',
   scrollY
 }: DataTableShellProps<T>) {
+  const region = useRef<HTMLDivElement>(null);
   const hasTitle = title !== undefined && title !== null && title !== false && title !== '';
   const hasHeader = hasTitle || Boolean(toolbar);
   const scroll = scrollX || scrollY
@@ -55,15 +56,21 @@ export function DataTableShell<T extends object>({
       }
     : undefined;
 
+  // The empty/error action disappears when loading starts. Never move focus on completion.
+  function reloadResults(action: () => void) {
+    region.current?.focus({ preventScroll: true });
+    action();
+  }
+
   const emptyContent = hasActiveFilters ? (
     <Space direction="vertical" align="center">
       <span>没有符合筛选条件的记录</span>
-      {onClearFilters && <Button onClick={onClearFilters}>清除筛选</Button>}
+      {onClearFilters && <Button onClick={() => reloadResults(onClearFilters)}>清除筛选</Button>}
     </Space>
   ) : (emptyText ?? '暂无数据');
 
   return (
-    <Card className="data-table-shell" role="region" tabIndex={-1} aria-label={ariaLabel ?? (typeof title === 'string' ? title : '数据列表')} aria-busy={loading}>
+    <Card ref={region} className="data-table-shell" role="region" tabIndex={-1} aria-label={ariaLabel ?? (typeof title === 'string' ? title : '数据列表')} aria-busy={loading}>
       {hasHeader ? (
         <div className="data-table-shell__header">
           {hasTitle ? <div className="data-table-shell__title">{title}</div> : null}
@@ -71,7 +78,7 @@ export function DataTableShell<T extends object>({
         </div>
       ) : null}
       <div className="data-table-shell__table">
-        {error ? <Alert type="error" showIcon message={error} action={onRetry ? <Button onClick={onRetry} loading={loading}>重试</Button> : undefined} /> : <ResponsiveTable
+        {error ? <Alert type="error" showIcon message={error} action={onRetry ? <Button onClick={() => reloadResults(onRetry)} loading={loading}>重试</Button> : undefined} /> : <ResponsiveTable
           recordLayout={recordLayout}
           rowKey="id"
           columns={columns}

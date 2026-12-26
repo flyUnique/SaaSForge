@@ -549,20 +549,21 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
 
   function rowActions(key: IamApiKey): ApiKeyAction[] {
     const actions: ApiKeyAction[] = [];
+    const revoked = key.status === 'REVOKED';
     if (canUpdateApiKeys) {
       actions.push(
-        { name: '编辑', icon: <EditOutlined />, execute: () => openEditDialog(key) },
-        { name: '配置权限', icon: <EditOutlined />, execute: () => void openPermissionDialogForEdit(key) },
+        { name: '编辑', icon: <EditOutlined />, disabled: revoked, execute: () => openEditDialog(key) },
+        { name: '配置权限', icon: <EditOutlined />, disabled: revoked, execute: () => void openPermissionDialogForEdit(key) },
         key.status === 'DISABLED'
           ? { name: '启用', icon: <CheckCircleOutlined />, loading: actingId === key.apiKeyId, execute: () => void handleEnable(key) }
           : { name: '停用', icon: <StopOutlined />, danger: true, disabled: key.status !== 'ACTIVE', execute: () => confirmKeyAction(key, 'disable') }
       );
     }
     if (canResetApiKeys) actions.push({
-      name: '重置', icon: <ReloadOutlined />, danger: true, disabled: key.status === 'REVOKED', execute: () => confirmKeyAction(key, 'reset')
+      name: '重置', icon: <ReloadOutlined />, danger: true, disabled: revoked, execute: () => confirmKeyAction(key, 'reset')
     });
     if (canRevokeApiKeys) actions.push({
-      name: '撤销', icon: <DeleteOutlined />, danger: true, disabled: key.status === 'REVOKED', execute: () => confirmKeyAction(key, 'revoke')
+      name: '撤销', icon: <DeleteOutlined />, danger: true, disabled: revoked, execute: () => confirmKeyAction(key, 'revoke')
     });
     return actions;
   }
@@ -578,7 +579,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
           disabled: action.disabled || busy, onClick: action.execute
         })) }}>
         <Button aria-haspopup="menu" aria-label={`更多操作 ${key.keyName} 尾号 ${key.keyLast4}`}
-          disabled={busy} style={{ minHeight: 44 }}>更多操作</Button>
+          disabled={busy || actions.every(action => action.disabled)} style={{ minHeight: 44 }}>更多操作</Button>
       </Dropdown>;
     }
     return <Space size={4} wrap>
@@ -1153,7 +1154,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       >
       {modalEditor1.error && <Alert type="error" showIcon message={modalEditor1.error} />}
         <Form disabled={modalEditor1.pending} scrollToFirstError={{ focus: true }} onValuesChange={modalEditor1.markDirty} form={form} layout="vertical" initialValues={{ keyType: 'SHORT_TERM' }}>
-          <Form.Item label="Key 名称" name="keyName" htmlFor="api-key-name" rules={[{ required: true, message: '请输入 Key 名称' }]}>
+          <Form.Item label="Key 名称" name="keyName" htmlFor="api-key-name" rules={[{ required: true, whitespace: true, message: '请输入 Key 名称' }]}>
             <Input id="api-key-name" />
           </Form.Item>
           <Form.Item label="Key 类型" name="keyType" htmlFor="api-key-type" rules={[{ required: true, message: '请选择 Key 类型' }]}>
@@ -1169,7 +1170,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
               label="场景编码"
               name="scenarioCode"
               htmlFor="api-key-scenario-code"
-              rules={[{ required: true, message: '请输入场景编码' }]}
+              rules={[{ required: true, whitespace: true, message: '请输入场景编码' }]}
             >
               <Input id="api-key-scenario-code" disabled={(dialogMode === 'edit') || modalEditor1.pending} />
             </Form.Item>
@@ -1179,7 +1180,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
               label="不限时原因"
               name="noExpiryReason"
               htmlFor="api-key-no-expiry-reason"
-              rules={[{ required: true, message: '请输入不限时原因' }]}
+              rules={[{ required: true, whitespace: true, message: '请输入不限时原因' }]}
             >
               <Input.TextArea
                 id="api-key-no-expiry-reason"

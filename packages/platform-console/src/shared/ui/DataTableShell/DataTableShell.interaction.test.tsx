@@ -1,4 +1,5 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithDesign } from '../../../test-support/renderWithDesign';
 import { DataTableShell } from './DataTableShell';
@@ -35,6 +36,29 @@ it('offers clear filters only for a successfully loaded filtered empty result', 
   view.rerender(<DataTableShell {...data} />);
   expect(screen.getByText('暂无记录')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '清除筛选' })).not.toBeInTheDocument();
+});
+
+it.each(['清除筛选', '重试'])('keeps focus in the correct list when %s disappears, leaving later focus changes alone', async (label) => {
+  const user = userEvent.setup();
+  const action = vi.fn();
+  const props = { columns: [{ title: '名称', dataIndex: 'name' }], dataSource: [] };
+  const state = label === '重试' ? { error: '加载失败', onRetry: action } : { hasActiveFilters: true, onClearFilters: action };
+  const lists = (loading: boolean) => <>
+    <input aria-label="搜索" />
+    <DataTableShell {...props} {...state} title="运行计划" />
+    <DataTableShell {...props} {...(!loading && state)} title="触发记录" loading={loading} />
+  </>;
+  const view = renderWithDesign(lists(false));
+  const results = screen.getByRole('region', { name: '触发记录' });
+  within(results).getByRole('button', { name: label }).focus();
+  await user.keyboard('{Enter}');
+  expect(action).toHaveBeenCalledOnce();
+  view.rerender(lists(true));
+  expect(results).toHaveFocus();
+  const search = screen.getByLabelText('搜索');
+  search.focus();
+  view.rerender(lists(false));
+  expect(search).toHaveFocus();
 });
 
 it('supports horizontal keyboard scrolling for narrow tables without row actions', async () => {
