@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose } from './console';
+import { image } from './messageImage';
 
 async function requestDetail(page: Page, id: string) {
   await openMenu(page, '/platform/file-parsing/requests');
@@ -198,4 +199,84 @@ test('分组确认、路由选择和备注关闭前可继续编辑，拒绝编�
   await action('返回列表');
   await expect(panel).toBeHidden();
   await expect(open).toBeFocused();
+});
+
+test('从文件选择器替换多份输入，技术证据逐一预览上传原图和处理页，退出后回到打开的附件', async ({
+  consolePage: page
+}) => {
+  await openMenu(page, '/platform/file-parsing/requests');
+  await page.locator('main').getByText('新建解析', { exact: true }).click();
+  const modal = page.getByRole('dialog', { name: '新建解析' });
+  await modal.getByLabel('业务类型').fill('FILE_PARSE_DEMO_BATCH');
+  await modal.getByLabel('业务 ID').fill('multi-input-qa');
+  await modal.getByLabel('文件角色前缀').fill('DEMO_INPUT');
+  const submit = modal.getByRole('button', { name: '上传并提交解析' });
+  await submit.click();
+  await expect(modal).toContainText('请至少选择一个本地文件');
+  const pick = async () => {
+    const event = page.waitForEvent('filechooser');
+    await modal.getByRole('button', { name: '选择本地文件' }).click();
+    return event;
+  };
+  await (await pick()).setFiles({ ...image, name: 'old.png' });
+  await expect(modal).toContainText('old.png');
+  await (
+    await pick()
+  ).setFiles([
+    { ...image, name: 'first.png' },
+    { name: 'info.json', mimeType: 'application/json', buffer: Buffer.from('{"title":"资料"}') },
+    { ...image, name: 'second.png' }
+  ]);
+  await expect(modal).not.toContainText('old.png');
+  await expect(modal).not.toContainText('请至少选择一个本地文件');
+  await expect(modal).toContainText('info.json');
+  await submit.click();
+  await modal.getByText('查看解析任务').click();
+  const panel = page.getByRole('dialog', { name: /文件解析任务/ });
+  await expect(panel).toContainText('3 个输入');
+  await panel.getByText('输入与分组', { exact: true }).click();
+  await expect(
+    panel.getByText('工件数', { exact: true }).locator('xpath=ancestor::th/following-sibling::td[1]')
+  ).toHaveText('5');
+  await panel.getByText('技术证据', { exact: true }).click();
+  const inputs = panel.locator('tr[data-row-key]').filter({ has: page.getByText('INPUT', { exact: true }) });
+  await expect(inputs).toHaveCount(3);
+  await expect(inputs.nth(1)).toContainText('不可预览');
+  const png = inputs.nth(2).getByRole('button', { name: '打开 第 2 页 预览' });
+  await png.click();
+  const preview = page.getByRole('dialog', { name: '文件解析工件预览' });
+  const media = preview.locator('img.file-parse-artifact-preview-image');
+  await expect(media).toHaveJSProperty('naturalWidth', 1);
+  await expect(media).toHaveAttribute('src', /^blob:/);
+  await expect(preview).toContainText('第 2 / 4 张');
+  const reload = preview.getByRole('button', { name: '重新读取预览' });
+  await reload.click();
+  await expect(media).toHaveJSProperty('naturalWidth', 1);
+  await expect(reload).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeHidden();
+  await expect(png).toBeFocused();
+  const attachment = panel.getByLabel('打开 附件清单 预览');
+  await attachment.click();
+  await expect(media).toHaveJSProperty('naturalWidth', 720);
+  await expect(preview.getByRole('button', { name: '下一页' })).toBeDisabled();
+  const thumb = (name: string) => preview.getByRole('button', { name: new RegExp(name) });
+  await thumb('提交确认单').click();
+  await expect(media).toHaveAttribute('alt', '提交确认单');
+  await thumb('附件清单').click();
+  await expect(thumb('附件清单')).toHaveAttribute('aria-current', 'page');
+  await expect(thumb('提交确认单')).not.toHaveAttribute('aria-current', 'page');
+  await expect(media).toHaveAttribute('alt', '附件清单');
+  const prev = preview.getByRole('button', { name: '上一页' });
+  const next = preview.getByRole('button', { name: '下一页' });
+  for (let i = 0; i < 3; i++) await prev.click();
+  await expect(prev).toBeDisabled();
+  await expect(preview.locator('button[aria-current="page"]')).toBeFocused();
+  for (let i = 0; i < 3; i++) await next.click();
+  await expect(next).toBeDisabled();
+  await expect(thumb('附件清单')).toBeFocused();
+  await preview.getByRole('button', { name: '关闭预览' }).click();
+  await expect(attachment).toBeFocused();
+  await panel.getByText('返回列表').click();
+  await expect(panel).toBeHidden();
 });

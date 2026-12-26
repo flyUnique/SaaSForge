@@ -3,8 +3,8 @@ import { contentDigest, matchesFields, MockFailure, pageOf, record, type DemoReq
 type Source = {
   artifactId: string;
   checksumSha256: string;
-  pageIndex: number;
-  pageLabel: string;
+  pageIndex?: number;
+  pageLabel?: string;
 };
 type Flow = {
   flowId: string;

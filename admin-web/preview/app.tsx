@@ -6,6 +6,7 @@ import zhCN from 'antd/locale/zh_CN';
 import 'dayjs/locale/zh-cn';
 
 import { configureAuthSessionStorage } from '../../packages/platform-console/src/shared/api/authSessionStorage';
+import { FileParseArtifactAccess } from '../../packages/platform-console/src/features/file-parsing/fileParseArtifactAccess';
 import { PublicRouteBase } from '../../packages/platform-console/src/shared/hooks/usePublicRoute';
 import { adminTheme } from '../src/app/providers/theme';
 import { adminRoutes } from '../src/app/router/router';
@@ -13,7 +14,7 @@ import '../src/shared/styles/global.css';
 import { DemoScan } from './DemoScan';
 import { scanRoute } from './mocks/externalLogin';
 import { SessionProvider } from './SessionProvider';
-import { followInNewTab, installDemo } from './mocks/session';
+import { followInNewTab, installDemo, resolveArtifactSource } from './mocks/session';
 
 configureAuthSessionStorage({ namespace: 'saasforge.prototype', storage: 'memory' });
 const linkedTenant = installDemo();
@@ -41,7 +42,9 @@ createRoot(document.getElementById('root')!).render(
     <DraftNavigationProvider>
       <SessionProvider linkedTenant={linkedTenant}>
         <PublicRouteBase.Provider value={location.pathname + '#'}>
-          <RouterProvider router={router} future={{ v7_startTransition: true }} />
+          <FileParseArtifactAccess.Provider value={resolveArtifactSource}>
+            <RouterProvider router={router} future={{ v7_startTransition: true }} />
+          </FileParseArtifactAccess.Provider>
         </PublicRouteBase.Provider>
       </SessionProvider>
     </DraftNavigationProvider>

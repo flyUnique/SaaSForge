@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FileParseArtifact } from '../../../entities/file-parsing/types';
+import { FileParseArtifactAccess } from '../../../features/file-parsing/fileParseArtifactAccess';
 import { sourceFixtures } from '../../../features/file-parsing/fileParseSourceEvidence.fixtures';
 import { clearAuthSession, setAuthSession } from '../../../shared/api/authSessionStorage';
 
@@ -252,6 +253,17 @@ describe('FileParseArtifactGraphPanel', () => {
     expect(previewApiMocks.createFileParseArtifactPreviewUrl).toHaveBeenCalledTimes(3);
   });
 
+  it('names unnumbered input buttons using their position among previewable files', () => {
+    const input = { ...artifact(), artifactRole: 'INPUT', pageLabel: undefined, pageIndex: undefined };
+    render(<FileParseArtifactGraphPanel requestId="8001" artifacts={[
+      input, { ...input, artifactId: '602', contentType: 'application/json' },
+      { ...input, artifactId: '603', fileCode: 'image-2' }
+    ]} />);
+    expect(within(screen.getByRole('row', { name: /601/ })).getByRole('button', { name: '打开 第 1 页 预览' })).toBeVisible();
+    expect(within(screen.getByRole('row', { name: /602/ })).getByText('不可预览')).toBeVisible();
+    expect(within(screen.getByRole('row', { name: /603/ })).getByRole('button', { name: '打开 第 2 页 预览' })).toBeVisible();
+  });
+
   it('uses human page numbers in the artifact table when no page label was recorded', async () => {
     const pages = [{ ...artifact(), pageLabel: undefined, pageIndex: 0 },
       { ...artifact(), artifactId: '602', pageLabel: undefined, pageIndex: 1 }];
@@ -275,10 +287,14 @@ describe('FileParseArtifactGraphPanel', () => {
 
   it.each([{ fileCode: 'other-file' }, { requestId: '8000' }, { artifactId: '602' }, { expiresAt: '2000-01-01T00:00:00Z' }, { expiresAt: 'invalid' }])('rejects an expired or mismatched grant %j', async mismatch => {
     previewApiMocks.createFileParseArtifactPreviewUrl.mockResolvedValue({ ...preview(), ...mismatch });
-    render(<FileParseArtifactGraphPanel requestId="8001" artifacts={[artifact()]} />);
+    const resolve = vi.fn(() => 'blob:local');
+    render(<FileParseArtifactAccess.Provider value={resolve}>
+      <FileParseArtifactGraphPanel requestId="8001" artifacts={[artifact()]} />
+    </FileParseArtifactAccess.Provider>);
     await userEvent.click(screen.getByRole('button', { name: '打开 page 1 预览' }));
     expect(await screen.findByText('预览失败')).toBeInTheDocument();
     expect(screen.queryByRole('img', { name: 'page 1' })).not.toBeInTheDocument();
+    expect(resolve).not.toHaveBeenCalled();
   });
 });
 

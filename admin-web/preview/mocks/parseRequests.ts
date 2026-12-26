@@ -1,4 +1,5 @@
 import type { SubmitFileParseDebugRequestPayload } from '../../../packages/platform-console/src/entities/file-parsing/types';
+import { inputArtifacts, resolveInputs, type ParseInputFiles, type ParseInputs } from './parseInputs';
 import { evidenceArtifact, extractionPages, extractions } from './parseTimeline';
 import { parseFlowFacts } from './parseFlows';
 import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
@@ -31,7 +32,8 @@ function makeRequest(
   createdAt: string,
   profileVersionId: string,
   submission?: SubmitFileParseDebugRequestPayload,
-  job?: ReturnType<Enqueue>
+  job?: ReturnType<Enqueue>,
+  inputs: ParseInputs = []
 ) {
   const asyncJobId = job?.jobId ?? requestId + '90';
   const files = submission?.files;
@@ -97,10 +99,11 @@ function makeRequest(
         }
       ]
     : [];
+  const originals = inputArtifacts(requestId, createdAt, inputs);
   const artifact = {
     ...sampleArtifact,
     artifactId,
-    inputItemId: requestId + '51',
+    inputItemId: originals[0]?.inputItemId ?? requestId + '51',
     stageReceiptId: receiptId,
     artifactRole: 'PREPROCESS_PAGE',
     groupable: true,
@@ -142,7 +145,7 @@ function makeRequest(
     inputFileCode,
     inputItemCount: files?.length ?? 1,
     detailStatusRevealed: true,
-    artifactCount: 2,
+    artifactCount: originals.length + 2,
     groupCount: 1,
     candidateItemCount: 0,
     qualityScore: ready ? 96 : undefined,
@@ -150,7 +153,7 @@ function makeRequest(
     warningIssueCount: 0,
     blockingIssueCount: issues.length,
     safeSummary,
-    artifacts: [artifact, attachment],
+    artifacts: originals.concat(artifact, attachment),
     groups,
     issues,
     stageTimeline: [stage],
@@ -197,12 +200,13 @@ function makeRequest(
     });
   }
   if (ready) provide(requestId === '101' ? 3 : 1);
-  return { row, items, checkpoint, provide, job };
+  return { row, items, checkpoint, provide, job, inputs };
 }
 export function createParseRequests(
   tenantId: string,
   profiles: ReturnType<typeof createParseProfiles>,
-  enqueue: Enqueue
+  enqueue: Enqueue,
+  storage: ParseInputFiles
 ) {
   let seq = 200;
   const demoVersionId = profiles.get(demoCode).currentVersionId!;
@@ -216,7 +220,7 @@ export function createParseRequests(
   );
   const receipts = new Map<string, { requestId: string; fingerprint: string }>();
   const find = (id: string) => record(requests, (item) => item.row.requestId === id);
-  function handle(request: DemoRequest) {
+  async function handle(request: DemoRequest) {
     const { path, method, params, body } = request;
     if (path === '/file-parsing/debug/requests') {
       const input = body as SubmitFileParseDebugRequestPayload;
@@ -227,6 +231,7 @@ export function createParseRequests(
       const demo = profile.businessHandlerCode === 'file-parsing.demo-batch-v1';
       if (demo && bizType !== 'FILE_PARSE_DEMO_BATCH')
         throw new MockFailure('示例配置需要 FILE_PARSE_DEMO_BATCH 业务类型');
+      const inputs = await resolveInputs(input, storage);
       const key = JSON.stringify([profileCode, idempotencyKey]);
       const fingerprint = JSON.stringify([profileVersionId, bizType, bizId, files]);
       const prior = receipts.get(key);
@@ -247,7 +252,7 @@ export function createParseRequests(
       );
       job.triggerMode = 'THREAD';
       job.priority = input.priority ?? job.priority;
-      requests.unshift(makeRequest(requestId, status, now(), profileVersionId, input, job));
+      requests.unshift(makeRequest(requestId, status, now(), profileVersionId, input, job, inputs));
       receipts.set(key, { requestId, fingerprint });
       return { requestId, profileVersionId, status, asyncJobId: job.jobId, reusedExisting: false };
     }
@@ -267,7 +272,7 @@ export function createParseRequests(
         params
       );
     }
-    const { row, items, checkpoint, provide, job } = find(id);
+    const { row, items, checkpoint, provide, job, inputs } = find(id);
     if (!action) {
       const stages = extractions(row);
       if (!stages.length) return row;
@@ -280,12 +285,17 @@ export function createParseRequests(
     }
     if (action === 'artifacts' && op === 'preview-url') {
       const artifact = record(row.artifacts, (item) => item.artifactId === ref);
+      const original =
+        artifact.artifactRole === 'INPUT' ? record(inputs, (input) => input.fileCode === artifact.fileCode) : undefined;
+      if (original && !['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(original.contentType))
+        throw new MockFailure('当前文件类型不支持预览');
+      const expiresAt = new Date(Date.now() + 600000).toISOString();
       return {
         ...artifact,
         requestId: id,
-        url: artifact.pageIndex ? attachmentUrl : sampleUrl,
-        filename: artifact.pageLabel + '.svg',
-        expiresAt: new Date(Date.now() + 600000).toISOString()
+        url: original ? original.upload.previewUrl(expiresAt) : artifact.pageIndex ? attachmentUrl : sampleUrl,
+        filename: original?.upload.filename ?? artifact.pageLabel + '.svg',
+        expiresAt
       };
     }
     function update(status: string) {

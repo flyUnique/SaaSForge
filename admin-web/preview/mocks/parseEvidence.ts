@@ -101,7 +101,7 @@ export function createEvidence(
 ) {
   return async ({ path, params }: DemoRequest, requestId: string, debug?: DebugExecution) => {
     if (path.startsWith('/file-parsing/debug/demo-profile/reference')) return reference(path.endsWith('/file'));
-    const { row } = requests.find(requestId);
+    const { row, inputs } = requests.find(requestId);
     const sources = extractionPages(row);
     const artifact = sources[0],
       sourceArtifactId = artifact.artifactId,
@@ -268,6 +268,10 @@ export function createEvidence(
         sources,
         (item) => item.artifactId === id && (!debug || debug.pageIds.includes(item.artifactId))
       );
+      if (source.artifactRole === 'INPUT') {
+        const input = record(inputs, (item) => item.fileCode === source.fileCode);
+        return new Response(input.upload.read(), { headers: { 'Content-Disposition': 'attachment' } });
+      }
       const body = await sampleImage(source.pageIndex === 1 ? attachmentUrl : sampleUrl);
       return new Response(body, { headers: { 'Content-Disposition': 'inline; filename="sample.png"' } });
     }
@@ -284,9 +288,10 @@ export function createEvidence(
       };
       const sideFiles = files.filter((item) => item.side === side);
       const entries = layoutEvidence(requestId, debug?.pageIds ?? sources.map((item) => item.artifactId), sideFiles)
-        .map((item) => {
+        .flatMap((item) => {
           const source = record(row.artifacts, (page) => page.artifactId === item.sourceArtifactId);
           const { pageIndex } = source;
+          if (pageIndex === undefined || !source.width || !source.height) return [];
           const { left, right } = blocks[pageIndex];
           return {
             ...context,

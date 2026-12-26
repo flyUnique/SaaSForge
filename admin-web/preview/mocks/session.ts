@@ -59,6 +59,7 @@ function createSession(tenantId: string) {
   const bi = createBiDemo(exchange);
   const reports = createReportsDemo(bi.reportDatasets, files);
   return {
+    resolvePreview: files.resolvePreview,
     enqueueForApp: operations.enqueueForApp,
     advanceJobs: operations.advance,
     directory,
@@ -73,7 +74,7 @@ function createSession(tenantId: string) {
         credentials,
         operations.enqueue
       ),
-      createParsing(tenantId, operations.enqueue, ai.extractionProfiles, credentials),
+      createParsing(tenantId, operations.enqueue, ai.extractionProfiles, credentials, files),
       agents.handle,
       createWorkflows(tenantId, tenant),
       createNotifications(
@@ -154,6 +155,13 @@ export function followInNewTab(path: string) {
         }
       : undefined);
   openConsoleTab(path, identity);
+}
+
+export function resolveArtifactSource({ fileCode, url }: { fileCode: string; url: string }) {
+  if (!url.startsWith(new URL('./attachment.html#', location.href).href)) return url;
+  const source = sessions.get(active)?.resolvePreview(fileCode, url);
+  if (!source) throw new MockFailure('预览授权已失效', 410);
+  return source;
 }
 
 export function selectDemoTenant(tenantId: string) {

@@ -5,7 +5,14 @@ export function createFilesDemo() {
   const previews = createShareSession('attachment-');
   const files = new Map<
     string,
-    { name: string; create: () => Promise<Blob>; url?: string; type?: string; templateVersionId?: string }
+    {
+      name: string;
+      create: () => Promise<Blob>;
+      url?: string;
+      type?: string;
+      templateVersionId?: string;
+      previewGrant?: string;
+    }
   >();
   function add(code: string, name: string, create: () => Promise<Blob>, templateVersionId?: string) {
     const previous = files.get(code);
@@ -13,6 +20,45 @@ export function createFilesDemo() {
     files.set(code, { name, create, templateVersionId });
   }
   const uploads = new Map<string, Record<string, unknown>>();
+  function cacheUrl(entry: { url?: string; type?: string }, blob: Blob) {
+    entry.type = blob.type;
+    return (entry.url ??= URL.createObjectURL(blob));
+  }
+  function shareAttachment(fileCode: string, blob: Blob, expiresAt: string) {
+    const file = files.get(fileCode);
+    const token = previews.publish(fileCode, () => {
+      if (!file || files.get(fileCode) !== file || Date.parse(expiresAt) <= Date.now())
+        throw new MockFailure('附件已过期', 410);
+      return blob;
+    });
+    return new URL('./attachment.html#' + token, location.href).href;
+  }
+  function resolvePreview(fileCode: string, grant: string) {
+    const entry = files.get(fileCode);
+    return entry?.previewGrant === grant ? entry.url : undefined;
+  }
+  async function boundUpload(
+    fileCode: string,
+    binding: { filePurpose: string; bizType: string; bizId: string; bizRole: string }
+  ) {
+    const entry = files.get(fileCode);
+    const upload = uploads.get(fileCode);
+    if (!entry || !upload || Object.entries(binding).some(([key, value]) => upload[key] !== value))
+      throw new MockFailure('上传文件与当前业务引用不匹配');
+    const blob = await entry.create();
+    const read = () => {
+      if (files.get(fileCode) !== entry || uploads.get(fileCode) !== upload)
+        throw new MockFailure('演示文件已过期', 410);
+      return blob;
+    };
+    const previewUrl = (expiresAt: string) => {
+      const source = read();
+      cacheUrl(entry, source);
+      entry.previewGrant = shareAttachment(fileCode, source, expiresAt);
+      return entry.previewGrant;
+    };
+    return { filename: entry.name, read, previewUrl };
+  }
   function handle({ path, method, body, params }: DemoRequest) {
     if (path === '/files/direct-upload' && method === 'POST') {
       const file = body.file;
@@ -56,11 +102,6 @@ export function createFilesDemo() {
       const expiresAt = new Date(Date.now() + 600000).toISOString();
       if (upload?.bizType === 'IM_ATTACHMENT_DRAFT' && body.action === 'PREVIEW') {
         const blob = await file.create();
-        const token = previews.publish(fileCode, () => {
-          if (files.get(fileCode) !== file || Date.parse(expiresAt) < Date.now())
-            throw new MockFailure('附件已过期', 410);
-          return blob;
-        });
         return {
           fileCode,
           action: body.action,
@@ -69,14 +110,13 @@ export function createFilesDemo() {
           filename: file.name,
           contentType: blob.type,
           expiresAt,
-          url: new URL('./attachment.html#' + token, location.href).href
+          url: shareAttachment(fileCode, blob, expiresAt)
         };
       }
       if (!file.url) {
         const blob = await file.create();
         if (files.get(fileCode) !== file) throw new MockFailure('演示文件已过期', 410);
-        file.url ??= URL.createObjectURL(blob);
-        file.type = blob.type;
+        cacheUrl(file, blob);
       }
       return {
         fileCode,
@@ -121,5 +161,5 @@ export function createFilesDemo() {
     files.clear();
     uploads.clear();
   }
-  return { add, handle, close, discard, templateSource };
+  return { add, handle, close, discard, templateSource, boundUpload, resolvePreview };
 }

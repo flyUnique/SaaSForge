@@ -42,6 +42,7 @@ describe('fileParsingApi', () => {
     { requestId: 8001 }, { artifactId: 601 }, { requestId: '0' }, { artifactId: '9223372036854775808' },
     { requestId: '8002' }, { artifactId: '602' }, { fileCode: '' }, { url: '' },
     { url: 'javascript:alert(1)' }, { url: 'https://fixture:credential@files.example.test/page.png' },
+    { url: 'blob:https://files.example.test/unverified' },
     { filename: null }, { contentType: [] }, { expiresAt: undefined }
   ])('rejects malformed or differently owned artifact preview grants: %j', async invalid => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response({

@@ -1,9 +1,10 @@
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { Alert, Button, Card, Modal, Spin, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import type { FileParseArtifact } from '../../../entities/file-parsing/types';
+import { FileParseArtifactAccess } from '../../../features/file-parsing/fileParseArtifactAccess';
 import { readArtifactFieldEvidence, resolveArtifactRegion, type SourceHighlight } from '../../../features/file-parsing/fileParseSourceEvidence';
 import { FileParseSourceEvidenceControls, FileParseSourceEvidenceImage } from '../../../features/file-parsing/FileParseSourceEvidencePreview';
 import type { FileAccessUrl } from '../../../shared/api/fileApi';
@@ -30,9 +31,12 @@ export function FileParseArtifactGraphPanel({ requestId, artifacts }: FileParseA
 }
 
 function ArtifactGraphOwner({ requestId, artifacts, session }: FileParseArtifactGraphPanelProps & { session: string | null }) {
+  const mediaSource = useContext(FileParseArtifactAccess);
   const [previewByArtifactId, setPreviewByArtifactId] = useState<Record<string, PreviewState>>({});
   const previews = useRef<Record<string, PreviewState>>({});
   const pending = useRef(new Map<string, AbortController>());
+  const pageButtons = useRef<HTMLElement>(null);
+  const reload = useRef<HTMLButtonElement>(null);
   const mounted = useRef(true);
   const [activeArtifactId, setActiveArtifactId] = useState<string>();
   const [highlight, setHighlight] = useState<SourceHighlight>();
@@ -41,7 +45,11 @@ function ArtifactGraphOwner({ requestId, artifacts, session }: FileParseArtifact
     () => artifacts.filter((artifact) => isPreviewableContent(artifact.contentType)),
     [artifacts]
   );
-  const selectedPreviewIndex = previewableArtifacts.findIndex((artifact) => artifact.artifactId === activeArtifactId);
+  const previewIndices = useMemo(
+    () => new Map(previewableArtifacts.map((artifact, index) => [artifact.artifactId, index])),
+    [previewableArtifacts]
+  );
+  const selectedPreviewIndex = activeArtifactId ? previewIndices.get(activeArtifactId) ?? -1 : -1;
   const activeIndex = selectedPreviewIndex >= 0 ? selectedPreviewIndex : 0;
   const activeArtifact = selectedPreviewIndex >= 0 ? previewableArtifacts[activeIndex] : undefined;
   const activePreview = activeArtifact ? previewByArtifactId[activeArtifact.artifactId] : undefined;
@@ -68,7 +76,7 @@ function ArtifactGraphOwner({ requestId, artifacts, session }: FileParseArtifact
         || !Number.isFinite(Date.parse(grant.expiresAt)) || Date.parse(grant.expiresAt) <= Date.now()) {
         throw new Error('Invalid file parse artifact preview');
       }
-      updatePreview(artifact.artifactId, { access: { ...grant, action: 'PREVIEW', method: 'GET', headers: {} } });
+      updatePreview(artifact.artifactId, { access: { ...grant, url: mediaSource(grant), action: 'PREVIEW', method: 'GET', headers: {} } });
     } catch {
       if (valid()) updatePreview(artifact.artifactId, { error: true });
     } finally {
@@ -118,6 +126,10 @@ function ArtifactGraphOwner({ requestId, artifacts, session }: FileParseArtifact
       return;
     }
     const nextIndex = Math.min(Math.max(activeIndex + offset, 0), previewableArtifacts.length - 1);
+    // At either end the paging button becomes disabled. Keep keyboard focus inside the preview.
+    if (nextIndex === 0 || nextIndex === previewableArtifacts.length - 1) {
+      pageButtons.current?.querySelectorAll('button')[nextIndex]?.focus();
+    }
     openArtifact(previewableArtifacts[nextIndex]?.artifactId);
   }
 
@@ -139,6 +151,7 @@ function ArtifactGraphOwner({ requestId, artifacts, session }: FileParseArtifact
       render: (_, artifact) => (
         <ArtifactPreviewButton
           artifact={artifact}
+          index={previewIndices.get(artifact.artifactId)}
           state={previewByArtifactId[artifact.artifactId]}
           onOpen={() => openArtifact(artifact.artifactId)}
         />
@@ -203,7 +216,7 @@ function ArtifactGraphOwner({ requestId, artifacts, session }: FileParseArtifact
       >
         {activeArtifact ? (
           <div className="file-parse-artifact-preview-layout">
-            <aside className="file-parse-artifact-preview-pages">
+            <aside ref={pageButtons} className="file-parse-artifact-preview-pages">
               {previewableArtifacts.map((artifact, index) => {
                 const pageName = artifactPageName(artifact, index);
                 const pageNumber = artifactPageNumber(artifact, index);
@@ -216,13 +229,14 @@ function ArtifactGraphOwner({ requestId, artifacts, session }: FileParseArtifact
                           ? 'file-parse-artifact-preview-page active'
                           : 'file-parse-artifact-preview-page'
                       }
+                      aria-current={index === activeIndex ? 'page' : undefined}
                       onClick={() => openArtifact(artifact.artifactId)}
                     >
                       <span className="file-parse-artifact-preview-thumb">
                         <Typography.Text type="secondary">{isPdfContent(artifact.contentType) ? 'PDF' : '图片'}</Typography.Text>
                       </span>
                       <strong>第 {pageNumber} 页</strong>
-                      <small>{pageName}</small>
+                      {artifact.pageLabel && <small>{pageName}</small>}
                     </Button>
                   </Tooltip>
                 );
@@ -245,11 +259,11 @@ function ArtifactGraphOwner({ requestId, artifacts, session }: FileParseArtifact
                   下一页
                 </Button>
                 <FileParseSourceEvidenceControls evidence={evidence} region={activeRegion} available={hasPreview} onSelect={selectHighlight} />
-                <Button size="small" disabled={activePreview?.loading} onClick={() => void loadPreview(activeArtifact, true)}>重新读取预览</Button>
+                <Button ref={reload} size="small" loading={activePreview?.loading} onClick={() => void loadPreview(activeArtifact, true)}>重新读取预览</Button>
               </div>
               <div className="file-parse-artifact-preview-stage">
                 {activePreview?.loading && <span role="status"><Spin /> 正在读取预览</span>}
-                {activePreview?.error && <Alert type="error" message="预览失败" action={<Button onClick={() => void loadPreview(activeArtifact, true)}>重试预览</Button>} />}
+                {activePreview?.error && <Alert type="error" message="预览失败" action={<Button onClick={() => { reload.current?.focus(); void loadPreview(activeArtifact, true); }}>重试预览</Button>} />}
                 {activePreview?.access && (highlight?.artifactId === activeArtifact.artifactId ? (
                   <FileParseSourceEvidenceImage artifact={activeArtifact} access={activePreview.access} highlight={highlight} />
                 ) : <PreviewMedia
@@ -269,17 +283,19 @@ function ArtifactGraphOwner({ requestId, artifacts, session }: FileParseArtifact
 
 function ArtifactPreviewButton({
   artifact,
+  index,
   state,
   onOpen
 }: {
   artifact: FileParseArtifact;
+  index?: number;
   state?: PreviewState;
   onOpen: () => void;
 }) {
-  const label = artifactPageName(artifact, 0);
-  if (!isPreviewableContent(artifact.contentType)) {
+  if (index === undefined) {
     return <Typography.Text type="secondary">不可预览</Typography.Text>;
   }
+  const label = artifactPageName(artifact, index);
   return (
     <Button
       htmlType="button"

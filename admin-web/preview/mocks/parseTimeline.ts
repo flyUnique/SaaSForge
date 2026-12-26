@@ -35,7 +35,10 @@ export type DebugExecution = {
 
 export function extractionPages(row: Row) {
   const { artifactIds } = row.groups[0].safeSummary as { artifactIds?: string[] };
-  return artifactIds?.map((id) => record(row.artifacts, (page) => page.artifactId === id)) ?? row.artifacts;
+  return (
+    artifactIds?.map((id) => record(row.artifacts, (page) => page.artifactId === id)) ??
+    row.artifacts.filter((page) => page.artifactRole === 'PREPROCESS_PAGE')
+  );
 }
 
 // Each terminal extraction owns its evidence. A retry never changes the failed receipt.
