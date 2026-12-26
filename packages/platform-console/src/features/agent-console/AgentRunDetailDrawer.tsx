@@ -23,12 +23,13 @@ import { useAgentRunReplay } from './useAgentRunReplay';
 import { AgentRunComparison } from './AgentRunComparison';
 import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
 import { usePermission } from '../permissions/usePermission';
-import { isAgentRunActive, useAgentRunPolling } from './useAgentRunPolling';
+import { isAgentRunActive, useAgentRunPolling, useObservedRun, type RunStatusObserver } from './useAgentRunPolling';
 
 type AgentRunDetailDrawerProps = {
   runId?: string;
   returnFocusTo?: DrawerFocusReturnTarget;
   onClose: () => void;
+  onRunStatus?: RunStatusObserver;
   onConversation: (threadId: string, runId: string) => void;
 };
 
@@ -49,6 +50,7 @@ function AgentRunDetailDrawerContent({
   returnFocusTo,
   onClose,
   onConversation,
+  onRunStatus,
   target,
   principalId,
   canInspect,
@@ -60,6 +62,7 @@ function AgentRunDetailDrawerContent({
   const { message } = useFeedback();
   const { detail, error, refresh } = useAgentRunPolling(Boolean(runId), runId);
   const selectedId = detail?.run.runId;
+  useObservedRun(selectedId === runId ? detail?.run : undefined, onRunStatus);
   const terminal = !!detail && !isAgentRunActive(detail.run.status);
   const { events, error: eventError, busy: loadingEvents, more, mode, label, loadMore } = useAgentRunEvents(selectedId, !terminal);
   const invocations = useAgentRunInvocations(canInspect ? selectedId : undefined, terminal);

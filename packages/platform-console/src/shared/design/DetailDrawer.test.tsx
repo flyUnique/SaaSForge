@@ -108,3 +108,25 @@ it('keeps Escape in the drawer when submitting disables the focused button', asy
   view.rerender(content(true));
   await waitFor(() => expect(input).toHaveFocus());
 });
+
+it('keeps the next drawer focused when a closing drawer restores its page trigger', async () => {
+  const opener = document.createElement('button');
+  document.body.appendChild(opener);
+  try {
+    opener.focus();
+    const afterClose = vi.fn((open: boolean) => {
+      if (!open) screen.getByRole('textbox', { name: '继续输入' }).focus();
+    });
+    const content = (first: boolean) => <>
+      <DetailDrawer open={first} title="提交运行" afterOpenChange={afterClose}>新建运行</DetailDrawer>
+      <DetailDrawer open={!first} title="对话"><Input aria-label="继续输入" /></DetailDrawer>
+    </>;
+    const view = renderWithDesign(content(true));
+    await waitFor(() => expect(afterClose).toHaveBeenCalledWith(true));
+    view.rerender(content(false));
+    await waitFor(() => expect(afterClose).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '继续输入' })).toHaveFocus());
+  } finally {
+    opener.remove();
+  }
+});

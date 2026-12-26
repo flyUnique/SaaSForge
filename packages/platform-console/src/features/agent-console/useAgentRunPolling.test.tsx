@@ -2,7 +2,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRunDetail } from '../../entities/agent/types';
 import { ApiError } from '../../shared/api/httpClient';
-import { useAgentRunPolling } from './useAgentRunPolling';
+import { useAgentRunPolling, useObservedRun } from './useAgentRunPolling';
 
 const api = vi.hoisted(() => ({ getAgentRun: vi.fn() }));
 vi.mock('../../shared/api/agentApi', () => api);
@@ -11,6 +11,21 @@ function run(status: 'RUNNING' | 'SUCCEEDED', id = '1') {
 }
 
 describe('useAgentRunPolling', () => {
+  it('reports each observed run and status once until the drawer closes', () => {
+    const notify = vi.fn();
+    const view = renderHook((current?: AgentRunDetail['run']) => {
+      useObservedRun(current, (id, status) => notify(id, status));
+    }, { initialProps: run('RUNNING').run as AgentRunDetail['run'] | undefined });
+    view.rerender(run('RUNNING').run);
+    view.rerender(run('SUCCEEDED').run);
+    view.rerender(run('SUCCEEDED', '2').run);
+    view.rerender(undefined);
+    view.rerender(run('SUCCEEDED', '2').run);
+    expect(notify.mock.calls).toEqual([
+      ['1', 'RUNNING'], ['1', 'SUCCEEDED'], ['2', 'SUCCEEDED'], ['2', 'SUCCEEDED']
+    ]);
+  });
+
   afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); });
   it.each([401, 403, 404, 410])('clears details and stops background reads after HTTP %d', async status => {
     vi.useFakeTimers();

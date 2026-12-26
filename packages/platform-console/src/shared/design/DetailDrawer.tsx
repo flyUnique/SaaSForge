@@ -81,11 +81,19 @@ export function DetailDrawer(props: DetailDrawerProps) {
       })}
       afterOpenChange={(open) => {
         afterOpenChange?.(open);
-        // As in ConsoleNavigation, run after rc-drawer restores its own (possibly stale) trigger.
-        if (!open && focusTarget.current)
-          queueMicrotask(() => {
-            if (!currentOpen.current) restoreOverlayFocus(focusTarget.current);
-          });
+        if (open) return;
+        // rc-drawer focuses its page trigger after this callback, even if the next
+        // drawer is already open. Keep keyboard events inside the new drawer.
+        const active = document.activeElement;
+        const next = active instanceof HTMLElement && active.closest('.ant-drawer-open') ? active : null;
+        if (!next && !focusTarget.current) return;
+        queueMicrotask(() => {
+          if (currentOpen.current) return;
+          if (focusTarget.current) restoreOverlayFocus(focusTarget.current);
+          else if (next?.closest('.ant-drawer-open') && !document.activeElement?.closest('.ant-drawer-open, [role="dialog"]')) {
+            restoreOverlayFocus(() => next);
+          }
+        });
       }}
     />
   );

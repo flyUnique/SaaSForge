@@ -53,6 +53,65 @@ describe('useAgentConsoleData', () => {
       beforeRunId: undefined
     });
   });
+  it('rechecks loaded run and thread pages when a conversation leaves the active filter', async () => {
+    api.listAgentRuns
+      .mockResolvedValueOnce({ items: [{ runId: '6', status: 'RUNNING' }], nextRunId: '6' })
+      .mockResolvedValueOnce({ items: [{ runId: '5', status: 'RUNNING' }], nextRunId: '5' })
+      .mockResolvedValueOnce({ items: [{ runId: '5', status: 'RUNNING' }], nextRunId: '5' })
+      .mockResolvedValueOnce({ items: [{ runId: '4', status: 'RUNNING' }] });
+    api.listAgentThreads
+      .mockResolvedValueOnce({ items: [{ threadId: '2' }], nextBeforeThreadId: '2' })
+      .mockResolvedValueOnce({ items: [{ threadId: '1' }] })
+      .mockResolvedValueOnce({ items: [{ threadId: '3' }], nextBeforeThreadId: '3' })
+      .mockResolvedValueOnce({ items: [{ threadId: '2' }], nextBeforeThreadId: '2' });
+    const view = renderHook(() => useAgentConsoleData({ ...base, runStatuses: ['RUNNING'] }));
+    await waitFor(() => expect(view.result.current.runs.cursor).toBe('6'));
+    await act(async () => {
+      await view.result.current.runs.loadMore();
+      await view.result.current.threads.loadMore();
+    });
+    await act(async () => view.result.current.threads.refresh());
+    expect(view.result.current.threads.items.map(item => item.threadId)).toEqual(['3', '2']);
+    expect(view.result.current.threads.cursor).toBe('2');
+    act(() => view.result.current.observeRun('6', 'RUNNING'));
+    expect(api.listAgentRuns).toHaveBeenCalledTimes(2);
+    act(() => view.result.current.observeRun('6', 'SUCCEEDED'));
+    await waitFor(() => expect(view.result.current.runs.items.map(item => item.runId)).toEqual(['5', '4']));
+    expect(api.listAgentRuns).toHaveBeenLastCalledWith({ status: ['RUNNING'], limit: 50, beforeRunId: '5' });
+    expect(view.result.current.runs.cursor).toBeUndefined();
+  });
+
+  it('discards a pending second page of a refresh when the run filter changes', async () => {
+    let complete!: (page: unknown) => void;
+    const pending = new Promise(resolve => { complete = resolve; });
+    api.listAgentThreads.mockResolvedValue({ items: [] });
+    api.listAgentRuns
+      .mockResolvedValueOnce({ items: [{ runId: '8' }], nextRunId: '8' })
+      .mockResolvedValueOnce({ items: [{ runId: '7' }] })
+      .mockResolvedValueOnce({ items: [{ runId: '6' }], nextRunId: '6' })
+      .mockReturnValueOnce(pending)
+      .mockResolvedValueOnce({ items: [{ runId: '5', status: 'FAILED' }], nextRunId: '5' });
+    const view = renderHook(
+      (status: AgentRunStatus) => useAgentConsoleData({ ...base, runStatuses: [status] }),
+      { initialProps: 'RUNNING' as AgentRunStatus }
+    );
+    await waitFor(() => expect(view.result.current.runs.cursor).toBe('8'));
+    await act(() => view.result.current.runs.loadMore());
+    let refreshing!: Promise<void>;
+    act(() => { refreshing = view.result.current.runs.refresh(); });
+    await waitFor(() => expect(api.listAgentRuns).toHaveBeenCalledTimes(4));
+    expect(view.result.current.runs.items.map(item => item.runId)).toEqual(['8', '7']);
+    view.rerender('FAILED');
+    await waitFor(() => expect(view.result.current.runs.cursor).toBe('5'));
+    await act(async () => {
+      complete({ items: [{ runId: '4' }] });
+      await refreshing;
+    });
+    expect(view.result.current.runs.items.map(item => item.runId)).toEqual(['5']);
+    expect(view.result.current.runs.cursor).toBe('5');
+    expect(api.listAgentRuns).toHaveBeenCalledTimes(5);
+  });
+
   it('keeps successful data visible when a sibling list fails', async () => {
     api.listAgentRuns.mockResolvedValue({ items: [{ runId: '2', status: 'RUNNING' }], nextRunId: '2' });
     api.listAgentThreads.mockRejectedValue(new Error('thread access unavailable'));

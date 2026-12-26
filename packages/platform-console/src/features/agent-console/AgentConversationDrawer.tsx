@@ -1,4 +1,4 @@
-import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
+import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../shared/design/DetailDrawer';
 import { Alert, Button, Input, Space, Typography } from 'antd';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { AgentRunSubmission } from '../../entities/agent/types';
@@ -12,7 +12,7 @@ import { useAgentConversationMessages } from './useAgentConversationMessages';
 import { agentContinuationBlocked, agentSendContent } from './agentSendConfirmation';
 import { useAgentSendConfirmation } from './useAgentSendConfirmation';
 import { AgentReceiptActions } from './AgentReceiptActions';
-import { isAgentRunActive } from './useAgentRunPolling';
+import { isAgentRunActive, useObservedRun, type RunStatusObserver } from './useAgentRunPolling';
 import './AgentConversationDrawer.css';
 
 export type AgentConversationDrawerProps = {
@@ -26,9 +26,11 @@ export type AgentConversationDrawerProps = {
   canDecide?: boolean;
   readOnlyReason?: string;
   onClose: () => void;
+  returnFocusTo?: DrawerFocusReturnTarget;
   onStartNew?: () => void;
   onTrace?: (runId: string, opener: HTMLElement) => void;
   onUpdated?: () => void | Promise<void>;
+  onRunStatus?: RunStatusObserver;
   onApprovalDecided?: () => void | Promise<void>;
 };
 
@@ -39,7 +41,7 @@ export function AgentConversationDrawer(props: AgentConversationDrawerProps) {
 
 function ConversationSession({
   open, threadId, initialRunId, canRead = true, canRun, canCancel, canReadApproval, canDecide,
-  readOnlyReason, onClose, onStartNew, onTrace, onUpdated, onApprovalDecided
+  readOnlyReason, onClose, returnFocusTo, onStartNew, onTrace, onUpdated, onRunStatus, onApprovalDecided
 }: AgentConversationDrawerProps) {
   const history = useAgentConversationMessages(open && canRead, threadId);
   const historyId = useId();
@@ -51,6 +53,7 @@ function ConversationSession({
   const [receipt, setReceipt] = useState<AgentRunSubmission>();
   const resultRef = useRef<HTMLSpanElement>(null);
   const run = history.head?.latestRun;
+  useObservedRun(open && canRead && history.head?.threadId === threadId ? run : undefined, onRunStatus);
   const purpose = history.head?.executionPurpose;
   const continuationReadOnly = readOnlyReason ?? (purpose === 'PREVIEW' ? '请在 Studio 预览中继续此会话。'
     : purpose === 'EVALUATION' ? '此会话由评估任务管理。' : undefined);
@@ -106,7 +109,7 @@ function ConversationSession({
   const canCompose = canRead && !continuationReadOnly;
   const inputDisabled = !canRun || cancellation.busy || !!sending.pending || !!sending.issue || !!blockCode;
   const errors = [...new Set([sending.error, cancellation.error, error].filter(Boolean))];
-  return <Drawer title="Agent 对话" open={open} width={820} onClose={onClose} destroyOnHidden
+  return <Drawer title="Agent 对话" open={open} width={820} onClose={onClose} returnFocusTo={returnFocusTo} destroyOnHidden
     classNames={{ body: 'agent-conversation-body' }}>
     <div className="agent-conversation">
       {canRead ? <Space wrap>

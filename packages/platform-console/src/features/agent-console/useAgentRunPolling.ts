@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgentRunDetail, AgentRunStatus } from '../../entities/agent/types';
 import { getAgentRun } from '../../shared/api/agentApi';
 import { ApiError, StaleAuthSessionError } from '../../shared/api/httpClient';
@@ -10,6 +10,27 @@ export function stopAgentRunReads(error: unknown) {
 
 export function isAgentRunActive(status: AgentRunStatus) {
   return status === 'QUEUED' || status === 'RUNNING' || status === 'WAITING_APPROVAL' || status === 'CANCEL_REQUESTED';
+}
+
+export type RunStatusObserver = (runId: string, status: AgentRunStatus) => void;
+
+/** Forward transitions from either drawer without reloading on every poll or parent render. */
+export function useObservedRun(
+  run: { runId: string; status: AgentRunStatus } | undefined,
+  onStatus?: RunStatusObserver
+) {
+  const last = useRef<{ runId: string; status: AgentRunStatus }>();
+  const runId = run?.runId;
+  const status = run?.status;
+  useEffect(() => {
+    if (!runId || !status || !onStatus) {
+      last.current = undefined;
+      return;
+    }
+    if (last.current?.runId === runId && last.current.status === status) return;
+    last.current = { runId, status };
+    onStatus(runId, status);
+  }, [onStatus, runId, status]);
 }
 
 /** Poll only an open selection; ignore responses from closed or replaced selections. */

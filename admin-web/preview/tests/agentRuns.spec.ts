@@ -1,6 +1,13 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { test, openMenu, choose } from './console';
 
+async function clearRunFilters(main: Locator) {
+  const states = main.getByRole('combobox', { name: '运行状态' });
+  await states.click();
+  for (let i = 0; i < 4; i++) await states.press('Backspace');
+  await states.press('Escape');
+  return states;
+}
 async function agents(page: Page, tab = '运行调试') {
   await openMenu(page, '/platform/agents');
   const main = page.locator('main');
@@ -39,10 +46,7 @@ test('运行状态多选、会话与运行分别加载下一页，取消后保�
   const trace = await current.getByText(/^trace-/).innerText();
   await current.getByText('取消').click();
   await expect(runs).toHaveCount(3);
-  const states = main.getByRole('combobox', { name: '运行状态' });
-  await states.click();
-  for (let i = 0; i < 4; i++) await states.press('Backspace');
-  await states.press('Escape');
+  const states = await clearRunFilters(main);
   await expect(runs).toHaveCount(50);
   await expect(runs.filter({ hasText: trace })).toContainText('已取消');
   await main.getByText('加载更多运行').click();
@@ -196,4 +200,130 @@ test('对话中取消新运行，任务中心可继续打开终态详情，步�
   await page.keyboard.press('Escape');
   await expect(detail).toBeHidden();
   await expect(job.getByRole('button', { name: '查看' })).toBeFocused();
+});
+
+test('高级消息切换保留两份草稿、字段校验和删除，刷新对话与模型调用后回到最终回答', async ({ consolePage: page }) => {
+  const { main, drawer, action } = await agents(page);
+  await main.getByText('发起 Agent Run').click();
+  const plain = drawer.getByLabel('用户消息', { exact: true });
+  await plain.fill('打开前的消息');
+  const more = drawer.getByText('高级：完整 JSON 消息', { exact: true });
+  await more.click();
+  const field = (part: string) => drawer.getByLabel('用户消息 JSON' + part, { exact: true });
+  await expect(field('键 1')).toHaveValue('text');
+  await expect(field('值 1')).toHaveValue('打开前的消息');
+  await plain.fill('同步修改');
+  await expect(field('值 1')).toHaveValue('同步修改');
+  await field('值 1').fill('清点表格的缺漏');
+  await expect(plain).toBeDisabled();
+  await more.click();
+  await expect(plain).toBeEnabled();
+  await plain.fill('独立文本草稿');
+  await more.click();
+  await expect(field('值 1')).toHaveValue('清点表格的缺漏');
+  await action('新增字段').click();
+  await field('键 2').fill('text');
+  await field('值 2').fill('重复的内容');
+  await action('提交运行').click();
+  await expect(drawer).toContainText('配置 key 不能重复');
+  await field('键 2').fill('scope');
+  await action('删除用户消息 JSON 2').click();
+  await expect(field('键 2')).toHaveCount(0);
+  await action('提交运行').click();
+  await expect(drawer).toContainText('本次输入：清点表格的缺漏');
+  await expect(drawer).not.toContainText('独立文本草稿');
+  const skip = drawer.getByRole('link', { name: '跳到输入框' });
+  await skip.focus();
+  await expect(skip).toBeInViewport();
+  await skip.press('Enter');
+  const next = drawer.locator('#agent-conversation-input');
+  await expect(next).toBeFocused();
+  await next.fill('尚未提交的追问');
+  await action('刷新对话').click();
+  await expect(next).toHaveValue('尚未提交的追问');
+  await drawer.getByText('查看完整运行轨迹').click();
+  await expect(drawer).toContainText('已接受结果');
+  await expect(drawer).toContainText('模型调用 · 1');
+  await action('刷新模型调用').click();
+  await expect(drawer).toContainText('模型调用 · 1');
+  await action('查看会话与最终回答').click();
+  await expect(page.getByRole('dialog', { name: 'Agent Run 详情' })).toBeHidden();
+  await expect(drawer).toContainText('本次输入：清点表格的缺漏');
+  await expect(next).toHaveValue('尚未提交的追问');
+  const id = (await drawer.getByRole('button', { name: /^查看运行轨迹 / }).getAttribute('aria-label'))!
+    .split(' ')
+    .at(-1);
+  await next.fill('');
+  await action('关闭').first().click();
+  await expect(drawer).toBeHidden();
+  const run = main.locator('tr[data-row-key]').filter({ hasText: 'trace-' + id });
+  await expect(run).toHaveCount(0);
+  await clearRunFilters(main);
+  await expect(run).toContainText('成功');
+  await expect(run.getByRole('button', { name: '取消' })).toBeDisabled();
+});
+
+test('加载两页会话和运行后发起新运行，成功时两张表保留历史行和当前筛选', async ({ consolePage: page }) => {
+  const { main, threads, runs, drawer, action } = await agents(page);
+  await clearRunFilters(main);
+  await main.getByText('加载更多会话').click();
+  await expect(threads).toHaveCount(58);
+  await main.getByText('加载更多运行').click();
+  await expect(runs).toHaveCount(69);
+  const oldest = await runs
+    .last()
+    .getByText(/^trace-/)
+    .innerText();
+  await main.getByText('发起 Agent Run').click();
+  await drawer.getByLabel('用户消息').fill('核对已翻页的会话');
+  await action('提交运行').click();
+  await expect(drawer).toContainText('本次输入：核对已翻页的会话');
+  await expect(drawer.locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(main.getByRole('button', { name: '发起 Agent Run' })).toBeFocused();
+  await expect(runs).toHaveCount(70);
+  await expect(runs.last()).toContainText(oldest);
+  await expect(runs.first()).toContainText('成功');
+  await expect(threads).toHaveCount(59);
+  await expect(main.getByRole('button', { name: '加载更多运行' })).toBeDisabled();
+  await expect(main.getByRole('button', { name: '加载更多会话' })).toBeDisabled();
+});
+
+test('长会话键盘跳转到最新消息，刷新和打开运行轨迹不重复记录，关闭回到原入口', async ({ consolePage: page }) => {
+  const { threads, drawer, action } = await agents(page);
+  const opener = threads.nth(4).getByRole('button', { name: '继续对话' });
+  await opener.click();
+  const history = drawer.getByRole('region', { name: '对话记录' });
+  const rows = history.locator('[data-message-id]');
+  await expect(rows).toHaveCount(20);
+  const jump = action('跳到最新消息');
+  await expect(rows.last()).toBeInViewport();
+  await expect(jump).toHaveCount(0);
+  await history.press('Home');
+  await expect(rows.first()).toBeInViewport();
+  await expect(jump).toBeVisible();
+  await jump.click();
+  await expect(history).toBeFocused();
+  await expect(rows.last()).toBeInViewport();
+  await expect(jump).toHaveCount(0);
+  await expect(rows.last()).toContainText('第 12 轮已核对');
+  await action('刷新对话').click();
+  await expect(rows).toHaveCount(20);
+  await action('加载更早消息').click();
+  await expect(rows).toHaveCount(24);
+  await expect(action('加载更早消息')).toHaveCount(0);
+  await history.press('Home');
+  await expect(rows.first()).toBeInViewport();
+  const first = history.getByRole('button', { name: /^查看运行轨迹 / }).first();
+  await first.click();
+  await expect(drawer).toContainText('已接受结果');
+  await page.keyboard.press('Escape');
+  await expect(first).toBeFocused();
+  await expect(rows).toHaveCount(24);
+  await jump.click();
+  await expect(rows.last()).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(opener).toBeFocused();
 });

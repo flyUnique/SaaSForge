@@ -14,12 +14,13 @@ export type ConsoleList<T> = {
   loadMore: () => Promise<void>;
 };
 
-/** One bounded page per request. Each query owns its stale-response generation. */
+/** Each query owns its stale-response generation. Runtime refreshes retain the loaded page count. */
 function useCursorList<T>(
   enabled: boolean,
   queryKey: string,
   fetchPage: (cursor?: string) => Promise<CursorPage<T>>,
-  itemKey: (item: T) => string
+  itemKey: (item: T) => string,
+  refreshPages: 'first' | 'loaded' = 'first'
 ): ConsoleList<T> {
   const [state, setState] = useState<{ items: T[]; cursor?: string; loading: boolean; error?: string }>({
     items: [],
@@ -35,6 +36,7 @@ function useCursorList<T>(
   const cacheKey = useRef<string>();
   const dataKey = useRef<string>();
   const inFlight = useRef(false);
+  const loadedPages = useRef(0);
   const invalidate = useCallback(() => {
     generation.current++;
     if (inFlight.current) cacheKey.current = undefined;
@@ -59,12 +61,23 @@ function useCursorList<T>(
       inFlight.current = true;
       setState((old) => ({ ...old, loading: true, error: undefined }));
       try {
-        const result = await fetchRef.current(append ? previous.cursor : undefined);
-        if (version !== generation.current) return;
+        const keepPages = !append && refreshPages === 'loaded' && dataKey.current === queryKey;
+        const count = keepPages ? Math.max(1, loadedPages.current) : 1;
+        let cursor = append ? previous.cursor : undefined;
+        const merged = append ? [...previous.items] : [];
+        let pages = append ? loadedPages.current : 0;
+        for (let page = 0; page < count; page++) {
+          const result = await fetchRef.current(cursor);
+          if (version !== generation.current) return;
+          merged.push(...result.items);
+          pages++;
+          cursor = result.cursor;
+          if (!cursor) break;
+        }
+        loadedPages.current = pages;
         cacheKey.current = queryKey;
         dataKey.current = queryKey;
         inFlight.current = false;
-        const merged = append ? [...previous.items, ...result.items] : result.items;
         const seen = new Set<string>();
         setState({
           items: merged.filter((item) => {
@@ -73,7 +86,7 @@ function useCursorList<T>(
             seen.add(key);
             return true;
           }),
-          cursor: result.cursor,
+          cursor,
           loading: false
         });
       } catch (caught) {
@@ -87,7 +100,7 @@ function useCursorList<T>(
         }
       }
     },
-    [queryKey, invalidate]
+    [queryKey, invalidate, refreshPages]
   );
   useEffect(() => {
     if (dataKey.current !== queryKey) setState({ items: [], loading: false });
@@ -138,7 +151,8 @@ export function useAgentConsoleData({
       const page = await api.listAgentRuns({ status: runStatuses, limit: 50, beforeRunId: cursor });
       return { items: page.items, cursor: page.nextRunId };
     },
-    (item) => item.runId
+    (item) => item.runId,
+    'loaded'
   );
   const threads = useCursorList(
     canReadRun && tab === 'runs',
@@ -147,7 +161,8 @@ export function useAgentConsoleData({
       const page = await api.listAgentThreads({ limit: 50, beforeThreadId: cursor });
       return { items: page.items, cursor: page.nextBeforeThreadId };
     },
-    (item) => item.threadId
+    (item) => item.threadId,
+    'loaded'
   );
   const approvals = useCursorList(
     canReadApproval && tab === 'approvals',
@@ -238,6 +253,13 @@ export function useAgentConsoleData({
     policies,
     platform,
     usage,
+    observeRun(runId: string, status: AgentRunStatus) {
+      if (!canReadRun || tab !== 'runs') return;
+      const current = runs.items.find(item => item.runId === runId);
+      if (runs.loading || (current ? current.status !== status : !runStatuses.length || runStatuses.includes(status))) {
+        void runs.refresh();
+      }
+    },
     loading: visible.some((list) => list.loading),
     errors: Array.from(new Set(visible.flatMap((list) => (list.error ? [list.error] : [])))),
     refresh: async () => {

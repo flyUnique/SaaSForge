@@ -25,6 +25,7 @@ import {
 } from '../../features/agent-console/AgentCreateDrawer';
 import { AgentRunDetailDrawer } from '../../features/agent-console/AgentRunDetailDrawer';
 import { useAgentRunDrawer } from '../../features/agent-console/useAgentRunDrawer';
+import { useDrawerFocusReturn } from '../../shared/hooks/useDrawerFocusReturn';
 import {
   CapabilitiesPanel,
   DefinitionsPanel,
@@ -117,6 +118,8 @@ function AgentConsoleSession({ access, directories, tabs }: {
   const [approvalId, setApprovalId] = useState<string>();
   const threadParam = search.get('thread');
   const threadId = threadParam && /^[1-9]\d{0,18}$/.test(threadParam) ? threadParam : undefined;
+  const startButton = useRef<HTMLButtonElement>(null);
+  const conversationFocus = useDrawerFocusReturn(Boolean(threadId) || runOpen, () => startButton.current);
   const [conversationHint, setConversationHint] = useState<{ threadId: string; runId: string }>();
   const [definitionDetail, setDefinitionDetail] = useState<AgentDefinitionDetail | null>(null);
   const [actionKey, setActionKey] = useState<string>();
@@ -220,7 +223,10 @@ function AgentConsoleSession({ access, directories, tabs }: {
           placeholder="筛选运行状态"
           style={{ width: 360, maxWidth: '100%' }}
         />}
-        {canStart && <Button type="primary" onClick={() => setRunOpen(true)}>
+        {canStart && <Button ref={startButton} type="primary" onClick={event => {
+          conversationFocus.captureOpener(event.currentTarget);
+          setRunOpen(true);
+        }}>
           发起 Agent Run
         </Button>}
       </Space>
@@ -242,7 +248,10 @@ function AgentConsoleSession({ access, directories, tabs }: {
           {
             title: '操作', key: 'actions',
             render: (_, thread) => (
-              <Button type="link" onClick={() => openConversation(thread.threadId)}>
+              <Button type="link" onClick={event => {
+                conversationFocus.captureOpener(event.currentTarget);
+                openConversation(thread.threadId);
+              }}>
                 继续对话
               </Button>
             )
@@ -263,10 +272,16 @@ function AgentConsoleSession({ access, directories, tabs }: {
             title: '操作', key: 'actions',
             render: (_, run) => (
               <Space>
-                <Button type="link" onClick={event => runDrawer.open(run.runId, event.currentTarget)}>
+                <Button type="link" onClick={event => {
+                  conversationFocus.captureOpener(event.currentTarget);
+                  runDrawer.open(run.runId, event.currentTarget);
+                }}>
                   详情
                 </Button>
-                <Button type="link" onClick={() => openConversation(run.threadId, run.runId)}>
+                <Button type="link" onClick={event => {
+                  conversationFocus.captureOpener(event.currentTarget);
+                  openConversation(run.threadId, run.runId);
+                }}>
                   会话
                 </Button>
                 {canCancel ? (
@@ -529,7 +544,9 @@ function AgentConsoleSession({ access, directories, tabs }: {
         canReadApproval={canReadApproval}
         canDecide={canDecide}
         onClose={closeConversation}
+        returnFocusTo={conversationFocus.returnFocusTo}
         onTrace={runDrawer.open}
+        onRunStatus={data.observeRun}
         onStartNew={canStart ? () => { closeConversation(); setRunOpen(true); } : undefined}
         onUpdated={async () => {
           await data.runs.refresh();
@@ -562,6 +579,7 @@ function AgentConsoleSession({ access, directories, tabs }: {
       />
       <AgentRunDetailDrawer
         {...runDrawer.drawer}
+        onRunStatus={data.observeRun}
         onConversation={(selectedThreadId, selectedRunId) => {
           runDrawer.closeForConversation();
           openConversation(selectedThreadId, selectedRunId);
