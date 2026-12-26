@@ -29,6 +29,27 @@ describe('exchange job interactions', () => {
     expect(within(screen.getByRole('dialog')).queryByText('已提交校验任务')).not.toBeInTheDocument();
   });
 
+  it('keeps reload separate from file validation and clears dirty state on removal', async () => {
+    const user = userEvent.setup();
+    const close = vi.fn();
+    vi.mocked(api.getExchangeJob).mockRejectedValueOnce(new Error('加载任务失败'));
+    render(<ExchangeJobDrawer jobId={job.jobId} onClose={close} onChanged={vi.fn()} />);
+    await user.click(await screen.findByRole('button', { name: '重试加载' }));
+    const upload = await screen.findByRole('button', { name: '上传导入源文件' });
+    const source = () => document.querySelector('input[type=file]') as HTMLInputElement;
+    await user.upload(source(), new File([], 'empty.xlsx'));
+    expect(await screen.findByText(/文件不能为空/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '重试加载' })).not.toBeInTheDocument();
+    expect(upload).toBeDisabled();
+    await user.upload(source(), new File(['new workbook'], 'orders.xlsx'));
+    await waitFor(() => expect(upload).toBeEnabled());
+    expect(screen.queryByText(/文件不能为空/)).not.toBeInTheDocument();
+    await user.click(await screen.findByTitle(/remove file|删除文件/i));
+    await waitFor(() => expect(upload).toBeDisabled());
+    await user.click(screen.getByRole('button', { name: '关闭任务详情' }));
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it('requires explicit confirmation after completed validation and prevents source replacement', async () => {
     const user = userEvent.setup();
     const waiting = { ...job, progressDescription: 'waiting for import confirmation', steps: [

@@ -19,6 +19,7 @@ export function ExchangeJobDrawer({ jobId, onClose, onChanged, returnFocusTo }: 
   const [file, setFile] = useState<File>();
   const [uploaded, setUploaded] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string>();
   const [error, setError] = useState<string>();
   const { message } = useFeedback();
   const [pollStopped, setPollStopped] = useState(false);
@@ -48,8 +49,8 @@ export function ExchangeJobDrawer({ jobId, onClose, onChanged, returnFocusTo }: 
       const result = await api.getExchangeJob(jobId);
       if (!current()) return;
       if (result.jobId !== jobId) throw new Error('任务响应与当前对象不一致');
-      setJob(result); setError(undefined); setPollStopped(false);
-    } catch (caught) { if (current()) { setError(errorText(caught)); setPollStopped(true); } }
+      setJob(result); setLoadError(undefined); setError(undefined); setPollStopped(false);
+    } catch (caught) { if (current()) { setLoadError(errorText(caught)); setPollStopped(true); } }
     finally { if (current()) setLoading(false); }
   }, [requests, jobId]);
   useEffect(() => { void refresh(); return () => { requests.invalidate('detail'); controller.current?.abort(); }; }, [requests, refresh]);
@@ -73,6 +74,14 @@ export function ExchangeJobDrawer({ jobId, onClose, onChanged, returnFocusTo }: 
       }
     });
   }
+  function chooseSource(next?: File) {
+    const valid = next?.name.toLowerCase().endsWith('.xlsx') && next.size > 0;
+    setFile(valid ? next : undefined);
+    setError(next && !valid ? '请选择 .xlsx 工作簿，文件不能为空。' : undefined);
+    if (valid) editor.markDirty();
+    else editor.markClean();
+    return next && !valid ? Upload.LIST_IGNORE : false;
+  }
   async function upload() {
     if (!file) return;
     await lock.run(async () => {
@@ -89,6 +98,7 @@ export function ExchangeJobDrawer({ jobId, onClose, onChanged, returnFocusTo }: 
     if (typeof fileCode !== 'string' || !fileCode) return;
     void lock.run(async () => {
       const current = requests.begin('download');
+      setError(undefined);
       try { controller.current = new AbortController(); await downloadExchangeFile(fileCode, 'async_job', jobId, controller.current.signal); }
       catch (caught) { if (current()) setError(errorText(caught)); }
     });
@@ -97,13 +107,14 @@ export function ExchangeJobDrawer({ jobId, onClose, onChanged, returnFocusTo }: 
     && job.progressDescription === 'waiting for import confirmation'
     && ['validate:template', 'validate:rows'].every(step => job.steps.some(item => item.stepName === step && item.status === 'SUCCEEDED'));
   const waitingSource = job?.jobType === 'data_exchange_import' && job.status === 'WAITING_INPUT' && job.progressDescription === 'waiting for import source';
-  const busy = loading || lock.pending;
+  const busy = loading || lock.pending || Boolean(loadError);
   const outcome = job?.statistics.businessOutcome;
   return <DetailDrawer returnFocusTo={returnFocusTo} footer={null} aria-label={`交换任务 ${jobId}`} title={`交换任务 · ${jobId}`} open width={760}
     onClose={() => void editor.close()} maskClosable={!lock.pending} keyboard={!lock.pending} closable={!lock.pending}
     extra={<Button disabled={lock.pending} onClick={() => void editor.close()}>关闭任务详情</Button>}>
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      {error && <Alert type="error" showIcon message={error} action={<Button disabled={lock.pending} onClick={() => void refresh()}>重试加载</Button>} />}
+      {loadError && <Alert type="error" showIcon message={loadError} action={<Button disabled={lock.pending || loading} onClick={() => void refresh()}>重试加载</Button>} />}
+      {error && <Alert type="error" showIcon message={error} />}
       <Button disabled={lock.pending} loading={loading} onClick={() => void refresh()}>刷新任务</Button>
       {job && <>
         <Descriptions items={[{ key: 'type', label: '用途', children: job.jobType === 'data_exchange_import' ? '导入' : '导出' },
@@ -120,8 +131,7 @@ export function ExchangeJobDrawer({ jobId, onClose, onChanged, returnFocusTo }: 
         ]} />
         {waitingSource && canImport && <>
           <Upload accept=".xlsx" maxCount={1} disabled={busy || uploaded} fileList={file ? [{ uid: 'import', name: file.name }] : []}
-            beforeUpload={value => { if (!value.name.toLowerCase().endsWith('.xlsx')) { setError('请选择 .xlsx 工作簿'); return Upload.LIST_IGNORE; } setFile(value); editor.markDirty(); return false; }}
-            onRemove={() => { setFile(undefined); editor.markDirty(); }}><Button disabled={busy || uploaded}>选择导入源文件</Button></Upload>
+            beforeUpload={chooseSource} onRemove={() => { chooseSource(); }}><Button disabled={busy || uploaded}>选择导入源文件</Button></Upload>
           <Space wrap><Button disabled={busy || !file || uploaded} onClick={() => void upload()}>上传导入源文件</Button>
             <Button disabled={busy || !!file} onClick={() => void mutate(() => api.startExchangeImportValidation(jobId), '已提交校验任务')}>开始校验</Button></Space>
           <Typography.Text type="secondary">{uploaded ? '源文件已上传，可开始校验' : '开始校验会检查任务已绑定的源文件；重新打开任务后可直接重试校验。'}</Typography.Text>

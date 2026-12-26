@@ -21,7 +21,7 @@ const suites = [
   [/^platform\/bi\/datasets(?:\/.*)?$/, 'bi', 'biDependencies', 'biMetadata', 'biSharing', 'exchange'],
   [/^platform\/bi\/(?:charts|semantics)(?:\/.*)?$/, 'bi', 'biDependencies', 'biMetadata'],
   [/^platform\/bi\/dashboards(?:\/.*)?$/, 'bi', 'biWidgets', 'biMetadata', 'biSharing'],
-  [/^platform\/bi\/data-exchange$/, 'exchange', 'exchangeSource', 'exchangeImport', 'biDependencies', 'linkedTabs'],
+  [/^platform\/bi\/data-exchange$/, 'exchange', 'exchangeSource', 'exchangeImport', 'exchangeRecovery', 'biDependencies', 'linkedTabs'],
   [/^platform\/bi\/data-exchange\/queries\/:queryId$/, 'exchange', 'biDependencies'],
   [/^platform\/bi\/data-exchange\/templates\/:templateId$/, 'exchangeImport'],
   [/^platform\/bi\/data-exchange\/sources\/:dataSourceId$/, 'exchange', 'exchangeSource'],

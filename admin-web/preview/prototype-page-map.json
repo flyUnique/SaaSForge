@@ -796,6 +796,7 @@
         "exchange.spec.ts",
         "exchangeSource.spec.ts",
         "exchangeImport.spec.ts",
+        "exchangeRecovery.spec.ts",
         "biDependencies.spec.ts",
         "linkedTabs.spec.ts"
       ]
