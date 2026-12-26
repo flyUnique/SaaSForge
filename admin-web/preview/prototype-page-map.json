@@ -270,7 +270,8 @@
       "rendering": "production-component",
       "tests": [
         "sandbox.spec.ts",
-        "sandboxRoutes.spec.ts"
+        "sandboxRoutes.spec.ts",
+        "sandboxConfig.spec.ts"
       ]
     },
     {
@@ -281,7 +282,8 @@
       "rendering": "production-component",
       "tests": [
         "sandbox.spec.ts",
-        "sandboxRoutes.spec.ts"
+        "sandboxRoutes.spec.ts",
+        "sandboxConfig.spec.ts"
       ]
     },
     {

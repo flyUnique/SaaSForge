@@ -188,7 +188,8 @@ test('Sandbox 能力按范围解析资源，暂存后停用规格会阻止发布
   const credentials = createCredentialsDemo(() => {
     throw new Error('不应发起异步任务');
   });
-  const sandbox = createSandboxConfig(credentials);
+  const sandbox = createSandboxConfig(credentials, '10');
+  await sandbox.ready;
   const { handle } = createAgentCapabilities(catalog, credentials, sandbox);
   const request = (method: string, path: string, body: Fields) => ({
     path,
@@ -253,13 +254,15 @@ test('Sandbox 能力按范围解析资源，暂存后停用规格会阻止发布
         enabled,
         expectedVersionNo,
         metadataScope: 'APP',
-        ttlSeconds: '3600'
+        ttlSeconds: '3600',
+        networkAllowed: false,
+        backgroundProcessAllowed: true
       })
     );
-  updateProfile(false, '1');
+  await updateProfile(false, '1');
   expect(publish).toThrow('所选配置不可用');
   expect(row).toMatchObject({ status: 'STAGED', versionNo: '0' });
-  updateProfile(true, '2');
+  await updateProfile(true, '2');
   publish();
   expect(row).toMatchObject({ status: 'ACTIVE', versionNo: '1' });
   await expect(stage()).rejects.toThrow('版本号已存在');

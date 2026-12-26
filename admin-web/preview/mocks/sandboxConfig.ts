@@ -1,3 +1,4 @@
+import { templateDefinition, profileDefinition, routeDefinition } from './sandboxDefinitions';
 import { historyResult } from './history';
 import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 
@@ -9,7 +10,10 @@ const audit = { createdByType: 'SYS_USER', createdById: '1001', updatedByType: '
 
 export type SandboxConfig = ReturnType<typeof createSandboxConfig>;
 
-export function createSandboxConfig(credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>) {
+export function createSandboxConfig(
+  credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>,
+  currentAppId: string
+) {
   const routeCredentials = new Map<unknown, string>();
   let sequence = 4000;
   const next = () => String(++sequence);
@@ -34,44 +38,25 @@ export function createSandboxConfig(credentials: Pick<ReturnType<typeof createCr
     }
   }
 
-  function publish(list: Fields[], code: string, version: number, body: Fields) {
+  async function publish(list: Fields[], code: string, version: number, body: Fields) {
     const { metadataScope, enabled, expectedVersionNo } = body;
-    const current = list.find(
-      (item) => item.code === code && item.version === version && item.metadataScope === metadataScope
-    );
-    const versionNo = advance(String(current?.versionNo ?? '0'), expectedVersionNo);
-    const id = current?.id ?? next();
-    const entry: Fields = {
-      ...audit,
-      id,
-      code,
-      version,
-      versionNo,
-      metadataScope,
-      appId: metadataScope === 'APP' ? '10' : undefined,
-      enabled,
-      createdAt: current?.createdAt ?? now(),
-      updatedAt: now(),
-      publishedAt: now(),
-      digest: current?.digest ?? 'preview-' + id + '-' + versionNo
-    };
-    if (list === templates) {
-      try {
-        const snapshot = JSON.parse(String(body.templateSnapshot));
-        if (!snapshot.runtimeContract || !snapshot.runtimeFamily) throw new Error();
-      } catch {
-        throw new MockFailure('请输入有效的模板运行契约');
-      }
-      entry.templateSnapshot = body.templateSnapshot;
-    } else if (list === profiles)
-      Object.assign(entry, {
-        ttlSeconds: body.ttlSeconds,
-        networkAllowed: body.networkAllowed,
-        backgroundProcessAllowed: body.backgroundProcessAllowed
-      });
+    if (
+      (metadataScope !== 'APP' && metadataScope !== 'GLOBAL') ||
+      !/^[A-Za-z][A-Za-z0-9._-]*$/.test(code) ||
+      !Number.isInteger(version) ||
+      version <= 0 ||
+      version > 2147483647
+    )
+      throw new MockFailure('请检查配置作用域、编码和版本');
+    const appId = metadataScope === 'APP' ? currentAppId : undefined;
+    const identity = [metadataScope, appId, code, version];
+    const findCurrent = () =>
+      list.find((item) => item.code === code && item.version === version && item.metadataScope === metadataScope);
+    const current = findCurrent();
+    let definition;
+    if (list === templates) definition = await templateDefinition(identity, body.templateSnapshot);
+    else if (list === profiles) definition = await profileDefinition(identity, body);
     else {
-      if (enabled || !current) checkRoute(body, current?.id);
-      if (!current && body.credentialId) routeCredentials.set(id, String(body.credentialId));
       const template = record(
         templates,
         (item) =>
@@ -79,42 +64,58 @@ export function createSandboxConfig(credentials: Pick<ReturnType<typeof createCr
           item.code === body.templateCode &&
           item.version === body.templateVersion
       );
-      Object.assign(entry, {
-        templateCode: template.code,
-        templateVersion: template.version,
-        templateScope: template.metadataScope,
-        templateAppId: template.appId,
-        templateDigest: template.digest,
-        routeDigest: entry.digest,
-        providerCode: body.providerCode,
-        protocolVersion: body.protocolVersion,
-        routeSnapshot: body.routeSnapshot
-      });
+      if (enabled || !current) checkRoute(body, current?.id);
+      definition = await routeDefinition(identity, body, template);
     }
+    // The browser digest is asynchronous. Recheck the version immediately before committing.
+    const versionNo = advance(String(findCurrent()?.versionNo ?? '0'), expectedVersionNo);
+    if (current && current.digest !== definition.digest) throw new MockFailure('已发布配置不可修改，请创建新版本', 409);
+    const id = current?.id ?? next();
+    const entry = {
+      ...audit,
+      ...definition,
+      id,
+      code,
+      version,
+      versionNo,
+      metadataScope,
+      appId,
+      enabled,
+      createdAt: current?.createdAt ?? now(),
+      updatedAt: now(),
+      publishedAt: now()
+    };
     if (current) Object.assign(current, entry);
-    else list.unshift(entry);
+    else {
+      if (list === providerRoutes && body.credentialId) routeCredentials.set(id, String(body.credentialId));
+      list.unshift(entry);
+    }
     return entry;
   }
-  const initial = { enabled: true, expectedVersionNo: '0', metadataScope: 'APP' };
-  publish(templates, 'base', 1, {
-    ...initial,
-    templateSnapshot: JSON.stringify({ runtimeContract: 'saasforge-sandbox-runtime-v1', runtimeFamily: 'GENERIC' })
-  });
-  publish(profiles, 'standard', 1, {
-    ...initial,
-    ttlSeconds: '3600',
-    networkAllowed: false,
-    backgroundProcessAllowed: true
-  });
-  publish(providerRoutes, 'local', 1, {
-    ...initial,
-    templateCode: 'base',
-    templateVersion: 1,
-    templateScope: 'APP',
-    providerCode: provider.providerCode,
-    protocolVersion: provider.protocolVersion,
-    routeSnapshot: localOpenSandboxRoute
-  });
+
+  async function initialize() {
+    const initial = { enabled: true, expectedVersionNo: '0', metadataScope: 'APP' };
+    await publish(templates, 'base', 1, {
+      ...initial,
+      templateSnapshot: JSON.stringify({ runtimeContract: 'saasforge-sandbox-runtime-v1', runtimeFamily: 'GENERIC' })
+    });
+    await publish(profiles, 'standard', 1, {
+      ...initial,
+      ttlSeconds: '3600',
+      networkAllowed: false,
+      backgroundProcessAllowed: true
+    });
+    await publish(providerRoutes, 'local', 1, {
+      ...initial,
+      templateCode: 'base',
+      templateVersion: 1,
+      templateScope: 'APP',
+      providerCode: provider.providerCode,
+      protocolVersion: provider.protocolVersion,
+      routeSnapshot: localOpenSandboxRoute
+    });
+  }
+  const ready = initialize();
   function handle(request: DemoRequest) {
     const { path, method, body, params } = request;
     if (path.startsWith('/metadata-changes/SANDBOX_')) {
@@ -209,5 +210,5 @@ export function createSandboxConfig(credentials: Pick<ReturnType<typeof createCr
       throw new MockFailure('路由绑定的模板版本与所选模板不一致');
     return { template, profile, route };
   }
-  return { handle, configuration };
+  return { ready, handle, configuration };
 }

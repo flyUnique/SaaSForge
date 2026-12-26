@@ -45,7 +45,7 @@ function createSession(tenantId: string) {
   const credentials = createCredentialsDemo(operations.enqueue);
   const httpProfiles = createHttpProfiles(credentials, operations.enqueue);
   const messaging = createMessaging(credentials);
-  const sandboxConfig = createSandboxConfig(credentials);
+  const sandboxConfig = createSandboxConfig(credentials, consoleApp.appId);
   const agents = createAgents(tenantId, ai, operations, credentials, sandboxConfig);
   const security = createSecurity(tenantId, permissionsFor);
   const catalog = tenantCatalog;
@@ -63,7 +63,7 @@ function createSession(tenantId: string) {
     enqueueForApp: operations.enqueueForApp,
     advanceJobs: operations.advance,
     directory,
-    handlers: [
+    handlers: Promise.all([
       im.handle,
       ai.handle,
       createReleases(
@@ -87,7 +87,7 @@ function createSession(tenantId: string) {
       ),
       documents.handle,
       contracts.handle,
-      createSandbox(sandboxConfig),
+      sandboxConfig.ready.then(() => createSandbox(sandboxConfig)),
       createManagedFunctions(),
       createCache(),
       createRetention(tenantId, operations.enqueuePlatform),
@@ -104,7 +104,7 @@ function createSession(tenantId: string) {
       exchange.handle,
       reports.handle,
       bi.handle
-    ],
+    ]),
     close() {
       im.close();
       agents.close();
@@ -189,7 +189,7 @@ export function resetDemo() {
 }
 
 export function installDemo() {
-  installMockTransport((request) => {
+  installMockTransport(async (request) => {
     if (request.path === '/auth/bootstrap' || request.path.startsWith('/auth/external/')) return externalLogin(request);
     if (request.path === '/auth/tenants' && request.method === 'GET' && active)
       return tenantCatalog.available(demoAdminUserId, consoleApp.appId);
@@ -199,7 +199,7 @@ export function installDemo() {
     // A platform administrator can follow a job running under a different tenant.
     if (key) for (const state of sessions.values()) state.advanceJobs();
     const session = sessionFor(key);
-    for (const handle of session.handlers) {
+    for (const handle of await session.handlers) {
       const result = handle(request);
       if (result !== undefined) return result;
     }
