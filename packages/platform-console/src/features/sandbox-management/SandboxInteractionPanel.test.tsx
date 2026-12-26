@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from 'antd';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -213,6 +213,35 @@ describe('sandbox interactive console', () => {
       action: 'EXPOSE', protocol: 'http', port: 8080
     })));
     await waitFor(() => expect(screen.getByLabelText('端口租约 ID')).toHaveValue('lease-http'));
+  });
+
+  it('validates the selected process and byte limits before offering any command', async () => {
+    render(<App><SandboxInteractionPanel sandboxId="7001" active onOperation={() => {}} /></App>);
+    const id = screen.getByLabelText('进程 ID');
+    const offset = screen.getByLabelText('输入字节偏移');
+    const input = screen.getByLabelText('标准输入');
+    const send = screen.getByRole('button', { name: '发送输入' });
+    await userEvent.click(screen.getByRole('switch', { name: '交互终端' }));
+    for (const value of ['0', 'xyz', '9223372036854775808']) {
+      fireEvent.change(id, { target: { value } });
+      expect(id).toHaveAttribute('aria-invalid', 'true');
+      for (const name of ['读取输出', '检查进程', '终止进程', '调整终端', '关闭输入', '中断进程']) {
+        expect(screen.getByRole('button', { name })).toBeDisabled();
+      }
+    }
+    fireEvent.change(id, { target: { value: '9223372036854775807' } });
+    fireEvent.change(input, { target: { value: '字'.repeat(21845) + 'a' } });
+    expect(send).toBeEnabled();
+    fireEvent.change(input, { target: { value: '字'.repeat(21846) } });
+    expect(send).toBeDisabled();
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(input, { target: { value: '你好' } });
+    fireEvent.change(offset, { target: { value: '9223372036854775808' } });
+    expect(send).toBeDisabled();
+    expect(offset).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(offset, { target: { value: '0' } });
+    expect(send).toBeEnabled();
+    expect(api.sandboxProcessAction).not.toHaveBeenCalled();
   });
 
   it('updates terminal controls immediately and resets input offsets for another process', async () => {

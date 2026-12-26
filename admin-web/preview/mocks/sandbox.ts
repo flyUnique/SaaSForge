@@ -1,5 +1,6 @@
 import {
   decodeSandboxBytes,
+  encodeSandboxBytes,
   encodeSandboxText
 } from '../../../packages/platform-console/src/features/sandbox-management/sandboxOutput';
 import { advance, matchesFields, MockFailure, record, type DemoRequest, type Fields } from './runtime';
@@ -14,6 +15,43 @@ function cursorPage(rows: Fields[], params: URLSearchParams, events = false) {
 }
 
 // Each instance has its own virtual workspace. No commands, ports or paths touch the host.
+// The preview echoes input locally. The runtime cursor counts retained bytes, not JS characters.
+function createProcessOutput(executable: string, limit: number) {
+  const bytes = new Uint8Array(limit);
+  let size = 0;
+  let truncated = false;
+  function append(data: Uint8Array) {
+    if (data.byteLength > limit - size) truncated = true;
+    const part = data.subarray(0, limit - size);
+    bytes.set(part, size);
+    size += part.byteLength;
+  }
+  append(new TextEncoder().encode('模拟进程已启动 · ' + executable + '\n'));
+  return {
+    append,
+    read(body: Fields, finished: boolean) {
+      const [start, stderr] = String(body.cursor ?? '0:0')
+        .split(':')
+        .map(Number);
+      const budget = Number(body.maxBytes ?? 65536);
+      if (!Number.isInteger(start) || start < 0 || start > size || stderr !== 0)
+        throw new MockFailure('sandbox output cursor is invalid');
+      if (!Number.isInteger(budget) || budget < 1 || budget > 65536)
+        throw new MockFailure('sandbox output byte budget must be between 1 and 65536');
+      const end = Math.min(size, start + budget);
+      return {
+        attached: true,
+        gap: false,
+        truncated,
+        stdoutBase64: encodeSandboxBytes(bytes.subarray(start, end)),
+        stderrBase64: '',
+        eof: finished && end === size,
+        nextCursor: end + ':0'
+      };
+    }
+  };
+}
+
 function createWorkspace() {
   const files = new Map<string, string | null>([['README.txt', encodeSandboxText('沙箱演示工作区\n')]]);
   const leases = new Map<string, Fields>();
@@ -95,13 +133,15 @@ export function createSandbox(config: SandboxConfig) {
   let sequence = 8500;
   const next = () => String(++sequence);
   const instances: Instance[] = [];
+  const outputs = new Map<string, ReturnType<typeof createProcessOutput>>();
   function log(
     sandbox: Instance,
     operationType: string,
     body: Fields,
     operationId = next(),
     payload?: Fields,
-    status = 'SUCCEEDED'
+    status = 'SUCCEEDED',
+    payloadKind = operationType
   ) {
     const { info, operations, results } = sandbox;
     const { sandboxId } = info;
@@ -120,7 +160,7 @@ export function createSandbox(config: SandboxConfig) {
     operations.unshift(action);
     if (payload)
       results.set(operationId, {
-        payloadKind: operationType === 'PROCESS_ATTACH' ? 'PROCESS_ATTACHMENT' : operationType,
+        payloadKind,
         payload
       });
     event(sandbox, action);
@@ -240,22 +280,62 @@ export function createSandbox(config: SandboxConfig) {
   function processes(sandbox: Instance, id: string, body: Fields) {
     const { processes, info } = sandbox;
     if (!id) {
-      const { operationId } = log(sandbox, 'PROCESS_START', body);
+      const processId = next();
+      const { operationId } = log(
+        sandbox,
+        'PROCESS_START',
+        body,
+        next(),
+        { logicalProcessId: processId, status: 'RUNNING' },
+        'SUCCEEDED',
+        'PROCESS'
+      );
+      outputs.set(processId, createProcessOutput(String(body.executable), Number(body.outputBytes ?? 262144)));
       const item = {
         sandboxId: info.sandboxId,
-        processId: next(),
+        processId,
         operationId,
         status: 'RUNNING',
         versionNo: '1',
         createdAt: now(),
         updatedAt: now(),
-        output: '模拟进程已启动 · ' + body.executable + '\n'
+        pty: body.pty === true
       };
       processes.unshift(item);
       return item;
     }
     const item = record(processes, (row) => row.processId === id);
-    if (body.action === 'INPUT') item.output += new TextDecoder().decode(decodeSandboxBytes(String(body.inputBase64)));
+    const output = outputs.get(id)!;
+    const type = body.action === 'OUTPUT' ? 'PROCESS_ATTACH' : 'PROCESS_' + body.action;
+    const finished = item.status !== 'RUNNING';
+    if (body.action === 'OUTPUT')
+      return log(
+        sandbox,
+        type,
+        body,
+        next(),
+        {
+          logicalProcessId: id,
+          ...output.read(body, finished)
+        },
+        'SUCCEEDED',
+        'PROCESS_ATTACHMENT'
+      );
+    if (body.action !== 'INSPECT' && (finished || (body.action === 'RESIZE' && !item.pty))) {
+      const failure = log(sandbox, type, body, next(), undefined, 'FAILED');
+      return Object.assign(
+        failure,
+        finished
+          ? { safeErrorCode: 'SANDBOX_PROCESS_NOT_RUNNING', safeErrorMessage: 'sandbox process is not running' }
+          : { safeErrorCode: 'SANDBOX_PROCESS_NOT_PTY', safeErrorMessage: 'sandbox process does not have a PTY' }
+      );
+    }
+    if (body.action === 'RESIZE') Object.assign(item, { columns: body.columns, rows: body.rows });
+    if (body.action === 'INPUT') {
+      const chunk = decodeSandboxBytes(String(body.inputBase64));
+      if (chunk.byteLength > 65536) throw new MockFailure('binary request exceeds the limit');
+      output.append(chunk);
+    }
     if (body.action === 'KILL' || body.action === 'SIGNAL' || body.action === 'CLOSE_INPUT') {
       Object.assign(item, {
         status: body.action === 'CLOSE_INPUT' ? 'EXITED' : 'CANCELLED',
@@ -264,17 +344,17 @@ export function createSandbox(config: SandboxConfig) {
         versionNo: String(Number(item.versionNo) + 1)
       });
     }
-    const output = String(item.output);
-    const reading = body.action === 'OUTPUT';
-    const payload = reading
-      ? {
-          stdoutBase64: encodeSandboxText(output.slice(Number(body.cursor) || 0)),
-          stderrBase64: '',
-          eof: item.status !== 'RUNNING',
-          nextCursor: String(output.length)
-        }
-      : { processId: id, status: item.status, exitCode: item.exitCode };
-    return log(sandbox, reading ? 'PROCESS_ATTACH' : 'PROCESS_' + body.action, body, next(), payload);
+    if (body.action === 'INSPECT' || body.action === 'KILL')
+      return log(
+        sandbox,
+        type,
+        body,
+        next(),
+        { logicalProcessId: id, status: item.status, exitCode: item.exitCode },
+        'SUCCEEDED',
+        'PROCESS'
+      );
+    return log(sandbox, type, body, next(), {}, 'SUCCEEDED', 'EMPTY');
   }
   return (request: DemoRequest) => {
     const { path, method, params, body } = request;

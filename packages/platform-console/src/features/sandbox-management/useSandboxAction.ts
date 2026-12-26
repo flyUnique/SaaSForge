@@ -48,18 +48,20 @@ export function useSandboxAction(
     Boolean(
       operationId && (!result || !terminalStatuses.has(result.operation.status))
     );
+  const reset = useCallback(() => {
+    setOperationId(undefined);
+    setTerminalId(undefined);
+    setSubmissionError(undefined);
+  }, []);
   const run = useCallback(
     async (submit: () => Promise<{ operationId: string }>) => {
       if (lock.current || busy || !canExecute) return;
       lock.current = true;
       setSubmitting(true);
-      setSubmissionError(undefined);
+      reset();
       try {
         const submitted = await submit();
-        if (mounted.current) {
-          setTerminalId(undefined);
-          setOperationId(submitted.operationId);
-        }
+        if (mounted.current) setOperationId(submitted.operationId);
       } catch (error) {
         if (mounted.current)
           setSubmissionError(
@@ -72,11 +74,11 @@ export function useSandboxAction(
         if (mounted.current) setSubmitting(false);
       }
     },
-    [busy, canExecute]
+    [busy, canExecute, reset]
   );
   const notice =
     submissionError ||
-    resource.error ||
+    (operationId && resource.error) ||
     (result?.operation.status === 'UNKNOWN'
       ? '结果尚未确认，请查看操作记录并对账，勿重复提交。'
       : result?.operation.status === 'FAILED'
@@ -86,5 +88,5 @@ export function useSandboxAction(
         : result?.operation.status === 'CANCELLED'
           ? '操作已取消。'
           : undefined);
-  return { run, busy, result, operationId, notice };
+  return { run, reset, busy, result, operationId, notice };
 }

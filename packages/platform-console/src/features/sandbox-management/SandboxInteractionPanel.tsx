@@ -30,6 +30,7 @@ import {
   decodeSandboxBytes,
   encodeSandboxText
 } from './sandboxOutput';
+import { isInternalId } from '../../shared/utils/internalId';
 import { useSandboxAction } from './useSandboxAction';
 
 type Props = {
@@ -146,6 +147,10 @@ function ProcessPanel({
   const [stdout, setStdout] = useState('');
   const [stderr, setStderr] = useState('');
   const [outputNotice, setOutputNotice] = useState<string>();
+  const processValid = isInternalId(processId);
+  const validOffset = inputOffset === '0' || isInternalId(inputOffset);
+  const inputBytes = new TextEncoder().encode(input).byteLength;
+  const tooLarge = inputBytes > 65536;
   const cursor = useRef<string>();
   const pendingInput = useRef<{ operationId: string; nextOffset: string }>();
   const decoder = useRef(createSandboxOutputDecoder());
@@ -188,6 +193,17 @@ function ProcessPanel({
             : '进程尚未结束，可继续读取输出。'
     );
   }, [action.result]);
+  function selectProcess(id: string) {
+    setProcessId(id);
+    cursor.current = undefined;
+    setInputOffset('0');
+    setInput('');
+    pendingInput.current = undefined;
+    decoder.current = createSandboxOutputDecoder();
+    setStdout('');
+    setStderr('');
+    setOutputNotice(undefined);
+  }
   const processAction = (
     request: Omit<SandboxProcessActionRequest, 'idempotencyKey'>
   ) =>
@@ -221,15 +237,7 @@ function ProcessPanel({
               args: values.args ? values.args.split('\n') : [],
               idempotencyKey: key()
             });
-            setProcessId(process.processId);
-            cursor.current = undefined;
-            setInputOffset('0');
-            setInput('');
-            pendingInput.current = undefined;
-            decoder.current = createSandboxOutputDecoder();
-            setStdout('');
-            setStderr('');
-            setOutputNotice(undefined);
+            selectProcess(process.processId);
             return process;
           })
         }
@@ -284,24 +292,22 @@ function ProcessPanel({
         <Typography.Text>当前进程：{processId || '未选择'}</Typography.Text>
         <Input
           aria-label="进程 ID"
+          aria-invalid={!!processId && !processValid}
           placeholder="也可输入已有进程 ID"
           value={processId}
           disabled={blocked}
           onChange={(event) => {
-            setProcessId(event.target.value);
-            cursor.current = undefined;
-            setInputOffset('0');
-            setInput('');
-            pendingInput.current = undefined;
-            decoder.current = createSandboxOutputDecoder();
-            setStdout('');
-            setStderr('');
+            action.reset();
+            selectProcess(event.target.value);
           }}
         />
       </Space>
+      {processId && !processValid && (
+        <Typography.Text type="danger" role="alert">请输入有效的进程 ID</Typography.Text>
+      )}
       <Space wrap>
         <Button
-          disabled={blocked || !/^[1-9]\d*$/.test(processId)}
+          disabled={blocked || !processValid}
           onClick={() =>
             void processAction({
               action: 'OUTPUT',
@@ -314,14 +320,14 @@ function ProcessPanel({
           读取输出
         </Button>
         <Button
-          disabled={blocked || !processId}
+          disabled={blocked || !processValid}
           onClick={() => void processAction({ action: 'INSPECT' })}
         >
           检查进程
         </Button>
         <Button
           danger
-          disabled={blocked || !processId}
+          disabled={blocked || !processValid}
           onClick={() => void processAction({ action: 'KILL' })}
         >
           终止进程
@@ -329,27 +335,32 @@ function ProcessPanel({
       </Space>
       <Input.TextArea
         aria-label="标准输入"
+        aria-invalid={tooLarge}
         placeholder="要发送的标准输入"
         value={input}
         onChange={(event) => setInput(event.target.value)}
         rows={2}
-        disabled={blocked || !processId}
+        disabled={blocked || !processValid}
       />
+      {tooLarge && (
+        <Typography.Text type="danger" role="alert">标准输入不能超过 65536 字节</Typography.Text>
+      )}
+      {!validOffset && (
+        <Typography.Text type="danger" role="alert">请输入有效的输入字节偏移</Typography.Text>
+      )}
       <Space wrap>
         <Input
           aria-label="输入字节偏移"
+          aria-invalid={!validOffset}
           value={inputOffset}
           onChange={(event) => setInputOffset(event.target.value)}
-          disabled={blocked}
+          disabled={blocked || !processValid}
           style={{ width: 140 }}
         />
         <Button
-          disabled={
-            blocked || !processId || !input || !/^\d+$/.test(inputOffset)
-          }
+          disabled={blocked || !processValid || !input || !validOffset || tooLarge}
           onClick={() =>
             void action.run(async () => {
-              const bytes = new TextEncoder().encode(input).length;
               const result = await sandboxProcessAction(sandboxId, processId, {
                 action: 'INPUT',
                 idempotencyKey: key(),
@@ -358,7 +369,7 @@ function ProcessPanel({
               });
               pendingInput.current = {
                 operationId: result.operationId,
-                nextOffset: String(BigInt(inputOffset) + BigInt(bytes))
+                nextOffset: String(BigInt(inputOffset) + BigInt(inputBytes))
               };
               return result;
             })
@@ -367,13 +378,13 @@ function ProcessPanel({
           发送输入
         </Button>
         <Button
-          disabled={blocked || !processId}
+          disabled={blocked || !processValid}
           onClick={() => void processAction({ action: 'CLOSE_INPUT' })}
         >
           关闭输入
         </Button>
         <Button
-          disabled={blocked || !processId}
+          disabled={blocked || !processValid}
           onClick={() =>
             void processAction({ action: 'SIGNAL', signal: 'INT' })
           }
@@ -395,7 +406,7 @@ function ProcessPanel({
           onChange={(value) => setRows(value ?? 30)}
         />
         <Button
-          disabled={blocked || !processId || !pty}
+          disabled={blocked || !processValid || !pty}
           onClick={() =>
             void processAction({ action: 'RESIZE', columns, rows })
           }
