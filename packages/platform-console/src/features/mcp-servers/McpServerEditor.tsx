@@ -3,7 +3,7 @@ import { useId } from 'react';
 import { ApiError } from '../../shared/api/httpClient';
 import { createMcpServer, updateMcpServer } from '../../shared/api/mcpServerApi';
 import type { McpRegisteredTool, McpServer, McpServerSettings } from '../../shared/api/mcpServerApi';
-import { DetailDrawer } from '../../shared/design/DetailDrawer';
+import { DetailDrawer, type DrawerFocusReturnTarget } from '../../shared/design/DetailDrawer';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 
@@ -12,7 +12,7 @@ type FormValues = Omit<McpServerSettings, 'enabled'> & { code: string };
 export function McpServerEditor({ server, tools, returnFocusTo, onClose, onSaved }: {
   server?: McpServer;
   tools?: McpRegisteredTool[];
-  returnFocusTo: HTMLElement;
+  returnFocusTo: DrawerFocusReturnTarget;
   onClose: () => void;
   onSaved: (server: McpServer) => void;
 }) {
@@ -52,7 +52,7 @@ export function McpServerEditor({ server, tools, returnFocusTo, onClose, onSaved
   return <>
     {guard.hasRouter && <DraftRouteGuard blocked={editor.dirty} pending={editor.pending} />}
     <DetailDrawer open title={server ? `编辑 ${server.name}` : '新建 Server'} width={600}
-      returnFocusTo={() => returnFocusTo} closable={!editor.pending} maskClosable={false} onClose={() => void editor.close()}
+      returnFocusTo={returnFocusTo} closable={!editor.pending} maskClosable={false} onClose={() => void editor.close()}
       afterOpenChange={open => { if (open) form.scrollToField('name', { focus: true }); }}
       footer={<Space>
         <Button disabled={editor.pending} onClick={() => void editor.close()}>取消</Button>

@@ -22,7 +22,8 @@ export function McpServersWorkspace() {
   const [loadedPage, setLoadedPage] = useState<{ queryKey: string; result: PageResult<McpServer> }>();
   const [serverLoading, setServerLoading] = useState(true);
   const [tools, setTools] = useState<McpRegisteredTool[]>();
-  const [editing, setEditing] = useState<{ server?: McpServer; trigger: HTMLElement }>();
+  const [editing, setEditing] = useState<{ server?: McpServer }>();
+  const editorTrigger = useRef<HTMLElement | null>(null);
   const [schema, setSchema] = useState<{ tool: McpRegisteredTool; trigger: HTMLElement }>();
   const [feedbackWarning, setFeedbackWarning] = useState<string>();
   const [serverError, setServerError] = useState<string>();
@@ -100,6 +101,17 @@ export function McpServersWorkspace() {
     });
   }
 
+  function openEditor(trigger: HTMLElement, server?: McpServer) {
+    setFeedbackWarning(undefined);
+    editorTrigger.current = trigger;
+    setEditing(server ? { server } : {});
+  }
+
+  function reloadAfterRemoval() {
+    if (page?.items.length === 1 && pageQuery.pageNo > 1) setPageNo(pageQuery.pageNo - 1);
+    else reloadServers(value => value + 1);
+  }
+
   function remove(server: McpServer) {
     void confirm({ title: `移除 ${server.name}？`, content: '此 Server 的连接地址与工具配置将被移除。',
       okText: '移除', cancelText: '取消', danger: true, returnFocusTo: () => refreshButton.current,
@@ -112,8 +124,7 @@ export function McpServersWorkspace() {
         }
         setFeedbackWarning(undefined);
         void message.success(`已移除 ${server.name}`);
-        if (page?.items.length === 1 && pageQuery.pageNo > 1) setPageNo(pageQuery.pageNo - 1);
-        reloadServers(value => value + 1);
+        reloadAfterRemoval();
       } });
   }
 
@@ -122,8 +133,8 @@ export function McpServersWorkspace() {
       { key: 'servers', label: 'Server 管理', children: <Space direction="vertical" style={{ width: '100%' }}>
         <Space wrap>
           {canManage && <Button type="primary" aria-label="新建 Server" icon={<PlusOutlined aria-hidden />} disabled={!tools}
-            onClick={event => { setFeedbackWarning(undefined); setEditing({ trigger: event.currentTarget }); }}>新建 Server</Button>}
-          <Button ref={refreshButton} icon={<ReloadOutlined />} onClick={() => reloadServers(value => value + 1)}>刷新 Server</Button>
+            onClick={event => openEditor(event.currentTarget)}>新建 Server</Button>}
+          <Button ref={refreshButton} icon={<ReloadOutlined aria-hidden />} onClick={() => reloadServers(value => value + 1)}>刷新 Server</Button>
           {toolFilter && <Tag closable onClose={() => showToolUsage()}>包含 {toolFilter}</Tag>}
         </Space>
         {feedbackWarning && <Alert type="warning" showIcon message={feedbackWarning} closable onClose={() => setFeedbackWarning(undefined)} />}
@@ -153,7 +164,7 @@ export function McpServersWorkspace() {
               </Typography.Text> },
               ...(canManage ? [{ title: '操作', key: 'action', width: 192, render: (_: unknown, server: McpServer) => <Space size={0}>
                 <Button type="link" aria-label={`编辑${server.name}`}
-                  onClick={event => { setFeedbackWarning(undefined); setEditing({ server, trigger: event.currentTarget }); }}>编辑</Button>
+                  onClick={event => openEditor(event.currentTarget, server)}>编辑</Button>
                 <Button type="link" danger={server.enabled} aria-label={`${server.enabled ? '停用' : '启用'} Server ${server.name}`}
                   onClick={() => changeAvailability(server)}>{server.enabled ? '停用' : '启用'}</Button>
                 {!server.enabled && <Button type="link" danger aria-label={`移除${server.name}`}
@@ -163,7 +174,7 @@ export function McpServersWorkspace() {
             ]} />}
       </Space> },
       { key: 'tools', label: '工具目录', children: <Space direction="vertical" style={{ width: '100%' }}>
-        <Button icon={<ReloadOutlined />} onClick={() => reloadTools(value => value + 1)}>刷新工具</Button>
+        <Button icon={<ReloadOutlined aria-hidden />} onClick={() => reloadTools(value => value + 1)}>刷新工具</Button>
         {toolError ? <Alert type="error" showIcon message={toolError}
           action={<Button size="small" onClick={() => reloadTools(value => value + 1)}>重试</Button>} />
           : tools ? <ResponsiveTable<McpRegisteredTool> recordLayout={{ title: 'name', fields: ['permissionCode', 'authentication'] }} size="small" rowKey="name" dataSource={tools} scroll={{ x: 690 }}
@@ -187,11 +198,16 @@ export function McpServersWorkspace() {
       </Space> }
     ]} />
     {editing && canManage && <McpServerEditor server={editing.server} tools={tools}
-      returnFocusTo={editing.trigger} onClose={() => setEditing(undefined)} onSaved={saved => {
+      returnFocusTo={() => editorTrigger.current} onClose={() => setEditing(undefined)} onSaved={saved => {
         setEditing(undefined);
         void message.success(`已保存 ${saved.name}`);
-        if (!editing.server) showToolUsage();
-        reloadServers(value => value + 1);
+        if (editing.server && toolFilter && !saved.toolNames.includes(toolFilter)) {
+          editorTrigger.current = refreshButton.current;
+          reloadAfterRemoval();
+        } else {
+          if (!editing.server) showToolUsage();
+          reloadServers(value => value + 1);
+        }
       }} />}
     {schema && <DetailDrawer open title={schema.tool.title ?? schema.tool.name} width={600}
       returnFocusTo={() => schema.trigger} closable={{ 'aria-label': '关闭参数结构' }} onClose={() => setSchema(undefined)}>
