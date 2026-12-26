@@ -39,3 +39,7 @@ export function providerConfigurationIssue(
     return { field: 'allowedGroups', message: '允许的群组 ID 必须只包含上方填写的群聊 ID' };
   }
 }
+
+export function validEnrollmentPin(value: unknown) {
+  return typeof value === 'string' && /^[0-9]{4,12}$/.test(value);
+}

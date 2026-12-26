@@ -1,7 +1,9 @@
 import { Alert, Button, Card, Input, QRCode, Select, Space } from 'antd';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { ImRoute } from '../../entities/im/catalog';
 import type { ImProvider, ImProviderChannel, ImProviderEnrollment, ImProviderMode } from '../../entities/im/providerChannels';
+import { validEnrollmentPin } from './providerConfiguration';
+import { formatDateTime } from '../../shared/utils/dateTime';
 import { imApi } from '../../shared/api/im/imApi';
 import { isAgentMutationRejected } from '../agent-console/mutationOutcome';
 import { imProviderModes } from './ImProviderChannelCards';
@@ -26,6 +28,8 @@ export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRout
   const [groups, setGroups] = useState('');
   const [enrollment, setEnrollment] = useState<ImProviderEnrollment>();
   const [pin, setPin] = useState('');
+  const pinHelp = useId();
+  const invalidPin = enrollment?.phase === 'WAIT_PIN' && !validEnrollmentPin(pin.trim());
   const [unconfirmed, setUnconfirmed] = useState(false);
   useEffect(() => {
     if (!canEnroll) setPin('');
@@ -90,9 +94,8 @@ export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRout
   }
 
   function poll() {
-    if (!canEnroll || !enrollment || !inProgress || frozen) return;
+    if (!canEnroll || !enrollment || !inProgress || frozen || invalidPin) return;
     const enteredPin = enrollment.phase === 'WAIT_PIN' ? pin.trim() : undefined;
-    if (enteredPin === '') return;
     run(signal => imApi.pollProviderEnrollment(enrollment.id, enteredPin, signal), acceptEnrollment);
   }
 
@@ -144,10 +147,12 @@ export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRout
           <QRCode value={enrollment.qrContent} type="svg" size={208} errorLevel="L" />
         </div>}
         {canEnroll && enrollment.phase === 'WAIT_MESSAGE' && enrollment.instruction && <ImProviderCopyValue label="连接指令" value={enrollment.instruction} />}
-        <p className="im-help">Agent 路由 {enrollmentRoute?.definitionName ?? enrollment.definitionId} · {enrollment.alias}。有效期至 {enrollment.expiresAt}</p>
+        <p className="im-help">Agent 路由 {enrollmentRoute?.definitionName ?? enrollment.definitionId} · {enrollment.alias}。有效期至 {formatDateTime(enrollment.expiresAt)}</p>
         {canEnroll && enrollment.phase === 'WAIT_PIN' && <label className="im-field">平台 PIN<Input.Password aria-label="平台 PIN" required
-          maxLength={128} autoComplete="one-time-code" value={pin} disabled={scope.busy} onChange={event => setPin(event.target.value)} /></label>}
-        <Space wrap><Button type="primary" htmlType="submit" loading={scope.busy} disabled={!canEnroll || frozen || (enrollment.phase === 'WAIT_PIN' && !pin.trim())}>
+          inputMode="numeric" aria-describedby={pinHelp} aria-invalid={!!pin && invalidPin}
+          maxLength={128} autoComplete="one-time-code" value={pin} disabled={scope.busy} onChange={event => setPin(event.target.value)} />
+          <span id={pinHelp} className="im-help">请输入 4 至 12 位数字。</span></label>}
+        <Space wrap><Button type="primary" htmlType="submit" loading={scope.busy} disabled={!canEnroll || frozen || invalidPin}>
           {enrollment.phase === 'WAIT_SCAN' ? '刷新扫码状态' : enrollment.phase === 'WAIT_MESSAGE' ? '刷新连接状态' : '确认 PIN'}
         </Button><Button disabled={scope.busy || scope.denied} onClick={cancel}>取消扫码接入</Button></Space>
       </form>}

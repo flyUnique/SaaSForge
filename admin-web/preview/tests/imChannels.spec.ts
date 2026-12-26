@@ -540,3 +540,170 @@ test('Mattermost 变更服务地址必须为目标重新选择两个凭据，恢
   await expect(save).toBeEnabled();
   await button('关闭配置编辑').click();
 });
+
+async function openEnrollment(page: Page, provider: string) {
+  const controls = await channels(page);
+  const { main, button, pick } = controls;
+  const open = async () => {
+    await button('接入 IM 平台').click();
+    await pick('IM 平台', provider);
+    await pick('接入方式', '扫码登录');
+  };
+  const begin = async () => {
+    await pick('Agent 路由', '资料核对助手 · main · 发布 1');
+    await button('生成登录二维码').click();
+    await expect(main.getByRole('img', { name: '平台登录二维码' })).toBeVisible();
+  };
+  await open();
+  await begin();
+  return { ...controls, open, begin };
+}
+
+test('扫码会话到期边界、重新生成、PIN 格式和清除，完成后在租户凭据核对微信令牌摘要', async ({ consolePage: page }) => {
+  const start = Date.now();
+  await page.clock.setFixedTime(start);
+  const { main, button, open, begin } = await openEnrollment(page, '微信');
+  const scan = button('刷新扫码状态');
+  const pin = main.getByLabel('平台 PIN');
+  const confirm = button('确认 PIN');
+  await page.clock.setFixedTime(start + 299999);
+  await scan.click();
+  await expect(pin).toBeVisible();
+  await pin.fill('0000');
+  await expect(confirm).toBeEnabled();
+  await page.clock.setFixedTime(start + 300000);
+  await confirm.click();
+  await expect(main).toContainText('二维码已过期');
+  await expect(main).not.toContainText('微信 · demo-');
+  await expect(pin).toHaveCount(0);
+  await button('生成登录二维码').click();
+  await expect(scan).toBeEnabled();
+  await button('关闭平台接入').click();
+  await page.clock.setFixedTime(start + 600000);
+  await open();
+  await expect(button('生成登录二维码')).toBeVisible();
+  await expect(scan).toHaveCount(0);
+  await begin();
+  await scan.click();
+  for (const invalid of ['1', '123', '12a4', '1234567890123']) {
+    await pin.fill(invalid);
+    await expect(confirm).toBeDisabled();
+    await expect(pin).toHaveAttribute('aria-invalid', 'true');
+    await pin.press('Enter');
+    await expect(pin).toBeVisible();
+  }
+  await pin.fill('123456789012');
+  await expect(confirm).toBeEnabled();
+  await button('关闭平台接入').click();
+  await open();
+  await expect(pin).toHaveValue('');
+  await expect(confirm).toBeDisabled();
+  await pin.fill('0042');
+  await confirm.click();
+  await expect(main).toContainText('微信 · demo-');
+  await expect(main).toContainText('等待连接');
+  await button('编辑平台配置').click();
+  await expect(main.getByLabel('微信 iLink 用户 ID')).toHaveValue(/demo-/);
+  await expect(main).toContainText('wechat · bot_token');
+  await button('关闭配置编辑').click();
+  await openMenu(page, '/platform/credentials');
+  const row = main.locator('tr[data-row-key]').filter({ hasText: 'wechat · bot_token' });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('API Key');
+  const entry = row.getByRole('button', { name: 'wechat · bot_token', exact: true });
+  await entry.click();
+  const details = page.getByRole('dialog', { name: 'wechat · bot_token' });
+  await expect(details).toContainText('im-');
+  await expect(details).not.toContainText('123456789012');
+  await details.getByRole('tab', { name: '动作历史' }).click();
+  await expect(details.getByRole('tabpanel')).toContainText('CREATE');
+  const close = details.getByRole('button', { name: '关闭', exact: true });
+  await close.last().click();
+  await expect(details).toBeHidden();
+  await expect(entry).toBeFocused();
+  await entry.click();
+  await close.first().click();
+  await expect(details).toBeHidden();
+  await expect(entry).toBeFocused();
+});
+
+test('钉钉扫码经连接指令二次确认，中途重开保留原指令，完成后配置可回查', async ({ consolePage: page }) => {
+  const { main, button, open } = await openEnrollment(page, '钉钉');
+  await button('刷新扫码状态').click();
+  const command = main.getByLabel('连接指令', { exact: true });
+  await expect(command).not.toHaveValue('');
+  await mockClipboard(page);
+  await button('复制连接指令').click();
+  await expect(main).toContainText('连接指令已复制');
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  await expect(command).toHaveValue(copied);
+  await button('关闭平台接入').click();
+  await open();
+  await expect(command).toHaveValue(copied);
+  await button('刷新连接状态').click();
+  await expect(command).toHaveCount(0);
+  await expect(main).toContainText('钉钉 · demo-');
+  await button('编辑平台配置').click();
+  await expect(main.getByLabel('钉钉企业 CorpId')).toHaveValue(/demo-/);
+  await expect(main.getByLabel('钉钉机器人 RobotCode')).toHaveValue(/demo-/);
+  await expect(main).toContainText('dingtalk · app_secret');
+  await main.getByLabel('允许的群组 ID').fill('quality');
+  await button('保存平台配置').click();
+  await expect(main).toContainText('quality');
+});
+
+for (const [name, id] of [
+  ['企业微信', 'wecom'],
+  ['QQ 机器人', 'qqbot']
+] as const) {
+  test(name + ' 扫码完成不额外要求连接指令，重新接入不会恢复已完成的二维码', async ({ consolePage: page }) => {
+    const { main, open, button } = await openEnrollment(page, name);
+    await button('刷新扫码状态').click();
+    await expect(main).toContainText(name + ' · demo-');
+    await expect(main.getByLabel('连接指令', { exact: true })).toHaveCount(0);
+    await button('编辑平台配置').click();
+    await expect(main).toContainText(id + ' · app_secret');
+    await button('关闭配置编辑').click();
+    await open();
+    await expect(button('生成登录二维码')).toBeVisible();
+    await expect(main.getByRole('img', { name: '平台登录二维码' })).toHaveCount(0);
+  });
+}
+
+test('飞书和 Lark 各自恢复扫码连接指令，取消其中一个不影响另一项接入', async ({ consolePage: page }) => {
+  const { main, button, pick, open, begin } = await openEnrollment(page, '飞书');
+  const command = main.getByLabel('连接指令', { exact: true });
+  await button('刷新扫码状态').click();
+  await expect(command).toBeVisible();
+  const first = await command.inputValue();
+  await button('关闭平台接入').click();
+  const lark = async () => {
+    await button('接入 IM 平台').click();
+    await pick('IM 平台', 'Lark');
+    await pick('接入方式', '扫码登录');
+  };
+  await lark();
+  await begin();
+  await button('刷新扫码状态').click();
+  await expect(command).toBeVisible();
+  const second = await command.inputValue();
+  expect(second).not.toBe(first);
+  await button('关闭平台接入').click();
+  await open();
+  await expect(command).toHaveValue(first);
+  await button('取消扫码接入').click();
+  await expect(command).toHaveCount(0);
+  await expect(main).toContainText('扫码接入已取消');
+  await button('关闭平台接入').click();
+  await lark();
+  await expect(command).toHaveValue(second);
+  await button('刷新连接状态').click();
+  await expect(main).toContainText('Lark · demo-');
+  await button('编辑平台配置').click();
+  await expect(main.getByLabel('Tenant Key')).toHaveValue(/demo-tenant-/);
+  await expect(main).toContainText('lark · app_secret');
+  await button('关闭配置编辑').click();
+  await open();
+  await expect(button('生成登录二维码')).toBeVisible();
+  await expect(command).toHaveCount(0);
+});

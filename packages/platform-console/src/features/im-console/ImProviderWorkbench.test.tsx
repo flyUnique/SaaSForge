@@ -141,7 +141,20 @@ it('starts advertised QR enrollment, polls the scan, and submits the provider-re
   fireEvent.click(screen.getByRole('button', { name: '生成登录二维码' }));
   expect(await screen.findByRole('img', { name: '平台登录二维码' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: '刷新扫码状态' }));
-  fireEvent.change(await screen.findByLabelText('平台 PIN'), { target: { value: '251064' } });
+  const pin = await screen.findByLabelText('平台 PIN');
+  const confirm = screen.getByRole('button', { name: '确认 PIN' });
+  for (const invalid of ['123', '1234567890123', '12x4']) {
+    fireEvent.change(pin, { target: { value: invalid } });
+    expect(confirm).toBeDisabled();
+    expect(pin).toHaveAttribute('aria-invalid', 'true');
+    fireEvent.submit(pin.closest('form')!);
+    expect(writes).toHaveLength(2);
+  }
+  for (const valid of ['0001', '123456789012', '251064']) {
+    fireEvent.change(pin, { target: { value: valid } });
+    expect(confirm).toBeEnabled();
+    expect(pin).toHaveAttribute('aria-invalid', 'false');
+  }
   fireEvent.click(screen.getByRole('button', { name: '确认 PIN' }));
   expect(await screen.findByText('等待连接')).toBeVisible();
   expect(writes).toEqual([

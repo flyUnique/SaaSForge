@@ -1,4 +1,7 @@
-import { providerConfigurationIssue } from '../../../packages/platform-console/src/features/im-console/providerConfiguration';
+import {
+  providerConfigurationIssue,
+  validEnrollmentPin
+} from '../../../packages/platform-console/src/features/im-console/providerConfiguration';
 import type { createAgents } from './agents';
 import type { createCredentialsDemo } from './credentials';
 import type { SigningRegistry } from './credentialSigning';
@@ -29,7 +32,7 @@ export function createImChannels(
   tenantId: string,
   agents: ReturnType<typeof createAgents>,
   directory: Directory,
-  credentials: SigningRegistry & Pick<ReturnType<typeof createCredentialsDemo>, 'requireTenant'>
+  credentials: SigningRegistry & Pick<ReturnType<typeof createCredentialsDemo>, 'requireTenant' | 'enrollProviderKey'>
 ) {
   const channels: Fields[] = [],
     bindings: Fields[] = [],
@@ -134,7 +137,7 @@ export function createImChannels(
     for (const id of Object.values((input.credentialIds ?? {}) as Fields))
       credentials.requireTenant(String(id), 'API_KEY');
   }
-  function connect(input: Fields) {
+  function connect(input: Fields, enrollmentKey?: string) {
     if (providers.some((p) => p.provider === input.provider && p.accountId === input.accountId))
       throw new MockFailure('该平台账号已经接入', 409);
     const { definitionId, alias, mode, provider, accountId, settings, credentialIds, allowedGroups } = input;
@@ -146,7 +149,9 @@ export function createImChannels(
       provider,
       accountId,
       settings,
-      credentialIds,
+      credentialIds: enrollmentKey
+        ? { [enrollmentKey]: credentials.enrollProviderKey(String(provider), enrollmentKey) }
+        : credentialIds,
       allowedGroups,
       lastEventAt: null,
       runtime: runtime(input)
@@ -156,8 +161,16 @@ export function createImChannels(
   }
   function enroll({ params, body, method }: DemoRequest, id: string, action: string) {
     if (!id) {
-      if (method === 'GET') return sessions.get(params.get('provider')!) ?? null;
-      const provider = String(body.provider);
+      const provider = String(method === 'GET' ? params.get('provider') : body.provider);
+      const pending = sessions.get(provider);
+      if (pending && Date.parse(String(pending.expiresAt)) > Date.now()) {
+        if (method !== 'GET' && (pending.definitionId !== body.definitionId || pending.alias !== body.alias))
+          throw new MockFailure('已有待确认的接入请求，请先完成或取消', 409);
+        return pending;
+      }
+      if (method === 'GET') return null;
+      record(providerCatalog, (p) => p.id === provider && !!p.enrollmentMode);
+      record(agents.routes(), (r) => r.definitionId === body.definitionId && r.alias === body.alias);
       const session = {
         ...body,
         id: next(),
@@ -172,31 +185,38 @@ export function createImChannels(
     }
     const current = record([...sessions.values()], (s) => s.id === id);
     const provider = String(current.provider);
-    if (action === 'cancel' || Date.parse(String(current.expiresAt)) < Date.now()) {
+    if (action === 'cancel' || Date.parse(String(current.expiresAt)) <= Date.now()) {
       sessions.delete(provider);
       return { ...current, phase: action === 'cancel' ? 'CANCELLED' : 'EXPIRED', qrContent: null };
     }
-    if (current.phase === 'WAIT_SCAN') {
+    if (current.phase === 'WAIT_SCAN' && !['wecom', 'qqbot'].includes(provider)) {
       current.qrContent = null;
       current.phase = provider === 'wechat' ? 'WAIT_PIN' : 'WAIT_MESSAGE';
-      current.instruction = '演示连接 ' + id;
-    } else {
-      if (current.phase === 'WAIT_PIN' && !body.pin) throw new MockFailure('请填写演示 PIN');
-      const config = record(providerCatalog, (p) => p.id === provider);
-      current.channel = connect({
+      current.instruction = provider === 'wechat' ? null : '演示连接 ' + id;
+      return current;
+    }
+    if (current.phase === 'WAIT_PIN' && !validEnrollmentPin(body.pin)) throw new MockFailure('请输入 4 至 12 位数字');
+    const config = record(providerCatalog, (p) => p.id === provider);
+    const accountId = 'demo-' + id;
+    const settings: Fields = {};
+    if (provider === 'wechat')
+      Object.assign(settings, { owner_id: accountId, api_origin: 'https://ilinkai.weixin.qq.com' });
+    if (provider === 'dingtalk') Object.assign(settings, { corp_id: 'demo-corp-' + id, robot_code: accountId });
+    if (provider === 'feishu' || provider === 'lark') settings.tenant_key = 'demo-tenant-' + id;
+    const channel = connect(
+      {
         definitionId: current.definitionId,
         alias: current.alias,
         mode: config.enrollmentMode,
         provider,
-        accountId: 'demo-' + id,
+        accountId,
         allowedGroups: [],
-        settings: {},
-        credentialIds: null
-      });
-      current.phase = 'COMPLETE';
-      sessions.delete(provider);
-    }
-    return current;
+        settings
+      },
+      provider === 'wechat' ? 'bot_token' : 'app_secret'
+    );
+    sessions.delete(provider);
+    return { ...current, channel, phase: 'COMPLETE', instruction: null, qrContent: null };
   }
   create({ type: 'NATIVE', definitionId: '1', alias: 'main' });
   const http = create({

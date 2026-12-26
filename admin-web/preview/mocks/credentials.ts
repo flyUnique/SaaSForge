@@ -115,6 +115,39 @@ export function createCredentialsDemo(enqueue: Enqueue) {
     .flat()
     .forEach((item) => track(item, 'CREATE'));
 
+  function createEntry(
+    scope: CredentialRecordScope,
+    fields: Pick<Credential, 'code' | 'name' | 'kind' | 'cloudVendor' | 'expiresAt'>,
+    material?: CredentialPayload['material']
+  ) {
+    const entries = catalogs[scope];
+    if (entries.some((row) => row.code === fields.code)) throw new MockFailure('凭据编码已存在');
+    const now = new Date().toISOString();
+    const item: Credential = {
+      ...fields,
+      id: String(++seq),
+      status: 'ACTIVE',
+      versionNo: '1',
+      currentVersion: '1',
+      policyGeneration: '1',
+      createdAt: now,
+      updatedAt: now
+    };
+    if (material && scope === 'tenant') {
+      signing.replace(item.id, material);
+      oauth.replace(item.id, material);
+    } else if (material && scope === 'platform') providers.replace(item.id, material);
+    entries.unshift(item);
+    track(item, 'CREATE');
+    return item;
+  }
+
+  function enrollProviderKey(provider: string, field: string) {
+    // The demo has no provider material. Only the credential summary and creation history are visible.
+    return createEntry('tenant', { code: 'im-' + crypto.randomUUID(), name: provider + ' · ' + field, kind: 'API_KEY' })
+      .id;
+  }
+
   function handle(request: DemoRequest) {
     const { path, params, method, body } = request;
     const [, segment, id, action] = path.split('/');
@@ -137,28 +170,17 @@ export function createCredentialsDemo(enqueue: Enqueue) {
     const now = new Date().toISOString();
     if (!id && method === 'POST') {
       const { code, material, name, expiresAt } = body as CredentialPayload;
-      if (entries.some((row) => row.code === code)) throw new MockFailure('凭据编码已存在');
-      const item: Credential = {
-        id: String(++seq),
-        code,
-        name,
-        kind: material.kind,
-        status: 'ACTIVE',
-        versionNo: '1',
-        currentVersion: '1',
-        cloudVendor: material.kind === 'CLOUD_ACCESS_KEY' ? material.vendor : undefined,
-        policyGeneration: '1',
-        expiresAt: expiresAt ?? ('expiresAt' in material ? material.expiresAt : undefined),
-        createdAt: now,
-        updatedAt: now
-      };
-      if (scope === 'tenant') {
-        signing.replace(item.id, material);
-        oauth.replace(item.id, material);
-      } else if (scope === 'platform') providers.replace(item.id, material);
-      entries.unshift(item);
-      track(item, 'CREATE');
-      return item;
+      return createEntry(
+        scope,
+        {
+          code,
+          name,
+          kind: material.kind,
+          cloudVendor: material.kind === 'CLOUD_ACCESS_KEY' ? material.vendor : undefined,
+          expiresAt: expiresAt ?? ('expiresAt' in material ? material.expiresAt : undefined)
+        },
+        material
+      );
     }
     const item = record(entries, (row) => row.id === id);
     if (item.kind === 'OAUTH2_CLIENT' && action?.startsWith('oauth-')) return oauth.configure(item, request);
@@ -209,6 +231,7 @@ export function createCredentialsDemo(enqueue: Enqueue) {
     appCredential,
     requireScoped,
     requireTenant,
+    enrollProviderKey,
     requireConnection: oauth.requireConnection,
     bindings,
     signing,
