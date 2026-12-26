@@ -211,6 +211,7 @@
         "credentials.spec.ts",
         "credentialOAuth.spec.ts",
         "credentialProviders.spec.ts",
+        "credentialNative.spec.ts",
         "parseSubscriptions.spec.ts",
         "imChannels.spec.ts",
         "httpProfiles.spec.ts",

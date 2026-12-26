@@ -1,6 +1,6 @@
 import { getCredential } from './credentialApi';
 import { requestJson } from './httpClient';
-import { arrayValue, booleanValue, enumValue, internalId, objectValue, textValue, versionString } from './strictValues';
+import { arrayValue, booleanValue, enumValue, internalId, longString, objectValue, textValue, versionString } from './strictValues';
 
 const wechatPath = '/credential-wechat-merchants';
 const esignPath = '/credential-esignbao-providers';
@@ -105,6 +105,19 @@ function parseEsignBinding(value: unknown) {
   };
 }
 
+function parseEsignConfiguration(value: unknown): EsignRegistration['configuration'] {
+  const row = objectValue(value);
+  return {
+    timeoutMillis: longString(row.timeoutMillis),
+    tlsMillis: longString(row.tlsMillis),
+    urlTtlMillis: longString(row.urlTtlMillis),
+    maxDownloadBytes: longString(row.maxDownloadBytes),
+    downloadHosts: arrayValue(row.downloadHosts, textValue),
+    uploadHosts: arrayValue(row.uploadHosts, textValue),
+    smsNotice: booleanValue(row.smsNotice)
+  };
+}
+
 function parseEsignProvider(value: unknown) {
   const row = objectValue(value);
   return {
@@ -113,6 +126,7 @@ function parseEsignProvider(value: unknown) {
     providerAppId: textValue(row.providerAppId),
     apiOrigin: textValue(row.apiOrigin),
     callbackUrl: textValue(row.callbackUrl),
+    configuration: parseEsignConfiguration(row.configuration),
     authorizedApps: arrayValue(row.authorizedApps, internalId),
     selected: booleanValue(row.selected),
     selectionVersion: versionString(row.selectionVersion),

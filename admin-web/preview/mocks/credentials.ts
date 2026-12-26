@@ -73,6 +73,7 @@ function catalog(scope: CredentialRecordScope, start: number): Credential[] {
       });
     const signer = record(entries, (item) => item.kind === 'SIGNING_KEY');
     entries.push({ ...signer, id: String(start + entries.length), code: 'wechat-request', name: '商户签名演示' });
+    entries.push({ ...signer, id: String(start + entries.length), code: 'esign-callback', name: '签章回调演示' });
   }
   return entries;
 }

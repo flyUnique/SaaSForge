@@ -96,6 +96,8 @@ describe('NativeCredentialProviderSettings', () => {
     vi.mocked(listEsignProviders).mockResolvedValue([{
       id: '81000000000000001', revision: '2', providerAppId: 'controlled-esign',
       apiOrigin: 'https://esign.example.test', callbackUrl: 'https://merchant.example.test/callback',
+      configuration: { timeoutMillis: '10000', tlsMillis: '5000', urlTtlMillis: '1800000', maxDownloadBytes: '1048576',
+        downloadHosts: ['files.example.test'], uploadHosts: [], smsNotice: false },
       authorizedApps: ['21'], selected: true, selectionVersion: '4', previousCallbackUntil: undefined,
       outbound: { id: '8401', credentialId: '8501', materialVersion: '2', version: '0' },
       callback: { id: '8402', credentialId: '8502', materialVersion: '3', version: '0' }
@@ -105,6 +107,8 @@ describe('NativeCredentialProviderSettings', () => {
     fireEvent.click(screen.getByText('电子签章供应商'));
     expect(await screen.findByText('8501')).toBeVisible();
     expect(screen.getByText('8502')).toBeVisible();
+    expect(screen.getByText('files.example.test')).toBeVisible();
+    expect(screen.getByText('https://merchant.example.test/callback')).toBeVisible();
     expect(screen.queryByRole('button', { name: '绑定凭据' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '登记电子签章修订' })).not.toBeInTheDocument();
   });

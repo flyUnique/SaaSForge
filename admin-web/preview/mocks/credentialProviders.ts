@@ -6,6 +6,7 @@ import type {
 } from '../../../packages/platform-console/src/entities/credential/types';
 import { requireActiveCredential, type createVisibleBindings } from './credentialBindings';
 import type { NativeOcrVendor } from '../../../packages/platform-console/src/shared/api/nativeOcrCredentialApi';
+import { createEsignProviders } from './credentialEsign';
 import { createStorageTargets } from './credentialStorage';
 import type { HttpProviderRegistration } from '../../../packages/platform-console/src/shared/api/httpProviderCredentialApi';
 import {
@@ -44,18 +45,7 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
     if (item.kind === 'SIGNING_KEY')
       algorithms.set(item.id, item.code === 'wechat-request' ? 'RSA_PKCS8' : 'NATIVE_HMAC_SHA256');
   const wechat = createWechatMerchants(platform, next, algorithms);
-  const signatures: Fields[] = [
-    {
-      id: '31',
-      revision: '1',
-      providerAppId: 'demo-sign',
-      selected: true,
-      apiOrigin: 'https://sign.example.com',
-      callbackUrl: 'https://callback.example.com/sign',
-      authorizedApps: ['10']
-    }
-  ];
-  let signVersion = '1';
+  const esign = createEsignProviders(platform, next, bindings, algorithms);
   const ocr: Fields[] = [
     {
       providerId: '41',
@@ -142,30 +132,7 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
     if (segment === 'credential-http-providers') return http(request);
     if (segment === 'platform-storage-targets') return storage.handle(request);
     if (segment === 'credential-wechat-merchants') return wechat.handle(request);
-    if (segment === 'credential-esignbao-providers') {
-      if (method === 'GET') return signatures.map((row) => ({ ...row, selectionVersion: signVersion }));
-      if (!id && method === 'POST') signatures.unshift({ ...body, id: next(), revision: '1', selected: false });
-      else if (id === 'binding') {
-        const target = record(signatures, (row) => row.id === body.providerId);
-        const key = body.purpose === 'OUTBOUND' ? 'outbound' : 'callback';
-        const value = binding(body.credentialId);
-        if (body.materialVersion !== value.materialVersion) throw new MockFailure('凭据材料已更新，请重新选择');
-        bindings.unbind((target[key] as Fields | undefined)?.id);
-        const bound = bindings.bind({
-          consumer: { type: 'ESIGNBAO_PROVIDER', id: String(target.id) },
-          purpose: 'ESIGNBAO_' + body.purpose + '_HMAC',
-          credentialId: String(value.credentialId),
-          targetKind: 'NATIVE_PROVIDER'
-        });
-        target[key] = { ...value, id: bound.id, version: bound.versionNo };
-      } else if (id === 'selection') {
-        signVersion = advance(signVersion, body.selectionVersion);
-        signatures.forEach((item) => {
-          item.selected = item.id === body.providerId;
-        });
-      } else return;
-      return null;
-    }
+    if (segment === 'credential-esignbao-providers') return esign.handle(request);
     if (segment === 'platform-ocr-native-providers') {
       if (method === 'GET')
         return { providers: ocr.slice(0, 200), canBind: true, canManage: true, selectionRequiresRestart: true };
@@ -212,6 +179,7 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
   function assertUnpinned(credential: Credential) {
     storage.assertUnpinned(credential);
     wechat.assertUnpinned(credential);
+    esign.assertUnpinned(credential);
     if (
       ocr.some((row) => {
         const fixed = row.binding as Fields | undefined;

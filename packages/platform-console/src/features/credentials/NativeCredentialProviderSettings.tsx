@@ -28,6 +28,7 @@ import { CredentialSelect } from './CredentialSelect';
 import { ProviderFormDialog, ProviderRevisionCard, ProviderStatus, useAppOptions, useNativeSettings, type AppOption, type Save } from './NativeProviderSettingsShared';
 import { TencentSmsSettings } from './TencentSmsSettings';
 import { NativeOcrSettings } from './NativeOcrSettings';
+import { esignCallback, esignHostList, esignHosts, esignLimit, esignLimits, esignOrigin } from './esignProviderRules';
 
 const platform = credentialPermissions('platform');
 
@@ -179,10 +180,6 @@ function EsignSettings() {
   const [form] = Form.useForm<EsignForm>();
   const mutationError = state.mutationError && <Alert type="error" showIcon message={state.mutationError} />;
   const busy = state.saving || state.loading;
-  const settings: ReadonlyArray<[keyof EsignForm['configuration'], string]> = [
-    ['timeoutMillis', '请求超时（毫秒）'], ['tlsMillis', 'TLS 超时（毫秒）'],
-    ['urlTtlMillis', '预签名地址有效期（毫秒）'], ['maxDownloadBytes', '下载大小上限（字节）']
-  ];
   return <Flex vertical gap={8}>
     <ProviderStatus available={state.available} error={state.error} loading={state.loading} reload={state.load} />
     {state.data && <>
@@ -196,19 +193,21 @@ function EsignSettings() {
         loading={state.loading} error={mutationError} onClose={() => setRegistering(false)}
         initialValues={{ configuration: { smsNotice: false } }}
         onSave={(value, onSuccess) => state.save(() => registerEsignProvider({ ...value, configuration: {
-          ...value.configuration, downloadHosts: hosts(value.configuration.downloadHosts),
-          uploadHosts: hosts(value.configuration.uploadHosts)
+          ...value.configuration, downloadHosts: esignHosts(value.configuration.downloadHosts),
+          uploadHosts: esignHosts(value.configuration.uploadHosts)
         } }), onSuccess)}>
-        <Form.Item name="providerAppId" label="供应商 AppID" rules={[{ required: true }]}><Input /></Form.Item>
-        <Form.Item name="apiOrigin" label="HTTPS API 地址" rules={[{ required: true }]}><Input /></Form.Item>
-        <Form.Item name="callbackUrl" label="HTTPS 回调地址" rules={[{ required: true }]}><Input /></Form.Item>
+        <Form.Item name="providerAppId" label="供应商 AppID"
+          rules={[{ required: true }, { pattern: /^[A-Za-z0-9_-]+$/, message: '请输入字母、数字、短横线或下划线' }]}><Input maxLength={128} /></Form.Item>
+        <Form.Item name="apiOrigin" label="HTTPS API 地址"
+          rules={[{ required: true }, { validator: async (_, value) => { if (value) esignOrigin(value); } }]}><Input /></Form.Item>
+        <Form.Item name="callbackUrl" label="HTTPS 回调地址" rules={[{ required: true }, esignCallback]}><Input /></Form.Item>
         <Form.Item name="authorizedApps" label="授权 App" rules={[{ required: true }]}>
           <Select mode="multiple" optionFilterProp="label" placeholder="请选择 App" options={appOptions} />
         </Form.Item>
-        {settings.map(([key, label]) => <Form.Item key={key} name={['configuration', key]} label={label}
-          rules={[{ required: true }, { pattern: /^[1-9][0-9]*$/, message: '请输入正整数' }]}><Input inputMode="numeric" /></Form.Item>)}
-        <Form.Item name={['configuration', 'downloadHosts']} label="下载主机（逗号分隔）"><Input /></Form.Item>
-        <Form.Item name={['configuration', 'uploadHosts']} label="上传主机（逗号分隔）"><Input /></Form.Item>
+        {esignLimits.map(([key, label, max]) => <Form.Item key={key} name={['configuration', key]} label={label}
+          rules={[{ required: true }, esignLimit(max)]}><Input inputMode="numeric" /></Form.Item>)}
+        <Form.Item name={['configuration', 'downloadHosts']} label="下载主机（逗号分隔）" rules={[esignHostList]}><Input /></Form.Item>
+        <Form.Item name={['configuration', 'uploadHosts']} label="上传主机（逗号分隔）" rules={[esignHostList]}><Input /></Form.Item>
         <Form.Item name={['configuration', 'smsNotice']} label="启用供应商短信" valuePropName="checked"><Switch /></Form.Item>
       </ProviderFormDialog>}
     </>}
@@ -226,14 +225,20 @@ function EsignRevision({ provider, canWrite, canBind, disabled, save, error, onO
     items={[
       { key: 'revision', label: '修订', children: provider.revision },
       { key: 'origin', label: 'HTTPS API 地址', children: provider.apiOrigin },
+      { key: 'url', label: 'HTTPS 回调地址', children: provider.callbackUrl },
+      ...esignLimits.map(([key, label]) => ({ key, label, children: provider.configuration[key] })),
+      { key: 'downloads', label: '下载主机', children: provider.configuration.downloadHosts.join('、') || '未配置' },
+      { key: 'uploads', label: '上传主机', children: provider.configuration.uploadHosts.join('、') || '未配置' },
+      { key: 'sms', label: '供应商短信', children: provider.configuration.smsNotice ? '已启用' : '未启用' },
       { key: 'apps', label: '授权 App', children: provider.authorizedApps.join('、') || '暂无授权' },
       { key: 'outbound', label: '出站凭据', children: provider.outbound?.credentialId ?? '待绑定' },
       { key: 'callback', label: '回调凭据', children: provider.callback?.credentialId ?? '待绑定' },
-      ...(provider.previousCallbackUntil
+      ...(provider.selected && provider.previousCallbackUntil
         ? [{ key: 'overlap', label: '原回调凭据截止', children: provider.previousCallbackUntil }] : [])
     ]} error={error} isDirty={() => overlap || bindingDraft} onOpen={() => { setOverlap(false); setBindingDraft(false); onOpen(); }}
     settings={canBind || selectable ? <>
       {canBind && <Card size="small" title="凭据绑定"><RoleBinding roles={esignRoles} disabled={disabled} onDraftChange={setBindingDraft}
+        fixed={{ OUTBOUND: provider.outbound?.credentialId, CALLBACK: provider.callback?.credentialId }}
         onBind={(purpose, credentialId, onSuccess) => save(() => bindEsignProvider(provider.id, purpose, credentialId), onSuccess)} /></Card>}
       {selectable && <Card size="small" title="运行选择"><Flex vertical gap={12}>
         <Space><Switch aria-label="允许原回调凭据过渡" checked={overlap} onChange={setOverlap} disabled={disabled} />
@@ -244,13 +249,16 @@ function EsignRevision({ provider, canWrite, canBind, disabled, save, error, onO
     </> : undefined} />;
 }
 
-function RoleBinding<P extends string>({ roles, disabled, onBind, onDraftChange }: {
+function RoleBinding<P extends string>({ roles, disabled, onBind, onDraftChange, fixed }: {
+  fixed?: Partial<Record<P, string | undefined>>;
   roles: readonly Role<P>[]; disabled: boolean; onBind: (purpose: P, credentialId: string, onSuccess: () => void) => Promise<void>;
   onDraftChange: (dirty: boolean) => void;
 }) {
   const [role, setRole] = useState<P>(roles[0]!.value);
   const [credentialId, setCredentialId] = useState<string>();
   const purpose = roles.find(item => item.value === role) ?? roles[0]!;
+  const bound = fixed?.[purpose.value];
+  const duplicate = Boolean(credentialId && fixed && Object.values(fixed).includes(credentialId));
   function selectCredential(id?: string) {
     setCredentialId(id);
     onDraftChange(Boolean(id));
@@ -260,13 +268,11 @@ function RoleBinding<P extends string>({ roles, disabled, onBind, onDraftChange 
       onChange={value => { setRole(value); selectCredential(); }}
       options={roles.map(item => ({ value: item.value, label: item.label }))} disabled={disabled} />
     <CredentialSelect label={purpose.label} scope="platform" kinds={purpose.kinds}
-      {...(credentialId ? { value: credentialId } : {})} onChange={selectCredential} disabled={disabled} />
-    <Flex justify="end"><Button type="primary" disabled={!credentialId || disabled} onClick={() => {
+      {...(credentialId ? { value: credentialId } : {})} onChange={selectCredential} disabled={disabled || Boolean(bound)} />
+    {bound && <Typography.Text role="status">已绑定{purpose.label} · {bound}</Typography.Text>}
+    {duplicate && <Typography.Text type="danger" role="alert">出站和回调必须使用不同凭据</Typography.Text>}
+    <Flex justify="end"><Button type="primary" disabled={!credentialId || disabled || Boolean(bound) || duplicate} onClick={() => {
       if (credentialId) void onBind(purpose.value, credentialId, () => selectCredential());
     }}>绑定凭据</Button></Flex>
   </Flex>;
-}
-
-function hosts(value?: string) {
-  return (value ?? '').split(/[,，]/).map(host => host.trim()).filter(Boolean);
 }

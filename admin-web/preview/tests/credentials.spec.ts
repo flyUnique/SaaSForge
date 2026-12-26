@@ -84,7 +84,11 @@ test('凭据的租户、App、全局页签独立，服务面板可以关闭并�
     ['平台全局凭据', 'platform']
   ]) {
     await page.getByRole('tab', { name: tab }).click();
-    await expect(page.locator('main tr[data-row-key]:visible').first()).toContainText(prefix + '-username-password');
+    const account = page
+      .locator('main tr[data-row-key]:visible')
+      .filter({ hasText: /(?:tenant|app|platform)-username-password/ });
+    await expect(account).toHaveCount(1);
+    await expect(account).toContainText(prefix + '-username-password');
   }
   for (const title of ['HTTP 服务商', '对象存储目标', '原生供应商凭据']) {
     await page.getByText('服务配置').click();
