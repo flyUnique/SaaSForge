@@ -12,6 +12,9 @@ import { useMessageRules } from './useMessageRules';
 import { useMessageChannelAccounts } from './useMessageChannelAccounts';
 import { useMessageEmailSettings } from './useMessageEmailSettings';
 
+const upload = vi.hoisted(() => vi.fn());
+vi.mock('../../shared/api/fileApi', () => ({ directUploadFile: upload }));
+
 const api = vi.hoisted(() => ({
   listMessageDeliveries: vi.fn(),
   getMessageDelivery: vi.fn(),
@@ -212,6 +215,37 @@ describe('message feature boundaries', () => {
       'Tenant notice'
     );
     expect(result.current.loadingTemplates).toBe(false);
+  });
+
+  it('retries a partial attachment save on the same application draft without duplicating successful uploads', async () => {
+    const created = { ...template, id: '9007199254740993', status: 'DRAFT', version: 7 };
+    api.createMessageTemplate.mockResolvedValue(created);
+    api.updateMessageTemplate.mockResolvedValue(created);
+    upload.mockResolvedValueOnce({ fileCode: 'first' })
+      .mockRejectedValueOnce(new Error('upload interrupted'))
+      .mockResolvedValueOnce({ fileCode: 'second' });
+    const { result } = renderHook(() => useMessageTemplates(true, 'APP'), { wrapper: DesignProvider });
+    act(() => result.current.openReviseTemplateModal(template));
+    const payload = {
+      ownerScope: 'APP' as const, templateName: 'Report', version: 7, configPayload: '{}',
+      channels: ['EMAIL' as const], contentFormat: 'HTML' as const, bodyTemplate: 'Body',
+      variablesSchema: '{}', messageType: 'TRANSACTIONAL' as const
+    };
+    const pendingEmailFiles = ['a.txt', 'b.txt'].map((name, index) => ({
+      kind: 'STATIC_ATTACHMENT' as const, index, required: true, file: new File([name], name)
+    }));
+    const save = () => result.current.handleTemplateSubmit(payload, { pendingEmailFiles });
+    await act(async () => { await expect(save()).rejects.toThrow(); });
+    expect(result.current.templateModalOpen).toBe(true);
+    expect(api.updateMessageTemplate).not.toHaveBeenCalled();
+    await act(async () => { await save(); });
+    expect(api.createMessageTemplate).toHaveBeenCalledTimes(1);
+    expect(upload).toHaveBeenCalledTimes(3);
+    expect(api.updateMessageTemplate).toHaveBeenCalledWith(created.id,
+      expect.objectContaining({ templateCode: template.templateCode, ownerScope: 'APP', version: 7 }));
+    const config = JSON.parse(api.updateMessageTemplate.mock.calls[0][1].configPayload);
+    expect(config.email.attachments.map((file: { fileCode: string }) => file.fileCode)).toEqual(['first', 'second']);
+    expect(result.current.templateModalOpen).toBe(false);
   });
 
   it('limits a failed enable to the affected owner and allows a retry', async () => {

@@ -103,6 +103,7 @@ type MessageTemplateModalProps = {
   saving: boolean;
   mode: MessageTemplateModalMode;
   template: MessageTemplate | null;
+  incompleteDraft?: MessageTemplate | null;
   triggerCatalog?: CatalogProgress;
   triggerDefinitions?: TriggerDefinition[];
   onCancel: () => void;
@@ -160,6 +161,7 @@ export function MessageTemplateModal({
   saving,
   mode,
   template,
+  incompleteDraft,
   triggerCatalog,
   triggerDefinitions = [],
   onCancel,
@@ -204,7 +206,20 @@ export function MessageTemplateModal({
   );
   const isHongKong = smsRegion === 'HONG_KONG';
   const readOnly = mode === 'view';
-  const lockTemplateCode = mode === 'edit' || mode === 'revise' || mode === 'view';
+  const lockTemplateCode = mode !== 'create' || Boolean(incompleteDraft);
+  const saveError = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (editor.error && !editor.pending) saveError.current?.focus();
+  }, [editor.error, editor.pending]);
+
+  useEffect(() => {
+    if (!open || !incompleteDraft) return;
+    form.setFieldsValue({
+      ownerScope: incompleteDraft.tenantId === null ? 'APP' : 'TENANT',
+      templateCode: incompleteDraft.templateCode,
+      version: incompleteDraft.version
+    });
+  }, [form, open, incompleteDraft]);
   const templateFileBizId = mode === 'edit' && template ? template.id : undefined;
   const triggerOptions = useMemo(
     () => triggerDefinitions.map((definition) => ({
@@ -609,7 +624,7 @@ export function MessageTemplateModal({
     <>
     {navigation.hasRouter && <DraftRouteGuard blocked={open && (editor.dirty || editor.pending)} pending={open && editor.pending} />}
     <Drawer
-      title={titleByMode[mode]}
+      title={titleByMode[incompleteDraft ? 'edit' : mode]}
       open={open}
       width={736}
       keyboard={!editor.pending}
@@ -633,8 +648,14 @@ export function MessageTemplateModal({
         )
       }
     >
-      {editor.error && <Alert type="error" showIcon message={editor.error} />}
-      {mode === 'revise' ? (
+      {editor.error && (
+        <div ref={saveError} tabIndex={-1}>
+          <Alert type="error" showIcon message={incompleteDraft
+            ? '草稿已创建，附件尚未保存。请检查文件后重试，修改会保存在同一份草稿中。'
+            : editor.error} />
+        </div>
+      )}
+      {mode === 'revise' && !incompleteDraft ? (
         <Alert
           type="info"
           showIcon
@@ -669,7 +690,7 @@ export function MessageTemplateModal({
       >
         <Row gutter={[24, 24]}>
           <Col xs={24}>
-        {mode === 'create' ? (
+        {mode === 'create' && !incompleteDraft ? (
           <Form.Item label="快速预设" name="presetKey">
             <Select
               allowClear
@@ -772,7 +793,7 @@ export function MessageTemplateModal({
           </Col>
           <Col span={12}>
             <Form.Item label="作用域" name="ownerScope" rules={[{ required: true }]}>
-              <Select disabled={mode !== 'create'} options={[{ label: '当前应用', value: 'APP' }, { label: '当前租户', value: 'TENANT' }]} />
+              <Select disabled={lockTemplateCode} options={[{ label: '当前应用', value: 'APP' }, { label: '当前租户', value: 'TENANT' }]} />
             </Form.Item>
             <Form.Item label="模板名称" name="templateName" rules={[{ required: true, whitespace: true }]}>
               <Input placeholder="展示名称" />
@@ -817,9 +838,9 @@ export function MessageTemplateModal({
             <Form.Item
               label="版本号"
               name="version"
-              extra={mode === 'revise' ? '默认原版本 + 1，可按需调整' : undefined}
+              extra={mode === 'revise' && !incompleteDraft ? '默认原版本 + 1，可按需调整' : undefined}
             >
-              <InputNumber disabled={mode === 'edit' || readOnly || editor.pending} min={1} style={{ width: '100%' }} />
+              <InputNumber disabled={mode === 'edit' || readOnly || Boolean(incompleteDraft) || editor.pending} min={1} style={{ width: '100%' }} />
             </Form.Item>
           </Col>
         </Row>

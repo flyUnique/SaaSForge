@@ -196,6 +196,7 @@ export function MessagesPage({
     templateModalOpen,
     templateModalMode,
     activeTemplate,
+    incompleteDraft,
     templateTestOpen,
     templateTestSaving,
     templateTestTemplate,
@@ -1020,6 +1021,7 @@ export function MessagesPage({
         saving={saving}
         mode={templateModalMode}
         template={activeTemplate}
+        incompleteDraft={incompleteDraft}
         triggerCatalog={triggerCatalog}
         triggerDefinitions={triggerDefinitions}
         onCancel={closeTemplateModal}

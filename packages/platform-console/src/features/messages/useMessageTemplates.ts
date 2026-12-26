@@ -1,5 +1,5 @@
 import { Form } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
@@ -27,7 +27,7 @@ import type {
   MessageTemplateTestResult
 } from '../../shared/api/notificationApi';
 import { usePageRequest } from '../../shared/hooks/usePageRequest';
-import { withUploadedPendingEmailFiles } from './messageTemplateFiles';
+import { type UploadedEmailFiles, withUploadedPendingEmailFiles } from './messageTemplateFiles';
 
 /** Owns Templates queries, editor state and explicit user mutations. */
 export function useMessageTemplates(
@@ -53,6 +53,8 @@ export function useMessageTemplates(
   const [activeTemplate, setActiveTemplate] = useState<MessageTemplate | null>(
     null
   );
+  const [incompleteDraft, setIncompleteDraft] = useState<MessageTemplate | null>(null);
+  const uploadedFiles = useRef<UploadedEmailFiles>(new WeakMap());
   const [templateTestOpen, setTemplateTestOpen] = useState(false);
   const [templateTestSaving, setTemplateTestSaving] = useState(false);
   const [templateTestTemplate, setTemplateTestTemplate] =
@@ -117,6 +119,8 @@ export function useMessageTemplates(
   }
 
   function closeTemplateModal() {
+    uploadedFiles.current = new WeakMap();
+    setIncompleteDraft(null);
     setTemplateModalOpen(false);
     setActiveTemplate(null);
     setTemplateModalMode('create');
@@ -194,51 +198,51 @@ export function useMessageTemplates(
     options?: MessageTemplateSubmitOptions
   ) {
     setSaving(true);
+    const existing = incompleteDraft ?? (templateModalMode === 'edit' ? activeTemplate : null);
+    let target = existing;
     try {
-      let savedTemplate: MessageTemplate;
-      let savedPayload = payload;
-      if (templateModalMode === 'edit' && activeTemplate) {
-        savedPayload = {
+      let values = payload;
+      if (target) {
+        values = {
           ...payload,
-          templateCode: activeTemplate.templateCode,
-          languageTag: payload.languageTag ?? activeTemplate.languageTag,
-          version: payload.version ?? activeTemplate.version
+          ownerScope: notificationOwnerScope(target),
+          templateCode: target.templateCode,
+          version: target.version,
+          languageTag: payload.languageTag ?? target.languageTag
         };
-        savedTemplate = await updateMessageTemplate(
-          activeTemplate.id,
-          savedPayload
-        );
-        message.success('消息模板已更新');
-      } else if (templateModalMode === 'revise' && activeTemplate) {
-        const nextVersion =
-          (activeTemplate.latestVersion ??
-            Math.max(
-              activeTemplate.version,
-              activeTemplate.livePublishedVersion ?? activeTemplate.version
-            )) + 1;
-        savedPayload = {
-          ...payload,
-          templateCode: activeTemplate.templateCode,
-          version: payload.version ?? nextVersion
-        };
-        savedTemplate = await createMessageTemplate(savedPayload);
-        message.success('已创建下一版草稿，发布后生效');
       } else {
-        savedTemplate = await createMessageTemplate(payload);
-        message.success('消息模板已新增');
+        if (templateModalMode === 'revise' && activeTemplate) {
+          const latest = activeTemplate.latestVersion ?? Math.max(
+            activeTemplate.version, activeTemplate.livePublishedVersion ?? activeTemplate.version
+          );
+          values = { ...payload, templateCode: activeTemplate.templateCode, version: payload.version ?? latest + 1 };
+        }
+        target = await createMessageTemplate(values);
       }
+
+      // Local files must be bound to a saved template ID before their codes can be written to the draft.
       if (options?.pendingEmailFiles?.length) {
-        const patchedPayload = await withUploadedPendingEmailFiles(
-          savedTemplate.id,
-          savedPayload,
-          options.pendingEmailFiles
+        values = await withUploadedPendingEmailFiles(
+          target.id,
+          { ...values, templateCode: target.templateCode },
+          options.pendingEmailFiles,
+          uploadedFiles.current
         );
-        await updateMessageTemplate(savedTemplate.id, patchedPayload);
       }
+      if (existing || options?.pendingEmailFiles?.length) await updateMessageTemplate(target.id, values);
+
+      message.success(templateModalMode === 'revise'
+        ? '已创建下一版草稿，发布后生效'
+        : templateModalMode === 'edit' ? '消息模板已更新' : '消息模板已新增');
       closeTemplateModal();
       await loadTemplates();
     } catch {
-      message.error('消息模板保存失败');
+      if (!existing && target) {
+        setIncompleteDraft(target);
+        await loadTemplates();
+      } else if (!incompleteDraft) {
+        message.error('消息模板保存失败');
+      }
       throw new Error('template-save-failed');
     } finally {
       setSaving(false);
@@ -294,6 +298,7 @@ export function useMessageTemplates(
     templateModalOpen,
     templateModalMode,
     activeTemplate,
+    incompleteDraft,
     templateTestOpen,
     templateTestSaving,
     templateTestTemplate,
