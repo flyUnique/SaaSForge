@@ -24,6 +24,7 @@ import type {
 import { PermissionGate } from '../../features/permissions/PermissionGate';
 import { usePermissionRequirement } from '../../features/permissions/usePermission';
 import { useAuth } from '../../features/auth/AuthProvider';
+import { schemaObjectRule, sensitivePermissionRule, temperatureRule } from '../../features/ai/aiUseCaseRules';
 import { AiUseCaseCreationAction } from '../../features/ai/AiUseCaseCreationAction';
 import { AiModelProfileSelect, AiUseCaseModelSelector } from '../../features/ai/AiUseCaseModelSelector';
 import { ApiError } from '../../shared/api/httpClient';
@@ -247,6 +248,7 @@ export function AiUseCasesPage() {
         ...values,
         modelProfileCode: editScope === 'APP' ? values.modelProfileCode : owner.modelProfileCode,
         requiredSensitivePermission: values.requiredSensitivePermission?.trim() || undefined,
+        temperature: values.temperature.trim(),
         expectedUseCaseVersionNo: owner.versionNo,
         expectedTemplateVersionNo: ownerDraft.versionNo
       }), isCurrent);
@@ -468,23 +470,24 @@ export function AiUseCasesPage() {
                         </Col>
                         <Col xs={24} sm={12}><Form.Item label="允许原文" name="allowRawInput" valuePropName="checked"><Switch /></Form.Item></Col>
                       </Row>
-                      <Form.Item label="敏感权限码" name="requiredSensitivePermission"><Input /></Form.Item>
+                      <Form.Item label="敏感权限码" name="requiredSensitivePermission"
+                        dependencies={['allowRawInput']} rules={[sensitivePermissionRule]}><Input /></Form.Item>
                       <Row gutter={12}>
                         <Col xs={24} sm={12}>
-                          <Form.Item label="temperature" name="temperature" rules={[{ required: true }]}><Input /></Form.Item>
+                          <Form.Item label="temperature" name="temperature" rules={[{ required: true }, temperatureRule]}><Input /></Form.Item>
                         </Col>
                         <Col xs={24} sm={12}>
-                          <Form.Item label="最大输出 Token" name="maxOutputTokens" rules={[{ required: true }]}><InputNumber min={1} style={{ width: '100%' }} /></Form.Item>
+                          <Form.Item label="最大输出 Token" name="maxOutputTokens" rules={[{ required: true }]}><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item>
                         </Col>
                       </Row>
                     </Card>
                     <Card size="small" title="提示词">
-                      <Form.Item label="系统提示词" name="systemPromptTemplate" rules={[{ required: true }]}><Input.TextArea rows={6} /></Form.Item>
-                      <Form.Item label="用户提示词" name="userPromptTemplate" rules={[{ required: true }]}><Input.TextArea rows={4} /></Form.Item>
+                      <Form.Item label="系统提示词" name="systemPromptTemplate" rules={[{ required: true, whitespace: true }]}><Input.TextArea rows={6} /></Form.Item>
+                      <Form.Item label="用户提示词" name="userPromptTemplate" rules={[{ required: true, whitespace: true }]}><Input.TextArea rows={4} /></Form.Item>
                     </Card>
                     <Card size="small" title="输入与输出结构">
-                      <Form.Item label="变量 Schema JSON" name="variableSchemaJson" rules={[{ required: true }]}><Input.TextArea rows={4} /></Form.Item>
-                      <Form.Item label="输出 Schema JSON" name="outputJsonSchema" rules={[{ required: true }]}><Input.TextArea rows={4} /></Form.Item>
+                      <Form.Item label="变量 Schema JSON" name="variableSchemaJson" rules={[{ required: true }, schemaObjectRule]}><Input.TextArea rows={4} /></Form.Item>
+                      <Form.Item label="输出 Schema JSON" name="outputJsonSchema" rules={[{ required: true }, schemaObjectRule]}><Input.TextArea rows={4} /></Form.Item>
                     </Card>
                   </Space>
                 </Form>

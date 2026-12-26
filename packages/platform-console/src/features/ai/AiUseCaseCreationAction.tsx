@@ -6,6 +6,7 @@ import type { AiModelProfileSummary, AiUseCaseDetail, AiUseCaseOwnerScope, Creat
 import { createAiUseCase } from '../../shared/api/aiUseCaseApi';
 import { DetailDrawer } from '../../shared/design/DetailDrawer';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
+import { schemaObjectRule, sensitivePermissionRule, temperatureRule } from './aiUseCaseRules';
 import { AiModelProfileSelect } from './AiUseCaseModelSelector';
 
 type Props = {
@@ -30,7 +31,12 @@ export function AiUseCaseCreationAction({ profiles, loading, catalogError, canWr
       const values = await form.validateFields();
       if (values.ownerScope === 'APP' && !canCreateApp) return;
       try {
-        const next = await createAiUseCase(values);
+        const next = await createAiUseCase({
+          ...values,
+          useCaseCode: values.useCaseCode.trim(),
+          requiredSensitivePermission: values.requiredSensitivePermission?.trim() || undefined,
+          temperature: values.temperature.trim()
+        });
         if (!isCurrent()) return;
         editor.markClean();
         setOpen(false);
@@ -64,22 +70,14 @@ export function AiUseCaseCreationAction({ profiles, loading, catalogError, canWr
         <Form.Item name="executionMode" label="执行模式" rules={[{ required: true }]}><Select options={executionModeOptions} /></Form.Item>
         <Form.Item name="allowRawInput" label="允许原文" valuePropName="checked"><Switch /></Form.Item>
         <Form.Item name="requiredSensitivePermission" label="敏感权限码" dependencies={['allowRawInput']}
-          rules={[({ getFieldValue }) => ({ validator: (_, value) => !getFieldValue('allowRawInput') || typeof value === 'string' && value.trim()
-            ? Promise.resolve() : Promise.reject(new Error('允许原文时必须声明敏感权限码')) })]}><Input /></Form.Item>
+          rules={[sensitivePermissionRule]}><Input /></Form.Item>
         <Form.Item name="systemPromptTemplate" label="系统提示词" rules={[{ required: true, whitespace: true }]}><Input.TextArea rows={4} /></Form.Item>
         <Form.Item name="userPromptTemplate" label="用户提示词" rules={[{ required: true, whitespace: true }]}><Input.TextArea rows={4} /></Form.Item>
-        <Form.Item name="variableSchemaJson" label="变量 Schema JSON" rules={[{ required: true }, { validator: jsonObject }]}><Input.TextArea rows={4} /></Form.Item>
-        <Form.Item name="outputJsonSchema" label="输出 Schema JSON" rules={[{ required: true }, { validator: jsonObject }]}><Input.TextArea rows={4} /></Form.Item>
-        <Form.Item name="temperature" label="temperature" rules={[{ required: true }, { validator: (_, value) => typeof value === 'string' && value.trim() &&
-          Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= 2 ? Promise.resolve() : Promise.reject(new Error('temperature 必须介于 0 和 2')) }]}><Input /></Form.Item>
+        <Form.Item name="variableSchemaJson" label="变量 Schema JSON" rules={[{ required: true }, schemaObjectRule]}><Input.TextArea rows={4} /></Form.Item>
+        <Form.Item name="outputJsonSchema" label="输出 Schema JSON" rules={[{ required: true }, schemaObjectRule]}><Input.TextArea rows={4} /></Form.Item>
+        <Form.Item name="temperature" label="temperature" rules={[{ required: true }, temperatureRule]}><Input /></Form.Item>
         <Form.Item name="maxOutputTokens" label="最大输出 Token" rules={[{ required: true }]}><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item>
       </Form>
     </DetailDrawer>
   </>;
-}
-async function jsonObject(_: unknown, value: string) {
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('object');
-  } catch { throw new Error('请输入 JSON 对象'); }
 }

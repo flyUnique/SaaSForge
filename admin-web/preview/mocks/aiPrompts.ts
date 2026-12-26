@@ -5,9 +5,22 @@ import type {
   CreateAiUseCasePayload
 } from '../../../packages/platform-console/src/entities/ai/types';
 import type { AiModelConfig } from '../../../packages/platform-console/src/entities/ai/modelTypes';
+import { validSchemaObject, validTemperature } from '../../../packages/platform-console/src/features/ai/aiUseCaseRules';
 import { historyResult } from './history';
 import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 const now = () => new Date().toISOString();
+
+function validateDraft(data: CreateAiUseCasePayload) {
+  if (data.allowRawInput && !data.requiredSensitivePermission?.trim())
+    throw new MockFailure('允许原文时必须声明敏感权限码');
+  if (!data.systemPromptTemplate?.trim() || !data.userPromptTemplate?.trim())
+    throw new MockFailure('请填写系统与用户提示词');
+  if (!validTemperature(String(data.temperature ?? ''))) throw new MockFailure('temperature 必须介于 0 和 2');
+  if (!Number.isInteger(data.maxOutputTokens) || data.maxOutputTokens < 1 || data.maxOutputTokens > 2147483647)
+    throw new MockFailure('最大输出 Token 必须为正整数');
+  if (!validSchemaObject(data.variableSchemaJson) || !validSchemaObject(data.outputJsonSchema))
+    throw new MockFailure('请输入 JSON 对象');
+}
 
 function snapshot(data: CreateAiUseCasePayload): AiUseCaseSnapshot {
   const { useCaseCode, executionMode, allowRawInput, requiredSensitivePermission, modelProfileCode } = data;
@@ -107,6 +120,7 @@ export function createPrompts(
     const existing = target.get(useCaseCode);
     if (existing?.owner || existing?.templates.some((t) => t.templateVersion === 1))
       throw new MockFailure('用例编码已存在');
+    validateDraft(data);
     if (!seed) record(profiles(), (m) => m.code === data.modelProfileCode);
     const owner = snapshot(data);
     const template = draft(data, 1);
@@ -238,6 +252,7 @@ export function createPrompts(
       } else {
         if (!current) throw new MockFailure('草稿已变化');
         advance(current.versionNo, body.expectedTemplateVersionNo);
+        validateDraft(data);
         record(profiles(), (m) => m.code === data.modelProfileCode);
         Object.assign(owner, snapshot({ ...data, useCaseCode: item.useCaseCode }), {
           createdAt: owner.createdAt,

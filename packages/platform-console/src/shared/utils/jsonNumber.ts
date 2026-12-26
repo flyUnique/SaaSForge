@@ -1,14 +1,19 @@
 // Compare base-10 values without expanding exponents. Equivalent spellings such as
 // 1.20 and 12e-1 are safe, but rounding or underflow must be visible before submission.
-function decimalKey(token: string) {
+export function decimalParts(token: string) {
   const [mantissa, exponent = '0'] = token.trim().toLowerCase().split('e');
   const [whole, fraction = ''] = mantissa.split('.');
   const digits = (whole + fraction).replace(/^[+-]?0*/, '');
-  if (!digits) return '0';
+  if (!digits) return { digits: '0', power: 0 };
   let end = digits.length;
   while (digits[end - 1] === '0') end--;
   const power = Number(exponent) - fraction.length + digits.length - end;
-  return (mantissa.startsWith('-') ? '-' : '') + digits.slice(0, end) + 'e' + power;
+  return { digits: (mantissa.startsWith('-') ? '-' : '') + digits.slice(0, end), power };
+}
+
+function decimalKey(token: string) {
+  const { digits, power } = decimalParts(token);
+  return digits + 'e' + power;
 }
 
 /** Only for validated decimal tokens projected through a JS number and then encoded as JSON. */

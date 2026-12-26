@@ -148,6 +148,24 @@ test('两个 App 隔离同名模型、用例及历史，网关条目全局可见
   const read = '/ai/use-cases/scoped-review';
   expect(a.call(read)).toMatchObject({ sharedTemplates: [{ systemPromptTemplate: 'App 10', status: 'DRAFT' }] });
   expect(b.call(read)).toMatchObject({ sharedTemplates: [{ systemPromptTemplate: 'App 20', status: 'DRAFT' }] });
+  expect(() =>
+    a.call(read + '/shared-draft', 'PUT', {
+      expectedUseCaseVersionNo: '0',
+      expectedTemplateVersionNo: '0',
+      modelProfileCode: 'app-test',
+      allowRawInput: true,
+      systemPromptTemplate: '拒绝的草稿',
+      userPromptTemplate: '禁止覆盖',
+      variableSchemaJson: '{}',
+      outputJsonSchema: '{}',
+      temperature: '0.5',
+      maxOutputTokens: 100
+    })
+  ).toThrow('允许原文时必须声明敏感权限码');
+  expect(a.call(read)).toMatchObject({
+    sharedUseCase: { versionNo: '0', allowRawInput: false },
+    sharedTemplates: [{ systemPromptTemplate: 'App 10', status: 'DRAFT', versionNo: '0' }]
+  });
   a.call(read + '/shared-templates/1/activate', 'POST', {
     expectedUseCaseVersionNo: '0',
     expectedTemplateVersionNo: '0'
@@ -159,4 +177,56 @@ test('两个 App 隔离同名模型、用例及历史，网关条目全局可见
   expect(b.profiles().some((m) => m.code === 'app-test')).toBe(false);
   a.call('/ai/models/gateway/sync', 'POST');
   expect(b.profiles().some((m) => m.code === 'demo-vision')).toBe(true);
+});
+
+test('租户草稿与新建共用敏感权限、温度、提示词及 JSON 校验，纠正后保存和激活保留全部编辑', async ({
+  consolePage: page
+}) => {
+  await openMenu(page, '/platform/ai/use-cases');
+  const row = page.locator('main tr[data-row-key]').filter({ hasText: 'task-review' });
+  await row.getByText('查看').click();
+  const drawer = page.getByRole('dialog').last();
+  const click = (name: string) => drawer.getByText(name, { exact: true }).click();
+  const field = (name: string) => drawer.locator('#' + name);
+  await click('新建草稿');
+  await choose(page, field('executionMode'), '同步');
+  await field('allowRawInput').click();
+  await field('requiredSensitivePermission').fill('   ');
+  await field('temperature').fill('0x1');
+  await field('systemPromptTemplate').fill('   ');
+  await field('userPromptTemplate').fill('草稿中保留的内容');
+  await field('variableSchemaJson').fill('[]');
+  await field('outputJsonSchema').fill('{');
+  await click('保存草稿');
+  await expect(field('requiredSensitivePermission')).toBeFocused();
+  for (const name of [
+    'requiredSensitivePermission',
+    'temperature',
+    'systemPromptTemplate',
+    'variableSchemaJson',
+    'outputJsonSchema'
+  ])
+    await expect(field(name)).toHaveAttribute('aria-invalid', 'true');
+  await expect(field('userPromptTemplate')).toHaveValue('草稿中保留的内容');
+  await expect(drawer.getByRole('button', { name: '激活草稿' })).toBeDisabled();
+  await field('allowRawInput').click();
+  await expect(field('requiredSensitivePermission')).not.toHaveAttribute('aria-invalid', 'true');
+  await field('allowRawInput').click();
+  await field('requiredSensitivePermission').fill('  reports:source:read  ');
+  await field('temperature').fill('2.1');
+  await field('variableSchemaJson').fill('{}');
+  await field('outputJsonSchema').fill('{"type":"object"}');
+  await field('systemPromptTemplate').fill('归纳已授权的任务');
+  await click('保存草稿');
+  await expect(field('temperature')).toBeFocused();
+  await field('temperature').fill('2');
+  await click('保存草稿');
+  await click('激活草稿');
+  await expect(drawer.getByText('新建草稿', { exact: true })).toBeVisible();
+  await drawer.getByRole('button', { name: '关闭' }).last().click();
+  await expect(row).toContainText('同步');
+  await row.getByText('查看').click();
+  await expect(field('requiredSensitivePermission')).toHaveValue('reports:source:read');
+  await expect(field('temperature')).toHaveValue('2');
+  await expect(field('userPromptTemplate')).toHaveValue('草稿中保留的内容');
 });

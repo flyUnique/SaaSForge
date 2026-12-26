@@ -163,6 +163,38 @@ describe('AiUseCasesPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /激活草稿/ })).toBeEnabled());
   });
 
+  it('validates the draft before sending changes and retains input through correction', async () => {
+    const draft = detail({ tenantUseCase: snapshot('3'), tenantTemplates: [template('DRAFT', 'pending')] });
+    apiMock.getAiUseCase.mockResolvedValue(draft);
+    apiMock.saveAiUseCaseDraft.mockResolvedValue(draft);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(await screen.findByRole('row', { name: /document-summary/ })).getByRole('button', { name: /查看/ }));
+    const save = screen.getByRole('button', { name: /保存草稿/ });
+    const change = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+    await user.click(screen.getByLabelText('允许原文'));
+    change('用户提示词', '保留该提示词');
+    change('敏感权限码', '  ');
+    change('temperature', '2.0000000000000000001');
+    change('变量 Schema JSON', '{"a":1,"a":2}');
+    change('输出 Schema JSON', 'null');
+    await user.click(save);
+    await waitFor(() => expect(screen.getByLabelText('敏感权限码')).toHaveFocus());
+    expect(apiMock.saveAiUseCaseDraft).not.toHaveBeenCalled();
+    for (const name of ['temperature', '变量 Schema JSON', '输出 Schema JSON']) {
+      expect(screen.getByLabelText(name), name).toHaveAttribute('aria-invalid', 'true');
+    }
+    change('敏感权限码', '  source:read  ');
+    change('temperature', '  2  ');
+    change('变量 Schema JSON', '{}');
+    change('输出 Schema JSON', '{"type":"object"}');
+    await user.click(save);
+    await waitFor(() => expect(apiMock.saveAiUseCaseDraft).toHaveBeenCalledWith('document-summary', expect.objectContaining({
+      allowRawInput: true, requiredSensitivePermission: 'source:read', userPromptTemplate: '保留该提示词', temperature: '2',
+      expectedUseCaseVersionNo: '3'
+    })));
+  });
+
   it('protects unsaved prompts when switching from tenant editing to shared editing', async () => {
     apiMock.getAiUseCase.mockResolvedValue(detail({ tenantUseCase: snapshot('3'), tenantTemplates: [template('DRAFT', 'tenant original')], sharedTemplates: [template('DRAFT', 'shared original')] }));
     const user = userEvent.setup(); renderPage();
