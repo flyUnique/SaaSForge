@@ -1,3 +1,5 @@
+import { DuplicateJsonKeyError, parseJsonForSubmission } from '../../shared/utils/jsonSource';
+import { JsonNumberPrecisionError } from '../../shared/utils/jsonNumber';
 import { parseWorkflowTemplateDetail } from '../../shared/api/workflowTemplateApi';
 import type {
   WorkflowFlowMode,
@@ -39,7 +41,7 @@ export function parseWorkflowTemplateImportPayload(text: string): {
   template: WorkflowTemplateDraftInput;
 } {
   try {
-    const parsed = JSON.parse(text) as unknown;
+    const parsed = parseJsonForSubmission(text);
     const raw = objectRecord(parsed);
     if (raw.format !== WORKFLOW_TEMPLATE_EXPORT_FORMAT) {
       throw new Error('invalid export format');
@@ -48,7 +50,8 @@ export function parseWorkflowTemplateImportPayload(text: string): {
       flowCode: textField(raw.flowCode),
       template: draftInput(raw.template)
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof DuplicateJsonKeyError || error instanceof JsonNumberPrecisionError) throw error;
     throw new Error('Workflow template import payload is invalid');
   }
 }

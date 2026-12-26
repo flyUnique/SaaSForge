@@ -32,8 +32,22 @@ test('模板导出、无效导入保留输入、取消后选择原文件导入�
   const json = dialog.getByLabel('模板 JSON');
   await json.fill('{"format":"invalid"}');
   await dialog.getByText('导入为草稿').click();
-  await expect(page.getByText('模板 JSON 无效')).toBeVisible();
+  await expect(dialog.getByText('模板 JSON 无效')).toBeVisible();
+  await expect(json).toBeFocused();
+  await expect(json).toHaveAttribute('aria-invalid', 'true');
   await expect(json).toHaveValue('{"format":"invalid"}');
+  for (const [key, message] of [
+    ['"flowCode":"duplicate",', 'JSON 字段名不能重复'],
+    ['"sample":9007199254740993,', '超出可保证的数值精度']
+  ]) {
+    const draft = content.replace('{', '{' + key);
+    await json.fill(draft);
+    await expect(json).not.toHaveAttribute('aria-invalid', 'true');
+    await dialog.getByText('导入为草稿').click();
+    await expect(dialog).toContainText(message);
+    await expect(json).toBeFocused();
+    await expect(json).toHaveValue(draft);
+  }
   await dialog.getByRole('button', { name: /取\s*消/ }).click();
   await expect(dialog).toBeHidden();
   await expect(row('quick-check')).toContainText('最新草稿 v1');
@@ -115,4 +129,36 @@ test('复制已发布的申请审批后，通过与拒绝分别有终点，草�
   await expect(canvas.getByText('审批拒绝', { exact: true })).toBeVisible();
   await main.getByText('检查问题', { exact: true }).click();
   await expect(page.getByText('后端校验通过')).toBeVisible();
+});
+
+test('工作流导入删除所选文件清空对应内容，手改后解除文件关联，重开时无残留', async ({ consolePage: page }) => {
+  const { main, dialog, row } = await templates(page);
+  const open = main.getByText('导入模板', { exact: true });
+  const source = dialog.getByLabel('模板 JSON', { exact: true });
+  const upload = async (name: string, value: string) => {
+    const chooser = page.waitForEvent('filechooser');
+    await dialog.getByText('选择 JSON 文件').click();
+    await (await chooser).setFiles({ name, mimeType: 'application/json', buffer: Buffer.from(value) });
+    await expect(source).toHaveValue(value);
+    await expect(dialog).toContainText(name);
+  };
+  await open.click();
+  await upload('test-flow.json', '{"flowCode":"incomplete"}');
+  await dialog.getByTitle('删除文件').click();
+  await expect(source).toHaveValue('');
+  await expect(dialog).not.toContainText('test-flow.json');
+  await expect(source).toBeFocused();
+  await upload('test-flow.json', '{"flowCode":"incomplete"}');
+  await upload('next-flow.json', '{"flowCode":"next"}');
+  await expect(dialog).not.toContainText('test-flow.json');
+  await source.fill('{"flowCode":"manual"}');
+  await expect(dialog).not.toContainText('next-flow.json');
+  await source.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(main.getByRole('button', { name: '导入模板' })).toBeFocused();
+  await open.click();
+  await expect(source).toHaveValue('');
+  await expect(dialog.getByTitle('删除文件')).toHaveCount(0);
+  await dialog.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(row('quick-check')).toContainText('最新草稿 v1');
 });

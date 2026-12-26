@@ -15,12 +15,11 @@ import { WorkflowStartButton } from '../../features/workflow-start/WorkflowStart
 import { MetadataVersionsAction } from '../../features/metadata-change/MetadataVersionsAction';
 import {
   ImportOutlined,
-  PlusOutlined,
-  UploadOutlined
+  PlusOutlined
 } from '@ant-design/icons';
-import { Alert, Button, Form, Input, Modal, Select, Space, Typography, Upload } from 'antd';
+import { Alert, Button, Form, Input, Modal, Select, Space, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import type { UploadProps } from 'antd';
+import { WorkflowTemplateImportModal } from '../../features/workflow-lists/WorkflowTemplateImportModal';
 import { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 
@@ -39,9 +38,7 @@ import type {
 import { defaultPortsForNodeType } from '../../features/workflow-designer/workflowGraphMapper';
 import {
   buildWorkflowTemplateExportPayload,
-  parseWorkflowTemplateImportPayload,
-  serializeWorkflowTemplateExportPayload,
-  WORKFLOW_TEMPLATE_EXPORT_FORMAT
+  serializeWorkflowTemplateExportPayload
 } from '../../features/workflow-designer/workflowTemplateImportExport';
 import {
   archiveWorkflowTemplate,
@@ -95,8 +92,6 @@ export function WorkflowTemplatesPage() {
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
-  const [importPayloadText, setImportPayloadText] = useState('');
-  const [importing, setImporting] = useState(false);
   const { pageQuery, setPage: setPageNo, onTablePageChange } = usePaginationState(readWorkflowListPage(searchParams));
   const returnTo = useWorkflowListLocation('/platform/workflow-templates', filters, pageQuery);
 
@@ -268,43 +263,6 @@ export function WorkflowTemplatesPage() {
     }
   }
 
-  async function handleImportTemplate() {
-    let parsed: ReturnType<typeof parseWorkflowTemplateImportPayload>;
-    try {
-      parsed = parseWorkflowTemplateImportPayload(importPayloadText);
-    } catch {
-      message.error('模板 JSON 无效');
-      return;
-    }
-    setImporting(true);
-    try {
-      const draft = await createWorkflowTemplateDraft(parsed.flowCode, parsed.template);
-      message.success('已导入为新草稿');
-      closeImportModal();
-      navigate(versionDesignerPath(draft.flowCode, draft.version, draft.metadataScope), { state: { returnTo } });
-    } catch {
-      message.error('工作流模板导入失败');
-    } finally {
-      setImporting(false);
-    }
-  }
-
-  function closeImportModal() {
-    setImportModalOpen(false);
-    setImportPayloadText('');
-  }
-
-  const importUploadProps: UploadProps = {
-    accept: '.json,application/json',
-    maxCount: 1,
-    beforeUpload: (file) => {
-      void file.text().then(setImportPayloadText).catch(() => {
-        message.error('模板文件读取失败');
-      });
-      return false;
-    }
-  };
-
   const createEditor = useEditorInteraction({
     open: createModalOpen, busy: creating, onClose: closeCreateModal
   });
@@ -398,33 +356,14 @@ export function WorkflowTemplatesPage() {
           </Form.Item>
         </Form>
       </Modal>
-      <Modal
-        title="导入工作流模板"
-        open={importModalOpen}
-        okText="导入为草稿"
-        cancelText="取消"
-        confirmLoading={importing}
-        onOk={() => void handleImportTemplate()}
-        onCancel={closeImportModal}
-        destroyOnHidden
-      >
-        <Space direction="vertical" size={12} style={{ width: '100%' }}>
-          <Upload {...importUploadProps}>
-            <Button icon={<UploadOutlined />}>选择 JSON 文件</Button>
-          </Upload>
-          <Form scrollToFirstError={{ focus: true }} layout="vertical">
-            <Form.Item label="模板 JSON" required>
-              <Input.TextArea
-                aria-label="模板 JSON"
-                value={importPayloadText}
-                onChange={(event) => setImportPayloadText(event.target.value)}
-                rows={12}
-                placeholder={`粘贴 ${WORKFLOW_TEMPLATE_EXPORT_FORMAT} 导出 JSON`}
-              />
-            </Form.Item>
-          </Form>
-        </Space>
-      </Modal>
+      {importModalOpen && <WorkflowTemplateImportModal
+        onClose={() => setImportModalOpen(false)}
+        onImported={draft => {
+          setImportModalOpen(false);
+          message.success('已导入为新草稿');
+          navigate(versionDesignerPath(draft.flowCode, draft.version, draft.metadataScope), { state: { returnTo } });
+        }}
+      />}
     </Space>
   );
 }

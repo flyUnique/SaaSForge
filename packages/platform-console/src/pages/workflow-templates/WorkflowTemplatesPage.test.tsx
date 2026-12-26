@@ -1,5 +1,5 @@
 vi.mock('../../features/auth/AuthProvider', () => ({ useAuth: () => ({ me: { app: { appId: '2' }, tenant: { tenantId: '9', tenantType: 'ADMIN' }, principal: { principalType: 'SYS_USER' as const, principalId: '1', displayName: 'Fixture', userType: 'INTERNAL' as const }, roleCodes: [], permissionCodes: [], dataScopes: [], primaryOrgId: null, orgIds: [], positionIds: [], traceId: null, authMethod: 'BEARER' as const }, sessionVersion: 'test-session', rolesSet: new Set(['SUPER_ADMIN']), permissionsSet: new Set<string>(), isAuthenticated: true }) }));
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App as AntdApp } from 'antd';
 import type { ReactNode } from 'react';
@@ -270,6 +270,59 @@ describe('WorkflowTemplatesPage', () => {
       2
     , 'APP'));
     expect(URL.createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+  });
+
+  it('does not let a late file read overwrite typed input or a reopened import', async () => {
+    const user = userEvent.setup();
+    renderWithRoutes();
+    await screen.findByText('agent-onboarding');
+    const open = screen.getByRole('button', { name: /导\s*入\s*模\s*板/ });
+    const pendingFile = async () => {
+      const file = new File(['{}'], 'slow.json', { type: 'application/json' });
+      let resolve!: (text: string) => void;
+      const pending = new Promise<string>(done => { resolve = done; });
+      file.text = vi.fn(() => pending);
+      await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, file);
+      await waitFor(() => expect(file.text).toHaveBeenCalled());
+      return () => act(async () => { resolve('{"late":true}'); await pending; });
+    };
+    await user.click(open);
+    const raw = screen.getByLabelText('模板 JSON');
+    const submit = screen.getByRole('button', { name: '导入为草稿' });
+    const finishFirst = await pendingFile();
+    expect(submit).toBeDisabled();
+    fireEvent.change(raw, { target: { value: '{"manual":true}' } });
+    await finishFirst();
+    expect(raw).toHaveValue('{"manual":true}');
+    expect(submit).toBeEnabled();
+    const finishSecond = await pendingFile();
+    await user.click(screen.getByRole('button', { name: /取\s*消/ }));
+    await waitFor(() => expect(screen.queryByLabelText('模板 JSON')).not.toBeInTheDocument());
+    await user.click(open);
+    await finishSecond();
+    expect(screen.getByLabelText('模板 JSON')).toHaveValue('');
+    expect(workflowTemplateApiMock.createWorkflowTemplateDraft).not.toHaveBeenCalled();
+  });
+
+  it('keeps import failures inline and retries a rejected submission without duplicate writes', async () => {
+    const user = userEvent.setup();
+    const payload = serializeWorkflowTemplateExportPayload(buildWorkflowTemplateExportPayload(templateDetail()));
+    workflowTemplateApiMock.createWorkflowTemplateDraft.mockRejectedValueOnce(new Error('rejected'));
+    renderWithRoutes();
+    await screen.findByText('agent-onboarding');
+    await user.click(screen.getByRole('button', { name: /导\s*入\s*模\s*板/ }));
+    const raw = screen.getByLabelText('模板 JSON');
+    const submit = screen.getByRole('button', { name: '导入为草稿' });
+    fireEvent.change(raw, { target: { value: payload } });
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    await waitFor(() => expect(within(screen.getByRole('dialog')).getByText('工作流模板导入失败')).toBeVisible());
+    expect(workflowTemplateApiMock.createWorkflowTemplateDraft).toHaveBeenCalledTimes(1);
+    expect(raw).toHaveValue(payload);
+    await waitFor(() => expect(raw).toHaveFocus());
+    await user.click(submit);
+    await waitFor(() => expect(workflowTemplateApiMock.createWorkflowTemplateDraft).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId('current-path')).toHaveTextContent('agent-onboarding/versions/3/designer');
   });
 
   it('imports a portable JSON payload as a new draft', async () => {
