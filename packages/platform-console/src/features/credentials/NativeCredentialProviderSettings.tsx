@@ -1,6 +1,7 @@
 import { Alert, Button, Card, Collapse, DatePicker, Flex, Form, Input, List, Select, Space, Switch, Tag, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
+import { validWechatOverlap, wechatCallback, wechatIdentifier, wechatOverlap, wechatPublicKey } from './wechatMerchantRules';
 import type { ReactNode } from 'react';
 import type { CredentialKind } from '../../entities/credential/types';
 import { credentialPermissions } from '../../iam/consoleMenuCatalog';
@@ -80,18 +81,23 @@ function WechatSettings() {
         onSave={({ aesOverlapUntil, ...value }, onSuccess) => state.save(() => registerWechatMerchant({
           ...value, ...(aesOverlapUntil ? { aesOverlapUntil: aesOverlapUntil.toISOString() } : {})
         }), onSuccess)}>
-        <Form.Item name="merchantId" label="商户号" rules={[{ required: true }]}><Input maxLength={64} /></Form.Item>
-        <Form.Item name="providerAppId" label="微信 AppID" rules={[{ required: true }]}><Input maxLength={64} /></Form.Item>
+        <Form.Item name="merchantId" label="商户号" rules={[wechatIdentifier]}><Input maxLength={64} /></Form.Item>
+        <Form.Item name="providerAppId" label="微信 AppID" rules={[wechatIdentifier]}><Input maxLength={64} /></Form.Item>
         <Form.Item name="endpoint" label="服务端点" rules={[{ required: true }]}>
           <Select options={[{ value: 'API', label: '中国大陆' }, { value: 'APIHK', label: '中国香港' }]} />
         </Form.Item>
-        <Form.Item name="notifyUrl" label="HTTPS 回调地址" rules={[{ required: true }]}><Input /></Form.Item>
-        <Form.Item name="merchantSerial" label="商户证书序列号" rules={[{ required: true }]}><Input maxLength={128} /></Form.Item>
-        <Form.Item name="providerSerial" label="微信支付公钥 ID" rules={[{ required: true }]}><Input maxLength={128} /></Form.Item>
-        <Form.Item name="providerPublicKeyBase64" label="微信支付公钥（Base64）" rules={[{ required: true }]}>
+        <Form.Item name="notifyUrl" label="HTTPS 回调地址" rules={[{ required: true }, wechatCallback]}><Input /></Form.Item>
+        <Form.Item name="merchantSerial" label="商户证书序列号" rules={[wechatIdentifier]}><Input maxLength={128} /></Form.Item>
+        <Form.Item name="providerSerial" label="微信支付公钥 ID" rules={[wechatIdentifier]}><Input maxLength={128} /></Form.Item>
+        <Form.Item name="providerPublicKeyBase64" label="微信支付公钥（Base64）" validateTrigger="onBlur" rules={[{ required: true }, wechatPublicKey]}>
           <Input.TextArea maxLength={2048} rows={3} />
         </Form.Item>
-        <Form.Item name="aesOverlapUntil" label="旧 AES 解密截止时间"><DatePicker showTime style={{ width: '100%' }} /></Form.Item>
+        <Form.Item name="aesOverlapUntil" label="旧 AES 解密截止时间" rules={[wechatOverlap]}>
+          <DatePicker showTime style={{ width: '100%' }} onBlur={({ target }) => {
+            // rc-picker 不会为键盘删除后的空字符串触发 onChange。
+            if (target instanceof HTMLInputElement && !target.value) form.setFieldValue('aesOverlapUntil', null);
+          }} />
+        </Form.Item>
       </ProviderFormDialog>}
     </>}
   </Flex>;
@@ -105,32 +111,53 @@ function WechatRevision({ revision, catalog, canWrite, canBind, appOptions, disa
   const appId = Form.useWatch('appId', grantForm);
   const profile = Form.useWatch('profile', grantForm);
   const [previousUntil, setPreviousUntil] = useState<Dayjs | null>(null);
+  const [grantReceipt, setGrantReceipt] = useState<string>();
+  const [bindings, setBindings] = useState<WechatPurpose[]>([]);
+  const invalidUntil = previousUntil && !validWechatOverlap(previousUntil.valueOf());
   const [bindingDraft, setBindingDraft] = useState(false);
   return <ProviderRevisionCard title={revision.merchantId} detailTitle={`${revision.merchantId} · 修订 ${revision.id}`} busy={disabled}
     status={revision.selected && <Tag color="green">当前选择</Tag>}
     items={[
       { key: 'app', label: '微信 AppID', children: revision.providerAppId },
+      { key: 'endpoint', label: '服务端点', children: revision.endpoint === 'APIHK' ? '中国香港' : '中国大陆' },
       { key: 'revision', label: '修订 ID', children: revision.id },
       { key: 'callback', label: 'HTTPS 回调地址', children: revision.notifyUrl },
       ...(revision.aesOverlapUntil ? [{ key: 'overlap', label: '旧 AES 解密截止', children: revision.aesOverlapUntil }] : [])
     ]} error={error} isDirty={() => Boolean(appId || profile || previousUntil || bindingDraft)}
     onOpen={() => { setPreviousUntil(null); setBindingDraft(false); onOpen(); }} settings={canWrite || canBind ? <>
       {canWrite && <Card size="small" title="App 授权"><Form layout="vertical" form={grantForm} disabled={disabled} clearOnDestroy
-        onFinish={grant => void save(() => grantWechatMerchant(revision.id, grant.appId, grant.profile), () => grantForm.resetFields())}>
+        onFinish={grant => void save(() => grantWechatMerchant(revision.id, grant.appId, grant.profile), () => {
+          const label = appOptions.find(app => app.value === grant.appId)?.label ?? grant.appId;
+          setGrantReceipt(`已授权 ${label} · ${grant.profile}`);
+          grantForm.resetFields();
+        })}>
         <Form.Item name="appId" label="授权 App" rules={[{ required: true }]}>
           <Select showSearch optionFilterProp="label" placeholder="请选择 App" options={appOptions} />
         </Form.Item>
-        <Form.Item name="profile" label="商户配置码" rules={[{ required: true }]}><Input maxLength={64} /></Form.Item>
+        <Form.Item name="profile" label="商户配置码" rules={[{ required: true },
+          { pattern: /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}$/, message: '以字母或数字开头，可包含下划线、点、冒号和短横线' }]}><Input maxLength={64} /></Form.Item>
         <Flex justify="end"><Button htmlType="submit">添加 App 授权</Button></Flex>
-      </Form></Card>}
+      </Form>
+        {grantReceipt && <Typography.Text role="status">{grantReceipt}</Typography.Text>}
+      </Card>}
       {canBind && <Card size="small" title="凭据绑定"><RoleBinding roles={revision.aesOverlapUntil ? wechatRoles : wechatRoles.slice(0, 2)}
         disabled={disabled} onDraftChange={setBindingDraft}
-        onBind={(purpose, credentialId, onSuccess) => save(() => bindWechatMerchant(revision.id, purpose, credentialId), onSuccess)} /></Card>}
+        onBind={(purpose, credentialId, onSuccess) => save(() => bindWechatMerchant(revision.id, purpose, credentialId), () => {
+          setBindings(current => current.includes(purpose) ? current : [...current, purpose]);
+          onSuccess();
+        })} />
+        <Space wrap role="status">{wechatRoles.filter(item => bindings.includes(item.value)).map(item =>
+          <Tag key={item.value}>已绑定{item.label}</Tag>)}</Space>
+      </Card>}
       {canWrite && !revision.selected && <Card size="small" title="运行选择">
         <Flex vertical gap={8}>
-          {catalog.selection.revisionId && <DatePicker aria-label="原回调公钥截止时间" showTime placeholder="原回调公钥截止时间"
-            value={previousUntil} onChange={setPreviousUntil} disabled={disabled} />}
-          <Flex justify="end"><Button disabled={disabled} onClick={() => void save(() =>
+          <Typography.Text type="secondary">切换前请授权 App，并绑定商户签名和回调解密凭据。</Typography.Text>
+          {catalog.selection.revisionId && <DatePicker aria-label="原回调公钥截止时间" status={invalidUntil ? 'error' : undefined} showTime placeholder="原回调公钥截止时间"
+            value={previousUntil} onChange={setPreviousUntil} disabled={disabled} onBlur={({ target }) => {
+              if (target instanceof HTMLInputElement && !target.value) setPreviousUntil(null);
+            }} />}
+          {invalidUntil && <Typography.Text role="alert" type="danger">截止时间应在未来 10 分钟内</Typography.Text>}
+          <Flex justify="end"><Button disabled={disabled || Boolean(invalidUntil)} onClick={() => void save(() =>
             selectWechatMerchant(revision.id, catalog.selection, previousUntil?.toISOString()), () => setPreviousUntil(null))}>设为当前商户</Button></Flex>
         </Flex>
       </Card>}

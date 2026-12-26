@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
 import { choose, openMenu, test } from './console';
 
@@ -488,4 +489,119 @@ test('同厂商多个 OCR 供应商分别激活，独立保留授权与部署状
   await expect(previous).toContainText('saasforge.ocr.aliyun.provider-id=41');
   await expect(previous).toContainText('管理后台');
   await expect(previous).not.toContainText('协作中心');
+});
+
+async function wechatRegistration(page: Page) {
+  const drawer = await nativeProvider(page, '微信支付商户');
+  await drawer.getByRole('button', { name: '登记微信支付修订' }).click();
+  const form = page.getByRole('dialog', { name: '登记微信支付修订' });
+  const save = form.getByText('登记', { exact: true });
+  await form.getByLabel('商户号').fill('500001');
+  await form.getByLabel('微信 AppID').fill('mock-mobile');
+  await choose(page, form.getByLabel('服务端点'), '中国香港');
+  const url = form.getByLabel('HTTPS 回调地址');
+  const callback = 'https://payment.example.invalid/api/v1/payment/notifications/wechat';
+  await url.fill(callback);
+  await form.getByLabel('商户证书序列号').fill('MOCK_SIGNING_1');
+  await form.getByLabel('微信支付公钥 ID').fill('MOCK_CALLBACK_1');
+  const publicKey = form.getByLabel('微信支付公钥（Base64）');
+  const key = generateKeyPairSync('rsa', { modulusLength: 2048 })
+    .publicKey.export({ format: 'der', type: 'spki' })
+    .toString('base64');
+  await publicKey.fill(key);
+  return { drawer, form, save, url, callback, publicKey, key };
+}
+
+test('微信支付登记限制回调路径、公钥和过渡截止时间，改正后修订回显不暴露材料', async ({ consolePage: page }) => {
+  const { drawer, form, save, url, callback, publicKey, key } = await wechatRegistration(page);
+  await url.fill('https://payment.example.invalid/notify');
+  await save.click();
+  await expect(url).toBeFocused();
+  await expect(form).toContainText('/api/v1/payment/notifications/wechat');
+  await url.fill(callback);
+  await publicKey.fill('bm90LWEta2V5');
+  await save.click();
+  await expect(publicKey).toBeFocused();
+  await publicKey.fill(key);
+  const expiry = form.getByLabel('旧 AES 解密截止时间');
+  await expiry.fill('2020-01-01 12:00:00');
+  await expiry.press('Enter');
+  await expiry.hover();
+  await form.locator('.ant-picker-clear').click();
+  await expect(expiry).toHaveValue('');
+  await expiry.fill('2020-01-01 12:00:00');
+  await expiry.press('Enter');
+  await save.click();
+  await expect(form).toContainText('10 分钟');
+  await expiry.press('ControlOrMeta+a');
+  await expiry.press('Backspace');
+  await expiry.press('Tab');
+  await expect(expiry).toHaveValue('');
+  await save.click();
+  await expect(form).toBeHidden();
+  const first = drawer.locator('.ant-list-item').first();
+  await expect(first).toContainText('500001');
+  await expect(first).toContainText('中国香港');
+  await expect(first).toContainText(callback);
+  await expect(drawer).not.toContainText(key);
+  await expect(first).not.toContainText('当前选择');
+});
+
+test('微信支付先授权 App 再按用途绑定两种凭据，条件不足时保留原选择，成功后重新进入核对', async ({
+  consolePage: page
+}) => {
+  const { drawer, form, save } = await wechatRegistration(page);
+  await save.click();
+  await expect(form).toBeHidden();
+  const card = drawer.locator('.ant-list-item').first();
+  const open = card.getByRole('button', { name: /配置修订 · 500001/ });
+  await open.click();
+  const detail = page.getByRole('dialog', { name: /配置修订 · 500001/ });
+  const select = detail.getByRole('button', { name: '设为当前商户' });
+  await select.click();
+  await expect(detail).toContainText('供应商配置保存失败');
+  await expect(drawer.locator('.ant-list-item').filter({ hasText: '100001' })).toContainText('当前选择');
+  await choose(page, detail.getByLabel('授权 App'), '管理后台');
+  const profile = detail.getByLabel('商户配置码');
+  await profile.fill('demo shop');
+  await detail.getByText('添加 App 授权').click();
+  await expect(profile).toBeFocused();
+  await profile.fill('demo-mobile');
+  await detail.getByText('添加 App 授权').click();
+  await expect(profile).toHaveValue('');
+  await expect(detail).toContainText('demo-mobile');
+  const bind = detail.getByRole('button', { name: '绑定凭据', exact: true });
+  const signing = detail.getByRole('combobox', { name: '商户签名 RSA' });
+  await choose(page, signing, '演示 SIGNING_KEY · SIGNING_KEY');
+  await bind.click();
+  await expect(detail).toContainText('供应商配置保存失败');
+  await choose(page, signing, '商户签名演示 · SIGNING_KEY');
+  await bind.click();
+  await expect(detail).toContainText('已绑定商户签名 RSA');
+  await select.click();
+  await expect(detail).toContainText('供应商配置保存失败');
+  await choose(page, detail.getByRole('combobox', { name: '绑定用途' }), '回调解密 AES');
+  await expect(bind).toBeDisabled();
+  await choose(page, detail.getByRole('combobox', { name: '回调解密 AES' }), '演示 AES_256_GCM_KEY · AES_256_GCM_KEY');
+  await bind.click();
+  await expect(detail).toContainText('已绑定回调解密 AES');
+  const previous = detail.getByLabel('原回调公钥截止时间');
+  await previous.fill('2020-01-01 12:00:00');
+  await previous.press('Enter');
+  await expect(select).toBeDisabled();
+  await previous.press('ControlOrMeta+a');
+  await previous.press('Backspace');
+  await previous.press('Tab');
+  await expect(select).toBeEnabled();
+  await expect(previous).toHaveValue('');
+  await select.click();
+  await expect(select).toBeHidden();
+  await expect(card).toContainText('当前选择');
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  await expect(open).toBeFocused();
+  await drawer.getByRole('button', { name: '关闭' }).last().click();
+  await expect(drawer).toBeHidden();
+  await nativeProvider(page, '微信支付商户');
+  await expect(card).toContainText('当前选择');
+  await expect(drawer.locator('.ant-list-item').filter({ hasText: '100001' })).not.toContainText('当前选择');
 });

@@ -9,6 +9,7 @@ import {
 import { bindNativeOcrCredential, listNativeOcrCredentialProviders, type NativeOcrCredentialProvider } from '../../shared/api/nativeOcrCredentialApi';
 import { bindTencentSmsCredential, listTencentSmsCredentialProviders } from '../../shared/api/tencentSmsCredentialApi';
 import { renderWithDesign } from '../../test-support/renderWithDesign';
+import { validWechatOverlap } from './wechatMerchantRules';
 import { NativeCredentialProviderSettings } from './NativeCredentialProviderSettings';
 
 vi.mock('../../shared/api/nativeCredentialProviderApi', () => ({
@@ -46,6 +47,15 @@ describe('NativeCredentialProviderSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     canWrite = true;
+  });
+
+  it('accepts future overlap deadlines up to and including ten minutes', () => {
+    const now = Date.UTC(2026, 0, 1);
+    expect(validWechatOverlap(now, now)).toBe(false);
+    expect(validWechatOverlap(now + 1, now)).toBe(true);
+    expect(validWechatOverlap(now + 600000, now)).toBe(true);
+    expect(validWechatOverlap(now + 600001, now)).toBe(false);
+    expect(validWechatOverlap(NaN, now)).toBe(false);
   });
 
   it('loads only the expanded provider and binds a platform credential to the exact merchant purpose', async () => {

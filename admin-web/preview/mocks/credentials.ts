@@ -71,6 +71,8 @@ function catalog(scope: CredentialRecordScope, start: number): Credential[] {
         code: 'cloud-' + cloudVendor.toLowerCase(),
         name: '云服务 ' + cloudVendor
       });
+    const signer = record(entries, (item) => item.kind === 'SIGNING_KEY');
+    entries.push({ ...signer, id: String(start + entries.length), code: 'wechat-request', name: '商户签名演示' });
   }
   return entries;
 }
@@ -152,7 +154,7 @@ export function createCredentialsDemo(enqueue: Enqueue) {
       if (scope === 'tenant') {
         signing.replace(item.id, material);
         oauth.replace(item.id, material);
-      }
+      } else if (scope === 'platform') providers.replace(item.id, material);
       entries.unshift(item);
       track(item, 'CREATE');
       return item;
@@ -179,7 +181,7 @@ export function createCredentialsDemo(enqueue: Enqueue) {
       if (scope === 'tenant') {
         signing.replace(item.id, material);
         oauth.replace(item.id, material);
-      }
+      } else if (scope === 'platform') providers.replace(item.id, material);
       item.currentVersion = String(Number(item.currentVersion) + 1);
       item.expiresAt = (body.expiresAt as string) ?? ('expiresAt' in material ? material.expiresAt : undefined);
     } else if (method === 'POST' && ['activate', 'disable', 'revoke'].includes(action)) {

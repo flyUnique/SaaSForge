@@ -1,4 +1,9 @@
-import type { Credential } from '../../../packages/platform-console/src/entities/credential/types';
+import { createWechatMerchants } from './credentialWechat';
+import type {
+  Credential,
+  CredentialSigningAlgorithm,
+  CredentialMaterial
+} from '../../../packages/platform-console/src/entities/credential/types';
 import { requireActiveCredential, type createVisibleBindings } from './credentialBindings';
 import type { NativeOcrVendor } from '../../../packages/platform-console/src/shared/api/nativeOcrCredentialApi';
 import { createStorageTargets } from './credentialStorage';
@@ -34,18 +39,11 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
   }
 
   const storage = createStorageTargets(platform, next);
-  const merchants: Fields[] = [
-    {
-      id: '21',
-      merchantId: '100001',
-      providerAppId: 'demo-app',
-      endpoint: 'API',
-      notifyUrl: 'https://payments.example.com/notify',
-      merchantSerial: 'DEMO-01',
-      providerSerial: 'DEMO-02'
-    }
-  ];
-  const merchantSelection = { revisionId: '21', version: '1' };
+  const algorithms = new Map<string, CredentialSigningAlgorithm>();
+  for (const item of platform)
+    if (item.kind === 'SIGNING_KEY')
+      algorithms.set(item.id, item.code === 'wechat-request' ? 'RSA_PKCS8' : 'NATIVE_HMAC_SHA256');
+  const wechat = createWechatMerchants(platform, next, algorithms);
   const signatures: Fields[] = [
     {
       id: '31',
@@ -143,36 +141,7 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
     const [, segment, id, operation, action, appId] = path.split('/');
     if (segment === 'credential-http-providers') return http(request);
     if (segment === 'platform-storage-targets') return storage.handle(request);
-    if (segment === 'credential-wechat-merchants') {
-      if (method === 'GET')
-        return {
-          selection: merchantSelection,
-          revisions: merchants.map((row) => ({ ...row, selected: row.id === merchantSelection.revisionId }))
-        };
-      if (!id && method === 'POST') {
-        const { merchantId, providerAppId, endpoint, notifyUrl, merchantSerial, providerSerial, aesOverlapUntil } =
-          body;
-        merchants.unshift({
-          id: next(),
-          merchantId,
-          providerAppId,
-          endpoint,
-          notifyUrl,
-          merchantSerial,
-          providerSerial,
-          aesOverlapUntil
-        });
-      } else if (id === 'selection') {
-        merchantSelection.version = advance(merchantSelection.version, body.selectionVersion);
-        merchantSelection.revisionId = String(body.revisionId);
-      } else {
-        const item = record(merchants, (row) => row.id === id);
-        if (operation === 'app-grants') item.grant = body;
-        else if (operation === 'bindings') item[action] = binding(body.credentialId);
-        else return;
-      }
-      return null;
-    }
+    if (segment === 'credential-wechat-merchants') return wechat.handle(request);
     if (segment === 'credential-esignbao-providers') {
       if (method === 'GET') return signatures.map((row) => ({ ...row, selectionVersion: signVersion }));
       if (!id && method === 'POST') signatures.unshift({ ...body, id: next(), revision: '1', selected: false });
@@ -242,6 +211,7 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
 
   function assertUnpinned(credential: Credential) {
     storage.assertUnpinned(credential);
+    wechat.assertUnpinned(credential);
     if (
       ocr.some((row) => {
         const fixed = row.binding as Fields | undefined;
@@ -250,5 +220,8 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
     )
       throw new MockFailure('当前材料版本仍由 OCR 修订引用', 409, 'CREDENTIAL_MATERIAL_PINNED');
   }
-  return { handle, assertUnpinned };
+  function replace(id: string, material: CredentialMaterial) {
+    if (material.kind === 'SIGNING_KEY') algorithms.set(id, material.algorithm);
+  }
+  return { handle, assertUnpinned, replace };
 }
