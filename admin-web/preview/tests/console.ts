@@ -69,6 +69,8 @@ export const test = base.extend<{ entryPage: Page; homePage: Page; consolePage: 
       }
     );
     await page.goto('/preview/prototype-hub.html');
+    // Wait for the initial redirect before a test follows a different hash in this document.
+    await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
     await use(page);
     expect(unexpected).toEqual([]);
   },

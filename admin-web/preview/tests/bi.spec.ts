@@ -3,11 +3,12 @@ import { choose, test, openMenu } from './console';
 
 test('数据集按实际记录翻页，筛选和清空恢复查询，查看与启停只作用于选中行', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/bi/datasets');
-  const rows = page.locator('tbody tr[data-row-key]');
+  const rows = page.getByRole('region', { name: '数据集定义' }).locator('tbody tr[data-row-key]');
   await expect(rows).toHaveCount(20);
+  await expect(rows.first()).toContainText('SALES_DAILY');
   const first = await rows.first().innerText();
   await page.locator('.ant-pagination-next').click();
-  await expect(rows.first()).not.toHaveText(first);
+  await expect(rows.first()).not.toHaveText(first, { useInnerText: true });
   await expect(rows).toHaveCount(4);
   await page.locator('.ant-pagination-prev').click();
   await expect(rows.first()).toHaveText(first, { useInnerText: true });
