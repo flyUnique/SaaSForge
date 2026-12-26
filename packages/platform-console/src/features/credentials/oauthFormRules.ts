@@ -1,5 +1,6 @@
 import type { Rule } from 'antd/es/form';
 import { internalId } from '../../shared/api/strictValues';
+import { credentialEndpoint } from './credentialEndpoint';
 
 export const oauthWords = (value = '') => [...new Set(value.split(/\s+/).filter(Boolean))];
 
@@ -7,14 +8,7 @@ export function endpointRule(maxLength = 1024): Rule {
   return {
     validator: async (_, value?: string) => {
       if (!value) return;
-      // OAuth endpoints may have a path. Query parameters and fragments are not accepted.
-      const error = new Error('请输入不含账号、查询参数和片段的 HTTPS 地址');
-      if (value.length > maxLength || !/^https:\/\/[^/@]+(?:\/|$)/i.test(value) || /[\s\\?#]|%(?![\da-f]{2})/i.test(value)) {
-        throw error;
-      }
-      let url: URL;
-      try { url = new URL(value); } catch { throw error; }
-      if (url.username || url.password || url.hostname.endsWith('.') || url.port === '0') throw error;
+      credentialEndpoint(value, maxLength);
     }
   };
 }

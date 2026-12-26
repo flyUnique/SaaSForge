@@ -14,6 +14,7 @@ import {
   type HttpProviderSelection
 } from '../../shared/api/httpProviderCredentialApi';
 import { ApiError } from '../../shared/api/httpClient';
+import { httpProviderEndpoint } from './credentialEndpoint';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
@@ -89,7 +90,7 @@ export function HttpProviderSettings({ scope, onOverlayChange }: {
           <Typography.Text type="secondary">{scopeNames[scope]} · {providers.length} 个服务商</Typography.Text>
           {canRegister && <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => openEditor()}>登记服务商</Button>}
         </Flex>}
-        <List loading={loading} split={false} dataSource={providers} rowKey={item => `${item.id}:${item.revision}`}
+        <List loading={loading} split={false} dataSource={providers} rowKey="id"
           locale={{ emptyText: '暂无已登记服务商' }} renderItem={provider => <List.Item style={{ padding: '0 0 12px' }}>
             <ProviderCard provider={provider}
               onEdit={canRegister ? () => openEditor(provider) : undefined} onUpdate={replaceProvider}
@@ -149,11 +150,19 @@ function HttpProviderEditor({ open, scope, provider, onClose, onSave }: {
             .filter(([value]) => value !== 'OPENAI_COMPATIBLE_MODELS' || scope === 'platform')
             .map(([value, label]) => ({ value, label }))} />
         </Form.Item>
-        {protocol !== 'CUSTOM_OCR' && <Form.Item name="providerCode" label="服务商编码" rules={[{ required: true, whitespace: true }]}>
+        {protocol !== 'CUSTOM_OCR' && <Form.Item name="providerCode" label="服务商编码" rules={[
+          { required: true, whitespace: true },
+          { pattern: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/, message: '编码须以字母或数字开头，可包含点、短横线和下划线' }
+        ]}>
           <Input disabled={!!provider} maxLength={64} autoFocus={!provider} />
         </Form.Item>}
         <Form.Item name="endpoint" label={protocol === 'OPENAI_COMPATIBLE_MODELS' ? '完整 GET 地址' : '完整 POST 地址'}
-          rules={[{ required: true, whitespace: true }]}>
+          dependencies={['protocol']} rules={[
+            { required: true, whitespace: true },
+            { validator: async (_, value) => {
+              if (value) httpProviderEndpoint(value, form.getFieldValue('protocol'));
+            } }
+          ]}>
           <Input maxLength={2048} autoFocus={!!provider} />
         </Form.Item>
         <Form.Item name="scheme" label="凭据类型" rules={[{ required: true }]}>
@@ -173,6 +182,7 @@ function ProviderCard({ provider, onEdit, onBind, onUpdate }: {
   const requests = useRequestEpoch();
   const removal = useSubmissionLock();
   const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [provider.revision]);
 
   function removeBinding() {
     if (!provider.canChange || !provider.bindingId || removal.isLocked()) return Promise.resolve();
@@ -197,7 +207,7 @@ function ProviderCard({ provider, onEdit, onBind, onUpdate }: {
       <Descriptions size="small" column={{ xs: 1, sm: 2, md: 2, lg: 2, xl: 2, xxl: 2 }} items={[
         { key: 'protocol', label: '协议', children: protocols[provider.protocol] },
         { key: 'revision', label: '修订', children: provider.revision },
-        { key: 'endpoint', label: 'POST 地址', span: 'filled', children:
+        { key: 'endpoint', label: provider.protocol === 'OPENAI_COMPATIBLE_MODELS' ? 'GET 地址' : 'POST 地址', span: 'filled', children:
           <Typography.Text copyable style={{ overflowWrap: 'anywhere' }}>{provider.endpoint}</Typography.Text> },
         { key: 'scheme', label: '凭据类型', children: schemes[provider.scheme] },
         { key: 'providerId', label: '服务商 ID', children: <Typography.Text copyable>{provider.id}</Typography.Text> },

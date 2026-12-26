@@ -1,5 +1,7 @@
 import type { Credential } from '../../../packages/platform-console/src/entities/credential/types';
 import type { createVisibleBindings } from './credentialBindings';
+import type { HttpProviderRegistration } from '../../../packages/platform-console/src/shared/api/httpProviderCredentialApi';
+import { httpProviderEndpoint } from '../../../packages/platform-console/src/features/credentials/credentialEndpoint';
 import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 
 export function createCredentialProviders(platform: Credential[], bindings: ReturnType<typeof createVisibleBindings>) {
@@ -15,6 +17,17 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
     scheme: 'BEARER',
     canChange: true
   }));
+  // The unique index includes the endpoint and revision, including historical revisions.
+  function registrationKey(row: Fields) {
+    return JSON.stringify([row.ownerScope, row.protocol, row.providerCode, row.endpoint, row.revision]);
+  }
+  const registered = new Set(providers.map(registrationKey));
+  function register(row: Fields) {
+    const key = registrationKey(row);
+    if (registered.has(key)) throw new MockFailure('该服务商端点已注册');
+    registered.add(key);
+  }
+
   const storage: Fields[] = [
     {
       revisionId: '11',
@@ -95,10 +108,13 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
       return null;
     }
     if (method === 'POST') {
-      if (rows.some((row) => row.providerCode === body.providerCode && row.protocol === body.protocol))
-        throw new MockFailure('该服务商已注册');
-      const created = { ...body, id: next(), revision: '1', canChange: true };
-      providers.unshift(created);
+      const endpoint = httpProviderEndpoint(
+        String(body.endpoint),
+        body.protocol as HttpProviderRegistration['protocol']
+      );
+      const created = { ...body, endpoint, id: next(), revision: '1', canChange: true };
+      register(created);
+      providers.push(created);
       return created;
     }
     if (method !== 'PUT') return;
@@ -120,11 +136,16 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
       });
     }
     const revision = advance(String(provider.revision), body.expectedRevision);
-    if (provider.endpoint === body.endpoint && provider.scheme === body.scheme) return provider;
+    const endpoint = httpProviderEndpoint(
+      String(body.endpoint),
+      provider.protocol as HttpProviderRegistration['protocol']
+    );
+    if (provider.endpoint === endpoint && provider.scheme === body.scheme) return provider;
+    register({ ...provider, endpoint, revision });
     bindings.unbind(provider.bindingId);
     return Object.assign(provider, {
       revision,
-      endpoint: body.endpoint,
+      endpoint,
       scheme: body.scheme,
       bindingId: null,
       bindingVersion: null,
