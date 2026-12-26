@@ -1,38 +1,39 @@
 import { historyResult } from './history';
 import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 
+import type { createCredentialsDemo } from './credentials';
+import { localOpenSandboxRoute, openSandbox as provider, validateOpenSandbox } from './openSandbox';
+
 const now = () => new Date().toISOString();
-const provider = {
-  providerCode: 'opensandbox',
-  protocolVersion: 'opensandbox-v1',
-  allowedScopes: ['GLOBAL', 'APP'],
-  initialRouteSnapshot: JSON.stringify({ endpoint: 'https://sandbox.example.invalid', authMode: 'NONE' }),
-  supportedOperations: [
-    'SANDBOX_CREATE',
-    'SANDBOX_PAUSE',
-    'SANDBOX_RESUME',
-    'SANDBOX_RENEW',
-    'SANDBOX_KILL',
-    'PROCESS_START',
-    'FILE_READ',
-    'FILE_WRITE',
-    'PORT_EXPOSE'
-  ],
-  routeFields: [
-    { name: 'endpoint', label: '服务地址', required: true, options: [] },
-    { name: 'authMode', label: '认证模式', required: true, options: ['NONE', 'API_KEY'] }
-  ]
-};
 const audit = { createdByType: 'SYS_USER', createdById: '1001', updatedByType: 'SYS_USER', updatedById: '1001' };
 
 export type SandboxConfig = ReturnType<typeof createSandboxConfig>;
 
-export function createSandboxConfig() {
+export function createSandboxConfig(credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>) {
+  const routeCredentials = new Map<unknown, string>();
   let sequence = 4000;
   const next = () => String(++sequence);
   const templates: Fields[] = [],
     profiles: Fields[] = [],
     providerRoutes: Fields[] = [];
+  function checkRoute(body: Fields, routeId = body.routeId) {
+    if (body.metadataScope === 'GLOBAL' && body.templateScope !== 'GLOBAL')
+      throw new MockFailure('GLOBAL 执行路由只能绑定 GLOBAL Template');
+    const template = templates.find(
+      (item) =>
+        item.metadataScope === body.templateScope &&
+        item.code === body.templateCode &&
+        item.version === body.templateVersion
+    );
+    if (!template) throw new MockFailure('绑定的 Sandbox Template 不存在或当前 App 不可见');
+    if (!template.enabled) throw new MockFailure('绑定的 Sandbox Template 已禁用');
+    if (validateOpenSandbox(body)) {
+      const credentialId = routeId ? routeCredentials.get(routeId) : body.credentialId;
+      if (!credentialId) throw new MockFailure('请选择路由凭据');
+      credentials.requireScoped(body.metadataScope === 'APP' ? 'app' : 'platform', credentialId, 'API_KEY');
+    }
+  }
+
   function publish(list: Fields[], code: string, version: number, body: Fields) {
     const { metadataScope, enabled, expectedVersionNo } = body;
     const current = list.find(
@@ -69,6 +70,8 @@ export function createSandboxConfig() {
         backgroundProcessAllowed: body.backgroundProcessAllowed
       });
     else {
+      if (enabled || !current) checkRoute(body, current?.id);
+      if (!current && body.credentialId) routeCredentials.set(id, String(body.credentialId));
       const template = record(
         templates,
         (item) =>
@@ -110,7 +113,7 @@ export function createSandboxConfig() {
     templateScope: 'APP',
     providerCode: provider.providerCode,
     protocolVersion: provider.protocolVersion,
-    routeSnapshot: provider.initialRouteSnapshot
+    routeSnapshot: localOpenSandboxRoute
   });
   function handle(request: DemoRequest) {
     const { path, method, body, params } = request;
@@ -159,15 +162,18 @@ export function createSandboxConfig() {
     if (resource === 'providers') return [provider];
     if (resource === 'catalog') return { templates, profiles, providerRoutes };
     if (resource === 'provider-routes' && method === 'POST' && (key === 'validate' || key === 'test-connection')) {
-      const valid =
-        body.providerCode === provider.providerCode &&
-        body.protocolVersion === provider.protocolVersion &&
-        !!body.routeSnapshot;
-      return {
-        valid,
-        healthy: key === 'test-connection' ? valid : undefined,
-        safeMessage: valid ? (key === 'validate' ? '路由配置有效' : '模拟连接正常') : '请检查执行服务与协议版本'
-      };
+      const testing = key === 'test-connection';
+      try {
+        checkRoute(body);
+        return {
+          valid: true,
+          healthy: testing ? true : null,
+          safeMessage: testing ? 'OpenSandbox lifecycle API is reachable' : '配置校验通过'
+        };
+      } catch (error) {
+        if (!(error instanceof MockFailure)) throw error;
+        return { valid: false, healthy: testing ? false : null, safeMessage: error.message };
+      }
     }
     if (method === 'PUT') {
       const list =

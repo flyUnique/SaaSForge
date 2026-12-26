@@ -269,7 +269,8 @@
       "pageSource": "packages/platform-console/src/pages/sandbox-configs/SandboxConfigsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "sandbox.spec.ts"
+        "sandbox.spec.ts",
+        "sandboxRoutes.spec.ts"
       ]
     },
     {
@@ -279,7 +280,8 @@
       "pageSource": "packages/platform-console/src/pages/sandboxes/SandboxesPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "sandbox.spec.ts"
+        "sandbox.spec.ts",
+        "sandboxRoutes.spec.ts"
       ]
     },
     {

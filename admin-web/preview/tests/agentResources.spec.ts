@@ -184,11 +184,11 @@ test('暂存后关闭抽屉，可从能力目录找回首版并发布，停用�
 });
 
 test('Sandbox 能力按范围解析资源，暂存后停用规格会阻止发布，恢复后可重试同一版本', async () => {
-  const sandbox = createSandboxConfig();
   const catalog = createAgentCatalog('21');
   const credentials = createCredentialsDemo(() => {
     throw new Error('不应发起异步任务');
   });
+  const sandbox = createSandboxConfig(credentials);
   const { handle } = createAgentCapabilities(catalog, credentials, sandbox);
   const request = (method: string, path: string, body: Fields) => ({
     path,

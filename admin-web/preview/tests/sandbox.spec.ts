@@ -10,9 +10,9 @@ test('沙箱配置绑定模板回显，校验与测试执行路由，复制新�
   const route = page.getByRole('dialog', { name: '编辑执行路由' });
   await expect(route).toContainText('应用共享 / base / v1');
   await route.getByText('校验配置').click();
-  await expect(route).toContainText('路由配置有效');
+  await expect(route).toContainText('配置校验通过');
   await route.getByText('测试连接').click();
-  await expect(route).toContainText('模拟连接正常');
+  await expect(route).toContainText('OpenSandbox lifecycle API is reachable');
   await route.getByRole('button', { name: '关闭编辑' }).click();
   await main.getByRole('tab', { name: '模板配置' }).click();
   await row.getByText('新版本', { exact: true }).click();

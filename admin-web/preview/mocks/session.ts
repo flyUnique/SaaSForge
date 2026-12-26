@@ -45,7 +45,7 @@ function createSession(tenantId: string) {
   const credentials = createCredentialsDemo(operations.enqueue);
   const httpProfiles = createHttpProfiles(credentials, operations.enqueue);
   const messaging = createMessaging(credentials);
-  const sandboxConfig = createSandboxConfig();
+  const sandboxConfig = createSandboxConfig(credentials);
   const agents = createAgents(tenantId, ai, operations, credentials, sandboxConfig);
   const security = createSecurity(tenantId, permissionsFor);
   const catalog = tenantCatalog;
