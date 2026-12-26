@@ -185,3 +185,50 @@ test('签署区缩放、恢复、定位与键盘改尺寸，删除新增区域�
   await expect(json).toBeVisible();
   expect(JSON.parse(await json.inputValue())).toEqual(data);
 });
+
+test('高级 JSON 四个输入逐项提示并聚焦，重复键和超精度样例不可带入版面，修复后保存重开', async ({
+  consolePage: page
+}) => {
+  const { editor, refresh } = await openDraft(page);
+  const button = (name: string) => editor.getByRole('button', { name, exact: true });
+  const mode = editor.getByRole('checkbox', { name: '高级 JSON 模式' });
+  const tab = editor.getByRole('tab', { name: '变量与样例' });
+  const layout = editor.getByRole('tab', { name: '签署版面' });
+  await button('高级 JSON').click();
+  const apply = button('应用并返回签署版面');
+  for (const [name, input, reason] of [
+    ['变量 Schema JSON', '[]', '变量 Schema必须是 JSON 对象'],
+    ['签署角色定义 JSON', '[{"signerKey":"A","signerKey":"B"}]', 'JSON 字段名不能重复'],
+    ['签署区域定义 JSON', '[', '签署区域定义的 JSON 格式有误'],
+    ['校验样例 JSON', '{"customerName":{"id":9007199254740993}}', '超出可保证的数值精度'],
+    ['校验样例 JSON', '{"customerName":"测试","\\u0063ustomerName":"改写"}', 'JSON 字段名不能重复']
+  ]) {
+    const field = editor.getByLabel(name, { exact: true });
+    const saved = await field.inputValue();
+    await field.fill(input);
+    if (name === '签署角色定义 JSON') await mode.click();
+    else await apply.click();
+    await expect(mode).toBeChecked();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(input);
+    await expect(editor).toContainText(reason, { timeout: 3000 });
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await field.fill(saved);
+    await expect(editor).not.toContainText(reason);
+    await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+  }
+  const sample = editor.getByLabel('校验样例 JSON');
+  await sample.fill('{"customerName":"9007199254740993"}');
+  await apply.click();
+  await expect(layout).toHaveAttribute('aria-selected', 'true');
+  await refresh();
+  await editor.getByText('保存草稿', { exact: true }).click();
+  await expect(button('后端校验')).toBeEnabled();
+  await button('返回版本列表').click();
+  await page.getByRole('button', { name: '编辑版本 3', exact: true }).click();
+  await tab.click();
+  await mode.check();
+  await expect(sample).toBeVisible();
+  expect(JSON.parse(await sample.inputValue())).toEqual({ customerName: '9007199254740993' });
+});

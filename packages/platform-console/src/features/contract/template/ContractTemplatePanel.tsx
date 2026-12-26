@@ -1,5 +1,5 @@
 import { selectableSigningIdentities } from '../signing-identity/selectableSigningIdentities';
-import { draftInput, parseJsonObject, readDraftFields, readDraftSigners } from './contractDraftJson';
+import { draftInput, readDraftFields, readDraftJson } from './contractDraftJson';
 import {
   esignSignerName, isFailedSigningAttempt, isSignedButArchivePending, providerSmsNoticeText, statusLabels, statusTag, templateStatusTag
 } from '../contractPresentation';
@@ -556,6 +556,7 @@ export function ContractTemplatePanel() {
     setSaving(true);
     try {
       const parsed = parseDraftValues(values);
+      if (!parsed) return;
       const structureErrors = validateContractTemplateDraftStructure(parsed);
       if (structureErrors.length) {
         setVersionError(structureErrors.join('；'));
@@ -689,6 +690,7 @@ export function ContractTemplatePanel() {
     try {
       const values = draftForm.getFieldsValue(true) as DraftForm;
       const parsed = parseDraftValues(values);
+      if (!parsed) return;
       if (!values.documentTemplateId || !values.documentRevisionId || !values.documentMappingId) {
         message.warning('请先在基础配置中选择文档模板、版本和映射。');
         return;
@@ -1255,10 +1257,10 @@ export function ContractTemplatePanel() {
   function draftEditor(version: ContractTemplateVersion) {
     const mappingOptions = documents.documents.find((item) => item.documentTemplateId === selectedDocumentId && item.documentRevisionId === selectedDocumentRevisionId)?.mappings ?? [];
     const signerNames = new Map(identities.signers.map((item) => [item.id, item.signerName]));
-    const { value: variableSchema } = draftInput(() => parseJsonObject(variableSchemaText, '变量 Schema'), {});
-    const { value: signerSchema, error: signerIssue } = draftInput(() => readDraftSigners(signerSchemaText, advancedJsonMode), []);
-    const { value: signFieldSchema, error: fieldIssue } = draftInput(() => readDraftFields(signFieldSchemaText, advancedJsonMode), []);
-    const { value: sampleData } = draftInput(() => parseJsonObject(sampleDataText, '校验样例'), {});
+    const { value: { variableSchema, signerSchema, signFieldSchema, sampleData }, errors } = readDraftJson({
+      variableSchema: variableSchemaText, signerSchema: signerSchemaText,
+      signFieldSchema: signFieldSchemaText, sampleData: sampleDataText
+    }, advancedJsonMode);
     const editorDisabled = !canManage || saving || version.status !== 'DRAFT';
     const currentDraftValues = {
       ...(draftForm.getFieldsValue(true) as DraftForm),
@@ -1292,12 +1294,7 @@ export function ContractTemplatePanel() {
       draftForm.setFieldValue('signFieldSchema', pretty(next));
     };
     function applyJson(nextSection?: string) {
-      try {
-        parseDraftValues(draftForm.getFieldsValue(true) as DraftForm);
-      } catch (reason) {
-        message.error(errorText(reason, 'JSON 格式有误'));
-        return;
-      }
+      if (!parseDraftValues(draftForm.getFieldsValue(true) as DraftForm)) return;
       setAdvancedJsonMode(false);
       if (nextSection) setDraftSection(nextSection);
     }
@@ -1403,20 +1400,22 @@ export function ContractTemplatePanel() {
           >高级 JSON 模式</Checkbox>
           {advancedJsonMode ? (
             <>
-              <Form.Item name="variableSchema" label="变量 Schema（JSON）">
-                <Input.TextArea aria-label="变量 Schema JSON" rows={8} />
+              <Form.Item name="variableSchema" label="变量 Schema（JSON）"
+                validateStatus={errors.variableSchema ? 'error' : undefined} help={errors.variableSchema}>
+                <Input.TextArea aria-label="变量 Schema JSON" aria-invalid={Boolean(errors.variableSchema)} rows={8} />
               </Form.Item>
               <Form.Item name="signerSchema" label="签署角色定义（JSON 数组）"
-                validateStatus={signerIssue ? 'error' : undefined} help={signerIssue}>
-                <Input.TextArea aria-label="签署角色定义 JSON" rows={10} />
+                validateStatus={errors.signerSchema ? 'error' : undefined} help={errors.signerSchema}>
+                <Input.TextArea aria-label="签署角色定义 JSON" aria-invalid={Boolean(errors.signerSchema)} rows={10} />
               </Form.Item>
               <Form.Item name="signFieldSchema" label="签署区域定义（JSON 数组）"
-                validateStatus={fieldIssue ? 'error' : undefined} help={fieldIssue}>
-                <Input.TextArea aria-label="签署区域定义 JSON" rows={12} />
+                validateStatus={errors.signFieldSchema ? 'error' : undefined} help={errors.signFieldSchema}>
+                <Input.TextArea aria-label="签署区域定义 JSON" aria-invalid={Boolean(errors.signFieldSchema)} rows={12} />
               </Form.Item>
               <Button onClick={() => applyJson('layout')}>应用并返回签署版面</Button>
-              <Form.Item name="sampleData" label="校验样例（JSON）">
-                <Input.TextArea aria-label="校验样例 JSON" rows={8} />
+              <Form.Item name="sampleData" label="校验样例（JSON）"
+                validateStatus={errors.sampleData ? 'error' : undefined} help={errors.sampleData}>
+                <Input.TextArea aria-label="校验样例 JSON" aria-invalid={Boolean(errors.sampleData)} rows={8} />
               </Form.Item>
             </>
           ) : (
@@ -1659,18 +1658,12 @@ export function ContractTemplatePanel() {
     );
   }
 
-  function parseDraftField<T>(field: keyof DraftForm, parse: () => T): T {
-    try { return parse(); }
-    catch (failure) { revealDraftField([field]); throw failure; }
-  }
-
   function parseDraftValues(values: DraftForm) {
-    return {
-      variableSchema: parseDraftField('variableSchema', () => parseJsonObject(values.variableSchema, '变量 Schema')),
-      signerSchema: parseDraftField('signerSchema', () => readDraftSigners(values.signerSchema, advancedJsonMode)),
-      signFieldSchema: parseDraftField('signFieldSchema', () => readDraftFields(values.signFieldSchema, advancedJsonMode)),
-      sampleData: parseDraftField('sampleData', () => parseJsonObject(values.sampleData, '校验样例'))
-    };
+    const { value, errors } = readDraftJson(values, advancedJsonMode);
+    const invalid = Object.entries(errors).find(([, issue]) => issue);
+    if (!invalid) return value;
+    if (!advancedJsonMode) setVersionError(invalid[1]);
+    revealDraftField([invalid[0]]);
   }
 
   function previewFingerprintFor(

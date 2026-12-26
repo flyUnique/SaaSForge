@@ -1,15 +1,16 @@
+import { jsonSubmissionError, parseJsonForSubmission } from '../../../shared/utils/jsonSource';
 import { parseSignFieldDefinition, parseSignerDefinition } from '../../../shared/api/contractApi';
 import type { ContractSignFieldDefinition, ContractSignerDefinition, JsonObject } from '../../../entities/contract/types';
 
 function readJson(value: string, label: string): unknown {
   try {
-    return JSON.parse(value);
-  } catch {
-    throw new Error(`${label}的 JSON 格式有误，请检查括号、引号和逗号。`);
+    return parseJsonForSubmission(value);
+  } catch (reason) {
+    throw new Error(jsonSubmissionError(reason, `${label}的 JSON 格式有误，请检查括号、引号和逗号。`));
   }
 }
 
-export function parseJsonObject(value: string, label: string): JsonObject {
+function parseJsonObject(value: string, label: string): JsonObject {
   const parsed = readJson(value, label);
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error(`${label}必须是 JSON 对象`);
   return parsed as JsonObject;
@@ -29,7 +30,7 @@ function readDefinitions<T>(value: string, label: string, decode?: (raw: unknown
   });
 }
 
-export function readDraftSigners(value: string, advanced: boolean) {
+function readDraftSigners(value: string, advanced: boolean) {
   return readDefinitions<ContractSignerDefinition>(value, '签署角色定义', advanced ? parseSignerDefinition : undefined);
 }
 
@@ -43,4 +44,23 @@ export function draftInput<T>(decode: () => T, fallback: T) {
   } catch (reason) {
     return { value: fallback, error: reason instanceof Error ? reason.message : 'JSON 格式有误' };
   }
+}
+
+type DraftJson = { variableSchema: string; signerSchema: string; signFieldSchema: string; sampleData: string };
+
+export function readDraftJson(values: DraftJson, advanced: boolean) {
+  const variables = draftInput(() => parseJsonObject(values.variableSchema, '变量 Schema'), {});
+  const signers = draftInput(() => readDraftSigners(values.signerSchema, advanced), []);
+  const fields = draftInput(() => readDraftFields(values.signFieldSchema, advanced), []);
+  const samples = draftInput(() => parseJsonObject(values.sampleData, '校验样例'), {});
+  return {
+    value: {
+      variableSchema: variables.value, signerSchema: signers.value,
+      signFieldSchema: fields.value, sampleData: samples.value
+    },
+    errors: {
+      variableSchema: variables.error, signerSchema: signers.error,
+      signFieldSchema: fields.error, sampleData: samples.error
+    }
+  };
 }
