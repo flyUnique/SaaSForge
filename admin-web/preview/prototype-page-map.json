@@ -567,7 +567,8 @@
       "rendering": "production-component",
       "tests": [
         "studio.spec.ts",
-        "agentResources.spec.ts"
+        "agentResources.spec.ts",
+        "agentRecovery.spec.ts"
       ]
     },
     {

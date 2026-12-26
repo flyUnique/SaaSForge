@@ -1,7 +1,15 @@
 import { dependencyDepths } from './agentDependencies';
 import type { createAgentRuns } from './agentRuns';
 import type { createAgentPolicies } from './agentPolicies';
-import { cursorPage, now, releaseHistory, type AgentCatalog, type AgentSkill } from './agentCatalog';
+import {
+  agentOperationKey,
+  cursorPage,
+  now,
+  releaseHistory,
+  requireAgentReceipt,
+  type AgentCatalog,
+  type AgentSkill
+} from './agentCatalog';
 import { advance, contentDigest, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
 export function impactPage<T extends { blocking: boolean; inFlight: boolean }>(values: T[], params: URLSearchParams) {
@@ -17,7 +25,7 @@ export function createAgentSkills(
   policies: ReturnType<typeof createAgentPolicies>
 ) {
   const { skills, next } = catalog;
-  const receipts = new Map<unknown, Fields>();
+  const receipts = new Map<string, Fields>();
   function create({ code, name, description, metadataScope }: Fields) {
     if (skills.some((s) => s.definition.skillCode === code && s.definition.metadataScope === metadataScope))
       throw new MockFailure('同一范围内已存在此 Skill 编码', 409);
@@ -263,7 +271,7 @@ export function createAgentSkills(
       status,
       occurredAt: now()
     };
-    receipts.set(idempotencyKey, result);
+    receipts.set(agentOperationKey(metadataScope, idempotencyKey), result);
     return result;
   }
   return function handle(request: DemoRequest) {
@@ -274,8 +282,12 @@ export function createAgentSkills(
       return releaseHistory(request, catalog.tenantId, item.definition.metadataScope, item.releases, publish);
     }
     if (resource !== 'agent-skills') return;
-    if (id === 'operations') return receipts.get(decodeURIComponent(op)) ?? null;
-    if (receipts.has(body.idempotencyKey)) return receipts.get(body.idempotencyKey);
+    if (id === 'operations') {
+      const receipt = receipts.get(agentOperationKey(params.get('metadataScope'), decodeURIComponent(op)));
+      return requireAgentReceipt(receipt, 'AGENT_SKILL_OPERATION_NOT_FOUND');
+    }
+    const applied = receipts.get(agentOperationKey(body.metadataScope, body.idempotencyKey));
+    if (applied) return applied;
     if (!id && method === 'GET')
       return cursorPage(
         skills

@@ -10,6 +10,17 @@ import {
   type Fields
 } from './runtime';
 
+// Directory actions, release operations and draft deletion report a missing
+// receipt as a typed 404. Run and thread lookups use a nullable result instead.
+export function agentOperationKey(scope: unknown, idempotencyKey: unknown, ...target: string[]) {
+  return JSON.stringify([scope, ...target, idempotencyKey]);
+}
+
+export function requireAgentReceipt(receipt: Fields | undefined, code: string) {
+  if (!receipt) throw new MockFailure('暂未查到操作回执', 404, code);
+  return receipt;
+}
+
 export function cursorPage(items: Fields[], params: URLSearchParams, field: string) {
   const key = field[0].toUpperCase() + field.slice(1);
   const cursor = params.get('after' + key);

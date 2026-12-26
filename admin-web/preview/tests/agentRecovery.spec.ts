@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu } from './console';
+import { test, openMenu, choose } from './console';
 
 // Fail exactly once, before the local handler sees the request or after it has accepted it.
 // Keep receipt reads and retries on the original prototype transport.
@@ -174,3 +174,143 @@ test('分叉空输入、重复字段和 null 错误保留在表单并聚焦，�
   await action('创建分叉 Run').click();
   await expect(dialog).toContainText('FORK');
 });
+
+async function resources(page: Page, tab = '资源与版本') {
+  await openMenu(page, '/platform/agents');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: tab }).click();
+  const dialog = page.getByRole('dialog').last();
+  const action = (name: string) => dialog.getByRole('button', { name, exact: true });
+  const find = (text: string) => main.locator('tr[data-row-key]:visible').filter({ hasText: text });
+  const alias = async () => {
+    await choose(page, main.getByRole('combobox', { name: '资源类型', exact: true }), 'Agent 别名');
+    return find('main');
+  };
+  const confirm = async (verb: string) => {
+    await action('提交' + verb).click();
+    await action('确认' + verb).click();
+  };
+  return { main, dialog, action, find, alias, confirm };
+}
+
+test('别名影响检查失败后核对最新修订，提交未受理时沿用原原因重试', async ({ consolePage: page }) => {
+  const { dialog, action, alias, confirm } = await resources(page);
+  const target = await alias();
+  await interrupt(page, /\/agent-directories\/[^/]+\/\d+\/impact$/, 'send', 'GET');
+  await target.getByText('检查停用').click();
+  await expect(action('提交停用')).toBeDisabled();
+  await action('核对最新修订').click();
+  await expect(dialog).toContainText('有效版本');
+  const reason = dialog.locator('textarea');
+  await reason.fill('暂停使用主入口');
+  await interrupt(page, /\/agent-directories\/[^/]+\/\d+\/disable$/, 'send');
+  await confirm('停用');
+  await expect(dialog).toContainText('暂未查到回执');
+  await action('查询操作结果').click();
+  await action('重新检查原操作').click();
+  await expect(reason).toHaveValue('暂停使用主入口');
+  await expect(reason).not.toBeEditable();
+  await confirm('停用');
+  await expect(dialog).toBeHidden();
+  await expect(target.getByText('检查启用')).toBeVisible();
+});
+
+test('别名停用已受理但响应丢失，自动找回回执并只推进一次修订', async ({ consolePage: page }) => {
+  const { dialog, alias, confirm } = await resources(page);
+  const target = await alias();
+  await target.getByText('检查停用').click();
+  const revision = async () => Number((await dialog.innerText()).match(/修订 (\d+)/)?.[1]);
+  await expect(dialog).toContainText('有效版本');
+  const before = await revision();
+  await dialog.locator('textarea').fill('检查停用结果');
+  await interrupt(page, /\/agent-directories\/[^/]+\/\d+\/disable$/, 'response');
+  await confirm('停用');
+  await expect(dialog).toBeHidden();
+  await target.getByText('检查启用').click();
+  await expect(dialog).toContainText('有效版本');
+  expect(await revision()).toBe(before + 1);
+});
+
+test('安全退役未受理时抽屉和列表都能核对，再次查无回执才可清除本地记录', async ({ consolePage: page }) => {
+  const { main, find, dialog, action, confirm } = await resources(page);
+  const versions = find('task-assistant').getByText('版本管理');
+  await versions.click();
+  await action('检查安全退役 v1').click();
+  await dialog.locator('textarea').fill('停止此版本使用');
+  await interrupt(page, /\/agent-lifecycle\/[^/]+\/\d+\/security-retire$/, 'send');
+  await confirm('安全退役');
+  await action('查询操作结果').click();
+  await expect(dialog).toContainText('暂未查到回执');
+  await action('关闭').last().click();
+  await expect(dialog).toBeHidden();
+  await expect(versions).toBeDisabled();
+  await main.getByRole('button', { name: '查询操作结果' }).click();
+  await main.getByRole('button', { name: '结束本地核对' }).click();
+  await action('仅清除标识').click();
+  await expect(versions).toBeEnabled();
+  await versions.click();
+  await action('检查安全退役 v1').click();
+  await dialog.locator('textarea').fill('再次检查后安全退役');
+  await confirm('安全退役');
+  await expect(dialog).toBeHidden();
+  await versions.click();
+  await expect(dialog).toContainText('已退役');
+});
+
+test('Skill 废弃请求未受理，查询后原原因锁定，重新检查引用并完成', async ({ consolePage: page }) => {
+  const { find, action, dialog } = await resources(page, 'Skill 与 MCP');
+  await find('office-20').getByText('版本与正文').click();
+  await action('废弃所选版本').click();
+  const reason = dialog.getByLabel('操作原因', { exact: true });
+  await reason.fill('取消未发布版本');
+  const discard = async () => {
+    await action('继续废弃').click();
+    await action('确认废弃').click();
+  };
+  await interrupt(page, /\/agent-skills\/\d+\/releases\/\d+\/abandon$/, 'send');
+  await discard();
+  await expect(dialog).toContainText('请先查询操作结果');
+  await expect(action('确认废弃')).toBeDisabled();
+  await action('取消').click();
+  await expect(dialog).toContainText('暂未查到回执');
+  await action('查询操作结果').click();
+  await expect(reason).toHaveValue('取消未发布版本');
+  await expect(reason).not.toBeEditable();
+  await action('重新检查').click();
+  await discard();
+  await expect(dialog).toContainText('已废弃');
+  await expect(action('查询操作结果')).toHaveCount(0);
+});
+
+for (const phase of ['send', 'response'] as const) {
+  test(
+    phase === 'send' ? '删除工作室草稿未受理，核对后确认原请求' : '工作室草稿已删除时自动核对，不重复删除定义',
+    async ({ consolePage: page }) => {
+      const { find, main, dialog, action } = await resources(page, '定义与发布');
+      await find('document-reviewer').getByText('打开工作室').click();
+      await main.getByText('复制', { exact: true }).first().click();
+      await action('创建副本').click();
+      await expect(main).toContainText('资料核对助手 副本');
+      const remove = main.getByText('删除未提交草稿', { exact: true });
+      await remove.click();
+      const reason = dialog.getByLabel('删除原因');
+      await reason.fill('移除临时副本');
+      await interrupt(page, /\/agent-definitions\/\d+\/studio\/draft\/delete$/, phase);
+      await action('继续删除').click();
+      await action('永久删除').click();
+      if (phase === 'send') {
+        await expect(dialog).toContainText('删除结果尚未确认');
+        await action('核对删除结果').click();
+        await expect(dialog).toContainText('暂未查到删除回执');
+        await expect(reason).toHaveValue('移除临时副本');
+        await action('按原请求重试').click();
+        await action('永久删除').click();
+      }
+      await expect(dialog).toBeHidden();
+      await expect(main.getByLabel('人设与回复逻辑', { exact: true })).toHaveValue('');
+      await expect(remove).toHaveCount(0);
+      await main.getByRole('button', { name: '返回 Agent 管理' }).click();
+      await expect(find('document-reviewer-copy')).toHaveCount(1);
+    }
+  );
+}

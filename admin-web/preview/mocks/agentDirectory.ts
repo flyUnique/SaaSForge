@@ -1,5 +1,5 @@
 import { dependencyDepths } from './agentDependencies';
-import { now, type AgentCatalog } from './agentCatalog';
+import { agentOperationKey, now, requireAgentReceipt, type AgentCatalog } from './agentCatalog';
 import { impactPage } from './agentSkills';
 import type { createAgentCapabilities } from './agentCapabilities';
 import type { createAgentRuns } from './agentRuns';
@@ -249,9 +249,20 @@ export function createAgentDirectory(
     const [, domain, kind, id, op] = path.split('/');
     const directory = domain === 'agent-directories';
     if (!directory && domain !== 'agent-lifecycle') return;
-    const key = domain + '/' + kind + '/' + (id === 'operations' ? decodeURIComponent(op) : body.idempotencyKey);
-    if (id === 'operations' || receipts.has(key)) return receipts.get(key) ?? null;
     const scope = params.get('metadataScope') ?? body.metadataScope;
+    const key = agentOperationKey(
+      scope,
+      id === 'operations' ? decodeURIComponent(op) : body.idempotencyKey,
+      domain,
+      kind
+    );
+    const receipt = receipts.get(key);
+    if (id === 'operations')
+      return requireAgentReceipt(
+        receipt,
+        directory ? 'AGENT_DIRECTORY_OPERATION_NOT_FOUND' : 'AGENT_LIFECYCLE_OPERATION_NOT_FOUND'
+      );
+    if (receipt) return receipt;
     const rows = collection(kind, scope);
     if (!id)
       return page(

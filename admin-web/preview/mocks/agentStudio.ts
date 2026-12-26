@@ -1,7 +1,14 @@
 import { skillBindingsAvailable } from './agentDependencies';
 import type { AgentStudioDraftContent } from '../../../packages/platform-console/src/entities/agent-studio/types';
 import { validateAgentStudioDraft } from '../../../packages/platform-console/src/entities/agent-studio/validation';
-import { draftDefaults, now, type AgentCatalog, type AgentItem } from './agentCatalog';
+import {
+  agentOperationKey,
+  draftDefaults,
+  now,
+  requireAgentReceipt,
+  type AgentCatalog,
+  type AgentItem
+} from './agentCatalog';
 import type { createScheduledTasks } from './scheduledTasks';
 import type { createAi } from './ai';
 import { advance, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
@@ -206,7 +213,10 @@ export function createAgentStudio(
       versionNo: '0',
       content: draftDefaults()
     };
-    receipts.set(String(body.idempotencyKey), result);
+    receipts.set(
+      agentOperationKey(definition.metadataScope, body.idempotencyKey, String(definition.definitionId)),
+      result
+    );
     return result;
   }
   function handle(request: DemoRequest) {
@@ -240,8 +250,11 @@ export function createAgentStudio(
       return save(agent, contents.get(String(body.releaseId))!, body.expectedVersionNo, body.releaseId);
     }
     if (action === 'delete') {
-      if (detail === 'operations') return receipts.get(key) ?? null;
-      return receipts.get(String(body.idempotencyKey)) ?? remove(agent, body);
+      if (detail === 'operations') {
+        const receipt = receipts.get(agentOperationKey(params.get('metadataScope'), decodeURIComponent(key), id));
+        return requireAgentReceipt(receipt, 'AGENT_DRAFT_DELETE_NOT_FOUND');
+      }
+      return receipts.get(agentOperationKey(body.metadataScope, body.idempotencyKey, id)) ?? remove(agent, body);
     }
     if (action === 'validate') return validation(agent, body.content);
     if (action === 'materialize') return materialize(agent, body.expectedDraftVersionNo);

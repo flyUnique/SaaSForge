@@ -54,7 +54,7 @@ const suites = [
   [/^platform\/tenants$/, 'tenants', 'tenantInitialization', 'tenantAccess', 'tenantMembers', 'tenantLifecycle'],
   [/^platform\/tenant-app-initialization$/, 'tenants', 'tenantInitialization'],
   [/^platform\/agents$/, 'agents', 'agentResources', 'agentRuns', 'agentRecovery'],
-  [/^platform\/agents\/:definitionId\/studio$/, 'studio', 'agentResources'],
+  [/^platform\/agents\/:definitionId\/studio$/, 'studio', 'agentResources', 'agentRecovery'],
   [/^platform\/ai\/(?:models|invocations|use-cases)$/, 'ai', 'aiScope'],
   [/^platform\/im(?:\/operations)?$/, 'im', 'imAccess'],
   [/^platform\/im\/(?:bindings|channels)$/, 'imChannels']
