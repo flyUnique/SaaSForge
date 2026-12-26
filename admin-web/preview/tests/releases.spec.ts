@@ -164,7 +164,7 @@ test('正式应用预览取消、重新预览、确认应用并从历史撤回',
   await expect(main.locator('tr[data-row-key]').filter({ hasText: 'ops-daily' })).toContainText('已撤回正式应用');
 });
 
-test('平台 Query 推送、独立审核、确认审核例外和继续安装', async ({ consolePage: page }) => {
+async function submitQuery(page: Page) {
   const { main, history, dialog } = await releases(page);
   await main.getByText('创建跨环境发布').click();
   const field = (name: string) => dialog.getByRole('combobox', { name, exact: true });
@@ -183,6 +183,97 @@ test('平台 Query 推送、独立审核、确认审核例外和继续安装', a
   await main.getByText('查看并审核').click();
   await dialog.getByText('提交独立审核').click();
   await expect(dialog.getByRole('button', { name: '审核通过' })).toBeDisabled();
+  return { main, history, dialog };
+}
+
+test('平台 Query 驳回意见和抽屉状态可复查，继续安装后展示阻断结果', async ({ consolePage: page }) => {
+  const { main, history, dialog } = await submitQuery(page);
+  const reject = dialog.getByRole('button', { name: '驳回候选' });
+  const review = main.getByRole('button', { name: '查看并审核' });
+  const refresh = main.getByRole('button', { name: '刷新候选' });
+  const check = dialog.getByRole('checkbox');
+  const reason = dialog.getByLabel('审核意见');
+  await expect(reject).toBeDisabled();
+  await check.check();
+  await reason.fill('    ');
+  await expect(reject).toBeDisabled();
+  await reason.fill('先退出再核实');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(review).toBeFocused();
+  await refresh.click();
+  await review.click();
+  await expect(check).not.toBeChecked();
+  await expect(reason).toHaveValue('');
+  await check.check();
+  await reason.fill('目标字段缺少授权，请重新核对');
+  await reject.click();
+  await expect(dialog).toContainText('已驳回');
+  await expect(dialog).toContainText('目标字段缺少授权，请重新核对');
+  await expect(reject).toBeHidden();
+  await expect(dialog.getByRole('button', { name: '审核通过' })).toBeHidden();
+  await dialog.getByText('关闭', { exact: true }).last().click();
+  await expect(review).toBeFocused();
+  await refresh.click();
+  await expect(main).toContainText('等待独立审核');
+  await review.click();
+  await expect(dialog).toContainText('目标字段缺少授权，请重新核对');
+  await page.keyboard.press('Escape');
+  await main.getByText('重新校验并继续安装').click();
+  await expect(main.locator('.metadata-installation-heading')).toContainText('已阻断');
+  await expect(review).toBeHidden();
+  await expect(main.getByRole('tab', { name: '正式应用' })).toBeHidden();
+  await main.getByText('返回发布列表').click();
+  const row = history.getByRole('row').filter({ hasText: 'sales_daily_query' });
+  await expect(row).toContainText('已阻断');
+  await row.getByText('查看').click();
+  const heading = main.locator('.metadata-installation-heading');
+  await expect(heading).toContainText('已阻断');
+  await main.getByText('保存并检查', { exact: true }).click();
+  await expect(heading).not.toContainText('已阻断');
+  await main.getByText('安装详情', { exact: true }).click();
+  const details = main.locator('.metadata-installation-details[open]');
+  await expect(details).toContainText('计划修订2');
+  await expect(details).toContainText('READY_TO_INSTALL');
+  await main.getByText('开始安装', { exact: true }).click();
+  await expect(heading).toContainText('等待独立审核');
+  await review.click();
+  await expect(dialog).toContainText('待提交');
+  await expect(dialog).not.toContainText('目标字段缺少授权');
+  await dialog.getByText('提交独立审核').click();
+  await expect(dialog).toContainText('待审核');
+});
+
+test('平台 Query 目标校验满十分钟后不能通过审核，继续安装重新校验保留待审记录', async ({ consolePage: page }) => {
+  const start = Date.now();
+  await page.clock.setFixedTime(start);
+  const { main, dialog } = await submitQuery(page);
+  const approve = dialog.getByRole('button', { name: '审核通过' });
+  const reject = dialog.getByRole('button', { name: '驳回候选' });
+  await dialog.getByRole('checkbox').check();
+  await dialog.getByLabel('审核意见').fill('确认依赖');
+  await page.clock.setFixedTime(start + 599999);
+  await expect(approve).toBeEnabled();
+  await page.clock.setFixedTime(start + 600000);
+  await expect(dialog).toContainText('目标校验尚未通过或已过期');
+  await expect(approve).toBeDisabled();
+  await expect(reject).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await main.getByText('重新校验并继续安装').click();
+  await expect(main.locator('.metadata-installation-heading')).toContainText('等待独立审核');
+  await main.getByText('刷新候选').click();
+  await main.getByText('查看并审核').click();
+  await expect(dialog).toContainText('待审核');
+  await expect(dialog).not.toContainText('目标校验尚未通过或已过期');
+  await dialog.getByRole('checkbox').check();
+  await dialog.getByLabel('审核意见').fill('重新校验结果有效');
+  await approve.click();
+  await expect(dialog).toContainText('重新校验结果有效');
+  await expect(approve).toBeHidden();
+});
+
+test('平台 Query 推送、独立审核、确认审核例外和继续安装', async ({ consolePage: page }) => {
+  const { main, dialog } = await submitQuery(page);
   await dialog.getByRole('checkbox').check();
   await dialog.getByLabel('审核意见').fill('已核对查询和目标数据源');
   await dialog.getByText('审核通过', { exact: true }).click();

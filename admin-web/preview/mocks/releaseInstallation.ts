@@ -55,11 +55,7 @@ export function receive(
       subjectDigest: ref.portableDigest,
       contentDigest: ref.portableDigest,
       bindingDigest: installation.bindingSetDigest,
-      validationState: 'VALID',
-      validationExpiresAt: new Date(Date.now() + 86400000).toISOString(),
-      canSubmit: true,
-      canReview: false,
-      canOverride: true
+      validationExpiresAt: ''
     };
   });
   const routes = prepared
@@ -68,12 +64,22 @@ export function receive(
   const candidates = prepared.filter(
     (a) => a.resourceType.startsWith('EXCHANGE_') && roots.some((r) => r.resourceType === a.resourceType)
   );
+  function candidateView(candidate: (typeof candidates)[number]) {
+    const valid = Date.parse(candidate.validationExpiresAt) > Date.now();
+    return {
+      ...candidate,
+      validationState: valid ? 'VALID' : 'EXPIRED',
+      canSubmit: valid && candidate.review.state === 'NOT_SUBMITTED',
+      canReview: false,
+      canOverride: candidate.review.state === 'PENDING'
+    };
+  }
   const jobs = new Map<unknown, Fields>();
   function transition(state: string) {
     installation.state = state;
     installation.versionNo = String(Number(installation.versionNo) + 1);
   }
-  function handle({ path, params, body, method }: DemoRequest) {
+  async function handle({ path, params, body, method }: DemoRequest) {
     const [, , , , action, id, operation] = path.split('/');
     if (!action) return installation;
     if (action === 'activation-context')
@@ -124,7 +130,7 @@ export function receive(
       });
     }
     if (action === 'preflight') {
-      if (installation.state === 'APPROVAL_REQUIRED') throw new MockFailure('请先完成独立审核');
+      if (['INSTALLING', 'READY'].includes(installation.state)) throw new MockFailure('此安装计划已锁定', 409);
       const issues = environmentRequirements
         .filter((req) => !bindings.some((b) => b.logicalKey === req.logicalKey))
         .map((req) => ({
@@ -132,7 +138,14 @@ export function receive(
           resourceKey: req.logicalKey,
           fieldPath: 'value'
         }));
-      installation.planRevision = String(Number(installation.planRevision) + 1);
+      installation.planRevision = advance(installation.planRevision, installation.planRevision);
+      // A new plan owns new candidates. Continuing the same plan keeps its review.
+      for (const [index, candidate] of candidates.entries()) {
+        candidate.versionId = installationId + String(100 + index) + installation.planRevision;
+        candidate.review = { state: 'NOT_SUBMITTED' };
+        candidate.bindingDigest = installation.bindingSetDigest;
+        candidate.subjectDigest = await digest([candidate.versionId, candidate.contentDigest, candidate.bindingDigest]);
+      }
       transition(issues.length ? 'BINDING_REQUIRED' : 'READY_TO_INSTALL');
       return digest([installation.planRevision, installation.bindingSetDigest]).then((hash) => {
         installation.planDigest = hash;
@@ -140,14 +153,16 @@ export function receive(
       });
     }
     if (action === 'exchange-candidates') {
-      if (!id) return { installationId, ...pageOf(candidates, params) };
+      if (!id) return { installationId, ...pageOf(candidates.map(candidateView), params) };
       const candidate = record(candidates, (c) => c.versionId === id);
       if (candidate.subjectDigest !== body.subjectDigest) throw new MockFailure('审核内容已变化');
       const submit = operation === 'submissions',
         now = new Date().toISOString();
       if (submit ? candidate.review.state !== 'NOT_SUBMITTED' : candidate.review.state !== 'PENDING')
         throw new MockFailure('审核状态已变化', 409);
-      if (!submit && (!body.superAdministratorOverride || !body.reason))
+      if ((submit || body.outcome === 'APPROVED') && candidateView(candidate).validationState !== 'VALID')
+        throw new MockFailure('目标校验已过期，请重新校验并继续安装', 409);
+      if (!submit && (!body.superAdministratorOverride || !String(body.reason ?? '').trim()))
         throw new MockFailure('提交人必须使用超级管理员审核例外并填写原因');
       Object.assign(
         candidate.review,
@@ -161,8 +176,7 @@ export function receive(
               reason: body.reason
             }
       );
-      if (body.outcome === 'REJECTED') transition('BLOCKED');
-      return candidate;
+      return candidateView(candidate);
     }
     if (action === 'install') {
       if (jobs.has(body.idempotencyKey)) return jobs.get(body.idempotencyKey);
@@ -171,9 +185,11 @@ export function receive(
         installation.planRevision !== body.planRevision
       )
         throw new MockFailure('请重新检查安装计划', 409);
+      const expiresAt = new Date(Date.now() + 600_000).toISOString();
+      for (const candidate of candidates) candidate.validationExpiresAt = expiresAt;
+      const rejected = candidates.some((c) => c.review.state === 'REJECTED');
       const pending = candidates.some((c) => c.review.state !== 'APPROVED');
-      if (pending && installation.state === 'APPROVAL_REQUIRED') throw new MockFailure('请完成独立审核后再继续安装');
-      transition(pending ? 'APPROVAL_REQUIRED' : 'READY');
+      transition(rejected ? 'BLOCKED' : pending ? 'APPROVAL_REQUIRED' : 'READY');
       if (!pending) installation.publicationStatus = routes.length ? 'PENDING_ACTIVATION' : 'PENDING_APPLICATION';
       const { planRevision, state } = installation;
       const job = enqueue(

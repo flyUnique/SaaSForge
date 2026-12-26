@@ -24,7 +24,7 @@ import {
 } from '../../shared/api/metadataReleaseApi';
 import '../../features/metadata-release/metadataReleaseInstallation.css';
 import type {
-  ActivationContextView, InstallationView
+  ActivationContextView, InstallationView, PreflightView
 } from '../../shared/api/metadataReleaseApi';
 
 export function MetadataReleaseDetailPage() {
@@ -68,7 +68,12 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   const canPauseRoute=usePermission(['metadata:version-route:pause']);
   const canRollbackRoute=usePermission(['metadata:version-route:rollback']);
   const canReadApplication = usePermission(['metadata-release:application:read']) && scopes.applications;
-  const [installation, setInstallation] = useState<InstallationView>();
+  const [record, setInstallation] = useState<InstallationView>();
+  const [checked, setChecked] = useState<{ source: InstallationView; plan: PreflightView }>();
+  // Keep the binding editor mounted while it checks a new plan. The next server read supersedes it.
+  const installation = record && checked?.source === record ? {
+    ...record, state: checked.plan.state, planRevision: checked.plan.planRevision, planDigest: checked.plan.planDigest
+  } : record;
   const [context, setContext] = useState<ActivationContextView>();
   const [applicationChange, setApplicationChange] = useState(0);
   const [publicationChange, setPublicationChange] = useState(0);
@@ -88,8 +93,11 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   }, [scopeKey]);
   const continuationKey = useRef<string>();
   const installationState = installation?.state;
+  const recordState = record?.state;
   const waitingForPreparation = installationState === 'APPROVAL_REQUIRED' || installationState === 'CHECK_REQUIRED' || installationState === 'PREVIEW_REQUIRED';
-  const installTask = useInstallationTask(installationId, installation, installPending, continuation?.jobId);
+  // A freshly checked plan cannot have a task until the operator starts installation.
+  const taskPlan = installation === record || installPending ? installation : undefined;
+  const installTask = useInstallationTask(installationId, taskPlan, installPending, continuation?.jobId);
   const installationStarted = installPending || (!waitingForPreparation && Boolean(installTask.job)) || installationState === 'INSTALLING';
   const awaitingInstallation = installPending || (installationStarted
     && (installationState === 'READY_TO_INSTALL' || installationState === 'INSTALLING'));
@@ -114,7 +122,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   }, [installationId, me?.app?.appId, me?.tenant?.tenantId, sessionVersion, recordAttempt]);
 
   useEffect(() => {
-    if (!installationState) return;
+    if (!recordState) return;
     const controller = new AbortController();
     setContext(undefined);
     setContextError(undefined);
@@ -124,7 +132,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
       if (!controller.signal.aborted) setContextError(messageOf(caught, '安装资源加载失败'));
     });
     return () => controller.abort();
-  }, [canReadRoute, installationState, installationId, applicationChange, me?.app?.appId, me?.tenant?.tenantId, sessionVersion]);
+  }, [canReadRoute, recordState, installationId, applicationChange, me?.app?.appId, me?.tenant?.tenantId, sessionVersion]);
 
   useEffect(() => {
     if (installTask.failed || !awaitingInstallation) return;
@@ -184,7 +192,8 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   const installationEditor = context && <EnvironmentBindingEditor
     key={installationId}
     installationId={installationId}
-    installation={installation}
+    installation={record}
+    onPreflight={plan => { if (record) setChecked({ source: record, plan }); }}
     installTaskFailed={installTask.failed}
     installationStarted={installationStarted}
     requirements={context.environmentRequirements}
@@ -194,8 +203,12 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
       { replace: true, state: { listSource } }
     )}
   />;
-  const status = releaseCompleted ? '发布完成' : ready ? '安装成功' : installTask.failed ? '安装失败'
-    : installationState === 'APPROVAL_REQUIRED' && !installPending ? '等待独立审核' : installationStarted ? '安装中' : '准备安装';
+  const failed = installTask.failed || installationState === 'FAILED' || installationState === 'BLOCKED';
+  const status = releaseCompleted ? '发布完成' : ready ? '安装成功'
+    : installationState === 'BLOCKED' ? '已阻断' : failed ? '安装失败' : installationStarted ? '安装中'
+    : installationState === 'APPROVAL_REQUIRED' ? '等待独立审核'
+    : installationState === 'CHECK_REQUIRED' ? '等待目标校验'
+    : installationState === 'PREVIEW_REQUIRED' ? '等待目标预览' : '准备安装';
   const installationDetails = installation && <div className="metadata-installation-detail-body">
     <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
       <Descriptions.Item label="安装 ID"><Typography.Text copyable>{installationId}</Typography.Text></Descriptions.Item>
@@ -241,7 +254,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
           <Space size={4} wrap>
             {!installation ? null : ready && context?.installation?.publicationStatus
               ? <ReleasePublicationStatus status={context.installation.publicationStatus} pendingRevision={context.installation.pendingPublicationRevision} />
-              : <Tag color={ready ? 'success' : installTask.failed ? 'error' : 'gold'}>{status}</Tag>}
+              : <Tag color={ready ? 'success' : failed ? 'error' : 'gold'}>{status}</Tag>}
             <Button type="text" icon={<ArrowLeftOutlined aria-hidden="true" />}
               onClick={returnToList}>返回发布列表</Button>
           </Space>
@@ -250,8 +263,8 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
           {releaseCompleted ? <><Typography.Text strong>本次发布已完成</Typography.Text> · 应用记录和撤回入口位于发布结果；后续版本请发起新的安装。</>
             : reportRoot ? '通过白名单或灰度验证；验收后正式应用为本地稳定版本。' : '安装已完成，验收后可正式应用为本地稳定版本。'}
         </Typography.Paragraph>}
-        {installation && <Steps size="small" responsive={false} type={compact ? 'inline' : 'default'} status={installTask.failed ? 'error' : undefined}
-          current={releaseCompleted ? 3 : ready ? 2 : installationStarted ? 1 : 0} items={[
+        {installation && <Steps size="small" responsive={false} type={compact ? 'inline' : 'default'} status={failed ? 'error' : undefined}
+          current={releaseCompleted ? 3 : ready ? 2 : installationStarted || waitingForPreparation || failed ? 1 : 0} items={[
             { title: '检查环境依赖' }, { title: '安装版本' }, { title: releaseCompleted ? '正式应用' : '配置生效' }
           ]} />}
       </Card>

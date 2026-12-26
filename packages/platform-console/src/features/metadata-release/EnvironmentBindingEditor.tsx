@@ -31,9 +31,10 @@ export type EnvironmentBindingEditorProps = {
   requirements?: EnvironmentDependencyView[];
   onInstallationVariant?: (installationId: string) => void;
   onInstallSubmitted?: () => void;
+  onPreflight?: (plan: PreflightView) => void;
 };
 
-export function EnvironmentBindingEditor({ installationId, installation, installTaskFailed = false, installationStarted = false, requirements, onInstallationVariant, onInstallSubmitted }: EnvironmentBindingEditorProps) {
+export function EnvironmentBindingEditor({ installationId, installation, installTaskFailed = false, installationStarted = false, requirements, onInstallationVariant, onInstallSubmitted, onPreflight }: EnvironmentBindingEditorProps) {
   const saveBindingLock = useSubmissionLock();
   const [form] = Form.useForm<EnvironmentBindingInput>();
   const [preflight, setPreflight] = useState<PreflightView>();
@@ -55,6 +56,13 @@ export function EnvironmentBindingEditor({ installationId, installation, install
   const selectedKind = effectiveRequirements.find((item) => item.logicalKey === selectedLogicalKey)?.kind;
   const needsBindings = requirements === undefined || requirements.length > 0;
 
+  function checked(result: PreflightView) {
+    setPreflight(result);
+    setState(result.state);
+    setBindingChanged(false);
+    onPreflight?.(result);
+  }
+
   async function runPreflight() {
     if (!canInstallPermission || running) return;
     const seq = ++requestSeq.current;
@@ -64,9 +72,7 @@ export function EnvironmentBindingEditor({ installationId, installation, install
     try {
       const result = await preflightInstallation(installationId);
       if (requestSeq.current !== seq) return;
-      setPreflight(result);
-      setState(result.state);
-      setBindingChanged(false);
+      checked(result);
     } catch (caught) {
       if (requestSeq.current !== seq) return;
       setState('FAILED');
@@ -208,13 +214,13 @@ export function EnvironmentBindingEditor({ installationId, installation, install
           disabled={Boolean(running) || editing} checked={canInstall}
           onPreparing={() => { requestSeq.current += 1; setRunning('binding'); setError(undefined); setPreflight(undefined); setBindingChanged(true); }}
           onBindingsChanged={(items) => { setBindings(items); setBindingsLoaded(true); }}
-          onChecked={(result) => { setPreflight(result); setState(result.state); setBindingChanged(false); }}
+          onChecked={checked}
           onFinished={finishPreparation} onInstallationVariant={onInstallationVariant}
         />}
         {installation && !guided && (
           <Descriptions size="small" column={2} bordered>
             <Descriptions.Item label="发布包 ID">{installation.bundleId}</Descriptions.Item>
-            <Descriptions.Item label="持久化计划修订">{installation.planRevision}</Descriptions.Item>
+            <Descriptions.Item label="持久化计划修订">{preflight?.planRevision ?? installation.planRevision}</Descriptions.Item>
           </Descriptions>
         )}
         {installation && !guided && <details>

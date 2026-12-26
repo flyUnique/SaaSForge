@@ -296,7 +296,7 @@ describe('MetadataReleaseDetailPage', () => {
     expect(taskApi.listAsyncJobs).not.toHaveBeenCalled();
   });
 
-  it.each(['READY', 'APPROVAL_REQUIRED'])('waits for the new installation result after review, including %s', async (nextState) => {
+  it.each(['READY', 'APPROVAL_REQUIRED', 'BLOCKED', 'FAILED', 'CHECK_REQUIRED', 'PREVIEW_REQUIRED'])('waits for the new installation result after review, including %s', async (nextState) => {
     vi.useFakeTimers();
     const current = { ...installation(), state: 'APPROVAL_REQUIRED' };
     api.getInstallation.mockResolvedValue(current);
@@ -314,7 +314,13 @@ describe('MetadataReleaseDetailPage', () => {
     api.getInstallation.mockResolvedValue({ ...current, state: nextState, versionNo: '6' });
     await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
     if (nextState === 'READY') expect(screen.getByRole('tab', { name: '验证与放量' })).toBeVisible();
-    else expect(screen.getByRole('button', { name: '重新校验并继续安装' })).toBeVisible();
+    else if (nextState === 'BLOCKED' || nextState === 'FAILED') {
+      expect(screen.getByText(nextState === 'BLOCKED' ? '已阻断' : '安装失败')).toBeVisible();
+      expect(screen.queryByRole('button', { name: '重新校验并继续安装' })).not.toBeInTheDocument();
+    } else {
+      expect(screen.getByRole('button', { name: '重新校验并继续安装' })).toBeVisible();
+      expect(screen.getByText(nextState === 'CHECK_REQUIRED' ? '等待目标校验' : nextState === 'PREVIEW_REQUIRED' ? '等待目标预览' : '等待独立审核')).toBeVisible();
+    }
     const reads = api.getInstallation.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
     expect(api.getInstallation).toHaveBeenCalledTimes(reads);
