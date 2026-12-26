@@ -176,7 +176,7 @@ export const nativeMetadataPresentations: Readonly<Record<string, MetadataVersio
     { path: '/signingPolicy', label: '签署策略' },
     { path: '/signingOptions', label: '签署选项' },
   ] },
-  AGENT_RELEASE: { resourceLabel: 'Agent发布版本', description: '这里只展示受保护内容的摘要。正文须通过原有受审计入口查看；版本准入和别名选择仍在所属流程中操作。', fields: [
+  AGENT_RELEASE: { resourceLabel: 'Agent 发布版本', description: '这里只展示受保护内容的摘要。正文须通过原有受审计入口查看；版本准入和别名选择仍在所属流程中操作。', fields: [
     { path: '/modelProfileCode', label: '模型档案' },
     { path: '/requiredProviderCapabilities', label: '所需模型能力' },
     { path: '/capabilityBindings', label: '能力绑定' },

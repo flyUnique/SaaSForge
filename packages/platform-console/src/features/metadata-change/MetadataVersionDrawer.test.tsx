@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { nativeMetadataPresentations } from './nativeMetadataPresentation';
 import { MetadataVersionDrawer } from './MetadataVersionDrawer';
 import { compareMetadataVersions, getMetadataRevision, listMetadataVersions } from '../../shared/api/metadataChangeApi';
 import type { MetadataRevision } from '../../entities/metadata-change/types';
@@ -11,6 +12,17 @@ const page = { items: [revision], total: 1, pageNo: 1, pageSize: 20, totalPages:
 const latest = { ...revision, id: '103', versionNo: '3', current: true, canRestore: false, operation: 'UPDATE' as const };
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(finish => { resolve = finish; }); return { promise, resolve }; }
 afterEach(() => { vi.resetAllMocks(); });
+it.each([
+  ['AGENT_RELEASE', 'Agent 发布版本 · one'],
+  ['AGENT_SKILL_RELEASE', '技能版本 · one'],
+  ['CONTRACT_TEMPLATE', '合同模板版本 · one']
+])('names the %s history drawer with one version suffix', async (resourceType, title) => {
+  vi.mocked(listMetadataVersions).mockResolvedValue(page);
+  render(<MetadataVersionDrawer open identity={{ ...revision.identity, resourceType }} onClose={() => {}}
+    presentation={nativeMetadataPresentations[resourceType]} />);
+  expect(await screen.findByRole('button', { name: '查看版本 1' })).toBeVisible();
+  expect(screen.getByRole('dialog')).toHaveAccessibleName(title);
+});
 it('renders injected field labels and nested unknown fields, with formatted raw JSON collapsed', async () => {
   vi.mocked(listMetadataVersions).mockResolvedValue(page);
   render(<MetadataVersionDrawer open identity={revision.identity} onClose={() => {}} onRestore={vi.fn()}

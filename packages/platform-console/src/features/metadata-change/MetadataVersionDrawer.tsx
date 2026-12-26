@@ -152,6 +152,8 @@ function VersionBrowser({ open, identity, onClose, onRestore, presentation, data
     } catch (failure) { if (session === generation.current) { setRestoreTarget(undefined); setError(failure instanceof Error ? failure.message : '恢复失败，请重试'); } }
     finally { if (session === generation.current) setRestoring(false); }
   }
+  const resourceLabel = presentation?.resourceLabel ?? '元数据';
+  const versionTitle = resourceLabel.endsWith('版本') ? resourceLabel : `${resourceLabel}版本`;
   const ordered = chronologicalVersions(compared);
   const footer = selected && <div className="metadata-version-footer">
     <div><strong>{canRestore(selected) ? `以${versionLabel(selected)}的内容创建新版本` : publicationEnabled ? '查看版本内容与发布状态' : selected.current ? '正在查看最新编辑记录' : '此版本仅供查看'}</strong>
@@ -165,7 +167,7 @@ function VersionBrowser({ open, identity, onClose, onRestore, presentation, data
     {canRestore(selected) && <Button type="primary" disabled={detailLoading} loading={restoring} onClick={() => setRestoreTarget(selected)}>恢复为新版本</Button>}
   </div>;
   return <>
-    <Drawer open={open} onClose={onClose} title={`${presentation?.resourceLabel ?? '元数据'}版本 · ${resourceKey}`}
+    <Drawer open={open} onClose={onClose} title={`${versionTitle} · ${resourceKey}`}
       width={960} rootClassName="metadata-version-drawer" footer={footer}>
       <div className="metadata-version-layout">
         <aside className="metadata-version-sidebar" aria-label="版本历史">
