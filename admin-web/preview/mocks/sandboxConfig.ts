@@ -25,6 +25,8 @@ const provider = {
 };
 const audit = { createdByType: 'SYS_USER', createdById: '1001', updatedByType: 'SYS_USER', updatedById: '1001' };
 
+export type SandboxConfig = ReturnType<typeof createSandboxConfig>;
+
 export function createSandboxConfig() {
   let sequence = 4000;
   const next = () => String(++sequence);
@@ -179,18 +181,26 @@ export function createSandboxConfig() {
       if (list) return publish(list, decodeURIComponent(key), Number(version), body);
     }
   }
-  const resolve = (list: Fields[], code: unknown, version: unknown) => {
-    const matches = list.filter((item) => item.code === code && item.version === version);
+  const resolve = (list: Fields[], code: unknown, version: unknown, scope?: unknown) => {
+    const matches = list.filter(
+      (item) => item.code === code && item.version === version && (scope === undefined || scope === item.metadataScope)
+    );
     const item =
       matches.find((item) => item.metadataScope === 'APP') ?? matches.find((item) => item.metadataScope === 'GLOBAL');
     if (!item?.enabled) throw new MockFailure('所选配置不可用');
     return item;
   };
   function configuration(body: Fields) {
-    const template = resolve(templates, body.templateCode, body.templateVersion);
-    const profile = resolve(profiles, body.profileCode, body.profileVersion);
-    const route = resolve(providerRoutes, body.providerRouteCode, body.providerRouteVersion);
-    if (template.digest !== route.templateDigest) throw new MockFailure('路由绑定的模板版本与所选模板不一致');
+    const template = resolve(templates, body.templateCode, body.templateVersion, body.templateScope);
+    const profile = resolve(profiles, body.profileCode, body.profileVersion, body.profileScope);
+    const route = resolve(providerRoutes, body.providerRouteCode, body.providerRouteVersion, body.providerRouteScope);
+    if (
+      template.digest !== route.templateDigest ||
+      template.metadataScope !== route.templateScope ||
+      template.code !== route.templateCode ||
+      template.version !== route.templateVersion
+    )
+      throw new MockFailure('路由绑定的模板版本与所选模板不一致');
     return { template, profile, route };
   }
   return { handle, configuration };

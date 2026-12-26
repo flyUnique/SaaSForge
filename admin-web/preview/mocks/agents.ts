@@ -9,15 +9,17 @@ import type { createAi } from './ai';
 import type { createOperationsDemo } from './operations';
 import { createAgentRuns } from './agentRuns';
 import type { DemoRequest } from './runtime';
+import type { SandboxConfig } from './sandboxConfig';
 
 export function createAgents(
   tenantId: string,
   ai: ReturnType<typeof createAi>,
   operations: ReturnType<typeof createOperationsDemo>,
-  credentials: McpCredentials
+  credentials: McpCredentials,
+  sandboxConfig: SandboxConfig
 ) {
   const catalog = createAgentCatalog(tenantId);
-  const resources = createAgentCapabilities(catalog, credentials);
+  const resources = createAgentCapabilities(catalog, credentials, sandboxConfig);
   const studio = createAgentStudio(catalog, ai, operations.schedules);
   const policies = createAgentPolicies(catalog);
   const runs = createAgentRuns(catalog, studio, ai, policies, operations);

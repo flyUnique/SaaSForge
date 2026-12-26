@@ -1,5 +1,9 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose } from './console';
+import { createAgentCapabilities } from '../mocks/agentCapabilities';
+import { createCredentialsDemo } from '../mocks/credentials';
+import { createSandboxConfig } from '../mocks/sandboxConfig';
+import type { Fields } from '../mocks/runtime';
 import { createAgentCatalog } from '../mocks/agentCatalog';
 import { dependencyDepths, skillBindingsAvailable } from '../mocks/agentDependencies';
 
@@ -92,7 +96,36 @@ test('新增能力、填写输入输出、从版本历史发布，切换范围�
   await main.getByText('暂存能力版本').click();
   await field('code').fill('review.lookup');
   await field('name').fill('查询清单');
+  await field('executionTarget').press('ArrowDown');
+  const options = page.locator('.ant-select-dropdown:visible .ant-select-item-option');
+  await expect(options).toHaveText(['本地已注册处理器', 'Sandbox']);
+  await options.first().click();
+  const schema = (label: string) => section.getByLabel('能力' + label, { exact: true });
+  await action('新增参数').first().click();
+  await schema('输入Schema键 2').fill('type');
+  await schema('输入Schema值 2').fill('清单编号');
+  await action('暂存版本').click();
+  await expect(section).toContainText('配置 key 不能重复');
+  await schema('输入Schema键 2').fill('description');
+  await schema('输出Schema值 1').fill('string');
+  await action('新增参数').nth(1).click();
+  await action('删除能力输出Schema 2').click();
+  await expect(schema('输出Schema键 2')).toHaveCount(0);
+  await schema('输出Schema键 1').fill('$ref');
+  await schema('输出Schema值 1').fill('https://example.invalid/schema');
+  await action('暂存版本').click();
+  await expect(section).toContainText('不允许外部引用');
+  await expect(schema('输入Schema值 2')).toHaveValue('清单编号');
+  await schema('输出Schema键 1').fill('type');
+  await schema('输出Schema值 1').fill('string');
+  await select('executionTarget', 'Sandbox');
+  await action('暂存版本').click();
+  await expect(section).toContainText('x-saasforge-sandbox');
   await select('executionTarget', '本地已注册处理器');
+  await field('code').fill('unregistered.lookup');
+  await action('暂存版本').click();
+  await expect(section).toContainText('未注册本地处理器');
+  await field('code').fill('review.lookup');
   await action('暂存版本').click();
   await expect(section).toContainText('尚未发布');
   await publish();
@@ -106,6 +139,88 @@ test('新增能力、填写输入输出、从版本历史发布，切换范围�
     .click();
   await expect(find('document.lookup')).toBeVisible();
   await expect(find('review.lookup')).toHaveCount(0);
+});
+
+test('Sandbox 能力按范围解析资源，暂存后停用规格会阻止发布，恢复后可重试同一版本', async () => {
+  const sandbox = createSandboxConfig();
+  const catalog = createAgentCatalog('21');
+  const credentials = createCredentialsDemo(() => {
+    throw new Error('不应发起异步任务');
+  });
+  const { handle } = createAgentCapabilities(catalog, credentials, sandbox);
+  const request = (method: string, path: string, body: Fields) => ({
+    path,
+    method,
+    params: new URLSearchParams({ metadataScope: 'TENANT' }),
+    headers: new Headers(),
+    body,
+    signal: new AbortController().signal
+  });
+  const ref = (code: string) => ({ code, scope: 'APP', version: 1 });
+  const config = {
+    template: ref('base'),
+    profile: ref('standard'),
+    providerRoute: ref('local'),
+    waitTimeoutMillis: 5000,
+    process: {
+      executable: 'demo',
+      args: [],
+      limits: { cpuCount: 1, memoryBytes: 1048576, outputBytes: 1024, wallClockTimeoutMillis: 3000 }
+    }
+  };
+  const code = 'review.sandbox';
+  const stage = () =>
+    handle(
+      request('POST', '/agent-capabilities/versions/stage', {
+        code,
+        name: '模拟工具',
+        version: 1,
+        metadataScope: 'TENANT',
+        specification: {
+          executionTarget: 'SANDBOX',
+          inputSchema: { 'x-saasforge-sandbox': config },
+          outputSchema: {},
+          timeoutMillis: '5000'
+        }
+      })
+    );
+  config.template.scope = 'GLOBAL';
+  expect(stage).toThrow('所选配置不可用');
+  config.template.scope = 'APP';
+  config.waitTimeoutMillis = 6000;
+  expect(stage).toThrow('等待时间不能超过能力超时');
+  config.waitTimeoutMillis = 5000;
+  expect(catalog.capabilities.some((c) => c.capabilityCode === code)).toBe(false);
+  await stage();
+  const row = catalog.capabilities.find((c) => c.capabilityCode === code)!;
+  const publish = () =>
+    handle(
+      request(
+        'POST',
+        '/metadata-changes/AGENT_CAPABILITY/' + code + '/revisions/' + row.capabilityVersionId + '/publication',
+        {
+          action: 'PUBLISH',
+          expectedContentRevision: '0',
+          reason: '资源核验'
+        }
+      )
+    );
+  const updateProfile = (enabled: boolean, expectedVersionNo: string) =>
+    sandbox.handle(
+      request('PUT', '/sandbox/config/profiles/standard/versions/1', {
+        enabled,
+        expectedVersionNo,
+        metadataScope: 'APP',
+        ttlSeconds: '3600'
+      })
+    );
+  updateProfile(false, '1');
+  expect(publish).toThrow('所选配置不可用');
+  expect(row).toMatchObject({ status: 'STAGED', versionNo: '0' });
+  updateProfile(true, '2');
+  publish();
+  expect(row).toMatchObject({ status: 'ACTIVE', versionNo: '1' });
+  await expect(stage()).rejects.toThrow('版本号已存在');
 });
 
 test('新建 Skill、发布、停用，废弃另一项待发布版本并删除空目录', async ({ consolePage: page }) => {

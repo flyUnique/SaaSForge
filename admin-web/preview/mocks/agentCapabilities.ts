@@ -1,8 +1,10 @@
+import { stageTargets, validateCapability } from './agentCapabilityValidation';
+import type { SandboxConfig } from './sandboxConfig';
 import { createMcpAccess, type McpCredentials } from './agentMcpCredentials';
 import { cursorPage, now, releaseHistory, type AgentCatalog } from './agentCatalog';
 import { advance, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 
-export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpCredentials) {
+export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpCredentials, sandbox: SandboxConfig) {
   const access = createMcpAccess(credentials);
   const { next, capabilities, tenantId } = catalog;
   const connections: Fields[] = [];
@@ -16,6 +18,20 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     return entry;
   }
   for (const row of capabilities) row.capabilityId = group(row.metadataScope, row.capabilityCode, row.name).resourceId;
+  function validate(metadataScope: unknown, code: unknown, spec: Fields) {
+    validateCapability(code, spec, sandbox);
+    const id = spec.compensationCapabilityVersionId;
+    if (id == null) return;
+    const target = capabilities.find(
+      (c) =>
+        c.capabilityVersionId === id &&
+        c.status === 'ACTIVE' &&
+        (c.metadataScope === metadataScope || c.metadataScope === 'APP')
+    );
+    if (!target || !groups.some((g) => g.resourceId === target.capabilityId && g.status === 'ACTIVE'))
+      throw new MockFailure('补偿能力版本不可用，请重新选择', 409);
+  }
+
   async function stage(metadataScope: unknown, code: unknown, name: unknown, version: unknown, specification: Fields) {
     const contentHash = (await contentDigest(specification)).slice(7);
     const entry = group(metadataScope, code, name);
@@ -130,7 +146,10 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
       const versions = capabilities.filter(
         (c) => c.metadataScope === params.get('metadataScope') && (c.capabilityCode === key || c.capabilityId === key)
       );
-      return releaseHistory(request, tenantId, params.get('metadataScope'), versions, catalog.publish);
+      return releaseHistory(request, tenantId, params.get('metadataScope'), versions, (item) => {
+        if (item.executionTarget !== 'MCP') validate(item.metadataScope, item.capabilityCode, item);
+        catalog.publish(item);
+      });
     }
     if (resource === 'agent-capabilities') {
       if (!id)
@@ -139,11 +158,15 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
           params,
           'capabilityVersionId'
         );
-      if (id === 'publication-targets') return ['LOCAL_TRUSTED', 'MANAGED_FUNCTION', 'WORKFLOW', 'SANDBOX'];
+      if (id === 'publication-targets') return stageTargets;
       if (id === 'versions' && action === 'stage') {
-        return stage(body.metadataScope, body.code, body.name, body.version, body.specification as Fields).then(
-          (row) => ({ ...row, versionId: row.capabilityVersionId, lifecycle: row.status })
-        );
+        const spec = body.specification as Fields;
+        validate(body.metadataScope, body.code, spec);
+        return stage(body.metadataScope, body.code, body.name, body.version, spec).then((row) => ({
+          ...row,
+          versionId: row.capabilityVersionId,
+          lifecycle: row.status
+        }));
       }
     }
     if (resource !== 'agent-mcp-connections') return;

@@ -4,7 +4,7 @@ import {
   JsonNumberPrecisionError
 } from '../../../packages/platform-console/src/shared/utils/jsonNumber';
 import { at } from './goldenComparison';
-import { MockFailure, type Fields } from './runtime';
+import { MockFailure, objectValue, type Fields } from './runtime';
 
 // Preserve numeric tokens across the standalone candidate editor, transformations
 // and artifact download. Older browsers must reject lossy conversions explicitly.
@@ -23,12 +23,6 @@ export function candidateCommand(source: string): Fields {
     if (error instanceof JsonNumberPrecisionError) throw new MockFailure(error.message);
     throw error;
   }
-}
-
-export function objectValue(value: unknown, label: string) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || json.isRawJSON?.(value))
-    throw new MockFailure('请提供 ' + label + ' 对象');
-  return value as Fields;
 }
 
 // Only the comparison examples are simulated. Never evaluate user text as JS.

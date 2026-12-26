@@ -1,8 +1,8 @@
 import { unzipSync } from 'fflate';
 import { sampleImage } from './parseEvidence';
 import { sampleDocument, attachmentUrl } from './parseRequests';
-import { candidateOutput, expressionResult, objectValue } from './parseToolCandidates';
-import { checksum, MockFailure, type Fields } from './runtime';
+import { candidateOutput, expressionResult } from './parseToolCandidates';
+import { checksum, MockFailure, objectValue, type Fields } from './runtime';
 
 // A rejected form has no run id. A file that fails after submission does.
 export class ToolRunFailure extends Error {

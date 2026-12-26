@@ -6,6 +6,7 @@ import { createCache } from './cache';
 import { createRetention } from './retention';
 import { createManagedFunctions } from './managedFunctions';
 import { createSandbox } from './sandbox';
+import { createSandboxConfig } from './sandboxConfig';
 import { createContracts } from './contracts';
 import { createDocuments } from './documents';
 import { createNotifications } from './notifications';
@@ -44,7 +45,8 @@ function createSession(tenantId: string) {
   const credentials = createCredentialsDemo(operations.enqueue);
   const httpProfiles = createHttpProfiles(credentials, operations.enqueue);
   const messaging = createMessaging(credentials);
-  const agents = createAgents(tenantId, ai, operations, credentials);
+  const sandboxConfig = createSandboxConfig();
+  const agents = createAgents(tenantId, ai, operations, credentials, sandboxConfig);
   const security = createSecurity(tenantId, permissionsFor);
   const catalog = tenantCatalog;
   const directory = createDirectory(tenantId, permissionsFor, consoleApp.appId, catalog);
@@ -77,7 +79,7 @@ function createSession(tenantId: string) {
       ),
       documents.handle,
       contracts.handle,
-      createSandbox(),
+      createSandbox(sandboxConfig),
       createManagedFunctions(),
       createCache(),
       createRetention(tenantId, operations.enqueuePlatform),

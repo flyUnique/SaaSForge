@@ -3,7 +3,7 @@ import {
   encodeSandboxText
 } from '../../../packages/platform-console/src/features/sandbox-management/sandboxOutput';
 import { advance, matchesFields, MockFailure, record, type DemoRequest, type Fields } from './runtime';
-import { createSandboxConfig } from './sandboxConfig';
+import type { SandboxConfig } from './sandboxConfig';
 
 const now = () => new Date().toISOString();
 const expires = (seconds: unknown) => new Date(Date.now() + Number(seconds) * 1000).toISOString();
@@ -91,8 +91,7 @@ type Instance = {
   results: Map<string, Fields>;
   workspace: ReturnType<typeof createWorkspace>;
 };
-export function createSandbox() {
-  const config = createSandboxConfig();
+export function createSandbox(config: SandboxConfig) {
   let sequence = 8500;
   const next = () => String(++sequence);
   const instances: Instance[] = [];

@@ -1,0 +1,73 @@
+import { MockFailure, objectValue, type Fields } from './runtime';
+import type { SandboxConfig } from './sandboxConfig';
+
+export const stageTargets = ['LOCAL_TRUSTED', 'SANDBOX'];
+// The demo handlers are local fixtures. No code, schema URL or process is executed here.
+const localHandlers = new Set([
+  'document.lookup',
+  'tenant.task.lookup',
+  'review.lookup',
+  'platform.todo.list-own-open',
+  'platform.todo.create-follow-up'
+]);
+const referenceKeys = new Set(['$ref', '$dynamicRef', '$recursiveRef']);
+
+function checkReferences(node: unknown) {
+  if (!node || typeof node !== 'object') return;
+  for (const [key, value] of Object.entries(node)) {
+    if (referenceKeys.has(key) && (typeof value !== 'string' || !value.startsWith('#')))
+      throw new MockFailure('能力 Schema 不允许外部引用');
+    checkReferences(value);
+  }
+}
+
+function checkSchema(schema: unknown) {
+  if (typeof schema !== 'boolean') objectValue(schema, '能力 Schema');
+  if (new TextEncoder().encode(JSON.stringify(schema)).byteLength > 131072)
+    throw new MockFailure('能力 Schema 不能超过 128 KiB');
+  checkReferences(schema);
+}
+
+function checkSandbox(spec: Fields, sandbox: SandboxConfig) {
+  const config = objectValue(
+    objectValue(spec.inputSchema, '输入 Schema')['x-saasforge-sandbox'],
+    'x-saasforge-sandbox'
+  );
+  const references: Fields = {};
+  for (const key of ['template', 'profile', 'providerRoute']) {
+    const { scope, code, version } = objectValue(config[key], key);
+    if (scope !== 'APP' && scope !== 'GLOBAL') throw new MockFailure(key + ' 需要指定 APP 或 GLOBAL 范围');
+    references[key + 'Scope'] = scope;
+    references[key + 'Code'] = code;
+    references[key + 'Version'] = version;
+  }
+  const process = objectValue(config.process, 'process');
+  const limits = objectValue(process.limits, 'process.limits');
+  if (
+    typeof process.executable !== 'string' ||
+    !process.executable.trim() ||
+    !Array.isArray(process.args) ||
+    process.args.some((v) => typeof v !== 'string')
+  )
+    throw new MockFailure('请填写 Sandbox 可执行程序和参数列表');
+  const wait = Number(config.waitTimeoutMillis);
+  const wall = Number(limits.wallClockTimeoutMillis);
+  if (
+    [wait, wall, limits.cpuCount, limits.memoryBytes, limits.outputBytes].some(
+      (v) => !Number.isSafeInteger(Number(v)) || Number(v) < 1
+    )
+  )
+    throw new MockFailure('Sandbox 资源限制和等待时间必须为正整数');
+  if (wait > Number(spec.timeoutMillis) || wall > wait)
+    throw new MockFailure('进程超时不能超过等待时间，等待时间不能超过能力超时');
+  sandbox.configuration(references);
+}
+
+export function validateCapability(code: unknown, spec: Fields, sandbox: SandboxConfig) {
+  if (!stageTargets.includes(String(spec.executionTarget))) throw new MockFailure('该执行目标请使用专用发布入口');
+  checkSchema(spec.inputSchema);
+  checkSchema(spec.outputSchema);
+  if (spec.executionTarget === 'SANDBOX') checkSandbox(spec, sandbox);
+  else if (!localHandlers.has(String(code)))
+    throw new MockFailure('未注册本地处理器，可使用演示编码 review.lookup', 409);
+}

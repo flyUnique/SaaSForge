@@ -10,6 +10,13 @@ export class MockFailure extends Error {
   }
 }
 
+export function objectValue(value: unknown, label: string) {
+  const json = JSON as JSON & { isRawJSON?: (value: unknown) => boolean };
+  if (!value || typeof value !== 'object' || Array.isArray(value) || json.isRawJSON?.(value))
+    throw new MockFailure('请提供 ' + label + ' 对象');
+  return value as Fields;
+}
+
 export function pageOf<T>(items: T[], params: URLSearchParams) {
   const pageNo = Math.max(1, Number(params.get('pageNo')) || 1);
   const pageSize = Math.max(1, Number(params.get('pageSize')) || 20);
