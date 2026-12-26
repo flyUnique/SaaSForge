@@ -163,6 +163,7 @@ describe('sandbox interactive console', () => {
     expect(screen.getByLabelText('文件路径')).toHaveValue('.');
     await user.click(screen.getByLabelText('文件操作'));
     await user.click(screen.getByText('读取文件'));
+    fireEvent.change(screen.getByLabelText('文件路径'), { target: { value: 'partial.txt' } });
     await user.click(screen.getByRole('button', { name: '执行文件操作' }));
     expect(await screen.findByText(/仅为文件分块预览/)).toBeInTheDocument();
     expect(screen.getByLabelText('文件编辑内容')).toHaveValue('');

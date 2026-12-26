@@ -4,6 +4,7 @@ import {
   encodeSandboxText
 } from '../../../packages/platform-console/src/features/sandbox-management/sandboxOutput';
 import { advance, matchesFields, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import { createSandboxFiles } from './sandboxFiles';
 import type { SandboxConfig } from './sandboxConfig';
 
 const now = () => new Date().toISOString();
@@ -53,44 +54,8 @@ function createProcessOutput(executable: string, limit: number) {
 }
 
 function createWorkspace() {
-  const files = new Map<string, string | null>([['README.txt', encodeSandboxText('沙箱演示工作区\n')]]);
+  const file = createSandboxFiles();
   const leases = new Map<string, Fields>();
-  function file(body: Fields): Fields {
-    const path =
-      String(body.path)
-        .replace(/^\.?\//, '')
-        .replace(/\/$/, '') || '.';
-    const target = String(body.targetPath ?? '').replace(/^\.?\//, '');
-    const action = body.action;
-    if (action === 'LIST') {
-      const prefix = path === '.' ? '' : path + '/';
-      return {
-        entries: [...files]
-          .filter(([name]) => name.startsWith(prefix) && !name.slice(prefix.length).includes('/'))
-          .map(([name, data]) => ({ path: name, directory: data === null }))
-      };
-    }
-    if (action === 'WRITE') files.set(path, String(body.bytesBase64));
-    if (action === 'MKDIR') files.set(path, null);
-    const bytes = files.get(path);
-    if (bytes === undefined) throw new MockFailure('此沙箱内不存在该路径');
-    if (action === 'READ') {
-      if (bytes === null) throw new MockFailure('请选择文件');
-      const offset = Number(body.offset ?? 0);
-      const binary = atob(bytes),
-        chunk = binary.slice(offset, offset + Number(body.maxBytes ?? 65536));
-      return { path, offset: String(offset), bytesBase64: btoa(chunk), eof: offset + chunk.length >= binary.length };
-    }
-    if (action === 'MOVE' || action === 'REMOVE') {
-      const all = [...files].filter(([name]) => name === path || name.startsWith(path + '/'));
-      if (action === 'REMOVE' && all.length > 1 && !body.recursive) throw new MockFailure('非空目录需要递归删除');
-      for (const [name, value] of all) {
-        files.delete(name);
-        if (action === 'MOVE') files.set(target + name.slice(path.length), value);
-      }
-    }
-    return { path: action === 'MOVE' ? target : path, directory: bytes === null, size: bytes ? atob(bytes).length : 0 };
-  }
   function port(body: Fields, operationId: string) {
     if (body.action === 'EXPOSE') {
       const lease = {
@@ -409,10 +374,22 @@ export function createSandbox(config: SandboxConfig) {
     }
     if (info.status !== 'RUNNING') throw new MockFailure('仅运行中的沙箱可操作');
     if (kind === 'processes') return processes(sandbox, key, body);
-    if (kind === 'files' || kind === 'ports') {
+    if (kind === 'files') {
+      const type = 'FILE_' + body.action;
+      return sandbox.workspace.file(body).then(
+        ({ kind, payload }) => log(sandbox, type, body, next(), payload, 'SUCCEEDED', kind),
+        (error: unknown) => {
+          if (!(error instanceof MockFailure) || !error.code?.startsWith('SANDBOX_FILE_')) throw error;
+          return Object.assign(log(sandbox, type, body, next(), undefined, 'FAILED'), {
+            safeErrorCode: error.code,
+            safeErrorMessage: error.message
+          });
+        }
+      );
+    }
+    if (kind === 'ports') {
       const operationId = next();
-      const payload = kind === 'files' ? sandbox.workspace.file(body) : sandbox.workspace.port(body, operationId);
-      return log(sandbox, (kind === 'files' ? 'FILE_' : 'PORT_') + body.action, body, operationId, payload);
+      return log(sandbox, 'PORT_' + body.action, body, operationId, sandbox.workspace.port(body, operationId));
     }
   };
 }

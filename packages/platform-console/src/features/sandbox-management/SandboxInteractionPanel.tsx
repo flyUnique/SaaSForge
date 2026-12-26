@@ -31,6 +31,7 @@ import {
   encodeSandboxText
 } from './sandboxOutput';
 import { isInternalId } from '../../shared/utils/internalId';
+import { validByteOffset, workspacePath } from './sandboxInteractionValidation';
 import { useSandboxAction } from './useSandboxAction';
 
 type Props = {
@@ -131,6 +132,13 @@ function ActionStatus({
   );
 }
 
+const workspacePathRule = {
+  validator: (_: unknown, value?: string) =>
+    !value?.trim() || workspacePath(value)
+      ? Promise.resolve()
+      : Promise.reject(new Error('请输入规范的工作区相对路径'))
+};
+
 function ProcessPanel({
   sandboxId,
   active,
@@ -148,7 +156,7 @@ function ProcessPanel({
   const [stderr, setStderr] = useState('');
   const [outputNotice, setOutputNotice] = useState<string>();
   const processValid = isInternalId(processId);
-  const validOffset = inputOffset === '0' || isInternalId(inputOffset);
+  const validOffset = validByteOffset(inputOffset);
   const inputBytes = new TextEncoder().encode(input).byteLength;
   const tooLarge = inputBytes > 65536;
   const cursor = useRef<string>();
@@ -253,7 +261,7 @@ function ProcessPanel({
           <Input.TextArea rows={2} placeholder={'-c\nprint("hello")'} />
         </Form.Item>
         <Space wrap align="start">
-          <Form.Item name="cwd" label="工作目录" rules={[{ required: true }]}>
+          <Form.Item name="cwd" label="工作目录" rules={[{ required: true, whitespace: true }, workspacePathRule]}>
             <Input />
           </Form.Item>
           <Form.Item
@@ -438,23 +446,31 @@ function FilePanel({
   onOperation,
   canExecute = true
 }: Props) {
-  const { modal, message, feedbackError } = usePageFeedback();
+  const { modal, feedbackError } = usePageFeedback();
   const [form] = Form.useForm();
-  const [contents, setContents] = useState('');
+  const command = Form.useWatch('action', form);
+  const modification = useRef('');
   const [preview, setPreview] = useState('');
   const [previewNotice, setPreviewNotice] = useState<string>();
   const action = useSandboxAction(sandboxId, active, canExecute);
   useEffect(() => {
     const result = action.result?.result;
-    if (!result) return;
     setPreviewNotice(undefined);
+    if (!result) {
+      setPreview('');
+      return;
+    }
+    if (result.payloadKind === 'EMPTY') {
+      setPreview(modification.current);
+      return;
+    }
     if (result.payloadKind === 'FILE_READ') {
       const bytes = decodeSandboxBytes(
         String(result.payload.bytesBase64 ?? '')
       );
       const text = new TextDecoder().decode(bytes);
       setPreview(text);
-      setContents('');
+      form.setFieldValue('contents', '');
       if (
         result.payload.eof !== true ||
         String(result.payload.offset) !== '0'
@@ -464,7 +480,7 @@ function FilePanel({
         );
       } else {
         try {
-          setContents(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+          form.setFieldValue('contents', new TextDecoder('utf-8', { fatal: true }).decode(bytes));
         } catch {
           setPreviewNotice(
             '内容不是有效 UTF-8 文本，未载入编辑器；请使用二进制文件接口。'
@@ -472,31 +488,39 @@ function FilePanel({
         }
       }
     } else setPreview(JSON.stringify(result.payload, null, 2));
-  }, [action.result]);
+  }, [action.result, form]);
   const execute = async (values: {
     action: SandboxFileActionRequest['action'];
     path: string;
     targetPath?: string;
     offset?: string;
     recursive?: boolean;
+    contents?: string;
   }) => {
-    const bytes = new TextEncoder().encode(contents);
-    if (values.action === 'WRITE' && bytes.length > 65536) {
-      message.error('单次编辑最多 64 KiB，请分块或通过业务文件入口上传。');
-      return;
-    }
+    const { action: type, path, targetPath, recursive, contents = '' } = values;
+    const description = {
+      WRITE: `完整覆盖文件：${path}`,
+      MOVE: `移动：${path} → ${targetPath}`,
+      REMOVE: `${recursive ? '递归删除' : '删除'}：${path}`,
+      MKDIR: `创建目录：${path}`
+    };
+    const summary = type === 'READ' || type === 'LIST' || type === 'STAT' ? '' : description[type];
     const submit = async () => {
+      modification.current = summary;
       const digest =
         values.action === 'WRITE'
           ? Array.from(
-              new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+              new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(contents))),
               (byte) => byte.toString(16).padStart(2, '0')
             ).join('')
           : undefined;
       return sandboxFileAction(sandboxId, {
-        ...values,
+        action: type,
+        path,
+        ...(type === 'MOVE' ? { targetPath } : {}),
+        ...(type === 'MKDIR' || type === 'REMOVE' ? { recursive } : {}),
         idempotencyKey: key(),
-        offset: values.action === 'WRITE' ? '0' : values.offset || '0',
+        offset: type === 'READ' ? values.offset || '0' : '0',
         maxBytes: 65536,
         ...(values.action === 'WRITE'
           ? {
@@ -510,7 +534,7 @@ function FilePanel({
     if (['REMOVE', 'MOVE', 'WRITE'].includes(values.action))
       modal.confirm({
         title: '确认修改沙箱文件？',
-        content: `${values.action === 'WRITE' ? '完整覆盖文件' : values.action === 'REMOVE' ? '删除' : '移动'}：${values.path}`,
+        content: summary,
         ...confirmCancelProps(),
         onOk: () => action.run(submit)
       });
@@ -527,6 +551,10 @@ function FilePanel({
           path: '.',
           offset: '0',
           recursive: false
+        }}
+        onValuesChange={(changed) => {
+          if ('action' in changed) form.setFields([{ name: 'contents', errors: [] }]);
+          if (!('contents' in changed)) action.reset();
         }}
         onFinish={(values) => void execute(values)}
       >
@@ -546,32 +574,71 @@ function FilePanel({
         <Form.Item
           name="path"
           label="文件路径"
-          rules={[{ required: true, whitespace: true }]}
+          dependencies={['action']}
+          rules={[
+            { required: true, whitespace: true },
+            workspacePathRule,
+            ({ getFieldValue }) => ({
+              validator: (_, value) =>
+                value === '.' && !['LIST', 'STAT'].includes(getFieldValue('action'))
+                  ? Promise.reject(new Error('请输入工作区内的文件或目录路径'))
+                  : Promise.resolve()
+            })
+          ]}
         >
           <Input />
         </Form.Item>
-        <Form.Item name="targetPath" label="目标路径（移动时必填）">
-          <Input />
-        </Form.Item>
-        <Space>
+        {command === 'MOVE' && (
           <Form.Item
-            name="offset"
-            label="读取偏移（字节）"
-            rules={[{ pattern: /^\d+$/ }]}
+            name="targetPath"
+            label="目标路径（移动时必填）"
+            preserve={false}
+            rules={[
+              { required: true, whitespace: true, message: '请输入目标路径' },
+              workspacePathRule,
+              { pattern: /^(?!\.$)/, message: '不能移动到工作区根路径' }
+            ]}
           >
             <Input />
           </Form.Item>
-          <Form.Item name="recursive" label="递归目录" valuePropName="checked">
+        )}
+        {command === 'READ' && (
+          <Form.Item
+            name="offset"
+            label="读取偏移（字节）"
+            preserve={false}
+            rules={[{
+              validator: (_, value) =>
+                !value || validByteOffset(value)
+                  ? Promise.resolve()
+                  : Promise.reject(new Error('请输入有效的读取字节偏移'))
+            }]}
+          >
+            <Input />
+          </Form.Item>
+        )}
+        {(command === 'MKDIR' || command === 'REMOVE') && (
+          <Form.Item name="recursive" label="递归目录" valuePropName="checked"
+            key={command} preserve={false}>
             <Switch />
           </Form.Item>
-        </Space>
-        <Input.TextArea
-          aria-label="文件编辑内容"
-          rows={5}
-          value={contents}
-          onChange={(event) => setContents(event.target.value)}
-          placeholder="写入会完整覆盖文件；读取只显示当前 64 KiB 分块"
-        />
+        )}
+        <Form.Item
+          name="contents"
+          validateTrigger="onChange"
+          rules={[({ getFieldValue }) => ({
+            validator: (_, value) =>
+              getFieldValue('action') === 'WRITE' && new TextEncoder().encode(value ?? '').length > 65536
+                ? Promise.reject(new Error('单次编辑最多 64 KiB，请分块或通过业务文件入口上传。'))
+                : Promise.resolve()
+          })]}
+        >
+          <Input.TextArea
+            aria-label="文件编辑内容"
+            rows={5}
+            placeholder="写入会完整覆盖文件；读取只显示当前 64 KiB 分块"
+          />
+        </Form.Item>
         <Button type="primary" htmlType="submit" loading={action.busy}>
           执行文件操作
         </Button>

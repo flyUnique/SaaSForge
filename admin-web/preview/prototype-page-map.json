@@ -272,7 +272,8 @@
         "sandbox.spec.ts",
         "sandboxRoutes.spec.ts",
         "sandboxConfig.spec.ts",
-        "sandboxProcesses.spec.ts"
+        "sandboxProcesses.spec.ts",
+        "sandboxFiles.spec.ts"
       ]
     },
     {
@@ -285,7 +286,8 @@
         "sandbox.spec.ts",
         "sandboxRoutes.spec.ts",
         "sandboxConfig.spec.ts",
-        "sandboxProcesses.spec.ts"
+        "sandboxProcesses.spec.ts",
+        "sandboxFiles.spec.ts"
       ]
     },
     {
