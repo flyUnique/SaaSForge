@@ -1,4 +1,6 @@
 import { Alert, Button, Card, Space, Tag, Typography } from 'antd';
+import { useEffect, useRef, type ComponentRef } from 'react';
+import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { usePermission } from '../permissions/usePermission';
 import { MetadataApplicationHistory } from './MetadataApplicationHistory';
 import { MetadataApplicationPreviewDrawer } from './MetadataApplicationPreviewDrawer';
@@ -16,6 +18,15 @@ function Content({ installationId, onChanged }: { installationId: string; onChan
   const canRevert = usePermission(['metadata-release:application:revert']);
   const applied = state.latest?.operation === 'APPLY';
   const { captureOpener, returnFocusTo } = useDrawerFocusReturn(Boolean(state.preview));
+  const feedback = useRef<ComponentRef<typeof Alert>>(null);
+  useEffect(() => {
+    if (!state.error || state.preview || state.pending || state.historyUnavailable) return;
+    const target = feedback.current?.nativeElement;
+    const opener = returnFocusTo();
+    if (!target || !opener) return;
+    target.tabIndex = -1;
+    focusDrawerResult(target, opener);
+  }, [returnFocusTo, state.error, state.historyUnavailable, state.pending, state.preview]);
   function openPreview(element: HTMLElement, applicationId?: string) {
     captureOpener(element);
     void state.openPreview(applicationId);
@@ -24,7 +35,7 @@ function Content({ installationId, onChanged }: { installationId: string; onChan
     && <Tag color={applied ? 'success' : 'default'}>{applied ? '已正式应用' : '已撤回'}</Tag>}>
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Typography.Paragraph style={{ margin: 0 }}>验收完成后，将安装的资源应用为当前 App 的本地稳定版本，供本地业务使用和复用。操作前会展示全部变更并检查依赖。</Typography.Paragraph>
-      {state.error && !state.preview && <Alert type="error" showIcon message={state.error} />}
+      {state.error && !state.preview && <Alert ref={feedback} type="error" showIcon message={state.error} />}
       <Space wrap>
         {canApply && !applied && <Button type="primary" loading={state.pending === 'preview'} disabled={Boolean(state.pending) || state.uncertain || state.historyUnavailable}
           onClick={(event) => openPreview(event.currentTarget)}>预览正式应用</Button>}

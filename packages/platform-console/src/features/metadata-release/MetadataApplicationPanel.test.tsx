@@ -60,12 +60,28 @@ describe('formal application interaction', () => {
     fireEvent.click(await readyOpener());
 
     await screen.findByText(message);
+    expect(screen.getByRole('alert')).toHaveFocus();
 
     expect(screen.queryByText(code)).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '预览正式应用' })).toBeEnabled();
     fireEvent.click(await readyOpener());
     await screen.findByRole('dialog', { name: '正式应用预览' });
+  });
+
+  it('does not steal focus if the user moved on before a preview conflict arrived', async () => {
+    const pending = deferred<void>();
+    vi.mocked(api.previewMetadataApplication).mockImplementationOnce(async () => {
+      await pending.promise;
+      throw new ApiError('validation', 'changed', 409, 'METADATA_APPLICATION_HEAD_CHANGED');
+    });
+    render(<><MetadataApplicationPanel installationId="700" /><button>其他操作</button></>);
+    fireEvent.click(await readyOpener());
+    const next = screen.getByRole('button', { name: '其他操作' });
+    next.focus();
+    await act(async () => pending.resolve());
+    expect(screen.getByRole('alert')).toHaveTextContent('本地版本或草稿已变化，请重新预览后确认。');
+    expect(next).toHaveFocus();
   });
 
   it('restores the actual preview opener when the asynchronous drawer mounts with BODY focused', async () => {

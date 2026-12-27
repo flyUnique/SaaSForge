@@ -135,9 +135,17 @@ export function createApplications(installations: Installation[], catalog: Catal
     const existing = entries.find((e) => e.key === body.idempotencyKey);
     if (existing) return existing.current;
     const operation = revertsApplicationId ? 'REVERT' : 'APPLY';
-    if (installation.state !== 'READY') throw new MockFailure('请先完成安装');
-    if (revertsApplicationId ? entries[0]?.applicationId !== id : entries[0]?.current.operation === 'APPLY')
-      throw new MockFailure('该记录已更新，请重新选择', 409);
+    if (installation.state !== 'READY')
+      throw new MockFailure('请先完成安装', 409, 'METADATA_APPLICATION_INSTALLATION_NOT_READY');
+    if (revertsApplicationId) {
+      if (
+        entries.some((entry) => entry.current.revertsApplicationId === id) ||
+        entries.find((entry) => entry.applicationId === id)?.current.operation !== 'APPLY'
+      )
+        throw new MockFailure('该记录已撤回', 409, 'METADATA_APPLICATION_ALREADY_REVERTED');
+      if (entries[0]?.applicationId !== id)
+        throw new MockFailure('存在后续发布记录', 409, 'METADATA_APPLICATION_SUPERSEDED');
+    } else if (entries[0]?.current.operation === 'APPLY') throw new MockFailure('该记录已更新，请重新选择', 409);
     if (
       revertsApplicationId &&
       prepared.some((item) => {
@@ -145,7 +153,7 @@ export function createApplications(installations: Installation[], catalog: Catal
         return current.applicationId !== revertsApplicationId || current.applicationStatus !== 'APPLIED';
       })
     )
-      throw new MockFailure('本地资源已变化，请重新核对版本', 409);
+      throw new MockFailure('本地资源已变化，请重新核对版本', 409, 'METADATA_APPLICATION_HEAD_CHANGED');
     const scope = { installationId, operation, revertsApplicationId };
     const changes = revertsApplicationId ? [] : await prepare(catalog, prepared, bindings);
     const original = revertsApplicationId ? entries[0].current.items : [];
@@ -191,7 +199,7 @@ export function createApplications(installations: Installation[], catalog: Catal
       JSON.stringify(routeVersions) !== JSON.stringify(routes.map((r) => r.revision())) ||
       Date.parse(preview.expiresAt) <= Date.now()
     )
-      throw new MockFailure('应用预览已失效，请重新预览', 409);
+      throw new MockFailure('应用预览已失效，请重新预览', 409, 'METADATA_APPLICATION_PREVIEW_EXPIRED');
 
     const replacements = plans
       .filter((plan) => plan.action === 'REPLACE')

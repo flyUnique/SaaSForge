@@ -1361,3 +1361,24 @@ test('订单看板同码指标和图表分别确认、独立撤选，发布后�
   await expect(dialog).toBeHidden();
   await expect(row.getByRole('button', { name: '版本历史' })).toBeFocused();
 });
+
+test('正式应用后停用数据集，撤回预览定位本地版本冲突且不能覆盖本地修改', async ({ consolePage: page }) => {
+  const { main, item } = await applyDataset(page);
+  await item.getByText(/停用/).click();
+  await page.locator('.ant-popconfirm').getByText('确定停用').click();
+  await expect(item).toContainText('本地版本已更新');
+  await item.getByRole('link', { name: '发布中心' }).click();
+  const panel = main.locator('.metadata-application-panel');
+  await panel.getByText('应用历史 · 1 次').click();
+  await panel.getByRole('button', { name: '预览撤回' }).click();
+  const conflict = panel.getByRole('alert').filter({ hasText: '本地版本或草稿已变化，请重新预览后确认。' });
+  await expect(conflict).toBeVisible();
+  await expect(conflict).toBeFocused();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await panel.getByRole('button', { name: '刷新应用记录' }).click();
+  await expect(conflict).toHaveCount(0);
+  await expect(panel).toContainText('应用历史 · 1 次');
+  await panel.getByRole('link', { name: '管理 SALES_DAILY', exact: true }).click();
+  await expect(item).toContainText('本地版本已更新');
+  await expect(item.getByText('启用', { exact: true })).toBeVisible();
+});
