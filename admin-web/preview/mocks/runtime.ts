@@ -1,6 +1,7 @@
 import { parseJsonForSubmission } from '../../../packages/platform-console/src/shared/utils/jsonSource';
 import {
   canSerializeJsonNumber,
+  isRawNumber,
   JsonNumberPrecisionError
 } from '../../../packages/platform-console/src/shared/utils/jsonNumber';
 
@@ -18,7 +19,7 @@ export class MockFailure extends Error {
 
 // Preserve numeric tokens across Golden revisions, the candidate editor, transformations
 // and artifact download. Older browsers must reject lossy conversions explicitly.
-const json = JSON as JSON & { rawJSON?: (source: string) => unknown; isRawJSON?: (value: unknown) => boolean };
+const json = JSON as JSON & { rawJSON?: (source: string) => unknown };
 export function parseExactCommand(source: string): Fields {
   const raw = json.rawJSON;
   if (raw)
@@ -35,9 +36,7 @@ export function parseExactCommand(source: string): Fields {
   }
 }
 
-export function isRawNumber(value: unknown): value is { rawJSON: string } {
-  return json.isRawJSON?.(value) === true;
-}
+export { isRawNumber };
 
 export function objectValue(value: unknown, label: string) {
   if (!value || typeof value !== 'object' || Array.isArray(value) || isRawNumber(value))

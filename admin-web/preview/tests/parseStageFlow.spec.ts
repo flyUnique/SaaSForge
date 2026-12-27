@@ -307,3 +307,38 @@ test('节点间传递常量时允许合法对象，不能借引用绕过抽取�
   expect(() => estimate('CLEAN', chain({}))).toThrow('projection');
   expect(() => estimate('INPUT_VALIDATE', chain({}, '/missing'))).toThrow('类型');
 });
+
+test('阶段输出的长整数和高精度小数在预览、保存、重开和重新校验后不被截断', async ({ consolePage: page }) => {
+  const { drawer, flow, button, preview, stageTab, open, edit } = await editFlow(page, false);
+  const raw = flow.getByLabel('顺序输出 yield 常量 JSON 源码');
+  const showSource = async () => {
+    await flow.getByRole('region', { name: '顺序输出 yield 常量' }).locator('details > summary').click();
+    await expect(raw).toBeVisible();
+  };
+  await showSource();
+  const overBudget = '{"weight":1e300000}';
+  await raw.fill(overBudget);
+  await preview.click();
+  await expect(flow).toContainText('数值展开后超出长度限制');
+  await expect(raw).toHaveValue(overBudget);
+  const source = '{"externalId":9007199254740993,"weight":0.123456789012345678901}';
+  await raw.fill(source);
+  await preview.click();
+  await expect(flow).toContainText('编译预览通过');
+  await button('完成编排').click();
+  await drawer.getByRole('button', { name: '保存草稿' }).click();
+  await expect(drawer).toContainText('本次尚未校验');
+  await drawer.getByRole('button', { name: '取消' }).click();
+  await edit.click();
+  await stageTab.click();
+  await open.click();
+  await showSource();
+  await expect(raw).toHaveValue(source);
+  await preview.click();
+  await expect(flow).toContainText('编译预览通过');
+  await button('完成编排').click();
+  await drawer.getByText('打开完整编辑').click();
+  const main = page.locator('main');
+  await main.getByRole('button', { name: '校验草稿' }).click();
+  await expect(main).toContainText('草稿校验通过');
+});

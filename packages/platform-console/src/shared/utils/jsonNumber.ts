@@ -28,3 +28,9 @@ export class JsonNumberPrecisionError extends Error {
     this.name = 'JsonNumberPrecisionError';
   }
 }
+
+/** Only native JSON.rawJSON numbers are authoritative. A plain object with a rawJSON field remains data. */
+export function isRawNumber(value: unknown): value is { rawJSON: string } {
+  const json = JSON as JSON & { isRawJSON?: (value: unknown) => boolean };
+  return json.isRawJSON?.(value) === true && /^-?\d/.test((value as { rawJSON: string }).rawJSON);
+}

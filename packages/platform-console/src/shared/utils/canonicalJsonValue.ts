@@ -1,21 +1,30 @@
-/** Same key ordering / plain decimal representation as file-parsing CanonicalJson; reject already imprecise numbers. */
-export function canonicalJsonValue(value: unknown): string {
-  if (value === null) return 'null';
-  if (typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
-  if (typeof value === 'number') {
-    if (!Number.isFinite(value) || (Number.isInteger(value) && !Number.isSafeInteger(value))) throw new Error('无法验证存在精度风险的规则数值');
-    if (value === 0) return '0';
-    const source = String(value);
-    if (!/[eE]/.test(source)) return source;
-    const [mantissa, exponentText] = source.toLowerCase().split('e');
-    const negative = mantissa.startsWith('-');
-    const parts = (negative ? mantissa.slice(1) : mantissa).split('.');
-    const digits = parts.join('');
-    const decimal = parts[0].length + Number(exponentText);
-    const expanded = decimal <= 0 ? `0.${'0'.repeat(-decimal)}${digits}` : decimal >= digits.length ? digits + '0'.repeat(decimal - digits.length) : `${digits.slice(0, decimal)}.${digits.slice(decimal)}`;
-    return (negative ? '-' : '') + expanded;
+import { decimalParts, isRawNumber } from './jsonNumber';
+
+/** Match file-parsing CanonicalJson. Imprecise JS numbers cannot be recovered, even when raw tokens are supported. */
+export function canonicalJsonValue(value: unknown, maxNumberBytes = 20 * 1024 * 1024): string {
+  function decimal(token: string) {
+    const parts = decimalParts(token);
+    const sign = parts.digits.startsWith('-') ? '-' : '';
+    const digits = parts.digits.slice(sign.length);
+    const point = digits.length + parts.power;
+    const length = parts.power >= 0 ? point : point <= 0 ? 2 - parts.power : digits.length + 1;
+    maxNumberBytes -= sign.length + length;
+    if (maxNumberBytes < 0) throw new Error('数值展开后超出长度限制');
+    if (point <= 0) return sign + '0.' + '0'.repeat(-point) + digits;
+    if (parts.power >= 0) return sign + digits + '0'.repeat(parts.power);
+    return sign + digits.slice(0, point) + '.' + digits.slice(point);
   }
-  if (Array.isArray(value)) return `[${value.map(canonicalJsonValue).join(',')}]`;
-  if (typeof value === 'object') return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalJsonValue((value as Record<string, unknown>)[key])}`).join(',')}}`;
-  throw new Error('规则不是可验证 JSON');
+  function write(item: unknown): string {
+    if (item === null) return 'null';
+    if (typeof item === 'string' || typeof item === 'boolean') return JSON.stringify(item);
+    if (typeof item === 'number') {
+      if (!Number.isFinite(item) || (Number.isInteger(item) && !Number.isSafeInteger(item))) throw new Error('无法验证存在精度风险的规则数值');
+      return decimal(String(item));
+    }
+    if (isRawNumber(item)) return decimal(item.rawJSON);
+    if (Array.isArray(item)) return `[${item.map(write).join(',')}]`;
+    if (typeof item === 'object') return `{${Object.keys(item).sort().map(key => `${JSON.stringify(key)}:${write((item as Record<string, unknown>)[key])}`).join(',')}}`;
+    throw new Error('规则不是可验证 JSON');
+  }
+  return write(value);
 }

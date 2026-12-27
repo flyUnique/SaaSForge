@@ -11,7 +11,16 @@ import {
 } from '../../../packages/platform-console/src/features/file-parsing/profile-editor/fileParseProfileEditorOptions';
 import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
 import { consoleApp } from './tenants';
-import { advance, checksum, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import {
+  advance,
+  checksum,
+  contentDigest,
+  MockFailure,
+  parseExactCommand,
+  record,
+  type DemoRequest,
+  type Fields
+} from './runtime';
 import { historyResult, publicationActions } from './history';
 import { previewFlow } from './parseStageFlow';
 import { flowCatalog } from './parseTools';
@@ -207,11 +216,12 @@ export function createParseProfiles() {
   });
   const get = (key: string) => record(profiles, (row) => row.profileCode === key || row.profileId === key);
   function handle(request: DemoRequest) {
-    const { path, method, body } = request;
+    const { path, method, bodySource } = request;
     const [, , resource, key, action, operation, stageCode] = path.split('/');
     if (path === '/file-parsing/catalog') return catalog;
     if (path === '/file-parsing/debug/demo-profile') return { ...demo, ...demo.currentVersion };
     if (resource !== 'profiles' && resource !== 'FILE_PARSE_PROFILE') return;
+    const body = bodySource ? parseExactCommand(bodySource) : request.body;
     if (!key) return method === 'POST' ? detail(create(body)) : profiles;
     const item = get(decodeURIComponent(key));
     if (resource === 'FILE_PARSE_PROFILE')

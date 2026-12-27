@@ -21,6 +21,7 @@ import {
   flowConstant,
   schemaAtPointer
 } from '../../../packages/platform-console/src/features/file-parsing/tool-flow/fileParseFlowSchemas';
+import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
 import { MockFailure } from './runtime';
 import type catalogSnapshot from './parseToolCatalog.json';
 import type schemaSnapshot from './parseStageSchemas.json';
@@ -71,6 +72,14 @@ function checkExpression(binding: Extract<FileParseFlowBinding, { type: 'EVAL' }
     invalid('表达式提供者、版本或结果类型未注册');
 }
 
+function parseDefinition(value: unknown) {
+  try {
+    return parseFileParseFlowDefinition(canonicalJsonValue(value, 262144));
+  } catch (error) {
+    invalid('流程定义无效或超出限制 · ' + (error instanceof Error ? error.message : '请检查 JSON'));
+  }
+}
+
 // Mirrors FileParseFlowCostAnalyzer on the local descriptors. Preview never runs a Tool or EVAL.
 export function previewFlow(
   { stageSchemas, flowTools }: ReturnType<typeof createFlowCatalog>,
@@ -79,7 +88,7 @@ export function previewFlow(
 ) {
   const contract = stageSchemas.find((item) => item.stage === stage);
   if (!contract) invalid('未知的流程阶段');
-  const flow = parseFileParseFlowDefinition(JSON.stringify(definition));
+  const flow = parseDefinition(definition);
   const input = contract.input.schema;
   function bindingSchema(binding: FileParseFlowBinding, node: string) {
     if (binding.type === 'EVAL') return { type: binding.resultType.toLowerCase() };
