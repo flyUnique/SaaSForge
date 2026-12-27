@@ -59,6 +59,14 @@ test('数据集按实际记录翻页，筛选和清空恢复查询，查看与�
   await expect(rows).toHaveCount(20);
   await expect(rows.first()).toContainText('已启用');
   await expect(rows.nth(1)).toContainText('已停用');
+  await keyword.fill('不存在的记录');
+  await keyword.press('Enter');
+  await page.setViewportSize({ width: 657, height: 989 });
+  const region = page.getByRole('region', { name: '数据集定义' });
+  await region.getByRole('button', { name: '清除筛选' }).click();
+  await expect(rows).toHaveCount(20);
+  await expect(region).toBeFocused();
+  await expect(region).toBeInViewport();
 });
 
 test('启用状态筛选下停用末页最后两项，回退后保留筛选，重置可重新查看', async ({ consolePage: page }) => {

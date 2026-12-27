@@ -63,10 +63,18 @@ describe('BiResourceTable', () => {
     await user.click(screen.getByRole('button', { name: '查询' }));
     expect(await screen.findByText('没有匹配的数据集')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '新增数据集' })).not.toBeInTheDocument();
+    const reload = deferred<PageResult<Row>>();
+    loadResources.mockReturnValueOnce(reload.promise);
     await user.click(screen.getByRole('button', { name: '清除筛选' }));
     await waitFor(() => expect(loadResources).toHaveBeenCalledTimes(3));
+    expect(screen.getByRole('region', { name: '数据集' })).toHaveFocus();
     expect(loadResources).toHaveBeenLastCalledWith({ pageNo: 1, pageSize: 20 });
+    const keyword = screen.getByLabelText('编码或名称');
+    await user.type(keyword, 'more');
+    await act(async () => reload.resolve(page([])));
     expect(await screen.findByText('暂无数据集定义')).toBeInTheDocument();
+    expect(keyword).toHaveFocus();
+    expect(keyword).toHaveValue('more');
   });
 
   it('retains successful rows when refresh fails and offers retry', async () => {

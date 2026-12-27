@@ -15,7 +15,14 @@ test.beforeEach(async ({ consolePage: page }) => {
 test('报表筛选、详情、历史对比和已发布设计只读状态一致', async ({ consolePage: page }) => {
   const rows = page.locator('tr[data-row-key]');
   await expect(rows).toHaveCount(2);
-  await page.getByLabel('报表编码或名称').fill('risk-weekly');
+  const keyword = page.getByLabel('报表编码或名称');
+  await keyword.fill('未配置的报表');
+  await button(page, '查询').click();
+  await button(page, '清除筛选').press('Enter');
+  await expect(rows).toHaveCount(2);
+  await expect(keyword).toHaveValue('');
+  await expect(page.getByRole('region', { name: '报表', exact: true })).toBeFocused();
+  await keyword.fill('risk-weekly');
   await button(page, '查询').click();
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('风险周报');
