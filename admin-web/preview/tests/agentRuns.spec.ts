@@ -173,7 +173,45 @@ test('租户策略限额、取消修改、版本历史和停用执行约束', as
   await main.getByText('发起 Agent Run').click();
   await drawer.getByLabel('用户消息').fill('核对策略效果');
   await action('提交运行').click();
-  await expect(drawer).toContainText('执行策略已停用');
+  await expect(drawer).toContainText('执行失败');
+  await expect(drawer).toContainText('运行未能完成：AGENT_EXECUTION_DISABLED');
+  await expect(drawer.getByText('核对策略效果', { exact: true })).toHaveCount(1);
+  await expect(drawer).not.toContainText('本次输入：');
+  await drawer.getByText('查看完整运行轨迹').click();
+  await expect(drawer).toContainText('事件列表暂不可见');
+  await expect(drawer).not.toContainText('MODEL_TURN_ACCEPTED');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toContainText('运行未能完成');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await openMenu(page, '/platform/async-jobs');
+  const job = main.locator('tr[data-row-key]').filter({ hasText: 'agent_run' });
+  await expect(job).toContainText('失败');
+  await job.getByRole('button', { name: '查看' }).click();
+  await expect(drawer).toContainText('AGENT_EXECUTION_DISABLED');
+  await expect(drawer).toContainText('"runStatus": "FAILED"');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+
+  await openMenu(page, '/platform/agents');
+  await area('策略与用量');
+  await tenant.getByText('编辑').click();
+  await action('下一步').click();
+  await drawer.getByRole('switch').click();
+  await action('完成').click();
+  await expect(tenant).toContainText('启用');
+  await area('运行调试');
+  await rows.filter({ hasText: '继续对话' }).first().getByText('继续对话').click();
+  await expect(drawer).toContainText('AGENT_EXECUTION_DISABLED');
+  await drawer.getByText('查看完整运行轨迹').click();
+  await expect(drawer).toContainText('RUN_FAILED');
+  await expect(drawer).not.toContainText('MODEL_TURN_ACCEPTED');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toContainText('核对策略效果');
+  await drawer.locator('#agent-conversation-input').fill('恢复后再次确认');
+  await action('继续对话').click();
+  await expect(drawer).toContainText('本次输入：恢复后再次确认');
+  await expect(drawer).toContainText('AGENT_EXECUTION_DISABLED');
 });
 
 test('对话中取消新运行，任务中心可继续打开终态详情，步骤与执行结果均能读取', async ({ consolePage: page }) => {

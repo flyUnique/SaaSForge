@@ -7,7 +7,15 @@ import type { createAgentPolicies } from './agentPolicies';
 import type { createAgentStudio } from './agentStudio';
 import type { createAi } from './ai';
 import type { createOperationsDemo } from './operations';
-import { contentDigest, MockFailure, record, withinRange, type DemoRequest, type Fields } from './runtime';
+import {
+  contentDigest,
+  MockFailure,
+  nextRevision,
+  record,
+  withinRange,
+  type DemoRequest,
+  type Fields
+} from './runtime';
 
 type Entry = { summary: Fields; content: unknown };
 type Conversation = {
@@ -224,7 +232,7 @@ export function createAgentRuns(
         finishedAt: at,
         updatedAt: at,
         progressPercent: 100,
-        versionNo: String(Number(job.versionNo) + 1),
+        versionNo: nextRevision(job.versionNo),
         lastError: errorCode,
         resultPayload: { runId, runStatus: status, safeCode: errorCode },
         steps: job.steps.map((step, i) =>
@@ -236,8 +244,7 @@ export function createAgentRuns(
   }
   function execute(room: Conversation, content: unknown, created: boolean) {
     const { thread } = room;
-    if (room.jobs.some(active)) throw new MockFailure('当前会话仍有运行中的任务', 409);
-    if (!policies.enabled(String(thread.agentReleaseId))) throw new MockFailure('执行策略已停用', 409);
+    if (room.jobs.some(active)) throw new MockFailure('当前会话仍有运行中的任务', 409, 'AGENT_THREAD_BUSY');
     const agent = catalog.get(String(thread.agentDefinitionId));
     const release = catalog.fixed(agent, thread.agentReleaseId);
     if (
@@ -250,6 +257,9 @@ export function createAgentRuns(
     const { runId, threadId, inputMessageId, asyncJobId, status } = run;
     entry.timer = window.setTimeout(() => {
       if (entry.job?.status === 'CANCELLED' || entry.job?.cancellationRequestedAt) return finish(entry, 'CANCELLED');
+      // The worker enforces the current execution policy before the first model call.
+      if (!policies.enabled(String(thread.agentReleaseId)))
+        return finish(entry, 'FAILED', undefined, 'AGENT_EXECUTION_DISABLED');
       if (!skillBindingsAvailable(catalog, agent.definition.metadataScope, release.skillBindings))
         return finish(entry, 'FAILED', undefined, 'AGENT_NATIVE_EXECUTION_FAILED');
       const subject = agentContentText(content).slice(0, 80);
@@ -369,7 +379,6 @@ export function createAgentRuns(
           catalog.routes(),
           (r) => r.definitionId === body.definitionId && r.alias === body.aliasCode
         );
-        if (!policies.enabled(route.releaseId)) throw new MockFailure('执行策略已停用', 409);
         return remember(receiptKey, open(route.definitionId, route.releaseId).thread);
       }
       const room = findRoom(id);
@@ -405,8 +414,11 @@ export function createAgentRuns(
         result: { ...result, finalDigest: hash.slice(7) }
       }));
     }
-    if (action === 'events') return events.page(request);
-    if (action === 'stream') return events.stream(request);
+    if (action === 'events' || action === 'stream') {
+      if (!policies.enabled(String(run.agentReleaseId)))
+        throw new MockFailure('当前执行策略不允许查看运行事件', 403, 'AGENT_RUNTIME_POLICY_DENIED');
+      return action === 'events' ? events.page(request) : events.stream(request);
+    }
     if (action === 'cancel') {
       const changed = active(entry);
       if (changed) finish(entry, 'CANCELLED');
