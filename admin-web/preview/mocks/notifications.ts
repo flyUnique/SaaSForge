@@ -60,6 +60,7 @@ const recipientStrategies = [
 const definitions = ['EVENT', 'ACTION'].map((kind) => ({
   kind,
   code: kind === 'EVENT' ? 'task.completed' : 'task.assign',
+  outcome: kind === 'ACTION' ? 'SUCCEEDED' : undefined,
   schemaVersion: 1,
   sourceModule: 'async-task',
   displayName: kind === 'EVENT' ? '任务完成' : '分配任务',
@@ -135,6 +136,8 @@ export function createNotifications(
   const catalog = createNotificationTemplates(templates, next);
   function validateRule(rule: Fields, owner: string | null) {
     messaging.deliveryMode(rule.mqBindingCode);
+    if (rule.triggerKind === 'ACTION' ? rule.triggerOutcome !== 'SUCCEEDED' : rule.triggerOutcome != null)
+      throw new MockFailure('动作结果与触发类型不匹配', 400, 'NOTIFICATION_TRIGGER_INVALID');
     const bindings =
       typeof rule.templateBindings === 'string' ? JSON.parse(rule.templateBindings) : rule.templateBindings;
     for (const binding of bindings ?? []) catalog.validateBinding(owner, binding);
@@ -249,7 +252,11 @@ export function createNotifications(
       } catch (error) {
         if (!(error instanceof MockFailure)) throw error;
         const errorCode = error.code ?? 'NOTIFICATION_RULE_VALIDATION_FAILED';
-        const field = errorCode.includes('TEMPLATE') ? 'templateBindings' : 'rule';
+        const field = errorCode.includes('TEMPLATE')
+          ? 'templateBindings'
+          : errorCode.includes('TRIGGER')
+            ? 'trigger'
+            : 'rule';
         return { valid: false, issues: [{ field, errorCode, message: error.message }], warnings: [] };
       }
     }
@@ -343,6 +350,7 @@ export function createNotifications(
               triggerKey: {
                 kind: current.triggerKind,
                 code: current.triggerCode,
+                outcome: current.triggerOutcome,
                 schemaVersion: current.triggerSchemaVersion
               },
               renderedBindings: rendered,

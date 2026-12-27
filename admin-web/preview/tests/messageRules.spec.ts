@@ -401,3 +401,76 @@ test('保存后归档地区候选模板，发布确认保留原因，当前生�
   await expect(versions.getByRole('button', { name: '查看版本 1' })).toContainText('当前生效');
   await expect(item).toContainText('有未发布草稿');
 });
+
+test('领域事件与动作结果切换清掉旧定义，保存动作后在版本、编辑和切回事件时核对 Outcome', async ({
+  consolePage: page
+}) => {
+  const { dialog, row, section, select, save, button, combo } = await rulesPage(page);
+  const rule = row('任务完成提醒');
+  const edit = async () => {
+    await rule.getByText('编辑', { exact: true }).click();
+    await section('触发与上下文');
+  };
+  const code = dialog.getByRole('textbox', { name: /触发编码/ });
+  const outcome = dialog.getByRole('textbox', { name: /动作 Outcome/ });
+  const rate = dialog.getByRole('spinbutton', { name: /限流秒数/ });
+  await edit();
+  await expect(code).toHaveValue('task.completed');
+  await select(/触发类型/, '动作结果');
+  await expect(code).toHaveValue('');
+  await expect(outcome).toHaveValue('');
+  await save.click();
+  await expect(combo(/触发定义/)).toBeFocused();
+  await select(/触发定义/, '分配任务 (task.assign · v1)');
+  await expect(code).toHaveValue('task.assign');
+  await expect(outcome).toBeDisabled();
+  await expect(outcome).toHaveValue('SUCCEEDED');
+  await rate.fill('75');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(rule).toContainText('ACTION / task.assign / v1');
+  await rule.getByText('版本与发布').click();
+  await button('查看版本 2').click();
+  await expect(dialog).toContainText('SUCCEEDED');
+  await button('关闭').first().click();
+  await expect(dialog).toBeHidden();
+  await edit();
+  await expect(rate).toHaveValue('75');
+  await expect(outcome).toHaveValue('SUCCEEDED');
+  await select(/触发类型/, '领域事件');
+  await expect(outcome).toHaveValue('');
+  await select(/触发定义/, '任务完成 (task.completed · v1)');
+  await rate.fill('0');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(rule).toContainText('EVENT / task.completed / v1');
+  await edit();
+  await expect(outcome).toHaveValue('');
+  await expect(rate).toHaveValue('0');
+});
+
+test('限流秒数和规则优先级超出整数范围，保存定位到对应页签且不创建无效版本', async ({ consolePage: page }) => {
+  const { dialog, row, save, section } = await rulesPage(page);
+  const rule = row('任务完成提醒');
+  const priority = dialog.getByRole('spinbutton', { name: /规则优先级/ });
+  const rate = dialog.getByRole('spinbutton', { name: /限流秒数/ });
+  await rule.getByText('编辑', { exact: true }).click();
+  await priority.fill('2147483648');
+  await section('触发与上下文');
+  await save.click();
+  await expect(priority).toBeFocused();
+  await priority.fill('100');
+  await section('触发与上下文');
+  await rate.fill('1.5');
+  await section('模板绑定');
+  await save.click();
+  await expect(rate).toBeFocused();
+  await rate.fill('2147483648');
+  await save.click();
+  await expect(rate).toBeFocused();
+  await rate.fill('2147483647');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await rule.getByText('版本与发布').click();
+  await expect(dialog.getByRole('button', { name: /查看版本/ })).toHaveCount(2);
+});

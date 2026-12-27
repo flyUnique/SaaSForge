@@ -5,7 +5,7 @@ import { triggerKindOptions } from './messageCatalog';
 import { triggerConditionFieldNames } from './triggerDefinitionFields';
 import type { SelectOption } from './notificationRecipientModel';
 import { fieldNameFilterOption, recommendedStrategyLabels } from './notificationRecipientModel';
-import type { MessageEventRuleFormValues } from './notificationCompositionModel';
+import { notificationIntegerRule, type MessageEventRuleFormValues } from './notificationCompositionModel';
 import {
   defaultContextEnrichment,
   defaultContextEnrichmentIdField,
@@ -231,7 +231,7 @@ export function NotificationTriggerFields({
           </Form.Item>
         </Col>
         <Col xs={24} sm={8}>
-          <Form.Item label="限流秒数" name="rateLimitSeconds" rules={[{ required: true }]}>
+          <Form.Item label="限流秒数" name="rateLimitSeconds" rules={[{ required: true }, notificationIntegerRule]}>
             <InputNumber min={0} style={{ width: '100%' }} />
           </Form.Item>
         </Col>

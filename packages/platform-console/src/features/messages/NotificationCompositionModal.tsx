@@ -41,6 +41,7 @@ import {
 import type { MessageEventRuleFormValues, NotificationCatalogState } from './notificationCompositionModel';
 import {
   notificationCatalogLabels,
+  notificationIntegerRule,
   initialCompositionValues,
   rulePayload,
   defaultContextEnrichments,
@@ -537,8 +538,8 @@ function CompositionEditor({
                             addButtonLabel="新增变量"
                           />
                         </Form.Item>
-                        <Form.Item label="限流秒数" name="rateLimitSeconds">
-                          <InputNumber min={0} precision={0} />
+                        <Form.Item label="限流秒数" name="rateLimitSeconds" rules={[notificationIntegerRule]}>
+                          <InputNumber min={0} />
                         </Form.Item>
                       </>
                     ) : (
@@ -573,8 +574,8 @@ function CompositionEditor({
                             </Form.Item>
                           </Col>
                           <Col xs={24} sm={6}>
-                            <Form.Item label="规则优先级" name="priority" rules={[{ required: true }]}>
-                              <InputNumber min={0} precision={0} style={{ width: '100%' }} placeholder="100" />
+                            <Form.Item label="规则优先级" name="priority" rules={[{ required: true }, notificationIntegerRule]}>
+                              <InputNumber min={0} style={{ width: '100%' }} placeholder="100" />
                             </Form.Item>
                           </Col>
                         </Row>
