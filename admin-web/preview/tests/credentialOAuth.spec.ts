@@ -480,7 +480,7 @@ test('跨域撤销证书绑定失败可重试，回执丢失后回查，不覆�
   await expect(revoke).toContainText('https://revocation.invalid:443');
   await revoke.getByText('解除绑定', { exact: true }).click();
   await page.getByRole('button', { name: '确认解绑' }).click();
-  await expect(revoke).toContainText('已解绑');
+  await expect(revoke.getByText('已解绑', { exact: true })).toBeFocused();
   await expect(rows.filter({ hasText: 'OAUTH_TOKEN_TLS' })).toContainText('已绑定');
   await cert.getByRole('button', { name: '关闭' }).last().click();
   await expect(cert).toBeHidden();
@@ -491,4 +491,29 @@ test('跨域撤销证书绑定失败可重试，回执丢失后回查，不覆�
   await expect(token).toBeDisabled();
   await expect(revocationButton).toBeEnabled();
   await expect(bound).toBeHidden();
+});
+
+test('窄屏证书绑定结果分行显示，键盘操作后焦点落在本次结果和保存按钮', async ({ consolePage: page }) => {
+  const { detail, chooseCertificate, token, revocationButton } = await openCertificates(
+    page,
+    'https://revocation.invalid/revoke'
+  );
+  await page.setViewportSize({ width: 657, height: 989 });
+  await chooseCertificate();
+  const tokenResult = detail.getByText(/^Token 证书已绑定 · \d+$/);
+  const revokeResult = detail.getByText(/^撤销证书已绑定 · \d+$/);
+  await expect(token).toBeEnabled();
+  await token.press('Enter');
+  await expect(tokenResult).toBeFocused();
+  await revocationButton.press('Enter');
+  await expect(revokeResult).toBeFocused();
+  const buttons = await revocationButton.boundingBox();
+  const first = await tokenResult.boundingBox();
+  const second = await revokeResult.boundingBox();
+  expect(first!.y).toBeGreaterThanOrEqual(buttons!.y + buttons!.height);
+  expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
+  await expect(revokeResult).toBeInViewport();
+  const save = detail.getByRole('button', { name: '保存 OAuth 配置' });
+  await save.click();
+  await expect(save).toBeFocused();
 });

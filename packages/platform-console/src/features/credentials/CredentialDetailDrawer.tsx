@@ -95,8 +95,9 @@ export function CredentialDetailDrawer({ initial, scope, onClose, onUpdated, ret
     });
   }
 
-  function unbind(binding: CredentialBindingSummary) {
+  function unbind(binding: CredentialBindingSummary, returnFocusTo: () => HTMLElement | null) {
     void confirm({
+      returnFocusTo,
       title: '解除资源绑定？', danger: true, okText: '确认解绑',
       content: `解除后，资源 ${binding.consumer.id} 将无法使用此凭据。`,
       onConfirm: () => lock.run(async () => {

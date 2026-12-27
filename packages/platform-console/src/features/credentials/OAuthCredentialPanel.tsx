@@ -6,6 +6,7 @@ import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { formatDateTime } from '../../shared/utils/dateTime';
+import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { OAuthCertificateBindings } from './OAuthCertificateBindings';
 import { Alert, Button, Col, Collapse, ConfigProvider, Descriptions, Divider, Form, Input, InputNumber, Row, Select, Space, Switch, Tag, Typography } from 'antd';
@@ -34,7 +35,8 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
   onEditorChange?: (state: OAuthEditorState) => void;
 }) {
  const statusButton=useRef<HTMLButtonElement>(null);
- const restoreFocus = useRef(false);
+ const saveButton = useRef<HTMLButtonElement>(null);
+ const restoreFocus = useRef<'status' | 'save'>();
  const [revocation, setRevocation] = useState<string>();
  const [previousAttempt, setPreviousAttempt] = useState<{status:string; endedAt:string}>();
  const [connectionOpen,setConnectionOpen]=useState(false);
@@ -137,6 +139,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
          parameters: usesCode ? parameters : {}
        }
      };
+     restoreFocus.current = 'save';
      const saved = await saveOAuthRegistration(credential.id, configuration, credential.versionNo, registration?.versionNo ?? '0');
      if (!current()) return;
      if (!usesCode && (connectionDirty || connectionOpen)) resetConnectionDraft();
@@ -147,12 +150,13 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
      if (current()) await load();
    }, form);
  }
- async function action(operation:()=>Promise<unknown>){return lock.run(async()=>{const token=epoch.current;setError(undefined);setRevocation(undefined);try{await operation();if(token===epoch.current){const result=await listCredentialConnections(credential.id);if(token===epoch.current)setConnections(result);}}catch{if(token===epoch.current)setError('OAuth 操作失败，请刷新状态后重试。');}finally{if(token===epoch.current)restoreFocus.current=true;}});}
+ async function action(operation:()=>Promise<unknown>){return lock.run(async()=>{const token=epoch.current;setError(undefined);setRevocation(undefined);try{await operation();if(token===epoch.current){const result=await listCredentialConnections(credential.id);if(token===epoch.current)setConnections(result);}}catch{if(token===epoch.current)setError('OAuth 操作失败，请刷新状态后重试。');}finally{if(token===epoch.current)restoreFocus.current='status';}});}
  async function authorize(c:CredentialConnection){if(!registration)return;return action(async()=>{const token=epoch.current;const result=await startCredentialAuthorization(c);if(token!==epoch.current)return;const uri=new URL(result.authorizationUrl);if(uri.protocol!=='https:')throw Error('invalid authorization URI');setAttempt({id:result.attemptId,connectionId:c.id,status:'等待授权',url:uri.href,versionNo:registration.versionNo,registrationId:registration.id});window.open(uri.href,'_blank','noopener,noreferrer');});}
  useEffect(() => {
    if (!pending && restoreFocus.current) {
-     restoreFocus.current = false;
-     statusButton.current?.focus();
+     if (restoreFocus.current === 'save') focusDrawerResult(saveButton.current);
+     else statusButton.current?.focus();
+     restoreFocus.current = undefined;
    }
  }, [pending]);
  const attemptId = activeAttempt?.id;
@@ -256,7 +260,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
        {authentication === 'PRIVATE_KEY_JWT' &&
          <Form.Item name="assertionKeyId" label="private_key_jwt Key ID（可选）" rules={[oauthTextRule(128)]}><Input /></Form.Item>}
      </> }]} />
-     <Button htmlType="submit" type="primary" loading={editor.pending} style={{ marginTop: 12 }}>保存 OAuth 配置</Button>
+     <Button ref={saveButton} htmlType="submit" type="primary" loading={editor.pending} style={{ marginTop: 12 }}>保存 OAuth 配置</Button>
    </Form>
  </ConfigProvider>;
  const connectionPanel = <Space direction="vertical" style={{ width: '100%' }}>

@@ -1,7 +1,8 @@
-import { Alert, Button, Space, Typography } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { Alert, Button, Flex, Space, Typography } from 'antd';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CredentialBindingSummary, OAuthRegistration } from '../../entities/credential/types';
 import { bindOAuthTls, listCredentialBindings } from '../../shared/api/credentialApi';
+import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { credentialEndpoint, credentialOrigin } from './credentialEndpoint';
 import { CredentialSelect } from './CredentialSelect';
@@ -28,6 +29,9 @@ export function OAuthCertificateBindings(props: Props) {
 
 function EndpointBindings({ registration, credentialId, pending, run, tokenId, onTokenId }: Props & { credentialId?: string }) {
   const requests = useRequestEpoch();
+  const focusResult = useRef<Purpose>();
+  const tokenResult = useRef<HTMLSpanElement>(null);
+  const revocationResult = useRef<HTMLSpanElement>(null);
   const [rows, setRows] = useState<CredentialBindingSummary[]>();
   const [readFailed, setReadFailed] = useState(false);
   const [error, setError] = useState<string>();
@@ -81,13 +85,21 @@ function EndpointBindings({ registration, credentialId, pending, run, tokenId, o
           return;
         }
       }
-      if (current() && isToken) onTokenId(binding.id);
+      if (!current()) return;
+      focusResult.current = purpose;
+      if (isToken) onTokenId(binding.id);
     });
   }
 
   const token = find(rows, 'OAUTH_TOKEN_TLS');
   const revoke = find(rows, 'OAUTH_REVOCATION_TLS');
-  return <>
+  useEffect(() => {
+    if (pending || !focusResult.current) return;
+    focusDrawerResult(focusResult.current === 'OAUTH_TOKEN_TLS' ? tokenResult.current : revocationResult.current);
+    focusResult.current = undefined;
+  }, [pending, token, revoke]);
+
+  return <Flex vertical gap={8}>
     {revokeOrigin && <Typography.Text type="secondary">{separate
       ? '撤销端点与 Token 端点不同源，请为两个端点绑定同一客户端证书。'
       : '撤销端点与 Token 端点同源，撤销时共用 Token 证书。'}</Typography.Text>}
@@ -101,9 +113,9 @@ function EndpointBindings({ registration, credentialId, pending, run, tokenId, o
       action={<Button disabled={pending} onClick={() => void load()}>重试读取证书绑定</Button>} />}
     {error && <Alert type="error" message={error} showIcon />}
     {token && <Space wrap>
-      <Typography.Text role="status">Token 证书已绑定 · {token.id}</Typography.Text>
+      <span ref={tokenResult} role="status" tabIndex={-1}>Token 证书已绑定 · {token.id}</span>
       {tokenId !== token.id && <Button size="small" disabled={pending} onClick={() => onTokenId(token.id)}>填入已有绑定 ID</Button>}
     </Space>}
-    {separate && revoke && <Typography.Text role="status">撤销证书已绑定 · {revoke.id}</Typography.Text>}
-  </>;
+    {separate && revoke && <span ref={revocationResult} role="status" tabIndex={-1}>撤销证书已绑定 · {revoke.id}</span>}
+  </Flex>;
 }

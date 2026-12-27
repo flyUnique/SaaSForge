@@ -1,5 +1,6 @@
 import { Button, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
+import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import type { CredentialBindingSummary } from '../../entities/credential/types';
 import { CREDENTIAL_WORKSPACE_PATH } from '../../menu';
@@ -53,11 +54,13 @@ function resourceLink(row: CredentialBindingSummary) {
 
 type BindingProps = {
   rows: CredentialBindingSummary[];
-  onUnbind?: (row: CredentialBindingSummary) => void;
+  onUnbind?: (row: CredentialBindingSummary, returnFocusTo: () => HTMLElement | null) => void;
   pending: boolean;
 };
 
 export function CredentialBindings({ rows, onUnbind, pending }: BindingProps) {
+  const prefix = useId();
+  const statusId = (id: string) => `${prefix}-status-${id}`;
   const canUnbind = (row: CredentialBindingSummary) =>
     row.consumer.type === 'OAUTH_CLIENT_REGISTRATION' && row.status === 'ACTIVE';
   return (
@@ -70,11 +73,12 @@ export function CredentialBindings({ rows, onUnbind, pending }: BindingProps) {
         { title: '资源', key: 'resource', render: (_, row) => resourceLink(row) },
         { title: '用途', dataIndex: 'purpose' },
         { title: '目标', key: 'target', render: (_, row) => row.targetOrigin ?? row.targetKind ?? '—' },
-        { title: '状态', dataIndex: 'status', render: (value: string) =>
-          value === 'ACTIVE' ? <Tag color="success">已绑定</Tag> : value === 'UNBOUND' ? '已解绑' : value },
+        { title: '状态', dataIndex: 'status', render: (value: string, row) =>
+          value === 'ACTIVE' ? <Tag color="success">已绑定</Tag>
+            : value === 'UNBOUND' ? <span id={statusId(row.id)} tabIndex={-1}>已解绑</span> : value },
         { title: '操作', key: 'actions', hidden: !onUnbind || !rows.some(canUnbind),
           render: (_, row) => onUnbind && canUnbind(row)
-            ? <Button danger disabled={pending} onClick={() => onUnbind(row)}>解除绑定</Button> : null }
+            ? <Button danger disabled={pending} onClick={() => onUnbind(row, () => document.getElementById(statusId(row.id)))}>解除绑定</Button> : null }
       ]}
     />
   );
