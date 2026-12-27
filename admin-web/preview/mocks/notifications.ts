@@ -46,7 +46,7 @@ const recipientStrategies = [
   ...item,
   sourceModule: 'iam',
   supportedChannels:
-    item.strategyType === 'FIXED_RECIPIENTS'
+    item.strategyType === 'FIXED_RECIPIENTS' || item.strategyType === 'TRIGGER_FIELD_RECIPIENT'
       ? ['INBOX', 'EMAIL', 'SMS', 'DINGTALK', 'HTTP_CALLBACK']
       : ['INBOX', 'EMAIL'],
   defaultChannels: ['INBOX'],

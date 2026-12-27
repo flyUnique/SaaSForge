@@ -337,14 +337,20 @@ function isMessageChannel(value: unknown): value is MessageChannel {
   return value === 'INBOX' || value === 'EMAIL' || value === 'SMS' || value === 'DINGTALK' || value === 'HTTP_CALLBACK';
 }
 
+export function triggerRecipientFieldIssue(field: string) {
+  if (!field) return '请填写收件人 ID 变量名';
+  if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(field)) {
+    return '变量名须以字母开头，只能包含字母、数字和下划线，最多 64 个字符';
+  }
+}
+
 export function triggerFieldRecipientConfigPayload(
   value: Record<string, unknown> | TriggerFieldRecipientConfigValue,
   validate: boolean
 ) {
   const config = normalizeTriggerFieldRecipientConfig(value as Record<string, unknown>);
-  if (validate && !config.recipientIdField) {
-    throw new Error('trigger-field-recipient-id-field-empty');
-  }
+  const issue = triggerRecipientFieldIssue(config.recipientIdField);
+  if (validate && issue) throw new Error(issue);
   const payload: Record<string, unknown> = {
     recipientType: config.recipientType,
     recipientIdField: config.recipientIdField
@@ -505,6 +511,13 @@ export function recipientChannelIssue(
   payload: Record<string, unknown> | undefined,
   selected: MessageChannel[] = []
 ) {
+  if (isTriggerFieldRecipientDefinition(definition)) {
+    const { recipientType } = normalizeTriggerFieldRecipientConfig(payload ?? {});
+    if (!triggerFieldRecipientChannels(recipientType).some(channel => selected.includes(channel))) {
+      return '请为当前收件人类型选择匹配的渠道';
+    }
+    return;
+  }
   if (!isFixedRecipientsDefinition(definition) && !isBizReferenceRecipientDefinition(definition)) return;
   if (!Array.isArray(payload?.recipients)) return;
   for (const [index, recipient] of payload.recipients.entries()) {

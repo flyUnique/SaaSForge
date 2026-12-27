@@ -271,3 +271,111 @@ test('验证码邮件事件自动推荐无需配置的收件人，手动发送�
   await expect(editor).toContainText('该策略无需配置，会根据触发上下文解析收件人');
   await expect(editor.getByText('新增配置项')).toHaveCount(0);
 });
+
+async function editTriggerRecipient(page: Page) {
+  await openMenu(page, '/platform/messages');
+  const main = page.locator('main');
+  const rule = main.locator('tr[data-row-key]:visible').filter({ hasText: '任务完成提醒' });
+  const dialog = page.getByRole('dialog').last();
+  const section = (name: string) => dialog.getByRole('tab', { name, exact: true }).click();
+  const chooseValue = (label: RegExp, value: string) =>
+    choose(page, dialog.getByRole('combobox', { name: label }), value);
+  const save = () => dialog.getByText('保存草稿', { exact: true }).click();
+  const field = dialog.getByRole('combobox', { name: '收件人 ID 变量名' });
+  const direct = dialog.getByRole('switch', { name: '字段为明文地址' });
+  const debug = async () => {
+    await expect(dialog).toBeHidden();
+    await rule.getByText('链路调试').click();
+    return () => dialog.getByRole('button', { name: '干跑校验' }).click();
+  };
+  await main.getByRole('tab', { name: '事件规则' }).click();
+  await rule.getByText('编辑', { exact: true }).click();
+  await section('收件人策略');
+  await chooseValue(/策略类型/, '触发字段收件人 (TRIGGER_FIELD_RECIPIENT)');
+  return { dialog, section, save, field, direct, chooseValue, debug };
+}
+
+test('触发字段策略校验变量名和渠道，收件人类型切换时重置明文开关，干跑清空变量不会复用示例', async ({
+  consolePage: page
+}) => {
+  const { dialog, field, direct, chooseValue, save, debug } = await editTriggerRecipient(page);
+  await expect(direct).toBeDisabled();
+  await save();
+  await expect(field).toBeFocused();
+  await field.fill('owner-id');
+  await save();
+  await expect(field).toBeFocused();
+  await expect(dialog).toContainText('变量名须以字母开头');
+  await field.fill('ownerId');
+  await field.press('Tab');
+  await chooseValue(/收件人类型/, '手机号');
+  await expect(dialog.getByText('短信', { exact: true })).toBeVisible();
+  await expect(direct).toBeEnabled();
+  await direct.click();
+  await expect(direct).toBeChecked();
+  await chooseValue(/收件人类型/, '系统用户');
+  await expect(direct).not.toBeChecked();
+  await expect(direct).toBeDisabled();
+  await expect(field).toHaveValue('ownerId');
+  await save();
+  const run = await debug();
+  await run();
+  await expect(dialog).toContainText('TRIGGER_FIELD_RECIPIENT · RESOLVED');
+  await dialog.getByText('高级选项（一般不用改）').click();
+  const json = dialog.getByRole('textbox', { name: '额外变量 JSON' });
+  await json.fill('{}');
+  await run();
+  await expect(dialog).toContainText('TRIGGER_FIELD_RECIPIENT_FIELD_MISSING');
+  await expect(dialog).not.toContainText('TRIGGER_FIELD_RECIPIENT · RESOLVED');
+  await json.fill('{"ownerId":"1002"}');
+  await run();
+  await expect(dialog).toContainText('TRIGGER_FIELD_RECIPIENT · RESOLVED');
+  await expect(dialog).not.toContainText('FIELD_MISSING');
+});
+
+test('邮箱触发字段在未开启明文时要求地址摘要，诊断后补充关联字段可重试', async ({ consolePage: page }) => {
+  const { dialog, section, save, field, direct, chooseValue, debug } = await editTriggerRecipient(page);
+  await chooseValue(/收件人类型/, '邮箱地址');
+  await field.fill('ownerId');
+  await field.press('Tab');
+  await expect(direct).not.toBeChecked();
+  await section('模板绑定');
+  await chooseValue(/渠道/, '邮件');
+  await save();
+  const run = await debug();
+  await run();
+  await expect(dialog).toContainText('TRIGGER_FIELD_RECIPIENT_HASH_FIELD_MISSING');
+  await dialog.getByText('高级选项（一般不用改）').click();
+  await dialog
+    .getByRole('textbox', { name: '额外变量 JSON' })
+    .fill('{"ownerId":"1002","ownerIdHash":"mock-address-reference"}');
+  await run();
+  await expect(dialog).toContainText('TRIGGER_FIELD_RECIPIENT · RESOLVED');
+  await expect(dialog).not.toContainText('HASH_FIELD_MISSING');
+});
+
+test('收件人类型与渠道冲突时拒绝保存，修正策略后无对应模板的通道在干跑中跳过', async ({ consolePage: page }) => {
+  const { dialog, field, chooseValue, save, debug } = await editTriggerRecipient(page);
+  await chooseValue(/收件人类型/, '邮箱地址');
+  await field.fill('ownerId');
+  await field.press('Tab');
+  const channels = dialog.getByRole('combobox', { name: /^\*?\s*渠道$/ });
+  await channels.press('ArrowDown');
+  const menu = await selectMenu(page, channels);
+  await menu.getByTitle('站内信', { exact: true }).click();
+  await menu.getByTitle('邮件', { exact: true }).click();
+  await channels.press('Escape');
+  await save();
+  await expect(channels).toBeFocused();
+  await expect(dialog.getByText('请为当前收件人类型选择匹配的渠道')).toBeVisible();
+  await channels.press('ArrowDown');
+  const retry = await selectMenu(page, channels);
+  await retry.getByTitle('邮件', { exact: true }).click();
+  await retry.getByTitle('站内信', { exact: true }).click();
+  await channels.press('Escape');
+  await save();
+  const run = await debug();
+  await run();
+  await expect(dialog).toContainText('TRIGGER_FIELD_RECIPIENT · SKIPPED');
+  await expect(dialog).not.toContainText('TRIGGER_FIELD_RECIPIENT · RESOLVED');
+});

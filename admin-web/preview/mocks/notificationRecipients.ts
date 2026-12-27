@@ -78,6 +78,23 @@ function address(recipientType: string, recipientId: string) {
   return { recipientType, recipientId };
 }
 
+// TriggerFieldRecipientStrategyResolver reads the submitted variables, even in a dry run.
+function triggerFieldFailure(strategy: RecipientStrategyBinding, variables: Fields) {
+  const config = strategy.configPayload ?? {};
+  const field = String(config.recipientIdField);
+  const present = (key: string) => {
+    const value = variables[key];
+    return typeof value === 'string' && value.trim() !== '';
+  };
+  if (!present(field)) return 'TRIGGER_FIELD_RECIPIENT_FIELD_MISSING: trigger recipient field is missing: ' + field;
+  if (!['EMAIL_ADDRESS', 'PHONE_NUMBER'].includes(String(config.recipientType)) || config.directAddressAllowed) return;
+  const keys = config.recipientAddressHashField
+    ? [String(config.recipientAddressHashField)]
+    : [field + 'Hash', field + 'AddressHash', 'recipientHash', 'addressHash'];
+  if (!keys.some(present))
+    return 'TRIGGER_FIELD_RECIPIENT_HASH_FIELD_MISSING: trigger recipient address hash field is missing for: ' + field;
+}
+
 export function resolveRecipients(
   directory: Directory,
   strategies: RecipientStrategyBinding[],
@@ -94,7 +111,12 @@ export function resolveRecipients(
         resolvedCount: 0,
         detail: 'skipped for current template channels'
       };
-    const resolved = targets(strategy, directory, { ...taskSample, ...(body.variables as Fields) });
+    const variables = (body.variables as Fields) ?? {};
+    if (strategy.strategyType === 'TRIGGER_FIELD_RECIPIENT') {
+      const detail = triggerFieldFailure(strategy, variables);
+      if (detail) return { strategyType: strategy.strategyType, status: 'FAILED', resolvedCount: 0, detail };
+    }
+    const resolved = targets(strategy, directory, variables);
     if (!resolved.length) {
       if (strategy.required && applicable.some((template) => template.render))
         throw new MockFailure('未找到符合条件的收件人');

@@ -127,17 +127,20 @@ function CompositionEditor({
     const frame = window.requestAnimationFrame(() => {
       setFieldFocus(undefined);
       const [section, index, field] = fieldFocus.name;
-      // The channel selector in a recipient row is part of configPayload, not a registered Form field.
-      if (section === 'recipientStrategies' && field === 'channels') {
-        const empty = recipientSection.current?.querySelector<HTMLInputElement>(
-          `input[id^="strategy-${index}-"][id$="-channels"][aria-invalid="true"]`
+      // Nested recipient controls belong to configPayload and have no individual Form field.
+      if (section === 'recipientStrategies' && (field === 'channels' || field === 'configPayload')) {
+        const invalid = recipientSection.current?.querySelector<HTMLInputElement>(
+          `input[id^="strategy-${index}-"][aria-invalid="true"]:not(:disabled)`
         );
-        if (empty) {
-          empty.focus();
+        if (invalid) {
+          invalid.focus();
           return;
         }
       }
-      form.scrollToField(fieldFocus.name, { focus: true, block: 'center' });
+      const name = section === 'recipientStrategies' && field === 'configPayload'
+        ? [section, index, 'strategyType']
+        : fieldFocus.name;
+      form.scrollToField(name, { focus: true, block: 'center' });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [activeSection, fieldFocus, form, open, editingDisabled]);
@@ -353,7 +356,7 @@ function CompositionEditor({
           )
         );
       } catch {
-        revealField(['recipientStrategies', index, 'strategyType']);
+        revealField(['recipientStrategies', index, 'configPayload']);
         editor.setError(`收件人策略 #${index + 1} 配置有误，请检查当前分区。`);
         return;
       }

@@ -32,6 +32,7 @@ import {
   bizReferenceFieldChannelOptions,
   bizReferenceFieldInfoText,
   triggerFieldRecipientConfigPayload,
+  triggerRecipientFieldIssue,
   isTriggerAddressRecipientType,
   triggerRecipientFieldOptions,
   triggerRecipientIdFieldInfo,
@@ -270,6 +271,7 @@ export function TriggerFieldRecipientConfigEditor({
   const directAddressAllowedId = `${idPrefix}-direct-address-allowed`;
   const isAddressRecipient = isTriggerAddressRecipientType(config.recipientType);
   const recipientIdFieldInfo = triggerRecipientIdFieldInfo(triggerDefinition, config.recipientIdField);
+  const fieldIssue = triggerRecipientFieldIssue(config.recipientIdField);
 
   function emit(nextConfig: TriggerFieldRecipientConfigValue) {
     onChange(triggerFieldRecipientConfigPayload(nextConfig, false));
@@ -298,9 +300,16 @@ export function TriggerFieldRecipientConfigEditor({
           </Form.Item>
         </Col>
         <Col xs={24} sm={10}>
-          <Form.Item label="收件人 ID 变量名" htmlFor={recipientIdFieldId} extra={recipientIdFieldInfo}>
+          <Form.Item
+            label="收件人 ID 变量名"
+            htmlFor={recipientIdFieldId}
+            extra={recipientIdFieldInfo}
+            validateStatus={fieldIssue ? 'error' : undefined}
+            help={fieldIssue}
+          >
             <AutoComplete
               id={recipientIdFieldId}
+              aria-invalid={Boolean(fieldIssue) || undefined}
               placeholder="选择或输入事件 payload 变量名"
               value={config.recipientIdField || undefined}
               options={triggerRecipientFieldOptions(triggerDefinition)}
