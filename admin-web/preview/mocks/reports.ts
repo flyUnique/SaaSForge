@@ -533,7 +533,13 @@ export function createReportsDemo(
     }
     if (action === 'preview' && method === 'POST') {
       const target = versionOf(key, String(body.reportVersionId ?? report.currentDraftVersionId));
-      return calculate(target, body.parameters as Record<string, ReportScalar>);
+      try {
+        return calculate(target, body.parameters as Record<string, ReportScalar>);
+      } catch (error) {
+        if (error instanceof MockFailure && error.code === 'REPORT_DATASET_ROW_LIMIT')
+          throw new MockFailure(error.message, 400, 'REPORT_LIMIT_EXCEEDED');
+        throw error;
+      }
     }
     if (!['draft', 'publish', 'validate'].includes(action)) return undefined;
     const draft = versionOf(key, report.currentDraftVersionId);

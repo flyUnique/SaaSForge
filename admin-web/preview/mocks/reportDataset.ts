@@ -93,7 +93,8 @@ export function reportDataset(
     }
     const data = datasetResult(
       { ...version, maxRows: Math.min(binding.maximumRows, catalog.maximumRows) },
-      { viewerFilterValues }
+      { viewerFilterValues },
+      () => new MockFailure('数据集结果超过最大行数，请缩小查询范围或调整数据集上限', 400, 'REPORT_DATASET_ROW_LIMIT')
     );
     const columns = binding.selectedFields.map((columnKey) => ({
       columnKey,

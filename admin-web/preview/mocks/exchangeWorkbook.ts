@@ -207,14 +207,12 @@ export function exportSheet(version: Fields, query: Fields, parameters: Fields):
     {
       parameterSchemaSnapshot: JSON.stringify(schema),
       outputSchemaSnapshot: JSON.stringify(query.outputSchema),
-      // Like the JDBC executor, read one extra row so an oversized export cannot look complete.
-      maxRows: maxRows + 1,
+      maxRows,
       bindings: names.map((name) => ({ name, required: schema.required?.includes(name), value: parameters[name] }))
     },
-    {}
+    {},
+    () => new MockFailure('导出结果超过最大行数 ' + maxRows, 400, 'EXCHANGE_EXPORT_ROW_LIMIT_EXCEEDED')
   );
-  if (rows.length > maxRows)
-    throw new MockFailure('导出结果超过最大行数 ' + maxRows, 400, 'EXCHANGE_EXPORT_ROW_LIMIT_EXCEEDED');
   if (headers.some((header) => !columns.includes(header)))
     throw new MockFailure('模板表头不匹配当前查询输出', 400, 'EXCHANGE_EXPORT_HEADERS_INVALID');
   const values = rows.map((row) =>

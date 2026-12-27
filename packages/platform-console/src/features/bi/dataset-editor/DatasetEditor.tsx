@@ -1,3 +1,4 @@
+import { ApiError } from '../../../shared/api/httpClient';
 import { CopyableText } from '../../../shared/design/CopyableText';
 import { useBiEditorLoad } from '../resource-editor/useBiEditorLoad';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
@@ -79,6 +80,11 @@ export function DatasetEditor({
   const [version, setVersion] = useState<BiDatasetVersion>();
   const [validation, setValidation] = useState<BiValidationResult>();
   const [preview, setPreview] = useState<BiDatasetQueryResult>();
+  const [previewError, setPreviewError] = useState<string>();
+  useEffect(() => {
+    setPreview(undefined);
+    setPreviewError(undefined);
+  }, [versionId, changes.definitionDirty, previewValues]);
   const [datasetVersionNo, setDatasetVersionNo] = useState<BiVersionNo>();
   const [error, setError] = useState<string>();
   const operation = useBiEditorAction(versionId, setError);
@@ -275,6 +281,8 @@ export function DatasetEditor({
       setError('请先保存草稿');
       return;
     }
+    setPreview(undefined);
+    setPreviewError(undefined);
     setPreviewLoading(true);
     try {
       const previewVersion = version.status === 'DRAFT' ? previewDatasetVersion : previewPublishedDatasetVersion;
@@ -284,8 +292,10 @@ export function DatasetEditor({
       if (!isCurrent()) return;
       setPreview(result);
     } catch (caught) {
-      if (isCurrent()) setPreview(undefined);
-      if (isCurrent()) setError(caught instanceof Error && caught.message.trim() ? caught.message : '预览失败');
+      if (!isCurrent()) return;
+      setPreviewError(caught instanceof ApiError && caught.code === 'BI_RESULT_TOO_LARGE'
+        ? '查询结果超过最大行数或大小限制，请缩小筛选范围或调整数据集上限。'
+        : caught instanceof Error && caught.message.trim() ? caught.message : '预览失败');
     } finally {
       if (isCurrent()) setPreviewLoading(false);
     }
@@ -354,7 +364,7 @@ export function DatasetEditor({
     >
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       {notice}
-      {error && <Alert type="error" showIcon message={error} />}
+      {(error || previewError) && <Alert type="error" showIcon message={error ?? previewError} />}
         {immutableDefinition && <Alert type="info" showIcon message="版本定义只读" description={permissions.canWrite ? '名称和描述可通过“保存信息”维护。修改定义请在资源列表创建草稿。' : '修改定义请在资源列表创建草稿。'} />}
       {displayedQueryVersionId ? <Typography.Text type="secondary">
         当前查询版本 <CopyableText label="当前查询版本" value={displayedQueryVersionId} />

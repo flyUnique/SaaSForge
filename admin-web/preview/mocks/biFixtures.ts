@@ -156,13 +156,17 @@ function sampleValue({ name, type }: BiDatasetQueryColumn, row: Sale): BiScalarP
   }
 }
 
-export function datasetResult(version: Fields, body: Fields, source = sales) {
+export function datasetResult(
+  version: Fields,
+  body: Fields,
+  rowLimitFailure = () => new MockFailure('BI result is too large', 400, 'BI_RESULT_TOO_LARGE')
+) {
   const filters = (body.viewerFilterValues ?? {}) as Record<string, BiScalarPayload>;
   const parameters = datasetParametersFromSchema(String(version.parameterSchemaSnapshot));
   const columns = outputColumns(String(version.outputSchemaSnapshot));
   const allowed = new Set<string>();
   const invalid = () => new MockFailure('请检查预览参数的名称和类型', 400, 'BI_FILTER_INVALID');
-  let data = source;
+  let data = sales;
   for (const binding of version.bindings as DatasetParameterBinding[]) {
     const { name, type, viewerFilterKey = name } = binding;
     let value = binding.value;
@@ -182,7 +186,9 @@ export function datasetResult(version: Fields, body: Fields, source = sales) {
     if (sampleColumn(name)) data = data.filter((row) => String(row[name]) === String(value));
   }
   if (Object.keys(filters).some((key) => !allowed.has(key))) throw invalid();
-  const rows = data.slice(0, Number(version.maxRows)).map((row) => ({
+  // JDBC rejects excess rows after query parameters have been applied. Returning a prefix changes aggregates.
+  if (data.length > Number(version.maxRows)) throw rowLimitFailure();
+  const rows = data.map((row) => ({
     values: Object.fromEntries(columns.map((col) => [col.name, sampleValue(col, row)]))
   }));
   return { rows, columns: columns.map((col) => col.name), refreshedAt: new Date().toISOString() };

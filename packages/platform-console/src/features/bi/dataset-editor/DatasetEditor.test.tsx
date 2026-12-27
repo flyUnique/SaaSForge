@@ -201,6 +201,33 @@ describe('DatasetEditor', () => {
     expect(screen.queryByRole('navigation', { name: /步骤/ })).not.toBeInTheDocument();
   });
 
+  it('invalidates a preview and its size warning on filter edits without modifying the published definition', async () => {
+    const user = userEvent.setup();
+    const parameterSchemaSnapshot = '{"type":"object","properties":{"region":{"type":"string"}}}';
+    vi.spyOn(biApi, 'listPublishedQueryCatalog').mockResolvedValue([{ ...publishedQuery, parameterSchemaSnapshot }]);
+    vi.spyOn(biApi, 'getDatasetVersion').mockResolvedValue({
+      ...draftVersion, status: 'PUBLISHED', parameterSchemaSnapshot,
+      bindings: [{ name: 'region', type: 'VIEWER_FILTER', viewerFilterKey: 'area', required: false, value: null }]
+    });
+    vi.spyOn(biApi, 'getDataset').mockResolvedValue(dataset);
+    const run = vi.spyOn(biApi, 'previewPublishedDatasetVersion')
+      .mockRejectedValueOnce(new ApiError('server', 'BI result is too large', 400, 'BI_RESULT_TOO_LARGE'))
+      .mockResolvedValue({ columns: [], rows: [], refreshedAt: '2026-10-01T00:00:00Z' });
+    render(<DatasetEditor embedded versionId="201" />);
+    const filter = await screen.findByLabelText('region 预览值');
+    const preview = screen.getByRole('button', { name: '预览' });
+    await user.click(preview);
+    expect(await screen.findByText(/查询结果超过最大行数/)).toBeInTheDocument();
+    fireEvent.change(filter, { target: { value: '华北' } });
+    expect(screen.queryByText(/查询结果超过最大行数/)).toBeNull();
+    await user.click(preview);
+    expect(await screen.findByText('预览成功，没有返回数据')).toBeInTheDocument();
+    fireEvent.change(filter, { target: { value: '华东' } });
+    expect(screen.queryByText('预览成功，没有返回数据')).toBeNull();
+    expect(preview).toBeEnabled();
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it.each([true, false])('previews an immutable published version only with its native dataset-write capability (%s)', async canWrite => {
     const user = userEvent.setup();
     const published = vi.spyOn(biApi, 'previewPublishedDatasetVersion').mockResolvedValue({ columns: [], rows: [], refreshedAt: '2026-10-01T00:00:00Z' });

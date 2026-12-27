@@ -2147,6 +2147,9 @@ function reportDesignerErrorMessage(error: unknown, fallback: string): string {
     if (error.code === 'BI_DATASET_FILTER_INVALID') {
       return 'BI 数据集筛选参数不合法：请检查参数类型、取值范围和绑定关系。';
     }
+    if (error.code === 'REPORT_LIMIT_EXCEEDED') {
+      return '报表超出限制，请检查数据集最大行数、重复区域和工作簿大小。';
+    }
     if (error.code === 'REPORT_INVALID_REQUEST') {
       return '预览请求参数不合法，请刷新页面后重试。';
     }

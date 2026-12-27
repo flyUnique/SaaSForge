@@ -158,6 +158,28 @@ test('绑定日报后设置排序、重复区域和结果槽位，明细和汇�
   expect(await firstSheetXml(page)).toMatch(/875.*西北.*华中.*西南.*华北.*华南.*华东/);
 });
 
+test('报表预览不截断超限结果，修改数据集上限后重新取数并汇总全部记录', async ({ consolePage: page }) => {
+  const { btn, go, formula } = await startReport(page, false);
+  const drawer = await beginBinding(page, 'SALES_DAILY');
+  await drawer.getByLabel('最大行数').fill('5');
+  await saveDailyBinding(page, drawer);
+  await go('A1');
+  await formula.fill('SUM(DATASET:orders.quantity)');
+  await formula.press('Enter');
+  await btn('预览').click();
+  await expect(page.getByText(/报表超出限制，请检查数据集最大行数/)).toBeVisible();
+  await expect(btn('预览结果')).toBeDisabled();
+  await btn('编辑数据集 orders').click();
+  const edit = page.getByRole('dialog', { name: '编辑数据集' });
+  await expect(edit.getByLabel('最大行数')).toHaveValue('5');
+  await edit.getByLabel('最大行数').fill('6');
+  await edit.getByRole('button', { name: '保存数据集' }).click();
+  await expect(edit).toBeHidden();
+  await btn('预览').click();
+  await expect(page.getByRole('region', { name: '用户呈现预览' })).toContainText('875');
+  await expect(page.getByText(/报表超出限制，请检查数据集最大行数/)).toHaveCount(0);
+});
+
 test('自定义页面使用第二版经营汇总，校验唯一排序，运行和只读分享均按两行翻页', async ({ consolePage: page }) => {
   const { btn, saveAndCheck } = await startReport(page, false);
   const drawer = await beginBinding(page, 'SALES_DAILY');

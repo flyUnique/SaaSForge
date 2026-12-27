@@ -65,12 +65,20 @@ test('必填的查看者筛选未输入时预览报错，输入后按值预览�
   await expect(main).toContainText(/缺少.*region|region.*必填/);
   await expect(main).not.toContainText('预览成功');
   await region.fill('华北');
+  await expect(main).not.toContainText(/缺少.*region|region.*必填/);
   await preview.click();
   await expect(main).toContainText('预览成功，返回 1 行');
   await expect(main.getByRole('cell', { name: '华北', exact: true })).toBeVisible();
   await region.fill('无匹配地区');
+  await expect(main).not.toContainText('预览成功');
+  await expect(main.getByRole('cell', { name: '华北', exact: true })).toHaveCount(0);
+  await expect(preview).toBeEnabled();
   await preview.click();
   await expect(main).toContainText('预览成功，没有返回数据');
+  await main.getByText('高级设置', { exact: true }).click();
+  await main.getByLabel('最大行数').fill('20');
+  await expect(main).not.toContainText('预览成功');
+  await expect(preview).toBeDisabled();
   await expect(main.getByRole('cell', { name: '华北', exact: true })).toHaveCount(0);
 });
 

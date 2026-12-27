@@ -137,7 +137,16 @@ test('新增数据集保留校验失败的输入，提交后校验、预览、�
   await editor.getByLabel('保存草稿').click();
   await editor.getByLabel('校验', { exact: true }).click();
   await editor.getByLabel('预览', { exact: true }).click();
-  await expect(editor).toContainText('预览成功，返回 2 行');
+  const overLimit = editor.getByText(/查询结果超过最大行数/);
+  await expect(overLimit).toBeVisible();
+  await expect(editor).not.toContainText('预览成功');
+  await editor.getByLabel('最大行数').fill('6');
+  await expect(overLimit).toBeHidden();
+  await expect(editor.getByLabel('预览', { exact: true })).toBeDisabled();
+  await editor.getByLabel('保存草稿').click();
+  await editor.getByLabel('校验', { exact: true }).click();
+  await editor.getByLabel('预览', { exact: true }).click();
+  await expect(editor).toContainText('预览成功，返回 6 行');
   await expect(editor).toContainText('华南');
   await editor.getByLabel('发布', { exact: true }).click();
   await expect(editor).toContainText('版本定义只读');
