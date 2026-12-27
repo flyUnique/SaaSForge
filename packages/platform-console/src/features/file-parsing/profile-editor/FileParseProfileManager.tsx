@@ -712,19 +712,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
             options={detail.versions.map(version => ({ value: version.profileVersionId, label: `${version.status === 'DRAFT' ? '草稿' : version.status === 'PUBLISHED' ? '已发布' : '历史'} v${version.versionNo} · ${version.profileVersionId}` }))}
             onChange={selectVersion} />
           {displayedVersion?.profileVersionId !== (detail.draftVersion ?? detail.currentVersion)?.profileVersionId && <Button disabled={detailInteraction.pending} onClick={() => selectVersion()}>查看最新版本</Button>}
-          <Popover title="版本信息" trigger="click" placement="bottomRight" content={(
-            <Descriptions bordered size="small" column={1} className="file-parse-profile-version-info">
-              <Descriptions.Item label="配置编码">{detail.profileCode}</Descriptions.Item>
-              <Descriptions.Item label="状态">{profileStatusLabel(detail.status)}</Descriptions.Item>
-              <Descriptions.Item label="名称">{detail.displayName}</Descriptions.Item>
-              <Descriptions.Item label="业务处理器">{detail.businessHandlerCode}</Descriptions.Item>
-              <Descriptions.Item label="当前版本 ID">{detail.currentVersionId ?? '-'}</Descriptions.Item>
-              <Descriptions.Item label="修订号">{detail.rowVersionNo}</Descriptions.Item>
-              <Descriptions.Item label="显示版本 ID">{displayedVersion?.profileVersionId ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="版本修订号">{displayedVersion?.rowVersionNo ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="内容摘要">{displayedVersion?.contentHash ?? '—'}</Descriptions.Item>
-            </Descriptions>
-          )}><Button type="text">版本信息</Button></Popover>
+          <ProfileVersionInfo detail={detail} displayedVersion={displayedVersion} />
           <Tooltip title={goldenDisabledReason}><span><Button size="small" disabled={Boolean(goldenDisabledReason)} onClick={() => { if (!goldenDisabledReason && goldenHref) navigate(goldenHref); }}>进入 Golden 验证</Button></span></Tooltip>
           {goldenDisabledReason && <Typography.Text type="secondary" className="file-parse-profile-golden-note">{goldenDisabledReason}</Typography.Text>}
         </div>
@@ -937,6 +925,36 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
       </Modal>
     </Space>
   )}</>;
+}
+
+function ProfileVersionInfo({ detail, displayedVersion }: {
+  detail: FileParseProfileDetail; displayedVersion?: FileParseProfileVersion | null;
+}) {
+  const [open, setOpen] = useState(false);
+  return <Popover title="版本信息" trigger="click" placement="bottomRight" open={open} onOpenChange={setOpen}
+    content={(
+      <Descriptions bordered size="small" column={1} className="file-parse-profile-version-info">
+        <Descriptions.Item label="配置编码">{detail.profileCode}</Descriptions.Item>
+        <Descriptions.Item label="状态">{profileStatusLabel(detail.status)}</Descriptions.Item>
+        <Descriptions.Item label="名称">{detail.displayName}</Descriptions.Item>
+        <Descriptions.Item label="业务处理器">{detail.businessHandlerCode}</Descriptions.Item>
+        <Descriptions.Item label="当前版本 ID">{detail.currentVersionId ?? '-'}</Descriptions.Item>
+        <Descriptions.Item label="修订号">{detail.rowVersionNo}</Descriptions.Item>
+        <Descriptions.Item label="显示版本 ID">{displayedVersion?.profileVersionId ?? '—'}</Descriptions.Item>
+        <Descriptions.Item label="版本修订号">{displayedVersion?.rowVersionNo ?? '—'}</Descriptions.Item>
+        <Descriptions.Item label="内容摘要">{displayedVersion?.contentHash ?? '—'}</Descriptions.Item>
+      </Descriptions>
+    )}>
+    <Button type="text" aria-expanded={open} onKeyDown={event => {
+      if (!open) return;
+      if (event.key === 'Tab') setOpen(false);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+      }
+    }}>版本信息</Button>
+  </Popover>;
 }
 
 function updateDraftVersion(

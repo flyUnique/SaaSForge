@@ -177,3 +177,58 @@ test('跨区创建遇到缺少页数和重复编码时保留表单，修正后�
   await main.getByRole('button', { name: '返回列表' }).click();
   await expect(main.locator('tr[data-row-key]').filter({ hasText: '校验输入' })).toHaveCount(1);
 });
+
+async function editBatchProfile(page: Page, narrow: boolean) {
+  await openMenu(page, '/platform/file-parsing/profiles');
+  if (narrow) await page.setViewportSize({ width: 657, height: 989 });
+  const main = page.locator('main');
+  const rows = narrow
+    ? main.getByRole('region', { name: '解析配置列表' }).getByRole('listitem')
+    : main.locator('tr[data-row-key]');
+  const row = rows.filter({ hasText: '批量文档解析' });
+  const edit = row.getByRole('button', { name: '编辑', exact: true });
+  await edit.click();
+  const drawer = page.getByRole('dialog', { name: /编辑解析配置/ });
+  await expect(drawer.getByLabel('最大页数')).toHaveValue('20');
+  const fullEditor = async () => {
+    await drawer.getByRole('button', { name: '打开完整编辑' }).click();
+    await expect(drawer).toBeHidden();
+    await expect(main).toContainText('编辑 · 批量文档解析');
+  };
+  return { main, row, drawer, edit, fullEditor };
+}
+
+for (const narrow of [true, false]) {
+  test(
+    (narrow ? '窄屏' : '桌面') + '先关闭版本信息，再退出配置抽屉，完整编辑也能键盘收起版本信息',
+    async ({ consolePage: page }) => {
+      const { main, drawer, edit, fullEditor } = await editBatchProfile(page, narrow);
+      const info = page.getByRole('tooltip').filter({ hasText: '显示版本 ID' });
+      const open = drawer.getByRole('button', { name: '版本信息' });
+      await open.click();
+      await expect(info).toContainText('301');
+      await page.keyboard.press('Escape');
+      await expect(info).toBeHidden();
+      await expect(drawer).toBeVisible();
+      await expect(open).toBeFocused();
+      await expect(open).toHaveAttribute('aria-expanded', 'false');
+      await page.keyboard.press('Escape');
+      await expect(drawer).toBeHidden();
+      await expect(edit).toBeFocused();
+      await edit.press('Enter');
+      await fullEditor();
+      const version = main.getByRole('button', { name: '版本信息' });
+      await version.press('Enter');
+      await expect(info).toBeVisible();
+      await expect(version).toHaveAttribute('aria-expanded', 'true');
+      await page.keyboard.press('Escape');
+      await expect(info).toBeHidden();
+      await expect(version).toBeFocused();
+      await version.press('Space');
+      await expect(info).toBeVisible();
+      await page.keyboard.press('Tab');
+      await expect(info).toBeHidden();
+      await expect(main.getByRole('button', { name: '返回列表' })).toBeVisible();
+    }
+  );
+}
