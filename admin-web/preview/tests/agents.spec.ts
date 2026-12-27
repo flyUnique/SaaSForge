@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { test, openMenu, choose } from './console';
+import { test, openMenu, choose, selectMenu } from './console';
 
 test('创建向导校验必填项，发布后只绑定新版本，查看详情与版本历史', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/agents');
@@ -66,6 +66,31 @@ test('创建向导校验必填项，发布后只绑定新版本，查看详情�
     .toBe(true);
   await page.setViewportSize({ width: 1366, height: 900 });
   await next.click();
+  const audience = drawer.getByLabel('受众');
+  await choose(page, drawer.getByLabel('输入分级'), '受限');
+  await choose(page, drawer.getByLabel('输出分级'), '机密');
+  await audience.press('Backspace');
+  await next.click();
+  await expect(audience).toBeFocused();
+  await audience.click();
+  await audience.fill('review-team,    ,');
+  await audience.press('Tab');
+  await expect(drawer).toContainText('review-team');
+  await next.click();
+  await expect(audience).toBeFocused();
+  await expect(drawer).toContainText('受众不能只包含空白字符');
+  await audience.press('Backspace');
+  await audience.press('ArrowDown');
+  await audience.fill('quality-team');
+  await (await selectMenu(page, audience)).getByTitle('quality-team', { exact: true }).click();
+  await audience.press('Escape');
+  await action('上一步').click();
+  await expect(combo('能力 1')).toBeVisible();
+  await next.click();
+  await expect(drawer).toContainText('review-team');
+  await expect(drawer).toContainText('quality-team');
+  await expect(drawer).toContainText('受限');
+  await expect(drawer).toContainText('机密');
   const advanced = drawer.getByText('高级', { exact: true });
   await advanced.click();
   const duration = drawer.getByLabel('最大耗时 ms');
@@ -112,4 +137,31 @@ test('创建向导校验必填项，发布后只绑定新版本，查看详情�
   await row.getByText('版本历史').click();
   await expect(drawer).toHaveAccessibleName(/^Agent 发布版本 · \d+$/);
   await expect(drawer).toContainText('版本 1');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await main.getByRole('tab', { name: '运行调试' }).click();
+  await main.getByText('发起 Agent Run').click();
+  await choose(page, drawer.getByRole('combobox', { name: 'Agent Definition' }), '写作助手 (demo-writer)');
+  await expect(drawer).toContainText('prod');
+  await drawer.getByLabel('用户消息').fill('整理摘要');
+  // 会话页面只展示正文。核对同一次本地响应中的分级，不补发请求。
+  const classifications = await page.evaluateHandle(() => {
+    const local = window.fetch;
+    const seen: Record<string, string> = {};
+    window.fetch = async (input, init) => {
+      const response = await local(input, init);
+      const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+      if (response.ok && /\/agent-threads\/\d+\/conversation$/.test(path)) {
+        const { data } = await response.clone().json();
+        for (const { summary } of data.messages) seen[summary.role] = summary.dataClassification;
+        if (seen.ASSISTANT) window.fetch = local;
+      }
+      return response;
+    };
+    return seen;
+  });
+  await action('提交运行').click();
+  await expect(drawer).toContainText('本次输入：整理摘要');
+  await expect.poll(() => classifications.jsonValue()).toEqual({ USER: 'RESTRICTED', ASSISTANT: 'CONFIDENTIAL' });
+  await classifications.dispose();
 });

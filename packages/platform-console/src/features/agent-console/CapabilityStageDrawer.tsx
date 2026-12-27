@@ -10,6 +10,7 @@ import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { JsonObjectEditor, type JsonObjectEditorHandle } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { useAuth } from '../auth/AuthProvider';
 import { MetadataVersionsAction } from '../metadata-change/MetadataVersionsAction';
+import { requiredAgentTags, normalizeAgentTags } from './agentTagRules';
 import { parseBudgetInput, positiveIntegerBudgetRule, textBudgetRule } from './agentBudgetFormRules';
 import { approvalModeLabels, classificationLabels, enumOptions, riskLabels } from './agentEnumLabels';
 
@@ -65,7 +66,7 @@ export function CapabilityStageDrawer({ open, metadataScope, capabilities, onClo
         const next = await stageAgentCapability({ metadataScope, code: values.code.trim(), name: values.name.trim(), version: values.version,
           specification: { executionTarget: values.executionTarget, dataClassification: values.dataClassification,
             requiredPermissions: values.requiredPermissions, allowedPrincipalTypes: values.allowedPrincipalTypes,
-            allowedAuthenticationMethods: values.allowedAuthenticationMethods, audiences: [...new Set(values.audiences.map(value => value.trim()))],
+            allowedAuthenticationMethods: values.allowedAuthenticationMethods, audiences: normalizeAgentTags(values.audiences),
             riskLevel: values.riskLevel, minimumApprovalMode: values.minimumApprovalMode, idempotencyMode: values.idempotencyMode,
             timeoutMillis: values.timeoutMillis, maxInputBytes: values.maxInputBytes, maxOutputBytes: values.maxOutputBytes,
             compensationCapabilityVersionId: values.compensationCapabilityVersionId,
@@ -115,8 +116,7 @@ export function CapabilityStageDrawer({ open, metadataScope, capabilities, onClo
           </Form.Item>
           <Form.Item name="allowedPrincipalTypes" label="允许主体" rules={[{ required: true, type: 'array', min: 1 }]}><Select mode="multiple" options={['SYS_USER', 'CUSTOMER', 'GRANT', 'ANONYMOUS', 'SYSTEM'].map(value => ({ value, label: value }))} /></Form.Item>
           <Form.Item name="allowedAuthenticationMethods" label="允许认证方式" rules={[{ required: true, type: 'array', min: 1 }]}><Select mode="multiple" options={['BEARER', 'API_KEY'].map(value => ({ value, label: value }))} /></Form.Item>
-          <Form.Item name="audiences" label="受众" rules={[{ required: true, type: 'array', min: 1, message: '请至少填写一个受众' },
-            { type: 'array', defaultField: { type: 'string', whitespace: true, message: '受众不能只包含空白字符' } }]}><Select mode="tags" /></Form.Item>
+          <Form.Item name="audiences" label="受众" rules={[requiredAgentTags('受众')]}><Select mode="tags" /></Form.Item>
           <Form.Item name="riskLevel" label="风险级别" rules={[{ required: true }]}><Select options={enumOptions(riskLabels)} /></Form.Item>
           <Form.Item name="minimumApprovalMode" label="最低审批要求" rules={[{ required: true }]}><Select options={enumOptions(approvalModeLabels)} /></Form.Item>
           <Form.Item name="idempotencyMode" label="幂等要求" rules={[{ required: true }]}><Select options={['IDEMPOTENT', 'IDEMPOTENCY_KEY_REQUIRED', 'NON_IDEMPOTENT'].map(value => ({ value, label: value }))} /></Form.Item>

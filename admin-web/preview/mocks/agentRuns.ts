@@ -92,13 +92,15 @@ export function createAgentRuns(
   }
   function append(room: Conversation, role: string, content: unknown, runId: string, createdAt: string) {
     const messageSequence = String(room.messages.length + 1);
+    const agent = catalog.get(String(room.thread.agentDefinitionId));
+    const policy = catalog.fixed(agent, room.thread.agentReleaseId).content as Fields;
     const summary = {
       messageId: next(),
       threadId: room.thread.threadId,
       runId,
       messageSequence,
       role,
-      dataClassification: 'INTERNAL',
+      dataClassification: role === 'USER' ? policy.inputMessageClassification : policy.outputMessageClassification,
       safeSummary: role === 'USER' ? '用户输入' : '助手回答',
       contentAvailable: true,
       createdAt,

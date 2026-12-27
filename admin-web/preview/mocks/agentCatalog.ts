@@ -1,3 +1,4 @@
+import { governanceList } from './agentCapabilityValidation';
 import { agentAliasError } from '../../../packages/platform-console/src/entities/agent/alias';
 import { historyResult, publicationActions } from './history';
 import {
@@ -364,7 +365,13 @@ export function createAgentCatalog(tenantId: string) {
       );
       return { skillRef, skillReleaseId: s.releaseId, contentHash: s.contentHash };
     });
-    const content = { ...draftDefaults(), ...config, capabilityBindings, skillBindings };
+    const content = {
+      ...draftDefaults(),
+      ...config,
+      audiences: governanceList(config.audiences, '受众'),
+      capabilityBindings,
+      skillBindings
+    };
     const release = stage(agent, content, await contentDigest(content));
     return Object.assign(release, { idempotencyKey });
   }

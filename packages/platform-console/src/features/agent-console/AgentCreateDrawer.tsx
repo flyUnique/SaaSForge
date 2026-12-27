@@ -1,3 +1,4 @@
+import { requiredAgentTags, normalizeAgentTags } from './agentTagRules';
 import { agentAliasError } from '../../entities/agent/alias';
 import { validateForm } from '../../shared/utils/formValidation';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
@@ -325,7 +326,7 @@ export function AgentCreateDrawer({
           outputSchema: schema,
           capabilityRefs,
           skillRefs,
-          audiences: values.audiences,
+          audiences: normalizeAgentTags(values.audiences),
           maxModelTurns: values.maxModelTurns,
           maxToolCalls: values.maxToolCalls,
           maxWriteActions: values.maxWriteActions,
@@ -511,7 +512,7 @@ export function AgentCreateDrawer({
             <Form.Item label="审批模式下限" name="minimumApprovalMode" rules={[{ required: true }]}>
               <Select options={enumOptions(approvalModeLabels)} />
             </Form.Item>
-            <Form.Item label="受众" name="audiences" rules={[{ required: true, type: 'array', min: 1 }]}>
+            <Form.Item label="受众" name="audiences" rules={[requiredAgentTags('受众')]}>
               <Select mode="tags" tokenSeparators={[',']} />
             </Form.Item>
             <Collapse

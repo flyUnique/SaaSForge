@@ -1,4 +1,5 @@
 import { mcpToolLimits, normalizeTextBudget, validMcpToolLimit } from '../../entities/agent/budget';
+import { requiredAgentTags, normalizeAgentTags } from './agentTagRules';
 import { parseBudgetInput, positiveIntegerBudgetRule } from './agentBudgetFormRules';
 import { mcpAvailability } from './mcpAvailability';
 import { MetadataVersionsAction } from '../metadata-change/MetadataVersionsAction';
@@ -92,7 +93,8 @@ export function McpDiscoveryDrawer({
     return editor.submit(async current => {
       const values = publication.current ?? (await form.validateFields());
       if (!current()) return;
-      publication.current ??= { ...values, capabilityCode: values.capabilityCode.trim(),
+      publication.current ??= { ...values, requiredPermissions: normalizeAgentTags(values.requiredPermissions),
+        capabilityCode: values.capabilityCode.trim(),
         capabilityName: values.capabilityName.trim(), snapshotId: snapshot.snapshotId };
       setError(undefined);
       try {
@@ -211,8 +213,7 @@ export function McpDiscoveryDrawer({
             <Form.Item
               label="所需权限"
               name="requiredPermissions"
-              rules={[{ required: true, type: 'array', min: 1, message: '请至少填写一项所需权限' },
-                { type: 'array', defaultField: { type: 'string', whitespace: true, message: '权限不能只包含空白字符' } }]}
+              rules={[requiredAgentTags('所需权限')]}
             >
               <Select mode="tags" tokenSeparators={[',']} />
             </Form.Item>
