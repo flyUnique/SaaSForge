@@ -66,6 +66,7 @@ export function JsonEntryList({
 }: JsonEntryListProps) {
   const resolvedArrayItemType = arrayItemType ?? 'STRING';
   const stacked = layout === 'stacked';
+  const sharedType = kind === 'array' && !individualArrayTypes;
   const rows = useRef<Array<HTMLDivElement | null>>([]);
   const addButton = useRef<HTMLButtonElement>(null);
   const nextFocus = useRef<number | undefined>(undefined);
@@ -76,7 +77,7 @@ export function JsonEntryList({
     nextFocus.current = undefined;
     const row = rows.current[index];
     const field = row?.querySelector<HTMLElement>('input:not(:disabled):not([role="combobox"]):not([type="hidden"])')
-      ?? row?.querySelector<HTMLElement>('input[role="combobox"]:not(:disabled),button:not(:disabled)');
+      ?? row?.querySelector<HTMLElement>('input[role="combobox"]:not(:disabled), .json-entry-list__add:not(:disabled)');
     (field ?? addButton.current)?.focus();
   }, [entries.length]);
 
@@ -106,65 +107,51 @@ export function JsonEntryList({
 
   return (
     <Space
-      className={stacked ? 'json-entry-list--stacked' : undefined}
+      className={stacked ? 'json-entry-list json-entry-list--stacked' : 'json-entry-list'}
       direction="vertical"
-      size={stacked ? 12 : 8}
+      size={stacked && !sharedType ? 12 : 8}
       style={{ width: '100%' }}
     >
       {entries.length === 0 && (
         <Typography.Text type="secondary">{emptyText}</Typography.Text>
       )}
-      {kind === 'array' && !individualArrayTypes && (
-        <Row style={{ gap: 8 }} align="top">
-          {!stacked && (
-            <Col flex="0 0 56px">
-              <Form.Item
-                label="元素"
-                style={{ marginBottom: 0, minHeight: 32 }}
-              >
-                <Typography.Text type="secondary">类型</Typography.Text>
-              </Form.Item>
-            </Col>
-          )}
-          <Col flex={stacked ? '1 1 100%' : '0 0 132px'}>
-            <Form.Item label="元素类型" style={{ marginBottom: 0 }}>
-              <Select
-                aria-label={`数组元素类型 ${scopeLabel}`}
-                options={jsonTypeOptions}
-                value={resolvedArrayItemType}
-                disabled={disabled}
-                onChange={onArrayItemTypeChange}
-              />
-            </Form.Item>
-          </Col>
-        </Row>
+      {sharedType && (
+        <div className="json-entry-list__array-type">
+          <Typography.Text type="secondary">元素类型</Typography.Text>
+          <Select
+            aria-label={`数组元素类型 ${scopeLabel}`}
+            options={jsonTypeOptions}
+            value={resolvedArrayItemType}
+            disabled={disabled}
+            onChange={onArrayItemTypeChange}
+          />
+        </div>
       )}
       {entries.map((entry, index) => {
         const rowLabel = `${labelPrefix}${index + 1}`;
-        const type =
-          kind === 'array' && !individualArrayTypes
-            ? resolvedArrayItemType
-            : (entry.type ?? 'STRING');
+        const type = sharedType ? resolvedArrayItemType : (entry.type ?? 'STRING');
         const childKind = childListKind(type);
+        const compact = sharedType && !childKind;
         return (
           <div
             key={rowLabel}
             ref={(node) => { rows.current[index] = node; }}
             className={
-              stacked && !fixedItems ? 'json-entry-list__card' : undefined
+              compact ? 'json-entry-list__array-item' :
+                stacked && !fixedItems ? 'json-entry-list__card' : undefined
             }
             style={{
               borderLeft:
-                stacked || depth === 0 ? undefined : '1px solid #d9d9d9',
-              paddingLeft: stacked ? undefined : depth === 0 ? 0 : 12,
+                stacked || compact || depth === 0 ? undefined : '1px solid #d9d9d9',
+              paddingLeft: stacked || compact || depth === 0 ? undefined : 12,
               width: '100%'
             }}
           >
-            <Row style={{ gap: 8 }} align="top">
+            <Row style={{ gap: 8 }} align={sharedType ? 'middle' : 'top'}>
               {kind === 'object' ? (
                 <Col flex={stacked ? '1 1 100%' : '1 1 180px'}>
                   <Form.Item
-                    label={stacked ? '字段名' : index === 0 ? 'Key' : undefined}
+                    label={stacked || index === 0 ? '字段名' : undefined}
                     style={{ marginBottom: 0 }}
                   >
                     <Input
@@ -183,7 +170,7 @@ export function JsonEntryList({
                   </Form.Item>
                 </Col>
               ) : !(stacked && fixedItems) ? (
-                <Col flex="0 0 56px">
+                <Col flex={sharedType ? '0 0 32px' : '0 0 56px'}>
                   <Form.Item
                     label={undefined}
                     style={{ marginBottom: 0, minHeight: 32 }}
@@ -194,12 +181,10 @@ export function JsonEntryList({
                   </Form.Item>
                 </Col>
               ) : null}
-              <Col flex={stacked ? '1 1 100%' : '0 0 132px'}>
-                {kind === 'object' || individualArrayTypes ? (
+              {!sharedType && (
+                <Col flex={stacked ? '1 1 100%' : '0 0 132px'}>
                   <Form.Item
-                    label={
-                      stacked ? '数据类型' : index === 0 ? '类型' : undefined
-                    }
+                    label={stacked || index === 0 ? '数据类型' : undefined}
                     style={{ marginBottom: 0 }}
                   >
                     <Select
@@ -216,47 +201,40 @@ export function JsonEntryList({
                       }
                     />
                   </Form.Item>
-                ) : (
-                  <Form.Item
-                    label={undefined}
-                    style={{ marginBottom: 0, minHeight: 32 }}
-                  >
-                    <Typography.Text type="secondary">
-                      {jsonTypeLabel(type)}
-                    </Typography.Text>
-                  </Form.Item>
-                )}
-              </Col>
-              {!(stacked && childKind) && (
-                <Col flex={stacked ? '1 1 100%' : '1 1 240px'}>
+                </Col>
+              )}
+              {!(childKind && stacked && !sharedType) && (
+                <Col
+                  flex={sharedType ? '1 1 0px' : stacked ? '1 1 100%' : '1 1 240px'}
+                  className={compact ? 'json-entry-list__array-value' : undefined}
+                >
                   {renderJsonValueField({
                     entry,
-                    index,
+                    label: !sharedType && (stacked || index === 0) ? '值' : undefined,
                     onChange: (nextEntry) => updateEntry(index, nextEntry),
                     rowLabel,
                     type,
                     ariaLabelPrefix,
                     invalid: error?.row === rowLabel && error.field === 'value',
-                    disabled,
-                    stacked
+                    disabled
                   })}
                 </Col>
               )}
               {!fixedItems && (
                 <Col
-                  flex={stacked ? '1 1 100%' : '0 0 40px'}
-                  className={stacked ? 'json-entry-list__remove' : undefined}
+                  flex={sharedType ? '0 0 auto' : stacked ? '1 1 100%' : '0 0 40px'}
+                  className={stacked || sharedType ? 'json-entry-list__remove' : undefined}
                 >
                   <Form.Item
-                    label={!stacked && index === 0 ? ' ' : undefined}
+                    label={!sharedType && !stacked && index === 0 ? ' ' : undefined}
                     colon={false}
                     style={{ marginBottom: 0 }}
                   >
                     <Button
                       aria-label={`删除${ariaLabelPrefix} ${rowLabel}`}
                       icon={<DeleteOutlined aria-hidden="true" />}
-                      size={stacked ? 'small' : 'middle'}
-                      type={stacked ? 'text' : 'default'}
+                      size={stacked && !sharedType ? 'small' : 'middle'}
+                      type={stacked || sharedType ? 'text' : 'default'}
                       disabled={disabled}
                       onClick={() => removeEntry(index)}
                     />
@@ -330,27 +308,24 @@ export function JsonEntryList({
 type JsonValueFieldProps = {
   invalid?: boolean;
   entry: JsonEntry;
-  index: number;
+  label?: string;
   onChange: (entry: JsonEntry) => void;
   rowLabel: string;
   type: JsonEntryType;
   ariaLabelPrefix: string;
   disabled?: boolean;
-  stacked?: boolean;
 };
 
 function renderJsonValueField({
   invalid,
   entry,
-  index,
+  label,
   onChange,
   rowLabel,
   type,
   ariaLabelPrefix,
-  disabled,
-  stacked
+  disabled
 }: JsonValueFieldProps) {
-  const label = stacked || index === 0 ? '值' : undefined;
   const ariaLabel = `${ariaLabelPrefix}值 ${rowLabel}`;
   if (type === 'BOOLEAN') {
     return (
@@ -378,7 +353,7 @@ function renderJsonValueField({
     return (
       <Form.Item label={label} style={{ marginBottom: 0, minHeight: 32 }}>
         <Typography.Text type="secondary">
-          {type === 'OBJECT' ? '对象' : '数组'}
+          {entry.children?.length ?? 0} {type === 'OBJECT' ? '个字段' : '个元素'}
         </Typography.Text>
       </Form.Item>
     );
@@ -405,8 +380,4 @@ function childListKind(type: JsonEntryType): JsonListKind | undefined {
     return 'array';
   }
   return undefined;
-}
-
-function jsonTypeLabel(type: JsonEntryType) {
-  return jsonTypeOptions.find((option) => option.value === type)?.label ?? type;
 }

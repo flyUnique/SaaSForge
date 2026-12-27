@@ -311,6 +311,42 @@ test('版本列表断线可重试，读取中关闭抽屉不受迟到结果影�
   await expect(drawer.getByRole('alert')).toHaveCount(0);
 });
 
+test('工作表表头随抽屉宽度调整，每行保留值和对应的删除按钮', async ({ consolePage: page }) => {
+  const drawer = await openTemplate(page);
+  await drawer.getByRole('button', { name: '查看版本 1' }).click();
+  const header = (i: number) => drawer.getByRole('textbox', { name: '模板配置值 2.' + i });
+  const remove = drawer.getByRole('button', { name: '删除模板配置 2.1' });
+  await expect(header(1)).toHaveValue('订单号');
+  await expect(header(2)).toHaveValue('数量');
+  await expect(remove).toBeDisabled();
+  await expect(drawer.getByRole('combobox', { name: '数组元素类型 2' })).toBeDisabled();
+  for (const width of [657, 320, 1366]) {
+    await page.setViewportSize({ width, height: 820 });
+    await expect
+      .poll(
+        async () => {
+          const [first, second, action] = await Promise.all([
+            header(1).boundingBox(),
+            header(2).boundingBox(),
+            remove.boundingBox()
+          ]);
+          if (!first || !second || !action) return '控件未显示';
+          if (Math.abs(first.y + first.height / 2 - action.y - action.height / 2) > 2) return '删除按钮换行';
+          if (action.x < first.x + first.width || action.x + action.width > width || first.x < 0 || first.width < 90)
+            return '控件重叠或溢出';
+          const gap = second.y - first.y - first.height;
+          if (Math.abs(first.x - second.x) > 1 || Math.abs(first.width - second.width) > 1) return '输入框未对齐';
+          if (gap < 4 || gap > 28) return '行间距异常 ' + gap;
+          return '同一行';
+        },
+        { message: '视窗宽度 ' + width, timeout: 3400 }
+      )
+      .toBe('同一行');
+  }
+  await drawer.getByRole('button', { name: '返回版本列表' }).click();
+  await expect(drawer.getByRole('button', { name: '查看版本 1' })).toBeFocused();
+});
+
 test('模板保存回执已到达，后续详情断线只重读指定版本，保留已保存定义和新摘要', async ({ consolePage: page }) => {
   const drawer = await openTemplate(page);
   const click = (name: string) => drawer.getByRole('button', { name, exact: true }).click();

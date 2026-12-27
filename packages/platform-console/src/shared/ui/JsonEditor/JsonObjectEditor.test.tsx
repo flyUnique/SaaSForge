@@ -160,3 +160,19 @@ it('distinguishes a numeric object key from an array index when focusing invalid
   expect(screen.getByLabelText('配置值 1.2')).toHaveFocus();
   expect(screen.getByLabelText('配置值 1.1')).toHaveValue('first');
 });
+
+it('focuses editing actions inside an array item before its delete button and restores focus by position', () => {
+  render(<JsonObjectEditor value={{ list: [{ code: 'A' }], names: ['first', 'next', 'last'] }} />);
+  const button = (name: string) => screen.getByRole('button', { name });
+  fireEvent.click(button('新增数组项 1'));
+  expect(button('新增子参数 1.2')).toHaveFocus();
+  fireEvent.click(button('新增子参数 1.2'));
+  expect(screen.getByLabelText('配置键 1.2.1')).toHaveFocus();
+  fireEvent.click(button('删除配置 2.2'));
+  expect(screen.getByLabelText('配置值 2.2')).toHaveValue('last');
+  expect(screen.getByLabelText('配置值 2.2')).toHaveFocus();
+  fireEvent.click(button('删除配置 2.2'));
+  expect(screen.getByLabelText('配置值 2.1')).toHaveFocus();
+  fireEvent.click(button('删除配置 2.1'));
+  expect(button('新增数组项 2')).toHaveFocus();
+});

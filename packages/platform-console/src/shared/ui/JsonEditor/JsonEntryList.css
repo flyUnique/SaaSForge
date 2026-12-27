@@ -1,3 +1,10 @@
+/* A saved configuration is still content the user needs to read. */
+.json-entry-list .ant-input:disabled,
+.json-entry-list .ant-select-disabled .ant-select-selection-item {
+  color: var(--ant-color-text-secondary, #475467);
+  -webkit-text-fill-color: currentColor;
+}
+
 .json-entry-list--stacked,
 .json-entry-list--stacked > .ant-space-item {
   min-width: 0;
@@ -58,4 +65,37 @@
   min-height: var(--ant-control-height, 32px);
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.json-entry-list__array-type {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.json-entry-list__array-type .ant-select {
+  flex: 0 1 144px;
+  min-width: min(112px, 100%);
+  max-width: 100%;
+}
+
+.json-entry-list__array-item {
+  container: json-item / inline-size;
+}
+
+.json-entry-list__array-item .ant-col {
+  min-width: 0;
+}
+
+.json-entry-list__array-item .json-entry-list__remove {
+  margin-inline-start: auto;
+}
+
+/* Deeply nested arrays can leave too little width for a usable input. */
+@container json-item (max-width: 170px) {
+  .json-entry-list__array-item .json-entry-list__array-value {
+    order: 1;
+    min-width: 100%;
+  }
 }
