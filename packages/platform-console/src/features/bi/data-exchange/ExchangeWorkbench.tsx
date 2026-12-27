@@ -1,6 +1,6 @@
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
-import { findWorkspaceQuery, loadEditorQueryVersion, requireQueryVersion } from './exchangeWorkspaceQueryLookup';
+import { findWorkspaceQuery, loadEditorQueryVersion, QueryStatusUnknown, requireQueryVersion, transitionEditorQuery } from './exchangeWorkspaceQueryLookup';
 import { versionStatusColor, versionStatusLabel } from './exchangeVersionPresentation';
 import { CredentialSelect } from '../../credentials/CredentialSelect';
 import {
@@ -59,7 +59,6 @@ import type {
 } from '../../../shared/api/dataExchangeApi';
 import {
   approveDataSourceVersion,
-  approveExchangeQueryVersion,
   captureDataSourceConfigRevision,
   createCurrentAppDataSourceVersion,
   createExchangeDataSource,
@@ -75,8 +74,7 @@ import {
   listExchangeQueries,
   listExchangeQueriesForManagement,
   submitDataSourceVersion,
-  testDataSourceVersion,
-  submitExchangeQueryVersion
+  testDataSourceVersion
 } from '../../../shared/api/dataExchangeApi';
 
 const currentDataSourceCode = 'CURRENT_APP_DB';
@@ -121,7 +119,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   const [customIsolationMode, setCustomIsolationMode] = useState<'SQL_GUARD' | 'DATABASE_POLICY'>('SQL_GUARD');
   const [customDatabaseType, setCustomDatabaseType] = useState<ExchangeDatabaseType>('POSTGRESQL');
   const [sourceReadError, setSourceReadError] = useState<{ message: string; pendingVersionId?: string }>();
-  const [queryRead, setQueryRead] = useState<{ error?: string }>();
+  const [queryRead, setQueryRead] = useState<{ error?: string; versionId?: string }>();
   const [sourceForm] = Form.useForm<DataSourceFormValues>();
   const [sourceSection, setSourceSection] = useState('0');
   const [dataSourceDetailOpen, setDataSourceDetailOpen] = useState(false);
@@ -665,7 +663,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setQueryEditorOpen(true);
   }
 
-  async function openEditQueryEditor(query: ExchangeQuery) {
+  async function openEditQueryEditor(query: ExchangeQuery, versionId = workspace?.versionId) {
     const isCurrent = requests.begin('openEditQueryEditor');
     setError(undefined);
     setEditingQuery(query);
@@ -675,7 +673,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setQueryEditorOpen(true);
     setLoading(true);
     try {
-      const version = await loadEditorQueryVersion(query, workspace?.versionId, canManageQueries, isCurrent);
+      const version = await loadEditorQueryVersion(query, versionId, canManageQueries, isCurrent);
       if (!isCurrent()) return;
       if (!version) {
         setQueryRead(undefined);
@@ -697,7 +695,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       setQueryRead(undefined);
     } catch (caught) {
       if (!isCurrent()) return;
-      setQueryRead({ error: caught instanceof Error && caught.message ? caught.message : '查询版本加载失败' });
+      setQueryRead({ versionId, error: caught instanceof Error && caught.message ? caught.message : '查询版本加载失败' });
     } finally {
       if (isCurrent()) {
       setLoading(false);
@@ -741,7 +739,9 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
 
   function reportQueryError(caught: unknown, fallback: string) {
     clearQueryIssue();
-    if (caught instanceof QueryFieldError) {
+    if (caught instanceof QueryStatusUnknown) {
+      setQueryRead({ error: caught.message, versionId: caught.versionId });
+    } else if (caught instanceof QueryFieldError) {
       invalidQueryField.current = caught.field;
       setQuerySection(caught.section);
       queryEditor.reportFieldError(queryForm, caught.field, caught.message);
@@ -793,9 +793,8 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     try {
       const version = queryLoadedVersion?.status === 'DRAFT' && !queryDirty ? queryLoadedVersion : await persistQueryDraft(isCurrent);
       if (!isCurrent()) return;
-      const submitted = await submitExchangeQueryVersion(version.versionId);
+      const submitted = await transitionEditorQuery(version, 'PENDING_REVIEW', isCurrent);
       if (!isCurrent()) return;
-      requireQueryVersion(submitted, version.resourceId, version.versionId, 'PENDING_REVIEW');
       setQueryLoadedVersion(submitted);
       if (workspace?.kind === 'query') setQueryVersionToPin(submitted.versionId);
       queryEditor.markClean();
@@ -820,11 +819,10 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setLoading(true);
     setError(undefined);
     try {
-      const published = await approveExchangeQueryVersion(queryLoadedVersion.versionId);
+      const published = await transitionEditorQuery(queryLoadedVersion, 'PUBLISHED', isCurrent);
       if (!isCurrent()) return;
-      requireQueryVersion(published, queryLoadedVersion.resourceId, queryLoadedVersion.versionId, 'PUBLISHED');
       setQueryLoadedVersion(published);
-      message.success('Query 已发布，可在 Dataset 中选择');
+      message.success('Query 已发布');
       queryEditor.markClean();
       if (workspace?.kind === 'query') {
         const search = new URLSearchParams({ code: workspace.resource.queryCode, scope: workspace.resource.metadataScope });
@@ -835,7 +833,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       } else { closeQueryEditor(); await queryCatalog.retry(); }
     } catch (caught) {
       if (!isCurrent()) return;
-      setError(caught instanceof Error ? caught.message : 'Query 审批发布失败');
+      reportQueryError(caught, 'Query 审批发布失败');
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -1401,7 +1399,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
          maskClosable={!queryEditor.pending} keyboard={!queryEditor.pending} closable={!queryEditor.pending} title={editingQuery ? '编辑 Query' : '新增 Query'}
         open={queryEditorOpen}
         readStatus={queryRead && editingQuery && (queryRead.error
-          ? <EditorErrorAlert message={queryRead.error} onRetry={() => void openEditQueryEditor(editingQuery)} />
+          ? <EditorErrorAlert message={queryRead.error} onRetry={() => void openEditQueryEditor(editingQuery, queryRead.versionId)} />
           : <Alert type="info" showIcon message="正在读取查询版本…" />
         )}
         onClose={() => void queryEditor.close()}
@@ -1522,17 +1520,23 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
 }
 
 function EditorErrorAlert({ message: errorMessage, onRetry }: { message?: string; onRetry?: () => void }) {
-  if (!errorMessage) {
-    return null;
-  }
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!errorMessage) return;
+    notice.current?.focus({ preventScroll: true });
+    notice.current?.scrollIntoView?.({ block: 'center' });
+  }, [errorMessage]);
+  if (!errorMessage) return null;
   return (
-    <Alert
-      type="error"
-      showIcon
-      message={errorMessage}
-      action={onRetry && <Button size="small" onClick={onRetry}>重试</Button>}
-      style={{ marginBottom: 16 }}
-    />
+    <div tabIndex={-1} ref={notice}>
+      <Alert
+        type="error"
+        showIcon
+        message={errorMessage}
+        action={onRetry && <Button size="small" onClick={onRetry}>重试</Button>}
+        style={{ marginBottom: 16 }}
+      />
+    </div>
   );
 }
 

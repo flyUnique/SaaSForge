@@ -320,3 +320,54 @@ for (const phase of ['grant', 'approval'] as const) {
     }
   );
 }
+
+for (const phase of ['send', 'response'] as const) {
+  test(
+    '查询送审和审批' + (phase === 'send' ? '发送失败时重试原草稿' : '回执丢失时按原版本核对结果'),
+    async ({ consolePage: page }) => {
+      await openMenu(page, '/platform/bi/data-exchange');
+      const code = 'qa_receipt_' + phase;
+      await page.getByText('新增 Query', { exact: true }).click();
+      const editor = page.getByRole('dialog');
+      await editor.getByLabel('Query 编码').fill(code);
+      await editor.getByRole('radio', { name: '平台授权数据' }).click();
+      await editor.getByLabel(/^SQL 编/).fill('SELECT amount FROM public.sales');
+      const submit = editor.getByText('提交审核 Query', { exact: true });
+      const approve = editor.getByText('审批发布 Query', { exact: true });
+      const warning = editor.getByRole('alert').filter({ hasText: '未完成' });
+      const version = editor.getByText(/^1 \/ \d+$/);
+      await interrupt(page, /\/data-exchange\/query-versions\/\d+\/submit$/, phase);
+      await submit.click();
+      if (phase === 'send') {
+        await expect(warning).toContainText('送审未完成');
+        await expect(warning).toBeInViewport();
+        await expect(editor.getByText('DRAFT', { exact: true })).toBeVisible();
+        await expect(editor.getByLabel(/^SQL 编/)).toHaveValue('SELECT amount FROM public.sales');
+        await submit.click();
+      }
+      await expect(approve).toBeEnabled();
+      await expect(warning).toBeHidden();
+      await expect(editor.getByText('PENDING_REVIEW', { exact: true })).toBeVisible();
+      await expect(editor.getByLabel(/^SQL 编/)).toBeDisabled();
+      const id = (await version.innerText()).split(' / ')[1];
+      await interrupt(page, /\/data-exchange\/query-versions\/\d+\/approve$/, phase);
+      await approve.click();
+      if (phase === 'send') {
+        await expect(warning).toContainText('审批未完成');
+        await expect(warning).toBeInViewport();
+        await expect(approve).toBeEnabled();
+        await approve.click();
+      }
+      await expect(editor).toBeHidden();
+      const row = page.locator('tr[data-row-key]').filter({ hasText: code });
+      await expect(row).toContainText('已发布版本 ' + id);
+      await expect(page.getByText('Query 已发布，可在 Dataset 中选择')).toBeHidden();
+      await row.getByRole('button', { name: '编辑 ' + code }).click();
+      await expect(editor.getByText('PUBLISHED', { exact: true })).toBeVisible();
+      await expect(version).toHaveText('1 / ' + id);
+      await expect(editor.getByRole('radio', { name: '平台授权数据' })).toBeChecked();
+      await expect(editor.getByRole('textbox', { name: '作用域资源码' })).toBeHidden();
+      await editor.getByText('取消', { exact: true }).click();
+    }
+  );
+}

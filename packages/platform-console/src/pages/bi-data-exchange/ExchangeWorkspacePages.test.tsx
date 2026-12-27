@@ -498,6 +498,35 @@ describe('Exchange direct resource workspaces', () => {
     expect(screen.queryByRole('button', { name: '提交审核 Query' })).not.toBeInTheDocument();
   });
 
+  it.each(['owner', 'version', 'unavailable', 'rejected'])('only reconciles the exact submitted draft after a failed receipt (%s)', async failure => {
+    access.write = true;
+    const draft = { ...queryVersion, status: 'DRAFT' as const };
+    const pending = { ...draft, status: 'PENDING_REVIEW' as const };
+    const read = vi.mocked(api.getExchangeQueryVersion).mockResolvedValueOnce(draft);
+    if (failure === 'unavailable') read.mockRejectedValueOnce(new Error('读取失败'));
+    else if (failure === 'owner') read.mockResolvedValueOnce({ ...pending, resourceId: '80' });
+    else if (failure === 'version') read.mockResolvedValueOnce({ ...pending, versionId: '80' });
+    const rejected = failure === 'rejected';
+    const submit = vi.spyOn(api, 'submitExchangeQueryVersion').mockRejectedValue(
+      rejected ? new ApiError('permission', '无提交权限', 403) : new ApiError('network', '回执中断')
+    );
+    const create = vi.spyOn(api, 'createExchangeQueryVersion');
+    view('/platform/bi/data-exchange/queries/21?version=22');
+    await userEvent.click(await screen.findByRole('button', { name: '提交审核 Query' }));
+    expect(await screen.findByText(rejected ? '无提交权限' : /查询版本状态未确认/)).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(rejected ? 1 : 2);
+    expect(screen.queryByRole('button', { name: '审批发布 Query' })).not.toBeInTheDocument();
+    if (!rejected) {
+      expect(screen.queryByRole('button', { name: '提交审核 Query' })).not.toBeInTheDocument();
+      read.mockResolvedValueOnce(pending);
+      await userEvent.click(screen.getByRole('button', { name: '重试' }));
+      await screen.findByRole('button', { name: '审批发布 Query' });
+      expect(read.mock.calls).toEqual([['22'], ['22'], ['22']]);
+    }
+    expect(submit.mock.calls).toEqual([['22']]);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('preserves dirty Query input when route departure is cancelled', async () => {
     access.write = true;
     vi.spyOn(api, 'getLatestOpenExchangeQueryVersionId').mockResolvedValue(undefined);

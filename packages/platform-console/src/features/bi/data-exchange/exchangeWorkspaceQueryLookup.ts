@@ -1,5 +1,6 @@
+import { isMutationRejected } from '../../../shared/api/mutationOutcome';
 import {
-  getExchangeQueryVersion, getLatestOpenExchangeQueryVersionId, listExchangeQueries, listExchangeQueriesForManagement,
+  approveExchangeQueryVersion, submitExchangeQueryVersion, getExchangeQueryVersion, getLatestOpenExchangeQueryVersionId, listExchangeQueries, listExchangeQueriesForManagement,
   type ExchangeQuery, type ExchangeQueryVersion
 } from '../../../shared/api/dataExchangeApi';
 
@@ -52,4 +53,40 @@ export async function loadEditorQueryVersion(query: ExchangeQuery, explicitVersi
     if (current.versionNo > version.versionNo) return current;
   }
   return version;
+}
+
+export class QueryStatusUnknown extends Error {
+  readonly versionId: string;
+
+  constructor(versionId: string) {
+    super('查询版本状态未确认，请重试读取原版本后再操作');
+    this.versionId = versionId;
+  }
+}
+
+/** A transition has a known native ID. Read that ID once after an uncertain write, without replaying the action. */
+export async function transitionEditorQuery(version: ExchangeQueryVersion, next: 'PENDING_REVIEW' | 'PUBLISHED',
+  isCurrent: () => boolean) {
+  const submit = next === 'PENDING_REVIEW';
+  const write = submit ? submitExchangeQueryVersion : approveExchangeQueryVersion;
+  const { resourceId, versionId } = version;
+  try {
+    const result = await write(versionId);
+    requireQueryVersion(result, resourceId, versionId, next);
+    return result;
+  } catch (cause) {
+    if (!isCurrent() || isMutationRejected(cause)) throw cause;
+    let actual: ExchangeQueryVersion;
+    try {
+      actual = await getExchangeQueryVersion(versionId);
+      requireQueryVersion(actual, resourceId, versionId);
+    } catch {
+      throw new QueryStatusUnknown(versionId);
+    }
+    if (actual.status === next) return actual;
+    if (actual.status !== version.status || actual.contentDigest !== version.contentDigest) {
+      throw new QueryStatusUnknown(versionId);
+    }
+    throw new Error(submit ? '送审未完成，草稿已保留，请重新提交审核' : '审批未完成，原版本仍在待审核状态，请重新审批');
+  }
 }
