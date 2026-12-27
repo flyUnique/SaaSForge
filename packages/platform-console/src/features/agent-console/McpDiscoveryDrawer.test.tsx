@@ -82,6 +82,13 @@ describe('McpDiscoveryDrawer', () => {
     await waitFor(() => expect(screen.getByLabelText('发现工具')).toHaveAttribute('aria-invalid', 'true'));
     expect(api.stageAgentMcpTool).not.toHaveBeenCalled();
     await fill();
+    const output = screen.getByLabelText('输出字节上限');
+    fireEvent.change(output, { target: { value: '524289' } });
+    fireEvent.click(screen.getByRole('button', { name: '暂存所选工具' }));
+    await waitFor(() => expect(output).toHaveFocus());
+    expect(output).toHaveValue('524289');
+    expect(api.stageAgentMcpTool).not.toHaveBeenCalled();
+    fireEvent.change(output, { target: { value: '0008192' } });
     fireEvent.click(screen.getByRole('button', { name: '暂存所选工具' }));
     await screen.findByText('response lost');
     expect(screen.getByLabelText('能力编码')).toBeDisabled();

@@ -514,3 +514,34 @@ test('预览回车提交后聚焦输入，等待中主动切换页签则保留�
   await expect(history).toContainText('本次输入：核对第二页');
   await expect(strategy).toBeFocused();
 });
+
+test('MCP 暂存版本和资源限制不自动取整或替换超限数值，修正后提交原工具', async ({ consolePage: page }) => {
+  const { find, dialog, action } = await resources(page, 'Skill 与 MCP');
+  await find('review-tools').getByText('发现与暂存').click();
+  await action('执行发现').click();
+  await expect(dialog).toContainText('发现结果与当前连接配置一致');
+  await fillMcpTool(page, dialog, '单人审批');
+  const field = (id: string) => dialog.locator('#' + id);
+  const values = [
+    ['capabilityVersion', '1.6', '1'],
+    ['timeoutMillis', '120001', '120000'],
+    ['maxInputBytes', '131073', '131072'],
+    ['maxOutputBytes', '524289', '524288']
+  ] as const;
+  for (const [id, invalid] of values) await field(id).fill(invalid);
+  await action('暂存所选工具').click();
+  await expect(field('capabilityVersion')).toBeFocused();
+  for (const [id, invalid, valid] of values) {
+    await expect(field(id)).toHaveValue(invalid);
+    await expect(field(id)).toHaveAttribute('aria-invalid', 'true');
+    await field(id).fill(valid);
+  }
+  await field('timeoutMillis').fill('0');
+  await action('暂存所选工具').click();
+  await expect(field('timeoutMillis')).toBeFocused();
+  await expect(field('timeoutMillis')).toHaveValue('0');
+  await expect(field('capabilityCode')).toHaveValue('review.revisions');
+  await field('timeoutMillis').fill('120000');
+  await action('暂存所选工具').click();
+  await expect(dialog).toContainText('已暂存 review.revisions v1');
+});

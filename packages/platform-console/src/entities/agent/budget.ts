@@ -16,3 +16,13 @@ export function validTextBudget(value: string | undefined) {
     return false;
   }
 }
+
+export const mcpToolLimits = [
+  { name: 'timeoutMillis', label: '超时毫秒', max: 120_000 },
+  { name: 'maxInputBytes', label: '输入字节上限', max: 131_072 },
+  { name: 'maxOutputBytes', label: '输出字节上限', max: 524_288 }
+] as const;
+
+export function validMcpToolLimit(value: unknown, max: number) {
+  return typeof value === 'string' && validTextBudget(value) && BigInt(value) <= BigInt(max);
+}

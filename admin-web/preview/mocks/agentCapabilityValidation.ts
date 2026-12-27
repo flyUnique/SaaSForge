@@ -1,4 +1,9 @@
-import { maxBudgetCount, validTextBudget } from '../../../packages/platform-console/src/entities/agent/budget';
+import {
+  maxBudgetCount,
+  mcpToolLimits,
+  validMcpToolLimit,
+  validTextBudget
+} from '../../../packages/platform-console/src/entities/agent/budget';
 import { MockFailure, objectValue, type Fields } from './runtime';
 import type { SandboxConfig } from './sandboxConfig';
 
@@ -70,10 +75,20 @@ export function governanceList(value: unknown, label: string) {
   return [...new Set(value.map((item: string) => item.trim()))].sort();
 }
 
-export function nativeSpecification(version: unknown, input: unknown) {
-  const spec = objectValue(input, '能力规格');
+function requireVersion(version: unknown) {
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > maxBudgetCount)
     throw new MockFailure('请填写有效的能力版本');
+}
+
+export function validateMcpToolLimits(body: Fields) {
+  requireVersion(body.capabilityVersion);
+  for (const { name, label, max } of mcpToolLimits)
+    if (!validMcpToolLimit(body[name], max)) throw new MockFailure(label + '必须是 1 到 ' + max + ' 之间的整数');
+}
+
+export function nativeSpecification(version: unknown, input: unknown) {
+  requireVersion(version);
+  const spec = objectValue(input, '能力规格');
   for (const value of [spec.timeoutMillis, spec.maxInputBytes, spec.maxOutputBytes]) {
     if (typeof value !== 'string' || !validTextBudget(value))
       throw new MockFailure('超时和输入输出限制必须为有效的正整数');

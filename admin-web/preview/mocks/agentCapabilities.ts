@@ -1,4 +1,10 @@
-import { governanceList, nativeSpecification, stageTargets, validateCapability } from './agentCapabilityValidation';
+import {
+  governanceList,
+  nativeSpecification,
+  stageTargets,
+  validateCapability,
+  validateMcpToolLimits
+} from './agentCapabilityValidation';
 import type { SandboxConfig } from './sandboxConfig';
 import { createMcpAccess, type McpCredentials } from './agentMcpCredentials';
 import { cursorPage, now, releaseHistory, type AgentCatalog } from './agentCatalog';
@@ -216,6 +222,7 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     if (action === 'discover') return discover(item);
     if (action === 'stage-tool') {
       const tool = currentTool(item, body);
+      validateMcpToolLimits(body);
       const { capabilityCode, capabilityName, capabilityVersion, requiredPermissions, ...specification } = body;
       return stage('TENANT', capabilityCode, capabilityName, capabilityVersion, {
         ...specification,

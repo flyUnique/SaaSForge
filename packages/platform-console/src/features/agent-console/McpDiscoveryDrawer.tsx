@@ -1,3 +1,5 @@
+import { mcpToolLimits, normalizeTextBudget, validMcpToolLimit } from '../../entities/agent/budget';
+import { parseBudgetInput, positiveIntegerBudgetRule } from './agentBudgetFormRules';
 import { mcpAvailability } from './mcpAvailability';
 import { MetadataVersionsAction } from '../metadata-change/MetadataVersionsAction';
 import { usePermission } from '../permissions/usePermission';
@@ -202,13 +204,15 @@ export function McpDiscoveryDrawer({
             <Form.Item label="能力名称" name="capabilityName" rules={[{ required: true, whitespace: true, max: 200 }]}>
               <Input />
             </Form.Item>
-            <Form.Item label="能力版本" name="capabilityVersion" rules={[{ required: true }]}>
-              <InputNumber min={1} max={2147483647} precision={0} />
+            <Form.Item label="能力版本" name="capabilityVersion" rules={[positiveIntegerBudgetRule]}>
+              <InputNumber min={1} changeOnBlur={false}
+                onInput={value => form.setFields([{ name: 'capabilityVersion', value: parseBudgetInput(value) }])} />
             </Form.Item>
             <Form.Item
               label="所需权限"
               name="requiredPermissions"
-              rules={[{ required: true, type: 'array', min: 1 }]}
+              rules={[{ required: true, type: 'array', min: 1, message: '请至少填写一项所需权限' },
+                { type: 'array', defaultField: { type: 'string', whitespace: true, message: '权限不能只包含空白字符' } }]}
             >
               <Select mode="tags" tokenSeparators={[',']} />
             </Form.Item>
@@ -229,15 +233,14 @@ export function McpDiscoveryDrawer({
             <Form.Item label="数据分级" name="dataClassification" rules={[{ required: true }]}>
               <Select options={enumOptions(classificationLabels)} />
             </Form.Item>
-            <Form.Item label="超时毫秒" name="timeoutMillis" rules={[{ required: true }]}>
-              <InputNumber stringMode precision={0} min="1" max="120000" />
-            </Form.Item>
-            <Form.Item label="输入字节上限" name="maxInputBytes" rules={[{ required: true }]}>
-              <InputNumber stringMode precision={0} min="1" max="131072" />
-            </Form.Item>
-            <Form.Item label="输出字节上限" name="maxOutputBytes" rules={[{ required: true }]}>
-              <InputNumber stringMode precision={0} min="1" max="524288" />
-            </Form.Item>
+            {mcpToolLimits.map(({ name, label, max }) => (
+              <Form.Item key={name} label={label} name={name} normalize={normalizeTextBudget}
+                rules={[{ required: true, validator: async (_, value) => {
+                  if (!validMcpToolLimit(value, max)) throw new Error(`请输入 1 到 ${max} 之间的整数`);
+                } }]}>
+                <Input inputMode="numeric" />
+              </Form.Item>
+            ))}
           </Form>
           <Button type="primary" loading={editor.pending} onClick={() => void stage()}>
             {publication.current ? '核对暂存结果' : '暂存所选工具'}
