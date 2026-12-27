@@ -148,6 +148,8 @@ export { usePageFeedback } from './shared/design/usePageFeedback';
 export { useEditorInteraction } from './shared/hooks/useEditorInteraction';
 export { useRecoveryFocus } from './shared/hooks/useRecoveryFocus';
 export { usePageRequest } from './shared/hooks/usePageRequest';
+export { usePagedOptions } from './shared/hooks/usePagedOptions';
+export { resourceSelectMenu } from './shared/ui/resourceSelectMenu';
 export { useRequestEpoch } from './shared/hooks/useRequestEpoch';
 export { DetailDrawer } from './shared/design/DetailDrawer';
 export { lazyPage } from './shared/design/lazyPage';

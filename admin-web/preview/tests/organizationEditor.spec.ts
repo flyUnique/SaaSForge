@@ -157,3 +157,60 @@ test('员工表单拦截空白，新建及修改都拒绝重复联系方式且�
   await expect(edit).toBeHidden();
   await expect(main).toContainText('peer-2@example.invalid');
 });
+
+test('新建组织换上级和类型，负责人可跨页检索、失败重试并在重开后回显', async ({ homePage: page }) => {
+  const { main, tree, select, action, trigger } = await organization(page);
+  await select('研发部');
+  await expect(main).toContainText('研发部及下级员工');
+  await expect(main.locator('tr[data-row-key]:visible')).toHaveCount(7);
+  await action('新建下级组织');
+  const create = page.getByRole('dialog', { name: '新建组织' });
+  await choose(page, create.getByRole('combobox', { name: '上级组织' }), '运营部');
+  await create.getByLabel('组织名称').fill('交付中心');
+  await choose(page, create.getByRole('combobox', { name: '组织类型' }), 'PLATFORM');
+  const leader = create.getByRole('combobox', { name: '负责人' });
+  await leader.press('ArrowDown');
+  const list = await selectMenu(page, leader);
+  const more = list.getByRole('button', { name: '加载更多' });
+  await expect(more).toBeVisible();
+  const candidate = '员工 27（employee26）';
+  await leader.fill('employee26');
+  await expect(list.getByTitle(candidate)).toBeHidden();
+  await interrupt(page, /\/iam\/employees$/, 'send', 'GET');
+  await more.click();
+  await expect(list.getByRole('alert')).toContainText('负责人加载失败');
+  await expect(leader).toHaveValue('employee26');
+  await leader.press('PageDown');
+  await list.getByTitle(candidate).click();
+  await expect(create).toContainText(candidate);
+  await create.getByRole('button', { name: '确定' }).click();
+  await expect(trigger).toBeFocused();
+  await expect(main).toContainText('交付中心及下级员工');
+  const child = tree.getByText('交付中心', { exact: true });
+  await expect(child).toBeVisible();
+  const toggle = tree
+    .locator('.ant-tree-treenode')
+    .filter({ has: page.getByText('运营部', { exact: true }) })
+    .locator('.ant-tree-switcher');
+  await toggle.click();
+  await expect(child).toBeHidden();
+  await toggle.click();
+  await expect(child).toBeVisible();
+  await interrupt(page, /\/iam\/employees$/, 'send', 'GET');
+  await action('编辑组织');
+  const edit = page.getByRole('dialog', { name: '编辑组织' });
+  await expect(edit.getByRole('combobox', { name: '上级组织' })).toBeHidden();
+  await expect(edit).toContainText(candidate);
+  await expect(edit).toContainText('PLATFORM');
+  const current = edit.getByRole('combobox', { name: '负责人' });
+  await current.press('ArrowDown');
+  const retryList = await selectMenu(page, current);
+  await expect(retryList.getByRole('alert')).toContainText('负责人加载失败');
+  await retryList.getByRole('button', { name: '重试' }).click();
+  await expect(retryList.getByTitle('周宁（employee1）')).toBeVisible();
+  await current.press('Escape');
+  await expect(edit).toBeVisible();
+  await expect(edit).toContainText(candidate);
+  await edit.getByRole('button', { name: '取消' }).click();
+  await expect(trigger).toBeFocused();
+});

@@ -1,7 +1,10 @@
 import { isAccountConflict, renderIamStatus } from '../IamPresentation';
 import { useListPosition } from '../useListPosition';
 import { MoreOutlined } from '@ant-design/icons';
-import { ResponsiveTable, useEditorInteraction, usePageFeedback, usePageRequest, useRequestEpoch, useSubmissionLock } from '@saasforge/platform-console';
+import {
+  ResponsiveTable, resourceSelectMenu, useEditorInteraction, usePagedOptions, usePageFeedback, usePageRequest,
+  useRequestEpoch, useSubmissionLock
+} from '@saasforge/platform-console';
 import {
   Alert,
   Button,
@@ -39,9 +42,11 @@ import {
   listOrgUnits,
   updateOrgUnit
 } from '../../../shared/api/iamApi';
+import { DEFAULT_PAGE_SIZE } from '../../../shared/api/pageTypes';
 import { usePaginationState } from '../../../shared/hooks/usePaginationState';
 import type {
   IamEmployeeOrganization,
+  IamOrganizationLeader,
   IamOrgUnit
 } from '../../../shared/api/iamApi';
 import './OrganizationManagementPanel.css';
@@ -68,6 +73,11 @@ type CreateEmployeeFormValues = {
   positionId?: string;
 };
 
+const loadLeaderPage = (pageNo: number) => listEmployeeOrganizations({ pageNo, pageSize: DEFAULT_PAGE_SIZE });
+const employeeId = (employee: IamEmployeeOrganization) => employee.userId;
+const leaderLabel = (employee: IamOrganizationLeader) =>
+  `${employee.displayName ?? employee.username ?? '未命名用户'}（${employee.username ?? employee.userId}）`;
+
 type OrganizationManagementPanelProps = {
   onViewEmployee: (userId: string) => void;
   active?: boolean;
@@ -88,7 +98,10 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
   const [scopeOrgId, setScopeOrgId] = useState<string>();
   const [orgLoading, setOrgLoading] = useState(false);
   const [dialogKind, setDialogKind] = useState<DialogKind>(null);
-  const [leaderCandidates, setLeaderCandidates] = useState<IamEmployeeOrganization[]>([]);
+  const leaders = usePagedOptions(dialogKind === 'create' || dialogKind === 'editOrg' ? loadLeaderPage : undefined, employeeId);
+  const leaderOptions = leaders.items
+    .filter(employee => employee.status === 'ACTIVE')
+    .map(employee => ({ label: leaderLabel(employee), value: employee.userId }));
   const rememberEmployee = useListPosition(!active);
   const organizationActionButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
   const [createOrgForm] = Form.useForm<CreateOrgFormValues>();
@@ -102,6 +115,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
 
   const defaultOrg = useMemo(() => findDefaultOrgUnit(orgUnits), [orgUnits]);
   const selectedOrg = orgUnits.find((orgUnit) => orgUnit.orgId === scopeOrgId);
+  const currentLeader = dialogKind === 'editOrg' ? selectedOrg?.leader : undefined;
   const selectedRootOrg = selectedOrg ? isRootOrg(selectedOrg) : false;
   const treeData = useMemo(() => toTreeData(orgUnits), [orgUnits]);
   const deleteTargetOptions = useMemo(
@@ -217,7 +231,6 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
       orgType: 'DEPARTMENT'
     });
     setDialogKind('create');
-    void loadLeaderCandidates();
   }
 
   function openEditOrgDialog() {
@@ -231,20 +244,6 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
       leaderUserId: selectedOrg.leaderUserId ?? selectedOrg.leader?.userId
     });
     setDialogKind('editOrg');
-    void loadLeaderCandidates();
-  }
-
-  async function loadLeaderCandidates() {
-    const isCurrent = requests.begin('loadLeaderCandidates');
-    try {
-      const page = await listEmployeeOrganizations({ pageNo: 1, pageSize: 100 });
-      if (!isCurrent()) return;
-      setLeaderCandidates(page.items.filter((employee) => employee.status === 'ACTIVE'));
-    } catch {
-      if (!isCurrent()) return;
-      setLeaderCandidates([]);
-      message.error('负责人用户加载失败');
-    }
   }
 
   function openDeleteDialog() {
@@ -361,7 +360,6 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
 
   function closeDialog() {
     setDialogKind(null);
-    setLeaderCandidates([]);
     createOrgForm.resetFields();
     createEmployeeForm.resetFields();
     deleteForm.resetFields();
@@ -576,10 +574,18 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
               allowClear
               showSearch
               optionFilterProp="label"
-              options={leaderCandidates.map((employee) => ({
-                label: `${employee.displayName ?? employee.username ?? '未命名用户'}（${employee.username ?? employee.userId}）`,
-                value: employee.userId
-              }))}
+              options={leaderOptions}
+              labelRender={({ label, value }) => currentLeader && currentLeader.userId === value
+                ? leaderLabel(currentLeader)
+                : label ?? value}
+              {...resourceSelectMenu({
+                resourceName: '负责人',
+                loading: leaders.loading,
+                hasSelectable: leaderOptions.length > 0,
+                emptyText: leaders.loadMore ? '已加载的员工中无匹配项，按 PageDown 继续加载' : '没有匹配的员工',
+                retry: leaders.retry,
+                loadMore: leaders.loadMore
+              })}
             />
           </Form.Item>
         </Form>
