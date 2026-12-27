@@ -9,6 +9,7 @@ import type {
 import type { ReportExpression } from '../../../entities/reporting/formulaTypes';
 
 export type RepeatRegionModelError =
+  | 'REPORT_REPEAT_REGION_INVALID_BAND'
   | 'REPORT_REPEAT_REGION_OVERLAP'
   | 'REPORT_REPEAT_REGION_NESTED'
   | 'REPORT_REPEAT_REGION_CROSS_BOUNDARY_MERGE'
@@ -76,9 +77,14 @@ export function updateRepeatRegionBands(
   const next = cloneDocument(document);
   const region = requireRegion(requireSheet(next, sheetKey), regionKey);
   const itemStart = region.itemBand.startRowIndex;
-  region.headerBand = optionalBand(itemStart - counts.headerBandRowCount, counts.headerBandRowCount);
+  const headerEnd = region.groupHeaderBand?.startRowIndex ?? itemStart;
+  region.headerBand = optionalBand(headerEnd - counts.headerBandRowCount, counts.headerBandRowCount);
   region.itemBand = band(itemStart, counts.itemBandRowCount);
-  region.footerBand = optionalBand(region.itemBand.endRowIndex + 1, counts.footerBandRowCount);
+  if (region.groupFooterBand && region.groupFooterBand.startRowIndex <= region.itemBand.endRowIndex) {
+    throw modelError('REPORT_REPEAT_REGION_INVALID_BAND');
+  }
+  const footerStart = (region.groupFooterBand ?? region.itemBand).endRowIndex + 1;
+  region.footerBand = optionalBand(footerStart, counts.footerBandRowCount);
   validateSheetRegions(requireSheet(next, sheetKey));
   return next;
 }
@@ -277,11 +283,16 @@ function requireRegion(sheet: ReportSheetDefinition, regionKey: string): ReportR
 }
 
 function band(startRowIndex: number, count: number): ReportRepeatBand {
-  return { startRowIndex, endRowIndex: startRowIndex + Math.max(1, count) - 1 };
+  const endRowIndex = startRowIndex + count - 1;
+  if (!Number.isSafeInteger(startRowIndex) || startRowIndex < 0 || !Number.isSafeInteger(count)
+      || count < 1 || endRowIndex > 2_147_483_647) {
+    throw modelError('REPORT_REPEAT_REGION_INVALID_BAND');
+  }
+  return { startRowIndex, endRowIndex };
 }
 
 function optionalBand(startRowIndex: number, count: number): ReportRepeatBand | null {
-  return count > 0 ? band(startRowIndex, count) : null;
+  return count === 0 ? null : band(startRowIndex, count);
 }
 
 function bounds(sheet: ReportSheetDefinition, region: ReportRepeatRegionDefinition) {

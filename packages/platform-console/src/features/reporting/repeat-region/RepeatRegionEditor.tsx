@@ -1,23 +1,43 @@
-import { Alert, Form, Input, InputNumber, Select, Space } from 'antd';
+import { Alert, Button, Form, Input, InputNumber, Select, Space } from 'antd';
+import { useEffect, useId, useState } from 'react';
 
 import type { ReportDefinitionPayload, ReportRepeatRegionDefinition } from '../../../entities/reporting/definitionTypes';
 import type { ReportPreviewResult } from '../../../entities/reporting/executionTypes';
 import type { ReportCatalogDataset } from '../../../shared/api/reportingApi';
+import { reportKeyError } from '../designer/resources/reportResourceModel';
+import type { RepeatRegionBandCounts } from './repeatRegionModel';
+
+type RowCount = keyof RepeatRegionBandCounts | 'maximumRows';
+type Field = RowCount | 'rowAlias';
+type Rejected = Partial<Record<Field, { value: string | number | null; message: string }>>;
 
 export function RepeatRegionEditor({
+  sheetRows,
+  onBandChange,
+  onEditingChange,
   region,
   definitionDatasets = [],
   catalogDatasets,
   preview,
   onChange
 }: {
-  sheetKey: string;
+  sheetRows: number;
+  onBandChange: (counts: RepeatRegionBandCounts) => string | undefined;
+  onEditingChange?: (invalid: boolean) => void;
   region: ReportRepeatRegionDefinition;
   definitionDatasets?: ReportDefinitionPayload['datasets'];
   catalogDatasets: ReportCatalogDataset[];
   preview?: ReportPreviewResult;
   onChange: (next: ReportRepeatRegionDefinition, sort?: { fieldKey: string; direction: 'ASC' | 'DESC' } | null) => void;
 }) {
+  const id = useId();
+  const [rejected, setRejected] = useState<Rejected>({});
+  const invalid = Object.keys(rejected).length > 0;
+  useEffect(() => {
+    onEditingChange?.(invalid);
+    return () => onEditingChange?.(false);
+  }, [invalid, onEditingChange]);
+
   const definitionDataset = definitionDatasets.find((candidate) => candidate.datasetKey === region.datasetKey);
   const dataset = resolveCatalogDataset(definitionDataset, catalogDatasets);
   const fields = definitionDataset?.selectedFields.filter(key =>
@@ -33,6 +53,77 @@ export function RepeatRegionEditor({
     onChange({ ...region, ...update, overflowPolicy: 'SHIFT_DOWN' }, nextSort);
   }
 
+  const counts: RepeatRegionBandCounts = {
+    headerBandRowCount: bandRows(region.headerBand),
+    itemBandRowCount: bandRows(region.itemBand),
+    footerBandRowCount: bandRows(region.footerBand)
+  };
+  const availableHeader = region.groupHeaderBand?.startRowIndex ?? region.itemBand.startRowIndex;
+
+  function record(field: Field, value: string | number | null, message?: string) {
+    setRejected(previous => {
+      if (message) return { ...previous, [field]: { value, message } };
+      if (!previous[field]) return previous;
+      const next = { ...previous };
+      delete next[field];
+      return next;
+    });
+  }
+
+  function feedback(field: Field) {
+    const rejection = rejected[field];
+    return {
+      id: id + field,
+      'aria-invalid': Boolean(rejection),
+      'aria-describedby': rejection ? id + field + '-error' : undefined,
+      onKeyDown: (event: React.KeyboardEvent) => {
+        if (event.key === 'Escape' && rejection) {
+          event.preventDefault();
+          event.stopPropagation();
+          record(field, null);
+        }
+      }
+    };
+  }
+
+  function help(field: Field) {
+    const error = rejected[field];
+    return error && <span role="alert" id={id + field + '-error'}>{error.message}</span>;
+  }
+
+  function changeCount(field: RowCount, value: number | null, label: string) {
+    const positive = field === 'maximumRows' || field === 'itemBandRowCount';
+    if (value === null || !Number.isSafeInteger(value) || value < (positive ? 1 : 0)) {
+      return record(field, value, label + (positive ? '必须是正整数' : '必须是非负整数'));
+    }
+    if (field === 'maximumRows') {
+      if (value > maximumRows) return record(field, value, '最大行数不能超过目录上限 ' + maximumRows);
+      emit({ maximumRows: value });
+      return record(field, value);
+    }
+    const next = { ...counts, [field]: value };
+    if (next.headerBandRowCount > availableHeader) {
+      return record(field, value, '表头最多可填 ' + availableHeader + ' 行');
+    }
+    const end = region.itemBand.startRowIndex + next.itemBandRowCount;
+    if ((region.groupFooterBand ? region.groupFooterBand.endRowIndex + 1 : end) + next.footerBandRowCount > sheetRows) {
+      return record(field, value, '分带不能超过工作表末行（第 ' + sheetRows + ' 行）');
+    }
+    record(field, value, onBandChange(next));
+  }
+
+  function countInput(field: RowCount, label: string) {
+    const current = field === 'maximumRows' ? region.maximumRows : counts[field];
+    const error = rejected[field];
+    const value = error ? error.value : current;
+    return <Form.Item label={label} htmlFor={id + field} help={help(field)}
+      validateStatus={rejected[field] ? 'error' : undefined}>
+      <InputNumber<number> {...feedback(field)} aria-label={label} style={{ width: '100%' }}
+        value={value === null ? null : Number(value)}
+        onChange={value => changeCount(field, value, label)} />
+    </Form.Item>;
+  }
+
   return <Form scrollToFirstError={{ focus: true }} layout="vertical" size="small">
     <Form.Item label="数据集"><Select showSearch optionFilterProp="label" style={{ width: '100%', minWidth: 0 }} placeholder="请选择" notFoundContent="暂无可用选项" aria-label="数据集" value={region.datasetKey} options={datasetOptions} onChange={(datasetKey: string) => {
       const targetDefinitionDataset = definitionDatasets.find((candidate) => candidate.datasetKey === datasetKey);
@@ -44,7 +135,15 @@ export function RepeatRegionEditor({
         maximumRows: Math.min(region.maximumRows, targetDataset?.maximumRows ?? targetDefinitionDataset?.maximumRows ?? region.maximumRows)
       });
     }} /></Form.Item>
-    <Form.Item label="行别名"><Input aria-label="行别名" value={region.rowAlias} onChange={(event) => emit({ rowAlias: event.target.value })} /></Form.Item>
+    <Form.Item label="行别名" htmlFor={id + 'rowAlias'} help={help('rowAlias')} validateStatus={rejected.rowAlias ? 'error' : undefined}>
+      <Input {...feedback('rowAlias')} aria-label="行别名" value={String(rejected.rowAlias?.value ?? region.rowAlias)}
+        onChange={event => {
+          const rowAlias = event.target.value;
+          const error = reportKeyError(rowAlias, '行别名');
+          record('rowAlias', rowAlias, error);
+          if (!error) emit({ rowAlias });
+        }} />
+    </Form.Item>
     <Form.Item label="行键字段" extra={rowKeys.length ? undefined : '请在数据集中先选择字段并勾选唯一字段。'}>
       <Select {...fieldSelect} aria-label="行键字段" value={region.rowKeyField ?? undefined} options={fieldOptions(rowKeys)}
         onChange={(rowKeyField: string | undefined) => emit({ rowKeyField: rowKeyField ?? null })} />
@@ -64,8 +163,13 @@ export function RepeatRegionEditor({
       <Select {...fieldSelect} aria-label="分组字段" value={region.groupByField ?? undefined} options={fieldOptions(fields)}
         onChange={(groupByField: string | undefined) => emit({ groupByField: groupByField ?? null })} />
     </Form.Item>
-    <Form.Item label="分带"><Space wrap><InputNumber aria-label="表头行数" min={0} value={bandRows(region.headerBand)} onChange={(value) => emitBands(region, emit, Number(value ?? 0), bandRows(region.itemBand), bandRows(region.footerBand))} /><InputNumber aria-label="明细行数" min={1} value={bandRows(region.itemBand)} onChange={(value) => emitBands(region, emit, bandRows(region.headerBand), Number(value ?? 1), bandRows(region.footerBand))} /><InputNumber aria-label="表尾行数" min={0} value={bandRows(region.footerBand)} onChange={(value) => emitBands(region, emit, bandRows(region.headerBand), bandRows(region.itemBand), Number(value ?? 0))} /></Space></Form.Item>
-    <Form.Item label="最大行数"><InputNumber aria-label="最大行数" min={1} max={maximumRows} value={region.maximumRows} onChange={(value) => emit({ maximumRows: Math.min(Number(value ?? 1), maximumRows) })} /></Form.Item>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+      {countInput('headerBandRowCount', '表头行数')}
+      {countInput('itemBandRowCount', '明细行数')}
+      {countInput('footerBandRowCount', '表尾行数')}
+    </div>
+    {countInput('maximumRows', '最大行数')}
+    {invalid && <Button onClick={() => setRejected({})}>撤销无效输入</Button>}
     {diagnostics.map((diagnostic) => <Alert key={`${diagnostic.code}-${diagnostic.location}`} type="warning" showIcon message={diagnostic.message} />)}
   </Form>;
 }
@@ -103,20 +207,4 @@ function fieldOptions(fields: string[]) {
 
 function bandRows(band: ReportRepeatRegionDefinition['itemBand'] | null | undefined): number {
   return band === null || band === undefined ? 0 : band.endRowIndex - band.startRowIndex + 1;
-}
-
-function emitBands(
-  region: ReportRepeatRegionDefinition,
-  emit: (update: Partial<ReportRepeatRegionDefinition>) => void,
-  headerRows: number,
-  itemRows: number,
-  footerRows: number
-) {
-  const itemStart = region.itemBand.startRowIndex;
-  const itemBand = { startRowIndex: itemStart, endRowIndex: itemStart + itemRows - 1 };
-  emit({
-    headerBand: headerRows === 0 ? null : { startRowIndex: itemStart - headerRows, endRowIndex: itemStart - 1 },
-    itemBand,
-    footerBand: footerRows === 0 ? null : { startRowIndex: itemBand.endRowIndex + 1, endRowIndex: itemBand.endRowIndex + footerRows }
-  });
 }

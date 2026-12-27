@@ -51,14 +51,17 @@ export type DatasetReconciliation = {
 
 const resourceKeyPattern = /^[a-z][a-z0-9_]{0,63}$/;
 
+export function reportKeyError(key: string, label: string): string | undefined {
+  if (!resourceKeyPattern.test(key)) return label + '必须匹配 [a-z][a-z0-9_]{0,63}';
+}
+
 export function validateReportResourceKey(
   key: string,
   existingKeys: readonly string[],
   originalKey?: string
 ): string | undefined {
-  if (!resourceKeyPattern.test(key)) {
-    return '资源键必须匹配 [a-z][a-z0-9_]{0,63}';
-  }
+  const error = reportKeyError(key, '资源键');
+  if (error) return error;
   if (key !== originalKey && existingKeys.includes(key)) {
     return `资源键 ${key} 已存在`;
   }

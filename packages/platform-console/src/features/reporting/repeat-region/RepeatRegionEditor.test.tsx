@@ -10,7 +10,8 @@ describe('RepeatRegionEditor', () => {
 
   it('shows catalog fields and selected-region preview diagnostics', () => {
     render(<RepeatRegionEditor
-      sheetKey="sheet_1"
+      sheetRows={100}
+      onBandChange={() => undefined}
       region={region()}
       definitionDatasets={bindings()}
       catalogDatasets={[{
@@ -43,7 +44,8 @@ describe('RepeatRegionEditor', () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<RepeatRegionEditor
-      sheetKey="sheet_1"
+      sheetRows={100}
+      onBandChange={() => undefined}
       region={{ ...region(), maximumRows: 100 }}
       definitionDatasets={bindings()}
       catalogDatasets={catalogDatasets()}
@@ -62,7 +64,8 @@ describe('RepeatRegionEditor', () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(<RepeatRegionEditor
-      sheetKey="sheet_1"
+      sheetRows={100}
+      onBandChange={() => undefined}
       region={{ ...region(), rowKeyField: null }}
       definitionDatasets={[{
         datasetKey: 'sales',

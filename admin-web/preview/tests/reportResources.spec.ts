@@ -746,3 +746,67 @@ test('重复区域修改别名与分组保留多级排序，切换数据集读�
   await verify('orders', ['region · DESC', 'quantity · ASC']);
   await verify('lookup', ['region · ASC']);
 });
+
+test('重复区域行数越界或相互覆盖时保留草稿，修正分带后保存再打开', async ({ consolePage: page }) => {
+  const { btn, go, formula, saveAndCheck } = await startReport(page, false);
+  const first = await beginBinding(page, 'SALES_DAILY');
+  await choose(page, first.getByRole('combobox', { name: '排序字段' }), 'quantity');
+  await btn('添加排序').click();
+  await first.getByLabel('唯一字段 quantity').check();
+  await btn('保存数据集').click();
+  await expect(first).toBeHidden();
+  const selectRegion = (id: number) =>
+    choose(page, page.getByRole('combobox', { name: '重复区域' }), 'repeat_region_' + id);
+  for (const cell of ['A3', 'B8']) {
+    await go(cell);
+    await formula.press('Escape');
+    await btn('添加区域').click();
+    await choose(page, page.getByRole('combobox', { name: '行键字段' }), 'quantity');
+  }
+  await selectRegion(1);
+  const field = (name: string) => page.getByLabel(name, { exact: true });
+  const header = field('表头行数');
+  const item = field('明细行数');
+  const footer = field('表尾行数');
+  const limit = field('最大行数');
+  await header.fill('3');
+  await expect(header).toHaveAccessibleDescription(/表头最多可填 2 行/);
+  await expect(btn('保存草稿')).toBeDisabled();
+  await header.fill('1');
+  await item.fill('0');
+  await expect(item).toHaveAccessibleDescription(/正整数/);
+  await item.fill('1.5');
+  await expect(item).toHaveAccessibleDescription(/正整数/);
+  await item.fill('99');
+  await expect(item).toHaveAccessibleDescription(/第 100 行/);
+  await item.fill('2');
+  await footer.fill('4');
+  await expect(footer).toHaveAccessibleDescription(/不能与已有重复区域/);
+  await expect(btn('校验')).toBeDisabled();
+  await footer.press('Escape');
+  await expect(footer).toHaveValue('0');
+  await footer.fill('1');
+  await limit.fill('501');
+  await expect(limit).toHaveAccessibleDescription(/不能超过.*500/);
+  await field('行别名').fill('New!');
+  await expect(field('行别名')).toHaveAccessibleDescription(/行别名必须匹配/);
+  await limit.fill('12');
+  await expect(btn('保存草稿')).toBeDisabled();
+  await btn('撤销无效输入').click();
+  await expect(field('行别名')).toHaveValue('row');
+  await field('行别名').fill('detail');
+  await saveAndCheck();
+  await expect(btn('发布')).toBeEnabled();
+  await btn('返回').click();
+  await page.getByRole('row').filter({ hasText: '月度收益' }).getByRole('button', { name: '设计' }).click();
+  await expect(field('行别名')).toHaveValue('detail');
+  await expect(header).toHaveValue('1');
+  await expect(item).toHaveValue('2');
+  await expect(footer).toHaveValue('1');
+  await expect(limit).toHaveValue('12');
+  await selectRegion(2);
+  await expect(field('行别名')).toHaveValue('row');
+  await expect(header).toHaveValue('0');
+  await expect(item).toHaveValue('1');
+  await expect(footer).toHaveValue('0');
+});

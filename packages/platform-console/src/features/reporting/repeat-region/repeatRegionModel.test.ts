@@ -6,10 +6,48 @@ import {
   findRegionCell,
   setItemBandCellExpression,
   setRepeatRegionSort,
-  setRepeatRegionGroup
+  setRepeatRegionGroup,
+  updateRepeatRegionBands
 } from './repeatRegionModel';
 
 describe('repeatRegionModel', () => {
+  it('rejects invalid band counts, rows above the sheet and conflicts without changing either region', () => {
+    const first = createRepeatRegion(emptyWorkbook(), regionAt('lines', 2, 0, 1));
+    const both = createRepeatRegion(first, regionAt('totals', 7, 1, 1));
+    const before = structuredClone(both);
+    const resize = (header: number, item: number, footer: number) => updateRepeatRegionBands(both, 'sheet_1', 'lines', {
+      headerBandRowCount: header, itemBandRowCount: item, footerBandRowCount: footer
+    });
+    for (const [header, item, footer] of [[3, 1, 0], [-1, 1, 1], [1, 0, 0], [0, 1.5, 0], [0, 2, -1], [0, 2, NaN]]) {
+      expect(() => resize(header, item, footer)).toThrow('REPORT_REPEAT_REGION_INVALID_BAND');
+    }
+    expect(() => resize(1, 2, 4)).toThrow('REPORT_REPEAT_REGION_OVERLAP');
+    expect(resize(2, 2, 3).sheets[0].repeatRegions[0]).toMatchObject({
+      headerBand: { startRowIndex: 0, endRowIndex: 1 },
+      itemBand: { startRowIndex: 2, endRowIndex: 3 },
+      footerBand: { startRowIndex: 4, endRowIndex: 6 }
+    });
+    expect(both).toEqual(before);
+  });
+
+  it('reserves grouping rows when changing header, detail and footer counts', () => {
+    const workbook = createRepeatRegion(emptyWorkbook(), regionAt('lines', 3, 0, 1));
+    Object.assign(workbook.sheets[0].repeatRegions[0], {
+      groupByField: 'region',
+      groupHeaderBand: { startRowIndex: 2, endRowIndex: 2 },
+      groupFooterBand: { startRowIndex: 5, endRowIndex: 5 }
+    });
+    const update = (itemBandRowCount: number) => updateRepeatRegionBands(workbook, 'sheet_1', 'lines', {
+      headerBandRowCount: 1, itemBandRowCount, footerBandRowCount: 1
+    });
+    expect(() => update(3)).toThrow('REPORT_REPEAT_REGION_INVALID_BAND');
+    expect(update(2).sheets[0].repeatRegions[0]).toMatchObject({
+      headerBand: { startRowIndex: 1, endRowIndex: 1 },
+      itemBand: { startRowIndex: 3, endRowIndex: 4 },
+      footerBand: { startRowIndex: 6, endRowIndex: 6 }
+    });
+  });
+
   it('changes only the primary sort and promotes the next field when cleared', () => {
     const workbook = createRepeatRegion(emptyWorkbook(), regionAt('lines', 3, 0, 1));
     const definition: ReportDefinitionPayload = {

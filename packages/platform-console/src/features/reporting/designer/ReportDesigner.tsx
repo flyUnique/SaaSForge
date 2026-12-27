@@ -27,6 +27,7 @@ import {
   createRepeatRegion,
   setRepeatRegionGroup,
   setRepeatRegionSort,
+  type RepeatRegionBandCounts,
   updateRepeatRegionBands,
   updateRepeatRegionSettings
 } from '../repeat-region/repeatRegionModel';
@@ -137,6 +138,7 @@ export function ReportDesigner({
     { publishedReportCode: readOnly ? publishedReportCode : undefined }
   );
   const [rendererConfigEditing, setRendererConfigEditing] = useState(false);
+  const [invalidRegionInput, setInvalidRegionInput] = useState(false);
   const [selection, setSelection] = useState<DesignerSelectionState>({});
   const [warning, setWarning] = useState<string>();
   const { message } = useFeedback();
@@ -206,7 +208,7 @@ export function ReportDesigner({
   const lastFormulaReferenceSelectionRef = useRef<string>();
   currentDraftRef.current = draft;
   const pending = Boolean(saving || running || creatingDraft || versionHistoryLoading);
-  const editing = rendererConfigEditing || formulaPicking || renamingSheetKey !== undefined;
+  const editing = rendererConfigEditing || invalidRegionInput || formulaPicking || renamingSheetKey !== undefined;
   const blocked = Boolean(draft?.dirty || editing || saving || running);
   const navigationGuard = useReportDraftNavigationGuard(blocked, onBack, { pending });
   const canSave = Boolean(draft?.dirty && !readOnly && canWrite && draft.status === 'DRAFT' && !pending && !editing);
@@ -659,11 +661,7 @@ export function ReportDesigner({
   function locateCell(address: string) {
     if (!sheet || formulaPicking) return false;
     const position = parseCellAddress(address);
-    const extent = { ...initialReportGridSize };
-    for (const { position } of sheet.cells) {
-      extent.rows = Math.max(extent.rows, position.rowIndex + 1);
-      extent.columns = Math.max(extent.columns, position.columnIndex + 1);
-    }
+    const extent = gridSize(sheet);
     if (!position || position.rowIndex >= extent.rows || position.columnIndex >= extent.columns) {
       const last = formatCellAddress({ rowIndex: extent.rows - 1, columnIndex: extent.columns - 1 });
       void message.warning(`请输入 A1 到 ${last} 范围内的单元格地址。`);
@@ -878,6 +876,17 @@ export function ReportDesigner({
     }
   }
 
+  function resizeRepeatRegion(counts: RepeatRegionBandCounts): string | undefined {
+    if (!editable || !sheet || !selectedRegion) return '当前区域不可编辑';
+    try {
+      const workbook = updateRepeatRegionBands(currentDraft.definition.workbook, sheet.sheetKey, selectedRegion.regionKey, counts);
+      updateDefinition(definition => ({ ...definition, workbook }));
+      setWarning(undefined);
+    } catch (caught) {
+      return repeatRegionModelErrorMessage(caught);
+    }
+  }
+
   function updateRepeatRegion(nextRegion: NonNullable<typeof selectedRegion>, sort?: { fieldKey: string; direction: 'ASC' | 'DESC' } | null) {
     if (!editable) return;
     if (sheet === undefined || selectedRegion === undefined) return;
@@ -888,15 +897,6 @@ export function ReportDesigner({
       }
       if (nextRegion.groupByField !== selectedRegion.groupByField) {
         workbook = setRepeatRegionGroup(workbook, sheet.sheetKey, selectedRegion.regionKey, nextRegion.groupByField ?? null);
-      }
-      if (bandRowCount(nextRegion.itemBand) !== bandRowCount(selectedRegion.itemBand)
-        || bandRowCount(nextRegion.headerBand) !== bandRowCount(selectedRegion.headerBand)
-        || bandRowCount(nextRegion.footerBand) !== bandRowCount(selectedRegion.footerBand)) {
-        workbook = updateRepeatRegionBands(workbook, sheet.sheetKey, selectedRegion.regionKey, {
-          headerBandRowCount: bandRowCount(nextRegion.headerBand),
-          itemBandRowCount: bandRowCount(nextRegion.itemBand),
-          footerBandRowCount: bandRowCount(nextRegion.footerBand)
-        });
       }
       workbook = updateRepeatRegionSettings(workbook, sheet.sheetKey, selectedRegion.regionKey, {
         rowAlias: nextRegion.rowAlias,
@@ -1094,9 +1094,12 @@ export function ReportDesigner({
         <SelectRegion value={selectedRegion?.regionKey} regions={sheet?.repeatRegions ?? []} onChange={setSelectedRegionKey} />
         <Button aria-label="添加区域" icon={<PlusOutlined aria-hidden="true" />} onClick={addRepeatRegion}>添加区域</Button>
       </Space.Compact>
-      {selectedRegion !== undefined && (
+      {sheet && selectedRegion && (
         <RepeatRegionEditor
-          sheetKey={sheet?.sheetKey ?? ''}
+          key={sheet.sheetKey + ':' + selectedRegion.regionKey}
+          sheetRows={gridSize(sheet).rows}
+          onBandChange={resizeRepeatRegion}
+          onEditingChange={setInvalidRegionInput}
           region={selectedRegion}
           definitionDatasets={draft.definition.datasets}
           catalogDatasets={catalogDatasets}
@@ -2102,6 +2105,9 @@ function repeatRegionModelErrorMessage(error: unknown): string {
   if (!(error instanceof Error)) {
     return '重复区域操作失败';
   }
+  if (error.message === 'REPORT_REPEAT_REGION_INVALID_BAND') {
+    return '行数无效或分带与分组行重叠，请调整行数。';
+  }
   if (error.message === 'REPORT_REPEAT_REGION_CROSS_BOUNDARY_MERGE') {
     return '重复区域不能跨越合并单元格边界，请选择普通空白行后再添加。';
   }
@@ -2155,6 +2161,11 @@ function SelectRegion({ value, regions, onChange }: { value?: string; regions: A
   return <Select showSearch optionFilterProp="label" style={{ width: '100%', minWidth: 0 }} placeholder="请选择重复区域" notFoundContent="暂无重复区域" aria-label="重复区域" value={value} options={regions.map((region) => ({ value: region.regionKey, label: region.regionKey }))} onChange={onChange} />;
 }
 
-function bandRowCount(band: { startRowIndex: number; endRowIndex: number } | null | undefined): number {
-  return band === null || band === undefined ? 0 : band.endRowIndex - band.startRowIndex + 1;
+function gridSize(sheet: ReportSheetDefinition) {
+  const extent = { ...initialReportGridSize };
+  for (const { position } of sheet.cells) {
+    extent.rows = Math.max(extent.rows, position.rowIndex + 1);
+    extent.columns = Math.max(extent.columns, position.columnIndex + 1);
+  }
+  return extent;
 }
