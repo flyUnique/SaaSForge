@@ -37,6 +37,11 @@ export function parseExactCommand(source: string): Fields {
   }
 }
 
+// The history service projects the domain values, not the API's string-encoded longs.
+export function domainLong(value: unknown) {
+  return typeof value === 'string' && /^\d+$/.test(value) ? parseExactCommand(`{"v":${BigInt(value)}}`).v : value;
+}
+
 export { isRawNumber };
 
 export function objectValue(value: unknown, label: string) {

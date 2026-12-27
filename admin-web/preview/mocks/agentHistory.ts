@@ -1,24 +1,12 @@
 import type { AgentContext, AgentItem, AgentSkill } from './agentCatalog';
 import { historyResult } from './history';
 import { intelligenceAction } from './intelligencePublication';
-import {
-  canonicalChecksum,
-  textChecksum,
-  MockFailure,
-  parseExactCommand,
-  type DemoRequest,
-  type Fields
-} from './runtime';
+import { canonicalChecksum, textChecksum, MockFailure, domainLong, type DemoRequest, type Fields } from './runtime';
 
 function ownership({ app, tenantId }: AgentContext, scope: unknown, request: DemoRequest) {
   if (scope !== request.params.get('metadataScope') || (scope !== 'TENANT' && scope !== 'APP'))
     throw new MockFailure('版本不存在', 404);
   return scope === 'TENANT' ? ({ scope, appId: app.appId, tenantId } as const) : ({ scope, appId: app.appId } as const);
-}
-
-// The history service projects the domain values, not the API's string-encoded longs.
-function limit(value: unknown) {
-  return typeof value === 'string' && /^\d+$/.test(value) ? parseExactCommand(`{"v":${BigInt(value)}}`).v : value;
 }
 
 async function agentSnapshot(row: Fields, original: Fields) {
@@ -38,10 +26,10 @@ async function agentSnapshot(row: Fields, original: Fields) {
     maxModelTurns: policy.maxModelTurns,
     maxToolCalls: policy.maxToolCalls,
     maxWriteActions: policy.maxWriteActions,
-    maxWallClockMillis: limit(policy.maxWallClockMillis),
-    maxInputTokens: limit(policy.maxInputTokens),
-    maxOutputTokens: limit(policy.maxOutputTokens),
-    maxOutputBytes: limit(policy.maxOutputBytes),
+    maxWallClockMillis: domainLong(policy.maxWallClockMillis),
+    maxInputTokens: domainLong(policy.maxInputTokens),
+    maxOutputTokens: domainLong(policy.maxOutputTokens),
+    maxOutputBytes: domainLong(policy.maxOutputBytes),
     minimumRiskLevel: policy.minimumRiskLevel,
     minimumApprovalMode: policy.minimumApprovalMode,
     retentionPolicy: policy.retentionPolicy,
@@ -141,9 +129,9 @@ function capabilitySnapshot(row: Fields) {
     idempotencyMode: row.idempotencyMode,
     retryPolicyPayload: row.retryPolicyPayload,
     costModelPayload: row.costModelPayload,
-    timeoutMillis: limit(row.timeoutMillis),
-    maxInputBytes: limit(row.maxInputBytes),
-    maxOutputBytes: limit(row.maxOutputBytes),
+    timeoutMillis: domainLong(row.timeoutMillis),
+    maxInputBytes: domainLong(row.maxInputBytes),
+    maxOutputBytes: domainLong(row.maxOutputBytes),
     compensationCapabilityVersionId: row.compensationCapabilityVersionId ?? null
   };
 }

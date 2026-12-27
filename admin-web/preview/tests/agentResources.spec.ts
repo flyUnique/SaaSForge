@@ -214,7 +214,7 @@ test('Sandbox 能力按范围解析资源，暂存后停用规格会阻止发布
   const credentials = createCredentialsDemo(() => {
     throw new Error('不应发起异步任务');
   });
-  const sandbox = createSandboxConfig(credentials, '10');
+  const sandbox = createSandboxConfig(credentials, catalog.app.appId, catalog.canPublish);
   await sandbox.ready;
   const { handle } = createAgentCapabilities(catalog, credentials, sandbox);
   const request = (method: string, path: string, body: Fields) => ({

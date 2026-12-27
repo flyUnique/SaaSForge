@@ -1,6 +1,7 @@
 import { templateDefinition, profileDefinition, routeDefinition } from './sandboxDefinitions';
 import { historyResult } from './history';
-import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import { intelligenceAction, type PublicationAccess } from './intelligencePublication';
+import { advance, domainLong, MockFailure, parseExactCommand, record, type DemoRequest, type Fields } from './runtime';
 
 import type { createCredentialsDemo } from './credentials';
 import { localOpenSandboxRoute, openSandbox as provider, validateOpenSandbox } from './openSandbox';
@@ -8,11 +9,37 @@ import { localOpenSandboxRoute, openSandbox as provider, validateOpenSandbox } f
 const now = () => new Date().toISOString();
 const audit = { createdByType: 'SYS_USER', createdById: '1001', updatedByType: 'SYS_USER', updatedById: '1001' };
 
+function sandboxSnapshot(type: string, item: Fields) {
+  if (type === 'SANDBOX_TEMPLATE') {
+    return { digest: item.digest, templateSnapshot: parseExactCommand(String(item.templateSnapshot)) };
+  }
+  if (type === 'SANDBOX_PROFILE') {
+    return {
+      digest: item.digest,
+      ttlSeconds: domainLong(item.ttlSeconds),
+      networkAllowed: item.networkAllowed,
+      backgroundProcessAllowed: item.backgroundProcessAllowed
+    };
+  }
+  return {
+    templateScope: item.templateScope,
+    templateAppId: domainLong(item.templateAppId) ?? null,
+    templateCode: item.templateCode,
+    templateVersion: item.templateVersion,
+    templateDigest: item.templateDigest,
+    providerCode: item.providerCode,
+    protocolVersion: item.protocolVersion,
+    routeDigest: item.routeDigest,
+    routeSnapshot: parseExactCommand(String(item.routeSnapshot))
+  };
+}
+
 export type SandboxConfig = ReturnType<typeof createSandboxConfig>;
 
 export function createSandboxConfig(
   credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>,
-  currentAppId: string
+  currentAppId: string,
+  canPublish: PublicationAccess
 ) {
   const routeCredentials = new Map<unknown, string>();
   let sequence = 4000;
@@ -64,8 +91,8 @@ export function createSandboxConfig(
           item.code === body.templateCode &&
           item.version === body.templateVersion
       );
-      if (enabled || !current) checkRoute(body, current?.id);
       definition = await routeDefinition(identity, body, template);
+      if (enabled || !current) checkRoute(body, current?.id);
     }
     // The browser digest is asynchronous. Recheck the version immediately before committing.
     const versionNo = advance(String(findCurrent()?.versionNo ?? '0'), expectedVersionNo);
@@ -130,6 +157,7 @@ export function createSandboxConfig(
               : undefined;
       if (!list) return;
       const scope = params.get('metadataScope');
+      if (scope !== 'APP' && scope !== 'GLOBAL') throw new MockFailure('版本不存在', 404);
       return historyResult(
         request,
         () =>
@@ -140,22 +168,27 @@ export function createSandboxConfig(
               return {
                 id: String(item.id),
                 revisionNo: Number(item.version),
-                versionNo: String(item.versionNo),
-                snapshot: item,
-                effective: enabled,
+                versionNo: String(item.digest),
+                snapshot: sandboxSnapshot(type, item),
+                native: true,
+                changedBy: item.updatedByType === 'SYS_USER' ? String(item.updatedById) : null,
+                changedAt: String(item.updatedAt),
                 status: enabled ? 'ENABLED' : 'DISABLED',
-                actions: [
-                  { action: enabled ? 'DISABLE' : 'ENABLE', label: enabled ? '禁用版本' : '启用版本', available: true }
-                ],
+                actions: intelligenceAction(
+                  enabled ? 'DISABLE' : 'ENABLE',
+                  enabled ? '禁用版本' : '启用版本',
+                  canPublish('sandbox:config:manage', false),
+                  true
+                ),
                 apply: () =>
-                  Object.assign(item, {
-                    enabled: !enabled,
-                    versionNo: String(Number(item.versionNo) + 1),
-                    updatedAt: now()
+                  publish(list, String(item.code), Number(item.version), {
+                    ...item,
+                    expectedVersionNo: item.versionNo,
+                    enabled: !enabled
                   })
               };
             }),
-        scope === 'APP' ? { scope, appId: '10' } : { scope: 'GLOBAL' }
+        scope === 'APP' ? { scope, appId: currentAppId } : { scope }
       );
     }
     if (!path.startsWith('/sandbox/config/')) return;

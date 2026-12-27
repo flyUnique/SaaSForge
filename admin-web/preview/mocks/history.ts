@@ -16,7 +16,7 @@ type Revision = {
   snapshot: Fields;
   schemaVersion?: number;
   actions?: { action: string; label: string; available: boolean; reason?: string }[];
-  apply?: (action: string) => void;
+  apply?: (action: string) => unknown;
 };
 
 // A resource can retain its published version while disabled.
@@ -84,17 +84,19 @@ export function historyResult(
     };
   }
   if (publication === 'publication') {
-    let selected = find(revisionId);
+    const selected = find(revisionId);
+    const state = (row: Revision) => ({ revisionId, contentRevision: row.versionNo, actions: row.actions ?? [] });
     if (method === 'POST') {
       if (body.expectedContentRevision !== selected.versionNo) throw new MockFailure('版本已变更，请刷新重试', 409);
       const capability = selected.actions?.find((item) => item.action === body.action);
       if (!capability?.available || !selected.apply)
         throw new MockFailure(capability?.reason ?? '当前版本不能执行此操作');
       if (!String(body.reason ?? '').trim()) throw new MockFailure('请填写操作原因');
-      selected.apply(capability.action);
-      selected = record(source(), (row) => row.id === revisionId);
+      const result = selected.apply(capability.action);
+      const refreshed = () => state(record(source(), (row) => row.id === revisionId));
+      return result instanceof Promise ? result.then(refreshed) : refreshed();
     }
-    return { revisionId, contentRevision: selected.versionNo, actions: selected.actions ?? [] };
+    return state(selected);
   }
   if (method !== 'GET') return undefined;
   const items = revisions

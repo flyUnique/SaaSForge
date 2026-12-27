@@ -60,7 +60,7 @@ function createSession(tenantId: string) {
   const credentials = createCredentialsDemo(operations.enqueue);
   const httpProfiles = createHttpProfiles(credentials, operations.enqueue);
   const messaging = createMessaging(credentials);
-  const sandboxConfig = createSandboxConfig(credentials, consoleApp.appId);
+  const sandboxConfig = createSandboxConfig(credentials, consoleApp.appId, canPublish);
   const isPlatformAdmin = () =>
     ['ADMIN', 'PLATFORM'].includes(tenant().tenantType) &&
     directory.profile(demoAdminUserId).roleCodes.includes('SUPER_ADMIN');

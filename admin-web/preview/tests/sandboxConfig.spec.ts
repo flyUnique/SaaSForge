@@ -160,8 +160,8 @@ test('资源配置按应用区分摘要，禁止原地改内容，两个同时�
       throw new Error('本地路由无需凭据');
     }
   };
-  const first = createSandboxConfig(credentials, '10');
-  const second = createSandboxConfig(credentials, '21');
+  const first = createSandboxConfig(credentials, '10', () => true);
+  const second = createSandboxConfig(credentials, '21', () => false);
   await Promise.all([first.ready, second.ready]);
   const selection = {
     templateCode: 'base',
@@ -178,6 +178,32 @@ test('资源配置按应用区分摘要，禁止原地改内容，两个同时�
     expect(b[key].appId).toBe('21');
     expect(a[key].digest).not.toBe(b[key].digest);
   }
+  const history = (config: typeof first, suffix: string, body?: Record<string, unknown>) =>
+    config.handle({
+      method: body ? 'POST' : 'GET',
+      path: '/metadata-changes/SANDBOX_PROFILE/standard/revisions/' + suffix,
+      headers: new Headers(),
+      params: new URLSearchParams({ metadataScope: 'APP' }),
+      signal: new AbortController().signal,
+      body: body ?? {}
+    });
+  for (const [config, owner] of [
+    [first, a.profile],
+    [second, b.profile]
+  ] as const) {
+    await expect(history(config, String(owner.id))).resolves.toMatchObject({
+      identity: { scope: 'APP', appId: owner.appId },
+      contentRevision: owner.digest,
+      lifecycle: 'ENABLED'
+    });
+  }
+  const action = b.profile.id + '/publication';
+  expect(history(second, action)).toMatchObject({
+    actions: [{ action: 'DISABLE', available: false, reason: '缺少资源操作权限或管理范围' }]
+  });
+  expect(() =>
+    history(second, action, { action: 'DISABLE', expectedContentRevision: b.profile.digest, reason: '无权执行' })
+  ).toThrow('缺少资源操作权限或管理范围');
   const put = (version: number, expectedVersionNo: string, ttlSeconds: string, enabled = true) =>
     first.handle({
       method: 'PUT',
@@ -203,4 +229,76 @@ test('资源配置按应用区分摘要，禁止原地改内容，两个同时�
   await put(1, '1', '3600', false);
   expect(() => first.configuration(selection)).toThrow('所选配置不可用');
   expect(second.configuration(selection).profile.enabled).toBe(true);
+});
+
+test('沙箱历史按配置展示，路由恢复须重新核验模板，取消和提交后焦点回到对应行', async ({ consolePage: page }) => {
+  const { main, current } = await configuration(page);
+  const panel = page.getByRole('dialog', { name: /沙箱.*版本 ·/ });
+  const confirm = page.getByRole('dialog', { name: /^确认(启用|禁用)版本/ });
+  const button = (name: string) => page.getByRole('dialog').getByRole('button', { name, exact: true });
+  const version = button('查看版本 1');
+  const reason = confirm.getByLabel('操作原因');
+  const trigger = (code: string) => current(code).getByRole('button', { name: '版本历史' });
+  async function open(tab: string, code: string, enabled: boolean) {
+    await main.getByRole('tab', { name: tab }).click();
+    await trigger(code).click();
+    await expect(version).toContainText(enabled ? '已启用' : '已停用');
+    await expect(version).not.toContainText('当前生效');
+    await panel.getByText('查看原始 JSON').click();
+    return JSON.parse(await panel.locator('details pre').innerText());
+  }
+  async function close(code: string, enabled: boolean) {
+    await button('关闭').last().click();
+    await expect(panel).toBeHidden();
+    await expect(trigger(code)).toBeFocused();
+    await expect(current(code)).toContainText(enabled ? '启用' : '禁用');
+  }
+  async function toggle(code: string, enable: boolean) {
+    const action = enable ? '启用版本' : '禁用版本';
+    await button(action).click();
+    if (code === 'local') await expect(confirm).toContainText('应用范围 · 沙箱供应商路由 · local · 版本 1');
+    await expect(button('确认' + action)).toBeDisabled();
+    await reason.fill('复核' + code);
+    await button('确认' + action).click();
+    await expect(version).toContainText(enable ? '已启用' : '已停用');
+    await expect(button(enable ? '禁用版本' : '启用版本')).toBeEnabled();
+    await close(code, enable);
+  }
+
+  const route = await open('执行路由', 'local', true);
+  expect(route.routeSnapshot).toMatchObject({ apiBaseUri: 'http://127.0.0.1:18088' });
+  expect(route.templateAppId).toBe(10);
+  expect(route).not.toHaveProperty('versionNo');
+  await toggle('local', false);
+  const template = await open('模板配置', 'base', true);
+  expect(template).toEqual({
+    digest: route.templateDigest,
+    templateSnapshot: { runtimeContract: 'saasforge-sandbox-runtime-v1', runtimeFamily: 'GENERIC' }
+  });
+  await toggle('base', false);
+  expect(await open('执行路由', 'local', false)).toEqual(route);
+  await button('启用版本').click();
+  await reason.fill('模板不可用');
+  await button('确认启用版本').click();
+  await expect(confirm).toContainText('绑定的 Sandbox Template 已禁用');
+  await expect(reason).toHaveValue('模板不可用');
+  await expect(reason).toBeFocused();
+  await button('取消').click();
+  await expect(page.getByText('尚未执行“启用版本”。')).toBeVisible();
+  await button('放弃').click();
+  await close('local', false);
+  expect(await open('模板配置', 'base', false)).toEqual(template);
+  await toggle('base', true);
+  expect(await open('执行路由', 'local', false)).toEqual(route);
+  await toggle('local', true);
+  const profile = await open('资源配置', 'standard', true);
+  expect(profile).toEqual({
+    digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/),
+    ttlSeconds: 3600,
+    networkAllowed: false,
+    backgroundProcessAllowed: true
+  });
+  await toggle('standard', false);
+  expect(await open('资源配置', 'standard', false)).toEqual(profile);
+  await toggle('standard', true);
 });
