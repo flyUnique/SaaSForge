@@ -371,3 +371,134 @@ test('超过五十条运行事件时，执行记录和历史检查均从上次�
     expect(sequence).toEqual(sequence.map((_, index) => index + 1));
   }
 });
+
+test('窄屏表单就地提示必填、长度和小数精度，保存重载后按条件显示并提交', async ({ consolePage: page }) => {
+  const main = await startWithNode(
+    page,
+    'FORM',
+    {
+      form: {
+        schemaVersion: 1,
+        fields: [
+          { key: 'reason', label: '申请说明', type: 'TEXTAREA', required: true, minLength: 3 },
+          { key: 'checked', label: '已核对信息', type: 'BOOLEAN' },
+          {
+            key: 'amount',
+            label: '金额',
+            type: 'DECIMAL',
+            minimum: 1,
+            maximum: 500,
+            decimalScale: 2,
+            visibleWhen: [{ field: 'checked', operator: 'EQUALS', value: true }],
+            requiredWhen: [{ field: 'checked', operator: 'EQUALS', value: true }]
+          }
+        ]
+      }
+    },
+    ['success'],
+    ['SAVE_DRAFT', 'SUBMIT']
+  );
+  await page.setViewportSize({ width: 657, height: 989 });
+  const submit = main.getByRole('button', { name: '提交表单' });
+  const save = main.getByRole('button', { name: '保存草稿' });
+  const reason = main.getByLabel('申请说明');
+  const checked = main.getByLabel('已核对信息');
+  const amount = main.getByLabel('金额');
+  await expect(amount).toBeHidden();
+  await submit.click();
+  await expect(reason).toBeFocused();
+  await expect(reason).toHaveAccessibleDescription('请填写申请说明');
+  await expect(reason).toHaveAttribute('aria-invalid', 'true');
+  await reason.fill('补');
+  await expect(reason).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(main.getByText('请填写申请说明')).toBeHidden();
+  await save.click();
+  await expect(reason).toBeFocused();
+  await expect(reason).toHaveAccessibleDescription('申请说明至少填写 3 个字符');
+  await reason.fill('窄屏申请说明');
+  await checked.check();
+  await expect(amount).toBeVisible();
+  await submit.click();
+  await expect(amount).toBeFocused();
+  await expect(amount).toHaveAccessibleDescription('请填写金额');
+  await amount.fill('100.000000000000001');
+  await save.click();
+  await expect(amount).toHaveAccessibleDescription('金额超出可保证的数值精度');
+  await expect(amount).toHaveValue('100.000000000000001');
+  await amount.fill('42.106');
+  await save.click();
+  await expect(amount).toHaveAccessibleDescription('金额最多保留 2 位小数');
+  await expect(amount).toBeFocused();
+  await expect(amount).toHaveValue('42.106');
+  await checked.uncheck();
+  await expect(amount).toBeHidden();
+  await checked.check();
+  await expect(amount).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(amount).toHaveValue('42.106');
+  await amount.fill('42.10');
+  await save.click();
+  await expect(page.getByText('表单草稿已保存', { exact: true })).toBeVisible();
+  await expect(save).toBeFocused();
+  await reason.fill('不应保存的修改');
+  const reload = main.getByRole('button', { name: '重新加载表单' });
+  await reload.click();
+  await page.getByRole('dialog').getByRole('button', { name: '重新加载', exact: true }).click();
+  await expect(reason).toHaveValue('窄屏申请说明');
+  await expect(amount).toHaveValue('42.1');
+  await expect(checked).toBeChecked();
+  await expect(reload).toBeFocused();
+  await submit.click();
+  await expect(main).toContainText('流程已完成');
+});
+
+test('下拉、复选框和对象逐项纠错，未保存时的其它选择不会被清空', async ({ consolePage: page }) => {
+  const main = await startWithNode(
+    page,
+    'FORM',
+    {
+      form: {
+        schemaVersion: 1,
+        fields: [
+          { key: 'choice', type: 'SELECT', label: '选择方式', options: ['线上', '线下'], required: true },
+          { key: 'checked', type: 'BOOLEAN', label: '已核对', required: true },
+          { key: 'details', type: 'JSON_OBJECT', label: '补充资料', required: true }
+        ]
+      }
+    },
+    ['success'],
+    ['SUBMIT']
+  );
+  const submit = main.getByRole('button', { name: '提交表单' });
+  await submit.click();
+  const choice = main.getByRole('combobox', { name: '选择方式' });
+  await expect(choice).toBeFocused();
+  await expect(choice).toHaveAccessibleDescription('请填写选择方式');
+  await choose(page, choice, '线上');
+  await expect(choice).not.toHaveAttribute('aria-invalid', 'true');
+  await submit.click();
+  const checked = main.getByRole('checkbox', { name: '已核对' });
+  await expect(checked).toBeFocused();
+  await expect(checked).toHaveAccessibleDescription('请填写已核对');
+  await page.keyboard.press('Space');
+  await expect(checked).toBeChecked();
+  await submit.click();
+  const details = main.getByRole('group', { name: '补充资料' });
+  await expect(details).toBeFocused();
+  await expect(details).toHaveAccessibleDescription('请填写补充资料');
+  await page.keyboard.press('Tab');
+  await expect(details.getByRole('button', { name: '新增参数' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const key = details.getByLabel('补充资料键 1');
+  await details.getByLabel('补充资料值 1').fill('线上核对验收');
+  await submit.click();
+  await expect(key).toBeFocused();
+  await expect(key).toHaveAttribute('aria-invalid', 'true');
+  await key.fill('note');
+  await expect(checked).toBeChecked();
+  await expect(main.getByText('线上', { exact: true })).toBeVisible();
+  await submit.click();
+  await expect(main).toContainText('流程已完成');
+  await main.getByRole('tab', { name: '流程进度' }).click();
+  await main.getByRole('button', { name: '执行详情：end_success' }).click();
+  await expect(main).toContainText('线上核对验收');
+});

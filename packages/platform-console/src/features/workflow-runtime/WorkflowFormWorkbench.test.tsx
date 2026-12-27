@@ -143,6 +143,38 @@ describe('WorkflowFormWorkbench', () => {
     await waitFor(() => expect(api.submitWorkflowRunForm).toHaveBeenCalledWith('run-1', 'node-1', expect.objectContaining({ data: { count: 2, extra: '两份材料' } })));
   });
 
+  it('keeps field errors local, preserves the other inputs and focuses the first invalid control', async () => {
+    const user = userEvent.setup();
+    api.getWorkflowRunForm.mockResolvedValue({ ...formView(), formConfig: { fields: [
+      { key: 'name', label: '公司名称', type: 'TEXT', required: true },
+      { key: 'choice', label: '审核方式', type: 'SELECT', required: true, options: ['线上', '线下'] },
+      { key: 'checked', label: '已核对', type: 'BOOLEAN', required: true }
+    ] } });
+    render(<App><WorkflowFormWorkbench runId="run-1" nodeRunId="node-1" onComplete={async () => undefined} /></App>);
+    const name = await screen.findByLabelText('公司名称');
+    const choice = screen.getByRole('combobox', { name: '审核方式' });
+    const submit = screen.getByRole('button', { name: '提交表单' });
+    await user.type(name, '补充');
+    await user.click(submit);
+    await waitFor(() => expect(choice).toHaveFocus());
+    expect(choice).toHaveAccessibleDescription('请填写审核方式');
+    await user.type(name, '资料');
+    expect(choice).toHaveAttribute('aria-invalid', 'true');
+    await user.click(choice);
+    await user.click(await screen.findByTitle('线上'));
+    await waitFor(() => expect(choice).not.toHaveAttribute('aria-invalid', 'true'));
+    await user.click(submit);
+    const checked = screen.getByRole('checkbox', { name: '已核对' });
+    await waitFor(() => expect(checked).toHaveFocus());
+    expect(checked).toHaveAccessibleDescription('请填写已核对');
+    expect(name).toHaveValue('旧名称补充资料');
+    expect(api.submitWorkflowRunForm).not.toHaveBeenCalled();
+    await user.click(checked);
+    expect(checked).not.toHaveAttribute('aria-invalid', 'true');
+    await user.click(submit);
+    expect(api.submitWorkflowRunForm).toHaveBeenCalledTimes(1);
+  });
+
   it('renders schema fields and saves before submitting the returned revision', async () => {
     const user = userEvent.setup();
     render(<App><WorkflowFormWorkbench runId="run-1" nodeRunId="node-1" onComplete={async () => undefined} /></App>);
