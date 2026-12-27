@@ -19,6 +19,7 @@ import { createImChannels } from './imChannels';
 import { createAgents } from './agents';
 import { createParsing } from './parsing';
 import { createReleaseCatalog } from './releaseCatalog';
+import { createAgentApplication } from './agentCatalog';
 import type { PublicationAccess } from './intelligencePublication';
 import { createReleases } from './releases';
 import { createDirectory, type Directory } from './directory';
@@ -35,6 +36,7 @@ import { contentDigest, installMockTransport, MockFailure, type DemoRequest, typ
 
 let permissionsFor = createPermissionCatalog();
 let cacheFor = createCacheCatalog();
+let agentApp = createAgentApplication(consoleApp.appId);
 let aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
 let tenantCatalog = createTenantCatalog();
 let executions = createTenantExecutions(sessionFor);
@@ -59,7 +61,16 @@ function createSession(tenantId: string) {
   const httpProfiles = createHttpProfiles(credentials, operations.enqueue);
   const messaging = createMessaging(credentials);
   const sandboxConfig = createSandboxConfig(credentials, consoleApp.appId);
-  const agents = createAgents(tenantId, ai, operations, credentials, sandboxConfig);
+  const isPlatformAdmin = () =>
+    ['ADMIN', 'PLATFORM'].includes(tenant().tenantType) &&
+    directory.profile(demoAdminUserId).roleCodes.includes('SUPER_ADMIN');
+  const agents = createAgents(
+    { app: agentApp, tenantId, canPublish, isPlatformAdmin },
+    ai,
+    operations,
+    credentials,
+    sandboxConfig
+  );
   const files = createFilesDemo();
   const im = createIm(tenantId, createImChannels(tenantId, agents, directory, credentials), files);
   const contracts = createContracts(tenantId, consoleApp.appId, files, operations.enqueue);
@@ -191,6 +202,7 @@ export function resetDemo() {
   sessions.clear();
   permissionsFor = createPermissionCatalog();
   cacheFor = createCacheCatalog();
+  agentApp = createAgentApplication(consoleApp.appId);
   aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
   tenantCatalog = createTenantCatalog();
   executions = createTenantExecutions(sessionFor);

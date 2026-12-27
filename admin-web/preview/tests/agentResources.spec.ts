@@ -1,11 +1,12 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose, selectMenu } from './console';
 import { bindMcpCredential, rotateMcpCredential } from './agentMcp';
+import { createAgentPolicies } from '../mocks/agentPolicies';
 import { createAgentCapabilities } from '../mocks/agentCapabilities';
 import { createCredentialsDemo } from '../mocks/credentials';
 import { createSandboxConfig } from '../mocks/sandboxConfig';
 import type { Fields } from '../mocks/runtime';
-import { createAgentCatalog } from '../mocks/agentCatalog';
+import { createAgentApplication, createAgentCatalog } from '../mocks/agentCatalog';
 import { dependencyDepths, skillBindingsAvailable } from '../mocks/agentDependencies';
 
 async function resources(page: Page, tab = 'Skill 与 MCP') {
@@ -202,7 +203,7 @@ test('暂存后关闭抽屉，可从能力目录找回首版并发布，停用�
 });
 
 test('Sandbox 能力按范围解析资源，暂存后停用规格会阻止发布，恢复后可重试同一版本', async () => {
-  const catalog = createAgentCatalog('21');
+  const catalog = adminCatalog('21');
   const credentials = createCredentialsDemo(() => {
     throw new Error('不应发起异步任务');
   });
@@ -610,7 +611,7 @@ test('工作室已绑定技能时检查引用，普通停用受阻，安全退�
 });
 
 test('工作室目录按编号分页，检索排除不可用版本，已绑定版本保留状态和作用域', () => {
-  const catalog = createAgentCatalog('101');
+  const catalog = adminCatalog('101');
   for (let index = 0; index < 103; index++) {
     const definitionId = String(2000 + index);
     catalog.skills.unshift({
@@ -681,7 +682,7 @@ test('技能仅有草稿引用时可停用，重新检查及取消操作均保�
 });
 
 test('间接技能引用只计最短路径，退役旧版本后不能用同名新版本代替运行', () => {
-  const catalog = createAgentCatalog('101');
+  const catalog = adminCatalog('101');
   const skill = (id: string, dependencies: string[]) => ({
     releaseId: id,
     status: 'ACTIVE',
@@ -854,4 +855,53 @@ test('暂存能力必须明确权限、主体、认证和受众，修正执行�
     await expect(section).toContainText(label);
   await action('暂存版本').click();
   await expect(section).toContainText('已暂存 review.lookup v2，尚未发布');
+});
+
+function adminCatalog(tenantId: string) {
+  return createAgentCatalog({
+    app: createAgentApplication('10'),
+    tenantId,
+    canPublish: () => true,
+    isPlatformAdmin: () => true
+  });
+}
+
+test('同名 Agent 应用策略及历史按 App 隔离，非平台管理员不能查看或覆盖应用策略', () => {
+  const appA = createAgentApplication('10');
+  const appB = createAgentApplication('20');
+  const open = (app: typeof appA, admin: boolean) => {
+    const policies = createAgentPolicies(
+      createAgentCatalog({ app, tenantId: '101', isPlatformAdmin: () => admin, canPublish: () => admin })
+    );
+    return (path: string, body?: Fields) =>
+      policies.handle({
+        path,
+        method: body ? 'PUT' : 'GET',
+        body: body ?? {},
+        headers: new Headers(),
+        params: new URLSearchParams(),
+        signal: new AbortController().signal
+      });
+  };
+  const a = open(appA, true);
+  const b = open(appB, true);
+  const restricted = open(appA, false);
+  const appPolicy = '/agent-policies/APP';
+  const history = '/metadata-changes/AGENT_POLICY/APP%3Adefault/revisions';
+  const first = a(appPolicy) as Fields;
+  const change = { ...(first.content as Fields), expectedVersion: '1', maxToolCalls: '16' };
+  expect(restricted('/agent-policies')).toMatchObject({ items: [] });
+  for (const path of [history, appPolicy]) expect(() => restricted(path)).toThrow('应用策略需要平台管理员权限');
+  expect(() => restricted(appPolicy, change)).toThrow('应用策略需要平台管理员权限');
+  a(appPolicy, change);
+  expect(() => a(appPolicy, change)).toThrow();
+  expect(a(appPolicy)).toMatchObject({ content: { maxToolCalls: '16' } });
+  expect(b(appPolicy)).toMatchObject({ content: { maxToolCalls: '24' } });
+  expect(a(history)).toMatchObject({
+    items: [
+      { identity: { appId: '10' }, lifecycle: 'ACTIVE' },
+      { identity: { appId: '10' }, lifecycle: 'RETIRED' }
+    ]
+  });
+  expect(b(history)).toMatchObject({ items: [{ identity: { appId: '20' }, lifecycle: 'ACTIVE' }] });
 });

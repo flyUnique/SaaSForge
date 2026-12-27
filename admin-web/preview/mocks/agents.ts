@@ -1,6 +1,6 @@
 import { createAgentCapabilities } from './agentCapabilities';
 import { createAgentDirectory } from './agentDirectory';
-import { createAgentCatalog } from './agentCatalog';
+import { createAgentCatalog, type AgentContext } from './agentCatalog';
 import { createAgentPolicies } from './agentPolicies';
 import { createAgentSkills } from './agentSkills';
 import { createAgentStudio } from './agentStudio';
@@ -12,13 +12,13 @@ import type { DemoRequest } from './runtime';
 import type { SandboxConfig } from './sandboxConfig';
 
 export function createAgents(
-  tenantId: string,
+  context: AgentContext,
   ai: ReturnType<typeof createAi>,
   operations: ReturnType<typeof createOperationsDemo>,
   credentials: McpCredentials,
   sandboxConfig: SandboxConfig
 ) {
-  const catalog = createAgentCatalog(tenantId);
+  const catalog = createAgentCatalog(context);
   const resources = createAgentCapabilities(catalog, credentials, sandboxConfig);
   const studio = createAgentStudio(catalog, ai, operations.schedules);
   const policies = createAgentPolicies(catalog);

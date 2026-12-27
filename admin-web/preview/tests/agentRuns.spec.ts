@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { test, openMenu, choose } from './console';
+import { test, openMenu, choose, switchTenant } from './console';
 
 async function clearRunFilters(main: Locator) {
   const states = main.getByRole('combobox', { name: '运行状态' });
@@ -178,11 +178,28 @@ test('租户策略限额、取消修改、版本历史和停用执行约束', as
   await drawer.getByRole('switch').click();
   await action('完成').click();
   await expect(tenant).toContainText('停用');
-  await tenant.getByText('版本历史').click();
-  await expect(drawer).toContainText('版本 2');
-  await expect(drawer).toContainText('版本 1');
+  const history = tenant.getByRole('button', { name: '版本历史' });
+  await history.click();
+  const current = drawer.getByRole('button', { name: '查看版本 2' });
+  const retired = drawer.getByRole('button', { name: '查看版本 1' });
+  await expect(current).toContainText('当前生效');
+  await expect(retired).toContainText('已退役');
+  await expect(retired).not.toContainText('当前生效');
+  const publish = drawer.getByRole('button', { name: '发布新策略版本' });
+  await expect(publish).toBeDisabled();
+  await expect(drawer).toContainText('策略由治理编辑器保存时即时发布');
+  await retired.click();
+  await expect(drawer).toContainText('历史版本不能重新激活');
+  await expect(publish).toBeDisabled();
+  for (const version of [1, 2]) {
+    await drawer.getByRole('checkbox', { name: '选择版本 ' + version + ' 参与比较' }).check();
+  }
+  await drawer.getByRole('button', { name: '比较所选版本' }).click();
+  const diff = drawer.getByRole('region', { name: '版本差异' });
+  await expect(diff.locator('tr[data-row-key] td')).toHaveText(['允许执行', '是', '否']);
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
+  await expect(history).toBeFocused();
   await area('运行调试');
   await main.getByText('发起 Agent Run').click();
   await drawer.getByLabel('用户消息').fill('核对策略效果');
@@ -379,4 +396,42 @@ test('长会话键盘跳转到最新消息，刷新和打开运行轨迹不重�
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   await expect(opener).toBeFocused();
+});
+
+test('应用策略在同一应用的两个管理租户间实时共享，租户策略保持隔离', async ({ consolePage: page }) => {
+  const { main, drawer, action, area, rows } = await agents(page, '策略与用量');
+  const app = rows.filter({ hasText: 'APP' });
+  const tenant = rows.filter({ hasText: 'TENANT' });
+  const tools = drawer.locator('#maxToolCalls');
+  const save = async (count: string) => {
+    await action('下一步').click();
+    await tools.fill(count);
+    await action('完成').click();
+    await expect(drawer).toBeHidden();
+  };
+  const switchTo = async (name: string) => {
+    await switchTenant(page, name);
+    await openMenu(page, '/platform/agents');
+    await area('策略与用量');
+  };
+  await app.getByText('编辑').click();
+  await save('17');
+  await expect(app).toContainText('17');
+  await main.getByText('新建策略', { exact: true }).click();
+  await save('7');
+  await expect(tenant).toHaveCount(1);
+  await switchTo('研发租户');
+  await expect(app).toContainText('17');
+  await expect(tenant).toHaveCount(0);
+  await app.getByText('编辑').click();
+  await expect(drawer.getByText('下一步', { exact: true })).toBeEnabled();
+  await save('19');
+  await expect(app).toContainText('19');
+  await switchTo('演示租户');
+  await expect(app).toContainText('19');
+  await expect(tenant).toHaveCount(1);
+  await app.getByText('版本历史').click();
+  await expect(drawer.getByRole('button', { name: '查看版本 3' })).toContainText('当前生效');
+  await expect(drawer.getByRole('button', { name: '查看版本 2' })).toContainText('已退役');
+  await expect(drawer.getByRole('button', { name: '查看版本 1' })).toContainText('已退役');
 });

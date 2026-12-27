@@ -15,7 +15,20 @@ const limits = {
   minimumApprovalMode: 'NONE'
 };
 
-export function createAgentPolicies({ next, tenantId }: AgentCatalog) {
+function policySnapshot(row: Fields) {
+  const { targetScope, scopeRefId, policyCode } = row;
+  const content = row.content as Fields;
+  return {
+    targetScope,
+    scopeRefId: scopeRefId ?? null,
+    policyCode,
+    ...Object.fromEntries(
+      Object.keys(limits).map((key) => [key, key.startsWith('max') ? Number(content[key]) : content[key]])
+    )
+  };
+}
+
+export function createAgentPolicies({ app, next, tenantId, isPlatformAdmin }: AgentCatalog) {
   const platform = {
     platform: true,
     policyCode: 'platform',
@@ -25,7 +38,11 @@ export function createAgentPolicies({ next, tenantId }: AgentCatalog) {
     versionNo: '1',
     createdAt: now()
   };
-  const policies: Fields[] = [];
+  const tenantPolicies: Fields[] = [];
+  const policies = () => [...app.policies, ...tenantPolicies];
+  const requireAppAdmin = () => {
+    if (!isPlatformAdmin()) throw new MockFailure('应用策略需要平台管理员权限', 403);
+  };
   const usage: Fields[] = [];
   function log(
     definitionId: string,
@@ -70,7 +87,7 @@ export function createAgentPolicies({ next, tenantId }: AgentCatalog) {
     }
     return { rows: [...totals.values()].slice(0, Number(params.get('limit') ?? 100)) };
   }
-  const active = () => policies.filter((p) => p.status === 'ACTIVE');
+  const active = () => policies().filter((p) => p.status === 'ACTIVE');
   function update(targetScope: string, scopeRefId: string | undefined, body: Fields) {
     const previous = active().find((p) => p.targetScope === targetScope && p.scopeRefId === scopeRefId);
     const { expectedVersion, ...content } = body;
@@ -96,37 +113,57 @@ export function createAgentPolicies({ next, tenantId }: AgentCatalog) {
       activatedAt: createdAt,
       activatedBy: '1001'
     };
-    policies.push(policy);
+    (targetScope === 'APP' ? app.policies : tenantPolicies).push(policy);
     return policy;
   }
-  update('APP', undefined, { ...limits, maxToolCalls: '24', maxModelTurns: '12', expectedVersion: '0' });
+  if (!app.policies.length)
+    update('APP', undefined, { ...limits, maxToolCalls: '24', maxModelTurns: '12', expectedVersion: '0' });
   function handle(request: DemoRequest) {
     const { path, params, method, body } = request;
     const [, resource, scope, ref] = path.split('/');
     if (resource === 'agent-usage') return summary(params);
     if (resource === 'metadata-changes' && scope === 'AGENT_POLICY') {
       const key = decodeURIComponent(ref);
+      const shared = key.startsWith('APP:');
+      if (shared) requireAppAdmin();
       return historyResult(
         request,
         () =>
-          policies
+          (shared ? app.policies : tenantPolicies)
             .filter((p) => [p.targetScope, p.scopeRefId, p.policyCode].filter(Boolean).join(':') === key)
             .map((p) => ({
               id: String(p.policyId),
-              versionNo: String(p.versionNo),
+              native: true,
+              versionNo: p.policyId + ':' + p.versionNo,
               revisionNo: Number(p.policyVersion),
               status: String(p.status),
               effective: p.status === 'ACTIVE',
-              snapshot: p
+              changedAt: String(p.retiredAt ?? p.activatedAt),
+              changedBy: String(p.retiredBy ?? p.activatedBy),
+              snapshot: policySnapshot(p),
+              actions: [
+                {
+                  action: 'PUBLISH',
+                  label: '发布新策略版本',
+                  available: false,
+                  reason: '策略由治理编辑器保存时即时发布；请编辑当前策略发布新版本，历史版本不能重新激活'
+                }
+              ]
             })),
-        key.startsWith('APP:') ? { scope: 'APP', appId: '10' } : { scope: 'TENANT', tenantId, appId: '10' }
+        shared ? { scope: 'APP', appId: app.appId } : { scope: 'TENANT', tenantId, appId: app.appId }
       );
     }
     if (resource !== 'agent-policies') return;
     if (scope === 'platform') return platform;
+    const filters = params.getAll('scope');
+    if (scope === 'APP' || filters.includes('APP')) requireAppAdmin();
     if (!scope)
       return cursorPage(
-        active().filter((p) => !params.has('scope') || params.getAll('scope').includes(String(p.targetScope))),
+        active().filter(
+          (p) =>
+            (p.targetScope !== 'APP' || isPlatformAdmin()) &&
+            (!filters.length || filters.includes(String(p.targetScope)))
+        ),
         params,
         'policyId'
       );

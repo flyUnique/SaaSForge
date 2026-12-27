@@ -1,5 +1,6 @@
 import { governanceList } from './agentCapabilityValidation';
 import { agentAliasError } from '../../../packages/platform-console/src/entities/agent/alias';
+import type { PublicationAccess } from './intelligencePublication';
 import { historyResult, publicationActions } from './history';
 import {
   advance,
@@ -124,9 +125,23 @@ export const demoTodoReader = {
   requiredPermissions: ['agent:tool-todo:read-open']
 };
 
-export function createAgentCatalog(tenantId: string) {
+export function createAgentApplication(appId: string) {
   let sequence = 9200;
-  const next = () => String(++sequence);
+  return { appId, next: () => String(++sequence), policies: [] as Fields[] };
+}
+
+export type AgentContext = {
+  app: ReturnType<typeof createAgentApplication>;
+  tenantId: string;
+  canPublish: PublicationAccess;
+  isPlatformAdmin: () => boolean;
+};
+
+export function createAgentCatalog(context: AgentContext) {
+  const {
+    tenantId,
+    app: { next }
+  } = context;
   const definitions: AgentItem[] = [];
   const skills: AgentSkill[] = [];
   const capabilities: Fields[] = [
@@ -419,8 +434,8 @@ export function createAgentCatalog(tenantId: string) {
           })
     );
   return {
+    ...context,
     next,
-    tenantId,
     definitions,
     get,
     create,
