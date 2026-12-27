@@ -60,7 +60,7 @@ test('MCP 启停取消和两种网络中断都要重新核对状态，保留工�
   await expect(rows).toContainText('已停用');
   await expect(main).not.toContainText('未能确认');
   await expect(button(main, '移除浏览器服务')).toBeVisible();
-  await main.locator('.ant-tag-close-icon:visible').click();
+  await button(main, '清除工具筛选 browser.open').click();
   await expect(rows).toHaveCount(2);
 });
 
@@ -117,4 +117,30 @@ test('MCP 复制连接地址遇到剪贴板拒绝时可选取原文，重试后�
   await expect(button(row, '已复制')).toBeVisible();
   await expect(row).not.toContainText('无法自动复制');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toEqual(url);
+});
+
+test('窄屏 MCP 使用情况进入服务器列表后键盘可清除筛选，重选同一工具仍定位到清除按钮', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/mcp-servers');
+  await page.setViewportSize({ width: 657, height: 989 });
+  const main = page.locator('main');
+  const catalog = main.getByRole('tab', { name: '工具目录' });
+  const usage = button(main, '查看 files.read 使用情况');
+  const clear = button(main, '清除工具筛选 files.read');
+  const refresh = button(main, '刷新 Server');
+  const cards = main.getByRole('article');
+  await expect(cards).toHaveCount(2);
+  for (let pass = 0; pass < 2; pass++) {
+    await catalog.click();
+    await usage.press('Enter');
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText('文件服务');
+    await expect(clear).toBeFocused();
+  }
+  await refresh.press('Tab');
+  await expect(clear).toBeFocused();
+  await clear.press('Space');
+  await expect(cards).toHaveCount(2);
+  await expect(clear).toHaveCount(0);
+  await expect(refresh).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

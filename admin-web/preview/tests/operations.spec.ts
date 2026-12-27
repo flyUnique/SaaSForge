@@ -99,7 +99,7 @@ test('MCP 目录展示工具结构，使用情况仅列出引用的 Server，支
   const rows = page.locator('tr[data-row-key]:visible');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('文件服务');
-  await page.locator('.ant-tag-close-icon').click();
+  await button(page, '清除工具筛选 files.read').click();
   await expect(rows).toHaveCount(2);
   await button(page, '启用 Server 浏览器服务').click();
   await button(dialog, '确认启用').click();
@@ -264,7 +264,7 @@ test('研发租户 MCP 服务工具使用筛选从首页开始，末页移除可
   await button(main, '查看 files.read 使用情况').click();
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('文件服务');
-  await main.locator('.ant-tag-close-icon:visible').click();
+  await button(main, '清除工具筛选 files.read').click();
   await expect(rows).toHaveCount(20);
   await main.locator('.ant-pagination-next:visible').click();
   const remove = button(main, '移除工作区 19');
@@ -415,7 +415,7 @@ test('MCP 编辑工具改变使用情况，移出筛选末页后回到上一页�
   await expect(rows.last()).toContainText('工作区 18');
   await expect(next).toHaveClass(/disabled/);
   await expect(refresh).toBeFocused();
-  await main.locator('.ant-tag-close-icon:visible').click();
+  await button(main, '清除工具筛选 files.list').click();
   await expect(next).not.toHaveClass(/disabled/);
   await next.click();
   await expect(rows).toHaveCount(1);
@@ -451,7 +451,7 @@ test('MCP 从工具使用情况编辑启用的文件服务，撤销最后一项�
   await expect(main).toContainText('没有 Server 选用该工具');
   await expect(main).toContainText('包含 files.read');
   await expect(button(main, '刷新 Server')).toBeFocused();
-  await main.locator('.ant-tag-close-icon:visible').click();
+  await button(main, '清除工具筛选 files.read').click();
   const file = rows.filter({ hasText: '文件查询' });
   await expect(file).toContainText('files.list');
   await expect(file).not.toContainText('files.read');

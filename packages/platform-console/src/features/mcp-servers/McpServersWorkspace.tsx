@@ -1,7 +1,7 @@
 import { CopyableText } from '../../shared/design/CopyableText';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
-import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
+import { CloseOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Empty, Space, Spin, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { usePermission } from '../permissions/usePermission';
@@ -32,6 +32,8 @@ export function McpServersWorkspace() {
   const [toolError, setToolError] = useState<string>();
   const [serverReload, reloadServers] = useState(0);
   const refreshButton = useRef<HTMLButtonElement>(null);
+  const clearFilterButton = useRef<HTMLButtonElement>(null);
+  const focusUsageFilter = useRef(false);
   const [toolReload, reloadTools] = useState(0);
   const { pageQuery, setPage: setPageNo, onTablePageChange } = usePaginationState();
   const queryKey = `${pageQuery.pageNo}:${pageQuery.pageSize}:${toolFilter ?? ''}`;
@@ -70,7 +72,18 @@ export function McpServersWorkspace() {
     return () => request.abort();
   }, [toolReload]);
 
+  useEffect(() => {
+    if (tab !== 'servers' || !focusUsageFilter.current) return;
+    // rc-tabs reveals the previously hidden pane after the active key changes.
+    const frame = window.requestAnimationFrame(() => {
+      focusUsageFilter.current = false;
+      clearFilterButton.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [tab, toolFilter]);
+
   function showToolUsage(toolName?: string) {
+    focusUsageFilter.current = Boolean(toolName);
     if (pageQuery.pageNo !== 1) setPageNo(1);
     setToolFilter(toolName);
     setTab('servers');
@@ -149,7 +162,13 @@ export function McpServersWorkspace() {
           {canManage && <Button type="primary" aria-label="新建 Server" icon={<PlusOutlined aria-hidden />} disabled={!tools}
             onClick={event => openEditor(event.currentTarget)}>新建 Server</Button>}
           <Button ref={refreshButton} icon={<ReloadOutlined aria-hidden />} onClick={() => reloadServers(value => value + 1)}>刷新 Server</Button>
-          {toolFilter && <Tag closable onClose={() => showToolUsage()}>包含 {toolFilter}</Tag>}
+          {toolFilter && <Tag>包含 {toolFilter}
+            <Button ref={clearFilterButton} size="small" type="text" aria-label={`清除工具筛选 ${toolFilter}`}
+              icon={<CloseOutlined aria-hidden />} onClick={() => {
+                showToolUsage();
+                refreshButton.current?.focus();
+              }} />
+          </Tag>}
         </Space>
         {feedbackWarning && <Alert type="warning" showIcon message={feedbackWarning} closable onClose={() => setFeedbackWarning(undefined)} />}
         {toolError && canManage && <Alert type="warning" showIcon message={toolError}
