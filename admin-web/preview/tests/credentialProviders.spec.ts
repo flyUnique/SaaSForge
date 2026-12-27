@@ -450,3 +450,49 @@ for (const width of [320, 1366]) {
     await expect(page.getByRole('button', { name: '服务配置' })).toBeFocused();
   });
 }
+
+for (const afterSelection of [false, true]) {
+  test(
+    afterSelection
+      ? '选择后绑定前到期不落库，更换有效凭据可完成绑定'
+      : '启用但已过期凭据仍可查看，在服务商选择器中禁用',
+    async ({ consolePage: page }) => {
+      const now = Date.now();
+      await page.clock.setFixedTime(now);
+      await page.getByRole('button', { name: '创建凭据', exact: true }).click();
+      const editor = page.getByRole('dialog', { name: '创建凭据' });
+      await editor.getByLabel('凭据编码').fill('expiry-selection');
+      await editor.getByLabel('名称', { exact: true }).fill('有效期测试');
+      await choose(page, editor.getByRole('combobox', { name: '材料类型', exact: true }), 'Bearer Token');
+      await editor.getByLabel('Token', { exact: true }).fill('demo-only-value');
+      await editor
+        .getByRole('textbox', { name: '材料到期时间', exact: true })
+        .fill(new Date(now + 60000).toISOString());
+      await editor.getByRole('button', { name: '保存', exact: true }).click();
+      await expect(editor).toBeHidden();
+      await expect(page.getByRole('button', { name: '有效期测试', exact: true })).toBeVisible();
+      if (!afterSelection) await page.clock.setFixedTime(now + 60000);
+      const drawer = await settings(page, 'HTTP 服务商');
+      await drawer.getByText('绑定凭据', { exact: true }).click();
+      const bind = page.getByRole('dialog', { name: '绑定凭据', exact: true });
+      const field = bind.getByRole('combobox', { name: 'chat 凭据' });
+      const submit = bind.getByText('确认绑定');
+      if (afterSelection) {
+        await choose(page, field, '有效期测试 · BEARER_TOKEN');
+        await page.clock.setFixedTime(now + 60000);
+        await submit.click();
+        await expect(bind.getByText('当前凭据已停用或过期，请重新选择')).toBeVisible();
+        await expect(field).toBeFocused();
+        await expect(drawer.getByText('待绑定', { exact: true })).toBeVisible();
+      }
+      await field.press('ArrowDown');
+      const dropdown = await selectMenu(page, field);
+      await expect(dropdown.getByTitle('有效期测试 · BEARER_TOKEN（不可用）')).toHaveClass(/option-disabled/);
+      await dropdown.getByTitle('演示 BEARER_TOKEN · BEARER_TOKEN').click();
+      await submit.click();
+      await expect(bind).toBeHidden();
+      await expect(drawer.getByText('已绑定', { exact: true })).toBeVisible();
+      await expect(drawer.getByText('702', { exact: true })).toBeVisible();
+    }
+  );
+}

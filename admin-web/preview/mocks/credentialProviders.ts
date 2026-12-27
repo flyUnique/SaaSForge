@@ -1,6 +1,7 @@
 import { createWechatMerchants } from './credentialWechat';
 import type {
   Credential,
+  CredentialRecordScope,
   CredentialSigningAlgorithm,
   CredentialMaterial
 } from '../../../packages/platform-console/src/entities/credential/types';
@@ -15,10 +16,19 @@ import {
 } from '../../../packages/platform-console/src/features/credentials/credentialEndpoint';
 import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 
-export function createCredentialProviders(platform: Credential[], bindings: ReturnType<typeof createVisibleBindings>) {
+export function createCredentialProviders(
+  catalogs: Record<CredentialRecordScope, Credential[]>,
+  bindings: ReturnType<typeof createVisibleBindings>
+) {
+  const { platform } = catalogs;
+  const credentialsByOwner = new Map([
+    ['TENANT', catalogs.tenant],
+    ['APP', catalogs.app],
+    ['GLOBAL', platform]
+  ]);
   let sequence = 5800;
   const next = () => String(++sequence);
-  const providers: Fields[] = ['TENANT', 'APP', 'GLOBAL'].map((ownerScope) => ({
+  const providers: Fields[] = Array.from(credentialsByOwner.keys(), (ownerScope) => ({
     id: next(),
     ownerScope,
     protocol: 'OPENAI_COMPATIBLE',
@@ -67,6 +77,8 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
 
   function http({ params, method, body, path }: DemoRequest) {
     const scope = params.get('ownerScope') ?? body.ownerScope;
+    const credentials = credentialsByOwner.get(String(scope));
+    if (!credentials) throw new MockFailure('请选择服务商归属');
     const rows = providers.filter((row) => row.ownerScope === scope);
     if (method === 'GET') return rows;
     if (path.endsWith('/unbind')) {
@@ -95,6 +107,11 @@ export function createCredentialProviders(platform: Credential[], bindings: Retu
     if (path.endsWith('/binding')) {
       if (provider.revision !== body.revision) throw new MockFailure('服务商版本已变化');
       if (provider.bindingId) throw new MockFailure('该服务商已绑定凭据');
+      requireActiveCredential(
+        credentials,
+        body.credentialId,
+        provider.scheme === 'BEARER' ? 'BEARER_TOKEN' : 'API_KEY'
+      );
       const bound = bindings.bind({
         consumer: { type: 'HTTP_PROVIDER', id: String(provider.id) },
         purpose:

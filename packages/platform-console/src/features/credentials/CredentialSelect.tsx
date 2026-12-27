@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 
 import type { Credential, CredentialCloudVendor, CredentialKind, CredentialRecordScope } from '../../entities/credential/types';
+import { isCredentialActive } from '../../entities/credential/expiry';
 import { credentialKindsFor } from '../../entities/credential/types';
 import { getCredential, listCredentials } from '../../shared/api/credentialApi';
 import { PagedResourceSelect, type ResourceOptionQuery } from '../../shared/ui/PagedResourceSelect';
@@ -29,7 +30,7 @@ export function CredentialSelect({
   const allowed = credentialKindsFor(scope);
   const accepted = (item: Credential) => allowed.includes(item.kind) && (!kinds?.length || kinds.includes(item.kind))
     && (!cloudVendor || item.kind === 'CLOUD_ACCESS_KEY' && item.cloudVendor === cloudVendor);
-  const unavailable = (item: Credential) => item.status !== 'ACTIVE' || !accepted(item);
+  const unavailable = (item: Credential) => !isCredentialActive(item) || !accepted(item);
   return <ResourceSelectField {...field} {...aria} value={value} disabled={disabled} placeholder="请选择通用凭据"
     unavailable={canSelect ? unavailableReason : '需要凭据权限和全部范围'}>
     <PagedResourceSelect {...field} {...aria} key={JSON.stringify([identity, kinds, cloudVendor])}

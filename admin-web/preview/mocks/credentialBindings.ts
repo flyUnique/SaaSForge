@@ -1,17 +1,16 @@
-import { MockFailure, record } from './runtime';
+import { isCredentialActive } from '../../../packages/platform-console/src/entities/credential/expiry';
+import { MockFailure, nextRevision, record } from './runtime';
 import type {
   Credential,
   CredentialKind,
   CredentialBindingSummary
 } from '../../../packages/platform-console/src/entities/credential/types';
 
-export function isCredentialActive(credential: Credential) {
-  return credential.status === 'ACTIVE' && (!credential.expiresAt || Date.parse(credential.expiresAt) > Date.now());
-}
+export { isCredentialActive };
 
 export function requireActiveCredential(entries: Credential[], id: unknown, kind?: CredentialKind) {
   const entry = record(entries, (row) => row.id === id && (!kind || row.kind === kind));
-  if (!isCredentialActive(entry)) throw new MockFailure('请先更换不可用的凭据');
+  if (!isCredentialActive(entry)) throw new MockFailure('请先更换不可用的凭据', 409, 'CREDENTIAL_INACTIVE');
   return entry;
 }
 
@@ -25,7 +24,7 @@ export function createVisibleBindings() {
     const row = rows.find((item) => item.id === id && item.status === 'ACTIVE');
     if (row) {
       row.status = 'UNBOUND';
-      row.versionNo = String(Number(row.versionNo) + 1);
+      row.versionNo = nextRevision(row.versionNo);
     }
   }
   function bind(input: Omit<Binding, 'id' | 'status' | 'versionNo'>) {

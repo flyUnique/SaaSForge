@@ -100,7 +100,7 @@ export function createCredentialsDemo(enqueue: Enqueue) {
     track(credential, 'POLICY_CHANGE', credential.currentVersion)
   );
   const accounts = createExternalAccounts(catalogs.tenant, enqueue, oauth.requireConnection, bindings);
-  const providers = createCredentialProviders(catalogs.platform, bindings);
+  const providers = createCredentialProviders(catalogs, bindings);
   const sms = createSmsProviders(catalogs.platform);
   const versions: Fields[] = [];
   const actions: Fields[] = [];

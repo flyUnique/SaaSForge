@@ -1,3 +1,4 @@
+import { isCredentialActive } from '../../entities/credential/expiry';
 import { CopyableText } from '../../shared/design/CopyableText';
 import { useConfirmAction } from '../../shared/design/useFeedback';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
@@ -44,8 +45,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
  const active = credential.status === 'ACTIVE';
  const canWrite = usePermission(['credential:record:write']) && active;
  const canAuthorize = usePermission(['credential:oauth:authorize']);
- const canStart = canAuthorize && active && registration?.configuration.grantType === 'AUTHORIZATION_CODE'
-   && (!credential.expiresAt || Date.parse(credential.expiresAt) > Date.now());
+ const canStart = canAuthorize && isCredentialActive(credential) && registration?.configuration.grantType === 'AUTHORIZATION_CODE';
  const canPrivate = usePermission(['credential:oauth:private-network']);
  const epoch=useRef(0);const invalidate=useCallback(()=>{epoch.current++;},[]);const lock=useSubmissionLock();const editor=useEditorInteraction({open:true,identity:credential.id,onClose:()=>undefined});
  const [connectionDirty, setConnectionDirty] = useState(false);

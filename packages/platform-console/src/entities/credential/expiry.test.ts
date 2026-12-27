@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { credentialExpiryNanos } from './expiry';
+import { credentialExpiryNanos, isCredentialActive } from './expiry';
 
 describe('credential deadlines', () => {
   const now = Date.parse('2026-10-17T00:00:00Z');
+
+  it('offers only active credentials whose material has not expired', () => {
+    const active = { status: 'ACTIVE' as const };
+    expect(isCredentialActive(active, now)).toBe(true);
+    expect(isCredentialActive({ ...active, expiresAt: '2026-10-17T00:00:00.000000001Z' }, now)).toBe(true);
+    expect(isCredentialActive({ ...active, expiresAt: '2026-10-17T08:00:00+08:00' }, now)).toBe(false);
+    expect(isCredentialActive({ ...active, expiresAt: 'invalid' }, now)).toBe(false);
+    expect(isCredentialActive({ status: 'DISABLED' }, now)).toBe(false);
+    expect(isCredentialActive({ status: 'REVOKED' }, now)).toBe(false);
+  });
 
   it.each(['2026-10-17', '2026-10-17T01:00:00', '2027-02-29T12:00:00Z', '2027-03-29T12:00:00-18:01',
     '2027-01-01T01:00:00.0000000001Z', '2027-04-30T24:00:00Z'])('rejects invalid input %s', value => {

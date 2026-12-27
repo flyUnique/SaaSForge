@@ -235,6 +235,7 @@ function ProviderBindingEditor({ open, provider, scope, onClose, onSave }: {
   onSave: (provider: HttpProviderSelection) => void;
 }) {
   const formId = useId();
+  const [form] = Form.useForm<{ credentialId: string }>();
   const editor = useEditorInteraction({ open, onClose });
   const navigation = useDraftNavigationGuard(open && editor.dirty, undefined, { pending: open && editor.pending });
 
@@ -250,13 +251,20 @@ function ProviderBindingEditor({ open, provider, scope, onClose, onSave }: {
           { key: 'revision', label: '修订', children: provider.revision }
         ]} />
         {editor.error && <Alert type="error" showIcon message={editor.error} />}
-        <Form<{ credentialId: string }> id={formId} layout="vertical" preserve={false} disabled={editor.pending}
+        <Form form={form} id={formId} layout="vertical" preserve={false} disabled={editor.pending}
           scrollToFirstError={{ focus: true }} onValuesChange={editor.markDirty} onFinish={({ credentialId }) => editor.submit(async current => {
-            const result = await bindHttpProvider(provider, credentialId);
-            if (!current()) return;
-            onSave(result);
-            editor.markClean();
-            onClose();
+            try {
+              const result = await bindHttpProvider(provider, credentialId);
+              if (!current()) return;
+              onSave(result);
+              editor.markClean();
+              onClose();
+            } catch (error) {
+              if (!current()) return;
+              if (!(error instanceof ApiError) || error.code !== 'CREDENTIAL_INACTIVE') throw error;
+              form.setFieldValue('credentialId', undefined);
+              editor.reportFieldError(form, 'credentialId', '当前凭据已停用或过期，请重新选择');
+            }
           })}>
           <Form.Item name="credentialId" label="通用凭据" rules={[{ required: true, message: '请选择凭据。' }]}>
             <CredentialSelect label={`${provider.providerCode} 凭据`} scope={scope} kinds={kinds[provider.scheme]} disabled={editor.pending} autoFocus />
