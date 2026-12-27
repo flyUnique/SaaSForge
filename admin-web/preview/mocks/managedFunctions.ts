@@ -1,3 +1,7 @@
+import {
+  directHttpEndpointError,
+  sessionKeyError
+} from '../../../packages/platform-console/src/features/managed-function/route/routeFieldValidation';
 import { advance, MockFailure, record, type DemoRequest } from './runtime';
 import type {
   ManagedFunctionRoute,
@@ -44,6 +48,18 @@ export function createManagedFunctions() {
       const versionNo = advance(String(existing?.versionNo ?? '0'), expectedVersionNo);
       if (routes.some((route) => route !== existing && route.functionCode === functionCode))
         throw new MockFailure('该函数编码已被占用', 409);
+      for (const target of targets) {
+        if (!target.code?.trim()) throw new MockFailure('请输入 target code');
+        if (target.platform !== 'GENERIC' && (!target.region?.trim() || !target.functionName?.trim())) {
+          throw new MockFailure('云厂商目标需要 region 和 functionName');
+        }
+        if (target.transport === 'DIRECT_HTTP' || target.endpoint) {
+          const error = directHttpEndpointError(target.endpoint);
+          if (error) throw new MockFailure(error);
+        }
+        const error = sessionKeyError(target.sessionRouting.type, target.sessionRouting.keyName);
+        if (error) throw new MockFailure(error);
+      }
       if (new Set(targets.map((target) => target.code)).size !== targets.length)
         throw new MockFailure('Target 编码不能重复');
       if (!targets.some((target) => target.enabled && Number(target.weight) > 0))

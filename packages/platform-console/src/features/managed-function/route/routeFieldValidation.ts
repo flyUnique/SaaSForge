@@ -1,3 +1,19 @@
+import type { ManagedFunctionSessionRoutingType } from '../../../entities/managed-function/types';
+
+const reservedHeaders = new Set([
+  'authorization', 'cookie', 'host', 'content-length', 'connection', 'transfer-encoding', 'forwarded'
+]);
+
+export function sessionKeyError(type: ManagedFunctionSessionRoutingType | undefined, key?: string) {
+  if (!type || type === 'NONE') return;
+  if (!key) return '请输入实例 Session 路由键名';
+  if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(key)) return '必须是合法的 Header/Cookie 键名';
+  const normalized = key.toLowerCase();
+  if (type === 'HEADER' && (reservedHeaders.has(normalized) || normalized.startsWith('x-forwarded-'))) {
+    return '不能使用保留的 Header 名称';
+  }
+}
+
 /**
  * Client-side structural checks aligned with ManagedFunctionTargetSnapshot.validateEndpoint.
  * DNS / private-network policy remains server-side.

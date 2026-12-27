@@ -29,7 +29,7 @@ import {
   sessionRoutingOptions,
   transportOptions
 } from './managedFunctionRouteOptions';
-import { validateDirectHttpEndpoint } from './routeFieldValidation';
+import { sessionKeyError, validateDirectHttpEndpoint } from './routeFieldValidation';
 import { validateTimeout } from './timeoutDuration';
 import { TimeoutDurationInput } from './TimeoutDurationInput';
 
@@ -400,7 +400,7 @@ function TargetCard({
         <Form.Item
           name={[fieldName, 'code']}
           label="code"
-          rules={[{ required: true, message: '请输入 target code' }]}
+          rules={[{ required: true, whitespace: true, message: '请输入 target code' }]}
         >
           <Input placeholder="direct-http" />
         </Form.Item>
@@ -483,7 +483,7 @@ function TargetCard({
                 name={[fieldName, 'controlPlaneProfileCode']}
                 label="controlPlaneProfileCode"
                 rules={sessionRoutingType === 'HEADER'
-                  ? [{ required: true, message: '实例 Session 路由需要控制面凭据配置' }]
+                  ? [{ required: true, whitespace: true, message: '实例 Session 路由需要控制面凭据配置' }]
                   : undefined}
               >
                 <Input placeholder="aliyun-sandbox" />
@@ -493,7 +493,7 @@ function TargetCard({
               <Form.Item
                 name={[fieldName, 'region']}
                 label="region"
-                rules={[{ required: true, message: '云厂商目标需要 region' }]}
+                rules={[{ required: true, whitespace: true, message: '云厂商目标需要 region' }]}
               >
                 <Input placeholder="ap-hongkong" />
               </Form.Item>
@@ -502,7 +502,7 @@ function TargetCard({
               <Form.Item
                 name={[fieldName, 'functionName']}
                 label="functionName"
-                rules={[{ required: true, message: '云厂商目标需要 functionName' }]}
+                rules={[{ required: true, whitespace: true, message: '云厂商目标需要 functionName' }]}
               >
                 <Input />
               </Form.Item>
@@ -530,11 +530,14 @@ function TargetCard({
               <Form.Item
                 name={[fieldName, 'sessionRouting', 'keyName']}
                 label="sessionRouting.keyName"
+                dependencies={[['targets', fieldName, 'sessionRouting', 'type']]}
                 rules={[
                   { required: true, message: '请输入实例 Session 路由键名' },
                   {
-                    pattern: /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/,
-                    message: '必须是合法的 Header/Cookie 键名'
+                    validator: async (_, value?: string) => {
+                      const error = value && sessionKeyError(sessionRoutingType, value);
+                      if (error) throw new Error(error);
+                    }
                   }
                 ]}
               >
@@ -551,6 +554,7 @@ function TargetCard({
 }
 
 function normalizeTargetPayload(target: ManagedFunctionRouteTargetPayload): ManagedFunctionRouteTargetPayload {
+  const provider = isProviderPlatform(target.platform);
   return {
     code: target.code.trim(),
     platform: target.platform,
@@ -558,11 +562,11 @@ function normalizeTargetPayload(target: ManagedFunctionRouteTargetPayload): Mana
     invocationMode: target.invocationMode,
     weight: target.weight,
     enabled: Boolean(target.enabled),
-    controlPlaneProfileCode: optionalTrim(target.controlPlaneProfileCode),
-    region: optionalTrim(target.region),
-    functionName: optionalTrim(target.functionName),
-    qualifier: optionalTrim(target.qualifier),
-    endpoint: optionalTrim(target.endpoint),
+    controlPlaneProfileCode: provider ? optionalTrim(target.controlPlaneProfileCode) : undefined,
+    region: provider ? optionalTrim(target.region) : undefined,
+    functionName: provider ? optionalTrim(target.functionName) : undefined,
+    qualifier: provider ? optionalTrim(target.qualifier) : undefined,
+    endpoint: requiresEndpoint(target.transport) ? optionalTrim(target.endpoint) : undefined,
     sessionRouting: {
       type: target.sessionRouting.type,
       keyName: target.sessionRouting.type === 'HEADER' || target.sessionRouting.type === 'COOKIE'

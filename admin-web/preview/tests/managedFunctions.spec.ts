@@ -106,3 +106,68 @@ test('路由超时清空后拦截发布，取消确认保留输入，发布后�
     await expect(editor.getByText(label, { exact: true })).toBeVisible();
   }
 });
+
+test('云函数会话路由按平台校验配置、保留请求头和 Cookie 名，切回无状态后清理隐藏字段', async ({
+  consolePage: page
+}) => {
+  const { edit, editor, confirmation, publish, endpoint } = await routes(page);
+  const select = (name: string, option: string) =>
+    choose(page, editor.getByRole('combobox', { name: new RegExp(name + '$') }), option);
+  const submit = editor.getByRole('button', { name: '发布', exact: true });
+  const key = editor.getByRole('textbox', { name: /sessionRouting.keyName/ });
+  const region = editor.getByPlaceholder('ap-hongkong');
+  const profile = editor.getByPlaceholder('aliyun-sandbox');
+  const fn = editor.getByRole('textbox', { name: /functionName/ });
+  const qualifier = editor.getByPlaceholder('可选', { exact: true });
+  await edit.click();
+  await select('platform', 'TENCENT_SCF');
+  await select('transport', 'TENCENT_SCF');
+  await expect(endpoint).toBeHidden();
+  await select('invocationMode', 'ASYNC');
+  await select('sessionRouting.type', 'HEADER');
+  await submit.click();
+  await expect(editor).toContainText('实例 Session 路由需要控制面凭据配置');
+  await expect(editor).toContainText('云厂商目标需要 region');
+  await expect(editor).toContainText('云厂商目标需要 functionName');
+  await expect(editor).toContainText('请输入实例 Session 路由键名');
+  await profile.fill('scf-demo');
+  await region.fill('ap-shanghai');
+  await fn.fill('demo-render');
+  await qualifier.fill('release');
+  await key.fill('invalid name');
+  await submit.click();
+  await expect(editor).toContainText('必须是合法的 Header/Cookie 键名');
+  for (const reserved of ['Host', 'X-Forwarded-For']) {
+    await key.fill(reserved);
+    await submit.click();
+    await expect(confirmation).toBeHidden();
+    await expect(editor).toContainText('不能使用保留的 Header 名称');
+    await expect(key).toBeFocused();
+  }
+  await key.fill('X-SCF-Instance-Key');
+  await publish();
+  await expect(editor).toBeHidden();
+  await edit.click();
+  await expect(key).toHaveValue('X-SCF-Instance-Key');
+  await expect(profile).toHaveValue('scf-demo');
+  await expect(qualifier).toHaveValue('release');
+  await expect(editor.getByText('ASYNC', { exact: true })).toBeVisible();
+  await select('sessionRouting.type', 'COOKIE');
+  await key.fill('scf-session');
+  await publish();
+  await expect(editor).toBeHidden();
+  await edit.click();
+  await expect(key).toHaveValue('scf-session');
+  await select('sessionRouting.type', 'NONE');
+  await select('platform', 'GENERIC');
+  await select('transport', 'LOCAL');
+  await expect(key).toBeHidden();
+  await expect(profile).toBeHidden();
+  await publish();
+  await expect(editor).toBeHidden();
+  await edit.click();
+  await select('sessionRouting.type', 'COOKIE');
+  await select('platform', 'ALIYUN_FC');
+  await select('transport', 'DIRECT_HTTP');
+  for (const input of [key, profile, region, fn, qualifier, endpoint]) await expect(input).toHaveValue('');
+});
