@@ -258,3 +258,90 @@ test('签署角色改名、下移再上移后顺序连续，签署区始终引�
     sealPurpose: 'CONTRACT_SEAL'
   });
 });
+
+for (const kind of ['复制草稿', '新模板首版']) {
+  test(kind + '取消主体后回焦主体，恢复默认签署配置后可保存并从目录重新读回', async ({ consolePage: page }) => {
+    const { main, button, submit, drawer, editor } = await templates(page);
+    const fresh = kind === '新模板首版';
+    if (fresh) {
+      await main.getByText('新增模板', { exact: true }).click();
+      const form = page.getByRole('dialog', { name: '新增合同模板' });
+      await form.getByLabel('模板编码').fill('CHOICES');
+      await form.getByLabel('模板名称').fill('首版签署测试');
+      await form.getByLabel('业务场景').fill('LEGAL');
+      await submit();
+    }
+    const manage = button(fresh ? '管理版本 首版签署测试' : '管理版本 服务协议');
+    await manage.click();
+    await drawer.getByText('新建草稿版本', { exact: true }).click();
+    const entity = editor.getByRole('checkbox', { name: '示例技术有限公司', exact: true });
+    const primary = editor.getByRole('radio', { name: '示例技术有限公司' });
+    const save = editor.getByRole('button', { name: '保存草稿' });
+    await expect(entity).toBeChecked();
+    await entity.click();
+    await expect(entity).not.toBeChecked();
+    await editor.getByRole('tab', { name: '签署版面' }).click();
+    await save.click();
+    await expect(editor).toContainText('请至少选择一个签署主体');
+    await expect(entity).toBeFocused();
+    await expect(primary).toBeDisabled();
+    await expect(primary).not.toBeChecked();
+    await entity.click();
+    await expect(entity).toBeChecked();
+    await save.click();
+    await expect(editor).toContainText('请选择默认签署主体');
+    await expect(primary).toBeFocused();
+    await primary.click();
+    await expect(primary).toBeChecked();
+    await expect(editor).not.toContainText('请选择默认签署主体');
+    const signer = editor.getByRole('checkbox', { name: /李言/ });
+    const seal = editor.getByRole('checkbox', { name: /公司印/ });
+    await expect(signer).not.toBeChecked();
+    await expect(seal).not.toBeChecked();
+    await signer.click();
+    await expect(signer).toBeChecked();
+    await seal.click();
+    await expect(seal).toBeChecked();
+    await editor.getByLabel('版本名称').fill('恢复后的选择');
+    await save.click();
+
+    if (fresh) {
+      await expect(editor).toContainText('必须签署角色需要至少一个兼容的签署区');
+      await editor.getByRole('tab', { name: '签署版面' }).click();
+      await editor.getByRole('button', { name: '刷新 PDF 预览' }).click();
+      const add = editor.getByRole('button', { name: '新增坐标签署区' });
+      await add.click();
+      await add.click();
+      await choose(page, editor.getByRole('combobox', { name: '签署角色', exact: true }), '客户方');
+      await save.click();
+    }
+    await expect(editor.getByRole('button', { name: '后端校验' })).toBeEnabled();
+    await editor.getByRole('button', { name: '关闭版本工作区' }).click();
+    await expect(editor).toBeHidden();
+    await manage.click();
+    await drawer.getByRole('button', { name: fresh ? '编辑版本 1' : '编辑版本 3' }).click();
+    await expect(editor.getByLabel('版本名称')).toHaveValue('恢复后的选择');
+    for (const choice of [entity, primary, signer, seal]) await expect(choice).toBeChecked();
+  });
+}
+
+test('签署期限清空或输入小数时保留原稿，改为整天并保存可重新读取', async ({ consolePage: page }) => {
+  const { button, drawer, editor } = await templates(page);
+  await button('管理版本 服务协议').click();
+  await drawer.getByText('新建草稿版本', { exact: true }).click();
+  const days = editor.getByRole('spinbutton', { name: /签署期限/ });
+  const save = editor.getByRole('button', { name: '保存草稿' });
+  for (const text of ['', '3.5', '0', '-1', '2147483648']) {
+    await days.fill(text);
+    await save.click();
+    await expect(editor).toContainText('签署期限必须为正整数');
+    await expect(days).toBeFocused();
+    await expect(days).toHaveValue(text);
+  }
+  await days.fill('12');
+  await save.click();
+  await expect(editor.getByRole('button', { name: '后端校验' })).toBeEnabled();
+  await editor.getByText('返回版本列表').click();
+  await drawer.getByRole('button', { name: '编辑版本 3' }).click();
+  await expect(days).toHaveValue('12');
+});

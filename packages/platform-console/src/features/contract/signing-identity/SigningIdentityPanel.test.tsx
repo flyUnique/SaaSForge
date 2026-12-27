@@ -28,7 +28,9 @@ describe('signing identity selection', () => {
       ]
     });
     let complete!: (result: Awaited<ReturnType<typeof api.checkProviderReadiness>>) => void;
-    const check = vi.spyOn(api, 'checkProviderReadiness').mockImplementation(() => new Promise(resolve => { complete = resolve; }));
+    const check = vi.spyOn(api, 'checkProviderReadiness').mockImplementation(() =>
+      new Promise<Awaited<ReturnType<typeof api.checkProviderReadiness>>>(resolve => { complete = resolve; })
+    );
     await act(async () => { render(<SigningIdentityPanel />); });
     const selected = screen.getByRole('combobox', { name: '签署人授权' }).closest('.ant-select');
     const button = screen.getByRole('button', { name: /检查就绪状态/ });
