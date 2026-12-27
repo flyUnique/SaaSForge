@@ -832,3 +832,91 @@ test('预检后焦点尊重等待期间已移至返回入口的用户', async ({
   await back.press('Enter');
   await expect(history).toBeVisible();
 });
+
+test('灰度健康校验保留越界原值并定位，最少样本按长整数字符串回显', async ({ consolePage: page }) => {
+  const { main, text, save, reason } = await routingEditor(page);
+  await text('配置健康观测').click();
+  const samples = main.getByLabel('最少样本');
+  const seconds = main.getByLabel('观察秒数');
+  const threshold = main.getByLabel('失败阈值');
+  await reason.fill('校验观测上下限');
+  for (const [field, invalid, warning, valid] of [
+    [samples, '0', '最少样本必须为正整数', '10'],
+    [samples, '9223372036854775808', '最少样本必须为正整数', '9223372036854775807'],
+    [seconds, '0', '观察秒数必须为 1 到 86400 的整数', '1'],
+    [seconds, '1.5', '观察秒数必须为 1 到 86400 的整数', '86400'],
+    [threshold, '10001', '失败阈值必须为 0 到 10000 的整数', '0'],
+    [threshold, '', '失败阈值必须为 0 到 10000 的整数', '10000']
+  ] as const) {
+    await field.fill(invalid);
+    await save.click();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue(invalid);
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(main).toContainText(warning);
+    await expect(main).not.toContainText('Invalid string ID or version');
+    await expect(main).not.toContainText('已保存修订');
+    await field.fill(valid);
+    await expect(main).not.toContainText(warning);
+  }
+  await threshold.press('ArrowDown');
+  await expect(threshold).toHaveValue('9999');
+  await threshold.press('ArrowUp');
+  await expect(threshold).toHaveValue('10000');
+  await text('超限暂停').click();
+  await save.click();
+  await expect(main).toContainText('已保存修订 1');
+  await expect(samples).toHaveValue('9223372036854775807');
+  await expect(seconds).toHaveValue('86400');
+  await expect(threshold).toHaveValue('10000');
+  await expect(text('超限撤回候选')).toBeVisible();
+});
+
+test('灰度版本、分桶和分流校验不会把改回安装版本的候选误当原生版本', async ({ consolePage: page }) => {
+  const { main, text, save, reason, stable, activate, explain, decision } = await routingEditor(page);
+  const version = main.getByLabel('规则 1 目标版本 1');
+  const prepared = await version.inputValue();
+  const percent = main.getByLabel('规则 1 分流比例 1');
+  await save.click();
+  await expect(reason).toBeFocused();
+  await reason.fill('修正参数');
+  const salt = main.getByLabel('分桶标识');
+  for (const [field, invalid, warning, valid] of [
+    [stable, '00', '稳定版本必须为正整数', '1'],
+    [salt, ' ', '分桶标识', 'route-check'],
+    [version, '1.5', '目标版本必须为正整数', prepared],
+    [percent, '100.01', '分流比例必须在 0% 到 100% 之间', '100'],
+    [percent, '20.123', '最多保留两位小数', '100']
+  ] as const) {
+    await field.fill(invalid);
+    await save.click();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(main.getByRole('alert').filter({ hasText: warning })).toBeVisible();
+    await field.fill(valid);
+  }
+  await text('添加候选版本').click();
+  await save.click();
+  const extra = main.getByLabel('规则 1 目标版本 2');
+  await expect(extra).toBeFocused();
+  await expect(main).toContainText('候选版本重复');
+  await extra.fill('1');
+  const share = main.getByLabel('规则 1 分流比例 2');
+  await share.fill('1');
+  await save.click();
+  await expect(share).toBeFocused();
+  await expect(main).toContainText('候选比例超过100%');
+  await text('移除版本').last().click();
+  await activate(1);
+  await explain.click();
+  await expect(decision).toContainText('实际命中版本' + prepared);
+  await text('指定版本').click();
+  const fixed = main.getByLabel('指定版本引用');
+  await fixed.fill('0');
+  await explain.click();
+  await expect(fixed).toBeFocused();
+  await expect(main).toContainText('指定版本必须为正整数');
+  await fixed.fill('1');
+  await explain.click();
+  await expect(decision).toContainText('实际命中版本1');
+});

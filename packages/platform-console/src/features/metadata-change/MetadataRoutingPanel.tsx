@@ -3,10 +3,11 @@ import { formatDateTime } from '../../shared/utils/dateTime';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { Alert, Button, Card, Collapse, Descriptions, Empty, Input, InputNumber, Pagination, Radio, Select, Space, Spin, Tag, Typography } from 'antd';
 import type { ReactNode } from 'react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { MetadataIdentity } from '../../entities/metadata-change/types';
 import type { RouteDecision, RoutePolicyInput, RouteRevision, RouteState, RouteVersionReference, RouteObservation, RouteCondition } from '../../entities/metadata-change/routingTypes';
 import { changeMetadataRoute, explainMetadataRoute, getMetadataRoute, listMetadataRouteRevisions, saveMetadataRoute, saveFullAudienceRoute, observeMetadataRoute } from '../../shared/api/metadataRoutingApi';
+import { positiveLong, routePolicyIssue, type RouteFieldIssue } from './routePolicyValidation';
 import { RouteConditionEditor } from './RouteConditionEditor';
 
 type Props = { identity: MetadataIdentity; contextKey?: string; candidate?: RouteVersionReference | null; onChanged?: () => void;
@@ -26,6 +27,8 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
   const [dirty, setDirty] = useState(false);
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
+  const [issue, setIssue] = useState<RouteFieldIssue>();
+  const fieldId = useId();
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
@@ -48,11 +51,11 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
     const candidate = candidateRef.current;
     setState(value); setDraft(value.policy?.current?.policy ?? { stableVersion: null,
       bucketDimension: value.descriptor.bucketDimensions[0] ?? '', salt: 'route-v1', excluded: null, rules: candidate ? [{key:'pilot',condition:null,candidates:[{reference:candidate,basisPoints:10000}]}] : [], health: null });
-    setDirty(false); setDecision(undefined); setObservation(undefined); setHistoryOpen(false); setHistory([]);
+    setIssue(undefined); setDirty(false); setDecision(undefined); setObservation(undefined); setHistoryOpen(false); setHistory([]);
   }, []);
   useEffect(() => {
     const current = ++generation.current;
-    setState(undefined); setDraft(undefined); setDecision(undefined); setObservation(undefined); setError(undefined); setReason('');
+    setIssue(undefined); setState(undefined); setDraft(undefined); setDecision(undefined); setObservation(undefined); setError(undefined); setReason('');
     setHistory([]); setHistoryOpen(false); setFixed(''); setMode('FOLLOW'); setBusy(false); setLoading(true);
     void getMetadataRoute({ scope, resourceType, resourceKey }).then(value => { if (current === generation.current) apply(value); })
       .catch(failure => { if (current === generation.current) setError(message(failure)); })
@@ -60,10 +63,32 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
     return () => { generation.current = current + 1; };
   }, [scope, resourceType, resourceKey, contextKey, retry, apply]);
 
-  function edit(value: RoutePolicyInput) { setDraft(value); setDirty(true); setDecision(undefined); setObservation(undefined); }
+  useEffect(() => {
+    if (issue) document.getElementById(fieldId)?.focus();
+  }, [fieldId, issue]);
+
+  function field(label: string) {
+    return issue?.field === label
+      ? { 'aria-label': label, id: fieldId, 'aria-invalid': true, 'aria-describedby': fieldId + '-error', status: 'error' as const }
+      : { 'aria-label': label };
+  }
+  function feedback(label: string) {
+    return issue?.field === label ? <Typography.Text role="alert" type="danger" id={fieldId + '-error'}
+      style={{ display: 'block', maxWidth: 320 }}>{issue.message}</Typography.Text> : null;
+  }
+  function clearError() { setIssue(undefined); setError(undefined); }
+  function validate(policy?: RoutePolicyInput, fullAudience = false) {
+    const invalid = !reason.trim() ? { field: '变更说明', message: '请填写变更说明' }
+      : reason !== reason.trim() ? { field: '变更说明', message: '变更说明首尾不能有空格' }
+      : policy ? routePolicyIssue(policy, fullAudience) : undefined;
+    setIssue(invalid);
+    setError(undefined);
+    return !invalid;
+  }
+  function edit(value: RoutePolicyInput) { clearError(); setDraft(value); setDirty(true); setDecision(undefined); setObservation(undefined); }
   async function mutate(action: 'save' | 'activate' | 'pause' | 'rollback', target?: string) {
     if (!state || !draft || busy) return;
-    if (!reason.trim()) { setError('请填写变更说明'); return; }
+    if (!validate(action === 'save' ? draft : undefined)) return;
     const current = generation.current;
     setBusy(true); setError(undefined);
     try {
@@ -75,6 +100,11 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
     finally { if (current === generation.current) setBusy(false); }
   }
   async function explain() {
+    clearError();
+    if (mode === 'FIXED' && !positiveLong(fixed)) {
+      setIssue({ field: '指定版本引用', message: '指定版本必须为正整数' });
+      return;
+    }
     const current = generation.current, request = ++requestSerial.current;
     setBusy(true); setError(undefined); setDecision(undefined);
     try { const result = await explainMetadataRoute(identity, mode, mode==='FIXED'?{origin:'NATIVE',version:fixed,preparation:null}:null); if (current === generation.current && request === requestSerial.current) setDecision(result); }
@@ -82,7 +112,7 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
     finally { if (current === generation.current && request === requestSerial.current) setBusy(false); }
   }
   async function fullAudience() {
-    if(!state || !draft || !candidate || !reason.trim()) {setError('请提供候选版本和变更说明');return;}
+    if (!state || !draft || !candidate || busy || !validate(draft, true)) return;
     const current=generation.current;setBusy(true);setError(undefined);
     try { const value=await saveFullAudienceRoute(identity,state.policy?.versionNo??'0',{stableVersion:draft.stableVersion,candidate,dimension:draft.bucketDimension,salt:draft.salt,health:draft.health,reason});if(current===generation.current){apply(value);onChanged?.();} }
     catch(failure){if(current===generation.current)setError(message(failure));}finally{if(current===generation.current)setBusy(false);}
@@ -116,6 +146,33 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
     } catch (failure) { if (current === generation.current && request === historySerial.current) setError(message(failure)); }
     finally { if (current === generation.current && request === historySerial.current) setBusy(false); }
   }
+  function candidateFields(rule: RoutePolicyInput['rules'][number], index: number, position: number) {
+    const entry = rule.candidates[position];
+    const version = `规则 ${index + 1} 目标版本 ${position + 1}`;
+    const share = `规则 ${index + 1} 分流比例 ${position + 1}`;
+    function update(next: typeof entry) {
+      if (!draft) return;
+      const candidates = rule.candidates.map((item, i) => i === position ? next : item);
+      edit({ ...draft, rules: draft.rules.map((item, i) => i === index ? { ...item, candidates } : item) });
+    }
+    return <>
+      <div><Input {...field(version)} value={entry.reference.version} disabled={disabled} placeholder="原生版本 ID" style={{ width: 240 }}
+        onChange={event => {
+          const value = event.target.value;
+          // Only a server-provided candidate can restore the preparation reference.
+          const reference: RouteVersionReference = candidate?.version === value ? candidate
+            : { origin: 'NATIVE', version: value, preparation: null };
+          update({ ...entry, reference });
+        }} />{feedback(version)}</div>
+      <div><InputNumber {...field(share)} disabled={disabled} min={0} max={100} step={0.01} addonAfter="%"
+        {...numberInput(entry.basisPoints / 100, value => {
+          const amount = Math.round(value * 100);
+          update({ ...entry, basisPoints: amount / 100 === value ? amount : value * 100 });
+        })}
+        changeOnBlur={Number.isInteger(entry.basisPoints) && entry.basisPoints >= 0 && entry.basisPoints <= 10000} />
+        {feedback(share)}</div>
+    </>;
+  }
   if (loading) return <div role="status" aria-live="polite"><Spin /> 正在加载发布规则…</div>;
   if (!state || !draft) return <Alert type={error ? 'error' : 'info'} showIcon message={error ?? '资源尚未启用发布路由'}
     action={error ? <Button aria-label="重试加载发布规则" onClick={() => setRetry(value => value + 1)}>重试</Button> : undefined} />;
@@ -138,11 +195,11 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
       children: <Space direction="vertical" size="small" style={{ width: '100%' }}>
         <Card size="small" title="稳定版本与分流">
           <Space wrap align="start" size="large">
-            <label>稳定版本<Input aria-label="稳定版本" value={draft.stableVersion?.version ?? ''} disabled={disabled} placeholder="原生版本 ID" onChange={event => edit({ ...draft, stableVersion: event.target.value?{origin:'NATIVE',version:event.target.value,preparation:null}:null })} /></label>
+            <label>稳定版本<Input {...field('稳定版本')} value={draft.stableVersion?.version ?? ''} disabled={disabled} placeholder="原生版本 ID" onChange={event => edit({ ...draft, stableVersion: event.target.value?{origin:'NATIVE',version:event.target.value,preparation:null}:null })} />{feedback('稳定版本')}</label>
             <label>分桶维度<Select aria-label="分桶维度" style={{ display: 'block', minWidth: 170 }} value={draft.bucketDimension} disabled={disabled || Boolean(policy)}
               options={state.descriptor.bucketDimensions.map(key => ({ value: key, label: state.descriptor.dimensions.find(d => d.key === key)?.label ?? key }))}
               onChange={bucketDimension => edit({ ...draft, bucketDimension })} /></label>
-            <label>分桶标识<Input aria-label="分桶标识" value={draft.salt} disabled={disabled || Boolean(policy)} onChange={event => edit({ ...draft, salt: event.target.value })} /></label>
+            <label>分桶标识<Input {...field('分桶标识')} value={draft.salt} disabled={disabled || Boolean(policy)} onChange={event => edit({ ...draft, salt: event.target.value })} />{feedback('分桶标识')}</label>
           </Space>
           <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>分桶标识在放量期间保持不变，同一主体会稳定命中同一分组。</Typography.Paragraph>
         </Card>
@@ -155,15 +212,13 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
         </Space>}>
           <RouteConditionEditor valueEditor={conditionValueEditor} value={rule.condition} descriptor={state.descriptor} disabled={disabled} onChange={condition => edit({ ...draft, rules: draft.rules.map((item, i) => i === index ? { ...item, condition } : item) })} />
           <div style={{ marginTop: 16 }}>
-            {rule.candidates.map((candidate, candidateIndex) => <Space key={candidateIndex} wrap style={{ display: 'flex', marginBottom: 8 }}>
-              <Input aria-label={`规则 ${index + 1} 目标版本 ${candidateIndex + 1}`} value={candidate.reference.version} disabled={disabled} placeholder="原生版本 ID" style={{ width: 240 }}
-                onChange={event => edit({ ...draft, rules: draft.rules.map((item, i) => i === index ? { ...item, candidates: item.candidates.map((c, j) => j === candidateIndex ? { ...c, reference: {origin:'NATIVE' as const,version:event.target.value,preparation:null} } : c) } : item) })} />
-              <InputNumber aria-label={`规则 ${index + 1} 分流比例 ${candidateIndex + 1}`} value={candidate.basisPoints / 100} disabled={disabled} min={0} max={100} step={0.01} addonAfter="%"
-                onChange={value => edit({ ...draft, rules: draft.rules.map((item, i) => i === index ? { ...item, candidates: item.candidates.map((c, j) => j === candidateIndex ? { ...c, basisPoints: Math.round((value ?? 0) * 100) } : c) } : item) })} />
+            {rule.candidates.map((_, candidateIndex) => <Space key={candidateIndex} wrap style={{ display: 'flex', marginBottom: 8 }}>
+              {candidateFields(rule, index, candidateIndex)}
               <Button size="small" disabled={disabled} onClick={() => edit({ ...draft, rules: draft.rules.map((item, i) => i === index ? { ...item, candidates: item.candidates.filter((_, j) => j !== candidateIndex) } : item) })}>移除版本</Button>
             </Space>)}
             <Space wrap><Button size="small" disabled={disabled || rule.candidates.length >= 16} onClick={() => edit({ ...draft, rules: draft.rules.map((item, i) => i === index ? { ...item, candidates: [...item.candidates, { reference: candidate ?? {origin:'NATIVE',version:'',preparation:null}, basisPoints: 0 }] } : item) })}>添加候选版本</Button>
-              <Typography.Text type="secondary">本规则剩余 {Math.max(0, 10000 - rule.candidates.reduce((sum, c) => sum + c.basisPoints, 0)) / 100}% 使用稳定版本</Typography.Text></Space>
+              <Typography.Text type="secondary">本规则剩余 {rule.candidates.every(c => Number.isInteger(c.basisPoints) && c.basisPoints >= 0)
+                ? Math.max(0, 10000 - rule.candidates.reduce((sum, c) => sum + c.basisPoints, 0)) / 100 : '—'}% 使用稳定版本</Typography.Text></Space>
           </div>
         </Card>)}
         {permissions.write && <Button disabled={busy || draft.rules.length >= 32} onClick={() => {
@@ -172,14 +227,18 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
         }}>添加灰度规则</Button>}
         <Card size="small" title="健康观测">
           <Space wrap><Button disabled={disabled} onClick={()=>edit({...draft,health:draft.health?null:{windowSeconds:300,minimumSamples:'10',maximumFailureBasisPoints:1000,automaticRollback:false}})}>{draft.health?'关闭健康观测':'配置健康观测'}</Button>
-            {draft.health&&<><label>观察秒数<InputNumber aria-label="观察秒数" min={1} max={86400} value={draft.health.windowSeconds} disabled={disabled} onChange={value=>edit({...draft,health:{...draft.health!,windowSeconds:value??300}})}/></label>
-            <label>最少样本<Input aria-label="最少样本" value={draft.health.minimumSamples} disabled={disabled} onChange={e=>edit({...draft,health:{...draft.health!,minimumSamples:e.target.value}})}/></label>
-            <label>失败比例（万分比）<InputNumber aria-label="失败阈值" min={0} max={10000} value={draft.health.maximumFailureBasisPoints} disabled={disabled} onChange={value=>edit({...draft,health:{...draft.health!,maximumFailureBasisPoints:value??1000}})}/></label>
+            {draft.health&&<><label>观察秒数<InputNumber {...field('观察秒数')} min={1} max={86400} disabled={disabled}
+              {...numberInput(draft.health.windowSeconds, value => edit({ ...draft, health: { ...draft.health!, windowSeconds: value } }))} />
+              {feedback('观察秒数')}</label>
+            <label>最少样本<Input {...field('最少样本')} value={draft.health.minimumSamples} disabled={disabled} onChange={e=>edit({...draft,health:{...draft.health!,minimumSamples:e.target.value}})}/>{feedback('最少样本')}</label>
+            <label>失败比例（万分比）<InputNumber {...field('失败阈值')} min={0} max={10000} disabled={disabled}
+              {...numberInput(draft.health.maximumFailureBasisPoints, value => edit({ ...draft, health: { ...draft.health!, maximumFailureBasisPoints: value } }))} />
+              {feedback('失败阈值')}</label>
             <Button disabled={disabled} onClick={()=>edit({...draft,health:{...draft.health!,automaticRollback:!draft.health!.automaticRollback}})}>{draft.health.automaticRollback?'超限撤回候选':'超限暂停'}</Button></>}
             {policy?.active?.policy?.health&&<Button disabled={busy || dirty} onClick={()=>void observe()}>查看当前观测</Button>}
           </Space>{observation&&<Typography.Paragraph>样本 {observation.sampleCount} · 失败 {observation.failureCount} · {outcomes[observation.outcome]}</Typography.Paragraph>}
         </Card>
-        <label>变更说明<Input.TextArea aria-label="变更说明" value={reason} maxLength={500} disabled={busy} rows={2} onChange={event => setReason(event.target.value)} placeholder="记录本次调整的目的" /></label>
+        <label>变更说明<Input.TextArea {...field('变更说明')} value={reason} maxLength={500} disabled={busy} rows={2} onChange={event => { clearError(); setReason(event.target.value); }} placeholder="记录本次调整的目的" />{feedback('变更说明')}</label>
         <Space wrap>
           {permissions.write && <Button type="primary" disabled={busy || (!dirty && Boolean(policy))} loading={busy} onClick={() => void mutate('save')}>保存草稿</Button>}
           {permissions.write&&candidate&&<ActionPopconfirm title="服务器将当前完整受众冻结为新草稿，未来新增主体不会自动纳入。" onConfirm={()=>fullAudience()}><Button disabled={busy}>保存当前全量受众草稿</Button></ActionPopconfirm>}
@@ -205,10 +264,10 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
       </Space>
     }]} />
     <Card size="small" title="版本命中解释">
-      <Space wrap><Radio.Group value={mode} disabled={busy} onChange={event => { setMode(event.target.value as 'FOLLOW' | 'FIXED'); setDecision(undefined); }}>
+      <Space wrap><Radio.Group value={mode} disabled={busy} onChange={event => { clearError(); setMode(event.target.value as 'FOLLOW' | 'FIXED'); setDecision(undefined); }}>
         <Radio.Button value="FOLLOW">跟随发布策略</Radio.Button><Radio.Button value="FIXED" disabled={!state.descriptor.fixedSupported}>指定版本</Radio.Button>
       </Radio.Group>
-        {mode === 'FIXED' && <Input aria-label="指定版本引用" value={fixed} disabled={busy} style={{ width: 240 }} onChange={event => { setFixed(event.target.value); setDecision(undefined); }} placeholder="原生版本 ID" />}
+        {mode === 'FIXED' && <div><Input {...field('指定版本引用')} value={fixed} disabled={busy} style={{ width: 240 }} onChange={event => { clearError(); setFixed(event.target.value); setDecision(undefined); }} placeholder="原生版本 ID" />{feedback('指定版本引用')}</div>}
         <Button disabled={busy || (mode === 'FIXED' && !fixed.trim())} onClick={() => void explain()}>解释当前上下文</Button>
       </Space>
       <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>使用当前应用、租户与身份的已保存规则进行解释，不创建执行任务。</Typography.Paragraph>
@@ -222,6 +281,16 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
       ]} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="解释后查看实际命中版本与原因" />}
     </Card>
   </Space>;
+}
+
+// Keep typed values until validation. InputNumber otherwise clamps on blur before save.
+function numberInput(value: number, update: (value: number) => void) {
+  return {
+    value: Number.isFinite(value) ? value : null,
+    changeOnBlur: false,
+    onInput: (raw: string) => update(/^-?(?:\d+\.?\d*|\.\d+)$/.test(raw) ? Number(raw) : Number.NaN),
+    onStep: (step: number) => update(step)
+  };
 }
 
 function message(failure: unknown) { return failure instanceof Error ? failure.message : '发布规则操作失败，请重试'; }
