@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choose, login, openMenu, platform, test } from './console';
+import { choose, login, mockClipboard, openMenu, platform, test } from './console';
 
 test('文档模板编辑与字段映射，合同选择器仅在文档发布后读取新快照', async ({ consolePage: page }) => {
   const main = page.locator('main');
@@ -263,4 +263,24 @@ test('合同重试生成可从异步任务按实例反查，任务只暴露实�
   await expect(detail).not.toContainText('演示企业');
   await detail.getByRole('button', { name: '关闭', exact: true }).last().click();
   await expect(row.getByRole('button', { name: '查看' })).toBeFocused();
+});
+
+test('合同详情可分别复制主体和签署人，拒绝剪贴板权限时提供对应只读值，重试后分别读回两个编号', async ({ consolePage: page }) => {
+  const copy = await mockClipboard(page, true);
+  await openMenu(page, '/platform/contracts');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '合同实例' }).click();
+  const trigger = main.getByRole('button', { name: '查看合同 CT-6002' });
+  await trigger.click();
+  const drawer = page.getByRole('dialog', { name: /合同 CT-6002/ });
+  const manual = drawer.getByRole('textbox', { name: '签署主体 ID' });
+  await drawer.getByRole('button', { name: '复制签署主体 ID' }).click();
+  await expect(manual).toHaveValue('1101');
+  await expect(manual).toHaveJSProperty('readOnly', true);
+  await copy(drawer, '复制我方签署人 ID', '1201');
+  await expect(manual).toHaveValue('1101');
+  await copy(drawer, '复制签署主体 ID', '1101');
+  await expect(manual).toHaveCount(0);
+  await drawer.getByRole('button', { name: '关闭' }).last().click();
+  await expect(trigger).toBeFocused();
 });

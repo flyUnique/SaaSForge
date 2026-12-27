@@ -281,8 +281,8 @@ export function ContractInstancePanel() {
           <Descriptions.Item label="状态">{instanceStatusTag(contract)}</Descriptions.Item>
           <Descriptions.Item label="业务引用">{contract.bizType} / {contract.bizId}</Descriptions.Item>
           <Descriptions.Item label="模板版本">{contract.templateId} / {contract.templateVersionId}</Descriptions.Item>
-          <Descriptions.Item label="签署主体"><SnapshotIdentity id={contract.signingEntityId} name={entityName} /></Descriptions.Item>
-          <Descriptions.Item label="我方签署人"><SnapshotIdentity id={contract.signerProfileId} name={signerName} /></Descriptions.Item>
+          <Descriptions.Item label="签署主体"><SnapshotIdentity label="签署主体 ID" id={contract.signingEntityId} name={entityName} /></Descriptions.Item>
+          <Descriptions.Item label="我方签署人"><SnapshotIdentity label="我方签署人 ID" id={contract.signerProfileId} name={signerName} /></Descriptions.Item>
           <Descriptions.Item label="最近签署状态">
             {contract.latestSigningAttempt ? statusLabels[contract.latestSigningAttempt.status] : '尚未发起'}
           </Descriptions.Item>
@@ -359,10 +359,10 @@ function Snapshot({ value }: { value: unknown }) {
   return <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{JSON.stringify(value, null, 2)}</pre>;
 }
 
-function SnapshotIdentity({ id, name }: { id: string; name: unknown }) {
+function SnapshotIdentity({ id, name, label }: { id: string; name: unknown; label: string }) {
   return <Space size={4} wrap>
     {typeof name === 'string' && name ? <Typography.Text>{name}</Typography.Text> : null}
-    <CopyableText type="secondary" label="ID" value={id}>ID {id}</CopyableText>
+    <CopyableText type="secondary" label={label} value={id}>ID {id}</CopyableText>
   </Space>;
 }
 
