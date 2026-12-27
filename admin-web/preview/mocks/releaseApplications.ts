@@ -246,6 +246,7 @@ export function createApplications(installations: Installation[], catalog: Catal
       reason: body.reason,
       items
     };
+    routes.forEach((route) => route.nativeCurrent(current));
     history.unshift({ ...current, current, schemaVersion: 2, key: body.idempotencyKey });
     prepared.forEach((item) =>
       decisions.set(keyFor(item), { applicationId, operation, state: local(item.source)?.state })

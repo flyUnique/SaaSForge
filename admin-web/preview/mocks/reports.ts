@@ -32,7 +32,12 @@ import {
   type DemoRequest,
   type Fields
 } from './runtime';
-import { resolveReportRoute, type ReportRouteIdentity, type ReportRouteState } from './reportRouteSelection';
+import {
+  reportRouteManaged,
+  resolveReportRoute,
+  type ReportRouteIdentity,
+  type ReportRouteState
+} from './reportRouteSelection';
 import { validationError } from './reportFormula';
 import { catalog as initialQueries } from './biFixtures';
 import { sampleWorkbook, previewWorkbook } from './reportWorkbook';
@@ -215,7 +220,7 @@ export function createReportsDemo(
   function routed<T>(report: Report, run: (selected: Version, managed: boolean) => T): T | Promise<T> {
     const route = routes.get(report.code);
     const unavailable = () => new MockFailure('当前租户没有可用的报表版本', 409, 'REPORT_RELEASE_UNAVAILABLE');
-    if (!route?.history.length) {
+    if (!route || !reportRouteManaged(route)) {
       if (!report.enabled || !report.currentPublishedVersionId) throw unavailable();
       return run(versionOf(report.id, report.currentPublishedVersionId), false);
     }
@@ -703,7 +708,8 @@ export function createReportsDemo(
       return draft;
     }
     if (method === 'POST' && action === 'publish') {
-      if (routes.get(report.code)?.history.length)
+      const route = routes.get(report.code);
+      if (route && reportRouteManaged(route))
         throw new MockFailure('REPORT_MANAGED_RELEASE_REQUIRED', 409, 'REPORT_STATE_CONFLICT');
       requireCurrentValidation(draft);
       if (report.currentPublishedVersionId) {

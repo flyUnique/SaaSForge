@@ -7,7 +7,7 @@ import type {
 } from '../../../packages/platform-console/src/entities/metadata-change/routingTypes';
 import { createReportRouteSelection } from './reportRouteSelection';
 import type { createReleaseCatalog } from './releaseCatalog';
-import { advance, MockFailure, pageOf, record, type DemoRequest } from './runtime';
+import { advance, MockFailure, nextRevision, pageOf, record, type DemoRequest } from './runtime';
 
 type Installation = {
   installationId: string;
@@ -175,6 +175,11 @@ export function createReleaseRouting(
 
   function append(item: RouteRevision) {
     history.unshift(item);
+    if (item.action === 'NATIVE_CURRENT') {
+      route.active = null;
+      route.paused = false;
+      return;
+    }
     if (['ACTIVATE', 'ROLLBACK', 'WITHDRAW_CANDIDATES'].includes(item.action)) route.active = item;
     if (item.action !== 'SAVE') route.paused = item.action === 'PAUSE';
     installation.pendingPublicationRevision = item.action === 'SAVE';
@@ -228,6 +233,24 @@ export function createReleaseRouting(
       catalog.sealReport(resourceCode, source.version, versionId);
       route.preparations.set(versionId, JSON.stringify(reference));
     },
+    nativeCurrent: ({
+      applicationId,
+      appliedAt,
+      appliedBy
+    }: {
+      applicationId: string;
+      appliedAt: string;
+      appliedBy: string;
+    }) =>
+      append({
+        action: 'NATIVE_CURRENT',
+        revision: nextRevision(history[0]?.revision ?? '0'),
+        policy: null,
+        reason: 'Native application',
+        changedAt: appliedAt,
+        changedBy: appliedBy,
+        executionReference: 'metadata-application:' + applicationId
+      }),
     revision: () => ({ identity, versionNo: history[0]?.revision ?? '0' })
   };
 }

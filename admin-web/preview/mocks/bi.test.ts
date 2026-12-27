@@ -288,6 +288,33 @@ it('pins installed executions to a sealed version while keeping the route and ca
       items: [{ id: '3' }, { id: '1' }]
     });
     expect(reports.handle(demoRequest('/reports/1/draft'))).toMatchObject({ id: '3', status: 'DRAFT' });
+    const appliedAt = new Date().toISOString();
+    second.nativeCurrent({ applicationId: '1024', appliedAt, appliedBy: '1001' });
+    expect(route.status()).toBeNull();
+    expect(route.revision()).toMatchObject({ versionNo: '4' });
+    expect(change('revisions', '4')).toMatchObject({
+      items: [
+        {
+          revision: '4',
+          action: 'NATIVE_CURRENT',
+          policy: null,
+          executionReference: 'metadata-application:1024',
+          changedAt: appliedAt
+        },
+        { revision: '3', action: 'PAUSE' },
+        { revision: '2', action: 'ACTIVATE' },
+        { revision: '1', action: 'SAVE' }
+      ]
+    });
+    expect(await change('explain', '4', { mode: 'FOLLOW' })).toMatchObject({
+      reason: 'NATIVE_CURRENT',
+      policyRevision: null
+    });
+    expect(await reports.handle(runtime)).toMatchObject({ managed: false, version: { id: '1', status: 'PUBLISHED' } });
+    expect(await send(fixed, 'trigger')).toMatchObject({ reportVersionId: candidate.version });
+    expect(await send(follow, 'trigger')).toMatchObject({ reportVersionId: '1' });
+    expect(await reports.handle(run)).toMatchObject({ id: accepted.id, reportVersionId: candidate.version });
+    expect(() => change('activate', '3')).toThrow('记录已变更');
   } finally {
     for (const demo of [reports, isolated, bi, other]) demo.close();
     vi.unstubAllGlobals();

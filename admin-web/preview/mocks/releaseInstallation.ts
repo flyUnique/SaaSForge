@@ -70,7 +70,16 @@ export function receive(
     }
   );
   const routes = prepared
-    .filter((a) => a.resourceType === 'REPORT_VERSION')
+    .filter(
+      (a) =>
+        a.resourceType === 'REPORT_VERSION' &&
+        roots.some(
+          (root) =>
+            root.resourceType === a.resourceType &&
+            root.resourceCode === a.resourceCode &&
+            root.metadataScope === a.source.key.metadataScope
+        )
+    )
     .map((entry) => createReleaseRouting(installation, entry, tenantId, catalog));
   const candidates = prepared.filter(
     (a) => a.resourceType.startsWith('EXCHANGE_') && roots.some((r) => r.resourceType === a.resourceType)

@@ -27,6 +27,10 @@ export type ReportRouteState = {
   paused: boolean;
 };
 
+export function reportRouteManaged(state: ReportRouteState) {
+  return !!state.active || (state.history.length > 0 && state.history[0].action !== 'NATIVE_CURRENT');
+}
+
 export async function resolveReportRoute(state: ReportRouteState, tenantId: string) {
   if (!state.active?.policy) throw new MockFailure('当前没有已生效的发布规则');
   return select(state.active.policy, state.identity, tenantId, state.environment, state.paused);
@@ -143,7 +147,7 @@ export function createReportRouteSelection(state: ReportRouteState, tenantId: st
   async function explain(fixed: RouteVersionReference | null) {
     let result: Selection;
     if (fixed) result = { reference: fixed, reason: 'FIXED' };
-    else if (state.history.length) result = await resolveReportRoute(state, tenantId);
+    else if (reportRouteManaged(state)) result = await resolveReportRoute(state, tenantId);
     else {
       const report = catalog.currentReport(identity.resourceKey);
       if (!report?.head.enabled || !report.head.currentPublishedVersionId)

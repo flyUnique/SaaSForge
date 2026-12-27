@@ -1676,3 +1676,41 @@ test('受发布中心管理的报表可取消发布，确认后保留草稿并�
   await main.getByText('配置灰度规则', { exact: true }).click();
   await expect(main).toContainText('已激活 · 修订 2');
 });
+
+test('报表从生效灰度转为正式应用后运行本地新版，撤回恢复原版且不复活旧规则', async ({ consolePage: page }) => {
+  const { main, activate, explain, decision } = await routingEditor(page);
+  const candidate = await main.getByLabel('规则 1 目标版本 1').inputValue();
+  await activate(1);
+  await explain.click();
+  await expect(decision).toContainText('实际命中版本' + candidate);
+  const dialog = page.getByRole('dialog').last();
+  await main.getByRole('tab', { name: '正式应用' }).click();
+  await main.getByText('预览正式应用').click();
+  await dialog.getByLabel('操作原因').fill('完成全量验收');
+  await confirmReplacements(dialog);
+  await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+  await expect(main).toContainText('已应用资源 · 2 项');
+  const row = main.locator('tr[data-row-key]:visible').filter({ hasText: 'ops-daily' });
+  const run = async (version: number) => {
+    await openMenu(page, '/platform/reports');
+    await expect(row).toContainText('使用本地发布状态', { timeout: 3200 });
+    const local = (await row.innerText()).match(/版本 ID (\d+)/)?.[1];
+    expect(local).toBeDefined();
+    expect(local).not.toBe(candidate);
+    if (version === 1) expect(local).toBe('1');
+    await row.getByRole('button', { name: '运行', exact: true }).click();
+    await expect(main.getByRole('button', { name: '运行报表' })).toBeEnabled();
+    await expect(main.getByText('按当前租户的发布策略运行')).toBeHidden();
+    await main.getByRole('button', { name: '运行报表' }).click();
+    await expect(main.locator('.spreadsheet-viewer-meta')).toContainText('版本 ' + version + '（ID ' + local + '）');
+    await main.getByRole('button', { name: '返回报表列表' }).click();
+  };
+  await run(4);
+  await row.getByRole('link', { name: '发布中心' }).click();
+  await main.getByText('应用历史 · 1 次').click();
+  await main.getByText('预览撤回').click();
+  await dialog.getByLabel('操作原因').fill('恢复本地原版');
+  await dialog.getByRole('button', { name: '确认撤回' }).click();
+  await expect(main).toContainText('正式应用已撤回');
+  await run(1);
+});
