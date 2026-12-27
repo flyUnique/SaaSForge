@@ -1,3 +1,9 @@
+.analytics-editor-shell__limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+  gap: 12px;
+}
+.analytics-editor-shell__limits .ant-input-number { width: 100%; }
 .analytics-editor-shell { min-width: 0; border: 1px solid #e6e8eb; border-radius: 8px; background: #fff; }
 .analytics-editor-shell__heading, .analytics-editor-shell__content { padding: 16px; }
 .analytics-editor-shell__heading { border-bottom: 1px solid #e6e8eb; }

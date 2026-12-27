@@ -34,6 +34,17 @@ it('keeps definitions and revision writes within an App while checking pinned BI
   const isolated = createBiDemo(other, createBiApplication(other.appId));
   expect(() => createBiDemo(other, metadata)).toThrow('不属于同一应用');
 
+  const invalid = {
+    code: 'SALES_APP',
+    name: '应用销售额',
+    queryVersionId: '401',
+    bindings: [],
+    maxRows: 501,
+    queryTimeoutSeconds: 16,
+    cacheTtlSeconds: 60
+  };
+  expect(() => owner.handle(demoRequest('/bi/datasets', invalid))).toThrow('最大行数');
+  expect(() => owner.handle(demoRequest('/bi/datasets', { ...invalid, maxRows: 500 }))).toThrow('查询超时');
   const dataset = owner.handle(
     demoRequest('/bi/datasets', {
       code: 'SALES_APP',

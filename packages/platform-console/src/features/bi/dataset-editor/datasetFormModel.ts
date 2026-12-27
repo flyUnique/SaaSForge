@@ -4,6 +4,7 @@ import type {
   CreateDatasetPayload,
   DatasetParameterBinding
 } from '../../../entities/bi/catalogTypes';
+import { BiFieldError } from '../resource-editor/biEditorFields';
 import { signedLong } from '../../../shared/api/wire';
 import type { BiScalar, BiScalarPayload, BiScalarPayloadType } from '../../../entities/bi/commonTypes';
 
@@ -19,9 +20,9 @@ export type DatasetDraftFormValues = {
   name: string;
   description?: string;
   queryVersionId: string;
-  maxRows: number;
-  queryTimeoutSeconds: number;
-  cacheTtlSeconds: number;
+  maxRows: number | null;
+  queryTimeoutSeconds: number | null;
+  cacheTtlSeconds: number | null;
   bindings: DatasetParameterBinding[];
   parameters?: DatasetParameterDefinition[];
 };
@@ -80,18 +81,36 @@ export function datasetColumnsFromOutputSchema(schema?: string): BiDatasetQueryC
   });
 }
 
-export function buildCreateDatasetPayload(values: DatasetDraftFormValues): CreateDatasetPayload {
-  assertLimit(values.cacheTtlSeconds, 60, 300, '缓存 TTL 必须在 60 到 300 秒之间');
-  assertLimit(values.maxRows, 1, 10000, '最大行数必须在 1 到 10000 之间');
-  assertLimit(values.queryTimeoutSeconds, 1, 60, '查询超时必须在 1 到 60 秒之间');
+type QueryLimits = Pick<BiPublishedQuery, 'maxRows' | 'queryTimeoutSeconds'>;
+export function datasetLimitRules(query?: QueryLimits) {
+  return {
+    maxRows: { label: '最大行数', min: 1, max: Math.min(query?.maxRows ?? 10000, 10000) },
+    queryTimeoutSeconds: { label: '查询超时', min: 1, max: Math.min(query?.queryTimeoutSeconds ?? 60, 60) },
+    cacheTtlSeconds: { label: '缓存 TTL', min: 60, max: 300 }
+  };
+}
+
+export function datasetLimits(values: Pick<DatasetDraftFormValues, 'maxRows' | 'queryTimeoutSeconds' | 'cacheTtlSeconds'>, query?: QueryLimits) {
+  const rules = datasetLimitRules(query);
+  function parse(field: keyof typeof rules) {
+    const value = values[field];
+    const { label, min, max } = rules[field];
+    if (value === null || !Number.isInteger(value) || value < min || value > max) {
+      const subject = field === 'cacheTtlSeconds' ? `${label} ` : label;
+      throw new BiFieldError(field, `${subject}必须是 ${min} 到 ${max} 之间的整数`);
+    }
+    return value;
+  }
+  return { maxRows: parse('maxRows'), queryTimeoutSeconds: parse('queryTimeoutSeconds'), cacheTtlSeconds: parse('cacheTtlSeconds') };
+}
+
+export function buildCreateDatasetPayload(values: DatasetDraftFormValues, query?: QueryLimits): CreateDatasetPayload {
   return {
     code: values.code.trim(),
     name: values.name.trim(),
     description: values.description?.trim() || undefined,
     queryVersionId: values.queryVersionId,
-    maxRows: values.maxRows,
-    queryTimeoutSeconds: values.queryTimeoutSeconds,
-    cacheTtlSeconds: values.cacheTtlSeconds,
+    ...datasetLimits(values, query),
     bindings: values.bindings.map(binding => normalizeBinding(binding, values.parameters?.find(parameter => parameter.name === binding.name)))
   };
 }
@@ -126,12 +145,6 @@ function normalizeBinding(binding: DatasetParameterBinding, parameter?: DatasetP
       ? { viewerFilterKey: binding.viewerFilterKey?.trim() || binding.name.trim() }
       : {})
   };
-}
-
-function assertLimit(value: number, min: number, max: number, message: string) {
-  if (!Number.isInteger(value) || value < min || value > max) {
-    throw new Error(message);
-  }
 }
 
 function previewScalar(

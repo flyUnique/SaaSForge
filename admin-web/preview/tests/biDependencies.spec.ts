@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { choose, mockClipboard, openMenu, platform, switchTenant, test } from './console';
 import { changeDatasetStatus } from './datasets';
 
@@ -65,34 +65,96 @@ test('同一应用在两个租户接续编辑数据集，发布记录和停启�
   await expect(row).toContainText('已停用');
 });
 
-test('数据集校验不得超过来源查询的行数和超时，修正后才能发布', async ({ consolePage: page }) => {
+test('数据集草稿保存前逐项检查行数和超时，修正后才能校验发布', async ({ consolePage: page }) => {
   const editor = await addDataset(page, 'sales_daily_query');
-  await editor.getByText('高级设置', { exact: true }).click();
-  await editor.getByLabel('最大行数').fill('501');
-  await editor.getByLabel('查询超时').fill('16');
-  await editor.getByLabel('保存草稿').click();
+  const checkLimits = async (form: Locator) => {
+    const advanced = form.getByText('高级设置', { exact: true });
+    await advanced.click();
+    const limit = form.getByLabel('最大行数');
+    const timeout = form.getByLabel('查询超时');
+    const save = form.getByLabel('保存草稿');
+    await limit.fill('501');
+    await timeout.fill('16');
+    await advanced.click();
+    await save.click();
+    await expect(limit).toBeFocused();
+    await expect(limit).toHaveValue('501');
+    await expect(form).toContainText('最大行数必须是 1 到 500 之间的整数');
+    await expect(timeout).toHaveValue('16');
+    await limit.fill('500');
+    await expect(form).not.toContainText('最大行数必须是');
+    await save.click();
+    await expect(timeout).toBeFocused();
+    await expect(form).toContainText('查询超时必须是 1 到 15 之间的整数');
+    await timeout.fill('15');
+    await save.click();
+  };
+  await checkLimits(editor);
   await expect(editor).toBeHidden();
   const main = page.locator('main');
   const check = main.getByLabel('校验', { exact: true });
   const publish = main.getByLabel('发布', { exact: true });
-  await check.click();
-  await expect(main.getByText('校验失败', { exact: true })).toBeVisible();
   await expect(publish).toBeDisabled();
-  await expect(main.getByText('校验问题', { exact: true })).toBeVisible();
-  await main.getByText('高级设置', { exact: true }).click();
-  await main.getByLabel('最大行数').fill('500');
-  await main.getByLabel('保存草稿').click();
-  await check.click();
-  await expect(main.getByText('校验失败', { exact: true })).toBeVisible();
-  await expect(publish).toBeDisabled();
-  await main.getByLabel('查询超时').fill('15');
-  await main.getByLabel('保存草稿').click();
+  await checkLimits(main);
   await check.click();
   await expect(main.getByText('校验通过', { exact: true })).toBeVisible();
   await expect(publish).toBeEnabled();
   await publish.click();
   await expect(main).toContainText('版本定义只读');
 });
+
+test('窄屏新数据集定位必填项和空白、小数或越界限制，放弃后新建恢复默认值', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/datasets');
+  await page.setViewportSize({ width: 657, height: 989 });
+  const create = page.getByRole('button', { name: '新增数据集' });
+  await create.click();
+  const editor = page.getByRole('dialog', { name: '新增数据集' });
+  const save = editor.getByLabel('保存草稿');
+  const code = editor.getByLabel('编码', { exact: true });
+  const name = editor.getByLabel('名称', { exact: true });
+  await save.click();
+  await expect(code).toBeFocused();
+  await code.fill('REGION_TOTAL');
+  await save.click();
+  await expect(name).toBeFocused();
+  await name.fill('区域合计');
+  await expect(editor).not.toContainText('名称需填写');
+  await editor.getByText('高级设置').click();
+  const rows = editor.getByLabel('最大行数');
+  const timeout = editor.getByLabel('查询超时');
+  const ttl = editor.getByLabel('缓存 TTL');
+  await rows.fill('');
+  await timeout.fill('61');
+  await ttl.fill('120.5');
+  await save.click();
+  await expect(rows).toBeFocused();
+  await expect(rows).toHaveValue('');
+  await rows.fill('300');
+  await save.click();
+  await expect(timeout).toBeFocused();
+  await expect(timeout).toHaveValue('61');
+  await timeout.fill('15');
+  await save.click();
+  await expect(ttl).toBeFocused();
+  await expect(ttl).toHaveValue('120.5');
+  const message = editor.getByText('缓存 TTL 必须是 60 到 300 之间的整数', { exact: true });
+  await expect(message).toBeInViewport({ ratio: 0.95 });
+  await ttl.fill('180');
+  await expect(message).toBeHidden();
+  await expect(code).toHaveValue('REGION_TOTAL');
+  await ttl.press('Escape');
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(editor).toBeHidden();
+  await expect(create).toBeFocused();
+  await create.click();
+  await editor.getByText('高级设置').click();
+  await expect(rows).toHaveValue('500');
+  await expect(ttl).toHaveValue('60');
+  await expect(name).toHaveValue('');
+  await editor.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(editor).toBeHidden();
+});
+
 test('必填的查看者筛选未输入时预览报错，输入后按值预览，重复修改支持空结果', async ({ consolePage: page }) => {
   const editor = await addDataset(page, 'risk_daily_query');
   await choose(page, editor.getByRole('combobox', { name: 'region 绑定类型' }), 'VIEWER_FILTER');

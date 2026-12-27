@@ -104,7 +104,7 @@ function definition(entries: typeof catalog, kind: Kind, body: Fields, datasetVe
     case 'dataset':
       return {
         ...fields,
-        ...querySnapshot(body.queryVersionId, entries),
+        ...querySnapshot(body.queryVersionId, entries, body),
         bindings: rows(body.bindings).map((item) => ({
           name: item.parameterName,
           type: item.bindingType,

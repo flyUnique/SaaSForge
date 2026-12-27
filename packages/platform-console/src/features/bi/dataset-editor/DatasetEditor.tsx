@@ -1,5 +1,7 @@
 import { ApiError } from '../../../shared/api/httpClient';
 import { CopyableText } from '../../../shared/design/CopyableText';
+import { BiFieldError, validateBiMetadata } from '../resource-editor/biEditorFields';
+import { useBiFieldFeedback } from '../resource-editor/useBiFieldFeedback';
 import { useBiEditorLoad } from '../resource-editor/useBiEditorLoad';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
@@ -38,6 +40,8 @@ import {
   buildPreviewValues,
   datasetColumnsFromOutputSchema,
   datasetParametersFromSchema,
+  datasetLimitRules,
+  type DatasetDraftFormValues,
   queryCatalogOption
 } from './datasetFormModel';
 
@@ -70,9 +74,10 @@ export function DatasetEditor({
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [maxRows, setMaxRows] = useState(500);
-  const [queryTimeoutSeconds, setQueryTimeoutSeconds] = useState(15);
-  const [cacheTtlSeconds, setCacheTtlSeconds] = useState(60);
+  const [advanced, setAdvanced] = useState<string[]>([]);
+  const [limits, setLimits] = useState<Pick<DatasetDraftFormValues, 'maxRows' | 'queryTimeoutSeconds' | 'cacheTtlSeconds'>>({
+    maxRows: 500, queryTimeoutSeconds: 15, cacheTtlSeconds: 60
+  });
   const [bindingTypes, setBindingTypes] = useState<Record<string, DatasetParameterBinding['type']>>({});
   const [viewerFilterKeys, setViewerFilterKeys] = useState<Record<string, string>>({});
   const [fixedValues, setFixedValues] = useState<Record<string, BiScalar>>({});
@@ -88,6 +93,7 @@ export function DatasetEditor({
   const [datasetVersionNo, setDatasetVersionNo] = useState<BiVersionNo>();
   const [error, setError] = useState<string>();
   const operation = useBiEditorAction(versionId, setError);
+  const fields = useBiFieldFeedback(versionId, operation.pending);
   const [loading, setLoading] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [publishLoading, setPublishLoading] = useState(false);
@@ -131,9 +137,7 @@ export function DatasetEditor({
         setDatasetVersionNo(loadedDataset.versionNo);
       }
       setSelectedQueryVersionId(loadedVersion.queryVersionId);
-      setMaxRows(loadedVersion.maxRows);
-      setQueryTimeoutSeconds(loadedVersion.queryTimeoutSeconds);
-      setCacheTtlSeconds(loadedVersion.cacheTtlSeconds);
+      setLimits({ maxRows: loadedVersion.maxRows, queryTimeoutSeconds: loadedVersion.queryTimeoutSeconds, cacheTtlSeconds: loadedVersion.cacheTtlSeconds });
       setValidation(loadedVersion.validation);
       const loadedBindings = loadedVersion.bindings ?? [];
       setBindingTypes(Object.fromEntries(loadedBindings.map((binding) => [binding.name, binding.type])));
@@ -148,6 +152,7 @@ export function DatasetEditor({
         .map((binding) => [binding.name, binding.value])));
     } else if (queries[0]) {
       setSelectedQueryVersionId(queries[0].queryVersionId);
+      setLimits({ maxRows: Math.min(500, queries[0].maxRows), queryTimeoutSeconds: Math.min(15, queries[0].queryTimeoutSeconds), cacheTtlSeconds: 60 });
     }
     return true;
   }, [versionId, metadata]);
@@ -196,59 +201,50 @@ export function DatasetEditor({
     const submittedRevision = changes.revision();
     const submittedDefinitionRevision = changes.definitionRevision();
     return operation.run('保存', async (isCurrent) => {
-      if (version && !changes.definitionDirty) {
-        const rootVersionNo = await metadata.save(version.datasetId, { name: name.trim(), description: description.trim() || undefined }, isCurrent);
+      fields.clear();
+      try {
+        validateBiMetadata({ code: version ? undefined : code, name, description });
+        let next = version;
+        if (!version || changes.definitionDirty) {
+          if (!selectedQuery && !pinnedVersion) throw new BiFieldError('queryVersionId', '请选择已发布查询');
+          const payload = buildCreateDatasetPayload({
+            code, name, description, queryVersionId: selectedQueryVersionId,
+            ...limits, bindings: bindings(false), parameters
+          }, selectedQuery);
+          setLoading(true);
+          next = version
+            ? await updateDatasetDraft(version.versionId, {
+                expectedVersionNo: version.versionNo,
+                queryVersionId: payload.queryVersionId,
+                bindings: payload.bindings,
+                maxRows: payload.maxRows,
+                queryTimeoutSeconds: payload.queryTimeoutSeconds,
+                cacheTtlSeconds: payload.cacheTtlSeconds
+              })
+            : await createDataset(payload);
+          if (!isCurrent()) return;
+          setVersion(next);
+          changes.markDraftSaved(submittedDefinitionRevision);
+          setValidation(next.validation);
+        }
+        if (!next || !isCurrent()) return;
+        const rootVersionNo = await metadata.save(next.datasetId, { name: name.trim(), description: description.trim() || undefined }, isCurrent);
         if (!isCurrent()) return;
         setDatasetVersionNo(rootVersionNo);
-        message.success(immutableDefinition ? '信息已保存' : '草稿已保存');
         changes.markSaved(submittedRevision);
-        onSaved?.(version);
-        return;
+        onSaved?.(next);
+        message.success(immutableDefinition ? '信息已保存' : '草稿已保存');
+      } catch (caught) {
+        if (!isCurrent()) return;
+        if (caught instanceof BiFieldError) {
+          if (caught.field in limits) setAdvanced(['advanced']);
+          fields.report(caught);
+        } else {
+          setError(caught instanceof Error ? caught.message : '保存草稿失败');
+        }
+      } finally {
+        if (isCurrent()) setLoading(false);
       }
-    setError(undefined);
-    if (!selectedQuery && (!version || selectedQueryVersionId !== version.queryVersionId)) {
-      setError('请选择已发布查询');
-      return;
-    }
-    setLoading(true);
-    try {
-      const payload = buildCreateDatasetPayload({
-        code,
-        name,
-        description,
-        queryVersionId: selectedQuery?.queryVersionId ?? version?.queryVersionId ?? '',
-        maxRows,
-        queryTimeoutSeconds,
-        cacheTtlSeconds,
-        bindings: bindings(false),
-        parameters
-      });
-      const next = version && !changes.definitionDirty ? version : version
-        ? await updateDatasetDraft(version.versionId, {
-            expectedVersionNo: version.versionNo,
-            queryVersionId: payload.queryVersionId,
-            bindings: payload.bindings,
-            maxRows: payload.maxRows,
-            queryTimeoutSeconds: payload.queryTimeoutSeconds,
-            cacheTtlSeconds: payload.cacheTtlSeconds
-          })
-        : await createDataset(payload);
-      if (!isCurrent()) return;
-      setVersion(next);
-      changes.markDraftSaved(submittedDefinitionRevision);
-      setValidation(next.validation);
-      const rootVersionNo = await metadata.save(next.datasetId, { name: payload.name, description: payload.description }, isCurrent);
-      if (!isCurrent()) return;
-      setDatasetVersionNo(rootVersionNo);
-      changes.markSaved(submittedRevision);
-      onSaved?.(next);
-      message.success(immutableDefinition ? '信息已保存' : '草稿已保存');
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '保存草稿失败');
-    } finally {
-      setLoading(false);
-    }
-
     });
   }
 
@@ -343,6 +339,19 @@ export function DatasetEditor({
     __rowKey: String(index)
   }));
 
+  function limitControl(field: keyof typeof limits) {
+    const { label, min, max } = datasetLimitRules(selectedQuery)[field];
+    return <Form.Item layout="vertical" label={label} required {...fields.feedback(field)} style={{ marginBottom: 0 }}>
+      <InputNumber<number> aria-label={label} {...fields.control(field)} value={limits[field]} disabled={readonly}
+        placeholder={`${min}–${max}`} aria-valuemin={min} aria-valuemax={max}
+        onChange={value => {
+          fields.clear(field);
+          changes.markDirty();
+          setLimits(current => ({ ...current, [field]: value }));
+        }} />
+    </Form.Item>;
+  }
+
   const editorContent = (
     <AnalyticsEditorShell dirty={changes.dirty} busy={operation.pending} showHeading={!embedded} title="数据集编辑"
       actions={<Space wrap>
@@ -371,21 +380,21 @@ export function DatasetEditor({
       </Typography.Text> : null}
       <div>
       <Form scrollToFirstError={{ focus: true }} layout="vertical">
-        <Form.Item label="编码">
-          <Input aria-label="编码" value={code} disabled={readonly || Boolean(version)} onChange={(event) => { changes.markMetadataDirty(); return setCode(event.target.value); }} />
+        <Form.Item label="编码" required {...fields.feedback('code')}>
+          <Input aria-label="编码" {...fields.control('code')} value={code} disabled={readonly || Boolean(version)} onChange={(event) => { fields.clear('code'); setError(undefined); changes.markMetadataDirty(); return setCode(event.target.value); }} />
         </Form.Item>
-        <Form.Item label="名称">
-          <Input aria-label="名称" value={name} disabled={metadataReadonly} onChange={(event) => { changes.markMetadataDirty(); return setName(event.target.value); }} />
+        <Form.Item label="名称" required {...fields.feedback('name')}>
+          <Input aria-label="名称" {...fields.control('name')} value={name} disabled={metadataReadonly} onChange={(event) => { fields.clear('name'); setError(undefined); changes.markMetadataDirty(); return setName(event.target.value); }} />
         </Form.Item>
-        <Form.Item label="描述">
-          <Input.TextArea aria-label="描述" value={description} disabled={metadataReadonly} onChange={(event) => { changes.markMetadataDirty(); return setDescription(event.target.value); }} />
+        <Form.Item label="描述" {...fields.feedback('description')}>
+          <Input.TextArea aria-label="描述" {...fields.control('description')} value={description} disabled={metadataReadonly} onChange={(event) => { fields.clear('description'); setError(undefined); changes.markMetadataDirty(); return setDescription(event.target.value); }} />
         </Form.Item>
-        <Form.Item label="已发布查询">
+        <Form.Item label="已发布查询" required {...fields.feedback('queryVersionId')}>
           <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择已发布查询"} notFoundContent="暂无可用选项"
-            aria-label="已发布查询"
+            aria-label="已发布查询" {...fields.control('queryVersionId')}
             value={selectedQueryVersionId || undefined}
             disabled={readonly || catalog.length === 0}
-            allowClear onChange={(value: string | undefined) => { changes.markDirty(); return setSelectedQueryVersionId(value ?? ''); }}
+            allowClear onChange={(value: string | undefined) => { fields.clear(); changes.markDirty(); return setSelectedQueryVersionId(value ?? ''); }}
           >
             {catalog.map((query) => {
               const option = queryCatalogOption(query);
@@ -464,20 +473,13 @@ export function DatasetEditor({
           ))}
         </Space>
       </Space>
-      <Collapse ghost items={[{ key: 'advanced', label: '高级设置', children: <Space wrap>
-        <label>
-          最大行数
-          <InputNumber aria-label="最大行数" value={maxRows} disabled={readonly} min={1} max={10000} onChange={(value) => { changes.markDirty(); return setMaxRows(Number(value ?? 1)); }} />
-        </label>
-        <label>
-          查询超时
-          <InputNumber aria-label="查询超时" value={queryTimeoutSeconds} disabled={readonly} min={1} max={60} onChange={(value) => { changes.markDirty(); return setQueryTimeoutSeconds(Number(value ?? 1)); }} />
-        </label>
-        <label>
-          缓存 TTL
-          <InputNumber aria-label="缓存 TTL" value={cacheTtlSeconds} disabled={readonly} min={60} max={300} onChange={(value) => { changes.markDirty(); return setCacheTtlSeconds(Number(value ?? 60)); }} />
-        </label>
-      </Space> }]} />
+      <Collapse ghost activeKey={advanced} onChange={setAdvanced} items={[{
+        key: 'advanced', label: '高级设置', children: <div className="analytics-editor-shell__limits">
+          {limitControl('maxRows')}
+          {limitControl('queryTimeoutSeconds')}
+          {limitControl('cacheTtlSeconds')}
+        </div>
+      }]} />
       </div>
       {initialReady && <BiValidationSummary modified={changes.definitionDirty} validation={validation} />}
     </Space>

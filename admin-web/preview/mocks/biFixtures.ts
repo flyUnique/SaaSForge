@@ -5,6 +5,7 @@ import type {
 import { biScalarTypes, type BiScalarPayload } from '../../../packages/platform-console/src/entities/bi/commonTypes';
 import {
   datasetColumnsFromOutputSchema,
+  datasetLimits,
   datasetParametersFromSchema,
   parameterScalarType
 } from '../../../packages/platform-console/src/features/bi/dataset-editor/datasetFormModel';
@@ -69,8 +70,25 @@ function currentQuery(id: unknown, entries: typeof catalog) {
   return query;
 }
 
-export function querySnapshot(id: unknown, entries = catalog) {
-  const { queryVersionId, parameterSchemaSnapshot, outputSchemaSnapshot } = currentQuery(id, entries);
+export function querySnapshot(id: unknown, entries = catalog, draft?: Fields) {
+  const query = currentQuery(id, entries);
+  if (draft) {
+    const integer = (value: unknown) => (typeof value === 'number' ? value : null);
+    try {
+      datasetLimits(
+        {
+          maxRows: integer(draft.maxRows),
+          queryTimeoutSeconds: integer(draft.queryTimeoutSeconds),
+          cacheTtlSeconds: integer(draft.cacheTtlSeconds)
+        },
+        query
+      );
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      throw new MockFailure(error.message, 400, 'BI_DATASET_LIMIT_INVALID');
+    }
+  }
+  const { queryVersionId, parameterSchemaSnapshot, outputSchemaSnapshot } = query;
   return { queryVersionId, parameterSchemaSnapshot, outputSchemaSnapshot };
 }
 

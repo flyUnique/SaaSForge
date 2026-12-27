@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildCreateDatasetPayload, buildPreviewValues } from './datasetFormModel';
+import { buildCreateDatasetPayload, buildPreviewValues, datasetLimits } from './datasetFormModel';
 
 describe('datasetFormModel', () => {
+  it('checks whole numbers and the source query ceilings before sending a draft', () => {
+    const values = { maxRows: 20, queryTimeoutSeconds: 5, cacheTtlSeconds: 60 };
+    const source = { maxRows: 20, queryTimeoutSeconds: 5 };
+    expect(datasetLimits(values, source)).toEqual(values);
+    expect(() => datasetLimits({ ...values, maxRows: null }, source)).toThrow('最大行数');
+    expect(() => datasetLimits({ ...values, maxRows: 21 }, source)).toThrow('1 到 20');
+    expect(() => datasetLimits({ ...values, queryTimeoutSeconds: 6 }, source)).toThrow('1 到 5');
+    expect(() => datasetLimits({ ...values, cacheTtlSeconds: 60.5 }, source)).toThrow('缓存 TTL');
+    expect(() => datasetLimits({ ...values, maxRows: 10001 }, { ...source, maxRows: 20000 })).toThrow('1 到 10000');
+  });
+
   it('preserves required/default bindings and restores exact scalar types from the pinned parameter schema', () => {
     const payload = buildCreateDatasetPayload({ code: 'native', name: 'Native', queryVersionId: '401', maxRows: 100, queryTimeoutSeconds: 10, cacheTtlSeconds: 180,
       parameters: [ { name: 'minimum', type: 'number', required: true }, { name: 'id', type: 'integer', required: true }, { name: 'date', type: 'string', format: 'date', required: true }, { name: 'enabled', type: 'boolean', required: true } ],
