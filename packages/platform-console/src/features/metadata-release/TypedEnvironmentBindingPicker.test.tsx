@@ -37,3 +37,40 @@ it('can fetch the next native page when the previous page contains no compatible
   await screen.findByRole('radio', { name: '目标执行器' });
   expect(api.listEnvironmentBindingCandidates).toHaveBeenLastCalledWith('1', 'executor', 20, 20, '');
 });
+
+it('keeps the search editable and discards the late initial list after a more specific search', async () => {
+  let finish!: (data: api.EnvironmentBindingCandidatePage) => void;
+  vi.mocked(api.listEnvironmentBindingCandidates).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  render(<TypedEnvironmentBindingPicker installationId="1" logicalKey="executor" kind="CODE_EXECUTOR" />);
+  const input = screen.getByLabelText('搜索目标候选');
+  expect(input).toBeEnabled();
+  fireEvent.change(input, { target: { value: '目标' } });
+  fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 });
+  await screen.findByRole('radio', { name: '目标执行器' });
+  expect(api.listEnvironmentBindingCandidates).toHaveBeenLastCalledWith('1', 'executor', 0, 20, '目标');
+  await act(async () => { finish({ items: [{ ...candidate, label: '旧结果' }], nextOffset: 20 }); });
+  expect(screen.queryByText('旧结果')).not.toBeInTheDocument();
+  expect(screen.queryByText('加载更多候选')).not.toBeInTheDocument();
+  expect(screen.getByRole('radio', { name: '目标执行器' })).toBeEnabled();
+});
+
+it('paginates the submitted filter and removes stale choices on a failed replacement search', async () => {
+  const list = vi.mocked(api.listEnvironmentBindingCandidates);
+  list.mockResolvedValueOnce({ items: [candidate], nextOffset: 20 });
+  render(<TypedEnvironmentBindingPicker installationId="1" logicalKey="executor" kind="CODE_EXECUTOR" />);
+  await screen.findByRole('radio');
+  const input = screen.getByLabelText('搜索目标候选');
+  fireEvent.change(input, { target: { value: '未提交' } });
+  fireEvent.click(screen.getByRole('button', { name: '加载更多候选' }));
+  await waitFor(() => expect(screen.queryByText('加载更多候选')).not.toBeInTheDocument());
+  expect(list).toHaveBeenLastCalledWith('1', 'executor', 20, 20, '');
+  expect(screen.getAllByRole('radio')).toHaveLength(1);
+  list.mockRejectedValueOnce(new Error('查询暂不可用'));
+  fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 });
+  await screen.findByText('查询暂不可用');
+  expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+  expect(input).toHaveValue('未提交');
+  fireEvent.click(screen.getByRole('button', { name: '刷新候选' }));
+  await screen.findByRole('radio');
+  expect(list).toHaveBeenLastCalledWith('1', 'executor', 0, 20, '未提交');
+});

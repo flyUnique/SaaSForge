@@ -217,7 +217,10 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
     item.updatedAt = now();
     return { ...version, valid: true, validationStatus: 'VALID' };
   }
-  const captures = ['1001', '1002'].map((configRevisionId) => ({ versionId: '601', configRevisionId }));
+  const captures = Array.from({ length: 21 }, (_, index) => ({
+    versionId: '601',
+    configRevisionId: String(1021 - index)
+  }));
   let sequence = 1000;
   const groups = [
     {

@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { openMenu, test, choose } from './console';
+import { interrupt } from './mockTransport';
 
 async function releases(page: Page, status = '已接收') {
   await openMenu(page, '/platform/metadata-releases');
@@ -102,6 +103,43 @@ test('绑定取消、改选配置修订，生成独立安装记录并保留原�
   await expect(main.getByText('查看', { exact: true })).toHaveCount(2);
   await main.getByText('查看', { exact: true }).last().click();
   await expect(main.getByRole('tab', { name: '验证与放量' })).toBeVisible();
+});
+
+test('绑定候选的下一页沿用已提交筛选，失败时不保留上次选择列表，重试可继续修改', async ({ consolePage: page }) => {
+  const { main } = await install(page);
+  await main.getByRole('tab', { name: '安装详情' }).click();
+  await main.getByText('高级设置').click();
+  await main.getByText('修改环境绑定').click();
+  const input = main.getByLabel('搜索目标候选');
+  const choices = main.getByRole('radio');
+  const more = main.getByRole('button', { name: '加载更多候选' });
+  await expect(choices).toHaveCount(20);
+  await input.fill('1002');
+  await more.click();
+  await expect(choices).toHaveCount(22);
+  await expect(more).toBeHidden();
+  await expect(input).toHaveValue('1002');
+  await interrupt(page, /\/binding-candidates$/, 'send', 'GET');
+  await input.press('Enter');
+  await expect(main).toContainText('网络异常');
+  await expect(choices).toHaveCount(0);
+  await expect(input).toBeFocused();
+  await main.getByRole('button', { name: '刷新候选' }).click();
+  await expect(choices).toHaveCount(1);
+  await expect(main).not.toContainText('网络异常');
+  await choices.check();
+  await expect(choices).toBeChecked();
+  await input.fill('不存在的修订');
+  await main.getByRole('button', { name: '搜索', exact: true }).click();
+  await expect(main).toContainText('未找到符合要求的目标资源');
+  await input.fill('');
+  await input.press('Enter');
+  await expect(choices).toHaveCount(20);
+  await more.click();
+  await expect(main.getByRole('radio', { name: 'current · 配置修订 1002' })).toBeChecked();
+  await main.getByText('取消', { exact: true }).click();
+  await expect(input).toBeHidden();
+  await expect(page).toHaveURL(/installations\/1$/);
 });
 
 test('配置灰度条件、健康观测、激活、解释、暂停和修订回滚', async ({ consolePage: page }) => {
