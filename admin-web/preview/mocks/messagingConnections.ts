@@ -4,6 +4,7 @@ import type {
 } from '../../../packages/platform-console/src/entities/messaging/types';
 import type { createCredentialsDemo } from './credentials';
 import { messagingCodePattern } from '../../../packages/platform-console/src/entities/messaging/settings';
+import { messagingText } from './messagingValues';
 import { httpEndpoint } from './httpTarget';
 import { MockFailure, type Fields } from './runtime';
 
@@ -39,6 +40,7 @@ function normalize(input: Settings) {
     if (!address.port || address.port === '0') throw invalid();
   }
   const settings = { ...input, endpoints, timeout: 'PT' + input.timeoutSeconds + 'S' };
+  if (input.brokerType === 'RABBITMQ') settings.virtualHost = messagingText(input, 'virtualHost');
   if (input.brokerType === 'RABBITMQ' && input.managementEndpoint) {
     const url = httpEndpoint(input.managementEndpoint);
     if ((input.tls && url.protocol !== 'https:') || url.pathname !== '/' || input.managementEndpoint.includes('?'))

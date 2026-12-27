@@ -17,6 +17,7 @@ import {
   consumerIdentity,
   messagingCodePattern
 } from '../../../packages/platform-console/src/entities/messaging/settings';
+import { messagingDestination, messagingText } from './messagingValues';
 import { createBrokerConnections } from './messagingConnections';
 import type { createCredentialsDemo } from './credentials';
 
@@ -112,6 +113,7 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
     }).length;
   }
   function revise(item: Entry, body: Fields) {
+    const name = messagingText(body, 'name');
     const revisionNo = String(Number(item.latestRevisionNo) + 1);
     const rev: Revision = { id: next(), owner: item.owner, changedBy: '1001', createdAt: now(), revisionNo };
     const { settings, credentials } = body as { settings: Fields; credentials: Fields };
@@ -128,16 +130,23 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
       if (item.owner.scope === 'GLOBAL' && scope !== 'GLOBAL') throw new MockFailure('全局发送目标只能引用全局连接');
       const { root: parent, revision: target } = resolveRevision(parentKind, scope, targetId, false);
       const reference = { owner: parent.owner, revisionId: target.id };
-      if (binding)
+      if (binding) {
+        const channel = catalog.channels.find((row) => row.code === item.channelCode);
+        if (
+          !channel ||
+          (body.publishMode !== 'RELIABLE_OUTBOX' && (channel.reliableRequired || body.publishMode !== 'DIRECT'))
+        )
+          throw new MockFailure('投递模式不符合通道要求');
+        const brokerType = (target.settings as Fields).brokerType;
         Object.assign(rev, {
           bindingId: item.id,
           connectionId: parent.id,
-          brokerType: (target.settings as Fields).brokerType,
+          brokerType,
           connection: reference,
-          destination: body.destination,
+          destination: messagingDestination(brokerType, body.destination),
           publishMode: body.publishMode
         });
-      else {
+      } else {
         if (
           !catalog.consumers.some(
             (row) => row.consumerCode === settings.consumerCode && row.channelCode === parent.channelCode
@@ -156,6 +165,7 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
         if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64)
           throw new MockFailure('并发数须为 1 至 64 的整数');
         const rabbit = target.brokerType === 'RABBITMQ';
+        if (rabbit) settings.bindingKey = messagingText(settings, 'bindingKey');
         const identity = rabbit ? settings.queueName : settings.groupName;
         if (typeof identity !== 'string') throw new MockFailure('请填写消费组或队列名');
         let physical: string;
@@ -189,7 +199,7 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
         });
       }
     }
-    item.name = String(body.name);
+    item.name = name;
     item.latestRevisionNo = revisionNo;
     item.revisions.unshift(rev);
     log(item, revisionNo === '1' ? 'CREATE' : 'SAVE_REVISION', rev.id);

@@ -2,7 +2,9 @@ import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestor
 import { Alert, Card, Col, ConfigProvider, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import type { BrokerType, MessagingCatalog, MessagingKind, MessagingResource, MessagingRevision, MessagingScope } from '../../entities/messaging/types';
-import { consumerIdentity, messagingCodePattern, messagingTimeoutSeconds } from '../../entities/messaging/settings';
+import {
+  consumerIdentity, messagingCodePattern, messagingTextError, messagingTimeoutSeconds, type MessagingTextField
+} from '../../entities/messaging/settings';
 import { mutateMessaging } from '../../shared/api/messagingApi';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
@@ -82,16 +84,21 @@ export function MessagingEditor({ kind, scope, resource, revision, catalog, onCl
       if (current()) { editor.markClean(); form.resetFields(['credentialId', 'managementCredentialId']); onSaved(); }
     }, form);
   }
-  const field = (name: keyof Values, label: string, required = true) => {
-    const identity = name === 'groupName' || name === 'queueName';
+  const field = (name: MessagingTextField | 'managementEndpoint' | 'groupName' | 'queueName', label: string) => {
     return (
       <Form.Item name={name} label={label} rules={[
-        { required, whitespace: true, message: `请填写${label}` },
-        ...(identity ? [{
-          validator: async (_: unknown, value?: string) => {
-            if (value?.trim()) consumerIdentity(value, resource);
+        { required: name !== 'managementEndpoint', whitespace: true, message: `请填写${label}` },
+        {
+          validator: async (_, value?: string) => {
+            if (!value?.trim() || name === 'managementEndpoint') return;
+            if (name === 'groupName' || name === 'queueName') {
+              consumerIdentity(value, resource);
+              return;
+            }
+            const error = messagingTextError(name, value, label);
+            if (error) throw new Error(error);
           }
-        }] : [])
+        }
       ]}>
         <Input aria-label={label} />
       </Form.Item>
@@ -141,7 +148,7 @@ export function MessagingEditor({ kind, scope, resource, revision, catalog, onCl
                   <Col xs={24} sm={12}><Form.Item name="credentialKind" label="认证方式"><Select aria-label="认证方式" options={options(['NONE', 'ACCESS_KEY'])} onChange={value => form.setFieldsValue({ secretChange: value === 'ACCESS_KEY' ? 'BIND' : 'CLEAR', credentialId: undefined })} /></Form.Item></Col>
                 </> : <>
                   <Col xs={24} sm={12}>{field('virtualHost', 'Virtual Host')}</Col>
-                  <Col xs={24} sm={12}>{field('managementEndpoint', '管理 API 地址', false)}</Col>
+                  <Col xs={24} sm={12}>{field('managementEndpoint', '管理 API 地址')}</Col>
                   <Col span={24}><Typography.Paragraph type="secondary">消费订阅需要只读 Binding 校验。请配置管理 API 地址和受授权凭据。</Typography.Paragraph></Col>
                 </>}
                 {broker !== 'KAFKA' && <Col xs={24} sm={12}><Form.Item name="tls" label="TLS" valuePropName="checked" extra={broker === 'ROCKETMQ' ? 'RocketMQ 客户端暂不支持每连接独立 TLS，服务端会拒绝开启。' : '使用 JVM 信任库并校验主机名。'}><Switch aria-label="TLS" disabled={broker === 'ROCKETMQ' || editor.pending} /></Form.Item></Col>}
@@ -170,7 +177,15 @@ export function MessagingEditor({ kind, scope, resource, revision, catalog, onCl
                     <Col xs={24} sm={12}>{field('topic', 'Topic')}</Col>
                     {targetBroker === 'ROCKETMQ' && <>
                       <Col xs={24} sm={12}>{field('tag', 'Tag')}</Col>
-                      <Col xs={24} sm={12}><Form.Item name="delayLevel" label="延迟级别"><InputNumber aria-label="延迟级别" min={0} max={18} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
+                      <Col xs={24} sm={12}>
+                        <Form.Item
+                          name="delayLevel"
+                          label="延迟级别"
+                          rules={[{ type: 'integer', min: 0, max: 18, message: '请输入 0–18 的整数' }]}
+                        >
+                          <InputNumber aria-label="延迟级别" style={{ width: '100%' }} />
+                        </Form.Item>
+                      </Col>
                     </>}
                   </>}
                 </> : <>
