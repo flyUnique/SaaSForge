@@ -1,4 +1,4 @@
-import type { FileParseProfileDetail, FileParseProfileVersion } from '../../../entities/file-parsing/types';
+import type { CreateFileParseProfilePayload, FileParseProfileDetail, FileParseProfileVersion } from '../../../entities/file-parsing/types';
 import { canonicalProfileDefinition } from '../../../shared/api/fileParsingApi';
 
 export type ProfileTransition = 'create-draft' | 'publish-draft' | 'enable' | 'disable';
@@ -46,5 +46,19 @@ export function checkProfileTransition(action: ProfileTransition, before: FilePa
       ? 'verified' : 'conflict';
   } catch {
     return 'conflict';
+  }
+}
+
+export function matchesInitialProfile(profile: FileParseProfileDetail, payload: CreateFileParseProfilePayload) {
+  const draft = profile.draftVersion;
+  if (!draft || profile.profileCode !== payload.profileCode || profile.displayName !== payload.displayName
+    || profile.businessHandlerCode !== payload.businessHandlerCode || profile.status !== 'DRAFT'
+    || profile.rowVersionNo !== '0' || profile.currentVersionId || profile.currentVersion || profile.versions.length !== 1
+    || draft.profileId !== profile.profileId || draft.profileCode !== profile.profileCode || draft.status !== 'DRAFT'
+    || draft.rowVersionNo !== '0' || draft.versionNo !== 1 || !sameVersion(draft, profile.versions[0])) return false;
+  try {
+    return canonicalProfileDefinition(draft) === canonicalProfileDefinition(payload);
+  } catch {
+    return false;
   }
 }

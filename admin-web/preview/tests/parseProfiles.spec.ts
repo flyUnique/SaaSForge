@@ -870,3 +870,68 @@ test('启停配置回执丢失后同步列表和菜单，未保存草稿保持�
   await button('返回列表').click();
   await expect(main.locator('tr[data-row-key]').filter({ hasText: '批量文档解析' })).toContainText('启用');
 });
+
+test('新建配置发送前中断时保留输入，重试回执丢失后定位匹配的唯一草稿', async ({ consolePage: page }) => {
+  const { main, modal, configure } = await newProfile(page);
+  await configure('qa-recover-create', '创建中断复核');
+  await modal.getByLabel('最大页数').fill('46');
+  await modal.getByRole('tab', { name: '质量与留存' }).click();
+  await modal.getByLabel('最低质量分').fill('86');
+  const create = modal.getByRole('button', { name: '创建草稿' });
+  const createPath = /\/file-parsing\/profiles$/;
+  await interrupt(page, createPath, 'send');
+  await create.click();
+  await expect(modal).toContainText('未查到新配置');
+  await expect(modal.getByLabel('最低质量分')).toHaveValue('86');
+  await expect(create).toBeEnabled();
+  await interrupt(page, createPath, 'response');
+  await create.click();
+  await expect(modal).toBeHidden();
+  await expect(main).toContainText('编辑 · 创建中断复核');
+  await expect(main).toContainText('草稿 v1');
+  await expect(main.getByLabel('最大页数')).toHaveValue('46');
+  await main.getByRole('menuitem', { name: '质量与留存', exact: true }).click();
+  await expect(main.getByLabel('最低质量分')).toHaveValue('86');
+  await main.getByRole('button', { name: '返回列表' }).click();
+  await expect(main.locator('tr[data-row-key]').filter({ hasText: 'qa-recover-create' })).toHaveCount(1);
+});
+
+test('新建配置与回查都中断时保留表单，核对只读不再次提交，取消仍有保护', async ({ consolePage: page }) => {
+  const { main, modal, configure } = await newProfile(page);
+  await configure('qa-confirm-new', '回查失败复核');
+  await modal.getByRole('tab', { name: '质量与留存' }).click();
+  await modal.getByLabel('最低质量分').fill('88');
+  await interrupt(page, /\/profiles\/qa-confirm-new$/, 'send', 'GET');
+  await interrupt(page, /\/file-parsing\/profiles$/, 'response');
+  await modal.getByRole('button', { name: '创建草稿' }).click();
+  const verify = modal.getByRole('button', { name: '核对创建结果' });
+  await expect(verify).toBeFocused();
+  await expect(modal.getByRole('button', { name: '返回基础信息' })).toBeDisabled();
+  const score = modal.getByLabel('最低质量分');
+  await expect(score).toBeDisabled();
+  await expect(score).toHaveValue('88');
+  await page.keyboard.press('Escape');
+  await page.getByText('继续编辑', { exact: true }).click();
+  await verify.click();
+  await expect(modal).toBeHidden();
+  await expect(main).toContainText('编辑 · 回查失败复核');
+  await expect(main).toContainText('草稿 v1');
+});
+
+test('已有同编码且数据不同的草稿不能作为创建结果，改编码可提交', async ({ consolePage: page }) => {
+  const { main, modal, code, configure } = await newProfile(page);
+  await configure('file-review', '不能覆盖已有配置');
+  const quality = modal.getByRole('tab', { name: '质量与留存' });
+  const create = modal.getByRole('button', { name: '创建草稿' });
+  await quality.click();
+  await interrupt(page, /\/file-parsing\/profiles$/, 'send');
+  await create.click();
+  await expect(modal).toContainText('同编码配置与本次输入不一致');
+  await modal.getByRole('button', { name: '返回基础信息' }).click();
+  await expect(code).toHaveValue('file-review');
+  await code.fill('qa-other-profile');
+  await modal.getByRole('button', { name: '继续配置' }).click();
+  await quality.click();
+  await create.click();
+  await expect(main).toContainText('编辑 · 不能覆盖已有配置');
+});

@@ -9,7 +9,7 @@ import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { usePageFeedback } from '../../../shared/design/usePageFeedback';
 import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 
-import { checkProfileTransition, type ProfileTransition } from './profileTransition';
+import { checkProfileTransition, matchesInitialProfile, type ProfileTransition } from './profileTransition';
 import { FileParseProfileActions } from './FileParseProfileActions';
 import { FileParseProfileNavigation, profileEditorPages, profileEditorPageTitles, type FileParseProfileEditorPage } from './FileParseProfileNavigation';
 import './fileParseProfileEditor.css';
@@ -168,6 +168,8 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   const [createOpen, setCreateOpen] = useState(false);
   const [createConfigured, setCreateConfigured] = useState(false);
   const createdProfile = useRef<FileParseProfileDetail>();
+  const createButton = useRef<HTMLButtonElement>(null);
+  const [unconfirmedCreation, setUnconfirmedCreation] = useState<CreateFileParseProfilePayload>();
   const createSections = useRef<HTMLDivElement>(null);
   const [createDirty, setCreateDirty] = useState(false);
   const [editor, setEditor] = useState<FileParseProfileDefinitionFormValue>(createDefaultDefinitionFormValue);
@@ -196,6 +198,12 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
     returnToAction.current = undefined;
     restore();
   }, [detail, detailInteraction.pending]);
+
+  useEffect(() => {
+    if (createOpen && unconfirmedCreation && !modalEditor1.pending) {
+      restoreOverlayFocus(() => createButton.current);
+    }
+  }, [createOpen, unconfirmedCreation, modalEditor1.pending]);
 
   const navigationPending = detailInteraction.pending || modalEditor1.pending;
   const navigationDirty = detailDirty || (createOpen && createDirty);
@@ -471,6 +479,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
     openedListPosition.current = captureListPosition();
     createForm.resetFields();
     createdProfile.current = undefined;
+    setUnconfirmedCreation(undefined);
     setCreateConfigured(false);
     setCreateDirty(false);
     initializeCreateCatalog.current = !catalog;
@@ -480,37 +489,66 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
     setCreateOpen(true);
   }
 
+  async function createOrVerify(payload: CreateFileParseProfilePayload, current: () => boolean) {
+    if (!unconfirmedCreation) {
+      try {
+        const created = await createFileParseProfile(payload);
+        if (created.profileCode === payload.profileCode && created.draftVersion) return { created, recovered: false };
+      } catch (error) {
+        if (!(error instanceof ApiError) || isMutationRejected(error)) throw error;
+      }
+    }
+    if (!current()) return;
+    let loaded: FileParseProfileDetail;
+    try {
+      loaded = await getFileParseProfile(payload.profileCode);
+    } catch (error) {
+      if (!current()) return;
+      if (error instanceof ApiError && error.status === 404) {
+        setUnconfirmedCreation(undefined);
+        throw new Error('未查到新配置，输入已保留，请核对后重试。');
+      }
+      setUnconfirmedCreation(payload);
+      return;
+    }
+    if (!current()) return;
+    setUnconfirmedCreation(undefined);
+    if (!matchesInitialProfile(loaded, payload)) {
+      throw new Error('同编码配置与本次输入不一致，请返回基础信息核对编码。');
+    }
+    return { created: loaded, recovered: true };
+  }
+
   async function handleCreate(values: CreateProfileFormValues) {
     return handleCreateLock.run(async () => {
-    const isCurrent = requests.begin('create');
-    setActionKey('create');
-    try {
-      if (catalog && !catalog.businessHandlers.some((item) => item.handlerCode === values.businessHandlerCode.trim())) {
-        throw new Error(`业务处理器未注册：${values.businessHandlerCode.trim()}`);
+      const isCurrent = requests.begin('create');
+      setActionKey('create');
+      try {
+        let payload = unconfirmedCreation;
+        if (!payload) {
+          if (catalog && !catalog.businessHandlers.some(item => item.handlerCode === values.businessHandlerCode.trim())) {
+            throw new Error(`业务处理器未注册：${values.businessHandlerCode.trim()}`);
+          }
+          const definition = await createEditorRef.current?.validate();
+          if (!isCurrent()) return;
+          if (!definition) throw new Error('配置表单未就绪');
+          payload = {
+            profileCode: values.profileCode.trim(),
+            displayName: values.displayName.trim(),
+            businessHandlerCode: values.businessHandlerCode.trim(),
+            ...definition
+          };
+        }
+        const result = await createOrVerify(payload, isCurrent);
+        if (!isCurrent() || !result) return;
+        message.success(result.recovered ? '已核对到与输入一致的首版草稿' : '配置已创建为草稿');
+        createdProfile.current = result.created;
+        setCreateOpen(false);
+      } catch (error) {
+        if (isCurrent()) modalEditor1.setError(resolveErrorMessage(error, '配置创建失败'));
+      } finally {
+        if (isCurrent()) setActionKey(undefined);
       }
-      const definition = await createEditorRef.current?.validate();
-      if (!isCurrent()) return;
-      if (!definition) {
-        throw new Error('配置表单未就绪');
-      }
-      const payload: CreateFileParseProfilePayload = {
-        profileCode: values.profileCode.trim(),
-        displayName: values.displayName.trim(),
-        businessHandlerCode: values.businessHandlerCode.trim(),
-        ...definition
-      };
-      const created = await createFileParseProfile(payload);
-      if (!isCurrent()) return;
-      if (created.profileCode !== payload.profileCode || !created.draftVersion) throw new Error('未能定位已创建的配置草稿，请刷新列表确认结果');
-      message.success('配置已创建为草稿');
-      createdProfile.current = created;
-      setCreateOpen(false);
-    } catch (error) {
-      if (isCurrent()) modalEditor1.setError(resolveErrorMessage(error, '配置创建失败'));
-    } finally {
-      if (isCurrent()) setActionKey(undefined);
-    }
-
     });
   }
 
@@ -1005,8 +1043,11 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
         title="新建文件解析配置" open={createOpen} width={createConfigured ? 736 : 520}
         style={createConfigured ? { top: 24 } : undefined}
         footer={createConfigured ? <FileParseProfileNavigation page={createPage} onChange={setCreatePage} busy={modalEditor1.pending}
-          left={<Button disabled={modalEditor1.pending} onClick={() => switchCreateStep(false)}>返回基础信息</Button>}
-          actions={createPage === 'quality' ? <Button type="primary" disabled={modalEditor1.pending || !catalog} loading={actionKey === 'create'} onClick={submitCreate}>创建草稿</Button> : undefined} />
+          left={<Button disabled={modalEditor1.pending || Boolean(unconfirmedCreation)} onClick={() => switchCreateStep(false)}>返回基础信息</Button>}
+          actions={createPage === 'quality' ? <Button ref={createButton} type="primary"
+            disabled={modalEditor1.pending || !catalog} loading={actionKey === 'create'} onClick={submitCreate}>
+            {unconfirmedCreation ? '核对创建结果' : '创建草稿'}
+          </Button> : undefined} />
           : <Space wrap><Button disabled={modalEditor1.pending} onClick={() => void modalEditor1.close()}>取消</Button>
             <Button type="primary" disabled={modalEditor1.pending || !catalog || !businessHandlerOptions.length}
               onClick={() => void modalEditor1.submit(async isCurrent => {
@@ -1021,6 +1062,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
           navigateToWorkspace(created, 'editor', created.draftVersion?.profileVersionId, openedListPosition.current);
         }}
         styles={createConfigured ? { body: { maxHeight: 'min(70vh, calc(100dvh - 190px))', overflowY: 'auto' } } : undefined}>
+        {unconfirmedCreation && <Alert type="warning" showIcon message="暂时无法确认是否创建成功，核对创建结果只读取配置，不会重复提交。" />}
         {modalEditor1.error && <Alert type="error" showIcon message={modalEditor1.error} />}
         {catalogError && <Alert type="error" showIcon message={catalogError} action={<Button loading={catalogLoading} onClick={() => void loadCatalog()}>重试能力目录</Button>} />}
         {catalogLoading && <Typography.Paragraph role="status">正在读取解析能力目录</Typography.Paragraph>}
@@ -1064,7 +1106,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
         {catalog && createOpen && <div ref={createSections} hidden={!createConfigured}>
           <FileParseProfileDefinitionEditor
             page={createPage} onPageChange={setCreatePage} showNavigation={false}
-            key={createEditorKey} disabled={modalEditor1.pending} ref={createEditorRef} value={createEditor}
+            key={createEditorKey} disabled={modalEditor1.pending || Boolean(unconfirmedCreation)} ref={createEditorRef} value={createEditor}
             onEdit={markCreateDirty} onChange={next => { markCreateDirty(); setCreateEditor(next); }} catalog={catalog} />
         </div>}
       </Modal>

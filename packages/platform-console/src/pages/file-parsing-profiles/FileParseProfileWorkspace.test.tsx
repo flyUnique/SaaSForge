@@ -11,7 +11,7 @@ import { ApiError } from '../../shared/api/httpClient';
 import { FileParsingProfilesPage } from './FileParsingProfilesPage';
 import { FileParseProfileDetailPage } from './FileParseProfileDetailPage';
 import { FileParseProfileEditorPage } from './FileParseProfileEditorPage';
-import { checkProfileTransition } from '../../features/file-parsing/profile-editor/profileTransition';
+import { checkProfileTransition, matchesInitialProfile } from '../../features/file-parsing/profile-editor/profileTransition';
 import { createDefaultDefinitionFormValue } from '../../features/file-parsing/profile-editor/fileParseProfileEditorOptions';
 
 const catalog: FileParseCapabilityCatalog = { businessHandlers: [{ handlerCode: 'documents' }], contentTypes: ['application/pdf'], routePolicies: [{ policyCode: 'local-only-v1' }], processors: ['INPUT_VALIDATE', 'EXTRACT', 'BUSINESS_VALIDATE', 'BUILD_CANDIDATE'].map(stageCode => ({ stageCode: stageCode as FileParseCapabilityCatalog['processors'][number]['stageCode'], processorCode: `registered.${stageCode}`, processorVersion: '1', allowedTargets: ['IN_PROCESS'], safeParameterSchema: { type: 'object' }, skippable: false })) };
@@ -365,4 +365,17 @@ it('requires the next new version to clone current content and preserves the dra
   expect(checkProfileTransition('disable', detail, disabled)).toBe('verified');
   expect(checkProfileTransition('enable', detail, disabled)).toBe('conflict');
   expect(checkProfileTransition('disable', detail, { ...disabled, draftVersion: clone })).toBe('conflict');
+});
+
+it('requires the unmodified first draft of the same profile before leaving the creation dialog', () => {
+  const first = { ...draft, rowVersionNo: '0', versionNo: 1 };
+  const receipt = { ...detail, status: 'DRAFT' as const, rowVersionNo: '0', currentVersionId: undefined,
+    currentVersion: undefined, versions: [first], draftVersion: first };
+  const submitted = { ...draft, displayName: detail.displayName };
+  expect(matchesInitialProfile(receipt, submitted)).toBe(true);
+  expect(matchesInitialProfile({ ...receipt, currentVersionId: '5' }, submitted)).toBe(false);
+  expect(matchesInitialProfile({ ...receipt, versions: [published, first] }, submitted)).toBe(false);
+  expect(matchesInitialProfile({ ...receipt, rowVersionNo: '1' }, submitted)).toBe(false);
+  expect(matchesInitialProfile(receipt, { ...submitted, displayName: 'other' })).toBe(false);
+  expect(matchesInitialProfile(receipt, { ...submitted, inputPolicy: published.inputPolicy })).toBe(false);
 });
