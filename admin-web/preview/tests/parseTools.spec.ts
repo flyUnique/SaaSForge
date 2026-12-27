@@ -283,8 +283,11 @@ test('ZIP 成员序号校验、失败后重试，预览、放弃修改并从任�
   await expect(dialog).toContainText('请填写 memberOrder');
   await edit(dialog, '文件输入选项', { memberOrder: 8 });
   await dialog.getByRole('button', { name: '执行工具' }).click();
+  await expect(dialog.getByText('已受理', { exact: true })).toBeVisible();
+  await expect(dialog).not.toContainText('TOOL_DEBUG_EXECUTION_FAILED');
   await expect(dialog.getByText('失败', { exact: true })).toBeVisible();
-  await expect(dialog).toContainText('该成员序号不存在');
+  await expect(dialog).toContainText('TOOL_DEBUG_EXECUTION_FAILED');
+  await expect(dialog).toContainText('调试未完成，请检查输入或执行目标。');
   const failed = await runId(dialog);
   await dialog.getByText('刷新运行状态').click();
   await expect(dialog.getByLabel('工具 JSON 输出')).toHaveCount(0);
@@ -305,7 +308,8 @@ test('ZIP 成员序号校验、失败后重试，预览、放弃修改并从任�
   await expect(dialog.getByRole('button', { name: '执行工具' })).toBeDisabled();
   await dialog.getByLabel('继续查看运行编号').fill(failed);
   await dialog.getByText('继续查看运行', { exact: true }).click();
-  await expect(dialog).toContainText('该成员序号不存在');
+  await expect(dialog).toContainText('TOOL_DEBUG_EXECUTION_FAILED');
+  await expect(dialog).toContainText('调试未完成，请检查输入或执行目标。');
   await closeTool(dialog);
   await openMenu(page, '/platform/async-jobs');
   await main.getByLabel('任务类型').fill('file-parsing.tool-debug');
@@ -327,7 +331,7 @@ test('ZIP 成员序号校验、失败后重试，预览、放弃修改并从任�
 });
 
 test('版面抽取校验规则并按锚点返回候选', async ({ consolePage: page }) => {
-  const { debug } = await catalog(page);
+  const { debug, main, rows } = await catalog(page);
   const dialog = await debug('document.layout-extract');
   await upload(dialog);
   await choose(
@@ -354,10 +358,42 @@ test('版面抽取校验规则并按锚点返回候选', async ({ consolePage: p
       ]
     }
   });
-  await edit(dialog, '输出结构', { type: 'object', properties: { amount: { type: 'string' } } });
+  await edit(dialog, '输出结构', { type: 'object', properties: { amount: { type: 'number' } } });
+  const fieldType = dialog.getByLabel('输出结构值 1.2.1.1', { exact: true });
+  const submit = dialog.getByRole('button', { name: '执行工具' });
+  await submit.click();
+  await expect(dialog.getByText('已受理', { exact: true })).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await expect(dialog).not.toContainText('TOOL_DEBUG_OUTPUT_SCHEMA_INVALID');
+  await expect(dialog.getByText('失败', { exact: true })).toBeVisible();
+  await expect(dialog).toContainText('TOOL_DEBUG_OUTPUT_SCHEMA_INVALID');
+  await expect(dialog).toContainText('调试未完成，请检查输入或执行目标。');
+  await expect(dialog.getByLabel('工具 JSON 输出')).toHaveCount(0);
+  const failedId = await runId(dialog);
+  await fieldType.fill('string');
+  await expect(dialog.getByText('上次运行', { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel('输出结构 JSON 源码')).toHaveValue(/"amount":\{"type":"string"\}/);
   const output = await execute(dialog, 'nativeRecognitionId');
   expect(output.candidate).toEqual({ amount: '123.45' });
+  const succeeded = await runId(dialog);
+  expect(succeeded).not.toBe(failedId);
+  await expect(dialog.getByText('当前工具运行', { exact: true })).toBeFocused();
+  await expect(dialog).not.toContainText('TOOL_DEBUG_OUTPUT_SCHEMA_INVALID');
+  await dialog.getByLabel('继续查看运行编号').fill(failedId);
+  await dialog.getByText('继续查看运行', { exact: true }).click();
+  await expect(dialog).toContainText('TOOL_DEBUG_OUTPUT_SCHEMA_INVALID');
+  await expect(dialog.getByLabel('历史运行 JSON 输出')).toHaveCount(0);
+  await expect(dialog.getByLabel('工具 JSON 输出')).toContainText('123.45');
   await closeTool(dialog);
+  await openMenu(page, '/platform/async-jobs');
+  await main.getByLabel('任务类型').fill('file-parsing.tool-debug');
+  await main.getByRole('button', { name: '查询' }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: succeeded })).toContainText('成功');
+  const failed = rows.filter({ hasText: failedId });
+  await expect(failed).toContainText('失败');
+  await failed.getByRole('button', { name: '查看' }).click();
+  await expect(dialog).toContainText('TOOL_DEBUG_OUTPUT_SCHEMA_INVALID');
 });
 
 test('表达式选择提供者、校验结果类型，改变变量后再次执行产生新运行', async ({ consolePage: page }) => {
@@ -499,7 +535,17 @@ test('AI 调试的高级配置拒绝重复和额外字段，修正后才产生�
   await expect(dialog.getByLabel('工具 JSON 输出')).toHaveCount(0);
   await edit(dialog, '其他执行配置', {});
   await expect(dialog).not.toContainText('不支持的执行配置字段');
+  const type = dialog.getByLabel('输出结构值 1.2.1.1', { exact: true });
+  await type.fill('number');
+  await executeBtn.click();
+  await expect(dialog.getByText('已受理', { exact: true })).toBeVisible();
+  await expect(dialog).not.toContainText('FLOW_AI_OUTPUT_SCHEMA_INVALID');
+  await expect(dialog).toContainText('FLOW_AI_OUTPUT_SCHEMA_INVALID');
+  await expect(dialog.getByText('失败', { exact: true })).toBeVisible();
+  await expect(dialog.getByLabel('工具 JSON 输出')).toHaveCount(0);
+  await type.fill('string');
   const output = await execute(dialog, 'nativeInvocationId');
+  await expect(dialog).not.toContainText('FLOW_AI_OUTPUT_SCHEMA_INVALID');
   expect(output.candidate.summary).toContain('资料提交确认单');
 });
 

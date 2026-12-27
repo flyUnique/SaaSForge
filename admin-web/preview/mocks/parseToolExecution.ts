@@ -1,16 +1,14 @@
 import { unzipSync } from 'fflate';
 import { attachmentUrl, renderImage, sampleImage } from './parseImages';
 import { sampleDocument } from './parseRequests';
+import { checkToolInput } from './parseToolSchema';
 import { candidateOutput, expressionResult } from './parseToolCandidates';
 import { checksum, MockFailure, objectValue, type Fields } from './runtime';
 
 // A rejected form has no run id. A file that fails after submission does.
 export class ToolRunFailure extends Error {
-  constructor(
-    readonly code: string,
-    message: string
-  ) {
-    super(message);
+  constructor(readonly code: string) {
+    super('调试未完成，请检查输入或执行目标。');
   }
 }
 
@@ -65,15 +63,15 @@ async function member(blob: Blob, order: number, parameters: Fields) {
       const extension = path.split('.').pop()?.toLowerCase() ?? '';
       const type = types[extension];
       if (typeof type !== 'string' || (Array.isArray(allowed) && !allowed.includes(type)))
-        throw new ToolRunFailure('FILE_PARSE_ARCHIVE_UNSUPPORTED_MEMBER_TYPE', '不支持此成员的文件类型');
+        throw new ToolRunFailure('FILE_PARSE_ARCHIVE_UNSUPPORTED_MEMBER_TYPE');
       return { blob: new Blob([new Uint8Array(data)], { type }), extension };
     }
   } catch (error) {
     if (error instanceof ToolRunFailure) throw error;
-    throw new ToolRunFailure('FILE_PARSE_ARCHIVE_DAMAGED', '压缩包无法读取，请重新选择 ZIP 文件');
+    throw new ToolRunFailure('FILE_PARSE_ARCHIVE_DAMAGED');
   }
-  if (tooLarge) throw new ToolRunFailure('FILE_PARSE_ARCHIVE_MEMBER_TOO_LARGE', '成员文件过大');
-  throw new ToolRunFailure('TOOL_DEBUG_EXECUTION_FAILED', '该成员序号不存在，请核对压缩包后重新执行');
+  if (tooLarge) throw new ToolRunFailure('FILE_PARSE_ARCHIVE_MEMBER_TOO_LARGE');
+  throw new ToolRunFailure('TOOL_DEBUG_EXECUTION_FAILED');
 }
 
 async function imageOutput(file: Blob, parameters: Fields, crop: boolean) {
@@ -90,7 +88,7 @@ async function imageOutput(file: Blob, parameters: Fields, crop: boolean) {
   )
     throw new MockFailure('裁剪矩形必须在图片范围内，请使用 0 到 1 之间的坐标');
   const image = await createImageBitmap(file).catch(() => {
-    throw new ToolRunFailure('TOOL_DEBUG_IMAGE_INVALID', '无法读取图片，请重新上传');
+    throw new ToolRunFailure('TOOL_DEBUG_IMAGE_INVALID');
   });
   const { body } = await renderImage(
     image,
@@ -186,6 +184,15 @@ export async function executeTool({ toolCode, sessionId, runId, input, parameter
         ai ? 'ai-raw.json' : 'ocr-raw.json',
         jsonBlob({ executionProfile: execution.executionProfile, result: ai ? candidate : { text } })
       );
+  if (ai || toolCode === 'document.layout-extract') {
+    try {
+      checkToolInput(objectValue(execution.outputSchema, '输出结构'), candidate, '抽取结果');
+    } catch (error) {
+      if (!(error instanceof MockFailure)) throw error;
+      if (!ai) await store('EVIDENCE', 'evidence.json', jsonBlob({ candidate, raw, page: { pageIndex, source } }));
+      throw new ToolRunFailure(ai ? 'FLOW_AI_OUTPUT_SCHEMA_INVALID' : 'TOOL_DEBUG_OUTPUT_SCHEMA_INVALID');
+    }
+  }
   const extracted = await store('EXTRACTED_JSON', 'candidate.json', projection);
   return {
     candidate,

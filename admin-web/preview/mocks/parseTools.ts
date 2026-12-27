@@ -162,19 +162,19 @@ export function createParseTools(enqueue: Enqueue, extractionProfiles: Extractio
       artifacts
     };
     runs.set(runId, { run, blob, outputs });
-    // Native calls are acknowledged first. The drawer polls the job by id,
-    // including after the original editor is closed and reopened.
-    const accepted: ToolDebugRun = tool.targetKinds.length
-      ? {
-          ...run,
-          state: 'WAITING_RESOURCE',
-          startedAt: null,
-          finishedAt: null,
-          elapsedMillis: null,
-          resultAvailable: false,
-          artifacts: []
-        }
-      : run;
+    // ToolDebugController.RunView.accepted returns only the receipt. Details, errors
+    // and artifacts become available through the same run lookup as a reopened drawer.
+    const accepted: ToolDebugRun = {
+      ...run,
+      state: 'PENDING',
+      startedAt: null,
+      finishedAt: null,
+      elapsedMillis: null,
+      resultAvailable: false,
+      errorCode: null,
+      errorMessage: null,
+      artifacts: []
+    };
     receipts.set(key, accepted);
     return accepted;
   }
