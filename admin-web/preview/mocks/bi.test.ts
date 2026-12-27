@@ -116,3 +116,36 @@ it('shares report definitions and plan invalidation only inside the BI app, neve
   }
   for (const demo of [owner, peer, isolated, first, second, other]) demo.close();
 });
+
+it('requires current validation and keeps only previously pinned report schedules on the archived revision', () => {
+  const app = createExchangeApplication('11');
+  const bi = createBiDemo(session(app, '101'), createBiApplication(app.appId));
+  const reports = createReportsDemo(bi, createFilesDemo(), createReportsApplication(app.appId));
+  const send = (path: string, body?: Fields) => reports.handle(demoRequest('/reports/1/' + path, body)) as Fields;
+  const draft = send('draft');
+  const before = draft.versionNo;
+  expect(() => send('publish', { expectedDraftVersionNo: before })).toThrow('校验');
+  const validated = send('validate', { draftVersionId: draft.id, expectedVersionNo: before });
+  expect(validated.versionNo).not.toBe(before);
+  expect(() => send('publish', { expectedDraftVersionNo: before })).toThrow('记录已变更');
+  expect(send('versions/1')).toMatchObject({ status: 'PUBLISHED' });
+  const validatedAt = (validated.validation as Fields).validatedAt;
+  const published = send('publish', { expectedDraftVersionNo: validated.versionNo });
+  expect(published).toMatchObject({ status: 'PUBLISHED', validation: { validatedAt } });
+  expect(send('versions/1')).toMatchObject({ status: 'ARCHIVED' });
+  const plans = reports.handle(demoRequest('/report-schedules')) as { items: Fields[] };
+  const pinned = { ...plans.items[0] };
+  const plan = 'schedules/' + pinned.id + '/';
+  expect(send(plan + 'disable', {})).toMatchObject({ status: 'DISABLED' });
+  expect(send(plan + 'enable', {})).toMatchObject({ reportVersionId: '1', routeBindingId: pinned.routeBindingId });
+  expect(send(plan + 'trigger', {})).toMatchObject({ reportVersionId: '1', status: 'SUCCEEDED' });
+  const options = { scheduleName: '二次发布', cronExpression: '0 0 9 * * *', timezone: 'Asia/Shanghai', enabled: true };
+  expect(() => send('schedules', { ...options, reportVersionId: '1' })).toThrow('已发布版本');
+  const follow = send('schedules', { ...options, selectionMode: 'FOLLOW' });
+  expect(send('schedules/' + follow.id + '/trigger', {})).toMatchObject({
+    reportVersionId: published.id,
+    status: 'SUCCEEDED'
+  });
+  reports.close();
+  bi.close();
+});

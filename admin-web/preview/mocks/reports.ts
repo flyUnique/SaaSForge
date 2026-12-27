@@ -103,11 +103,11 @@ export function createReportsDemo(
     return previewWorkbook(definition, parameters, sources, validating);
   }
 
-  function validate(version: Version) {
+  function compile(version: Version) {
     const { definitionContentDigest } = version;
     const { diagnostics, dependencies } = calculate(version, {}, true);
     const issues = diagnostics.filter(validationError);
-    version.validation = {
+    return {
       successful: issues.length === 0,
       definitionContentDigest,
       compiledPlanDigest: 'compiled-' + definitionContentDigest,
@@ -115,7 +115,6 @@ export function createReportsDemo(
       issues,
       validatedAt: now()
     };
-    return version;
   }
 
   const { executions, snapshots, schedules }: RuntimeFixtures = app.samples
@@ -149,6 +148,18 @@ export function createReportsDemo(
   const owner = { requesterId: '1001', displayName: '常飞', username: 'admin' };
   const versionOf = (reportId: string, id?: string | null) =>
     record(versions, (v) => v.id === id && v.reportDefinitionId === reportId);
+  function mark(item: Version, status: Version['status']) {
+    item.status = status;
+    item.versionNo = nextRevision(item.versionNo);
+    item.updatedAt = now();
+    if (status === 'PUBLISHED') cachePlan(item.id);
+    else invalidatePlan(item.id);
+  }
+  function statusOf(item: { reportDefinitionId: string; reportVersionId: string }) {
+    const source = versionOf(item.reportDefinitionId, item.reportVersionId);
+    return { reportRevisionNo: source.revisionNo, reportVersionStatus: source.status };
+  }
+
   function version(report: Report, definition: ReportDefinitionPayload, id = next(), published = false) {
     const item: Version = {
       id,
@@ -165,7 +176,7 @@ export function createReportsDemo(
     };
     versions.unshift(item);
     if (published) {
-      validate(item);
+      item.validation = compile(item);
       cachePlan(item.id);
       report.currentPublishedVersionId = id;
     } else report.currentDraftVersionId = id;
@@ -239,8 +250,6 @@ export function createReportsDemo(
           id: snapshotId,
           ...ref,
           executionId: id,
-          reportRevisionNo: source.revisionNo,
-          reportVersionStatus: source.status,
           shared: false,
           createdAt: execution.finishedAt,
           exports: [],
@@ -317,25 +326,32 @@ export function createReportsDemo(
   function schedule(report: Report, body: Fields, previous?: ReportScheduleView) {
     const enabled = Boolean(body.enabled);
     const updatedAt = now();
-    const fixedVersion = body.reportVersionId ?? previous?.reportVersionId ?? report.currentPublishedVersionId;
-    if (
-      body.selectionMode !== 'FOLLOW' &&
-      (!fixedVersion || versionOf(report.id, String(fixedVersion)).status !== 'PUBLISHED')
-    )
-      throw new MockFailure('请选择该报表的已发布版本');
+    const follow = body.selectionMode === 'FOLLOW';
+    if (follow && body.reportVersionId != null) throw new MockFailure('跟随当前路由策略不能指定固定版本');
+    const retained =
+      !follow &&
+      previous?.selectionMode === 'FIXED' &&
+      previous.routeBindingId &&
+      (body.reportVersionId == null || previous.reportVersionId === body.reportVersionId);
+    const fixedVersion = follow
+      ? null
+      : retained
+        ? previous.reportVersionId
+        : (body.reportVersionId ?? report.currentPublishedVersionId);
+    if (!follow) {
+      const status = fixedVersion && versionOf(report.id, String(fixedVersion)).status;
+      if (status !== 'PUBLISHED' && !(retained && status === 'ARCHIVED')) {
+        throw new MockFailure('请选择该报表的已发布版本');
+      }
+    }
     const item: ReportScheduleView = {
       id: previous?.id ?? next(),
       reportDefinitionId: report.id,
       reportCode: report.code,
-      reportVersionId: body.selectionMode === 'FOLLOW' ? null : String(fixedVersion),
+      reportVersionId: fixedVersion == null ? null : String(fixedVersion),
       scheduledTaskScheduleId: previous?.scheduledTaskScheduleId ?? next(),
-      selectionMode: body.selectionMode === 'FOLLOW' ? 'FOLLOW' : 'FIXED',
-      routeBindingId:
-        body.selectionMode === 'FOLLOW'
-          ? null
-          : previous?.reportVersionId === fixedVersion && previous?.routeBindingId
-            ? previous.routeBindingId
-            : next(),
+      selectionMode: follow ? 'FOLLOW' : 'FIXED',
+      routeBindingId: follow ? null : retained ? previous.routeBindingId : next(),
       scheduleName: String(body.scheduleName),
       cronExpression: String(body.cronExpression),
       timezone: String(body.timezone),
@@ -387,7 +403,7 @@ export function createReportsDemo(
   function operations(path: string, body: Fields) {
     const failures = executions
       .filter((item) => item.status === 'FAILED')
-      .map((item) => ({ ...item, executionId: item.id }));
+      .map((item) => ({ ...item, ...statusOf(item), executionId: item.id }));
     const payloadBytes = String(new Blob([JSON.stringify(snapshots)]).size);
     switch (path) {
       case 'overview':
@@ -580,15 +596,24 @@ export function createReportsDemo(
       return draft;
     }
     if (method === 'POST' && action === 'validate') {
-      if (validate(draft).validation?.successful) cachePlan(draft.id);
+      Object.assign(draft, { validation: compile(draft), versionNo, updatedAt: now() });
+      if (draft.validation?.successful) cachePlan(draft.id);
       else invalidatePlan(draft.id);
       return draft;
     }
     if (method === 'POST' && action === 'publish') {
-      if (!validate(draft).validation?.successful) throw new MockFailure('请先通过报表校验');
-      if (report.currentPublishedVersionId) invalidatePlan(report.currentPublishedVersionId);
-      cachePlan(draft.id);
-      Object.assign(draft, { status: 'PUBLISHED', versionNo, updatedAt: now(), publishedAt: now() });
+      if (!draft.validation?.successful || draft.validation.definitionContentDigest !== draft.definitionContentDigest)
+        throw new MockFailure('请先通过报表校验');
+      const fresh = compile(draft);
+      if (!fresh.successful || JSON.stringify(fresh.dependencies) !== JSON.stringify(draft.validation.dependencies))
+        throw new MockFailure('报表依赖已变更，请重新校验', 409);
+      if (report.currentPublishedVersionId) {
+        const prior = versionOf(report.id, report.currentPublishedVersionId);
+        if (prior.status !== 'PUBLISHED') throw new MockFailure('报表发布版本已变更，请刷新后重试', 409);
+        mark(prior, 'ARCHIVED');
+      }
+      mark(draft, 'PUBLISHED');
+      draft.publishedAt = draft.updatedAt;
       Object.assign(report, {
         currentPublishedVersionId: draft.id,
         currentDraftVersionId: null,
@@ -664,13 +689,15 @@ export function createReportsDemo(
     if (kind !== 'report-snapshots') return undefined;
     if (!id)
       return pageOf(
-        snapshots.filter(
-          (item) =>
-            matchesFields(params, item, ['reportDefinitionId', 'reportVersionId', 'shared']) &&
-            (!params.get('exportStatus') ||
-              item.exports.some((value) => value.status === params.get('exportStatus'))) &&
-            withinRange(params, item.createdAt)
-        ),
+        snapshots
+          .filter(
+            (item) =>
+              matchesFields(params, item, ['reportDefinitionId', 'reportVersionId', 'shared']) &&
+              (!params.get('exportStatus') ||
+                item.exports.some((value) => value.status === params.get('exportStatus'))) &&
+              withinRange(params, item.createdAt)
+          )
+          .map((item) => ({ ...item, ...statusOf(item) })),
         params
       );
     const item = record(snapshots, (row) => row.id === id);
@@ -774,13 +801,6 @@ export function createReportsDemo(
       archivedAt: report.archivedAt,
       currentPublishedVersionId: report.currentPublishedVersionId
     };
-    function mark(item: Version, status: Version['status']) {
-      item.status = status;
-      item.versionNo = nextRevision(item.versionNo);
-      item.updatedAt = now();
-      if (status === 'PUBLISHED') cachePlan(item.id);
-      else invalidatePlan(item.id);
-    }
     function touch() {
       report.versionNo = nextRevision(report.versionNo);
       report.updatedAt = now();

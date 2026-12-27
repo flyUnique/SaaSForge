@@ -529,7 +529,19 @@ test('发布新版后编辑调度，清空固定版本保留原锁定版本，�
   await button(page, '确认发布').click();
   await button(page, '前往运行').click();
   await button(page, '返回报表列表').click();
-  await page.getByRole('tab', { name: '定时计划' }).click();
+  const history = button(page.locator('tr[data-row-key]').filter({ hasText: '经营日报' }), '版本历史');
+  await history.click();
+  const items = page.getByRole('dialog').locator('.metadata-version-list li');
+  await expect(items).toHaveCount(2);
+  await expect(items.filter({ hasText: '版本 1' })).toContainText('历史归档');
+  await expect(items.filter({ hasText: '版本 2' })).toContainText('当前生效');
+  await page.keyboard.press('Escape');
+  await expect(history).toBeFocused();
+  const plans = page.getByRole('tab', { name: '定时计划' });
+  const snapshots = page.getByRole('tabpanel', { name: '快照记录' }).locator('tr[data-row-key]');
+  await page.getByRole('tab', { name: '快照记录' }).click();
+  await expect(snapshots.first()).toContainText('版本 1（历史归档）');
+  await plans.click();
   const row = page.getByRole('row').filter({ hasText: '每日经营日报' });
   const edit = () => button(row, '编辑').click();
   const dialog = page.getByRole('dialog', { name: '编辑调度计划' });
@@ -537,7 +549,7 @@ test('发布新版后编辑调度，清空固定版本保留原锁定版本，�
   const version = dialog
     .locator('.ant-select')
     .filter({ has: page.getByRole('combobox', { name: '固定版本', exact: true }) });
-  await expect(version).toContainText('版本 1（已发布）');
+  await expect(version).toContainText('版本 1（历史归档）');
   await version.hover();
   await version.locator('.ant-select-clear').click();
   await expect(version).toContainText('保留原版本');
@@ -556,7 +568,7 @@ test('发布新版后编辑调度，清空固定版本保留原锁定版本，�
   await expect(dialog).toBeHidden();
   await expect(button(row, '启用')).toBeEnabled();
   await edit();
-  await expect(version).toContainText('版本 1（已发布）');
+  await expect(version).toContainText('版本 1（历史归档）');
   await expect(dialog.getByLabel('通知策略值 1')).toHaveValue('monthly');
   await expect(dialog.getByLabel('分享策略值 1')).toHaveValue('internal');
   await expect(toggle).not.toBeChecked();
@@ -570,10 +582,22 @@ test('发布新版后编辑调度，清空固定版本保留原锁定版本，�
   await button(dialog, '取消').click();
   await page.getByText('放弃修改', { exact: true }).click();
   await expect(dialog).toBeHidden();
+  await button(row, '启用').click();
+  await button(row, '立即运行').click();
+  await button(page, '确认运行').click();
+  await page.getByRole('tab', { name: '快照记录' }).click();
+  await expect(snapshots).toHaveCount(2);
+  await expect(snapshots.first()).toContainText('版本 1（历史归档）');
+  await plans.click();
+  await button(row, '停用').click();
   await edit();
   await expect(dialog.getByLabel('通知策略值 1')).toHaveValue('monthly');
-  await expect(version).toContainText('版本 1（已发布）');
-  await choose(page, dialog.getByRole('combobox', { name: '固定版本', exact: true }), '版本 2（已发布）');
+  await expect(version).toContainText('版本 1（历史归档）');
+  const pinned = dialog.getByRole('combobox', { name: '固定版本', exact: true });
+  await pinned.press('ArrowDown');
+  const options = await selectMenu(page, pinned);
+  await expect(options).not.toContainText('版本 1');
+  await options.getByTitle('版本 2（已发布）', { exact: true }).click();
   await toggle.click();
   await button(dialog, '保存').click();
   await expect(button(row, '停用')).toBeEnabled();

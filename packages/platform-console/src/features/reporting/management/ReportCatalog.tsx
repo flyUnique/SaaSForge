@@ -86,7 +86,11 @@ export function VersionSelect({ catalog, publishedOnly, ...props }: SelectorProp
     aria-label={props['aria-label'] ?? (props.id ? undefined : '版本')}
     options={items.filter(item => !publishedOnly || item.status === 'PUBLISHED')
       .map(item => ({ value: item.id, label: versionLabel(item.revisionNo, item.status) }))}
-    labelRender={({ value, label }) => label ?? `版本 ID ${value}`}
+    labelRender={({ value, label }) => {
+      // An existing schedule may keep a retired version without offering it for a new binding.
+      const pinned = publishedOnly && items.find(item => item.id === value && item.status === 'ARCHIVED');
+      return pinned ? versionLabel(pinned.revisionNo, pinned.status) : label ?? `版本 ID ${value}`;
+    }}
     onPopupScroll={selectProps.onPopupScroll}
     notFoundContent={empty} popupRender={menu => <>{menu}{footer}</>} />;
 }
