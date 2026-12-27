@@ -67,6 +67,7 @@ test('手动启动提交未发出时区分核对失败和无回执，保留原�
   await submit();
   await expect(dialog).toContainText('启动结果待核对');
   const verify = action('核对结果');
+  await expect(verify).toBeFocused();
   const retry = action('重试原请求');
   await interrupt(page, receipt, 'send', 'GET');
   await verify.click();
@@ -104,8 +105,10 @@ test('手动启动已受理后丢失回执，关闭再开只核对原请求并�
   await open.click();
   await expect(dialog).toContainText(request);
   await expect(action('确认启动')).toHaveCount(0);
-  await action('核对结果').click();
+  await expect(action('核对结果')).toBeFocused();
+  await action('核对结果').press('Enter');
   await expect(dialog).toContainText('运行 ID 27');
+  await expect(dialog.getByRole('link', { name: '查看运行详情' })).toBeFocused();
   await action('关闭').last().click();
   await expect(main.getByRole('button', { name: '更多操作：运行 27', exact: true })).toBeVisible();
   await expect(main.getByRole('button', { name: '更多操作：运行 28', exact: true })).toHaveCount(0);
@@ -144,4 +147,37 @@ test('同编码模板优先使用当前租户发布版，应用版入口说明�
   await title.fill('租户范围回查');
   await submit();
   await expect(dialog).toContainText('运行 ID 27');
+});
+
+test('窄屏启动逐步定位可操作项，取消复核保留输入，成功后从回执键盘进入详情', async ({ consolePage: page }) => {
+  const { dialog, code, version, title, action, submit } = await launch(page);
+  await page.setViewportSize({ width: 657, height: 989 });
+  await code.fill('request-review');
+  await version.press('Enter');
+  await expect(title).toBeFocused();
+  await action('修改流程或版本').click();
+  await expect(code).toBeFocused();
+  await code.press('Enter');
+  await expect(title).toBeFocused();
+  const start = action('确认启动');
+  await start.click();
+  await expect(title).toHaveAttribute('aria-invalid', 'true');
+  await expect(title).toBeFocused();
+  await title.fill('窄屏流程审批验收');
+  await start.click();
+  const cancel = page.getByRole('button', { name: '继续检查', exact: true });
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(start).toBeFocused();
+  await expect(title).toHaveValue('窄屏流程审批验收');
+  await submit();
+  const detail = dialog.getByRole('link', { name: '查看运行详情' });
+  await expect(detail).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(action('关闭').last()).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(detail).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/workflow-runs\/27\/runtime/);
+  await expect(page.locator('main')).toContainText('等待填写表单');
 });

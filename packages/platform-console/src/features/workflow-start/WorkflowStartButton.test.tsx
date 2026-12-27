@@ -251,6 +251,19 @@ describe('WorkflowStartButton', () => {
     expect(state.submitWorkflowStart).not.toHaveBeenCalled();
   });
 
+  it('focuses the available action when there are no fields or runtime read permission', async () => {
+    state.previewWorkflowStart.mockResolvedValueOnce({ ...preview, fields: [] });
+    render(view());
+    await open();
+    await click('检查版本');
+    await waitFor(() => expect(screen.getByRole('button', { name: '确认启动' })).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    await click('确定启动');
+    await screen.findByText(/99001/);
+    expect(screen.queryByRole('link', { name: '查看运行详情' })).toBeNull();
+    await waitFor(() => expect(screen.getByRole('button', { name: /关\s*闭/ })).toHaveFocus());
+  });
+
   it('keeps typed values when confirmation or closing is cancelled', async () => {
     render(view());
     await edit();

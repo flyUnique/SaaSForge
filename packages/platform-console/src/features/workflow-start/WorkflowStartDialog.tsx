@@ -1,5 +1,5 @@
 import { Alert, Button, Form, Modal, Space, Typography } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import type { WorkflowTemplateSummary } from '../../entities/workflow/types';
@@ -71,6 +71,26 @@ export function WorkflowStartDialog({ template, storageKey, appId, tenantId, can
   const [original, setOriginal] = useState<WorkflowStartRequest>();
   const [missing, setMissing] = useState(false);
   const [receipt, setReceipt] = useState<WorkflowStartReceipt>();
+
+  const information = useRef<HTMLDivElement>(null);
+  const primary = useRef<HTMLButtonElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const step = receipt ? 'receipt' : pending ? 'verify' : preview ? 'input' : 'version';
+  const focusedStep = useRef('version');
+
+  // Wait until the next step's controls are enabled. Re-rendering the same
+  // step (including cancelling a confirmation) must not reset field focus.
+  useEffect(() => {
+    if (lock.pending || focusedStep.current === step) return;
+    focusedStep.current = step;
+    if (step === 'version') return;
+    const target = step === 'receipt'
+      ? information.current?.querySelector('a') ?? closeButton.current
+      : step === 'input'
+        ? information.current?.querySelector<HTMLElement>('input:enabled, textarea:enabled') ?? primary.current
+        : primary.current;
+    target?.focus();
+  }, [step, lock.pending]);
 
   if (typeof recovery === 'string') {
     const invalid = recovery === 'invalid';
@@ -225,18 +245,18 @@ export function WorkflowStartDialog({ template, storageKey, appId, tenantId, can
   }
 
   const action = (label: string, perform: () => Promise<void>) =>
-    <Button type="primary" loading={lock.pending} aria-label={label} aria-busy={lock.pending}
+    <Button ref={primary} type="primary" loading={lock.pending} aria-label={label} aria-busy={lock.pending}
       onClick={() => void lock.run(perform)}>{label}</Button>;
   return <Modal open title="启动工作流" width={600} maskClosable={false} keyboard={!lock.pending} closable={!lock.pending}
     onCancel={() => void close()} footer={<Space wrap>
-      <Button disabled={lock.pending} onClick={() => void close()}>关闭</Button>
+      <Button ref={closeButton} disabled={lock.pending} onClick={() => void close()}>关闭</Button>
       {!receipt && (pending ? <>
         {missing && <Button disabled={lock.pending} onClick={() => void lock.run(forget)}>结束核对</Button>}
         {missing && original && <Button disabled={lock.pending} onClick={() => void lock.run(submit)}>重试原请求</Button>}
         {action('核对结果', verify)}
       </> : preview ? action('确认启动', submit) : action('检查版本', inspect))}
     </Space>}>
-    <Space direction="vertical" size={16} role="region" aria-label="工作流启动信息"
+    <Space ref={information} direction="vertical" size={16} role="region" aria-label="工作流启动信息"
       tabIndex={lock.pending || review || pending || receipt ? 0 : undefined}
       style={{ width: '100%', maxHeight: '60vh', overflow: 'auto', overflowWrap: 'anywhere' }}>
       {receipt ? <>
