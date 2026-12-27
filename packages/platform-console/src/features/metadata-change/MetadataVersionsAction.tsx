@@ -8,7 +8,7 @@ import type { MetadataVersionDataSource } from './MetadataVersionDrawer';
 import { nativeMetadataPresentations, nativeMetadataReadPermissions } from './nativeMetadataPresentation';
 
 type Props = { identity: MetadataIdentity; label?: string; dataSource?: MetadataVersionDataSource; onPublished?: (revisionId: string) => void;
-  open?: boolean; onOpenChange?: (open: boolean) => void; showTrigger?: boolean };
+  publicationDisabledReason?: string; open?: boolean; onOpenChange?: (open: boolean) => void; showTrigger?: boolean };
 /** Real catalog identity only. Authorization remains enforced by each native reader. */
 export function MetadataVersionsAction(props: Props) {
   const auth = useAuth();
@@ -19,7 +19,7 @@ export function MetadataVersionsAction(props: Props) {
     tenantId: props.identity.scope === 'TENANT' ? auth.me?.tenant?.tenantId : undefined };
   return <VersionsAction key={JSON.stringify([auth.sessionVersion, identity])} {...props} identity={identity} />;
 }
-function VersionsAction({ identity, label = '版本历史', dataSource, onPublished, open: controlledOpen, onOpenChange, showTrigger = true }: Props) {
+function VersionsAction({ identity, label = '版本历史', dataSource, onPublished, publicationDisabledReason, open: controlledOpen, onOpenChange, showTrigger = true }: Props) {
   const auth = useAuth();
   const [localOpen, setLocalOpen] = useState(false);
   const open = controlledOpen ?? localOpen;
@@ -28,6 +28,7 @@ function VersionsAction({ identity, label = '版本历史', dataSource, onPublis
     {showTrigger && <Button type="link" size="small" onClick={() => setOpen(true)}>{label}</Button>}
     {open && <MetadataVersionDrawer open identity={identity} onClose={() => setOpen(false)}
       presentation={nativeMetadataPresentations[identity.resourceType]} dataSource={dataSource}
+      publicationDisabledReason={publicationDisabledReason}
       publicationEnabled={identity.scope === 'GLOBAL' || identity.appId === auth.me?.app?.appId} onPublished={onPublished} />}
   </>;
 }

@@ -24,7 +24,7 @@ export type MetadataVersionDrawerProps = {
   returnFocusTo?: DrawerFocusReturnTarget;
   open: boolean; identity: MetadataIdentity; onClose: () => void; onRestore?: (revisionId: string) => Promise<void>;
   presentation?: MetadataVersionPresentation; dataSource?: MetadataVersionDataSource; sessionKey?: string | number;
-  publicationEnabled?: boolean; onPublished?: (revisionId: string) => void;
+  publicationEnabled?: boolean; publicationDisabledReason?: string; onPublished?: (revisionId: string) => void;
 };
 export type { MetadataFieldPresentation, MetadataVersionPresentation } from '../../entities/metadata-change/types';
 
@@ -41,7 +41,7 @@ export function MetadataVersionDrawer(props: MetadataVersionDrawerProps) {
   return <VersionBrowser key={JSON.stringify([identity.scope, identity.resourceType, identity.resourceKey, identity.appId, identity.tenantId, props.sessionKey, sourceKey(props.dataSource ?? defaultDataSource), open])} {...props} />;
 }
 
-function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, presentation, dataSource = defaultDataSource, publicationEnabled, onPublished }: MetadataVersionDrawerProps) {
+function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, presentation, dataSource = defaultDataSource, publicationEnabled, publicationDisabledReason, onPublished }: MetadataVersionDrawerProps) {
   const [versions, setVersions] = useState<MetadataRevision[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -221,7 +221,7 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
                     <Button type="link" style={{ padding: 0 }} onClick={() => void viewRevision(selected.restoredFromRevisionId!)}>
                       {references[selected.restoredFromRevisionId] ? `恢复来源：${versionLabel(references[selected.restoredFromRevisionId])}` : '查看恢复来源'}
                     </Button></Typography.Paragraph>}
-                  {publicationEnabled && <MetadataPublicationPanel identity={identity} revisionId={selected.id} onPublished={id => {
+                  {publicationEnabled && <MetadataPublicationPanel identity={identity} revisionId={selected.id} disabledReason={publicationDisabledReason} onPublished={id => {
                     preferredRevision.current = id;
                     setPage(1); reloadVersions();
                     onPublished?.(id);

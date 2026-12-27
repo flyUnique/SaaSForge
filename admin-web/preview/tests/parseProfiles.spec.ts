@@ -301,6 +301,19 @@ test('从历史发布解析配置，切换旧版不可发布，取消或确认�
   await main.getByRole('button', { name: '创建草稿' }).click();
   const pages = main.getByLabel('最大页数');
   await pages.fill('33');
+  await expect(main.getByRole('button', { name: '发布', exact: true })).toBeDisabled();
+  await main.getByRole('button', { name: '更多操作' }).click();
+  await page.getByRole('menuitem', { name: '版本历史' }).click();
+  const readOnly = page.getByRole('dialog').filter({ hasText: '比较所选版本' });
+  await expect(readOnly.getByRole('button', { name: '发布', exact: true })).toBeDisabled();
+  await expect(readOnly).toContainText('编辑器中有未保存的修改，请先保存草稿再发布');
+  await readOnly.getByRole('checkbox', { name: '选择版本 1 参与比较' }).check();
+  await readOnly.getByRole('checkbox', { name: '选择版本 2 参与比较' }).check();
+  await readOnly.getByRole('button', { name: '比较所选版本' }).click();
+  await expect(readOnly).toContainText('两个版本内容相同');
+  await page.keyboard.press('Escape');
+  await expect(readOnly).toBeHidden();
+  await expect(pages).toHaveValue('33');
   await main.getByRole('button', { name: '保存草稿' }).click();
   await expect(main.getByRole('button', { name: '校验草稿' })).toBeEnabled();
   const more = main.getByRole('button', { name: '更多操作', exact: true });
@@ -705,6 +718,47 @@ async function openDraftWorkspace(page: Page) {
   };
   return { main, save, button, pages, refresh, revision };
 }
+
+test('草稿在另一入口发布后聚焦刷新配置，放弃旧输入并加载生效版本后可直接创建草稿', async ({ consolePage: page }) => {
+  const { main, save, button, pages } = await openDraftWorkspace(page);
+  await pages.fill('28');
+  // Model another editor approving the saved revision in the same isolated mock.
+  expect(
+    await page.evaluate(async () => {
+      const response = await fetch('/api/v1/file-parsing/profiles/demo-batch-document/draft/publish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ expectedVersionNo: '0' })
+      });
+      return response.status;
+    })
+  ).toBe(200);
+  await save.click();
+  await expect(main).toContainText('草稿版本已变化');
+  await expect(pages).toHaveValue('28');
+  await expect(save).toBeDisabled();
+  const refresh = button('刷新配置');
+  await expect(refresh).toBeFocused();
+  await button('更多操作').click();
+  await page.getByRole('menuitem', { name: '版本历史' }).click();
+  const history = page.getByRole('dialog').filter({ hasText: '比较所选版本' });
+  await expect(history).toContainText('请先核对当前配置，再从版本历史发布');
+  await page.keyboard.press('Escape');
+  await expect(history).toBeHidden();
+  await refresh.click();
+  const confirm = page.getByRole('dialog', { name: '放弃未保存的修改？' });
+  await confirm.getByRole('button', { name: '继续编辑' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(pages).toHaveValue('28');
+  await expect(refresh).toBeFocused();
+  await refresh.press('Enter');
+  await confirm.getByRole('button', { name: '放弃修改' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(main).toContainText('已发布 v2');
+  await expect(pages).toHaveValue('20');
+  await expect(pages).toBeDisabled();
+  await expect(button('创建草稿')).toBeFocused();
+});
 
 test('解析配置按保存回执更新版本，手动刷新失败不影响已保存值，再次编辑使用新版本', async ({ consolePage: page }) => {
   const { main, save, button, pages, refresh, revision } = await openDraftWorkspace(page);

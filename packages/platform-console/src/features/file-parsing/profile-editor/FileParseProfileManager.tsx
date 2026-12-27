@@ -752,8 +752,10 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   async function runDetailAction(key: string, action: (isCurrent: () => boolean) => Promise<void>) {
     // Busy buttons may lose focus. Creating a draft replaces the trigger with Save or Edit.
     if (detailInteraction.isLocked()) return;
-    returnToAction.current = captureOverlayOpener(undefined, () => verifyAction.current ??
-      (key === 'create-draft' ? draftAction.current : key === 'publish-draft' ? createAction.current : undefined));
+    const refreshTrigger = key === 'refresh-detail' ? verifyAction.current : undefined;
+    returnToAction.current = captureOverlayOpener(refreshTrigger, () => verifyAction.current ??
+      (refreshTrigger ? draftAction.current ?? createAction.current :
+        key === 'create-draft' ? draftAction.current : key === 'publish-draft' ? createAction.current : undefined));
     setActionKey(key);
     return detailInteraction.submit(async (isCurrent) => {
       try {
@@ -838,6 +840,9 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
     try { return buildGoldenProfileEntryHref(detail.profileCode, displayedVersion); } catch { return undefined; }
   }, [detail, displayedVersion]);
   const goldenDisabledReason = !canGolden ? '需要 Golden 运行执行权限。' : detailInteraction.pending ? '当前操作处理中，请稍候。' : needsReview ? '请先核对当前草稿。' : detailDirty ? '请先保存当前草稿，再进入 Golden 验证。' : !goldenHref ? '当前没有可验证的持久版本，请刷新配置。' : undefined;
+  const publicationDisabledReason = needsReview || blocked ? '请先核对当前配置，再从版本历史发布。'
+    : detailDirty ? '编辑器中有未保存的修改，请先保存草稿再发布。'
+      : validation?.valid === false ? '草稿校验未通过，请修正后再发布。' : undefined;
   const canCreateDraft = Boolean(detail && canWrite && !detail.draftVersion && detail.currentVersion);
   const canEditVersion = (mode === 'editor' || editingInDrawer) && Boolean(draft) && canWrite;
   const editorDisabled = !canEditVersion || blocked || verifying || detailInteraction.pending || !catalog;
@@ -882,7 +887,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
       {verifying && <Alert type="warning" showIcon message="暂时无法确认草稿是否已保存，请核对保存结果。核对只读取配置，不会重复写入。" />}
       {recovery?.state === 'verified' && <Alert type="info" showIcon message="未收到保存回执，已核对到与输入一致的草稿。" />}
       {stale && <Alert type="warning" showIcon message={recovery.message ?? '草稿版本已变化，输入已保留，请刷新配置后核对。'}
-        action={<Button disabled={detailInteraction.pending} onClick={requestRefreshDetail}>刷新配置</Button>} />}
+        action={<Button ref={verifyAction} disabled={detailInteraction.pending} onClick={requestRefreshDetail}>刷新配置</Button>} />}
       {catalogError && <Alert type="error" showIcon message={catalogError} action={<Button loading={catalogLoading} onClick={() => void loadCatalog()}>重试能力目录</Button>} />}
       {catalogLoading && <Typography.Paragraph role="status">正在读取解析能力目录</Typography.Paragraph>}
       {detail && <>
@@ -907,6 +912,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
           message={validation.valid ? '草稿校验通过' : '草稿校验未通过'}
           description={validation.errors.length > 0 ? validation.errors.join('；') : undefined} />}
         <MetadataVersionsAction identity={{ scope: 'APP', resourceType: 'FILE_PARSE_PROFILE', resourceKey: detail.profileCode }}
+          publicationDisabledReason={publicationDisabledReason}
           showTrigger={false} open={historyOpen} onOpenChange={setHistoryOpen} onPublished={() => { requestRefreshDetail(); if (mode === 'list') void loadProfiles(); }} />
         <FileParseProfileDefinitionEditor
           authoringContext={draft && !editorDisabled ? { profileCode: detail.profileCode, rowVersionNo: draft.rowVersionNo } : undefined}

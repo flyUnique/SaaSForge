@@ -7,7 +7,7 @@ import { ApiError } from '../../shared/api/httpClient';
 import { getMetadataPublication, publishMetadata } from '../../shared/api/metadataPublicationApi';
 import type { MetadataPublicationCapability, MetadataPublicationState } from '../../shared/api/metadataPublicationApi';
 
-type Props = { identity: MetadataIdentity; revisionId: string; onPublished: (revisionId: string) => void };
+type Props = { identity: MetadataIdentity; revisionId: string; disabledReason?: string; onPublished: (revisionId: string) => void };
 
 type PendingCheck = { revisionId: string; completed: boolean };
 
@@ -28,7 +28,7 @@ export function MetadataPublicationPanel(props: Props) {
   return <PublicationPanel key={JSON.stringify([props.identity, props.revisionId])} {...props} />;
 }
 
-function PublicationPanel({ identity, revisionId, onPublished }: Props) {
+function PublicationPanel({ identity, revisionId, disabledReason, onPublished }: Props) {
   const { message, modal } = App.useApp();
   const [state, setState] = useState<MetadataPublicationState>();
   const [selected, setSelected] = useState<MetadataPublicationCapability>();
@@ -65,7 +65,7 @@ function PublicationPanel({ identity, revisionId, onPublished }: Props) {
   }, [scope, resourceType, resourceKey, appId, tenantId, revisionId, refresh]);
 
   async function execute() {
-    if (pending || !selected || !state || !reason.trim() || submitting.current) return;
+    if (disabledReason || pending || !selected || !state || !reason.trim() || submitting.current) return;
     submitting.current = true; setBusy(true); setActionError(undefined);
     let updated: MetadataPublicationState;
     try {
@@ -118,6 +118,7 @@ function PublicationPanel({ identity, revisionId, onPublished }: Props) {
 
   return <section aria-label="版本发布" style={{ marginBlock: 16 }}>
     <Typography.Title level={5}>版本发布</Typography.Title>
+    {disabledReason && <Alert type="info" showIcon message={disabledReason} />}
     {loading ? <Spin aria-label="正在加载发布能力" /> : error ? <Alert type="error" showIcon message={error}
       action={<Button size="small" onClick={() => setRefresh(value => value + 1)}>重试</Button>} />
       : pending ? <Alert type="warning" showIcon
@@ -131,7 +132,7 @@ function PublicationPanel({ identity, revisionId, onPublished }: Props) {
         </>} />
       : state?.actions.length ? <Space direction="vertical" style={{ width: '100%' }}>
         {state.actions.map(capability => <Space key={capability.action} wrap>
-          <Button type={capability.available ? 'primary' : 'default'} disabled={!capability.available} onClick={() => {
+          <Button type={capability.available ? 'primary' : 'default'} disabled={Boolean(disabledReason) || !capability.available} onClick={() => {
             setSelected(capability); setReason(''); setActionError(undefined);
           }}>{capability.label}</Button>
           {capability.reason && <Typography.Text type="secondary">{capability.reason}</Typography.Text>}
@@ -140,7 +141,7 @@ function PublicationPanel({ identity, revisionId, onPublished }: Props) {
     <Modal open={Boolean(selected)} title={`确认${selected?.label ?? '发布'}`} onCancel={close}
       destroyOnHidden closable={!busy} maskClosable={!busy} keyboard={!busy}
       footer={<Space><Button disabled={busy} onClick={close}>取消</Button>
-        <Button type="primary" loading={busy} disabled={busy || !reason.trim()} onClick={() => void execute()}>确认{selected?.label ?? '发布'}</Button></Space>}>
+        <Button type="primary" loading={busy} disabled={busy || Boolean(disabledReason) || !reason.trim()} onClick={() => void execute()}>确认{selected?.label ?? '发布'}</Button></Space>}>
       <Typography.Paragraph>资源：{resourceKey}</Typography.Paragraph>
       <Typography.Paragraph type="secondary">操作仅作用于当前选择的版本，并重新校验权限、内容与发布条件。</Typography.Paragraph>
       <label htmlFor="metadata-publication-reason">操作原因</label>

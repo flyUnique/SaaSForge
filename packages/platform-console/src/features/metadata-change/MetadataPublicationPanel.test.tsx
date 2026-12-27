@@ -32,6 +32,25 @@ describe('metadata publication interactions', () => {
     await act(async () => { finish({ ...state, actions: [] }); });
     expect(onPublished).toHaveBeenCalledWith(state.revisionId);
   });
+  it('keeps the selected revision read-only while the editor has changes to reconcile', async () => {
+    const onPublished = vi.fn();
+    const panel = (disabledReason?: string) => <App><MetadataPublicationPanel identity={identity}
+      revisionId={state.revisionId} onPublished={onPublished} disabledReason={disabledReason} /></App>;
+    const { rerender } = render(panel('请先保存草稿'));
+    const publish = await screen.findByRole('button', { name: /^发\s*布$/ });
+    expect(publish).toBeDisabled();
+    expect(screen.getByText('请先保存草稿')).toBeVisible();
+    rerender(panel());
+    fireEvent.click(publish);
+    fireEvent.change(screen.getByRole('textbox', { name: '操作原因' }), { target: { value: '复核' } });
+    const confirm = screen.getByRole('button', { name: '确认发布' });
+    expect(confirm).toBeEnabled();
+    rerender(panel('请先核对保存结果'));
+    expect(confirm).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(publishMetadata).not.toHaveBeenCalled();
+    expect(onPublished).not.toHaveBeenCalled();
+  });
   it('shows unavailable native prerequisites without allowing the action', async () => {
     vi.mocked(getMetadataPublication).mockResolvedValue({ ...state, actions: [
       { action: 'PUBLISH', label: '发布', available: false, reason: '请先完成预览验证' }
