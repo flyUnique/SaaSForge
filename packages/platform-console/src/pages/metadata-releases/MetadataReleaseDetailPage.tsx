@@ -3,6 +3,7 @@ import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { RouteTenantSelect } from '../../features/metadata-release/RouteTenantSelect';
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Descriptions, Space, Steps, Tag, Typography, theme } from 'antd';
+import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -88,6 +89,8 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   const [publicationError, setPublicationError] = useState<string>();
   const [selectedTab, setSelectedTab] = useState<{ installationId: string; completed: boolean; key: string }>();
   const currentScope = useRef<string>();
+  const workspace = useRef<HTMLDivElement>(null);
+  const focusAfterInstall = useRef(false);
   useLayoutEffect(() => {
     currentScope.current = scopeKey;
     return () => { currentScope.current = undefined; };
@@ -189,6 +192,18 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
 
   const ready = installation?.state === 'READY';
   const releaseCompleted = Boolean(context?.releaseCompleted || completedInstallationId === installationId);
+  useEffect(() => {
+    if (!focusAfterInstall.current) return;
+    if (installTask.failed) {
+      focusAfterInstall.current = false;
+      return;
+    }
+    // The old context is replaced after the READY record arrives. Wait for its own tabs.
+    if (!ready || context?.installation.state !== 'READY') return;
+    focusAfterInstall.current = false;
+    focusDrawerResult(workspace.current?.querySelector<HTMLElement>('.metadata-installation-workspace [role="tab"][aria-selected="true"]') ?? null);
+  }, [context, installTask.failed, ready]);
+
   const reportRoot = context?.roots.some((root) => root.resourceType === 'REPORT_VERSION') ?? false;
   const installationEditor = context && <EnvironmentBindingEditor
     key={installationId}
@@ -198,7 +213,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
     installTaskFailed={installTask.failed}
     installationStarted={installationStarted}
     requirements={context.environmentRequirements}
-    onInstallSubmitted={() => setInstallPending(true)}
+    onInstallSubmitted={() => { focusAfterInstall.current = true; setInstallPending(true); }}
     onInstallationVariant={(nextInstallationId) => navigate(
       '/platform/metadata-releases/installations/' + nextInstallationId,
       { replace: true, state: { listSource } }
@@ -238,7 +253,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   const activeTab = selectedTab?.installationId === installationId && selectedTab.completed === releaseCompleted
     && workspaceTabs.some((tab) => tab.key === selectedTab.key) ? selectedTab.key : workspaceTabs[0].key;
   return (
-    <div className="metadata-installation" style={{
+    <div ref={workspace} className="metadata-installation" style={{
       '--installation-accent': token.colorPrimary,
       '--installation-accent-bg': token.colorPrimaryBg,
       '--installation-border': token.colorBorderSecondary,
@@ -290,6 +305,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
           if (currentScope.current !== scope) return;
           continuationKey.current = undefined;
           setContinuation({ jobId: job.jobId, versionNo: installation.versionNo });
+          focusAfterInstall.current = true;
           setInstallPending(true);
         } : undefined}
       />}

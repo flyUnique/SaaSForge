@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { openMenu, test, choose } from './console';
-import { interrupt } from './mockTransport';
+import { holdRequest, interrupt } from './mockTransport';
 
 async function releases(page: Page, status = '已接收') {
   await openMenu(page, '/platform/metadata-releases');
@@ -769,4 +769,66 @@ test('正式应用的数据集反复打开本地草稿保持版本和缓存设�
   await expect(main.locator('tr[data-row-key]')).toHaveCount(20);
   await item.getByRole('link', { name: '发布中心' }).click();
   await expect(page).toHaveURL(/#\/platform\/metadata-releases\/installations\/2$/);
+});
+
+test('环境绑定可从键盘选择和取消，必填校验定位到依赖与候选，保存后回焦预检入口', async ({ consolePage: page }) => {
+  const { main, history } = await releases(page);
+  await history.getByText('查看', { exact: true }).click();
+  const action = (name: string) => main.getByRole('button', { name, exact: true });
+  await main.getByText('高级设置', { exact: true }).click();
+  const modify = action('修改环境绑定');
+  const requirement = main.getByRole('combobox', { name: /待绑定依赖/ });
+  const search = main.getByRole('searchbox', { name: '搜索目标候选' });
+  const bind = action('保存绑定修订');
+  await modify.click();
+  await expect(requirement).toBeFocused();
+  await bind.click();
+  await expect(main).toContainText('请选择待绑定依赖');
+  await expect(requirement).toBeFocused();
+  await choose(page, requirement, 'source.current');
+  await action('加载更多候选').click();
+  const last = main.getByRole('radio', { name: 'current · 配置修订 1001' });
+  await last.check();
+  await action('取消').click();
+  await expect(modify).toBeFocused();
+  await expect(last).toBeHidden();
+  await modify.press('Enter');
+  await expect(requirement).toBeFocused();
+  await choose(page, requirement, 'source.current');
+  await bind.click();
+  await expect(main).toContainText('请选择符合要求的目标资源');
+  await expect(search).toBeFocused();
+  await search.fill('1015');
+  await search.press('Enter');
+  await expect(main.getByRole('radio')).toHaveCount(1);
+  await main.getByRole('radio', { name: 'current · 配置修订 1015' }).check();
+  await bind.click();
+  await expect(action('保存并检查')).toBeFocused();
+  await expect(main).toContainText('1015');
+  await action('保存并检查').press('Enter');
+  const go = action('开始安装');
+  await expect(go).toBeFocused();
+  await go.press('Enter');
+  await expect(main.getByRole('tab', { name: '验证与放量' })).toBeFocused();
+  await main.getByRole('tab', { name: '安装详情' }).click();
+  await main.getByText('高级设置', { exact: true }).click();
+  await modify.click();
+  await expect(search).toBeFocused();
+  await action('取消').click();
+  await expect(modify).toBeFocused();
+});
+
+test('预检后焦点尊重等待期间已移至返回入口的用户', async ({ consolePage: page }) => {
+  const { main, history } = await releases(page);
+  await history.getByText('查看', { exact: true }).click();
+  const release = await holdRequest(page, /\/metadata-releases\/installations\/1\/preflight$/, 'POST');
+  await main.getByRole('button', { name: '保存并检查' }).click();
+  await expect(main).toContainText('正在检查依赖和版本兼容性');
+  const back = main.getByRole('button', { name: '返回发布列表' });
+  await back.focus();
+  await release();
+  await expect(main.getByRole('button', { name: '开始安装' })).toBeEnabled();
+  await expect(back).toBeFocused();
+  await back.press('Enter');
+  await expect(history).toBeVisible();
 });

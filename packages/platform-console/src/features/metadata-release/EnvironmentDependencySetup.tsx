@@ -1,6 +1,6 @@
 import { Alert, Button, Card, Space, Tag, Typography } from 'antd';
 import { CheckCircleOutlined, DatabaseOutlined } from '@ant-design/icons';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 
 import { captureDataSourceConfigRevision } from '../../shared/api/dataExchangeApi';
 import type { ExchangeDataSource } from '../../shared/api/dataExchangeApi';
@@ -18,6 +18,7 @@ type Props = {
   bindingsLoaded: boolean;
   disabled: boolean;
   checked?: boolean;
+  checkButtonRef?: Ref<HTMLButtonElement>;
   onPreparing: () => void;
   onBindingsChanged: (bindings: EnvironmentBindingView[]) => void;
   onChecked: (result: PreflightView) => void;
@@ -25,7 +26,7 @@ type Props = {
   onInstallationVariant?: (installationId: string) => void;
 };
 
-export function EnvironmentDependencySetup({ installationId, requirements, bindings, bindingsLoaded, disabled, checked = false,
+export function EnvironmentDependencySetup({ installationId, requirements, bindings, bindingsLoaded, disabled, checked = false, checkButtonRef,
   onPreparing, onBindingsChanged, onChecked, onFinished, onInstallationVariant }: Props) {
   const scopes = useReleaseScopes();
   const canReadSources = usePermission(['data-exchange:data-source:read']) && scopes.dataSources;
@@ -169,7 +170,7 @@ export function EnvironmentDependencySetup({ installationId, requirements, bindi
     {error && <Alert type="error" showIcon message={error} />}
     {progress && <Typography.Text type="secondary" role="status">{progress}</Typography.Text>}
     <Space wrap>
-      <Button type={checked ? 'default' : 'primary'} loading={running} disabled={!canPrepare || running} onClick={() => void prepare()}>保存并检查</Button>
+      <Button ref={checkButtonRef} type={checked ? 'default' : 'primary'} loading={running} disabled={!canPrepare || running} onClick={() => void prepare()}>保存并检查</Button>
       {missing.length > 0 && <Button type="text" loading={loading} disabled={running || disabled} onClick={() => setRefresh((value) => value + 1)}>重新匹配</Button>}
     </Space>
   </div>;
