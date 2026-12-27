@@ -99,7 +99,9 @@ export function createReportsDemo(
   const { reports, versions, next, pinnedQueries, plans, cache } = app;
   function calculate(version: Version, parameters: Record<string, ReportScalar> = {}, validating = false) {
     const { definition } = version;
-    const sources = datasets(definition.datasets.map((item) => item.datasetVersionId));
+    // Publication checks current, enabled dependencies. Executions use the versions pinned at publication.
+    const ids = definition.datasets.map((item) => item.datasetVersionId);
+    const sources = ids.length ? datasets(validating ? undefined : ids) : [];
     return previewWorkbook(definition, parameters, sources, validating);
   }
 
@@ -115,6 +117,19 @@ export function createReportsDemo(
       issues,
       validatedAt: now()
     };
+  }
+
+  function requireCurrentValidation(version: Version) {
+    const saved = version.validation;
+    if (!saved?.successful || saved.definitionContentDigest !== version.definitionContentDigest)
+      throw new MockFailure('请先通过报表校验', 422, 'REPORT_VALIDATION_FAILURE');
+    const fresh = compile(version);
+    if (
+      !fresh.successful ||
+      fresh.compiledPlanDigest !== saved.compiledPlanDigest ||
+      JSON.stringify(fresh.dependencies) !== JSON.stringify(saved.dependencies)
+    )
+      throw new MockFailure('报表依赖已变更，请重新校验', 422, 'REPORT_VALIDATION_FAILURE');
   }
 
   const { executions, snapshots, schedules }: RuntimeFixtures = app.samples
@@ -557,14 +572,23 @@ export function createReportsDemo(
       }
       return undefined;
     }
+    if (!report.enabled && method !== 'GET' && action !== 'enable')
+      throw new MockFailure('报表已归档，请先启用', 409, 'REPORT_STATE_CONFLICT');
     if (method === 'POST' && (action === 'enable' || action === 'archive' || action === 'drafts')) {
       const versionNo = advance(report.versionNo, body.expectedDefinitionVersionNo);
       if (action === 'drafts') {
         if (report.currentDraftVersionId) throw new MockFailure('已存在编辑中的草稿', 409);
         const source = versionOf(key, String(body.sourceVersionId ?? report.currentPublishedVersionId));
+        if (source.status !== 'PUBLISHED' && source.status !== 'ARCHIVED')
+          throw new MockFailure('请选择已发布或历史归档版本', 409, 'REPORT_STATE_CONFLICT');
         const draft = version(report, source.definition);
         Object.assign(report, { versionNo, updatedAt: now() });
         return draft;
+      }
+      if (action === 'enable' && report.currentPublishedVersionId) {
+        const current = versionOf(key, report.currentPublishedVersionId);
+        if (current.status !== 'PUBLISHED') throw new MockFailure('报表发布版本已变更', 409, 'REPORT_STATE_CONFLICT');
+        requireCurrentValidation(current);
       }
       if (action === 'archive' && report.currentPublishedVersionId) invalidatePlan(report.currentPublishedVersionId);
       Object.assign(report, {
@@ -577,6 +601,7 @@ export function createReportsDemo(
     }
     if (action === 'preview' && method === 'POST') {
       const target = versionOf(key, String(body.reportVersionId ?? report.currentDraftVersionId));
+      advance(target.versionNo, body.expectedVersionNo ?? body.expectedDraftVersionNo, 'REPORT_OPTIMISTIC_LOCK');
       try {
         return calculate(target, body.parameters as Record<string, ReportScalar>);
       } catch (error) {
@@ -609,11 +634,7 @@ export function createReportsDemo(
       return draft;
     }
     if (method === 'POST' && action === 'publish') {
-      if (!draft.validation?.successful || draft.validation.definitionContentDigest !== draft.definitionContentDigest)
-        throw new MockFailure('请先通过报表校验');
-      const fresh = compile(draft);
-      if (!fresh.successful || JSON.stringify(fresh.dependencies) !== JSON.stringify(draft.validation.dependencies))
-        throw new MockFailure('报表依赖已变更，请重新校验', 409);
+      requireCurrentValidation(draft);
       if (report.currentPublishedVersionId) {
         const prior = versionOf(report.id, report.currentPublishedVersionId);
         if (prior.status !== 'PUBLISHED') throw new MockFailure('报表发布版本已变更，请刷新后重试', 409);
@@ -650,7 +671,7 @@ export function createReportsDemo(
             status: row.status,
             effective: isEffectiveVersion(report, row.id, row.status),
             snapshot: row.definition,
-            actions: publicationActions(row.status === 'DRAFT', Boolean(row.validation?.successful)),
+            actions: publicationActions(report.enabled && row.status === 'DRAFT', Boolean(row.validation?.successful)),
             apply: () =>
               definitions({
                 ...request,

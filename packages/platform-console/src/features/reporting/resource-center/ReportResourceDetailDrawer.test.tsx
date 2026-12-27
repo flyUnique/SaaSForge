@@ -54,6 +54,21 @@ describe('ReportResourceDetailDrawer', () => {
     }));
   });
 
+  it('keeps the revision history visible without design actions while archived', async () => {
+    render(<ReportResourceDetailDrawer
+      open
+      report={report({ enabled: false, currentDraftVersionId: '202' })}
+      versions={[
+        version({ id: '202', revisionNo: 3, status: 'DRAFT' }),
+        version({ id: '201', revisionNo: 2, status: 'PUBLISHED' })
+      ]}
+      onClose={vi.fn()} onEditDraft={vi.fn()} onViewPublishedDesign={vi.fn()}
+    />);
+    expect(await screen.findByText('版本 3')).toBeVisible();
+    expect(screen.getByText('版本 2')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /查看设计|继续编辑/ })).not.toBeInTheDocument();
+  });
+
   it('opens the current draft version from the version list for editing', async () => {
     const user = userEvent.setup();
     const onEditDraft = vi.fn();

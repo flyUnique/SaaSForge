@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import type { ReportDefinitionSummary } from '../../../entities/reporting/definitionTypes';
+import { ApiError } from '../../../shared/api/httpClient';
 import { reportingApi } from '../../../shared/api/reportingApi';
 import { useConfirmAction, useFeedback } from '../../../shared/design/useFeedback';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
@@ -50,7 +51,15 @@ export function ReportResources({ navigation, canReadExecutions, canViewSnapshot
   async function enable(report: ReportDefinitionSummary) {
     await actions.runAction(`enable:${report.id}`, async () => {
       const current = requests.begin('enable');
-      await reportingApi.enableReport(report.id, report.versionNo);
+      try {
+        await reportingApi.enableReport(report.id, report.versionNo);
+      } catch (error) {
+        if (!current()) return;
+        if (error instanceof ApiError && error.code === 'REPORT_VALIDATION_FAILURE') {
+          throw new Error('报表仍处于归档状态。请检查已发布版本依赖的数据集和指标是否可用，再重新启用。');
+        }
+        throw error;
+      }
       if (!current()) return;
       refresh();
       void message.success('报表已启用');

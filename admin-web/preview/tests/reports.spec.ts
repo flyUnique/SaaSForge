@@ -343,6 +343,31 @@ test('导出按钮从本次快照生成可读的工作簿、PDF 和图片', asyn
   }
 });
 
+test('已归档报表的详情只读，恢复后可从原来两个版本入口继续', async ({ consolePage: page }) => {
+  const row = page.locator('tr[data-row-key]').filter({ hasText: '经营日报' });
+  const drawer = page.getByRole('dialog', { name: '报表详情' });
+  const more = async (action: string) => {
+    await button(row, '更多').click();
+    await button(page.getByRole('group', { name: '更多报表操作' }), action).click();
+  };
+  const inspect = async (enabled: boolean) => {
+    await expect(row).toContainText(enabled ? '已启用' : '已归档');
+    const open = button(row, '详情');
+    await open.click();
+    await expect(drawer).toContainText('版本 2');
+    await expect(drawer).toContainText('版本 1');
+    for (const label of ['继续编辑', '查看设计'])
+      await expect(button(drawer, label)).toHaveCount(enabled ? 1 : 0, { timeout: 2600 });
+    await button(drawer, '关闭').last().click();
+    await expect(open).toBeFocused({ timeout: 2600 });
+  };
+  await more('归档');
+  await button(page, '确认归档').click();
+  await inspect(false);
+  await more('启用');
+  await inspect(true);
+});
+
 test('从更多操作取消和确认报表归档，按归档状态筛选，重新启用恢复运行入口', async ({ consolePage: page }) => {
   const row = page.locator('tr[data-row-key]').filter({ hasText: '风险周报' });
   const pop = page.getByRole('group', { name: '更多报表操作' });

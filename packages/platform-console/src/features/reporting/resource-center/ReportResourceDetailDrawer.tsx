@@ -141,10 +141,10 @@ function VersionList({
               <Typography.Text>版本 {version.revisionNo}</Typography.Text>
               <Tag color={reportVersionStatusColor(version.status)}>{reportVersionStatusLabel(version.status)}</Tag>
             </Space>
-            {isCurrentDraft && onEditDraft !== undefined ? (
+            {report.enabled && isCurrentDraft && onEditDraft !== undefined ? (
               <Button type="link" size="small" onClick={() => onEditDraft(report, version)}>继续编辑</Button>
             ) : null}
-            {isCurrentPublished && onViewPublishedDesign !== undefined ? (
+            {report.enabled && isCurrentPublished && onViewPublishedDesign !== undefined ? (
               <Button type="link" size="small" onClick={() => onViewPublishedDesign(report, version)}>查看设计</Button>
             ) : null}
           </Space>

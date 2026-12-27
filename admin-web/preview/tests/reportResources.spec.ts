@@ -271,6 +271,42 @@ test('停用关联数据集会阻止报表执行，启用后可再次运行，�
   await expect(grid).toContainText('875');
 });
 
+test('归档报表重新启用前检查数据集状态，失败保留归档，恢复依赖后可运行', async ({ consolePage: page }) => {
+  const { btn, go, formula, saveAndCheck } = await startReport(page, false);
+  const drawer = await beginBinding(page, 'SALES_DAILY');
+  await btn('保存数据集').click();
+  await expect(drawer).toBeHidden();
+  await go('A1');
+  await formula.fill('SUM(DATASET:orders.quantity)');
+  await formula.press('Enter');
+  await saveAndCheck();
+  await publishAndRun(page);
+  await expect(page.getByTestId('spreadsheet-viewer-grid')).toContainText('875');
+  await btn('返回报表列表').click();
+  const row = page.locator('tr[data-row-key]:visible').filter({ hasText: '月度收益' });
+  const action = async (name: string) => {
+    await row.getByRole('button', { name: '更多' }).click();
+    await page.getByRole('group', { name: '更多报表操作' }).getByRole('button', { name, exact: true }).click();
+  };
+  await action('归档');
+  await btn('确认归档').click();
+  await expect(row).toContainText('已归档');
+  for (const status of ['停用', '启用'] as const) {
+    await changeDatasetStatus(page, 'SALES_DAILY', status);
+    await openMenu(page, '/platform/reports');
+    await action('启用');
+    if (status === '停用') {
+      await expect(page.getByRole('alert').filter({ hasText: /数据集/ })).toBeVisible({ timeout: 3200 });
+      await expect(row).toContainText('已归档');
+      await expect(row.getByRole('button', { name: '运行', exact: true })).toHaveCount(0);
+    }
+  }
+  await expect(row).toContainText('已启用');
+  await row.getByRole('button', { name: '运行', exact: true }).click();
+  await btn('运行报表').click();
+  await expect(page.getByTestId('spreadsheet-viewer-grid')).toContainText('875');
+});
+
 test('数据集编辑、删除和定位引用，解除单元格与结果槽位引用后才可确认删除', async ({ consolePage: page }) => {
   const { btn, go, address, formula } = await startReport(page, false);
   await saveDailyBinding(page, await beginBinding(page, 'SALES_DAILY'));
