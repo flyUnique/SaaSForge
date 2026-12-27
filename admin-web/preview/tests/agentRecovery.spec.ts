@@ -343,6 +343,33 @@ test('MCP 暂存响应丢失，原工具和治理规则锁定，核对后仅发�
   const { main, dialog, action, find } = await stageMcp(page, { lostResponse: true });
   await dialog.getByText('查看并发布暂存版本').click();
   await expect(action('发布版本')).toHaveCount(1);
+  await dialog.getByText('查看原始 JSON').click();
+  const fields = JSON.parse(await dialog.locator('details pre').innerText());
+  expect(fields).toMatchObject({
+    executionTarget: 'MCP',
+    kind: 'TOOL',
+    audiences: ['ADMIN'],
+    retryPolicyPayload: {},
+    costModelPayload: {},
+    inputSchema: {
+      properties: { limit: { type: 'integer' } },
+      'x-saasforge-mcp': {
+        connectionCode: 'review-tools',
+        connectionId: expect.stringMatching(/^\d+$/),
+        connectionVersionNo: 1,
+        snapshotId: expect.stringMatching(/^\d+$/),
+        schemaDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
+        toolName: 'list_revisions',
+        toolSchemaDigest: expect.stringMatching(/^[0-9a-f]{64}$/)
+      }
+    },
+    outputSchema: {
+      type: 'object',
+      properties: { content: { type: 'array' }, isError: { type: 'boolean' }, structuredContent: {} }
+    }
+  });
+  expect(fields).not.toHaveProperty('credentialBindings');
+  expect(fields).not.toHaveProperty('endpointUri');
   await action('发布版本').click();
   await dialog.locator('textarea').fill('核对暂存结果和权限');
   await action('确认发布版本').click();

@@ -9,7 +9,16 @@ import type { SandboxConfig } from './sandboxConfig';
 import { createMcpAccess, type McpCredentials } from './agentMcpCredentials';
 import { cursorPage, now, type AgentCatalog } from './agentCatalog';
 import { capabilityHistory } from './agentHistory';
-import { advance, contentDigest, MockFailure, record, rowsAfterId, type DemoRequest, type Fields } from './runtime';
+import {
+  advance,
+  canonicalChecksum,
+  contentDigest,
+  MockFailure,
+  record,
+  rowsAfterId,
+  type DemoRequest,
+  type Fields
+} from './runtime';
 
 export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpCredentials, sandbox: SandboxConfig) {
   const access = createMcpAccess(credentials);
@@ -87,7 +96,7 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
       credentialBindings,
       egressPolicy,
       tenantId,
-      appId: '10',
+      appId: catalog.app.appId,
       discoveryCurrent: false,
       status: 'ACTIVE',
       createdByType: 'SYS_USER',
@@ -113,14 +122,14 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
       egressPolicy: {}
     })
   );
-  function discover(connection: Fields) {
+  async function discover(connection: Fields) {
     if (connection.status !== 'ACTIVE') throw new MockFailure('请先启用连接');
     const failureCode = access.discover(connection);
     const previous = connection.recentDiscovery as Fields | undefined;
     const snapshot = {
       snapshotId: next(),
       tenantId,
-      appId: '10',
+      appId: catalog.app.appId,
       connectionId: connection.connectionId,
       snapshotNo: Number(previous?.snapshotNo ?? 0) + 1,
       connectionVersionNo: connection.versionNo,
@@ -153,8 +162,17 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
         resourcesPayload: [],
         promptsPayload: []
       });
-    connection.recentDiscovery = snapshot;
-    return snapshot;
+    const schemaDigest = failureCode
+      ? undefined
+      : await canonicalChecksum({
+          tools: snapshot.toolsPayload,
+          resources: snapshot.resourcesPayload,
+          prompts: snapshot.promptsPayload,
+          resourceTemplates: snapshot.resourceTemplatesPayload
+        });
+    const result = { ...snapshot, schemaDigest };
+    connection.recentDiscovery = result;
+    return result;
   }
   function currentTool(connection: Fields | undefined, request: Fields) {
     const snapshot = connection?.recentDiscovery as Fields | undefined;
@@ -165,7 +183,7 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
       snapshot.snapshotId === request.snapshotId
     ) {
       const tool = (snapshot.toolsPayload as Fields[]).find((item) => item.name === request.toolName);
-      if (tool) return tool;
+      if (tool) return { tool, snapshot };
     }
     throw new MockFailure(
       'MCP 连接或工具发现结果已变化，请重新发现并暂存新版本',
@@ -174,6 +192,43 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     );
   }
 
+  async function stageTool(connection: Fields, body: Fields) {
+    const { tool, snapshot } = currentTool(connection, body);
+    validateMcpToolLimits(body);
+    const { capabilityCode, capabilityName, capabilityVersion, requiredPermissions, ...specification } = body;
+    const toolSchemaDigest = await canonicalChecksum({
+      inputSchema: tool.inputSchema,
+      outputSchema: tool.outputSchema ?? {}
+    });
+    // Keep the immutable discovery coordinates in the input schema, as in AgentMcpCapabilitySchemas.
+    const binding = {
+      connectionCode: connection.connectionCode,
+      connectionId: connection.connectionId,
+      connectionVersionNo: Number(snapshot.connectionVersionNo),
+      snapshotId: snapshot.snapshotId,
+      schemaDigest: snapshot.schemaDigest,
+      toolName: tool.name,
+      toolSchemaDigest
+    };
+    return stage('TENANT', capabilityCode, capabilityName, capabilityVersion, {
+      ...specification,
+      requiredPermissions: governanceList(requiredPermissions, '所需权限'),
+      executionTarget: 'MCP',
+      connectionId: connection.connectionId,
+      audiences: ['ADMIN'],
+      inputSchema: { ...(tool.inputSchema as Fields), 'x-saasforge-mcp': binding },
+      outputSchema: {
+        type: 'object',
+        properties: {
+          content: { type: 'array' },
+          isError: { type: 'boolean' },
+          structuredContent: tool.outputSchema ?? {}
+        }
+      },
+      costModelPayload: {},
+      retryPolicyPayload: {}
+    });
+  }
   function handle(request: DemoRequest) {
     const { method, path, params, body } = request;
     const [, resource, id, action] = path.split('/');
@@ -222,18 +277,7 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     if (!id) return method === 'GET' ? cursorPage(connections.map(access.view), params, 'connectionId') : create(body);
     const item = record(connections, (c) => c.connectionId === id);
     if (action === 'discover') return discover(item);
-    if (action === 'stage-tool') {
-      const tool = currentTool(item, body);
-      validateMcpToolLimits(body);
-      const { capabilityCode, capabilityName, capabilityVersion, requiredPermissions, ...specification } = body;
-      return stage('TENANT', capabilityCode, capabilityName, capabilityVersion, {
-        ...specification,
-        requiredPermissions: governanceList(requiredPermissions, '所需权限'),
-        executionTarget: 'MCP',
-        connectionId: id,
-        inputSchema: tool.inputSchema
-      });
-    }
+    if (action === 'stage-tool') return stageTool(item, body);
     if (method === 'GET') return access.view(item);
     if (method === 'PUT') {
       const { name, description, transport, endpointUri } = body;

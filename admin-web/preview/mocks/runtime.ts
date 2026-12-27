@@ -1,3 +1,4 @@
+import { canonicalJsonSource } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
 import { parseJsonForSubmission } from '../../../packages/platform-console/src/shared/utils/jsonSource';
 import {
   canSerializeJsonNumber,
@@ -178,6 +179,10 @@ export async function checksum(bytes: ArrayBuffer) {
 
 export function textChecksum(source: string) {
   return checksum(new TextEncoder().encode(source).buffer);
+}
+
+export function canonicalChecksum(data: unknown) {
+  return textChecksum(canonicalJsonSource(JSON.stringify(data)));
 }
 
 export async function contentDigest(data: unknown) {
