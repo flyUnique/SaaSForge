@@ -1,5 +1,6 @@
-import { Alert, Modal, Typography } from 'antd';
-import { useState } from 'react';
+import { Alert, Form, Modal, Typography } from 'antd';
+import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
+import { releaseTargetError } from './releaseTargetErrors';
 import { replaceReleaseTargetCredential, type ReleaseTargetView } from '../../shared/api/metadataReleaseApi';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { CredentialSelect } from '../credentials/CredentialSelect';
@@ -11,15 +12,15 @@ type Props = {
 };
 
 export function ReleaseTargetCredentialModal({ target, onClose, onUpdated }: Props) {
-  const [credentialId, setCredentialId] = useState<string>();
-  const [error, setError] = useState<string>();
+  useOverlayFocusRestore();
+  const [form] = Form.useForm<{ credentialId?: string }>();
+  const credentialId = Form.useWatch('credentialId', form);
   const editor = useEditorInteraction({ open: true, identity: target.targetId, onClose });
 
   function replace() {
     if (!credentialId) return;
     void editor.submit(async isCurrent => {
       if (!isCurrent()) return;
-      setError(undefined);
       try {
         const updated = await replaceReleaseTargetCredential(target.targetId, target.versionNo, credentialId);
         if (!isCurrent()) return;
@@ -27,7 +28,10 @@ export function ReleaseTargetCredentialModal({ target, onClose, onUpdated }: Pro
         onUpdated(updated);
         onClose();
       } catch (caught) {
-        if (isCurrent()) setError(caught instanceof Error ? caught.message : '目标 API Key 替换失败');
+        if (!isCurrent()) return;
+        const failure = releaseTargetError(caught);
+        if (failure?.field === 'credentialId') editor.reportFieldError(form, failure.field, failure.message);
+        else editor.setError(caught instanceof Error ? caught.message : '目标 API Key 替换失败');
       }
     });
   }
@@ -37,13 +41,15 @@ export function ReleaseTargetCredentialModal({ target, onClose, onUpdated }: Pro
     cancelButtonProps={{ disabled: editor.pending }} onCancel={() => void editor.close()}
     onOk={replace} okText="验证并替换" okButtonProps={{ disabled: !credentialId }} confirmLoading={editor.pending}>
     <Typography.Paragraph type="secondary">验证成功后，新发布会使用所选凭据，已有发布继续使用其原凭据查询收据和补传附件。</Typography.Paragraph>
-    {(error || editor.error) && <Alert type="error" showIcon message={error ?? editor.error} />}
-    <CredentialSelect label="新 App API Key" scope="app" kinds={['API_KEY']} disabled={editor.pending}
-      value={credentialId} onChange={value => {
-        setCredentialId(value);
-        setError(undefined);
-        if (value) editor.markDirty();
-        else editor.markClean();
-      }} />
+    {editor.error && <Alert type="error" showIcon message={editor.error} />}
+    <Form form={form} disabled={editor.pending} onValuesChange={({ credentialId: value }) => {
+      editor.setError(undefined);
+      if (value) editor.markDirty();
+      else editor.markClean();
+    }}>
+      <Form.Item name="credentialId" rules={[{ required: true, message: '请选择 App API Key' }]}>
+        <CredentialSelect label="新 App API Key" scope="app" kinds={['API_KEY']} disabled={editor.pending} />
+      </Form.Item>
+    </Form>
   </Modal>;
 }

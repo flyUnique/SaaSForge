@@ -1,6 +1,7 @@
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { Alert, Button, Form, Input, Modal, Space, Typography } from 'antd';
-import { useState } from 'react';
+import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
+import { releaseTargetError } from './releaseTargetErrors';
 import { CredentialSelect } from '../credentials/CredentialSelect';
 
 import { createReleaseTarget } from '../../shared/api/metadataReleaseApi';
@@ -22,19 +23,17 @@ type Props = {
 
 export function ReleaseTargetCreateModal({ open, appCode, onClose, onCreated }: Props) {
   const [form] = Form.useForm<TargetFormValues>();
-  const [error, setError] = useState<string>();
+  useOverlayFocusRestore(open);
   const editor = useEditorInteraction({ open, identity: appCode, onClose: close });
 
   function close() {
     form.resetFields();
-    setError(undefined);
     onClose();
   }
 
   function save(values: TargetFormValues) {
     return editor.submit(async isCurrent => {
       if (!appCode || !isCurrent()) return;
-      setError(undefined);
       const input: CreateReleaseTargetInput = {
         targetCode: values.targetCode.trim(),
         targetEnvironmentId: values.targetEnvironmentId.trim(),
@@ -48,7 +47,10 @@ export function ReleaseTargetCreateModal({ open, appCode, onClose, onCreated }: 
         onCreated(target);
         close();
       } catch (caught) {
-        if (isCurrent()) setError(caught instanceof Error ? caught.message : '目标环境登记失败');
+        if (!isCurrent()) return;
+        const failure = releaseTargetError(caught);
+        if (failure) editor.reportFieldError(form, failure.field, failure.message);
+        else editor.setError(caught instanceof Error ? caught.message : '目标环境登记失败');
       }
     }, form);
   }
@@ -60,8 +62,7 @@ export function ReleaseTargetCreateModal({ open, appCode, onClose, onCreated }: 
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <Alert type="info" showIcon message="验证目标身份后登记，不会立即推送"
           description="从目标环境管理员获取环境 ID，并在当前 App 的通用凭据中选择该环境的专用 API Key。" />
-        {error && <Alert type="error" showIcon message={error} />}
-        <Form disabled={editor.pending} scrollToFirstError={{ focus: true }} onValuesChange={editor.markDirty}
+        <Form disabled={editor.pending} scrollToFirstError={{ focus: true }} onValuesChange={() => { editor.markDirty(); editor.setError(undefined); }}
           form={form} layout="vertical" onFinish={save}>
           <Form.Item label="当前 App">
             <Input value={appCode ?? ''} readOnly aria-label="当前 App" />

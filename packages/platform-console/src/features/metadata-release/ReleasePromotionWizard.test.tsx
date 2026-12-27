@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { PlatformConsoleAuthState } from '../../types';
 import { PlatformConsoleAuthProvider } from '../auth/AuthProvider';
 import { ReleasePromotionWizard } from './ReleasePromotionWizard';
+import { ApiError } from '../../shared/api/httpClient';
 
 const releaseApi = vi.hoisted(() => ({
   createReleaseBundle: vi.fn(), listReleaseTargets: vi.fn(), pushReleaseBundle: vi.fn(),
@@ -155,7 +156,11 @@ describe('ReleasePromotionWizard', () => {
   it('registers an empty-list target without losing the selected bundle', async () => {
     prepare();
     releaseApi.listReleaseTargets.mockResolvedValue(page([]));
-    releaseApi.createReleaseTarget.mockResolvedValue({
+    releaseApi.createReleaseTarget.mockRejectedValueOnce(new ApiError(
+      'validation', '目标代码已存在，请使用其他代码或管理已有目标', 409, 'METADATA_RELEASE_TARGET_CODE_EXISTS'
+    )).mockRejectedValueOnce(new ApiError(
+      'validation', '目标服务的环境 ID 不一致', 409, 'METADATA_RELEASE_TARGET_ENVIRONMENT_MISMATCH'
+    )).mockResolvedValue({
       targetId: '12', targetCode: 'local-b', targetEnvironmentId: 'local-b',
       targetAppCode: 'platform', serviceBaseUrl: 'http://127.0.0.1:8081',
       status: 'ACTIVE', versionNo: '0'
@@ -167,17 +172,31 @@ describe('ReleasePromotionWizard', () => {
     await choose('已发布版本', '501');
     await user.click(screen.getByRole('button', { name: '生成发布包并检查依赖' }));
     await user.click(await screen.findByRole('button', { name: '登记目标环境' }));
-    await user.type(screen.getByRole('textbox', { name: '目标代码' }), 'local-b');
+    const code = screen.getByRole('textbox', { name: '目标代码' });
+    const environment = screen.getByRole('textbox', { name: '目标环境 ID' });
+    await user.type(code, 'existing');
     await user.type(screen.getByRole('textbox', { name: '目标服务地址' }), 'http://127.0.0.1:8081');
     expect(screen.queryByRole('checkbox', { name: '使用已有的环境变量凭据引用' })).not.toBeInTheDocument();
-    await user.type(screen.getByRole('textbox', { name: '目标环境 ID' }), 'local-b');
+    await user.type(environment, 'wrong-env');
     const selector = screen.getByLabelText('目标 App API Key');
     expect(selector).toHaveAttribute('data-scope', 'app');
     expect(selector).toHaveAttribute('data-kinds', 'API_KEY');
     await user.type(selector, '901');
-    await user.click(screen.getByRole('button', { name: '验证并登记' }));
+    const submit = screen.getByRole('button', { name: '验证并登记' });
+    await user.click(submit);
+    await waitFor(() => expect(code).toHaveFocus());
+    expect(code).toHaveAccessibleDescription('目标代码已存在，请使用其他代码或管理已有目标');
+    await user.clear(code);
+    await user.type(code, 'local-b');
+    await user.click(submit);
+    await waitFor(() => expect(environment).toHaveFocus());
+    expect(environment).toHaveAccessibleDescription('目标服务的环境 ID 不一致');
+    await user.clear(environment);
+    await user.type(environment, 'local-b');
+    expect(selector).toHaveValue('901');
+    await user.click(submit);
 
-    expect(releaseApi.createReleaseTarget).toHaveBeenCalledWith({
+    expect(releaseApi.createReleaseTarget).toHaveBeenLastCalledWith({
       targetCode: 'local-b', targetEnvironmentId: 'local-b',
       serviceBaseUrl: 'http://127.0.0.1:8081', credentialId: '901'
     });

@@ -57,27 +57,37 @@ test('发布目标按 HTTPS 来源、环境和应用绑定专用凭据，失败�
     await url.fill(value);
     await submit.click();
     await expect(dialog).toContainText('请输入不含账号、查询参数和片段的 HTTPS 地址');
+    await expect(url).toBeFocused();
     await expect(url).toHaveValue(value);
     await expect(verification).toHaveCount(0);
   }
   await url.fill('https://qa.example.invalid/check');
+  await expect(dialog).not.toContainText('请输入不含账号、查询参数和片段的 HTTPS 地址');
   await submit.click();
   const mismatch = '此 App 凭据已用于其他发布目标，请为当前目标选择专用凭据';
   await expect(dialog).toContainText(mismatch);
+  await expect(key).toBeFocused();
   await expect(code).toHaveValue('verification');
   await expect(env).toHaveValue('qa');
   await choose(page, key, '验收环境 API Key · API_KEY');
+  await expect(dialog).not.toContainText(mismatch);
   await submit.click();
   await expect(dialog).toBeHidden();
   await expect(verification).toContainText('验收环境 API Key · v1');
-  await verification.getByText('替换 API Key').click();
+  const replace = verification.getByRole('button', { name: '替换 API Key' });
+  await replace.click();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(replace).toBeFocused();
+  await replace.click();
   await choose(page, dialog.getByRole('combobox', { name: '新 App API Key' }), '演示 API_KEY · API_KEY');
   await dialog.getByText('验证并替换').click();
   await expect(dialog).toContainText(mismatch);
+  await expect(dialog.getByRole('combobox', { name: '新 App API Key' })).toBeFocused();
   await dialog.getByText('取消', { exact: true }).click();
   await page.getByText('放弃修改', { exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(verification).toContainText('验收环境 API Key · v1');
+  await expect(replace).toBeFocused();
   await expect(original).toContainText('演示 API_KEY · v1');
 });
 
