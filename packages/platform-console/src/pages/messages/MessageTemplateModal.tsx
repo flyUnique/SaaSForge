@@ -214,6 +214,7 @@ export function MessageTemplateModal({
   );
   const isHongKong = smsRegion === 'HONG_KONG';
   const readOnly = mode === 'view';
+  const usesTemplateParameters = includesSms && !isHongKong && providerSendMode === 'TEMPLATE_CODE';
   const inactiveKeys = inactiveTemplateConfigKeys({ channels, providerSendMode, smsRegion });
   const removedKeys = Object.keys(configDraft ?? configPayload).filter(key => inactiveKeys.has(key));
   const lockTemplateCode = mode !== 'create' || Boolean(incompleteDraft);
@@ -326,11 +327,14 @@ export function MessageTemplateModal({
       revealInvalidImageCids(form);
       throw error;
     });
+    const parameterKeys = extractTemplateVariableNames([values.subjectTemplate, values.bodyTemplate]);
     let nextVariablesSchema: Record<string, unknown>;
     let nextConfigPayload: Record<string, unknown>;
     try {
       nextVariablesSchema = variablesSchemaRef.current?.validate() ?? {};
-      nextConfigPayload = configPayloadRef.current?.validate(templateEditorConfigIssue) ?? {};
+      nextConfigPayload = configPayloadRef.current?.validate(config =>
+        templateEditorConfigIssue(config, usesTemplateParameters ? parameterKeys : undefined)
+      ) ?? {};
     } catch {
       return;
     }
@@ -339,9 +343,7 @@ export function MessageTemplateModal({
       [values.subjectTemplate, values.bodyTemplate, values.emailSignatureContentTemplate],
       selectedTriggerVariables
     );
-    const { config, providerTemplateId } = buildTemplateChannelConfig(
-      nextConfigPayload, values, extractTemplateVariableNames([values.subjectTemplate, values.bodyTemplate])
-    );
+    const { config, providerTemplateId } = buildTemplateChannelConfig(nextConfigPayload, values, parameterKeys);
     if (includesEmail) config.email = buildEmailConfig(values);
     const payload: MessageTemplatePayload = {
       ownerScope: values.ownerScope,
@@ -1138,7 +1140,7 @@ export function MessageTemplateModal({
           label="配置 Payload"
           required={!readOnly}
           extra={
-            includesSms && !isHongKong && providerSendMode === 'TEMPLATE_CODE'
+            usesTemplateParameters
               ? '如需自定义参数顺序，请在 providerParameterKeys 数组中按顺序填写变量名。'
               : undefined
           }

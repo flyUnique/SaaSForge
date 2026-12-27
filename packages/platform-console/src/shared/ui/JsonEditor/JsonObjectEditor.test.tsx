@@ -133,3 +133,15 @@ it('maps a rejected object path to the edited row before committing any values',
   act(() => { ref.current!.validate(() => undefined); });
   expect(onChange).toHaveBeenCalledWith({ notes: 'draft', '1': { path: '/tasks' } });
 });
+
+it('distinguishes a numeric object key from an array index when focusing invalid entries', () => {
+  const ref = createRef<JsonObjectEditorHandle>();
+  render(<JsonObjectEditor ref={ref} value={{ '1': ['first', 'second'] }} />);
+  act(() => {
+    expect(() => ref.current!.validate(() => ({
+      path: ['1', 1], field: 'value', message: '请更正第二项'
+    }))).toThrow('请更正第二项');
+  });
+  expect(screen.getByLabelText('配置值 1.2')).toHaveFocus();
+  expect(screen.getByLabelText('配置值 1.1')).toHaveValue('first');
+});

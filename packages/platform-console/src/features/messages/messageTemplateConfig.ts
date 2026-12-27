@@ -26,13 +26,34 @@ export function editableTemplateConfig(source: Record<string, unknown>) {
   return Object.fromEntries(Object.entries(source).filter(([key]) => !formFields.has(key)));
 }
 
-export function templateEditorConfigIssue(config: Record<string, unknown>): JsonObjectIssue | undefined {
+export function templateEditorConfigIssue(
+  config: Record<string, unknown>, defaultParameters?: readonly string[]
+): JsonObjectIssue | undefined {
   const key = Object.keys(config).find(name => formFields.has(name));
   if (key) {
     const section = key === 'email' ? '邮件配置' : '短信渠道';
     return { path: [key], field: 'key', message: `请在${section}中设置 ${key}，并删除此重复配置项` };
   }
-  return templateConfigIssue(config);
+  const issue = templateConfigIssue(config);
+  if (issue || !defaultParameters || !('providerParameterKeys' in config)) return issue;
+
+  // SmsTemplateInputResolver requires an ordered list of distinct, nonblank names.
+  const names = config.providerParameterKeys;
+  const path = ['providerParameterKeys'];
+  if (!Array.isArray(names) || names.some(name => typeof name !== 'string')) {
+    return { path, field: 'key', message: 'providerParameterKeys 必须是字符串数组' };
+  }
+  if (!names.length && defaultParameters.length) {
+    return { path, field: 'key', message: '请填写供应商参数名，或删除此配置项按模板变量顺序生成' };
+  }
+  const seen = new Set<string>();
+  for (const [index, name] of names.entries()) {
+    if (!name.trim() || seen.has(name)) {
+      const message = name.trim() ? '供应商参数名不能重复' : '供应商参数名不能为空';
+      return { path: [...path, index], field: 'value', message };
+    }
+    seen.add(name);
+  }
 }
 
 export function inactiveTemplateConfigKeys(values: Fields) {

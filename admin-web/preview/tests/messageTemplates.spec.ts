@@ -534,3 +534,32 @@ test('香港模板转为大陆后只在专用输入框修改签名，重复配�
   await expect(editor.getByLabel('配置 Payload值 1.1', { exact: true })).toHaveValue('code');
   await expect(keys).toHaveCount(1);
 });
+
+test('供应商参数名重复或留空时定位到数组项，按自定义顺序保存并可删除配置恢复默认', async ({ consolePage: page }) => {
+  const { editor, save, reopen, keys } = await smsTemplate(page, '大陆');
+  await editor.getByLabel('供应商模板 ID').fill('SMS_510400');
+  await editor.getByLabel('短信签名 signName').fill('参数核对');
+  await editor.getByLabel('正文模板').fill('任务 {{task}} 的验证码 {{code}}');
+  const add = editor.getByRole('button', { name: '新增数组项 1', exact: true });
+  const parameter = (n: number) => editor.getByRole('textbox', { name: '配置 Payload值 1.' + n, exact: true });
+  await expect(keys).toHaveValue('providerParameterKeys');
+  await add.click();
+  await parameter(2).fill('  ');
+  await save();
+  await expect(editor).toContainText('供应商参数名不能为空');
+  await expect(parameter(2)).toBeFocused();
+  await expect(parameter(1)).toHaveValue('code');
+  await parameter(2).fill('code');
+  await save();
+  await expect(editor).toContainText('供应商参数名不能重复');
+  await expect(parameter(2)).toBeFocused();
+  await parameter(2).fill('task');
+  await reopen();
+  await expect(parameter(1)).toHaveValue('code');
+  await expect(parameter(2)).toHaveValue('task');
+  await editor.getByRole('button', { name: '删除配置 Payload 1', exact: true }).click();
+  await expect(keys).toHaveCount(0);
+  await reopen();
+  await expect(parameter(1)).toHaveValue('task');
+  await expect(parameter(2)).toHaveValue('code');
+});

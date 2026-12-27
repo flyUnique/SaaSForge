@@ -17,7 +17,7 @@ import {
 } from './jsonObjectEditorModel';
 
 export type JsonObjectIssue = {
-  path: string[];
+  path: (string | number)[];
   field: 'key' | 'value';
   message: string;
 };
@@ -25,8 +25,8 @@ export type JsonObjectIssue = {
 function locateIssue(entries: JsonEntry[], issue: JsonObjectIssue) {
   const row: number[] = [];
   for (const key of issue.path) {
-    const index = entries.findIndex(entry => entry.key?.trim() === key);
-    if (index < 0) return new Error(issue.message);
+    const index = typeof key === 'number' ? key : entries.findIndex(entry => entry.key?.trim() === key);
+    if (!entries[index]) return new Error(issue.message);
     row.push(index + 1);
     entries = entries[index].children ?? [];
   }

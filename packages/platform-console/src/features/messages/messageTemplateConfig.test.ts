@@ -56,6 +56,19 @@ describe('notification template config fields', () => {
     expect(config.signName).toBe('Demo');
   });
 
+  it('validates explicit provider parameter order only for the template code mode', () => {
+    const issue = (providerParameterKeys: unknown) => templateEditorConfigIssue({ providerParameterKeys }, ['key']);
+    expect(issue(['a', 'b'])).toBeUndefined();
+    expect(issue('key')?.field).toBe('key');
+    expect(issue([1])?.field).toBe('key');
+    expect(issue([])?.field).toBe('key');
+    expect(issue(['a', '  '])?.path).toEqual(['providerParameterKeys', 1]);
+    expect(issue(['a', 'b', 'a'])?.path).toEqual(['providerParameterKeys', 2]);
+    expect(templateEditorConfigIssue({ providerParameterKeys: [] }, [])).toBeUndefined();
+    expect(templateEditorConfigIssue({ providerParameterKeys: ['a', 'a'] })).toBeUndefined();
+    expect(templateEditorConfigIssue({}, ['key'])).toBeUndefined();
+  });
+
   it('limits the root object to provider settings, email and inbox actions', () => {
     expect(templateConfigIssue({ tag: 'x' })?.path).toEqual(['tag']);
     expect(templateConfigIssue({ email: { contentType: 'legacy' } })?.path).toEqual(['email', 'contentType']);
