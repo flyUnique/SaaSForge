@@ -178,6 +178,8 @@ test('模板草稿封存前不可提交，修正工作簿后发布，新任务�
   await expect(template.getByText('orders', { exact: true })).toBeVisible();
   await choose(page, template.getByRole('combobox', { name: '导入处理器' }), 'orders');
   await choose(page, template.getByRole('combobox', { name: '执行模式' }), '校验通过自动执行');
+  await choose(page, template.getByRole('combobox', { name: '提交模式' }), '允许部分提交');
+  await template.getByRole('spinbutton', { name: '超时秒数' }).fill('37');
   await configureSheet(page, template, 'Sheet1', ['订单号', '数量']);
   await template.getByText('创建版本草稿', { exact: true }).click();
   await expect(template.getByText('保存模板配置')).toBeVisible();
@@ -232,6 +234,7 @@ test('模板草稿封存前不可提交，修正工作簿后发布，新任务�
   const completed = await createJob('9105', current);
   await expect(completed).toContainText('已导入');
   await expect(completed).toContainText('validRows: 2');
+  await expect(completed).toContainText('apply:batch:000001');
   await expect(completed.getByText('确认执行导入')).toHaveCount(0);
 });
 

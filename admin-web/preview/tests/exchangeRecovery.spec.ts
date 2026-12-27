@@ -371,3 +371,76 @@ for (const phase of ['send', 'response'] as const) {
     }
   );
 }
+
+test('导入处理器加载失败后原地重试，模板用途和超时配置不丢失', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/data-exchange');
+  await page.getByRole('tab', { name: '导入导出模板' }).click();
+  await page.getByText('新增模板', { exact: true }).click();
+  const create = page.getByRole('dialog', { name: '新增交换模板' });
+  await create.getByLabel('模板编码', { exact: true }).fill('qa_handler');
+  await choose(page, create.getByRole('combobox', { name: '模板用途' }), '导入');
+  await interrupt(page, /\/data-exchange\/import-handlers$/, 'send', 'GET');
+  await create.getByText('创建模板').click();
+  const drawer = page.getByRole('dialog', { name: '模板管理 qa_handler' });
+  await drawer.getByText('新建版本', { exact: true }).click();
+  const save = drawer.getByRole('button', { name: '创建版本草稿' });
+  const timeout = drawer.getByRole('spinbutton', { name: '超时秒数' });
+  await timeout.fill('34');
+  await expect(save).toBeDisabled();
+  await expect(drawer).not.toContainText('当前服务未注册导入处理器');
+  await drawer.getByRole('button', { name: '重试加载导入处理器' }).click();
+  await expect(drawer.getByRole('combobox', { name: '导入处理器' })).toBeEnabled();
+  await expect(save).toBeEnabled();
+  await expect(timeout).toHaveValue('34');
+  await expect(drawer).not.toContainText('网络异常');
+  await expect(drawer).toContainText('严格模板导入');
+  await expect(drawer).toContainText('全部成功后提交');
+  await expect(drawer).toContainText('校验后人工确认');
+  await drawer.getByText('关闭模板管理', { exact: true }).click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(drawer).toBeHidden();
+});
+
+test('模板新版本在放弃后重置处理方式和限制，空值或越界逐项提示，不生成草稿', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/data-exchange');
+  await page.getByRole('tab', { name: '导入导出模板' }).click();
+  await page.getByRole('button', { name: '管理模板 orders_import' }).click();
+  const drawer = page.getByRole('dialog', { name: '模板管理 orders_import' });
+  const add = drawer.getByRole('button', { name: '新建版本' });
+  await add.click();
+  const max = drawer.getByRole('spinbutton', { name: '最大行数' });
+  const limit = drawer.getByRole('spinbutton', { name: '超时秒数' });
+  const save = drawer.getByRole('button', { name: '创建版本草稿' });
+  const back = drawer.getByRole('button', { name: '返回版本列表' });
+  await choose(page, drawer.getByRole('combobox', { name: '提交模式' }), '允许部分提交');
+  await choose(page, drawer.getByRole('combobox', { name: '执行模式' }), '校验通过自动执行');
+  await max.fill('123');
+  await limit.fill('31');
+  await back.click();
+  await page.getByText('继续编辑', { exact: true }).click();
+  await expect(max).toHaveValue('123');
+  await expect(limit).toHaveValue('31');
+  await expect(drawer).toContainText('校验通过自动执行');
+  await back.click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(add).toBeFocused();
+  await add.click();
+  await expect(max).toHaveValue('1000');
+  await expect(limit).toHaveValue('60');
+  await expect(drawer).toContainText('全部成功后提交');
+  await expect(drawer).toContainText('校验后人工确认');
+  await max.fill('');
+  await save.click();
+  await expect(max).toBeFocused();
+  await expect(max).toHaveAttribute('aria-invalid', 'true');
+  await max.fill('300');
+  await limit.fill('2147483648');
+  await save.click();
+  await expect(limit).toBeFocused();
+  await expect(limit).toHaveAttribute('aria-invalid', 'true');
+  await limit.fill('60');
+  await expect(limit).not.toHaveAttribute('aria-invalid', 'true');
+  await back.click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(drawer.getByText('查看版本 2')).toBeHidden();
+});

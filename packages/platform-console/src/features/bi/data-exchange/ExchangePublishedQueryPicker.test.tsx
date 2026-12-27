@@ -57,14 +57,16 @@ it('offers published tenant data contracts and filters owner scope independently
   vi.spyOn(api, 'listExchangeQueries').mockResolvedValue({ items: [
     { id: '1', queryCode: 'app-tenant-data', metadataScope: 'APP', enabled: true, currentPublishedVersionId: '11' },
     { id: '2', queryCode: 'tenant-owned', metadataScope: 'TENANT', tenantId: '1', enabled: true, currentPublishedVersionId: '12' },
-    { id: '3', queryCode: 'app-platform-data', metadataScope: 'APP', enabled: true, currentPublishedVersionId: '13' }
-  ], total: 3, pageNo: 1, pageSize: 20, totalPages: 1, hasNext: false });
+    { id: '3', queryCode: 'app-platform-data', metadataScope: 'APP', enabled: true, currentPublishedVersionId: '13' },
+    { id: '4', queryCode: 'moved-version', metadataScope: 'APP', enabled: true, currentPublishedVersionId: '14' }
+  ], total: 4, pageNo: 1, pageSize: 20, totalPages: 1, hasNext: false });
   vi.spyOn(api, 'getExchangePublishedQuerySelection').mockImplementation(async id => ({
-    queryId: id === '13' ? '3' : '1', versionId: id, metadataScope: 'APP', dataScope: id === '13' ? 'PLATFORM' : 'TENANT'
+    queryId: id.slice(1), versionId: id === '14' ? '15' : id, metadataScope: 'APP', dataScope: id === '13' ? 'PLATFORM' : 'TENANT'
   }));
   render(<ExchangePublishedQueryPicker metadataScope="APP" onChange={vi.fn()} />);
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '已发布查询' }));
   expect(await screen.findByText('app-tenant-data · 11')).toBeInTheDocument();
   expect(screen.queryByText('tenant-owned · 12')).not.toBeInTheDocument();
+  expect(screen.queryByText('moved-version · 14')).not.toBeInTheDocument();
   expect(screen.queryByText('app-platform-data · 13')).not.toBeInTheDocument();
 });

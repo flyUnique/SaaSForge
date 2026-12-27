@@ -17,9 +17,12 @@ import type { DrawerProps } from 'antd';
 import './exchangeWorkspace.css';
 import type { JsonObjectEditorHandle } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
 import { usePermission } from '../../permissions/usePermission';
+import { useExchangeCatalog } from './ExchangeCatalog';
 import { ExchangePublishedQueryPicker } from './ExchangePublishedQueryPicker';
 import { downloadExchangeFile, uploadExchangeWorkbook } from './exchangeFiles';
 import { versionStatusColor, versionStatusLabel } from './exchangeVersionPresentation';
+
+type TemplateFields = Omit<api.CreateExchangeTemplateVersion, 'definition'>;
 
 const processingOptions: { direction: api.ExchangeTemplate['direction']; value: api.ExchangeTemplateVersion['processingMode']; label: string }[] = [
   { direction: 'IMPORT', value: 'STRICT_TEMPLATE', label: '严格模板导入' },
@@ -49,14 +52,15 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
   const [error, setError] = useState<string>();
   const { message } = useFeedback();
   const [creating, setCreating] = useState(false);
-  const [mode, setMode] = useState<api.ExchangeTemplateVersion['processingMode']>(template.direction === 'IMPORT' ? 'STRICT_TEMPLATE' : 'DIRECT_WRITE');
-  const [queryId, setQueryId] = useState<string>();
-  const [handlers, setHandlers] = useState<api.ExchangeImportHandler[]>([]);
-  const [handlerCode, setHandlerCode] = useState<string>();
-  const [commitMode, setCommitMode] = useState<'ATOMIC' | 'PARTIAL'>('ATOMIC');
-  const [executionMode, setExecutionMode] = useState<'AUTO_EXECUTE' | 'REQUIRE_CONFIRMATION'>('REQUIRE_CONFIRMATION');
-  const [maxRows, setMaxRows] = useState(1000);
-  const [timeout, setTimeout] = useState(60);
+  const [settings] = Form.useForm<TemplateFields>();
+  const initialSettings: TemplateFields = {
+    processingMode: template.direction === 'IMPORT' ? 'STRICT_TEMPLATE' : 'DIRECT_WRITE',
+    importExecutionMode: 'REQUIRE_CONFIRMATION', maxRows: 1000, timeoutSeconds: 60
+  };
+  const importCatalog = useExchangeCatalog(creating && template.direction === 'IMPORT', api.listExchangeImportHandlers);
+  const handlerCode = Form.useWatch('importHandlerCode', settings);
+  const handler = importCatalog.data?.find(item => item.handlerCode === handlerCode);
+  const ready = template.direction !== 'IMPORT' || Boolean(handler?.supportedCommitModes.length);
   const [definition, setDefinition] = useState<Record<string, unknown>>({});
   const [file, setFile] = useState<File>();
   const [reason, setReason] = useState('');
@@ -102,12 +106,11 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
   }, [initialVersionId, template.id, requests]);
   useEffect(() => { void load(); return () => requests.invalidate('versions'); }, [load, requests]);
   useEffect(() => {
-    if (template.direction !== 'IMPORT') return;
-    const current = requests.begin('handlers');
-    void api.listExchangeImportHandlers().then(result => { if (current()) { setHandlers(result); setHandlerCode(result[0]?.handlerCode); setCommitMode(result[0]?.supportedCommitModes[0] ?? 'ATOMIC'); } })
-      .catch(caught => { if (current()) setError(errorText(caught)); });
-    return () => requests.invalidate('handlers');
-  }, [requests, template.direction]);
+    const first = importCatalog.data?.[0];
+    if (creating && first) settings.setFieldsValue({
+      importHandlerCode: first.handlerCode, importCommitMode: first.supportedCommitModes[0]
+    });
+  }, [creating, importCatalog.data, settings]);
   useEffect(() => { if (version && !creating) setDefinition(version.definition); }, [version, creating]);
   useEffect(() => () => { uploadController.current?.abort(); }, []);
 
@@ -128,15 +131,11 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
     versionOrigin.current = next.versionId;
     void editor.discard(() => { markClean(); setCreating(false); setVersionWorkspace(true); setActiveSection('configuration'); setConfigDirty(false); setVersion(next); setDefinition(next.definition); setFile(undefined); setReason(''); setError(undefined); });
   }
-  async function createDraft() {
-    if (template.direction === 'EXPORT' && !queryId) { setError('请选择已发布查询'); return; }
-    if (template.direction === 'IMPORT' && !handlerCode) { setError('请选择已注册导入处理器'); return; }
+  async function createDraft(values: TemplateFields) {
+    if (!creating || !canCreate || !ready) return;
     await run(async current => {
       const input = jsonEditor.current?.validate() ?? definition;
-      const next = await api.createExchangeTemplateVersion(template.id, { processingMode: mode, queryVersionId: template.direction === 'EXPORT' ? queryId : undefined,
-        importHandlerCode: template.direction === 'IMPORT' ? handlerCode : undefined,
-        importCommitMode: template.direction === 'IMPORT' ? commitMode : undefined,
-        importExecutionMode: template.direction === 'IMPORT' ? executionMode : undefined, definition: input, maxRows, timeoutSeconds: timeout });
+      const next = await api.createExchangeTemplateVersion(template.id, { ...values, definition: input });
       if (!current()) return;
       if (next.resourceId !== template.id) throw new Error('版本归属与当前模板不一致');
       setVersion(next); setCreating(false); setConfigDirty(false); setDefinition(next.definition); markClean(); message.success('版本草稿已创建');
@@ -193,6 +192,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
   }
   const busy = lock.pending || loading || initialVersionLoading;
   const formVersion = creating ? undefined : version;
+  const mode = Form.useWatch('processingMode', settings);
   const effectiveMode = formVersion?.processingMode ?? mode;
   return <>
     {navigation.hasRouter && <DraftRouteGuard blocked={draftDirty || lock.pending} pending={lock.pending} />}
@@ -215,22 +215,43 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       {versionWorkspace && (creating || version) && <ManagementWorkspace title={creating ? '新版本配置' : `版本 ${version?.versionNo}`} backLabel="返回版本列表" backDisabled={busy} onBack={() => void editor.discard(() => { markClean(); setVersionWorkspace(false); setCreating(false); setConfigDirty(false); setFile(undefined); setError(undefined); window.requestAnimationFrame(() => restoreOverlayFocus(() => versionEntries.current[versionOrigin.current])); })}>
         <ConsoleTabs tabListLabel="交换模板设置" activeKey={activeSection} onChange={setActiveSection} items={[
           { key: 'configuration', label: '配置定义', forceRender: true, children: <>
-        <Form layout="vertical" scrollToFirstError={{ focus: true }}>
+        <Form<TemplateFields> form={settings} name="exchange-template" initialValues={initialSettings} clearOnDestroy
+          onValuesChange={() => { markDirty(); setError(undefined); }} onFinish={values => void createDraft(values)}
+          layout="vertical" scrollToFirstError={{ focus: true, block: 'center', scrollMode: 'always' }}>
           {creating ? <>
-            <Form.Item label="处理方式"><Select aria-label="处理方式" value={mode} disabled={busy} style={{ width: '100%' }} onChange={value => { markDirty(); setMode(value); }}
-              options={processingOptions.filter(option => option.direction === template.direction)} /></Form.Item>
-            {template.direction === 'EXPORT' ? <Form.Item label="已发布查询"><ExchangePublishedQueryPicker metadataScope={template.metadataScope} value={queryId} disabled={busy} onChange={value => { markDirty(); setQueryId(value); }} /></Form.Item> : <>
-              {handlers.length === 0 && <Alert type="warning" message="当前服务未注册导入处理器，请由接入模块提供后再创建导入版本。" />}
-              <Form.Item label="导入处理器"><Select aria-label="导入处理器" value={handlerCode} disabled={busy || !handlers.length} style={{ width: '100%' }} showSearch optionFilterProp="label" placeholder="选择已注册处理器"
-                options={handlers.map(item => ({ value: item.handlerCode, label: item.handlerCode }))} onChange={code => { markDirty(); setHandlerCode(code); setCommitMode(handlers.find(item => item.handlerCode === code)?.supportedCommitModes[0] ?? 'ATOMIC'); }} /></Form.Item>
-              <Form.Item label="提交模式"><Select aria-label="提交模式" value={commitMode} style={{ width: '100%' }} disabled={busy}
-                options={(handlers.find(item => item.handlerCode === handlerCode)?.supportedCommitModes ?? []).map(value => ({ value, label: commitModeLabels[value] }))}
-                onChange={value => { markDirty(); setCommitMode(value); }} /></Form.Item>
-              <Form.Item label="执行模式"><Select aria-label="执行模式" value={executionMode} disabled={busy} style={{ width: '100%' }} options={executionOptions}
-                onChange={value => { markDirty(); setExecutionMode(value); }} /></Form.Item>
+            <Form.Item label="处理方式" name="processingMode">
+              <Select aria-label="处理方式" disabled={busy} options={processingOptions.filter(option => option.direction === template.direction)} />
+            </Form.Item>
+            {template.direction === 'EXPORT' ? (
+              <Form.Item label="已发布查询" name="queryVersionId" rules={[{ required: true, message: '请选择已发布查询' }]}>
+                <ExchangePublishedQueryPicker metadataScope={template.metadataScope} disabled={busy} />
+              </Form.Item>
+            ) : <>
+              {importCatalog.error ? <Alert type="error" showIcon message="导入处理器加载失败" description={importCatalog.error}
+                action={<Button disabled={busy} onClick={() => void importCatalog.retry()}>重试加载导入处理器</Button>} />
+                : !importCatalog.data ? <Alert type="info" message="正在加载导入处理器…" />
+                : !importCatalog.data.length && <Alert type="warning" message="当前服务未注册导入处理器，请由接入模块提供后再创建导入版本。" />}
+              <Form.Item label="导入处理器" name="importHandlerCode" rules={[{ required: true, message: '请选择已注册导入处理器' }]}>
+                <Select aria-label="导入处理器" disabled={busy || !importCatalog.data?.length} loading={importCatalog.loading}
+                  showSearch optionFilterProp="label" placeholder="请选择导入处理器" notFoundContent="暂无可用选项"
+                  options={importCatalog.data?.map(item => ({ value: item.handlerCode, label: item.handlerCode }))}
+                  onChange={code => settings.setFieldValue('importCommitMode',
+                    importCatalog.data?.find(item => item.handlerCode === code)?.supportedCommitModes[0])} />
+              </Form.Item>
+              <Form.Item label="提交模式" name="importCommitMode" rules={[{ required: true, message: '请选择提交模式' }]}>
+                <Select aria-label="提交模式" disabled={busy || !ready}
+                  options={handler?.supportedCommitModes.map(value => ({ value, label: commitModeLabels[value] }))} />
+              </Form.Item>
+              <Form.Item label="执行模式" name="importExecutionMode">
+                <Select aria-label="执行模式" disabled={busy} options={executionOptions} />
+              </Form.Item>
             </>}
-            <Form.Item label="最大行数"><InputNumber aria-label="最大行数" min={1} precision={0} value={maxRows} disabled={busy} onChange={value => { markDirty(); setMaxRows(value ?? 1); }} /></Form.Item>
-            <Form.Item label="超时秒数"><InputNumber aria-label="超时秒数" min={1} precision={0} value={timeout} disabled={busy} onChange={value => { markDirty(); setTimeout(value ?? 1); }} /></Form.Item>
+            {([['maxRows', '最大行数'], ['timeoutSeconds', '超时秒数']] as const).map(([name, label]) =>
+              <Form.Item key={name} name={name} label={label} rules={[{ required: true, type: 'integer', min: 1, max: 2147483647,
+                message: label + '应为 1 至 2147483647 的整数' }]}>
+                <InputNumber aria-label={label} disabled={busy} />
+              </Form.Item>
+            )}
           </> : version && <Descriptions size="small" items={[
             { key: 'mode', label: '处理方式', children: processingOptions.find(option => option.value === version.processingMode)?.label ?? version.processingMode },
             { key: 'handler', label: template.direction === 'IMPORT' ? '导入处理器编码' : '查询版本 ID', children: version.queryVersionId ?? version.importHandlerCode ?? '—' },
@@ -242,7 +263,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
             { key: 'status', label: '状态', children: <Tag color={versionStatusColor(version.status)}>{versionStatusLabel(version.status)}</Tag> }
           ]} />}
           <Form.Item label="模板配置" extra="配置工作表、表头及列映射。校验和发布由服务端检查定义与能力。"><JsonObjectEditor ref={jsonEditor} value={definition} disabled={busy || !editable || (!creating && !canUpdate)} onEdit={() => { markDirty(); setConfigDirty(true); }} ariaLabelPrefix="模板配置" /></Form.Item>
-          <Space className="exchange-template-actions">{creating ? <Button type="primary" disabled={busy || !canCreate || (template.direction === 'IMPORT' && !handlerCode)} loading={lock.pending} onClick={() => void createDraft()}>创建版本草稿</Button>
+          <Space className="exchange-template-actions">{creating ? <Button type="primary" disabled={busy || !canCreate || !ready} loading={lock.pending} htmlType="submit">创建版本草稿</Button>
             : version?.status === 'DRAFT' && canUpdate && <Button disabled={busy} onClick={() => void updateVersion(version, id => api.updateExchangeTemplateDraft(id, version.contentDigest, jsonEditor.current?.validate() ?? definition))}>保存模板配置</Button>}</Space>
         </Form>
           </> },
