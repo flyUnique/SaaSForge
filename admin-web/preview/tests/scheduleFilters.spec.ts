@@ -223,3 +223,75 @@ test('触发记录可独立翻页选择第 21 条计划，支持按编码搜索�
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('billing-24');
 });
+
+test('窄屏切换计划调度、执行方式和集群策略，取消可继续编辑或放弃嵌套参数', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 375, height: 780 });
+  const create = page.getByRole('button', { name: '新增计划' });
+  await create.click();
+  const form = page.getByRole('dialog', { name: '新增运行计划' });
+  const name = form.getByLabel('计划名称', { exact: true });
+  const zone = form.getByLabel('时区', { exact: true });
+  const pick = (label: string, value: string) =>
+    choose(page, form.getByRole('combobox', { name: label, exact: true }), value);
+  const checkLayout = async () => {
+    const input = await name.boundingBox();
+    const time = await zone.boundingBox();
+    expect(time!.width).toBeCloseTo(input!.width, 0);
+    const sizes = await Promise.all(
+      ['调度器', '集群策略', '执行模式', '触发方式'].map((label) =>
+        form.getByRole('combobox', { name: label, exact: true }).evaluate((node) => {
+          const field = node.closest('.ant-select')!.getBoundingClientRect();
+          return { width: field.width, left: field.left, right: field.right };
+        })
+      )
+    );
+    for (const size of sizes) {
+      expect(size.width).toBeGreaterThanOrEqual((input!.width - 13) / 2);
+      expect(size.left).toBeGreaterThanOrEqual(input!.x - 1);
+      expect(size.right).toBeLessThanOrEqual(input!.x + input!.width + 1);
+    }
+    expect(Math.max(...sizes.map((s) => s.width)) - Math.min(...sizes.map((s) => s.width))).toBeLessThanOrEqual(1);
+  };
+  await name.fill('月末巡检');
+  await pick('调度器', 'ElasticJob');
+  await pick('集群策略', '广播');
+  await pick('执行模式', '直接执行');
+  await pick('触发方式', '固定延迟');
+  await form.getByLabel('固定延迟秒数').fill('90');
+  await zone.fill('America/Argentina/Buenos_Aires');
+  await checkLayout();
+  await page.setViewportSize({ width: 1440, height: 930 });
+  await checkLayout();
+  await page.setViewportSize({ width: 375, height: 780 });
+  const action = (label: string) => form.getByRole('button', { name: label, exact: true });
+  await action('新增执行参数').click();
+  await form.getByLabel('执行参数键 1').fill('batch');
+  await pick('执行参数类型 1', '对象');
+  await action('新增子参数 1').click();
+  const key = form.getByLabel('执行参数键 1.1');
+  await key.fill('limit');
+  await pick('执行参数类型 1.1', '数字');
+  const value = form.getByLabel('执行参数值 1.1');
+  await value.fill('30');
+  await action('新增子参数 1').click();
+  await action('删除执行参数 1.2').click();
+  await expect(key).toBeFocused();
+  await action('取消').click();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(value).toHaveValue('30');
+  await expect(action('取消')).toBeFocused();
+  await expect(name).toHaveValue('月末巡检');
+  await expect(zone).toHaveValue('America/Argentina/Buenos_Aires');
+  await value.press('Escape');
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(form).toBeHidden();
+  await expect(create).toBeFocused();
+  await create.press('Enter');
+  await expect(name).toHaveValue('');
+  await expect(zone).toHaveValue('Asia/Hong_Kong');
+  await expect(key).toHaveCount(0);
+  await expect(form).toContainText('Spring');
+  await expect(form).toContainText('单节点');
+  await action('取消').click();
+  await expect(form).toBeHidden();
+});
