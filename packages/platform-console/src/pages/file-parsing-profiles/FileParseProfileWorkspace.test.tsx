@@ -281,3 +281,31 @@ it('shows mobile loading and lets the user retry a failed list without losing fi
  expect(list).toHaveAttribute('aria-busy', 'false');
  expect(router.state.location.search).toBe('?keyword=documents&status=ACTIVE');
 });
+
+it('uses the confirmed draft response for the next save without replacing it from a second read', async () => {
+ const saved = { ...draft, inputPolicy: { ...draft.inputPolicy, maxPages: 37 }, rowVersionNo: '9007199254740993008' };
+ const save = vi.spyOn(api, 'saveFileParseProfileDraft').mockResolvedValue(saved);
+ setup();
+ fireEvent.change(await screen.findByLabelText('最大页数'), { target: { value: '37' } });
+ const button = screen.getByRole('button', { name: '保存草稿' });
+ await userEvent.click(button);
+ await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'false'));
+ expect(screen.getByLabelText('最大页数')).toHaveValue('37');
+ expect(api.getFileParseProfile).toHaveBeenCalledTimes(1);
+ fireEvent.change(screen.getByLabelText('最大页数'), { target: { value: '38' } });
+ await userEvent.click(button);
+ await waitFor(() => expect(save).toHaveBeenLastCalledWith('documents', expect.objectContaining({
+  expectedVersionNo: saved.rowVersionNo, inputPolicy: expect.objectContaining({ maxPages: 38 })
+ })));
+});
+
+it('preserves dirty input when the save response points at another draft', async () => {
+ vi.spyOn(api, 'saveFileParseProfileDraft').mockResolvedValue({ ...draft, profileVersionId: '9007199254740993309' });
+ setup();
+ fireEvent.change(await screen.findByLabelText('最大页数'), { target: { value: '39' } });
+ await userEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+ expect(await screen.findByText(/保存回执与当前草稿不一致/)).toBeInTheDocument();
+ expect(screen.getByLabelText('最大页数')).toHaveValue('39');
+ expect(screen.getByRole('button', { name: '校验草稿' })).toBeDisabled();
+ expect(api.getFileParseProfile).toHaveBeenCalledTimes(1);
+});

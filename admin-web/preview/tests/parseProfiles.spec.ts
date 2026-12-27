@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { interrupt } from './mockTransport';
 import { test, openMenu, choose, mockClipboard } from './console';
 
 async function newProfile(page: Page) {
@@ -614,4 +615,57 @@ test('解析配置抽屉切完整编辑先确认，继续编辑保留草稿，�
   await expect(main.getByLabel('最大页数')).toBeEnabled();
   await main.getByRole('button', { name: '返回列表' }).click();
   await expect(edit).toBeFocused();
+});
+
+const detailPath = /\/profiles\/demo-batch-document$/;
+
+async function openDraftWorkspace(page: Page) {
+  const { main, fullEditor } = await editBatchProfile(page, false);
+  await fullEditor();
+  const button = (name: string) => main.getByRole('button', { name, exact: true });
+  await button('创建草稿').click();
+  const save = button('保存草稿');
+  await expect(save).toBeFocused();
+  const pages = main.getByLabel('最大页数');
+  const refresh = async () => {
+    await button('更多操作').click();
+    await page.getByRole('menuitem', { name: '刷新配置' }).click();
+  };
+  const revision = async (expected: string) => {
+    await button('版本信息').click();
+    const popover = page.locator('.ant-popover:visible');
+    await expect(
+      popover
+        .getByRole('row')
+        .filter({ has: page.getByText('版本修订号', { exact: true }) })
+        .locator('.ant-descriptions-item-content')
+    ).toHaveText(expected);
+    await button('版本信息').click();
+    await expect(popover).toBeHidden();
+  };
+  return { main, save, button, pages, refresh, revision };
+}
+
+test('解析配置按保存回执更新版本，手动刷新失败不影响已保存值，再次编辑使用新版本', async ({ consolePage: page }) => {
+  const { main, save, button, pages, refresh, revision } = await openDraftWorkspace(page);
+  await pages.fill('37');
+  await interrupt(page, detailPath, 'send', 'GET');
+  await save.click();
+  await expect(button('校验草稿')).toBeEnabled();
+  await expect(save).toBeFocused();
+  await expect(main.getByRole('alert')).toBeHidden();
+  await expect(pages).toHaveValue('37');
+  await revision('1');
+  await refresh();
+  await expect(main.getByRole('alert')).toBeVisible();
+  await expect(pages).toHaveValue('37');
+  await refresh();
+  await expect(main.getByRole('alert')).toBeHidden();
+  await expect(pages).toHaveValue('37');
+  await pages.fill('38');
+  await save.click();
+  await expect(button('校验草稿')).toBeEnabled();
+  await revision('2');
+  await refresh();
+  await expect(pages).toHaveValue('38');
 });

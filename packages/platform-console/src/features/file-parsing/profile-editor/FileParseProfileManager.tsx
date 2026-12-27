@@ -518,12 +518,15 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
       };
       const saved = await saveFileParseProfileDraft(currentDetail.profileCode, payload);
       if (!isCurrent()) return;
-      setDetail((current) => updateDraftVersion(current, saved));
-      setEditor(definition);
-      setValidation(undefined);
+      if (saved.profileId !== currentDetail.profileId || saved.profileCode !== currentDetail.profileCode
+        || saved.profileVersionId !== draftVersion.profileVersionId || saved.versionNo !== draftVersion.versionNo
+        || saved.businessHandlerCode !== currentDetail.businessHandlerCode || saved.status !== 'DRAFT') {
+        throw new Error('保存回执与当前草稿不一致，输入已保留，请刷新配置后核对。');
+      }
+      // The write returns the persisted version. A second read could fail or replace it with another revision.
+      setDetail(current => updateDraftVersion(current, saved));
+      applyEditorFromVersion(saved);
       message.success('草稿已保存');
-      detailInteraction.markClean(); setDetailDirty(false);
-      await refreshDetail(currentDetail.profileCode, isCurrent);
     });
   }
 
