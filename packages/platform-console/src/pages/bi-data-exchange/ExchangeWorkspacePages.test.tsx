@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Credential } from '../../entities/credential/types';
 import * as credentialApi from '../../shared/api/credentialApi';
 import * as api from '../../shared/api/dataExchangeApi';
+import { ApiError } from '../../shared/api/httpClient';
 import * as templates from '../../shared/api/exchangeTemplateApi';
 import * as installed from '../../shared/api/installedResourceApi';
 import { ExchangeDataSourceWorkspacePage, ExchangeQueryWorkspacePage, ExchangeTemplateWorkspacePage } from './ExchangeWorkspacePages';
@@ -251,6 +252,26 @@ describe('Exchange direct resource workspaces', () => {
     expect(screen.getAllByText(pending.versionId)).toHaveLength(1);
     expect(api.getExchangeDataSourceVersion).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: '审批发布指定版本' })).toBeEnabled();
+  });
+
+  it.each(['rejected', 'other source', 'other version'] as const)('never grants access after an unconfirmed approval (%s)', async reason => {
+    access.only = ['data-exchange:data-source:read', 'data-exchange:data-source:approve', 'data-exchange:data-source:grant'];
+    const pending = { ...sourceVersion, versionId: '13', versionNo: 2, status: 'PENDING_REVIEW' as const };
+    const confirmed = { ...source, currentPublishedVersionId: pending.versionId };
+    vi.mocked(api.getExchangeDataSource)
+      .mockResolvedValueOnce({ ...source, pendingReviewVersionId: pending.versionId, pendingReviewStatus: 'PENDING_REVIEW' })
+      .mockResolvedValue(reason === 'other source' ? { ...confirmed, id: '88' } : reason === 'other version' ? source : confirmed);
+    vi.mocked(api.getExchangeDataSourceVersion).mockImplementation(async id => id === pending.versionId ? pending : sourceVersion);
+    const failure = reason === 'rejected' ? new ApiError('permission', 'Approval denied', 403) : new ApiError('network', 'Approval not confirmed');
+    const approve = vi.spyOn(api, 'approveDataSourceVersion').mockRejectedValue(failure);
+    const grant = vi.spyOn(api, 'grantDataSourceToCurrentTenant').mockResolvedValue();
+    view(`/platform/bi/data-exchange/sources/${source.id}`);
+    const button = await screen.findByRole('button', { name: '审批发布数据源' });
+    await waitFor(() => expect(button).toBeEnabled());
+    await userEvent.click(button);
+    expect(await screen.findByText(failure.message)).toBeVisible();
+    expect(approve).toHaveBeenCalledTimes(1);
+    expect(grant).not.toHaveBeenCalled();
   });
 
   it('approves the pinned pending source instead of a newer pending version', async () => {

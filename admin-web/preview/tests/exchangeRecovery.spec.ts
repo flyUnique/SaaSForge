@@ -280,3 +280,43 @@ test('研发租户加载第二页模板中断后仍保留第一页，重试选�
   await expect(dialog).toHaveAccessibleName(/交换任务 \d+/);
   await expect(dialog).toContainText('已导出');
 });
+
+for (const phase of ['grant', 'approval'] as const) {
+  test(
+    '审批发布' + (phase === 'grant' ? '后授权中断，可在已发布行单独重试授权' : '回执中断，重新核对发布版本再授权'),
+    async ({ consolePage: page }) => {
+      await openMenu(page, '/platform/bi/data-exchange');
+      await page.getByRole('tab', { name: '数据源管理' }).click();
+      const main = page.locator('main');
+      await main.getByText('创建默认数据源并提交审核').click();
+      const row = main.locator('tr[data-row-key]:visible').filter({ hasText: 'CURRENT_APP_DB' });
+      const approve = row.getByRole('button', { name: '审批发布首版 CURRENT_APP_DB' });
+      await expect(approve).toBeEnabled();
+      if (phase === 'grant')
+        await interrupt(page, /\/data-exchange\/data-sources\/\d+\/grants\/current-tenant$/, 'send');
+      else await interrupt(page, /\/data-exchange\/data-source-versions\/\d+\/approve$/, 'response');
+      await approve.click();
+      await expect(row).toContainText('已发布版本');
+      await expect(approve).toHaveCount(0);
+      if (phase === 'grant') {
+        const warning = row.getByRole('alert');
+        await expect(warning).toContainText('已审批发布，当前租户授权未确认');
+        await expect(warning).toBeFocused();
+        await row.getByRole('button', { name: '授权当前租户 CURRENT_APP_DB' }).click();
+        await expect(warning).toBeHidden();
+      }
+      const status = row
+        .getByRole('status')
+        .filter({ hasText: phase === 'grant' ? '数据源已授权当前租户' : '当前租户已获授权' });
+      await expect(status).toBeFocused();
+      await row.getByRole('button', { name: '查看详情 CURRENT_APP_DB' }).click();
+      const drawer = page.getByRole('dialog', { name: 'Data Source 详情' });
+      await expect(drawer).toContainText('已发布');
+      await drawer.getByText('测试当前发布版本连接').click();
+      await expect(drawer.getByRole('status').filter({ hasText: '演示连接测试通过' })).toBeFocused();
+      await drawer.getByRole('button', { name: '关闭', exact: true }).last().click();
+      await expect(row.getByRole('button', { name: '查看详情 CURRENT_APP_DB' })).toBeFocused();
+      await expect(main).not.toContainText('演示连接测试通过');
+    }
+  );
+}

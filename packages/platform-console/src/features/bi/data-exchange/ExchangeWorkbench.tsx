@@ -9,6 +9,8 @@ import {
   updateDataSourceResourcePolicy, type DataSourceFormValues
 } from './dataSourceAuthoring';
 import { databaseDefaults, databaseTypeLabel, databaseTypeOptions, departmentPredicate, tlsModes } from './databaseTypes';
+import { focusDrawerResult } from '../../../shared/utils/overlayFocus';
+import { isMutationRejected } from '../../../shared/api/mutationOutcome';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
@@ -150,7 +152,27 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   const [dataSourceNotice, setDataSourceNotice] = useState<{
     type: 'success' | 'error';
     message: string;
+    sourceId?: string;
   }>();
+  const sourceFeedback = useRef<HTMLDivElement>(null);
+  const sourceTrigger = useRef<HTMLElement>();
+  useEffect(() => {
+    if (dataSourceNotice) focusDrawerResult(sourceFeedback.current, sourceTrigger.current);
+  }, [dataSourceNotice]);
+
+  function beginSourceAction() {
+    sourceTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    setError(undefined);
+    setDataSourceNotice(undefined);
+    setLoading(true);
+  }
+
+  function sourceResult(sourceId?: string) {
+    if (!dataSourceNotice || dataSourceNotice.sourceId !== sourceId) return null;
+    return <div ref={sourceFeedback} role={dataSourceNotice.type === 'error' ? 'alert' : 'status'} tabIndex={-1}>
+      <Typography.Text type={dataSourceNotice.type === 'error' ? 'danger' : 'success'}>{dataSourceNotice.message}</Typography.Text>
+    </div>;
+  }
   const [queryEditorOpen, setQueryEditorOpen] = useState(false);
   const [editingQuery, setEditingQuery] = useState<ExchangeQuery>();
   const [queryLoadedVersion, setQueryLoadedVersion] = useState<ExchangeQueryVersionDetail>();
@@ -445,18 +467,18 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setLoading(false);
     requests.invalidate('openDataSourceDetail');
     setDataSourceDetailOpen(false);
+    setDataSourceNotice(undefined);
     setSourceReadError(undefined);
     setDataSourceDetailSource(undefined);
   }
 
   async function testDataSourceConnection(versionId: string, label: string) {
     const isCurrent = requests.begin('testDataSourceConnection');
-    setError(undefined);
-    setDataSourceNotice(undefined);
-    setLoading(true);
+    beginSourceAction();
     try {
       const result = await testDataSourceVersion(versionId);
       if (!isCurrent()) return;
+      if (result.versionId !== versionId) throw new Error('连接测试版本与请求不一致');
       setDataSourceNotice({
         type: result.status === 'SUCCEEDED' ? 'success' : 'error',
         message: result.message || `${label}连接测试完成`
@@ -534,7 +556,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       if (workspace?.kind === 'source') {
         const refreshed = await getExchangeDataSource(source.id);
         if (!isCurrent()) return;
-        if (refreshed.id !== source.id || refreshed.metadataScope !== source.metadataScope) throw new Error('数据源归属已变化，请返回列表重新打开');
+        if (!sameSource(source, refreshed)) throw new Error('数据源归属已变化，请返回列表重新打开');
         setWorkspaceSource(refreshed);
         await openDataSourceDetail(refreshed, submittedPendingVersionId);
       }
@@ -584,58 +606,82 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
 
   async function approvePendingDataSource(dataSource: ExchangeDataSource, pendingVersionId = dataSource.pendingReviewVersionId) {
     return approvePendingDataSourceLock.run(async () => {
-    const isCurrent = requests.begin('approveSource');
-    if (!pendingVersionId) {
-      setError(`Data Source ${dataSource.dataSourceCode} 没有待审核版本`);
-      return;
-    }
-    setLoading(true);
-    setError(undefined);
-    try {
-      await approveDataSourceVersion(pendingVersionId);
-      if (!isCurrent()) return;
-      if (canGrantSources && dataSource.metadataScope === 'APP') await grantDataSourceToCurrentTenant(dataSource.id);
-      if (!isCurrent()) return;
-      setPendingDataSourceVersionIds((current) => {
-        const next = { ...current };
-        delete next[dataSource.id];
-        return next;
-      });
-      setSelectedDataSourceId(dataSource.id);
-      message.success(canGrantSources && dataSource.metadataScope === 'APP' ? 'Data Source 已审批发布并授权当前租户' : 'Data Source 已审批发布');
-      if (workspace?.kind === 'source') {
-        const refreshed = await getExchangeDataSource(dataSource.id);
-        if (!isCurrent()) return;
-        if (refreshed.id !== dataSource.id || refreshed.metadataScope !== dataSource.metadataScope) throw new Error('数据源归属已变化，请返回列表重新打开');
-        setWorkspaceSource(refreshed); await openDataSourceDetail(refreshed);
+      const isCurrent = requests.begin('approveSource');
+      if (!pendingVersionId) {
+        setError(`Data Source ${dataSource.dataSourceCode} 没有待审核版本`);
+        return;
       }
-      await refreshSources();
-    } catch (caught) {
-      if (!isCurrent()) return;
-      setError(caught instanceof Error ? caught.message : 'Data Source 审批发布失败');
-    } finally {
-      if (isCurrent()) setLoading(false);
-    }
-
+      const sourceId = dataSource.id;
+      beginSourceAction();
+      try {
+        let refreshed: ExchangeDataSource | undefined;
+        try {
+          const result = await approveDataSourceVersion(pendingVersionId);
+          if (result.resourceId !== sourceId || result.versionId !== pendingVersionId || result.status !== 'PUBLISHED') {
+            throw new Error('审批结果与请求的版本不一致');
+          }
+        } catch (caught) {
+          if (!isCurrent() || isMutationRejected(caught)) throw caught;
+          // A lost receipt must never replay the approval or authorize a different source.
+          refreshed = await getExchangeDataSource(sourceId);
+          if (!sameSource(dataSource, refreshed) || refreshed.currentPublishedVersionId !== pendingVersionId) throw caught;
+        }
+        if (!isCurrent()) return;
+        setPendingDataSourceVersionIds(current => {
+          const next = { ...current };
+          delete next[sourceId];
+          return next;
+        });
+        setSelectedDataSourceId(sourceId);
+        let grantError: string | undefined;
+        const grant = canGrantSources && dataSource.metadataScope === 'APP';
+        if (grant) {
+          try {
+            await grantDataSourceToCurrentTenant(sourceId);
+          } catch (caught) {
+            grantError = '已审批发布，当前租户授权未确认。请单独重试授权。' + (caught instanceof Error ? caught.message : '');
+          }
+        }
+        if (!isCurrent()) return;
+        if (workspace?.kind === 'source') {
+          refreshed ??= await getExchangeDataSource(sourceId);
+          if (!isCurrent()) return;
+          if (!sameSource(dataSource, refreshed)) throw new Error('数据源归属已变化，请返回列表重新打开');
+          setWorkspaceSource(refreshed);
+          await openDataSourceDetail(refreshed);
+        } else {
+          await refreshSources();
+        }
+        if (isCurrent()) setDataSourceNotice({
+          sourceId, type: grantError ? 'error' : 'success',
+          message: grantError ?? (grant ? '已审批发布，当前租户已获授权' : '已审批发布')
+        });
+      } catch (caught) {
+        if (isCurrent()) setDataSourceNotice({
+          sourceId, type: 'error', message: caught instanceof Error ? caught.message : 'Data Source 审批发布失败'
+        });
+      } finally {
+        if (isCurrent()) setLoading(false);
+      }
     });
   }
 
   async function grantPublishedDataSource(dataSource: ExchangeDataSource) {
     return grantPublishedDataSourceLock.run(async () => {
-    const isCurrent = requests.begin('grantSource');
-    setLoading(true);
-    setError(undefined);
-    try {
-      await grantDataSourceToCurrentTenant(dataSource.id);
-      if (!isCurrent()) return;
-      message.success('数据源已授权当前租户，可返回数据集选择已发布 Query');
-    } catch (caught) {
-      if (!isCurrent()) return;
-      setError(caught instanceof Error ? caught.message : '数据源授权失败');
-    } finally {
-      if (isCurrent()) setLoading(false);
-    }
-
+      const isCurrent = requests.begin('grantSource');
+      beginSourceAction();
+      try {
+        await grantDataSourceToCurrentTenant(dataSource.id);
+        if (isCurrent()) setDataSourceNotice({
+          sourceId: dataSource.id, type: 'success', message: '数据源已授权当前租户，可返回数据集选择已发布 Query'
+        });
+      } catch (caught) {
+        if (isCurrent()) setDataSourceNotice({
+          sourceId: dataSource.id, type: 'error', message: caught instanceof Error ? caught.message : '数据源授权失败'
+        });
+      } finally {
+        if (isCurrent()) setLoading(false);
+      }
     });
   }
 
@@ -1041,6 +1087,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
                 {dataSourceApproveActionLabel(item)}
               </Button>
             )}
+            {sourceResult(item.id)}
           </Space>
         );
       }
@@ -1128,6 +1175,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
             </Button>
           )}
           {workspaceSource?.currentPublishedVersionId && workspaceSource.metadataScope === 'APP' && canGrantSources && <Button disabled={loading || dataSourceEditorOpen} onClick={() => void grantPublishedDataSource(workspaceSource)}>授权当前租户</Button>}
+          {workspaceSource && sourceResult(workspaceSource.id)}
         </Space>
       </ManagementWorkspace>}
       {!workspace && <>
@@ -1185,16 +1233,6 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
                 <Typography.Paragraph type="secondary">
                   默认复用服务当前 PostgreSQL 数据源，不需要额外配置或在浏览器中填写数据库密码。
                 </Typography.Paragraph>
-                {dataSourceNotice && !dataSourceDetailOpen && (
-                  <Alert
-                    type={dataSourceNotice.type}
-                    showIcon
-                    closable
-                    message={dataSourceNotice.message}
-                    style={{ marginBottom: 16 }}
-                    onClose={() => setDataSourceNotice(undefined)}
-                  />
-                )}
                 <ExchangeCatalogFailure label="默认数据源" catalog={defaultSourceCatalog} />
                 <ExchangeCatalogFailure label="配置引用" catalog={configurationCatalog} />
                 {sourceCatalog.error ? <ExchangeCatalogFailure label="数据源列表" catalog={sourceCatalog} /> : <ResponsiveTable recordLayout={{ title: 'dataSource', status: 'enabled', actions: ['open', 'history', 'action'] }} size="small"
@@ -1384,13 +1422,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
         )}
         <EditorErrorAlert message={error} />
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          {dataSourceNotice && (
-            <Alert
-              type={dataSourceNotice.type}
-              showIcon
-              message={dataSourceNotice.message}
-            />
-          )}
+          {sourceResult()}
           {dataSourceDetailSource && (
             <Card size="small" style={{ background: '#fafafa' }}>
               <Space direction="vertical" size={8}>
@@ -1902,6 +1934,11 @@ function dataSourceScopeLabel(metadataScope: ExchangeDataSource['metadataScope']
     return '租户私有';
   }
   return metadataScope;
+}
+
+function sameSource(expected: ExchangeDataSource, actual: ExchangeDataSource) {
+  return actual.id === expected.id && actual.metadataScope === expected.metadataScope
+    && (expected.metadataScope === 'APP' || actual.tenantId === expected.tenantId);
 }
 
 function dataSourceApproveActionLabel(dataSource: ExchangeDataSource): string {
