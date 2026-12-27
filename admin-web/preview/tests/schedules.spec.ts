@@ -129,3 +129,64 @@ test('自定义计划与 Spring 的固定日期样例一致，覆盖步长、月
   expect(nextOccurrence('0 30 2 * * *', zone, Date.parse('2027-03-14T06:59:59Z'))).toBe('2027-03-15T06:30:00.000Z');
   expect(nextOccurrence('0 30 1 * * *', zone, Date.parse('2027-11-07T05:30:00Z'))).toBe('2027-11-07T06:30:00.000Z');
 });
+
+test('计划名称和编码拒绝空白、超长与重复，固定间隔不截断或取整，修改后保留参数', async ({ consolePage: page }) => {
+  await page.getByRole('button', { name: '新增计划' }).click();
+  const form = page.getByRole('dialog', { name: '新增运行计划' });
+  const code = form.getByLabel('计划编码', { exact: true });
+  const name = form.getByLabel('计划名称', { exact: true });
+  const save = form.getByRole('button', { name: '保存计划' });
+  await code.fill('   ');
+  await name.fill('   ');
+  await save.click();
+  await expect(code).toBeFocused();
+  await expect(code).toHaveAccessibleDescription('请输入计划编码');
+  await expect(name).toHaveAccessibleDescription('请输入计划名称');
+  await code.fill('a'.repeat(129));
+  await name.fill('字'.repeat(129));
+  const cron = form.getByLabel('Cron 表达式', { exact: true });
+  await cron.fill('0 0 3 * * ' + Array(65).fill('1').join(','));
+  await save.click();
+  for (const field of [code, name, cron]) await expect(field).toHaveAccessibleDescription(/不能超过 128/);
+  await code.fill(' report-1 ');
+  const title = '月末巡检' + '期'.repeat(124);
+  await name.fill('  ' + title + ' ');
+  await form.getByRole('button', { name: '新增执行参数' }).click();
+  await form.getByLabel('执行参数键 1').fill('mode');
+  await form.getByLabel('执行参数值 1').fill('monthly');
+  const kind = form.getByRole('combobox', { name: '触发方式' });
+  for (const [label, invalid] of [
+    ['固定延迟', '0'],
+    ['固定频率', '1.5']
+  ]) {
+    await choose(page, kind, label);
+    const seconds = form.getByLabel(label + '秒数');
+    await seconds.fill(invalid);
+    await save.click();
+    await expect(seconds).toBeFocused();
+    await expect(seconds).toHaveValue(invalid);
+    await expect(seconds).toHaveAccessibleDescription(/正整数/);
+    await seconds.fill('2147483648');
+    await save.click();
+    await expect(seconds).toHaveAccessibleDescription(/2147483647/);
+  }
+  await form.getByLabel('固定频率秒数').fill('30');
+  await save.click();
+  await expect(form).toContainText('计划编码已存在');
+  await expect(code).toBeFocused();
+  await code.fill(' monthly-review ');
+  await expect(form).not.toContainText('计划编码已存在');
+  await expect(form.getByLabel('执行参数值 1')).toHaveValue('monthly');
+  await save.click();
+  await expect(form).toBeHidden();
+  const row = page.getByRole('row').filter({ hasText: 'monthly-review' });
+  await expect(row).toContainText('30 秒频率');
+  await row.getByRole('button', { name: /编辑/ }).click();
+  const edit = page.getByRole('dialog', { name: '编辑运行计划' });
+  await expect(edit.getByLabel('计划编码', { exact: true })).toHaveValue('monthly-review');
+  await expect(edit.getByLabel('计划名称', { exact: true })).toHaveValue(title);
+  await expect(edit.getByLabel('固定频率秒数')).toHaveValue('30');
+  await expect(edit.getByLabel('执行参数值 1')).toHaveValue('monthly');
+  await edit.getByRole('button', { name: '取消' }).click();
+  await expect(edit).toBeHidden();
+});

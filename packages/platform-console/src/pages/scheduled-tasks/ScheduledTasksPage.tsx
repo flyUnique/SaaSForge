@@ -72,6 +72,18 @@ import { StatusTag } from '../../shared/ui/StatusTag/StatusTag';
 import { scheduleCronRule } from '../../shared/utils/scheduleCron';
 import { scheduleTimeZoneRules } from '../../shared/utils/scheduleTimeZone';
 
+function planTextRules(label: string) {
+  return [
+    { required: true, whitespace: true, message: '请输入' + label },
+    { max: 128, transform: (value?: string) => value?.trim(), message: label.trim() + '不能超过 128 个字符' }
+  ];
+}
+
+const intervalRules = [
+  { required: true, message: '请输入间隔秒数' },
+  { type: 'integer' as const, min: 1, max: 2_147_483_647, message: '秒数必须是 1 至 2147483647 的正整数' }
+];
+
 type ScheduleFilters = {
   keyword?: string;
   enabled?: boolean;
@@ -175,7 +187,6 @@ const definitionScopeLabels = {
 const tableLinkButtonStyle = { height: 'auto', padding: 0, fontWeight: 600 };
 
 export function ScheduledTasksPage() {
-  const submitScheduleLock = useSubmissionLock();
   const changeScheduleStatusLock = useSubmissionLock();
   const triggerScheduleLock = useSubmissionLock();
   const changeDefinitionStatusLock = useSubmissionLock();
@@ -382,14 +393,7 @@ export function ScheduledTasksPage() {
     scheduleForm.resetFields();
   }
 
-
-
-
-
-
-
   async function submitSchedule(values: ScheduleFormValues) {
-    return submitScheduleLock.run(async () => {
     let nextParameters: Record<string, unknown>;
     try {
       nextParameters = parametersEditorRef.current?.validate() ?? parameters;
@@ -409,14 +413,14 @@ export function ScheduledTasksPage() {
       closeScheduleModal();
       await loadSchedules();
     } catch (failure) {
-      message.error('运行计划保存失败');
-
+      if (!editingSchedule && failure instanceof ApiError && failure.code === 'SCHEDULED_TASK_SCHEDULE_CODE_EXISTS') {
+        scheduleEditor.reportFieldError(scheduleForm, 'scheduleCode', '计划编码已存在，请更换编码');
+        return;
+      }
       throw failure;
     } finally {
       setAction(null);
     }
-
-    });
   }
 
   async function changeScheduleStatus(schedule: ScheduledTaskSchedule, enabled: boolean) {
@@ -849,7 +853,7 @@ export function ScheduledTasksPage() {
     }
   ];
 
-    const modalEditor1 = useEditorInteraction({ open: Boolean(scheduleModalOpen), busy: false, onClose: closeScheduleModal });
+  const scheduleEditor = useEditorInteraction({ open: scheduleModalOpen, onClose: closeScheduleModal });
   const createAction = (
     <PermissionGate permissions={['scheduled-task:schedule:write']}>
       <Button type="primary" icon={<PlusOutlined aria-hidden />} disabled={referenceLoading || Boolean(referenceError) || !firstActiveDefinition} onClick={openCreateModal}>新增计划</Button>
@@ -996,25 +1000,26 @@ export function ScheduledTasksPage() {
       >
         {viewingDefinitionDetail && renderDefinitionDetail(viewingDefinitionDetail)}
       </Modal>
-      <Modal maskClosable={!modalEditor1.pending} keyboard={!modalEditor1.pending} closable={!modalEditor1.pending} cancelButtonProps={{ ...({}), disabled: modalEditor1.pending }} confirmLoading={modalEditor1.pending}
+      <Modal
+        maskClosable={!scheduleEditor.pending} keyboard={!scheduleEditor.pending} closable={!scheduleEditor.pending}
         open={scheduleModalOpen}
         title={editingSchedule ? '编辑运行计划' : '新增运行计划'}
-        onCancel={() => void modalEditor1.close()}
+        onCancel={() => void scheduleEditor.close()}
         destroyOnHidden
         footer={[
-          <Button key="cancel" disabled={modalEditor1.pending} onClick={() => void modalEditor1.close()}>取消</Button>,
+          <Button key="cancel" disabled={scheduleEditor.pending} onClick={() => void scheduleEditor.close()}>取消</Button>,
           <Button
             key="submit"
             type="primary"
-            loading={modalEditor1.pending}
+            loading={scheduleEditor.pending}
             onClick={() => scheduleForm.submit()}
           >
             保存计划
           </Button>
         ]}
       >
-      {modalEditor1.error && <Alert type="error" showIcon message={modalEditor1.error} />}
-        <Form scrollToFirstError={{ focus: true }} disabled={modalEditor1.pending} onValuesChange={modalEditor1.markDirty} form={scheduleForm} layout="vertical" onFinish={(values) => modalEditor1.submit(async () => { await (submitSchedule)(values); }, scheduleForm)}>
+        {scheduleEditor.error && <Alert type="error" showIcon message={scheduleEditor.error} />}
+        <Form scrollToFirstError={{ focus: true }} disabled={scheduleEditor.pending} onValuesChange={scheduleEditor.markDirty} form={scheduleForm} layout="vertical" onFinish={values => scheduleEditor.submit(() => submitSchedule(values), scheduleForm)}>
           {editingSchedule && (
             <Form.Item label="执行范围">
               <Typography.Text>{executionScopeLabels[editingSchedule.executionScope]}</Typography.Text>
@@ -1026,7 +1031,7 @@ export function ScheduledTasksPage() {
           <Form.Item label="任务模板" name="definitionId" rules={[{ required: true, message: '请选择任务模板' }]}>
             <Select
               aria-label="任务模板"
-              disabled={Boolean(editingSchedule) || modalEditor1.pending}
+              disabled={Boolean(editingSchedule) || scheduleEditor.pending}
               options={definitions.map((definition) => ({
                 label: definition.enabled ? definition.definitionName : definition.definitionName + '（已停用）',
                 value: definition.id,
@@ -1034,10 +1039,10 @@ export function ScheduledTasksPage() {
               }))}
             />
           </Form.Item>
-          <Form.Item label="计划编码" name="scheduleCode" rules={[{ required: true, message: '请输入计划编码' }]}>
-            <Input aria-label="计划编码" disabled={(Boolean(editingSchedule)) || modalEditor1.pending} />
+          <Form.Item label="计划编码" name="scheduleCode" rules={planTextRules('计划编码')}>
+            <Input aria-label="计划编码" disabled={(Boolean(editingSchedule)) || scheduleEditor.pending} />
           </Form.Item>
-          <Form.Item label="计划名称" name="scheduleName" rules={[{ required: true, message: '请输入计划名称' }]}>
+          <Form.Item label="计划名称" name="scheduleName" rules={planTextRules('计划名称')}>
             <Input aria-label="计划名称" />
           </Form.Item>
           <Space size={12} style={{ width: '100%' }} align="start">
@@ -1066,23 +1071,23 @@ export function ScheduledTasksPage() {
             <Form.Item
               label="固定延迟秒数"
               name="fixedDelaySeconds"
-              rules={[{ required: true, message: '请输入固定延迟秒数' }]}
+              rules={intervalRules}
             >
-              <InputNumber aria-label="固定延迟秒数" min={1} precision={0} style={{ width: '100%' }} />
+              <InputNumber aria-label="固定延迟秒数" style={{ width: '100%' }} />
             </Form.Item>
           ) : selectedTriggerType === 'FIXED_RATE' ? (
             <Form.Item
               label="固定频率秒数"
               name="fixedRateSeconds"
-              rules={[{ required: true, message: '请输入固定频率秒数' }]}
+              rules={intervalRules}
             >
-              <InputNumber aria-label="固定频率秒数" min={1} precision={0} style={{ width: '100%' }} />
+              <InputNumber aria-label="固定频率秒数" style={{ width: '100%' }} />
             </Form.Item>
           ) : (
             <Form.Item
               label="Cron 表达式"
               name="cronExpression"
-              rules={[{ required: true, whitespace: true, message: '请输入 Cron 表达式' }, scheduleCronRule]}
+              rules={[...planTextRules(' Cron 表达式'), scheduleCronRule]}
             >
               <Input aria-label="Cron 表达式" />
             </Form.Item>
@@ -1093,7 +1098,7 @@ export function ScheduledTasksPage() {
             dependencies={['definitionId']}
             rules={selectedDefinition?.taskKind === 'HTTP_CALLBACK' ? [{ required: true, message: '请选择 HTTP 端点' }] : []}
           >
-            <HttpProfileSelect disabled={selectedDefinition?.taskKind !== 'HTTP_CALLBACK' || modalEditor1.pending} />
+            <HttpProfileSelect disabled={selectedDefinition?.taskKind !== 'HTTP_CALLBACK' || scheduleEditor.pending} />
           </Form.Item>
           <PermissionGate permissions={['http-client:profile:read']}><Link to="/platform/http-endpoint-profiles">管理 HTTP 端点</Link></PermissionGate>
           <Form.Item label="执行参数">
@@ -1101,7 +1106,7 @@ export function ScheduledTasksPage() {
               ref={parametersEditorRef}
               value={parameters}
               onChange={setParameters}
-              onEdit={modalEditor1.markDirty}
+              onEdit={scheduleEditor.markDirty}
               addButtonLabel="新增执行参数"
               emptyText="暂无执行参数"
               ariaLabelPrefix="执行参数"

@@ -218,7 +218,7 @@ export function createScheduledTasks(enqueue: Enqueue) {
       const definitionId = current?.definitionId ?? body.definitionId;
       const definition = record(definitions, (row) => row.id === definitionId);
       if (!current && plans.some((row) => row.scheduleCode === body.scheduleCode))
-        throw new MockFailure('计划编码已存在');
+        throw new MockFailure('计划编码已存在', 409, 'SCHEDULED_TASK_SCHEDULE_CODE_EXISTS');
       const httpEndpointProfileId =
         definition.taskKind === 'HTTP_CALLBACK'
           ? requireProfile(body.httpEndpointProfileId, current?.httpEndpointProfileId)

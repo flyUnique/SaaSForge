@@ -5,6 +5,7 @@ import { PlatformConsoleAuthProvider } from '../../features/auth/AuthProvider';
 import type { PlatformConsoleAuthState } from '../../types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiError } from '../../shared/api/httpClient';
 import { ScheduledTasksPage } from './ScheduledTasksPage';
 
 const scheduledTaskApiMock = vi.hoisted(() => ({
@@ -33,6 +34,37 @@ const auth: PlatformConsoleAuthState = {
 };
 
 describe('ScheduledTasksPage', () => {
+  it('rejects blank fields before submission and returns focus to a conflicting code after the request', async () => {
+    const user = userEvent.setup();
+    const create = scheduledTaskApiMock.createScheduledTaskSchedule;
+    create.mockRejectedValueOnce(new ApiError('validation', 'conflict', 409, 'SCHEDULED_TASK_SCHEDULE_CODE_EXISTS'));
+    create.mockResolvedValueOnce(schedule());
+    renderPage();
+    const open = screen.getByRole('button', { name: '新增计划' });
+    await waitFor(() => expect(open).toBeEnabled());
+    await user.click(open);
+    const form = within(await screen.findByRole('dialog'));
+    const code = form.getByRole('textbox', { name: '计划编码' });
+    const name = form.getByRole('textbox', { name: '计划名称' });
+    const save = form.getByRole('button', { name: '保存计划' });
+    fireEvent.change(code, { target: { value: '   ' } });
+    fireEvent.change(name, { target: { value: '   ' } });
+    await user.click(save);
+    expect(await form.findByText('请输入计划编码')).toBeVisible();
+    expect(form.getByText('请输入计划名称')).toBeVisible();
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.change(code, { target: { value: 'first' } });
+    fireEvent.change(name, { target: { value: '  月末巡检 ' } });
+    await user.click(save);
+    expect(await form.findByText('计划编码已存在，请更换编码')).toBeVisible();
+    await waitFor(() => expect(code).toHaveFocus());
+    fireEvent.change(code, { target: { value: ' second ' } });
+    await user.click(save);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ scheduleCode: 'second', scheduleName: '月末巡检' }));
+  });
+
   beforeEach(() => {
     scheduledTaskApiMock.listScheduledTaskDefinitions.mockResolvedValue([definition()]);
     scheduledTaskApiMock.listScheduledTaskSchedules.mockResolvedValue(page([schedule()]));
