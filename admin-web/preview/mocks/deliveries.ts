@@ -63,11 +63,13 @@ export function createDeliveries(
       if (item.recipientType !== 'HTTP_CALLBACK_TARGET') throw new MockFailure('请选择已登记的 HTTP 回调目标');
       return target(item.recipientId);
     });
-    const request = { id: next(), status: targets.some(Boolean) ? 'DISPATCHING' : 'COMPLETED' };
+    // The acceptance response precedes delivery. Only the delivery list knows each recipient's outcome.
+    const request = { id: next(), status: targets.some(Boolean) ? 'DISPATCHING' : 'CREATED' };
     const deliveries = rendered.map((item, index) => {
       const id = next();
       const callback = targets[index];
       const channel = String(item.channel);
+      const failed = Boolean(item.providerErrorCode);
       const row: Fields = {
         id,
         requestId: request.id,
@@ -80,20 +82,22 @@ export function createDeliveries(
         templateVersion: item.templateVersion,
         subjectSnapshot: item.subject,
         bodySnapshot: item.body,
-        status: 'SENT',
-        attempts: 1,
+        status: failed ? 'FAILED' : 'SENT',
+        attempts: failed ? 0 : 1,
         maxAttempts: 3,
         recipientType: item.recipientType,
         recipientId: item.recipientId,
         recipientAddressMask: item.recipientAddressMask,
-        providerCode: callback ? 'http-callback' : channel,
-        sentAt: now(),
+        providerCode: failed ? undefined : callback ? 'http-callback' : channel,
+        providerErrorCode: item.providerErrorCode,
+        providerErrorMessage: item.providerErrorMessage,
+        sentAt: failed ? undefined : now(),
         createdAt: now(),
         updatedAt: now(),
         versionNo: '1'
       };
       if (callback) http.accept(row, callback, mode);
-      else {
+      else if (!failed) {
         const job = enqueue(
           'notification.send-delivery',
           'message_delivery',

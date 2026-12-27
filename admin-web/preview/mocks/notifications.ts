@@ -10,7 +10,11 @@ import type { createMessaging } from './messaging';
 import type { Enqueue } from './operations';
 import { notificationSamples } from './notificationSamples';
 import { historyResult } from './history';
-import { createNotificationTemplates, notificationPublicationActions } from './notificationTemplates';
+import {
+  createNotificationTemplates,
+  deliveryTemplateCode,
+  notificationPublicationActions
+} from './notificationTemplates';
 import {
   advance,
   keywordMatches,
@@ -194,14 +198,18 @@ export function createNotifications(
     const owner = (params.get('ownerScope') ?? body.ownerScope) === 'APP' ? null : tenantId;
     if (resource === 'templates' && !id && method === 'GET') return catalog.list(owner, params);
     const scoped = catalog.scoped(owner);
-    const renderBindings = (bindings: TemplateBinding[]) =>
-      bindings
-        .filter((item) => !body.testChannel || item.channel === body.testChannel)
-        .map((binding) => {
-          // Rule ownership controls publication. The caller's tenant controls preview and delivery.
-          const match = catalog.requirePublished(tenantId, binding.channel, binding.templateCode);
-          return render(match, binding.channel, body.variables as Fields);
-        });
+    // Publication checks the owner. Preview and delivery use the current tenant.
+    const renderTemplate = (binding: TemplateBinding, code: string) =>
+      render(catalog.requirePublished(tenantId, binding.channel, code), binding.channel, body.variables as Fields);
+    const renderDelivery = (binding: TemplateBinding, phone?: string) => {
+      const code = deliveryTemplateCode(binding, phone);
+      if (code) return renderTemplate(binding, code);
+      return {
+        ...renderTemplate(binding, binding.templateCode),
+        providerErrorCode: 'NOTIFICATION_TEMPLATE_ROUTE_UNRESOLVED',
+        providerErrorMessage: 'message delivery creation failed'
+      };
+    };
     if (resource === 'trigger-definitions')
       return definitions.filter((row) => matchesFields(params, row, ['kind', 'code']));
     if (resource === 'recipient-lookups')
@@ -215,11 +223,18 @@ export function createNotifications(
       return recipientStrategies;
     }
     if (resource === 'requests' && id === 'manual') {
+      const templates = (body.templateBindings as TemplateBinding[]).map((binding) => {
+        // As in filterManualVariables, a missing candidate rejects the whole request before any delivery.
+        catalog.requirePublished(tenantId, binding.channel, binding.templateCode);
+        for (const route of binding.templateRoutes ?? [])
+          catalog.requirePublished(tenantId, binding.channel, route.templateCode);
+        return { channel: binding.channel, render: (phone?: string) => renderDelivery(binding, phone) };
+      });
       const { messages } = resolveRecipients(
         directory,
         body.recipientStrategies as RecipientStrategyBinding[],
-        renderBindings(body.templateBindings as TemplateBinding[]),
-        body
+        body,
+        templates
       );
       return deliveries.send(messages, String(body.idempotencyKey), body.mqBindingCode);
     }
@@ -253,8 +268,14 @@ export function createNotifications(
     const current = id ? record(list, (row) => row.id === id) : undefined;
     if (current && action === 'test') {
       if (isRule) validateRule(current, tenantId);
+      const bindings = isRule
+        ? (JSON.parse(String(current.templateBindings)) as TemplateBinding[]).filter(
+            (item) => !body.testChannel || item.channel === body.testChannel
+          )
+        : [];
+      // A rule preview always renders the default template, even when a trial recipient is provided.
       const rendered = isRule
-        ? renderBindings(JSON.parse(String(current.templateBindings)))
+        ? bindings.map((binding) => renderTemplate(binding, binding.templateCode))
         : (current.channels as string[])
             .filter((channel) => !body.testChannel || body.testChannel === channel)
             .map((channel) => render(current, channel, body.variables as Fields));
@@ -274,20 +295,33 @@ export function createNotifications(
                 detail: '本次真发临时覆盖为 ' + target.description + '（规则原策略未改库）'
               }
             ]
-          : resolveRecipients(directory, JSON.parse(String(current.recipientStrategy)), rendered, body).diagnostics;
+          : resolveRecipients(directory, JSON.parse(String(current.recipientStrategy)), body).diagnostics;
       const sent = target
         ? deliveries.send(
-            rendered.map((item) => ({ ...item, ...target.recipient })),
+            rendered.map((item, index) => ({
+              ...(isRule
+                ? renderDelivery(
+                    bindings[index],
+                    (body.testRecipient as { phoneNumber?: string } | undefined)?.phoneNumber
+                  )
+                : item),
+              ...target.recipient
+            })),
             undefined,
             isRule ? current.mqBindingCode : undefined
           )
         : null;
       const accepted = sent?.request.status === 'DISPATCHING';
+      const failed = sent?.deliveries.find((item) => item.status === 'FAILED');
       return {
         dryRun: !body.liveSend,
-        success: true,
-        status: disabled ? 'RULE_DISABLED' : accepted ? 'ACCEPTED' : 'OK',
-        message: disabled ? '规则已停用，干跑校验通过，真实发送将被拒绝' : undefined,
+        success: !failed,
+        status: disabled ? 'RULE_DISABLED' : failed ? 'FAILED' : accepted ? 'ACCEPTED' : 'OK',
+        message: disabled
+          ? '规则已停用，干跑校验通过，真实发送将被拒绝'
+          : failed
+            ? failed.channel + ' 通道已调用但失败：' + failed.providerErrorCode + '。收件人：' + target?.description
+            : undefined,
         requestId: sent?.request.id,
         deliveries:
           sent?.deliveries.map(

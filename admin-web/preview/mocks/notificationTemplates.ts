@@ -46,6 +46,24 @@ function checkTemplateConfig(body: Fields) {
   return JSON.stringify(config);
 }
 
+// Same two regions as DefaultSmsPhoneRegionClassifier. This demo has no business contact resolver.
+function smsRegion(phone?: string) {
+  const value = phone?.trim().replace(/[\s-]/g, '') ?? '';
+  if (/^\+861\d{10}$/.test(value)) return 'MAINLAND_CN';
+  if (/^\+852[4-9]\d{7}$/.test(value)) return 'HONG_KONG';
+}
+
+// Only a required route with no match and no default produces a failed delivery.
+export function deliveryTemplateCode(binding: TemplateBinding, phone?: string) {
+  if (!binding.routeStrategy) return binding.templateCode;
+  const region = binding.channel === 'SMS' ? smsRegion(phone) : undefined;
+  const match = region && binding.templateRoutes?.find((route) => route.routeKey === region);
+  if (match) return match.templateCode;
+  if (binding.routeStrategy.required === false || binding.fallbackPolicy === 'DEFAULT_TEMPLATE')
+    return binding.templateCode;
+  return undefined;
+}
+
 export function createNotificationTemplates(templates: Fields[], next: () => string) {
   const scoped = (owner: string | null) =>
     templates.filter((row) => row.tenantId === owner).sort((a, b) => Number(b.version) - Number(a.version));

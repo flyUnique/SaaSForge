@@ -325,6 +325,7 @@
         "messagesHttp.spec.ts",
         "messageTemplates.spec.ts",
         "messageRules.spec.ts",
+        "messageRouting.spec.ts",
         "messageAccounts.spec.ts",
         "messageSignature.spec.ts",
         "messageAttachments.spec.ts"

@@ -78,20 +78,19 @@ function address(recipientType: string, recipientId: string) {
 export function resolveRecipients(
   directory: Directory,
   strategies: RecipientStrategyBinding[],
-  rendered: Fields[],
-  body: Fields
+  body: Fields,
+  templates: { channel: string; render: (phone?: string) => Fields }[] = []
 ) {
   const unique = new Map<string, Fields>();
   const diagnostics = strategies.map((strategy) => {
     const resolved = targets(strategy, directory, { ...taskSample, ...(body.variables as Fields) });
     if (strategy.required && resolved.length === 0) throw new MockFailure('未找到符合条件的收件人');
-    for (const item of rendered) {
-      const channel = String(item.channel);
+    for (const { channel, render } of templates) {
       if (!strategy.channels.some((c) => c === channel)) continue;
       for (const { recipientType, recipientId, channels } of resolved) {
         if (!channels.includes(channel)) continue;
         unique.set([channel, recipientType, recipientId].join(':'), {
-          ...item,
+          ...render(recipientType === 'PHONE_NUMBER' ? recipientId : undefined),
           ...address(recipientType, recipientId)
         });
       }
