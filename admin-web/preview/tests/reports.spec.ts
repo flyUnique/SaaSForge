@@ -241,6 +241,17 @@ test('从更多操作取消和确认报表归档，按归档状态筛选，重�
   await dialog.getByRole('button', { name: '确认归档' }).click();
   await expect(row).toContainText('已归档');
   await expect(run).toHaveCount(0);
+  async function checkStatus(enabled: boolean) {
+    const history = button(row, '版本历史');
+    await history.click();
+    const published = dialog.locator('.metadata-version-list li');
+    await expect(published).toHaveCount(1);
+    await expect(published.filter({ hasText: '当前生效' })).toHaveCount(enabled ? 1 : 0);
+    await expect(published).toContainText('已发布');
+    await page.keyboard.press('Escape');
+    await expect(history).toBeFocused();
+  }
+  await checkStatus(false);
   await choose(page, page.getByRole('combobox', { name: '启用状态' }), '已归档');
   await page.getByRole('button', { name: '查询', exact: true }).click();
   await expect(page.locator('tr[data-row-key]')).toHaveCount(1);
@@ -249,6 +260,7 @@ test('从更多操作取消和确认报表归档，按归档状态筛选，重�
   await page.getByRole('button', { name: '重置', exact: true }).click();
   await expect(row).toContainText('已启用');
   await expect(run).toBeEnabled();
+  await checkStatus(true);
   await page.getByRole('tab', { name: '运行运维' }).click();
   await expect(page.locator('.report-cache-stats')).toContainText('失效1降级0条目1');
 });

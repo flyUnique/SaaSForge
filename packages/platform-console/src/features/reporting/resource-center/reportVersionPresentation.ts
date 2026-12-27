@@ -1,4 +1,6 @@
 import type { MetadataVersionPresentation } from '../../../entities/metadata-change/types';
+import { reportVersionStatuses } from '../../../entities/reporting/definitionTypes';
+import { reportVersionStatusLabel } from '../designer/reportVersionPresentation';
 
 function object(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -19,6 +21,7 @@ function workbookSummary(value: unknown): string {
 
 export const reportVersionPresentation: MetadataVersionPresentation = {
   resourceLabel: '报表',
+  lifecycleLabels: Object.fromEntries(reportVersionStatuses.map(status => [status, reportVersionStatusLabel(status)])),
   fields: [
     { path: '/title', label: '标题' }, { path: '/schemaVersion', label: '内容格式版本' },
     { path: '/parameters', label: '输入参数', summarizeValue: value => countSummary(value, '个参数', '未配置参数') },

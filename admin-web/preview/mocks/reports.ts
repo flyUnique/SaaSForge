@@ -585,9 +585,11 @@ export function createReportsDemo(
           .map((row) => ({
             id: row.id,
             revisionNo: row.revisionNo,
-            versionNo: row.versionNo,
+            versionNo: `${row.id}:${row.versionNo}:${row.definitionContentDigest}`,
+            native: true,
+            changedAt: row.updatedAt,
             status: row.status,
-            effective: report.currentPublishedVersionId === row.id,
+            effective: report.enabled && row.status === 'PUBLISHED' && report.currentPublishedVersionId === row.id,
             snapshot: row.definition,
             actions: publicationActions(row.status === 'DRAFT', Boolean(row.validation?.successful)),
             apply: () =>

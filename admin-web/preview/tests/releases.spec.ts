@@ -1111,6 +1111,21 @@ async function inspectDailyVersions(page: Page, versions: string[]) {
   await expect(drawer.getByText(/^版本 \d+$/)).toHaveCount(versions.length);
   await drawer.getByRole('button', { name: '关闭', exact: true }).last().click();
   await expect(drawer).toBeHidden();
+  const history = row.getByRole('button', { name: '版本历史' });
+  await history.click();
+  const entries = drawer.locator('.metadata-version-list li');
+  await expect(entries).toHaveCount(versions.length);
+  for (const [index, status] of versions.entries()) {
+    const entry = entries.filter({ has: page.getByText('版本 ' + (index + 1), { exact: true }) });
+    await expect(entry).toContainText(status);
+    await expect(entry.locator('time')).toBeVisible();
+  }
+  await expect(entries.filter({ hasText: '当前生效' })).toHaveCount(1);
+  await expect(entries.filter({ hasText: '当前生效' })).toContainText('版本 ' + (versions.indexOf('已发布') + 1));
+  await expect(drawer).not.toContainText('时间未记录');
+  await expect(drawer).not.toContainText('WITHDRAWN');
+  await page.keyboard.press('Escape');
+  await expect(history).toBeFocused();
   return row;
 }
 
