@@ -79,7 +79,7 @@ test('规则回放诊断精确匹配页码、规则和原件，重置还原两�
   await expect(main.getByRole('button', { name: /查看原生 File/ })).toHaveCount(0);
 });
 
-test('解析对比选择基线后提交评估，能从执行时间线分别读取候选及基线的原生 OCR 结果', async ({ consolePage: page }) => {
+async function runWithBaseline(page: Page) {
   await openMenu(page, '/platform/file-parsing/profiles');
   const main = page.locator('main');
   await main.locator('tr[data-row-key]').filter({ hasText: '批量文档解析' }).getByText('查看', { exact: true }).click();
@@ -96,6 +96,45 @@ test('解析对比选择基线后提交评估，能从执行时间线分别读�
   await form.getByRole('button', { name: /基线 .* ID 301/ }).click();
   await submit.click();
   await expect(main).toContainText('通过 1 · 差异 0');
+  return main;
+}
+
+test('基线与候选逐项精确比较，两侧与预期分别忽略证据，定位文件编号跟随工作区结果侧', async ({ consolePage: page }) => {
+  const main = await runWithBaseline(page);
+  const direction = main.getByRole('combobox', { name: '比较方向' });
+  const workspaceSide = main.getByRole('combobox', { name: '工作区结果侧' });
+  const compare = main.getByRole('tab', { name: '版本差异' });
+  const panel = main.getByRole('tabpanel', { name: '版本差异' });
+  const inspector = main.getByRole('complementary', { name: '字段规则与来源' });
+  const path = '/fieldEvidence/1/debugRawFileId';
+  const locate = panel.getByRole('button', { name: '定位差异字段 ' + path, exact: true });
+  const previous: string[] = [];
+  for (const side of ['候选', '基线']) {
+    if (side === '基线') await choose(page, workspaceSide, side);
+    await compare.click();
+    await expect(panel.locator('.ant-select-selection-item')).toContainText(side + '与 Golden 预期');
+    await expect(panel).toContainText('PASS');
+    await choose(page, direction, '基线与候选');
+    await expect(panel).toContainText('FAIL');
+    await expect(panel.getByRole('button', { name: /定位差异字段 \/fieldEvidence\/\d+\/debugRawFileId/ })).toHaveCount(
+      2
+    );
+    const row = panel.getByRole('row').filter({ hasText: path });
+    const ids = await row.locator('pre.golden-literal').allTextContents();
+    expect(ids).toHaveLength(2);
+    expect(ids[0]).not.toEqual(ids[1]);
+    if (side === '基线') expect(ids).toEqual(previous);
+    else previous.push(...ids);
+    await locate.click();
+    await expect(inspector.getByRole('checkbox', { name: '显示完整输出' })).toBeChecked();
+    await expect(inspector.getByRole('button', { name: '选择字段 ' + path })).toHaveAttribute('aria-pressed', 'true');
+    await expect(inspector.locator('.golden-field-detail pre')).toHaveText(ids[side === '基线' ? 0 : 1]);
+    await expect(main.getByRole('tab', { name: '原文联动' })).toHaveAttribute('aria-selected', 'true');
+  }
+});
+
+test('解析对比选择基线后提交评估，能从执行时间线分别读取候选及基线的原生 OCR 结果', async ({ consolePage: page }) => {
+  const main = await runWithBaseline(page);
   await main.getByText('执行诊断', { exact: true }).click();
   await expect(main).toContainText('OCR_CALL');
   const technical = (role: string) =>

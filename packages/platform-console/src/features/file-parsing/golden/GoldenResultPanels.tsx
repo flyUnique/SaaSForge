@@ -1,20 +1,26 @@
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { Alert, Button, Collapse, Descriptions, Empty, Select, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
-import type { FileParseDebugDiff, FileParseDiagnosticEntry, FileParseGoldenComparison } from '../../../entities/file-parsing/debugTypes';
+import type { FileParseDebugDiff, FileParseDebugSide, FileParseDiagnosticEntry, FileParseGoldenComparison } from '../../../entities/file-parsing/debugTypes';
 import { DiagnosticProof, DiagnosticValueState } from '../diagnostics/FileParseDiagnostics';
 import { GoldenDifferenceValue } from './GoldenDifferenceValue';
 
 type ComparisonKind = Exclude<keyof FileParseDebugDiff, 'schemaVersion'>;
-export function GoldenComparisonPanel({ value, onLocate }: { value?: FileParseDebugDiff; onLocate?: (kind: ComparisonKind, path: string) => void }) {
-  const [kind, setKind] = useState<ComparisonKind>('candidateGolden');
+type ComparisonProps = {
+  value?: FileParseDebugDiff;
+  side?: FileParseDebugSide;
+  onDirectionChange?: () => void;
+  onLocate?: (kind: ComparisonKind, path: string) => void;
+};
+export function GoldenComparisonPanel({ value, side, onDirectionChange, onLocate }: ComparisonProps) {
+  const [kind, setKind] = useState<ComparisonKind>(side === 'BASELINE' ? 'baselineGolden' : 'candidateGolden');
   const comparison: FileParseGoldenComparison | undefined = value?.[kind];
   return <Space direction="vertical" className="golden-full-width" size="middle">
-    <Select aria-label="比较方向" style={{ width: '100%' }} value={kind} onChange={setKind} options={[{ value: 'candidateGolden', label: '候选与 Golden 预期' }, { value: 'baselineGolden', label: '基线与 Golden 预期' }, { value: 'baselineCandidate', label: '基线与候选' }]} />
+    <Select aria-label="比较方向" style={{ width: '100%' }} value={kind} onChange={next => { setKind(next); onDirectionChange?.(); }} options={[{ value: 'candidateGolden', label: '候选与 Golden 预期' }, { value: 'baselineGolden', label: '基线与 Golden 预期' }, { value: 'baselineCandidate', label: '基线与候选' }]} />
     {!comparison ? <Empty description="此运行没有该比较结果" /> : <>
       <Space><Tag color={comparison.status === 'PASS' ? 'green' : comparison.status === 'FAIL' ? 'gold' : 'red'}>{comparison.status}</Tag>{comparison.errorCode && <Typography.Text type="danger">{comparison.errorCode}</Typography.Text>}</Space>
       {comparison.truncated && <Alert type="warning" message="差异已截断，仅展示服务端实际采集的内容" />}
-      <ResponsiveTable rowKey="key" dataSource={comparison.differences.map((item, index) => ({ ...item, key: `${item.path}:${item.reason}:${index}` }))} pagination={{ pageSize: 20, showSizeChanger: false }} size="small" scroll={{ x: 500 }} columns={[
+      <ResponsiveTable key={kind} rowKey="key" dataSource={comparison.differences.map((item, index) => ({ ...item, key: `${item.path}:${item.reason}:${index}` }))} pagination={{ pageSize: 20, showSizeChanger: false }} size="small" scroll={{ x: 500 }} columns={[
         { title: '字段路径', dataIndex: 'path', render: (path: string) => onLocate ? <Button type="link" aria-label={`定位差异字段 ${path || '(根)'}`} onClick={() => onLocate(kind, path)}>{path || '(根)'}</Button> : <Typography.Text code>{path || '(根)'}</Typography.Text> },
         { title: '原因', dataIndex: 'reason' },
         { title: '预期', dataIndex: 'expected', render: (node: FileParseGoldenComparison['differences'][number]['expected'], difference: FileParseGoldenComparison['differences'][number]) => <GoldenDifferenceValue kind={difference.expectedKind} value={node} /> },

@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithDesign } from '../../../test-support/renderWithDesign';
 import { parseFileParseDebugDiff } from '../../../shared/api/fileParsingDebugContract';
@@ -53,4 +53,28 @@ it('uses the same missing and omitted summary semantics in run-case results', as
   renderWithDesign(<GoldenRunCaseResult runId="7" runCaseId="8" hasBaseline={false} state="ERROR" resultAvailable errorCode="QUALITY_REJECTED" />);
   expect(await screen.findByText('数组 · 摘要已省略')).toBeVisible();
   expect(screen.getByText('字段不存在')).toBeVisible();
+});
+
+it('starts on the selected side and resets the differences page when changing comparisons', async () => {
+  const change = vi.fn();
+  const comparison = (label: string) => ({
+    status: 'FAIL', truncated: false, errorCode: null,
+    differences: Array.from({ length: 21 }, (_, index) => ({
+      path: '/' + label + '/' + index, reason: 'VALUE', expectedKind: 'NUMBER', actualKind: 'NUMBER', expected: 2, actual: 3
+    }))
+  });
+  const value = parseFileParseDebugDiff(parseJsonSource(JSON.stringify({
+    schemaVersion: 'file-parse-debug-diff/v2',
+    candidateGolden: comparison('candidate'), baselineGolden: comparison('baseline')
+  })));
+  renderWithDesign(<GoldenComparisonPanel value={value} side="BASELINE" onDirectionChange={change} />);
+  expect(screen.getByText('/baseline/0')).toBeVisible();
+  expect(screen.queryByText('/baseline/20')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByTitle('2'));
+  expect(await screen.findByText('/baseline/20')).toBeVisible();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '比较方向' }));
+  fireEvent.click(await screen.findByText('候选与 Golden 预期'));
+  expect(change).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText('/candidate/0')).toBeVisible();
+  expect(screen.queryByText('/candidate/20')).not.toBeInTheDocument();
 });

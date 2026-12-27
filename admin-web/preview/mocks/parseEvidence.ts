@@ -1,4 +1,4 @@
-import { assertions } from './goldenComparison';
+import { exactAssertions } from './goldenComparison';
 import { zipSync } from 'fflate';
 import { checksum, matchesFields, record, type DemoRequest } from './runtime';
 import { sampleArtifact, sampleDocument, type createParseRequests } from './parseRequests';
@@ -22,7 +22,12 @@ export function offsetPage<T>(items: T[], params: URLSearchParams) {
   return items.slice(offset, offset + limit);
 }
 // Only the fields are business expectations. Source IDs belong to the selected request.
-export const layoutAssertions = { ...assertions, ignoredPaths: ['/fieldEvidence'] };
+export const layoutAssertions = {
+  ...exactAssertions,
+  ignoredPaths: ['/fieldEvidence'],
+  expectedPageCount: 2,
+  expectedCandidateCount: 1
+};
 const blocks = [
   { blockId: 'code', left: 0.4, right: 0.566 },
   { blockId: 'department', left: 0.1, right: 0.21 }

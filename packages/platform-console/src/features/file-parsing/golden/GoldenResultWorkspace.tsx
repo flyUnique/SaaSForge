@@ -118,7 +118,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
     <section ref={viewport} tabIndex={-1} className="golden-result-viewport" data-active={smallPane === 'document'} aria-label="原文与差异">
       <ConsoleTabs tabListLabel="结果视图" activeKey={canvas} onChange={setCanvas} items={[
         { key: 'document', label: '原文联动', children: <div className="golden-canvas-scroll">{canvasBody}</div> },
-        { key: 'compare', label: '版本差异', children: <div className="golden-canvas-scroll"><QueryFeedback query={diff} /><GoldenComparisonPanel value={diff.data} onLocate={(kind, path) => {
+        { key: 'compare', label: '版本差异', children: <div className="golden-canvas-scroll"><QueryFeedback query={diff} /><GoldenComparisonPanel side={selection.side} value={diff.data} onDirectionChange={() => setDifferenceNotice(undefined)} onLocate={(kind, path) => {
           if ((kind === 'candidateGolden' && selection.side !== 'CANDIDATE') || (kind === 'baselineGolden' && selection.side !== 'BASELINE')) { setDifferenceNotice({ message: '此比较对应另一个结果侧，请先切换结果侧。' }); return; }
           const located = outcome ? findDifferenceField(outcome, path) : null;
           if (!located) { setDifferenceNotice({ message: `差异路径 ${path || '(根)'} 在当前结果中不存在，未能定位；当前字段和来源选择保持不变。`, nearFields: true }); setSmallPane('inspector'); return; }

@@ -2,7 +2,8 @@ import type { FileParseGoldenAssertions } from '../../../packages/platform-conso
 import Decimal from 'decimal.js';
 import { isRawNumber, MockFailure, type Fields } from './runtime';
 
-export const assertions: FileParseGoldenAssertions = {
+// Match FileParseGoldenAssertions.exact() when comparing two captured results.
+export const exactAssertions: FileParseGoldenAssertions = {
   ignoredPaths: [],
   decimalTolerances: {},
   arrayKeys: {},
@@ -11,8 +12,8 @@ export const assertions: FileParseGoldenAssertions = {
   canonicalDatePaths: [],
   expectedErrorCode: null,
   maximumDifferences: 100,
-  expectedPageCount: 2,
-  expectedCandidateCount: 1
+  expectedPageCount: null,
+  expectedCandidateCount: null
 };
 
 function numberText(value: unknown) {

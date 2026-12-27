@@ -14,7 +14,7 @@ import type {
   FileParseDebugTargetSelection
 } from '../../../packages/platform-console/src/entities/file-parsing/debugTypes';
 import { createEvidence, layoutAssertions, layoutEvidence, offsetPage } from './parseEvidence';
-import { assertions, compareGolden, validateGolden } from './goldenComparison';
+import { compareGolden, exactAssertions, validateGolden } from './goldenComparison';
 import { sampleDocument, sampleArtifact, type createParseRequests } from './parseRequests';
 import { rootCode, selectedDecision, technicalFiles } from './parseTimeline';
 import { parseFlowFacts } from './parseFlows';
@@ -34,7 +34,7 @@ type Revision = {
   sourceDigest: string;
   expected: unknown;
   expectedDigest: string;
-  assertions: typeof assertions;
+  assertions: typeof exactAssertions;
   actionAt: string;
   retiredAt: string | null;
 };
@@ -200,7 +200,7 @@ export function createGolden(
         ? {
             candidateGolden,
             baselineGolden: compareGolden(revision.expected, baseline.value, revision.assertions, counts),
-            baselineCandidate: compareGolden(baseline.value, candidate.value, revision.assertions, counts)
+            baselineCandidate: compareGolden(baseline.value, candidate.value, exactAssertions, counts)
           }
         : { candidateGolden };
       const output = {
