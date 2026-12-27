@@ -11,7 +11,7 @@ const template={id:'100',templateCode:'sample',templateName:'Sample',bizScene:'G
 const base={templateId:'100',status:'DRAFT',documentTemplateId:'201',documentRevisionId:'202',documentMappingId:'203',variableSchema:{type:'object',properties:{}},signerSchema:[{signerKey:'party',allowedSignerTypes:['PERSON'],signerRole:'对方',source:'BUSINESS_PARTY',signOrder:1,required:false}],signFieldSchema:[],sampleData:{},validationStatus:'NOT_VALIDATED',validationErrors:[],previewInputHash:'saved-preview',rowVersionNo:'9007199254740993123',signingOptions:{entities:[{id:'1',signingEntityId:'101',defaultOption:true}],signers:[{id:'2',signingAuthorizationId:'102',defaultOption:true}],seals:[]},createdAt:time,updatedAt:time};
 const versions=[{...base,id:'102',versionNo:'2',versionName:'Draft A'},{...base,id:'101',versionNo:'1',versionName:'Draft B'}];
 const page=(items:unknown[])=>({items,total:items.length,pageNo:1,pageSize:100,totalPages:1,hasNext:false});
-function renderPanel(manage=true){const auth={me:{app:{appId:'2',appCode:'test',appName:'Test',appVersion:'0'},tenant:{tenantId:'9',tenantCode:'test',tenantName:'Test',tenantType:'ADMIN',tenantVersion:'0'},principal:{principalId:'1',principalType:'SYS_USER',displayName:'Fixture',userType:'INTERNAL'},roleCodes:[],permissionCodes:[],dataScopes:[],primaryOrgId:null,orgIds:[],positionIds:[],traceId:null,authMethod:'BEARER'},sessionVersion:'test',permissionsSet:new Set(manage?['contract:template:read','contract:template:manage']:['contract:template:read']),rolesSet:new Set(),isAuthenticated:true,isInitializing:false,isSwitchingTenant:false,availableTenants:[],logout:vi.fn(),loadAvailableTenants:vi.fn(),switchTenant:vi.fn(),refreshMe:vi.fn()} as PlatformConsoleAuthState;return renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><ContractTemplatePanel/></PlatformConsoleAuthProvider>);}
+function renderPanel(manage=true){const auth={me:{app:{appId:'2',appCode:'test',appName:'Test',appVersion:'0'},tenant:{tenantId:'9',tenantCode:'test',tenantName:'Test',tenantType:'ADMIN',tenantVersion:'0'},principal:{principalId:'1',principalType:'SYS_USER',displayName:'Fixture',userType:'INTERNAL'},roleCodes:[],permissionCodes:[],dataScopes:[],primaryOrgId:null,orgIds:[],positionIds:[],traceId:null,authMethod:'BEARER'},sessionVersion:'test',permissionsSet:new Set(manage?['contract:template:read','contract:template:manage','contract:instance:create']:['contract:template:read']),rolesSet:new Set(),isAuthenticated:true,isInitializing:false,isSwitchingTenant:false,availableTenants:[],logout:vi.fn(),loadAvailableTenants:vi.fn(),switchTenant:vi.fn(),refreshMe:vi.fn()} as PlatformConsoleAuthState;return renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><ContractTemplatePanel/></PlatformConsoleAuthProvider>);}
 async function openVersion(manage=true){renderPanel(manage);fireEvent.click(await screen.findByRole('button',{name:'管理版本 Sample'}));fireEvent.click(await screen.findByRole('button',{name:manage?'编辑版本 2':'查看版本 2'}));return screen.findByLabelText('版本名称');}
 beforeEach(()=>{calls.listContractTemplates.mockResolvedValue(page([template]));calls.listContractTemplateVersions.mockResolvedValue(page(versions));calls.listContractDocumentOptions.mockResolvedValue({documents:[]});calls.listSigningIdentities.mockResolvedValue({
   entities: [{ id: '101', entityName: '甲方', status: 'ACTIVE' }],
@@ -99,4 +99,38 @@ it('uses one guarded draft for signing JSON, even for syntactically valid but ma
   expect(layout).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('textbox', { name: '字段标识' })).toHaveValue('STEP_1');
   expect(calls.saveContractTemplateVersion).not.toHaveBeenCalled();
+});
+
+const newerDrafts = {
+  ...page(Array.from({ length: 100 }, (_, i) => ({
+    ...base, id: String(201 - i), versionNo: String(101 - i), versionName: 'Draft ' + (101 - i)
+  }))),
+  total: 101, totalPages: 2, hasNext: true
+};
+
+it('finds the current published version behind a full page of drafts before preparing debug signing', async () => {
+  calls.listContractTemplates.mockResolvedValue(page([{ ...template, currentPublishedVersionId: '101' }]));
+  calls.listContractTemplateVersions.mockResolvedValueOnce(newerDrafts).mockResolvedValueOnce({
+    ...page([{ ...versions[1], status: 'PUBLISHED', validationStatus: 'VALID' }]),
+    total: 101, totalPages: 2, pageNo: 2
+  });
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: '调试签署 Sample' }));
+  expect(await screen.findByRole('button', { name: '开始调试签署' })).toBeEnabled();
+  expect(calls.listContractTemplateVersions.mock.calls).toEqual([
+    ['100', { pageNo: 1, pageSize: 100 }], ['100', { pageNo: 2, pageSize: 100 }]
+  ]);
+});
+
+it('stops scanning history as soon as the debug drawer is closed', async () => {
+  calls.listContractTemplates.mockResolvedValue(page([{ ...template, currentPublishedVersionId: '101' }]));
+  let done!: (value: typeof newerDrafts) => void;
+  calls.listContractTemplateVersions.mockReturnValueOnce(new Promise(resolve => { done = resolve; }));
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: '调试签署 Sample' }));
+  const drawer = await screen.findByRole('dialog', { name: '调试签署流程' });
+  fireEvent.click(within(drawer).getAllByRole('button', { name: '关闭' })[0]);
+  await act(async () => done(newerDrafts));
+  expect(calls.listContractTemplateVersions).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('button', { name: '开始调试签署' })).not.toBeInTheDocument();
 });

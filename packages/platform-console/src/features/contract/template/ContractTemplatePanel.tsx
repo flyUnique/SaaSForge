@@ -12,6 +12,8 @@ import { useDrawerFocusReturn } from '../../../shared/hooks/useDrawerFocusReturn
 import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
+import { DEFAULT_PAGE_QUERY, MAX_PAGE_SIZE, type PageQuery } from '../../../shared/api/pageTypes';
+import { usePaginationState } from '../../../shared/hooks/usePaginationState';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { usePageFeedback } from '../../../shared/design/usePageFeedback';
@@ -160,9 +162,12 @@ export function ContractTemplatePanel() {
   const signerSchemaText = Form.useWatch('signerSchema', draftForm) ?? '[]';
   const signFieldSchemaText = Form.useWatch('signFieldSchema', draftForm) ?? '[]';
   const sampleDataText = Form.useWatch('sampleData', draftForm) ?? '{}';
+  const { pageQuery, setPage, onTablePageChange } = usePaginationState();
+  const [templateTotal, setTemplateTotal] = useState(0);
   const [templates, setTemplates] = useState<ContractTemplate[]>([]);
   const [selectedTemplate, setSelectedTemplate] = useState<ContractTemplate>();
   const [versions, setVersions] = useState<ContractTemplateVersion[]>([]);
+  const [versionPage, setVersionPage] = useState({ ...DEFAULT_PAGE_QUERY, total: 0 });
   const [selectedVersion, setSelectedVersion] = useState<ContractTemplateVersion>();
   const [versionWorkspace, setVersionWorkspace] = useState(false);
   const managerButtons = useRef<Record<string, HTMLElement | null>>({});
@@ -248,19 +253,21 @@ export function ContractTemplatePanel() {
     setLoading(true);
     setError(undefined);
     try {
-      const page = await listContractTemplates({ pageNo: 1, pageSize: 100 });
+      const page = await listContractTemplates(pageQuery);
       if (!isCurrent()) return;
+      if (page.pageNo > 1 && !page.items.length) {
+        setPage(Math.max(1, page.totalPages));
+        return;
+      }
+      setTemplateTotal(page.total);
       setTemplates(page.items);
     } catch (reason) {
       if (!isCurrent()) return;
       setError(errorText(reason, '合同模板加载失败'));
     } finally {
-      if (isCurrent()) {
-      setLoading(false);
-
-      }
+      if (isCurrent()) setLoading(false);
     }
-  }, [requests, ]);
+  }, [pageQuery, requests, setPage]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -380,29 +387,32 @@ export function ContractTemplatePanel() {
     }
   }, [advancedJsonMode, draftForm, preview.state.job, preview.state.status]);
 
-  async function openVersions(template: ContractTemplate) {
+  async function openVersions(template: ContractTemplate, query: PageQuery = DEFAULT_PAGE_QUERY, paging = false) {
     const requestId = ++versionRequestRef.current;
     setSelectedTemplate(template);
     setVersionWorkspace(false);
-    setVersions([]);
+    if (!paging) setVersions([]);
     setVersionListError(undefined);
     setDrawerLoading(true);
     setSelectedVersion(undefined);
     try {
-      const [versionPage, documentCatalog, identityCatalog] = await Promise.all([
-        listContractTemplateVersions(template.id, { pageNo: 1, pageSize: 100 }),
-        listContractDocumentOptions(),
-        listSigningIdentities()
+      const [page, documentCatalog, identityCatalog] = await Promise.all([
+        listContractTemplateVersions(template.id, query),
+        paging ? documents : listContractDocumentOptions(),
+        paging ? directory : listSigningIdentities()
       ]);
       if (versionRequestRef.current !== requestId) return;
-      setVersions(versionPage.items);
+      if (!page.items.length && query.pageNo > 1 && page.totalPages < query.pageNo) {
+        await openVersions(template, { pageNo: Math.max(1, page.totalPages), pageSize: query.pageSize }, paging);
+        return;
+      }
+      setVersionPage({ pageNo: page.pageNo, pageSize: page.pageSize, total: page.total });
+      setVersions(page.items);
       setDocuments(documentCatalog);
       setDirectory(identityCatalog);
-      const preferred = versionPage.items.find((item) => item.id === template.currentPublishedVersionId)
-        ?? versionPage.items[0];
-      selectVersion(preferred, selectableSigningIdentities(identityCatalog), documentCatalog);
     } catch {
       if (versionRequestRef.current !== requestId) return;
+      setVersionPage({ pageNo: query.pageNo, pageSize: query.pageSize, total: 0 });
       setVersionListError('模板版本加载失败，请重新加载版本列表');
     } finally {
       if (versionRequestRef.current === requestId) setDrawerLoading(false);
@@ -411,10 +421,9 @@ export function ContractTemplatePanel() {
 
   function selectVersion(
     row?: ContractTemplateVersion,
-    identityCatalog: ContractSigningIdentityCatalog = identities,
-    documentCatalog: ContractDocumentOptionCatalog = documents
+    identityCatalog: ContractSigningIdentityCatalog = identities
   ) {
-    const version = row && canManage ? initializeEmptyDraft(row, documentCatalog, identityCatalog) : row;
+    const version = row && canManage ? initializeEmptyDraft(row, documents, identityCatalog) : row;
     preview.reset();
     setPdfDocument(undefined);
     setSelectedVersion(version);
@@ -476,7 +485,8 @@ export function ContractTemplatePanel() {
       } else {
         await createContractTemplate(values);
         message.success('合同模板已创建');
-        await load();
+        if (pageQuery.pageNo === 1) await load();
+        else setPage(1);
       }
       setCreateVisible(false);
       setEditingTemplate(undefined);
@@ -534,7 +544,8 @@ export function ContractTemplatePanel() {
         setSaving(true);
         try {
           await deleteContractTemplate(template.id, template.versionNo, '删除停用合同模板');
-          setTemplates((items) => items.filter((item) => item.id !== template.id));
+          if (pageQuery.pageNo > 1 && templates.length === 1) setPage(pageQuery.pageNo - 1);
+          else await load();
           if (selectedTemplate?.id === template.id) {
             versionRequestRef.current += 1;
             preview.reset();
@@ -555,8 +566,11 @@ export function ContractTemplatePanel() {
     if (!selectedTemplate) return;
     setSaving(true);
     try {
-      const versionName = nextDraftVersionName(versions);
-      const shouldClonePrevious = versions.length > 0 || Boolean(selectedTemplate.currentPublishedVersionId);
+      const { pageNo, pageSize, total } = versionPage;
+      const newest = pageNo === 1 ? { items: versions, total }
+        : await listContractTemplateVersions(selectedTemplate.id, { pageNo: 1, pageSize });
+      const versionName = nextDraftVersionName(newest.items);
+      const shouldClonePrevious = newest.total > 0 || Boolean(selectedTemplate.currentPublishedVersionId);
       let version: ContractTemplateVersion;
       if (shouldClonePrevious) {
         version = await createContractTemplateVersion(selectedTemplate.id, {
@@ -578,7 +592,8 @@ export function ContractTemplatePanel() {
           changeSummary: '新建草稿'
         });
       }
-      setVersions((items) => [version, ...items]);
+      setVersions([version, ...newest.items].slice(0, pageSize));
+      setVersionPage({ pageNo: 1, pageSize, total: newest.total + 1 });
       selectVersion(version, identities);
       setVersionWorkspace(true);
     } catch (reason) {
@@ -804,9 +819,10 @@ export function ContractTemplatePanel() {
 
   async function reloadVersions() {
     if (!selectedTemplate || !selectedVersion) throw new Error('未选择合同版本');
-    const page = await listContractTemplateVersions(selectedTemplate.id, { pageNo: 1, pageSize: 100 });
+    const page = await listContractTemplateVersions(selectedTemplate.id, versionPage);
     const current = page.items.find((item) => item.id === selectedVersion.id);
     if (!current) throw new Error('未找到当前合同版本');
+    setVersionPage({ pageNo: page.pageNo, pageSize: page.pageSize, total: page.total });
     setVersions(page.items);
     selectVersion(current);
     return current;
@@ -841,9 +857,8 @@ export function ContractTemplatePanel() {
             version.rowVersionNo,
             '删除草稿版本'
           );
-          const nextVersions = versions.filter((item) => item.id !== version.id);
-          setVersions(nextVersions);
-          selectVersion(nextVersions.find((item) => item.id === selectedVersion?.id) ?? nextVersions[0]);
+          const { pageNo, pageSize } = versionPage;
+          await openVersions(selectedTemplate, { pageNo: versions.length === 1 ? Math.max(1, pageNo - 1) : pageNo, pageSize }, true);
           message.success('草稿版本已删除');
         } catch (reason) {
           message.error(errorText(reason, '草稿版本删除失败'));
@@ -869,16 +884,13 @@ export function ContractTemplatePanel() {
       if (template.status !== 'ACTIVE' || !template.currentPublishedVersionId) {
         throw new Error('只有已启用且存在发布版本的合同模板可以调试签署');
       }
-      const [versionPage, identityCatalog] = await Promise.all([
-        listContractTemplateVersions(template.id, { pageNo: 1, pageSize: 100 }),
+      const [publishedVersion, identityCatalog] = await Promise.all([
+        findPublishedVersion(template, () => debugRequestRef.current === requestId),
         listSigningIdentities().then(selectableSigningIdentities)
       ]);
       if (debugRequestRef.current !== requestId) {
         return;
       }
-      const publishedVersion = versionPage.items.find(
-        (item) => item.id === template.currentPublishedVersionId && item.status === 'PUBLISHED'
-      );
       if (!publishedVersion) {
         throw new Error('未找到当前发布版本，请刷新模板列表后重试');
       }
@@ -1066,7 +1078,7 @@ export function ContractTemplatePanel() {
       <Card
         className="console-responsive-card"
         title="合同业务模板"
-        loading={loading}
+        loading={loading && !templates.length}
         extra={<Space wrap>
           <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
           <PermissionGate permissions={['contract:template:manage']}>
@@ -1080,7 +1092,12 @@ export function ContractTemplatePanel() {
         />
         {error ? <Alert type="error" showIcon message={error}
           action={<Button onClick={() => void load()}>重试加载合同模板</Button>} />
-          : <ResponsiveTable recordLayout={{ title: 'templateName', status: 'status', fields: ['templateCode', 'bizScene'] }} size="small" scroll={{ x: 'max-content' }} rowKey="id" dataSource={templates} columns={columns} pagination={false} />}
+          : <ResponsiveTable recordLayout={{ title: 'templateName', status: 'status', fields: ['templateCode', 'bizScene'] }} size="small" scroll={{ x: 'max-content' }} rowKey="id" dataSource={templates} columns={columns}
+            loading={loading} pagination={templateTotal > 10 && {
+              current: pageQuery.pageNo, pageSize: pageQuery.pageSize, total: templateTotal,
+              showSizeChanger: true, pageSizeOptions: [10, 20, 50, 100], responsive: true,
+              showTotal: total => `共 ${total} 条`, onChange: onTablePageChange
+            }} />}
       </Card>
 
       <Modal maskClosable={!modalEditor1.pending} keyboard={!modalEditor1.pending} closable={!modalEditor1.pending} cancelButtonProps={{ ...({}), disabled: modalEditor1.pending }}
@@ -1116,18 +1133,22 @@ export function ContractTemplatePanel() {
         </Space>}
       >
         {versionListError && selectedTemplate && <Alert type="error" showIcon message={versionListError}
-          action={<Button disabled={saving} onClick={() => void openVersions(selectedTemplate)}>重新加载版本列表</Button>} />}
+          action={<Button disabled={saving} onClick={() => void openVersions(selectedTemplate, versionPage)}>重新加载版本列表</Button>} />}
         {versionWorkspace && selectedVersion ? <ManagementWorkspace title={`版本 ${selectedVersion.versionNo} · ${selectedVersion.versionName}`} onBack={returnToVersions} backLabel="返回版本列表" backDisabled={saving}>
           {versionError && <Alert type="error" showIcon message={versionError} style={{ marginBottom: 16 }} />}
           {['DRAFT', 'VALIDATED'].includes(selectedVersion.status) ? draftEditor(selectedVersion) : publishedDetail(selectedVersion)}
         </ManagementWorkspace> : !versionListError && <DataTableShell recordLayout={{ title: 'versionName', status: 'status' }} title="版本列表" ariaLabel="合同版本列表" loading={drawerLoading}
           toolbar={canManage && !drawerLoading && <Button ref={element => { versionEntries.current.new = element; }} icon={<PlusOutlined />} disabled={saving} onClick={() => { versionOrigin.current = 'new'; void createDraft(); }}>新建草稿版本</Button>}
-          dataSource={versions} columns={[
+          dataSource={versions} pagination={versionPage.total > 10 ? {
+            ...versionPage, onChange: (pageNo, pageSize) => {
+              if (selectedTemplate && !saving) void openVersions(selectedTemplate, { pageNo, pageSize }, true);
+            }
+          } : undefined} columns={[
             { title: '版本', dataIndex: 'versionNo', width: 90 }, { title: '名称', dataIndex: 'versionName' },
             { title: '状态', dataIndex: 'status', render: templateStatusTag }, { title: '校验', dataIndex: 'validationStatus', render: validationStatusText },
             { title: '操作', key: 'actions', width: 220, render: (_, version) => <Space wrap>
-              <Button ref={element => { versionEntries.current[version.id] = element; }} type="link" aria-label={`${canManage && version.status === 'DRAFT' ? '编辑' : '查看'}版本 ${version.versionNo}`} disabled={saving} onClick={() => { versionOrigin.current = version.id; selectVersion(version); setVersionWorkspace(true); }}>{canManage && version.status === 'DRAFT' ? '编辑' : '查看'}</Button>
-              {version.status === 'DRAFT' && canManage && <Button type="link" danger disabled={saving} aria-label={`删除草稿版本 ${version.versionName}`} onClick={() => confirmDeleteDraftVersion(version)}>删除草稿</Button>}
+              <Button ref={element => { versionEntries.current[version.id] = element; }} type="link" aria-label={`${canManage && version.status === 'DRAFT' ? '编辑' : '查看'}版本 ${version.versionNo}`} disabled={saving || drawerLoading} onClick={() => { versionOrigin.current = version.id; selectVersion(version); setVersionWorkspace(true); }}>{canManage && version.status === 'DRAFT' ? '编辑' : '查看'}</Button>
+              {version.status === 'DRAFT' && canManage && <Button type="link" danger disabled={saving || drawerLoading} aria-label={`删除草稿版本 ${version.versionName}`} onClick={() => confirmDeleteDraftVersion(version)}>删除草稿</Button>}
             </Space> }
           ]} />}
       </Drawer>
@@ -1926,6 +1947,17 @@ function initializeEmptyDraft(
   if (!document || !mapping) return version;
   const { variableSchema, signerSchema, sampleData } = buildInitialContractDraftConfiguration(document, mapping);
   return { ...version, variableSchema, signerSchema, sampleData, signingOptions: buildDefaultSigningOptions(identities) };
+}
+
+async function findPublishedVersion(template: ContractTemplate, isCurrent: () => boolean) {
+  // Several pages of newer drafts can precede the current published version.
+  for (let pageNo = 1; isCurrent(); pageNo += 1) {
+    const page = await listContractTemplateVersions(template.id, { pageNo, pageSize: MAX_PAGE_SIZE });
+    const published = page.items.find((item) =>
+      item.id === template.currentPublishedVersionId && item.status === 'PUBLISHED'
+    );
+    if (published || !page.hasNext || page.pageNo !== pageNo || !page.items.length) return published;
+  }
 }
 
 function nextDraftVersionName(versions: ContractTemplateVersion[]) {

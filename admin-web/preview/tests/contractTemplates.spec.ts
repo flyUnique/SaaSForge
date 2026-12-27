@@ -600,3 +600,79 @@ test('空白首版关闭重开和从空稿复制时仍按原文档映射初始�
   await content.click();
   await expect(edit('customerName 样例值')).toHaveValue('首版演示企业');
 });
+
+test('模板目录翻页后打开并关闭管理抽屉能回到原行，新建后回到首页且末页仍可切换', async ({ consolePage: page }) => {
+  test.setTimeout(120000);
+  const { main, button, drawer, submit } = await templates(page);
+  const form = page.getByRole('dialog', { name: '新增合同模板' });
+  async function add(i: number) {
+    await main.getByText('新增模板', { exact: true }).click();
+    await form.getByLabel('模板编码').fill('LIST_' + i);
+    await form.getByLabel('模板名称').fill('翻页测试 ' + i);
+    await form.getByLabel('业务场景').fill('PAGING');
+    await submit();
+    await expect(form).toBeHidden();
+    await expect(button('管理版本 翻页测试 ' + i)).toBeVisible();
+  }
+  for (let index = 1; index <= 20; index++) await add(index);
+  const service = button('管理版本 服务协议');
+  await expect(service).toBeHidden();
+  await main.locator('.ant-pagination-next').click();
+  await service.click();
+  await expect(drawer.getByRole('button', { name: '查看版本 1' })).toBeVisible();
+  await drawer.getByRole('button', { name: '关闭版本工作区' }).click();
+  await expect(service).toBeFocused();
+  await expect(main.locator('.ant-pagination-next')).toHaveClass(/disabled/);
+  await add(21);
+  await expect(main.locator('.ant-pagination-item-active')).toHaveText('1');
+  await main.locator('.ant-pagination-next').click();
+  await expect(service).toBeVisible();
+  await expect(button('管理版本 翻页测试 1')).toBeVisible();
+  await main.locator('.ant-pagination-prev').click();
+  await expect(button('管理版本 翻页测试 21')).toBeVisible();
+});
+
+test('版本管理翻页查看发布版并回焦，从末页创建按最新版本编号，删除后补齐本页且可调试旧发布版', async ({
+  consolePage: page
+}) => {
+  test.setTimeout(120000);
+  const { button, drawer, editor, confirm } = await templates(page);
+  await button('管理版本 服务协议').click();
+  const create = drawer.getByText('新建草稿版本', { exact: true });
+  const back = editor.getByText('返回版本列表', { exact: true });
+  async function add(i: number) {
+    await create.click();
+    await expect(editor.getByLabel('版本名称')).toHaveValue('v' + i);
+    await back.click();
+    await expect(drawer.getByRole('button', { name: /新建草稿版本/ })).toBeFocused();
+    await expect(drawer.getByRole('button', { name: '编辑版本 ' + i, exact: true })).toBeVisible();
+  }
+  for (let i = 3; i <= 21; i++) await add(i);
+  const view = drawer.getByRole('button', { name: '查看版本 1', exact: true });
+  const next = drawer.locator('.ant-pagination-next');
+  await expect(view).toBeHidden();
+  await next.click();
+  await view.click();
+  await expect(editor).toContainText('已发布版本只读');
+  await back.click();
+  await expect(view).toBeFocused();
+  await add(22);
+  await expect(view).toBeHidden();
+  await next.click();
+  await expect(view).toBeVisible();
+  const remove = async (name: string) => {
+    await drawer.getByRole('button', { name: '删除草稿版本 ' + name, exact: true }).click();
+    const prompt = confirm('确认删除草稿版本');
+    await prompt.getByText('删除草稿', { exact: true }).click();
+    await expect(prompt).toBeHidden();
+  };
+  await remove('服务协议修订');
+  await expect(view).toBeVisible();
+  await drawer.locator('.ant-pagination-prev').click();
+  await remove('v22');
+  await expect(view).toBeVisible();
+  await expect(drawer.getByRole('button', { name: '编辑版本 21' })).toBeVisible();
+  await drawer.getByRole('button', { name: '关闭版本工作区' }).click();
+  await button('调试签署 服务协议').click();
+  await expect(page.getByRole('dialog', { name: '调试签署流程' }).getByText('开始调试签署')).toBeEnabled();
+});
