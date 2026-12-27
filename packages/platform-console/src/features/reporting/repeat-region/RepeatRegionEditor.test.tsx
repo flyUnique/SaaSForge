@@ -33,6 +33,8 @@ describe('RepeatRegionEditor', () => {
     expect(screen.getByRole('combobox', { name: '行键字段' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '排序字段' })).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '分组字段' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '排序方向' })).toBeDisabled();
+    expect(screen.getByText(/勾选唯一字段/)).toBeInTheDocument();
     expect(screen.getByLabelText('最大行数')).toHaveValue('100');
     expect(screen.getByText('行公式无效')).toBeInTheDocument();
   });
@@ -53,7 +55,7 @@ describe('RepeatRegionEditor', () => {
 
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
       datasetKey: 'refunds', rowKeyField: null, groupByField: null, maximumRows: 25
-    }), null);
+    }), undefined);
   });
 
   it('resolves field options from a report dataset alias linked to a catalog dataset', async () => {
@@ -99,7 +101,7 @@ describe('RepeatRegionEditor', () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({
       datasetKey: 'sales',
       rowKeyField: 'sale_id'
-    }), null);
+    }), undefined);
   });
 });
 

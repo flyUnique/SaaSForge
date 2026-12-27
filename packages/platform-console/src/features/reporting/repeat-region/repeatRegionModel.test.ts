@@ -1,13 +1,43 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ReportWorkbookDocument } from '../../../entities/reporting/definitionTypes';
+import type { ReportDefinitionPayload, ReportWorkbookDocument } from '../../../entities/reporting/definitionTypes';
 import {
   createRepeatRegion,
   findRegionCell,
-  setItemBandCellExpression
+  setItemBandCellExpression,
+  setRepeatRegionSort,
+  setRepeatRegionGroup
 } from './repeatRegionModel';
 
 describe('repeatRegionModel', () => {
+  it('changes only the primary sort and promotes the next field when cleared', () => {
+    const workbook = createRepeatRegion(emptyWorkbook(), regionAt('lines', 3, 0, 1));
+    const definition: ReportDefinitionPayload = {
+      schemaVersion: 1, title: '销售汇总', zoneId: 'Asia/Shanghai', locale: 'zh-CN', workbook, parameters: [], resultSlots: [],
+      presentation: { viewType: 'WORKBOOK', rendererKey: null, rendererContractVersion: null, rendererConfig: null },
+      datasets: [{
+        datasetKey: 'sales', datasetVersionId: '101', selectedFields: ['region', 'quantity'], parameterBindings: {},
+        uniqueLookupFields: ['quantity'], maximumRows: 500,
+        orderBy: [{ fieldKey: 'region', direction: 'ASC' }, { fieldKey: 'quantity', direction: 'DESC' }]
+      }]
+    };
+    const update = (fieldKey: string | null) =>
+      setRepeatRegionSort(definition, 'sheet_1', 'lines', fieldKey ? { fieldKey, direction: 'DESC' } : null).datasets[0].orderBy;
+    expect(update('region')).toEqual([{ fieldKey: 'region', direction: 'DESC' }, { fieldKey: 'quantity', direction: 'DESC' }]);
+    expect(update('quantity')).toEqual([{ fieldKey: 'quantity', direction: 'DESC' }]);
+    expect(update(null)).toEqual([{ fieldKey: 'quantity', direction: 'DESC' }]);
+    expect(definition.datasets[0].orderBy[0].direction).toBe('ASC');
+  });
+
+  it('drops the previous grouping expression together with its field', () => {
+    const workbook = createRepeatRegion(emptyWorkbook(), regionAt('lines', 3, 0, 1));
+    const region = workbook.sheets[0].repeatRegions[0];
+    region.groupByField = 'region';
+    region.groupByExpression = { type: 'ROW_FIELD_REF', regionKey: 'lines', fieldKey: 'region' };
+    expect(setRepeatRegionGroup(workbook, 'sheet_1', 'lines', null).sheets[0].repeatRegions[0].groupByExpression).toBeNull();
+    expect(region.groupByExpression).toBeDefined();
+  });
+
   it('creates a non-overlapping repeat region with stable bands', () => {
     const workbook = createRepeatRegion(emptyWorkbook(), {
       sheetKey: 'sheet_1',

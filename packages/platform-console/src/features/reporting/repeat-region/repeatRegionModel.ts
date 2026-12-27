@@ -104,6 +104,7 @@ export function setRepeatRegionGroup(
 ): ReportWorkbookDocument {
   const next = cloneDocument(document);
   const region = requireRegion(requireSheet(next, sheetKey), regionKey);
+  if (region.groupByField !== groupByField) region.groupByExpression = null;
   region.groupByField = groupByField;
   if (groupByField === null) {
     region.groupHeaderBand = null;
@@ -119,13 +120,15 @@ export function setRepeatRegionSort(
   regionKey: string,
   sort: { fieldKey: string; direction: 'ASC' | 'DESC' } | null
 ): ReportDefinitionPayload {
-  const next = { ...definition, workbook: cloneDocument(definition.workbook) };
-  const region = requireRegion(requireSheet(next.workbook, sheetKey), regionKey);
+  const region = requireRegion(requireSheet(definition.workbook, sheetKey), regionKey);
   return {
-    ...next,
-    datasets: next.datasets.map((dataset) => dataset.datasetKey === region.datasetKey
-      ? { ...dataset, orderBy: sort === null ? [] : [sort] }
-      : dataset)
+    ...definition,
+    datasets: definition.datasets.map(dataset => {
+      if (dataset.datasetKey !== region.datasetKey) return dataset;
+      const secondary = dataset.orderBy.slice(1);
+      const orderBy = sort === null ? secondary : [sort, ...secondary.filter(order => order.fieldKey !== sort.fieldKey)];
+      return { ...dataset, orderBy };
+    })
   };
 }
 

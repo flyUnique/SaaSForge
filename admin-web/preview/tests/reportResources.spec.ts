@@ -1,12 +1,12 @@
 import { expect, type Page } from '@playwright/test';
-import { test, choose, openMenu } from './console';
+import { test, choose, openMenu, selectMenu } from './console';
 import { changeDatasetStatus } from './datasets';
 import { startReport, publishAndRun, firstSheetXml } from './reportDesigner';
 
-async function beginBinding(page: Page, code: string) {
+async function beginBinding(page: Page, code: string, key = 'orders') {
   await page.getByRole('button', { name: '新增数据集' }).click();
   const drawer = page.getByRole('dialog', { name: '新增数据集' });
-  await drawer.getByLabel('数据集键', { exact: true }).fill('orders');
+  await drawer.getByLabel('数据集键', { exact: true }).fill(key);
   await choose(
     page,
     drawer.getByRole('combobox', { name: '已发布数据集' }),
@@ -682,4 +682,67 @@ test('图表追随表格来源，维度和度量缺项可以逐一修正，移�
   await expect(stale).toHaveCount(0);
   await edit.getByRole('button', { name: '取消' }).click();
   await expect(open).toBeFocused();
+});
+
+test('重复区域修改别名与分组保留多级排序，切换数据集读取各自的排序与行键选项', async ({ consolePage: page }) => {
+  const { btn, go, formula, saveAndCheck } = await startReport(page, false);
+  const first = await beginBinding(page, 'SALES_DAILY');
+  const regionSelect = (name: string) => page.getByRole('combobox', { name, exact: true });
+  const sort = async (key: string) => {
+    await choose(page, page.getByRole('dialog').getByRole('combobox', { name: '排序字段' }), key);
+    await btn('添加排序').click();
+  };
+  const verify = async (name: string, order: string[]) => {
+    await btn('编辑数据集 ' + name).click();
+    const edit = page.getByRole('dialog', { name: '编辑数据集' });
+    await expect(edit.getByRole('button', { name: /移除排序/ })).toHaveCount(order.length);
+    for (const item of order) await expect(edit.getByText(item, { exact: true })).toBeVisible();
+    await edit.getByRole('button', { name: '取消' }).click();
+    await expect(edit).toBeHidden();
+  };
+  await sort('region');
+  await sort('quantity');
+  await first.getByLabel('唯一字段 quantity').check();
+  await btn('保存数据集').click();
+  await expect(first).toBeHidden();
+  const second = await beginBinding(page, 'ORDER_SUMMARY', 'lookup');
+  await second.getByLabel('参数 region').fill('"华东"');
+  await sort('region');
+  await second.getByLabel('唯一字段 region').check();
+  await btn('保存数据集').click();
+  await expect(second).toBeHidden();
+  await go('B3');
+  await formula.press('Escape');
+  await btn('添加区域').click();
+  const alias = page.getByLabel('行别名');
+  await alias.fill('detail_row');
+  await choose(page, regionSelect('分组字段'), 'region');
+  await verify('orders', ['region · ASC', 'quantity · ASC']);
+  await choose(page, regionSelect('排序方向'), '降序');
+  await verify('orders', ['region · DESC', 'quantity · ASC']);
+  const data = regionSelect('数据集');
+  const chooseSource = async (name: string) => {
+    await data.press('ArrowDown');
+    await (await selectMenu(page, data)).getByTitle(new RegExp('^' + name + ' - ')).click();
+    await expect(data).toHaveAttribute('aria-expanded', 'false');
+  };
+  await chooseSource('lookup');
+  const rowKey = regionSelect('行键字段');
+  await rowKey.press('ArrowDown');
+  const menu = await selectMenu(page, rowKey);
+  await expect(menu.getByTitle('region', { exact: true })).toBeVisible();
+  await expect(menu.getByTitle('quantity', { exact: true })).toHaveCount(0);
+  await rowKey.press('Escape');
+  await choose(page, rowKey, 'region');
+  await verify('lookup', ['region · ASC']);
+  await chooseSource('orders');
+  await expect(alias).toHaveValue('detail_row');
+  await choose(page, rowKey, 'quantity');
+  await choose(page, regionSelect('分组字段'), 'region');
+  await saveAndCheck();
+  await expect(btn('发布')).toBeEnabled();
+  await btn('返回').click();
+  await page.getByRole('row').filter({ hasText: '月度收益' }).getByRole('button', { name: '设计' }).click();
+  await verify('orders', ['region · DESC', 'quantity · ASC']);
+  await verify('lookup', ['region · ASC']);
 });

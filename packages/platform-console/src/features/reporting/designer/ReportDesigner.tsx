@@ -878,7 +878,7 @@ export function ReportDesigner({
     }
   }
 
-  function updateRepeatRegion(nextRegion: NonNullable<typeof selectedRegion>, sort: { fieldKey: string; direction: 'ASC' | 'DESC' } | null) {
+  function updateRepeatRegion(nextRegion: NonNullable<typeof selectedRegion>, sort?: { fieldKey: string; direction: 'ASC' | 'DESC' } | null) {
     if (!editable) return;
     if (sheet === undefined || selectedRegion === undefined) return;
     updateDefinition((definition) => {
@@ -903,7 +903,8 @@ export function ReportDesigner({
         rowKeyField: nextRegion.rowKeyField ?? null,
         maximumRows: nextRegion.maximumRows
       });
-      return setRepeatRegionSort({ ...definition, workbook }, sheet.sheetKey, selectedRegion.regionKey, sort);
+      const next = { ...definition, workbook };
+      return sort === undefined ? next : setRepeatRegionSort(next, sheet.sheetKey, selectedRegion.regionKey, sort);
     });
   }
 
@@ -1100,7 +1101,6 @@ export function ReportDesigner({
           definitionDatasets={draft.definition.datasets}
           catalogDatasets={catalogDatasets}
           preview={preview?.result}
-          currentSort={draft.definition.datasets.find((dataset) => dataset.datasetKey === selectedRegion.datasetKey)?.orderBy[0] ?? null}
           onChange={updateRepeatRegion}
         />
       )}
