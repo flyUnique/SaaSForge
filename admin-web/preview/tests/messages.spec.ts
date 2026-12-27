@@ -489,3 +489,69 @@ test('按供应商编号和脱敏收件人查询，重发回写供应商状态�
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('已发送');
 });
+
+test('批量确认期间最后一条已被重发，整批拒绝且不改动其他记录，重新核对后仅提交剩余五条', async ({
+  consolePage: page
+}) => {
+  const { main, rows } = await notifications(page);
+  await choose(page, main.getByRole('combobox', { name: '状态' }), '失败');
+  await main.getByRole('button', { name: '查询', exact: true }).click();
+  await expect(rows).toHaveCount(6);
+  const retry = main.getByRole('button', { name: '批量重发' });
+  await retry.click();
+  const confirm = page.getByRole('dialog', { name: '确认重发本页 6 条通知？' });
+  await expect(confirm).toContainText('投递 5126');
+  // Another operator completes the final row after the preview. Both calls stay on the local mock.
+  await page.evaluate(() => {
+    const local = window.fetch;
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, location.href);
+      if (!url.pathname.endsWith('/notifications/deliveries/dispatch-selected')) return local(input, init);
+      window.fetch = local;
+      const { selections } = JSON.parse(String(init?.body));
+      const result = await local(input, { ...init, body: JSON.stringify({ selections: selections.slice(-1) }) });
+      if (!result.ok) throw new Error('Concurrent mock dispatch failed');
+      return local(input, init);
+    };
+  });
+  const submit = confirm.getByRole('button', { name: '确认重发' });
+  await submit.click();
+  await expect(confirm).toContainText('投递状态或范围已变化，本次未发送');
+  await expect(submit).toBeDisabled();
+  await expect(rows).toHaveCount(5);
+  await confirm.getByRole('button', { name: '取消' }).click();
+  await expect(confirm).toBeHidden();
+  await retry.click();
+  const next = page.getByRole('dialog', { name: '确认重发本页 5 条通知？' });
+  await expect(next).toContainText('投递 5101');
+  await expect(next).not.toContainText('投递 5126');
+  await next.getByRole('button', { name: '确认重发' }).click();
+  await expect(next).toBeHidden();
+  await expect(rows).toHaveCount(0);
+  await expect(main.getByRole('group', { name: '批量重发结果' })).toContainText('已受理 5 条');
+});
+
+test('单条重发回执中断后禁止直接重复提交，取消确认后保留核对后的投递和焦点', async ({ consolePage: page }) => {
+  const { rows } = await notifications(page);
+  const detail = rows.first().getByRole('button', { name: '详情' });
+  await detail.click();
+  const record = page.getByRole('dialog', { name: '投递详情 · 5101' });
+  await record.getByRole('button', { name: '重发' }).click();
+  const confirmation = page.getByRole('dialog', { name: '确认重发这条通知？' });
+  await interrupt(page, /\/notifications\/deliveries\/dispatch-selected$/, 'response');
+  const submit = confirmation.getByRole('button', { name: '确认重发' });
+  await submit.click();
+  await expect(confirmation).toContainText('发送结果尚未确认，请先核对投递状态');
+  await expect(submit).toBeDisabled();
+  await confirmation.getByRole('button', { name: '取消' }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(record).toContainText('已发送');
+  await expect(record).toContainText('2 / 3');
+  await expect(record.getByRole('button', { name: '重发' })).toHaveCount(0);
+  await expect(record.locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(record).toBeHidden();
+  await expect(detail).toBeFocused();
+  await detail.click();
+  await expect(record).toContainText('2 / 3');
+});

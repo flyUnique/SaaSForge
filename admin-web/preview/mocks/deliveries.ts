@@ -1,3 +1,4 @@
+import { internalId, objectValue, versionString } from '../../../packages/platform-console/src/shared/api/strictValues';
 import { keywordMatches, matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 import type { createMessaging } from './messaging';
 import type { Enqueue } from './operations';
@@ -18,6 +19,34 @@ function sentReceipt(channel: string, id: string, sentAt: string) {
   const providerMessageId =
     channel === 'EMAIL' ? 'saasforge-email-' + id : channel === 'INBOX' ? 'local-inbox-' + id : undefined;
   return { sentAt, providerMessageId, providerStatus: providerMessageId ? 'ACCEPTED' : undefined };
+}
+
+function canDispatch(row: Fields) {
+  return row.channel !== 'HTTP_CALLBACK' && (row.status === 'FAILED' || row.status === 'RETRYING');
+}
+
+function selectedDeliveries(list: Fields[], selections: unknown) {
+  const invalid = () => new MockFailure('请选择 1 至 100 条不同的投递记录', 400, 'NOTIFICATION_SELECTION_INVALID');
+  if (!Array.isArray(selections) || !selections.length || selections.length > 100) throw invalid();
+  const versions = new Map<string, string>();
+  try {
+    for (const selection of selections) {
+      const { deliveryId, versionNo } = objectValue(selection);
+      versions.set(internalId(deliveryId), versionString(versionNo));
+    }
+  } catch {
+    throw invalid();
+  }
+  if (versions.size !== selections.length) throw invalid();
+
+  // All preview revisions must still match before the first delivery is claimed.
+  return Array.from(versions, ([id, versionNo]) => {
+    const row = record(list, (item) => item.id === id);
+    if (row.versionNo !== versionNo || !canDispatch(row)) {
+      throw new MockFailure('投递状态已变化，请刷新并重新确认', 409, 'NOTIFICATION_SELECTION_CHANGED');
+    }
+    return row;
+  });
 }
 
 export function createDeliveries(
@@ -144,13 +173,14 @@ export function createDeliveries(
     return receipt;
   }
   function dispatch(row: Fields) {
-    if (!['FAILED', 'RETRYING'].includes(String(row.status)) || row.channel === 'HTTP_CALLBACK') return false;
+    if (!canDispatch(row)) return false;
     // Manual redispatch updates the chosen delivery directly, including batch selections.
     const sentAt = now();
     Object.assign(row, {
       status: 'SENT',
       attempts: Number(row.attempts) + 1,
-      versionNo: String(Number(row.versionNo) + 1),
+      // The claim (SENDING) and provider result each advance the revision.
+      versionNo: String(BigInt(String(row.versionNo)) + 2n),
       providerErrorCode: undefined,
       providerErrorMessage: undefined,
       ...sentReceipt(String(row.channel), String(row.id), sentAt),
@@ -202,10 +232,8 @@ export function createDeliveries(
       return { requestedCount: items.length, dispatchedCount, skippedCount: items.length - dispatchedCount, items };
     }
     if (id === 'dispatch-selected') {
-      const items = (body.selections as Fields[]).map(({ deliveryId, versionNo }) => {
-        const row = list.find((item) => item.id === deliveryId);
-        return { deliveryId, status: row && row.versionNo === versionNo && dispatch(row) ? 'DISPATCHED' : 'SKIPPED' };
-      });
+      const selected = selectedDeliveries(list, body.selections);
+      const items = selected.map((row) => ({ deliveryId: row.id, status: dispatch(row) ? 'DISPATCHED' : 'SKIPPED' }));
       return { items };
     }
     const item = record(list, (row) => row.id === id);
