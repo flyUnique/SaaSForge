@@ -10,6 +10,7 @@ import {
   type Fields
 } from './runtime';
 import { demoAdminUserId } from './tenants';
+import type { PublicationAccess } from './intelligencePublication';
 import { createPromptCatalog, createPrompts } from './aiPrompts';
 import type { AiManagedModel, AiModelConfig } from '../../../packages/platform-console/src/entities/ai/modelTypes';
 
@@ -248,8 +249,8 @@ export function createAiCatalog(appId: string, gateway: AiModelConfig[]) {
   return { handle, profiles, prompts: createPromptCatalog(appId) };
 }
 
-export function createAi(tenantId: string, catalog: ReturnType<typeof createAiCatalog>) {
-  const prompts = createPrompts(tenantId, catalog.profiles, catalog.prompts);
+export function createAi(tenantId: string, catalog: ReturnType<typeof createAiCatalog>, canPublish: PublicationAccess) {
+  const prompts = createPrompts(tenantId, catalog.profiles, catalog.prompts, canPublish);
   const invocations = calls();
   function handle(request: DemoRequest) {
     const { path } = request;

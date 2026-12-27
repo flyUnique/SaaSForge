@@ -19,6 +19,7 @@ import { createImChannels } from './imChannels';
 import { createAgents } from './agents';
 import { createParsing } from './parsing';
 import { createReleaseCatalog } from './releaseCatalog';
+import type { PublicationAccess } from './intelligencePublication';
 import { createReleases } from './releases';
 import { createDirectory, type Directory } from './directory';
 import { createTenantExecutions } from './tenantInitialization';
@@ -43,17 +44,22 @@ function directoryFor(tenantId: string): Directory {
 }
 
 function createSession(tenantId: string) {
-  const ai = createAi(tenantId, aiCatalog);
+  const catalog = tenantCatalog;
+  const tenant = () => catalog.context(tenantId);
+  const directory = createDirectory(tenantId, permissionsFor, consoleApp.appId, catalog);
+  const security = createSecurity(tenantId, permissionsFor, () => directory.profile(demoAdminUserId).permissionCodes);
+  const canPublish: PublicationAccess = (permission, adminOnly) => {
+    if (adminOnly && tenant().tenantType !== 'ADMIN') return false;
+    const profile = directory.profile(demoAdminUserId);
+    return profile.roleCodes.includes('SUPER_ADMIN') || profile.permissionCodes.includes(permission);
+  };
+  const ai = createAi(tenantId, aiCatalog, canPublish);
   const operations = createOperationsDemo(tenantId, consoleApp.appId);
   const credentials = createCredentialsDemo(operations.enqueue);
   const httpProfiles = createHttpProfiles(credentials, operations.enqueue);
   const messaging = createMessaging(credentials);
   const sandboxConfig = createSandboxConfig(credentials, consoleApp.appId);
   const agents = createAgents(tenantId, ai, operations, credentials, sandboxConfig);
-  const catalog = tenantCatalog;
-  const directory = createDirectory(tenantId, permissionsFor, consoleApp.appId, catalog);
-  const security = createSecurity(tenantId, permissionsFor, () => directory.profile(demoAdminUserId).permissionCodes);
-  const tenant = () => catalog.context(tenantId);
   const files = createFilesDemo();
   const im = createIm(tenantId, createImChannels(tenantId, agents, directory, credentials), files);
   const contracts = createContracts(tenantId, consoleApp.appId, files, operations.enqueue);

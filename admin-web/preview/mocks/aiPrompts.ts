@@ -6,7 +6,9 @@ import type {
 } from '../../../packages/platform-console/src/entities/ai/types';
 import type { AiModelConfig } from '../../../packages/platform-console/src/entities/ai/modelTypes';
 import { validSchemaObject, validTemperature } from '../../../packages/platform-console/src/features/ai/aiUseCaseRules';
+import { decimalParts } from '../../../packages/platform-console/src/shared/utils/jsonNumber';
 import { historyResult } from './history';
+import { intelligenceAction, type PublicationAccess } from './intelligencePublication';
 import { localToolSchema } from './parseToolSchema';
 import {
   advance,
@@ -96,14 +98,40 @@ type PromptVersions = {
   templates: AiPromptTemplateSnapshot[];
 };
 
+function promptContent(t: AiPromptTemplateSnapshot) {
+  const { digits, power } = decimalParts(t.temperature);
+  return {
+    systemPromptTemplate: t.systemPromptTemplate,
+    userPromptTemplate: t.userPromptTemplate,
+    variableSchemaJson: parseExactCommand(t.variableSchemaJson),
+    outputJsonSchema: parseExactCommand(t.outputJsonSchema),
+    temperature: parseExactCommand(`{"value":${digits}e${power}}`).value,
+    maxOutputTokens: t.maxOutputTokens
+  };
+}
+
 export function createPromptCatalog(appId: string) {
-  return { appId, shared: new Map<string, PromptVersions>(), tenants: new Map<string, Map<string, PromptVersions>>() };
+  // Detail DTOs omit the row ID. Keep a separate, stable history ID across tenants
+  // for each shared row, even if a tenant draft has the same ordinal.
+  const ids = new WeakMap<AiPromptTemplateSnapshot, string>();
+  let next = 7100;
+  function revisionId(row: AiPromptTemplateSnapshot) {
+    if (!ids.has(row)) ids.set(row, String(++next));
+    return ids.get(row)!;
+  }
+  return {
+    appId,
+    revisionId,
+    shared: new Map<string, PromptVersions>(),
+    tenants: new Map<string, Map<string, PromptVersions>>()
+  };
 }
 
 export function createPrompts(
   tenantId: string,
   profiles: () => AiModelConfig[],
-  catalog: ReturnType<typeof createPromptCatalog>
+  catalog: ReturnType<typeof createPromptCatalog>,
+  canPublish: PublicationAccess
 ) {
   const { appId, shared: appCases, tenants } = catalog;
   const tenantCases = tenants.get(tenantId) ?? new Map<string, PromptVersions>();
@@ -222,24 +250,34 @@ export function createPrompts(
     const shared = action.startsWith('shared-') || params.get('metadataScope') === 'APP';
     const owner = shared ? item.sharedUseCase : item.tenantUseCase;
     const templates = shared ? item.sharedTemplates : item.tenantTemplates;
+    if (!owner) throw new MockFailure('未找到对应作用域的用例', 404);
     if (root === 'metadata-changes') {
       return historyResult(
         request,
         () =>
-          templates.map((t) => ({
-            id: String(t.templateVersion),
-            revisionNo: t.templateVersion,
-            versionNo: t.versionNo,
-            status: t.status,
-            effective: t.status === 'ACTIVE',
-            snapshot: t,
-            actions: t.status === 'DRAFT' ? [{ action: 'ACTIVATE', label: '激活', available: true }] : [],
-            apply: () => activate(owner!, templates, t)
-          })),
+          templates.map((t) => {
+            const id = catalog.revisionId(t);
+            return {
+              id,
+              native: true,
+              revisionNo: t.templateVersion,
+              versionNo: id + ':' + t.versionNo,
+              status: t.status,
+              effective: owner.enabled && t.status === 'ACTIVE' && owner.activeTemplateVersion === t.templateVersion,
+              changedAt: t.updatedAt,
+              snapshot: promptContent(t),
+              actions: intelligenceAction(
+                'PUBLISH',
+                '发布提示词',
+                canPublish('ai:use-case:publish', shared),
+                t.status === 'DRAFT'
+              ),
+              apply: () => activate(owner, templates, t)
+            };
+          }),
         shared ? { scope: 'APP', appId } : { scope: 'TENANT', appId, tenantId }
       );
     }
-    if (!owner) throw new MockFailure('未找到对应作用域的用例');
     if (body.expectedUseCaseVersionNo != null) advance(owner.versionNo, body.expectedUseCaseVersionNo);
     if (action === 'tenant-override' && method === 'DELETE') {
       item.tenantTemplates = templates.filter((t) => t.status !== 'DRAFT');

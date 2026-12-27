@@ -318,12 +318,15 @@ describe('AiUseCasesPage', () => {
     expect(screen.queryByRole('switch', { name: '保留结果' })).not.toBeInTheDocument();
     expect(screen.getByText('请求和响应按保留策略保存，仅向具有敏感信息查看权限的账号开放，到期后清理。')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'App共享历史' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '当前租户历史' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '当前租户历史' })).not.toBeInTheDocument();
     expect(apiMock.createAiUseCaseTenantOverride).not.toHaveBeenCalled();
     expect(apiMock.getAiUseCase).toHaveBeenCalledWith('document-summary');
   });
 
   it('opens separate exact App and tenant prompt chains through the common viewer', async () => {
+    apiMock.getAiUseCase.mockResolvedValue(detail({
+      tenantUseCase: snapshot('2'), tenantTemplates: [template('ACTIVE', 'tenant system')]
+    }));
     const history = vi.mocked(metadataApi.listMetadataVersions).mockImplementation(async identity => ({ items: [{ id: '31', identity,
       versionNo: '2', current: true, canRestore: false, changedAt: undefined,
       snapshot: { schemaVersion: 1, digest: 'a'.repeat(64), canonicalJson: JSON.stringify({ systemPromptTemplate: identity.scope === 'APP' ? 'active shared prompt' : 'private tenant prompt' }) }

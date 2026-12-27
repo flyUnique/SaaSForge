@@ -303,7 +303,9 @@ export function AiUseCasesPage() {
     onClose: () => { requests.invalidate('openDetail'); setDetail(null); setModelDirty(false); }
   });
 
-  const stateChangeDisabled = modalEditor1.pending || modalEditor1.dirty;
+  const publicationDisabledReason = modalEditor1.pending ? '用例正在更新，请稍后再操作。'
+    : modalEditor1.dirty ? '有未保存的修改。请先保存草稿或模型，再变更用例状态。' : undefined;
+  const stateChangeDisabled = Boolean(publicationDisabledReason);
 
   async function switchEditor(scope: 'APP' | 'TENANT') {
     if (!detail || editScope === scope) return;
@@ -432,7 +434,7 @@ export function AiUseCasesPage() {
             </Space>
             {modalEditor1.error && <Alert type="error" showIcon message={modalEditor1.error} />}
             {modalEditor1.dirty && (
-              <Alert type="info" showIcon message="有未保存的修改。请先保存草稿或模型，再变更用例状态。" />
+              <Alert type="info" showIcon message={publicationDisabledReason} />
             )}
             {detail.sharedUseCase ? (
               <Descriptions title={editScope === 'APP' ? 'App 共享' : 'App 共享（只读）'} bordered size="small" column={{ xs: 1, sm: 2 }} styles={{ content: { overflowWrap: 'anywhere' } }}>
@@ -495,8 +497,12 @@ export function AiUseCasesPage() {
             ) : (
               <Alert type="warning" showIcon message="当前租户尚未覆盖该用例。创建覆盖后可编辑租户草稿。后台治理账号也可以切换到 App 共享编辑。" />
             )}
-<MetadataVersionsAction identity={{ scope: 'APP', resourceType: 'AI_PROMPT', resourceKey: detail.useCaseCode }} label="App共享历史" onPublished={() => void refreshPublished()} />
-<MetadataVersionsAction identity={{ scope: 'TENANT', resourceType: 'AI_PROMPT', resourceKey: detail.useCaseCode }} label="当前租户历史" onPublished={() => void refreshPublished()} />
+            {detail.sharedUseCase && <MetadataVersionsAction
+              identity={{ scope: 'APP', resourceType: 'AI_PROMPT', resourceKey: detail.useCaseCode }}
+              label="App共享历史" publicationDisabledReason={publicationDisabledReason} onPublished={() => void refreshPublished()} />}
+            {detail.tenantUseCase && <MetadataVersionsAction
+              identity={{ scope: 'TENANT', resourceType: 'AI_PROMPT', resourceKey: detail.useCaseCode }}
+              label="当前租户历史" publicationDisabledReason={publicationDisabledReason} onPublished={() => void refreshPublished()} />}
           </Space>
         ) : null}
       </Drawer>

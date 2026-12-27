@@ -104,7 +104,7 @@ test('同步网关和管理模型修改对同 App 的已访问租户即时可见
 test('两个 App 隔离同名模型、用例及历史，网关条目全局可见', () => {
   const gateway = createModelGateway();
   function forApp(appId: string) {
-    const ai = createAi('100', createAiCatalog(appId, gateway));
+    const ai = createAi('100', createAiCatalog(appId, gateway), () => true);
     const call = (path: string, method = 'GET', body: Fields = {}, query = {}) =>
       ai.handle({
         path,
@@ -228,4 +228,141 @@ test('租户草稿与新建共用敏感权限、温度、提示词及 JSON 校�
   await expect(field('requiredSensitivePermission')).toHaveValue('reports:source:read');
   await expect(field('temperature')).toHaveValue('2');
   await expect(field('userPromptTemplate')).toHaveValue('草稿中保留的内容');
+});
+
+test('共享提示词历史用真实发布动作，保护未保存输入并仅比较提示词内容', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/ai/use-cases');
+  const row = page.locator('main tr[data-row-key]').filter({ hasText: 'document-summary' });
+  await row.getByText('查看').click();
+  const owner = page.getByRole('dialog', { name: '用例 document-summary' });
+  const action = (name: string) => owner.getByRole('button', { name });
+  await expect(action('当前租户历史')).toHaveCount(0);
+  await action('编辑 App 共享').click();
+  await action('新建共享草稿').click();
+  const prompt = owner.locator('#systemPromptTemplate');
+  const updated = '仅提取履约截止日期和文档标题';
+  await prompt.fill(updated);
+  const open = action('App共享历史');
+  const history = page.getByRole('dialog', { name: '提示词版本 · document-summary' });
+  const revision = (num: number) => history.getByRole('button', { name: '查看版本 ' + num, exact: true });
+  const publish = history.getByRole('button', { name: '发布提示词', exact: true });
+  const close = async () => {
+    await history.getByRole('button', { name: '关闭' }).last().click();
+    await expect(history).toBeHidden();
+    await expect(open).toBeFocused();
+  };
+  await open.click();
+  await expect(revision(2)).toContainText('草稿');
+  await expect(revision(1)).toContainText('当前生效');
+  await expect(publish).toBeDisabled();
+  await expect(history).toContainText('有未保存的修改');
+  await close();
+  await expect(prompt).toHaveValue(updated);
+  await action('保存草稿').click();
+  await expect(action('激活草稿')).toBeEnabled();
+  await open.click();
+  await expect(publish).toBeEnabled();
+  for (const version of [1, 2]) {
+    await history.getByRole('checkbox', { name: '选择版本 ' + version + ' 参与比较' }).check();
+  }
+  await history.getByRole('button', { name: '比较所选版本' }).click();
+  const changes = history.getByRole('region', { name: '版本差异' });
+  await expect(changes).toContainText(updated);
+  await expect(changes.locator('tr[data-row-key] td:first-child')).toHaveText(['系统提示词']);
+  await revision(2).click();
+  await publish.click();
+  const confirm = page.getByRole('dialog', { name: '确认发布提示词' });
+  const submit = confirm.getByRole('button', { name: '确认发布提示词' });
+  await expect(submit).toBeDisabled();
+  await confirm.getByLabel('操作原因').fill('审查新的摘要规则');
+  await submit.click();
+  await expect(confirm).toBeHidden();
+  await expect(revision(2)).toContainText('当前生效');
+  await expect(revision(1)).toContainText('已退役');
+  await expect(publish).toBeDisabled();
+  await expect(history).toContainText('当前版本状态不允许此操作');
+  await close();
+  await expect(action('新建共享草稿')).toBeEnabled();
+  await expect(prompt).toHaveValue(updated);
+  await expect(prompt).toBeDisabled();
+});
+
+test('租户覆盖停用后历史仍保留激活版本但不再标记当前生效，重新启用恢复', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/ai/use-cases');
+  await page.locator('main tr[data-row-key]').filter({ hasText: 'task-review' }).getByText('查看').click();
+  const owner = page.getByRole('dialog', { name: '用例 task-review' });
+  const history = page.getByRole('dialog', { name: '提示词版本 · task-review' });
+  const revision = history.getByRole('button', { name: '查看版本 1', exact: true });
+  await expect(owner.getByRole('button', { name: 'App共享历史' })).toHaveCount(0);
+  for (const enabled of [false, true]) {
+    const action = (name: string) => owner.getByRole('button', { name });
+    await action(enabled ? '启用覆盖' : '停用覆盖').click();
+    await expect(action(enabled ? '停用覆盖' : '启用覆盖')).toBeEnabled();
+    await action('当前租户历史').click();
+    if (enabled) await expect(revision).toContainText('当前生效');
+    else await expect(revision).not.toContainText('当前生效');
+    await expect(revision).toContainText('已启用');
+    await expect(history.getByRole('button', { name: '发布提示词' })).toBeDisabled();
+    await history.getByRole('button', { name: '关闭' }).last().click();
+    await expect(history).toBeHidden();
+  }
+});
+
+test('共享提示词发布时重新核对管理范围、当前草稿以及保存的精确数值', () => {
+  let admin = true;
+  const ai = createAi(
+    '101',
+    createAiCatalog('20', createModelGateway()),
+    (permission, adminOnly) => permission === 'ai:use-case:publish' && (!adminOnly || admin)
+  );
+  const call = (path: string, method = 'GET', body: Fields = {}) =>
+    ai.handle({
+      path,
+      method,
+      body,
+      params: new URLSearchParams({ metadataScope: 'APP' }),
+      headers: new Headers(),
+      signal: new AbortController().signal
+    });
+  const owner = '/ai/use-cases/document-summary';
+  const history = '/metadata-changes/AI_PROMPT/document-summary/revisions';
+  const latest = () =>
+    (call(history) as { items: { id: string; contentRevision: string; snapshot: { canonicalJson: string } }[] })
+      .items[0];
+  const useCase = () => (call(owner) as { sharedUseCase: { versionNo: string } }).sharedUseCase;
+  call(owner + '/shared-draft', 'POST', { expectedUseCaseVersionNo: useCase().versionNo });
+  const original = latest();
+  const publication = history + '/' + original.id + '/publication';
+  const publish = (expectedContentRevision: string) =>
+    call(publication, 'POST', { expectedContentRevision, action: 'PUBLISH', reason: '复核范围和变更' });
+  expect(call(publication)).toMatchObject({ actions: [{ available: true, label: '发布提示词' }] });
+  admin = false;
+  expect(call(publication)).toMatchObject({ actions: [{ available: false, reason: '缺少资源操作权限或管理范围' }] });
+  expect(() => publish(original.contentRevision)).toThrow('缺少资源操作权限或管理范围');
+  admin = true;
+  const temperature = '0.200000000000000003';
+  call(owner + '/shared-draft', 'PUT', {
+    expectedTemplateVersionNo: '0',
+    expectedUseCaseVersionNo: useCase().versionNo,
+    modelProfileCode: 'structured',
+    allowRawInput: false,
+    executionMode: 'SYNC',
+    systemPromptTemplate: '仅提取标题',
+    userPromptTemplate: '核对文件',
+    variableSchemaJson: '{"type":"object"}',
+    outputJsonSchema: '{}',
+    temperature,
+    maxOutputTokens: 1024
+  });
+  const saved = latest();
+  expect(saved.id).toBe(original.id);
+  expect(saved.snapshot.canonicalJson).toContain('"temperature":' + temperature);
+  expect(JSON.parse(saved.snapshot.canonicalJson)).toMatchObject({
+    variableSchemaJson: { type: 'object' },
+    outputJsonSchema: {}
+  });
+  expect(() => publish(original.contentRevision)).toThrow('版本已变更');
+  expect(latest()).toMatchObject({ lifecycle: 'DRAFT', effective: false });
+  publish(saved.contentRevision);
+  expect(latest()).toMatchObject({ lifecycle: 'ACTIVE', effective: true });
 });
