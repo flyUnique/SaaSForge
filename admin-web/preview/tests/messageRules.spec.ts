@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose } from './console';
+import { test, openMenu, choose, selectMenu } from './console';
 
 async function rulesPage(page: Page) {
   await openMenu(page, '/platform/messages');
@@ -290,4 +290,114 @@ test('模板路由跨渠道只保留兼容编码，短信策略切换和取消�
   await expect(route).not.toBeChecked();
   await button('取消').click();
   await expect(dialog).toBeHidden();
+});
+
+type RulesPage = Awaited<ReturnType<typeof rulesPage>>;
+
+async function editEmailRoute(page: Page, ui: RulesPage) {
+  const { row, section, select, dialog, combo } = ui;
+  await row('任务完成提醒').getByRole('button', { name: '编辑', exact: true }).click();
+  await section('模板绑定');
+  await select(/渠道/, '邮件');
+  await dialog.getByRole('switch', { name: '启用模板路由' }).click();
+  await expect(combo(/大陆模板/)).toHaveValue('task-notice');
+  await section('收件人策略');
+  const channels = combo(/渠道/);
+  await channels.press('ArrowDown');
+  const options = await selectMenu(page, channels);
+  await options.getByTitle('邮件', { exact: true }).click();
+  await options.getByTitle('站内信', { exact: true }).click();
+  await channels.press('Escape');
+  await section('模板绑定');
+  const hongKong = combo(/香港模板/);
+  const route = async (code: string) => {
+    await hongKong.click();
+    await hongKong.fill(code);
+    await hongKong.press('Tab');
+    await expect(hongKong).toHaveValue(code);
+  };
+  return { ...ui, route, hongKong };
+}
+
+test('事件规则校验地区模板，不可用时回到模板绑定，改正后才保存草稿', async ({ consolePage: page }) => {
+  const { row, section, combo, dialog, route, hongKong, save } = await editEmailRoute(page, await rulesPage(page));
+  await route('missing-hk');
+  await section('收件人策略');
+  await save.click();
+  await expect(dialog.getByText('配置体检未通过')).toBeVisible();
+  await expect(dialog).toContainText('NOTIFICATION_TEMPLATE_UNAVAILABLE');
+  await expect(hongKong).toHaveValue('missing-hk');
+  await expect(combo(/大陆模板/)).toHaveValue('task-notice');
+  await route('job-hook');
+  await save.click();
+  await expect(dialog).toContainText('NOTIFICATION_TEMPLATE_UNAVAILABLE');
+  await expect(hongKong).toHaveValue('job-hook');
+  await route('task-notice');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  const edited = row('任务完成提醒');
+  await expect(edited).toContainText('有未发布草稿');
+  await edited.getByRole('button', { name: '编辑', exact: true }).click();
+  await section('模板绑定');
+  await expect(hongKong).toHaveValue('task-notice');
+  await expect(dialog.getByText('配置体检未通过')).toHaveCount(0);
+});
+
+async function publishEmailTemplate(page: Page, { main, row, dialog }: RulesPage, code: string, type: string) {
+  await main.getByRole('tab', { name: '消息模板' }).click();
+  await main.getByText('新增模板', { exact: true }).click();
+  await dialog.getByLabel('模板名称').fill('地区通知邮件');
+  await dialog.getByLabel('模板编码').fill(code);
+  await dialog.getByLabel('正文模板').fill('地区邮件内容');
+  await choose(page, dialog.getByRole('combobox', { name: /消息类型/ }), type);
+  const channel = dialog.getByRole('combobox', { name: /渠道/ });
+  await channel.press('ArrowDown');
+  await (await selectMenu(page, channel)).getByTitle('邮件', { exact: true }).click();
+  await channel.press('Escape');
+  await dialog.getByText('保存', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await row(code).getByRole('button', { name: '发布', exact: true }).click();
+  await expect(row(code)).toContainText('已发布');
+  await main.getByRole('tab', { name: '事件规则' }).click();
+}
+
+test('同一渠道的地区模板必须与默认模板消息类型一致，切回可用模板后保留草稿', async ({ consolePage: page }) => {
+  const ui = await rulesPage(page);
+  await publishEmailTemplate(page, ui, 'security-hk', '安全通知');
+  const { row, dialog, route, hongKong, save } = await editEmailRoute(page, ui);
+  await route('security-hk');
+  await save.click();
+  await expect(dialog).toContainText('NOTIFICATION_TEMPLATE_ROUTE_MESSAGE_TYPE_MISMATCH');
+  await expect(hongKong).toHaveValue('security-hk');
+  await route('task-notice');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(row('任务完成提醒')).toContainText('有未发布草稿');
+});
+
+test('保存后归档地区候选模板，发布确认保留原因，当前生效版本和草稿均不变', async ({ consolePage: page }) => {
+  const ui = await rulesPage(page);
+  await publishEmailTemplate(page, ui, 'mail-hk', '交易通知');
+  const { main, row, dialog, route, save } = await editEmailRoute(page, ui);
+  await route('mail-hk');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  const item = row('任务完成提醒');
+  await expect(item).toContainText('有未发布草稿');
+  await main.getByRole('tab', { name: '消息模板' }).click();
+  await row('mail-hk').getByText('删除', { exact: true }).click();
+  await page.locator('.ant-popover:visible').getByText('确定删除').click();
+  await expect(row('mail-hk')).toContainText('已归档');
+  await main.getByRole('tab', { name: '事件规则' }).click();
+  await item.getByText('版本与发布').click();
+  const versions = page.getByRole('dialog', { name: /版本 ·/ });
+  await versions.getByRole('button', { name: '查看版本 2' }).click();
+  await versions.getByRole('button', { name: '发布', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '确认发布' });
+  await confirm.getByLabel('操作原因').fill('确认地区模板');
+  await confirm.getByRole('button', { name: '确认发布' }).click();
+  await expect(confirm.getByRole('alert')).toContainText('mail-hk');
+  await expect(confirm.getByLabel('操作原因')).toHaveValue('确认地区模板');
+  await expect(versions.getByRole('button', { name: '查看版本 1' })).toContainText('当前生效');
+  await expect(item).toContainText('有未发布草稿');
 });

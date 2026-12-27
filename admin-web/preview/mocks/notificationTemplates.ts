@@ -1,3 +1,8 @@
+import type { TemplateBinding } from '../../../packages/platform-console/src/shared/api/notificationApi';
+import {
+  isTemplateRouteStrategySupportedForChannel,
+  templateRouteStrategyOptionsForChannel
+} from '../../../packages/platform-console/src/features/messages/notificationTemplateModel';
 import { toRecord } from '../../../packages/platform-console/src/features/messages/messageObjectValues';
 import {
   smsConfigKeys,
@@ -44,12 +49,38 @@ function checkTemplateConfig(body: Fields) {
 export function createNotificationTemplates(templates: Fields[], next: () => string) {
   const scoped = (owner: string | null) =>
     templates.filter((row) => row.tenantId === owner).sort((a, b) => Number(b.version) - Number(a.version));
-  function published(owner: string | null, binding: Fields) {
+  function requirePublished(owner: string | null, channel: string, code: string) {
     const matches = (row: Fields) =>
-      row.status === 'PUBLISHED' &&
-      row.templateCode === binding.templateCode &&
-      (row.channels as unknown[]).includes(binding.channel);
-    return scoped(owner).find(matches) ?? (owner === null ? undefined : scoped(null).find(matches));
+      row.status === 'PUBLISHED' && row.templateCode === code && (row.channels as string[]).includes(channel);
+    const template = scoped(owner).find(matches) ?? (owner === null ? undefined : scoped(null).find(matches));
+    if (!template) throw new MockFailure('该通道没有已发布模板 ' + code, 400, 'NOTIFICATION_TEMPLATE_UNAVAILABLE');
+    return template;
+  }
+
+  // MessageRuleValidator checks every candidate even when unmatched regions use the default.
+  function validateBinding(owner: string | null, binding: TemplateBinding) {
+    const { channel, templateCode, routeStrategy, templateRoutes = [] } = binding;
+    if (routeStrategy) {
+      const type = routeStrategy.strategyType;
+      if (!templateRouteStrategyOptionsForChannel().some((option) => option.value === type))
+        throw new MockFailure('未知模板路由策略 ' + type, 400, 'NOTIFICATION_TEMPLATE_ROUTE_STRATEGY_UNKNOWN');
+      if (!isTemplateRouteStrategySupportedForChannel(type, channel))
+        throw new MockFailure('当前渠道不支持此路由策略', 400, 'NOTIFICATION_TEMPLATE_ROUTE_STRATEGY_CHANNEL_INVALID');
+      if (!templateRoutes.length) throw new MockFailure('请配置地区模板', 400, 'NOTIFICATION_TEMPLATE_ROUTE_EMPTY');
+      if (new Set(templateRoutes.map((item) => item.routeKey)).size !== templateRoutes.length)
+        throw new MockFailure('地区模板路由重复', 400, 'NOTIFICATION_TEMPLATE_ROUTE_DUPLICATE_KEY');
+    }
+    const primary = requirePublished(owner, channel, templateCode);
+    const candidates = new Set(templateRoutes.map((item) => item.templateCode));
+    candidates.delete(templateCode);
+    for (const code of candidates) {
+      if (requirePublished(owner, channel, code).messageType !== primary.messageType)
+        throw new MockFailure(
+          '地区模板 ' + code + ' 与默认模板的消息类型必须一致',
+          400,
+          'NOTIFICATION_TEMPLATE_ROUTE_MESSAGE_TYPE_MISMATCH'
+        );
+    }
   }
 
   function list(owner: string | null, params: URLSearchParams) {
@@ -161,5 +192,5 @@ export function createNotificationTemplates(templates: Fields[], next: () => str
       }));
   }
 
-  return { scoped, published, list, save, changeStatus, revisions };
+  return { scoped, requirePublished, validateBinding, list, save, changeStatus, revisions };
 }

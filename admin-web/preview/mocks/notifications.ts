@@ -1,4 +1,7 @@
-import type { RecipientStrategyBinding } from '../../../packages/platform-console/src/shared/api/notificationApi';
+import type {
+  RecipientStrategyBinding,
+  TemplateBinding
+} from '../../../packages/platform-console/src/shared/api/notificationApi';
 import type { Directory } from './directory';
 import { estimate, lookups, resolveRecipients, taskFields, taskSample, testTarget } from './notificationRecipients';
 import { createNotificationAccounts, type NotificationTarget, type AccountCredentials } from './notificationAccounts';
@@ -126,22 +129,16 @@ export function createNotifications(
   // Staging appends a content revision. Enabling or publishing only moves the runtime state or its head.
   const ruleHistory = new Map<string, Fields[]>(rules.map((rule) => [String(rule.id), [{ ...rule }]]));
   const catalog = createNotificationTemplates(templates, next);
-  function requirePublishedTemplate(owner: string | null, binding: Fields) {
-    const template = catalog.published(owner, binding);
-    if (!template)
-      throw new MockFailure('该通道没有已发布模板 ' + binding.templateCode, 400, 'NOTIFICATION_TEMPLATE_UNAVAILABLE');
-    return template;
-  }
-  function validateRule(rule: Fields) {
+  function validateRule(rule: Fields, owner: string | null) {
     messaging.deliveryMode(rule.mqBindingCode);
-    for (const binding of JSON.parse(String(rule.templateBindings)) as Fields[]) {
-      requirePublishedTemplate(rule.tenantId as string | null, binding);
-    }
+    const bindings =
+      typeof rule.templateBindings === 'string' ? JSON.parse(rule.templateBindings) : rule.templateBindings;
+    for (const binding of bindings ?? []) catalog.validateBinding(owner, binding);
   }
   function publish(item: Fields) {
     if (!item.ruleCode) return catalog.changeStatus(item, 'PUBLISHED');
     if (!item.draftRevisionId) throw new MockFailure('请先保存草稿');
-    validateRule(item);
+    validateRule(item, item.tenantId as string | null);
     Object.assign(item, {
       status: item.status === 'DISABLED' ? 'DISABLED' : 'ENABLED',
       publishedRevisionId: item.draftRevisionId,
@@ -197,12 +194,12 @@ export function createNotifications(
     const owner = (params.get('ownerScope') ?? body.ownerScope) === 'APP' ? null : tenantId;
     if (resource === 'templates' && !id && method === 'GET') return catalog.list(owner, params);
     const scoped = catalog.scoped(owner);
-    const renderBindings = (bindings: Fields[]) =>
+    const renderBindings = (bindings: TemplateBinding[]) =>
       bindings
         .filter((item) => !body.testChannel || item.channel === body.testChannel)
         .map((binding) => {
           // Rule ownership controls publication. The caller's tenant controls preview and delivery.
-          const match = requirePublishedTemplate(tenantId, binding);
+          const match = catalog.requirePublished(tenantId, binding.channel, binding.templateCode);
           return render(match, binding.channel, body.variables as Fields);
         });
     if (resource === 'trigger-definitions')
@@ -221,7 +218,7 @@ export function createNotifications(
       const { messages } = resolveRecipients(
         directory,
         body.recipientStrategies as RecipientStrategyBinding[],
-        renderBindings(body.templateBindings as Fields[]),
+        renderBindings(body.templateBindings as TemplateBinding[]),
         body
       );
       return deliveries.send(messages, String(body.idempotencyKey), body.mqBindingCode);
@@ -231,15 +228,15 @@ export function createNotifications(
     const list = isRule ? rules.filter((row) => row.tenantId === owner) : scoped;
     if (id === 'codes') return scoped.filter((row) => row.templateCode === decodeURIComponent(action));
     if (id === 'validate') {
-      if (isRule) messaging.deliveryMode(body.mqBindingCode);
-      const issues = ((body.templateBindings as Fields[]) ?? [])
-        .filter((binding) => !catalog.published(owner, binding))
-        .map(() => ({
-          field: 'templateBindings',
-          errorCode: 'TEMPLATE_NOT_FOUND',
-          message: '请为当前通道选择已发布的模板'
-        }));
-      return { valid: !issues.length, issues, warnings: [] };
+      try {
+        if (isRule) validateRule(body, owner);
+        return { valid: true, issues: [], warnings: [] };
+      } catch (error) {
+        if (!(error instanceof MockFailure)) throw error;
+        const errorCode = error.code ?? 'NOTIFICATION_RULE_VALIDATION_FAILED';
+        const field = errorCode.includes('TEMPLATE') ? 'templateBindings' : 'rule';
+        return { valid: false, issues: [{ field, errorCode, message: error.message }], warnings: [] };
+      }
     }
     if (!id && method === 'GET') {
       return pageOf(
@@ -255,6 +252,7 @@ export function createNotifications(
     }
     const current = id ? record(list, (row) => row.id === id) : undefined;
     if (current && action === 'test') {
+      if (isRule) validateRule(current, tenantId);
       const rendered = isRule
         ? renderBindings(JSON.parse(String(current.templateBindings)))
         : (current.channels as string[])
@@ -343,7 +341,7 @@ export function createNotifications(
           ruleHistory.get(id) ?? [],
           (row) => (row.draftRevisionId ?? row.publishedRevisionId) === current.publishedRevisionId
         );
-        validateRule(published);
+        validateRule(published, owner);
       }
       current.status = status;
       current.versionNo = String(Number(current.versionNo) + 1);
@@ -364,8 +362,7 @@ export function createNotifications(
       tenantId: owner,
       updatedAt: now()
     };
-    messaging.deliveryMode(body.mqBindingCode);
-    for (const binding of body.templateBindings as Fields[]) requirePublishedTemplate(owner, binding);
+    validateRule(body, owner);
     if (!current && list.some((r) => r.ruleCode === body.ruleCode)) throw new MockFailure('规则编码已存在');
     const item = {
       ...base,
