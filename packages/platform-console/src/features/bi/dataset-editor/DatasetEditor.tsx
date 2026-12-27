@@ -8,6 +8,7 @@ import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
 import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
 import { biMetadataValues } from '../resource-editor/biEditorFields';
 import { BiMetadataFields } from '../resource-editor/BiMetadataFields';
+import { BiEditorError, BiPreviewHeading } from '../resource-editor/BiEditorFeedback';
 import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
 import { useFeedback } from '../../../shared/design/useFeedback';
 import { Alert, Button, Card, Collapse, Descriptions, Empty, Form, Input, InputNumber, Space, Typography, Select } from 'antd';
@@ -96,7 +97,6 @@ export function DatasetEditor({
   const operation = useBiEditorAction(versionId, setError);
   const fields = useBiFieldFeedback(versionId, operation.pending);
   const [loading, setLoading] = useState(false);
-  const [previewLoading, setPreviewLoading] = useState(false);
   const [publishLoading, setPublishLoading] = useState(false);
 
   const selectedQuery = useMemo(
@@ -268,32 +268,23 @@ export function DatasetEditor({
   }
 
   async function previewDraft() {
-    if (!initialReady || !permissions.canWrite || (version && !['DRAFT', 'PUBLISHED', 'ARCHIVED'].includes(version.status))) return;
+    if (!initialReady || changes.dirty || !permissions.canWrite || !version ||
+        !['DRAFT', 'PUBLISHED', 'ARCHIVED'].includes(version.status)) return;
     return operation.run('预览', async (isCurrent) => {
-    setError(undefined);
-    if (!version) {
-      setError('请先保存草稿');
-      return;
-    }
-    setPreview(undefined);
-    setPreviewError(undefined);
-    setPreviewLoading(true);
-    try {
-      const previewVersion = version.status === 'DRAFT' ? previewDatasetVersion : previewPublishedDatasetVersion;
-      const result = await previewVersion(version.versionId, {
-        viewerFilterValues: buildPreviewValues(bindings(true), parameters)
-      });
-      if (!isCurrent()) return;
-      setPreview(result);
-    } catch (caught) {
-      if (!isCurrent()) return;
-      setPreviewError(caught instanceof ApiError && caught.code === 'BI_RESULT_TOO_LARGE'
-        ? '查询结果超过最大行数或大小限制，请缩小筛选范围或调整数据集上限。'
-        : caught instanceof Error && caught.message.trim() ? caught.message : '预览失败');
-    } finally {
-      if (isCurrent()) setPreviewLoading(false);
-    }
-
+      setPreview(undefined);
+      setPreviewError(undefined);
+      try {
+        const previewVersion = version.status === 'DRAFT' ? previewDatasetVersion : previewPublishedDatasetVersion;
+        const result = await previewVersion(version.versionId, {
+          viewerFilterValues: buildPreviewValues(bindings(true), parameters)
+        });
+        if (isCurrent()) setPreview(result);
+      } catch (caught) {
+        if (!isCurrent()) return;
+        setPreviewError(caught instanceof ApiError && caught.code === 'BI_RESULT_TOO_LARGE'
+          ? '查询结果超过最大行数或大小限制，请缩小筛选范围或调整数据集上限。'
+          : caught instanceof Error && caught.message.trim() ? caught.message : '预览失败');
+      }
     });
   }
 
@@ -360,7 +351,7 @@ export function DatasetEditor({
           校验
         </Button>
         <Button aria-label="预览" onClick={previewDraft}
-          disabled={!initialReady || changes.dirty || operation.pending || !permissions.canWrite || !version || !['DRAFT', 'PUBLISHED', 'ARCHIVED'].includes(version.status) || previewLoading} loading={previewLoading}>
+          disabled={!initialReady || changes.dirty || operation.pending || !permissions.canWrite || !version || !['DRAFT', 'PUBLISHED', 'ARCHIVED'].includes(version.status)} loading={operation.activeAction === '预览'}>
           预览
         </Button>
         <Button aria-label="发布" type="primary" onClick={publishDraft}
@@ -371,7 +362,7 @@ export function DatasetEditor({
     >
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       {notice}
-      {(error || previewError) && <Alert type="error" showIcon message={error ?? previewError} />}
+      <BiEditorError message={error ?? previewError} />
         {immutableDefinition && <Alert type="info" showIcon message="版本定义只读" description={permissions.canWrite ? '名称和描述可通过“保存信息”维护。修改定义请在资源列表创建草稿。' : '修改定义请在资源列表创建草稿。'} />}
       {displayedQueryVersionId ? <Typography.Text type="secondary">
         当前查询版本 <CopyableText label="当前查询版本" value={displayedQueryVersionId} />
@@ -487,7 +478,7 @@ export function DatasetEditor({
       )}
       {preview && (
         <Card
-          title="预览结果"
+          title={<BiPreviewHeading />}
           extra={<Typography.Text type="secondary">预览成功，返回 {previewRows.length} 行</Typography.Text>}
         >
           {previewRows.length === 0 ? (

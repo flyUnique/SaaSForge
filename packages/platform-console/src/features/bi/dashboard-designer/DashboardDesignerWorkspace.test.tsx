@@ -119,13 +119,21 @@ describe('DashboardDesigner workspace', () => {
 
   it('shows preview success outside the designer while keeping the preview and diagnostics in place', async () => {
     const validation = { contentDigest: 'preview-digest', issues: [], validatedAt: '2026-11-14T02:00:00Z' };
+    type PreviewResult = Awaited<ReturnType<typeof biApi.previewDashboardVersion>>;
+    let finish!: (result: PreviewResult) => void;
     const preview = vi.spyOn(biApi, 'previewDashboardVersion')
-      .mockResolvedValueOnce({ definition: version, validation: { ...validation, valid: true } })
+      .mockImplementationOnce(() => new Promise<PreviewResult>(resolve => { finish = resolve; }))
       .mockResolvedValueOnce({ definition: version, validation: { ...validation, valid: false } });
     const { container } = render(<DashboardDesigner embedded versionId="dashboard-version" permissions={{ canRead: true, canWrite: true, canPublish: true }} />);
     await screen.findByDisplayValue('运营看板');
     fireEvent.click(screen.getByRole('button', { name: '预览' }));
+    await waitFor(() => expect(preview).toHaveBeenCalledOnce());
+    expect(screen.getByLabelText('Widget 标题')).toBeDisabled();
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '预览' })).toBeDisabled();
+    await act(async () => finish({ definition: version, validation: { ...validation, valid: true } }));
     expect(await screen.findByTestId('dashboard-preview')).toBeVisible();
+    expect(screen.getByRole('heading', { name: '看板预览' })).toHaveFocus();
     expect(screen.getByRole('button', { name: '发布' })).toBeDisabled();
     expect(await screen.findByText('预览通过，已生成下方看板预览')).toBeVisible();
     expect(within(container).queryByText('预览通过，已生成下方看板预览')).not.toBeInTheDocument();
@@ -133,6 +141,9 @@ describe('DashboardDesigner workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '预览' }));
     expect(await within(container).findByText('预览完成，存在校验问题')).toBeVisible();
     expect(preview).toHaveBeenCalledTimes(2);
+    fireEvent.change(screen.getByLabelText('Widget 标题'), { target: { value: '调整标题' } });
+    expect(screen.queryByTestId('dashboard-preview')).not.toBeInTheDocument();
+    expect(screen.queryByText('预览完成，存在校验问题')).not.toBeInTheDocument();
   });
 
   it('keeps a new widget separate from the selected one and commits it only once after a successful lookup', async () => {

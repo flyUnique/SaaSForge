@@ -360,13 +360,21 @@ describe('ChartEditor workspace', () => {
       return { ok: false, status: 404, json: async () => ({ success: false, code: 'BI_RESOURCE_NOT_FOUND', message: 'Dataset draft not found' }) };
     });
     vi.stubGlobal('fetch', request);
-    const preview = vi.spyOn(biApi, 'previewChartVersion').mockResolvedValue({ columns: [], categories: [], series: [], rows: [], metrics: {} });
+    type PreviewResult = Awaited<ReturnType<typeof biApi.previewChartVersion>>;
+    let finish!: (result: PreviewResult) => void;
+    const preview = vi.spyOn(biApi, 'previewChartVersion').mockImplementationOnce(() => new Promise<PreviewResult>(resolve => { finish = resolve; }));
     const user = userEvent.setup();
     render(<ChartEditor embedded versionId="501" permissions={{ canRead: true, canWrite: true, canPublish: true }} />);
     await screen.findByDisplayValue('销售图表');
     await user.click(screen.getByRole('button', { name: '预览' }));
     await waitFor(() => expect(preview).toHaveBeenCalledWith('501', { expectedVersionNo: '3', filters: [], result }));
+    expect(screen.getByLabelText('名称')).toBeDisabled();
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '预览' })).toBeDisabled();
+    await act(async () => finish({ columns: [], categories: [], series: [], rows: [], metrics: {} }));
     expect(screen.getByText('预览成功，数据 1 行')).toBeVisible();
+    expect(screen.getByRole('heading', { name: '预览结果' })).toHaveFocus();
+    expect(screen.getByLabelText('名称')).toBeEnabled();
     expect(request).toHaveBeenCalledWith('/api/v1/bi/published-dataset-versions/201/preview', expect.objectContaining({ method: 'POST', body: '{"viewerFilterValues":{}}' }));
   });
 

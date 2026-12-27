@@ -4,11 +4,12 @@ import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
 import { biMetadataValues } from '../resource-editor/biEditorFields';
 import { BiMetadataFields } from '../resource-editor/BiMetadataFields';
 import { useBiFieldFeedback } from '../resource-editor/useBiFieldFeedback';
+import { BiEditorError, BiPreviewHeading } from '../resource-editor/BiEditorFeedback';
 import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
 import { ApiError } from '../../../shared/api/httpClient';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { Alert, Button, Card, Form, Space, Typography, Select } from 'antd';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { BiDatasetSummary, BiDatasetVersion } from '../../../entities/bi/catalogTypes';
 import type { BiValidationResult } from '../../../entities/bi/commonTypes';
@@ -96,7 +97,10 @@ export function ChartEditor({
   const [validation, setValidation] = useState<BiValidationResult>();
   const [preview, setPreview] = useState<Awaited<ReturnType<typeof previewChartVersion>>>();
   const [previewRowCount, setPreviewRowCount] = useState<number>();
-  const [previewLoading, setPreviewLoading] = useState(false);
+  useEffect(() => {
+    setPreview(undefined);
+    setPreviewRowCount(undefined);
+  }, [initialVersionId, changes.definitionDirty]);
   const [error, setError] = useState<string>();
   const [rejectedPins, setRejectedPins] = useState<string>();
   const operation = useBiEditorAction(initialVersionId, setError);
@@ -420,8 +424,7 @@ export function ChartEditor({
   }
 
   async function previewDraft() {
-    if (!initialReady || immutableDefinition || !permissions.canWrite) return;
-    setError(undefined);
+    if (!initialReady || immutableDefinition || changes.dirty || !permissions.canWrite) return;
     if (!draftVersionId || !versionNo) {
       setError('请先保存草稿');
       return;
@@ -430,23 +433,24 @@ export function ChartEditor({
       setError('请先加载 Dataset Version');
       return;
     }
-    setPreviewLoading(true);
-    try {
-      const result = await previewPublishedDatasetVersion(datasetVersion.versionId, { viewerFilterValues: {} });
-      const chartPreview = await previewChartVersion(draftVersionId, {
-        expectedVersionNo: versionNo,
-        filters: [],
-        result
-      });
-      setPreview(chartPreview);
-      setPreviewRowCount(result.rows.length);
-    } catch (caught) {
+    return operation.run('预览', async isCurrent => {
       setPreview(undefined);
       setPreviewRowCount(undefined);
-      setError(caught instanceof Error && caught.message.trim() ? caught.message : '图表预览失败');
-    } finally {
-      setPreviewLoading(false);
-    }
+      try {
+        const result = await previewPublishedDatasetVersion(datasetVersion.versionId, { viewerFilterValues: {} });
+        if (!isCurrent()) return;
+        const chartPreview = await previewChartVersion(draftVersionId, {
+          expectedVersionNo: versionNo,
+          filters: [],
+          result
+        });
+        if (!isCurrent()) return;
+        setPreview(chartPreview);
+        setPreviewRowCount(result.rows.length);
+      } catch (caught) {
+        if (isCurrent()) setError(caught instanceof Error && caught.message.trim() ? caught.message : '图表预览失败');
+      }
+    });
   }
 
   async function publishDraft() {
@@ -475,8 +479,8 @@ export function ChartEditor({
       <Button aria-label="校验" disabled={!initialReady || immutableDefinition || changes.dirty || !permissions.canWrite || operation.pending || !draftVersionId} loading={operation.activeAction === '校验'} onClick={validateDraft}>校验</Button>
       <Button
         aria-label="预览"
-        disabled={!initialReady || immutableDefinition || changes.dirty || !permissions.canWrite || operation.pending || !draftVersionId || previewLoading}
-        loading={previewLoading}
+        disabled={!initialReady || immutableDefinition || changes.dirty || !permissions.canWrite || operation.pending || !draftVersionId}
+        loading={operation.activeAction === '预览'}
         onClick={previewDraft}
       >
         预览
@@ -497,7 +501,7 @@ export function ChartEditor({
     >
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         {notice}
-      {error && <Alert type="error" showIcon message={error} />}
+      <BiEditorError message={error} />
       {requiresReview && <Alert type="warning" showIcon message="数据集、维度或指标的发布版本已变更"
         description="本次未写入，草稿已保留。请刷新可选版本，核对并重新选择后保存。"
         action={<Button disabled={operation.pending || unresolvedBinding} onClick={refreshVersions}>刷新可选版本</Button>} />}
@@ -616,7 +620,7 @@ export function ChartEditor({
         </div>
         {preview && (
           <Card
-            title="预览结果"
+            title={<BiPreviewHeading />}
             size="small"
             extra={<Typography.Text type="secondary">预览成功，数据 {previewRowCount ?? 0} 行</Typography.Text>}
           >

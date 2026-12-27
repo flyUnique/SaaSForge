@@ -126,6 +126,7 @@ test('新增数据集保留校验失败的输入，提交后校验、预览、�
   await dialog.getByLabel('编码', { exact: true }).fill('REGION_REVIEW');
   await dialog.getByLabel('保存草稿').click();
   await expect(page).toHaveURL(/#\/platform\/bi\/datasets\/\d+$/);
+  await page.setViewportSize({ width: 657, height: 700 });
   const editor = page.locator('#console-main');
   await expect(editor.getByLabel('编码', { exact: true })).toBeDisabled();
   await expect(editor.getByLabel('发布', { exact: true })).toBeDisabled();
@@ -138,7 +139,8 @@ test('新增数据集保留校验失败的输入，提交后校验、预览、�
   await editor.getByLabel('校验', { exact: true }).click();
   await editor.getByLabel('预览', { exact: true }).click();
   const overLimit = editor.getByText(/查询结果超过最大行数/);
-  await expect(overLimit).toBeVisible();
+  await expect(overLimit).toBeFocused();
+  await expect(overLimit).toBeInViewport();
   await expect(editor).not.toContainText('预览成功');
   await editor.getByLabel('最大行数').fill('6');
   await expect(overLimit).toBeHidden();
@@ -147,6 +149,12 @@ test('新增数据集保留校验失败的输入，提交后校验、预览、�
   await editor.getByLabel('校验', { exact: true }).click();
   await editor.getByLabel('预览', { exact: true }).click();
   await expect(editor).toContainText('预览成功，返回 6 行');
+  const results = editor.getByRole('heading', { name: '预览结果' });
+  await expect(results).toBeFocused();
+  await expect(results).toBeInViewport();
+  await editor.getByLabel('预览', { exact: true }).press('Enter');
+  await expect(results).toBeFocused();
+  await expect(results).toBeInViewport();
   await expect(editor).toContainText('华南');
   await editor.getByLabel('发布', { exact: true }).click();
   await expect(editor).toContainText('版本定义只读');
@@ -247,6 +255,16 @@ test('图表切换类型先取消再确认，保存、校验、预览表格并�
   await editor.getByLabel('预览', { exact: true }).click();
   await expect(editor).toContainText('预览成功，数据 6 行');
   await expect(editor).toContainText('华东');
+  const results = editor.getByRole('heading', { name: '预览结果' });
+  await expect(results).toBeFocused();
+  await expect(results).toBeInViewport();
+  await editor.getByRole('combobox', { name: '图表类型' }).press('ArrowDown');
+  await page.locator('.ant-select-item-option[title="BAR"]').click();
+  await page.getByText('确认切换').click();
+  await expect(editor).not.toContainText('预览成功');
+  await expect(editor.getByLabel('预览', { exact: true })).toBeDisabled();
+  await editor.getByLabel('保存草稿').click();
+  await editor.getByLabel('校验', { exact: true }).click();
   await editor.getByLabel('发布', { exact: true }).click();
   await expect(editor).toContainText('版本定义只读');
   await page.getByText('返回图表列表').click();
@@ -271,7 +289,9 @@ test('看板选中组件，改标题与尺寸，保存重开并校验预览', as
   await expect(widget).toContainText('5×6');
   await page.getByLabel('校验', { exact: true }).click();
   await page.getByLabel('预览', { exact: true }).click();
-  await expect(page.getByText('看板预览', { exact: true })).toBeVisible();
+  const preview = page.getByRole('heading', { name: '看板预览' });
+  await expect(preview).toBeFocused();
+  await expect(preview).toBeInViewport();
   await page.getByLabel('发布', { exact: true }).click();
   await expect(page.locator('.analytics-editor-shell')).toContainText('版本定义只读');
 });

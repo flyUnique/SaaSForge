@@ -2,12 +2,12 @@ import { useBiEditorLoad } from '../resource-editor/useBiEditorLoad';
 import { usePagedCatalog } from '../../../shared/hooks/usePagedCatalog';
 import type { PageResult } from '../../../shared/api/pageTypes';
 import { useConfirmAction, useFeedback } from '../../../shared/design/useFeedback';
-import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
 import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
 import { biMetadataValues } from '../resource-editor/biEditorFields';
 import { BiMetadataFields } from '../resource-editor/BiMetadataFields';
 import { useBiFieldFeedback } from '../resource-editor/useBiFieldFeedback';
+import { BiEditorError, focusBiFeedback } from '../resource-editor/BiEditorFeedback';
 import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
 import { Alert, Button, Card, Form, Input, Select, Space, Typography } from 'antd';
 import type { Layout } from 'react-grid-layout';
@@ -80,7 +80,6 @@ export function DashboardDesigner({
 }: DashboardDesignerProps) {
   const { message } = useFeedback();
   const confirm = useConfirmAction();
-  const requests = useRequestEpoch();
   const changes = useBiDraftChanges();
   const metadata = useBiMetadataSave(getDashboard, updateDashboardMetadata);
   const [loadedVersion, setLoadedVersion] = useState<BiDashboardVersion>();
@@ -107,7 +106,10 @@ export function DashboardDesigner({
   const fields = useBiFieldFeedback(initialVersionId, operation.pending);
   const [previewWarning, setPreviewWarning] = useState<string>();
   const [previewDefinition, setPreviewDefinition] = useState<BiDashboardVersion>();
-  const [previewLoading, setPreviewLoading] = useState(false);
+  useEffect(() => {
+    setPreviewDefinition(undefined);
+    setPreviewWarning(undefined);
+  }, [initialVersionId, changes.definitionDirty]);
 
   const immutableDefinition = Boolean(loadedVersion && loadedVersion.status !== 'DRAFT');
   const addWidgetLabel = addingWidget && widgets.length > 0 ? '确认添加' : '添加 Widget';
@@ -448,27 +450,24 @@ export function DashboardDesigner({
   }
 
   async function previewDraft() {
-    if (!initialReady || immutableDefinition || !permissions.canWrite) return;
-    setError(undefined);
-    setPreviewWarning(undefined);
-    setPreviewDefinition(undefined);
+    if (!initialReady || immutableDefinition || addingWidget || changes.dirty || !permissions.canWrite) return;
     if (!versionId || !versionNo) {
       setError('请先保存草稿');
       return;
     }
-    const isCurrent = requests.begin('preview');
-    setPreviewLoading(true);
-    try {
-      const preview = await previewDashboardVersion(versionId, versionNo);
-      if (!isCurrent()) return;
-      setPreviewDefinition(preview.definition);
-      if (preview.validation.valid) message.success('预览通过，已生成下方看板预览');
-      else setPreviewWarning('预览完成，存在校验问题');
-    } catch (caught) {
-      if (isCurrent()) setError(caught instanceof Error && caught.message.trim() ? caught.message : '看板预览失败');
-    } finally {
-      if (isCurrent()) setPreviewLoading(false);
-    }
+    return operation.run('预览', async isCurrent => {
+      setPreviewWarning(undefined);
+      setPreviewDefinition(undefined);
+      try {
+        const preview = await previewDashboardVersion(versionId, versionNo);
+        if (!isCurrent()) return;
+        setPreviewDefinition(preview.definition);
+        if (preview.validation.valid) message.success('预览通过，已生成下方看板预览');
+        else setPreviewWarning('预览完成，存在校验问题');
+      } catch (caught) {
+        if (isCurrent()) setError(caught instanceof Error && caught.message.trim() ? caught.message : '看板预览失败');
+      }
+    });
   }
 
   async function publishDraft() {
@@ -497,8 +496,8 @@ export function DashboardDesigner({
       <Button aria-label="校验" disabled={!initialReady || immutableDefinition || addingWidget || changes.dirty || !permissions.canWrite || operation.pending || !versionId} loading={operation.activeAction === '校验'} onClick={validateDraft}>校验</Button>
       <Button
         aria-label="预览"
-        disabled={!initialReady || immutableDefinition || addingWidget || changes.dirty || !permissions.canWrite || operation.pending || !versionId || previewLoading}
-        loading={previewLoading}
+        disabled={!initialReady || immutableDefinition || addingWidget || changes.dirty || !permissions.canWrite || operation.pending || !versionId}
+        loading={operation.activeAction === '预览'}
         onClick={previewDraft}
       >预览</Button>
       <Button
@@ -517,7 +516,7 @@ export function DashboardDesigner({
     >
       <div className="bi-dashboard-designer-shell">
         {notice}
-      {error && <Alert type="error" showIcon message={error} />}
+      <BiEditorError message={error} />
         {immutableDefinition && <Alert type="info" showIcon message="版本定义只读" description={permissions.canWrite ? '名称和描述可通过“保存信息”维护。修改定义请在资源列表创建草稿。' : '修改定义请在资源列表创建草稿。'} />}
         <div className="bi-dashboard-section">
         <Card title="Dashboard 信息" size="small" className="bi-dashboard-basics-card">
@@ -644,7 +643,7 @@ export function DashboardDesigner({
         {previewWarning && <Alert type="warning" showIcon message={previewWarning} />}
         {previewDefinition && (
           <Card
-            title={<Typography.Title level={4}>看板预览</Typography.Title>}
+            title={<Typography.Title level={4} tabIndex={-1} ref={focusBiFeedback}>看板预览</Typography.Title>}
             size="small"
             className="bi-dashboard-preview-card"
             extra={<Typography.Text type="secondary">Revision {previewDefinition.revisionNo} · 草稿结构预览</Typography.Text>}
