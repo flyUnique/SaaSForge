@@ -572,7 +572,8 @@ export function ContractTemplatePanel() {
   }
 
   async function createDraft() {
-    if (!selectedTemplate) return;
+    if (!selectedTemplate || saving || drawerLoading) return;
+    let submitted = false;
     setSaving(true);
     try {
       const { pageNo, pageSize, total } = versionPage;
@@ -582,6 +583,7 @@ export function ContractTemplatePanel() {
       const shouldClonePrevious = newest.total > 0 || Boolean(selectedTemplate.currentPublishedVersionId);
       let version: ContractTemplateVersion;
       if (shouldClonePrevious) {
+        submitted = true;
         version = await createContractTemplateVersion(selectedTemplate.id, {
           versionName,
           changeSummary: '从上一版本创建草稿'
@@ -593,6 +595,7 @@ export function ContractTemplatePanel() {
           message.error('请先在 Document 模块发布模板和字段映射');
           return;
         }
+        submitted = true;
         version = await createContractTemplateVersion(selectedTemplate.id, {
           versionName,
           documentTemplateId: firstDocument.documentTemplateId,
@@ -606,7 +609,12 @@ export function ContractTemplatePanel() {
       selectVersion(version, identities);
       setVersionWorkspace(true);
     } catch (reason) {
-      message.error(errorText(reason, '草稿创建失败'));
+      if (submitted && uncertainVersionResponse(reason)) {
+        await openVersions(selectedTemplate, { pageNo: 1, pageSize: versionPage.pageSize }, true);
+        message.info('创建响应中断，请在版本列表核对新草稿');
+      } else {
+        message.error(errorText(reason, '草稿创建失败'));
+      }
     } finally {
       setSaving(false);
     }
@@ -904,8 +912,12 @@ export function ContractTemplatePanel() {
           await openVersions(selectedTemplate, { pageNo: versions.length === 1 ? Math.max(1, pageNo - 1) : pageNo, pageSize }, true);
           message.success('草稿版本已删除');
         } catch (reason) {
+          if (uncertainVersionResponse(reason)) {
+            await openVersions(selectedTemplate, versionPage, true);
+            message.info('删除响应中断，请在版本列表核对草稿状态');
+            return;
+          }
           message.error(errorText(reason, '草稿版本删除失败'));
-
           throw reason;
         } finally {
           setSaving(false);

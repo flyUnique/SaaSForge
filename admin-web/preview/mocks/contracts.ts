@@ -68,13 +68,14 @@ function initialVersion() {
     validationStatus: 'VALID',
     validationErrors: [],
     changeSummary: '标准签署条款',
-    rowVersionNo: '1',
+    // First draft starts at zero, then save, validate and publish each advance the row.
+    rowVersionNo: '3',
     signingPolicy: {
       id: '3501',
       signMode: 'SEQUENTIAL',
       signDeadlineDays: 7,
       allowRuntimeSelection: true,
-      versionNo: '1'
+      versionNo: '0'
     },
     signingOptions: {
       entities: [{ id: '1', signingEntityId: '1101', defaultOption: true }],
@@ -134,6 +135,7 @@ export function createContracts(
       id: '3202',
       versionNo: '2',
       versionName: '服务协议修订',
+      rowVersionNo: '1',
       status: 'DRAFT',
       validationStatus: 'NOT_VALIDATED',
       publishedAt: undefined
@@ -220,7 +222,9 @@ export function createContracts(
         id: next(),
         templateId: template.id,
         versionNo,
-        rowVersionNo: '1',
+        rowVersionNo: source ? '1' : '0',
+        // Creation notes for an empty first draft belong to the change log.
+        changeSummary: source ? body.changeSummary : undefined,
         status: 'DRAFT',
         validationStatus: 'NOT_VALIDATED',
         validationErrors: [],
@@ -294,7 +298,7 @@ export function createContracts(
       validationErrors: [],
       signingPolicy: {
         id: next(),
-        versionNo: rowVersionNo,
+        versionNo: '0',
         signMode: body.signMode,
         signDeadlineDays: body.signDeadlineDays,
         allowRuntimeSelection: body.allowRuntimeSelection
@@ -344,7 +348,7 @@ export function createContracts(
         status: 'DRAFT',
         createdAt: now(),
         updatedAt: now(),
-        versionNo: '1'
+        versionNo: '0'
       };
       templates.unshift(item);
       return item;

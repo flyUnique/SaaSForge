@@ -486,7 +486,7 @@ test('预置发布版的预览记录来自合同 PDF，刷新只读预览和重�
   await expect(editor).toBeHidden();
   await view();
   await expect(digest).toHaveText(expected);
-  await expect(cell('行版本')).toHaveText('1');
+  await expect(cell('行版本')).toHaveText('3');
 });
 
 async function savedVersion(page: Page) {
@@ -732,4 +732,63 @@ test('未送达的草稿保留原表单和预览，确认行版本未变后允�
   await save.click();
   await expect(validate).toBeEnabled();
   await expect(name).toHaveValue('保留待保存草稿');
+});
+
+test('新建和删除草稿响应中断时重新读取版本列表，不重复建稿或重复删除，查询失败可单独重试', async ({
+  consolePage: page
+}) => {
+  const { button, drawer, editor, confirm } = await templates(page);
+  const versions = /\/contracts\/templates\/\d+\/versions$/;
+  await button('管理版本 服务协议').click();
+  const create = drawer.getByText('新建草稿版本', { exact: true });
+  const third = drawer.getByRole('button', { name: '编辑版本 3', exact: true });
+  await expect(create).toBeVisible();
+  await interrupt(page, versions, 'response');
+  await create.click();
+  await expect(third).toBeVisible();
+  await expect(drawer.getByText('v3', { exact: true })).toHaveCount(1);
+  await expect(drawer.getByText('v4', { exact: true })).toHaveCount(0);
+  await expect(editor).toBeHidden();
+  const del = drawer.getByRole('button', { name: '删除草稿版本 v3', exact: true });
+  const dialog = confirm('确认删除草稿版本');
+  await del.click();
+  await interrupt(page, draftUpdate, 'send', 'DELETE');
+  await dialog.getByText('删除草稿', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(third).toBeVisible();
+  await del.click();
+  await interrupt(page, versions, 'send', 'GET');
+  await interrupt(page, draftUpdate, 'response', 'DELETE');
+  await dialog.getByText('删除草稿', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(create).toBeHidden();
+  await drawer.getByRole('button', { name: '重新加载版本列表' }).click();
+  await expect(drawer.getByRole('button', { name: '查看版本 1', exact: true })).toBeVisible();
+  await expect(third).toBeHidden();
+  await expect(drawer.getByRole('button', { name: '编辑版本 2', exact: true })).toBeVisible();
+});
+
+test('首次建稿从行版本零起步，绑定样例和签署区后保存校验发布各推进一次', async ({ consolePage: page }) => {
+  const { main, button, submit, drawer, editor } = await templates(page);
+  await main.getByText('新增模板', { exact: true }).click();
+  const form = page.getByRole('dialog', { name: '新增合同模板' });
+  await form.getByLabel('模板编码').fill('RELEASE_HISTORY');
+  await form.getByLabel('模板名称').fill('首版发布验收');
+  await form.getByLabel('业务场景').fill('MOCK_REVIEW');
+  await submit();
+  await button('管理版本 首版发布验收').click();
+  await drawer.getByText('新建草稿版本', { exact: true }).click();
+  await expect(editor.getByLabel('变更说明')).toHaveValue('');
+  await editor.getByLabel('变更说明').fill('首版发布说明');
+  await editor.getByRole('tab', { name: '变量与样例' }).click();
+  await editor.getByRole('textbox', { name: 'customerName 样例值' }).fill('首版演示企业');
+  await placeFirstSigners(page, editor);
+  await editor.getByRole('button', { name: '保存草稿' }).click();
+  await editor.getByRole('button', { name: '后端校验' }).click();
+  await editor.getByRole('button', { name: '发布版本' }).click();
+  await expect(editor).toContainText('已发布版本只读');
+  await expect(
+    editor.locator('.ant-descriptions-item-label:has-text("行版本") + .ant-descriptions-item-content')
+  ).toHaveText('3');
+  await expect(editor).toContainText('首版发布说明');
 });
