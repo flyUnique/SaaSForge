@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect } from '@playwright/test';
 import { choose, openMenu, switchTenant, test } from './console';
+import { holdRequest } from './mockTransport';
 import { createAi, createAiCatalog, createModelGateway } from '../mocks/ai';
 import type { Fields } from '../mocks/runtime';
 
@@ -378,4 +379,43 @@ test('共享提示词发布时重新核对管理范围、当前草稿以及保�
   expect(await latest()).toMatchObject({ lifecycle: 'DRAFT', effective: false });
   publish(saved.contentRevision);
   expect(await latest()).toMatchObject({ lifecycle: 'ACTIVE', effective: true, snapshot: saved.snapshot });
+});
+
+test('激活共享模板时锁定提交，回执已到而列表刷新尚未结束时可用 Escape 关闭并返回原行', async ({
+  consolePage: page
+}) => {
+  await openMenu(page, '/platform/ai/use-cases');
+  const row = page.locator('main tr[data-row-key]').filter({ hasText: 'document-summary' });
+  const view = row.getByRole('button', { name: '查看' });
+  await view.click();
+  const drawer = page.getByRole('dialog', { name: '用例 document-summary' });
+  const create = drawer.getByRole('button', { name: '新建共享草稿' });
+  const activate = drawer.getByRole('button', { name: '激活草稿' });
+  await drawer.getByText('编辑 App 共享').click();
+  await create.click();
+  const prompt = '已激活后允许独立刷新';
+  await drawer.locator('#systemPromptTemplate').fill(prompt);
+  await drawer.getByText('保存草稿', { exact: true }).click();
+  await expect(activate).toBeEnabled();
+  const refresh = await holdRequest(page, /\/ai\/use-cases$/, 'GET');
+  const commit = await holdRequest(page, /\/shared-templates\/\d+\/activate$/, 'POST');
+  await activate.click();
+  try {
+    await expect(activate).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeVisible();
+    await commit();
+    await expect(create).toBeVisible();
+    await expect(create).toBeEnabled({ timeout: 2400 });
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden({ timeout: 2600 });
+  } finally {
+    await refresh();
+  }
+  await expect(view).toBeFocused();
+  await view.press('Enter');
+  await drawer.getByText('编辑 App 共享').click();
+  await expect(create).toBeVisible();
+  await drawer.getByText('App共享历史').click();
+  await expect(page.getByRole('dialog').last()).toContainText(prompt);
 });

@@ -215,8 +215,8 @@ export function AiUseCasesPage() {
       setDetail(next);
       draftForm.current?.setFieldsValue(draftValues(next, editScope));
       modalEditor1.markClean();
-      await load();
-      if (isCurrent()) message.success('操作成功');
+      void loadUseCases();
+      message.success('操作成功');
     } catch (error) {
       if (isCurrent()) modalEditor1.setError(resolveError(error, '操作失败，请重试'));
     } finally {
@@ -284,8 +284,8 @@ export function AiUseCasesPage() {
             await deleteAiUseCaseTenantOverride(useCaseCode, tenantUseCase.versionNo);
             if (!isCurrent()) return;
             requests.invalidate('openDetail'); setDetail(null);
-            await load();
-            if (isCurrent()) message.success('租户覆盖已移除');
+            void loadUseCases();
+            message.success('租户覆盖已移除');
           } catch (error) {
             if (isCurrent()) message.error(resolveError(error, '移除覆盖失败'));
             throw error;
