@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose, login, selectMenu } from './console';
+import { interrupt } from './mockTransport';
 
 async function notifications(page: Page) {
   await openMenu(page, '/platform/messages');
@@ -360,4 +361,67 @@ test('投递抽屉能分别查看和收起原始快照、供应商与时间，�
   await dialog.getByText('关闭', { exact: true }).click();
   await expect(details(0)).toBeFocused();
   await expect(rows).toHaveCount(9);
+});
+
+test('总部受众切换包含下级组织后清空旧估算，重试预估及实际投递只覆盖直属成员', async ({ consolePage: page }) => {
+  const { main, dialog, rows } = await notifications(page);
+  const recipients = dialog.getByRole('tab', { name: '收件人策略' });
+  const includeHeadOffice = async () => {
+    await recipients.click();
+    await choose(page, dialog.getByRole('combobox', { name: '策略类型' }), '组织与用户 (IAM_AUDIENCE)');
+    const org = dialog.getByRole('combobox', { name: '指定组织' });
+    await org.click();
+    await org.fill('总部');
+    await (await selectMenu(page, org)).getByTitle('总部', { exact: true }).click();
+    await org.press('Escape');
+  };
+  await main.getByRole('tab', { name: '事件规则' }).click();
+  await rows.first().getByText('编辑').click();
+  await includeHeadOffice();
+  const children = dialog.getByRole('switch', { name: '包含下级组织' });
+  const onlyActive = dialog.getByRole('switch', { name: '仅启用用户' });
+  await expect(onlyActive).toBeChecked();
+  await expect(onlyActive).toBeDisabled();
+  await expect(children).toBeChecked();
+  const estimate = dialog.getByText('预估人数', { exact: true });
+  await estimate.click();
+  await expect(dialog).toContainText('预计 28 人');
+  await children.click();
+  await expect(children).not.toBeChecked();
+  await expect(dialog).not.toContainText('预计 28 人');
+  await interrupt(page, /\/notifications\/recipient-strategies\/estimate$/, 'send');
+  await estimate.click();
+  await expect(dialog).toContainText('受众人数预估失败，请重试');
+  await estimate.click();
+  await expect(dialog).toContainText('预计 7 人');
+  await expect(dialog).not.toContainText('受众人数预估失败');
+  await dialog.getByText('保存草稿', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await rows.first().getByText('编辑').click();
+  await recipients.click();
+  await expect(children).not.toBeChecked();
+  await estimate.click();
+  await expect(dialog).toContainText('预计 7 人');
+  await dialog.getByText('取消', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await main.getByRole('tab', { name: '发送消息记录' }).click();
+  await main.getByText('手动发送').click();
+  await dialog.getByLabel('业务类型 bizType').fill('task');
+  await dialog.getByLabel('业务 ID bizId').fill('task-hq');
+  await dialog.getByRole('tab', { name: '模板绑定' }).click();
+  await dialog.getByRole('combobox', { name: '模板编码' }).fill('task-notice');
+  await includeHeadOffice();
+  await expect(estimate).toHaveCount(0);
+  await children.click();
+  await dialog.getByRole('tab', { name: '发送内容' }).click();
+  await recipients.click();
+  await expect(children).not.toBeChecked();
+  await dialog.getByText('发送通知', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(main).toContainText('共 36 条');
+  for (let i = 0; i < 7; i++) {
+    await expect(rows.nth(i)).toContainText('已发送');
+    await expect(rows.nth(i)).toContainText('task-notice');
+  }
+  await expect(rows.nth(7)).toContainText('失败');
 });
