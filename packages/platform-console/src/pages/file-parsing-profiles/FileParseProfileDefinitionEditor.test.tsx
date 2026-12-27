@@ -117,6 +117,28 @@ it('enables built-in optional stages in canonical order without adding or removi
   expect(result).toEqual(value);
 });
 
+it('retains an unfinished row for a newly enabled stage and opens its collapsed panel on validation', async () => {
+  const ref = createRef<FileParseProfileDefinitionEditorHandle>();
+  const user = userEvent.setup();
+  renderWithDesign(<FileParseProfileDefinitionEditor ref={ref} value={fixture()} onChange={vi.fn()} catalog={catalog} />);
+  await showStage('CLEAN');
+  await user.click(screen.getByRole('switch', { name: '启用清洗阶段' }));
+  const cleaning = within(screen.getByRole('region', { name: '清洗阶段' }));
+  expect(cleaning.getByRole('combobox', { name: '处理器' })).toBeEnabled();
+  await user.click(cleaning.getByText('安全参数'));
+  await user.click(cleaning.getByRole('button', { name: '新增参数' }));
+  await user.type(cleaning.getByLabelText('CLEAN 参数值 1'), 'retain-me');
+  await user.click(cleaning.getByText('安全参数'));
+  await showStage('EXTRACT');
+  await act(async () => { await expect(ref.current!.validate()).rejects.toThrow('请输入配置 key'); });
+  await waitFor(() => expect(cleaning.getByLabelText('CLEAN 参数键 1')).toBeVisible());
+  expect(cleaning.getByLabelText('CLEAN 参数值 1')).toHaveValue('retain-me');
+  await user.type(cleaning.getByLabelText('CLEAN 参数键 1'), 'mode');
+  let result: FileParseProfileDefinitionFormValue | undefined;
+  await act(async () => { result = await ref.current!.validate(); });
+  expect(result!.stageConfig.find(stage => stage.stageCode === 'CLEAN')?.safeParameters).toEqual({ mode: 'retain-me' });
+});
+
 it('restores optional stage parameters and unfinished drafts after switching off and on', async () => {
   const value = fixture();
   value.stageConfig.splice(2, 0, {

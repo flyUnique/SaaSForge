@@ -174,11 +174,12 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
 
   const navigationPending = detailInteraction.pending || modalEditor1.pending;
   const navigationDirty = detailDirty || (createOpen && createDirty);
-  function markCreateDirty() { setCreateDirty(true); modalEditor1.markDirty(); }
+  function markCreateDirty() { setCreateDirty(true); modalEditor1.setError(undefined); modalEditor1.markDirty(); }
   const canGolden = usePermissionRequirement({ permissions: ['file-parsing:debug-run:execute'] });
   function markDetailDirty() {
     editorEpoch.current += 1;
     setValidation(undefined);
+    detailInteraction.setError(undefined);
     setDetailDirty(true);
     detailInteraction.markDirty();
   }

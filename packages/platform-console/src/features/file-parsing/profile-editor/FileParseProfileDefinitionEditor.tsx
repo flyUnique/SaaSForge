@@ -13,6 +13,7 @@ import { FileParseProfileSections, FileParseProfileNavigation, profilePageForFie
 import type { FormInstance } from 'antd/es/form';
 import {
   forwardRef,
+  useEffect,
   useImperativeHandle,
   useMemo,
   useRef,
@@ -102,7 +103,24 @@ export const FileParseProfileDefinitionEditor = forwardRef<
   const currentPage = page ?? localPage;
   const [selectedStage, setSelectedStage] = useState<FileParseStageCode>('INPUT_VALIDATE');
   function changePage(next: FileParseProfileEditorPage) { setLocalPage(next); onPageChange?.(next); }
-  function locate(next: FileParseProfileEditorPage, code?: FileParseStageCode) { changePage(next); if (code) setSelectedStage(code); }
+  const [parameterPanels, setParameterPanels] = useState<Partial<Record<FileParseStageCode, boolean>>>({});
+  const [invalidField, setInvalidField] = useState<Array<string | number>>();
+  function showParameters(code: FileParseStageCode, expanded: boolean) {
+    setParameterPanels(current => ({ ...current, [code]: expanded }));
+  }
+  function locate(next: FileParseProfileEditorPage, code?: FileParseStageCode, parameters = false) {
+    changePage(next);
+    if (code) setSelectedStage(code);
+    if (code && parameters) showParameters(code, true);
+  }
+  useEffect(() => {
+    if (!invalidField || disabled) return;
+    const frame = requestAnimationFrame(() => {
+      form.scrollToField(invalidField, { focus: true, block: 'center' });
+      setInvalidField(undefined);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [disabled, form, invalidField]);
 
   const [outputSchema, setOutputSchema] = useState<FileParseJsonObject>(value.outputSchema);
   const [stageParameters, setStageParameters] = useState<Partial<Record<FileParseStageCode, FileParseJsonObject>>>(
@@ -132,7 +150,7 @@ export const FileParseProfileDefinitionEditor = forwardRef<
           if (name) {
             const target = profilePageForField(name);
             locate(target.page, fileParseStageCodes.find(code => code === target.stageCode));
-            requestAnimationFrame(() => form.scrollToField(name, { focus: true }));
+            setInvalidField(name);
           }
         }
         throw failure;
@@ -153,7 +171,7 @@ export const FileParseProfileDefinitionEditor = forwardRef<
           ? { ...stage.safeParameters, flow: stage.flowDefinition } : stage.safeParameters;
         const errors = schemaEntryErrors(processor.safeParameterSchema, literalEntry(parameters));
         if (errors.length) {
-          locate('stages', stage.stageCode);
+          locate('stages', stage.stageCode, true);
           throw new Error(`${stageLabel(stage.stageCode)}（${stage.stageCode}）处理器 ${stage.processorCode}@${stage.processorVersion} 安全参数不符合要求：${errors.join('；')}`);
         }
       }
@@ -328,7 +346,9 @@ export const FileParseProfileDefinitionEditor = forwardRef<
                 enabled={enabled(stageCode)}
                 initialized={initializedCodes.has(stageCode)}
                 weight={watchedStages?.[stageCode]?.weight ?? value.stageConfig.find((stage) => stage.stageCode === stageCode)?.weight ?? 0}
-                parameters={stageParameters[stageCode] ?? {}}
+                parameters={stageParameters[stageCode]}
+                parametersOpen={parameterPanels[stageCode]}
+                onParametersOpen={expanded => showParameters(stageCode, expanded)}
                 flow={flows[stageCode]}
                 flowRef={handle=>{flowRefs.current[stageCode]=handle;}}
                 authoringContext={authoringContext}
@@ -387,6 +407,7 @@ export const FileParseProfileDefinitionEditor = forwardRef<
               name="reviewRequired"
               label="需要人工审核"
               valuePropName="checked"
+              rules={[{ type: 'enum', enum: [true], message: '当前后端要求必须开启人工审核' }]}
               extra="当前后端校验要求必须开启人审"
               style={{ minWidth: 0, flex: '1 1 180px' }}
             >
@@ -421,7 +442,7 @@ async function collectValidatedDefinition(
   savedParameters: Partial<Record<FileParseStageCode, FileParseJsonObject>>,
   configuredCodes: FileParseStageCode[],
   catalog: FileParseCapabilityCatalog | undefined,
-  locate: (page: FileParseProfileEditorPage, stageCode?: FileParseStageCode) => void
+  locate: (page: FileParseProfileEditorPage, stageCode?: FileParseStageCode, parameters?: boolean) => void
 ): Promise<FileParseProfileDefinitionFormValue> {
   function invalid(message: string, page: FileParseProfileEditorPage = 'stages', stageCode?: FileParseStageCode): never {
     locate(page, stageCode);
@@ -476,17 +497,13 @@ async function collectValidatedDefinition(
       invalid(`${stageLabel(stage.stageCode)} 所选处理器不可跳过`, 'stages', stage.stageCode);
     }
   }
-  if (!fields.reviewRequired) {
-    invalid('当前后端要求必须开启人工审核', 'quality');
-  }
-
   let outputSchema: FileParseJsonObject;
   try { outputSchema = outputSchemaRef.current?.validate() ?? {}; }
   catch (failure) { locate('output'); throw failure; }
   const stageParameters: Partial<Record<FileParseStageCode, FileParseJsonObject>> = {};
   for (const { stageCode } of weightedStages) {
     try { stageParameters[stageCode] = stageParameterRefs.current[stageCode]?.validate() ?? savedParameters[stageCode] ?? {}; }
-    catch (failure) { locate('stages', stageCode); throw failure; }
+    catch (failure) { locate('stages', stageCode, true); throw failure; }
   }
 
   return {

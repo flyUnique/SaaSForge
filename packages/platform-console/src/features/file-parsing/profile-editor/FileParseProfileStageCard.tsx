@@ -1,6 +1,6 @@
 import { schemaRequired } from '../../../shared/ui/JsonEditor/jsonSchemaEditorModel';
 import { Collapse, Form, Input, InputNumber, Select, Space, Switch, Typography } from 'antd';
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import type { FileParseCapabilityCatalog, FileParseJsonObject, FileParseStageCode } from '../../../entities/file-parsing/types';
 import type { FileParseFlowDefinition } from '../../../entities/file-parsing/toolFlowTypes';
 import type { FileParseFlowAuthoringContext } from '../tool-flow/FileParseStageFlowAuthoring';
@@ -19,6 +19,8 @@ export function FileParseProfileStageCard({
   weight,
   parameters,
   onParametersChange,
+  parametersOpen,
+  onParametersOpen,
   onEdit,
   onProcessorChange,
   parameterRef,
@@ -31,7 +33,9 @@ export function FileParseProfileStageCard({
   enabled: boolean;
   initialized: boolean;
   weight: number;
-  parameters: FileParseJsonObject;
+  parameters?: FileParseJsonObject;
+  parametersOpen?: boolean;
+  onParametersOpen: (expanded: boolean) => void;
   onParametersChange: (value: FileParseJsonObject) => void;
   onEdit?: () => void;
   onProcessorChange: (processorKeyValue: string) => void;
@@ -42,6 +46,7 @@ export function FileParseProfileStageCard({
   authoringContext?:FileParseFlowAuthoringContext;
   onFlowInvalid: () => void;
 }) {
+  const processorId = useId();
   const processorCode = Form.useWatch(['stages', stageCode, 'processorCode']) as string | undefined;
   const processorVersion = Form.useWatch(['stages', stageCode, 'processorVersion']) as string | undefined;
   const routePolicyCode = Form.useWatch(['stages', stageCode, 'routePolicyCode']) as string | undefined;
@@ -90,12 +95,13 @@ export function FileParseProfileStageCard({
         {initialized && <div style={{ display: enabled ? undefined : 'none' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', width: '100%', gap: 16 }}>
           <Form.Item
-            label="处理器"
+            label="处理器" htmlFor={processorId}
             required
             style={{ minWidth: 0, flex: '1 1 280px' }}
-            extra="仅可选择已注册 Processor"
+            extra={<span id={processorId + '-hint'}>仅可选择已注册 Processor</span>}
           >
-            <Select style={{ width: '100%' }} notFoundContent="暂无可选项"
+            <Select id={processorId} aria-label="处理器" aria-required="true" aria-describedby={processorId + '-hint'}
+              style={{ width: '100%' }} notFoundContent="暂无可选项"
               showSearch
               allowClear={false}
               value={selectedProcessorKey}
@@ -140,7 +146,8 @@ export function FileParseProfileStageCard({
           必填参数：{requiredParameters.join('、')}。请在下方填写；基础格式在此校验，完整约束以服务端校验为准。
         </Typography.Paragraph>}
         <Collapse
-          defaultActiveKey={requiredParameters.length ? ['params'] : undefined}
+          activeKey={(parametersOpen ?? (requiredParameters.length > 0)) ? ['params'] : []}
+          onChange={keys => onParametersOpen(keys.includes('params'))}
           ghost
           size="small"
           items={[{
