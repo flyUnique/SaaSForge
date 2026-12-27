@@ -3,7 +3,8 @@ import { FileParseFlowRuntime } from '../tool-flow/FileParseFlowRuntime';
 import { FileParseFlowWorkspaceContext } from '../tool-flow/fileParseFlowWorkspaceContext';
 import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
 import { Alert, Button, Checkbox, Collapse, Empty, Input, Modal, Popover, Segmented, Select, Space, Tag, Typography } from 'antd';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
+import { getPopupContainer } from '../../../shared/utils/popupContainer';
 import type { ReactNode } from 'react';
 import type { FileParseDiagnosticEntry, FileParseDiagnosticLayer } from '../../../entities/file-parsing/debugTypes';
 import { getFileParseDebugDiagnostics, getFileParseDebugDiff, getFileParseDebugOutput } from '../../../shared/api/fileParsingApi';
@@ -66,7 +67,10 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
   const canvasBody = <Space direction="vertical" className="golden-full-width" size="middle">
     <QueryFeedback query={diagnostics} />
     {diagnostics.data?.truncated && <Alert type="warning" message="诊断采集已截断，缺失条目不会补造来源" />}
-    <div className="golden-canvas-controls"><Select aria-label="选择诊断目标" placeholder="按提取目标选择原文与执行位置" value={selected ? diagnosticIdentity(selected) : undefined} showSearch optionFilterProp="label" options={options} onChange={key => { const entry = entries.find(item => diagnosticIdentity(item) === key); if (entry) selectEntry(entry); }} /><Popover trigger="click" content={<Space direction="vertical"><LayerControls layers={layers} onChange={setLayers} /><Checkbox checked={showOtherFields} onChange={event => setShowOtherFields(event.target.checked)}>显示本页其他字段证据</Checkbox></Space>}><Button>图层</Button></Popover></div>
+    <div className="golden-canvas-controls"><Select aria-label="选择诊断目标" placeholder="按提取目标选择原文与执行位置" value={selected ? diagnosticIdentity(selected) : undefined} showSearch optionFilterProp="label" options={options} onChange={key => { const entry = entries.find(item => diagnosticIdentity(item) === key); if (entry) selectEntry(entry); }} /><LayerPicker>
+      <LayerControls layers={layers} onChange={setLayers} />
+      <Checkbox checked={showOtherFields} onChange={event => setShowOtherFields(event.target.checked)}>显示本页其他字段证据</Checkbox>
+    </LayerPicker></div>
     {selected ? <><DiagnosticValueState entry={selected} /><DiagnosticPreview key={`${identity}:${diagnosticIdentity(selected)}`} embedded target={diagnosticTarget} entry={selected} entries={previewEntries} layers={layers} onLayers={setLayers} onForbidden={onForbidden} onSelectEntries={hits => { if (hits.length === 1) selectEntry(hits[0]); else setOverlap(hits); }} /></> : <Empty description="没有可验证的原文定位"><Typography.Text type="secondary">结果字段仍可读取。可选择诊断目标；没有唯一来源时不会绘制推测框。</Typography.Text></Empty>}
     <Space wrap><Button size="small" disabled={!diagnosticOffset || diagnostics.loading} onClick={() => { setDiagnosticOffset(value => Math.max(0, value - 100)); setSelectedKey(undefined); }}>上一页诊断</Button><Typography.Text type="secondary">诊断偏移 {diagnosticOffset}</Typography.Text><Button size="small" disabled={!diagnostics.data?.hasMore || diagnosticOffset >= 1000 || diagnostics.loading} onClick={() => { setDiagnosticOffset(value => value + 100); setSelectedKey(undefined); }}>下一页诊断</Button></Space>
   </Space>;
@@ -115,4 +119,38 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
     <Modal title="此处有多条重叠证据" open={overlap.length > 1} onCancel={() => setOverlap([])} footer={<Button onClick={() => setOverlap([])}>关闭选择</Button>}><Space direction="vertical">{overlap.map((entry, index) => <Button key={`${diagnosticIdentity(entry)}:${index}`} onClick={() => selectEntry(entry)}>{diagnosticLayerLabels[entry.layer]} · {entry.target} · {entry.location} · {entry.state}</Button>)}</Space></Modal>
     <Drawer title="运行技术详情" width="min(800px, calc(100vw - 24px))" open={technical} onClose={() => setTechnical(false)}><Space direction="vertical" className="golden-full-width">{candidate && <><Typography.Text>结果范围 {candidate.rootCode} · 分组 {candidate.sourceGroupId ?? '无'}</Typography.Text><Typography.Text>来源 {candidate.sourceRefs.join('、') || '未提供'}</Typography.Text><Collapse items={[{ key: 'value', label: '完整候选原文', children: <pre className="golden-literal">{candidate.value.literal}</pre> }, { key: 'evidence', label: '候选来源原文', children: <pre className="golden-literal">{candidate.evidence.literal}</pre> }]} /></>}{outcome && <Collapse items={[{ key: 'transforms', label: '转换记录', children: <pre className="golden-literal">{outcome.transformations.literal}</pre> }, { key: 'diagnostics', label: '原始诊断', children: <pre className="golden-literal">{outcome.diagnostics.literal}</pre> }, { key: 'decisions', label: '实际路由决策', children: outcome.decisions.map((decision, index) => <Typography.Paragraph key={index}>{decision.rootCode} · {decision.location} · {decision.strategyCode ?? '未提供策略'} · {decision.state} · {decision.errorCode ?? '无错误码'}</Typography.Paragraph>) }]} />}</Space></Drawer>
   </div></FileParseFlowWorkspaceContext.Provider>;
+}
+
+function LayerPicker({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const panel = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  return <Popover trigger="click" placement="bottomRight" open={open} onOpenChange={setOpen}
+    getPopupContainer={getPopupContainer} styles={{ root: { width: 'min(424px, calc(100vw - 24px))' } }}
+    afterOpenChange={visible => {
+      if (visible) panel.current?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus();
+    }}
+    content={<div role="group" aria-label="图层选项" id={id} ref={panel}
+      onBlur={event => {
+        const next = event.relatedTarget;
+        if (next && next !== trigger.current && !event.currentTarget.contains(next)) setOpen(false);
+      }}
+      onKeyDown={event => {
+        if (event.key === 'Tab') {
+          const inputs = event.currentTarget.querySelectorAll('input[type="checkbox"]:enabled');
+          if (event.target !== inputs[event.shiftKey ? 0 : inputs.length - 1]) return;
+          // Resume the document tab order from the trigger, not the end of the portal.
+          if (event.shiftKey) event.preventDefault();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+        } else return;
+        setOpen(false);
+        trigger.current?.focus();
+      }}>
+      <Space direction="vertical">{children}</Space>
+    </div>}>
+    <Button ref={trigger} aria-expanded={open} aria-controls={open ? id : undefined}>图层</Button>
+  </Popover>;
 }

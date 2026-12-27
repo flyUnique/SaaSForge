@@ -529,3 +529,76 @@ for (const width of [320, 390]) {
     await fit();
   });
 }
+
+for (const width of [320, 1280]) {
+  test('键盘筛选诊断目标并逐项开关图层，退出后保留证据和焦点 ' + width, async ({ consolePage: page }) => {
+    const main = await replayResult(page);
+    await page.setViewportSize({ width, height: 810 });
+    await main.getByText('原文联动', { exact: true }).click();
+    const target = main.getByRole('combobox', { name: '选择诊断目标' });
+    const pick = async (name: string, number: number) => {
+      await target.press('ArrowDown');
+      await target.fill(name);
+      const items = page.locator('.ant-select-dropdown:visible .ant-select-item-option');
+      await expect(items).toHaveCount(1);
+      await expect(items).toContainText('/' + name);
+      await target.press('Enter');
+      await expect(main).toContainText('原页 ' + number + ' · 720 × 920');
+    };
+    await pick('department', 2);
+    const button = main.getByRole('button', { name: '图层', exact: true });
+    const popover = page.locator('.ant-popover:visible');
+    const layer = (name: string) => popover.getByRole('checkbox', { name, exact: true });
+    const value = layer('值 (VALUE)');
+    const others = layer('显示本页其他字段证据');
+    const polygon = main.locator('polygon[data-layer="VALUE"]:visible');
+    await expect(polygon).toHaveCount(1);
+    await button.press('Enter');
+    await expect(value).toBeFocused();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await expect
+      .poll(() =>
+        popover.evaluate((node) => {
+          const rect = node.getBoundingClientRect();
+          return Math.max(-rect.left, rect.right - innerWidth, node.scrollWidth - node.clientWidth);
+        })
+      )
+      .toBeLessThanOrEqual(1);
+    await value.press('Space');
+    await expect(polygon).toHaveCount(0);
+    for (const name of [
+      '字段锚点 (ANCHOR)',
+      '标题锚点 (TITLE)',
+      '搜索范围 (SCOPE)',
+      '排除候选 (EXCLUDED)',
+      '显示本页其他字段证据'
+    ]) {
+      const field = layer(name);
+      await page.keyboard.press('Tab');
+      await expect(field).toBeFocused();
+      const wasChecked = await field.isChecked();
+      await field.press('Space');
+      await expect(field).toBeChecked({ checked: !wasChecked });
+    }
+    await others.press('Escape');
+    await expect(popover).toBeHidden();
+    await expect(button).toBeFocused();
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await button.press('Space');
+    await expect(value).toBeFocused();
+    await expect(value).not.toBeChecked();
+    await expect(others).toBeChecked();
+    await value.press('Space');
+    await expect(polygon).toHaveCount(1);
+    await value.press('Shift+Tab');
+    await expect(button).toBeFocused();
+    await expect(popover).toBeHidden();
+    await pick('code', 1);
+    await expect(polygon).toHaveCount(1);
+    await button.click();
+    await expect(value).toBeFocused();
+    await others.press('Tab');
+    await expect(popover).toBeHidden();
+    await expect(main.getByRole('combobox', { name: '正文视图：原页、裁片、变体' })).toBeFocused();
+  });
+}
