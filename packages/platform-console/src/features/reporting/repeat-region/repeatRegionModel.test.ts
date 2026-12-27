@@ -4,6 +4,7 @@ import type { ReportDefinitionPayload, ReportWorkbookDocument } from '../../../e
 import {
   createRepeatRegion,
   findRegionCell,
+  nextRepeatRegionKey,
   setItemBandCellExpression,
   setRepeatRegionSort,
   setRepeatRegionGroup,
@@ -11,6 +12,13 @@ import {
 } from './repeatRegionModel';
 
 describe('repeatRegionModel', () => {
+  it('skips occupied keys across worksheets even after a sheet has been removed', () => {
+    const workbook = createRepeatRegion(emptyWorkbook(), regionAt('repeat_region_3', 1, 0, 1));
+    workbook.sheets.push({ ...emptyWorkbook().sheets[0], sheetKey: 'new_sheet' });
+    const updated = createRepeatRegion(workbook, { ...regionAt('other', 1, 0, 1), sheetKey: 'new_sheet' });
+    expect(nextRepeatRegionKey(updated)).toBe('repeat_region_4');
+  });
+
   it('rejects invalid band counts, rows above the sheet and conflicts without changing either region', () => {
     const first = createRepeatRegion(emptyWorkbook(), regionAt('lines', 2, 0, 1));
     const both = createRepeatRegion(first, regionAt('totals', 7, 1, 1));

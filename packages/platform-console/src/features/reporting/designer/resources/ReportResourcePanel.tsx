@@ -34,13 +34,19 @@ function resourceDrawer<P extends { open: boolean; onClose: () => void }>(label:
   };
 }
 
+export type ReportResourceEditorTarget = {
+  type: ReportResourceTarget['type'];
+  key?: string;
+  trigger?: HTMLElement;
+};
+
 export type ReportResourcePanelProps = {
   definition: ReportDefinitionPayload;
   catalogDatasets: ReportCatalogDataset[];
   catalogPage?: PageResult<ReportCatalogDataset>;
   checkingDatasets?: boolean;
   onLocateReference?: (target: ReportWorkbookReference) => void;
-  editResource?: Ref<(target: ReportResourceTarget) => void>;
+  editResource?: Ref<(target: ReportResourceEditorTarget) => void>;
   diagnostics?: readonly ReportResourceDiagnostic[];
   rendererCatalog: ReportRendererCatalogItem[];
   rendererCatalogStatus?: RendererCatalogStatus;
@@ -68,7 +74,7 @@ export function ReportResourcePanel({
   const confirm = useConfirmAction();
   const blocked = useRef<HTMLDivElement>(null);
   type ResourceType = ReportResourceTarget['type'];
-  const [editor, setEditor] = useState<{ type: ResourceType; key?: string; index: number; open: boolean }>();
+  const [editor, setEditor] = useState<ReportResourceEditorTarget & { index: number; open: boolean }>();
   const buttons = useRef(new Map<string, HTMLButtonElement>());
   const [referenceError, setReferenceError] = useState<ReportResourceInUseError>();
   useEffect(() => { if (referenceError) blocked.current?.focus(); }, [referenceError]);
@@ -102,7 +108,7 @@ export function ReportResourcePanel({
     }
   }
 
-  function openResource(target?: { type: ResourceType; key?: string }) {
+  function openResource(target?: ReportResourceEditorTarget) {
     if (!target) return;
     setReferenceError(undefined);
     const index = target.key === undefined ? -1 : resourceKeys(target.type).indexOf(target.key);
@@ -116,6 +122,7 @@ export function ReportResourcePanel({
       onClose: () => setEditor(previous => previous?.type === type ? { ...previous, open: false } : previous),
       returnFocusTo: () => {
         if (!current) return;
+        if (current.trigger?.isConnected) return current.trigger;
         // The lazy loading drawer is replaced on first use. A rename also replaces
         // its row, but preserves its position within this resource group.
         const create = buttons.current.get(type);

@@ -174,6 +174,7 @@ export function previewWorkbook(
         });
         continue;
       }
+      if (result.diagnostics.some((issue) => issue.location === regionKey)) continue;
       const view: ReportRepeatRegionView = { regionKey, rows: [], groups: [], regionAggregates: {} };
       const all = rows.filter((item) => {
         if (!region.rowFilter) return true;

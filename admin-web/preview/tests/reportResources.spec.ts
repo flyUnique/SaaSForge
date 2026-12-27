@@ -1,10 +1,14 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { test, choose, openMenu, selectMenu } from './console';
 import { changeDatasetStatus } from './datasets';
 import { startReport, publishAndRun, firstSheetXml } from './reportDesigner';
 
 async function beginBinding(page: Page, code: string, key = 'orders') {
   await page.getByRole('button', { name: '新增数据集' }).click();
+  return fillBinding(page, code, key);
+}
+
+async function fillBinding(page: Page, code: string, key: string) {
   const drawer = page.getByRole('dialog', { name: '新增数据集' });
   await drawer.getByLabel('数据集键', { exact: true }).fill(key);
   await choose(
@@ -16,6 +20,15 @@ async function beginBinding(page: Page, code: string, key = 'orders') {
   for (const name of ['region', 'quantity']) await drawer.getByLabel('字段 ' + name, { exact: true }).check();
   return drawer;
 }
+async function saveDailyBinding(page: Page, drawer: Locator) {
+  const btn = (name: string) => drawer.getByRole('button', { name, exact: true });
+  await choose(page, drawer.getByRole('combobox', { name: '排序字段' }), 'quantity');
+  await btn('添加排序').click();
+  await drawer.getByLabel('唯一字段 quantity').check();
+  await btn('保存数据集').click();
+  await expect(drawer).toBeHidden();
+}
+
 async function addTableSlot(page: Page) {
   await page.getByRole('button', { name: '新增结果槽位' }).click();
   const slot = page.getByRole('dialog', { name: '新增结果槽位' });
@@ -238,12 +251,7 @@ test('停用关联数据集会阻止报表执行，启用后可再次运行，�
 
 test('数据集编辑、删除和定位引用，解除单元格与结果槽位引用后才可确认删除', async ({ consolePage: page }) => {
   const { btn, go, address, formula } = await startReport(page, false);
-  const drawer = await beginBinding(page, 'SALES_DAILY');
-  await choose(page, drawer.getByRole('combobox', { name: '排序字段' }), 'quantity');
-  await btn('添加排序').click();
-  await drawer.getByLabel('唯一字段 quantity').check();
-  await btn('保存数据集').click();
-  await expect(drawer).toBeHidden();
+  await saveDailyBinding(page, await beginBinding(page, 'SALES_DAILY'));
   await btn('编辑数据集 orders').click();
   const edit = page.getByRole('dialog', { name: '编辑数据集' });
   await expect(edit.getByLabel('唯一字段 quantity')).toBeChecked();
@@ -749,12 +757,7 @@ test('重复区域修改别名与分组保留多级排序，切换数据集读�
 
 test('重复区域行数越界或相互覆盖时保留草稿，修正分带后保存再打开', async ({ consolePage: page }) => {
   const { btn, go, formula, saveAndCheck } = await startReport(page, false);
-  const first = await beginBinding(page, 'SALES_DAILY');
-  await choose(page, first.getByRole('combobox', { name: '排序字段' }), 'quantity');
-  await btn('添加排序').click();
-  await first.getByLabel('唯一字段 quantity').check();
-  await btn('保存数据集').click();
-  await expect(first).toBeHidden();
+  await saveDailyBinding(page, await beginBinding(page, 'SALES_DAILY'));
   const selectRegion = (id: number) =>
     choose(page, page.getByRole('combobox', { name: '重复区域' }), 'repeat_region_' + id);
   for (const cell of ['A3', 'B8']) {
@@ -809,4 +812,77 @@ test('重复区域行数越界或相互覆盖时保留草稿，修正分带后�
   await expect(header).toHaveValue('0');
   await expect(item).toHaveValue('1');
   await expect(footer).toHaveValue('0');
+});
+
+test('无绑定时添加区域先开数据集抽屉，取消回原位，跨工作表新增使用独立区域键', async ({ consolePage: page }) => {
+  const { btn, go, formula, saveAndCheck } = await startReport(page, false);
+  const add = btn('添加区域');
+  const drawer = page.getByRole('dialog', { name: '新增数据集' });
+  await go('A3');
+  await formula.press('Escape');
+  await add.click();
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole('button', { name: '取消' }).click();
+  await expect(add).toBeFocused();
+  await expect(page.getByLabel('行别名')).toHaveCount(0);
+  await add.press('Enter');
+  await saveDailyBinding(page, await fillBinding(page, 'SALES_DAILY', 'orders'));
+  await expect(add).toBeFocused();
+  await add.press('Enter');
+  const selectKey = () => choose(page, page.getByRole('combobox', { name: '行键字段' }), 'quantity');
+  await selectKey();
+  await expect(page.getByTitle('repeat_region_1', { exact: true })).toBeVisible();
+  await page.getByLabel('行别名').fill('daily');
+  const sheets = page.getByRole('button', { name: /^工作表操作 / });
+  const sheetName = async (index: number) =>
+    (await sheets.nth(index).getAttribute('aria-label'))!.slice('工作表操作 '.length);
+  const first = await sheetName(0);
+  await btn('新增工作表').click();
+  await expect(sheets).toHaveCount(2);
+  const second = await sheetName(1);
+  await go('A3');
+  await formula.press('Escape');
+  await add.click();
+  await selectKey();
+  await expect(page.getByTitle('repeat_region_2', { exact: true })).toBeVisible();
+  await page.getByLabel('行别名').fill('detail');
+  await saveAndCheck();
+  await expect(btn('发布')).toBeEnabled();
+  await btn('返回').click();
+  await page.getByRole('row').filter({ hasText: '月度收益' }).getByRole('button', { name: '设计' }).click();
+  await btn(first).click();
+  await expect(page.getByLabel('行别名')).toHaveValue('daily');
+  await btn(second).click();
+  await expect(page.getByLabel('行别名')).toHaveValue('detail');
+});
+
+test('分组字段随绑定缩减失效，校验后能回到区域换列并重新发布', async ({ consolePage: page }) => {
+  const { btn, go, formula, saveAndCheck } = await startReport(page, false);
+  const drawer = await beginBinding(page, 'SALES_DAILY');
+  await choose(page, drawer.getByRole('combobox', { name: '排序字段' }), 'quantity');
+  await btn('添加排序').click();
+  await drawer.getByLabel('唯一字段 quantity').check();
+  await btn('保存数据集').click();
+  await expect(drawer).toBeHidden();
+  await go('A3');
+  await formula.press('Escape');
+  await btn('添加区域').click();
+  await choose(page, page.getByRole('combobox', { name: '行键字段' }), 'quantity');
+  const group = page.getByRole('combobox', { name: '分组字段' });
+  await choose(page, group, 'region');
+  await btn('编辑数据集 orders').click();
+  const edit = page.getByRole('dialog', { name: '编辑数据集' });
+  await edit.getByLabel('字段 region', { exact: true }).uncheck();
+  await btn('保存数据集').click();
+  await expect(edit).toBeHidden();
+  await saveAndCheck();
+  await expect(page.getByRole('region', { name: '发布条件检查' })).toContainText('分组字段 region');
+  await expect(btn('发布')).toBeDisabled();
+  await btn('返回画布处理').click();
+  await choose(page, group, 'quantity');
+  await saveAndCheck();
+  await expect(btn('发布')).toBeEnabled();
+  await btn('发布').click();
+  await btn('确认发布').click();
+  await expect(btn('前往运行')).toBeVisible();
 });

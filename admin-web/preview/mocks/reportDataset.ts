@@ -154,12 +154,19 @@ export function loadReportTables(
     if (ordered && (!orderBy.length || !uniqueLookupFields.includes(orderBy[orderBy.length - 1].fieldKey)))
       issue('REPORT_DATASET_NONDETERMINISTIC_ORDER', '数据集 ' + key + ' 的最后一个排序字段必须是唯一查找字段');
     for (const region of boundRegions) {
+      const regionIssue = (code: string, message: string) =>
+        result.diagnostics.push({ code, message, location: region.regionKey, logicalPath: [region.regionKey] });
       if (
         !region.rowKeyField ||
         !selectedFields.includes(region.rowKeyField) ||
         !uniqueLookupFields.includes(region.rowKeyField)
       )
-        issue('REPORT_REPEAT_ROW_KEY', '请为重复区域 ' + region.regionKey + ' 选择唯一的行键字段');
+        regionIssue('REPORT_REPEAT_ROW_KEY', '请为重复区域 ' + region.regionKey + ' 选择唯一的行键字段');
+      if (region.groupByField && !selectedFields.includes(region.groupByField))
+        regionIssue(
+          'REPORT_GROUP_BY_FIELD',
+          '重复区域 ' + region.regionKey + ' 的分组字段 ' + region.groupByField + ' 不在所选字段中，请重新选择'
+        );
     }
     if (
       Object.values(binding.parameterBindings).some((expression) =>

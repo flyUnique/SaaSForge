@@ -32,6 +32,13 @@ export type RepeatRegionBandCounts = {
   footerBandRowCount: number;
 };
 
+export function nextRepeatRegionKey(document: ReportWorkbookDocument): string {
+  const existing = new Set(document.sheets.flatMap(sheet => sheet.repeatRegions.map(region => region.regionKey)));
+  let number = existing.size + 1;
+  while (existing.has('repeat_region_' + number)) number += 1;
+  return 'repeat_region_' + number;
+}
+
 export function createRepeatRegion(document: ReportWorkbookDocument, input: CreateRepeatRegionInput): ReportWorkbookDocument {
   const next = cloneDocument(document);
   const sheet = requireSheet(next, input.sheetKey);

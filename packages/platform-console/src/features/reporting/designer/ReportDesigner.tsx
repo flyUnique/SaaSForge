@@ -25,6 +25,7 @@ import { RepeatRegionEditor } from '../repeat-region/RepeatRegionEditor';
 import {
   bindRepeatRegionDataset,
   createRepeatRegion,
+  nextRepeatRegionKey,
   setRepeatRegionGroup,
   setRepeatRegionSort,
   type RepeatRegionBandCounts,
@@ -50,8 +51,8 @@ import { createDefaultReportRendererRegistry, rendererRegistrationCompatibilityI
 import { ReportFormatToolbar } from './ReportFormatToolbar';
 import { ReportPropertyPanel } from './ReportPropertyPanel';
 import { useReportDatasetCatalog } from './resources/useReportDatasetCatalog';
-import { ReportResourcePanel } from './resources/ReportResourcePanel';
-import { reportResourceDiagnostics, selectedRenderer, type RendererCatalogStatus, type ReportResourceTarget, type ReportWorkbookReference } from './resources/reportResourceModel';
+import { ReportResourcePanel, type ReportResourceEditorTarget } from './resources/ReportResourcePanel';
+import { reportResourceDiagnostics, selectedRenderer, type RendererCatalogStatus, type ReportWorkbookReference } from './resources/reportResourceModel';
 import {
   collectExpressionDependencies,
   createCellAddressIndex,
@@ -143,7 +144,7 @@ export function ReportDesigner({
   const [warning, setWarning] = useState<string>();
   const { message } = useFeedback();
   const confirmPublish = useConfirmAction();
-  const editResource = useRef<(target: ReportResourceTarget) => void>(null);
+  const editResource = useRef<(target: ReportResourceEditorTarget) => void>(null);
   const [published, setPublished] = useState(false);
   const [preview, setPreview] = useState<DesignerPreviewState>();
   const [activeStage, setActiveStage] = useState<DesignerStage>('design');
@@ -847,22 +848,25 @@ export function ReportDesigner({
     return true;
   }
 
-  function addRepeatRegion() {
-    if (!editable) return;
-    if (sheet === undefined) return;
-    const datasetKey = currentDraft.definition.datasets[0]?.datasetKey ?? catalogDatasets[0]?.datasetCode;
-    if (datasetKey === undefined) {
-      setWarning('请先配置可用数据集后再添加重复区域。');
+  function addRepeatRegion(trigger: HTMLElement) {
+    if (!editable || !sheet) return;
+    const binding = currentDraft.definition.datasets[0];
+    if (!binding) {
+      editResource.current?.({ type: 'DATASET', trigger });
       return;
     }
-    const regionKey = `repeat_region_${sheet.repeatRegions.length + 1}`;
+    const datasetKey = binding.datasetKey;
+    const regionKey = nextRepeatRegionKey(currentDraft.definition.workbook);
     const targetRange = normalizedSelectedRange ?? (cell === undefined ? undefined : gridRangeFromPosition(cell.position));
     const anchor = targetRange === undefined
       ? nextRepeatRegionAnchor(sheet)
       : { rowIndex: targetRange.startRowIndex, columnIndex: targetRange.startColumnIndex };
     const width = targetRange === undefined ? 1 : targetRange.endColumnIndex - targetRange.startColumnIndex + 1;
     const itemBandRowCount = targetRange === undefined ? 1 : targetRange.endRowIndex - targetRange.startRowIndex + 1;
-    const input = { sheetKey: sheet.sheetKey, regionKey, datasetKey, anchor, width, itemBandRowCount, rowAlias: 'row' };
+    const input = {
+      sheetKey: sheet.sheetKey, regionKey, datasetKey, anchor, width, itemBandRowCount, rowAlias: 'row',
+      maximumRows: Math.min(100, binding.maximumRows)
+    };
     try {
       createRepeatRegion(currentDraft.definition.workbook, input);
       updateDefinition((definition) => ({
@@ -1092,8 +1096,9 @@ export function ReportDesigner({
       <Typography.Text strong>重复区域</Typography.Text>
       <Space.Compact block style={{ marginTop: 8 }}>
         <SelectRegion value={selectedRegion?.regionKey} regions={sheet?.repeatRegions ?? []} onChange={setSelectedRegionKey} />
-        <Button aria-label="添加区域" icon={<PlusOutlined aria-hidden="true" />} onClick={addRepeatRegion}>添加区域</Button>
+        <Button aria-label="添加区域" icon={<PlusOutlined aria-hidden="true" />} onClick={event => addRepeatRegion(event.currentTarget)}>添加区域</Button>
       </Space.Compact>
+      {!draft.definition.datasets.length && <Typography.Text type="secondary">添加区域前需先绑定数据集。</Typography.Text>}
       {sheet && selectedRegion && (
         <RepeatRegionEditor
           key={sheet.sheetKey + ':' + selectedRegion.regionKey}
