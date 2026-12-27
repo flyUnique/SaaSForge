@@ -10,7 +10,8 @@ import { usePagedCatalog } from '../../../../shared/hooks/usePagedCatalog';
 import { reportingApi, type ReportCatalogDataset } from '../../../../shared/api/reportingApi';
 import { reportExpressionDisplay } from '../../formula-editor/reportExpressionDisplay';
 import { createCellAddressIndex } from '../reportDesignerModel';
-import { reconcileDatasetBinding, renameReportResource, validateReportResourceKey, type ReportResourceDiagnostic } from './reportResourceModel';
+import { useResourceValidation } from './useResourceValidation';
+import { renameReportResource, validateReportResourceKey, type ReportResourceDiagnostic } from './reportResourceModel';
 import { createDatasetBinding, datasetBindingDiagnostics, isUnavailablePinnedDataset, parseDatasetParameterExpression } from './reportDatasetBindingModel';
 
 export type ReportDatasetBindingDrawerProps = {
@@ -48,7 +49,6 @@ export function ReportDatasetBindingDrawer({
   const [state, setState] = useState<BindingState>(() => bindingState(existing, definition));
   const [sortField, setSortField] = useState<string>();
   const [sortDirection, setSortDirection] = useState<'ASC' | 'DESC'>('ASC');
-  const [error, setError] = useState<string>();
   const initialState = useMemo(() => bindingState(existing, definition), [existing, definition]);
   const dirty = JSON.stringify(state) !== JSON.stringify(initialState) || sortField !== undefined || sortDirection !== 'ASC';
   const editor = useEditorInteraction({ open, identity: datasetKey, isDirty: () => dirty, onClose });
@@ -63,20 +63,19 @@ export function ReportDatasetBindingDrawer({
       setState(bindingState(existing, definition));
       setSortField(undefined);
       setSortDirection('ASC');
-      setError(undefined);
     }
   }, [open, datasetKey, existing, definition]);
 
   const catalog = catalogDatasets.find(candidate => candidate.datasetVersionId === state.datasetVersionId)
     ?? (selection?.datasetVersionId === state.datasetVersionId ? selection : undefined);
-  const diagnostics = useMemo(() => {
-    if (catalog === undefined) return [];
-    try {
-      return datasetBindingDiagnostics(toBinding(state, catalog, definition), catalog, definition);
-    } catch {
-      return [];
-    }
-  }, [catalog, definition, state]);
+  const parsed = useMemo(() => catalog && toBinding(state, catalog, definition), [catalog, definition, state]);
+  const diagnostics = useMemo(() => parsed?.binding && catalog
+    ? datasetBindingDiagnostics(parsed.binding, catalog, definition) : [], [catalog, definition, parsed]);
+  const blocking = diagnostics.filter(issue => issue.severity === 'ERROR').map(issue => ({
+    field: issue.location.slice(`datasets/${state.datasetKey.trim()}/`.length).replace(/^(orderBy\/\d+)\/fieldKey$/, '$1'),
+    message: issue.message
+  }));
+  const { field: control, feedback, focus, reject } = useResourceValidation(state, blocking);
   const canSelect = !disabled && !archivedWithoutMetadata;
   const editable = canSelect && !catalog?.boundOnly;
 
@@ -84,6 +83,8 @@ export function ReportDatasetBindingDrawer({
     const nextCatalog = options.find((candidate) => candidate.datasetVersionId === nextVersionId);
     if (nextCatalog === undefined) return;
     setSelection(nextCatalog);
+    setSortField(undefined);
+    setSortDirection('ASC');
     setState((current) => ({
       ...current,
       datasetVersionId: nextCatalog.datasetVersionId,
@@ -102,27 +103,12 @@ export function ReportDatasetBindingDrawer({
 
   function save() {
     if (!editable) return;
-    if (catalog === undefined) {
-      setError('请选择已发布数据集');
-      return;
-    }
-    let nextBinding;
-    try {
-      nextBinding = toBinding(state, catalog, definition);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '参数表达式无法解析');
-      return;
-    }
-    const keyError = validateReportResourceKey(state.datasetKey.trim(), definition.datasets.map((dataset) => dataset.datasetKey), existing?.datasetKey);
-    if (keyError !== undefined) {
-      setError(keyError);
-      return;
-    }
-    const blocking = datasetBindingDiagnostics(nextBinding, catalog, definition).filter((diagnostic) => diagnostic.severity === 'ERROR');
-    if (blocking.length > 0) {
-      setError(blocking.map((diagnostic) => diagnostic.message).join('；'));
-      return;
-    }
+    if (!catalog || !parsed) return reject('catalog', '请选择已发布数据集');
+    const keyError = validateReportResourceKey(state.datasetKey.trim(), definition.datasets.map(dataset => dataset.datasetKey), existing?.datasetKey);
+    if (keyError) return reject('datasetKey', keyError);
+    if (parsed.error) return reject(parsed.error.field, parsed.error.message);
+    const nextBinding = parsed.binding;
+    if (blocking.length) return reject(blocking[0].field);
     try {
       const nextKey = state.datasetKey.trim();
       const renamed = existing !== undefined && existing.datasetKey !== nextKey
@@ -134,12 +120,63 @@ export function ReportDatasetBindingDrawer({
         : { ...renamed, datasets: renamed.datasets.map((dataset) => dataset.datasetKey === nextKey ? savedBinding : dataset) });
       onClose();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '数据集无法保存');
+      reject('datasetKey', caught instanceof Error ? caught.message : '数据集无法保存');
     }
   }
 
-  const reconciliation = catalog === undefined || existing === undefined ? undefined : reconcileDatasetBinding(existing, catalog);
-  const staleParameterKeys = reconciliation?.missingParameterKeys ?? [];
+  const staleParameterKeys = Object.keys(state.parameterBindings).filter(key =>
+    !catalog?.inputParameters.some(parameter => parameter.parameterKey === key));
+  function removeBinding(key: string) {
+    setState(current => {
+      const parameterBindings = { ...current.parameterBindings };
+      delete parameterBindings[key];
+      return { ...current, parameterBindings };
+    });
+    focus('catalog');
+  }
+
+  function bindingInput(key: string, required: boolean) {
+    const name = 'parameterBindings/' + key;
+    return <Form.Item key={key} label={key} required={required} style={{ marginBottom: 8 }}>
+      <Input {...control(name)} aria-label={`参数 ${key}`} aria-required={required} disabled={!editable}
+        placeholder={required ? '必填表达式' : '可选表达式'} value={state.parameterBindings[key] ?? ''}
+        onChange={event => updateBindingText(key, event.target.value)} />
+      {staleParameterKeys.includes(key) && <Button type="link" disabled={!editable} aria-label={`移除旧参数 ${key}`}
+        onClick={() => removeBinding(key)}>移除旧参数</Button>}
+      {feedback(name)}
+    </Form.Item>;
+  }
+
+  function fieldChoices(source: 'selectedFields' | 'uniqueLookupFields') {
+    if (!catalog) return null;
+    const selected = state[source];
+    const label = source === 'selectedFields' ? '选择字段' : '唯一查找字段';
+    const fieldLabel = source === 'selectedFields' ? '字段' : '唯一字段';
+    const stale = selected.filter(key => !catalog.outputFields.some(field => field.fieldKey === key));
+    function toggle(key: string, checked: boolean) {
+      setState(current => ({
+        ...current, [source]: checked ? [...current[source], key] : current[source].filter(item => item !== key)
+      }));
+    }
+    return <Form.Item label={label}>
+      <Space direction="vertical">
+        {catalog.outputFields.map(({ fieldKey }) => <Checkbox key={fieldKey} aria-label={fieldLabel + ' ' + fieldKey}
+          disabled={!editable} checked={selected.includes(fieldKey)} onChange={event => toggle(fieldKey, event.target.checked)}>
+          {fieldKey}
+        </Checkbox>)}
+        {stale.map(key => <div key={key}>
+          <Space wrap>
+            <Typography.Text type="danger">{key}</Typography.Text>
+            <Button {...control(source + '/' + key)} type="link" disabled={!editable}
+              aria-label={`移除${source === 'selectedFields' ? '选择字段' : '唯一字段'} ${key}`}
+              onClick={() => { toggle(key, false); focus('catalog'); }}>移除</Button>
+          </Space>
+          {feedback(source + '/' + key)}
+        </div>)}
+      </Space>
+    </Form.Item>;
+  }
+
   return <Drawer
     title={existing === undefined ? '新增数据集' : '编辑数据集'}
     aria-label={existing === undefined ? '新增数据集' : '编辑数据集'}
@@ -158,32 +195,58 @@ export function ReportDatasetBindingDrawer({
       description={<>请先创建并发布数据集，再返回报表绑定。<a href="/platform/bi/datasets">前往数据集</a></>}
       style={{ marginBottom: 16 }}
     />}
-    {error !== undefined && <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />}
     <Form scrollToFirstError={{ focus: true }} layout="vertical">
-      <Form.Item label="数据集键"><Input aria-label="数据集键" disabled={!editable} value={state.datasetKey} onChange={(event) => setState((current) => ({ ...current, datasetKey: event.target.value }))} /></Form.Item>
+      <Form.Item label="数据集键"><Input {...control('datasetKey')} aria-label="数据集键" disabled={!editable} value={state.datasetKey} onChange={(event) => setState((current) => ({ ...current, datasetKey: event.target.value }))} />{feedback('datasetKey')}</Form.Item>
       <Form.Item label="已发布数据集">
         <Select {...(catalogPage ? search.selectProps : { showSearch: true, optionFilterProp: 'label' })}
-          aria-label="已发布数据集" disabled={!canSelect || empty} value={state.datasetVersionId}
+          {...control('catalog')} aria-label="已发布数据集" disabled={!canSelect || empty} value={state.datasetVersionId}
           labelRender={({ label, value }) => label ?? (catalog ? `${catalog.datasetCode} · v${catalog.revisionNo}` : value)}
           options={options.map(candidate => ({ value: candidate.datasetVersionId, label: `${candidate.datasetCode} · v${candidate.revisionNo}` }))}
           onChange={selectCatalog} />
+        {feedback('catalog')}
         {canSelect && search.footer}
       </Form.Item>
       {catalog !== undefined && <>
         <Typography.Text type="secondary">{catalog.datasetName} · {catalog.datasetCode} · v{catalog.revisionNo}</Typography.Text>
-        <Form.Item label="输入参数" style={{ marginTop: 12 }}>
-          <Space direction="vertical" style={{ width: '100%' }}>
-            {catalog.inputParameters.map((parameter) => <Input key={parameter.parameterKey} aria-label={`参数 ${parameter.parameterKey}`} disabled={!editable} placeholder={parameter.required ? '必填表达式' : '可选表达式'} value={state.parameterBindings[parameter.parameterKey] ?? ''} onChange={(event) => updateBindingText(parameter.parameterKey, event.target.value)} />)}
-            {staleParameterKeys.map((parameterKey) => <Input key={parameterKey} aria-label={`参数 ${parameterKey}`} disabled={!editable} value={state.parameterBindings[parameterKey] ?? ''} onChange={(event) => updateBindingText(parameterKey, event.target.value)} />)}
+        {(catalog.inputParameters.length > 0 || staleParameterKeys.length > 0) &&
+          <section aria-label="输入参数" style={{ marginBlock: 12 }}>
+            <Typography.Text strong>输入参数</Typography.Text>
+            {catalog.inputParameters.map(parameter => bindingInput(parameter.parameterKey, parameter.required))}
+            {staleParameterKeys.map(key => bindingInput(key, false))}
+          </section>}
+        {fieldChoices('selectedFields')}
+        <Form.Item label="排序">
+          <Space wrap style={{ width: '100%' }}>
+            <Select {...control('sortField')} showSearch optionFilterProp="label" style={{ width: 180, maxWidth: '100%' }}
+              placeholder="请选择排序字段" notFoundContent="暂无可用字段" aria-label="排序字段" disabled={!editable} value={sortField}
+              options={catalog.outputFields.map(field => ({ value: field.fieldKey, label: field.fieldKey }))} onChange={setSortField} />
+            <Select showSearch optionFilterProp="label" style={{ width: 100, maxWidth: '100%' }} aria-label="排序方向"
+              disabled={!editable} value={sortDirection} options={[{ value: 'ASC', label: '升序' }, { value: 'DESC', label: '降序' }]}
+              onChange={setSortDirection} />
+            <Button disabled={!editable || sortField === undefined} onClick={addSort}>添加排序</Button>
+          </Space>
+          <Space direction="vertical" style={{ marginTop: 8 }}>
+            {state.orderBy.map((order, index) => <div key={`${order.fieldKey}-${index}`}>
+              <Space wrap>
+                <Typography.Text>{order.fieldKey} · {order.direction}</Typography.Text>
+                <Button {...control('orderBy/' + index)} type="link" disabled={!editable} onClick={() => {
+                  setState(current => ({ ...current, orderBy: current.orderBy.filter((_, candidate) => candidate !== index) }));
+                  focus('sortField');
+                }}>移除排序</Button>
+              </Space>
+              {feedback('orderBy/' + index)}
+            </div>)}
           </Space>
         </Form.Item>
-        <Form.Item label="选择字段"><Space direction="vertical">{catalog.outputFields.map((field) => <Checkbox key={field.fieldKey} aria-label={`字段 ${field.fieldKey}`} disabled={!editable} checked={state.selectedFields.includes(field.fieldKey)} onChange={(event) => setState((current) => ({ ...current, selectedFields: event.target.checked ? [...current.selectedFields, field.fieldKey] : current.selectedFields.filter((key) => key !== field.fieldKey) }))}>{field.fieldKey}</Checkbox>)}{state.selectedFields.filter((fieldKey) => !catalog.outputFields.some((field) => field.fieldKey === fieldKey)).map((fieldKey, index) => <Space key={`${fieldKey}-${index}`}><Typography.Text type="danger">{fieldKey}</Typography.Text><Button type="link" aria-label={`移除选择字段 ${fieldKey}`} disabled={!editable} onClick={() => setState((current) => ({ ...current, selectedFields: current.selectedFields.filter((key) => key !== fieldKey) }))}>移除</Button></Space>)}</Space></Form.Item>
-        <Form.Item label="排序"><Space wrap style={{ width: '100%' }}><Select showSearch optionFilterProp="label" style={{ width: 180, maxWidth: '100%' }} placeholder="请选择排序字段" notFoundContent="暂无可用字段" aria-label="排序字段" disabled={!editable} value={sortField} options={catalog.outputFields.map((field) => ({ value: field.fieldKey, label: field.fieldKey }))} onChange={setSortField} /><Select showSearch optionFilterProp="label" style={{ width: 100, maxWidth: '100%' }} aria-label="排序方向" disabled={!editable} value={sortDirection} options={[{ value: 'ASC', label: '升序' }, { value: 'DESC', label: '降序' }]} onChange={setSortDirection} /><Button disabled={!editable || sortField === undefined} onClick={addSort}>添加排序</Button></Space><Space direction="vertical" style={{ marginTop: 8 }}>{state.orderBy.map((order, index) => <Space wrap key={`${order.fieldKey}-${index}`}><Typography.Text>{order.fieldKey} · {order.direction}</Typography.Text><Button type="link" disabled={!editable} onClick={() => setState((current) => ({ ...current, orderBy: current.orderBy.filter((_, candidate) => candidate !== index) }))}>移除排序</Button></Space>)}</Space></Form.Item>
-        <Form.Item label="唯一查找字段"><Space direction="vertical">{catalog.outputFields.map((field) => <Checkbox key={field.fieldKey} aria-label={`唯一字段 ${field.fieldKey}`} disabled={!editable} checked={state.uniqueLookupFields.includes(field.fieldKey)} onChange={(event) => setState((current) => ({ ...current, uniqueLookupFields: event.target.checked ? [...current.uniqueLookupFields, field.fieldKey] : current.uniqueLookupFields.filter((key) => key !== field.fieldKey) }))}>{field.fieldKey}</Checkbox>)}{state.uniqueLookupFields.filter((fieldKey) => !catalog.outputFields.some((field) => field.fieldKey === fieldKey)).map((fieldKey, index) => <Space key={`${fieldKey}-${index}`}><Typography.Text type="danger">{fieldKey}</Typography.Text><Button type="link" aria-label={`移除唯一字段 ${fieldKey}`} disabled={!editable} onClick={() => setState((current) => ({ ...current, uniqueLookupFields: current.uniqueLookupFields.filter((key) => key !== fieldKey) }))}>移除</Button></Space>)}</Space></Form.Item>
-        <Form.Item label="最大行数"><InputNumber aria-label="最大行数" disabled={!editable} min={1} value={state.maximumRows} onChange={(value) => setState((current) => ({ ...current, maximumRows: Number(value ?? 0) }))} /></Form.Item>
+        {fieldChoices('uniqueLookupFields')}
+        <Form.Item label="最大行数">
+          <InputNumber {...control('maximumRows')} aria-label="最大行数" disabled={!editable} value={state.maximumRows}
+            onChange={value => setState(current => ({ ...current, maximumRows: Number(value ?? 0) }))} />
+          {feedback('maximumRows')}
+        </Form.Item>
       </>}
     </Form>
-    {diagnostics.map((diagnostic) => <Diagnostic key={`${diagnostic.code}-${diagnostic.location}`} diagnostic={diagnostic} />)}
+    {diagnostics.filter(item => item.severity === 'WARNING').map((diagnostic) => <Diagnostic key={`${diagnostic.code}-${diagnostic.location}`} diagnostic={diagnostic} />)}
   </Drawer>;
 }
 
@@ -200,15 +263,23 @@ function bindingState(existing: ReportDefinitionPayload['datasets'][number] | un
 
 function toBinding(state: BindingState, catalog: ReportCatalogDataset, definition: ReportDefinitionPayload) {
   const sheetKey = definition.workbook.sheets[0]?.sheetKey ?? '';
-  const parameterBindings = Object.fromEntries(Object.entries(state.parameterBindings).flatMap(([key, text]) => text.trim() === '' ? [] : [[key, parseDatasetParameterExpression(text, definition, sheetKey)] as [string, ReportExpression]]));
-  return {
+  const parameterBindings: Record<string, ReportExpression> = {};
+  for (const [key, text] of Object.entries(state.parameterBindings)) {
+    if (!text.trim()) continue;
+    try {
+      parameterBindings[key] = parseDatasetParameterExpression(text, definition, sheetKey);
+    } catch (caught) {
+      return { error: { field: 'parameterBindings/' + key, message: caught instanceof Error ? caught.message : '参数表达式无法解析' } };
+    }
+  }
+  return { binding: {
     ...createDatasetBinding(catalog, state.datasetKey.trim()),
     maximumRows: state.maximumRows,
     parameterBindings,
     selectedFields: [...state.selectedFields],
     orderBy: state.orderBy.map((order) => ({ ...order })),
     uniqueLookupFields: [...state.uniqueLookupFields]
-  };
+  } };
 }
 
 function Diagnostic({ diagnostic }: { diagnostic: ReportResourceDiagnostic }) {

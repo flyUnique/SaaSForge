@@ -10,6 +10,15 @@ import {
 } from './reportDatasetBindingModel';
 
 describe('reportDatasetBindingModel', () => {
+  it.each([0, -1, 2.5, NaN, Infinity])('reports %s as an invalid row count', maximumRows => {
+    const catalog = catalogDataset();
+    const binding = { ...createDatasetBinding(catalog, 'sales'), maximumRows };
+    expect(datasetBindingDiagnostics(binding, catalog, reportDefinition())).toContainEqual({
+      severity: 'ERROR', code: 'REPORT_DATASET_MAXIMUM_ROWS',
+      location: 'datasets/sales/maximumRows', message: '最大行数必须是正整数'
+    });
+  });
+
   it('pins the selected published version and caps maximum rows', () => {
     const binding = createDatasetBinding(catalogDataset({
       datasetId: '10', datasetVersionId: '101', maximumRows: 250

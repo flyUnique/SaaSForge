@@ -69,7 +69,9 @@ export function datasetBindingDiagnostics(
   const fieldKeys = new Set(catalog.outputFields.map((field) => field.fieldKey));
   const parameterByKey = new Map(catalog.inputParameters.map((parameter) => [parameter.parameterKey, parameter]));
 
-  if (!Number.isFinite(binding.maximumRows) || binding.maximumRows < 1 || binding.maximumRows > catalog.maximumRows) {
+  if (!Number.isInteger(binding.maximumRows) || binding.maximumRows < 1) {
+    diagnostics.push(error('REPORT_DATASET_MAXIMUM_ROWS', `${location}/maximumRows`, '最大行数必须是正整数'));
+  } else if (binding.maximumRows > catalog.maximumRows) {
     diagnostics.push(error('REPORT_DATASET_MAXIMUM_ROWS', `${location}/maximumRows`, `最大行数不能超过目录上限 ${catalog.maximumRows}`));
   }
   catalog.inputParameters.forEach((parameter) => {
