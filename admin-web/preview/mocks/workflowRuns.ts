@@ -1,13 +1,4 @@
-import {
-  contentDigest,
-  matchesFields,
-  pageOf,
-  record,
-  withinRange,
-  MockFailure,
-  type DemoRequest,
-  type Fields
-} from './runtime';
+import { matchesFields, pageOf, record, withinRange, MockFailure, type DemoRequest, type Fields } from './runtime';
 import type {
   WorkflowApprovalDecision,
   WorkflowApprovalTask,
@@ -15,9 +6,10 @@ import type {
   WorkflowSignalSubscription
 } from '../../../packages/platform-console/src/entities/workflow/types';
 import { recordValue } from '../../../packages/platform-console/src/features/workflow-designer/inspectors/WorkflowInspectorFields';
+import { createManualStart } from './workflowManualStart';
 import { approvalTask, recordDecision, waitState, waitSummary } from './workflowWait';
 import type { Template } from './workflowFixtures';
-import { startFields, workflowFields, endOutput, mapInput, requireSample } from './workflowData';
+import { workflowFields, endOutput, mapInput, requireSample } from './workflowData';
 import { branchHistory, nextIteration } from './workflowBranches';
 import { conditionPorts } from './workflowCondition';
 import type { TenantContext } from '../../src/shared/api/authTypes';
@@ -404,7 +396,6 @@ function execution(tenantId: string, runId: string, template: Template, input: F
   return { run, templateId: template.id, handle, complete, nodeRuns, refresh };
 }
 export function createWorkflowRuns(tenantId: string, templates: Template[], tenant: () => TenantContext) {
-  const receipts = new Map<string, Fields>();
   const runs = Array.from({ length: 26 }, (_, i) => {
     const at = new Date(Date.now() - i * 3600000).toISOString();
     const state = execution(
@@ -418,46 +409,12 @@ export function createWorkflowRuns(tenantId: string, templates: Template[], tena
     if (i % 3 === 2) state.complete(state.nodeRuns[2], { opinion: '同意' }, 'approved', at);
     return state;
   });
-  async function manual({ params, body, path }: DemoRequest) {
-    const [, , , , action, id] = path.split('/');
-    if (action === 'receipts') {
-      const receipt = receipts.get(decodeURIComponent(id));
-      if (!receipt) throw new MockFailure('未找到启动记录', 404);
-      return receipt;
-    }
-    const flowCode = params.get('flowCode') ?? body.flowCode;
-    const template = record(templates, (item) => item.flowCode === flowCode && item.status === 'PUBLISHED');
-    const { version, metadataScope, flowName } = template;
-    const confirmationDigest = await contentDigest(template);
-    if (action === 'preview') {
-      const fields = startFields(template);
-      return {
-        ...tenant(),
-        appId: '10',
-        appName: '管理后台',
-        flowCode,
-        flowName,
-        metadataScope,
-        version,
-        confirmationDigest,
-        inputMode: fields.length ? 'DECLARED' : 'EMPTY',
-        fields,
-        effects: template.nodes
-          .map((node) => node.nodeType)
-          .filter((type) => ['AGENT', 'TOOL', 'SANDBOX', 'HTTP', 'SUB_WORKFLOW', 'FORM', 'APPROVAL'].includes(type))
-      };
-    }
-    const requestId = String(body.requestId);
-    if (receipts.has(requestId)) return receipts.get(requestId);
-    if (version !== body.version || body.confirmationDigest !== confirmationDigest)
-      throw new MockFailure('工作流版本已变更', 409);
-    const startedAt = now(),
-      runId = String(1 + runs.length);
-    runs.unshift(execution(tenantId, runId, structuredClone(template), body.input as Fields, startedAt));
-    const receipt = { requestId, runId, flowCode, version, startedAt };
-    receipts.set(requestId, receipt);
-    return receipt;
-  }
+  const manual = createManualStart(templates, tenant, (template, input) => {
+    const startedAt = now();
+    const runId = String(1 + runs.length);
+    runs.unshift(execution(tenantId, runId, structuredClone(template), input, startedAt));
+    return { runId, startedAt };
+  });
   function handle(request: DemoRequest) {
     const { path, params } = request;
     const id = path.split('/')[3];
