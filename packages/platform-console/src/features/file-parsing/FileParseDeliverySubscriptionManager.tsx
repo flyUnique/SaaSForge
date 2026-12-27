@@ -133,24 +133,32 @@ function SubscriptionList({ canWrite }: { canWrite: boolean }) {
       columns={columns} dataSource={page?.items ?? []}
       loading={loading} error={error} onRetry={refresh} ariaLabel="完成订阅" emptyText="暂无完成订阅"
       pagination={{ ...query, total: page?.total ?? 0,
-        onChange: (pageNo, pageSize) => { setPage(undefined); setQuery({ pageNo, pageSize }); } }} />
+        onChange: (pageNo, pageSize) => {
+          // Mark the query as pending before the pager unmounts so keyboard focus survives the read.
+          setLoading(true);
+          setPage(undefined);
+          setQuery({ pageNo, pageSize });
+        } }} />
     <Modal open={open && canWrite} title={editing ? '编辑完成订阅' : '新增完成订阅'}
       destroyOnHidden onCancel={() => void editor.close()} onOk={() => form.submit()} okText="保存" cancelText="取消"
       confirmLoading={editor.pending} maskClosable={!editor.pending} keyboard={!editor.pending} closable={!editor.pending}
       cancelButtonProps={{ disabled: editor.pending }}>
       {editor.error && <Alert type="error" showIcon message={editor.error} />}
-      <Form form={form} layout="vertical" clearOnDestroy disabled={editor.pending} onValuesChange={editor.markDirty} onFinish={save}
+      <Form form={form} layout="vertical" clearOnDestroy disabled={editor.pending} onValuesChange={() => { editor.markDirty(); editor.setError(undefined); }} onFinish={save}
         scrollToFirstError={{ focus: true }} initialValues={editing
           ? { code: editing.code, endpoint: editing.endpoint, eventKinds: editing.eventKinds, active: editing.active,
               credentialId: editing.credentialId ?? undefined }
           : { active: true, eventKinds: ['CANDIDATE_READY'] }}>
-        <Form.Item name="code" label="订阅编码" rules={[{ required: true, pattern: /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/ }]}>
+        <Form.Item name="code" label="订阅编码" rules={[
+          { required: true, whitespace: true, message: '请填写订阅编码' },
+          { pattern: /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/, message: '请以字母或数字开头，仅使用字母、数字、点、下划线和短横线' }
+        ]} validateFirst>
           <Input aria-label="订阅编码" disabled={Boolean(editing) || editor.pending} maxLength={64} />
         </Form.Item>
-        <Form.Item name="endpoint" label="投递地址" extra="回环 HTTP 仅支持服务器批准的完整地址。" rules={[{ required: true }]}>
+        <Form.Item name="endpoint" label="投递地址" extra="回环 HTTP 仅支持服务器批准的完整地址。" rules={[{ required: true, whitespace: true, message: '请填写投递地址' }]}>
           <Input aria-label="投递地址" placeholder="https://receiver.example.com/callback" maxLength={2048} />
         </Form.Item>
-        <Form.Item name="eventKinds" label="事件" rules={[{ required: true }]}>
+        <Form.Item name="eventKinds" label="事件" rules={[{ type: 'array', required: true, min: 1, message: '请至少选择一个事件' }]}>
           <Select aria-label="事件" mode="multiple" options={events} />
         </Form.Item>
         <Form.Item name="active" label="启用订阅" valuePropName="checked">

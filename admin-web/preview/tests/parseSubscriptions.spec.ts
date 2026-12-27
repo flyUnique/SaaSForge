@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, test } from './console';
+import { choose, openMenu, selectMenu, test } from './console';
 
 async function subscriptions(page: Page) {
   await openMenu(page, '/platform/file-parsing/delivery-subscriptions');
@@ -53,6 +53,7 @@ test('未批准回环和无效地址留在编辑框，编码冲突后可修正',
     'https://hooks.example.invalid/events?api_key=demo'
   ]) {
     await address.fill(endpoint);
+    await expect(form.getByRole('alert')).toHaveCount(0);
     await save();
     await expect(form).toContainText(
       endpoint.includes('localhost') ? '此回环地址需要服务器批准的完整地址' : '保存失败，请检查目标地址'
@@ -167,4 +168,92 @@ test('切换签名算法和材料长度会触发不同错误，重新选择合�
   await save();
   await expect(form).toBeHidden();
   await expect(row).toContainText('启用');
+});
+
+test('空白投递地址在表单内拦截，订阅编码冲突改正后不再显示旧错误', async ({ consolePage: page }) => {
+  const { main, form, toggle, address, save } = await subscriptions(page);
+  await main.getByText('新增订阅').click();
+  const code = form.getByLabel('订阅编码');
+  await toggle.click();
+  await code.fill('file-events-1');
+  await address.fill('   ');
+  await save();
+  await expect(address).toBeFocused();
+  await expect(address).toHaveAttribute('aria-invalid', 'true');
+  await expect(form).toContainText('请填写投递地址');
+  await address.fill('https://hooks.example.invalid/valid');
+  await save();
+  await expect(form).toContainText('订阅编码已存在');
+  await code.fill('file-events-25');
+  await expect(form).not.toContainText('订阅编码已存在');
+  await expect(toggle).not.toBeChecked();
+  await expect(address).toHaveValue('https://hooks.example.invalid/valid');
+  await form.getByText('取消', { exact: true }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(main.getByRole('button', { name: '新增订阅' })).toBeFocused();
+});
+
+test('末页更换事件和启停后原位查看，切换视图和放弃修改不改变保存的事件', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 657, height: 989 });
+  await page.getByRole('button', { name: '打开导航' }).click();
+  const { main, form, toggle, save, select } = await subscriptions(page);
+  await main.getByRole('button', { name: 'right', exact: true }).click();
+  const card = main.getByRole('article', { name: 'file-events-22', exact: true });
+  const edit = card.getByRole('button', { name: '编辑' });
+  await edit.click();
+  const events = form.getByRole('combobox', { name: '事件', exact: true });
+  await events.press('Backspace');
+  await events.press('Backspace');
+  await save();
+  await expect(events).toBeFocused();
+  await expect(form).toContainText('请至少选择一个事件');
+  await events.press('ArrowDown');
+  await (await selectMenu(page, events)).getByTitle('结果已采纳', { exact: true }).click();
+  await events.press('Escape');
+  await toggle.click();
+  await save();
+  await expect(form.getByRole('combobox', { name: '签名凭据' })).toBeFocused();
+  await select('演示 SIGNING_KEY');
+  await save();
+  await expect(edit).toBeFocused();
+  await expect(card).toContainText('结果已采纳');
+  await expect(card).not.toContainText('解析失败');
+  await expect(card).toContainText('启用');
+  await main.getByRole('button', { name: '切换为表格视图' }).click();
+  const record = main.getByRole('row').filter({ hasText: 'file-events-22' });
+  await expect(record).toContainText('结果已采纳');
+  await main.getByRole('button', { name: '切换为卡片视图' }).click();
+  await edit.click();
+  await expect(form).toContainText('结果已采纳');
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await form.getByText('取消', { exact: true }).click();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(toggle).not.toBeChecked();
+  await form.getByText('取消', { exact: true }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(edit).toBeFocused();
+  await expect(card).toContainText('启用');
+  await expect(main.getByRole('status')).toContainText('21–24 条，共 24 条');
+});
+
+test('订阅卡片跳到分页，键盘翻页和返回开头后仍可接着操作', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 657, height: 989 });
+  await page.getByRole('button', { name: '打开导航' }).click();
+  const { main } = await subscriptions(page);
+  const jump = main.getByRole('button', { name: '跳到分页' });
+  const back = main.getByRole('button', { name: '返回本页开头' });
+  const current = main.locator('.ant-pagination-item-active');
+  await jump.press('Enter');
+  await expect(current).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(main.locator('.ant-pagination-item-2')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(main.getByRole('status')).toContainText('21–24');
+  await expect(current).toBeFocused();
+  await back.press('Enter');
+  await expect(jump).toBeFocused();
+  await main.getByRole('button', { name: 'left', exact: true }).click();
+  await expect(main.getByRole('status')).toContainText('1–20');
+  await expect(main.getByRole('article', { name: 'file-events-1', exact: true })).toBeInViewport();
 });

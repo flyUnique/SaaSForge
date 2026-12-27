@@ -4,7 +4,7 @@ import type {
 } from '../../../packages/platform-console/src/shared/api/fileParseDeliveryApi';
 import type { SigningRegistry } from './credentialSigning';
 import { httpEndpoint, httpsOrigin } from './httpTarget';
-import { pageOf, record, MockFailure, type DemoRequest } from './runtime';
+import { nextRevision, pageOf, record, MockFailure, type DemoRequest } from './runtime';
 
 const type = 'FILE_PARSE_DELIVERY_SUBSCRIPTION';
 const purpose = 'FILE_PARSE_DELIVERY_HMAC';
@@ -72,7 +72,7 @@ export function createParseSubscriptions({ bindings, signing }: SigningRegistry)
       credentialId,
       bound: !!credentialId,
       allowLoopbackHttp: false,
-      versionNo: current ? String(Number(current.versionNo) + 1) : '0'
+      versionNo: current ? nextRevision(current.versionNo) : '0'
     };
     // The target policy includes the definition and version. A definition change replaces the binding.
     bindings.unbind(bindings.active(type, id, purpose)?.id);
