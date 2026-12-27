@@ -1,12 +1,21 @@
 import { Alert, Select } from 'antd';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type AriaAttributes } from 'react';
 import { listExchangeDataSources, type ExchangeDataSource } from '../../../shared/api/dataExchangeApi';
 import { DEFAULT_PAGE_SIZE } from '../../../shared/api/pageTypes';
 import { optionId, usePagedOptions } from '../../../shared/hooks/usePagedOptions';
 import { resourceSelectMenu } from '../../../shared/ui/resourceSelectMenu';
 import { usePermission } from '../../permissions/usePermission';
 
-export function ExchangeDataSourcePicker({ value, disabled, onChange, initialItems }: { value?: string; disabled?: boolean; onChange: (source?: ExchangeDataSource) => void; initialItems: ExchangeDataSource[] }) {
+type Props = Pick<AriaAttributes, 'aria-invalid' | 'aria-describedby'> & {
+  id?: string;
+  value?: string;
+  disabled?: boolean;
+  appOnly: boolean;
+  onChange: (source?: ExchangeDataSource) => void;
+  initialItems: ExchangeDataSource[];
+};
+
+export function ExchangeDataSourcePicker({ value, disabled, appOnly, onChange, initialItems, ...field }: Props) {
   const canRead = usePermission(['data-exchange:data-source:read']);
   const [keyword, setKeyword] = useState('');
   const loader = useMemo(() => !canRead ? undefined : (pageNo: number) =>
@@ -16,8 +25,8 @@ export function ExchangeDataSourcePicker({ value, disabled, onChange, initialIte
 
   const catalog = keyword.trim() ? items : [...initialItems, ...items];
   const choices = Array.from(new Map(catalog.map(item => [item.id, item])).values())
-    .filter(item => item.id === value || (item.enabled && item.currentPublishedVersionId));
-  return <Select aria-label="Data Source" style={{ width: '100%' }} value={value} disabled={disabled}
+    .filter(item => item.id === value || ((!appOnly || item.metadataScope === 'APP') && item.enabled && item.currentPublishedVersionId));
+  return <Select {...field} aria-label="Data Source" style={{ width: '100%' }} value={value} disabled={disabled}
     showSearch filterOption={false} allowClear placeholder="请选择Data Source"
     onSearch={setKeyword} onOpenChange={open => { if (!open) setKeyword(''); }}
     onChange={id => onChange(choices.find(item => item.id === id))}

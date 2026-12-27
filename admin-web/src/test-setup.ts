@@ -120,6 +120,9 @@ Object.defineProperty(window, 'matchMedia', {
   })
 });
 
+// jsdom omits the scrolling primitive used when Ant Design centers invalid form controls.
+if (!Element.prototype.scroll) Element.prototype.scroll = () => {};
+
 const getComputedStyle = window.getComputedStyle.bind(window);
 Object.defineProperty(window, 'getComputedStyle', {
   writable: true,

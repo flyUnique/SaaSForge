@@ -423,6 +423,30 @@ describe('Exchange direct resource workspaces', () => {
     expect(screen.queryByText(/stale-owner/)).not.toBeInTheDocument();
   });
 
+  it('switches from the basic query panel to the first invalid scope and then the exact duplicate output', async () => {
+    access.write = true;
+    const user = userEvent.setup();
+    const create = vi.spyOn(api, 'createExchangeQueryVersion');
+    view('/platform/bi/data-exchange/queries/21?version=22');
+    await screen.findByText('2 / 22');
+    const save = screen.getByRole('button', { name: '保存草稿' });
+    await user.click(save);
+    const scope = await screen.findByRole('textbox', { name: '作用域资源码' });
+    await waitFor(() => expect(scope).toHaveFocus());
+    fireEvent.change(scope, { target: { value: 'bi:dataset' } });
+    fireEvent.change(screen.getByRole('textbox', { name: '受保护表或视图' }), { target: { value: 'public.fact' } });
+    await user.click(screen.getByRole('menuitem', { name: '参数与输出 Schema' }));
+    await user.click(screen.getByRole('button', { name: '新增 Schema 字段' }));
+    const duplicate = screen.getByRole('textbox', { name: 'Schema 字段名 2' });
+    fireEvent.change(duplicate, { target: { value: 'Amount' } });
+    await user.click(screen.getByRole('menuitem', { name: '基本配置' }));
+    await user.click(save);
+    await waitFor(() => expect(duplicate).toHaveFocus());
+    expect(duplicate).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('textbox', { name: 'Schema 字段名 1' })).toHaveValue('amount');
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('keeps a failed explicit query read out of edit mode until its source is available', async () => {
     access.write = true;
     const create = vi.spyOn(api, 'createExchangeQueryVersion');

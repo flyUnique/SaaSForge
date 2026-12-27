@@ -31,7 +31,13 @@ export function useEditorInteraction({ open, identity, busy = false, isDirty, on
     if (!invalidField || pending) return;
     setInvalidField(undefined);
     if (open && invalidField.token === generation.current) {
-      invalidField.form.scrollToField(invalidField.name, { focus: true, block: 'center' });
+      // Keep the inline explanation visible even when the control is just inside the scroll boundary.
+      const { form, name } = invalidField;
+      form.scrollToField(name, { focus: true, block: 'center', scrollMode: 'always' });
+      const field = form.getFieldInstance(name);
+      if (field instanceof HTMLDivElement && !field.contains(document.activeElement)) {
+        field.querySelector<HTMLInputElement>('input:not(:disabled):not([type="hidden"])')?.focus();
+      }
     }
   }, [invalidField, open, pending]);
   const markClean = useCallback(() => { touched.current = false; setTouchedState(false); }, []);

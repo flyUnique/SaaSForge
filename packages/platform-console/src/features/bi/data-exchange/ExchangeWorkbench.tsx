@@ -11,6 +11,11 @@ import {
 import { databaseDefaults, databaseTypeLabel, databaseTypeOptions, departmentPredicate, tlsModes } from './databaseTypes';
 import { focusDrawerResult } from '../../../shared/utils/overlayFocus';
 import { isMutationRejected } from '../../../shared/api/mutationOutcome';
+import {
+  defaultParameterSchema, outputSchemaColumnsFromInferred, outputSchemaTypes, QueryFieldError, queryFields,
+  querySecurityContract, validateOutputSchema, validateQueryLimits, validateQuerySql, type QueryFields
+} from './queryAuthoring';
+import { JsonEntryError } from '../../../shared/ui/JsonEditor/jsonObjectEditorModel';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
@@ -51,8 +56,7 @@ import type {
   ExchangeQuerySecurityScopeContract,
   ExchangeQueryVersion,
   ExchangeQueryVersionDetail,
-  QueryDataScope,
-  QueryOutputSchemaColumn
+  QueryDataScope
 } from '../../../shared/api/dataExchangeApi';
 import {
   approveDataSourceVersion,
@@ -80,27 +84,7 @@ import {
 
 const currentDataSourceCode = 'CURRENT_APP_DB';
 const currentDataSourceConfigRef = 'saasforge.data-exchange.sources.current';
-const outputSchemaTypes = ['STRING', 'INTEGER', 'LONG', 'DECIMAL', 'BOOLEAN', 'DATE', 'DATETIME'] as const;
-const schemaFieldNamePattern = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const forbiddenSqlPattern = /\b(insert|update|delete|drop|truncate|alter|create|merge|grant|revoke)\b/i;
-
-type OutputSchemaType = typeof outputSchemaTypes[number];
 type DataSourceCreateMode = 'CONNECTION' | 'CONFIG_REF';
-
-type OutputSchemaColumn = {
-  name: string;
-  type: OutputSchemaType;
-  sensitive: boolean;
-};
-
-function defaultOutputSchemaColumns(): OutputSchemaColumn[] {
-  return [{ name: 'amount', type: 'DECIMAL', sensitive: false }];
-}
-
-function defaultParameterSchema(): Record<string, unknown> {
-  return { type: 'object', properties: {}, required: [] };
-}
-
 
 function listPage(value: string | null) {
   const page = Number(value);
@@ -178,19 +162,14 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   const [queryLoadedVersion, setQueryLoadedVersion] = useState<ExchangeQueryVersionDetail>();
   const [queryDraftVersion, setQueryDraftVersion] = useState<ExchangeQueryVersion>();
   const [queryVersionToPin, setQueryVersionToPin] = useState<string>();
-  const [queryCode, setQueryCode] = useState('');
-  const [queryDataScope, setQueryDataScope] = useState<QueryDataScope>('TENANT');
+  const [queryForm] = Form.useForm<QueryFields>();
+  const invalidQueryField = useRef<QueryFieldError['field']>();
+  const [queryInitial, setQueryInitial] = useState(() => queryFields(''));
+  const [querySection, setQuerySection] = useState('0');
+  const queryDataScope = Form.useWatch('dataScope', queryForm) ?? queryInitial.dataScope;
+  const selectedDataSourceId = Form.useWatch('dataSourceId', queryForm);
   const [fixQueryConfiguration, setFixQueryConfiguration] = useState(false);
-  const [selectedDataSourceId, setSelectedDataSourceId] = useState('');
-  const [sql, setSql] = useState('');
-  const [outputSchemaColumns, setOutputSchemaColumns] = useState<OutputSchemaColumn[]>(defaultOutputSchemaColumns);
   const [parameterSchema, setParameterSchema] = useState<Record<string, unknown>>(defaultParameterSchema);
-  const [maxRows, setMaxRows] = useState(1000);
-  const [queryTimeoutSeconds, setQueryTimeoutSeconds] = useState(15);
-  const [querySecurityResourceCode, setQuerySecurityResourceCode] = useState('');
-  const [queryRequiredPermission, setQueryRequiredPermission] = useState('');
-  const [queryProtectedRelations, setQueryProtectedRelations] = useState('');
-  const [querySupportedScopes, setQuerySupportedScopes] = useState<string[]>(['ALL']);
   const [queryDatabasePolicyContract, setQueryDatabasePolicyContract] = useState<ExchangeQuerySecurityScopeContract>();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
@@ -280,7 +259,6 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       if (source.currentPublishedVersionId) {
         await grantDataSourceToCurrentTenant(source.id);
         if (!isCurrent()) return;
-        setSelectedDataSourceId(source.id);
         message.success('当前系统数据源已授权当前租户');
       } else {
         const version = await createCurrentAppDataSourceVersion(source.id);
@@ -288,7 +266,6 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
         const submitted = await submitDataSourceVersion(version.versionId);
         if (!isCurrent()) return;
         markDataSourcePendingReview(source.id, submitted);
-        setSelectedDataSourceId(source.id);
         message.success('当前系统数据源已提交审核，请使用其他具备发布权限的账号审批发布');
       }
       await refreshSources();
@@ -550,7 +527,6 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       if (!editingDataSource && publishedVersionId) {
         await grantDataSourceToCurrentTenant(source.id);
       }
-      setSelectedDataSourceId(source.id);
       sourceEditor.markClean();
       closeDataSourceEditor();
       if (workspace?.kind === 'source') {
@@ -632,7 +608,6 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
           delete next[sourceId];
           return next;
         });
-        setSelectedDataSourceId(sourceId);
         let grantError: string | undefined;
         const grant = canGrantSources && dataSource.metadataScope === 'APP';
         if (grant) {
@@ -691,16 +666,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setQueryRead(undefined);
     setQueryLoadedVersion(undefined);
     setQueryDraftVersion(undefined);
-    setFixQueryConfiguration(false);
-    setQueryCode('');
-    setQueryDataScope('TENANT');
-    setSelectedDataSourceId(sourceOptions.find((source) => source.enabled && source.currentPublishedVersionId)?.id ?? '');
-    setSql('');
-    setOutputSchemaColumns(defaultOutputSchemaColumns());
-    setParameterSchema(defaultParameterSchema());
-    setMaxRows(1000);
-    setQueryTimeoutSeconds(15);
-    resetQuerySecurityContract();
+    resetQueryFields('', sourceOptions.find(source => source.metadataScope === 'APP' && source.enabled && source.currentPublishedVersionId)?.id);
     setQueryEditorOpen(true);
   }
 
@@ -709,18 +675,9 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setError(undefined);
     setEditingQuery(query);
     setQueryRead({});
-    setSelectedDataSourceId('');
     setQueryDraftVersion(undefined);
     setQueryLoadedVersion(undefined);
-    setFixQueryConfiguration(false);
-    setQueryCode(query.queryCode);
-    setQueryDataScope('TENANT');
-    setSql('');
-    setOutputSchemaColumns(defaultOutputSchemaColumns());
-    setParameterSchema(defaultParameterSchema());
-    setMaxRows(1000);
-    setQueryTimeoutSeconds(15);
-    resetQuerySecurityContract();
+    resetQueryFields(query.queryCode);
     setQueryEditorOpen(true);
     setLoading(true);
     try {
@@ -744,24 +701,10 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
         if (source.id !== version.dataSourceId) throw new Error('查询数据源归属不一致');
         setAdditionalSources(previous => [...previous.filter(item => item.id !== source.id), source]);
       }
-      applyQueryVersionDetailState(
-        version,
-        setSelectedDataSourceId,
-        setSql,
-        setQueryDataScope,
-        setOutputSchemaColumns,
-        setParameterSchema,
-        setMaxRows,
-        setQueryTimeoutSeconds
-      );
-      const contract = version.securityScopeContract;
-      if (contract?.enforcementMode === 'SQL_GUARD') {
-        setQuerySecurityResourceCode(contract.resourceCode);
-        setQueryRequiredPermission(contract.requiredPermissionCode ?? '');
-        setQueryProtectedRelations(contract.protectedRelationsOrViews.join('\n'));
-        setQuerySupportedScopes(contract.supportedDataScopeTypes);
-      } else if (contract?.enforcementMode === 'DATABASE_POLICY') {
-        setQueryDatabasePolicyContract(contract);
+      setQueryInitial(queryFields(query.queryCode, undefined, version));
+      setParameterSchema(version.parameterSchema);
+      if (version.securityScopeContract?.enforcementMode === 'DATABASE_POLICY') {
+        setQueryDatabasePolicyContract(version.securityScopeContract);
       }
       if (version.status === 'DRAFT' || version.status === 'PENDING_REVIEW') {
         setQueryDraftVersion(version);
@@ -790,34 +733,53 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setFixQueryConfiguration(false);
   }
 
-  function resetQuerySecurityContract() {
-    setQuerySecurityResourceCode('');
-    setQueryRequiredPermission('');
-    setQueryProtectedRelations('');
-    setQuerySupportedScopes(['ALL']);
+  function resetQueryFields(code: string, sourceId?: string) {
+    invalidQueryField.current = undefined;
+    setQueryInitial(queryFields(code, sourceId));
+    setQuerySection('0');
+    setFixQueryConfiguration(false);
+    setParameterSchema(defaultParameterSchema());
     setQueryDatabasePolicyContract(undefined);
   }
 
-  function querySecurityContract(): ExchangeQuerySecurityScopeContract | undefined {
-    if (queryDataScope === 'PLATFORM') return undefined;
-    if (queryDatabasePolicyContract) return queryDatabasePolicyContract;
-    const resourceCode = querySecurityResourceCode.trim();
-    const protectedRelationsOrViews = queryProtectedRelations.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean);
-    if (!/^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$/.test(resourceCode)) {
-      throw new Error('作用域资源码格式应为 resource:action');
+  function clearQueryIssue() {
+    const field = invalidQueryField.current;
+    if (field) {
+      queryForm.setFields([{ name: field, errors: [] }]);
+      invalidQueryField.current = undefined;
     }
-    if (protectedRelationsOrViews.length === 0 || protectedRelationsOrViews.some((item) =>
-      !/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/.test(item))) {
-      throw new Error('请填写 SQL 中受保护的 schema.table 或 schema.view');
+  }
+
+  function editQueryFields() {
+    queryEditor.markDirty();
+    setError(undefined);
+    clearQueryIssue();
+  }
+
+  function reportQueryError(caught: unknown, fallback: string) {
+    clearQueryIssue();
+    if (caught instanceof QueryFieldError) {
+      invalidQueryField.current = caught.field;
+      setQuerySection(caught.section);
+      queryEditor.reportFieldError(queryForm, caught.field, caught.message);
+    } else if (caught instanceof JsonEntryError) {
+      // JsonObjectEditor owns the error and focuses the exact nested entry when enabled.
+      setQuerySection('2');
+    } else {
+      setError(caught instanceof Error ? caught.message : fallback);
     }
-    if (querySupportedScopes.length === 0) throw new Error('请至少选择一种数据范围');
-    return {
-      resourceCode, contractVersion: 1, enforcementMode: 'SQL_GUARD',
-      supportedDataScopeTypes: querySupportedScopes,
-      protectedRelationsOrViews: [...new Set(protectedRelationsOrViews)],
-      requiredSessionKeys: [], guardProfileCode: 'first-phase-v1',
-      requiredPermissionCode: queryRequiredPermission.trim() || undefined
-    };
+  }
+
+  function querySourceVersion(): string {
+    const selected = sourceOptions.find(item => item.id === queryForm.getFieldValue('dataSourceId'));
+    if (!selected) throw new QueryFieldError('dataSourceId', '请选择 Data Source');
+    if (editingQuery?.metadataScope !== 'TENANT' && selected.metadataScope !== 'APP') {
+      throw new QueryFieldError('dataSourceId', 'App 共享查询只能使用 App 数据源');
+    }
+    if (!selected.enabled || !selected.currentPublishedVersionId) {
+      throw new QueryFieldError('dataSourceId', '请选择已发布并启用的数据源');
+    }
+    return selected.currentPublishedVersionId;
   }
 
   async function saveQueryDraft() {
@@ -834,7 +796,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       message.success('Query 草稿已保存');
     } catch (caught) {
       if (!isCurrent()) return;
-      setError(caught instanceof Error ? caught.message : 'Query 草稿保存失败');
+      reportQueryError(caught, 'Query 草稿保存失败');
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -858,7 +820,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       message.success('Query 已提交审核，需由具备发布权限且非创建/编辑/提交人的用户审批发布');
     } catch (caught) {
       if (!isCurrent()) return;
-      setError(caught instanceof Error ? caught.message : 'Query 提交审核失败');
+      reportQueryError(caught, 'Query 提交审核失败');
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -879,14 +841,6 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       await approveExchangeQueryVersion(queryDraftVersion.versionId);
       if (!isCurrent()) return;
       message.success('Query 已发布，可在 Dataset 中选择');
-      setQueryCode('');
-      setQueryDataScope('TENANT');
-      setSql('');
-      setOutputSchemaColumns(defaultOutputSchemaColumns());
-      setParameterSchema(defaultParameterSchema());
-      setMaxRows(1000);
-      setQueryTimeoutSeconds(15);
-      resetQuerySecurityContract();
       queryEditor.markClean();
       if (workspace?.kind === 'query') {
         const search = new URLSearchParams({ code: workspace.resource.queryCode, scope: workspace.resource.metadataScope });
@@ -907,20 +861,11 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
 
   async function inferQueryOutputSchema() {
     const isCurrent = requests.begin('inferQuerySchema');
-    const selectedDataSource = sourceOptions.find((item) => item.id === selectedDataSourceId);
-    if (!selectedDataSource) {
-      setError('请选择 Data Source');
-      return;
-    }
-    const selectedDataSourceVersionId = selectedDataSource.currentPublishedVersionId;
-    if (!selectedDataSourceVersionId) {
-      setError(`Data Source ${selectedDataSource.dataSourceCode} 尚未发布，请由具备发布权限的用户完成版本发布和授权。`);
-      return;
-    }
     setLoading(true);
     setError(undefined);
     try {
-      const normalizedSql = validateQuerySql(sql, queryDataScope);
+      const selectedDataSourceVersionId = querySourceVersion();
+      const normalizedSql = validateQuerySql(queryForm.getFieldValue('sql'), queryDataScope);
       const columns = await inferExchangeQueryOutputSchema({
         dataSourceVersionId: selectedDataSourceVersionId,
         dataScope: queryDataScope,
@@ -928,14 +873,14 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       });
       if (!isCurrent()) return;
       if (columns.length === 0) {
-        throw new Error('SQL 未解析出输出字段');
+        throw new QueryFieldError('sql', 'SQL 未解析出输出字段');
       }
-      queryEditor.markDirty();
-      setOutputSchemaColumns(outputSchemaColumnsFromInferred(columns));
+      editQueryFields();
+      queryForm.setFieldValue('outputSchema', outputSchemaColumnsFromInferred(columns));
       message.success('已根据 SQL 输出元数据填充 Schema');
     } catch (caught) {
       if (!isCurrent()) return;
-      setError(caught instanceof Error ? caught.message : 'SQL Schema 解析失败');
+      reportQueryError(caught, 'SQL Schema 解析失败');
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -944,21 +889,14 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   async function persistQueryDraft(isCurrent: () => boolean = () => true): Promise<ExchangeQueryVersion> {
     const requireOwner = () => { if (!isCurrent()) throw new Error('编辑上下文已变化'); };
     requireOwner();
-    const normalizedQueryCode = queryCode.trim();
-    if (!normalizedQueryCode) {
-      throw new Error('请输入 Query 编码');
-    }
-    const selectedDataSource = sourceOptions.find((item) => item.id === selectedDataSourceId);
-    if (!selectedDataSource) {
-      throw new Error('请选择 Data Source');
-    }
-    const selectedDataSourceVersionId = selectedDataSource.currentPublishedVersionId;
-    if (!selectedDataSourceVersionId) {
-      throw new Error(`Data Source ${selectedDataSource.dataSourceCode} 尚未发布，请由具备发布权限的用户完成版本发布和授权。`);
-    }
-    const normalizedSql = validateQuerySql(sql, queryDataScope);
-    const parsedOutputSchema = validateOutputSchema(outputSchemaColumns);
-    const securityScopeContract = querySecurityContract();
+    const fields = queryForm.getFieldsValue();
+    const normalizedQueryCode = fields.code.trim();
+    if (!normalizedQueryCode) throw new QueryFieldError('code', '请输入 Query 编码');
+    const selectedDataSourceVersionId = querySourceVersion();
+    const normalizedSql = validateQuerySql(fields.sql, fields.dataScope);
+    const securityScopeContract = querySecurityContract(fields, queryDatabasePolicyContract);
+    validateQueryLimits(fields);
+    const parsedOutputSchema = validateOutputSchema(fields.outputSchema);
     const parsedParameterSchema = parameterEditor.current?.validate() ?? parameterSchema;
     const query = editingQuery ?? await createExchangeQuery({
       queryCode: normalizedQueryCode,
@@ -972,12 +910,12 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     return createExchangeQueryVersion(query.id, {
       configRevisionId,
       sql: normalizedSql,
-      dataScope: queryDataScope,
+      dataScope: fields.dataScope,
       dataSourceVersionId: selectedDataSourceVersionId,
       parameterSchema: parsedParameterSchema,
       outputSchema: parsedOutputSchema,
-      maxRows,
-      queryTimeoutSeconds,
+      maxRows: fields.maxRows,
+      queryTimeoutSeconds: fields.queryTimeoutSeconds,
       securityScopeContract
     });
   }
@@ -1501,36 +1439,33 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
             <Typography.Text code>{queryLoadedVersion.status}</Typography.Text>
           </Space>
         ) }, { key: 'digest', label: '内容摘要', children: queryLoadedVersion.contentDigest }]} />}
-        <Form scrollToFirstError={{ focus: true }} layout="vertical" disabled={queryReadonly}>
-          <ExchangeEditorSections inline={Boolean(workspace)} titles={['基本配置', 'SQL 与数据安全', '参数与输出 Schema']}>
+        <Form name="exchange-query" form={queryForm} initialValues={queryInitial} clearOnDestroy
+          onValuesChange={editQueryFields} scrollToFirstError={{ focus: true }} layout="vertical" disabled={queryReadonly}>
+          <ExchangeEditorSections inline={Boolean(workspace)} section={querySection} onSelect={setQuerySection}
+            titles={['基本配置', 'SQL 与数据安全', '参数与输出 Schema']}>
           <div>
-          <Form.Item label="Query 编码">
-            <Input
-              aria-label="Query 编码"
-              value={queryCode}
-              disabled={loading || queryReadonly || Boolean(editingQuery)}
-              onChange={(event) => { queryEditor.markDirty(); return setQueryCode(event.target.value); }}
-            />
+          <Form.Item label="Query 编码" name="code">
+            <Input aria-label="Query 编码" disabled={loading || queryReadonly || Boolean(editingQuery)} />
           </Form.Item>
           <Form.Item
-            label="数据范围"
+            name="dataScope" label="数据范围"
             extra={queryDataScope === 'TENANT'
               ? '默认租户数据查询：SQL 必须包含 :__tenantId，后端会校验租户隔离。'
               : '平台授权数据查询：需要 data-exchange:query:platform 权限，且 Data Source 必须白名单授权表/视图。'}
           >
-            <Radio.Group name="query-data-metadataScope" aria-label="数据范围" value={queryDataScope} disabled={loading || queryReadonly}
-              onChange={(event) => { queryEditor.markDirty(); setQueryDataScope(event.target.value); }}>
+            <Radio.Group name="query-data-metadataScope" aria-label="数据范围" disabled={loading || queryReadonly}>
               <Space wrap><Radio value="TENANT">租户数据</Radio><Radio value="PLATFORM">平台授权数据</Radio></Space>
             </Radio.Group>
           </Form.Item>
-          <Form.Item label="Data Source">
-            <ExchangeDataSourcePicker value={selectedDataSourceId || undefined} disabled={loading || queryReadonly} initialItems={sourceOptions}
-              onChange={source => { queryEditor.markDirty(); setSelectedDataSourceId(source?.id ?? ''); setFixQueryConfiguration(false);
+          <Form.Item name="dataSourceId" label="Data Source" getValueFromEvent={(source?: ExchangeDataSource) => source?.id}>
+            <ExchangeDataSourcePicker disabled={loading || queryReadonly} initialItems={sourceOptions}
+              appOnly={editingQuery?.metadataScope !== 'TENANT'}
+              onChange={source => { setFixQueryConfiguration(false);
                 if (source) setAdditionalSources(previous => [...previous.filter(item => item.id !== source.id), source]); }} />
           </Form.Item>
           {canCaptureConfiguration && <Form.Item extra="保存草稿时固定所选数据源的当前配置。编辑已有固定配置的 Query 时，未勾选会沿用原配置；更换数据源需重新固定。">
             <Checkbox checked={fixQueryConfiguration} disabled={loading || queryReadonly}
-              onChange={(event) => { queryEditor.markDirty(); return setFixQueryConfiguration(event.target.checked); }}>固定所选数据源的当前配置</Checkbox>
+              onChange={(event) => { editQueryFields(); return setFixQueryConfiguration(event.target.checked); }}>固定所选数据源的当前配置</Checkbox>
           </Form.Item>}
           <Typography.Paragraph type="secondary">
             {queryDataScope === 'TENANT'
@@ -1543,47 +1478,45 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
           {querySourceDetail && <Typography.Paragraph type="secondary">
             数据库：{databaseTypeLabel(querySourceDetail.databaseType)}；部门范围谓词：{departmentPredicate(querySourceDetail.databaseType)}
           </Typography.Paragraph>}
-          <SqlEditor value={sql} dataScope={queryDataScope} disabled={loading || queryReadonly} onChange={value => { queryEditor.markDirty(); setSql(value); }} />
+          <SqlEditor dataScope={queryDataScope} disabled={loading || queryReadonly} />
           {queryDataScope === 'TENANT' && <Card size="small" title="数据集访问控制" style={{ marginBottom: 16 }}>
             {queryDatabasePolicyContract ? (
               <Alert type="info" showIcon message="此 Query 使用数据库策略契约；新版本会沿用原契约" />
             ) : <Space direction="vertical" style={{ width: '100%' }}>
                 <Alert type="info" showIcon message="SQL 必须显式保护所列每张表"
                   description="例如 f.tenant_id = :__tenantId AND :__allScope = true。受保护表必须实际出现在 SQL 中；发布时服务端会验证隔离条件。" />
-                <Form.Item label="作用域资源码" extra="用于匹配当前用户的数据范围授权，例如 bi:dataset">
-                  <Input aria-label="作用域资源码" value={querySecurityResourceCode} disabled={loading || queryReadonly}
-                    onChange={(event) => { queryEditor.markDirty(); return setQuerySecurityResourceCode(event.target.value); }} />
+                <Form.Item name="resourceCode" label="作用域资源码" extra="用于匹配当前用户的数据范围授权，例如 bi:dataset">
+                  <Input aria-label="作用域资源码" disabled={loading || queryReadonly} />
                 </Form.Item>
-                <Form.Item label="执行权限码" extra="可选；执行 Query 时额外校验此权限">
-                  <Input aria-label="执行权限码" value={queryRequiredPermission} disabled={loading || queryReadonly}
-                    onChange={(event) => { queryEditor.markDirty(); return setQueryRequiredPermission(event.target.value); }} />
+                <Form.Item name="requiredPermission" label="执行权限码" extra="可选；执行 Query 时额外校验此权限">
+                  <Input aria-label="执行权限码" disabled={loading || queryReadonly} />
                 </Form.Item>
-                <Form.Item label="受保护表或视图" extra="每行一个 schema.table 或 schema.view，必须与 SQL 实际引用一致">
-                  <Input.TextArea aria-label="受保护表或视图" rows={3} value={queryProtectedRelations} disabled={loading || queryReadonly}
-                    onChange={(event) => { queryEditor.markDirty(); return setQueryProtectedRelations(event.target.value); }} />
+                <Form.Item name="protectedRelations" label="受保护表或视图" extra="每行一个 schema.table 或 schema.view，必须与 SQL 实际引用一致">
+                  <Input.TextArea aria-label="受保护表或视图" rows={3} disabled={loading || queryReadonly} />
                 </Form.Item>
-                <Form.Item label="支持的数据范围">
-                  <Checkbox.Group options={['ALL', 'DEPARTMENT', 'SELF']}
-                    value={querySupportedScopes} disabled={loading || queryReadonly}
-                    onChange={(values) => { queryEditor.markDirty(); return setQuerySupportedScopes(values.map(String)); }} />
+                <Form.Item name="supportedScopes" label="支持的数据范围">
+                  <Checkbox.Group options={['ALL', 'DEPARTMENT', 'SELF']} disabled={loading || queryReadonly} />
                 </Form.Item>
             </Space>}
           </Card>}
           </div>
           <div>
-          <Form.Item label="参数 Schema"><JsonObjectEditor ref={parameterEditor} value={parameterSchema} disabled={loading || queryReadonly} ariaLabelPrefix="参数 Schema" onEdit={() => queryEditor.markDirty()} onChange={value => { queryEditor.markDirty(); setParameterSchema(value); }} /></Form.Item>
-          <Form.Item label="最大行数"><InputNumber aria-label="最大行数" min={1} precision={0} value={maxRows} disabled={loading || queryReadonly} onChange={value => { queryEditor.markDirty(); setMaxRows(value ?? 1); }} /></Form.Item>
-          <Form.Item label="查询超时秒数"><InputNumber aria-label="查询超时秒数" min={1} precision={0} value={queryTimeoutSeconds} disabled={loading || queryReadonly} onChange={value => { queryEditor.markDirty(); setQueryTimeoutSeconds(value ?? 1); }} /></Form.Item>
+          <Form.Item label="参数 Schema">
+            <JsonObjectEditor ref={parameterEditor} value={parameterSchema} disabled={loading || queryReadonly}
+              ariaLabelPrefix="参数 Schema" onEdit={editQueryFields} onChange={setParameterSchema} />
+          </Form.Item>
+          <Form.Item name="maxRows" label="最大行数">
+            <InputNumber aria-label="最大行数" min={1} precision={0} disabled={loading || queryReadonly} />
+          </Form.Item>
+          <Form.Item name="queryTimeoutSeconds" label="查询超时秒数">
+            <InputNumber aria-label="查询超时秒数" min={1} precision={0} disabled={loading || queryReadonly} />
+          </Form.Item>
           <Form.Item label="输出 Schema">
             <Space direction="vertical" size={8} style={{ width: '100%' }}>
               <Button disabled={loading || queryReadonly} onClick={() => void inferQueryOutputSchema()}>
                 解析 SQL 并填充 Schema
               </Button>
-              <OutputSchemaEditor
-                columns={outputSchemaColumns}
-                disabled={loading || queryReadonly}
-                onChange={value => { queryEditor.markDirty(); setOutputSchemaColumns(value); }}
-              />
+              <OutputSchemaEditor disabled={loading || queryReadonly} />
             </Space>
           </Form.Item>
           </div>
@@ -1680,63 +1613,17 @@ function ResourcePolicyTags({ title, items }: { title: string; items: string[] }
   );
 }
 
-function outputSchemaColumnsFrom(version: ExchangeQueryVersionDetail): OutputSchemaColumn[] {
-  if (version.outputSchema.length === 0) {
-    return defaultOutputSchemaColumns();
-  }
-  return version.outputSchema.map((column) => {
-    return {
-      name: typeof column.name === 'string' ? column.name : '',
-      type: outputSchemaTypeFrom(column.type),
-      sensitive: column.sensitive === true
-    };
-  });
-}
-
-function outputSchemaColumnsFromInferred(columns: QueryOutputSchemaColumn[]): OutputSchemaColumn[] {
-  return columns.map((column) => ({
-    name: column.name,
-    type: outputSchemaTypeFrom(column.type),
-    sensitive: column.sensitive
-  }));
-}
-
-function applyQueryVersionDetailState(
-  version: ExchangeQueryVersionDetail,
-  setSelectedDataSourceId: (value: string) => void,
-  setSql: (value: string) => void,
-  setQueryDataScope: (value: QueryDataScope) => void,
-  setOutputSchemaColumns: (value: OutputSchemaColumn[]) => void,
-  setParameterSchema: (value: Record<string, unknown>) => void,
-  setMaxRows: (value: number) => void,
-  setQueryTimeoutSeconds: (value: number) => void
-) {
-  setSelectedDataSourceId(version.dataSourceId);
-  setSql(version.sql);
-  setQueryDataScope(version.dataScope);
-  setOutputSchemaColumns(outputSchemaColumnsFrom(version));
-  setParameterSchema(version.parameterSchema);
-  setMaxRows(version.maxRows);
-  setQueryTimeoutSeconds(version.queryTimeoutSeconds);
-}
-
-function SqlEditor({ value, dataScope, disabled, onChange }: {
-  value: string;
-  dataScope: QueryDataScope;
-  disabled: boolean;
-  onChange: (value: string) => void;
-}) {
+function SqlEditor({ dataScope, disabled }: { dataScope: QueryDataScope; disabled: boolean }) {
   const tenantScoped = dataScope === 'TENANT';
   return (
     <Form.Item
-      label="SQL"
+      name="sql" label="SQL"
       extra={tenantScoped
         ? '仅支持 SELECT；必须包含 :__tenantId 租户参数，提交前会做基础安全检查。'
         : '仅支持 SELECT；平台授权查询不要求 :__tenantId，但必须命中 Data Source 授权表/视图白名单。'}
     >
       <Input.TextArea
         aria-label="SQL 编辑器"
-        value={value}
         disabled={disabled}
         rows={8}
         placeholder={tenantScoped
@@ -1745,163 +1632,40 @@ function SqlEditor({ value, dataScope, disabled, onChange }: {
         style={{
           fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace'
         }}
-        onChange={(event) => onChange(event.target.value)}
       />
     </Form.Item>
   );
 }
 
-function OutputSchemaEditor({ columns, disabled, onChange }: {
-  columns: OutputSchemaColumn[];
-  disabled: boolean;
-  onChange: (columns: OutputSchemaColumn[]) => void;
-}) {
-  function updateColumn(index: number, patch: Partial<OutputSchemaColumn>) {
-    onChange(columns.map((column, currentIndex) => currentIndex === index ? { ...column, ...patch } : column));
-  }
-
-  function removeColumn(index: number) {
-    onChange(columns.filter((_, currentIndex) => currentIndex !== index));
-  }
-
+function OutputSchemaEditor({ disabled }: { disabled: boolean }) {
   return (
-    <Space direction="vertical" size={8} style={{ width: '100%' }}>
-      {columns.map((column, index) => (
-        <Space key={index} align="start" wrap>
-          <Input
-            aria-label={`Schema 字段名 ${index + 1}`}
-            value={column.name}
-            disabled={disabled}
-            placeholder="amount"
-            onChange={(event) => updateColumn(index, { name: event.target.value })}
-          />
-          <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={`Schema 字段类型 ${index + 1}`} notFoundContent="暂无可用选项"
-            aria-label={`Schema 字段类型 ${index + 1}`}
-            value={column.type}
-            disabled={disabled}
-            onChange={(value: string) => updateColumn(index, { type: value as OutputSchemaType })}
-          >
-            {outputSchemaTypes.map((type) => (
-              <Select.Option label={type} key={type} value={type}>{type}</Select.Option>
-            ))}
-          </Select>
-          <Checkbox
-            aria-label={`Schema 敏感字段 ${index + 1}`}
-            checked={column.sensitive}
-            disabled={disabled}
-            onChange={(event) => updateColumn(index, { sensitive: event.target.checked })}
-          >
-            敏感字段
-          </Checkbox>
-          <Button
-            danger
-            disabled={disabled || columns.length <= 1}
-            onClick={() => removeColumn(index)}
-          >
-            删除
+    <Form.List name="outputSchema">
+      {(fields, { add, remove }) => (
+        <Space direction="vertical" size={8} style={{ width: '100%' }}>
+          {fields.map(({ key, name }) => (
+            <Space key={key} align="start" wrap>
+              <Form.Item name={[name, 'name']} style={{ marginBottom: 0 }}>
+                <Input aria-label={`Schema 字段名 ${name + 1}`} disabled={disabled} placeholder="amount" />
+              </Form.Item>
+              <Form.Item name={[name, 'type']} style={{ marginBottom: 0 }}>
+                <Select aria-label={`Schema 字段类型 ${name + 1}`} disabled={disabled}
+                  showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }}
+                  placeholder={`Schema 字段类型 ${name + 1}`} notFoundContent="暂无可用选项"
+                  options={outputSchemaTypes.map(type => ({ value: type, label: type }))} />
+              </Form.Item>
+              <Form.Item name={[name, 'sensitive']} valuePropName="checked" style={{ marginBottom: 0 }}>
+                <Checkbox aria-label={`Schema 敏感字段 ${name + 1}`} disabled={disabled}>敏感字段</Checkbox>
+              </Form.Item>
+              <Button danger disabled={disabled || fields.length <= 1} onClick={() => remove(name)}>删除</Button>
+            </Space>
+          ))}
+          <Button disabled={disabled} onClick={() => add({ name: '', type: 'STRING', sensitive: false })}>
+            新增 Schema 字段
           </Button>
         </Space>
-      ))}
-      <Button
-        disabled={disabled}
-        onClick={() => onChange([...columns, { name: '', type: 'STRING', sensitive: false }])}
-      >
-        新增 Schema 字段
-      </Button>
-    </Space>
+      )}
+    </Form.List>
   );
-}
-
-function validateQuerySql(value: string, dataScope: QueryDataScope): string {
-  const normalized = value.trim();
-  if (!normalized) {
-    throw new Error('请输入 SQL');
-  }
-  if (!/^select\b/i.test(normalized)) {
-    throw new Error('SQL 仅支持 SELECT 查询');
-  }
-  if (forbiddenSqlPattern.test(normalized)) {
-    throw new Error('SQL 仅支持 SELECT 查询');
-  }
-  if (dataScope === 'TENANT' && !normalized.includes(':__tenantId')) {
-    throw new Error('SQL 必须包含 :__tenantId 租户参数');
-  }
-  return normalized;
-}
-
-function validateOutputSchema(columns: OutputSchemaColumn[]): Array<Record<string, unknown>> {
-  if (columns.length === 0) {
-    throw new Error('输出 Schema 至少需要 1 个字段');
-  }
-  const names = new Set<string>();
-  return columns.map((column) => {
-    const name = column.name.trim();
-    if (!name) {
-      throw new Error('输出 Schema 字段名不能为空');
-    }
-    if (!schemaFieldNamePattern.test(name)) {
-      throw new Error('输出 Schema 字段名只能包含字母、数字、下划线，且必须以字母或下划线开头');
-    }
-    const normalizedName = name.toLowerCase();
-    if (names.has(normalizedName)) {
-      throw new Error('输出 Schema 字段名不能重复');
-    }
-    names.add(normalizedName);
-    if (!outputSchemaTypes.includes(column.type)) {
-      throw new Error('输出 Schema 字段类型不支持');
-    }
-    return {
-      name,
-      type: schemaPayloadType(column.type),
-      sensitive: column.sensitive
-    };
-  });
-}
-
-function outputSchemaTypeFrom(value: unknown): OutputSchemaType {
-  if (typeof value !== 'string') {
-    return 'STRING';
-  }
-  const normalized = value.toLowerCase();
-  switch (normalized) {
-    case 'string':
-      return 'STRING';
-    case 'integer':
-      return 'INTEGER';
-    case 'long':
-      return 'LONG';
-    case 'number':
-    case 'decimal':
-      return 'DECIMAL';
-    case 'boolean':
-      return 'BOOLEAN';
-    case 'date':
-      return 'DATE';
-    case 'datetime':
-      return 'DATETIME';
-    default:
-      return 'STRING';
-  }
-}
-
-function schemaPayloadType(type: OutputSchemaType): string {
-  switch (type) {
-    case 'INTEGER':
-    case 'LONG':
-      return 'integer';
-    case 'DECIMAL':
-      return 'number';
-    case 'STRING':
-      return 'string';
-    case 'BOOLEAN':
-      return 'boolean';
-    case 'DATE':
-      return 'date';
-    case 'DATETIME':
-      return 'datetime';
-    default:
-      return 'string';
-  }
 }
 
 function parseResourceList(value: string): string[] {

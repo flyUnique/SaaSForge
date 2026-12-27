@@ -45,7 +45,7 @@ it('focuses only the first invalid field once the submitting form is enabled aga
   render(<DesignProvider><Example /></DesignProvider>);
   const input = screen.getByRole('textbox');
   const scrollToField = vi.fn(() => input.focus());
-  const form = { scrollToField } as unknown as FormInstance;
+  const form = { scrollToField, getFieldInstance: () => input } as unknown as FormInstance;
   let reject!: (reason: unknown) => void;
   const request = new Promise<void>((_, rejectRequest) => { reject = rejectRequest; });
   let done!: Promise<void>;
@@ -59,6 +59,21 @@ it('focuses only the first invalid field once the submitting form is enabled aga
   expect(scrollToField).toHaveBeenCalledTimes(1);
   expect(scrollToField).toHaveBeenCalledWith(['items', 0, 'label'], expect.objectContaining({ focus: true }));
   expect(input).toHaveFocus();
+});
+
+it('centers an invalid group and focuses its first editable control only after submission', () => {
+  render(<div data-testid="scope"><input type="checkbox" disabled /><input type="checkbox" aria-label="ALL" /></div>);
+  const form = {
+    setFields: vi.fn(), scrollToField: vi.fn(), getFieldInstance: () => screen.getByTestId('scope')
+  } as unknown as FormInstance;
+  const { result, rerender } = renderHook(({ busy }) => useEditorInteraction({
+    open: true, busy, onClose: vi.fn()
+  }), { initialProps: { busy: true }, wrapper: DesignProvider });
+  act(() => result.current.reportFieldError(form, 'scope', '请选择范围'));
+  expect(form.scrollToField).not.toHaveBeenCalled();
+  rerender({ busy: false });
+  expect(form.scrollToField).toHaveBeenCalledWith('scope', { block: 'center', focus: true, scrollMode: 'always' });
+  expect(screen.getByRole('checkbox', { name: 'ALL' })).toHaveFocus();
 });
 
 it('ignores outdated validation and never focuses fields from a replaced editor', async () => {

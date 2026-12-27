@@ -421,3 +421,79 @@ test('填充工作簿模式按当前导出适配器保留模板内容与文件�
   expect(file.suggestedFilename()).toBe('weekly-sales.xlsx');
   expect(await readFile((await file.path())!)).toEqual(buffer);
 });
+
+test('窄屏查询逐项定位编码、SQL、权限、数据范围、参数与输出错误，修正后可复核并取消', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 657, height: 989 });
+  const add = page.getByRole('button', { name: '新增 Query' });
+  await add.click();
+  const editor = page.getByRole('dialog', { name: '新增 Query' });
+  const input = (name: string) => editor.getByRole('textbox', { name, exact: true });
+  const save = editor.getByText('保存草稿', { exact: true });
+  const infer = editor.getByText('解析 SQL 并填充 Schema');
+  async function invalid(name: string, reason: string, fix: string, action = save) {
+    await action.click();
+    const field = input(name);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(editor.getByText(reason, { exact: true })).toBeInViewport();
+    await field.fill(fix);
+    await expect(editor.getByText(reason, { exact: true })).toBeHidden();
+  }
+  await invalid('Query 编码', '请输入 Query 编码', 'qa_guards');
+  await invalid('SQL 编辑器', '请输入 SQL', 'SELECT amount FROM public.sales', infer);
+  await invalid(
+    'SQL 编辑器',
+    'SQL 必须包含 :__tenantId 租户参数',
+    'SELECT f.amount FROM public.sales f WHERE f.tenant_id = :__tenantId AND :__allScope = true'
+  );
+  await invalid('作用域资源码', '作用域资源码格式应为 resource:action', 'bi:dataset');
+  await input('执行权限码').fill('invalid permission');
+  await invalid('执行权限码', '执行权限码应由冒号分隔的小写标识组成，最多 160 个字符', 'bi:dataset:read');
+  await invalid('受保护表或视图', '请填写 SQL 中受保护的 schema.table 或 schema.view', 'public.sales');
+  const all = editor.getByRole('checkbox', { name: 'ALL', exact: true });
+  await expect(all).toBeChecked();
+  await all.click();
+  await expect(all).not.toBeChecked();
+  await save.click();
+  await expect(all).toBeFocused();
+  await expect(editor.getByText('请至少选择一种数据范围')).toBeInViewport();
+  await all.click();
+  await expect(all).toBeChecked();
+  await editor.getByText('新增 Schema 字段').click();
+  await invalid('Schema 字段名 2', '输出 Schema 字段名不能为空', 'AMOUNT');
+  await invalid('Schema 字段名 2', '输出 Schema 字段名不能重复', 'region', editor.getByText('提交审核 Query'));
+  const sensitive = editor.getByRole('checkbox', { name: 'Schema 敏感字段 2' });
+  await sensitive.click();
+  await expect(sensitive).toBeChecked();
+  await editor.getByRole('button', { name: /^删\s*除$/ }).last().click();
+  await expect(input('Schema 字段名 2')).toBeHidden();
+  const limit = editor.getByRole('spinbutton', { name: '查询超时秒数' });
+  await limit.fill('');
+  await save.click();
+  await expect(limit).toBeFocused();
+  await expect(editor.getByText('请输入有效的查询超时秒数')).toBeInViewport();
+  await limit.fill('23');
+  await editor.getByText('新增参数', { exact: true }).click();
+  const parameter = input('参数 Schema键 4');
+  await parameter.fill('type');
+  await save.click();
+  await expect(parameter).toBeFocused();
+  await expect(parameter).toHaveAttribute('aria-invalid', 'true');
+  await expect(editor.getByText('配置 key 不能重复', { exact: true })).toBeVisible();
+  await parameter.fill('description');
+  await input('参数 Schema值 4').fill('报表口径');
+  await expect(editor.getByText('配置 key 不能重复', { exact: true })).toBeHidden();
+  await editor.getByRole('button', { name: '删除参数 Schema 4' }).click();
+  await expect(parameter).toBeHidden();
+  await editor.getByRole('radio', { name: '平台授权数据' }).check();
+  await expect(input('作用域资源码')).toBeHidden();
+  await editor.getByRole('radio', { name: '租户数据' }).check();
+  await expect(input('执行权限码')).toHaveValue('bi:dataset:read');
+  await editor.getByText('取消', { exact: true }).click();
+  await page.getByText('继续编辑', { exact: true }).click();
+  await expect(limit).toHaveValue('23');
+  await editor.getByText('取消', { exact: true }).click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(add).toBeFocused();
+  await expect(page.locator('main')).not.toContainText('qa_guards');
+});
