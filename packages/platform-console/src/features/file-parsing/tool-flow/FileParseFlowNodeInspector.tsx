@@ -98,6 +98,7 @@ export function FileParseFlowNodeInspector({
         <InspectorField label="节点标识">
           <Input
             aria-label="节点 ID"
+            data-flow-field="id"
             value={node.id}
             disabled={disabled}
             onChange={(event) => update({ ...node, id: event.target.value })}

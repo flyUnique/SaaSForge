@@ -18,6 +18,26 @@ function deferred<T>() {
 }
 afterEach(clearAuthSession);
 describe('Flow authoring epochs and writes', () => {
+  it('discards stale success on incomplete input or failed re-preview without replacing the graph', async () => {
+    const preview = vi.fn().mockResolvedValueOnce('first').mockResolvedValueOnce('second')
+      .mockRejectedValueOnce(new Error('invalid flow'));
+    const { result } = renderHook(() => useFileParseToolFlowAuthoring({
+      identity: 'one', initialFlow: flow('one'), rowVersionNo: '1', actions: { preview }
+    }));
+    await act(async () => { await result.current.preview(); });
+    expect(result.current.previewResult).toBe('first');
+    act(() => result.current.clearPreview());
+    expect(result.current.previewResult).toBeUndefined();
+    await act(async () => { await result.current.preview(); });
+    expect(result.current.previewResult).toBe('second');
+    await act(async () => { await result.current.preview(); });
+    expect(result.current.previewResult).toBeUndefined();
+    expect(result.current.error?.message).toBe('invalid flow');
+    act(() => result.current.clearPreview());
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.draft.body.id).toBe('one');
+  });
+
   it('keeps the new draft when an old preview fails late', async () => {
     const old = deferred<string>();
     const actions = { preview: vi.fn(() => old.promise) };

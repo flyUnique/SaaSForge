@@ -75,12 +75,15 @@ export function useFileParseToolFlowAuthoring<P = unknown>(
       }),
     []
   );
+  function clearPreview() {
+    setPreview(undefined);
+    setError(undefined);
+  }
   function edit(value: FileParseFlowDefinition) {
     revision.current++;
     setDraft(value);
     setDirty(true);
-    setPreview(undefined);
-    setError(undefined);
+    clearPreview();
   }
   function execute(kind: 'save' | 'preview' | 'publish'): Promise<void> {
     if (active.current) return active.current.promise;
@@ -92,7 +95,8 @@ export function useFileParseToolFlowAuthoring<P = unknown>(
       editRevision = revision.current;
     const controller = new AbortController();
     setPending(true);
-    setError(undefined);
+    if (kind === 'preview') clearPreview();
+    else setError(undefined);
     const valid = () =>
       mounted.current &&
       !controller.signal.aborted &&
@@ -142,6 +146,7 @@ export function useFileParseToolFlowAuthoring<P = unknown>(
     pending,
     error,
     previewResult,
+    clearPreview,
     edit,
     save: () => execute('save'),
     preview: () => execute('preview'),

@@ -1,3 +1,4 @@
+import { useMediaQuery } from '../../../shared/hooks/useMediaQuery';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import {
   Alert,
@@ -11,6 +12,7 @@ import {
   forwardRef,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -74,6 +76,7 @@ type Props = {
   stageInputSchema?: Record<string, unknown>;
   catalogControls?: ReactNode;
   previewControls?: ReactNode;
+  previewReady?: boolean;
   previewContent?: ReactNode;
 };
 type JsonDrafts = Record<string, JsonEntry | undefined>;
@@ -101,6 +104,7 @@ export const FileParseToolFlowEditor = forwardRef<
     stageInputSchema,
     catalogControls,
     previewControls,
+    previewReady,
     previewContent
   },
   ref
@@ -118,6 +122,8 @@ export const FileParseToolFlowEditor = forwardRef<
     [inspectorTab, setInspectorTab] = useState('properties');
   const [mobilePanel, setMobilePanel] = useState('canvas'),
     [libraryCollapsed, setLibraryCollapsed] = useState(false);
+  const compact = useMediaQuery('(max-width: 900px)');
+  const libraryVisible = compact ? mobilePanel === 'library' : !libraryCollapsed;
   const [insertion, setInsertion] = useState<{
     key: string;
     placement: 'inside' | 'before' | 'after';
@@ -128,6 +134,19 @@ export const FileParseToolFlowEditor = forwardRef<
   const lastEmitted = useRef(value),
     canvas = useRef<FileParseFlowCanvasHandle>(null),
     inspector = useRef<HTMLDivElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!previewReady) return;
+    // Make the compact inspector visible before measuring and focusing the result.
+    setMobilePanel('properties');
+    const frame = requestAnimationFrame(() => {
+      const result = preview.current;
+      if (!result?.getClientRects().length) return;
+      result.focus({ preventScroll: true });
+      result.scrollIntoView({ block: 'nearest' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [previewReady]);
   useEffect(() => {
     if (lastEmitted.current !== value) {
       keys.current = createFlowEditorKeys();
@@ -360,8 +379,10 @@ export const FileParseToolFlowEditor = forwardRef<
   function locate(problem: FlowEditorProblem) {
     selectNode(problem.key);
     requestAnimationFrame(() => {
-      inspector.current?.scrollTo?.({ top: 0 });
-      inspector.current?.focus();
+      const panel = inspector.current;
+      panel?.scrollTo?.({ top: 0 });
+      const target = problem.field && panel?.querySelector<HTMLInputElement>('[data-flow-field="' + problem.field + '"]');
+      (target || panel)?.focus();
     });
   }
   function validate() {
@@ -433,11 +454,11 @@ export const FileParseToolFlowEditor = forwardRef<
             aria-label="Flow 设计工具栏"
           >
             <Button
-              aria-label={libraryCollapsed ? '展开节点库' : '收起节点库'}
-              disabled={false}
+              aria-label={libraryVisible ? '收起节点库' : '展开节点库'}
+              aria-expanded={libraryVisible}
               onClick={() => {
-                setLibraryCollapsed(!libraryCollapsed);
-                setMobilePanel('library');
+                if (compact) setMobilePanel(libraryVisible ? 'canvas' : 'library');
+                else setLibraryCollapsed(!libraryCollapsed);
               }}
             >
               ☰
@@ -614,7 +635,15 @@ export const FileParseToolFlowEditor = forwardRef<
                 ]}
               />
               {previewContent && (
-                <div className="file-parse-flow-preview">{previewContent}</div>
+                <div
+                  ref={preview}
+                  className="file-parse-flow-preview"
+                  role={previewReady ? 'region' : undefined}
+                  aria-label={previewReady ? 'Flow 预览结果' : undefined}
+                  tabIndex={previewReady ? -1 : undefined}
+                >
+                  {previewContent}
+                </div>
               )}
             </aside>
           </div>

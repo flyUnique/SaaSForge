@@ -43,7 +43,7 @@ const suites = [
   [/^platform\/(?:sandboxes|sandbox-configs)$/, 'sandbox', 'sandboxRoutes', 'sandboxConfig', 'sandboxProcesses', 'sandboxFiles', 'sandboxPorts'],
   [/^platform\/messages$/, 'messages', 'messagesHttp', 'messageTemplates', 'messageRules', 'messageRouting', 'messageAccounts', 'messageSignature', 'messageAttachments'],
   [/^platform\/messages\/records$/, 'messages', 'messagesHttp'],
-  [/^platform\/file-parsing\/profiles(?:\/.*)?$/, 'parsing', 'golden', 'parseFlows', 'parseDiagnostics', 'parseProfiles'],
+  [/^platform\/file-parsing\/profiles(?:\/.*)?$/, 'parsing', 'golden', 'parseFlows', 'parseDiagnostics', 'parseProfiles', 'parseStageFlow'],
   [/^platform\/file-parsing\/requests$/, 'parsing', 'golden', 'parseFlows', 'parseDiagnostics', 'parseReview'],
   [/^platform\/file-parsing\/delivery-subscriptions$/, 'parseSubscriptions'],
   [/^platform\/file-parsing\/tools$/, 'parseTools', 'parseToolFields'],

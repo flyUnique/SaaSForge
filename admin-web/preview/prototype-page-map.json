@@ -381,7 +381,8 @@
         "golden.spec.ts",
         "parseFlows.spec.ts",
         "parseDiagnostics.spec.ts",
-        "parseProfiles.spec.ts"
+        "parseProfiles.spec.ts",
+        "parseStageFlow.spec.ts"
       ]
     },
     {
@@ -395,7 +396,8 @@
         "golden.spec.ts",
         "parseFlows.spec.ts",
         "parseDiagnostics.spec.ts",
-        "parseProfiles.spec.ts"
+        "parseProfiles.spec.ts",
+        "parseStageFlow.spec.ts"
       ]
     },
     {
@@ -409,7 +411,8 @@
         "golden.spec.ts",
         "parseFlows.spec.ts",
         "parseDiagnostics.spec.ts",
-        "parseProfiles.spec.ts"
+        "parseProfiles.spec.ts",
+        "parseStageFlow.spec.ts"
       ]
     },
     {

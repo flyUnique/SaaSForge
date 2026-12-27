@@ -6,7 +6,7 @@ import {
   validateFlowModel,
   type FlowEditorKeys
 } from './fileParseToolFlowModel';
-export type FlowEditorProblem = { key: string; message: string };
+export type FlowEditorProblem = { key: string; message: string; field?: 'id' };
 export function fileParseFlowEditorProblems(
   draft: FileParseFlowDefinition,
   keys: FlowEditorKeys,
@@ -22,11 +22,12 @@ export function fileParseFlowEditorProblems(
     if (!/^[a-z][a-z0-9._-]{0,63}$/.test(item.node.id))
       result.push({
         key: item.key,
+        field: 'id',
         message:
           '节点 ID 需以小写字母开头，使用字母、数字、点、下划线或横线，最多 64 位'
       });
     else if (used.has(item.node.id))
-      result.push({ key: item.key, message: `节点 ID 重复：${item.node.id}` });
+      result.push({ key: item.key, field: 'id', message: `节点 ID 重复：${item.node.id}` });
     used.add(item.node.id);
     if (
       item.node.type === 'SWITCH' ||

@@ -124,7 +124,11 @@ export const FileParseStageFlowAuthoring = forwardRef<
     <FileParseToolFlowEditor
       ref={editor}
       value={authoring.draft}
-      onEdit={onEdit}
+      onEdit={() => {
+        // Incomplete inputs stay in the editor without emitting a valid graph.
+        authoring.clearPreview();
+        onEdit?.();
+      }}
       onChange={(next) => {
         authoring.edit(next);
         onChange(next);
@@ -202,6 +206,7 @@ export const FileParseStageFlowAuthoring = forwardRef<
           预览 Tool Flow
         </Button>
       }
+      previewReady={Boolean(authoring.previewResult || authoring.error)}
       previewContent={
         <Space direction="vertical" size={8} style={{ width: '100%' }}>
           {!context ? (
