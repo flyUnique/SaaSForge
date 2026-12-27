@@ -265,7 +265,9 @@ describe('WorkflowRunRuntimePage', () => {
 
     await waitFor(() => expect(screen.getByText('approval')).toBeInTheDocument());
     expect(screen.getByText('WAITING_APPROVAL')).toBeInTheDocument();
-    expect(screen.getByText('scope approval_loop/1')).toBeInTheDocument();
+    expect(screen.getByText('路径 approval_loop/1')).toBeInTheDocument();
+    expect(screen.getByText('第 2 次')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择节点' })).toHaveFocus());
     expect(screen.getByText('9404')).toBeInTheDocument();
     expect(screen.getByText('Attempt #1')).toBeInTheDocument();
     expect(screen.getByText('input-digest-approval')).toBeInTheDocument();
@@ -381,6 +383,42 @@ describe('WorkflowRunRuntimePage', () => {
     const second = workflowRunApiMock.decideWorkflowApproval.mock.calls[1][2];
     expect(first.outputRefs.opinion).toBe('资料已核对');
     expect(second).toEqual(first);
+  });
+
+  it('immediately loads the accepted decision even with a slow earlier refresh and ignores its late result', async () => {
+    const user = userEvent.setup();
+    renderRuntimePage();
+    const decision = await screen.findByRole('button', { name: /^同\s*意$/ });
+    const older = runtimeResponse();
+    let finishEarlier!: () => void;
+    workflowRunApiMock.getWorkflowRunSummary
+      .mockImplementationOnce(() => new Promise(resolve => { finishEarlier = () => resolve(older); }))
+      .mockResolvedValueOnce({ ...older, run: { ...older.run, status: 'COMPLETED' } });
+    await user.click(screen.getByRole('button', { name: /刷\s*新/ }));
+    expect(workflowRunApiMock.getWorkflowRunSummary).toHaveBeenCalledTimes(2);
+    await user.click(decision);
+    await waitFor(() => expect(workflowRunApiMock.getWorkflowRunSummary).toHaveBeenCalledTimes(3));
+    expect(await screen.findByText(/流程已完成/)).toBeVisible();
+    expect(screen.getByRole('tab', { name: /办理内容$/ })).toHaveFocus();
+    await act(async () => finishEarlier());
+    expect(screen.getByText(/流程已完成/)).toBeVisible();
+    expect(screen.queryByLabelText('审批意见')).toBeNull();
+  });
+
+  it('does not take focus back from an open history when approval completes', async () => {
+    const user = userEvent.setup();
+    renderRuntimePage();
+    let finish!: () => void;
+    workflowRunApiMock.decideWorkflowApproval.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({});
+    }));
+    await user.click(await screen.findByRole('button', { name: /^同\s*意$/ }));
+    const progress = screen.getByRole('tab', { name: '流程进度' });
+    await user.click(progress);
+    expect(progress).toHaveFocus();
+    await act(async () => finish());
+    expect(progress).toHaveFocus();
+    expect(progress).toHaveAttribute('aria-selected', 'true');
   });
 
   it('submits approval decision for waiting approval node', async () => {

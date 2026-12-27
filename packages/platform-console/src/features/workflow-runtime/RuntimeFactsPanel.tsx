@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 
 import type { WorkflowNodeRun, WorkflowRunRuntime } from '../../entities/workflow/types';
 import { StatusTag } from '../../shared/ui/StatusTag/StatusTag';
-import { formatDateTime, nodeRunStatusTone } from './workflowRuntimePresentation';
+import { formatDateTime, nodeIterationLabel, nodeRunStatusTone } from './workflowRuntimePresentation';
 import type { WorkflowEventStatus } from './useWorkflowRuntime';
 
 type RuntimeFactsPanelProps = {
@@ -48,11 +48,11 @@ export function RuntimeFactsPanel({
                 renderItem={(nodeRun) => (
                   <List.Item>
                     <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                      <Space split={<Divider type="vertical" />}>
+                      <Space wrap split={<Divider type="vertical" />}>
                         <Typography.Text>{nodeRun.nodeRunId}</Typography.Text>
                         <StatusTag tone={nodeRunStatusTone(nodeRun.status)}>{nodeRun.status}</StatusTag>
-                        <Tag>scope {nodeRun.iterationPath}</Tag>
-                        <Tag>iteration {nodeRun.iterationNo}</Tag>
+                        <Tag>{nodeIterationLabel(nodeRun)}</Tag>
+                        <Tag style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>路径 {nodeRun.iterationPath}</Tag>
                       </Space>
                       <AttemptFacts attempts={runtime.attempts
                         .filter((attempt) => attempt.nodeRunId === nodeRun.nodeRunId)}

@@ -1,7 +1,7 @@
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { ArrowLeftOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Descriptions, Empty, List, Select, Space, Spin, Typography } from 'antd';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import type { WorkflowNodeRun } from '../../entities/workflow/types';
@@ -24,6 +24,8 @@ import {
 export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string; returnPath: string }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState('work');
+  const workbench = useRef<HTMLDivElement>(null);
+  const focusNode = useRef(false);
   const { runtime, template, loading, error, loadRuntime, nodeDetail, detailError, loadNodeDetail,
     loadEvents, eventStatus, hasMoreEvents } = useWorkflowRuntime(runId, tab === 'records');
   const eventsLoading = eventStatus === 'loading';
@@ -67,13 +69,39 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
     ? { ...runtime, attempts: nodeDetail.attempts, tokens: nodeDetail.tokens, approvalTasks: nodeDetail.approvalTasks,
       approvalDecisions: nodeDetail.approvalDecisions, joinSnapshots: nodeDetail.joinSnapshots ?? runtime.joinSnapshots,
       branchSnapshots: nodeDetail.branchSnapshots ?? runtime.branchSnapshots } : runtime;
+  const complete = async (trigger: HTMLElement) => {
+    const root = workbench.current;
+    if (!root?.contains(trigger)) return;
+    const active = root.ownerDocument.activeElement;
+    if (active === trigger || active === root.ownerDocument.body) {
+      root.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    }
+    await loadRuntime('after-action');
+  };
+  const openRecords = () => {
+    focusNode.current = true;
+    setTab('records');
+  };
+  // The first visit mounts the tab panel lazily. Later visits reuse its picker.
+  const nodePicker = useCallback((picker: ComponentRef<typeof Select> | null) => {
+    if (!picker || tab !== 'records' || !focusNode.current) return;
+    focusNode.current = false;
+    // rc-tabs reveals an already mounted panel after the ref is attached.
+    const root = workbench.current;
+    const owner = root?.ownerDocument;
+    const active = owner?.activeElement;
+    requestAnimationFrame(() => {
+      if (owner && root?.isConnected && (owner.activeElement === active || owner.activeElement === owner.body)) picker.focus();
+    });
+  }, [tab]);
+
   const viewNode = (node: WorkflowNodeRun) => {
     setExplicitNodeRunId(node.nodeRunId);
     setSelection({ type: 'node', nodeKey: node.nodeKey });
-    setTab('records');
+    openRecords();
   };
 
-  return <Space direction="vertical" size={16} style={{ width: '100%' }}>
+  return <Space ref={workbench} direction="vertical" size={16} style={{ width: '100%' }}>
     {navigation.hasRouter ? <DraftRouteGuard blocked={dirty} pending={pending} /> : null}
     <Card>
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -119,8 +147,8 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
                     return <Card size="small" key={node.nodeRunId} title={nodeName(node)} extra={<StatusTag tone={nodeRunStatusTone(node.status)}>{nodeStatusLabel(node.status)}</StatusTag>}>
                       <Space direction="vertical" size={12} style={{ width: '100%' }}>
                         <Space wrap><Typography.Text type="secondary">责任方：{owner(node)}</Typography.Text><Typography.Text type="secondary">截止时间：{formatDateTime(task?.deadlineAt ?? node.deadlineAt)}</Typography.Text></Space>
-                        {node.nodeType === 'APPROVAL' && node.status === 'WAITING_APPROVAL' ? <WorkflowApprovalActions key={task?.taskId ?? node.nodeRunId} runId={runId} nodeRun={node} task={task} designerNode={definition} onComplete={loadRuntime} /> : null}
-                        {runtime.run.flowMode === 'GRAPH' && node.nodeType === 'FORM' && ['READY', 'WAITING_SIGNAL'].includes(node.status) ? <WorkflowFormWorkbench runId={runId} nodeRunId={node.nodeRunId} onComplete={loadRuntime} onNavigationProtectionChange={recordFormProtection} /> : null}
+                        {node.nodeType === 'APPROVAL' && node.status === 'WAITING_APPROVAL' ? <WorkflowApprovalActions key={task?.taskId ?? node.nodeRunId} runId={runId} nodeRun={node} task={task} designerNode={definition} onComplete={complete} /> : null}
+                        {runtime.run.flowMode === 'GRAPH' && node.nodeType === 'FORM' && ['READY', 'WAITING_SIGNAL'].includes(node.status) ? <WorkflowFormWorkbench runId={runId} nodeRunId={node.nodeRunId} onComplete={complete} onNavigationProtectionChange={recordFormProtection} /> : null}
                         <Button onClick={() => viewNode(node)}>查看节点详情</Button>
                       </Space>
                     </Card>;
@@ -136,7 +164,7 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
             </List.Item>} /> : null}
             <Typography.Title level={2} className="console-section-heading" style={{ margin: 0 }}>运行态图</Typography.Title>
             {document && overlay ? <div style={{ height: 'clamp(360px, 60vh, 680px)', minHeight: 360, width: '100%' }}><CozeWorkflowDesigner key={runId} document={document} editable={false} runtimeOverlay={overlay} onSelectionChange={next => {
-              setExplicitNodeRunId(undefined); setSelection(next); if (next.type === 'node') setTab('records');
+              setExplicitNodeRunId(undefined); setSelection(next); if (next.type === 'node') openRecords();
             }} /></div> : null}
           </Space> },
           { key: 'records', label: '执行记录', children: <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -146,8 +174,8 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
               <Descriptions.Item label="版本">v{runtime.run.flowVersion}</Descriptions.Item>
               <Descriptions.Item label="执行模式">{runtime.run.flowMode}</Descriptions.Item>
             </Descriptions>
-            <Select aria-label="选择节点" placeholder="选择节点查看执行详情" value={selectedKey} style={{ width: '100%' }} options={template.nodes.map(node => ({ value: node.nodeKey, label: node.nodeName }))} onChange={nodeKey => { setExplicitNodeRunId(undefined); setSelection({ type: 'node', nodeKey }); }} />
-            {selectedKey ? <Select aria-label="选择节点运行记录" value={selectedNodeRunId} disabled={!selectedRun} placeholder="该节点暂无运行记录" style={{ width: '100%' }} options={runtime.nodeRuns.filter(node => node.nodeKey === selectedKey).map(node => ({ value: node.nodeRunId, label: nodeRunOptionLabel(node) }))} onChange={setExplicitNodeRunId} /> : null}
+            <Select ref={nodePicker} aria-label="选择节点" placeholder="选择节点查看执行详情" value={selectedKey} style={{ width: '100%' }} options={template.nodes.map(node => ({ value: node.nodeKey, label: node.nodeName }))} onChange={nodeKey => { setExplicitNodeRunId(undefined); setSelection({ type: 'node', nodeKey }); }} />
+            {selectedKey ? <Select aria-label="选择节点运行记录" value={selectedNodeRunId} disabled={!selectedRun} placeholder="无可选记录" style={{ width: '100%' }} options={runtime.nodeRuns.filter(node => node.nodeKey === selectedKey).map(node => ({ value: node.nodeRunId, label: nodeRunOptionLabel(node) }))} onChange={setExplicitNodeRunId} /> : null}
             {selectedRun && detailError ? <Alert type="warning" message={hasSelectedDetail ? '节点详情加载失败，已保留上次结果。' : '节点详情加载失败，请重试。'} action={<Button onClick={() => void loadNodeDetail(selectedRun.nodeRunId)}>重试详情</Button>} /> : null}
             {hasSelectedDetail && (nodeDetail?.attemptsTruncated || nodeDetail?.tokensTruncated || nodeDetail?.approvalDecisionsTruncated) ? <Alert type="info" message="节点历史已截断，当前展示最近的部分记录。" /> : null}
             <RuntimeFactsPanel eventStatus={eventStatus} selectedNodeKey={selectedKey} nodeRuns={selectedRun ? [hasSelectedDetail && nodeDetail ? nodeDetail.nodeRun : selectedRun] : []} runtime={detailRuntime ?? runtime} />

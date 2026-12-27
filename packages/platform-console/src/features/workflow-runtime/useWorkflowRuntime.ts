@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { WorkflowRunNodeDetail, WorkflowRunRuntime, WorkflowTemplateDetail } from '../../entities/workflow/types';
 import { getWorkflowRunEvents, getWorkflowRunNodeDetail, getWorkflowRunSummary, getWorkflowRunTemplate } from '../../shared/api/workflowRunApi';
+import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { mergeWorkflowRunEvents } from './workflowRuntimeSelection';
 
 export type WorkflowEventStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -22,30 +23,32 @@ export function useWorkflowRuntime(runId: string | undefined, eventsVisible: boo
   const generationRef = useRef(0);
   const detailRequestRef = useRef(0);
 
-  const loadRuntime = useCallback(async () => {
-    if (!runId || loadingRef.current) return;
-    const generation = generationRef.current;
+  const requests = useRequestEpoch();
+  const loadRuntime = useCallback(async (source: 'refresh' | 'after-action' = 'refresh') => {
+    // A poll started before a successful decision or submission can only show the old state.
+    if (!runId || (loadingRef.current && source === 'refresh')) return;
+    const current = requests.begin('summary');
     loadingRef.current = true;
     setLoading(true);
     try {
       const next = await getWorkflowRunSummary(runId);
-      if (generation !== generationRef.current) return;
+      if (!current()) return;
       if (next.run.runId !== runId) {
         setError(true);
         return;
       }
       const nextTemplate = templateRef.current ?? await getWorkflowRunTemplate(runId);
-      if (generation !== generationRef.current) return;
+      if (!current()) return;
       templateRef.current = nextTemplate;
       setTemplate(nextTemplate);
       setRuntime(current => ({ ...next, events: current?.events ?? next.events }));
       setError(false);
     } catch {
-      if (generation === generationRef.current) setError(true);
+      if (current()) setError(true);
     } finally {
-      if (generation === generationRef.current) { loadingRef.current = false; setLoading(false); }
+      if (current()) { loadingRef.current = false; setLoading(false); }
     }
-  }, [runId]);
+  }, [requests, runId]);
 
   const loadedRunId = runtime?.run.runId;
   const loadEvents = useCallback(async () => {
@@ -82,8 +85,8 @@ export function useWorkflowRuntime(runId: string | undefined, eventsVisible: boo
     setHasMoreEvents(false);
     setEventStatus('idle');
     void loadRuntime();
-    return () => { generationRef.current += 1; };
-  }, [loadRuntime]);
+    return () => { generationRef.current += 1; requests.invalidate('summary'); };
+  }, [loadRuntime, requests]);
 
   // Start the first page only after its owner has loaded. Polling never advances the event cursor.
   useEffect(() => {

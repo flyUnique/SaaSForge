@@ -12,7 +12,7 @@ import { conditionValues, fieldsFrom, formPayload, matches, requiredField, Workf
 export type WorkflowFormNavigationProtection = 'dirty' | 'pending';
 
 export function WorkflowFormWorkbench({ runId, nodeRunId, onComplete, onNavigationProtectionChange }: {
-  runId: string; nodeRunId: string; onComplete: () => Promise<void>;
+  runId: string; nodeRunId: string; onComplete: (trigger: HTMLElement) => Promise<void>;
   onNavigationProtectionChange?: (nodeRunId: string, protection?: WorkflowFormNavigationProtection) => void;
 }) {
   const { message, feedbackError } = usePageFeedback();
@@ -77,7 +77,7 @@ export function WorkflowFormWorkbench({ runId, nodeRunId, onComplete, onNavigati
     setData(current => ({ ...current, [key]: value }));
     edited(key);
   };
-  const act = async (action: 'save' | 'submit') => {
+  const act = async (action: 'save' | 'submit', trigger: HTMLElement) => {
     if (!view || loading || lockRef.current || !view.allowedActions.includes(action === 'save' ? 'SAVE_DRAFT' : 'SUBMIT')) return;
     let submitted: Record<string, unknown>;
     try {
@@ -115,7 +115,7 @@ export function WorkflowFormWorkbench({ runId, nodeRunId, onComplete, onNavigati
       }
       setDirty(false);
       message.success(action === 'save' ? '表单草稿已保存' : '表单已提交');
-      if (action === 'submit') await onComplete();
+      if (action === 'submit') await onComplete(trigger);
     } catch { setError('操作失败，输入已保留。可重试；如版本冲突，请核对服务器最新内容后重新办理。'); }
     finally { lockRef.current = false; setPending(undefined); }
   };
@@ -152,9 +152,9 @@ export function WorkflowFormWorkbench({ runId, nodeRunId, onComplete, onNavigati
         })}
       </Form>
       <Space wrap>
-        {view.allowedActions.includes('SAVE_DRAFT') ? <Button disabled={loading || pending === 'submit'} aria-busy={pending === 'save'} loading={pending === 'save'} onClick={() => void act('save')}>保存草稿</Button> : null}
+        {view.allowedActions.includes('SAVE_DRAFT') ? <Button disabled={loading || pending === 'submit'} aria-busy={pending === 'save'} loading={pending === 'save'} onClick={event => void act('save', event.currentTarget)}>保存草稿</Button> : null}
         {view.allowedPorts.length > 1 ? <Select aria-label="提交后流向" value={selectedPort} options={view.allowedPorts.map(port => ({ value: port, label: port }))} onChange={setSelectedPort} disabled={disabled} /> : null}
-        {view.allowedActions.includes('SUBMIT') ? <Button type="primary" disabled={loading || pending === 'save'} aria-busy={pending === 'submit'} loading={pending === 'submit'} onClick={() => void act('submit')}>提交表单</Button> : null}
+        {view.allowedActions.includes('SUBMIT') ? <Button type="primary" disabled={loading || pending === 'save'} aria-busy={pending === 'submit'} loading={pending === 'submit'} onClick={event => void act('submit', event.currentTarget)}>提交表单</Button> : null}
         {!writable ? <Typography.Text type="secondary">当前表单只读</Typography.Text> : null}
       </Space>
     </> : null}

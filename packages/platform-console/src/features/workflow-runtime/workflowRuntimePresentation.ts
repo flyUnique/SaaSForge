@@ -28,8 +28,12 @@ export function workflowOwnerLabel(owner?: WorkflowOwnerType) {
   return ({ CUSTOMER: '客户', PLATFORM: '平台人员', EXTERNAL: '外部责任方' } as Record<string, string>)[owner] ?? owner;
 }
 
+export function nodeIterationLabel(node: WorkflowNodeRun) {
+  return `第 ${node.iterationNo + 1} 次`;
+}
+
 export function nodeRunOptionLabel(node: WorkflowNodeRun) {
-  return `第 ${node.iterationNo + 1} 次 · ${node.iterationPath} · ${nodeStatusLabel(node.status)}`;
+  return `${nodeIterationLabel(node)} · ${node.iterationPath} · ${nodeStatusLabel(node.status)}`;
 }
 
 export function nodeStatusLabel(status: WorkflowNodeRun['status']) {
