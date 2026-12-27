@@ -5,6 +5,7 @@ import { Alert, Button, Empty, Space, Spin, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { usePermission } from '../permissions/usePermission';
 import { ApiError } from '../../shared/api/httpClient';
+import { isMutationRejected } from '../../shared/api/mutationOutcome';
 import { deleteMcpServer, listMcpServers, listMcpTools, mcpServerUrl, updateMcpServer } from '../../shared/api/mcpServerApi';
 import type { McpRegisteredTool, McpServer } from '../../shared/api/mcpServerApi';
 import type { PageResult } from '../../shared/api/pageTypes';
@@ -41,14 +42,20 @@ export function McpServersWorkspace() {
     setServerLoading(true);
     setServerError(undefined);
     void listMcpServers({ ...pageQuery, toolName: toolFilter }, request.signal).then(result => {
-      if (!request.signal.aborted) setLoadedPage({ queryKey, result });
+      if (request.signal.aborted) return;
+      const lastPage = Math.max(1, result.totalPages);
+      if (pageQuery.pageNo > lastPage) {
+        setPageNo(lastPage);
+        return;
+      }
+      setLoadedPage({ queryKey, result });
     }).catch(failure => {
       if (!request.signal.aborted) setServerError(loadError(failure, 'Server 列表'));
     }).finally(() => {
       if (!request.signal.aborted) setServerLoading(false);
     });
     return () => request.abort();
-  }, [pageQuery, queryKey, serverReload, tab, toolFilter]);
+  }, [pageQuery, queryKey, serverReload, setPageNo, tab, toolFilter]);
 
   useEffect(() => {
     const request = new AbortController();
@@ -68,13 +75,15 @@ export function McpServersWorkspace() {
     setTab('servers');
   }
 
-  function refreshAfterConflict(failure: unknown) {
+  function refreshAfterFailure(failure: unknown, action: string, name: string) {
     if (failure instanceof ApiError && (failure.status === 404 || failure.status === 409)) {
       setFeedbackWarning('此 Server 已变更，请从刷新后的列表重新选择。');
-      reloadServers(value => value + 1);
-      return;
+    } else if (!isMutationRejected(failure)) {
+      setFeedbackWarning(`未能确认${action}「${name}」的结果，请核对刷新后的列表。`);
+    } else {
+      throw failure;
     }
-    throw failure;
+    reloadServers(value => value + 1);
   }
 
   function changeAvailability(server: McpServer) {
@@ -87,11 +96,12 @@ export function McpServersWorkspace() {
         : '停用后，客户端将无法通过此地址发起新的调用。',
       okText: `确认${action}`,
       danger: !enabled,
+      returnFocusTo: () => refreshButton.current,
       onConfirm: async () => {
         try {
           await updateMcpServer(id, { version, name, description, toolNames, enabled });
         } catch (failure) {
-          refreshAfterConflict(failure);
+          refreshAfterFailure(failure, action, name);
           return;
         }
         setFeedbackWarning(undefined);
@@ -108,6 +118,8 @@ export function McpServersWorkspace() {
   }
 
   function reloadAfterRemoval() {
+    // Drop the obsolete opener before the closing overlay restores focus.
+    setLoadedPage(undefined);
     if (page?.items.length === 1 && pageQuery.pageNo > 1) setPageNo(pageQuery.pageNo - 1);
     else reloadServers(value => value + 1);
   }
@@ -119,7 +131,8 @@ export function McpServersWorkspace() {
         try {
           await deleteMcpServer(server.id, server.version);
         } catch (failure) {
-          refreshAfterConflict(failure);
+          refreshAfterFailure(failure, '移除', server.name);
+          setLoadedPage(undefined);
           return;
         }
         setFeedbackWarning(undefined);

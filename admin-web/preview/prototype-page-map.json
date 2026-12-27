@@ -672,7 +672,8 @@
       "pageSource": "packages/platform-console/src/pages/mcp-servers/McpServersPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "operations.spec.ts"
+        "operations.spec.ts",
+        "mcpServers.spec.ts"
       ]
     },
     {
