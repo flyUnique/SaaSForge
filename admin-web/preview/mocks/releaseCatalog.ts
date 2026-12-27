@@ -120,6 +120,8 @@ export function createReleaseCatalog(
       { originDomain, localVersionId, ...key }: ReleaseRootInput,
       dependency = false
     ): Promise<ArtifactRef> {
+      if (key.metadataScope === 'TENANT' && (!key.tenantCode || key.tenantCode !== tenant().tenantCode))
+        throw new MockFailure('请选择当前租户的资源');
       if (!dependency) {
         const list = sources(key.resourceType, key.metadataScope);
         const version = list.find((r) => r.code === key.resourceCode)?.versions.find((v) => v.id === localVersionId);
@@ -185,7 +187,9 @@ export function createReleaseCatalog(
         return {
           ref,
           schemaVersion: 1,
-          payloadJson: JSON.stringify({ code: ref.key.resourceCode, version: ref.version }),
+          payloadJson: ref.key.resourceType.startsWith('EXCHANGE_')
+            ? exchange.release.content(ref)
+            : JSON.stringify({ code: ref.key.resourceCode, version: ref.version }),
           dependencies: edges.get(ref.portableDigest) ?? [],
           environmentRequirements,
           capabilities: []
@@ -233,6 +237,7 @@ export function createReleaseCatalog(
     local,
     publication,
     bindingCandidates: exchange.bindingCandidates,
+    exchangeReview: exchange.release.review,
     currentReport,
     appId: bi.appId,
     reportRoute: reports.reportRoute,

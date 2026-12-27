@@ -7,6 +7,7 @@ import { createFilesDemo } from './files';
 import { createReportsApplication, createReportsDemo } from './reports';
 import { createReleaseCatalog } from './releaseCatalog';
 import { receive } from './releaseInstallation';
+import { createAsyncJobs } from './asyncJobs';
 import { sampleWorkbook } from './reportWorkbook';
 import type { Fields } from './runtime';
 
@@ -317,6 +318,76 @@ it('pins installed executions to a sealed version while keeping the route and ca
     expect(() => change('activate', '3')).toThrow('记录已变更');
   } finally {
     for (const demo of [reports, isolated, bi, other]) demo.close();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('freezes exchange definitions at export, binds each plan separately and exposes only installed reviews', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  const app = createExchangeApplication('11');
+  const exchange = session(app, '101');
+  const bi = createBiDemo(exchange, createBiApplication(app.appId));
+  const reports = createReportsDemo(bi, createFilesDemo(), createReportsApplication(app.appId), '101');
+  try {
+    const catalog = createReleaseCatalog(
+      () => ({ tenantCode: 'demo', tenantId: '101', tenantName: '演示', tenantType: 'ADMIN', tenantVersion: '1' }),
+      reports,
+      bi,
+      exchange,
+      () => ['101']
+    );
+    const query = {
+      resourceType: 'EXCHANGE_QUERY_VERSION',
+      resourceCode: 'sales_daily_query',
+      metadataScope: 'APP',
+      localVersionId: '401',
+      appCode: 'test',
+      originDomain: 'data-exchange'
+    } as const;
+    await expect(catalog.build([{ ...query, metadataScope: 'TENANT', tenantCode: 'another' }], '1')).rejects.toThrow(
+      '当前租户'
+    );
+    const bundle = await catalog.build([query], '1');
+    const frozen = JSON.parse(bundle.bundle.artifacts[0].payloadJson);
+    expect(frozen.sql).toContain('public.sales');
+    const { enqueue } = createAsyncJobs('101', app.appId, () => '55');
+    const entry = receive(bundle, '1', '101', enqueue, catalog);
+    const send = (action: string, body?: Fields) =>
+      entry.handle(demoRequest('/metadata-releases/installations/1/' + action, body));
+    const candidates = async () => ((await send('exchange-candidates')) as { items: Fields[] }).items;
+    const prepare = async (configRevisionId: string, revision: string) => {
+      await send('bindings', {
+        logicalKey: 'source.current',
+        expectedRevision: revision,
+        value: { kind: 'EXCHANGE_DATA_SOURCE', versionId: '601', configRevisionId }
+      });
+      await send('preflight', {});
+      expect(await candidates()).toEqual([]);
+      await send('install', { planRevision: entry.installation.planRevision, idempotencyKey: revision });
+      const [review] = await candidates();
+      const { content, target } = JSON.parse(String(review.inputJson));
+      expect(content).toEqual(frozen);
+      expect(target).toMatchObject({ owner: { scope: 'APP', appId: '11' }, configurationRevisionId: configRevisionId });
+      expect(review).not.toHaveProperty('payloadJson');
+      expect(review.review).toMatchObject({ state: 'NOT_SUBMITTED' });
+      return review;
+    };
+    await send('preflight', {});
+    expect(entry.installation.state).toBe('BINDING_REQUIRED');
+    expect(await candidates()).toEqual([]);
+    const first = await prepare('1001', '0');
+    await send('exchange-candidates/' + first.versionId + '/submissions', { subjectDigest: first.subjectDigest });
+    expect(await candidates()).toMatchObject([{ review: { state: 'PENDING' } }]);
+    app.queries.items[0].enabled = false;
+    const second = await prepare('1002', '1');
+    expect(second.subjectDigest).not.toEqual(first.subjectDigest);
+    expect(second.contentDigest).toEqual(first.contentDigest);
+    await expect(
+      send('exchange-candidates/' + second.versionId + '/submissions', { subjectDigest: first.subjectDigest })
+    ).rejects.toThrow('审核内容已变化');
+  } finally {
+    reports.close();
+    bi.close();
     vi.unstubAllGlobals();
   }
 });

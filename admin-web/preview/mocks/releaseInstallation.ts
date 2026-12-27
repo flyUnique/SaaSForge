@@ -69,21 +69,12 @@ export function receive(
       };
     }
   );
-  const routes = prepared
-    .filter(
-      (a) =>
-        a.resourceType === 'REPORT_VERSION' &&
-        roots.some(
-          (root) =>
-            root.resourceType === a.resourceType &&
-            root.resourceCode === a.resourceCode &&
-            root.metadataScope === a.source.key.metadataScope
-        )
-    )
+  const rootDigests = new Set(bundle.roots.map((ref) => ref.portableDigest));
+  const rootItems = prepared.filter((item) => rootDigests.has(item.source.portableDigest));
+  const routes = rootItems
+    .filter((item) => item.resourceType === 'REPORT_VERSION')
     .map((entry) => createReleaseRouting(installation, entry, tenantId, catalog));
-  const candidates = prepared.filter(
-    (a) => a.resourceType.startsWith('EXCHANGE_') && roots.some((r) => r.resourceType === a.resourceType)
-  );
+  const candidates = rootItems.filter((item) => item.resourceType.startsWith('EXCHANGE_'));
   function candidateView(candidate: (typeof candidates)[number]) {
     const valid = Date.parse(candidate.validationExpiresAt) > Date.now();
     return {
@@ -164,7 +155,28 @@ export function receive(
       for (const [index, candidate] of candidates.entries()) {
         candidate.versionId = installationId + String(100 + index) + installation.planRevision;
         candidate.review = { state: 'NOT_SUBMITTED' };
-        candidate.subjectDigest = await digest([candidate.versionId, candidate.contentDigest, candidate.bindingDigest]);
+        candidate.validationExpiresAt = '';
+        if (!issues.length) {
+          const artifact = record(
+            bundle.bundle.artifacts,
+            ({ ref }) => ref.portableDigest === candidate.source.portableDigest
+          );
+          const binding = bindings.find((item) => item.logicalKey === candidate.bindingKey)?.value as
+            | Fields
+            | undefined;
+          candidate.inputJson = await catalog.exchangeReview(
+            candidate.resourceType,
+            candidate.source.version,
+            artifact.payloadJson,
+            binding
+          );
+        }
+        candidate.subjectDigest = await digest([
+          candidate.versionId,
+          candidate.contentDigest,
+          candidate.bindingDigest,
+          candidate.inputJson
+        ]);
       }
       transition(issues.length ? 'BINDING_REQUIRED' : 'READY_TO_INSTALL');
       return digest([installation.planRevision, installation.bindingSetDigest]).then((hash) => {
@@ -173,8 +185,9 @@ export function receive(
       });
     }
     if (action === 'exchange-candidates') {
-      if (!id) return { installationId, ...pageOf(candidates.map(candidateView), params) };
-      const candidate = record(candidates, (c) => c.versionId === id);
+      const installed = candidates.filter((candidate) => candidate.validationExpiresAt);
+      if (!id) return { installationId, ...pageOf(installed.map(candidateView), params) };
+      const candidate = record(installed, (c) => c.versionId === id);
       if (candidate.subjectDigest !== body.subjectDigest) throw new MockFailure('审核内容已变化');
       const submit = operation === 'submissions',
         now = new Date().toISOString();

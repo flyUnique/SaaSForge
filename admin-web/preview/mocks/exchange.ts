@@ -11,6 +11,7 @@ import {
   type Entry,
   type Version
 } from './exchangeCatalog';
+import { exchangeRelease } from './exchangeRelease';
 import { createExchangeJobs } from './exchangeJobs';
 import { sealWorkbook, workbookLayout } from './exchangeWorkbook';
 import { isDevelopmentTenant } from './tenants';
@@ -82,7 +83,8 @@ export function createExchange(
   isSuperAdmin: () => boolean
 ) {
   const { catalog, captures, queryConfigurations } = app;
-  const { sources, queries, templates } = exchangeDefinitions(tenantId, app);
+  const definitions = exchangeDefinitions(tenantId, app);
+  const { sources, queries, templates } = definitions;
   const common = { metadataScope: 'APP', enabled: true, createdAt: now(), updatedAt: now() };
   const grants = new Set(['1']);
   files.useTemplates((fileCode, versionId, download) => {
@@ -515,21 +517,10 @@ export function createExchange(
     return group === templates ? templateReceipt(version) : version;
   }
 
-  function releaseGroup(resourceType: string) {
-    return record(
-      groups,
-      (item) =>
-        item.name ===
-        (resourceType === 'EXCHANGE_DATA_SOURCE'
-          ? 'data-sources'
-          : resourceType === 'EXCHANGE_QUERY_VERSION'
-            ? 'queries'
-            : 'templates')
-    );
-  }
+  const release = exchangeRelease(definitions, app.appId, tenantId);
 
   function releasePublication(resourceType: string, code: string, scope: string, sourceId: string, binding?: Fields) {
-    const group = releaseGroup(resourceType);
+    const group = release.groupFor(resourceType);
     const item = record(group.items, (row) => row.metadataScope === scope && row[group.code] === code);
     const source = record(group.versions, (row) => row.resourceId === item.id && row.versionId === sourceId);
     const prior = group.versions.find((row) => row.versionId === item.currentPublishedVersionId);
@@ -585,7 +576,7 @@ export function createExchange(
   }
 
   function releaseSources(resourceType: string, scope: string) {
-    const group = releaseGroup(resourceType);
+    const group = release.groupFor(resourceType);
     return group.items
       .filter((item) => item.metadataScope === scope)
       .map((item) => ({
@@ -634,6 +625,7 @@ export function createExchange(
     publishedQueries,
     requirePinnedQuery,
     releaseSources,
+    release,
     releasePublication,
     sourceForRelease,
     bindingCandidates

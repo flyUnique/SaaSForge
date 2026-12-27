@@ -139,6 +139,13 @@ test('发布包选择精确版本、检查依赖、推送并从历史抽屉再�
   await expect(dialog).toBeHidden();
   await main.getByRole('row').filter({ hasText: 'risk-weekly' }).getByText('查看并推送').click();
   await expect(dialog).toContainText('不可变摘要');
+  const copy = await mockClipboard(page);
+  const digest = await dialog
+    .locator('.ant-descriptions-item-content')
+    .filter({ has: page.getByRole('button', { name: '复制不可变摘要' }) })
+    .innerText({ timeout: 3600 });
+  expect(digest).toMatch(/^[a-f0-9]{64}$/);
+  await copy(dialog, '复制不可变摘要', digest);
   await choose(page, dialog.getByRole('combobox', { name: '已登记目标' }), 'test · demo');
   await dialog.getByText('推送已保存发布包').click();
   await expect(dialog).toContainText('安装 ID：3');
@@ -297,26 +304,51 @@ test('正式应用预览取消、重新预览、确认应用并从历史撤回',
   await expect(main.locator('tr[data-row-key]').filter({ hasText: 'ops-daily' })).toContainText('已撤回正式应用');
 });
 
-async function submitQuery(page: Page) {
+async function submitExchangeCandidate(page: Page, type: string, code: string) {
   const { main, history, dialog } = await releases(page);
   await main.getByText('创建跨环境发布').click();
   const field = (name: string) => dialog.getByRole('combobox', { name, exact: true });
-  await choose(page, field('资源类型'), '平台 Query');
-  await choose(page, field('资源'), 'sales_daily_query (sales_daily_query)');
-  await choose(page, field('已发布版本'), 'sales_daily_query · v1');
+  await choose(page, field('资源类型'), type);
+  await choose(page, field('资源'), code + ' (' + code + ')');
+  await choose(page, field('已发布版本'), code + ' · v1');
   await dialog.getByText('生成发布包并检查依赖').click();
   await choose(page, field('已登记目标'), 'test · demo');
   await dialog.getByText('推送到目标').click();
   await expect(dialog).toContainText('安装 ID：2');
   await dialog.getByText('关闭', { exact: true }).last().click();
   await history.getByText('刷新').click();
-  await history.getByRole('row').filter({ hasText: 'sales_daily_query' }).getByText('查看').click();
+  await history.getByRole('row').filter({ hasText: code }).getByText('查看').click();
   await main.getByText('保存并检查', { exact: true }).click();
+  await expect(main).toContainText('检查通过，可以安装');
+  let configurationRevisionId: string | undefined;
+  if (type === '数据源') {
+    const saved = main.getByText('查看已保存的依赖（1）', { exact: true });
+    await saved.click();
+    const source = main.locator('.metadata-installation-saved-dependency');
+    await expect(source).toContainText('source.current');
+    await expect(source).toContainText('已保存');
+    await saved.press('Enter');
+    await expect(source).toBeHidden();
+    const advanced = main.getByText('高级设置', { exact: true });
+    await advanced.click();
+    const revision = main
+      .getByText('配置修订', { exact: true })
+      .locator('..')
+      .locator('.ant-descriptions-item-content');
+    await expect(revision).toHaveText(/^\d+$/);
+    configurationRevisionId = await revision.innerText();
+    await advanced.click();
+    await expect(revision).toBeHidden();
+  }
   await main.getByText('开始安装', { exact: true }).click();
   await main.getByText('查看并审核').click();
   await dialog.getByText('提交独立审核').click();
   await expect(dialog.getByRole('button', { name: '审核通过' })).toBeDisabled();
-  return { main, history, dialog };
+  return { main, history, dialog, configurationRevisionId };
+}
+
+function submitQuery(page: Page) {
+  return submitExchangeCandidate(page, '平台 Query', 'sales_daily_query');
 }
 
 test('平台 Query 驳回意见和抽屉状态可复查，继续安装后展示阻断结果', async ({ consolePage: page }) => {
@@ -1767,3 +1799,88 @@ test('正式应用后再次安装同一报表，先使用本地版本，新灰�
   await expect(decision).toContainText('实际命中版本' + candidate);
   await expect(decision).toContainText('命中灰度候选版本');
 });
+
+test('候选审核可核对实际 SQL、目标源及修订，复制被拒可手动选择并重试，关闭重开内容一致', async ({
+  consolePage: page
+}) => {
+  const { main, dialog } = await submitQuery(page);
+  const copy = await mockClipboard(page, true);
+  const label = '目标候选内容与绑定';
+  await dialog.getByRole('button', { name: '复制' + label }).click();
+  const manual = dialog.getByRole('textbox', { name: label, exact: true });
+  await expect(manual).toHaveAttribute('readonly', '');
+  const source = await manual.inputValue();
+  const { content, target } = JSON.parse(source);
+  expect(content).toMatchObject({
+    parent: { resourceCode: 'sales_daily_query', enabled: true },
+    sourceRevision: 1,
+    dataSource: { resourceCode: 'current', scope: 'APP' },
+    securityContract: { enforcementMode: 'SQL_GUARD' }
+  });
+  expect(content.sql).toContain('public.sales');
+  expect(JSON.parse(content.outputSchemaJson)).toContainEqual(expect.objectContaining({ name: 'region' }));
+  expect(JSON.parse(content.parameterSchemaJson)).toHaveProperty('properties');
+  expect(target).toMatchObject({
+    owner: { scope: 'APP', tenantId: null },
+    versionId: '601',
+    configurationRevisionId: expect.stringMatching(/^\d+$/),
+    connectionSnapshotDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+    currentReference: true
+  });
+  expect(source).not.toMatch(/credentialId|connectionConfig|configRef|password/i);
+  await copy(dialog, '复制' + label, source);
+  await expect(manual).toBeHidden();
+  for (const field of ['候选版本', '审核对象摘要']) {
+    const value = await dialog
+      .locator('.ant-descriptions-item-content')
+      .filter({ has: page.getByRole('button', { name: '复制' + field }) })
+      .innerText();
+    expect(value).toMatch(field === '候选版本' ? /^\d+$/ : /^[a-f0-9]{64}$/);
+    await copy(dialog, '复制' + field, value);
+  }
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  const review = main.getByRole('button', { name: '查看并审核' });
+  await expect(review).toBeFocused();
+  await review.press('Enter');
+  await expect(dialog).toContainText('待审核');
+  await copy(dialog, '复制' + label, source);
+});
+
+for (const [type, code] of [
+  ['数据源', 'current'],
+  ['交换模板', 'orders_import'],
+  ['交换模板', 'sales_export']
+]) {
+  test(type + '候选审核展示已冻结定义和实际目标绑定 · ' + code, async ({ consolePage: page }) => {
+    const { dialog, configurationRevisionId } = await submitExchangeCandidate(page, type, code);
+    await mockClipboard(page);
+    await dialog.getByRole('button', { name: '复制目标候选内容与绑定' }).click();
+    const source = await page.evaluate(() => navigator.clipboard.readText());
+    const { content, target } = JSON.parse(source);
+    expect(content.parent).toEqual({ resourceCode: code, enabled: true });
+    expect(source).not.toMatch(/password|credentialId|configRef|connectionConfig|apiKey/i);
+    if (code === 'current') {
+      expect(content.databaseType).toBe('POSTGRESQL');
+      expect(JSON.parse(content.resourcePolicyJson).schemas).toContain('public');
+      expect(target).toMatchObject({ owner: { scope: 'APP' }, configurationRevisionId, versionId: '601' });
+    } else if (code === 'orders_import') {
+      expect(content).toMatchObject({
+        direction: 'IMPORT',
+        attachmentLogicalKey: 'workbook',
+        importHandlerCode: 'orders'
+      });
+      expect(JSON.parse(content.definitionJson).headers).toEqual(['订单号', '数量']);
+      expect(target.handler.code).toBe('orders');
+      expect(target.query).toBeNull();
+      expect(target.workbook.filename).toBe('orders_import-v1.xlsx');
+      expect(target.workbook.sizeBytes).toBeGreaterThan(0);
+      expect(target.workbook.checksumSha256).toMatch(/^[a-f0-9]{64}$/);
+    } else {
+      expect(content).toMatchObject({ direction: 'EXPORT', query: { resourceCode: 'sales_region_query' } });
+      expect(target.query.bindingDigest).toMatch(/^[a-f0-9]{64}$/);
+      expect(target.handler).toBeNull();
+      expect(target.workbook).toBeNull();
+    }
+  });
+}
