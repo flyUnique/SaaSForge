@@ -11,6 +11,7 @@ import {
 import type {
   IamAppCatalogItem,
   IamManagedTenant,
+  IamTenantAppInitializationTemplate,
   IamTenantAppInitializationTemplateVersion
 } from '../../shared/api/iamApi';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
@@ -76,13 +77,13 @@ export function useInitializationConfiguration() {
     }
   }, [requests]);
 
-  const loadVersions = useCallback(async (templateId: string) => {
+  const loadVersions = useCallback(async ({ templateId, appId }: IamTenantAppInitializationTemplate) => {
     const current = requests.begin('versions');
     setHistory(undefined);
     try {
       const rows = sortVersions(await listTenantAppInitializationTemplateVersions(templateId));
       if (!current()) return;
-      if (rows.some(version => version.templateId !== templateId)) throw new Error('版本归属与所选配置不一致');
+      if (rows.some(version => version.templateId !== templateId || version.appId !== appId)) throw new Error('版本归属与所选配置不一致');
       setHistory({ templateId, rows });
       return rows;
     } catch (error) {
@@ -90,17 +91,20 @@ export function useInitializationConfiguration() {
     }
   }, [requests]);
 
-  const refreshSelectedApp = useCallback(async () => {
+  const refreshSelectedApp = useCallback(async (mode: 'reload' | 'background' = 'reload') => {
     if (!selectedAppId) return;
     const current = requests.begin('configuration');
     requests.invalidate('versions');
-    setConfiguration(undefined);
-    setHistory(undefined);
+    // Keep the history drawer and its opener mounted while it refreshes the current version.
+    if (mode === 'reload') {
+      setConfiguration(undefined);
+      setHistory(undefined);
+    }
     try {
       const data = await readConfiguration(selectedAppId);
       if (!current()) return;
       setConfiguration({ appId: selectedAppId, data });
-      if (data.template) return loadVersions(data.template.templateId);
+      if (data.template) return loadVersions(data.template);
     } catch (error) {
       if (current()) setConfiguration({ appId: selectedAppId, error: initializationErrorMessage(error, '初始化配置加载失败') });
     }

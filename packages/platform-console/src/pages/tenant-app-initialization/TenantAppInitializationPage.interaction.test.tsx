@@ -142,6 +142,25 @@ it('keeps the latest application when a previous read resolves late', async () =
   expect(vi.mocked(iamApi.listTenantAppInitializationTemplateVersions).mock.calls).toEqual([['201']]);
 });
 
+it('rejects history from another app even when the template id matches', async () => {
+  runtimeSetup();
+  const versions = vi.mocked(iamApi.listTenantAppInitializationTemplateVersions);
+  await waitFor(() => expect(versions).toHaveBeenCalledWith(template.templateId));
+  const revision: iamApi.IamTenantAppInitializationTemplateVersion = {
+    ...template, versionId: '601', status: 'PUBLISHED', description: '当前应用版本',
+    roles: [], dataScopes: [], rolePermissionGrants: [], roleDataScopeGrants: []
+  };
+  versions.mockResolvedValueOnce([{ ...revision, appId: '3', description: '其他应用版本' }])
+    .mockResolvedValueOnce([revision]);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: '配置版本' }));
+  await screen.findByText('配置版本加载失败');
+  expect(screen.queryByText('其他应用版本')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: '发布版本' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: '重试' }));
+  expect(await screen.findByLabelText('版本说明')).toHaveValue('当前应用版本');
+});
+
 it('does not open a blank publication form when the latest version cannot be read', async () => {
   runtimeSetup();
   const versions = vi.mocked(iamApi.listTenantAppInitializationTemplateVersions);

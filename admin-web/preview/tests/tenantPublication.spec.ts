@@ -54,3 +54,45 @@ test('发布初始化版本时重试版本读取，空角色返回角色定义�
   await expect(configure).toBeFocused();
   await expect(main).not.toContainText('网络异常');
 });
+
+test('从初始化版本历史切换并核对动作，取消和确认均保留上下文，关闭后主表和下次授权以当前版本为准', async ({
+  consolePage: page
+}) => {
+  const { main, configure, editor, tab, description, publish, member, auditor } = await publication(page);
+  await configure.click();
+  await description.fill('授权复核二版');
+  await tab('角色定义');
+  await auditor.check();
+  await publish.click();
+  await expect(editor).toBeHidden();
+  const previous = main.locator('tr').filter({ hasText: '成员默认可查看看板' });
+  const latest = main.locator('tr').filter({ hasText: '授权复核二版' });
+  await expect(latest).toContainText('当前版本');
+  const historyButton = main.getByRole('button', { name: '版本历史' });
+  await historyButton.click();
+  const history = page.getByRole('dialog', { name: /应用初始化模板版本/ });
+  await history.getByRole('button', { name: '查看版本 1', exact: true }).click();
+  const activate = history.getByRole('button', { name: '设为当前版本', exact: true });
+  await activate.click();
+  const confirm = page.getByRole('dialog', { name: '确认设为当前版本' });
+  const ok = confirm.getByRole('button', { name: '确认设为当前版本' });
+  await expect(ok).toBeDisabled();
+  await confirm.getByLabel('操作原因').fill('恢复原成员授权');
+  await confirm.getByText('取消', { exact: true }).click();
+  await page.getByText('继续编辑', { exact: true }).click();
+  await expect(confirm.getByLabel('操作原因')).toHaveValue('恢复原成员授权');
+  await expect(latest).toContainText('当前版本');
+  await ok.click();
+  await expect(confirm).toBeHidden();
+  await expect(activate).toBeDisabled();
+  await history.getByRole('button', { name: '关闭' }).first().click();
+  await expect(history).toBeHidden();
+  await expect(previous).toContainText('当前版本');
+  await expect(latest).toContainText('设为当前');
+  await expect(historyButton).toBeFocused();
+  await configure.click();
+  await expect(description).toHaveValue('成员默认可查看看板');
+  await tab('角色定义');
+  await expect(member).toBeChecked();
+  await expect(auditor).not.toBeChecked();
+});

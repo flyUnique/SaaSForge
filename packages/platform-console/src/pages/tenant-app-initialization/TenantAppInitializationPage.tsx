@@ -358,8 +358,11 @@ export function TenantAppInitializationPage() {
     setPermissionKeyword('');
     setSelectedPermissionType('API');
     setVersionDrawerOpen(true);
-    const nextVersions = await loadVersions(template.templateId);
-    if (active() && nextVersions) seedVersionForm(nextVersions);
+    const nextVersions = await loadVersions(template);
+    if (active() && nextVersions) {
+      const current = nextVersions.find(version => version.versionId === template.activeVersionId);
+      seedVersionForm(current ?? nextVersions[0]);
+    }
   }
 
   function closeVersionDrawer() {
@@ -369,9 +372,8 @@ export function TenantAppInitializationPage() {
     resetVersionSelections();
   }
 
-  function seedVersionForm(nextVersions: IamTenantAppInitializationTemplateVersion[]) {
-    const latestVersion = nextVersions[0];
-    if (!latestVersion) {
+  function seedVersionForm(sourceVersion?: IamTenantAppInitializationTemplateVersion) {
+    if (!sourceVersion) {
       versionForm.setFieldsValue({
         description: ''
       });
@@ -379,15 +381,15 @@ export function TenantAppInitializationPage() {
       return;
     }
     versionForm.setFieldsValue({
-      description: latestVersion.description
+      description: sourceVersion.description
     });
-    const nextRoleCodes = uniqueValues(latestVersion.roles.map((role) => role.roleCode));
-    const nextDataScopeKeys = uniqueValues(latestVersion.dataScopes.map(dataScopeKey));
+    const nextRoleCodes = uniqueValues(sourceVersion.roles.map((role) => role.roleCode));
+    const nextDataScopeKeys = uniqueValues(sourceVersion.dataScopes.map(dataScopeKey));
     setSelectedRoleCodes(nextRoleCodes);
     setSelectedPermissionRoleCode(nextRoleCodes[0]);
     setSelectedDataScopeKeys(nextDataScopeKeys);
-    setRolePermissionGrantCodes(groupPermissionGrantsByRole(latestVersion.rolePermissionGrants));
-    setDataScopeGrantRoleCodes(groupDataScopeGrantsByScope(latestVersion.roleDataScopeGrants));
+    setRolePermissionGrantCodes(groupPermissionGrantsByRole(sourceVersion.rolePermissionGrants));
+    setDataScopeGrantRoleCodes(groupDataScopeGrantsByScope(sourceVersion.roleDataScopeGrants));
   }
 
   function resetVersionSelections() {
@@ -637,10 +639,17 @@ export function TenantAppInitializationPage() {
         )}
       </Card>
       {!catalogError && !configurationError && !catalogLoading && !configurationLoading && <Card size="small" title={selectedTemplate ? `${selectedTemplate.templateName} · 发布与激活` : '初始化配置版本'}
-        extra={!configurationPending && selectedTemplate?.appId === selectedAppId && selectedTemplate ? <IamInitializationVersionsAction key={`${selectedAppId}:${selectedTemplate.templateId}`} templateId={selectedTemplate.templateId} appId={selectedTemplate.appId} /> : null}>
-        {versionError && selectedTemplateId ? (
+        extra={!configurationPending && selectedTemplate?.appId === selectedAppId && selectedTemplate ? (
+          <IamInitializationVersionsAction
+            key={`${selectedAppId}:${selectedTemplate.templateId}`}
+            templateId={selectedTemplate.templateId}
+            appId={selectedTemplate.appId}
+            onPublished={() => void refreshSelectedApp('background')}
+          />
+        ) : null}>
+        {versionError && selectedTemplate ? (
           !versionDrawerOpen && <Alert type="error" showIcon message={versionError}
-            action={<Button onClick={() => void loadVersions(selectedTemplateId)}>重试</Button>} />
+            action={<Button onClick={() => void loadVersions(selectedTemplate)}>重试</Button>} />
         ) : <ResponsiveTable
           recordLayout={{ title: 'versionNo', showTitleLabel: true, status: 'status', fields: ['description', 'publishedAt'] }}
           rowKey="versionId"
