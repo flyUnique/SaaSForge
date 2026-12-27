@@ -182,6 +182,7 @@ export function ContractTemplatePanel() {
     return () => window.cancelAnimationFrame(frame);
   }, [draftSection, draftFieldFocus, draftForm, versionWorkspace]);
   const [versionError, setVersionError] = useState<string>();
+  const [versionListError, setVersionListError] = useState<string>();
   const draftSnapshot = useRef('');
   const watchedDraft = Form.useWatch((values) => values, { form: draftForm, preserve: true });
   const [documents, setDocuments] = useState<ContractDocumentOptionCatalog>({ documents: [] });
@@ -379,6 +380,8 @@ export function ContractTemplatePanel() {
     const requestId = ++versionRequestRef.current;
     setSelectedTemplate(template);
     setVersionWorkspace(false);
+    setVersions([]);
+    setVersionListError(undefined);
     setDrawerLoading(true);
     setSelectedVersion(undefined);
     try {
@@ -394,9 +397,9 @@ export function ContractTemplatePanel() {
       const preferred = versionPage.items.find((item) => item.id === template.currentPublishedVersionId)
         ?? versionPage.items[0];
       selectVersion(preferred, selectableSigningIdentities(identityCatalog));
-    } catch (reason) {
+    } catch {
       if (versionRequestRef.current !== requestId) return;
-      message.error(errorText(reason, '模板版本加载失败'));
+      setVersionListError('模板版本加载失败，请重新加载版本列表');
     } finally {
       if (versionRequestRef.current === requestId) setDrawerLoading(false);
     }
@@ -671,6 +674,19 @@ export function ContractTemplatePanel() {
     }
   }
 
+  async function applyPublishedVersion(next: ContractTemplateVersion) {
+    replaceVersion(next);
+    setSelectedTemplate(current => current && { ...current, status: 'ACTIVE', currentPublishedVersionId: next.id });
+    // A successful switch also retires the previous version and changes its row version.
+    // A failed follow-up read must not re-submit the completed transition.
+    try {
+      await reloadVersions();
+    } catch {
+      setVersionListError('当前版本已切换，版本列表刷新失败');
+    }
+    await load();
+  }
+
   async function publishVersion() {
     if (!selectedTemplate || !selectedVersion) return;
     setVersionError(undefined);
@@ -679,9 +695,8 @@ export function ContractTemplatePanel() {
       const next = await publishContractTemplateVersion(
         selectedTemplate.id, selectedVersion.id, selectedVersion.rowVersionNo
       );
-      replaceVersion(next);
+      await applyPublishedVersion(next);
       message.success('模板版本已发布');
-      await load();
     } catch (reason) {
       setVersionError(errorText(reason, '模板发布失败'));
     } finally {
@@ -707,13 +722,8 @@ export function ContractTemplatePanel() {
             version.rowVersionNo,
             '切换为当前版本'
           );
-          replaceVersion(next);
-          setSelectedTemplate((current) => current?.id === selectedTemplate.id
-            ? { ...current, status: 'ACTIVE', currentPublishedVersionId: next.id }
-            : current);
+          await applyPublishedVersion(next);
           message.success('历史版本已切换为当前版本');
-          await reloadVersions();
-          await load();
         } catch (reason) {
           message.error(errorText(reason, '历史版本切换失败'));
 
@@ -1061,11 +1071,13 @@ export function ContractTemplatePanel() {
           </>}
         </Space>}
       >
+        {versionListError && selectedTemplate && <Alert type="error" showIcon message={versionListError}
+          action={<Button disabled={saving} onClick={() => void openVersions(selectedTemplate)}>重新加载版本列表</Button>} />}
         {versionWorkspace && selectedVersion ? <ManagementWorkspace title={`版本 ${selectedVersion.versionNo} · ${selectedVersion.versionName}`} onBack={returnToVersions} backLabel="返回版本列表" backDisabled={saving}>
           {versionError && <Alert type="error" showIcon message={versionError} style={{ marginBottom: 16 }} />}
           {['DRAFT', 'VALIDATED'].includes(selectedVersion.status) ? draftEditor(selectedVersion) : publishedDetail(selectedVersion)}
-        </ManagementWorkspace> : <DataTableShell recordLayout={{ title: 'versionName', status: 'status' }} title="版本列表" ariaLabel="合同版本列表" loading={drawerLoading}
-          toolbar={canManage && <Button ref={element => { versionEntries.current.new = element; }} icon={<PlusOutlined />} disabled={saving || drawerLoading} onClick={() => { versionOrigin.current = 'new'; void createDraft(); }}>新建草稿版本</Button>}
+        </ManagementWorkspace> : !versionListError && <DataTableShell recordLayout={{ title: 'versionName', status: 'status' }} title="版本列表" ariaLabel="合同版本列表" loading={drawerLoading}
+          toolbar={canManage && !drawerLoading && <Button ref={element => { versionEntries.current.new = element; }} icon={<PlusOutlined />} disabled={saving} onClick={() => { versionOrigin.current = 'new'; void createDraft(); }}>新建草稿版本</Button>}
           dataSource={versions} columns={[
             { title: '版本', dataIndex: 'versionNo', width: 90 }, { title: '名称', dataIndex: 'versionName' },
             { title: '状态', dataIndex: 'status', render: templateStatusTag }, { title: '校验', dataIndex: 'validationStatus' },

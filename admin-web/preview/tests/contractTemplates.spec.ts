@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { choose, openMenu, test } from './console';
+import { interrupt } from './mockTransport';
 
 async function templates(page: Page) {
   await openMenu(page, '/platform/contracts');
@@ -375,4 +376,71 @@ test('复制合同需保存自己的预览记录，只修改签署策略再次�
   await expect(cell('运行时可选')).toHaveText('不允许');
   await expect(cell('预览页数')).toHaveText('2');
   await expect(cell('预览校验值')).toContainText(/[a-f0-9]{64}/i);
+});
+
+test('发布后返回列表只有一个已发布版本，历史版本取消切换后仍可确认恢复，旧版草稿策略随之恢复', async ({
+  consolePage: page
+}) => {
+  const { button, confirm, drawer, editor } = await templates(page);
+  await button('管理版本 服务协议').click();
+  const current = drawer.getByText('已发布', { exact: true });
+  const retired = drawer.getByText('已退役', { exact: true });
+  const create = drawer.getByText('新建草稿版本', { exact: true });
+  const back = editor.getByText('返回版本列表', { exact: true });
+  const switchTo = editor.getByRole('button', { name: '切换为当前版本', exact: true });
+  const change = confirm('确认切换为当前版本');
+  const view = (version: number) => drawer.getByRole('button', { name: '查看版本 ' + version, exact: true });
+  const days = editor.getByLabel('签署期限（天）');
+  await create.click();
+  await days.fill('14');
+  await editor.getByRole('button', { name: '保存草稿' }).click();
+  await editor.getByRole('button', { name: '后端校验' }).click();
+  await editor.getByRole('button', { name: '发布版本' }).click();
+  await expect(editor).toContainText('14 天');
+  await back.click();
+  await expect(current).toHaveCount(1);
+  await expect(retired).toHaveCount(1);
+  await view(1).click();
+  await switchTo.click();
+  await change.getByText('取消', { exact: true }).click();
+  await expect(change).toBeHidden();
+  await expect(switchTo).toBeFocused();
+  await switchTo.click();
+  await change.getByText('切换', { exact: true }).click();
+  await expect(change).toBeHidden();
+  await expect(switchTo).toBeHidden();
+  await expect(editor).toContainText('已发布');
+  await back.click();
+  await expect(current).toHaveCount(1);
+  await expect(retired).toHaveCount(1);
+  await view(3).click();
+  await expect(switchTo).toBeEnabled();
+  await back.click();
+  await create.click();
+  await expect(days).toHaveValue('7');
+});
+
+test('合同版本列表首次加载和发布后回读失败能重试，已成功的发布不会重复提交', async ({ consolePage: page }) => {
+  const { button, drawer, editor } = await templates(page);
+  const failOnce = () => interrupt(page, /\/contracts\/templates\/\d+\/versions$/, 'send', 'GET');
+  const retry = page.getByRole('button', { name: '重新加载版本列表' });
+  await failOnce();
+  await button('管理版本 服务协议').click();
+  await expect(drawer).toContainText('模板版本加载失败');
+  await expect(drawer.getByText('新建草稿版本', { exact: true })).toHaveCount(0);
+  await retry.click();
+  await drawer.getByText('新建草稿版本', { exact: true }).click();
+  await editor.getByRole('button', { name: '保存草稿' }).click();
+  await editor.getByRole('button', { name: '后端校验' }).click();
+  const publish = editor.getByRole('button', { name: '发布版本' });
+  await expect(publish).toBeEnabled();
+  await failOnce();
+  await publish.click();
+  await expect(editor).toContainText('当前版本已切换，版本列表刷新失败');
+  await expect(editor).toContainText('已发布版本只读');
+  await expect(publish).toHaveCount(0);
+  await retry.click();
+  await expect(drawer.getByText('已发布', { exact: true })).toHaveCount(1);
+  await expect(drawer.getByText('已退役', { exact: true })).toHaveCount(1);
+  await expect(drawer.getByRole('row').filter({ hasText: 'v3' })).toContainText('已发布');
 });

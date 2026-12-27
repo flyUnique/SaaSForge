@@ -9,6 +9,7 @@ import {
   keywordMatches,
   matchesFields,
   MockFailure,
+  nextRevision,
   pageOf,
   record,
   type DemoRequest,
@@ -127,18 +128,24 @@ export function createContracts(
     if (!['VALIDATED', 'RETIRED'].includes(String(selected.status))) throw new MockFailure('请先完成校验');
     const errors = contractValidationErrors(selected, signing.directory);
     if (errors.length) throw new MockFailure(errors.join('；'));
-    for (const version of byTemplate(template.id)) if (version.status === 'PUBLISHED') version.status = 'RETIRED';
+    for (const version of byTemplate(template.id)) {
+      if (version.status === 'PUBLISHED') {
+        version.status = 'RETIRED';
+        version.rowVersionNo = nextRevision(String(version.rowVersionNo));
+        version.updatedAt = now();
+      }
+    }
     Object.assign(selected, {
       status: 'PUBLISHED',
       publishedAt: now(),
       updatedAt: now(),
-      rowVersionNo: String(Number(selected.rowVersionNo) + 1)
+      rowVersionNo: nextRevision(String(selected.rowVersionNo))
     });
     Object.assign(template, {
       currentPublishedVersionId: selected.id,
       status: 'ACTIVE',
       updatedAt: now(),
-      versionNo: String(Number(template.versionNo) + 1)
+      versionNo: nextRevision(String(template.versionNo))
     });
     return selected;
   }
