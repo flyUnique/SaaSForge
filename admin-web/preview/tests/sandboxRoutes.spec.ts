@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, test } from './console';
+import { choose, openMenu, switchTenant, test } from './console';
 
 const local = 'http://127.0.0.1:18088';
 const remote = 'https://sandbox.example.invalid';
@@ -187,4 +187,70 @@ test('创建路由后切换模板会同步匹配绑定的路由，成功后实�
   await expect(creation.panel).toContainText('python-local@1 · 应用');
   await creation.submit.click();
   await expect(page.getByRole('dialog', { name: '沙箱详情' })).toContainText('python@1');
+});
+
+test('另一管理租户停用 App 凭据后，绑定的路由拒绝探测和重新启用，恢复后可用同一版本重试', async ({
+  consolePage: page
+}) => {
+  const { main, form, address, auth, credential, submit, configure } = await openRoutes(page);
+  const code = 'shared-route';
+  const row = main.locator('tr[data-row-key]:visible').filter({ hasText: code });
+  await configure(code);
+  await address.fill(remote);
+  await choose(page, auth, 'API_KEY（托管凭据）');
+  await choose(page, credential, '验收环境 API Key · API_KEY');
+  await submit.click();
+  await page.getByRole('button', { name: '确认发布' }).click();
+  await expect(form).toBeHidden();
+  await expect(row).toContainText('启用');
+
+  async function changeKey(label: string) {
+    await openMenu(page, '/platform/credentials');
+    await page.getByRole('tab', { name: 'App 凭据' }).click();
+    const key = main.locator('tr[data-row-key]:visible').filter({ hasText: 'app-acceptance' });
+    await key.getByText(label, { exact: true }).click();
+    await page.getByText(label + '凭据', { exact: true }).click();
+    await expect(key).toContainText('已' + label);
+  }
+  async function inspect(message: string) {
+    await openMenu(page, '/platform/sandbox-configs');
+    await main.getByRole('tab', { name: '执行路由' }).click();
+    await row.getByText('编辑', { exact: true }).click();
+    const edit = page.getByRole('dialog', { name: '编辑执行路由' });
+    await edit.getByText('测试连接').click();
+    await expect(edit).toContainText(message);
+    await edit.getByRole('button', { name: '关闭编辑' }).click();
+    await expect(edit).toBeHidden();
+    await row.getByRole('button', { name: '版本历史' }).click();
+  }
+  const history = page.getByRole('dialog', { name: /沙箱供应商路由版本/ });
+  const version = history.getByRole('button', { name: '查看版本 1' });
+  async function toggle(action: string) {
+    await history.getByRole('button', { name: action, exact: true }).click();
+    const confirm = page.getByRole('dialog', { name: '确认' + action, exact: true });
+    await confirm.getByLabel('操作原因').fill('复核绑定凭据');
+    await confirm.getByRole('button', { name: '确认' + action }).click();
+    return confirm;
+  }
+  await switchTenant(page, '研发租户');
+  await changeKey('停用');
+  await switchTenant(page, '演示租户');
+  await inspect('请先更换不可用的凭据');
+  await expect(await toggle('禁用版本')).toBeHidden();
+  await expect(version).toContainText('已停用');
+  const blocked = await toggle('启用版本');
+  await expect(blocked).toContainText('请先更换不可用的凭据');
+  await expect(blocked.getByLabel('操作原因')).toBeFocused();
+  await blocked.getByText('取消').click();
+  await page.getByRole('button', { name: '放弃', exact: true }).click();
+  await expect(blocked).toBeHidden();
+  await history.getByRole('button', { name: '关闭' }).last().click();
+  await expect(history).toBeHidden();
+  await expect(row).toContainText('禁用');
+  await changeKey('启用');
+  await inspect('OpenSandbox lifecycle API is reachable');
+  await expect(version).toContainText('已停用');
+  await expect(await toggle('启用版本')).toBeHidden();
+  await expect(version).toContainText('已启用');
+  await expect(row).toContainText('启用');
 });

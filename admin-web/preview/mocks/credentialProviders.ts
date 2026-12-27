@@ -1,7 +1,6 @@
 import { createWechatMerchants } from './credentialWechat';
 import type {
   Credential,
-  CredentialRecordScope,
   CredentialSigningAlgorithm,
   CredentialMaterial
 } from '../../../packages/platform-console/src/entities/credential/types';
@@ -16,28 +15,25 @@ import {
 } from '../../../packages/platform-console/src/features/credentials/credentialEndpoint';
 import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 
-export function createCredentialProviders(
-  catalogs: Record<CredentialRecordScope, Credential[]>,
-  bindings: ReturnType<typeof createVisibleBindings>
+export function createHttpProviders(
+  ownerScope: 'TENANT' | 'APP' | 'GLOBAL',
+  credentials: Credential[],
+  bindings: ReturnType<typeof createVisibleBindings>,
+  initialId: string,
+  next: () => string
 ) {
-  const { platform } = catalogs;
-  const credentialsByOwner = new Map([
-    ['TENANT', catalogs.tenant],
-    ['APP', catalogs.app],
-    ['GLOBAL', platform]
-  ]);
-  let sequence = 5800;
-  const next = () => String(++sequence);
-  const providers: Fields[] = Array.from(credentialsByOwner.keys(), (ownerScope) => ({
-    id: next(),
-    ownerScope,
-    protocol: 'OPENAI_COMPATIBLE',
-    providerCode: 'chat',
-    revision: '1',
-    endpoint: 'https://chat.example.com/v1',
-    scheme: 'BEARER',
-    canChange: true
-  }));
+  const providers: Fields[] = [
+    {
+      id: initialId,
+      ownerScope,
+      protocol: 'OPENAI_COMPATIBLE',
+      providerCode: 'chat',
+      revision: '1',
+      endpoint: 'https://chat.example.com/v1',
+      scheme: 'BEARER',
+      canChange: true
+    }
+  ];
   // The unique index includes the endpoint and revision, including historical revisions.
   function registrationKey(row: Fields) {
     return JSON.stringify([row.ownerScope, row.protocol, row.providerCode, row.endpoint, row.revision]);
@@ -49,41 +45,11 @@ export function createCredentialProviders(
     registered.add(key);
   }
 
-  const storage = createStorageTargets(platform, next);
-  const algorithms = new Map<string, CredentialSigningAlgorithm>();
-  for (const item of platform)
-    if (item.kind === 'SIGNING_KEY')
-      algorithms.set(item.id, item.code === 'wechat-request' ? 'RSA_PKCS8' : 'NATIVE_HMAC_SHA256');
-  const wechat = createWechatMerchants(platform, next, algorithms);
-  const esign = createEsignProviders(platform, next, bindings, algorithms);
-  const ocr: Fields[] = [
-    {
-      providerId: '41',
-      revision: '1',
-      version: '1',
-      vendor: 'ALIYUN',
-      origin: 'https://ocr-api.cn-shanghai.aliyuncs.com:443',
-      region: 'cn-shanghai',
-      state: 'STAGED',
-      source: 'OPERATOR',
-      appIds: ['10']
-    }
-  ];
-
-  function binding(credentialId: unknown) {
-    const item = requireActiveCredential(platform, credentialId);
-    return { id: next(), version: '1', credentialId, materialVersion: item.currentVersion };
-  }
-
-  function http({ params, method, body, path }: DemoRequest) {
-    const scope = params.get('ownerScope') ?? body.ownerScope;
-    const credentials = credentialsByOwner.get(String(scope));
-    if (!credentials) throw new MockFailure('请选择服务商归属');
-    const rows = providers.filter((row) => row.ownerScope === scope);
-    if (method === 'GET') return rows;
+  return function http({ method, body, path }: DemoRequest) {
+    if (method === 'GET') return providers;
     if (path.endsWith('/unbind')) {
       const item = record(
-        rows,
+        providers,
         (row) => row.bindingId === body.bindingId && row.bindingVersion === body.bindingVersion
       );
       bindings.unbind(item.bindingId);
@@ -97,13 +63,13 @@ export function createCredentialProviders(
         String(body.endpoint),
         body.protocol as HttpProviderRegistration['protocol']
       );
-      const created = { ...body, endpoint, id: next(), revision: '1', canChange: true };
+      const created = { ...body, ownerScope, endpoint, id: next(), revision: '1', canChange: true };
       register(created);
       providers.push(created);
       return created;
     }
     if (method !== 'PUT') return;
-    const provider = record(rows, (row) => row.id === body.providerId);
+    const provider = record(providers, (row) => row.id === body.providerId);
     if (path.endsWith('/binding')) {
       if (provider.revision !== body.revision) throw new MockFailure('服务商版本已变化');
       if (provider.bindingId) throw new MockFailure('该服务商已绑定凭据');
@@ -141,12 +107,44 @@ export function createCredentialProviders(
       bindingVersion: null,
       credentialId: null
     });
+  };
+}
+
+export function createCredentialProviders(
+  platform: Credential[],
+  bindings: ReturnType<typeof createVisibleBindings>,
+  next: () => string,
+  ocrAppIds: string[]
+) {
+  const storage = createStorageTargets(platform, next);
+  const algorithms = new Map<string, CredentialSigningAlgorithm>();
+  for (const item of platform)
+    if (item.kind === 'SIGNING_KEY')
+      algorithms.set(item.id, item.code === 'wechat-request' ? 'RSA_PKCS8' : 'NATIVE_HMAC_SHA256');
+  const wechat = createWechatMerchants(platform, next, algorithms);
+  const esign = createEsignProviders(platform, next, bindings, algorithms);
+  const ocr: Fields[] = [
+    {
+      providerId: '41',
+      revision: '1',
+      version: '1',
+      vendor: 'ALIYUN',
+      origin: 'https://ocr-api.cn-shanghai.aliyuncs.com:443',
+      region: 'cn-shanghai',
+      state: 'STAGED',
+      source: 'OPERATOR',
+      appIds: [...ocrAppIds]
+    }
+  ];
+
+  function binding(credentialId: unknown) {
+    const item = requireActiveCredential(platform, credentialId);
+    return { id: next(), version: '1', credentialId, materialVersion: item.currentVersion };
   }
 
   function handle(request: DemoRequest) {
     const { method, path, body } = request;
     const [, segment, id, operation, action, appId] = path.split('/');
-    if (segment === 'credential-http-providers') return http(request);
     if (segment === 'platform-storage-targets') return storage.handle(request);
     if (segment === 'credential-wechat-merchants') return wechat.handle(request);
     if (segment === 'credential-esignbao-providers') return esign.handle(request);

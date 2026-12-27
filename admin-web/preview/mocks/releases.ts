@@ -1,53 +1,22 @@
 import { isDevelopmentTenant } from './tenants';
-import type { createCredentialsDemo } from './credentials';
+import type { createReleaseTargets } from './releaseTargets';
 import type { Enqueue } from './operations';
-import type {
-  ReleaseRootInput,
-  ReleaseTargetView
-} from '../../../packages/platform-console/src/shared/api/metadataReleaseApi';
+import type { ReleaseRootInput } from '../../../packages/platform-console/src/shared/api/metadataReleaseApi';
 import { createReleaseCatalog, type ReleaseBundle } from './releaseCatalog';
 import { receive, type Installation } from './releaseInstallation';
 import { createApplications } from './releaseApplications';
-import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import { MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
 export function createReleases(
   tenantId: string,
   catalog: ReturnType<typeof createReleaseCatalog>,
-  credentials: ReturnType<typeof createCredentialsDemo>,
+  targetCatalog: ReturnType<typeof createReleaseTargets>,
   enqueue: Enqueue
 ) {
   const bundles: ReleaseBundle[] = [],
     installations: Installation[] = [];
   const application = createApplications(installations, catalog);
   const pushes = new Map<string, Fields>();
-  const targets: ReleaseTargetView[] = [
-    {
-      targetId: '1',
-      targetCode: 'test',
-      targetEnvironmentId: 'testing',
-      targetAppCode: 'demo',
-      serviceBaseUrl: 'https://testing.example.invalid',
-      status: 'ACTIVE',
-      credential: credentials.appCredential(),
-      versionNo: '1'
-    }
-  ];
-  const slots = new Map<string, string>();
-  let slotSequence = 23000;
-  function bindTarget(target: ReleaseTargetView) {
-    if (!target.credential) throw new MockFailure('请选择目标 App 凭据');
-    const targetOrigin = new URL(target.serviceBaseUrl).origin;
-    credentials.bindings.unbind(slots.get(target.targetId));
-    const binding = credentials.bindings.bind({
-      consumer: { type: 'METADATA_RELEASE_TARGET', id: String(++slotSequence) },
-      resource: { id: target.targetId, code: target.targetCode },
-      purpose: 'RECEIVER_API_KEY',
-      credentialId: target.credential.credentialId,
-      targetOrigin
-    });
-    slots.set(target.targetId, binding.id);
-  }
-  bindTarget(targets[0]);
   function accept(bundle: ReleaseBundle, environment: string) {
     const item = receive(bundle, String(installations.length + 1), tenantId, enqueue, catalog);
     installations.unshift(item);
@@ -119,32 +88,7 @@ export function createReleases(
       throw new MockFailure('请从已安装的报表配置放量规则');
     }
     if (section === 'resources' || section === 'resource-types') return catalog.handle(request);
-    if (section === 'targets') {
-      if (method === 'GET') return pageOf(targets, params);
-      const credential = credentials.appCredential(body.credentialId);
-      if (action === 'credential') {
-        const target = record(targets, (t) => t.targetId === id);
-        target.versionNo = advance(target.versionNo, body.expectedVersion);
-        target.credential = credential;
-        bindTarget(target);
-        return target;
-      }
-      if (targets.some((t) => t.targetCode === body.targetCode || t.targetEnvironmentId === body.targetEnvironmentId))
-        throw new MockFailure('目标代码或环境已登记');
-      const target = {
-        targetCode: String(body.targetCode),
-        targetEnvironmentId: String(body.targetEnvironmentId),
-        serviceBaseUrl: String(body.serviceBaseUrl),
-        credential,
-        targetId: String(targets.length + 1),
-        targetAppCode: 'demo',
-        versionNo: '1',
-        status: 'ACTIVE'
-      };
-      bindTarget(target);
-      targets.unshift(target);
-      return target;
-    }
+    if (section === 'targets') return targetCatalog.handle(request);
     if (section === 'bundles') {
       if (!id) {
         if (method === 'POST') {
@@ -160,11 +104,9 @@ export function createReleases(
       }
       const bundle = record(bundles, (b) => b.bundleId === id);
       if (action !== 'push') return bundle;
-      const target = record(targets, (t) => t.targetId === body.targetId);
       const key = headers.get('Idempotency-Key')!;
       if (!pushes.has(key)) {
-        credentials.appCredential(target.credential?.credentialId);
-        pushes.set(key, accept(bundle, target.targetEnvironmentId));
+        pushes.set(key, accept(bundle, targetCatalog.destination(body.targetId)));
       }
       return pushes.get(key);
     }

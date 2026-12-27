@@ -17,9 +17,8 @@ export function requireActiveCredential(entries: Credential[], id: unknown, kind
 // Match CredentialBindingReferences. Scoped consumers without a reference reader
 // (storage, native OCR, WeChat and SMS) are visible only in their own settings.
 type Binding = CredentialBindingSummary & { credentialId: string; policyGeneration?: string };
-export function createVisibleBindings() {
+export function createVisibleBindings(next: () => string) {
   const rows: Binding[] = [];
-  let sequence = 22000;
   function unbind(id: unknown) {
     const row = rows.find((item) => item.id === id && item.status === 'ACTIVE');
     if (row) {
@@ -28,7 +27,7 @@ export function createVisibleBindings() {
     }
   }
   function bind(input: Omit<Binding, 'id' | 'status' | 'versionNo'>) {
-    const row = { ...input, id: String(++sequence), status: 'ACTIVE', versionNo: '1' };
+    const row = { ...input, id: next(), status: 'ACTIVE', versionNo: '1' };
     rows.unshift(row);
     return row;
   }

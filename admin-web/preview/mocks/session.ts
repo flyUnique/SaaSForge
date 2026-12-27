@@ -22,13 +22,14 @@ import { createReleaseCatalog } from './releaseCatalog';
 import { createAgentApplication } from './agentCatalog';
 import type { PublicationAccess } from './intelligencePublication';
 import { createReleases } from './releases';
+import { createReleaseTargets } from './releaseTargets';
 import { createDirectory, type Directory } from './directory';
 import { createTenantExecutions } from './tenantInitialization';
 import { consoleApp, createTenantCatalog, createTenants, demoAdminUserId } from './tenants';
 import { createPermissionCatalog, createSecurity } from './security';
 import { createExchange } from './exchange';
 import { createBiDemo } from './bi';
-import { createCredentialsDemo } from './credentials';
+import { createCredentialCatalog, createCredentialsDemo } from './credentials';
 import { createFilesDemo } from './files';
 import { createOperationsDemo } from './operations';
 import { createReportsDemo } from './reports';
@@ -36,6 +37,11 @@ import { contentDigest, installMockTransport, MockFailure, type DemoRequest, typ
 
 let permissionsFor = createPermissionCatalog();
 let cacheFor = createCacheCatalog();
+function applicationCredentials() {
+  const credentials = createCredentialCatalog([consoleApp.appId]).forApp(consoleApp.appId);
+  return { credentials, targets: createReleaseTargets(credentials) };
+}
+let shared = applicationCredentials();
 let sandboxCatalog = createSandboxCatalog();
 let agentApp = createAgentApplication(consoleApp.appId);
 let aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
@@ -58,7 +64,7 @@ function createSession(tenantId: string) {
   };
   const ai = createAi(tenantId, aiCatalog, canPublish);
   const operations = createOperationsDemo(tenantId, consoleApp.appId);
-  const credentials = createCredentialsDemo(operations.enqueue);
+  const credentials = createCredentialsDemo(operations.enqueue, shared.credentials);
   const httpProfiles = createHttpProfiles(credentials, operations.enqueue);
   const messaging = createMessaging(credentials);
   const sandboxConfig = createSandboxConfig(credentials, consoleApp.appId, sandboxCatalog, canPublish);
@@ -92,7 +98,7 @@ function createSession(tenantId: string) {
         createReleaseCatalog(tenant, reports, bi, exchange, () =>
           catalog.activeForApp(consoleApp.appId).map((row) => String(row.tenantId))
         ),
-        credentials,
+        shared.targets,
         operations.enqueue
       ),
       createParsing(tenantId, operations.enqueue, ai.extractionProfiles, credentials, files),
@@ -203,6 +209,7 @@ export function resetDemo() {
   sessions.clear();
   permissionsFor = createPermissionCatalog();
   cacheFor = createCacheCatalog();
+  shared = applicationCredentials();
   sandboxCatalog = createSandboxCatalog();
   agentApp = createAgentApplication(consoleApp.appId);
   aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());

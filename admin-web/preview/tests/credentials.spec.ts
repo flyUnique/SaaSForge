@@ -1,5 +1,7 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, test } from './console';
+import { createCredentialCatalog, createCredentialsDemo } from '../mocks/credentials';
+import { createReleaseTargets } from '../mocks/releaseTargets';
+import { choose, openMenu, switchTenant, test } from './console';
 
 test.beforeEach(async ({ consolePage: page }) => {
   await openMenu(page, '/platform/credentials');
@@ -280,6 +282,8 @@ test('App 凭据从绑定定位发布目标，替换后新凭据可回到原目�
   const edit = page.getByRole('dialog');
   await choose(page, edit.getByRole('combobox', { name: '新 App API Key' }), '验收环境 API Key · API_KEY');
   await edit.getByText('验证并替换').click();
+  await expect(target).toContainText('验收环境 API Key');
+  await switchTenant(page, '研发租户');
   await expect(target).toContainText('验收环境 API Key');
   await openMenu(page, '/platform/credentials');
   const old = await key('演示 API_KEY');
@@ -643,4 +647,77 @@ test('验证任务跨页刷新保留第二页，首条任务仍能打开，其�
   await expect(account.getByRole('button', { name: '验证记录' })).toBeFocused();
   await rows.filter({ hasText: '协作站点' }).getByText('验证记录').click();
   await expect(page.getByRole('dialog', { name: '验证记录 · 协作站点' })).toContainText('共 0 条验证任务');
+});
+
+test('切换管理租户后 App、平台凭据状态和动作历史同步，原租户的操作保持隔离', async ({ consolePage: page }) => {
+  const entries = [
+    ['租户凭据', 'im-replacement', '备用连接'],
+    ['App 凭据', 'app-acceptance', '验收环境 API Key'],
+    ['平台全局凭据', 'platform-api-key', '演示 API_KEY']
+  ] as const;
+  const tab = (label: string) => page.getByRole('tab', { name: label, exact: true }).click();
+  const row = (code: string) => page.locator('main tr[data-row-key]:visible').filter({ hasText: code });
+  const change = async (code: string, label: string) => {
+    await row(code).getByText(label, { exact: true }).click();
+    await page.getByText(label + '凭据', { exact: true }).click();
+    await expect(row(code)).toContainText('已' + label);
+  };
+  for (const [label, code] of entries) {
+    await tab(label);
+    await change(code, '停用');
+  }
+  await switchTenant(page, '研发租户');
+  for (const [label, code, name] of entries) {
+    await tab(label);
+    const local = label === '租户凭据';
+    await expect(row(code)).toContainText(local ? '已启用' : '已停用');
+    await row(code).getByText(name, { exact: true }).click();
+    const drawer = page.getByRole('dialog', { name, exact: true });
+    await drawer.getByRole('tab', { name: '动作历史' }).click();
+    await expect(drawer.getByRole('tabpanel')).toContainText('CREATE');
+    await expect(drawer.getByRole('article', { name: /DISABLE/ })).toHaveCount(local ? 0 : 1);
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    if (!local) await change(code, '启用');
+  }
+  await switchTenant(page, '演示租户');
+  for (const [label, code] of entries) {
+    await tab(label);
+    await expect(row(code)).toContainText(label === '租户凭据' ? '已停用' : '已启用');
+  }
+});
+
+test('同名 App 凭据和发布目标分属各应用，不可读取另一应用的操作或绑定', () => {
+  const catalog = createCredentialCatalog(['10']);
+  const one = catalog.forApp('10'),
+    other = catalog.forApp('21');
+  const a = createReleaseTargets(one).targets[0].credential!;
+  const b = createReleaseTargets(other).targets[0].credential!;
+  expect(a.credentialId).not.toBe(b.credentialId);
+  const make = (app: typeof one) =>
+    createCredentialsDemo(() => {
+      throw new Error('凭据读写不应派发任务');
+    }, app);
+  const demo = make(one),
+    dev = make(catalog.forApp('10')),
+    second = make(other);
+  const access = (credentials: typeof demo, id: string, action: string, method = 'GET') =>
+    credentials.handle({
+      method,
+      path: '/app-credentials/' + id + '/' + action,
+      headers: new Headers(),
+      signal: new AbortController().signal,
+      params: new URLSearchParams(),
+      body: { versionNo: '1' }
+    });
+  expect(access(demo, a.credentialId, 'bindings')).toMatchObject([{ purpose: 'RECEIVER_API_KEY' }]);
+  for (const action of ['actions', 'versions', 'bindings'])
+    expect(() => access(second, a.credentialId, action)).toThrow();
+  expect(() => access(demo, b.credentialId, 'disable', 'POST')).toThrow();
+  access(demo, a.credentialId, 'disable', 'POST');
+  expect(() => dev.appCredential(a.credentialId)).toThrow('发布目标的 App 凭据不可用');
+  expect(second.appCredential(b.credentialId)).toEqual(b);
+  expect(access(second, b.credentialId, 'actions')).toMatchObject([{ type: 'CREATE' }]);
+  expect(access(dev, a.credentialId, 'actions')).toMatchObject([{ type: 'CREATE' }, { type: 'DISABLE' }]);
+  expect(() => catalog.forApp('')).toThrow('缺少应用上下文');
 });

@@ -3,7 +3,7 @@ import { test, openMenu, choose, selectMenu } from './console';
 import { bindMcpCredential, rotateMcpCredential } from './agentMcp';
 import { createAgentPolicies } from '../mocks/agentPolicies';
 import { createAgentCapabilities } from '../mocks/agentCapabilities';
-import { createCredentialsDemo } from '../mocks/credentials';
+import { createCredentialCatalog, createCredentialsDemo } from '../mocks/credentials';
 import { createSandboxCatalog, createSandboxConfig } from '../mocks/sandboxConfig';
 import type { Fields } from '../mocks/runtime';
 import { createAgentApplication, createAgentCatalog } from '../mocks/agentCatalog';
@@ -211,9 +211,12 @@ test('暂存后关闭抽屉，可从能力目录找回首版并发布，停用�
 
 test('Sandbox 能力按范围解析资源，暂存后停用规格会阻止发布，恢复后可重试同一版本', async () => {
   const catalog = adminCatalog('21');
-  const credentials = createCredentialsDemo(() => {
-    throw new Error('不应发起异步任务');
-  });
+  const credentials = createCredentialsDemo(
+    () => {
+      throw new Error('不应发起异步任务');
+    },
+    createCredentialCatalog([catalog.app.appId]).forApp(catalog.app.appId)
+  );
   const sandbox = createSandboxConfig(credentials, catalog.app.appId, createSandboxCatalog(), catalog.canPublish);
   await sandbox.ready;
   const { handle } = createAgentCapabilities(catalog, credentials, sandbox);
