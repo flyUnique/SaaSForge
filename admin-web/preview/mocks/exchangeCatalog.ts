@@ -149,6 +149,20 @@ function seedTemplates(catalog: typeof initial, tenantId?: string): TemplateStor
       : { queryVersionId: record(catalog, (query) => query.queryCode === 'sales_region_query').queryVersionId })
   }));
 
+  // A different author submitted the next revision. Version 1 remains available for exports.
+  const review = templates.find((row) => row.templateCode === 'sales_2026_08');
+  if (review) {
+    const currentVersion = record(templateVersions, (row) => row.versionId === review.currentPublishedVersionId);
+    templateVersions.unshift({
+      ...currentVersion,
+      versionId: '730',
+      versionNo: 2,
+      status: 'PENDING_REVIEW',
+      contentDigest: revision(),
+      maxRows: 750
+    });
+  }
+
   const workbooks = new Map<string, TemplateFile>();
   if (!tenantId) {
     const sample = templateVersions[1];
@@ -193,6 +207,8 @@ export function createExchangeApplication(appId: string) {
     nextId: () => String(++sequence),
     sources: seedSource(),
     templates: seedTemplates(catalog),
+    // All interactive sessions share one account, including after a tenant switch.
+    submittedInDemo: new WeakSet<Version>(),
     captures,
     catalog,
     queries,

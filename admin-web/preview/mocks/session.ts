@@ -72,9 +72,8 @@ function createSession(tenantId: string) {
   const httpProfiles = createHttpProfiles(credentials, operations.enqueue);
   const messaging = createMessaging(credentials);
   const sandboxConfig = createSandboxConfig(credentials, consoleApp.appId, sandboxCatalog, canPublish);
-  const isPlatformAdmin = () =>
-    ['ADMIN', 'PLATFORM'].includes(tenant().tenantType) &&
-    directory.profile(demoAdminUserId).roleCodes.includes('SUPER_ADMIN');
+  const isSuperAdmin = () => directory.profile(demoAdminUserId).roleCodes.includes('SUPER_ADMIN');
+  const isPlatformAdmin = () => ['ADMIN', 'PLATFORM'].includes(tenant().tenantType) && isSuperAdmin();
   const agents = createAgents(
     { app: agentApp, tenantId, canPublish, isPlatformAdmin },
     ai,
@@ -86,7 +85,7 @@ function createSession(tenantId: string) {
   const im = createIm(tenantId, createImChannels(tenantId, agents, directory, credentials), files);
   const contracts = createContracts(tenantId, consoleApp.appId, files, operations.enqueue);
   const documents = createDocuments(files, tenantId, contracts.referencesMapping);
-  const exchange = createExchange(tenantId, files, exchangeApp, credentials);
+  const exchange = createExchange(tenantId, files, exchangeApp, credentials, isSuperAdmin);
   const bi = createBiDemo(exchange, biApp);
   const reports = createReportsDemo(bi, files, reportsApp, tenantId);
   return {

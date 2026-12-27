@@ -239,7 +239,46 @@ test('新增导出任务必须选择模板，CSV 结果可下载，新增导入�
   await expect(jobs.locator('tr[data-row-key]').filter({ hasText: '9105' })).toContainText('已取消');
 });
 
-test('新建交换模板、草稿选择查询、驳回再发布，按编码筛选并停用、启用、归档', async ({ consolePage: page }) => {
+test('独立审核可驳回其他人提交的模板，重开后原发布版本保持生效', async ({ consolePage: page }) => {
+  await switchTenant(page, '研发租户');
+  await page.getByRole('tab', { name: '导入导出模板' }).click();
+  const list = page.getByRole('region', { name: '导入导出模板' });
+  const search = list.getByLabel('模板编码筛选');
+  await search.fill('sales_2026_08');
+  await search.press('Enter');
+  const row = list.locator('tr[data-row-key]');
+  await expect(row).toHaveCount(1);
+  const manage = row.getByRole('button', { name: '管理模板 sales_2026_08' });
+  await manage.click();
+  const drawer = page.getByRole('dialog', { name: '模板管理 sales_2026_08' });
+  await drawer.getByRole('button', { name: '查看版本 2' }).click();
+  await drawer.getByRole('tab', { name: '校验与发布' }).click();
+  const reject = drawer.getByRole('button', { name: '驳回版本' });
+  const reason = drawer.getByLabel('驳回原因');
+  await reason.fill('  ');
+  await expect(reject).toBeDisabled();
+  await reason.fill('请复核字段映射');
+  await reject.press('Enter');
+  await expect(drawer.getByText('版本状态：已驳回')).toBeFocused();
+  await expect(reject).toBeHidden();
+  await expect(reason).toBeHidden();
+  await drawer.getByText('关闭模板管理').click();
+  await expect(manage).toBeFocused();
+  await manage.press('Enter');
+  const entry = (number: number) =>
+    drawer.getByRole('row').filter({ has: page.getByRole('button', { name: '查看版本 ' + number }) });
+  await expect(entry(2)).toContainText('已驳回');
+  await expect(entry(1)).toContainText('已发布');
+  await page.keyboard.press('Escape');
+  await expect(manage).toBeFocused();
+  await row.getByRole('button', { name: '版本历史' }).click();
+  const versions = page.getByRole('dialog').locator('.metadata-version-list li');
+  await expect(versions).toHaveCount(2);
+  await expect(versions.first()).toContainText('已驳回');
+  await expect(versions.last()).toContainText('当前生效');
+});
+
+test('新建交换模板，禁止自驳回，超级管理员发布后可比较、筛选、停用、启用和归档', async ({ consolePage: page }) => {
   const main = page.locator('main');
   await main.getByRole('tab', { name: '导入导出模板' }).click();
   const templates = main.getByRole('region', { name: '导入导出模板' });
@@ -262,8 +301,7 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
     await drawer.getByText('创建版本草稿', { exact: true }).click();
     await expect(drawer.getByText('保存模板配置', { exact: true })).toBeVisible();
     await drawer.getByText('校验与发布').click();
-    // 驳回后立即重建时，上一版的成功提示可能仍在淡出。
-    const validated = page.getByText('模板校验通过', { exact: true });
+    const validated = drawer.getByText('模板校验通过', { exact: true });
     await expect(validated).toHaveCount(0);
     await drawer.getByText('校验模板', { exact: true }).click();
     await expect(validated).toBeVisible();
@@ -274,9 +312,21 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
   await expect(drawer.getByRole('button', { name: '驳回版本' })).toBeDisabled();
   await drawer.getByLabel('驳回原因').fill('请复核字段映射');
   await drawer.getByText('驳回版本', { exact: true }).click();
-  await expect(drawer.getByText('审批发布', { exact: true })).toBeHidden();
+  await expect(drawer.getByText('请由其他审核人处理。创建人、最后编辑人和提交人不能执行此操作。')).toBeFocused();
+  await expect(drawer.getByLabel('驳回原因')).toHaveValue('请复核字段映射');
+  await expect(drawer.getByText('版本状态：待审核')).toBeVisible();
+  const approve = drawer.getByRole('button', { name: '审批发布' });
+  await approve.click();
+  const confirm = page.getByRole('dialog', { name: /发布模板版本/ });
+  await expect(confirm).toContainText('超级管理员');
+  await page.keyboard.press('Escape');
+  await expect(approve).toBeFocused();
+  await expect(drawer.getByLabel('驳回原因')).toHaveValue('请复核字段映射');
+  await approve.click();
+  await confirm.getByRole('button', { name: /发\s*布/ }).click();
+  await expect(drawer.getByText('版本状态：已发布')).toBeVisible();
   await drawer.getByText('返回版本列表').click();
-  await expect(drawer).toContainText('已驳回');
+  await expect(drawer.getByRole('button', { name: '查看版本 1' })).toBeFocused();
   await draft('250');
   await drawer.getByText('审批发布', { exact: true }).click();
   await page
@@ -307,7 +357,7 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
     await expect(entries).toHaveCount(2);
     await expect(entries.filter({ hasText: '当前生效' })).toHaveCount(enabled ? 1 : 0);
     await expect(entries.first()).toContainText('已发布');
-    await expect(entries.last()).toContainText('已驳回');
+    await expect(entries.last()).toContainText('已归档');
     await expect(history.getByText('模板定义', { exact: true })).toBeVisible();
     if (enabled) {
       await history.getByRole('checkbox', { name: '选择版本 1 参与比较' }).check();
@@ -338,7 +388,7 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
     .click();
   await drawer.getByText('返回版本列表').click();
   await expect(drawer).toContainText('已归档');
-  await expect(drawer).toContainText('已驳回');
+  await expect(drawer.getByText('已归档', { exact: true })).toHaveCount(2);
 });
 
 test('导出参数类型错误在任务详情中失败，重试保留原参数且不能下载空文件', async ({ consolePage: page }) => {

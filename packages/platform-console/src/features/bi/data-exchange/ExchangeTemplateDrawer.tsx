@@ -8,6 +8,7 @@ import { DetailDrawer, type DrawerFocusReturnTarget } from '../../../shared/desi
 import { Alert, Button, Descriptions, Form, Input, InputNumber, Select, Space, Tag, Typography, Upload } from 'antd';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as api from '../../../shared/api/exchangeTemplateApi';
+import { ApiError } from '../../../shared/api/httpClient';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
@@ -266,8 +267,15 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
     const entry = returnEntry.current;
     if (versionWorkspace || !entry || busy) return;
     returnEntry.current = undefined;
-    restoreOverlayFocus(() => versionEntries.current[entry]
-      ?? surface.current?.querySelector<HTMLElement>('.data-table-shell[role="region"]'));
+    // Measuring the drawer can replace table buttons with record cards in a second layout pass.
+    queueMicrotask(() => {
+      const table = surface.current?.querySelector<HTMLElement>('.data-table-shell[role="region"]');
+      if (!table) return;
+      const button = versionEntries.current[entry];
+      const target = button && !button.matches(':disabled') ? button : table;
+      restoreOverlayFocus(() => target);
+      if (target === target.ownerDocument.activeElement) target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    });
   }, [versionWorkspace, busy, versionError]);
 
   function returnToList() {
@@ -389,7 +397,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
           {version.status === 'DRAFT' && canUpdate && <Button disabled={busy || configDirty || !!file} onClick={() => void validateVersion()}>校验模板</Button>}
           {version.status === 'DRAFT' && canSubmit && <Button disabled={busy || configDirty || !!file} onClick={() => void updateVersion(version, api.submitExchangeTemplateVersion)}>提交审核</Button>}
           {version.status === 'PENDING_REVIEW' && canApprove && <>
-            <Button type="primary" disabled={busy} onClick={() => void confirm({ title: '发布模板版本？', content: '发布后可用于导入导出任务，创建人不能审核自己的版本。', okText: '发布' }).then(approved => { if (approved) void updateVersion(version, api.approveExchangeTemplateVersion); })}>审批发布</Button>
+            <Button type="primary" disabled={busy} onClick={() => void confirm({ title: '发布模板版本？', content: '发布后可用于导入导出任务。除超级管理员外，创建人、最后编辑人和提交人不能批准此版本。', okText: '发布' }).then(approved => { if (approved) void updateVersion(version, api.approveExchangeTemplateVersion); })}>审批发布</Button>
             <Input aria-label="驳回原因" value={reason} disabled={busy} onChange={event => { markEdited(); setReason(event.target.value); }} placeholder="填写驳回原因" />
             <Button danger disabled={busy || !reason.trim()} onClick={() => void updateVersion(version, id => api.rejectExchangeTemplateVersion(id, reason.trim()))}>驳回版本</Button>
           </>}
@@ -405,7 +413,12 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
   </ExchangeTemplateSurface>
   </>;
 }
-function errorText(caught: unknown) { return caught instanceof Error ? caught.message : '模板操作失败，输入已保留'; }
+function errorText(caught: unknown) {
+  if (caught instanceof ApiError && caught.code === 'EXCHANGE_SELF_APPROVAL_FORBIDDEN') {
+    return '请由其他审核人处理。创建人、最后编辑人和提交人不能执行此操作。';
+  }
+  return caught instanceof Error ? caught.message : '模板操作失败，输入已保留';
+}
 
 function ExchangeTemplateSurface({ inline, onBack, children, ...props }: DrawerProps & { inline: boolean; onBack: () => void; children: ReactNode; returnFocusTo?: DrawerFocusReturnTarget }) {
   if (inline) return <ManagementWorkspace title={props.title} backLabel="返回数据接入" backDisabled={props.closable === false} onBack={onBack}>{children}</ManagementWorkspace>;

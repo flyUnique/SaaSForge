@@ -73,7 +73,8 @@ export function createExchange(
   tenantId: string,
   files: ReturnType<typeof createFilesDemo>,
   app: ReturnType<typeof createExchangeApplication>,
-  credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>
+  credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>,
+  isSuperAdmin: () => boolean
 ) {
   const { catalog, captures, queryConfigurations } = app;
   const { sources, queries, templates } = exchangeDefinitions(tenantId, app);
@@ -476,8 +477,19 @@ export function createExchange(
       }
     }
     if (action === 'validate') return { ...version, valid: true, validationStatus: 'VALID' };
-    if (action === 'submit' && version.status === 'DRAFT') version.status = 'PENDING_REVIEW';
-    else if (action === 'approve' && version.status === 'PENDING_REVIEW') {
+    if (action === 'reject' && !String(body.reason ?? '').trim())
+      throw new MockFailure('请填写驳回原因', 409, 'EXCHANGE_CONFIGURATION_STATE_CONFLICT');
+    if (
+      version.status === 'PENDING_REVIEW' &&
+      app.submittedInDemo.has(version) &&
+      (action === 'reject' || (action === 'approve' && !isSuperAdmin()))
+    ) {
+      throw new MockFailure('此操作需要独立审核人', 409, 'EXCHANGE_SELF_APPROVAL_FORBIDDEN');
+    }
+    if (action === 'submit' && version.status === 'DRAFT') {
+      app.submittedInDemo.add(version);
+      version.status = 'PENDING_REVIEW';
+    } else if (action === 'approve' && version.status === 'PENDING_REVIEW') {
       const previous = versions.find((row) => row.versionId === item.currentPublishedVersionId);
       if (previous) previous.status = 'ARCHIVED';
       version.status = 'PUBLISHED';
@@ -486,7 +498,7 @@ export function createExchange(
         publishQuery(item, version);
       }
     } else if (action === 'reject' && version.status === 'PENDING_REVIEW') version.status = 'REJECTED';
-    else if (action === 'archive') {
+    else if (action === 'archive' && version.status === 'PUBLISHED') {
       version.status = 'ARCHIVED';
       if (item.currentPublishedVersionId === id) item.currentPublishedVersionId = null;
     } else throw new MockFailure('当前版本状态已更新，请刷新后重试');

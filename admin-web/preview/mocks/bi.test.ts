@@ -22,11 +22,17 @@ function demoRequest(path: string, body?: Fields) {
 }
 
 function session(app: ReturnType<typeof createExchangeApplication>, tenantId: string) {
-  return createExchange(tenantId, createFilesDemo(), app, {
-    requireScoped: () => {
-      throw new Error('系统数据源不应读取租户凭据');
-    }
-  });
+  return createExchange(
+    tenantId,
+    createFilesDemo(),
+    app,
+    {
+      requireScoped: () => {
+        throw new Error('系统数据源不应读取租户凭据');
+      }
+    },
+    () => true
+  );
 }
 
 it('keeps definitions and revision writes within an App while checking pinned BI reads against live source state', async () => {

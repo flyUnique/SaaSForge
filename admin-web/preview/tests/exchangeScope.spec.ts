@@ -8,13 +8,14 @@ import type { Fields } from '../mocks/runtime';
 function session(
   app: ReturnType<typeof createExchangeApplication>,
   tenantId: string,
-  store = createCredentialCatalog([app.appId]).forApp(app.appId)
+  store = createCredentialCatalog([app.appId]).forApp(app.appId),
+  isSuperAdmin = () => true
 ) {
   const files = createFilesDemo();
   const credentials = createCredentialsDemo(() => {
     throw new Error('意外的异步任务');
   }, store);
-  const exchange = createExchange(tenantId, files, app, credentials);
+  const exchange = createExchange(tenantId, files, app, credentials, isSuperAdmin);
   async function request(route: string, body?: Fields) {
     return exchange.handle({
       path: '/data-exchange/' + route,
@@ -47,6 +48,26 @@ const configured = {
   tenantIsolationMode: 'SQL_GUARD'
 };
 
+test('普通审核人不能批准自己提交的租户资源，超级管理员可批准但也不能自驳回', async () => {
+  const app = createExchangeApplication('11');
+  let admin = false;
+  const reviewer = session(app, '101', undefined, () => admin);
+  const source = (await reviewer.request('data-sources', {
+    metadataScope: 'TENANT',
+    dataSourceCode: 'regional_read'
+  })) as Fields;
+  const draft = (await reviewer.request('data-sources/' + source.id + '/versions', configured)) as Fields;
+  const path = 'data-source-versions/' + draft.versionId;
+  await reviewer.request(path + '/submit', {});
+  const blocked = { status: 409, code: 'EXCHANGE_SELF_APPROVAL_FORBIDDEN' };
+  await expect(reviewer.request(path + '/approve', {})).rejects.toMatchObject(blocked);
+  admin = true;
+  await expect(reviewer.request(path + '/reject', { reason: '检查范围' })).rejects.toMatchObject(blocked);
+  await expect(reviewer.request(path)).resolves.toMatchObject({ status: 'PENDING_REVIEW' });
+  await reviewer.request(path + '/approve', {});
+  await expect(reviewer.request(path)).resolves.toMatchObject({ status: 'PUBLISHED' });
+});
+
 test('数据源的发布记录和配置修订在当前应用共享，私有版本和其他应用隔离', async () => {
   const app = createExchangeApplication('11');
   const a = session(app, '101'),
@@ -62,6 +83,13 @@ test('数据源的发布记录和配置修订在当前应用共享，私有版�
   await expect(peer.request('data-sources', body)).rejects.toThrow('编码已存在');
   await expect(other.request(path)).rejects.toThrow();
   await expect(other.request(version + '/approve', {})).rejects.toThrow();
+  await expect(peer.request(version + '/reject', { reason: ' ' })).rejects.toThrow('请填写驳回原因');
+  await expect(peer.request(version + '/reject', { reason: '调整权限' })).rejects.toMatchObject({
+    status: 409,
+    code: 'EXCHANGE_SELF_APPROVAL_FORBIDDEN'
+  });
+  await expect(peer.request(version + '/archive', {})).rejects.toThrow();
+  await expect(a.request(version)).resolves.toMatchObject({ status: 'PENDING_REVIEW' });
   await expect(other.request('data-sources', body)).resolves.toMatchObject({ dataSourceCode: body.dataSourceCode });
   await peer.request(version + '/approve', {});
   const captured = (await peer.request(version + '/configuration-revisions', {})) as Fields;
