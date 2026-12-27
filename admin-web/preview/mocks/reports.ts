@@ -425,43 +425,47 @@ export function createReportsDemo(
       previous?.selectionMode === 'FIXED' &&
       previous.routeBindingId &&
       (body.reportVersionId == null || previous.reportVersionId === body.reportVersionId);
-    const fixedVersion = follow
-      ? null
-      : retained
-        ? previous.reportVersionId
-        : (body.reportVersionId ?? report.currentPublishedVersionId);
-    if (!follow) {
-      const status = fixedVersion && versionOf(report.id, String(fixedVersion)).status;
-      if (status !== 'PUBLISHED' && !(retained && status === 'ARCHIVED')) {
-        throw new MockFailure('请选择该报表的已发布版本');
-      }
+    if (follow) return save(null);
+    if (retained && previous.reportVersionId) {
+      const pinned = resultVersion(report.id, previous.reportVersionId);
+      if (['PUBLISHED', 'ARCHIVED', 'SEALED'].includes(pinned.status)) return save(pinned.id);
+    } else if (body.reportVersionId == null) {
+      // An empty fixed choice resolves once, at save time. FOLLOW resolves on every trigger.
+      return routed(report, (selected) => save(selected.id));
+    } else {
+      const selected = versionOf(report.id, String(body.reportVersionId));
+      if (selected.status === 'PUBLISHED') return save(selected.id);
     }
-    const item: ReportScheduleView = {
-      id: previous?.id ?? next(),
-      reportDefinitionId: report.id,
-      reportCode: report.code,
-      reportVersionId: fixedVersion == null ? null : String(fixedVersion),
-      scheduledTaskScheduleId: previous?.scheduledTaskScheduleId ?? next(),
-      selectionMode: follow ? 'FOLLOW' : 'FIXED',
-      routeBindingId: follow ? null : retained ? previous.routeBindingId : next(),
-      scheduleName: String(body.scheduleName),
-      cronExpression: String(body.cronExpression),
-      timezone: String(body.timezone),
-      parameters: (body.parameters ?? {}) as Record<string, ReportScalar>,
-      notificationPolicy: (body.notificationPolicy ?? {}) as Fields,
-      sharePolicy: (body.sharePolicy ?? {}) as Fields,
-      status: enabled ? 'ENABLED' : 'DISABLED',
-      lastExecutionId: previous?.lastExecutionId ?? null,
-      lastSnapshotId: previous?.lastSnapshotId ?? null,
-      lastTriggerAt: previous?.lastTriggerAt ?? null,
-      nextTriggerAt: enabled ? nextOccurrence(String(body.cronExpression), String(body.timezone)) : null,
-      createdAt: previous?.createdAt ?? updatedAt,
-      updatedAt,
-      versionNo: nextRevision(previous?.versionNo ?? '0')
-    };
-    if (previous) Object.assign(previous, item);
-    else schedules.unshift(item);
-    return item;
+    throw new MockFailure('请选择该报表的已发布版本');
+
+    function save(fixedVersion: string | null) {
+      const item: ReportScheduleView = {
+        id: previous?.id ?? next(),
+        reportDefinitionId: report.id,
+        reportCode: report.code,
+        reportVersionId: fixedVersion,
+        scheduledTaskScheduleId: previous?.scheduledTaskScheduleId ?? next(),
+        selectionMode: follow ? 'FOLLOW' : 'FIXED',
+        routeBindingId: follow ? null : retained ? previous.routeBindingId : next(),
+        scheduleName: String(body.scheduleName),
+        cronExpression: String(body.cronExpression),
+        timezone: String(body.timezone),
+        parameters: (body.parameters ?? {}) as Record<string, ReportScalar>,
+        notificationPolicy: (body.notificationPolicy ?? {}) as Fields,
+        sharePolicy: (body.sharePolicy ?? {}) as Fields,
+        status: enabled ? 'ENABLED' : 'DISABLED',
+        lastExecutionId: previous?.lastExecutionId ?? null,
+        lastSnapshotId: previous?.lastSnapshotId ?? null,
+        lastTriggerAt: previous?.lastTriggerAt ?? null,
+        nextTriggerAt: enabled ? nextOccurrence(String(body.cronExpression), String(body.timezone)) : null,
+        createdAt: previous?.createdAt ?? updatedAt,
+        updatedAt,
+        versionNo: nextRevision(previous?.versionNo ?? '0')
+      };
+      if (previous) Object.assign(previous, item);
+      else schedules.unshift(item);
+      return item;
+    }
   }
   if (!app.samples) {
     const weekly = create('风险周报', 'risk-weekly', '2');

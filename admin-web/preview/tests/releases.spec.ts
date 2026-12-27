@@ -613,6 +613,69 @@ test('报表实际运行按租户选择灰度封存版或稳定版，暂停后�
   await expect(main.getByTestId('spreadsheet-viewer-grid')).toContainText('18260');
 });
 
+test('固定留空锁定保存时命中的封存版本，跟随计划只在触发时选择，暂停后仍能编辑和停启', async ({
+  consolePage: page
+}) => {
+  const { main, text, reason, confirm, activate } = await routingEditor(page);
+  const candidate = await main.getByLabel('规则 1 目标版本 1').inputValue();
+  await main.getByLabel('规则 1 分流比例 1').fill('100');
+  await activate(1);
+  const plans = main.getByRole('tabpanel', { name: '定时计划' });
+  const button = (parent: Locator, name: string) => parent.getByRole('button', { name, exact: true });
+  const report = main.locator('tr[data-row-key]:visible').filter({ hasText: 'ops-daily' });
+  const dialog = page.getByRole('dialog').last();
+  const plan = (name: string) => plans.getByRole('row').filter({ hasText: name });
+  const openPlans = async () => {
+    await openMenu(page, '/platform/reports');
+    await main.getByRole('tab', { name: '定时计划' }).click();
+    await choose(page, plans.getByRole('combobox', { name: '报表', exact: true }), '经营日报');
+    await button(plans, '筛选').click();
+    await expect(plan('每日经营日报')).toBeVisible();
+  };
+  await openPlans();
+  for (const name of ['固定候选', '随策略执行']) {
+    await button(plans, '新建计划').click();
+    await dialog.getByLabel('计划名称').fill(name);
+    if (name === '随策略执行')
+      await choose(page, dialog.getByRole('combobox', { name: '版本选择模式' }), '跟随当前路由策略');
+    await expect(dialog.getByText('此版本无需运行参数。')).toBeVisible();
+    await button(dialog, '保存').click();
+    await expect(plan(name)).toBeVisible();
+  }
+  await button(plan('固定候选'), '编辑').click();
+  await expect(dialog.getByText('版本 ID ' + candidate, { exact: true })).toBeVisible({ timeout: 3200 });
+  await button(dialog, '取消').click();
+  await expect(dialog).toBeHidden();
+  await main.getByRole('tab', { name: '报表资源' }).click();
+  await report.getByRole('link', { name: '发布中心' }).click();
+  await main.getByRole('tab', { name: '验证与放量' }).click();
+  await text('配置灰度规则').click();
+  await reason.fill('计划按实际版本运行');
+  await text('暂停灰度').click();
+  await confirm('暂停候选');
+  await expect(main).toContainText('已暂停');
+  await openPlans();
+  await button(plan('固定候选'), '停用').click();
+  await button(plan('固定候选'), '启用').click();
+  await button(plan('固定候选'), '编辑').click();
+  await dialog.getByLabel('计划名称').fill('固定并保留原版');
+  await button(dialog, '保存').click();
+  await expect(plan('固定并保留原版')).toBeVisible();
+  const run = async (name: string) => {
+    await button(plan(name), '立即运行').click();
+    await button(dialog, '确认运行').click();
+    await expect(button(plan(name), '上次结果')).toBeVisible();
+  };
+  await run('随策略执行');
+  await run('固定并保留原版');
+  await main.getByRole('tab', { name: '快照记录' }).click();
+  const snapshots = main.getByRole('tabpanel', { name: '快照记录' }).locator('tr[data-row-key]');
+  await expect(snapshots.nth(0)).toContainText('已封存');
+  await expect(snapshots.nth(1)).toContainText('版本 1（已发布）');
+  await button(snapshots.first(), '查看结果').click();
+  await expect(main.getByTestId('spreadsheet-viewer-grid')).toContainText('18260');
+});
+
 test('报表灰度只按租户匹配，未命中走稳定版，排除优先且固定版本不受候选影响', async ({ consolePage: page }) => {
   const { main, text, predicate, activate, explain, decision } = await routingEditor(page);
   await predicate('last', '研发租户');

@@ -243,11 +243,38 @@ it('pins installed executions to a sealed version while keeping the route and ca
       version: { id: candidate.version, status: 'SEALED' }
     });
     expect(await isolated.handle(runtime)).toMatchObject({ managed: false, version: { id: '1', status: 'PUBLISHED' } });
+    const create = (mode: string, reportVersionId?: string) =>
+      reports.handle(
+        demoRequest('/reports/1/schedules', {
+          scheduleName: mode,
+          cronExpression: '0 0 9 * * *',
+          timezone: 'Asia/Shanghai',
+          enabled: true,
+          selectionMode: mode,
+          reportVersionId
+        })
+      );
+    const fixed = (await create('FIXED')) as Fields;
+    const follow = (await create('FOLLOW')) as Fields;
+    const manual = (await create('FIXED', '1')) as Fields;
+    expect(fixed.reportVersionId).toBe(candidate.version);
+    expect(follow.reportVersionId).toBeNull();
+    expect(manual.reportVersionId).toBe('1');
+    expect(() => create('FIXED', candidate.version)).toThrow('记录不存在');
+    const send = (plan: Fields, operation: string) =>
+      reports.handle(demoRequest('/reports/1/schedules/' + plan.id + '/' + operation, {}));
+    expect(await send(follow, 'trigger')).toMatchObject({ reportVersionId: candidate.version });
+    expect(await send(manual, 'trigger')).toMatchObject({ reportVersionId: '1' });
+    const binding = fixed.routeBindingId;
     const run = demoRequest('/reports/ops-daily/executions', { parameters: {} });
     run.headers.set('Idempotency-Key', 'route-selection');
     const accepted = (await reports.handle(run)) as Fields;
     expect(accepted.reportVersionId).toBe(candidate.version);
     change('pause', '2');
+    expect(await send(fixed, 'disable')).toMatchObject({ status: 'DISABLED', routeBindingId: binding });
+    expect(await send(fixed, 'enable')).toMatchObject({ status: 'ENABLED', routeBindingId: binding });
+    expect(await send(fixed, 'trigger')).toMatchObject({ reportVersionId: candidate.version });
+    expect(await send(follow, 'trigger')).toMatchObject({ reportVersionId: '1' });
     expect(await reports.handle(runtime)).toMatchObject({ managed: true, version: { id: '1', status: 'PUBLISHED' } });
     expect(await reports.handle(run)).toMatchObject({ id: accepted.id, reportVersionId: candidate.version });
     expect(reports.handle(demoRequest('/reports/1/versions'))).toMatchObject({
