@@ -80,6 +80,20 @@ export function ContractTemplatePdfWorkbench({
   ) : undefined;
   const selectedTargetPageNo = selectedFieldPageNo(selected, resolved);
   const selectedPageBindingRef = useRef<string>();
+  const pendingLocation = useRef<{ index: number; page: number }>();
+  const canJumpToField = document && selectedTargetPageNo && selectedTargetPageNo !== page?.pageNo
+    && previewJob?.pages.some(item => item.pageNo === selectedTargetPageNo);
+
+  useEffect(() => {
+    const requested = pendingLocation.current;
+    if (!requested) return;
+    if (!document || requested.index !== index || requested.page !== page?.pageNo || requested.page !== selectedTargetPageNo) {
+      pendingLocation.current = undefined;
+    } else if (activeField?.isConnected) {
+      pendingLocation.current = undefined;
+      focusSignField(activeField);
+    }
+  }, [activeField, document, index, page?.pageNo, selectedTargetPageNo]);
 
   useEffect(() => {
     if (!selected) {
@@ -142,9 +156,12 @@ export function ContractTemplatePdfWorkbench({
           <Button disabled={!canZoom || zoom.percent >= 200} onClick={zoom.zoomIn}>放大</Button>
         </Space.Compact>
         <Button disabled={!canZoom} onClick={zoom.fitWidth} aria-pressed={zoom.fitting}>适应宽度</Button>
-        <Button disabled={!activeField} onClick={() => {
-          activeField?.focus({ preventScroll: true });
-          activeField?.scrollIntoView({ block: 'center', inline: 'center' });
+        <Button disabled={!activeField && !canJumpToField} onClick={() => {
+          if (activeField) focusSignField(activeField);
+          else if (canJumpToField && selectedTargetPageNo) {
+            pendingLocation.current = { index, page: selectedTargetPageNo };
+            setPageNo(selectedTargetPageNo);
+          }
         }}>定位签署区</Button>
         {showLifecycleActions && <><Button onClick={onSave} disabled={readonly}>保存</Button>
         <Button onClick={onValidate} disabled={readonly}>后端校验</Button>
@@ -472,6 +489,11 @@ function countFieldsOnPage(
       previewJob?.resolvedFields ?? []
     )?.pageNo === pageNo;
   }).length;
+}
+
+function focusSignField(field: HTMLElement) {
+  field.focus({ preventScroll: true });
+  field.scrollIntoView({ block: 'center', inline: 'center' });
 }
 
 function selectedFieldPageNo(

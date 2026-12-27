@@ -391,7 +391,9 @@ test('发布后返回列表只有一个已发布版本，历史版本取消切�
   consolePage: page
 }) => {
   const { button, confirm, drawer, editor } = await templates(page);
-  await button('管理版本 服务协议').click();
+  await page.setViewportSize({ width: 657, height: 989 });
+  const manage = button('管理版本 服务协议');
+  await manage.click();
   const current = drawer.getByText('已发布', { exact: true });
   const retired = drawer.getByText('已退役', { exact: true });
   const create = drawer.getByText('新建草稿版本', { exact: true });
@@ -423,6 +425,10 @@ test('发布后返回列表只有一个已发布版本，历史版本取消切�
   await back.click();
   await expect(current).toHaveCount(1);
   await expect(retired).toHaveCount(1);
+  await drawer.getByRole('button', { name: '关闭版本工作区' }).click();
+  await expect(drawer).toBeHidden();
+  await expect(manage).toBeFocused();
+  await manage.click();
   await view(3).click();
   await expect(switchTo).toBeEnabled();
   await back.click();

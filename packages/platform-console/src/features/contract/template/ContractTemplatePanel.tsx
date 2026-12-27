@@ -8,6 +8,7 @@ import {
 import { formatDateTime } from '../../../shared/utils/dateTime';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
+import { useDrawerFocusReturn } from '../../../shared/hooks/useDrawerFocusReturn';
 import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
@@ -164,6 +165,9 @@ export function ContractTemplatePanel() {
   const [versions, setVersions] = useState<ContractTemplateVersion[]>([]);
   const [selectedVersion, setSelectedVersion] = useState<ContractTemplateVersion>();
   const [versionWorkspace, setVersionWorkspace] = useState(false);
+  const managerButtons = useRef<Record<string, HTMLElement | null>>({});
+  const managerOrigin = useRef('');
+  const managerFocus = useDrawerFocusReturn(Boolean(selectedTemplate), () => managerButtons.current[managerOrigin.current]);
   const versionEntries = useRef<Record<string, HTMLElement | null>>({});
   const versionOrigin = useRef('new');
   const [draftSection, setDraftSection] = useState('basic');
@@ -971,7 +975,15 @@ export function ContractTemplatePanel() {
       render: (_, template) => (
         <Space wrap>
           <MetadataVersionsAction identity={{ scope: 'APP', resourceType: 'CONTRACT_TEMPLATE', resourceKey: template.id }} onPublished={() => { void load(); }} />
-          <Button aria-label={`管理版本 ${template.templateName}`} onClick={() => void openVersions(template)}>管理版本</Button>
+          <Button
+            ref={element => { managerButtons.current[template.id] = element; }}
+            aria-label={`管理版本 ${template.templateName}`}
+            onClick={event => {
+              managerOrigin.current = template.id;
+              managerFocus.captureOpener(event.currentTarget);
+              void openVersions(template);
+            }}
+          >管理版本</Button>
           {template.status === 'ACTIVE' && template.currentPublishedVersionId ? (
             <PermissionGate permissions={['contract:instance:create']}>
               <Button
@@ -1058,6 +1070,7 @@ export function ContractTemplatePanel() {
 
       <Drawer
         open={Boolean(selectedTemplate)} title={selectedTemplate ? `${selectedTemplate.templateName} · ${versionWorkspace ? '版本工作区' : '版本管理'}` : '版本管理'}
+        returnFocusTo={managerFocus.returnFocusTo}
         onClose={() => void versionEditor.close()} width="min(1280px, calc(100vw - 24px))"
         closable={!saving} keyboard={!saving} maskClosable={!saving}
         footer={<Space wrap>

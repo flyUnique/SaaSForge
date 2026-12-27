@@ -232,3 +232,29 @@ test('高级 JSON 四个输入逐项提示并聚焦，重复键和超精度样�
   await expect(sample).toBeVisible();
   expect(JSON.parse(await sample.inputValue())).toEqual({ customerName: '9007199254740993' });
 });
+
+test('只读版切到空页仍可定位选中签署区，返回原页并聚焦，但键盘不能移位', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/contracts');
+  await page.setViewportSize({ width: 657, height: 989 });
+  await page.getByRole('button', { name: '管理版本 服务协议' }).click();
+  await page.getByRole('button', { name: '查看版本 1' }).click();
+  const editor = page.getByRole('dialog', { name: /版本工作区/ });
+  const locate = editor.getByRole('button', { name: '定位签署区' });
+  const field = editor.getByRole('button', { name: '签署区 OUR_SEAL', exact: true });
+  const second = editor.getByRole('button', { name: '第 2 页 · 0 个签署区' });
+  await expect(locate).toBeDisabled();
+  await editor.getByRole('button', { name: '刷新 PDF 预览' }).click();
+  await expect(field).toBeVisible();
+  await second.click();
+  await expect(field).toBeHidden();
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  await expect(locate).toBeEnabled();
+  await locate.click();
+  await expect(field).toBeFocused();
+  await expect(field).toBeInViewport();
+  await expect(second).toHaveAttribute('aria-pressed', 'false');
+  const left = (await field.boundingBox())!.x;
+  await field.press('ArrowRight');
+  await expect.poll(async () => (await field.boundingBox())!.x).toBe(left);
+  await expect(editor.getByRole('button', { name: '删除当前签署区' })).toBeDisabled();
+});
