@@ -92,6 +92,9 @@ export function DocumentTemplateLibraryPanel() {
   const [mappingManagerTemplate, setMappingManagerTemplate] = useState<DocumentTemplate | null>(null);
   const [templateForm] = Form.useForm<TemplateFormValues>();
   const [mappingForm] = Form.useForm<MappingFormValues>();
+  const configurationFields = useRef<HTMLDivElement>(null);
+  const mappingFields = useRef<HTMLDivElement>(null);
+  const [invalidFields, setInvalidFields] = useState<HTMLDivElement | null>(null);
   const configurationDraft = useRef<ObjectDraft>({ value: {} });
   const mappingDraft = useRef<ObjectDraft>({ value: EMPTY_MAPPING });
 
@@ -289,7 +292,10 @@ export function DocumentTemplateLibraryPanel() {
   async function handleTemplateSubmit() {
     const values = await templateForm.validateFields();
     const { value: configPayload, error: configurationError } = configurationDraft.current;
-    if (configurationError) return;
+    if (configurationError) {
+      setInvalidFields(configurationFields.current);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -329,7 +335,10 @@ export function DocumentTemplateLibraryPanel() {
     }
     const values = await mappingForm.validateFields();
     let definition: DocumentTemplateMappingDefinition;
-    if (mappingDraft.current.error) return;
+    if (mappingDraft.current.error) {
+      setInvalidFields(mappingFields.current);
+      return;
+    }
     try {
       definition = validateMappingDefinition(mappingDraft.current.value);
     } catch (reason) {
@@ -473,6 +482,16 @@ export function DocumentTemplateLibraryPanel() {
     }
   });
 
+  // Nested JSON rows are not registered Form fields. Wait for the submit lock to release.
+  useEffect(() => {
+    if (!invalidFields || templateEditor.pending || mappingEditor.pending) return;
+    setInvalidFields(null);
+    const field = invalidFields.querySelector<HTMLElement>('input[aria-invalid="true"], textarea[aria-invalid="true"]');
+    const source = field?.closest('details');
+    if (source) source.open = true;
+    field?.focus();
+  }, [invalidFields, templateEditor.pending, mappingEditor.pending]);
+
   return (
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
       <ConsolePageHeader title="文档模板"
@@ -577,8 +596,10 @@ export function DocumentTemplateLibraryPanel() {
             </Form.Item>
           )}
           {(creating || editingTemplate) && <Form.Item label="配置 JSON">
-            <DocumentObjectEditor label="配置" value={editingTemplate?.configPayload} draft={configurationDraft.current}
-              disabled={templateEditor.pending} onEdit={templateEditor.markDirty} />
+            <div ref={configurationFields}>
+              <DocumentObjectEditor label="配置" value={editingTemplate?.configPayload} draft={configurationDraft.current}
+                disabled={templateEditor.pending} onEdit={templateEditor.markDirty} />
+            </div>
           </Form.Item>}
         </Form>
       </Modal>
@@ -639,8 +660,10 @@ export function DocumentTemplateLibraryPanel() {
             />
           </Form.Item>
           {editingMapping && <Form.Item label="字段映射 JSON" required>
-            <DocumentObjectEditor label="字段映射" value={editingMapping.mapping?.definition ?? EMPTY_MAPPING}
-              draft={mappingDraft.current} disabled={mappingEditor.pending} onEdit={mappingEditor.markDirty} />
+            <div ref={mappingFields}>
+              <DocumentObjectEditor label="字段映射" value={editingMapping.mapping?.definition ?? EMPTY_MAPPING}
+                draft={mappingDraft.current} disabled={mappingEditor.pending} onEdit={mappingEditor.markDirty} />
+            </div>
           </Form.Item>}
         </Form>
       </Modal>

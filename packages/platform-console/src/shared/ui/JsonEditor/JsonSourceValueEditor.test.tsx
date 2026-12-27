@@ -40,10 +40,12 @@ describe('JsonValueEditor source mode', () => {
     render(<JsonValueEditor mode="source" label="Golden" value="1.25" onChange={onChange} onValidityChange={validity} />);
     fireEvent.change(screen.getByLabelText('Golden值 1'), { target: { value: '1e' } });
     expect(screen.getByLabelText('Golden值 1')).toHaveValue('1e');
+    expect(screen.getByLabelText('Golden值 1')).toHaveAttribute('aria-invalid', 'true');
     expect(validity).toHaveBeenLastCalledWith(false, expect.any(String));
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Golden值 1'), { target: { value: '1e400' } });
     expect(onChange).toHaveBeenLastCalledWith('1e400');
+    expect(screen.getByLabelText('Golden值 1')).not.toHaveAttribute('aria-invalid', 'true');
   });
   it('imports exact JSON source, refuses duplicate keys and restores editing after correction', () => {
     const onChange = vi.fn(), validity = vi.fn();
@@ -51,7 +53,9 @@ describe('JsonValueEditor source mode', () => {
     fireEvent.change(screen.getByLabelText('Golden JSON 源码'), { target: { value: '{"n":1,"n":2}' } });
     expect(validity).toHaveBeenLastCalledWith(false, expect.any(String));
     expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Golden JSON 源码')).toHaveAttribute('aria-invalid', 'true');
     fireEvent.change(screen.getByLabelText('Golden JSON 源码'), { target: { value: '[9007199254740993.01,false]' } });
+    expect(screen.getByLabelText('Golden JSON 源码')).not.toHaveAttribute('aria-invalid', 'true');
     expect(onChange).toHaveBeenLastCalledWith('[9007199254740993.01,false]');
     expect(screen.getByLabelText('Golden值 1.1')).toHaveValue('9007199254740993.01');
   });
@@ -69,6 +73,7 @@ describe('JsonValueEditor source mode', () => {
     render(<JsonValueEditor mode="source" label="Golden" value="null" draft={draft} onChange={vi.fn()} onDraftChange={onDraftChange} onValidityChange={validity} />);
     expect(screen.getByLabelText('Golden值 1.1')).toHaveValue('9007199254740993.01');
     expect(screen.getByLabelText('Golden值 1.2')).toHaveValue('-');
+    expect(screen.getByLabelText('Golden值 1.2')).toHaveAttribute('aria-invalid', 'true');
     expect(validity).toHaveBeenLastCalledWith(false, expect.any(String));
   });
   it('preserves empty/special object keys and rejects duplicate source-mode row names', () => {
@@ -79,6 +84,7 @@ describe('JsonValueEditor source mode', () => {
     onChange.mockClear();
     fireEvent.change(screen.getByLabelText('Golden键 1.2'), { target: { value: '' } });
     expect(screen.getByRole('alert')).toHaveTextContent('配置 key 不能重复');
+    expect(screen.getByLabelText('Golden键 1.2')).toHaveAttribute('aria-invalid', 'true');
     expect(onChange).not.toHaveBeenCalled();
   });
 });

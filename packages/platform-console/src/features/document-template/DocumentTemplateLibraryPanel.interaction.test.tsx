@@ -72,6 +72,7 @@ it('blocks duplicate configuration keys and retains the editable draft until cor
   await userEvent.type(editor.getByLabelText('配置键 2'), 'company');
   await userEvent.click(editor.getByRole('button', { name: /确\s*定/ }));
   expect(editor.getByText('配置 key 不能重复')).toBeInTheDocument();
+  await waitFor(() => expect(editor.getByLabelText('配置键 2')).toHaveFocus());
   expect(save).not.toHaveBeenCalled();
 
   await userEvent.clear(editor.getByLabelText('配置键 2'));

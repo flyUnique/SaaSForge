@@ -5,6 +5,7 @@ import { JsonEntryList } from './JsonEntryList';
 import { jsonEntryToSource, sourceEditorEntry } from './jsonSourceEditorModel';
 import {
   hasMixedJsonArray,
+  JsonEntryError,
   jsonValueToEntry,
   normalizeEntriesForType,
   parseJsonEntryValue,
@@ -56,10 +57,10 @@ function ValueEditor({ label, value, kind, disabled, layout, onChange, draft, on
   }, [valueText, draftText, kind]);
   const [state, setState] = useState(incoming);
   useEffect(() => setState(incoming), [incoming]);
-  const validity = useMemo(() => {
+  const validity = useMemo<{ valid: boolean; error?: string; issue?: JsonEntryError }>(() => {
     if (state.compatibilityReason) return { valid: state.compatibleRoot, error: state.compatibleRoot ? undefined : state.compatibilityReason };
     try { parseRoot(state.entry, kind); return { valid: true, error: undefined }; }
-    catch (error) { return { valid: false, error: errorMessage(error) }; }
+    catch (error) { return { valid: false, ...entryFailure(error) }; }
   }, [state, kind]);
   const validityCallback = useRef(onValidityChange);
   validityCallback.current = onValidityChange;
@@ -84,6 +85,7 @@ function ValueEditor({ label, value, kind, disabled, layout, onChange, draft, on
       <JsonEntryList
         layout={layout}
         entries={state.entry.children ?? []}
+        error={validity.issue}
         onChange={(children) => updateEntry({ ...state.entry, children })}
         kind={kind}
         addButtonLabel={kind === 'object' ? `新增${label}字段` : `新增${label}项`}
@@ -123,14 +125,20 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'JSON 配置无效';
 }
 
+function entryFailure(error: unknown) {
+  return { error: errorMessage(error), issue: error instanceof JsonEntryError ? error : undefined };
+}
+
+type SourceState = { entry?: JsonEntry; source: string; error?: string; issue?: JsonEntryError };
+
 function SourceValueEditor({ label, value, sourceSummary, disabled, layout, onChange, draft, onDraftChange, onValidityChange }: JsonSourceValueEditorProps) {
   const draftText = JSON.stringify(draft);
-  const incoming = useMemo(() => {
+  const incoming = useMemo<SourceState>(() => {
     try {
       const entry = draftText ? JSON.parse(draftText) as JsonEntry : sourceEditorEntry(value);
       if (entry.sourceDraft) return { entry: undefined, ...entry.sourceDraft };
       try { return { entry, source: draftText ? jsonEntryToSource(entry) : value, error: undefined }; }
-      catch (error) { return { entry, source: value, error: errorMessage(error) }; }
+      catch (error) { return { entry, source: value, ...entryFailure(error) }; }
     } catch (error) { return { entry: undefined, source: value, error: errorMessage(error) }; }
   }, [value, draftText]);
   const [state, setState] = useState(incoming);
@@ -146,9 +154,9 @@ function SourceValueEditor({ label, value, sourceSummary, disabled, layout, onCh
       setState({ entry, source, error: undefined });
       onChange(source); onDraftChange?.(undefined, undefined);
     } catch (error) {
-      const message = errorMessage(error);
-      setState(previous => ({ ...previous, entry, error: message }));
-      onDraftChange?.(entry, message);
+      const failure = entryFailure(error);
+      setState(previous => ({ ...previous, entry, ...failure }));
+      onDraftChange?.(entry, failure.error);
     }
   }
   function updateSource(source: string) {
@@ -166,10 +174,11 @@ function SourceValueEditor({ label, value, sourceSummary, disabled, layout, onCh
   return <section aria-label={label}><Space direction="vertical" size={8} style={{ width: '100%' }}>
     {state.entry && <JsonEntryList layout={layout} entries={[state.entry]} kind="array" fixedItems individualArrayTypes
       onChange={entries => updateEntry(entries[0])} addButtonLabel="" emptyText="" labelPrefix="" depth={0}
-      ariaLabelPrefix={label} scopeLabel={label} disabled={disabled} />}
+      ariaLabelPrefix={label} scopeLabel={label} disabled={disabled} error={state.issue} />}
     {state.error && <Alert type="error" showIcon message={state.error} />}
     <details><summary>{sourceSummary ?? (layout === 'stacked' ? 'JSON 源码' : `导入或查看 ${label} JSON 源码（保留数字精度）`)}</summary>
       <Input.TextArea aria-label={`${label} JSON 源码`} value={state.source} disabled={disabled}
+        aria-invalid={(!state.entry && Boolean(state.error)) || undefined}
         autoSize={{ minRows: 3, maxRows: 12 }} onChange={event => updateSource(event.target.value)} />
     </details>
   </Space></section>;

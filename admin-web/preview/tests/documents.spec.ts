@@ -476,6 +476,7 @@ test('配置新增、重复键改正、版本内容来回切换及差异比较�
   await editor.getByLabel('配置值 2', { exact: true }).fill('North');
   await save();
   await expect(editor).toContainText(/重复/);
+  await expect(editor.getByLabel('配置键 2', { exact: true })).toBeFocused();
   await editor.getByLabel('配置键 2', { exact: true }).fill('backup');
   await save();
   await expect(editor).toBeHidden();
@@ -617,4 +618,58 @@ test('模板快照比较按 JSON 指针区分删除、空值和数组顺序，�
       { path: '/template/configPayload/a~1b/~0key', beforeJson: 'null', afterJson: undefined }
     ]
   });
+});
+
+test('映射里新增子参数和嵌套数组后定位无效数字，修正和删除不跳行，放弃后重开无残留', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 657, height: 989 });
+  await page.getByRole('button', { name: '打开导航' }).click();
+  await openMenu(page, '/platform/document-templates');
+  const card = page.getByRole('article', { name: /服务协议文档/ });
+  await card.getByRole('button', { name: '更多字段' }).click();
+  const manage = card.getByRole('button', { name: '管理映射 服务协议文档' });
+  const form = page.getByRole('dialog', { name: '编辑字段映射' });
+  const open = async () => {
+    await manage.click();
+    await page.getByRole('button', { name: '编辑映射 默认映射' }).click();
+    await expect(form.getByLabel('字段映射值 1.1.1', { exact: true })).toHaveValue('customerName');
+  };
+  const action = (name: string) => form.getByRole('button', { name, exact: true });
+  const field = (name: string) => form.getByLabel(name, { exact: true });
+  await open();
+  await action('新增子参数 1.1').click();
+  const extra = field('字段映射键 1.1.10');
+  await expect(extra).toBeFocused();
+  await extra.fill('limits');
+  await choose(page, form.getByRole('combobox', { name: '字段映射类型 1.1.10', exact: true }), '数组');
+  await choose(page, form.getByRole('combobox', { name: '数组元素类型 1.1.10', exact: true }), '数字');
+  const add = action('新增数组项 1.1.10');
+  await add.click();
+  const item = field('字段映射值 1.1.10.1');
+  await expect(item).toBeFocused();
+  await item.fill('abc');
+  await action('确定').click();
+  await expect(form.getByRole('alert')).toContainText('请输入数字');
+  await expect(item).toHaveAttribute('aria-invalid', 'true');
+  await expect(item).toBeFocused();
+  await expect(item).toBeInViewport();
+  await expect(item).toHaveValue('abc');
+  await item.fill('18');
+  await expect(item).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(form.getByRole('alert')).toHaveCount(0);
+  await action('删除字段映射 1.1.10.1').click();
+  await expect(add).toBeFocused();
+  await action('删除字段映射 1.1.10').click();
+  await expect(field('字段映射键 1.1.9')).toBeFocused();
+  await field('字段映射值 1.1.1').fill('newName');
+  await action('取消').click();
+  const discard = page.getByRole('dialog').filter({ hasText: '放弃未保存的修改' });
+  await discard.getByText('继续编辑', { exact: true }).click();
+  await expect(field('字段映射值 1.1.1')).toHaveValue('newName');
+  await action('取消').click();
+  await discard.getByText('放弃修改', { exact: true }).click();
+  await expect(manage).toBeFocused();
+  await open();
+  await expect(extra).toHaveCount(0);
+  await action('取消').click();
+  await expect(manage).toBeFocused();
 });

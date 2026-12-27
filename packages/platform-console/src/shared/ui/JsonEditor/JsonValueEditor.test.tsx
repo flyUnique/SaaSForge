@@ -42,12 +42,14 @@ describe('JsonValueEditor', () => {
     input.focus();
     fireEvent.change(input, { target: { value: '2e' } });
     expect(input).toHaveValue('2e');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(input).toHaveFocus();
     expect(screen.getByRole('alert')).toHaveTextContent('请输入数字');
     expect(onChange).not.toHaveBeenCalled();
     expect(onDraftChange).toHaveBeenLastCalledWith({ type: 'OBJECT', children: [{ key: 'count', type: 'NUMBER', value: '2e' }] }, '请输入数字');
     fireEvent.change(input, { target: { value: '20' } });
     expect(onChange).toHaveBeenLastCalledWith({ count: 20 });
+    expect(input).not.toHaveAttribute('aria-invalid', 'true');
     expect(onDraftChange).toHaveBeenLastCalledWith(undefined, undefined);
   });
 
@@ -56,6 +58,8 @@ describe('JsonValueEditor', () => {
     render(<JsonValueEditor label="参数" kind="object" value={{ left: 1, right: 2 }} onChange={onChange} />);
     fireEvent.change(screen.getByLabelText('参数键 2'), { target: { value: 'left' } });
     expect(screen.getByRole('alert')).toHaveTextContent('配置 key 不能重复');
+    expect(screen.getByLabelText('参数键 2')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('参数键 1')).not.toHaveAttribute('aria-invalid', 'true');
     expect(onChange).not.toHaveBeenCalled();
   });
 
