@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { openMenu, test, choose } from './console';
+import { openMenu, test, choose, mockClipboard } from './console';
 import { holdRequest, interrupt } from './mockTransport';
 
 async function releases(page: Page, status = '已接收') {
@@ -919,4 +919,133 @@ test('灰度版本、分桶和分流校验不会把改回安装版本的候选�
   await fixed.fill('1');
   await explain.click();
   await expect(decision).toContainText('实际命中版本1');
+});
+
+test('灰度保存、激活、观测和解释保持键盘动线，等待请求不抢其他控件焦点', async ({ consolePage: page }) => {
+  const { main, text, save, reason, confirm, decision } = await routingEditor(page);
+  const action = (name: string) => main.getByRole('button', { name, exact: true });
+  await text('配置健康观测').click();
+  await reason.fill('验证键盘操作');
+  await save.click();
+  const activate = action('激活已保存规则');
+  await expect(activate).toBeFocused();
+  await activate.press('Enter');
+  await page.locator('.ant-popconfirm:visible').getByRole('button', { name: '取消' }).press('Escape');
+  await expect(activate).toBeFocused();
+  await activate.press('Enter');
+  await confirm('激活已保存规则，');
+  await expect(main).toContainText('已激活 · 修订 2');
+  const observe = action('查看当前观测');
+  await observe.click();
+  await expect(main).toContainText('样本 48');
+  await expect(observe).toBeFocused();
+  const explain = action('解释当前上下文');
+  await explain.click();
+  await expect(decision).toContainText('命中灰度候选版本');
+  await expect(explain).toBeFocused();
+  const release = await holdRequest(page, /\/metadata-version-routes\/REPORT_VERSION\/ops-daily\/explain$/, 'POST');
+  await explain.press('Enter');
+  await expect(explain).toBeDisabled();
+  const back = action('返回发布列表');
+  await back.focus();
+  await release();
+  await expect(decision).toContainText('命中灰度候选版本');
+  await expect(back).toBeFocused();
+});
+
+test('灰度修订历史翻页、取消和确认回滚会复原规则并回到修订入口', async ({ consolePage: page }) => {
+  test.slow();
+  const { main, reason, activate, confirm } = await routingEditor(page);
+  const share = main.getByLabel('规则 1 分流比例 1');
+  for (let index = 1; index <= 6; index++) {
+    await share.fill(String(index * 10));
+    await activate(index * 2 - 1);
+  }
+  await reason.fill('恢复初始比例');
+  const history = main.getByRole('button', { name: '策略修订', exact: true });
+  await history.click();
+  const card = main.locator('.ant-card').filter({ hasText: '策略修订历史' }).last();
+  await expect(card.locator('tr[data-row-key]')).toHaveCount(10);
+  await expect(history).toBeFocused();
+  await card.locator('.ant-pagination-item-2').click();
+  await expect(card.locator('tr[data-row-key]')).toHaveCount(2);
+  const rollback = card.locator('tr[data-row-key="1"]').getByRole('button', { name: '回滚至此规则' });
+  await rollback.click();
+  await page.locator('.ant-popconfirm:visible').getByRole('button', { name: '取消' }).click();
+  await expect(rollback).toBeFocused();
+  await expect(share).toHaveValue('60.00');
+  await rollback.press('Enter');
+  await confirm('用修订 1 创建');
+  await expect(main).toContainText('已激活 · 修订 13');
+  await expect(share).toHaveValue('10.00');
+  await expect(history).toBeFocused();
+  await history.press('Enter');
+  await expect(card.locator('tr[data-row-key]').first()).toHaveAttribute('data-row-key', '13');
+  await expect(card).toContainText('恢复初始比例');
+});
+test('条件组切换保留已有租户，空子条件校验定位，移除后按满足任意命中', async ({ consolePage: page }) => {
+  const { main, text, predicate, save, reason, activate, explain, decision } = await routingEditor(page);
+  await predicate('last', '演示租户');
+  const relation = main.getByRole('combobox', { name: '条件关系' }).first();
+  await choose(page, relation, '满足全部（且）');
+  const tenants = main.getByRole('combobox', { name: '匹配租户' });
+  await expect(main).toContainText('演示租户');
+  await text('添加子条件').click();
+  await expect(tenants).toHaveCount(2);
+  await reason.fill('按租户或条件验证');
+  await save.click();
+  await expect(tenants.nth(1)).toBeFocused();
+  await expect(main).toContainText('请选择匹配值');
+  await text('移除条件').last().click();
+  await expect(tenants).toHaveCount(1);
+  await text('添加子条件').click();
+  await tenants.last().click();
+  await tenants.last().fill('研发租户');
+  await page
+    .locator('.ant-select-dropdown:visible')
+    .getByText(/^研发租户 ·/)
+    .click();
+  await choose(page, relation, '满足任意（或）');
+  await expect(tenants).toHaveCount(2);
+  await expect(main).toContainText('演示租户');
+  await expect(main).toContainText('研发租户');
+  await activate(1);
+  await explain.click();
+  await expect(decision).toContainText('命中灰度候选版本');
+});
+test('发布详情复制任务、安装、发布包、摘要和预览 ID，剪贴板拒绝时可手工复制', async ({ consolePage: page }) => {
+  const copy = await mockClipboard(page, true);
+  const { main, dialog } = await preflightReport(page);
+  const finish = await holdRequest(page, /\/metadata-releases\/installations\/1$/, 'GET');
+  await main.getByRole('button', { name: '开始安装' }).click();
+  const task = main.locator('details').filter({ has: page.getByText('任务详情', { exact: true }) });
+  await task.locator('summary').click();
+  const job = task.getByRole('button', { name: '复制任务 ID' });
+  const jobId = await job.locator('..').locator('.ant-typography').first().innerText();
+  expect(jobId).toMatch(/^\d+$/);
+  await job.click();
+  const manual = task.getByRole('textbox', { name: '任务 ID' });
+  await expect(manual).toHaveValue(jobId);
+  await manual.focus();
+  await expect(manual).not.toBeEditable();
+  await copy(task, '复制任务 ID', jobId);
+  await expect(manual).toBeHidden();
+  await finish();
+  await main.getByRole('tab', { name: '安装详情' }).click();
+  await copy(main, '复制安装 ID', '1');
+  await copy(main, '复制发布包 ID', '1');
+  const digest = await main.locator('.metadata-installation-digest').innerText();
+  expect(digest).toMatch(/^[a-f0-9]{64}$/);
+  await copy(main, '复制内容摘要', digest);
+  await main.getByRole('tab', { name: '正式应用' }).click();
+  const preview = main.getByRole('button', { name: '预览正式应用' });
+  await preview.click();
+  await dialog.getByText('技术详情', { exact: true }).click();
+  await copy(dialog, '复制预览 ID', '4201');
+  await dialog.getByRole('button', { name: '重新预览', exact: true }).click();
+  await expect(dialog.getByText('4201', { exact: true })).toHaveCount(0);
+  await dialog.getByText('技术详情', { exact: true }).click();
+  await copy(dialog, '复制预览 ID', '4202');
+  await dialog.getByRole('button', { name: '关闭' }).click();
+  await expect(preview).toBeFocused();
 });

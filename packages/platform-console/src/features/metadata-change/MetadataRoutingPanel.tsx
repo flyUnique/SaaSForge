@@ -1,4 +1,5 @@
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
+import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { Alert, Button, Card, Collapse, Descriptions, Empty, Input, InputNumber, Pagination, Radio, Select, Space, Spin, Tag, Typography } from 'antd';
@@ -40,6 +41,9 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
   const [historyPage, setHistoryPage] = useState(1);
   const [historyTotal, setHistoryTotal] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const activateButton = useRef<HTMLButtonElement>(null);
+  const historyButton = useRef<HTMLButtonElement>(null);
+  const [opener, setOpener] = useState<HTMLElement>();
   const generation = useRef(0);
   const requestSerial = useRef(0);
   const historySerial = useRef(0);
@@ -55,7 +59,7 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
   }, []);
   useEffect(() => {
     const current = ++generation.current;
-    setIssue(undefined); setState(undefined); setDraft(undefined); setDecision(undefined); setObservation(undefined); setError(undefined); setReason('');
+    setOpener(undefined); setIssue(undefined); setState(undefined); setDraft(undefined); setDecision(undefined); setObservation(undefined); setError(undefined); setReason('');
     setHistory([]); setHistoryOpen(false); setFixed(''); setMode('FOLLOW'); setBusy(false); setLoading(true);
     void getMetadataRoute({ scope, resourceType, resourceKey }).then(value => { if (current === generation.current) apply(value); })
       .catch(failure => { if (current === generation.current) setError(message(failure)); })
@@ -64,9 +68,21 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
   }, [scope, resourceType, resourceKey, contextKey, retry, apply]);
 
   useEffect(() => {
-    if (issue) document.getElementById(fieldId)?.focus();
+    if (issue && !issue.condition) document.getElementById(fieldId)?.focus();
   }, [fieldId, issue]);
 
+  useEffect(() => {
+    if (!opener || busy) return;
+    const fallback = activateButton.current && !activateButton.current.disabled ? activateButton.current : historyButton.current;
+    focusDrawerResult(opener.matches(':disabled') || !opener.isConnected ? fallback : opener, opener);
+    setOpener(undefined);
+  }, [busy, opener]);
+
+  function start(trigger?: HTMLElement) {
+    setOpener(trigger);
+    setBusy(true);
+    setError(undefined);
+  }
   function field(label: string) {
     return issue?.field === label
       ? { 'aria-label': label, id: fieldId, 'aria-invalid': true, 'aria-describedby': fieldId + '-error', status: 'error' as const }
@@ -86,11 +102,11 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
     return !invalid;
   }
   function edit(value: RoutePolicyInput) { clearError(); setDraft(value); setDirty(true); setDecision(undefined); setObservation(undefined); }
-  async function mutate(action: 'save' | 'activate' | 'pause' | 'rollback', target?: string) {
+  async function mutate(action: 'save' | 'activate' | 'pause' | 'rollback', target?: string, trigger?: HTMLElement) {
     if (!state || !draft || busy) return;
     if (!validate(action === 'save' ? draft : undefined)) return;
     const current = generation.current;
-    setBusy(true); setError(undefined);
+    start(trigger);
     try {
       const value = action === 'save'
         ? await saveMetadataRoute(identity, state.policy?.versionNo ?? '0', draft, reason)
@@ -99,14 +115,14 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
     } catch (failure) { if (current === generation.current) setError(message(failure)); }
     finally { if (current === generation.current) setBusy(false); }
   }
-  async function explain() {
+  async function explain(trigger: HTMLElement) {
     clearError();
     if (mode === 'FIXED' && !positiveLong(fixed)) {
       setIssue({ field: '指定版本引用', message: '指定版本必须为正整数' });
       return;
     }
     const current = generation.current, request = ++requestSerial.current;
-    setBusy(true); setError(undefined); setDecision(undefined);
+    start(trigger); setDecision(undefined);
     try { const result = await explainMetadataRoute(identity, mode, mode==='FIXED'?{origin:'NATIVE',version:fixed,preparation:null}:null); if (current === generation.current && request === requestSerial.current) setDecision(result); }
     catch (failure) { if (current === generation.current && request === requestSerial.current) setError(message(failure)); }
     finally { if (current === generation.current && request === requestSerial.current) setBusy(false); }
@@ -117,10 +133,10 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
     try { const value=await saveFullAudienceRoute(identity,state.policy?.versionNo??'0',{stableVersion:draft.stableVersion,candidate,dimension:draft.bucketDimension,salt:draft.salt,health:draft.health,reason});if(current===generation.current){apply(value);onChanged?.();} }
     catch(failure){if(current===generation.current)setError(message(failure));}finally{if(current===generation.current)setBusy(false);}
   }
-  async function observe() {
+  async function observe(trigger: HTMLElement) {
     if (!policy?.activeRevision || busy || dirty) return;
     const current = generation.current;
-    setBusy(true); setError(undefined); setObservation(undefined);
+    start(trigger); setObservation(undefined);
     try {
       const result = await observeMetadataRoute(identity, policy.activeRevision);
       if (current !== generation.current) return;
@@ -135,9 +151,9 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
     } catch (failure) { if (current === generation.current) setError(message(failure)); }
     finally { if (current === generation.current) setBusy(false); }
   }
-  async function loadHistory(page = 1) {
+  async function loadHistory(page = 1, trigger?: HTMLElement) {
     const current = generation.current, request = ++historySerial.current;
-    setBusy(true); setError(undefined);
+    start(trigger);
     try {
       const result = await listMetadataRouteRevisions(identity, { pageNo: page, pageSize: 10 });
       if (current === generation.current && request === historySerial.current) {
@@ -204,13 +220,13 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
           <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>分桶标识在放量期间保持不变，同一主体会稳定命中同一分组。</Typography.Paragraph>
         </Card>
         <Card size="small" title="排除灰度" extra={<Typography.Text type="secondary">优先返回稳定版本</Typography.Text>}>
-          <RouteConditionEditor valueEditor={conditionValueEditor} value={draft.excluded} descriptor={state.descriptor} disabled={disabled} emptyLabel="不排除任何主体" onChange={excluded => edit({ ...draft, excluded })} />
+          <RouteConditionEditor issue={issue} valueEditor={conditionValueEditor} value={draft.excluded} descriptor={state.descriptor} disabled={disabled} emptyLabel="不排除任何主体" onChange={excluded => edit({ ...draft, excluded })} />
         </Card>
         {draft.rules.map((rule, index) => <Card key={rule.key} size="small" title={`规则 ${index + 1}`} extra={<Space>
           <Button size="small" disabled={disabled || index === 0} onClick={() => { const rules = [...draft.rules]; [rules[index - 1], rules[index]] = [rules[index], rules[index - 1]]; edit({ ...draft, rules }); }}>上移</Button>
           <Button size="small" disabled={disabled} onClick={() => edit({ ...draft, rules: draft.rules.filter((_, i) => i !== index) })}>删除规则</Button>
         </Space>}>
-          <RouteConditionEditor valueEditor={conditionValueEditor} value={rule.condition} descriptor={state.descriptor} disabled={disabled} onChange={condition => edit({ ...draft, rules: draft.rules.map((item, i) => i === index ? { ...item, condition } : item) })} />
+          <RouteConditionEditor issue={issue} valueEditor={conditionValueEditor} value={rule.condition} descriptor={state.descriptor} disabled={disabled} onChange={condition => edit({ ...draft, rules: draft.rules.map((item, i) => i === index ? { ...item, condition } : item) })} />
           <div style={{ marginTop: 16 }}>
             {rule.candidates.map((_, candidateIndex) => <Space key={candidateIndex} wrap style={{ display: 'flex', marginBottom: 8 }}>
               {candidateFields(rule, index, candidateIndex)}
@@ -235,20 +251,20 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
               {...numberInput(draft.health.maximumFailureBasisPoints, value => edit({ ...draft, health: { ...draft.health!, maximumFailureBasisPoints: value } }))} />
               {feedback('失败阈值')}</label>
             <Button disabled={disabled} onClick={()=>edit({...draft,health:{...draft.health!,automaticRollback:!draft.health!.automaticRollback}})}>{draft.health.automaticRollback?'超限撤回候选':'超限暂停'}</Button></>}
-            {policy?.active?.policy?.health&&<Button disabled={busy || dirty} onClick={()=>void observe()}>查看当前观测</Button>}
+            {policy?.active?.policy?.health&&<Button disabled={busy || dirty} onClick={event => void observe(event.currentTarget)}>查看当前观测</Button>}
           </Space>{observation&&<Typography.Paragraph>样本 {observation.sampleCount} · 失败 {observation.failureCount} · {outcomes[observation.outcome]}</Typography.Paragraph>}
         </Card>
         <label>变更说明<Input.TextArea {...field('变更说明')} value={reason} maxLength={500} disabled={busy} rows={2} onChange={event => { clearError(); setReason(event.target.value); }} placeholder="记录本次调整的目的" />{feedback('变更说明')}</label>
         <Space wrap>
-          {permissions.write && <Button type="primary" disabled={busy || (!dirty && Boolean(policy))} loading={busy} onClick={() => void mutate('save')}>保存草稿</Button>}
+          {permissions.write && <Button type="primary" disabled={busy || (!dirty && Boolean(policy))} loading={busy} onClick={event => void mutate('save', undefined, event.currentTarget)}>保存草稿</Button>}
           {permissions.write&&candidate&&<ActionPopconfirm title="服务器将当前完整受众冻结为新草稿，未来新增主体不会自动纳入。" onConfirm={()=>fullAudience()}><Button disabled={busy}>保存当前全量受众草稿</Button></ActionPopconfirm>}
           {permissions.activate && <ActionPopconfirm title="激活已保存规则，影响后续新请求？" onConfirm={() => mutate('activate')} disabled={!canActivate}>
-            <Button disabled={!canActivate}>激活已保存规则</Button>
+            <Button ref={activateButton} disabled={!canActivate}>激活已保存规则</Button>
           </ActionPopconfirm>}
           {permissions.pause && <ActionPopconfirm title="暂停候选，新请求使用稳定版本；无稳定基线的请求将不可执行。" onConfirm={() => mutate('pause')} disabled={busy || !policy?.activeRevision || policy.paused}>
             <Button disabled={busy || !policy?.activeRevision || policy.paused}>暂停灰度</Button>
           </ActionPopconfirm>}
-          <Button disabled={busy || !policy} onClick={() => void loadHistory()}>策略修订</Button>
+          <Button ref={historyButton} disabled={busy || !policy} onClick={event => void loadHistory(1, event.currentTarget)}>策略修订</Button>
         </Space>
         {historyOpen && <Card size="small" title="策略修订历史">
           <ResponsiveTable<RouteRevision>
@@ -256,7 +272,7 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
             rowKey="revision" size="small" pagination={false} scroll={{ x: 'max-content' }} dataSource={history} columns={[
             { title: '修订', dataIndex: 'revision' }, { title: '稳定版本', key: 'live', render: (_, row) => row.policy?.stableVersion?.version ?? '无稳定基线' },
             { title: '说明', dataIndex: 'reason' }, { title: '时间', dataIndex: 'changedAt', render: formatDateTime },
-            { title: '操作', key: 'actions', render: (_, row) => permissions.rollback && row.policy && row.revision !== policy?.currentRevision ? <ActionPopconfirm title={`用修订 ${row.revision} 创建并激活新的策略？`} onConfirm={() => mutate('rollback', row.revision)}>
+            { title: '操作', key: 'actions', render: (_, row) => permissions.rollback && row.policy && row.revision !== policy?.currentRevision ? <ActionPopconfirm returnFocusTo={() => historyButton.current} title={`用修订 ${row.revision} 创建并激活新的策略？`} onConfirm={() => mutate('rollback', row.revision)}>
               <Button type="link" disabled={busy || dirty}>回滚至此规则</Button></ActionPopconfirm> : null }
           ]} />
           <Pagination size="small" current={historyPage} total={historyTotal} pageSize={10} showSizeChanger={false} onChange={page => void loadHistory(page)} disabled={busy} />
@@ -268,7 +284,7 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
         <Radio.Button value="FOLLOW">跟随发布策略</Radio.Button><Radio.Button value="FIXED" disabled={!state.descriptor.fixedSupported}>指定版本</Radio.Button>
       </Radio.Group>
         {mode === 'FIXED' && <div><Input {...field('指定版本引用')} value={fixed} disabled={busy} style={{ width: 240 }} onChange={event => { clearError(); setFixed(event.target.value); setDecision(undefined); }} placeholder="原生版本 ID" />{feedback('指定版本引用')}</div>}
-        <Button disabled={busy || (mode === 'FIXED' && !fixed.trim())} onClick={() => void explain()}>解释当前上下文</Button>
+        <Button disabled={busy || (mode === 'FIXED' && !fixed.trim())} onClick={event => void explain(event.currentTarget)}>解释当前上下文</Button>
       </Space>
       <Typography.Paragraph type="secondary" style={{ marginTop: 12 }}>使用当前应用、租户与身份的已保存规则进行解释，不创建执行任务。</Typography.Paragraph>
       {decision ? <Descriptions size="small" column={{ xs: 1, sm: 2 }} items={[

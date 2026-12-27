@@ -1,7 +1,22 @@
-import type { RoutePolicyInput } from '../../entities/metadata-change/routingTypes';
+import type { RouteCondition, RoutePolicyInput } from '../../entities/metadata-change/routingTypes';
 import { internalId } from '../../shared/api/strictValues';
 
-export type RouteFieldIssue = { field: string; message: string };
+export type RouteFieldIssue = { field: string; message: string; condition?: RouteCondition };
+
+function missingValue(condition: RouteCondition | null): RouteFieldIssue | undefined {
+  if (!condition) return;
+  if (condition.kind === 'PREDICATE') {
+    if (!condition.values.length || condition.values.some(value => !value.trim())) {
+      return { field: '匹配值', message: '请选择匹配值', condition };
+    }
+    return;
+  }
+  if (!condition.children.length) return { field: '添加子条件', message: '请添加子条件', condition };
+  for (const child of condition.children) {
+    const missing = missingValue(child);
+    if (missing) return missing;
+  }
+}
 
 export function positiveLong(value: string) {
   try {
@@ -22,7 +37,11 @@ export function routePolicyIssue(draft: RoutePolicyInput, fullAudience = false):
   }
   // The full-audience endpoint replaces the custom rules with its own frozen audience.
   if (!fullAudience) {
+    const missingExclusion = missingValue(draft.excluded);
+    if (missingExclusion) return missingExclusion;
     for (const [index, rule] of draft.rules.entries()) {
+      const missingRuleValue = missingValue(rule.condition);
+      if (missingRuleValue) return missingRuleValue;
       const references = new Set<string>();
       let total = 0;
       for (const [position, candidate] of rule.candidates.entries()) {
