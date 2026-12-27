@@ -53,6 +53,7 @@ describe('ReportOperationsPanel', () => {
     await user.click(await screen.findByRole('button', { name: '确认清除' }));
     await waitFor(() => expect(invalidateCache).toHaveBeenCalledWith({}));
     expect(clear).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '报表' })).toHaveFocus());
   });
 
   it('retries only the failed panel and keeps the other readings and drilldown available', async () => {

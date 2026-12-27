@@ -142,6 +142,9 @@ test('从新建报表进入设计器，保存、校验和发布后进入新版�
   await expect(page).toHaveURL(/\/reports\/sales-test\/viewer/);
   await page.getByRole('button', { name: '运行报表' }).click();
   await expect(page.getByText('执行成功', { exact: true })).toBeVisible();
+  await button(page, '返回报表列表').click();
+  await page.getByRole('tab', { name: '运行运维' }).click();
+  await expect(page.locator('.report-cache-stats')).toContainText('命中9未命中2写入6失效1降级0条目3');
 });
 
 test('运行运维可展开趋势数据、取消清除、按版本清除并在刷新后保留统计', async ({ consolePage: page }) => {
@@ -162,8 +165,26 @@ test('运行运维可展开趋势数据、取消清除、按版本清除并在�
   await clear.click();
   await button(page, '确认清除').click();
   await expect(cache).toContainText('失效1');
+  await expect(cache).toContainText('条目1');
+  await expect(clear).toBeFocused();
   await button(page, '刷新运维数据').click();
   await expect(cache).toContainText('失效1');
+  await expect(cache).toContainText('条目1');
+  const runAndCheck = async (name: string) => {
+    await page.getByRole('tab', { name: '报表资源' }).click();
+    await button(page.locator('tr[data-row-key]').filter({ hasText: name }), '运行').click();
+    await button(page, '运行报表').click();
+    await expect(page.getByText('执行成功', { exact: true })).toBeVisible();
+    await button(page, '返回报表列表').click();
+    await page.getByRole('tab', { name: '运行运维' }).click();
+    await expect(cache).toBeVisible();
+  };
+  await runAndCheck('风险周报');
+  await expect(cache).toContainText('命中9未命中2写入4失效1');
+  await expect(cache).toContainText('条目1');
+  await runAndCheck('经营日报');
+  await expect(cache).toContainText('命中9未命中3写入5失效1');
+  await expect(cache).toContainText('条目2');
 });
 
 test('导出按钮从本次快照生成可读的工作簿、PDF 和图片', async ({ consolePage: page }) => {
@@ -228,6 +249,8 @@ test('从更多操作取消和确认报表归档，按归档状态筛选，重�
   await page.getByRole('button', { name: '重置', exact: true }).click();
   await expect(row).toContainText('已启用');
   await expect(run).toBeEnabled();
+  await page.getByRole('tab', { name: '运行运维' }).click();
+  await expect(page.locator('.report-cache-stats')).toContainText('失效1降级0条目1');
 });
 
 test('报表运维的失败记录导航带入报表和状态，详情可关闭，筛选重置后可查看成功结果', async ({ consolePage: page }) => {
@@ -890,4 +913,40 @@ test('提交响应丢失后按原请求重试，失焦按钮回到运行并只�
   await expect(
     page.getByRole('tabpanel', { name: '快照记录' }).locator('tr[data-row-key]').filter({ hasText: '风险周报' })
   ).toHaveCount(1);
+});
+
+test('全应用清理取消保持作用范围，确认后回到报表选择并保留快照与趋势', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '运行运维' }).click();
+  const trend = page.getByRole('region', { name: '近 24 小时趋势' });
+  const cache = page.getByRole('region', { name: '执行计划缓存' });
+  const stats = cache.locator('.report-cache-stats');
+  const clear = button(cache, '清除缓存');
+  const count = page.getByRole('region', { name: '快照存储' });
+  await expect(count).toContainText('快照数1');
+  await expect(stats).toContainText('条目2');
+  const failure = trend.getByText('失败', { exact: true });
+  await failure.click();
+  await button(trend, '查看数据表').click();
+  await expect(trend.getByRole('radio', { name: '失败' })).toBeChecked();
+  await cache.getByText('当前应用全部版本', { exact: true }).click();
+  await clear.click();
+  const confirm = page.getByRole('dialog', { name: '清除当前应用的全部报表缓存？' });
+  const cancel = button(confirm, '取消');
+  await expect(cancel).toBeFocused();
+  await cancel.press('Enter');
+  await expect(clear).toBeFocused();
+  await expect(stats).toContainText('条目2');
+  await clear.press('Enter');
+  await button(confirm, '确认清除').click();
+  await expect(confirm).toBeHidden();
+  await expect(cache.getByRole('combobox', { name: '报表' })).toBeFocused();
+  await expect(cache.getByRole('radio', { name: '指定版本' })).toBeChecked();
+  await expect(clear).toBeDisabled();
+  await expect(stats).toContainText('条目0');
+  await expect(stats).toContainText('失效1');
+  await button(page, '刷新运维数据').click();
+  await expect(trend.getByRole('row', { name: /3 1 0 1 .*KB/ })).toBeVisible();
+  await expect(button(trend, '查看图表')).toBeVisible();
+  await expect(count).toContainText('快照数1');
+  await expect(stats).toContainText('条目0');
 });

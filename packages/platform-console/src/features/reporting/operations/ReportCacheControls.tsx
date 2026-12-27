@@ -1,6 +1,6 @@
 import { DeleteOutlined } from '@ant-design/icons';
 import { Button, Form, Radio, Typography } from 'antd';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import type { InvalidateReportPlanCachePayload, ReportOperationsCacheStats } from '../../../entities/reporting/operationsTypes';
 import { useConfirmAction, useFeedback } from '../../../shared/design/useFeedback';
@@ -21,6 +21,7 @@ type Props = {
 };
 
 export function ReportCacheControls({ disabled, loadReportOptions, loadVersionOptions, invalidateCache, onSuccess }: Props) {
+  const reportControlId = useId();
   const [wholeApp, setWholeApp] = useState(false);
   const [reportId, setReportId] = useState<string>();
   const [versionId, setVersionId] = useState<string>();
@@ -48,6 +49,7 @@ export function ReportCacheControls({ disabled, loadReportOptions, loadVersionOp
       title: wholeApp ? '清除当前应用的全部报表缓存？' : '清除指定版本的报表缓存？',
       content: `将清除${target}的执行计划缓存。下次运行时会重新编译，已有快照会保留。`,
       okText: '确认清除', danger: true,
+      returnFocusTo: () => document.getElementById(reportControlId),
       onConfirm: () => lock.run(async () => {
         const current = requests.begin('invalidate');
         const cache = await invalidateCache(payload);
@@ -66,8 +68,8 @@ export function ReportCacheControls({ disabled, loadReportOptions, loadVersionOp
       options={[{ label: '指定版本', value: false }, { label: '当前应用全部版本', value: true }]} />
     {wholeApp ? <Typography.Text type="danger">此操作会影响当前应用下所有报表的执行计划缓存。</Typography.Text> : <>
       <div className="report-cache-selectors">
-        <Form.Item label="报表" htmlFor="report-operations-cache-report">
-          <ReportSelect catalog={reports} id="report-operations-cache-report" placeholder="选择报表" value={reportId}
+        <Form.Item label="报表" htmlFor={reportControlId}>
+          <ReportSelect catalog={reports} id={reportControlId} placeholder="选择报表" value={reportId}
             disabled={lock.pending} allowClear onChange={selectReport} />
         </Form.Item>
         <Form.Item label="版本" htmlFor="report-operations-cache-version">

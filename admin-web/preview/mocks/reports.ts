@@ -105,15 +105,32 @@ export function createReportsDemo(
   const sharing = createShareSession('demo-report-');
   const submitted = new Map<string, Execution>();
   const running = new Map<string, () => void>();
-  const cache = {
-    hits: '8',
-    misses: '2',
-    puts: '4',
-    invalidations: '0',
-    degraded: '0',
-    estimatedSize: '10',
-    hitRate: 0.8
-  };
+  // Prior activity in this demo. Seeding the two published versions and the
+  // initial successful execution adds two writes and one hit below.
+  const plans = new Set<string>();
+  let hits = 7;
+  let misses = 2;
+  let puts = 2;
+  let invalidations = 0;
+  function cacheStats() {
+    return {
+      hits: String(hits),
+      misses: String(misses),
+      puts: String(puts),
+      invalidations: String(invalidations),
+      degraded: '0',
+      estimatedSize: String(plans.size),
+      hitRate: hits / (hits + misses)
+    };
+  }
+  function cachePlan(versionId: string) {
+    plans.add(versionId);
+    puts++;
+  }
+  function invalidatePlan(versionId: string) {
+    plans.delete(versionId);
+    invalidations++;
+  }
   const owner = { requesterId: '1001', displayName: '常飞', username: 'admin' };
   const versionOf = (reportId: string, id?: string | null) =>
     record(versions, (v) => v.id === id && v.reportDefinitionId === reportId);
@@ -134,6 +151,7 @@ export function createReportsDemo(
     versions.unshift(item);
     if (published) {
       validate(item);
+      cachePlan(item.id);
       report.currentPublishedVersionId = id;
     } else report.currentDraftVersionId = id;
     return item;
@@ -194,6 +212,11 @@ export function createReportsDemo(
     function finish() {
       execution.finishedAt = now();
       try {
+        if (plans.has(source.id)) hits++;
+        else {
+          misses++;
+          cachePlan(source.id);
+        }
         const result = calculate(source, parameters);
         if (result.diagnostics.length)
           throw new MockFailure(result.diagnostics[0].message, 400, result.diagnostics[0].code);
@@ -333,7 +356,7 @@ export function createReportsDemo(
     enabled: true
   });
 
-  function operations(path: string) {
+  function operations(path: string, body: Fields) {
     const failures = executions
       .filter((item) => item.status === 'FAILED')
       .map((item) => ({ ...item, executionId: item.id }));
@@ -344,7 +367,7 @@ export function createReportsDemo(
           activeExecutions: String(executions.filter((item) => item.status === 'RUNNING').length),
           activeExports: '0',
           recentFailures: String(failures.length),
-          cache,
+          cache: cacheStats(),
           failures,
           storage: [
             {
@@ -379,9 +402,15 @@ export function createReportsDemo(
           ]
         };
       case 'cache/invalidate':
-        cache.invalidations = String(Number(cache.invalidations) + 1);
-        cache.estimatedSize = '0';
-        return cache;
+        if (body.reportVersionId == null) {
+          plans.clear();
+          invalidations++;
+        } else {
+          if (typeof body.reportVersionId !== 'string' || !/^[1-9]\d*$/.test(body.reportVersionId))
+            throw new MockFailure('报表版本无效', 400, 'REPORT_INVALID_REQUEST');
+          invalidatePlan(body.reportVersionId);
+        }
+        return cacheStats();
       default:
         return undefined;
     }
@@ -406,7 +435,7 @@ export function createReportsDemo(
             params
           );
     }
-    if (key === 'operations') return operations(path.slice('/reports/operations/'.length));
+    if (key === 'operations') return operations(path.slice('/reports/operations/'.length), body);
     if (!key) {
       if (method === 'GET')
         return pageOf(
@@ -486,6 +515,7 @@ export function createReportsDemo(
         Object.assign(report, { versionNo, updatedAt: now() });
         return draft;
       }
+      if (action === 'archive' && report.currentPublishedVersionId) invalidatePlan(report.currentPublishedVersionId);
       Object.assign(report, {
         enabled: action === 'enable',
         archivedAt: action === 'archive' ? now() : null,
@@ -511,12 +541,19 @@ export function createReportsDemo(
         validation: null,
         definitionContentDigest: 'demo-' + draft.id + '-' + versionNo
       });
+      invalidatePlan(draft.id);
       report.updatedAt = now();
       return draft;
     }
-    if (method === 'POST' && action === 'validate') return validate(draft);
+    if (method === 'POST' && action === 'validate') {
+      if (validate(draft).validation?.successful) cachePlan(draft.id);
+      else invalidatePlan(draft.id);
+      return draft;
+    }
     if (method === 'POST' && action === 'publish') {
       if (!validate(draft).validation?.successful) throw new MockFailure('请先通过报表校验');
+      if (report.currentPublishedVersionId) invalidatePlan(report.currentPublishedVersionId);
+      cachePlan(draft.id);
       Object.assign(draft, { status: 'PUBLISHED', versionNo, updatedAt: now(), publishedAt: now() });
       Object.assign(report, {
         currentPublishedVersionId: draft.id,
