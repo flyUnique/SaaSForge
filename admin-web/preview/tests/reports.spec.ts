@@ -350,14 +350,53 @@ test('快照整本打印渲染实际工作表，打印结束清理预览，重�
     };
   });
   const print = button(page, '打印整本报表');
+  const request = /\/report-snapshots\/\d+\/viewer$/;
+  const release = await holdRequest(page, request, 'GET');
+  await print.click();
+  const cancel = button(page, '取消打印准备');
+  await expect(cancel).toBeVisible();
+  await cancel.press('Enter');
+  await release();
+  await expect(cancel).toBeHidden();
+  await expect(print).toBeFocused();
+  await expect(grid).toContainText('18260');
+  // The second authorization runs after the temporary frame is mounted.
+  const firstCheck = await holdRequest(page, request, 'GET');
+  await print.click();
+  await expect(cancel).toBeVisible();
+  const finalCheck = await holdRequest(page, request, 'GET');
+  await firstCheck();
+  const frame = page.locator('iframe[title="完整工作簿打印"]');
+  await expect(frame).toHaveCount(1);
+  await cancel.click();
+  await expect(frame).toHaveCount(0);
+  await finalCheck();
+  await expect(print).toBeFocused();
+  await interrupt(page, request, 'send', 'GET');
+  await print.click();
+  const retry = button(page, '重试打印');
+  await expect(retry).toBeVisible();
+  await expect(button(page, '异步导出完整 PDF')).toBeEnabled();
+  await expect(frame).toHaveCount(0);
+  expect(printed).toEqual([]);
+  const search = page.getByRole('textbox', { name: '查找当前页单元格' });
   for (const count of [1, 2]) {
-    await print.click();
+    if (count === 1) await retry.click();
+    else {
+      const authorize = await holdRequest(page, request, 'GET');
+      await print.click();
+      await expect(cancel).toBeVisible();
+      await search.fill('华东');
+      await expect(grid.locator('[aria-current="true"]')).toHaveText('华东');
+      await authorize();
+    }
     await expect.poll(() => printed.length).toBe(count);
     expect(printed[count - 1]).toContain('华东');
     expect(printed[count - 1]).toContain('18260');
-    await expect(page.locator('iframe[title="完整工作簿打印"]')).toHaveCount(0);
+    await expect(frame).toHaveCount(0);
     await expect(grid).toContainText('18260');
     await expect(print).toBeEnabled();
+    await expect(count === 1 ? print : search).toBeFocused();
   }
 });
 

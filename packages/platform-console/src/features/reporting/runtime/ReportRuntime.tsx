@@ -158,7 +158,7 @@ export function ReportRuntime({ toolbarTarget, allowedExportFormats, printAnnota
   }
   const toolbar = <div className="report-result-actions" role="group" aria-label="结果操作">
     {!custom && permissions?.print !== false && <>
-      <Button icon={<PrinterOutlined aria-hidden />} aria-label="打印整本报表" loading={workbookPrint.busy}
+      <Button ref={workbookPrint.printButton} icon={<PrinterOutlined aria-hidden />} aria-label="打印整本报表" loading={workbookPrint.busy}
         onClick={() => void workbookPrint.print()}>{compact ? '打印' : '打印整本报表'}</Button>
       {workbookPrint.busy && <Button onClick={workbookPrint.cancel}>取消打印准备</Button>}
     </>}

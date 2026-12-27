@@ -34,7 +34,7 @@ export function ReportParameterForm({ definitions, values, errors = {}, lockedPa
     const date = value === '' ? null : dayjs(value);
     const dateTime = parameter.valueType === 'DATETIME';
     const dateFormat = dateTime ? 'YYYY-MM-DD HH:mm:ss.SSS' : 'YYYY-MM-DD';
-    return <Form.Item key={key} htmlFor={id} required={parameter.required}
+    return <Form.Item key={key} data-parameter-key={key} htmlFor={id} required={parameter.required}
       label={<>{label}{locked && <Tooltip title="由业务页面指定，无法修改"><LockOutlined aria-label="已锁定" /></Tooltip>}</>}
       validateStatus={errors[key] ? 'error' : undefined} help={errors[key] && <span id={`${id}-error`}>{errors[key]}</span>}>
       {parameter.valueType === 'BOOLEAN'

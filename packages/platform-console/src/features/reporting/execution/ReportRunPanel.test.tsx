@@ -15,6 +15,7 @@ describe('ReportRunPanel', () => {
   it('focuses a missing field, submits from the keyboard and flags changed parameters without rerunning', async () => {
     const submit = vi.spyOn(reportingApi, 'submitExecution').mockResolvedValue(execution('SUCCEEDED', true));
     render(<ReportRunPanel reportCode="test" definition={{ ...definition(), parameters: [
+      { parameterKey: 'query', valueType: 'TEXT', required: false },
       { parameterKey: 'region', valueType: 'TEXT', required: true },
       { parameterKey: 'site', valueType: 'TEXT', required: true }
     ] }} lockedParameterKeys={['site']} initialParameters={{ site: { type: 'TEXT', value: '上海' } }} />);
@@ -26,10 +27,16 @@ describe('ReportRunPanel', () => {
     await screen.findByText('执行成功');
     fireEvent.change(field, { target: { value: '华南' } });
     expect(screen.getByText(/当前结果仍为上次运行的快照/)).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: '恢复提交参数' }));
+    const restore = screen.getByRole('button', { name: '恢复提交参数' });
+    restore.focus();
+    fireEvent.click(restore);
+    expect(field).toHaveFocus();
     expect(field).toHaveValue('华东');
     expect(screen.queryByText(/当前结果仍为上次运行的快照/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '重置参数' }));
+    const reset = screen.getByRole('button', { name: '重置参数' });
+    reset.focus();
+    fireEvent.click(reset);
+    expect(field).toHaveFocus();
     expect(field).toHaveValue('');
     expect(screen.getByLabelText('site')).toHaveValue('上海');
     expect(screen.getByLabelText('site')).toBeDisabled();

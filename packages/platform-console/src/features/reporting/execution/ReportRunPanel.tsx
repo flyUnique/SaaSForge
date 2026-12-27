@@ -44,6 +44,7 @@ export function ReportRunPanel({ reportCode, embedded = false, reportVersionId, 
   const shownResult = useRef<string>();
   const parametersId = useId();
   const parameterSection = useRef<HTMLDivElement>(null);
+  const parameterToggle = useRef<HTMLButtonElement>(null);
   const focusFirstError = useRef(false);
   const [execution, setExecution] = useState<ReportExecutionView>();
   const [error, setError] = useState<string>();
@@ -208,6 +209,16 @@ export function ReportRunPanel({ reportCode, embedded = false, reportVersionId, 
     }
   }, [snapshot, changedSinceRun, compact, embedded]);
 
+  function restoreValues(next: typeof values) {
+    setValues(next);
+    setFieldErrors({});
+    const changed = definition.parameters.find(({ parameterKey }) => next[parameterKey] !== values[parameterKey]);
+    const fields = parameterSection.current?.querySelectorAll<HTMLElement>('[data-parameter-key]');
+    const item = !collapsed && fields && Array.from(fields).find(field => field.dataset.parameterKey === changed?.parameterKey);
+    const input = item && item.querySelector<HTMLInputElement>('input:not(:disabled):not([type="hidden"])');
+    (input || parameterToggle.current)?.focus();
+  }
+
   function updateValues(next: typeof values) {
     setValues(next);
     setFieldErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => next[key] === values[key])));
@@ -225,13 +236,13 @@ export function ReportRunPanel({ reportCode, embedded = false, reportVersionId, 
       </div>}
       <Space wrap className="report-run__actions">
         {hasInputs && <>
-          <Button type="text" size="small" icon={collapsed ? <DownOutlined aria-hidden /> : <UpOutlined aria-hidden />}
+          <Button ref={parameterToggle} type="text" size="small" icon={collapsed ? <DownOutlined aria-hidden /> : <UpOutlined aria-hidden />}
             aria-controls={parametersId} aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}>
             {collapsed ? '展开参数' : '收起参数'}
           </Button>
           {!collapsed && <Tooltip title="恢复初始参数">
             <Button aria-label="重置参数" icon={<ReloadOutlined />} disabled={!hasEdits || submitting}
-              onClick={() => { setValues(defaults); setFieldErrors({}); }}>重置</Button>
+              onClick={() => restoreValues(defaults)}>重置</Button>
           </Tooltip>}
         </>}
         <Button aria-label="运行报表" type="primary" icon={<CaretRightOutlined aria-hidden />} loading={submitting}
@@ -245,7 +256,7 @@ export function ReportRunPanel({ reportCode, embedded = false, reportVersionId, 
     {changedSinceRun && (execution?.snapshotAvailable || pending || retryCommand) &&
       <Alert type="warning" showIcon message={retryCommand ? '参数已更改。重试原请求会沿用之前的参数。'
         : pending ? '参数已更改，正在执行的任务仍使用提交时的参数。' : '参数已更改，当前结果仍为上次运行的快照。'}
-        action={<Button size="small" disabled={submitting} onClick={() => { if (submittedInputs) setValues(submittedInputs); setFieldErrors({}); }}>恢复提交参数</Button>} />}
+        action={<Button size="small" disabled={submitting} onClick={() => submittedInputs && restoreValues(submittedInputs)}>恢复提交参数</Button>} />}
     {error && <Alert type="error" showIcon closable message={error} onClose={() => setError(undefined)} />}
     {pending && (!canReadExecution || !gateway.getExecution) && <Alert type="info" showIcon message={`执行 ${execution.id} 已提交，当前无权查看执行状态。请联系管理员核对权限。`} />}
     {pending && canReadExecution && pollStop && <Alert type="warning" showIcon message={pollStop.message}

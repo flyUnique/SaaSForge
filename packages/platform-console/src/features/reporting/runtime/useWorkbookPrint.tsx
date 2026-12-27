@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import type { ReportWorkbookViewDefinition } from '../../../entities/reporting/definitionTypes';
 import type { ReportSnapshotView } from '../../../entities/reporting/snapshotTypes';
+import { focusDrawerResult } from '../../../shared/utils/overlayFocus';
 import { loadCompleteWorkbook } from '../viewer/loadCompleteWorkbook';
 import { WorkbookPrintDocument, type WorkbookPrintAnnotation } from '../viewer/WorkbookPrintDocument';
 import type { ReportRuntimeGateway } from './ReportRuntimeGateway';
@@ -12,6 +13,7 @@ export function useWorkbookPrint(definition: ReportWorkbookViewDefinition | unde
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const current = useRef<AbortController>();
+  const printButton = useRef<HTMLButtonElement>(null);
   const surface = useRef<{ frame: HTMLIFrameElement; root: Root }>();
   const dispose = useCallback(() => {
     current.current?.abort(); current.current = undefined; setBusy(false);
@@ -49,11 +51,21 @@ export function useWorkbookPrint(definition: ReportWorkbookViewDefinition | unde
       controller.signal.throwIfAborted();
       if (receipt.id !== snapshot.id || receipt.reportVersionId !== snapshot.reportVersionId
           || receipt.executionId !== snapshot.executionId) throw new Error('打印授权已变化');
-      frame.contentWindow.addEventListener('afterprint', dispose, { once: true });
+      const previous = document.activeElement;
+      frame.contentWindow.addEventListener('afterprint', () => {
+        if (current.current !== controller) return;
+        dispose();
+        const origin = previous instanceof HTMLElement && previous.isConnected && previous !== document.body
+          ? previous : printButton.current;
+        focusDrawerResult(origin, frame);
+      }, { once: true });
       frame.contentWindow.focus(); frame.contentWindow.print();
     } catch (caught) {
       if (!controller.signal.aborted) { setError(caught instanceof Error ? caught.message : '打印准备失败'); dispose(); }
     } finally { if (current.current === controller) setBusy(false); }
   }, [enabled, definition, snapshot, busy, dispose, gateway, annotation]);
-  return { print, busy, error, cancel: () => { dispose(); setBusy(false); } };
+  return { print, printButton, busy, error, cancel: () => {
+    dispose();
+    printButton.current?.focus();
+  } };
 }
