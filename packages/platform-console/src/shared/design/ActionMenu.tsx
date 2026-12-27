@@ -12,7 +12,7 @@ export type ActionMenuItem = {
 
 type Props = Omit<ButtonProps, 'onClick' | 'onKeyDown'> & {
   'aria-label': string;
-  items: ActionMenuItem[];
+  items: (ActionMenuItem | { type: 'divider'; key: string })[];
 };
 
 export function ActionMenu({ items, disabled, 'aria-label': label, ...button }: Props) {
@@ -32,21 +32,25 @@ export function ActionMenu({ items, disabled, 'aria-label': label, ...button }: 
 
   return <Dropdown trigger={['click']} destroyOnHidden placement="bottomRight"
     open={open} onOpenChange={setOpen}
-    menu={{ id: menuId, items: items.map(({ onClick, ...item }) => ({
-      ...item,
-      disabled: disabled || item.disabled,
-      onClick: ({ domEvent }) => {
-        if (domEvent.type === 'keydown') domEvent.preventDefault();
-        setOpen(false);
-        // An overlay must capture the row button, not a menu item about to unmount.
-        if (trigger.current) {
-          trigger.current.focus({ preventScroll: true });
-          onClick(trigger.current);
+    menu={{ id: menuId, items: items.map(entry => {
+      if ('type' in entry) return entry;
+      const { onClick, ...item } = entry;
+      return {
+        ...item,
+        disabled: disabled || item.disabled,
+        onClick: ({ domEvent }) => {
+          if (domEvent.type === 'keydown') domEvent.preventDefault();
+          setOpen(false);
+          // An overlay must capture the row button, not a menu item about to unmount.
+          if (trigger.current) {
+            trigger.current.focus({ preventScroll: true });
+            onClick(trigger.current);
+          }
         }
-      }
-    })) }}>
+      };
+    }) }}>
     <Button {...button} ref={trigger} aria-label={label} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
-      disabled={disabled || items.every(item => item.disabled)}
+      disabled={disabled || items.every(item => 'type' in item || item.disabled)}
       onKeyDown={event => {
         if (event.key === 'ArrowDown') {
           event.preventDefault();

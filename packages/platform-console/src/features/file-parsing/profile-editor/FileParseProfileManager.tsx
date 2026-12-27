@@ -3,6 +3,7 @@ import { FilterPanel } from '../../../shared/design/FilterPanel';
 import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
 import { useAuth } from '../../auth/AuthProvider';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
+import { captureOverlayOpener } from '../../../shared/hooks/useOverlayFocusRestore';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { usePageFeedback } from '../../../shared/design/usePageFeedback';
@@ -126,6 +127,8 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   const [createPage, setCreatePage] = useState<FileParseProfileEditorPage>('input');
   const [historyOpen, setHistoryOpen] = useState(false);
   const createEditorRef = useRef<FileParseProfileDefinitionEditorHandle>(null);
+  const draftAction = useRef<HTMLButtonElement>(null);
+  const returnToAction = useRef<ReturnType<typeof captureOverlayOpener>>();
   const detailEditorRef = useRef<FileParseProfileDefinitionEditorHandle>(null);
   const [profiles, setProfiles] = useState<FileParseProfileSummary[]>([]);
   const [profileFilters, setProfileFilters] = useState<ProfileFilters>(initialFilters);
@@ -162,6 +165,13 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   const canDisable = usePermissionRequirement({ permissions: ['file-parsing:profile:disable'] });
   const detailInteraction = useEditorInteraction({ open: detailOpen, identity: detail?.profileCode, onClose: closeDetail });
   const modalEditor1 = useEditorInteraction({ open: createOpen, busy: actionKey === 'create', onClose: () => setCreateOpen(false) });
+  useEffect(() => {
+    if (detailInteraction.pending || !returnToAction.current) return;
+    const restore = returnToAction.current;
+    returnToAction.current = undefined;
+    restore();
+  }, [detail, detailInteraction.pending]);
+
   const navigationPending = detailInteraction.pending || modalEditor1.pending;
   const navigationDirty = detailDirty || (createOpen && createDirty);
   function markCreateDirty() { setCreateDirty(true); modalEditor1.markDirty(); }
@@ -586,8 +596,11 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   }
 
   async function runDetailAction(key: string, action: (isCurrent: () => boolean) => Promise<void>) {
+    // Busy buttons may lose focus. Creating a draft replaces the trigger with Save or Edit.
+    if (detailInteraction.isLocked()) return;
+    returnToAction.current = captureOverlayOpener(undefined, key === 'create-draft' ? () => draftAction.current : undefined);
+    setActionKey(key);
     return detailInteraction.submit(async (isCurrent) => {
-      setActionKey(key);
       try {
         await action(isCurrent);
       } catch (error) {
@@ -684,8 +697,9 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   }
 
 
-  const saveDraftButton = canEditVersion ? <Button type="primary" aria-label="保存草稿" icon={<SaveOutlined />}
-    disabled={detailInteraction.pending || !catalog} loading={actionKey === 'save-draft'} onClick={() => void handleSaveDraft()}>保存草稿</Button> : undefined;
+  const saveDraftButton = canEditVersion ? <Button ref={draftAction} type="primary" aria-label="保存草稿" icon={<SaveOutlined />}
+    disabled={Boolean(actionKey && actionKey !== 'save-draft') || !catalog}
+    aria-busy={actionKey === 'save-draft'} loading={actionKey === 'save-draft'} onClick={() => void handleSaveDraft()}>保存草稿</Button> : undefined;
   const workspaceActions = detail && <FileParseProfileActions busy={detailInteraction.pending} dirty={detailDirty} hasDraft={Boolean(draft)} canWrite={canWrite}
     invalid={validation?.valid === false} canPublish={canPublish} canDisable={canDisable} canCreateDraft={canCreateDraft} active={detail.status === 'ACTIVE'} action={actionKey}
     onRefresh={requestRefreshDetail} onHistory={() => setHistoryOpen(true)} onCreateDraft={handleCreateDraft}
@@ -739,7 +753,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
     onBack={() => void navigation.onBack()} backLabel={returningToDetail ? '返回来源页面' : '返回列表'} backDisabled={detailInteraction.pending}
     footer={workspaceFooter}
     navigation={mode === 'editor' && detail ? <Menu aria-label="配置分区" mode={mobile ? 'horizontal' : 'inline'} selectedKeys={[detailPage]} items={profileEditorPages.map((key, index) => ({ key, label: profileEditorPageTitles[index], disabled: detailInteraction.pending }))} onClick={({ key }) => setDetailPage(key as FileParseProfileEditorPage)} /> : undefined}
-    actions={mode === 'detail' && canWrite && detail ? <Button type="primary" onClick={() => openWorkspace('editor')}>编辑配置</Button> : undefined}>
+    actions={mode === 'detail' && canWrite && detail ? <Button ref={draftAction} type="primary" onClick={() => openWorkspace('editor')}>编辑配置</Button> : undefined}>
     {editorBody}
   </ManagementWorkspace>;
 
