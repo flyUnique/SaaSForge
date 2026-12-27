@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { zipSync } from 'fflate';
 import { openMenu, test, choose, mockClipboard } from './console';
 import { holdRequest, interrupt } from './mockTransport';
+import { localToolSchema } from '../mocks/parseToolSchema';
 
 async function catalog(page: Page) {
   await openMenu(page, '/platform/file-parsing/tools');
@@ -370,7 +371,14 @@ test('表达式选择提供者、校验结果类型，改变变量后再次执�
   await expect(submit).toBeDisabled();
   await choose(page, dialog.getByRole('combobox', { name: '表达式提供者' }), 'AVIATOR · 1 · SAFE_V1');
   await dialog.getByLabel('表达式源码').fill('amount >= 100');
-  await edit(dialog, '变量结构', { type: 'object', properties: { amount: { type: 'number' } } });
+  await edit(dialog, '变量结构', { type: 'object', properties: { amount: { type: 'number' } }, required: ['amount'] });
+  await submit.click();
+  const feedback = dialog.getByRole('group', { name: '工具调试反馈' });
+  await expect(feedback).toContainText('缺少必填字段 amount');
+  await edit(dialog, '测试输入', { amount: '150' });
+  await submit.click();
+  await expect(feedback).toContainText('number');
+  await expect(dialog.getByLabel('工具 JSON 输出')).toHaveCount(0);
   await edit(dialog, '测试输入', { amount: 150 });
   expect((await execute(dialog, 'value')).value).toBe(true);
   const before = await runId(dialog);
@@ -378,6 +386,15 @@ test('表达式选择提供者、校验结果类型，改变变量后再次执�
   await submit.click();
   await expect(dialog.getByLabel('工具 JSON 输出')).toContainText('"value": false');
   expect(await runId(dialog)).not.toBe(before);
+  const expression = dialog.getByLabel('表达式源码');
+  await expression.fill('amount > 9007199254740992');
+  await edit(dialog, '测试输入', '{"amount":9007199254740993}');
+  await submit.click();
+  await expect(dialog.getByLabel('工具 JSON 输出')).toContainText('"value": true');
+  await expression.fill('amount >= 0.10000000000000000002');
+  await edit(dialog, '测试输入', '{"amount":0.10000000000000000001}');
+  await submit.click();
+  await expect(dialog.getByLabel('工具 JSON 输出')).toContainText('"value": false');
 });
 
 test('按序收集多页、候选归一化、映射字段与聚合不同输入', async ({ consolePage: page }) => {
@@ -531,4 +548,98 @@ test('工具执行回执丢失后查回原任务，再次执行时保留已转�
   await main.getByRole('button', { name: '查询' }).click();
   await expect(rows).toHaveCount(2);
   for (const id of [first, second]) await expect(rows.filter({ hasText: id })).toContainText('成功');
+});
+
+test('新激活的共享模板约束工具变量，输出结构中的引用限于当前文档，修正后再执行', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/ai/use-cases');
+  const info = page.getByRole('dialog').last();
+  const shared = page.locator('main tr[data-row-key]').filter({ hasText: 'document-summary' });
+  await shared.getByText('查看').click();
+  await info.getByText('编辑 App 共享').click();
+  await info.getByText('新建共享草稿').click();
+  await info.locator('#variableSchemaJson').fill(
+    JSON.stringify({
+      type: 'object',
+      properties: {
+        page: { type: 'object' },
+        outputSchema: { type: 'object' },
+        region: { type: 'string', enum: ['华北', '华南'] }
+      },
+      required: ['page', 'outputSchema', 'region'],
+      additionalProperties: false
+    })
+  );
+  await info.getByText('保存草稿', { exact: true }).click();
+  await info.getByText('激活草稿').click();
+  await expect(info).toContainText('新建共享草稿');
+  await page.keyboard.press('Escape');
+  await expect(info).toBeHidden();
+  const { debug } = await catalog(page);
+  const dialog = await debug('document.ai-extract');
+  await upload(dialog);
+  const picker = dialog.getByRole('combobox', { name: 'AI 授权目标' });
+  await choose(page, picker, 'document-summary · 3');
+  const alert = dialog.getByRole('group', { name: '工具调试反馈' });
+  const submit = dialog.getByRole('button', { name: '执行工具' });
+  const result = dialog.getByLabel('工具 JSON 输出');
+  await submit.click();
+  await expect(alert).toContainText('region');
+  await expect(alert).toBeFocused();
+  await expect(result).toHaveCount(0);
+  await edit(dialog, '模板变量', { region: '华中' });
+  await submit.click();
+  await expect(alert).toContainText('枚举');
+  await edit(dialog, '模板变量', { region: '华南', extra: '未知' });
+  await submit.click();
+  await expect(alert).toContainText('extra');
+  await dialog.getByRole('button', { name: '删除模板变量 1.2', exact: true }).click();
+  await expect(dialog.getByLabel('模板变量键 1.1')).toBeFocused();
+  await expect(dialog.getByLabel('模板变量 JSON 源码')).toHaveValue('{"region":"华南"}');
+  const structure = {
+    type: 'object',
+    properties: { summary: { $ref: 'https://example.invalid/summary' } },
+    $defs: { title: { type: 'string' } }
+  };
+  await edit(dialog, '输出结构', structure);
+  const ref = dialog.getByLabel('输出结构值 1.2.1.1', { exact: true });
+  for (const pointer of ['https://example.invalid/summary', '#/$defs/missing', '#']) {
+    await ref.fill(pointer);
+    await submit.click();
+    await expect(alert).toContainText('输出结构');
+    await expect(alert).toBeFocused();
+    await expect(result).toHaveCount(0);
+    await expect(ref).toHaveValue(pointer);
+  }
+  await ref.fill('#/$defs/title');
+  const output = await execute(dialog, 'nativeInvocationId');
+  expect(Object.keys(output.candidate)).toEqual(['summary']);
+  expect(output.candidate.summary).toContain('资料提交确认单');
+});
+
+test('工具变量约束和输出结构只解析 Schema 位置，允许本地锚点和共享子结构', () => {
+  const title = { type: 'string', $anchor: 'title' };
+  const schema = {
+    $schema: 'https://json-schema.org/draft/2020-12/schema',
+    $defs: { 'a/b': title },
+    properties: { title: { $ref: '#/$defs/a~1b' }, summary: { $ref: '#title' } },
+    additionalProperties: false,
+    default: { $ref: '普通数据' },
+    examples: [{ $ref: 'https://example.invalid/sample' }]
+  };
+  const verify = (input: unknown) => localToolSchema(input, '输出结构');
+  expect(verify(schema)).toEqual(schema);
+  for (const invalid of [
+    { $ref: '#/default', default: { type: 'string' } },
+    { $id: 'https://example.invalid/root' },
+    { $defs: { first: title, second: { $dynamicAnchor: 'title' } } },
+    { allOf: [{ if: { contains: { $dynamicRef: 'other.json' } } }] },
+    { $defs: { a: { $ref: '#/$defs/b' }, b: { $ref: '#/$defs/a' } } },
+    { properties: { name: { $ref: '#bad%ZZ' } } },
+    { properties: [] },
+    { oneOf: {} }
+  ])
+    expect(() => verify(invalid)).toThrow(/输出结构/);
+  const nested = (count: number) => Array.from({ length: count }).reduce<object>((child) => ({ items: child }), {});
+  expect(verify(nested(64))).toBeDefined();
+  expect(() => verify(nested(65))).toThrow(/输出结构/);
 });

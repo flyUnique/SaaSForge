@@ -1,7 +1,9 @@
+import { checkToolInput, localToolSchema } from './parseToolSchema';
 import { createFlowCatalog, flowExpressionProvider } from './parseStageFlow';
 import schemas from './parseStageSchemas.json';
 import type { ToolDebugRun } from '../../../packages/platform-console/src/shared/api/fileParsingToolDebugApi';
 import {
+  objectValue,
   pageOf,
   record,
   MockFailure,
@@ -73,15 +75,22 @@ export function createParseTools(enqueue: Enqueue, extractionProfiles: Extractio
     }
     const unexpected = Object.keys(execution).find((key) => !allowed.has(key));
     if (unexpected !== undefined) throw new MockFailure('不支持的执行配置字段：' + unexpected);
+    if (tool.requiresOutputSchema) localToolSchema(execution.outputSchema, '输出结构');
+    if (tool.inputKind === 'EXPRESSION')
+      checkToolInput(localToolSchema(execution.inputSchema, '变量结构'), input, '测试输入');
     for (const kind of tool.targetKinds) {
       const selected = execution.executionProfile as Fields | undefined;
-      if (
-        !selected ||
-        !targets(kind).some(
-          ({ execution: { executionProfile: p } }) => p.code === selected.code && p.version === selected.version
-        )
-      )
-        throw new MockFailure('授权目标已变化，请重新选择');
+      const target = targets(kind).find(
+        ({ execution: { executionProfile: p } }) => p.code === selected?.code && p.version === selected?.version
+      );
+      if (!target) throw new MockFailure('授权目标已变化，请重新选择');
+      if (kind === 'AI') {
+        const variables = objectValue(execution.variables, '模板变量');
+        if ('page' in variables || 'outputSchema' in variables)
+          throw new MockFailure('page 和 outputSchema 为保留变量，请从模板变量中移除');
+        const contract = localToolSchema((target.execution as Fields).variablesSchema, '模板变量结构');
+        checkToolInput(contract, variables, '模板变量');
+      }
     }
     if (body.inputArtifactId) {
       const id = String(body.inputArtifactId);
@@ -228,7 +237,7 @@ export function createParseTools(enqueue: Enqueue, extractionProfiles: Extractio
           });
       }
       if (action === 'runs') {
-        const command = session.capability.inputKind === 'JSON' && bodySource ? parseExactCommand(bodySource) : body;
+        const command = bodySource ? parseExactCommand(bodySource) : body;
         return submit(id, session.capability, session.file, command);
       }
     }

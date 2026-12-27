@@ -1,4 +1,5 @@
-import { at } from './goldenComparison';
+import Decimal from 'decimal.js';
+import { at, numberText } from './goldenComparison';
 import { MockFailure, isRawNumber, objectValue, type Fields } from './runtime';
 
 // Only the comparison examples are simulated. Never evaluate user text as JS.
@@ -6,17 +7,17 @@ export function expressionResult(input: Fields, execution: Fields) {
   const source = String(objectValue(execution.definition, '表达式').source).trim();
   if (source === 'true' || source === 'false') return { value: source === 'true' };
   const match = /^([A-Za-z_]\w*)\s*(>=|<=|>|<|==|!=)\s*(-?\d+(?:\.\d+)?)$/.exec(source);
-  if (!match || typeof input[match[1]] !== 'number')
+  const value = match && input[match[1]];
+  if (!match || (typeof value !== 'number' && !isRawNumber(value)))
     throw new MockFailure('演示支持 true、false 和数值比较，例如 amount >= 100');
-  const left = Number(input[match[1]]),
-    right = Number(match[3]);
+  const comparison = new Decimal(numberText(value)).comparedTo(match[3]);
   const outcomes: Record<string, boolean> = {
-    '>': left > right,
-    '<': left < right,
-    '>=': left >= right,
-    '<=': left <= right,
-    '==': left === right,
-    '!=': left !== right
+    '>': comparison > 0,
+    '<': comparison < 0,
+    '>=': comparison >= 0,
+    '<=': comparison <= 0,
+    '==': comparison === 0,
+    '!=': comparison !== 0
   };
   return { value: outcomes[match[2]] };
 }

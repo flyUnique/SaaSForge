@@ -7,7 +7,16 @@ import type {
 import type { AiModelConfig } from '../../../packages/platform-console/src/entities/ai/modelTypes';
 import { validSchemaObject, validTemperature } from '../../../packages/platform-console/src/features/ai/aiUseCaseRules';
 import { historyResult } from './history';
-import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import { localToolSchema } from './parseToolSchema';
+import {
+  advance,
+  MockFailure,
+  nextRevision,
+  parseExactCommand,
+  record,
+  type DemoRequest,
+  type Fields
+} from './runtime';
 const now = () => new Date().toISOString();
 
 function validateDraft(data: CreateAiUseCasePayload) {
@@ -66,7 +75,7 @@ function draft(
 }
 
 function modify(entry: AiPromptTemplateSnapshot | AiUseCaseSnapshot) {
-  entry.versionNo = String(Number(entry.versionNo) + 1);
+  entry.versionNo = nextRevision(entry.versionNo);
   entry.updatedAt = now();
 }
 function activate(owner: AiUseCaseSnapshot, templates: AiPromptTemplateSnapshot[], next: AiPromptTemplateSnapshot) {
@@ -168,7 +177,13 @@ export function createPrompts(
       const model = models.find((item) => item.code === owner.modelProfileCode);
       if (!template || !model?.inputModalities.includes('IMAGE') || template.maxOutputTokens > model.maxOutputTokens)
         return [];
-      const variablesSchema: Fields = JSON.parse(template.variableSchemaJson);
+      let variablesSchema: Fields;
+      try {
+        variablesSchema = localToolSchema(parseExactCommand(template.variableSchemaJson), '模板变量结构');
+      } catch (error) {
+        if (error instanceof MockFailure) return [];
+        throw error;
+      }
       const properties = variablesSchema.properties as Fields | undefined;
       if (properties) {
         delete properties.page;

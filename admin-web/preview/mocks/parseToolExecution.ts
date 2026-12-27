@@ -119,9 +119,6 @@ function extractCandidate(toolCode: string, parameters: Fields, execution: Field
     );
   }
   if (toolCode === 'document.ai-extract') {
-    const variables = objectValue(execution.variables, '模板变量');
-    if ('page' in variables || 'outputSchema' in variables)
-      throw new MockFailure('page 和 outputSchema 为保留变量，请从模板变量中移除');
     const schema = objectValue(execution.outputSchema, '输出结构');
     const values: Fields = {
       ...sampleDocument,

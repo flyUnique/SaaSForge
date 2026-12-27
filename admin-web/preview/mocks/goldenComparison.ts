@@ -16,7 +16,7 @@ export const exactAssertions: FileParseGoldenAssertions = {
   expectedCandidateCount: null
 };
 
-function numberText(value: unknown) {
+export function numberText(value: unknown) {
   return isRawNumber(value) ? value.rawJSON : String(value);
 }
 
