@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choose, login, openMenu, test } from './console';
+import { choose, login, openMenu, switchTenant, test } from './console';
 
 test('登录校验、搜索租户、返回重选、组织运行中心与退出', async ({ entryPage: page }) => {
   const submit = page.getByRole('button', { name: '登录', exact: true });
@@ -30,13 +30,12 @@ test('登录校验、搜索租户、返回重选、组织运行中心与退出',
 
 test('切换租户隔离计划并在切回时恢复，退出后丢弃本次修改', async ({ consolePage: page }) => {
   const first = page.locator('main tr[data-row-key]').first();
-  const tenants = page.getByRole('combobox', { name: '当前租户' });
   await first.getByRole('button', { name: '停用' }).click();
   await page.getByRole('button', { name: '确认停用' }).click();
   await expect(first.getByRole('button', { name: '启用' })).toBeVisible();
-  await choose(page, tenants, '研发租户');
+  await switchTenant(page, '研发租户');
   await expect(first.getByRole('button', { name: '停用' })).toBeVisible();
-  await choose(page, tenants, '演示租户');
+  await switchTenant(page, '演示租户');
   await expect(first.getByRole('button', { name: '启用' })).toBeVisible();
   await page.getByText('退出', { exact: true }).click();
   await login(page);

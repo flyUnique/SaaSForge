@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { createCacheCatalog } from '../mocks/cache';
 import type { Fields } from '../mocks/runtime';
-import { choose, login, openMenu, platform, test } from './console';
+import { choose, login, openMenu, platform, switchTenant, test } from './console';
 
 test('缓存覆盖草稿发布、历史恢复生成新草稿，切换全局策略不串读', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/cache-policies');
@@ -378,8 +378,7 @@ test('应用缓存的容量和单条上限联动校验，切换同应用租户�
   const close = editor.getByRole('button', { name: '关闭' });
   await close.click();
   await expect(edit).toBeFocused();
-  const tenant = page.getByRole('combobox', { name: '当前租户' });
-  await choose(page, tenant, '研发租户');
+  await switchTenant(page, '研发租户');
   await expect(row).toContainText('有待发布草稿');
   await edit.click();
   await expect(capacity).toHaveValue('1024');
@@ -388,7 +387,7 @@ test('应用缓存的容量和单条上限联动校验，切换同应用租户�
   await expect(editor.locator('#negativeTtlSeconds')).toHaveValue('9');
   await close.click();
   await expect(edit).toBeFocused();
-  await choose(page, tenant, '演示租户');
+  await switchTenant(page, '演示租户');
   await row.getByText('版本历史').click();
   const history = page.getByRole('dialog', { name: /缓存策略版本/ });
   await history.getByRole('button', { name: '发布', exact: true }).click();

@@ -62,6 +62,14 @@ export async function choose(page: Page, field: Locator, value: string, search?:
   await expect(field.and(page.locator('[aria-expanded="true"]'))).toHaveCount(0);
 }
 
+export async function switchTenant(page: Page, name: string, search?: string) {
+  const field = page.getByRole('combobox', { name: '当前租户' });
+  await choose(page, field, name, search);
+  // Closing the dropdown precedes validation and remounting the new tenant's page.
+  await expect(page.locator('.console-tenant-select')).toHaveText(name);
+  await expect(field).toBeEnabled();
+}
+
 export async function login(page: Page, tenant = '演示租户') {
   await page.getByLabel('账号', { exact: true }).fill('admin');
   await page.getByLabel('密码', { exact: true }).fill('demo');

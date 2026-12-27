@@ -1,9 +1,7 @@
-import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, test } from './console';
+import { expect } from '@playwright/test';
+import { choose, openMenu, switchTenant, test } from './console';
 import { createAi, createAiCatalog, createModelGateway } from '../mocks/ai';
 import type { Fields } from '../mocks/runtime';
-
-const switchTo = (page: Page, name: string) => choose(page, page.getByRole('combobox', { name: '当前租户' }), name);
 
 test('App 共享提示词在两个租户的历史一致，覆盖只属于当前租户，移除后回到共享版本', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/ai/use-cases');
@@ -39,7 +37,7 @@ test('App 共享提示词在两个租户的历史一致，覆盖只属于当前�
   await close();
   await close();
   await expect(row).toContainText('租户覆盖');
-  await switchTo(page, '研发租户');
+  await switchTenant(page, '研发租户');
   await expect(row).toContainText('App 共享');
   await open();
   await click('App共享历史');
@@ -50,7 +48,7 @@ test('App 共享提示词在两个租户的历史一致，覆盖只属于当前�
   await expect(prompt).toHaveValue(shared);
   await activate('仅研发租户');
   await close();
-  await switchTo(page, '演示租户');
+  await switchTenant(page, '演示租户');
   await expect(row).toContainText('租户覆盖');
   await open();
   await click('新建草稿');
@@ -68,11 +66,12 @@ test('同步网关和管理模型修改对同 App 的已访问租户即时可见
   const search = async () => {
     await main.getByLabel('搜索模型').fill(modelCode);
     await main.getByText('查询', { exact: true }).click();
+    await expect(main.getByLabel('搜索模型')).toHaveValue(modelCode);
   };
-  await switchTo(page, '研发租户');
+  await switchTenant(page, '研发租户');
   await search();
   await expect(main.getByRole('region', { name: 'App 管理模型' }).locator('tr[data-row-key]')).toHaveCount(0);
-  await switchTo(page, '演示租户');
+  await switchTenant(page, '演示租户');
   await main.getByText('从模型网关同步').click();
   const imported = main.getByRole('row').filter({ hasText: 'demo-vision' });
   await expect(imported).toHaveCount(1);
@@ -81,7 +80,7 @@ test('同步网关和管理模型修改对同 App 的已访问租户即时可见
   await dialog.getByLabel('网关模型名称').fill('scope-review');
   await dialog.getByText('保存模型').click();
   await expect(dialog).toHaveCount(0);
-  await switchTo(page, '研发租户');
+  await switchTenant(page, '研发租户');
   await expect(imported).toHaveCount(1);
   await search();
   await main.getByRole('button', { name: '编辑 ' + modelCode }).click();
@@ -92,7 +91,7 @@ test('同步网关和管理模型修改对同 App 的已访问租户即时可见
   await page.getByText('确认停用').click();
   const enable = main.getByRole('button', { name: '启用 ' + modelCode });
   await expect(enable).toBeVisible();
-  await switchTo(page, '演示租户');
+  await switchTenant(page, '演示租户');
   await search();
   await enable.click();
   await expect(main.getByRole('button', { name: '停用 ' + modelCode })).toBeVisible();

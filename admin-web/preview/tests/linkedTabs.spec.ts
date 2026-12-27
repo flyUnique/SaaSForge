@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, test } from './console';
+import { choose, openMenu, switchTenant, test } from './console';
 
 async function maintenanceWindow(page: Page) {
   await openMenu(page, '/platform/credentials');
@@ -50,7 +50,7 @@ test('新标签只复用发起页的演示会话，独立打开必须登录，�
   await editor.getByText('取消', { exact: true }).click();
   await page.getByText('放弃修改', { exact: true }).click();
   await expect(editor).toBeHidden();
-  await choose(page, page.getByRole('combobox', { name: '当前租户' }), '研发租户');
+  await switchTenant(page, '研发租户');
   await expect(child.getByRole('button', { name: '登录', exact: true })).toBeVisible();
   await expect(child.getByRole('tab', { name: '租户凭据' })).toHaveCount(0);
   await child.close();
@@ -78,7 +78,7 @@ test('中键打开异步回执保留发起页和任务，关闭关联页时不�
 test('研发租户从待配置发布依赖新开数据接入，提交并审批缺失的数据源后回原安装重新匹配', async ({
   consolePage: page
 }) => {
-  await choose(page, page.getByRole('combobox', { name: '当前租户' }), '研发租户');
+  await switchTenant(page, '研发租户');
   await openMenu(page, '/platform/metadata-releases');
   const main = page.locator('main');
   const history = main.locator('.ant-card').filter({ hasText: '目标安装记录' }).last();

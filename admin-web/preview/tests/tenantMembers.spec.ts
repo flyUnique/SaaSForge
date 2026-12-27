@@ -1,7 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, test } from './console';
-
-const switchTo = (page: Page, name: string) => choose(page, page.getByRole('combobox', { name: '当前租户' }), name);
+import { choose, openMenu, switchTenant, test } from './console';
 
 async function findMember(page: Page, tenant: string, username: string) {
   const row = page.locator('main tr[data-row-key]').filter({ hasText: tenant });
@@ -46,7 +44,7 @@ test('解绑会清除原角色，重新绑定并授权只更新目标租户的�
   await expect(person).toContainText('已绑定');
   await done();
 
-  await switchTo(page, '研发租户');
+  await switchTenant(page, '研发租户');
   const main = await roleMembers(page, 'SUPER_ADMIN');
   await expect(main.getByRole('button', { name: '移除 常飞' })).toBeVisible();
   const member = main.getByRole('button', { name: '移除 周宁' });
@@ -56,7 +54,7 @@ test('解绑会清除原角色，重新绑定并授权只更新目标租户的�
   await expect(main.getByText('当前角色暂无用户', { exact: true })).toBeVisible();
   await expect(member).toBeHidden();
   await openMenu(page, '/platform/tenants');
-  await switchTo(page, '演示租户');
+  await switchTenant(page, '演示租户');
   await roleMembers(page, 'AUDITOR');
   await expect(member).toBeVisible();
 });
@@ -84,7 +82,7 @@ test('新员工属于创建时的租户，绑定后才出现在另一租户，�
   await page.getByRole('button', { name: '确认绑定' }).click();
   await expect(target.person).toContainText('已绑定');
   await target.done();
-  await switchTo(page, '研发租户');
+  await switchTenant(page, '研发租户');
   const linked = await findMember(page, '研发租户', 'tenant_join');
   await expect(linked.person).toContainText('已绑定');
   await linked.person.getByText('解绑', { exact: true }).click();
@@ -94,7 +92,7 @@ test('新员工属于创建时的租户，绑定后才出现在另一租户，�
   const original = await findMember(page, '演示租户', 'tenant_join');
   await expect(original.person).toContainText('已绑定');
   await original.done();
-  await switchTo(page, '演示租户');
+  await switchTenant(page, '演示租户');
   await openMenu(page, '/platform/rbac');
   await main.locator('.ant-tree').getByText('产品部', { exact: true }).click();
   await expect(main.getByText('跨租户成员', { exact: true })).toBeVisible();
@@ -129,10 +127,16 @@ test('解除本人绑定再以普通成员加入后，不继承原租户的管�
   await page.getByRole('button', { name: '确认绑定' }).click();
   await expect(person).toContainText('已绑定');
   await done();
-  await switchTo(page, '研发租户');
-  await expect(page.getByRole('heading', { name: '租户管理' })).toBeHidden();
+  // This role has no console landing page, so switching replaces the header with the 403 screen.
+  await choose(page, page.getByRole('combobox', { name: '当前租户' }), '研发租户');
+  await expect(page).toHaveURL(/#\/forbidden$/);
+  await expect(page.getByRole('heading', { name: '无权访问' })).toBeVisible();
   await expect(page.locator('main')).not.toContainText('新建租户');
-  await expect(page.locator('main')).toContainText(/无权访问|账号安全/);
+  await page.getByRole('button', { name: '前往账号安全' }).click();
+  await expect(page).toHaveURL(/#\/account\/security$/);
+  await expect(page.locator('main')).toContainText('账号安全');
+  await expect(page.locator('.console-tenant-select')).toHaveText('研发租户');
+  await expect(page.getByRole('menuitem', { name: '租户管理' })).toHaveCount(0);
 });
 
 test('新绑定成员先出现在总部，指定首个部门后可按该部门回查，不影响其他租户', async ({ consolePage: page }) => {
@@ -161,7 +165,7 @@ test('新绑定成员先出现在总部，指定首个部门后可按该部门�
   await main.getByRole('button', { name: '返回组织架构' }).click();
   await main.locator('.ant-tree').getByText('产品部', { exact: true }).click();
   await expect(row).toContainText('产品部');
-  await switchTo(page, '研发租户');
+  await switchTenant(page, '研发租户');
   await openMenu(page, '/platform/rbac');
   await main.locator('.ant-tree').getByText('运营部', { exact: true }).click();
   await expect(row).toContainText('运营部');
@@ -210,9 +214,9 @@ test('内部员工同步可关联尚未加入当前租户的账号，租户授�
   await assigned.done();
   await sync();
   await expect(row).toContainText('李言');
-  await switchTo(page, '研发租户');
+  await switchTenant(page, '研发租户');
   await expect(row).toContainText('尚未绑定');
-  await switchTo(page, '演示租户');
+  await switchTenant(page, '演示租户');
   await expect(row).toContainText('李言');
   await row.getByText('解绑', { exact: true }).click();
   await page

@@ -1,5 +1,4 @@
 import { useTenantChangeGuard } from '@saasforge/platform-console';
-import { Modal, Spin } from 'antd';
 import {
   createContext,
   useCallback,
@@ -43,6 +42,7 @@ import { clearAuthMeSession, getAuthMeFromSession, setAuthMeSession } from './au
 import { reloadAuthenticatedApp } from './reloadAuthenticatedApp';
 import { resolveTenantSwitchLandingPath } from './tenantSwitchLanding';
 import { clearExternalLoginAttempt } from './externalLoginAttempt';
+import { TenantSwitchBoundary } from './TenantSwitchBoundary';
 import { useAvailableTenants } from './useAvailableTenants';
 
 type AuthContextValue = {
@@ -371,11 +371,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   ]);
 
   return <AuthContext.Provider value={value}>
-    <div style={{ display: 'contents' }} {...(preparingSwitch ? { inert: '' } : {})}>{children}</div>
-    {preparingSwitch && <Modal open title="正在切换租户" footer={null} closable={false} keyboard={false}
-      maskClosable={false} centered zIndex={1200}>
-      <Spin /> 正在确认目标租户的访问权限…
-    </Modal>}
+    <TenantSwitchBoundary pending={preparingSwitch}>{children}</TenantSwitchBoundary>
   </AuthContext.Provider>;
 }
 

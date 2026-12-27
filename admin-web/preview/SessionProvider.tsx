@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState, type ContextType, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ContextType, type ReactNode } from 'react';
 import { useTenantChangeGuard } from '@saasforge/platform-console';
 import { clearAuthSession, getAuthSessionVersion, setAuthSession } from '../src/shared/api/authSessionStorage';
 import { useAvailableTenants } from '../src/features/auth/useAvailableTenants';
+import { TenantSwitchBoundary } from '../src/features/auth/TenantSwitchBoundary';
 import { AuthContext } from '../src/features/auth/AuthProvider';
 import type { AuthMeResponse, TenantContext, TenantSelectionLoginResponse } from '../src/shared/api/authTypes';
 import { ApiError } from '../src/shared/api/httpClient';
@@ -54,6 +55,8 @@ export function SessionProvider({ children, linkedTenant }: { children: ReactNod
   const [session, setSession] = useState(() => (linkedTenant ? startSession(linkedTenant) : undefined));
   const [selection, setSelection] = useState<TenantSelectionLoginResponse | null>(null);
   const allowChange = useTenantChangeGuard();
+  const switching = useRef(false);
+  const [preparingSwitch, setPreparingSwitch] = useState(false);
   const { availableTenants, loadAvailableTenants, clearAvailableTenants } = useAvailableTenants();
   const enter = useCallback(
     (tenant: TenantContext) => {
@@ -106,12 +109,19 @@ export function SessionProvider({ children, linkedTenant }: { children: ReactNod
         return enter(tenantById(selection.tenants, id));
       },
       async switchTenant(id) {
-        if (!session || id === session.me.tenant.tenantId) return;
-        const target = tenantById(availableTenants, id);
-        if (allowChange && !(await allowChange(target.tenantName ?? undefined))) return;
-        if (getAuthSessionVersion() !== session.version) return;
-        const current = await loadAvailableTenants();
-        if (getAuthSessionVersion() === session.version) enter(tenantById(current, id));
+        if (!session || id === session.me.tenant.tenantId || switching.current) return;
+        switching.current = true;
+        try {
+          const target = tenantById(availableTenants, id);
+          if (allowChange && !(await allowChange(target.tenantName ?? undefined))) return;
+          if (getAuthSessionVersion() !== session.version) return;
+          setPreparingSwitch(true);
+          const current = await loadAvailableTenants();
+          if (getAuthSessionVersion() === session.version) enter(tenantById(current, id));
+        } finally {
+          setPreparingSwitch(false);
+          switching.current = false;
+        }
       },
       logout() {
         clearAuthSession();
@@ -123,5 +133,9 @@ export function SessionProvider({ children, linkedTenant }: { children: ReactNod
     }),
     [session, selection, enter, allowChange, availableTenants, loadAvailableTenants, clearAvailableTenants]
   );
-  return <AuthContext.Provider value={auth}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={auth}>
+      <TenantSwitchBoundary pending={preparingSwitch}>{children}</TenantSwitchBoundary>
+    </AuthContext.Provider>
+  );
 }

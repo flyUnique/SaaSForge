@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, mockClipboard, openMenu, test } from './console';
+import { choose, mockClipboard, openMenu, switchTenant, test } from './console';
 
 async function executions(page: Page) {
   await openMenu(page, '/platform/tenant-app-initialization');
@@ -116,7 +116,7 @@ test('初始化任务归属目标租户和目标应用，任务载荷与执行�
   const jobs = main.locator('tr[data-row-key]').filter({ hasText: /tenant-app-init|IAM_TENANT_APP_INITIALIZATION/ });
   await expect(main.locator('tr[data-row-key]')).toHaveCount(20);
   await expect(jobs).toHaveCount(0);
-  await choose(page, page.getByRole('combobox', { name: '当前租户' }), '研发租户');
+  await switchTenant(page, '研发租户');
   await expect(jobs).toHaveCount(1);
   await expect(jobs).toContainText('IAM_TENANT_APP_INITIALIZATION');
   await expect(jobs).toContainText('成功');
@@ -241,7 +241,7 @@ test('给研发租户重新绑定管理后台会自动初始化，手动提交�
   await submit.click();
   await expect(detail).toContainText('已完成');
   await close();
-  await choose(page, page.getByRole('combobox', { name: '当前租户' }), '研发租户');
+  await switchTenant(page, '研发租户');
   await openMenu(page, '/platform/async-jobs');
   await expect(main.locator('tr[data-row-key]').filter({ hasText: 'IAM_TENANT_APP_INITIALIZATION' })).toHaveCount(1);
 });
@@ -465,7 +465,6 @@ for (const width of [320, 390, 657]) {
 
 test('初始化角色冲突时任务与执行同时失败，移除冲突并重试原任务后可在目标租户核对', async ({ consolePage: page }) => {
   const main = page.locator('main');
-  const switchTo = (tenant: string) => choose(page, page.getByRole('combobox', { name: '当前租户' }), tenant);
   const roles = async () => {
     await openMenu(page, '/platform/rbac');
     await main.getByRole('tab', { name: '角色管理' }).click();
@@ -483,9 +482,9 @@ test('初始化角色冲突时任务与执行同时失败，移除冲突并重�
     await expect(form).toBeHidden();
     await expect(matching).toContainText(name);
   };
-  await switchTo('研发租户');
+  await switchTenant(page, '研发租户');
   await create('外部复核', '外部用户');
-  await switchTo('演示租户');
+  await switchTenant(page, '演示租户');
   await create('内部复核', '内部用户');
   const { open, tenant, submit, detail, close, executionId, query, row } = await executions(page);
   const tab = (name: string) => main.getByRole('tab', { name }).click();
@@ -514,7 +513,7 @@ test('初始化角色冲突时任务与执行同时失败，移除冲突并重�
   await expect(detail).toContainText('MIGRATION_REVIEWER');
   await expect(detail).toContainText('expected INTERNAL, found EXTERNAL');
   await close();
-  await switchTo('研发租户');
+  await switchTenant(page, '研发租户');
   const job = main.locator('tr[data-row-key]').filter({ hasText: 'IAM_TENANT_APP_INITIALIZATION' });
   await openMenu(page, '/platform/async-jobs');
   await expect(job).toContainText('失败');
@@ -539,7 +538,7 @@ test('初始化角色冲突时任务与执行同时失败，移除冲突并重�
   await roles();
   await expect(matching).toContainText('内部复核');
   await expect(matching).toContainText('内部用户');
-  await switchTo('演示租户');
+  await switchTenant(page, '演示租户');
   await executions(page);
   await executionId.fill(id);
   await query();

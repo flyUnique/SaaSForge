@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { choose, openMenu, selectMenu, test } from './console';
+import { choose, openMenu, selectMenu, switchTenant, test } from './console';
+import { holdRead, interrupt } from './mockTransport';
 
 const tenantField = (page: Page) => page.getByRole('combobox', { name: '当前租户' });
 const tenantRow = (page: Page, name: string) => page.locator('main tr[data-row-key]').filter({ hasText: name });
@@ -61,10 +62,10 @@ test('新组织绑定当前应用后可切换，修改名称、暂停、恢复�
     await checkOption(page, '区域验收组织', state === '已启用');
   }
 
-  await choose(page, tenantField(page), '区域验收组织', 'qa-tenant');
+  await switchTenant(page, '区域验收组织', 'qa-tenant');
   await expect(page.getByRole('heading', { name: '定时任务' })).toBeVisible();
   await expect(page.getByText('区域验收组织', { exact: true }).first()).toBeVisible();
-  await choose(page, tenantField(page), '演示租户');
+  await switchTenant(page, '演示租户');
   await openMenu(page, '/platform/tenants');
   await button(row, '应用').click();
   await button(app, '解绑').click();
@@ -106,4 +107,72 @@ test('窄屏切换菜单随成员解绑与再次绑定更新，取消解绑不�
   await expect(me).toContainText('已绑定');
   await close(drawer);
   await check(true);
+});
+
+test('切换租户时暂停旧页面，失败后保留筛选草稿，重试成功再重置页面', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/ai/models');
+  const field = tenantField(page);
+  const pending = page.getByRole('dialog', { name: '正在切换租户' });
+  const search = page.getByRole('textbox', { name: '搜索模型' });
+  const tenants = /\/auth\/tenants$/;
+  await search.fill('原租户尚未提交的搜索条件');
+  await expect(field).toBeEnabled();
+  await interrupt(page, tenants, 'send', 'GET');
+  const resume = await holdRead(page, tenants);
+  await choose(page, field, '研发租户');
+  try {
+    await expect(pending).toContainText('正在确认目标租户的访问权限');
+    await expect(page.locator('main')).toBeVisible();
+    await expect(page.locator('[inert] main')).toBeVisible();
+    await search.focus();
+    await expect(search).not.toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(pending).toBeVisible();
+  } finally {
+    await resume();
+  }
+  await expect(pending).toBeHidden();
+  await expect(page.getByText('租户切换失败', { exact: true })).toBeVisible();
+  await expect(search).toHaveValue('原租户尚未提交的搜索条件');
+  await expect(page.locator('.console-tenant-select')).toHaveText('演示租户');
+  await switchTenant(page, '研发租户');
+  await expect(search).toHaveValue('');
+  await search.fill('no-managed-model');
+  await button(page, '查询').click();
+  await expect(page.getByRole('region', { name: 'App 管理模型' }).locator('tr[data-row-key]')).toHaveCount(0);
+  await expect(search).toHaveValue('no-managed-model');
+});
+
+test('完整编辑切租户先确认，取消或切换失败后仍保留未保存的字段', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/file-parsing/profiles');
+  const main = page.locator('main');
+  const row = main.locator('tr[data-row-key]').filter({ hasText: '批量文档解析' });
+  await button(row, '编辑').click();
+  await button(page.getByRole('dialog'), '打开完整编辑').click();
+  await button(main, '创建草稿').click();
+  await expect(main).toContainText('草稿 v2');
+  const pages = main.getByLabel('最大页数');
+  await pages.fill('43');
+  const change = async () => {
+    await choose(page, tenantField(page), '研发租户');
+    await expect(page.getByRole('dialog', { name: '切换到租户“研发租户”？' })).toBeVisible();
+  };
+  await change();
+  await button(page, '继续编辑').click();
+  await expect(pages).toHaveValue('43');
+  await expect(page.locator('.console-tenant-select')).toHaveText('演示租户');
+  await change();
+  await interrupt(page, /\/auth\/tenants$/, 'send', 'GET');
+  await button(page, '放弃并切换').click();
+  await expect(page.getByText('租户切换失败', { exact: true })).toBeVisible();
+  await expect(pages).toHaveValue('43');
+  await expect(button(main, '校验草稿')).toBeDisabled();
+  await change();
+  await button(page, '放弃并切换').click();
+  await expect(page.locator('.console-tenant-select')).toHaveText('研发租户');
+  await expect(page).toHaveURL(/#\/platform\/file-parsing\/profiles$/);
+  await expect(pages).toBeHidden();
+  await switchTenant(page, '演示租户');
+  await button(row, '编辑').click();
+  await expect(page.getByRole('dialog').getByLabel('最大页数')).toHaveValue('20');
 });
