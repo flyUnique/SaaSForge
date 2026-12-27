@@ -1,3 +1,4 @@
+import { buildTemplateChannelConfig } from '../../features/messages/messageTemplateConfig';
 import { NotificationCatalogNotice } from '../../features/messages/NotificationCatalogNotice';
 import type { CatalogProgress } from '../../features/messages/notificationCompositionModel';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
@@ -189,8 +190,9 @@ export function MessageTemplateModal({
   const onImagePreview = useCallback((index: number, url?: string) => {
     setImagePreviews(current => current[index] === url ? current : { ...current, [index]: url });
   }, []);
-  const providerSendMode = Form.useWatch('providerSendMode', form);
-  const smsRegion = Form.useWatch('smsRegion', form) ?? 'MAINLAND';
+  // The preset selects the channel and the SMS fields together, before their controls mount.
+  const providerSendMode = Form.useWatch('providerSendMode', { form, preserve: true }) ?? 'TEMPLATE_CODE';
+  const smsRegion = Form.useWatch('smsRegion', { form, preserve: true }) ?? 'MAINLAND';
   const subjectTemplateValue = Form.useWatch('subjectTemplate', form);
   const bodyTemplateValue = Form.useWatch('bodyTemplate', form);
   const emailSignatureMode = Form.useWatch('emailSignatureMode', form) ?? 'NONE';
@@ -331,57 +333,10 @@ export function MessageTemplateModal({
       [values.subjectTemplate, values.bodyTemplate, values.emailSignatureContentTemplate],
       selectedTriggerVariables
     );
-    if (includesSms) {
-      const region = values.smsRegion ?? 'MAINLAND';
-      if (region === 'HONG_KONG') {
-        nextConfigPayload = {
-          ...nextConfigPayload,
-          providerSendMode: 'DIRECT_CONTENT',
-          providerSmsType: values.providerSmsType?.trim() || 'OTP'
-        };
-        delete nextConfigPayload.providerParameterKeys;
-        delete nextConfigPayload.signName;
-        delete nextConfigPayload.providerSignName;
-        const globalFrom = optionalText(values.globalFrom);
-        if (globalFrom) {
-          nextConfigPayload.globalFrom = globalFrom;
-        } else {
-          delete nextConfigPayload.globalFrom;
-        }
-        delete nextConfigPayload.providerRoute;
-      } else {
-        nextConfigPayload = {
-          ...nextConfigPayload,
-          providerSendMode: values.providerSendMode || 'TEMPLATE_CODE'
-        };
-        delete nextConfigPayload.providerSmsType;
-        delete nextConfigPayload.globalFrom;
-        delete nextConfigPayload.providerSignName;
-        const signName = optionalText(values.signName);
-        if (signName) {
-          nextConfigPayload.signName = signName;
-        } else {
-          delete nextConfigPayload.signName;
-        }
-        if (
-          nextConfigPayload.providerSendMode === 'TEMPLATE_CODE'
-          && !Array.isArray(nextConfigPayload.providerParameterKeys)
-        ) {
-          nextConfigPayload = {
-            ...nextConfigPayload,
-            providerParameterKeys: ['code']
-          };
-        }
-      }
-    }
-    if (includesEmail) {
-      nextConfigPayload = {
-        ...nextConfigPayload,
-        email: buildEmailConfig(values)
-      };
-    } else {
-      delete nextConfigPayload.email;
-    }
+    const { config, providerTemplateId } = buildTemplateChannelConfig(
+      nextConfigPayload, values, extractTemplateVariableNames([values.subjectTemplate, values.bodyTemplate])
+    );
+    if (includesEmail) config.email = buildEmailConfig(values);
     const payload: MessageTemplatePayload = {
       ownerScope: values.ownerScope,
       templateCode: optionalText(values.templateCode),
@@ -393,11 +348,9 @@ export function MessageTemplateModal({
       version: values.version,
       subjectTemplate: optionalText(values.subjectTemplate),
       bodyTemplate: values.bodyTemplate.trim(),
-      providerTemplateId: includesSms && (values.smsRegion ?? 'MAINLAND') === 'HONG_KONG'
-        ? undefined
-        : optionalText(values.providerTemplateId),
+      providerTemplateId,
       variablesSchema: JSON.stringify(nextVariablesSchema),
-      configPayload: JSON.stringify(nextConfigPayload)
+      configPayload: JSON.stringify(config)
     };
     const pendingEmailFiles = includesEmail ? collectPendingEmailFiles(values) : [];
     if (pendingEmailFiles.length > 0) {
@@ -830,8 +783,10 @@ export function MessageTemplateModal({
             message="短信渠道"
             description={
               isHongKong
-                ? '香港模板强制直发正文（DIRECT_CONTENT），勿与大陆模板共用；规则请单独绑定。国际通道按 +852 自动路由，默认不写 providerRoute。'
-                : '大陆默认使用供应商模板码模式：填写 providerTemplateId，并在配置中声明 providerParameterKeys。签名在扩展配置写入 signName（按模板配置，必填于当前阿里云封装通道）。'
+                ? '香港短信使用直发正文。请选择国际短信类型，并在规则中为香港号码绑定此模板。'
+                : providerSendMode === 'DIRECT_CONTENT'
+                  ? '直发正文使用短信签名和正文内容，无需填写供应商模板 ID。'
+                  : '请填写短信签名和供应商模板 ID。参数按模板变量的出现顺序生成，也可在配置中指定 providerParameterKeys。'
             }
           />
         ) : null}
@@ -876,7 +831,7 @@ export function MessageTemplateModal({
               </Row>
             ) : (
               <Row gutter={12}>
-                <Col span={12}>
+                {providerSendMode === 'TEMPLATE_CODE' && <Col span={12}>
                   <Form.Item
                     label="供应商模板 ID"
                     name="providerTemplateId"
@@ -885,11 +840,11 @@ export function MessageTemplateModal({
                         ? [{ required: true, whitespace: true, message: '请填写供应商模板 ID' }]
                         : undefined
                     }
-                    extra="对应阿里云/封装平台 templateCode"
+                    extra="请填写短信供应商提供的模板标识"
                   >
                     <Input placeholder="例如 SMS_123456" />
                   </Form.Item>
-                </Col>
+                </Col>}
                 <Col span={12}>
                   <Form.Item
                     label="短信签名 signName"
@@ -1172,9 +1127,9 @@ export function MessageTemplateModal({
           label="配置 Payload"
           required={!readOnly}
           extra={
-            isHongKong
-              ? '香港示例：{"providerSendMode":"DIRECT_CONTENT","providerSmsType":"OTP"}'
-              : '短信模板码模式示例：{"providerSendMode":"TEMPLATE_CODE","providerParameterKeys":["code"]}'
+            includesSms && !isHongKong && providerSendMode === 'TEMPLATE_CODE'
+              ? '如需自定义参数顺序，请在 providerParameterKeys 数组中按顺序填写变量名。'
+              : undefined
           }
         >
           {readOnly ? (

@@ -1,0 +1,40 @@
+import { describe, expect, it } from 'vitest';
+import { inferSmsRegion } from './messageCatalog';
+import { buildTemplateChannelConfig, smsConfigKeys } from './messageTemplateConfig';
+
+describe('notification template channel changes', () => {
+  it('keeps only the selected channel settings and leaves the pending editor values unchanged', () => {
+    const source = {
+      ...Object.fromEntries(smsConfigKeys.map(key => [key, 'old'])),
+      email: { signatureMode: 'NONE' },
+      actionPayload: { path: '/tasks' }
+    };
+    const inbox = buildTemplateChannelConfig(source, { channels: ['INBOX'], providerTemplateId: 'old' }, []);
+    expect(inbox.config).toEqual({ actionPayload: source.actionPayload });
+    expect(inbox.providerTemplateId).toBeUndefined();
+    expect(buildTemplateChannelConfig(source, { channels: ['EMAIL'] }, []).config).toEqual({ email: source.email });
+    expect(source).toHaveProperty('providerSendMode', 'old');
+  });
+
+  it('preserves a custom parameter order and defaults to the current template placeholders', () => {
+    const fields = { channels: ['SMS' as const], providerTemplateId: ' ID ', signName: ' Demo ' };
+    const { config, providerTemplateId } = buildTemplateChannelConfig({}, fields, ['title', 'status']);
+    expect(providerTemplateId).toBe('ID');
+    expect(config).toEqual({ providerParameterKeys: ['title', 'status'], providerSendMode: 'TEMPLATE_CODE', signName: 'Demo' });
+    const next = buildTemplateChannelConfig({ providerParameterKeys: ['status', 'title'] }, fields, ['title', 'status']);
+    expect(next.config.providerParameterKeys).toEqual(['status', 'title']);
+  });
+
+  it('distinguishes the two direct modes and drops the other region’s fields', () => {
+    const fields = { channels: ['SMS' as const], providerTemplateId: 'ID', signName: 'Demo', providerSendMode: 'DIRECT_CONTENT' };
+    const hk = buildTemplateChannelConfig({ providerParameterKeys: ['title'], providerRoute: 'old', signName: 'old' },
+      { ...fields, smsRegion: 'HONG_KONG', providerSmsType: 'NOTIFY', globalFrom: ' MockTeam ' }, []);
+    expect(hk.providerTemplateId).toBeUndefined();
+    expect(hk.config).toEqual({ providerSendMode: 'DIRECT_CONTENT', providerSmsType: 'NOTIFY', globalFrom: 'MockTeam' });
+    expect(inferSmsRegion(hk.config)).toBe('HONG_KONG');
+    const mainland = buildTemplateChannelConfig(hk.config, { ...fields, smsRegion: 'MAINLAND' }, []);
+    expect(mainland.providerTemplateId).toBeUndefined();
+    expect(mainland.config).toEqual({ providerSendMode: 'DIRECT_CONTENT', signName: 'Demo' });
+    expect(inferSmsRegion(mainland.config)).toBe('MAINLAND');
+  });
+});

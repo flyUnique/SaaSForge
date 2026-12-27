@@ -340,3 +340,91 @@ test('配置项重复和嵌套数字校验定位到具体行，删除数组行�
   await expect(value('2.1')).toHaveValue('2.5');
   await expect(value('2.2')).toHaveCount(0);
 });
+
+async function smsTemplate(page: Page, region: '大陆' | '香港') {
+  const { main, row, editor, save, saveDraft } = await templateList(page);
+  const select = (field: RegExp, value: string) => choose(page, editor.getByRole('combobox', { name: field }), value);
+  await main.getByText('新增模板', { exact: true }).click();
+  await select(/快速预设/, (region === '大陆' ? '' : '香港') + '验证码短信 · verification.sms-code-requested');
+  const code = region === '大陆' ? 'verification_sms_code' : 'verification_sms_code_hk';
+  await expect(editor.getByLabel('模板编码')).toHaveValue(code);
+  const reopen = async () => {
+    await saveDraft();
+    await row(code).getByText('编辑', { exact: true }).click();
+    await expect(editor.getByLabel('模板编码')).toHaveValue(code);
+  };
+  const channel = editor.getByRole('combobox', { name: /渠道/ });
+  const onlyInbox = async () => {
+    await channel.press('ArrowDown');
+    const menu = page.locator('.ant-select-dropdown:visible');
+    await menu.getByTitle('站内信', { exact: true }).click();
+    await menu.getByTitle('短信', { exact: true }).click();
+    await channel.press('Escape');
+    await expect(editor.getByRole('combobox', { name: /短信区域/ })).toHaveCount(0);
+  };
+  const keys = editor.getByRole('textbox', { name: /^配置 Payload键 \d+$/ });
+  return { editor, save, select, reopen, onlyInbox, keys };
+}
+
+test('大陆短信由模板码改为直发仍归属大陆，签名保留，模板 ID 和参数不再提交', async ({ consolePage: page }) => {
+  const { editor, save, select, reopen, keys } = await smsTemplate(page, '大陆');
+  const id = editor.getByLabel('供应商模板 ID');
+  const signature = editor.getByLabel('短信签名 signName');
+  await save();
+  await expect(editor.getByText('请填写供应商模板 ID', { exact: true })).toBeVisible();
+  await expect(editor.getByText('请填写短信签名', { exact: true })).toBeVisible();
+  await expect(id).toBeFocused();
+  await id.fill('SMS_123456');
+  await save();
+  await expect(signature).toBeFocused();
+  await signature.fill('演示通知');
+  await reopen();
+  await expect(id).toHaveValue('SMS_123456');
+  await expect(signature).toHaveValue('演示通知');
+  await select(/短信发送模式/, '直发正文 (DIRECT_CONTENT)');
+  await reopen();
+  await expect(editor).toContainText('中国大陆', { timeout: 3000 });
+  await expect(editor).toContainText('直发正文 (DIRECT_CONTENT)');
+  await expect(signature).toHaveValue('演示通知');
+  await expect(editor.getByLabel('国际发件人 From')).toHaveCount(0);
+  await expect(id).toHaveCount(0);
+  await expect(editor).not.toContainText('封装通道');
+  await expect(keys).toHaveCount(2);
+  await select(/短信发送模式/, '供应商模板码 (TEMPLATE_CODE)');
+  await expect(id).toHaveValue('');
+  await save();
+  await expect(id).toBeFocused();
+});
+
+test('香港短信预设锁定直发，切换到站内信后重开不再携带短信专用配置', async ({ consolePage: page }) => {
+  const { editor, select, reopen, onlyInbox, keys } = await smsTemplate(page, '香港');
+  const from = editor.getByLabel('国际发件人 From');
+  await expect(editor.getByRole('combobox', { name: /短信发送模式/ })).toBeDisabled();
+  await expect(editor.getByLabel('供应商模板 ID')).toHaveCount(0);
+  await select(/国际短信类型/, '通知 (NOTIFY)');
+  await from.fill('MockTeam');
+  await reopen();
+  await expect(from).toHaveValue('MockTeam');
+  await expect(editor).toContainText('通知 (NOTIFY)');
+  await onlyInbox();
+  await reopen();
+  await expect(editor.getByRole('combobox', { name: /短信区域/ })).toHaveCount(0);
+  await expect(keys).toHaveCount(0, { timeout: 3000 });
+  await expect(editor.getByLabel('正文模板')).toHaveValue(/code/);
+});
+
+test('大陆供应商模板改为纯站内信，重开再选短信时没有旧供应商模板 ID 或签名', async ({ consolePage: page }) => {
+  const { editor, reopen, onlyInbox, keys } = await smsTemplate(page, '大陆');
+  await editor.getByLabel('供应商模板 ID').fill('SMS_700000');
+  await editor.getByLabel('短信签名 signName').fill('通知中心');
+  await reopen();
+  await onlyInbox();
+  await reopen();
+  const channel = editor.getByRole('combobox', { name: /渠道/ });
+  await channel.press('ArrowDown');
+  await page.locator('.ant-select-dropdown:visible').getByTitle('短信', { exact: true }).click();
+  await channel.press('Escape');
+  await expect(editor.getByLabel('供应商模板 ID')).toHaveValue('', { timeout: 3000 });
+  await expect(editor.getByLabel('短信签名 signName')).toHaveValue('');
+  await expect(keys).toHaveCount(0);
+});

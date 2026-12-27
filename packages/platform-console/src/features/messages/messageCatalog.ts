@@ -173,16 +173,8 @@ export const smsRegionOptions: Array<{ label: string; value: SmsRegion }> = [
 ];
 
 export function inferSmsRegion(config: Record<string, unknown>): SmsRegion {
-  if (config.providerSendMode === 'DIRECT_CONTENT') {
-    return 'HONG_KONG';
-  }
-  if (
-    typeof config.providerSmsType === 'string' &&
-    config.providerSmsType.trim()
-  ) {
-    return 'HONG_KONG';
-  }
-  return 'MAINLAND';
+  // Mainland templates can also use direct content. Only the international form writes the SMS type.
+  return typeof config.providerSmsType === 'string' && config.providerSmsType.trim() ? 'HONG_KONG' : 'MAINLAND';
 }
 
 export const knownTriggerPresets: KnownTriggerPreset[] = [
