@@ -28,10 +28,8 @@ import type {
   FileParseToolOption
 } from '../../../shared/api/fileParsingToolFlowApi';
 import type { JsonEntry } from '../../../shared/ui/JsonEditor/jsonObjectEditorModel';
-import {
-  FlowBindingSchemaContext,
-  flowBindingContext
-} from './fileParseFlowSchemaContext';
+import { FlowBindingSchemaContext } from './fileParseFlowSchemaContext';
+import { flowBindingContext } from './fileParseFlowSchemas';
 import { FlowEditorDraftContext } from './fileParseFlowEditorDrafts';
 import {
   createFlowEditorKeys,

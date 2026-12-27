@@ -12,6 +12,8 @@ import { canonicalJsonValue } from '../../../packages/platform-console/src/share
 import { consoleApp } from './tenants';
 import { advance, checksum, contentDigest, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 import { historyResult, publicationActions } from './history';
+import { previewFlow } from './parseStageFlow';
+import { flowCatalog } from './parseTools';
 
 const now = () => new Date().toISOString();
 const catalog: FileParseCapabilityCatalog = {
@@ -216,17 +218,11 @@ export function createParseProfiles() {
     if (operation === 'validate') return validate(draft);
     if (operation === 'tool-flows') {
       const definition = body.flow;
-      const cost = {
-        staticNodes: '1',
-        dynamicNodes: '1',
-        toolAttempts: '1',
-        expressionEvaluations: '0',
-        persistedOutputBytes: '4096'
-      };
-      return contentDigest(definition).then((digest) => ({
+      const { stageContract, cost } = previewFlow(flowCatalog, stageCode, definition);
+      return contentDigest({ stageCode, definition, cost }).then((digest) => ({
         profileVersionId: draft.profileVersionId,
         rowVersionNo: draft.rowVersionNo,
-        preview: { plan: { definition, digest, cost }, stageContract: { stageCode } }
+        preview: { plan: { definition, digest, cost }, stageContract }
       }));
     }
     const rowVersionNo = advance(draft.rowVersionNo, body.expectedVersionNo);

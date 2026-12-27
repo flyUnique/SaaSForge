@@ -22,10 +22,8 @@ import type {
 import { JsonSchemaValueEditor } from '../../../shared/ui/JsonEditor/JsonSchemaValueEditor';
 import type { JsonEntry } from '../../../shared/ui/JsonEditor/jsonObjectEditorModel';
 import { parseJsonSource } from '../../../shared/utils/jsonSource';
-import {
-  FlowBindingSchemaContext,
-  type FlowBindingContext
-} from './fileParseFlowSchemaContext';
+import { FlowBindingSchemaContext } from './fileParseFlowSchemaContext';
+import type { FlowBindingContext } from './fileParseFlowSchemas';
 import {
   FileParseFlowBindingEditor,
   FileParseNamedBindings

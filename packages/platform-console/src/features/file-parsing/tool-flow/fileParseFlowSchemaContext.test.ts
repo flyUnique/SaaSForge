@@ -3,7 +3,7 @@ import { createFlowNode } from './fileParseToolFlowModel';
 import {
   flowBindingContext,
   schemaPointerChoices
-} from './fileParseFlowSchemaContext';
+} from './fileParseFlowSchemas';
 import { authoringTool } from './fileParseToolFlowAuthoringFixtures';
 import type { FileParseFlowNode } from '../../../entities/file-parsing/toolFlowTypes';
 const tool = (id: string): FileParseFlowNode =>
@@ -92,7 +92,7 @@ it('escapes literal pointer tokens and represents bounded array positions withou
 });
 
 it('rejects inherited object names and invalid pointer escaping instead of treating them as declared fields', async () => {
-  const { schemaAtPointer } = await import('./fileParseFlowSchemaContext');
+  const { schemaAtPointer } = await import('./fileParseFlowSchemas');
   expect(
     schemaAtPointer({ type: 'object', properties: {} }, '/constructor')
   ).toBeUndefined();

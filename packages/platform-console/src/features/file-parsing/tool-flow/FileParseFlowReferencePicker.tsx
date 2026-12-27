@@ -1,12 +1,12 @@
 import { Alert, Input, InputNumber, Select, Space, Typography } from 'antd';
 import { useContext, useEffect, useRef } from 'react';
 import type { FileParseFlowReference } from '../../../entities/file-parsing/toolFlowTypes';
+import { FlowBindingSchemaContext } from './fileParseFlowSchemaContext';
 import {
-  FlowBindingSchemaContext,
   escapePointerToken,
   schemaAtPointer,
   schemaPointerChoices
-} from './fileParseFlowSchemaContext';
+} from './fileParseFlowSchemas';
 import {
   schemaObject,
   schemaType

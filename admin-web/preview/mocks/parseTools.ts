@@ -1,4 +1,5 @@
-import { fileParseStageCodes } from '../../../packages/platform-console/src/entities/file-parsing/types';
+import { createFlowCatalog } from './parseStageFlow';
+import schemas from './parseStageSchemas.json';
 import type { ToolDebugRun } from '../../../packages/platform-console/src/shared/api/fileParsingToolDebugApi';
 import {
   pageOf,
@@ -17,10 +18,7 @@ import catalog from './parseToolCatalog.json';
 
 // Catalog descriptors describe flow inputs. The same registered version has
 // a different form for standalone execution (BuiltinToolDebugOperations).
-const tools = catalog.map(({ descriptor }) => ({
-  descriptor,
-  requiresTargetBinding: descriptor.effectClass !== 'PURE'
-}));
+export const flowCatalog = createFlowCatalog(catalog, schemas);
 function capability(code: unknown, version: unknown) {
   const { descriptor, debug } = record(
     catalog,
@@ -54,15 +52,6 @@ const providers = [
     }
   }
 ];
-const schema = { type: 'object', additionalProperties: true };
-const stages = fileParseStageCodes.map((stage) => ({
-  code: 'flow.' + stage.toLowerCase().replace(/_/g, '-'),
-  version: '1',
-  implementationDigest: 'stage-' + stage,
-  stage,
-  input: { schema },
-  output: { schema }
-}));
 
 export function createParseTools(enqueue: Enqueue, extractionProfiles: ExtractionProfiles) {
   let seq = 5100;
@@ -200,14 +189,14 @@ export function createParseTools(enqueue: Enqueue, extractionProfiles: Extractio
     const [, , section, op, id, action, artifactId] = path.split('/');
     if (section === 'catalog') {
       if (op === 'expressions') return providers;
-      if (op === 'flow-stage-schemas') return stages;
+      if (op === 'flow-stage-schemas') return flowCatalog.stageSchemas;
       if (op === 'tools') {
         const stage = params.get('stageCode'),
           grant = params.get('capability');
         return pageOf(
-          tools.filter(
+          flowCatalog.flowTools.filter(
             ({ descriptor }) =>
-              (!stage || descriptor.allowedStages.includes(stage)) &&
+              (!stage || descriptor.allowedStages.some((code) => code === stage)) &&
               (!grant || descriptor.portGrants.some((item) => item === grant))
           ),
           params

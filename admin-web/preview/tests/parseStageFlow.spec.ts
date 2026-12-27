@@ -1,6 +1,13 @@
 import { expect, type Page } from '@playwright/test';
 import { test, choose, openMenu } from './console';
 import { interrupt } from './mockTransport';
+import { readFileSync } from 'node:fs';
+import { createFlowCatalog, previewFlow } from '../mocks/parseStageFlow';
+
+const catalog = createFlowCatalog(
+  JSON.parse(readFileSync('preview/mocks/parseToolCatalog.json', 'utf8')),
+  JSON.parse(readFileSync('preview/mocks/parseStageSchemas.json', 'utf8'))
+);
 
 async function editFlow(page: Page, narrow: boolean) {
   if (narrow) {
@@ -45,6 +52,7 @@ test('窄屏节点库收起回到画布，预览主动展示成功与错误，�
   await expect(result).toBeFocused();
   await expect(result).toBeInViewport();
   await expect(result).toContainText('编译预览通过');
+  await expect(result).toContainText('静态节点 1 · 动态节点 1 · Tool 尝试 0 · EVAL 0');
   await flow.getByText('节点库', { exact: true }).click();
   await expect(button('收起节点库')).toBeVisible();
   await interrupt(page, /\/tool-flows\/INPUT_VALIDATE\/preview$/, 'send');
@@ -86,7 +94,7 @@ test('桌面添加节点、重复 ID 阻止完成并清除旧预览，返回再�
   const id = flow.getByRole('textbox', { name: '节点 ID' });
   await expect(id).toHaveValue('sequence_1');
   await preview.click();
-  await expect(flow).toContainText('编译预览通过');
+  await expect(flow).toContainText('静态节点 2 · 动态节点 2 · Tool 尝试 0 · EVAL 0');
   await id.fill('root');
   await expect(preview).toBeDisabled();
   await expect(flow).not.toContainText('编译预览通过');
@@ -109,4 +117,131 @@ test('桌面添加节点、重复 ID 阻止完成并清除旧预览，返回再�
   await button('完成编排').click();
   await expect(flow).toBeHidden();
   await expect(drawer).toContainText('2 个节点');
+});
+
+test('Flow 预览根据已绑定工具和节点更新，保存重开保留结构和布尔常量', async ({ consolePage: page }) => {
+  const { flow, preview, button, edit, drawer, stageTab, open } = await editFlow(page, true);
+  await button('添加节点').click();
+  await button('选择 SEQUENCE 节点').click();
+  await flow.getByRole('textbox', { name: '节点 ID' }).fill('step_review');
+  await button('添加节点').click();
+  await button('选择工具 expression.eval@1').click();
+  await expect(flow).toContainText('缺少必填输入 value');
+  await expect(preview).toBeDisabled();
+  await button('添加 Tool 输入 value').click();
+  const fields = flow.getByRole('combobox', { name: 'Tool 输入 value Schema 字段' });
+  await fields.press('ArrowDown');
+  await fields.fill('sources');
+  await expect(page.locator('.ant-select-dropdown:visible')).toContainText('sources');
+  await fields.press('Escape');
+  await choose(page, flow.getByRole('combobox', { name: 'Tool 输入 value 绑定类型' }), '固定值');
+  await button('按 Schema 重新填写 Tool 输入 value 常量').click();
+  const flag = flow.getByRole('switch', { name: 'Tool 输入 value 常量' });
+  await flag.click();
+  await expect(flag).toBeChecked();
+  await preview.click();
+  const cost = '静态节点 3 · 动态节点 3 · Tool 尝试 1 · EVAL 0';
+  await expect(flow).toContainText(cost);
+  await button('完成编排').click();
+  await expect(drawer).toContainText('3 个节点');
+  await drawer.getByRole('button', { name: '保存草稿' }).click();
+  await expect(drawer).toContainText('本次尚未校验');
+  await drawer.getByRole('button', { name: '取消' }).click();
+  await edit.click();
+  await stageTab.click();
+  await open.click();
+  await flow.getByText('节点库', { exact: true }).click();
+  await expect(button('选择节点 step_review SEQUENCE')).toBeVisible();
+  await button('选择节点 tool_1 TOOL').click();
+  await expect(flag).toBeChecked();
+  await preview.click();
+  await expect(flow).toContainText(cost);
+});
+
+function estimate(stage: string, body: unknown) {
+  return previewFlow(catalog, stage, { schemaVersion: 'file-parse-tool-flow/v1', body }).cost;
+}
+const tool = (id: string, code: string, inputs: Record<string, unknown>, maxAttempts = 1) => ({
+  type: 'TOOL',
+  id,
+  tool: { code, version: '1' },
+  inputs,
+  parameters: {},
+  retry: { maxAttempts }
+});
+const reference = (pointer: string, from = 'STAGE_INPUT') => ({ type: 'REFERENCE', from, pointer });
+
+test('流程计量按清单上限和工具重试展开，投影阶段按三次执行计量', () => {
+  expect(new Set(catalog.stageSchemas.map((item) => item.stage)).size).toBe(13);
+  const loop = {
+    type: 'FOREACH',
+    id: 'each',
+    items: reference('/sources'),
+    parallelism: 2,
+    maximumItems: 3,
+    failurePolicy: 'REQUIRE_ALL',
+    body: tool('normalize', 'image.normalize', { source: reference('/source', 'ITEM') }, 2)
+  };
+  expect(estimate('PREPROCESS', loop)).toEqual({
+    staticNodes: '2',
+    dynamicNodes: '4',
+    toolAttempts: '6',
+    expressionEvaluations: '0',
+    persistedOutputBytes: String(7 * 262144)
+  });
+  expect(() => estimate('PREPROCESS', { ...loop, maximumItems: 1000 })).toThrow('超过预算');
+  expect(() => estimate('PREPROCESS', { ...loop, items: reference('/candidate') })).toThrow('清单');
+  const clean = tool('clean', 'builtin.clean', { projection: reference('/projection') });
+  expect(estimate('CLEAN', clean)).toMatchObject({
+    staticNodes: '1',
+    dynamicNodes: '1',
+    toolAttempts: '3',
+    persistedOutputBytes: String(3 * 262144)
+  });
+  expect(() => estimate('MAP', clean)).toThrow('不适用于当前阶段');
+  expect(() => estimate('CLEAN', { ...clean, retry: { maxAttempts: 2 } })).toThrow('最大尝试次数');
+  expect(() => estimate('CLEAN', { ...clean, inputs: {} })).toThrow('缺少必填工具输入');
+  expect(() => estimate('CLEAN', { ...clean, inputs: { projection: reference('/missing') } })).toThrow('引用不可用');
+});
+
+test('流程计量区分分支的静态节点数、最坏执行分支和表达式求值', () => {
+  const condition = {
+    type: 'EVAL',
+    definition: { providerCode: 'aviator', providerContractVersion: '1', dialectVersion: '1', source: 'true' },
+    inputs: {},
+    resultType: 'BOOLEAN'
+  };
+  const a = tool('a', 'expression.eval', { value: condition });
+  const b = tool('b', 'expression.eval', { value: { type: 'CONSTANT', value: true } });
+  const branch = {
+    type: 'SWITCH',
+    id: 'select',
+    cases: [{ code: 'first', when: condition, body: a }],
+    default: { code: 'otherwise', body: b }
+  };
+  expect(estimate('INPUT_VALIDATE', branch)).toEqual({
+    staticNodes: '3',
+    dynamicNodes: '2',
+    toolAttempts: '1',
+    expressionEvaluations: '2',
+    persistedOutputBytes: String(262144 + 65536)
+  });
+  const parallel = {
+    type: 'PARALLEL',
+    id: 'parallel',
+    branches: [
+      { code: 'a', body: a },
+      { code: 'b', body: b }
+    ],
+    join: 'ALL'
+  };
+  expect(estimate('INPUT_VALIDATE', parallel)).toMatchObject({
+    staticNodes: '3',
+    dynamicNodes: '3',
+    toolAttempts: '2',
+    expressionEvaluations: '1'
+  });
+  expect(() => estimate('INPUT_VALIDATE', { ...b, inputs: { value: { type: 'CONSTANT', value: 'true' } } })).toThrow(
+    '常量不符合字段要求'
+  );
 });
