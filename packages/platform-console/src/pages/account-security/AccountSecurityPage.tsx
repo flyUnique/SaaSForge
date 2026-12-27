@@ -4,6 +4,9 @@ import { captureOverlayOpener } from '../../shared/hooks/useOverlayFocusRestore'
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { useNarrowContainer } from '../../shared/hooks/useNarrowContainer';
+import {
+  isApiKeyEnabledPermission, normalizePermissionCodes, permissionCodeMatches, selectAllowedPermissionCodes
+} from '../../features/permissions/apiKeyPermissions';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useConfirmAction } from '../../shared/design/useFeedback';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
@@ -167,22 +170,6 @@ function parseIpAllowlistTokens(value?: string) {
     .filter(Boolean);
 }
 
-function normalizePermissionCodes(values?: string[]) {
-  const unique = new Set<string>();
-  for (const value of values ?? []) {
-    const permissionCode = value.trim();
-    if (permissionCode) {
-      unique.add(permissionCode);
-    }
-  }
-  return [...unique];
-}
-
-function selectAllowedPermissionCodes(values: string[] | undefined, allowedPermissionCodes: string[]) {
-  return normalizePermissionCodes(values)
-    .filter((permissionCode) => allowedPermissionCodes.some((allowedCode) => permissionCodeMatches(allowedCode, permissionCode)));
-}
-
 function uniquePermissions(permissions: IamPermission[]) {
   const seen = new Set<string>();
   return permissions.filter((permission) => {
@@ -192,16 +179,6 @@ function uniquePermissions(permissions: IamPermission[]) {
     seen.add(permission.permissionCode);
     return true;
   });
-}
-
-function permissionCodeMatches(grantedPermissionCode: string, requiredPermissionCode: string) {
-  if (grantedPermissionCode === '*' || grantedPermissionCode === requiredPermissionCode) {
-    return true;
-  }
-  if (!grantedPermissionCode.endsWith(':*')) {
-    return false;
-  }
-  return requiredPermissionCode.startsWith(grantedPermissionCode.slice(0, -1));
 }
 
 function compactPermissionCodes(values: string[]) {
@@ -226,12 +203,6 @@ function moduleCodeOf(permission: IamPermission) {
 
 function isWildcardPermission(permission: IamPermission) {
   return permission.actionCode === '*' || permission.permissionCode.endsWith(':*');
-}
-
-function isApiKeyEnabledPermission(permission: IamPermission) {
-  return permission.permissionType === 'API'
-    && permission.apiKeyEnabled === true
-    && permission.apiKeyRiskLevel !== 'FORBIDDEN';
 }
 
 function wildcardPermissionForResource(permissions: IamPermission[]) {
@@ -564,7 +535,6 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
 
   const availablePermissions = useMemo(() => uniquePermissions(
     permissionCatalog
-      .filter((permission) => permission.status === 'ACTIVE')
       .filter(isApiKeyEnabledPermission)
       .filter((permission) => currentPermissionCodes.some(
         (currentPermissionCode) => permissionCodeMatches(currentPermissionCode, permission.permissionCode)

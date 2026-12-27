@@ -631,3 +631,167 @@ test('重置已在本地生效但回执中断，列表反映新状态且不会�
   await expect(warning).toBeHidden();
   await expect(main.getByRole('button', { name: '刷新 API Key' })).toBeFocused();
 });
+
+test('权限目录逐级收展，修改 API Key 授权后账号安全只列出当前允许的动作', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/permissions');
+  const main = page.locator('main');
+  const button = (name: string) => main.getByRole('button', { name, exact: true });
+  const edit = button('编辑 im:channel:manage');
+  const row = main.locator('tr[data-row-key="im:channel:manage"]');
+  await button('收起分组 im:channel').press('Enter');
+  await expect(edit).toBeHidden();
+  await button('收起分组 im').click();
+  await expect(button('展开分组 im:channel')).toBeHidden();
+  await expect(button('编辑 bi:dashboard:view')).toBeVisible();
+  await button('展开分组 im').click();
+  await expect(edit).toBeHidden();
+  await button('展开分组 im:channel').click();
+  await expect(row).toContainText('禁止');
+  await edit.click();
+  const form = page.getByRole('dialog', { name: '编辑权限点' });
+  const allowed = form.getByRole('checkbox', { name: '允许 API Key 授权（仅服务端动作）' });
+  const save = form.getByRole('button', { name: '保存' });
+  await expect(allowed).not.toBeChecked();
+  await allowed.check();
+  await form.getByLabel('描述').fill('仅限渠道配置');
+  await form.getByLabel('权限名称').fill('  ');
+  await save.click();
+  await expect(form).toContainText('请输入权限名称');
+  await expect(form.getByLabel('权限名称')).toBeFocused();
+  await form.getByLabel('权限名称').fill('  维护演示渠道  ');
+  await interrupt(page, /\/iam\/permissions\/\d+$/, 'send', 'PUT');
+  await save.click();
+  await expect(form.getByRole('alert')).toContainText('保存失败');
+  await expect(allowed).toBeChecked();
+  await save.click();
+  await expect(form).toBeHidden();
+  await expect(edit).toBeFocused();
+  await expect(row).toContainText('允许');
+  await main.getByRole('button', { name: '刷新' }).click();
+  await expect(row).toContainText('维护演示渠道');
+  await edit.click();
+  await expect(form.getByLabel('权限名称')).toHaveValue('维护演示渠道');
+  await expect(form.getByLabel('描述')).toHaveValue('仅限渠道配置');
+  await expect(allowed).toBeChecked();
+  await allowed.uncheck();
+  await form.getByRole('button', { name: '取消' }).click();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(allowed).not.toBeChecked();
+  await form.getByRole('button', { name: '取消' }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(edit).toBeFocused();
+  await expect(row).toContainText('允许');
+  const { open, dialog, cancel, view, ok } = await permissionPicker(page);
+  await open('报表只读');
+  await expect(view).toBeChecked();
+  const channel = dialog.getByRole('checkbox', { name: '维护演示渠道', exact: true });
+  await channel.check();
+  await ok.click();
+  await expect(dialog).toBeHidden();
+  await open('报表只读');
+  await expect(channel).toBeChecked();
+  await cancel.click();
+  await page.goBack();
+  await expect(edit).toBeVisible();
+  await edit.click();
+  await allowed.uncheck();
+  await save.click();
+  await expect(row).toContainText('禁止');
+  await permissionPicker(page);
+  await open('报表只读');
+  await expect(view).toBeChecked();
+  await expect(channel).toBeHidden();
+  await cancel.click();
+
+  await main.getByRole('button', { name: '编辑 报表只读' }).click();
+  const settings = page.getByRole('dialog', { name: '编辑 API Key' });
+  await settings.locator('#api-key-name').fill('报表读者');
+  await settings.getByRole('button', { name: '确定' }).click();
+  await expect(settings).toBeHidden();
+  await expect(main.getByRole('button', { name: '编辑 报表读者' })).toBeVisible();
+  await page.goBack();
+  await edit.click();
+  await allowed.check();
+  await save.click();
+  await expect(row).toContainText('允许');
+  await permissionPicker(page);
+  await open('报表读者');
+  await expect(view).toBeChecked();
+  await expect(channel).toBeVisible();
+  await expect(channel).not.toBeChecked();
+  await cancel.click();
+});
+
+test('菜单、按钮、数据和文件权限不允许 API Key 授权，搜索空态可恢复，取消回到原权限点', async ({
+  consolePage: page
+}) => {
+  await openMenu(page, '/platform/permissions');
+  const main = page.locator('main');
+  const search = main.getByLabel('搜索权限点');
+  for (const [tab, code] of [
+    ['MENU', 'bi:dashboard:*'],
+    ['BUTTON', 'iam:org:create'],
+    ['DATA', 'iam:organization:scope'],
+    ['FILE', 'file:asset:preview']
+  ]) {
+    await main.getByRole('tab', { name: tab, exact: true }).click();
+    const edit = main.getByRole('button', { name: '编辑 ' + code, exact: true });
+    await expect(edit).toBeVisible();
+    await search.fill('no_such_permission');
+    await expect(main).toContainText('没有符合条件的权限点');
+    await search.fill('  ' + code + '  ');
+    await edit.press('Enter');
+    const form = page.getByRole('dialog', { name: '编辑权限点' });
+    await expect(form).toContainText(tab + ' · ' + code);
+    await expect(form.getByRole('checkbox')).toBeDisabled();
+    await expect(form.getByRole('checkbox')).not.toBeChecked();
+    await form.getByLabel('描述').press('Escape');
+    await expect(edit).toBeFocused();
+  }
+});
+
+test('窄屏权限目录清除检索、切到文件权限，保存未完成时禁止重复操作和误关', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/permissions');
+  await page.setViewportSize({ width: 320, height: 740 });
+  const main = page.locator('main');
+  const search = main.getByLabel('搜索权限点');
+  await search.fill('不匹配的动作');
+  await expect(main).toContainText('没有符合条件的权限点');
+  await main.getByRole('button', { name: '清除搜索' }).click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  const edit = main.getByRole('button', { name: '编辑 bi:dashboard:view' });
+  await search.fill('bi:dashboard:view');
+  await expect(edit).toBeVisible();
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await main.getByRole('tab', { name: 'FILE', exact: true }).click();
+  const file = main.getByRole('button', { name: '编辑 file:asset:preview' });
+  await file.click();
+  const dialog = page.getByRole('dialog', { name: '编辑权限点' });
+  const name = dialog.getByLabel('权限名称');
+  await name.fill('预览已绑定文件');
+  const release = await holdRequest(page, /\/iam\/permissions\/\d+$/, 'PUT');
+  try {
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await expect(name).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: '取消' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  } finally {
+    await release();
+  }
+  await expect(file).toBeFocused();
+  await expect(main).toContainText('预览已绑定文件');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(main.getByRole('tab', { name: 'FILE', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await main.getByRole('button', { name: '刷新' }).click();
+  await expect(main).toContainText('预览已绑定文件');
+  await file.click();
+  await expect(name).toHaveValue('预览已绑定文件');
+  await expect(dialog.getByRole('checkbox')).toBeDisabled();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(file).toBeFocused();
+});

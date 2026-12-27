@@ -1,3 +1,9 @@
+import type { IamPermission } from '../../../packages/platform-console/src/shared/api/iamApi';
+import {
+  isApiKeyEnabledPermission,
+  normalizePermissionCodes,
+  selectAllowedPermissionCodes
+} from '../../../packages/platform-console/src/features/permissions/apiKeyPermissions';
 import { apps, consoleApp } from './tenants';
 import {
   businessMenuDefinitions,
@@ -10,12 +16,12 @@ const now = () => new Date().toISOString();
 const ago = (hours: number) => new Date(Date.now() - hours * 3600000).toISOString();
 
 function permissionDirectory(appId: string, nextId: () => string) {
-  const entries: Fields[] = [];
-  function add(permissionType: string, permissionCode: string, permissionName: string) {
+  const entries: IamPermission[] = [];
+  function add(permissionType: IamPermission['permissionType'], permissionCode: string, permissionName: string) {
     if (entries.some((entry) => entry.permissionCode === permissionCode)) return;
     const parts = permissionCode.split(':');
-    const actionCode = parts.pop();
-    const apiKeyEnabled = permissionType === 'API' && ['view', 'read', 'list', 'export'].includes(actionCode ?? '');
+    const actionCode = parts.pop() ?? '';
+    const apiKeyEnabled = permissionType === 'API' && ['view', 'read', 'list', 'export'].includes(actionCode);
     entries.push({
       appId,
       metadataScope: 'APP',
@@ -85,7 +91,19 @@ export function createPermissionCatalog() {
 
 export type PermissionCatalog = ReturnType<typeof createPermissionCatalog>;
 
-export function createSecurity(tenantId: string, permissionsFor: PermissionCatalog) {
+// Match IamAccessManagementService when the editor submits only the API Key toggle.
+function updatePermission(item: Fields, body: Fields) {
+  const enabled =
+    body.apiKeyEnabled ?? (body.apiKeyRiskLevel == null ? item.apiKeyEnabled : body.apiKeyRiskLevel !== 'FORBIDDEN');
+  const previousRisk = item.apiKeyEnabled && item.apiKeyRiskLevel !== 'FORBIDDEN' ? item.apiKeyRiskLevel : undefined;
+  const risk = body.apiKeyRiskLevel ?? (enabled ? (previousRisk ?? 'LOW') : 'FORBIDDEN');
+  if (enabled && (body.permissionType ?? item.permissionType) !== 'API')
+    throw new MockFailure('只有 API 动作允许 API Key 授权');
+  if (enabled === (risk === 'FORBIDDEN')) throw new MockFailure('API Key 授权与风险等级不一致');
+  return Object.assign(item, body, { apiKeyEnabled: enabled, apiKeyRiskLevel: risk, updatedAt: now() });
+}
+
+export function createSecurity(tenantId: string, permissionsFor: PermissionCatalog, currentGrants: () => string[]) {
   const permissions = permissionsFor(consoleApp.appId);
   const logs = Array.from({ length: 36 }, (_, index) => {
     const type = ['workflow.run.start', 'report.snapshot.create', 'iam.role.update'][index % 3];
@@ -109,6 +127,18 @@ export function createSecurity(tenantId: string, permissionsFor: PermissionCatal
     failureCount: 0,
     resetCount: 0
   }));
+  function effectiveCodes(body: Fields, existing?: Fields) {
+    const values = body.permissionCodes ?? existing?.permissionCodes ?? [];
+    if (!Array.isArray(values) || values.some((code) => typeof code !== 'string'))
+      throw new MockFailure('权限列表无效');
+    const requested = normalizePermissionCodes(values);
+    const allowed = permissions.filter(isApiKeyEnabledPermission).map((item) => item.permissionCode);
+    const effective = selectAllowedPermissionCodes(selectAllowedPermissionCodes(requested, currentGrants()), allowed);
+    // Explicit grants must all be valid. An ordinary settings edit drops obsolete grants.
+    if (body.permissionCodes != null && effective.length !== requested.length)
+      throw new MockFailure('包含当前不可授予的权限，请重新选择', 400, 'API_KEY_PERMISSION_NOT_ALLOWED');
+    return effective;
+  }
   function issue(apiKey: Fields) {
     const rawApiKey = 'demo_' + crypto.randomUUID();
     apiKey.keyPrefix = 'demo';
@@ -130,7 +160,7 @@ export function createSecurity(tenantId: string, permissionsFor: PermissionCatal
       if (method === 'GET') return permissions.filter((item) => matchesFields(params, item, ['permissionType']));
       if (method === 'PUT') {
         const item = record(permissions, (entry) => entry.permissionId === id);
-        return Object.assign(item, body, { updatedAt: now() });
+        return updatePermission(item, body);
       }
     }
     if (resource !== 'api-keys' || !path.startsWith('/security/')) return;
@@ -138,6 +168,7 @@ export function createSecurity(tenantId: string, permissionsFor: PermissionCatal
     if (!id && method === 'POST') {
       const key = {
         ...body,
+        permissionCodes: effectiveCodes(body),
         tenantId,
         userId: '1001',
         apiKeyId: String(keys.length + 1),
@@ -163,8 +194,8 @@ export function createSecurity(tenantId: string, permissionsFor: PermissionCatal
       return issue(key);
     }
     if (method !== 'PATCH') return;
+    if (!action) return Object.assign(key, body, { permissionCodes: effectiveCodes(body, key), updatedAt: now() });
     key.updatedAt = now();
-    if (!action) return Object.assign(key, body);
     if (action === 'revoke') Object.assign(key, { status: 'REVOKED', revokedAt: now(), revokedBy: '1001' });
     else if (action === 'enable' || action === 'disable') key.status = action === 'enable' ? 'ACTIVE' : 'DISABLED';
     else return;

@@ -50,9 +50,9 @@ function createSession(tenantId: string) {
   const messaging = createMessaging(credentials);
   const sandboxConfig = createSandboxConfig(credentials, consoleApp.appId);
   const agents = createAgents(tenantId, ai, operations, credentials, sandboxConfig);
-  const security = createSecurity(tenantId, permissionsFor);
   const catalog = tenantCatalog;
   const directory = createDirectory(tenantId, permissionsFor, consoleApp.appId, catalog);
+  const security = createSecurity(tenantId, permissionsFor, () => directory.profile(demoAdminUserId).permissionCodes);
   const tenant = () => catalog.context(tenantId);
   const files = createFilesDemo();
   const im = createIm(tenantId, createImChannels(tenantId, agents, directory, credentials), files);
