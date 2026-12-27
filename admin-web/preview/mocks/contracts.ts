@@ -16,6 +16,7 @@ import {
 } from './runtime';
 import type { createFilesDemo } from './files';
 import type { Enqueue } from './operations';
+import { checkDraftOptions, contractValidationErrors } from './contractValidation';
 import { createSigning } from './signing';
 import { closeSigningLinks, createSigningInvitations, freezeSigners, signingFlow } from './contractSigning';
 import { historyResult } from './history';
@@ -124,6 +125,8 @@ export function createContracts(
   const byTemplate = (id: unknown) => versions.filter((item) => item.templateId === id);
   function publish(template: Fields, selected: Fields) {
     if (!['VALIDATED', 'RETIRED'].includes(String(selected.status))) throw new MockFailure('请先完成校验');
+    const errors = contractValidationErrors(selected, signing.directory);
+    if (errors.length) throw new MockFailure(errors.join('；'));
     for (const version of byTemplate(template.id)) if (version.status === 'PUBLISHED') version.status = 'RETIRED';
     Object.assign(selected, {
       status: 'PUBLISHED',
@@ -219,9 +222,7 @@ export function createContracts(
     }
     if (action === 'validate') {
       if (!version.previewInputHash) throw new MockFailure('请生成 PDF 预览并保存草稿后再校验');
-      const errors: string[] = [];
-      if (!(version.signerSchema as Fields[]).length) errors.push('请选择签署人');
-      if (!(version.signFieldSchema as Fields[]).length) errors.push('请设置签署区');
+      const errors = contractValidationErrors(version, signing.directory);
       const valid = !errors.length;
       Object.assign(version, {
         rowVersionNo,
@@ -234,6 +235,7 @@ export function createContracts(
     }
     if (method !== 'PUT') return;
     const options = (rows: unknown) => (rows as Fields[]).map((row) => ({ ...row, id: next() }));
+    checkDraftOptions(body);
     const preview = previews.proof(versionId, body);
     if (preview) {
       Object.assign(version, {

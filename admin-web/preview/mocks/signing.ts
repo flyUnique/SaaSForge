@@ -39,6 +39,10 @@ function grantStart(row: Fields) {
 function grantEnd(row: Fields) {
   return row.effectiveTo ? (isoInstantNanos(row.effectiveTo) ?? NaN) : Infinity;
 }
+export function effectiveGrant(grant: Fields, at: number) {
+  const now = BigInt(at) * BigInt(1_000_000);
+  return grant.authorizationStatus === 'ACTIVE' && grantStart(grant) <= now && now < grantEnd(grant);
+}
 function validateGrant(records: Fields[], data: Fields, entry?: Fields) {
   const from = grantStart(data);
   const to = grantEnd(data);
@@ -131,15 +135,13 @@ export function createSigning() {
   const activeProfile = (kind: string, id: unknown) =>
     directory[kind].some((row) => row.id === id && row.status === 'ACTIVE');
   function requireSigningOptions(input: Fields) {
-    const now = BigInt(Date.now()) * BigInt(1_000_000);
     const grant = directory.authorizations.find((row) => row.id === input.signingAuthorizationId);
     if (
       !activeProfile('entities', input.signingEntityId) ||
       !grant ||
       grant.signingEntityId !== input.signingEntityId ||
-      grant.authorizationStatus !== 'ACTIVE' ||
       !activeProfile('signers', grant.signerProfileId) ||
-      !(grantStart(grant) <= now && now < grantEnd(grant))
+      !effectiveGrant(grant, Date.now())
     )
       throw new MockFailure('请选择有效的签署主体和签署人授权');
     if (

@@ -313,3 +313,62 @@ test('合同版本编辑中到期的授权不能再保存，候补生效可另�
   await expect(name).toHaveValue('等待交接的版本');
   await expect(editor.getByRole('checkbox', { name: /李言.*经办人/ })).toHaveCount(0);
 });
+
+test('合同后端校验拒绝缺默认章的我方必签区，修复重试后可发布', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/contracts');
+  await page.getByRole('button', { name: '管理版本 服务协议' }).click();
+  await page.getByText('新建草稿版本', { exact: true }).click();
+  const editor = page.getByRole('dialog', { name: /版本工作区/ });
+  const seal = editor.getByRole('checkbox', { name: /公司印/ });
+  const validate = editor.getByRole('button', { name: '后端校验' });
+  const publish = editor.getByRole('button', { name: '发布版本' });
+  const save = editor.getByRole('button', { name: '保存草稿' });
+  await expect(seal).toBeChecked();
+  await seal.click();
+  await expect(seal).not.toBeChecked();
+  await save.click();
+  await validate.click();
+  await expect(editor).toContainText('后端校验未通过');
+  await expect(editor).toContainText('示例技术有限公司需要一个默认印章');
+  await expect(publish).toHaveCount(0);
+  await expect(seal).not.toBeChecked();
+  await seal.click();
+  await expect(seal).toBeChecked();
+  await save.click();
+  await expect(editor).not.toContainText('后端校验未通过');
+  await validate.click();
+  await publish.click();
+  await expect(editor).toContainText('已发布版本只读');
+  await expect(editor).toContainText('公司印（默认）');
+});
+
+test('校验通过后签署授权过期，拒绝发布并保留当前生效版本', async ({ consolePage: page }) => {
+  await page.clock.install({ time: new Date('2027-01-03T01:00:00Z') });
+  const { main, button, row, dialog, submit } = await identities(page);
+  await row('李言', '经办人').getByText('编辑').click();
+  const end = dialog.getByRole('textbox', { name: '失效时间' });
+  await end.fill('2027-01-03 09:04:00');
+  await end.press('Tab');
+  await submit();
+  await expect(dialog).toBeHidden();
+  await main.getByRole('tab', { name: '合同模板' }).click();
+  await button('管理版本 服务协议').click();
+  await page.getByText('新建草稿版本', { exact: true }).click();
+  const editor = page.getByRole('dialog', { name: /版本工作区/ });
+  const publish = editor.getByRole('button', { name: '发布版本' });
+  await editor.getByRole('button', { name: '保存草稿' }).click();
+  await editor.getByRole('button', { name: '后端校验' }).click();
+  await expect(publish).toBeEnabled();
+  await page.clock.fastForward(250000);
+  await publish.click();
+  await expect(editor.getByRole('alert')).toContainText('签署人授权已失效');
+  await expect(editor).not.toContainText('已发布版本只读');
+  await editor.getByText('返回版本列表').click();
+  const list = page.getByRole('dialog', { name: /版本管理/ });
+  await expect(list.getByRole('row').filter({ has: page.getByRole('button', { name: '查看版本 1' }) })).toContainText(
+    '已发布'
+  );
+  await expect(list.getByRole('row').filter({ has: page.getByRole('button', { name: '查看版本 3' }) })).toContainText(
+    '校验通过'
+  );
+});
