@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { login, mockClipboard, openMenu, platform, test } from './console';
-import { interrupt } from './mockTransport';
+import { holdRead, interrupt } from './mockTransport';
 
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true });
 const server = /\/mcp-servers\/\d+$/;
@@ -208,4 +208,154 @@ test('MCP 新建后首次列表读取失败，键盘重试仍找到刚保存的�
   await button(main, '刷新 Server').click();
   await expect(rows).toHaveCount(10);
   await expect(button(main, '编辑重试定位服务')).toHaveCount(0);
+});
+
+test('MCP 新建回执丢失且首次核对失败，仅重试读取，跨页找到相同配置并能继续编辑', async ({ entryPage: page }) => {
+  await login(page, '研发租户');
+  await platform(page);
+  await openMenu(page, '/platform/mcp-servers');
+  const main = page.locator('main');
+  const editor = page.getByRole('dialog');
+  const name = editor.getByLabel('名称');
+  const code = editor.getByLabel('标识');
+  const save = button(editor, '保存');
+  await button(main, '新建 Server').click();
+  await expect(name).toBeFocused();
+  await name.fill('回执核对');
+  await code.fill('zz-receipt');
+  await editor.getByLabel('说明').fill('  可读取目录  ');
+  await editor.getByText('读取文件 · files.read').click();
+  await expect(editor.getByRole('checkbox', { name: /files.read/ })).toBeChecked();
+  await editor.getByText('列出目录 · files.list').click();
+  await expect(editor.getByRole('checkbox', { name: /files.list/ })).toBeChecked();
+  const list = /\/mcp-servers$/;
+  await interrupt(page, list, 'send', 'GET');
+  await interrupt(page, list, 'response');
+  await save.click();
+  const retry = button(editor, '核对保存结果');
+  await expect(editor.getByRole('alert')).toContainText('未能确认保存结果');
+  await expect(retry).toBeFocused();
+  await expect(name).toHaveValue('回执核对');
+  await expect(name).toBeDisabled();
+  await expect(editor.getByRole('checkbox', { name: /files.list/ })).toBeDisabled();
+  await expect(save).toBeDisabled();
+  const release = await holdRead(page, list);
+  try {
+    await retry.press('Enter');
+    await expect(button(editor, '取消')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(editor).toBeVisible();
+  } finally {
+    await release();
+  }
+  await expect(editor).toBeHidden();
+  await expect(main.getByRole('alert')).toContainText('已找到与输入一致的配置');
+  const edit = button(main, '编辑回执核对');
+  await expect(edit).toBeFocused();
+  await expect(main.locator('.ant-pagination-item-active:visible')).toHaveText('2');
+  await expect(main.locator('tr[data-row-key]:visible')).toHaveCount(2);
+  await edit.click();
+  await expect(code).toHaveValue('zz-receipt');
+  await expect(editor.getByLabel('说明')).toHaveValue('可读取目录');
+  await expect(editor.getByRole('checkbox', { name: /files.read/ })).toBeChecked();
+  await expect(editor.getByRole('checkbox', { name: /files.list/ })).toBeChecked();
+  await name.fill('回执核对完成');
+  await save.click();
+  await expect(editor).toBeHidden();
+  await expect(button(main, '编辑回执核对完成')).toBeVisible();
+  await expect(main.getByRole('alert')).toBeHidden();
+});
+
+test('MCP 编辑发送前中断可更正，已接收后中断按版本核对并保留服务启用状态', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/mcp-servers');
+  const main = page.locator('main');
+  await button(main, '编辑文件服务').click();
+  const editor = page.getByRole('dialog');
+  const save = button(editor, '保存');
+  const name = editor.getByLabel('名称');
+  await name.fill('目录与文件');
+  await interrupt(page, server, 'send', 'PUT');
+  await save.click();
+  await expect(editor.getByRole('alert')).toContainText('列表仍是原版本');
+  await expect(name).toHaveValue('目录与文件');
+  await expect(save).toBeEnabled();
+  await name.fill('目录工具');
+  await editor.getByText('读取文件 · files.read').click();
+  await expect(editor.getByRole('checkbox', { name: /files.read/ })).not.toBeChecked();
+  await interrupt(page, server, 'response', 'PUT');
+  await save.click();
+  await expect(editor).toBeHidden();
+  await expect(main.getByRole('alert')).toContainText('已找到与输入一致的配置');
+  const edit = button(main, '编辑目录工具');
+  await expect(edit).toBeFocused();
+  await expect(button(main, '停用 Server 目录工具')).toBeEnabled();
+  await edit.click();
+  await expect(editor.getByRole('checkbox', { name: /files.list/ })).toBeChecked();
+  await expect(editor.getByRole('checkbox', { name: /files.read/ })).not.toBeChecked();
+  await name.fill('新版本目录');
+  await save.click();
+  await expect(editor).toBeHidden();
+  await expect(button(main, '编辑新版本目录')).toBeVisible();
+});
+
+test('MCP 新建中断后没有同标识的记录才提示重新提交，已占用的标识必须更换', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/mcp-servers');
+  const main = page.locator('main');
+  const editor = page.getByRole('dialog');
+  await button(main, '新建 Server').click();
+  await editor.getByLabel('名称').fill('目录候选');
+  const code = editor.getByLabel('标识');
+  const save = button(editor, '保存');
+  const list = /\/mcp-servers$/;
+  await code.fill('browser');
+  await interrupt(page, list, 'response');
+  await save.click();
+  await expect(editor).toContainText('此 Server 标识已存在');
+  await expect(code).toBeFocused();
+  await code.fill('directory-check');
+  await interrupt(page, list, 'send');
+  await save.click();
+  await expect(editor.getByRole('alert')).toContainText('暂未找到此标识');
+  await expect(code).toHaveValue('directory-check');
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(editor).toBeHidden();
+  await expect(button(main, '编辑目录候选')).toBeFocused();
+  await expect(button(main, '编辑浏览器服务')).toBeVisible();
+  await expect(main.locator('tr[data-row-key]:visible')).toHaveCount(3);
+});
+
+test('窄屏 MCP 放弃无法核对的编辑后主动刷新，列表反映已接收的内容，退出抽屉不重放写入', async ({
+  consolePage: page
+}) => {
+  await openMenu(page, '/platform/mcp-servers');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const main = page.locator('main');
+  const editor = page.getByRole('dialog');
+  await button(main, '编辑浏览器服务').click();
+  await expect(editor.getByLabel('名称')).toBeFocused();
+  await editor.getByLabel('名称').fill('页面检查服务');
+  await interrupt(page, /\/mcp-servers$/, 'send', 'GET');
+  await interrupt(page, server, 'response', 'PUT');
+  await button(editor, '保存').click();
+  await expect(button(editor, '核对保存结果')).toBeFocused();
+  await expect(button(editor, '保存')).toBeDisabled();
+  await expect(editor.getByLabel('说明')).toBeDisabled();
+  expect(await editor.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await button(editor, '取消').click();
+  await button(page, '继续编辑').click();
+  await expect(button(editor, '核对保存结果')).toBeVisible();
+  await expect(button(editor, '保存')).toBeDisabled();
+  await button(editor, '关闭').click();
+  await button(page, '放弃修改').click();
+  await expect(editor).toBeHidden();
+  await expect(button(main, '刷新 Server')).toBeFocused();
+  await expect(button(main, '编辑页面检查服务')).toBeVisible();
+  await expect(button(main, '编辑浏览器服务')).toBeHidden();
+  await expect(main.getByRole('article')).toHaveCount(2);
+  await button(main, '编辑页面检查服务').click();
+  await expect(editor.getByLabel('名称')).toHaveValue('页面检查服务');
+  await expect(button(editor, '核对保存结果')).toBeHidden();
+  await button(editor, '取消').click();
+  await expect(button(main, '编辑页面检查服务')).toBeFocused();
 });

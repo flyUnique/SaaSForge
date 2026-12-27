@@ -50,7 +50,7 @@ export function McpServersWorkspace() {
     const target = creation.current;
     async function loadPage() {
       if (!target) return listMcpServers({ ...pageQuery, toolName: toolFilter }, request.signal);
-      if (target.page?.pageNo === pageQuery.pageNo && target.page.pageSize === pageQuery.pageSize) return target.page;
+      if (target.page?.pageSize === pageQuery.pageSize) return target.page;
       const match = await findMcpServerPage(server => server.id === target.id, pageQuery.pageSize, request.signal);
       return match.page;
     }
@@ -259,15 +259,23 @@ export function McpServersWorkspace() {
       </Space> }
     ]} />
     {editing && canManage && <McpServerEditor server={editing.server} tools={tools}
-      returnFocusTo={() => editorTrigger.current} onClose={() => setEditing(undefined)} onSaved={saved => {
+      pageSize={pageQuery.pageSize} returnFocusTo={() => editorTrigger.current} onClose={refresh => {
         setEditing(undefined);
-        void message.success(`已保存 ${saved.name}`);
+        if (refresh) {
+          editorTrigger.current = refreshButton.current;
+          setFeedbackWarning('请核对刷新后的列表，再继续操作。');
+          reloadServers(value => value + 1);
+        }
+      }} onSaved={(saved, matchedPage) => {
+        setEditing(undefined);
+        if (matchedPage) setFeedbackWarning(`未收到保存回执。已找到与输入一致的配置「${saved.name}」，请核对。`);
+        else void message.success(`已保存 ${saved.name}`);
         if (editing.server && toolFilter && !saved.toolNames.includes(toolFilter)) {
           editorTrigger.current = refreshButton.current;
           reloadAfterRemoval();
         } else {
           if (!editing.server) {
-            creation.current = { id: saved.id };
+            creation.current = { id: saved.id, page: matchedPage };
             setLoadedPage(undefined);
             showToolUsage();
           }

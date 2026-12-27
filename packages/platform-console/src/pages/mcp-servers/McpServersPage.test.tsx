@@ -63,6 +63,36 @@ describe('MCP Server workspace', () => {
     expect(editor.getByRole('checkbox', { name: /saasforge_add/ })).toBeChecked();
   });
 
+  it.each([
+    { version: '9007199254740993', description: '', matches: true },
+    { version: '9007199254740993', description: '并发修改', matches: false },
+    { version: '9007199254740994', description: '', matches: false }
+  ])('compares the exact next version and settings on a lost update ($version / $description)', async ({ version, description, matches }) => {
+    const base = { ...sandbox, version: '9007199254740992' };
+    api.listMcpServers.mockResolvedValue(page([base]));
+    api.updateMcpServer.mockImplementation(async () => {
+      api.listMcpServers.mockResolvedValue(page([{ ...base, name: '核对修改', version, description }]));
+      throw new TypeError('Failed to fetch');
+    });
+    renderWithDesign(<McpServersPage />);
+    fireEvent.click(await screen.findByRole('button', { name: '编辑联调工具' }));
+    const editor = within(await screen.findByRole('dialog'));
+    fireEvent.change(editor.getByLabelText('名称'), { target: { value: '核对修改' } });
+    fireEvent.click(editor.getByRole('button', { name: '保存' }));
+    if (matches) {
+      expect(await screen.findByText(/已找到与输入一致的配置/)).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: '编辑核对修改' })).toBeInTheDocument();
+    } else {
+      expect(await editor.findByText(/已被其他操作更新/)).toBeInTheDocument();
+      expect(editor.getByLabelText('名称')).toHaveValue('核对修改');
+      expect(editor.getByRole('button', { name: '保存' })).toBeDisabled();
+      fireEvent.click(editor.getByRole('button', { name: '取消' }));
+      fireEvent.click(await screen.findByRole('button', { name: '放弃修改' }));
+      expect(await screen.findByRole('button', { name: '编辑核对修改' })).toBeInTheDocument();
+    }
+    expect(api.updateMcpServer).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps input available after a stale edit is rejected', async () => {
     api.listMcpServers.mockResolvedValue(page([sandbox]));
     api.updateMcpServer.mockRejectedValue(new ApiError('validation', 'MCP Server has changed', 409, 'MCP_SERVER_VERSION_CONFLICT'));
@@ -73,6 +103,7 @@ describe('MCP Server workspace', () => {
     fireEvent.click(editor.getByRole('button', { name: '保存' }));
     expect(await editor.findByText(/已被其他操作更新/)).toBeInTheDocument();
     expect(editor.getByLabelText('名称')).toHaveValue('修改后的名称');
+    expect(editor.getByRole('button', { name: '保存' })).toBeDisabled();
     expect(api.updateMcpServer).toHaveBeenCalledWith(sandbox.id, { version: '0', name: '修改后的名称',
       description: '', enabled: false, toolNames: ['saasforge_add'] });
   });

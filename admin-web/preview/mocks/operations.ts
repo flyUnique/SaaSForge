@@ -21,7 +21,7 @@ const tools = [
 
 function nextServerVersion(current: string, expected: unknown) {
   if (current !== expected) throw new MockFailure('Server 已被其他操作更新', 409, 'MCP_SERVER_VERSION_CONFLICT');
-  return String(Number(current) + 1);
+  return String(BigInt(current) + 1n);
 }
 
 function makeServer(id: string, code: string, settings: Fields) {
