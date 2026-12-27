@@ -390,6 +390,8 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
     setPreviewSelection(undefined);
     setPreviewReceiptSequence(undefined);
     setPreviewRejected(false);
+    if (previewAvailable) sendingPreview.inputRef.current?.focus();
+    else previewHistoryRegion.current?.focus();
     if (getAuthSessionVersion()) {
       try {
         removeSessionRecovery(previewSelectionPrefix, definitionId);

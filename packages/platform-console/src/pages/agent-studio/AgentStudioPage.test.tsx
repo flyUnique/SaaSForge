@@ -462,6 +462,7 @@ describe('AgentStudioPage', () => {
     await user.click(screen.getByRole('button', { name: '新建预览会话' }));
     expect(screen.queryByText('已完成的实际回答')).not.toBeInTheDocument();
     expect(sessionStorage.getItem(storageKey)).toBeNull();
+    expect(screen.getByRole('textbox', { name: '预览消息' })).toHaveFocus();
     fireEvent.change(screen.getByRole('textbox', { name: '预览消息' }), { target: { value: '新预览' } });
     await user.click(screen.getByRole('button', { name: '发送消息' }));
     await screen.findByText('已完成的实际回答');

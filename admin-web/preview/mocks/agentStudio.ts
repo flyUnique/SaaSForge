@@ -23,6 +23,7 @@ export function createAgentStudio(
   scheduler: ReturnType<typeof createScheduledTasks>
 ) {
   const { next } = catalog;
+  const draftConflict = 'AGENT_DRAFT_VERSION_CONFLICT';
   const receipts = new Map<string, Fields>();
   const optimizations = new Map<string, { currentPrompt: string; optimizationGoal: string; result: Fields }>();
   const schedules: { bindingId: string; definitionId: string; aliasName: unknown; input: unknown; plan: Fields }[] = [];
@@ -126,7 +127,7 @@ export function createAgentStudio(
       definitionId: definition.definitionId,
       metadataScope: definition.metadataScope,
       draftId: draft.draftId ?? next(),
-      versionNo: advance(String(draft.versionNo), version),
+      versionNo: advance(String(draft.versionNo), version, draftConflict),
       content: structuredClone(content),
       persisted: true,
       baseReleaseId,
@@ -141,11 +142,11 @@ export function createAgentStudio(
   }
   async function materialize(agent: AgentItem, expected: unknown, binding?: { code: string; expected: unknown }) {
     const { draft } = agent;
-    advance(String(draft.versionNo), expected);
+    advance(String(draft.versionNo), expected, draftConflict);
     const { issues } = validation(agent, draft.content);
     if (issues.length) throw new MockFailure(issues[0].message);
     const hash = await contentDigest(draft.content);
-    if (agent.draft !== draft) throw new MockFailure('草稿已更新，请重新校验', 409);
+    if (agent.draft !== draft) throw new MockFailure('草稿已更新，请重新校验', 409, draftConflict);
     const cached = agent.releases.find(
       (r) => r.contentHash === hash && ['ACTIVE', 'STAGED'].includes(String(r.status))
     );
@@ -218,7 +219,7 @@ export function createAgentStudio(
       agent.releases.length
     )
       throw new MockFailure('只有从未发布或生成版本的独立草稿能删除', 409);
-    const versionNo = advance(String(draft.versionNo), body.expectedVersionNo);
+    const versionNo = advance(String(draft.versionNo), body.expectedVersionNo, draftConflict);
     const result = {
       definitionId: definition.definitionId,
       metadataScope: definition.metadataScope,

@@ -88,8 +88,8 @@ export function nextRevision(current: string) {
   return String(BigInt(current) + 1n);
 }
 
-export function advance(current: string, expected: unknown) {
-  if (current !== expected) throw new MockFailure('记录已变更，请刷新后重试', 409);
+export function advance(current: string, expected: unknown, code?: string) {
+  if (current !== expected) throw new MockFailure('记录已变更，请刷新后重试', 409, code);
   return nextRevision(current);
 }
 

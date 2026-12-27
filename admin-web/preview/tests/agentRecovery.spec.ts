@@ -418,3 +418,76 @@ test('相同发现结果改为双人审批后不能覆盖待发布版本，修�
   await expect(dialog.getByRole('button', { name: '查看版本 1', exact: true })).toBeVisible();
   await expect(dialog.getByText('当前生效', { exact: true })).toHaveCount(0);
 });
+
+async function previewDesk(page: Page) {
+  await openMenu(page, '/platform/agents');
+  const main = page.locator('main');
+  const open = () =>
+    main.locator('tr[data-row-key]').filter({ hasText: 'document-reviewer' }).getByText('打开工作室').click();
+  await open();
+  const input = main.getByLabel('预览消息');
+  const history = main.getByRole('region', { name: '预览对话记录' });
+  const button = (name: string) => main.getByRole('button', { name, exact: true });
+  const instruction = main.getByLabel('人设与回复逻辑', { exact: true });
+  const submit = /\/draft\/preview-runs$/;
+  return { main, open, input, history, button, instruction, submit };
+}
+
+test('预览换行不发送，首次消息中断可核对与重试，追问已受理时找回同一对话', async ({ consolePage: page }) => {
+  const { main, open, input, history, button, submit } = await previewDesk(page);
+  const check = button('核对预览结果');
+  await input.fill('核对版本');
+  await input.press('End');
+  await input.press('Shift+Enter');
+  await input.pressSequentially('2026');
+  await expect(input).toHaveValue('核对版本\n2026');
+  await expect(history).toContainText('发送消息后可查看');
+  await interrupt(page, submit, 'send');
+  await input.press('Enter');
+  await expect(input).toBeDisabled();
+  await check.click();
+  await expect(main).toContainText('暂未查到消息回执');
+  await button('重试原消息').click();
+  await expect(history).toContainText('本次输入：核对版本');
+  await expect(input).toHaveValue('');
+  await expect(history.getByText('核对版本 2026', { exact: true })).toHaveCount(1);
+  await input.fill('追问合规条件');
+  await interrupt(page, submit, 'response');
+  await button('发送消息').click();
+  await expect(history).toContainText('本次输入：追问合规条件');
+  await expect(history.getByText('追问合规条件', { exact: true })).toHaveCount(1);
+  await expect(check).toHaveCount(0);
+  await button('跳到最新消息').click();
+  await expect(history).toBeFocused();
+  await button('返回 Agent 管理').click();
+  await open();
+  await expect(history).toContainText('本次输入：核对版本');
+  await expect(history.getByText('追问合规条件', { exact: true })).toHaveCount(1);
+  await button('新建预览会话').click();
+  await expect(history).toContainText('发送消息后可查看');
+  await expect(input).toBeFocused();
+});
+
+test('预览上次消息未受理时变更草稿，核对后重试过期版本可恢复输入并新开对话', async ({ consolePage: page }) => {
+  const { main, input, history, button, instruction, submit } = await previewDesk(page);
+  await input.fill('修改前的预览');
+  await input.press('Enter');
+  await expect(history).toContainText('本次输入：修改前的预览');
+  await input.fill('针对新版的追问');
+  await interrupt(page, submit, 'send');
+  await input.press('Enter');
+  await button('核对预览结果').click();
+  await expect(main).toContainText('暂未查到消息回执');
+  await instruction.fill('更新指令，逐项回答。');
+  await expect(main).toContainText('草稿版本已更新');
+  await button('重试原消息').click();
+  await expect(input).toBeEnabled();
+  await expect(main).toContainText('记录已变更，请刷新后重试');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('针对新版的追问');
+  await expect(history).not.toContainText('针对新版的追问');
+  await button('发送消息').click();
+  await expect(main).toContainText('预览会话 · 草稿 v2');
+  await expect(history).toContainText('本次输入：针对新版的追问');
+  await expect(history).not.toContainText('修改前的预览');
+});
