@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { keepRequiredOnCombobox } from '../../shared/design/keepRequiredOnCombobox';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
@@ -116,7 +117,7 @@ export function WorkflowTemplatesPage() {
       render: (_, item) => (
         <Space direction="vertical" size={2}>
           <Typography.Text strong>{item.flowName || item.flowCode}</Typography.Text>
-          <Typography.Text type="secondary" copyable={{ text: item.flowCode, tooltips: ['复制模板编码', '已复制'] }}>{item.flowCode}</Typography.Text>
+          <CopyableText type="secondary" value={item.flowCode} label="模板编码" />
         </Space>
       )
     },

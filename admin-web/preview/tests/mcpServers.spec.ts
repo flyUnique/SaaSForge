@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { login, openMenu, platform, test } from './console';
+import { login, mockClipboard, openMenu, platform, test } from './console';
 import { interrupt } from './mockTransport';
 
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true });
@@ -95,4 +95,26 @@ test('MCP 目录和列表加载可分别重试，目录不可用时编辑名称�
   await expect(editor.getByRole('checkbox', { name: /browser.open/ })).not.toBeChecked();
   await button(editor, '取消').click();
   await expect(button(main, '编辑文件目录')).toBeFocused();
+});
+
+test('MCP 复制连接地址遇到剪贴板拒绝时可选取原文，重试后只复制指定行的 URL', async ({ consolePage: page }) => {
+  await mockClipboard(page, true);
+  await openMenu(page, '/platform/mcp-servers');
+  const row = page.locator('main tr[data-row-key]').filter({ hasText: '浏览器服务' });
+  const url = new URL('/api/v1/mcp/browser', page.url()).href;
+  const copy = button(row, '复制连接地址');
+  await expect(row).toContainText(url);
+  await copy.click();
+  await expect(row).toContainText('无法自动复制');
+  await expect(button(row, '已复制')).toHaveCount(0);
+  const manual = row.getByRole('textbox', { name: '浏览器服务的连接地址' });
+  await expect(manual).toHaveValue(url);
+  await manual.focus();
+  expect(
+    await manual.evaluate((el: HTMLInputElement) => el.value.substring(el.selectionStart ?? 0, el.selectionEnd ?? 0))
+  ).toEqual(url);
+  await copy.click();
+  await expect(button(row, '已复制')).toBeVisible();
+  await expect(row).not.toContainText('无法自动复制');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toEqual(url);
 });

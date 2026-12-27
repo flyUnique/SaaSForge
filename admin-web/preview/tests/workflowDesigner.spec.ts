@@ -9,14 +9,6 @@ async function designer(page: Page, published = false) {
   const row = main.locator('tr[data-row-key]').filter({ hasText: code });
   if (published) {
     await mockClipboard(page);
-    // Ant Typography uses a temporary text selection and the legacy copy command.
-    await page.evaluate(() => {
-      document.execCommand = (command) => {
-        if (command !== 'copy') return false;
-        void navigator.clipboard.writeText(window.getSelection()?.toString() ?? '');
-        return true;
-      };
-    });
     await row.getByRole('button', { name: '复制模板编码' }).click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(code);
   }

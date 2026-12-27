@@ -1,5 +1,5 @@
 import { expect, type Page, type Locator } from '@playwright/test';
-import { choose, login, openMenu, platform, test } from './console';
+import { choose, login, mockClipboard, openMenu, platform, test } from './console';
 
 function button(parent: Page | Locator, name: string) {
   return parent.getByRole('button', { name, exact: true });
@@ -241,8 +241,10 @@ test('MCP 重复标识定位错误输入并保留工具，改名后按标识及�
   await expect(rows.first()).toContainText('浏览器服务');
   await expect(rows.last()).toContainText('工作台只读工具');
   await expect(rows.last()).toContainText(new URL('/api/v1/mcp/reader', page.url()).href);
-  await rows.last().locator('.ant-typography-copy').click();
-  await expect(rows.last().locator('.ant-typography-copy-success')).toBeVisible();
+  await mockClipboard(page);
+  await button(rows.last(), '复制连接地址').click();
+  await expect(button(rows.last(), '已复制')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(new URL('/api/v1/mcp/reader', page.url()).href);
   await expect(rows.last().locator('.ant-tag').filter({ hasText: 'files.' })).toHaveText(['files.list', 'files.read']);
 });
 

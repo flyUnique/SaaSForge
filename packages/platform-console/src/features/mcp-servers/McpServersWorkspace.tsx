@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
@@ -171,10 +172,8 @@ export function McpServersWorkspace() {
               { title: '暴露工具', key: 'tools', width: 235, render: (_, server) => server.toolNames.length
                 ? <Space wrap size={[4, 4]}>{server.toolNames.map(name => <Tag key={name}>{name}</Tag>)}</Space>
                 : <Typography.Text type="secondary">未选择工具</Typography.Text> },
-              { title: '连接地址', key: 'url', render: (_, server) => <Typography.Text style={{ overflowWrap: 'anywhere' }}
-                copyable={{ text: mcpServerUrl(server), tooltips: ['复制连接地址', '已复制'] }}>
-                {mcpServerUrl(server)}
-              </Typography.Text> },
+              { title: '连接地址', key: 'url', render: (_, server) => <CopyableText style={{ overflowWrap: 'anywhere' }}
+                value={mcpServerUrl(server)} label={`${server.name}的连接地址`} copyLabel="复制连接地址" /> },
               ...(canManage ? [{ title: '操作', key: 'action', width: 192, render: (_: unknown, server: McpServer) => <Space size={0}>
                 <Button type="link" aria-label={`编辑${server.name}`}
                   onClick={event => openEditor(event.currentTarget, server)}>编辑</Button>
