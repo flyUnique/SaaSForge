@@ -198,6 +198,7 @@ test('删除新映射可取消，确认后可直接编辑模板，受引用的�
   await expect(original).toContainText('映射删减后保存');
   await original.getByText('管理映射').click();
   await mapping.getByRole('button', { name: '编辑映射 默认映射' }).click();
+  await expectMappingFooter(form);
   await remove.click();
   await confirm.getByText('确定', { exact: true }).click();
   await expect(confirm).toBeHidden();
@@ -413,7 +414,16 @@ test('草稿状态不能直接发布，改为启用后同一份模板可以发�
   await expect(original.getByText('启用', { exact: true })).toBeVisible();
 });
 
-for (const width of [320, 390]) {
+async function expectMappingFooter(form: Locator) {
+  // During the zoom transition an offscreen footer briefly looks visible.
+  await expect(form).toBeVisible();
+  await expect(form).not.toHaveClass(/zoom-(?:enter|appear|leave)/);
+  for (const action of ['删除映射', '取消', '确定']) {
+    await expect(form.getByRole('button', { name: action, exact: true })).toBeInViewport({ ratio: 0.99 });
+  }
+}
+
+for (const width of [320, 390, 657]) {
   test('窄屏连续打开映射和删除确认时保持取消按钮焦点，退出只关闭最内层 ' + width, async ({ consolePage: page }) => {
     await page.setViewportSize({ width, height: 780 });
     await page.getByRole('button', { name: '打开导航' }).click();
@@ -425,6 +435,7 @@ for (const width of [320, 390]) {
     await page.getByRole('button', { name: '编辑映射 默认映射' }).click();
     const form = page.getByRole('dialog', { name: '编辑字段映射' });
     const remove = form.getByRole('button', { name: '删除映射' });
+    await expectMappingFooter(form);
     await remove.click();
     const popup = page.getByRole('tooltip');
     await expect(popup).toBeVisible();

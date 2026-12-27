@@ -127,6 +127,19 @@
 .console-navigation-drawer .ant-drawer-content-wrapper { max-width: calc(100vw - 24px); }
 .ant-modal { max-width: calc(100vw - 24px); }
 .ant-modal .ant-modal-body { max-height: calc(100dvh - 200px); overflow-y: auto; }
+/* Reserve the dialog's actual header and footer, including wrapped actions. */
+.ant-modal-wrap:not(.ant-modal-centered) > .ant-modal > .ant-modal-content:has(> .ant-modal-footer) {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - var(--console-modal-insets, 136px));
+}
+.ant-modal .ant-modal-header, .ant-modal .ant-modal-footer { flex-shrink: 0; }
+@media (max-width: 767px), (max-height: 720px) {
+  .ant-modal-wrap:not(.ant-modal-centered) > .ant-modal:not(.ant-modal-confirm) {
+    top: 16px;
+    --console-modal-insets: 56px;
+  }
+}
 .ant-modal .ant-modal-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .ant-drawer .ant-drawer-content-wrapper { max-width: 100vw; }
 .ant-drawer .ant-drawer-body { min-height: 0; overflow: auto; }
