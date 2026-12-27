@@ -962,5 +962,5 @@ export function createBiDemo(
         .map((v) => ({ id: v.versionId, label: row.name + ' · v' + v.revisionNo }))
     }));
   }
-  return { handle, releaseSources, releaseNode, releasePublication, reportDatasets, close: shares.close };
+  return { appId, handle, releaseSources, releaseNode, releasePublication, reportDatasets, close: shares.close };
 }

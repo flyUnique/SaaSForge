@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { test, openMenu, choose, mockClipboard, selectMenu, expectStackedJsonRow } from './console';
+import { test, openMenu, choose, switchTenant, mockClipboard, selectMenu, expectStackedJsonRow } from './console';
 import { holdRequest, interrupt } from './mockTransport';
 
 function button(parent: Page | Locator, name: string) {
@@ -152,6 +152,75 @@ test('从新建报表进入设计器，保存、校验和发布后进入新版�
   await button(page, '返回报表列表').click();
   await page.getByRole('tab', { name: '运行运维' }).click();
   await expect(page.locator('.report-cache-stats')).toContainText('命中9未命中2写入6失效1降级0条目3');
+});
+
+test('同一应用跨租户接续草稿和发布，执行记录与快照仅保留在运行租户', async ({ consolePage: page }) => {
+  const tab = (name: string) => page.getByRole('tab', { name, exact: true }).click();
+  const rows = (name: string) => page.getByRole('tabpanel', { name, exact: true }).locator('tr[data-row-key]');
+  const monthly = { hasText: '应用区域月报' };
+  const mine = rows('报表资源').filter(monthly);
+  const snapshots = rows('快照记录').filter(monthly);
+  const executions = rows('执行记录').filter(monthly);
+  const change = async (name: string) => {
+    await switchTenant(page, name);
+    await openMenu(page, '/platform/reports');
+    await tab('报表资源');
+    await expect(mine).toHaveCount(1, { timeout: 3500 });
+  };
+  await button(page, '新建报表').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('编码', { exact: true }).fill('app-regions');
+  await dialog.getByLabel('名称', { exact: true }).fill('应用区域月报');
+  await dialog.getByText('示例工作簿').click();
+  await button(dialog, '创建').click();
+  await expect(page).toHaveURL(/\/reports\/\d+\/designer/);
+  const designer = page.url().split('#')[1].split('?')[0];
+  await page.getByText('自定义页面', { exact: true }).click();
+  await page.getByLabel('保存草稿').click();
+  await expect(button(page, '校验')).toBeEnabled();
+  await change('研发租户');
+  await expect(button(mine, '运行')).toHaveCount(0);
+  await button(mine, '设计').click();
+  await expect.poll(() => page.url().split('#')[1]?.split('?')[0]).toBe(designer);
+  await button(page, '校验').click();
+  await button(page, '发布').click();
+  await button(page, '确认发布').click();
+  await button(page, '前往运行').click();
+  await button(page, '运行报表').click();
+  await expect(page.getByText('执行成功', { exact: true })).toBeVisible();
+  await button(page, '返回报表列表').click();
+  await tab('快照记录');
+  await expect(snapshots).toHaveCount(1);
+  const snapshot = await snapshots.getAttribute('data-row-key');
+  expect(snapshot).toBeTruthy();
+  await tab('运行运维');
+  const cache = page.locator('.report-cache-stats');
+  await expect(cache).toContainText('条目3');
+  const stats = await cache.innerText();
+  await change('演示租户');
+  await expect(button(mine, '运行')).toBeEnabled();
+  await button(mine, '版本历史').click();
+  await expect(dialog).toContainText('当前生效');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await tab('执行记录');
+  await expect(rows('执行记录')).toHaveCount(3);
+  await expect(executions).toHaveCount(0);
+  await tab('快照记录');
+  await expect(rows('快照记录')).toHaveCount(1);
+  await expect(snapshots).toHaveCount(0);
+  await tab('运行运维');
+  await expect(cache).toHaveText(stats, { useInnerText: true });
+  await change('研发租户');
+  await tab('执行记录');
+  await expect(executions).toHaveCount(1);
+  await tab('快照记录');
+  await expect(snapshots).toHaveAttribute('data-row-key', snapshot!);
+  await button(snapshots, '查看结果').click();
+  await expect(page).toHaveURL(new RegExp('/reports/snapshots/' + snapshot + '/viewer'));
+  const metrics = page.getByRole('group', { name: '汇总指标' });
+  await expect(metrics.locator('dt')).toHaveText(['profit_rate', 'margin_base', 'revenue_total']);
+  await expect(metrics.locator('dd')).toHaveText(['0', '100', '25']);
 });
 
 test('运行运维可展开趋势数据、取消清除、按版本清除并在刷新后保留统计', async ({ consolePage: page }) => {

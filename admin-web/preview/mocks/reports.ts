@@ -18,7 +18,7 @@ import type {
   ReportExecutionView,
   ReportExecutionListItem
 } from '../../../packages/platform-console/src/entities/reporting/executionTypes';
-import type { ReportDataset } from './reportDataset';
+import type { createBiDemo } from './bi';
 import renderers from '../../../packages/platform-console/src/features/reporting/renderer/reportRendererCapabilities.json';
 import {
   MockFailure,
@@ -70,10 +70,33 @@ type Version = ReportVersionDetail;
 type Execution = ReportExecutionView & ReportExecutionListItem & { traceId: string };
 type Snapshot = ReportSnapshotListItem & { result: ReturnType<typeof previewWorkbook> };
 
+type RuntimeFixtures = {
+  executions: Execution[];
+  snapshots: Snapshot[];
+  schedules: ReportScheduleView[];
+};
+
+export function createReportsApplication(appId: string) {
+  let sequence = 1000;
+  return {
+    appId,
+    next: () => String(++sequence),
+    reports: [] as Report[],
+    versions: [] as Version[],
+    pinnedQueries: new Map<string, string>(),
+    plans: new Set<string>(),
+    cache: { hits: 7, misses: 2, puts: 2, invalidations: 0 },
+    samples: undefined as RuntimeFixtures | undefined
+  };
+}
+
 export function createReportsDemo(
-  datasets: (pins?: string[]) => ReportDataset[],
-  files: ReturnType<typeof createFilesDemo>
+  { appId, reportDatasets: datasets }: Pick<ReturnType<typeof createBiDemo>, 'appId' | 'reportDatasets'>,
+  files: ReturnType<typeof createFilesDemo>,
+  app: ReturnType<typeof createReportsApplication>
 ) {
+  if (app.appId !== appId) throw new MockFailure('报表与数据集不属于同一应用', 403);
+  const { reports, versions, next, pinnedQueries, plans, cache } = app;
   function calculate(version: Version, parameters: Record<string, ReportScalar> = {}, validating = false) {
     const { definition } = version;
     const sources = datasets(definition.datasets.map((item) => item.datasetVersionId));
@@ -95,26 +118,16 @@ export function createReportsDemo(
     return version;
   }
 
-  let sequence = 1000;
-  const next = () => String(++sequence);
-  const reports: Report[] = [];
-  const versions: Version[] = [];
-  const executions: Execution[] = [];
-  const snapshots: Snapshot[] = [];
-  const schedules: ReportScheduleView[] = [];
+  const { executions, snapshots, schedules }: RuntimeFixtures = app.samples
+    ? structuredClone(app.samples)
+    : { executions: [], snapshots: [], schedules: [] };
   const shares: ReportSnapshotShareView[] = [];
   const exports: ReportExportView[] = [];
   const sharing = createShareSession('demo-report-');
   const submitted = new Map<string, Execution>();
   const running = new Map<string, () => void>();
-  // Prior activity in this demo. Seeding the two published versions and the
-  // initial successful execution adds two writes and one hit below.
-  const plans = new Set<string>();
-  let hits = 7;
-  let misses = 2;
-  let puts = 2;
-  let invalidations = 0;
   function cacheStats() {
+    const { hits, misses, puts, invalidations } = cache;
     return {
       hits: String(hits),
       misses: String(misses),
@@ -127,11 +140,11 @@ export function createReportsDemo(
   }
   function cachePlan(versionId: string) {
     plans.add(versionId);
-    puts++;
+    cache.puts++;
   }
   function invalidatePlan(versionId: string) {
     plans.delete(versionId);
-    invalidations++;
+    cache.invalidations++;
   }
   const owner = { requesterId: '1001', displayName: '常飞', username: 'admin' };
   const versionOf = (reportId: string, id?: string | null) =>
@@ -214,9 +227,9 @@ export function createReportsDemo(
     function finish() {
       execution.finishedAt = now();
       try {
-        if (plans.has(source.id)) hits++;
+        if (plans.has(source.id)) cache.hits++;
         else {
-          misses++;
+          cache.misses++;
           cachePlan(source.id);
         }
         const result = calculate(source, parameters);
@@ -342,26 +355,34 @@ export function createReportsDemo(
     else schedules.unshift(item);
     return item;
   }
-  const weekly = create('风险周报', 'risk-weekly', '2');
-  const previous = version(weekly, sampleWorkbook(weekly.name), '2', true);
-  execute(weekly, previous, 'SCHEDULED', {}, 'FAILED');
-  const daily = create('经营日报', 'ops-daily', '1');
-  const initial = version(daily, sampleWorkbook(daily.name), '1', true);
-  // The two sample workbooks also carry an exchange query in their release package.
-  const pinnedQueries = new Map([
-    [previous.id, record(initialQueries, (row) => row.queryCode === 'risk_daily_query').queryVersionId],
-    [initial.id, record(initialQueries, (row) => row.queryCode === 'sales_daily_query').queryVersionId]
-  ]);
-  const pending = version(daily, initial.definition, '3');
-  pending.definition.title = '经营日报（地区汇总）';
-  execute(daily, initial, 'MANUAL', {}, 'RUNNING');
-  execute(daily, initial, 'MANUAL', {}, 'SUCCEEDED', '1', '1');
-  schedule(daily, {
-    scheduleName: '每日经营日报',
-    cronExpression: '0 0 9 * * *',
-    timezone: 'Asia/Shanghai',
-    enabled: true
-  });
+  if (!app.samples) {
+    const weekly = create('风险周报', 'risk-weekly', '2');
+    const previous = version(weekly, sampleWorkbook(weekly.name), '2', true);
+    execute(weekly, previous, 'SCHEDULED', {}, 'FAILED');
+    const daily = create('经营日报', 'ops-daily', '1');
+    const initial = version(daily, sampleWorkbook(daily.name), '1', true);
+    // The two sample workbooks also carry an exchange query in their release package.
+    pinnedQueries.set(
+      previous.id,
+      record(initialQueries, (row) => row.queryCode === 'risk_daily_query').queryVersionId
+    );
+    pinnedQueries.set(
+      initial.id,
+      record(initialQueries, (row) => row.queryCode === 'sales_daily_query').queryVersionId
+    );
+    const pending = version(daily, initial.definition, '3');
+    pending.definition.title = '经营日报（地区汇总）';
+    execute(daily, initial, 'MANUAL', {}, 'RUNNING');
+    execute(daily, initial, 'MANUAL', {}, 'SUCCEEDED', '1', '1');
+    schedule(daily, {
+      scheduleName: '每日经营日报',
+      cronExpression: '0 0 9 * * *',
+      timezone: 'Asia/Shanghai',
+      enabled: true
+    });
+    // Snapshot only static examples, before a session can run anything or change its schedule.
+    app.samples = structuredClone({ executions, snapshots, schedules });
+  }
 
   function operations(path: string, body: Fields) {
     const failures = executions
@@ -411,7 +432,7 @@ export function createReportsDemo(
       case 'cache/invalidate':
         if (body.reportVersionId == null) {
           plans.clear();
-          invalidations++;
+          cache.invalidations++;
         } else {
           if (typeof body.reportVersionId !== 'string' || !/^[1-9]\d*$/.test(body.reportVersionId))
             throw new MockFailure('报表版本无效', 400, 'REPORT_INVALID_REQUEST');
@@ -674,10 +695,11 @@ export function createReportsDemo(
       const expiresAt = body.expiresAt == null ? createdAt + 7 * day : Date.parse(String(body.expiresAt));
       if (!(expiresAt > createdAt && expiresAt <= createdAt + 30 * day))
         throw new MockFailure('分享有效期须在 30 天以内');
+      const shareId = next();
       const share: ReportSnapshotShareView = {
-        id: next(),
+        id: shareId,
         snapshotId: id,
-        shareCode: 'demo-' + sequence,
+        shareCode: 'demo-' + shareId,
         status: 'ACTIVE',
         allowedViewType: body.allowedViewType === 'CUSTOM' ? 'CUSTOM' : 'WORKBOOK',
         allowExport: false,
@@ -697,12 +719,13 @@ export function createReportsDemo(
     }
     if (action === 'exports') {
       if (method === 'GET') return record(exports, (row) => row.id === sub && row.snapshotId === id);
+      const exportId = next();
       const value: ReportExportView = {
-        id: next(),
+        id: exportId,
         snapshotId: id,
         format: body.format as ReportExportView['format'],
         status: 'SUCCEEDED',
-        fileCode: 'report-demo-' + sequence,
+        fileCode: 'report-demo-' + exportId,
         asyncJobId: next(),
         createdAt: now(),
         finishedAt: now()
