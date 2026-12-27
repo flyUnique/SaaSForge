@@ -3,6 +3,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test, openMenu, choose, mockClipboard } from './console';
+import { holdRequest, interrupt } from './mockTransport';
 
 function button(parent: Page | Locator, name: string) {
   return parent.getByRole('button', { name, exact: true });
@@ -655,4 +656,50 @@ test('报表停用时也校验执行时区，修正偏移后可启用，取消�
   await expect(dialog).toBeHidden();
   await expect(plan).toContainText('UTC+08:00');
   await expect(plan).toContainText('已启用');
+});
+
+test('定时计划状态切换和失败重试回到本行，重新编辑保存会清除旧错误', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 657, height: 989 });
+  await page.getByRole('tab', { name: '定时计划' }).click();
+  const plan = page.getByRole('article', { name: '每日经营日报' });
+  await button(plan, '停用').press('Enter');
+  await expect(plan).toContainText('已停用');
+  await expect(button(plan, '启用')).toBeFocused();
+  const endpoint = /\/reports\/\d+\/schedules\/\d+\/enable$/;
+  await interrupt(page, endpoint, 'send');
+  await button(plan, '启用').press('Space');
+  const error = page.getByText(/启用调度失败/);
+  await expect(error).toBeVisible();
+  await expect(plan).toContainText('已停用');
+  await expect(button(plan, '启用')).toBeFocused();
+  await button(plan, '编辑').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('计划名称').fill('经营日报新名称');
+  await button(dialog, '保存').click();
+  await expect(dialog).toBeHidden();
+  const renamed = page.getByRole('article', { name: '经营日报新名称' });
+  await expect(renamed).toContainText('已停用');
+  await expect(error).toBeHidden();
+  await button(renamed, '启用').click();
+  await expect(button(renamed, '停用')).toBeFocused();
+  await expect(renamed).toContainText('已启用');
+});
+
+test('定时计划停用响应丢失只回查原状态，等待期间移到刷新按钮不抢焦点', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '定时计划' }).click();
+  const tab = page.getByRole('tabpanel', { name: '定时计划' });
+  const plan = tab.getByRole('row').filter({ hasText: '每日经营日报' });
+  await interrupt(page, /\/reports\/\d+\/schedules\/\d+\/disable$/, 'response');
+  await button(plan, '停用').click();
+  await expect(plan).toContainText('已停用');
+  await expect(button(plan, '启用')).toBeFocused();
+  await expect(tab.getByText(/停用调度失败/)).toBeHidden();
+  const resume = await holdRequest(page, /\/reports\/\d+\/schedules\/\d+\/enable$/, 'POST');
+  await button(plan, '启用').click();
+  await expect(button(plan, '编辑')).toBeDisabled();
+  const refresh = button(tab, '刷新');
+  await refresh.focus();
+  await resume();
+  await expect(plan).toContainText('已启用');
+  await expect(refresh).toBeFocused();
 });

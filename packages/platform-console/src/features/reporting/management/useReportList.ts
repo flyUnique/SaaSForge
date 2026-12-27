@@ -40,7 +40,9 @@ export function useReportList<T, Q extends PageQuery>(
     try {
       const page = await load(query);
       if (ownsResult() && prepare) await prepare(page.items);
-      if (ownsResult()) setResult({ query, page });
+      if (!ownsResult()) return;
+      setResult({ query, page });
+      return page;
     } catch (error) {
       if (ownsResult()) setResult({ query, error: error instanceof Error && error.message.trim() || label + '加载失败' });
     } finally {

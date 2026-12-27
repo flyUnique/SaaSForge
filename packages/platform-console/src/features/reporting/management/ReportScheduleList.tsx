@@ -1,7 +1,7 @@
 import { PlayCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import { Alert, Button, Form, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { ReportExecutionView } from '../../../entities/reporting/executionTypes';
 import type { ReportScheduleView } from '../../../entities/reporting/scheduleTypes';
@@ -11,6 +11,7 @@ import { useConfirmAction } from '../../../shared/design/useFeedback';
 import { usePageFeedback } from '../../../shared/design/usePageFeedback';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
+import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import { PermissionGate } from '../../permissions/PermissionGate';
 import { ReportSelect, useReportCatalog, type ReportLoader } from './ReportCatalog';
 import { ReportFilters, ReportRow, ReportTable, RowActions } from './ReportListLayout';
@@ -37,6 +38,7 @@ export function ReportScheduleList({
   const [draftId, setDraftId] = useState(query.reportDefinitionId);
   const [triggered, setTriggered] = useState<ReportExecutionView>();
   const [runningKey, setRunningKey] = useState<string>();
+  const statusButton = useRef<HTMLElement>();
   const reports = useReportCatalog(loadReportOptions);
   const lock = useSubmissionLock();
   const confirm = useConfirmAction();
@@ -48,21 +50,39 @@ export function ReportScheduleList({
     clearError();
     setRunningKey(undefined);
     return () => requests.invalidate('action');
-  }, [query, requests, clearError]);
+  }, [query, controls.refreshKey, requests, clearError]);
 
-  function changeStatus(schedule: ReportScheduleView) {
+  useLayoutEffect(() => {
+    if (lock.pending || table.loading) return;
+    const button = statusButton.current;
+    statusButton.current = undefined;
+    if (button && button.ownerDocument.activeElement === button.ownerDocument.body) restoreOverlayFocus(() => button);
+  }, [lock.pending, table.loading]);
+
+  function changeStatus(schedule: ReportScheduleView, button: HTMLElement) {
+    if (lock.isLocked()) return;
+    statusButton.current = button;
     return lock.run(async () => {
       const active = requests.begin('action');
       const disabling = schedule.status === 'ENABLED';
+      const matches = (row: ReportScheduleView) => row.id === schedule.id && row.reportDefinitionId === schedule.reportDefinitionId;
+      const expected = disabling ? 'DISABLED' : 'ENABLED';
+      clearError();
       setRunningKey(`status:${schedule.id}`);
       try {
         const updated = await (disabling ? disableSchedule : enableSchedule)(schedule.reportDefinitionId, schedule.id);
         if (!active()) return;
-        if (updated.id !== schedule.id || updated.reportDefinitionId !== schedule.reportDefinitionId) throw new Error();
-        replaceItem(updated, item => item.id === updated.id);
+        if (!matches(updated) || updated.status !== expected) throw new Error();
+        replaceItem(updated, matches);
         message.success(disabling ? '计划已停用' : '计划已启用');
       } catch {
-        if (active()) message.error(disabling ? '停用调度失败，请刷新后重试' : '启用调度失败，请刷新后重试');
+        if (!active()) return;
+        // A missing acknowledgement may follow a committed change. Read once, never replay the write.
+        const page = await reload();
+        if (!active() || !page) return;
+        const latest = page.items.find(matches);
+        if (!latest) message.error('当前页已无该计划，请重新筛选并核对状态');
+        else if (latest.status !== expected) message.error(disabling ? '停用调度失败，计划仍已启用' : '启用调度失败，计划仍已停用');
       } finally {
         if (active()) setRunningKey(undefined);
       }
@@ -113,7 +133,7 @@ export function ReportScheduleList({
       <PermissionGate permissions={['report:schedule:write']}>
         <Button type="link" size="small" disabled={lock.pending} onClick={() => onEdit(schedule)}>编辑</Button>
         <Button type="link" size="small" loading={runningKey === `status:${schedule.id}`} disabled={lock.pending || table.loading}
-          onClick={() => void changeStatus(schedule)}>{schedule.status === 'ENABLED' ? '停用' : '启用'}</Button>
+          onClick={event => void changeStatus(schedule, event.currentTarget)}>{schedule.status === 'ENABLED' ? '停用' : '启用'}</Button>
         <Button size="small" icon={<PlayCircleOutlined aria-hidden />} loading={runningKey === `trigger:${schedule.id}`}
           disabled={lock.pending || table.loading} onClick={() => void trigger(schedule)}>立即运行</Button>
       </PermissionGate>
@@ -148,7 +168,7 @@ export function ReportScheduleList({
       action={triggeredSnapshotId && onViewResult
         ? <Button onClick={() => onViewResult(triggeredSnapshotId)}>查看结果</Button>
         : onExecutions && <Button onClick={() => onExecutions(triggered.reportDefinitionId)}>查看执行记录</Button>} />}
-    <ReportFilters compact active={!!query.reportDefinitionId} loading={table.loading} onRefresh={reload}
+    <ReportFilters compact active={!!query.reportDefinitionId} loading={table.loading} onRefresh={() => { clearError(); void reload(); }}
       onReset={reset} onApply={() => apply({ reportDefinitionId: draftId })}
       primary={<PermissionGate permissions={['report:schedule:write']}>
         <Button icon={<PlusOutlined aria-hidden />} type="primary" onClick={() => onCreate(draftId)}>新建计划</Button>
