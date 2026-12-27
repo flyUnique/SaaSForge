@@ -3,7 +3,11 @@ import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import { findWorkspaceQuery } from './exchangeWorkspaceQueryLookup';
 import { versionStatusColor, versionStatusLabel } from './exchangeVersionPresentation';
 import { CredentialSelect } from '../../credentials/CredentialSelect';
-import { configRefDataSourcePayload, defaultDataSourceResourcePolicy, managedDataSourcePayload, updateDataSourceResourcePolicy } from './dataSourceAuthoring';
+import {
+  configRefDataSourcePayload, DataSourceFieldError, defaultDataSourceResourcePolicy, invalidResourceField,
+  managedDataSourcePayload,
+  updateDataSourceResourcePolicy, type DataSourceFormValues
+} from './dataSourceAuthoring';
 import { databaseDefaults, databaseTypeLabel, databaseTypeOptions, departmentPredicate, tlsModes } from './databaseTypes';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
@@ -135,16 +139,8 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   const [customDatabaseType, setCustomDatabaseType] = useState<ExchangeDatabaseType>('POSTGRESQL');
   const [sourceReadError, setSourceReadError] = useState<{ message: string; pendingVersionId?: string }>();
   const [queryRead, setQueryRead] = useState<{ error?: string }>();
-  const [customDataSourceCode, setCustomDataSourceCode] = useState('');
-  const [customDataSourceConfigRef, setCustomDataSourceConfigRef] = useState(currentDataSourceConfigRef);
-  const [customDataSourceHost, setCustomDataSourceHost] = useState('');
-  const [customDataSourcePort, setCustomDataSourcePort] = useState('5432');
-  const [customDataSourceDatabase, setCustomDataSourceDatabase] = useState('');
-  const [customDataSourceSslMode, setCustomDataSourceSslMode] = useState('DISABLE');
-  const [customDataSourceCredentialId, setCustomDataSourceCredentialId] = useState<string>();
-  const [customDataSourceTables, setCustomDataSourceTables] = useState('');
-  const [customDataSourceFunctions, setCustomDataSourceFunctions] = useState('');
-  const [customDataSourceViews, setCustomDataSourceViews] = useState('');
+  const [sourceForm] = Form.useForm<DataSourceFormValues>();
+  const [sourceSection, setSourceSection] = useState('0');
   const [dataSourceDetailOpen, setDataSourceDetailOpen] = useState(false);
   const [dataSourceDetailSource, setDataSourceDetailSource] = useState<ExchangeDataSource>();
   const [dataSourceDetail, setDataSourceDetail] = useState<{
@@ -283,55 +279,29 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     });
   }
 
-  function openDataSourceEditor() {
+  function openDataSourceEditor(dataSource?: ExchangeDataSource) {
     setError(undefined);
-    setEditingDataSource(undefined);
+    setEditingDataSource(dataSource);
     setEditingDataSourceVersion(undefined);
     setEditedDataSourcePolicyFields({});
-    setDataSourceCreateMode('CONNECTION');
-    setCustomDataSourceCode('');
+    setDataSourceCreateMode(dataSource?.dataSourceCode === currentDataSourceCode ? 'CONFIG_REF' : 'CONNECTION');
     setCustomDatabaseType('POSTGRESQL');
     setCustomIsolationMode('SQL_GUARD');
-    setCustomDataSourceHost('');
-    setCustomDataSourcePort('5432');
-    setCustomDataSourceDatabase('');
-    setCustomDataSourceSslMode('DISABLE');
-    setCustomDataSourceCredentialId(undefined);
-    setCustomDataSourceTables('');
-    setCustomDataSourceViews('');
-    setCustomDataSourceFunctions('');
-    setCustomDataSourceConfigRef(
-      dataSourceConfigRefs.find((item) => item.current)?.configRef
-        ?? dataSourceConfigRefs[0]?.configRef
-        ?? currentDataSourceConfigRef
-    );
+    setSourceSection('0');
+    sourceForm.setFieldsValue({
+      code: dataSource?.dataSourceCode ?? '',
+      configRef: dataSourceConfigRefs.find(item => item.current)?.configRef
+        ?? dataSourceConfigRefs[0]?.configRef ?? currentDataSourceConfigRef,
+      ...databaseDefaults('POSTGRESQL'),
+      host: '', database: '', credentialId: undefined,
+      tables: '', views: '', functions: ''
+    });
     setDataSourceEditorOpen(true);
   }
 
   async function openDataSourcePublisher(dataSource: ExchangeDataSource) {
     const isCurrent = requests.begin('openDataSourcePublisher');
-    setError(undefined);
-    setEditingDataSource(dataSource);
-    setEditingDataSourceVersion(undefined);
-    setEditedDataSourcePolicyFields({});
-    setDataSourceCreateMode(dataSource.dataSourceCode === currentDataSourceCode ? 'CONFIG_REF' : 'CONNECTION');
-    setCustomDataSourceCode(dataSource.dataSourceCode);
-    setCustomDatabaseType('POSTGRESQL');
-    setCustomIsolationMode('SQL_GUARD');
-    setCustomDataSourceHost('');
-    setCustomDataSourcePort('5432');
-    setCustomDataSourceDatabase('');
-    setCustomDataSourceSslMode('DISABLE');
-    setCustomDataSourceCredentialId(undefined);
-    setCustomDataSourceTables('');
-    setCustomDataSourceViews('');
-    setCustomDataSourceFunctions('');
-    setCustomDataSourceConfigRef(
-      dataSourceConfigRefs.find((item) => item.current)?.configRef
-        ?? dataSourceConfigRefs[0]?.configRef
-        ?? currentDataSourceConfigRef
-    );
-    setDataSourceEditorOpen(true);
+    openDataSourceEditor(dataSource);
     if (!dataSource.currentPublishedVersionId) {
       return;
     }
@@ -369,9 +339,23 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setDataSourceNotice(undefined);
   }
 
-  function markSourceResourcePolicyDirty(field: 'tables' | 'views' | 'functions') {
+  function changeSourceFields(changes: Partial<DataSourceFormValues>) {
     markSourceConfigurationDirty();
-    setEditedDataSourcePolicyFields(current => ({ ...current, [field]: true }));
+    for (const field of Object.keys(changes) as (keyof DataSourceFormValues)[]) {
+      if (sourceForm.getFieldError(field).length) sourceForm.setFields([{ name: field, errors: [] }]);
+      if (field === 'tables' || field === 'views' || field === 'functions') {
+        setEditedDataSourcePolicyFields(current => ({ ...current, [field]: true }));
+      }
+    }
+    if (changes.sslMode && customDatabaseType === 'CLICKHOUSE'
+      && ['8123', '8443'].includes(sourceForm.getFieldValue('port'))) {
+      sourceForm.setFieldValue('port', changes.sslMode === 'DISABLE' ? '8123' : '8443');
+    }
+  }
+
+  function reportSourceField(field: keyof DataSourceFormValues, message: string) {
+    setSourceSection(field === 'functions' ? '2' : ['code', 'tables', 'views'].includes(field) ? '1' : '3');
+    sourceEditor.reportFieldError(sourceForm, field, message);
   }
 
   function changeDatabaseType(next: ExchangeDatabaseType) {
@@ -380,9 +364,14 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     const previous = databaseDefaults(customDatabaseType);
     setCustomDatabaseType(next);
     if (next !== 'POSTGRESQL') setCustomIsolationMode('SQL_GUARD');
-    if ([previous.port, '8123', '8443'].includes(customDataSourcePort)) setCustomDataSourcePort(defaults.port);
-    setCustomDataSourceSslMode(defaults.sslMode);
-    setCustomDataSourceConfigRef(dataSourceConfigRefs.find(item => item.databaseType === next)?.configRef ?? '');
+    const port = sourceForm.getFieldValue('port');
+    if (port === previous.port || (customDatabaseType === 'CLICKHOUSE' && port === '8123')) {
+      sourceForm.setFieldValue('port', defaults.port);
+    }
+    sourceForm.setFieldsValue({
+      sslMode: defaults.sslMode,
+      configRef: dataSourceConfigRefs.find(item => item.databaseType === next)?.configRef ?? ''
+    });
   }
 
   function applyDataSourceVersionDetailToEditor(version: ExchangeDataSourceVersionDetail) {
@@ -391,28 +380,24 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setCustomDatabaseType(version.databaseType);
     setCustomIsolationMode(version.tenantIsolationMode);
     const policy = version.resourcePolicy;
-    setCustomDataSourceTables(resourcePolicyList(policy.tables).join('\n'));
-    setCustomDataSourceViews(resourcePolicyList(policy.views).join('\n'));
-    setCustomDataSourceFunctions(resourcePolicyList(policy.functions).join('\n'));
     const defaults = databaseDefaults(version.databaseType);
-    if (version.credentialMode === 'CONFIG_REF') {
-      setDataSourceCreateMode('CONFIG_REF');
-      setCustomDataSourceConfigRef(version.configRef ?? '');
-      setCustomDataSourcePort(defaults.port);
-      setCustomDataSourceSslMode(defaults.sslMode);
-      return;
-    }
-    setDataSourceCreateMode('CONNECTION');
-    setCustomDataSourceConfigRef(
-      dataSourceConfigRefs.find((item) => item.databaseType === version.databaseType && item.current)?.configRef
-        ?? dataSourceConfigRefs.find((item) => item.databaseType === version.databaseType)?.configRef
-        ?? (version.databaseType === 'POSTGRESQL' ? currentDataSourceConfigRef : '')
-    );
-    setCustomDataSourceHost(textValue(version.connectionConfig.host));
-    setCustomDataSourcePort(textValue(version.connectionConfig.port) || defaults.port);
-    setCustomDataSourceDatabase(textValue(version.connectionConfig.database));
-    setCustomDataSourceSslMode(textValue(version.connectionConfig.sslMode) || defaults.sslMode);
-    setCustomDataSourceCredentialId(undefined);
+    const configured = version.credentialMode === 'CONFIG_REF';
+    setDataSourceCreateMode(configured ? 'CONFIG_REF' : 'CONNECTION');
+    const connection = configured ? {} : version.connectionConfig;
+    sourceForm.setFieldsValue({
+      tables: resourcePolicyList(policy.tables).join('\n'),
+      views: resourcePolicyList(policy.views).join('\n'),
+      functions: resourcePolicyList(policy.functions).join('\n'),
+      configRef: configured ? version.configRef ?? ''
+        : dataSourceConfigRefs.find(item => item.databaseType === version.databaseType && item.current)?.configRef
+          ?? dataSourceConfigRefs.find(item => item.databaseType === version.databaseType)?.configRef
+          ?? (version.databaseType === 'POSTGRESQL' ? currentDataSourceConfigRef : ''),
+      host: textValue(connection.host),
+      port: textValue(connection.port) || defaults.port,
+      database: textValue(connection.database),
+      sslMode: textValue(connection.sslMode) || defaults.sslMode,
+      credentialId: undefined
+    });
   }
 
   async function openDataSourceDetail(dataSource: ExchangeDataSource, submittedPendingVersionId?: string) {
@@ -490,15 +475,16 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   async function createCustomDataSource() {
     return createCustomDataSourceLock.run(async () => {
     const isCurrent = requests.begin('saveSource');
-    const dataSourceCode = customDataSourceCode.trim();
+    const fields = sourceForm.getFieldsValue();
+    const dataSourceCode = fields.code.trim();
     if (!dataSourceCode) {
-      setError('请输入 Data Source 编码');
+      reportSourceField('code', '请输入 Data Source 编码');
       return;
     }
     if (configurationBlocked) return;
     if (dataSourceCreateMode === 'CONFIG_REF'
-      && !dataSourceConfigRefs.some(item => item.configRef === customDataSourceConfigRef && item.databaseType === customDatabaseType)) {
-      setError('请选择服务端配置引用');
+      && !dataSourceConfigRefs.some(item => item.configRef === fields.configRef && item.databaseType === customDatabaseType)) {
+      reportSourceField('configRef', '请选择服务端配置引用');
       return;
     }
     if (!sourcePolicyReady) {
@@ -508,9 +494,9 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setLoading(true);
     setError(undefined);
     try {
-      const tables = parseResourceList(customDataSourceTables);
-      const views = parseResourceList(customDataSourceViews);
-      const functions = [...new Set(customDataSourceFunctions.split(/[\n,]+/).map(item => item.trim()).filter(Boolean))];
+      const tables = parseResourceList(fields.tables);
+      const views = parseResourceList(fields.views);
+      const functions = parseResourceList(fields.functions);
       const resourcePolicy = editingDataSourceVersion
         ? updateDataSourceResourcePolicy(editingDataSourceVersion.resourcePolicy, {
           tables: editedDataSourcePolicyFields.tables ? tables : undefined,
@@ -518,9 +504,11 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
           functions: editedDataSourcePolicyFields.functions ? functions : undefined
         })
         : defaultDataSourceResourcePolicy(tables, views, functions);
+      const invalid = invalidResourceField(resourcePolicy, customDatabaseType);
+      if (invalid) throw invalid;
       const versionPayload = dataSourceCreateMode === 'CONFIG_REF'
-        ? configRefDataSourcePayload(customDataSourceConfigRef, resourcePolicy, customDatabaseType, customIsolationMode)
-        : managedDataSourcePayload(customDataSourceHost, customDataSourcePort, customDataSourceDatabase, customDataSourceSslMode, customDataSourceCredentialId, resourcePolicy, customDatabaseType, customIsolationMode);
+        ? configRefDataSourcePayload(fields.configRef, resourcePolicy, customDatabaseType, customIsolationMode)
+        : managedDataSourcePayload(fields.host, fields.port, fields.database, fields.sslMode, fields.credentialId, resourcePolicy, customDatabaseType, customIsolationMode);
       const source = editingDataSource ?? await createExchangeDataSource({
           dataSourceCode,
           metadataScope: 'APP'
@@ -556,7 +544,8 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       await refreshSources();
     } catch (caught) {
       if (!isCurrent()) return;
-      setError(caught instanceof Error ? caught.message : '自定义数据源创建失败');
+      if (caught instanceof DataSourceFieldError) reportSourceField(caught.field, caught.message);
+      else setError(caught instanceof Error ? caught.message : '自定义数据源创建失败');
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -1152,7 +1141,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
           </PermissionGate>
         ) : (
           <PermissionGate permissions={['data-exchange:data-source:create']} fallback="disabled">
-            {(allowed) => <Button type="primary" disabled={!allowed || loading} onClick={openDataSourceEditor}>新增数据源</Button>}
+            {(allowed) => <Button type="primary" disabled={!allowed || loading} onClick={() => openDataSourceEditor()}>新增数据源</Button>}
           </PermissionGate>
         )}
       />
@@ -1244,8 +1233,10 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
         <Typography.Paragraph type="secondary">
           目标环境的连接配置需在目标服务单独维护
         </Typography.Paragraph>
-        <Form scrollToFirstError={{ focus: true }} layout="vertical" disabled={Boolean(workspace) && !canCreateSources}>
-          <ExchangeEditorSections inline={Boolean(workspace)} titles={['数据库与隔离', '资源权限', '函数权限', '连接配置']}>
+        <Form form={sourceForm} name="exchange-source" onValuesChange={changeSourceFields}
+          scrollToFirstError={{ focus: true }} layout="vertical" disabled={Boolean(workspace) && !canCreateSources}>
+          <ExchangeEditorSections inline={Boolean(workspace)} section={sourceSection} onSelect={setSourceSection}
+            titles={['数据库与隔离', '资源权限', '函数权限', '连接配置']}>
           <div>
           <Typography.Paragraph type="secondary">
             外部数据库连接使用同一归属下的用户名密码凭据。当前系统数据库可直接选择服务端配置。
@@ -1271,61 +1262,53 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
           </Form.Item>
           </div>
           <div>
-          <Form.Item label="Data Source 编码">
+          <Form.Item name="code" label="Data Source 编码">
             <Input
               aria-label="Data Source 编码"
-              value={customDataSourceCode}
               disabled={loading || Boolean(editingDataSource)}
               placeholder="REPORTING_DB"
-              onChange={(event) => { markSourceConfigurationDirty(); return setCustomDataSourceCode(event.target.value); }}
             />
           </Form.Item>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, width: '100%' }}>
             <Form.Item
-              label="授权表"
+              name="tables" label="授权表"
               extra="一行一个或用逗号分隔，PostgreSQL 使用 schema.table；MySQL/ClickHouse 使用 database.table。"
               style={{ flex: '1 1 240px', minWidth: 0 }}
             >
               <Input.TextArea
                 aria-label="授权表"
-                value={customDataSourceTables}
                 disabled={loading}
                 rows={3}
                 placeholder={'public.order_fact\npublic.sys_user'}
-                onChange={(event) => { markSourceResourcePolicyDirty('tables'); return setCustomDataSourceTables(event.target.value); }}
               />
             </Form.Item>
             <Form.Item
-              label="授权视图"
+              name="views" label="授权视图"
               extra="使用 schema.view 或 database.view；为空表示不授权视图。"
               style={{ flex: '1 1 240px', minWidth: 0 }}
             >
               <Input.TextArea
                 aria-label="授权视图"
-                value={customDataSourceViews}
                 disabled={loading}
                 rows={3}
                 placeholder="public.active_customer"
-                onChange={(event) => { markSourceResourcePolicyDirty('views'); return setCustomDataSourceViews(event.target.value); }}
               />
             </Form.Item>
           </div>
           </div>
-          <Form.Item label="授权函数" extra="每行一个函数名，例如 sum、count；ClickHouse 函数区分大小写，例如 toDate。危险函数仍由服务端拒绝。">
-            <Input.TextArea aria-label="授权函数" rows={2} value={customDataSourceFunctions} disabled={loading}
-              onChange={event => { markSourceResourcePolicyDirty('functions'); setCustomDataSourceFunctions(event.target.value); }} />
+          <Form.Item name="functions" label="授权函数" extra="每行一个函数名，例如 sum、count；ClickHouse 函数区分大小写，例如 toDate。危险函数仍由服务端拒绝。">
+            <Input.TextArea aria-label="授权函数" rows={2} disabled={loading} />
           </Form.Item>
           <div>
           {dataSourceCreateMode === 'CONFIG_REF' ? (
             <Form.Item
-              label="服务端配置引用"
+              name="configRef" label="服务端配置引用"
+              getValueProps={value => ({ value: configurationBlocked ? undefined : value || undefined })}
               extra="仅显示引用名；真实 host、账号和密码保留在服务端配置中。"
             >
               <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择服务端配置引用"} notFoundContent="暂无可用选项"
                 aria-label="服务端配置引用"
-                value={configurationBlocked ? undefined : customDataSourceConfigRef || undefined}
                 disabled={loading || configurationBlocked}
-                onChange={(value: string) => { markSourceConfigurationDirty(); return setCustomDataSourceConfigRef(value); }}
               >
                 {dataSourceConfigRefs.filter(item => item.databaseType === customDatabaseType).map((item) => (
                   <Select.Option label={[item.label, " / ", item.configRef].join('')} key={item.configRef} value={item.configRef}>
@@ -1337,42 +1320,31 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
           ) : (
             <Space direction="vertical" size={8} style={{ width: '100%' }}>
               <Space wrap>
-                <Form.Item label="Host">
+                <Form.Item name="host" label="Host">
                   <Input
                     aria-label="Host"
-                    value={customDataSourceHost}
                     disabled={loading}
                     placeholder="db.internal"
-                    onChange={(event) => { markSourceConfigurationDirty(); return setCustomDataSourceHost(event.target.value); }}
                   />
                 </Form.Item>
-                <Form.Item label="Port">
+                <Form.Item name="port" label="Port">
                   <Input
                     aria-label="Port"
-                    value={customDataSourcePort}
                     disabled={loading}
                     placeholder="5432"
-                    onChange={(event) => { markSourceConfigurationDirty(); return setCustomDataSourcePort(event.target.value); }}
                   />
                 </Form.Item>
-                <Form.Item label="Database">
+                <Form.Item name="database" label="Database">
                   <Input
                     aria-label="Database"
-                    value={customDataSourceDatabase}
                     disabled={loading}
                     placeholder="reporting"
-                    onChange={(event) => { markSourceConfigurationDirty(); return setCustomDataSourceDatabase(event.target.value); }}
                   />
                 </Form.Item>
-                <Form.Item label="SSL Mode">
+                <Form.Item name="sslMode" label="SSL Mode">
                   <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择SSL Mode"} notFoundContent="暂无可用选项"
                     aria-label="SSL Mode"
-                    value={customDataSourceSslMode}
                     disabled={loading}
-                    onChange={(value: string) => { markSourceConfigurationDirty(); setCustomDataSourceSslMode(value);
-                      if (customDatabaseType === 'CLICKHOUSE' && ['8123', '8443'].includes(customDataSourcePort)) {
-                        setCustomDataSourcePort(value === 'DISABLE' ? '8123' : '8443');
-                      } }}
                   >
                     {tlsModes(customDatabaseType).map((mode) => (
                       <Select.Option label={mode} key={mode} value={mode}>{mode}</Select.Option>
@@ -1380,14 +1352,12 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
                   </Select>
                 </Form.Item>
               </Space>
-              <Form.Item label="数据库凭据">
+              <Form.Item name="credentialId" label="数据库凭据">
                 <CredentialSelect
                   label="数据库凭据"
                   scope={editingDataSource?.metadataScope === 'TENANT' ? 'tenant' : 'app'}
                   kinds={['USERNAME_PASSWORD']}
-                  {...(customDataSourceCredentialId === undefined ? {} : { value: customDataSourceCredentialId })}
                   disabled={loading}
-                  onChange={value => { markSourceConfigurationDirty(); setCustomDataSourceCredentialId(value); }}
                 />
               </Form.Item>
             </Space>
@@ -1903,19 +1873,7 @@ function schemaPayloadType(type: OutputSchemaType): string {
 }
 
 function parseResourceList(value: string): string[] {
-  const seen = new Set<string>();
-  return value
-    .split(/[\n,]+/)
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .filter((item) => {
-      const key = item.toLowerCase();
-      if (seen.has(key)) {
-        return false;
-      }
-      seen.add(key);
-      return true;
-    });
+  return [...new Set(value.split(/[\n,]+/).map(item => item.trim()).filter(Boolean))];
 }
 
 function resourcePolicyList(value: unknown): string[] {
@@ -1999,9 +1957,14 @@ function ExchangeEditorSurface({ inline, children, readStatus, ...props }: Drawe
   if (inline) return props.open ? <section className="exchange-workspace-surface" aria-label={typeof props.title === 'string' ? props.title : '数据交换配置'}>{content}</section> : null;
   return <Drawer {...props}>{content}</Drawer>;
 }
-function ExchangeEditorSections({ inline, titles, children }: { inline: boolean; titles: string[]; children: ReactNode }) {
+function ExchangeEditorSections({ inline, titles, children, section, onSelect }: {
+  inline: boolean; titles: string[]; children: ReactNode;
+  section?: string; onSelect?: (key: string) => void;
+}) {
   const id = useId();
-  const [selected, setSelected] = useState('0');
+  const [localSection, setLocalSection] = useState('0');
+  const selected = section ?? localSection;
+  const setSelected = onSelect ?? setLocalSection;
   const screens = Grid.useBreakpoint();
   if (!inline) return <>{children}</>;
   return <div className="exchange-editor-layout">

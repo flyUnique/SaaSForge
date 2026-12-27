@@ -106,8 +106,11 @@ describe('Exchange direct resource workspaces', () => {
     }), credentialScope, expect.any(AbortSignal));
     expect(getCredential).not.toHaveBeenCalled();
     await user.click(host);
+    await user.click(screen.getByRole('menuitem', { name: '函数权限' }));
     await user.click(screen.getByRole('button', { name: '提交审核数据源' }));
-    expect(await screen.findByText('请选择数据库凭据')).toBeInTheDocument();
+    expect(await screen.findByText('请选择数据库凭据')).toBeVisible();
+    await waitFor(() => expect(credentialSelect).toHaveFocus());
+    expect(credentialSelect).toHaveAttribute('aria-invalid', 'true');
     expect(create).not.toHaveBeenCalled();
   });
 

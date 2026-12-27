@@ -48,17 +48,21 @@ test('配置新版本必须校验授权表、视图和函数，修正后预审�
   const submit = editor.getByText('提交审核数据源', { exact: true });
   await main.getByRole('menuitem', { name: '资源权限' }).click();
   await tables.fill('public.sales.month');
+  await main.getByRole('menuitem', { name: '连接配置' }).click();
   await submit.click();
+  await expect(tables).toBeFocused();
   await expect(main).toContainText('授权表格式不正确');
   await expect(tables).toHaveValue('public.sales.month');
   await tables.fill('public.sales, public.sales\npublic.orders');
   await views.fill('月度销售');
   await submit.click();
+  await expect(views).toBeFocused();
   await expect(main).toContainText('授权视图格式不正确');
   await views.fill('public.sales_view');
   await main.getByRole('menuitem', { name: '函数权限' }).click();
   await functions.fill('sum()');
   await submit.click();
+  await expect(functions).toBeFocused();
   await expect(main).toContainText('授权函数格式不正确');
   await functions.fill('sum,count');
   await submit.click();
@@ -92,7 +96,8 @@ test('切换数据库联动隔离模式，选择 MySQL 服务端引用后编辑�
   const field = (name: string) => dialog.getByRole('combobox', { name, exact: true });
   const source = 'warehouse_m';
   await dialog.getByLabel('Data Source 编码').fill(source);
-  await dialog.getByLabel('授权表', { exact: true }).fill('sales.orders');
+  const tables = dialog.getByLabel('授权表', { exact: true });
+  await tables.fill('sales.orders, analytics.INVALID');
   await choose(page, field('租户隔离'), 'DATABASE_POLICY · 数据库策略');
   await choose(page, field('数据库类型'), 'MySQL');
   await expect(field('租户隔离')).toBeDisabled();
@@ -106,6 +111,11 @@ test('切换数据库联动隔离模式，选择 MySQL 服务端引用后编辑�
   await expect(selector).toHaveAttribute('aria-expanded', 'true');
   await expect(await selectMenu(page, selector)).toContainText(reference);
   await selector.press('Enter');
+  await dialog.getByText('创建并提交审核数据源').click();
+  await expect(tables).toBeFocused();
+  await expect(dialog).toHaveAccessibleName('新增数据源');
+  await expect(dialog.getByLabel('Data Source 编码')).toBeEditable();
+  await tables.fill('sales.orders');
   await dialog.getByText('创建并提交审核数据源').click();
   await expect(dialog).toBeHidden();
   await page.getByRole('button', { name: '审批发布首版 ' + source }).click();
@@ -132,4 +142,49 @@ test('切换数据库联动隔离模式，选择 MySQL 服务端引用后编辑�
   await dialog.getByText('取消', { exact: true }).click();
   await page.getByText('放弃修改', { exact: true }).click();
   await expect(edit).toBeFocused();
+});
+
+test('窄屏创建逐项定位到未填写的字段，纠正端口并选择数据库凭据后可放弃修改', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 657, height: 989 });
+  const add = page.getByRole('button', { name: '新增数据源' });
+  await add.click();
+  const drawer = page.getByRole('dialog', { name: '新增数据源' });
+  const submit = drawer.getByText('创建并提交审核数据源', { exact: true });
+  async function fix(label: string, error: string, value?: string) {
+    await submit.click();
+    const input = drawer.getByRole(label === '数据库凭据' ? 'combobox' : 'textbox', { name: label, exact: true });
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(drawer.getByText(error, { exact: true })).toBeInViewport();
+    if (value !== undefined) {
+      await input.fill(value);
+      await expect(drawer.getByText(error, { exact: true })).toBeHidden();
+    }
+  }
+  await fix('Data Source 编码', '请输入 Data Source 编码', 'custom_reporting');
+  await fix('Host', '请输入 Host', 'db.example.test');
+  const port = drawer.getByLabel('Port', { exact: true });
+  await port.fill('1e2');
+  await fix('Port', '请输入有效端口', '8443');
+  await choose(page, drawer.getByRole('combobox', { name: '数据库类型' }), 'MySQL');
+  await expect(port).toHaveValue('8443');
+  await fix('Database', '请输入 Database', 'reporting');
+  await fix('数据库凭据', '请选择数据库凭据');
+  const identity = drawer.getByRole('combobox', { name: '数据库凭据' });
+  await identity.press('ArrowDown');
+  await expect(await selectMenu(page, identity)).toContainText('演示服务账号');
+  await identity.press('Enter');
+  await expect(drawer.getByText('请选择数据库凭据', { exact: true })).toBeHidden();
+  await drawer.getByText('取消', { exact: true }).click();
+  await page.getByText('继续编辑', { exact: true }).click();
+  await expect(port).toHaveValue('8443');
+  await drawer.getByText('取消', { exact: true }).click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(add).toBeFocused();
+  await add.click();
+  await expect(port).toHaveValue('5432');
+  await expect(drawer.getByLabel('Host', { exact: true })).toHaveValue('');
+  await expect(drawer).not.toContainText('演示服务账号');
+  await drawer.getByText('取消', { exact: true }).click();
+  await expect(add).toBeFocused();
 });

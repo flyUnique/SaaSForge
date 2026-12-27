@@ -1,3 +1,4 @@
+import { invalidResourceField } from '../../../packages/platform-console/src/features/bi/data-exchange/dataSourceAuthoring';
 import { historyResult, isEffectiveVersion } from './history';
 import { catalog as initial, outputColumns } from './biFixtures';
 import { createExchangeJobs } from './exchangeJobs';
@@ -27,24 +28,19 @@ function requireSourcePolicy({ resourcePolicy, databaseType }: Fields) {
   if (!resourcePolicy || typeof resourcePolicy !== 'object' || Array.isArray(resourcePolicy))
     throw new MockFailure('请填写数据源资源权限');
   const policy = resourcePolicy as Fields;
-  const simple = /^[a-z_][a-z0-9_]{0,62}$/;
-  const qualified = /^[a-z_][a-z0-9_]{0,62}(?:\.[a-z_][a-z0-9_]{0,62})?$/;
-  const functionName = databaseType === 'POSTGRESQL' ? qualified : new RegExp(qualified, 'i');
-  for (const [key, label, pattern] of [
-    ['tables', '授权表', qualified],
-    ['views', '授权视图', qualified],
-    ['functions', '授权函数', functionName],
-    ['schemas', 'Schema', simple]
-  ] as const) {
-    const names = policy[key];
-    if (names === undefined) continue;
-    if (
-      !Array.isArray(names) ||
-      !names.length ||
-      names.some((name) => typeof name !== 'string' || !pattern.test(name))
-    ) {
-      throw new MockFailure(label + '格式不正确，请检查标识符及限定名称');
-    }
+  if (databaseType !== 'POSTGRESQL' && databaseType !== 'MYSQL' && databaseType !== 'CLICKHOUSE') {
+    throw new MockFailure('不支持的数据库类型');
+  }
+  const error = invalidResourceField(policy, databaseType);
+  if (error) throw new MockFailure(error.message);
+  const schemas = policy.schemas;
+  if (
+    schemas !== undefined &&
+    (!Array.isArray(schemas) ||
+      !schemas.length ||
+      schemas.some((name) => typeof name !== 'string' || !/^[a-z_][a-z0-9_]{0,62}$/.test(name)))
+  ) {
+    throw new MockFailure('Schema 格式不正确，请检查标识符及限定名称');
   }
 }
 

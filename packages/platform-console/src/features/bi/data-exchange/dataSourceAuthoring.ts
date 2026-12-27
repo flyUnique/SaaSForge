@@ -1,5 +1,42 @@
 import type { ExchangeDatabaseType } from '../../../shared/api/dataExchangeApi';
 
+export type DataSourceFormValues = {
+  code: string;
+  configRef: string;
+  host: string;
+  port: string;
+  database: string;
+  sslMode: string;
+  credentialId: string | undefined;
+  tables: string;
+  views: string;
+  functions: string;
+};
+
+export class DataSourceFieldError extends Error {
+  readonly field: keyof DataSourceFormValues;
+
+  constructor(field: keyof DataSourceFormValues, message: string) {
+    super(message);
+    this.field = field;
+  }
+}
+
+// ExchangeDataSourceJsonPolicy accepts one or two identifier segments, not SQL expressions.
+const identifier = /^[a-z_][a-z0-9_]{0,62}(?:\.[a-z_][a-z0-9_]{0,62})?$/;
+const mixedCaseFunction = new RegExp(identifier, 'i');
+
+export function invalidResourceField(policy: Record<string, unknown>, databaseType: ExchangeDatabaseType) {
+  for (const [field, label] of [['tables', '授权表'], ['views', '授权视图'], ['functions', '授权函数']] as const) {
+    const names = policy[field];
+    if (names === undefined) continue;
+    const pattern = field === 'functions' && databaseType !== 'POSTGRESQL' ? mixedCaseFunction : identifier;
+    if (!Array.isArray(names) || !names.length || names.some(name => typeof name !== 'string' || !pattern.test(name))) {
+      return new DataSourceFieldError(field, label + '格式不正确，请检查标识符及限定名称');
+    }
+  }
+}
+
 export type DataSourceResourcePolicy = {
   schemas: string[];
   tables?: string[];
@@ -43,7 +80,7 @@ export function updateDataSourceResourcePolicy(
 export function configRefDataSourcePayload(configRef: string, resourcePolicy: Record<string, unknown>, databaseType: ExchangeDatabaseType, tenantIsolationMode: 'SQL_GUARD' | 'DATABASE_POLICY') {
   const normalizedConfigRef = configRef.trim();
   if (!normalizedConfigRef) {
-    throw new Error('请选择服务端配置引用');
+    throw new DataSourceFieldError('configRef', '请选择服务端配置引用');
   }
   return {
     databaseType,
@@ -69,16 +106,16 @@ export function managedDataSourcePayload(
   const normalizedDatabase = database.trim();
   const port = Number(portText);
   if (!normalizedHost) {
-    throw new Error('请输入 Host');
+    throw new DataSourceFieldError('host', '请输入 Host');
   }
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error('请输入有效端口');
+  if (!/^\d+$/.test(portText.trim()) || port < 1 || port > 65535) {
+    throw new DataSourceFieldError('port', '请输入有效端口');
   }
   if (!normalizedDatabase) {
-    throw new Error('请输入 Database');
+    throw new DataSourceFieldError('database', '请输入 Database');
   }
   if (!credentialId || !/^[1-9][0-9]*$/.test(credentialId)) {
-    throw new Error('请选择数据库凭据');
+    throw new DataSourceFieldError('credentialId', '请选择数据库凭据');
   }
   return {
     databaseType,

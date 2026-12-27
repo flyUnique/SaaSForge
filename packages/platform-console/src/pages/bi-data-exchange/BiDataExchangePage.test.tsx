@@ -429,7 +429,10 @@ describe('BiDataExchangePage workspaces', () => {
       }));
     } else {
       expect(createVersion).not.toHaveBeenCalled();
-      expect(screen.getByRole('alert')).toHaveTextContent('请选择服务端配置引用');
+      const reference = screen.getByRole('combobox', { name: '服务端配置引用' });
+      await waitFor(() => expect(reference).toHaveFocus());
+      expect(reference).toHaveAttribute('aria-invalid', 'true');
+      expect(reference).toHaveAccessibleDescription(/请选择服务端配置引用/);
     }
   });
 

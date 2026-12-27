@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { configRefDataSourcePayload, defaultDataSourceResourcePolicy, managedDataSourcePayload, updateDataSourceResourcePolicy } from './dataSourceAuthoring';
+import { configRefDataSourcePayload, invalidResourceField, defaultDataSourceResourcePolicy, managedDataSourcePayload, updateDataSourceResourcePolicy } from './dataSourceAuthoring';
 
 describe('database source authoring', () => {
   it.each(['POSTGRESQL', 'MYSQL', 'CLICKHOUSE'] as const)('preserves %s identity, credentials and function policy', type => {
@@ -21,6 +21,21 @@ describe('database source authoring', () => {
       .toMatchObject({ tenantIsolationMode: 'DATABASE_POLICY' });
     expect(() => managedDataSourcePayload('db', '0', 'reporting', 'DISABLE', '9007199254740993',
       defaultDataSourceResourcePolicy(), 'MYSQL', 'SQL_GUARD')).toThrow('有效端口');
+  });
+
+  it.each(['1e3', '0xFF', '8000.0', '65536', '-1', ''])('rejects an invalid decimal port %s on the port field', port => {
+    expect(() => managedDataSourcePayload('db', port, 'reporting', 'DISABLE', '9007199254740993',
+      defaultDataSourceResourcePolicy(), 'MYSQL', 'SQL_GUARD')).toThrow(expect.objectContaining({ field: 'port' }));
+  });
+
+  it('checks SQL identifiers and per-database function case before creating a source', () => {
+    expect(invalidResourceField({ tables: ['public.a.b'], views: ['Foo'] }, 'MYSQL')?.field).toBe('tables');
+    expect(invalidResourceField({ tables: ['public.a'], views: ['Foo'] }, 'CLICKHOUSE')?.field).toBe('views');
+    expect(invalidResourceField({ functions: ['reporting.toDate'] }, 'POSTGRESQL')?.field).toBe('functions');
+    expect(invalidResourceField({ functions: ['reporting.toDate', 'sum'] }, 'CLICKHOUSE')).toBeUndefined();
+    expect(invalidResourceField({ functions: ['toDate'] }, 'MYSQL')).toBeUndefined();
+    expect(invalidResourceField({ tables: ['a'.repeat(64)] }, 'MYSQL')?.field).toBe('tables');
+    expect(invalidResourceField({ views: ['a'.repeat(63)] }, 'POSTGRESQL')).toBeUndefined();
   });
 
   it('patches only explicitly edited resource lists and never expands the published schema authorization', () => {
