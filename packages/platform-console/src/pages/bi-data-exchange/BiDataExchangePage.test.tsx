@@ -124,6 +124,23 @@ describe('BiDataExchangePage workspaces', () => {
     await waitFor(() => expect(api.listExchangeDataSources).toHaveBeenCalledWith({ pageNo: 3, pageSize: 20 }));
   });
 
+  it('recovers an empty last page only when its catalog is visible', async () => {
+    const user = userEvent.setup();
+    loadEmptyCatalog();
+    vi.mocked(api.listExchangeDataSources).mockImplementation(async ({ pageNo }) => ({ ...emptyPage, pageNo }));
+    const path = '/platform/bi/data-exchange';
+    const router = createMemoryRouter([{ path, element: <BiDataExchangePage /> }], {
+      initialEntries: [path + '?tab=queries&sourcePage=3&templateKeyword=orders']
+    });
+    render(<RouterProvider router={router} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: '新增 Query' })).toBeEnabled());
+    expect(router.state.location.search).toBe('?tab=queries&sourcePage=3&templateKeyword=orders');
+    await user.click(screen.getByRole('tab', { name: '数据源管理' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?tab=data-sources&sourcePage=1&templateKeyword=orders'));
+    expect(api.listExchangeDataSources).toHaveBeenCalledWith({ pageNo: 1, pageSize: 20 });
+    expect(api.listExchangeQueriesForManagement).toHaveBeenCalledOnce();
+  });
+
   it('exposes the import and export task history from data access', async () => {
     loadEmptyCatalog();
     render(<BiDataExchangePage />);

@@ -186,6 +186,20 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   const queryCatalog = useExchangeCatalog(!workspace && canReadQueries && showQueries, useCallback(
     () => (canManageQueries ? listExchangeQueriesForManagement : listExchangeQueries)({ pageNo: queryPageNo, pageSize: 20 }),
     [canManageQueries, queryPageNo]));
+  const changeListPage = useCallback((tab: 'queries' | 'data-sources', page: number) => {
+    if (workspaceNavigation) workspaceNavigation.updateList({ tab, [tab === 'queries' ? 'queryPage' : 'sourcePage']: page });
+    else if (tab === 'queries') setQueryPageNo(page);
+    else setSourcePageNo(page);
+  }, [workspaceNavigation]);
+  useEffect(() => {
+    // The query editor also reads data sources in the background. Only the visible list owns navigation.
+    if (workspace || (activeTab !== 'queries' && activeTab !== 'data-sources')) return;
+    const page = activeTab === 'queries' ? queryCatalog.data : sourceCatalog.data;
+    const requestedPage = activeTab === 'queries' ? queryPageNo : sourcePageNo;
+    if (!page || page.pageNo !== requestedPage || page.items.length) return;
+    const last = Math.max(1, page.totalPages);
+    if (requestedPage > last) changeListPage(activeTab, last);
+  }, [activeTab, changeListPage, queryCatalog.data, queryPageNo, sourceCatalog.data, sourcePageNo, workspace]);
   const defaultSourceCatalog = useExchangeCatalog(needsSources, useCallback(
     () => listExchangeDataSources({ pageNo: 1, pageSize: 20, keyword: currentDataSourceCode }), []));
   const configurationCatalog = useExchangeCatalog(
@@ -1139,7 +1153,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
                   dataSource={queries}
                   loading={queryCatalog.loading}
                   pagination={{ current: queryPageNo, pageSize: 20, total: queryCatalog.data?.total ?? 0, showSizeChanger: false,
-                    showTotal: total => `共 ${total} 条`, onChange: page => { if (workspaceNavigation) workspaceNavigation.updateList({ queryPage: page, tab: 'queries' }); else setQueryPageNo(page); } }}
+                    showTotal: total => `共 ${total} 条`, onChange: page => changeListPage('queries', page) }}
                 />}
               </Card>
             )
@@ -1169,7 +1183,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
                   dataSource={dataSources}
                   loading={sourceCatalog.loading}
                   pagination={{ current: sourcePageNo, pageSize: 20, total: sourceCatalog.data?.total ?? 0, showSizeChanger: false,
-                    showTotal: total => `共 ${total} 条`, onChange: page => { if (workspaceNavigation) workspaceNavigation.updateList({ sourcePage: page, tab: 'data-sources' }); else setSourcePageNo(page); } }}
+                    showTotal: total => `共 ${total} 条`, onChange: page => changeListPage('data-sources', page) }}
                 />}
               </Card>
             )
@@ -1409,7 +1423,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
         <EditorErrorAlert message={error} />
         <AnalyticsEditorShell manageNavigation={false} title="Query 编辑" actions={<>
           <Button disabled={loading} onClick={() => { if (workspace) void navigation.onBack(); else void queryEditor.close(); }}>取消</Button>
-          {!workspace && editingQuery && workspaceNavigation && <Button disabled={loading} onClick={() => { const open = () => workspaceNavigation.open('query', editingQuery, queryLoadedVersion?.versionId ?? queryLoadedVersion?.versionId); if (navigation.hasRouter) open(); else void queryEditor.discard(open); }}>打开完整工作区</Button>}
+          {!workspace && editingQuery && workspaceNavigation && <Button disabled={loading} onClick={() => { const open = () => workspaceNavigation.open('query', editingQuery, queryLoadedVersion?.versionId); if (navigation.hasRouter) open(); else void queryEditor.discard(open); }}>打开完整工作区</Button>}
           {canCreateQueries && <Button loading={loading} disabled={queryLoadedVersion?.status === 'PENDING_REVIEW'} onClick={() => void saveQueryDraft()}>
             保存草稿
           </Button>}

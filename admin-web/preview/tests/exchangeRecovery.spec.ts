@@ -448,3 +448,27 @@ test('模板新版本在放弃后重置处理方式和限制，空值或越界�
   await page.getByText('放弃修改', { exact: true }).click();
   await expect(drawer.getByText('查看版本 2')).toBeHidden();
 });
+
+test('打开旧的查询链接只修正当前页签的越界页，切到数据源后恢复第一页且保留模板筛选', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/data-exchange');
+  const main = page.locator('main');
+  const query = main.getByRole('region', { name: 'Query', exact: true });
+  await expect(query.getByText('sales_daily_query', { exact: true })).toBeVisible();
+  await page.goto(
+    '/preview/prototype-hub.html#/platform/bi/data-exchange?tab=queries&queryPage=9&sourcePage=7&templateKeyword=orders'
+  );
+  await expect(main.getByRole('tab', { name: '查询指标管理' })).toHaveAttribute('aria-selected', 'true');
+  await expect(query.getByText('profit_monthly_query', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/queryPage=2&sourcePage=7&templateKeyword=orders/);
+  await main.getByRole('tab', { name: '数据源管理' }).click();
+  const source = main.getByRole('region', { name: 'Data Source' });
+  await expect(source.getByText('analytics', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/queryPage=2&sourcePage=1&templateKeyword=orders/);
+  await main.getByRole('tab', { name: '导入导出模板' }).click();
+  await expect(main.getByRole('searchbox', { name: '模板编码筛选' })).toHaveValue('orders');
+  await main.getByRole('tab', { name: '查询指标管理' }).click();
+  await expect(query.getByText('profit_monthly_query', { exact: true })).toBeVisible();
+  await query.getByTitle('1', { exact: true }).click();
+  await expect(query.getByText('sales_daily_query', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/queryPage=1&sourcePage=1&templateKeyword=orders/);
+});
