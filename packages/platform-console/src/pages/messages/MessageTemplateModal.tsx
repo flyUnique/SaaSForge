@@ -281,7 +281,7 @@ export function MessageTemplateModal({
         providerTemplateId: template.providerTemplateId,
         signName: configSignName(config),
         providerSendMode:
-          typeof config.providerSendMode === 'string' ? config.providerSendMode : 'TEMPLATE_CODE',
+          region === 'MAINLAND' && typeof config.providerSendMode === 'string' ? config.providerSendMode : 'TEMPLATE_CODE',
         smsRegion: region,
         providerSmsType:
           typeof config.providerSmsType === 'string' ? config.providerSmsType : 'OTP',
@@ -368,23 +368,6 @@ export function MessageTemplateModal({
     }
   }
 
-  function applySmsRegion(region: SmsRegion) {
-    if (region === 'HONG_KONG') {
-      form.setFieldsValue({
-        smsRegion: region,
-        providerSendMode: 'DIRECT_CONTENT',
-        providerTemplateId: undefined,
-        signName: undefined,
-        providerSmsType: form.getFieldValue('providerSmsType') || 'OTP'
-      });
-      return;
-    }
-    form.setFieldsValue({
-      smsRegion: region,
-      providerSendMode: 'TEMPLATE_CODE'
-    });
-  }
-
   function handleChannelsChange(nextChannels: MessageChannel[]) {
     const currentFormat = form.getFieldValue('contentFormat');
     if (currentFormat && !supportedContentFormats(nextChannels).includes(currentFormat)) {
@@ -416,10 +399,10 @@ export function MessageTemplateModal({
       version: 1,
       bodyTemplate: preset.bodyTemplate,
       smsRegion: region,
-      providerSendMode: region === 'HONG_KONG' ? 'DIRECT_CONTENT' : 'TEMPLATE_CODE',
+      providerSendMode: 'TEMPLATE_CODE',
       providerTemplateId: undefined,
       signName: configSignName(preset.configPayload),
-      providerSmsType: region === 'HONG_KONG' ? 'OTP' : undefined,
+      providerSmsType: 'OTP',
       globalFrom: undefined,
       emailSignatureMode: emailConfig.signatureMode,
       emailSignatureContentTemplate: emailConfig.signatureContentTemplate,
@@ -803,16 +786,15 @@ export function MessageTemplateModal({
           <>
             <Row gutter={12}>
               <Col span={12}>
-                <Form.Item label="短信区域" name="smsRegion" rules={[{ required: true }]}>
-                  <Select
-                    options={smsRegionOptions}
-                    onChange={(value: SmsRegion) => applySmsRegion(value)}
-                  />
+                <Form.Item label="短信区域" name="smsRegion" preserve rules={[{ required: true }]}>
+                  <Select options={smsRegionOptions} />
                 </Form.Item>
               </Col>
               <Col span={12}>
-                <Form.Item label="短信发送模式" name="providerSendMode" rules={[{ required: true }]}>
-                  <Select options={smsProviderSendModeOptions} disabled={(isHongKong) || editor.pending} />
+                {/* Hong Kong always sends direct content. Keep the mainland choice while switching regions. */}
+                <Form.Item label="短信发送模式" name="providerSendMode" preserve rules={[{ required: true }]}
+                  getValueProps={isHongKong ? () => ({ value: 'DIRECT_CONTENT' }) : undefined}>
+                  <Select options={smsProviderSendModeOptions} disabled={isHongKong || editor.pending} />
                 </Form.Item>
               </Col>
             </Row>
@@ -821,7 +803,7 @@ export function MessageTemplateModal({
                 <Col span={12}>
                   <Form.Item
                     label="国际短信类型"
-                    name="providerSmsType"
+                    name="providerSmsType" preserve
                     rules={[{ required: true, message: '请选择国际短信类型' }]}
                   >
                     <Select options={providerSmsTypeOptions} />
@@ -830,7 +812,7 @@ export function MessageTemplateModal({
                 <Col span={12}>
                   <Form.Item
                     label="国际发件人 From"
-                    name="globalFrom"
+                    name="globalFrom" preserve
                     extra="可选；留空则使用服务端 globalFrom 默认值"
                   >
                     <Input placeholder="例如 SaaSForge" allowClear />
@@ -842,7 +824,7 @@ export function MessageTemplateModal({
                 {providerSendMode === 'TEMPLATE_CODE' && <Col span={12}>
                   <Form.Item
                     label="供应商模板 ID"
-                    name="providerTemplateId"
+                    name="providerTemplateId" preserve
                     rules={
                       !readOnly && providerSendMode === 'TEMPLATE_CODE'
                         ? [{ required: true, whitespace: true, message: '请填写供应商模板 ID' }]
@@ -856,7 +838,7 @@ export function MessageTemplateModal({
                 <Col span={12}>
                   <Form.Item
                     label="短信签名 signName"
-                    name="signName"
+                    name="signName" preserve
                     rules={
                       !readOnly
                         ? [{ required: true, whitespace: true, message: '请填写短信签名' }]

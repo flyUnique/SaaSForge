@@ -416,6 +416,7 @@ test('大陆短信由模板码改为直发仍归属大陆，签名保留，模�
   await expect(editor).toContainText('保存时将移除 providerParameterKeys');
   await select(/短信发送模式/, '供应商模板码 (TEMPLATE_CODE)');
   await expect(parameter).toHaveValue('code');
+  await expect(id).toHaveValue('SMS_123456');
   await expect(editor).not.toContainText('保存时将移除');
   await select(/短信发送模式/, '直发正文 (DIRECT_CONTENT)');
   await reopen();
@@ -562,4 +563,40 @@ test('供应商参数名重复或留空时定位到数组项，按自定义顺�
   await reopen();
   await expect(parameter(1)).toHaveValue('task');
   await expect(parameter(2)).toHaveValue('code');
+});
+
+test('短信临时切换保留两地草稿，保存后只保留当前区域的配置', async ({ consolePage: page }) => {
+  const { editor, select, reopen, keys } = await smsTemplate(page, '大陆');
+  const id = editor.getByLabel('供应商模板 ID');
+  const sign = editor.getByLabel('短信签名 signName');
+  const from = editor.getByLabel('国际发件人 From');
+  const region = (value: string) => select(/短信区域/, value);
+  const mode = editor.getByRole('combobox', { name: /短信发送模式/ });
+  await id.fill('SMS_CN_LINK');
+  await sign.fill('提醒服务');
+  await region('香港');
+  await expect(mode).toBeDisabled();
+  await expect(editor).toContainText('直发正文 (DIRECT_CONTENT)');
+  await select(/国际短信类型/, '通知 (NOTIFY)');
+  await from.fill('Reminder');
+  await region('中国大陆');
+  await expect(mode).toBeEnabled();
+  await expect(id).toHaveValue('SMS_CN_LINK');
+  await expect(sign).toHaveValue('提醒服务');
+  await select(/短信发送模式/, '直发正文 (DIRECT_CONTENT)');
+  await region('香港');
+  await expect(from).toHaveValue('Reminder');
+  await expect(editor).toContainText('通知 (NOTIFY)');
+  await region('中国大陆');
+  await expect(id).toHaveCount(0);
+  await expect(sign).toHaveValue('提醒服务');
+  await select(/短信发送模式/, '供应商模板码 (TEMPLATE_CODE)');
+  await expect(id).toHaveValue('SMS_CN_LINK');
+  await region('香港');
+  await reopen();
+  await expect(from).toHaveValue('Reminder');
+  await expect(keys).toHaveCount(0);
+  await region('中国大陆');
+  await expect(id).toHaveValue('');
+  await expect(sign).toHaveValue('');
 });
