@@ -20,26 +20,33 @@ export async function interrupt(page: Page, endpoint: RegExp, phase: 'send' | 'r
   );
 }
 
-// Pause one local read so the test can interact with an in-flight screen without a fixed delay.
-export async function holdRead(page: Page, endpoint: RegExp) {
-  const gate = await page.evaluateHandle((pattern) => {
-    const local = window.fetch;
-    const match = new RegExp(pattern);
-    let resume!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      resume = resolve;
-    });
-    window.fetch = async (input, init) => {
-      const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
-      const verb = init?.method ?? (input instanceof Request ? input.method : 'GET');
-      if (verb === 'GET' && match.test(path)) {
-        window.fetch = local;
-        await pending;
-      }
-      return local(input, init);
-    };
-    return () => resume();
-  }, endpoint.source);
+export function holdRead(page: Page, endpoint: RegExp) {
+  return holdRequest(page, endpoint, 'GET');
+}
+
+// Pause one local request so a test can interact with the pending screen without a fixed delay.
+export async function holdRequest(page: Page, endpoint: RegExp, method: string) {
+  const gate = await page.evaluateHandle(
+    ({ pattern, method }) => {
+      const local = window.fetch;
+      const match = new RegExp(pattern);
+      let resume!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      window.fetch = async (input, init) => {
+        const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+        const verb = init?.method ?? (input instanceof Request ? input.method : 'GET');
+        if (verb === method && match.test(path)) {
+          window.fetch = local;
+          await pending;
+        }
+        return local(input, init);
+      };
+      return () => resume();
+    },
+    { pattern: endpoint.source, method }
+  );
   return async () => {
     await gate.evaluate((resume) => resume());
     await gate.dispose();

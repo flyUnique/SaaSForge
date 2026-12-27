@@ -1,4 +1,5 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { holdRead, holdRequest, interrupt } from './mockTransport';
 import { choose, login, mockClipboard, openMenu, platform, test } from './console';
 
 test('审计组合查询、明细、翻页和重置，筛选文本不改变 DOM', async ({ consolePage: page }) => {
@@ -470,4 +471,97 @@ test('已过期记录允许改名和延期，取消重置保持过期，重置�
   await expect(action('停用')).toBeEnabled();
   await action('编辑').click();
   await expect(expiry).toHaveValue('2027-01-02 09:45');
+});
+
+async function permissionPicker(page: Page) {
+  await page.locator('button[title="常飞"]').click();
+  await page.getByRole('menuitem', { name: '账号安全' }).click();
+  const open = (key: string) => page.getByRole('button', { name: '配置权限 ' + key, exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '配置 API Key 权限' });
+  const cancel = dialog.getByRole('button', { name: /取\s*消/ });
+  const ok = dialog.getByRole('button', { name: /确\s*定/ });
+  const read = dialog.getByRole('checkbox', { name: '读取数据集' });
+  const view = dialog.getByRole('checkbox', { name: '查看数据驾驶舱' });
+  return { open, dialog, cancel, ok, read, view };
+}
+
+test('权限目录刷新失败时隐藏旧权限并禁用提交，弹窗内重试后保存再回查', async ({ homePage: page }) => {
+  const { open, dialog, cancel, ok, read, view } = await permissionPicker(page);
+  await open('报表只读');
+  await expect(view).toBeChecked();
+  await cancel.click();
+  await expect(dialog).toBeHidden();
+  await interrupt(page, /\/iam\/permissions$/, 'send', 'GET');
+  await open('临时同步');
+  await expect(dialog).toContainText('权限列表加载失败');
+  await expect(ok).toBeDisabled();
+  await expect(view).toBeHidden();
+  await expect(dialog).not.toContainText('暂无可用');
+  const retry = dialog.getByRole('button', { name: '重新加载权限' });
+  await retry.click();
+  await expect(view).toBeChecked();
+  await expect(retry).toBeHidden();
+  await read.check();
+  await ok.click();
+  await expect(dialog).toBeHidden();
+  await open('临时同步');
+  await expect(read).toBeChecked();
+  await cancel.click();
+  await open('报表只读');
+  await expect(view).toBeChecked();
+  await expect(read).not.toBeChecked();
+});
+
+test('关闭加载中的权限框再新建，旧读取不能阻塞下一次打开或覆盖这次选择', async ({ homePage: page }) => {
+  const { open, dialog, cancel, ok, read, view } = await permissionPicker(page);
+  const resume = await holdRead(page, /\/iam\/permissions$/);
+  try {
+    await open('报表只读');
+    await expect(dialog).toContainText('正在加载权限');
+    await expect(ok).toBeDisabled();
+    await cancel.click();
+    await expect(dialog).toBeHidden();
+    await page.getByRole('button', { name: '新建 API Key' }).click();
+    const form = page.getByRole('dialog', { name: '新建 API Key' });
+    await form.locator('#api-key-name').fill('独立权限验收');
+    await form.getByRole('button', { name: /确\s*定/ }).click();
+    await expect(view).not.toBeChecked();
+    await read.check();
+  } finally {
+    await resume();
+  }
+  await expect(view).not.toBeChecked();
+  await expect(read).toBeChecked();
+  await ok.click();
+  await page.getByRole('dialog', { name: '保存 API Key' }).getByText('我已保存').click();
+  await open('独立权限验收');
+  await expect(view).not.toBeChecked();
+  await expect(read).toBeChecked();
+});
+
+test('权限写入失败保留勾选并显示行内错误，提交期间冻结选项', async ({ homePage: page }) => {
+  const { open, dialog, ok, cancel, read, view } = await permissionPicker(page);
+  await open('报表只读');
+  await expect(view).toBeChecked();
+  await read.check();
+  const endpoint = /\/security\/api-keys\/1$/;
+  await interrupt(page, endpoint, 'send', 'PATCH');
+  await ok.click();
+  await expect(dialog.getByRole('alert')).toContainText('网络异常');
+  await expect(read).toBeChecked();
+  await expect(view).toBeChecked();
+  const resume = await holdRequest(page, endpoint, 'PATCH');
+  try {
+    await ok.click();
+    await expect(cancel).toBeDisabled();
+    await expect(read).toBeDisabled();
+    await expect(dialog.getByRole('checkbox', { name: 'bi 模块' })).toBeDisabled();
+    await expect(dialog.getByRole('alert')).toBeHidden();
+  } finally {
+    await resume();
+  }
+  await expect(dialog).toBeHidden();
+  await open('报表只读');
+  await expect(read).toBeChecked();
+  await expect(view).toBeChecked();
 });

@@ -590,7 +590,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
     if (canUpdateApiKeys) {
       actions.push(
         { name: '编辑', icon: <EditOutlined />, disabled: revoked, execute: () => openEditDialog(key) },
-        { name: '配置权限', icon: <EditOutlined />, disabled: revoked, execute: () => void openPermissionDialogForEdit(key) },
+        { name: '配置权限', icon: <EditOutlined />, disabled: revoked, execute: () => openPermissionDialogForEdit(key) },
         key.status === 'DISABLED'
           ? { name: '启用', icon: <CheckCircleOutlined />, loading: actingId === key.apiKeyId, execute: () => void handleEnable(key) }
           : { name: '停用', icon: <StopOutlined />, danger: true, disabled: key.status !== 'ACTIVE', execute: () => confirmKeyAction(key, 'disable') }
@@ -720,58 +720,54 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
   }, [form]);
 
   async function reloadPermissionCatalog() {
-    if (permissionCatalogLoading) {
-      return;
-    }
+    const isCurrent = requests.begin('permissionCatalog');
+    setPermissionCatalog([]);
     setPermissionCatalogLoading(true);
     setPermissionCatalogError(false);
+    setPermissionValidationError(null);
     try {
-      setPermissionCatalog(await listPermissions({ permissionType: 'API' }));
+      const [nextMe, catalog] = await Promise.all([refreshMe(), listPermissions({ permissionType: 'API' })]);
+      if (!isCurrent()) return;
+      if (!nextMe) {
+        setPermissionCatalogError(true);
+        return;
+      }
+      const codes = normalizePermissionCodes(nextMe.permissionCodes);
+      setCurrentPermissionCodes(codes);
+      setPermissionCatalog(catalog);
+      setSelectedPermissionCodes(current => selectAllowedPermissionCodes(current, codes));
     } catch {
-      setPermissionCatalogError(true);
-      message.error('权限列表加载失败');
+      if (isCurrent()) setPermissionCatalogError(true);
     } finally {
-      setPermissionCatalogLoading(false);
+      if (isCurrent()) setPermissionCatalogLoading(false);
     }
   }
 
-  async function refreshCurrentPermissionCodes() {
-    try {
-      const nextMe = await refreshMe();
-      const nextPermissionCodes = normalizePermissionCodes(nextMe?.permissionCodes ?? me?.permissionCodes);
-      setCurrentPermissionCodes(nextPermissionCodes);
-      return nextPermissionCodes;
-    } catch {
-      return currentPermissionCodes;
-    }
-  }
-
-  async function openPermissionDialogForCreate(payload: ApiKeyBasePayload) {
+  function openPermissionDialogForCreate(payload: ApiKeyBasePayload) {
     setPendingCreatePayload(payload);
     setPermissionTargetApiKey(null);
-    setPermissionValidationError(null);
     closeDialog();
     setPermissionDialogMode('create');
-    await Promise.all([refreshCurrentPermissionCodes(), reloadPermissionCatalog()]);
+    void reloadPermissionCatalog();
   }
 
-  async function openPermissionDialogForEdit(apiKey: IamApiKey) {
+  function openPermissionDialogForEdit(apiKey: IamApiKey) {
     setPendingCreatePayload(null);
     setPermissionTargetApiKey(apiKey);
-    setSelectedPermissionCodes(selectAllowedPermissionCodes(apiKey.permissionCodes, currentPermissionCodes));
-    setPermissionValidationError(null);
+    setSelectedPermissionCodes(apiKey.permissionCodes);
     setPermissionDialogMode('edit');
-    const [nextPermissionCodes] = await Promise.all([refreshCurrentPermissionCodes(), reloadPermissionCatalog()]);
-    setSelectedPermissionCodes(selectAllowedPermissionCodes(apiKey.permissionCodes, nextPermissionCodes));
+    void reloadPermissionCatalog();
   }
 
   const closePermissionDialog = useCallback(() => {
+    requests.invalidate('permissionCatalog');
+    setPermissionCatalogLoading(false);
     setPermissionDialogMode(null);
     setPermissionTargetApiKey(null);
     setPendingCreatePayload(null);
     setSelectedPermissionCodes([]);
     setPermissionValidationError(null);
-  }, []);
+  }, [requests]);
 
   useEffect(() => {
     if (canCreateApiKeys) return;
@@ -819,7 +815,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
     setSaving(true);
     try {
       if (dialogMode === 'create') {
-        await openPermissionDialogForCreate(payload);
+        openPermissionDialogForCreate(payload);
       }
       if (dialogMode === 'edit' && activeApiKey) {
         await updateApiKey(activeApiKey.apiKeyId, {
@@ -843,6 +839,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
   }
 
   async function handlePermissionSubmit() {
+    if (permissionCatalogLoading || permissionCatalogError) return;
     const signal = createOwner.current?.signal;
     return handleSubmitLock.run(async () => {
       const permissionCodes = compactPermissionCodes(
@@ -869,6 +866,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       }
       const isCurrent = requests.begin('savePermissions');
       if (!isCurrent()) return;
+      setPermissionValidationError(null);
       setSaving(true);
       try {
         if (permissionDialogMode === 'create' && pendingCreatePayload) {
@@ -886,7 +884,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
         }
         await loadApiKeys();
       } catch (error) {
-        if (isCurrent()) message.error(apiKeyErrorMessage(error, 'API Key 权限保存失败'));
+        if (isCurrent()) setPermissionValidationError(apiKeyErrorMessage(error, 'API Key 权限保存失败，请重试。'));
       } finally {
         if (isCurrent()) setSaving(false);
       }
@@ -952,6 +950,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       <Checkbox
         aria-label={ariaLabel}
         checked={checked}
+        disabled={saving}
         indeterminate={indeterminate}
         onChange={(event) => togglePermissionGroup(permissionCodes, effectivePermissionCodes, event.target.checked)}
       >
@@ -970,7 +969,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       <Checkbox
         aria-label={permission.permissionName}
         checked={inheritedFromWildcard || selectedPermissionCodeSet.has(permission.permissionCode)}
-        disabled={inheritedFromWildcard}
+        disabled={saving || inheritedFromWildcard}
         onChange={(event) => togglePermission(permission.permissionCode, event.target.checked)}
       >
         {renderPermissionLabel(permission, `api-key-permission-label-${permission.permissionCode}`)}
@@ -1297,6 +1296,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
         afterClose={returnToKeyList}
         onCancel={closePermissionDialog}
         onOk={() => void handlePermissionSubmit()}
+        okButtonProps={{ disabled: permissionCatalogLoading || permissionCatalogError }}
         confirmLoading={saving}
         maskClosable={!saving}
         keyboard={!saving}
@@ -1306,9 +1306,15 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
         destroyOnHidden
       >
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
-          {permissionCatalogError && <Alert message="权限列表加载失败，请重试。" showIcon type="error" />}
           {permissionValidationError && <Alert message={permissionValidationError} showIcon type="error" />}
-          {permissionCatalogLoading ? (
+          {permissionCatalogError ? (
+            <Alert
+              message="权限列表加载失败，请重试。"
+              showIcon
+              type="error"
+              action={<Button onClick={() => void reloadPermissionCatalog()}>重新加载权限</Button>}
+            />
+          ) : permissionCatalogLoading ? (
             <Typography.Text type="secondary">正在加载权限...</Typography.Text>
           ) : availablePermissions.length === 0 ? (
             <Empty description="当前用户暂无可用于 API Key 的权限" />

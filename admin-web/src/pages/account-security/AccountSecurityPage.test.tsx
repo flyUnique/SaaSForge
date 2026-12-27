@@ -600,6 +600,22 @@ describe('AccountSecurityPage', () => {
     expect(iamApiMock.listPermissions).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps permission submission disabled after a failed user refresh until the current scope has loaded', async () => {
+    const user = userEvent.setup();
+    authMock.refreshMe.mockRejectedValueOnce(new Error('offline'));
+    render(<AccountSecurityPage />);
+    await user.click(await screen.findByRole('button', { name: '配置权限 External sync' }));
+    const dialog = within(await screen.findByRole('dialog', { name: '配置 API Key 权限' }));
+    const retry = await dialog.findByRole('button', { name: '重新加载权限' });
+    expect(dialog.getByRole('button', { name: 'OK' })).toBeDisabled();
+    expect(dialog.queryByLabelText('records 模块')).not.toBeInTheDocument();
+    expect(iamApiMock.updateApiKey).not.toHaveBeenCalled();
+    await user.click(retry);
+    expect(await dialog.findByLabelText('records 模块')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'OK' })).toBeEnabled();
+    expect(authMock.refreshMe).toHaveBeenCalledTimes(2);
+  });
+
   it('refreshes current user permissions before filtering API key candidates', async () => {
     const user = userEvent.setup();
     authMock.me = {
