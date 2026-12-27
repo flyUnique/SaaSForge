@@ -1645,3 +1645,34 @@ test('撤回数据集后资源历史标明已撤销，恢复原发布版并保�
   await page.keyboard.press('Escape');
   await expect(history).toBeFocused();
 });
+
+test('受发布中心管理的报表可取消发布，确认后保留草稿并可返回原安装查看生效规则', async ({ consolePage: page }) => {
+  const { main, activate } = await routingEditor(page);
+  await activate(1);
+  await openMenu(page, '/platform/reports');
+  const row = main.locator('tr[data-row-key]').filter({ hasText: 'ops-daily' });
+  await expect(row).toContainText('路由已启用');
+  await row.getByRole('button', { name: '编辑草稿', exact: true }).click();
+  await main.getByLabel('校验', { exact: true }).click();
+  const publish = main.getByRole('button', { name: '发布', exact: true });
+  const confirm = page.getByRole('dialog').last();
+  await publish.click();
+  await confirm.getByRole('button', { name: '取消' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(publish).toBeFocused();
+  await publish.press('Enter');
+  await confirm.getByRole('button', { name: '确认发布' }).click();
+  await expect(confirm).toBeHidden();
+  const warning = main.getByRole('alert').filter({ hasText: '此报表由发布中心管理，无法直接发布。草稿已保留。' });
+  await expect(warning).toBeVisible();
+  await expect(warning).toBeInViewport();
+  await expect(main.getByRole('heading', { name: '经营日报（地区汇总）' })).toBeVisible();
+  await expect(main.getByRole('button', { name: '前往运行' })).toBeHidden();
+  await main.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(row).toContainText('版本 ID 1');
+  await expect(row).toContainText('草稿');
+  await row.getByRole('link', { name: '发布中心' }).click();
+  await main.getByRole('tab', { name: '验证与放量' }).click();
+  await main.getByText('配置灰度规则', { exact: true }).click();
+  await expect(main).toContainText('已激活 · 修订 2');
+});

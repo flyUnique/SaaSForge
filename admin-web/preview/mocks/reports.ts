@@ -704,7 +704,7 @@ export function createReportsDemo(
     }
     if (method === 'POST' && action === 'publish') {
       if (routes.get(report.code)?.history.length)
-        throw new MockFailure('请通过发布中心管理报表发布', 409, 'REPORT_STATE_CONFLICT');
+        throw new MockFailure('REPORT_MANAGED_RELEASE_REQUIRED', 409, 'REPORT_STATE_CONFLICT');
       requireCurrentValidation(draft);
       if (report.currentPublishedVersionId) {
         const prior = versionOf(report.id, report.currentPublishedVersionId);

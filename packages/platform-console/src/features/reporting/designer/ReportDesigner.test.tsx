@@ -1867,6 +1867,20 @@ describe('ReportDesigner', () => {
     expect(await screen.findByText('2026-08-01 ~ 2026-08-31')).toBeInTheDocument();
   });
 
+  it('preserves the draft and explains why a managed report cannot be published locally', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(reportingApi, 'getDraft').mockResolvedValue({ ...draftVersion(), validation: successfulValidation() });
+    vi.spyOn(reportingApi, 'publish')
+      .mockRejectedValueOnce(new ApiError('server', 'REPORT_MANAGED_RELEASE_REQUIRED', 409, 'REPORT_STATE_CONFLICT'));
+    render(<ReportDesigner reportId="101" adapter={fakeAdapter()} />);
+
+    await user.click(await screen.findByRole('button', { name: '发布' }));
+    await user.click(await screen.findByRole('button', { name: '确认发布' }));
+    expect(await screen.findByText('此报表由发布中心管理，无法直接发布。草稿已保留。')).toBeVisible();
+    expect(screen.getByText('月度销售报表')).toBeVisible();
+    expect(screen.queryByRole('button', { name: '前往运行' })).not.toBeInTheDocument();
+  });
+
   it('guides users to revalidate when publishing dependencies changed and clears stale warnings after success', async () => {
     const user = userEvent.setup();
     const adapter = fakeAdapter();

@@ -2159,6 +2159,9 @@ function reportDesignerErrorMessage(error: unknown, fallback: string): string {
     if (error.code === 'REPORT_DEPENDENCY_CHANGED') {
       return '报表依赖已变化，请重新校验后再发布。';
     }
+    if (error.code === 'REPORT_STATE_CONFLICT' && error.message === 'REPORT_MANAGED_RELEASE_REQUIRED') {
+      return '此报表由发布中心管理，无法直接发布。草稿已保留。';
+    }
     if (error.code === 'REPORT_OPTIMISTIC_LOCK') {
       return '草稿已被其他操作更新，请刷新后重试。';
     }
