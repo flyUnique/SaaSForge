@@ -1,6 +1,6 @@
 import { BarChartOutlined, CameraOutlined, ClockCircleOutlined, HistoryOutlined, PlusOutlined, TableOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { usePermission } from '../../features/permissions/usePermission';
 import { ReportExecutionList } from '../../features/reporting/management/ReportExecutionList';
@@ -15,6 +15,7 @@ import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 
 export function ReportsPage() {
   const navigation = useReportNavigation();
+  const center = useRef<HTMLElement>(null);
   const [creating, setCreating] = useState(false);
   const canWrite = usePermission(['report:definition:write']);
   const canReadExecutions = usePermission(['report:execution:read']);
@@ -55,7 +56,18 @@ export function ReportsPage() {
   ].filter(tab => tab.allowed !== false);
   const active = tabs.find(tab => tab.key === navigation.requestedTab)?.key ?? 'resources';
 
-  return <section className="report-center">
+  const previousTab = useRef(active);
+  useEffect(() => {
+    if (previousTab.current === active) return;
+    previousTab.current = active;
+    // A drill-down removes its own button together with the old tab panel.
+    const root = center.current;
+    if (root && root.ownerDocument.activeElement === root.ownerDocument.body) {
+      root.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    }
+  }, [active]);
+
+  return <section ref={center} className="report-center">
     <ConsolePageHeader title="报表" primaryAction={active === 'resources' && canWrite &&
       <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => setCreating(true)}>新建报表</Button>} />
     <ConsoleTabs tabListLabel="报表管理" activeKey={active} onChange={navigation.changeTab} destroyOnHidden

@@ -255,7 +255,10 @@ test('从更多操作取消和确认报表归档，按归档状态筛选，重�
 
 test('报表运维的失败记录导航带入报表和状态，详情可关闭，筛选重置后可查看成功结果', async ({ consolePage: page }) => {
   await page.getByRole('tab', { name: '运行运维' }).click();
+  const copy = await mockClipboard(page);
+  await copy(page.getByRole('region', { name: '最近失败' }), '复制错误码', 'REPORT_BI_TIMEOUT');
   await page.getByRole('button', { name: '查看失败记录' }).click();
+  await expect(page.getByRole('tab', { name: '执行记录' })).toBeFocused({ timeout: 3000 });
   const panel = page.getByRole('tabpanel', { name: '执行记录' });
   const rows = panel.locator('tr[data-row-key]');
   await expect(rows).toHaveCount(1);
@@ -949,4 +952,27 @@ test('全应用清理取消保持作用范围，确认后回到报表选择并�
   await expect(button(trend, '查看图表')).toBeVisible();
   await expect(count).toContainText('快照数1');
   await expect(stats).toContainText('条目0');
+});
+
+test('报表资源更多菜单键盘切到执行、快照或调度时，焦点和查询同步到目标页签', async ({ consolePage: page }) => {
+  const source = page.getByRole('tab', { name: '报表资源' });
+  const row = page.locator('tr[data-row-key]').filter({ hasText: '经营日报' });
+  const pop = page.getByRole('group', { name: '更多报表操作' });
+  for (const [action, label, n] of [
+    ['执行记录', '执行记录', 2],
+    ['快照记录', '快照记录', 1],
+    ['调度', '定时计划', 1]
+  ] as const) {
+    await button(row, '更多').press('Enter');
+    await button(pop, action).press('Enter');
+    const tab = page.getByRole('tab', { name: label });
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(pop).toBeHidden();
+    await expect(tab).toBeFocused({ timeout: 3000 });
+    const entries = page.getByRole('tabpanel', { name: label }).locator('tr[data-row-key]');
+    await expect(entries).toHaveCount(n);
+    await expect(entries.first()).toContainText('经营日报');
+    await source.click();
+    await expect(source).toBeFocused();
+  }
 });

@@ -370,6 +370,7 @@ describe('ReportsPage', () => {
     expect(await screen.findByText('月度销售报表')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '更多' }));
     await user.click(await screen.findByRole('button', { name: '调度' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /定时计划/, selected: true })).toHaveFocus());
     await waitFor(() => expect(reportingApi.listReportSchedules).toHaveBeenCalledWith(
       { pageNo: 1, pageSize: 20, reportDefinitionId: '101' }
     ));
