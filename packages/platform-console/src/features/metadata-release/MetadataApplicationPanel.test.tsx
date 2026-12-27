@@ -35,8 +35,14 @@ beforeEach(() => {
   vi.mocked(api.applyMetadataApplication).mockResolvedValue(receipt);
 });
 afterEach(() => { vi.useRealTimers(); clearAuthSession(); });
+async function readyOpener() {
+  const opener = screen.getByRole('button', { name: '预览正式应用' });
+  await waitFor(() => expect(opener).toBeEnabled());
+  return opener;
+}
+
 async function readyToApply() {
-  fireEvent.click(screen.getByRole('button', { name: '预览正式应用' }));
+  fireEvent.click(await readyOpener());
   await screen.findByText('sales');
   fireEvent.change(screen.getByRole('textbox', { name: '操作原因' }), { target: { value: '验收通过' } });
   fireEvent.click(screen.getByRole('checkbox', { name: '确认替换 sales' }));
@@ -51,14 +57,14 @@ describe('formal application interaction', () => {
     vi.mocked(api.previewMetadataApplication).mockRejectedValueOnce(new ApiError('validation', code, 409, code));
     render(<MetadataApplicationPanel installationId="700" />);
     await screen.findByText('已撤回');
-    fireEvent.click(screen.getByRole('button', { name: '预览正式应用' }));
+    fireEvent.click(await readyOpener());
 
     await screen.findByText(message);
 
     expect(screen.queryByText(code)).not.toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '预览正式应用' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: '预览正式应用' }));
+    fireEvent.click(await readyOpener());
     await screen.findByRole('dialog', { name: '正式应用预览' });
   });
 
@@ -66,7 +72,7 @@ describe('formal application interaction', () => {
     const pending = deferred<api.ApplicationPreviewView>();
     vi.mocked(api.previewMetadataApplication).mockReturnValueOnce(pending.promise);
     render(<MetadataApplicationPanel installationId="700" />);
-    const opener = screen.getByRole('button', { name: '预览正式应用' });
+    const opener = await readyOpener();
     // fireEvent does not emulate the browser's disabled-button blur. Leave focus at BODY before the request finishes.
     opener.focus(); opener.blur(); fireEvent.click(opener);
     expect(opener).toBeDisabled();
@@ -105,7 +111,7 @@ describe('formal application interaction', () => {
   it('does not focus a connected opener from a replaced authentication session', async () => {
     setAuthSession({ accessToken: 'fixture-session-one', sessionId: '801', version: 'session-one', accessTokenExpiresAt: '2099-01-01T00:00:00Z', refreshToken: 'fixture-refresh', refreshTokenExpiresAt: '2099-02-01T00:00:00Z' });
     render(<MetadataApplicationPanel installationId="700" />);
-    const opener = screen.getByRole('button', { name: '预览正式应用' });
+    const opener = await readyOpener();
     opener.focus(); fireEvent.click(opener);
     const dialog = await screen.findByRole('dialog', { name: '正式应用预览' });
     within(dialog).getByLabelText('操作原因').focus();
@@ -120,12 +126,12 @@ describe('formal application interaction', () => {
 
   it('does not restore a removed installation opener or steal focus from the new installation', async () => {
     const view = render(<MetadataApplicationPanel installationId="700" />);
-    const opener = screen.getByRole('button', { name: '预览正式应用' });
+    const opener = await readyOpener();
     opener.focus(); fireEvent.click(opener);
     await screen.findByRole('dialog', { name: '正式应用预览' });
     const focus = vi.spyOn(opener, 'focus');
     view.rerender(<MetadataApplicationPanel installationId="701" />);
-    const currentOpener = screen.getByRole('button', { name: '预览正式应用' });
+    const currentOpener = await readyOpener();
     currentOpener.focus();
     await act(async () => { await Promise.resolve(); });
     expect(opener).not.toBeInTheDocument();
@@ -232,7 +238,7 @@ describe('formal application interaction', () => {
 
   it('previewsBeforeApplyingAndRequiresReplacementSelection', async () => {
     render(<MetadataApplicationPanel installationId="700" />);
-    fireEvent.click(screen.getByRole('button', { name: '预览正式应用' }));
+    fireEvent.click(await readyOpener());
     await screen.findByText('sales');
     expect(api.applyMetadataApplication).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: '应用为本地稳定版本' })).toBeDisabled();
@@ -276,6 +282,21 @@ describe('formal application interaction', () => {
     await act(async () => pending.resolve(receipt));
     expect(screen.queryByText('已正式应用')).not.toBeInTheDocument();
   });
+  it('keeps application disabled while history is unknown and recovers a saved receipt on refresh', async () => {
+    vi.mocked(api.listMetadataApplications).mockRejectedValueOnce(new Error('读取中断'))
+      .mockResolvedValue({ ...empty, items: [entry(receipt)], total: '1' });
+    render(<MetadataApplicationPanel installationId="700" />);
+    const apply = screen.getByRole('button', { name: '预览正式应用' });
+    expect(apply).toBeDisabled();
+    expect(await screen.findByText('读取中断')).toBeVisible();
+    expect(apply).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '刷新应用记录' }));
+    await screen.findByText('已正式应用');
+    expect(apply).not.toBeInTheDocument();
+    expect(screen.queryByText('读取中断')).not.toBeInTheDocument();
+    expect(api.previewMetadataApplication).not.toHaveBeenCalled();
+  });
+
   it('loads saved receipts on reopening without applying again', async () => {
     vi.mocked(api.listMetadataApplications).mockResolvedValue({ ...empty, items: [entry(receipt)], total: '1' });
     render(<MetadataApplicationPanel installationId="700" />);

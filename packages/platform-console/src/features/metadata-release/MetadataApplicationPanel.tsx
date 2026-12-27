@@ -26,14 +26,16 @@ function Content({ installationId, onChanged }: { installationId: string; onChan
       <Typography.Paragraph style={{ margin: 0 }}>验收完成后，将安装的资源应用为当前 App 的本地稳定版本，供本地业务使用和复用。操作前会展示全部变更并检查依赖。</Typography.Paragraph>
       {state.error && !state.preview && <Alert type="error" showIcon message={state.error} />}
       <Space wrap>
-        {canApply && !applied && <Button type="primary" loading={state.pending === 'preview'} disabled={Boolean(state.pending) || state.uncertain}
+        {canApply && !applied && <Button type="primary" loading={state.pending === 'preview'} disabled={Boolean(state.pending) || state.uncertain || state.historyUnavailable}
           onClick={(event) => openPreview(event.currentTarget)}>预览正式应用</Button>}
-        <Button disabled={Boolean(state.pending)} onClick={() => void state.refresh()}>刷新应用记录</Button>
+        <Button disabled={Boolean(state.pending)} aria-busy={state.readingHistory} loading={state.readingHistory}
+          onClick={() => void state.refresh()}>刷新应用记录</Button>
       </Space>
       {applied && <Typography.Text type="secondary">正式应用已完成。本地版本可独立维护；如有后续本地修改，撤回时会提示冲突。</Typography.Text>}
       {applied && state.latest && <MetadataAppliedResources key={state.latest.applicationId} receipt={state.latest} />}
       <details><summary>应用历史{state.history ? ` · ${state.history.total} 次` : ''}</summary>
-        <MetadataApplicationHistory history={state.history} pending={Boolean(state.pending) || state.uncertain} canRevert={canRevert}
+        <MetadataApplicationHistory history={state.history} pending={Boolean(state.pending) || state.uncertain}
+          loading={state.readingHistory} canRevert={canRevert && !state.historyUnavailable}
           onPage={state.setPageNo} onRevert={(id, element) => openPreview(element, id)} />
       </details>
       {state.preview && <MetadataApplicationPreviewDrawer key={state.preview.previewId} preview={state.preview}

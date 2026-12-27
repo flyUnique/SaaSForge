@@ -2,6 +2,8 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { openMenu, test, choose, mockClipboard } from './console';
 import { holdRequest, interrupt } from './mockTransport';
 
+const applicationHistory = /\/metadata-releases\/installations\/1\/applications$/;
+
 async function releases(page: Page, status = '已接收') {
   await openMenu(page, '/platform/metadata-releases');
   const main = page.locator('main');
@@ -1132,7 +1134,7 @@ test('更换配置后逐项确认替换报表与 Query，撤回恢复发布指�
   await expect(page.locator('main')).toContainText('经营日报（地区汇总）');
 });
 
-test('绑定原配置后复用报表与 Query，撤回保持复用且不增加版本', async ({ consolePage: page }) => {
+async function installWithOriginalBinding(page: Page) {
   const { main, history, dialog } = await releases(page);
   await history.getByText('查看', { exact: true }).click();
   await main.getByText('高级设置', { exact: true }).click();
@@ -1143,6 +1145,11 @@ test('绑定原配置后复用报表与 Query，撤回保持复用且不增加�
   await main.getByRole('button', { name: '保存并检查' }).click();
   await main.getByRole('button', { name: '开始安装' }).click();
   await main.getByRole('tab', { name: '正式应用' }).click();
+  return { main, dialog };
+}
+
+test('绑定原配置后复用报表与 Query，撤回保持复用且不增加版本', async ({ consolePage: page }) => {
+  const { main, dialog } = await installWithOriginalBinding(page);
   await main.getByText('预览正式应用').click();
   await expect(dialog.getByText('复用已有版本', { exact: true })).toHaveCount(2);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
@@ -1220,12 +1227,11 @@ test('看板跨环境发布按三张图表合并共享依赖，应用结果可�
 
 test('正式应用和撤回回执中断时锁定输入，查询结果后只保留一次版本变化并定位发布结果', async ({ consolePage: page }) => {
   const { main, dialog } = await install(page);
-  const applyPath = /\/metadata-releases\/installations\/1\/applications$/;
   const revertPath = /\/metadata-releases\/applications\/\d+\/reverts$/;
   const reason = dialog.getByLabel('操作原因');
   const result = main.getByRole('tab', { name: '发布结果' });
   async function uncertain(label: string, endpoint: RegExp, text: string) {
-    await interrupt(page, applyPath, 'send', 'GET');
+    await interrupt(page, applicationHistory, 'send', 'GET');
     await interrupt(page, endpoint, 'response');
     await dialog.getByRole('button', { name: label, exact: true }).click();
     const retry = dialog.getByRole('button', { name: '查询结果并重试' });
@@ -1243,7 +1249,7 @@ test('正式应用和撤回回执中断时锁定输入，查询结果后只保�
   await main.getByText('预览正式应用').click();
   await reason.fill('核对应用回执');
   await confirmReplacements(dialog);
-  await uncertain('应用为本地稳定版本', applyPath, '核对应用回执');
+  await uncertain('应用为本地稳定版本', applicationHistory, '核对应用回执');
   await main.getByText('应用历史 · 1 次').click();
   await main.getByText('预览撤回').click();
   await reason.fill('核对撤回回执');
@@ -1253,4 +1259,72 @@ test('正式应用和撤回回执中断时锁定输入，查询结果后只保�
   await expect(main.getByRole('button', { name: '预览撤回' })).toHaveCount(0);
   await inspectDailyVersions(page, ['已发布', '草稿', '已撤销']);
   await inspectDailyQuery(page, 1, 2);
+});
+
+test('应用历史读取失败后刷新可恢复，不沿用错误或在回执未知时打开正式应用', async ({ consolePage: page }) => {
+  const { main, dialog } = await install(page);
+  await main.getByRole('tab', { name: '正式应用' }).click();
+  const panel = main.locator('.metadata-application-panel');
+  const apply = panel.getByRole('button', { name: '预览正式应用' });
+  const refresh = panel.getByRole('button', { name: '刷新应用记录' });
+  await expect(panel).toContainText('应用历史 · 0 次');
+  await interrupt(page, applicationHistory, 'send', 'GET');
+  await refresh.click();
+  await expect(panel).toContainText('网络异常');
+  await expect(apply).toBeDisabled();
+  const release = await holdRequest(page, applicationHistory, 'GET');
+  await refresh.click();
+  await expect(refresh).toHaveAttribute('aria-busy', 'true');
+  await expect(apply).toBeDisabled();
+  await release();
+  await expect(panel).toContainText('应用历史 · 0 次');
+  await expect(panel).not.toContainText('网络异常');
+  await expect(refresh).toBeFocused();
+  await apply.click();
+  await dialog.getByLabel('操作原因').fill('待校验版本');
+  await page.keyboard.press('Escape');
+  await expect(apply).toBeFocused();
+});
+
+test('应用历史跨页只允许撤回最新记录，翻页中断保留原页并可重试', async ({ consolePage: page }) => {
+  test.slow();
+  const { main, dialog } = await installWithOriginalBinding(page);
+  const panel = main.locator('.metadata-application-panel');
+  const revert = panel.getByRole('button', { name: '预览撤回' });
+  for (let i = 1; i <= 11; i++) {
+    const apply = i % 2 === 1;
+    const summary = panel.getByText('应用历史 · ' + (i - 1) + ' 次', { exact: true });
+    await expect(summary).toBeVisible();
+    if (apply) await panel.getByText('预览正式应用').click();
+    else {
+      await summary.click();
+      await expect(revert).toHaveCount(1);
+      await revert.click();
+    }
+    await dialog.getByLabel('操作原因').fill('核查记录-' + i);
+    await dialog.getByRole('button', { name: apply ? '应用为本地稳定版本' : '确认撤回', exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+  await panel.getByText('应用历史 · 11 次').click();
+  const history = panel.locator('details[open]');
+  const rows = history.locator('tr[data-row-key]');
+  await expect(rows).toHaveCount(10);
+  await expect(rows.first()).toContainText('核查记录-11');
+  await expect(revert).toHaveCount(1);
+  const second = history.locator('.ant-pagination-item-2');
+  await interrupt(page, applicationHistory, 'send', 'GET');
+  await second.click();
+  await expect(panel).toContainText('网络异常');
+  await expect(rows).toHaveCount(10);
+  await second.click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('核查记录-1');
+  await expect(revert).toHaveCount(0);
+  await expect(panel).not.toContainText('网络异常');
+  await expect(panel).toContainText('已应用资源 · 2 项');
+  await history.locator('.ant-pagination-item-1').click();
+  await expect(revert).toHaveCount(1);
+  await revert.click();
+  await page.keyboard.press('Escape');
+  await expect(revert).toBeFocused();
 });

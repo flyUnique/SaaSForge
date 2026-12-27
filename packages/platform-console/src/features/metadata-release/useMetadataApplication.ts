@@ -7,7 +7,8 @@ export function useMetadataApplication(installationId: string) {
   const [preview, setPreview] = useState<api.ApplicationPreviewView>();
   const [history, setHistory] = useState<api.ApplicationHistoryPage>();
   const [latest, setLatest] = useState<api.ApplicationReceiptView>();
-  const [pageNo, setPageNo] = useState(1);
+  const [readingHistory, setReadingHistory] = useState(true);
+  const [historyError, setHistoryError] = useState<string>();
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<string>();
   const [uncertain, setUncertain] = useState(false);
@@ -18,27 +19,37 @@ export function useMetadataApplication(installationId: string) {
   const pageSize = 10;
   useEffect(() => {
     generation.current += 1;
-    setPreview(undefined); setLatest(undefined); setHistory(undefined); setPageNo(1); setError(undefined); setUncertain(false);
+    setPreview(undefined); setLatest(undefined); setHistory(undefined); setHistoryError(undefined); setError(undefined); setUncertain(false);
     attempt.current = undefined; busy.current = false;
     return () => { generation.current += 1; };
   }, [installationId]);
-  const refresh = useCallback(async (requestedPage = pageNo) => {
+  const loadHistory = useCallback(async (requestedPage: number) => {
     const current = generation.current;
     const sequence = ++historySequence.current;
+    const active = () => current === generation.current && sequence === historySequence.current;
+    setReadingHistory(true);
+    setHistoryError(undefined);
     try {
       const value = await api.listMetadataApplications(installationId, requestedPage, pageSize);
-      if (current !== generation.current || sequence !== historySequence.current) return;
+      if (!active()) return;
       setHistory(value);
       if (requestedPage === 1) {
         const currentReceipt = value.items[0]?.current;
         if (currentReceipt) setLatest((previous) => !previous || Date.parse(previous.appliedAt) <= Date.parse(currentReceipt.appliedAt) ? currentReceipt : previous);
       }
-    } catch (caught) { if (current === generation.current && sequence === historySequence.current) setError(applicationErrorMessage(caught)); }
-  }, [installationId, pageNo]);
-  useEffect(() => { void refresh(); }, [refresh]);
+    } catch (caught) {
+      if (active()) setHistoryError(applicationErrorMessage(caught));
+    } finally {
+      if (active()) setReadingHistory(false);
+    }
+  }, [installationId]);
+  useEffect(() => { void loadHistory(1); }, [loadHistory]);
+
+  const pageNo = history?.pageNo ?? 1;
+  const historyUnavailable = readingHistory || Boolean(historyError);
 
   async function openPreview(applicationId?: string) {
-    if (busy.current || uncertain) return;
+    if (busy.current || uncertain || historyUnavailable) return;
     busy.current = true; setPending('preview'); setError(undefined); setPreview(undefined); attempt.current = undefined;
     const current = generation.current;
     try {
@@ -59,8 +70,8 @@ export function useMetadataApplication(installationId: string) {
     const accept = (receipt: api.ApplicationReceiptView) => {
       if (current !== generation.current) return undefined;
       if (receipt.installationId !== installationId) throw new Error('安装记录已变化，请刷新页面。');
-      setLatest(receipt); setPreview(undefined); setUncertain(false); attempt.current = undefined; setPageNo(1);
-      void refresh(1);
+      setLatest(receipt); setPreview(undefined); setUncertain(false); attempt.current = undefined;
+      void loadHistory(1);
       return receipt;
     };
     try {
@@ -91,6 +102,8 @@ export function useMetadataApplication(installationId: string) {
       }
     } finally { if (current === generation.current) { busy.current = false; setPending(undefined); } }
   }
-  return { preview, history, latest, pageNo, pageSize, pending, error, uncertain, setPageNo, refresh, openPreview, confirm,
-    closePreview: () => { if (!busy.current && !uncertain) setPreview(undefined); } };
+  return { preview, history, latest, pageNo, pageSize, pending, error: error ?? historyError, uncertain,
+    readingHistory, historyUnavailable, setPageNo: (page: number) => { void loadHistory(page); },
+    refresh: () => { setError(undefined); return loadHistory(pageNo); }, openPreview, confirm,
+    closePreview: () => { if (!busy.current && !uncertain) { setPreview(undefined); setError(undefined); } } };
 }
