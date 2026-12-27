@@ -1,5 +1,5 @@
 import { App } from 'antd';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MessagingDetails } from './MessagingDetails';
@@ -44,7 +44,9 @@ it('explicitly cancels a disabled default with confirmation, pending lock and re
   expect(action).toHaveBeenCalledTimes(1);
   reject(new Error('version conflict'));
   expect(await within(dialog).findByText(/取消默认失败/)).toBeInTheDocument();
-  await user.click(within(dialog).getByRole('button', { name: '确认取消默认' }));
+  const retry = await within(dialog).findByRole('button', { name: '确认取消默认' });
+  await waitFor(() => expect(retry).toBeEnabled());
+  await user.click(retry);
   expect(action).toHaveBeenNthCalledWith(2, 'clear-default');
 });
 

@@ -267,10 +267,50 @@ test('全局订阅分别翻到发送目标和固定修订第二页，翻回清�
   await expect(editor).toBeHidden();
   await open('审计订阅验收');
   await expect(drawer).toContainText('audit-writer');
+  await expect(drawer).toContainText('物理 Group / Queue：audit-qa');
   await operate('激活');
   await expect(drawer).toContainText('当前激活');
   await drawer.getByText('以此新增修订', { exact: true }).click();
   await expect(editor.getByLabel('并发数')).toHaveValue('4');
   await expect(editor.getByLabel('消费组')).toHaveValue('audit-qa');
   await expect(editor).toContainText('LATEST');
+});
+
+test('消费订阅检查节点组、并发数和物理组长度，应用物理组带订阅标识且编辑回填逻辑名', async ({ consolePage: page }) => {
+  const { tab, editor, reference, pick, save, open, drawer } = await workspace(page);
+  await tab('消费订阅');
+  await tab('新增消费订阅');
+  await editor.getByLabel('配置编码').fill('consumer-qa');
+  await editor.getByLabel('显示名称').fill('应用消费组验收');
+  await reference('应用任务投递 (job-target)');
+  await pick('消费者处理器', 'job-worker');
+  const worker = editor.getByLabel('执行节点组');
+  const concurrency = editor.getByLabel('并发数');
+  const group = editor.getByLabel('消费组', { exact: true });
+  await worker.fill('West Group');
+  await save();
+  await expect(editor).toContainText('请使用2–128位小写字母');
+  await expect(worker).toBeFocused();
+  await worker.fill('west');
+  for (const value of ['0', '1.5', '65']) {
+    await concurrency.fill(value);
+    await save();
+    await expect(editor).toContainText('请输入 1–64 的整数');
+    await expect(concurrency).toHaveValue(value);
+    await expect(concurrency).toBeFocused();
+  }
+  await concurrency.fill('64');
+  await group.fill('测'.repeat(81));
+  await save();
+  await expect(editor).toContainText('物理名称不能超过 240 字节');
+  await expect(group).toBeFocused();
+  await group.fill('consumer-review');
+  await save();
+  await expect(editor).toBeHidden();
+  await open('应用消费组验收');
+  await expect(drawer).toContainText(/物理 Group \/ Queue：app-10-sub-\d+-consumer-review/);
+  await drawer.getByText('以此新增修订', { exact: true }).click();
+  await expect(group).toHaveValue('consumer-review');
+  await expect(worker).toHaveValue('west');
+  await expect(concurrency).toHaveValue('64');
 });

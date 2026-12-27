@@ -2,7 +2,7 @@ import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestor
 import { Alert, Card, Col, ConfigProvider, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import type { BrokerType, MessagingCatalog, MessagingKind, MessagingResource, MessagingRevision, MessagingScope } from '../../entities/messaging/types';
-import { messagingCodePattern, messagingTimeoutSeconds } from '../../entities/messaging/settings';
+import { consumerIdentity, messagingCodePattern, messagingTimeoutSeconds } from '../../entities/messaging/settings';
 import { mutateMessaging } from '../../shared/api/messagingApi';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
@@ -82,7 +82,21 @@ export function MessagingEditor({ kind, scope, resource, revision, catalog, onCl
       if (current()) { editor.markClean(); form.resetFields(['credentialId', 'managementCredentialId']); onSaved(); }
     }, form);
   }
-  const field = (name: keyof Values, label: string, required = true) => <Form.Item name={name} label={label} rules={required ? [{ required: true, message: `请填写${label}` }] : undefined}><Input aria-label={label} /></Form.Item>;
+  const field = (name: keyof Values, label: string, required = true) => {
+    const identity = name === 'groupName' || name === 'queueName';
+    return (
+      <Form.Item name={name} label={label} rules={[
+        { required, whitespace: true, message: `请填写${label}` },
+        ...(identity ? [{
+          validator: async (_: unknown, value?: string) => {
+            if (value?.trim()) consumerIdentity(value, resource);
+          }
+        }] : [])
+      ]}>
+        <Input aria-label={label} />
+      </Form.Item>
+    );
+  };
   return <>{navigation.hasRouter && <DraftRouteGuard blocked={dirty || editor.pending} pending={editor.pending} />}<Modal open title={resource ? `新增修订 · ${resource.name}` : `新增${names[kind]}`} aria-label={resource ? `新增修订 · ${resource.name}` : `新增${names[kind]}`} width={736} style={{ maxWidth: 'calc(100vw - 24px)' }} onCancel={() => void editor.close()} onOk={() => form.submit()} okText="保存草稿" cancelText="取消" confirmLoading={editor.pending} maskClosable={!editor.pending} keyboard={!editor.pending} closable={!editor.pending} cancelButtonProps={{ disabled: editor.pending }} destroyOnHidden>
     <ConfigProvider theme={{ components: { Form: { itemMarginBottom: 12 } } }}>
       <Form form={form} layout="vertical" disabled={editor.pending} onValuesChange={() => { editor.markDirty(); setDirty(true); }} onFinish={save} scrollToFirstError={{ focus: true }}>
@@ -160,7 +174,15 @@ export function MessagingEditor({ kind, scope, resource, revision, catalog, onCl
                     </>}
                   </>}
                 </> : <>
-                  <Col xs={24} sm={12}><Form.Item name="workerGroup" label="执行节点组"><Input aria-label="执行节点组" placeholder={resource ? "留空沿用已有分组" : "留空使用 default"} /></Form.Item></Col>
+                  <Col xs={24} sm={12}>
+                    <Form.Item
+                      name="workerGroup"
+                      label="执行节点组"
+                      rules={[{ ...codeRule, required: false, transform: (value?: string) => value?.trim() }]}
+                    >
+                      <Input aria-label="执行节点组" placeholder={resource ? '留空沿用已有分组' : '留空使用 default'} />
+                    </Form.Item>
+                  </Col>
                   <Col xs={24} sm={12}><Form.Item name="consumerCode" label="消费者处理器" rules={[{ required: true }]}><Select aria-label="消费者处理器" placeholder="选择已注册处理器" options={catalog?.consumers.filter(item => item.channelCode === reference?.root.channelCode).map(item => ({ value: item.consumerCode, label: item.consumerCode }))} /></Form.Item></Col>
                   {targetBroker === 'RABBITMQ' ? <>
                     <Col xs={24} sm={12}>{field('queueName', 'Queue')}</Col>
@@ -169,7 +191,15 @@ export function MessagingEditor({ kind, scope, resource, revision, catalog, onCl
                     <Col xs={24} sm={12}>{field('groupName', '消费组')}</Col>
                     <Col xs={24} sm={12}><Form.Item name="initialPosition" label="初始位置"><Select aria-label="初始位置" options={options(['EARLIEST', 'LATEST'])} /></Form.Item></Col>
                   </>}
-                  <Col xs={24} sm={12}><Form.Item name="concurrency" label="并发数" rules={[{ required: true }]}><InputNumber aria-label="并发数" min={1} max={64} precision={0} style={{ width: '100%' }} /></Form.Item></Col>
+                  <Col xs={24} sm={12}>
+                    <Form.Item
+                      name="concurrency"
+                      label="并发数"
+                      rules={[{ required: true, type: 'integer', min: 1, max: 64, message: '请输入 1–64 的整数' }]}
+                    >
+                      <InputNumber aria-label="并发数" style={{ width: '100%' }} />
+                    </Form.Item>
+                  </Col>
                 </>}
               </Row>
             </Card>

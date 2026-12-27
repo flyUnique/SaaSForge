@@ -13,6 +13,10 @@ import type {
   MessagingOwner,
   MessagingResource
 } from '../../../packages/platform-console/src/entities/messaging/types';
+import {
+  consumerIdentity,
+  messagingCodePattern
+} from '../../../packages/platform-console/src/entities/messaging/settings';
 import { createBrokerConnections } from './messagingConnections';
 import type { createCredentialsDemo } from './credentials';
 
@@ -146,6 +150,21 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
           settings.initialPosition !== 'EARLIEST'
         )
           throw new MockFailure('可靠投递需要从 EARLIEST 开始消费');
+        if (body.workerGroup !== undefined && !messagingCodePattern.test(String(body.workerGroup)))
+          throw new MockFailure('执行节点组编码无效');
+        const concurrency = Number(settings.concurrency);
+        if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 64)
+          throw new MockFailure('并发数须为 1 至 64 的整数');
+        const rabbit = target.brokerType === 'RABBITMQ';
+        const identity = rabbit ? settings.queueName : settings.groupName;
+        if (typeof identity !== 'string') throw new MockFailure('请填写消费组或队列名');
+        let physical: string;
+        try {
+          physical = consumerIdentity(identity, item);
+        } catch (error) {
+          throw new MockFailure(error instanceof Error ? error.message : '消费组或队列名称无效');
+        }
+        settings[rabbit ? 'queueName' : 'groupName'] = identity.trim();
         const previous = item.revisions[0];
         if (previous?.binding) {
           const prior = resolveRevision('bindings', previous.binding.owner.scope, previous.binding.revisionId, false);
@@ -165,8 +184,8 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
           connectionId: target.connectionId,
           workerGroup: body.workerGroup ?? previous?.workerGroup ?? item.workerGroup ?? 'default',
           settings,
-          physicalGroup: settings.groupName,
-          physicalQueue: settings.queueName
+          physicalGroup: rabbit ? undefined : physical,
+          physicalQueue: rabbit ? physical : undefined
         });
       }
     }
