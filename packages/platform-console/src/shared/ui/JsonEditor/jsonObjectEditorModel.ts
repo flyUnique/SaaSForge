@@ -56,8 +56,13 @@ export function jsonObjectToEntries(value?: Record<string, unknown>): JsonEntry[
 }
 
 export class JsonEntryError extends Error {
-  constructor(message: string, readonly row: string, readonly field: 'key' | 'value') {
+  readonly row: string;
+  readonly field: 'key' | 'value';
+
+  constructor(message: string, row: string, field: 'key' | 'value') {
     super(message);
+    this.row = row;
+    this.field = field;
   }
 }
 
