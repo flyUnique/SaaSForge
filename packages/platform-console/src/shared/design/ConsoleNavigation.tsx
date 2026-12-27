@@ -12,43 +12,46 @@ import { useMediaQuery } from '../hooks/useMediaQuery';
 export function useConsoleNavigation(title: string) {
   const { pathname } = useLocation();
   const contentRef = useRef<HTMLElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const onContentClickCapture = useRecoveryFocus();
   const previousPath = useRef(pathname);
-  const focusAfterClose = useRef(false);
   const mobile = useMediaQuery('(max-width: 767px)');
   const compact = useMediaQuery('(max-width: 1023px)');
-  const [open, setOpen] = useState(false);
+  const [drawer, setDrawer] = useState<'inactive' | 'open' | 'dismissed'>('inactive');
   const [collapsed, setCollapsed] = useState(compact);
-  useEffect(() => { focusAfterClose.current = false; setOpen(false); }, [mobile]);
+  useEffect(() => { setDrawer('inactive'); }, [mobile]);
   useEffect(() => { setCollapsed(compact); }, [compact]);
   useEffect(() => { document.title = `${title} · SaaSForge`; }, [title]);
   useEffect(() => {
     if (previousPath.current !== pathname) {
       previousPath.current = pathname;
-      focusAfterClose.current = focusAfterClose.current || (mobile && open);
-      setOpen(false);
+      setDrawer('inactive');
       contentRef.current?.focus();
     }
-  }, [pathname, mobile, open]);
+  }, [pathname]);
   const closeOnSelect = () => {
-    focusAfterClose.current = mobile && open;
-    setOpen(false);
-  };
-  return { contentRef, onContentClickCapture, open, mobile, collapsed, setCollapsed, setOpen, closeOnSelect, afterOpenChange: (visible: boolean) => {
-    if (!visible && focusAfterClose.current) {
-      focusAfterClose.current = false;
-      // rc-drawer restores its trigger after this callback; route navigation owns the final focus.
-      queueMicrotask(() => contentRef.current?.focus());
+    // Only an ordinary dismissal should animate and restore the toggle. On selection
+    // remove the mask immediately so the new page can receive the very first click.
+    if (mobile) {
+      setDrawer('inactive');
+      contentRef.current?.focus();
     }
-  } };
+  };
+  const dismissDrawer = () => {
+    setDrawer('dismissed');
+    // A quick Escape can interrupt the enter animation before rc-drawer restores focus.
+    toggleRef.current?.focus({ preventScroll: true });
+  };
+  return { contentRef, onContentClickCapture, toggleRef, drawer, setDrawer, dismissDrawer, mobile, collapsed, setCollapsed, closeOnSelect };
 }
 
 type Navigation = ReturnType<typeof useConsoleNavigation>;
 
 export function NavigationSidebar({ navigation, children }: { navigation: Navigation; children: ReactNode }) {
+  if (navigation.mobile && navigation.drawer === 'inactive') return null;
   return navigation.mobile ? (
-    <Drawer aria-label="导航" title="导航" open={navigation.open} onClose={() => navigation.setOpen(false)}
-      afterOpenChange={navigation.afterOpenChange} placement="left" width={280} className="console-navigation-drawer" styles={{ body: { padding: 0 } }}>
+    <Drawer aria-label="导航" title="导航" open={navigation.drawer === 'open'} onClose={navigation.dismissDrawer}
+      placement="left" width={280} className="console-navigation-drawer" styles={{ body: { padding: 0 } }}>
       <nav aria-label="主导航" className="console-navigation-drawer__body">{children}</nav>
     </Drawer>
   ) : <Layout.Sider width={216} collapsedWidth={64} collapsed={navigation.collapsed} theme="light" className="admin-layout__sider"><nav aria-label="主导航">{children}</nav></Layout.Sider>;
@@ -167,12 +170,12 @@ export function NavigationMenu({ navigation, items, shortcuts, onClick, onPreloa
 }
 
 export function NavigationToggle({ navigation }: { navigation: Navigation }) {
-  if (!navigation.mobile) return <Button type="text" className="console-navigation-toggle"
+  if (!navigation.mobile) return <Button ref={navigation.toggleRef} type="text" className="console-navigation-toggle"
     aria-label={navigation.collapsed ? '展开导航' : '收起导航'} aria-expanded={!navigation.collapsed}
     icon={navigation.collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
     onClick={() => navigation.setCollapsed(value => !value)} />;
-  return <Button type="text" className="console-navigation-toggle" aria-label="打开导航" aria-expanded={navigation.open}
-    icon={<MenuOutlined />} onClick={() => navigation.setOpen(true)} />;
+  return <Button ref={navigation.toggleRef} type="text" className="console-navigation-toggle" aria-label="打开导航" aria-expanded={navigation.drawer === 'open'}
+    icon={<MenuOutlined />} onClick={() => navigation.setDrawer('open')} />;
 }
 
 export function SkipToContent({ navigation }: { navigation: Navigation }) {

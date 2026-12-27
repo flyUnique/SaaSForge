@@ -227,3 +227,67 @@ test('平台侧栏分组和页面名称不含图标英文，窄屏搜索回车�
   await search.press('Escape');
   await expect(toggle).toBeFocused();
 });
+
+test('窄屏菜单跳转后立即点击首个编辑按钮，导航遮罩不拦截且焦点保留在编辑抽屉', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 657, height: 989 });
+  const toggle = page.getByRole('button', { name: '打开导航' });
+  const navigation = page.getByRole('dialog', { name: '导航' });
+  await toggle.click();
+  const search = navigation.getByLabel('搜索导航');
+  await search.fill('文件解析配置');
+  await navigation.getByRole('menuitem', { name: '文件解析配置', exact: true }).click();
+  const edit = page
+    .getByRole('region', { name: '解析配置列表' })
+    .getByRole('listitem')
+    .filter({ hasText: '批量文档解析' })
+    .getByRole('button', { name: '编辑', exact: true });
+  // Playwright's locator.click would silently retry until the old mask disappears.
+  const point = await edit.evaluate((button) => {
+    const rect = button.getBoundingClientRect();
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    return { x, y, reachable: button.contains(document.elementFromPoint(x, y)) };
+  });
+  expect(point.reachable).toBe(true);
+  await page.mouse.click(point.x, point.y);
+  const panel = page.getByRole('dialog', { name: /编辑解析配置/ });
+  await expect(panel.getByLabel('最大页数')).toHaveValue('20');
+  const full = panel.getByRole('button', { name: '打开完整编辑' });
+  await full.focus();
+  await expect(navigation).toBeHidden();
+  await expect(full).toBeFocused();
+  await full.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(edit).toBeFocused();
+  await toggle.click();
+  const current = navigation.getByRole('menuitem', { name: '文件解析配置', exact: true });
+  await expect(current).toHaveClass(/\bant-menu-item-selected\b/);
+  await current.click();
+  await expect(navigation).toBeHidden();
+  await expect(page.locator('main')).toBeFocused();
+  await toggle.click();
+  await navigation.getByLabel('搜索导航').press('Escape');
+  await expect(navigation).toBeHidden();
+  await expect(toggle).toBeFocused();
+});
+
+test('窄屏登录后按 Esc 或点遮罩都回到导航按钮，选择员工和角色后焦点交给业务页', async ({ entryPage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+  const toggle = page.getByRole('button', { name: '打开导航' });
+  const drawer = page.getByRole('dialog', { name: '导航' });
+  await toggle.click();
+  await drawer.getByLabel('搜索导航').press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await toggle.click();
+  await page.locator('.ant-drawer-mask:visible').click({ position: { x: 360, y: 200 } });
+  await expect(drawer).toBeHidden();
+  await expect(toggle).toBeFocused();
+  await toggle.click();
+  await drawer.getByRole('menuitem', { name: '员工和角色', exact: true }).click();
+  await expect(page).toHaveURL(/#\/rbac/);
+  await expect(drawer).toBeHidden();
+  await expect(page.locator('main')).toBeFocused();
+});
