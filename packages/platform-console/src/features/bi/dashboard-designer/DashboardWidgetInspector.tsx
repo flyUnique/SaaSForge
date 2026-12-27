@@ -2,6 +2,7 @@ import { Form, Input, InputNumber, Select } from 'antd';
 
 import type { PagedCatalog } from '../../../shared/hooks/usePagedCatalog';
 import type { BiChartSummary } from '../../../entities/bi/visualizationTypes';
+import type { useBiFieldFeedback } from '../resource-editor/useBiFieldFeedback';
 import type { DashboardDraftWidget } from './dashboardLayoutModel';
 
 type DashboardWidgetInspectorProps = {
@@ -10,6 +11,9 @@ type DashboardWidgetInspectorProps = {
   search?: PagedCatalog<BiChartSummary>;
   pinnedLabel?: string;
   readonly: boolean;
+  fields: ReturnType<typeof useBiFieldFeedback>;
+  rejectedKey?: string;
+  onKeyChange: (key: string) => void;
   onChange: (widget: DashboardDraftWidget) => void;
 };
 
@@ -19,6 +23,9 @@ export function DashboardWidgetInspector({
   search,
   pinnedLabel,
   readonly,
+  fields,
+  rejectedKey,
+  onKeyChange,
   onChange
 }: DashboardWidgetInspectorProps) {
   const chartOptions = charts
@@ -30,15 +37,21 @@ export function DashboardWidgetInspector({
 
   return (
     <Form scrollToFirstError={{ focus: true }} layout="vertical" className="bi-dashboard-widget-form">
-      <Form.Item label="Widget key">
-        <Input aria-label="Widget key" value={widget.widgetKey} disabled={readonly} onChange={(event) => onChange({ ...widget, widgetKey: event.target.value })} />
+      <Form.Item label="Widget key" {...fields.feedback('widgetKey')}>
+        <Input {...fields.control('widgetKey')} aria-label="Widget key" value={rejectedKey ?? widget.widgetKey} disabled={readonly}
+          onChange={event => onKeyChange(event.target.value)}
+          onKeyDown={event => {
+            if (event.key !== 'Escape' || rejectedKey === undefined) return;
+            event.stopPropagation();
+            onKeyChange(widget.widgetKey);
+          }} />
       </Form.Item>
-      <Form.Item label="Chart">
+      <Form.Item label="Chart" {...fields.feedback('widgetChart')}>
         <Select
           style={{ width: '100%' }}
           {...(search?.selectProps ?? { showSearch: true, optionFilterProp: 'label', notFoundContent: '暂无已发布 Chart' })}
           labelRender={({ label, value }) => pinnedLabel ?? label ?? value}
-          aria-label="Chart"
+          {...fields.control('widgetChart')} aria-label="Chart"
           value={widget.chartVersionId || undefined}
           disabled={readonly}
           placeholder="请选择 Chart"
@@ -47,8 +60,8 @@ export function DashboardWidgetInspector({
         />
         {!readonly && search?.footer}
       </Form.Item>
-      <Form.Item label="Widget 标题">
-        <Input aria-label="Widget 标题" value={widget.title} disabled={readonly} onChange={(event) => onChange({ ...widget, title: event.target.value })} />
+      <Form.Item label="Widget 标题" {...fields.feedback('widgetTitle')}>
+        <Input {...fields.control('widgetTitle')} aria-label="Widget 标题" value={widget.title} disabled={readonly} onChange={(event) => onChange({ ...widget, title: event.target.value })} />
       </Form.Item>
       <div className="bi-dashboard-widget-size-row">
         <Form.Item label="起始列">

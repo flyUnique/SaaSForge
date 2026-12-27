@@ -1,4 +1,5 @@
 import { getFirstCollision, verticalCompactor } from 'react-grid-layout';
+import { BiFieldError } from '../resource-editor/biEditorFields';
 import type { BiId } from '../../../entities/bi/commonTypes';
 
 export type DashboardDraftWidget = {
@@ -64,14 +65,26 @@ export function applyGridLayout(
   });
 }
 
+export function widgetKeyIssue(key: string, widgets: DashboardDraftWidget[], previous?: string) {
+  if (!key.trim()) return new BiFieldError('widgetKey', '请填写包含字母或数字的 Widget key');
+  if (key !== key.trim()) return new BiFieldError('widgetKey', 'Widget key 首尾不能有空格');
+  if (key.length > 64) return new BiFieldError('widgetKey', 'Widget key 不能超过 64 个字符');
+  if (key !== previous && widgets.some(item => item.widgetKey === key)) {
+    return new BiFieldError('widgetKey', 'Widget key 必须唯一，请选择其他编码');
+  }
+}
+
+export function widgetTitleIssue(title: string) {
+  if (title.trim().length > 120) return new BiFieldError('widgetTitle', 'Widget 标题不能超过 120 个字符');
+}
+
 export function addWidget(
   widgets: DashboardDraftWidget[],
   widget: DashboardDraftWidget
 ): DashboardDraftWidget[] {
   const normalizedKey = normalizeWidgetKey(widget.widgetKey);
-  if (widgets.some((item) => item.widgetKey === normalizedKey)) {
-    throw new Error('Widget key 必须唯一');
-  }
+  const issue = widgetKeyIssue(normalizedKey, widgets) ?? widgetTitleIssue(widget.title);
+  if (issue) throw issue;
   assertGridBounds(widget.x, widget.w);
   return [
     ...widgets,
@@ -106,8 +119,7 @@ export function normalizeWidgetKey(value: string): string {
   return value.trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 64);
+    .replace(/^_+|_+$/g, '');
 }
 
 function assertGridBounds(x: number, w: number) {
