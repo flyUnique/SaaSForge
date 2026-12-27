@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
-import { openMenu, test } from './console';
+import { mockClipboard, openMenu, test } from './console';
+import { holdRead, interrupt } from './mockTransport';
 
 async function openOAuth(page: Page) {
   await openMenu(page, '/platform/credentials');
@@ -203,4 +204,70 @@ test('撤销凭据后已授权连接只读，刷新与重新进入仍为已撤�
     await detail.getByRole('button', { name: '关闭' }).last().click();
     await expect(detail).toBeHidden();
   }
+});
+
+const registration = /\/credentials\/\d+\/oauth-registration$/;
+
+test('首次读取配置失败后重试，不可编辑空白配置，恢复后能手动选择和复制回调地址', async ({ consolePage: page }) => {
+  const copy = await mockClipboard(page, true);
+  await openMenu(page, '/platform/credentials');
+  await page.getByRole('button', { name: '演示 OAUTH2_CLIENT', exact: true }).click();
+  const detail = page.getByRole('dialog', { name: '演示 OAUTH2_CLIENT' });
+  await interrupt(page, registration, 'send', 'GET');
+  await detail.getByRole('tab', { name: 'OAuth2' }).click();
+  const retry = detail.getByRole('button', { name: '重试加载配置' });
+  const client = detail.getByLabel('Client ID');
+  const save = detail.getByRole('button', { name: '保存 OAuth 配置' });
+  await expect(detail).toContainText('OAuth 配置加载失败');
+  await expect(client).toBeDisabled();
+  await expect(save).toBeDisabled();
+  const resume = await holdRead(page, registration);
+  try {
+    await retry.press('Enter');
+    await expect(retry).toBeDisabled();
+    await expect(client).toBeDisabled();
+  } finally {
+    await resume();
+  }
+  await expect(client).toHaveValue('demo');
+  await expect(client).toBeEnabled();
+  await expect(detail).not.toContainText('OAuth 配置加载失败');
+  const label = '复制提供方回调地址';
+  const callback = 'https://authorization.invalid/callback';
+  await detail.getByRole('button', { name: label }).click();
+  const manual = detail.getByRole('textbox', { name: '提供方回调地址' });
+  await expect(manual).toHaveValue(callback);
+  await manual.focus();
+  expect(
+    await manual.evaluate((input: HTMLInputElement) => input.value.slice(input.selectionStart!, input.selectionEnd!))
+  ).toBe(callback);
+  await copy(detail, label, callback);
+  await expect(manual).toBeHidden();
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  await expect(detail).toBeHidden();
+});
+
+test('放弃并重载 OAuth 配置遇到中断时保留输入和离开保护，成功重载后才清除', async ({ consolePage: page }) => {
+  const detail = await openOAuth(page);
+  const client = detail.getByLabel('Client ID');
+  const reload = detail.getByRole('button', { name: '重载客户端配置' });
+  const close = detail.getByRole('button', { name: '关闭' }).last();
+  const abandon = page.getByRole('dialog', { name: '放弃未保存的修改？' });
+  await client.fill('draft-client-only');
+  await interrupt(page, registration, 'send', 'GET');
+  await reload.click();
+  await abandon.getByText('放弃修改', { exact: true }).click();
+  await expect(abandon).toBeHidden();
+  await expect(detail).toContainText('OAuth 配置加载失败');
+  await expect(client).toHaveValue('draft-client-only');
+  await close.click();
+  await abandon.getByText('继续编辑', { exact: true }).click();
+  await expect(client).toHaveValue('draft-client-only');
+  await reload.click();
+  await abandon.getByText('放弃修改', { exact: true }).click();
+  await expect(client).toHaveValue('demo');
+  await expect(detail).not.toContainText('OAuth 配置加载失败');
+  await close.click();
+  await expect(detail).toBeHidden();
+  await expect(abandon).toBeHidden();
 });

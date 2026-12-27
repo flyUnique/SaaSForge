@@ -48,10 +48,11 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
  const epoch=useRef(0);const invalidate=useCallback(()=>{epoch.current++;},[]);const lock=useSubmissionLock();const editor=useEditorInteraction({open:true,identity:credential.id,onClose:()=>undefined});
  const [connectionDirty, setConnectionDirty] = useState(false);
  const dirty = editor.dirty || connectionDirty;
- const pending = editor.pending || lock.pending;
- const navigation = useDraftNavigationGuard(dirty, undefined, { pending });
+ const submitting = editor.pending || lock.pending;
+ const pending = submitting || loading;
+ const navigation = useDraftNavigationGuard(dirty, undefined, { pending: submitting });
  const statusRequests = useRequestEpoch();
- useEffect(() => { onEditorChange?.({ dirty, pending }); }, [dirty, pending, onEditorChange]);
+ useEffect(() => { onEditorChange?.({ dirty, pending: submitting }); }, [dirty, submitting, onEditorChange]);
  const activeAttempt = registration && attempt?.registrationId === registration.id
    && attempt.versionNo === registration.versionNo ? attempt : undefined;
  const applyRegistration = useCallback((next: OAuthRegistration | null) => {
@@ -65,9 +66,38 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
  }, [attempt, activeAttempt]);
  const grant=Form.useWatch('grantType',form);
  const authentication = Form.useWatch('clientAuthentication', form);
- const load=useCallback(async()=>{const token=++epoch.current;setLoading(true);setError(undefined);setRevocation(undefined);try{const [r,c]=await Promise.all([getOAuthRegistration(credential.id),listCredentialConnections(credential.id)]);if(token!==epoch.current)return;applyRegistration(r);setConnections(c);if(form.isFieldsTouched())form.resetFields();const config=r?.configuration;
- form.setFieldsValue(config?{...config,token:config.endpoints.token,authorization:config.endpoints.authorization,revocation:config.endpoints.revocation,scopes:config.allowedScopes.join(' '),audiences:config.allowedAudiences.join(' '),...config.tokenPolicy,...config.authorizationPolicy,accessType:config.authorizationPolicy.parameters.access_type,prompt:config.authorizationPolicy.parameters.prompt}:{issuer:'',clientId:'',grantType:'CLIENT_CREDENTIALS',clientAuthentication:'CLIENT_SECRET_BASIC',scopes:'',audiences:'',timeoutSeconds:10,maximumResponseBytes:65536,allowPrivateNetwork:false,certificateBoundAccessTokens:false,responseMode:'QUERY',supportsIssuerParameter:false,audienceParameter:'NONE'});
- }catch{if(token===epoch.current)setError('OAuth 配置加载失败，请重试。');}finally{if(token===epoch.current)setLoading(false);}},[credential.id,form,applyRegistration]);
+ const { markClean, setError: setEditorError } = editor;
+ const load = useCallback(async () => {
+   const token = ++epoch.current;
+   setLoading(true);
+   setError(undefined);
+   setRevocation(undefined);
+   try {
+     const [next, rows] = await Promise.all([getOAuthRegistration(credential.id), listCredentialConnections(credential.id)]);
+     if (token !== epoch.current) return;
+     const config = next?.configuration;
+     const values = config ? {
+       ...config, token: config.endpoints.token, authorization: config.endpoints.authorization,
+       revocation: config.endpoints.revocation, scopes: config.allowedScopes.join(' '), audiences: config.allowedAudiences.join(' '),
+       ...config.tokenPolicy, ...config.authorizationPolicy, accessType: config.authorizationPolicy.parameters.access_type,
+       prompt: config.authorizationPolicy.parameters.prompt
+     } : {
+       issuer: '', clientId: '', grantType: 'CLIENT_CREDENTIALS' as const, clientAuthentication: 'CLIENT_SECRET_BASIC' as const,
+       scopes: '', audiences: '', timeoutSeconds: 10, maximumResponseBytes: 65536, allowPrivateNetwork: false,
+       certificateBoundAccessTokens: false, responseMode: 'QUERY' as const, supportsIssuerParameter: false, audienceParameter: 'NONE' as const
+     };
+     if (form.isFieldsTouched()) form.resetFields();
+     form.setFieldsValue(values);
+     applyRegistration(next);
+     setConnections(rows);
+     setEditorError(undefined);
+     markClean();
+   } catch {
+     if (token === epoch.current) setError('OAuth 配置加载失败，请重试。');
+   } finally {
+     if (token === epoch.current) setLoading(false);
+   }
+ }, [credential.id, form, applyRegistration, markClean, setEditorError]);
  useEffect(()=>{void load();return invalidate;},[load,invalidate]);
  async function save(v:Values){return editor.submit(async current=>{const configuration:OAuthConfiguration={issuer:v.issuer,clientId:v.clientId,grantType:v.grantType,clientAuthentication:v.clientAuthentication,endpoints:{token:v.token,authorization:v.grantType==='AUTHORIZATION_CODE'?v.authorization:undefined,revocation:v.revocation||undefined},allowedScopes:words(v.scopes),allowedAudiences:words(v.audiences),tokenPolicy:{fixedTtlSeconds:v.fixedTtlSeconds||undefined,timeoutSeconds:v.timeoutSeconds,maximumResponseBytes:v.maximumResponseBytes,tlsBindingId:v.tlsBindingId||undefined,allowPrivateNetwork:v.allowPrivateNetwork,certificateBoundAccessTokens:v.certificateBoundAccessTokens},authorizationPolicy:{responseMode:v.grantType==='AUTHORIZATION_CODE'?v.responseMode:'QUERY',supportsIssuerParameter:v.grantType==='AUTHORIZATION_CODE'&&v.supportsIssuerParameter,audienceParameter:v.audienceParameter,assertionKeyId:v.clientAuthentication==='PRIVATE_KEY_JWT'?v.assertionKeyId:undefined,parameters:v.grantType==='AUTHORIZATION_CODE'?{...(v.accessType?{access_type:v.accessType}:{}),...(v.prompt?{prompt:v.prompt}:{})}:{}}};const saved=await saveOAuthRegistration(credential.id,configuration,credential.versionNo,registration?.versionNo??'0');if(current()){
    editor.markClean();
@@ -116,7 +146,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
  }, [attemptId, refreshStatus, statusRequests]);
  const config = <ConfigProvider theme={denseFormTheme}>
    <Form name="credential-oauth-client" form={form} layout="vertical" onValuesChange={editor.markDirty}
-     onFinish={save} disabled={!canWrite || loading || pending || registration === undefined} scrollToFirstError={{ focus: true }}
+     onFinish={save} disabled={!canWrite || pending || registration === undefined} scrollToFirstError={{ focus: true }}
      onFinishFailed={({ errorFields }) => {
        const name = errorFields[0]?.name[0];
        if (typeof name !== 'string' || !['fixedTtlSeconds', 'timeoutSeconds', 'maximumResponseBytes', 'tlsBindingId', 'assertionKeyId'].includes(name)) return;
@@ -182,7 +212,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
        <Form.Item name="tlsBindingId" label="Token TLS 绑定 ID（可选）" dependencies={['certificateBoundAccessTokens']} rules={[tlsBindingRule]} extra="只接受本客户端已授权、目标完全一致的证书用途绑定。"><Input /></Form.Item>
        <Row gutter={12}>
          <Col xs={24} sm={12}><Form.Item name="certificateBoundAccessTokens" label="证书绑定 Access Token" valuePropName="checked"><Switch /></Form.Item></Col>
-         <Col xs={24} sm={12}><Form.Item name="allowPrivateNetwork" label="允许私网" valuePropName="checked"><Switch disabled={!canPrivate || !canWrite || loading || pending || registration === undefined} /></Form.Item></Col>
+         <Col xs={24} sm={12}><Form.Item name="allowPrivateNetwork" label="允许私网" valuePropName="checked"><Switch disabled={!canPrivate || !canWrite || pending || registration === undefined} /></Form.Item></Col>
          {grant === 'AUTHORIZATION_CODE' && <>
            <Col xs={24} sm={12}><Form.Item name="responseMode" label="回调方式">
              <Select options={[{ value: 'QUERY', label: 'URL 查询参数' }, { value: 'FORM_POST', label: '表单 POST' }]} />
@@ -246,10 +276,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
    <Space wrap>
      <Button ref={statusButton} disabled={pending || registration === undefined} loading={loading}
        onClick={() => void lock.run(async () => { await refreshStatus(true); })}>刷新 OAuth 状态</Button>
-     <Button disabled={loading || pending} onClick={() => void editor.discard(() => {
-       editor.markClean();
-       void load();
-     })}>{registration === undefined ? '重试加载配置' : '重载客户端配置'}</Button>
+     <Button disabled={pending} onClick={() => void editor.discard(() => void load())}>{registration === undefined ? '重试加载配置' : '重载客户端配置'}</Button>
    </Space>
    {!active && <Alert type="warning" showIcon message="凭据未启用，无法修改配置、创建连接或发起授权。" />}
    {error && <Alert type="error" showIcon message={error} />}
