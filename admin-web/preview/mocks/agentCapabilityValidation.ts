@@ -1,3 +1,4 @@
+import { maxBudgetCount, validTextBudget } from '../../../packages/platform-console/src/entities/agent/budget';
 import { MockFailure, objectValue, type Fields } from './runtime';
 import type { SandboxConfig } from './sandboxConfig';
 
@@ -61,6 +62,29 @@ function checkSandbox(spec: Fields, sandbox: SandboxConfig) {
   if (wait > Number(spec.timeoutMillis) || wall > wait)
     throw new MockFailure('进程超时不能超过等待时间，等待时间不能超过能力超时');
   sandbox.configuration(references);
+}
+
+export function governanceList(value: unknown, label: string) {
+  if (!Array.isArray(value) || !value.length || value.some((item) => typeof item !== 'string' || !item.trim()))
+    throw new MockFailure('请填写有效的' + label);
+  return [...new Set(value.map((item: string) => item.trim()))].sort();
+}
+
+export function nativeSpecification(version: unknown, input: unknown) {
+  const spec = objectValue(input, '能力规格');
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > maxBudgetCount)
+    throw new MockFailure('请填写有效的能力版本');
+  for (const value of [spec.timeoutMillis, spec.maxInputBytes, spec.maxOutputBytes]) {
+    if (typeof value !== 'string' || !validTextBudget(value))
+      throw new MockFailure('超时和输入输出限制必须为有效的正整数');
+  }
+  return {
+    ...spec,
+    requiredPermissions: governanceList(spec.requiredPermissions, '所需权限'),
+    audiences: governanceList(spec.audiences, '受众'),
+    allowedPrincipalTypes: governanceList(spec.allowedPrincipalTypes, '允许主体'),
+    allowedAuthenticationMethods: governanceList(spec.allowedAuthenticationMethods, '允许认证方式')
+  };
 }
 
 export function validateCapability(code: unknown, spec: Fields, sandbox: SandboxConfig) {

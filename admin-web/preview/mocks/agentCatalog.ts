@@ -119,7 +119,8 @@ export const demoTodoReader = {
   capabilityVersionId: '9103',
   metadataScope: 'APP',
   capabilityCode: 'platform.todo.list-own-open',
-  name: '查询本人未完成待办'
+  name: '查询本人未完成待办',
+  requiredPermissions: ['agent:tool-todo:read-open']
 };
 
 export function createAgentCatalog(tenantId: string) {
@@ -128,8 +129,20 @@ export function createAgentCatalog(tenantId: string) {
   const definitions: AgentItem[] = [];
   const skills: AgentSkill[] = [];
   const capabilities: Fields[] = [
-    { capabilityVersionId: '9101', metadataScope: 'APP', capabilityCode: 'document.lookup', name: '资料检索' },
-    { capabilityVersionId: '9102', metadataScope: 'TENANT', capabilityCode: 'tenant.task.lookup', name: '待办查询' },
+    {
+      capabilityVersionId: '9101',
+      metadataScope: 'APP',
+      capabilityCode: 'document.lookup',
+      name: '资料检索',
+      requiredPermissions: ['document:template:read']
+    },
+    {
+      capabilityVersionId: '9102',
+      metadataScope: 'TENANT',
+      capabilityCode: 'tenant.task.lookup',
+      name: '待办查询',
+      requiredPermissions: ['todo:item:read']
+    },
     demoTodoReader
   ].map((capability) => ({
     ...capability,
@@ -137,7 +150,6 @@ export function createAgentCatalog(tenantId: string) {
     executionTarget: 'LOCAL_TRUSTED',
     status: 'ACTIVE',
     dataClassification: 'INTERNAL',
-    requiredPermissions: [],
     allowedPrincipalTypes: ['SYS_USER'],
     allowedAuthenticationMethods: ['BEARER'],
     audiences: ['platform'],

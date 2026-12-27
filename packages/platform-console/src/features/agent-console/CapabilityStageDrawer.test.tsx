@@ -17,9 +17,14 @@ it('loads supported targets, blocks duplicate stage, and shows the exact saved v
   await user.type(screen.getByLabelText('能力编码'), 'registered.tool');
   await user.type(screen.getByLabelText('能力名称'), 'Registered');
   const save = screen.getByRole('button', { name: '暂存版本' });
+  await user.click(save);
+  expect(await screen.findByText('请至少选择一项所需权限')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByLabelText('所需权限')).toHaveFocus());
+  expect(api.stageAgentCapability).not.toHaveBeenCalled();
+  await choosePermission(user);
   fireEvent.click(save); fireEvent.click(save);
   await waitFor(() => expect(api.stageAgentCapability).toHaveBeenCalledTimes(1));
-  expect(api.stageAgentCapability).toHaveBeenCalledWith(expect.objectContaining({ metadataScope: 'APP', code: 'registered.tool', specification: expect.objectContaining({ executionTarget: 'LOCAL_TRUSTED', inputSchema: { type: 'object' }, timeoutMillis: '30000' }) }));
+  expect(api.stageAgentCapability).toHaveBeenCalledWith(expect.objectContaining({ metadataScope: 'APP', code: 'registered.tool', specification: expect.objectContaining({ executionTarget: 'LOCAL_TRUSTED', requiredPermissions: ['agent:capability:manage'], inputSchema: { type: 'object' }, timeoutMillis: '30000' }) }));
   expect(screen.getAllByRole('button', { name: /关\s*闭/ }).at(-1)!).toBeDisabled();
   await act(async () => { finish(staged); });
   expect(await screen.findByText(/9007199254740993/)).toBeInTheDocument();
@@ -29,6 +34,7 @@ it('retains edits when stage fails and confirms dirty dismissal', async () => {
   api.stageAgentCapability.mockRejectedValueOnce(new Error('处理器不支持该能力'));
   const user = userEvent.setup(); renderDrawer(vi.fn()); await screen.findByText('本地已注册处理器');
   await user.type(screen.getByLabelText('能力编码'), 'unknown.tool'); await user.type(screen.getByLabelText('能力名称'), 'Unknown');
+  await choosePermission(user);
   await user.click(screen.getByRole('button', { name: '暂存版本' }));
   expect(await screen.findByText('处理器不支持该能力')).toBeInTheDocument(); expect(screen.getByLabelText('能力编码')).toHaveValue('unknown.tool');
   await user.click(screen.getAllByRole('button', { name: /关\s*闭/ }).at(-1)!);
@@ -42,4 +48,10 @@ it('blocks submission when the target directory is empty and supports failed cat
   expect(await screen.findByText(/尚未注册可暂存的执行处理器/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '暂存版本' })).toBeDisabled(); expect(api.stageAgentCapability).not.toHaveBeenCalled();
 });
+async function choosePermission(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByLabelText('所需权限'));
+  await user.click(await screen.findByTitle('agent:capability:manage'));
+  await user.keyboard('{Escape}');
+}
+
 function renderDrawer(onUpdated: () => void) { return render(<App><CapabilityStageDrawer open metadataScope="APP" capabilities={[]} onClose={vi.fn()} onUpdated={onUpdated} /></App>); }

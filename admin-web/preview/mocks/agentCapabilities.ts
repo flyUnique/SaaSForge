@@ -1,4 +1,4 @@
-import { stageTargets, validateCapability } from './agentCapabilityValidation';
+import { governanceList, nativeSpecification, stageTargets, validateCapability } from './agentCapabilityValidation';
 import type { SandboxConfig } from './sandboxConfig';
 import { createMcpAccess, type McpCredentials } from './agentMcpCredentials';
 import { cursorPage, now, releaseHistory, type AgentCatalog } from './agentCatalog';
@@ -201,7 +201,7 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
       }
       if (id === 'publication-targets') return stageTargets;
       if (id === 'versions' && action === 'stage') {
-        const spec = body.specification as Fields;
+        const spec = nativeSpecification(body.version, body.specification);
         validate(body.metadataScope, body.code, spec);
         return stage(body.metadataScope, body.code, body.name, body.version, spec).then((row) => ({
           ...row,
@@ -217,15 +217,9 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     if (action === 'stage-tool') {
       const tool = currentTool(item, body);
       const { capabilityCode, capabilityName, capabilityVersion, requiredPermissions, ...specification } = body;
-      if (
-        !Array.isArray(requiredPermissions) ||
-        !requiredPermissions.length ||
-        requiredPermissions.some((permission) => typeof permission !== 'string' || !permission.trim())
-      )
-        throw new MockFailure('请填写有效的所需权限');
       return stage('TENANT', capabilityCode, capabilityName, capabilityVersion, {
         ...specification,
-        requiredPermissions: [...new Set(requiredPermissions.map((permission) => permission.trim()))].sort(),
+        requiredPermissions: governanceList(requiredPermissions, '所需权限'),
         executionTarget: 'MCP',
         connectionId: id,
         inputSchema: tool.inputSchema

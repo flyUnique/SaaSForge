@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose } from './console';
+import { test, openMenu, choose, selectMenu } from './console';
 import { bindMcpCredential, rotateMcpCredential } from './agentMcp';
 import { createAgentCapabilities } from '../mocks/agentCapabilities';
 import { createCredentialsDemo } from '../mocks/credentials';
@@ -92,6 +92,21 @@ test('别名停用后解绑，IM 新建渠道排除已解绑的路由', async ({
   await expect(choices).not.toContainText('待办助手');
 });
 
+async function pickCapabilityOption(page: Page, id: string, label: string, search = false) {
+  const field = page
+    .getByRole('dialog')
+    .last()
+    .locator('#' + id);
+  await field.press('ArrowDown');
+  if (search) await field.fill(label);
+  const list = await selectMenu(page, field);
+  await list.getByTitle(label, { exact: true }).click();
+  await field.press('Escape');
+}
+
+const addCapabilityPermission = (page: Page) =>
+  pickCapabilityOption(page, 'requiredPermissions', 'agent:definition:read', true);
+
 test('新增能力、填写输入输出、从版本历史发布，切换范围后独立可见', async ({ consolePage: page }) => {
   const { main, section, field, find, select, publish, action } = await resources(page, '能力与模型');
   await expect(find('tenant.task.lookup')).toBeVisible();
@@ -103,6 +118,7 @@ test('新增能力、填写输入输出、从版本历史发布，切换范围�
   const options = page.locator('.ant-select-dropdown:visible .ant-select-item-option');
   await expect(options).toHaveText(['本地已注册处理器', 'Sandbox']);
   await options.first().click();
+  await addCapabilityPermission(page);
   const schema = (label: string) => section.getByLabel('能力' + label, { exact: true });
   await action('新增参数').first().click();
   await schema('输入Schema键 2').fill('type');
@@ -152,6 +168,7 @@ test('暂存后关闭抽屉，可从能力目录找回首版并发布，停用�
   await field('code').fill('review.lookup');
   await field('name').fill('待发布清单');
   await select('executionTarget', '本地已注册处理器');
+  await addCapabilityPermission(page);
   await action('暂存版本').click();
   await expect(section).toContainText('尚未发布');
   await action('关闭').first().click();
@@ -213,7 +230,7 @@ test('Sandbox 能力按范围解析资源，暂存后停用规格会阻止发布
     }
   };
   const code = 'review.sandbox';
-  const stage = () =>
+  const stage = (overrides: Fields = {}) =>
     handle(
       request('POST', '/agent-capabilities/versions/stage', {
         code,
@@ -222,12 +239,24 @@ test('Sandbox 能力按范围解析资源，暂存后停用规格会阻止发布
         metadataScope: 'TENANT',
         specification: {
           executionTarget: 'SANDBOX',
+          requiredPermissions: ['agent:definition:read'],
+          audiences: ['agent-runtime'],
+          allowedPrincipalTypes: ['SYS_USER'],
+          allowedAuthenticationMethods: ['BEARER'],
+          maxInputBytes: '1048576',
+          maxOutputBytes: '1048576',
           inputSchema: { 'x-saasforge-sandbox': config },
           outputSchema: {},
-          timeoutMillis: '5000'
+          timeoutMillis: '5000',
+          ...overrides
         }
       })
     );
+  expect(() => stage({ requiredPermissions: [] })).toThrow('所需权限');
+  expect(() => stage({ allowedPrincipalTypes: [] })).toThrow('允许主体');
+  expect(() => stage({ allowedAuthenticationMethods: [] })).toThrow('允许认证方式');
+  expect(() => stage({ audiences: ['  '] })).toThrow('受众');
+  expect(() => stage({ maxInputBytes: '9223372036854775808' })).toThrow('正整数');
   config.template.scope = 'GLOBAL';
   expect(stage).toThrow('所选配置不可用');
   config.template.scope = 'APP';
@@ -789,4 +818,40 @@ test('工作室策略中的三个次数分别校验，切换页签仍拦截未�
   await policy.click();
   await expect(time).toHaveValue('9007199254740993');
   for (const [name, , valid] of cases) await expect(input(name)).toHaveValue(valid);
+});
+
+test('暂存能力必须明确权限、主体、认证和受众，修正执行上限后保留治理选择', async ({ consolePage: page }) => {
+  const { main, section, field, action, select } = await resources(page, '能力与模型');
+  await main.getByText('暂存能力版本').click();
+  await field('code').fill('review.lookup');
+  await field('name').fill('资料核对治理');
+  await select('executionTarget', '本地已注册处理器');
+  await action('暂存版本').click();
+  await expect(section).toContainText('请至少选择一项所需权限');
+  await expect(field('requiredPermissions')).toBeFocused();
+  await addCapabilityPermission(page);
+  await select('dataClassification', '机密');
+  for (const id of ['allowedPrincipalTypes', 'allowedAuthenticationMethods', 'audiences']) {
+    await field(id).press('Backspace');
+    await field(id).press('Tab');
+  }
+  await action('暂存版本').click();
+  await expect(field('allowedPrincipalTypes')).toBeFocused();
+  await expect(field('allowedAuthenticationMethods')).toHaveAttribute('aria-invalid', 'true');
+  await expect(field('audiences')).toHaveAttribute('aria-invalid', 'true');
+  await pickCapabilityOption(page, 'allowedPrincipalTypes', 'CUSTOMER');
+  await pickCapabilityOption(page, 'allowedAuthenticationMethods', 'API_KEY');
+  await pickCapabilityOption(page, 'audiences', 'review-team', true);
+  await expect(section).toContainText('review-team');
+  await field('version').fill('2147483648');
+  for (const key of ['timeoutMillis', 'maxInputBytes', 'maxOutputBytes']) await field(key).fill('9223372036854775808');
+  await action('暂存版本').click();
+  await expect(field('version')).toBeFocused();
+  await expect(section.getByText('请输入 1 到 9223372036854775807 之间的整数')).toHaveCount(3);
+  await field('version').fill('2');
+  for (const key of ['timeoutMillis', 'maxInputBytes', 'maxOutputBytes']) await field(key).fill('0009007199254740993');
+  for (const label of ['机密', 'CUSTOMER', 'API_KEY', 'review-team', 'agent:definition:read'])
+    await expect(section).toContainText(label);
+  await action('暂存版本').click();
+  await expect(section).toContainText('已暂存 review.lookup v2，尚未发布');
 });

@@ -1,5 +1,6 @@
 import { Alert, Button, Divider, Form, Input, InputNumber, Select, Space, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { normalizeTextBudget } from '../../entities/agent/budget';
 import type { AgentCapability, AgentCapabilityExecutionTarget, AgentMetadataScope } from '../../entities/agent/types';
 import { listAgentCapabilityPublicationTargets, stageAgentCapability, type AgentCapabilityPublicationResult,
   type StageAgentCapabilityRequest } from '../../shared/api/agentCapabilityPublicationApi';
@@ -9,6 +10,7 @@ import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { JsonObjectEditor, type JsonObjectEditorHandle } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { useAuth } from '../auth/AuthProvider';
 import { MetadataVersionsAction } from '../metadata-change/MetadataVersionsAction';
+import { parseBudgetInput, positiveIntegerBudgetRule, textBudgetRule } from './agentBudgetFormRules';
 import { approvalModeLabels, classificationLabels, enumOptions, riskLabels } from './agentEnumLabels';
 
 type Values = Pick<StageAgentCapabilityRequest, 'code' | 'name' | 'version'> & Omit<StageAgentCapabilityRequest['specification'],
@@ -18,7 +20,6 @@ const emptyObject = {};
 const targetLabels: Record<AgentCapabilityExecutionTarget, string> = {
   LOCAL_TRUSTED: '本地已注册处理器', MCP: 'MCP', MANAGED_FUNCTION: '托管函数', SANDBOX: 'Sandbox', WORKFLOW: '工作流'
 };
-const integerRules = [{ required: true, message: '请输入正整数' }, { pattern: /^[1-9]\d*$/, message: '必须为正整数' }];
 
 export function CapabilityStageDrawer({ open, metadataScope, capabilities, onClose, onUpdated }: {
   open: boolean; metadataScope: AgentMetadataScope; capabilities: AgentCapability[];
@@ -64,7 +65,7 @@ export function CapabilityStageDrawer({ open, metadataScope, capabilities, onClo
         const next = await stageAgentCapability({ metadataScope, code: values.code.trim(), name: values.name.trim(), version: values.version,
           specification: { executionTarget: values.executionTarget, dataClassification: values.dataClassification,
             requiredPermissions: values.requiredPermissions, allowedPrincipalTypes: values.allowedPrincipalTypes,
-            allowedAuthenticationMethods: values.allowedAuthenticationMethods, audiences: values.audiences,
+            allowedAuthenticationMethods: values.allowedAuthenticationMethods, audiences: [...new Set(values.audiences.map(value => value.trim()))],
             riskLevel: values.riskLevel, minimumApprovalMode: values.minimumApprovalMode, idempotencyMode: values.idempotencyMode,
             timeoutMillis: values.timeoutMillis, maxInputBytes: values.maxInputBytes, maxOutputBytes: values.maxOutputBytes,
             compensationCapabilityVersionId: values.compensationCapabilityVersionId,
@@ -94,7 +95,9 @@ export function CapabilityStageDrawer({ open, metadataScope, capabilities, onClo
           <Typography.Title level={5}>能力标识</Typography.Title>
           <Form.Item name="code" label="能力编码" extra="填写服务端处理器已注册支持的稳定编码" rules={[{ required: true }, { pattern: /^[A-Za-z][A-Za-z0-9._-]{0,139}$/, message: '编码须以字母开头，仅含字母、数字、点、横线或下划线' }]}><Input /></Form.Item>
           <Form.Item name="name" label="能力名称" rules={[{ required: true, whitespace: true, max: 200 }]}><Input /></Form.Item>
-          <Form.Item name="version" label="能力版本" rules={[{ required: true, type: 'integer', min: 1 }]}><InputNumber min={1} precision={0} /></Form.Item>
+          <Form.Item name="version" label="能力版本" rules={[positiveIntegerBudgetRule]}>
+            <InputNumber min={1} changeOnBlur={false} onInput={value => form.setFields([{ name: 'version', value: parseBudgetInput(value) }])} />
+          </Form.Item>
           <Form.Item name="executionTarget" label="执行目标" rules={[{ required: true }]}><Select loading={loading}
             disabled={loading || Boolean(catalogError) || editor.pending} options={targets.map(value => ({ value, label: targetLabels[value] }))} /></Form.Item>
           <Divider />
@@ -106,10 +109,14 @@ export function CapabilityStageDrawer({ open, metadataScope, capabilities, onClo
           <Divider />
           <Typography.Title level={5}>权限与治理</Typography.Title>
           <Form.Item name="dataClassification" label="数据分级" rules={[{ required: true }]}><Select options={enumOptions(classificationLabels)} /></Form.Item>
-          <Form.Item name="requiredPermissions" label="所需权限" extra="从当前授权与已注册能力的权限目录选择"><Select mode="multiple" showSearch options={permissions.map(value => ({ value, label: value }))} /></Form.Item>
+          <Form.Item name="requiredPermissions" label="所需权限" extra="从当前授权与已注册能力的权限目录选择"
+            rules={[{ required: true, type: 'array', min: 1, message: '请至少选择一项所需权限' }]}>
+            <Select mode="multiple" showSearch options={permissions.map(value => ({ value, label: value }))} />
+          </Form.Item>
           <Form.Item name="allowedPrincipalTypes" label="允许主体" rules={[{ required: true, type: 'array', min: 1 }]}><Select mode="multiple" options={['SYS_USER', 'CUSTOMER', 'GRANT', 'ANONYMOUS', 'SYSTEM'].map(value => ({ value, label: value }))} /></Form.Item>
           <Form.Item name="allowedAuthenticationMethods" label="允许认证方式" rules={[{ required: true, type: 'array', min: 1 }]}><Select mode="multiple" options={['BEARER', 'API_KEY'].map(value => ({ value, label: value }))} /></Form.Item>
-          <Form.Item name="audiences" label="受众" rules={[{ required: true, type: 'array', min: 1 }]}><Select mode="tags" /></Form.Item>
+          <Form.Item name="audiences" label="受众" rules={[{ required: true, type: 'array', min: 1, message: '请至少填写一个受众' },
+            { type: 'array', defaultField: { type: 'string', whitespace: true, message: '受众不能只包含空白字符' } }]}><Select mode="tags" /></Form.Item>
           <Form.Item name="riskLevel" label="风险级别" rules={[{ required: true }]}><Select options={enumOptions(riskLabels)} /></Form.Item>
           <Form.Item name="minimumApprovalMode" label="最低审批要求" rules={[{ required: true }]}><Select options={enumOptions(approvalModeLabels)} /></Form.Item>
           <Form.Item name="idempotencyMode" label="幂等要求" rules={[{ required: true }]}><Select options={['IDEMPOTENT', 'IDEMPOTENCY_KEY_REQUIRED', 'NON_IDEMPOTENT'].map(value => ({ value, label: value }))} /></Form.Item>
@@ -117,9 +124,9 @@ export function CapabilityStageDrawer({ open, metadataScope, capabilities, onClo
             options={compensation.map(item => ({ value: item.capabilityVersionId, label: `${item.capabilityCode} v${item.capabilityVersion} · ${item.metadataScope}` }))} /></Form.Item>
           <Divider />
           <Typography.Title level={5}>执行限制</Typography.Title>
-          <Form.Item name="timeoutMillis" label="超时（毫秒）" rules={integerRules}><Input /></Form.Item>
-          <Form.Item name="maxInputBytes" label="最大输入（字节）" rules={integerRules}><Input /></Form.Item>
-          <Form.Item name="maxOutputBytes" label="最大输出（字节）" rules={integerRules}><Input /></Form.Item>
+          <Form.Item name="timeoutMillis" label="超时（毫秒）" rules={[textBudgetRule]} normalize={normalizeTextBudget}><Input inputMode="numeric" /></Form.Item>
+          <Form.Item name="maxInputBytes" label="最大输入（字节）" rules={[textBudgetRule]} normalize={normalizeTextBudget}><Input inputMode="numeric" /></Form.Item>
+          <Form.Item name="maxOutputBytes" label="最大输出（字节）" rules={[textBudgetRule]} normalize={normalizeTextBudget}><Input inputMode="numeric" /></Form.Item>
           <Typography.Text>重试策略</Typography.Text><JsonObjectEditor ref={retry} value={emptyObject} ariaLabelPrefix="能力重试策略" onEdit={editor.markDirty} disabled={editor.pending} />
           <Typography.Text>计费配置</Typography.Text><JsonObjectEditor ref={cost} value={emptyObject} ariaLabelPrefix="能力计费配置" onEdit={editor.markDirty} disabled={editor.pending} />
         </Form>
