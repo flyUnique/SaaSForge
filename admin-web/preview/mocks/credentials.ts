@@ -1,3 +1,4 @@
+import { credentialExpiryNanos } from '../../../packages/platform-console/src/entities/credential/expiry';
 import { createTenantSigning } from './credentialSigning';
 import { createVisibleBindings, requireActiveCredential } from './credentialBindings';
 import { createSmsProviders } from './smsProviders';
@@ -14,6 +15,7 @@ import { createExternalAccounts } from './externalAccounts';
 import type { Enqueue } from './operations';
 import {
   advance,
+  nextRevision,
   keywordMatches,
   matchesFields,
   recentlyUpdatedFirst,
@@ -29,6 +31,18 @@ const scopes: Record<string, CredentialRecordScope> = {
   'app-credentials': 'app',
   'platform-credentials': 'platform'
 };
+
+function effectiveExpiry(requested: string | undefined, material: CredentialPayload['material']) {
+  const now = Date.now();
+  const expiry = 'expiresAt' in material ? material.expiresAt : undefined;
+  try {
+    const requestedTime = requested == null ? null : credentialExpiryNanos(requested, now);
+    const materialTime = expiry == null ? null : credentialExpiryNanos(expiry, now);
+    return requestedTime !== null && (materialTime === null || requestedTime < materialTime) ? requested : expiry;
+  } catch (error) {
+    throw new MockFailure(error instanceof Error ? error.message : '到期时间无效', 400, 'CREDENTIAL_EXPIRY_INVALID');
+  }
+}
 
 function catalog(scope: CredentialRecordScope, start: number): Credential[] {
   const instant = new Date().toISOString();
@@ -177,7 +191,7 @@ export function createCredentialsDemo(enqueue: Enqueue) {
           name,
           kind: material.kind,
           cloudVendor: material.kind === 'CLOUD_ACCESS_KEY' ? material.vendor : undefined,
-          expiresAt: expiresAt ?? ('expiresAt' in material ? material.expiresAt : undefined)
+          expiresAt: effectiveExpiry(expiresAt, material)
         },
         material
       );
@@ -200,13 +214,14 @@ export function createCredentialsDemo(enqueue: Enqueue) {
     if (method === 'PUT' && !action) item.name = String(body.name);
     else if (method === 'POST' && action === 'versions') {
       const material = body.material as CredentialPayload['material'];
+      const expiry = effectiveExpiry(body.expiresAt as string | undefined, material);
       if (scope === 'platform') providers.assertUnpinned(item);
       if (scope === 'tenant') {
         signing.replace(item.id, material);
         oauth.replace(item.id, material);
       } else if (scope === 'platform') providers.replace(item.id, material);
-      item.currentVersion = String(Number(item.currentVersion) + 1);
-      item.expiresAt = (body.expiresAt as string) ?? ('expiresAt' in material ? material.expiresAt : undefined);
+      item.currentVersion = nextRevision(item.currentVersion);
+      item.expiresAt = expiry;
     } else if (method === 'POST' && ['activate', 'disable', 'revoke'].includes(action)) {
       item.status = action === 'activate' ? 'ACTIVE' : action === 'disable' ? 'DISABLED' : 'REVOKED';
     } else return;

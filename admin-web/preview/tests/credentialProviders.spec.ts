@@ -288,3 +288,94 @@ for (const width of [390, 1366]) {
     }
   });
 }
+
+async function openCloudCredential(page: Page) {
+  await page.setViewportSize({ width: 657, height: 989 });
+  const create = page.getByRole('button', { name: '创建凭据', exact: true });
+  const dialog = page.getByRole('dialog', { name: '创建凭据' });
+  await create.click();
+  await dialog.getByLabel('凭据编码').fill('check-expiry');
+  await dialog.getByLabel('名称', { exact: true }).fill('时间核对演示');
+  await choose(page, dialog.getByRole('combobox', { name: '材料类型', exact: true }), '云服务 Access Key');
+  await choose(page, dialog.getByRole('combobox', { name: '云厂商', exact: true }), 'ALIYUN');
+  const active = page.getByRole('dialog');
+  const sts = active.getByRole('textbox', { name: 'STS 到期时间', exact: true });
+  const expiry = active.getByRole('textbox', { name: '材料到期时间', exact: true });
+  const save = active.getByRole('button', { name: '保存', exact: true });
+  const fill = async () => {
+    await active.getByRole('textbox', { name: 'Access Key ID', exact: true }).fill('demo-only-id');
+    await active.getByRole('textbox', { name: 'Secret Access Key', exact: true }).fill('demo-only-value');
+    await active.getByRole('textbox', { name: 'STS Session Token', exact: true }).fill('demo-only-session');
+    await sts.fill('2096-02-12T09:00:00+08:00');
+    await expiry.fill('2099-12-03T00:00:00Z');
+  };
+  await fill();
+  const row = page.getByRole('article', { name: '时间核对演示', exact: true });
+  const rotate = row.getByRole('button', { name: '替换材料', exact: true });
+  return { create, dialog, row, rotate, sts, expiry, save, fill };
+}
+
+test('云凭据到期取材料和 STS 中较早的时间，轮换只影响新版本，关闭返回原行', async ({ consolePage: page }) => {
+  const { create, dialog, row, rotate, expiry, save, fill } = await openCloudCredential(page);
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(create).toBeFocused();
+  await expect(row).toContainText('2096-02-');
+  await rotate.click();
+  await expect(expiry).toHaveValue('');
+  await fill();
+  await expiry.fill('2094-11-25T14:30:00Z');
+  await save.click();
+  await expect(rotate).toBeFocused();
+  await expect(row).toContainText('2094-11-');
+  const name = row.getByRole('button', { name: '时间核对演示', exact: true });
+  await name.click();
+  const detail = page.getByRole('dialog', { name: '时间核对演示' });
+  await expect(detail.getByRole('article', { name: '材料版本 1' })).toContainText('2096-02-');
+  await expect(detail.getByRole('article', { name: '材料版本 2' })).toContainText('2094-11-');
+  await detail.getByRole('button', { name: '切换为表格视图' }).click();
+  const versions = detail.getByRole('tabpanel', { name: '版本' });
+  await expect(versions.getByRole('row').filter({ hasText: 'CLOUD_ACCESS_KEY' })).toHaveCount(2);
+  await expect(versions).toContainText('2096-02-');
+  await expect(versions).toContainText('2094-11-');
+  await page.keyboard.press('Escape');
+  await expect(name).toBeFocused();
+});
+
+test('错误日历、无时区或过期不能新建或替换，修正后可继续填写，取消不产生新版本', async ({ consolePage: page }) => {
+  const { dialog, row, rotate, sts, expiry, save, fill } = await openCloudCredential(page);
+  await sts.fill('2099-02-29T08:10:00Z');
+  await expiry.fill('2020-01-01');
+  await save.click();
+  await expect(dialog.getByText('请输入含时区的 ISO 时间', { exact: true })).toHaveCount(2);
+  await expect(sts).toBeFocused();
+  await expect(row).toHaveCount(0);
+  await sts.fill('2020-01-01T09:00:00+08:00');
+  await expiry.fill('2099-01-01T00:00:00+18:30');
+  await save.click();
+  await expect(dialog).toContainText('到期时间必须晚于当前时间');
+  await expect(dialog.getByText('请输入含时区的 ISO 时间', { exact: true })).toHaveCount(1);
+  await expect(sts).toBeFocused();
+  await sts.fill('2098-01-01T00:00:00Z');
+  await expiry.clear();
+  await save.click();
+  await expect(row).toContainText('2098-01-');
+  await rotate.click();
+  await fill();
+  await expiry.fill('2020-01-01');
+  await save.click();
+  const edit = page.getByRole('dialog', { name: '整体替换材料' });
+  await expect(edit).toContainText('请输入含时区的 ISO 时间');
+  await expect(expiry).toBeFocused();
+  await expiry.fill('2020-01-01T00:00:00Z');
+  await save.click();
+  await expect(edit).toContainText('到期时间必须晚于当前时间');
+  await expect(expiry).toBeFocused();
+  await edit.getByRole('button', { name: '取消' }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(rotate).toBeFocused();
+  await expect(row).toContainText('2098-01-');
+  await row.getByRole('button', { name: '时间核对演示', exact: true }).click();
+  await expect(page.getByRole('article', { name: '材料版本 1' })).toContainText('2098-01-');
+  await expect(page.getByRole('article', { name: '材料版本 2' })).toHaveCount(0);
+});

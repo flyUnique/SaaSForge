@@ -115,12 +115,17 @@ describe('credential material editing',()=>{
   fireEvent.click(screen.getByRole('button', { name: '保 存' }));
   expect(await screen.findByText('请输入 STS 到期时间')).toBeInTheDocument();
   expect(submit).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText('STS 到期时间'), { target: { value: '2027-01-01T00:00:00Z' } });
+  fireEvent.change(screen.getByLabelText('STS 到期时间'), { target: { value: '2020-01-01T00:00:00Z' } });
+  fireEvent.click(screen.getByRole('button', { name: '保 存' }));
+  expect(await screen.findByText('到期时间必须晚于当前时间')).toBeInTheDocument();
+  expect(submit).not.toHaveBeenCalled();
+  const expiresAt = new Date(Date.now() + 86400000).toISOString();
+  fireEvent.change(screen.getByLabelText('STS 到期时间'), { target: { value: expiresAt } });
   fireEvent.click(screen.getByRole('button', { name: '保 存' }));
   await waitFor(() => expect(submit).toHaveBeenCalledOnce());
   expect(submit.mock.calls[0][0].material).toEqual({kind:'CLOUD_ACCESS_KEY',vendor:'ALIYUN',
    accessKeyId:'synthetic-cloud-id',secretAccessKey:'synthetic-cloud-secret',
-   sessionToken:'synthetic-sts',expiresAt:'2027-01-01T00:00:00Z'});
+   sessionToken:'synthetic-sts',expiresAt});
   await selectKind('RocketMQ ACL');
   expect(screen.getByLabelText('Access Key')).toHaveValue('');
   expect(screen.getByLabelText('Secret Key')).toHaveValue('');
