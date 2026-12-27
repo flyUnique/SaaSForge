@@ -133,7 +133,7 @@ test('最后一位超级管理员不可移除，按姓名增补后可移除新�
   const confirm = page.locator('.ant-popover:visible').getByRole('button', { name: /确\s*定/ });
   await current.click();
   await confirm.click();
-  await expect(main).toContainText('移除角色用户失败');
+  await expect(main).toContainText('至少保留一位已启用的超级管理员');
   await expect(current).toBeVisible();
   await main.getByText('添加用户', { exact: true }).click();
   const form = page.getByRole('dialog', { name: '添加角色用户' });
@@ -267,4 +267,47 @@ test('员工资料保存后新增部门、指定主部门、移除原部门及�
   await main.getByText('刷新', { exact: true }).click();
   await expect(main.locator('tr[data-row-key]:visible').first()).toBeVisible();
   await expect(employee).toHaveCount(0);
+});
+
+test('员工详情删除超级管理员及移除最后一位管理员角色均给出具体原因，取消与重开不改变归属', async ({
+  homePage: page
+}) => {
+  await openMenu(page, '/rbac');
+  const main = page.locator('main');
+  const row = main.locator('tr[data-row-key]:visible').filter({ has: page.getByText('admin', { exact: true }) });
+  await row.getByText('查看详情').click();
+  const drop = page.getByRole('dialog', { name: '删除员工' });
+  const trigger = main.getByRole('button', { name: '删除员工' });
+  const adminRole = main.getByRole('button', { name: '移除角色 超级管理员' });
+  await expect(adminRole).toBeDisabled();
+  await trigger.click();
+  await expect(drop).toContainText('常飞');
+  await drop.getByText('确定', { exact: true }).click();
+  await expect(drop.getByRole('alert')).toContainText('不能删除超级管理员');
+  await drop.getByText('取消', { exact: true }).click();
+  await expect(trigger).toBeFocused();
+  await expect(adminRole).toBeDisabled();
+  await expect(main).toContainText('总部');
+  await trigger.click();
+  await expect(drop.getByRole('alert')).toBeHidden();
+  await drop.getByText('取消', { exact: true }).click();
+  await main.getByText('新增角色', { exact: true }).click();
+  const form = page.getByRole('dialog', { name: '新增角色' });
+  await choose(page, form.getByRole('combobox'), 'MEMBER · 成员');
+  await form.getByText('授予角色').click();
+  await expect(form).toBeHidden();
+  await expect(adminRole).toBeEnabled();
+  await adminRole.click();
+  const confirm = page.locator('.ant-popconfirm:visible');
+  await confirm.getByText('确定', { exact: true }).click();
+  await expect(main.getByRole('alert')).toContainText('至少保留一位已启用的超级管理员');
+  await expect(adminRole).toBeFocused();
+  await main.getByRole('button', { name: '移除角色 成员' }).click();
+  await confirm.getByText('确定', { exact: true }).click();
+  await expect(main.getByRole('alert')).toBeHidden();
+  await expect(adminRole).toBeDisabled();
+  await main.getByRole('button', { name: '返回组织架构' }).click();
+  await row.getByText('查看详情').click();
+  await expect(adminRole).toBeDisabled();
+  await expect(main).toContainText('总部');
 });

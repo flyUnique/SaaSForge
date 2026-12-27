@@ -6,6 +6,14 @@ export function isAccountConflict(error: unknown) {
   return error instanceof ApiError && error.code === 'IAM_ACCOUNT_ALREADY_EXISTS';
 }
 
+export function iamMembershipError(error: unknown, fallback: string) {
+  if (error instanceof ApiError) {
+    if (error.code === 'IAM_SUPER_ADMIN_DELETE_FORBIDDEN') return '不能删除超级管理员。请先在角色管理中核对该员工的授权。';
+    if (error.code === 'IAM_LAST_SUPER_ADMIN_REQUIRED') return '当前租户至少保留一位已启用的超级管理员。请先添加其他管理员。';
+  }
+  return fallback;
+}
+
 const statusNames: Record<IamUserStatus, string> = {
   ACTIVE: '已启用',
   DISABLED: '已停用',

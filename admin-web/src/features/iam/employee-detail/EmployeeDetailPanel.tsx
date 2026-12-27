@@ -1,4 +1,4 @@
-import { isAccountConflict, renderIamStatus, userTypeName } from '../IamPresentation';
+import { iamMembershipError, isAccountConflict, renderIamStatus, userTypeName } from '../IamPresentation';
 import { ActionPopconfirm, ConsoleTabs, ResponsiveTable } from '@saasforge/platform-console';
 import { useEditorInteraction } from '@saasforge/platform-console';
 import { useSubmissionLock } from '@saasforge/platform-console';
@@ -365,8 +365,8 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
       await removeRoleUser(role.roleId, userId);
       message.success('角色已移除');
       await loadDetail();
-    } catch {
-      message.error('角色移除失败');
+    } catch (error) {
+      message.error(iamMembershipError(error, '角色移除失败'));
     }
 
     });
@@ -433,17 +433,16 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
 
   async function submitDeleteEmployee() {
     return deleteInteraction.submit(async (isCurrent) => {
-    try {
-      await deleteEmployee(userId);
+      try {
+        await deleteEmployee(userId);
+      } catch (error) {
+        if (isCurrent()) deleteInteraction.setError(iamMembershipError(error, '移除员工失败，请核对当前租户的员工列表。'));
+        return;
+      }
       if (!isCurrent()) return;
       message.success('员工已移出当前租户');
       closeDialog();
       onBack();
-    } catch {
-      if (!isCurrent()) return;
-      message.error('员工停用失败');
-    }
-
     });
   }
 
@@ -709,8 +708,12 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
         onOk={() => void submitDeleteEmployee()}
         destroyOnHidden
       >
+        <Typography.Paragraph>
+          当前租户 {me?.tenant.tenantName || me?.tenant.tenantCode} · 员工 {detail?.employee.displayName}（{detail?.employee.username ?? userId}）
+        </Typography.Paragraph>
+        {deleteInteraction.error && <Alert type="error" showIcon message={deleteInteraction.error} />}
         <Typography.Text>
-          将移除该员工在当前租户下的全部组织归属；若其不再属于任何有效租户，账号将被停用。
+          将移除该员工在当前租户下的全部组织归属。若其不再属于任何有效租户，账号将被停用。
         </Typography.Text>
       </Modal>
     </Space>

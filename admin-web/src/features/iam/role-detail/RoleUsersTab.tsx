@@ -1,4 +1,4 @@
-import { renderIamStatus } from '../IamPresentation';
+import { iamMembershipError, renderIamStatus } from '../IamPresentation';
 import { ActionPopconfirm, ResponsiveTable } from '@saasforge/platform-console';
 import { useEditorInteraction, usePageRequest, useSubmissionLock } from '@saasforge/platform-console';
 import { usePageFeedback } from '@saasforge/platform-console';
@@ -141,8 +141,8 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
       await removeRoleUser(roleId, user.userId);
       message.success('角色用户已移除');
       await loadAssignedUsers();
-    } catch {
-      setMutationError('移除角色用户失败，请重试。');
+    } catch (error) {
+      setMutationError(iamMembershipError(error, '移除角色用户失败，请重试。'));
     } finally {
       setRemovingUserId(undefined);
     }
