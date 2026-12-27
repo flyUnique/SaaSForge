@@ -2,7 +2,7 @@ import { useBiEditorLoad } from '../resource-editor/useBiEditorLoad';
 import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
 import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
 import { BiFieldError, biMetadataValues } from '../resource-editor/biEditorFields';
-import { BiEditorError } from '../resource-editor/BiEditorFeedback';
+import { BiDefinitionNotice, BiEditorError } from '../resource-editor/BiEditorFeedback';
 import { BiMetadataFields } from '../resource-editor/BiMetadataFields';
 import { useBiFieldFeedback } from '../resource-editor/useBiFieldFeedback';
 import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
@@ -214,7 +214,7 @@ export function DimensionEditor({
     >
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <BiEditorError message={error} />
-        {immutableDefinition && <Alert type="info" showIcon message="版本定义只读" description={permissions.canWrite ? '名称和描述可通过“保存信息”维护。修改定义请在资源列表创建草稿。' : '修改定义请在资源列表创建草稿。'} />}
+        <BiDefinitionNotice version={loadedVersion} canWrite={permissions.canWrite} />
         <Typography.Text type="secondary">数据集版本 {effectiveDatasetVersion.versionId}</Typography.Text>
         <div>
         <Form scrollToFirstError={{ focus: true }} layout="vertical">

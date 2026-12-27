@@ -202,7 +202,9 @@ describe('native BI immutable-version editor controls', () => {
       await waitFor(() => expect(publishedPreview).toHaveBeenCalledWith(version.versionId, { viewerFilterValues: {} }));
       expect(draftPreview).not.toHaveBeenCalled();
     } else if (kind === 'Chart' || kind === 'Dashboard') expect(screen.getByRole('button', { name: '预览' })).toBeDisabled();
-    expect(screen.getByText(/版本定义只读/)).toBeInTheDocument();
+    const notice = screen.getByText(/版本定义只读/);
+    expect(notice).toHaveTextContent(`版本 ${version.revisionNo} ${status === 'PUBLISHED' ? '已发布' : '已归档'}`);
+    expect(notice).not.toHaveFocus();
     await userEvent.setup().type(name, ' edited');
     fireEvent.click(screen.getByRole('button', { name: '保存信息' }));
     await waitFor(() => expect(saved).toHaveBeenCalledOnce());

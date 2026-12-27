@@ -8,7 +8,7 @@ import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
 import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
 import { biMetadataValues } from '../resource-editor/biEditorFields';
 import { BiMetadataFields } from '../resource-editor/BiMetadataFields';
-import { BiEditorError, BiPreviewHeading } from '../resource-editor/BiEditorFeedback';
+import { BiDefinitionNotice, BiEditorError, BiPreviewHeading } from '../resource-editor/BiEditorFeedback';
 import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
 import { useFeedback } from '../../../shared/design/useFeedback';
 import { Alert, Button, Card, Collapse, Descriptions, Empty, Form, Input, InputNumber, Space, Typography, Select } from 'antd';
@@ -363,7 +363,7 @@ export function DatasetEditor({
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       {notice}
       <BiEditorError message={error ?? previewError} />
-        {immutableDefinition && <Alert type="info" showIcon message="版本定义只读" description={permissions.canWrite ? '名称和描述可通过“保存信息”维护。修改定义请在资源列表创建草稿。' : '修改定义请在资源列表创建草稿。'} />}
+      <BiDefinitionNotice version={version} canWrite={permissions.canWrite} />
       {displayedQueryVersionId ? <Typography.Text type="secondary">
         当前查询版本 <CopyableText label="当前查询版本" value={displayedQueryVersionId} />
       </Typography.Text> : null}

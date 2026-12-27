@@ -134,11 +134,12 @@ describe('DashboardDesigner workspace', () => {
     const preview = await screen.findByTestId('dashboard-preview');
     const publish = screen.getByRole('button', { name: '发布' });
     fireEvent.click(publish);
-    expect(await screen.findByText('发布失败，草稿已保留。发布暂不可用')).toBeVisible();
+    expect(await screen.findByText('发布失败，草稿已保留。发布暂不可用')).toHaveFocus();
     expect(screen.getByText(/草稿结构预览/)).toBeVisible();
     expect(preview).toHaveTextContent('收入趋势');
     fireEvent.click(publish);
     expect(await screen.findByText(/已发布结构预览/)).toBeVisible();
+    expect(screen.getByText('版本 1 已发布 · 版本定义只读')).toHaveFocus();
     expect(preview).toHaveTextContent('已发布订单趋势');
     expect(preview).not.toHaveTextContent('收入趋势');
     expect(screen.queryByText(/已保存的草稿布局/)).not.toBeInTheDocument();

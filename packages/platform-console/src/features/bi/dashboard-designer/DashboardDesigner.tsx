@@ -7,11 +7,11 @@ import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
 import { BiFieldError, biMetadataValues } from '../resource-editor/biEditorFields';
 import { BiMetadataFields } from '../resource-editor/BiMetadataFields';
 import { useBiFieldFeedback } from '../resource-editor/useBiFieldFeedback';
-import { BiEditorError, focusBiFeedback } from '../resource-editor/BiEditorFeedback';
+import { BiDefinitionNotice, BiEditorError, focusBiFeedback } from '../resource-editor/BiEditorFeedback';
 import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
 import { Alert, Button, Card, Form, Input, Select, Space, Typography } from 'antd';
 import type { Layout } from 'react-grid-layout';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import type { BiValidationResult } from '../../../entities/bi/commonTypes';
 import type { BiDashboardFilterBinding, BiDashboardRendererSpec, BiDashboardVersion, BiDashboardWidget } from '../../../entities/bi/dashboardTypes';
@@ -111,6 +111,10 @@ export function DashboardDesigner({
   const fields = useBiFieldFeedback(initialVersionId, operation.pending);
   const [previewWarning, setPreviewWarning] = useState<string>();
   const [previewDefinition, setPreviewDefinition] = useState<BiDashboardVersion>();
+  const previewHeading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (previewDefinition?.status === 'DRAFT') focusBiFeedback(previewHeading.current);
+  }, [previewDefinition]);
   useEffect(() => {
     setPreviewDefinition(undefined);
     setPreviewWarning(undefined);
@@ -560,7 +564,7 @@ export function DashboardDesigner({
       <div className="bi-dashboard-designer-shell">
         {notice}
       <BiEditorError message={error} />
-        {immutableDefinition && <Alert type="info" showIcon message="版本定义只读" description={permissions.canWrite ? '名称和描述可通过“保存信息”维护。修改定义请在资源列表创建草稿。' : '修改定义请在资源列表创建草稿。'} />}
+        <BiDefinitionNotice version={loadedVersion} canWrite={permissions.canWrite} />
         <div className="bi-dashboard-section">
         <Card title="Dashboard 信息" size="small" className="bi-dashboard-basics-card">
           <Form scrollToFirstError={{ focus: true }} layout="vertical" className="bi-dashboard-basics-form">
@@ -688,7 +692,7 @@ export function DashboardDesigner({
         {previewWarning && <Alert type="warning" showIcon message={previewWarning} />}
         {previewDefinition && (
           <Card
-            title={<Typography.Title level={4} tabIndex={-1} ref={focusBiFeedback}>看板预览</Typography.Title>}
+            title={<Typography.Title level={4} tabIndex={-1} ref={previewHeading}>看板预览</Typography.Title>}
             size="small"
             className="bi-dashboard-preview-card"
             extra={<Typography.Text type="secondary">版本 {previewDefinition.revisionNo} · {publishedPreview ? '已发布结构预览' : '草稿结构预览'}</Typography.Text>}

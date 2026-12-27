@@ -20,7 +20,7 @@ function BiChartEditorPageContent({ versionId }: { versionId?: string }) {
     <ChartEditor embedded versionId={versionId} permissions={permissions}
       onSaved={version => { if (!versionId) workspace.deferSaved(`/platform/bi/charts/${encodeURIComponent(version.versionId)}`); }} />
   </BiEditorActivity.Provider>;
-  return <ManagementWorkspace title="图表编辑" description={versionId ? `当前版本：${versionId}` : '新建资源'}
+  return <ManagementWorkspace title="图表编辑" description={versionId ? `版本 ID ${versionId}` : '新建资源'}
     onBack={() => void workspace.onBack()} backLabel="返回图表列表" backDisabled={workspace.activity.busy}>
     {versionId ? editor : <Modal open title="图表编辑" footer={null} width="min(720px, calc(100vw - 24px))"
       onCancel={() => void workspace.onBack()} closable={!workspace.activity.busy} maskClosable={!workspace.activity.busy} keyboard={!workspace.activity.busy}>{editor}</Modal>}
