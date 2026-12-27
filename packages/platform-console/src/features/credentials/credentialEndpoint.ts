@@ -13,6 +13,11 @@ export function credentialEndpoint(value: string, maxLength: number, allowQuery 
   return url;
 }
 
+/** Binding targets use the explicit HTTPS port, including the default port. */
+export function credentialOrigin(url: URL) {
+  return 'https://' + url.hostname + ':' + (url.port || '443');
+}
+
 const publicOcrKeys = new Set(['api-version', 'version', 'model', 'region', 'language', 'format', 'deployment']);
 
 // Match ProviderHttpCredentials.Route. Check the raw path and query before the URL parser normalizes them.
@@ -51,5 +56,5 @@ export function nativeOcrOrigin(value: string, vendor: NativeOcrVendor, region: 
   if (!hosts.includes(url.hostname) || url.port || !/^https:\/\/[^/]+\/?$/i.test(value)) {
     throw new Error('请输入当前地域的服务地址，如 https://' + hosts[0]);
   }
-  return url.origin + ':443';
+  return credentialOrigin(url);
 }

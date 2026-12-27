@@ -394,3 +394,101 @@ test('回调参数不能全为空白或超过 512 字符，收起高级设置后
   await expect(accessType).toHaveValue('offline');
   await expect(prompt).toHaveValue('consent');
 });
+
+async function openCertificates(page: Page, revocation: string) {
+  const detail = await openOAuth(page);
+  await detail.getByLabel('撤销端点（可选）').fill(revocation);
+  await detail.getByText('保存 OAuth 配置').click();
+  await detail.getByRole('tab', { name: '授权连接' }).click();
+  await expect(detail.getByText('需要重新授权')).toBeVisible();
+  await detail.getByRole('tab', { name: '客户端配置' }).click();
+  await detail.getByText('Token、证书与回调设置').click();
+  const field = detail.getByRole('combobox', { name: 'OAuth Token 客户端证书' });
+  const chooseCertificate = () => choose(page, field, '演示 CLIENT_CERTIFICATE · CLIENT_CERTIFICATE');
+  const token = detail.getByRole('button', { name: '建立 Token 证书绑定', exact: true });
+  const revocationButton = detail.getByRole('button', { name: '建立独立撤销证书绑定' });
+  const tokenId = detail.getByLabel('Token TLS 绑定 ID（可选）');
+  return { detail, chooseCertificate, token, tokenId, revocationButton };
+}
+
+test('撤销端点同源复用 Token 证书，读取中断可重试，写入回执丢失后找回唯一绑定', async ({ consolePage: page }) => {
+  const { detail, chooseCertificate, token, tokenId, revocationButton } = await openCertificates(
+    page,
+    'https://authorization.invalid:443/revoke'
+  );
+  await expect(detail.getByText(/撤销端点与 Token 端点同源/)).toBeVisible();
+  await expect(revocationButton).toBeHidden();
+  await interrupt(page, /\/credentials\/\d+\/bindings$/, 'send', 'GET');
+  await chooseCertificate();
+  await expect(detail.getByText('证书绑定读取失败，请重试。')).toBeVisible();
+  await expect(token).toBeDisabled();
+  await detail.getByRole('button', { name: '重试读取证书绑定' }).click();
+  await expect(token).toBeEnabled();
+  await interrupt(page, /\/credential-bindings$/, 'response');
+  await token.click();
+  await expect(tokenId).toHaveValue(/^\d+$/);
+  const id = await tokenId.inputValue();
+  await expect(detail.getByText('Token 证书已绑定 · ' + id)).toBeVisible();
+  await expect(token).toBeDisabled();
+  await tokenId.clear();
+  await detail.getByRole('button', { name: '填入已有绑定 ID' }).click();
+  await expect(tokenId).toHaveValue(id);
+  await detail.getByText('保存 OAuth 配置').click();
+  await expect(detail.getByText('保存 OAuth 配置')).toBeEnabled();
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  await expect(detail).toBeHidden();
+  await openOAuth(page);
+  await detail.getByText('Token、证书与回调设置').click();
+  await expect(tokenId).toHaveValue(id);
+  await chooseCertificate();
+  await expect(detail.getByText('Token 证书已绑定 · ' + id)).toBeVisible();
+  await expect(token).toBeDisabled();
+});
+
+test('跨域撤销证书绑定失败可重试，回执丢失后回查，不覆盖 Token 绑定，解绑后重新开放', async ({ consolePage: page }) => {
+  const { detail, chooseCertificate, token, tokenId, revocationButton } = await openCertificates(
+    page,
+    'https://revocation.invalid/revoke'
+  );
+  const bound = detail.getByText(/^撤销证书已绑定 · \d+$/);
+  await chooseCertificate();
+  await token.click();
+  await expect(tokenId).toHaveValue(/^\d+$/);
+  const id = await tokenId.inputValue();
+  await detail.getByText('保存 OAuth 配置').click();
+  await expect(revocationButton).toBeEnabled();
+  const endpoint = /\/credential-bindings$/;
+  await interrupt(page, endpoint, 'send');
+  await revocationButton.click();
+  const error = detail.getByText('撤销证书绑定失败，请检查权限和端点配置。');
+  await expect(error).toBeVisible();
+  await expect(bound).toBeHidden();
+  await interrupt(page, endpoint, 'response');
+  await revocationButton.click();
+  await expect(bound).toBeVisible();
+  await expect(revocationButton).toBeDisabled();
+  await expect(error).toBeHidden();
+  await expect(tokenId).toHaveValue(id);
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  await expect(detail).toBeHidden();
+  await page.getByRole('button', { name: '演示 CLIENT_CERTIFICATE', exact: true }).click();
+  const cert = page.getByRole('dialog', { name: '演示 CLIENT_CERTIFICATE' });
+  await cert.getByRole('tab', { name: '资源绑定' }).click();
+  const rows = cert.locator('tr[data-row-key]:visible');
+  const revoke = rows.filter({ hasText: 'OAUTH_REVOCATION_TLS' });
+  await expect(rows).toHaveCount(2);
+  await expect(revoke).toContainText('https://revocation.invalid:443');
+  await revoke.getByText('解除绑定', { exact: true }).click();
+  await page.getByRole('button', { name: '确认解绑' }).click();
+  await expect(revoke).toContainText('已解绑');
+  await expect(rows.filter({ hasText: 'OAUTH_TOKEN_TLS' })).toContainText('已绑定');
+  await cert.getByRole('button', { name: '关闭' }).last().click();
+  await expect(cert).toBeHidden();
+  await openOAuth(page);
+  await detail.getByText('Token、证书与回调设置').click();
+  await chooseCertificate();
+  await expect(detail.getByText('Token 证书已绑定 · ' + id)).toBeVisible();
+  await expect(token).toBeDisabled();
+  await expect(revocationButton).toBeEnabled();
+  await expect(bound).toBeHidden();
+});

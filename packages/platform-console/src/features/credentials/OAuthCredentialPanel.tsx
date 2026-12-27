@@ -7,11 +7,11 @@ import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable'
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
-import { CredentialSelect } from './CredentialSelect';
+import { OAuthCertificateBindings } from './OAuthCertificateBindings';
 import { Alert, Button, Col, Collapse, ConfigProvider, Descriptions, Divider, Form, Input, InputNumber, Row, Select, Space, Switch, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Credential, CredentialConnection, OAuthConfiguration, OAuthRegistration } from '../../entities/credential/types';
-import { bindOAuthTls, createCredentialConnection, credentialAuthorizationStatus, getOAuthRegistration, listCredentialConnections, revokeCredentialConnection, saveOAuthRegistration, startCredentialAuthorization } from '../../shared/api/credentialApi';
+import { createCredentialConnection, credentialAuthorizationStatus, getOAuthRegistration, listCredentialConnections, revokeCredentialConnection, saveOAuthRegistration, startCredentialAuthorization } from '../../shared/api/credentialApi';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { usePermission } from '../permissions/usePermission';
@@ -35,7 +35,6 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
 }) {
  const statusButton=useRef<HTMLButtonElement>(null);
  const restoreFocus = useRef(false);
- const [tlsCredentialId,setTlsCredentialId]=useState<string>();
  const [revocation, setRevocation] = useState<string>();
  const [previousAttempt, setPreviousAttempt] = useState<{status:string; endedAt:string}>();
  const [connectionOpen,setConnectionOpen]=useState(false);
@@ -74,6 +73,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
  }, [attempt, activeAttempt]);
  const grant=Form.useWatch('grantType',form);
  const authentication = Form.useWatch('clientAuthentication', form);
+ const tokenId = Form.useWatch('tlsBindingId', form);
  const { markClean, setError: setEditorError } = editor;
  const load = useCallback(async () => {
    const token = ++epoch.current;
@@ -235,23 +235,11 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
          <Col xs={24} sm={12}><Form.Item name="maximumResponseBytes" label="响应上限（字节）" rules={[{ required: true, type: 'integer', min: 1, max: 262144, message: '请输入 1 至 262144 的整数' }]}><InputNumber min={1} max={262144} style={{ width: '100%' }} /></Form.Item></Col>
          <Col xs={24} sm={12}><Form.Item name="fixedTtlSeconds" label="无 expires_in 时的期限（秒）" rules={[expiryRule]}><Input /></Form.Item></Col>
        </Row>
-       {registration && canWrite && <Space direction="vertical" style={{ width: '100%', marginBottom: 12 }}>
-         <Typography.Text strong>为已注册端点授权客户端证书</Typography.Text>
-         <CredentialSelect label="OAuth Token 客户端证书" kinds={['CLIENT_CERTIFICATE']} value={tlsCredentialId} onChange={setTlsCredentialId} />
-         <Space wrap>
-           <Button disabled={!tlsCredentialId || pending} onClick={() => void lock.run(async () => {
-             try {
-               const binding = await bindOAuthTls(tlsCredentialId!, registration, 'OAUTH_TOKEN_TLS');
-               form.setFieldValue('tlsBindingId', binding.id);
-               editor.markDirty();
-             } catch { setError('证书绑定失败，请检查权限和端点配置。'); }
-           })}>建立 Token 证书绑定</Button>
-           {registration.configuration.endpoints.revocation && <Button disabled={!tlsCredentialId || pending} onClick={() => void lock.run(async () => {
-             try { await bindOAuthTls(tlsCredentialId!, registration, 'OAUTH_REVOCATION_TLS'); }
-             catch { setError('撤销证书绑定失败，请检查权限和端点配置。'); }
-           })}>建立独立撤销证书绑定</Button>}
-         </Space>
-       </Space>}
+       {registration && canWrite && <OAuthCertificateBindings registration={registration} pending={pending}
+         run={lock.run} tokenId={tokenId} onTokenId={id => {
+           form.setFieldValue('tlsBindingId', id);
+           editor.markDirty();
+         }} />}
        <Form.Item name="tlsBindingId" label="Token TLS 绑定 ID（可选）" dependencies={['certificateBoundAccessTokens']} rules={[tlsBindingRule]} extra="只接受本客户端已授权、目标完全一致的证书用途绑定。"><Input /></Form.Item>
        <Row gutter={12}>
          <Col xs={24} sm={12}><Form.Item name="certificateBoundAccessTokens" label="证书绑定 Access Token" valuePropName="checked"><Switch /></Form.Item></Col>

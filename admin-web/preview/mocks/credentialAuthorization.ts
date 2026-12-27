@@ -9,6 +9,10 @@ import {
   oauthScopeError,
   validOAuthText
 } from '../../../packages/platform-console/src/entities/credential/oauthPolicy';
+import {
+  credentialEndpoint,
+  credentialOrigin
+} from '../../../packages/platform-console/src/features/credentials/credentialEndpoint';
 import { advance, MockFailure, nextRevision, record, type DemoRequest } from './runtime';
 import { isCredentialActive, requireActiveCredential, type createVisibleBindings } from './credentialBindings';
 import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
@@ -175,10 +179,12 @@ export function createAuthorization(
           binding.status !== 'ACTIVE' ||
           binding.consumer.id !== registration?.id ||
           binding.purpose !== 'OAUTH_TOKEN_TLS' ||
-          binding.targetOrigin !== new URL(configuration.endpoints.token).origin
+          binding.targetOrigin !== credentialOrigin(credentialEndpoint(configuration.endpoints.token, 1024))
         ) {
           throw new MockFailure('请选择当前客户端与 Token 目标一致的有效证书绑定');
         }
+        const certificate = requireActiveCredential(credentials, binding.credentialId, 'CLIENT_CERTIFICATE');
+        if (binding.policyGeneration !== certificate.policyGeneration) throw new MockFailure('证书绑定已失效');
       }
       if (registration && configurationKey(configuration) === configurationKey(registration.configuration))
         return registration;
@@ -244,13 +250,41 @@ export function createAuthorization(
         return null;
       }
       if (method === 'POST') {
+        const certificate = requireActiveCredential(credentials, body.credentialId, 'CLIENT_CERTIFICATE');
+        const [owner, registration] = record(Array.from(registrations), ([, item]) => item.id === body.consumerId);
+        const client = record(credentials, (item) => item.id === owner);
+        const purpose = String(body.purpose);
+        const endpoints = registration.configuration.endpoints;
+        const endpoint =
+          purpose === 'OAUTH_TOKEN_TLS'
+            ? endpoints.token
+            : purpose === 'OAUTH_REVOCATION_TLS'
+              ? endpoints.revocation
+              : undefined;
+        if (
+          !endpoint ||
+          client.status !== 'ACTIVE' ||
+          client.policyGeneration !== registration.policyGeneration ||
+          body.consumerType !== 'OAUTH_CLIENT_REGISTRATION' ||
+          body.scheme !== 'TLS_CLIENT_CERTIFICATE'
+        ) {
+          throw new MockFailure('请检查客户端与证书绑定用途');
+        }
+        const targetOrigin = credentialOrigin(credentialEndpoint(endpoint, 1024));
+        if (targetOrigin !== credentialOrigin(credentialEndpoint(String(body.target), 1024)))
+          throw new MockFailure('请选择已注册的目标地址');
+        const previous = bindings
+          .forConsumer(body.consumerType, registration.id)
+          .filter((row) => row.purpose === purpose && row.targetOrigin === targetOrigin);
+        if (previous.some((row) => row.status === 'ACTIVE')) throw new MockFailure('该端点已有有效的证书绑定', 409);
         const binding = bindings.bind({
-          credentialId: String(body.credentialId),
-          purpose: String(body.purpose),
-          consumer: { type: String(body.consumerType), id: String(body.consumerId) },
-          targetOrigin: new URL(String(body.target)).origin
+          credentialId: certificate.id,
+          policyGeneration: certificate.policyGeneration,
+          purpose,
+          consumer: { type: body.consumerType, id: registration.id },
+          targetOrigin
         });
-        return { ...binding, scheme: body.scheme, bindingGeneration: '1' };
+        return { ...binding, scheme: body.scheme, bindingGeneration: String(previous.length + 1) };
       }
     }
     if (segment !== 'credential-oauth') return;
