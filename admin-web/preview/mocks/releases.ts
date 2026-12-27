@@ -28,26 +28,30 @@ export function createReleases(
       state: item.installation.state
     };
   }
-  const initialized = catalog
-    .build(
-      [
-        {
-          resourceType: 'REPORT_VERSION',
-          metadataScope: 'APP',
-          resourceCode: 'ops-daily',
-          localVersionId: '1',
-          appCode: targetCatalog.appCode,
-          originDomain: 'reporting'
-        }
-      ],
-      '1',
-      // This received package points to the source created by the default data-source action.
-      isDevelopmentTenant(tenantId) ? 'CURRENT_APP_DB' : undefined
-    )
-    .then((bundle) => {
-      bundles.push(bundle);
-      accept(bundle, 'testing');
-    });
+  // A tenant can sign in for the first time after the original sample version was archived.
+  const sampleVersion = catalog.currentReport('ops-daily')?.head.currentPublishedVersionId;
+  const initialized =
+    sampleVersion &&
+    catalog
+      .build(
+        [
+          {
+            resourceType: 'REPORT_VERSION',
+            metadataScope: 'APP',
+            resourceCode: 'ops-daily',
+            localVersionId: sampleVersion,
+            appCode: targetCatalog.appCode,
+            originDomain: 'reporting'
+          }
+        ],
+        '1',
+        // This received package points to the source created by the default data-source action.
+        isDevelopmentTenant(tenantId) ? 'CURRENT_APP_DB' : undefined
+      )
+      .then((bundle) => {
+        bundles.push(bundle);
+        accept(bundle, 'testing');
+      });
   function installedResources(params: URLSearchParams) {
     const type = params.get('resourceType');
     const ids = new Set(params.get('resourceIds')?.split(','));

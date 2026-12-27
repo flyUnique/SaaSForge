@@ -5,11 +5,11 @@ import type { ArtifactRef } from '../../../packages/platform-console/src/shared/
 import { parseMetadataOwner } from '../../../packages/platform-console/src/shared/api/metadataOwnerContract';
 import { createReleaseRouting } from './releaseRouting';
 
-export function metadataOwner(source: ArtifactRef, tenantId: string) {
+export function metadataOwner(source: ArtifactRef, tenantId: string, appId: string) {
   const scope = source.key.metadataScope;
   return parseMetadataOwner({
     scope,
-    appId: scope === 'GLOBAL' ? null : '10',
+    appId: scope === 'GLOBAL' ? null : appId,
     tenantId: scope === 'TENANT' ? tenantId : null
   });
 }
@@ -43,9 +43,10 @@ export function receive(
   const prepared = bundle.bundle.artifacts.map(
     ({ ref, payloadJson, dependencies, environmentRequirements: required }, i) => {
       const { resourceType, resourceCode } = ref.key;
-      const owner = metadataOwner(ref, tenantId);
+      const owner = metadataOwner(ref, tenantId, catalog.appId);
       const resourceId = local(ref)?.id ?? String(7000 + i),
-        versionId = installationId + String(100 + i);
+        versionId =
+          resourceType === 'REPORT_VERSION' ? catalog.reserveReportVersion() : installationId + String(100 + i);
       const review = { state: 'NOT_SUBMITTED' };
       return {
         resourceType,
@@ -199,6 +200,7 @@ export function receive(
       for (const candidate of candidates) candidate.validationExpiresAt = expiresAt;
       const rejected = candidates.some((c) => c.review.state === 'REJECTED');
       const pending = candidates.some((c) => c.review.state !== 'APPROVED');
+      if (!pending && !rejected) routes.forEach((route) => route.seal());
       transition(rejected ? 'BLOCKED' : pending ? 'APPROVAL_REQUIRED' : 'READY');
       if (!pending) installation.publicationStatus = routes.length ? 'PENDING_ACTIVATION' : 'PENDING_APPLICATION';
       const { planRevision, state } = installation;

@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { openMenu, test, choose, mockClipboard } from './console';
+import { openMenu, test, choose, mockClipboard, switchTenant } from './console';
 import { holdRequest, interrupt } from './mockTransport';
 
 const applicationHistory = /\/metadata-releases\/installations\/1\/applications$/;
@@ -545,6 +545,73 @@ async function routingEditor(page: Page) {
   };
   return { main, text, stable, reason, save, explain, decision, confirm, activate, predicate };
 }
+
+test('灰度草稿未激活时跟随运行不回退到本地版本', async ({ consolePage: page }) => {
+  const { main, reason, save } = await routingEditor(page);
+  await reason.fill('准备分批开放');
+  await save.click();
+  await expect(main).toContainText('已保存修订 1');
+  await openMenu(page, '/platform/reports');
+  await main
+    .locator('tr[data-row-key]')
+    .filter({ hasText: 'ops-daily' })
+    .getByRole('button', { name: '运行', exact: true })
+    .click();
+  await expect(main.getByRole('alert')).toContainText('此租户当前未启用该报表', { timeout: 3200 });
+  await expect(main.getByRole('button', { name: '运行报表' })).toHaveCount(0);
+  await main.getByRole('button', { name: '重试加载' }).click();
+  await expect(main.getByRole('alert')).toContainText('此租户当前未启用该报表');
+  await main.getByRole('button', { name: '返回报表列表' }).click();
+  await main.getByRole('tab', { name: '报表资源' }).click();
+  await expect(main.locator('tr[data-row-key]').filter({ hasText: 'ops-daily' })).toBeVisible();
+});
+
+test('报表实际运行按租户选择灰度封存版或稳定版，暂停后旧快照仍能打开', async ({ consolePage: page }) => {
+  const { main, predicate, activate, explain, decision, reason, text, confirm } = await routingEditor(page);
+  const candidate = await main.getByLabel('规则 1 目标版本 1').inputValue();
+  await main.getByLabel('规则 1 分流比例 1').fill('100');
+  await predicate('last', '演示租户');
+  await activate(1);
+  await explain.click();
+  await expect(decision).toContainText('实际命中版本' + candidate);
+  const current = main.locator('tr[data-row-key]:visible').filter({ hasText: 'ops-daily' });
+  const snapshots = main.getByRole('tabpanel', { name: '快照记录' }).locator('tr[data-row-key]');
+  const run = async (status: string) => {
+    await openMenu(page, '/platform/reports');
+    await main.getByRole('tab', { name: '报表资源' }).click();
+    await current.getByRole('button', { name: '运行', exact: true }).click();
+    await expect(main.getByText('按当前租户的发布策略运行')).toBeVisible({ timeout: 3800 });
+    await main.getByRole('button', { name: '运行报表' }).click();
+    await expect(main.getByTestId('spreadsheet-viewer-grid')).toContainText('18260');
+    await main.getByRole('button', { name: '返回报表列表' }).click();
+    await main.getByRole('tab', { name: '快照记录' }).click();
+    await expect(snapshots.first()).toContainText(status);
+  };
+  await run('已封存');
+  await switchTenant(page, '研发租户');
+  await run('版本 1（已发布）');
+  await expect(snapshots.filter({ hasText: '已封存' })).toHaveCount(0);
+  await switchTenant(page, '演示租户');
+  await openMenu(page, '/platform/reports');
+  await main.getByRole('tab', { name: '报表资源' }).click();
+  await current.getByRole('link', { name: '发布中心' }).click();
+  await main.getByRole('tab', { name: '验证与放量' }).click();
+  await text('配置灰度规则').click();
+  await reason.fill('暂停验证');
+  await text('暂停灰度').click();
+  await confirm('暂停候选');
+  await expect(main).toContainText('已暂停');
+  await run('版本 1（已发布）');
+  const sealed = snapshots.filter({ hasText: '已封存' });
+  await expect(sealed).toHaveCount(1);
+  await sealed.getByRole('button', { name: '详情', exact: true }).click();
+  const detail = page.getByRole('dialog', { name: '快照详情' });
+  await expect(detail).toContainText('已封存');
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  await sealed.getByRole('button', { name: '查看结果' }).click();
+  await expect(main.getByTestId('spreadsheet-viewer-grid')).toContainText('18260');
+});
 
 test('报表灰度只按租户匹配，未命中走稳定版，排除优先且固定版本不受候选影响', async ({ consolePage: page }) => {
   const { main, text, predicate, activate, explain, decision } = await routingEditor(page);
@@ -1172,13 +1239,15 @@ async function inspectDailyQuery(page: Page, activeVersion: number, count: numbe
   await expect(drawer).toBeHidden();
 }
 
-async function inspectDailyVersions(page: Page, versions: string[]) {
+async function inspectDailyVersions(page: Page, expected: Record<number, string>) {
+  // The installation owns revision 3. Only native versions belong in the two local histories.
+  const versions = Object.entries(expected);
   await openMenu(page, '/platform/reports');
   const row = page.locator('main tr[data-row-key]').filter({ hasText: 'ops-daily' });
   await row.getByRole('button', { name: '详情', exact: true }).click();
   const drawer = page.getByRole('dialog').last();
-  for (const [index, status] of versions.entries()) {
-    const version = drawer.getByText('版本 ' + (index + 1), { exact: true });
+  for (const [revision, status] of versions) {
+    const version = drawer.getByText('版本 ' + revision, { exact: true });
     await expect(version.locator('../..')).toContainText(status);
   }
   await expect(drawer.getByText(/^版本 \d+$/)).toHaveCount(versions.length);
@@ -1188,13 +1257,15 @@ async function inspectDailyVersions(page: Page, versions: string[]) {
   await history.click();
   const entries = drawer.locator('.metadata-version-list li');
   await expect(entries).toHaveCount(versions.length);
-  for (const [index, status] of versions.entries()) {
-    const entry = entries.filter({ has: page.getByText('版本 ' + (index + 1), { exact: true }) });
+  for (const [revision, status] of versions) {
+    const entry = entries.filter({ has: page.getByText('版本 ' + revision, { exact: true }) });
     await expect(entry).toContainText(status);
     await expect(entry.locator('time')).toBeVisible();
   }
   await expect(entries.filter({ hasText: '当前生效' })).toHaveCount(1);
-  await expect(entries.filter({ hasText: '当前生效' })).toContainText('版本 ' + (versions.indexOf('已发布') + 1));
+  await expect(entries.filter({ hasText: '当前生效' })).toContainText(
+    '版本 ' + versions.find(([, status]) => status === '已发布')?.[0]
+  );
   await expect(drawer).not.toContainText('时间未记录');
   await expect(drawer).not.toContainText('WITHDRAWN');
   await page.keyboard.press('Escape');
@@ -1219,7 +1290,7 @@ test('更换配置后逐项确认替换报表与 Query，撤回恢复发布指�
   await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
   await expect(main).toContainText('已应用资源 · 2 项');
   await inspectDailyQuery(page, 2, 2);
-  const row = await inspectDailyVersions(page, ['历史归档', '草稿', '已发布']);
+  const row = await inspectDailyVersions(page, { 1: '历史归档', 2: '草稿', 4: '已发布' });
   await row.getByRole('link', { name: '发布中心' }).click();
   await main.getByText('应用历史 · 1 次').click();
   await main.getByText('预览撤回').click();
@@ -1228,7 +1299,7 @@ test('更换配置后逐项确认替换报表与 Query，撤回恢复发布指�
   await dialog.getByRole('button', { name: '确认撤回' }).click();
   await expect(main).toContainText('正式应用已撤回');
   await inspectDailyQuery(page, 1, 2);
-  const restored = await inspectDailyVersions(page, ['已发布', '草稿', '已撤销']);
+  const restored = await inspectDailyVersions(page, { 1: '已发布', 2: '草稿', 4: '已撤销' });
   await restored.getByRole('button', { name: '设计本地版本' }).click();
   await expect(page.getByText('已发布只读')).toBeVisible();
   await page.getByRole('button', { name: '继续编辑草稿' }).click();
@@ -1266,7 +1337,7 @@ test('绑定原配置后复用报表与 Query，撤回保持复用且不增加�
   await dialog.getByRole('button', { name: '确认撤回' }).click();
   await expect(main).toContainText('正式应用已撤回');
   await inspectDailyQuery(page, 1, 1);
-  await inspectDailyVersions(page, ['已发布', '草稿']);
+  await inspectDailyVersions(page, { 1: '已发布', 2: '草稿' });
 });
 
 test('跨环境发布按订单数据集的实际 Query 生成替换清单，不带入其他报表依赖', async ({ consolePage: page }) => {
@@ -1361,7 +1432,7 @@ test('正式应用和撤回回执中断时锁定输入，查询结果后只保�
   await expect(main).toContainText('可在发布结果中查看撤回记录');
   await expect(main).not.toContainText('撤回入口');
   await expect(main.getByRole('button', { name: '预览撤回' })).toHaveCount(0);
-  await inspectDailyVersions(page, ['已发布', '草稿', '已撤销']);
+  await inspectDailyVersions(page, { 1: '已发布', 2: '草稿', 4: '已撤销' });
   await inspectDailyQuery(page, 1, 2);
 });
 

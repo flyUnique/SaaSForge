@@ -34,7 +34,9 @@ export function createReleaseRouting(
   const { resourceType, resourceCode, owner, resourceId, versionId, source, contentDigest } = report;
   const identity = { ...owner, resourceType, resourceKey: resourceCode };
   const environmentCode = 'test';
-  const selector = createReportRouteSelection(identity, tenantId, environmentCode, versionId, catalog);
+  const route = catalog.reportRoute(identity, environmentCode);
+  const { history } = route;
+  const selector = createReportRouteSelection(route, tenantId, catalog);
   const descriptor = {
     resourceType,
     label: 'Report',
@@ -43,10 +45,6 @@ export function createReleaseRouting(
     bucketDimensions: ['tenant'],
     dimensions: [{ key: 'tenant', label: '租户', type: 'STRING', operators: ['EQ', 'IN'] }]
   };
-  const history: RouteRevision[] = [];
-  let versionNo = '0',
-    paused = false,
-    active: RouteRevision | null = null;
   function target() {
     const material = {
       owner,
@@ -75,6 +73,8 @@ export function createReleaseRouting(
     )
       return;
     const current = history[0];
+    const { active, paused } = route;
+    const versionNo = current?.revision ?? '0';
     if (action === 'revisions') return pageOf(history, params);
     if (method === 'GET')
       return {
@@ -98,7 +98,7 @@ export function createReleaseRouting(
       const fixed = body.mode === 'FIXED';
       const policyRevision = fixed ? null : (active?.revision ?? null);
       return selector
-        .explain(fixed ? parseRouteReference(body.reference) : null, Boolean(current), active, paused)
+        .explain(fixed ? parseRouteReference(body.reference) : null)
         .then(({ reference, contentRevision, ruleKey, reason, bucket }) => ({
           identity,
           mode: body.mode,
@@ -175,14 +175,15 @@ export function createReleaseRouting(
 
   function append(item: RouteRevision) {
     history.unshift(item);
-    versionNo = item.revision;
-    if (['ACTIVATE', 'ROLLBACK', 'WITHDRAW_CANDIDATES'].includes(item.action)) active = item;
-    if (item.action !== 'SAVE') paused = item.action === 'PAUSE';
+    if (['ACTIVATE', 'ROLLBACK', 'WITHDRAW_CANDIDATES'].includes(item.action)) route.active = item;
+    if (item.action !== 'SAVE') route.paused = item.action === 'PAUSE';
     installation.pendingPublicationRevision = item.action === 'SAVE';
-    installation.publicationStatus = paused ? 'PAUSED' : active ? 'ROUTE_ACTIVE' : 'PENDING_ACTIVATION';
+    installation.publicationStatus = route.paused ? 'PAUSED' : route.active ? 'ROUTE_ACTIVE' : 'PENDING_ACTIVATION';
   }
 
   function observe(revision: unknown): RouteObservation {
+    const { active, paused } = route;
+    const versionNo = history[0]?.revision ?? '0';
     const selected = record(history, (row) => row.revision === revision);
     const baseline = selected.policy;
     if (!baseline?.health || !['ACTIVATE', 'ROLLBACK'].includes(selected.action)) {
@@ -221,7 +222,12 @@ export function createReleaseRouting(
     handle,
     target,
     resourceId,
-    status: () => (active ? (paused ? 'PAUSED' : 'ACTIVE') : null),
-    revision: () => ({ identity, versionNo })
+    status: () => (route.active ? (route.paused ? 'PAUSED' : 'ACTIVE') : null),
+    seal: () => {
+      const reference = parseRouteReference(target().candidate);
+      catalog.sealReport(resourceCode, source.version, versionId);
+      route.preparations.set(versionId, JSON.stringify(reference));
+    },
+    revision: () => ({ identity, versionNo: history[0]?.revision ?? '0' })
   };
 }

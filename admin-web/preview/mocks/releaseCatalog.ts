@@ -234,6 +234,10 @@ export function createReleaseCatalog(
     publication,
     bindingCandidates: exchange.bindingCandidates,
     currentReport,
+    appId: bi.appId,
+    reportRoute: reports.reportRoute,
+    reserveReportVersion: reports.reserveReportVersion,
+    sealReport: reports.sealReport,
     activeTenants
   };
 }

@@ -5,9 +5,10 @@ import type {
   RouteVersionReference
 } from '../../../packages/platform-console/src/entities/metadata-change/routingTypes';
 import type { createReleaseCatalog } from './releaseCatalog';
+import { parseRouteReference } from '../../../packages/platform-console/src/shared/api/metadataRoutingApi';
 import { checksum, MockFailure } from './runtime';
 
-type Identity = {
+export type ReportRouteIdentity = {
   scope: string;
   appId: string | null;
   tenantId: string | null;
@@ -17,6 +18,20 @@ type Identity = {
 type Catalog = Pick<ReturnType<typeof createReleaseCatalog>, 'currentReport' | 'activeTenants'>;
 type Selection = { reference: RouteVersionReference; reason: string; bucket?: number; ruleKey?: string };
 
+export type ReportRouteState = {
+  identity: ReportRouteIdentity;
+  environment: string;
+  preparations: Map<string, string>;
+  history: RouteRevision[];
+  active: RouteRevision | null;
+  paused: boolean;
+};
+
+export async function resolveReportRoute(state: ReportRouteState, tenantId: string) {
+  if (!state.active?.policy) throw new MockFailure('当前没有已生效的发布规则');
+  return select(state.active.policy, state.identity, tenantId, state.environment, state.paused);
+}
+
 function matches(condition: RouteCondition, tenantId: string): boolean {
   if (condition.kind === 'ALL') return condition.children.every((child) => matches(child, tenantId));
   if (condition.kind === 'ANY') return condition.children.some((child) => matches(child, tenantId));
@@ -25,7 +40,7 @@ function matches(condition: RouteCondition, tenantId: string): boolean {
 
 async function select(
   policy: RoutePolicyInput,
-  identity: Identity,
+  identity: ReportRouteIdentity,
   tenantId: string,
   environment: string,
   paused: boolean
@@ -65,16 +80,12 @@ async function select(
   return stable('STABLE', bucket);
 }
 
-export function createReportRouteSelection(
-  identity: Identity,
-  tenantId: string,
-  environment: string,
-  preparedVersion: string,
-  catalog: Catalog
-) {
+export function createReportRouteSelection(state: ReportRouteState, tenantId: string, catalog: Catalog) {
+  const { identity } = state;
   function revision(reference: RouteVersionReference, publishing: boolean) {
     if (reference.origin === 'PREPARED') {
-      if (reference.version !== preparedVersion) throw new MockFailure('安装候选版本不属于当前报表');
+      if (state.preparations.get(reference.version) !== JSON.stringify(parseRouteReference(reference)))
+        throw new MockFailure('安装候选版本不属于当前报表');
       return reference.preparation.candidate.revision.value;
     }
     const report = catalog.currentReport(identity.resourceKey);
@@ -129,18 +140,13 @@ export function createReportRouteSelection(
     }
   }
 
-  async function explain(
-    fixed: RouteVersionReference | null,
-    hasDraft: boolean,
-    active: RouteRevision | null,
-    paused: boolean
-  ) {
+  async function explain(fixed: RouteVersionReference | null) {
     let result: Selection;
     if (fixed) result = { reference: fixed, reason: 'FIXED' };
-    else if (active?.policy) result = await select(active.policy, identity, tenantId, environment, paused);
+    else if (state.history.length) result = await resolveReportRoute(state, tenantId);
     else {
       const report = catalog.currentReport(identity.resourceKey);
-      if (hasDraft || !report?.head.enabled || !report.head.currentPublishedVersionId)
+      if (!report?.head.enabled || !report.head.currentPublishedVersionId)
         throw new MockFailure('当前没有已生效的发布规则');
       result = {
         reference: { origin: 'NATIVE', version: report.head.currentPublishedVersionId, preparation: null },

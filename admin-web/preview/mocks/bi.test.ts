@@ -1,9 +1,12 @@
-import { expect, it } from 'vitest';
+import { webcrypto } from 'node:crypto';
+import { expect, it, vi } from 'vitest';
 import { createBiApplication, createBiDemo } from './bi';
 import { createExchange } from './exchange';
 import { createExchangeApplication } from './exchangeCatalog';
 import { createFilesDemo } from './files';
 import { createReportsApplication, createReportsDemo } from './reports';
+import { createReleaseCatalog } from './releaseCatalog';
+import { receive } from './releaseInstallation';
 import { sampleWorkbook } from './reportWorkbook';
 import type { Fields } from './runtime';
 
@@ -83,9 +86,9 @@ it('shares report definitions and plan invalidation only inside the BI app, neve
   const first = createBiDemo(session(app, '101'), biApp);
   const second = createBiDemo(session(app, '102'), biApp);
   const other = createBiDemo(session(createExchangeApplication('22'), '101'), createBiApplication('22'));
-  expect(() => createReportsDemo(other, createFilesDemo(), metadata)).toThrow('不属于同一应用');
-  const owner = createReportsDemo(first, createFilesDemo(), metadata);
-  const isolated = createReportsDemo(other, createFilesDemo(), createReportsApplication(other.appId));
+  expect(() => createReportsDemo(other, createFilesDemo(), metadata, '101')).toThrow('不属于同一应用');
+  const owner = createReportsDemo(first, createFilesDemo(), metadata, '101');
+  const isolated = createReportsDemo(other, createFilesDemo(), createReportsApplication(other.appId), '101');
   const definition = { name: '跨租户报表', code: 'report-team', definition: sampleWorkbook('跨租户报表') };
   const report = owner.handle(demoRequest('/reports', definition)) as Fields;
   const path = '/reports/' + report.id;
@@ -101,7 +104,7 @@ it('shares report definitions and plan invalidation only inside the BI app, neve
   const run = owner.handle(demoRequest(trigger, {})) as Fields;
   const overview = demoRequest('/reports/operations/overview');
   owner.handle(demoRequest('/reports/operations/cache/invalidate', {}));
-  const peer = createReportsDemo(second, createFilesDemo(), metadata);
+  const peer = createReportsDemo(second, createFilesDemo(), metadata, '102');
   expect(report.versionNo).toBe('0');
   expect(peer.handle(demoRequest(path + '/draft'))).toMatchObject({ id: report.currentDraftVersionId, versionNo: '0' });
   expect(() => peer.handle(demoRequest('/reports', { ...definition, code: '  ' }))).toThrow('编码');
@@ -136,7 +139,7 @@ it('shares report definitions and plan invalidation only inside the BI app, neve
 it('requires current validation and keeps only previously pinned report schedules on the archived revision', () => {
   const app = createExchangeApplication('11');
   const bi = createBiDemo(session(app, '101'), createBiApplication(app.appId));
-  const reports = createReportsDemo(bi, createFilesDemo(), createReportsApplication(app.appId));
+  const reports = createReportsDemo(bi, createFilesDemo(), createReportsApplication(app.appId), '101');
   const send = (path: string, body?: Fields) => reports.handle(demoRequest('/reports/1/' + path, body)) as Fields;
   const draft = send('draft');
   const before = draft.versionNo;
@@ -164,4 +167,96 @@ it('requires current validation and keeps only previously pinned report schedule
   });
   reports.close();
   bi.close();
+});
+
+it('pins installed executions to a sealed version while keeping the route and candidates inside their app', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  const app = createExchangeApplication('11');
+  const exchange = session(app, '101');
+  const bi = createBiDemo(exchange, createBiApplication(app.appId));
+  const reports = createReportsDemo(bi, createFilesDemo(), createReportsApplication(app.appId), '101');
+  const other = createBiDemo(session(createExchangeApplication('22'), '101'), createBiApplication('22'));
+  const isolated = createReportsDemo(other, createFilesDemo(), createReportsApplication('22'), '101');
+  try {
+    const catalog = createReleaseCatalog(
+      () => {
+        throw new Error('应用报表不应读取租户编码');
+      },
+      reports,
+      bi,
+      exchange,
+      () => ['101', '102']
+    );
+    const bundle = await catalog.build(
+      [
+        {
+          resourceType: 'REPORT_VERSION',
+          resourceCode: 'ops-daily',
+          metadataScope: 'APP',
+          localVersionId: '1',
+          appCode: 'test',
+          originDomain: 'reporting'
+        }
+      ],
+      '1'
+    );
+    const prepare = (tenantId: string) => {
+      const entry = receive(
+        bundle,
+        '1',
+        tenantId,
+        () => {
+          throw new Error('不派发任务');
+        },
+        catalog
+      );
+      entry.installation.planRevision = '1';
+      const route = entry.routes[0];
+      route.seal();
+      return route;
+    };
+    const route = prepare('101');
+    const second = prepare('102');
+    const { identity, candidate } = route.target();
+    expect(candidate.version).not.toBe(second.target().candidate.version);
+    expect(identity.appId).toBe(app.appId);
+    expect(() => isolated.reportRoute(identity, 'test')).toThrow('不属于当前应用');
+    const change = (action: string, expectedVersion: string, values: Fields = {}) => {
+      const req = demoRequest('/metadata-version-routes/REPORT_VERSION/ops-daily/' + action, {
+        ...values,
+        expectedVersion,
+        reason: '本地验证'
+      });
+      req.params.set('metadataScope', 'APP');
+      return route.handle(req);
+    };
+    const stableVersion = { origin: 'NATIVE', version: '1', preparation: null };
+    const save = (target: Fields) =>
+      change('full-audience', '0', { dimension: 'tenant', salt: 'rollout', candidate: target, stableVersion });
+    expect(() => save({ ...candidate, version: second.target().candidate.version })).toThrow();
+    save(candidate);
+    const runtime = demoRequest('/reports/by-code/ops-daily/runtime-definition');
+    await expect(reports.handle(runtime)).rejects.toMatchObject({ code: 'REPORT_RELEASE_UNAVAILABLE' });
+    change('activate', '1');
+    expect(await reports.handle(runtime)).toMatchObject({
+      managed: true,
+      version: { id: candidate.version, status: 'SEALED' }
+    });
+    expect(await isolated.handle(runtime)).toMatchObject({ managed: false, version: { id: '1', status: 'PUBLISHED' } });
+    const run = demoRequest('/reports/ops-daily/executions', { parameters: {} });
+    run.headers.set('Idempotency-Key', 'route-selection');
+    const accepted = (await reports.handle(run)) as Fields;
+    expect(accepted.reportVersionId).toBe(candidate.version);
+    change('pause', '2');
+    expect(await reports.handle(runtime)).toMatchObject({ managed: true, version: { id: '1', status: 'PUBLISHED' } });
+    expect(await reports.handle(run)).toMatchObject({ id: accepted.id, reportVersionId: candidate.version });
+    expect(reports.handle(demoRequest('/reports/1/versions'))).toMatchObject({
+      total: '2',
+      items: [{ id: '3' }, { id: '1' }]
+    });
+    expect(reports.handle(demoRequest('/reports/1/draft'))).toMatchObject({ id: '3', status: 'DRAFT' });
+  } finally {
+    for (const demo of [reports, isolated, bi, other]) demo.close();
+    vi.unstubAllGlobals();
+  }
 });

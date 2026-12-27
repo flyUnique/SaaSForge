@@ -32,6 +32,7 @@ import {
   type DemoRequest,
   type Fields
 } from './runtime';
+import { resolveReportRoute, type ReportRouteIdentity, type ReportRouteState } from './reportRouteSelection';
 import { validationError } from './reportFormula';
 import { catalog as initialQueries } from './biFixtures';
 import { sampleWorkbook, previewWorkbook } from './reportWorkbook';
@@ -83,6 +84,8 @@ export function createReportsApplication(appId: string) {
     next: () => String(++sequence),
     reports: [] as Report[],
     versions: [] as Version[],
+    sealed: new Map<string, Version>(),
+    routes: new Map<string, ReportRouteState>(),
     pinnedQueries: new Map<string, string>(),
     plans: new Set<string>(),
     cache: { hits: 7, misses: 2, puts: 2, invalidations: 0 },
@@ -93,10 +96,11 @@ export function createReportsApplication(appId: string) {
 export function createReportsDemo(
   { appId, reportDatasets: datasets }: Pick<ReturnType<typeof createBiDemo>, 'appId' | 'reportDatasets'>,
   files: ReturnType<typeof createFilesDemo>,
-  app: ReturnType<typeof createReportsApplication>
+  app: ReturnType<typeof createReportsApplication>,
+  tenantId: string
 ) {
   if (app.appId !== appId) throw new MockFailure('报表与数据集不属于同一应用', 403);
-  const { reports, versions, next, pinnedQueries, plans, cache } = app;
+  const { reports, versions, sealed, routes, next, pinnedQueries, plans, cache } = app;
   function calculate(version: Version, parameters: Record<string, ReportScalar> = {}, validating = false) {
     const { definition } = version;
     // Publication checks current, enabled dependencies. Executions use the versions pinned at publication.
@@ -163,6 +167,74 @@ export function createReportsDemo(
   const owner = { requesterId: '1001', displayName: '常飞', username: 'admin' };
   const versionOf = (reportId: string, id?: string | null) =>
     record(versions, (v) => v.id === id && v.reportDefinitionId === reportId);
+  function reportRoute(identity: ReportRouteIdentity, environment: string) {
+    if (identity.appId !== appId || identity.scope !== 'APP' || identity.resourceType !== 'REPORT_VERSION')
+      throw new MockFailure('报表路由不属于当前应用', 403);
+    const existing = routes.get(identity.resourceKey);
+    if (existing) return existing;
+    const state: ReportRouteState = {
+      identity,
+      environment,
+      history: [],
+      active: null,
+      paused: false,
+      preparations: new Map()
+    };
+    routes.set(identity.resourceKey, state);
+    return state;
+  }
+  function nextReportRevision(reportId: string) {
+    return 1 + [...versions, ...sealed.values()].filter((v) => v.reportDefinitionId === reportId).length;
+  }
+  function sealReport(code: string, sourceId: string, id: string) {
+    const report = record(reports, (item) => item.code === code);
+    const source = versionOf(report.id, sourceId);
+    const prior = sealed.get(id);
+    if (prior) {
+      if (prior.reportDefinitionId !== report.id || prior.definitionContentDigest !== source.definitionContentDigest)
+        throw new MockFailure('安装版本与已封存的报表不一致', 409);
+      return;
+    }
+    if (!source.validation?.successful) throw new MockFailure('安装版本没有有效的校验记录');
+    // A sealed candidate can back a snapshot, but is never a local publication or a new draft.
+    sealed.set(id, {
+      ...structuredClone(source),
+      id,
+      status: 'SEALED',
+      revisionNo: nextReportRevision(report.id),
+      versionNo: '0',
+      createdAt: now(),
+      updatedAt: now(),
+      publishedAt: null
+    });
+  }
+  function resultVersion(reportId: string, id: string) {
+    const installed = sealed.get(id);
+    return installed?.reportDefinitionId === reportId ? installed : versionOf(reportId, id);
+  }
+  function routed<T>(report: Report, run: (selected: Version, managed: boolean) => T): T | Promise<T> {
+    const route = routes.get(report.code);
+    const unavailable = () => new MockFailure('当前租户没有可用的报表版本', 409, 'REPORT_RELEASE_UNAVAILABLE');
+    if (!route?.history.length) {
+      if (!report.enabled || !report.currentPublishedVersionId) throw unavailable();
+      return run(versionOf(report.id, report.currentPublishedVersionId), false);
+    }
+    return resolveReportRoute(route, tenantId).then(
+      ({ reference }) => {
+        const selected =
+          reference.origin === 'PREPARED'
+            ? sealed.get(reference.version)
+            : versions.find(
+                (v) => v.id === reference.version && report.enabled && ['PUBLISHED', 'ARCHIVED'].includes(v.status)
+              );
+        if (!selected || selected.reportDefinitionId !== report.id) throw unavailable();
+        return run(selected, true);
+      },
+      () => {
+        throw unavailable();
+      }
+    );
+  }
   function mark(item: Version, status: Version['status']) {
     item.status = status;
     item.versionNo = nextRevision(item.versionNo);
@@ -171,7 +243,7 @@ export function createReportsDemo(
     else invalidatePlan(item.id);
   }
   function statusOf(item: { reportDefinitionId: string; reportVersionId: string }) {
-    const source = versionOf(item.reportDefinitionId, item.reportVersionId);
+    const source = resultVersion(item.reportDefinitionId, item.reportVersionId);
     return { reportRevisionNo: source.revisionNo, reportVersionStatus: source.status };
   }
 
@@ -180,7 +252,7 @@ export function createReportsDemo(
     const item: Version = {
       id,
       reportDefinitionId: report.id,
-      revisionNo: 1 + versions.filter((v) => v.reportDefinitionId === report.id).length,
+      revisionNo: nextReportRevision(report.id),
       status: published ? 'PUBLISHED' : 'DRAFT',
       versionNo,
       createdAt: now(),
@@ -228,7 +300,7 @@ export function createReportsDemo(
     id = next(),
     snapshotId = next()
   ) {
-    if (!report.enabled) throw new MockFailure('该报表已归档');
+    if (!report.enabled && source.status !== 'SEALED') throw new MockFailure('该报表已归档');
     const instant = now();
     const ref = {
       reportDefinitionId: report.id,
@@ -305,7 +377,7 @@ export function createReportsDemo(
   }
   function viewer(snapshot: Snapshot) {
     const { id, executionId, reportDefinitionId, reportVersionId, createdAt, result } = snapshot;
-    const version = versionOf(reportDefinitionId, reportVersionId);
+    const version = resultVersion(reportDefinitionId, reportVersionId);
     const { presentation, title, workbook, resultSlots, zoneId, locale } = version.definition;
     if (!version.validation?.successful) throw new MockFailure('快照缺少发布时的校验记录');
     return {
@@ -516,28 +588,23 @@ export function createReportsDemo(
       return report;
     }
     if (key === 'by-code') {
-      const report = record(reports, (row) => row.enabled && row.code === decodeURIComponent(action));
-      const published = versionOf(report.id, report.currentPublishedVersionId);
-      return sub === 'runtime-definition'
-        ? { version: published, managed: false }
-        : sub === 'published'
-          ? published
-          : undefined;
+      const report = record(reports, (row) => row.code === decodeURIComponent(action));
+      if (sub === 'runtime-definition') return routed(report, (version, managed) => ({ version, managed }));
+      if (sub !== 'published') return undefined;
+      if (!report.enabled) throw new MockFailure('当前报表没有可查看的发布版本', 404, 'REPORT_NOT_FOUND');
+      return versionOf(report.id, report.currentPublishedVersionId);
     }
     if (action === 'executions' && method === 'POST') {
       const report = record(reports, (row) => row.code === decodeURIComponent(key));
       const requestId = headers.get('Idempotency-Key');
       const submittedKey = report.id + '/' + requestId;
       if (requestId && submitted.has(submittedKey)) return submitted.get(submittedKey);
-      const result = execute(
-        report,
-        versionOf(report.id, report.currentPublishedVersionId),
-        'MANUAL',
-        body.parameters as Record<string, ReportScalar>,
-        'QUEUED'
-      );
-      if (requestId) submitted.set(submittedKey, result);
-      return result;
+      return routed(report, (selected) => {
+        if (requestId && submitted.has(submittedKey)) return submitted.get(submittedKey);
+        const result = execute(report, selected, 'MANUAL', body.parameters as Record<string, ReportScalar>, 'QUEUED');
+        if (requestId) submitted.set(submittedKey, result);
+        return result;
+      });
     }
     const report = record(reports, (row) => row.id === key);
     if (!action && method === 'GET') return report;
@@ -556,19 +623,17 @@ export function createReportsDemo(
       if (operation === 'enable' || operation === 'disable')
         return schedule(report, { ...item, enabled: operation === 'enable' }, item);
       if (operation === 'trigger') {
-        const result = execute(
-          report,
-          versionOf(key, item.reportVersionId ?? report.currentPublishedVersionId),
-          'SCHEDULED',
-          item.parameters
-        );
-        Object.assign(item, {
-          lastTriggerAt: now(),
-          lastExecutionId: result.id,
-          lastSnapshotId: result.snapshotId,
-          versionNo: nextRevision(item.versionNo)
-        });
-        return result;
+        const trigger = (selected: Version) => {
+          const result = execute(report, selected, 'SCHEDULED', item.parameters);
+          Object.assign(item, {
+            lastTriggerAt: now(),
+            lastExecutionId: result.id,
+            lastSnapshotId: result.snapshotId,
+            versionNo: nextRevision(item.versionNo)
+          });
+          return result;
+        };
+        return item.reportVersionId ? trigger(resultVersion(key, item.reportVersionId)) : routed(report, trigger);
       }
       return undefined;
     }
@@ -634,6 +699,8 @@ export function createReportsDemo(
       return draft;
     }
     if (method === 'POST' && action === 'publish') {
+      if (routes.get(report.code)?.history.length)
+        throw new MockFailure('请通过发布中心管理报表发布', 409, 'REPORT_STATE_CONFLICT');
       requireCurrentValidation(draft);
       if (report.currentPublishedVersionId) {
         const prior = versionOf(report.id, report.currentPublishedVersionId);
@@ -785,7 +852,7 @@ export function createReportsDemo(
         createdAt: now(),
         finishedAt: now()
       };
-      const version = versionOf(item.reportDefinitionId, item.reportVersionId);
+      const version = resultVersion(item.reportDefinitionId, item.reportVersionId);
       files.add(value.fileCode!, item.reportCode + '-' + item.id + '.' + value.format.toLowerCase(), async () => {
         const { exportReport } = await import('./reportExport');
         return exportReport(value.format, version.definition, viewer(item));
@@ -868,5 +935,14 @@ export function createReportsDemo(
         .map((v) => ({ id: v.id, label: name + ' · v' + v.revisionNo, revision: String(v.revisionNo) }))
     }));
   }
-  return { handle, releaseSources, releaseDependencies, reportPublication, close: sharing.close };
+  return {
+    handle,
+    releaseSources,
+    releaseDependencies,
+    reportPublication,
+    reportRoute,
+    reserveReportVersion: next,
+    sealReport,
+    close: sharing.close
+  };
 }

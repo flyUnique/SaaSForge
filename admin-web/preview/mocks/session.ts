@@ -88,7 +88,7 @@ function createSession(tenantId: string) {
   const documents = createDocuments(files, tenantId, contracts.referencesMapping);
   const exchange = createExchange(tenantId, files, exchangeApp, credentials);
   const bi = createBiDemo(exchange, biApp);
-  const reports = createReportsDemo(bi, files, reportsApp);
+  const reports = createReportsDemo(bi, files, reportsApp, tenantId);
   return {
     resolvePreview: files.resolvePreview,
     enqueueForApp: operations.enqueueForApp,
