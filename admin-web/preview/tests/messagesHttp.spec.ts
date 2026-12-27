@@ -455,7 +455,7 @@ test('应用规则停用后多次保存和发布，只有重新启用才生效�
   await expect(row).not.toContainText('有未发布草稿');
   await expect(row).toContainText('已停用');
   await expect(confirm).toBeHidden();
-  await expect(versions.getByRole('heading', { name: /版本 · 811/ })).toBeFocused();
+  await expect(latest).toBeFocused();
   await expect(versions).toContainText('仅草稿可发布');
   await expect(versions.getByText('当前生效', { exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');

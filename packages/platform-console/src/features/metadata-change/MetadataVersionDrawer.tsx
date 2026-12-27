@@ -1,6 +1,7 @@
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../shared/design/DetailDrawer';
+import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { ApiError } from '../../shared/api/httpClient';
 import { Alert, Button, Checkbox, Empty, Modal, Pagination, Space, Spin, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -61,6 +62,10 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
   const detailRequest = useRef(0);
   const compareRequest = useRef(0);
   const preferredRevision = useRef<string>();
+  const focusAfterReload = useRef(false);
+  const selectedButton = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const versionHeading = useRef<HTMLDivElement>(null);
   const { scope, resourceType, resourceKey, appId, tenantId } = identity;
 
   useEffect(() => {
@@ -73,20 +78,26 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
     void dataSource.list({ scope, resourceType, resourceKey, appId, tenantId }, { pageNo: page, pageSize: 20 })
       .then(async result => {
         if (request !== generation.current) return;
-        setVersions(result.items); setTotal(result.total);
         const preferredId = preferredRevision.current;
+        const visible = preferredId ? result.items.find(item => item.id === preferredId) : result.items[0];
+        const value = preferredId && !visible
+          ? await dataSource.get({ scope, resourceType, resourceKey, appId, tenantId }, preferredId)
+          : visible;
+        if (request !== generation.current) return;
         preferredRevision.current = undefined;
-        const visible = result.items.find(item => item.id === preferredId);
-        setSelected(visible ?? result.items[0]);
-        if (preferredId && !visible) {
-          const value = await dataSource.get({ scope, resourceType, resourceKey, appId, tenantId }, preferredId);
-          if (request === generation.current) setSelected(value);
-        }
+        setVersions(result.items); setTotal(result.total); setSelected(value);
       })
       .catch(failure => { if (request === generation.current) setError(historyError(failure, '元数据版本加载失败，请重试')); })
       .finally(() => { if (request === generation.current) setLoading(false); });
     return () => { generation.current = request + 1; };
   }, [open, scope, resourceType, resourceKey, appId, tenantId, page, refresh, dataSource]);
+
+  // A confirmed action or retry replaces its trigger. Leave an intentional focus change alone.
+  useEffect(() => {
+    if (!focusAfterReload.current || loading) return;
+    focusAfterReload.current = false;
+    focusDrawerResult(error ? retryButton.current : selectedButton.current ?? versionHeading.current);
+  }, [loading, selected, error]);
 
   // Resolve provenance independently of the visible page. A source failure does not hide the version itself.
   useEffect(() => {
@@ -118,10 +129,12 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
     finally { if (session === generation.current && request === detailRequest.current) setDetailLoading(false); }
   }
   function reloadVersions() {
+    focusAfterReload.current = true;
     setCompared([]);
     setRefresh(value => value + 1);
   }
   function changePage(next: number) {
+    preferredRevision.current = undefined;
     // Keep the first selection while looking for its counterpart on another page.
     if (compared.length === 2) setCompared([]);
     setPage(next);
@@ -183,7 +196,7 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
             {versions.map(row => <li key={row.id} data-selected={selected?.id === row.id}>
               <Checkbox aria-label={`选择${versionLabel(row)} 参与比较`} checked={compared.some(item => item.id === row.id)}
                 onChange={event => toggleComparison(row, event.target.checked)} />
-              <button type="button" className="metadata-version-item" aria-label={`查看${versionLabel(row)}`} aria-current={selected?.id === row.id ? 'true' : undefined}
+              <button ref={selected?.id === row.id ? selectedButton : undefined} type="button" className="metadata-version-item" aria-label={`查看${versionLabel(row)}`} aria-current={selected?.id === row.id ? 'true' : undefined}
                 onClick={() => selectRevision(row)}>
                 <span className="metadata-version-item-title"><strong>{versionLabel(row)}</strong>
                   {row.current && <Tag color="blue">{row.operation === 'DELETE' ? (row.lifecycle === 'DRAFT' ? '待发布删除' : '当前已删除') : '最新编辑'}</Tag>}
@@ -198,7 +211,7 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
             showSizeChanger={false} showLessItems onChange={changePage} /></div>}
         </aside>
         <section className="metadata-version-main" aria-label="版本详情">
-          {error && <Alert type="error" showIcon message={error} action={<Button size="small" onClick={reloadVersions}>重新加载</Button>} />}
+          {error && <Alert type="error" showIcon message={error} action={<Button ref={retryButton} size="small" onClick={reloadVersions}>重新加载</Button>} />}
           <div className="metadata-version-toolbar">
             <div><Typography.Text>{ordered.length ? ordered.map(versionLabel).join(' → ') : '选择两个版本，查看内容变化'}</Typography.Text>
               <p>{total > 20 && compared.length === 1 ? '已选 1 个版本，可翻页选择另一个版本' : '勾选左侧版本 · 从较早版本比较到较新版本'}</p></div>
@@ -209,7 +222,7 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
             <ConsoleTabs tabListLabel="版本详情" activeKey={tab} onChange={setTab} items={[
               { key: 'content', label: '版本内容', children: <Spin spinning={detailLoading}>
                 <section aria-label="版本内容">
-                  <div className="metadata-version-heading"><Typography.Title level={3} className="console-section-heading">{versionLabel(selected)}</Typography.Title>
+                  <div className="metadata-version-heading" tabIndex={-1} ref={versionHeading}><Typography.Title level={3} className="console-section-heading">{versionLabel(selected)}</Typography.Title>
                     {selected.operation && <Tag>{selected.operation === 'DELETE' && selected.lifecycle === 'DRAFT' ? '删除草稿' : operationLabels[selected.operation]}</Tag>}
                     {selected.current && <Tag color="blue">{selected.operation === 'DELETE' ? (selected.lifecycle === 'DRAFT' ? '待发布删除' : '当前已删除') : '最新编辑'}</Tag>}
                     {selected.lifecycle && <Tag>{presentation?.lifecycleLabels?.[selected.lifecycle] ?? lifecycleLabels[selected.lifecycle] ?? selected.lifecycle}</Tag>}

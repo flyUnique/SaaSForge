@@ -170,7 +170,9 @@ test('草稿版本冲突保留编辑输入，多份草稿从历史发布指定�
   await expect(template).toContainText('线上 v3');
   await expect(template).toContainText('v4');
   await expect(confirm).toBeHidden();
-  await expect(history.getByRole('heading', { name: /消息模板版本 · task-notice/ })).toBeFocused();
+  const published = history.getByRole('button', { name: '查看版本 3' });
+  await expect(published).toContainText('已发布');
+  await expect(published).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(history).toBeHidden();
   await main.getByText('重置', { exact: true }).click();

@@ -1,9 +1,12 @@
+import { App } from 'antd';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { getMetadataPublication, publishMetadata } from '../../shared/api/metadataPublicationApi';
 import { nativeMetadataPresentations } from './nativeMetadataPresentation';
 import { MetadataVersionDrawer } from './MetadataVersionDrawer';
 import { compareMetadataVersions, getMetadataRevision, listMetadataVersions } from '../../shared/api/metadataChangeApi';
 import type { MetadataRevision } from '../../entities/metadata-change/types';
+vi.mock('../../shared/api/metadataPublicationApi', () => ({ getMetadataPublication: vi.fn(), publishMetadata: vi.fn() }));
 vi.mock('../../shared/api/metadataChangeApi', () => ({ listMetadataVersions: vi.fn(), getMetadataRevision: vi.fn(), compareMetadataVersions: vi.fn() }));
 const revision: MetadataRevision = { id: '101', identity: { scope: 'APP', resourceType: 'CUSTOM', resourceKey: 'one' }, versionNo: '1',
   operation: 'CREATE', snapshot: { schemaVersion: 1, canonicalJson: '{"mode":"LOCAL","settings":{"enabled":true}}', digest: 'a'.repeat(64) },
@@ -258,4 +261,27 @@ it('does not describe a pending deletion as an already deleted runtime configura
   expect(await screen.findByText('删除尚未发布，当前生效策略保持不变')).toBeInTheDocument();
   expect(screen.getByRole('region', { name: '版本内容' })).toHaveTextContent('待发布删除');
   expect(screen.queryByText('当前已删除')).not.toBeInTheDocument();
+});
+
+it('retries the exact published version outside the new first page without selecting another version or replaying publication', async () => {
+  const published = { revisionId: revision.id, contentRevision: '101:2', actions: [] };
+  vi.mocked(getMetadataPublication).mockResolvedValueOnce({
+    revisionId: revision.id, contentRevision: '101:1', actions: [{ action: 'PUBLISH', available: true, label: '发布' }]
+  }).mockResolvedValue(published);
+  vi.mocked(publishMetadata).mockResolvedValue(published);
+  vi.mocked(listMetadataVersions).mockResolvedValueOnce(page).mockResolvedValue({ ...page, items: [latest], total: 21 });
+  vi.mocked(getMetadataRevision).mockRejectedValueOnce(new Error('interrupted')).mockResolvedValue({ ...revision, effective: true });
+  render(<App><MetadataVersionDrawer open identity={revision.identity} onClose={() => {}} publicationEnabled /></App>);
+  fireEvent.click(await screen.findByRole('button', { name: /^发\s*布$/ }));
+  fireEvent.change(screen.getByRole('textbox', { name: '操作原因' }), { target: { value: '测试发布' } });
+  fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+  const reload = await screen.findByRole('button', { name: '重新加载' });
+  expect(screen.queryByRole('region', { name: '版本内容' })).not.toBeInTheDocument();
+  fireEvent.click(reload);
+  const details = await screen.findByRole('region', { name: '版本内容' });
+  expect(within(details).getByRole('heading', { name: '版本 1' })).toBeVisible();
+  expect(details).toHaveTextContent('当前生效');
+  expect(getMetadataRevision).toHaveBeenCalledTimes(2);
+  expect(getMetadataRevision).toHaveBeenLastCalledWith(revision.identity, revision.id);
+  expect(publishMetadata).toHaveBeenCalledTimes(1);
 });

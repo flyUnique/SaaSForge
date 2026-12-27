@@ -342,6 +342,7 @@ test('从历史发布解析配置，切换旧版不可发布，取消或确认�
   await expect(versions.first()).toContainText('当前生效');
   await expect(versions.last()).not.toContainText('当前生效');
   await expect(publish).toBeDisabled();
+  await expect(history.getByRole('button', { name: '查看版本 2' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(history).toBeHidden();
   await expect(more).toBeFocused();
@@ -759,6 +760,45 @@ test('草稿在另一入口发布后聚焦刷新配置，放弃旧输入并加�
   await expect(pages).toBeDisabled();
   await expect(button('创建草稿')).toBeFocused();
 });
+
+for (const retry of [true, false]) {
+  test(
+    retry
+      ? '历史发布后重载中断，聚焦重试，重新加载后回到生效版本'
+      : '发布后等待版本历史刷新时主动移到关闭按钮，不抢回焦点',
+    async ({ consolePage: page }) => {
+      const { button } = await openDraftWorkspace(page);
+      await button('更多操作').click();
+      await page.getByRole('menuitem', { name: '版本历史' }).click();
+      const history = page.getByRole('dialog').filter({ hasText: '比较所选版本' });
+      await history.getByRole('button', { name: '发布', exact: true }).click();
+      const confirmation = page.getByRole('dialog', { name: '确认发布' });
+      await confirmation.getByLabel('操作原因').fill('复核版本读取');
+      const versions = /\/FILE_PARSE_PROFILE\/demo-batch-document\/versions$/;
+      if (retry) await interrupt(page, versions, 'send', 'GET');
+      const resume = retry ? undefined : await holdRead(page, versions);
+      await confirmation.getByRole('button', { name: '确认发布' }).click();
+      await expect(confirmation).toBeHidden();
+      const selected = history.getByRole('button', { name: '查看版本 2' });
+      const close = history.getByLabel('关闭', { exact: true });
+      if (resume) {
+        await expect(selected).toBeHidden();
+        await close.focus();
+        await resume();
+      } else {
+        const reload = history.getByRole('button', { name: '重新加载' });
+        await expect(reload).toBeFocused();
+        await reload.press('Enter');
+      }
+      await expect(selected).toContainText('当前生效');
+      await expect(history.getByRole('button', { name: '发布', exact: true })).toBeDisabled();
+      await expect(retry ? selected : close).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(history).toBeHidden();
+      await expect(button('更多操作')).toBeFocused();
+    }
+  );
+}
 
 test('解析配置按保存回执更新版本，手动刷新失败不影响已保存值，再次编辑使用新版本', async ({ consolePage: page }) => {
   const { main, save, button, pages, refresh, revision } = await openDraftWorkspace(page);
