@@ -125,6 +125,22 @@ test('账号安全创建、配置权限、明文仅显示一次、停启、重�
   const secret = page.getByLabel('API Key 明文');
   await expect(secret).toHaveValue(/^demo_/);
   const first = await secret.inputValue();
+  const oneTime = page.getByRole('dialog', { name: '保存 API Key' });
+  const copy = await mockClipboard(page, true);
+  const copyButton = oneTime.getByRole('button', { name: '复制 API Key' });
+  await copyButton.click();
+  await expect(oneTime.getByRole('status')).toContainText('手动复制');
+  await expect(secret).toBeFocused();
+  await expect(secret).toHaveCount(1);
+  expect(
+    await secret.evaluate(
+      (input: HTMLInputElement) => input.selectionStart === 0 && input.selectionEnd === input.value.length
+    )
+  ).toBe(true);
+  await copy(oneTime, '复制 API Key', first);
+  await expect(oneTime.getByRole('status')).toContainText('已复制');
+  await copyButton.press('Escape');
+  await expect(oneTime).toBeVisible();
   await page.getByText('我已保存').click();
   await expect(secret).toBeHidden();
   const row = page.locator('tr[data-row-key]').filter({ hasText: '订单运营' });
@@ -139,6 +155,9 @@ test('账号安全创建、配置权限、明文仅显示一次、停启、重�
     if (action === '重置') {
       await expect(secret).toHaveValue(/^demo_/);
       await expect(secret).not.toHaveValue(first);
+      await expect(oneTime.getByRole('status')).toBeHidden();
+      await copy(oneTime, '复制 API Key', await secret.inputValue());
+      await expect(oneTime.getByRole('status')).toContainText('已复制');
       await page.getByText('我已保存').click();
       await expect(secret).toBeHidden();
     } else await expect(row).toContainText('已' + action);

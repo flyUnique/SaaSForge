@@ -36,7 +36,7 @@ import {
   Tag,
   Tree,
   Typography} from 'antd';
-import type { InputProps } from 'antd';
+import type { InputProps, InputRef } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { DataNode } from 'antd/es/tree';
 import dayjs from 'dayjs';
@@ -431,6 +431,30 @@ function IpAllowlistInput({
       </Space.Compact>
     </Space>
   );
+}
+
+function OneTimeKeyField({ value }: { value: string }) {
+  const field = useRef<InputRef>(null);
+  const copy = useSubmissionLock();
+  const [feedback, setFeedback] = useState<string>();
+  async function copySecret() {
+    setFeedback(undefined);
+    try {
+      await navigator.clipboard.writeText(value);
+      setFeedback('API Key 已复制');
+    } catch {
+      field.current?.focus({ cursor: 'all' });
+      setFeedback('无法自动复制，已选中明文，请手动复制。');
+    }
+  }
+  return <>
+    <Space.Compact style={{ width: '100%' }}>
+      <Input ref={field} aria-label="API Key 明文" readOnly value={value} />
+      <Button aria-label="复制 API Key" icon={<CopyOutlined aria-hidden />}
+        loading={copy.pending} onClick={() => void copy.run(copySecret)} />
+    </Space.Compact>
+    {feedback && <div role="status">{feedback}</div>}
+  </>;
 }
 
 type KeyIssuance = {
@@ -1124,19 +1148,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
     });
   }
 
-  async function copySecret() {
-    if (!rawApiKey) {
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(rawApiKey);
-      message.success('API Key 已复制');
-    } catch {
-      message.error('复制失败');
-    }
-  }
-
-    const modalEditor1 = useEditorInteraction({ open: Boolean(dialogMode !== null), busy: saving, onClose: closeDialog });
+  const modalEditor1 = useEditorInteraction({ open: Boolean(dialogMode !== null), busy: saving, onClose: closeDialog });
 
   return <>{feedbackError}
     {navigation.hasRouter && <DraftRouteGuard blocked={false} pending={protectIssuance} />}
@@ -1346,10 +1358,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       >
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
           <Alert message="明文只显示一次，关闭后无法再次查看。" showIcon type="warning" />
-          <Space.Compact style={{ width: '100%' }}>
-            <Input aria-label="API Key 明文" readOnly value={rawApiKey ?? ''} />
-            <Button aria-label="复制 API Key" icon={<CopyOutlined />} onClick={() => void copySecret()} />
-          </Space.Compact>
+          {rawApiKey && <OneTimeKeyField value={rawApiKey} />}
         </Space>
       </Modal>
     </Space>
