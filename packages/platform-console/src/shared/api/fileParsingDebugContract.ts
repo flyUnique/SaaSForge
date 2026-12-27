@@ -74,6 +74,19 @@ function decimalToken(value: string) {
   }
   return value;
 }
+type GoldenLimits = Pick<FileParseGoldenAssertions, 'expectedErrorCode' | 'expectedPageCount' | 'expectedCandidateCount'>
+  & { maximumDifferences: number | null };
+export function goldenAssertionLimitErrors(value: GoldenLimits) {
+  const invalidCount = (count: number | null) =>
+    count !== null && (!Number.isInteger(count) || count < 0 || count > 2_147_483_647);
+  const limit = value.maximumDifferences;
+  return {
+    expectedErrorCode: value.expectedErrorCode !== null && !/^[A-Z][A-Z0-9_]{0,127}$/.test(value.expectedErrorCode),
+    expectedPageCount: invalidCount(value.expectedPageCount),
+    expectedCandidateCount: invalidCount(value.expectedCandidateCount),
+    maximumDifferences: limit === null || !Number.isInteger(limit) || limit < 1 || limit > 1000
+  };
+}
 export function parseFileParseGoldenAssertions(node: JsonSourceNode): FileParseGoldenAssertions {
   const decimals = required(node, 'decimalTolerances'), keys = required(node, 'arrayKeys');
   sourceObject(decimals); sourceObject(keys);
@@ -83,10 +96,10 @@ export function parseFileParseGoldenAssertions(node: JsonSourceNode): FileParseG
     arrayKeys: Object.fromEntries(keys.entries.map(({ key, value }) => [pointer(key), pointer(JSON.parse(value.literal) as unknown)])),
     requiredPaths: metadata(node, 'requiredPaths', pointers), absentPaths: metadata(node, 'absentPaths', pointers),
     canonicalDatePaths: metadata(node, 'canonicalDatePaths', pointers), expectedErrorCode: metadata(node, 'expectedErrorCode', nilText),
-    maximumDifferences: metadata(node, 'maximumDifferences', bounded(1000, 1)),
+    maximumDifferences: metadata(node, 'maximumDifferences', w.integer),
     expectedPageCount: metadata(node, 'expectedPageCount', nilInteger), expectedCandidateCount: metadata(node, 'expectedCandidateCount', nilInteger)
   };
-  if (result.expectedErrorCode !== null && !/^[A-Z][A-Z0-9_]{0,127}$/.test(result.expectedErrorCode)) throw new w.WireContractError('expected error code');
+  if (Object.values(goldenAssertionLimitErrors(result)).some(Boolean)) throw new w.WireContractError('Golden assertion limits or error code');
   return result;
 }
 export function parseFileParseDemoReference(node: JsonSourceNode): FileParseDemoReference {

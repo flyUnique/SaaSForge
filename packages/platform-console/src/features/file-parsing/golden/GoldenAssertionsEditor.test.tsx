@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithDesign } from '../../../test-support/renderWithDesign';
+import { serializeFileParseGoldenAssertions } from '../../../shared/api/fileParsingDebugContract';
 import { GoldenAssertionsEditor, emptyGoldenAssertions } from './GoldenAssertionsEditor';
 afterEach(cleanup);
 it('keeps explicit decimal tokens and invalid drafts; no implicit tolerance or array sorting', () => {
@@ -40,4 +41,31 @@ it.each([
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(validity).toHaveBeenLastCalledWith(true);
   expect(screen.getByLabelText(field + ' 1')).toHaveValue(value);
+});
+
+it.each(['expectedPageCount', 'expectedCandidateCount'] as const)('checks the Java Integer range for %s before submitting', field => {
+  const save = (value: number | null) => serializeFileParseGoldenAssertions({ ...emptyGoldenAssertions(), [field]: value });
+  for (const valid of [null, 0, 2_147_483_647]) expect(() => save(valid)).not.toThrow();
+  for (const invalid of [-1, 0.8, 2_147_483_648]) expect(() => save(invalid)).toThrow();
+});
+
+it('retains invalid count and expected error code drafts and reports all fields until they are corrected', () => {
+  const validity = vi.fn(), change = vi.fn();
+  renderWithDesign(<GoldenAssertionsEditor initial={emptyGoldenAssertions()} onChange={change} onValidityChange={validity} />);
+  const edit = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  for (const [name, draft] of [['预期错误码', 'bad'], ['预期页数', '2.5'], ['预期候选数', '-1'], ['最多展示差异', '1001']]) {
+    edit(name, draft);
+    fireEvent.blur(screen.getByLabelText(name));
+    expect(screen.getByLabelText(name)).toHaveValue(draft);
+    expect(screen.getByLabelText(name)).toHaveAttribute('aria-invalid', 'true');
+    expect(validity).toHaveBeenLastCalledWith(false);
+  }
+  expect(change).toHaveBeenCalledTimes(1);
+  edit('预期错误码', 'ERR_1');
+  edit('预期页数', '2');
+  edit('预期候选数', '0');
+  expect(validity).toHaveBeenLastCalledWith(false);
+  edit('最多展示差异', '1000');
+  expect(validity).toHaveBeenLastCalledWith(true);
+  expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ expectedErrorCode: 'ERR_1', expectedPageCount: 2, expectedCandidateCount: 0, maximumDifferences: 1000 }));
 });

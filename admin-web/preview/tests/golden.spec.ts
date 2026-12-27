@@ -298,7 +298,7 @@ test('批量评估去重、移除、刷新和冻结精确目标，切换运行�
   await expect(main.getByRole('button', { name: /查看运行 \d+/ }).first()).toBeVisible();
 });
 
-test('追加版本逐项填写比较断言，刷新保留草稿并准确保存相邻大整数和小数', async ({ consolePage: page }) => {
+async function revisionEditor(page: Page) {
   const { main, dialog } = await workspace(page);
   await main.getByText('样本库', { exact: true }).click();
   await main.getByRole('button', { name: '查看样本 doc-sample' }).click();
@@ -311,6 +311,11 @@ test('追加版本逐项填写比较断言，刷新保留草稿并准确保存�
   await input('页 10101').check();
   await input('页 10106').check();
   await input('回放 10107').check();
+  return { dialog, input, click };
+}
+
+test('追加版本逐项填写比较断言，刷新保留草稿并准确保存相邻大整数和小数', async ({ consolePage: page }) => {
+  const { dialog, input, click } = await revisionEditor(page);
   await dialog.locator('summary').filter({ hasText: 'Golden JSON 源码' }).click();
   const source = input('Golden JSON 源码');
   const expected =
@@ -354,4 +359,47 @@ test('追加版本逐项填写比较断言，刷新保留草稿并准确保存�
   await expect(dialog).toContainText('0.100000000000000001');
   await expect(dialog).toContainText('"/rows": "/id"');
   await expect(dialog).toContainText('"maximumDifferences": 8');
+});
+
+test('追加版本删除断言行，非法预期错误码和越界计数分别拦截，修正后回读同一版本', async ({ consolePage: page }) => {
+  const { dialog, input, click } = await revisionEditor(page);
+  const save = dialog.getByRole('button', { name: '保存新版本', exact: true });
+  for (const name of ['忽略路径', '必需路径']) {
+    await click('添加' + name);
+    await input(name + ' 1').fill('/retired');
+    await click('添加' + name);
+    await input(name + ' 2').fill('/remaining');
+    await input('删除' + name + ' 1').click();
+    await expect(input(name + ' 1')).toHaveValue('/remaining');
+    await expect(input(name + ' 2')).toHaveCount(0);
+    await input('删除' + name + ' 1').click();
+    await expect(input(name + ' 1')).toHaveCount(0);
+  }
+  await click('添加数组配对键');
+  await input('数组路径 1').fill('/rows');
+  await input('唯一键路径 1').fill('/code');
+  await input('删除数组路径 1').click();
+  await expect(input('数组路径 1')).toHaveCount(0);
+  await expect(save).toBeEnabled();
+  await input('预期错误码').fill('blocked@1');
+  await expect(save).toBeDisabled();
+  await expect(input('预期错误码')).toHaveAttribute('aria-invalid', 'true');
+  await expect(dialog).toContainText('以大写字母开头');
+  await input('预期候选数').fill('2147483648');
+  await input('预期错误码').fill('INPUT_BLOCKED');
+  await expect(dialog).not.toContainText('以大写字母开头');
+  await expect(input('预期候选数')).toHaveValue('2147483648');
+  await expect(save).toBeDisabled();
+  await expect(input('预期候选数')).toHaveAttribute('aria-invalid', 'true');
+  await input('预期候选数').fill('0');
+  await input('预期页数').fill('2147483648');
+  await expect(save).toBeDisabled();
+  await expect(input('预期页数')).toHaveAttribute('aria-invalid', 'true');
+  await input('预期页数').fill('2');
+  await save.click();
+  await expect(dialog).toContainText('版本编号');
+  await click('来源、断言与内容摘要');
+  await expect(dialog).toContainText('"expectedErrorCode": "INPUT_BLOCKED"');
+  await expect(dialog).toContainText('"expectedCandidateCount": 0');
+  await expect(dialog).not.toContainText('/retired');
 });
