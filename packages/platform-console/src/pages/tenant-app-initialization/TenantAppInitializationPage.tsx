@@ -38,9 +38,10 @@ import { usePageFeedback } from '../../shared/design/usePageFeedback';
 
 import { IamInitializationVersionsAction } from '../../features/metadata-change/IamInitializationVersionsAction';
 import { Alert, Button, Card, Checkbox, Collapse, Descriptions, Form, Input, Modal, Select, Space, Tag, Typography } from 'antd';
+import type { InputRef } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { Key } from 'react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAuth } from '../../features/auth/AuthProvider';
 import { PermissionGate } from '../../features/permissions/PermissionGate';
@@ -84,6 +85,8 @@ export function TenantAppInitializationPage() {
   const [executionLoading, setExecutionLoading] = useState(false);
   const [selectedPermissionType, setSelectedPermissionType] = useState<PermissionType>('API');
   const [roleKeyword, setRoleKeyword] = useState('');
+  const roleSearch = useRef<InputRef>(null);
+  const [missingRoles, setMissingRoles] = useState(false);
   const [dataScopeKeyword, setDataScopeKeyword] = useState('');
   const [permissionKeyword, setPermissionKeyword] = useState('');
   const [selectedPermissionRoleCode, setSelectedPermissionRoleCode] = useState<string>();
@@ -349,6 +352,7 @@ export function TenantAppInitializationPage() {
   async function openVersionDrawer(template: IamTenantAppInitializationTemplate) {
     const active = requests.begin('versionEditor');
     setPublicationSection('summary');
+    setMissingRoles(false);
     setRoleKeyword('');
     setDataScopeKeyword('');
     setPermissionKeyword('');
@@ -398,6 +402,7 @@ export function TenantAppInitializationPage() {
     if (modalEditor1.isLocked() || publishing) return;
     modalEditor1.markDirty();
     const nextRoleCodes = keys.map(String);
+    if (nextRoleCodes.length) setMissingRoles(false);
     const nextRoleCodeSet = new Set(nextRoleCodes);
     setSelectedRoleCodes(nextRoleCodes);
     setSelectedPermissionRoleCode((current) => (
@@ -441,7 +446,8 @@ export function TenantAppInitializationPage() {
     const roles = toRoleDefinitions(selectedRoleCodes, roleByCode);
     const roleCodes = new Set(roles.map((role) => role.roleCode));
     if (roles.length === 0) {
-      message.error('至少需要配置一个角色');
+      setMissingRoles(true);
+      setPublicationSection('roles');
       return;
     }
     const dataScopes = toDataScopeDefinitions(selectedDataScopeKeys, dataScopeByKey);
@@ -470,7 +476,7 @@ export function TenantAppInitializationPage() {
       closeVersionDrawer();
       await refreshSelectedApp();
     } catch (error) {
-      message.error(initializationErrorMessage(error, '配置版本发布失败'));
+      modalEditor1.setError(initializationErrorMessage(error, '配置版本发布失败'));
     } finally {
       setPublishing(false);
     }
@@ -540,6 +546,12 @@ export function TenantAppInitializationPage() {
 
   const publicationReady = Boolean(selectedTemplate && !versionLoading && !versionError && !configurationPending);
   const modalEditor1 = useEditorInteraction({ open: Boolean(versionDrawerOpen), identity: selectedTemplateId, busy: publishing, onClose: closeVersionDrawer });
+
+  useEffect(() => {
+    if (versionDrawerOpen && missingRoles && publicationSection === 'roles' && !modalEditor1.pending) {
+      roleSearch.current?.focus();
+    }
+  }, [versionDrawerOpen, missingRoles, publicationSection, modalEditor1.pending]);
 
   const executionGuard = useDraftNavigationGuard(executionDirty || submitting || modalEditor1.dirty || publishing, undefined, { pending: submitting || publishing || modalEditor1.pending });
 
@@ -721,7 +733,8 @@ export function TenantAppInitializationPage() {
             { key: 'roles', label: '角色定义', forceRender: true, children: <>
           <Card size="small" title="从现有角色勾选">
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
-              <Input disabled={modalEditor1.pending} aria-label="查找角色编码 / 名称 / 用户类型 / 说明"
+              {missingRoles && <Alert type="error" showIcon message="至少需要配置一个角色" />}
+              <Input ref={roleSearch} disabled={modalEditor1.pending} aria-label="查找角色编码 / 名称 / 用户类型 / 说明"
                 allowClear
                 placeholder="查找角色编码 / 名称 / 用户类型 / 说明"
                 value={roleKeyword}

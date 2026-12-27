@@ -52,7 +52,7 @@ const suites = [
   [/^platform\/user-sync$/, 'messaging', 'tenantMembers'],
   [/^platform\/metadata-releases(?:\/.*)?$/, 'releases', 'linkedTabs'],
   [/^platform\/tenants$/, 'tenants', 'tenantInitialization', 'tenantAccess', 'tenantMembers', 'tenantLifecycle'],
-  [/^platform\/tenant-app-initialization$/, 'tenants', 'tenantInitialization'],
+  [/^platform\/tenant-app-initialization$/, 'tenants', 'tenantInitialization', 'tenantPublication'],
   [/^platform\/agents$/, 'agents', 'agentResources', 'agentRuns', 'agentRecovery'],
   [/^platform\/agents\/:definitionId\/studio$/, 'studio', 'agentResources', 'agentRecovery'],
   [/^platform\/ai\/(?:models|invocations|use-cases)$/, 'ai', 'aiScope'],
