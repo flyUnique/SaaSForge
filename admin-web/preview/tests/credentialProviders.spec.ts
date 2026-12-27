@@ -256,3 +256,35 @@ test('登记 MinIO 保留独立区域，重新进入后选择凭据再放弃，�
   await open.click();
   await expect(revision.getByRole('button', { name: '绑定凭据', exact: true })).toBeDisabled();
 });
+
+for (const width of [390, 1366]) {
+  test('服务配置菜单按键浏览、Esc 和三类抽屉逐层关闭均回到原按钮 ' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: 810 });
+    const trigger = page.getByRole('button', { name: '服务配置', exact: true });
+    const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
+    const areas = ['HTTP 服务商', '对象存储目标', '原生供应商凭据'];
+    const first = item(areas[0]);
+    await trigger.press('ArrowDown');
+    await expect(first).toBeFocused();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(first).toBeHidden();
+    await expect(trigger).toBeFocused();
+    for (const [index, area] of areas.entries()) {
+      await trigger.press('Enter');
+      await expect(first).toBeFocused();
+      for (let step = 0; step < index; step++) await page.keyboard.press('ArrowDown');
+      await expect(item(area)).toBeFocused();
+      await page.keyboard.press('Enter');
+      const drawer = page.getByRole('dialog', { name: area, exact: true });
+      await expect(drawer).toBeVisible();
+      await expect(first).toBeHidden();
+      if (index === 1) await drawer.getByText('关闭', { exact: true }).click();
+      else if (index === 2) await drawer.getByLabel('关闭', { exact: true }).click();
+      else await page.keyboard.press('Escape');
+      await expect(drawer).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    }
+  });
+}

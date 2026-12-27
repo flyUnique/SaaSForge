@@ -1,6 +1,7 @@
+import { ActionMenu } from '../../shared/design/ActionMenu';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { DownOutlined } from '@ant-design/icons';
-import { Button, Dropdown } from 'antd';
+import { Button } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
 import type { CredentialRecordScope } from '../../entities/credential/types';
@@ -22,15 +23,19 @@ function CredentialScopeWorkspace({ scope }: { scope: CredentialRecordScope }) {
   const canReadProviders = usePermission(['credential:http-provider:read']);
   const [settings, setSettings] = useState<{ area: SettingsArea; open: boolean }>();
   const [httpOverlayOpen, setHttpOverlayOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const areas: SettingsArea[] = canReadProviders ? ['http'] : [];
   if (scope === 'platform') areas.push('storage', 'native');
 
   const actions = scope === 'platform' ? (
-    <Dropdown trigger={['click']} menu={{ items: areas.map(key => ({ key, label: settingsLabels[key] })),
-      onClick: ({ key }) => setSettings({ area: key as SettingsArea, open: true }) }}>
-      <Button ref={trigger} aria-haspopup="menu" icon={<DownOutlined aria-hidden />} iconPosition="end">服务配置</Button>
-    </Dropdown>
+    <ActionMenu aria-label="服务配置" icon={<DownOutlined aria-hidden />} iconPosition="end"
+      items={areas.map(area => ({
+        key: area, label: settingsLabels[area],
+        onClick: button => {
+          trigger.current = button;
+          setSettings({ area, open: true });
+        }
+      }))}>服务配置</ActionMenu>
   ) : canReadProviders && (
     <Button ref={trigger} onClick={() => setSettings({ area: 'http', open: true })}>{settingsLabels.http}</Button>
   );
