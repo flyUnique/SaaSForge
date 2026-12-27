@@ -45,7 +45,8 @@ function scalar(input: BiScalarPayload): ReportScalar {
 // Match the reporting adapter, including exposed viewer filters and pinned BI versions.
 export function reportDataset(
   row: { code: string; name: string; enabled: boolean },
-  version: Fields & { versionId: string; revisionNo: number }
+  version: Fields & { versionId: string; revisionNo: number },
+  requireQuery: () => void
 ) {
   const parameters = datasetParametersFromSchema(String(version.parameterSchemaSnapshot));
   const filters = new Map<string, { type: BiScalarPayloadType; required: boolean }>();
@@ -81,6 +82,7 @@ export function reportDataset(
 
   function read(binding: Binding, values: Record<string, ReportScalar>): ReportTableView {
     if (!row.enabled) throw new MockFailure('关联数据集已停用，请检查 ' + row.name);
+    requireQuery();
     const viewerFilterValues: Record<string, BiScalarPayload> = Object.create(null);
     for (const [key, filter] of filters) {
       const input = values[key];

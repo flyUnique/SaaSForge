@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, mockClipboard, openMenu, platform, test } from './console';
+import { choose, mockClipboard, openMenu, platform, switchTenant, test } from './console';
 import { changeDatasetStatus } from './datasets';
 
 async function addDataset(page: Page, query: string) {
@@ -23,6 +23,47 @@ async function pickChartItem(page: Page, label: string, text: string) {
     .click();
   await expect(field).toHaveAttribute('aria-expanded', 'false');
 }
+
+test('同一应用在两个租户接续编辑数据集，发布记录和停启状态同步，预览筛选不会沿用', async ({ consolePage: page }) => {
+  const editor = await addDataset(page, 'sales_region_query');
+  await editor.getByLabel('保存草稿').click();
+  const main = page.locator('main');
+  const region = main.getByLabel('region 预览值');
+  await region.fill('华南');
+  await main.getByLabel('预览', { exact: true }).click();
+  await expect(main.getByRole('cell', { name: '华南', exact: true })).toBeVisible();
+  await main.getByText('返回数据集列表').click();
+  const row = main.locator('tr[data-row-key]').filter({ hasText: 'WEEKLY_SALES' });
+  await expect(row).toHaveCount(1);
+  await switchTenant(page, '研发租户');
+  await openMenu(page, '/platform/bi/datasets');
+  await expect(row).toHaveCount(1);
+  await row.getByText('编辑草稿').click();
+  await expect(region).toHaveValue('');
+  await expect(main).not.toContainText('预览成功');
+  await main.getByLabel('名称', { exact: true }).fill('每周销售汇总');
+  await main.getByLabel('保存草稿').click();
+  await main.getByLabel('校验', { exact: true }).click();
+  await main.getByLabel('发布', { exact: true }).click();
+  await expect(main).toContainText('版本定义只读');
+  await main.getByText('返回数据集列表').click();
+  await expect(row).toContainText('已停用');
+  await changeDatasetStatus(page, 'WEEKLY_SALES', '启用');
+  await switchTenant(page, '演示租户');
+  await openMenu(page, '/platform/bi/datasets');
+  await expect(row).toContainText('每周销售汇总');
+  await expect(row).toContainText('已启用');
+  await row.getByText('版本历史').click();
+  const history = page.getByRole('dialog');
+  await expect(history).toContainText('1 条记录');
+  await expect(history).toContainText('当前生效');
+  await page.keyboard.press('Escape');
+  await expect(history).toBeHidden();
+  await changeDatasetStatus(page, 'WEEKLY_SALES', '停用');
+  await switchTenant(page, '研发租户');
+  await openMenu(page, '/platform/bi/datasets');
+  await expect(row).toContainText('已停用');
+});
 
 test('数据集校验不得超过来源查询的行数和超时，修正后才能发布', async ({ consolePage: page }) => {
   const editor = await addDataset(page, 'sales_daily_query');

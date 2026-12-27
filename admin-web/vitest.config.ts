@@ -19,7 +19,11 @@ export default defineConfig({
     exclude: [...platformConsoleOptimizeDepsExclude]
   },
   test: {
-    include: ['admin-web/src/**/*.test.{ts,tsx}', 'packages/platform-console/src/**/*.test.{ts,tsx}'],
+    include: [
+      'admin-web/src/**/*.test.{ts,tsx}',
+      'admin-web/preview/mocks/**/*.test.ts',
+      'packages/platform-console/src/**/*.test.{ts,tsx}'
+    ],
     environment: 'jsdom',
     setupFiles: [testSetupFile],
     // Large console workspaces are expensive to mount in JSDOM. Leave CPU and memory for the host.

@@ -203,29 +203,34 @@ export function createExchange(
     catalog.unshift(entry);
   }
 
+  function availableQuery(entry: (typeof catalog)[number], selection: 'current' | 'pinned') {
+    const query = queries.items.find((item) => item.id === entry.queryId && item.metadataScope === 'APP');
+    const version = queries.versions.find(
+      (item) => item.resourceId === entry.queryId && item.versionId === entry.queryVersionId
+    );
+    if (!query?.enabled || !version || !['PUBLISHED', 'ARCHIVED'].includes(version.status)) return false;
+    const source = sources.items.find((item) => item.id === entry.dataSourceId && item.metadataScope === 'APP');
+    if (!source?.enabled || !grants.has(source.id)) return false;
+    const bound = sources.versions.find(
+      (item) => item.resourceId === source.id && item.versionId === entry.dataSourceVersionId
+    );
+    if (!bound || !['PUBLISHED', 'ARCHIVED'].includes(bound.status)) return false;
+    if (selection === 'current') {
+      if (query.currentPublishedVersionId !== version.versionId || version.status !== 'PUBLISHED') return false;
+      if (source.currentPublishedVersionId !== bound.versionId && !queryConfigurations.get(version.versionId))
+        return false;
+    }
+    return configured(source, bound);
+  }
+
   function publishedQueries() {
-    // Keep pinned snapshots for existing datasets, but offer only currently usable queries to new ones.
-    const available = new Set(
-      sources.items
-        .filter(
-          (row) =>
-            row.enabled &&
-            row.metadataScope === 'APP' &&
-            grants.has(row.id) &&
-            sources.versions.some(
-              (version) => version.versionId === row.currentPublishedVersionId && configured(row, version)
-            )
-        )
-        .map((row) => row.currentPublishedVersionId)
-    );
-    const currentQueries = new Set(
-      queries.items
-        .filter((row) => row.enabled && row.metadataScope === 'APP')
-        .map((row) => row.currentPublishedVersionId)
-    );
-    return catalog.filter(
-      (entry) => currentQueries.has(entry.queryVersionId) && available.has(entry.dataSourceVersionId)
-    );
+    return catalog.filter((entry) => availableQuery(entry, 'current'));
+  }
+
+  function requirePinnedQuery(id: unknown) {
+    const entry = catalog.find((query) => query.queryVersionId === id);
+    if (!entry || !availableQuery(entry, 'pinned'))
+      throw new MockFailure('当前租户的查询版本或数据源授权不可用', 409, 'BI_QUERY_UNAVAILABLE');
   }
   // Match the native exchange version providers. Compare configuration, without row IDs or workflow status.
   async function configuration(kind: string, version: Version): Promise<Fields> {
@@ -605,5 +610,15 @@ export function createExchange(
         targetConfigRevision: configRevisionId
       }));
   }
-  return { handle, catalog, publishedQueries, releaseSources, releasePublication, sourceForRelease, bindingCandidates };
+  return {
+    appId: app.appId,
+    handle,
+    catalog,
+    publishedQueries,
+    requirePinnedQuery,
+    releaseSources,
+    releasePublication,
+    sourceForRelease,
+    bindingCandidates
+  };
 }

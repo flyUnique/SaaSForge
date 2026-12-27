@@ -330,18 +330,33 @@ function seed() {
   return { resources, versions };
 }
 
-export function createBiDemo({
-  catalog: entries,
-  publishedQueries
-}: Pick<ReturnType<typeof createExchange>, 'catalog' | 'publishedQueries'>) {
+export function createBiApplication(appId: string) {
+  let sequence = 100;
+  return {
+    appId,
+    ...seed(),
+    nextId: () => String(++sequence),
+    seededAt: new Date().toISOString(),
+    changeTimes: new WeakMap<Version | Summary, string>()
+  };
+}
+
+export function createBiDemo(
+  {
+    appId,
+    catalog: entries,
+    publishedQueries,
+    requirePinnedQuery
+  }: Pick<ReturnType<typeof createExchange>, 'appId' | 'catalog' | 'publishedQueries' | 'requirePinnedQuery'>,
+  app: ReturnType<typeof createBiApplication>
+) {
+  if (app.appId !== appId) throw new MockFailure('数据集和查询不属于同一应用', 403);
+  // Definitions and revisions are App metadata. Each tenant retains its own query access and share session.
+  const { resources, versions, nextId, seededAt, changeTimes } = app;
   function requireValidDataset(dataset: Version) {
     const issue = datasetIssues(dataset, publishedQueries())[0];
     if (issue) throw new MockFailure(issue.message, 400, issue.code);
   }
-  const { resources, versions } = seed();
-  // Change times belong to metadata history, not the strict BI editor response.
-  const seededAt = new Date().toISOString();
-  const changeTimes = new WeakMap<Version | Summary, string>();
   function recordChange<T extends Version | Summary>(item: T) {
     changeTimes.set(item, new Date().toISOString());
     return item;
@@ -351,7 +366,6 @@ export function createBiDemo({
     recordChange(item);
   }
   const shares = createShareSession();
-  let sequence = 100;
   const resource = (kind: Kind, id: unknown) => requireRecord(resources[kind].find((row) => row[kind + 'Id'] === id));
   const version = (kind: Kind, id: unknown) => requireRecord(versions[kind].find((row) => row.versionId === id));
 
@@ -397,7 +411,7 @@ export function createBiDemo({
     if (resources[kind].some((row) => row.code === code && (!semantic || row.datasetId === body.datasetId))) {
       throw new MockFailure('编码已存在，请更换编码后重试');
     }
-    const id = String(++sequence);
+    const id = nextId();
     const identity = { [kind + 'Id']: id };
     const summary: Summary = {
       ...identity,
@@ -429,7 +443,7 @@ export function createBiDemo({
     const base = requireRecord(history.find((row) => row.status === 'PUBLISHED') ?? history.at(-1));
     const draft: Version = {
       ...structuredClone(base),
-      versionId: String(++sequence),
+      versionId: nextId(),
       versionNo: '1',
       revisionNo: history.length + 1,
       status: 'DRAFT',
@@ -472,7 +486,9 @@ export function createBiDemo({
     const summary = resource(kind, current[kind + 'Id']);
     if (method === 'POST' && action === 'preview') {
       if (kind === 'dataset') {
-        requireValidDataset(current);
+        if (current.status === 'DRAFT') requireValidDataset(current);
+        else if (['PUBLISHED', 'ARCHIVED'].includes(current.status)) requirePinnedQuery(current.queryVersionId);
+        else throw new MockFailure('数据集版本不可用', 409, 'BI_DEPENDENCY_UNAVAILABLE');
         return datasetResult(current, body);
       }
       if (kind === 'chart') {
@@ -587,7 +603,9 @@ export function createBiDemo({
     if (!resource('chart', chart.chartId).enabled || (chart.status !== 'PUBLISHED' && chart.status !== 'ARCHIVED')) {
       throw new MockFailure('看板依赖已不可用', 409, 'BI_DEPENDENCY_UNAVAILABLE');
     }
-    return { chart, ...chartSources(chart, 'pinned') };
+    const sources = chartSources(chart, 'pinned');
+    requirePinnedQuery(sources.dataset.queryVersionId);
+    return { chart, ...sources };
   }
 
   function requireDashboardSources(draft: Fields) {
@@ -696,7 +714,7 @@ export function createBiDemo({
         for (const widget of rows(definition.widgets)) pinnedChart(widget.chartVersionId);
       };
       requireDependencies();
-      const shareLinkId = String(++sequence);
+      const shareLinkId = nextId();
       const expiresAt = Date.now() + 7 * 86400000;
       return {
         shareLinkId,
@@ -847,7 +865,7 @@ export function createBiDemo({
       const row = resource('dataset', data.datasetId);
       if (pinned ? !pinned.includes(data.versionId) : !row.enabled || row.currentPublishedVersionId !== data.versionId)
         return [];
-      return [reportDataset(row, data)];
+      return [reportDataset(row, data, () => requirePinnedQuery(data.queryVersionId))];
     });
   }
 
@@ -902,7 +920,7 @@ export function createBiDemo({
       const published: Version = {
         ...structuredClone(source),
         ...references(kind, source, resolve),
-        versionId: String(++sequence),
+        versionId: nextId(),
         revisionNo:
           1 + Math.max(...versions[kind].filter((row) => row[key] === item[key]).map((row) => row.revisionNo)),
         versionNo: '1',

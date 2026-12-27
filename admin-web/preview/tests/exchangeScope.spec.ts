@@ -124,17 +124,22 @@ test('查询选择和数据集目录按当前租户的数据源授权与启停�
   expect(a.publishedQueries().some((item) => item.queryCode === queryCode)).toBe(true);
   expect(other.publishedQueries().some((item) => item.queryCode === queryCode)).toBe(false);
   const selection = () => b.request(route + '/selection');
+  const runPinned = () => b.requirePinnedQuery(config.versionId);
+  expect(runPinned).toThrow('授权');
   const listed = () => b.publishedQueries().some((item) => item.queryCode === queryCode);
   await expect(selection()).rejects.toThrow('授权');
   expect(listed()).toBe(false);
   await b.request(path + '/grants', {});
   await expect(selection()).resolves.toMatchObject({ queryId: query.id, versionId: config.versionId });
   expect(listed()).toBe(true);
+  expect(runPinned).not.toThrow();
   await a.request(path + '/disable', {});
+  expect(runPinned).toThrow('授权');
   await expect(selection()).rejects.toThrow();
   expect(listed()).toBe(false);
   await a.request(path + '/enable', {});
   expect(listed()).toBe(true);
+  expect(runPinned).not.toThrow();
 });
 
 test('数据库连接绑定同一归属的凭据版本，不能复用无效引用或把旧版本自动换成新凭据', async () => {

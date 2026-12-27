@@ -29,7 +29,7 @@ import { consoleApp, createTenantCatalog, createTenants, demoAdminUserId } from 
 import { createPermissionCatalog, createSecurity } from './security';
 import { createExchange } from './exchange';
 import { createExchangeApplication } from './exchangeCatalog';
-import { createBiDemo } from './bi';
+import { createBiApplication, createBiDemo } from './bi';
 import { createCredentialCatalog, createCredentialsDemo } from './credentials';
 import { createFilesDemo } from './files';
 import { createOperationsDemo } from './operations';
@@ -44,6 +44,7 @@ function applicationCredentials() {
 }
 let shared = applicationCredentials();
 let exchangeApp = createExchangeApplication(consoleApp.appId);
+let biApp = createBiApplication(consoleApp.appId);
 let sandboxCatalog = createSandboxCatalog();
 let agentApp = createAgentApplication(consoleApp.appId);
 let aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
@@ -85,7 +86,7 @@ function createSession(tenantId: string) {
   const contracts = createContracts(tenantId, consoleApp.appId, files, operations.enqueue);
   const documents = createDocuments(files, tenantId, contracts.referencesMapping);
   const exchange = createExchange(tenantId, files, exchangeApp, credentials);
-  const bi = createBiDemo(exchange);
+  const bi = createBiDemo(exchange, biApp);
   const reports = createReportsDemo(bi.reportDatasets, files);
   return {
     resolvePreview: files.resolvePreview,
@@ -213,6 +214,7 @@ export function resetDemo() {
   cacheFor = createCacheCatalog();
   shared = applicationCredentials();
   exchangeApp = createExchangeApplication(consoleApp.appId);
+  biApp = createBiApplication(consoleApp.appId);
   sandboxCatalog = createSandboxCatalog();
   agentApp = createAgentApplication(consoleApp.appId);
   aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
