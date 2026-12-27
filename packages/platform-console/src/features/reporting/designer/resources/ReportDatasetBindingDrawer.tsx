@@ -1,6 +1,6 @@
 import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../../../shared/design/DetailDrawer';
 import { Alert, Button, Checkbox, Form, Input, InputNumber, Select, Space, Typography } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useEditorInteraction } from '../../../../shared/hooks/useEditorInteraction';
 
 import type { ReportDefinitionPayload } from '../../../../entities/reporting/definitionTypes';
@@ -57,7 +57,7 @@ export function ReportDatasetBindingDrawer({
     return () => onEditingChange?.(false);
   }, [open, dirty, onEditingChange]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) {
       setSelection(undefined);
       setState(bindingState(existing, definition));
@@ -196,7 +196,7 @@ export function ReportDatasetBindingDrawer({
       style={{ marginBottom: 16 }}
     />}
     <Form scrollToFirstError={{ focus: true }} layout="vertical">
-      <Form.Item label="数据集键"><Input {...control('datasetKey')} aria-label="数据集键" disabled={!editable} value={state.datasetKey} onChange={(event) => setState((current) => ({ ...current, datasetKey: event.target.value }))} />{feedback('datasetKey')}</Form.Item>
+      <Form.Item label="数据集键"><Input {...control('datasetKey')} aria-label="数据集键" disabled={!editable} value={state.datasetKey} onChange={({ target: { value } }) => setState(current => ({ ...current, datasetKey: value }))} />{feedback('datasetKey')}</Form.Item>
       <Form.Item label="已发布数据集">
         <Select {...(catalogPage ? search.selectProps : { showSearch: true, optionFilterProp: 'label' })}
           {...control('catalog')} aria-label="已发布数据集" disabled={!canSelect || empty} value={state.datasetVersionId}

@@ -6,7 +6,7 @@ import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../../.
 import { useConfirmAction } from '../../../../shared/design/useFeedback';
 import { useEditorInteraction } from '../../../../shared/hooks/useEditorInteraction';
 import { Button, Form, Input, InputNumber, Select, Space, Switch } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 
 import type { ReportDefinitionPayload } from '../../../../entities/reporting/definitionTypes';
 import type { ReportScalar } from '../../../../entities/reporting/formulaTypes';
@@ -60,7 +60,7 @@ export function ReportParameterDrawer({
     return () => onEditingChange?.(false);
   }, [open, dirty, onEditingChange]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) {
       setState(formState(existing));
     }
@@ -131,7 +131,7 @@ export function ReportParameterDrawer({
   >
     <Form scrollToFirstError={{ focus: true }} layout="vertical">
       <Form.Item label="参数键">
-        <Input {...field('key')} aria-label="参数键" value={state.parameterKey} disabled={disabled} onChange={(event) => setState((current) => ({ ...current, parameterKey: event.target.value }))} />
+        <Input {...field('key')} aria-label="参数键" value={state.parameterKey} disabled={disabled} onChange={({ target: { value } }) => setState(current => ({ ...current, parameterKey: value }))} />
         {feedback('key')}
       </Form.Item>
       <Form.Item label="参数类型">

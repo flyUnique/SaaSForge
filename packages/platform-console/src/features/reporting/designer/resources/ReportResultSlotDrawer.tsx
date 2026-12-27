@@ -1,6 +1,6 @@
 import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../../../shared/design/DetailDrawer';
 import { Button, Checkbox, Form, Input, Radio, Select, Space } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { useEditorInteraction } from '../../../../shared/hooks/useEditorInteraction';
 
 import type { ReportDefinitionPayload, ReportResultSlotDefinition } from '../../../../entities/reporting/definitionTypes';
@@ -59,7 +59,7 @@ export function ReportResultSlotDrawer({
     return () => onEditingChange?.(false);
   }, [open, dirty, onEditingChange]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) {
       setState(slotState(existing));
     }
@@ -181,7 +181,7 @@ export function ReportResultSlotDrawer({
     footer={<Space wrap><Button onClick={() => void editor.close()}>取消</Button><Button type="primary" disabled={!editable} onClick={save}>保存结果槽位</Button></Space>}
   >
     <Form scrollToFirstError={{ focus: true }} layout="vertical">
-      <Form.Item label="槽位键"><Input {...field('slotKey')} aria-label="槽位键" disabled={!editable} value={state.slotKey} onChange={(event) => setState((current) => ({ ...current, slotKey: event.target.value }))} />{feedback('slotKey')}</Form.Item>
+      <Form.Item label="槽位键"><Input {...field('slotKey')} aria-label="槽位键" disabled={!editable} value={state.slotKey} onChange={({ target: { value } }) => setState(current => ({ ...current, slotKey: value }))} />{feedback('slotKey')}</Form.Item>
       <Form.Item label="Slot 类型"><Select showSearch optionFilterProp="label" aria-label="Slot 类型" disabled={!editable} value={state.type} options={Object.entries(resultSlotLabels).map(([value, label]) => ({ value, label }))} onChange={setType} /></Form.Item>
       {state.type === 'SCALAR' && sourceSelect('cellKey', '单元格', sourceOptions.cells)}
       {state.type === 'TABLE' && <>

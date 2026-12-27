@@ -635,6 +635,35 @@ test('参数默认值拒绝不存在的日期并可原地修正，日期时间�
   await expect(time).toHaveValue(when.replace('T', ' '));
 });
 
+test('连续用键盘重开参数、数据集和槽位，首笔输入不会被上一次的关闭动画清空', async ({ consolePage: page }) => {
+  const { btn } = await startReport(page, false);
+  for (const [open, name] of [
+    ['新增参数', '参数键'],
+    ['新增数据集', '数据集键'],
+    ['新增结果槽位', '槽位键']
+  ]) {
+    const trigger = btn(open);
+    const input = page.getByRole('dialog', { name: open }).getByLabel(name, { exact: true });
+    await trigger.press('Enter');
+    await input.fill('first');
+    await input.press('Escape');
+    await btn('放弃修改').click();
+    await expect(trigger).toBeFocused();
+    await trigger.press('Enter');
+    await input.fill('second');
+    await input.press('Escape');
+    await btn('继续编辑').click();
+    await expect(input).toHaveValue('second');
+    await input.press('Escape');
+    await btn('放弃修改').click();
+    await expect(trigger).toBeFocused();
+    await trigger.press('Enter');
+    await expect(input).toHaveValue('');
+    await input.press('Escape');
+    await expect(trigger).toBeFocused();
+  }
+});
+
 test('标量与单元格范围缺项回到对应字段，键冲突和切换类型不遗留错误', async ({ consolePage: page }) => {
   const { btn, go, formula, saveAndCheck } = await startReport(page, false);
   for (const [pos, value] of [
