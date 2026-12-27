@@ -47,7 +47,11 @@ export async function selectMenu(page: Page, field: Locator) {
   const menu = await field.getAttribute('aria-controls');
   const dropdown = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
   // A closing dropdown can remain visible while its successor opens.
-  return menu ? dropdown.filter({ has: page.locator('[id="' + menu + '"]') }) : dropdown;
+  const current = menu ? dropdown.filter({ has: page.locator('[id="' + menu + '"]') }) : dropdown;
+  // rc-trigger mounts offscreen for measurement. Scrolling an option into view at that
+  // point can move the drawer, dismiss the menu and detach the list before the click.
+  await expect(current).toBeInViewport();
+  return current;
 }
 
 export async function choose(page: Page, field: Locator, value: string, search?: string) {
