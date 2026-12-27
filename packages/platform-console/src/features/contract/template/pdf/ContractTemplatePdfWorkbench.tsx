@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Empty, Input, InputNumber, Select, Space, Spin, Typography } from 'antd';
+import { Alert, Button, Card, Empty, Input, type InputRef, InputNumber, Select, Space, Spin, Typography } from 'antd';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type {
   ContractSignFieldDefinition,
@@ -33,6 +33,7 @@ export type ContractTemplatePdfWorkbenchProps = {
   fields: ContractSignFieldDefinition[];
   sampleData?: JsonObject;
   readonly?: boolean;
+  focusFieldKey?: { index: number };
   onEditFieldsJson?: () => void;
   showLifecycleActions?: boolean;
   onFieldsChange: (fields: ContractSignFieldDefinition[]) => void;
@@ -50,6 +51,7 @@ export function ContractTemplatePdfWorkbench({
   fields,
   sampleData,
   readonly = false,
+  focusFieldKey,
   onEditFieldsJson,
   showLifecycleActions = true,
   onFieldsChange,
@@ -68,6 +70,14 @@ export function ContractTemplatePdfWorkbench({
   const [selection, setSelection] = useState(0);
   const index = selection < fields.length ? selection : 0;
   const selected = fields[index];
+  const keyInput = useRef<InputRef>(null);
+  useEffect(() => {
+    if (!focusFieldKey) return;
+    setSelection(focusFieldKey.index);
+    const frame = window.requestAnimationFrame(() => keyInput.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusFieldKey]);
+
   const keyErrorId = useId();
   const keyError = !selected || readonly ? undefined
     : !selected.fieldKey.trim() ? '请输入字段标识。'
@@ -237,7 +247,7 @@ export function ContractTemplatePdfWorkbench({
               </label>}
               <label className="contract-template-pdf-workbench__form-field">
                 <Typography.Text>字段标识</Typography.Text>
-                <Input aria-label="字段标识" disabled={readonly} value={selected.fieldKey}
+                <Input ref={keyInput} aria-label="字段标识" disabled={readonly} value={selected.fieldKey}
                   aria-invalid={Boolean(keyError)} aria-describedby={keyError ? keyErrorId : undefined}
                   status={keyError ? 'error' : undefined}
                   onChange={(event) => updateSelected({ fieldKey: event.target.value })} />

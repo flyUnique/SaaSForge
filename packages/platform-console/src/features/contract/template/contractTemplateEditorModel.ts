@@ -370,21 +370,29 @@ function validateSignerSchema(
   return errors;
 }
 
+export function signFieldKeyErrors(fields: Pick<ContractSignFieldDefinition, 'fieldKey'>[]) {
+  const errors = new Map<number, string>();
+  const seen = new Set<string>();
+  fields.forEach((field, index) => {
+    const key = field.fieldKey?.trim();
+    if (!key) errors.set(index, `签署区第 ${index + 1} 行：区域标识不能为空`);
+    else if (seen.has(key)) errors.set(index, `签署区 ${key}：区域标识重复`);
+    else seen.add(key);
+  });
+  return errors;
+}
+
 function validateSignFieldSchema(
   fields: ContractSignFieldDefinition[],
   signers: ContractSignerDefinition[]
 ): string[] {
   const errors: string[] = [];
-  const fieldKeys = new Set<string>();
+  const keyErrors = signFieldKeyErrors(fields);
   const signerKeys = new Set(signers.map((signer) => signer.signerKey));
   fields.forEach((field, index) => {
     const label = fieldLabel(field, index);
-    if (!field.fieldKey?.trim()) {
-      errors.push(`签署区第 ${index + 1} 行：区域标识不能为空`);
-    } else if (fieldKeys.has(field.fieldKey)) {
-      errors.push(`签署区 ${field.fieldKey}：区域标识重复`);
-    }
-    fieldKeys.add(field.fieldKey);
+    const keyError = keyErrors.get(index);
+    if (keyError) errors.push(keyError);
     if (!field.signerKey?.trim()) {
       errors.push(`${label}：请选择签署角色`);
     } else if (!signerKeys.has(field.signerKey)) {

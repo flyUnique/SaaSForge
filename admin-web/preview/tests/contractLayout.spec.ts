@@ -258,3 +258,49 @@ test('只读版切到空页仍可定位选中签署区，返回原页并聚焦�
   await expect.poll(async () => (await field.boundingBox())!.x).toBe(left);
   await expect(editor.getByRole('button', { name: '删除当前签署区' })).toBeDisabled();
 });
+
+test('签署区标识有误时从基础配置保存应返回版面并选中错误字段，修正后签署区下拉切换页面', async ({
+  consolePage: page
+}) => {
+  const { editor, field, refresh } = await openDraft(page);
+  const action = (name: string) => editor.getByRole('button', { name, exact: true });
+  const page2 = action('第 2 页 · 0 个签署区');
+  const picker = editor.getByRole('combobox', { name: '选择签署区' });
+  const key = editor.getByRole('textbox', { name: '字段标识', exact: true });
+  const basic = editor.getByRole('tab', { name: '基础配置' });
+  const layout = editor.getByRole('tab', { name: '签署版面' });
+  await page2.click();
+  await action('新增坐标签署区').click();
+  await key.fill('');
+  await expect(key).toHaveAttribute('aria-invalid', 'true');
+  await expect(editor).toContainText('请输入字段标识');
+  await basic.click();
+  await action('保存草稿').click();
+  await expect(layout).toHaveAttribute('aria-selected', 'true');
+  await expect(key).toBeFocused();
+  await key.fill(' OUR_SEAL ');
+  await expect(editor).toContainText('标识已存在');
+  await action('保存草稿').click();
+  await expect(key).toBeFocused();
+  await expect(key).toHaveAttribute('aria-invalid', 'true');
+  await key.fill('PAGE_TWO');
+  await expect(key).toHaveAttribute('aria-invalid', 'false');
+  await refresh();
+  await expect(action('第 2 页 · 1 个签署区')).toHaveAttribute('aria-pressed', 'true');
+  await choose(page, picker, '1 · OUR_SEAL');
+  await expect(field).toBeVisible();
+  await expect(key).toHaveValue('OUR_SEAL');
+  await choose(page, picker, '2 · PAGE_TWO');
+  await expect(key).toHaveValue('PAGE_TWO');
+  await expect(action('第 2 页 · 1 个签署区')).toHaveAttribute('aria-pressed', 'true');
+  await action('保存草稿').click();
+  await expect(action('后端校验')).toBeEnabled();
+  await editor.getByText('返回版本列表', { exact: true }).click();
+  await page.getByRole('button', { name: '编辑版本 3', exact: true }).click();
+  await layout.click();
+  await refresh();
+  await expect(field).toBeVisible();
+  await choose(page, picker, '2 · PAGE_TWO');
+  await expect(key).toHaveValue('PAGE_TWO');
+  await expect(action('第 2 页 · 1 个签署区')).toHaveAttribute('aria-pressed', 'true');
+});

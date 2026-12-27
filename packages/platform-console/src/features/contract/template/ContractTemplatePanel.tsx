@@ -80,6 +80,7 @@ import {
   reconcileSampleData,
   reconcileSignFields,
   reconcileSigningOptions,
+  signFieldKeyErrors,
   validateContractTemplateDraftStructure
 } from './contractTemplateEditorModel';
 import { ContractDocumentRevisionSelect } from './ContractDocumentRevisionSelect';
@@ -176,6 +177,7 @@ export function ContractTemplatePanel() {
   const versionEntries = useRef<Record<string, HTMLElement | null>>({});
   const versionOrigin = useRef('new');
   const [draftSection, setDraftSection] = useState('basic');
+  const [fieldKeyFocus, setFieldKeyFocus] = useState<{ index: number }>();
   const [draftFieldFocus, setDraftFieldFocus] = useState<{ name: (string | number)[] }>();
   function revealDraftField(name: (string | number)[]) {
     setDraftSection(['variableSchema', 'signerSchema', 'signFieldSchema', 'sampleData'].includes(String(name[0])) ? 'content' : 'basic');
@@ -428,6 +430,7 @@ export function ContractTemplatePanel() {
     setPdfDocument(undefined);
     setSelectedVersion(version);
     setConflicts({});
+    setFieldKeyFocus(undefined);
     setVersionError(undefined);
     if (!version) return;
     setAdvancedJsonMode(false); setDraftSection('basic'); setDraftFieldFocus(undefined);
@@ -614,7 +617,14 @@ export function ContractTemplatePanel() {
       if (!parsed) return;
       const structureErrors = validateContractTemplateDraftStructure(parsed);
       if (structureErrors.length) {
-        setVersionError(structureErrors.join('；'));
+        const index = signFieldKeyErrors(parsed.signFieldSchema).keys().next().value;
+        if (index !== undefined && !advancedJsonMode) {
+          setDraftSection('layout');
+          setFieldKeyFocus({ index });
+        } else {
+          setVersionError(structureErrors.join('；'));
+          if (index !== undefined) revealDraftField(['signFieldSchema']);
+        }
         return;
       }
       let proof = previewProofFor(values, parsed.signFieldSchema, parsed.sampleData);
@@ -1631,6 +1641,7 @@ export function ContractTemplatePanel() {
                   fields={signFieldSchema}
                   sampleData={sampleData}
                   readonly={editorDisabled}
+                  focusFieldKey={fieldKeyFocus}
                   onEditFieldsJson={() => {
                     setAdvancedJsonMode(true);
                     revealDraftField(['signFieldSchema']);

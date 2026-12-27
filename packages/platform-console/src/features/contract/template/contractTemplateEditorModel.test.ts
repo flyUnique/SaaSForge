@@ -2,10 +2,17 @@ import { describe, expect, it } from 'vitest';
 import type { ContractSignFieldDefinition } from '../../../entities/contract/types';
 import {
   buildDefaultContractSignerSchema, buildVariableSchema, normalizeSignerOrder, readVariableDefinitions,
-  reconcileSampleData, reconcileSignFields, reconcileSigningOptions
+  reconcileSampleData, reconcileSignFields, reconcileSigningOptions, signFieldKeyErrors
 } from './contractTemplateEditorModel';
 
 describe('contract definition edits', () => {
+  it('points to the later duplicate key and a blank key by position', () => {
+    const field = { fieldKey: 'SEAL' };
+    expect([...signFieldKeyErrors([field, { ...field, fieldKey: ' SEAL ' }, { ...field, fieldKey: ' ' }])]).toEqual([
+      [1, '签署区 SEAL：区域标识重复'], [2, '签署区第 3 行：区域标识不能为空']
+    ]);
+  });
+
   it('keeps defaults per entity, drops unavailable options and leaves ambiguous changes unselected', () => {
     const available = [
       { id: '1', signingEntityId: 'A' }, { id: '2', signingEntityId: 'A' },
