@@ -5,8 +5,7 @@ import {
   listManagedTenants,
   listRoles,
   listTenantAppInitializationPermissions,
-  listTenantAppInitializationTemplates,
-  listTenantAppInitializationTemplateVersions
+  listTenantAppInitializationTemplates
 } from '../../shared/api/iamApi';
 import type {
   IamAppCatalogItem,
@@ -15,7 +14,8 @@ import type {
   IamTenantAppInitializationTemplateVersion
 } from '../../shared/api/iamApi';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
-import { initializationErrorMessage, sortDataScopes, sortRoles, sortTemplates, sortVersions } from './initializationModel';
+import { readInitializationVersions } from './initializationPublication';
+import { initializationErrorMessage, sortDataScopes, sortRoles, sortTemplates } from './initializationModel';
 
 async function readConfiguration(appId: string) {
   const [templates, permissions, roles, dataScopes] = await Promise.all([
@@ -81,9 +81,8 @@ export function useInitializationConfiguration() {
     const current = requests.begin('versions');
     setHistory(undefined);
     try {
-      const rows = sortVersions(await listTenantAppInitializationTemplateVersions(templateId));
+      const rows = await readInitializationVersions({ templateId, appId });
       if (!current()) return;
-      if (rows.some(version => version.templateId !== templateId || version.appId !== appId)) throw new Error('版本归属与所选配置不一致');
       setHistory({ templateId, rows });
       return rows;
     } catch (error) {

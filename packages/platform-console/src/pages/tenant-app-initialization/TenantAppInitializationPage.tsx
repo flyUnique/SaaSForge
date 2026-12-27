@@ -1,5 +1,6 @@
 import { focusDialogButton } from '../../shared/utils/overlayFocus';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
+import { publishOrVerifyInitialization } from '../../features/tenant-initialization/initializationPublication';
 import { useInitializationConfiguration } from '../../features/tenant-initialization/useInitializationConfiguration';
 import {
   countRoleDataScopeGrants,
@@ -49,7 +50,6 @@ import {
   activateTenantAppInitializationTemplateVersion,
   createTenantAppInitializationTemplate,
   getTenantAppInitializationExecution,
-  publishTenantAppInitializationVersion,
   submitTenantAppInitializationExecution
 } from '../../shared/api/iamApi';
 import type {
@@ -97,6 +97,7 @@ export function TenantAppInitializationPage() {
   const [publicationSection, setPublicationSection] = useState('summary');
   const [versionDrawerOpen, setVersionDrawerOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [verifyPublication, setVerifyPublication] = useState(false);
   const [versionActionLoadingKey, setVersionActionLoadingKey] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
   const [execution, setExecution] = useState<IamTenantAppInitializationExecution>();
@@ -314,10 +315,10 @@ export function TenantAppInitializationPage() {
         return selectedRoleCodes.length === 0 ? (
           <Typography.Text type="secondary">先勾选角色</Typography.Text>
         ) : (
-          <Checkbox.Group disabled={modalEditor1.pending}
+          <Checkbox.Group disabled={modalEditor1.pending || verifyPublication}
             value={dataScopeGrantRoleCodes[key] ?? []}
             options={selectedRoleCodes.map((roleCode) => ({ label: roleCode, value: roleCode }))}
-            onChange={(values) => { if (modalEditor1.isLocked() || publishing) return; modalEditor1.markDirty(); setDataScopeGrantRoleCodes((current) => ({
+            onChange={(values) => { if (modalEditor1.isLocked() || publishing || verifyPublication) return; modalEditor1.markDirty(); setDataScopeGrantRoleCodes((current) => ({
               ...current,
               [key]: values.map(String)
             })); }}
@@ -352,6 +353,7 @@ export function TenantAppInitializationPage() {
   async function openVersionDrawer(template: IamTenantAppInitializationTemplate) {
     const active = requests.begin('versionEditor');
     setPublicationSection('summary');
+    setVerifyPublication(false);
     setMissingRoles(false);
     setRoleKeyword('');
     setDataScopeKeyword('');
@@ -401,7 +403,7 @@ export function TenantAppInitializationPage() {
   }
 
   function handleRoleSelectionChange(keys: Key[]) {
-    if (modalEditor1.isLocked() || publishing) return;
+    if (modalEditor1.isLocked() || publishing || verifyPublication) return;
     modalEditor1.markDirty();
     const nextRoleCodes = keys.map(String);
     if (nextRoleCodes.length) setMissingRoles(false);
@@ -417,7 +419,7 @@ export function TenantAppInitializationPage() {
   }
 
   function handleDataScopeSelectionChange(keys: Key[]) {
-    if (modalEditor1.isLocked() || publishing) return;
+    if (modalEditor1.isLocked() || publishing || verifyPublication) return;
     modalEditor1.markDirty();
     const nextDataScopeKeys = keys.map(String);
     const nextDataScopeKeySet = new Set(nextDataScopeKeys);
@@ -426,7 +428,7 @@ export function TenantAppInitializationPage() {
   }
 
   function handlePermissionSelectionChange(roleCode: string | undefined, keys: Key[]) {
-    if (modalEditor1.isLocked() || publishing) return;
+    if (modalEditor1.isLocked() || publishing || verifyPublication) return;
     if (!roleCode) {
       return;
     }
@@ -439,50 +441,54 @@ export function TenantAppInitializationPage() {
 
   async function handlePublishVersion() {
     return handlePublishVersionLock.run(async () => {
-    if (versionLoading || versionError || configurationPending || configurationError) return;
-    if (!selectedTemplateId) {
-      message.warning('请先创建初始化配置');
-      return;
-    }
-    const values = await versionForm.validateFields();
-    const roles = toRoleDefinitions(selectedRoleCodes, roleByCode);
-    const roleCodes = new Set(roles.map((role) => role.roleCode));
-    if (roles.length === 0) {
-      setMissingRoles(true);
-      setPublicationSection('roles');
-      return;
-    }
-    const dataScopes = toDataScopeDefinitions(selectedDataScopeKeys, dataScopeByKey);
-    const rolePermissionGrants = toRolePermissionGrantDefinitions(
-      rolePermissionGrantCodes,
-      roleCodes,
-      permissionByCode
-    );
-    const roleDataScopeGrants = toRoleDataScopeGrantDefinitions(
-      dataScopeGrantRoleCodes,
-      dataScopeByKey,
-      roleCodes,
-      new Set(selectedDataScopeKeys)
-    );
-    setPublishing(true);
-    try {
-      await publishTenantAppInitializationVersion(selectedTemplateId, {
-        description: optionalTrim(values.description),
-        roles,
-        dataScopes,
-        rolePermissionGrants,
-        roleDataScopeGrants
-      });
-      modalEditor1.markClean();
-      message.success('初始化配置版本已发布');
-      closeVersionDrawer();
-      await refreshSelectedApp();
-    } catch (error) {
-      modalEditor1.setError(initializationErrorMessage(error, '配置版本发布失败'));
-    } finally {
-      setPublishing(false);
-    }
-
+      if (versionLoading || versionError || configurationPending || configurationError) return;
+      if (!selectedTemplate) {
+        modalEditor1.setError('请先创建初始化配置');
+        return;
+      }
+      const values = await versionForm.validateFields();
+      const roles = toRoleDefinitions(selectedRoleCodes, roleByCode);
+      const roleCodes = new Set(roles.map((role) => role.roleCode));
+      if (roles.length === 0) {
+        setMissingRoles(true);
+        setPublicationSection('roles');
+        return;
+      }
+      const dataScopes = toDataScopeDefinitions(selectedDataScopeKeys, dataScopeByKey);
+      const rolePermissionGrants = toRolePermissionGrantDefinitions(
+        rolePermissionGrantCodes,
+        roleCodes,
+        permissionByCode
+      );
+      const roleDataScopeGrants = toRoleDataScopeGrantDefinitions(
+        dataScopeGrantRoleCodes,
+        dataScopeByKey,
+        roleCodes,
+        new Set(selectedDataScopeKeys)
+      );
+      setPublishing(true);
+      try {
+        const result = await publishOrVerifyInitialization(selectedTemplate, versions, {
+          description: optionalTrim(values.description),
+          roles,
+          dataScopes,
+          rolePermissionGrants,
+          roleDataScopeGrants
+        }, verifyPublication);
+        if ('error' in result) {
+          setVerifyPublication(result.verifyOnly);
+          modalEditor1.setError(result.error);
+          return;
+        }
+        modalEditor1.markClean();
+        message.success(result.message);
+        closeVersionDrawer();
+        await refreshSelectedApp();
+      } catch (error) {
+        modalEditor1.setError(initializationErrorMessage(error, '配置版本发布失败'));
+      } finally {
+        setPublishing(false);
+      }
     });
   }
 
@@ -705,7 +711,7 @@ export function TenantAppInitializationPage() {
         footer={<Space wrap><Button aria-label="取消发布" disabled={modalEditor1.pending} onClick={() => void modalEditor1.close()}>取消</Button>
           {publicationReady && <PermissionGate permissions={['iam:tenant-initialization:write']} fallback="disabled">
             <Button type="primary" loading={publishing} onClick={() => void modalEditor1.submit(handlePublishVersion, versionForm)}>
-              发布版本
+              {verifyPublication ? '核对发布结果' : '发布版本'}
             </Button>
           </PermissionGate>}</Space>
         }
@@ -725,7 +731,7 @@ export function TenantAppInitializationPage() {
           />
           <ConsoleTabs tabListLabel="发布版本配置" activeKey={publicationSection} onChange={setPublicationSection} items={[
             { key: 'summary', label: '版本概览', forceRender: true, children: <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          <Form disabled={modalEditor1.pending} scrollToFirstError={{ focus: true }} onValuesChange={modalEditor1.markDirty} form={versionForm} layout="vertical" preserve={false}>
+          <Form disabled={modalEditor1.pending || verifyPublication} scrollToFirstError={{ focus: true }} onValuesChange={modalEditor1.markDirty} form={versionForm} layout="vertical" preserve={false}>
             <Form.Item label="版本说明" name="description">
               <Input.TextArea rows={2} placeholder="说明本次初始化配置变更" />
             </Form.Item>
@@ -762,7 +768,7 @@ export function TenantAppInitializationPage() {
                   preserveSelectedRowKeys: true,
                   getCheckboxProps: role => ({
                     'aria-label': `选择角色 ${role.roleName}（${role.roleCode}）`,
-                    disabled: modalEditor1.pending
+                    disabled: modalEditor1.pending || verifyPublication
                   }),
                   selectedRowKeys: selectedRoleCodes,
                   onChange: handleRoleSelectionChange
@@ -795,7 +801,7 @@ export function TenantAppInitializationPage() {
                   preserveSelectedRowKeys: true,
                   getCheckboxProps: scope => ({
                     'aria-label': `选择数据范围 ${scope.resourceCode}（${scope.scopeType}，${formatBinding(scope.bindingType, scope.bindingId)}）`,
-                    disabled: modalEditor1.pending
+                    disabled: modalEditor1.pending || verifyPublication
                   }),
                   selectedRowKeys: selectedDataScopeKeys,
                   onChange: handleDataScopeSelectionChange
@@ -863,7 +869,7 @@ export function TenantAppInitializationPage() {
                         onChange: (keys) => handlePermissionSelectionChange(selectedPermissionRoleCode, keys),
                         getCheckboxProps: permission => ({
                           'aria-label': `选择权限 ${permission.permissionName}（${permission.permissionCode}）`,
-                          disabled: modalEditor1.pending || !selectedPermissionRoleCode
+                          disabled: modalEditor1.pending || verifyPublication || !selectedPermissionRoleCode
                         })
                       }}
                       pagination={{ pageSize: 8, showSizeChanger: false }}
