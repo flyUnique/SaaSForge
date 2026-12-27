@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { test, choose, openMenu } from './console';
+import { test, choose, openMenu, expectStackedJsonRow } from './console';
 
 test('停用模板后已有计划仍能更名，编辑保留原模板，新建会跳过停用项', async ({ consolePage: page }) => {
   const main = page.locator('main');
@@ -99,6 +99,17 @@ test('HTTP 计划必须选端点，保存后可修改固定频率、回看绑定
   await form.getByText('新增子参数 4', { exact: true }).click();
   await key('4.1').fill('area');
   await value('4.1').fill('上海');
+  const original = page.viewportSize()!;
+  await page.setViewportSize({ width: 375, height: 780 });
+  await expectStackedJsonRow(key('4.1'));
+  await form.getByText('新增子参数 4', { exact: true }).click();
+  await key('4.2').fill('temporary');
+  await select('执行参数类型 4.2', '布尔');
+  await select('执行参数值 4.2', 'true');
+  await form.getByRole('button', { name: '删除执行参数 4.2', exact: true }).click();
+  await expect(key('4.1')).toBeFocused();
+  await expect(value('4.1')).toHaveValue('上海');
+  await page.setViewportSize(original);
   await form.getByText('新增子参数 4', { exact: true }).click();
   await key('4.2').fill('archiveStoragePath');
   await value('4.2').fill('mock-storage-reference');

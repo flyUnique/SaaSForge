@@ -7,6 +7,12 @@
   flex-direction: column;
 }
 
+/* A horizontal Form.Item uses a zero flex basis. In a column this collapses
+   the input into the following label, even inside a wide viewport. */
+.json-entry-list--stacked .ant-form-item-row > .ant-form-item-control {
+  flex: none;
+}
+
 .json-entry-list--stacked .ant-form-item-label {
   flex: none;
   padding: 0 0 6px;
@@ -34,6 +40,7 @@
 }
 
 .json-entry-list__card {
+  box-sizing: border-box;
   padding: 12px;
   border: 1px solid var(--ant-color-border-secondary, #e8ecf2);
   border-radius: 8px;

@@ -154,3 +154,26 @@ export async function openMenu(page: Page, path: string) {
   }
   return item;
 }
+
+export async function expectStackedJsonRow(key: Locator) {
+  await expect
+    .poll(() =>
+      key.evaluate((input) => {
+        const card = input.closest('.json-entry-list__card');
+        if (!card) return 'no stacked card';
+        const { left, right, bottom } = card.getBoundingClientRect();
+        if (left < -1 || right > innerWidth + 1) return 'card outside viewport';
+        const fields = Array.from(card.querySelectorAll('.ant-form-item-label, .ant-form-item-control-input'));
+        if (fields.length < 7) return 'expected a label and control for key, type, value and a remove control';
+        let previousBottom = 0;
+        for (const [i, field] of fields.entries()) {
+          const box = field.getBoundingClientRect();
+          if (box.left < left || box.right > right || box.bottom > bottom) return 'outside card: ' + i;
+          if (i && box.top < previousBottom) return 'overlap: ' + i;
+          previousBottom = box.bottom;
+        }
+        return 'ok';
+      })
+    )
+    .toBe('ok');
+}

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { test, openMenu, choose, mockClipboard } from './console';
+import { test, openMenu, choose, mockClipboard, selectMenu, expectStackedJsonRow } from './console';
 import { holdRequest, interrupt } from './mockTransport';
 
 function button(parent: Page | Locator, name: string) {
@@ -743,4 +743,54 @@ test('报表自定义频率拦截无效 Cron，按工作日步长和每月最后
   await button(dialog, '取消').click();
   await button(page, '放弃修改').click();
   await expect(row).toContainText('0 30 17 LW * ?');
+});
+
+test('平板和手机上通知与分享策略的标签不遮挡输入框，鼠标可选布尔值，保存后取消删除保留原值', async ({
+  consolePage: page
+}) => {
+  await page.setViewportSize({ width: 657, height: 989 });
+  await page.getByRole('tab', { name: '定时计划' }).click();
+  const tab = page.getByRole('tabpanel', { name: '定时计划' });
+  const row = tab.getByRole('row').filter({ hasText: '每日经营日报' });
+  await button(row, '编辑').click();
+  const dialog = page.getByRole('dialog');
+  async function pick(name: string, text: string) {
+    const field = dialog.getByRole('combobox', { name, exact: true });
+    await dialog
+      .locator('.ant-select-selector')
+      .filter({ has: page.getByRole('combobox', { name, exact: true }) })
+      .click();
+    await expect(field).toHaveAttribute('aria-expanded', 'true');
+    await (await selectMenu(page, field)).getByTitle(text, { exact: true }).click();
+    await expect(field).toHaveAttribute('aria-expanded', 'false');
+  }
+  for (const [index, prefix] of ['通知策略', '分享策略'].entries()) {
+    if (index) await page.setViewportSize({ width: 375, height: 780 });
+    await button(dialog, '新增' + prefix).click();
+    const name = dialog.getByLabel(prefix + '键 1', { exact: true });
+    await expect(name).toBeFocused();
+    await name.fill('enabled');
+    await expectStackedJsonRow(name);
+    await pick(prefix + '类型 1', '布尔');
+    await pick(prefix + '值 1', index ? 'false' : 'true');
+  }
+  await button(dialog, '保存').click();
+  await expect(dialog).toBeHidden();
+  await button(row, '编辑').click();
+  for (const [index, prefix] of ['通知策略', '分享策略'].entries()) {
+    const policy = dialog
+      .locator('.json-entry-list__card')
+      .filter({ has: page.getByLabel(prefix + '键 1', { exact: true }) });
+    await expect(policy).toContainText(index ? 'false' : 'true');
+    await button(dialog, '删除' + prefix + ' 1').click();
+    await expect(button(dialog, '新增' + prefix)).toBeFocused();
+  }
+  await button(dialog, '取消').click();
+  await button(page, '放弃修改').click();
+  await expect(dialog).toBeHidden();
+  await button(row, '编辑').click();
+  await expect(dialog.getByLabel('通知策略键 1')).toHaveValue('enabled');
+  await expect(dialog.getByLabel('分享策略键 1')).toHaveValue('enabled');
+  await button(dialog, '取消').click();
+  await expect(dialog).toBeHidden();
 });
