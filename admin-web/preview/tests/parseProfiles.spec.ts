@@ -796,3 +796,77 @@ test('模拟修订号超出安全整数范围仍精确递增并拒绝过期写�
   expect(next).toBe('9007199254740993008');
   expect(() => advance(next, version)).toThrow(expect.objectContaining({ status: 409 }));
 });
+
+test('创建版本中断时区分未发送和回执丢失，核对后定位唯一草稿', async ({ consolePage: page }) => {
+  const { main, fullEditor } = await editBatchProfile(page, false);
+  await fullEditor();
+  const create = main.getByRole('button', { name: '创建草稿', exact: true });
+  await interrupt(page, draftPath, 'send');
+  await create.click();
+  await expect(main).toContainText('配置仍为原状态');
+  await expect(create).toBeFocused();
+  await expect(main).toContainText('已发布 v1');
+  await interrupt(page, draftPath, 'response');
+  await create.click();
+  await expect(main).toContainText('已核对到新草稿');
+  await expect(create).toBeHidden();
+  await expect(main).toContainText('草稿 v2');
+  await expect(main.getByRole('button', { name: '保存草稿' })).toBeFocused();
+  const pages = main.getByLabel('最大页数');
+  await expect(pages).toHaveValue('20');
+  await expect(pages).toBeEnabled();
+  await pages.fill('47');
+  await expect(main.getByText(/已核对到新草稿/)).toBeHidden();
+});
+
+test('发布后回查失败时禁止重复提交，再次核对只读到已发布版本并恢复操作', async ({ consolePage: page }) => {
+  const { main, button, pages } = await openDraftWorkspace(page);
+  await pages.fill('58');
+  await button('保存草稿').click();
+  await expect(button('校验草稿')).toBeEnabled();
+  await interrupt(page, detailPath, 'send', 'GET');
+  await interrupt(page, /\/profiles\/demo-batch-document\/draft\/publish$/, 'response');
+  await button('发布').click();
+  await page.locator('.ant-popconfirm:visible').getByRole('button', { name: '发布' }).click();
+  const verify = button('核对发布结果');
+  await expect(verify).toBeVisible();
+  await expect(button('发布')).toBeDisabled();
+  await expect(button('保存草稿')).toBeDisabled();
+  await expect(pages).toBeDisabled();
+  await expect(pages).toHaveValue('58');
+  await verify.click();
+  await expect(main).toContainText('已核对到发布版本');
+  await expect(main).toContainText('已发布 v2');
+  await expect(verify).toBeHidden();
+  await expect(button('创建草稿')).toBeFocused();
+  await button('创建草稿').click();
+  await expect(main).toContainText('草稿 v3');
+  await expect(pages).toHaveValue('58');
+});
+
+test('启停配置回执丢失后同步列表和菜单，未保存草稿保持原输入和离开保护', async ({ consolePage: page }) => {
+  const { main, button, pages } = await openDraftWorkspace(page);
+  const more = button('更多操作');
+  await pages.fill('73');
+  await interrupt(page, /\/profiles\/demo-batch-document\/disable$/, 'response');
+  await more.click();
+  await page.getByRole('menuitem', { name: '停用配置' }).click();
+  await page.getByRole('dialog', { name: '确认停用该配置？' }).getByRole('button', { name: '停用' }).click();
+  await expect(main.getByText('停用', { exact: true })).toBeVisible();
+  await expect(main).toContainText('已核对到配置停用');
+  await expect(more).toBeFocused();
+  await expect(pages).toHaveValue('73');
+  await interrupt(page, /\/profiles\/demo-batch-document\/enable$/, 'response');
+  await more.click();
+  await page.getByRole('menuitem', { name: '启用配置' }).click();
+  await expect(main.getByText('启用', { exact: true })).toBeVisible();
+  await expect(main).toContainText('已核对到配置启用');
+  await expect(pages).toHaveValue('73');
+  await button('返回列表').click();
+  await page.getByText('继续编辑', { exact: true }).click();
+  await expect(pages).toHaveValue('73');
+  await button('保存草稿').click();
+  await expect(button('校验草稿')).toBeEnabled();
+  await button('返回列表').click();
+  await expect(main.locator('tr[data-row-key]').filter({ hasText: '批量文档解析' })).toContainText('启用');
+});

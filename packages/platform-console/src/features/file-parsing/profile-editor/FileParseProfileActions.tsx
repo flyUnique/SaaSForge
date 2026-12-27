@@ -1,18 +1,17 @@
 import { ActionPopconfirm } from '../../../shared/design/ActionPopconfirm';
 import { Button, Space, Tooltip } from 'antd';
-import { useRef, type ReactNode } from 'react';
+import type { RefObject, ReactNode } from 'react';
 import { ActionMenu } from '../../../shared/design/ActionMenu';
 import { CheckCircleOutlined, DownOutlined, EditOutlined } from '@ant-design/icons';
 import { useConfirmAction } from '../../../shared/design/useFeedback';
 
-export function FileParseProfileActions({ busy, dirty, invalid, hasDraft, canWrite, canPublish, canDisable, canCreateDraft, active, canEnable, action,
+export function FileParseProfileActions({ create, busy, dirty, invalid, hasDraft, canWrite, canPublish, canDisable, canCreateDraft, active, canEnable, action,
   onRefresh, onHistory, onCreateDraft, onValidate, onPublish, onToggle, saveAction }: {
-  busy: boolean; dirty: boolean; invalid: boolean; hasDraft: boolean; canWrite: boolean; canPublish: boolean; canDisable: boolean; canCreateDraft: boolean;
+  create: RefObject<HTMLButtonElement>; busy: boolean; dirty: boolean; invalid: boolean; hasDraft: boolean; canWrite: boolean; canPublish: boolean; canDisable: boolean; canCreateDraft: boolean;
   active: boolean; canEnable: boolean; action?: string; saveAction?: ReactNode; onRefresh: () => void; onHistory: () => void; onCreateDraft: () => Promise<void>;
   onValidate: () => Promise<void>; onPublish: () => Promise<void>; onToggle: (enabled: boolean) => Promise<void>;
 }) {
   const confirm = useConfirmAction();
-  const create = useRef<HTMLButtonElement>(null);
   function toggle() {
     if (!active) { void onToggle(true); return; }
     void confirm({ title: '确认停用该配置？', okText: '停用', danger: true, onConfirm: () => onToggle(false) });

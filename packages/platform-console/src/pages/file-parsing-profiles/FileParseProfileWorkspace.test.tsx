@@ -11,6 +11,7 @@ import { ApiError } from '../../shared/api/httpClient';
 import { FileParsingProfilesPage } from './FileParsingProfilesPage';
 import { FileParseProfileDetailPage } from './FileParseProfileDetailPage';
 import { FileParseProfileEditorPage } from './FileParseProfileEditorPage';
+import { checkProfileTransition } from '../../features/file-parsing/profile-editor/profileTransition';
 import { createDefaultDefinitionFormValue } from '../../features/file-parsing/profile-editor/fileParseProfileEditorOptions';
 
 const catalog: FileParseCapabilityCatalog = { businessHandlers: [{ handlerCode: 'documents' }], contentTypes: ['application/pdf'], routePolicies: [{ policyCode: 'local-only-v1' }], processors: ['INPUT_VALIDATE', 'EXTRACT', 'BUSINESS_VALIDATE', 'BUILD_CANDIDATE'].map(stageCode => ({ stageCode: stageCode as FileParseCapabilityCatalog['processors'][number]['stageCode'], processorCode: `registered.${stageCode}`, processorVersion: '1', allowedTargets: ['IN_PROCESS'], safeParameterSchema: { type: 'object' }, skippable: false })) };
@@ -335,4 +336,33 @@ it('keeps the local draft on a concurrent save and requires explicit discard bef
  expect(screen.queryByText(/草稿版本已变化/)).not.toBeInTheDocument();
  expect(button).toBeEnabled();
  expect(save).toHaveBeenCalledOnce();
+});
+
+it('accepts only the exact published revision after a missing response', () => {
+  const promoted = { ...draft, status: 'PUBLISHED' as const, rowVersionNo: '9007199254740993008' };
+  const result = { ...detail, status: 'ACTIVE' as const, rowVersionNo: '9007199254740993010', draftVersion: undefined,
+    currentVersionId: draft.profileVersionId, currentVersion: promoted, versions: [published, promoted] };
+  const check = (after: FileParseProfileDetail) => checkProfileTransition('publish-draft', detail, after);
+  expect(check(detail)).toBe('unchanged');
+  expect(check(result)).toBe('verified');
+  expect(check({ ...result, profileId: '9007199254740993202' })).toBe('conflict');
+  expect(check({ ...result, rowVersionNo: '9007199254740993011' })).toBe('conflict');
+  expect(check({ ...result, currentVersion: { ...promoted, rowVersionNo: '9007199254740993009' } })).toBe('conflict');
+  expect(check({ ...result, currentVersion: { ...promoted, inputPolicy: published.inputPolicy } })).toBe('conflict');
+  expect(check({ ...result, currentVersionId: published.profileVersionId })).toBe('conflict');
+});
+
+it('requires the next new version to clone current content and preserves the draft revision on status changes', () => {
+  const original = { ...detail, draftVersion: undefined, versions: [published] };
+  const clone = { ...draft, rowVersionNo: '0', inputPolicy: published.inputPolicy };
+  const created = { ...detail, draftVersion: clone, versions: [published, clone] };
+  expect(checkProfileTransition('create-draft', original, created)).toBe('verified');
+  for (const changed of [{ ...clone, rowVersionNo: '1' }, { ...clone, versionNo: 3 },
+    { ...clone, inputPolicy: draft.inputPolicy }, { ...clone, profileVersionId: published.profileVersionId }]) {
+    expect(checkProfileTransition('create-draft', original, { ...created, draftVersion: changed })).toBe('conflict');
+  }
+  const disabled = { ...detail, rowVersionNo: '9007199254740993010', status: 'DISABLED' as const };
+  expect(checkProfileTransition('disable', detail, disabled)).toBe('verified');
+  expect(checkProfileTransition('enable', detail, disabled)).toBe('conflict');
+  expect(checkProfileTransition('disable', detail, { ...disabled, draftVersion: clone })).toBe('conflict');
 });
