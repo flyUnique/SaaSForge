@@ -1,3 +1,4 @@
+import { maxBudgetCount, textBudgetError, validTextBudget } from '../agent/budget';
 import type { AgentStudioDraftContent, AgentStudioValidationIssue } from './types';
 
 export function validateAgentStudioDraft(content: AgentStudioDraftContent): AgentStudioValidationIssue[] {
@@ -20,10 +21,25 @@ function issue(section: string, path: string, code: string, message: string): Ag
 
 const utf8 = new TextEncoder();
 
-/** These byte limits mirror AgentDraftContent and AgentConversationExperience. */
-export function draftTextErrors(content: AgentStudioDraftContent) {
+export const draftCounts = [
+  ['maxModelTurns', '模型轮次'], ['maxToolCalls', '工具调用'], ['maxWriteActions', '写操作']
+] as const;
+export type DraftInputErrors = Partial<Record<
+  'instruction' | 'prologue' | 'questions' | 'maxOutputTokens' | 'maxWallClockMillis' | typeof draftCounts[number][0], string
+>>;
+
+/** Match the text and numeric limits of AgentDraftContent and AgentConversationExperience. */
+export function draftInputErrors(content: AgentStudioDraftContent) {
   const { prologue, suggestedQuestions } = content.conversationExperience;
-  const errors: { instruction?: string; prologue?: string; questions?: string } = {};
+  const errors: DraftInputErrors = {};
+  for (const [field, label] of draftCounts) {
+    const count = content[field];
+    if (!Number.isInteger(count) || count < 1 || count > maxBudgetCount) {
+      errors[field] = `${label}须为 1 至 ${maxBudgetCount} 的整数`;
+    }
+  }
+  if (!validTextBudget(content.maxWallClockMillis)) errors.maxWallClockMillis = textBudgetError;
+  if (!validTextBudget(content.maxOutputTokens)) errors.maxOutputTokens = textBudgetError;
   const instructionLength = utf8.encode(content.systemInstruction).length;
   const prologueLength = utf8.encode(prologue).length;
   if (instructionLength > 16384) errors.instruction = `系统指令为 ${instructionLength} 字节，最多 16384 字节。`;
@@ -35,5 +51,5 @@ export function draftTextErrors(content: AgentStudioDraftContent) {
 }
 
 export function canPersistAgentDraft(content: AgentStudioDraftContent) {
-  return Object.keys(draftTextErrors(content)).length === 0;
+  return Object.keys(draftInputErrors(content)).length === 0;
 }

@@ -686,3 +686,107 @@ test('间接技能引用只计最短路径，退役旧版本后不能用同名�
   expect(skillBindingsAvailable(catalog, 'TENANT', bindings)).toBe(false);
   expect(skillBindingsAvailable(catalog, 'TENANT', [{ skillReleaseId: '304' }])).toBe(true);
 });
+
+async function taskStudio(page: Page) {
+  await openMenu(page, '/platform/agents');
+  const main = page.locator('main');
+  const open = () =>
+    main.locator('tr[data-row-key]').filter({ hasText: 'task-assistant' }).getByText('打开工作室').click();
+  const close = () => main.getByRole('button', { name: '返回 Agent 管理' }).click();
+  const input = (name: string) => main.getByLabel(name, { exact: true });
+  await open();
+  return { main, open, close, input };
+}
+
+test('工作室模型上限保留长整数字符，非法输入不自动保存且阻止发布和预览', async ({ consolePage: page }) => {
+  const { main, open, close, input } = await taskStudio(page);
+  const budget = input('最大输出 Token');
+  const publish = main.getByRole('button', { name: '发布', exact: true });
+  const send = main.getByRole('button', { name: '发送消息', exact: true });
+  const exact = '9007199254740993';
+  await expect(budget).toHaveValue('4000');
+  await budget.fill('000' + exact);
+  await budget.press('Tab');
+  await expect(budget).toHaveValue(exact);
+  await expect(main).toContainText('已保存');
+  await close();
+  await open();
+  await expect(budget).toHaveValue(exact);
+  for (const bad of ['', '0', '2.5', '1e3', '9223372036854775808']) {
+    await budget.fill(bad);
+    await budget.press('Tab');
+    await expect(budget).toHaveValue(bad);
+    await expect(budget).toHaveAttribute('aria-invalid', 'true');
+    await expect(main).toContainText('9223372036854775807');
+    await expect(publish).toBeDisabled();
+    await expect(send).toBeDisabled();
+  }
+  await budget.fill('2048');
+  await expect(publish).toBeEnabled();
+  await expect(main).toContainText('已保存');
+  await close();
+  await open();
+  await expect(budget).toHaveValue('2048');
+  await expect(main).not.toContainText('9223372036854775807');
+});
+
+test('工作室开场白与预设问题按 UTF-8 校验，改正后保存，重新进入显示整理后的问题', async ({ consolePage: page }) => {
+  const { main, open, close, input } = await taskStudio(page);
+  const start = input('开场白');
+  const questions = input('预设问题');
+  const publish = main.getByRole('button', { name: '发布', exact: true });
+  await start.fill('文'.repeat(1365) + 'ab');
+  await questions.fill(Array.from({ length: 9 }, (_, i) => '预设问题' + (i + 1)).join('\n'));
+  await expect(main).toContainText('4097 字节');
+  await expect(main).toContainText('最多 8 条');
+  await expect(start).toHaveAttribute('aria-invalid', 'true');
+  await start.fill('欢迎使用演示工作室');
+  await questions.fill('核对清单\n' + '文'.repeat(167));
+  await expect(main).toContainText('第 2 条问题超过 500 字节');
+  await expect(publish).toBeDisabled();
+  await questions.fill('  核对清单  \n\n整理待办 ');
+  await expect(publish).toBeEnabled();
+  await expect(main).toContainText('已保存');
+  await close();
+  await open();
+  await expect(start).toHaveValue('欢迎使用演示工作室');
+  await expect(questions).toHaveValue('核对清单\n整理待办');
+});
+
+test('工作室策略中的三个次数分别校验，切换页签仍拦截未修正的错误，长耗时重新打开不丢位', async ({
+  consolePage: page
+}) => {
+  const { main, input, open, close } = await taskStudio(page);
+  const policy = main.getByRole('tab', { name: '策略', exact: true });
+  const publish = main.getByRole('button', { name: '发布', exact: true });
+  const send = main.getByRole('button', { name: '发送消息', exact: true });
+  const time = input('最长运行（毫秒）');
+  await policy.click();
+  const cases = [
+    ['模型轮次', '0', '8'],
+    ['工具调用', '2.5', '9'],
+    ['写操作', '2147483648', '2']
+  ] as const;
+  for (const [name, invalid] of cases) {
+    await input(name).fill(invalid);
+    await input(name).press('Tab');
+    await expect(input(name)).toHaveValue(invalid);
+    await expect(input(name)).toHaveAttribute('aria-invalid', 'true');
+  }
+  await time.fill('9223372036854775808');
+  await expect(time).toHaveAttribute('aria-invalid', 'true');
+  await main.getByRole('tab', { name: '模型', exact: true }).click();
+  await expect(publish).toBeDisabled();
+  await expect(send).toBeDisabled();
+  await policy.click();
+  for (const [name, , valid] of cases) await input(name).fill(valid);
+  await expect(publish).toBeDisabled();
+  await time.fill('9007199254740993');
+  await expect(publish).toBeEnabled();
+  await expect(main).toContainText('已保存');
+  await close();
+  await open();
+  await policy.click();
+  await expect(time).toHaveValue('9007199254740993');
+  for (const [name, , valid] of cases) await expect(input(name)).toHaveValue(valid);
+});

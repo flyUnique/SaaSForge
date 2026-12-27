@@ -57,6 +57,28 @@ describe('AgentStudio persisted save boundary', () => {
     renderStudio();
   }
 
+  it('never autosaves or submits invalid output token budgets and preserves decimal Long digits', async () => {
+    openDraft({ maxOutputTokens: '9007199254740993' });
+    const budget = await screen.findByLabelText('最大输出 Token');
+    expect(budget).toHaveValue('9007199254740993');
+    const send = screen.getByRole('button', { name: '发送消息' });
+    const publish = screen.getByRole('button', { name: /发\s*布$/ });
+    for (const invalid of ['', '0', '0.5', '1e2', '9223372036854775808']) {
+      fireEvent.change(budget, { target: { value: invalid } });
+      expect(budget).toHaveAttribute('aria-invalid', 'true');
+      expect(publish).toBeDisabled();
+      expect(send).toBeDisabled();
+    }
+    fireEvent.keyDown(screen.getByLabelText('预览消息'), { key: 'Enter' });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
+    expect(agentApiMock.saveAgentStudioDraft).not.toHaveBeenCalled();
+    expect(agentApiMock.previewAgentStudioDraft).not.toHaveBeenCalled();
+    fireEvent.change(budget, { target: { value: '  009223372036854775807 ' } });
+    expect(budget).toHaveValue('9223372036854775807');
+    await waitFor(() => expect(agentApiMock.saveAgentStudioDraft).toHaveBeenCalledTimes(1), { timeout: 3000 });
+    expect(agentApiMock.saveAgentStudioDraft.mock.calls[0][1].content.maxOutputTokens).toBe('9223372036854775807');
+  });
+
   it('protects edits and only enables deletion for the current saved draft', async () => {
     const draft = { definitionId: '10', metadataScope: 'TENANT', versionNo: '2', draftId: '31', persisted: true };
     agentApiMock.getAgentStudio.mockResolvedValue({ definition: { definitionId: '10', metadataScope: 'TENANT',

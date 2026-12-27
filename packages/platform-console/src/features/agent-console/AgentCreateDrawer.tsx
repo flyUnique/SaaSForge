@@ -31,7 +31,8 @@ import {
   JsonObjectEditor,
   type JsonObjectEditorHandle
 } from '../../shared/ui/JsonEditor/JsonObjectEditor';
-import { normalizeTextBudget, parseBudgetInput, positiveIntegerBudgetRule, textBudgetFields, textBudgetRule, validTextBudget } from './agentBudgetFormRules';
+import { normalizeTextBudget, validTextBudget } from '../../entities/agent/budget';
+import { parseBudgetInput, positiveIntegerBudgetRule, textBudgetFields, textBudgetRule } from './agentBudgetFormRules';
 import {
   approvalModeLabels,
   classificationLabels,

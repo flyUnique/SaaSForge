@@ -27,7 +27,8 @@ import { AgentSkillsPanel, AgentToolsPanel, loadStudioResources } from '../../fe
 import { agentAliasError } from '../../entities/agent/alias';
 import type { AgentDefinitionDetail, AgentModelProfile } from '../../entities/agent/types';
 import type { AgentStudioDraftContent, AgentStudioResourceCatalog, AgentStudioSchedule, AgentStudioValidationIssue, AgentStudioVersionHistory } from '../../entities/agent-studio/types';
-import { draftTextErrors, validateAgentStudioDraft } from '../../entities/agent-studio/validation';
+import { normalizeTextBudget } from '../../entities/agent/budget';
+import { draftCounts, draftInputErrors, validateAgentStudioDraft, type DraftInputErrors } from '../../entities/agent-studio/validation';
 import { AgentRunDetailDrawer } from '../../features/agent-console/AgentRunDetailDrawer';
 import { useAgentRunDrawer } from '../../features/agent-console/useAgentRunDrawer';
 import { AgentConversationDrawer } from '../../features/agent-console/AgentConversationDrawer';
@@ -117,8 +118,8 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   const [resourceAttempt, setResourceAttempt] = useState(0);
   const [resourceLoading, setResourceLoading] = useState(true);
   const [outputSchemaError, setOutputSchemaError] = useState<string>();
-  const textErrors = useMemo(() => studio.content ? draftTextErrors(studio.content) : {}, [studio.content]);
-  const inputError = outputSchemaError ?? textErrors.instruction ?? textErrors.prologue ?? textErrors.questions;
+  const inputErrors = useMemo(() => studio.content ? draftInputErrors(studio.content) : {}, [studio.content]);
+  const inputError = outputSchemaError ?? Object.values(inputErrors).find(Boolean);
   const inputErrorRef = useRef(inputError);
   inputErrorRef.current = inputError;
   const [issues, setIssues] = useState<AgentStudioValidationIssue[]>([]);
@@ -706,26 +707,26 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
             <Input.TextArea
               aria-label="人设与回复逻辑"
               disabled={draftPending}
-              aria-invalid={Boolean(textErrors.instruction)}
+              aria-invalid={Boolean(inputErrors.instruction)}
               value={content.systemInstruction}
               onChange={(event) => update({ systemInstruction: event.target.value })}
               autoSize={{ minRows: 16 }}
               placeholder="说明角色、任务、处理步骤、限制和回复格式…"
             />
-            {textErrors.instruction && <Typography.Text role="alert" type="danger">{textErrors.instruction}</Typography.Text>}
+            {inputErrors.instruction && <Typography.Text role="alert" type="danger">{inputErrors.instruction}</Typography.Text>}
           </label>
           <Divider />
           <label className="agent-studio-field">
             <span>开场白</span>
-            <Input.TextArea disabled={draftPending} aria-invalid={Boolean(textErrors.prologue)} value={content.conversationExperience.prologue} autoSize={{ minRows: 3 }}
+            <Input.TextArea aria-label="开场白" disabled={draftPending} aria-invalid={Boolean(inputErrors.prologue)} value={content.conversationExperience.prologue} autoSize={{ minRows: 3 }}
               onChange={(event) => update({ conversationExperience: { ...content.conversationExperience, prologue: event.target.value } })}
               placeholder="用户进入会话时看到的第一句话" />
-            {textErrors.prologue && <Typography.Text role="alert" type="danger">{textErrors.prologue}</Typography.Text>}
+            {inputErrors.prologue && <Typography.Text role="alert" type="danger">{inputErrors.prologue}</Typography.Text>}
           </label>
           <label className="agent-studio-field">
             <span>预设问题 <Typography.Text type="secondary">每行一个</Typography.Text></span>
             <SuggestedQuestions disabled={draftPending} value={content.conversationExperience.suggestedQuestions}
-              error={textErrors.questions} onChange={suggestedQuestions => update({
+              error={inputErrors.questions} onChange={suggestedQuestions => update({
                 conversationExperience: { ...content.conversationExperience, suggestedQuestions }
               })} />
           </label>
@@ -736,7 +737,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
           <ConsoleTabs tabListLabel="智能体配置" size="small" items={[
             {
               key: 'model', label: '模型', children: <ModelPanel content={content} models={resources?.models ?? []} update={update}
-                disabled={draftPending} onSchemaError={reportSchemaError} />
+                disabled={draftPending} budgetError={inputErrors.maxOutputTokens} onSchemaError={reportSchemaError} />
             },
             {
               key: 'tools', label: `工具 ${content.capabilityBindings.length || ''}`, children: (
@@ -751,7 +752,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
               )
             },
             {
-              key: 'limits', label: '策略', children: <LimitsPanel disabled={draftPending} content={content} update={update} />
+              key: 'limits', label: '策略', children: <LimitsPanel errors={inputErrors} disabled={draftPending} content={content} update={update} />
             }
           ]} />
         </section>
@@ -960,7 +961,8 @@ function SaveIndicator({ state, error, onRetry, disabled }: { state: keyof typeo
   </Typography.Text></Tooltip>;
 }
 
-function ModelPanel({ content, models, update, onSchemaError, disabled }: PanelProps & { models: AgentModelProfile[]; onSchemaError: (error?: string) => void }) {
+function ModelPanel({ content, models, update, onSchemaError, disabled, budgetError }: PanelProps & { models: AgentModelProfile[]; budgetError?: string; onSchemaError: (error?: string) => void }) {
+  const budgetHint = useId();
   return <div className="agent-studio-form-grid">
     <label className="agent-studio-field agent-studio-field-wide"><span>模型</span>
       <Select aria-label="模型" disabled={disabled} value={content.modelProfileCode} placeholder="选择 Model Profile" showSearch
@@ -972,8 +974,11 @@ function ModelPanel({ content, models, update, onSchemaError, disabled }: PanelP
         onChange={(value) => update({ modelParameterOverrides: { ...content.modelParameterOverrides, temperature: value ?? 0.3 } })} />
     </label>
     <label className="agent-studio-field"><span>最大输出 Token</span>
-      <InputNumber aria-label="最大输出 Token" disabled={disabled} min={1} value={Number(content.maxOutputTokens)}
-        onChange={(value) => update({ maxOutputTokens: String(value ?? 1) })} />
+      <Input aria-label="最大输出 Token" inputMode="numeric" disabled={disabled} value={content.maxOutputTokens}
+        aria-invalid={Boolean(budgetError)} aria-describedby={budgetError ? budgetHint : undefined}
+        status={budgetError ? 'error' : undefined}
+        onChange={event => update({ maxOutputTokens: normalizeTextBudget(event.target.value) })} />
+      {budgetError && <Typography.Text id={budgetHint} role="alert" type="danger">{budgetError}</Typography.Text>}
     </label>
     <OutputSchemaEditor disabled={disabled} value={content.outputSchema} onChange={(outputSchema) => update({ outputSchema })} onError={onSchemaError} />
   </div>;
@@ -1008,12 +1013,25 @@ function OutputSchemaEditor({ value, onChange, onError, disabled }: {
   </label>;
 }
 
-function LimitsPanel({ content, update, disabled }: PanelProps) {
+function LimitsPanel({ content, update, disabled, errors }: PanelProps & { errors: DraftInputErrors }) {
+  const hint = useId();
   return <div className="agent-studio-form-grid">
-    <label className="agent-studio-field"><span>模型轮次</span><InputNumber aria-label="模型轮次" disabled={disabled} min={1} value={content.maxModelTurns} onChange={(value) => update({ maxModelTurns: value ?? 1 })} /></label>
-    <label className="agent-studio-field"><span>工具调用</span><InputNumber aria-label="工具调用" disabled={disabled} min={1} value={content.maxToolCalls} onChange={(value) => update({ maxToolCalls: value ?? 1 })} /></label>
-    <label className="agent-studio-field"><span>写操作</span><InputNumber aria-label="写操作" disabled={disabled} min={1} value={content.maxWriteActions} onChange={(value) => update({ maxWriteActions: value ?? 1 })} /></label>
-    <label className="agent-studio-field"><span>最长运行（毫秒）</span><InputNumber aria-label="最长运行（毫秒）" disabled={disabled} min={1000} value={Number(content.maxWallClockMillis)} onChange={(value) => update({ maxWallClockMillis: String(value ?? 1000) })} /></label>
+    {draftCounts.map(([field, label]) => (
+      <label key={field} className="agent-studio-field"><span>{label}</span>
+        <InputNumber aria-label={label} disabled={disabled} value={content[field]}
+          aria-invalid={Boolean(errors[field])} aria-describedby={errors[field] ? hint + field : undefined}
+          status={errors[field] ? 'error' : undefined}
+          onChange={count => update({ [field]: count ?? 0 })} />
+        {errors[field] && <Typography.Text id={hint + field} role="alert" type="danger">{errors[field]}</Typography.Text>}
+      </label>
+    ))}
+    <label className="agent-studio-field"><span>最长运行（毫秒）</span>
+      <Input aria-label="最长运行（毫秒）" inputMode="numeric" disabled={disabled} value={content.maxWallClockMillis}
+        aria-invalid={Boolean(errors.maxWallClockMillis)} aria-describedby={errors.maxWallClockMillis ? hint : undefined}
+        status={errors.maxWallClockMillis ? 'error' : undefined}
+        onChange={event => update({ maxWallClockMillis: normalizeTextBudget(event.target.value) })} />
+      {errors.maxWallClockMillis && <Typography.Text id={hint} role="alert" type="danger">{errors.maxWallClockMillis}</Typography.Text>}
+    </label>
     <label className="agent-studio-field agent-studio-field-wide"><span>最低审批</span><Select aria-label="最低审批" disabled={disabled} value={content.minimumApprovalMode}
       options={['NONE', 'SINGLE', 'DUAL'].map((value) => ({ value }))} onChange={(minimumApprovalMode) => update({ minimumApprovalMode })} /></label>
   </div>;

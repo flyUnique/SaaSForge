@@ -10,7 +10,8 @@ import type {
   PutAgentPolicyRequest
 } from '../../entities/agent/types';
 import { putAgentPolicy } from '../../shared/api/agentApi';
-import { normalizeTextBudget, parseBudgetInput, positiveIntegerBudgetRule, textBudgetFields, textBudgetRule } from './agentBudgetFormRules';
+import { normalizeTextBudget } from '../../entities/agent/budget';
+import { parseBudgetInput, positiveIntegerBudgetRule, textBudgetFields, textBudgetRule } from './agentBudgetFormRules';
 import { approvalModeLabels, enumOptions, riskLabels } from './agentEnumLabels';
 import { CreateWizardShell } from './CreateWizardShell';
 

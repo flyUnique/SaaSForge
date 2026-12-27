@@ -1,6 +1,9 @@
 import { skillBindingsAvailable } from './agentDependencies';
 import type { AgentStudioDraftContent } from '../../../packages/platform-console/src/entities/agent-studio/types';
-import { validateAgentStudioDraft } from '../../../packages/platform-console/src/entities/agent-studio/validation';
+import {
+  canPersistAgentDraft,
+  validateAgentStudioDraft
+} from '../../../packages/platform-console/src/entities/agent-studio/validation';
 import {
   agentOperationKey,
   draftDefaults,
@@ -115,6 +118,8 @@ export function createAgentStudio(
     return { valid: issues.length === 0, issues };
   }
   function save(agent: AgentItem, content: Fields, version: unknown, baseReleaseId = agent.draft.baseReleaseId) {
+    if (!canPersistAgentDraft(content as AgentStudioDraftContent))
+      throw new MockFailure('请检查工作室文本长度和运行限制');
     const { definition, draft } = agent;
     agent.draft = {
       definitionId: definition.definitionId,
