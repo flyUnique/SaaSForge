@@ -661,3 +661,39 @@ for (const width of [320, 1280]) {
     await expect(main.getByRole('combobox', { name: '正文视图：原页、裁片、变体' })).toBeFocused();
   });
 }
+
+test('本页字段筛选同步原文和详情，键盘与按钮定位，空结果清除旧证据', async ({ consolePage: page }) => {
+  const main = await replayResult(page);
+  const inspector = main.getByRole('complementary', { name: '字段规则与来源' });
+  const field = (name: string) => inspector.getByRole('button', { name: '选择字段 /fields/' + name, exact: true });
+  const search = inspector.getByLabel('筛选本页字段');
+  const locate = inspector.getByRole('button', { name: '定位筛选字段' });
+  const detail = inspector.locator('.golden-field-detail');
+  const polygon = main.locator('polygon[data-layer="VALUE"]:visible');
+  await field('code').click();
+  await expect(main).toContainText('原页 1 · 720 × 920');
+  await polygon.press('Enter');
+  await search.fill('department');
+  await expect(detail).toContainText('/fields/department');
+  await expect(main).toContainText('原页 2 · 720 × 920');
+  await search.press('Enter');
+  await expect(field('department')).toBeFocused();
+  await expect(field('department')).toHaveAttribute('aria-pressed', 'true');
+  await search.fill('不匹配的路径');
+  await expect(inspector).toContainText('本页没有匹配的字段');
+  await expect(detail).toHaveCount(0);
+  await expect(locate).toBeDisabled();
+  await expect(polygon).toHaveCount(0);
+  await expect(main).toContainText('没有可验证的原文定位');
+  await inspector.getByRole('button', { name: '清空字段筛选' }).click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(field('department')).toBeVisible();
+  await search.fill('code');
+  await locate.click();
+  await expect(field('code')).toBeFocused();
+  await expect(main).toContainText('原页 1 · 720 × 920');
+  await inspector.getByRole('checkbox', { name: '显示完整输出' }).check();
+  await expect(search).toHaveValue('');
+  await expect(field('department')).toBeVisible();
+});

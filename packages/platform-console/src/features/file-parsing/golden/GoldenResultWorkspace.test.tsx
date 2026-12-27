@@ -107,3 +107,38 @@ it('focuses evidence on the selected rule and expands other fields only explicit
   fireEvent.click(await screen.findByRole('checkbox', { name: '显示本页其他字段证据' }));
   expect(screen.getAllByRole('button', { name: /选择证据/ })).toHaveLength(2);
 });
+
+it('limits the selection to this field page and forgets the filter and manual source when paging', async () => {
+  const fields = Object.fromEntries(Array.from({ length: 102 }, (_, i) => ['line' + i, i]));
+  const output = result(JSON.stringify({ fields }));
+  const page = JSON.stringify({ ...JSON.parse(diagnostics), entries: [fixtureEntry()] });
+  vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve(url.endsWith('/content')
+    ? new Response('body unavailable', { status: 503 })
+    : wire(url.endsWith('/output') ? output : url.endsWith('/diff') ? diff : page))));
+  renderWithDesign(<GoldenResultWorkspace selection={{ runId: '7', runCaseId: '8', side: 'CANDIDATE' }} />);
+  const search = screen.getByLabelText('筛选本页字段');
+  await screen.findByLabelText('选择字段 /fields/line98');
+  expect(screen.queryByLabelText('选择字段 /fields/line99')).not.toBeInTheDocument();
+  expect(screen.getByText('上一页字段').closest('button')).toBeDisabled();
+  search.focus();
+  fireEvent.compositionStart(search);
+  fireEvent.change(search, { target: { value: 'line98' } });
+  fireEvent.keyDown(search, { key: 'Enter', isComposing: true });
+  expect(search).toHaveFocus();
+  fireEvent.keyUp(search, { key: 'Enter' });
+  fireEvent.compositionEnd(search);
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(screen.getByLabelText('选择字段 /fields/line98')).toHaveFocus();
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '选择诊断目标' }));
+  fireEvent.click(await screen.findByText('1. 标题锚点 · /amount · strategy:crop · CONTENT_FAILURE'));
+  expect(screen.getByText(/正在手动查看诊断/)).toBeVisible();
+  fireEvent.click(screen.getByText('下一页字段'));
+  expect(search).toHaveValue('');
+  expect(screen.getByLabelText('选择字段 /fields/line99')).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByLabelText('选择字段 /fields/line98')).not.toBeInTheDocument();
+  expect(screen.getByText('下一页字段').closest('button')).toBeDisabled();
+  expect(screen.queryByText(/正在手动查看诊断/)).not.toBeInTheDocument();
+  expect(screen.getByText('没有可验证的原文定位')).toBeVisible();
+  fireEvent.click(screen.getByText('上一页字段'));
+  expect(screen.getByLabelText('选择字段 /fields/line0')).toHaveAttribute('aria-pressed', 'true');
+});

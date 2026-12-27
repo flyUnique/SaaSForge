@@ -2,6 +2,8 @@ import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import { FileParseFlowRuntime } from '../tool-flow/FileParseFlowRuntime';
 import { FileParseFlowWorkspaceContext } from '../tool-flow/fileParseFlowWorkspaceContext';
 import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
+import { SearchOutlined } from '@ant-design/icons';
+import type { InputRef } from 'antd';
 import { Alert, Button, Checkbox, Collapse, Empty, Input, Modal, Popover, Segmented, Select, Space, Tag, Typography } from 'antd';
 import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { getPopupContainer } from '../../../shared/utils/popupContainer';
@@ -40,9 +42,15 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
   const [pointer, setPointer] = useState<string>();
   const fieldRoot = !fullOutput && candidate?.value.children.fields ? candidate.value.children.fields : candidate?.value;
   const prefix = fieldRoot && fieldRoot !== candidate?.value ? '/fields' : '';
-  const fieldWindow = useMemo(() => fieldRoot ? goldenFields(fieldRoot, fieldOffset).fields.map(field => ({ ...field, pointer: prefix + field.pointer })) : [], [fieldRoot, fieldOffset, prefix]);
-  const hasMoreFields = fieldRoot ? goldenFields(fieldRoot, fieldOffset).hasMore : false;
-  const field = pointer === undefined ? fieldWindow.find(item => !item.container) ?? fieldWindow[0] : fieldWindow.find(item => item.pointer === pointer);
+  const filterInput = useRef<InputRef>(null);
+  const fieldList = useRef<HTMLDivElement>(null);
+  const { fields: fieldWindow, hasMore: hasMoreFields } = useMemo(() => {
+    if (!fieldRoot) return { fields: [], hasMore: false };
+    const page = goldenFields(fieldRoot, fieldOffset);
+    return { ...page, fields: page.fields.map(row => ({ ...row, pointer: prefix + row.pointer })) };
+  }, [fieldRoot, fieldOffset, prefix]);
+  const visibleFields = fieldWindow.filter(row => row.pointer.includes(fieldFilter));
+  const field = visibleFields.find(row => row.pointer === pointer) ?? visibleFields.find(row => !row.container) ?? visibleFields[0];
   const entries = diagnostics.data?.entries ?? [];
   const linked = field && outcome && candidate ? goldenFieldDiagnostics(outcome, candidate, field, entries) : [];
   const [selectedKey, setSelectedKey] = useState<string>();
@@ -65,11 +73,31 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
   const [showOtherFields, setShowOtherFields] = useState(false);
   const [differenceNotice, setDifferenceNotice] = useState<{ message: string; nearFields?: boolean }>();
   const previewEntries = showOtherFields || !selected ? entries : entries.filter(entry => diagnosticRuleIdentity(entry) === diagnosticRuleIdentity(selected));
+  function chooseField(next?: string) {
+    setPointer(next);
+    setSelectedKey(undefined);
+    setOverlap([]);
+    setShowOtherFields(false);
+    setDifferenceNotice(undefined);
+  }
+  function filterFields(value: string) {
+    setFieldFilter(value);
+    chooseField(field?.pointer.includes(value) ? field.pointer : undefined);
+  }
+  function changeFieldPage(offset: number, next?: string) {
+    setFieldOffset(offset);
+    setFieldFilter('');
+    chooseField(next);
+  }
   const selectEntry = (entry: FileParseDiagnosticEntry) => {
     setSelectedKey(diagnosticIdentity(entry)); setOverlap([]);
     if (outcome && candidate) {
       const matches = fieldWindow.filter(item => goldenFieldDiagnostics(outcome, candidate, item, [entry]).length);
-      if (matches.length === 1) setPointer(matches[0].pointer);
+      if (matches.length === 1) {
+        if (!matches[0].pointer.includes(fieldFilter)) setFieldFilter('');
+        setPointer(matches[0].pointer);
+        setDifferenceNotice(undefined);
+      }
     }
   };
   const options = entries.map((entry, index) => ({ value: diagnosticIdentity(entry), label: `${index + 1}. ${diagnosticLayerLabels[entry.layer]} · ${entry.target} · ${entry.location} · ${entry.state}` }));
@@ -94,7 +122,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
           if ((kind === 'candidateGolden' && selection.side !== 'CANDIDATE') || (kind === 'baselineGolden' && selection.side !== 'BASELINE')) { setDifferenceNotice({ message: '此比较对应另一个结果侧，请先切换结果侧。' }); return; }
           const located = outcome ? findDifferenceField(outcome, path) : null;
           if (!located) { setDifferenceNotice({ message: `差异路径 ${path || '(根)'} 在当前结果中不存在，未能定位；当前字段和来源选择保持不变。`, nearFields: true }); setSmallPane('inspector'); return; }
-          setDifferenceNotice(undefined); setCandidateIndex(located.candidateIndex); setFullOutput(true); setFieldOffset(located.offset); setFieldFilter(''); setPointer(located.pointer); setSelectedKey(undefined); setShowOtherFields(false); setInspector('fields'); setCanvas('document'); setSmallPane('document');
+          setCandidateIndex(located.candidateIndex); setFullOutput(true); changeFieldPage(located.offset, located.pointer); setInspector('fields'); setCanvas('document'); setSmallPane('document');
         }} /></div> },
         { key: 'execution', label: '执行诊断', children: <div className="golden-canvas-scroll"><FileParseFlowRuntime target={{kind:'DEBUG',...selection}} onForbidden={onForbidden} onLocateSource={item=>{
           const matches=entries.filter(entry=>item.sourceKind==='DEBUG_TECHNICAL_FILE'?entry.debugRawFileId===item.sourceId||entry.geometry.chain.some(step=>step.technicalFileId===item.sourceId):['ARTIFACT','DEBUG_SOURCE'].includes(item.sourceKind)&&(entry.geometry.artifactId===item.sourceId||entry.sourceArtifactId===item.sourceId));
@@ -104,7 +132,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
         }} onLocateField={path=>{
           const located=outcome?findDifferenceField(outcome,path):null;
           if(!located){setDifferenceNotice({ message: '当前结果不存在此字段路径，未更改字段或来源选择。' });return;}
-          setCandidateIndex(located.candidateIndex);setFullOutput(true);setFieldOffset(located.offset);setFieldFilter('');setPointer(located.pointer);setSelectedKey(undefined);setShowOtherFields(false);setInspector('fields');setSmallPane('inspector');setDifferenceNotice(undefined);
+          setCandidateIndex(located.candidateIndex); setFullOutput(true); changeFieldPage(located.offset, located.pointer); setInspector('fields'); setSmallPane('inspector');
         }}/>{execution ?? <Empty description="从运行记录查看本次执行过程" />}</div> }
       ]} />
     </section>
@@ -113,11 +141,38 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
       {differenceNotice?.nearFields && notice}
       <QueryFeedback query={output} />
       {outcome && <Space wrap className="golden-inspector-summary"><Tag>{outcome.completeness}</Tag><Typography.Text type="secondary">页 {outcome.counts.pageCount} · 候选 {outcome.counts.candidateCount}</Typography.Text></Space>}
-      {outcome && outcome.candidates.length > 1 && <Select aria-label="结果分组" className="golden-full-width" value={candidateIndex} options={outcome.candidates.map((item, index) => ({ value: index, label: `${item.rootCode} · 分组 ${item.sourceGroupId ?? '未提供'} · 候选 ${index + 1}` }))} onChange={index => { setCandidateIndex(index); setFieldOffset(0); setPointer(undefined); setSelectedKey(undefined); }} />}
+      {outcome && outcome.candidates.length > 1 && <Select aria-label="结果分组" className="golden-full-width" value={candidateIndex} options={outcome.candidates.map((item, index) => ({ value: index, label: `${item.rootCode} · 分组 ${item.sourceGroupId ?? '未提供'} · 候选 ${index + 1}` }))} onChange={index => { setCandidateIndex(index); changeFieldPage(0); }} />}
       <ConsoleTabs tabListLabel="检查面板" activeKey={inspector} onChange={setInspector} items={[
-        { key: 'fields', label: '字段', children: <div className="golden-inspector-scroll"><Checkbox checked={fullOutput} onChange={event => { setFullOutput(event.target.checked); setFieldOffset(0); setPointer(undefined); setSelectedKey(undefined); }}>显示完整输出</Checkbox><Input.Search aria-label="筛选本页字段" placeholder="筛选本页字段路径" allowClear value={fieldFilter} onChange={event => setFieldFilter(event.target.value)} />
-          <div className="golden-field-list">{fieldWindow.filter(row => row.pointer.includes(fieldFilter)).map(row => <Button type="text" block key={row.pointer} aria-label={`选择字段 ${row.pointer || '(根)'}`} className={`golden-field-row${field?.pointer === row.pointer ? ' is-selected' : ''}`} onClick={() => { setPointer(row.pointer); setSelectedKey(undefined); setShowOtherFields(false); }}><span><small>{row.pointer || '(根)'}</small><span className="golden-field-value">{row.container ? `${row.node.literal.trimStart().startsWith('[') ? '数组' : '对象'} · ${row.node.entries.length} 项` : row.node.literal}</span></span></Button>)}</div>
-          {candidate && <Space wrap><Button size="small" disabled={!fieldOffset} onClick={() => { setFieldOffset(value => Math.max(0, value - 100)); setPointer(undefined); }}>上一页字段</Button><Button size="small" disabled={!hasMoreFields} onClick={() => { setFieldOffset(value => value + 100); setPointer(undefined); }}>下一页字段</Button></Space>}
+        { key: 'fields', label: '字段', children: <div className="golden-inspector-scroll">
+          <Checkbox checked={fullOutput} onChange={event => { setFullOutput(event.target.checked); changeFieldPage(0); }}>显示完整输出</Checkbox>
+          <Input.Search ref={filterInput} aria-label="筛选本页字段" placeholder="筛选本页字段路径" allowClear
+            value={fieldFilter} onChange={event => filterFields(event.target.value)}
+            enterButton={<Button aria-label="定位筛选字段" disabled={!field} icon={<SearchOutlined aria-hidden />} />}
+            onSearch={(_value, _event, info) => {
+              if (info?.source === 'clear' || !field) return;
+              chooseField(field.pointer);
+              fieldList.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
+            }} />
+          <div ref={fieldList} className="golden-field-list">
+            {fieldFilter && !field && <Space wrap>
+              <span role="status">本页没有匹配的字段</span>
+              <Button size="small" onClick={() => { filterFields(''); filterInput.current?.focus(); }}>清空字段筛选</Button>
+            </Space>}
+            {visibleFields.map(row => (
+              <Button type="text" block key={row.pointer} aria-label={`选择字段 ${row.pointer || '(根)'}`}
+                aria-pressed={field === row}
+                className={`golden-field-row${field === row ? ' is-selected' : ''}`} onClick={() => chooseField(row.pointer)}>
+                <span><small>{row.pointer || '(根)'}</small>
+                  <span className="golden-field-value">{row.container ? `${row.node.literal.trimStart().startsWith('[') ? '数组' : '对象'} · ${row.node.entries.length} 项` : row.node.literal}</span>
+                </span>
+              </Button>
+            ))}
+          </div>
+          {candidate && <Space wrap>
+            <Button size="small" disabled={!fieldOffset} onClick={() => changeFieldPage(Math.max(0, fieldOffset - 100))}>上一页字段</Button>
+            <Typography.Text type="secondary">第 {fieldOffset / 100 + 1} 页</Typography.Text>
+            <Button size="small" disabled={!hasMoreFields} onClick={() => changeFieldPage(fieldOffset + 100)}>下一页字段</Button>
+          </Space>}
           {field && <section className="golden-field-detail"><Typography.Text strong>{field.pointer || '根字段'}</Typography.Text><pre className="golden-literal">{field.node.literal}</pre>{!linked.length && <Alert type="info" message="当前字段没有唯一可验证的来源关联" description="转换后字段或缺少完整来源证明时，可手动查看执行诊断。" />}{selectedKey !== undefined && selected && !linked.some(entry => diagnosticIdentity(entry) === selectedKey) && <Alert type="warning" message="正在手动查看诊断，未将其标记为当前字段来源" />}<Space wrap><Button size="small" onClick={() => setInspector('rules')}>查看规则</Button><Button size="small" onClick={() => setInspector('source')}>追溯来源</Button></Space></section>}
           {outcome?.issues.filter(issue => !issue.rootCode || issue.rootCode === candidate?.rootCode).map((issue, index) => <Alert key={index} type={issue.blocking ? 'error' : 'warning'} message={`${issue.code} · ${issue.path ?? ''}`} description={issue.message} />)}
         </div> },
