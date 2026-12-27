@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 
-const escapeXml = (value: string) =>
+export const escapeXml = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 export type Sheet = { title: string; rows: (string | number)[][] };
 
@@ -16,11 +16,11 @@ export function csvFile(sheet: Sheet) {
   );
 }
 
-function columnName(index: number): string {
+export function columnName(index: number): string {
   return (index < 26 ? '' : columnName(Math.floor(index / 26) - 1)) + String.fromCharCode(65 + (index % 26));
 }
 
-const main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+export const spreadsheetNamespace = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 
 export function worksheetXml(rows: Sheet['rows']) {
   const data = rows
@@ -37,10 +37,14 @@ export function worksheetXml(rows: Sheet['rows']) {
           .join('')}</row>`
     )
     .join('');
-  return `<worksheet xmlns="${main}"><sheetData>${data}</sheetData></worksheet>`;
+  return `<worksheet xmlns="${spreadsheetNamespace}"><sheetData>${data}</sheetData></worksheet>`;
 }
 
 export function workbook(sheets: Sheet[]) {
+  return xlsxPackage(sheets.map(({ title, rows }) => ({ title, xml: worksheetXml(rows) })));
+}
+
+export function xlsxPackage(sheets: { title: string; xml: string }[], styles?: string) {
   const formats = 'http://schemas.openxmlformats.org/';
   const office = formats + 'officeDocument/2006/relationships';
   const rels = formats + 'package/2006/relationships';
@@ -56,6 +60,7 @@ export function workbook(sheets: Sheet[]) {
     <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
     <Default Extension="xml" ContentType="application/xml"/>
     <Override PartName="/xl/workbook.xml" ContentType="${content}sheet.main+xml"/>
+    ${styles ? `<Override PartName="/xl/styles.xml" ContentType="${content}styles+xml"/>` : ''}
     ${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${content}worksheet+xml"/>`).join('')}</Types>`
   );
   xml(
@@ -64,7 +69,7 @@ export function workbook(sheets: Sheet[]) {
   );
   xml(
     'xl/workbook.xml',
-    `<workbook xmlns="${main}" xmlns:r="${office}"><sheets>${sheets
+    `<workbook xmlns="${spreadsheetNamespace}" xmlns:r="${office}"><sheets>${sheets
       .map(({ title }, i) => `<sheet name="${escapeXml(title)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`)
       .join('')}</sheets></workbook>`
   );
@@ -74,10 +79,11 @@ export function workbook(sheets: Sheet[]) {
       .map(
         (_, i) => `<Relationship Id="rId${i + 1}" Type="${office}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`
       )
-      .join('')}</Relationships>`
+      .join(
+        ''
+      )}${styles ? `<Relationship Id="rId${sheets.length + 1}" Type="${office}/styles" Target="styles.xml"/>` : ''}</Relationships>`
   );
-  sheets.forEach(({ rows }, i) => {
-    xml('xl/worksheets/sheet' + (i + 1) + '.xml', worksheetXml(rows));
-  });
+  if (styles) xml('xl/styles.xml', styles);
+  sheets.forEach((sheet, i) => xml('xl/worksheets/sheet' + (i + 1) + '.xml', sheet.xml));
   return new Blob([zipSync(files)], { type: content + 'sheet' });
 }

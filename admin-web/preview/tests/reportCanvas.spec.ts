@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test';
 import { choose, test } from './console';
-import { startReport, publishAndRun, firstSheetXml } from './reportDesigner';
+import { strFromU8 } from 'fflate';
+import { startReport, publishAndRun, firstSheetXml, exportWorkbook } from './reportDesigner';
 
 test('使用单元格引用和舍入函数，预览、运行、导出 Excel 都显示计算后的值', async ({ consolePage: page }) => {
   const { go, formula, btn, saveAndCheck, address } = await startReport(page);
@@ -325,6 +326,17 @@ test('粗体、对齐、填充、四边、日期数字格式和可见性可编�
   await btn('返回设计').click();
   await publishAndRun(page);
   await verifyStyle();
+  const archive = await exportWorkbook(page);
+  const xml = (path: string) => strFromU8(archive['xl/' + path + '.xml']);
+  expect(archive['xl/styles.xml']).toBeDefined();
+  const styles = xml('styles');
+  expect(xml('worksheets/sheet1')).toMatch(/<c r="C2" s="[1-9]\d*"><v>46<\/v>/);
+  expect(strFromU8(archive['xl/_rels/workbook.xml.rels'])).toContain('Target="styles.xml"');
+  expect(styles).toContain('formatCode="0.00"');
+  expect(styles).toMatch(/<font><b\/>.*<color rgb="FF884411"\/>/);
+  expect(styles).toContain('<fgColor indexed="48"/>');
+  expect(styles).toMatch(/<left style="medium"\/><right style="medium"\/><top style="thick"\/><bottom\/>/);
+  expect(styles).toContain('horizontal="right" vertical="bottom"');
 });
 
 test('键盘进入与退出工作表，多选区域合并后可取消合并，两次保存均写回当前选区', async ({ consolePage: page }) => {
@@ -365,4 +377,33 @@ test('键盘进入与退出工作表，多选区域合并后可取消合并，�
   await expect(formula).toHaveValue('');
   await go('B2');
   await expect(formula).toHaveValue(/3.*5/);
+});
+
+test('Excel 保留合并范围和布尔类型，隐藏值不写入下载文件', async ({ consolePage: page }) => {
+  const { btn, go, formula, saveAndCheck } = await startReport(page, false);
+  for (const [address, text] of [
+    ['B2', '=3+5'],
+    ['D4', '=IS_NULL(1)'],
+    ['C6', '=87654321']
+  ]) {
+    await go(address);
+    await formula.fill(text);
+    await formula.press('Enter');
+  }
+  await go('C6');
+  const visible = page.getByRole('switch', { name: '显示单元格' });
+  await visible.click();
+  await expect(visible).not.toBeChecked();
+  await go('B2');
+  await btn('进入工作表').focus();
+  await btn('进入工作表').press('Enter');
+  await page.keyboard.press('Shift+ArrowRight');
+  await btn('合并单元格').click();
+  await saveAndCheck();
+  await publishAndRun(page);
+  const sheet = await firstSheetXml(page);
+  expect(sheet).not.toContain('87654321');
+  expect(sheet).toContain('<mergeCell ref="B2:C2"/>');
+  expect(sheet).toMatch(/<c r="B2"[^>]*><v>8<\/v>/);
+  expect(sheet).toMatch(/<c r="D4"[^>]* t="b"><v>0<\/v>/);
 });

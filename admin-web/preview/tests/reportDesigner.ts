@@ -33,11 +33,15 @@ export async function publishAndRun(page: Page) {
   await page.getByRole('button', { name: '运行报表' }).click();
 }
 
-export async function firstSheetXml(page: Page) {
+export async function exportWorkbook(page: Page) {
   await page.getByRole('button', { name: '导出 Excel', exact: true }).click();
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: '下载 XLSX', exact: true }).click();
   const file = await pending;
-  const archive = unzipSync(await readFile((await file.path())!));
+  return unzipSync(await readFile((await file.path())!));
+}
+
+export async function firstSheetXml(page: Page) {
+  const archive = await exportWorkbook(page);
   return strFromU8(archive['xl/worksheets/sheet1.xml']);
 }

@@ -1,4 +1,5 @@
-import { workbook, type Sheet } from './workbook';
+import type { Sheet } from './workbook';
+import { reportXlsx } from './reportXlsx';
 import { PDFDocument } from 'pdf-lib';
 import type { ReportDefinitionPayload } from '../../../packages/platform-console/src/entities/reporting/definitionTypes';
 import { projectSnapshotToWorkbook } from '../../../packages/platform-console/src/features/reporting/viewer/snapshotWorkbookProjection';
@@ -39,7 +40,9 @@ export async function exportReport(
   definition: ReportDefinitionPayload,
   snapshot: ReportSnapshotView
 ) {
-  const sheets = projectSnapshotToWorkbook(definition.workbook, snapshot).sheets.map((sheet) => {
+  const { sheets: projected } = projectSnapshotToWorkbook(definition.workbook, snapshot);
+  if (format === 'XLSX') return reportXlsx(projected);
+  const sheets = projected.map((sheet) => {
     const rows: Sheet['rows'] = [];
     for (const { displayRowIndex, cells } of sheet.rows) {
       const row: (string | number)[] = [];
@@ -52,7 +55,6 @@ export async function exportReport(
     }
     return { title: sheet.title, rows };
   });
-  if (format === 'XLSX') return workbook(sheets);
   if (format === 'PNG') return render(sheets[0]);
   const pdf = await PDFDocument.create();
   for (const sheet of sheets) {
