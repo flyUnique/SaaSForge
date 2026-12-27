@@ -364,10 +364,9 @@ describe('formal application interaction', () => {
     render(<MetadataApplicationPreviewDrawer preview={{ ...preview, items: [first, second] }} pending={false} uncertain={false}
       onClose={vi.fn()} onConfirm={confirmed} onRefresh={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('操作原因'), { target: { value: '两租户分别发布' } });
-    const checks = screen.getAllByRole('checkbox', { name: '确认替换 sales' });
-    fireEvent.click(checks[0]);
+    fireEvent.click(screen.getByRole('checkbox', { name: '确认替换 sales（报表 · 应用 2 · 租户 11）' }));
     expect(screen.getByRole('button', { name: '应用为本地稳定版本' })).toBeDisabled();
-    fireEvent.click(checks[1]);
+    fireEvent.click(screen.getByRole('checkbox', { name: '确认替换 sales（报表 · 应用 2 · 租户 12）' }));
     fireEvent.click(screen.getByRole('button', { name: '应用为本地稳定版本' }));
     expect(confirmed).toHaveBeenCalledWith('两租户分别发布', [{ ...key, owner: firstOwner }, { ...key, owner: secondOwner }]);
   });

@@ -6,6 +6,7 @@ import { metadataResourceIdentity } from '../../shared/api/metadataOwnerContract
 import { useEffect, useState } from 'react';
 import type { ApplicationPreviewView, ApplicationResourceKey, ApplicationRuntimeField, ApplicationRuntimeImpact, ApplicationRuntimeValue } from '../../shared/api/metadataApplicationApi';
 import { applicationFindingMessage } from './applicationErrors';
+import { applicationResourceLabels } from './applicationResourceLabels';
 import { releaseResourceLabel } from './releaseResourceAdapters';
 
 export function MetadataApplicationPreviewDrawer({ preview, pending, uncertain, error, onClose, onConfirm, onRefresh, returnFocusTo }: {
@@ -17,6 +18,7 @@ export function MetadataApplicationPreviewDrawer({ preview, pending, uncertain, 
   const [selected, setSelected] = useState<string[]>([]);
   const revert = preview.operation === 'REVERT';
   const displayItems = revert ? preview.reverts.map((item) => ({ ...item.applied.plan, findings: item.findings, runtimeImpact: item.runtimeImpact })) : preview.items;
+  const label = applicationResourceLabels(displayItems);
   const replacements = displayItems.filter((item) => item.action === 'REPLACE');
   const blocked = displayItems.some((item) => item.action === 'BLOCKED' || item.findings.length > 0 || item.runtimeImpact.status === 'UNAVAILABLE');
   const [expired, setExpired] = useState(Date.parse(preview.expiresAt) <= Date.now());
@@ -51,14 +53,14 @@ export function MetadataApplicationPreviewDrawer({ preview, pending, uncertain, 
         ? '预览已过期，请先查询前次操作结果。重试会复用原操作凭据。' : '预览已过期，请重新预览'} />}
       {error && <Alert type="error" showIcon message={error} />}
       {displayItems.map((item, index) => <div className="metadata-application-item" key={`${key(item)}:${index}`}>
-        <Space wrap><Typography.Text strong>{item.resourceCode}</Typography.Text><Tag>{releaseResourceLabel(item.resourceType)}</Tag>
+        <Space wrap><Typography.Text strong>{label(item, false)}</Typography.Text><Tag>{releaseResourceLabel(item.resourceType)}</Tag>
           <Tag color={item.action === 'BLOCKED' || item.findings.length > 0 ? 'error' : item.action === 'REPLACE' ? 'gold' : 'blue'}>
             {revert ? item.findings.length > 0 ? '暂不可恢复' : item.action === 'REUSE' || item.action === 'REUSE_PINNED' ? '保持复用' : '恢复原状态' : ({ PUBLISH: '新增本地版本', PUBLISH_PINNED: '发布依赖版本', REPLACE: '替换当前版本', REUSE: '复用已有版本', REUSE_PINNED: '复用依赖版本', BLOCKED: '需处理' })[item.action]}
           </Tag></Space>
-        <RuntimeImpact resourceCode={item.resourceCode} impact={item.runtimeImpact} />
+        <RuntimeImpact resourceCode={label(item)} impact={item.runtimeImpact} />
         {item.action === 'REPLACE' && !revert && <Checkbox checked={selected.includes(key(item))} disabled={pending || uncertain}
           onChange={(event) => setSelected((values) => event.target.checked ? [...values, key(item)] : values.filter((value) => value !== key(item)))}>
-          确认替换 {item.resourceCode}
+          确认替换 {label(item)}
         </Checkbox>}
         {item.findings.map((issue, index) => <Alert key={index} type="warning" showIcon message={applicationFindingMessage(issue.code)}
           description={<details><summary>检查详情</summary>{issue.code} · {issue.fieldPath}</details>} />)}
@@ -72,7 +74,7 @@ export function MetadataApplicationPreviewDrawer({ preview, pending, uncertain, 
         <CopyableText code label="预览 ID" value={preview.previewId} />
         <Typography.Paragraph code>{preview.digest}</Typography.Paragraph>
         {displayItems.map((item, index) => <Typography.Paragraph key={`${key(item)}:${index}`} type="secondary">
-          {item.resourceCode}：资源状态 {item.expectedHead.kind === 'EXISTING' ? '已有资源' : item.expectedHead.kind === 'NAMESPACE' ? '作用域配置' : '尚未建立'} · {item.installedVersionId ? `准备版本 ${item.installedVersionId}` : '正式应用时生成版本'}
+          {label(item)}：资源状态 {item.expectedHead.kind === 'EXISTING' ? '已有资源' : item.expectedHead.kind === 'NAMESPACE' ? '作用域配置' : '尚未建立'} · {item.installedVersionId ? `准备版本 ${item.installedVersionId}` : '正式应用时生成版本'}
         </Typography.Paragraph>)}
       </details>
     </Space>

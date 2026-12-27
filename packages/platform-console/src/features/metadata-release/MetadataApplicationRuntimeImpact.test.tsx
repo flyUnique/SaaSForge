@@ -135,9 +135,9 @@ describe('actual runtime impact confirmation', () => {
     open({ ...preview, items: [item, { ...item, action: 'PUBLISH_PINNED', installedVersionId: '102', runtimeImpact: { status: 'KNOWN', effects: [
       { field: 'ENABLED', before: { kind: 'BOOLEAN', value: false }, proposed: { kind: 'BOOLEAN', value: false } }
     ] } }] });
-    const rows = screen.getAllByRole('region', { name: 'operations 的运行时影响' });
-    expect(rows).toHaveLength(2);
-    expect(within(rows[0]).getByText('停用 → 启用')).toBeInTheDocument();
-    expect(within(rows[1]).getByText('停用 → 停用')).toBeInTheDocument();
+    const current = screen.getByRole('region', { name: 'operations 的运行时影响' });
+    const pinned = screen.getByRole('region', { name: 'operations（依赖版本 102） 的运行时影响' });
+    expect(within(current).getByText('停用 → 启用')).toBeInTheDocument();
+    expect(within(pinned).getByText('停用 → 停用')).toBeInTheDocument();
   });
 });

@@ -1328,3 +1328,36 @@ test('应用历史跨页只允许撤回最新记录，翻页中断保留原页�
   await page.keyboard.press('Escape');
   await expect(revert).toBeFocused();
 });
+
+test('订单看板同码指标和图表分别确认、独立撤选，发布后有明确的管理入口', async ({ consolePage: page }) => {
+  const { main, dialog } = await previewBiRelease(page, '仪表盘', '订单看板', 'ORDERS');
+  const code = 'REGIONAL_ORDERS';
+  const sameCode = dialog.getByRole('checkbox', { name: new RegExp('确认替换 ' + code) });
+  await expect(sameCode).toHaveCount(2);
+  const chart = dialog.getByRole('checkbox', { name: '确认替换 ' + code + '（图表）', exact: true });
+  const metric = dialog.getByRole('checkbox', { name: '确认替换 ' + code + '（指标）', exact: true });
+  await expect(chart).toBeVisible();
+  await expect(metric).toBeVisible();
+  await dialog.getByLabel('操作原因').fill('核对同码图表和指标');
+  for (const checkbox of await dialog.getByRole('checkbox').all()) await checkbox.check();
+  const apply = dialog.getByRole('button', { name: '应用为本地稳定版本' });
+  await expect(apply).toBeEnabled();
+  await metric.uncheck();
+  await expect(chart).toBeChecked();
+  await expect(apply).toBeDisabled();
+  await metric.check();
+  await apply.click();
+  const results = main.getByRole('region', { name: '已应用资源' });
+  const manage = (type: string) =>
+    results.getByRole('link', { name: '管理 ' + code + '（' + type + '）', exact: true });
+  await expect(manage('指标')).toHaveAttribute('href', /\/platform\/bi\/semantics$/);
+  await expect(manage('图表')).toHaveAttribute('href', /\/platform\/bi\/charts$/);
+  await manage('图表').click();
+  await expect(page).toHaveURL(/#\/platform\/bi\/charts$/);
+  const row = main.locator('tr[data-row-key]').filter({ hasText: code });
+  await row.getByText('版本历史', { exact: true }).click();
+  await expect(dialog.locator('.metadata-version-list li').filter({ hasText: '当前生效' })).toContainText('版本 2');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(row.getByRole('button', { name: '版本历史' })).toBeFocused();
+});
