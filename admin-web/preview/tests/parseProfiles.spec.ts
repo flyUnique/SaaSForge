@@ -274,10 +274,67 @@ test('窄屏配置更多操作键盘打开，历史关闭、刷新和停用确�
   await confirm.getByRole('button', { name: '停用' }).click();
   await expect(main.getByText('停用', { exact: true })).toBeVisible();
   await expect(more).toBeFocused();
+  async function verifyHistory(enabled: boolean) {
+    await more.click();
+    await history.click();
+    const list = drawer.locator('.metadata-version-list li');
+    await expect(list).toHaveCount(1);
+    await expect(list).toContainText('已发布');
+    await expect(list.filter({ hasText: '当前生效' })).toHaveCount(enabled ? 1 : 0);
+    await expect(drawer.getByRole('button', { name: '发布', exact: true })).toBeDisabled();
+    await expect(drawer).toContainText('仅当前草稿可发布');
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(more).toBeFocused();
+  }
+  await verifyHistory(false);
   await more.click();
   await item('启用配置').click();
   await expect(main.getByText('启用', { exact: true })).toBeVisible();
   await expect(more).toBeFocused();
+  await verifyHistory(true);
+});
+
+test('从历史发布解析配置，切换旧版不可发布，取消或确认后回到所选版本并同步编辑器', async ({ consolePage: page }) => {
+  const { main, fullEditor } = await editBatchProfile(page, false);
+  await fullEditor();
+  await main.getByRole('button', { name: '创建草稿' }).click();
+  const pages = main.getByLabel('最大页数');
+  await pages.fill('33');
+  await main.getByRole('button', { name: '保存草稿' }).click();
+  await expect(main.getByRole('button', { name: '校验草稿' })).toBeEnabled();
+  const more = main.getByRole('button', { name: '更多操作', exact: true });
+  await more.click();
+  await page.getByRole('menuitem', { name: '版本历史' }).click();
+  const history = page.getByRole('dialog').filter({ hasText: '比较所选版本' });
+  const versions = history.locator('.metadata-version-list li');
+  await expect(versions).toHaveCount(2);
+  await expect(versions.last()).toContainText('当前生效');
+  const publish = history.getByRole('button', { name: '发布', exact: true });
+  await history.getByRole('button', { name: '查看版本 1' }).click();
+  await expect(publish).toBeDisabled();
+  await history.getByRole('button', { name: '查看版本 2' }).click();
+  await publish.click();
+  const confirmation = page.getByRole('dialog', { name: '确认发布' });
+  const confirm = confirmation.getByRole('button', { name: '确认发布' });
+  await expect(confirm).toBeDisabled();
+  await confirmation.getByRole('button', { name: '取消' }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(publish).toBeFocused();
+  await expect(versions.first()).toContainText('草稿');
+  await publish.click();
+  await confirmation.getByLabel('操作原因').fill('调整文档页数');
+  await confirm.click();
+  await expect(confirmation).toBeHidden();
+  await expect(versions.first()).toContainText('当前生效');
+  await expect(versions.last()).not.toContainText('当前生效');
+  await expect(publish).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(history).toBeHidden();
+  await expect(more).toBeFocused();
+  await expect(main).toContainText('已发布 v2');
+  await expect(pages).toBeDisabled();
+  await expect(pages).toHaveValue('33');
 });
 
 test('创建、保存、校验和发布配置草稿保留操作位置，比较两版可见实际修改', async ({ consolePage: page }) => {
@@ -313,6 +370,7 @@ test('创建、保存、校验和发布配置草稿保留操作位置，比较�
   await compare.click();
   const diff = drawer.getByRole('region', { name: '版本差异' });
   await expect(diff).toContainText('版本 1 → 版本 2');
+  await expect(diff.locator('tr[data-row-key]')).toHaveCount(1);
   const change = diff.getByRole('row').filter({ hasText: 'maxPages' });
   await expect(change.getByRole('cell').first()).toHaveText('输入策略 / maxPages');
   await expect(change.getByRole('cell').nth(1)).toHaveText('20');

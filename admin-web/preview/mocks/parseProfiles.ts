@@ -22,7 +22,7 @@ import {
   type DemoRequest,
   type Fields
 } from './runtime';
-import { historyResult, publicationActions } from './history';
+import { historyResult } from './history';
 import { previewFlow } from './parseStageFlow';
 import { flowCatalog } from './parseTools';
 
@@ -216,6 +216,32 @@ export function createParseProfiles() {
     ...createDefaultDefinitionFormValue(catalog)
   });
   const get = (key: string) => record(profiles, (row) => row.profileCode === key || row.profileId === key);
+  async function history(request: DemoRequest, item: Profile) {
+    await detail(item);
+    return historyResult(request, () =>
+      item.versions.map((version) => {
+        const draft = version === item.draftVersion && version.status === 'DRAFT';
+        return {
+          id: version.profileVersionId,
+          revisionNo: version.versionNo,
+          versionNo: [version.profileVersionId, version.rowVersionNo, version.contentHash].join(':'),
+          native: true,
+          changedAt: String(version.updatedAt),
+          status: version.status,
+          effective:
+            item.status === 'ACTIVE' &&
+            item.currentVersionId === version.profileVersionId &&
+            version.status === 'PUBLISHED',
+          snapshot: { businessHandlerCode: version.businessHandlerCode, ...definition(version) },
+          actions: [
+            { action: 'PUBLISH', label: '发布', available: draft, reason: draft ? undefined : '仅当前草稿可发布' }
+          ],
+          apply: () => publish(item, version)
+        };
+      })
+    );
+  }
+
   function handle(request: DemoRequest) {
     const { path, method, bodySource } = request;
     const [, , resource, key, action, operation, stageCode] = path.split('/');
@@ -225,19 +251,7 @@ export function createParseProfiles() {
     const body = bodySource ? parseExactCommand(bodySource) : request.body;
     if (!key) return method === 'POST' ? detail(create(body)) : profiles;
     const item = get(decodeURIComponent(key));
-    if (resource === 'FILE_PARSE_PROFILE')
-      return historyResult(request, () =>
-        item.versions.map((version) => ({
-          id: version.profileVersionId,
-          revisionNo: version.versionNo,
-          versionNo: version.rowVersionNo,
-          status: version.status,
-          effective: item.currentVersion === version,
-          snapshot: version,
-          actions: publicationActions(item.draftVersion === version, validate(version).valid),
-          apply: () => publish(item, version)
-        }))
-      );
+    if (resource === 'FILE_PARSE_PROFILE') return history(request, item);
     if (!action) return detail(item);
     if (action === 'enable' && !item.currentVersionId)
       throw new MockFailure('请先发布配置', 409, 'FILE_PARSE_PROFILE_NO_CURRENT_VERSION');
