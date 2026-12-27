@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 
 import type { ReportId } from '../../../entities/reporting/definitionTypes';
 import type { CreateReportSchedulePayload, ReportScheduleView, UpdateReportSchedulePayload } from '../../../entities/reporting/scheduleTypes';
+import { scheduleCronRule } from '../../../shared/utils/scheduleCron';
 import { scheduleTimeZoneRules } from '../../../shared/utils/scheduleTimeZone';
 import { DetailDrawer } from '../../../shared/design/DetailDrawer';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../../shared/hooks/useDraftNavigationGuard';
@@ -112,7 +113,7 @@ function ScheduleEditor({ reportDefinitionId, schedule, loadReportOptions, loadV
         <Input placeholder="例如，每日汇总" />
       </Form.Item>
       <Form.Item className="report-schedule-section" name="cronExpression" label="执行频率"
-        rules={[{ required: true, whitespace: true, message: '请设置执行时间' }]}>
+        rules={[{ required: true, whitespace: true, message: '请设置执行时间' }, scheduleCronRule]}>
         <ReportScheduleTiming disabled={editor.pending} />
       </Form.Item>
       <Form.Item name="timezone" label="执行时区" rules={scheduleTimeZoneRules}>

@@ -17,7 +17,7 @@ export function ReportScheduleTiming({ value = '', onChange, id, disabled }: Pro
 
   return <div className="report-timing">
     <div className="report-timing__controls">
-      <Select id={id} aria-label="执行频率" disabled={disabled} value={frequency} style={{ width: 148 }}
+      <Select id={frequency === 'custom' ? undefined : id} aria-label="执行频率" disabled={disabled} value={frequency} style={{ width: 148 }}
         options={Object.entries(scheduleFrequencies).map(([value, label]) => ({ value, label }))}
         onChange={next => {
           setEditingCron(next === 'custom');
@@ -30,7 +30,7 @@ export function ReportScheduleTiming({ value = '', onChange, id, disabled }: Pro
         options={Array.from({ length: 31 }, (_, index) => ({ value: index + 1, label: `${index + 1} 日` }))}
         onChange={day => update({ day })} />}
       {frequency === 'custom'
-        ? <Input aria-label="Cron" disabled={disabled} style={{ width: 212 }} placeholder="秒 分 时 日 月 星期"
+        ? <Input id={id} aria-label="Cron" disabled={disabled} style={{ width: 212 }} placeholder="秒 分 时 日 月 星期"
             value={value} onChange={event => {
               setEditingCron(true);
               onChange?.(event.target.value);

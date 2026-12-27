@@ -119,6 +119,12 @@ test('运行计划验证、启停，以及调度中心与工作室之间的双�
   await detail.getByText('创建并启用').click();
   await expect(detail).toContainText('运行别名未绑定已发布版本');
   await detail.getByLabel('运行别名', { exact: true }).fill('main');
+  const cron = detail.getByLabel('Cron 表达式', { exact: true });
+  await cron.fill('0 90 9 * * ?');
+  await detail.getByText('创建并启用').click();
+  await expect(cron).toBeFocused();
+  await expect(detail).toContainText('有效的六段 Cron');
+  await cron.fill('0 0 9 * * ?');
   await detail.getByText('创建并启用').click();
   await expect(detail).toContainText('09:00:00');
   await detail.getByLabel('每日 Agent 运行启停').click();

@@ -19,7 +19,7 @@ import {
   CalendarOutlined,
   SendOutlined
 } from '@ant-design/icons';
-import { Alert, Button, Checkbox, Divider, Empty, Input, InputNumber, Modal, Select, Space, Spin, Tooltip, Typography } from 'antd';
+import { Alert, Button, Checkbox, Divider, Empty, Input, type InputRef, InputNumber, Modal, Select, Space, Spin, Tooltip, Typography } from 'antd';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 
@@ -50,6 +50,7 @@ import { getAuthSessionVersion } from '../../shared/api/authSessionStorage';
 import { ApiError } from '../../shared/api/httpClient';
 import { loadSessionRecovery, removeSessionRecovery, saveSessionRecovery } from '../../shared/api/sessionRecoveryStorage';
 import { SessionRecoveryWarning } from '../../shared/design/SessionRecoveryWarning';
+import { cronError, parseScheduleCron } from '../../shared/utils/scheduleCron';
 import { isComposingKey } from '../../shared/utils/keyboard';
 import {
   getAgentDefinition,
@@ -151,6 +152,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   const [scheduleAlias, setScheduleAlias] = useState('');
   const [scheduleEnabled, setScheduleEnabled] = useState(true);
   const [scheduleName, setScheduleName] = useState('每日 Agent 运行');
+  const scheduleCronInput = useRef<InputRef>(null);
   const [scheduleCron, setScheduleCron] = useState('0 0 9 * * ?');
   const [scheduleInput, setScheduleInput] = useState('{"text":"请执行例行任务"}');
   const [scheduleOpen, setScheduleOpen] = useState(false);
@@ -625,6 +627,11 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   const canCreateSchedule = Boolean(studio.shell?.permissions.canManage && scheduleAlias.trim()
     && scheduleName.trim() && scheduleCron.trim() && scheduleInput.trim());
   async function createSchedule() {
+    if (canCreateSchedule && !parseScheduleCron(scheduleCron)) {
+      setScheduleError(cronError);
+      scheduleCronInput.current?.focus();
+      return;
+    }
     return createScheduleLock.run(async () => {
       if (!canCreateSchedule) return;
       const isCurrent = requests.begin('createSchedule');
@@ -891,7 +898,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
           <label className="agent-studio-field"><span>运行别名</span><Input aria-label="运行别名" value={scheduleAlias} disabled={createScheduleLock.pending} onChange={event => changeSchedule(() => setScheduleAlias(event.target.value))} /></label>
           <Typography.Text type="secondary">按 Asia/Shanghai 时区运行。此处修改别名仅影响本计划。</Typography.Text>
           <label className="agent-studio-field"><span>计划名称</span><Input aria-label="计划名称" value={scheduleName} disabled={createScheduleLock.pending} onChange={event => changeSchedule(() => setScheduleName(event.target.value))} /></label>
-          <label className="agent-studio-field"><span>Cron 表达式</span><Input aria-label="Cron 表达式" value={scheduleCron} disabled={createScheduleLock.pending} onChange={event => changeSchedule(() => setScheduleCron(event.target.value))} /></label>
+          <label className="agent-studio-field"><span>Cron 表达式</span><Input ref={scheduleCronInput} aria-label="Cron 表达式" value={scheduleCron} disabled={createScheduleLock.pending} onChange={event => changeSchedule(() => setScheduleCron(event.target.value))} /></label>
           <label className="agent-studio-field"><span>定时输入 JSON</span><Input.TextArea aria-label="定时输入 JSON" value={scheduleInput} disabled={createScheduleLock.pending} onChange={event => changeSchedule(() => setScheduleInput(event.target.value))} autoSize={{ minRows: 3 }} /></label>
           <Checkbox disabled={createScheduleLock.pending} checked={scheduleEnabled}
             onChange={event => changeSchedule(() => setScheduleEnabled(event.target.checked))}>创建后立即启用</Checkbox>

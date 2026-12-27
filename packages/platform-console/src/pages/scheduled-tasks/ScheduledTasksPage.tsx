@@ -69,6 +69,7 @@ import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
 import type { JsonObjectEditorHandle } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { JsonObjectEditor } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { StatusTag } from '../../shared/ui/StatusTag/StatusTag';
+import { scheduleCronRule } from '../../shared/utils/scheduleCron';
 import { scheduleTimeZoneRules } from '../../shared/utils/scheduleTimeZone';
 
 type ScheduleFilters = {
@@ -1081,7 +1082,7 @@ export function ScheduledTasksPage() {
             <Form.Item
               label="Cron 表达式"
               name="cronExpression"
-              rules={[{ required: true, message: '请输入 Cron 表达式' }]}
+              rules={[{ required: true, whitespace: true, message: '请输入 Cron 表达式' }, scheduleCronRule]}
             >
               <Input aria-label="Cron 表达式" />
             </Form.Item>

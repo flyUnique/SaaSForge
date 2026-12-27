@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { nextOccurrence } from '../mocks/scheduling';
 import { choose, openMenu, test } from './console';
 
 test('定时计划翻页、表单校验、新建、取消编辑、筛选和状态切换', async ({ consolePage: page }) => {
@@ -20,6 +21,12 @@ test('定时计划翻页、表单校验、新建、取消编辑、筛选和状�
   await expect(zone).toBeFocused({ timeout: 3500 });
   await expect(dialog).toContainText('请输入有效时区');
   await zone.fill('Asia/Hong_Kong');
+  const cron = dialog.getByLabel('Cron 表达式', { exact: true });
+  await cron.fill('0 30 25 * * ?');
+  await dialog.getByText('保存计划').click();
+  await expect(cron).toBeFocused();
+  await expect(dialog).toContainText('有效的六段 Cron');
+  await cron.fill('0 0 3 * * ?');
   await dialog.getByText('保存计划').click();
   await expect(dialog).toBeHidden();
   const keyword = main.getByLabel('计划编码 / 名称');
@@ -82,4 +89,43 @@ test('修改任务模板范围后重新进入仍保留，关闭弹窗不改变�
   await expect(page.locator('main tr[data-row-key]:visible').filter({ hasText: 'message.cleanup' })).toContainText(
     '当前 App'
   );
+});
+
+test('自定义计划与 Spring 的固定日期样例一致，覆盖步长、月末、闰年和夏令时', () => {
+  const from = Date.parse('2026-12-27T11:15:00Z');
+  for (const [cron, expected] of [
+    ['0 */15 8-18 * * MON-FRI', '2026-12-28T00:00:00.000Z'],
+    ['0 0 9 * * */2', '2026-12-28T01:00:00.000Z'],
+    ['0 0 9 * * 0/2', '2026-12-29T01:00:00.000Z'],
+    ['0 0 9 LW * ?', '2026-12-31T01:00:00.000Z'],
+    ['0 0 9 1W * ?', '2027-01-01T01:00:00.000Z'],
+    ['0 0 9 L-2 * *', '2026-12-29T01:00:00.000Z'],
+    ['0 0 9 * * MON#2', '2027-01-11T01:00:00.000Z'],
+    ['0 0 9 * * 7L', '2027-01-31T01:00:00.000Z'],
+    ['0 0 9 1/2 * MON', '2027-01-11T01:00:00.000Z'],
+    ['15 0 9 29 FEB *', '2028-02-29T01:00:15.000Z'],
+    ['@weekly', '2027-01-02T16:00:00.000Z'],
+    ['@hourly', '2026-12-27T12:00:00.000Z']
+  ])
+    expect(nextOccurrence(cron, 'Asia/Shanghai', from), cron).toBe(expected);
+  const january = Date.parse('2027-01-01T00:00:00Z');
+  expect(nextOccurrence('0 0 9 LW * ?', 'Asia/Shanghai', january)).toBe('2027-01-29T01:00:00.000Z');
+  expect(nextOccurrence('0 0 9 31W * ?', 'Asia/Shanghai', january)).toBe('2027-03-31T01:00:00.000Z');
+  expect(nextOccurrence('0 0 9 L-32 * *', 'Asia/Shanghai', january)).toBe('2027-01-27T01:00:00.000Z');
+  expect(nextOccurrence('0 0 9 L-30 * *', 'Asia/Hong_Kong', Date.parse('2027-03-14T06:59:59Z'))).toBe(
+    '2027-03-31T01:00:00.000Z'
+  );
+  for (const [zone, hour] of [
+    ['Asia/Hong_Kong', '01'],
+    ['America/New_York', '13']
+  ]) {
+    expect(nextOccurrence('0 0 9 L-30 * *', zone, Date.parse('2028-03-31T14:30:00Z'))).toBe(
+      `2028-03-31T${hour}:00:00.000Z`
+    );
+  }
+  expect(nextOccurrence('0 0 9 31 2 *', 'UTC', from)).toBeNull();
+  expect(nextOccurrence('0 0 9 * * *', 'UTC+05:45', from)).toBe('2026-12-28T03:15:00.000Z');
+  const zone = 'America/New_York';
+  expect(nextOccurrence('0 30 2 * * *', zone, Date.parse('2027-03-14T06:59:59Z'))).toBe('2027-03-15T06:30:00.000Z');
+  expect(nextOccurrence('0 30 1 * * *', zone, Date.parse('2027-11-07T05:30:00Z'))).toBe('2027-11-07T06:30:00.000Z');
 });

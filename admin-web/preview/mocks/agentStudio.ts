@@ -1,3 +1,4 @@
+import { cronError, parseScheduleCron } from '../../../packages/platform-console/src/shared/utils/scheduleCron';
 import { skillBindingsAvailable } from './agentDependencies';
 import type { AgentStudioDraftContent } from '../../../packages/platform-console/src/entities/agent-studio/types';
 import {
@@ -200,9 +201,7 @@ export function createAgentStudio(
     }
     const { aliasName, cronExpression } = body;
     if (body.enabled) requireRoute(aliasName);
-    const parts = String(cronExpression).trim().split(/\s+/);
-    if (parts.length !== 6 || parts.some((p) => !/^[0-9*?/#,A-Z-]+$/i.test(p)))
-      throw new MockFailure('请填写有效的六段 Cron 表达式');
+    if (!parseScheduleCron(String(cronExpression))) throw new MockFailure(cronError);
     const id = next();
     const plan = scheduler.agentPlan(String(definitionId), id, body);
     const row = { bindingId: id, definitionId: String(definitionId), aliasName, input: body.input, plan };

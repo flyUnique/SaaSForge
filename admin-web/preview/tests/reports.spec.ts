@@ -703,3 +703,44 @@ test('定时计划停用响应丢失只回查原状态，等待期间移到刷�
   await expect(plan).toContainText('已启用');
   await expect(refresh).toBeFocused();
 });
+
+test('报表自定义频率拦截无效 Cron，按工作日步长和每月最后工作日计算触发时间', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '定时计划' }).click();
+  const tab = page.getByRole('tabpanel', { name: '定时计划' });
+  await button(tab, '新建计划').click();
+  const dialog = page.getByRole('dialog');
+  await choose(page, dialog.getByRole('combobox', { name: '报表', exact: true }), '经营日报');
+  await dialog.getByLabel('计划名称').fill('地区汇总自定义');
+  const frequency = dialog.getByRole('combobox', { name: '执行频率' });
+  await choose(page, frequency, '自定义 Cron');
+  const cron = dialog.getByRole('textbox', { name: 'Cron', exact: true });
+  const save = button(dialog, '保存');
+  for (const bad of ['0 0 8 * *', '0 60 9 * * *', '0 0/0 9 * * *']) {
+    await cron.fill(bad);
+    await save.click();
+    await expect(dialog).toContainText('有效的六段 Cron', { timeout: 3200 });
+    await expect(cron).toHaveValue(bad);
+    await expect(cron).toBeFocused();
+  }
+  const stepped = '0 */15 8-18 * * MON-FRI';
+  await cron.fill(stepped);
+  await save.click();
+  await expect(dialog).toBeHidden();
+  const row = tab.getByRole('row').filter({ hasText: '地区汇总自定义' });
+  await expect(row).toContainText(stepped);
+  await expect(row).toContainText(/\d{4}-\d{2}-\d{2} (0[89]|1[0-8]):(00|15|30|45):00/);
+  await button(row, '编辑').click();
+  await expect(cron).toHaveValue(stepped);
+  await cron.fill('0 30 17 LW * ?');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(row).toContainText('0 30 17 LW * ?');
+  await expect(row).toContainText(/\d{4}-\d{2}-(2[6-9]|3[01]) 17:30:00/);
+  await button(row, '编辑').click();
+  await choose(page, frequency, '每月');
+  await expect(cron).toBeHidden();
+  await expect(dialog.getByRole('combobox', { name: '每月执行日' })).toBeVisible();
+  await button(dialog, '取消').click();
+  await button(page, '放弃修改').click();
+  await expect(row).toContainText('0 30 17 LW * ?');
+});
