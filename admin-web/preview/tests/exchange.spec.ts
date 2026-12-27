@@ -3,7 +3,7 @@ import { configureSheet } from './exchangeTemplate';
 import { expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
-import { test, openMenu, choose, switchTenant } from './console';
+import { test, openMenu, choose, switchTenant, mockClipboard } from './console';
 
 test.beforeEach(async ({ consolePage: page }) => {
   await openMenu(page, '/platform/bi/data-exchange');
@@ -275,6 +275,7 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
   await expect(drawer.getByText('归档版本', { exact: true })).toBeVisible();
   await drawer.getByText('关闭模板管理').click();
   await expect(drawer).toBeHidden();
+  await expect(templates.getByRole('button', { name: '新增模板' })).toBeFocused();
   const search = templates.getByLabel('模板编码筛选');
   await search.fill('monthly');
   await search.press('Enter');
@@ -286,6 +287,7 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
     .getByRole('button', { name: /停\s*用/ })
     .click();
   await expect(rows).toContainText('已停用');
+  await expect(rows.getByRole('button', { name: /^启\s*用$/ })).toBeFocused();
   async function checkPublished(enabled: boolean) {
     const trigger = rows.getByRole('button', { name: '版本历史' });
     await trigger.click();
@@ -313,6 +315,7 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
   await checkPublished(false);
   await rows.getByText('启用', { exact: true }).click();
   await expect(rows).toContainText('已启用');
+  await expect(rows.getByRole('button', { name: /^停\s*用$/ })).toBeFocused();
   await checkPublished(true);
   await rows.getByRole('button', { name: '管理模板 monthly_export' }).click();
   await drawer.getByText('查看版本 2', { exact: true }).click();
@@ -565,4 +568,28 @@ test('连续保存查询，重开并提交最新草稿，审批后工作区和�
   await expect(limit).toBeEnabled();
   await editor.getByText('取消', { exact: true }).click();
   await expect(editor).toBeHidden();
+});
+
+test('窄屏模板抽屉关闭、复制内容摘要、放弃新版本后回到同一管理按钮', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 657, height: 989 });
+  const copy = await mockClipboard(page);
+  await page.getByRole('tab', { name: '导入导出模板' }).click();
+  const manage = page.getByRole('button', { name: '管理模板 orders_import' });
+  const drawer = page.getByRole('dialog', { name: '模板管理 orders_import' });
+  await manage.click();
+  await drawer.getByRole('button', { name: '查看版本 1' }).click();
+  await drawer.getByRole('tab', { name: '校验与发布' }).click();
+  const digest = (await drawer.getByText(/^revision-/).innerText()).trim();
+  await copy(drawer, '复制内容摘要值', digest);
+  await drawer.getByRole('button', { name: '关闭模板管理' }).click();
+  await expect(manage).toBeFocused();
+  await manage.press('Enter');
+  await drawer.getByRole('button', { name: '新建版本' }).click();
+  await drawer.getByRole('spinbutton', { name: '最大行数' }).fill('12');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(manage).toBeFocused();
+  await manage.click();
+  await drawer.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(manage).toBeFocused();
 });

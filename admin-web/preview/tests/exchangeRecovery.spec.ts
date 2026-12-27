@@ -399,6 +399,7 @@ test('导入处理器加载失败后原地重试，模板用途和超时配置�
   await drawer.getByText('关闭模板管理', { exact: true }).click();
   await page.getByText('放弃修改', { exact: true }).click();
   await expect(drawer).toBeHidden();
+  await expect(page.getByRole('button', { name: '新增模板' })).toBeFocused();
 });
 
 test('模板新版本在放弃后重置处理方式和限制，空值或越界逐项提示，不生成草稿', async ({ consolePage: page }) => {

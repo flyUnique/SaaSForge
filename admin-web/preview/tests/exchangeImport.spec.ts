@@ -303,6 +303,17 @@ test('从已筛选的模板进入指定版本工作区，返回后保留页签�
   await expect(search).toHaveValue('orders');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('orders_import');
+  await main.getByRole('region', { name: '导入导出模板' }).locator('.ant-input-clear-icon').click();
+  await expect(search).toHaveValue('');
+  await expect(rows).toHaveCount(2);
+  await expect(page).not.toHaveURL(/templateKeyword=orders/);
+  await search.fill('sales');
+  await search.press('Enter');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('sales_export');
+  await main.getByRole('button', { name: '重置', exact: true }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(search).toHaveValue('');
 });
 
 test('模板选择文件可撤回，改回表头后跨租户复核、发布并下载同一封存版本', async ({ consolePage: page }) => {

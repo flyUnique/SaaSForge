@@ -4,7 +4,8 @@ import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import { ManagementWorkspace } from '../../../shared/design/ManagementWorkspace';
 import { DataTableShell } from '../../../shared/ui/DataTableShell/DataTableShell';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../../shared/hooks/useDraftNavigationGuard';
-import { Alert, Button, Descriptions, Drawer, Form, Input, InputNumber, Select, Space, Tag, Typography, Upload } from 'antd';
+import { DetailDrawer, type DrawerFocusReturnTarget } from '../../../shared/design/DetailDrawer';
+import { Alert, Button, Descriptions, Form, Input, InputNumber, Select, Space, Tag, Typography, Upload } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '../../../shared/api/exchangeTemplateApi';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
@@ -36,7 +37,15 @@ const executionOptions: { value: NonNullable<api.ExchangeTemplateVersion['import
 const commitModeLabels = { ATOMIC: '全部成功后提交', PARTIAL: '允许部分提交' };
 const sourceLabels = { ONLINE: '在线配置', CODE: '代码登记' };
 
-export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentation = 'drawer', onOpenWorkspace, initialVersionId }: { template: api.ExchangeTemplate; onClose: () => void; onChanged: () => void; presentation?: 'drawer' | 'workspace'; onOpenWorkspace?: (versionId?: string) => void; initialVersionId?: string }) {
+export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentation = 'drawer', onOpenWorkspace, initialVersionId, returnFocusTo }: {
+  template: api.ExchangeTemplate;
+  onClose: () => void;
+  onChanged: () => void;
+  presentation?: 'drawer' | 'workspace';
+  onOpenWorkspace?: (versionId?: string) => void;
+  initialVersionId?: string;
+  returnFocusTo?: DrawerFocusReturnTarget;
+}) {
   const [versions, setVersions] = useState<api.ExchangeTemplateVersion[]>([]);
   const [version, setVersion] = useState<api.ExchangeTemplateVersion>();
   const [page, setPage] = useState(1);
@@ -196,7 +205,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
   const effectiveMode = formVersion?.processingMode ?? mode;
   return <>
     {navigation.hasRouter && <DraftRouteGuard blocked={draftDirty || lock.pending} pending={lock.pending} />}
-    <ExchangeTemplateSurface inline={presentation === 'workspace'} onBack={() => void navigation.onBack()} aria-label={`模板管理 ${template.templateCode}`} title={`模板管理 · ${template.templateCode}`} open width={736}
+    <ExchangeTemplateSurface returnFocusTo={returnFocusTo} inline={presentation === 'workspace'} onBack={() => void navigation.onBack()} aria-label={`模板管理 ${template.templateCode}`} title={`模板管理 · ${template.templateCode}`} open width={736}
     maskClosable={!busy} keyboard={!busy} closable={!busy} onClose={() => void editor.close()}
     extra={<Space>{onOpenWorkspace && <Button disabled={busy} onClick={() => { const open = () => onOpenWorkspace(versionWorkspace && !creating ? version?.versionId : undefined); if (navigation.hasRouter) open(); else void editor.discard(open); }}>打开完整工作区</Button>}<Button disabled={busy} onClick={() => void editor.close()}>关闭模板管理</Button></Space>}>
     <Space className={presentation === 'workspace' ? 'exchange-template-workspace' : undefined} direction="vertical" size={16} style={{ width: '100%' }}>
@@ -305,7 +314,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
 }
 function errorText(caught: unknown) { return caught instanceof Error ? caught.message : '模板操作失败，输入已保留'; }
 
-function ExchangeTemplateSurface({ inline, onBack, children, ...props }: DrawerProps & { inline: boolean; onBack: () => void; children: ReactNode }) {
+function ExchangeTemplateSurface({ inline, onBack, children, ...props }: DrawerProps & { inline: boolean; onBack: () => void; children: ReactNode; returnFocusTo?: DrawerFocusReturnTarget }) {
   if (inline) return <ManagementWorkspace title={props.title} backLabel="返回数据接入" backDisabled={props.closable === false} onBack={onBack}>{children}</ManagementWorkspace>;
-  return <Drawer {...props}>{children}</Drawer>;
+  return <DetailDrawer {...props} footer={null}>{children}</DetailDrawer>;
 }
