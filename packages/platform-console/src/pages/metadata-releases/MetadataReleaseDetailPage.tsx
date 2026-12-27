@@ -70,6 +70,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   const canPauseRoute=usePermission(['metadata:version-route:pause']);
   const canRollbackRoute=usePermission(['metadata:version-route:rollback']);
   const canReadApplication = usePermission(['metadata-release:application:read']) && scopes.applications;
+  const canRevertApplication = usePermission(['metadata-release:application:revert']);
   const [record, setInstallation] = useState<InstallationView>();
   const [checked, setChecked] = useState<{ source: InstallationView; plan: PreflightView }>();
   // Keep the binding editor mounted while it checks a new plan. The next server read supersedes it.
@@ -192,6 +193,9 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
 
   const ready = installation?.state === 'READY';
   const releaseCompleted = Boolean(context?.releaseCompleted || completedInstallationId === installationId);
+  const reverted = context?.installation?.publicationStatus === 'FORMAL_REVERTED';
+  const resultHint = !canReadApplication ? '' : reverted ? '可在发布结果中查看撤回记录。'
+    : canRevertApplication ? '应用记录和撤回入口位于发布结果。' : '可在发布结果中查看应用记录。';
   useEffect(() => {
     if (!focusAfterRefresh.current) return;
     if (installTask.failed) {
@@ -277,12 +281,13 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
           </Space>
         </div>
         {ready && <Typography.Paragraph className="metadata-installation-guidance" type="secondary">
-          {releaseCompleted ? <><Typography.Text strong>本次发布已完成</Typography.Text> · 应用记录和撤回入口位于发布结果；后续版本请发起新的安装。</>
+          {releaseCompleted ? <><Typography.Text strong>{reverted ? '本次应用已撤回' : '本次发布已完成'}</Typography.Text>
+            {' · '}{resultHint}后续版本请发起新的安装。</>
             : reportRoot ? '通过白名单或灰度验证；验收后正式应用为本地稳定版本。' : '安装已完成，验收后可正式应用为本地稳定版本。'}
         </Typography.Paragraph>}
         {installation && <Steps size="small" responsive={false} type={compact ? 'inline' : 'default'} status={failed ? 'error' : undefined}
           current={releaseCompleted ? 3 : ready ? 2 : installationStarted || waitingForPreparation || failed ? 1 : 0} items={[
-            { title: '检查环境依赖' }, { title: '安装版本' }, { title: releaseCompleted ? '正式应用' : '配置生效' }
+            { title: '检查环境依赖' }, { title: '安装版本' }, { title: reverted ? '已撤回' : releaseCompleted ? '正式应用' : '配置生效' }
           ]} />}
       </Card>
       {!installation && (recordError ? (

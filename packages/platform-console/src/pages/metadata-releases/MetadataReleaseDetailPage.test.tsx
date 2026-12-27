@@ -200,10 +200,32 @@ describe('MetadataReleaseDetailPage', () => {
 
     expect(await screen.findByRole('tab', { name: '发布结果', selected: true })).toBeVisible();
     expect(screen.getByText('本次发布已完成')).toBeVisible();
-    expect(screen.getByText(/应用记录和撤回入口位于发布结果/)).toBeVisible();
+    expect(screen.getByText(/可在发布结果中查看应用记录/)).toBeVisible();
+    expect(screen.queryByText(/撤回入口/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '完成正式应用' })).toBeVisible();
     expect(screen.queryByRole('tab', { name: '验证与放量' })).not.toBeInTheDocument();
     expect(screen.queryByText(/灰度操作已结束/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the revert entry in guidance only while a user can still revert an application', async () => {
+    const applied = { ...installation(), publicationStatus: 'FORMAL_APPLIED' };
+    api.getInstallation.mockResolvedValue(applied);
+    api.getActivationContext.mockResolvedValue({ ...reportContext(), installation: applied, releaseCompleted: true });
+    renderPage(['metadata-release:installation:read', 'metadata-release:application:read', 'metadata-release:application:revert']);
+    expect(await screen.findByText(/应用记录和撤回入口位于发布结果/)).toBeVisible();
+  });
+
+  it.each([true, false])('does not direct users to revert again after withdrawal, read allowed %s', async (read) => {
+    const reverted = { ...installation(), publicationStatus: 'FORMAL_REVERTED' };
+    api.getInstallation.mockResolvedValue(reverted);
+    api.getActivationContext.mockResolvedValue({ ...reportContext(), installation: reverted, releaseCompleted: true });
+    renderPage(['metadata-release:installation:read', 'metadata-release:application:revert',
+      ...(read ? ['metadata-release:application:read'] : [])]);
+    expect(await screen.findByText('本次应用已撤回')).toBeVisible();
+    expect(screen.queryByText(/撤回入口|本次发布已完成/)).not.toBeInTheDocument();
+    if (read) expect(screen.getByText(/可在发布结果中查看撤回记录/)).toBeVisible();
+    else expect(screen.queryByText(/发布结果/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: '验证与放量' })).not.toBeInTheDocument();
   });
 
   it('does not expose an application tab without its read permission', async () => {

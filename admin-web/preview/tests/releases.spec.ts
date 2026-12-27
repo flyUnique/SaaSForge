@@ -1285,6 +1285,8 @@ test('正式应用和撤回回执中断时锁定输入，查询结果后只保�
   await uncertain('确认撤回', revertPath, '核对撤回回执');
   await main.getByText('应用历史 · 2 次').click();
   await expect(main).toContainText('正式应用已撤回');
+  await expect(main).toContainText('可在发布结果中查看撤回记录');
+  await expect(main).not.toContainText('撤回入口');
   await expect(main.getByRole('button', { name: '预览撤回' })).toHaveCount(0);
   await inspectDailyVersions(page, ['已发布', '草稿', '已撤销']);
   await inspectDailyQuery(page, 1, 2);
