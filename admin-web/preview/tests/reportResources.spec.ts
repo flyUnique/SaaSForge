@@ -340,3 +340,50 @@ test('检查发布条件可从工作表清单返回指定表，预览切回设�
   await expect(preview).toContainText('409');
   await expect(preview).not.toContainText('708');
 });
+
+test('窄屏按顺序首次打开参数、数据集、结果槽位，保存、取消、重命名和删除后可在原资源位置继续', async ({
+  consolePage: page
+}) => {
+  const { btn } = await startReport(page, false);
+  await page.setViewportSize({ width: 657, height: 989 });
+  await page.getByRole('radiogroup', { name: '报表工作区' }).getByText('资源').click();
+  const focusAfterClose = async (name: string) => {
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(btn(name)).toBeFocused({ timeout: 3000 });
+  };
+  await btn('新增参数').press('Enter');
+  const param = page.getByRole('dialog', { name: '新增参数' });
+  await param.getByLabel('参数键').fill('area');
+  await param.getByLabel('参数默认值').fill('华东');
+  await btn('保存参数').click();
+  await focusAfterClose('新增参数');
+  await btn('编辑参数 area').click();
+  await page.getByRole('dialog').getByLabel('参数键').fill('region');
+  await btn('保存参数').click();
+  await focusAfterClose('编辑参数 region');
+  await btn('编辑参数 region').press('Enter');
+  await page.getByRole('dialog').getByLabel('参数键').press('Escape');
+  await focusAfterClose('编辑参数 region');
+  const drawer = await beginBinding(page, 'ORDER_SUMMARY');
+  await drawer.getByLabel('参数 region').fill('PARAM(region)');
+  await btn('保存数据集').click();
+  await focusAfterClose('新增数据集');
+  await btn('编辑数据集 orders').press('Enter');
+  await page.getByRole('dialog').getByLabel('最大行数').fill('8');
+  await btn('取消').click();
+  await btn('放弃修改').click();
+  await focusAfterClose('编辑数据集 orders');
+  await addTableSlot(page);
+  await focusAfterClose('新增结果槽位');
+  await btn('编辑结果槽位 lines').click();
+  await page.getByRole('dialog').getByLabel('槽位键').fill('records');
+  await btn('保存结果槽位').click();
+  await focusAfterClose('编辑结果槽位 records');
+  await btn('删除结果槽位 records').click();
+  await btn('取消').click();
+  await focusAfterClose('删除结果槽位 records');
+  await btn('删除结果槽位 records').press('Enter');
+  await btn('确认删除').click();
+  await expect(btn('编辑结果槽位 records')).toHaveCount(0);
+  await focusAfterClose('新增结果槽位');
+});

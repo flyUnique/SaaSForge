@@ -134,7 +134,11 @@ test('从新建报表进入设计器，保存、校验和发布后进入新版�
   await page.getByLabel('校验').click();
   await button(page, '发布').click();
   await button(page, '确认发布').click();
-  await button(page, '前往运行').click();
+  const success = page.getByRole('heading', { name: '“地区业绩”发布成功' });
+  await expect(success).toBeFocused({ timeout: 3500 });
+  await page.keyboard.press('Tab');
+  await expect(button(page, '前往运行')).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/reports\/sales-test\/viewer/);
   await page.getByRole('button', { name: '运行报表' }).click();
   await expect(page.getByText('执行成功', { exact: true })).toBeVisible();

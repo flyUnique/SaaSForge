@@ -1,4 +1,4 @@
-import { DetailDrawer as Drawer } from '../../../../shared/design/DetailDrawer';
+import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../../../shared/design/DetailDrawer';
 import { Alert, Button, Checkbox, Form, Input, Radio, Select, Space } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useEditorInteraction } from '../../../../shared/hooks/useEditorInteraction';
@@ -23,6 +23,7 @@ export type ReportResultSlotDrawerProps = {
   open: boolean;
   disabled: boolean;
   onClose: () => void;
+  returnFocusTo?: DrawerFocusReturnTarget;
   onEditingChange?: (editing: boolean) => void;
   onChange: (nextDefinition: ReportDefinitionPayload) => void;
 };
@@ -45,7 +46,7 @@ type SlotState = {
 };
 
 export function ReportResultSlotDrawer({
-  definition, slotKey, catalogDatasets, renderer, open, disabled, onClose, onChange, onEditingChange
+  definition, slotKey, catalogDatasets, renderer, open, disabled, onClose, returnFocusTo, onChange, onEditingChange
 }: ReportResultSlotDrawerProps) {
   const existing = definition.resultSlots.find((slot) => slot.slotKey === slotKey);
   const [state, setState] = useState<SlotState>(() => slotState(existing));
@@ -152,6 +153,7 @@ export function ReportResultSlotDrawer({
     title={existing === undefined ? '新增结果槽位' : '编辑结果槽位'}
     aria-label={existing === undefined ? '新增结果槽位' : '编辑结果槽位'}
     open={open}
+    returnFocusTo={returnFocusTo}
     onClose={() => void editor.close()}
     width={500}
     destroyOnClose

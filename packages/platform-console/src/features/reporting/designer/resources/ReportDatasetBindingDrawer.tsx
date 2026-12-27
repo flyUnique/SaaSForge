@@ -1,4 +1,4 @@
-import { DetailDrawer as Drawer } from '../../../../shared/design/DetailDrawer';
+import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../../../shared/design/DetailDrawer';
 import { Alert, Button, Checkbox, Form, Input, InputNumber, Select, Space, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useEditorInteraction } from '../../../../shared/hooks/useEditorInteraction';
@@ -21,6 +21,7 @@ export type ReportDatasetBindingDrawerProps = {
   open: boolean;
   disabled: boolean;
   onClose: () => void;
+  returnFocusTo?: DrawerFocusReturnTarget;
   onEditingChange?: (editing: boolean) => void;
   onChange: (nextDefinition: ReportDefinitionPayload) => void;
 };
@@ -36,7 +37,7 @@ type BindingState = {
 };
 
 export function ReportDatasetBindingDrawer({
-  definition, datasetKey, catalogDatasets, catalogPage, open, disabled, onClose, onChange, onEditingChange
+  definition, datasetKey, catalogDatasets, catalogPage, open, disabled, onClose, returnFocusTo, onChange, onEditingChange
 }: ReportDatasetBindingDrawerProps) {
   const search = usePagedCatalog(open ? catalogPage : undefined, reportingApi.listCatalogDatasets, item => item.datasetVersionId, '数据集');
   const [selection, setSelection] = useState<ReportCatalogDataset>();
@@ -143,6 +144,7 @@ export function ReportDatasetBindingDrawer({
     title={existing === undefined ? '新增数据集' : '编辑数据集'}
     aria-label={existing === undefined ? '新增数据集' : '编辑数据集'}
     open={open}
+    returnFocusTo={returnFocusTo}
     onClose={() => void editor.close()}
     width={520}
     destroyOnClose

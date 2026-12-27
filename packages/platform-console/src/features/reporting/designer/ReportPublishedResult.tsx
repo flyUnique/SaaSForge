@@ -1,6 +1,6 @@
 import { PlayCircleOutlined } from '@ant-design/icons';
 import { Alert, Button, Result } from 'antd';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { reportingApi } from '../../../shared/api/reportingApi';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
@@ -14,6 +14,8 @@ type Props = {
 };
 
 export function ReportPublishedResult({ reportId, name, onBack, onOpenViewer }: Props) {
+  const heading = useRef<HTMLSpanElement>(null);
+  useEffect(() => { heading.current?.focus(); }, [reportId]);
   const requests = useRequestEpoch();
   const lock = useSubmissionLock();
   const [error, setError] = useState(false);
@@ -34,7 +36,7 @@ export function ReportPublishedResult({ reportId, name, onBack, onOpenViewer }: 
   }
 
   return <section className="report-published">
-    <Result status="success" title={`“${name}”发布成功`} subTitle="报表已发布，当前草稿已结束。"
+    <Result status="success" title={<span ref={heading} role="heading" aria-level={1} tabIndex={-1}>“{name}”发布成功</span>} subTitle="报表已发布，当前草稿已结束。"
       extra={[
         onOpenViewer && <Button key="run" type="primary" icon={<PlayCircleOutlined aria-hidden />}
           loading={lock.pending} onClick={() => void open()}>前往运行</Button>,

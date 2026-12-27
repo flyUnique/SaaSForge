@@ -67,12 +67,9 @@ export function ReportResourcePanel({
 }: ReportResourcePanelProps) {
   const confirm = useConfirmAction();
   const blocked = useRef<HTMLDivElement>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [editingParameterKey, setEditingParameterKey] = useState<string>();
-  const [datasetDrawerOpen, setDatasetDrawerOpen] = useState(false);
-  const [editingDatasetKey, setEditingDatasetKey] = useState<string>();
-  const [slotDrawerOpen, setSlotDrawerOpen] = useState(false);
-  const [editingSlotKey, setEditingSlotKey] = useState<string>();
+  type ResourceType = ReportResourceTarget['type'];
+  const [editor, setEditor] = useState<{ type: ResourceType; key?: string; index: number; open: boolean }>();
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
   const [referenceError, setReferenceError] = useState<ReportResourceInUseError>();
   useEffect(() => { if (referenceError) blocked.current?.focus(); }, [referenceError]);
   useEffect(() => { setReferenceError(undefined); }, [definition]);
@@ -90,55 +87,49 @@ export function ReportResourcePanel({
   useEffect(() => { editingCallback.current?.(editing); }, [editing]);
   useEffect(() => () => editingCallback.current?.(false), []);
 
-  function openCreateParameter() {
-    setEditingParameterKey(undefined);
-    setReferenceError(undefined);
-    setDrawerOpen(true);
+  function buttonRef(id: string) {
+    return (node: HTMLButtonElement | null) => {
+      if (node) buttons.current.set(id, node);
+      else buttons.current.delete(id);
+    };
   }
 
-  function openEditParameter(parameterKey: string) {
-    setEditingParameterKey(parameterKey);
-    setReferenceError(undefined);
-    setDrawerOpen(true);
+  function resourceKeys(type: ResourceType) {
+    switch (type) {
+      case 'PARAMETER': return definition.parameters.map(item => item.parameterKey);
+      case 'DATASET': return definition.datasets.map(item => item.datasetKey);
+      case 'SLOT': return definition.resultSlots.map(item => item.slotKey);
+    }
   }
 
-  function openCreateDataset() {
-    setEditingDatasetKey(undefined);
+  function openResource(target?: { type: ResourceType; key?: string }) {
+    if (!target) return;
     setReferenceError(undefined);
-    setDatasetDrawerOpen(true);
+    const index = target.key === undefined ? -1 : resourceKeys(target.type).indexOf(target.key);
+    setEditor({ ...target, index, open: true });
   }
 
-  function openEditDataset(datasetKey: string) {
-    setEditingDatasetKey(datasetKey);
-    setReferenceError(undefined);
-    setDatasetDrawerOpen(true);
-  }
-
-  function openCreateSlot() {
-    setEditingSlotKey(undefined);
-    setReferenceError(undefined);
-    setSlotDrawerOpen(true);
-  }
-
-  function openEditSlot(slotKey: string) {
-    setEditingSlotKey(slotKey);
-    setReferenceError(undefined);
-    setSlotDrawerOpen(true);
+  function drawer(type: ResourceType) {
+    const current = editor?.type === type ? editor : undefined;
+    return {
+      open: Boolean(current?.open),
+      onClose: () => setEditor(previous => previous?.type === type ? { ...previous, open: false } : previous),
+      returnFocusTo: () => {
+        if (!current) return;
+        // The lazy loading drawer is replaced on first use. A rename also replaces
+        // its row, but preserves its position within this resource group.
+        const create = buttons.current.get(type);
+        if (current.key === undefined) return create;
+        const key = resourceKeys(type)[current.index] ?? current.key;
+        return buttons.current.get(type + ':' + current.key) ?? buttons.current.get(type + ':' + key) ?? create;
+      }
+    };
   }
 
   const diagnostics = checkedResources ?? reportResourceDiagnostics(definition, catalogDatasets, selectedRenderer(definition, rendererCatalog), rendererCatalogStatus, checkingDatasets);
   const backendDiagnostics = validationIssues.map((issue) => ({ issue, target: resourceTargetFromValidationIssue(issue) }));
 
   useImperativeHandle(editResource, () => openResource);
-
-  function openResource(target?: ReportResourceTarget) {
-    if (target === undefined) return;
-    switch (target.type) {
-      case 'PARAMETER': openEditParameter(target.key); return;
-      case 'DATASET': openEditDataset(target.key); return;
-      case 'SLOT': openEditSlot(target.key); return;
-    }
-  }
 
   async function removeResource(target: ReportResourceTarget) {
     try {
@@ -147,7 +138,7 @@ export function ReportResourcePanel({
       await confirm({
         title: `删除${resourceTypeLabels[target.type]}“${target.key}”？`,
         content: '删除只影响当前草稿，已发布版本保持不变。',
-        danger: true, okText: '确认删除',
+        danger: true, okText: '确认删除', returnFocusTo: () => buttons.current.get(target.type),
         onConfirm: async () => onChange(next)
       });
     } catch (caught) {
@@ -165,7 +156,7 @@ export function ReportResourcePanel({
         <div className="report-resource-description">{description}</div>
       </div>
       <Tooltip title={`编辑${label}`}>
-        <Button type="text" disabled={unavailable} icon={<EditOutlined />} aria-label={`编辑${label}`} onClick={() => openResource(target)} />
+        <Button ref={buttonRef(target.type + ':' + target.key)} type="text" disabled={unavailable} icon={<EditOutlined />} aria-label={`编辑${label}`} onClick={() => openResource(target)} />
       </Tooltip>
       <Tooltip title={`删除${label}`}>
         <Button type="text" disabled={unavailable || locked} danger icon={<DeleteOutlined />} aria-label={`删除${label}`} onClick={() => void removeResource(target)} />
@@ -196,11 +187,11 @@ export function ReportResourcePanel({
     {backendDiagnostics.map(({ issue, target }) => <Alert key={`backend-${issue.code}-${issue.location}`} type="error" showIcon message={target === undefined
       ? `${issue.code} · ${issue.location}`
       : <Space><span>{issue.code} · {issue.location}</span><Button type="link" size="small" aria-label={`定位 ${issue.code} ${issue.location}`} onClick={() => openResource(target)}>定位</Button></Space>} style={{ marginTop: 12 }} />)}
-    <ResourceSection title="参数" disabled={disabled} onCreate={openCreateParameter}>
+    <ResourceSection title="参数" disabled={disabled} createRef={buttonRef('PARAMETER')} onCreate={() => openResource({ type: 'PARAMETER' })}>
       {definition.parameters.map(parameter => resourceItem({ type: 'PARAMETER', key: parameter.parameterKey },
         valueTypeLabels[parameter.valueType] + (parameter.required ? ' · 必填' : '')))}
     </ResourceSection>
-    <ResourceSection title="数据集" disabled={disabled || checkingDatasets} onCreate={openCreateDataset}>
+    <ResourceSection title="数据集" disabled={disabled || checkingDatasets} createRef={buttonRef('DATASET')} onCreate={() => openResource({ type: 'DATASET' })}>
       {definition.datasets.map(dataset => {
         const metadata = catalogDatasets.find(item => item.datasetVersionId === dataset.datasetVersionId);
         const unavailable = isUnavailablePinnedDataset(dataset, catalogDatasets);
@@ -211,7 +202,7 @@ export function ReportResourcePanel({
         </>, unavailable);
       })}
     </ResourceSection>
-    <ResourceSection title="结果槽位" disabled={disabled} onCreate={openCreateSlot}>
+    <ResourceSection title="结果槽位" disabled={disabled} createRef={buttonRef('SLOT')} onCreate={() => openResource({ type: 'SLOT' })}>
       {definition.resultSlots.map(slot => resourceItem({ type: 'SLOT', key: slot.slotKey }, resultSlotLabels[slot.type]))}
     </ResourceSection>
     <div className="report-resource-group">
@@ -219,45 +210,42 @@ export function ReportResourcePanel({
     </div>
     <ReportParameterDrawer
       definition={definition}
-      parameterKey={editingParameterKey}
-      open={drawerOpen}
+      parameterKey={editor?.type === 'PARAMETER' ? editor.key : undefined}
+      {...drawer('PARAMETER')}
       disabled={disabled}
-      onClose={() => setDrawerOpen(false)}
       onEditingChange={parameterEditing}
       onChange={onChange}
     />
     <ReportDatasetBindingDrawer
       definition={definition}
-      datasetKey={editingDatasetKey}
+      datasetKey={editor?.type === 'DATASET' ? editor.key : undefined}
       catalogDatasets={catalogDatasets}
       catalogPage={catalogPage}
-      open={datasetDrawerOpen}
+      {...drawer('DATASET')}
       disabled={disabled || checkingDatasets}
-      onClose={() => setDatasetDrawerOpen(false)}
       onEditingChange={datasetEditing}
       onChange={onChange}
     />
     <ReportResultSlotDrawer
       definition={definition}
-      slotKey={editingSlotKey}
+      slotKey={editor?.type === 'SLOT' ? editor.key : undefined}
       catalogDatasets={catalogDatasets}
       renderer={selectedRenderer(definition, rendererCatalog)}
-      open={slotDrawerOpen}
+      {...drawer('SLOT')}
       disabled={disabled}
-      onClose={() => setSlotDrawerOpen(false)}
       onEditingChange={slotEditing}
       onChange={onChange}
     />
   </section>;
 }
 
-function ResourceSection({ title, disabled, onCreate, children }: {
-  title: string; disabled: boolean; onCreate: () => void; children: ReactNode[];
+function ResourceSection({ title, disabled, createRef, onCreate, children }: {
+  title: string; disabled: boolean; createRef: Ref<HTMLButtonElement>; onCreate: () => void; children: ReactNode[];
 }) {
   return <section className="report-resource-group" aria-label={title}>
     <div className="report-resource-head">
       <Typography.Text strong>{title}</Typography.Text>
-      <Button type="link" disabled={disabled} onClick={onCreate}>新增{title}</Button>
+      <Button ref={createRef} type="link" disabled={disabled} onClick={onCreate}>新增{title}</Button>
     </div>
     {children.length ? <ul>{children}</ul> : <Typography.Text type="secondary">暂无{title}</Typography.Text>}
   </section>;

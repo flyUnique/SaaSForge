@@ -1,6 +1,6 @@
 import { valueTypeLabels } from '../../parameters/parameterLabels';
 import dayjs from 'dayjs';
-import { DetailDrawer as Drawer } from '../../../../shared/design/DetailDrawer';
+import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../../../shared/design/DetailDrawer';
 import { useConfirmAction } from '../../../../shared/design/useFeedback';
 import { useEditorInteraction } from '../../../../shared/hooks/useEditorInteraction';
 import { Alert, Button, DatePicker, Form, Input, InputNumber, Select, Space, Switch } from 'antd';
@@ -23,6 +23,7 @@ export type ReportParameterDrawerProps = {
   open: boolean;
   disabled: boolean;
   onClose: () => void;
+  returnFocusTo?: DrawerFocusReturnTarget;
   onEditingChange?: (editing: boolean) => void;
   onChange: (nextDefinition: ReportDefinitionPayload) => void;
 };
@@ -42,6 +43,7 @@ export function ReportParameterDrawer({
   open,
   disabled,
   onClose,
+  returnFocusTo,
   onChange,
   onEditingChange
 }: ReportParameterDrawerProps) {
@@ -120,6 +122,7 @@ export function ReportParameterDrawer({
     title={existing === undefined ? '新增参数' : '编辑参数'}
     aria-label={existing === undefined ? '新增参数' : '编辑参数'}
     open={open}
+    returnFocusTo={returnFocusTo}
     onClose={() => void editor.close()}
     width={440}
     destroyOnClose
