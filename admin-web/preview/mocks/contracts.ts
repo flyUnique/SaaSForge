@@ -24,6 +24,18 @@ import { historyResult } from './history';
 import { createContractPreview, renderContract } from './contractPreview';
 
 const now = () => new Date().toISOString();
+const versionFields = [
+  'versionName',
+  'documentTemplateId',
+  'documentRevisionId',
+  'documentMappingId',
+  'variableSchema',
+  'signerSchema',
+  'signFieldSchema',
+  'sampleData',
+  'changeSummary'
+];
+
 function initialVersion() {
   return {
     id: '3201',
@@ -177,11 +189,16 @@ export function createContracts(
     return historyResult(request, () =>
       byTemplate(template.id).map((row) => ({
         id: String(row.id),
-        versionNo: String(row.rowVersionNo),
+        versionNo: row.id + ':' + row.rowVersionNo,
         revisionNo: Number(row.versionNo),
-        effective: row.status === 'PUBLISHED',
+        native: true,
+        changedAt: String(row.updatedAt),
+        effective:
+          template.status === 'ACTIVE' && template.currentPublishedVersionId === row.id && row.status === 'PUBLISHED',
         status: String(row.status),
-        snapshot: row,
+        snapshot: Object.fromEntries(
+          [...versionFields, 'signingPolicy', 'signingOptions'].map((field) => [field, row[field] ?? null])
+        ),
         actions: [
           {
             action: 'PUBLISH',
@@ -278,18 +295,7 @@ export function createContracts(
         previewedAt: now()
       });
     }
-    const fields = [
-      'versionName',
-      'documentTemplateId',
-      'documentRevisionId',
-      'documentMappingId',
-      'variableSchema',
-      'signerSchema',
-      'signFieldSchema',
-      'sampleData',
-      'changeSummary'
-    ];
-    for (const key of fields) version[key] = body[key];
+    for (const key of versionFields) version[key] = body[key];
     return Object.assign(version, {
       rowVersionNo,
       updatedAt: now(),

@@ -51,6 +51,30 @@ test('模板编辑可继续或放弃，停用时隐藏调试，保留历史的�
   await button('停用模板 新版协议').click();
   await disable.getByText('停用', { exact: true }).click();
   await expect(button('调试签署 新版协议')).toHaveCount(0);
+  async function checkHistory(active: boolean) {
+    const trigger = button('版本历史');
+    await trigger.click();
+    const history = page.getByRole('dialog', { name: /合同模板版本/ });
+    const rows = history.locator('.metadata-version-list li');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: '当前生效' })).toHaveCount(active ? 1 : 0);
+    await expect(rows.last()).toContainText('已发布');
+    await expect(rows.first()).toContainText('草稿');
+    await expect(history.getByText('文档修订', { exact: true })).toBeVisible();
+    await expect(history.getByRole('button', { name: '发布', exact: true })).toBeDisabled();
+    if (active) {
+      await history.getByRole('checkbox', { name: '选择版本 2 参与比较' }).check();
+      await history.getByRole('checkbox', { name: '选择版本 1 参与比较' }).check();
+      await history.getByRole('button', { name: '比较所选版本' }).click();
+      const diff = history.getByRole('region', { name: '版本差异' });
+      await expect(diff.locator('tr[data-row-key]')).toHaveCount(1);
+      await expect(diff.getByRole('row', { name: '版本名称 标准服务协议 服务协议修订' })).toBeVisible();
+    }
+    await page.keyboard.press('Escape');
+    await expect(history).toBeHidden();
+    await expect(trigger).toBeFocused();
+  }
+  await checkHistory(false);
   await button('删除模板 新版协议').click();
   const remove = confirm('确认删除停用合同模板');
   await remove.getByText('删除模板', { exact: true }).click();
@@ -59,6 +83,63 @@ test('模板编辑可继续或放弃，停用时隐藏调试，保留历史的�
   await button('启用模板 新版协议').click();
   await confirm('确认启用合同模板').getByText('启用', { exact: true }).click();
   await expect(button('调试签署 新版协议')).toBeVisible();
+  await checkHistory(true);
+});
+
+test('从合同历史发布校验通过的修订，取消恢复后再确认，版本管理同步显示生效版本', async ({ consolePage: page }) => {
+  const { button, drawer, editor } = await templates(page);
+  await button('管理版本 服务协议').click();
+  await drawer.getByRole('button', { name: '编辑版本 2', exact: true }).click();
+  await editor.getByRole('tab', { name: '签署版面' }).click();
+  await editor.getByText('刷新 PDF 预览', { exact: true }).click();
+  await expect(editor.getByRole('button', { name: /签署区 OUR_SEAL$/ })).toBeVisible();
+  await editor.getByRole('button', { name: '保存草稿' }).click();
+  await editor.getByRole('button', { name: '后端校验' }).click();
+  await expect(editor.getByRole('button', { name: '发布版本' })).toBeEnabled();
+  await editor.getByRole('button', { name: '关闭版本工作区' }).click();
+  await expect(editor).toBeHidden();
+  const trigger = button('版本历史');
+  await trigger.click();
+  const history = page.getByRole('dialog', { name: /合同模板版本/ });
+  const old = history.getByRole('button', { name: '查看版本 1' });
+  const current = history.getByRole('button', { name: '查看版本 2' });
+  await expect(current).toContainText('校验通过');
+  await expect(old).toContainText('当前生效');
+  const publish = history.getByRole('button', { name: '发布', exact: true });
+  const restore = history.getByRole('button', { name: '恢复生效' });
+  await expect(restore).toBeDisabled();
+  await publish.click();
+  const confirmation = page.getByRole('dialog', { name: '确认发布' });
+  await confirmation.getByLabel('操作原因').fill('核对服务协议修订');
+  await confirmation.getByRole('button', { name: '确认发布' }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(current).toContainText('当前生效');
+  await expect(current).toBeFocused();
+  await expect(old).toContainText('已退役');
+  await old.click();
+  await expect(publish).toBeDisabled();
+  await restore.click();
+  const revert = page.getByRole('dialog', { name: '确认恢复生效' });
+  const confirm = revert.getByRole('button', { name: '确认恢复生效' });
+  await expect(confirm).toBeDisabled();
+  await revert.getByRole('button', { name: '取消' }).click();
+  await expect(revert).toBeHidden();
+  await expect(restore).toBeFocused();
+  await expect(current).toContainText('当前生效');
+  await restore.click();
+  await revert.getByLabel('操作原因').fill('恢复首版服务协议');
+  await confirm.click();
+  await expect(revert).toBeHidden();
+  await expect(current).toContainText('已退役');
+  await expect(old).toContainText('当前生效');
+  await expect(old).toBeFocused();
+  await expect(restore).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await button('管理版本 服务协议').click();
+  const versions = drawer.locator('tr[data-row-key]');
+  await expect(versions.filter({ hasText: '标准服务协议' })).toContainText('已发布');
+  await expect(versions.filter({ hasText: '服务协议修订' })).toContainText('已退役');
 });
 
 test('新增模板发现重复编码后原地改正，未发布模板停用后删除可取消、确认并复用其编码', async ({ consolePage: page }) => {

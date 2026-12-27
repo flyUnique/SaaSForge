@@ -3,7 +3,7 @@ import type {
   ContractInstance, ContractInstanceStatus, ContractTemplateStatus, ContractTemplateVersionStatus, EsignFlow, EsignFlowStatus
 } from '../../entities/contract/types';
 
-const templateLabels: Record<ContractTemplateStatus | ContractTemplateVersionStatus, string> = {
+export const templateLabels: Record<ContractTemplateStatus | ContractTemplateVersionStatus, string> = {
   ACTIVE: '已启用', DISABLED: '已停用', DRAFT: '草稿', VALIDATED: '校验通过',
   PUBLISHED: '已发布', RETIRED: '已退役', REJECTED: '已驳回'
 };

@@ -1,5 +1,6 @@
 import type { MetadataVersionPresentation } from '../../entities/metadata-change/types';
 import { exchangeLifecycleLabels } from '../bi/data-exchange/exchangeVersionPresentation';
+import { templateLabels as contractLifecycleLabels } from '../contract/contractPresentation';
 
 export const nativeMetadataReadPermissions: Readonly<Record<string, string>> = {
   BI_DATASET: 'bi:dataset:read',
@@ -165,9 +166,10 @@ export const nativeMetadataPresentations: Readonly<Record<string, MetadataVersio
     { path: '/reviewPolicy', label: '审核策略' },
     { path: '/retentionPolicy', label: '保留策略' },
   ] },
-  CONTRACT_TEMPLATE: { resourceLabel: '合同模板', description: '请核对版本状态与当前生效标记，发布操作只作用于所选版本。', fields: [
+  CONTRACT_TEMPLATE: { lifecycleLabels: contractLifecycleLabels, resourceLabel: '合同模板', description: '请核对版本状态与当前生效标记，发布操作只作用于所选版本。', fields: [
     { path: '/versionName', label: '版本名称' },
     { path: '/documentTemplateId', label: '文档模板' },
+    { path: '/documentRevisionId', label: '文档修订' },
     { path: '/documentMappingId', label: '文档映射' },
     { path: '/variableSchema', label: '变量定义' },
     { path: '/signerSchema', label: '签署方' },
