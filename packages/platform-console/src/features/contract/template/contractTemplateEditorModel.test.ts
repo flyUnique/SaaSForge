@@ -2,10 +2,23 @@ import { describe, expect, it } from 'vitest';
 import type { ContractSignFieldDefinition } from '../../../entities/contract/types';
 import {
   buildDefaultContractSignerSchema, buildVariableSchema, normalizeSignerOrder, readVariableDefinitions,
-  reconcileSampleData, reconcileSignFields
+  reconcileSampleData, reconcileSignFields, reconcileSigningOptions
 } from './contractTemplateEditorModel';
 
 describe('contract definition edits', () => {
+  it('keeps defaults per entity, drops unavailable options and leaves ambiguous changes unselected', () => {
+    const available = [
+      { id: '1', signingEntityId: 'A' }, { id: '2', signingEntityId: 'A' },
+      { id: '3', signingEntityId: 'B' }, { id: '4', signingEntityId: 'B' },
+      { id: '5', signingEntityId: 'C' }
+    ];
+    expect(reconcileSigningOptions(['A', 'B'], ['1', '2', '3', '4', '5'], { A: '2', B: '1' }, available))
+      .toEqual({ ids: ['1', '2', '3', '4'], defaults: { A: '2' } });
+    expect(reconcileSigningOptions(['B'], ['4', 'expired'], { A: '1', B: 'expired' }, available))
+      .toEqual({ ids: ['4'], defaults: { B: '4' } });
+    expect(reconcileSigningOptions([], ['1'], { A: '1' }, available)).toEqual({ ids: [], defaults: {} });
+  });
+
   it('keeps a required sample while erasing a key and typing its replacement, but removes a deleted variable', () => {
     const before = readVariableDefinitions({ properties: { amount: { type: 'integer' } }, required: ['amount'] });
     const empty = readVariableDefinitions(buildVariableSchema([{ ...before[0], key: '' }]));

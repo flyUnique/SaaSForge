@@ -1,3 +1,4 @@
+import { capacityLabel } from '../../../entities/contract/labels';
 import { selectableSigningIdentities } from '../signing-identity/selectableSigningIdentities';
 import { draftInput, readDraftFields, readDraftJson } from './contractDraftJson';
 import {
@@ -74,6 +75,7 @@ import {
   readVariableDefinitions,
   reconcileSampleData,
   reconcileSignFields,
+  reconcileSigningOptions,
   validateContractTemplateDraftStructure
 } from './contractTemplateEditorModel';
 import { ContractDocumentRevisionSelect } from './ContractDocumentRevisionSelect';
@@ -1339,19 +1341,21 @@ export function ContractTemplatePanel() {
           layout="vertical"
           disabled={editorDisabled}
           onValuesChange={(changes: Partial<DraftForm>, values: DraftForm) => {
-            if (!changes.entityIds) return;
-            const allowed = new Set(changes.entityIds);
-            if (values.defaultEntityId && !allowed.has(values.defaultEntityId)) {
+            if (changes.entityIds && values.defaultEntityId && !values.entityIds.includes(values.defaultEntityId)) {
               draftForm.setFieldValue('defaultEntityId', undefined);
             }
-            draftForm.setFieldsValue({
-              authorizationIds: values.authorizationIds.filter(id => identities.authorizations.some(
-                option => option.id === id && allowed.has(option.signingEntityId)
-              )),
-              sealIds: values.sealIds.filter(id => identities.seals.some(
-                option => option.id === id && allowed.has(option.signingEntityId)
-              ))
-            });
+            if (changes.entityIds || changes.authorizationIds) {
+              const next = reconcileSigningOptions(
+                values.entityIds, values.authorizationIds, values.defaultAuthorizationByEntity, identities.authorizations
+              );
+              draftForm.setFieldValue('authorizationIds', next.ids);
+              draftForm.setFieldValue('defaultAuthorizationByEntity', next.defaults);
+            }
+            if (changes.entityIds || changes.sealIds) {
+              const next = reconcileSigningOptions(values.entityIds, values.sealIds, values.defaultSealByEntity, identities.seals);
+              draftForm.setFieldValue('sealIds', next.ids);
+              draftForm.setFieldValue('defaultSealByEntity', next.defaults);
+            }
           }}
           onFinish={(values) => void saveDraft(values)}
           onFinishFailed={({ errorFields }) => { if (errorFields[0]) revealDraftField(errorFields[0].name); }}
@@ -1400,7 +1404,7 @@ export function ContractTemplatePanel() {
           <Form.Item name="authorizationIds" label="允许的签署人授权">
             <Checkbox.Group options={identities.authorizations.filter(item => selectedEntityIds.includes(item.signingEntityId)).map((item) => ({
               value: item.id,
-              label: `${signerNames.get(item.signerProfileId) ?? item.signerProfileId} / ${item.capacity}`
+              label: `${signerNames.get(item.signerProfileId) ?? item.signerProfileId} / ${capacityLabel(item.capacity)}`
             }))} />
           </Form.Item>
           {selectedEntityIds.map((entityId) => {
@@ -1409,7 +1413,7 @@ export function ContractTemplatePanel() {
               .filter((item) => item.signingEntityId === entityId && selectedAuthorizationIds.includes(item.id))
               .map((item) => ({
                 value: item.id,
-                label: `${signerNames.get(item.signerProfileId) ?? item.signerProfileId} / ${item.capacity}`
+                label: `${signerNames.get(item.signerProfileId) ?? item.signerProfileId} / ${capacityLabel(item.capacity)}`
               }));
             return (
               <Form.Item
@@ -2129,13 +2133,6 @@ function signerTypeText(value: ContractSignerType) {
   }
 }
 
-function capacityLabel(value: string) {
-  return ({
-    OPERATOR: '经办人',
-    LEGAL_REPRESENTATIVE: '法定代表人',
-    AUTHORIZED_REPRESENTATIVE: '授权代表'
-  }[value] ?? value);
-}
 
 function signFieldActionsText(field: ContractSignFieldDefinition) {
   return Object.entries(field.actionsBySignerType)

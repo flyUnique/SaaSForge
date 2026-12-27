@@ -217,3 +217,48 @@ test('签署授权手输日期后悬停日历不改草稿，起止相同或日�
   await expect(start).toHaveValue('2028-02-29 09:14:01');
   await expect(end).toHaveValue(from);
 });
+
+test('合同模板的签署授权和印章按勾选项维护默认值，去掉默认项不能带回裸编号', async ({ consolePage: page }) => {
+  const { main, button, row, dialog, submit, fill } = await identities(page);
+  await button('新增授权').click();
+  await choose(page, dialog.getByRole('combobox', { name: '授权身份' }), '授权代表');
+  await submit();
+  await expect(row('李言', '授权代表')).toBeVisible();
+  await button('新增印章').click();
+  await fill('sealCode', 'CONTRACT');
+  await fill('sealName', '合同专用章');
+  await fill('purpose', '签约');
+  await submit();
+  await expect(row('合同专用章')).toBeVisible();
+  await main.getByRole('tab', { name: '合同模板' }).click();
+  await button('管理版本 服务协议').click();
+  await page.getByText('新建草稿版本', { exact: true }).click();
+  const editor = page.getByRole('dialog', { name: /版本工作区/ });
+  const signer = page.getByRole('combobox', { name: /默认签署人授权/ });
+  const seal = page.getByRole('combobox', { name: /默认印章/ });
+  const selected = (field: typeof signer) =>
+    editor.locator('.ant-select').filter({ has: field }).locator('.ant-select-selection-item');
+  const extra = editor.getByRole('checkbox', { name: /李言.*授权代表/ });
+  const stamp = editor.getByRole('checkbox', { name: /合同专用章/ });
+  await expect(selected(signer)).toContainText('李言 / 经办人');
+  await extra.click();
+  await stamp.click();
+  await choose(page, signer, '李言 / 授权代表');
+  await choose(page, seal, '合同专用章');
+  await extra.click();
+  await expect(selected(signer)).toContainText('李言 / 经办人');
+  await stamp.click();
+  await expect(selected(seal)).toContainText('公司印');
+  await extra.click();
+  await stamp.click();
+  await choose(page, signer, '李言 / 授权代表');
+  await choose(page, seal, '合同专用章');
+  await editor.getByRole('button', { name: '保存草稿' }).click();
+  await expect(editor.getByRole('button', { name: '后端校验' })).toBeEnabled();
+  await editor.getByRole('button', { name: '关闭版本工作区' }).click();
+  await expect(editor).toBeHidden();
+  await button('管理版本 服务协议').click();
+  await page.getByRole('button', { name: '编辑版本 3' }).click();
+  await expect(selected(signer)).toContainText('李言 / 授权代表');
+  await expect(selected(seal)).toContainText('合同专用章');
+});

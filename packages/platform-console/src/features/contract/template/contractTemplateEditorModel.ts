@@ -545,3 +545,21 @@ function optionalText(value: unknown) {
 function compact<T extends JsonObject>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
 }
+
+/** Keep existing defaults within their entity. If several alternatives remain, require a choice. */
+export function reconcileSigningOptions(
+  entities: string[],
+  ids: string[],
+  defaults: Record<string, string> | undefined,
+  available: { id: string; signingEntityId: string }[]
+) {
+  const selected = available.filter(option => ids.includes(option.id) && entities.includes(option.signingEntityId));
+  const next: Record<string, string> = {};
+  for (const entity of entities) {
+    const choices = selected.filter(option => option.signingEntityId === entity);
+    const previous = defaults?.[entity];
+    if (previous && choices.some(option => option.id === previous)) next[entity] = previous;
+    else if (choices.length === 1) next[entity] = choices[0].id;
+  }
+  return { ids: selected.map(option => option.id), defaults: next };
+}

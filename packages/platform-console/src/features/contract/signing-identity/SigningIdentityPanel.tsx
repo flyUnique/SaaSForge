@@ -1,3 +1,4 @@
+import { capacityLabel } from '../../../entities/contract/labels';
 import { selectableSigningIdentities } from './selectableSigningIdentities';
 import { useSelectableSigningIdentities } from './useSelectableSigningIdentities';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
@@ -897,9 +898,6 @@ function identityRecordLabel(record: SigningEntity | SignerProfile | SigningAuth
   return record.id;
 }
 function statusTag(value: string) { return <Tag color={value === 'ACTIVE' ? 'green' : 'default'}>{value}</Tag>; }
-function capacityLabel(value: string) {
-  return ({ OPERATOR: '经办人', LEGAL_REPRESENTATIVE: '法定代表人', AUTHORIZED_REPRESENTATIVE: '授权代表' }[value] ?? value);
-}
 
 async function validateAuthorizationTime(_: unknown, value: unknown) {
   if (value !== undefined && value !== '' && !parseIsoInstant(value)) throw new Error('请输入有效日期时间');
