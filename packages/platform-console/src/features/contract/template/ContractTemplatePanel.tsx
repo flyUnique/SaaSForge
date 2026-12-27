@@ -590,7 +590,7 @@ export function ContractTemplatePanel() {
   async function saveDraft(values: DraftForm) {
     if (hasConflict) return revealIdentifierConflict();
     return saveDraftLock.run(async () => {
-    if (!selectedTemplate || !selectedVersion) return;
+    if (!selectedTemplate || !selectedVersion || versionListError) return;
     setVersionError(undefined);
     setSaving(true);
     try {
@@ -661,7 +661,7 @@ export function ContractTemplatePanel() {
   }
 
   async function validateVersion() {
-    if (!selectedTemplate || !selectedVersion || saving) return;
+    if (!selectedTemplate || !selectedVersion || saving || versionListError) return;
     if (draftDirty) { setVersionError('请先保存草稿，再校验已保存版本'); return; }
     setVersionError(undefined);
     setSaving(true);
@@ -670,17 +670,43 @@ export function ContractTemplatePanel() {
         selectedTemplate.id, selectedVersion.id, selectedVersion.rowVersionNo
       );
       message[result.valid ? 'success' : 'error'](result.valid ? '模板校验通过' : result.errors.join('；'));
-      await reloadVersions();
+      try {
+        await reloadVersions();
+      } catch {
+        setVersionListError('校验已完成，版本列表刷新失败');
+      }
     } catch (reason) {
-      setVersionError(errorText(reason, '模板校验失败'));
+      if (!await recoverVersionAction(reason, '校验')) setVersionError(errorText(reason, '模板校验失败'));
     } finally {
       setSaving(false);
     }
   }
 
+  function markPublished(next: ContractTemplateVersion) {
+    setSelectedTemplate(current => current && { ...current, status: 'ACTIVE', currentPublishedVersionId: next.id });
+  }
+
+  async function recoverVersionAction(reason: unknown, action: '校验' | '发布' | '切换') {
+    if (!selectedVersion || !uncertainVersionResponse(reason)) return false;
+    // Only refresh the selected row. A lost receipt is not permission to replay a write.
+    try {
+      const current = await reloadVersions();
+      if (current.rowVersionNo === selectedVersion.rowVersionNo) {
+        setVersionError(`暂未查到${action}结果，请核对当前版本后重试`);
+      } else {
+        if (current.status === 'PUBLISHED') markPublished(current);
+        message.info(`${action}响应中断，已读取最新版本，请核对当前状态`);
+      }
+    } catch {
+      setVersionListError(`${action}响应中断，请重新加载版本列表核对结果`);
+    }
+    if (action !== '校验') await load();
+    return true;
+  }
+
   async function applyPublishedVersion(next: ContractTemplateVersion) {
     replaceVersion(next);
-    setSelectedTemplate(current => current && { ...current, status: 'ACTIVE', currentPublishedVersionId: next.id });
+    markPublished(next);
     // A successful switch also retires the previous version and changes its row version.
     // A failed follow-up read must not re-submit the completed transition.
     try {
@@ -692,7 +718,7 @@ export function ContractTemplatePanel() {
   }
 
   async function publishVersion() {
-    if (!selectedTemplate || !selectedVersion) return;
+    if (!selectedTemplate || !selectedVersion || saving || versionListError) return;
     setVersionError(undefined);
     setSaving(true);
     try {
@@ -702,14 +728,14 @@ export function ContractTemplatePanel() {
       await applyPublishedVersion(next);
       message.success('模板版本已发布');
     } catch (reason) {
-      setVersionError(errorText(reason, '模板发布失败'));
+      if (!await recoverVersionAction(reason, '发布')) setVersionError(errorText(reason, '模板发布失败'));
     } finally {
       setSaving(false);
     }
   }
 
   function confirmRestoreHistoricalVersion(version: ContractTemplateVersion) {
-    if (!selectedTemplate || version.status !== 'RETIRED') {
+    if (!selectedTemplate || version.status !== 'RETIRED' || saving || versionListError) {
       return;
     }
     confirmAction({
@@ -729,6 +755,7 @@ export function ContractTemplatePanel() {
           await applyPublishedVersion(next);
           message.success('历史版本已切换为当前版本');
         } catch (reason) {
+          if (await recoverVersionAction(reason, '切换')) return;
           message.error(errorText(reason, '历史版本切换失败'));
 
           throw reason;
@@ -775,10 +802,13 @@ export function ContractTemplatePanel() {
   }
 
   async function reloadVersions() {
-    if (!selectedTemplate) return;
+    if (!selectedTemplate || !selectedVersion) throw new Error('未选择合同版本');
     const page = await listContractTemplateVersions(selectedTemplate.id, { pageNo: 1, pageSize: 100 });
+    const current = page.items.find((item) => item.id === selectedVersion.id);
+    if (!current) throw new Error('未找到当前合同版本');
     setVersions(page.items);
-    selectVersion(page.items.find((item) => item.id === selectedVersion?.id) ?? page.items[0]);
+    selectVersion(current);
+    return current;
   }
 
   function replaceVersion(next: ContractTemplateVersion) {
@@ -1077,10 +1107,10 @@ export function ContractTemplatePanel() {
           <Button aria-label="关闭版本工作区" disabled={saving} onClick={() => void versionEditor.close()}>关闭</Button>
           {versionWorkspace && selectedVersion && canManage && <>
             {selectedVersion.status === 'DRAFT' && <>
-              <Button type="primary" loading={saving} onClick={() => draftForm.submit()}>保存草稿</Button>
-              <Button disabled={saving || draftDirty || !selectedVersion.previewInputHash} onClick={() => void validateVersion()}>后端校验</Button>
+              <Button type="primary" loading={saving} disabled={Boolean(versionListError)} onClick={() => draftForm.submit()}>保存草稿</Button>
+              <Button disabled={saving || Boolean(versionListError) || draftDirty || !selectedVersion.previewInputHash} onClick={() => void validateVersion()}>后端校验</Button>
             </>}
-            {selectedVersion.status === 'VALIDATED' && <Button type="primary" loading={saving} onClick={() => void publishVersion()}>发布版本</Button>}
+            {selectedVersion.status === 'VALIDATED' && <Button type="primary" loading={saving} disabled={Boolean(versionListError)} onClick={() => void publishVersion()}>发布版本</Button>}
           </>}
         </Space>}
       >
@@ -1328,7 +1358,7 @@ export function ContractTemplatePanel() {
       variableSchema: variableSchemaText, signerSchema: signerSchemaText,
       signFieldSchema: signFieldSchemaText, sampleData: sampleDataText
     }, advancedJsonMode);
-    const editorDisabled = !canManage || saving || version.status !== 'DRAFT';
+    const editorDisabled = !canManage || saving || Boolean(versionListError) || version.status !== 'DRAFT';
     const currentDraftValues = {
       ...(draftForm.getFieldsValue(true) as DraftForm),
       documentTemplateId: selectedDocumentId,
@@ -1643,6 +1673,7 @@ export function ContractTemplatePanel() {
             <Button
               type="primary"
               loading={saving}
+              disabled={Boolean(versionListError)}
               onClick={() => confirmRestoreHistoricalVersion(version)}
               style={{ marginTop: 12 }}
             >
@@ -2238,6 +2269,10 @@ function workbenchPreviewState(status: ReturnType<typeof useContractTemplatePrev
 }
 const stalePreviewText = '模板内容已变化，请重新生成 PDF 预览后再保存/发布';
 const autoPreviewFailedText = 'PDF 预览自动刷新失败，请检查模板配置后重试';
+function uncertainVersionResponse(reason: unknown) {
+  return reason instanceof ApiError && (reason.kind === 'network' || reason.kind === 'server' || reason.status === 408);
+}
+
 function errorText(reason: unknown, fallback: string) {
   if (reason instanceof ApiError && reason.code === 'CONTRACT_TEMPLATE_PREVIEW_STALE') {
     return stalePreviewText;
