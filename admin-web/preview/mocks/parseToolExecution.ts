@@ -1,6 +1,6 @@
 import { unzipSync } from 'fflate';
-import { sampleImage } from './parseEvidence';
-import { sampleDocument, attachmentUrl } from './parseRequests';
+import { attachmentUrl, renderImage, sampleImage } from './parseImages';
+import { sampleDocument } from './parseRequests';
 import { candidateOutput, expressionResult } from './parseToolCandidates';
 import { checksum, MockFailure, objectValue, type Fields } from './runtime';
 
@@ -92,23 +92,13 @@ async function imageOutput(file: Blob, parameters: Fields, crop: boolean) {
   const image = await createImageBitmap(file).catch(() => {
     throw new ToolRunFailure('TOOL_DEBUG_IMAGE_INVALID', '无法读取图片，请重新上传');
   });
-  try {
-    const w = image.width * width,
-      h = image.height * height;
-    const scale = Math.min(1, Number(parameters.maxWidth ?? 4096) / w, Number(parameters.maxHeight ?? 4096) / h);
-    if (!Number.isFinite(scale) || scale <= 0) throw new MockFailure('图片尺寸无效');
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(w * scale));
-    canvas.height = Math.max(1, Math.round(h * scale));
-    canvas
-      .getContext('2d')!
-      .drawImage(image, x * image.width, y * image.height, w, h, 0, 0, canvas.width, canvas.height);
-    return new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new MockFailure('图片生成失败'))), 'image/png')
-    );
-  } finally {
-    image.close();
-  }
+  const { body } = await renderImage(
+    image,
+    { x, y, width, height },
+    Number(parameters.maxWidth ?? 4096),
+    Number(parameters.maxHeight ?? 4096)
+  );
+  return body;
 }
 
 const textPages = ['资料提交确认单\n运营组\nTotal:123.45', '附件清单\n材料已核对'];

@@ -5,6 +5,7 @@ import type {
 } from '../../../packages/platform-console/src/entities/file-parsing/debugTypes';
 import type { createParseRequests } from './parseRequests';
 import { checksum, record } from './runtime';
+import { sampleOcrInput } from './parseImages';
 
 type Row = ReturnType<ReturnType<typeof createParseRequests>['find']>['row'];
 type Stage = Row['stageTimeline'][number];
@@ -131,11 +132,15 @@ export function technicalFiles(row: Row, runCaseId: string, sides: FileParseDebu
       // Technical records and native files have distinct IDs even for identical source bytes.
       const prefix = runCaseId + String(sideIndex + 1) + String(i + 1).padStart(3, '0');
       const page = record(row.artifacts, (artifact) => artifact.artifactId === id);
-      return { callId: prefix + '1', id: prefix + '2', fileId: prefix + '3', side, page };
+      const input =
+        page.artifactRole === 'PREPROCESS_PAGE' && (page.pageIndex === 0 || page.pageIndex === 1)
+          ? { id: prefix + '4', fileId: prefix + '5', pageIndex: page.pageIndex }
+          : undefined;
+      return { callId: prefix + '1', id: prefix + '2', fileId: prefix + '3', side, page, input };
     })
   );
 }
-export function debugTimeline({ detail, receipt, files, sides }: DebugExecution) {
+export async function debugTimeline({ detail, receipt, files, sides }: DebugExecution) {
   const { runCaseId: id, attempt, state, nextRunAt, errorCode, reusedFromRunCaseId } = detail;
   const entries: Timeline[] = [
     { ...blank, kind: 'RUN_CASE', id, state, attempt, nextRunAt, errorCode, relatedId: receipt.asyncJobId }
@@ -153,20 +158,30 @@ export function debugTimeline({ detail, receipt, files, sides }: DebugExecution)
       at: receipt.createdAt,
       relatedId: file.id
     });
-  for (const file of files)
-    entries.push({
+  for (const file of files) {
+    const technical = {
       ...blank,
-      kind: 'TECHNICAL_FILE',
-      id: file.id,
-      code: 'OCR_RAW',
+      kind: 'TECHNICAL_FILE' as const,
       state: 'SUCCEEDED',
       attempt: 0,
       classification: file.side,
       at: receipt.completedAt,
-      relatedId: file.page.artifactId,
-      inputDigest: file.page.checksumSha256,
-      nativeFileId: file.fileId
-    });
+      relatedId: file.page.artifactId
+    };
+    let inputDigest = file.page.checksumSha256;
+    if (file.input) {
+      const { geometry } = await sampleOcrInput(file.input.pageIndex);
+      entries.push({
+        ...technical,
+        id: file.input.id,
+        code: 'INPUT_PNG',
+        inputDigest: geometry.sourceDigest,
+        nativeFileId: file.input.fileId
+      });
+      inputDigest = geometry.outputDigest;
+    }
+    entries.push({ ...technical, id: file.id, code: 'OCR_RAW', inputDigest, nativeFileId: file.fileId });
+  }
   if (detail.resultAvailable)
     for (const side of sides) {
       entries.push({

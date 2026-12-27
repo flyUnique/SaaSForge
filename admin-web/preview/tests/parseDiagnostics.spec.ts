@@ -98,8 +98,19 @@ test('解析对比选择基线后提交评估，能从执行时间线分别读�
   await expect(main).toContainText('通过 1 · 差异 0');
   await main.getByText('执行诊断', { exact: true }).click();
   await expect(main).toContainText('OCR_CALL');
-  const files = main.getByRole('button', { name: /查看原生 File / });
+  const technical = (role: string) =>
+    main
+      .locator('.ant-card')
+      .filter({
+        has: page
+          .locator(':scope > .ant-card-head')
+          .getByText('TECHNICAL_FILE · ' + role + ' · SUCCEEDED', { exact: true })
+      })
+      .getByRole('button', { name: /查看原生 File / });
+  const files = technical('OCR_RAW');
+  const images = technical('INPUT_PNG');
   await expect(files).toHaveCount(4);
+  await expect(images).toHaveCount(4);
   const body = page.getByRole('dialog', { name: '原生技术正文' });
   for (const index of [0, 3]) {
     await files.nth(index).click();
@@ -109,7 +120,18 @@ test('解析对比选择基线后提交评估，能从执行时间线分别读�
     await expect(body).toBeHidden();
     await expect(files.nth(index)).toBeFocused();
   }
+  const image = 'img[alt="受保护诊断正文"]:visible';
+  const size = (img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight];
+  for (const index of [0, 1, 2, 3]) {
+    await images.nth(index).click();
+    await expect(body.locator(image)).toBeVisible();
+    await expect.poll(() => body.locator(image).evaluate(size)).toEqual(index % 2 === 0 ? [360, 460] : [216, 138]);
+    await page.keyboard.press('Escape');
+    await expect(images.nth(index)).toBeFocused();
+  }
   const rawId = async (index: number) => (await files.nth(index).innerText()).replace('查看原生 File ', '');
+  const imageIds = (await images.allInnerTexts()).map((text) => text.replace('查看原生 File ', ''));
+  expect(new Set(imageIds).size).toBe(4);
   const candidate = await rawId(1),
     baseline = await rawId(3);
   expect(candidate).not.toEqual(baseline);
@@ -119,10 +141,37 @@ test('解析对比选择基线后提交评估，能从执行时间线分别读�
     await inspector.getByRole('button', { name: '选择字段 /fields/department' }).click();
     await main.getByText('原文联动', { exact: true }).click();
     await expect(main).toContainText('原页 2 · 720 × 920');
+    const view = main.getByRole('combobox', { name: '正文视图：原页、裁片、变体' });
+    const inputId = imageIds[id === candidate ? 1 : 3];
+    const points = main.locator('polygon[data-layer="VALUE"]:visible');
+    await expect(points).toHaveCount(1);
+    const original = await points.getAttribute('points');
+    await choose(page, view, '解析输入 · DEBUG_RECIPE ' + inputId);
+    await expect(main).toContainText('实际解析输入 NATIVE_INPUT_TOP_LEFT · 216 × 138');
+    await expect.poll(() => main.locator(image).evaluate(size)).toEqual([216, 138]);
+    await expect(points).toHaveCount(1);
+    const corners = await points.evaluate((node: SVGPolygonElement) =>
+      Array.from(node.points, (point) => [point.x, point.y])
+    );
+    const left = expect.closeTo((72 - 36) / 216, 5);
+    const right = expect.closeTo((0.21 * 720 - 36) / 216, 5);
+    const top = expect.closeTo((0.465 * 920 - 368) / 138, 5);
+    const bottom = expect.closeTo((460 - 368) / 138, 5);
+    expect(corners).toEqual([
+      [left, top],
+      [right, top],
+      [right, bottom],
+      [left, bottom]
+    ]);
+    await choose(page, view, '原始来源 10106 · 原页索引 1');
+    await expect.poll(() => main.locator(image).evaluate(size)).toEqual([720, 920]);
+    await expect(points).toHaveAttribute('points', original!);
     await inspector.getByRole('button', { name: '追溯来源' }).click();
     await expect(inspector).toContainText('10106 · 第 2 页');
     await inspector.getByText('完整规则、坐标与派生证明').click();
     await expect(inspector).toContainText('RAW File ' + id);
+    await expect(inspector).toContainText('原生 File ' + inputId);
+    await expect(inspector).toContainText('尺寸 216 × 138 → 720 × 920');
     await inspector.getByRole('button', { name: '定位原文' }).click();
   }
 });

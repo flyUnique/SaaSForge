@@ -92,7 +92,7 @@ export function DiagnosticPreview({ target, entry, entries, layers, onLayers, on
   return <Space direction="vertical" className="file-parse-diagnostics" style={{ width: '100%' }}>
     {!embedded && <LayerControls layers={layers} onChange={onLayers} />}
     <Select aria-label="正文视图：原页、裁片、变体" className="file-parse-diagnostics-select" value={diagnosticViewKey(view)} options={views.map(item => ({ value: diagnosticViewKey(item), label: item.label }))} onChange={setSelectedView} />
-    <Typography.Text type="secondary">{embedded ? `原页 ${view.pageIndex === null ? '未知或独立图片' : view.pageIndex + 1} · ${view.width ?? '未知'} × ${view.height ?? '未知'}` : `坐标空间：${view.step === null ? '原始来源 SOURCE_NORMALIZED_TOP_LEFT' : view.step === 0 ? '实际解析输入 NATIVE_INPUT_TOP_LEFT' : '派生中间页 DERIVED_INPUT_TOP_LEFT'} · ${view.width ?? '未知'} × ${view.height ?? '未知'}`}</Typography.Text>
+    <Typography.Text type="secondary">{embedded && view.step === null ? `原页 ${view.pageIndex === null ? '未知或独立图片' : view.pageIndex + 1} · ${view.width ?? '未知'} × ${view.height ?? '未知'}` : `坐标空间：${view.step === null ? '原始来源 SOURCE_NORMALIZED_TOP_LEFT' : view.step === 0 ? '实际解析输入 NATIVE_INPUT_TOP_LEFT' : '派生中间页 DERIVED_INPUT_TOP_LEFT'} · ${view.width ?? '未知'} × ${view.height ?? '未知'}`}</Typography.Text>
     <PreviewBody key={diagnosticViewKey(view)} target={target} view={view} entries={entries} layers={layers} onForbidden={onForbidden} onSelectEntries={onSelectEntries} selectedEntry={entry} />
     {!embedded && <DiagnosticProof entry={entry} />}
   </Space>;

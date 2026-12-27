@@ -1,12 +1,11 @@
 import type { SubmitFileParseDebugRequestPayload } from '../../../packages/platform-console/src/entities/file-parsing/types';
 import { inputArtifacts, resolveInputs, type ParseInputFiles, type ParseInputs } from './parseInputs';
+import { attachmentUrl, sampleUrl } from './parseImages';
 import { evidenceArtifact, extractionPages, extractions } from './parseTimeline';
 import { parseFlowFacts } from './parseFlows';
 import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 import { demoCode, type createParseProfiles } from './parseProfiles';
 import type { Enqueue } from './operations';
-export const attachmentUrl = new URL('../sample-attachment.svg', import.meta.url).href;
-export const sampleUrl = new URL('../sample-document.svg', import.meta.url).href;
 const now = () => new Date().toISOString();
 export const sampleDocument = {
   title: '资料提交确认单',

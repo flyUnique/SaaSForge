@@ -1,7 +1,8 @@
 import { assertions } from './goldenComparison';
 import { zipSync } from 'fflate';
 import { checksum, matchesFields, record, type DemoRequest } from './runtime';
-import { attachmentUrl, sampleArtifact, sampleDocument, sampleUrl, type createParseRequests } from './parseRequests';
+import { sampleArtifact, sampleDocument, type createParseRequests } from './parseRequests';
+import { attachmentUrl, sampleImage, sampleOcrInput, sampleUrl } from './parseImages';
 import {
   debugTimeline,
   evidenceArtifact,
@@ -19,25 +20,6 @@ export function offsetPage<T>(items: T[], params: URLSearchParams) {
   const offset = Number(params.get('offset') ?? 0),
     limit = Number(params.get('limit') ?? 20);
   return items.slice(offset, offset + limit);
-}
-const images = new Map<string, Promise<Blob>>();
-export function sampleImage(url = sampleUrl) {
-  let image = images.get(url);
-  if (!image)
-    image = (async () => {
-      const element = new Image();
-      element.src = url;
-      await element.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = element.width;
-      canvas.height = element.height;
-      canvas.getContext('2d')!.drawImage(element, 0, 0);
-      return new Promise<Blob>((resolve, reject) =>
-        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('样本生成失败'))), 'image/png')
-      );
-    })();
-  images.set(url, image);
-  return image;
 }
 // Only the fields are business expectations. Source IDs belong to the selected request.
 export const layoutAssertions = { ...assertions, ignoredPaths: ['/fieldEvidence'] };
@@ -206,7 +188,7 @@ export function createEvidence(
     }
     const files = debug?.files ?? [];
     if (path.endsWith('/timeline')) {
-      if (debug) return page(debugTimeline(debug));
+      if (debug) return page(await debugTimeline(debug));
       return page(matchesFields(params, { rootCode }, ['rootCode']) ? productionTimeline(row) : []);
     }
     if (path.endsWith('/failed-diagnostics')) {
@@ -249,6 +231,11 @@ export function createEvidence(
     if (path.endsWith('/content')) {
       const id = path.split('/').at(-2);
       if (path.includes('/technical-files/')) {
+        const input = files.find((item) => item.input?.fileId === id)?.input;
+        if (input) {
+          const { body } = await sampleOcrInput(input.pageIndex);
+          return new Response(body, { headers: { 'Content-Disposition': 'inline; filename="input.png"' } });
+        }
         const file = record(files, (item) => item.fileId === id);
         const key = file.page.pageIndex === 0 ? 'code' : 'department';
         const value = sampleDocument[key];
@@ -287,12 +274,37 @@ export function createEvidence(
         errorCode: stage?.errorCode ?? null
       };
       const sideFiles = files.filter((item) => item.side === side);
+      const steps = new Map(
+        await Promise.all(
+          sideFiles
+            .flatMap((file) => (file.input ? [file.input] : []))
+            .map(async (input) => {
+              const { geometry } = await sampleOcrInput(input.pageIndex);
+              return [
+                input.pageIndex,
+                { ...geometry, kind: 'DEBUG_RECIPE', artifactId: null, technicalFileId: input.fileId }
+              ] as const;
+            })
+        )
+      );
       const entries = layoutEvidence(requestId, debug?.pageIds ?? sources.map((item) => item.artifactId), sideFiles)
         .flatMap((item) => {
           const source = record(row.artifacts, (page) => page.artifactId === item.sourceArtifactId);
           const { pageIndex } = source;
           if (pageIndex === undefined || !source.width || !source.height) return [];
           const { left, right } = blocks[pageIndex];
+          const top = 0.465,
+            bottom = 0.5;
+          const step = steps.get(pageIndex);
+          const matrix = step?.outputToSource;
+          const inputBounds = matrix
+            ? {
+                left: (left * source.width - matrix.tx) / (matrix.a * matrix.outputWidth),
+                right: (right * source.width - matrix.tx) / (matrix.a * matrix.outputWidth),
+                top: (top * source.height - matrix.ty) / (matrix.d * matrix.outputHeight),
+                bottom: (bottom * source.height - matrix.ty) / (matrix.d * matrix.outputHeight)
+              }
+            : { left, right, top, bottom };
           return {
             ...context,
             evidenceArtifactId: stage ? evidenceId(row, stage) : null,
@@ -307,7 +319,7 @@ export function createEvidence(
             pageId: String(pageIndex + 1),
             frameIndex: pageIndex,
             ...item.sources[0],
-            inputBounds: null,
+            inputBounds,
             geometry: {
               space: 'SOURCE_NORMALIZED_TOP_LEFT',
               artifactId: source.artifactId,
@@ -315,12 +327,12 @@ export function createEvidence(
               width: source.width,
               height: source.height,
               polygon: [
-                { x: left, y: 0.465 },
-                { x: right, y: 0.465 },
-                { x: right, y: 0.5 },
-                { x: left, y: 0.5 }
+                { x: left, y: top },
+                { x: right, y: top },
+                { x: right, y: bottom },
+                { x: left, y: bottom }
               ],
-              chain: [],
+              chain: step ? [{ ...step, sourceArtifactId: source.artifactId }] : [],
               unlocatableReason: null
             }
           };
