@@ -46,9 +46,14 @@ export function createManagedFunctions() {
         expectedVersionNo
       } = body as PublishManagedFunctionRoutePayload;
       const versionNo = advance(String(existing?.versionNo ?? '0'), expectedVersionNo);
+      if (!routeConfigVersion?.trim()) throw new MockFailure('请输入配置版本');
+      if (existing?.routeConfigVersion === routeConfigVersion) throw new MockFailure('路由配置版本未变化', 409);
       if (routes.some((route) => route !== existing && route.functionCode === functionCode))
         throw new MockFailure('该函数编码已被占用', 409);
       for (const target of targets) {
+        if (!Number.isInteger(target.weight) || target.weight < 0 || target.weight > 2147483647) {
+          throw new MockFailure('权重必须为 0 至 2147483647 的整数');
+        }
         if (!target.code?.trim()) throw new MockFailure('请输入 target code');
         if (target.platform !== 'GENERIC' && (!target.region?.trim() || !target.functionName?.trim())) {
           throw new MockFailure('云厂商目标需要 region 和 functionName');
@@ -76,6 +81,7 @@ export function createManagedFunctions() {
       else routes.unshift(route);
       return route;
     }
+    if (method === 'DELETE' && !existing) throw new MockFailure('路由已变更，请刷新列表', 409);
     const route = record(routes, (row) => row.functionCode === code);
     if (method === 'GET') return route;
     if (method === 'DELETE') {

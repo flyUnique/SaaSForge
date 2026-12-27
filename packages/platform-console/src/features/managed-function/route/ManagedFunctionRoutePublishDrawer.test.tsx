@@ -33,7 +33,7 @@ describe('ManagedFunctionRoutePublishDrawer', () => {
         functionCode={null}
         canPublish
         onClose={vi.fn()}
-        onPublished={vi.fn()}
+        onRefresh={vi.fn()}
         onPublish={vi.fn().mockResolvedValue(undefined)}
       />
     );
@@ -51,7 +51,7 @@ const actualRoute: ManagedFunctionRoute = { functionCode: 'actual.route', metada
 it('shows every actual readonly route and target field without authoring or suggested-next values', async () => {
   vi.mocked(getManagedFunctionRoute).mockResolvedValue(actualRoute);
   const publish = vi.fn();
-  render(<ManagedFunctionRoutePublishDrawer open mode="edit" functionCode="actual.route" canPublish={false} onClose={vi.fn()} onPublished={vi.fn()} onPublish={publish} />);
+  render(<ManagedFunctionRoutePublishDrawer open mode="edit" functionCode="actual.route" canPublish={false} onClose={vi.fn()} onRefresh={vi.fn()} onPublish={publish} />);
   const drawer = await screen.findByRole('dialog', { name: /查看受控函数路由/ });
   await within(drawer).findByText('actual-target');
   for (const value of ['actual.route', 'v9', '9007199254740993', 'actual-target', 'TENCENT_SCF', 'DIRECT_HTTP', 'ASYNC', 'registered-control', 'ap-shanghai', 'actual-function', 'release', 'https://example.test/invoke', 'HEADER', 'X-SCF-Instance-Key', 'PT90S']) expect(within(drawer).getAllByText(value).length).toBeGreaterThan(0);
@@ -67,7 +67,7 @@ it('keeps footer closure locked while the original publish callback is pending',
   const publish = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
   const close = vi.fn();
   const user = userEvent.setup();
-  render(<ManagedFunctionRoutePublishDrawer open mode="create" functionCode={null} canPublish onClose={close} onPublished={vi.fn()} onPublish={publish} />);
+  render(<ManagedFunctionRoutePublishDrawer open mode="create" functionCode={null} canPublish onClose={close} onRefresh={vi.fn()} onPublish={publish} />);
   await user.type(screen.getByRole('textbox', { name: 'functionCode' }), 'codex.test');
   await user.type(screen.getByRole('textbox', { name: 'code' }), 'direct-http');
   await user.type(screen.getByRole('textbox', { name: 'endpoint' }), 'https://1.1.1.1/invoke');
@@ -83,7 +83,7 @@ it('keeps footer closure locked while the original publish callback is pending',
 it('discards a late old-route read after the drawer changes to a new route owner', async () => {
   let finish!: (route: ManagedFunctionRoute) => void;
   vi.mocked(getManagedFunctionRoute).mockImplementation(() => new Promise<Awaited<ReturnType<typeof getManagedFunctionRoute>>>(resolve => { finish = resolve; }));
-  const props = { open: true, canPublish: true, onClose: vi.fn(), onPublished: vi.fn(), onPublish: vi.fn() };
+  const props = { open: true, canPublish: true, onClose: vi.fn(), onRefresh: vi.fn(), onPublish: vi.fn() };
   const result = render(<ManagedFunctionRoutePublishDrawer {...props} mode="edit" functionCode="actual.route" />);
   await waitFor(() => expect(getManagedFunctionRoute).toHaveBeenCalledWith('actual.route'));
   result.rerender(<ManagedFunctionRoutePublishDrawer {...props} mode="create" functionCode={null} />);

@@ -110,6 +110,7 @@ export function ManagedFunctionRoutesPage() {
       content: `将删除此${routeScopeLabel(route.metadataScope)}路由及其全部目标，不可恢复。`,
       okText: '删除路由',
       danger: true,
+      canRetry: error => !(error instanceof ApiError && error.status === 409),
       getErrorMessage: error => error instanceof ApiError && error.status === 409
         ? '路由已被他人更新，请取消后刷新列表。'
         : resolveErrorMessage(error, '路由删除失败，请重试。'),
@@ -246,7 +247,7 @@ export function ManagedFunctionRoutesPage() {
         functionCode={drawer.open ? drawer.functionCode : null}
         canPublish={canPublish}
         onClose={() => setDrawer({ open: false })}
-        onPublished={() => {
+        onRefresh={() => {
           void load();
         }}
         onPublish={handlePublish}

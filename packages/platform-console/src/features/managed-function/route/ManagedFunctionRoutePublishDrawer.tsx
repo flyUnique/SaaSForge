@@ -48,7 +48,7 @@ type ManagedFunctionRoutePublishDrawerProps = {
   functionCode: string | null;
   canPublish: boolean;
   onClose: () => void;
-  onPublished: () => void;
+  onRefresh: () => void;
   onPublish: (
     functionCode: string,
     payload: PublishManagedFunctionRoutePayload
@@ -61,7 +61,7 @@ export function ManagedFunctionRoutePublishDrawer({
   functionCode,
   canPublish,
   onClose,
-  onPublished,
+  onRefresh,
   onPublish
 }: ManagedFunctionRoutePublishDrawerProps) {
   const requests = useRequestEpoch();
@@ -104,6 +104,7 @@ export function ManagedFunctionRoutePublishDrawer({
           timeout: target.timeout
         }))
       });
+      return true;
     } catch (error) {
       if (!isCurrent()) return;
       setRoute(null);
@@ -159,11 +160,12 @@ export function ManagedFunctionRoutePublishDrawer({
     const nextCode = values.functionCode?.trim();
     const currentCode = (isCreate ? nextCode : functionCode)?.trim();
     if (!currentCode || !nextCode) {
-      message.error('请填写 functionCode');
+      modalEditor1.reportFieldError(form, 'functionCode', '请填写 functionCode');
       return;
     }
-    if (!isCreate && route && values.routeConfigVersion.trim() === route.routeConfigVersion) {
-      message.error('routeConfigVersion 必须与当前版本不同');
+    if (!values.targets.some(target => target.enabled && target.weight > 0)) {
+      const index = Math.max(0, values.targets.findIndex(target => target.enabled));
+      modalEditor1.reportFieldError(form, ['targets', index, 'weight'], '请至少启用一个权重大于 0 的目标');
       return;
     }
     const renaming = !isCreate && nextCode !== currentCode;
@@ -176,6 +178,15 @@ export function ManagedFunctionRoutePublishDrawer({
           : '将整单替换该函数的全部 targets，发布后各节点约 15 秒内生效。',
       okText: isCreate ? '新建' : '发布',
       cancelText: '取消',
+      canRetry: error => !(error instanceof ApiError && error.status === 409),
+      getErrorMessage: error => {
+        if (error instanceof ApiError && error.status === 409) {
+          return isCreate || renaming
+            ? '函数编码已存在或路由已变更，请取消确认并核对函数编码和列表。'
+            : '路由已被他人更新或本次发布已生效，请取消确认并核对最新配置。';
+        }
+        return resolveErrorMessage(error, isCreate ? '路由创建失败' : '路由发布失败');
+      },
       onConfirm: async () => {
         if (!isCurrent()) return;
         setSubmitting(true);
@@ -189,22 +200,16 @@ export function ManagedFunctionRoutePublishDrawer({
           });
           if (!isCurrent()) return;
           message.success(isCreate ? '路由已创建' : renaming ? '路由已重命名并发布' : '路由已发布');
-          onPublished();
+          onRefresh();
           handleClose();
         } catch (error) {
           if (!isCurrent()) return;
           if (error instanceof ApiError && error.status === 409) {
-            message.error(
-              isCreate || renaming
-                ? 'functionCode 冲突或版本冲突，请刷新列表后重试'
-                : '路由已被他人更新，已重新加载最新配置'
-            );
-            if (!isCreate && functionCode) {
-              await loadRoute(functionCode);
+            onRefresh();
+            if (!isCreate && !renaming && functionCode && await loadRoute(functionCode)) {
+              modalEditor1.markClean();
             }
-            throw error;
           }
-          message.error(resolveErrorMessage(error, isCreate ? '路由创建失败' : '路由发布失败'));
           throw error;
         } finally {
           if (isCurrent()) setSubmitting(false);
@@ -236,7 +241,15 @@ export function ManagedFunctionRoutePublishDrawer({
       </Space>}
     >
       {modalEditor1.error && <Alert type="error" showIcon message={modalEditor1.error} />}
-      {loadError ? <Alert type="error" showIcon message={loadError} style={{ marginBottom: 16 }} /> : null}
+      {loadError && functionCode ? (
+        <Alert
+          type="error"
+          showIcon
+          message={loadError}
+          style={{ marginBottom: 16 }}
+          action={<Button onClick={() => void loadRoute(functionCode)}>重试加载</Button>}
+        />
+      ) : null}
       {canPublish && !isCreate && route ? (
         <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }} style={{ marginBottom: 16 }} styles={{ content: { overflowWrap: 'anywhere' } }}>
           <Descriptions.Item label="当前版本">{route.routeConfigVersion}</Descriptions.Item>
@@ -288,7 +301,16 @@ export function ManagedFunctionRoutePublishDrawer({
           <Form.Item
             name="routeConfigVersion"
             label={isCreate ? 'routeConfigVersion' : '新 routeConfigVersion'}
-            rules={[{ required: true, message: '请输入配置版本' }]}
+            rules={[
+              { required: true, whitespace: true, message: '请输入配置版本' },
+              {
+                validator: async (_, value?: string) => {
+                  if (!isCreate && route && value?.trim() === route.routeConfigVersion) {
+                    throw new Error('routeConfigVersion 必须与当前版本不同');
+                  }
+                }
+              }
+            ]}
             extra={
               isCreate
                 ? '建议使用 v1，后续发布再递增'
@@ -436,9 +458,12 @@ function TargetCard({
             <Form.Item
               name={[fieldName, 'weight']}
               label="weight"
-              rules={[{ required: true, message: '请输入 weight' }]}
+              rules={[
+                { required: true, message: '请输入 weight' },
+                { type: 'integer', min: 0, max: 2147483647, message: '权重必须为 0 至 2147483647 的整数' }
+              ]}
             >
-              <InputNumber min={0} precision={0} style={{ width: '100%' }} />
+              <InputNumber style={{ width: '100%' }} />
             </Form.Item>
           </Col>
           <Col xs={24} sm={12} lg={8}>
@@ -587,7 +612,7 @@ function suggestNextVersion(current: string) {
   if (!match) {
     return `${current}-next`;
   }
-  return `${match[1]}${Number(match[2]) + 1}`;
+  return `${match[1]}${String(BigInt(match[2]) + 1n).padStart(match[2].length, '0')}`;
 }
 
 function routeScopeLabel(metadataScope: ManagedFunctionRouteScope): string {
