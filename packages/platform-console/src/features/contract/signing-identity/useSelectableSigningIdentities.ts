@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import type { ContractSigningIdentityCatalog } from '../../../entities/contract/types';
+import { isoInstantBoundary } from '../../../shared/utils/isoInstant';
 import { selectableSigningIdentities } from './selectableSigningIdentities';
 
 export function useSelectableSigningIdentities(catalog: ContractSigningIdentityCatalog) {
@@ -12,7 +13,7 @@ export function useSelectableSigningIdentities(catalog: ContractSigningIdentityC
       if (row.authorizationStatus !== 'ACTIVE') continue;
       for (const value of [row.effectiveFrom, row.effectiveTo]) {
         if (!value) continue;
-        const boundary = Date.parse(value);
+        const boundary = isoInstantBoundary(value);
         if (boundary > now && boundary < nextChange) nextChange = boundary;
       }
     }

@@ -1,6 +1,7 @@
 import { selectableSigningIdentities } from './selectableSigningIdentities';
 import { useSelectableSigningIdentities } from './useSelectableSigningIdentities';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
+import { useDatePickerText } from '../../../shared/hooks/useDatePickerText';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
@@ -8,9 +9,10 @@ import { usePageFeedback } from '../../../shared/design/usePageFeedback';
 import { useConfirmAction } from '../../../shared/design/useFeedback';
 import { PlusOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, DatePicker, Form, Input, Modal, Space, Tag, Typography, Select } from 'antd';
+import { isoInstantNanos } from '../../../shared/utils/isoInstant';
 import { parseIsoInstant, parseLocalDateTime } from '../../../shared/utils/dateTime';
 import type { ColumnsType } from 'antd/es/table';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useMemo, useState, type AriaAttributes, type ComponentRef } from 'react';
 
 import type {
   ContractSigningCapacity,
@@ -720,8 +722,21 @@ function editorFields(
           <Select.Option label={capacityLabel(value)} key={value} value={value}>{capacityLabel(value)}</Select.Option>
         ))}</Select>
       </Form.Item>
-      <Form.Item name="effectiveFrom" label="生效时间" rules={[{ validator: (_, value: unknown) => value === undefined || value === '' || parseIsoInstant(value) ? Promise.resolve() : Promise.reject(new Error('请输入有效日期时间')) }]}><AuthorizationDatePicker aria-label="生效时间" disabled={disabled} /></Form.Item>
-      <Form.Item name="effectiveTo" label="失效时间" rules={[{ validator: (_, value: unknown) => value === undefined || value === '' || parseIsoInstant(value) ? Promise.resolve() : Promise.reject(new Error('请输入有效日期时间')) }]}><AuthorizationDatePicker aria-label="失效时间" disabled={disabled} /></Form.Item>
+      <Form.Item name="effectiveFrom" label="生效时间" rules={[{ validator: validateAuthorizationTime }]}>
+        <AuthorizationDatePicker aria-label="生效时间" disabled={disabled} />
+      </Form.Item>
+      <Form.Item name="effectiveTo" label="失效时间" dependencies={['effectiveFrom']} rules={[
+        { validator: validateAuthorizationTime },
+        ({ getFieldValue }) => ({
+          async validator(_, value: unknown) {
+            const from = isoInstantNanos(getFieldValue('effectiveFrom'));
+            const to = isoInstantNanos(value);
+            if (from !== null && to !== null && from >= to) throw new Error('失效时间必须晚于生效时间');
+          }
+        })
+      ]}>
+        <AuthorizationDatePicker aria-label="失效时间" disabled={disabled} />
+      </Form.Item>
     </>;
   }
   if (mode === 'seal') {
@@ -886,23 +901,30 @@ function capacityLabel(value: string) {
   return ({ OPERATOR: '经办人', LEGAL_REPRESENTATIVE: '法定代表人', AUTHORIZED_REPRESENTATIVE: '授权代表' }[value] ?? value);
 }
 
+async function validateAuthorizationTime(_: unknown, value: unknown) {
+  if (value !== undefined && value !== '' && !parseIsoInstant(value)) throw new Error('请输入有效日期时间');
+}
 
-function AuthorizationDatePicker({ value, onChange, disabled, id, 'aria-label': label }: {
+const AuthorizationDatePicker = forwardRef<ComponentRef<typeof DatePicker>, AriaAttributes & {
   value?: string;
   onChange?: (value: string | undefined) => void;
   disabled: boolean;
   id?: string;
   'aria-label': string;
-}) {
+}>(function AuthorizationDatePicker({ value, onChange, disabled, ...input }, ref) {
+  const draft = useDatePickerText();
   const date = parseIsoInstant(value);
   const format = 'YYYY-MM-DD HH:mm:ss';
-  return <><DatePicker id={id} aria-label={label} showTime format={format} allowClear
+  return <div onInputCapture={draft.capture}><DatePicker {...input} ref={ref} showTime format={format} allowClear
     style={{ width: 220, maxWidth: '100%' }} placeholder="请选择日期时间" disabled={disabled}
     value={date?.isValid() ? date : null} preserveInvalidOnBlur
-    onChange={(next) => onChange?.(next?.toISOString())}
-    onBlur={(event) => {
-      if (!(event.target instanceof HTMLInputElement)) return;
-      const raw = event.target.value;
+    onChange={(next) => {
+      draft.take();
+      onChange?.(next?.toISOString());
+    }}
+    onBlur={() => {
+      const raw = draft.take();
+      if (raw === undefined) return;
       // Blurring an unchanged localized display must retain the original ISO value.
       if (raw === (date?.isValid() ? date.format(format) : '')) return;
       const typed = parseLocalDateTime(raw, format);
@@ -910,7 +932,7 @@ function AuthorizationDatePicker({ value, onChange, disabled, id, 'aria-label': 
     }} />
     {value && !date && <Space wrap>
       <Typography.Text type="danger" role="alert">未完成输入：{value}</Typography.Text>
-      <Button size="small" disabled={disabled} onClick={() => onChange?.(undefined)}>清除{label}</Button>
+      <Button size="small" disabled={disabled} onClick={() => onChange?.(undefined)}>清除{input['aria-label']}</Button>
     </Space>}
-  </>;
-}
+  </div>;
+});

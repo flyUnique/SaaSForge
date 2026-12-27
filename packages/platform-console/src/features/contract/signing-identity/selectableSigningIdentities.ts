@@ -1,4 +1,5 @@
 import type { ContractSigningIdentityCatalog } from '../../../entities/contract/types';
+import { isoInstantBoundary } from '../../../shared/utils/isoInstant';
 
 // Directory rows remain available for maintenance after a linked profile has been disabled.
 export function selectableSigningIdentities(catalog: ContractSigningIdentityCatalog, at = Date.now()) {
@@ -11,8 +12,8 @@ export function selectableSigningIdentities(catalog: ContractSigningIdentityCata
     signers,
     authorizations: catalog.authorizations.filter((row) =>
       row.authorizationStatus === 'ACTIVE' && entityIds.has(row.signingEntityId) && signerIds.has(row.signerProfileId)
-      && (!row.effectiveFrom || Date.parse(row.effectiveFrom) <= at)
-      && (!row.effectiveTo || at < Date.parse(row.effectiveTo))
+      && (!row.effectiveFrom || isoInstantBoundary(row.effectiveFrom) <= at)
+      && (!row.effectiveTo || at < isoInstantBoundary(row.effectiveTo))
     ),
     seals: catalog.seals.filter((row) => row.status === 'ACTIVE' && entityIds.has(row.signingEntityId))
   };

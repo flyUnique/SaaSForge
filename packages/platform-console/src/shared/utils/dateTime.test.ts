@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
+import { isoInstantBoundary, isoInstantNanos } from './isoInstant';
 import { formatDateRange, formatDateTime, parseIsoInstant } from './dateTime';
 
 describe('local display for ISO instants', () => {
+  it('keeps sub-millisecond ordering and waits until the clock reaches the boundary', () => {
+    expect(isoInstantNanos('1969-12-31T23:59:59.999999999Z')).toBe(BigInt(-1));
+    expect(isoInstantBoundary('1969-12-31T23:59:59.999999999Z')).toBe(0);
+    expect(isoInstantBoundary('1970-01-01T08:00:00.001+08:00')).toBe(1);
+    expect(isoInstantBoundary('1970-01-01T00:00:00.001000001Z')).toBe(2);
+    expect(isoInstantBoundary('invalid')).toBeNaN();
+  });
+
   it('preserves the server-formatted calendar and clock without inventing a timezone', () => {
     expect(formatDateTime('2026-10-16 13:50:59')).toBe('2026-10-16 13:50:59');
   });

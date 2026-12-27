@@ -183,3 +183,37 @@ test('授权有效期到点自动开放就绪检查，失效撤下结果并可�
   await expect(ready).toBeEnabled();
   await expect(result).toBeHidden();
 });
+
+test('签署授权手输日期后悬停日历不改草稿，起止相同或日期无效时回焦对应字段', async ({ consolePage: page }) => {
+  const { row, dialog, submit } = await identities(page);
+  const edit = row('李言', '经办人').getByText('编辑');
+  await edit.click();
+  const start = dialog.getByRole('textbox', { name: '生效时间' });
+  const end = dialog.getByRole('textbox', { name: '失效时间' });
+  const from = '2028-02-29 09:14:02';
+  await start.fill(from);
+  const popup = page.locator('.ant-picker-dropdown:visible');
+  await popup.locator('.ant-picker-cell-in-view').nth(10).hover();
+  await dialog.getByText('授权身份', { exact: true }).click();
+  await expect(start).toHaveValue(from);
+  await end.fill(from);
+  await end.press('Tab');
+  await submit();
+  await expect(dialog).toContainText('失效时间必须晚于生效时间');
+  await expect(end).toBeFocused();
+  await expect(end).toHaveAttribute('aria-invalid', 'true');
+  await start.fill('2027-02-29 09:14:02');
+  await start.press('Tab');
+  await submit();
+  await expect(dialog).toContainText('请输入有效日期时间');
+  await expect(start).toBeFocused();
+  await expect(start).toHaveAttribute('aria-invalid', 'true');
+  await start.fill('2028-02-29 09:14:01');
+  await start.press('Tab');
+  await expect(dialog).not.toContainText('失效时间必须晚于生效时间');
+  await submit();
+  await expect(dialog).toBeHidden();
+  await edit.click();
+  await expect(start).toHaveValue('2028-02-29 09:14:01');
+  await expect(end).toHaveValue(from);
+});

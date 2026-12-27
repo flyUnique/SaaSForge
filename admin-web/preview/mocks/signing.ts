@@ -1,3 +1,4 @@
+import { isoInstantNanos } from '../../../packages/platform-console/src/shared/utils/isoInstant';
 import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
 const masked = (value: unknown) => (value ? '***' + String(value).slice(-1) : undefined);
@@ -33,10 +34,10 @@ function validateIdentity(kind: string, records: Fields[], data: Fields, entry?:
 }
 
 function grantStart(row: Fields) {
-  return row.effectiveFrom ? Date.parse(String(row.effectiveFrom)) : -Infinity;
+  return row.effectiveFrom ? (isoInstantNanos(row.effectiveFrom) ?? NaN) : -Infinity;
 }
 function grantEnd(row: Fields) {
-  return row.effectiveTo ? Date.parse(String(row.effectiveTo)) : Infinity;
+  return row.effectiveTo ? (isoInstantNanos(row.effectiveTo) ?? NaN) : Infinity;
 }
 function validateGrant(records: Fields[], data: Fields, entry?: Fields) {
   const from = grantStart(data);
@@ -130,7 +131,7 @@ export function createSigning() {
   const activeProfile = (kind: string, id: unknown) =>
     directory[kind].some((row) => row.id === id && row.status === 'ACTIVE');
   function requireSigningOptions(input: Fields) {
-    const now = Date.now();
+    const now = BigInt(Date.now()) * BigInt(1_000_000);
     const grant = directory.authorizations.find((row) => row.id === input.signingAuthorizationId);
     if (
       !activeProfile('entities', input.signingEntityId) ||

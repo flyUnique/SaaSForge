@@ -146,9 +146,13 @@ describe('signing identity selection', () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith(expect.objectContaining({ id: '9007199254740993', versionNo: '7', effectiveFrom: dayjs(displayed).toISOString(), effectiveTo: undefined })));
   });
 
-  it('preserves unchanged ISO values and their original precision after focus and blur', async () => {
+  it('preserves distinct instants within a millisecond across offsets after focus and blur', async () => {
     const user = userEvent.setup();
-    const authorization = authorizationFixture();
+    const authorization = {
+      ...authorizationFixture(),
+      effectiveFrom: '2026-10-02T01:02:03.123999992Z',
+      effectiveTo: '2026-10-02T09:02:03.123999993+08:00'
+    };
     vi.spyOn(api, 'listSigningIdentities').mockResolvedValue({ entities: [], signers: [], authorizations: [authorization], seals: [] });
     const update = vi.spyOn(api, 'updateSigningAuthorization').mockResolvedValue(authorization);
     render(<SigningIdentityPanel />);
