@@ -307,7 +307,9 @@ function expiryOptions(keyType: IamApiKeyType, existingExpiry?: string | null) {
   return keyType === 'SCENARIO' && !existingExpiry ? scenarioExpiryOptions : shortTermExpiryOptions;
 }
 
-function hasElapsedExpiry(key: IamApiKey) {
+const futureExpiryMessage = '到期时间必须晚于当前时间';
+
+function hasElapsedExpiry(key: Pick<IamApiKey, 'keyType' | 'expiresAt'>) {
   return key.keyType !== 'NO_EXPIRY' && !!key.expiresAt && Date.parse(key.expiresAt) <= Date.now();
 }
 
@@ -680,6 +682,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
   ];
 
   function openCreateDialog() {
+    setSelectedPermissionCodes([]);
     setActiveApiKey(null);
     form.setFieldsValue({
       keyName: '',
@@ -746,7 +749,6 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
   async function openPermissionDialogForCreate(payload: ApiKeyBasePayload) {
     setPendingCreatePayload(payload);
     setPermissionTargetApiKey(null);
-    setSelectedPermissionCodes([]);
     setPermissionValidationError(null);
     closeDialog();
     setPermissionDialogMode('create');
@@ -851,6 +853,18 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       );
       if (permissionCodes.length === 0) {
         setPermissionValidationError('请选择至少一个权限');
+        return;
+      }
+      // The chosen time can elapse while the operator is assigning permissions.
+      if (permissionDialogMode === 'create' && pendingCreatePayload && hasElapsedExpiry(pendingCreatePayload)) {
+        form.setFieldsValue({
+          ...pendingCreatePayload,
+          expiryPreset: 'CUSTOM',
+          expiresAt: dayjs(pendingCreatePayload.expiresAt)
+        });
+        setPendingCreatePayload(null);
+        setPermissionDialogMode(null);
+        setDialogMode('create');
         return;
       }
       const isCurrent = requests.begin('savePermissions');
@@ -1174,6 +1188,12 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       <Modal maskClosable={!modalEditor1.pending} keyboard={!modalEditor1.pending} closable={!modalEditor1.pending} cancelButtonProps={{ ...({}), disabled: modalEditor1.pending }}
         title={dialogMode === 'edit' ? '编辑 API Key' : '新建 API Key'}
         open={dialogMode !== null}
+        afterOpenChange={open => {
+          if (open && dialogMode === 'create' && form.getFieldValue('expiresAt')?.valueOf() <= Date.now()) {
+            modalEditor1.markDirty();
+            modalEditor1.reportFieldError(form, 'expiresAt', futureExpiryMessage);
+          }
+        }}
         afterClose={returnToKeyList}
         onCancel={() => void modalEditor1.close()}
         onOk={() => void modalEditor1.submit(async () => { await handleSubmit(); }, form)}
@@ -1234,7 +1254,15 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
             <Form.Item
               label="自定义到期时间"
               name="expiresAt"
-              rules={[{ required: true, message: '请选择到期时间' }]}
+              rules={[
+                { required: true, message: '请选择到期时间' },
+                { validator: async (_, value?: Dayjs) => {
+                  // An existing expired key may still be renamed without changing its lifetime.
+                  if (value && value.valueOf() <= Date.now() && value.valueOf() !== Date.parse(activeApiKey?.expiresAt ?? '')) {
+                    throw new Error(futureExpiryMessage);
+                  }
+                } }
+              ]}
             >
               <DatePicker
                 showTime
