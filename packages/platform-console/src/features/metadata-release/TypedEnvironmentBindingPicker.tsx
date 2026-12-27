@@ -1,8 +1,11 @@
 import { Alert, Button, Input, List, Radio, Space, Typography } from 'antd';
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { listEnvironmentBindingCandidates, type EnvironmentBindingCandidate } from '../../shared/api/metadataReleaseApi';
 import type { EnvironmentBindingValue } from '../../shared/api/metadataBindingContract';
+
+type CandidateFocus = { trigger: HTMLElement; firstAdded?: number };
 
 export function TypedEnvironmentBindingPicker({ id, installationId, logicalKey, kind, value, disabled, onChange }: {
   id?: string; installationId: string; logicalKey: string; kind: string; value?: EnvironmentBindingValue; disabled?: boolean;
@@ -15,7 +18,16 @@ export function TypedEnvironmentBindingPicker({ id, installationId, logicalKey, 
   const [error, setError] = useState<string>();
   const [applied, setApplied] = useState('');
   const requests = useRequestEpoch();
-  const load = useCallback(async (offset: number, query: string) => {
+  const group = useRef<HTMLDivElement>(null);
+  const refresh = useRef<HTMLButtonElement>(null);
+  const [focus, setFocus] = useState<CandidateFocus>();
+  useLayoutEffect(() => {
+    if (!focus) return;
+    const added = focus.firstAdded === undefined ? null
+      : group.current?.querySelectorAll<HTMLInputElement>('input[type="radio"]')[focus.firstAdded];
+    focusDrawerResult(added ?? (focus.trigger.isConnected ? focus.trigger : refresh.current), focus.trigger);
+  }, [focus]);
+  const load = useCallback(async (offset: number, query: string, returnTo?: CandidateFocus) => {
     const isCurrent = requests.begin('candidates');
     setLoading(true); setError(undefined);
     if (offset === 0) {
@@ -34,7 +46,10 @@ export function TypedEnvironmentBindingPicker({ id, installationId, logicalKey, 
     } catch (caught) {
       if (isCurrent()) setError(caught instanceof Error ? caught.message : '候选加载失败，请重试');
     } finally {
-      if (isCurrent()) setLoading(false);
+      if (isCurrent()) {
+        setLoading(false);
+        setFocus(returnTo);
+      }
     }
   }, [installationId, logicalKey, kind, requests]);
   useLayoutEffect(() => {
@@ -46,7 +61,7 @@ export function TypedEnvironmentBindingPicker({ id, installationId, logicalKey, 
     <Input.Search id={id} aria-label="搜索目标候选" value={search} maxLength={256} allowClear disabled={disabled}
       placeholder="搜索目标资源" onChange={(event) => setSearch(event.target.value)} onSearch={(query, event) => { event?.preventDefault(); void load(0, query); }} enterButton="搜索" />
     {error && <Alert type="error" showIcon message={error} />}
-    <Radio.Group value={selected} disabled={disabled || loading} style={{ width: '100%' }} onChange={(event) => {
+    <Radio.Group ref={group} value={selected} disabled={disabled || loading} style={{ width: '100%' }} onChange={(event) => {
       const candidate = items.find((item) => JSON.stringify(item.value) === event.target.value);
       if (candidate) onChange?.(candidate.value);
     }}>
@@ -55,8 +70,10 @@ export function TypedEnvironmentBindingPicker({ id, installationId, logicalKey, 
         renderItem={(item) => <List.Item><Radio value={JSON.stringify(item.value)} aria-label={item.label}>{item.label}</Radio></List.Item>} />
     </Radio.Group>
     <Space wrap>
-      <Button disabled={disabled || loading} onClick={() => void load(0, search)}>刷新候选</Button>
-      {nextOffset != null && <Button disabled={disabled || loading} onClick={() => void load(nextOffset, applied)}>加载更多候选</Button>}
+      <Button ref={refresh} disabled={disabled || loading}
+        onClick={(event) => void load(0, search, { trigger: event.currentTarget })}>刷新候选</Button>
+      {nextOffset != null && <Button disabled={disabled || loading}
+        onClick={(event) => void load(nextOffset, applied, { trigger: event.currentTarget, firstAdded: items.length })}>加载更多候选</Button>}
     </Space>
     {value && <Typography.Text type="secondary">已选择目标资源，保存时将再次校验权限和配置修订。</Typography.Text>}
   </Space>;

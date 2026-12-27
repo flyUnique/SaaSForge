@@ -34,7 +34,7 @@ it('can fetch the next native page when the previous page contains no compatible
   render(<TypedEnvironmentBindingPicker installationId="1" logicalKey="executor" kind="CODE_EXECUTOR" onChange={vi.fn()} />);
   await waitFor(() => expect(screen.getByRole('button', { name: '加载更多候选' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: '加载更多候选' }));
-  await screen.findByRole('radio', { name: '目标执行器' });
+  expect(await screen.findByRole('radio', { name: '目标执行器' })).toHaveFocus();
   expect(api.listEnvironmentBindingCandidates).toHaveBeenLastCalledWith('1', 'executor', 20, 20, '');
 });
 
@@ -72,5 +72,6 @@ it('paginates the submitted filter and removes stale choices on a failed replace
   expect(input).toHaveValue('未提交');
   fireEvent.click(screen.getByRole('button', { name: '刷新候选' }));
   await screen.findByRole('radio');
+  expect(screen.getByRole('button', { name: '刷新候选' })).toHaveFocus();
   expect(list).toHaveBeenLastCalledWith('1', 'executor', 0, 20, '未提交');
 });
