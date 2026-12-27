@@ -1,7 +1,7 @@
 import { templateDefinition, profileDefinition, routeDefinition } from './sandboxDefinitions';
 import { historyResult } from './history';
 import { intelligenceAction, type PublicationAccess } from './intelligencePublication';
-import { advance, domainLong, MockFailure, parseExactCommand, record, type DemoRequest, type Fields } from './runtime';
+import { advance, domainLong, MockFailure, parseExactCommand, type DemoRequest, type Fields } from './runtime';
 
 import type { createCredentialsDemo } from './credentials';
 import { localOpenSandboxRoute, openSandbox as provider, validateOpenSandbox } from './openSandbox';
@@ -34,38 +34,69 @@ function sandboxSnapshot(type: string, item: Fields) {
   };
 }
 
+type SandboxSeed = { template: Fields; profile: Fields; route: Fields };
+
+function definitions() {
+  return {
+    templates: [] as Fields[],
+    profiles: [] as Fields[],
+    providerRoutes: [] as Fields[],
+    routeCredentials: new Map<unknown, string>()
+  };
+}
+
+type Collection = 'templates' | 'profiles' | 'providerRoutes';
+
+type SandboxApp = ReturnType<typeof definitions> & { seed?: Promise<SandboxSeed> };
+
+export function createSandboxCatalog() {
+  let sequence = 4000;
+  const next = () => String(++sequence);
+  const global = definitions();
+  const apps = new Map<string, SandboxApp>();
+  return (appId: string) => {
+    if (!appId) throw new MockFailure('缺少应用上下文');
+    const app: SandboxApp = apps.get(appId) ?? definitions();
+    apps.set(appId, app);
+    return { app, global, next };
+  };
+}
+
 export type SandboxConfig = ReturnType<typeof createSandboxConfig>;
 
 export function createSandboxConfig(
   credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>,
   currentAppId: string,
+  catalog: ReturnType<typeof createSandboxCatalog>,
   canPublish: PublicationAccess
 ) {
-  const routeCredentials = new Map<unknown, string>();
-  let sequence = 4000;
-  const next = () => String(++sequence);
-  const templates: Fields[] = [],
-    profiles: Fields[] = [],
-    providerRoutes: Fields[] = [];
+  const { app, global, next } = catalog(currentAppId);
+  const visible = (kind: Collection) => [...app[kind], ...global[kind]];
+  function owner(scope: unknown) {
+    if (scope === 'APP') return app;
+    if (scope === 'GLOBAL') return global;
+    throw new MockFailure('请检查配置作用域');
+  }
+  const boundTemplate = (body: Fields) => {
+    const template = owner(body.templateScope).templates.find(
+      (item) => item.code === body.templateCode && item.version === body.templateVersion
+    );
+    if (!template) throw new MockFailure('绑定的 Sandbox Template 不存在或当前 App 不可见');
+    return template;
+  };
   function checkRoute(body: Fields, routeId = body.routeId) {
     if (body.metadataScope === 'GLOBAL' && body.templateScope !== 'GLOBAL')
       throw new MockFailure('GLOBAL 执行路由只能绑定 GLOBAL Template');
-    const template = templates.find(
-      (item) =>
-        item.metadataScope === body.templateScope &&
-        item.code === body.templateCode &&
-        item.version === body.templateVersion
-    );
-    if (!template) throw new MockFailure('绑定的 Sandbox Template 不存在或当前 App 不可见');
+    const template = boundTemplate(body);
     if (!template.enabled) throw new MockFailure('绑定的 Sandbox Template 已禁用');
     if (validateOpenSandbox(body)) {
-      const credentialId = routeId ? routeCredentials.get(routeId) : body.credentialId;
+      const credentialId = routeId ? owner(body.metadataScope).routeCredentials.get(routeId) : body.credentialId;
       if (!credentialId) throw new MockFailure('请选择路由凭据');
       credentials.requireScoped(body.metadataScope === 'APP' ? 'app' : 'platform', credentialId, 'API_KEY');
     }
   }
 
-  async function publish(list: Fields[], code: string, version: number, body: Fields) {
+  async function publish(kind: Collection, code: string, version: number, body: Fields) {
     const { metadataScope, enabled, expectedVersionNo } = body;
     if (
       (metadataScope !== 'APP' && metadataScope !== 'GLOBAL') ||
@@ -77,20 +108,15 @@ export function createSandboxConfig(
       throw new MockFailure('请检查配置作用域、编码和版本');
     const appId = metadataScope === 'APP' ? currentAppId : undefined;
     const identity = [metadataScope, appId, code, version];
-    const findCurrent = () =>
-      list.find((item) => item.code === code && item.version === version && item.metadataScope === metadataScope);
+    const target = owner(metadataScope);
+    const list = target[kind];
+    const findCurrent = () => list.find((item) => item.code === code && item.version === version);
     const current = findCurrent();
     let definition;
-    if (list === templates) definition = await templateDefinition(identity, body.templateSnapshot);
-    else if (list === profiles) definition = await profileDefinition(identity, body);
+    if (kind === 'templates') definition = await templateDefinition(identity, body.templateSnapshot);
+    else if (kind === 'profiles') definition = await profileDefinition(identity, body);
     else {
-      const template = record(
-        templates,
-        (item) =>
-          item.metadataScope === body.templateScope &&
-          item.code === body.templateCode &&
-          item.version === body.templateVersion
-      );
+      const template = boundTemplate(body);
       definition = await routeDefinition(identity, body, template);
       if (enabled || !current) checkRoute(body, current?.id);
     }
@@ -114,25 +140,25 @@ export function createSandboxConfig(
     };
     if (current) Object.assign(current, entry);
     else {
-      if (list === providerRoutes && body.credentialId) routeCredentials.set(id, String(body.credentialId));
+      if (kind === 'providerRoutes' && body.credentialId) target.routeCredentials.set(id, String(body.credentialId));
       list.unshift(entry);
     }
     return entry;
   }
 
-  async function initialize() {
+  async function initialize(): Promise<SandboxSeed> {
     const initial = { enabled: true, expectedVersionNo: '0', metadataScope: 'APP' };
-    await publish(templates, 'base', 1, {
+    const template = await publish('templates', 'base', 1, {
       ...initial,
       templateSnapshot: JSON.stringify({ runtimeContract: 'saasforge-sandbox-runtime-v1', runtimeFamily: 'GENERIC' })
     });
-    await publish(profiles, 'standard', 1, {
+    const profile = await publish('profiles', 'standard', 1, {
       ...initial,
       ttlSeconds: '3600',
       networkAllowed: false,
       backgroundProcessAllowed: true
     });
-    await publish(providerRoutes, 'local', 1, {
+    const route = await publish('providerRoutes', 'local', 1, {
       ...initial,
       templateCode: 'base',
       templateVersion: 1,
@@ -141,28 +167,31 @@ export function createSandboxConfig(
       protocolVersion: provider.protocolVersion,
       routeSnapshot: localOpenSandboxRoute
     });
+    // Demo instances predate all edits, even when their tenant is opened later.
+    return { template: { ...template }, profile: { ...profile }, route: { ...route } };
   }
-  const ready = initialize();
+  const ready = (app.seed ??= initialize());
   function handle(request: DemoRequest) {
     const { path, method, body, params } = request;
     if (path.startsWith('/metadata-changes/SANDBOX_')) {
       const [, , type, code] = path.split('/');
-      const list =
+      const kind =
         type === 'SANDBOX_TEMPLATE'
-          ? templates
+          ? 'templates'
           : type === 'SANDBOX_PROFILE'
-            ? profiles
+            ? 'profiles'
             : type === 'SANDBOX_PROVIDER_ROUTE'
-              ? providerRoutes
+              ? 'providerRoutes'
               : undefined;
-      if (!list) return;
+      if (!kind) return;
       const scope = params.get('metadataScope');
       if (scope !== 'APP' && scope !== 'GLOBAL') throw new MockFailure('版本不存在', 404);
+      const versions = owner(scope)[kind];
       return historyResult(
         request,
         () =>
-          list
-            .filter((item) => item.metadataScope === scope && item.code === decodeURIComponent(code))
+          versions
+            .filter((item) => item.code === decodeURIComponent(code))
             .map((item) => {
               const enabled = !!item.enabled;
               return {
@@ -181,7 +210,7 @@ export function createSandboxConfig(
                   true
                 ),
                 apply: () =>
-                  publish(list, String(item.code), Number(item.version), {
+                  publish(kind, String(item.code), Number(item.version), {
                     ...item,
                     expectedVersionNo: item.versionNo,
                     enabled: !enabled
@@ -194,7 +223,12 @@ export function createSandboxConfig(
     if (!path.startsWith('/sandbox/config/')) return;
     const [, , , resource, key, , version] = path.split('/');
     if (resource === 'providers') return [provider];
-    if (resource === 'catalog') return { templates, profiles, providerRoutes };
+    if (resource === 'catalog')
+      return {
+        templates: visible('templates'),
+        profiles: visible('profiles'),
+        providerRoutes: visible('providerRoutes')
+      };
     if (resource === 'provider-routes' && method === 'POST' && (key === 'validate' || key === 'test-connection')) {
       const testing = key === 'test-connection';
       try {
@@ -210,15 +244,15 @@ export function createSandboxConfig(
       }
     }
     if (method === 'PUT') {
-      const list =
+      const kind =
         resource === 'templates'
-          ? templates
+          ? 'templates'
           : resource === 'profiles'
-            ? profiles
+            ? 'profiles'
             : resource === 'provider-routes'
-              ? providerRoutes
+              ? 'providerRoutes'
               : undefined;
-      if (list) return publish(list, decodeURIComponent(key), Number(version), body);
+      if (kind) return publish(kind, decodeURIComponent(key), Number(version), body);
     }
   }
   const resolve = (list: Fields[], code: unknown, version: unknown, scope?: unknown) => {
@@ -231,9 +265,14 @@ export function createSandboxConfig(
     return item;
   };
   function configuration(body: Fields) {
-    const template = resolve(templates, body.templateCode, body.templateVersion, body.templateScope);
-    const profile = resolve(profiles, body.profileCode, body.profileVersion, body.profileScope);
-    const route = resolve(providerRoutes, body.providerRouteCode, body.providerRouteVersion, body.providerRouteScope);
+    const template = resolve(visible('templates'), body.templateCode, body.templateVersion, body.templateScope);
+    const profile = resolve(visible('profiles'), body.profileCode, body.profileVersion, body.profileScope);
+    const route = resolve(
+      visible('providerRoutes'),
+      body.providerRouteCode,
+      body.providerRouteVersion,
+      body.providerRouteScope
+    );
     if (
       template.digest !== route.templateDigest ||
       template.metadataScope !== route.templateScope ||

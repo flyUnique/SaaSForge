@@ -98,7 +98,7 @@ type Instance = {
   results: Map<string, Fields>;
   workspace: ReturnType<typeof createWorkspace>;
 };
-export function createSandbox(config: SandboxConfig) {
+export function createSandbox(config: SandboxConfig, seed: Awaited<SandboxConfig['ready']>) {
   let sequence = 8500;
   const next = () => String(++sequence);
   const instances: Instance[] = [];
@@ -191,7 +191,7 @@ export function createSandbox(config: SandboxConfig) {
     delete instance.pending;
   }
   function create(body: Fields, initial = false) {
-    const { template, profile, route } = config.configuration(body);
+    const { template, profile, route } = initial ? seed : config.configuration(body);
     const info = {
       sandboxId: next(),
       ownerType: 'SYS_USER',

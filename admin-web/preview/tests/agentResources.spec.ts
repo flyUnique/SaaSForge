@@ -4,7 +4,7 @@ import { bindMcpCredential, rotateMcpCredential } from './agentMcp';
 import { createAgentPolicies } from '../mocks/agentPolicies';
 import { createAgentCapabilities } from '../mocks/agentCapabilities';
 import { createCredentialsDemo } from '../mocks/credentials';
-import { createSandboxConfig } from '../mocks/sandboxConfig';
+import { createSandboxCatalog, createSandboxConfig } from '../mocks/sandboxConfig';
 import type { Fields } from '../mocks/runtime';
 import { createAgentApplication, createAgentCatalog } from '../mocks/agentCatalog';
 import { dependencyDepths, skillBindingsAvailable } from '../mocks/agentDependencies';
@@ -214,7 +214,7 @@ test('Sandbox 能力按范围解析资源，暂存后停用规格会阻止发布
   const credentials = createCredentialsDemo(() => {
     throw new Error('不应发起异步任务');
   });
-  const sandbox = createSandboxConfig(credentials, catalog.app.appId, catalog.canPublish);
+  const sandbox = createSandboxConfig(credentials, catalog.app.appId, createSandboxCatalog(), catalog.canPublish);
   await sandbox.ready;
   const { handle } = createAgentCapabilities(catalog, credentials, sandbox);
   const request = (method: string, path: string, body: Fields) => ({

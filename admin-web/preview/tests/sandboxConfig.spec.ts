@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { createSandboxConfig } from '../mocks/sandboxConfig';
-import { choose, openMenu, selectMenu, test } from './console';
+import { createSandboxCatalog, createSandboxConfig } from '../mocks/sandboxConfig';
+import { choose, openMenu, selectMenu, switchTenant, test } from './console';
 
 // The service frames each immutable definition field by its UTF-8 byte length.
 function digest(...values: string[]) {
@@ -160,8 +160,9 @@ test('资源配置按应用区分摘要，禁止原地改内容，两个同时�
       throw new Error('本地路由无需凭据');
     }
   };
-  const first = createSandboxConfig(credentials, '10', () => true);
-  const second = createSandboxConfig(credentials, '21', () => false);
+  const catalog = createSandboxCatalog();
+  const first = createSandboxConfig(credentials, '10', catalog, () => true);
+  const second = createSandboxConfig(credentials, '21', catalog, () => false);
   await Promise.all([first.ready, second.ready]);
   const selection = {
     templateCode: 'base',
@@ -178,12 +179,12 @@ test('资源配置按应用区分摘要，禁止原地改内容，两个同时�
     expect(b[key].appId).toBe('21');
     expect(a[key].digest).not.toBe(b[key].digest);
   }
-  const history = (config: typeof first, suffix: string, body?: Record<string, unknown>) =>
+  const history = (config: typeof first, suffix: string, body?: Record<string, unknown>, metadataScope = 'APP') =>
     config.handle({
       method: body ? 'POST' : 'GET',
       path: '/metadata-changes/SANDBOX_PROFILE/standard/revisions/' + suffix,
       headers: new Headers(),
-      params: new URLSearchParams({ metadataScope: 'APP' }),
+      params: new URLSearchParams({ metadataScope }),
       signal: new AbortController().signal,
       body: body ?? {}
     });
@@ -204,7 +205,7 @@ test('资源配置按应用区分摘要，禁止原地改内容，两个同时�
   expect(() =>
     history(second, action, { action: 'DISABLE', expectedContentRevision: b.profile.digest, reason: '无权执行' })
   ).toThrow('缺少资源操作权限或管理范围');
-  const put = (version: number, expectedVersionNo: string, ttlSeconds: string, enabled = true) =>
+  const put = (version: number, expectedVersionNo: string, ttlSeconds: string, enabled = true, metadataScope = 'APP') =>
     first.handle({
       method: 'PUT',
       path: '/sandbox/config/profiles/standard/versions/' + version,
@@ -212,7 +213,7 @@ test('资源配置按应用区分摘要，禁止原地改内容，两个同时�
       params: new URLSearchParams(),
       signal: new AbortController().signal,
       body: {
-        metadataScope: 'APP',
+        metadataScope,
         expectedVersionNo,
         ttlSeconds,
         networkAllowed: false,
@@ -226,6 +227,17 @@ test('资源配置按应用区分摘要，禁止原地改内容，两个同时�
   expect(writes.filter((value) => value.status === 'fulfilled')).toHaveLength(1);
   expect(writes.find((value) => value.status === 'rejected')).toMatchObject({ reason: { status: 409 } });
   expect(() => second.configuration({ ...selection, profileVersion: 2 })).toThrow('所选配置不可用');
+  await put(1, '0', '7200', true, 'GLOBAL');
+  const global = first.configuration({ ...selection, profileScope: 'GLOBAL' }).profile;
+  expect(second.configuration({ ...selection, profileScope: 'GLOBAL' }).profile).toEqual(global);
+  expect(second.configuration(selection).profile.ttlSeconds).toBe('3600');
+  expect(global.appId).toBeUndefined();
+  expect(global.ttlSeconds).toBe('7200');
+  await expect(history(second, String(global.id), undefined, 'GLOBAL')).resolves.toMatchObject({
+    identity: { scope: 'GLOBAL' },
+    contentRevision: global.digest
+  });
+  expect(() => history(second, String(a.profile.id))).toThrow();
   await put(1, '1', '3600', false);
   expect(() => first.configuration(selection)).toThrow('所选配置不可用');
   expect(second.configuration(selection).profile.enabled).toBe(true);
@@ -301,4 +313,48 @@ test('沙箱历史按配置展示，路由恢复须重新核验模板，取消�
   await toggle('standard', false);
   expect(await open('资源配置', 'standard', false)).toEqual(profile);
   await toggle('standard', true);
+});
+
+test('同应用切换管理租户后保留沙箱模板启停和资源配置，历史实例仍在原租户', async ({ consolePage: page }) => {
+  const { main, current, edit } = await configuration(page);
+  const setTemplate = async (enabled: boolean) => {
+    const form = await edit(current('base'), '模板配置');
+    await expect(form.locator('#enabled')).toHaveAttribute('aria-checked', String(!enabled));
+    await form.locator('#enabled').click();
+    await publish(page, form);
+    await expect(current('base')).toContainText(enabled ? '启用' : '禁用');
+    await expect(current('base').getByRole('button', { name: /编辑/ })).toBeFocused();
+  };
+  const code = 'app-shared';
+  const profiles = main.getByRole('tab', { name: '资源配置' });
+  await profiles.click();
+  await main.getByRole('button', { name: '新建资源配置' }).click();
+  const profile = page.getByRole('dialog', { name: '新建资源配置' });
+  await profile.locator('#code').fill(code);
+  await profile.locator('#ttlSeconds').fill('901');
+  await publish(page, profile);
+  await openMenu(page, '/platform/sandboxes');
+  await main.getByText('新建沙箱').click();
+  const creation = page.getByRole('dialog', { name: '新建沙箱' });
+  await choose(page, creation.getByRole('combobox', { name: /资源配置/ }), code + '@1 · 应用');
+  await creation.getByRole('button', { name: '确认创建' }).click();
+  const details = page.getByRole('dialog', { name: '沙箱详情' });
+  await expect(details).toContainText(code + '@1');
+  await details.getByRole('button', { name: '关闭' }).last().click();
+  await expect(details).toBeHidden();
+  await openMenu(page, '/platform/sandbox-configs');
+  await setTemplate(false);
+  await switchTenant(page, '研发租户');
+  await expect(current('base')).toContainText('禁用');
+  await setTemplate(true);
+  await profiles.click();
+  await expect(current(code)).toContainText('901s');
+  await openMenu(page, '/platform/sandboxes');
+  await expect(main.locator('tr[data-row-key]:visible')).toHaveCount(20);
+  await expect(current(code + '@1')).toHaveCount(0);
+  await switchTenant(page, '演示租户');
+  await expect(current(code + '@1')).toHaveCount(1);
+  await openMenu(page, '/platform/sandbox-configs');
+  await expect(main.getByRole('tabpanel', { name: '模板配置' })).toBeVisible();
+  await expect(current('base')).toContainText('启用');
 });

@@ -6,7 +6,7 @@ import { createCacheCatalog } from './cache';
 import { createRetention } from './retention';
 import { createManagedFunctions } from './managedFunctions';
 import { createSandbox } from './sandbox';
-import { createSandboxConfig } from './sandboxConfig';
+import { createSandboxCatalog, createSandboxConfig } from './sandboxConfig';
 import { createContracts } from './contracts';
 import { createDocuments } from './documents';
 import { createNotifications } from './notifications';
@@ -36,6 +36,7 @@ import { contentDigest, installMockTransport, MockFailure, type DemoRequest, typ
 
 let permissionsFor = createPermissionCatalog();
 let cacheFor = createCacheCatalog();
+let sandboxCatalog = createSandboxCatalog();
 let agentApp = createAgentApplication(consoleApp.appId);
 let aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
 let tenantCatalog = createTenantCatalog();
@@ -60,7 +61,7 @@ function createSession(tenantId: string) {
   const credentials = createCredentialsDemo(operations.enqueue);
   const httpProfiles = createHttpProfiles(credentials, operations.enqueue);
   const messaging = createMessaging(credentials);
-  const sandboxConfig = createSandboxConfig(credentials, consoleApp.appId, canPublish);
+  const sandboxConfig = createSandboxConfig(credentials, consoleApp.appId, sandboxCatalog, canPublish);
   const isPlatformAdmin = () =>
     ['ADMIN', 'PLATFORM'].includes(tenant().tenantType) &&
     directory.profile(demoAdminUserId).roleCodes.includes('SUPER_ADMIN');
@@ -107,7 +108,7 @@ function createSession(tenantId: string) {
       ),
       documents.handle,
       contracts.handle,
-      sandboxConfig.ready.then(() => createSandbox(sandboxConfig)),
+      sandboxConfig.ready.then((seed) => createSandbox(sandboxConfig, seed)),
       createManagedFunctions(),
       cacheFor(consoleApp.appId),
       createRetention(tenantId, operations.enqueuePlatform),
@@ -202,6 +203,7 @@ export function resetDemo() {
   sessions.clear();
   permissionsFor = createPermissionCatalog();
   cacheFor = createCacheCatalog();
+  sandboxCatalog = createSandboxCatalog();
   agentApp = createAgentApplication(consoleApp.appId);
   aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
   tenantCatalog = createTenantCatalog();
