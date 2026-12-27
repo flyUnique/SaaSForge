@@ -1,5 +1,5 @@
-import { expect, type Page } from '@playwright/test';
-import { choose, test } from './console';
+import { expect, type Locator, type Page } from '@playwright/test';
+import { choose, mockClipboard, selectMenu, test } from './console';
 import { openProviders, settings } from './credentialSettings';
 
 test.beforeEach(async ({ consolePage: page }) => openProviders(page));
@@ -379,3 +379,74 @@ test('错误日历、无时区或过期不能新建或替换，修正后可继�
   await expect(page.getByRole('article', { name: '材料版本 1' })).toContainText('2098-01-');
   await expect(page.getByRole('article', { name: '材料版本 2' })).toHaveCount(0);
 });
+
+async function checkManualCopy(page: Page, drawer: Locator, card: Locator, label: string, expected: string) {
+  const copy = await mockClipboard(page, true);
+  await card.getByRole('button', { name: '复制' + label, exact: true }).click();
+  const field = card.getByRole('textbox', { name: label, exact: true });
+  await expect(field).toHaveValue(expected);
+  await expect(drawer.getByText('无法自动复制，请选择下方内容手动复制')).toHaveCount(1);
+  await field.click();
+  expect(
+    await field.evaluate((input: HTMLInputElement) => input.value.slice(input.selectionStart!, input.selectionEnd!))
+  ).toBe(expected);
+  await expect
+    .poll(() => drawer.locator('.ant-drawer-body').evaluate((node) => node.scrollWidth - node.clientWidth))
+    .toBeLessThanOrEqual(1);
+  await copy(card, '复制' + label, expected);
+  await expect(field).toBeHidden();
+  return copy;
+}
+
+for (const width of [320, 1366]) {
+  test('复制服务商地址、ID 和绑定后的凭据 ID，解除后即时收回凭据入口 ' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: 808 });
+    const drawer = await settings(page, 'HTTP 服务商');
+    const card = drawer.locator('.ant-list-item').filter({ hasText: 'chat.example.com' });
+    const copy = await checkManualCopy(page, drawer, card, '服务地址', 'https://chat.example.com/v1');
+    await copy(card, '复制服务商 ID', '5803');
+    const credential = card.getByRole('button', { name: '复制凭据 ID' });
+    await expect(credential).toBeHidden();
+    await card.getByText('绑定凭据', { exact: true }).click();
+    const bind = page.getByRole('dialog', { name: '绑定凭据', exact: true });
+    const field = bind.getByRole('combobox', { name: 'chat 凭据' });
+    await choose(page, field, '演示 BEARER_TOKEN · BEARER_TOKEN');
+    await bind.getByText('确认绑定').click();
+    await expect(bind).toBeHidden();
+    await copy(card, '复制凭据 ID', '702');
+    await card.getByText('解除凭据绑定').click();
+    const confirm = page.locator('.ant-popover:visible');
+    await confirm.getByText('取消', { exact: true }).click();
+    await expect(card.getByText('已绑定', { exact: true })).toBeVisible();
+    await card.getByText('解除凭据绑定').click();
+    await confirm.getByText('解除绑定', { exact: true }).click();
+    await expect(credential).toBeHidden();
+    await expect(card.getByText('待绑定', { exact: true })).toBeVisible();
+    await card.getByText('修订连接').click();
+    const editor = page.getByRole('dialog', { name: '修订连接', exact: true });
+    await choose(page, editor.getByLabel('凭据类型'), 'API Key');
+    await editor.getByText('保存新修订').click();
+    await expect(editor).toBeHidden();
+    await card.getByText('绑定凭据', { exact: true }).click();
+    await field.press('ArrowDown');
+    const dropdown = await selectMenu(page, field);
+    await expect(dropdown.getByTitle('演示 BEARER_TOKEN · BEARER_TOKEN')).toHaveCount(0);
+    await dropdown.getByTitle('演示 API_KEY · API_KEY').click();
+    await bind.getByText('确认绑定').click();
+    await expect(bind).toBeHidden();
+    await copy(card, '复制凭据 ID', '703');
+  });
+
+  test('多条存储修订手动复制只展开当前端点，重试和切换修订取各自完整地址 ' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: 808 });
+    const drawer = await settings(page, '对象存储目标');
+    const cards = drawer.locator('.ant-card');
+    const archive = cards.filter({ hasText: 'archive.example.com' });
+    const storage = cards.filter({ hasText: 'storage.example.com' });
+    const copy = await checkManualCopy(page, drawer, archive, '存储端点', 'https://archive.example.com');
+    await copy(storage, '复制存储端点', 'https://storage.example.com');
+    await drawer.getByRole('button', { name: '关闭' }).last().click();
+    await expect(drawer).toBeHidden();
+    await expect(page.getByRole('button', { name: '服务配置' })).toBeFocused();
+  });
+}
