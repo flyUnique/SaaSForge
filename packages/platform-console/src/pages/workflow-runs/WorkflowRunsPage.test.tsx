@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApiError } from '../../shared/api/httpClient';
 import { WorkflowRunsPage } from './WorkflowRunsPage';
 
 const workflowRunApiMock = vi.hoisted(() => ({
@@ -35,7 +36,7 @@ describe('WorkflowRunsPage', () => {
     deniedPermissions.clear();
     workflowRunApiMock.listWorkflowRuns.mockResolvedValue(runPage());
     workflowRunApiMock.getWorkflowRun.mockResolvedValue(runtimeResponse().run);
-    workflowRunApiMock.getWorkflowRunRuntime.mockResolvedValue(runtimeResponse());
+    workflowRunApiMock.getWorkflowRunRuntime.mockReset().mockResolvedValue(runtimeResponse());
     workflowRunApiMock.dispatchWorkflowRun.mockResolvedValue(runtimeResponse().run);
     workflowTemplateApiMock.listWorkflowTemplates.mockResolvedValue(templatePage());
   });
@@ -263,6 +264,29 @@ describe('WorkflowRunsPage', () => {
 
     await waitFor(() => expect(workflowRunApiMock.getWorkflowRun).toHaveBeenCalledWith('9201'));
     expect(workflowRunApiMock.listWorkflowRuns).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the original run selected on mismatched results and distinguishes permission errors on retry', async () => {
+    workflowRunApiMock.getWorkflowRunRuntime
+      .mockResolvedValueOnce(runtimeResponse('9202'))
+      .mockRejectedValueOnce(new ApiError('permission', 'Denied', 403))
+      .mockResolvedValueOnce(runtimeResponse('9201'));
+    const user = userEvent.setup();
+    renderPage();
+    await openRuntimeFacts(user, '9201');
+    const panel = within(await screen.findByRole('region', { name: '运行事实 · 9201' }));
+    expect(await panel.findByRole('alert')).toHaveTextContent('返回的运行编号与所选记录不一致');
+    expect(screen.queryByText('verify')).toBeNull();
+    await user.click(panel.getByRole('button', { name: /重\s*试/ }));
+    expect(await panel.findByRole('alert')).toHaveTextContent('运行态查看权限');
+    await user.click(panel.getByRole('button', { name: /重\s*试/ }));
+    expect(await panel.findByText('等待处理 1')).toBeInTheDocument();
+    expect(screen.getByText('collect')).toBeInTheDocument();
+    expect(workflowRunApiMock.getWorkflowRunRuntime.mock.calls).toEqual([['9201'], ['9201'], ['9201']]);
+    const close = panel.getByRole('button', { name: '收起' });
+    expect(close).toHaveFocus();
+    await user.click(close);
+    expect(screen.getByRole('button', { name: '更多操作：运行 9201' })).toHaveFocus();
   });
 
   it('keeps the facts for the latest selected run when an earlier read resolves last', async () => {

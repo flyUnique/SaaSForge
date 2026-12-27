@@ -15,8 +15,7 @@ import { useLocation } from 'react-router-dom';
 import type {
   WorkflowInstanceStatus,
   WorkflowNodeRun,
-  WorkflowRun,
-  WorkflowRunRuntime
+  WorkflowRun
 } from '../../entities/workflow/types';
 import { useAuth } from '../../features/auth/AuthProvider';
 import { hasAllDataScopes } from '../../features/permissions/dataScopeUtils';
@@ -28,10 +27,10 @@ import { readWorkflowListOption, readWorkflowListPage, useWorkflowListLocation }
 import {
   dispatchWorkflowRun,
   getWorkflowRun,
-  getWorkflowRunRuntime,
   listWorkflowRuns
 } from '../../shared/api/workflowRunApi';
 import type { ListWorkflowRunsQuery } from '../../shared/api/workflowRunApi';
+import { useWorkflowRunFacts } from '../../features/workflow-lists/useWorkflowRunFacts';
 import { useWorkflowTemplateOptions } from '../../features/workflow-lists/useWorkflowTemplateOptions';
 import { resourceSelectMenu } from '../../shared/ui/resourceSelectMenu';
 import type { PageResult } from '../../shared/api/pageTypes';
@@ -58,12 +57,6 @@ type WorkflowRunRow = WorkflowRun & {
 type WorkflowNodeRunRow = WorkflowNodeRun & {
   id: string;
 };
-
-type RuntimePanel = { runId: string } & (
-  | { status: 'loading' | 'error' }
-  | { status: 'ready'; runtime: WorkflowRunRuntime }
-);
-
 
 const emptyPage: PageResult<WorkflowRun> = {
   items: [],
@@ -121,8 +114,8 @@ function RunDirectory({ byId, withTemplates }: { byId: boolean; withTemplates: b
   const [page, setPage] = useState<PageResult<WorkflowRun>>(emptyPage);
   const [runsLoading, setRunsLoading] = useState(false);
   const [listError, setListError] = useState<string>();
-  const currentRunId = useRef<string>();
-  const [runtimePanel, setRuntimePanel] = useState<RuntimePanel>();
+  const facts = useWorkflowRunFacts();
+  const runtimePanel = facts.panel;
   const [dispatchingRunIds, setDispatchingRunIds] = useState<ReadonlySet<string>>(() => new Set());
   const runtime = runtimePanel?.status === 'ready' ? runtimePanel.runtime : undefined;
   const pagination = usePaginationState(readWorkflowListPage(searchParams));
@@ -180,24 +173,6 @@ function RunDirectory({ byId, withTemplates }: { byId: boolean; withTemplates: b
     void loadRuns();
   }, [loadRuns]);
 
-  async function openRuntime(runId: string) {
-    const isCurrent = requests.begin('openRuntime');
-    currentRunId.current = runId;
-    setRuntimePanel({ runId, status: 'loading' });
-    try {
-      const runtime = await getWorkflowRunRuntime(runId);
-      if (isCurrent()) setRuntimePanel({ runId, status: 'ready', runtime });
-    } catch {
-      if (isCurrent()) setRuntimePanel({ runId, status: 'error' });
-    }
-  }
-
-  function closeRuntime() {
-    requests.invalidate('openRuntime');
-    currentRunId.current = undefined;
-    setRuntimePanel(undefined);
-  }
-
   async function handleDispatch(runId: string, idempotencyKey: string) {
     if (page.items.find((run) => run.runId === runId)?.status !== 'ACTIVE') return;
     const isCurrent = requests.begin(`dispatch:${runId}`);
@@ -207,9 +182,7 @@ function RunDirectory({ byId, withTemplates }: { byId: boolean; withTemplates: b
       if (!isCurrent()) return;
       message.success('工作流已提交重新调度');
       await latestRunsLoader.current();
-      if (isCurrent() && currentRunId.current === runId) {
-        await openRuntime(runId);
-      }
+      if (isCurrent()) await facts.refresh(runId);
     } finally {
       if (isCurrent()) {
         setDispatchingRunIds((previous) => {
@@ -282,7 +255,7 @@ function RunDirectory({ byId, withTemplates }: { byId: boolean; withTemplates: b
           run={run}
           returnTo={returnTo}
           busy={dispatchingRunIds.has(run.runId) || (runtimePanel?.runId === run.runId && runtimePanel.status === 'loading')}
-          onOpenFacts={() => openRuntime(run.runId)}
+          onOpenFacts={trigger => facts.open(run.runId, trigger)}
           onDispatch={idempotencyKey => handleDispatch(run.runId, idempotencyKey)}
         />
       )
@@ -425,9 +398,10 @@ function RunDirectory({ byId, withTemplates }: { byId: boolean; withTemplates: b
 
       {runtimePanel && (
         <Card
+          role="region" aria-label={`运行事实 · ${runtimePanel.runId}`}
           title={`运行事实 · ${runtimePanel.runId}`}
           aria-busy={runtimePanel.status === 'loading'}
-          extra={<Button type="text" onClick={closeRuntime}>收起</Button>}
+          extra={<Button ref={facts.collapse} type="text" onClick={facts.close}>收起</Button>}
         >
           {runtimePanel.status === 'loading' && <Typography.Text role="status">正在加载运行事实…</Typography.Text>}
           {runtimePanel.status === 'error' && (
@@ -435,8 +409,8 @@ function RunDirectory({ byId, withTemplates }: { byId: boolean; withTemplates: b
               type="error"
               showIcon
               message="工作流运行态加载失败"
-              description="请确认当前账号具备运行态查看权限。"
-              action={<Button onClick={() => void openRuntime(runtimePanel.runId)}>重试</Button>}
+              description={runtimePanel.description}
+              action={<Button onClick={() => void facts.retry()}>重试</Button>}
             />
           )}
           {runtime && (

@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { test, openMenu, choose, login, platform } from './console';
+import { interrupt } from './mockTransport';
 
 test('模板创建、画布属性修改、保存重进、发布确认和新版本', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/workflow-templates');
@@ -119,9 +120,11 @@ test('工作流运行列表分页、组合筛选、回车按 ID 查询、重置�
   await more.click();
   await menu.getByText('查看运行事实').click();
   await expect(main).toContainText('RUN_DISPATCHED');
+  await expect(main.getByRole('button', { name: '收起', exact: true })).toBeInViewport();
   await expect(main).toContainText('有节点等待处理');
   await main.getByText('收起', { exact: true }).click();
   await expect(main).not.toContainText('运行事实 · 1');
+  await expect(more).toBeFocused();
 });
 
 test('查看待审批节点，拒绝后刷新核对审批意见和投票数，再返回运行列表', async ({ consolePage: page }) => {
@@ -184,4 +187,34 @@ test('工作流运行创建时间键盘切换和查询范围，精确运行 ID �
   await expect(start).toHaveValue('');
   await expect(end).toHaveValue('');
   await expect(rows).toHaveCount(20);
+});
+
+test('窄屏运行事实滚动到面板，网络中断能重试，收起回到原卡片且不改变分页', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/workflow-runs');
+  await page.setViewportSize({ width: 657, height: 989 });
+  const main = page.locator('main');
+  const trigger = main.getByRole('button', { name: '更多操作：运行 1', exact: true });
+  const cards = main.getByRole('article');
+  await expect(cards).toHaveCount(20);
+  await trigger.press('ArrowDown');
+  const facts = page.getByRole('menuitem', { name: /查看运行事实/ });
+  await expect(facts).toBeFocused();
+  await interrupt(page, /\/workflows\/runs\/1\/runtime$/, 'send', 'GET');
+  await facts.press('Enter');
+  const close = main.getByRole('button', { name: '收起', exact: true });
+  await expect(main).toContainText('工作流运行态加载失败');
+  await expect(close).toBeInViewport();
+  await expect(close).toBeFocused();
+  await expect(main).not.toContainText('请确认当前账号具备运行态查看权限');
+  const panel = main.getByRole('region', { name: '运行事实 · 1' });
+  await expect(panel).toContainText('网络异常');
+  await panel.getByRole('button', { name: '重试' }).press('Enter');
+  await expect(panel).not.toContainText('工作流运行态加载失败');
+  await expect(panel).toContainText('有节点等待处理');
+  await expect(close).toBeFocused();
+  await close.press('Enter');
+  await expect(panel).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport();
+  await expect(cards).toHaveCount(20);
 });

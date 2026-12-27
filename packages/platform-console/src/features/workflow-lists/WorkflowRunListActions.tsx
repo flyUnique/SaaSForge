@@ -11,7 +11,7 @@ type Props = {
   run: WorkflowRun;
   returnTo: string;
   busy: boolean;
-  onOpenFacts: () => Promise<void>;
+  onOpenFacts: (trigger: HTMLButtonElement) => Promise<void>;
   onDispatch: (idempotencyKey: string) => Promise<void>;
 };
 
@@ -20,7 +20,7 @@ export function WorkflowRunListActions({ run, returnTo, busy, onOpenFacts, onDis
   const canRead = usePermission(['workflow:run:runtime-read']);
   const canDispatch = usePermission(['workflow:run:dispatch']);
   const items: ActionMenuItem[] = [];
-  if (canRead) items.push({ key: 'facts', label: '查看运行事实', icon: <EyeOutlined />, onClick: () => void onOpenFacts() });
+  if (canRead) items.push({ key: 'facts', label: '查看运行事实', icon: <EyeOutlined />, onClick: trigger => void onOpenFacts(trigger) });
   if (canDispatch && run.status === 'ACTIVE') {
     items.push({ key: 'dispatch', label: '重新调度', icon: <ReloadOutlined />, onClick: () => {
       const idempotencyKey = `manual-dispatch-${crypto.randomUUID()}`;
