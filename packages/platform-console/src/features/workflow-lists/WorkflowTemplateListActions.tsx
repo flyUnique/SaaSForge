@@ -1,6 +1,6 @@
 import { CopyOutlined, DownloadOutlined, MoreOutlined, UploadOutlined } from '@ant-design/icons';
-import { Button, Dropdown, Space } from 'antd';
-import type { MenuProps } from 'antd';
+import { Space } from 'antd';
+import { ActionMenu, type ActionMenuItem } from '../../shared/design/ActionMenu';
 import { Link } from 'react-router-dom';
 
 import type { WorkflowTemplateSummary } from '../../entities/workflow/types';
@@ -25,7 +25,7 @@ export function WorkflowTemplateListActions({ template, designerPath, returnTo, 
   const canEdit = usePermission(['workflow:template:edit']);
   const canPublish = usePermission(['workflow:template:publish']);
   const target = `${template.flowName || template.flowCode} v${template.latestVersion}`;
-  const items: MenuProps['items'] = [];
+  const items: ActionMenuItem[] = [];
 
   if (canEdit) {
     items.push(
@@ -68,9 +68,8 @@ export function WorkflowTemplateListActions({ template, designerPath, returnTo, 
         </Link>
       ) : null}
       {items.length ? (
-        <Dropdown menu={{ items }} trigger={['click']} disabled={busy}>
-          <Button type="text" size="small" icon={<MoreOutlined />} aria-label={`更多操作：${template.flowName || template.flowCode}`} loading={busy}>更多</Button>
-        </Dropdown>
+        <ActionMenu items={items} disabled={busy} type="text" size="small" icon={<MoreOutlined />}
+          aria-label={`更多操作：${template.flowName || template.flowCode}`} loading={busy}>更多</ActionMenu>
       ) : null}
     </Space>
   );

@@ -101,6 +101,17 @@ test('工作流运行列表分页、组合筛选、回车按 ID 查询、重置�
   await expect(rows).toHaveCount(20);
   const more = main.getByRole('button', { name: '更多操作：运行 1', exact: true });
   const menu = page.locator('.ant-dropdown:visible');
+  await more.press('ArrowDown');
+  const facts = menu.getByRole('menuitem', { name: /查看运行事实/ });
+  const dispatch = menu.getByRole('menuitem', { name: /重新调度/ });
+  await expect(facts).toBeFocused();
+  await facts.press('ArrowDown');
+  await expect(dispatch).toBeFocused();
+  await dispatch.press('Enter');
+  const confirmation = page.getByRole('dialog', { name: /确认重新调度运行 1/ });
+  await confirmation.getByRole('button', { name: '取消' }).click();
+  await expect(confirmation).toBeHidden();
+  await expect(more).toBeFocused();
   await more.click();
   await menu.getByText('重新调度').click();
   await page.getByText('确定调度', { exact: true }).click();

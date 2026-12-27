@@ -1,6 +1,6 @@
 import { EyeOutlined, MoreOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Button, Dropdown, Space } from 'antd';
-import type { MenuProps } from 'antd';
+import { Space } from 'antd';
+import { ActionMenu, type ActionMenuItem } from '../../shared/design/ActionMenu';
 import { Link } from 'react-router-dom';
 
 import type { WorkflowRun } from '../../entities/workflow/types';
@@ -19,7 +19,7 @@ export function WorkflowRunListActions({ run, returnTo, busy, onOpenFacts, onDis
   const confirmAction = useConfirmAction();
   const canRead = usePermission(['workflow:run:runtime-read']);
   const canDispatch = usePermission(['workflow:run:dispatch']);
-  const items: MenuProps['items'] = [];
+  const items: ActionMenuItem[] = [];
   if (canRead) items.push({ key: 'facts', label: '查看运行事实', icon: <EyeOutlined />, onClick: () => void onOpenFacts() });
   if (canDispatch && run.status === 'ACTIVE') {
     items.push({ key: 'dispatch', label: '重新调度', icon: <ReloadOutlined />, onClick: () => {
@@ -42,9 +42,8 @@ export function WorkflowRunListActions({ run, returnTo, busy, onOpenFacts, onDis
         </Link>
       ) : null}
       {items.length ? (
-        <Dropdown menu={{ items }} trigger={['click']} disabled={busy}>
-          <Button type="text" size="small" icon={<MoreOutlined />} aria-label={`更多操作：运行 ${run.runId}`} loading={busy}>更多</Button>
-        </Dropdown>
+        <ActionMenu items={items} disabled={busy} type="text" size="small" icon={<MoreOutlined />}
+          aria-label={`更多操作：运行 ${run.runId}`} loading={busy}>更多</ActionMenu>
       ) : null}
     </Space>
   );

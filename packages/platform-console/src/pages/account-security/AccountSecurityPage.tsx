@@ -25,7 +25,6 @@ import {
   Checkbox,
   DatePicker,
   Descriptions,
-  Dropdown,
   Empty,
   Form,
   Input,
@@ -42,7 +41,8 @@ import type { ColumnsType } from 'antd/es/table';
 import type { DataNode } from 'antd/es/tree';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ActionMenu } from '../../shared/design/ActionMenu';
 import type { ClipboardEvent, KeyboardEvent, ReactNode } from 'react';
 
 import { useAuth } from '../../features/auth/AuthProvider';
@@ -99,39 +99,12 @@ function ApiKeyMenu({ apiKey, actions, busy, onAction }: {
   busy: boolean;
   onAction: (trigger: HTMLElement, execute: () => void) => void;
 }) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
-  const [open, setOpen] = useState(false);
-  // Dropdown's delayed autoFocus can take focus back from an already opened dialog.
-  useEffect(() => {
-    if (!open) return;
-    const frame = requestAnimationFrame(() => {
-      if (document.activeElement !== trigger.current && document.activeElement !== document.body) return;
-      document.getElementById(menuId)?.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [open, menuId]);
-  return <Dropdown trigger={['click']} destroyOnHidden placement="bottomRight"
-    open={open} onOpenChange={setOpen}
-    menu={{ id: menuId, items: actions.map(action => ({
-      key: action.name, label: action.name, icon: action.icon, danger: action.danger,
-      disabled: action.disabled || busy,
-      onClick: ({ domEvent }) => {
-        if (domEvent.type === 'keydown') domEvent.preventDefault();
-        setOpen(false);
-        if (trigger.current) onAction(trigger.current, action.execute);
-      }
-    })) }}>
-    <Button ref={trigger} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
-      aria-label={`更多操作 ${apiKey.keyName} 尾号 ${apiKey.keyLast4}`}
-      disabled={busy || actions.every(action => action.disabled)} style={{ minHeight: 44 }}
-      onKeyDown={event => {
-        if (event.key === 'ArrowDown') {
-          event.preventDefault();
-          setOpen(true);
-        }
-      }}>更多操作</Button>
-  </Dropdown>;
+  return <ActionMenu aria-label={`更多操作 ${apiKey.keyName} 尾号 ${apiKey.keyLast4}`}
+    disabled={busy} style={{ minHeight: 44 }}
+    items={actions.map(action => ({
+      key: action.name, label: action.name, icon: action.icon, danger: action.danger, disabled: action.disabled,
+      onClick: trigger => onAction(trigger, action.execute)
+    }))}>更多操作</ActionMenu>;
 }
 
 type ApiKeyDialogMode = 'create' | 'edit' | null;
