@@ -1,5 +1,6 @@
 import { capacityLabel } from '../../../entities/contract/labels';
 import { selectableSigningIdentities } from '../signing-identity/selectableSigningIdentities';
+import { useSelectableSigningIdentities } from '../signing-identity/useSelectableSigningIdentities';
 import { draftInput, readDraftFields, readDraftJson } from './contractDraftJson';
 import {
   esignSignerName, isFailedSigningAttempt, isSignedButArchivePending, providerSmsNoticeText, statusLabels, statusTag, templateStatusTag
@@ -184,7 +185,8 @@ export function ContractTemplatePanel() {
   const draftSnapshot = useRef('');
   const watchedDraft = Form.useWatch((values) => values, { form: draftForm, preserve: true });
   const [documents, setDocuments] = useState<ContractDocumentOptionCatalog>({ documents: [] });
-  const [identities, setIdentities] = useState(emptyIdentities);
+  const [directory, setDirectory] = useState(emptyIdentities);
+  const identities = useSelectableSigningIdentities(directory);
   const [createVisible, setCreateVisible] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<ContractTemplate>();
   const [loading, setLoading] = useState(true);
@@ -231,6 +233,7 @@ export function ContractTemplatePanel() {
   function closeVersionManager() {
     versionRequestRef.current += 1; setDrawerLoading(false); preview.reset(); setPdfDocument(undefined);
     setSelectedTemplate(undefined); setSelectedVersion(undefined); setVersionWorkspace(false);
+    setDirectory(emptyIdentities);
   }
   function returnToVersions() { void versionEditor.discard(() => { versionEditor.markClean(); setVersionWorkspace(false); window.requestAnimationFrame(() => restoreOverlayFocus(() => versionEntries.current[versionOrigin.current])); }); }
 
@@ -382,15 +385,15 @@ export function ContractTemplatePanel() {
       const [versionPage, documentCatalog, identityCatalog] = await Promise.all([
         listContractTemplateVersions(template.id, { pageNo: 1, pageSize: 100 }),
         listContractDocumentOptions(),
-        listSigningIdentities().then(selectableSigningIdentities)
+        listSigningIdentities()
       ]);
       if (versionRequestRef.current !== requestId) return;
       setVersions(versionPage.items);
       setDocuments(documentCatalog);
-      setIdentities(identityCatalog);
+      setDirectory(identityCatalog);
       const preferred = versionPage.items.find((item) => item.id === template.currentPublishedVersionId)
         ?? versionPage.items[0];
-      selectVersion(preferred, identityCatalog);
+      selectVersion(preferred, selectableSigningIdentities(identityCatalog));
     } catch (reason) {
       if (versionRequestRef.current !== requestId) return;
       message.error(errorText(reason, '模板版本加载失败'));
@@ -599,6 +602,13 @@ export function ContractTemplatePanel() {
           setVersionError(refreshed ? previewJobErrorMessage(refreshed) ?? autoPreviewFailedText : autoPreviewFailedText);
           return;
         }
+      }
+      // A preview can outlive the authorization that was selected when the user pressed Save.
+      const grants = selectableSigningIdentities(directory).authorizations;
+      if (values.authorizationIds.some(id => !grants.some(grant => grant.id === id && values.entityIds.includes(grant.signingEntityId)))) {
+        revealDraftField(['authorizationIds']);
+        draftForm.setFields([{ name: 'authorizationIds', errors: ['签署人授权已失效，请重新选择'] }]);
+        return;
       }
       const next = await saveContractTemplateVersion(selectedTemplate.id, selectedVersion.id, {
         versionName: values.versionName,
@@ -1286,6 +1296,8 @@ export function ContractTemplatePanel() {
   function draftEditor(version: ContractTemplateVersion) {
     const mappingOptions = documents.documents.find((item) => item.documentTemplateId === selectedDocumentId && item.documentRevisionId === selectedDocumentRevisionId)?.mappings ?? [];
     const signerNames = new Map(identities.signers.map((item) => [item.id, item.signerName]));
+    const allowedGrants = identities.authorizations.filter(item => selectedEntityIds.includes(item.signingEntityId));
+    const invalidGrants = selectedAuthorizationIds.filter(id => !allowedGrants.some(item => item.id === id));
     const { value: { variableSchema, signerSchema, signFieldSchema, sampleData }, errors } = readDraftJson({
       variableSchema: variableSchemaText, signerSchema: signerSchemaText,
       signFieldSchema: signFieldSchemaText, sampleData: sampleDataText
@@ -1401,11 +1413,20 @@ export function ContractTemplatePanel() {
               value: item.id, label: item.entityName, disabled: editorDisabled || !selectedEntityIds.includes(item.id)
             }))} />
           </Form.Item>
-          <Form.Item name="authorizationIds" label="允许的签署人授权">
-            <Checkbox.Group options={identities.authorizations.filter(item => selectedEntityIds.includes(item.signingEntityId)).map((item) => ({
-              value: item.id,
-              label: `${signerNames.get(item.signerProfileId) ?? item.signerProfileId} / ${capacityLabel(item.capacity)}`
-            }))} />
+          <Form.Item name="authorizationIds" label="允许的签署人授权" rules={[{
+            async validator(_, ids: string[]) {
+              if (ids.some(id => !allowedGrants.some(grant => grant.id === id))) {
+                throw new Error('请移除失效授权或选择其他有效授权');
+              }
+            }
+          }]}>
+            <Checkbox.Group options={[
+              ...allowedGrants.map(item => ({
+                value: item.id,
+                label: `${signerNames.get(item.signerProfileId) ?? item.signerProfileId} / ${capacityLabel(item.capacity)}`
+              })),
+              ...invalidGrants.map((id, index) => ({ value: id, label: `签署人授权已失效（${index + 1}）` }))
+            ]} />
           </Form.Item>
           {selectedEntityIds.map((entityId) => {
             const entityName = identities.entities.find((item) => item.id === entityId)?.entityName ?? entityId;
@@ -1422,7 +1443,9 @@ export function ContractTemplatePanel() {
                 label={`${entityName}默认签署人授权`}
                 rules={[{ required: true, message: `请选择${entityName}的默认签署人授权` }]}
               >
-                <Select showSearch optionFilterProp="label" aria-label={`${entityName}默认签署人授权`} options={options} />
+                <Select showSearch optionFilterProp="label" aria-label={`${entityName}默认签署人授权`}
+                  options={options} placeholder="请选择签署人授权" notFoundContent="请先勾选有效的签署人授权"
+                  labelRender={({ value }) => options.find(item => item.value === value)?.label ?? '请重新选择签署人授权'} />
               </Form.Item>
             );
           })}
