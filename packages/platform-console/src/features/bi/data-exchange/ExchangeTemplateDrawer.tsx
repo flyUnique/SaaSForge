@@ -62,7 +62,9 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
   const [initialVersionLoading, setInitialVersionLoading] = useState(Boolean(initialVersionId));
   const [listError, setListError] = useState<string>();
   const [versionError, setVersionError] = useState<string>();
-  const [error, setError] = useState<string>();
+  const [feedback, setFeedback] = useState<'saved' | 'validated' | 'sealed' | 'transition' | { error: string }>();
+  const resultNotice = useRef<HTMLSpanElement>(null);
+  const actionTrigger = useRef<HTMLElement>();
   const { message } = useFeedback();
   const [creating, setCreating] = useState(false);
   const [settings] = Form.useForm<TemplateFields>();
@@ -103,9 +105,13 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
     setConfigDirty(false);
     setFile(undefined);
     setReason('');
-    setError(undefined);
+    setFeedback(undefined);
     setVersionError(undefined);
   }, [markClean]);
+  function markEdited() {
+    setFeedback(undefined);
+    markDirty();
+  }
   const editable = creating || version?.status === 'DRAFT';
   const load = useCallback(async () => {
     const current = requests.begin('versions');
@@ -162,15 +168,17 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
   useEffect(() => () => { uploadController.current?.abort(); }, []);
 
   async function run(action: (isCurrent: () => boolean) => Promise<void>, reportInConfirmation = false) {
+    const trigger = surface.current?.ownerDocument.activeElement;
     await lock.run(async () => {
+      actionTrigger.current = trigger instanceof HTMLElement ? trigger : undefined;
       const current = requests.begin('action');
       if (!current()) return;
-      setError(undefined);
+      setFeedback(undefined);
       try { await action(current); if (!current()) return; onChanged(); await load(); }
       catch (caught) {
         if (!current()) return;
         if (reportInConfirmation) throw caught;
-        setError(errorText(caught));
+        setFeedback({ error: errorText(caught) });
       }
     });
   }
@@ -195,6 +203,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       if (!current()) return;
       if (next.resourceId !== template.id || next.versionId !== target.versionId) throw new Error('模板版本归属或标识不一致');
       setVersion(next); setDefinition(next.definition); setConfigDirty(false); markClean(); if (file) markDirty();
+      setFeedback(next.status === target.status ? 'saved' : 'transition');
     }, reportInConfirmation);
   }
 
@@ -221,8 +230,11 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       const next = await api.getExchangeTemplateVersion(selectedVersion.versionId);
       if (!current()) return;
       if (next.resourceId !== template.id || next.versionId !== selectedVersion.versionId) throw new Error('模板版本归属或标识不一致');
-      setVersion(next); setDefinition(next.definition); setFile(undefined); markClean(); if (result.valid) message.success('工作簿已校验并封存');
-      else setError(`工作簿校验未通过：${result.validationStatus}`);
+      setVersion(next); setDefinition(next.definition); setFile(undefined); markClean();
+      if (result.valid) {
+        setFeedback('sealed');
+        message.success('工作簿已校验并封存');
+      } else setFeedback({ error: `工作簿校验未通过：${result.validationStatus}` });
     });
   }
   async function validateVersion() {
@@ -235,8 +247,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       if (next.resourceId !== template.id || next.versionId !== version.versionId) throw new Error('模板版本归属或标识不一致');
       setVersion(next);
       setDefinition(next.definition);
-      if (result.valid) message.success('模板校验通过');
-      else setError(`模板校验未通过：${result.validationStatus}`);
+      setFeedback(result.valid ? 'validated' : { error: `模板校验未通过：${result.validationStatus}` });
     });
   }
   const busy = lock.pending || routing || initialVersionLoading || (!versionWorkspace && loading);
@@ -247,7 +258,10 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       // A removed retry button can temporarily leave focus on the page's recovery target.
       focusDrawerResult(tab, tab?.closest('main') ?? undefined);
     }
-  }, [versionWorkspace]);
+  }, [versionWorkspace, version?.versionId]);
+  useLayoutEffect(() => {
+    if (!busy && feedback) focusDrawerResult(resultNotice.current, actionTrigger.current);
+  }, [busy, feedback]);
   useLayoutEffect(() => {
     const entry = returnEntry.current;
     if (versionWorkspace || !entry || busy) return;
@@ -279,7 +293,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
           <Button onClick={() => void loadVersion(initialVersionId)}>重试加载指定版本</Button>
           <Button onClick={returnToList}>返回版本列表</Button>
         </Space>} />}
-      {error && <Alert type="error" showIcon message={error} />}
+      {typeof feedback === 'object' && <Alert type="error" showIcon message={<span ref={resultNotice} tabIndex={-1}>{feedback.error}</span>} />}
       <Descriptions size="small" items={[{ key: 'direction', label: '用途', children: template.direction === 'IMPORT' ? '导入' : '导出' },
         { key: 'metadataScope', label: '范围', children: template.metadataScope === 'APP' ? 'App共享' : '当前租户' }]} />
       {!versionWorkspace && <DataTableShell recordLayout={{ title: 'versionNo', showTitleLabel: true, status: 'status' }} title="模板版本" ariaLabel="数据交换模板版本" dataSource={versions.map(row => ({ ...row, id: row.versionId }))} loading={loading} error={listError} onRetry={() => void load()}
@@ -295,7 +309,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
         <ConsoleTabs tabListLabel="交换模板设置" activeKey={activeSection} onChange={setActiveSection} items={[
           { key: 'configuration', label: '配置定义', forceRender: true, children: <>
         <Form<TemplateFields> form={settings} name="exchange-template" initialValues={initialSettings} clearOnDestroy
-          onValuesChange={() => { markDirty(); setError(undefined); }} onFinish={values => void createDraft(values)}
+          onValuesChange={markEdited} onFinish={values => void createDraft(values)}
           layout="vertical" scrollToFirstError={{ focus: true, block: 'center', scrollMode: 'always' }}>
           {creating ? <>
             <Form.Item label="处理方式" name="processingMode">
@@ -341,24 +355,33 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
             { key: 'source', label: '来源', children: sourceLabels[version.source] },
             { key: 'status', label: '状态', children: <Tag color={versionStatusColor(version.status)}>{versionStatusLabel(version.status)}</Tag> }
           ]} />}
-          <Form.Item label="模板配置" extra="配置工作表、表头及列映射。校验和发布由服务端检查定义与能力。"><JsonObjectEditor ref={jsonEditor} value={definition} disabled={busy || !editable || (!creating && !canUpdate)} onEdit={() => { markDirty(); setConfigDirty(true); }} ariaLabelPrefix="模板配置" /></Form.Item>
-          <Space className="exchange-template-actions">{creating ? <Button type="primary" disabled={busy || !canCreate || !ready} loading={lock.pending} htmlType="submit">创建版本草稿</Button>
-            : version?.status === 'DRAFT' && canUpdate && <Button disabled={busy} onClick={() => void updateVersion(version, id => api.updateExchangeTemplateDraft(id, version.contentDigest, jsonEditor.current?.validate() ?? definition))}>保存模板配置</Button>}</Space>
+          <Form.Item label="模板配置" extra="配置工作表、表头及列映射。校验和发布由服务端检查定义与能力。"><JsonObjectEditor ref={jsonEditor} value={definition} disabled={busy || !editable || (!creating && !canUpdate)} onEdit={() => { markEdited(); setConfigDirty(true); }} ariaLabelPrefix="模板配置" /></Form.Item>
+          <Space className="exchange-template-actions" wrap>{creating ? <Button type="primary" disabled={busy || !canCreate || !ready} loading={lock.pending} htmlType="submit">创建版本草稿</Button>
+            : version?.status === 'DRAFT' && canUpdate && <Button disabled={busy} onClick={() => void updateVersion(version, id => api.updateExchangeTemplateDraft(id, version.contentDigest, jsonEditor.current?.validate() ?? definition))}>保存模板配置</Button>}
+            {feedback === 'saved' && <span ref={resultNotice} role="status" tabIndex={-1}>模板配置已保存</span>}
+          </Space>
         </Form>
           </> },
           { key: 'workbook', label: '模板工作簿', forceRender: true, children: <>
           {!creating && version?.status === 'DRAFT' && effectiveMode !== 'DIRECT_WRITE' && canUpdate && <Form.Item label="模板工作簿" extra={configDirty ? '请先保存模板配置，再上传并封存工作簿。' : undefined} style={{ marginTop: 16 }}>
-            <Upload accept=".xlsx" maxCount={1} beforeUpload={value => { if (!value.name.toLowerCase().endsWith('.xlsx')) { setError('请选择 .xlsx 工作簿'); return Upload.LIST_IGNORE; } markDirty(); setFile(value); return false; }}
-              fileList={file ? [{ uid: 'workbook', name: file.name }] : []} onRemove={() => { setFile(undefined); markDirty(); }} disabled={busy}>
+            <Upload accept=".xlsx" maxCount={1} beforeUpload={value => { if (!value.name.toLowerCase().endsWith('.xlsx')) { setFeedback({ error: '请选择 .xlsx 工作簿' }); return Upload.LIST_IGNORE; } markEdited(); setFile(value); return false; }}
+              fileList={file ? [{ uid: 'workbook', name: file.name }] : []} onRemove={() => { setFile(undefined); markEdited(); }} disabled={busy}>
               <Button disabled={busy}>选择模板工作簿</Button>
             </Upload><Button disabled={busy || !file || configDirty} style={{ marginTop: 8 }} onClick={() => void uploadWorkbook()}>上传并封存工作簿</Button>
           </Form.Item>}
 
           {(creating || effectiveMode === 'DIRECT_WRITE') && <Alert type="info" message={creating ? '请先创建版本草稿，再上传模板工作簿。' : '直接输出模式无需模板工作簿。'} />}
-          {!creating && version && version.status !== 'DRAFT' && <Typography.Paragraph>工作簿引用：{version.templateFileCode ?? '无'}</Typography.Paragraph>}
+          {!creating && version && (version.templateFileCode || version.status !== 'DRAFT') &&
+            <Typography.Paragraph><span ref={feedback === 'sealed' ? resultNotice : undefined} tabIndex={-1} role="status">
+              工作簿引用：{version.templateFileCode ?? '无'}
+            </span></Typography.Paragraph>}
           </> },
           { key: 'lifecycle', label: '校验与发布', forceRender: true, children: <>
           <Typography.Paragraph type="secondary">保存配置、封存工作簿后，再进行校验与审核。版本的状态和权限决定可用操作。</Typography.Paragraph>
+          {!creating && version && <span ref={feedback === 'transition' ? resultNotice : undefined} tabIndex={-1} role="status">
+            版本状态：{versionStatusLabel(version.status)}
+          </span>}
+          {feedback === 'validated' && <div><span ref={resultNotice} tabIndex={-1} role="status">模板校验通过</span></div>}
           {!creating && version && <Descriptions size="small" items={[{
             key: 'digest', label: '内容摘要值', children: <CopyableText label="内容摘要值" value={version.contentDigest} />
           }]} />}
@@ -367,7 +390,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
           {version.status === 'DRAFT' && canSubmit && <Button disabled={busy || configDirty || !!file} onClick={() => void updateVersion(version, api.submitExchangeTemplateVersion)}>提交审核</Button>}
           {version.status === 'PENDING_REVIEW' && canApprove && <>
             <Button type="primary" disabled={busy} onClick={() => void confirm({ title: '发布模板版本？', content: '发布后可用于导入导出任务，创建人不能审核自己的版本。', okText: '发布' }).then(approved => { if (approved) void updateVersion(version, api.approveExchangeTemplateVersion); })}>审批发布</Button>
-            <Input aria-label="驳回原因" value={reason} disabled={busy} onChange={event => { markDirty(); setReason(event.target.value); }} placeholder="填写驳回原因" />
+            <Input aria-label="驳回原因" value={reason} disabled={busy} onChange={event => { markEdited(); setReason(event.target.value); }} placeholder="填写驳回原因" />
             <Button danger disabled={busy || !reason.trim()} onClick={() => void updateVersion(version, id => api.rejectExchangeTemplateVersion(id, reason.trim()))}>驳回版本</Button>
           </>}
           {version.status === 'PUBLISHED' && canArchive && <Button danger disabled={busy} onClick={() => confirmArchiveVersion(version)}>归档版本</Button>}

@@ -30,6 +30,15 @@ it('retains a rejected save and preserves the exact version and content digest w
  await waitFor(() => expect(update).toHaveBeenCalledTimes(1)); expect(update).toHaveBeenCalledWith(version.versionId, 'exact-digest', { sheet: '' });
  expect(screen.getByRole('button', { name: '返回版本列表' })).toBeDisabled(); expect(screen.getByRole('button', { name: '关闭模板管理' })).toBeDisabled();
  await act(async () => reject(new Error('digest rejected'))); expect(await screen.findByText('digest rejected')).toBeVisible(); expect(screen.getByLabelText('模板配置键 1')).toHaveValue('sheet');
+ fireEvent.change(screen.getByLabelText('模板配置键 1'), { target: { value: 'sheetName' } });
+ expect(screen.queryByText('digest rejected')).not.toBeInTheDocument();
+ update.mockResolvedValueOnce({ ...version, contentDigest: 'saved-digest', definition: { sheetName: '' } });
+ fireEvent.click(save);
+ expect(await screen.findByText('模板配置已保存')).toBeVisible();
+ expect(update).toHaveBeenCalledTimes(2);
+ expect(update).toHaveBeenLastCalledWith(version.versionId, 'exact-digest', { sheetName: '' });
+ fireEvent.change(screen.getByLabelText('模板配置值 1'), { target: { value: 'Sheet1' } });
+ expect(screen.queryByText('模板配置已保存')).not.toBeInTheDocument();
 });
 it('keeps the selected workbook across sections and submits its original binding and digest', async () => {
  const file = new File(['workbook'], 'sample.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -43,6 +52,7 @@ it('keeps the selected workbook across sections and submits its original binding
  await waitFor(() => expect(seal).toHaveBeenCalledWith(version.versionId, 'exact-digest', 'file-code'));
  expect(upload).toHaveBeenCalledWith(file, 'exchange_template_version', version.versionId, 'EXCHANGE_TEMPLATE_SOURCE', expect.any(AbortSignal));
  expect(await screen.findByText('工作簿已校验并封存')).toBeVisible();
+ expect(within(screen.getByRole('dialog')).getByText('工作簿引用：file-code')).toBeVisible();
  expect(within(screen.getByRole('dialog')).queryByText('工作簿已校验并封存')).not.toBeInTheDocument();
 });
 it('keeps read-only viewers outside lifecycle mutations', async () => {

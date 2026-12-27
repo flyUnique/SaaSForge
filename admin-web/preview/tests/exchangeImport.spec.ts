@@ -189,11 +189,14 @@ test('模板草稿封存前不可提交，修正工作簿后发布，新任务�
   await expect(template.getByText('保存模板配置')).toBeVisible();
   await template.getByText('校验与发布').click();
   await template.getByText('提交审核', { exact: true }).click();
-  await expect(template).toContainText('请先上传并封存工作簿');
+  const missing = template.getByText('请先上传并封存工作簿', { exact: true });
+  await expect(missing).toBeFocused();
+  await expect(missing).toBeInViewport();
   await template.getByText('模板工作簿', { exact: true }).first().click();
   const invalid = workbook([{ title: 'Other', rows: [['订单号', '数量']] }]);
   await upload(template, Buffer.from(await invalid.arrayBuffer()), true);
-  await expect(template).toContainText('工作表与模板配置不一致');
+  await expect(missing).toBeHidden();
+  await expect(template.getByText('工作表与模板配置不一致', { exact: true })).toBeFocused();
   const valid = workbook([
     {
       title: 'Sheet1',
@@ -206,11 +209,13 @@ test('模板草稿封存前不可提交，修正工作簿后发布，新任务�
   await template.getByText('校验模板', { exact: true }).click();
   await expect(page.getByText('模板校验通过', { exact: true })).toBeVisible();
   await template.getByText('提交审核', { exact: true }).click();
+  await expect(template.getByText('版本状态：待审核', { exact: true })).toBeFocused();
   await template.getByText('审批发布', { exact: true }).click();
   await page
     .getByRole('dialog', { name: /发布模板版本/ })
     .getByRole('button', { name: /发\s*布/ })
     .click();
+  await expect(template.getByText('版本状态：已发布', { exact: true })).toBeVisible();
   const current = await download(page, template, '下载模板工作簿', 'orders_import-v2.xlsx');
   await template.getByText('关闭模板管理').click();
   await expect(template).toBeHidden();
@@ -346,10 +351,19 @@ test('工作区新建版本后固定草稿链接，取消返回保留输入，�
   await action('创建版本草稿').press('Enter');
   await expect(action('保存模板配置')).toBeEnabled();
   await expect(page).toHaveURL(/[?&]version=\d+/);
+  const configTab = main.getByRole('tab', { name: /配置定义/ });
+  await expect(configTab).toBeFocused();
   const pinned = page.url();
   expect(pinned).not.toMatch(/[?&]version=702(?:&|$)/);
   const sheet = main.getByLabel('模板配置值 1');
+  await main.getByRole('tab', { name: /校验与发布/ }).click();
+  await action('提交审核').press('Enter');
+  const missing = main.getByText('请先上传并封存工作簿', { exact: true });
+  await expect(missing).toBeFocused();
+  await expect(missing).toBeInViewport();
+  await configTab.click();
   await sheet.fill('尚未保存的修改');
+  await expect(missing).toBeHidden();
   await action('返回版本列表').click();
   await page.getByRole('button', { name: '继续编辑' }).click();
   await expect(sheet).toHaveValue('尚未保存的修改');
@@ -458,13 +472,20 @@ test('模板选择文件可撤回，改回表头后跨租户复核、发布并�
   await expect(validate).toBeDisabled();
   await expect(submit).toBeDisabled();
   await section('配置定义');
-  await save.click();
+  await save.press('Enter');
+  const saved = template.getByText('模板配置已保存', { exact: true });
+  await expect(saved).toBeFocused();
+  await expect(saved).toBeInViewport();
   await section('校验与发布');
   await validate.click();
-  await expect(template).toContainText('工作表表头与模板配置不一致');
+  const mismatch = template.getByText('工作表表头与模板配置不一致', { exact: true });
+  await expect(mismatch).toBeFocused();
   await section('配置定义');
   await header.fill('数量');
+  await expect(mismatch).toBeHidden();
+  await expect(saved).toBeHidden();
   await save.click();
+  await expect(saved).toBeFocused();
   await section('校验与发布');
   await validate.click();
   await expect(template).not.toContainText('工作表表头与模板配置不一致');
