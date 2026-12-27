@@ -676,3 +676,60 @@ test('版本管理翻页查看发布版并回焦，从末页创建按最新版�
   await button('调试签署 服务协议').click();
   await expect(page.getByRole('dialog', { name: '调试签署流程' }).getByText('开始调试签署')).toBeEnabled();
 });
+
+const draftUpdate = /\/contracts\/templates\/\d+\/versions\/\d+$/;
+
+test('保存草稿的响应中断后按内容核对已保存版本，二次核对只读回且保留签署配置', async ({ consolePage: page }) => {
+  const { button, drawer, editor } = await templates(page);
+  await button('管理版本 服务协议').click();
+  await drawer.getByText('新建草稿版本', { exact: true }).click();
+  const name = editor.getByLabel('版本名称');
+  const save = editor.getByRole('button', { name: '保存草稿' });
+  const validate = editor.getByRole('button', { name: '后端校验' });
+  const days = editor.getByLabel('签署期限（天）');
+  await name.fill('先核对再发布');
+  await days.fill('16');
+  await editor.getByText('并行签署', { exact: true }).click();
+  await interrupt(page, draftUpdate, 'response', 'PUT');
+  await save.click();
+  await expect(validate).toBeEnabled();
+  await expect(name).toHaveValue('先核对再发布');
+  await expect(editor.getByRole('radio', { name: '并行签署' })).toBeChecked();
+  await days.fill('19');
+  await interrupt(page, /\/contracts\/templates\/\d+\/versions$/, 'send', 'GET');
+  await interrupt(page, draftUpdate, 'response', 'PUT');
+  await save.click();
+  const read = editor.getByRole('button', { name: '重新核对保存结果' });
+  await expect(read).toBeEnabled();
+  await expect(save).toBeDisabled();
+  await expect(days).toHaveValue('19');
+  await expect(days).toBeDisabled();
+  await read.click();
+  await expect(read).toBeHidden();
+  await expect(validate).toBeEnabled();
+  await expect(days).toHaveValue('19');
+  await validate.click();
+  await editor.getByRole('button', { name: '发布版本' }).click();
+  await expect(editor).toContainText('已发布版本只读');
+  await expect(editor).toContainText('19 天');
+  await expect(editor).toContainText('并行签署');
+  await expect(
+    editor.locator('.ant-descriptions-item-label:has-text("行版本") + .ant-descriptions-item-content')
+  ).toHaveText('5');
+});
+
+test('未送达的草稿保留原表单和预览，确认行版本未变后允许手动保存', async ({ consolePage: page }) => {
+  const { validate, editor } = await savedVersion(page);
+  const name = editor.getByLabel('版本名称');
+  const save = editor.getByRole('button', { name: '保存草稿' });
+  await name.fill('保留待保存草稿');
+  await interrupt(page, draftUpdate, 'send', 'PUT');
+  await save.click();
+  await expect(editor).toContainText('暂未查到保存结果');
+  await expect(name).toHaveValue('保留待保存草稿');
+  await expect(validate).toBeDisabled();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(validate).toBeEnabled();
+  await expect(name).toHaveValue('保留待保存草稿');
+});

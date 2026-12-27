@@ -44,6 +44,7 @@ import type {
   ContractTemplateSigningOptions,
   ContractTemplateVersion,
   CreateContractInstancePayload,
+  SaveContractTemplateVersionPayload,
   JsonObject
 } from '../../../entities/contract/types';
 import {
@@ -76,6 +77,7 @@ import {
 } from './ContractTemplateStructuredEditors';
 import {
   buildInitialContractDraftConfiguration,
+  matchesSavedContractDraft,
   readVariableDefinitions,
   reconcileSampleData,
   reconcileSignFields,
@@ -192,6 +194,7 @@ export function ContractTemplatePanel() {
     });
     return () => window.cancelAnimationFrame(frame);
   }, [draftSection, draftFieldFocus, draftForm, versionWorkspace]);
+  const [unconfirmedDraft, setUnconfirmedDraft] = useState<SaveContractTemplateVersionPayload>();
   const [versionError, setVersionError] = useState<string>();
   const [versionListError, setVersionListError] = useState<string>();
   const draftSnapshot = useRef('');
@@ -245,6 +248,7 @@ export function ContractTemplatePanel() {
   function closeVersionManager() {
     versionRequestRef.current += 1; setDrawerLoading(false); preview.reset(); setPdfDocument(undefined);
     setSelectedTemplate(undefined); setSelectedVersion(undefined); setVersionWorkspace(false);
+    setUnconfirmedDraft(undefined);
     setDirectory(emptyIdentities);
   }
   function returnToVersions() { void versionEditor.discard(() => { versionEditor.markClean(); setVersionWorkspace(false); window.requestAnimationFrame(() => restoreOverlayFocus(() => versionEntries.current[versionOrigin.current])); }); }
@@ -393,6 +397,7 @@ export function ContractTemplatePanel() {
     const requestId = ++versionRequestRef.current;
     setSelectedTemplate(template);
     setVersionWorkspace(false);
+    setUnconfirmedDraft(undefined);
     if (!paging) setVersions([]);
     setVersionListError(undefined);
     setDrawerLoading(true);
@@ -430,6 +435,7 @@ export function ContractTemplatePanel() {
     setPdfDocument(undefined);
     setSelectedVersion(version);
     setConflicts({});
+    setUnconfirmedDraft(undefined);
     setFieldKeyFocus(undefined);
     setVersionError(undefined);
     if (!version) return;
@@ -606,10 +612,35 @@ export function ContractTemplatePanel() {
     }
   }
 
+  async function checkDraftReceipt(request: SaveContractTemplateVersionPayload) {
+    if (!selectedTemplate || !selectedVersion) return;
+    setSaving(true);
+    try {
+      const page = await listContractTemplateVersions(selectedTemplate.id, versionPage);
+      const saved = page.items.find(item => item.id === selectedVersion.id && item.templateId === selectedTemplate.id);
+      if (saved?.rowVersionNo === request.versionNo) {
+        setUnconfirmedDraft(undefined);
+        setVersionError('暂未查到保存结果，已保留输入，请核对后再保存');
+      } else if (saved && matchesSavedContractDraft(saved, request)) {
+        replaceVersion(saved);
+        message.success('已核对模板草稿，保存成功');
+      } else {
+        setUnconfirmedDraft(request);
+        setVersionError('未找到与本次提交一致的版本，已保留输入。请核对后返回版本列表查看最新草稿');
+      }
+    } catch {
+      setUnconfirmedDraft(request);
+      setVersionError('暂时无法确认保存结果，请重新核对，无需重复提交');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function saveDraft(values: DraftForm) {
     if (hasConflict) return revealIdentifierConflict();
     return saveDraftLock.run(async () => {
-    if (!selectedTemplate || !selectedVersion || versionListError) return;
+    if (!selectedTemplate || !selectedVersion || versionListError || unconfirmedDraft) return;
+    let request: SaveContractTemplateVersionPayload | undefined;
     setVersionError(undefined);
     setSaving(true);
     try {
@@ -644,7 +675,7 @@ export function ContractTemplatePanel() {
         draftForm.setFields([{ name: 'authorizationIds', errors: ['签署人授权已失效，请重新选择'] }]);
         return;
       }
-      const next = await saveContractTemplateVersion(selectedTemplate.id, selectedVersion.id, {
+      request = {
         versionName: values.versionName,
         versionNo: selectedVersion.rowVersionNo,
         documentTemplateId: values.documentTemplateId,
@@ -674,11 +705,13 @@ export function ContractTemplatePanel() {
         })),
         changeSummary: values.changeSummary,
         ...proof
-      });
+      };
+      const next = await saveContractTemplateVersion(selectedTemplate.id, selectedVersion.id, request);
       replaceVersion(next);
       message.success('模板草稿已保存');
     } catch (reason) {
-      setVersionError(errorText(reason, '模板草稿保存失败'));
+      if (request && uncertainVersionResponse(reason)) await checkDraftReceipt(request);
+      else setVersionError(errorText(reason, '模板草稿保存失败'));
     } finally {
       setSaving(false);
     }
@@ -687,7 +720,7 @@ export function ContractTemplatePanel() {
   }
 
   async function validateVersion() {
-    if (!selectedTemplate || !selectedVersion || saving || versionListError) return;
+    if (!selectedTemplate || !selectedVersion || saving || versionListError || unconfirmedDraft) return;
     if (draftDirty) { setVersionError('请先保存草稿，再校验已保存版本'); return; }
     setVersionError(undefined);
     setSaving(true);
@@ -1135,8 +1168,9 @@ export function ContractTemplatePanel() {
           <Button aria-label="关闭版本工作区" disabled={saving} onClick={() => void versionEditor.close()}>关闭</Button>
           {versionWorkspace && selectedVersion && canManage && <>
             {selectedVersion.status === 'DRAFT' && <>
-              <Button type="primary" loading={saving} disabled={Boolean(versionListError)} onClick={() => draftForm.submit()}>保存草稿</Button>
-              <Button disabled={saving || Boolean(versionListError) || draftDirty || !selectedVersion.previewInputHash} onClick={() => void validateVersion()}>后端校验</Button>
+              {unconfirmedDraft && <Button type="primary" loading={saving} onClick={() => void checkDraftReceipt(unconfirmedDraft)}>重新核对保存结果</Button>}
+              <Button type="primary" loading={saving && !unconfirmedDraft} disabled={Boolean(versionListError || unconfirmedDraft)} onClick={() => draftForm.submit()}>保存草稿</Button>
+              <Button disabled={saving || Boolean(versionListError || unconfirmedDraft) || draftDirty || !selectedVersion.previewInputHash} onClick={() => void validateVersion()}>后端校验</Button>
             </>}
             {selectedVersion.status === 'VALIDATED' && <Button type="primary" loading={saving} disabled={Boolean(versionListError)} onClick={() => void publishVersion()}>发布版本</Button>}
           </>}
@@ -1390,7 +1424,7 @@ export function ContractTemplatePanel() {
       variableSchema: variableSchemaText, signerSchema: signerSchemaText,
       signFieldSchema: signFieldSchemaText, sampleData: sampleDataText
     }, advancedJsonMode);
-    const editorDisabled = !canManage || saving || Boolean(versionListError) || version.status !== 'DRAFT';
+    const editorDisabled = !canManage || saving || Boolean(versionListError || unconfirmedDraft) || version.status !== 'DRAFT';
     const currentDraftValues = {
       ...(draftForm.getFieldsValue(true) as DraftForm),
       documentTemplateId: selectedDocumentId,

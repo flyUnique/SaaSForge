@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../shared/api/httpClient';
 import { renderWithDesign } from '../../../test-support/renderWithDesign';
 import { PlatformConsoleAuthProvider } from '../../auth/AuthProvider';
 import type { PlatformConsoleAuthState } from '../../../types';
@@ -133,4 +134,25 @@ it('stops scanning history as soon as the debug drawer is closed', async () => {
   await act(async () => done(newerDrafts));
   expect(calls.listContractTemplateVersions).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('button', { name: '开始调试签署' })).not.toBeInTheDocument();
+});
+
+it('does not replace unsaved edits with a different save after an interrupted response', async () => {
+  const name = await openVersion();
+  fireEvent.change(name, { target: { value: 'My unsent choices' } });
+  calls.saveContractTemplateVersion.mockRejectedValueOnce(new ApiError('network', 'offline'));
+  const other = {
+    ...versions[0], versionName: 'Different choices', rowVersionNo: '9007199254740993124',
+    signingPolicy: { id: '300', signMode: 'SEQUENTIAL', signDeadlineDays: 7, allowRuntimeSelection: false, versionNo: '0' }
+  };
+  calls.listContractTemplateVersions.mockResolvedValueOnce(page([other]));
+  fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+  expect(await screen.findByText(/未找到与本次提交一致的版本/)).toBeVisible();
+  expect(name).toHaveValue('My unsent choices');
+  expect(screen.getByRole('button', { name: '保存草稿' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '后端校验' })).toBeDisabled();
+  calls.listContractTemplateVersions.mockResolvedValueOnce(page([other]));
+  fireEvent.click(screen.getByRole('button', { name: '重新核对保存结果' }));
+  await waitFor(() => expect(calls.listContractTemplateVersions).toHaveBeenCalledTimes(3));
+  expect(calls.saveContractTemplateVersion).toHaveBeenCalledTimes(1);
+  expect(name).toHaveValue('My unsent choices');
 });

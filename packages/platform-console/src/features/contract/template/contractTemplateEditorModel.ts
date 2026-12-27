@@ -5,8 +5,45 @@ import type {
   ContractSignFieldDefinition,
   ContractSignerDefinition,
   ContractSignerType,
+  ContractTemplateVersion,
+  SaveContractTemplateVersionPayload,
   JsonObject
 } from '../../../entities/contract/types';
+
+import { canonicalJsonSource } from '../../../shared/utils/canonicalJsonValue';
+
+// A later edit by another operator is not a receipt for this save. Compare the
+// editable data and defaults, excluding the generated policy and relation IDs.
+export function matchesSavedContractDraft(saved: ContractTemplateVersion, request: SaveContractTemplateVersionPayload) {
+  const policy = saved.signingPolicy;
+  if (saved.status !== 'DRAFT' || saved.validationStatus !== 'NOT_VALIDATED' || !policy ||
+    BigInt(saved.rowVersionNo) !== BigInt(request.versionNo) + 1n ||
+    (request.previewPdfChecksum && request.previewPdfChecksum !== saved.previewPdfChecksum)) return false;
+
+  const identity = (value: SaveContractTemplateVersionPayload) => canonicalJsonSource(JSON.stringify({
+    versionName: value.versionName.trim(),
+    changeSummary: value.changeSummary?.trim() || '',
+    documentTemplateId: value.documentTemplateId,
+    documentRevisionId: value.documentRevisionId,
+    documentMappingId: value.documentMappingId,
+    variableSchema: value.variableSchema,
+    signerSchema: value.signerSchema,
+    signFieldSchema: value.signFieldSchema,
+    sampleData: value.sampleData,
+    signMode: value.signMode,
+    signDeadlineDays: value.signDeadlineDays,
+    allowRuntimeSelection: value.allowRuntimeSelection,
+    entities: value.entityOptions.map(row => [row.signingEntityId, row.defaultOption]).sort(),
+    signers: value.signerOptions.map(row => [row.signingAuthorizationId, row.defaultOption]).sort(),
+    seals: value.sealOptions.map(row => [row.sealProfileId, row.defaultOption]).sort()
+  }));
+  return identity(request) === identity({
+    ...saved, ...policy,
+    entityOptions: saved.signingOptions.entities,
+    signerOptions: saved.signingOptions.signers,
+    sealOptions: saved.signingOptions.seals
+  });
+}
 
 export type ContractVariableDefinition = {
   key: string;
