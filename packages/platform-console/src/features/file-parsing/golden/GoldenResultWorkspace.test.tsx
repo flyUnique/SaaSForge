@@ -54,6 +54,7 @@ it('locates a difference field and returns to the document without inventing sou
   fireEvent.click(screen.getByRole('tab', { name: '版本差异' }));
   fireEvent.click(await screen.findByRole('button', { name: '定位差异字段 /b' }));
   expect(screen.getByRole('button', { name: '选择字段 /b' })).toHaveClass('is-selected');
+  await waitFor(() => expect(screen.getByRole('button', { name: '选择字段 /b' })).toHaveFocus());
   expect(screen.getByRole('tab', { name: '原文联动' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByText('没有可验证的原文定位')).toBeVisible();
 });
@@ -86,6 +87,7 @@ it('explains a missing difference path beside fields while preserving the select
   const inspector = screen.getByRole('complementary', { name: '字段规则与来源' });
   expect(within(inspector).getByText('差异路径 /1/pages 在当前结果中不存在，未能定位；当前字段和来源选择保持不变。')).toBeVisible();
   expect(inspector).toHaveAttribute('data-active', 'true');
+  await waitFor(() => expect(inspector).toHaveFocus());
   expect(group).toHaveTextContent('second · 分组 未提供 · 候选 2');
   expect(field).toHaveClass('is-selected');
   expect(source).toHaveTextContent(sourceLabel);

@@ -16,7 +16,7 @@ import { diagnosticLayerLabels } from '../diagnostics/DiagnosticBody';
 import { QueryFeedback } from './GoldenFeedback';
 import { GoldenComparisonPanel, GoldenSourcePanel } from './GoldenResultPanels';
 import type { GoldenDiagnosticSelection } from './GoldenRuns';
-import { diagnosticIdentity, diagnosticRuleIdentity, findDifferenceField, goldenFieldDiagnostics, goldenFields } from './goldenResultModel';
+import { automaticDiagnostic, diagnosticIdentity, diagnosticRuleIdentity, findDifferenceField, goldenFieldDiagnostics, goldenFields } from './goldenResultModel';
 import { useGoldenQuery } from './useGoldenQuery';
 
 type Props = { selection: GoldenDiagnosticSelection; onForbidden?: () => void; renderRules?: (entry?: FileParseDiagnosticEntry) => ReactNode; execution?: ReactNode };
@@ -54,7 +54,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
   const entries = diagnostics.data?.entries ?? [];
   const linked = field && outcome && candidate ? goldenFieldDiagnostics(outcome, candidate, field, entries) : [];
   const [selectedKey, setSelectedKey] = useState<string>();
-  const automatic = new Set(linked.map(entry => JSON.stringify([entry.rootCode, entry.location, entry.rulePath, entry.ruleDigest]))).size === 1 ? linked.find(entry => entry.layer === 'VALUE') ?? linked[0] : undefined;
+  const automatic = automaticDiagnostic(linked);
   const selected = selectedKey === undefined ? automatic : entries.find(entry => diagnosticIdentity(entry) === selectedKey);
   const [overlap, setOverlap] = useState<FileParseDiagnosticEntry[]>([]);
   const [layers, setLayers] = useState<FileParseDiagnosticLayer[]>(['VALUE', 'ANCHOR']);
@@ -64,11 +64,22 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
   const [smallPane, setSmallPane] = useState('document');
   const viewport = useRef<HTMLElement>(null);
   const originalView = useRef<() => void>(null);
-  function locateOriginal() {
-    originalView.current?.();
+  const inspectorPane = useRef<HTMLElement>(null);
+  function selectedFieldButton() {
+    return fieldList.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+  }
+  function revealDocument() {
     setCanvas('document');
     setSmallPane('document');
     requestAnimationFrame(() => revealDiagnostic(viewport.current));
+  }
+  function locateOriginal() {
+    originalView.current?.();
+    revealDocument();
+  }
+  function revealField() {
+    setSmallPane('inspector');
+    requestAnimationFrame(() => revealDiagnostic(selectedFieldButton() ?? inspectorPane.current));
   }
   const [showOtherFields, setShowOtherFields] = useState(false);
   const [differenceNotice, setDifferenceNotice] = useState<{ message: string; nearFields?: boolean }>();
@@ -88,6 +99,12 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
     setFieldOffset(offset);
     setFieldFilter('');
     chooseField(next);
+  }
+  function openResultField(location: NonNullable<ReturnType<typeof findDifferenceField>>) {
+    setCandidateIndex(location.candidateIndex);
+    setFullOutput(true);
+    changeFieldPage(location.offset, location.pointer);
+    setInspector('fields');
   }
   const selectEntry = (entry: FileParseDiagnosticEntry) => {
     setSelectedKey(diagnosticIdentity(entry)); setOverlap([]);
@@ -121,22 +138,34 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
         { key: 'compare', label: '版本差异', children: <div className="golden-canvas-scroll"><QueryFeedback query={diff} /><GoldenComparisonPanel side={selection.side} value={diff.data} onDirectionChange={() => setDifferenceNotice(undefined)} onLocate={(kind, path) => {
           if ((kind === 'candidateGolden' && selection.side !== 'CANDIDATE') || (kind === 'baselineGolden' && selection.side !== 'BASELINE')) { setDifferenceNotice({ message: '此比较对应另一个结果侧，请先切换结果侧。' }); return; }
           const located = outcome ? findDifferenceField(outcome, path) : null;
-          if (!located) { setDifferenceNotice({ message: `差异路径 ${path || '(根)'} 在当前结果中不存在，未能定位；当前字段和来源选择保持不变。`, nearFields: true }); setSmallPane('inspector'); return; }
-          setCandidateIndex(located.candidateIndex); setFullOutput(true); changeFieldPage(located.offset, located.pointer); setInspector('fields'); setCanvas('document'); setSmallPane('document');
+          if (!outcome || !located) {
+            setDifferenceNotice({ message: `差异路径 ${path || '(根)'} 在当前结果中不存在，未能定位；当前字段和来源选择保持不变。`, nearFields: true });
+            setSmallPane('inspector');
+            requestAnimationFrame(() => revealDiagnostic(inspectorPane.current));
+            return;
+          }
+          openResultField(located);
+          const evidence = goldenFieldDiagnostics(outcome, outcome.candidates[located.candidateIndex], located, entries);
+          if (automaticDiagnostic(evidence)) revealDocument();
+          else {
+            setCanvas('document');
+            revealField();
+          }
         }} /></div> },
         { key: 'execution', label: '执行诊断', children: <div className="golden-canvas-scroll"><FileParseFlowRuntime target={{kind:'DEBUG',...selection}} onForbidden={onForbidden} onLocateSource={item=>{
           const matches=entries.filter(entry=>item.sourceKind==='DEBUG_TECHNICAL_FILE'?entry.debugRawFileId===item.sourceId||entry.geometry.chain.some(step=>step.technicalFileId===item.sourceId):['ARTIFACT','DEBUG_SOURCE'].includes(item.sourceKind)&&(entry.geometry.artifactId===item.sourceId||entry.sourceArtifactId===item.sourceId));
-          if(matches.length===1) {selectEntry(matches[0]);setCanvas('document');setSmallPane('document');setDifferenceNotice(undefined);}
+          if (matches.length === 1) { selectEntry(matches[0]); setDifferenceNotice(undefined); revealDocument(); }
           else if(matches.length>1) {setOverlap(matches);setCanvas('document');setSmallPane('document');}
           else setDifferenceNotice({ message: '此来源没有出现在当前诊断页；请切换诊断页后再定位。' });
         }} onLocateField={path=>{
           const located=outcome?findDifferenceField(outcome,path):null;
           if(!located){setDifferenceNotice({ message: '当前结果不存在此字段路径，未更改字段或来源选择。' });return;}
-          setCandidateIndex(located.candidateIndex); setFullOutput(true); changeFieldPage(located.offset, located.pointer); setInspector('fields'); setSmallPane('inspector');
+          openResultField(located);
+          revealField();
         }}/>{execution ?? <Empty description="从运行记录查看本次执行过程" />}</div> }
       ]} />
     </section>
-    <aside className="golden-result-inspector" data-active={smallPane === 'inspector'} aria-label="字段规则与来源">
+    <aside ref={inspectorPane} tabIndex={-1} className="golden-result-inspector" data-active={smallPane === 'inspector'} aria-label="字段规则与来源">
       <div className="golden-inspector-title"><Typography.Title level={2} className="console-section-heading">解析结果</Typography.Title><Button type="text" size="small" onClick={() => setTechnical(true)}>技术详情</Button></div>
       {differenceNotice?.nearFields && notice}
       <QueryFeedback query={output} />
@@ -151,7 +180,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
             onSearch={(_value, _event, info) => {
               if (info?.source === 'clear' || !field) return;
               chooseField(field.pointer);
-              fieldList.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.focus();
+              selectedFieldButton()?.focus();
             }} />
           <div ref={fieldList} className="golden-field-list">
             {fieldFilter && !field && <Space wrap>
@@ -173,7 +202,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
             <Typography.Text type="secondary">第 {fieldOffset / 100 + 1} 页</Typography.Text>
             <Button size="small" disabled={!hasMoreFields} onClick={() => changeFieldPage(fieldOffset + 100)}>下一页字段</Button>
           </Space>}
-          {field && <section className="golden-field-detail"><Typography.Text strong>{field.pointer || '根字段'}</Typography.Text><pre className="golden-literal">{field.node.literal}</pre>{!linked.length && <Alert type="info" message="当前字段没有唯一可验证的来源关联" description="转换后字段或缺少完整来源证明时，可手动查看执行诊断。" />}{selectedKey !== undefined && selected && !linked.some(entry => diagnosticIdentity(entry) === selectedKey) && <Alert type="warning" message="正在手动查看诊断，未将其标记为当前字段来源" />}<Space wrap><Button size="small" onClick={() => setInspector('rules')}>查看规则</Button><Button size="small" onClick={() => setInspector('source')}>追溯来源</Button></Space></section>}
+          {field && <section className="golden-field-detail"><Typography.Text strong>{field.pointer || '根字段'}</Typography.Text><pre className="golden-literal">{field.node.literal}</pre>{!automatic && <Alert type="info" message="当前字段没有唯一可验证的来源关联" description="转换后字段或缺少完整来源证明时，可手动查看执行诊断。" />}{selectedKey !== undefined && selected && !linked.some(entry => diagnosticIdentity(entry) === selectedKey) && <Alert type="warning" message="正在手动查看诊断，未将其标记为当前字段来源" />}<Space wrap><Button size="small" onClick={() => setInspector('rules')}>查看规则</Button><Button size="small" onClick={() => setInspector('source')}>追溯来源</Button></Space></section>}
           {outcome?.issues.filter(issue => !issue.rootCode || issue.rootCode === candidate?.rootCode).map((issue, index) => <Alert key={index} type={issue.blocking ? 'error' : 'warning'} message={`${issue.code} · ${issue.path ?? ''}`} description={issue.message} />)}
         </div> },
         { key: 'rules', label: '规则', children: <div className="golden-inspector-scroll">{renderRules ? renderRules(selected) : selected ? <Space direction="vertical"><Typography.Text strong>{selected.target}</Typography.Text><Typography.Text>规则 {selected.rulePath}</Typography.Text><Typography.Text type="secondary">实际执行位置 {selected.location}</Typography.Text><Collapse items={[{ key: 'hash', label: '规则摘要', children: <Typography.Text code>{selected.ruleDigest}</Typography.Text> }]} /></Space> : <Empty description="选择诊断目标后查看实际规则" />}</div> },

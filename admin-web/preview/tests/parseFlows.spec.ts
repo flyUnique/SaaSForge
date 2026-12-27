@@ -82,10 +82,12 @@ test('Golden 执行诊断按集合项定位来源，验证并定位结果字段'
   await button(page, '打开 Flow 610701').click();
   await button(page, '查看节点 6107011').click();
   await button(page, '定位来源 10106').click();
+  await expect(main.getByRole('region', { name: '原文与差异' })).toBeFocused();
   await expect(main).toContainText('原页 2 · 720 × 920');
   await expect(button(page, '选择字段 /fields/department')).toHaveClass(/is-selected/);
   await main.getByText('执行诊断', { exact: true }).click();
   await button(page, '定位来源 10101').click();
+  await expect(main.getByRole('region', { name: '原文与差异' })).toBeFocused();
   await expect(main).toContainText('原页 1 · 720 × 920');
   await expect(button(page, '选择字段 /fields/code')).toHaveClass(/is-selected/);
   await main.getByText('执行诊断', { exact: true }).click();
@@ -102,6 +104,7 @@ test('Golden 执行诊断按集合项定位来源，验证并定位结果字段'
   await pointer.fill('/fields/department');
   await locate.click();
   await expect(main).not.toContainText('当前结果不存在此字段路径');
+  await expect(button(page, '选择字段 /fields/department')).toBeFocused();
   await expect(button(page, '选择字段 /fields/department')).toHaveClass(/is-selected/);
   await main.getByText('原文联动', { exact: true }).click();
   await expect(main).toContainText('原页 2 · 720 × 920');

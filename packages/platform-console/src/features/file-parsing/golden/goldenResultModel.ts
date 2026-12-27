@@ -58,8 +58,14 @@ function text(node?: JsonSourceNode): string | undefined {
   if (!node?.literal.startsWith('"')) return undefined;
   return JSON.parse(node.literal) as string;
 }
+/** Layers from one rule and source may be combined. Distinct source pages require an explicit choice. */
+export function automaticDiagnostic(linked: FileParseDiagnosticEntry[]) {
+  if (new Set(linked.map(diagnosticRuleIdentity)).size !== 1) return undefined;
+  return linked.find(entry => entry.layer === 'VALUE') ?? linked[0];
+}
+
 /** Direct layout output has an owned evidence envelope. Transformed output requires an explicit association; leaf-name matching is never enough. */
-export function goldenFieldDiagnostics(outcome: FileParseDebugOutcome, candidate: FileParseDebugOutcome['candidates'][number], field: GoldenField, entries: FileParseDiagnosticEntry[]): FileParseDiagnosticEntry[] {
+export function goldenFieldDiagnostics(outcome: FileParseDebugOutcome, candidate: FileParseDebugOutcome['candidates'][number], field: Pick<GoldenField, 'pointer'>, entries: FileParseDiagnosticEntry[]): FileParseDiagnosticEntry[] {
   if (outcome.transformations.entries.length) return [];
   const segments = field.pointer.slice(1).split('/').map(segment => segment.replace(/~1/g, '/').replace(/~0/g, '~'));
   let envelope = candidate.value;

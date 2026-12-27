@@ -128,6 +128,7 @@ test('基线与候选逐项精确比较，两侧与预期分别忽略证据，�
     await locate.click();
     await expect(inspector.getByRole('checkbox', { name: '显示完整输出' })).toBeChecked();
     await expect(inspector.getByRole('button', { name: '选择字段 ' + path })).toHaveAttribute('aria-pressed', 'true');
+    await expect(inspector.getByRole('button', { name: '选择字段 ' + path })).toBeFocused();
     await expect(inspector.locator('.golden-field-detail pre')).toHaveText(ids[side === '基线' ? 0 : 1]);
     await expect(main.getByRole('tab', { name: '原文联动' })).toHaveAttribute('aria-selected', 'true');
   }
@@ -735,4 +736,26 @@ test('本页字段筛选同步原文和详情，键盘与按钮定位，空结�
   await inspector.getByRole('checkbox', { name: '显示完整输出' }).check();
   await expect(search).toHaveValue('');
   await expect(field('department')).toBeVisible();
+});
+
+test('窄屏从差异定位原文后焦点回到诊断区，切换字段时不保留旧筛选', async ({ consolePage: page }) => {
+  const main = await replayResult(page);
+  await page.setViewportSize({ width: 657, height: 989 });
+  const fields = main.getByText('字段、规则与来源', { exact: true });
+  await fields.click();
+  await main.getByLabel('筛选本页字段').fill('code');
+  await main.getByText('原文与差异', { exact: true }).click();
+  await main.getByRole('tab', { name: '版本差异' }).click();
+  const difference = main.getByRole('button', { name: '定位差异字段 /fields/department' });
+  await difference.press('Enter');
+  const original = main.getByRole('region', { name: '原文与差异' });
+  await expect(original).toContainText('原页 2 · 720 × 920');
+  await expect(original).toBeFocused();
+  await expect(original).toBeInViewport();
+  await fields.click();
+  await expect(main.getByLabel('筛选本页字段')).toHaveValue('');
+  await expect(main.getByRole('button', { name: '选择字段 /fields/department' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
 });

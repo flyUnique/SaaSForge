@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseJsonSource } from '../../../shared/utils/jsonSource';
 import { fixtureEntry } from '../diagnostics/diagnosticFixtures';
-import { goldenFields, goldenFieldDiagnostics, diagnosticIdentity, findDifferenceField } from './goldenResultModel';
+import { automaticDiagnostic, goldenFields, goldenFieldDiagnostics, diagnosticIdentity, findDifferenceField } from './goldenResultModel';
 import type { FileParseDebugOutcome } from '../../../entities/file-parsing/debugTypes';
 
 describe('lossless field selection', () => {
@@ -54,4 +54,12 @@ it('resolves differences against the actual single-value or ordered multi-candid
   expect(findDifferenceField(outcome, '/fields/missing')).toBeNull();
   const large = { ...outcome, candidates: [{ ...candidate, value: parseJsonSource(JSON.stringify(Object.fromEntries(Array.from({ length: 150 }, (_, i) => ['f'+i, i])))) }] };
   expect(findDifferenceField(large, '/f149')).toEqual({ candidateIndex: 0, pointer: '/f149', offset: 100 });
+});
+
+it('prefers the value layer from one source and never chooses between two source pages for one rule', () => {
+  const anchor = fixtureEntry();
+  const value = { ...anchor, layer: 'VALUE' as const };
+  expect(automaticDiagnostic([anchor, value])).toBe(value);
+  expect(automaticDiagnostic([value, { ...value, geometry: { ...value.geometry, pageIndex: 99 } }])).toBeUndefined();
+  expect(automaticDiagnostic([anchor, { ...value, sourceArtifactId: '801' }])).toBeUndefined();
 });
