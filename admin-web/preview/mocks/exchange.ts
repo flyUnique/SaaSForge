@@ -1,11 +1,20 @@
-import { historyResult } from './history';
+import { historyResult, isEffectiveVersion } from './history';
 import { catalog as initial, outputColumns } from './biFixtures';
 import { createExchangeJobs } from './exchangeJobs';
 import { sealWorkbook, workbookLayout } from './exchangeWorkbook';
 import { workbook } from './workbook';
-import { isDevelopmentTenant } from './tenants';
+import { consoleApp, isDevelopmentTenant } from './tenants';
 import type { createFilesDemo } from './files';
-import { keywordMatches, matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import {
+  contentDigest,
+  keywordMatches,
+  matchesFields,
+  MockFailure,
+  pageOf,
+  record,
+  type DemoRequest,
+  type Fields
+} from './runtime';
 
 type Entry = Fields & { id: string; enabled: boolean };
 type Version = Fields & { resourceId: string; versionId: string; status: string; contentDigest: string };
@@ -280,26 +289,100 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
       (entry) => currentQueries.has(entry.queryVersionId) && available.has(entry.dataSourceVersionId)
     );
   }
+  // Match the native exchange version providers. Compare configuration, without row IDs or workflow status.
+  async function configuration(kind: string, version: Version): Promise<Fields> {
+    const { source } = version;
+    if (kind === 'DATA_SOURCE') {
+      const { databaseType, credentialMode, configRef, tenantIsolationMode } = version;
+      return {
+        source,
+        databaseType,
+        credentialMode,
+        configRef,
+        tenantIsolationMode,
+        connectionConfigJson: version.connectionConfig,
+        resourcePolicyJson: version.resourcePolicy
+      };
+    }
+    if (kind === 'QUERY') {
+      const { sql, dataScope, dataSourceId, dataSourceVersionId, maxRows, queryTimeoutSeconds, securityScopeContract } =
+        version;
+      const target = record(sourceVersions, (row) => row.versionId === dataSourceVersionId);
+      return {
+        source,
+        sql,
+        dataScope,
+        dataSourceId,
+        dataSourceVersionId,
+        dataSourceVersionDigest: target.contentDigest,
+        parameterSchemaJson: version.parameterSchema,
+        outputSchemaJson: version.outputSchema,
+        maxRows,
+        queryTimeoutSeconds,
+        securityScopeContract,
+        securityScopeContractDigest: securityScopeContract ? await contentDigest(securityScopeContract) : null
+      };
+    }
+    const {
+      processingMode,
+      templateFileCode,
+      queryVersionId,
+      importHandlerCode,
+      importCommitMode,
+      importExecutionMode,
+      maxRows,
+      timeoutSeconds
+    } = version;
+    return {
+      source,
+      processingMode,
+      templateFileCode,
+      queryVersionId,
+      importHandlerCode,
+      importCommitMode,
+      importExecutionMode,
+      definitionJson: version.definition,
+      maxRows,
+      timeoutSeconds
+    };
+  }
+
+  async function versionHistory(request: DemoRequest, kind: string, resourceId: string) {
+    const group = groups[['DATA_SOURCE', 'QUERY', 'TEMPLATE'].indexOf(kind)];
+    const item = record(group.items, (row) => row.id === resourceId);
+    const scope = item.metadataScope;
+    if (
+      (scope !== 'APP' && scope !== 'TENANT') ||
+      (scope === 'TENANT' && item.tenantId !== tenantId) ||
+      (request.params.has('metadataScope') && request.params.get('metadataScope') !== scope)
+    ) {
+      throw new MockFailure('版本资源身份不匹配', 404);
+    }
+    const revisions = await Promise.all(
+      group.versions
+        .filter((v) => v.resourceId === item.id)
+        .map(async (v) => ({
+          id: v.versionId,
+          revisionNo: Number(v.versionNo),
+          versionNo: v.versionId + ':' + v.contentDigest,
+          native: true,
+          status: v.status,
+          effective: isEffectiveVersion(item, v.versionId, v.status),
+          snapshot: await configuration(kind, v)
+        }))
+    );
+    return historyResult(request, () => revisions, {
+      scope,
+      appId: consoleApp.appId,
+      tenantId: scope === 'TENANT' ? tenantId : undefined
+    });
+  }
+
   function handle(request: DemoRequest) {
     const { path, method, params, body } = request;
     if (path === '/bi/published-query-catalog' && method === 'GET') return publishedQueries();
     const history = path.match(/^\/metadata-changes\/EXCHANGE_(DATA_SOURCE|QUERY|TEMPLATE)\/(\d+)\/versions/);
-    if (history) {
-      const group = groups[['DATA_SOURCE', 'QUERY', 'TEMPLATE'].indexOf(history[1])];
-      const item = record(group.items, (row) => row.id === history[2]);
-      return historyResult(request, () =>
-        group.versions
-          .filter((v) => v.resourceId === item.id)
-          .map((v) => ({
-            id: v.versionId,
-            revisionNo: Number(v.versionNo),
-            versionNo: String(v.versionNo),
-            status: v.status,
-            effective: v.versionId === item.currentPublishedVersionId,
-            snapshot: v
-          }))
-      );
-    }
+    if (history) return versionHistory(request, history[1], history[2]);
     if (!path.startsWith('/data-exchange/')) return;
     const [, , resource, id, action] = path.split('/');
     if (resource.endsWith('jobs')) return jobs(request);

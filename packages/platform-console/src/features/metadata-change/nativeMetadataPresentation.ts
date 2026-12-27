@@ -1,4 +1,5 @@
 import type { MetadataVersionPresentation } from '../../entities/metadata-change/types';
+import { exchangeLifecycleLabels } from '../bi/data-exchange/exchangeVersionPresentation';
 
 export const nativeMetadataReadPermissions: Readonly<Record<string, string>> = {
   BI_DATASET: 'bi:dataset:read',
@@ -90,7 +91,7 @@ export const nativeMetadataPresentations: Readonly<Record<string, MetadataVersio
     { path: '/filters', label: '筛选器' },
     { path: '/filterBindings', label: '筛选绑定' },
   ] },
-  EXCHANGE_DATA_SOURCE: { resourceLabel: '数据源', description: '请核对版本状态与当前生效标记，发布操作只作用于所选版本。', fields: [
+  EXCHANGE_DATA_SOURCE: { lifecycleLabels: exchangeLifecycleLabels, resourceLabel: '数据源', description: '请核对版本状态与当前生效标记，发布操作只作用于所选版本。', fields: [
     { path: '/source', label: '来源' },
     { path: '/databaseType', label: '数据库类型' },
     { path: '/credentialMode', label: '凭据方式' },
@@ -99,7 +100,7 @@ export const nativeMetadataPresentations: Readonly<Record<string, MetadataVersio
     { path: '/resourcePolicyJson', label: '资源策略' },
     { path: '/tenantIsolationMode', label: '租户隔离方式' },
   ] },
-  EXCHANGE_QUERY: { resourceLabel: '查询', description: '请核对版本状态与当前生效标记，发布操作只作用于所选版本。', fields: [
+  EXCHANGE_QUERY: { lifecycleLabels: exchangeLifecycleLabels, resourceLabel: '查询', description: '请核对版本状态与当前生效标记，发布操作只作用于所选版本。', fields: [
     { path: '/source', label: '来源' },
     { path: '/sql', label: '查询语句' },
     { path: '/dataScope', label: '数据范围' },
@@ -113,7 +114,7 @@ export const nativeMetadataPresentations: Readonly<Record<string, MetadataVersio
     { path: '/dataSourceVersionDigest', label: '数据源版本校验', summarizeValue: () => '已记录内容校验信息，可展开原始 JSON 查看' },
     { path: '/securityScopeContractDigest', label: '安全范围约束校验', summarizeValue: () => '已记录内容校验信息，可展开原始 JSON 查看' },
   ] },
-  EXCHANGE_TEMPLATE: { resourceLabel: '导入导出模板', description: '请核对版本状态与当前生效标记，发布操作只作用于所选版本。', fields: [
+  EXCHANGE_TEMPLATE: { lifecycleLabels: exchangeLifecycleLabels, resourceLabel: '导入导出模板', description: '请核对版本状态与当前生效标记，发布操作只作用于所选版本。', fields: [
     { path: '/source', label: '来源' },
     { path: '/processingMode', label: '处理方式' },
     { path: '/templateFileCode', label: '模板文件' },

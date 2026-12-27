@@ -1095,6 +1095,14 @@ async function inspectDailyQuery(page: Page, activeVersion: number, count: numbe
   await expect(versions).toHaveCount(count);
   await expect(versions.filter({ hasText: '当前生效' })).toHaveCount(1);
   await expect(versions.filter({ hasText: '当前生效' })).toContainText('版本 ' + activeVersion);
+  if (count === 2) {
+    await expect(versions.filter({ hasText: '已归档' })).toHaveCount(1);
+    await drawer.getByRole('checkbox', { name: '选择版本 2 参与比较' }).check();
+    await drawer.getByRole('checkbox', { name: '选择版本 1 参与比较' }).check();
+    await drawer.getByRole('button', { name: '比较所选版本' }).click();
+    // Only the target configuration revision changed. The Query's versioned fields stayed identical.
+    await expect(drawer.getByRole('region', { name: '版本差异' })).toContainText('两个版本内容相同');
+  }
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
 }

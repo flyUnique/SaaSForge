@@ -3,7 +3,7 @@ import { configureSheet } from './exchangeTemplate';
 import { expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
-import { test, openMenu, choose } from './console';
+import { test, openMenu, choose, switchTenant } from './console';
 
 test.beforeEach(async ({ consolePage: page }) => {
   await openMenu(page, '/platform/bi/data-exchange');
@@ -35,6 +35,10 @@ test('录入租户查询、解析 SQL、审阅发布，数据集直接选用新�
   await expect(row).toContainText('已发布版本');
   await row.getByText('版本历史').click();
   await expect(editor).toContainText('版本 1');
+  await expect(editor.locator('.metadata-version-list li')).toContainText('已发布');
+  await expect(editor.getByText('参数定义', { exact: true })).toBeVisible();
+  await expect(editor.getByText('输出字段', { exact: true })).toBeVisible();
+  await expect(editor).not.toContainText('versionNo');
   await page.keyboard.press('Escape');
   await expect(editor).toBeHidden();
   await openMenu(page, '/platform/bi/datasets');
@@ -79,11 +83,32 @@ test('新建数据源提交后首版审批，工作区与列表同步显示发�
   await expect(row).toContainText('已发布版本');
 });
 
-test('待审核数据源审批首版，默认数据源按当前租户授权并在工作区测试连接', async ({ consolePage: page }) => {
+test('待审核数据源审批首版，切换租户核对独立历史，默认数据源按租户授权并测试连接', async ({ consolePage: page }) => {
   const main = page.locator('main');
   await main.getByRole('tab', { name: '数据源管理' }).click();
   const analytics = main.locator('tr[data-row-key]:visible').filter({ hasText: 'analytics' });
+  async function checkSource(published: boolean) {
+    const trigger = analytics.getByRole('button', { name: '版本历史' });
+    await trigger.click();
+    const dialog = page.getByRole('dialog');
+    const entry = dialog.locator('.metadata-version-list li');
+    await expect(entry).toContainText(published ? '已发布' : '待审核');
+    await expect(entry.filter({ hasText: '当前生效' })).toHaveCount(published ? 1 : 0);
+    await expect(dialog.getByText('连接设置', { exact: true })).toBeVisible();
+    await expect(dialog.getByText('资源策略', { exact: true })).toBeVisible();
+    await expect(dialog).not.toContainText('contentDigest');
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+  }
+  await checkSource(false);
   await analytics.getByRole('button', { name: '审批发布首版 analytics' }).click();
+  await checkSource(true);
+  await switchTenant(page, '研发租户');
+  await main.getByRole('tab', { name: '数据源管理' }).click();
+  await checkSource(false);
+  await switchTenant(page, '演示租户');
+  await main.getByRole('tab', { name: '数据源管理' }).click();
+  await checkSource(true);
   await expect(analytics).toContainText('已发布版本 602');
   await expect(analytics.getByRole('button', { name: '授权当前租户 analytics' })).toBeDisabled();
   await main.getByText('创建默认数据源并提交审核').click();
@@ -189,7 +214,7 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
   await create.getByLabel('模板编码', { exact: true }).fill('monthly_export');
   await create.getByText('创建模板').click();
   const drawer = page.getByRole('dialog', { name: '模板管理 monthly_export' });
-  const draft = async () => {
+  const draft = async (maxRows: string) => {
     await drawer.getByText('新建版本').click();
     await choose(
       page,
@@ -197,6 +222,7 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
       'sales_daily_query · 401',
       'sales_daily_query'
     );
+    await drawer.getByLabel('最大行数').fill(maxRows);
     await drawer.getByText('创建版本草稿', { exact: true }).click();
     await expect(drawer.getByText('保存模板配置', { exact: true })).toBeVisible();
     await drawer.getByText('校验与发布').click();
@@ -208,14 +234,14 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
     await drawer.getByText('提交审核', { exact: true }).click();
     await expect(drawer.getByText('审批发布', { exact: true })).toBeVisible();
   };
-  await draft();
+  await draft('125');
   await expect(drawer.getByRole('button', { name: '驳回版本' })).toBeDisabled();
   await drawer.getByLabel('驳回原因').fill('请复核字段映射');
   await drawer.getByText('驳回版本', { exact: true }).click();
   await expect(drawer.getByText('审批发布', { exact: true })).toBeHidden();
   await drawer.getByText('返回版本列表').click();
   await expect(drawer).toContainText('已驳回');
-  await draft();
+  await draft('250');
   await drawer.getByText('审批发布', { exact: true }).click();
   await page
     .getByRole('dialog', { name: /发布模板版本/ })
@@ -235,8 +261,34 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
     .getByRole('button', { name: /停\s*用/ })
     .click();
   await expect(rows).toContainText('已停用');
+  async function checkPublished(enabled: boolean) {
+    const trigger = rows.getByRole('button', { name: '版本历史' });
+    await trigger.click();
+    const history = page.getByRole('dialog');
+    const entries = history.locator('.metadata-version-list li');
+    await expect(entries).toHaveCount(2);
+    await expect(entries.filter({ hasText: '当前生效' })).toHaveCount(enabled ? 1 : 0);
+    await expect(entries.first()).toContainText('已发布');
+    await expect(entries.last()).toContainText('已驳回');
+    await expect(history.getByText('模板定义', { exact: true })).toBeVisible();
+    if (enabled) {
+      await history.getByRole('checkbox', { name: '选择版本 1 参与比较' }).check();
+      await history.getByRole('checkbox', { name: '选择版本 2 参与比较' }).check();
+      await history.getByRole('button', { name: '比较所选版本' }).click();
+      const diff = history.getByRole('region', { name: '版本差异' });
+      await expect(diff).toContainText('版本 1 → 版本 2');
+      await expect(diff).toContainText('最大行数');
+      await expect(diff).toContainText('125');
+      await expect(diff).toContainText('250');
+      await expect(diff).not.toContainText(/versionId|versionNo|status/);
+    }
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+  }
+  await checkPublished(false);
   await rows.getByText('启用', { exact: true }).click();
   await expect(rows).toContainText('已启用');
+  await checkPublished(true);
   await rows.getByRole('button', { name: '管理模板 monthly_export' }).click();
   await drawer.getByText('查看版本 2', { exact: true }).click();
   await drawer.getByText('校验与发布').click();

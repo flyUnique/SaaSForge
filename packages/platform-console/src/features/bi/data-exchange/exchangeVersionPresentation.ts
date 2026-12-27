@@ -8,6 +8,10 @@ const versionStatuses: Record<ExchangeVersionStatus, { label: string; color: str
   ARCHIVED: { label: '已归档', color: 'default' }
 };
 
+export const exchangeLifecycleLabels = Object.fromEntries(
+  Object.entries(versionStatuses).map(([status, presentation]) => [status, presentation.label])
+);
+
 export function versionStatusLabel(status: ExchangeVersionStatus): string {
   return versionStatuses[status]?.label ?? status;
 }
