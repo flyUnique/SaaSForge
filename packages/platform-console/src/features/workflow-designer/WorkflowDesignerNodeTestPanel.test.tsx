@@ -57,7 +57,7 @@ function deferred<T>() {
 describe('WorkflowDesignerNodeTestPanel', () => {
   beforeEach(() => {
     api.testWorkflowDesignerNode.mockResolvedValue(result());
-    api.getWorkflowDesignerNodeTest.mockResolvedValue(result());
+    api.getWorkflowDesignerNodeTest.mockResolvedValue({ ...result(), jobId: 'job-17' });
   });
   afterEach(() => { cleanup(); vi.resetAllMocks(); vi.useRealTimers(); });
 
@@ -234,13 +234,29 @@ describe('WorkflowDesignerNodeTestPanel', () => {
   it('retries a failed queued result query against the same job without another execution', async () => {
     vi.useFakeTimers();
     api.testWorkflowDesignerNode.mockResolvedValue({ ...result(), status: 'QUEUED', jobId: 'job-17' });
-    api.getWorkflowDesignerNodeTest.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce(result('polled-output'));
+    api.getWorkflowDesignerNodeTest.mockRejectedValueOnce(new Error('network')).mockResolvedValueOnce({ ...result('polled-output'), jobId: 'job-17' });
     mount();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '检查样例' })); });
     await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
     expect(screen.getByText(/job-17 查询失败/)).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '重试查询' })); });
     expect(screen.getByText(/polled-output/)).toBeInTheDocument();
+    expect(api.getWorkflowDesignerNodeTest.mock.calls).toEqual([['job-17'], ['job-17']]);
+    expect(api.testWorkflowDesignerNode).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not accept a different job with the same draft and node and retries the original job', async () => {
+    vi.useFakeTimers();
+    api.testWorkflowDesignerNode.mockResolvedValueOnce({ ...result(), status: 'QUEUED', jobId: 'job-17' });
+    api.getWorkflowDesignerNodeTest.mockResolvedValueOnce({ ...result('unrelated-result'), jobId: 'job-18' })
+      .mockResolvedValueOnce({ ...result('recovered-result'), jobId: 'job-17' });
+    mount();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '检查样例' })); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+    expect(screen.queryByText(/unrelated-result/)).not.toBeInTheDocument();
+    expect(screen.getByText(/样例任务 job-17 查询失败/)).toBeInTheDocument();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: '重试查询' })); });
+    expect(screen.getByText(/recovered-result/)).toBeInTheDocument();
     expect(api.getWorkflowDesignerNodeTest.mock.calls).toEqual([['job-17'], ['job-17']]);
     expect(api.testWorkflowDesignerNode).toHaveBeenCalledTimes(1);
   });

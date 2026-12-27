@@ -137,7 +137,7 @@ function RunInspectorSession({ document, selectedNodeKey, getPanelContainer, onF
         <div className="workflow-run-inspector-toolbar">
           <div className="workflow-run-inspector-field">
             <span>历史运行</span>
-            <Select aria-label="历史运行" value={runId || undefined} onChange={next => setRunId(next ?? '')} style={{ width: '100%' }}
+            <Select aria-label="历史运行" virtual={false} value={runId || undefined} onChange={next => setRunId(next ?? '')} style={{ width: '100%' }}
               allowClear onClear={() => setRunId('')} showSearch optionFilterProp="label" placeholder={`选择 ${document.flowCode} 的运行记录`} notFoundContent="暂无运行记录"
               options={[...(runId && !runOptions.some(run => run.runId === runId) ? [{ value: runId, label: `${runId}（已选运行）` }] : []), ...runOptions.map(run => ({ value: run.runId, label: `${run.runId} · v${run.flowVersion} · ${run.status} · ${formatDateTime(run.createdAt)}` }))]} />
           </div>

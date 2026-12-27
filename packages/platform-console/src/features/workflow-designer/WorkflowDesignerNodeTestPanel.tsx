@@ -110,7 +110,8 @@ function NodeTestSession({ document, selection, analysis, onFocusNode }: Workflo
   function acceptResult(candidate: TestAttempt, result: WorkflowDesignerNodeTestResult) {
     if (!isCurrent(candidate)) return;
     if (result.mode !== candidate.request.mode || result.nodeKey !== candidate.request.nodeKey || result.edgeKey !== candidate.request.edgeKey
-      || result.templateId !== candidate.templateId || result.authoringDigest !== candidate.authoringDigest) {
+      || result.templateId !== candidate.templateId || result.authoringDigest !== candidate.authoringDigest
+      || (candidate.jobId && result.jobId !== candidate.jobId)) {
       throw new Error('Sample result belongs to another draft or target');
     }
     if (result.status === 'QUEUED' && !result.jobId) throw new Error('Queued sample has no job reference');

@@ -174,8 +174,13 @@ export const CozeWorkflowDesigner = forwardRef<CozeWorkflowDesignerHandle, Props
         const document = currentDocument.current;
         const { editable, locked, onChange, onSelectionChange, onTrial, runtimeOverlay, unavailableNodeTypes } = latest.current;
         switch (method) {
-          case 'initialize':
+          case 'initialize': {
+            // The editor tries to focus its playground on mount, even when the
+            // user is already interacting with a host dialog or history picker.
+            const body = frame.current?.contentDocument?.body;
+            if (body) body.inert = true;
             return { templates: projectCatalog(latest.current) };
+          }
           case 'load':
             frameDocument.current = document;
             return {
@@ -188,12 +193,15 @@ export const CozeWorkflowDesigner = forwardRef<CozeWorkflowDesignerHandle, Props
                 vcs_data: { type: editable ? 1 : 3 }, db_data: {}, operation_info: {}
               }
             };
-          case 'ready':
-            setFrameOwner(frame.current?.contentDocument ?? undefined);
+          case 'ready': {
+            const owner = frame.current?.contentDocument;
+            if (owner?.body) owner.body.inert = false;
+            setFrameOwner(owner ?? undefined);
             window.clearTimeout(timeout);
             setStartupError(false);
             setReady(true);
             return;
+          }
           case 'canvas': {
             if (!editable || locked || !onChange) return;
             if (pendingDecision) return pendingDecision;

@@ -251,10 +251,56 @@ test('历史列表加载失败可从空状态重试，翻页失败再点下一�
   await retry.click();
   await expect(history).toContainText(first);
   const run = history.getByRole('combobox', { name: '历史运行' });
-  await run.press('ArrowDown');
   await interrupt(page, /\/workflows\/runs\/1\/runtime\/summary$/, 'send', 'GET');
-  await (await selectMenu(page, run)).getByTitle(/^1 · v1 · /).click();
+  await run.press('ArrowDown');
+  const runs = await selectMenu(page, run);
+  await expect(runs.getByRole('option')).toHaveCount(20);
+  await runs.getByRole('option', { name: /^1 · v1 · / }).click();
   await expect(history).toContainText('运行 1 读取失败，请重试');
   await history.getByRole('button', { name: '重试运行' }).click();
   await expect(history).toContainText('当前展示：运行 1 · 历史版本 v1');
+});
+
+test('画布加载较晚也不抢走历史下拉的焦点，选择运行后能继续操作画布', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/workflow-templates');
+  const main = page.locator('main');
+  let release!: () => void;
+  const loading = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    '**/coze-workflow/index.html*',
+    async (route) => {
+      await loading;
+      await route.continue();
+    },
+    { times: 1 }
+  );
+  const history = page.getByRole('complementary', { name: '历史运行检查' });
+  const run = history.getByRole('combobox', { name: '历史运行' });
+  const designer = page.getByTestId('coze-workflow-designer');
+  try {
+    await main
+      .locator('tr[data-row-key]')
+      .filter({ hasText: 'request-review' })
+      .getByRole('link', { name: '查看模板' })
+      .click();
+    await main.getByRole('button', { name: '检查历史运行' }).click();
+    await expect(history).toContainText('第 1 / 2 页');
+    await run.press('ArrowDown');
+    await expect(await selectMenu(page, run)).toBeVisible();
+    await expect(designer).toHaveAttribute('aria-busy', 'true');
+  } finally {
+    release();
+  }
+  await expect(designer).toHaveAttribute('aria-busy', 'false');
+  await expect(run).toBeFocused();
+  await (await selectMenu(page, run)).getByTitle(/^1 · v1 · /).click();
+  await expect(history).toContainText('当前展示：运行 1 · 历史版本 v1');
+  await history.getByRole('button', { name: '收起历史检查' }).click();
+  await expect(history).toBeHidden();
+  const canvas = page.frameLocator('iframe[title="Coze Studio 工作流画布"]');
+  await canvas.getByText('知道了', { exact: true }).click();
+  await canvas.getByText('填写申请', { exact: true }).first().click();
+  await expect(canvas.getByRole('button', { name: '关闭节点属性' })).toBeVisible();
 });
