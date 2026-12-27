@@ -13,6 +13,7 @@ import type { PageResult } from '../../shared/api/pageTypes';
 import { DetailDrawer } from '../../shared/design/DetailDrawer';
 import { useConfirmAction, useFeedback } from '../../shared/design/useFeedback';
 import { usePaginationState } from '../../shared/hooks/usePaginationState';
+import { findMcpServerPage } from './findMcpServerPage';
 import { McpServerEditor } from './McpServerEditor';
 
 export function McpServersWorkspace() {
@@ -26,6 +27,8 @@ export function McpServersWorkspace() {
   const [tools, setTools] = useState<McpRegisteredTool[]>();
   const [editing, setEditing] = useState<{ server?: McpServer }>();
   const editorTrigger = useRef<HTMLElement | null>(null);
+  const creation = useRef<{ id: string; page?: PageResult<McpServer> }>();
+  const createdEdit = useRef<HTMLButtonElement>(null);
   const [schema, setSchema] = useState<{ tool: McpRegisteredTool; trigger: HTMLElement }>();
   const [feedbackWarning, setFeedbackWarning] = useState<string>();
   const [serverError, setServerError] = useState<string>();
@@ -44,8 +47,24 @@ export function McpServersWorkspace() {
     const request = new AbortController();
     setServerLoading(true);
     setServerError(undefined);
-    void listMcpServers({ ...pageQuery, toolName: toolFilter }, request.signal).then(result => {
+    const target = creation.current;
+    async function loadPage() {
+      if (!target) return listMcpServers({ ...pageQuery, toolName: toolFilter }, request.signal);
+      if (target.page?.pageNo === pageQuery.pageNo && target.page.pageSize === pageQuery.pageSize) return target.page;
+      const match = await findMcpServerPage(server => server.id === target.id, pageQuery.pageSize, request.signal);
+      return match.page;
+    }
+    void loadPage().then(result => {
       if (request.signal.aborted) return;
+      if (target && result.pageNo !== pageQuery.pageNo) {
+        target.page = result;
+        setPageNo(result.pageNo);
+        return;
+      }
+      if (target && !result.items.some(server => server.id === target.id)) {
+        creation.current = undefined;
+        setFeedbackWarning('已创建 Server，列表中暂未找到新记录，请刷新核对。');
+      }
       const lastPage = Math.max(1, result.totalPages);
       if (pageQuery.pageNo > lastPage) {
         setPageNo(lastPage);
@@ -59,6 +78,15 @@ export function McpServersWorkspace() {
     });
     return () => request.abort();
   }, [pageQuery, queryKey, serverReload, setPageNo, tab, toolFilter]);
+
+  useEffect(() => {
+    const edit = createdEdit.current;
+    if (serverLoading || !page || !creation.current || !edit) return;
+    creation.current = undefined;
+    // A keyboard retry can leave focus on the containing tab panel. Respect a move to another control.
+    const active = document.activeElement;
+    if (active?.contains(edit) || active === editorTrigger.current || active === refreshButton.current) edit.focus();
+  }, [page, serverLoading]);
 
   useEffect(() => {
     const request = new AbortController();
@@ -83,6 +111,7 @@ export function McpServersWorkspace() {
   }, [tab, toolFilter]);
 
   function showToolUsage(toolName?: string) {
+    if (toolName) creation.current = undefined;
     focusUsageFilter.current = Boolean(toolName);
     if (pageQuery.pageNo !== 1) setPageNo(1);
     setToolFilter(toolName);
@@ -195,6 +224,7 @@ export function McpServersWorkspace() {
                 value={mcpServerUrl(server)} label={`${server.name}的连接地址`} copyLabel="复制连接地址" /> },
               ...(canManage ? [{ title: '操作', key: 'action', width: 192, render: (_: unknown, server: McpServer) => <Space size={0}>
                 <Button type="link" aria-label={`编辑${server.name}`}
+                  ref={server.id === creation.current?.id ? createdEdit : undefined}
                   onClick={event => openEditor(event.currentTarget, server)}>编辑</Button>
                 <Button type="link" danger={server.enabled} aria-label={`${server.enabled ? '停用' : '启用'} Server ${server.name}`}
                   onClick={() => changeAvailability(server)}>{server.enabled ? '停用' : '启用'}</Button>
@@ -236,7 +266,11 @@ export function McpServersWorkspace() {
           editorTrigger.current = refreshButton.current;
           reloadAfterRemoval();
         } else {
-          if (!editing.server) showToolUsage();
+          if (!editing.server) {
+            creation.current = { id: saved.id };
+            setLoadedPage(undefined);
+            showToolUsage();
+          }
           reloadServers(value => value + 1);
         }
       }} />}
