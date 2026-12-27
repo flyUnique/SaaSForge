@@ -584,3 +584,50 @@ test('权限写入失败保留勾选并显示行内错误，提交期间冻结�
   await expect(read).toBeChecked();
   await expect(view).toBeChecked();
 });
+
+for (const phase of ['send', 'response'] as const) {
+  test('新建结果不明时刷新列表核对，不重复创建或补显示一次性内容 · ' + phase, async ({ homePage: page }) => {
+    const { ok, dialog, view } = await permissionPicker(page);
+    await page.getByRole('button', { name: '新建 API Key' }).click();
+    const form = page.getByRole('dialog', { name: '新建 API Key' });
+    await form.locator('#api-key-name').fill('新建结果核对');
+    await form.getByRole('button', { name: /确\s*定/ }).click();
+    await view.check();
+    await interrupt(page, /\/security\/api-keys$/, phase);
+    await ok.click();
+    await expect(dialog).toBeHidden();
+    const main = page.locator('main');
+    const warning = main.getByRole('alert').filter({ hasText: '无法确认新建结果' });
+    await expect(warning).toContainText('核对');
+    const row = main.locator('tr[data-row-key]').filter({ hasText: '新建结果核对' });
+    await expect(row).toHaveCount(phase === 'response' ? 1 : 0);
+    await expect(page.getByLabel('API Key 明文')).toHaveCount(0);
+    await main.getByRole('button', { name: '刷新 API Key' }).click();
+    await expect(row).toHaveCount(phase === 'response' ? 1 : 0);
+    await warning.getByRole('button', { name: '我已核对' }).click();
+    await expect(warning).toBeHidden();
+    await expect(page.getByRole('button', { name: '刷新 API Key' })).toBeFocused();
+  });
+}
+
+test('重置已在本地生效但回执中断，列表反映新状态且不会静默重复重置', async ({ homePage: page }) => {
+  await permissionPicker(page);
+  const main = page.locator('main');
+  const row = main.locator('tr[data-row-key]').filter({ hasText: '临时同步' });
+  await expect(row).toContainText('已停用');
+  await row.getByRole('button', { name: '重置 临时同步' }).click();
+  const dialog = page.getByRole('dialog', { name: /重置 API Key/ });
+  await interrupt(page, /\/security\/api-keys\/2\/reset$/, 'response');
+  await dialog.getByRole('button', { name: '重置密钥' }).click();
+  await expect(dialog).toBeHidden();
+  const warning = main.getByRole('alert').filter({ hasText: '无法确认重置结果' });
+  await expect(warning).toContainText('临时同步');
+  await expect(row).toContainText('已启用');
+  await expect(page.getByLabel('API Key 明文')).toHaveCount(0);
+  const updated = await row.innerText();
+  await main.getByRole('button', { name: '刷新 API Key' }).click();
+  await expect(row).toHaveText(updated, { useInnerText: true });
+  await warning.getByRole('button', { name: '我已核对' }).click();
+  await expect(warning).toBeHidden();
+  await expect(main.getByRole('button', { name: '刷新 API Key' })).toBeFocused();
+});

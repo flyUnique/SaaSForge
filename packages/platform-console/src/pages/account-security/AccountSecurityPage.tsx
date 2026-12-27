@@ -48,6 +48,7 @@ import type { ClipboardEvent, KeyboardEvent, ReactNode } from 'react';
 import { useAuth } from '../../features/auth/AuthProvider';
 import type { PlatformConsoleAuthState } from '../../types';
 import { ApiError } from '../../shared/api/httpClient';
+import { isMutationRejected } from '../../shared/api/mutationOutcome';
 import {
   createApiKey,
   disableApiKey,
@@ -529,6 +530,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
   const [permissionCatalog, setPermissionCatalog] = useState<IamPermission[]>([]);
   const [permissionCatalogLoading, setPermissionCatalogLoading] = useState(false);
   const [permissionCatalogError, setPermissionCatalogError] = useState(false);
+  const [uncertainIssue, setUncertainIssue] = useState<{ kind: KeyIssuance['kind']; name: string; signal: AbortSignal }>();
   const [keyIssuance, setKeyIssuance] = useState<KeyIssuance | null>(null);
   const canIssueReset = canReadApiKeys && canResetApiKeys;
   const createOwner = useKeyIssuanceOwner(canCreateApiKeys);
@@ -540,6 +542,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
   const navigation = useDraftNavigationGuard(false, undefined, { pending: protectIssuance });
   useLayoutEffect(() => {
     setKeyIssuance(current => current?.signal.aborted ? null : current);
+    setUncertainIssue(current => current?.signal.aborted ? undefined : current);
   }, [canCreateApiKeys, canIssueReset]);
   const [ipDraft, setIpDraft] = useState('');
   const refreshTrigger = useRef<HTMLButtonElement>(null);
@@ -894,7 +897,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       setSaving(true);
       try {
         if (permissionDialogMode === 'create' && pendingCreatePayload) {
-          const issued = await issueSecret('create', signal, () => createApiKey({ ...pendingCreatePayload, permissionCodes }));
+          const issued = await issueSecret('create', pendingCreatePayload.keyName, signal, () => createApiKey({ ...pendingCreatePayload, permissionCodes }));
           if (!issued || !isCurrent()) return;
           message.success('API Key 已创建');
           closePermissionDialog();
@@ -1052,6 +1055,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
 
   async function issueSecret(
     kind: KeyIssuance['kind'],
+    name: string,
     signal: AbortSignal | undefined,
     execute: () => Promise<IamApiKeySecretResponse>
   ) {
@@ -1069,7 +1073,12 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
     } catch (error) {
       if (signal.aborted) return false;
       setKeyIssuance(current => current === issuance ? null : current);
-      throw error;
+      if (isMutationRejected(error)) throw error;
+      // These writes cannot be replayed. A list read can recover status but never the one-time value.
+      setUncertainIssue({ kind, name, signal });
+      if (kind === 'create') closePermissionDialog();
+      await loadApiKeys();
+      return false;
     }
   }
 
@@ -1087,7 +1096,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
           const expiresAt = presetExpiresAt(renewal);
           if (needsExpiry && !expiresAt) throw expiryRequired;
           if (!needsExpiry && hasElapsedExpiry(apiKey)) throw justExpired;
-          return issueSecret('reset', signal, () => expiresAt ? resetApiKey(id, { expiresAt }) : resetApiKey(id));
+          return issueSecret('reset', apiKey.keyName, signal, () => expiresAt ? resetApiKey(id, { expiresAt }) : resetApiKey(id));
         }
       : keyActions[action].execute;
     const summary = `密钥标识 ${displayKey(apiKey)}。${description}`;
@@ -1177,6 +1186,21 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
           </Descriptions.Item>
         </Descriptions>
       </Card>
+      {uncertainIssue && !uncertainIssue.signal.aborted && (
+        <Alert
+          type="warning"
+          showIcon
+          message={`无法确认${uncertainIssue.kind === 'create' ? '新建' : '重置'}结果 · ${uncertainIssue.name}`}
+          description={canReadApiKeys
+            ? '请核对列表中的名称、尾号和状态，避免重复提交。若已生成新密钥，明文无法补取。'
+            : '请联系管理员核对结果，避免重复提交。明文无法补取。'}
+          action={<Button disabled={keyListBusy} onClick={() => {
+            setUncertainIssue(undefined);
+            if (refreshTrigger.current) refreshTrigger.current.focus();
+            else keyOpener.current?.();
+          }}>我已核对</Button>}
+        />
+      )}
       {canReadApiKeys && (
         <Card title="API Key" extra={<Button ref={refreshTrigger} aria-label="刷新 API Key" icon={<ReloadOutlined />}
           disabled={keyListBusy} onClick={event => startKeyAction(event.currentTarget, loadApiKeys)}>刷新</Button>}>
