@@ -33,6 +33,8 @@ test('发起运行自动选择首个可用别名，运行中显示进度，成�
   await drawer.locator('#agent-conversation-input').fill('还有哪些缺漏');
   await action('继续对话').click();
   await expect(drawer).toContainText('本次输入：还有哪些缺漏');
+  const composer = drawer.locator('#agent-conversation-input');
+  await expect(composer).toBeFocused();
 });
 
 test('运行状态多选、会话与运行分别加载下一页，取消后保留可查记录', async ({ consolePage: page }) => {

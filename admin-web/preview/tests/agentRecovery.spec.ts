@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { test, openMenu, choose } from './console';
 import { bindMcpCredential, rotateMcpCredential } from './agentMcp';
-import { interrupt } from './mockTransport';
+import { holdRequest, interrupt } from './mockTransport';
 
 async function runDesk(page: Page) {
   await openMenu(page, '/platform/agents');
@@ -445,6 +445,7 @@ test('预览换行不发送，首次消息中断可核对与重试，追问已�
   await interrupt(page, submit, 'send');
   await input.press('Enter');
   await expect(input).toBeDisabled();
+  await expect(check).toBeFocused();
   await check.click();
   await expect(main).toContainText('暂未查到消息回执');
   await button('重试原消息').click();
@@ -455,6 +456,7 @@ test('预览换行不发送，首次消息中断可核对与重试，追问已�
   await interrupt(page, submit, 'response');
   await button('发送消息').click();
   await expect(history).toContainText('本次输入：追问合规条件');
+  await expect(input).toBeFocused();
   await expect(history.getByText('追问合规条件', { exact: true })).toHaveCount(1);
   await expect(check).toHaveCount(0);
   await button('跳到最新消息').click();
@@ -490,4 +492,25 @@ test('预览上次消息未受理时变更草稿，核对后重试过期版本�
   await expect(main).toContainText('预览会话 · 草稿 v2');
   await expect(history).toContainText('本次输入：针对新版的追问');
   await expect(history).not.toContainText('修改前的预览');
+});
+
+test('预览回车提交后聚焦输入，等待中主动切换页签则保留用户焦点', async ({ consolePage: page }) => {
+  const { input, history, main, submit } = await previewDesk(page);
+  await input.fill('核对第一页');
+  await input.press('Enter');
+  await expect(history).toContainText('本次输入：核对第一页');
+  await expect(input).toBeFocused();
+  await input.fill('核对第二页');
+  const resume = await holdRequest(page, submit, 'POST');
+  const strategy = main.getByRole('tab', { name: '策略', exact: true });
+  try {
+    await input.press('Enter');
+    await expect(input).toBeDisabled();
+    await strategy.click();
+    await expect(strategy).toBeFocused();
+  } finally {
+    await resume();
+  }
+  await expect(history).toContainText('本次输入：核对第二页');
+  await expect(strategy).toBeFocused();
 });

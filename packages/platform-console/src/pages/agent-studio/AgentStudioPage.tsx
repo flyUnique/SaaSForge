@@ -216,6 +216,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   const sendingPreview = useAgentSendConfirmation({
     target: definitionId && canPreview ? `preview:${definitionId}` : undefined,
     canRetry: canRetryPreview,
+    preparing: draftSubmission.pending,
     focusResult: () => previewHistoryRegion.current?.focus(),
     readReceipt: ({ key, threadId }) => getAgentStudioPreviewReceipt(definitionId!, key, threadId),
     post: ({ key, text, threadId, draftVersion }) => previewAgentStudioDraft(definitionId!, {
@@ -350,11 +351,12 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
     }
   }
 
-  async function preview(action: 'send' | 'check' | 'retry' = 'send') {
+  async function preview(action: 'send' | 'check' | 'retry', trigger?: HTMLElement) {
     if (!canPreview || sendingPreview.issue || sendingPreview.busy || previewCancellation.isBusy()) return;
     if (action === 'send' ? !!sendingPreview.pending || previewBlocked || previewActive : !sendingPreview.pending) return;
     if (action === 'check') return sendingPreview.confirm();
     if (action === 'retry' && !canRetryPreview) return;
+    if (trigger) sendingPreview.rememberFocus(trigger);
     const revision = draftRevision.current;
     return draftSubmission.run(async () => {
       const isCurrent = requests.begin('preview');
@@ -677,9 +679,9 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
               disabled={unsaved || draftSubmission.pending || studio.saveState === 'saving' || previewing || sendingPreview.busy}
               onOpenChange={setDeletingDraft} onReload={onReload} />}
           <Button size="small" disabled={draftPending} onClick={() => openCopy()}>复制</Button>
-          <Button size="small" icon={<HistoryOutlined />} onClick={() => void openVersions()}>发布与别名</Button>
-          <Button size="small" icon={<ExperimentOutlined />} onClick={optimization.show}>优化指令</Button>
-          <Button size="small" icon={<CalendarOutlined />} onClick={() => void openTools()}>运行计划</Button>
+          <Button size="small" icon={<HistoryOutlined aria-hidden="true" />} onClick={() => void openVersions()}>发布与别名</Button>
+          <Button size="small" icon={<ExperimentOutlined aria-hidden="true" />} onClick={optimization.show}>优化指令</Button>
+          <Button size="small" icon={<CalendarOutlined aria-hidden="true" />} onClick={() => void openTools()}>运行计划</Button>
           <Button size="small" disabled={draftPending} onClick={() => void validate()}>校验</Button>
           <Input size="small" aria-label="发布别名" disabled={draftPending} value={aliasInput}
             aria-invalid={Boolean(aliasError)} aria-describedby={aliasError ? aliasErrorId : undefined}
@@ -818,7 +820,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
               autoSize={{ minRows: 3, maxRows: 7 }} onPressEnter={(event) => {
                 if (isComposingKey(event.nativeEvent) || event.repeat || event.shiftKey) return;
                 event.preventDefault();
-                void preview();
+                void preview('send', event.currentTarget);
               }} />
             <div className="agent-studio-composer-footer">
               {sendingPreview.pending ? <AgentReceiptActions actionsRef={sendingPreview.actionsRef}
@@ -831,7 +833,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
                   <Button type="primary" shape="circle" aria-label="发送消息" icon={<SendOutlined />} loading={sendingPreview.busy || previewing}
                     disabled={draftPending || previewCancellation.busy || !previewAvailable || !!sendingPreview.issue ||
                       previewBlocked || previewActive || !previewInput.trim() || Boolean(inputError)}
-                    onClick={() => void preview()} />
+                    onClick={event => void preview('send', event.currentTarget)} />
                 </Tooltip>
               </>}
             </div>
@@ -952,7 +954,7 @@ function PaneTitle({ title, subtitle }: { title: string; subtitle: string }) {
 }
 
 function SaveIndicator({ state, error, onRetry, disabled }: { state: keyof typeof saveLabels; error?: string; onRetry: () => void; disabled?: boolean }) {
-  const icon = state === 'saving' ? <LoadingOutlined /> : state === 'dirty' ? <ClockCircleOutlined /> : <CloudSyncOutlined />;
+  const icon = state === 'saving' ? <LoadingOutlined aria-hidden="true" /> : state === 'dirty' ? <ClockCircleOutlined aria-hidden="true" /> : <CloudSyncOutlined aria-hidden="true" />;
   const invalid = state === 'dirty' && Boolean(error);
   if (!invalid && (state === 'failed' || state === 'dirty')) {
     return <Tooltip title={error}><Button size="small" disabled={disabled} danger={state === 'failed'}

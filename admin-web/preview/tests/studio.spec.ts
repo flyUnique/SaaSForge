@@ -485,8 +485,8 @@ test('工作室发布到已停用别名，再回滚只改变目标版本，必�
 });
 
 async function optimize(page: Page) {
-  const { main, instruction, action } = await openStudio(page);
-  await action('优化指令').click();
+  const { main, instruction } = await openStudio(page);
+  await main.getByRole('button', { name: '优化指令', exact: true }).click();
   const drawer = page.getByRole('dialog', { name: 'AI 指令优化' });
   const goal = drawer.getByLabel('指令优化目标');
   const suggestion = drawer.getByLabel('优化后的指令');

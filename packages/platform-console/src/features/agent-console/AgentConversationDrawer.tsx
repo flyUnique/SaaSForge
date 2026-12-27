@@ -98,10 +98,11 @@ function ConversationSession({
     return () => { generation.current += 1; };
   }, [open, threadId]);
 
-  function submit() {
+  function submit(trigger: HTMLElement) {
     if (cancellation.isBusy() || sending.busy || sending.issue) return;
     if (!sending.pending && canSend && text.trim()) {
       setError(undefined);
+      if (trigger === trigger.ownerDocument.activeElement) sending.inputRef.current?.focus({ preventScroll: true });
       void sending.send({ threadId, text: text.trim() });
     }
   }
@@ -150,7 +151,7 @@ function ConversationSession({
           placeholder={active ? '当前运行结束后可继续对话' : '在本次会话中补充要求'} />
         {!sending.pending ? <Button autoInsertSpace={false} type="primary" aria-label="继续对话"
           aria-busy={sending.busy} loading={cancellation.busy || sending.busy}
-          disabled={!!sending.issue || !canSend || !text.trim()} onClick={submit}>继续对话</Button> : null}
+          disabled={!!sending.issue || !canSend || !text.trim()} onClick={event => submit(event.currentTarget)}>继续对话</Button> : null}
       </> : null}
       {sending.pending ? <>
         <Typography.Text type="secondary" role="status">{sending.notice ?? '提交结果尚未确认。'}</Typography.Text>

@@ -10,6 +10,7 @@ import {
 type Options<Result extends { threadId: string }> = {
   target?: string;
   canRetry: boolean;
+  preparing?: boolean;
   focusResult: () => void;
   readReceipt: (intent: AgentSendIntent) => Promise<Result | null>;
   post: (intent: AgentSendIntent) => Promise<Result>;
@@ -43,7 +44,7 @@ export function useAgentSendConfirmation<Result extends { threadId: string }>(op
   const active = useRef<SendScope>();
   const [view, setView] = useState<SendView>({});
   const actionsRef = useRef<HTMLDivElement>(null);
-  const focusAfterClear = useRef<{ scope: SendScope; doc: Document }>();
+  const focusAfterSend = useRef<{ scope: SendScope; doc: Document }>();
 
   const resolve = useCallback(async (scope: SendScope, action: 'check' | 'retry' | AgentSendInput) => {
     const current = () => active.current === scope && callbacks.current.target === scope.target
@@ -64,7 +65,7 @@ export function useAgentSendConfirmation<Result extends { threadId: string }>(op
       scope.issue = remaining?.issue;
       const controls = actionsRef.current;
       if (!remaining && controls?.contains(controls.ownerDocument.activeElement)) {
-        focusAfterClear.current = { scope, doc: controls.ownerDocument };
+        focusAfterSend.current = { scope, doc: controls.ownerDocument };
       }
     };
     update();
@@ -123,20 +124,27 @@ export function useAgentSendConfirmation<Result extends { threadId: string }>(op
   const visible = target && view.target === target && view.session === session ? view : undefined;
   const inputRef = useAgentRecoveryInput(target, !!visible?.issue);
   useLayoutEffect(() => {
-    const focus = focusAfterClear.current;
-    if (!focus || visible?.activity) return;
-    focusAfterClear.current = undefined;
-    if (!visible || visible.pending || visible.issue || active.current !== focus.scope ||
-        focus.doc.activeElement !== focus.doc.body) return;
+    const focus = focusAfterSend.current;
+    if (!focus || options.preparing || visible?.activity) return;
+    focusAfterSend.current = undefined;
+    if (!visible || visible.issue || active.current !== focus.scope || focus.doc.activeElement !== focus.doc.body) return;
+    if (visible.pending) {
+      actionsRef.current?.querySelector<HTMLButtonElement>('button:enabled')?.focus();
+      return;
+    }
     inputRef.current?.focus();
     if (focus.doc.activeElement === focus.doc.body) callbacks.current.focusResult();
-  }, [inputRef, visible]);
+  }, [inputRef, options.preparing, visible]);
   return {
     ...visible,
     busy: !!visible?.activity,
     pending: visible?.activity === 'send' ? undefined : visible?.pending,
     actionsRef,
     inputRef,
+    rememberFocus(trigger: HTMLElement) {
+      const doc = trigger.ownerDocument;
+      if (active.current && trigger === doc.activeElement) focusAfterSend.current = { scope: active.current, doc };
+    },
     reload: () => setRevision(value => value + 1),
     send: (input: AgentSendInput) => active.current && resolve(active.current, input),
     retry: () => active.current && resolve(active.current, 'retry'),
