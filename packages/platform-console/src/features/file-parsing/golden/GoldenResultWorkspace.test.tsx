@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithDesign } from '../../../test-support/renderWithDesign';
 import { GoldenResultWorkspace } from './GoldenResultWorkspace';
@@ -41,7 +41,9 @@ it('returns to the document pane when locating a source from the narrow-screen i
   fireEvent.click(screen.getByRole('radio', { name: '字段、规则与来源' }));
   fireEvent.click(screen.getByRole('tab', { name: '来源' }));
   fireEvent.click(await screen.findByRole('button', { name: '定位原文' }));
-  expect(screen.getByRole('region', { name: '原文与差异' })).toHaveAttribute('data-active', 'true');
+  const documentPane = screen.getByRole('region', { name: '原文与差异' });
+  expect(documentPane).toHaveAttribute('data-active', 'true');
+  await waitFor(() => expect(documentPane).toHaveFocus());
 });
 
 it('locates a difference field and returns to the document without inventing source evidence', async () => {

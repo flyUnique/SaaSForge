@@ -5,7 +5,7 @@ import { FileParseFlowRuntime } from '../tool-flow/FileParseFlowRuntime';
 import { FileParseFlowWorkspaceContext } from '../tool-flow/fileParseFlowWorkspaceContext';
 import type { FileParseFlowItemView } from '../../../shared/api/fileParsingToolFlowApi';
 import { Alert, Button, Card, Checkbox, Collapse, Form, Input, InputNumber, Modal, Select, Space, Tag, Typography } from 'antd';
-import { useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import type { FileParseDebugSide, FileParseDiagnosticEntry, FileParseDiagnosticLayer, FileParseDiagnosticQuery } from '../../../entities/file-parsing/debugTypes';
 import { getFileParseDebugDiagnostics, getFileParseDebugSourceBody, getFileParseDebugTechnicalBody, getFileParseRequestDiagnostics } from '../../../shared/api/fileParsingApi';
 import { getFileParseDiagnosticArtifactBody } from '../../../shared/api/fileParsingDiagnosticBodyApi';
@@ -85,9 +85,10 @@ function DiagnosticsSession({ target, onForbidden, source }: { target: Diagnosti
     </Modal>
   </Card>;
 }
-export function DiagnosticPreview({ target, entry, entries, layers, onLayers, onForbidden, embedded, onSelectEntries }: { target: DiagnosticTarget; entry: FileParseDiagnosticEntry; entries: FileParseDiagnosticEntry[]; layers: FileParseDiagnosticLayer[]; onLayers: (layers: FileParseDiagnosticLayer[]) => void; onForbidden?: () => void; embedded?: boolean; onSelectEntries?: (entries: FileParseDiagnosticEntry[]) => void }) {
+export function DiagnosticPreview({ target, entry, entries, layers, onLayers, onForbidden, embedded, originalViewRef, onSelectEntries }: { originalViewRef?: Ref<() => void>; target: DiagnosticTarget; entry: FileParseDiagnosticEntry; entries: FileParseDiagnosticEntry[]; layers: FileParseDiagnosticLayer[]; onLayers: (layers: FileParseDiagnosticLayer[]) => void; onForbidden?: () => void; embedded?: boolean; onSelectEntries?: (entries: FileParseDiagnosticEntry[]) => void }) {
   const views = useMemo(() => diagnosticViews(entry), [entry]);
   const [selectedView, setSelectedView] = useState(diagnosticViewKey(views[0]));
+  useImperativeHandle(originalViewRef, () => () => setSelectedView(diagnosticViewKey(views[0])), [views]);
   const view = views.find(item => diagnosticViewKey(item) === selectedView) ?? views[0];
   return <Space direction="vertical" className="file-parse-diagnostics" style={{ width: '100%' }}>
     {!embedded && <LayerControls layers={layers} onChange={onLayers} />}

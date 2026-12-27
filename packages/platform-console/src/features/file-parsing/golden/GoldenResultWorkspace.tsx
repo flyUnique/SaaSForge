@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 import type { FileParseDiagnosticEntry, FileParseDiagnosticLayer } from '../../../entities/file-parsing/debugTypes';
 import { getFileParseDebugDiagnostics, getFileParseDebugDiff, getFileParseDebugOutput } from '../../../shared/api/fileParsingApi';
 import { DiagnosticPreview, DiagnosticValueState, LayerControls } from '../diagnostics/FileParseDiagnostics';
+import { revealDiagnostic } from '../diagnostics/revealDiagnostic';
 import { diagnosticLayerLabels } from '../diagnostics/DiagnosticBody';
 import { QueryFeedback } from './GoldenFeedback';
 import { GoldenComparisonPanel, GoldenSourcePanel } from './GoldenResultPanels';
@@ -53,6 +54,14 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
   const [inspector, setInspector] = useState('fields');
   const [technical, setTechnical] = useState(false);
   const [smallPane, setSmallPane] = useState('document');
+  const viewport = useRef<HTMLElement>(null);
+  const originalView = useRef<() => void>(null);
+  function locateOriginal() {
+    originalView.current?.();
+    setCanvas('document');
+    setSmallPane('document');
+    requestAnimationFrame(() => revealDiagnostic(viewport.current));
+  }
   const [showOtherFields, setShowOtherFields] = useState(false);
   const [differenceNotice, setDifferenceNotice] = useState<{ message: string; nearFields?: boolean }>();
   const previewEntries = showOtherFields || !selected ? entries : entries.filter(entry => diagnosticRuleIdentity(entry) === diagnosticRuleIdentity(selected));
@@ -71,14 +80,14 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
       <LayerControls layers={layers} onChange={setLayers} />
       <Checkbox checked={showOtherFields} onChange={event => setShowOtherFields(event.target.checked)}>显示本页其他字段证据</Checkbox>
     </LayerPicker></div>
-    {selected ? <><DiagnosticValueState entry={selected} /><DiagnosticPreview key={`${identity}:${diagnosticIdentity(selected)}`} embedded target={diagnosticTarget} entry={selected} entries={previewEntries} layers={layers} onLayers={setLayers} onForbidden={onForbidden} onSelectEntries={hits => { if (hits.length === 1) selectEntry(hits[0]); else setOverlap(hits); }} /></> : <Empty description="没有可验证的原文定位"><Typography.Text type="secondary">结果字段仍可读取。可选择诊断目标；没有唯一来源时不会绘制推测框。</Typography.Text></Empty>}
+    {selected ? <><DiagnosticValueState entry={selected} /><DiagnosticPreview originalViewRef={originalView} key={`${identity}:${diagnosticIdentity(selected)}`} embedded target={diagnosticTarget} entry={selected} entries={previewEntries} layers={layers} onLayers={setLayers} onForbidden={onForbidden} onSelectEntries={hits => { if (hits.length === 1) selectEntry(hits[0]); else setOverlap(hits); }} /></> : <Empty description="没有可验证的原文定位"><Typography.Text type="secondary">结果字段仍可读取。可选择诊断目标；没有唯一来源时不会绘制推测框。</Typography.Text></Empty>}
     <Space wrap><Button size="small" disabled={!diagnosticOffset || diagnostics.loading} onClick={() => { setDiagnosticOffset(value => Math.max(0, value - 100)); setSelectedKey(undefined); }}>上一页诊断</Button><Typography.Text type="secondary">诊断偏移 {diagnosticOffset}</Typography.Text><Button size="small" disabled={!diagnostics.data?.hasMore || diagnosticOffset >= 1000 || diagnostics.loading} onClick={() => { setDiagnosticOffset(value => value + 100); setSelectedKey(undefined); }}>下一页诊断</Button></Space>
   </Space>;
   const notice = differenceNotice && <Alert type="info" className="golden-difference-notice" message={differenceNotice.message} closable onClose={() => setDifferenceNotice(undefined)} />;
   return <FileParseFlowWorkspaceContext.Provider value={true}><div className="golden-result-workspace">
     {!differenceNotice?.nearFields && notice}
     <div className="golden-mobile-pane"><Segmented aria-label="工作区内容" block value={smallPane} onChange={value => setSmallPane(String(value))} options={[{ label: '原文与差异', value: 'document' }, { label: '字段、规则与来源', value: 'inspector' }]} /></div>
-    <section className="golden-result-viewport" data-active={smallPane === 'document'} aria-label="原文与差异">
+    <section ref={viewport} tabIndex={-1} className="golden-result-viewport" data-active={smallPane === 'document'} aria-label="原文与差异">
       <ConsoleTabs tabListLabel="结果视图" activeKey={canvas} onChange={setCanvas} items={[
         { key: 'document', label: '原文联动', children: <div className="golden-canvas-scroll">{canvasBody}</div> },
         { key: 'compare', label: '版本差异', children: <div className="golden-canvas-scroll"><QueryFeedback query={diff} /><GoldenComparisonPanel value={diff.data} onLocate={(kind, path) => {
@@ -113,7 +122,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
           {outcome?.issues.filter(issue => !issue.rootCode || issue.rootCode === candidate?.rootCode).map((issue, index) => <Alert key={index} type={issue.blocking ? 'error' : 'warning'} message={`${issue.code} · ${issue.path ?? ''}`} description={issue.message} />)}
         </div> },
         { key: 'rules', label: '规则', children: <div className="golden-inspector-scroll">{renderRules ? renderRules(selected) : selected ? <Space direction="vertical"><Typography.Text strong>{selected.target}</Typography.Text><Typography.Text>规则 {selected.rulePath}</Typography.Text><Typography.Text type="secondary">实际执行位置 {selected.location}</Typography.Text><Collapse items={[{ key: 'hash', label: '规则摘要', children: <Typography.Text code>{selected.ruleDigest}</Typography.Text> }]} /></Space> : <Empty description="选择诊断目标后查看实际规则" />}</div> },
-        { key: 'source', label: '来源', children: <div className="golden-inspector-scroll"><GoldenSourcePanel entry={selected} onLocate={() => { setCanvas('document'); setSmallPane('document'); }} /></div> }
+        { key: 'source', label: '来源', children: <div className="golden-inspector-scroll"><GoldenSourcePanel entry={selected} onLocate={locateOriginal} /></div> }
       ]} />
     </aside>
     <Modal title="此处有多条重叠证据" open={overlap.length > 1} onCancel={() => setOverlap([])} footer={<Button onClick={() => setOverlap([])}>关闭选择</Button>}><Space direction="vertical">{overlap.map((entry, index) => <Button key={`${diagnosticIdentity(entry)}:${index}`} onClick={() => selectEntry(entry)}>{diagnosticLayerLabels[entry.layer]} · {entry.target} · {entry.location} · {entry.state}</Button>)}</Space></Modal>

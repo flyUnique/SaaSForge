@@ -172,7 +172,17 @@ test('解析对比选择基线后提交评估，能从执行时间线分别读�
     await expect(inspector).toContainText('RAW File ' + id);
     await expect(inspector).toContainText('原生 File ' + inputId);
     await expect(inspector).toContainText('尺寸 216 × 138 → 720 × 920');
+    await choose(page, view, '解析输入 · DEBUG_RECIPE ' + inputId);
+    await expect.poll(() => main.locator(image).evaluate(size)).toEqual([216, 138]);
+    if (id === baseline) {
+      await page.setViewportSize({ width: 390, height: 810 });
+      await main.getByText('字段、规则与来源', { exact: true }).click();
+    }
     await inspector.getByRole('button', { name: '定位原文' }).click();
+    await expect(main.getByRole('region', { name: '原文与差异' })).toBeFocused();
+    await expect(main).toContainText('原页 2 · 720 × 920');
+    await expect.poll(() => main.locator(image).evaluate(size)).toEqual([720, 920]);
+    await expect(points).toHaveAttribute('points', original!);
   }
 });
 
