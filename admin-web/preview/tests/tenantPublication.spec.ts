@@ -71,7 +71,10 @@ test('从初始化版本历史切换并核对动作，取消和确认均保留�
   const historyButton = main.getByRole('button', { name: '版本历史' });
   await historyButton.click();
   const history = page.getByRole('dialog', { name: /应用初始化模板版本/ });
-  await history.getByRole('button', { name: '查看版本 1', exact: true }).click();
+  const revision = (version: number) => history.getByRole('button', { name: '查看版本 ' + version, exact: true });
+  await expect(revision(2)).toContainText('当前生效');
+  await expect(revision(1)).not.toContainText('当前生效');
+  await revision(1).click();
   const activate = history.getByRole('button', { name: '设为当前版本', exact: true });
   await activate.click();
   const confirm = page.getByRole('dialog', { name: '确认设为当前版本' });
@@ -85,6 +88,20 @@ test('从初始化版本历史切换并核对动作，取消和确认均保留�
   await ok.click();
   await expect(confirm).toBeHidden();
   await expect(activate).toBeDisabled();
+  await expect(revision(1)).toContainText('当前生效');
+  await expect(revision(2)).not.toContainText('当前生效');
+  for (const version of [1, 2]) {
+    await history.getByRole('checkbox', { name: '选择版本 ' + version + ' 参与比较' }).check();
+  }
+  await history.getByRole('button', { name: '比较所选版本' }).click();
+  const changes = history.getByRole('region', { name: '版本差异' });
+  await expect(changes).toContainText('版本 1 → 版本 2');
+  await expect(changes).toContainText('授权复核二版');
+  await expect(changes).toContainText('AUDITOR');
+  const fields = changes.locator('tr[data-row-key] td:first-child');
+  expect((await fields.allTextContents()).filter((label) => !/^(说明|角色|数据范围)/.test(label))).toEqual([]);
+  await expect(revision(1)).toContainText('已发布');
+  await expect(revision(2)).toContainText('已发布');
   await history.getByRole('button', { name: '关闭' }).first().click();
   await expect(history).toBeHidden();
   await expect(previous).toContainText('当前版本');

@@ -164,26 +164,32 @@ export function createTenants(
       return historyResult(
         { ...request, path: '/metadata-changes/IAM_INITIALIZATION_TEMPLATE/' + id + '/versions' + suffix },
         () =>
-          history.map((row) => ({
-            id: String(row.versionId),
-            revisionNo: Number(row.versionNo),
-            versionNo: String(row.versionNo),
-            status: String(row.status),
-            effective: template.status === 'ACTIVE' && row.versionId === template.activeVersionId,
-            snapshot: row,
-            actions: [
-              {
-                action: 'ACTIVATE',
-                label: '设为当前版本',
-                available: template.status !== 'ACTIVE' || row.versionId !== template.activeVersionId,
-                reason:
-                  template.status === 'ACTIVE' && row.versionId === template.activeVersionId
-                    ? '仅未生效的已发布版本可激活'
-                    : undefined
-              }
-            ],
-            apply: () => activate(String(row.versionId))
-          })),
+          history.map((row) => {
+            const published = row.status === 'PUBLISHED';
+            const effective = published && template.status === 'ACTIVE' && row.versionId === template.activeVersionId;
+            const { description, roles, dataScopes, rolePermissionGrants, roleDataScopeGrants } = row;
+            const available = published && !effective;
+            return {
+              id: row.versionId,
+              revisionNo: row.versionNo,
+              versionNo: row.versionId + ':demo-' + row.versionId,
+              status: row.status,
+              native: true,
+              changedAt: row.createdAt,
+              changedBy: row.createdByType === 'SYS_USER' ? (row.createdById ?? null) : null,
+              effective,
+              snapshot: { description, roles, dataScopes, rolePermissionGrants, roleDataScopeGrants },
+              actions: [
+                {
+                  action: 'ACTIVATE',
+                  label: '设为当前版本',
+                  available,
+                  reason: available ? undefined : '仅未生效的已发布版本可激活'
+                }
+              ],
+              apply: () => activate(row.versionId)
+            };
+          }),
         { scope: 'APP', appId: String(template.appId) }
       );
     }
