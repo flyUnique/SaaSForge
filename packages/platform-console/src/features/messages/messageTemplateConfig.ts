@@ -19,6 +19,39 @@ const internationalKeys = ['providerSmsType', 'globalFrom', 'globalRegion', 'glo
 // Keep the channel-specific fields in sync with MessageTemplateConfigNormalizer.validateChannels.
 export const smsConfigKeys = ['providerSendMode', 'providerParameterKeys', 'providerRoute', 'signName', ...internationalKeys];
 
+const formFields = new Set(['providerSendMode', 'providerSmsType', 'globalFrom', 'signName', 'providerSignName', 'email']);
+
+// The channel form writes these values on save. Do not present a second, ignored copy.
+export function editableTemplateConfig(source: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(source).filter(([key]) => !formFields.has(key)));
+}
+
+export function templateEditorConfigIssue(config: Record<string, unknown>): JsonObjectIssue | undefined {
+  const key = Object.keys(config).find(name => formFields.has(name));
+  if (key) {
+    const section = key === 'email' ? '邮件配置' : '短信渠道';
+    return { path: [key], field: 'key', message: `请在${section}中设置 ${key}，并删除此重复配置项` };
+  }
+  return templateConfigIssue(config);
+}
+
+export function inactiveTemplateConfigKeys(values: Fields) {
+  const keys = new Set<string>();
+  if (!values.channels.includes('INBOX')) keys.add('actionPayload');
+  if (!values.channels.includes('EMAIL')) keys.add('email');
+  if (!values.channels.includes('SMS')) {
+    smsConfigKeys.forEach(key => keys.add(key));
+  } else if (values.smsRegion === 'HONG_KONG') {
+    keys.add('providerParameterKeys');
+    keys.add('signName');
+    keys.add('providerRoute');
+  } else {
+    internationalKeys.forEach(key => keys.add(key));
+    if (values.providerSendMode === 'DIRECT_CONTENT') keys.add('providerParameterKeys');
+  }
+  return keys;
+}
+
 export function buildTemplateChannelConfig(
   source: Record<string, unknown>,
   values: Fields,
@@ -27,27 +60,20 @@ export function buildTemplateChannelConfig(
   const config = { ...source };
   let providerTemplateId: string | undefined;
   delete config.providerSignName;
-  if (!values.channels.includes('INBOX')) delete config.actionPayload;
-  if (!values.channels.includes('EMAIL')) delete config.email;
+  for (const key of inactiveTemplateConfigKeys(values)) delete config[key];
 
-  if (!values.channels.includes('SMS')) {
-    for (const key of smsConfigKeys) delete config[key];
-  } else if (values.smsRegion === 'HONG_KONG') {
-    config.providerSendMode = 'DIRECT_CONTENT';
-    config.providerSmsType = optionalText(values.providerSmsType) ?? 'OTP';
-    config.globalFrom = optionalText(values.globalFrom);
-    delete config.providerParameterKeys;
-    delete config.signName;
-    delete config.providerRoute;
-  } else {
-    for (const key of internationalKeys) delete config[key];
-    config.signName = optionalText(values.signName);
-    config.providerSendMode = values.providerSendMode || 'TEMPLATE_CODE';
-    if (config.providerSendMode === 'TEMPLATE_CODE') {
-      providerTemplateId = optionalText(values.providerTemplateId);
-      if (!Array.isArray(config.providerParameterKeys)) config.providerParameterKeys = parameterKeys;
+  if (values.channels.includes('SMS')) {
+    if (values.smsRegion === 'HONG_KONG') {
+      config.providerSendMode = 'DIRECT_CONTENT';
+      config.providerSmsType = optionalText(values.providerSmsType) ?? 'OTP';
+      config.globalFrom = optionalText(values.globalFrom);
     } else {
-      delete config.providerParameterKeys;
+      config.signName = optionalText(values.signName);
+      config.providerSendMode = values.providerSendMode || 'TEMPLATE_CODE';
+      if (config.providerSendMode === 'TEMPLATE_CODE') {
+        providerTemplateId = optionalText(values.providerTemplateId);
+        if (!Array.isArray(config.providerParameterKeys)) config.providerParameterKeys = parameterKeys;
+      }
     }
   }
   return { config, providerTemplateId };

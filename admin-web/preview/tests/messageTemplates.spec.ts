@@ -408,6 +408,15 @@ test('大陆短信由模板码改为直发仍归属大陆，签名保留，模�
   await reopen();
   await expect(id).toHaveValue('SMS_123456');
   await expect(signature).toHaveValue('演示通知');
+  await expect(keys).toHaveCount(1);
+  await expect(keys).toHaveValue('providerParameterKeys');
+  const parameter = editor.getByRole('textbox', { name: '配置 Payload值 1.1', exact: true });
+  await expect(parameter).toHaveValue('code');
+  await select(/短信发送模式/, '直发正文 (DIRECT_CONTENT)');
+  await expect(editor).toContainText('保存时将移除 providerParameterKeys');
+  await select(/短信发送模式/, '供应商模板码 (TEMPLATE_CODE)');
+  await expect(parameter).toHaveValue('code');
+  await expect(editor).not.toContainText('保存时将移除');
   await select(/短信发送模式/, '直发正文 (DIRECT_CONTENT)');
   await reopen();
   await expect(editor).toContainText('中国大陆', { timeout: 3000 });
@@ -416,7 +425,7 @@ test('大陆短信由模板码改为直发仍归属大陆，签名保留，模�
   await expect(editor.getByLabel('国际发件人 From')).toHaveCount(0);
   await expect(id).toHaveCount(0);
   await expect(editor).not.toContainText('封装通道');
-  await expect(keys).toHaveCount(2);
+  await expect(keys).toHaveCount(0);
   await select(/短信发送模式/, '供应商模板码 (TEMPLATE_CODE)');
   await expect(id).toHaveValue('');
   await save();
@@ -485,4 +494,43 @@ test('模板草稿拒绝非法配置及与渠道不符的内容，失败的修�
   expect(catalog.scoped('20')).toEqual([
     expect.objectContaining({ configPayload: body.configPayload, versionNo: '0' })
   ]);
+});
+
+test('香港模板转为大陆后只在专用输入框修改签名，重复配置定位到冲突行且保留自定义参数', async ({
+  consolePage: page
+}) => {
+  const { editor, select, reopen, save, keys } = await smsTemplate(page, '香港');
+  await expect(keys).toHaveCount(0);
+  await select(/国际短信类型/, '通知 (NOTIFY)');
+  await editor.getByLabel('国际发件人 From').fill('MockTeam');
+  await reopen();
+  await expect(keys).toHaveCount(0);
+  await select(/短信区域/, '中国大陆');
+  await select(/语言/, '简体中文 (zh-CN)');
+  await expect(editor.getByLabel('国际发件人 From')).toHaveCount(0);
+  await editor.getByLabel('供应商模板 ID').fill('SMS_900100');
+  const signature = editor.getByLabel('短信签名 signName');
+  await signature.fill('演示团队');
+  await reopen();
+  await expect(signature).toHaveValue('演示团队');
+  await expect(keys).toHaveCount(1);
+  await expect(keys).toHaveValue('providerParameterKeys');
+  await editor.getByRole('button', { name: '新增配置项' }).click();
+  const conflict = editor.getByLabel('配置 Payload键 2', { exact: true });
+  await conflict.fill('signName');
+  await editor.getByLabel('配置 Payload值 2', { exact: true }).fill('重复输入');
+  await save();
+  await expect(editor).toContainText('请在短信渠道中设置 signName');
+  await expect(conflict).toBeFocused();
+  await expect(signature).toHaveValue('演示团队');
+  await conflict.fill('email');
+  await save();
+  await expect(editor).toContainText('请在邮件配置中设置 email');
+  await expect(conflict).toBeFocused();
+  await editor.getByRole('button', { name: '删除配置 Payload 2', exact: true }).click();
+  await signature.fill('通知团队');
+  await reopen();
+  await expect(signature).toHaveValue('通知团队');
+  await expect(editor.getByLabel('配置 Payload值 1.1', { exact: true })).toHaveValue('code');
+  await expect(keys).toHaveCount(1);
 });

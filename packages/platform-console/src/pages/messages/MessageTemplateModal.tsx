@@ -1,4 +1,6 @@
-import { buildTemplateChannelConfig, templateConfigIssue } from '../../features/messages/messageTemplateConfig';
+import {
+  buildTemplateChannelConfig, editableTemplateConfig, inactiveTemplateConfigKeys, templateEditorConfigIssue
+} from '../../features/messages/messageTemplateConfig';
 import { NotificationCatalogNotice } from '../../features/messages/NotificationCatalogNotice';
 import type { CatalogProgress } from '../../features/messages/notificationCompositionModel';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
@@ -183,6 +185,8 @@ export function MessageTemplateModal({
   const [variableDraft, setVariableDraft] = useState<Record<string, unknown>>();
   useEffect(() => setVariableDraft(undefined), [variablesEditorKey]);
   const [configEditorKey, setConfigEditorKey] = useState(0);
+  const [configDraft, setConfigDraft] = useState<Record<string, unknown>>();
+  useEffect(() => setConfigDraft(undefined), [configEditorKey]);
   const watchedChannels = Form.useWatch('channels', form);
   const channels = useMemo(() => watchedChannels ?? [], [watchedChannels]);
   const contentFormat = Form.useWatch('contentFormat', form);
@@ -210,6 +214,8 @@ export function MessageTemplateModal({
   );
   const isHongKong = smsRegion === 'HONG_KONG';
   const readOnly = mode === 'view';
+  const inactiveKeys = inactiveTemplateConfigKeys({ channels, providerSendMode, smsRegion });
+  const removedKeys = Object.keys(configDraft ?? configPayload).filter(key => inactiveKeys.has(key));
   const lockTemplateCode = mode !== 'create' || Boolean(incompleteDraft);
   const saveError = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -285,7 +291,7 @@ export function MessageTemplateModal({
         emailAttachments: emailConfig.attachments
       });
       setVariablesSchema(parseJsonObject(template.variablesSchema));
-      setConfigPayload(config);
+      setConfigPayload(mode === 'view' ? config : editableTemplateConfig(config));
       setSelectedTrigger(undefined);
       setSelectedVariableNames([]);
       setVariablesEditorKey((current) => current + 1);
@@ -324,7 +330,7 @@ export function MessageTemplateModal({
     let nextConfigPayload: Record<string, unknown>;
     try {
       nextVariablesSchema = variablesSchemaRef.current?.validate() ?? {};
-      nextConfigPayload = configPayloadRef.current?.validate(templateConfigIssue) ?? {};
+      nextConfigPayload = configPayloadRef.current?.validate(templateEditorConfigIssue) ?? {};
     } catch {
       return;
     }
@@ -419,7 +425,7 @@ export function MessageTemplateModal({
       emailAttachments: emailConfig.attachments
     });
     setVariablesSchema({ ...preset.variablesSchema });
-    setConfigPayload({ ...preset.configPayload });
+    setConfigPayload(editableTemplateConfig(preset.configPayload));
     setSelectedTrigger(presetTrigger);
     setSelectedVariableNames(presetTrigger
       ? defaultSelectedTemplateVariableNames(triggerTemplateVariables(presetTrigger))
@@ -1123,6 +1129,11 @@ export function MessageTemplateModal({
           )}
         </Form.Item>
 
+        {!readOnly && removedKeys.length > 0 && (
+          <Alert type="warning" showIcon
+            message={`当前渠道或发送模式不使用以下配置，保存时将移除 ${removedKeys.join('、')}`}
+          />
+        )}
         <Form.Item
           label="配置 Payload"
           required={!readOnly}
@@ -1140,7 +1151,8 @@ export function MessageTemplateModal({
             />
           ) : (
             <JsonObjectEditor
-                onEdit={editor.markDirty}
+              onEdit={editor.markDirty}
+              onDraftChange={setConfigDraft}
               key={`config-${configEditorKey}`}
               ref={configPayloadRef}
               value={configPayload}
