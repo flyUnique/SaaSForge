@@ -1,4 +1,7 @@
-import type { FileParseToolOption } from '../../../packages/platform-console/src/shared/api/fileParsingToolFlowApi';
+import type {
+  FileParseExpressionProvider,
+  FileParseToolOption
+} from '../../../packages/platform-console/src/shared/api/fileParsingToolFlowApi';
 import {
   parseFileParseFlowDefinition,
   type FileParseFlowNode,
@@ -21,6 +24,15 @@ import {
 import { MockFailure } from './runtime';
 import type catalogSnapshot from './parseToolCatalog.json';
 import type schemaSnapshot from './parseStageSchemas.json';
+
+// AviatorSafeV1Provider is shared by standalone debugging and the flow designer.
+export const flowExpressionProvider: FileParseExpressionProvider = {
+  coordinates: { providerCode: 'AVIATOR', providerContractVersion: '1', dialectVersion: 'SAFE_V1' },
+  securityProfileVersion: 'AVIATOR_SAFE_V1',
+  engineArtifactVersion: '5.4.4',
+  authoringProfile: {},
+  capabilities: { supportedResultTypes: ['BOOLEAN'], deterministic: true, functions: [], implementation: {} }
+};
 
 export function createFlowCatalog(catalog: typeof catalogSnapshot, schemas: typeof schemaSnapshot) {
   // Three distinct port pairs across the thirteen native FileParseFlowStageSchemas.
@@ -45,6 +57,18 @@ type Cost = {
 
 function invalid(message: string): never {
   throw new MockFailure(message, 400, 'FILE_PARSE_FLOW_INVALID');
+}
+
+function checkExpression(binding: Extract<FileParseFlowBinding, { type: 'EVAL' }>) {
+  const { coordinates, capabilities } = flowExpressionProvider;
+  const { providerCode, providerContractVersion, dialectVersion } = binding.definition;
+  if (
+    providerCode !== coordinates.providerCode ||
+    providerContractVersion !== coordinates.providerContractVersion ||
+    dialectVersion !== coordinates.dialectVersion ||
+    !capabilities.supportedResultTypes.includes(binding.resultType)
+  )
+    invalid('表达式提供者、版本或结果类型未注册');
 }
 
 // Mirrors FileParseFlowCostAnalyzer on the local descriptors. Preview never runs a Tool or EVAL.
@@ -81,6 +105,11 @@ export function previewFlow(
       const ports = schemaProperties(descriptor.inputSchema);
       if (schemaRequired(descriptor.inputSchema).some((k) => !Object.prototype.hasOwnProperty.call(node.inputs, k)))
         invalid(node.id + ' 缺少必填工具输入');
+      if (
+        descriptor.code === 'expression.eval' &&
+        (node.inputs.value?.type !== 'EVAL' || node.inputs.value.resultType !== 'BOOLEAN')
+      )
+        invalid(node.id + ' 的 expression.eval@1 必须绑定 BOOLEAN 表达式，请将 value 的绑定类型改为“表达式”');
       const errors = schemaEntryErrors(descriptor.parameterSchema, jsonSourceToEntry(node.parameters));
       if (errors.length) invalid(node.id + ' 工具参数错误 · ' + errors[0]);
       let evaluations = 0;
@@ -91,7 +120,10 @@ export function previewFlow(
           if (schemaEntryErrors(port, jsonSourceToEntry(binding.value)).length)
             invalid(node.id + ' 输入 ' + key + ' 常量不符合字段要求');
         } else {
-          if (binding.type === 'EVAL') evaluations++;
+          if (binding.type === 'EVAL') {
+            checkExpression(binding);
+            evaluations++;
+          }
           const source = bindingSchema(binding, node.id);
           if (!source || !compatible(port, source)) invalid(node.id + ' 输入 ' + key + ' 类型不匹配或引用不可用');
         }
@@ -117,9 +149,19 @@ export function previewFlow(
         invalid(node.id + ' 需要有长度上限的集合清单');
       multiple = Math.min(collection.maxItems, node.maximumItems ?? collection.maxItems);
       if (multiple > 10000) invalid(node.id + ' 遍历数量超过限制');
-    } else if (node.type === 'SWITCH') evaluations = node.cases.length;
-    else if (node.type === 'FALLBACK') evaluations = node.attempts.filter((item) => item.acceptance?.expression).length;
-    else if (node.type === 'SEQUENCE' && node.yield.type === 'EVAL') evaluations = 1;
+    } else if (node.type === 'SWITCH') {
+      node.cases.forEach(({ when }) => checkExpression(when));
+      evaluations = node.cases.length;
+    } else if (node.type === 'FALLBACK') {
+      for (const { acceptance } of node.attempts)
+        if (acceptance?.expression) {
+          checkExpression(acceptance.expression);
+          evaluations++;
+        }
+    } else if (node.type === 'SEQUENCE' && node.yield.type === 'EVAL') {
+      checkExpression(node.yield);
+      evaluations = 1;
+    }
     const children = nodeChildren(node).map(visit);
     const aggregate = (key: keyof Cost) =>
       children.reduce(

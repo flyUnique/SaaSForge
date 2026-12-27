@@ -361,7 +361,7 @@ test('表达式选择提供者、校验结果类型，改变变量后再次执�
   await expect(page.locator('.ant-select-dropdown:visible .ant-select-item-option-content')).toHaveText(['BOOLEAN']);
   await type.press('Escape');
   await expect(submit).toBeDisabled();
-  await choose(page, dialog.getByRole('combobox', { name: '表达式提供者' }), 'aviator · 1 · 1');
+  await choose(page, dialog.getByRole('combobox', { name: '表达式提供者' }), 'AVIATOR · 1 · SAFE_V1');
   await dialog.getByLabel('表达式源码').fill('amount >= 100');
   await edit(dialog, '变量结构', { type: 'object', properties: { amount: { type: 'number' } } });
   await edit(dialog, '测试输入', { amount: 150 });

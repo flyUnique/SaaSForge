@@ -121,7 +121,7 @@ test('桌面添加节点、重复 ID 阻止完成并清除旧预览，返回再�
   await expect(drawer).toContainText('2 个节点');
 });
 
-test('Flow 预览根据已绑定工具和节点更新，保存重开保留结构和布尔常量', async ({ consolePage: page }) => {
+test('Flow 预览拒绝把固定值当作表达式，选择已注册的布尔表达式后保存重开可回显', async ({ consolePage: page }) => {
   const { flow, preview, button, edit, drawer, stageTab, open } = await editFlow(page, true);
   await button('添加节点').click();
   await button('选择 SEQUENCE 节点').click();
@@ -142,7 +142,23 @@ test('Flow 预览根据已绑定工具和节点更新，保存重开保留结构
   await flag.click();
   await expect(flag).toBeChecked();
   await preview.click();
-  const cost = '静态节点 3 · 动态节点 3 · Tool 尝试 1 · EVAL 0';
+  await expect(flow).toContainText('必须绑定 BOOLEAN 表达式');
+  await expect(flow).not.toContainText('编译预览通过');
+  await choose(page, flow.getByRole('combobox', { name: 'Tool 输入 value 绑定类型' }), '表达式');
+  const source = flow.getByRole('textbox', { name: 'Tool 输入 value 表达式', exact: true });
+  await expect(source).toHaveValue('true');
+  await expect(flow).toContainText('AVIATOR/1/SAFE_V1');
+  await expect(flow).not.toContainText('当前 Provider 不支持');
+  const result = flow.getByRole('combobox', { name: 'Tool 输入 value 结果类型' });
+  await result.press('ArrowDown');
+  await expect(page.locator('.ant-select-dropdown:visible .ant-select-item-option-content')).toHaveText(['BOOLEAN']);
+  await result.press('Escape');
+  await source.fill(' ');
+  await expect(preview).toBeDisabled();
+  await source.fill('false');
+  await expect(preview).toBeEnabled();
+  await preview.click();
+  const cost = '静态节点 3 · 动态节点 3 · Tool 尝试 1 · EVAL 1';
   await expect(flow).toContainText(cost);
   await button('完成编排').click();
   await expect(drawer).toContainText('3 个节点');
@@ -155,7 +171,7 @@ test('Flow 预览根据已绑定工具和节点更新，保存重开保留结构
   await flow.getByText('节点库', { exact: true }).click();
   await expect(button('选择节点 step_review SEQUENCE')).toBeVisible();
   await button('选择节点 tool_1 TOOL').click();
-  await expect(flag).toBeChecked();
+  await expect(source).toHaveValue('false');
   await preview.click();
   await expect(flow).toContainText(cost);
 });
@@ -209,12 +225,14 @@ test('流程计量按清单上限和工具重试展开，投影阶段按三次�
 test('流程计量区分分支的静态节点数、最坏执行分支和表达式求值', () => {
   const condition = {
     type: 'EVAL',
-    definition: { providerCode: 'aviator', providerContractVersion: '1', dialectVersion: '1', source: 'true' },
+    definition: { providerCode: 'AVIATOR', providerContractVersion: '1', dialectVersion: 'SAFE_V1', source: 'true' },
     inputs: {},
     resultType: 'BOOLEAN'
   };
   const a = tool('a', 'expression.eval', { value: condition });
-  const b = tool('b', 'expression.eval', { value: { type: 'CONSTANT', value: true } });
+  const b = tool('b', 'expression.eval', {
+    value: { ...condition, definition: { ...condition.definition, source: 'false' } }
+  });
   const branch = {
     type: 'SWITCH',
     id: 'select',
@@ -241,10 +259,15 @@ test('流程计量区分分支的静态节点数、最坏执行分支和表达�
     staticNodes: '3',
     dynamicNodes: '3',
     toolAttempts: '2',
-    expressionEvaluations: '1'
+    expressionEvaluations: '2'
   });
   expect(() => estimate('INPUT_VALIDATE', { ...b, inputs: { value: { type: 'CONSTANT', value: 'true' } } })).toThrow(
-    '常量不符合字段要求'
+    '必须绑定 BOOLEAN 表达式'
+  );
+  const bad = { ...condition, definition: { ...condition.definition, dialectVersion: 'OLD' } };
+  expect(() => estimate('INPUT_VALIDATE', { ...a, inputs: { value: bad } })).toThrow('未注册');
+  expect(() => estimate('INPUT_VALIDATE', { ...branch, cases: [{ code: 'first', when: bad, body: a }] })).toThrow(
+    '未注册'
   );
 });
 

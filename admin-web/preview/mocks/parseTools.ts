@@ -1,4 +1,4 @@
-import { createFlowCatalog } from './parseStageFlow';
+import { createFlowCatalog, flowExpressionProvider } from './parseStageFlow';
 import schemas from './parseStageSchemas.json';
 import type { ToolDebugRun } from '../../../packages/platform-console/src/shared/api/fileParsingToolDebugApi';
 import {
@@ -38,21 +38,6 @@ const ocrProfiles = Array.from({ length: 22 }, (_, i) => ({
   code: 'ocr-document-' + String(i + 1).padStart(2, '0'),
   version: '1'
 }));
-const providers = [
-  {
-    coordinates: { providerCode: 'aviator', providerContractVersion: '1', dialectVersion: '1' },
-    securityProfileVersion: '1',
-    engineArtifactVersion: '1',
-    authoringProfile: {},
-    capabilities: {
-      supportedResultTypes: ['BOOLEAN', 'STRING', 'NUMBER'],
-      deterministic: true,
-      functions: [],
-      implementation: {}
-    }
-  }
-];
-
 export function createParseTools(enqueue: Enqueue, extractionProfiles: ExtractionProfiles) {
   let seq = 5100;
   const next = () => String(++seq);
@@ -188,7 +173,7 @@ export function createParseTools(enqueue: Enqueue, extractionProfiles: Extractio
   return function handle({ path, params, body, bodySource }: DemoRequest) {
     const [, , section, op, id, action, artifactId] = path.split('/');
     if (section === 'catalog') {
-      if (op === 'expressions') return providers;
+      if (op === 'expressions') return [flowExpressionProvider];
       if (op === 'flow-stage-schemas') return flowCatalog.stageSchemas;
       if (op === 'tools') {
         const stage = params.get('stageCode'),
