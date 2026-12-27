@@ -140,6 +140,8 @@ describe('DashboardDesigner workspace', () => {
     fireEvent.click(publish);
     expect(await screen.findByText(/已发布结构预览/)).toBeVisible();
     expect(screen.getByText('版本 1 已发布 · 版本定义只读')).toHaveFocus();
+    expect(screen.getByText('选择组件查看配置')).toBeVisible();
+    expect(screen.queryByText('拖拽或调整尺寸后保存草稿')).not.toBeInTheDocument();
     expect(preview).toHaveTextContent('已发布订单趋势');
     expect(preview).not.toHaveTextContent('收入趋势');
     expect(screen.queryByText(/已保存的草稿布局/)).not.toBeInTheDocument();

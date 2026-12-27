@@ -1,3 +1,4 @@
+import { CopyableText } from '../../../shared/design/CopyableText';
 import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
 import { Descriptions, Tag } from 'antd';
 import type { ReactNode } from 'react';
@@ -47,8 +48,10 @@ export function BiResourceDetailDrawer<T extends BiResourceDetail>({
             { key: 'description', label: '说明', children: resource.description || '无' },
             {
               key: 'published',
-              label: '当前发布版本',
-              children: resource.currentPublishedVersionId ?? '无'
+              label: '当前发布版本 ID',
+              children: resource.currentPublishedVersionId
+                ? <CopyableText label="当前发布版本 ID" value={resource.currentPublishedVersionId} />
+                : '无'
             },
             {
               key: 'enabled',

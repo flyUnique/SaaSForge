@@ -1,5 +1,5 @@
 import { expect, type Locator } from '@playwright/test';
-import { choose, test, openMenu } from './console';
+import { choose, test, openMenu, mockClipboard } from './console';
 
 async function expectPublished(editor: Locator) {
   const status = editor.getByRole('status').filter({ hasText: /版本 \d+ 已发布/ });
@@ -310,14 +310,32 @@ test('看板选中组件，改标题与尺寸，保存重开并校验预览', as
   await expect(preview).toBeInViewport();
   const card = page.locator('.bi-dashboard-preview-card');
   await expect(card).toContainText('草稿结构预览');
+  const canvas = page.locator('.bi-dashboard-canvas-card');
+  await expect(canvas).toContainText('拖拽或调整尺寸后保存草稿');
   await page.getByLabel('发布', { exact: true }).click();
   await expectPublished(page.locator('.analytics-editor-shell'));
   await expect(card).toContainText('已发布结构预览', { timeout: 2600 });
   await expect(card).not.toContainText('草稿');
+  await expect(canvas).toContainText('选择组件查看配置');
+  await expect(canvas).not.toContainText('拖拽');
+  await expect(canvas.locator('.react-resizable-handle:visible')).toHaveCount(0);
+  await canvas.locator('.bi-dashboard-widget').first().press('Enter');
+  await expect(page.getByLabel('Widget key')).toHaveValue('chart_1');
+  await expect(page.getByLabel('Widget 标题')).toBeDisabled();
   await expect(card).toContainText('订单占比分析');
   await expect(page.getByLabel('发布', { exact: true })).toBeDisabled();
   await expect(page.getByLabel('预览', { exact: true })).toBeDisabled();
   await expect(page.getByLabel('保存信息', { exact: true })).toBeEnabled();
+  await page.getByText('返回看板列表').click();
+  const copy = await mockClipboard(page);
+  await first.getByText('详情', { exact: true }).click();
+  const detail = page.getByRole('dialog', { name: 'Dashboard详情' });
+  await expect(detail).toContainText('当前发布版本 ID');
+  const id = (await first.innerText()).match(/已发布版本 ID\s*(\d+)/)?.[1];
+  if (!id) throw new Error('看板列表缺少已发布版本 ID');
+  await copy(detail, '复制当前发布版本 ID', id);
+  await page.keyboard.press('Escape');
+  await expect(first.getByRole('button', { name: '详情', exact: true })).toBeFocused();
 });
 
 test('看板发布的标题在首页和新标签页一致，筛选为空后可恢复，分享页没有管理权限', async ({ consolePage: page }) => {

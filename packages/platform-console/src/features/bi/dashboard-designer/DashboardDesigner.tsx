@@ -203,6 +203,10 @@ export function DashboardDesigner({
   const { initialReady, notice } = useBiEditorLoad(initialVersionId, '看板', loadInitial);
   const metadataReadonly = !initialReady || !permissions.canWrite || operation.pending;
   const readonly = metadataReadonly || immutableDefinition;
+  const canArrange = !readonly && !addingWidget;
+  const canvasHint = !widgets.length || operation.pending ? undefined
+    : addingWidget ? '完成添加后可调整布局'
+    : canArrange ? '拖拽或调整尺寸后保存草稿' : '选择组件查看配置';
 
   function checkPendingKey() {
     if (rejectedKey === undefined) return true;
@@ -646,14 +650,14 @@ export function DashboardDesigner({
               title="12 列画布"
               size="small"
               className="bi-dashboard-canvas-card"
-              extra={<Typography.Text type="secondary">拖拽或调整尺寸后保存草稿</Typography.Text>}
+              extra={canvasHint && <Typography.Text type="secondary">{canvasHint}</Typography.Text>}
             >
               <DashboardGrid
                 layoutConfig={loadedVersion ? { gridColumns: loadedVersion.gridColumns, rowHeight: loadedVersion.rowHeight, gridGap: loadedVersion.gridGap } : undefined}
                 widgets={widgets}
                 chartLabelByVersionId={chartLabelByVersionId}
                 selectedWidgetKey={addingWidget ? undefined : selectedWidgetKey}
-                canWrite={!readonly && !addingWidget}
+                canWrite={canArrange}
                 onLayoutChange={handleLayoutChange}
                 onUserChange={changes.markDirty}
                 onSelectWidget={key => void selectWidget(key)}
