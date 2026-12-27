@@ -2,6 +2,7 @@ import { useBiEditorLoad } from '../resource-editor/useBiEditorLoad';
 import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
 import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
 import { biMetadataValues } from '../resource-editor/biEditorFields';
+import { BiEditorError } from '../resource-editor/BiEditorFeedback';
 import { BiMetadataFields } from '../resource-editor/BiMetadataFields';
 import { useBiFieldFeedback } from '../resource-editor/useBiFieldFeedback';
 import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
@@ -26,10 +27,11 @@ import { AnalyticsEditorShell } from '../workspace/AnalyticsEditorShell';
 import type { BiLifecyclePermissions } from '../resource-editor/biLifecycleModel';
 import {
   datasetOutputColumns,
+  fixedMetricResultType,
   metricAggregationOptions,
   metricEmptyValuePolicy,
   toMetricDraftPayload,
-  validateMetricForm
+  metricFormIssue
 } from './semanticFormModel';
 
 type MetricEditorProps = {
@@ -62,7 +64,9 @@ export function MetricEditor({
   const { code, name, description } = basics;
   const [sourceColumn, setSourceColumn] = useState('');
   const [aggregation, setAggregation] = useState<BiMetricAggregation>('SUM');
-  const [resultType, setResultType] = useState<BiScalarType>('DECIMAL');
+  const [selectedResultType, setSelectedResultType] = useState<BiScalarType>('DECIMAL');
+  const fixedResultType = fixedMetricResultType(aggregation);
+  const resultType = fixedResultType ?? selectedResultType;
   const [draftVersionId, setDraftVersionId] = useState<string>();
   const [versionNo, setVersionNo] = useState<string>();
   const [validation, setValidation] = useState<BiValidationResult>();
@@ -87,7 +91,7 @@ export function MetricEditor({
     setBasics(biMetadataValues(metric));
     setSourceColumn(version.sourceColumn ?? '');
     setAggregation(version.aggregation);
-    setResultType(version.resultType);
+    setSelectedResultType(version.resultType);
     setDraftVersionId(version.versionId);
     setVersionNo(version.versionNo);
     setValidation(version.validation);
@@ -136,9 +140,9 @@ export function MetricEditor({
         resultType,
         emptyValuePolicy: metricEmptyValuePolicy(aggregation)
       };
-      const issues = validateMetricForm(values);
-      if (issues.length > 0) {
-        setError(issues[0]);
+      const issue = metricFormIssue(values);
+      if (issue) {
+        fields.report(issue);
         return;
       }
       setError(undefined);
@@ -208,7 +212,7 @@ export function MetricEditor({
       </Space>}
     >
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        {error && <Alert type="error" showIcon message={error} />}
+        <BiEditorError message={error} />
         {immutableDefinition && <Alert type="info" showIcon message="版本定义只读" description={permissions.canWrite ? '名称和描述可通过“保存信息”维护。修改定义请在资源列表创建草稿。' : '修改定义请在资源列表创建草稿。'} />}
         <Typography.Text type="secondary">数据集版本 {effectiveDatasetVersion.versionId}</Typography.Text>
         <div>
@@ -216,23 +220,26 @@ export function MetricEditor({
           <BiMetadataFields values={basics} fields={fields}
             codeReadonly={readonly || Boolean(draftVersionId)} readonly={metadataReadonly}
             onChange={value => { changes.markMetadataDirty(); setError(undefined); setBasics(value); }} />
-          <Form.Item label="来源列">
-            <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择来源列"} notFoundContent="暂无可用选项" aria-label="来源列" value={sourceColumn || undefined} disabled={readonly || aggregation === 'COUNT_ROWS'} allowClear onChange={(value: string | undefined) => { changes.markDirty(); return setSourceColumn(value ?? ''); }}>
+          <Form.Item label="来源列" {...fields.feedback('sourceColumn')}>
+            <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={aggregation === 'COUNT_ROWS' ? '按行计数，无需来源列' : '请选择来源列'} notFoundContent="暂无可用选项" {...fields.control('sourceColumn')} aria-label="来源列" value={aggregation === 'COUNT_ROWS' ? undefined : sourceColumn || undefined} disabled={readonly || aggregation === 'COUNT_ROWS'} allowClear onChange={(value: string | undefined) => { fields.clear('sourceColumn'); setError(undefined); changes.markDirty(); setSourceColumn(value ?? ''); }}>
               {columns.map((column) => (
                 <Select.Option label={column.name} key={column.name} value={column.name}>{column.name}</Select.Option>
               ))}
             </Select>
           </Form.Item>
           <Form.Item label="聚合方式">
-            <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择聚合方式"} notFoundContent="暂无可用选项" aria-label="聚合方式" value={aggregation} disabled={readonly} onChange={(value: string) => { changes.markDirty(); if (value === 'COUNT' || value === 'COUNT_ROWS' || value === 'COUNT_DISTINCT') setResultType('INTEGER'); else if (value === 'AVG') setResultType('DECIMAL'); return setAggregation(value as BiMetricAggregation); }}>
+            <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择聚合方式"} notFoundContent="暂无可用选项" aria-label="聚合方式" value={aggregation} disabled={readonly} onChange={(value: string) => {
+                fields.clear('sourceColumn', 'resultType'); setError(undefined); changes.markDirty();
+                setAggregation(value as BiMetricAggregation);
+              }}>
               {metricAggregationOptions.map((item) => (
                 <Select.Option label={item} key={item} value={item}>{item}</Select.Option>
               ))}
             </Select>
           </Form.Item>
-          <Form.Item label="结果类型">
-            <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择结果类型"} notFoundContent="暂无可用选项" aria-label="结果类型" value={resultType} disabled={readonly} onChange={(value: string) => { changes.markDirty(); return setResultType(value as BiScalarType); }}>
-              {(aggregation === 'AVG' ? ['DECIMAL'] : aggregation === 'COUNT' || aggregation === 'COUNT_ROWS' || aggregation === 'COUNT_DISTINCT' ? ['INTEGER'] : ['INTEGER', 'DECIMAL']).map((item) => (
+          <Form.Item label="结果类型" {...fields.feedback('resultType')}>
+            <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择结果类型"} notFoundContent="暂无可用选项" {...fields.control('resultType')} aria-label="结果类型" value={resultType} disabled={readonly || Boolean(fixedResultType)} onChange={(value: string) => { fields.clear('resultType'); setError(undefined); changes.markDirty(); setSelectedResultType(value as BiScalarType); }}>
+              {['INTEGER', 'DECIMAL'].map((item) => (
                 <Select.Option label={item} key={item} value={item}>{item}</Select.Option>
               ))}
             </Select>

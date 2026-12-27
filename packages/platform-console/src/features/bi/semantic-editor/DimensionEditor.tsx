@@ -1,7 +1,8 @@
 import { useBiEditorLoad } from '../resource-editor/useBiEditorLoad';
 import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
 import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
-import { biMetadataValues } from '../resource-editor/biEditorFields';
+import { BiFieldError, biMetadataValues } from '../resource-editor/biEditorFields';
+import { BiEditorError } from '../resource-editor/BiEditorFeedback';
 import { BiMetadataFields } from '../resource-editor/BiMetadataFields';
 import { useBiFieldFeedback } from '../resource-editor/useBiFieldFeedback';
 import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
@@ -133,41 +134,36 @@ export function DimensionEditor({
         setError('请选择已发布 Dataset Version 后再配置维度');
         return;
       }
-      if (showTimeZone && !analysisTimeZone.trim()) {
-        setError('请显式选择分析时区');
+      let payload;
+      try {
+        payload = toDimensionDraftPayload({
+          code, name, description,
+          datasetId: activeDatasetVersion.datasetId,
+          sourceColumn, valueType, semanticType,
+          temporalSemantics: loadedVersion?.temporalSemantics ?? 'ISO_V1',
+          timeGranularities: semanticType === 'TIME' ? loadedVersion?.timeGranularities?.length ? loadedVersion.timeGranularities : ['DAY'] : [],
+          filterOperators: loadedVersion?.filterOperators ?? ['EQ', 'IN'],
+          analysisTimeZone: showTimeZone ? analysisTimeZone : undefined
+        });
+      } catch (caught) {
+        if (!(caught instanceof BiFieldError)) throw caught;
+        fields.report(caught);
         return;
       }
-      setError(undefined);
-      const payload = toDimensionDraftPayload({
-        code,
-        name,
-        description,
-        datasetId: activeDatasetVersion.datasetId,
-        sourceColumn,
-        valueType,
-        semanticType,
-        temporalSemantics: loadedVersion?.temporalSemantics ?? 'ISO_V1',
-        timeGranularities: semanticType === 'TIME' ? loadedVersion?.timeGranularities?.length ? loadedVersion.timeGranularities : ['DAY'] : [],
-        filterOperators: loadedVersion?.filterOperators ?? ['EQ', 'IN'],
-        analysisTimeZone: showTimeZone ? analysisTimeZone : undefined
-    });
-    const draftPayload = { ...payload, nullLabel: loadedVersion?.nullLabel, displayFormat: loadedVersion?.displayFormat, defaultSort: loadedVersion?.defaultSort };
-    const created = loadedVersion && !changes.definitionDirty ? loadedVersion : draftVersionId && versionNo
-      ? await updateDimensionDraft(draftVersionId, {
-          ...draftPayload,
-          expectedVersionNo: versionNo
-        })
-      : await createDimension(draftPayload);
-    if (!isCurrent()) return;
-    setDraftVersionId(created.versionId);
-    setVersionNo(created.versionNo);
+      const draftPayload = { ...payload, nullLabel: loadedVersion?.nullLabel, displayFormat: loadedVersion?.displayFormat, defaultSort: loadedVersion?.defaultSort };
+      const created = draftVersionId && versionNo
+        ? await updateDimensionDraft(draftVersionId, { ...draftPayload, expectedVersionNo: versionNo })
+        : await createDimension(draftPayload);
+      if (!isCurrent()) return;
+      setDraftVersionId(created.versionId);
+      setVersionNo(created.versionNo);
       setValidation(created.validation);
       setLoadedVersion(created);
       changes.markDraftSaved(submittedDefinitionRevision);
       await metadata.save(created.dimensionId, { name: payload.name, description: payload.description }, isCurrent);
       if (!isCurrent()) return;
       changes.markSaved(submittedRevision);
-    onSaved?.(created);
+      onSaved?.(created);
 
     });
   }
@@ -217,7 +213,7 @@ export function DimensionEditor({
       </Space>}
     >
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        {error && <Alert type="error" showIcon message={error} />}
+        <BiEditorError message={error} />
         {immutableDefinition && <Alert type="info" showIcon message="版本定义只读" description={permissions.canWrite ? '名称和描述可通过“保存信息”维护。修改定义请在资源列表创建草稿。' : '修改定义请在资源列表创建草稿。'} />}
         <Typography.Text type="secondary">数据集版本 {effectiveDatasetVersion.versionId}</Typography.Text>
         <div>
@@ -225,29 +221,33 @@ export function DimensionEditor({
           <BiMetadataFields values={basics} fields={fields}
             codeReadonly={readonly || Boolean(draftVersionId)} readonly={metadataReadonly}
             onChange={value => { changes.markMetadataDirty(); setError(undefined); setBasics(value); }} />
-          <Form.Item label="来源列">
-            <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择来源列"} notFoundContent="暂无可用选项" aria-label="来源列" value={sourceColumn || undefined} disabled={readonly} allowClear onChange={(value: string | undefined) => { changes.markDirty(); return setSourceColumn(value ?? ''); }}>
+          <Form.Item label="来源列" {...fields.feedback('sourceColumn')}>
+            <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择来源列"} notFoundContent="暂无可用选项" {...fields.control('sourceColumn')} aria-label="来源列" value={sourceColumn || undefined} disabled={readonly} allowClear onChange={(value: string | undefined) => { fields.clear('sourceColumn'); setError(undefined); changes.markDirty(); setSourceColumn(value ?? ''); }}>
               {columns.map((column) => (
                 <Select.Option label={column.name} key={column.name} value={column.name}>{column.name}</Select.Option>
               ))}
             </Select>
           </Form.Item>
-          <Form.Item label="值类型">
-            <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择值类型"} notFoundContent="暂无可用选项" aria-label="值类型" value={valueType} disabled={readonly} onChange={(value: string) => { changes.markDirty(); if (value !== 'DATE' && value !== 'DATETIME') setSemanticType('CATEGORY'); return setValueType(value as BiDimensionValueType); }}>
+          <Form.Item label="值类型" {...fields.feedback('valueType')}>
+            <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择值类型"} notFoundContent="暂无可用选项" {...fields.control('valueType')} aria-label="值类型" value={valueType} disabled={readonly} onChange={(value: string) => {
+                fields.clear('valueType', 'analysisTimeZone'); setError(undefined); changes.markDirty();
+                if (value !== 'DATE' && value !== 'DATETIME') setSemanticType('CATEGORY');
+                setValueType(value as BiDimensionValueType);
+              }}>
               {['STRING', 'BOOLEAN', 'DATE', 'DATETIME', 'INTEGER', 'DECIMAL'].map((item) => (
                 <Select.Option label={item} key={item} value={item}>{item}</Select.Option>
               ))}
             </Select>
           </Form.Item>
           <Form.Item label="语义类型">
-            <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择语义类型"} notFoundContent="暂无可用选项" aria-label="语义类型" value={semanticType} disabled={readonly} onChange={(value: string) => { changes.markDirty(); return setSemanticType(value as BiDimensionSemanticType); }}>
+            <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择语义类型"} notFoundContent="暂无可用选项" aria-label="语义类型" value={semanticType} disabled={readonly} onChange={(value: string) => { fields.clear('valueType', 'analysisTimeZone'); setError(undefined); changes.markDirty(); setSemanticType(value as BiDimensionSemanticType); }}>
               <Select.Option label={"CATEGORY"} value="CATEGORY">CATEGORY</Select.Option>
               <Select.Option label={"TIME"} value="TIME">TIME</Select.Option>
             </Select>
           </Form.Item>
           {showTimeZone && (
-            <Form.Item label="分析时区">
-              <Input aria-label="分析时区" placeholder="请输入 IANA 时区，例如 UTC" value={analysisTimeZone} disabled={readonly} onChange={(event) => { changes.markDirty(); return setAnalysisTimeZone(event.target.value); }} />
+            <Form.Item label="分析时区" {...fields.feedback('analysisTimeZone')}>
+              <Input {...fields.control('analysisTimeZone')} aria-label="分析时区" placeholder="请输入 IANA 时区，例如 UTC" value={analysisTimeZone} disabled={readonly} onChange={(event) => { fields.clear('analysisTimeZone'); setError(undefined); changes.markDirty(); setAnalysisTimeZone(event.target.value); }} />
             </Form.Item>
           )}
         </Form>

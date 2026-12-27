@@ -10,6 +10,7 @@ import type {
   CreateDimensionPayload,
   CreateMetricPayload
 } from '../../../entities/bi/visualizationTypes';
+import { BiFieldError } from '../resource-editor/biEditorFields';
 import { datasetColumnsFromOutputSchema } from '../dataset-editor/datasetFormModel';
 
 export type DimensionFormValues = {
@@ -81,10 +82,30 @@ export function compatibleDimensionOperators(valueType: BiDimensionValueType, op
   return compatible.length ? compatible : ['EQ', 'IN'];
 }
 
+function sourceColumnIssue(source?: string) {
+  if (!source?.trim()) return new BiFieldError('sourceColumn', '请选择来源列');
+  if (source.trim() !== source || source.length > 128) {
+    return new BiFieldError('sourceColumn', '请选择不含首尾空格且长度不超过 128 个字符的来源列');
+  }
+}
+
 export function toDimensionDraftPayload(values: DimensionFormValues): CreateDimensionPayload {
+  const issue = sourceColumnIssue(values.sourceColumn);
+  if (issue) throw issue;
   const isTime = values.semanticType === 'TIME';
-  if (isTime && values.valueType === 'DATETIME' && !values.analysisTimeZone?.trim()) throw new Error('请显式选择分析时区');
-  if (!(isTime && values.valueType === 'DATETIME') && values.analysisTimeZone?.trim()) throw new Error('日历日期和分类维度不支持分析时区');
+  const zone = values.analysisTimeZone?.trim();
+  if (isTime && values.valueType !== 'DATE' && values.valueType !== 'DATETIME') {
+    throw new BiFieldError('valueType', '时间维度的值类型必须是 DATE 或 DATETIME');
+  }
+  if (isTime && values.valueType === 'DATETIME') {
+    if (!zone) throw new BiFieldError('analysisTimeZone', '请显式选择分析时区');
+    // The service owns the ISO_V1 catalog. Only reject invalid syntax and fixed offsets here.
+    if (!/^[A-Za-z][A-Za-z0-9_+./-]{0,63}$/.test(zone) || /^(?:GMT|UTC?)[-+]/.test(zone)) {
+      throw new BiFieldError('analysisTimeZone', '请输入有效的 IANA 时区，例如 Asia/Shanghai 或 UTC');
+    }
+  } else if (zone) {
+    throw new BiFieldError('analysisTimeZone', '日历日期和分类维度不支持分析时区');
+  }
   return {
     code: values.code.trim(),
     name: values.name.trim(),
@@ -96,9 +117,7 @@ export function toDimensionDraftPayload(values: DimensionFormValues): CreateDime
     temporalSemantics: 'ISO_V1',
     timeGranularities: values.timeGranularities,
     filterOperators: compatibleDimensionOperators(values.valueType, values.filterOperators),
-    analysisTimeZone: isTime && values.valueType === 'DATETIME'
-      ? values.analysisTimeZone?.trim()
-      : undefined
+    analysisTimeZone: zone || undefined
   };
 }
 
@@ -106,14 +125,23 @@ export function metricEmptyValuePolicy(aggregation: BiMetricAggregation): BiMetr
   return aggregation === 'AVG' || aggregation === 'MIN' || aggregation === 'MAX' ? 'NULL' : 'ZERO';
 }
 
-export function validateMetricForm(values: MetricFormValues): string[] {
-  const issues: string[] = [];
-  if ((values.aggregation === 'COUNT' || values.aggregation === 'COUNT_ROWS' || values.aggregation === 'COUNT_DISTINCT') && values.resultType !== 'INTEGER') issues.push('计数指标必须使用 INTEGER 结果类型');
-  if (values.aggregation === 'AVG' && values.resultType !== 'DECIMAL') issues.push('AVG 必须使用 DECIMAL 结果类型');
-  if (values.aggregation !== 'COUNT_ROWS' && !values.sourceColumn) {
-    issues.push('请选择来源列');
+export function fixedMetricResultType(aggregation: BiMetricAggregation): BiScalarType | undefined {
+  if (aggregation === 'AVG') return 'DECIMAL';
+  if (aggregation === 'COUNT' || aggregation === 'COUNT_ROWS' || aggregation === 'COUNT_DISTINCT') return 'INTEGER';
+}
+
+export function metricFormIssue(values: MetricFormValues) {
+  if (values.aggregation !== 'COUNT_ROWS') {
+    const issue = sourceColumnIssue(values.sourceColumn);
+    if (issue) return issue;
   }
-  return issues;
+  const fixed = fixedMetricResultType(values.aggregation);
+  if (fixed && values.resultType !== fixed) {
+    return new BiFieldError('resultType', fixed === 'INTEGER' ? '计数指标必须使用 INTEGER 结果类型' : 'AVG 必须使用 DECIMAL 结果类型');
+  }
+  if (values.resultType !== 'INTEGER' && values.resultType !== 'DECIMAL') {
+    return new BiFieldError('resultType', '指标结果类型必须是 INTEGER 或 DECIMAL');
+  }
 }
 
 export function toMetricDraftPayload(values: MetricFormValues): CreateMetricPayload {

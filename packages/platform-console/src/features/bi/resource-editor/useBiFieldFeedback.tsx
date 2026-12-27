@@ -30,8 +30,8 @@ export function useBiFieldFeedback(identity: string | undefined, pending: boolea
       help: <span id={htmlFor + '-error'} role="alert">{issue.message}</span>
     };
   }
-  function clear(field?: string) {
-    if (!field || issue?.field === field) report(undefined);
+  function clear(...fields: string[]) {
+    if (!fields.length || (issue && fields.includes(issue.field))) report(undefined);
   }
   function validMetadata(values: BiMetadataValues, creating: boolean) {
     const problem = biMetadataIssue(values, creating);

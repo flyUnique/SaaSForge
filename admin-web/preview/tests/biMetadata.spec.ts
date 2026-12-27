@@ -90,7 +90,11 @@ for (const [kind, code, column, duplicate] of [
     const id = modal.getByLabel('编码', { exact: true });
     await id.fill('invalid');
     await name.fill('新建' + kind);
-    await choose(page, modal.getByRole('combobox', { name: '来源列', exact: true }), column);
+    const source = modal.getByRole('combobox', { name: '来源列', exact: true });
+    const picker = modal
+      .locator('.ant-select')
+      .filter({ has: page.getByRole('combobox', { name: '来源列', exact: true }) });
+    await choose(page, source, column);
     await modal.getByLabel('保存草稿').click();
     await expect(id).toBeFocused();
     await expect(modal).toContainText('大写字母');
@@ -101,6 +105,39 @@ for (const [kind, code, column, duplicate] of [
     await expect(name).toHaveValue('新建' + kind);
     await id.fill(code);
     await expect(modal).not.toContainText('编码已存在');
+    await picker.hover();
+    await picker.locator('.ant-select-clear').click();
+    await modal.getByLabel('保存草稿').click();
+    await expect(source).toBeFocused({ timeout: 3000 });
+    await expect(source).toHaveAccessibleDescription('请选择来源列');
+    await expect(source).toBeInViewport();
+    await choose(page, source, column);
+    await expect(source).not.toHaveAttribute('aria-invalid', 'true');
+    if (kind === '指标') {
+      const aggregation = modal.getByRole('combobox', { name: '聚合方式', exact: true });
+      const resultType = modal.getByRole('combobox', { name: '结果类型', exact: true });
+      const resultPicker = modal
+        .locator('.ant-select')
+        .filter({ has: page.getByRole('combobox', { name: '结果类型', exact: true }) });
+      await expect(resultPicker).toContainText('DECIMAL');
+      await choose(page, aggregation, 'COUNT_ROWS');
+      await expect(resultType).toBeDisabled();
+      await expect(resultPicker).toContainText('INTEGER');
+      await expect(source).toBeDisabled();
+      await expect(picker).not.toContainText(column);
+      await choose(page, aggregation, 'SUM');
+      await expect(source).toBeEnabled();
+      await expect(picker).toContainText(column);
+      await expect(resultType).toBeEnabled();
+      await expect(resultPicker).toContainText('DECIMAL');
+      await choose(page, resultType, 'INTEGER');
+      await choose(page, aggregation, 'AVG');
+      await expect(resultType).toBeDisabled();
+      await expect(resultPicker).toContainText('DECIMAL');
+      await choose(page, aggregation, 'SUM');
+      await expect(resultPicker).toContainText('INTEGER');
+      await choose(page, resultType, 'DECIMAL');
+    }
     await modal.getByLabel('保存草稿').click();
     await expect(page.getByRole('dialog')).toBeHidden();
     const editor = page.locator('.analytics-editor-shell');
@@ -164,17 +201,24 @@ test('时间维度在保存前校验值类型和分析时区，修改为日期�
   const save = modal.getByLabel('保存草稿');
   await save.click();
   await expect(modal).toContainText('时间维度的值类型必须是 DATE 或 DATETIME', { timeout: 3500 });
+  await expect(combo('值类型')).toBeFocused({ timeout: 3000 });
   await choose(page, combo('值类型'), 'DATETIME');
+  await expect(modal).not.toContainText('时间维度的值类型');
   await save.click();
   await expect(modal).toContainText('请显式选择分析时区');
   const zone = modal.getByLabel('分析时区', { exact: true });
+  await expect(zone).toBeFocused();
   await zone.fill('UTC+08:00');
+  await expect(modal).not.toContainText('请显式选择分析时区');
   await save.click();
   await expect(modal).toContainText('请输入有效的 IANA 时区');
   await expect(zone).toHaveValue('UTC+08:00');
+  await expect(zone).toBeFocused();
+  await expect(zone).toBeInViewport();
   await expect(modal.getByLabel('名称', { exact: true })).toHaveValue('访问时间维度');
   await choose(page, combo('来源列'), 'visited_at');
   await zone.fill(' Asia/Shanghai ');
+  await expect(modal).not.toContainText('请输入有效的 IANA 时区');
   await save.click();
   await expect(modal).toBeHidden();
   const editor = page.locator('.analytics-editor-shell');
