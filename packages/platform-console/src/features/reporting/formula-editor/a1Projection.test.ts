@@ -57,8 +57,24 @@ describe('a1Projection', () => {
     });
   });
 
+  it('round-trips comparisons, unary minus and parentheses at equal precedence', () => {
+    for (const symbol of ['>=', '<=', '<>', '=', '>', '<']) {
+      const expression = a1ToExpression('=B4+1' + symbol + '-D4*2', index);
+      expect(expression).toMatchObject({
+        type: 'BINARY', left: { operator: 'ADD' },
+        right: { operator: 'MULTIPLY', left: { type: 'UNARY', operator: 'NEGATE' } }
+      });
+      expect(expressionToA1(expression, index)).toBe('B4+1' + symbol + '-D4*2');
+    }
+    for (const text of ['B4*(D4/F6)', 'B4+(D4-F6)', '-(B4+D4)', 'IF(B4>=2,1,0)', 'B4=(D4>F6)']) {
+      const expression = a1ToExpression('=' + text, index);
+      expect(expressionToA1(expression, index)).toBe(text);
+      expect(a1ToExpression('=' + expressionToA1(expression, index), index)).toEqual(expression);
+    }
+  });
+
   it('rejects unknown, range, and volatile A1 references', () => {
-    expect(() => a1ToExpression('=Z99', index)).toThrow('Unknown cell reference Z99');
+    expect(() => a1ToExpression('=Z99', index)).toThrow('找不到单元格 Z99');
     expect(() => a1ToExpression('=SUM(B4:D4)', index)).toThrow();
     expect(() => a1ToExpression('=OFFSET(B4,1,1)', index)).toThrow();
   });

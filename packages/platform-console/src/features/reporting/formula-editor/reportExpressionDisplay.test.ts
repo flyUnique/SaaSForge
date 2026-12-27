@@ -15,6 +15,17 @@ const index: ReportCellAddressIndex = {
 };
 
 describe('reportExpressionDisplay', () => {
+  it('uses the same precedence and grouping for semantic and A1 expressions', () => {
+    const parse = (text: string) => parseReportExpressionText(text, { addressIndex: index, datasetKeys: [], regionKeys: [] });
+    const arithmetic = '-(B4+D4)>=B4*(D4/4)';
+    expect(parse(arithmetic)).toEqual(parse('=' + arithmetic));
+    expect(reportExpressionDisplay(parse(arithmetic), index).text).toBe('=' + arithmetic);
+    const semantic = 'PARAM(rate)>=B4 AND D4<>1 OR B4%(2*3)=0';
+    const expression = parse(semantic);
+    expect(reportExpressionDisplay(expression, index).text).toBe(semantic);
+    expect(parse(reportExpressionDisplay(expression, index).text)).toEqual(expression);
+  });
+
   it('keeps A1-compatible formulas editable in the formula bar', () => {
     expect(reportExpressionDisplay({
       type: 'BINARY',

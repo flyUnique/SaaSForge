@@ -12,6 +12,7 @@ type ReportFormulaBarProps = {
   value: string;
   disabled: boolean;
   address?: string;
+  errorId?: string;
   addressRef?: Ref<InputRef>;
   onLocate?: (address: string) => boolean;
   referenceInsertion?: ReportFormulaReferenceInsertion;
@@ -24,6 +25,7 @@ export function ReportFormulaBar({
   value,
   disabled,
   address,
+  errorId,
   addressRef,
   onLocate,
   referenceInsertion,
@@ -118,6 +120,9 @@ export function ReportFormulaBar({
         <Input
           ref={inputRef}
           aria-label="公式"
+          aria-invalid={errorId ? true : undefined}
+          aria-describedby={errorId}
+          status={errorId ? 'error' : undefined}
           value={formula}
           disabled={disabled}
           placeholder={disabled ? undefined : '输入公式，例如 =A1+B1'}

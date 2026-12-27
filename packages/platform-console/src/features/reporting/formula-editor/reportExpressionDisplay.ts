@@ -1,4 +1,5 @@
 import type { ReportExpression, ReportScalar } from '../../../entities/reporting/formulaTypes';
+import { binaryPrecedence, binarySymbol, readBinaryOperator } from './reportBinaryOperators';
 import { a1ToExpression, expressionToA1, type ReportCellAddressIndex } from './a1Projection';
 
 export type ReportExpressionDisplay = {
@@ -12,22 +13,6 @@ export type ReportExpressionTextParseContext = {
   datasetKeys: readonly string[];
   regionKeys: readonly string[];
 };
-
-const binaryOperators = {
-  ADD: '+',
-  SUBTRACT: '-',
-  MULTIPLY: '*',
-  DIVIDE: '/',
-  MODULO: '%',
-  EQUAL: '=',
-  NOT_EQUAL: '<>',
-  GREATER_THAN: '>',
-  GREATER_THAN_OR_EQUAL: '>=',
-  LESS_THAN: '<',
-  LESS_THAN_OR_EQUAL: '<=',
-  AND: 'AND',
-  OR: 'OR'
-} as const;
 
 export function reportExpressionDisplay(
   expression: ReportExpression,
@@ -59,18 +44,16 @@ function semanticExpressionText(
       return `METRIC(${expression.metricId ?? expression.metricVersionId})`;
     case 'UNARY':
       return expression.operator === 'NEGATE'
-        ? `-${semanticExpressionText(expression.operand, index, 4)}`
+        ? `-${semanticExpressionText(expression.operand, index, 5)}`
         : `NOT(${semanticExpressionText(expression.operand, index)})`;
     case 'ROW_FIELD_REF':
       return `${expression.regionKey}.${expression.fieldKey}`;
     case 'BINARY': {
       const precedence = binaryPrecedence(expression.operator);
       const left = semanticExpressionText(expression.left, index, precedence);
-      const rightPrecedence = expression.operator === 'SUBTRACT' || expression.operator === 'DIVIDE'
-        ? precedence + 1
-        : precedence;
+      const rightPrecedence = precedence + 1;
       const right = semanticExpressionText(expression.right, index, rightPrecedence);
-      const value = `${left}${binaryOperators[expression.operator]}${right}`;
+      const value = `${left}${binarySymbol(expression.operator)}${right}`;
       return precedence < parentPrecedence ? `(${value})` : value;
     }
     case 'FUNCTION_CALL':
@@ -117,19 +100,6 @@ function scalarLiteralText(value: ReportScalar): string {
   }
 }
 
-function binaryPrecedence(operator: Extract<ReportExpression, { type: 'BINARY' }>['operator']): number {
-  if (operator === 'OR') return 0;
-  if (operator === 'AND') return 1;
-  if (operator === 'EQUAL'
-    || operator === 'NOT_EQUAL'
-    || operator === 'GREATER_THAN'
-    || operator === 'GREATER_THAN_OR_EQUAL'
-    || operator === 'LESS_THAN'
-    || operator === 'LESS_THAN_OR_EQUAL') return 2;
-  if (operator === 'MULTIPLY' || operator === 'DIVIDE' || operator === 'MODULO') return 4;
-  return 3;
-}
-
 export function parseReportExpressionText(
   text: string,
   context: ReportExpressionTextParseContext
@@ -158,7 +128,7 @@ class SemanticExpressionParser {
     const expression = this.parseExpression(0);
     this.skipWhitespace();
     if (!this.isEnd()) {
-      throw new Error(`Unexpected token near ${this.text.slice(this.position)}`);
+      throw new Error(`请检查运算符和括号，无法识别 ${this.text.slice(this.position)}`);
     }
     return expression;
   }
@@ -167,7 +137,7 @@ class SemanticExpressionParser {
     let left = this.parseUnary();
     for (;;) {
       this.skipWhitespace();
-      const operator = this.readBinaryOperator();
+      const operator = readBinaryOperator(this.text.slice(this.position));
       if (operator === undefined || operator.precedence < minPrecedence) {
         return left;
       }
@@ -181,7 +151,7 @@ class SemanticExpressionParser {
     this.skipWhitespace();
     if (this.peek('-')) {
       this.position += 1;
-      return { type: 'UNARY', operator: 'NEGATE', operand: this.parseExpression(4) };
+      return { type: 'UNARY', operator: 'NEGATE', operand: this.parseUnary() };
     }
     return this.parsePrimary();
   }
@@ -207,7 +177,7 @@ class SemanticExpressionParser {
     }
     const identifier = this.readIdentifier();
     if (identifier === undefined) {
-      throw new Error(`Expected expression near ${this.text.slice(this.position)}`);
+      throw new Error(`缺少运算内容，请检查数值、字段或函数参数。`);
     }
     if (identifier === 'TRUE') {
       return { type: 'LITERAL', value: { type: 'BOOLEAN', value: true } };
@@ -220,10 +190,10 @@ class SemanticExpressionParser {
     }
     if (this.peek('.')) {
       this.position += 1;
-      return this.fieldReference(identifier, this.requireIdentifier('field key'));
+      return this.fieldReference(identifier, this.requireIdentifier('字段键'));
     }
     if (!this.peek('(')) {
-      throw new Error(`Unexpected identifier ${identifier}`);
+      throw new Error(`无法识别名称 ${identifier}`);
     }
     return this.functionLikeExpression(identifier);
   }
@@ -250,9 +220,9 @@ class SemanticExpressionParser {
     }
     if (isAggregateOperation(functionKey)) {
       this.expect('(');
-      const scope = this.requireIdentifier('aggregate scope');
+      const scope = this.requireIdentifier('汇总范围');
       if (!isAggregateScope(scope)) {
-        throw new Error(`Unsupported aggregate scope ${scope}`);
+        throw new Error(`不支持的汇总范围 ${scope}`);
       }
       this.expect(':');
       const expression = this.parseExpression(0);
@@ -274,11 +244,11 @@ class SemanticExpressionParser {
 
   private lookupExpression(): ReportExpression {
     this.expect('(');
-    const datasetKey = this.requireIdentifier('lookup dataset');
+    const datasetKey = this.requireIdentifier('查找数据集');
     this.expect('.');
-    const keyField = this.requireIdentifier('lookup key field');
+    const keyField = this.requireIdentifier('查找键字段');
     this.expect('->');
-    const valueField = this.requireIdentifier('lookup value field');
+    const valueField = this.requireIdentifier('返回值字段');
     this.expect(',');
     const key = this.parseExpression(0);
     const defaultValue = this.readOptionalExpressionArgument();
@@ -288,7 +258,7 @@ class SemanticExpressionParser {
 
   private indexedLookupExpression(): ReportExpression {
     this.expect('(');
-    const indexKey = this.requireIdentifier('lookup index');
+    const indexKey = this.requireIdentifier('查找索引');
     this.expect(',');
     const key = this.parseExpression(0);
     const defaultValue = this.readOptionalExpressionArgument();
@@ -310,7 +280,7 @@ class SemanticExpressionParser {
     }
     this.expect(')');
     if (functionKey === 'IF' && args.length !== 3) {
-      throw new Error('IF requires exactly 3 arguments');
+      throw new Error('IF 需要条件、成立值和不成立值三个参数');
     }
     return args;
   }
@@ -328,7 +298,7 @@ class SemanticExpressionParser {
     const key = this.readKeyValue();
     this.expect(')');
     if (key.length === 0) {
-      throw new Error(`${functionKey} requires a key`);
+      throw new Error(`${functionKey} 需要指定键`);
     }
     return key;
   }
@@ -346,7 +316,7 @@ class SemanticExpressionParser {
           const value = this.text.slice(start, this.position).trim();
           this.position += 1;
           if (value.length === 0) {
-            throw new Error(`${functionKey} requires a value`);
+            throw new Error(`${functionKey} 需要填写值`);
           }
           return value;
         }
@@ -354,7 +324,7 @@ class SemanticExpressionParser {
       }
       this.position += 1;
     }
-    throw new Error(`Unclosed ${functionKey} expression`);
+    throw new Error(`${functionKey} 缺少右括号`);
   }
 
   private readKeyValue(): string {
@@ -371,7 +341,7 @@ class SemanticExpressionParser {
 
   private fieldReference(qualifier: string, fieldKey: string): ReportExpression {
     if (qualifier === 'ROW') {
-      throw new Error('Row references require an explicit repeat region key');
+      throw new Error('行引用需要指定重复区域键');
     }
     if (this.regionKeys.has(qualifier)) {
       return { type: 'ROW_FIELD_REF', regionKey: qualifier, fieldKey };
@@ -379,7 +349,7 @@ class SemanticExpressionParser {
     if (this.datasetKeys.size === 0 || this.datasetKeys.has(qualifier)) {
       return { type: 'DATASET_FIELD_REF', datasetKey: qualifier, fieldKey };
     }
-    throw new Error(`Unknown field qualifier ${qualifier}`);
+    throw new Error(`找不到数据集或重复区域 ${qualifier}`);
   }
 
   private readCellReference(): ReportExpression | undefined {
@@ -411,7 +381,7 @@ class SemanticExpressionParser {
         return JSON.parse(this.text.slice(start, this.position)) as string;
       }
     }
-    throw new Error('Unclosed string literal');
+    throw new Error('文本缺少结束引号');
   }
 
   private readNumber(): number | undefined {
@@ -423,36 +393,10 @@ class SemanticExpressionParser {
     return Number(match[0]);
   }
 
-  private readBinaryOperator():
-    | { operator: Extract<ReportExpression, { type: 'BINARY' }>['operator']; precedence: number; text: string }
-    | undefined {
-    const candidates = [
-      ['>=', 'GREATER_THAN_OR_EQUAL'],
-      ['<=', 'LESS_THAN_OR_EQUAL'],
-      ['<>', 'NOT_EQUAL'],
-      ['+', 'ADD'],
-      ['-', 'SUBTRACT'],
-      ['*', 'MULTIPLY'],
-      ['/', 'DIVIDE'],
-      ['%', 'MODULO'],
-      ['=', 'EQUAL'],
-      ['>', 'GREATER_THAN'],
-      ['<', 'LESS_THAN'],
-      ['AND', 'AND'],
-      ['OR', 'OR']
-    ] as const;
-    const current = this.text.slice(this.position).toUpperCase();
-    const match = candidates.find(([text]) => current.startsWith(text));
-    if (match === undefined) {
-      return undefined;
-    }
-    return { operator: match[1], precedence: binaryPrecedence(match[1]), text: match[0] };
-  }
-
   private requireIdentifier(label: string): string {
     const identifier = this.readIdentifier();
     if (identifier === undefined) {
-      throw new Error(`Expected ${label}`);
+      throw new Error(`请填写${label}`);
     }
     return identifier;
   }
@@ -470,7 +414,7 @@ class SemanticExpressionParser {
   private expect(token: string): void {
     this.skipWhitespace();
     if (!this.peek(token)) {
-      throw new Error(`Expected ${token}`);
+      throw new Error(`缺少符号“${token}”`);
     }
     this.position += token.length;
   }

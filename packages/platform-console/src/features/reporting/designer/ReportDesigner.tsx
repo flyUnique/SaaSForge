@@ -117,6 +117,7 @@ export function ReportDesigner({
   const singlePanel = useMediaQuery('(max-width: 1199px)');
   const compactToolbar = useMediaQuery('(max-width: 767px)');
   const panelGroupName = useId();
+  const formulaErrorId = useId();
   const {
     draft,
     validation,
@@ -1190,7 +1191,7 @@ export function ReportDesigner({
       message="报表视图目录加载失败"
       description="自定义视图暂时不可用。重新加载目录会保留当前报表内容。"
       action={<Button onClick={() => setRendererCatalogStatus('LOADING')}>重新加载视图目录</Button>} />}
-    {formulaError && <Alert type="error" showIcon message={formulaError} />}
+    {formulaError && <Alert type="error" showIcon message={<span id={formulaErrorId}>{formulaError}</span>} />}
     {warning && <Alert type="warning" showIcon closable message={warning} onClose={() => setWarning(undefined)} />}
     {singlePanel && (
       <Segmented<DesignerPanel>
@@ -1235,6 +1236,7 @@ export function ReportDesigner({
             <ReportFormulaBar
               key={`${draft.draftVersionId}:${sheet?.sheetKey}`}
               value={formula}
+              errorId={formulaError ? formulaErrorId : undefined}
               address={activeAddress}
               addressRef={addressInput}
               onLocate={locateCell}
