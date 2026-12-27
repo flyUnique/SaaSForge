@@ -63,9 +63,9 @@ describe('ChartEditor workspace', () => {
     render(<ChartEditor embedded permissions={{ canRead: true, canWrite: true, canPublish: true }} />);
     await selectChartOption('图表类型', type);
     await selectChartOption('Dataset', '销售 (sales)');
-    await screen.findByText('已加载 Dataset Version dataset-version');
+    await screen.findByText('已加载数据集版本 ID dataset-version');
     await selectChartOption('指标', '金额 (amount)');
-    await screen.findByText('已加载指标 metric-version');
+    await screen.findByText('已加载指标版本 ID metric-version');
     const save = screen.getByRole('button', { name: '保存草稿' });
     fireEvent.click(save);
     await waitFor(() => expect(screen.getByLabelText('编码')).toHaveFocus());
@@ -108,7 +108,7 @@ describe('ChartEditor workspace', () => {
       metricId: 'new', datasetId: 'dataset', currentPublishedVersionId: 'new-version', code: 'new', name: '新指标', enabled: true, versionNo: '1'
     }], pageNo: 1, pageSize: 50, total: 1, totalPages: 1, hasNext: false });
     render(<ChartEditor embedded versionId="chart-version" permissions={{ canRead: true, canWrite: true, canPublish: true }} />);
-    await screen.findByText('已加载指标 metric-version');
+    await screen.findByText('已加载指标版本 ID metric-version');
     let fail!: (cause: Error) => void;
     vi.mocked(biApi.getMetricVersion).mockImplementationOnce(() => new Promise<never>((_resolve, reject) => { fail = reject; }));
     await selectChartOption('指标', '新指标 (new)');
@@ -116,7 +116,7 @@ describe('ChartEditor workspace', () => {
     expect(submit).toBeDisabled();
     await act(async () => fail(new Error('模拟 503')));
     expect(await screen.findByText(/模拟 503/)).toBeVisible();
-    expect(screen.getByText('已加载指标 metric-version')).toBeVisible();
+    expect(screen.getByText('已加载指标版本 ID metric-version')).toBeVisible();
     expect(submit).toBeDisabled();
     fireEvent.click(submit);
     expect(save).not.toHaveBeenCalled();
@@ -133,13 +133,13 @@ describe('ChartEditor workspace', () => {
       metricId: code, datasetId: 'dataset', currentPublishedVersionId: code, code, name: code, enabled: true, versionNo: '1'
     })), pageNo: 1, pageSize: 50, total: 2, totalPages: 1, hasNext: false });
     render(<ChartEditor embedded versionId="chart-version" permissions={{ canRead: true, canWrite: true, canPublish: true }} />);
-    await screen.findByText('已加载指标 metric-version');
+    await screen.findByText('已加载指标版本 ID metric-version');
     let finish!: (value: BiMetricVersion) => void;
     vi.mocked(biApi.getMetricVersion).mockImplementationOnce(() => new Promise<BiMetricVersion>(resolve => { finish = resolve; }))
       .mockResolvedValueOnce({ ...metricVersion, versionId: 'two' });
     await selectChartOption('指标', 'one (one)');
     await selectChartOption('指标', 'two (two)');
-    await screen.findByText('已加载指标 two');
+    await screen.findByText('已加载指标版本 ID two');
     await act(async () => { finish({ ...metricVersion, versionId: 'one' }); });
     fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
     await waitFor(() => expect(save).toHaveBeenCalledWith('chart-version', expect.objectContaining({
@@ -152,7 +152,7 @@ describe('ChartEditor workspace', () => {
     const save = vi.spyOn(biApi, 'updateChartDraft').mockRejectedValueOnce(new ApiError('validation', 'changed', 409, 'BI_CHART_DEPENDENCY_CHANGED'))
       .mockRejectedValueOnce(new Error('stop at reviewed request'));
     render(<ChartEditor embedded versionId="chart-version" permissions={{ canRead: true, canWrite: true, canPublish: true }} />);
-    await screen.findByText('已加载指标 metric-version');
+    await screen.findByText('已加载指标版本 ID metric-version');
     await selectChartOption('图表类型', 'TABLE');
     fireEvent.click(await screen.findByRole('button', { name: '确认切换' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -163,13 +163,13 @@ describe('ChartEditor workspace', () => {
     fireEvent.click(submit);
     await screen.findByText(/发布版本已变更/);
     expect(submit).toBeDisabled();
-    expect(screen.getByText('已加载指标 metric-version')).toBeVisible();
+    expect(screen.getByText('已加载指标版本 ID metric-version')).toBeVisible();
     expect(biApi.updateChartMetadata).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '刷新可选版本' }));
     await waitFor(() => expect(biApi.listMetrics).toHaveBeenCalledTimes(2));
     vi.mocked(biApi.getMetricVersion).mockResolvedValue({ ...metricVersion, versionId: 'new-version' });
     await selectChartOption('指标', '更新的金额 (amount)');
-    await screen.findByText('已加载指标 new-version');
+    await screen.findByText('已加载指标版本 ID new-version');
     fireEvent.click(submit);
     await waitFor(() => expect(save).toHaveBeenLastCalledWith('chart-version', expect.objectContaining({
       chartType: 'TABLE', metrics: [{ metricVersionId: 'new-version', role: 'TABLE_COLUMN' }]
@@ -182,13 +182,13 @@ describe('ChartEditor workspace', () => {
       metrics: [...chartVersion.metrics, { metricVersionId: 'other', orderNo: 1, role: 'TABLE_COLUMN' }] });
     const save = vi.spyOn(biApi, 'updateChartDraft').mockRejectedValue(new Error('stop'));
     render(<ChartEditor embedded versionId="chart-version" permissions={{ canRead: true, canWrite: true, canPublish: true }} />);
-    await screen.findByText('已加载指标 metric-version');
+    await screen.findByText('已加载指标版本 ID metric-version');
     await selectChartOption('图表类型', 'KPI');
     fireEvent.click(await screen.findByRole('button', { name: '确认切换' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     fireEvent.mouseDown(selectedChartText('指标')!.querySelector('.ant-select-clear')!);
     await selectChartOption('指标', '金额 (amount)');
-    await screen.findByText('已加载指标 metric-version');
+    await screen.findByText('已加载指标版本 ID metric-version');
     fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls[0][1].metrics).toEqual([{ metricVersionId: 'metric-version', role: 'VALUE' }]);
@@ -202,7 +202,7 @@ describe('ChartEditor workspace', () => {
     vi.mocked(biApi.getChartVersion).mockResolvedValue({ ...chartVersion, chartType: 'TABLE', dimensions: [], metrics });
     const save = vi.spyOn(biApi, 'updateChartDraft').mockRejectedValue(new Error('stop'));
     render(<ChartEditor embedded versionId="chart-version" permissions={{ canRead: true, canWrite: true, canPublish: true }} />);
-    await screen.findByText('已加载指标 metric-version');
+    await screen.findByText('已加载指标版本 ID metric-version');
     await selectChartOption('图表类型', 'BAR');
     fireEvent.click(await screen.findByRole('button', { name: '确认切换' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -262,17 +262,17 @@ describe('ChartEditor workspace', () => {
     vi.mocked(biApi.getMetricVersion).mockImplementation(() => new Promise<BiMetricVersion>((resolve, reject) => { finishMetric = resolve; rejectMetric = reject; }));
     render(<ChartEditor embedded permissions={{ canRead: true, canWrite: true, canPublish: true }} />);
     await selectChartOption('Dataset', 'A (a)');
-    await screen.findByText('已加载 Dataset Version dataset-version');
+    await screen.findByText('已加载数据集版本 ID dataset-version');
     await selectChartOption('维度', '地区 (region)');
     await selectChartOption('指标', '金额 (amount)');
     await selectChartOption('Dataset', 'B (b)');
-    await screen.findByText('已加载 Dataset Version b-version');
+    await screen.findByText('已加载数据集版本 ID b-version');
     await act(async () => {
       if (outcome === 'success') { finishDimension(dimensionVersion); finishMetric(metricVersion); }
       else { rejectDimension(new Error('旧维度失败')); rejectMetric(new Error('旧指标失败')); }
     });
-    expect(screen.queryByText('已加载维度 dimension-version')).not.toBeInTheDocument();
-    expect(screen.queryByText('已加载指标 metric-version')).not.toBeInTheDocument();
+    expect(screen.queryByText('已加载维度版本 ID dimension-version')).not.toBeInTheDocument();
+    expect(screen.queryByText('已加载指标版本 ID metric-version')).not.toBeInTheDocument();
     expect(screen.queryByText('旧维度失败')).not.toBeInTheDocument();
     expect(screen.queryByText('旧指标失败')).not.toBeInTheDocument();
   });

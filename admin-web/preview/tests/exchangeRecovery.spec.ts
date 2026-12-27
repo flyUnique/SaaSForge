@@ -360,7 +360,7 @@ for (const phase of ['send', 'response'] as const) {
       }
       await expect(editor).toBeHidden();
       const row = page.locator('tr[data-row-key]').filter({ hasText: code });
-      await expect(row).toContainText('已发布版本 ' + id);
+      await expect(row).toContainText('已发布版本 ID ' + id);
       await expect(page.getByText('Query 已发布，可在 Dataset 中选择')).toBeHidden();
       await row.getByRole('button', { name: '编辑 ' + code }).click();
       await expect(editor.getByText('PUBLISHED', { exact: true })).toBeVisible();

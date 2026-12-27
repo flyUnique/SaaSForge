@@ -59,7 +59,7 @@ describe('semantic editor workspace', () => {
     const create = vi.spyOn(biApi, 'createDimension');
     render(<DimensionEditor embedded datasetVersion={datasetVersion} permissions={permissions} />);
 
-    expect(screen.getByText('数据集版本 201')).toBeInTheDocument();
+    expect(screen.getByText('数据集版本 ID 201')).toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: '来源列' })).toBeVisible();
     expect(screen.queryByRole('navigation', { name: /步骤/ })).not.toBeInTheDocument();
     expect(create).not.toHaveBeenCalled();
@@ -70,7 +70,7 @@ describe('semantic editor workspace', () => {
     render(<MetricEditor embedded datasetVersion={datasetVersion} permissions={permissions} />);
 
     expect(screen.getByText('尚未校验')).toBeVisible();
-    expect(screen.getByText('数据集版本 201')).toBeInTheDocument();
+    expect(screen.getByText('数据集版本 ID 201')).toBeInTheDocument();
     expect(create).not.toHaveBeenCalled();
   });
 });

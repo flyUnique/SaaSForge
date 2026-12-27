@@ -932,7 +932,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       title: '当前发布版本',
       key: 'currentPublishedVersionId',
       render: (_, item) => item.currentPublishedVersionId
-        ? <Tag color="green">{`已发布版本 ${item.currentPublishedVersionId}`}</Tag>
+        ? <Tag color="green">{`已发布版本 ID ${item.currentPublishedVersionId}`}</Tag>
         : <Typography.Text type="secondary">未发布</Typography.Text>
     },
     {
@@ -941,7 +941,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       render: (_, item) => {
         const pendingVersionId = item.pendingReviewVersionId ?? pendingDataSourceVersionIds[item.id];
         return pendingVersionId
-          ? <Tag color="gold">{`待审核新版本 ${pendingVersionId}`}</Tag>
+          ? <Tag color="gold">{`待审核新版本 ID ${pendingVersionId}`}</Tag>
           : <Typography.Text type="secondary">无</Typography.Text>;
       }
     },
@@ -1044,7 +1044,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       title: '当前发布版本',
       key: 'currentPublishedVersionId',
       render: (_, item) => item.currentPublishedVersionId
-        ? <Tag color="green">{`已发布版本 ${item.currentPublishedVersionId}`}</Tag>
+        ? <Tag color="green">{`已发布版本 ID ${item.currentPublishedVersionId}`}</Tag>
         : <Typography.Text type="secondary">{installedQueries[item.id] ? '无本地发布版本' : '未发布'}</Typography.Text>
     },
     {

@@ -141,7 +141,7 @@ export function DashboardDesigner({
       } catch {
         // Keep the pinned ID even when metadata is no longer available.
       }
-      return [id, `图表版本 ${id} 暂不可用`];
+      return [id, `图表版本 ID ${id} 暂不可用`];
     })).then(entries => { if (active) setPinnedLabels(Object.fromEntries(entries)); });
     return () => { active = false; };
   }, [offPageCharts, chartPage]);

@@ -262,7 +262,7 @@ describe('DatasetEditor', () => {
     render(<DatasetEditor embedded versionId="201" />);
     await screen.findByDisplayValue('销售数据集');
     expect(screen.getByText('historical_amount')).toBeInTheDocument();
-    expect(screen.getByText(/当前查询版本/)).toHaveTextContent(historicalQueryId);
+    expect(screen.getByText(/当前查询版本 ID/)).toHaveTextContent(historicalQueryId);
     await userEvent.setup().click(screen.getByRole('button', { name: '预览' }));
     expect(preview).toHaveBeenCalledWith('201', { viewerFilterValues: { selected_region: { type: 'STRING', value: 'HK' } } });
     expect(await screen.findByText('12.30')).toBeInTheDocument();
@@ -286,7 +286,7 @@ describe('DatasetEditor', () => {
     await user.click(query.closest('.ant-select')!.querySelector('.ant-select-clear')!);
     expect(screen.queryByText('new_amount')).not.toBeInTheDocument();
     expect(screen.queryByText('historical_amount')).not.toBeInTheDocument();
-    expect(screen.queryByText(/当前查询版本/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/当前查询版本 ID/)).not.toBeInTheDocument();
   });
 
   it('shows binding errors directly beside editable bindings', async () => {
@@ -308,6 +308,6 @@ describe('DatasetEditor', () => {
     expect(screen.getByText('参数必须绑定')).toBeVisible();
     expect(screen.getByRole('button', { name: '发布' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: '修复参数绑定' })).not.toBeInTheDocument();
-    expect(screen.getByText('当前查询版本')).toBeInTheDocument();
+    expect(screen.getByText('当前查询版本 ID')).toBeInTheDocument();
   });
 });

@@ -215,7 +215,7 @@ export function DimensionEditor({
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <BiEditorError message={error} />
         <BiDefinitionNotice version={loadedVersion} canWrite={permissions.canWrite} />
-        <Typography.Text type="secondary">数据集版本 {effectiveDatasetVersion.versionId}</Typography.Text>
+        <Typography.Text type="secondary">数据集版本 ID {effectiveDatasetVersion.versionId}</Typography.Text>
         <div>
         <Form scrollToFirstError={{ focus: true }} layout="vertical">
           <BiMetadataFields values={basics} fields={fields}

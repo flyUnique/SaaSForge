@@ -44,7 +44,7 @@ test('录入共享查询、解析 SQL、切换租户审阅发布，原租户的�
   await expect(row).toContainText('已发布版本');
   await expect(row.getByRole('button', { name: '编辑 user_daily_query' })).toBeFocused();
   await switchTenant(page, '演示租户');
-  await expect(row).toContainText('已发布版本 ' + pending.split(' / ')[1]);
+  await expect(row).toContainText('已发布版本 ID ' + pending.split(' / ')[1]);
   await row.getByText('版本历史').click();
   await expect(editor).toContainText('版本 1');
   await expect(editor.locator('.metadata-version-list li')).toContainText('已发布');
@@ -134,7 +134,7 @@ test('待审核数据源审批首版，切换租户核对独立历史，默认�
   await switchTenant(page, '演示租户');
   await main.getByRole('tab', { name: '数据源管理' }).click();
   await checkSource(true);
-  await expect(analytics).toContainText('已发布版本 602');
+  await expect(analytics).toContainText('已发布版本 ID 602');
   await expect(analytics.getByRole('button', { name: '授权当前租户 analytics' })).toBeDisabled();
   await main.getByText('创建默认数据源并提交审核').click();
   const db = main.locator('tr[data-row-key]:visible').filter({ hasText: 'CURRENT_APP_DB' });
@@ -613,7 +613,7 @@ test('连续保存查询，重开并提交最新草稿，审批后工作区和�
   await page.getByText('审批发布 Query', { exact: true }).click();
   await expect(page.getByText('PUBLISHED', { exact: true })).toBeVisible();
   await page.getByText('取消', { exact: true }).click();
-  await expect(row).toContainText('已发布版本 ' + version);
+  await expect(row).toContainText('已发布版本 ID ' + version);
   await row.getByRole('button', { name: '编辑 ' + code }).click();
   await expect(editor.getByText('2 / ' + version, { exact: true })).toBeVisible();
   await expect(limit).toHaveValue('128');

@@ -531,7 +531,7 @@ export function ChartEditor({
             </Select>
             {!readonly && datasetSearch.footer}
           </Form.Item>
-          {datasetVersion && <Typography.Text type="secondary">已加载 Dataset Version {datasetVersion.versionId}</Typography.Text>}
+          {datasetVersion && <Typography.Text type="secondary">已加载数据集版本 ID {datasetVersion.versionId}</Typography.Text>}
           <Form.Item label="维度">
             <Select {...dimensionSearch.selectProps} style={{ width: 220, maxWidth: '100%' }} placeholder="请选择维度"
               aria-label="维度"
@@ -564,7 +564,7 @@ export function ChartEditor({
               }}>保留原维度</Button>
             </Space>} />)}
           {dimensions.length > 1 && <Typography.Text type="secondary">另有 {dimensions.length - 1} 个维度，替换只影响首项，清空会移除全部维度。</Typography.Text>}
-          {dimensionVersion && <Typography.Text type="secondary">已加载维度 {dimensionVersion.versionId}</Typography.Text>}
+          {dimensionVersion && <Typography.Text type="secondary">已加载维度版本 ID {dimensionVersion.versionId}</Typography.Text>}
           <Form.Item label="指标">
             <Select {...metricSearch.selectProps} style={{ width: 220, maxWidth: '100%' }} placeholder="请选择指标"
               aria-label="指标"
@@ -597,7 +597,7 @@ export function ChartEditor({
               }}>保留原指标</Button>
             </Space>} />)}
           {metrics.length > 1 && <Typography.Text type="secondary">另有 {metrics.length - 1} 个指标，替换只影响首项，清空会移除全部指标。</Typography.Text>}
-          {metricVersion && <Typography.Text type="secondary">已加载指标 {metricVersion.versionId}</Typography.Text>}
+          {metricVersion && <Typography.Text type="secondary">已加载指标版本 ID {metricVersion.versionId}</Typography.Text>}
           </div>
           <div>
           <BiMetadataFields values={basics} fields={fields}

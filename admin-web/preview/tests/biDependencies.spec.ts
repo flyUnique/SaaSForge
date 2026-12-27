@@ -190,9 +190,9 @@ test('查询新版本发布后，旧数据集草稿须改选新版本才能继�
   await form.getByLabel('保存草稿').click();
   await expect(form).toBeHidden();
   const main = page.locator('main');
-  await expect(main).toContainText('当前查询版本 401');
+  await expect(main).toContainText('当前查询版本 ID 401');
   const copy = await mockClipboard(page);
-  await copy(main, '复制当前查询版本', '401');
+  await copy(main, '复制当前查询版本 ID', '401');
   const check = main.getByLabel('校验', { exact: true });
   await check.click();
   await expect(main.getByText('校验通过', { exact: true })).toBeVisible();
@@ -209,7 +209,7 @@ test('查询新版本发布后，旧数据集草稿须改选新版本才能继�
   await expect(query).toBeHidden();
   await openMenu(page, '/platform/bi/datasets');
   await main.locator('tr[data-row-key]').filter({ hasText: 'WEEKLY_SALES' }).getByText('编辑草稿').click();
-  await expect(main).toContainText('当前查询版本 401');
+  await expect(main).toContainText('当前查询版本 ID 401');
   await check.click();
   await expect(main).toContainText('版本已变化，请重新加载后再操作');
   await choose(

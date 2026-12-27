@@ -365,7 +365,7 @@ export function DatasetEditor({
       <BiEditorError message={error ?? previewError} />
       <BiDefinitionNotice version={version} canWrite={permissions.canWrite} />
       {displayedQueryVersionId ? <Typography.Text type="secondary">
-        当前查询版本 <CopyableText label="当前查询版本" value={displayedQueryVersionId} />
+        当前查询版本 ID <CopyableText label="当前查询版本 ID" value={displayedQueryVersionId} />
       </Typography.Text> : null}
       <div>
       <Form scrollToFirstError={{ focus: true }} layout="vertical">
