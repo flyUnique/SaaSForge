@@ -14,7 +14,7 @@ export function MetadataApplicationHistory({ history, pending, canRevert, onPage
       { title: '原因', dataIndex: 'reason', ellipsis: true },
       { title: '时间', dataIndex: 'appliedAt', render: (value: string) => new Date(value).toLocaleString() },
       { title: '操作人', dataIndex: 'appliedBy', render: (value: string) => <Typography.Text>{value}</Typography.Text> },
-      { title: '操作', key: 'action', render: (_, row) => row.operation === 'APPLY' && canRevert
+      { title: '操作', key: 'action', render: (_, row) => row.operation === 'APPLY' && canRevert && history?.pageNo === 1 && history.items[0].applicationId === row.applicationId
         ? <Button size="small" disabled={pending} onClick={(event) => onRevert(row.applicationId, event.currentTarget)}>预览撤回</Button> : '—' }
     ]} />;
 }

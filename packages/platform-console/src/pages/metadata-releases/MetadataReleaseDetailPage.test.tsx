@@ -171,7 +171,9 @@ describe('MetadataReleaseDetailPage', () => {
     await userEvent.click(await screen.findByRole('tab', { name: '正式应用' }));
     await userEvent.click(screen.getByRole('button', { name: '完成正式应用' }));
 
-    expect(await screen.findByRole('tab', { name: '发布结果', selected: true })).toBeVisible();
+    const result = await screen.findByRole('tab', { name: /发布结果$/, selected: true });
+    expect(result).toBeVisible();
+    expect(result).toHaveFocus();
     expect(screen.queryByRole('tab', { name: '验证与放量' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('路由草稿')).not.toBeInTheDocument();
     expect(screen.getByText('本次发布已完成')).toBeVisible();

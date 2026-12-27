@@ -1217,3 +1217,40 @@ test('看板跨环境发布按三张图表合并共享依赖，应用结果可�
   await expect(area).toHaveValue('华南');
   await expect(page.locator('.bi-dashboard-grid canvas')).toHaveCount(3);
 });
+
+test('正式应用和撤回回执中断时锁定输入，查询结果后只保留一次版本变化并定位发布结果', async ({ consolePage: page }) => {
+  const { main, dialog } = await install(page);
+  const applyPath = /\/metadata-releases\/installations\/1\/applications$/;
+  const revertPath = /\/metadata-releases\/applications\/\d+\/reverts$/;
+  const reason = dialog.getByLabel('操作原因');
+  const result = main.getByRole('tab', { name: '发布结果' });
+  async function uncertain(label: string, endpoint: RegExp, text: string) {
+    await interrupt(page, applyPath, 'send', 'GET');
+    await interrupt(page, endpoint, 'response');
+    await dialog.getByRole('button', { name: label, exact: true }).click();
+    const retry = dialog.getByRole('button', { name: '查询结果并重试' });
+    await expect(retry).toBeVisible();
+    await expect(reason).toBeDisabled();
+    await expect(reason).toHaveValue(text);
+    await expect(dialog.getByRole('button', { name: '重新预览' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+    await retry.click();
+    await expect(dialog).toBeHidden();
+    await expect(result).toBeFocused();
+  }
+  await main.getByRole('tab', { name: '正式应用' }).click();
+  await main.getByText('预览正式应用').click();
+  await reason.fill('核对应用回执');
+  await confirmReplacements(dialog);
+  await uncertain('应用为本地稳定版本', applyPath, '核对应用回执');
+  await main.getByText('应用历史 · 1 次').click();
+  await main.getByText('预览撤回').click();
+  await reason.fill('核对撤回回执');
+  await uncertain('确认撤回', revertPath, '核对撤回回执');
+  await main.getByText('应用历史 · 2 次').click();
+  await expect(main).toContainText('正式应用已撤回');
+  await expect(main.getByRole('button', { name: '预览撤回' })).toHaveCount(0);
+  await inspectDailyVersions(page, ['已发布', '草稿', '已撤销']);
+  await inspectDailyQuery(page, 1, 2);
+});

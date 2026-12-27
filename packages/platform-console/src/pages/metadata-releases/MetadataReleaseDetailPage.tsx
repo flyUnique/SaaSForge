@@ -90,7 +90,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   const [selectedTab, setSelectedTab] = useState<{ installationId: string; completed: boolean; key: string }>();
   const currentScope = useRef<string>();
   const workspace = useRef<HTMLDivElement>(null);
-  const focusAfterInstall = useRef(false);
+  const focusAfterRefresh = useRef(false);
   useLayoutEffect(() => {
     currentScope.current = scopeKey;
     return () => { currentScope.current = undefined; };
@@ -193,14 +193,14 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   const ready = installation?.state === 'READY';
   const releaseCompleted = Boolean(context?.releaseCompleted || completedInstallationId === installationId);
   useEffect(() => {
-    if (!focusAfterInstall.current) return;
+    if (!focusAfterRefresh.current) return;
     if (installTask.failed) {
-      focusAfterInstall.current = false;
+      focusAfterRefresh.current = false;
       return;
     }
-    // The old context is replaced after the READY record arrives. Wait for its own tabs.
+    // Installation and application refresh the context and replace the old workspace tabs.
     if (!ready || context?.installation.state !== 'READY') return;
-    focusAfterInstall.current = false;
+    focusAfterRefresh.current = false;
     focusDrawerResult(workspace.current?.querySelector<HTMLElement>('.metadata-installation-workspace [role="tab"][aria-selected="true"]') ?? null);
   }, [context, installTask.failed, ready]);
 
@@ -213,7 +213,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
     installTaskFailed={installTask.failed}
     installationStarted={installationStarted}
     requirements={context.environmentRequirements}
-    onInstallSubmitted={() => { focusAfterInstall.current = true; setInstallPending(true); }}
+    onInstallSubmitted={() => { focusAfterRefresh.current = true; setInstallPending(true); }}
     onInstallationVariant={(nextInstallationId) => navigate(
       '/platform/metadata-releases/installations/' + nextInstallationId,
       { replace: true, state: { listSource } }
@@ -245,6 +245,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
     ...(!releaseCompleted && ready && canReadRoute && context?.routes.length ? [{key:'route',label:'验证与放量',children:<Space direction="vertical" style={{width:'100%'}}>{context.routes.map(target=><MetadataRoutingPanel key={JSON.stringify(target.identity)} identity={{scope:target.identity.scope,resourceType:target.identity.resourceType,resourceKey:target.identity.resourceKey}} candidate={target.candidate} conditionValueEditor={target.identity.resourceType==='REPORT_VERSION' ? (condition,change,disabled)=>condition.dimension==='tenant' && (condition.operator==='EQ'||condition.operator==='IN') ? <RouteTenantSelect aria-label="匹配租户" value={condition.values} multiple={condition.operator==='IN'} disabled={disabled} onChange={values=>change({...condition,values})} /> : null : undefined} contextKey={scopeKey} permissions={{write:canWriteRoute,activate:canActivateRoute,pause:canPauseRoute,rollback:canRollbackRoute}} onChanged={()=>setPublicationChange(value=>value+1)}/>)}</Space>}] : []),
     ...(canReadApplication ? [{ key: 'application', label: releaseCompleted ? '发布结果' : '正式应用', children:
       <MetadataApplicationPanel installationId={installationId} onChanged={() => {
+        focusAfterRefresh.current = true;
         setCompletedInstallationId(installationId);
         setApplicationChange((value) => value + 1);
       }} /> }] : []),
@@ -305,7 +306,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
           if (currentScope.current !== scope) return;
           continuationKey.current = undefined;
           setContinuation({ jobId: job.jobId, versionNo: installation.versionNo });
-          focusAfterInstall.current = true;
+          focusAfterRefresh.current = true;
           setInstallPending(true);
         } : undefined}
       />}
