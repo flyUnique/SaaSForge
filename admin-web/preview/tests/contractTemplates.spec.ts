@@ -345,3 +345,34 @@ test('签署期限清空或输入小数时保留原稿，改为整天并保存�
   await drawer.getByRole('button', { name: '编辑版本 3' }).click();
   await expect(days).toHaveValue('12');
 });
+
+test('复制合同需保存自己的预览记录，只修改签署策略再次保存保留原预览，随后可校验发布', async ({
+  consolePage: page
+}) => {
+  const { button, drawer, editor } = await templates(page);
+  await button('管理版本 服务协议').click();
+  await drawer.getByText('新建草稿版本', { exact: true }).click();
+  const save = editor.getByRole('button', { name: '保存草稿' });
+  const validate = editor.getByRole('button', { name: '后端校验' });
+  await expect(validate).toBeDisabled();
+  await expect(editor).toContainText('保存草稿时会自动生成 PDF 预览');
+  await save.click();
+  await expect(validate).toBeEnabled();
+  await expect(editor).not.toContainText('保存草稿时会自动生成 PDF 预览');
+  await editor.getByText('并行签署', { exact: true }).click();
+  await editor.getByRole('checkbox', { name: /允许业务发起/ }).click();
+  await editor.getByLabel('签署期限（天）').fill('11');
+  await expect(validate).toBeDisabled();
+  await save.click();
+  await expect(validate).toBeEnabled();
+  await validate.click();
+  await editor.getByRole('button', { name: '发布版本' }).click();
+  await expect(editor).toContainText('已发布版本只读');
+  await expect(editor).toContainText('并行签署');
+  await expect(editor).toContainText('11 天');
+  const cell = (label: string) =>
+    editor.locator('.ant-descriptions-item-label:has-text("' + label + '") + .ant-descriptions-item-content');
+  await expect(cell('运行时可选')).toHaveText('不允许');
+  await expect(cell('预览页数')).toHaveText('2');
+  await expect(cell('预览校验值')).toContainText(/[a-f0-9]{64}/i);
+});

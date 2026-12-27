@@ -595,7 +595,8 @@ export function ContractTemplatePanel() {
         return;
       }
       let proof = previewProofFor(values, parsed.signFieldSchema, parsed.sampleData);
-      if (previewProofRequiredFor(values, parsed.signFieldSchema, parsed.sampleData) && !proof.previewId) {
+      const needsPreview = !selectedVersion.previewInputHash || previewProofRequiredFor(values, parsed.signFieldSchema, parsed.sampleData);
+      if (needsPreview && !proof.previewId) {
         const refreshed = await refreshPreviewFor(values, parsed.signFieldSchema, parsed.sampleData);
         proof = previewProofFromJob(refreshed);
         if (!proof.previewId) {
@@ -1054,7 +1055,7 @@ export function ContractTemplatePanel() {
           {versionWorkspace && selectedVersion && canManage && <>
             {selectedVersion.status === 'DRAFT' && <>
               <Button type="primary" loading={saving} onClick={() => draftForm.submit()}>保存草稿</Button>
-              <Button disabled={saving || draftDirty} onClick={() => void validateVersion()}>后端校验</Button>
+              <Button disabled={saving || draftDirty || !selectedVersion.previewInputHash} onClick={() => void validateVersion()}>后端校验</Button>
             </>}
             {selectedVersion.status === 'VALIDATED' && <Button type="primary" loading={saving} onClick={() => void publishVersion()}>发布版本</Button>}
           </>}
@@ -1348,6 +1349,10 @@ export function ContractTemplatePanel() {
 
     return (
       <Card title="草稿配置">
+        {!editorDisabled && !version.previewInputHash && (
+          <Alert type="info" showIcon style={{ marginBottom: 16 }}
+            message="此版本尚未保存预览。保存草稿时会自动生成 PDF 预览，保存后可进行后端校验。" />
+        )}
         <Form
           scrollToFirstError={{ focus: true }} form={draftForm}
           layout="vertical"

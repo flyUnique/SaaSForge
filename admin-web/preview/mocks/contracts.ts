@@ -218,6 +218,7 @@ export function createContracts(
       return null;
     }
     if (action === 'validate') {
+      if (!version.previewInputHash) throw new MockFailure('请生成 PDF 预览并保存草稿后再校验');
       const errors: string[] = [];
       if (!(version.signerSchema as Fields[]).length) errors.push('请选择签署人');
       if (!(version.signFieldSchema as Fields[]).length) errors.push('请设置签署区');
@@ -234,6 +235,14 @@ export function createContracts(
     if (method !== 'PUT') return;
     const options = (rows: unknown) => (rows as Fields[]).map((row) => ({ ...row, id: next() }));
     const preview = previews.proof(versionId, body);
+    if (preview) {
+      Object.assign(version, {
+        previewPdfChecksum: preview.pdfChecksum,
+        previewPageCount: preview.pageCount,
+        previewInputHash: preview.inputHash,
+        previewedAt: now()
+      });
+    }
     const fields = [
       'versionName',
       'documentTemplateId',
@@ -252,10 +261,6 @@ export function createContracts(
       status: 'DRAFT',
       validationStatus: 'PENDING',
       validationErrors: [],
-      previewPdfChecksum: preview?.pdfChecksum,
-      previewPageCount: preview?.pageCount,
-      previewInputHash: preview?.inputHash,
-      previewedAt: preview ? now() : undefined,
       signingPolicy: {
         id: next(),
         versionNo: rowVersionNo,
