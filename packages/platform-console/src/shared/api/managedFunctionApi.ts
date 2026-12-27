@@ -57,7 +57,8 @@ export async function publishManagedFunctionRoute(
         qualifier: target.qualifier,
         endpoint: target.endpoint,
         sessionRouting: target.sessionRouting,
-        timeout: target.timeout
+        // The server accepts short units only for integers.
+        timeout: /^\d+\.\d+s$/.test(target.timeout) ? `PT${target.timeout.toUpperCase()}` : target.timeout
       }))
     })
   }));
@@ -157,19 +158,16 @@ export function normalizeTimeout(value: string): string {
   if (!iso) {
     return trimmed;
   }
-  const hours = iso[1] ? Number(iso[1]) : 0;
-  const minutes = iso[2] ? Number(iso[2]) : 0;
-  const seconds = iso[3] ? Number(iso[3]) : 0;
-  if (hours > 0 && minutes === 0 && seconds === 0) {
-    return `${hours}h`;
+  const hours = Number(iso[1] ?? 0);
+  const minutes = Number(iso[2] ?? 0);
+  const seconds = Number(iso[3] ?? 0);
+  if (seconds > 0) {
+    return `${(hours * 60 + minutes) * 60 + seconds}s`;
   }
-  if (minutes > 0 && hours === 0 && seconds === 0) {
-    return `${minutes}m`;
+  if (minutes > 0) {
+    return `${hours * 60 + minutes}m`;
   }
-  if (seconds > 0 && hours === 0 && minutes === 0) {
-    return Number.isInteger(seconds) ? `${seconds}s` : `${seconds}s`;
-  }
-  return trimmed;
+  return hours > 0 ? `${hours}h` : trimmed;
 }
 
 function object(value: unknown, message: string): Record<string, unknown> {

@@ -1,7 +1,7 @@
+import { useState } from 'react';
 import { InputNumber, Select, Space } from 'antd';
 
 import {
-  formatTimeout,
   parseTimeoutParts,
   timeoutUnitOptions,
   type TimeoutUnit
@@ -11,37 +11,37 @@ type TimeoutDurationInputProps = {
   value?: string;
   onChange?: (value: string) => void;
   disabled?: boolean;
+  id?: string;
 };
 
 export function TimeoutDurationInput({
   value,
   onChange,
-  disabled
+  disabled,
+  ...inputProps
 }: TimeoutDurationInputProps) {
+  const [emptyUnit, setEmptyUnit] = useState<TimeoutUnit>('s');
   const parts = parseTimeoutParts(value);
+  const selectedUnit = value ? parts.unit : emptyUnit;
 
   function emit(amount: number | null, unit: TimeoutUnit) {
-    if (amount == null || amount <= 0) {
-      onChange?.(formatTimeout(1, unit));
-      return;
-    }
-    onChange?.(formatTimeout(amount, unit));
+    if (amount == null) setEmptyUnit(unit);
+    onChange?.(amount == null ? '' : `${amount}${unit}`);
   }
 
   return (
     <Space.Compact style={{ width: '100%' }}>
       <InputNumber
+        {...inputProps}
         aria-label="超时数值"
-        min={1}
-        precision={0}
         value={parts.amount}
         disabled={disabled}
         style={{ width: '60%' }}
-        onChange={(next) => emit(typeof next === 'number' ? next : null, parts.unit)}
+        onChange={(next) => emit(next, selectedUnit)}
       />
       <Select
         aria-label="超时单位"
-        value={parts.unit}
+        value={selectedUnit}
         disabled={disabled}
         options={timeoutUnitOptions}
         style={{ width: '40%' }}

@@ -22,7 +22,7 @@ export function createManagedFunctions() {
           weight: 1,
           enabled: true,
           sessionRouting: { type: 'NONE' },
-          timeout: '60s'
+          timeout: 'PT1M'
         }
       ]
     }
@@ -52,7 +52,7 @@ export function createManagedFunctions() {
         functionCode,
         metadataScope,
         routeConfigVersion,
-        targets,
+        targets: targets.map((target) => ({ ...target, timeout: responseDuration(target.timeout) })),
         versionNo,
         updatedAt: new Date().toISOString()
       };
@@ -68,4 +68,20 @@ export function createManagedFunctions() {
       return null;
     }
   };
+}
+
+// ManagedFunctionRouteController returns Duration.toString() even for shorthand input.
+function responseDuration(input: string) {
+  const short = /^(\d+)([smh])$/i.exec(input);
+  const iso = /^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/i.exec(input);
+  const unit = short?.[2].toLowerCase();
+  const hours = Number(unit === 'h' ? short?.[1] : (iso?.[1] ?? 0));
+  const minutes = Number(unit === 'm' ? short?.[1] : (iso?.[2] ?? 0));
+  const seconds = Number(unit === 's' ? short?.[1] : (iso?.[3] ?? 0));
+  const millis = ((hours * 60 + minutes) * 60 + Math.trunc(seconds)) * 1000 + Math.round((seconds % 1) * 1000);
+  if (!Number.isSafeInteger(millis) || millis <= 0) throw new MockFailure('超时时间无效');
+  const h = Math.floor(millis / 3600000);
+  const m = Math.floor(millis / 60000) % 60;
+  const s = (millis % 60000) / 1000;
+  return `PT${h ? h + 'H' : ''}${m ? m + 'M' : ''}${s ? s + 'S' : ''}`;
 }

@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { openMenu, test } from './console';
+import { choose, openMenu, test } from './console';
 
 async function routes(page: Page) {
   await openMenu(page, '/platform/managed-function-routes');
@@ -63,4 +63,46 @@ test('全局函数路由新建先校验 endpoint，取消确认后可以改为 A
   await expect(editor.getByLabel('App 共享', { exact: true })).toBeChecked();
   await expect(code).toHaveValue('primary');
   await expect(endpoint).toHaveValue('https://archive.example.invalid/run');
+});
+
+test('路由超时清空后拦截发布，取消确认保留输入，发布后按等效单位回显组合时长', async ({ consolePage: page }) => {
+  const { edit, editor, confirmation, publish } = await routes(page);
+  const amount = editor.getByRole('spinbutton', { name: '超时数值' });
+  const unit = editor.getByRole('combobox', { name: '超时单位' });
+  const submit = editor.getByRole('button', { name: '发布', exact: true });
+  await edit.click();
+  await amount.clear();
+  await submit.click();
+  await expect(editor.getByText('请设置超时时间')).toBeVisible();
+  await expect(confirmation).toBeHidden();
+  await expect(amount).toBeFocused();
+  await choose(page, unit, '秒');
+  await amount.fill('0');
+  await submit.click();
+  await expect(editor.getByText('超时时间必须大于 0')).toBeVisible();
+  await amount.fill('1.2345');
+  await submit.click();
+  await expect(editor.getByText('秒数最多保留三位小数')).toBeVisible();
+  await choose(page, unit, '分钟');
+  await submit.click();
+  await expect(editor.getByText('分钟和小时必须是整数')).toBeVisible();
+  await choose(page, unit, '秒');
+  await amount.fill('75');
+  await submit.click();
+  await confirmation.getByText('取消', { exact: true }).click();
+  await expect(amount).toHaveValue('75');
+  for (const [duration, label] of [
+    ['75', '秒'],
+    ['90', '分钟'],
+    ['2', '小时'],
+    ['60.125', '秒']
+  ]) {
+    await choose(page, unit, label);
+    await amount.fill(duration);
+    await publish();
+    await expect(editor).toBeHidden();
+    await edit.click();
+    await expect(amount).toHaveValue(duration);
+    await expect(editor.getByText(label, { exact: true })).toBeVisible();
+  }
 });

@@ -1,10 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getManagedFunctionRoute, publishManagedFunctionRoute } from './managedFunctionApi';
+import { getManagedFunctionRoute, normalizeTimeout, publishManagedFunctionRoute } from './managedFunctionApi';
 
 describe('managedFunctionApi', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['PT1M15S', '75s'],
+    ['PT1H30M', '90m'],
+    ['PT2H1M3.125S', '7263.125s'],
+    ['PT0.025S', '0.025s'],
+    ['PT1H', '1h'],
+    ['PT90S', '90s']
+  ])('converts a route timeout of %s to %s without rounding', (duration, expected) => {
+    expect(normalizeTimeout(duration)).toBe(expected);
   });
 
   it('rejects numeric duration seconds outside the current ISO duration response contract', async () => {
@@ -93,7 +104,7 @@ describe('managedFunctionApi', () => {
         qualifier: 'LATEST',
         endpoint: 'https://sandbox.example/invoke',
         sessionRouting: { type: 'HEADER', keyName: 'X-FC-Instance-Key' },
-        timeout: '60s'
+        timeout: '60.125s'
       }]
     });
 
@@ -101,6 +112,7 @@ describe('managedFunctionApi', () => {
     expect(JSON.parse(String(init.body))).toMatchObject({
       targets: [{
         platform: 'ALIYUN_FC',
+        timeout: 'PT60.125S',
         controlPlaneProfileCode: 'aliyun-sandbox',
         sessionRouting: { type: 'HEADER', keyName: 'X-FC-Instance-Key' }
       }]

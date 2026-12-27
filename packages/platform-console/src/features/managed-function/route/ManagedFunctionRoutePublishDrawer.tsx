@@ -30,6 +30,7 @@ import {
   transportOptions
 } from './managedFunctionRouteOptions';
 import { validateDirectHttpEndpoint } from './routeFieldValidation';
+import { validateTimeout } from './timeoutDuration';
 import { TimeoutDurationInput } from './TimeoutDurationInput';
 
 type DrawerMode = 'create' | 'edit';
@@ -153,70 +154,66 @@ export function ManagedFunctionRoutePublishDrawer({
       return;
     }
     const isCurrent = requests.begin('publishRoute');
-    try {
-      const values = await form.validateFields();
-      if (!isCurrent()) return;
-      const nextCode = values.functionCode?.trim();
-      const currentCode = (isCreate ? nextCode : functionCode)?.trim();
-      if (!currentCode || !nextCode) {
-        message.error('请填写 functionCode');
-        return;
-      }
-      if (!isCreate && route && values.routeConfigVersion.trim() === route.routeConfigVersion) {
-        message.error('routeConfigVersion 必须与当前版本不同');
-        return;
-      }
-      const renaming = !isCreate && nextCode !== currentCode;
-      await confirmAction({
-        title: isCreate ? '确认新建路由？' : renaming ? '确认重命名并发布？' : '确认发布路由？',
-        content: isCreate
-          ? '将创建新的 functionCode 路由并写入数据库，发布后各节点约 15 秒内生效。'
-          : renaming
-            ? `将把 ${currentCode} 重命名为 ${nextCode}，并整单替换 targets；业务调用方需同步改用新 functionCode。`
-            : '将整单替换该函数的全部 targets，发布后各节点约 15 秒内生效。',
-        okText: isCreate ? '新建' : '发布',
-        cancelText: '取消',
-        onConfirm: async () => {
-          if (!isCurrent()) return;
-          setSubmitting(true);
-          try {
-            await onPublish(currentCode, {
-              functionCode: nextCode,
-              metadataScope: values.metadataScope,
-              routeConfigVersion: values.routeConfigVersion.trim(),
-              expectedVersionNo: isCreate ? '0' : (route?.versionNo ?? '0'),
-              targets: values.targets.map(normalizeTargetPayload)
-            });
-            if (!isCurrent()) return;
-            message.success(isCreate ? '路由已创建' : renaming ? '路由已重命名并发布' : '路由已发布');
-            onPublished();
-            handleClose();
-          } catch (error) {
-            if (!isCurrent()) return;
-            if (error instanceof ApiError && error.status === 409) {
-              message.error(
-                isCreate || renaming
-                  ? 'functionCode 冲突或版本冲突，请刷新列表后重试'
-                  : '路由已被他人更新，已重新加载最新配置'
-              );
-              if (!isCreate && functionCode) {
-                await loadRoute(functionCode);
-              }
-              throw error;
-            }
-            message.error(resolveErrorMessage(error, isCreate ? '路由创建失败' : '路由发布失败'));
-            throw error;
-          } finally {
-            if (isCurrent()) setSubmitting(false);
-          }
-        }
-      });
-    } catch {
-      // validation errors are shown by Form
+    const values = await form.validateFields();
+    if (!isCurrent()) return;
+    const nextCode = values.functionCode?.trim();
+    const currentCode = (isCreate ? nextCode : functionCode)?.trim();
+    if (!currentCode || !nextCode) {
+      message.error('请填写 functionCode');
+      return;
     }
+    if (!isCreate && route && values.routeConfigVersion.trim() === route.routeConfigVersion) {
+      message.error('routeConfigVersion 必须与当前版本不同');
+      return;
+    }
+    const renaming = !isCreate && nextCode !== currentCode;
+    await confirmAction({
+      title: isCreate ? '确认新建路由？' : renaming ? '确认重命名并发布？' : '确认发布路由？',
+      content: isCreate
+        ? '将创建新的 functionCode 路由并写入数据库，发布后各节点约 15 秒内生效。'
+        : renaming
+          ? `将把 ${currentCode} 重命名为 ${nextCode}，并整单替换 targets；业务调用方需同步改用新 functionCode。`
+          : '将整单替换该函数的全部 targets，发布后各节点约 15 秒内生效。',
+      okText: isCreate ? '新建' : '发布',
+      cancelText: '取消',
+      onConfirm: async () => {
+        if (!isCurrent()) return;
+        setSubmitting(true);
+        try {
+          await onPublish(currentCode, {
+            functionCode: nextCode,
+            metadataScope: values.metadataScope,
+            routeConfigVersion: values.routeConfigVersion.trim(),
+            expectedVersionNo: isCreate ? '0' : (route?.versionNo ?? '0'),
+            targets: values.targets.map(normalizeTargetPayload)
+          });
+          if (!isCurrent()) return;
+          message.success(isCreate ? '路由已创建' : renaming ? '路由已重命名并发布' : '路由已发布');
+          onPublished();
+          handleClose();
+        } catch (error) {
+          if (!isCurrent()) return;
+          if (error instanceof ApiError && error.status === 409) {
+            message.error(
+              isCreate || renaming
+                ? 'functionCode 冲突或版本冲突，请刷新列表后重试'
+                : '路由已被他人更新，已重新加载最新配置'
+            );
+            if (!isCreate && functionCode) {
+              await loadRoute(functionCode);
+            }
+            throw error;
+          }
+          message.error(resolveErrorMessage(error, isCreate ? '路由创建失败' : '路由发布失败'));
+          throw error;
+        } finally {
+          if (isCurrent()) setSubmitting(false);
+        }
+      }
+    });
   }
 
-    const modalEditor1 = useEditorInteraction({ open: Boolean(open), identity: `${mode}:${functionCode ?? ''}`, busy: submitting, onClose: handleClose });
+  const modalEditor1 = useEditorInteraction({ open: Boolean(open), identity: `${mode}:${functionCode ?? ''}`, busy: submitting, onClose: handleClose });
 
   const navigation = useDraftNavigationGuard(Boolean(open && modalEditor1.dirty), undefined, { pending: open && modalEditor1.pending });
 
@@ -457,7 +454,7 @@ function TargetCard({
             <Form.Item
               name={[fieldName, 'timeout']}
               label="超时"
-              rules={[{ required: true, message: '请设置超时时间' }]}
+              rules={[{ required: true, message: '请设置超时时间' }, { validator: validateTimeout }]}
             >
               <TimeoutDurationInput />
             </Form.Item>
