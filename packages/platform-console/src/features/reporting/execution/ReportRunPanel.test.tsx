@@ -109,7 +109,10 @@ describe('ReportRunPanel', () => {
     }
     expect(read).toHaveBeenCalledTimes(3);
     read.mockResolvedValueOnce(execution('SUCCEEDED', true));
-    fireEvent.click(screen.getByRole('button', { name: '重试查询' }));
+    const retry = screen.getByRole('button', { name: '重试查询' });
+    retry.focus();
+    fireEvent.click(retry);
+    expect(screen.getByRole('button', { name: '运行报表' })).toHaveFocus();
     await act(async () => { await vi.advanceTimersByTimeAsync(10); });
     expect(screen.getByText('执行成功')).toBeInTheDocument();
     expect(submit).toHaveBeenCalledOnce();
@@ -174,6 +177,7 @@ describe('ReportRunPanel', () => {
     await user.click(await screen.findByRole('button', { name: '取消执行' }));
 
     expect(reportingApi.cancelExecution).toHaveBeenCalledWith('301');
+    await waitFor(() => expect(screen.getByRole('button', { name: '运行报表' })).toHaveFocus());
   });
 
   it('notifies a snapshot once even when its parent rerenders the callback', async () => {
@@ -240,8 +244,11 @@ describe('ReportRunPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '运行报表' }));
     await screen.findByText('network interrupted');
     fireEvent.change(screen.getByLabelText('amount'), { target: { value: '9' } });
-    fireEvent.click(screen.getByRole('button', { name: '重试原请求' }));
+    const retry = screen.getByRole('button', { name: '重试原请求' });
+    retry.focus();
+    fireEvent.click(retry);
     await screen.findByText('执行成功');
+    expect(screen.getByRole('button', { name: '运行报表' })).toHaveFocus();
     expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0]);
     expect(submit.mock.calls[1][1].parameters).toEqual({ amount: { type: 'NUMBER', value: 5 } });
   });
@@ -256,6 +263,26 @@ describe('ReportRunPanel', () => {
     expect(screen.getByText('耗时 2.0 秒')).toBeInTheDocument();
     expect(onExecutionChange).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'FAILED' }));
     expect(gateway.submitExecution.mock.calls[0][1].parameters).toEqual({ customer: { type: 'TEXT', value: '123' } });
+  });
+
+  it('leaves focus in the edited field when a cancellation finishes later', async () => {
+    let finish!: (next: ReportExecutionView) => void;
+    const gateway = {
+      submitExecution: vi.fn().mockResolvedValue(execution('QUEUED', false)),
+      cancelExecution: vi.fn().mockImplementation(() => new Promise<ReportExecutionView>(resolve => { finish = resolve; }))
+    };
+    const user = userEvent.setup();
+    render(<ReportRunPanel reportCode="test" gateway={gateway} definition={{ ...definition(),
+      parameters: [{ parameterKey: 'area', valueType: 'TEXT', required: false }]
+    }} />);
+    await user.click(screen.getByRole('button', { name: '运行报表' }));
+    await user.click(await screen.findByRole('button', { name: '取消执行' }));
+    const input = screen.getByLabelText('area');
+    await user.type(input, '华南');
+    await act(async () => { finish(execution('CANCELLED', false)); });
+    expect(screen.getByText('已取消')).toBeVisible();
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('华南');
   });
 
   it('does not resurrect a cancelled execution when an earlier poll finishes', async () => {

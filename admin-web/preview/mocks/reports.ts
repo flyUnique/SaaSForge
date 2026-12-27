@@ -24,6 +24,7 @@ import {
   advance,
   keywordMatches,
   matchesFields,
+  nextRevision,
   pageOf,
   record,
   withinRange,
@@ -310,7 +311,7 @@ export function createReportsDemo(
       nextTriggerAt: enabled ? nextOccurrence(String(body.cronExpression), String(body.timezone)) : null,
       createdAt: previous?.createdAt ?? updatedAt,
       updatedAt,
-      versionNo: String(Number(previous?.versionNo ?? 0) + 1)
+      versionNo: nextRevision(previous?.versionNo ?? '0')
     };
     if (previous) Object.assign(previous, item);
     else schedules.unshift(item);
@@ -470,7 +471,7 @@ export function createReportsDemo(
           lastTriggerAt: now(),
           lastExecutionId: result.id,
           lastSnapshotId: result.snapshotId,
-          versionNo: String(Number(item.versionNo) + 1)
+          versionNo: nextRevision(item.versionNo)
         });
         return result;
       }
@@ -521,7 +522,7 @@ export function createReportsDemo(
         currentPublishedVersionId: draft.id,
         currentDraftVersionId: null,
         updatedAt: now(),
-        versionNo: String(Number(report.versionNo) + 1)
+        versionNo: nextRevision(report.versionNo)
       });
       return draft;
     }
@@ -570,9 +571,10 @@ export function createReportsDemo(
       const item = record(executions, (row) => row.id === id);
       if (method === 'GET' && !action) return item;
       if (method === 'POST' && action === 'cancel') {
-        if (item.status !== 'RUNNING' && item.status !== 'QUEUED') throw new MockFailure('执行已结束');
+        if (item.status === 'CANCELLED') return item;
+        if (item.status !== 'RUNNING' && item.status !== 'QUEUED') throw new MockFailure('执行已结束', 409);
         running.delete(item.id);
-        Object.assign(item, { status: 'CANCELLED', finishedAt: now(), versionNo: String(Number(item.versionNo) + 1) });
+        Object.assign(item, { status: 'CANCELLED', finishedAt: now(), versionNo: nextRevision(item.versionNo) });
         return item;
       }
     }

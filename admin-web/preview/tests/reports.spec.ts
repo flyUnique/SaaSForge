@@ -837,3 +837,57 @@ test('平板和手机上通知与分享策略的标签不遮挡输入框，鼠�
   await button(dialog, '取消').click();
   await expect(dialog).toBeHidden();
 });
+
+test('取消回执丢失后可再次取消同一执行，焦点回运行且不会生成快照', async ({ consolePage: page }) => {
+  const row = page.locator('tr[data-row-key]').filter({ hasText: '风险周报' });
+  await button(row, '运行').click();
+  const run = button(page, '运行报表');
+  const cancel = button(page, '取消执行');
+  await expect(run).toBeVisible();
+  const finishRead = await holdRequest(page, /\/report-executions\/\d+$/, 'GET');
+  await interrupt(page, /\/report-executions\/\d+\/cancel$/, 'response');
+  await run.click();
+  await cancel.click();
+  await expect(page.getByText('网络异常', { exact: true })).toBeVisible();
+  await expect(cancel).toBeFocused();
+  await cancel.press('Enter');
+  await expect(page.getByText('已取消', { exact: true })).toBeVisible({ timeout: 3000 });
+  await finishRead();
+  await expect(run).toBeFocused();
+  await expect(cancel).toBeHidden();
+  await expect(page.getByText(/网络异常|执行已结束/)).toHaveCount(0);
+  await button(page, '返回报表列表').click();
+  const records = async (name: string) => {
+    await page.getByRole('tab', { name }).click();
+    return page.getByRole('tabpanel', { name }).locator('tr[data-row-key]').filter({ hasText: '风险周报' });
+  };
+  const executions = await records('执行记录');
+  await expect(executions).toHaveCount(2);
+  await expect(executions.filter({ hasText: '已取消' })).toHaveCount(1);
+  await expect(await records('快照记录')).toHaveCount(0);
+});
+test('提交响应丢失后按原请求重试，失焦按钮回到运行并只产生一次成功执行和快照', async ({ consolePage: page }) => {
+  const row = page.locator('tr[data-row-key]').filter({ hasText: '风险周报' });
+  await button(row, '运行').click();
+  const run = button(page, '运行报表');
+  await expect(run).toBeVisible();
+  await interrupt(page, /\/reports\/risk-weekly\/executions$/, 'response');
+  await run.click();
+  const retry = button(page, '重试原请求');
+  await retry.click();
+  await expect(retry).toBeHidden();
+  await expect(run).toBeFocused();
+  await expect(page.getByTestId('spreadsheet-viewer-grid')).toContainText('18260');
+  await button(page, '返回报表列表').click();
+  await page.getByRole('tab', { name: '执行记录' }).click();
+  const rows = page
+    .getByRole('tabpanel', { name: '执行记录' })
+    .locator('tr[data-row-key]')
+    .filter({ hasText: '风险周报' });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.filter({ hasText: '执行成功' })).toHaveCount(1);
+  await page.getByRole('tab', { name: '快照记录' }).click();
+  await expect(
+    page.getByRole('tabpanel', { name: '快照记录' }).locator('tr[data-row-key]').filter({ hasText: '风险周报' })
+  ).toHaveCount(1);
+});

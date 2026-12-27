@@ -9,6 +9,7 @@ import type { ReportExportFormat } from '../../../entities/reporting/snapshotTyp
 import { ApiError } from '../../../shared/api/httpClient';
 import { reportingApi } from '../../../shared/api/reportingApi';
 import { useMediaQuery } from '../../../shared/hooks/useMediaQuery';
+import { focusDrawerResult } from '../../../shared/utils/overlayFocus';
 import { executionStatuses } from '../management/reportPresentation';
 import { ReportParameterForm } from '../parameters/ReportParameterForm';
 import { createReportParameterInputs, parseReportParameters, type ReportParameterErrors } from '../parameters/reportParameters';
@@ -45,6 +46,9 @@ export function ReportRunPanel({ reportCode, embedded = false, reportVersionId, 
   const parametersId = useId();
   const parameterSection = useRef<HTMLDivElement>(null);
   const parameterToggle = useRef<HTMLButtonElement>(null);
+  const runButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const returnToRun = useRef(false);
   const focusFirstError = useRef(false);
   const [execution, setExecution] = useState<ReportExecutionView>();
   const [error, setError] = useState<string>();
@@ -63,6 +67,7 @@ export function ReportRunPanel({ reportCode, embedded = false, reportVersionId, 
   const parameterSignature = JSON.stringify([definition.parameters, initialParameters]);
 
   function accept(next: ReportExecutionView | undefined) {
+    returnToRun.current = !!next && terminalStatuses.has(next.status) && cancelButton.current === document.activeElement;
     activeExecution.current = next;
     setPollAttempt(0);
     setPollStop(undefined);
@@ -102,6 +107,11 @@ export function ReportRunPanel({ reportCode, embedded = false, reportVersionId, 
   }, [fieldErrors, collapsed]);
 
   const pending = execution !== undefined && !terminalStatuses.has(execution.status);
+  useEffect(() => {
+    if (!returnToRun.current || cancelling) return;
+    returnToRun.current = false;
+    focusDrawerResult(runButton.current);
+  }, [execution, cancelling]);
   const polling = pending && canReadExecution && !!gateway.getExecution && !pollStop;
   useEffect(() => {
     const getExecution = gateway.getExecution;
@@ -232,7 +242,7 @@ export function ReportRunPanel({ reportCode, embedded = false, reportVersionId, 
         {(!pending || polling) && elapsed !== undefined && Number.isFinite(elapsed) &&
           <Typography.Text type="secondary">耗时 {elapsed.toFixed(1)} 秒</Typography.Text>}
         {pending && canCancelExecution && gateway.cancelExecution && !pollStop?.missing &&
-          <Button size="small" danger loading={cancelling} disabled={submitting} onClick={() => void cancel()}>取消执行</Button>}
+          <Button ref={cancelButton} size="small" danger loading={cancelling} disabled={submitting} onClick={() => void cancel()}>取消执行</Button>}
       </div>}
       <Space wrap className="report-run__actions">
         {hasInputs && <>
@@ -245,7 +255,7 @@ export function ReportRunPanel({ reportCode, embedded = false, reportVersionId, 
               onClick={() => restoreValues(defaults)}>重置</Button>
           </Tooltip>}
         </>}
-        <Button aria-label="运行报表" type="primary" icon={<CaretRightOutlined aria-hidden />} loading={submitting}
+        <Button ref={runButton} aria-label="运行报表" type="primary" icon={<CaretRightOutlined aria-hidden />} loading={submitting}
           disabled={cancelling} onClick={() => void run()}>运行报表</Button>
       </Space>
     </header>
@@ -261,10 +271,17 @@ export function ReportRunPanel({ reportCode, embedded = false, reportVersionId, 
     {pending && (!canReadExecution || !gateway.getExecution) && <Alert type="info" showIcon message={`执行 ${execution.id} 已提交，当前无权查看执行状态。请联系管理员核对权限。`} />}
     {pending && canReadExecution && pollStop && <Alert type="warning" showIcon message={pollStop.message}
       description={`执行编号 ${execution.id}，页面显示最后一次获取的状态。`}
-      action={pollStop.retryable && <Button disabled={cancelling} onClick={() => { setPollAttempt(0); setPollStop(undefined); }}>重试查询</Button>} />}
+      action={pollStop.retryable && <Button disabled={cancelling} onClick={event => {
+        focusDrawerResult(runButton.current, event.currentTarget);
+        setPollAttempt(0);
+        setPollStop(undefined);
+      }}>重试查询</Button>} />}
     {polling && pollAttempt > 0 && <Alert type="warning" showIcon message="执行状态暂时不可用，正在重试查询。" />}
     {execution?.status === 'FAILED' && <Alert type="error" showIcon message={execution.errorMessage || execution.errorCode || '报表执行失败'} />}
-    {retryCommand && <Button disabled={submitting || cancelling} onClick={() => void run(true)}>重试原请求</Button>}
+    {retryCommand && <Button disabled={submitting || cancelling} onClick={event => {
+      focusDrawerResult(runButton.current, event.currentTarget);
+      void run(true);
+    }}>重试原请求</Button>}
     {snapshotId && (onExport || onPrint) && <Space wrap>
       {onExport && (['XLSX', 'PDF', 'PNG'] as const).map(format =>
         <Button key={format} onClick={() => onExport(format)}>{format}</Button>)}
