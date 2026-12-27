@@ -314,8 +314,9 @@ test('创建、保存、校验和发布配置草稿保留操作位置，比较�
   const diff = drawer.getByRole('region', { name: '版本差异' });
   await expect(diff).toContainText('版本 1 → 版本 2');
   const change = diff.getByRole('row').filter({ hasText: 'maxPages' });
-  await expect(change.getByRole('cell').nth(1)).toContainText('"maxPages": 20');
-  await expect(change.getByRole('cell').nth(2)).toContainText('"maxPages": 24');
+  await expect(change.getByRole('cell').first()).toHaveText('输入策略 / maxPages');
+  await expect(change.getByRole('cell').nth(1)).toHaveText('20');
+  await expect(change.getByRole('cell').nth(2)).toHaveText('24');
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   await expect(more).toBeFocused();

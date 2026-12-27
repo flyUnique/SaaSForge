@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
+import { historyResult } from '../mocks/history';
 import { demoDocumentSource } from '../mocks/documentSource';
 import { choose, openMenu, test } from './console';
 
@@ -485,6 +486,13 @@ test('配置新增、重复键改正、版本内容来回切换及差异比较�
   const comparison = revisions.getByRole('region', { name: '版本差异' });
   await expect(comparison).toContainText('North');
   await expect(comparison).toContainText('South');
+  const removed = comparison.getByRole('row').filter({ hasText: '模板设置 / backup' });
+  await expect(removed.getByRole('cell').nth(1)).toHaveText('North');
+  await expect(removed.getByRole('cell').nth(2)).toHaveText('（不存在）');
+  const changed = comparison.getByRole('row').filter({ hasText: '模板设置 / region' });
+  await expect(changed.getByRole('cell').nth(1)).toHaveText('East');
+  await expect(changed.getByRole('cell').nth(2)).toHaveText('South');
+  await expect(comparison).not.toContainText('templateCode');
   const tabs = revisions.getByRole('tab');
   await tabs.first().click();
   await expect(comparison).toBeHidden();
@@ -553,4 +561,49 @@ test('映射数组增删、转换规则和重复目标字段校验，保留原�
   await page.getByRole('dialog').filter({ hasText: '放弃未保存的修改' }).getByText('放弃修改', { exact: true }).click();
   await expect(editor).toBeHidden();
   await edit();
+});
+
+test('模板快照比较按 JSON 指针区分删除、空值和数组顺序，忽略同值对象的键顺序', () => {
+  const result = historyResult(
+    {
+      path: '/metadata-changes/DOCUMENT_TEMPLATE/1/versions/compare',
+      method: 'GET',
+      params: new URLSearchParams({ metadataScope: 'APP', leftId: '11', rightId: '12' }),
+      headers: new Headers(),
+      signal: new AbortController().signal,
+      body: {}
+    },
+    () => [
+      {
+        id: '11',
+        revisionNo: 1,
+        versionNo: '11',
+        status: 'PUBLISHED',
+        snapshot: {
+          template: { configPayload: { 'a/b': { '~key': null }, same: [{ b: 2, a: 1 }] } },
+          mappings: ['a', 'b']
+        }
+      },
+      {
+        id: '12',
+        revisionNo: 2,
+        versionNo: '12',
+        status: 'DRAFT',
+        schemaVersion: 2,
+        snapshot: {
+          template: { configPayload: { 'a/b': {}, same: [{ a: 1, b: 2 }] } },
+          mappings: ['b', 'a']
+        }
+      }
+    ]
+  );
+  expect(result).toEqual({
+    leftId: '11',
+    rightId: '12',
+    compatible: false,
+    differences: [
+      { path: '/mappings', beforeJson: '["a","b"]', afterJson: '["b","a"]' },
+      { path: '/template/configPayload/a~1b/~0key', beforeJson: 'null', afterJson: undefined }
+    ]
+  });
 });

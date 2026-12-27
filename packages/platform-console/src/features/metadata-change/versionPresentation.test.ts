@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { chronologicalVersions, contentFields, formatField, parseContent } from './versionPresentation';
+import { chronologicalVersions, contentFields, fieldLabel, formatField, parseContent } from './versionPresentation';
 import type { MetadataRevision } from '../../entities/metadata-change/types';
 
 it('keeps absent values distinct from null and empty strings even with a resource formatter', () => {
@@ -15,6 +15,18 @@ it('preserves unknown nested arrays, empty containers and JSON pointer escaping'
     { path: '/empty', label: 'empty', value: '{}' }
   ]);
   expect(parseContent('not JSON')).toEqual({ value: 'not JSON', formatted: 'not JSON', valid: false });
+});
+it('uses the closest field label for changed properties without formatting a child as its parent', () => {
+  const presentation = { fields: [
+    { path: '/config', label: '配置', formatValue: () => '父项' },
+    { path: '/config/rules', label: '匹配规则' },
+    { path: '/config/rules/enabled', label: '启用匹配' }
+  ] };
+  expect(fieldLabel('/config/rules/enabled', presentation)).toBe('启用匹配');
+  expect(fieldLabel('/config/rules/a~1b/~0key', presentation)).toBe('匹配规则 / a/b / ~key');
+  expect(fieldLabel('/configuration/mode', presentation)).toBe('configuration / mode');
+  expect(fieldLabel('/config/mode', presentation)).toBe('配置 / mode');
+  expect(formatField('A', '/config/mode', presentation)).toBe('A');
 });
 it('orders large version numbers without loss of precision', () => {
   const base = { identity: { scope: 'APP' as const, resourceType: 'CUSTOM', resourceKey: 'one' }, changedAt: '', current: false, canRestore: false };

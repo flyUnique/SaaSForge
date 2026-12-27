@@ -1,4 +1,5 @@
-import { MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import { canonicalJsonSource } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
+import { isRawNumber, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
 type Revision = {
   id: string;
@@ -26,6 +27,40 @@ export function isEffectiveVersion(
   return parent.enabled && parent.currentPublishedVersionId === versionId && status === 'PUBLISHED';
 }
 
+function objectNode(value: unknown): value is Fields {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && !isRawNumber(value);
+}
+
+function canonicalJson(value: unknown) {
+  return value === undefined ? undefined : canonicalJsonSource(JSON.stringify(value));
+}
+
+// MetadataSnapshotCodec descends into matching objects. Arrays are one ordered value,
+// and an absent property has no JSON text, unlike an explicit null.
+function differences(left: Fields, right: Fields) {
+  const changes: { path: string; beforeJson?: string; afterJson?: string }[] = [];
+  function compare(path: string, before: unknown, after: unknown) {
+    if (before === after) return;
+    if (objectNode(before) && objectNode(after)) {
+      const fields = new Set([...Object.keys(before), ...Object.keys(after)]);
+      for (const field of [...fields].sort()) {
+        const key = field.replace(/~/g, '~0').replace(/\//g, '~1');
+        compare(
+          path + '/' + key,
+          Object.prototype.hasOwnProperty.call(before, field) ? before[field] : undefined,
+          Object.prototype.hasOwnProperty.call(after, field) ? after[field] : undefined
+        );
+      }
+      return;
+    }
+    const beforeJson = canonicalJson(before);
+    const afterJson = canonicalJson(after);
+    if (beforeJson !== afterJson) changes.push({ path, beforeJson, afterJson });
+  }
+  compare('', left, right);
+  return changes;
+}
+
 // The history, comparison and publication drawers read the same records as their owning editors.
 export function historyResult(
   { path, method, params, body }: DemoRequest,
@@ -38,20 +73,13 @@ export function historyResult(
   if (revisionId === 'compare' && method === 'GET') {
     const leftId = params.get('leftId'),
       rightId = params.get('rightId');
-    const left = find(leftId).snapshot,
-      right = find(rightId).snapshot;
-    const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+    const left = find(leftId);
+    const right = find(rightId);
     return {
       leftId,
       rightId,
-      compatible: true,
-      differences: [...keys]
-        .map((key) => ({
-          path: '/' + key,
-          beforeJson: JSON.stringify(left[key]),
-          afterJson: JSON.stringify(right[key])
-        }))
-        .filter((item) => item.beforeJson !== item.afterJson)
+      compatible: (left.schemaVersion ?? 1) === (right.schemaVersion ?? 1),
+      differences: differences(left.snapshot, right.snapshot)
     };
   }
   if (publication === 'publication') {
@@ -85,7 +113,7 @@ export function historyResult(
       contentRevision: item.versionNo,
       snapshot: {
         schemaVersion: item.schemaVersion ?? 1,
-        canonicalJson: JSON.stringify(item.snapshot),
+        canonicalJson: canonicalJson(item.snapshot),
         digest: 'demo-' + item.id
       }
     }))

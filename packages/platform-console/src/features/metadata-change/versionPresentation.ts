@@ -7,8 +7,19 @@ export function versionLabel(revision: MetadataRevision): string {
 }
 
 export function fieldLabel(path: string, presentation?: MetadataVersionPresentation): string {
-  return presentation?.fields?.find(field => field.path === path)?.label
-    ?? (path === '' ? '内容' : path.split('/').slice(1).map(part => part.replace(/~1/g, '/').replace(/~0/g, '~')).join(' / '));
+  let prefix = '';
+  let label = '';
+  for (const field of presentation?.fields ?? []) {
+    if (field.path === path) return field.label;
+    if (field.path.length > prefix.length && path.startsWith(field.path + '/')) {
+      prefix = field.path;
+      label = field.label;
+    }
+  }
+  if (path === '') return '内容';
+  const parts = path.slice(prefix.length + 1).split('/').map(part => part.replace(/~1/g, '/').replace(/~0/g, '~'));
+  if (prefix) parts.unshift(label);
+  return parts.join(' / ');
 }
 
 export function formatField(value: unknown, path: string, presentation?: MetadataVersionPresentation, overview = false): string {
