@@ -1,3 +1,4 @@
+import { holdRead, interrupt } from './mockTransport';
 import { configureSheet } from './exchangeTemplate';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
@@ -272,6 +273,96 @@ test('扩展名正确但内容无效、缺少版本标记的工作簿都不能�
   expect(await reportFor('9104', Buffer.from(await unsigned.arrayBuffer()))).toContain(
     'EXCHANGE_SPREADSHEET_METADATA_MISSING'
   );
+});
+
+test('版本列表断线可重试，读取中关闭抽屉不受迟到结果影响', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/data-exchange');
+  await tab(page, '导入导出模板');
+  const opener = page.getByRole('button', { name: '管理模板 orders_import' });
+  const drawer = page.getByRole('dialog', { name: '模板管理 orders_import' });
+  const list = drawer.getByRole('region', { name: '数据交换模板版本' });
+  const request = /\/templates\/2\/versions$/;
+  await interrupt(page, request, 'send', 'GET');
+  await opener.click();
+  const retry = list.getByRole('button', { name: '重试' });
+  await expect(retry).toBeVisible({ timeout: 2800 });
+  await expect(list.getByRole('button', { name: '新建版本' })).toBeDisabled();
+  await retry.press('Enter');
+  await expect(list.getByRole('button', { name: '查看版本 1' })).toBeEnabled();
+  await expect(list).toBeFocused();
+  await expect(drawer.getByRole('alert')).toHaveCount(0);
+  await drawer.getByText('关闭模板管理').click();
+  await expect(opener).toBeFocused();
+
+  const resume = await holdRead(page, request);
+  await opener.click();
+  await expect(list).toHaveAttribute('aria-busy', 'true');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden({ timeout: 2500 });
+  await expect(opener).toBeFocused();
+  await resume();
+  await opener.press('Enter');
+  await expect(list.getByRole('button', { name: '查看版本 1' })).toBeEnabled();
+  await expect(drawer.getByRole('alert')).toHaveCount(0);
+});
+
+test('指定模板版本加载失败后仅重读原版本，回列表恢复对应行并清除地址中旧版本', async ({ consolePage: page }) => {
+  const drawer = await openTemplate(page);
+  await drawer.getByText('查看版本 1').click();
+  await interrupt(page, /\/template-versions\/702$/, 'send', 'GET');
+  await drawer.getByText('打开完整工作区').click();
+  const main = page.locator('main');
+  await expect(page).toHaveURL(/\/templates\/2\?.*version=702/);
+  const retry = main.getByRole('button', { name: '重试加载指定版本' });
+  await expect(retry).toBeVisible({ timeout: 2800 });
+  await expect(main.getByRole('alert')).toContainText('702');
+  await expect(main.getByLabel('模板配置值 1')).toHaveCount(0);
+  await expect(main.getByRole('button', { name: '新建版本' })).not.toBeEnabled();
+  await retry.press('Enter');
+  await expect(main.getByLabel('模板配置值 1')).toHaveValue('Sheet1');
+  await expect(main.getByLabel('模板配置值 1')).toBeDisabled();
+  await expect(main.getByRole('alert')).toHaveCount(0);
+  await expect(main.getByRole('tab', { name: '配置定义' })).toBeFocused();
+  await main.getByRole('button', { name: '返回版本列表' }).press('Enter');
+  const view = main.getByRole('button', { name: '查看版本 1', exact: true });
+  await expect(view).toBeFocused();
+  await expect(page).not.toHaveURL(/[?&]version=/);
+  await view.press('Enter');
+  await expect(page).toHaveURL(/[?&]version=702/);
+  await expect(main.getByLabel('模板配置值 1')).toHaveValue('Sheet1');
+});
+
+test('工作区新建版本后固定草稿链接，取消返回保留输入，放弃后重新打开只显示已保存内容', async ({
+  consolePage: page
+}) => {
+  const drawer = await openTemplate(page);
+  await drawer.getByText('打开完整工作区').click();
+  const main = page.locator('main');
+  const action = (name: string) => main.getByRole('button', { name, exact: true });
+  await action('新建版本').click();
+  await expect(main.getByText('orders', { exact: true })).toBeVisible();
+  await main.getByRole('spinbutton', { name: '超时秒数' }).fill('49');
+  await configureSheet(page, main, '原始工作表', ['订单号', '数量']);
+  await action('创建版本草稿').press('Enter');
+  await expect(action('保存模板配置')).toBeEnabled();
+  await expect(page).toHaveURL(/[?&]version=\d+/);
+  const pinned = page.url();
+  expect(pinned).not.toMatch(/[?&]version=702(?:&|$)/);
+  const sheet = main.getByLabel('模板配置值 1');
+  await sheet.fill('尚未保存的修改');
+  await action('返回版本列表').click();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(sheet).toHaveValue('尚未保存的修改');
+  await expect(page).toHaveURL(pinned);
+  await action('返回版本列表').click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(page).not.toHaveURL(/[?&]version=/);
+  await expect(action('查看版本 2')).toBeFocused();
+  await action('查看版本 2').press('Enter');
+  await expect(page).toHaveURL(pinned);
+  await expect(sheet).toHaveValue('原始工作表');
+  await expect(main.getByRole('row').filter({ hasText: '超时秒数' })).toContainText('49');
+  await expect(action('保存模板配置')).toBeEnabled();
 });
 
 test('从已筛选的模板进入指定版本工作区，返回后保留页签和筛选', async ({ consolePage: page }) => {

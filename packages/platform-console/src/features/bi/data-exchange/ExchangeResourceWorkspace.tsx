@@ -33,30 +33,39 @@ function OwnedWorkspace({ kind, id }: { kind: ExchangeWorkspaceKind; id: string 
   const [resource, setResource] = useState<ExchangeDataSource | ExchangeQuery | ExchangeTemplate>();
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
-  const versionId = new URLSearchParams(location.search).get('version') || undefined;
-  const returnTo = exchangeReturnPath(new URLSearchParams(location.search).get('returnTo'));
+  const search = new URLSearchParams(location.search);
+  const versionId = search.get('version') || undefined;
+  const validVersion = versionId === undefined || /^[1-9]\d*$/.test(versionId);
+  const returnTo = exchangeReturnPath(search.get('returnTo'));
+  // Selecting a template version keeps the loaded owner and the list's current page.
+  if (kind === 'template') search.delete('version');
+  const resourceSearch = kind === 'template' ? search.toString() : location.search;
   const onBack = useCallback(() => navigate(returnTo), [navigate, returnTo]);
-  const pinQueryVersion = useCallback((savedVersionId: string) => {
+  const pinVersion = useCallback((savedVersionId?: string) => {
     const search = new URLSearchParams(location.search);
-    if (search.get('version') === savedVersionId) { setAttempt(value => value + 1); return; }
-    search.set('version', savedVersionId);
+    if ((search.get('version') || undefined) === savedVersionId) {
+      if (kind === 'query') setAttempt(value => value + 1);
+      return;
+    }
+    if (savedVersionId) search.set('version', savedVersionId);
+    else search.delete('version');
     navigate({ pathname: location.pathname, search: search.toString(), hash: location.hash }, { replace: true, state: location.state });
-  }, [location.hash, location.pathname, location.search, location.state, navigate]);
+  }, [kind, location.hash, location.pathname, location.search, location.state, navigate]);
   useEffect(() => {
     let active = true;
     setResource(undefined); setError(undefined);
     if (!canRead) { setError('没有读取此资源的权限'); return; }
-    if (!/^[1-9]\d*$/.test(id) || (versionId !== undefined && !/^[1-9]\d*$/.test(versionId))) { setError('资源 ID 无效'); return; }
-    void (kind === 'source' ? getExchangeDataSource(id) : kind === 'template' ? getExchangeTemplate(id) : findWorkspaceQuery(id, canApprove, location.search, () => active))
+    if (!/^[1-9]\d*$/.test(id) || !validVersion) { setError('资源 ID 无效'); return; }
+    void (kind === 'source' ? getExchangeDataSource(id) : kind === 'template' ? getExchangeTemplate(id) : findWorkspaceQuery(id, canApprove, resourceSearch, () => active))
       .then(result => {
         if (!active) return;
-        const scope = new URLSearchParams(location.search).get('scope');
+        const scope = new URLSearchParams(resourceSearch).get('scope');
         if (result.metadataScope === 'TENANT' && result.tenantId !== tenantId) throw new Error('资源归属不属于当前租户，请返回列表重新打开。');
         if (result.id !== id || (scope && scope !== result.metadataScope)) throw new Error('资源归属或 ID 已变化，请返回列表重新打开。');
         setResource(result);
       }).catch(caught => { if (active) setError(caught instanceof Error ? caught.message : '工作区加载失败'); });
     return () => { active = false; };
-  }, [canRead, canApprove, kind, id, location.search, versionId, tenantId, attempt]);
+  }, [canRead, canApprove, kind, id, resourceSearch, validVersion, tenantId, attempt]);
   const owner = useMemo<ExchangeWorkspaceOwner | undefined>(() => !resource || kind === 'template' ? undefined : kind === 'source'
     ? { kind: 'source', resource: resource as ExchangeDataSource, versionId }
     : { kind: 'query', resource: resource as ExchangeQuery, versionId }, [kind, resource, versionId]);
@@ -72,6 +81,6 @@ function OwnedWorkspace({ kind, id }: { kind: ExchangeWorkspaceKind; id: string 
       </ManagementWorkspace>
     );
   }
-  if (kind === 'template') return <ExchangeTemplateDrawer template={resource as ExchangeTemplate} initialVersionId={versionId} presentation="workspace" onClose={onBack} onChanged={() => undefined} />;
-  return owner ? <ExchangeWorkbench key={attempt} workspace={owner} onBack={onBack} onQueryVersionSaved={pinQueryVersion} /> : null;
+  if (kind === 'template') return <ExchangeTemplateDrawer template={resource as ExchangeTemplate} initialVersionId={versionId} onVersionChange={pinVersion} presentation="workspace" onClose={onBack} onChanged={() => undefined} />;
+  return owner ? <ExchangeWorkbench key={attempt} workspace={owner} onBack={onBack} onQueryVersionSaved={pinVersion} /> : null;
 }

@@ -1,12 +1,12 @@
 import { CopyableText } from '../../../shared/design/CopyableText';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
-import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
+import { focusDrawerResult, restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import { ManagementWorkspace } from '../../../shared/design/ManagementWorkspace';
 import { DataTableShell } from '../../../shared/ui/DataTableShell/DataTableShell';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../../shared/hooks/useDraftNavigationGuard';
 import { DetailDrawer, type DrawerFocusReturnTarget } from '../../../shared/design/DetailDrawer';
 import { Alert, Button, Descriptions, Form, Input, InputNumber, Select, Space, Tag, Typography, Upload } from 'antd';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as api from '../../../shared/api/exchangeTemplateApi';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
@@ -37,27 +37,31 @@ const executionOptions: { value: NonNullable<api.ExchangeTemplateVersion['import
 const commitModeLabels = { ATOMIC: '全部成功后提交', PARTIAL: '允许部分提交' };
 const sourceLabels = { ONLINE: '在线配置', CODE: '代码登记' };
 
-export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentation = 'drawer', onOpenWorkspace, initialVersionId, returnFocusTo }: {
+export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentation = 'drawer', onOpenWorkspace, initialVersionId, onVersionChange, returnFocusTo }: {
   template: api.ExchangeTemplate;
   onClose: () => void;
   onChanged: () => void;
   presentation?: 'drawer' | 'workspace';
   onOpenWorkspace?: (versionId?: string) => void;
   initialVersionId?: string;
+  onVersionChange?: (versionId?: string) => void;
   returnFocusTo?: DrawerFocusReturnTarget;
 }) {
   const [versions, setVersions] = useState<api.ExchangeTemplateVersion[]>([]);
   const [version, setVersion] = useState<api.ExchangeTemplateVersion>();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [versionWorkspace, setVersionWorkspace] = useState(false);
   const versionEntries = useRef<Record<string, HTMLElement | null>>({});
-  const versionOrigin = useRef('new');
+  const selectedVersionId = useRef<string>();
+  const surface = useRef<HTMLDivElement>(null);
+  const returnEntry = useRef<string>();
+  const [routeTarget, setRouteTarget] = useState<string | null>();
   const [activeSection, setActiveSection] = useState('configuration');
-  const [draftDirty, setDraftDirty] = useState(false);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const [initialVersionLoading, setInitialVersionLoading] = useState(Boolean(initialVersionId));
+  const [listError, setListError] = useState<string>();
+  const [versionError, setVersionError] = useState<string>();
   const [error, setError] = useState<string>();
   const { message } = useFeedback();
   const [creating, setCreating] = useState(false);
@@ -86,33 +90,68 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
   const canArchive = usePermission(['data-exchange:template:archive']);
   const canDownload = usePermission(['data-exchange:template:download']);
   const editor = useEditorInteraction({ open: true, identity: template.id, busy: lock.pending, onClose });
+  const { dirty: draftDirty, markDirty, markClean } = editor;
   const navigation = useDraftNavigationGuard(draftDirty || lock.pending, onClose, { pending: lock.pending });
-  function markDirty() { setDraftDirty(true); editor.markDirty(); }
-  function markClean() { setDraftDirty(false); editor.markClean(); }
+  const versionWorkspace = creating || Boolean(version);
+  const resetEditor = useCallback((next?: api.ExchangeTemplateVersion, create = false) => {
+    selectedVersionId.current = next?.versionId;
+    markClean();
+    setVersion(next);
+    setCreating(create);
+    setDefinition(next?.definition ?? {});
+    setActiveSection('configuration');
+    setConfigDirty(false);
+    setFile(undefined);
+    setReason('');
+    setError(undefined);
+    setVersionError(undefined);
+  }, [markClean]);
   const editable = creating || version?.status === 'DRAFT';
   const load = useCallback(async () => {
-    const current = requests.begin('versions'); setLoading(true);
+    const current = requests.begin('versions');
+    setLoading(true);
+    setListError(undefined);
     try {
       const result = await api.listExchangeTemplateVersions(template.id, { pageNo: page, pageSize });
       if (!current()) return;
       if (result.items.some(item => item.resourceId !== template.id)) throw new Error('版本归属与当前模板不一致');
       setVersions(result.items); setTotal(result.total);
-      setVersion(previous => previous ? result.items.find(item => item.versionId === previous.versionId) ?? previous : result.items[0]);
-    } catch (caught) { if (current()) setError(errorText(caught)); }
+    } catch (caught) { if (current()) setListError(errorText(caught)); }
     finally { if (current()) setLoading(false); }
   }, [requests, template.id, page, pageSize]);
-  useEffect(() => {
-    if (!initialVersionId) return;
+  const loadVersion = useCallback(async (id: string) => {
     const current = requests.begin('initialVersion');
     setInitialVersionLoading(true);
-    void api.getExchangeTemplateVersion(initialVersionId).then(result => {
+    setVersionError(undefined);
+    try {
+      const result = await api.getExchangeTemplateVersion(id);
       if (!current()) return;
-      if (result.versionId !== initialVersionId) throw new Error('版本标识与请求不一致');
+      if (result.versionId !== id) throw new Error('版本标识与请求不一致');
       if (result.resourceId !== template.id) throw new Error('版本归属与当前模板不一致');
-      setVersion(result); setVersionWorkspace(true); setDefinition(result.definition);
-    }).catch(caught => { if (current()) setError(errorText(caught)); }).finally(() => { if (current()) setInitialVersionLoading(false); });
+      resetEditor(result);
+    } catch (caught) {
+      if (current()) setVersionError(errorText(caught));
+    } finally {
+      if (current()) setInitialVersionLoading(false);
+    }
+  }, [requests, template.id, resetEditor]);
+
+  useLayoutEffect(() => {
+    if (initialVersionId && initialVersionId === selectedVersionId.current) return;
+    resetEditor();
+    setInitialVersionLoading(false);
+    if (initialVersionId) void loadVersion(initialVersionId);
     return () => requests.invalidate('initialVersion');
-  }, [initialVersionId, template.id, requests]);
+  }, [initialVersionId, loadVersion, requests, resetEditor]);
+
+  // Wait for the router to acknowledge the selection before restoring a clickable list entry.
+  const routing = !!onVersionChange && routeTarget !== undefined && routeTarget !== (initialVersionId ?? null);
+  useEffect(() => {
+    if (routeTarget === undefined || lock.pending || draftDirty) return;
+    if (routing) onVersionChange(routeTarget ?? undefined);
+    else setRouteTarget(undefined);
+  }, [routeTarget, routing, lock.pending, draftDirty, onVersionChange]);
+
   useEffect(() => { void load(); return () => requests.invalidate('versions'); }, [load, requests]);
   useEffect(() => {
     const first = importCatalog.data?.[0];
@@ -120,7 +159,6 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       importHandlerCode: first.handlerCode, importCommitMode: first.supportedCommitModes[0]
     });
   }, [creating, importCatalog.data, settings]);
-  useEffect(() => { if (version && !creating) setDefinition(version.definition); }, [version, creating]);
   useEffect(() => () => { uploadController.current?.abort(); }, []);
 
   async function run(action: (isCurrent: () => boolean) => Promise<void>, reportInConfirmation = false) {
@@ -137,8 +175,8 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
     });
   }
   function selectVersion(next: api.ExchangeTemplateVersion) {
-    versionOrigin.current = next.versionId;
-    void editor.discard(() => { markClean(); setCreating(false); setVersionWorkspace(true); setActiveSection('configuration'); setConfigDirty(false); setVersion(next); setDefinition(next.definition); setFile(undefined); setReason(''); setError(undefined); });
+    resetEditor(next);
+    setRouteTarget(next.versionId);
   }
   async function createDraft(values: TemplateFields) {
     if (!creating || !canCreate || !ready) return;
@@ -147,7 +185,8 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       const next = await api.createExchangeTemplateVersion(template.id, { ...values, definition: input });
       if (!current()) return;
       if (next.resourceId !== template.id) throw new Error('版本归属与当前模板不一致');
-      setVersion(next); setCreating(false); setConfigDirty(false); setDefinition(next.definition); markClean(); message.success('版本草稿已创建');
+      selectVersion(next);
+      message.success('版本草稿已创建');
     });
   }
   function updateVersion(target: api.ExchangeTemplateVersion, action: (id: string) => Promise<api.ExchangeTemplateVersion>, reportInConfirmation = false) {
@@ -155,7 +194,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       const next = await action(target.versionId);
       if (!current()) return;
       if (next.resourceId !== template.id || next.versionId !== target.versionId) throw new Error('模板版本归属或标识不一致');
-      setVersion(next); setConfigDirty(false); markClean(); if (file) markDirty();
+      setVersion(next); setDefinition(next.definition); setConfigDirty(false); markClean(); if (file) markDirty();
     }, reportInConfirmation);
   }
 
@@ -182,7 +221,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       const next = await api.getExchangeTemplateVersion(selectedVersion.versionId);
       if (!current()) return;
       if (next.resourceId !== template.id || next.versionId !== selectedVersion.versionId) throw new Error('模板版本归属或标识不一致');
-      setVersion(next); setFile(undefined); markClean(); if (result.valid) message.success('工作簿已校验并封存');
+      setVersion(next); setDefinition(next.definition); setFile(undefined); markClean(); if (result.valid) message.success('工作簿已校验并封存');
       else setError(`工作簿校验未通过：${result.validationStatus}`);
     });
   }
@@ -195,33 +234,64 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       if (!current()) return;
       if (next.resourceId !== template.id || next.versionId !== version.versionId) throw new Error('模板版本归属或标识不一致');
       setVersion(next);
+      setDefinition(next.definition);
       if (result.valid) message.success('模板校验通过');
       else setError(`模板校验未通过：${result.validationStatus}`);
     });
   }
-  const busy = lock.pending || loading || initialVersionLoading;
-  const formVersion = creating ? undefined : version;
+  const busy = lock.pending || routing || initialVersionLoading || (!versionWorkspace && loading);
+  const listLocked = busy || Boolean(versionError || listError);
+  useLayoutEffect(() => {
+    if (versionWorkspace) {
+      const tab = surface.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null;
+      // A removed retry button can temporarily leave focus on the page's recovery target.
+      focusDrawerResult(tab, tab?.closest('main') ?? undefined);
+    }
+  }, [versionWorkspace]);
+  useLayoutEffect(() => {
+    const entry = returnEntry.current;
+    if (versionWorkspace || !entry || busy) return;
+    returnEntry.current = undefined;
+    restoreOverlayFocus(() => versionEntries.current[entry]
+      ?? surface.current?.querySelector<HTMLElement>('.data-table-shell[role="region"]'));
+  }, [versionWorkspace, busy, versionError]);
+
+  function returnToList() {
+    void editor.discard(() => {
+      returnEntry.current = version?.versionId ?? initialVersionId ?? 'new';
+      resetEditor();
+      setRouteTarget(null);
+    });
+  }
+
   const mode = Form.useWatch('processingMode', settings);
-  const effectiveMode = formVersion?.processingMode ?? mode;
+  const effectiveMode = version?.processingMode ?? mode;
   return <>
     {navigation.hasRouter && <DraftRouteGuard blocked={draftDirty || lock.pending} pending={lock.pending} />}
     <ExchangeTemplateSurface returnFocusTo={returnFocusTo} inline={presentation === 'workspace'} onBack={() => void navigation.onBack()} aria-label={`模板管理 ${template.templateCode}`} title={`模板管理 · ${template.templateCode}`} open width={736}
-    maskClosable={!busy} keyboard={!busy} closable={!busy} onClose={() => void editor.close()}
-    extra={<Space>{onOpenWorkspace && <Button disabled={busy} onClick={() => { const open = () => onOpenWorkspace(versionWorkspace && !creating ? version?.versionId : undefined); if (navigation.hasRouter) open(); else void editor.discard(open); }}>打开完整工作区</Button>}<Button disabled={busy} onClick={() => void editor.close()}>关闭模板管理</Button></Space>}>
-    <Space className={presentation === 'workspace' ? 'exchange-template-workspace' : undefined} direction="vertical" size={16} style={{ width: '100%' }}>
+    maskClosable={!lock.pending} keyboard={!lock.pending} closable={!lock.pending} onClose={() => void editor.close()}
+    extra={<Space>{onOpenWorkspace && <Button disabled={busy} onClick={() => { const open = () => onOpenWorkspace(versionWorkspace && !creating ? version?.versionId : undefined); if (navigation.hasRouter) open(); else void editor.discard(open); }}>打开完整工作区</Button>}<Button disabled={lock.pending} onClick={() => void editor.close()}>关闭模板管理</Button></Space>}>
+    <Space ref={surface} className={presentation === 'workspace' ? 'exchange-template-workspace' : undefined} direction="vertical" size={16} style={{ width: '100%' }}>
+      {initialVersionLoading && <span role="status">正在读取指定模板版本…</span>}
+      {versionError && initialVersionId && <Alert type="error" showIcon
+        message={`无法加载模板版本 ID ${initialVersionId}`} description={versionError}
+        action={<Space wrap>
+          <Button onClick={() => void loadVersion(initialVersionId)}>重试加载指定版本</Button>
+          <Button onClick={returnToList}>返回版本列表</Button>
+        </Space>} />}
       {error && <Alert type="error" showIcon message={error} />}
       <Descriptions size="small" items={[{ key: 'direction', label: '用途', children: template.direction === 'IMPORT' ? '导入' : '导出' },
         { key: 'metadataScope', label: '范围', children: template.metadataScope === 'APP' ? 'App共享' : '当前租户' }]} />
-      {!versionWorkspace && <DataTableShell recordLayout={{ title: 'versionNo', showTitleLabel: true, status: 'status' }} title="模板版本" ariaLabel="数据交换模板版本" dataSource={versions.map(row => ({ ...row, id: row.versionId }))} loading={loading}
+      {!versionWorkspace && <DataTableShell recordLayout={{ title: 'versionNo', showTitleLabel: true, status: 'status' }} title="模板版本" ariaLabel="数据交换模板版本" dataSource={versions.map(row => ({ ...row, id: row.versionId }))} loading={loading} error={listError} onRetry={() => void load()}
         pagination={{ pageNo: page, pageSize, total, onChange: (next, size) => { setPage(next); setPageSize(size); } }}
-        toolbar={canCreate && <Button ref={element => { versionEntries.current.new = element; }} disabled={busy} onClick={() => { versionOrigin.current = 'new'; markClean(); setVersionWorkspace(true); setActiveSection('configuration'); setCreating(true); setConfigDirty(false); setDefinition({}); setFile(undefined); setReason(''); setError(undefined); }}>新建版本</Button>}
+        toolbar={canCreate && <Button ref={element => { versionEntries.current.new = element; }} disabled={listLocked} onClick={() => resetEditor(undefined, true)}>新建版本</Button>}
         columns={[
           { title: '版本', dataIndex: 'versionNo' },
           { title: '状态', dataIndex: 'status', render: (_, row) => <Tag color={versionStatusColor(row.status)}>{versionStatusLabel(row.status)}</Tag> },
           { title: '来源', dataIndex: 'source', render: (_, row) => sourceLabels[row.source] },
-          { title: '操作', key: 'actions', render: (_, row) => <Button ref={element => { versionEntries.current[row.versionId] = element; }} disabled={busy} onClick={() => selectVersion(row)}>查看版本 {row.versionNo}</Button> }
+          { title: '操作', key: 'actions', render: (_, row) => <Button ref={element => { versionEntries.current[row.versionId] = element; }} disabled={listLocked} onClick={() => selectVersion(row)}>查看版本 {row.versionNo}</Button> }
         ]} />}
-      {versionWorkspace && (creating || version) && <ManagementWorkspace title={creating ? '新版本配置' : `版本 ${version?.versionNo}`} backLabel="返回版本列表" backDisabled={busy} onBack={() => void editor.discard(() => { markClean(); setVersionWorkspace(false); setCreating(false); setConfigDirty(false); setFile(undefined); setError(undefined); window.requestAnimationFrame(() => restoreOverlayFocus(() => versionEntries.current[versionOrigin.current])); })}>
+      {versionWorkspace && (creating || version) && <ManagementWorkspace title={creating ? '新版本配置' : `版本 ${version?.versionNo}`} backLabel="返回版本列表" backDisabled={busy} onBack={returnToList}>
         <ConsoleTabs tabListLabel="交换模板设置" activeKey={activeSection} onChange={setActiveSection} items={[
           { key: 'configuration', label: '配置定义', forceRender: true, children: <>
         <Form<TemplateFields> form={settings} name="exchange-template" initialValues={initialSettings} clearOnDestroy

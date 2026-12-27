@@ -14,12 +14,12 @@ beforeEach(() => {
  vi.spyOn(api, 'listExchangeImportHandlers').mockResolvedValue([{ handlerCode: 'handler', supportedCommitModes: ['ATOMIC'] }]);
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
-async function openVersion() { render(<ExchangeTemplateDrawer template={template} onClose={vi.fn()} onChanged={vi.fn()} />); fireEvent.click(await screen.findByRole('button', { name: '查看版本 2' })); return screen.findByRole('tab', { name: '配置定义' }); }
+async function openVersion() { render(<ExchangeTemplateDrawer template={template} onClose={vi.fn()} onChanged={vi.fn()} />); fireEvent.click(await screen.findByRole('button', { name: '查看版本 2' })); return screen.findByRole('tab', { name: /配置定义$/ }); }
 it('separates version management and preserves unfinished JSON across sections and cancelled return', async () => {
  render(<ExchangeTemplateDrawer template={template} onClose={vi.fn()} onChanged={vi.fn()} />);
  expect(await screen.findByRole('button', { name: '查看版本 2' })).toBeVisible(); expect(screen.queryByText('模板配置')).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('button', { name: '查看版本 2' })); fireEvent.click(await screen.findByRole('button', { name: /新增参数/ }));
- fireEvent.click(screen.getByRole('tab', { name: '模板工作簿' })); fireEvent.click(screen.getByRole('tab', { name: '配置定义' }));
+ fireEvent.click(screen.getByRole('tab', { name: '模板工作簿' })); fireEvent.click(screen.getByRole('tab', { name: /配置定义$/ }));
  expect(screen.getByLabelText('模板配置键 1')).toHaveValue(''); fireEvent.click(screen.getByRole('button', { name: '返回版本列表' }));
  fireEvent.click(await screen.findByRole('button', { name: '继续编辑' })); expect(screen.getByLabelText('模板配置键 1')).toHaveValue('');
 });
@@ -38,7 +38,7 @@ it('keeps the selected workbook across sections and submits its original binding
  vi.spyOn(api, 'getExchangeTemplateVersion').mockResolvedValue({ ...version, contentDigest: 'sealed', templateFileCode: 'file-code' });
  await openVersion(); fireEvent.click(screen.getByRole('tab', { name: '模板工作簿' }));
  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file] } }); await screen.findByText('sample.xlsx');
- fireEvent.click(screen.getByRole('tab', { name: '配置定义' })); fireEvent.click(screen.getByRole('tab', { name: '模板工作簿' }));
+ fireEvent.click(screen.getByRole('tab', { name: /配置定义$/ })); fireEvent.click(screen.getByRole('tab', { name: '模板工作簿' }));
  expect(await screen.findByText('sample.xlsx')).toBeVisible(); fireEvent.click(screen.getByRole('button', { name: '上传并封存工作簿' }));
  await waitFor(() => expect(seal).toHaveBeenCalledWith(version.versionId, 'exact-digest', 'file-code'));
  expect(upload).toHaveBeenCalledWith(file, 'exchange_template_version', version.versionId, 'EXCHANGE_TEMPLATE_SOURCE', expect.any(AbortSignal));
@@ -48,7 +48,7 @@ it('keeps the selected workbook across sections and submits its original binding
 it('keeps read-only viewers outside lifecycle mutations', async () => {
  access.write = false;
  await openVersion();
- const configuration = within(screen.getByRole('tabpanel', { name: '配置定义' }));
+ const configuration = within(screen.getByRole('tabpanel', { name: /配置定义$/ }));
  expect(configuration.getByText('严格模板导入')).toBeVisible();
  expect(configuration.getByText('草稿')).toBeVisible();
  expect(configuration.queryByText('exact-digest')).not.toBeInTheDocument();
@@ -95,5 +95,35 @@ it('keeps version selection locked until an explicitly requested historical vers
  await waitFor(() => expect(api.listExchangeTemplateVersions).toHaveBeenCalled());
  expect(entry).toBeDisabled();
  await act(async () => finish(version));
- expect(await screen.findByRole('tab', { name: '配置定义' })).toBeInTheDocument();
+ expect(await screen.findByRole('tab', { name: /配置定义$/ })).toBeInTheDocument();
+});
+
+it('only accepts the requested template and version on each retry', async () => {
+ const get = vi.spyOn(api, 'getExchangeTemplateVersion')
+   .mockResolvedValueOnce({ ...version, resourceId: '399' })
+   .mockResolvedValueOnce({ ...version, versionId: '998' })
+   .mockResolvedValueOnce(version);
+ render(<ExchangeTemplateDrawer template={template} initialVersionId={version.versionId} presentation="workspace" onClose={vi.fn()} onChanged={vi.fn()} />);
+ for (const message of ['版本归属与当前模板不一致', '版本标识与请求不一致']) {
+   expect(await screen.findByText(message)).toBeVisible();
+   expect(screen.getByRole('button', { name: '查看版本 2' })).toBeDisabled();
+   expect(screen.queryByRole('tab', { name: /配置定义$/ })).not.toBeInTheDocument();
+   fireEvent.click(screen.getByRole('button', { name: '重试加载指定版本' }));
+ }
+ expect(await screen.findByRole('tab', { name: /配置定义$/ })).toHaveFocus();
+ expect(get.mock.calls.map(([id]) => id)).toEqual(Array(3).fill(version.versionId));
+ expect(api.listExchangeTemplateVersions).toHaveBeenCalledOnce();
+});
+
+it('keeps the confirmed version read-only when an older list response arrives later', async () => {
+ type Result = Awaited<ReturnType<typeof api.listExchangeTemplateVersions>>;
+ let finish!: (page: Result) => void;
+ vi.mocked(api.listExchangeTemplateVersions).mockImplementation(() => new Promise<Result>(resolve => { finish = resolve; }));
+ vi.spyOn(api, 'getExchangeTemplateVersion').mockResolvedValue({ ...version, status: 'PUBLISHED', contentDigest: 'published' });
+ render(<ExchangeTemplateDrawer template={template} initialVersionId={version.versionId} presentation="workspace" onClose={vi.fn()} onChanged={vi.fn()} />);
+ fireEvent.click(await screen.findByRole('tab', { name: '校验与发布' }));
+ await act(async () => finish({ items: [version], total: 1, pageNo: 1, pageSize: 10, totalPages: 1, hasNext: false }));
+ expect(screen.getByText('published')).toBeVisible();
+ expect(screen.getByRole('button', { name: '归档版本' })).toBeEnabled();
+ expect(screen.queryByRole('button', { name: '提交审核' })).not.toBeInTheDocument();
 });
