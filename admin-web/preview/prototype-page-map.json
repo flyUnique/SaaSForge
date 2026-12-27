@@ -571,7 +571,8 @@
         "agents.spec.ts",
         "agentResources.spec.ts",
         "agentRuns.spec.ts",
-        "agentRecovery.spec.ts"
+        "agentRecovery.spec.ts",
+        "studio.spec.ts"
       ]
     },
     {
@@ -594,7 +595,8 @@
       "rendering": "production-component",
       "tests": [
         "ai.spec.ts",
-        "aiScope.spec.ts"
+        "aiScope.spec.ts",
+        "studio.spec.ts"
       ]
     },
     {

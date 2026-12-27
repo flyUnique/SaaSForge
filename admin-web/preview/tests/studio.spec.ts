@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { choose, openMenu, test } from './console';
+import { interrupt } from './mockTransport';
 
 export async function openStudio(page: Page) {
   await openMenu(page, '/platform/agents');
@@ -178,7 +179,7 @@ test('输出 Schema 错误在切换页签后仍可修正，主动保存后重新
   const { main, instruction } = await openStudio(page);
   const tab = (name: string) => main.getByRole('tab', { name, exact: true });
   const button = (name: string) => main.getByRole('button', { name, exact: true });
-  const number = (name: string) => main.getByRole('spinbutton', { name, exact: true });
+  const number = (name: string) => main.getByLabel(name, { exact: true });
   const schema = main.getByRole('textbox', { name: '输出 JSON Schema' });
   await schema.fill('{"type":');
   await expect(schema).toHaveAttribute('aria-invalid', 'true');
@@ -481,4 +482,84 @@ test('工作室发布到已停用别名，再回滚只改变目标版本，必�
   await expect(drawer).toContainText('目标版本 ID 101');
   await change('启用');
   await expect(previous).toContainText('已启用');
+});
+
+async function optimize(page: Page) {
+  const { main, instruction, action } = await openStudio(page);
+  await action('优化指令').click();
+  const drawer = page.getByRole('dialog', { name: 'AI 指令优化' });
+  const goal = drawer.getByLabel('指令优化目标');
+  const suggestion = drawer.getByLabel('优化后的指令');
+  const click = (name: string) => drawer.getByText(name, { exact: true }).click();
+  const generate = () => click('生成优化建议');
+  return { main, instruction, drawer, goal, suggestion, click, generate };
+}
+
+test('指令优化响应中断后重试复用调用记录，输入和目标按实际字段展示', async ({ consolePage: page }) => {
+  const { main, instruction, drawer, goal, click, generate } = await optimize(page);
+  const currentPrompt = (await instruction.inputValue()).trim();
+  await goal.fill('  核对附件与缺失项  ');
+  await interrupt(page, /\/draft\/prompt-optimizations$/, 'response');
+  await generate();
+  await expect(drawer).toContainText(/Failed to fetch|网络|请求失败/);
+  await expect(drawer.getByText('应用到草稿')).toHaveCount(0);
+  await generate();
+  await expect(drawer).toContainText('优化建议已生成');
+  const id = (await drawer.getByText(/调用 ID：\d+/).innerText()).split('：')[1];
+  await click('查看调用记录');
+  await expect(page).toHaveURL(new RegExp('ai/invocations[?]invocationId=' + id + '$'));
+  const detail = page.getByRole('dialog').last();
+  await expect(detail).toContainText(currentPrompt);
+  await expect(detail).toContainText('核对附件与缺失项');
+  await expect(detail).toContainText('variables');
+  await expect(detail).toContainText('currentPrompt');
+  await expect(detail).toContainText('optimizationGoal');
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  await main.getByText('重置', { exact: true }).click();
+  await main.getByLabel('业务类型').fill('AGENT_DEFINITION');
+  await main.getByText('查询', { exact: true }).click();
+  const rows = main.locator('tr[data-row-key]');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toHaveAttribute('data-row-key', id);
+});
+
+test('指令优化目标校验、重生成、清除和放弃确认保留编辑，恢复目标后可应用', async ({ consolePage: page }) => {
+  const { main, instruction, drawer, goal, suggestion, click, generate } = await optimize(page);
+  const apply = drawer.getByRole('button', { name: '应用到草稿' });
+  const choice = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await goal.fill('  ');
+  await expect(drawer).toContainText('请填写优化目标');
+  await expect(drawer.getByRole('button', { name: /生成优化建议/ })).toBeDisabled();
+  await goal.fill('补上页码');
+  await generate();
+  const trace = drawer.getByText(/调用 ID：\d+/);
+  const first = await trace.innerText();
+  await suggestion.fill('  ');
+  await expect(apply).toBeDisabled();
+  const edited = '列出具体条款、页码和待补充材料';
+  await suggestion.fill(edited);
+  await click('清除建议');
+  await choice('继续编辑');
+  await expect(suggestion).toHaveValue(edited);
+  await generate();
+  await choice('继续编辑');
+  await expect(trace).toHaveText(first);
+  await expect(suggestion).toHaveValue(edited);
+  await generate();
+  await choice('继续生成');
+  await expect(trace).not.toHaveText(first);
+  await expect(suggestion).toHaveValue(/补上页码/);
+  await suggestion.fill(edited);
+  await drawer.getByRole('button', { name: '关闭' }).last().click();
+  await choice('继续编辑');
+  await goal.fill('只列日期');
+  await expect(apply).toBeDisabled();
+  await expect(drawer).toContainText('以下是上一次生成的建议');
+  await click('恢复原目标');
+  await expect(goal).toHaveValue('补上页码');
+  await expect(suggestion).toHaveValue(edited);
+  await apply.click();
+  await expect(drawer).toBeHidden();
+  await expect(instruction).toHaveValue(edited);
+  await expect(main).toContainText('已保存');
 });

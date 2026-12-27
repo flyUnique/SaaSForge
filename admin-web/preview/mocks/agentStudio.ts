@@ -24,6 +24,7 @@ export function createAgentStudio(
 ) {
   const { next } = catalog;
   const receipts = new Map<string, Fields>();
+  const optimizations = new Map<string, { currentPrompt: string; optimizationGoal: string; result: Fields }>();
   const schedules: { bindingId: string; definitionId: string; aliasName: unknown; input: unknown; plan: Fields }[] = [];
   function view({ bindingId, definitionId, aliasName, input, plan }: (typeof schedules)[number]) {
     const { id: scheduleId, scheduleName: name, cronExpression, timezone, status, nextTriggerAt, lastTriggerAt } = plan;
@@ -286,19 +287,32 @@ export function createAgentStudio(
     if (action === 'materialize') return materialize(agent, body.expectedDraftVersionNo);
     if (action === 'publish') return publish(agent, body);
     if (action === 'prompt-optimizations') {
+      const currentPrompt = String(body.instruction ?? '').trim();
+      const optimizationGoal = String(body.goal ?? '').trim();
+      const requestId = String(body.idempotencyKey ?? '').trim();
+      if (!currentPrompt || !optimizationGoal || !requestId) throw new MockFailure('请提供指令、优化目标和请求标识');
+      const operation = agentOperationKey(definition.metadataScope, requestId, id);
+      const previous = optimizations.get(operation);
+      if (previous) {
+        if (previous.currentPrompt !== currentPrompt || previous.optimizationGoal !== optimizationGoal)
+          throw new MockFailure('同一请求标识不能用于不同的指令或目标', 400, 'AI_IDEMPOTENCY_CONFLICT');
+        return { ...previous.result, idempotent: true };
+      }
       const optimizedPrompt =
-        String(body.instruction).trim() +
+        currentPrompt +
         '\n\n请按以下目标组织答复。\n' +
-        String(body.goal).trim() +
+        optimizationGoal +
         '\n逐项列出依据和待确认的问题，避免猜测缺失信息。';
       const result = { optimizedPrompt, explanation: '补充目标、依据和不确定信息的处理方式。' };
       const invocationId = ai.trace(
         id,
-        { instruction: body.instruction, goal: body.goal },
+        { variables: { currentPrompt, optimizationGoal } },
         result,
         'agent-prompt-optimizer'
       );
-      return { invocationId, ...result, idempotent: false };
+      const response = { invocationId, ...result, idempotent: false };
+      optimizations.set(operation, { currentPrompt, optimizationGoal, result: response });
+      return response;
     }
   }
   return { handle, materialize, schedules };

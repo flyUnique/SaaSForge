@@ -54,9 +54,10 @@ const suites = [
   [/^platform\/metadata-releases(?:\/.*)?$/, 'releases', 'linkedTabs'],
   [/^platform\/tenants$/, 'tenants', 'tenantInitialization', 'tenantAccess', 'tenantMembers', 'tenantLifecycle'],
   [/^platform\/tenant-app-initialization$/, 'tenants', 'tenantInitialization', 'tenantPublication'],
-  [/^platform\/agents$/, 'agents', 'agentResources', 'agentRuns', 'agentRecovery'],
+  [/^platform\/agents$/, 'agents', 'agentResources', 'agentRuns', 'agentRecovery', 'studio'],
   [/^platform\/agents\/:definitionId\/studio$/, 'studio', 'agentResources', 'agentRecovery'],
-  [/^platform\/ai\/(?:models|invocations|use-cases)$/, 'ai', 'aiScope'],
+  [/^platform\/ai\/(?:models|use-cases)$/, 'ai', 'aiScope'],
+  [/^platform\/ai\/invocations$/, 'ai', 'aiScope', 'studio'],
   [/^platform\/im(?:\/operations)?$/, 'im', 'imAccess'],
   [/^platform\/im\/(?:bindings|channels)$/, 'imChannels']
 ];
