@@ -16,8 +16,25 @@ import {
   type JsonEntry
 } from './jsonObjectEditorModel';
 
+export type JsonObjectIssue = {
+  path: string[];
+  field: 'key' | 'value';
+  message: string;
+};
+
+function locateIssue(entries: JsonEntry[], issue: JsonObjectIssue) {
+  const row: number[] = [];
+  for (const key of issue.path) {
+    const index = entries.findIndex(entry => entry.key?.trim() === key);
+    if (index < 0) return new Error(issue.message);
+    row.push(index + 1);
+    entries = entries[index].children ?? [];
+  }
+  return new JsonEntryError(issue.message, row.join('.'), issue.field);
+}
+
 export type JsonObjectEditorHandle = {
-  validate: () => Record<string, unknown>;
+  validate: (check?: (value: Record<string, unknown>) => JsonObjectIssue | undefined) => Record<string, unknown>;
   appendMissing: (fields: Record<string, unknown>) => void;
 };
 
@@ -74,9 +91,11 @@ export const JsonObjectEditor = forwardRef<JsonObjectEditorHandle, JsonObjectEdi
         setEntries(next);
         notifyDraft(next);
       },
-      validate() {
+      validate(check) {
         try {
           const jsonObject = buildJsonObject(entries);
+          const issue = check?.(jsonObject);
+          if (issue) throw locateIssue(entries, issue);
           setError(undefined);
           onChange?.(jsonObject);
           return jsonObject;

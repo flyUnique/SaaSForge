@@ -1,4 +1,5 @@
 import { expect, type Page, type Locator } from '@playwright/test';
+import { createNotificationTemplates } from '../mocks/notificationTemplates';
 import { choose, login, openMenu, platform, test } from './console';
 
 async function templateList(page: Page) {
@@ -303,7 +304,7 @@ test('手填变量后插入触发字段、应用所选变量和切换预览，�
   await expect(variable('3')).toHaveValue('creatorId');
 });
 
-test('配置项重复和嵌套数字校验定位到具体行，删除数组行并保存后重新编辑', async ({ consolePage: page }) => {
+test('配置项重复、嵌套数字、未知属性和站内跳转校验定位到具体行，修改后再保存', async ({ consolePage: page }) => {
   const { main, editor, row, save, saveDraft } = await templateList(page);
   await main.getByText('新增模板', { exact: true }).click();
   await editor.getByLabel('模板名称').fill('配置保留');
@@ -334,11 +335,35 @@ test('配置项重复和嵌套数字校验定位到具体行，删除数组行�
   await value('2.2').fill('2.5');
   await editor.getByRole('button', { name: '删除配置 Payload 2.1' }).click();
   await expect(value('2.1')).toHaveValue('2.5');
-  await saveDraft();
-  await row('notice-config').getByText('编辑', { exact: true }).click();
+  await expect(value('2.2')).toHaveCount(0);
+  await save();
+  await expect(editor.getByText('不支持的模板配置项 tag')).toBeVisible();
+  await expect(key('1')).toBeFocused();
   await expect(value('1')).toHaveValue('carry');
   await expect(value('2.1')).toHaveValue('2.5');
-  await expect(value('2.2')).toHaveCount(0);
+  await editor.getByRole('button', { name: '删除配置 Payload 2', exact: true }).click();
+  await key('1').fill('actionPayload');
+  await type('1', '对象');
+  await editor.getByText('新增子参数 1', { exact: true }).click();
+  await key('1.1').fill('path');
+  await value('1.1').fill('//outside');
+  await save();
+  await expect(editor.getByText('跳转路径必须以单个 / 开头')).toBeVisible();
+  await expect(value('1.1')).toBeFocused();
+  await value('1.1').fill('/tasks');
+  await editor.getByText('新增子参数 1', { exact: true }).click();
+  await key('1.2').fill('name');
+  await value('1.2').fill('TASK');
+  await save();
+  await expect(key('1.2')).toBeFocused();
+  await expect(value('1.1')).toHaveValue('/tasks');
+  await key('1.2').fill('target');
+  await saveDraft();
+  await row('notice-config').getByText('编辑', { exact: true }).click();
+  await expect(key('1')).toHaveValue('actionPayload');
+  await expect(value('1.1')).toHaveValue('/tasks');
+  await expect(value('1.2')).toHaveValue('TASK');
+  await expect(key('2')).toHaveCount(0);
 });
 
 async function smsTemplate(page: Page, region: '大陆' | '香港') {
@@ -427,4 +452,35 @@ test('大陆供应商模板改为纯站内信，重开再选短信时没有旧�
   await expect(editor.getByLabel('供应商模板 ID')).toHaveValue('', { timeout: 3000 });
   await expect(editor.getByLabel('短信签名 signName')).toHaveValue('');
   await expect(keys).toHaveCount(0);
+});
+
+test('模板草稿拒绝非法配置及与渠道不符的内容，失败的修改不替换现有草稿', async () => {
+  const catalog = createNotificationTemplates([], () => '2001');
+  const body = {
+    templateCode: 'notice-action',
+    channels: ['INBOX'],
+    configPayload: '{"actionPayload":{"path":"/tasks"}}'
+  };
+  const item = await catalog.save(body, '20');
+  for (const configPayload of [
+    '[',
+    '[]',
+    '{"x":null}',
+    '{"signName":"SMS"}',
+    '{"email":{}}',
+    '{"actionPayload":{"path":"//outside"}}'
+  ]) {
+    await expect(catalog.save({ ...body, configPayload }, '20', item)).rejects.toMatchObject({
+      code: 'NOTIFICATION_TEMPLATE_CONFIG_INVALID'
+    });
+  }
+  await expect(catalog.save({ ...body, channels: ['SMS'] }, '20', item)).rejects.toMatchObject({
+    code: 'NOTIFICATION_TEMPLATE_CONFIG_INVALID'
+  });
+  await expect(catalog.save({ ...body, providerTemplateId: 'OLD' }, '20', item)).rejects.toMatchObject({
+    code: 'NOTIFICATION_TEMPLATE_CONFIG_INVALID'
+  });
+  expect(catalog.scoped('20')).toEqual([
+    expect.objectContaining({ configPayload: body.configPayload, versionNo: '0' })
+  ]);
 });

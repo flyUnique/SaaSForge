@@ -1,3 +1,8 @@
+import { toRecord } from '../../../packages/platform-console/src/features/messages/messageObjectValues';
+import {
+  smsConfigKeys,
+  templateConfigIssue
+} from '../../../packages/platform-console/src/features/messages/messageTemplateConfig';
 import { recentlyUpdatedFirst, keywordMatches, pageOf, MockFailure, type Fields } from './runtime';
 
 export function notificationPublicationActions(draft: boolean) {
@@ -14,6 +19,26 @@ async function generateCode(name: string) {
     .toUpperCase();
   if (!code) throw new MockFailure('请填写模板编码或可生成编码的名称');
   return code;
+}
+
+function checkTemplateConfig(body: Fields) {
+  const invalid = (message: string) => new MockFailure(message, 400, 'NOTIFICATION_TEMPLATE_CONFIG_INVALID');
+  let config: Fields | undefined;
+  try {
+    config = toRecord(JSON.parse(String(body.configPayload ?? '').trim() || '{}'));
+  } catch {
+    throw invalid('模板配置必须是 JSON 对象');
+  }
+  if (!config) throw invalid('模板配置必须是 JSON 对象');
+  const issue = templateConfigIssue(config);
+  if (issue) throw invalid(issue.message);
+  const channels = Array.isArray(body.channels) ? body.channels : [];
+  if (!channels.includes('SMS') && (body.providerTemplateId != null || smsConfigKeys.some((key) => key in config))) {
+    throw invalid('短信配置需要选择短信渠道');
+  }
+  if (!channels.includes('EMAIL') && 'email' in config) throw invalid('邮件配置需要选择邮件渠道');
+  if (!channels.includes('INBOX') && 'actionPayload' in config) throw invalid('站内跳转需要选择站内信渠道');
+  return JSON.stringify(config);
 }
 
 export function createNotificationTemplates(templates: Fields[], next: () => string) {
@@ -73,9 +98,11 @@ export function createNotificationTemplates(templates: Fields[], next: () => str
       throw new MockFailure('只能修改草稿内容，模板编码和版本号不可更改', 409);
     if (!current && scoped(owner).some((row) => row.templateCode === templateCode && row.version === version))
       throw new MockFailure('模板编码和版本号已存在', 409);
+    const configPayload = checkTemplateConfig(body);
     const at = new Date().toISOString();
     const item: Fields = {
       ...body,
+      configPayload,
       appId: '10',
       tenantId: owner,
       id: current?.id ?? next(),

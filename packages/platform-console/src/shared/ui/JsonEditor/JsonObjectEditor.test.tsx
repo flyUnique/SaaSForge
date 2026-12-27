@@ -112,3 +112,24 @@ it('locates an invalid nested value and the duplicate key without losing valid r
   expect(number).not.toHaveAttribute('aria-invalid', 'true');
   expect(screen.getByLabelText('配置值 1')).toHaveValue('draft');
 });
+
+it('maps a rejected object path to the edited row before committing any values', () => {
+  const ref = createRef<JsonObjectEditorHandle>();
+  const onChange = vi.fn();
+  render(<JsonObjectEditor ref={ref} value={{ notes: 'draft', link: { path: '//other' } }} onChange={onChange} />);
+  // An integer key sorts before "notes" in an object but stays below it in the editor.
+  fireEvent.change(screen.getByLabelText('配置键 2'), { target: { value: '1' } });
+  const path = screen.getByLabelText('配置值 2.1');
+  act(() => {
+    expect(() => ref.current!.validate(() => ({
+      path: ['1', 'path'], field: 'value', message: '无效路径'
+    }))).toThrow('无效路径');
+  });
+  expect(path).toHaveFocus();
+  expect(screen.getByLabelText('配置值 1')).toHaveValue('draft');
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.change(path, { target: { value: '/tasks' } });
+  expect(screen.queryByText('无效路径')).toBeNull();
+  act(() => { ref.current!.validate(() => undefined); });
+  expect(onChange).toHaveBeenCalledWith({ notes: 'draft', '1': { path: '/tasks' } });
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { inferSmsRegion } from './messageCatalog';
-import { buildTemplateChannelConfig, smsConfigKeys } from './messageTemplateConfig';
+import { buildTemplateChannelConfig, smsConfigKeys, templateConfigIssue } from './messageTemplateConfig';
 
 describe('notification template channel changes', () => {
   it('keeps only the selected channel settings and leaves the pending editor values unchanged', () => {
@@ -36,5 +36,27 @@ describe('notification template channel changes', () => {
     expect(mainland.providerTemplateId).toBeUndefined();
     expect(mainland.config).toEqual({ providerSendMode: 'DIRECT_CONTENT', signName: 'Demo' });
     expect(inferSmsRegion(mainland.config)).toBe('MAINLAND');
+  });
+});
+
+describe('notification template config fields', () => {
+  it('limits the root object to provider settings, email and inbox actions', () => {
+    expect(templateConfigIssue({ tag: 'x' })?.path).toEqual(['tag']);
+    expect(templateConfigIssue({ email: { contentType: 'legacy' } })?.path).toEqual(['email', 'contentType']);
+    expect(templateConfigIssue({ email: {}, actionPayload: null, providerRoute: 'SMS' })).toBeUndefined();
+  });
+
+  it('accepts only the supported action properties and local paths', () => {
+    const issue = (actionPayload: unknown) => templateConfigIssue({ actionPayload });
+    expect(issue('path')?.path).toEqual(['actionPayload']);
+    expect(issue([])?.path).toEqual(['actionPayload']);
+    expect(issue({ url: '/tasks' })?.path).toEqual(['actionPayload', 'url']);
+    for (const path of ['', 'tasks', '//other', '/a\nb', '/\u0085', '/' + 'a'.repeat(2048)]) {
+      expect(issue({ path })?.path).toEqual(['actionPayload', 'path']);
+    }
+    for (const target of [42, [], {}, 'x'.repeat(257)]) {
+      expect(issue({ target })?.path).toEqual(['actionPayload', 'target']);
+    }
+    expect(issue({ target: 'x'.repeat(256), path: '/' + 'a'.repeat(2047), idParam: 'id', idField: null })).toBeUndefined();
   });
 });

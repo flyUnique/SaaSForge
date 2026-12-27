@@ -1,4 +1,4 @@
-import { buildTemplateChannelConfig } from '../../features/messages/messageTemplateConfig';
+import { buildTemplateChannelConfig, templateConfigIssue } from '../../features/messages/messageTemplateConfig';
 import { NotificationCatalogNotice } from '../../features/messages/NotificationCatalogNotice';
 import type { CatalogProgress } from '../../features/messages/notificationCompositionModel';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
@@ -324,7 +324,7 @@ export function MessageTemplateModal({
     let nextConfigPayload: Record<string, unknown>;
     try {
       nextVariablesSchema = variablesSchemaRef.current?.validate() ?? {};
-      nextConfigPayload = configPayloadRef.current?.validate() ?? {};
+      nextConfigPayload = configPayloadRef.current?.validate(templateConfigIssue) ?? {};
     } catch {
       return;
     }
