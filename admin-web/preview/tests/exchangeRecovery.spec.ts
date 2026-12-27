@@ -96,7 +96,10 @@ test('交换任务第二页刷新失败可按页重试，详情读取失败可�
   await interrupt(page, /\/data-exchange\/jobs$/, 'send', 'GET');
   await act('刷新任务列表').click();
   await expect(rows).toHaveCount(0);
-  await act('重试加载').click();
+  await expect(jobs).not.toContainText('暂无数据');
+  await expect(jobs.getByRole('button', { name: '清除筛选' })).toHaveCount(0);
+  await act('重试加载').press('Enter');
+  await expect(jobs).toBeFocused();
   await expect(rows).toHaveCount(2);
   await interrupt(page, /\/data-exchange\/jobs\/9102$/, 'send', 'GET');
   await act('查看交换任务 9102').click();

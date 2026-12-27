@@ -1,8 +1,10 @@
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { Alert, Button, Card, Form, Input, Modal, Select, Space, Tag } from 'antd';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
-import { ExchangeCatalogFailure, useExchangeCatalog } from './ExchangeCatalog';
+import { ExchangeCatalogFailure } from './ExchangeCatalog';
+import { AnalyticsEmptyState } from '../workspace/AnalyticsEmptyState';
+import { usePageRequest } from '../../../shared/hooks/usePageRequest';
 import { createExchangeTemplate, exchangeMetadataScope, listExchangeTemplates, setExchangeTemplateEnabled } from '../../../shared/api/exchangeTemplateApi';
 import type { ExchangeTemplate } from '../../../shared/api/exchangeTemplateApi';
 import { MetadataVersionsAction } from '../../metadata-change/MetadataVersionsAction';
@@ -11,23 +13,33 @@ import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { useConfirmAction } from '../../../shared/design/useFeedback';
-import { useExchangeWorkspaceNavigation } from './ExchangeWorkspaceNavigation';
+import { listPage, useExchangeWorkspaceNavigation } from './ExchangeWorkspaceNavigation';
 import { ExchangeTemplateDrawer } from './ExchangeTemplateDrawer';
 
 export function ExchangeTemplatesPanel() {
   const workspaceNavigation = useExchangeWorkspaceNavigation();
-  const [page, setPage] = useState(Number(workspaceNavigation?.params.get('templatePage')) || 1);
+  const [localPage, setLocalPage] = useState(1);
+  const page = workspaceNavigation ? listPage(workspaceNavigation.params.get('templatePage')) : localPage;
+  const region = useRef<HTMLDivElement>(null);
   const actions = useId();
   const reset = useRef<HTMLButtonElement>(null);
   const toggleTarget = useRef<HTMLElement>();
   const [error, setError] = useState<string>();
-  const [keyword, setKeyword] = useState(workspaceNavigation?.params.get('templateKeyword') ?? '');
-  const [search, setSearch] = useState(workspaceNavigation?.params.get('templateKeyword') ?? '');
+  const [localKeyword, setLocalKeyword] = useState('');
+  const keyword = workspaceNavigation ? (workspaceNavigation.params.get('templateKeyword') ?? '') : localKeyword;
+  const [search, setSearch] = useState(keyword);
+  useEffect(() => { setSearch(keyword); }, [keyword]);
   const [createOpen, setCreateOpen] = useState(false);
   const [selected, setSelected] = useState<{ template: ExchangeTemplate; opener: string }>();
-  const catalog = useExchangeCatalog(true, useCallback(
-    () => listExchangeTemplates({ pageNo: page, pageSize: 20, keyword }), [page, keyword]));
-  const refresh = () => void catalog.retry(true);
+  const changePage = useCallback((pageNo: number) => {
+    if (workspaceNavigation) workspaceNavigation.updateList({ templatePage: pageNo });
+    else setLocalPage(pageNo);
+  }, [workspaceNavigation]);
+  const query = useMemo(() => ({ pageNo: page, pageSize: 20, keyword }), [page, keyword]);
+  const { page: result, error: listError, loading, reload } = usePageRequest(
+    true, listExchangeTemplates, query, '请检查网络后重试。', changePage
+  );
+  const refresh = () => void reload();
   const [form] = Form.useForm<Pick<ExchangeTemplate, 'templateCode' | 'direction' | 'metadataScope'>>();
   const requests = useRequestEpoch();
   const lock = useSubmissionLock();
@@ -44,11 +56,14 @@ export function ExchangeTemplatesPanel() {
 
   function filter(value: string) {
     const applied = value.trim();
-    setSearch(value);
-    setKeyword(applied);
-    setPage(1);
+    setSearch(applied);
     setError(undefined);
-    workspaceNavigation?.updateList({ tab: 'templates', templatePage: 1, templateKeyword: applied });
+    if (keyword === applied && page === 1) return refresh();
+    if (workspaceNavigation) workspaceNavigation.updateList({ tab: 'templates', templatePage: 1, templateKeyword: applied });
+    else {
+      setLocalKeyword(applied);
+      setLocalPage(1);
+    }
   }
   async function create() {
     await editor.submit(async current => {
@@ -68,19 +83,26 @@ export function ExchangeTemplatesPanel() {
       const current = requests.begin('toggle');
       setError(undefined);
       if (!item.enabled || await confirm({ title: `停用模板 ${item.templateCode}？`, content: '停用后不能创建新导入导出任务。', okText: '停用', danger: true })) {
-        try { await setExchangeTemplateEnabled(item.id, !item.enabled); if (current()) await catalog.retry(true); }
+        try { await setExchangeTemplateEnabled(item.id, !item.enabled); if (current()) await reload(); }
         catch (caught) { if (current()) setError(caught instanceof Error ? caught.message : '模板状态更新失败'); }
       }
     });
   }
-  return <Card size="small" role="region" aria-label="导入导出模板" extra={canCreate && <Button type="primary" id={actions + '-create'} onClick={() => setCreateOpen(true)}>新增模板</Button>}>
+  return <Card ref={region} tabIndex={-1} aria-busy={loading} size="small" role="region" aria-label="导入导出模板" extra={canCreate && <Button type="primary" id={actions + '-create'} onClick={() => setCreateOpen(true)}>新增模板</Button>}>
     <Space wrap style={{ marginBottom: 16 }}><Input.Search aria-label="模板编码筛选" value={search} allowClear placeholder="搜索模板编码" onChange={event => setSearch(event.target.value)}
       onSearch={filter} /><Button ref={reset} onClick={() => filter('')}>重置</Button></Space>
-    <ExchangeCatalogFailure label="导入导出模板" catalog={catalog} />
+    <ExchangeCatalogFailure label="导入导出模板" catalog={{ error: listError, retry: () => {
+      region.current?.focus({ preventScroll: true });
+      return reload();
+    } }} />
     {error && <Alert type="error" message={error} />}
-    <ResponsiveTable
+    {!listError && <ResponsiveTable
       recordLayout={{ title: 'templateCode', status: 'state' }}
-      size="small" scroll={{ x: 'max-content' }} rowKey="id" loading={catalog.loading} dataSource={catalog.data?.items ?? []} pagination={{ current: page, pageSize: 20, total: catalog.data?.total ?? 0, showSizeChanger: false, onChange: next => { setPage(next); workspaceNavigation?.updateList({ tab: 'templates', templatePage: next, templateKeyword: keyword }); } }} columns={[
+      locale={keyword && !loading ? { emptyText: <AnalyticsEmptyState kind="filtered" title="导入导出模板"
+        onClearFilters={() => filter('')} /> } : undefined}
+      size="small" scroll={{ x: 'max-content' }} rowKey="id" loading={loading} dataSource={result.items}
+      pagination={{ current: page, pageSize: 20, total: result.total, showSizeChanger: false, onChange: changePage }}
+      columns={[
       { title: '模板编码', dataIndex: 'templateCode' },
       { title: '用途', key: 'use', render: (_, item) => item.direction === 'IMPORT' ? '导入' : '导出' },
       { title: '范围', key: 'scope', render: (_, item) => item.metadataScope === 'APP' ? 'App共享' : '当前租户' },
@@ -89,7 +111,7 @@ export function ExchangeTemplatesPanel() {
       { title: '操作', key: 'actions', render: (_, item) => <Space wrap><Button id={`${actions}-${item.id}`} aria-label={`管理模板 ${item.templateCode}`} onClick={event => setSelected({ template: item, opener: event.currentTarget.id })}>管理</Button>
         <MetadataVersionsAction identity={{ resourceType: 'EXCHANGE_TEMPLATE', resourceKey: item.id, scope: exchangeMetadataScope(item.metadataScope) }} onPublished={refresh} />
         {canDisable && <Button disabled={lock.pending} danger={item.enabled} onClick={event => { toggleTarget.current = event.currentTarget; toggle(item); }}>{item.enabled ? '停用' : '启用'}</Button>}</Space> }
-    ]} />
+    ]} />}
     <Modal destroyOnHidden aria-label="新增交换模板" title="新增交换模板" open={createOpen} onCancel={() => void editor.close()} maskClosable={!editor.pending} closable={!editor.pending} keyboard={!editor.pending}
       footer={<Space><Button disabled={editor.pending} onClick={() => void editor.close()}>取消</Button><Button type="primary" loading={editor.pending} onClick={() => void create()}>创建模板</Button></Space>}>
       {editor.error && <Alert type="error" showIcon message={editor.error} />}

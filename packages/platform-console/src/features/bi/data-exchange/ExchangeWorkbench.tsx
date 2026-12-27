@@ -37,7 +37,7 @@ import { DraftRouteGuard, useDraftNavigationGuard } from '../../../shared/hooks/
 import type { JsonObjectEditorHandle } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
 import { JsonObjectEditor } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
 import type { ExchangeWorkspaceOwner } from './ExchangeResourceWorkspace';
-import { useExchangeWorkspaceNavigation } from './ExchangeWorkspaceNavigation';
+import { listPage, useExchangeWorkspaceNavigation } from './ExchangeWorkspaceNavigation';
 import './exchangeWorkspace.css';
 
 import { AnalyticsPageHeader } from '../../bi/workspace/AnalyticsPageHeader';
@@ -80,11 +80,6 @@ import {
 const currentDataSourceCode = 'CURRENT_APP_DB';
 const currentDataSourceConfigRef = 'saasforge.data-exchange.sources.current';
 type DataSourceCreateMode = 'CONNECTION' | 'CONFIG_REF';
-
-function listPage(value: string | null) {
-  const page = Number(value);
-  return Number.isSafeInteger(page) && page > 0 ? page : 1;
-}
 
 export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { workspace?: ExchangeWorkspaceOwner; onBack?: () => void; onQueryVersionSaved?: (versionId: string) => void }) {
   const workspaceNavigation = useExchangeWorkspaceNavigation();

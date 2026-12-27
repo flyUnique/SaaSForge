@@ -134,7 +134,11 @@ test('研发租户的交换任务翻页后筛选超时，重试后移出筛选�
   await expect(drawer).toBeHidden();
   await expect(rows).toHaveCount(0);
   await expect(jobs.getByRole('button', { name: '刷新任务列表' })).toBeFocused();
-  await jobs.getByText('重置', { exact: true }).click();
+  await expect(jobs).toContainText('没有匹配的导入导出任务');
+  await jobs.getByRole('button', { name: '清除筛选' }).press('Enter');
+  await expect(jobs).toBeFocused();
+  await expect(rows).toHaveCount(20);
+  await expect(jobs).toContainText('全部状态');
   await open.click();
   await expect(drawer.getByText('下载导出结果')).toBeEnabled();
 });
@@ -441,6 +445,53 @@ test('工作区新建版本后固定草稿链接，取消返回保留输入，�
   await expect(sheet).toHaveValue('原始工作表');
   await expect(main.getByRole('row').filter({ hasText: '超时秒数' })).toContainText('49');
   await expect(action('保存模板配置')).toBeEnabled();
+});
+
+test('模板在末页切换到记录更少的租户，自动恢复有效页并保留当前页签', async ({ entryPage: page }) => {
+  await login(page, '研发租户');
+  await platform(page);
+  await openMenu(page, '/platform/bi/data-exchange');
+  await tab(page, '导入导出模板');
+  const list = page.getByRole('region', { name: '导入导出模板' });
+  const rows = list.locator('tr[data-row-key]');
+  await expect(rows).toHaveCount(20);
+  await list.locator('.ant-pagination-item-2').click();
+  await expect(rows).toHaveCount(2);
+  await expect(page).toHaveURL(/templatePage=2/);
+  await expect(list.getByRole('button', { name: '管理模板 sales_2025_01' })).toBeVisible();
+  await switchTenant(page, '演示租户');
+  await expect(page).toHaveURL(/templatePage=1/);
+  await expect(rows).toHaveCount(2);
+  await expect(list.getByRole('button', { name: '管理模板 orders_import' })).toBeVisible();
+  await expect(list).not.toContainText('sales_2025_01');
+  await expect(list.getByRole('button', { name: '清除筛选' })).toHaveCount(0);
+});
+
+test('模板空结果和查询失败可区分，重试沿用原条件，清除筛选保留键盘焦点', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/data-exchange');
+  await tab(page, '导入导出模板');
+  const list = page.getByRole('region', { name: '导入导出模板' });
+  const search = list.getByRole('searchbox', { name: '模板编码筛选' });
+  const clear = list.getByRole('button', { name: '清除筛选' });
+  await expect(list.getByRole('button', { name: '管理模板 orders_import' })).toBeVisible();
+  await search.fill('not_in_catalog');
+  await interrupt(page, /\/data-exchange\/templates$/, 'send', 'GET');
+  await search.press('Enter');
+  const retry = list.getByRole('button', { name: '重试加载导入导出模板' });
+  await expect(retry).toBeVisible();
+  await expect(clear).toHaveCount(0);
+  await expect(list).not.toContainText('暂无数据');
+  await retry.press('Enter');
+  await expect(list).toBeFocused();
+  await expect(list).toContainText('没有匹配的导入导出模板');
+  await expect(search).toHaveValue('not_in_catalog');
+  await expect(page).toHaveURL(/templateKeyword=not_in_catalog/);
+  await clear.press('Enter');
+  await expect(list).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(list.getByRole('button', { name: '管理模板 orders_import' })).toBeVisible();
+  await expect(page).not.toHaveURL(/not_in_catalog/);
+  await expect(clear).toHaveCount(0);
 });
 
 test('从已筛选的模板进入指定版本工作区，返回后保留页签和筛选', async ({ consolePage: page }) => {

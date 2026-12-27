@@ -33,6 +33,11 @@ function ConnectedNavigation({ children }: { children: ReactNode }) {
     }
   }}>{children}</Context.Provider>;
 }
+export function listPage(value: string | null) {
+  const page = Number(value);
+  return Number.isSafeInteger(page) && page > 0 ? page : 1;
+}
+
 export function exchangeReturnPath(value: string | null) {
   if (!value) return exchangeListPath;
   try { const target = new URL(value, 'https://saasforge.invalid'); return target.origin === 'https://saasforge.invalid' && target.pathname === exchangeListPath ? `${target.pathname}${target.search}` : exchangeListPath; }

@@ -1,10 +1,11 @@
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { Alert, Button, Card, Form, Modal, Select, Space, Tag } from 'antd';
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useId, useRef, useState, useSyncExternalStore } from 'react';
 import * as api from '../../../shared/api/dataExchangeJobApi';
 import type { ExchangeTemplate } from '../../../shared/api/exchangeTemplateApi';
 import { ApiError } from '../../../shared/api/httpClient';
-import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
+import { usePageRequest } from '../../../shared/hooks/usePageRequest';
+import { AnalyticsEmptyState } from '../workspace/AnalyticsEmptyState';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { JsonObjectEditor } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
 import { JsonEntryError } from '../../../shared/ui/JsonEditor/jsonObjectEditorModel';
@@ -28,14 +29,14 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
   const [pending, setPending] = useState<ExchangeRequest | undefined>(recoverExchangeRequest);
   const [persisted, setPersisted] = useState(true);
   const uncertain = pending !== undefined;
-  const [page, setPage] = useState(1);
-  const [jobType, setJobType] = useState<api.ExchangeJob['jobType']>();
-  const [status, setStatus] = useState<api.ExchangeJobStatus>();
-  const [items, setItems] = useState<api.ExchangeJob[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string>();
-  const [refresh, setRefresh] = useState(0);
+  const region = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState<Parameters<typeof api.listExchangeJobs>[0]>({ pageNo: 1, pageSize: 20 });
+  const { pageNo: page, pageSize, jobType, status } = query;
+  const changePage = useCallback((pageNo: number) => setQuery(previous => ({ ...previous, pageNo })), []);
+  const { page: { items, total }, error, loading, reload } = usePageRequest(
+    true, api.listExchangeJobs, query, '交换任务加载失败，请重试。', changePage
+  );
+  const reset = () => setQuery({ pageNo: 1, pageSize });
   const [createOpen, setCreateOpen] = useState(false);
   const [direction, setDirection] = useState<'IMPORT' | 'EXPORT'>(pending?.direction ?? 'EXPORT');
   const [template, setTemplate] = useState<ExchangeTemplate>();
@@ -44,17 +45,9 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
   const jobActions = useId();
   const refreshJobs = useRef<HTMLButtonElement>(null);
   const jsonEditor = useRef<JsonObjectEditorHandle>(null);
-  const requests = useRequestEpoch();
   const canImport = usePermission(['data-exchange:job:import']);
   const canExport = usePermission(['data-exchange:job:export']);
   const editor = useEditorInteraction({ open: createOpen, onClose: () => setCreateOpen(false) });
-  useEffect(() => {
-    const current = requests.begin('list'); setLoading(true); setItems([]); setError(undefined);
-    void api.listExchangeJobs({ pageNo: page, pageSize: 20, jobType, status }).then(result => { if (current()) { setItems(result.items); setTotal(result.total); } })
-      .catch(caught => { if (current()) setError(caught instanceof Error ? caught.message : '交换任务加载失败'); })
-      .finally(() => { if (current()) setLoading(false); });
-    return () => requests.invalidate('list');
-  }, [requests, page, jobType, status, refresh]);
   function openCreate(next: 'IMPORT' | 'EXPORT') {
     if (uncertain) return;
     setDirection(next);
@@ -66,10 +59,7 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
     if (editor.isLocked()) return;
     if (!pending) return void editor.close();
     setCreateOpen(false);
-    setJobType(pending.direction === 'IMPORT' ? 'data_exchange_import' : 'data_exchange_export');
-    setStatus(undefined);
-    setPage(1);
-    setRefresh(value => value + 1);
+    setQuery({ pageNo: 1, pageSize, jobType: pending.direction === 'IMPORT' ? 'data_exchange_import' : 'data_exchange_export' });
   }
   function clearRequest() {
     rememberExchangeRequest();
@@ -111,8 +101,7 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
         editor.markClean();
         setCreateOpen(false);
         setSelectedJob(result.jobId);
-        setPage(1);
-        setRefresh(value => value + 1);
+        changePage(1);
       } catch (caught) {
         if (!current() || session !== getAuthSessionVersion()) return;
         if (!command && caught instanceof JsonEntryError) return;
@@ -134,28 +123,33 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
       {permitted && <Button onClick={() => setCreateOpen(true)}>返回待核对请求</Button>}
       <Button onClick={() => void finishChecking()}>已核对任务</Button>
     </Space>} />;
-  return <Card size="small" role="region" aria-label="导入导出任务" extra={(canImport || canExport) && <Space wrap>{canImport && <Button disabled={createOpen || uncertain} onClick={() => openCreate('IMPORT')}>新增导入任务</Button>}
+  return <Card ref={region} tabIndex={-1} aria-busy={loading} size="small" role="region" aria-label="导入导出任务" extra={(canImport || canExport) && <Space wrap>{canImport && <Button disabled={createOpen || uncertain} onClick={() => openCreate('IMPORT')}>新增导入任务</Button>}
     {canExport && <Button type="primary" disabled={createOpen || uncertain} onClick={() => openCreate('EXPORT')}>新增导出任务</Button>}</Space>}>
     {!createOpen && note}
-    {error && <Alert type="error" message={error} action={<Button onClick={() => setRefresh(value => value + 1)}>重试加载</Button>} />}
+    {error && <Alert type="error" message={error} action={<Button onClick={() => {
+      region.current?.focus({ preventScroll: true });
+      void reload();
+    }}>重试加载</Button>} />}
     <Space wrap style={{ marginBottom: 16 }}>
       <Select aria-label="交换任务用途" allowClear placeholder="全部用途" value={jobType} style={{ width: 180 }} options={[
         { value: 'data_exchange_import', label: '导入' }, { value: 'data_exchange_export', label: '导出' }]}
-        onChange={value => { requests.invalidate('list'); setJobType(value); setPage(1); }} />
+        onChange={value => setQuery({ ...query, jobType: value, pageNo: 1 })} />
       <Select aria-label="交换任务状态" allowClear placeholder="全部状态" value={status} style={{ width: 180 }} options={api.exchangeJobStatuses.map(value => ({ value, label: exchangeJobStatusLabel(value) }))}
-        onChange={value => { requests.invalidate('list'); setStatus(value); setPage(1); }} />
-      <Button onClick={() => { requests.invalidate('list'); setJobType(undefined); setStatus(undefined); setPage(1); setRefresh(value => value + 1); }}>重置</Button>
-      <Button ref={refreshJobs} onClick={() => setRefresh(value => value + 1)}>刷新任务列表</Button>
+        onChange={value => setQuery({ ...query, status: value, pageNo: 1 })} />
+      <Button onClick={reset}>重置</Button>
+      <Button ref={refreshJobs} onClick={() => void reload()}>刷新任务列表</Button>
     </Space>
-    <ResponsiveTable
+    {!error && <ResponsiveTable
+      locale={(jobType || status) && !loading ? { emptyText: <AnalyticsEmptyState kind="filtered" title="导入导出任务"
+        onClearFilters={reset} /> } : undefined}
       recordLayout={{ title: 'jobId', showTitleLabel: true, status: 'status', fields: ['use', 'progress', 'result'] }}
-      size="small" rowKey="jobId" loading={loading} dataSource={items} scroll={{ x: 650 }} pagination={{ current: page, pageSize: 20, total, showSizeChanger: false,
-      showTotal: value => `共 ${value} 条`, onChange: value => { requests.invalidate('list'); setPage(value); } }} columns={[
+      size="small" rowKey="jobId" loading={loading} dataSource={items} scroll={{ x: 650 }} pagination={{ current: page, pageSize, total, showSizeChanger: false,
+      showTotal: value => `共 ${value} 条`, onChange: changePage }} columns={[
       { title: '任务 ID', dataIndex: 'jobId' }, { title: '用途', key: 'use', render: (_, row) => row.jobType === 'data_exchange_import' ? '导入' : '导出' },
       { title: '状态', dataIndex: 'status', render: (value: api.ExchangeJobStatus) => <Tag>{exchangeJobStatusLabel(value)}</Tag> }, { title: '进度', key: 'progress', render: (_, row) => `${row.progressPercent}%` },
       { title: '业务结果', key: 'result', render: (_, row) => exchangeJobOutcomeLabel(row.statistics.businessOutcome) },
       { title: '操作', key: 'actions', render: (_, row) => <Button id={`${jobActions}-${row.jobId}`} aria-label={`查看交换任务 ${row.jobId}`} onClick={() => setSelectedJob(row.jobId)}>详情</Button> }
-    ]} />
+    ]} />}
     <Modal aria-label={`新增${direction === 'IMPORT' ? '导入' : '导出'}任务`} title={`新增${direction === 'IMPORT' ? '导入' : '导出'}任务`} open={createOpen}
       destroyOnHidden onCancel={closeCreate} maskClosable={!editor.pending} closable={!editor.pending} keyboard={!editor.pending}
       footer={<Space wrap><Button disabled={editor.pending} onClick={closeCreate}>{uncertain ? '收起并核对任务' : '取消'}</Button>
@@ -177,6 +171,6 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
     </Modal>
     {selectedJob && <ExchangeJobDrawer key={selectedJob} jobId={selectedJob} onClose={() => setSelectedJob(undefined)}
       returnFocusTo={() => document.getElementById(`${jobActions}-${selectedJob}`) ?? refreshJobs.current}
-      onChanged={() => setRefresh(value => value + 1)} />}
+      onChanged={() => void reload()} />}
   </Card>;
 }

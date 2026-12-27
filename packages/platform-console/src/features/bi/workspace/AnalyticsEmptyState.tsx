@@ -19,7 +19,7 @@ export function AnalyticsEmptyState({
       {kind === 'filtered'
         ? <Button aria-label="清除筛选" onClick={event => {
             // The action disappears on reload. Keep focus on the current results, even across tabs.
-            event.currentTarget.closest<HTMLElement>('.data-table-shell[role="region"][tabindex]')?.focus({ preventScroll: true });
+            event.currentTarget.closest<HTMLElement>('[role="region"][tabindex]')?.focus({ preventScroll: true });
             onClearFilters();
           }}>清除筛选</Button>
         : createAction}
