@@ -117,6 +117,7 @@ export function DashboardDesigner({
   }, [initialVersionId, changes.definitionDirty]);
 
   const immutableDefinition = Boolean(loadedVersion && loadedVersion.status !== 'DRAFT');
+  const publishedPreview = previewDefinition?.status === 'PUBLISHED';
   const addWidgetLabel = addingWidget && widgets.length > 0 ? '确认添加' : '添加 Widget';
   const selectedWidget = draftWidget ?? widgets.find(widget => widget.widgetKey === selectedWidgetKey) ?? emptyWidget;
   const offPageCharts = [...new Set([...widgets, draftWidget].map(widget => widget?.chartVersionId)
@@ -519,14 +520,16 @@ export function DashboardDesigner({
       const published = await publishDashboardVersion(versionId, {
         expectedVersionNo: versionNo,
         expectedDashboardVersionNo: metadata.versionNo() ?? versionNo
-    });
-    if (!isCurrent()) return;
-    setVersionId(published.versionId);
-    setVersionNo(published.versionNo);
-    setValidation(published.validation);
-    metadata.advance(published.dashboardId);
-    setLoadedVersion(published);
-    onPublished?.(published);
+      });
+      if (!isCurrent()) return;
+      setVersionId(published.versionId);
+      setVersionNo(published.versionNo);
+      setValidation(published.validation);
+      metadata.advance(published.dashboardId);
+      setLoadedVersion(published);
+      setPreviewWarning(undefined);
+      setPreviewDefinition(current => current?.versionId === published.versionId ? published : undefined);
+      onPublished?.(published);
     });
   }
 
@@ -688,13 +691,15 @@ export function DashboardDesigner({
             title={<Typography.Title level={4} tabIndex={-1} ref={focusBiFeedback}>看板预览</Typography.Title>}
             size="small"
             className="bi-dashboard-preview-card"
-            extra={<Typography.Text type="secondary">Revision {previewDefinition.revisionNo} · 草稿结构预览</Typography.Text>}
+            extra={<Typography.Text type="secondary">版本 {previewDefinition.revisionNo} · {publishedPreview ? '已发布结构预览' : '草稿结构预览'}</Typography.Text>}
           >
             <Alert
               type="info"
               showIcon
               className="bi-dashboard-preview-note"
-              message="当前展示已保存草稿的看板布局；实时数据查询将在发布后的看板页面执行。"
+              message={publishedPreview
+                ? '这里展示已发布的看板布局。打开看板可查看实时数据。'
+                : '这里展示已保存的草稿布局。发布后打开看板可查看实时数据。'}
             />
             <div data-testid="dashboard-preview">
               <DashboardStructurePreview

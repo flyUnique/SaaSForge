@@ -300,8 +300,16 @@ test('看板选中组件，改标题与尺寸，保存重开并校验预览', as
   const preview = page.getByRole('heading', { name: '看板预览' });
   await expect(preview).toBeFocused();
   await expect(preview).toBeInViewport();
+  const card = page.locator('.bi-dashboard-preview-card');
+  await expect(card).toContainText('草稿结构预览');
   await page.getByLabel('发布', { exact: true }).click();
   await expect(page.locator('.analytics-editor-shell')).toContainText('版本定义只读');
+  await expect(card).toContainText('已发布结构预览', { timeout: 2600 });
+  await expect(card).not.toContainText('草稿');
+  await expect(card).toContainText('订单占比分析');
+  await expect(page.getByLabel('发布', { exact: true })).toBeDisabled();
+  await expect(page.getByLabel('预览', { exact: true })).toBeDisabled();
+  await expect(page.getByLabel('保存信息', { exact: true })).toBeEnabled();
 });
 
 test('看板发布的标题在首页和新标签页一致，筛选为空后可恢复，分享页没有管理权限', async ({ consolePage: page }) => {

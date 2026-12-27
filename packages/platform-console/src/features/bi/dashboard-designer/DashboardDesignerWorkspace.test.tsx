@@ -117,6 +117,34 @@ describe('DashboardDesigner workspace', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it('retains the draft preview on failure and switches to the confirmed layout after publishing', async () => {
+    const validation = { contentDigest: 'digest', issues: [], validatedAt: '2026-11-14T02:00:00Z', valid: true };
+    vi.mocked(biApi.getDashboardVersion).mockResolvedValue({ ...version, validation });
+    vi.spyOn(biApi, 'previewDashboardVersion').mockResolvedValue({ definition: version, validation });
+    const published: BiDashboardVersion = {
+      ...version, status: 'PUBLISHED', versionNo: '4', validation,
+      widgets: [{ ...version.widgets[0], titleOverride: '已发布订单趋势' }]
+    };
+    vi.spyOn(biApi, 'publishDashboardVersion')
+      .mockRejectedValueOnce(new Error('发布暂不可用'))
+      .mockResolvedValueOnce(published);
+    render(<DashboardDesigner embedded versionId="dashboard-version" permissions={{ canRead: true, canWrite: true, canPublish: true }} />);
+    await screen.findByDisplayValue('运营看板');
+    fireEvent.click(screen.getByRole('button', { name: '预览' }));
+    const preview = await screen.findByTestId('dashboard-preview');
+    const publish = screen.getByRole('button', { name: '发布' });
+    fireEvent.click(publish);
+    expect(await screen.findByText('发布失败，草稿已保留。发布暂不可用')).toBeVisible();
+    expect(screen.getByText(/草稿结构预览/)).toBeVisible();
+    expect(preview).toHaveTextContent('收入趋势');
+    fireEvent.click(publish);
+    expect(await screen.findByText(/已发布结构预览/)).toBeVisible();
+    expect(preview).toHaveTextContent('已发布订单趋势');
+    expect(preview).not.toHaveTextContent('收入趋势');
+    expect(screen.queryByText(/已保存的草稿布局/)).not.toBeInTheDocument();
+    expect(publish).toBeDisabled();
+  });
+
   it('shows preview success outside the designer while keeping the preview and diagnostics in place', async () => {
     const validation = { contentDigest: 'preview-digest', issues: [], validatedAt: '2026-11-14T02:00:00Z' };
     type PreviewResult = Awaited<ReturnType<typeof biApi.previewDashboardVersion>>;
