@@ -100,3 +100,38 @@ test('Schema 表单内修改开放对象的源码，错误时不能沿用旧参�
   await expect(output).toContainText('"原型"');
   await expect(output).not.toContainText('"  原型  "');
 });
+
+test('同名来源分支按完整路径独立收展，返回页签后保留状态，退出回到入口', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/file-parsing/tools');
+  const trigger = page.locator('main').getByRole('button', { name: '查看 document.ai-extract@1' });
+  await trigger.click();
+  const dialog = page.getByRole('dialog');
+  const tab = (name: string) => dialog.getByRole('tab', { name, exact: true });
+  await tab('输入').click();
+  const fields = dialog.getByRole('region', { name: '输入字段' });
+  const branch = (action: '展开' | '收起', path: string) =>
+    fields.getByRole('button', { name: action + ' ' + path + ' 字段', exact: true });
+  const source = 'page.source（分支 3）';
+  const root = 'source（分支 3）';
+  const refs = fields.getByText('toolDebugArtifactId', { exact: true });
+  const count = await refs.count();
+  expect(count).toBeGreaterThanOrEqual(2);
+  await branch('收起', source).press('Space');
+  await expect(refs).toHaveCount(count - 1);
+  await expect(branch('展开', source)).toBeFocused();
+  await expect(branch('展开', source)).toHaveAttribute('aria-expanded', 'false');
+  await expect(branch('收起', root)).toHaveAttribute('aria-expanded', 'true');
+  await branch('收起', 'page.source').click();
+  await expect(branch('展开', source)).toBeHidden();
+  await branch('收起', root).click();
+  await tab('输出').click();
+  await tab('输入').click();
+  await branch('展开', 'page.source').press('Enter');
+  await expect(branch('展开', source)).toBeVisible();
+  await expect(branch('展开', root)).toBeVisible();
+  await branch('展开', source).click();
+  await branch('展开', root).click();
+  await expect(refs).toHaveCount(count);
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+});

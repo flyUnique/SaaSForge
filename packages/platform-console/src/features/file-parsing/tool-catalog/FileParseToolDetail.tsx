@@ -15,6 +15,7 @@ function ToolSchema({ title, schema }: { title: string; schema: Record<string, u
       <ResponsiveTable size="small" rowKey="id" pagination={false} dataSource={schemaFields(schema)} scroll={{ x: 800 }}
         expandable={{ defaultExpandAllRows: true, indentSize: 16, expandIcon: ({ expanded, onExpand, record, expandable }) => expandable
           ? <Button type="text" size="small" style={{ padding: 0, width: 24, height: 24 }}
+            aria-expanded={expanded}
             aria-label={`${expanded ? '收起' : '展开'} ${record.path === '$' ? record.name : record.path} 字段`}
             icon={expanded ? <DownOutlined /> : <RightOutlined />} onClick={event => onExpand(record, event)} />
           : <span aria-hidden="true" style={{ display: 'inline-block', width: 24 }} /> }} columns={[

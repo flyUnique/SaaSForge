@@ -358,6 +358,35 @@ test('版面抽取校验规则并按锚点返回候选', async ({ consolePage: p
       ]
     }
   });
+  await page.setViewportSize({ width: 375, height: 780 });
+  const parameters = dialog.getByRole('region', { name: '工具参数', exact: true });
+  const anchor = parameters.getByLabel('工具参数值 1.1.2.1.2.1', { exact: true });
+  await expect(anchor).toHaveValue('Total:');
+  const outside = () =>
+    parameters.evaluate((region) => {
+      const { left, right } = region.getBoundingClientRect();
+      return Array.from(region.querySelectorAll('input:not([type="hidden"]),button,textarea'))
+        .filter((element) => {
+          const rect = element.getBoundingClientRect();
+          return rect.width && (rect.left < Math.max(left, 0) - 1 || rect.right > Math.min(right, innerWidth) + 1);
+        })
+        .map((element) => element.getAttribute('aria-label') ?? element.textContent);
+    });
+  await expect.poll(outside).toEqual([]);
+  const remove = parameters.getByRole('button', { name: '删除工具参数 1.1.2.1.2.2' });
+  await remove.click();
+  await expect(parameters.getByLabel('工具参数键 1.1.2.1.2.1', { exact: true })).toBeFocused();
+  await parameters.getByRole('button', { name: '新增子参数 1.1.2.1.2', exact: true }).press('Enter');
+  const key = parameters.getByLabel('工具参数键 1.1.2.1.2.2', { exact: true });
+  await expect(key).toBeFocused();
+  await key.fill('match');
+  await parameters.getByLabel('工具参数值 1.1.2.1.2.2', { exact: true }).fill('PREFIX');
+  await expect(anchor).toHaveValue('Total:');
+  await expect(parameters.getByLabel('工具参数 JSON 源码')).toHaveValue(
+    /"anchor":\{"text":"Total:","match":"PREFIX"\}/
+  );
+  await expect.poll(outside).toEqual([]);
+  await page.setViewportSize({ width: 1366, height: 900 });
   await edit(dialog, '输出结构', { type: 'object', properties: { amount: { type: 'number' } } });
   const fieldType = dialog.getByLabel('输出结构值 1.2.1.1', { exact: true });
   const submit = dialog.getByRole('button', { name: '执行工具' });
