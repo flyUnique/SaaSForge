@@ -221,6 +221,13 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
     versionId: '601',
     configRevisionId: String(1021 - index)
   }));
+  // Seeded published queries are pinned to the newest revision present at startup.
+  const queryConfigurations = new Map(
+    queryVersions.map((query) => [
+      query.versionId,
+      captures.find((c) => c.versionId === query.dataSourceVersionId)?.configRevisionId
+    ])
+  );
   let sequence = 1000;
   const groups = [
     {
@@ -424,7 +431,13 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
       if (previous) previous.status = 'ARCHIVED';
       version.status = 'PUBLISHED';
       item.currentPublishedVersionId = id;
-      if (items === queries) publishQuery(item, version);
+      if (items === queries) {
+        queryConfigurations.set(
+          id,
+          captures.find((c) => c.versionId === version.dataSourceVersionId)?.configRevisionId
+        );
+        publishQuery(item, version);
+      }
     } else if (action === 'reject' && version.status === 'PENDING_REVIEW') version.status = 'REJECTED';
     else if (action === 'archive') {
       version.status = 'ARCHIVED';
@@ -438,8 +451,8 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
     return version;
   }
 
-  function releaseSources(resourceType: string, scope: string) {
-    const group = record(
+  function releaseGroup(resourceType: string) {
+    return record(
       groups,
       (item) =>
         item.name ===
@@ -449,6 +462,56 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
             ? 'queries'
             : 'templates')
     );
+  }
+
+  function releasePublication(resourceType: string, code: string, scope: string, sourceId: string, binding?: Fields) {
+    const group = releaseGroup(resourceType);
+    const item = record(group.items, (row) => row.metadataScope === scope && row[group.code] === code);
+    const source = record(group.versions, (row) => row.resourceId === item.id && row.versionId === sourceId);
+    const prior = group.versions.find((row) => row.versionId === item.currentPublishedVersionId);
+    const enabled = item.enabled;
+    const query = group.items === queries;
+    const revisionId = binding && String(binding.configRevisionId);
+    if (query && !captures.some((c) => c.configRevisionId === revisionId && c.versionId === binding?.versionId)) {
+      throw new MockFailure('发布依赖的数据源配置修订已失效', 409);
+    }
+    if (
+      enabled &&
+      prior &&
+      prior.contentDigest === source.contentDigest &&
+      (!query ||
+        (prior.dataSourceVersionId === binding?.versionId && queryConfigurations.get(prior.versionId) === revisionId))
+    )
+      return;
+    const targetSource = query ? record(sourceVersions, (v) => v.versionId === binding?.versionId) : undefined;
+    return () => {
+      const published: Version = {
+        ...structuredClone(source),
+        versionId: String(++sequence),
+        versionNo: group.versions.filter((row) => row.resourceId === item.id).length + 1,
+        status: 'PUBLISHED',
+        ...(targetSource && { dataSourceId: targetSource.resourceId, dataSourceVersionId: targetSource.versionId })
+      };
+      if (prior) prior.status = 'ARCHIVED';
+      group.versions.unshift(published);
+      Object.assign(item, { currentPublishedVersionId: published.versionId, enabled: true, updatedAt: now() });
+      if (query) {
+        queryConfigurations.set(published.versionId, revisionId);
+        publishQuery(item, published);
+      }
+      return {
+        versionId: published.versionId,
+        restore() {
+          published.status = 'ARCHIVED';
+          if (prior) prior.status = 'PUBLISHED';
+          Object.assign(item, { currentPublishedVersionId: prior?.versionId ?? null, enabled, updatedAt: now() });
+        }
+      };
+    };
+  }
+
+  function releaseSources(resourceType: string, scope: string) {
+    const group = releaseGroup(resourceType);
     return group.items
       .filter((item) => item.metadataScope === scope)
       .map((item) => ({
@@ -485,5 +548,5 @@ export function createExchange(tenantId: string, files: ReturnType<typeof create
         targetConfigRevision: configRevisionId
       }));
   }
-  return { handle, catalog, publishedQueries, releaseSources, sourceForRelease, bindingCandidates };
+  return { handle, catalog, publishedQueries, releaseSources, releasePublication, sourceForRelease, bindingCandidates };
 }

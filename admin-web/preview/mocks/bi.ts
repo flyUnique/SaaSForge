@@ -13,6 +13,7 @@ import { reportDataset } from './reportDataset';
 import { chartIssues, semanticIssues, shapeChart } from './biChart';
 import { historyResult, publicationActions } from './history';
 import { createShareSession, loadSharedPreview } from './sharing';
+import type { ResolveVersion } from './releaseCatalog';
 import type { createExchange } from './exchange';
 import { catalog, datasetIssues, datasetResult, datasets, querySnapshot, type BiIssue } from './biFixtures';
 import { MockFailure, pageOf, type DemoRequest, type Fields } from './runtime';
@@ -841,6 +842,88 @@ export function createBiDemo({
     });
   }
 
+  // Use the same reference paths when freezing the bundle and when remapping the published copy.
+  function references(kind: Kind, source: Version, resolve: ResolveVersion): Fields {
+    if (kind === 'dataset') return { queryVersionId: resolve('EXCHANGE_QUERY_VERSION', String(source.queryVersionId)) };
+    const dimension = (item: Fields) => ({
+      ...item,
+      dimensionVersionId: resolve('BI_DIMENSION', String(item.dimensionVersionId))
+    });
+    const chart = (item: Fields) => ({ ...item, chartVersionId: resolve('BI_CHART', String(item.chartVersionId)) });
+    if (kind === 'dashboard')
+      return {
+        widgets: rows(source.widgets).map(chart),
+        filterBindings: rows(source.filterBindings).map((binding) =>
+          chart(binding.dimensionVersionId ? dimension(binding) : binding)
+        )
+      };
+    const datasetVersionId = resolve('BI_DATASET_VERSION', String(source.datasetVersionId));
+    if (kind !== 'chart') return { datasetVersionId };
+    return {
+      datasetVersionId,
+      dimensions: rows(source.dimensions).map(dimension),
+      metrics: rows(source.metrics).map((metric) => ({
+        ...metric,
+        metricVersionId: resolve('BI_METRIC_VERSION', String(metric.metricVersionId))
+      }))
+    };
+  }
+
+  function releaseNode(kind: Kind, versionId: string) {
+    const source = version(kind, versionId);
+    const item = resource(kind, source[kind + 'Id']);
+    if (!['PUBLISHED', 'ARCHIVED'].includes(source.status)) throw new MockFailure('看板依赖版本已不可用', 409);
+    const links: { resourceType: string; version: string }[] = [];
+    references(kind, source, (resourceType, version) => {
+      links.push({ resourceType, version });
+      return version;
+    });
+    return { code: item.code, links };
+  }
+
+  function releasePublication(kind: Kind, code: string, sourceId: string, reuseDependencies: boolean) {
+    const item = requireRecord(resources[kind].find((row) => row.code === code));
+    const source = version(kind, sourceId);
+    const key = kind + 'Id';
+    if (source[key] !== item[key]) throw new MockFailure('版本不属于当前资源', 409);
+    const prior = item.currentPublishedVersionId ? version(kind, item.currentPublishedVersionId) : undefined;
+    if (reuseDependencies && item.enabled && source === prior) return;
+    const enabled = item.enabled;
+    return (resolve: ResolveVersion) => {
+      const published: Version = {
+        ...structuredClone(source),
+        ...references(kind, source, resolve),
+        versionId: String(++sequence),
+        revisionNo:
+          1 + Math.max(...versions[kind].filter((row) => row[key] === item[key]).map((row) => row.revisionNo)),
+        versionNo: '1',
+        status: 'PUBLISHED'
+      };
+      if (prior) {
+        prior.status = 'ARCHIVED';
+        bump(prior);
+      }
+      versions[kind].push(published);
+      item.currentPublishedVersionId = published.versionId;
+      item.enabled = true;
+      bump(item);
+      return {
+        versionId: published.versionId,
+        restore() {
+          published.status = 'WITHDRAWN';
+          bump(published);
+          if (prior) {
+            prior.status = 'PUBLISHED';
+            bump(prior);
+          }
+          item.currentPublishedVersionId = prior?.versionId;
+          item.enabled = enabled;
+          bump(item);
+        }
+      };
+    };
+  }
+
   function releaseSources(kind: Kind) {
     return resources[kind].map((row) => ({
       id: String(row[kind + 'Id']),
@@ -852,5 +935,5 @@ export function createBiDemo({
         .map((v) => ({ id: v.versionId, label: row.name + ' · v' + v.revisionNo }))
     }));
   }
-  return { handle, releaseSources, reportDatasets, close: shares.close };
+  return { handle, releaseSources, releaseNode, releasePublication, reportDatasets, close: shares.close };
 }

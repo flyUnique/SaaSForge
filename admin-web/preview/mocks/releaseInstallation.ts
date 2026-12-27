@@ -2,11 +2,16 @@ import type { Enqueue } from './operations';
 import { digest, type ReleaseBundle, type createReleaseCatalog } from './releaseCatalog';
 import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 import type { ArtifactRef } from '../../../packages/platform-console/src/shared/api/metadataReleaseApi';
+import { parseMetadataOwner } from '../../../packages/platform-console/src/shared/api/metadataOwnerContract';
 import { createReleaseRouting } from './releaseRouting';
 
 export function metadataOwner(source: ArtifactRef, tenantId: string) {
   const scope = source.key.metadataScope;
-  return { scope, appId: scope === 'GLOBAL' ? null : '10', tenantId: scope === 'TENANT' ? tenantId : null };
+  return parseMetadataOwner({
+    scope,
+    appId: scope === 'GLOBAL' ? null : '10',
+    tenantId: scope === 'TENANT' ? tenantId : null
+  });
 }
 
 export function receive(
@@ -31,33 +36,38 @@ export function receive(
     publicationStatus: 'NOT_INSTALLED',
     pendingPublicationRevision: false
   };
-  const environmentRequirements = bundle.bundle.artifacts.flatMap((a) => a.environmentRequirements);
+  const requirements = bundle.bundle.artifacts.flatMap((a) => a.environmentRequirements);
+  const environmentRequirements = [...new Map(requirements.map((item) => [item.logicalKey, item])).values()];
   const bindings: Fields[] = [];
   const context = { installation, environmentRequirements, roots, releaseCompleted: false };
-  const prepared = bundle.bundle.artifacts.map(({ ref, payloadJson }, i) => {
-    const { resourceType, resourceCode } = ref.key;
-    const owner = metadataOwner(ref, tenantId);
-    const resourceId = local(ref)?.id ?? String(7000 + i),
-      versionId = installationId + String(100 + i);
-    const review = { state: 'NOT_SUBMITTED' };
-    return {
-      resourceType,
-      resourceCode,
-      resourceId,
-      versionId,
-      owner,
-      source: ref,
-      review,
-      inputJson: payloadJson,
-      createdBy: '1002',
-      lastEditedBy: '1002',
-      createdAt: new Date().toISOString(),
-      subjectDigest: ref.portableDigest,
-      contentDigest: ref.portableDigest,
-      bindingDigest: installation.bindingSetDigest,
-      validationExpiresAt: ''
-    };
-  });
+  const prepared = bundle.bundle.artifacts.map(
+    ({ ref, payloadJson, dependencies, environmentRequirements: required }, i) => {
+      const { resourceType, resourceCode } = ref.key;
+      const owner = metadataOwner(ref, tenantId);
+      const resourceId = local(ref)?.id ?? String(7000 + i),
+        versionId = installationId + String(100 + i);
+      const review = { state: 'NOT_SUBMITTED' };
+      return {
+        resourceType,
+        resourceCode,
+        resourceId,
+        versionId,
+        owner,
+        source: ref,
+        dependencies,
+        bindingKey: required[0]?.logicalKey,
+        review,
+        inputJson: payloadJson,
+        createdBy: '1002',
+        lastEditedBy: '1002',
+        createdAt: new Date().toISOString(),
+        subjectDigest: ref.portableDigest,
+        contentDigest: ref.portableDigest,
+        bindingDigest: installation.bindingSetDigest,
+        validationExpiresAt: ''
+      };
+    }
+  );
   const routes = prepared
     .filter((a) => a.resourceType === 'REPORT_VERSION')
     .map((entry) => createReleaseRouting(installation, entry, tenantId, catalog));
@@ -140,10 +150,10 @@ export function receive(
         }));
       installation.planRevision = advance(installation.planRevision, installation.planRevision);
       // A new plan owns new candidates. Continuing the same plan keeps its review.
+      for (const item of prepared) item.bindingDigest = installation.bindingSetDigest;
       for (const [index, candidate] of candidates.entries()) {
         candidate.versionId = installationId + String(100 + index) + installation.planRevision;
         candidate.review = { state: 'NOT_SUBMITTED' };
-        candidate.bindingDigest = installation.bindingSetDigest;
         candidate.subjectDigest = await digest([candidate.versionId, candidate.contentDigest, candidate.bindingDigest]);
       }
       transition(issues.length ? 'BINDING_REQUIRED' : 'READY_TO_INSTALL');

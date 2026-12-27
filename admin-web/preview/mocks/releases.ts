@@ -18,7 +18,7 @@ export function createReleases(
 ) {
   const bundles: ReleaseBundle[] = [],
     installations: Installation[] = [];
-  const application = createApplications(installations, catalog.local);
+  const application = createApplications(installations, catalog);
   const pushes = new Map<string, Fields>();
   const targets: ReleaseTargetView[] = [
     {

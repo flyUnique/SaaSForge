@@ -1,3 +1,4 @@
+import type { ResolveVersion } from './releaseCatalog';
 import type { createFilesDemo } from './files';
 import { historyResult, publicationActions } from './history';
 import { nextOccurrence } from './scheduling';
@@ -32,6 +33,7 @@ import {
   type Fields
 } from './runtime';
 import { validationError } from './reportFormula';
+import { catalog as initialQueries } from './biFixtures';
 import { sampleWorkbook, previewWorkbook } from './reportWorkbook';
 import { createShareSession, readShare } from './sharing';
 
@@ -345,6 +347,11 @@ export function createReportsDemo(
   execute(weekly, previous, 'SCHEDULED', {}, 'FAILED');
   const daily = create('经营日报', 'ops-daily', '1');
   const initial = version(daily, sampleWorkbook(daily.name), '1', true);
+  // The two sample workbooks also carry an exchange query in their release package.
+  const pinnedQueries = new Map([
+    [previous.id, record(initialQueries, (row) => row.queryCode === 'risk_daily_query').queryVersionId],
+    [initial.id, record(initialQueries, (row) => row.queryCode === 'sales_daily_query').queryVersionId]
+  ]);
   const pending = version(daily, initial.definition, '3');
   pending.definition.title = '经营日报（地区汇总）';
   execute(daily, initial, 'MANUAL', {}, 'RUNNING');
@@ -713,6 +720,64 @@ export function createReportsDemo(
           : null;
     return pageOf<unknown>(data?.rows ?? [], params);
   }
+  function releaseDependencies(code: string, versionId: string) {
+    const report = record(reports, (row) => row.code === code);
+    const links = versionOf(report.id, versionId).definition.datasets.map((dataset) => ({
+      resourceType: 'BI_DATASET_VERSION',
+      version: dataset.datasetVersionId
+    }));
+    const query = pinnedQueries.get(versionId);
+    if (query) links.push({ resourceType: 'EXCHANGE_QUERY_VERSION', version: query });
+    return links;
+  }
+
+  // Publish from the immutable source version. An in-progress local draft belongs to its editor.
+  function reportPublication(code: string, sourceId: string, reuseDependencies: boolean) {
+    const report = record(reports, (item) => item.code === code);
+    const source = versionOf(report.id, sourceId);
+    const prior = report.currentPublishedVersionId ? versionOf(report.id, report.currentPublishedVersionId) : undefined;
+    if (reuseDependencies && report.enabled && prior?.definitionContentDigest === source.definitionContentDigest)
+      return;
+    const previous = {
+      enabled: report.enabled,
+      archivedAt: report.archivedAt,
+      currentPublishedVersionId: report.currentPublishedVersionId
+    };
+    function mark(item: Version, status: Version['status']) {
+      item.status = status;
+      item.versionNo = nextRevision(item.versionNo);
+      item.updatedAt = now();
+      if (status === 'PUBLISHED') cachePlan(item.id);
+      else invalidatePlan(item.id);
+    }
+    function touch() {
+      report.versionNo = nextRevision(report.versionNo);
+      report.updatedAt = now();
+    }
+    return (resolve: ResolveVersion) => {
+      const definition = structuredClone(source.definition);
+      for (const dataset of definition.datasets) {
+        dataset.datasetVersionId = resolve('BI_DATASET_VERSION', dataset.datasetVersionId);
+      }
+      const query = pinnedQueries.get(sourceId);
+      const target = query && resolve('EXCHANGE_QUERY_VERSION', query);
+      const published = version(report, definition, next(), true);
+      if (target) pinnedQueries.set(published.id, target);
+      if (prior) mark(prior, 'ARCHIVED');
+      report.enabled = true;
+      report.archivedAt = null;
+      touch();
+      return {
+        versionId: published.id,
+        restore() {
+          mark(published, 'WITHDRAWN');
+          if (prior) mark(prior, 'PUBLISHED');
+          Object.assign(report, previous);
+          touch();
+        }
+      };
+    };
+  }
   function releaseSources() {
     return reports.map(({ id, code, name, enabled, currentPublishedVersionId }) => ({
       id,
@@ -724,5 +789,5 @@ export function createReportsDemo(
         .map((v) => ({ id: v.id, label: name + ' · v' + v.revisionNo, revision: String(v.revisionNo) }))
     }));
   }
-  return { handle, releaseSources, close: sharing.close };
+  return { handle, releaseSources, releaseDependencies, reportPublication, close: sharing.close };
 }

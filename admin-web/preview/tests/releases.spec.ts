@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { openMenu, test, choose, mockClipboard } from './console';
 import { holdRequest, interrupt } from './mockTransport';
 
@@ -9,6 +9,15 @@ async function releases(page: Page, status = '已接收') {
   await expect(history).toContainText(status);
   return { main, history, dialog: page.getByRole('dialog').last() };
 }
+async function confirmReplacements(dialog: Locator, root = 'ops-daily') {
+  const apply = dialog.getByRole('button', { name: '应用为本地稳定版本' });
+  await expect(apply).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: '确认替换 sales_daily_query', exact: true }).check();
+  await expect(apply).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: '确认替换 ' + root, exact: true }).check();
+  await expect(apply).toBeEnabled();
+}
+
 async function preflightReport(page: Page) {
   const { main, history, dialog } = await releases(page);
   await history.getByText('查看', { exact: true }).click();
@@ -194,6 +203,7 @@ test('正式应用预览取消、重新预览、确认应用并从历史撤回',
   await dialog.getByRole('button', { name: '重新预览', exact: true }).click();
   await expect(dialog).toContainText('REPORT_VERSION:ops-daily');
   await dialog.getByLabel('操作原因').fill('验收本地稳定版本');
+  await confirmReplacements(dialog);
   await dialog.getByText('应用为本地稳定版本', { exact: true }).click();
   await expect(main).toContainText('已应用资源 · 2 项');
   await main.getByText('应用历史 · 1 次').click();
@@ -351,26 +361,32 @@ test('安装就绪后报表和依赖查询显示最新安装，可从状态返�
   await expectInstalledReport();
 });
 
-async function applyDataset(page: Page) {
+async function previewBiRelease(page: Page, type: string, name: string, code: string, revision = 1) {
   const { main, history, dialog } = await releases(page);
   await main.getByText('创建跨环境发布').click();
   const select = (name: string, value: string) =>
     choose(page, dialog.getByRole('combobox', { name, exact: true }), value);
-  await select('资源类型', '数据集');
-  await select('资源', '销售日报 (SALES_DAILY)');
-  await select('已发布版本', '销售日报 · v2');
+  await select('资源类型', type);
+  await select('资源', name + ' (' + code + ')');
+  await select('已发布版本', name + ' · v' + revision);
   await dialog.getByText('生成发布包并检查依赖').click();
   await select('已登记目标', 'test · demo');
   await dialog.getByText('推送到目标').click();
   await expect(dialog).toContainText('安装 ID：2');
   await dialog.getByText('关闭', { exact: true }).last().click();
   await history.getByText('刷新').click();
-  await history.getByRole('row').filter({ hasText: 'SALES_DAILY' }).getByText('查看').click();
+  await history.getByRole('row').filter({ hasText: code }).getByText('查看').click();
   await main.getByText('保存并检查', { exact: true }).click();
   await main.getByText('开始安装', { exact: true }).click();
   await main.getByRole('tab', { name: '正式应用' }).click();
   await main.getByText('预览正式应用').click();
+  return { main, dialog };
+}
+
+async function applyDataset(page: Page) {
+  const { main, dialog } = await previewBiRelease(page, '数据集', '销售日报', 'SALES_DAILY', 2);
   await dialog.getByLabel('操作原因').fill('确认销售日报版本');
+  await confirmReplacements(dialog, 'SALES_DAILY');
   await dialog.getByText('应用为本地稳定版本', { exact: true }).click();
   await expect(main).toContainText('已应用资源 · 2 项');
   await openMenu(page, '/platform/bi/datasets');
@@ -657,6 +673,7 @@ for (const revert of [false, true]) {
       if (revert) {
         await apply.click();
         await dialog.getByLabel('操作原因').fill('先应用报表');
+        await confirmReplacements(dialog);
         await dialog.getByText('应用为本地稳定版本', { exact: true }).click();
         await main.getByText('应用历史 · 1 次').click();
       }
@@ -667,6 +684,7 @@ for (const revert of [false, true]) {
       await page.clock.setFixedTime(start);
       await open.click();
       await reason.fill('准备确认');
+      if (!revert) await confirmReplacements(dialog);
       await dialog.getByText('技术详情', { exact: true }).click();
       const details = dialog.locator('details[open]');
       await expect(details).toContainText('ops-daily');
@@ -685,6 +703,7 @@ for (const revert of [false, true]) {
       await expect(digest).toBeVisible();
       await expect(digest).not.toHaveText(previous);
       await reason.fill('重新确认');
+      if (!revert) await confirmReplacements(dialog);
       await confirm.click();
       await expect(dialog).toBeHidden();
       await expect(main).toContainText(revert ? '正式应用已撤回' : '已应用资源 · 2 项');
@@ -701,6 +720,7 @@ test('发布结果管理资源在同一会话打开报表和查询，取消编�
   await main.getByRole('tab', { name: '正式应用' }).click();
   await main.getByText('预览正式应用').click();
   await dialog.getByLabel('操作原因').fill('检查目标管理入口');
+  await confirmReplacements(dialog);
   await dialog.getByText('应用为本地稳定版本', { exact: true }).click();
   const result = main.getByRole('tab', { name: '发布结果' });
   const resources = main.getByRole('region', { name: '已应用资源' });
@@ -1048,4 +1068,152 @@ test('发布详情复制任务、安装、发布包、摘要和预览 ID，剪�
   await copy(dialog, '复制预览 ID', '4202');
   await dialog.getByRole('button', { name: '关闭' }).click();
   await expect(preview).toBeFocused();
+});
+
+async function inspectDailyQuery(page: Page, activeVersion: number, count: number) {
+  await openMenu(page, '/platform/bi/data-exchange');
+  const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: 'sales_daily_query' });
+  await row.getByText('版本历史', { exact: true }).click();
+  const drawer = page.getByRole('dialog').last();
+  const versions = drawer.locator('.metadata-version-list li');
+  await expect(versions).toHaveCount(count);
+  await expect(versions.filter({ hasText: '当前生效' })).toHaveCount(1);
+  await expect(versions.filter({ hasText: '当前生效' })).toContainText('版本 ' + activeVersion);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+}
+
+async function inspectDailyVersions(page: Page, versions: string[]) {
+  await openMenu(page, '/platform/reports');
+  const row = page.locator('main tr[data-row-key]').filter({ hasText: 'ops-daily' });
+  await row.getByRole('button', { name: '详情', exact: true }).click();
+  const drawer = page.getByRole('dialog').last();
+  for (const [index, status] of versions.entries()) {
+    const version = drawer.getByText('版本 ' + (index + 1), { exact: true });
+    await expect(version.locator('../..')).toContainText(status);
+  }
+  await expect(drawer.getByText(/^版本 \d+$/)).toHaveCount(versions.length);
+  await drawer.getByRole('button', { name: '关闭', exact: true }).last().click();
+  await expect(drawer).toBeHidden();
+  return row;
+}
+
+test('更换配置后逐项确认替换报表与 Query，撤回恢复发布指针并保留原草稿', async ({ consolePage: page }) => {
+  const { main, dialog } = await install(page);
+  await main.getByRole('tab', { name: '正式应用' }).click();
+  const preview = main.getByRole('button', { name: '预览正式应用' });
+  await preview.click();
+  await expect(dialog.getByText('替换当前版本', { exact: true })).toHaveCount(2);
+  await dialog.getByLabel('操作原因').fill('准备替换');
+  await confirmReplacements(dialog);
+  await page.keyboard.press('Escape');
+  await expect(preview).toBeFocused();
+  await preview.click();
+  await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await dialog.getByLabel('操作原因').fill('正式替换');
+  await confirmReplacements(dialog);
+  await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+  await expect(main).toContainText('已应用资源 · 2 项');
+  await inspectDailyQuery(page, 2, 2);
+  const row = await inspectDailyVersions(page, ['历史归档', '草稿', '已发布']);
+  await row.getByRole('link', { name: '发布中心' }).click();
+  await main.getByText('应用历史 · 1 次').click();
+  await main.getByText('预览撤回').click();
+  await expect(dialog.getByText('恢复原状态', { exact: true })).toHaveCount(2);
+  await dialog.getByLabel('操作原因').fill('恢复原本地结果');
+  await dialog.getByRole('button', { name: '确认撤回' }).click();
+  await expect(main).toContainText('正式应用已撤回');
+  await inspectDailyQuery(page, 1, 2);
+  const restored = await inspectDailyVersions(page, ['已发布', '草稿', '已撤销']);
+  await restored.getByRole('button', { name: '设计本地版本' }).click();
+  await expect(page.getByText('已发布只读')).toBeVisible();
+  await page.getByRole('button', { name: '继续编辑草稿' }).click();
+  await expect(page.getByLabel('保存草稿')).toBeVisible();
+  await expect(page.locator('main')).toContainText('经营日报（地区汇总）');
+});
+
+test('绑定原配置后复用报表与 Query，撤回保持复用且不增加版本', async ({ consolePage: page }) => {
+  const { main, history, dialog } = await releases(page);
+  await history.getByText('查看', { exact: true }).click();
+  await main.getByText('高级设置', { exact: true }).click();
+  await main.getByRole('button', { name: '修改环境绑定' }).click();
+  await choose(page, main.getByRole('combobox', { name: /待绑定依赖/ }), 'source.current');
+  await main.getByRole('radio', { name: 'current · 配置修订 1021' }).check();
+  await main.getByRole('button', { name: '保存绑定修订' }).click();
+  await main.getByRole('button', { name: '保存并检查' }).click();
+  await main.getByRole('button', { name: '开始安装' }).click();
+  await main.getByRole('tab', { name: '正式应用' }).click();
+  await main.getByText('预览正式应用').click();
+  await expect(dialog.getByText('复用已有版本', { exact: true })).toHaveCount(2);
+  await expect(dialog.getByRole('checkbox')).toHaveCount(0);
+  await dialog.getByText('技术详情', { exact: true }).click();
+  await expect(dialog).toContainText('ops-daily：资源状态 已有资源');
+  await dialog.getByLabel('操作原因').fill('相同配置复用');
+  await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+  await main.getByText('应用历史 · 1 次').click();
+  await main.getByText('预览撤回').click();
+  await expect(dialog.getByText('保持复用', { exact: true })).toHaveCount(2);
+  await dialog.getByLabel('操作原因').fill('只撤回应用记录');
+  await dialog.getByRole('button', { name: '确认撤回' }).click();
+  await expect(main).toContainText('正式应用已撤回');
+  await inspectDailyQuery(page, 1, 1);
+  await inspectDailyVersions(page, ['已发布', '草稿']);
+});
+
+test('跨环境发布按订单数据集的实际 Query 生成替换清单，不带入其他报表依赖', async ({ consolePage: page }) => {
+  const { main, dialog } = await previewBiRelease(page, '数据集', '订单汇总', 'ORDER_SUMMARY');
+  await expect(dialog.getByRole('checkbox', { name: '确认替换 order_summary_query', exact: true })).toBeVisible();
+  await expect(dialog).not.toContainText('sales_daily_query');
+  await dialog.getByRole('button', { name: '关闭' }).click();
+  await expect(main).toContainText('应用历史 · 0 次');
+});
+
+test('看板跨环境发布按三张图表合并共享依赖，应用结果可翻页并用新版本筛选', async ({ consolePage: page }) => {
+  test.slow();
+  const { main, dialog } = await previewBiRelease(page, '仪表盘', '销售看板', 'SALES');
+  const expected = [
+    'SALES',
+    'REGIONAL_SALES',
+    'ORDER_MIX',
+    'SALES_TREND',
+    'REGION',
+    'SALES_DATE',
+    'AMOUNT',
+    'QUANTITY',
+    'REGIONAL_REVENUE',
+    'SALES_DAILY',
+    'SALES_REGION',
+    'sales_daily_query',
+    'sales_region_query'
+  ];
+  await expect(dialog.getByRole('checkbox')).toHaveCount(expected.length);
+  await dialog.getByLabel('操作原因').fill('核对销售看板完整引用');
+  for (const code of expected) {
+    const confirm = dialog.getByRole('checkbox', { name: '确认替换 ' + code, exact: true });
+    await expect(confirm).toHaveCount(1);
+    await confirm.check();
+  }
+  await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+  const results = main.getByRole('region', { name: '已应用资源' });
+  await expect(results).toContainText('已应用资源 · 13 项');
+  const rows = results.locator('tr[data-row-key]');
+  await expect(rows).toHaveCount(10);
+  await results.locator('.ant-pagination-item-2').click();
+  await expect(rows).toHaveCount(3);
+  await results.getByRole('link', { name: '管理 SALES', exact: true }).click();
+  await expect(page).toHaveURL(/#\/platform\/bi\/dashboards$/);
+  const dashboard = main.locator('tr[data-row-key="1"]');
+  await expect(dashboard).toContainText('已发布版本');
+  await dashboard.getByText('版本历史', { exact: true }).click();
+  await expect(dialog.locator('.metadata-version-list li').filter({ hasText: '当前生效' })).toContainText('版本 2');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await page.getByText('返回业务后台').click();
+  await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+  await expect(page.locator('.bi-dashboard-grid canvas')).toHaveCount(3);
+  const area = page.getByLabel('销售地区', { exact: true });
+  await area.fill('华南');
+  await page.getByRole('button', { name: '刷新', exact: true }).click();
+  await expect(area).toHaveValue('华南');
+  await expect(page.locator('.bi-dashboard-grid canvas')).toHaveCount(3);
 });

@@ -7,8 +7,16 @@ import type {
 } from '../../../packages/platform-console/src/shared/api/metadataReleaseApi';
 import { releaseResourceLabel } from '../../../packages/platform-console/src/features/metadata-release/releaseResourceAdapters';
 import type { TenantContext } from '../../src/shared/api/authTypes';
-import { contentDigest, keywordMatches, MockFailure, pageOf, record, type DemoRequest } from './runtime';
+import { contentDigest, keywordMatches, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
+export type ResolveVersion = (resourceType: string, sourceVersion: string) => string;
+type ReleaseSource = {
+  id: string;
+  code: string;
+  label: string;
+  head?: { enabled: boolean; currentPublishedVersionId?: unknown };
+  versions: { id: string; label: string; revision?: string }[];
+};
 const biTypes = {
   BI_DATASET_VERSION: 'dataset',
   BI_DIMENSION: 'dimension',
@@ -64,7 +72,7 @@ export function createReleaseCatalog(
   exchange: ReturnType<typeof createExchange>,
   activeTenants: () => string[]
 ) {
-  function sources(type: string, scope: string) {
+  function sources(type: string, scope: string): ReleaseSource[] {
     const kind = biTypes[type as keyof typeof biTypes];
     if (kind) return bi.releaseSources(kind);
     if (type === 'REPORT_VERSION') return reports.releaseSources();
@@ -108,10 +116,15 @@ export function createReleaseCatalog(
     return versionId ? record(versions, (row) => row.id === versionId) : pageOf(versions, params);
   }
   async function build(roots: ReleaseRootInput[], bundleId: string, importedSource?: string) {
-    async function reference({ originDomain, localVersionId, ...key }: ReleaseRootInput): Promise<ArtifactRef> {
-      const list = sources(key.resourceType, key.metadataScope);
-      const version = list.find((r) => r.code === key.resourceCode)?.versions.find((v) => v.id === localVersionId);
-      if (!version) throw new MockFailure('版本已变化，请重新选择已发布版本');
+    async function reference(
+      { originDomain, localVersionId, ...key }: ReleaseRootInput,
+      dependency = false
+    ): Promise<ArtifactRef> {
+      if (!dependency) {
+        const list = sources(key.resourceType, key.metadataScope);
+        const version = list.find((r) => r.code === key.resourceCode)?.versions.find((v) => v.id === localVersionId);
+        if (!version) throw new MockFailure('版本已变化，请重新选择已发布版本');
+      }
       return {
         key,
         version: localVersionId,
@@ -119,20 +132,42 @@ export function createReleaseCatalog(
         portableDigest: await digest({ key, originDomain, localVersionId })
       };
     }
-    const refs = await Promise.all(roots.map(reference));
-    const first = exchange.catalog[0];
-    const query = refs.some((r) => r.key.resourceType === 'REPORT_VERSION' || r.key.resourceType.startsWith('BI_'))
-      ? await reference({
-          resourceType: 'EXCHANGE_QUERY_VERSION',
-          resourceCode: first.queryCode,
-          metadataScope: 'APP',
-          appCode: 'demo',
-          originDomain: 'data-exchange',
-          localVersionId: first.queryVersionId
-        })
-      : null;
+    const refs = await Promise.all(roots.map((root) => reference(root)));
+    const graph = new Map(refs.map((ref) => [ref.portableDigest, ref]));
+    const edges = new Map<string, ArtifactRef[]>();
+    // Root order is retained for installation candidates. A shared dependency is bundled just once.
+    for (const parent of graph.values()) {
+      const { resourceType, resourceCode } = parent.key;
+      const kind = biTypes[resourceType as keyof typeof biTypes];
+      const links = kind
+        ? bi.releaseNode(kind, parent.version).links
+        : resourceType === 'REPORT_VERSION'
+          ? reports.releaseDependencies(resourceCode, parent.version)
+          : [];
+      const dependencies = new Map<string, ArtifactRef>();
+      for (const link of links) {
+        const type = biTypes[link.resourceType as keyof typeof biTypes];
+        const code = type
+          ? bi.releaseNode(type, link.version).code
+          : record(exchange.catalog, (item) => item.queryVersionId === link.version).queryCode;
+        const ref = await reference(
+          {
+            resourceType: link.resourceType,
+            resourceCode: code,
+            metadataScope: 'APP',
+            appCode: parent.key.appCode,
+            localVersionId: link.version,
+            originDomain: type ? 'bi' : 'data-exchange'
+          },
+          true
+        );
+        graph.set(ref.portableDigest, ref);
+        dependencies.set(ref.portableDigest, ref);
+      }
+      edges.set(parent.portableDigest, [...dependencies.values()]);
+    }
     const artifacts = await Promise.all(
-      (query ? [...refs, query] : refs).map(async (ref) => {
+      [...graph.values()].map(async (ref) => {
         const source = exchange.sourceForRelease(ref.key.resourceType, ref.version);
         const sourceResourceCode = source && (importedSource ?? source);
         const contractJson = JSON.stringify({ sourceResourceCode });
@@ -151,7 +186,7 @@ export function createReleaseCatalog(
           ref,
           schemaVersion: 1,
           payloadJson: JSON.stringify({ code: ref.key.resourceCode, version: ref.version }),
-          dependencies: query && ref !== query ? [query] : [],
+          dependencies: edges.get(ref.portableDigest) ?? [],
           environmentRequirements,
           capabilities: []
         };
@@ -172,11 +207,34 @@ export function createReleaseCatalog(
   }
   function local({ key }: ArtifactRef) {
     const source = sources(key.resourceType, key.metadataScope).find((item) => item.code === key.resourceCode);
-    return source && 'head' in source ? { id: source.id, state: JSON.stringify(source.head) } : undefined;
+    if (!source?.head) return;
+    const versionId = source.head.currentPublishedVersionId;
+    return {
+      id: source.id,
+      versionId: typeof versionId === 'string' ? versionId : undefined,
+      state: JSON.stringify(source.head)
+    };
+  }
+
+  function publication({ key, version }: ArtifactRef, reuseDependencies: boolean, binding?: Fields) {
+    const { resourceType, resourceCode, metadataScope } = key;
+    if (resourceType === 'REPORT_VERSION') return reports.reportPublication(resourceCode, version, reuseDependencies);
+    const kind = biTypes[resourceType as keyof typeof biTypes];
+    if (kind) return bi.releasePublication(kind, resourceCode, version, reuseDependencies);
+    if (resourceType.startsWith('EXCHANGE_'))
+      return exchange.releasePublication(resourceType, resourceCode, metadataScope, version, binding);
   }
   function currentReport(code: string) {
     return reports.releaseSources().find((item) => item.code === code);
   }
-  return { handle, build, local, bindingCandidates: exchange.bindingCandidates, currentReport, activeTenants };
+  return {
+    handle,
+    build,
+    local,
+    publication,
+    bindingCandidates: exchange.bindingCandidates,
+    currentReport,
+    activeTenants
+  };
 }
 export type ReleaseBundle = Awaited<ReturnType<ReturnType<typeof createReleaseCatalog>['build']>>;
