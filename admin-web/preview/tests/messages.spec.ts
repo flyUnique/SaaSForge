@@ -425,3 +425,67 @@ test('总部受众切换包含下级组织后清空旧估算，重试预估及�
   }
   await expect(rows.nth(7)).toContainText('失败');
 });
+
+test('按供应商编号和脱敏收件人查询，重发回写供应商状态和时间，已送达与失败记录有各自时间', async ({
+  consolePage: page
+}) => {
+  const { main, rows, dialog } = await notifications(page);
+  const keyword = main.getByRole('textbox', { name: '模板编码 / 收件人 / 供应商消息 ID' });
+  const search = async (value: string) => {
+    await keyword.fill(value);
+    await main.getByRole('button', { name: '查询', exact: true }).click();
+  };
+  const inspect = async (index: number) => {
+    await rows.nth(index).getByText('详情', { exact: true }).click();
+    await dialog.getByText('供应商与投递时间', { exact: true }).click();
+  };
+  const meta = (label: string) =>
+    dialog
+      .locator('th')
+      .filter({ hasText: new RegExp('^' + label + '$') })
+      .locator('xpath=following-sibling::td[1]');
+  const time = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/;
+  const close = async () => {
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  };
+  await search('saasforge-email-5104');
+  await expect(rows).toHaveCount(1);
+  await inspect(0);
+  await expect(meta('供应商消息 ID')).toHaveText('saasforge-email-5104');
+  await expect(meta('供应商状态')).toHaveText('ACCEPTED');
+  await expect(meta('发送时间')).toHaveText(time);
+  await expect(meta('送达时间')).toHaveText('—');
+  await expect(meta('失败时间')).toHaveText('—');
+  await close();
+  await search('任务 4 处理结果');
+  await expect(rows).toHaveCount(0);
+  await search('local-inbox-5103');
+  await expect(rows).toHaveCount(1);
+  await inspect(0);
+  await expect(dialog).toContainText('已送达');
+  await expect(meta('发送时间')).toHaveText(time);
+  await expect(meta('送达时间')).toHaveText(time);
+  await expect(meta('失败时间')).toHaveText('—');
+  await close();
+  await keyword.fill('c***@example.invalid');
+  await choose(page, main.getByRole('combobox', { name: '状态' }), '失败');
+  await main.getByRole('button', { name: '查询', exact: true }).click();
+  await expect(rows).toHaveCount(3);
+  await inspect(0);
+  await expect(meta('失败时间')).toHaveText(time);
+  await expect(meta('发送时间')).toHaveText('—');
+  await dialog.getByRole('button', { name: '重发', exact: true }).click();
+  await page.getByRole('button', { name: '确认重发', exact: true }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(meta('供应商消息 ID')).toHaveText('saasforge-email-5106');
+  await expect(meta('供应商状态')).toHaveText('ACCEPTED');
+  await expect(meta('失败时间')).toHaveText('—');
+  await expect(meta('发送时间')).toHaveText(time);
+  await close();
+  await main.getByRole('button', { name: '重置', exact: true }).click();
+  await expect(rows).toHaveCount(20);
+  await search('saasforge-email-5106');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('已发送');
+});

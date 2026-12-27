@@ -66,6 +66,7 @@ function attempt({ attempts, binding }: History, accepted: boolean) {
 function update(row: Fields, status: string, fields: Fields = {}) {
   Object.assign(row, {
     status,
+    failedAt: status === 'CANCELLED' ? now() : undefined,
     providerErrorCode: undefined,
     providerErrorMessage: undefined,
     updatedAt: now(),

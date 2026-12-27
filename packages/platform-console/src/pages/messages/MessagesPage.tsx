@@ -1167,8 +1167,8 @@ export function MessagesPage({
                       <Descriptions.Item label="供应商消息 ID">{activeDelivery.providerMessageId || '—'}</Descriptions.Item>
                       <Descriptions.Item label="供应商状态">{activeDelivery.providerStatus || '—'}</Descriptions.Item>
                       <Descriptions.Item label="发送时间">{formatDateTime(activeDelivery.sentAt)}</Descriptions.Item>
-                      <Descriptions.Item label="送达时间">{activeDelivery.deliveredAt || '—'}</Descriptions.Item>
-                      <Descriptions.Item label="失败时间">{activeDelivery.failedAt || '—'}</Descriptions.Item>
+                      <Descriptions.Item label="送达时间">{formatDateTime(activeDelivery.deliveredAt)}</Descriptions.Item>
+                      <Descriptions.Item label="失败时间">{formatDateTime(activeDelivery.failedAt)}</Descriptions.Item>
                     </Descriptions>
                   )
                 },

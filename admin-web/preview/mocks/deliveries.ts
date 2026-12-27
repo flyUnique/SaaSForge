@@ -5,6 +5,21 @@ import type { CallbackTarget } from './notificationAccounts';
 import { createNotificationHttp } from './notificationHttp';
 
 const now = () => new Date().toISOString();
+
+function providerCode(channel: string) {
+  if (channel === 'EMAIL') return 'SMTP';
+  if (channel === 'INBOX') return 'local-inbox';
+  if (channel === 'HTTP_CALLBACK') return 'http-callback';
+  return channel;
+}
+
+// SmtpEmailMessageChannelPort and LocalMessageChannelPort derive their receipt IDs from the delivery ID.
+function sentReceipt(channel: string, id: string, sentAt: string) {
+  const providerMessageId =
+    channel === 'EMAIL' ? 'saasforge-email-' + id : channel === 'INBOX' ? 'local-inbox-' + id : undefined;
+  return { sentAt, providerMessageId, providerStatus: providerMessageId ? 'ACCEPTED' : undefined };
+}
+
 export function createDeliveries(
   tenantId: string,
   messaging: ReturnType<typeof createMessaging>,
@@ -17,9 +32,15 @@ export function createDeliveries(
     const http = i === 1;
     const channel = http ? 'HTTP_CALLBACK' : i % 2 ? 'EMAIL' : 'INBOX';
     const status = http ? 'UNKNOWN' : ['FAILED', 'RETRYING', 'DELIVERED', 'SENT', 'PENDING'][i % 5];
-    const createdAt = new Date(Date.now() - i * 3600000).toISOString();
+    const id = String(5101 + i);
+    const start = Date.now() - i * 3600000 - 3000;
+    const createdAt = new Date(start).toISOString();
+    const attemptedAt = new Date(start + 1000).toISOString();
+    const deliveredAt = status === 'DELIVERED' ? new Date(start + 2000).toISOString() : undefined;
+    const rejected = status === 'FAILED' || status === 'RETRYING';
+    const sent = status === 'SENT' || status === 'DELIVERED';
     return {
-      id: String(5101 + i),
+      id,
       requestId: String(5100 + i),
       tenantId,
       channel,
@@ -31,17 +52,21 @@ export function createDeliveries(
       templateCode: http ? 'job-hook' : 'task-notice',
       templateId: http ? '604' : '601',
       recipientType: http ? 'HTTP_CALLBACK_TARGET' : channel === 'EMAIL' ? 'EMAIL_ADDRESS' : 'SYS_USER',
-      recipientId: http ? '704' : '1001',
+      recipientId: http ? '704' : channel === 'INBOX' ? '1001' : undefined,
       recipientAddressMask: channel === 'EMAIL' ? 'c***@example.invalid' : undefined,
       bodySnapshot: http ? '{"status":"completed"}' : '任务 ' + (i + 1) + ' 处理结果可在任务中心查看。',
       subjectSnapshot: '任务状态更新',
-      providerCode: http ? 'http-callback' : channel === 'EMAIL' ? 'SMTP' : 'INBOX',
-      providerErrorCode: http ? 'HTTP_OUTCOME_UNKNOWN' : status === 'FAILED' ? 'TEMPORARY_UNAVAILABLE' : undefined,
-      providerErrorMessage: status === 'FAILED' ? '通道暂时不可用' : undefined,
-      attempts: 1,
+      providerCode: providerCode(channel),
+      providerErrorCode: http ? 'HTTP_OUTCOME_UNKNOWN' : rejected ? 'TEMPORARY_UNAVAILABLE' : undefined,
+      providerErrorMessage: rejected ? '通道暂时不可用' : undefined,
+      ...(sent ? sentReceipt(channel, id, attemptedAt) : {}),
+      ...(deliveredAt ? { deliveredAt, providerStatus: 'DELIVERED' } : {}),
+      ...(rejected ? { providerStatus: 'REJECTED' } : {}),
+      failedAt: http || rejected ? attemptedAt : undefined,
+      attempts: status === 'PENDING' ? 0 : 1,
       maxAttempts: 3,
       createdAt,
-      updatedAt: createdAt,
+      updatedAt: deliveredAt ?? (status === 'PENDING' ? createdAt : attemptedAt),
       versionNo: '1'
     };
   });
@@ -70,6 +95,7 @@ export function createDeliveries(
       const callback = targets[index];
       const channel = String(item.channel);
       const failed = Boolean(item.providerErrorCode);
+      const createdAt = now();
       const row: Fields = {
         id,
         requestId: request.id,
@@ -88,12 +114,13 @@ export function createDeliveries(
         recipientType: item.recipientType,
         recipientId: item.recipientId,
         recipientAddressMask: item.recipientAddressMask,
-        providerCode: failed ? undefined : callback ? 'http-callback' : channel,
+        providerCode: failed ? undefined : providerCode(channel),
         providerErrorCode: item.providerErrorCode,
         providerErrorMessage: item.providerErrorMessage,
-        sentAt: failed ? undefined : now(),
-        createdAt: now(),
-        updatedAt: now(),
+        ...(!failed && !callback ? sentReceipt(channel, id, createdAt) : {}),
+        failedAt: failed ? createdAt : undefined,
+        createdAt,
+        updatedAt: createdAt,
         versionNo: '1'
       };
       if (callback) http.accept(row, callback, mode);
@@ -119,14 +146,17 @@ export function createDeliveries(
   function dispatch(row: Fields) {
     if (!['FAILED', 'RETRYING'].includes(String(row.status)) || row.channel === 'HTTP_CALLBACK') return false;
     // Manual redispatch updates the chosen delivery directly, including batch selections.
+    const sentAt = now();
     Object.assign(row, {
       status: 'SENT',
       attempts: Number(row.attempts) + 1,
       versionNo: String(Number(row.versionNo) + 1),
       providerErrorCode: undefined,
       providerErrorMessage: undefined,
-      sentAt: now(),
-      updatedAt: now()
+      ...sentReceipt(String(row.channel), String(row.id), sentAt),
+      providerCode: providerCode(String(row.channel)),
+      failedAt: undefined,
+      updatedAt: sentAt
     });
     return true;
   }
@@ -143,25 +173,20 @@ export function createDeliveries(
       };
     }
     if (resource !== 'deliveries') return;
-    if (!id)
+    if (!id) {
+      const keyword = params.get('keyword')?.trim();
       return pageOf(
         list.filter(
           (row) =>
             matchesFields(params, row, ['channel', 'messageType', 'status', 'requestId']) &&
-            keywordMatches(
-              params,
-              [
-                row.templateCode,
-                row.recipientId,
-                row.recipientAddressMask,
-                row.subjectSnapshot,
-                row.bodySnapshot,
-                row.id
-              ].map((value) => String(value ?? ''))
-            )
+            (!keyword ||
+              [row.templateCode, row.recipientId, row.recipientAddressMask, row.providerMessageId].some((value) =>
+                String(value ?? '').includes(keyword)
+              ))
         ),
         params
       );
+    }
     if (id === 'batch-dispatch') {
       const candidates = list.filter(
         (row) =>
