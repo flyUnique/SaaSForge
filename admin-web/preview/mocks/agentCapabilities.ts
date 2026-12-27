@@ -7,7 +7,8 @@ import {
 } from './agentCapabilityValidation';
 import type { SandboxConfig } from './sandboxConfig';
 import { createMcpAccess, type McpCredentials } from './agentMcpCredentials';
-import { cursorPage, now, releaseHistory, type AgentCatalog } from './agentCatalog';
+import { cursorPage, now, type AgentCatalog } from './agentCatalog';
+import { capabilityHistory } from './agentHistory';
 import { advance, contentDigest, MockFailure, record, rowsAfterId, type DemoRequest, type Fields } from './runtime';
 
 export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpCredentials, sandbox: SandboxConfig) {
@@ -59,6 +60,7 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
       allowedPrincipalTypes: ['SYS_USER'],
       allowedAuthenticationMethods: ['BEARER'],
       ...specification,
+      kind: 'TOOL',
       capabilityCode: code,
       capabilityVersion: version,
       capabilityVersionId: next(),
@@ -178,9 +180,9 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     if (resource === 'metadata-changes' && id === 'AGENT_CAPABILITY') {
       const key = decodeURIComponent(action);
       const versions = capabilities.filter(
-        (c) => c.metadataScope === params.get('metadataScope') && (c.capabilityCode === key || c.capabilityId === key)
+        (c) => c.metadataScope === params.get('metadataScope') && c.capabilityCode === key
       );
-      return releaseHistory(request, tenantId, params.get('metadataScope'), versions, (item) => {
+      return capabilityHistory(request, catalog, versions, (item) => {
         if (!groups.some((g) => g.resourceId === item.capabilityId && g.status === 'ACTIVE'))
           throw new MockFailure('能力目录已停用', 409);
         if (item.executionTarget === 'MCP')

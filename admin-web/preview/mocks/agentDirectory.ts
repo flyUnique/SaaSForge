@@ -314,7 +314,10 @@ export function createAgentDirectory(
     const status = operations[action];
     if (action === 'DELETE' || action === 'UNBIND') owner.discard();
     else {
-      Object.assign(subject, { versionNo, status, updatedAt: now() });
+      const updatedAt = now();
+      Object.assign(subject, { versionNo, status, updatedAt });
+      if (status === 'RETIRED') Object.assign(subject, { retiredAt: updatedAt, retiredBy: '1001' });
+      if (status === 'ABANDONED') Object.assign(subject, { abandonedAt: updatedAt, abandonedById: '1001' });
       if (directory && kind === 'capabilities')
         versions.forEach((r) => {
           r.disabled = status === 'DISABLED';

@@ -1,7 +1,7 @@
 import { governanceList } from './agentCapabilityValidation';
 import { agentAliasError } from '../../../packages/platform-console/src/entities/agent/alias';
 import type { PublicationAccess } from './intelligencePublication';
-import { historyResult, publicationActions } from './history';
+import { releaseHistory } from './agentHistory';
 import {
   advance,
   contentDigest,
@@ -39,30 +39,6 @@ export function cursorPage(items: Fields[], params: URLSearchParams, field: stri
   return { items: page, ['next' + key]: first + page.length < items.length ? page.at(-1)?.[field] : null };
 }
 export const now = () => new Date().toISOString();
-export function releaseHistory(
-  request: DemoRequest,
-  tenantId: string,
-  scope: unknown,
-  versions: Fields[],
-  publish: (item: Fields) => void
-) {
-  return historyResult(
-    request,
-    () =>
-      versions.map((item) => ({
-        id: String(item.releaseId ?? item.capabilityVersionId),
-        revisionNo: Number(item.releaseNo ?? item.capabilityVersion),
-        versionNo: String(item.versionNo),
-        status: String(item.status),
-        effective: item.status === 'ACTIVE',
-        changedAt: String(item.publishedAt ?? item.createdAt),
-        snapshot: item,
-        actions: publicationActions(item.status === 'STAGED', true),
-        apply: () => publish(item)
-      })),
-    scope === 'TENANT' ? { scope: 'TENANT', tenantId, appId: '10' } : { scope: 'APP', appId: '10' }
-  );
-}
 export function draftDefaults(): Fields {
   return {
     modelProfileCode: 'balanced',
@@ -138,10 +114,7 @@ export type AgentContext = {
 };
 
 export function createAgentCatalog(context: AgentContext) {
-  const {
-    tenantId,
-    app: { next }
-  } = context;
+  const { next } = context.app;
   const definitions: AgentItem[] = [];
   const skills: AgentSkill[] = [];
   const capabilities: Fields[] = [
@@ -164,6 +137,11 @@ export function createAgentCatalog(context: AgentContext) {
     ...capability,
     capabilityVersion: 1,
     executionTarget: 'LOCAL_TRUSTED',
+    kind: 'TOOL',
+    inputSchema: { type: 'object' },
+    outputSchema: { type: 'object' },
+    retryPolicyPayload: {},
+    costModelPayload: {},
     status: 'ACTIVE',
     dataClassification: 'INTERNAL',
     allowedPrincipalTypes: ['SYS_USER'],
@@ -395,7 +373,7 @@ export function createAgentCatalog(context: AgentContext) {
     const [, resource, id, op, key, action] = path.split('/');
     if (resource === 'metadata-changes' && id === 'AGENT_RELEASE') {
       const agent = get(op);
-      return releaseHistory(request, tenantId, agent.definition.metadataScope, agent.releases, publish);
+      return releaseHistory(request, context, agent, publish);
     }
     if (resource !== 'agents') return;
     if (!id && method === 'GET')

@@ -27,11 +27,13 @@ async function resources(page: Page, tab = 'Skill 与 MCP') {
   };
   const publish = async () => {
     await section.getByText('查看并发布暂存版本').click();
-    await action('发布').click();
-    await expect(action('确认发布')).toBeDisabled();
+    await action('发布版本').click();
+    await expect(action('确认发布版本')).toBeDisabled();
     await section.locator('textarea').fill('已完成能力核验');
-    await action('确认发布').click();
-    await expect(section.locator('button[aria-current="true"]').getByText('当前生效', { exact: true })).toBeVisible();
+    await action('确认发布版本').click();
+    await expect(section.locator('button[aria-current="true"]')).toContainText('已启用');
+    await expect(section.locator('button[aria-current="true"]')).not.toContainText('当前生效');
+    await expect(action('发布版本')).toBeDisabled();
     await action('关闭').first().click();
   };
   return { main, section, find, field, select, pick, action, confirm, publish };
@@ -183,10 +185,15 @@ test('暂存后关闭抽屉，可从能力目录找回首版并发布，停用�
   await pick('资源类型', '能力目录');
   await expect(staged).toHaveCount(1);
   await staged.getByText('版本历史', { exact: true }).click();
-  await action('发布').click();
+  await expect(section).toContainText('能力类型');
+  await expect(section).toContainText('TOOL');
+  await expect(section).not.toContainText('操作人：1001');
+  await action('发布版本').click();
   await section.locator('textarea').fill('核对原暂存版本');
-  await action('确认发布').click();
-  await expect(section.locator('button[aria-current="true"]').getByText('当前生效', { exact: true })).toBeVisible();
+  await action('确认发布版本').click();
+  await expect(section.locator('button[aria-current="true"]')).toContainText('已启用');
+  await expect(section.locator('button[aria-current="true"]')).not.toContainText('当前生效');
+  await expect(action('发布版本')).toBeDisabled();
   await action('关闭').first().click();
   await tab('能力与模型');
   await expect(staged).toHaveCount(1);
@@ -274,7 +281,7 @@ test('Sandbox 能力按范围解析资源，暂存后停用规格会阻止发布
         '/metadata-changes/AGENT_CAPABILITY/' + code + '/revisions/' + row.capabilityVersionId + '/publication',
         {
           action: 'PUBLISH',
-          expectedContentRevision: '0',
+          expectedContentRevision: row.capabilityVersionId + ':' + row.contentHash,
           reason: '资源核验'
         }
       )
@@ -539,6 +546,17 @@ test('工作室已绑定技能时检查引用，普通停用受阻，安全退�
   await main.getByRole('tab', { name: 'Skill 与 MCP' }).click();
   const skill = main.locator('tr[data-row-key]').filter({ hasText: '发票核验' });
   await skill.getByText('版本与正文').click();
+  await act('版本历史').click();
+  await act('退役版本').click();
+  await drawer.getByLabel('操作原因').fill('检查引用保护');
+  await act('确认退役版本').click();
+  await expect(drawer).toContainText('仍有引用，请先处理');
+  await expect(drawer.getByLabel('操作原因')).toHaveValue('检查引用保护');
+  await act('取消').click();
+  await act('放弃').click();
+  await expect(drawer.getByRole('button', { name: '查看版本 1' })).toContainText('已启用');
+  await act('关闭').last().click();
+  await expect(act('版本历史')).toBeFocused();
   await act('停用所选版本').click();
   await expect(drawer).toContainText('暂时无法停用');
   await expect(drawer).toContainText('草稿');
@@ -904,4 +922,55 @@ test('同名 Agent 应用策略及历史按 App 隔离，非平台管理员不�
     ]
   });
   expect(b(history)).toMatchObject({ items: [{ identity: { appId: '20' }, lifecycle: 'ACTIVE' }] });
+});
+
+test('Skill 历史只显示摘要，发布和退役后同步正文抽屉，取消不带走操作原因', async ({ consolePage: page }) => {
+  const { find, section, action } = await resources(page);
+  await find('office-20').getByText('版本与正文').click();
+  await expect(section).toContainText('根据已提供的资料完成附件检查');
+  const details = page.getByRole('dialog').first();
+  const history = details.getByRole('button', { name: '版本历史' });
+  const revision = section.getByRole('button', { name: '查看版本 1' });
+  const publish = action('发布版本');
+  await history.click();
+  await expect(revision).toContainText('待准入');
+  await expect(section).toContainText('正文内容指纹');
+  await section.getByText('查看原始 JSON').click();
+  const raw = section.locator('details pre');
+  await expect(raw).not.toContainText('附件检查');
+  const fields = JSON.parse(await raw.innerText());
+  expect(Object.keys(fields).sort()).toEqual([
+    'applicabilityDigest',
+    'bodyBytes',
+    'bodyDigest',
+    'capabilityDependencies',
+    'resourceRefsDigest',
+    'skillDependencies'
+  ]);
+  expect(fields.bodyDigest).toMatch(/^[a-f0-9]{64}$/);
+  await publish.click();
+  await expect(action('确认发布版本')).toBeDisabled();
+  await section.getByLabel('操作原因').fill('通过技能核对');
+  await action('确认发布版本').click();
+  await expect(revision).toContainText('已启用');
+  await expect(revision).not.toContainText('当前生效');
+  await expect(details).toContainText('r1 · 已发布');
+  await action('退役版本').click();
+  await section.getByLabel('操作原因').fill('取消测试');
+  await action('取消').click();
+  await action('放弃').click();
+  await expect(revision).toContainText('已启用');
+  await action('退役版本').click();
+  await expect(section.getByLabel('操作原因')).toHaveValue('');
+  await section.getByLabel('操作原因').fill('归档旧技能');
+  await action('确认退役版本').click();
+  await expect(revision).toContainText('已退役');
+  await expect(publish).toBeDisabled();
+  await action('关闭').last().click();
+  await expect(history).toBeFocused();
+  await expect(details).toContainText('已退役');
+  await expect(action('停用所选版本')).toBeDisabled();
+  await expect(action('发布所选版本')).toBeDisabled();
+  await action('关闭').first().click();
+  await expect(section).toBeHidden();
 });

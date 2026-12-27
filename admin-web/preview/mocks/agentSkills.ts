@@ -1,3 +1,4 @@
+import { releaseHistory } from './agentHistory';
 import { dependencyDepths } from './agentDependencies';
 import type { createAgentRuns } from './agentRuns';
 import type { createAgentPolicies } from './agentPolicies';
@@ -5,7 +6,6 @@ import {
   agentOperationKey,
   cursorPage,
   now,
-  releaseHistory,
   requireAgentReceipt,
   type AgentCatalog,
   type AgentSkill
@@ -258,7 +258,7 @@ export function createAgentSkills(
       if ((action === 'ABANDON' ? 'STAGED' : 'ACTIVE') !== row.status) throw new MockFailure('版本状态已变化', 409);
       if (action !== 'SECURITY_RETIRE' && references(releaseId).some((r) => r.blocking))
         throw new MockFailure('仍有引用，请先处理', 409);
-      Object.assign(row, { versionNo, status, retiredAt: now() });
+      Object.assign(row, { versionNo, status, retiredAt: now(), retiredByType: 'SYS_USER', retiredById: '1001' });
     }
     const result = {
       operationId: next(),
@@ -279,7 +279,12 @@ export function createAgentSkills(
     const [, resource, id, op, key, action] = path.split('/');
     if (resource === 'metadata-changes' && id === 'AGENT_SKILL_RELEASE') {
       const item = record(skills, (s) => s.definition.definitionId === op);
-      return releaseHistory(request, catalog.tenantId, item.definition.metadataScope, item.releases, publish);
+      return releaseHistory(request, catalog, item, publish, (row) => {
+        change(item, row, 'RETIRE', {
+          expectedVersionNo: row.versionNo,
+          idempotencyKey: ['publication', row.releaseId, row.versionNo].join(':')
+        });
+      });
     }
     if (resource !== 'agent-skills') return;
     if (id === 'operations') {

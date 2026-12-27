@@ -136,7 +136,25 @@ test('创建向导校验必填项，发布后只绑定新版本，查看详情�
   await expect(drawer).toBeHidden();
   await row.getByText('版本历史').click();
   await expect(drawer).toHaveAccessibleName(/^Agent 发布版本 · \d+$/);
-  await expect(drawer).toContainText('版本 1');
+  const released = drawer.getByRole('button', { name: '查看版本 1' });
+  await expect(released).toContainText('已启用');
+  await expect(released).not.toContainText('当前生效');
+  await expect(drawer.getByRole('button', { name: '发布版本' })).toBeDisabled();
+  await expect(drawer).toContainText('指令内容指纹');
+  await expect(drawer).toContainText('输出定义指纹');
+  await drawer.getByText('查看原始 JSON').click();
+  const raw = drawer.locator('details pre');
+  await expect(raw).not.toContainText('通过摘要说明关键信息');
+  const fields = JSON.parse(await raw.innerText());
+  expect(fields).toMatchObject({
+    systemInstructionBytes: Buffer.byteLength('通过摘要说明关键信息'),
+    systemInstructionDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
+    outputSchemaDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
+    inputMessageClassification: 'RESTRICTED'
+  });
+  for (const key of ['systemInstruction', 'outputSchema', 'versionNo', 'contentHash', 'content', 'status']) {
+    expect(fields).not.toHaveProperty(key);
+  }
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
   await main.getByRole('tab', { name: '运行调试' }).click();
