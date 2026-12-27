@@ -7,6 +7,7 @@ export type JsonEntry = {
   type?: JsonEntryType;
   value?: string;
   children?: JsonEntry[];
+  /** Homogeneous arrays share a type. With no shared type, each child keeps its own. */
   arrayItemType?: JsonEntryType;
   /** Incomplete source is retained only for editing. It cannot be serialized as a JSON value. */
   sourceDraft?: { source: string; error: string };
@@ -89,9 +90,9 @@ export function buildJsonObject(entries?: JsonEntry[], prefix = ''): Record<stri
   return jsonObject;
 }
 
-function buildJsonArray(entries: JsonEntry[] | undefined, itemType: JsonEntryType, prefix: string): unknown[] {
+function buildJsonArray(entries: JsonEntry[] | undefined, itemType: JsonEntryType | undefined, prefix: string): unknown[] {
   return (entries ?? []).map((entry, index) => (
-    parseJsonEntryValue({ ...entry, type: itemType }, prefix + (index + 1))
+    parseJsonEntryValue(itemType ? { ...entry, type: itemType } : entry, prefix + (index + 1))
   ));
 }
 
@@ -120,7 +121,7 @@ export function parseJsonEntryValue(entry: JsonEntry, row = ''): unknown {
     return buildJsonObject(entry.children, row ? row + '.' : '');
   }
   if (type === 'ARRAY') {
-    return buildJsonArray(entry.children, entry.arrayItemType ?? 'STRING', row ? row + '.' : '');
+    return buildJsonArray(entry.children, entry.arrayItemType, row ? row + '.' : '');
   }
   if (type === 'NULL') {
     return null;
@@ -145,7 +146,7 @@ export function jsonValueToEntry(key: string | undefined, value: unknown): JsonE
       key,
       type,
       arrayItemType,
-      children: values.map((item) => jsonValueToArrayEntry(item, arrayItemType))
+      children: values.map((item) => jsonValueToEntry(undefined, item))
     };
   }
   if (type === 'BOOLEAN') {
@@ -175,23 +176,10 @@ export function jsonValueToEntry(key: string | undefined, value: unknown): JsonE
   };
 }
 
-function jsonValueToArrayEntry(value: unknown, arrayItemType: JsonEntryType): JsonEntry {
-  if (inferJsonEntryType(value) === arrayItemType) {
-    return jsonValueToEntry(undefined, value);
-  }
-  return {
-    type: 'STRING',
-    value: stringifyJsonValue(value)
-  };
-}
-
-function inferArrayItemType(values: unknown[]): JsonEntryType {
-  if (values.length === 0) {
-    return 'STRING';
-  }
-  const itemTypes = values.map(inferJsonEntryType);
-  const [firstType] = itemTypes;
-  return itemTypes.every((type) => type === firstType) ? firstType : 'STRING';
+function inferArrayItemType(values: unknown[]): JsonEntryType | undefined {
+  if (values.length === 0) return 'STRING';
+  const firstType = inferJsonEntryType(values[0]);
+  return values.every((item) => inferJsonEntryType(item) === firstType) ? firstType : undefined;
 }
 
 function inferJsonEntryType(value: unknown): JsonEntryType {
@@ -227,7 +215,7 @@ function normalize(value?: string) {
 }
 
 
-/** The structured array UI has one element type; preserve incompatible JSON instead of coercing it. */
+/** Uniform-type editors use this to guard values they cannot represent. */
 export function hasMixedJsonArray(value: unknown): boolean {
   if (Array.isArray(value)) {
     const firstType = value.length > 0 ? inferJsonEntryType(value[0]) : undefined;

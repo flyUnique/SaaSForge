@@ -502,3 +502,74 @@ test('下拉、复选框和对象逐项纠错，未保存时的其它选择不�
   await main.getByRole('button', { name: '执行详情：end_success' }).click();
   await expect(main).toContainText('线上核对验收');
 });
+
+test('补充资料混合数组可逐项切换类型，保存草稿再加载仍保留布尔、数字、空值和嵌套对象', async ({
+  consolePage: page
+}) => {
+  const main = await startWithNode(
+    page,
+    'FORM',
+    {
+      form: {
+        schemaVersion: 1,
+        fields: [
+          {
+            key: 'details',
+            type: 'JSON_OBJECT',
+            label: '补充资料',
+            required: true,
+            defaultValue: { note: '待核对', items: [7, '09', true, null, { zone: '南区', limits: [2, 4] }] }
+          }
+        ]
+      }
+    },
+    ['success'],
+    ['SAVE_DRAFT', 'SUBMIT']
+  );
+  await page.setViewportSize({ width: 657, height: 989 });
+  const group = main.getByRole('group', { name: '补充资料' });
+  const field = (row: string) => group.getByLabel('补充资料值 ' + row, { exact: true });
+  const type = (row: string) => group.getByRole('combobox', { name: '补充资料类型 ' + row, exact: true });
+  const remove = (row: string) => group.getByRole('button', { name: '删除补充资料 ' + row, exact: true });
+  const save = main.getByRole('button', { name: '保存草稿' });
+  await expect(field('2.1')).toHaveValue('7');
+  await expect(field('2.2')).toHaveValue('09');
+  await expect(field('2.4')).toHaveValue('null');
+  await expect(field('2.4')).toBeDisabled();
+  await expect(field('2.5.1')).toHaveValue('南区');
+  await field('1').fill('已核对类型');
+  await save.click();
+  await expect(page.getByText('表单草稿已保存', { exact: true })).toBeVisible();
+  await expect(save).toBeFocused();
+  await choose(page, type('2.2'), '数字');
+  await field('2.2').fill('数值错误');
+  await save.press('Enter');
+  await expect(field('2.2')).toBeFocused();
+  await expect(group).toContainText('请输入数字');
+  await field('2.2').fill('11');
+  await choose(page, group.getByRole('combobox', { name: '补充资料值 2.3', exact: true }), 'false');
+  await remove('2.5.2.1').click();
+  await expect(field('2.5.2.1')).toHaveValue('4');
+  await expect(field('2.5.2.1')).toBeFocused();
+  await save.click();
+  await expect(save).toBeFocused();
+  await field('2.5.1').fill('临时修改');
+  await main.getByRole('button', { name: '重新加载表单' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '重新加载', exact: true }).click();
+  await expect(field('2.5.1')).toHaveValue('南区');
+  await expect(field('1')).toHaveValue('已核对类型');
+  await expect(field('2.2')).toHaveValue('11');
+  await expect(field('2.2')).toHaveAttribute('placeholder', '数字');
+  await expect(group.getByRole('combobox', { name: '补充资料值 2.3', exact: true })).toBeEnabled();
+  await expect(group.getByText('false', { exact: true })).toBeVisible();
+  await expect(field('2.4')).toBeDisabled();
+  await expect(field('2.5.2.1')).toHaveValue('4');
+  await expect(field('2.5.2.2')).toHaveCount(0);
+  await main.getByRole('button', { name: '提交表单' }).click();
+  await expect(main).toContainText('流程已完成');
+  await main.getByRole('tab', { name: '流程进度' }).click();
+  await main.getByRole('button', { name: '执行详情：end_success' }).click();
+  await expect(main).toContainText('已核对类型');
+  await expect(main).toContainText('南区');
+  await expect(main).not.toContainText('临时修改');
+});

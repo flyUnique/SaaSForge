@@ -176,3 +176,27 @@ it('focuses editing actions inside an array item before its delete button and re
   fireEvent.click(button('删除配置 2.1'));
   expect(button('新增数组项 2')).toHaveFocus();
 });
+
+it('preserves heterogeneous array items through unrelated edits, validation and row removal', () => {
+  const ref = createRef<JsonObjectEditorHandle>();
+  const onDraftChange = vi.fn();
+  const value = {
+    note: 'old',
+    details: ['001', 7, false, null, { nested: [2, '3', true], tags: ['ops', 'data'] }, [null, 0]]
+  };
+  render(<JsonObjectEditor ref={ref} value={value} onDraftChange={onDraftChange} />);
+  fireEvent.change(screen.getByLabelText('配置值 1'), { target: { value: 'new' } });
+  expect(onDraftChange).toHaveBeenLastCalledWith({ ...value, note: 'new' });
+  expect(screen.getByRole('combobox', { name: '数组元素类型 2.5.2' })).toBeEnabled();
+  const nested = screen.getByLabelText('配置值 2.5.1.1');
+  fireEvent.change(nested, { target: { value: 'invalid' } });
+  act(() => { expect(() => ref.current?.validate()).toThrow('请输入数字'); });
+  expect(nested).toHaveFocus();
+  fireEvent.change(nested, { target: { value: '8.5' } });
+  fireEvent.click(screen.getByRole('button', { name: '删除配置 2.1' }));
+  act(() => {
+    expect(ref.current?.validate()).toEqual({
+      note: 'new', details: [7, false, null, { nested: [8.5, '3', true], tags: ['ops', 'data'] }, [null, 0]]
+    });
+  });
+});

@@ -66,7 +66,7 @@ export function JsonEntryList({
 }: JsonEntryListProps) {
   const resolvedArrayItemType = arrayItemType ?? 'STRING';
   const stacked = layout === 'stacked';
-  const sharedType = kind === 'array' && !individualArrayTypes;
+  const sharedType = kind === 'array' && !individualArrayTypes && arrayItemType !== undefined;
   const rows = useRef<Array<HTMLDivElement | null>>([]);
   const addButton = useRef<HTMLButtonElement>(null);
   const nextFocus = useRef<number | undefined>(undefined);
@@ -267,7 +267,7 @@ export function JsonEntryList({
                   depth={depth + 1}
                   ariaLabelPrefix={ariaLabelPrefix}
                   scopeLabel={rowLabel}
-                  arrayItemType={entry.arrayItemType ?? 'STRING'}
+                  arrayItemType={entry.arrayItemType}
                   disabled={disabled}
                   individualArrayTypes={individualArrayTypes}
                   layout={layout}
