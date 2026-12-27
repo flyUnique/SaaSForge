@@ -43,8 +43,10 @@ it('retains a rejected save and preserves the exact version and content digest w
 it('keeps the selected workbook across sections and submits its original binding and digest', async () => {
  const file = new File(['workbook'], 'sample.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
  const upload = vi.spyOn(files, 'uploadExchangeWorkbook').mockResolvedValue({ fileCode: 'file-code', originalFilename: 'sample.xlsx', contentType: file.type, sizeBytes: file.size, uploadMode: 'DIRECT', status: 'AVAILABLE', sensitivityLevel: 'INTERNAL', createdAt: '', updatedAt: '' });
- const seal = vi.spyOn(api, 'uploadExchangeTemplateWorkbook').mockResolvedValue({ versionId: version.versionId, valid: true, validationStatus: 'VALID', contentDigest: 'sealed' });
- vi.spyOn(api, 'getExchangeTemplateVersion').mockResolvedValue({ ...version, contentDigest: 'sealed', templateFileCode: 'file-code' });
+ const seal = vi.spyOn(api, 'uploadExchangeTemplateWorkbook').mockResolvedValue({
+   versionId: version.versionId, valid: true, validationStatus: 'VALID', templateFileCode: 'file-code', contentDigest: 'sealed'
+ });
+ const detail = vi.spyOn(api, 'getExchangeTemplateVersion').mockRejectedValue(new Error('offline'));
  await openVersion(); fireEvent.click(screen.getByRole('tab', { name: '模板工作簿' }));
  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [file] } }); await screen.findByText('sample.xlsx');
  fireEvent.click(screen.getByRole('tab', { name: /配置定义$/ })); fireEvent.click(screen.getByRole('tab', { name: '模板工作簿' }));
@@ -53,7 +55,34 @@ it('keeps the selected workbook across sections and submits its original binding
  expect(upload).toHaveBeenCalledWith(file, 'exchange_template_version', version.versionId, 'EXCHANGE_TEMPLATE_SOURCE', expect.any(AbortSignal));
  expect(await screen.findByText('工作簿已校验并封存')).toBeVisible();
  expect(within(screen.getByRole('dialog')).getByText('工作簿引用：file-code')).toBeVisible();
+ fireEvent.click(screen.getByRole('tab', { name: '校验与发布' }));
+ expect(screen.getByText('sealed')).toBeVisible();
+ expect(detail).not.toHaveBeenCalled();
  expect(within(screen.getByRole('dialog')).queryByText('工作簿已校验并封存')).not.toBeInTheDocument();
+});
+it('only refreshes a changed definition and retries a failed read without resubmitting', async () => {
+ const receipt: api.TemplateVersionReceipt = {
+   resourceId: template.id, versionId: version.versionId, source: 'ONLINE',
+   versionNo: 2, status: 'PENDING_REVIEW', contentDigest: 'changed'
+ };
+ const submit = vi.spyOn(api, 'submitExchangeTemplateVersion').mockResolvedValue(receipt);
+ const read = vi.spyOn(api, 'getExchangeTemplateVersion')
+   .mockRejectedValueOnce(new Error('offline'))
+   .mockResolvedValueOnce({ ...version, ...receipt, definition: { sheetName: '新工作表' } });
+ await openVersion();
+ fireEvent.click(screen.getByRole('tab', { name: '校验与发布' }));
+ fireEvent.click(screen.getByRole('button', { name: '提交审核' }));
+ expect(await screen.findByText('offline')).toBeVisible();
+ expect(screen.queryByRole('button', { name: '提交审核' })).not.toBeInTheDocument();
+ expect(screen.queryByRole('button', { name: '审批发布' })).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button', { name: '重试加载指定版本' }));
+ expect(await screen.findByLabelText('模板配置值 1')).toHaveValue('新工作表');
+ expect(screen.getByLabelText('模板配置值 1')).toBeDisabled();
+ fireEvent.click(screen.getByRole('tab', { name: '校验与发布' }));
+ expect(screen.getByText('changed')).toBeVisible();
+ expect(screen.getByRole('button', { name: '审批发布' })).toBeEnabled();
+ expect(submit).toHaveBeenCalledTimes(1);
+ expect(read.mock.calls).toEqual([[version.versionId], [version.versionId]]);
 });
 it('keeps read-only viewers outside lifecycle mutations', async () => {
  access.write = false;

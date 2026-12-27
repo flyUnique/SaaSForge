@@ -69,6 +69,11 @@ function inferColumns(sql: string) {
   });
 }
 
+function templateReceipt(version: Version) {
+  const { resourceId, versionId, versionNo, source, status, contentDigest } = version;
+  return { resourceType: 'TEMPLATE', resourceId, versionId, versionNo, source, status, contentDigest };
+}
+
 export function createExchange(
   tenantId: string,
   files: ReturnType<typeof createFilesDemo>,
@@ -422,7 +427,7 @@ export function createExchange(
         }
       }
       group.store(item).versions.unshift(version);
-      return version;
+      return group === templates ? templateReceipt(version) : version;
     }
     const version = record(versions, (row) => row.versionId === id);
     const item = record(items, (row) => row.id === version.resourceId);
@@ -465,7 +470,7 @@ export function createExchange(
         version.contentDigest = revision();
       }
       item.updatedAt = now();
-      return null;
+      return templateReceipt(version);
     }
     if (method !== 'POST') return;
     if (group === templates && (action === 'validate' || action === 'submit')) {
@@ -507,7 +512,7 @@ export function createExchange(
       item.pendingReviewStatus = item.pendingReviewVersionId ? version.status : null;
     }
     item.updatedAt = now();
-    return version;
+    return group === templates ? templateReceipt(version) : version;
   }
 
   function releaseGroup(resourceType: string) {

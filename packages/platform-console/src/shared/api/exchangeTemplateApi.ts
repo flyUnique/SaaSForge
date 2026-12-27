@@ -31,6 +31,8 @@ export type ExchangeTemplateVersion = {
 export type CreateExchangeTemplateVersion = Pick<ExchangeTemplateVersion, 'processingMode' | 'queryVersionId' | 'importHandlerCode' |
   'importCommitMode' | 'importExecutionMode' | 'definition' | 'maxRows' | 'timeoutSeconds'>;
 export type ExchangeImportHandler = { handlerCode: string; supportedCommitModes: Array<'ATOMIC' | 'PARTIAL'> };
+export type TemplateVersionReceipt = Pick<ExchangeTemplateVersion,
+  'resourceId' | 'versionId' | 'versionNo' | 'source' | 'status' | 'contentDigest'>;
 export type TemplateValidation = { versionId: string; valid: boolean; validationStatus: string; templateFileCode?: string; contentDigest: string };
 const statuses = ['DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'REJECTED', 'ARCHIVED'] as const;
 function templatePath(id: string) { return `/data-exchange/templates/${longString(id)}`; }
@@ -47,22 +49,34 @@ export async function listExchangeTemplateVersions(id: string, page: PageQuery) 
 }
 export async function getExchangeTemplateVersion(id: string) { return parseVersion(await requestJson(versionPath(id))); }
 export async function createExchangeTemplateVersion(id: string, input: CreateExchangeTemplateVersion) {
-  const result = objectValue(await mutation(`${templatePath(id)}/versions`, input));
-  // The accepted response is enough to retain this draft even if a later read is unavailable.
-  return parseVersion({ ...input, ...result });
+  const receipt = parseReceipt(await mutation(`${templatePath(id)}/versions`, input), 'DRAFT');
+  if (receipt.resourceId !== id) throw new Error('版本归属与当前模板不一致');
+  return parseVersion({ ...input, ...receipt });
 }
+
+// The write receipt is authoritative. A second GET can fail or refer to a later edit.
 export async function updateExchangeTemplateDraft(id: string, expectedContentDigest: string, definition: Record<string, unknown>) {
-  await mutation(versionPath(id), { expectedContentDigest, definition }, 'PUT');
-  return getExchangeTemplateVersion(id);
+  const result = await mutation(versionPath(id), { expectedContentDigest, definition }, 'PUT');
+  return { ...parseReceipt(result, 'DRAFT', id), definition };
 }
-export async function validateExchangeTemplateVersion(id: string) { return parseValidation(await mutation(`${versionPath(id)}/validate`)); }
+export async function validateExchangeTemplateVersion(id: string) {
+  return parseValidation(await mutation(`${versionPath(id)}/validate`), id);
+}
 export async function uploadExchangeTemplateWorkbook(id: string, expectedContentDigest: string, fileCode: string) {
-  return parseValidation(await mutation(`${versionPath(id)}/workbook`, { expectedContentDigest, fileCode }, 'PUT'));
+  return parseValidation(await mutation(`${versionPath(id)}/workbook`, { expectedContentDigest, fileCode }, 'PUT'), id);
 }
-export async function submitExchangeTemplateVersion(id: string) { await mutation(`${versionPath(id)}/submit`); return getExchangeTemplateVersion(id); }
-export async function approveExchangeTemplateVersion(id: string) { await mutation(`${versionPath(id)}/approve`); return getExchangeTemplateVersion(id); }
-export async function rejectExchangeTemplateVersion(id: string, reason: string) { await mutation(`${versionPath(id)}/reject`, { reason }); return getExchangeTemplateVersion(id); }
-export async function archiveExchangeTemplateVersion(id: string) { await mutation(`${versionPath(id)}/archive`); return getExchangeTemplateVersion(id); }
+export async function submitExchangeTemplateVersion(id: string) {
+  return parseReceipt(await mutation(`${versionPath(id)}/submit`), 'PENDING_REVIEW', id);
+}
+export async function approveExchangeTemplateVersion(id: string) {
+  return parseReceipt(await mutation(`${versionPath(id)}/approve`), 'PUBLISHED', id);
+}
+export async function rejectExchangeTemplateVersion(id: string, reason: string) {
+  return parseReceipt(await mutation(`${versionPath(id)}/reject`, { reason }), 'REJECTED', id);
+}
+export async function archiveExchangeTemplateVersion(id: string) {
+  return parseReceipt(await mutation(`${versionPath(id)}/archive`), 'ARCHIVED', id);
+}
 export async function setExchangeTemplateEnabled(id: string, enabled: boolean) { await mutation(`${templatePath(id)}/${enabled ? 'enable' : 'disable'}`); }
 export async function listExchangeImportHandlers(): Promise<ExchangeImportHandler[]> {
   return arrayValue(await requestJson('/data-exchange/import-handlers'), value => {
@@ -71,18 +85,38 @@ export async function listExchangeImportHandlers(): Promise<ExchangeImportHandle
       item => enumValue(item, ['ATOMIC', 'PARTIAL'])) };
   });
 }
+function parseVersionHeader(raw: Record<string, unknown>): TemplateVersionReceipt {
+  return {
+    versionId: longString(raw.versionId), resourceId: longString(raw.resourceId), versionNo: integerValue(raw.versionNo, 1),
+    source: enumValue(raw.source, ['ONLINE', 'CODE']), status: enumValue(raw.status, statuses), contentDigest: textValue(raw.contentDigest)
+  };
+}
+
+function parseReceipt(value: unknown, status: ExchangeVersionStatus, versionId?: string) {
+  const raw = objectValue(value);
+  const receipt = parseVersionHeader(raw);
+  if (raw.resourceType !== 'TEMPLATE' || receipt.status !== status || (versionId && receipt.versionId !== versionId)) {
+    throw new Error('模板操作结果与请求不一致，请重新打开版本核对');
+  }
+  return receipt;
+}
+
 function parseVersion(value: unknown): ExchangeTemplateVersion {
   const raw = objectValue(value);
-  return { versionId: longString(raw.versionId), resourceId: longString(raw.resourceId), versionNo: integerValue(raw.versionNo, 1),
-    source: enumValue(raw.source, ['ONLINE', 'CODE']), status: enumValue(raw.status, statuses), contentDigest: textValue(raw.contentDigest),
+  return { ...parseVersionHeader(raw),
     processingMode: enumValue(raw.processingMode, ['DIRECT_WRITE', 'TEMPLATE_FILL', 'STRICT_TEMPLATE']),
     templateFileCode: optionalText(raw.templateFileCode), queryVersionId: optionalId(raw.queryVersionId),
     importHandlerCode: optionalText(raw.importHandlerCode), importCommitMode: raw.importCommitMode == null ? undefined : enumValue(raw.importCommitMode, ['ATOMIC', 'PARTIAL'] as const),
     importExecutionMode: raw.importExecutionMode == null ? undefined : enumValue(raw.importExecutionMode, ['AUTO_EXECUTE', 'REQUIRE_CONFIRMATION'] as const),
     definition: objectValue(raw.definition), maxRows: integerValue(raw.maxRows, 1), timeoutSeconds: integerValue(raw.timeoutSeconds, 1) };
 }
-function parseValidation(value: unknown): TemplateValidation {
+function parseValidation(value: unknown, versionId: string): TemplateValidation {
   const raw = objectValue(value);
-  return { versionId: longString(raw.versionId), valid: booleanValue(raw.valid), validationStatus: textValue(raw.validationStatus),
+  const valid = booleanValue(raw.valid);
+  const validationStatus = textValue(raw.validationStatus);
+  if (longString(raw.versionId) !== versionId || valid !== (validationStatus === 'VALID')) {
+    throw new Error('模板校验结果与请求不一致，请重新打开版本核对');
+  }
+  return { versionId, valid, validationStatus,
     templateFileCode: optionalText(raw.templateFileCode), contentDigest: textValue(raw.contentDigest) };
 }

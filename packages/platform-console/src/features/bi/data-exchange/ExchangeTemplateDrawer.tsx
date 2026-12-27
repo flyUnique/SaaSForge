@@ -62,7 +62,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
   const [loading, setLoading] = useState(false);
   const [initialVersionLoading, setInitialVersionLoading] = useState(Boolean(initialVersionId));
   const [listError, setListError] = useState<string>();
-  const [versionError, setVersionError] = useState<string>();
+  const [versionError, setVersionError] = useState<{ id: string; message: string }>();
   const [feedback, setFeedback] = useState<'saved' | 'validated' | 'sealed' | 'transition' | { error: string }>();
   const resultNotice = useRef<HTMLSpanElement>(null);
   const actionTrigger = useRef<HTMLElement>();
@@ -137,7 +137,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       if (result.resourceId !== template.id) throw new Error('版本归属与当前模板不一致');
       resetEditor(result);
     } catch (caught) {
-      if (current()) setVersionError(errorText(caught));
+      if (current()) setVersionError({ id, message: errorText(caught) });
     } finally {
       if (current()) setInitialVersionLoading(false);
     }
@@ -198,13 +198,31 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       message.success('版本草稿已创建');
     });
   }
-  function updateVersion(target: api.ExchangeTemplateVersion, action: (id: string) => Promise<api.ExchangeTemplateVersion>, reportInConfirmation = false) {
+  function updateVersion(
+    target: api.ExchangeTemplateVersion,
+    action: (id: string) => Promise<api.TemplateVersionReceipt & { definition?: api.ExchangeTemplateVersion['definition'] }>,
+    reportInConfirmation = false
+  ) {
     return run(async current => {
-      const next = await action(target.versionId);
+      const receipt = await action(target.versionId);
       if (!current()) return;
-      if (next.resourceId !== template.id || next.versionId !== target.versionId) throw new Error('模板版本归属或标识不一致');
-      setVersion(next); setDefinition(next.definition); setConfigDirty(false); markClean(); if (file) markDirty();
-      setFeedback(next.status === target.status ? 'saved' : 'transition');
+      if (receipt.resourceId !== template.id || receipt.versionId !== target.versionId ||
+          receipt.source !== target.source || receipt.versionNo !== target.versionNo) {
+        throw new Error('模板版本归属或标识不一致');
+      }
+      // A decision may have used a concurrent edit. Never pair that digest with our older definition.
+      if (receipt.status !== 'DRAFT' && receipt.contentDigest !== target.contentDigest) {
+        resetEditor();
+        await loadVersion(target.versionId);
+        return;
+      }
+      const next = { ...target, ...receipt };
+      setVersion(next);
+      setDefinition(next.definition);
+      setConfigDirty(false);
+      markClean();
+      if (file) markDirty();
+      setFeedback(receipt.status === 'DRAFT' ? 'saved' : 'transition');
     }, reportInConfirmation);
   }
 
@@ -219,6 +237,13 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       onConfirm: async () => { await updateVersion(target, api.archiveExchangeTemplateVersion, true); }
     });
   }
+  function applyValidation(target: api.ExchangeTemplateVersion, result: api.TemplateValidation) {
+    if (result.versionId !== target.versionId || (result.valid && target.processingMode !== 'DIRECT_WRITE' && !result.templateFileCode)) {
+      throw new Error('模板工作簿与当前版本不匹配，请重新打开版本核对');
+    }
+    setVersion({ ...target, templateFileCode: result.templateFileCode, contentDigest: result.contentDigest });
+  }
+
   async function uploadWorkbook() {
     if (!version || !file || configDirty) return;
     const selectedVersion = version;
@@ -228,11 +253,10 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
       if (!current()) return;
       const result = await api.uploadExchangeTemplateWorkbook(selectedVersion.versionId, selectedVersion.contentDigest, uploaded.fileCode);
       if (!current()) return;
-      const next = await api.getExchangeTemplateVersion(selectedVersion.versionId);
-      if (!current()) return;
-      if (next.resourceId !== template.id || next.versionId !== selectedVersion.versionId) throw new Error('模板版本归属或标识不一致');
-      setVersion(next); setDefinition(next.definition); setFile(undefined); markClean();
+      applyValidation(selectedVersion, result);
       if (result.valid) {
+        setFile(undefined);
+        markClean();
         setFeedback('sealed');
         message.success('工作簿已校验并封存');
       } else setFeedback({ error: `工作簿校验未通过：${result.validationStatus}` });
@@ -243,11 +267,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
     await run(async current => {
       const result = await api.validateExchangeTemplateVersion(version.versionId);
       if (!current()) return;
-      const next = await api.getExchangeTemplateVersion(version.versionId);
-      if (!current()) return;
-      if (next.resourceId !== template.id || next.versionId !== version.versionId) throw new Error('模板版本归属或标识不一致');
-      setVersion(next);
-      setDefinition(next.definition);
+      applyValidation(version, result);
       setFeedback(result.valid ? 'validated' : { error: `模板校验未通过：${result.validationStatus}` });
     });
   }
@@ -280,7 +300,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
 
   function returnToList() {
     void editor.discard(() => {
-      returnEntry.current = version?.versionId ?? initialVersionId ?? 'new';
+      returnEntry.current = version?.versionId ?? versionError?.id ?? initialVersionId ?? 'new';
       resetEditor();
       setRouteTarget(null);
     });
@@ -295,10 +315,10 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
     extra={<Space>{onOpenWorkspace && <Button disabled={busy} onClick={() => { const open = () => onOpenWorkspace(versionWorkspace && !creating ? version?.versionId : undefined); if (navigation.hasRouter) open(); else void editor.discard(open); }}>打开完整工作区</Button>}<Button disabled={lock.pending} onClick={() => void editor.close()}>关闭模板管理</Button></Space>}>
     <Space ref={surface} className={presentation === 'workspace' ? 'exchange-template-workspace' : undefined} direction="vertical" size={16} style={{ width: '100%' }}>
       {initialVersionLoading && <span role="status">正在读取指定模板版本…</span>}
-      {versionError && initialVersionId && <Alert type="error" showIcon
-        message={`无法加载模板版本 ID ${initialVersionId}`} description={versionError}
+      {versionError && <Alert type="error" showIcon
+        message={`无法加载模板版本 ID ${versionError.id}`} description={versionError.message}
         action={<Space wrap>
-          <Button onClick={() => void loadVersion(initialVersionId)}>重试加载指定版本</Button>
+          <Button onClick={() => void loadVersion(versionError.id)}>重试加载指定版本</Button>
           <Button onClick={returnToList}>返回版本列表</Button>
         </Space>} />}
       {typeof feedback === 'object' && <Alert type="error" showIcon message={<span ref={resultNotice} tabIndex={-1}>{feedback.error}</span>} />}

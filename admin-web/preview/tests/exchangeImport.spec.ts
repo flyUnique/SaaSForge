@@ -311,6 +311,34 @@ test('版本列表断线可重试，读取中关闭抽屉不受迟到结果影�
   await expect(drawer.getByRole('alert')).toHaveCount(0);
 });
 
+test('模板保存回执已到达，后续详情断线只重读指定版本，保留已保存定义和新摘要', async ({ consolePage: page }) => {
+  const drawer = await openTemplate(page);
+  const click = (name: string) => drawer.getByRole('button', { name, exact: true }).click();
+  await click('新建版本');
+  await expect(drawer.getByText('orders', { exact: true })).toBeVisible();
+  await configureSheet(page, drawer, 'Sheet1', ['订单号', '数量']);
+  await click('创建版本草稿');
+  const save = drawer.getByRole('button', { name: '保存模板配置' });
+  await expect(save).toBeEnabled();
+  const header = drawer.getByLabel('模板配置值 2.2');
+  await header.fill('订单数');
+  await interrupt(page, /\/template-versions\/\d+$/, 'send', 'GET');
+  await save.press('Enter');
+  const saved = drawer.getByText('模板配置已保存');
+  await expect(saved).toBeFocused();
+  await header.fill('订单件数');
+  await expect(saved).toBeHidden();
+  await save.click();
+  await expect(saved).toBeFocused();
+  await click('打开完整工作区');
+  const main = page.locator('main');
+  await main.getByRole('button', { name: '重试加载指定版本' }).click();
+  await expect(main.getByLabel('模板配置值 2.2')).toHaveValue('订单件数');
+  await main.getByRole('button', { name: '返回版本列表' }).click();
+  await expect(main.getByRole('button', { name: '查看版本 2' })).toBeFocused();
+  await expect(main.getByRole('button', { name: /查看版本 / })).toHaveCount(2);
+});
+
 test('指定模板版本加载失败后仅重读原版本，回列表恢复对应行并清除地址中旧版本', async ({ consolePage: page }) => {
   const drawer = await openTemplate(page);
   await drawer.getByText('查看版本 1').click();
