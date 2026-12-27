@@ -102,8 +102,15 @@ it('shares report definitions and plan invalidation only inside the BI app, neve
   const overview = demoRequest('/reports/operations/overview');
   owner.handle(demoRequest('/reports/operations/cache/invalidate', {}));
   const peer = createReportsDemo(second, createFilesDemo(), metadata);
-  expect(peer.handle(demoRequest(path + '/draft'))).toMatchObject({ id: report.currentDraftVersionId });
+  expect(report.versionNo).toBe('0');
+  expect(peer.handle(demoRequest(path + '/draft'))).toMatchObject({ id: report.currentDraftVersionId, versionNo: '0' });
+  expect(() => peer.handle(demoRequest('/reports', { ...definition, code: '  ' }))).toThrow('编码');
   expect(() => peer.handle(demoRequest('/reports', definition))).toThrow('已存在');
+  expect(owner.handle(demoRequest(path + '/archive', { expectedDefinitionVersionNo: '0' }))).toMatchObject({
+    enabled: false,
+    versionNo: '1'
+  });
+  expect(() => peer.handle(demoRequest('/reports', { ...definition, code: ' report-team ' }))).toThrow('已存在');
   expect(() => isolated.handle(demoRequest(path + '/draft'))).toThrow('记录不存在');
   expect(isolated.handle(demoRequest('/reports', definition))).toMatchObject({ code: definition.code });
   expect(peer.handle(overview)).toMatchObject({ cache: { estimatedSize: '0' } });

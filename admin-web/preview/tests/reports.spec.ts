@@ -128,6 +128,51 @@ test('新增调度计划，编辑频率、停启用、确认运行并核对定�
   await expect(page.getByTestId('spreadsheet-viewer-grid')).toContainText('18260');
 });
 
+test('新建报表空值和重复编码定位到字段，继续编辑保留输入，放弃后重新打开复位', async ({ consolePage: page }) => {
+  const create = button(page, '新建报表');
+  await create.click();
+  const dialog = page.getByRole('dialog', { name: '新建报表' });
+  const name = dialog.getByLabel('名称', { exact: true });
+  const code = dialog.getByLabel('编码', { exact: true });
+  const description = dialog.getByLabel('说明', { exact: true });
+  const confirm = button(dialog, '创建');
+  await expect(name).toBeFocused({ timeout: 3200 });
+  await name.fill('  ');
+  await confirm.click();
+  await expect(name).toBeFocused();
+  await name.fill('合并经营日表');
+  await confirm.click();
+  await expect(code).toBeFocused();
+  await code.fill('  ops-daily  ');
+  await description.fill('保留说明');
+  await dialog.getByText('示例工作簿').click();
+  await confirm.click();
+  const conflict = dialog.getByText(/编码是否已被使用/);
+  await expect(conflict).toBeVisible({ timeout: 3200 });
+  await expect(code).toBeFocused();
+  await expect(description).toHaveValue('保留说明');
+  await code.fill('consolidated-daily');
+  await expect(conflict).toBeHidden();
+  await page.keyboard.press('Escape');
+  await button(page, '继续编辑').click();
+  await expect(name).toHaveValue('合并经营日表');
+  await expect(code).toHaveValue('consolidated-daily');
+  await expect(dialog.getByRole('radio', { name: '示例工作簿' })).toBeChecked();
+  await dialog.getByRole('button', { name: /取.*消/ }).click();
+  await button(page, '放弃修改').click();
+  await expect(dialog).toBeHidden();
+  await expect(create).toBeFocused({ timeout: 3200 });
+  await create.click();
+  await expect(name).toHaveValue('');
+  await expect(code).toHaveValue('');
+  await expect(description).toHaveValue('');
+  await expect(dialog.getByRole('radio', { name: '示例工作簿' })).not.toBeChecked();
+  await expect(name).toBeFocused({ timeout: 2400 });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(create).toBeFocused();
+});
+
 test('从新建报表进入设计器，保存、校验和发布后进入新版本运行页', async ({ consolePage: page }) => {
   await button(page, '新建报表').click();
   const dialog = page.getByRole('dialog');

@@ -1,3 +1,5 @@
+import { ApiError } from '../../../shared/api/httpClient';
+import { useOverlayFocusRestore } from '../../../shared/hooks/useOverlayFocusRestore';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { Alert, Form, Input, Modal, Radio } from 'antd';
 
@@ -70,16 +72,23 @@ function starterNumberCell(
 
 export function ReportCreateModal({ open, confirmLoading, onCancel, onCreate }: ReportCreateModalProps) {
   const [form] = Form.useForm<ReportCreateFormValues & { template: 'empty' | 'example' }>();
+  useOverlayFocusRestore(open);
   const template = Form.useWatch('template', form);
 
   const editor = useEditorInteraction({ open, busy: confirmLoading, isDirty: () => form.isFieldsTouched(), onClose: () => { form.resetFields(); onCancel(); } });
   function submit() {
-    return editor.submit(async () => {
+    return editor.submit(async isCurrent => {
       const { code, name, description, template } = await form.validateFields();
-      await onCreate({
-        code: code.trim(), name: name.trim(), description: description?.trim() || undefined,
-        definition: createEmptyReportDefinition(name.trim(), template === 'example')
-      });
+      try {
+        await onCreate({
+          code: code.trim(), name: name.trim(), description: description?.trim() || undefined,
+          definition: createEmptyReportDefinition(name.trim(), template === 'example')
+        });
+      } catch (error) {
+        if (!isCurrent()) return;
+        if (!(error instanceof ApiError) || error.code !== 'REPORT_STATE_CONFLICT') throw error;
+        editor.reportFieldError(form, 'code', '创建冲突，请检查编码是否已被使用，包括已归档的报表。');
+      }
     }, form);
   }
 
@@ -87,6 +96,11 @@ export function ReportCreateModal({ open, confirmLoading, onCancel, onCreate }: 
     <Modal
       title="新建报表"
       open={open}
+      afterOpenChange={visible => {
+        if (visible && !editor.pending && !form.isFieldsTouched() && !document.activeElement?.closest('[role="dialog"] :is(input, textarea, button)')) {
+          form.scrollToField('name', { focus: true });
+        }
+      }}
       okText="创建"
       cancelText="取消"
       confirmLoading={editor.pending}
@@ -101,9 +115,9 @@ export function ReportCreateModal({ open, confirmLoading, onCancel, onCreate }: 
     >
       {editor.error && <Alert type="error" showIcon message={editor.error} />}
       <Form form={form} layout="vertical" disabled={editor.pending} scrollToFirstError={{ focus: true }}
-        initialValues={{ template: 'empty' }} onFinish={() => void submit()}>
+        onValuesChange={() => editor.setError(undefined)} initialValues={{ template: 'empty' }} onFinish={() => void submit()}>
         <Form.Item label="名称" name="name" rules={[{ required: true, whitespace: true, message: '请输入名称' }]}>
-          <Input autoFocus autoComplete="off" maxLength={200} placeholder="例如，门店销售月报" />
+          <Input autoComplete="off" maxLength={200} placeholder="例如，门店销售月报" />
         </Form.Item>
         <Form.Item label="编码" name="code" rules={[{ required: true, whitespace: true, message: '请输入编码' }]}
           extra="用于识别报表和生成运行链接">

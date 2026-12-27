@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../../shared/api/httpClient';
 import { renderWithDesign } from '../../../test-support/renderWithDesign';
 import { ReportCreateModal } from './ReportCreateModal';
 
@@ -20,6 +21,23 @@ describe('report creation interaction', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('保存失败');
     expect(screen.getByLabelText('名称')).toHaveValue('每日统计');
     expect(onCancel).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '重新统计' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+  it('identifies creation conflicts on the code field without losing the edited workbook', async () => {
+    const onCreate = vi.fn().mockRejectedValueOnce(new ApiError('validation', 'REPORT_STATE_CONFLICT', 409, 'REPORT_STATE_CONFLICT'));
+    renderWithDesign(<ReportCreateModal open onCancel={vi.fn()} onCreate={onCreate} />);
+    const code = screen.getByLabelText('编码');
+    fireEvent.change(code, { target: { value: ' ops-daily ' } });
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: ' 每日统计 ' } });
+    await userEvent.click(screen.getByRole('button', { name: '创建' }));
+    expect(await screen.findByText(/编码是否已被使用/)).toBeVisible();
+    await waitFor(() => expect(code).toHaveFocus());
+    expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ name: '每日统计', code: 'ops-daily' }));
+    fireEvent.change(code, { target: { value: 'ops-team' } });
+    await waitFor(() => expect(screen.queryByText(/编码是否已被使用/)).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: '创建' }));
+    await waitFor(() => expect(onCreate).toHaveBeenLastCalledWith(expect.objectContaining({ name: '每日统计', code: 'ops-team' })));
   });
   it('asks before discarding a changed draft and cancelling confirmation retains input', async () => {
     const onCancel = vi.fn();

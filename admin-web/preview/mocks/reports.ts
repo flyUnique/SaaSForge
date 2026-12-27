@@ -161,17 +161,18 @@ export function createReportsDemo(
   }
 
   function version(report: Report, definition: ReportDefinitionPayload, id = next(), published = false) {
+    const versionNo = published ? '1' : '0';
     const item: Version = {
       id,
       reportDefinitionId: report.id,
       revisionNo: 1 + versions.filter((v) => v.reportDefinitionId === report.id).length,
       status: published ? 'PUBLISHED' : 'DRAFT',
-      versionNo: '1',
+      versionNo,
       createdAt: now(),
       updatedAt: now(),
       validation: null,
       definition: structuredClone(definition),
-      definitionContentDigest: 'demo-' + id + '-1',
+      definitionContentDigest: 'demo-' + id + '-' + versionNo,
       publishedAt: published ? now() : null
     };
     versions.unshift(item);
@@ -183,14 +184,18 @@ export function createReportsDemo(
     return item;
   }
   function create(name: string, code: string, id = next(), description?: string) {
-    if (reports.some((item) => item.code === code)) throw new MockFailure('报表编码已存在');
+    name = name.trim();
+    code = code.trim();
+    if (!name || !code) throw new MockFailure('请输入报表名称和编码', 400, 'REPORT_INVALID_REQUEST');
+    if (reports.some((item) => item.code === code))
+      throw new MockFailure('报表编码已存在', 409, 'REPORT_STATE_CONFLICT');
     const report: Report = {
       id,
       name,
       code,
       description,
       enabled: true,
-      versionNo: '1',
+      versionNo: '0',
       currentDraftVersionId: null,
       currentPublishedVersionId: null,
       createdAt: now(),
@@ -374,6 +379,7 @@ export function createReportsDemo(
   if (!app.samples) {
     const weekly = create('风险周报', 'risk-weekly', '2');
     const previous = version(weekly, sampleWorkbook(weekly.name), '2', true);
+    weekly.versionNo = '1';
     execute(weekly, previous, 'SCHEDULED', {}, 'FAILED');
     const daily = create('经营日报', 'ops-daily', '1');
     const initial = version(daily, sampleWorkbook(daily.name), '1', true);
@@ -387,6 +393,7 @@ export function createReportsDemo(
       record(initialQueries, (row) => row.queryCode === 'sales_daily_query').queryVersionId
     );
     const pending = version(daily, initial.definition, '3');
+    daily.versionNo = '2';
     pending.definition.title = '经营日报（地区汇总）';
     execute(daily, initial, 'MANUAL', {}, 'RUNNING');
     execute(daily, initial, 'MANUAL', {}, 'SUCCEEDED', '1', '1');
@@ -489,7 +496,7 @@ export function createReportsDemo(
           params
         );
       if (method !== 'POST') return undefined;
-      const report = create(String(body.name), String(body.code), next(), body.description as string);
+      const report = create(String(body.name ?? ''), String(body.code ?? ''), next(), body.description as string);
       version(report, body.definition as ReportDefinitionPayload);
       return report;
     }
