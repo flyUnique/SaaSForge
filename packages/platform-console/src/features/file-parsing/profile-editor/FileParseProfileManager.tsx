@@ -772,7 +772,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
         <Space wrap>
           <Button onClick={() => navigate('/platform/file-parsing/tools')}>工具目录</Button>
           <Button
-            icon={<ReloadOutlined />}
+            icon={<ReloadOutlined aria-hidden />}
             onClick={() => {
               void loadProfiles();
             }}
@@ -780,7 +780,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
             刷新
           </Button>
           <PermissionGate permissions={['file-parsing:profile:write']}>
-            <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+            <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={openCreate}>
               新建配置
             </Button>
           </PermissionGate>

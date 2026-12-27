@@ -4,7 +4,7 @@ import { test, openMenu, choose } from './console';
 async function newProfile(page: Page) {
   await openMenu(page, '/platform/file-parsing/profiles');
   const main = page.locator('main');
-  const open = main.getByRole('button', { name: '新建配置' });
+  const open = main.getByRole('button', { name: '新建配置', exact: true });
   await open.click();
   const modal = page.getByRole('dialog', { name: '新建文件解析配置' });
   const code = modal.getByLabel('profileCode');
@@ -436,4 +436,102 @@ test('人审开关校验定位、改正后清错，保留质量和留存设置',
   await expect(page.getByText('草稿已保存')).toBeVisible();
   await expect(drawer.getByLabel('最低质量分')).toHaveValue('88');
   await expect(drawer.getByLabel('中间产物保留天数')).toHaveValue('12');
+});
+
+test('完整阶段开关、处理器、路由策略和权重随创建与再次保存保持一致', async ({ consolePage: page }) => {
+  const { main, modal, configure } = await newProfile(page);
+  await configure('qa-pipeline', '阶段配置验收');
+  await modal.getByRole('tab', { name: '阶段处理' }).click();
+  const stages = [
+    '输入校验',
+    '预处理',
+    '上下文初始化',
+    '预解析',
+    '路由',
+    '抽取',
+    '清洗',
+    '归一化',
+    '字段映射',
+    '聚合',
+    '业务匹配',
+    '业务校验',
+    '构建候选'
+  ];
+  const required = new Set(['输入校验', '抽取', '业务校验', '构建候选']);
+  const nav = page.getByRole('navigation', { name: '处理阶段' });
+  const toggle = (stage: string) => nav.getByRole('switch', { name: '启用' + stage + '阶段' });
+  const select = async (stage: string) => {
+    const button = nav.getByRole('button', { name: '选择' + stage + '阶段' });
+    await button.click();
+    await expect(button).toHaveAttribute('aria-current', 'step');
+    return page.getByRole('region', { name: stage + '阶段', exact: true });
+  };
+  await expect(nav.getByRole('switch')).toHaveCount(13);
+  for (const stage of stages) {
+    const card = await select(stage);
+    const enabled = toggle(stage);
+    if (required.has(stage)) {
+      await expect(enabled).toBeDisabled();
+    } else {
+      await expect(enabled).not.toBeChecked();
+      await expect(card).toContainText('此阶段未启用');
+      await enabled.click();
+    }
+    await expect(enabled).toBeChecked();
+    await expect(card.getByRole('combobox', { name: '处理器', exact: true })).toBeEnabled();
+    await expect(card).toContainText('builtin.');
+    await expect(card).toContainText('local-only-v1');
+    if (stage === '清洗') await choose(page, card.getByRole('combobox', { name: '路由策略' }), 'sandbox-only-v1');
+  }
+  await modal.getByRole('tab', { name: '质量与留存' }).click();
+  await modal.getByRole('button', { name: '创建草稿' }).click();
+  await expect(main).toContainText('草稿 v1');
+  const checkWeights = async (skip?: string) => {
+    await main.getByRole('menuitem', { name: '阶段处理', exact: true }).click();
+    let total = 0;
+    for (const stage of stages) {
+      const card = await select(stage);
+      if (skip === stage) {
+        await expect(toggle(stage)).not.toBeChecked();
+        await expect(card).toContainText('此阶段未启用');
+        continue;
+      }
+      await expect(toggle(stage)).toBeChecked();
+      const weight = await card.getByText(/^权重 \d+%$/).innerText();
+      const n = parseInt(weight.slice(3), 10);
+      expect(n).toBeGreaterThan(0);
+      total += n;
+      await expect(card).toContainText(stage === '清洗' ? 'sandbox-only-v1' : 'local-only-v1');
+    }
+    expect(total).toBe(100);
+  };
+  await checkWeights();
+  await toggle('归一化').click();
+  await expect(main.getByRole('button', { name: '校验草稿' })).toBeDisabled();
+  await main.getByRole('button', { name: '保存草稿' }).click();
+  await main.getByRole('button', { name: '校验草稿' }).click();
+  await expect(main).toContainText('草稿校验通过');
+  await main.getByRole('button', { name: '返回列表' }).click();
+  const row = main.locator('tr[data-row-key]').filter({ hasText: 'qa-pipeline' });
+  await row.getByRole('button', { name: '编辑', exact: true }).click();
+  await page.getByRole('dialog').getByText('打开完整编辑').click();
+  await expect(main).toContainText('草稿 v1');
+  await checkWeights('归一化');
+});
+
+test('配置入口按钮只读出操作名，刷新不改变当前筛选', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/file-parsing/profiles');
+  const main = page.locator('main');
+  await expect(main.getByRole('button', { name: '新建配置', exact: true })).toBeEnabled();
+  const keyword = main.getByLabel('关键字');
+  await keyword.fill('demo-batch');
+  await main.getByRole('button', { name: '查询', exact: true }).click();
+  const rows = main.locator('tr[data-row-key]');
+  await expect(rows).toHaveCount(1);
+  const reload = main.getByRole('button', { name: '刷新', exact: true });
+  await reload.click();
+  await expect(reload).toBeFocused();
+  await expect(keyword).toHaveValue('demo-batch');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('批量文档解析');
 });
