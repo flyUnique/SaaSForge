@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
+import { isoInstantMillis } from './isoInstant';
 
 /** A local editor value must match its display exactly, including calendar and clock fields. */
 export function parseLocalDateTime(value: string, format: string): Dayjs | null {
@@ -9,13 +10,8 @@ export function parseLocalDateTime(value: string, format: string): Dayjs | null 
 
 /** Preserve ISO precision in the stored string; this result is only for rendering a picker. */
 export function parseIsoInstant(value: unknown): Dayjs | null {
-  if (typeof value !== 'string') return null;
-  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/.exec(value);
-  if (!match || Number(match[2]) > 23 || Number(match[3]) > 59 || Number(match[4]) > 59) return null;
-  const calendar = new Date(`${match[1]}T00:00:00Z`);
-  if (!Number.isFinite(calendar.getTime()) || calendar.toISOString().slice(0, 10) !== match[1]) return null;
-  const parsed = dayjs(value);
-  return parsed.isValid() ? parsed : null;
+  const millis = isoInstantMillis(value);
+  return millis === null ? null : dayjs(millis);
 }
 
 /** ISO values render locally; formatted server calendar values retain their supplied clock. */

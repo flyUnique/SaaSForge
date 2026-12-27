@@ -1,15 +1,15 @@
 import type { Credential } from './types';
-import { parseIsoInstant } from '../../shared/utils/dateTime';
+import { isoInstantMillis } from '../../shared/utils/isoInstant';
 
 /** Credential deadlines are Instants. Preserve nanoseconds when two deadlines share a millisecond. */
 function expiryNanos(value: string) {
-  const instant = parseIsoInstant(value);
+  const instant = isoInstantMillis(value);
   const offset = /[+-](\d{2}):(\d{2})$/.exec(value);
-  if (!instant || (offset && (Number(offset[1]) * 60 + Number(offset[2]) > 18 * 60))) {
+  if (instant === null || (offset && (Number(offset[1]) * 60 + Number(offset[2]) > 18 * 60))) {
     return undefined;
   }
   const fraction = /\.(\d+)/.exec(value)?.[1] ?? '';
-  return BigInt(instant.valueOf()) * 1_000_000n + BigInt(fraction.padEnd(9, '0').slice(3));
+  return BigInt(instant) * 1_000_000n + BigInt(fraction.padEnd(9, '0').slice(3));
 }
 
 export function isCredentialActive(item: Pick<Credential, 'status' | 'expiresAt'>, now = Date.now()) {

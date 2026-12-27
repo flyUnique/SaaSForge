@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatDateRange, formatDateTime } from './dateTime';
+import { formatDateRange, formatDateTime, parseIsoInstant } from './dateTime';
 
 describe('local display for ISO instants', () => {
   it('preserves the server-formatted calendar and clock without inventing a timezone', () => {
@@ -24,4 +24,12 @@ it('preserves open intervals and formats each submitted boundary in local time',
   expect(formatDateRange(undefined, end)).toBe(`截至 ${formatDateTime(end)}`);
   expect(formatDateRange()).toBeUndefined();
   expect(formatDateRange('invalid', end)).not.toContain('invalid');
+});
+
+it('preserves epoch zero and millisecond precision while rejecting invalid offset timestamps', () => {
+  expect(parseIsoInstant('1970-01-01T08:00:00+08:00')?.valueOf()).toBe(0);
+  expect(parseIsoInstant('1969-12-31T23:59:59.999999999Z')?.valueOf()).toBe(-1);
+  expect(parseIsoInstant('2025-02-29T12:00:00Z')).toBeNull();
+  expect(parseIsoInstant('2028-02-29T12:00:00+08:60')).toBeNull();
+  expect(parseIsoInstant('2028-02-29T12:00:00')).toBeNull();
 });
