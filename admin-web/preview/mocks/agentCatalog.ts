@@ -115,17 +115,25 @@ function policy(input: Fields) {
     systemInstructionBytes: bytes
   };
 }
+export const demoTodoReader = {
+  capabilityVersionId: '9103',
+  metadataScope: 'APP',
+  capabilityCode: 'platform.todo.list-own-open',
+  name: '查询本人未完成待办'
+};
+
 export function createAgentCatalog(tenantId: string) {
   let sequence = 9200;
   const next = () => String(++sequence);
   const definitions: AgentItem[] = [];
   const skills: AgentSkill[] = [];
-  const capabilities: Fields[] = ['APP', 'TENANT'].map((metadataScope, i) => ({
-    capabilityVersionId: String(9101 + i),
-    metadataScope,
-    capabilityCode: i ? 'tenant.task.lookup' : 'document.lookup',
+  const capabilities: Fields[] = [
+    { capabilityVersionId: '9101', metadataScope: 'APP', capabilityCode: 'document.lookup', name: '资料检索' },
+    { capabilityVersionId: '9102', metadataScope: 'TENANT', capabilityCode: 'tenant.task.lookup', name: '待办查询' },
+    demoTodoReader
+  ].map((capability) => ({
+    ...capability,
     capabilityVersion: 1,
-    name: i ? '待办查询' : '资料检索',
     executionTarget: 'LOCAL_TRUSTED',
     status: 'ACTIVE',
     dataClassification: 'INTERNAL',

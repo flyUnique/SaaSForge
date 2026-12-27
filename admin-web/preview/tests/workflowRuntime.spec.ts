@@ -1,34 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose, selectMenu } from './console';
 import { interrupt } from './mockTransport';
+import { initial, node, edge, importGraph } from './workflowGraph';
 
-const initial = { startInput: { schemaVersion: 1, mode: 'EMPTY', fields: [] } };
-const node = (
-  nodeKey: string,
-  type: string,
-  sortNo: number,
-  settings: Record<string, unknown> = {},
-  actions: string[] = []
-) => ({
-  nodeKey,
-  nodeType: type,
-  nodeName: nodeKey,
-  viewCode: nodeKey,
-  ownerType: 'PLATFORM',
-  sortNo,
-  config: settings,
-  required: true,
-  nextRules: {},
-  actionSchema: type === 'FORM' ? { actions } : {},
-  extension: {}
-});
-const edge = (sourceNodeKey: string, targetNodeKey: string, sourcePort: string) => ({
-  edgeKey: sourceNodeKey + '-' + sourcePort,
-  sourceNodeKey,
-  targetNodeKey,
-  sourcePort,
-  inputMapping: {}
-});
 async function startWithNode(
   page: Page,
   nodeType: 'WAIT' | 'APPROVAL' | 'FORM',
@@ -48,29 +22,7 @@ async function startWithNode(
 }
 
 async function startGraph(page: Page, nodes: ReturnType<typeof node>[], edges: ReturnType<typeof edge>[]) {
-  await openMenu(page, '/platform/workflow-templates');
-  const main = page.locator('main');
-  const payload = {
-    format: 'platform.workflow-template.v2',
-    flowCode: 'waiting-step',
-    sourceVersion: 1,
-    template: {
-      metadataScope: 'APP',
-      flowName: '待办核对',
-      flowMode: 'GRAPH',
-      nodes,
-      graphDefinition: {
-        edges,
-        limits: {},
-        designerPayload: {}
-      }
-    }
-  };
-  await main.getByText('导入模板', { exact: true }).click();
-  const dialog = page.getByRole('dialog').last();
-  await dialog.getByLabel('模板 JSON').fill(JSON.stringify(payload));
-  await dialog.getByText('导入为草稿').click();
-  await page.frameLocator('iframe[title="Coze Studio 工作流画布"]').getByText('知道了', { exact: true }).click();
+  const { main, dialog } = await importGraph(page, nodes, edges);
   await main.getByText('发布版本', { exact: true }).click();
   await dialog.getByText('确定发布', { exact: true }).click();
   await expect(main.getByText('保存草稿', { exact: true })).toBeHidden();

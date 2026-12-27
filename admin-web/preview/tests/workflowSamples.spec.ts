@@ -1,5 +1,7 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, test, openMenu } from './console';
+import { choose, test, openMenu, selectMenu } from './console';
+import { initial, node, edge, importGraph } from './workflowGraph';
+import { interrupt } from './mockTransport';
 
 async function openExpense(page: Page) {
   await openMenu(page, '/platform/workflow-templates');
@@ -242,4 +244,152 @@ test('节点高级配置保持有误的原文，改为字符串后可保存并�
     id,
     ports: [{ portKey: 'in' }, { portKey: 'true' }, { portKey: 'false' }]
   });
+});
+
+async function openTool(page: Page, capabilityCode = 'platform.todo.list-own-open') {
+  const { canvas } = await importGraph(
+    page,
+    [
+      node('start', 'START', 10, initial),
+      node('lookup', 'TOOL', 20, { capabilityCode, capabilityVersion: 1 }),
+      node('end', 'END', 30)
+    ],
+    [edge('start', 'lookup', 'success'), edge('lookup', 'end', 'success')]
+  );
+  await canvas.getByText('lookup', { exact: true }).first().click();
+  await canvas.getByText('试运行', { exact: true }).click();
+  const fields = await samplePanel(page);
+  const mode = fields.dialog.getByRole('combobox', { name: '样例检查方式' });
+  await expect(mode).toBeEnabled();
+  return { ...fields, mode };
+}
+
+test('工具节点切换参数解析和只读样例，非法参数不入队，任务轮询失败继续查询原记录', async ({ consolePage: page }) => {
+  const { dialog, input, submit, output, mode, run } = await openTool(page);
+  await choose(page, mode, '参数解析样例');
+  await run({ limit: 1 });
+  expect(JSON.parse(await output.innerText())).toEqual({ limit: 1 });
+  await choose(page, mode, '只读工具测试');
+  await expect(dialog).toContainText('不推进真实工作流实例');
+  await run({ limit: 51 }, '当前样例检查未通过');
+  await expect(dialog).not.toContainText('样例任务等待完成');
+  await input.fill('{"limit":1}');
+  await interrupt(page, /\/workflows\/designer\/node-tests\/\d+$/, 'send', 'GET');
+  await submit.click();
+  const queued = dialog.getByText(/样例任务等待完成/);
+  await expect(queued).toBeVisible();
+  const job = (await queued.innerText()).match(/\d+$/)?.[0];
+  expect(job).toBeTruthy();
+  const retry = dialog.getByRole('button', { name: '重试查询' });
+  await expect(retry).toBeVisible();
+  await expect(dialog).toContainText('样例任务 ' + job + ' 查询失败');
+  await retry.click();
+  await expect(dialog).toContainText('当前样例检查通过');
+  expect(JSON.parse(await output.innerText())).toMatchObject({
+    toolCallId: job,
+    budgetOverrun: false,
+    output: { status: 'OPEN', count: 2, returnedCount: 1, items: [{ id: '201', title: '审核租户初始化配置' }] }
+  });
+});
+
+test('工具节点未开放只读测试时只允许参数解析', async ({ consolePage: page }) => {
+  const { mode, run, output } = await openTool(page, 'document.lookup');
+  await mode.press('ArrowDown');
+  const menu = await selectMenu(page, mode);
+  await expect(menu.locator('.ant-select-item-option')).toHaveCount(1);
+  await menu.getByTitle('参数解析样例').click();
+  await run({ keyword: '测试' });
+  expect(JSON.parse(await output.innerText())).toEqual({ keyword: '测试' });
+});
+
+test('只读样例读取当前待办，提交响应丢失再试复用同一个任务，任务中心只有一条', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/todos');
+  const rows = page.locator('main tr[data-row-key]');
+  await expect(rows).toHaveCount(2);
+  await rows.first().getByRole('button', { name: '完成待办' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '确认完成' }).click();
+  await expect(rows).toHaveCount(1);
+  const { dialog, input, submit, output, mode } = await openTool(page);
+  await choose(page, mode, '只读工具测试');
+  await input.fill('{"limit":20}');
+  await interrupt(page, /\/workflows\/designer\/node-tests$/, 'response');
+  await submit.click();
+  await expect(dialog).toContainText('请求结果暂时未知');
+  await expect(input).toHaveValue('{"limit":20}');
+  await submit.click();
+  await expect(dialog).toContainText('当前样例检查通过');
+  const result = JSON.parse(await output.innerText());
+  expect(result.output).toMatchObject({
+    status: 'OPEN',
+    count: 1,
+    returnedCount: 1,
+    items: [{ id: '202', title: '确认报表发布版本' }]
+  });
+  expect(result.output.items[0]).not.toHaveProperty('assigneeId');
+  await dialog.getByRole('button', { name: '关闭', exact: true }).last().click();
+  await expect(dialog).toBeHidden();
+  await page.locator('main').getByRole('button', { name: '返回', exact: true }).click();
+  await openMenu(page, '/platform/async-jobs');
+  await page.getByLabel('业务类型').fill('workflow_designer_sample');
+  await page.getByRole('button', { name: /查询$/ }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText(result.toolCallId);
+  await expect(rows).toContainText('workflow_designer_node_test');
+  await rows.getByRole('button', { name: '查看', exact: true }).click();
+  const details = page.getByRole('dialog');
+  await expect(details).toContainText('THREAD');
+  const stored = details.getByRole('group', { name: '执行结果', exact: true });
+  await expect(stored).toContainText(result.outputDigest);
+  expect(JSON.parse(await stored.innerText())).toEqual({ output: result });
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
+  await expect(rows.getByRole('button', { name: '查看', exact: true })).toBeFocused();
+});
+
+test('画布新增工具节点可选能力、检查样例，换能力再保存重开仅允许解析参数', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/workflow-templates');
+  const main = page.locator('main');
+  const row = main.locator('tr[data-row-key]').filter({ hasText: 'quick-check' });
+  const canvas = page.frameLocator('iframe[title="Coze Studio 工作流画布"]');
+  const open = async () => {
+    await row.getByText('编辑草稿', { exact: true }).click();
+    await expect(page.getByTestId('coze-workflow-designer')).toHaveAttribute('aria-busy', 'false');
+  };
+  const capability = canvas.getByRole('combobox', { name: '工具能力', exact: true });
+  async function pick(code: string) {
+    await capability.press('ArrowDown');
+    await canvas.getByTitle(code + ' · v1 · APP', { exact: true }).click();
+    await expect(capability).toHaveAttribute('aria-expanded', 'false');
+  }
+  await open();
+  await canvas.getByText('知道了', { exact: true }).click();
+  await canvas.getByText('添加节点', { exact: true }).click();
+  await canvas.locator('[draggable="true"]').filter({ hasText: '工具调用' }).last().click();
+  await canvas.getByText('尚未配置', { exact: true }).first().click();
+  await pick('platform.todo.list-own-open');
+  const check = canvas.getByText('试运行', { exact: true });
+  await check.click();
+  const { dialog, run, output } = await samplePanel(page);
+  const mode = dialog.getByRole('combobox', { name: '样例检查方式' });
+  await choose(page, mode, '只读工具测试');
+  await run({ limit: 2 });
+  expect(JSON.parse(await output.innerText()).output.returnedCount).toBe(2);
+  await dialog.getByRole('button', { name: '关闭', exact: true }).last().click();
+  await expect(dialog).toBeHidden();
+  await pick('document.lookup');
+  await expect(main).toContainText('未保存');
+  await main.getByText('保存草稿', { exact: true }).click();
+  await expect(main).toContainText('已保存');
+  await main.getByRole('button', { name: '返回', exact: true }).click();
+  await open();
+  await canvas.getByText('document.lookup', { exact: true }).first().click();
+  await expect(capability).toBeVisible();
+  await check.click();
+  await expect(dialog).not.toContainText('审核租户初始化配置');
+  await mode.press('ArrowDown');
+  const menu = await selectMenu(page, mode);
+  await expect(menu.locator('.ant-select-item-option')).toHaveCount(1);
+  await menu.getByTitle('参数解析样例').click();
+  await dialog.getByRole('button', { name: '关闭', exact: true }).last().click();
+  await expect(dialog).toBeHidden();
 });

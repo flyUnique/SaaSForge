@@ -2,6 +2,7 @@ import { designer, digests, validation } from './workflowDesigner';
 import { demoWorkflow, expenseWorkflow, type Template } from './workflowFixtures';
 import { historyResult, publicationActions } from './history';
 import type { TenantContext } from '../../src/shared/api/authTypes';
+import type { WorkflowToolSamples } from './workflowToolSamples';
 import { createWorkflowRuns } from './workflowRuns';
 import { keywordMatches, MockFailure, pageOf, record, type DemoRequest } from './runtime';
 import type { WorkflowTemplateDraftInput } from '../../../packages/platform-console/src/entities/workflow/types';
@@ -21,7 +22,7 @@ function publish(item: Template) {
     revision: String(Number(item.revision) + 1)
   });
 }
-export function createWorkflows(tenantId: string, tenant: () => TenantContext) {
+export function createWorkflows(tenantId: string, tenant: () => TenantContext, tools: WorkflowToolSamples) {
   const templates = [
     demoWorkflow('request-review', '申请审批', '7101', 'APP', true),
     demoWorkflow('quick-check', '信息核对', '7102', 'APP', false),
@@ -33,7 +34,7 @@ export function createWorkflows(tenantId: string, tenant: () => TenantContext) {
   return (request: DemoRequest) => {
     const { method, path, params, body } = request;
     if (path.startsWith('/workflows/runs')) return runs.handle(request);
-    if (path.startsWith('/workflows/designer/')) return designer(request, templates);
+    if (path.startsWith('/workflows/designer/')) return designer(request, templates, tools);
     const history = path.startsWith('/metadata-changes/WORKFLOW_TEMPLATE/');
     if (!history && !path.startsWith('/workflow/templates')) return;
     const scope = params.get('metadataScope') ?? body.metadataScope;

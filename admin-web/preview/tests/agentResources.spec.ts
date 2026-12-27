@@ -611,7 +611,14 @@ test('工作室目录按编号分页，检索排除不可用版本，已绑定�
   const app = read('skillReleaseIds=5001&skillReleaseIds=5000', 'APP');
   expect(app.skills).toMatchObject([{ definitionId: '2000' }]);
   expect(app.boundSkills).toMatchObject([{ releaseId: '5000', available: true }]);
-  expect(read('afterCapabilityVersionId=9101').capabilities).toMatchObject([{ capabilityVersionId: '9102' }]);
+  expect(read('afterCapabilityVersionId=9101').capabilities).toMatchObject([
+    { capabilityVersionId: '9102', capabilityCode: 'tenant.task.lookup' },
+    { capabilityVersionId: '9103', capabilityCode: 'platform.todo.list-own-open' }
+  ]);
+  expect(read('afterCapabilityVersionId=9101', 'APP').capabilities).toMatchObject([
+    { capabilityVersionId: '9103', capabilityCode: 'platform.todo.list-own-open' }
+  ]);
+  expect(read('afterCapabilityVersionId=9103').capabilities).toEqual([]);
   expect(read('afterCapabilityVersionId=9101').skills).toEqual([]);
 });
 

@@ -3,7 +3,8 @@ import { fromTemplateDetail } from '../../../packages/platform-console/src/featu
 import type { Template } from './workflowFixtures';
 import { validateDesignerDocument } from '../../../packages/platform-console/src/features/workflow-designer/workflowDesignerValidation';
 import { contentDigest, type DemoRequest, MockFailure, record } from './runtime';
-import { workflowFields, endOutput, mapInput, toolArguments } from './workflowData';
+import { workflowFields, endOutput, mapInput } from './workflowData';
+import type { WorkflowToolSamples } from './workflowToolSamples';
 import { conditionPorts } from './workflowCondition';
 import type {
   WorkflowDesignerNodeTestRequest,
@@ -28,7 +29,7 @@ export async function digests(detail: Template, draft: WorkflowTemplateDraftInpu
   return { authoringDigest, revisionDigest };
 }
 
-export function designer(request: DemoRequest, templates: Template[]) {
+export function designer(request: DemoRequest, templates: Template[], tools: WorkflowToolSamples) {
   const { path, body } = request;
   if (path === '/workflows/designer/catalog')
     return {
@@ -41,19 +42,25 @@ export function designer(request: DemoRequest, templates: Template[]) {
       nodeCapabilities: [],
       toolCapabilities: []
     };
+  if (path.startsWith('/workflows/designer/node-tests/')) return tools.get(path.split('/').at(-1)!);
   const draft = body.draft as WorkflowTemplateDraftInput;
   const item = record(
     templates,
     (row) => row.flowCode === body.flowCode && row.version === body.version && row.metadataScope === draft.metadataScope
   );
-  return analyze(item, draft, request);
+  return analyze(item, draft, request, tools);
 }
 
-async function analyze(item: Template, draft: WorkflowTemplateDraftInput, { path, body }: DemoRequest) {
+async function analyze(
+  item: Template,
+  draft: WorkflowTemplateDraftInput,
+  { path, body }: DemoRequest,
+  tools: WorkflowToolSamples
+) {
   const { authoringDigest, revisionDigest } = await digests(item, draft);
   const { flowCode, version, id: templateId } = item;
   if (path === '/workflows/designer/node-tests') {
-    return sample(body as WorkflowDesignerNodeTestRequest, templateId, authoringDigest);
+    return sample(body as WorkflowDesignerNodeTestRequest, templateId, authoringDigest, tools);
   }
   const fields = workflowFields(draft);
   const edges = draft.graphDefinition.edges;
@@ -90,7 +97,9 @@ async function analyze(item: Template, draft: WorkflowTemplateDraftInput, { path
         testModes: ['CONDITION', 'LOOP'].includes(node.nodeType)
           ? ['CONDITION']
           : node.nodeType === 'TOOL'
-            ? ['ARGUMENTS']
+            ? tools.supported(draft.metadataScope, node.config)
+              ? ['ARGUMENTS', 'TOOL']
+              : ['ARGUMENTS']
             : ['FORM', 'APPROVAL', 'END'].includes(node.nodeType)
               ? ['SAMPLE_OUTPUT']
               : [],
@@ -123,11 +132,12 @@ async function analyze(item: Template, draft: WorkflowTemplateDraftInput, { path
   };
 }
 
-function sample(
+async function sample(
   request: WorkflowDesignerNodeTestRequest,
   templateId: string,
-  authoringDigest: string
-): WorkflowDesignerNodeTestResult {
+  authoringDigest: string,
+  tools: WorkflowToolSamples
+): Promise<WorkflowDesignerNodeTestResult> {
   const { draft, mode, nodeKey, edgeKey, sampleInput } = request;
   const fields = workflowFields(draft);
   const result: WorkflowDesignerNodeTestResult = {
@@ -152,7 +162,8 @@ function sample(
     if (mode === 'SAMPLE_OUTPUT' && node.nodeType === 'END')
       result.output = endOutput(node.config, sampleInput, input ?? []);
     else if (mode === 'SAMPLE_OUTPUT' && ['FORM', 'APPROVAL'].includes(node.nodeType)) result.output = sampleInput;
-    else if (mode === 'ARGUMENTS' && node.nodeType === 'TOOL') result.output = toolArguments(node.config, sampleInput);
+    else if ((mode === 'ARGUMENTS' || mode === 'TOOL') && node.nodeType === 'TOOL')
+      return tools.check(request, node.config, result);
     else if (mode === 'CONDITION' && ['CONDITION', 'LOOP'].includes(node.nodeType)) {
       if (!input)
         return {

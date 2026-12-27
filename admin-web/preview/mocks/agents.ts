@@ -39,5 +39,5 @@ export function createAgents(
       if (data !== undefined) return data;
     }
   }
-  return { handle, routes: catalog.routes, close: runs.close };
+  return { handle, routes: catalog.routes, availableCapabilities: catalog.available, close: runs.close };
 }

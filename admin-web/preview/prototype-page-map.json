@@ -87,7 +87,8 @@
       "pageSource": "packages/platform-console/src/pages/todos/TodosPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "operations.spec.ts"
+        "operations.spec.ts",
+        "workflowSamples.spec.ts"
       ]
     },
     {
@@ -247,6 +248,7 @@
       "rendering": "production-component",
       "tests": [
         "operations.spec.ts",
+        "workflowSamples.spec.ts",
         "parsing.spec.ts",
         "golden.spec.ts",
         "httpProfiles.spec.ts",

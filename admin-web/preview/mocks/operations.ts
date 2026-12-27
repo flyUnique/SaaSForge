@@ -161,6 +161,23 @@ export function createOperationsDemo(tenantId: string, appId: string) {
     enqueuePlatform,
     advance,
     schedules,
+    listOwnOpenTodos(limit: number) {
+      const open = todos.filter((item) => item.status === 'OPEN');
+      const items = open
+        .slice(0, limit)
+        .map(({ id, title, summary, priority, assigneeType, bizType, bizId, openedAt, readAt }) => ({
+          id,
+          title,
+          summary,
+          priority,
+          assigneeType,
+          bizType,
+          bizId,
+          openedAt,
+          read: readAt != null
+        }));
+      return { status: 'OPEN', count: open.length, returnedCount: items.length, items };
+    },
     handle: tasks
   };
 }

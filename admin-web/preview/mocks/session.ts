@@ -10,6 +10,7 @@ import { createSandboxConfig } from './sandboxConfig';
 import { createContracts } from './contracts';
 import { createDocuments } from './documents';
 import { createNotifications } from './notifications';
+import { createWorkflowToolSamples } from './workflowToolSamples';
 import { createWorkflows } from './workflows';
 import { createAi, createAiCatalog, createModelGateway } from './ai';
 import { createHttpProfiles } from './httpProfiles';
@@ -78,7 +79,7 @@ function createSession(tenantId: string) {
       ),
       createParsing(tenantId, operations.enqueue, ai.extractionProfiles, credentials, files),
       agents.handle,
-      createWorkflows(tenantId, tenant),
+      createWorkflows(tenantId, tenant, createWorkflowToolSamples(agents.availableCapabilities, operations)),
       createNotifications(
         tenantId,
         messaging,
@@ -201,7 +202,7 @@ export function installDemo() {
     // A public viewer can load a sample or read a token from its owning tab before login.
     const key = request.path.startsWith('/public/') ? '' : active;
     // A platform administrator can follow a job running under a different tenant.
-    if (key) for (const state of sessions.values()) state.advanceJobs();
+    if (key) await Promise.all(Array.from(sessions.values(), (state) => state.advanceJobs()));
     const session = sessionFor(key);
     for (const handle of await session.handlers) {
       const result = handle(request);

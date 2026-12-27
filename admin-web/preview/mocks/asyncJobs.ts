@@ -7,7 +7,8 @@ import type { ExecutionContext } from '../../../packages/platform-console/src/sh
 import { isDevelopmentTenant } from './tenants';
 import { matchesFields, MockFailure, pageOf, record, withinRange, type DemoRequest, type Fields } from './runtime';
 
-type Attempt = { start?: (at: string) => void; finish: (at: string) => { result: Fields; error?: string } };
+type Outcome = { result: Fields; error?: string };
+type Attempt = { start?: (at: string) => void; finish: (at: string, jobId: string) => Outcome | Promise<Outcome> };
 type DemoJob = AsyncJobRecord & { bizId: string; bizType: string; ownerManaged?: boolean };
 const time = (millis: number) => new Date(millis).toISOString();
 const initialDelay = 500;
@@ -90,7 +91,7 @@ function stop(job: DemoJob, at: string) {
 }
 
 // Each owner supplies the work. Only a claimed attempt may apply its result.
-function advanceAttempt(job: DemoJob, now: number, worker: Attempt) {
+async function advanceAttempt(job: DemoJob, now: number, worker: Attempt) {
   if (job.status !== 'PENDING' && job.status !== 'RUNNING') return;
   const submitted = Date.parse(job.nextRunAt ?? job.createdAt);
   if (now < submitted + initialDelay) return;
@@ -106,7 +107,7 @@ function advanceAttempt(job: DemoJob, now: number, worker: Attempt) {
   }
   if (now < submitted + completionDelay) return;
   const at = time(submitted + completionDelay);
-  const { result, error } = worker.finish(at);
+  const { result, error } = await worker.finish(at, job.jobId);
   if (job.cancellationRequestedAt) return stop(job, at);
   job.status = error ? 'FAILED' : 'SUCCEEDED';
   job.finishedAt = at;
@@ -179,12 +180,19 @@ export function createAsyncJobs(tenantId: string, appId: string, nextId: () => s
     return job;
   }
 
+  let pending: Promise<void> | undefined;
   function advance() {
+    // Parallel polls must share the same attempt until its result has been recorded.
+    return (pending ??= advanceJobs().finally(() => {
+      pending = undefined;
+    }));
+  }
+  async function advanceJobs() {
     const now = Date.now();
-    for (const job of jobs) {
+    for (const job of [...jobs]) {
       const worker = workers.get(job);
       if (worker) {
-        advanceAttempt(job, now, worker);
+        await advanceAttempt(job, now, worker);
         if (job.status === 'SUCCEEDED' || job.status === 'CANCELLED') workers.delete(job);
       } else if (
         job.status === 'RUNNING' &&
