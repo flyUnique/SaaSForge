@@ -859,6 +859,41 @@ describe('ReportDesigner', () => {
     expect(findCell(definition, 'revenue')?.expression).toBeUndefined();
   });
 
+  it('keeps a late address acknowledgement out of the formula while still inserting a real canvas click', async () => {
+    const adapter = fakeAdapter();
+    vi.spyOn(reportingApi, 'getDraft').mockResolvedValue(draftVersion());
+    render(<ReportDesigner reportId="101" adapter={adapter} />);
+    await screen.findByText('月度销售报表');
+    const address = screen.getByLabelText('单元格地址');
+    vi.useFakeTimers();
+    fireEvent.change(address, { target: { value: 'C7' } });
+    fireEvent.keyDown(address, { key: 'Enter', keyCode: 13 });
+    const selected = vi.mocked(adapter.execute).mock.calls.at(-1)![0];
+    expect(selected.type).toBe('SELECT');
+    const input = screen.getByLabelText('公式');
+    fireEvent.change(input, { target: { value: '=300+7' } });
+    // The earlier blank address and C7 both lack a cell key. They are distinct selections.
+    const oldBlank = {
+      sheetKey: 'summary',
+      range: { startRowIndex: 1, startColumnIndex: 1, endRowIndex: 1, endColumnIndex: 1 }
+    };
+    act(() => adapter.emit({ type: 'COMMAND_APPLIED', command: { type: 'SELECT', selection: oldBlank } }));
+    act(() => adapter.emit({ type: 'SELECTION_CHANGED', selection: oldBlank }));
+    expect(input).toHaveValue('=300+7');
+    act(() => { vi.advanceTimersByTime(1000); });
+    act(() => adapter.emit({ type: 'COMMAND_APPLIED', command: selected }));
+    expect(input).toHaveValue('=300+7');
+    expect(address).toHaveValue('C7');
+    fireEvent.change(input, { target: { value: '=300+7+' } });
+    act(() => adapter.emit({ type: 'SELECTION_CHANGED', selection: {
+      sheetKey: 'summary', activeCellKey: 'revenue',
+      range: { startRowIndex: 3, startColumnIndex: 1, endRowIndex: 3, endColumnIndex: 1 }
+    } }));
+    expect(input).toHaveValue('=300+7+B4');
+    fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 });
+    expect(screen.getByRole('button', { name: '保存草稿' })).toBeEnabled();
+  });
+
   it('deduplicates repeated selection events when inserting a formula reference', async () => {
     const user = userEvent.setup();
     const adapter = fakeAdapter();

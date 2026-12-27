@@ -164,8 +164,8 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
         return;
       }
       if (command.type === 'SELECT') {
+        // The designer already selected this range. Only native grid changes are user picks.
         this.selection = command.selection;
-        this.emit({ type: 'SELECTION_CHANGED', selection: command.selection });
       }
       this.emit({ type: 'COMMAND_APPLIED', command });
     });

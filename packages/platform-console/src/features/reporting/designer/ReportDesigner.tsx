@@ -576,16 +576,9 @@ export function ReportDesigner({
     if (!editable) return;
     if (event.type === 'COMMAND_APPLIED') {
       if (event.command.type === 'SELECT') {
-        if (shouldIgnoreProgrammaticSelection(event.command.selection)) {
-          return;
-        }
-        if (insertFormulaReferenceFromSelection(event.command.selection)) {
-          return;
-        }
-        lastFormulaReferenceSelectionRef.current = undefined;
-        const activeCell = cellFromSelection(currentDraft.definition.workbook, event.command.selection);
-        setSelection({ sheetKey: event.command.selection.sheetKey, cellKey: activeCell?.cellKey, range: event.command.selection.range });
-        setFormulaPicking(false);
+        // A sheet rebuild may acknowledge an address jump after formula editing has started.
+        const pending = pendingProgrammaticSelectionRef.current;
+        if (pending && sameSelectionTarget(event.command.selection, pending)) clearProgrammaticSelection();
         return;
       }
       try {
@@ -2040,7 +2033,7 @@ function cellFromSelection(document: ReportWorkbookDocument, selection: ReportCa
 
 function sameSelectionTarget(current: ReportCanvasSelection, target: ReportCanvasSelection): boolean {
   return current.sheetKey === target.sheetKey
-    && (current.activeCellKey === target.activeCellKey || sameGridRange(current.range, target.range));
+    && ((current.activeCellKey !== undefined && current.activeCellKey === target.activeCellKey) || sameGridRange(current.range, target.range));
 }
 
 function sameGridRange(current: ReportCanvasSelection['range'], target: ReportCanvasSelection['range']): boolean {

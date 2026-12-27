@@ -228,6 +228,8 @@ describe('UniverSpreadsheetCanvasAdapter', () => {
     adapter.mount(document.createElement('div'), initial);
     const second = { ...initial.sheets[0], sheetKey: 'cash', title: '现金流', cells: [] };
     const next = { ...initial, sheets: [...initial.sheets, second] };
+    const acknowledge = vi.fn();
+    adapter.subscribe(acknowledge);
     const select = (row: number) => adapter.execute({
       type: 'SELECT',
       selection: {
@@ -248,6 +250,8 @@ describe('UniverSpreadsheetCanvasAdapter', () => {
     expect(univerState.commands.map((command) => command.id)).toEqual(['select-range', 'scroll-to-cell']);
     expect(univerState.commands[0].params).toMatchObject({ subUnitId: 'cash', range: { startRow: 3 } });
     expect(adapter.getSelection().sheetKey).toBe('cash');
+    expect(acknowledge.mock.calls.map(([event]) => event.type)).toEqual(['COMMAND_APPLIED']);
+    expect(acknowledge).toHaveBeenCalledWith({ type: 'COMMAND_APPLIED', command: { type: 'SELECT', selection: adapter.getSelection() } });
     adapter.applyDocument({ ...next, sheets: [initial.sheets[0], { ...second, title: '明细' }] });
     await vi.waitFor(() => expect(univerState.createUniver).toHaveBeenCalledTimes(3));
     expect(univerState.commands.at(-2)?.params).toMatchObject({ subUnitId: 'cash', range: { startRow: 3 } });
