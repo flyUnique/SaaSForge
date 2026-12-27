@@ -4,6 +4,11 @@ import type {
   CredentialMaterial,
   OAuthRegistration
 } from '../../../packages/platform-console/src/entities/credential/types';
+import {
+  oauthAudienceError,
+  oauthScopeError,
+  validOAuthText
+} from '../../../packages/platform-console/src/entities/credential/oauthPolicy';
 import { advance, MockFailure, nextRevision, record, type DemoRequest } from './runtime';
 import { isCredentialActive, requireActiveCredential, type createVisibleBindings } from './credentialBindings';
 import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
@@ -147,6 +152,17 @@ export function createAuthorization(
       const versionNo = advance(credential.versionNo, body.versionNo);
       const registrationVersion = advance(registration?.versionNo ?? '0', body.registrationVersionNo);
       const configuration = body.configuration as OAuthRegistration['configuration'];
+      const { allowedScopes, allowedAudiences, authorizationPolicy } = configuration;
+      const error =
+        oauthScopeError(allowedScopes) ?? oauthAudienceError(allowedAudiences, authorizationPolicy.audienceParameter);
+      if (error) throw new MockFailure(error);
+      if (
+        !validOAuthText(configuration.clientId) ||
+        Object.values(authorizationPolicy.parameters).some((value) => !validOAuthText(value)) ||
+        (authorizationPolicy.assertionKeyId !== undefined && !validOAuthText(authorizationPolicy.assertionKeyId, 128))
+      ) {
+        throw new MockFailure('请检查客户端标识、回调参数和 Key ID');
+      }
       if (configuration.grantType === 'CLIENT_CREDENTIALS' && configuration.clientAuthentication === 'NONE')
         throw new MockFailure('客户端凭据模式需要客户端认证');
       if (configuration.clientAuthentication !== methods.get(id))

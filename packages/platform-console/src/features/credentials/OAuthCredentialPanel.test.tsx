@@ -84,3 +84,24 @@ it('retires authorization links and ignores late status responses after configur
  expect(screen.queryByRole('link',{name:'打开授权页面'})).not.toBeInTheDocument();
  expect(screen.queryByText('当前授权：已授权')).not.toBeInTheDocument();
 });
+
+it('keeps unexposed authorization parameters while editing or clearing the visible ones', async () => {
+  const parameters = { organization: 'console', max_age: '300', prompt: 'login', access_type: 'online' };
+  const registration = {
+    id: '42', versionNo: '0', policyGeneration: '1',
+    configuration: { ...configuration, authorizationPolicy: { ...configuration.authorizationPolicy, parameters } }
+  };
+  vi.mocked(api.getOAuthRegistration).mockResolvedValue(registration);
+  vi.mocked(api.listCredentialConnections).mockResolvedValue([]);
+  vi.mocked(api.saveOAuthRegistration).mockResolvedValue(registration);
+  render(<App><OAuthCredentialPanel credential={credential} onChanged={vi.fn()} /></App>);
+  await waitFor(() => expect(screen.getByLabelText('Client ID')).toHaveValue('synthetic'));
+  fireEvent.click(screen.getByText('Token、证书与回调设置'));
+  fireEvent.change(screen.getByLabelText('access_type（可选）'), { target: { value: '' } });
+  fireEvent.change(screen.getByLabelText('prompt（可选）'), { target: { value: 'consent' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存 OAuth 配置' }));
+  await waitFor(() => expect(api.saveOAuthRegistration).toHaveBeenCalledOnce());
+  expect(vi.mocked(api.saveOAuthRegistration).mock.calls[0][1].authorizationPolicy.parameters)
+    .toEqual({ organization: 'console', max_age: '300', prompt: 'consent' });
+  expect(parameters.access_type).toBe('online');
+});

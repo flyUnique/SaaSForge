@@ -1,4 +1,5 @@
 import type { Rule } from 'antd/es/form';
+import { oauthAudienceError, oauthScopeError, validOAuthText } from '../../entities/credential/oauthPolicy';
 import { internalId } from '../../shared/api/strictValues';
 import { credentialEndpoint } from './credentialEndpoint';
 
@@ -9,6 +10,28 @@ export function endpointRule(maxLength = 1024): Rule {
     validator: async (_, value?: string) => {
       if (!value) return;
       credentialEndpoint(value, maxLength);
+    }
+  };
+}
+
+export const scopeRule: Rule = {
+  validator: async (_, value?: string) => {
+    const error = oauthScopeError(oauthWords(value));
+    if (error) throw new Error(error);
+  }
+};
+
+export const audienceRule: Rule = ({ getFieldValue }) => ({
+  validator: async (_, value?: string) => {
+    const error = oauthAudienceError(oauthWords(value), getFieldValue('audienceParameter'));
+    if (error) throw new Error(error);
+  }
+});
+
+export function oauthTextRule(limit = 512): Rule {
+  return {
+    validator: async (_, value?: string) => {
+      if (value && !validOAuthText(value, limit)) throw new Error(`不能全为空白、包含控制字符或超过 ${limit} 个字符`);
     }
   };
 }

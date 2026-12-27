@@ -15,7 +15,8 @@ import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { usePermission } from '../permissions/usePermission';
 import {
-  clientAuthenticationRule, endpointRule, expiryRule, oauthWords as words, permittedValuesRule, primaryAudienceRule, tlsBindingRule
+  audienceRule, clientAuthenticationRule, endpointRule, expiryRule, oauthTextRule, oauthWords as words,
+  permittedValuesRule, primaryAudienceRule, scopeRule, tlsBindingRule
 } from './oauthFormRules';
 
 type Values={issuer:string;clientId:string;grantType:OAuthConfiguration['grantType'];clientAuthentication:OAuthConfiguration['clientAuthentication'];token:string;authorization?:string;revocation?:string;scopes:string;audiences:string;fixedTtlSeconds?:string;timeoutSeconds:number;maximumResponseBytes:number;tlsBindingId?:string;allowPrivateNetwork:boolean;certificateBoundAccessTokens:boolean;responseMode:'QUERY'|'FORM_POST';supportsIssuerParameter:boolean;audienceParameter:'NONE'|'AUDIENCE'|'RESOURCE';assertionKeyId?:string;accessType?:string;prompt?:string};
@@ -115,6 +116,12 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
        okText: '放弃草稿并保存', cancelText: '继续编辑', danger: true
      })) return;
      if (!current()) return;
+     // Keep provider parameters the editor does not expose when saving an authorization code client.
+     const parameters = { ...registration?.configuration.authorizationPolicy.parameters };
+     if (v.accessType) parameters.access_type = v.accessType;
+     else delete parameters.access_type;
+     if (v.prompt) parameters.prompt = v.prompt;
+     else delete parameters.prompt;
      const configuration: OAuthConfiguration = {
        issuer: v.issuer, clientId: v.clientId, grantType: v.grantType, clientAuthentication: v.clientAuthentication,
        endpoints: { token: v.token, authorization: usesCode ? v.authorization : undefined, revocation: v.revocation || undefined },
@@ -127,9 +134,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
        authorizationPolicy: {
          responseMode: usesCode ? v.responseMode : 'QUERY', supportsIssuerParameter: usesCode && v.supportsIssuerParameter,
          audienceParameter: v.audienceParameter, assertionKeyId: v.clientAuthentication === 'PRIVATE_KEY_JWT' ? v.assertionKeyId : undefined,
-         parameters: usesCode ? {
-           ...(v.accessType ? { access_type: v.accessType } : {}), ...(v.prompt ? { prompt: v.prompt } : {})
-         } : {}
+         parameters: usesCode ? parameters : {}
        }
      };
      const saved = await saveOAuthRegistration(credential.id, configuration, credential.versionNo, registration?.versionNo ?? '0');
@@ -182,19 +187,21 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
  }, [attemptId, refreshStatus, statusRequests]);
  const config = <ConfigProvider theme={denseFormTheme}>
    <Form name="credential-oauth-client" form={form} layout="vertical" onValuesChange={editor.markDirty}
-     onFinish={save} disabled={!canWrite || pending || registration === undefined} scrollToFirstError={{ focus: true }}
-     onFinishFailed={({ errorFields }) => {
+     onFinish={save} disabled={!canWrite || pending || registration === undefined} scrollToFirstError={false}
+     onFinishFailed={({ errorFields, outOfDate }) => {
        const name = errorFields[0]?.name[0];
-       if (typeof name !== 'string' || !['fixedTtlSeconds', 'timeoutSeconds', 'maximumResponseBytes', 'tlsBindingId', 'assertionKeyId'].includes(name)) return;
-       setAdvancedOpen(true);
-       requestAnimationFrame(() => form.scrollToField(name, { focus: true }));
+       if (outOfDate || typeof name !== 'string') return;
+       if (['fixedTtlSeconds', 'timeoutSeconds', 'maximumResponseBytes', 'tlsBindingId', 'assertionKeyId', 'accessType', 'prompt'].includes(name)) {
+         setAdvancedOpen(true);
+       }
+       requestAnimationFrame(() => form.scrollToField(name, { focus: true, block: 'center' }));
      }}>
      <Alert type="info" showIcon message="配置改变会使旧绑定与授权失效，需要重新绑定并授权。" />
      {editor.error && <Alert type="error" showIcon message={editor.error} />}
      <Divider orientation="left" plain>客户端</Divider>
      <Row gutter={12}>
        <Col xs={24} sm={12}><Form.Item name="issuer" label="Issuer" rules={[{ required: true }, endpointRule(512)]}><Input /></Form.Item></Col>
-       <Col xs={24} sm={12}><Form.Item name="clientId" label="Client ID" rules={[{ required: true, whitespace: true, max: 512 }]}><Input /></Form.Item></Col>
+       <Col xs={24} sm={12}><Form.Item name="clientId" label="Client ID" rules={[{ required: true }, oauthTextRule()]}><Input /></Form.Item></Col>
        <Col xs={24} sm={12}><Form.Item name="grantType" label="授权方式" rules={[{ required: true }]}>
          <Select options={[{ value: 'CLIENT_CREDENTIALS', label: '客户端凭据' }, { value: 'AUTHORIZATION_CODE', label: '授权码' }]} />
        </Form.Item></Col>
@@ -215,8 +222,8 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
      {grant === 'AUTHORIZATION_CODE' && <Form.Item name="authorization" label="授权端点" rules={[{ required: true }, endpointRule()]}><Input /></Form.Item>}
      <Form.Item name="revocation" label="撤销端点（可选）" rules={[endpointRule()]}><Input /></Form.Item>
      <Row gutter={12}>
-       <Col xs={24} sm={12}><Form.Item name="scopes" label="允许 Scope（空格分隔）"><Input /></Form.Item></Col>
-       <Col xs={24} sm={12}><Form.Item name="audiences" label="允许 Audience（空格分隔）"><Input /></Form.Item></Col>
+       <Col xs={24} sm={12}><Form.Item name="scopes" label="允许 Scope（空格分隔）" rules={[scopeRule]}><Input /></Form.Item></Col>
+       <Col xs={24} sm={12}><Form.Item name="audiences" label="允许 Audience（空格分隔）" dependencies={['audienceParameter']} rules={[audienceRule]}><Input /></Form.Item></Col>
      </Row>
      <Collapse size="small" activeKey={advancedOpen ? ['advanced'] : []} onChange={keys => setAdvancedOpen(keys.includes('advanced'))}
        items={[{ key: 'advanced', label: 'Token、证书与回调设置', forceRender: true, children: <>
@@ -254,12 +261,12 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
              <Select options={[{ value: 'QUERY', label: 'URL 查询参数' }, { value: 'FORM_POST', label: '表单 POST' }]} />
            </Form.Item></Col>
            <Col xs={24} sm={12}><Form.Item name="supportsIssuerParameter" label="验证回调 issuer" valuePropName="checked"><Switch /></Form.Item></Col>
-           <Col xs={24} sm={12}><Form.Item name="accessType" label="access_type（可选）"><Input /></Form.Item></Col>
-           <Col xs={24} sm={12}><Form.Item name="prompt" label="prompt（可选）"><Input /></Form.Item></Col>
+           <Col xs={24} sm={12}><Form.Item name="accessType" label="access_type（可选）" rules={[oauthTextRule()]}><Input /></Form.Item></Col>
+           <Col xs={24} sm={12}><Form.Item name="prompt" label="prompt（可选）" rules={[oauthTextRule()]}><Input /></Form.Item></Col>
          </>}
        </Row>
        {authentication === 'PRIVATE_KEY_JWT' &&
-         <Form.Item name="assertionKeyId" label="private_key_jwt Key ID（可选）" rules={[{ max: 128 }]}><Input /></Form.Item>}
+         <Form.Item name="assertionKeyId" label="private_key_jwt Key ID（可选）" rules={[oauthTextRule(128)]}><Input /></Form.Item>}
      </> }]} />
      <Button htmlType="submit" type="primary" loading={editor.pending} style={{ marginTop: 12 }}>保存 OAuth 配置</Button>
    </Form>
