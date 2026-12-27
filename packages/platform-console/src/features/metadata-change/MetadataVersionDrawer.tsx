@@ -166,6 +166,7 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
     } catch (failure) { if (session === generation.current) { setRestoreTarget(undefined); setError(failure instanceof Error ? failure.message : '恢复失败，请重试'); } }
     finally { if (session === generation.current) setRestoring(false); }
   }
+  const scopeLabel = { APP: '应用范围', TENANT: '租户范围', GLOBAL: '全局范围' }[scope];
   const resourceLabel = presentation?.resourceLabel ?? '元数据';
   const versionTitle = resourceLabel.endsWith('版本') ? resourceLabel : `${resourceLabel}版本`;
   const ordered = chronologicalVersions(compared);
@@ -218,7 +219,7 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
             <Button disabled={compared.length !== 2} loading={comparing} onClick={() => void compare()}>比较所选版本</Button>
           </div>
           {selected ? <>
-            <div className="metadata-version-eyebrow">{{ APP: '应用范围', TENANT: '租户范围', GLOBAL: '全局范围' }[scope]} · {presentation?.resourceLabel ?? resourceType}</div>
+            <div className="metadata-version-eyebrow">{scopeLabel} · {presentation?.resourceLabel ?? resourceType}</div>
             <ConsoleTabs tabListLabel="版本详情" activeKey={tab} onChange={setTab} items={[
               { key: 'content', label: '版本内容', children: <Spin spinning={detailLoading}>
                 <section aria-label="版本内容">
@@ -234,11 +235,13 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
                     <Button type="link" style={{ padding: 0 }} onClick={() => void viewRevision(selected.restoredFromRevisionId!)}>
                       {references[selected.restoredFromRevisionId] ? `恢复来源：${versionLabel(references[selected.restoredFromRevisionId])}` : '查看恢复来源'}
                     </Button></Typography.Paragraph>}
-                  {publicationEnabled && <MetadataPublicationPanel identity={identity} revisionId={selected.id} disabledReason={publicationDisabledReason} onPublished={id => {
-                    preferredRevision.current = id;
-                    setPage(1); reloadVersions();
-                    onPublished?.(id);
-                  }} />}
+                  {publicationEnabled && <MetadataPublicationPanel identity={identity} revisionId={selected.id}
+                    targetLabel={`${scopeLabel} · ${resourceLabel} · ${resourceKey} · ${versionLabel(selected)}`}
+                    disabledReason={publicationDisabledReason} onPublished={id => {
+                      preferredRevision.current = id;
+                      setPage(1); reloadVersions();
+                      onPublished?.(id);
+                    }} />}
                   {selected.operation === 'DELETE' ? <Space direction="vertical" size="middle" style={{ width: '100%' }}>
                     <Alert type="info" showIcon message={selected.lifecycle === 'DRAFT' ? '删除尚未发布，当前生效策略保持不变' : selected.current ? '配置已删除，历史内容仍保留' : '这是一条删除记录，历史内容仍保留'}
                       description="删除记录本身不包含配置内容。查看删除前版本后，可将历史内容恢复为新版本。" />

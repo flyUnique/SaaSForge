@@ -11,7 +11,7 @@ const state = { revisionId: '2102946655291572226', contentRevision: 'content:1',
   { action: 'PUBLISH' as const, label: '发布', available: true }
 ] };
 function view(onPublished = vi.fn(), revisionId = state.revisionId) {
-  return { onPublished, ...render(<ConfigProvider><App><MetadataPublicationPanel identity={identity}
+  return { onPublished, ...render(<ConfigProvider><App><MetadataPublicationPanel identity={identity} targetLabel="应用范围 · 工作流模板 · review · 版本 2"
     revisionId={revisionId} onPublished={onPublished} /></App></ConfigProvider>) };
 }
 describe('metadata publication interactions', () => {
@@ -34,7 +34,7 @@ describe('metadata publication interactions', () => {
   });
   it('keeps the selected revision read-only while the editor has changes to reconcile', async () => {
     const onPublished = vi.fn();
-    const panel = (disabledReason?: string) => <App><MetadataPublicationPanel identity={identity}
+    const panel = (disabledReason?: string) => <App><MetadataPublicationPanel identity={identity} targetLabel="应用范围 · 工作流模板 · review · 版本 2"
       revisionId={state.revisionId} onPublished={onPublished} disabledReason={disabledReason} /></App>;
     const { rerender } = render(panel('请先保存草稿'));
     const publish = await screen.findByRole('button', { name: /^发\s*布$/ });
@@ -90,6 +90,23 @@ describe('metadata publication interactions', () => {
     expect(publishMetadata).toHaveBeenCalledTimes(1);
   });
 
+  it('identifies the exact target and preserves the action label for cancellation and uncertain results', async () => {
+    vi.mocked(getMetadataPublication).mockResolvedValue({ ...state,
+      actions: [{ action: 'RETIRE', label: '归档', available: true }] });
+    vi.mocked(publishMetadata).mockRejectedValueOnce(new ApiError('network', '网络异常'));
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: /^归\s*档$/ }));
+    await waitFor(() => expect(screen.getByText('应用范围 · 工作流模板 · review · 版本 2')).toBeVisible());
+    fireEvent.change(screen.getByRole('textbox', { name: '操作原因' }), { target: { value: '旧版下线' } });
+    fireEvent.click(screen.getByRole('button', { name: /^取\s*消$/ }));
+    await waitFor(() => expect(screen.getByText('尚未执行“归档”。')).toBeVisible());
+    fireEvent.click(screen.getByRole('button', { name: '继续编辑' }));
+    await waitFor(() => expect(screen.queryByText('放弃未提交的操作原因？')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: '确认归档' }));
+    expect(await screen.findByText('归档结果尚未确认')).toBeInTheDocument();
+    expect(screen.queryByText('发布结果尚未确认')).toBeNull();
+  });
+
   it('does not treat a lost response as a rejected or successful action', async () => {
     vi.mocked(publishMetadata).mockRejectedValueOnce(new ApiError('network', '网络异常'));
     const { onPublished } = view();
@@ -100,7 +117,7 @@ describe('metadata publication interactions', () => {
     await waitFor(() => expect(getMetadataPublication).toHaveBeenCalledTimes(2));
     expect(getMetadataPublication).toHaveBeenLastCalledWith(identity, state.revisionId);
     expect(onPublished).not.toHaveBeenCalled();
-    expect(screen.queryByText('本次发布操作尚未执行。')).toBeNull();
+    expect(screen.queryByText('放弃未提交的操作原因？')).toBeNull();
     expect(screen.queryByRole('button', { name: '确认发布' })).toBeNull();
     expect(publishMetadata).toHaveBeenCalledTimes(1);
   });
@@ -109,7 +126,7 @@ describe('metadata publication interactions', () => {
     vi.mocked(getMetadataPublication).mockImplementationOnce(() => new Promise<typeof state>(resolve => { resolveOld = resolve; }))
       .mockResolvedValueOnce({ ...state, revisionId: '82', actions: [{ action: 'APPROVE', label: '审批发布', available: true }] });
     const result = view();
-    result.rerender(<ConfigProvider><App><MetadataPublicationPanel identity={identity} revisionId="82" onPublished={result.onPublished} /></App></ConfigProvider>);
+    result.rerender(<ConfigProvider><App><MetadataPublicationPanel identity={identity} targetLabel="应用范围 · 工作流模板 · review · 版本 2" revisionId="82" onPublished={result.onPublished} /></App></ConfigProvider>);
     expect(await screen.findByRole('button', { name: '审批发布' })).toBeVisible();
     await act(async () => { resolveOld(state); });
     expect(screen.queryByRole('button', { name: /^发\s*布$/ })).not.toBeInTheDocument();

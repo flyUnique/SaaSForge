@@ -7,7 +7,7 @@ import { ApiError } from '../../shared/api/httpClient';
 import { getMetadataPublication, publishMetadata } from '../../shared/api/metadataPublicationApi';
 import type { MetadataPublicationCapability, MetadataPublicationState } from '../../shared/api/metadataPublicationApi';
 
-type Props = { identity: MetadataIdentity; revisionId: string; disabledReason?: string; onPublished: (revisionId: string) => void };
+type Props = { identity: MetadataIdentity; revisionId: string; targetLabel: string; disabledReason?: string; onPublished: (revisionId: string) => void };
 
 type PendingCheck = { revisionId: string; completed: boolean };
 
@@ -28,7 +28,7 @@ export function MetadataPublicationPanel(props: Props) {
   return <PublicationPanel key={JSON.stringify([props.identity, props.revisionId])} {...props} />;
 }
 
-function PublicationPanel({ identity, revisionId, disabledReason, onPublished }: Props) {
+function PublicationPanel({ identity, revisionId, targetLabel, disabledReason, onPublished }: Props) {
   const { message, modal } = App.useApp();
   const [state, setState] = useState<MetadataPublicationState>();
   const [selected, setSelected] = useState<MetadataPublicationCapability>();
@@ -37,7 +37,7 @@ function PublicationPanel({ identity, revisionId, disabledReason, onPublished }:
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
   const [actionError, setActionError] = useState<string>();
-  const [pending, setPending] = useState<PendingCheck>();
+  const [pending, setPending] = useState<PendingCheck & { label: string }>();
   const [checked, setChecked] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -76,7 +76,7 @@ function PublicationPanel({ identity, revisionId, disabledReason, onPublished }:
       if (!active.current) return;
       const check = checkAfterFailure(failure, revisionId);
       if (check) {
-        setSelected(undefined); setReason(''); setPending(check); setChecked(false);
+        setSelected(undefined); setReason(''); setPending({ ...check, label: selected.label }); setChecked(false);
       } else setActionError(failure instanceof Error ? failure.message : '操作失败');
       return;
     } finally {
@@ -110,9 +110,9 @@ function PublicationPanel({ identity, revisionId, disabledReason, onPublished }:
   }
 
   function close() {
-    if (submitting.current) return;
+    if (submitting.current || !selected) return;
     if (!reason.trim()) { setSelected(undefined); setActionError(undefined); return; }
-    modal.confirm({ title: '放弃未提交的操作原因？', content: '本次发布操作尚未执行。', okText: '放弃', ...confirmCancelProps('继续编辑'),
+    modal.confirm({ title: '放弃未提交的操作原因？', content: `尚未执行“${selected.label}”。`, okText: '放弃', ...confirmCancelProps('继续编辑'),
       onOk: () => { if (active.current) { setSelected(undefined); setReason(''); setActionError(undefined); } } });
   }
 
@@ -122,7 +122,7 @@ function PublicationPanel({ identity, revisionId, disabledReason, onPublished }:
     {loading ? <Spin aria-label="正在加载发布能力" /> : error ? <Alert type="error" showIcon message={error}
       action={<Button size="small" onClick={() => setRefresh(value => value + 1)}>重试</Button>} />
       : pending ? <Alert type="warning" showIcon
-        message={pending.completed ? '发布操作已执行，状态刷新失败' : '发布结果尚未确认'}
+        message={pending.completed ? `${pending.label}操作已执行，状态刷新失败` : `${pending.label}结果尚未确认`}
         description={<>
           <p>版本 ID {pending.revisionId}。请先核对版本和操作记录，避免重复提交。</p>
           {checked && <p>已刷新该版本。当前可用操作为{state?.actions.filter(item => item.available)
@@ -142,8 +142,8 @@ function PublicationPanel({ identity, revisionId, disabledReason, onPublished }:
       destroyOnHidden closable={!busy} maskClosable={!busy} keyboard={!busy}
       footer={<Space><Button disabled={busy} onClick={close}>取消</Button>
         <Button type="primary" loading={busy} disabled={busy || Boolean(disabledReason) || !reason.trim()} onClick={() => void execute()}>确认{selected?.label ?? '发布'}</Button></Space>}>
-      <Typography.Paragraph>资源：{resourceKey}</Typography.Paragraph>
-      <Typography.Paragraph type="secondary">操作仅作用于当前选择的版本，并重新校验权限、内容与发布条件。</Typography.Paragraph>
+      <Typography.Paragraph strong style={{ overflowWrap: 'anywhere' }}>{targetLabel}</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">提交时会再次校验操作权限、版本内容和当前状态。</Typography.Paragraph>
       <label htmlFor="metadata-publication-reason">操作原因</label>
       <Input.TextArea ref={reasonInput} id="metadata-publication-reason" value={reason} disabled={busy} maxLength={1000}
         autoSize={{ minRows: 3, maxRows: 6 }} onChange={event => setReason(event.target.value)} />

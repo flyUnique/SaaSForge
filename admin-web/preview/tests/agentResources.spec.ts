@@ -956,8 +956,10 @@ test('Skill 历史只显示摘要，发布和退役后同步正文抽屉，取�
   await expect(revision).not.toContainText('当前生效');
   await expect(details).toContainText('r1 · 已发布');
   await action('退役版本').click();
+  await expect(section).toContainText(/租户范围 · 技能版本 · \d+ · 版本 1/);
   await section.getByLabel('操作原因').fill('取消测试');
   await action('取消').click();
+  await expect(section).toContainText('尚未执行“退役版本”。');
   await action('放弃').click();
   await expect(revision).toContainText('已启用');
   await action('退役版本').click();
