@@ -25,7 +25,17 @@ function session(
       body: body ?? {}
     });
   }
-  return { ...exchange, request, files, credentials };
+  async function file(path: string, body: Fields) {
+    return files.handle({
+      path: '/files/' + path,
+      method: 'POST',
+      body,
+      params: new URLSearchParams(),
+      headers: new Headers(),
+      signal: new AbortController().signal
+    });
+  }
+  return { ...exchange, request, file, files, credentials };
 }
 
 const configured = {
@@ -259,4 +269,53 @@ test('私有查询、版本与同名 App 查询分别维护，后进入的租户
   await expect(a.request(privateQuery.route + '/selection')).resolves.toMatchObject({ metadataScope: 'TENANT' });
   await peer.request('queries/' + shared.query.id + '/enable', {});
   await expect(a.request(shared.route + '/selection')).resolves.toMatchObject({ metadataScope: 'APP' });
+});
+
+test('App 工作簿按封存版本共享，原始上传、私有模板和任务留在当前租户', async () => {
+  const app = createExchangeApplication('11');
+  const a = session(app, '101'),
+    peer = session(app, '102'),
+    other = session(createExchangeApplication('22'), '101');
+  const template = { templateCode: 'linked', metadataScope: 'APP', direction: 'IMPORT' };
+  const shared = (await a.request('templates', template)) as Fields;
+  const local = (await a.request('templates', { ...template, metadataScope: 'TENANT' })) as Fields;
+  await expect(peer.request('templates/' + local.id)).rejects.toThrow();
+  await expect(peer.request('templates/' + shared.id)).resolves.toMatchObject(template);
+  await expect(other.request('templates/' + shared.id)).rejects.toThrow();
+  const draft = (await a.request('templates/' + shared.id + '/versions', {
+    processingMode: 'STRICT_TEMPLATE',
+    importHandlerCode: 'orders',
+    definition: { sheetName: '订单', headers: ['数量'] }
+  })) as Fields;
+  const source = (await a.file('direct-upload', {
+    file: new File(['source'], 'local.xlsx'),
+    bizType: 'exchange_template_version',
+    bizId: draft.versionId,
+    bizRole: 'EXCHANGE_TEMPLATE_SOURCE'
+  })) as Fields;
+  const id = String(draft.versionId);
+  await expect(a.files.templateSource(String(source.fileCode), id)).resolves.toBeInstanceOf(Blob);
+  await expect(peer.files.templateSource(String(source.fileCode), id)).rejects.toThrow();
+  const sealed = new Blob(['sealed']);
+  app.templates.workbooks.set(id, { name: 'shared.xlsx', create: async () => sealed });
+  const version = app.templates.versions.find((v) => v.versionId === id)!;
+  version.templateFileCode = 'sealed-' + id;
+  const path = version.templateFileCode + '/access-urls';
+  const access = { action: 'DOWNLOAD', bizType: 'exchange_template_version', bizId: id };
+  await expect(peer.files.templateSource(String(version.templateFileCode), id)).resolves.toBe(sealed);
+  await expect(peer.file(path, access)).rejects.toThrow();
+  const route = 'template-versions/' + id;
+  await a.request(route + '/submit', {});
+  await peer.request(route + '/approve', {});
+  await expect(peer.file(path, access)).resolves.toMatchObject({ filename: 'shared.xlsx' });
+  await expect(peer.file(path, { ...access, bizId: '702' })).rejects.toThrow();
+  await expect(peer.file(path, { ...access, bizType: 'async_job' })).rejects.toThrow();
+  await expect(other.file(path, access)).rejects.toThrow();
+  const job = (await peer.request('import-jobs', { idempotencyKey: 'peer-job', templateVersionId: id })) as Fields;
+  await expect(a.request('jobs/' + job.jobId)).rejects.toThrow();
+  await expect(peer.request('jobs/' + job.jobId)).resolves.toMatchObject({ bizId: id });
+  peer.files.close();
+  await expect(a.file(path, access)).resolves.toMatchObject({ filename: 'shared.xlsx' });
+  a.files.close();
+  other.files.close();
 });

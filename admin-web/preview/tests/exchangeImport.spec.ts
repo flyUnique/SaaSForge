@@ -2,7 +2,7 @@ import { configureSheet } from './exchangeTemplate';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { test, choose, login, openMenu, platform } from './console';
+import { test, choose, login, openMenu, platform, switchTenant } from './console';
 import { csvFile, workbook } from '../mocks/workbook';
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click();
@@ -301,7 +301,7 @@ test('从已筛选的模板进入指定版本工作区，返回后保留页签�
   await expect(rows).toContainText('orders_import');
 });
 
-test('模板选择文件可撤回，保存表头变化后用已封存的工作簿重验，改回后能直接发布', async ({ consolePage: page }) => {
+test('模板选择文件可撤回，改回表头后跨租户复核、发布并下载同一封存版本', async ({ consolePage: page }) => {
   const template = await openTemplate(page);
   const section = (name: string) => template.getByText(name, { exact: true }).first().click();
   await section('新建版本');
@@ -362,6 +362,18 @@ test('模板选择文件可撤回，保存表头变化后用已封存的工作�
   await section('校验与发布');
   await validate.click();
   await expect(template).not.toContainText('工作表表头与模板配置不一致');
+  await section('关闭模板管理');
+  await expect(template).toBeHidden();
+  await switchTenant(page, '研发租户');
+  const reopen = async () => {
+    await tab(page, '导入导出模板');
+    await page.getByRole('button', { name: '管理模板 orders_import' }).click();
+    await section('查看版本 2');
+    await section('校验与发布');
+  };
+  await reopen();
+  await validate.click();
+  await expect(template).not.toContainText('模板工作簿与当前版本不匹配');
   await submit.click();
   await section('审批发布');
   await page
@@ -371,6 +383,12 @@ test('模板选择文件可撤回，保存表头变化后用已封存的工作�
   const exported = await download(page, template, '下载模板工作簿', 'orders_import-v2.xlsx');
   const archive = unzipSync(exported);
   expect(strFromU8(archive['xl/worksheets/sheet1.xml'])).toContain('item-7');
+  await section('关闭模板管理');
+  await expect(template).toBeHidden();
+  await switchTenant(page, '演示租户');
+  await reopen();
+  const originalTenant = await download(page, template, '下载模板工作簿', 'orders_import-v2.xlsx');
+  expect(originalTenant.equals(exported)).toBe(true);
   await section('配置定义');
   await expect(header).toHaveValue('数量');
   await expect(header).toBeDisabled();

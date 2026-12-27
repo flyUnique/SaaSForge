@@ -4,6 +4,7 @@ import { catalog as initial } from './biFixtures';
 import {
   current,
   exchangeDefinitions,
+  handler,
   now,
   revision,
   type createExchangeApplication,
@@ -12,7 +13,6 @@ import {
 } from './exchangeCatalog';
 import { createExchangeJobs } from './exchangeJobs';
 import { sealWorkbook, workbookLayout } from './exchangeWorkbook';
-import { workbook } from './workbook';
 import { isDevelopmentTenant } from './tenants';
 import type { createCredentialsDemo } from './credentials';
 import type { createFilesDemo } from './files';
@@ -76,66 +76,24 @@ export function createExchange(
   credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>
 ) {
   const { catalog, captures, queryConfigurations } = app;
-  const { sources, queries } = exchangeDefinitions(tenantId, app);
+  const { sources, queries, templates } = exchangeDefinitions(tenantId, app);
   const common = { metadataScope: 'APP', enabled: true, createdAt: now(), updatedAt: now() };
-  const published = { versionNo: 1, status: 'PUBLISHED', source: 'ONLINE' };
   const grants = new Set(['1']);
-  const templates: Entry[] = [
-    { ...common, id: '1', templateCode: 'sales_export', direction: 'EXPORT', currentPublishedVersionId: '701' },
-    { ...common, id: '2', templateCode: 'orders_import', direction: 'IMPORT', currentPublishedVersionId: '702' }
-  ];
-  if (isDevelopmentTenant(tenantId)) {
-    for (let month = 19; month >= 0; month--) {
-      const period = [2025 + Math.floor(month / 12), String((month % 12) + 1).padStart(2, '0')].join('_');
-      templates.push({
-        ...common,
-        id: String(10 + month),
-        templateCode: 'sales_' + period,
-        direction: 'EXPORT',
-        metadataScope: 'TENANT',
-        tenantId,
-        currentPublishedVersionId: String(710 + month)
-      });
-    }
+  files.useTemplates((fileCode, versionId, download) => {
+    const version = templates.versions.find((v) => v.versionId === versionId && v.templateFileCode === fileCode);
+    if (!version || (download && !['PUBLISHED', 'ARCHIVED'].includes(version.status))) return;
+    const item = record(templates.items, (row) => row.id === version.resourceId);
+    return templates.store(item).workbooks.get(versionId);
+  });
+
+  function storeWorkbook(item: Entry, version: Version, create: () => Promise<Blob>) {
+    version.templateFileCode = 'sealed-' + crypto.randomUUID();
+    templates.store(item).workbooks.set(version.versionId, {
+      name: item.templateCode + '-v' + version.versionNo + '.xlsx',
+      create
+    });
   }
-  const handler = { handlerCode: 'orders', supportedCommitModes: ['ATOMIC', 'PARTIAL'] };
-  const templateVersions: Version[] = templates.map((item) => ({
-    ...published,
-    resourceId: item.id,
-    versionId: String(item.currentPublishedVersionId),
-    contentDigest: revision(),
-    maxRows: 500,
-    timeoutSeconds: 60,
-    definition:
-      item.direction === 'IMPORT'
-        ? { sheetName: 'Sheet1', headers: ['订单号', '数量'] }
-        : { sheetName: '地区销售', headers: ['region', 'day', 'amount', 'quantity'] },
-    processingMode: item.direction === 'IMPORT' ? 'STRICT_TEMPLATE' : 'DIRECT_WRITE',
-    ...(item.direction === 'IMPORT'
-      ? {
-          templateFileCode: 'orders-import-702',
-          importHandlerCode: handler.handlerCode,
-          importCommitMode: 'ATOMIC',
-          importExecutionMode: 'REQUIRE_CONFIRMATION'
-        }
-      : { queryVersionId: record(catalog, (query) => query.queryCode === 'sales_region_query').queryVersionId })
-  }));
-  const sample = templateVersions[1];
-  files.add(String(sample.templateFileCode), 'orders_import-v1.xlsx', () =>
-    sealWorkbook(
-      workbook([
-        {
-          title: 'Sheet1',
-          rows: [
-            ['订单号', '数量'],
-            ['demo', 4]
-          ]
-        }
-      ]),
-      'orders_import',
-      sample
-    )
-  );
+
   function bindSource(item: Entry, version: Version, credentialId: unknown) {
     if (
       version.credentialMode === 'CONFIG_REF' &&
@@ -210,7 +168,7 @@ export function createExchange(
       throw new MockFailure('请核对导出查询版本和数据源授权', 409);
     return version;
   }
-  const jobs = createExchangeJobs(files, templates, templateVersions, exportQuery, isDevelopmentTenant(tenantId));
+  const jobs = createExchangeJobs(files, templates, exportQuery, isDevelopmentTenant(tenantId));
 
   async function attachWorkbook(item: Entry, version: Version, fileCode: string) {
     const expected = version.contentDigest;
@@ -219,27 +177,12 @@ export function createExchange(
     const sealed = await sealWorkbook(source, code, version);
     if (version.status !== 'DRAFT' || version.contentDigest !== expected)
       throw new MockFailure('版本已变更，请刷新后再操作', 409);
-    const sealedCode = 'sealed-' + crypto.randomUUID();
-    files.add(sealedCode, code + '-v' + version.versionNo + '.xlsx', async () => sealed, version.versionId);
-    version.templateFileCode = sealedCode;
+    storeWorkbook(item, version, async () => sealed);
     version.contentDigest = revision();
     item.updatedAt = now();
     return { ...version, valid: true, validationStatus: 'VALID' };
   }
-  const groups = [
-    sources,
-    queries,
-    {
-      name: 'templates',
-      versionsPath: 'template-versions',
-      code: 'templateCode',
-      items: templates,
-      versions: templateVersions
-    }
-  ];
-  function storeFor(group: (typeof groups)[number], item: Entry) {
-    return 'store' in group ? group.store(item) : group;
-  }
+  const groups = [sources, queries, templates];
   function publishQuery(item: Entry, version: Version) {
     const scope = version.securityScopeContract as Fields | null;
     if (!scope || item.metadataScope !== 'APP' || version.dataScope !== 'TENANT') return; // The dataset editor lists tenant-scoped queries.
@@ -412,7 +355,7 @@ export function createExchange(
           updatedAt: now(),
           tenantId: body.metadataScope === 'TENANT' ? tenantId : null
         };
-        storeFor(group, item).items.unshift(item);
+        group.store(item).items.unshift(item);
         return item;
       }
       const item = record(items, (row) => row.id === id);
@@ -472,7 +415,7 @@ export function createExchange(
           queryConfigurations.set(version.versionId, String(binding));
         }
       }
-      storeFor(group, item).versions.unshift(version);
+      group.store(item).versions.unshift(version);
       return version;
     }
     const version = record(versions, (row) => row.versionId === id);
@@ -503,7 +446,7 @@ export function createExchange(
         ? { versionId: id, status: 'SUCCEEDED', message: '演示连接测试通过' }
         : { versionId: id, status: 'FAILED', message: '连接测试失败，请检查数据源配置或服务端网络' };
     }
-    if (method === 'PUT' && items === templates) {
+    if (method === 'PUT' && group === templates) {
       if (version.status !== 'DRAFT' || version.contentDigest !== body.expectedContentDigest)
         throw new MockFailure('版本已变更，请刷新后再操作', 409);
       if (action === 'workbook') {
@@ -519,7 +462,7 @@ export function createExchange(
       return null;
     }
     if (method !== 'POST') return;
-    if (items === templates && (action === 'validate' || action === 'submit')) {
+    if (group === templates && (action === 'validate' || action === 'submit')) {
       if (version.status !== 'DRAFT') throw new MockFailure('仅可校验和提交草稿版本');
       if (version.processingMode !== 'DIRECT_WRITE') {
         if (!version.templateFileCode) throw new MockFailure('请先上传并封存工作簿');
@@ -591,8 +534,18 @@ export function createExchange(
         status: 'PUBLISHED',
         ...(targetSource && { dataSourceId: targetSource.resourceId, dataSourceVersionId: targetSource.versionId })
       };
+      if (group === templates && source.templateFileCode) {
+        const workbook = templates.store(item).workbooks.get(source.versionId);
+        if (!workbook) throw new MockFailure('封存工作簿不存在', 409);
+        let content: Promise<Blob> | undefined;
+        storeWorkbook(
+          item,
+          published,
+          () => (content ??= workbook.create().then((blob) => sealWorkbook(blob, code, published)))
+        );
+      }
       if (prior) prior.status = 'ARCHIVED';
-      storeFor(group, item).versions.unshift(published);
+      group.store(item).versions.unshift(published);
       Object.assign(item, { currentPublishedVersionId: published.versionId, enabled: true, updatedAt: now() });
       if (query) {
         queryConfigurations.set(published.versionId, revisionId);
@@ -627,7 +580,7 @@ export function createExchange(
     if (!resourceType.startsWith('EXCHANGE_')) return;
     const queryId =
       resourceType === 'EXCHANGE_TEMPLATE'
-        ? record(templateVersions, (v) => v.versionId === versionId).queryVersionId
+        ? record(templates.versions, (v) => v.versionId === versionId).queryVersionId
         : versionId;
     if (!queryId) return;
     const sourceVersion =

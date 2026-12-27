@@ -1,5 +1,9 @@
 import { catalog as initial, outputColumns } from './biFixtures';
-import type { Fields } from './runtime';
+import { record, type Fields } from './runtime';
+import type { TemplateFile } from './files';
+import { isDevelopmentTenant } from './tenants';
+import { sealWorkbook } from './exchangeWorkbook';
+import { workbook } from './workbook';
 
 export type Entry = Fields & { id: string; enabled: boolean };
 export type Version = Fields & { resourceId: string; versionId: string; status: string; contentDigest: string };
@@ -96,6 +100,80 @@ function seedQueries(catalog: typeof initial): Store {
   return { items: queries, versions: queryVersions };
 }
 
+export const handler = { handlerCode: 'orders', supportedCommitModes: ['ATOMIC', 'PARTIAL'] };
+
+type TemplateStore = Store & { workbooks: Map<string, TemplateFile> };
+
+function seedTemplates(catalog: typeof initial, tenantId?: string): TemplateStore {
+  const common = { metadataScope: 'APP', enabled: true, createdAt: now(), updatedAt: now() };
+  const published = { versionNo: 1, status: 'PUBLISHED', source: 'ONLINE' };
+  const templates: Entry[] = tenantId
+    ? []
+    : [
+        { ...common, id: '1', templateCode: 'sales_export', direction: 'EXPORT', currentPublishedVersionId: '701' },
+        { ...common, id: '2', templateCode: 'orders_import', direction: 'IMPORT', currentPublishedVersionId: '702' }
+      ];
+  if (tenantId && isDevelopmentTenant(tenantId)) {
+    for (let month = 19; month >= 0; month--) {
+      const period = [2025 + Math.floor(month / 12), String((month % 12) + 1).padStart(2, '0')].join('_');
+      templates.push({
+        ...common,
+        id: String(10 + month),
+        templateCode: 'sales_' + period,
+        direction: 'EXPORT',
+        metadataScope: 'TENANT',
+        tenantId,
+        currentPublishedVersionId: String(710 + month)
+      });
+    }
+  }
+  const templateVersions: Version[] = templates.map((item) => ({
+    ...published,
+    resourceId: item.id,
+    versionId: String(item.currentPublishedVersionId),
+    contentDigest: revision(),
+    maxRows: 500,
+    timeoutSeconds: 60,
+    definition:
+      item.direction === 'IMPORT'
+        ? { sheetName: 'Sheet1', headers: ['订单号', '数量'] }
+        : { sheetName: '地区销售', headers: ['region', 'day', 'amount', 'quantity'] },
+    processingMode: item.direction === 'IMPORT' ? 'STRICT_TEMPLATE' : 'DIRECT_WRITE',
+    ...(item.direction === 'IMPORT'
+      ? {
+          templateFileCode: 'orders-import-702',
+          importHandlerCode: handler.handlerCode,
+          importCommitMode: 'ATOMIC',
+          importExecutionMode: 'REQUIRE_CONFIRMATION'
+        }
+      : { queryVersionId: record(catalog, (query) => query.queryCode === 'sales_region_query').queryVersionId })
+  }));
+
+  const workbooks = new Map<string, TemplateFile>();
+  if (!tenantId) {
+    const sample = templateVersions[1];
+    let content: Promise<Blob> | undefined;
+    workbooks.set(sample.versionId, {
+      name: 'orders_import-v1.xlsx',
+      create: () =>
+        (content ??= sealWorkbook(
+          workbook([
+            {
+              title: 'Sheet1',
+              rows: [
+                ['订单号', '数量'],
+                ['demo', 4]
+              ]
+            }
+          ]),
+          'orders_import',
+          sample
+        ))
+    });
+  }
+  return { items: templates, versions: templateVersions, workbooks };
+}
+
 export function createExchangeApplication(appId: string) {
   let sequence = 1000;
   const catalog = initial.slice();
@@ -114,6 +192,7 @@ export function createExchangeApplication(appId: string) {
     appId,
     nextId: () => String(++sequence),
     sources: seedSource(),
+    templates: seedTemplates(catalog),
     captures,
     catalog,
     queries,
@@ -151,5 +230,12 @@ export function exchangeDefinitions(tenantId: string, app: ReturnType<typeof cre
     items: [],
     versions: []
   });
-  return { sources, queries };
+  const templates = resourceGroup(
+    'templates',
+    'template-versions',
+    'templateCode',
+    app.templates,
+    seedTemplates(app.catalog, tenantId)
+  );
+  return { sources, queries, templates };
 }

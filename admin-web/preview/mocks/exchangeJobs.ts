@@ -16,8 +16,7 @@ function load(job: ExchangeJob) {
 
 export function createExchangeJobs(
   files: ReturnType<typeof createFilesDemo>,
-  templates: Fields[],
-  versions: Fields[],
+  templates: { items: Fields[]; versions: Fields[] },
   exportQuery: (versionId: unknown) => Fields,
   development: boolean
 ) {
@@ -27,8 +26,8 @@ export function createExchangeJobs(
   const uploaded = new Map<string, File>();
   const pending = new Map<string, { started: number; phase: string; finish: () => void }>();
   const exportsById = new Map<string, { format: unknown; parameters: Fields }>();
-  const versionFor = (id: unknown) => record(versions, (v) => v.versionId === id);
-  const owner = (version: Fields) => record(templates, (t) => t.id === version.resourceId);
+  const versionFor = (id: unknown) => record(templates.versions, (v) => v.versionId === id);
+  const owner = (version: Fields) => record(templates.items, (t) => t.id === version.resourceId);
 
   // Drive the same detail polling and cancellation controls as the task service, without background timers.
   function schedule(job: ExchangeJob, finish: () => void) {

@@ -1,7 +1,14 @@
 import { createShareSession } from './sharing';
 import { MockFailure, type DemoRequest } from './runtime';
 
+export type TemplateFile = { name: string; create: () => Promise<Blob> };
+type TemplateLookup = (code: string, versionId: string, download: boolean) => TemplateFile | undefined;
+
 export function createFilesDemo() {
+  let template: TemplateLookup | undefined;
+  function useTemplates(lookup: TemplateLookup) {
+    template = lookup;
+  }
   const previews = createShareSession('attachment-');
   const files = new Map<
     string,
@@ -95,7 +102,20 @@ export function createFilesDemo() {
     const match = path.match(/^\/files\/([^/]+)\/access-urls$/);
     if (!match || method !== 'POST') return undefined;
     const fileCode = decodeURIComponent(match[1]);
+    // Only sealed workbooks can be resolved across tenants. Each session caches its own download URL.
+    if (body.bizType === 'exchange_template_version') {
+      const owner = String(body.bizId);
+      const workbook = template?.(fileCode, owner, true);
+      if (!workbook || body.action !== 'DOWNLOAD') throw new MockFailure('未找到可下载的模板工作簿', 404);
+      if (!files.has(fileCode)) add(fileCode, workbook.name, workbook.create, owner);
+    }
     const entry = files.get(fileCode);
+    if (
+      entry?.templateVersionId &&
+      (body.bizType !== 'exchange_template_version' || body.bizId !== entry.templateVersionId)
+    ) {
+      throw new MockFailure('模板工作簿与当前版本不匹配', 404);
+    }
     if (!entry) throw new MockFailure('未找到演示文件', 404);
     async function access(file: NonNullable<typeof entry>) {
       const upload = uploads.get(fileCode);
@@ -134,8 +154,8 @@ export function createFilesDemo() {
   async function templateSource(fileCode: string, versionId: string) {
     const upload = uploads.get(fileCode);
     const entry = files.get(fileCode);
-    // Revalidation can read a sealed workbook only for its owning version.
-    if (entry && entry.templateVersionId === versionId) return entry.create();
+    const sealed = template?.(fileCode, versionId, false);
+    if (sealed) return sealed.create();
     if (
       !entry ||
       upload?.bizType !== 'exchange_template_version' ||
@@ -157,9 +177,10 @@ export function createFilesDemo() {
   }
   function close() {
     for (const file of files.values()) if (file.url) URL.revokeObjectURL(file.url);
+    template = undefined;
     previews.close();
     files.clear();
     uploads.clear();
   }
-  return { add, handle, close, discard, templateSource, boundUpload, resolvePreview };
+  return { add, handle, close, discard, useTemplates, templateSource, boundUpload, resolvePreview };
 }
