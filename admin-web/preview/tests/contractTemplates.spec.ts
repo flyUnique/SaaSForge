@@ -376,6 +376,15 @@ test('复制合同需保存自己的预览记录，只修改签署策略再次�
   await expect(cell('运行时可选')).toHaveText('不允许');
   await expect(cell('预览页数')).toHaveText('2');
   await expect(cell('预览校验值')).toContainText(/[a-f0-9]{64}/i);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(editor.getByText('版本 3 · v3', { exact: true })).toHaveCount(1);
+  await expect(cell('校验状态')).toHaveText('通过');
+  for (const key of ['创建时间', '更新时间', '发布时间', '预览时间']) {
+    await expect(cell(key)).toHaveText(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+  }
+  const summary = editor.locator('.ant-descriptions').filter({ hasText: '预览校验值' });
+  await expect(summary.locator('tr').filter({ hasText: '发布时间' }).locator('td')).toHaveCount(1);
+  await expect.poll(() => summary.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
 });
 
 test('发布后返回列表只有一个已发布版本，历史版本取消切换后仍可确认恢复，旧版草稿策略随之恢复', async ({
@@ -401,6 +410,7 @@ test('发布后返回列表只有一个已发布版本，历史版本取消切�
   await expect(current).toHaveCount(1);
   await expect(retired).toHaveCount(1);
   await view(1).click();
+  await expect(editor).toContainText('已退役版本只读');
   await switchTo.click();
   await change.getByText('取消', { exact: true }).click();
   await expect(change).toBeHidden();

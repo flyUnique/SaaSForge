@@ -1080,7 +1080,7 @@ export function ContractTemplatePanel() {
           toolbar={canManage && !drawerLoading && <Button ref={element => { versionEntries.current.new = element; }} icon={<PlusOutlined />} disabled={saving} onClick={() => { versionOrigin.current = 'new'; void createDraft(); }}>新建草稿版本</Button>}
           dataSource={versions} columns={[
             { title: '版本', dataIndex: 'versionNo', width: 90 }, { title: '名称', dataIndex: 'versionName' },
-            { title: '状态', dataIndex: 'status', render: templateStatusTag }, { title: '校验', dataIndex: 'validationStatus' },
+            { title: '状态', dataIndex: 'status', render: templateStatusTag }, { title: '校验', dataIndex: 'validationStatus', render: validationStatusText },
             { title: '操作', key: 'actions', width: 220, render: (_, version) => <Space wrap>
               <Button ref={element => { versionEntries.current[version.id] = element; }} type="link" aria-label={`${canManage && version.status === 'DRAFT' ? '编辑' : '查看'}版本 ${version.versionNo}`} disabled={saving} onClick={() => { versionOrigin.current = version.id; selectVersion(version); setVersionWorkspace(true); }}>{canManage && version.status === 'DRAFT' ? '编辑' : '查看'}</Button>
               {version.status === 'DRAFT' && canManage && <Button type="link" danger disabled={saving} aria-label={`删除草稿版本 ${version.versionName}`} onClick={() => confirmDeleteDraftVersion(version)}>删除草稿</Button>}
@@ -1622,8 +1622,9 @@ export function ContractTemplatePanel() {
       { title: '印章用途', dataIndex: 'sealPurpose', render: (value?: string) => value ?? '-' }
     ];
     return (
-      <Card title={`版本 ${version.versionNo} · ${version.versionName}`}>
-        <Alert type="info" showIcon message="已发布版本只读" description="如需调整，请新建草稿版本。" />
+      <Card>
+        <Alert type="info" showIcon message={version.status === 'RETIRED' ? '已退役版本只读' : '已发布版本只读'}
+          description="如需调整，请新建草稿版本。" />
         {version.status === 'RETIRED' ? (
           <PermissionGate permissions={['contract:template:manage']}>
             <Button
@@ -1639,14 +1640,15 @@ export function ContractTemplatePanel() {
         {version.validationErrors.length ? (
           <Alert style={{ marginTop: 12 }} type="error" showIcon message="后端校验记录" description={version.validationErrors.join('；')} />
         ) : null}
-        <Descriptions bordered column={3} size="small" style={{ marginTop: 16 }}>
+        <Descriptions bordered column={{ xs: 1, sm: 1, md: 2, lg: 3 }} size="small"
+          styles={{ content: { overflowWrap: 'anywhere' } }} style={{ marginTop: 16 }}>
           <Descriptions.Item label="版本状态">{templateStatusTag(version.status)}</Descriptions.Item>
-          <Descriptions.Item label="校验状态">{version.validationStatus}</Descriptions.Item>
+          <Descriptions.Item label="校验状态">{validationStatusText(version.validationStatus)}</Descriptions.Item>
           <Descriptions.Item label="行版本">{version.rowVersionNo}</Descriptions.Item>
-          <Descriptions.Item label="Document 模板">
+          <Descriptions.Item label="文档模板">
             {document ? `${document.templateName} / ${document.templateVersion}` : version.documentTemplateId}
           </Descriptions.Item>
-          <Descriptions.Item label="Document 固定修订">{version.documentRevisionId}</Descriptions.Item>
+          <Descriptions.Item label="文档固定修订">{version.documentRevisionId}</Descriptions.Item>
           <Descriptions.Item label="字段映射">
             {mapping ? mapping.mappingName : version.documentMappingId}
           </Descriptions.Item>
@@ -1660,9 +1662,9 @@ export function ContractTemplatePanel() {
           </Descriptions.Item>
           <Descriptions.Item label="创建时间">{formatDateTime(version.createdAt)}</Descriptions.Item>
           <Descriptions.Item label="更新时间">{formatDateTime(version.updatedAt)}</Descriptions.Item>
-          <Descriptions.Item label="发布时间">{version.publishedAt ?? '-'}</Descriptions.Item>
+          <Descriptions.Item label="发布时间">{formatDateTime(version.publishedAt)}</Descriptions.Item>
           <Descriptions.Item label="预览页数">{version.previewPageCount ?? '-'}</Descriptions.Item>
-          <Descriptions.Item label="预览时间">{version.previewedAt ?? '-'}</Descriptions.Item>
+          <Descriptions.Item label="预览时间">{formatDateTime(version.previewedAt)}</Descriptions.Item>
           <Descriptions.Item label="预览校验值">{version.previewPdfChecksum ?? '-'}</Descriptions.Item>
         </Descriptions>
         <Typography.Title level={5} style={{ marginTop: 16 }}>我方签署配置</Typography.Title>
@@ -2132,6 +2134,10 @@ function defaultBusinessSignerType(allowed: ContractSignerType[]) {
 
 function optionLabel(name: string | undefined, fallback: string, defaultOption: boolean) {
   return `${name ?? fallback}${defaultOption ? '（默认）' : ''}`;
+}
+
+function validationStatusText(value: string) {
+  return ({ NOT_VALIDATED: '未校验', VALID: '通过', INVALID: '未通过' }[value] ?? value);
 }
 
 function signModeText(value?: ContractSignMode) {

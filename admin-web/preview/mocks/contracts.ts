@@ -118,7 +118,7 @@ export function createContracts(
       versionNo: '2',
       versionName: '服务协议修订',
       status: 'DRAFT',
-      validationStatus: 'PENDING',
+      validationStatus: 'NOT_VALIDATED',
       publishedAt: undefined
     },
     initialVersion()
@@ -200,7 +200,7 @@ export function createContracts(
         versionNo,
         rowVersionNo: '1',
         status: 'DRAFT',
-        validationStatus: 'PENDING',
+        validationStatus: 'NOT_VALIDATED',
         validationErrors: [],
         previewedAt: undefined,
         previewPageCount: undefined,
@@ -268,7 +268,7 @@ export function createContracts(
       rowVersionNo,
       updatedAt: now(),
       status: 'DRAFT',
-      validationStatus: 'PENDING',
+      validationStatus: 'NOT_VALIDATED',
       validationErrors: [],
       signingPolicy: {
         id: next(),
