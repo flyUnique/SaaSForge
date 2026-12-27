@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { interrupt } from './mockTransport';
+import { holdRead, interrupt } from './mockTransport';
 import { test, openMenu, choose, mockClipboard } from './console';
 
 async function newProfile(page: Page) {
@@ -668,4 +668,78 @@ test('解析配置按保存回执更新版本，手动刷新失败不影响已�
   await revision('2');
   await refresh();
   await expect(pages).toHaveValue('38');
+});
+
+const draftPath = /\/profiles\/demo-batch-document\/draft$/;
+test('草稿保存回执丢失后按身份、修订和实际内容核对，不重放保存，继续编辑仍可校验和发布', async ({
+  consolePage: page
+}) => {
+  const { main, save, pages, button, revision, refresh } = await openDraftWorkspace(page);
+  await pages.fill('35');
+  await interrupt(page, draftPath, 'send', 'PUT');
+  await save.click();
+  await expect(main).toContainText('仍为原修订');
+  await expect(pages).toHaveValue('35');
+  await expect(save).toBeEnabled();
+  await expect(button('校验草稿')).toBeDisabled();
+  await revision('0');
+  await pages.fill('36');
+  await interrupt(page, draftPath, 'response', 'PUT');
+  await save.click();
+  await expect(main).toContainText('已核对到与输入一致的草稿');
+  await expect(button('校验草稿')).toBeEnabled();
+  await expect(pages).toHaveValue('36');
+  await revision('1');
+  await refresh();
+  await expect(main).not.toContainText('已核对到与输入一致的草稿');
+  await expect(pages).toHaveValue('36');
+  await pages.fill('39');
+  await save.click();
+  await expect(button('校验草稿')).toBeEnabled();
+  await revision('2');
+  await button('校验草稿').click();
+  await expect(main).toContainText('草稿校验通过');
+  await expect(button('发布')).toBeEnabled();
+});
+
+test('解析抽屉保存和核对均中断，仅允许核对，读取完成恢复编辑，关闭重开不会重复保存', async ({ consolePage: page }) => {
+  const { drawer, edit } = await editBatchProfile(page, true);
+  await drawer.getByRole('button', { name: '创建草稿' }).click();
+  const pages = drawer.getByLabel('最大页数');
+  const save = drawer.getByRole('button', { name: '保存草稿' });
+  await expect(save).toBeFocused();
+  await pages.fill('32');
+  await interrupt(page, detailPath, 'send', 'GET');
+  await interrupt(page, draftPath, 'response', 'PUT');
+  await save.click();
+  const retry = drawer.getByRole('button', { name: '核对保存结果' });
+  await expect(drawer).toContainText('暂时无法确认草稿是否已保存');
+  await expect(pages).toBeDisabled();
+  await expect(pages).toHaveValue('32');
+  await expect(save).toBeHidden();
+  await expect(retry).toBeFocused();
+  const resume = await holdRead(page, detailPath);
+  try {
+    await retry.press('Enter');
+    await expect(drawer.getByRole('button', { name: '取消' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeVisible();
+  } finally {
+    await resume();
+  }
+  await expect(drawer).toContainText('已核对到与输入一致的草稿');
+  await expect(save).toBeFocused();
+  await expect(pages).toBeEnabled();
+  await expect(pages).toHaveValue('32');
+  await drawer.getByRole('button', { name: '取消' }).click();
+  await expect(edit).toBeFocused();
+  await edit.click();
+  await expect(pages).toHaveValue('32');
+  await expect(drawer).not.toContainText('已核对到与输入一致的草稿');
+  await drawer.getByRole('button', { name: '版本信息' }).click();
+  const row = page
+    .locator('.ant-popover:visible')
+    .getByRole('row')
+    .filter({ has: page.getByText('版本修订号', { exact: true }) });
+  await expect(row.locator('.ant-descriptions-item-content')).toHaveText('1');
 });

@@ -2,6 +2,7 @@ import { parseJsonSchemaSource } from '../utils/jsonSchemaSource';
 import { safeContentUrl } from '../utils/safeContentUrl';
 import { attachProfileFlowSources, serializeProfileWithFlows } from './fileParsingToolFlowApi';
 import type { JsonSourceNode } from '../utils/jsonSource';
+import { canonicalJsonSource } from '../utils/canonicalJsonValue';
 import { internalId as validateInternalId } from './strictValues';
 import { internalId as id, optionalInternalId as optionalId, versionString, longNumber } from './strictValues';
 import type {
@@ -26,6 +27,7 @@ import type {
   FileParseJsonObject,
   FileParseOperationResult,
   FileParseProcessorOption,
+  FileParseProfileDefinitionPayload,
   FileParseProfileDetail,
   FileParseProfileSummary,
   FileParseProfileValidationResult,
@@ -385,15 +387,7 @@ function noStoreHeaders(): HeadersInit {
 }
 
 function profileDefinitionPayload<T extends Record<string, unknown>>(
-  payload: {
-    businessHandlerCode: string;
-    inputPolicy: FileParseInputPolicy;
-    stageConfig: FileParseStageDefinition[];
-    outputSchema: FileParseJsonObject;
-    qualityPolicy: FileParseQualityPolicy;
-    reviewPolicy: FileParseReviewPolicy;
-    retentionPolicy: FileParseRetentionPolicy;
-  },
+  payload: FileParseProfileDefinitionPayload,
   extra: T
 ) {
   return {
@@ -421,6 +415,15 @@ function parseProfileIdentity(value: unknown): Omit<FileParseProfileSummary, 'su
     status: enumValue(raw.status, fileParseProfileStatuses, 'Invalid file parse profile summary'),
     rowVersionNo: versionString(raw.rowVersionNo, 'Invalid file parse profile summary')
   };
+}
+
+/** Use the wire representation so comparison preserves raw Flow numbers and ignores response metadata. */
+export function canonicalProfileDefinition(definition: FileParseProfileDefinitionPayload) {
+  const payload = profileDefinitionPayload(definition, {});
+  const inputPolicy = {
+    ...payload.inputPolicy, allowedContentTypes: [...payload.inputPolicy.allowedContentTypes].sort()
+  };
+  return canonicalJsonSource(serializeProfileWithFlows({ ...payload, inputPolicy }));
 }
 
 function parseProfileSummary(value: unknown): FileParseProfileSummary {

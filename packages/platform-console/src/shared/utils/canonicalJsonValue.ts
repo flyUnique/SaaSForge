@@ -1,8 +1,8 @@
 import { decimalParts, isRawNumber } from './jsonNumber';
+import { parseJsonSource, type JsonSourceNode } from './jsonSource';
 
-/** Match file-parsing CanonicalJson. Imprecise JS numbers cannot be recovered, even when raw tokens are supported. */
-export function canonicalJsonValue(value: unknown, maxNumberBytes = 20 * 1024 * 1024): string {
-  function decimal(token: string) {
+function decimalWriter(maxNumberBytes = 20 * 1024 * 1024) {
+  return function decimal(token: string) {
     const parts = decimalParts(token);
     const sign = parts.digits.startsWith('-') ? '-' : '';
     const digits = parts.digits.slice(sign.length);
@@ -13,7 +13,27 @@ export function canonicalJsonValue(value: unknown, maxNumberBytes = 20 * 1024 * 
     if (point <= 0) return sign + '0.' + '0'.repeat(-point) + digits;
     if (parts.power >= 0) return sign + digits + '0'.repeat(parts.power);
     return sign + digits.slice(0, point) + '.' + digits.slice(point);
+  };
+}
+
+/** Canonicalize original numeric tokens without requiring JSON.rawJSON support. */
+export function canonicalJsonSource(source: string, maxNumberBytes?: number): string {
+  const decimal = decimalWriter(maxNumberBytes);
+  function write(node: JsonSourceNode): string {
+    const first = node.literal[0];
+    if (first === '{') return '{' + Object.keys(node.children).sort()
+      .map(key => JSON.stringify(key) + ':' + write(node.children[key])).join(',') + '}';
+    if (first === '[') return '[' + node.entries.map(entry => write(entry.value)).join(',') + ']';
+    if (first === '"') return JSON.stringify(JSON.parse(node.literal));
+    if (/^[-0-9]/.test(first)) return decimal(node.literal);
+    return node.literal;
   }
+  return write(parseJsonSource(source));
+}
+
+/** Match file-parsing CanonicalJson. Imprecise JS numbers cannot be recovered, even when raw tokens are supported. */
+export function canonicalJsonValue(value: unknown, maxNumberBytes?: number): string {
+  const decimal = decimalWriter(maxNumberBytes);
   function write(item: unknown): string {
     if (item === null) return 'null';
     if (typeof item === 'string' || typeof item === 'boolean') return JSON.stringify(item);

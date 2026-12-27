@@ -42,8 +42,10 @@ import { fileParseProfileStatuses } from '../../../entities/file-parsing/types';
 import { PermissionGate } from '../../permissions/PermissionGate';
 import { usePermissionRequirement } from '../../permissions/usePermission';
 import { ApiError } from '../../../shared/api/httpClient';
+import { isMutationRejected } from '../../../shared/api/mutationOutcome';
 import {
   createFileParseProfile,
+  canonicalProfileDefinition,
   createFileParseProfileDraft,
   disableFileParseProfile,
   enableFileParseProfile,
@@ -73,6 +75,11 @@ type CreateProfileFormValues = {
   displayName: string;
   businessHandlerCode: string;
 };
+
+type DraftRecovery =
+  | { state: 'unconfirmed'; payload: SaveFileParseProfileDraftPayload }
+  | { state: 'verified' }
+  | { state: 'conflict'; message?: string };
 
 type ProfileFilters = {
   keyword?: string;
@@ -119,6 +126,10 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   const [selectedVersionId, setSelectedVersionId] = useState<string>();
   const initialFilters = profileFiltersFromSearch(location.search);
   const [detailDirty, setDetailDirty] = useState(false);
+  const [recovery, setRecovery] = useState<DraftRecovery>();
+  const verifying = recovery?.state === 'unconfirmed';
+  const stale = recovery?.state === 'conflict';
+  const needsReview = verifying || stale;
   const [detailPage, setDetailPage] = useState<FileParseProfileEditorPage>(() => (
     routeState?.section?.sessionVersion === sessionVersion
       ? profileEditorPages.find(page => page === routeState.section?.page) ?? 'input'
@@ -178,6 +189,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   const canGolden = usePermissionRequirement({ permissions: ['file-parsing:debug-run:execute'] });
   function markDetailDirty() {
     editorEpoch.current += 1;
+    if (recovery?.state === 'verified') setRecovery(undefined);
     setValidation(undefined);
     detailInteraction.setError(undefined);
     setDetailDirty(true);
@@ -277,6 +289,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   }
 
   function applyEditorFromVersion(version?: FileParseProfileVersion) {
+    setRecovery(undefined);
     setValidation(undefined);
     const next = definitionFormValueFromVersion(version);
     setEditor(next);
@@ -421,6 +434,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   function closeDetail() {
     requests.invalidate('openDetail');
     setDetailOpen(false);
+    setRecovery(undefined);
     setDetail(null);
     setDetailDirty(false);
     setValidation(undefined);
@@ -499,13 +513,48 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
     });
   }
 
+  async function verifyDraftSave(
+    current: FileParseProfileDetail, draftVersion: FileParseProfileVersion,
+    payload: SaveFileParseProfileDraftPayload, isCurrent: () => boolean
+  ) {
+    let loaded: FileParseProfileDetail;
+    try {
+      loaded = await getFileParseProfile(current.profileCode);
+    } catch {
+      if (isCurrent()) setRecovery({ state: 'unconfirmed', payload });
+      return;
+    }
+    if (!isCurrent()) return;
+    const saved = loaded.draftVersion;
+    if (loaded.profileId === current.profileId && loaded.profileCode === current.profileCode
+      && saved && sameDraft(current, draftVersion, saved)) {
+      if (saved.rowVersionNo === payload.expectedVersionNo && saved.contentHash === draftVersion.contentHash) {
+        setRecovery(undefined);
+        detailInteraction.setError('草稿仍为原修订，输入已保留，请核对后再提交。');
+        return;
+      }
+      if (matchesDraftSave(saved, payload)) {
+        setDetail(loaded);
+        applyEditorFromVersion(saved);
+        setRecovery({ state: 'verified' });
+        return;
+      }
+    }
+    setRecovery({ state: 'conflict' });
+  }
+
   async function handleSaveDraft() {
     const currentDetail = detail;
     const draftVersion = currentDetail?.draftVersion;
-    if (!currentDetail || !draftVersion) {
+    if (!currentDetail || !draftVersion || stale) {
       return;
     }
     await runDetailAction('save-draft', async (isCurrent) => {
+      if (recovery?.state === 'unconfirmed') {
+        await verifyDraftSave(currentDetail, draftVersion, recovery.payload, isCurrent);
+        return;
+      }
+      setRecovery(undefined);
       const definition = await detailEditorRef.current?.validate();
       if (!isCurrent()) return;
       if (!definition) {
@@ -516,12 +565,24 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
         ...definition,
         expectedVersionNo: draftVersion.rowVersionNo
       };
-      const saved = await saveFileParseProfileDraft(currentDetail.profileCode, payload);
+      let saved: FileParseProfileVersion;
+      try {
+        saved = await saveFileParseProfileDraft(currentDetail.profileCode, payload);
+      } catch (error) {
+        if (!isCurrent()) return;
+        if (error instanceof ApiError && error.status === 409) {
+          setRecovery({ state: 'conflict' });
+          return;
+        }
+        if (!(error instanceof ApiError) || isMutationRejected(error)) throw error;
+        markDetailDirty();
+        await verifyDraftSave(currentDetail, draftVersion, payload, isCurrent);
+        return;
+      }
       if (!isCurrent()) return;
-      if (saved.profileId !== currentDetail.profileId || saved.profileCode !== currentDetail.profileCode
-        || saved.profileVersionId !== draftVersion.profileVersionId || saved.versionNo !== draftVersion.versionNo
-        || saved.businessHandlerCode !== currentDetail.businessHandlerCode || saved.status !== 'DRAFT') {
-        throw new Error('保存回执与当前草稿不一致，输入已保留，请刷新配置后核对。');
+      if (!sameDraft(currentDetail, draftVersion, saved)) {
+        setRecovery({ state: 'conflict', message: '保存回执与当前草稿不一致，输入已保留，请刷新配置后核对。' });
+        return;
       }
       // The write returns the persisted version. A second read could fail or replace it with another revision.
       setDetail(current => updateDraftVersion(current, saved));
@@ -531,7 +592,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   }
 
   async function handleValidateDraft() {
-    if (!detail?.draftVersion || detailDirty) return;
+    if (!detail?.draftVersion || detailDirty || needsReview) return;
     const draftVersion = detail.draftVersion;
     const revision = editorEpoch.current;
     setValidation(undefined);
@@ -553,7 +614,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   async function handlePublishDraft() {
     const currentDetail = detail;
     const draftVersion = currentDetail?.draftVersion;
-    if (!currentDetail || !draftVersion || detailDirty || validation?.valid === false) {
+    if (!currentDetail || !draftVersion || detailDirty || needsReview || validation?.valid === false) {
       return;
     }
     await runDetailAction('publish-draft', async (isCurrent) => {
@@ -686,10 +747,10 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
     if (!detail || !displayedVersion || !['DRAFT','PUBLISHED'].includes(displayedVersion.status)) return undefined;
     try { return buildGoldenProfileEntryHref(detail.profileCode, displayedVersion); } catch { return undefined; }
   }, [detail, displayedVersion]);
-  const goldenDisabledReason = !canGolden ? '需要 Golden 运行执行权限。' : detailInteraction.pending ? '当前操作处理中，请稍候。' : detailDirty ? '请先保存当前草稿，再进入 Golden 验证。' : !goldenHref ? '当前没有可验证的持久版本，请刷新配置。' : undefined;
+  const goldenDisabledReason = !canGolden ? '需要 Golden 运行执行权限。' : detailInteraction.pending ? '当前操作处理中，请稍候。' : needsReview ? '请先核对当前草稿。' : detailDirty ? '请先保存当前草稿，再进入 Golden 验证。' : !goldenHref ? '当前没有可验证的持久版本，请刷新配置。' : undefined;
   const canCreateDraft = Boolean(detail && canWrite && !detail.draftVersion && detail.currentVersion);
   const canEditVersion = (mode === 'editor' || editingInDrawer) && Boolean(draft) && canWrite;
-  const editorDisabled = !canEditVersion || detailInteraction.pending || !catalog;
+  const editorDisabled = !canEditVersion || verifying || detailInteraction.pending || !catalog;
 
   function submitCreate() {
     void modalEditor1.submit(async () => {
@@ -701,16 +762,17 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   }
 
 
-  const saveDraftButton = canEditVersion ? <Button ref={draftAction} type="primary" aria-label="保存草稿" icon={<SaveOutlined />}
-    disabled={Boolean(actionKey && actionKey !== 'save-draft') || !catalog}
-    aria-busy={actionKey === 'save-draft'} loading={actionKey === 'save-draft'} onClick={() => void handleSaveDraft()}>保存草稿</Button> : undefined;
-  const workspaceActions = detail && <FileParseProfileActions busy={detailInteraction.pending} dirty={detailDirty} hasDraft={Boolean(draft)} canWrite={canWrite}
+  const saveLabel = verifying ? '核对保存结果' : '保存草稿';
+  const saveDraftButton = canEditVersion ? <Button ref={draftAction} type="primary" aria-label={saveLabel} icon={<SaveOutlined />}
+    disabled={stale || Boolean(actionKey && actionKey !== 'save-draft') || !catalog}
+    aria-busy={actionKey === 'save-draft'} loading={actionKey === 'save-draft'} onClick={() => void handleSaveDraft()}>{saveLabel}</Button> : undefined;
+  const workspaceActions = detail && <FileParseProfileActions busy={detailInteraction.pending} dirty={detailDirty || needsReview} hasDraft={Boolean(draft)} canWrite={canWrite}
     invalid={validation?.valid === false} canPublish={canPublish} canDisable={canDisable} canCreateDraft={canCreateDraft} active={detail.status === 'ACTIVE'} action={actionKey}
     onRefresh={requestRefreshDetail} onHistory={() => setHistoryOpen(true)} onCreateDraft={handleCreateDraft}
     onValidate={handleValidateDraft} onPublish={handlePublishDraft} onToggle={handleEnableDisable}
     saveAction={saveDraftButton} />;
   const workspaceFooter = detail && <FileParseProfileNavigation page={detailPage} onChange={setDetailPage} busy={detailInteraction.pending}
-    left={<Typography.Text type="secondary">{detailDirty ? '存在未保存修改' : canEditVersion ? '保存后校验并发布' : '只读版本内容'}</Typography.Text>}
+    left={<Typography.Text type="secondary">{needsReview ? '待核对草稿' : detailDirty ? '存在未保存修改' : canEditVersion ? '保存后校验并发布' : '只读版本内容'}</Typography.Text>}
     actions={workspaceActions} />;
   const versionStatus = displayedVersion?.status === 'DRAFT' ? '草稿' : displayedVersion?.status === 'RETIRED' ? '已退役' : '已发布';
   const editorBody = (
@@ -718,6 +780,10 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
       {workspaceLoading && <Typography.Paragraph role="status">正在读取配置详情</Typography.Paragraph>}
       {workspaceError && <Alert type="error" showIcon message={workspaceError} action={<Button onClick={() => void loadWorkspace()}>重试详情</Button>} />}
       {detailInteraction.error && <Alert type="error" showIcon message={detailInteraction.error} />}
+      {verifying && <Alert type="warning" showIcon message="暂时无法确认草稿是否已保存，请核对保存结果。核对只读取配置，不会重复写入。" />}
+      {recovery?.state === 'verified' && <Alert type="info" showIcon message="未收到保存回执，已核对到与输入一致的草稿。" />}
+      {stale && <Alert type="warning" showIcon message={recovery.message ?? '草稿版本已变化，输入已保留，请刷新配置后核对。'}
+        action={<Button disabled={detailInteraction.pending} onClick={requestRefreshDetail}>刷新配置</Button>} />}
       {catalogError && <Alert type="error" showIcon message={catalogError} action={<Button loading={catalogLoading} onClick={() => void loadCatalog()}>重试能力目录</Button>} />}
       {catalogLoading && <Typography.Paragraph role="status">正在读取解析能力目录</Typography.Paragraph>}
       {detail && <>
@@ -734,11 +800,11 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
           <Tooltip title={goldenDisabledReason}><span><Button size="small" disabled={Boolean(goldenDisabledReason)} onClick={() => { if (!goldenDisabledReason && goldenHref) navigate(goldenHref); }}>进入 Golden 验证</Button></span></Tooltip>
           {goldenDisabledReason && <Typography.Text type="secondary" className="file-parse-profile-golden-note">{goldenDisabledReason}</Typography.Text>}
         </div>
-        {detailDirty && <Alert type="info" showIcon message="草稿已修改，保存后请重新校验。" />}
-        {draft && canPublish && !detailDirty && !validation && !detailInteraction.pending && (
+        {detailDirty && !needsReview && <Alert type="info" showIcon message="草稿已修改，保存后请重新校验。" />}
+        {draft && canPublish && !detailDirty && !needsReview && !validation && !detailInteraction.pending && (
           <Typography.Text type="secondary">本次尚未校验，发布时系统会校验已保存的草稿。</Typography.Text>
         )}
-        {!detailDirty && validation && <Alert showIcon type={validation.valid ? 'success' : 'warning'}
+        {!detailDirty && !needsReview && validation && <Alert showIcon type={validation.valid ? 'success' : 'warning'}
           message={validation.valid ? '草稿校验通过' : '草稿校验未通过'}
           description={validation.errors.length > 0 ? validation.errors.join('；') : undefined} />}
         <MetadataVersionsAction identity={{ scope: 'APP', resourceType: 'FILE_PARSE_PROFILE', resourceKey: detail.profileCode }}
@@ -973,6 +1039,21 @@ function ProfileVersionInfo({ detail, displayedVersion }: {
       }
     }}>版本信息</Button>
   </Popover>;
+}
+
+function sameDraft(current: FileParseProfileDetail, draft: FileParseProfileVersion, saved: FileParseProfileVersion) {
+  return saved.profileId === current.profileId && saved.profileCode === current.profileCode
+    && saved.profileVersionId === draft.profileVersionId && saved.versionNo === draft.versionNo
+    && saved.businessHandlerCode === current.businessHandlerCode && saved.status === 'DRAFT';
+}
+
+function matchesDraftSave(saved: FileParseProfileVersion, payload: SaveFileParseProfileDraftPayload) {
+  try {
+    return BigInt(saved.rowVersionNo) === BigInt(payload.expectedVersionNo) + 1n
+      && canonicalProfileDefinition(saved) === canonicalProfileDefinition(payload);
+  } catch {
+    return false;
+  }
 }
 
 function updateDraftVersion(

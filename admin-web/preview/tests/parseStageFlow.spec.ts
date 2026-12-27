@@ -326,7 +326,9 @@ test('阶段输出的长整数和高精度小数在预览、保存、重开和�
   await preview.click();
   await expect(flow).toContainText('编译预览通过');
   await button('完成编排').click();
+  await interrupt(page, /\/profiles\/demo-batch-document\/draft$/, 'response', 'PUT');
   await drawer.getByRole('button', { name: '保存草稿' }).click();
+  await expect(drawer).toContainText('已核对到与输入一致的草稿');
   await expect(drawer).toContainText('本次尚未校验');
   await drawer.getByRole('button', { name: '取消' }).click();
   await edit.click();

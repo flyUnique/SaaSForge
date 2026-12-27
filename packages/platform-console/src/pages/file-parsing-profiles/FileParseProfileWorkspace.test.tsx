@@ -7,6 +7,7 @@ import { PlatformConsoleAuthProvider } from '../../features/auth/AuthProvider';
 import type { PlatformConsoleAuthState } from '../../types';
 import type { FileParseCapabilityCatalog, FileParseProfileDetail, FileParseProfileVersion } from '../../entities/file-parsing/types';
 import * as api from '../../shared/api/fileParsingApi';
+import { ApiError } from '../../shared/api/httpClient';
 import { FileParsingProfilesPage } from './FileParsingProfilesPage';
 import { FileParseProfileDetailPage } from './FileParseProfileDetailPage';
 import { FileParseProfileEditorPage } from './FileParseProfileEditorPage';
@@ -308,4 +309,30 @@ it('preserves dirty input when the save response points at another draft', async
  expect(screen.getByLabelText('最大页数')).toHaveValue('39');
  expect(screen.getByRole('button', { name: '校验草稿' })).toBeDisabled();
  expect(api.getFileParseProfile).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the local draft on a concurrent save and requires explicit discard before replacing it', async () => {
+ const other = { ...draft, rowVersionNo: '9007199254740993008', inputPolicy: { ...draft.inputPolicy, maxPages: 41 } };
+ vi.mocked(api.getFileParseProfile).mockResolvedValueOnce(detail).mockResolvedValue({
+  ...detail, draftVersion: other, versions: [other, published]
+ });
+ const save = vi.spyOn(api, 'saveFileParseProfileDraft').mockRejectedValue(new ApiError('network', '网络异常'));
+ setup();
+ fireEvent.change(await screen.findByLabelText('最大页数'), { target: { value: '39' } });
+ const button = screen.getByRole('button', { name: '保存草稿' });
+ await userEvent.click(button);
+ expect(await screen.findByText(/草稿版本已变化/)).toBeInTheDocument();
+ expect(screen.getByLabelText('最大页数')).toHaveValue('39');
+ expect(button).toBeDisabled();
+ expect(screen.getByRole('button', { name: '校验草稿' })).toBeDisabled();
+ await userEvent.click(screen.getByRole('button', { name: '刷新配置' }));
+ await userEvent.click(await screen.findByRole('button', { name: '继续编辑' }));
+ await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+ expect(screen.getByLabelText('最大页数')).toHaveValue('39');
+ await userEvent.click(screen.getByRole('button', { name: '刷新配置' }));
+ await userEvent.click(await screen.findByRole('button', { name: '放弃修改' }));
+ await waitFor(() => expect(screen.getByLabelText('最大页数')).toHaveValue('41'));
+ expect(screen.queryByText(/草稿版本已变化/)).not.toBeInTheDocument();
+ expect(button).toBeEnabled();
+ expect(save).toHaveBeenCalledOnce();
 });
