@@ -1,4 +1,5 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
+import { holdRead, interrupt } from './mockTransport';
 import { choose, openMenu, test } from './console';
 
 test('组织树与员工分页，取消建档后重新创建，员工授权同步到角色用户列表', async ({ homePage: page }) => {
@@ -310,4 +311,117 @@ test('员工详情删除超级管理员及移除最后一位管理员角色均�
   await row.getByText('查看详情').click();
   await expect(adminRole).toBeDisabled();
   await expect(main).toContainText('总部');
+});
+
+async function addEmployeeDepartment(page: Page) {
+  await openMenu(page, '/rbac');
+  const main = page.locator('main');
+  const employee = main
+    .locator('tr[data-row-key]:visible')
+    .filter({ has: page.getByText('employee1', { exact: true }) });
+  await employee.getByText('查看详情').click();
+  await main.getByRole('tab', { name: '部门', exact: true }).click();
+  const trigger = main.getByRole('button', { name: '新增部门' });
+  const dialog = page.getByRole('dialog', { name: '新增部门' });
+  const org = dialog.locator('#employee-add-department');
+  const position = dialog.locator('#employee-add-position');
+  const primary = dialog.getByRole('checkbox', { name: '设为主部门' });
+  const save = dialog.getByText('确定', { exact: true });
+  const cancel = dialog.getByText('取消', { exact: true });
+  return { main, trigger, dialog, org, position, primary, save, cancel };
+}
+
+test('新增部门空提交定位，改主部门后继续编辑或放弃，重开不保留草稿', async ({ homePage: page }) => {
+  const { main, trigger, dialog, org, position, primary, save, cancel } = await addEmployeeDepartment(page);
+  await trigger.click();
+  await expect(org).toBeEnabled();
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('请选择部门');
+  await expect(org).toBeFocused();
+  await choose(page, org, '研发部');
+  await expect(dialog.getByRole('alert')).toBeHidden();
+  await choose(page, position, '成员');
+  await primary.check();
+  await cancel.click();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(dialog).toContainText('研发部');
+  await expect(dialog).toContainText('成员');
+  await expect(primary).toBeChecked();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(trigger).toBeFocused();
+  await expect(main.getByRole('button', { name: '设为主部门 产品部' })).toBeDisabled();
+  await expect(main.getByRole('button', { name: '移除部门 研发部' })).toBeHidden();
+  await trigger.click();
+  await expect(dialog).not.toContainText('研发部');
+  await expect(position).toBeDisabled();
+  await expect(primary).not.toBeChecked();
+  await primary.check();
+  await cancel.click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(trigger).toBeFocused();
+});
+
+test('新增部门切换组织立即撤掉旧岗位，慢响应不覆盖后来选择，提交失败保留可重试', async ({ homePage: page }) => {
+  const { main, trigger, dialog, org, position, primary, save } = await addEmployeeDepartment(page);
+  await trigger.click();
+  await choose(page, org, '研发部');
+  await choose(page, position, '成员');
+  await primary.check();
+  const release = await holdRead(page, /\/iam\/org-units\/14\/positions$/);
+  try {
+    await choose(page, org, '运营部');
+    await expect(position).toBeDisabled();
+    await expect(dialog).not.toContainText('成员');
+    await choose(page, org, '总部');
+    await choose(page, position, '成员');
+  } finally {
+    await release();
+  }
+  await expect(dialog).toContainText('总部');
+  await expect(primary).toBeChecked();
+  await interrupt(page, /\/iam\/org-members$/, 'send');
+  await save.click();
+  await expect(dialog.getByRole('alert')).toContainText('部门新增失败');
+  await expect(dialog).toContainText('总部');
+  await expect(dialog).toContainText('成员');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  const row = main
+    .locator('tr[data-row-key]:visible')
+    .filter({ has: page.getByRole('button', { name: '设为主部门 总部' }) });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('成员');
+  await expect(row.getByRole('button', { name: '设为主部门 总部' })).toBeDisabled();
+  await expect(main.getByRole('button', { name: '设为主部门 产品部' })).toBeEnabled();
+  await expect(main.getByRole('button', { name: '移除部门 运营部' })).toBeHidden();
+});
+
+test('新增部门选项读取失败可在弹窗重试，岗位失败不沿用旧项，岗位可留空', async ({ homePage: page }) => {
+  const { main, trigger, dialog, org, position, save } = await addEmployeeDepartment(page);
+  await interrupt(page, /\/iam\/org-units$/, 'send', 'GET');
+  await trigger.click();
+  const alert = dialog.getByRole('alert');
+  await expect(alert).toContainText('组织数据加载失败');
+  await expect(org).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '确定' })).toBeDisabled();
+  await alert.getByRole('button', { name: '重试' }).click();
+  await choose(page, org, '研发部');
+  await choose(page, position, '成员');
+  await interrupt(page, /\/iam\/org-units\/14\/positions$/, 'send', 'GET');
+  await choose(page, org, '运营部');
+  await expect(alert).toContainText('岗位数据加载失败');
+  await expect(position).toBeDisabled();
+  await expect(dialog).not.toContainText('成员');
+  await alert.getByRole('button', { name: '重试' }).click();
+  await expect(alert).toBeHidden();
+  await expect(position).toBeEnabled();
+  await save.click();
+  await expect(dialog).toBeHidden();
+  const row = main
+    .locator('tr[data-row-key]:visible')
+    .filter({ has: page.getByRole('button', { name: '设为主部门 运营部' }) });
+  await expect(row).toHaveCount(1);
+  await expect(row).not.toContainText('成员');
+  await expect(row.getByRole('button', { name: '设为主部门 运营部' })).toBeEnabled();
 });

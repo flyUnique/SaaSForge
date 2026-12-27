@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { interrupt } from './mockTransport';
 import { choose, openMenu, selectMenu, test } from './console';
 
 async function organization(page: Page) {
@@ -101,6 +102,7 @@ test('员工表单拦截空白，新建及修改都拒绝重复联系方式且�
   const { main, select, rows } = await organization(page);
   await select('研发部');
   const add = main.getByRole('button', { name: '新建员工' });
+  await interrupt(page, /\/iam\/org-units\/13\/positions$/, 'send', 'GET');
   await add.click();
   const form = page.getByRole('dialog', { name: '新建员工' });
   const username = form.locator('#createEmployee_username');
@@ -116,6 +118,12 @@ test('员工表单拦截空白，新建及修改都拒绝重复联系方式且�
   await displayName.fill('   样例组员   ');
   await password.fill('Preview-1234');
   await mail.fill('staff@example.invalid');
+  const alert = form.getByRole('alert').filter({ hasText: '岗位数据加载失败' });
+  await expect(alert).toBeVisible();
+  await expect(form.getByRole('combobox', { name: '岗位' })).toBeDisabled();
+  await alert.getByRole('button', { name: '重试' }).click();
+  await expect(alert).toBeHidden();
+  await expect(username).toHaveValue('   qa_staff   ');
   await choose(page, form.getByRole('combobox', { name: '岗位' }), '成员');
   await submit.click();
   await expect(form).toBeHidden();

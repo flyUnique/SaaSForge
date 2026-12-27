@@ -5,6 +5,7 @@ import { useSubmissionLock } from '@saasforge/platform-console';
 import { useRequestEpoch } from '@saasforge/platform-console';
 import { usePageFeedback } from '@saasforge/platform-console';
 
+import { OrgPositionSelect } from '../OrgPositionSelect';
 import { IamDetailHeader } from '../IamDetailHeader';
 import {
   Alert,
@@ -32,7 +33,6 @@ import {
   assignOrgMember,
   deleteEmployee,
   getEmployeeDetail,
-  listOrgPositions,
   listOrgUnits,
   listRoles,
   removeOrgMember,
@@ -44,7 +44,6 @@ import type {
   IamEmployeeDetail,
   IamEmployeeOrganizationMembership,
   IamOrgUnit,
-  IamPosition,
   IamRole
 } from '../../../shared/api/iamApi';
 
@@ -83,7 +82,7 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
   const [loadError, setLoadError] = useState(false);
   const [dialogKind, setDialogKind] = useState<DialogKind>(null);
   const [orgUnits, setOrgUnits] = useState<IamOrgUnit[]>([]);
-  const [departmentPositions, setDepartmentPositions] = useState<IamPosition[]>([]);
+  const [orgState, setOrgState] = useState<'loading' | 'error' | 'ready'>('loading');
   const [availableRoles, setAvailableRoles] = useState<IamRole[]>([]);
   const [editEmployeeValues, setEditEmployeeValues] = useState<EditEmployeeFormValues>({ displayName: '' });
   const [selectedRoleId, setSelectedRoleId] = useState<string>();
@@ -242,10 +241,8 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
   function closeDialog() {
     requests.invalidate('openDialog');
     requests.invalidate('loadOrgUnits');
-    requests.invalidate('loadTargetPositions');
     setDialogKind(null);
     setOrgUnits([]);
-    setDepartmentPositions([]);
     setAvailableRoles([]);
     setEditEmployeeValues({ displayName: '' });
     setSelectedRoleId(undefined);
@@ -254,31 +251,16 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
 
   async function loadOrgUnits() {
     const isCurrent = requests.begin('loadOrgUnits');
+    setOrgState('loading');
     try {
       const response = await listOrgUnits();
       if (!isCurrent()) return;
       setOrgUnits(response);
+      setOrgState('ready');
     } catch {
       if (!isCurrent()) return;
       setOrgUnits([]);
-      message.error('组织数据加载失败');
-    }
-  }
-
-  async function loadTargetPositions(targetOrgId: string) {
-    const isCurrent = requests.begin('loadTargetPositions');
-    if (!targetOrgId) {
-      setDepartmentPositions([]);
-      return;
-    }
-    try {
-      const response = await listOrgPositions(targetOrgId);
-      if (!isCurrent()) return;
-      setDepartmentPositions(response);
-    } catch {
-      if (!isCurrent()) return;
-      setDepartmentPositions([]);
-      message.error('岗位数据加载失败');
+      setOrgState('error');
     }
   }
 
@@ -309,7 +291,6 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
     if (!detail) {
       return;
     }
-    setDepartmentPositions([]);
     setAddDepartmentValues({
       primaryMember: detail.employee.organizationMemberships.length === 0
     });
@@ -372,29 +353,42 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
     });
   }
 
+  const availableDepartments = orgUnits.filter(orgUnit =>
+    orgUnit.status === 'ACTIVE' && !detail?.employee.organizationMemberships.some(membership => membership.orgId === orgUnit.orgId)
+  );
+  const departmentUnavailable = orgState !== 'ready' || !availableDepartments.length;
+
+  function changeDepartment(values: Partial<AddDepartmentFormValues>) {
+    departmentInteraction.markDirty();
+    if (values.orgId || addDepartmentValues.orgId) departmentInteraction.setError(undefined);
+    setAddDepartmentValues(previous => ({ ...previous, ...values }));
+  }
+
   async function submitAddDepartment() {
-    return departmentInteraction.submit(async (isCurrent) => {
-    if (!addDepartmentValues.orgId) {
-      message.error('请选择部门');
+    if (departmentUnavailable) return;
+    const { orgId, positionId, primaryMember } = addDepartmentValues;
+    if (!orgId) {
+      departmentInteraction.setError('请选择部门');
+      document.getElementById('employee-add-department')?.focus();
       return;
     }
-    try {
-      await assignOrgMember({
-        userId,
-        orgId: addDepartmentValues.orgId,
-        ...(addDepartmentValues.positionId ? { positionId: addDepartmentValues.positionId } : {}),
-        primaryMember: addDepartmentValues.primaryMember,
-        leader: false
-      });
+    return departmentInteraction.submit(async (isCurrent) => {
+      try {
+        await assignOrgMember({
+          userId,
+          orgId,
+          ...(positionId ? { positionId } : {}),
+          primaryMember,
+          leader: false
+        });
+      } catch {
+        if (isCurrent()) departmentInteraction.setError('部门新增失败，输入已保留，请核对后重试。');
+        return;
+      }
       if (!isCurrent()) return;
       message.success('部门已新增');
       closeDialog();
       await loadDetail();
-    } catch {
-      if (!isCurrent()) return;
-      message.error('部门新增失败');
-    }
-
     });
   }
 
@@ -648,51 +642,49 @@ function EmployeeDetailContent({ userId, onBack }: EmployeeDetailPanelProps) {
         confirmLoading={departmentInteraction.pending}
         keyboard={!departmentInteraction.pending} maskClosable={!departmentInteraction.pending} closable={!departmentInteraction.pending}
         cancelButtonProps={{ disabled: departmentInteraction.pending }}
+        okButtonProps={{ disabled: departmentUnavailable }}
         onOk={() => void submitAddDepartment()}
         destroyOnHidden
       >
         <Form disabled={departmentInteraction.pending} scrollToFirstError={{ focus: true }} layout="vertical">
+          {departmentInteraction.error && <Alert type="error" showIcon message={departmentInteraction.error} />}
+          {orgState === 'error' && (
+            <Alert
+              type="error"
+              showIcon
+              message="组织数据加载失败"
+              action={<Button size="small" onClick={() => void loadOrgUnits()}>重试</Button>}
+            />
+          )}
+          {orgState === 'ready' && !availableDepartments.length && (
+            <Alert type="info" showIcon message="当前没有可新增的部门。" />
+          )}
           <Form.Item label="部门" htmlFor="employee-add-department" required>
             <Select
               id="employee-add-department"
               value={addDepartmentValues.orgId}
-              options={orgUnits
-                .filter((orgUnit) => orgUnit.status === 'ACTIVE')
-                .filter((orgUnit) => !detail?.employee.organizationMemberships.some((membership) => (
-                  membership.orgId === orgUnit.orgId
-                )))
-                .map((orgUnit) => ({
-                  label: orgUnit.orgName,
-                  value: orgUnit.orgId
-                }))}
-              onChange={(orgId) => {
-                setAddDepartmentValues({ ...addDepartmentValues, orgId, positionId: undefined });
-                void loadTargetPositions(orgId);
-              }}
+              loading={orgState === 'loading'}
+              disabled={departmentUnavailable || departmentInteraction.pending}
+              options={availableDepartments.map(orgUnit => ({ label: orgUnit.orgName, value: orgUnit.orgId }))}
+              onChange={orgId => changeDepartment({ orgId, positionId: undefined })}
               optionFilterProp="label"
               placeholder="请选择部门"
               showSearch
             />
           </Form.Item>
           <Form.Item label="岗位" htmlFor="employee-add-position">
-            <Select
+            <OrgPositionSelect
               id="employee-add-position"
-              allowClear
+              orgId={addDepartmentValues.orgId}
+              disabled={departmentInteraction.pending}
               value={addDepartmentValues.positionId}
-              onChange={(positionId) => setAddDepartmentValues({ ...addDepartmentValues, positionId })}
-              options={departmentPositions.map((position) => ({
-                label: position.positionName,
-                value: position.positionId
-              }))}
-              placeholder="请选择岗位"
+              onChange={positionId => changeDepartment({ positionId })}
             />
           </Form.Item>
           <Checkbox
             checked={addDepartmentValues.primaryMember}
-            onChange={(event) => setAddDepartmentValues({
-              ...addDepartmentValues,
-              primaryMember: event.target.checked
-            })}
+            disabled={departmentUnavailable || departmentInteraction.pending}
+            onChange={event => changeDepartment({ primaryMember: event.target.checked })}
           >
             设为主部门
           </Checkbox>

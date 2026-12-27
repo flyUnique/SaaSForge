@@ -28,6 +28,7 @@ import type { ColumnsType } from 'antd/es/table';
 import type { DataNode } from 'antd/es/tree';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { OrgPositionSelect } from '../OrgPositionSelect';
 import { PermissionGate } from '../../permissions/PermissionGate';
 import { usePermission } from '../../permissions/usePermission';
 import {
@@ -35,15 +36,13 @@ import {
   createOrgUnit,
   deleteOrgUnit,
   listEmployeeOrganizations,
-  listOrgPositions,
   listOrgUnits,
   updateOrgUnit
 } from '../../../shared/api/iamApi';
 import { usePaginationState } from '../../../shared/hooks/usePaginationState';
 import type {
   IamEmployeeOrganization,
-  IamOrgUnit,
-  IamPosition
+  IamOrgUnit
 } from '../../../shared/api/iamApi';
 import './OrganizationManagementPanel.css';
 
@@ -89,7 +88,6 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
   const [scopeOrgId, setScopeOrgId] = useState<string>();
   const [orgLoading, setOrgLoading] = useState(false);
   const [dialogKind, setDialogKind] = useState<DialogKind>(null);
-  const [createEmployeePositions, setCreateEmployeePositions] = useState<IamPosition[]>([]);
   const [leaderCandidates, setLeaderCandidates] = useState<IamEmployeeOrganization[]>([]);
   const rememberEmployee = useListPosition(!active);
   const organizationActionButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
@@ -206,9 +204,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
       return;
     }
     createEmployeeForm.resetFields();
-    setCreateEmployeePositions([]);
     setDialogKind('createEmployee');
-    void loadCreateEmployeePositions(selectedOrg.orgId);
   }
 
   function openCreateOrgDialog() {
@@ -257,19 +253,6 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
     }
     deleteForm.resetFields();
     setDialogKind('delete');
-  }
-
-  async function loadCreateEmployeePositions(orgId: string) {
-    const isCurrent = requests.begin('loadCreateEmployeePositions');
-    try {
-      const response = await listOrgPositions(orgId);
-      if (!isCurrent()) return;
-      setCreateEmployeePositions(response);
-    } catch {
-      if (!isCurrent()) return;
-      setCreateEmployeePositions([]);
-      message.error('岗位数据加载失败');
-    }
   }
 
   async function submitCreateOrg() {
@@ -378,7 +361,6 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
 
   function closeDialog() {
     setDialogKind(null);
-    setCreateEmployeePositions([]);
     setLeaderCandidates([]);
     createOrgForm.resetFields();
     createEmployeeForm.resetFields();
@@ -558,13 +540,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
             <Input />
           </Form.Item>
           <Form.Item label="岗位" name="positionId">
-            <Select
-              allowClear
-              options={createEmployeePositions.map((position) => ({
-                label: position.positionName,
-                value: position.positionId
-              }))}
-            />
+            <OrgPositionSelect orgId={dialogKind === 'createEmployee' ? selectedOrg?.orgId : undefined} disabled={modalEditor1.pending} />
           </Form.Item>
         </Form>
       </Modal>
