@@ -13,7 +13,38 @@ vi.mock('../../permissions/usePermission', () => ({ usePermission: () => false }
 vi.mock('../../permissions/PermissionGate', () => ({ PermissionGate: ({ children }: { children: ReactNode }) => children }));
 
 describe('signing identity selection', () => {
-  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+  afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it('switches to the next signer at the exact expiry and drops the first signer’s pending readiness', async () => {
+    const start = Date.parse('2027-01-01T00:00:00Z');
+    vi.useFakeTimers({ now: start });
+    const catalog = readinessCatalog();
+    const boundary = '2027-01-01T00:00:30Z';
+    const list = vi.spyOn(api, 'listSigningIdentities').mockResolvedValue({
+      ...catalog,
+      authorizations: [
+        { ...catalog.authorizations[0], effectiveTo: boundary },
+        { ...catalog.authorizations[1], effectiveFrom: boundary, effectiveTo: '2027-03-01T00:00:00Z' }
+      ]
+    });
+    let complete!: (result: Awaited<ReturnType<typeof api.checkProviderReadiness>>) => void;
+    const check = vi.spyOn(api, 'checkProviderReadiness').mockImplementation(() => new Promise(resolve => { complete = resolve; }));
+    await act(async () => { render(<SigningIdentityPanel />); });
+    const selected = screen.getByRole('combobox', { name: '签署人授权' }).closest('.ant-select');
+    const button = screen.getByRole('button', { name: /检查就绪状态/ });
+    await act(async () => { vi.advanceTimersByTime(29999); });
+    expect(selected).toHaveTextContent('甲签署人');
+    fireEvent.click(button);
+    expect(check).toHaveBeenCalledTimes(1);
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(selected).toHaveTextContent('乙签署人');
+    await act(async () => { complete({ ready: true, errors: [] }); });
+    expect(screen.queryByText('eSign 配置已就绪')).not.toBeInTheDocument();
+    expect(button).toBeEnabled();
+    await act(async () => { vi.advanceTimersByTime(Date.parse('2027-03-01T00:00:00Z') - Date.now()); });
+    expect(button).toBeDisabled();
+    expect(list).toHaveBeenCalledTimes(1);
+  });
 
   it.each(['success', 'failure'])('ignores an old readiness %s after the signing authorization changes', async outcome => {
     const user = userEvent.setup();

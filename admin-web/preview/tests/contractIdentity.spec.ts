@@ -150,3 +150,36 @@ test('已停用档案的历史授权仍可撤销，但不能拿来检查就绪�
   await confirmDisable();
   await expect(main.getByRole('button', { name: /停用签署授权/ })).toHaveCount(0);
 });
+
+test('授权有效期到点自动开放就绪检查，失效撤下结果并可编辑解除限制', async ({ consolePage: page }) => {
+  await page.clock.install({ time: new Date('2027-01-03T01:00:00Z') });
+  const { main, row, dialog, submit, ready } = await identities(page);
+  const operator = row('李言', '经办人');
+  await operator.getByText('编辑').click();
+  const start = dialog.getByRole('textbox', { name: '生效时间' });
+  const end = dialog.getByRole('textbox', { name: '失效时间' });
+  await start.fill('2027-01-03 09:02:00');
+  await start.press('Tab');
+  await end.fill('2027-01-03 09:04:00');
+  await end.press('Tab');
+  await submit();
+  await expect(dialog).toBeHidden();
+  await expect(ready).toBeDisabled();
+  await page.clock.fastForward(135000);
+  await expect(ready).toBeEnabled();
+  await ready.click();
+  const result = main.getByText('eSign 配置已就绪', { exact: true });
+  await expect(result).toBeVisible();
+  await page.clock.fastForward(120000);
+  await expect(ready).toBeDisabled();
+  await expect(result).toBeHidden();
+  await operator.getByText('编辑').click();
+  await expect(start).toHaveValue('2027-01-03 09:02:00');
+  await expect(end).toHaveValue('2027-01-03 09:04:00');
+  await end.fill('');
+  await end.press('Tab');
+  await submit();
+  await expect(dialog).toBeHidden();
+  await expect(ready).toBeEnabled();
+  await expect(result).toBeHidden();
+});

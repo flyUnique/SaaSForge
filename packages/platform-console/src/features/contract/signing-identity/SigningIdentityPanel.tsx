@@ -1,4 +1,5 @@
 import { selectableSigningIdentities } from './selectableSigningIdentities';
+import { useSelectableSigningIdentities } from './useSelectableSigningIdentities';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
@@ -155,7 +156,7 @@ export function SigningIdentityPanel() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const selectable = useMemo(() => selectableSigningIdentities(catalog), [catalog]);
+  const selectable = useSelectableSigningIdentities(catalog);
   const authorizations = useMemo(() => selectable.authorizations.filter(
     (authorization) => authorization.signingEntityId === selectedEntityId
   ), [selectable.authorizations, selectedEntityId]);
