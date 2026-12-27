@@ -130,3 +130,25 @@ it('keeps the next drawer focused when a closing drawer restores its page trigge
     opener.remove();
   }
 });
+
+it('does not return to the opener after the next page control receives focus', async () => {
+  const opener = document.createElement('button');
+  const field = document.createElement('input');
+  document.body.append(opener, field);
+  try {
+    opener.focus();
+    const afterClose = vi.fn((open: boolean) => {
+      if (!open) field.focus();
+    });
+    const content = (open: boolean) => <DetailDrawer open={open} title="执行路由" afterOpenChange={afterClose}>配置</DetailDrawer>;
+    const view = renderWithDesign(content(true));
+    await waitFor(() => expect(afterClose).toHaveBeenCalledWith(true));
+    view.rerender(content(false));
+    await waitFor(() => expect(afterClose).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(opener).not.toHaveAttribute('inert');
+  } finally {
+    opener.remove();
+    field.remove();
+  }
+});

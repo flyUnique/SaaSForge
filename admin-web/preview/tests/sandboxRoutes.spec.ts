@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, switchTenant, test } from './console';
+import { choose, currentTenantLabel, openMenu, selectMenu, switchTenant, test } from './console';
 
 const local = 'http://127.0.0.1:18088';
 const remote = 'https://sandbox.example.invalid';
@@ -232,7 +232,15 @@ test('另一管理租户停用 App 凭据后，绑定的路由拒绝探测和重
     await confirm.getByRole('button', { name: '确认' + action }).click();
     return confirm;
   }
-  await switchTenant(page, '研发租户');
+  // Open the next control before the outgoing drawer has finished its exit motion.
+  const tenant = page.getByRole('combobox', { name: '当前租户' });
+  await tenant.press('ArrowDown');
+  await expect(tenant).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.ant-drawer:visible')).toHaveCount(0);
+  await expect(tenant).toBeFocused();
+  await (await selectMenu(page, tenant)).getByTitle('研发租户', { exact: true }).click();
+  await expect(currentTenantLabel(page)).toHaveText('研发租户');
+  await expect(tenant).toBeEnabled();
   await changeKey('停用');
   await switchTenant(page, '演示租户');
   await inspect('请先更换不可用的凭据');

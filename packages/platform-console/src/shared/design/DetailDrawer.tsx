@@ -1,7 +1,7 @@
 import { useOverlayFocusRestore } from '../hooks/useOverlayFocusRestore';
 import { Button, Drawer } from 'antd';
 import type { DrawerProps } from 'antd';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 
 import {
@@ -23,6 +23,12 @@ export function DetailDrawer(props: DetailDrawerProps) {
   focusTarget.current = returnFocusTo;
   const currentOpen = useRef(props.open);
   currentOpen.current = props.open;
+  const opener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!props.open) return;
+    const active = document.activeElement;
+    opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
+  }, [props.open]);
   const previousOpen = useRef(props.open);
   useEffect(() => {
     const closed = previousOpen.current && !props.open;
@@ -82,17 +88,23 @@ export function DetailDrawer(props: DetailDrawerProps) {
       afterOpenChange={(open) => {
         afterOpenChange?.(open);
         if (open) return;
-        // rc-drawer focuses its page trigger after this callback, even if the next
-        // drawer is already open. Keep keyboard events inside the new drawer.
+        // rc-drawer unconditionally focuses the opener after this callback. Even a
+        // transient blur closes an already opened Select. Suppress just that focus.
         const active = document.activeElement;
-        const next = active instanceof HTMLElement && active.closest('.ant-drawer-open') ? active : null;
-        if (!next && !focusTarget.current) return;
-        queueMicrotask(() => {
-          if (currentOpen.current) return;
-          if (focusTarget.current) restoreOverlayFocus(focusTarget.current);
-          else if (next?.closest('.ant-drawer-open') && !document.activeElement?.closest('.ant-drawer-open, [role="dialog"]')) {
-            restoreOverlayFocus(() => next);
+        const trigger = opener.current;
+        if (active instanceof HTMLElement && active !== document.body && active !== trigger &&
+          !active.closest('.ant-drawer:not(.ant-drawer-open), [inert], [aria-hidden="true"]')) {
+          if (trigger?.isConnected && !trigger.contains(active) && !trigger.hasAttribute('inert')) {
+            trigger.setAttribute('inert', '');
+            queueMicrotask(() => {
+              trigger.removeAttribute('inert');
+              if (!currentOpen.current && document.activeElement === trigger) restoreOverlayFocus(() => active);
+            });
           }
+          return;
+        }
+        if (focusTarget.current) queueMicrotask(() => {
+          if (!currentOpen.current) restoreOverlayFocus(focusTarget.current);
         });
       }}
     />
