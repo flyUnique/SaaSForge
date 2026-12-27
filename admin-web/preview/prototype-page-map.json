@@ -258,6 +258,7 @@
         "credentials.spec.ts",
         "agentRuns.spec.ts",
         "agentResources.spec.ts",
+        "studio.spec.ts",
         "contractLayout.spec.ts",
         "contracts.spec.ts",
         "maintenance.spec.ts",

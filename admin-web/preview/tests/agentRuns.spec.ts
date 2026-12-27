@@ -67,7 +67,9 @@ test('查看更早消息、重放并对比、取消分叉、用新消息分叉�
   await expect(drawer).not.toContainText('第 1 轮已核对');
   await action('加载更早消息').click();
   await expect(drawer).toContainText('第 1 轮已核对');
-  await drawer.getByText('查看完整运行轨迹').first().click();
+  const trace = drawer.getByRole('button', { name: /查看运行轨迹 \d+/ }).first();
+  const source = (await trace.getAttribute('aria-label'))!.split(' ').at(-1);
+  await trace.click();
   await expect(drawer).toContainText('已接受结果');
   await action('重放此 Run').click();
   await expect(drawer).toContainText('REPLAY');
@@ -87,6 +89,16 @@ test('查看更早消息、重放并对比、取消分叉、用新消息分叉�
   await expect(drawer).toContainText('Agent 对话');
   await page.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
+  await openMenu(page, '/platform/async-jobs');
+  const jobs = page.locator('main tr[data-row-key]').filter({ hasText: 'agent_run' });
+  await expect(jobs).toHaveCount(2);
+  for (const job of await jobs.all()) {
+    await job.getByRole('button', { name: '查看' }).click();
+    await expect(drawer).toContainText('"source": "AGENT_DEBUG_REPLAY"');
+    await expect(drawer).toContainText('"sourceRunId": "' + source + '"');
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+  }
 });
 
 test('审批刷新与关闭，批准和拒绝分别推进运行，资源停用影响随之变化', async ({ consolePage: page }) => {
@@ -233,6 +245,7 @@ test('对话中取消新运行，任务中心可继续打开终态详情，步�
   await expect(detail).toContainText('已取消');
   await expect(detail).toContainText('"runStatus": "CANCELLED"');
   await expect(detail).toContainText('THREAD');
+  await expect(detail).toContainText('"source": "AGENT_RUNTIME_API"');
   await expect(detail).toContainText('AGENT_RUN /');
   await expect(detail).toContainText('执行任务');
   await page.keyboard.press('Escape');

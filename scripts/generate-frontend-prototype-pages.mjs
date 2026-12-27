@@ -28,7 +28,7 @@ const suites = [
   [/^platform\/todos$/, 'operations', 'workflowSamples'],
   [/^platform\/mcp-servers$/, 'operations', 'mcpServers'],
   [/^platform\/http-endpoint-profiles$/, 'httpProfiles', 'messagesHttp', 'messageAccounts', 'linkedTabs'],
-  [/^platform\/async-jobs$/, 'operations', 'workflowSamples', 'parsing', 'golden', 'httpProfiles', 'messagesHttp', 'linkedTabs', 'tenantInitialization', 'credentials', 'agentRuns', 'agentResources', 'contractLayout', 'contracts', 'maintenance', 'messaging', 'parseTools', 'releases', 'schedules', 'scheduleFilters', 'messages'],
+  [/^platform\/async-jobs$/, 'operations', 'workflowSamples', 'parsing', 'golden', 'httpProfiles', 'messagesHttp', 'linkedTabs', 'tenantInitialization', 'credentials', 'agentRuns', 'agentResources', 'studio', 'contractLayout', 'contracts', 'maintenance', 'messaging', 'parseTools', 'releases', 'schedules', 'scheduleFilters', 'messages'],
   [/^platform\/scheduled-tasks$/, 'schedules', 'scheduleFilters', 'httpProfiles', 'studio'],
   [/^platform\/workflow-templates(?:\/.*)?$/, 'workflows', 'workflowVersions', 'workflowSamples', 'workflowRuntime', 'workflowDesigner', 'workflowStart'],
   [/^platform\/workflow-runs(?:\/.*)?$/, 'workflows', 'workflowSamples', 'workflowRuntime', 'workflowStart'],

@@ -110,7 +110,7 @@ export function createAgentRuns(
     Object.assign(room.thread, { lastMessageSequence: messageSequence, versionNo: messageSequence });
     return item;
   }
-  function start(room: Conversation, content: unknown, status = 'RUNNING', createdAt = now(), queuedJob = false) {
+  function start(room: Conversation, content: unknown, status = 'RUNNING', createdAt = now(), metadata?: Fields) {
     const { thread } = room;
     const runId = next();
     const input = append(room, 'USER', content, runId, createdAt);
@@ -119,7 +119,9 @@ export function createAgentRuns(
         ? pendingApproval(next(), runId, 'task.create', { title: '确认资料清单', assignee: '周宁' })
         : undefined;
     const stepId = approval?.detail.approval.stepId ?? next();
-    const job = queuedJob ? operations.enqueue('agent_run', 'AGENT_RUN', runId, {}, 'RUNNING', { runId }) : undefined;
+    const job = metadata
+      ? operations.enqueue('agent_run', 'AGENT_RUN', runId, {}, 'RUNNING', { runId, metadata })
+      : undefined;
     if (job) Object.assign(job, { triggerMode: 'THREAD', idempotencyKey: 'agent-run:' + runId });
     const run: Fields = {
       runId,
@@ -226,6 +228,7 @@ export function createAgentRuns(
     }
     Object.assign(steps[0], { status, terminalAt: at, safeErrorCode: errorCode, versionNo: '2' });
     Object.assign(run, { status, approvalNeeded: false, terminalAt: at, safeErrorCode: errorCode, versionNo: '2' });
+    events.add('RUN_' + status, { status, safeErrorCode: errorCode });
     if (job)
       Object.assign(job, {
         status,
@@ -234,15 +237,21 @@ export function createAgentRuns(
         progressPercent: 100,
         versionNo: nextRevision(job.versionNo),
         lastError: errorCode,
-        resultPayload: { runId, runStatus: status, safeCode: errorCode },
+        resultPayload: {
+          runId,
+          runStatus: status,
+          safeCode: errorCode,
+          ...(status === 'SUCCEEDED'
+            ? { finalMessageId: run.finalMessageId, eventSequence: run.lastEventSequence }
+            : {})
+        },
         steps: job.steps.map((step, i) =>
           i ? { ...step, status: status === 'SUCCEEDED' ? 'SUCCEEDED' : 'FAILED' } : step
         )
       });
-    events.add('RUN_' + status, { status, safeErrorCode: errorCode });
     room.events.refresh();
   }
-  function execute(room: Conversation, content: unknown, created: boolean) {
+  function execute(room: Conversation, content: unknown, created: boolean, metadata: Fields) {
     const { thread } = room;
     if (room.jobs.some(active)) throw new MockFailure('当前会话仍有运行中的任务', 409, 'AGENT_THREAD_BUSY');
     const agent = catalog.get(String(thread.agentDefinitionId));
@@ -252,7 +261,7 @@ export function createAgentRuns(
       (release.status !== 'ACTIVE' && !(room.purpose === 'PREVIEW' && release.status === 'STAGED'))
     )
       throw new MockFailure('Agent 或版本已不可用', 409);
-    const entry = start(room, content, 'RUNNING', now(), true);
+    const entry = start(room, content, 'RUNNING', now(), metadata);
     const { run, input } = entry;
     const { runId, threadId, inputMessageId, asyncJobId, status } = run;
     entry.timer = window.setTimeout(() => {
@@ -284,7 +293,10 @@ export function createAgentRuns(
     if (active(entry)) throw new MockFailure('运行结束后可以重放', 409);
     const { thread, purpose } = entry.room;
     const room = open(String(thread.agentDefinitionId), String(thread.agentReleaseId), purpose);
-    const submission = execute(room, content ?? entry.input.content, true);
+    const submission = execute(room, content ?? entry.input.content, true, {
+      source: 'AGENT_DEBUG_REPLAY',
+      sourceRunId: entry.run.runId
+    });
     const row = {
       replayId: next(),
       sourceRunId: entry.run.runId,
@@ -344,7 +356,13 @@ export function createAgentRuns(
       room.thread.agentReleaseId !== release.releaseId
     )
       throw new MockFailure('预览已切换到新草稿，请重新开始会话', 409);
-    return remember(key, execute(room, body.content, !body.threadId));
+    return remember(
+      key,
+      execute(room, body.content, !body.threadId, {
+        source: 'AGENT_STUDIO_PREVIEW',
+        draftVersion: body.expectedDraftVersionNo
+      })
+    );
   }
 
   function handle(request: DemoRequest) {
@@ -383,7 +401,8 @@ export function createAgentRuns(
       }
       const room = findRoom(id);
       if (!action) return room.thread;
-      if (action === 'runs') return remember(receiptKey, execute(room, body.content, false));
+      if (action === 'runs')
+        return remember(receiptKey, execute(room, body.content, false, { source: 'AGENT_RUNTIME_API' }));
       if (action === 'conversation')
         return key === 'stream' ? room.events.stream(request) : snapshot(room, params, true);
       if (action === 'messages') {

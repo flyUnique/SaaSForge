@@ -563,3 +563,33 @@ test('指令优化目标校验、重生成、清除和放弃确认保留编辑�
   await expect(instruction).toHaveValue(edited);
   await expect(main).toContainText('已保存');
 });
+
+test('预览任务详情可回查草稿版本，最终消息和事件顺序与运行轨迹一致', async ({ consolePage: page }) => {
+  const { main, detail, instruction, action } = await openStudio(page);
+  await instruction.fill('仅核对当前表单版本和签名');
+  await expect(main).toContainText('已保存');
+  const input = main.getByLabel('预览消息');
+  await input.fill('核对签名');
+  await input.press('Enter');
+  await expect(main).toContainText('预览会话 · 草稿 v2');
+  await expect(main).toContainText('本次输入：核对签名');
+  await action('查看完整运行轨迹').click();
+  const value = (name: string) => detail.locator('th').filter({ hasText: name }).locator('+ td').innerText();
+  const runId = await value('Run ID');
+  const finalMessageId = await value('最终消息');
+  const sequence = await detail
+    .locator('tr[data-row-key]')
+    .filter({ hasText: 'RUN_SUCCEEDED' })
+    .getByText(/^\d+$/)
+    .innerText();
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  await openMenu(page, '/platform/async-jobs');
+  const job = main.locator('tr[data-row-key]').filter({ hasText: 'agent_run' });
+  await job.getByRole('button', { name: '查看' }).click();
+  await expect(detail).toContainText('"runId": "' + runId + '"');
+  await expect(detail).toContainText('"source": "AGENT_STUDIO_PREVIEW"');
+  await expect(detail).toContainText('"draftVersion": "2"');
+  await expect(detail).toContainText('"finalMessageId": "' + finalMessageId + '"');
+  await expect(detail).toContainText('"eventSequence": "' + sequence + '"');
+});
