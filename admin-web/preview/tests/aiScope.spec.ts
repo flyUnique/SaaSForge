@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { expect } from '@playwright/test';
 import { choose, openMenu, switchTenant, test } from './console';
 import { createAi, createAiCatalog, createModelGateway } from '../mocks/ai';
@@ -101,7 +102,7 @@ test('同步网关和管理模型修改对同 App 的已访问租户即时可见
   await expect(dialog).toContainText('scope-edited');
 });
 
-test('两个 App 隔离同名模型、用例及历史，网关条目全局可见', () => {
+test('两个 App 隔离同名模型、用例及历史，网关条目全局可见', async () => {
   const gateway = createModelGateway();
   function forApp(appId: string) {
     const ai = createAi('100', createAiCatalog(appId, gateway), () => true);
@@ -142,8 +143,8 @@ test('两个 App 隔离同名模型、用例及历史，网关条目全局可见
   expect(b.profiles().some((m) => m.code === 'app-test')).toBe(false);
   expect(() => b.history()).toThrow();
   b.create();
-  expect(a.history()).toMatchObject({ items: [{ identity: { appId: '10', scope: 'APP' } }] });
-  expect(b.history()).toMatchObject({ items: [{ identity: { appId: '20', scope: 'APP' } }] });
+  expect(await a.history()).toMatchObject({ items: [{ identity: { appId: '10', scope: 'APP' } }] });
+  expect(await b.history()).toMatchObject({ items: [{ identity: { appId: '20', scope: 'APP' } }] });
   const read = '/ai/use-cases/scoped-review';
   expect(a.call(read)).toMatchObject({ sharedTemplates: [{ systemPromptTemplate: 'App 10', status: 'DRAFT' }] });
   expect(b.call(read)).toMatchObject({ sharedTemplates: [{ systemPromptTemplate: 'App 20', status: 'DRAFT' }] });
@@ -308,7 +309,7 @@ test('租户覆盖停用后历史仍保留激活版本但不再标记当前生�
   }
 });
 
-test('共享提示词发布时重新核对管理范围、当前草稿以及保存的精确数值', () => {
+test('共享提示词发布时重新核对管理范围、当前草稿以及保存的精确数值', async () => {
   let admin = true;
   const ai = createAi(
     '101',
@@ -326,12 +327,15 @@ test('共享提示词发布时重新核对管理范围、当前草稿以及保�
     });
   const owner = '/ai/use-cases/document-summary';
   const history = '/metadata-changes/AI_PROMPT/document-summary/revisions';
-  const latest = () =>
-    (call(history) as { items: { id: string; contentRevision: string; snapshot: { canonicalJson: string } }[] })
-      .items[0];
+  type Version = {
+    id: string;
+    contentRevision: string;
+    snapshot: { schemaVersion: number; canonicalJson: string; digest: string };
+  };
+  const latest = async () => ((await call(history)) as { items: Version[] }).items[0];
   const useCase = () => (call(owner) as { sharedUseCase: { versionNo: string } }).sharedUseCase;
   call(owner + '/shared-draft', 'POST', { expectedUseCaseVersionNo: useCase().versionNo });
-  const original = latest();
+  const original = await latest();
   const publication = history + '/' + original.id + '/publication';
   const publish = (expectedContentRevision: string) =>
     call(publication, 'POST', { expectedContentRevision, action: 'PUBLISH', reason: '复核范围和变更' });
@@ -354,7 +358,16 @@ test('共享提示词发布时重新核对管理范围、当前草稿以及保�
     temperature,
     maxOutputTokens: 1024
   });
-  const saved = latest();
+  const saved = await latest();
+  const { schemaVersion, canonicalJson, digest } = saved.snapshot;
+  expect(digest).toBe(
+    createHash('sha256')
+      .update(schemaVersion + '\n' + canonicalJson)
+      .digest('hex')
+  );
+  expect(digest).not.toBe(original.snapshot.digest);
+  const loaded = (await call(history + '/' + saved.id)) as Version;
+  expect(loaded.snapshot).toEqual(saved.snapshot);
   expect(saved.id).toBe(original.id);
   expect(saved.snapshot.canonicalJson).toContain('"temperature":' + temperature);
   expect(JSON.parse(saved.snapshot.canonicalJson)).toMatchObject({
@@ -362,7 +375,7 @@ test('共享提示词发布时重新核对管理范围、当前草稿以及保�
     outputJsonSchema: {}
   });
   expect(() => publish(original.contentRevision)).toThrow('版本已变更');
-  expect(latest()).toMatchObject({ lifecycle: 'DRAFT', effective: false });
+  expect(await latest()).toMatchObject({ lifecycle: 'DRAFT', effective: false });
   publish(saved.contentRevision);
-  expect(latest()).toMatchObject({ lifecycle: 'ACTIVE', effective: true });
+  expect(await latest()).toMatchObject({ lifecycle: 'ACTIVE', effective: true, snapshot: saved.snapshot });
 });

@@ -1,5 +1,5 @@
 import { canonicalJsonSource } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
-import { isRawNumber, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import { isRawNumber, MockFailure, pageOf, record, textChecksum, type DemoRequest, type Fields } from './runtime';
 
 type Revision = {
   id: string;
@@ -114,12 +114,20 @@ export function historyResult(
       contentRevision: item.versionNo,
       snapshot: {
         schemaVersion: item.schemaVersion ?? 1,
-        canonicalJson: canonicalJson(item.snapshot),
-        digest: 'demo-' + item.id
+        canonicalJson: canonicalJsonSource(JSON.stringify(item.snapshot))
       }
     }))
     .reverse();
-  return revisionId ? record(items, (row) => row.id === revisionId) : pageOf(items, params);
+  // MetadataSnapshotCodec hashes the schema version, a newline and canonical UTF-8 JSON.
+  // Only calculate checksums for the requested revision or visible page.
+  async function withDigest(item: (typeof items)[number]) {
+    const { schemaVersion, canonicalJson } = item.snapshot;
+    const digest = await textChecksum(schemaVersion + '\n' + canonicalJson);
+    return { ...item, snapshot: { schemaVersion, canonicalJson, digest } };
+  }
+  if (revisionId) return withDigest(record(items, (row) => row.id === revisionId));
+  const page = pageOf(items, params);
+  return Promise.all(page.items.map(withDigest)).then((items) => ({ ...page, items }));
 }
 
 export function publicationActions(draft: boolean, valid: boolean) {

@@ -176,6 +176,10 @@ export async function checksum(bytes: ArrayBuffer) {
   return Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, '0')).join('');
 }
 
+export function textChecksum(source: string) {
+  return checksum(new TextEncoder().encode(source).buffer);
+}
+
 export async function contentDigest(data: unknown) {
-  return 'sha256:' + (await checksum(new TextEncoder().encode(JSON.stringify(data)).buffer));
+  return 'sha256:' + (await textChecksum(JSON.stringify(data)));
 }

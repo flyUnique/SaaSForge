@@ -884,7 +884,7 @@ function adminCatalog(tenantId: string) {
   });
 }
 
-test('同名 Agent 应用策略及历史按 App 隔离，非平台管理员不能查看或覆盖应用策略', () => {
+test('同名 Agent 应用策略及历史按 App 隔离，非平台管理员不能查看或覆盖应用策略', async () => {
   const appA = createAgentApplication('10');
   const appB = createAgentApplication('20');
   const open = (app: typeof appA, admin: boolean) => {
@@ -915,13 +915,13 @@ test('同名 Agent 应用策略及历史按 App 隔离，非平台管理员不�
   expect(() => a(appPolicy, change)).toThrow();
   expect(a(appPolicy)).toMatchObject({ content: { maxToolCalls: '16' } });
   expect(b(appPolicy)).toMatchObject({ content: { maxToolCalls: '24' } });
-  expect(a(history)).toMatchObject({
+  expect(await a(history)).toMatchObject({
     items: [
       { identity: { appId: '10' }, lifecycle: 'ACTIVE' },
       { identity: { appId: '10' }, lifecycle: 'RETIRED' }
     ]
   });
-  expect(b(history)).toMatchObject({ items: [{ identity: { appId: '20' }, lifecycle: 'ACTIVE' }] });
+  expect(await b(history)).toMatchObject({ items: [{ identity: { appId: '20' }, lifecycle: 'ACTIVE' }] });
 });
 
 test('Skill 历史只显示摘要，发布和退役后同步正文抽屉，取消不带走操作原因', async ({ consolePage: page }) => {

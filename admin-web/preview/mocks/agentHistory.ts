@@ -2,7 +2,7 @@ import { canonicalJsonSource } from '../../../packages/platform-console/src/shar
 import type { AgentContext, AgentItem, AgentSkill } from './agentCatalog';
 import { historyResult } from './history';
 import { intelligenceAction } from './intelligencePublication';
-import { checksum, MockFailure, parseExactCommand, type DemoRequest, type Fields } from './runtime';
+import { textChecksum, MockFailure, parseExactCommand, type DemoRequest, type Fields } from './runtime';
 
 function ownership({ app, tenantId }: AgentContext, scope: unknown, request: DemoRequest) {
   if (scope !== request.params.get('metadataScope') || (scope !== 'TENANT' && scope !== 'APP'))
@@ -10,8 +10,7 @@ function ownership({ app, tenantId }: AgentContext, scope: unknown, request: Dem
   return scope === 'TENANT' ? ({ scope, appId: app.appId, tenantId } as const) : ({ scope, appId: app.appId } as const);
 }
 
-const digest = (source: string) => checksum(new TextEncoder().encode(source).buffer);
-const jsonDigest = (value: unknown) => digest(canonicalJsonSource(JSON.stringify(value)));
+const jsonDigest = (value: unknown) => textChecksum(canonicalJsonSource(JSON.stringify(value)));
 
 // The history service projects the domain values, not the API's string-encoded longs.
 function limit(value: unknown) {
@@ -21,7 +20,7 @@ function limit(value: unknown) {
 async function agentSnapshot(row: Fields, original: Fields) {
   const policy = row.content as Fields;
   const [systemInstructionDigest, outputSchemaDigest] = await Promise.all([
-    digest(String(original.systemInstruction)),
+    textChecksum(String(original.systemInstruction)),
     jsonDigest(original.outputSchema)
   ]);
   return {
@@ -53,7 +52,7 @@ async function agentSnapshot(row: Fields, original: Fields) {
 
 async function skillSnapshot(row: Fields, original: Fields) {
   const [bodyDigest, resourceRefsDigest, applicabilityDigest] = await Promise.all([
-    digest(String(original.body)),
+    textChecksum(String(original.body)),
     jsonDigest(original.resourceRefs),
     jsonDigest(original.applicability)
   ]);
