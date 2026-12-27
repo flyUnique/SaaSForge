@@ -2,6 +2,7 @@ import { Alert, Card, Divider, List, Space, Tag, Typography } from 'antd';
 import { useMemo } from 'react';
 
 import type { WorkflowNodeRun, WorkflowRunRuntime } from '../../entities/workflow/types';
+import { DetailText } from '../../shared/design/DetailText';
 import { StatusTag } from '../../shared/ui/StatusTag/StatusTag';
 import { formatDateTime, nodeIterationLabel, nodeRunStatusTone } from './workflowRuntimePresentation';
 import type { WorkflowEventStatus } from './useWorkflowRuntime';
@@ -44,6 +45,7 @@ export function RuntimeFactsPanel({
               <Typography.Text type="secondary">该节点暂无运行记录</Typography.Text>
             ) : (
               <List
+                rowKey="nodeRunId"
                 dataSource={nodeRuns}
                 renderItem={(nodeRun) => (
                   <List.Item>
@@ -59,7 +61,7 @@ export function RuntimeFactsPanel({
                       />
                       {nodeRun.nodeType === 'END' && nodeRun.status === 'SUCCEEDED' ? <Space direction="vertical" style={{ width: '100%' }}>
                         <Typography.Text strong>此结束路径的输出</Typography.Text>
-                        <pre style={{ margin: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{formatJson(nodeRun.outputRefs)}</pre>
+                        <DetailText label="结束路径输出" text={formatJson(nodeRun.outputRefs)} />
                       </Space> : null}
                       <ApprovalTaskFacts nodeRun={nodeRun} runtime={runtime} />
                     </Space>
@@ -117,6 +119,7 @@ function RuntimeEventFacts({ events, status }: RuntimeEventFactsProps) {
       {events.length > 0 && (
         <List
           size="small"
+          rowKey="sequence"
           dataSource={events}
           renderItem={(event) => (
             <List.Item>
@@ -126,7 +129,7 @@ function RuntimeEventFacts({ events, status }: RuntimeEventFactsProps) {
                   <Typography.Text type="secondary">{formatDateTime(event.occurredAt)}</Typography.Text>
                 </Space>
                 {hasPayload(event.payload) ? (
-                  <pre style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{formatJson(event.payload)}</pre>
+                  <DetailText label={`事件 #${event.sequence} 内容`} text={formatJson(event.payload)} />
                 ) : null}
               </Space>
             </List.Item>
@@ -168,13 +171,13 @@ function AttemptFacts({ attempts }: AttemptFactsProps) {
           {hasPayload(attempt.result) ? (
             <Space direction="vertical" size={2} style={{ width: '100%' }}>
               <Typography.Text type="secondary">结果摘要</Typography.Text>
-              <pre style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{formatJson(attempt.result)}</pre>
+              <DetailText label={`第 ${attempt.attemptNo} 次执行结果`} text={formatJson(attempt.result)} />
             </Space>
           ) : null}
           {hasPayload(attempt.error) ? (
             <Space direction="vertical" size={2} style={{ width: '100%' }}>
               <Typography.Text type="secondary">错误摘要</Typography.Text>
-              <pre style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{formatJson(attempt.error)}</pre>
+              <DetailText label={`第 ${attempt.attemptNo} 次执行错误`} text={formatJson(attempt.error)} />
             </Space>
           ) : null}
         </Space>
