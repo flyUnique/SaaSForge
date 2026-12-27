@@ -84,9 +84,13 @@ export function record<T>(list: T[], match: (item: T) => boolean) {
   return item;
 }
 
+export function nextRevision(current: string) {
+  return String(BigInt(current) + 1n);
+}
+
 export function advance(current: string, expected: unknown) {
   if (current !== expected) throw new MockFailure('记录已变更，请刷新后重试', 409);
-  return String(Number(current) + 1);
+  return nextRevision(current);
 }
 
 export function keywordMatches(params: URLSearchParams, values: string[], name = 'keyword') {

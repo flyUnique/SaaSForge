@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { holdRead, interrupt } from './mockTransport';
+import { advance } from '../mocks/runtime';
 import { test, openMenu, choose, mockClipboard } from './console';
 
 async function newProfile(page: Page) {
@@ -742,4 +743,56 @@ test('解析抽屉保存和核对均中断，仅允许核对，读取完成恢�
     .getByRole('row')
     .filter({ has: page.getByText('版本修订号', { exact: true }) });
   await expect(row.locator('.ant-descriptions-item-content')).toHaveText('1');
+});
+
+test('首次发布前不能启用配置，键盘可退出菜单，发布后原位置即可停用', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/file-parsing/profiles');
+  const row = page.locator('main tr[data-row-key]').filter({ hasText: '文件内容核对' });
+  const edit = row.getByRole('button', { name: '编辑', exact: true });
+  await edit.click();
+  const drawer = page.getByRole('dialog', { name: /编辑解析配置/ });
+  await drawer.getByRole('button', { name: '打开完整编辑' }).click();
+  const main = page.locator('main');
+  const more = main.getByRole('button', { name: '更多操作', exact: true });
+  await more.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: '启用配置（需先发布）' })).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
+  await expect(more).toBeFocused();
+  await main.getByRole('button', { name: '发布', exact: true }).click();
+  await page.locator('.ant-popconfirm:visible').getByRole('button', { name: '发布' }).click();
+  await expect(main).toContainText('已发布 v1');
+  await more.click();
+  await page.getByRole('menuitem', { name: '停用配置' }).click();
+  await page.getByRole('dialog', { name: '确认停用该配置？' }).getByRole('button', { name: '停用' }).click();
+  await expect(more).toBeFocused();
+  await expect(main.getByText('停用', { exact: true })).toBeVisible();
+  await main.getByRole('button', { name: '返回列表' }).click();
+  await expect(edit).toBeFocused();
+  await expect(row).toContainText('停用');
+});
+
+test('无当前版本、重复建草稿和已发布后重试分别返回冲突，版本只推进一次', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/file-parsing/profiles');
+  const post = (action: string) =>
+    page.evaluate(async (action) => {
+      const response = await fetch('/api/v1/file-parsing/profiles/file-review/' + action, {
+        method: 'POST',
+        body: JSON.stringify({ expectedVersionNo: '0' }),
+        headers: { 'Content-Type': 'application/json' }
+      });
+      const { code, data } = await response.json();
+      return { status: response.status, code, row: data?.rowVersionNo, state: data?.status };
+    }, action);
+  expect(await post('enable')).toMatchObject({ status: 409, code: 'FILE_PARSE_PROFILE_NO_CURRENT_VERSION' });
+  expect(await post('draft')).toMatchObject({ status: 409, code: 'FILE_PARSE_PROFILE_DRAFT_EXISTS' });
+  expect(await post('draft/publish')).toMatchObject({ status: 200, row: '1', state: 'ACTIVE' });
+  expect(await post('draft/publish')).toMatchObject({ status: 409, code: 'FILE_PARSE_PROFILE_DRAFT_MISSING' });
+  expect(await post('disable')).toMatchObject({ status: 409 });
+});
+
+test('模拟修订号超出安全整数范围仍精确递增并拒绝过期写入', () => {
+  const version = '9007199254740993007';
+  const next = advance(version, version);
+  expect(next).toBe('9007199254740993008');
+  expect(() => advance(next, version)).toThrow(expect.objectContaining({ status: 409 }));
 });

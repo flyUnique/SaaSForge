@@ -16,6 +16,7 @@ import {
   checksum,
   contentDigest,
   MockFailure,
+  nextRevision,
   parseExactCommand,
   record,
   type DemoRequest,
@@ -140,7 +141,6 @@ export function createParseProfiles() {
     return item;
   }
   function createDraft(item: Profile, data: Fields) {
-    if (item.draftVersion) throw new MockFailure('已有未发布草稿');
     validateFlows(data.stageConfig as Fields[]);
     const versionNo = (item.versions[0]?.versionNo ?? 0) + 1;
     const draft = {
@@ -169,18 +169,19 @@ export function createParseProfiles() {
     if (draft !== item.draftVersion) throw new MockFailure('请先建立草稿');
     const result = validate(draft);
     if (!result.valid) throw new MockFailure(result.errors[0]);
-    draft.rowVersionNo = String(Number(draft.rowVersionNo) + 1);
+    draft.rowVersionNo = nextRevision(draft.rowVersionNo);
     draft.updatedAt = now();
     draft.status = 'PUBLISHED';
     item.currentVersion = draft;
     item.currentVersionId = draft.profileVersionId;
     delete item.draftVersion;
     item.status = 'ACTIVE';
-    item.rowVersionNo = String(Number(item.rowVersionNo) + 1);
+    item.rowVersionNo = nextRevision(item.rowVersionNo);
     return item;
   }
   function create(data: Fields, published = false) {
-    if (profiles.some((item) => item.profileCode === data.profileCode)) throw new MockFailure('方案编码已存在');
+    if (profiles.some((item) => item.profileCode === data.profileCode))
+      throw new MockFailure('方案编码已存在', 409, 'FILE_PARSE_PROFILE_CONFLICT');
     const item: Profile = {
       profileId: String(1 + profiles.length),
       profileCode: String(data.profileCode),
@@ -238,6 +239,8 @@ export function createParseProfiles() {
         }))
       );
     if (!action) return detail(item);
+    if (action === 'enable' && !item.currentVersionId)
+      throw new MockFailure('请先发布配置', 409, 'FILE_PARSE_PROFILE_NO_CURRENT_VERSION');
     if (action === 'enable' || action === 'disable') {
       item.rowVersionNo = advance(item.rowVersionNo, body.expectedVersionNo);
       item.status = action === 'enable' ? 'ACTIVE' : 'DISABLED';
@@ -245,11 +248,18 @@ export function createParseProfiles() {
     }
     if (action !== 'draft') return;
     if (!operation && method === 'POST') {
-      createDraft(item, item.currentVersion ?? createDefaultDefinitionFormValue(catalog));
+      if (item.draftVersion) throw new MockFailure('已有未发布草稿', 409, 'FILE_PARSE_PROFILE_DRAFT_EXISTS');
+      if (
+        !item.currentVersion ||
+        item.currentVersion.status !== 'PUBLISHED' ||
+        item.currentVersionId !== item.currentVersion.profileVersionId
+      )
+        throw new MockFailure('请先发布配置', 409, 'FILE_PARSE_PROFILE_NO_CURRENT_VERSION');
+      createDraft(item, item.currentVersion);
       return detail(item);
     }
     const draft = item.draftVersion;
-    if (!draft) throw new MockFailure('草稿不存在');
+    if (!draft) throw new MockFailure('草稿不存在', 409, 'FILE_PARSE_PROFILE_DRAFT_MISSING');
     if (operation === 'validate') return validate(draft);
     if (operation === 'tool-flows') {
       const definition = body.flow;

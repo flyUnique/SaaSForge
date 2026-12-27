@@ -5,10 +5,10 @@ import { ActionMenu } from '../../../shared/design/ActionMenu';
 import { CheckCircleOutlined, DownOutlined, EditOutlined } from '@ant-design/icons';
 import { useConfirmAction } from '../../../shared/design/useFeedback';
 
-export function FileParseProfileActions({ busy, dirty, invalid, hasDraft, canWrite, canPublish, canDisable, canCreateDraft, active, action,
+export function FileParseProfileActions({ busy, dirty, invalid, hasDraft, canWrite, canPublish, canDisable, canCreateDraft, active, canEnable, action,
   onRefresh, onHistory, onCreateDraft, onValidate, onPublish, onToggle, saveAction }: {
   busy: boolean; dirty: boolean; invalid: boolean; hasDraft: boolean; canWrite: boolean; canPublish: boolean; canDisable: boolean; canCreateDraft: boolean;
-  active: boolean; action?: string; saveAction?: ReactNode; onRefresh: () => void; onHistory: () => void; onCreateDraft: () => Promise<void>;
+  active: boolean; canEnable: boolean; action?: string; saveAction?: ReactNode; onRefresh: () => void; onHistory: () => void; onCreateDraft: () => Promise<void>;
   onValidate: () => Promise<void>; onPublish: () => Promise<void>; onToggle: (enabled: boolean) => Promise<void>;
 }) {
   const confirm = useConfirmAction();
@@ -30,7 +30,8 @@ export function FileParseProfileActions({ busy, dirty, invalid, hasDraft, canWri
         { key: 'history', label: '版本历史', onClick: onHistory },
         ...(canDisable ? [
           { type: 'divider' as const, key: 'status' },
-          { key: 'toggle', label: active ? '停用配置' : '启用配置', danger: active, onClick: toggle }
+          { key: 'toggle', label: active ? '停用配置' : canEnable ? '启用配置' : '启用配置（需先发布）',
+            disabled: !active && !canEnable, danger: active, onClick: toggle }
         ] : [])
       ]}><span>更多</span></ActionMenu>
   </Space>;

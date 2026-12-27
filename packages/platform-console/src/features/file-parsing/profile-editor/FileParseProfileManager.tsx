@@ -629,7 +629,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   }
 
   async function handleEnableDisable(nextEnabled: boolean) {
-    if (!detail) {
+    if (!detail || (nextEnabled && !detail.currentVersionId)) {
       return;
     }
     await runDetailAction(nextEnabled ? 'enable' : 'disable', async (isCurrent) => {
@@ -767,7 +767,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
     disabled={stale || Boolean(actionKey && actionKey !== 'save-draft') || !catalog}
     aria-busy={actionKey === 'save-draft'} loading={actionKey === 'save-draft'} onClick={() => void handleSaveDraft()}>{saveLabel}</Button> : undefined;
   const workspaceActions = detail && <FileParseProfileActions busy={detailInteraction.pending} dirty={detailDirty || needsReview} hasDraft={Boolean(draft)} canWrite={canWrite}
-    invalid={validation?.valid === false} canPublish={canPublish} canDisable={canDisable} canCreateDraft={canCreateDraft} active={detail.status === 'ACTIVE'} action={actionKey}
+    invalid={validation?.valid === false} canPublish={canPublish} canDisable={canDisable} canCreateDraft={canCreateDraft} active={detail.status === 'ACTIVE'} canEnable={Boolean(detail.currentVersionId)} action={actionKey}
     onRefresh={requestRefreshDetail} onHistory={() => setHistoryOpen(true)} onCreateDraft={handleCreateDraft}
     onValidate={handleValidateDraft} onPublish={handlePublishDraft} onToggle={handleEnableDisable}
     saveAction={saveDraftButton} />;
