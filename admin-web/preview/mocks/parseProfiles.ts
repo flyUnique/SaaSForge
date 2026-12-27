@@ -5,6 +5,7 @@ import {
 import {
   createDefaultDefinitionFormValue,
   defaultRoutePolicyCode,
+  isFlowHost,
   NON_SKIPPABLE_STAGES,
   REQUIRED_STAGES
 } from '../../../packages/platform-console/src/features/file-parsing/profile-editor/fileParseProfileEditorOptions';
@@ -24,8 +25,16 @@ const catalog: FileParseCapabilityCatalog = {
       processorCode: prefix + '.' + stageCode.toLowerCase().replace(/_/g, '-'),
       processorVersion: '1',
       allowedTargets: ['IN_PROCESS'] as ['IN_PROCESS'],
-      skippable: !NON_SKIPPABLE_STAGES.has(stageCode),
-      safeParameterSchema: { type: 'object', properties: {}, additionalProperties: true }
+      skippable: prefix !== 'flow' && !NON_SKIPPABLE_STAGES.has(stageCode),
+      safeParameterSchema:
+        prefix === 'flow'
+          ? {
+              type: 'object',
+              properties: { flow: { type: 'object' }, contract: { type: 'object' } },
+              required: ['flow'],
+              additionalProperties: false
+            }
+          : { type: 'object', properties: {}, additionalProperties: true }
     }))
   ),
   routePolicies: [{ policyCode: defaultRoutePolicyCode() }, { policyCode: 'sandbox-only-v1' }],
@@ -88,6 +97,16 @@ function profileHash(profile: Profile, versionNo: number, value: ReturnType<type
   });
   return checksum(new TextEncoder().encode(snapshot).buffer);
 }
+function validateFlows(stages: Fields[]) {
+  for (const stage of stages) {
+    const code = fileParseStageCodes.find((item) => item === stage.stageCode);
+    if (!code || !isFlowHost(code, String(stage.processorCode), String(stage.processorVersion))) continue;
+    const params = stage.safeParameters as Fields;
+    if (!params?.flow || Object.keys(params).some((key) => key !== 'flow' && key !== 'contract'))
+      throw new MockFailure(code + ' 阶段的 Flow 或安全参数配置无效');
+    previewFlow(flowCatalog, code, params.flow);
+  }
+}
 function validate(draft: Version) {
   const errors: string[] = [];
   for (const code of REQUIRED_STAGES) {
@@ -96,6 +115,11 @@ function validate(draft: Version) {
   }
   if (draft.stageConfig.reduce((sum, row) => sum + Number(row.weight), 0) !== 100)
     errors.push('阶段权重合计必须为 100');
+  try {
+    validateFlows(draft.stageConfig);
+  } catch (error) {
+    errors.push(error instanceof Error ? error.message : 'Flow 校验失败');
+  }
   return { errors, valid: !errors.length };
 }
 export function createParseProfiles() {
@@ -108,6 +132,7 @@ export function createParseProfiles() {
   }
   function createDraft(item: Profile, data: Fields) {
     if (item.draftVersion) throw new MockFailure('已有未发布草稿');
+    validateFlows(data.stageConfig as Fields[]);
     const versionNo = (item.versions[0]?.versionNo ?? 0) + 1;
     const draft = {
       ...definition(data),
@@ -229,6 +254,7 @@ export function createParseProfiles() {
     if (operation === 'publish') return publish(item, draft);
     if (method === 'PUT') {
       const saved = definition(body);
+      validateFlows(saved.stageConfig);
       return profileHash(item, draft.versionNo, saved).then((contentHash) =>
         Object.assign(draft, saved, { rowVersionNo, contentHash, updatedAt: now() })
       );

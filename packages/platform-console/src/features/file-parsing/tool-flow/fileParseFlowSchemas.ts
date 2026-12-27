@@ -11,6 +11,44 @@ import {
   schemaType,
   type JsonSchema
 } from '../../../shared/ui/JsonEditor/jsonSchemaEditorModel';
+import type { JsonSourceNode } from '../../../shared/utils/jsonSource';
+import { decimalParts } from '../../../shared/utils/jsonNumber';
+
+// Literal tokens stay local to the editor. Only native descriptors can declare trusted ports.
+const literal = Symbol('flow-constant');
+type ConstantSchema = JsonSchema & { [literal]?: JsonSourceNode };
+
+export function flowConstant(schema: ConstantSchema) {
+  return schema[literal];
+}
+
+function constantSchema(value: JsonSourceNode): JsonSchema {
+  const { entries, literal: token } = value;
+  let schema: JsonSchema;
+  if (token.startsWith('{')) {
+    const properties = Object.fromEntries(
+      entries.map((entry) => [entry.key, constantSchema(entry.value)])
+    );
+    schema = {
+      type: 'object',
+      properties,
+      required: Object.keys(properties),
+      additionalProperties: false
+    };
+  } else if (token.startsWith('[')) {
+    schema = {
+      type: 'array',
+      items: entries.length ? constantSchema(entries[0].value) : { type: 'null' },
+      minItems: entries.length,
+      maxItems: entries.length
+    };
+  } else if (token.startsWith('"')) schema = { type: 'string' };
+  else if (token === 'null') schema = { type: 'null' };
+  else if (token === 'true' || token === 'false') schema = { type: 'boolean' };
+  else schema = { type: decimalParts(token).power >= 0 ? 'integer' : 'number' };
+  return Object.defineProperty(schema, literal, { value });
+}
+
 export type FlowSchemaSource = { id: string; schema?: JsonSchema };
 export type FlowBindingContext = {
   stageInput?: JsonSchema;
@@ -39,7 +77,7 @@ export function flowBindingContext(
   ): JsonSchema | undefined {
     if (binding.type === 'EVAL')
       return { type: binding.resultType.toLowerCase() };
-    if (binding.type === 'CONSTANT') return undefined;
+    if (binding.type === 'CONSTANT') return constantSchema(binding.value);
     const source =
       binding.from === 'STAGE_INPUT'
         ? stageInput
@@ -172,9 +210,10 @@ export function schemaAtPointer(
       schemaType(current) === 'array' &&
       /^(0|[1-9][0-9]{0,4})$/.test(token) &&
       (typeof current.maxItems !== 'number' || Number(token) < current.maxItems)
-    )
-      current = schemaObject(current.items);
-    else return undefined;
+    ) {
+      const value = flowConstant(current)?.entries[Number(token)]?.value;
+      current = value ? constantSchema(value) : schemaObject(current.items);
+    } else return undefined;
     if (!current) return undefined;
   }
   return current;

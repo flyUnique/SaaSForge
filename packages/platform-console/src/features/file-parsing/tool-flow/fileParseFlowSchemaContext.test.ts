@@ -1,7 +1,10 @@
 import { expect, it } from 'vitest';
+import { parseJsonSource } from '../../../shared/utils/jsonSource';
 import { createFlowNode } from './fileParseToolFlowModel';
 import {
   flowBindingContext,
+  flowConstant,
+  schemaAtPointer,
   schemaPointerChoices
 } from './fileParseFlowSchemas';
 import { authoringTool } from './fileParseToolFlowAuthoringFixtures';
@@ -102,4 +105,32 @@ it('rejects inherited object names and invalid pointer escaping instead of treat
       '/a~2'
     )
   ).toBeUndefined();
+});
+
+it('retains literal types and exact tokens across node output pointers without promoting a constant to a trusted port', () => {
+  const value = parseJsonSource(
+    '{"x-flow-port":"PAGE_REF","rows":[{"a/b":0},{"a/b":9007199254740993.0}],"__proto__":false,"rate":0.5}'
+  );
+  const { outputs } = flowBindingContext(
+    {
+      schemaVersion: 'file-parse-tool-flow/v1',
+      body: {
+        type: 'SEQUENCE',
+        id: 'literal',
+        steps: [],
+        yield: { type: 'CONSTANT', value }
+      }
+    },
+    'literal',
+    []
+  );
+  const schema = outputs.literal!;
+  expect(schema['x-flow-port']).toBeUndefined();
+  expect(schemaAtPointer(schema, '/__proto__')).toEqual({ type: 'boolean' });
+  expect(schemaAtPointer(schema, '/rate')).toEqual({ type: 'number' });
+  const id = schemaAtPointer(schema, '/rows/1/a~1b')!;
+  expect(id).toEqual({ type: 'integer' });
+  expect(flowConstant(id)?.literal).toBe('9007199254740993.0');
+  expect(schemaAtPointer(schema, '/rows/2')).toBeUndefined();
+  expect(JSON.stringify(schema)).not.toContain('9007199254740993');
 });

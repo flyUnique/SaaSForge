@@ -15,6 +15,7 @@ import { jsonSourceToEntry } from '../../../packages/platform-console/src/shared
 import { nodeChildren } from '../../../packages/platform-console/src/features/file-parsing/tool-flow/fileParseToolFlowModel';
 import {
   flowBindingContext,
+  flowConstant,
   schemaAtPointer
 } from '../../../packages/platform-console/src/features/file-parsing/tool-flow/fileParseFlowSchemas';
 import { MockFailure } from './runtime';
@@ -134,6 +135,26 @@ export function previewFlow(
     };
   }
   const cost = visit(flow.body);
+  const { outputs } = flowBindingContext(flow, flow.body.id, flowTools, input);
+  const expected = contract.output.schema;
+  function checkOutput(node: FileParseFlowNode) {
+    if (node.type === 'SWITCH' || node.type === 'FALLBACK') {
+      nodeChildren(node).forEach(checkOutput);
+      return;
+    }
+    const actual = outputs[node.id];
+    const constant = actual && flowConstant(actual);
+    if (constant) {
+      const errors = schemaEntryErrors(expected, jsonSourceToEntry(constant));
+      if (errors.length) invalid(stage + ' 阶段输出不符合要求 · ' + errors.join('，'));
+      return;
+    }
+    if (!actual || !compatible(expected, actual)) invalid(stage + ' 阶段输出类型与声明不一致');
+    const fields = schemaProperties(actual);
+    const missing = schemaRequired(expected).filter((key) => !schemaRequired(actual).includes(key) || !fields[key]);
+    if (missing.length) invalid(stage + ' 阶段输出缺少必填字段 ' + missing.join('、'));
+  }
+  checkOutput(flow.body);
   if (['CLEAN', 'MAP', 'AGGREGATE'].includes(stage)) {
     cost.toolAttempts *= 3;
     cost.expressionEvaluations *= 3;

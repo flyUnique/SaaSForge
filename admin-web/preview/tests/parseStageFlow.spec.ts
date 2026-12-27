@@ -9,7 +9,7 @@ const catalog = createFlowCatalog(
   JSON.parse(readFileSync('preview/mocks/parseStageSchemas.json', 'utf8'))
 );
 
-async function editFlow(page: Page, narrow: boolean) {
+async function editFlow(page: Page, narrow: boolean, stage: '输入校验' | '抽取' = '输入校验') {
   if (narrow) {
     await page.setViewportSize({ width: 657, height: 989 });
     await page.getByRole('button', { name: '打开导航' }).click();
@@ -21,18 +21,20 @@ async function editFlow(page: Page, narrow: boolean) {
   const edit = rows.filter({ hasText: '批量文档解析' }).getByRole('button', { name: '编辑', exact: true });
   const drawer = page.getByRole('dialog', { name: /编辑解析配置/ });
   const stageTab = drawer.getByRole('tab', { name: '阶段处理' });
-  const open = drawer.getByRole('button', { name: '编排输入校验 Flow' });
-  const flow = page.getByRole('dialog', { name: /Flow 编排 · 输入校验/ });
+  const open = drawer.getByRole('button', { name: '编排' + stage + ' Flow' });
+  const flow = page.getByRole('dialog', { name: /Flow 编排 ·/ });
   const button = (name: string) => flow.getByRole('button', { name, exact: true });
   const preview = button('预览 Tool Flow');
   await edit.click();
   await drawer.getByRole('button', { name: '创建草稿' }).click();
   await expect(drawer).toContainText('草稿 v2');
   await stageTab.click();
-  await choose(page, drawer.getByRole('combobox', { name: '处理器', exact: true }), 'flow.input-validate@1');
+  if (stage === '抽取') await drawer.getByRole('button', { name: '选择抽取阶段' }).click();
+  const processor = drawer.getByRole('combobox', { name: '处理器', exact: true });
+  await choose(page, processor, stage === '抽取' ? 'flow.extract@1' : 'flow.input-validate@1');
   await open.click();
   await expect(flow).toBeVisible();
-  return { edit, drawer, stageTab, open, flow, button, preview };
+  return { edit, drawer, stageTab, open, flow, button, preview, processor };
 }
 
 test('窄屏节点库收起回到画布，预览主动展示成功与错误，重试清除错误', async ({ consolePage: page }) => {
@@ -244,4 +246,41 @@ test('流程计量区分分支的静态节点数、最坏执行分支和表达�
   expect(() => estimate('INPUT_VALIDATE', { ...b, inputs: { value: { type: 'CONSTANT', value: 'true' } } })).toThrow(
     '常量不符合字段要求'
   );
+});
+
+test('抽取阶段空输出无法通过预览或直接保存，修正处理器后仍可用原草稿版本提交', async ({ consolePage: page }) => {
+  const { drawer, flow, button, open, preview, processor } = await editFlow(page, false, '抽取');
+  await preview.click();
+  const result = flow.getByRole('region', { name: 'Flow 预览结果' });
+  await expect(result).toContainText('extractedCandidate');
+  await expect(result).not.toContainText('编译预览通过');
+  await button('完成编排').click();
+  await expect(flow).toBeHidden();
+  const save = drawer.getByRole('button', { name: '保存草稿' });
+  await save.click();
+  await expect(drawer.getByRole('alert').filter({ hasText: 'extractedCandidate' })).toBeVisible();
+  await expect(open).toBeEnabled();
+  await expect(drawer).toContainText('草稿已修改');
+  await choose(page, processor, 'builtin.extract@1');
+  await expect(drawer).not.toContainText('extractedCandidate');
+  await expect(open).not.toBeVisible();
+  await save.click();
+  await expect(drawer).toContainText('本次尚未校验');
+  await expect(drawer).not.toContainText('草稿已修改');
+});
+
+test('节点间传递常量时允许合法对象，不能借引用绕过抽取字段格式和投影要求', () => {
+  const chain = (value: unknown, pointer = '') => ({
+    type: 'SEQUENCE',
+    id: 'root',
+    steps: [{ type: 'SEQUENCE', id: 'fixed', steps: [], yield: { type: 'CONSTANT', value } }],
+    yield: { ...reference(pointer, 'NODE_OUTPUT'), node: 'fixed' }
+  });
+  expect(estimate('INPUT_VALIDATE', chain({}))).toMatchObject({ staticNodes: '2' });
+  const payload = { extractedCandidate: { title: 'demo' }, sourceArtifactIds: ['123'] };
+  expect(estimate('EXTRACT', chain({ result: payload }, '/result'))).toMatchObject({ dynamicNodes: '2' });
+  expect(() => estimate('EXTRACT', chain({ ...payload, sourceArtifactIds: ['abc'] }))).toThrow('sourceArtifactIds');
+  expect(() => estimate('EXTRACT', chain({ ...payload, extra: 'x' }))).toThrow('extra');
+  expect(() => estimate('CLEAN', chain({}))).toThrow('projection');
+  expect(() => estimate('INPUT_VALIDATE', chain({}, '/missing'))).toThrow('类型');
 });
