@@ -76,6 +76,7 @@ export function DashboardGrid({
             key={widget.widgetKey}
             className={`bi-dashboard-widget${selectedWidgetKey === widget.widgetKey ? ' is-selected' : ''}`}
             role={onSelectWidget ? 'button' : undefined}
+            aria-pressed={onSelectWidget ? selectedWidgetKey === widget.widgetKey : undefined}
             tabIndex={onSelectWidget ? 0 : undefined}
             onClick={onSelectWidget && (() => onSelectWidget(widget.widgetKey))}
             onKeyDown={onSelectWidget && ((event) => {

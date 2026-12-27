@@ -300,6 +300,44 @@ test('看板实际拖动手柄和右下角调整尺寸，保存后坐标、宽�
   await expect(field('高度')).toHaveValue('4');
 });
 
+test('选中看板组件时区分点击和拖动，键盘与鼠标切换后只编辑当前组件', async ({ consolePage: page }) => {
+  const { editor, widgets, field, saved } = await designLayout(page);
+  const key = field('Widget key');
+  const title = field('Widget 标题');
+  const canValidate = field('校验');
+  await expect(canValidate).toBeEnabled();
+  const [first, second, third] = [widgets.nth(0), widgets.nth(1), widgets.nth(2)];
+  await second.locator('.bi-widget-handle').click();
+  await expect(key).toHaveValue('chart_2');
+  await expect(canValidate).toBeEnabled();
+  await third.locator('.bi-widget-body').click();
+  await expect(key).toHaveValue('chart_3');
+  await first.press('Space');
+  await expect(key).toHaveValue('chart_1');
+  await expect(canValidate).toBeEnabled();
+  await expect(first).toBeFocused();
+  await expect(first).toHaveCSS('outline-style', 'solid');
+  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(second).toHaveAttribute('aria-pressed', 'false');
+  await title.fill('本周地区销售额');
+  await expect(canValidate).toBeDisabled();
+  await second.press('Enter');
+  await expect(first).toHaveAttribute('aria-pressed', 'false');
+  await expect(second).toHaveAttribute('aria-pressed', 'true');
+  await title.fill('订单占比分析');
+  await third.click();
+  await expect(title).toHaveValue('');
+  await first.getByText('本周地区销售额').click();
+  await expect(title).toHaveValue('本周地区销售额');
+  await saved();
+  await second.getByText('订单占比分析').click();
+  await expect(title).toHaveValue('订单占比分析');
+  await expect(key).toHaveValue('chart_2');
+  await expect(editor.getByLabel('起始列')).toHaveValue('6');
+  await expect(editor.getByLabel('起始行')).toHaveValue('0');
+  await expect(canValidate).toBeEnabled();
+});
+
 test('手填坐标造成组件重叠时自动避让，调整后的画布与重开后的数值一致', async ({ consolePage: page }) => {
   const { widgets, select, field, set, saved } = await designLayout(page);
   await select(1);
