@@ -1,9 +1,11 @@
+import { parseReportParameters } from '../../parameters/reportParameters';
+import { useResourceValidation } from './useResourceValidation';
 import { valueTypeLabels } from '../../parameters/parameterLabels';
-import dayjs from 'dayjs';
+import { ReportDateInput } from '../../parameters/ReportDateInput';
 import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../../../shared/design/DetailDrawer';
 import { useConfirmAction } from '../../../../shared/design/useFeedback';
 import { useEditorInteraction } from '../../../../shared/hooks/useEditorInteraction';
-import { Alert, Button, DatePicker, Form, Input, InputNumber, Select, Space, Switch } from 'antd';
+import { Button, Form, Input, InputNumber, Select, Space, Switch } from 'antd';
 import { useEffect, useState } from 'react';
 
 import type { ReportDefinitionPayload } from '../../../../entities/reporting/definitionTypes';
@@ -50,7 +52,7 @@ export function ReportParameterDrawer({
   const confirmAction = useConfirmAction();
   const existing = definition.parameters.find((parameter) => parameter.parameterKey === parameterKey);
   const [state, setState] = useState<ParameterFormState>(() => formState(existing));
-  const [error, setError] = useState<string>();
+  const { field, feedback, reject } = useResourceValidation(state);
   const dirty = JSON.stringify(state) !== JSON.stringify(formState(existing));
   const editor = useEditorInteraction({ open, identity: parameterKey, isDirty: () => dirty, onClose });
   useEffect(() => {
@@ -61,7 +63,6 @@ export function ReportParameterDrawer({
   useEffect(() => {
     if (open) {
       setState(formState(existing));
-      setError(undefined);
     }
   }, [open, parameterKey, existing]);
 
@@ -84,14 +85,14 @@ export function ReportParameterDrawer({
     const nextKey = state.parameterKey.trim();
     const keyError = validateReportResourceKey(nextKey, definition.parameters.map((parameter) => parameter.parameterKey), existing?.parameterKey);
     if (keyError !== undefined) {
-      setError(keyError);
+      reject('key', keyError);
       return;
     }
     let defaultValue: ReportScalar | null;
     try {
       defaultValue = parameterDefaultValue(state.valueType, state.defaultValue);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '参数默认值无效');
+      reject('defaultValue', caught instanceof Error ? caught.message : '参数默认值无效');
       return;
     }
 
@@ -114,7 +115,7 @@ export function ReportParameterDrawer({
       onChange(nextDefinition);
       onClose();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '参数无法保存');
+      reject('key', caught instanceof Error ? caught.message : '参数无法保存');
     }
   }
 
@@ -128,16 +129,17 @@ export function ReportParameterDrawer({
     destroyOnClose
     footer={<Space wrap><Button onClick={() => void editor.close()}>取消</Button><Button type="primary" disabled={disabled} onClick={save}>保存参数</Button></Space>}
   >
-    {error !== undefined && <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />}
     <Form scrollToFirstError={{ focus: true }} layout="vertical">
       <Form.Item label="参数键">
-        <Input aria-label="参数键" value={state.parameterKey} disabled={disabled} onChange={(event) => setState((current) => ({ ...current, parameterKey: event.target.value }))} />
+        <Input {...field('key')} aria-label="参数键" value={state.parameterKey} disabled={disabled} onChange={(event) => setState((current) => ({ ...current, parameterKey: event.target.value }))} />
+        {feedback('key')}
       </Form.Item>
       <Form.Item label="参数类型">
         <Select showSearch optionFilterProp="label" aria-label="参数类型" value={state.valueType} disabled={disabled} options={valueTypeOptions} onChange={updateValueType} />
       </Form.Item>
       {state.valueType !== 'NULL' && <Form.Item label="参数默认值">
-        <DefaultValueEditor valueType={state.valueType} value={state.defaultValue} disabled={disabled} onChange={(defaultValue) => setState((current) => ({ ...current, defaultValue }))} />
+        <DefaultValueEditor control={field('defaultValue')} valueType={state.valueType} value={state.defaultValue} disabled={disabled} onChange={(defaultValue) => setState((current) => ({ ...current, defaultValue }))} />
+        {feedback('defaultValue')}
       </Form.Item>}
       <Space direction="vertical">
         <Space><Switch aria-label="必填" checked={state.required} disabled={disabled} onChange={(required) => setState((current) => ({ ...current, required }))} />必填</Space>
@@ -152,28 +154,27 @@ export function parameterDefaultValue(
 ): ReportScalar | null {
   if (valueType === 'NULL') return { type: 'NULL' };
   if (raw === undefined || raw === '') return null;
-  if (valueType === 'NUMBER') {
-    const value = Number(raw);
-    if (!Number.isFinite(value)) throw new Error('参数默认值必须是有效数字');
-    return { type: 'NUMBER', value };
-  }
-  if (valueType === 'BOOLEAN') return { type: 'BOOLEAN', value: raw === true || raw === 'true' };
-  return { type: valueType, value: String(raw) };
+  if (valueType === 'TEXT') return { type: 'TEXT', value: String(raw) };
+  const parsed = parseReportParameters([{ parameterKey: 'value', valueType, required: true }], { value: String(raw) });
+  if (!parsed.successful) throw new Error('参数默认值必须是有效' + valueTypeLabels[valueType]);
+  return parsed.parameters.value;
 }
 
 function DefaultValueEditor({
+  control,
   valueType,
   value,
   disabled,
   onChange
 }: {
+  control: ReturnType<ReturnType<typeof useResourceValidation>['field']>;
   valueType: Exclude<ReportParameterValueType, 'NULL'>;
   value: string | boolean | undefined;
   disabled: boolean;
   onChange: (value: string | boolean | undefined) => void;
 }) {
   if (valueType === 'BOOLEAN') {
-    return <Select showSearch optionFilterProp="label"
+    return <Select {...control} showSearch optionFilterProp="label"
       aria-label="参数默认值"
       value={value === undefined ? undefined : String(value)}
       disabled={disabled}
@@ -184,22 +185,14 @@ function DefaultValueEditor({
   }
   const text = typeof value === 'string' ? value : '';
   if (valueType === 'DATE' || valueType === 'DATETIME') {
-    const date = text === '' ? null : dayjs(text);
-    return <DatePicker aria-label="参数默认值" style={{ width: '100%' }} disabled={disabled}
-      value={date?.isValid() && (valueType !== 'DATE' || date.format('YYYY-MM-DD') === text) ? date : null}
-      showTime={valueType === 'DATETIME'} format={valueType === 'DATE' ? 'YYYY-MM-DD' : 'YYYY-MM-DDTHH:mm:ss.SSS'}
-      preserveInvalidOnBlur onBlur={(event) => {
-        if (!(event.target instanceof HTMLInputElement)) return;
-        const formatted = date?.isValid() ? date.format(valueType === 'DATE' ? 'YYYY-MM-DD' : 'YYYY-MM-DDTHH:mm:ss.SSS') : '';
-        if (event.target.value !== formatted) onChange(event.target.value);
-      }}
-      onChange={(_, next) => onChange(typeof next === 'string' ? next : '')} />;
+    return <ReportDateInput {...control} aria-label="参数默认值" disabled={disabled}
+      value={text} dateTime={valueType === 'DATETIME'} separator="T" onChange={onChange} />;
   }
   if (valueType === 'NUMBER') {
-    return <InputNumber aria-label="参数默认值" style={{ width: '100%' }} disabled={disabled} stringMode
+    return <InputNumber {...control} aria-label="参数默认值" style={{ width: '100%' }} disabled={disabled} stringMode
       value={text || null} onInput={(next) => onChange(next)} onChange={(next) => onChange(next === null ? '' : String(next))} />;
   }
-  return <Input aria-label="参数默认值" value={text} disabled={disabled} onChange={(event) => onChange(event.target.value)} />;
+  return <Input {...control} aria-label="参数默认值" value={text} disabled={disabled} onChange={(event) => onChange(event.target.value)} />;
 }
 
 function formState(parameter: ReportDefinitionPayload['parameters'][number] | undefined): ParameterFormState {

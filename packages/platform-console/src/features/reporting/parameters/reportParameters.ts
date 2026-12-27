@@ -51,9 +51,8 @@ export function parseReportParameters(definitions: ReportParameterDefinition[], 
         else parameters[key] = { type: 'DATE', value: raw };
         break;
       case 'DATETIME': {
-        const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?$/.exec(raw);
-        const date = new Date(raw);
-        if (match === null || !validDate(match[1]) || Number(match[2]) > 23 || Number(match[3]) > 59 || Number(match[4] ?? 0) > 59 || !Number.isFinite(date.getTime())) errors[key] = `${key} 必须为有效日期时间`;
+        const date = parseReportDateTime(raw);
+        if (!date) errors[key] = `${key} 必须为有效日期时间`;
         else parameters[key] = { type: 'DATETIME', value: date.toISOString() };
         break;
       }
@@ -62,6 +61,13 @@ export function parseReportParameters(definitions: ReportParameterDefinition[], 
     }
   }
   return Object.keys(errors).length === 0 ? { successful: true, parameters, errors } : { successful: false, errors };
+}
+
+export function parseReportDateTime(raw: string): Date | undefined {
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?$/.exec(raw);
+  const date = new Date(raw);
+  if (match === null || !validDate(match[1]) || Number(match[2]) > 23 || Number(match[3]) > 59 || Number(match[4] ?? 0) > 59 || !Number.isFinite(date.getTime())) return undefined;
+  return date;
 }
 
 function validDate(raw: string): boolean {

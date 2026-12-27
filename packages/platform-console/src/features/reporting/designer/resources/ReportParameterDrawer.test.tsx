@@ -219,7 +219,17 @@ describe('parameterDefaultValue', () => {
     expect(parameterDefaultValue('NULL', undefined)).toEqual({ type: 'NULL' });
     expect(parameterDefaultValue('TEXT', 'note')).toEqual({ type: 'TEXT', value: 'note' });
     expect(parameterDefaultValue('DATE', '2026-09-01')).toEqual({ type: 'DATE', value: '2026-09-01' });
-    expect(parameterDefaultValue('DATETIME', '2026-09-01T09:30')).toEqual({ type: 'DATETIME', value: '2026-09-01T09:30' });
+    expect(parameterDefaultValue('DATETIME', '2026-09-01T09:30')).toEqual({
+      type: 'DATETIME', value: new Date(2026, 8, 1, 9, 30).toISOString()
+    });
+    expect(parameterDefaultValue('DATETIME', '2026-09-01T09:30:00+08:00')).toEqual({
+      type: 'DATETIME', value: '2026-09-01T01:30:00.000Z'
+    });
+    expect(() => parameterDefaultValue('DATETIME', '2026-09-01T25:00:00')).toThrow('参数默认值必须是有效日期时间');
+    expect(() => parameterDefaultValue('DATE', '2027-02-29')).toThrow('参数默认值必须是有效日期');
+    expect(parameterDefaultValue('NUMBER', '9007199254740993.123456')).toEqual({
+      type: 'NUMBER', value: '9007199254740993.123456'
+    });
     expect(parameterDefaultValue('NUMBER', '12.5')).toEqual({ type: 'NUMBER', value: 12.5 });
     expect(parameterDefaultValue('BOOLEAN', 'true')).toEqual({ type: 'BOOLEAN', value: true });
   });

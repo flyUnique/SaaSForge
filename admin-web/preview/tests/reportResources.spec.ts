@@ -478,3 +478,93 @@ test('新建绑定切换数据集后保留待处理的旧参数，可修正或�
   await btn('取消').click();
   await expect(btn('编辑数据集 orders')).toBeFocused();
 });
+
+test('参数默认值拒绝不存在的日期并可原地修正，日期时间和高精度数字跨保存、重开与运行不变', async ({
+  consolePage: page
+}) => {
+  const { btn, go, formula, saveAndCheck } = await startReport(page, false);
+  const form = page.getByRole('dialog', { name: '新增参数' });
+  const key = form.getByLabel('参数键');
+  const field = form.getByLabel('参数默认值');
+  const save = btn('保存参数');
+  const create = async (name: string, type: string) => {
+    await btn('新增参数').click();
+    await key.fill(name);
+    await choose(page, form.getByRole('combobox', { name: '参数类型' }), type);
+  };
+  const verify = async (name: string, expected: string) => {
+    await btn('编辑参数 ' + name).click();
+    const edit = page.getByRole('dialog', { name: '编辑参数' });
+    await expect(edit.getByLabel('参数默认值')).toHaveValue(expected);
+    await edit.getByRole('button', { name: '取消' }).click();
+    await expect(edit).toBeHidden();
+  };
+  await create('report_day', '日期');
+  await field.fill('2027-02-29');
+  await field.press('Tab');
+  await save.click();
+  await expect(field).toBeFocused({ timeout: 3000 });
+  await expect(field).toHaveAccessibleDescription('参数默认值必须是有效日期');
+  await expect(field).toHaveValue('2027-02-29');
+  await field.fill('2028-02-29');
+  await field.press('Enter');
+  await save.click();
+  await expect(form).toBeHidden();
+  await create('report_time', '日期时间');
+  const when = '2028-02-29T17:28:51.456';
+  await page.mouse.move(10, 10);
+  const impossible = '2027-02-29T17:28:51.456';
+  await field.fill(impossible);
+  await field.press('Tab');
+  await save.click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAccessibleDescription('参数默认值必须是有效日期时间');
+  await expect(field).toHaveValue(impossible);
+  await field.fill(when);
+  await expect(field).toHaveValue(when);
+  const hoverHour = async () =>
+    page
+      .locator('.ant-picker-dropdown:visible .ant-picker-time-panel-column')
+      .first()
+      .getByText('07', { exact: true })
+      .hover();
+  await hoverHour();
+  await field.press('Tab');
+  await save.click();
+  await expect(form).toBeHidden();
+  await create('factor', '数字');
+  const precise = '9007199254740993.123456';
+  await field.fill(precise);
+  await save.click();
+  await expect(form).toBeHidden();
+  await go('A1');
+  await formula.fill('PARAM(report_day)');
+  await formula.press('Enter');
+  await saveAndCheck();
+  await expect(btn('发布')).toBeEnabled();
+  await btn('返回').click();
+  await page.getByRole('row').filter({ hasText: '月度收益' }).getByRole('button', { name: '设计' }).click();
+  await verify('report_day', '2028-02-29');
+  await verify('report_time', when);
+  await verify('factor', precise);
+  await btn('校验').click();
+  await publishAndRun(page);
+  await expect(page.getByText('执行成功', { exact: true })).toBeVisible();
+  const parameters = page.getByRole('region', { name: '运行报表参数' });
+  await expect(parameters.getByLabel('report_day', { exact: true })).toHaveValue('2028-02-29');
+  await expect(parameters.getByLabel('report_time', { exact: true })).toHaveValue(when.replace('T', ' '));
+  await expect(parameters.getByLabel('factor', { exact: true })).toHaveValue(precise);
+  const time = parameters.getByLabel('report_time', { exact: true });
+  await time.click();
+  await hoverHour();
+  await time.press('Tab');
+  await expect(time).toHaveValue(when.replace('T', ' '));
+  await expect(btn('恢复提交参数')).toBeHidden();
+  await time.click();
+  const popup = page.locator('.ant-picker-dropdown:visible');
+  await popup.locator('.ant-picker-time-panel-column').first().getByText('07', { exact: true }).click();
+  await popup.getByRole('button', { name: /确\s*定|OK/ }).click();
+  await expect(time).toHaveValue('2028-02-29 07:28:51.456');
+  await btn('恢复提交参数').click();
+  await expect(time).toHaveValue(when.replace('T', ' '));
+});
