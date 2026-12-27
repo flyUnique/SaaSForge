@@ -10,7 +10,7 @@ test.beforeEach(async ({ consolePage: page }) => {
   await expect(page.getByRole('tab', { name: '查询指标管理' })).toBeVisible();
 });
 
-test('录入租户查询、解析 SQL、审阅发布，数据集直接选用新版本', async ({ consolePage: page }) => {
+test('录入共享查询、解析 SQL、切换租户审阅发布，原租户的数据集直接选用新版本', async ({ consolePage: page }) => {
   await page.getByText('新增 Query', { exact: true }).click();
   const editor = page.getByRole('dialog');
   await editor.getByLabel('Query 编码').fill('user_daily_query');
@@ -29,10 +29,21 @@ test('录入租户查询、解析 SQL、审阅发布，数据集直接选用新�
   await expect(editor.getByText('打开完整工作区')).toBeVisible();
   await editor.getByText('提交审核 Query').click();
   await expect(editor.locator('button').filter({ hasText: '保存草稿' })).toBeDisabled();
-  await editor.getByText('审批发布 Query').click();
+  const pending = await editor.getByText(/^1 \/ \d+$/).innerText();
+  await editor.getByText('取消', { exact: true }).click();
   await expect(editor).toBeHidden();
   const row = page.locator('tr[data-row-key]').filter({ hasText: 'user_daily_query' });
+  await expect(row).toContainText('未发布');
+  await switchTenant(page, '研发租户');
+  await row.getByRole('button', { name: '编辑 user_daily_query' }).click();
+  await expect(editor.getByText(pending, { exact: true })).toBeVisible();
+  await expect(editor.getByLabel('Schema 字段名 2')).toHaveValue('amount');
+  await expect(editor.getByLabel('Schema 字段名 2')).toBeDisabled();
+  await editor.getByText('审批发布 Query').click();
+  await expect(editor).toBeHidden();
   await expect(row).toContainText('已发布版本');
+  await switchTenant(page, '演示租户');
+  await expect(row).toContainText('已发布版本 ' + pending.split(' / ')[1]);
   await row.getByText('版本历史').click();
   await expect(editor).toContainText('版本 1');
   await expect(editor.locator('.metadata-version-list li')).toContainText('已发布');

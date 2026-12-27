@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { createExchange, createExchangeApplication } from '../mocks/exchange';
+import { createExchange } from '../mocks/exchange';
+import { createExchangeApplication } from '../mocks/exchangeCatalog';
 import { createCredentialCatalog, createCredentialsDemo } from '../mocks/credentials';
 import { createFilesDemo } from '../mocks/files';
 import type { Fields } from '../mocks/runtime';
@@ -102,7 +103,16 @@ test('查询选择和数据集目录按当前租户的数据源授权与启停�
   })) as Fields;
   const route = 'query-versions/' + config.versionId;
   await b.request(route + '/submit', {});
-  await b.request(route + '/approve', {});
+  const other = session(createExchangeApplication('22'), '101');
+  await expect(other.request(route)).rejects.toThrow();
+  await expect(other.request(route + '/approve', {})).rejects.toThrow();
+  await expect(a.request('queries/' + query.id + '/open-version')).resolves.toMatchObject({
+    versionId: config.versionId
+  });
+  await a.request(route + '/approve', {});
+  await expect(a.request(route + '/selection')).resolves.toMatchObject({ queryId: query.id });
+  expect(a.publishedQueries().some((item) => item.queryCode === queryCode)).toBe(true);
+  expect(other.publishedQueries().some((item) => item.queryCode === queryCode)).toBe(false);
   const selection = () => b.request(route + '/selection');
   const listed = () => b.publishedQueries().some((item) => item.queryCode === queryCode);
   await expect(selection()).rejects.toThrow('授权');
@@ -208,4 +218,45 @@ test('查询固定配置随已发布版本继承，换源需显式重绑，未�
   await publish(direct, definition);
   await publish(direct, changed);
   await expect(a.request(await query('private_query', 'TENANT'), fixed)).rejects.toThrow('重新固定');
+});
+
+test('私有查询、版本与同名 App 查询分别维护，后进入的租户只读到共享版本', async () => {
+  const app = createExchangeApplication('11');
+  const a = session(app, '101');
+  const write = async (metadataScope: string) => {
+    const query = (await a.request('queries', { queryCode: 'same_code', metadataScope })) as Fields;
+    const version = (await a.request('queries/' + query.id + '/versions', {
+      dataScope: 'TENANT',
+      sql: 'SELECT amount FROM public.sales WHERE tenant_id = :__tenantId AND :__allScope = true',
+      dataSourceVersionId: '601',
+      parameterSchema: { type: 'object' },
+      outputSchema: [{ name: 'amount', type: 'number' }],
+      securityScopeContract: { resourceCode: 'bi:dataset', enforcementMode: 'SQL_GUARD' }
+    })) as Fields;
+    const route = 'query-versions/' + version.versionId;
+    await a.request(route + '/submit', {});
+    await a.request(route + '/approve', {});
+    return { query, version, route };
+  };
+  const privateQuery = await write('TENANT');
+  const shared = await write('APP');
+  const peer = session(app, '102');
+  const other = session(createExchangeApplication('22'), '101');
+  await expect(peer.request('queries/' + privateQuery.query.id)).rejects.toThrow();
+  await expect(peer.request(privateQuery.route)).rejects.toThrow();
+  await expect(peer.request(shared.route)).resolves.toMatchObject({ status: 'PUBLISHED' });
+  await expect(other.request(shared.route)).rejects.toThrow();
+  await expect(peer.request('queries', { metadataScope: 'TENANT', queryCode: 'same_code' })).resolves.toMatchObject({
+    tenantId: '102'
+  });
+  for (const catalog of [a.catalog, peer.catalog, a.publishedQueries(), peer.publishedQueries()]) {
+    expect(catalog.filter((entry) => entry.queryCode === 'same_code').map((entry) => entry.queryVersionId)).toEqual([
+      shared.version.versionId
+    ]);
+  }
+  await peer.request('queries/' + shared.query.id + '/disable', {});
+  await expect(a.request(shared.route + '/selection')).rejects.toThrow();
+  await expect(a.request(privateQuery.route + '/selection')).resolves.toMatchObject({ metadataScope: 'TENANT' });
+  await peer.request('queries/' + shared.query.id + '/enable', {});
+  await expect(a.request(shared.route + '/selection')).resolves.toMatchObject({ metadataScope: 'APP' });
 });

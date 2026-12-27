@@ -1,6 +1,15 @@
 import { invalidResourceField } from '../../../packages/platform-console/src/features/bi/data-exchange/dataSourceAuthoring';
 import { historyResult, isEffectiveVersion } from './history';
-import { catalog as initial, outputColumns } from './biFixtures';
+import { catalog as initial } from './biFixtures';
+import {
+  current,
+  exchangeDefinitions,
+  now,
+  revision,
+  type createExchangeApplication,
+  type Entry,
+  type Version
+} from './exchangeCatalog';
 import { createExchangeJobs } from './exchangeJobs';
 import { sealWorkbook, workbookLayout } from './exchangeWorkbook';
 import { workbook } from './workbook';
@@ -17,12 +26,6 @@ import {
   type DemoRequest,
   type Fields
 } from './runtime';
-
-type Entry = Fields & { id: string; enabled: boolean };
-type Version = Fields & { resourceId: string; versionId: string; status: string; contentDigest: string };
-const now = () => new Date().toISOString();
-const revision = () => 'revision-' + crypto.randomUUID();
-const current = 'saasforge.data-exchange.sources.current';
 
 // Match the identifier rules in ExchangeDataSourceJsonPolicy before storing a draft.
 function requireSourcePolicy({ resourcePolicy, databaseType }: Fields) {
@@ -66,128 +69,17 @@ function inferColumns(sql: string) {
   });
 }
 
-type Store = { items: Entry[]; versions: Version[] };
-
-type SourceBinding = { id: string; currentVersion: string; policyGeneration: string };
-
-function seedSource(tenantId?: string): Store & { bindings: Map<string, SourceBinding> } {
-  const item: Entry = {
-    id: tenantId ? '2' : '1',
-    enabled: true,
-    createdAt: now(),
-    updatedAt: now(),
-    ...(tenantId
-      ? {
-          dataSourceCode: 'analytics',
-          metadataScope: 'TENANT',
-          tenantId,
-          pendingReviewVersionId: '602',
-          pendingReviewStatus: 'PENDING_REVIEW'
-        }
-      : { dataSourceCode: 'current', metadataScope: 'APP', currentPublishedVersionId: '601' })
-  };
-  return {
-    bindings: new Map(),
-    items: [item],
-    versions: [
-      {
-        versionNo: 1,
-        source: 'ONLINE',
-        versionId: tenantId ? '602' : '601',
-        resourceType: 'DATA_SOURCE',
-        resourceId: item.id,
-        contentDigest: revision(),
-        status: tenantId ? 'PENDING_REVIEW' : 'PUBLISHED',
-        databaseType: 'POSTGRESQL',
-        credentialMode: 'CONFIG_REF',
-        credentialsConfigured: true,
-        configRef: current,
-        connectionConfig: {},
-        resourcePolicy: { schemas: ['public'], statementTimeout: 30000, fetchSize: 500 },
-        tenantIsolationMode: 'SQL_GUARD'
-      }
-    ]
-  };
-}
-
-export function createExchangeApplication(appId: string) {
-  let sequence = 1000;
-  return {
-    appId,
-    nextId: () => String(++sequence),
-    sources: seedSource(),
-    captures: Array.from({ length: 21 }, (_, index) => ({
-      versionId: '601',
-      configRevisionId: String(1021 - index)
-    }))
-  };
-}
-
 export function createExchange(
   tenantId: string,
   files: ReturnType<typeof createFilesDemo>,
   app: ReturnType<typeof createExchangeApplication>,
   credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>
 ) {
-  const catalog = initial.slice();
+  const { catalog, captures, queryConfigurations } = app;
+  const { sources, queries } = exchangeDefinitions(tenantId, app);
   const common = { metadataScope: 'APP', enabled: true, createdAt: now(), updatedAt: now() };
   const published = { versionNo: 1, status: 'PUBLISHED', source: 'ONLINE' };
-  // Only definitions and their revisions are shared. Each tenant owns its grants, jobs and private definitions.
-  const tenantSources = seedSource(tenantId);
   const grants = new Set(['1']);
-  const sources = {
-    name: 'data-sources',
-    versionsPath: 'data-source-versions',
-    code: 'dataSourceCode',
-    get items() {
-      return [...app.sources.items, ...tenantSources.items];
-    },
-    get versions() {
-      return [...app.sources.versions, ...tenantSources.versions];
-    },
-    store(item: Entry) {
-      return item.metadataScope === 'APP' ? app.sources : tenantSources;
-    }
-  };
-  const queries: Entry[] = catalog.map((item) => ({
-    ...common,
-    id: item.queryId,
-    queryCode: item.queryCode,
-    currentPublishedVersionId: item.queryVersionId
-  }));
-  const queryVersions: Version[] = catalog.map((item) => ({
-    ...published,
-    resourceType: 'QUERY',
-    resourceId: item.queryId,
-    versionId: item.queryVersionId,
-    contentDigest: item.queryVersionDigest,
-    dataScope: 'TENANT',
-    dataSourceId: item.dataSourceId,
-    dataSourceVersionId: item.dataSourceVersionId,
-    sql:
-      'SELECT ' +
-      outputColumns(item.outputSchemaSnapshot)
-        .map((column) => 'f.' + column.name)
-        .join(', ') +
-      ' FROM public.sales f WHERE f.tenant_id = :__tenantId AND :__allScope = true' +
-      (JSON.parse(item.parameterSchemaSnapshot).required.includes('region')
-        ? ' AND f.region = :region'
-        : JSON.parse(item.parameterSchemaSnapshot).properties.region
-          ? ' AND (:region IS NULL OR f.region = :region)'
-          : ''),
-    parameterSchema: JSON.parse(item.parameterSchemaSnapshot),
-    outputSchema: JSON.parse(item.outputSchemaSnapshot),
-    maxRows: item.maxRows,
-    queryTimeoutSeconds: item.queryTimeoutSeconds,
-    securityScopeContract: {
-      resourceCode: item.dataScopeResourceCode,
-      contractVersion: 1,
-      enforcementMode: 'SQL_GUARD',
-      supportedDataScopeTypes: ['ALL'],
-      protectedRelationsOrViews: ['public.sales'],
-      requiredSessionKeys: ['tenantId']
-    }
-  }));
   const templates: Entry[] = [
     { ...common, id: '1', templateCode: 'sales_export', direction: 'EXPORT', currentPublishedVersionId: '701' },
     { ...common, id: '2', templateCode: 'orders_import', direction: 'IMPORT', currentPublishedVersionId: '702' }
@@ -297,8 +189,8 @@ export function createExchange(
   }
 
   function exportQuery(versionId: unknown) {
-    const version = record(queryVersions, (q) => q.versionId === versionId);
-    const query = record(queries, (q) => q.id === version.resourceId);
+    const version = record(queries.versions, (q) => q.versionId === versionId);
+    const query = record(queries.items, (q) => q.id === version.resourceId);
     const source = record(sources.items, (s) => s.id === version.dataSourceId);
     const bound = record(
       sources.versions,
@@ -334,17 +226,9 @@ export function createExchange(
     item.updatedAt = now();
     return { ...version, valid: true, validationStatus: 'VALID' };
   }
-  const { captures } = app;
-  // Seeded published queries are pinned to the newest revision present at startup.
-  const queryConfigurations = new Map(
-    queryVersions.map((query) => [
-      query.versionId,
-      captures.find((c) => c.versionId === query.dataSourceVersionId)?.configRevisionId
-    ])
-  );
   const groups = [
     sources,
-    { name: 'queries', versionsPath: 'query-versions', code: 'queryCode', items: queries, versions: queryVersions },
+    queries,
     {
       name: 'templates',
       versionsPath: 'template-versions',
@@ -354,11 +238,11 @@ export function createExchange(
     }
   ];
   function storeFor(group: (typeof groups)[number], item: Entry) {
-    return group === sources ? sources.store(item) : group;
+    return 'store' in group ? group.store(item) : group;
   }
   function publishQuery(item: Entry, version: Version) {
     const scope = version.securityScopeContract as Fields | null;
-    if (!scope) return; // The dataset editor lists tenant-scoped queries.
+    if (!scope || item.metadataScope !== 'APP' || version.dataScope !== 'TENANT') return; // The dataset editor lists tenant-scoped queries.
     const entry = {
       queryId: item.id,
       queryCode: String(item.queryCode),
@@ -392,7 +276,9 @@ export function createExchange(
         .map((row) => row.currentPublishedVersionId)
     );
     const currentQueries = new Set(
-      queries.filter((row) => row.enabled && row.metadataScope === 'APP').map((row) => row.currentPublishedVersionId)
+      queries.items
+        .filter((row) => row.enabled && row.metadataScope === 'APP')
+        .map((row) => row.currentPublishedVersionId)
     );
     return catalog.filter(
       (entry) => currentQueries.has(entry.queryVersionId) && available.has(entry.dataSourceVersionId)
@@ -550,7 +436,7 @@ export function createExchange(
         return null;
       }
       if (action !== 'versions') return;
-      if (pending && items !== queries) throw new MockFailure('已有待处理版本，请先处理后再创建');
+      if (pending && group !== queries) throw new MockFailure('已有待处理版本，请先处理后再创建');
       if (group === sources) requireSourcePolicy(body);
       const { credentialId, ...definition } = body;
       const version: Version = {
@@ -559,13 +445,13 @@ export function createExchange(
         versionNo: history.length + 1,
         resourceId: id,
         source: 'ONLINE',
-        resourceType: group === sources ? 'DATA_SOURCE' : items === queries ? 'QUERY' : 'TEMPLATE',
+        resourceType: group === sources ? 'DATA_SOURCE' : group === queries ? 'QUERY' : 'TEMPLATE',
         status: 'DRAFT',
         contentDigest: revision(),
         credentialsConfigured: true
       };
       if (group === sources) bindSource(item, version, credentialId);
-      if (items === queries) {
+      if (group === queries) {
         const target = record(sources.versions, (row) => row.versionId === body.dataSourceVersionId);
         const owner = record(sources.items, (row) => row.id === target.resourceId);
         if (item.metadataScope === 'APP' && owner.metadataScope !== 'APP') {
@@ -593,7 +479,7 @@ export function createExchange(
     const item = record(items, (row) => row.id === version.resourceId);
     if (method === 'GET' && !action)
       return group === sources ? { ...version, credentialsConfigured: configured(item, version) } : version;
-    if (action === 'selection' && method === 'GET' && items === queries) {
+    if (action === 'selection' && method === 'GET' && group === queries) {
       exportQuery(id);
       return { versionId: id, queryId: item.id, metadataScope: item.metadataScope, dataScope: version.dataScope };
     }
@@ -648,7 +534,7 @@ export function createExchange(
       if (previous) previous.status = 'ARCHIVED';
       version.status = 'PUBLISHED';
       item.currentPublishedVersionId = id;
-      if (items === queries) {
+      if (group === queries) {
         publishQuery(item, version);
       }
     } else if (action === 'reject' && version.status === 'PENDING_REVIEW') version.status = 'REJECTED';
@@ -683,7 +569,7 @@ export function createExchange(
     const source = record(group.versions, (row) => row.resourceId === item.id && row.versionId === sourceId);
     const prior = group.versions.find((row) => row.versionId === item.currentPublishedVersionId);
     const enabled = item.enabled;
-    const query = group.items === queries;
+    const query = group === queries;
     const revisionId = binding && String(binding.configRevisionId);
     if (query && !captures.some((c) => c.configRevisionId === revisionId && c.versionId === binding?.versionId)) {
       throw new MockFailure('发布依赖的数据源配置修订已失效', 409);
@@ -747,7 +633,7 @@ export function createExchange(
     const sourceVersion =
       resourceType === 'EXCHANGE_DATA_SOURCE'
         ? versionId
-        : record(queryVersions, (v) => v.versionId === queryId).dataSourceVersionId;
+        : record(queries.versions, (v) => v.versionId === queryId).dataSourceVersionId;
     const sourceId = record(sources.versions, (v) => v.versionId === sourceVersion).resourceId;
     return String(record(sources.items, (s) => s.id === sourceId).dataSourceCode);
   }
