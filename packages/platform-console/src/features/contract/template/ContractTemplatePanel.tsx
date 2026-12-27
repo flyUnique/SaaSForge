@@ -400,7 +400,7 @@ export function ContractTemplatePanel() {
       setDirectory(identityCatalog);
       const preferred = versionPage.items.find((item) => item.id === template.currentPublishedVersionId)
         ?? versionPage.items[0];
-      selectVersion(preferred, selectableSigningIdentities(identityCatalog));
+      selectVersion(preferred, selectableSigningIdentities(identityCatalog), documentCatalog);
     } catch {
       if (versionRequestRef.current !== requestId) return;
       setVersionListError('模板版本加载失败，请重新加载版本列表');
@@ -410,9 +410,11 @@ export function ContractTemplatePanel() {
   }
 
   function selectVersion(
-    version?: ContractTemplateVersion,
-    identityCatalog: ContractSigningIdentityCatalog = identities
+    row?: ContractTemplateVersion,
+    identityCatalog: ContractSigningIdentityCatalog = identities,
+    documentCatalog: ContractDocumentOptionCatalog = documents
   ) {
+    const version = row && canManage ? initializeEmptyDraft(row, documentCatalog, identityCatalog) : row;
     preview.reset();
     setPdfDocument(undefined);
     setSelectedVersion(version);
@@ -568,14 +570,13 @@ export function ContractTemplatePanel() {
           message.error('请先在 Document 模块发布模板和字段映射');
           return;
         }
-        const created = await createContractTemplateVersion(selectedTemplate.id, {
+        version = await createContractTemplateVersion(selectedTemplate.id, {
           versionName,
           documentTemplateId: firstDocument.documentTemplateId,
           documentRevisionId: firstDocument.documentRevisionId,
           documentMappingId: firstMapping.documentMappingId,
           changeSummary: '新建草稿'
         });
-        version = initializeFirstDraftVersion(created, firstDocument, firstMapping, identities);
       }
       setVersions((items) => [version, ...items]);
       selectVersion(version, identities);
@@ -1908,37 +1909,23 @@ function safeContractTemplatePreviewFingerprint(
   }
 }
 
-type ContractDocumentOption = ContractDocumentOptionCatalog['documents'][number];
-type ContractDocumentMappingOption = ContractDocumentOption['mappings'][number];
-
-function initializeFirstDraftVersion(
+// A draft is created before the user saves the first configuration. Reopening it
+// must use that exact document revision and mapping, without changing any saved choice.
+function initializeEmptyDraft(
   version: ContractTemplateVersion,
-  document: ContractDocumentOption,
-  mapping: ContractDocumentMappingOption,
+  catalog: ContractDocumentOptionCatalog,
   identities: ContractSigningIdentityCatalog
 ): ContractTemplateVersion {
-  const initial = buildInitialContractDraftConfiguration(document, mapping);
-  return {
-    ...version,
-    documentTemplateId: version.documentTemplateId || document.documentTemplateId,
-    documentRevisionId: version.documentRevisionId || document.documentRevisionId,
-    documentMappingId: version.documentMappingId || mapping.documentMappingId,
-    variableSchema: initial.variableSchema,
-    signerSchema: initial.signerSchema,
-    signFieldSchema: initial.signFieldSchema,
-    sampleData: initial.sampleData,
-    signingPolicy: version.signingPolicy
-      ? {
-        ...version.signingPolicy,
-        signMode: initial.signMode,
-        signDeadlineDays: initial.signDeadlineDays,
-        allowRuntimeSelection: initial.allowRuntimeSelection
-      }
-      : version.signingPolicy,
-    signingOptions: hasSigningOptions(version.signingOptions)
-      ? version.signingOptions
-      : buildDefaultSigningOptions(identities)
-  };
+  if (version.status !== 'DRAFT' || version.validationStatus !== 'NOT_VALIDATED' || version.previewInputHash ||
+    version.signerSchema.length || version.signFieldSchema.length || Object.keys(version.variableSchema).length ||
+    Object.keys(version.sampleData).length || hasSigningOptions(version.signingOptions)) return version;
+  const document = catalog.documents.find((item) =>
+    item.documentTemplateId === version.documentTemplateId && item.documentRevisionId === version.documentRevisionId
+  );
+  const mapping = document?.mappings.find((item) => item.documentMappingId === version.documentMappingId);
+  if (!document || !mapping) return version;
+  const { variableSchema, signerSchema, sampleData } = buildInitialContractDraftConfiguration(document, mapping);
+  return { ...version, variableSchema, signerSchema, sampleData, signingOptions: buildDefaultSigningOptions(identities) };
 }
 
 function nextDraftVersionName(versions: ContractTemplateVersion[]) {

@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { choose, openMenu, test } from './console';
 import { interrupt } from './mockTransport';
 
@@ -12,6 +12,15 @@ async function templates(page: Page) {
   const submit = () => page.getByRole('dialog').getByText('确定', { exact: true }).click();
   await expect(button('管理版本 服务协议')).toBeVisible();
   return { main, button, confirm, drawer, editor, submit };
+}
+
+async function placeFirstSigners(page: Page, editor: Locator) {
+  await editor.getByRole('tab', { name: '签署版面' }).click();
+  await editor.getByRole('button', { name: '刷新 PDF 预览' }).click();
+  const add = editor.getByRole('button', { name: '新增坐标签署区' });
+  await add.click();
+  await add.click();
+  await choose(page, editor.getByRole('combobox', { name: '签署角色', exact: true }), '客户方');
 }
 
 test('模板编辑可继续或放弃，停用时隐藏调试，保留历史的模板删除失败后可重新启用', async ({ consolePage: page }) => {
@@ -308,12 +317,7 @@ for (const kind of ['复制草稿', '新模板首版']) {
 
     if (fresh) {
       await expect(editor).toContainText('必须签署角色需要至少一个兼容的签署区');
-      await editor.getByRole('tab', { name: '签署版面' }).click();
-      await editor.getByRole('button', { name: '刷新 PDF 预览' }).click();
-      const add = editor.getByRole('button', { name: '新增坐标签署区' });
-      await add.click();
-      await add.click();
-      await choose(page, editor.getByRole('combobox', { name: '签署角色', exact: true }), '客户方');
+      await placeFirstSigners(page, editor);
       await save.click();
     }
     await expect(editor.getByRole('button', { name: '后端校验' })).toBeEnabled();
@@ -542,4 +546,57 @@ test('校验成功但列表回读失败时锁住旧草稿，重新加载后可�
   await expect(publish).toBeEnabled();
   await publish.click();
   await expect(editor).toContainText('已发布版本只读');
+});
+
+test('空白首版关闭重开和从空稿复制时仍按原文档映射初始化，保存后重开以实际选项为准', async ({ consolePage: page }) => {
+  const { main, button, submit, drawer, editor } = await templates(page);
+  await main.getByText('新增模板', { exact: true }).click();
+  const form = page.getByRole('dialog', { name: '新增合同模板' });
+  await form.getByLabel('模板编码').fill('INITIAL_REVIEW');
+  await form.getByLabel('模板名称').fill('首版回读验收');
+  await form.getByLabel('业务场景').fill('MOCK_REVIEW');
+  await submit();
+  const manage = button('管理版本 首版回读验收');
+  const create = drawer.getByText('新建草稿版本', { exact: true });
+  const close = async () => {
+    await editor.getByRole('button', { name: '关闭版本工作区' }).click();
+    await expect(editor).toBeHidden();
+    await expect(manage).toBeFocused();
+  };
+  const seal = editor.getByRole('checkbox', { name: '公司印', exact: true });
+  const edit = (name: string) => editor.getByRole('textbox', { name, exact: true });
+  const content = editor.getByRole('tab', { name: '变量与样例' });
+  async function checkInitial() {
+    await expect(editor.getByRole('checkbox', { name: '示例技术有限公司', exact: true })).toBeChecked();
+    await expect(editor.getByRole('checkbox', { name: '李言 / 经办人' })).toBeChecked();
+    await expect(seal).toBeChecked();
+    await content.click();
+    await expect(edit('变量 1 标识')).toHaveValue('customerName');
+    await expect(edit('角色 1 标识')).toHaveValue('OUR_COMPANY');
+    await expect(edit('角色 2 标识')).toHaveValue('CUSTOMER');
+    await editor.getByRole('tab', { name: '基础配置' }).click();
+  }
+  await manage.click();
+  await create.click();
+  await checkInitial();
+  await close();
+  await manage.click();
+  await drawer.getByRole('button', { name: '编辑版本 1' }).click();
+  await checkInitial();
+  await editor.getByText('返回版本列表', { exact: true }).click();
+  await create.click();
+  await checkInitial();
+  await seal.click();
+  await expect(seal).not.toBeChecked();
+  await content.click();
+  await edit('customerName 样例值').fill('首版演示企业');
+  await placeFirstSigners(page, editor);
+  await editor.getByRole('button', { name: '保存草稿' }).click();
+  await expect(editor.getByRole('button', { name: '后端校验' })).toBeEnabled();
+  await close();
+  await manage.click();
+  await drawer.getByRole('button', { name: '编辑版本 2' }).click();
+  await expect(seal).not.toBeChecked();
+  await content.click();
+  await expect(edit('customerName 样例值')).toHaveValue('首版演示企业');
 });
