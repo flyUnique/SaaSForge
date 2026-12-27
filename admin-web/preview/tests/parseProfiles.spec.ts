@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose } from './console';
+import { test, openMenu, choose, mockClipboard } from './console';
 
 async function newProfile(page: Page) {
   await openMenu(page, '/platform/file-parsing/profiles');
@@ -534,4 +534,84 @@ test('配置入口按钮只读出操作名，刷新不改变当前筛选', async
   await expect(keyword).toHaveValue('demo-batch');
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('批量文档解析');
+});
+
+test('解析配置复制当前版本可手选重试，详情进编辑再返回时还原分区、版本和筛选后的原行', async ({
+  consolePage: page
+}) => {
+  await mockClipboard(page, true);
+  await openMenu(page, '/platform/file-parsing/profiles');
+  const main = page.locator('main');
+  const button = (name: string) => main.getByRole('button', { name, exact: true });
+  const rows = main.locator('tr[data-row-key]:visible');
+  const keyword = main.getByLabel('关键字');
+  await keyword.fill('demo-batch');
+  await button('查询').click();
+  await expect(rows).toHaveCount(1);
+  const copy = button('复制当前版本');
+  await copy.click();
+  const raw = rows.getByRole('textbox', { name: '当前版本' });
+  await expect(raw).toHaveValue('301');
+  await raw.focus();
+  expect(
+    await raw.evaluate((el: HTMLInputElement) => el.value.substring(el.selectionStart ?? 0, el.selectionEnd ?? 0))
+  ).toBe('301');
+  await copy.click();
+  await expect(raw).toBeHidden();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('301');
+  const view = button('查看');
+  await view.click();
+  await page.getByRole('dialog').getByRole('button', { name: '查看完整详情' }).click();
+  await expect(main).toContainText('详情 · 批量文档解析');
+  const tab = main.getByRole('tab', { name: '质量与留存' });
+  await tab.click();
+  const score = main.getByLabel('最低质量分');
+  await expect(score).toBeDisabled();
+  const initial = await score.inputValue();
+  await button('编辑配置').click();
+  await expect(main).toContainText('编辑 · 批量文档解析');
+  await expect(score).toBeVisible();
+  await button('创建草稿').click();
+  await expect(score).toBeEnabled();
+  await score.fill('87');
+  const back = button('返回来源页面');
+  await back.click();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(back).toBeFocused();
+  await expect(score).toHaveValue('87');
+  await button('保存草稿').click();
+  await expect(page.getByText('草稿已保存')).toBeVisible();
+  await back.click();
+  await expect(page).toHaveURL(/\/profiles\/1\?versionId=301$/);
+  await expect(tab).toHaveAttribute('aria-selected', 'true');
+  await expect(score).toBeDisabled();
+  await expect(score).toHaveValue(initial);
+  await button('查看最新版本').click();
+  await expect(score).toHaveValue('87');
+  await expect(score).toBeDisabled();
+  await button('返回列表').click();
+  await expect(keyword).toHaveValue('demo-batch');
+  await expect(rows).toHaveCount(1);
+  await expect(view).toBeFocused();
+});
+
+test('解析配置抽屉切完整编辑先确认，继续编辑保留草稿，离开后从持久版本恢复并可返回', async ({ consolePage: page }) => {
+  const { drawer, main, edit } = await editBatchProfile(page, true);
+  await drawer.getByRole('button', { name: '创建草稿' }).click();
+  const pages = drawer.getByLabel('最大页数');
+  await expect(pages).toBeEnabled();
+  await pages.fill('39');
+  const full = drawer.getByRole('button', { name: '打开完整编辑' });
+  await full.click();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(pages).toHaveValue('39');
+  await expect(full).toBeFocused();
+  await full.click();
+  await page.getByRole('button', { name: '离开', exact: true }).click();
+  await expect(drawer).toBeHidden();
+  await expect(main).toContainText('编辑 · 批量文档解析');
+  await expect(main.getByLabel('最大页数')).toHaveValue('20');
+  await expect(main.getByLabel('最大页数')).toBeEnabled();
+  await main.getByRole('button', { name: '返回列表' }).click();
+  await expect(edit).toBeFocused();
 });
