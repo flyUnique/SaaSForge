@@ -270,7 +270,9 @@ describe('ReportResourceTable', () => {
 
   it('keeps the pressed action focused until WebKit dispatches the click', async () => {
     const user = userEvent.setup();
-    const onArchive = vi.fn<[ReportDefinitionSummary], Promise<void>>().mockResolvedValue(undefined);
+    const onArchive = vi.fn<[ReportDefinitionSummary], Promise<void>>(async () => {
+      expect(screen.getByRole('button', { name: '更多' })).toHaveFocus();
+    });
     renderTable({ onArchive });
     await user.click(await screen.findByRole('button', { name: '更多' }));
     await waitFor(() => expect(screen.getByRole('button', { name: '调度' })).toHaveFocus());
@@ -282,6 +284,7 @@ describe('ReportResourceTable', () => {
     fireEvent.mouseUp(label);
     fireEvent.click(label);
     expect(onArchive).toHaveBeenCalledTimes(1);
+    await onArchive.mock.results[0].value;
   });
 
   it('moves focus between secondary actions and returns to the trigger on Escape', async () => {

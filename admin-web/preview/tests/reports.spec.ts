@@ -352,6 +352,7 @@ test('已归档报表的详情只读，恢复后可从原来两个版本入口�
   };
   const inspect = async (enabled: boolean) => {
     await expect(row).toContainText(enabled ? '已启用' : '已归档');
+    await expect(button(row, '更多')).toBeFocused({ timeout: 2400 });
     const open = button(row, '详情');
     await open.click();
     await expect(drawer).toContainText('版本 2');
@@ -366,6 +367,32 @@ test('已归档报表的详情只读，恢复后可从原来两个版本入口�
   await inspect(false);
   await more('启用');
   await inspect(true);
+});
+
+test('更多菜单用键盘打开弹窗和发布抽屉，关闭后归位，跨页签操作聚焦目标页签', async ({ consolePage: page }) => {
+  const row = page.locator('tr[data-row-key]').filter({ hasText: '经营日报' });
+  const more = button(row, '更多');
+  const pop = page.getByRole('group', { name: '更多报表操作' });
+  const dialog = page.getByRole('dialog');
+  const open = async (name: string) => {
+    await more.press('Enter');
+    await expect(button(pop, '执行记录')).toBeFocused();
+    await button(pop, name).press('Enter');
+    await expect(pop).toBeHidden();
+  };
+  await open('归档');
+  await expect(button(dialog, '取消')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(more).toBeFocused({ timeout: 2400 });
+  await open('跨环境发布');
+  await expect(dialog).toContainText('经营日报 · v1');
+  await button(dialog, '关闭').first().press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(more).toBeFocused({ timeout: 2400 });
+  await open('调度');
+  await expect(page.getByRole('tab', { name: /定时计划/, selected: true })).toBeFocused();
+  await expect(page.locator('tr[data-row-key]')).toContainText('每日经营日报');
 });
 
 test('从更多操作取消和确认报表归档，按归档状态筛选，重新启用恢复运行入口', async ({ consolePage: page }) => {
@@ -383,10 +410,12 @@ test('从更多操作取消和确认报表归档，按归档状态筛选，重�
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect(dialog).toBeHidden();
   await expect(run).toBeEnabled();
+  await expect(more).toBeFocused({ timeout: 2400 });
   await action('归档');
   await dialog.getByRole('button', { name: '确认归档' }).click();
   await expect(row).toContainText('已归档');
   await expect(run).toHaveCount(0);
+  await expect(more).toBeFocused({ timeout: 2400 });
   async function checkStatus(enabled: boolean) {
     const history = button(row, '版本历史');
     await history.click();
@@ -403,6 +432,7 @@ test('从更多操作取消和确认报表归档，按归档状态筛选，重�
   await expect(page.locator('tr[data-row-key]')).toHaveCount(1);
   await action('启用');
   await expect(row).toBeHidden();
+  await expect(page.getByRole('region', { name: '报表', exact: true })).toBeFocused({ timeout: 2400 });
   await page.getByRole('button', { name: '重置', exact: true }).click();
   await expect(row).toContainText('已启用');
   await expect(run).toBeEnabled();

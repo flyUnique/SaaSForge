@@ -2,10 +2,11 @@ import { CopyableText } from '../../../shared/design/CopyableText';
 import { ClockCircleOutlined, EditOutlined, FileExcelOutlined, FileTextOutlined, MoreOutlined, PlayCircleOutlined, SearchOutlined } from '@ant-design/icons';
 import { Alert, Button, Form, Input, Popover, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { ReportDefinitionSummary, ReportListQuery } from '../../../entities/reporting/definitionTypes';
 import type { PageResult } from '../../../shared/api/pageTypes';
+import { captureOverlayOpener } from '../../../shared/hooks/useOverlayFocusRestore';
 import { formatDateTime } from '../../../shared/utils/dateTime';
 import { focusOverlayButtonOnMouseDown } from '../../../shared/utils/overlayFocus';
 import { getPopupContainer } from '../../../shared/utils/popupContainer';
@@ -166,11 +167,28 @@ function MoreActions({ children }: { children: ReactNode }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
+
+  useLayoutEffect(() => {
+    const button = trigger.current;
+    return () => {
+      // A status filter can remove this row on refresh.
+      if (button === document.activeElement) captureOverlayOpener(button)?.();
+    };
+  }, []);
+
   return <Popover trigger="click" placement="bottomRight" open={open} onOpenChange={setOpen}
     getPopupContainer={getPopupContainer}
-    afterOpenChange={visible => { if (visible) panel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus(); }}
+    afterOpenChange={visible => {
+      if (visible && open) panel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    }}
     content={<div className="report-action-popover" ref={panel} id={panelId} role="group" aria-label="更多报表操作"
       onMouseDown={focusOverlayButtonOnMouseDown}
+      onClickCapture={event => {
+        // A dialog must capture the persistent trigger before the menu item disappears.
+        if (event.target instanceof Element && event.target.closest('button:not(:disabled)')) {
+          trigger.current?.focus({ preventScroll: true });
+        }
+      }}
       onClick={() => setOpen(false)}
       onBlur={event => {
         const next = event.relatedTarget;
