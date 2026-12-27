@@ -11,7 +11,7 @@ import type { BiDashboardWidget } from '../../../packages/platform-console/src/e
 import ianaZoneIds from '../../../backend/saasforge-modules/bi/src/main/resources/io/saasforge/bi/domain/semantic/iana-zone-ids-2024a.txt?raw';
 import { reportDataset } from './reportDataset';
 import { chartIssues, semanticIssues, shapeChart } from './biChart';
-import { historyResult, publicationActions } from './history';
+import { historyResult, isEffectiveVersion, publicationActions } from './history';
 import { createShareSession, loadSharedPreview } from './sharing';
 import type { ResolveVersion } from './releaseCatalog';
 import type { createExchange } from './exchange';
@@ -51,10 +51,6 @@ function requireDimensionTime(fields: Fields) {
   } else if (fields.analysisTimeZone != null) {
     throw new MockFailure('日历日期和分类维度不支持分析时区');
   }
-}
-
-function bump(item: { versionNo: string }) {
-  item.versionNo = String(Number(item.versionNo) + 1);
 }
 
 function check(item: { versionNo: string }, expected: unknown) {
@@ -343,6 +339,17 @@ export function createBiDemo({
     if (issue) throw new MockFailure(issue.message, 400, issue.code);
   }
   const { resources, versions } = seed();
+  // Change times belong to metadata history, not the strict BI editor response.
+  const seededAt = new Date().toISOString();
+  const changeTimes = new WeakMap<Version | Summary, string>();
+  function recordChange<T extends Version | Summary>(item: T) {
+    changeTimes.set(item, new Date().toISOString());
+    return item;
+  }
+  function bump(item: Version | Summary) {
+    item.versionNo = String(Number(item.versionNo) + 1);
+    recordChange(item);
+  }
   const shares = createShareSession();
   let sequence = 100;
   const resource = (kind: Kind, id: unknown) => requireRecord(resources[kind].find((row) => row[kind + 'Id'] === id));
@@ -411,7 +418,7 @@ export function createBiDemo({
       revisionNo: 1
     };
     resources[kind].unshift(summary);
-    versions[kind].push(draft);
+    versions[kind].push(recordChange(draft));
     return draft;
   }
 
@@ -428,7 +435,7 @@ export function createBiDemo({
       status: 'DRAFT',
       validation: undefined
     };
-    versions[kind].push(draft);
+    versions[kind].push(recordChange(draft));
     return draft;
   }
 
@@ -488,7 +495,7 @@ export function createBiDemo({
         status: 'DRAFT',
         versionNo: String(Number(current.versionNo) + 1)
       };
-      versions[kind][versions[kind].indexOf(current)] = updated;
+      versions[kind][versions[kind].indexOf(current)] = recordChange(updated);
       return updated;
     }
     if (method === 'DELETE' && !action) {
@@ -799,7 +806,9 @@ export function createBiDemo({
         revisionNo: item.revisionNo,
         versionNo: item.versionNo,
         status: item.status,
-        effective: item.versionId === summary.currentPublishedVersionId,
+        native: true,
+        changedAt: changeTimes.get(item) ?? seededAt,
+        effective: isEffectiveVersion(summary, item.versionId, item.status),
         snapshot: snapshot(item),
         actions: publicationActions(item.status === 'DRAFT', Boolean(item.validation?.valid)),
         apply: () => changeVersion(kind, item.versionId, 'publish', request)
@@ -903,7 +912,7 @@ export function createBiDemo({
         prior.status = 'ARCHIVED';
         bump(prior);
       }
-      versions[kind].push(published);
+      versions[kind].push(recordChange(published));
       item.currentPublishedVersionId = published.versionId;
       item.enabled = true;
       bump(item);

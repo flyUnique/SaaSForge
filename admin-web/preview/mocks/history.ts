@@ -17,6 +17,15 @@ type Revision = {
   apply?: (action: string) => void;
 };
 
+// A resource can retain its published version while disabled.
+export function isEffectiveVersion(
+  parent: { enabled: boolean; currentPublishedVersionId?: unknown },
+  versionId: string,
+  status: string
+) {
+  return parent.enabled && parent.currentPublishedVersionId === versionId && status === 'PUBLISHED';
+}
+
 // The history, comparison and publication drawers read the same records as their owning editors.
 export function historyResult(
   { path, method, params, body }: DemoRequest,

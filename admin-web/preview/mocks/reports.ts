@@ -1,6 +1,6 @@
 import type { ResolveVersion } from './releaseCatalog';
 import type { createFilesDemo } from './files';
-import { historyResult, publicationActions } from './history';
+import { historyResult, isEffectiveVersion, publicationActions } from './history';
 import { nextOccurrence } from './scheduling';
 import type {
   ReportDefinitionPayload,
@@ -589,7 +589,7 @@ export function createReportsDemo(
             native: true,
             changedAt: row.updatedAt,
             status: row.status,
-            effective: report.enabled && row.status === 'PUBLISHED' && report.currentPublishedVersionId === row.id,
+            effective: isEffectiveVersion(report, row.id, row.status),
             snapshot: row.definition,
             actions: publicationActions(row.status === 'DRAFT', Boolean(row.validation?.successful)),
             apply: () =>

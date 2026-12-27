@@ -33,8 +33,15 @@ async function updateMetadata(page: Page, back: string, title: string, versions:
   await expect(dialog).toContainText('本周运营汇总');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
+  await expect(row).toContainText(/已启用|已停用/);
+  const enabled = await row.getByText('已启用', { exact: true }).isVisible();
   await row.getByText('版本历史').click();
   await expect(dialog).toContainText(versions + ' 条记录');
+  const entries = dialog.locator('.metadata-version-list li');
+  await expect(entries.filter({ hasText: '当前生效' })).toHaveCount(enabled ? 1 : 0);
+  await expect(entries.first()).toContainText('已发布');
+  await expect(entries.locator('time')).toHaveCount(versions);
+  await expect(entries.filter({ hasText: '已归档' })).toHaveCount(versions - 1);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 }

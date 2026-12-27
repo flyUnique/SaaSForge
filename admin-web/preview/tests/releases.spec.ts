@@ -1413,3 +1413,28 @@ test('正式应用后停用数据集，撤回预览定位本地版本冲突且�
   await expect(item).toContainText('本地版本已更新');
   await expect(item.getByText('启用', { exact: true })).toBeVisible();
 });
+
+test('撤回数据集后资源历史标明已撤销，恢复原发布版并保留归档版', async ({ consolePage: page }) => {
+  const { main, item } = await applyDataset(page);
+  await item.getByRole('link', { name: '发布中心' }).click();
+  await main.getByText('应用历史 · 1 次').click();
+  await main.getByText('预览撤回').click();
+  const drawer = page.getByRole('dialog').last();
+  await drawer.getByLabel('操作原因').fill('核对数据集历史');
+  await drawer.getByRole('button', { name: '确认撤回' }).click();
+  await expect(main).toContainText('应用历史 · 2 次');
+  await openMenu(page, '/platform/bi/datasets');
+  await expect(item).toContainText('已撤回正式应用');
+  const history = item.getByRole('button', { name: '版本历史' });
+  await history.click();
+  const entries = drawer.locator('.metadata-version-list li');
+  await expect(entries).toHaveCount(3);
+  await expect(entries.first()).toContainText('已撤销');
+  await expect(entries.last()).toContainText('已归档');
+  await expect(entries.filter({ hasText: '当前生效' })).toHaveCount(1);
+  await expect(entries.filter({ hasText: '当前生效' })).toContainText('版本 2');
+  await expect(entries.locator('time')).toHaveCount(3);
+  await expect(drawer).not.toContainText('WITHDRAWN');
+  await page.keyboard.press('Escape');
+  await expect(history).toBeFocused();
+});

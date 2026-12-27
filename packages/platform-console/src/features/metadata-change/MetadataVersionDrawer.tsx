@@ -13,7 +13,7 @@ import { chronologicalVersions, fieldLabel, formatField, parseContent, versionLa
 import './MetadataVersionDrawer.css';
 
 const operationLabels = { CREATE: '已创建', UPDATE: '已修改', DELETE: '已删除', RESTORE: '已恢复', BASELINE: '系统迁移基线' };
-const lifecycleLabels: Record<string, string> = { DRAFT: '草稿', HISTORICAL: '历史版本', DELETED: '已删除', PUBLISHED: '已发布', ARCHIVED: '已归档', REVOKED: '已撤销', ACTIVE: '已启用', INACTIVE: '已停用', ENABLED: '已启用', DISABLED: '已停用', STAGED: '待准入', RETIRED: '已退役', ABANDONED: '已放弃', PENDING_REVIEW: '待审核', REJECTED: '审核未通过' };
+const lifecycleLabels: Record<string, string> = { DRAFT: '草稿', HISTORICAL: '历史版本', DELETED: '已删除', PUBLISHED: '已发布', ARCHIVED: '已归档', REVOKED: '已撤销', WITHDRAWN: '已撤销', ACTIVE: '已启用', INACTIVE: '已停用', ENABLED: '已启用', DISABLED: '已停用', STAGED: '待准入', RETIRED: '已退役', ABANDONED: '已放弃', PENDING_REVIEW: '待审核', REJECTED: '审核未通过' };
 const defaultDataSource = { list: listMetadataVersions, get: getMetadataRevision, compare: compareMetadataVersions };
 export type MetadataVersionDataSource = {
   list: (identity: MetadataIdentity, page: PageQuery) => Promise<PageResult<MetadataRevision>>;

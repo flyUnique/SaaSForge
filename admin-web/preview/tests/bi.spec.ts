@@ -43,6 +43,15 @@ test('数据集按实际记录翻页，筛选和清空恢复查询，查看与�
   await expect(keyword).toHaveValue('待查询');
   await page.getByRole('button', { name: '刷新', exact: true }).click();
   await expect(rows).toContainText('已停用');
+  const history = rows.getByRole('button', { name: '版本历史' });
+  await history.click();
+  const versions = detail.locator('.metadata-version-list li');
+  await expect(versions).toHaveCount(1);
+  await expect(versions.filter({ hasText: '当前生效' })).toHaveCount(0);
+  await expect(versions).toContainText('已发布');
+  await expect(versions.locator('time')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(history).toBeFocused();
   await keyword.fill('不存在的记录');
   await keyword.press('Enter');
   await expect(rows).toHaveCount(0);
@@ -83,6 +92,11 @@ test('查看数据集版本，逐项比较新旧值并关闭抽屉', async ({ co
   await page.locator('tr[data-row-key="1"]').getByText('版本历史').click();
   const drawer = page.getByRole('dialog');
   await expect(drawer).toContainText('2 条记录');
+  const versions = drawer.locator('.metadata-version-list li');
+  await expect(versions.first()).toContainText('已发布');
+  await expect(versions.first()).toContainText('当前生效');
+  await expect(versions.last()).toContainText('已归档');
+  await expect(versions.locator('time')).toHaveCount(2);
   await drawer.getByLabel('查看版本 1', { exact: true }).click();
   await expect(drawer).toContainText('100');
   await drawer.getByRole('checkbox').first().check();
