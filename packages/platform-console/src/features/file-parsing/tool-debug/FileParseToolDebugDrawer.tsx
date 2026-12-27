@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Alert, App, Button, Card, Collapse, Input, Space, Spin, Typography, Upload } from 'antd';
 import { UploadOutlined } from '@ant-design/icons';
 import type { FileParseToolOption } from '../../../shared/api/fileParsingToolFlowApi';
@@ -6,6 +6,7 @@ import { fileParsingToolDebugApi, type FileParsingToolDebugApi, type ToolDebugTa
 import { getAuthSessionRevision, subscribeAuthSession } from '../../../shared/api/authSessionStorage';
 import { confirmCancelProps } from '../../../shared/design/confirmCancelProps';
 import { DetailDrawer, type DrawerFocusReturnTarget } from '../../../shared/design/DetailDrawer';
+import { focusDrawerResult } from '../../../shared/utils/overlayFocus';
 import { parseJsonSchemaSource } from '../../../shared/utils/jsonSchemaSource';
 import { parseJsonSource } from '../../../shared/utils/jsonSource';
 import { toolPresentation } from '../tool-catalog/fileParseToolCatalogModel';
@@ -39,6 +40,13 @@ function ToolDebugOwner({ tool, api = fileParsingToolDebugApi, canExecute, canRe
   const [lastRunDirty, setLastRunDirty] = useState(false);
   const [localError, setLocalError] = useState<string>();
   const [lookupId, setLookupId] = useState('');
+  const resultHeading = useRef<HTMLSpanElement>(null);
+  const errorFeedback = useRef<HTMLDivElement>(null);
+  const [submission, setSubmission] = useState<{ accepted: boolean; trigger: HTMLElement }>();
+  useLayoutEffect(() => {
+    if (!submission) return;
+    focusDrawerResult(submission.accepted ? resultHeading.current : errorFeedback.current, submission.trigger);
+  }, [submission]);
   const { clearValidation } = debug;
   const markDirty = useCallback(() => {
     setDirty(true);
@@ -61,34 +69,38 @@ function ToolDebugOwner({ tool, api = fileParsingToolDebugApi, canExecute, canRe
       modal.confirm({ title: '放弃未提交的输入？', content: '关闭后将开始新的编辑会话。已受理任务会继续执行，可凭运行编号查看。', okText: '放弃并关闭', ...confirmCancelProps('继续编辑'), onOk: onClose });
     } else onClose();
   }
-  async function execute(recover = false) {
+  function buildCommand() {
+    if (![inputSource, parametersSource].every(source => parseJsonSource(source).literal.startsWith('{'))) throw new Error('测试输入与工具参数必须是 JSON 对象');
+    const chosen = (capability?.targetKinds ?? []).map(kind => {
+      const source = parseJsonSource(targets[kind]!.executionSource);
+      const profile = source.children.executionProfile;
+      if (!profile) throw new Error('目标缺少有效执行配置，请刷新授权目录');
+      return `{"executionProfile":${profile.literal}}`;
+    });
+    const extraction = capability?.requiresOutputSchema ? `{"outputSchema":${outputSchema}${capability.targetKinds.includes('AI') ? `,"variables":${variablesSource}` : ''}}` : '{}';
+    const executionSource = mergeToolDebugSources(...chosen, configurationSource, extraction, capability?.inputKind === 'EXPRESSION' ? expressionSource : '{}');
+    return { inputSource, parametersSource, executionSource };
+  }
+  async function execute(trigger: HTMLElement, recover = false) {
     setLocalError(undefined);
+    let accepted = false;
     try {
-      if (recover) { const accepted = await debug.submit(); if (accepted) { setDirty(false); setLastRunDirty(false); } return; }
-      if (![inputSource, parametersSource].every(source => parseJsonSource(source).literal.startsWith('{'))) throw new Error('测试输入与工具参数必须是 JSON 对象');
-      const chosen = (capability?.targetKinds ?? []).map(kind => {
-        const source = parseJsonSource(targets[kind]!.executionSource);
-        const profile = source.children.executionProfile;
-        if (!profile) throw new Error('目标缺少有效执行配置，请刷新授权目录');
-        return `{"executionProfile":${profile.literal}}`;
-      });
-      const extraction = capability?.requiresOutputSchema ? `{"outputSchema":${outputSchema}${capability.targetKinds.includes('AI') ? `,"variables":${variablesSource}` : ''}}` : '{}';
-      const executionSource = mergeToolDebugSources(...chosen, configurationSource, extraction, capability?.inputKind === 'EXPRESSION' ? expressionSource : '{}');
-      const accepted = await debug.submit({ inputSource, parametersSource, executionSource });
+      accepted = !!(await debug.submit(recover ? undefined : buildCommand()));
       if (accepted) { setDirty(false); setLastRunDirty(false); }
     } catch (failure) { setLocalError(toolDebugError(failure)); }
+    setSubmission({ accepted, trigger });
   }
   function editor(label: string, value: string, update: (value: string) => void, schema?: Record<string, unknown>) {
     return <ToolDebugSourceEditor label={label} value={value} schema={schema} disabled={disabled} onChange={update} onDirty={markDirty} onValidityChange={value => setValidity(previous => previous[label] === value ? previous : ({ ...previous, [label]: value }))} />;
   }
-  return <DetailDrawer open title={`在线调试：${tool.descriptor.code}@${tool.descriptor.version}`} width={1120} styles={{ wrapper: { maxWidth: '100vw' } }} onClose={close} closable={!debug.pending} keyboard={!debug.pending} maskClosable={!debug.pending} returnFocusTo={returnFocusTo} destroyOnHidden footer={<Space wrap><Button aria-label="关闭" disabled={debug.pending} onClick={close}>关闭</Button>{debug.uncertain ? <Button type="primary" loading={debug.pending} onClick={() => { void execute(true); }}>查回本次运行</Button> : <Button type="primary" aria-label="执行工具" disabled={!ready || debug.pending} loading={debug.pending} onClick={() => { void execute(); }}>{debug.acceptedId ? '再次执行工具' : '执行工具'}</Button>}</Space>}>
+  return <DetailDrawer open title={`在线调试：${tool.descriptor.code}@${tool.descriptor.version}`} width={1120} styles={{ wrapper: { maxWidth: '100vw' } }} onClose={close} closable={!debug.pending} keyboard={!debug.pending} maskClosable={!debug.pending} returnFocusTo={returnFocusTo} destroyOnHidden footer={<Space wrap><Button aria-label="关闭" disabled={debug.pending} onClick={close}>关闭</Button>{debug.uncertain ? <Button type="primary" loading={debug.pending} onClick={event => { void execute(event.currentTarget, true); }}>查回本次运行</Button> : <Button type="primary" aria-label="执行工具" disabled={!ready || debug.pending} loading={debug.pending} onClick={event => { void execute(event.currentTarget); }}>{debug.acceptedId ? '再次执行工具' : '执行工具'}</Button>}</Space>}>
     <Space direction="vertical" size={16} style={{ width: '100%', minWidth: 0 }}>
       {fixtureLabel && <Alert type="warning" showIcon message={`交互原型 · ${fixtureLabel}`} description="本页面使用明确的 fixture transport，不调用后端或供应商。" />}
       <div><Typography.Title level={3} className="console-section-heading" style={{ margin: 0 }}>{toolPresentation(tool).name}</Typography.Title><Typography.Text type="secondary">固定工具 {tool.descriptor.code} · 精确版本 {tool.descriptor.version}</Typography.Text></div>
       {!canExecute && <Alert type="info" showIcon message="当前没有单工具执行权限，可以凭运行编号读取本人结果。" />}
       {!canRead && <Alert type="info" showIcon message="当前没有结果读取权限。提交后仅显示受理编号。" />}
       {debug.loading && <Spin aria-label="读取调试能力" />}
-      {(debug.error || localError) && <Alert type="error" showIcon message={localError ?? debug.error} action={!capability ? <Button onClick={debug.reload}>重试能力查询</Button> : undefined} />}
+      {(debug.error || localError) && <div ref={errorFeedback} role="group" aria-label="工具调试反馈" tabIndex={-1}><Alert type="error" showIcon message={localError ?? debug.error} action={!capability ? <Button onClick={debug.reload}>重试能力查询</Button> : undefined} /></div>}
       {capability && !capability.supported && <Alert type="warning" showIcon message={capability.unavailableReason ?? '此精确版本不支持独立调试'} description="请检查当前工具的调试能力与授权执行目标是否可用；仍可在下方读取本人历史运行。" />}
       {debug.uncertain && <Alert type="warning" showIcon message="提交响应尚未确认" description="本次输入已冻结。查回会使用原命令和原幂等键，不会发起新一轮执行。" />}
       <div className={`file-parse-tool-debug-grid${capability?.supported ? '' : ' file-parse-tool-debug-grid--read'}`}>
@@ -114,7 +126,7 @@ function ToolDebugOwner({ tool, api = fileParsingToolDebugApi, canExecute, canRe
           <Collapse items={[{ key: 'advanced', label: '高级执行配置', children: editor('其他执行配置', configurationSource, setConfigurationSource) }]} />
         </Space>}
         <Space direction="vertical" size={16} style={{ minWidth: 0, width: '100%', alignSelf: 'start' }}>
-          <Card size="small" title={lastRunDirty && debug.acceptedId ? '上次运行' : '当前工具运行'} style={{ minWidth: 0 }}>
+          <Card size="small" title={<span ref={resultHeading} tabIndex={-1}>{lastRunDirty && debug.acceptedId ? '上次运行' : '当前工具运行'}</span>} style={{ minWidth: 0 }}>
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
               {!debug.acceptedId && <Typography.Text type="secondary">{capability?.supported ? '填写输入并执行，结果将显示在这里。' : '当前执行不可用，仍可在下方读取本人历史运行。'}</Typography.Text>}
               {debug.acceptedId && !canRead && <Alert type="success" message={`已受理，运行编号：${debug.acceptedId}`} />}

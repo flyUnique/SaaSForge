@@ -26,12 +26,12 @@ export function restoreOverlayFocus(
 }
 
 /** A disabled action can leave focus on the drawer title. Do not take it back if the user continued editing. */
-export function focusDrawerResult(target: HTMLElement | null) {
+export function focusDrawerResult(target: HTMLElement | null, trigger?: HTMLElement) {
   if (!target?.isConnected || target.closest('[hidden], [inert], [aria-hidden="true"]')) return;
   const doc = target.ownerDocument;
   const active = doc.activeElement;
   const drawer = target.closest('[role="dialog"]');
-  if (active === doc.body || (drawer && (active === drawer.querySelector('[role="heading"][tabindex="-1"]')
+  if (active === trigger || active === doc.body || (drawer && (active === drawer.querySelector('[role="heading"][tabindex="-1"]')
       || (active?.matches(':disabled') && drawer.contains(active))))) {
     target.focus();
   }

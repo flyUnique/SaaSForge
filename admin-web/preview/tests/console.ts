@@ -136,7 +136,8 @@ export async function openMenu(page: Page, path: string) {
   if (!menu) throw new Error('找不到菜单 ' + path);
   const section = sections.find((s) => s.entries.some((e) => e.path === path));
   const route = section?.entries[0].path ?? path;
-  const item = page.locator('li[data-menu-id$="-' + route + '"]');
+  // 切回宽屏后 Ant Design 仍会缓存收起导航的弹层，只能点击当前可访问的菜单项。
+  const item = page.getByRole('menuitem').and(page.locator('li[data-menu-id$="-' + route + '"]'));
   if (path.startsWith('/platform/')) {
     // A just-collapsed submenu can still be visible while its parent is already closed.
     const group = page.locator('.ant-menu-submenu-title').filter({ hasText: menu.group });
