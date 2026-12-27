@@ -2,7 +2,7 @@ import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestor
 import { Alert, Card, Col, ConfigProvider, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import type { BrokerType, MessagingCatalog, MessagingKind, MessagingResource, MessagingRevision, MessagingScope } from '../../entities/messaging/types';
-import { messagingTimeoutSeconds } from '../../entities/messaging/settings';
+import { messagingCodePattern, messagingTimeoutSeconds } from '../../entities/messaging/settings';
 import { mutateMessaging } from '../../shared/api/messagingApi';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
@@ -11,6 +11,30 @@ import { MessagingRevisionPicker } from './MessagingRevisionPicker';
 import type { MessagingReferenceSelection } from './MessagingRevisionPicker';
 type Values = { code: string; name: string; brokerType: BrokerType; endpoints: string; securityProtocol: string; authentication: string; producerGroup: string; tls: boolean; credentialKind: string; virtualHost: string; managementEndpoint?: string; timeoutSeconds: number; secretChange: string; credentialId?: string; managementCredentialId?: string; channelCode: string; topic: string; tag: string; delayLevel?: number; exchange: string; routingKey: string; publishMode: string; workerGroup: string; consumerCode: string; groupName: string; queueName: string; bindingKey: string; initialPosition: string; concurrency: number };
 const names = { connections: '连接', bindings: '发送目标', subscriptions: '消费订阅' };
+const codeRule = {
+  required: true, pattern: messagingCodePattern, message: '请使用2–128位小写字母、数字、点、下划线或连字符'
+};
+
+function connectionFields(brokerType: BrokerType, revision?: MessagingRevision) {
+  const settings = revision?.settings;
+  const authenticated = brokerType === 'RABBITMQ'
+    || (brokerType === 'ROCKETMQ' && settings?.credentialKind === 'ACCESS_KEY')
+    || (brokerType === 'KAFKA' && settings?.securityProtocol?.startsWith('SASL_'));
+  return {
+    brokerType,
+    securityProtocol: settings?.securityProtocol ?? 'PLAINTEXT',
+    authentication: settings?.authentication ?? 'NONE',
+    producerGroup: settings?.producerGroup ?? 'saasforge-publisher',
+    tls: settings?.tls ?? false,
+    credentialKind: settings?.credentialKind ?? 'NONE',
+    virtualHost: settings?.virtualHost ?? '/',
+    managementEndpoint: settings?.managementEndpoint,
+    secretChange: authenticated ? (revision?.credentialConfigured ? 'KEEP' : 'BIND') : 'CLEAR',
+    credentialId: undefined,
+    managementCredentialId: undefined
+  };
+}
+
 const options = (values: string[]) => values.map(value => ({ value, label: value }));
 export function MessagingEditor({ kind, scope, resource, revision, catalog, onClose, onSaved, opener }: { opener?: HTMLElement; kind: MessagingKind; scope: MessagingScope; resource?: MessagingResource; revision?: MessagingRevision; catalog?: MessagingCatalog; onClose: () => void; onSaved: () => void }) {
   useOverlayFocusRestore(true, opener);
@@ -31,10 +55,10 @@ export function MessagingEditor({ kind, scope, resource, revision, catalog, onCl
   useEffect(() => {
     const settings = revision?.settings; const destination = revision?.destination; const consumer = revision?.consumerSettings;
     const seconds = settings ? messagingTimeoutSeconds(settings.timeout) : 5;
-    const configuredAuth = settings?.brokerType === 'RABBITMQ'
-      || settings?.brokerType === 'ROCKETMQ' && settings.credentialKind === 'ACCESS_KEY'
-      || settings?.brokerType === 'KAFKA' && settings.authentication !== 'NONE';
-    form.setFieldsValue({ code: resource?.code, name: resource?.name, brokerType: settings?.brokerType ?? 'KAFKA', endpoints: settings?.endpoints.join('\n'), securityProtocol: settings?.securityProtocol ?? 'PLAINTEXT', authentication: settings?.authentication ?? 'NONE', producerGroup: settings?.producerGroup ?? 'saasforge-publisher', tls: settings?.tls ?? false, credentialKind: settings?.credentialKind ?? 'NONE', virtualHost: settings?.virtualHost ?? '/', managementEndpoint: settings?.managementEndpoint, timeoutSeconds: seconds, secretChange: configuredAuth ? (revision?.credentialConfigured ? 'KEEP' : 'BIND') : 'CLEAR', credentialId: undefined, managementCredentialId: undefined,
+    form.setFieldsValue({
+      code: resource?.code, name: resource?.name,
+      ...connectionFields(settings?.brokerType ?? 'KAFKA', revision),
+      endpoints: settings?.endpoints.join('\n'), timeoutSeconds: seconds,
       channelCode: resource?.channelCode, topic: destination?.topic, tag: destination?.tag ?? '*', delayLevel: destination?.delayLevel, exchange: destination?.exchange, routingKey: destination?.routingKey, publishMode: revision?.publishMode ?? 'RELIABLE_OUTBOX', workerGroup: revision?.workerGroup ?? resource?.workerGroup ?? '', consumerCode: consumer?.consumerCode, groupName: consumer?.groupName ?? 'workers', queueName: consumer?.queueName, bindingKey: consumer?.bindingKey, initialPosition: consumer?.initialPosition ?? 'EARLIEST', concurrency: consumer?.concurrency ?? 1 });
   }, [resource, revision, form]);
   async function save(values: Values) {
@@ -68,7 +92,7 @@ export function MessagingEditor({ kind, scope, resource, revision, catalog, onCl
           <Card title="基本信息" size="small">
             <Row gutter={12}>
               <Col xs={24} sm={12}>
-                <Form.Item name="code" label="配置编码" rules={[{ required: true, pattern: /^[a-z0-9][a-z0-9._-]{1,127}$/, message: '请使用2–128位小写字母、数字、点、下划线或连字符' }]}>
+                <Form.Item name="code" label="配置编码" rules={[codeRule]}>
                   <Input aria-label="配置编码" disabled={Boolean(resource) || editor.pending} />
                 </Form.Item>
               </Col>
@@ -79,11 +103,11 @@ export function MessagingEditor({ kind, scope, resource, revision, catalog, onCl
             <Card title="Broker 连接" size="small">
               <Row gutter={12}>
                 <Col xs={24} sm={12}>
-                  <Form.Item name="brokerType" label="Broker 类型"><Select aria-label="Broker 类型" disabled={Boolean(resource) || editor.pending} options={options(['KAFKA', 'ROCKETMQ', 'RABBITMQ'])} onChange={value => { form.setFieldsValue({ secretChange: value === 'RABBITMQ' ? 'BIND' : 'CLEAR', credentialId: undefined, managementCredentialId: undefined }); }} /></Form.Item>
+                  <Form.Item name="brokerType" label="Broker 类型"><Select aria-label="Broker 类型" disabled={Boolean(resource) || editor.pending} options={options(['KAFKA', 'ROCKETMQ', 'RABBITMQ'])} onChange={value => form.setFieldsValue(connectionFields(value))} /></Form.Item>
                 </Col>
                 <Col xs={24} sm={12}>
                   <Form.Item name="timeoutSeconds" label="超时（秒）" extra="新修订使用 1–300 的整数秒。" rules={[{ required: true, type: 'integer', min: 1, max: 300, message: '请选择 1–300 的整数秒' }]}>
-                    <InputNumber aria-label="超时（秒）" min={1} max={300} precision={0} style={{ width: '100%' }} />
+                    <InputNumber aria-label="超时（秒）" style={{ width: '100%' }} />
                   </Form.Item>
                 </Col>
               </Row>
@@ -93,9 +117,13 @@ export function MessagingEditor({ kind, scope, resource, revision, catalog, onCl
               <Row gutter={12}>
                 {broker === 'KAFKA' ? <>
                   <Col xs={24} sm={12}><Form.Item name="securityProtocol" label="安全协议"><Select aria-label="安全协议" options={options(['PLAINTEXT', 'SSL', 'SASL_PLAINTEXT', 'SASL_SSL'])} onChange={value => { const sasl = value.startsWith('SASL_'); form.setFieldsValue({ authentication: sasl ? 'PLAIN' : 'NONE', secretChange: sasl ? 'BIND' : 'CLEAR', credentialId: undefined }); }} /></Form.Item></Col>
-                  <Col xs={24} sm={12}><Form.Item name="authentication" label="认证方式"><Select aria-label="认证方式" options={options(protocol?.startsWith('SASL_') ? (capability?.authenticationModes.filter(value => value !== 'NONE') ?? ['PLAIN', 'SCRAM-SHA-256', 'SCRAM-SHA-512']) : ['NONE'])} onChange={value => form.setFieldValue('secretChange', value === 'NONE' ? 'CLEAR' : 'BIND')} /></Form.Item></Col>
+                  <Col xs={24} sm={12}><Form.Item name="authentication" label="认证方式"><Select aria-label="认证方式" options={options(protocol?.startsWith('SASL_') ? (capability?.authenticationModes.filter(value => value !== 'NONE') ?? ['PLAIN', 'SCRAM-SHA-256', 'SCRAM-SHA-512']) : ['NONE'])} onChange={value => form.setFieldsValue({ secretChange: value === 'NONE' ? 'CLEAR' : 'BIND', credentialId: undefined })} /></Form.Item></Col>
                 </> : broker === 'ROCKETMQ' ? <>
-                  <Col xs={24} sm={12}>{field('producerGroup', '生产者组')}</Col>
+                  <Col xs={24} sm={12}>
+                    <Form.Item name="producerGroup" label="生产者组" rules={[codeRule]}>
+                      <Input aria-label="生产者组" />
+                    </Form.Item>
+                  </Col>
                   <Col xs={24} sm={12}><Form.Item name="credentialKind" label="认证方式"><Select aria-label="认证方式" options={options(['NONE', 'ACCESS_KEY'])} onChange={value => form.setFieldsValue({ secretChange: value === 'ACCESS_KEY' ? 'BIND' : 'CLEAR', credentialId: undefined })} /></Form.Item></Col>
                 </> : <>
                   <Col xs={24} sm={12}>{field('virtualHost', 'Virtual Host')}</Col>

@@ -3,6 +3,7 @@ import type {
   MessagingSettings
 } from '../../../packages/platform-console/src/entities/messaging/types';
 import type { createCredentialsDemo } from './credentials';
+import { messagingCodePattern } from '../../../packages/platform-console/src/entities/messaging/settings';
 import { httpEndpoint } from './httpTarget';
 import { MockFailure, type Fields } from './runtime';
 
@@ -16,6 +17,14 @@ type Slot = {
 type Binding = Slot & { id: string; version: string; generation: string };
 
 function normalize(input: Settings) {
+  if (!Number.isInteger(input.timeoutSeconds) || input.timeoutSeconds < 1 || input.timeoutSeconds > 300)
+    throw new MockFailure('请选择 1–300 的整数秒');
+  if (input.brokerType === 'ROCKETMQ') {
+    if (!messagingCodePattern.test(input.producerGroup ?? '')) throw new MockFailure('生产者组编码无效');
+    if (input.tls) throw new MockFailure('RocketMQ 不支持连接级 TLS');
+  }
+  if (input.brokerType === 'KAFKA' && input.securityProtocol?.startsWith('SASL_') !== (input.authentication !== 'NONE'))
+    throw new MockFailure('Kafka 安全协议和认证方式不匹配');
   const endpoints = [...new Set(input.endpoints)];
   if (!input.endpoints.length || input.endpoints.length > 32) throw new MockFailure('请填写 1 至 32 个连接地址');
   for (const endpoint of endpoints) {
@@ -36,8 +45,6 @@ function normalize(input: Settings) {
       throw new MockFailure('管理 API 仅支持服务地址');
     settings.managementEndpoint = url.origin;
   }
-  if (input.brokerType === 'ROCKETMQ' && input.tls && input.credentialKind === 'ACCESS_KEY')
-    throw new MockFailure('RocketMQ ACL 不支持连接级 TLS');
   return settings;
 }
 

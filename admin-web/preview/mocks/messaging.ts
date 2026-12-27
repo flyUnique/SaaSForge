@@ -18,15 +18,35 @@ import type { createCredentialsDemo } from './credentials';
 
 const now = () => new Date().toISOString();
 const catalog = {
-  brokers: ['KAFKA', 'RABBITMQ', 'ROCKETMQ'].map((brokerType) => ({
-    brokerType,
-    capabilities: {
-      authenticationModes: ['NONE', 'PLAIN', 'SCRAM-SHA-256', 'SCRAM-SHA-512'],
-      credentialKinds: ['NONE', 'ACCESS_KEY'],
-      tlsSupported: true,
-      tlsPolicy: 'OPTIONAL'
+  brokers: [
+    {
+      brokerType: 'KAFKA',
+      capabilities: {
+        authenticationModes: ['NONE', 'PLAIN', 'SCRAM-SHA-256', 'SCRAM-SHA-512'],
+        credentialKinds: ['NONE', 'USERNAME_PASSWORD'],
+        tlsSupported: true,
+        tlsPolicy: 'JVM_DEFAULT_TRUST_WITH_HOSTNAME_VERIFICATION'
+      }
+    },
+    {
+      brokerType: 'RABBITMQ',
+      capabilities: {
+        authenticationModes: ['USERNAME_PASSWORD'],
+        credentialKinds: ['USERNAME_PASSWORD'],
+        tlsSupported: true,
+        tlsPolicy: 'JVM_DEFAULT_TRUST_WITH_HOSTNAME_VERIFICATION'
+      }
+    },
+    {
+      brokerType: 'ROCKETMQ',
+      capabilities: {
+        authenticationModes: ['NONE', 'ACL'],
+        credentialKinds: ['NONE', 'ACCESS_KEY'],
+        tlsSupported: false,
+        tlsPolicy: 'UNSUPPORTED_PER_CONNECTION'
+      }
     }
-  })),
+  ],
   channels: [
     { code: 'async-job', reliableRequired: true },
     { code: 'audit', reliableRequired: false }

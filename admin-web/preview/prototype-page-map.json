@@ -219,7 +219,7 @@
         "httpProfiles.spec.ts",
         "agentResources.spec.ts",
         "agentRecovery.spec.ts",
-        "messagingRevisions.spec.ts",
+        "messagingConnections.spec.ts",
         "messageAccounts.spec.ts",
         "linkedTabs.spec.ts"
       ]
@@ -452,6 +452,7 @@
       "tests": [
         "messaging.spec.ts",
         "messagingRevisions.spec.ts",
+        "messagingConnections.spec.ts",
         "messagesHttp.spec.ts"
       ]
     },
@@ -464,6 +465,7 @@
       "tests": [
         "messaging.spec.ts",
         "messagingRevisions.spec.ts",
+        "messagingConnections.spec.ts",
         "messagesHttp.spec.ts"
       ]
     },
@@ -487,6 +489,7 @@
       "tests": [
         "messaging.spec.ts",
         "messagingRevisions.spec.ts",
+        "messagingConnections.spec.ts",
         "messagesHttp.spec.ts"
       ]
     },
