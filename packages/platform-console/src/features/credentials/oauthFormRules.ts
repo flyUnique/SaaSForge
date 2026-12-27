@@ -13,6 +13,14 @@ export function endpointRule(maxLength = 1024): Rule {
   };
 }
 
+export const clientAuthenticationRule: Rule = ({ getFieldValue }) => ({
+  validator: async (_, value?: string) => {
+    if (getFieldValue('grantType') === 'CLIENT_CREDENTIALS' && value === 'NONE') {
+      throw new Error('客户端凭据模式需要客户端认证');
+    }
+  }
+});
+
 export const expiryRule: Rule = {
   validator: async (_, value?: string) => {
     if (value && (!/^[1-9]\d*$/.test(value) || Number(value) > 366 * 24 * 60 * 60)) {

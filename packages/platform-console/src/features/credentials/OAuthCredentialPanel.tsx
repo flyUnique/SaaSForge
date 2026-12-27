@@ -1,4 +1,5 @@
 import { CopyableText } from '../../shared/design/CopyableText';
+import { useConfirmAction } from '../../shared/design/useFeedback';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
@@ -14,7 +15,7 @@ import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { usePermission } from '../permissions/usePermission';
 import {
-  endpointRule, expiryRule, oauthWords as words, permittedValuesRule, primaryAudienceRule, tlsBindingRule
+  clientAuthenticationRule, endpointRule, expiryRule, oauthWords as words, permittedValuesRule, primaryAudienceRule, tlsBindingRule
 } from './oauthFormRules';
 
 type Values={issuer:string;clientId:string;grantType:OAuthConfiguration['grantType'];clientAuthentication:OAuthConfiguration['clientAuthentication'];token:string;authorization?:string;revocation?:string;scopes:string;audiences:string;fixedTtlSeconds?:string;timeoutSeconds:number;maximumResponseBytes:number;tlsBindingId?:string;allowPrivateNetwork:boolean;certificateBoundAccessTokens:boolean;responseMode:'QUERY'|'FORM_POST';supportsIssuerParameter:boolean;audienceParameter:'NONE'|'AUDIENCE'|'RESOURCE';assertionKeyId?:string;accessType?:string;prompt?:string};
@@ -47,6 +48,12 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
  const canPrivate = usePermission(['credential:oauth:private-network']);
  const epoch=useRef(0);const invalidate=useCallback(()=>{epoch.current++;},[]);const lock=useSubmissionLock();const editor=useEditorInteraction({open:true,identity:credential.id,onClose:()=>undefined});
  const [connectionDirty, setConnectionDirty] = useState(false);
+ const confirm = useConfirmAction();
+ function resetConnectionDraft() {
+   connectionForm.resetFields();
+   setConnectionDirty(false);
+   setConnectionOpen(false);
+ }
  const dirty = editor.dirty || connectionDirty;
  const submitting = editor.pending || lock.pending;
  const pending = submitting || loading;
@@ -99,13 +106,42 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
    }
  }, [credential.id, form, applyRegistration, markClean, setEditorError]);
  useEffect(()=>{void load();return invalidate;},[load,invalidate]);
- async function save(v:Values){return editor.submit(async current=>{const configuration:OAuthConfiguration={issuer:v.issuer,clientId:v.clientId,grantType:v.grantType,clientAuthentication:v.clientAuthentication,endpoints:{token:v.token,authorization:v.grantType==='AUTHORIZATION_CODE'?v.authorization:undefined,revocation:v.revocation||undefined},allowedScopes:words(v.scopes),allowedAudiences:words(v.audiences),tokenPolicy:{fixedTtlSeconds:v.fixedTtlSeconds||undefined,timeoutSeconds:v.timeoutSeconds,maximumResponseBytes:v.maximumResponseBytes,tlsBindingId:v.tlsBindingId||undefined,allowPrivateNetwork:v.allowPrivateNetwork,certificateBoundAccessTokens:v.certificateBoundAccessTokens},authorizationPolicy:{responseMode:v.grantType==='AUTHORIZATION_CODE'?v.responseMode:'QUERY',supportsIssuerParameter:v.grantType==='AUTHORIZATION_CODE'&&v.supportsIssuerParameter,audienceParameter:v.audienceParameter,assertionKeyId:v.clientAuthentication==='PRIVATE_KEY_JWT'?v.assertionKeyId:undefined,parameters:v.grantType==='AUTHORIZATION_CODE'?{...(v.accessType?{access_type:v.accessType}:{}),...(v.prompt?{prompt:v.prompt}:{})}:{}}};const saved=await saveOAuthRegistration(credential.id,configuration,credential.versionNo,registration?.versionNo??'0');if(current()){
-   editor.markClean();
-   applyRegistration(saved);
-   if (saved.versionNo !== registration?.versionNo || saved.id !== registration?.id) setConnections([]);
-   await onChanged();
-   if (current()) await load();
- }},form);}
+ async function save(v: Values) {
+   return editor.submit(async current => {
+     const usesCode = v.grantType === 'AUTHORIZATION_CODE';
+     if (!usesCode && connectionDirty && !await confirm({
+       title: '切换到客户端凭据并放弃连接草稿？',
+       content: '保存成功后将清空未提交的授权连接，已创建的连接仍可在列表中查看。',
+       okText: '放弃草稿并保存', cancelText: '继续编辑', danger: true
+     })) return;
+     if (!current()) return;
+     const configuration: OAuthConfiguration = {
+       issuer: v.issuer, clientId: v.clientId, grantType: v.grantType, clientAuthentication: v.clientAuthentication,
+       endpoints: { token: v.token, authorization: usesCode ? v.authorization : undefined, revocation: v.revocation || undefined },
+       allowedScopes: words(v.scopes), allowedAudiences: words(v.audiences),
+       tokenPolicy: {
+         fixedTtlSeconds: v.fixedTtlSeconds || undefined, timeoutSeconds: v.timeoutSeconds,
+         maximumResponseBytes: v.maximumResponseBytes, tlsBindingId: v.tlsBindingId || undefined,
+         allowPrivateNetwork: v.allowPrivateNetwork, certificateBoundAccessTokens: v.certificateBoundAccessTokens
+       },
+       authorizationPolicy: {
+         responseMode: usesCode ? v.responseMode : 'QUERY', supportsIssuerParameter: usesCode && v.supportsIssuerParameter,
+         audienceParameter: v.audienceParameter, assertionKeyId: v.clientAuthentication === 'PRIVATE_KEY_JWT' ? v.assertionKeyId : undefined,
+         parameters: usesCode ? {
+           ...(v.accessType ? { access_type: v.accessType } : {}), ...(v.prompt ? { prompt: v.prompt } : {})
+         } : {}
+       }
+     };
+     const saved = await saveOAuthRegistration(credential.id, configuration, credential.versionNo, registration?.versionNo ?? '0');
+     if (!current()) return;
+     if (!usesCode && (connectionDirty || connectionOpen)) resetConnectionDraft();
+     editor.markClean();
+     applyRegistration(saved);
+     if (saved.versionNo !== registration?.versionNo || saved.id !== registration?.id) setConnections([]);
+     await onChanged();
+     if (current()) await load();
+   }, form);
+ }
  async function action(operation:()=>Promise<unknown>){return lock.run(async()=>{const token=epoch.current;setError(undefined);setRevocation(undefined);try{await operation();if(token===epoch.current){const result=await listCredentialConnections(credential.id);if(token===epoch.current)setConnections(result);}}catch{if(token===epoch.current)setError('OAuth 操作失败，请刷新状态后重试。');}finally{if(token===epoch.current)restoreFocus.current=true;}});}
  async function authorize(c:CredentialConnection){if(!registration)return;return action(async()=>{const token=epoch.current;const result=await startCredentialAuthorization(c);if(token!==epoch.current)return;const uri=new URL(result.authorizationUrl);if(uri.protocol!=='https:')throw Error('invalid authorization URI');setAttempt({id:result.attemptId,connectionId:c.id,status:'等待授权',url:uri.href,versionNo:registration.versionNo,registrationId:registration.id});window.open(uri.href,'_blank','noopener,noreferrer');});}
  useEffect(() => {
@@ -162,7 +198,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
        <Col xs={24} sm={12}><Form.Item name="grantType" label="授权方式" rules={[{ required: true }]}>
          <Select options={[{ value: 'CLIENT_CREDENTIALS', label: '客户端凭据' }, { value: 'AUTHORIZATION_CODE', label: '授权码' }]} />
        </Form.Item></Col>
-       <Col xs={24} sm={12}><Form.Item name="clientAuthentication" label="客户端认证" rules={[{ required: true }]}>
+       <Col xs={24} sm={12}><Form.Item name="clientAuthentication" label="客户端认证" dependencies={['grantType']} rules={[{ required: true }, clientAuthenticationRule]}>
          <Select options={[
            { value: 'CLIENT_SECRET_BASIC', label: 'HTTP Basic' },
            { value: 'CLIENT_SECRET_POST', label: '请求体密钥' },
@@ -255,9 +291,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
        <Form name="credential-oauth-connection" form={connectionForm} onValuesChange={() => setConnectionDirty(true)} layout="vertical" disabled={pending}
          scrollToFirstError={{ focus: true }} onFinish={v => action(async () => {
            await createCredentialConnection(credential.id, v.code, words(v.scopes), words(v.audiences), v.primaryAudience || undefined);
-           connectionForm.resetFields();
-           setConnectionDirty(false);
-           setConnectionOpen(false);
+           resetConnectionDraft();
          })}>
          <Form.Item name="code" label="连接编码" rules={[{ required: true, whitespace: true, max: 128 }]}><Input /></Form.Item>
          <Row gutter={12}>

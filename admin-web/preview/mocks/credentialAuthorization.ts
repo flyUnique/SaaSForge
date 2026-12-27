@@ -4,11 +4,15 @@ import type {
   CredentialMaterial,
   OAuthRegistration
 } from '../../../packages/platform-console/src/entities/credential/types';
-import { advance, MockFailure, record, type DemoRequest } from './runtime';
+import { advance, MockFailure, nextRevision, record, type DemoRequest } from './runtime';
 import { isCredentialActive, requireActiveCredential, type createVisibleBindings } from './credentialBindings';
 import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
 
 export const authorizationOrigin = 'https://authorization.invalid';
+
+function callbackUri(id: string) {
+  return `${authorizationOrigin}/api/v1/credential-oauth/callback/${id}`;
+}
 
 // The service compares scope and audience sets, independent of ordering in the editor.
 function configurationKey(configuration: OAuthRegistration['configuration']) {
@@ -29,11 +33,12 @@ export function createAuthorization(
     ['504', 'CLIENT_SECRET_BASIC']
   ]);
   const registrations = new Map<string, OAuthRegistration>();
+  const demoRegistration = '40';
   registrations.set('504', {
-    id: '40',
+    id: demoRegistration,
     versionNo: '1',
     policyGeneration: '1',
-    callbackUri: authorizationOrigin + '/callback',
+    callbackUri: callbackUri(demoRegistration),
     configuration: {
       issuer: authorizationOrigin,
       clientId: 'demo',
@@ -86,8 +91,8 @@ export function createAuthorization(
   function changeStatus(connection: CredentialConnection, status: CredentialConnection['status']) {
     endAttempts(connection.id);
     connection.status = status;
-    connection.generation = String(Number(connection.generation) + 1);
-    connection.versionNo = String(Number(connection.versionNo) + 1);
+    connection.generation = nextRevision(connection.generation);
+    connection.versionNo = nextRevision(connection.versionNo);
   }
 
   function replace(id: string, material: CredentialMaterial) {
@@ -142,6 +147,8 @@ export function createAuthorization(
       const versionNo = advance(credential.versionNo, body.versionNo);
       const registrationVersion = advance(registration?.versionNo ?? '0', body.registrationVersionNo);
       const configuration = body.configuration as OAuthRegistration['configuration'];
+      if (configuration.grantType === 'CLIENT_CREDENTIALS' && configuration.clientAuthentication === 'NONE')
+        throw new MockFailure('客户端凭据模式需要客户端认证');
       if (configuration.clientAuthentication !== methods.get(id))
         throw new MockFailure('客户端认证方式与凭据材料不一致');
       const bindingId = configuration.tokenPolicy.tlsBindingId;
@@ -159,12 +166,13 @@ export function createAuthorization(
       }
       if (registration && configurationKey(configuration) === configurationKey(registration.configuration))
         return registration;
+      const registrationId = registration?.id ?? String(++sequence);
       const updated = {
-        id: registration?.id ?? String(++sequence),
+        id: registrationId,
         versionNo: registration ? registrationVersion : '0',
-        policyGeneration: registration ? String(Number(credential.policyGeneration) + 1) : credential.policyGeneration,
+        policyGeneration: registration ? nextRevision(credential.policyGeneration) : credential.policyGeneration,
         configuration,
-        callbackUri: authorizationOrigin + '/callback'
+        callbackUri: callbackUri(registrationId)
       };
       registrations.set(id, updated);
       if (!registration) return updated;
@@ -288,7 +296,7 @@ export function createAuthorization(
         attempt.status = valid && data === 'approve' ? 'SUCCEEDED' : 'FAILED';
         if (attempt.status === 'SUCCEEDED') {
           connection.status = 'READY';
-          connection.versionNo = String(Number(connection.versionNo) + 1);
+          connection.versionNo = nextRevision(connection.versionNo);
         }
         channel.close();
       };

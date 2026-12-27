@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { mockClipboard, openMenu, test } from './console';
+import { choose, mockClipboard, openMenu, test } from './console';
 import { holdRead, interrupt } from './mockTransport';
 
 async function openOAuth(page: Page) {
@@ -233,7 +233,7 @@ test('首次读取配置失败后重试，不可编辑空白配置，恢复后�
   await expect(client).toBeEnabled();
   await expect(detail).not.toContainText('OAuth 配置加载失败');
   const label = '复制提供方回调地址';
-  const callback = 'https://authorization.invalid/callback';
+  const callback = 'https://authorization.invalid/api/v1/credential-oauth/callback/40';
   await detail.getByRole('button', { name: label }).click();
   const manual = detail.getByRole('textbox', { name: '提供方回调地址' });
   await expect(manual).toHaveValue(callback);
@@ -270,4 +270,64 @@ test('放弃并重载 OAuth 配置遇到中断时保留输入和离开保护，�
   await close.click();
   await expect(detail).toBeHidden();
   await expect(abandon).toBeHidden();
+});
+
+test('客户端凭据要求客户端认证，切回授权码后恢复授权端点和允许的认证选项', async ({ consolePage: page }) => {
+  const detail = await openOAuth(page);
+  const grant = detail.getByRole('combobox', { name: '授权方式' });
+  const auth = detail.getByRole('combobox', { name: '客户端认证' });
+  const endpoint = detail.getByLabel('授权端点');
+  const invalid = detail.getByText('客户端凭据模式需要客户端认证');
+  await endpoint.fill('https://authorization.invalid/user-consent');
+  await choose(page, grant, '客户端凭据');
+  await expect(endpoint).toBeHidden();
+  await choose(page, auth, '无客户端认证');
+  await expect(invalid).toBeVisible();
+  await detail.getByText('保存 OAuth 配置').click();
+  await expect(auth).toBeFocused();
+  await choose(page, grant, '授权码');
+  await expect(invalid).toBeHidden();
+  await expect(endpoint).toHaveValue('https://authorization.invalid/user-consent');
+  await choose(page, auth, 'HTTP Basic');
+  await detail.getByText('保存 OAuth 配置').click();
+  await detail.getByRole('tab', { name: '授权连接' }).click();
+  await expect(detail.getByText('需要重新授权')).toBeVisible();
+});
+
+test('切换授权方式先确认连接草稿，保存出错时保留，成功后收起且不再拦截关闭', async ({ consolePage: page }) => {
+  const detail = await openOAuth(page);
+  const config = detail.getByRole('tab', { name: '客户端配置' });
+  const connections = detail.getByRole('tab', { name: '授权连接' });
+  const code = detail.getByLabel('连接编码');
+  const save = detail.getByText('保存 OAuth 配置');
+  const discard = page.getByRole('button', { name: '放弃草稿并保存' });
+  await connections.click();
+  await detail.getByText('创建授权连接').click();
+  await code.fill('unsaved-connection');
+  await config.click();
+  await choose(page, detail.getByRole('combobox', { name: '授权方式' }), '客户端凭据');
+  await save.click();
+  await expect(discard).toBeVisible();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await connections.click();
+  await expect(code).toHaveValue('unsaved-connection');
+  await expect(detail.getByText('可用', { exact: true })).toBeVisible();
+  await config.click();
+  await interrupt(page, registration, 'send', 'PUT');
+  await save.click();
+  await discard.click();
+  await expect(detail.getByText(/保存失败，输入已保留/)).toBeVisible();
+  await connections.click();
+  await expect(code).toHaveValue('unsaved-connection');
+  await config.click();
+  await save.click();
+  await discard.click();
+  await expect(save).toBeEnabled();
+  await connections.click();
+  await expect(detail.getByText('需要重新授权')).toBeVisible();
+  await expect(detail.getByText('创建授权连接')).toBeHidden();
+  await expect(detail.getByText('开始授权')).toBeHidden();
+  await expect(detail.getByRole('button', { name: '撤销' })).toBeEnabled();
+  await detail.getByRole('button', { name: '关闭' }).last().click();
+  await expect(detail).toBeHidden();
 });
