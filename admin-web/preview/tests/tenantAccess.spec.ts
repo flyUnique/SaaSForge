@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { choose, openMenu, selectMenu, switchTenant, test } from './console';
+import { choose, currentTenantLabel, openMenu, selectMenu, switchTenant, test } from './console';
 import { holdRead, interrupt } from './mockTransport';
 
 const tenantField = (page: Page) => page.getByRole('combobox', { name: '当前租户' });
@@ -134,7 +134,7 @@ test('切换租户时暂停旧页面，失败后保留筛选草稿，重试成�
   await expect(pending).toBeHidden();
   await expect(page.getByText('租户切换失败', { exact: true })).toBeVisible();
   await expect(search).toHaveValue('原租户尚未提交的搜索条件');
-  await expect(page.locator('.console-tenant-select')).toHaveText('演示租户');
+  await expect(currentTenantLabel(page)).toHaveText('演示租户');
   await switchTenant(page, '研发租户');
   await expect(search).toHaveValue('');
   await search.fill('no-managed-model');
@@ -160,7 +160,7 @@ test('完整编辑切租户先确认，取消或切换失败后仍保留未保�
   await change();
   await button(page, '继续编辑').click();
   await expect(pages).toHaveValue('43');
-  await expect(page.locator('.console-tenant-select')).toHaveText('演示租户');
+  await expect(currentTenantLabel(page)).toHaveText('演示租户');
   await change();
   await interrupt(page, /\/auth\/tenants$/, 'send', 'GET');
   await button(page, '放弃并切换').click();
@@ -169,7 +169,7 @@ test('完整编辑切租户先确认，取消或切换失败后仍保留未保�
   await expect(button(main, '校验草稿')).toBeDisabled();
   await change();
   await button(page, '放弃并切换').click();
-  await expect(page.locator('.console-tenant-select')).toHaveText('研发租户');
+  await expect(currentTenantLabel(page)).toHaveText('研发租户');
   await expect(page).toHaveURL(/#\/platform\/file-parsing\/profiles$/);
   await expect(pages).toBeHidden();
   await switchTenant(page, '演示租户');

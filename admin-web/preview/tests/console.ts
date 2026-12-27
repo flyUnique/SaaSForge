@@ -62,11 +62,16 @@ export async function choose(page: Page, field: Locator, value: string, search?:
   await expect(field.and(page.locator('[aria-expanded="true"]'))).toHaveCount(0);
 }
 
+// Focusing rc-select also announces the label in a visually hidden live region.
+export function currentTenantLabel(page: Page) {
+  return page.locator('.console-tenant-select .ant-select-selection-item:visible');
+}
+
 export async function switchTenant(page: Page, name: string, search?: string) {
   const field = page.getByRole('combobox', { name: '当前租户' });
   await choose(page, field, name, search);
   // Closing the dropdown precedes validation and remounting the new tenant's page.
-  await expect(page.locator('.console-tenant-select')).toHaveText(name);
+  await expect(currentTenantLabel(page)).toHaveText(name);
   await expect(field).toBeEnabled();
 }
 

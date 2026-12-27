@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, switchTenant, test } from './console';
+import { choose, currentTenantLabel, openMenu, switchTenant, test } from './console';
 
 async function findMember(page: Page, tenant: string, username: string) {
   const row = page.locator('main tr[data-row-key]').filter({ hasText: tenant });
@@ -135,7 +135,7 @@ test('解除本人绑定再以普通成员加入后，不继承原租户的管�
   await page.getByRole('button', { name: '前往账号安全' }).click();
   await expect(page).toHaveURL(/#\/account\/security$/);
   await expect(page.locator('main')).toContainText('账号安全');
-  await expect(page.locator('.console-tenant-select')).toHaveText('研发租户');
+  await expect(currentTenantLabel(page)).toHaveText('研发租户');
   await expect(page.getByRole('menuitem', { name: '租户管理' })).toHaveCount(0);
 });
 
