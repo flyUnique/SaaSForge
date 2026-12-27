@@ -76,7 +76,7 @@ test('从发布版手动启动并填写表单，重载草稿、审批完成后�
   await main.getByText('同意', { exact: true }).click();
   await expect(main).toContainText('流程已完成');
   await main.getByText('流程进度', { exact: true }).click();
-  await main.getByText('执行详情', { exact: true }).nth(2).click();
+  await main.getByRole('button', { name: '执行详情：审核申请', exact: true }).click();
   await expect(main).toContainText('审批');
   await expect(main).toContainText('RUN_COMPLETED');
   await expect(main).toContainText('年审申请');
@@ -144,7 +144,8 @@ test('查看待审批节点，拒绝后刷新核对审批意见和投票数，�
   await expect(main).toContainText('流程已完成');
   await main.getByText('刷新', { exact: true }).click();
   await main.getByText('流程进度', { exact: true }).click();
-  await main.getByText('执行详情', { exact: true }).nth(2).click();
+  await expect(main.getByRole('button', { name: /^执行详情：/ }).first()).toHaveAccessibleName('执行详情：审批拒绝');
+  await main.getByRole('button', { name: '执行详情：审核申请', exact: true }).click();
   await expect(main).toContainText('请补充材料');
   await expect(main).toContainText('已投票 1/1 · 同意 0/1');
   await expect(main).toContainText('SYS_USER:1001 拒绝');

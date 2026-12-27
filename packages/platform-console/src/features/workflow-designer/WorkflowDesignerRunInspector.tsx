@@ -9,7 +9,7 @@ import { getWorkflowRunEvents, getWorkflowRunNodeDetail, getWorkflowRunSummary, 
 import { StatusTag } from '../../shared/ui/StatusTag/StatusTag';
 import { useAuth } from '../auth/AuthProvider';
 import { usePermission } from '../permissions/usePermission';
-import { formatDateTime, nodeRunStatusTone } from '../workflow-runtime/workflowRuntimePresentation';
+import { formatDateTime, nodeRunOptionLabel, nodeRunStatusTone } from '../workflow-runtime/workflowRuntimePresentation';
 import type { WorkflowDesignerDocument } from './workflowDesignerModel';
 import { compareWorkflowRunTemplate, formatWorkflowAttemptDuration } from './workflowDesignerRunComparison';
 import { workflowCozeTheme } from './workflowCozeTheme';
@@ -217,7 +217,7 @@ function RunSnapshotFacts({ snapshot, selectedNodeKey, onFocusNode }: {
       <div className="workflow-run-inspector-field"><span>节点执行记录</span>
         <Select aria-label="节点执行记录" value={nodeRunId || undefined} disabled={!nodeRuns.length} showSearch optionFilterProp="label" style={{ width: '100%' }}
           placeholder={nodeRuns.length ? '选择节点执行记录' : '该历史节点暂无执行记录'} notFoundContent="暂无执行记录"
-          options={nodeRuns.map(node => ({ value: node.nodeRunId, label: `${node.nodeRunId} · 第 ${node.iterationNo} 次 · ${node.iterationPath} · ${node.status}` }))} onChange={setSelectedRecord} />
+          options={nodeRuns.map(node => ({ value: node.nodeRunId, label: `${node.nodeRunId} · ${nodeRunOptionLabel(node)}` }))} onChange={setSelectedRecord} />
       </div>
       {onFocusNode && nodeKey ? <Button size="small" onClick={() => onFocusNode(nodeKey)}>定位画布节点</Button> : null}
     </div>

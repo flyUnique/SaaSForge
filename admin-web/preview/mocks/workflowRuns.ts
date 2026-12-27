@@ -60,6 +60,32 @@ function execution(tenantId: string, runId: string, template: Template, input: F
     joinSnapshots: branches.joinSnapshots,
     branchSnapshots: branches.branchSnapshots
   };
+  function summaryFacts() {
+    // selectSummary places unfinished nodes first, then the newest creation time and ID.
+    const latest = nodeRuns
+      .slice()
+      .reverse()
+      .sort(
+        (a, b) =>
+          Number(Boolean(a.completedAt)) - Number(Boolean(b.completedAt)) ||
+          Date.parse(String(b.createdAt)) - Date.parse(String(a.createdAt))
+      )
+      .slice(0, 200);
+    const included = new Set(latest.map((node) => node.nodeRunId));
+    return {
+      run,
+      nodeRuns: latest,
+      nodeRunsTruncated: nodeRuns.length > latest.length,
+      approvalTasks: approvalTasks.filter((task) => included.has(task.nodeRunId)),
+      attempts: [],
+      tokens: [],
+      approvalDecisions: [],
+      signalSubscriptions: [],
+      events: [],
+      joinSnapshots: [],
+      branchSnapshots: []
+    };
+  }
   function event(eventType: string, payload: Fields, at = now()) {
     events.push({ sequence: String(events.length + 1), eventType, payload, occurredAt: at });
     run.updatedAt = at;
@@ -305,15 +331,24 @@ function execution(tenantId: string, runId: string, template: Template, input: F
     if (section === 'runtime') {
       if (resource === 'nodes') {
         const forNode = (row: Fields) => row.nodeRunId === id;
+        const nodeRun = record(nodeRuns, forNode);
+        const history = attempts.filter(forNode);
+        const decisions = approvalDecisions.filter(forNode);
         return {
-          ...facts,
-          nodeRun: record(nodeRuns, forNode),
-          attempts: attempts.filter(forNode),
+          nodeRun,
+          attempts: history.slice(-100),
+          tokens: [],
           approvalTasks: approvalTasks.filter(forNode),
-          approvalDecisions: approvalDecisions.filter(forNode),
-          attemptsTruncated: false,
+          approvalDecisions: decisions.slice(-100),
+          attemptsTruncated: history.length > 100,
           tokensTruncated: false,
-          approvalDecisionsTruncated: false
+          approvalDecisionsTruncated: decisions.length > 100,
+          branchSnapshots: branches.branchSnapshots.filter((row) => row.sourceNodeRunId === id),
+          joinSnapshots: branches.joinSnapshots.filter(
+            (row) =>
+              row.joinNodeKey === nodeRun.nodeKey &&
+              row.joinActivationKey === nodeRun.nodeKey + ':' + nodeRun.iterationPath
+          )
         };
       }
       if (resource === 'events') {
@@ -326,7 +361,7 @@ function execution(tenantId: string, runId: string, template: Template, input: F
         };
       }
       return {
-        ...facts,
+        ...(resource === 'summary' ? summaryFacts() : facts),
         summary: {
           ...waitSummary(run.status, nodeRuns),
           nodeRunStatusCounts: counts(nodeRuns),

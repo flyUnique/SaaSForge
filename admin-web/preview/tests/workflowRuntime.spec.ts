@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose } from './console';
+import { interrupt } from './mockTransport';
 
 const initial = { startInput: { schemaVersion: 1, mode: 'EMPTY', fields: [] } };
 const node = (
@@ -126,7 +127,7 @@ test('延时等待只在到期后推进，重复刷新不会生成第二次结�
   await expect(main).toContainText('流程已完成');
   await main.getByText('刷新', { exact: true }).click();
   await main.getByText('流程进度', { exact: true }).click();
-  await main.getByText('执行详情', { exact: true }).nth(1).click();
+  await main.getByRole('button', { name: '执行详情：pending', exact: true }).click();
   await expect(main.getByText(/#\d+ RUN_COMPLETED/)).toHaveCount(1);
 });
 
@@ -153,7 +154,7 @@ test('外部回执未到时保持等待，超时仅走已配置的超时端口',
   await main.getByText('刷新', { exact: true }).click();
   await expect(main).toContainText('流程已完成');
   await main.getByText('流程进度', { exact: true }).click();
-  await main.getByText('执行详情', { exact: true }).nth(1).click();
+  await main.getByRole('button', { name: '执行详情：pending', exact: true }).click();
   await expect(main).toContainText('timeout');
   await expect(main).toContainText('TIMED_OUT');
 });
@@ -201,7 +202,7 @@ test('仅允许提交的表单不提供草稿，重新加载可继续编辑或�
   await main.getByText('提交表单', { exact: true }).click();
   await expect(main).toContainText('流程已完成');
   await main.getByText('流程进度', { exact: true }).click();
-  await main.getByText('执行详情', { exact: true }).nth(2).click();
+  await main.getByRole('button', { name: '执行详情：end_success', exact: true }).click();
   await expect(main).toContainText('此结束路径的输出');
   await expect(main).toContainText('最终申请');
   await expect(main).not.toContainText('未提交的申请');
@@ -252,7 +253,7 @@ for (const mode of ['ALL', 'ANY', 'N_OF'] as const) {
     }
     await expect(main).toContainText('流程已完成');
     await progress.click();
-    await details.nth(1).click();
+    await main.getByRole('button', { name: '执行详情：split', exact: true }).click();
     await expect(main).toContainText('冻结动态分支');
     await expect(main.getByText('split-east', { exact: true })).toBeVisible();
     const selection = main.getByRole('combobox', { name: '选择节点', exact: true });
@@ -270,3 +271,64 @@ for (const mode of ['ALL', 'ANY', 'N_OF'] as const) {
     );
   });
 }
+
+async function runRecords(page: Page) {
+  await openMenu(page, '/platform/workflow-runs');
+  const main = page.locator('main');
+  const row = main
+    .locator('tr[data-row-key]')
+    .filter({ has: page.getByRole('button', { name: '更多操作：运行 2', exact: true }) });
+  await row.getByText('查看 / 办理', { exact: true }).click();
+  const tab = main.getByRole('tab', { name: '执行记录' });
+  await expect(tab).toBeVisible();
+  return { main, tab };
+}
+
+test('运行事件首次失败不预填记录，成功后继续核对失败保留旧事件，重试不重复', async ({ consolePage: page }) => {
+  const { main, tab } = await runRecords(page);
+  const events = /\/workflows\/runs\/2\/runtime\/events$/;
+  const started = main.getByText(/#1 RUN_STARTED/);
+  const retry = main.getByRole('button', { name: '重试加载事件' });
+  await interrupt(page, events, 'send', 'GET');
+  await tab.click();
+  await expect(retry).toBeVisible();
+  await expect(started).toHaveCount(0);
+  await expect(main).toContainText('事件加载失败，请重试');
+  await retry.click();
+  await expect(started).toHaveCount(1);
+  await interrupt(page, events, 'send', 'GET');
+  await main.getByRole('button', { name: '检查新事件' }).click();
+  await expect(main).toContainText('事件加载失败，已有记录已保留');
+  await expect(started).toHaveCount(1);
+  await retry.click();
+  await expect(main).not.toContainText('事件加载失败');
+  await expect(started).toHaveCount(1);
+});
+
+test('运行节点明细失败只在当前节点重试，切换未执行节点时隐藏失效操作，重选后展示对应记录', async ({
+  consolePage: page
+}) => {
+  const { main, tab } = await runRecords(page);
+  await tab.click();
+  const node = main.getByRole('combobox', { name: '选择节点', exact: true });
+  const record = main.getByRole('combobox', { name: '选择节点运行记录' });
+  const retry = main.getByRole('button', { name: '重试详情' });
+  const detail = /\/workflows\/runs\/2\/runtime\/nodes\/2003$/;
+  await interrupt(page, detail, 'send', 'GET');
+  await choose(page, node, '审核申请');
+  await expect(retry).toBeVisible();
+  await choose(page, node, '审批拒绝');
+  await expect(main).toContainText('该节点暂无运行记录');
+  await expect(retry).toHaveCount(0);
+  await expect(record).toBeDisabled();
+  await interrupt(page, detail, 'send', 'GET');
+  await choose(page, node, '审核申请');
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await choose(page, record, '第 1 次 · root · 等待审批');
+  await expect(main).toContainText('已投票 0/1');
+  await choose(page, node, '填写申请');
+  await choose(page, record, '第 1 次 · root · 已完成');
+  await expect(main).toContainText('2002');
+  await expect(main).not.toContainText('已投票 0/1');
+});

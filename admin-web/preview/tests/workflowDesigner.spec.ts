@@ -90,6 +90,7 @@ test('已发布的模板查看历史运行，翻页保留画布路径并切换�
   await expect(history).toContainText('画布已显示该次运行路径');
   await choose(page, history.getByRole('combobox', { name: '历史节点' }), '填写申请 · collect');
   await expect(history).toContainText('历史节点详情：collect / 3002');
+  await choose(page, history.getByRole('combobox', { name: '节点执行记录' }), '3002 · 第 1 次 · root · 已完成');
   await history.getByText('定位画布节点').click();
   await next.click();
   await expect(history).toContainText('第 2 / 2 页');

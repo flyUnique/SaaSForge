@@ -99,15 +99,20 @@ export function useWorkflowRuntime(runId: string | undefined, eventsVisible: boo
     return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
   }, [loadRuntime, runtime?.run.status]);
 
-  const loadNodeDetail = useCallback(async (nodeRunId: string) => {
-    if (!runId) return;
-    const generation = generationRef.current;
+  const loadNodeDetail = useCallback(async (nodeRunId?: string) => {
     const request = ++detailRequestRef.current;
+    setDetailError(false);
+    setNodeDetail(current => current?.nodeRun.nodeRunId === nodeRunId ? current : undefined);
+    if (!runId || !nodeRunId) return;
+    const generation = generationRef.current;
     try {
       const detail = await getWorkflowRunNodeDetail(runId, nodeRunId);
       if (generation !== generationRef.current || request !== detailRequestRef.current) return;
+      if (detail.nodeRun.runId !== runId || detail.nodeRun.nodeRunId !== nodeRunId) {
+        setDetailError(true);
+        return;
+      }
       setNodeDetail(detail);
-      setDetailError(false);
     } catch {
       if (generation === generationRef.current && request === detailRequestRef.current) setDetailError(true);
     }

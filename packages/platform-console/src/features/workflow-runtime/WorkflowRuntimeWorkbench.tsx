@@ -17,7 +17,7 @@ import { WorkflowFormWorkbench, type WorkflowFormNavigationProtection } from './
 import { useWorkflowRuntime } from './useWorkflowRuntime';
 import { selectWorkflowNodeRun } from './workflowRuntimeSelection';
 import {
-  formatDateTime, isOpenWorkflowNode, nodeRunStatusTone, nodeStatusLabel, waitReasonLabel,
+  formatDateTime, isOpenWorkflowNode, nodeRunOptionLabel, nodeRunStatusTone, nodeStatusLabel, waitReasonLabel,
   workflowOwnerLabel, workflowWorkCategories, workflowWorkCategory
 } from './workflowRuntimePresentation';
 
@@ -50,7 +50,7 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
   const selectedNodeRunId = selectedRun?.nodeRunId;
   const selectedNodeVersion = selectedRun?.versionNo;
   useEffect(() => {
-    if (selectedNodeRunId) void loadNodeDetail(selectedNodeRunId);
+    void loadNodeDetail(selectedNodeRunId);
   }, [loadNodeDetail, selectedNodeRunId, selectedNodeVersion]);
   const document = useMemo(() => template ? fromTemplateDetail(template) : undefined, [template]);
   const overlay = useMemo(() => runtime ? buildWorkflowRuntimeOverlay(runtime) : undefined, [runtime]);
@@ -62,7 +62,7 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
   const owner = (node: WorkflowNodeRun) => workflowOwnerLabel(template?.nodes.find(item => item.nodeKey === node.nodeKey)?.ownerType);
   const deadline = currentNodes.map(node => activeTask(node)?.deadlineAt ?? node.deadlineAt)
     .filter((value): value is string => Boolean(value)).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
-  const hasSelectedDetail = nodeDetail?.nodeRun.nodeRunId === selectedRun?.nodeRunId;
+  const hasSelectedDetail = Boolean(selectedRun && nodeDetail?.nodeRun.nodeRunId === selectedRun.nodeRunId);
   const detailRuntime = runtime && nodeDetail && hasSelectedDetail
     ? { ...runtime, attempts: nodeDetail.attempts, tokens: nodeDetail.tokens, approvalTasks: nodeDetail.approvalTasks,
       approvalDecisions: nodeDetail.approvalDecisions, joinSnapshots: nodeDetail.joinSnapshots ?? runtime.joinSnapshots,
@@ -131,7 +131,7 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
           </Space> },
           { key: 'progress', label: '流程进度', children: <Space direction="vertical" size={16} style={{ width: '100%' }}>
             {runtime.nodeRuns.length > 0 ?
-            <List dataSource={runtime.nodeRuns} renderItem={node => <List.Item key={node.nodeRunId} actions={[<Button key="details" type="link" onClick={() => viewNode(node)}>执行详情</Button>]}>
+            <List dataSource={runtime.nodeRuns} renderItem={node => <List.Item key={node.nodeRunId} actions={[<Button key="details" type="link" aria-label={`执行详情：${nodeName(node)}`} onClick={() => viewNode(node)}>执行详情</Button>]}>
               <Space wrap><Typography.Text strong>{nodeName(node)}</Typography.Text><StatusTag tone={nodeRunStatusTone(node.status)}>{nodeStatusLabel(node.status)}</StatusTag><Typography.Text type="secondary">{owner(node)}</Typography.Text></Space>
             </List.Item>} /> : null}
             <Typography.Title level={2} className="console-section-heading" style={{ margin: 0 }}>运行态图</Typography.Title>
@@ -147,8 +147,8 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
               <Descriptions.Item label="执行模式">{runtime.run.flowMode}</Descriptions.Item>
             </Descriptions>
             <Select aria-label="选择节点" placeholder="选择节点查看执行详情" value={selectedKey} style={{ width: '100%' }} options={template.nodes.map(node => ({ value: node.nodeKey, label: node.nodeName }))} onChange={nodeKey => { setExplicitNodeRunId(undefined); setSelection({ type: 'node', nodeKey }); }} />
-            {selectedKey ? <Select aria-label="选择节点运行记录" value={selectedNodeRunId} style={{ width: '100%' }} options={runtime.nodeRuns.filter(node => node.nodeKey === selectedKey).map(node => ({ value: node.nodeRunId, label: `第 ${node.iterationNo + 1} 次 · ${node.iterationPath} · ${nodeStatusLabel(node.status)}` }))} onChange={setExplicitNodeRunId} /> : null}
-            {detailError ? <Alert type="warning" message="节点详情加载失败，已保留上次结果。" action={<Button onClick={() => selectedRun && void loadNodeDetail(selectedRun.nodeRunId)}>重试详情</Button>} /> : null}
+            {selectedKey ? <Select aria-label="选择节点运行记录" value={selectedNodeRunId} disabled={!selectedRun} placeholder="该节点暂无运行记录" style={{ width: '100%' }} options={runtime.nodeRuns.filter(node => node.nodeKey === selectedKey).map(node => ({ value: node.nodeRunId, label: nodeRunOptionLabel(node) }))} onChange={setExplicitNodeRunId} /> : null}
+            {selectedRun && detailError ? <Alert type="warning" message={hasSelectedDetail ? '节点详情加载失败，已保留上次结果。' : '节点详情加载失败，请重试。'} action={<Button onClick={() => void loadNodeDetail(selectedRun.nodeRunId)}>重试详情</Button>} /> : null}
             {hasSelectedDetail && (nodeDetail?.attemptsTruncated || nodeDetail?.tokensTruncated || nodeDetail?.approvalDecisionsTruncated) ? <Alert type="info" message="节点历史已截断，当前展示最近的部分记录。" /> : null}
             <RuntimeFactsPanel eventStatus={eventStatus} selectedNodeKey={selectedKey} nodeRuns={selectedRun ? [hasSelectedDetail && nodeDetail ? nodeDetail.nodeRun : selectedRun] : []} runtime={detailRuntime ?? runtime} />
             <Button loading={eventsLoading} aria-busy={eventsLoading} aria-label={eventAction} onClick={() => void loadEvents()}>

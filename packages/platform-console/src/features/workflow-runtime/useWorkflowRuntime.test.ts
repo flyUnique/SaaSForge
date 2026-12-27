@@ -88,15 +88,38 @@ describe('useWorkflowRuntime', () => {
     api.getWorkflowRunTemplate.mockResolvedValue({ flowName: '审批流程' });
     api.getWorkflowRunEvents.mockResolvedValue({ events: [], nextSequence: 0, hasMore: false });
     let resolveOld!: (value: unknown) => void;
-    api.getWorkflowRunNodeDetail.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve; })).mockResolvedValueOnce({ nodeRun: { nodeRunId: 'new' } });
+    api.getWorkflowRunNodeDetail.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve; })).mockResolvedValueOnce({ nodeRun: { runId: '1', nodeRunId: 'new' } });
     const { result } = renderHook(() => useWorkflowRuntime('1', true));
     await waitFor(() => expect(result.current.runtime).toBeDefined());
     let old!: Promise<void>;
     act(() => { old = result.current.loadNodeDetail('old'); });
     await act(() => result.current.loadNodeDetail('new'));
-    await act(async () => { resolveOld({ nodeRun: { nodeRunId: 'old' } }); await old; });
+    await act(async () => { resolveOld({ nodeRun: { runId: '1', nodeRunId: 'old' } }); await old; });
     expect(result.current.nodeDetail?.nodeRun.nodeRunId).toBe('new');
   });
+  it.each([['2', '3'], ['1', '9']])('rejects detail for another run or node (%s, %s) and retries only the current record', async (runId, nodeRunId) => {
+    api.getWorkflowRunSummary.mockResolvedValue(runtime());
+    api.getWorkflowRunTemplate.mockResolvedValue({ flowName: '审批流程' });
+    const current = { nodeRun: { runId: '1', nodeRunId: '3' } };
+    api.getWorkflowRunNodeDetail.mockResolvedValueOnce({ nodeRun: { runId, nodeRunId } })
+      .mockResolvedValueOnce(current).mockRejectedValueOnce(new Error('offline'));
+    const { result } = renderHook(() => useWorkflowRuntime('1', false));
+    await waitFor(() => expect(result.current.runtime).toBeDefined());
+    await act(() => result.current.loadNodeDetail('3'));
+    expect(result.current.detailError).toBe(true);
+    expect(result.current.nodeDetail).toBeUndefined();
+    await act(() => result.current.loadNodeDetail('3'));
+    expect(result.current.detailError).toBe(false);
+    expect(result.current.nodeDetail).toEqual(current);
+    await act(() => result.current.loadNodeDetail('3'));
+    expect(result.current.detailError).toBe(true);
+    expect(result.current.nodeDetail).toEqual(current);
+    await act(() => result.current.loadNodeDetail(undefined));
+    expect(result.current.detailError).toBe(false);
+    expect(result.current.nodeDetail).toBeUndefined();
+    expect(api.getWorkflowRunNodeDetail).toHaveBeenCalledTimes(3);
+  });
+
   it.each([404, 405])('shows missing event and detail endpoints as errors for status %i', async status => {
     api.getWorkflowRunSummary.mockResolvedValue(runtime());
     api.getWorkflowRunTemplate.mockResolvedValue({ flowName: '审批流程' });
