@@ -8,7 +8,8 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { MetadataIdentity } from '../../entities/metadata-change/types';
 import type { RouteDecision, RoutePolicyInput, RouteRevision, RouteState, RouteVersionReference, RouteObservation, RouteCondition } from '../../entities/metadata-change/routingTypes';
 import { changeMetadataRoute, explainMetadataRoute, getMetadataRoute, listMetadataRouteRevisions, saveMetadataRoute, saveFullAudienceRoute, observeMetadataRoute } from '../../shared/api/metadataRoutingApi';
-import { positiveLong, routePolicyIssue, type RouteFieldIssue } from './routePolicyValidation';
+import { isInternalId } from '../../shared/utils/internalId';
+import { routePolicyIssue, type RouteFieldIssue } from './routePolicyValidation';
 import { RouteConditionEditor } from './RouteConditionEditor';
 
 type Props = { identity: MetadataIdentity; contextKey?: string; candidate?: RouteVersionReference | null; onChanged?: () => void;
@@ -117,7 +118,7 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
   }
   async function explain(trigger: HTMLElement) {
     clearError();
-    if (mode === 'FIXED' && !positiveLong(fixed)) {
+    if (mode === 'FIXED' && !isInternalId(fixed)) {
       setIssue({ field: '指定版本引用', message: '指定版本必须为正整数' });
       return;
     }

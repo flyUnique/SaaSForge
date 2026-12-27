@@ -1,5 +1,5 @@
 import type { RouteCondition, RoutePolicyInput } from '../../entities/metadata-change/routingTypes';
-import { internalId } from '../../shared/api/strictValues';
+import { isInternalId } from '../../shared/utils/internalId';
 
 export type RouteFieldIssue = { field: string; message: string; condition?: RouteCondition };
 
@@ -18,18 +18,9 @@ function missingValue(condition: RouteCondition | null): RouteFieldIssue | undef
   }
 }
 
-export function positiveLong(value: string) {
-  try {
-    internalId(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function routePolicyIssue(draft: RoutePolicyInput, fullAudience = false): RouteFieldIssue | undefined {
   const { stableVersion, salt, health } = draft;
-  if (stableVersion && !positiveLong(stableVersion.version)) {
+  if (stableVersion && !isInternalId(stableVersion.version)) {
     return { field: '稳定版本', message: '稳定版本必须为正整数，未设置基线时请留空' };
   }
   if (!salt.trim() || salt.trim() !== salt || salt.length > 128) {
@@ -48,7 +39,7 @@ export function routePolicyIssue(draft: RoutePolicyInput, fullAudience = false):
         const { reference, basisPoints } = candidate;
         const version = `规则 ${index + 1} 目标版本 ${position + 1}`;
         const percentage = `规则 ${index + 1} 分流比例 ${position + 1}`;
-        if (!positiveLong(reference.version)) return { field: version, message: '目标版本必须为正整数' };
+        if (!isInternalId(reference.version)) return { field: version, message: '目标版本必须为正整数' };
         const key = JSON.stringify(reference);
         if (references.has(key)) return { field: version, message: '候选版本重复，请修改或移除' };
         references.add(key);
@@ -65,7 +56,7 @@ export function routePolicyIssue(draft: RoutePolicyInput, fullAudience = false):
   if (!Number.isInteger(windowSeconds) || windowSeconds < 1 || windowSeconds > 86400) {
     return { field: '观察秒数', message: '观察秒数必须为 1 到 86400 的整数' };
   }
-  if (!positiveLong(minimumSamples)) {
+  if (!isInternalId(minimumSamples)) {
     return { field: '最少样本', message: '最少样本必须为正整数，最大为 9223372036854775807' };
   }
   if (!Number.isInteger(maximumFailureBasisPoints) || maximumFailureBasisPoints < 0 || maximumFailureBasisPoints > 10000) {
