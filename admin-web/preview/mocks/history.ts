@@ -11,6 +11,7 @@ type Revision = {
   canRestore?: boolean;
   restoredFromRevisionId?: string;
   changedAt?: string;
+  changedBy?: string | null;
   operation?: 'CREATE' | 'UPDATE' | 'RESTORE' | 'DELETE';
   snapshot: Fields;
   schemaVersion?: number;
@@ -102,7 +103,7 @@ export function historyResult(
       versionNo: String(item.revisionNo),
       predecessorId: item.native ? undefined : revisions[index - 1]?.id,
       identity: { ...scope, resourceType, resourceKey: decodeURIComponent(resourceKey) },
-      changedBy: '1001',
+      changedBy: item.changedBy === null ? undefined : (item.changedBy ?? '1001'),
       changedAt: item.changedAt ?? item.snapshot.updatedAt ?? item.snapshot.createdAt,
       operation: item.native ? undefined : (item.operation ?? (index ? 'UPDATE' : 'CREATE')),
       lifecycle: item.status,
