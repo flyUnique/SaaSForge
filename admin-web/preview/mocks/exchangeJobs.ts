@@ -4,6 +4,8 @@ import { exportSheet, validateSource } from './exchangeWorkbook';
 import { csvFile, workbook } from './workbook';
 import type { ExchangeJob } from '../../../packages/platform-console/src/shared/api/dataExchangeJobApi';
 
+// Mirrors the default DataExchangeProperties.Limits.fetchSize used by SpreadsheetReadRequest.
+const importBatchSize = 1000;
 const waitingSource = 'waiting for import source';
 const waitingConfirmation = 'waiting for import confirmation';
 
@@ -99,9 +101,19 @@ export function createExchangeJobs(
     job.status = 'SUCCEEDED';
     job.progressPercent = 100;
     job.progressDescription = '导入完成';
-    job.steps.push(step('await:confirmation'));
-    if (version.importCommitMode === 'PARTIAL' && count)
-      job.steps.push(step('apply:batch:000001', { succeeded: count, failed: 0, skipped: 0, errorCount: 0 }));
+    if (version.importCommitMode === 'PARTIAL') {
+      for (let offset = 0; offset < count; offset += importBatchSize) {
+        const batch = String(offset / importBatchSize + 1).padStart(6, '0');
+        job.steps.push(
+          step('apply:batch:' + batch, {
+            succeeded: Math.min(importBatchSize, count - offset),
+            failed: 0,
+            skipped: 0,
+            errorCount: 0
+          })
+        );
+      }
+    }
     job.statistics = {
       businessOutcome: 'IMPORTED',
       templateVersionId: job.bizId,
@@ -142,8 +154,10 @@ export function createExchangeJobs(
       job.progressDescription = '导入校验未通过';
       job.progressPercent = 100;
       job.statistics.businessOutcome = 'VALIDATION_FAILED';
-    } else if (version.importExecutionMode === 'AUTO_EXECUTE') finishImport(job, version);
-    else {
+    } else if (version.importExecutionMode === 'AUTO_EXECUTE') {
+      job.steps.push(step('await:confirmation', { mode: 'AUTO_EXECUTE' }));
+      finishImport(job, version);
+    } else {
       job.status = 'WAITING_INPUT';
       job.progressDescription = waitingConfirmation;
       job.progressPercent = 40;
@@ -263,8 +277,10 @@ export function createExchangeJobs(
         return validate(job, version, file);
       }
     }
-    if (action === 'confirm' && job.progressDescription === waitingConfirmation)
+    if (action === 'confirm' && job.progressDescription === waitingConfirmation) {
+      job.steps.push(step('await:confirmation', { mode: 'USER_CONFIRMED' }));
       return schedule(job, () => finishImport(job, version));
+    }
     throw new MockFailure('请先上传工作簿并完成校验');
   };
 }

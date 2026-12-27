@@ -69,6 +69,8 @@ test('下载当前发布的严格模板，上传后关闭重开，校验通过�
   await expect(open).toBeFocused();
   await open.press('Enter');
   await expect(drawer).toContainText('await:confirmation');
+  await expect(drawer).toContainText('mode: USER_CONFIRMED');
+  await expect(drawer).not.toContainText('apply:batch:');
   await expect(submit).toHaveCount(0);
   await expect(drawer.getByText('下载错误报告')).toHaveCount(0);
 });
@@ -180,6 +182,7 @@ test('模板草稿封存前不可提交，修正工作簿后发布，新任务�
   await choose(page, template.getByRole('combobox', { name: '执行模式' }), '校验通过自动执行');
   await choose(page, template.getByRole('combobox', { name: '提交模式' }), '允许部分提交');
   await template.getByRole('spinbutton', { name: '超时秒数' }).fill('37');
+  await template.getByRole('spinbutton', { name: '最大行数' }).fill('2000');
   await configureSheet(page, template, 'Sheet1', ['订单号', '数量']);
   await template.getByText('创建版本草稿', { exact: true }).click();
   await expect(template.getByText('保存模板配置')).toBeVisible();
@@ -193,11 +196,7 @@ test('模板草稿封存前不可提交，修正工作簿后发布，新任务�
   const valid = workbook([
     {
       title: 'Sheet1',
-      rows: [
-        ['订单号', '数量'],
-        ['new-1', 1],
-        ['new-2', 2]
-      ]
+      rows: [['订单号', '数量'], ...Array.from({ length: 1002 }, (_, index) => ['new-' + (index + 1), index + 1])]
     }
   ]);
   await upload(template, Buffer.from(await valid.arrayBuffer()), true);
@@ -233,8 +232,10 @@ test('模板草稿封存前不可提交，修正工作簿后发布，新任务�
   await expect(rejected).toBeHidden();
   const completed = await createJob('9105', current);
   await expect(completed).toContainText('已导入');
-  await expect(completed).toContainText('validRows: 2');
-  await expect(completed).toContainText('apply:batch:000001');
+  await expect(completed).toContainText('validRows: 1002');
+  await expect(completed.getByRole('row').filter({ hasText: 'apply:batch:000001' })).toContainText('succeeded: 1000');
+  await expect(completed.getByRole('row').filter({ hasText: 'apply:batch:000002' })).toContainText('succeeded: 2');
+  await expect(completed).toContainText('mode: AUTO_EXECUTE');
   await expect(completed.getByText('确认执行导入')).toHaveCount(0);
 });
 
