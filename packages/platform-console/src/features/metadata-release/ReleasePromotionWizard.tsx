@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { Alert, Button, Descriptions, Form, Select, Space, Steps, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 
@@ -236,7 +237,7 @@ function PromotionSession({ open, initialSelection, onClose, onPushed, returnFoc
         {bundle && ready && <>
           <Descriptions size="small" bordered column={1}>
             <Descriptions.Item label="发布包 ID">{bundle.bundleId}</Descriptions.Item>
-            <Descriptions.Item label="不可变摘要"><Typography.Text code copyable>{bundle.bundle.bundleDigest}</Typography.Text></Descriptions.Item>
+            <Descriptions.Item label="不可变摘要"><CopyableText code label="不可变摘要" value={bundle.bundle.bundleDigest} /></Descriptions.Item>
             <Descriptions.Item label="资源数量">{bundle.bundle.artifacts.length}</Descriptions.Item>
           </Descriptions>
           <ReleaseDependencyTable artifacts={bundle.bundle.artifacts} />

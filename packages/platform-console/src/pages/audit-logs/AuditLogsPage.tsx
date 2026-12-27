@@ -1,3 +1,4 @@
+import { CopyButton } from '../../shared/design/CopyableText';
 import { DateTimeRangeInput, chronologicalRange, type DateTimeRange } from '../../shared/design/DateTimeRangeInput';
 import { formatDateRange, formatDateTime } from '../../shared/utils/dateTime';
 import { FilterPanel } from '../../shared/design/FilterPanel';
@@ -277,10 +278,10 @@ function AuditLogDetail({ record }: { record: AuditLogRecord }) {
         label: 'Payload',
         children: (
           <Typography.Paragraph
-            copyable={record.payload ? { text: record.payload } : false}
             style={{ margin: 0, fontFamily: 'monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
           >
             {record.payload ?? '无'}
+            {record.payload && <CopyButton label="审计内容" value={record.payload} />}
           </Typography.Paragraph>
         )
       }]} />

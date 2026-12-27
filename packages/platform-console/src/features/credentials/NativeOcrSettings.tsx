@@ -1,3 +1,4 @@
+import { CopyButton } from '../../shared/design/CopyableText';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { Alert, Button, Card, Flex, Form, Input, List, Select, Switch, Tag, Typography } from 'antd';
 import { useState } from 'react';
@@ -98,8 +99,9 @@ function OcrRevision({ provider, apps, disabled, canManage, canBind, save, error
         <Button type="primary" disabled={disabled || !provider.binding || provider.appIds.length === 0}
           onClick={() => void save(() => activateNativeOcrCredentialProvider(provider))}>激活修订</Button>
       </Flex>}
-      {deployed && <Card size="small" title="部署选择参数"><Typography.Paragraph copyable={{ text: deploymentSelection(provider) }}>
+      {deployed && <Card size="small" title="部署选择参数"><Typography.Paragraph>
         <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', margin: 0 }}>{deploymentSelection(provider)}</pre>
+        <CopyButton label="部署选择参数" value={deploymentSelection(provider)} />
       </Typography.Paragraph></Card>}
     </> : undefined} />;
 }

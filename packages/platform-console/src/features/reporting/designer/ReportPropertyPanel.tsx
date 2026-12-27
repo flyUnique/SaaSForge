@@ -1,3 +1,4 @@
+import { CopyableText } from '../../../shared/design/CopyableText';
 import { Alert, Button, Collapse, ColorPicker, Empty, Input, InputNumber, Select, Switch, Typography } from 'antd';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
@@ -26,7 +27,7 @@ export function ReportPropertyPanel({
   const scalarSlots = resultSlots.filter(slot => slot.type === 'SCALAR' && slot.cellKey === cell.cellKey);
   return <>
     <dl className="report-property-summary">
-      <dt>单元格键</dt><dd><Typography.Text copyable>{cell.cellKey}</Typography.Text></dd>
+      <dt>单元格键</dt><dd><CopyableText label="单元格键" value={cell.cellKey} /></dd>
       <dt>绑定</dt><dd>{cellLabels[cell.kind]} · {cell.valueType === 'TABLE' ? '表格' : valueTypeLabels[cell.valueType]}</dd>
       {formula && <><dt>公式</dt><dd>{formula}</dd></>}
       <dt>结果槽</dt><dd>{scalarSlots.length ? scalarSlots.map(slot => slot.slotKey).join('、') : '未绑定'}</dd>

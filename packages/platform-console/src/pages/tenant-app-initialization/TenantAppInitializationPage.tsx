@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { focusDialogButton } from '../../shared/utils/overlayFocus';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { publishOrVerifyInitialization } from '../../features/tenant-initialization/initializationPublication';
@@ -903,10 +904,10 @@ function ExecutionSummary({ execution }: { execution: IamTenantAppInitialization
     <Space direction="vertical" size={8} style={{ width: '100%' }}>
       <Descriptions size="small" bordered column={{ xs: 1, sm: 2 }}>
         <Descriptions.Item label="状态"><ExecutionStatus status={execution.status} /></Descriptions.Item>
-        <Descriptions.Item label="配置版本 ID"><Typography.Text copyable>{execution.templateVersionId}</Typography.Text></Descriptions.Item>
-        <Descriptions.Item label="目标租户 ID"><Typography.Text copyable>{execution.tenantId}</Typography.Text></Descriptions.Item>
-        <Descriptions.Item label="目标应用 ID"><Typography.Text copyable>{execution.appId}</Typography.Text></Descriptions.Item>
-        {execution.asyncJobId ? <Descriptions.Item label="异步任务 ID"><Typography.Text copyable>{execution.asyncJobId}</Typography.Text></Descriptions.Item> : null}
+        <Descriptions.Item label="配置版本 ID"><CopyableText label="配置版本 ID" value={execution.templateVersionId} /></Descriptions.Item>
+        <Descriptions.Item label="目标租户 ID"><CopyableText label="目标租户 ID" value={execution.tenantId} /></Descriptions.Item>
+        <Descriptions.Item label="目标应用 ID"><CopyableText label="目标应用 ID" value={execution.appId} /></Descriptions.Item>
+        {execution.asyncJobId ? <Descriptions.Item label="异步任务 ID"><CopyableText label="异步任务 ID" value={execution.asyncJobId} /></Descriptions.Item> : null}
         <Descriptions.Item label="创建时间">{formatDateTime(execution.createdAt)}</Descriptions.Item>
         <Descriptions.Item label="开始时间">{formatDateTime(execution.startedAt)}</Descriptions.Item>
         <Descriptions.Item label="结束时间">{formatDateTime(execution.finishedAt)}</Descriptions.Item>

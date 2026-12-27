@@ -1,4 +1,5 @@
-import { Alert, Button, Descriptions, Empty, Form, Input, Select, Tag, Typography } from 'antd';
+import { CopyableText } from '../../../shared/design/CopyableText';
+import { Alert, Button, Descriptions, Empty, Form, Input, Select, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -144,7 +145,7 @@ export function ReportExecutionList({ loadExecutions, loadReportOptions, loadReq
 function ExecutionDetail({ item }: { item: ReportExecutionListItem }) {
   return (
     <Descriptions bordered size="small" column={1}>
-      <Descriptions.Item label="执行 ID"><Typography.Text copyable>{item.id}</Typography.Text></Descriptions.Item>
+      <Descriptions.Item label="执行 ID"><CopyableText label="执行 ID" value={item.id} /></Descriptions.Item>
       <Descriptions.Item label="报表">{reportLabel(item)}</Descriptions.Item>
       <Descriptions.Item label="报表编码">{item.reportCode ?? item.reportDefinitionId}</Descriptions.Item>
       <Descriptions.Item label="请求人">{requesterLabel(item)}</Descriptions.Item>

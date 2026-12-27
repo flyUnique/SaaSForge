@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
@@ -142,7 +143,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
      </Row>
      <Divider orientation="left" plain>端点与授权范围</Divider>
      {registration?.callbackUri && <Descriptions size="small" column={1} items={[
-       { key: 'callback', label: '提供方回调地址', children: <Typography.Text copyable style={{ overflowWrap: 'anywhere' }}>{registration.callbackUri}</Typography.Text> }
+       { key: 'callback', label: '提供方回调地址', children: <CopyableText style={{ overflowWrap: 'anywhere' }} label="提供方回调地址" value={registration.callbackUri} /> }
      ]} />}
      <Form.Item name="token" label="Token 端点" rules={[{ required: true }, endpointRule()]}><Input /></Form.Item>
      {grant === 'AUTHORIZATION_CODE' && <Form.Item name="authorization" label="授权端点" rules={[{ required: true }, endpointRule()]}><Input /></Form.Item>}

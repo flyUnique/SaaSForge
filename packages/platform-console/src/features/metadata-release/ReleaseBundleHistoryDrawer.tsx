@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { Alert, Button, Descriptions, Space, Spin, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { getReleaseBundle, type ReleaseBundleView } from '../../shared/api/metadataReleaseApi';
@@ -54,7 +55,7 @@ function BundleHistory({ bundleId, onClose, onPushed, access }: Props & { access
       {bundle && <>
         <Descriptions size="small" bordered column={1}>
           <Descriptions.Item label="发布包 ID">{bundle.bundleId}</Descriptions.Item>
-          <Descriptions.Item label="不可变摘要"><Typography.Text code copyable>{bundle.bundle.bundleDigest}</Typography.Text></Descriptions.Item>
+          <Descriptions.Item label="不可变摘要"><CopyableText code label="不可变摘要" value={bundle.bundle.bundleDigest} /></Descriptions.Item>
           <Descriptions.Item label="根资源">{bundle.bundle.roots.map(root => root.key.resourceCode).join('、')}</Descriptions.Item>
           <Descriptions.Item label="资源数量">{bundle.bundle.artifacts.length}</Descriptions.Item>
         </Descriptions>

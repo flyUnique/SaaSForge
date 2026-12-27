@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choose, test } from './console';
+import { choose, mockClipboard, test } from './console';
 import { workspace } from './messagingWorkspace';
 import { interrupt } from './mockTransport';
 
@@ -268,6 +268,8 @@ test('全局订阅分别翻到发送目标和固定修订第二页，翻回清�
   await open('审计订阅验收');
   await expect(drawer).toContainText('audit-writer');
   await expect(drawer).toContainText('物理 Group / Queue：audit-qa');
+  const copy = await mockClipboard(page);
+  await copy(drawer, '复制物理 Group', 'audit-qa');
   await operate('激活');
   await expect(drawer).toContainText('当前激活');
   await drawer.getByText('以此新增修订', { exact: true }).click();

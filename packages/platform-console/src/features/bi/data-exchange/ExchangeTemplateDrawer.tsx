@@ -1,3 +1,4 @@
+import { CopyableText } from '../../../shared/design/CopyableText';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import { ManagementWorkspace } from '../../../shared/design/ManagementWorkspace';
@@ -259,7 +260,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
           { key: 'lifecycle', label: '校验与发布', forceRender: true, children: <>
           <Typography.Paragraph type="secondary">保存配置、封存工作簿后，再进行校验与审核。版本的状态和权限决定可用操作。</Typography.Paragraph>
           {!creating && version && <Descriptions size="small" items={[{
-            key: 'digest', label: '内容摘要值', children: <Typography.Text copyable>{version.contentDigest}</Typography.Text>
+            key: 'digest', label: '内容摘要值', children: <CopyableText label="内容摘要值" value={version.contentDigest} />
           }]} />}
         {!creating && version && <Space className="exchange-template-actions" wrap style={{ marginTop: 16 }}>
           {version.status === 'DRAFT' && canUpdate && <Button disabled={busy || configDirty || !!file} onClick={() => void validateVersion()}>校验模板</Button>}

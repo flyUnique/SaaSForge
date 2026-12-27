@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { PlusOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Descriptions, Flex, Form, Input, List, Modal, Select, Tag, Typography } from 'antd';
@@ -208,10 +209,10 @@ function ProviderCard({ provider, onEdit, onBind, onUpdate }: {
         { key: 'protocol', label: '协议', children: protocols[provider.protocol] },
         { key: 'revision', label: '修订', children: provider.revision },
         { key: 'endpoint', label: provider.protocol === 'OPENAI_COMPATIBLE_MODELS' ? 'GET 地址' : 'POST 地址', span: 'filled', children:
-          <Typography.Text copyable style={{ overflowWrap: 'anywhere' }}>{provider.endpoint}</Typography.Text> },
+          <CopyableText style={{ overflowWrap: 'anywhere' }} label="服务地址" value={provider.endpoint} /> },
         { key: 'scheme', label: '凭据类型', children: schemes[provider.scheme] },
-        { key: 'providerId', label: '服务商 ID', children: <Typography.Text copyable>{provider.id}</Typography.Text> },
-        ...(provider.credentialId ? [{ key: 'credentialId', label: '凭据 ID', children: <Typography.Text copyable>{provider.credentialId}</Typography.Text> }] : [])
+        { key: 'providerId', label: '服务商 ID', children: <CopyableText label="服务商 ID" value={provider.id} /> },
+        ...(provider.credentialId ? [{ key: 'credentialId', label: '凭据 ID', children: <CopyableText label="凭据 ID" value={provider.credentialId} /> }] : [])
       ]} />
       {provider.canChange && <Flex justify="end" gap={8} wrap>
         {onEdit && <Button disabled={removal.pending} onClick={onEdit}>修订连接</Button>}

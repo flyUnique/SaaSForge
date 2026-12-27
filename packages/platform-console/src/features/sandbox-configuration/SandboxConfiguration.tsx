@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { CredentialSelect } from '../credentials/CredentialSelect';
 import { useConfirmAction, useFeedback } from '../../shared/design/useFeedback';
@@ -784,9 +785,9 @@ export function SandboxConfiguration() {
                   style={{ marginBottom: 16 }}
                 >
                   <Descriptions.Item label="绑定模板摘要">
-                    <Typography.Text code copyable>
-                      {selectedTemplate.digest}
-                    </Typography.Text>
+                    {selectedTemplate.digest
+                      ? <CopyableText code label="绑定模板摘要" value={selectedTemplate.digest} />
+                      : '—'}
                   </Descriptions.Item>
                 </Descriptions>
               ) : (

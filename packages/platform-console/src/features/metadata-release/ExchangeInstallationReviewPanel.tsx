@@ -1,3 +1,4 @@
+import { CopyableText, CopyButton } from '../../shared/design/CopyableText';
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
 import { Alert, Button, Card, Checkbox, Descriptions, Input, List, Space, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -103,7 +104,7 @@ export function ExchangeInstallationReviewPanel({ installationId, contextKey, on
         {error && <Alert type="error" showIcon message={error} />}
         {!valid && <Alert type="warning" showIcon message="目标校验尚未通过或已过期" description="重新校验并继续安装后，刷新候选再提交或通过审核。" />}
         <Descriptions size="small" column={{ xs: 1, sm: 2 }} bordered>
-          <Descriptions.Item label="候选版本"><Typography.Text copyable>{selected.versionId}</Typography.Text></Descriptions.Item>
+          <Descriptions.Item label="候选版本"><CopyableText label="候选版本" value={selected.versionId} /></Descriptions.Item>
           <Descriptions.Item label="目标资源">{selected.resourceId}</Descriptions.Item>
           <Descriptions.Item label="审核状态">{stateLabels[selected.review.state]}</Descriptions.Item>
           <Descriptions.Item label="创建者 / 最后编辑者">{selected.createdBy} / {selected.lastEditedBy}</Descriptions.Item>
@@ -111,14 +112,14 @@ export function ExchangeInstallationReviewPanel({ installationId, contextKey, on
           {selected.review.reviewedBy && <Descriptions.Item label="审核者">{selected.review.reviewedBy} · {selected.review.authority === 'SUPER_ADMIN_OVERRIDE' ? '超级管理员例外' : '独立审核'}</Descriptions.Item>}
           {selected.review.reason && <Descriptions.Item label="审核记录">{selected.review.reason}</Descriptions.Item>}
           <Descriptions.Item label="校验有效期">{selected.validationExpiresAt ?? '尚未校验'}</Descriptions.Item>
-          <Descriptions.Item label="审核对象摘要" span="filled"><Typography.Text code copyable style={{ overflowWrap: 'anywhere' }}>{selected.subjectDigest}</Typography.Text></Descriptions.Item>
+          <Descriptions.Item label="审核对象摘要" span="filled"><CopyableText code style={{ overflowWrap: 'anywhere' }} label="审核对象摘要" value={selected.subjectDigest} /></Descriptions.Item>
         </Descriptions>
         <Card size="small" title="目标候选内容与绑定">
           <Typography.Paragraph
-            copyable={{ text: selected.inputJson }}
             style={{ fontFamily: 'monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 360, overflow: 'auto', margin: 0 }}
           >
             {selected.inputJson}
+            <CopyButton label="目标候选内容与绑定" value={selected.inputJson} />
           </Typography.Paragraph>
         </Card>
         {selected.review.state === 'PENDING' && <>

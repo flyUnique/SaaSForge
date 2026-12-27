@@ -1,3 +1,4 @@
+import { CopyableText } from '../../../shared/design/CopyableText';
 import { useBiEditorLoad } from '../resource-editor/useBiEditorLoad';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
@@ -356,7 +357,7 @@ export function DatasetEditor({
       {error && <Alert type="error" showIcon message={error} />}
         {immutableDefinition && <Alert type="info" showIcon message="版本定义只读" description={permissions.canWrite ? '名称和描述可通过“保存信息”维护。修改定义请在资源列表创建草稿。' : '修改定义请在资源列表创建草稿。'} />}
       {displayedQueryVersionId ? <Typography.Text type="secondary">
-        当前查询版本 <Typography.Text copyable={{ text: displayedQueryVersionId }}>{displayedQueryVersionId}</Typography.Text>
+        当前查询版本 <CopyableText label="当前查询版本" value={displayedQueryVersionId} />
       </Typography.Text> : null}
       <div>
       <Form scrollToFirstError={{ focus: true }} layout="vertical">

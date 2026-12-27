@@ -36,6 +36,11 @@ export async function mockClipboard(page: Page, rejectFirst = false) {
       }
     });
   }, rejectFirst);
+  return async (scope: Locator, name: string, value: string) => {
+    const button = scope.getByRole('button', { name, exact: true });
+    await button.click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(value);
+  };
 }
 
 export async function selectMenu(page: Page, field: Locator) {

@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
 import { Alert, Button, Form, Input, Modal, Select, Space, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -53,7 +54,7 @@ export function HttpCallbackDialog({ profile, onClose }: { profile: HttpEndpoint
       {!jobId && <Button type="primary" loading={editor.pending} onClick={() => void submit()}>提交调用</Button>}</Space>}>
     {editor.error && <Alert type="error" showIcon message={editor.error} />}
     {jobId ? <Space direction="vertical"><Alert type="success" showIcon message="调用已提交" />
-      <Typography.Text copyable>{jobId}</Typography.Text>
+      <CopyableText label="异步任务 ID" value={jobId} />
       <Typography.Link href={`/platform/async-jobs?jobId=${encodeURIComponent(jobId)}`}>查看异步任务</Typography.Link>
     </Space> : <Form form={form} layout="vertical" initialValues={{ method: profile.allowedMethods[0], path: '' }}
       disabled={editor.pending || submitted} onValuesChange={editor.markDirty}>

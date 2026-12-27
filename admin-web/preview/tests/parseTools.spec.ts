@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { zipSync } from 'fflate';
-import { openMenu, test, choose } from './console';
+import { openMenu, test, choose, mockClipboard } from './console';
 
 async function catalog(page: Page) {
   await openMenu(page, '/platform/file-parsing/tools');
@@ -130,6 +130,8 @@ test('OCR 授权目标翻页和跨页保留，执行后按编号回查、刷新�
   await expect(submit).toBeDisabled();
   await expect(dialog.getByLabel('工具 JSON 输出')).toContainText('nativeRecognitionId');
   const previous = await runId(dialog);
+  const copy = await mockClipboard(page);
+  await copy(dialog, '复制运行编号', previous);
   await dialog.getByText('预览 ocr-raw.json').click();
   await expect(dialog).toContainText('ocr-document-21');
   await dialog.getByText('关闭预览').click();

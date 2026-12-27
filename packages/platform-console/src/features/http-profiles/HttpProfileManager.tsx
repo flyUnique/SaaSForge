@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { FilterPanel } from '../../shared/design/FilterPanel';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
@@ -112,7 +113,7 @@ function ProfilePanel({ canRead, canWrite, canUseMaterial, canPrivate }: ReturnT
   }
   const columns: ColumnsType<HttpEndpointProfile> = [
     { title: 'HTTP 端点', key: 'name', render: (_, profile) => <Space direction="vertical" size={0}><Typography.Text strong>{profile.profileName}</Typography.Text><Typography.Text type="secondary">{profile.profileCode}</Typography.Text></Space> },
-    { title: '地址', dataIndex: 'baseUrl', ellipsis: true, render: value => <Typography.Text copyable>{value}</Typography.Text> },
+    { title: '地址', dataIndex: 'baseUrl', ellipsis: true, render: value => <CopyableText label="地址" value={value} /> },
     { title: '方法', key: 'methods', render: (_, profile) => profile.allowedMethods.join(' / ') },
     { title: '状态', dataIndex: 'enabled', render: enabled => <StatusTag tone={enabled ? 'success' : 'default'}>{enabled ? '启用' : '停用'}</StatusTag> },
     { title: '超时', key: 'timeout', render: (_, profile) => `${profile.timeoutSeconds} 秒` },

@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { Alert, Button, Card, Space, Tag, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -171,7 +172,7 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
               roots.length === 0 ? '未识别根资源' : roots.map((root) => <div key={`${root.key.resourceType}:${root.key.resourceCode}:${root.version}`}>
                 {root.key.resourceCode}<Typography.Text type="secondary"> · {root.version}</Typography.Text>
               </div>) },
-            { title: '发布包 ID', dataIndex: 'bundleId', render: (value: string) => <Typography.Text copyable>{value}</Typography.Text> },
+            { title: '发布包 ID', dataIndex: 'bundleId', render: (value: string) => <CopyableText label="发布包 ID" value={value} /> },
             { title: '打包资源数', dataIndex: 'artifactCount' },
             { title: '生成时间', dataIndex: 'createdAt', render: (value: string) => new Date(value).toLocaleString() },
             { title: '推送状态', key: 'status', render: (_: unknown, row: ReleaseBundleHistoryItem) =>

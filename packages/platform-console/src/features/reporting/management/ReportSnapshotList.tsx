@@ -1,3 +1,4 @@
+import { CopyableText } from '../../../shared/design/CopyableText';
 import { Button, Descriptions, Empty, Form, Select, Space, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useState } from 'react';
@@ -108,11 +109,11 @@ function snapshotVersionLabel(item: ReportSnapshotListItem) {
 function SnapshotDetail({ item }: { item: ReportSnapshotListItem }) {
   return (
     <Descriptions bordered size="small" column={1}>
-      <Descriptions.Item label="快照 ID"><Typography.Text copyable>{item.id}</Typography.Text></Descriptions.Item>
+      <Descriptions.Item label="快照 ID"><CopyableText label="快照 ID" value={item.id} /></Descriptions.Item>
       <Descriptions.Item label="报表">{reportLabel(item)}</Descriptions.Item>
       <Descriptions.Item label="报表编码">{item.reportCode ?? item.reportDefinitionId}</Descriptions.Item>
       <Descriptions.Item label="版本">{snapshotVersionLabel(item)}</Descriptions.Item>
-      <Descriptions.Item label="执行 ID"><Typography.Text copyable>{item.executionId}</Typography.Text></Descriptions.Item>
+      <Descriptions.Item label="执行 ID"><CopyableText label="执行 ID" value={item.executionId} /></Descriptions.Item>
       <Descriptions.Item label="共享状态">{item.shared ? '已共享' : '未共享'}</Descriptions.Item>
       <Descriptions.Item label="创建时间">{formatDateTime(item.createdAt)}</Descriptions.Item>
       <Descriptions.Item label="导出记录">

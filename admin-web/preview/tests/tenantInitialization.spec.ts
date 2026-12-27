@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, test } from './console';
+import { choose, mockClipboard, openMenu, test } from './console';
 
 async function executions(page: Page) {
   await openMenu(page, '/platform/tenant-app-initialization');
@@ -100,12 +100,15 @@ test('初始化任务归属目标租户和目标应用，任务载荷与执行�
   await choose(page, tenant, '研发租户（dev）');
   await submit.click();
   await expect(detail).toContainText('401');
+  const copy = await mockClipboard(page);
+  await copy(detail, '复制配置版本 ID', '401');
   await close();
   const first = await executionId.inputValue();
   await open();
   await choose(page, currentApp, '协作中心（studio）');
   await submit.click();
   await expect(detail).toContainText('402');
+  await copy(detail, '复制配置版本 ID', '402');
   await close();
   await expect(executionId).not.toHaveValue(first);
   await page.clock.setFixedTime(start + 5000);

@@ -1,3 +1,4 @@
+import { CopyableText } from '../../../shared/design/CopyableText';
 import { FilterPanel } from '../../../shared/design/FilterPanel';
 import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
 import { useAuth } from '../../auth/AuthProvider';
@@ -638,7 +639,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
       title: '当前版本',
       dataIndex: 'currentVersionId',
       width: 210,
-      render: (value?: string) => value ? <Typography.Text copyable>{value}</Typography.Text> : '—'
+      render: (value?: string) => value ? <CopyableText label="当前版本" value={value} /> : '—'
     },
     {
       title: '状态',
@@ -831,7 +832,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
                   <dl className="file-parse-profile-list__fields">
                     <dt>配置编码</dt><dd>{profile.profileCode}</dd>
                     <dt>业务处理器</dt><dd>{profile.businessHandlerCode}</dd>
-                    <dt>当前版本</dt><dd>{profile.currentVersionId ? <Typography.Text copyable>{profile.currentVersionId}</Typography.Text> : '—'}</dd>
+                    <dt>当前版本</dt><dd>{profile.currentVersionId ? <CopyableText label="当前版本" value={profile.currentVersionId} /> : '—'}</dd>
                     <dt>修订号</dt><dd>{profile.rowVersionNo}</dd>
                   </dl>
                   {renderRowActions(profile)}

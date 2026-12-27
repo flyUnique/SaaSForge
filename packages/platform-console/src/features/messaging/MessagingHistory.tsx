@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { Alert, Button, Space, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -45,6 +46,7 @@ function HistoryTable<T extends object>({ label, load, columns, recordLayout }: 
 
 function RevisionSummary({ revision }: { revision: MessagingRevision }) {
   const { settings, destination, workerGroup, consumerSettings, credentialConfigured, physicalGroup, physicalQueue } = revision;
+  const physicalName = physicalGroup || physicalQueue;
   const address = settings
     ? `${settings.brokerType} · ${settings.endpoints.join(', ')}`
     : destination
@@ -56,10 +58,11 @@ function RevisionSummary({ revision }: { revision: MessagingRevision }) {
       {credentialConfigured !== undefined && (
         <Typography.Text type="secondary">凭据：{credentialConfigured ? '已配置' : '未配置'}</Typography.Text>
       )}
-      {(physicalGroup || physicalQueue) && (
-        <Typography.Text copyable style={{ maxWidth: 320, overflowWrap: 'anywhere' }}>
-          物理 Group / Queue：{physicalGroup ?? physicalQueue}
-        </Typography.Text>
+      {physicalName && (
+        <CopyableText style={{ maxWidth: 320, overflowWrap: 'anywhere' }}
+          label={physicalGroup ? '物理 Group' : '物理 Queue'} value={physicalName}>
+          物理 Group / Queue：{physicalName}
+        </CopyableText>
       )}
     </Space>
   );

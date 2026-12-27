@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { Alert, Button, Flex, Form, Input, List, Select, Space, Spin, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -149,7 +150,7 @@ function StorageRevision({ revision, current, canBind, canSelect, disabled, erro
     status={<Tag color={current ? 'green' : undefined}>{current ? '当前选择' : `修订 ${revision.revisionId}`}</Tag>}
     items={[
       ...(current ? [{ key: 'revision', label: '修订 ID', children: revision.revisionId }] : []),
-      { key: 'endpoint', label: '存储端点', children: <Typography.Text copyable>{revision.endpoint}</Typography.Text> },
+      { key: 'endpoint', label: '存储端点', children: <CopyableText label="存储端点" value={revision.endpoint} /> },
       { key: 'region', label: 'SDK 区域', children: revision.region },
       ...(revision.boundedReadRegion ? [{ key: 'read-region', label: '有界读区域', children: revision.boundedReadRegion }] : []),
       { key: 'binding', label: '凭据绑定', children: revision.binding

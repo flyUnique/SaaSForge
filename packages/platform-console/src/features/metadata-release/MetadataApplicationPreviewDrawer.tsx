@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
 import type { DrawerFocusReturnTarget } from '../../shared/design/DetailDrawer';
 import { Alert, Button, Checkbox, Input, Space, Tag, Typography } from 'antd';
@@ -68,7 +69,7 @@ export function MetadataApplicationPreviewDrawer({ preview, pending, uncertain, 
       </div>
       <details><summary>技术详情</summary>
         <Typography.Paragraph type="secondary">预览有效期至 {new Date(preview.expiresAt).toLocaleString()}；会校验版本、草稿与策略是否变化。</Typography.Paragraph>
-        <Typography.Text code copyable>{preview.previewId}</Typography.Text>
+        <CopyableText code label="预览 ID" value={preview.previewId} />
         <Typography.Paragraph code>{preview.digest}</Typography.Paragraph>
         {displayItems.map((item, index) => <Typography.Paragraph key={`${key(item)}:${index}`} type="secondary">
           {item.resourceCode}：资源状态 {item.expectedHead.kind === 'EXISTING' ? '已有资源' : item.expectedHead.kind === 'NAMESPACE' ? '作用域配置' : '尚未建立'} · {item.installedVersionId ? `准备版本 ${item.installedVersionId}` : '正式应用时生成版本'}

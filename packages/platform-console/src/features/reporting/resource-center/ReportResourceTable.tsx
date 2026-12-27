@@ -1,3 +1,4 @@
+import { CopyableText } from '../../../shared/design/CopyableText';
 import { ClockCircleOutlined, EditOutlined, FileExcelOutlined, FileTextOutlined, MoreOutlined, PlayCircleOutlined, SearchOutlined } from '@ant-design/icons';
 import { Alert, Button, Form, Input, Popover, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -76,7 +77,7 @@ export function ReportResourceTable({
   function version(report: ReportDefinitionSummary) {
     const id = report.currentPublishedVersionId;
     return <Space size={[8, 4]} wrap>
-      {id ? <Typography.Text copyable={{ text: id }}>{`版本 ID ${id}`}</Typography.Text>
+      {id ? <CopyableText label="版本 ID" value={id}>{`版本 ID ${id}`}</CopyableText>
         : <Tag>{installed[report.id] ? '无本地发布版本' : '未发布'}</Tag>}
       {report.enabled && report.currentDraftVersionId && (id && onDraft && canWrite
         ? <Button type="text" size="small" className="report-draft-link" onClick={() => onDraft(report)}>编辑草稿</Button>

@@ -18,6 +18,9 @@ test('报表筛选、详情、历史对比和已发布设计只读状态一致',
   await button(page, '查询').click();
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('风险周报');
+  await expect(rows).toContainText('版本 ID 2');
+  const copy = await mockClipboard(page);
+  await copy(rows, '复制版本 ID', '2');
   await button(rows, '详情').click();
   const drawer = page.getByRole('dialog');
   await expect(drawer).toContainText('risk-weekly');
@@ -513,6 +516,13 @@ test('快照按报表、共享和导出状态组合筛选，切换报表重载�
   await details.click();
   const drawer = page.getByRole('dialog', { name: '快照详情' });
   await expect(drawer).toContainText('经营日报');
+  const copy = await mockClipboard(page);
+  for (const label of ['快照 ID', '执行 ID']) {
+    const row = drawer.getByRole('row').filter({ hasText: label });
+    const value = (await row.locator('.ant-descriptions-item-content').innerText()).trim();
+    expect(value).toMatch(/^[1-9]\d*$/);
+    await copy(row, '复制' + label, value);
+  }
   await button(drawer, '关闭').first().click();
   await expect(drawer).toBeHidden();
   await expect(details).toBeFocused();

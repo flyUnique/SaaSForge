@@ -1,3 +1,4 @@
+import { CopyableText } from '../../../shared/design/CopyableText';
 import {
   esignSignerName, isFailedSigningAttempt, isSignedButArchivePending, providerSmsNoticeText, statusLabels, statusTag
 } from '../contractPresentation';
@@ -361,7 +362,7 @@ function Snapshot({ value }: { value: unknown }) {
 function SnapshotIdentity({ id, name }: { id: string; name: unknown }) {
   return <Space size={4} wrap>
     {typeof name === 'string' && name ? <Typography.Text>{name}</Typography.Text> : null}
-    <Typography.Text type="secondary" copyable={{ text: id }}>ID {id}</Typography.Text>
+    <CopyableText type="secondary" label="ID" value={id}>ID {id}</CopyableText>
   </Space>;
 }
 

@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { Alert, Button, Collapse, Descriptions, Form, Input, List, Select, Space, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -74,7 +75,7 @@ export function NotificationHttpDeliveryDetail({ deliveryId, status, canReconcil
                 <Descriptions.Item label="固定幂等键">{detail.binding.idempotencyKey}</Descriptions.Item>
                 <Descriptions.Item label="执行代次">{detail.binding.generation}</Descriptions.Item>
                 <Descriptions.Item label="固定截止">{detail.binding.generationDeadline}</Descriptions.Item>
-                <Descriptions.Item label={detail.binding.secret ? '密文内容承诺' : '请求摘要'} span="filled"><Typography.Text copyable>{detail.binding.bodyDigest}</Typography.Text></Descriptions.Item>
+                <Descriptions.Item label={detail.binding.secret ? '密文内容承诺' : '请求摘要'} span="filled"><CopyableText label={detail.binding.secret ? '密文内容承诺' : '请求摘要'} value={detail.binding.bodyDigest} /></Descriptions.Item>
               </Descriptions>
               <ResponsiveTable recordLayout={{ title: 'generation', showTitleLabel: true, status: 'phase' }} rowKey="id" size="small" pagination={false} scroll={{ x: 'max-content' }} dataSource={detail.attempts} columns={[
                 { title: '代次', dataIndex: 'generation' }, { title: '物理尝试', dataIndex: 'physicalAttempt' },

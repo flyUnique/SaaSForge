@@ -1,3 +1,4 @@
+import { CopyableText } from '../../../shared/design/CopyableText';
 import { ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Empty, Progress, Skeleton, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
@@ -141,7 +142,7 @@ function Failures({ items, onFailures }: { items: ReportOperationsFailure[]; onF
       <div>{versionLabel(item.reportRevisionNo, item.reportVersionStatus, item.reportVersionId)}
         <div className="report-ops-note">执行 ID {item.executionId}</div>
       </div>
-      <Typography.Text type="danger" copyable>{item.errorCode}</Typography.Text>
+      <CopyableText type="danger" label="错误码" value={item.errorCode} />
       <div className="report-ops-note">
         <div>提交 <time dateTime={item.submittedAt}>{formatDateTime(item.submittedAt)}</time></div>
         <div>完成 {item.finishedAt ? <time dateTime={item.finishedAt}>{formatDateTime(item.finishedAt)}</time> : '—'}</div>

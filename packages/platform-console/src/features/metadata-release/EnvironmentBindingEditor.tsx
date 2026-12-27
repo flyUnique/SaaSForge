@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { Alert, Button, Card, Descriptions, Form, Select, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -225,12 +226,12 @@ export function EnvironmentBindingEditor({ installationId, installation, install
         )}
         {installation && !guided && <details>
           <summary>技术信息：内容摘要</summary>
-          <Typography.Text code copyable>{installation.contentDigest}</Typography.Text>
+          <CopyableText code label="内容摘要" value={installation.contentDigest} />
         </details>}
         {preflight && !guided && (
           <Descriptions size="small" column={1} bordered>
             <Descriptions.Item label="计划修订">{preflight.planRevision}</Descriptions.Item>
-            <Descriptions.Item label="计划摘要"><Typography.Text code copyable>{preflight.planDigest}</Typography.Text></Descriptions.Item>
+            <Descriptions.Item label="计划摘要"><CopyableText code label="计划摘要" value={preflight.planDigest} /></Descriptions.Item>
             <Descriptions.Item label="问题数">{preflight.validationReport.issues.length}</Descriptions.Item>
           </Descriptions>
         )}

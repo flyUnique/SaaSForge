@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { RouteTenantSelect } from '../../features/metadata-release/RouteTenantSelect';
 import { ArrowLeftOutlined } from '@ant-design/icons';
@@ -211,8 +212,8 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
     : installationState === 'PREVIEW_REQUIRED' ? '等待目标预览' : '准备安装';
   const installationDetails = installation && <div className="metadata-installation-detail-body">
     <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
-      <Descriptions.Item label="安装 ID"><Typography.Text copyable>{installationId}</Typography.Text></Descriptions.Item>
-      <Descriptions.Item label="发布包 ID"><Typography.Text copyable>{installation.bundleId}</Typography.Text></Descriptions.Item>
+      <Descriptions.Item label="安装 ID"><CopyableText label="安装 ID" value={installationId} /></Descriptions.Item>
+      <Descriptions.Item label="发布包 ID"><CopyableText label="发布包 ID" value={installation.bundleId} /></Descriptions.Item>
       <Descriptions.Item label="计划修订">{installation.planRevision}</Descriptions.Item>
       <Descriptions.Item label="记录状态">{installation.state}</Descriptions.Item>
     </Descriptions>
@@ -221,7 +222,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
         {releaseRootSummary(root)}
       </Typography.Text>)}</Space>
       <Typography.Text type="secondary">内容摘要</Typography.Text>
-      <Typography.Text className="metadata-installation-digest" code copyable>{installation.contentDigest}</Typography.Text>
+      <CopyableText className="metadata-installation-digest" code label="内容摘要" value={installation.contentDigest} />
       {(ready || installationStarted) && installationEditor}
     </div>
   </div>;

@@ -1,6 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
-import { choose, selectMenu, test } from './console';
+import { choose, mockClipboard, selectMenu, test } from './console';
 import { openProviders, settings } from './credentialSettings';
 
 test.beforeEach(async ({ consolePage: page }) => openProviders(page));
@@ -199,6 +199,7 @@ test('华为云 OCR 登记校验地域、主机和项目，激活后回查独立
 test('同厂商多个 OCR 供应商分别激活，独立保留授权与部署状态', async ({ consolePage: page }) => {
   const drawer = await nativeProvider(page, '原生 OCR 供应商');
   const open = drawer.getByRole('button', { name: /配置修订 · 阿里云/ });
+  const copy = await mockClipboard(page);
   async function activate(first: boolean) {
     await open.first().click();
     const detail = page.getByRole('dialog', { name: /配置修订 · 阿里云/ });
@@ -210,6 +211,9 @@ test('同厂商多个 OCR 供应商分别激活，独立保留授权与部署状
     }
     await detail.getByText('激活修订').click();
     await expect(detail).toContainText('部署选择参数');
+    const config = await detail.locator('pre').innerText();
+    expect(config).toContain('\nsaasforge.ocr.aliyun.provider-id=');
+    await copy(detail, '复制部署选择参数', config);
     await detail.getByRole('button', { name: '关闭' }).last().click();
     await expect(detail).toBeHidden();
   }

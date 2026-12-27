@@ -1,3 +1,4 @@
+import { CopyableText } from '../../shared/design/CopyableText';
 import { Alert, Button, Card, Descriptions, Progress, Space, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 
@@ -95,7 +96,7 @@ export function InstallationTaskNotice({ job, error, failed, refresh }: ReturnTy
           <summary>任务详情</summary>
           <div className="metadata-installation-detail-body">
             <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
-              <Descriptions.Item label="任务 ID"><Typography.Text copyable>{job.jobId}</Typography.Text></Descriptions.Item>
+              <Descriptions.Item label="任务 ID"><CopyableText label="任务 ID" value={job.jobId} /></Descriptions.Item>
               <Descriptions.Item label="累计调度次数">{job.attempts} 次</Descriptions.Item>
               <Descriptions.Item label="本轮重试次数">{job.retryAttempts == null ? '未提供' : `${job.retryAttempts} 次`}</Descriptions.Item>
               <Descriptions.Item label="任务状态">{job.status}</Descriptions.Item>

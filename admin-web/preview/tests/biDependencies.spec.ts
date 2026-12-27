@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, platform, test } from './console';
+import { choose, mockClipboard, openMenu, platform, test } from './console';
 import { changeDatasetStatus } from './datasets';
 
 async function addDataset(page: Page, query: string) {
@@ -80,6 +80,8 @@ test('查询新版本发布后，旧数据集草稿须改选新版本才能继�
   await expect(form).toBeHidden();
   const main = page.locator('main');
   await expect(main).toContainText('当前查询版本 401');
+  const copy = await mockClipboard(page);
+  await copy(main, '复制当前查询版本', '401');
   const check = main.getByLabel('校验', { exact: true });
   await check.click();
   await expect(main.getByText('校验通过', { exact: true })).toBeVisible();

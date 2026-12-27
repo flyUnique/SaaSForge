@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choose, login, openMenu, platform, test } from './console';
+import { choose, login, mockClipboard, openMenu, platform, test } from './console';
 
 test('审计组合查询、明细、翻页和重置，筛选文本不改变 DOM', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/compliance');
@@ -18,6 +18,9 @@ test('审计组合查询、明细、翻页和重置，筛选文本不改变 DOM'
   const drawer = page.getByRole('dialog', { name: '审计日志详情' });
   await expect(drawer).toContainText('workflow-101');
   await expect(drawer).toContainText('tr_001');
+  const copy = await mockClipboard(page);
+  await drawer.getByText('Payload', { exact: true }).click();
+  await copy(drawer, '复制审计内容', JSON.stringify({ resourceId: '101', action: 'workflow.run.start' }));
   await drawer.getByRole('button', { name: '关闭' }).last().click();
   await expect(drawer).toBeHidden();
   await action.fill('"><i id="unsafe-input"></i>');
