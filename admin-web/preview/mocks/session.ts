@@ -39,7 +39,7 @@ let permissionsFor = createPermissionCatalog();
 let cacheFor = createCacheCatalog();
 function applicationCredentials() {
   const credentials = createCredentialCatalog([consoleApp.appId]).forApp(consoleApp.appId);
-  return { credentials, targets: createReleaseTargets(credentials) };
+  return { credentials, targets: createReleaseTargets(credentials, consoleApp.appCode) };
 }
 let shared = applicationCredentials();
 let sandboxCatalog = createSandboxCatalog();

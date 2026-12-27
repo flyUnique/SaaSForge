@@ -36,7 +36,7 @@ export function createReleases(
           metadataScope: 'APP',
           resourceCode: 'ops-daily',
           localVersionId: '1',
-          appCode: 'demo',
+          appCode: targetCatalog.appCode,
           originDomain: 'reporting'
         }
       ],

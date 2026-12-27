@@ -36,7 +36,62 @@ async function install(page: Page) {
   return { main, dialog };
 }
 
+test('发布目标按 HTTPS 来源、环境和应用绑定专用凭据，失败时保留表单与原绑定', async ({ consolePage: page }) => {
+  const { main, dialog } = await releases(page);
+  const code = dialog.getByLabel('目标代码');
+  const env = dialog.getByLabel('目标环境 ID');
+  const url = dialog.getByLabel('目标服务地址');
+  const key = dialog.getByRole('combobox', { name: '目标 App API Key' });
+  const submit = dialog.getByText('验证并登记');
+  const original = main.getByRole('row').filter({ hasText: 'testing' });
+  const verification = main.getByRole('row').filter({ hasText: 'verification' });
+  await main.getByText('登记目标环境', { exact: true }).click();
+  await code.fill('verification');
+  await env.fill('qa');
+  await choose(page, key, '演示 API_KEY · API_KEY');
+  for (const value of [
+    'http://qa.example.invalid',
+    'https://qa.example.invalid/check?debug=1',
+    'https://qa.example.invalid/check#sample'
+  ]) {
+    await url.fill(value);
+    await submit.click();
+    await expect(dialog).toContainText('请输入不含账号、查询参数和片段的 HTTPS 地址');
+    await expect(url).toHaveValue(value);
+    await expect(verification).toHaveCount(0);
+  }
+  await url.fill('https://qa.example.invalid/check');
+  await submit.click();
+  const mismatch = '此 App 凭据已用于其他发布目标，请为当前目标选择专用凭据';
+  await expect(dialog).toContainText(mismatch);
+  await expect(code).toHaveValue('verification');
+  await expect(env).toHaveValue('qa');
+  await choose(page, key, '验收环境 API Key · API_KEY');
+  await submit.click();
+  await expect(dialog).toBeHidden();
+  await expect(verification).toContainText('验收环境 API Key · v1');
+  await verification.getByText('替换 API Key').click();
+  await choose(page, dialog.getByRole('combobox', { name: '新 App API Key' }), '演示 API_KEY · API_KEY');
+  await dialog.getByText('验证并替换').click();
+  await expect(dialog).toContainText(mismatch);
+  await dialog.getByText('取消', { exact: true }).click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(verification).toContainText('验收环境 API Key · v1');
+  await expect(original).toContainText('演示 API_KEY · v1');
+});
+
 test('目标环境登记校验、取消、替换凭据并查看发布能力目录', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/credentials');
+  await page.getByRole('tab', { name: 'App 凭据' }).click();
+  await page.getByText('创建凭据', { exact: true }).click();
+  const create = page.getByRole('dialog', { name: '创建凭据' });
+  await create.getByLabel('凭据编码').fill('verification-next');
+  await create.getByLabel('名称', { exact: true }).fill('验证备用');
+  await choose(page, create.getByRole('combobox', { name: '材料类型' }), 'API Key');
+  await create.getByLabel('API Key', { exact: true }).fill('preview-only');
+  await create.getByText('保存', { exact: true }).click();
+  await expect(create).toBeHidden();
   const { main, dialog } = await releases(page);
   await main.getByText('登记目标环境', { exact: true }).click();
   await dialog.getByText('验证并登记').click();
@@ -47,13 +102,13 @@ test('目标环境登记校验、取消、替换凭据并查看发布能力目�
   await dialog.getByLabel('目标代码').fill('verification');
   await dialog.getByLabel('目标环境 ID').fill('qa');
   await dialog.getByLabel('目标服务地址').fill('https://qa.example.invalid');
-  await choose(page, dialog.getByRole('combobox', { name: '目标 App API Key' }), '演示 API_KEY · API_KEY');
+  await choose(page, dialog.getByRole('combobox', { name: '目标 App API Key' }), '验收环境 API Key · API_KEY');
   await dialog.getByText('验证并登记').click();
   const row = main.getByRole('row').filter({ hasText: 'verification' });
   await row.getByText('替换 API Key').click();
-  await choose(page, dialog.getByRole('combobox', { name: '新 App API Key' }), '验收环境 API Key · API_KEY');
+  await choose(page, dialog.getByRole('combobox', { name: '新 App API Key' }), '验证备用 · API_KEY');
   await dialog.getByText('验证并替换').click();
-  await expect(row).toContainText('验收环境 API Key · v1');
+  await expect(row).toContainText('验证备用 · v1');
   await main.getByText('查看能力与撤销限制').click();
   await expect(main).toContainText('数据集');
 });

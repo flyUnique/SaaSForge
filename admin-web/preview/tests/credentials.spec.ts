@@ -691,8 +691,8 @@ test('同名 App 凭据和发布目标分属各应用，不可读取另一应用
   const catalog = createCredentialCatalog(['10']);
   const one = catalog.forApp('10'),
     other = catalog.forApp('21');
-  const a = createReleaseTargets(one).targets[0].credential!;
-  const b = createReleaseTargets(other).targets[0].credential!;
+  const a = createReleaseTargets(one, 'demo').targets[0].credential!;
+  const b = createReleaseTargets(other, 'second').targets[0].credential!;
   expect(a.credentialId).not.toBe(b.credentialId);
   const make = (app: typeof one) =>
     createCredentialsDemo(() => {
@@ -720,4 +720,45 @@ test('同名 App 凭据和发布目标分属各应用，不可读取另一应用
   expect(access(second, b.credentialId, 'actions')).toMatchObject([{ type: 'CREATE' }]);
   expect(access(dev, a.credentialId, 'actions')).toMatchObject([{ type: 'CREATE' }, { type: 'DISABLE' }]);
   expect(() => catalog.forApp('')).toThrow('缺少应用上下文');
+});
+
+test('发布目标保留曾使用过的凭据归属，同一来源和环境可重复登记不同代码，冲突不能改变凭据或版本', () => {
+  const app = createCredentialCatalog(['10']).forApp('10');
+  const registry = createReleaseTargets(app, 'studio');
+  const [first, next] = app.app.entries.filter((entry) => entry.kind === 'API_KEY');
+  const register = (code: string, targetEnvironmentId: string, serviceBaseUrl: string, credentialId: string) =>
+    registry.handle({
+      path: '/metadata-releases/targets',
+      method: 'POST',
+      headers: new Headers(),
+      params: new URLSearchParams(),
+      signal: new AbortController().signal,
+      body: { targetCode: code, targetEnvironmentId, serviceBaseUrl, credentialId }
+    });
+  const replace = (expectedVersion: string) =>
+    registry.handle({
+      path: '/metadata-releases/targets/1/credential',
+      method: 'PUT',
+      headers: new Headers(),
+      params: new URLSearchParams(),
+      signal: new AbortController().signal,
+      body: { credentialId: next.id, expectedVersion }
+    });
+  const primary = registry.targets[0];
+  expect(primary).toMatchObject({ versionNo: '0', targetAppCode: 'studio' });
+  replace('0');
+  expect(primary).toMatchObject({ versionNo: '1', credential: { credentialId: next.id } });
+  expect(() => replace('0')).toThrow('记录已变更');
+  expect(() => register('test', 'testing', 'https://testing.example.invalid', first.id)).toThrow('目标代码已存在');
+  expect(() => register('qa', 'testing', 'https://qa.example.invalid', first.id)).toThrow('专用凭据');
+  expect(() => register('qa', 'qa', 'https://testing.example.invalid', first.id)).toThrow('专用凭据');
+  expect(registry.targets).toHaveLength(1);
+  expect(app.app.bindings.forCredential(first.id)).toMatchObject([{ status: 'UNBOUND' }]);
+  expect(app.app.bindings.forCredential(next.id)).toMatchObject([{ status: 'ACTIVE' }]);
+  expect(register('other', 'testing', 'https://TESTING.example.invalid:443/path', first.id)).toMatchObject({
+    targetCode: 'other',
+    targetAppCode: 'studio',
+    credential: { credentialId: first.id },
+    versionNo: '0'
+  });
 });
