@@ -26,6 +26,25 @@ export function NotificationTemplateBindings({
   const form = Form.useFormInstance<{ templateBindings: MessageEventRuleTemplateBindingFormItem[] }>();
   const watchedTemplateBindings = Form.useWatch('templateBindings', form) ?? [];
 
+  function changeBindingChannel(index: number, channel: MessageChannel) {
+    const binding = form.getFieldValue(['templateBindings', index]) as MessageEventRuleTemplateBindingFormItem;
+    const unsupported = (code: string) => publishedTemplateOptions.some(
+      option => option.value === code?.trim() && !option.channels.includes(channel)
+    );
+    if (unsupported(binding.templateCode)) {
+      form.setFieldValue(['templateBindings', index, 'templateCode'], undefined);
+    }
+    if (binding.routeStrategy && !isTemplateRouteStrategySupportedForChannel(binding.routeStrategy.strategyType, channel)) {
+      clearTemplateRoute(index);
+      return;
+    }
+    binding.templateRoutes?.forEach((route, routeIndex) => {
+      if (unsupported(route.templateCode)) {
+        form.setFieldValue(['templateBindings', index, 'templateRoutes', routeIndex, 'templateCode'], '');
+      }
+    });
+  }
+
   function setTemplateRouteEnabled(index: number, enabled: boolean) {
     onEdit();
     if (!enabled) {
@@ -109,31 +128,7 @@ export function NotificationTemplateBindings({
                       <Form.Item {...field} name={[field.name, 'channel']} label="渠道" rules={[{ required: true }]}>
                         <Select
                           options={channelOptions}
-                          onChange={(channel) => {
-                            const templateCode = form.getFieldValue([
-                              'templateBindings',
-                              field.name,
-                              'templateCode'
-                            ]) as string | undefined;
-                            const selectedTemplate = publishedTemplateOptions.find(
-                              (item) => item.value === templateCode
-                            );
-                            if (selectedTemplate && !selectedTemplate.channels.includes(channel)) {
-                              form.setFieldValue(['templateBindings', field.name, 'templateCode'], undefined);
-                            }
-                            const currentStrategyType = form.getFieldValue([
-                              'templateBindings',
-                              field.name,
-                              'routeStrategy',
-                              'strategyType'
-                            ]) as string | undefined;
-                            if (
-                              currentStrategyType &&
-                              !isTemplateRouteStrategySupportedForChannel(currentStrategyType, channel)
-                            ) {
-                              clearTemplateRoute(field.name);
-                            }
-                          }}
+                          onChange={(channel: MessageChannel) => changeBindingChannel(field.name, channel)}
                         />
                       </Form.Item>
                     </Col>
