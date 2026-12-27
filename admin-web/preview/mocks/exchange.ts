@@ -550,7 +550,7 @@ export function createExchange(
         return null;
       }
       if (action !== 'versions') return;
-      if (pending) throw new MockFailure('已有待处理版本，请先处理后再创建');
+      if (pending && items !== queries) throw new MockFailure('已有待处理版本，请先处理后再创建');
       if (group === sources) requireSourcePolicy(body);
       const { credentialId, ...definition } = body;
       const version: Version = {
@@ -573,6 +573,18 @@ export function createExchange(
         }
         if (!owner.enabled || target.status !== 'PUBLISHED') throw new MockFailure('请选择已发布并启用的数据源');
         version.dataSourceId = target.resourceId;
+        const inherited =
+          item.currentPublishedVersionId && queryConfigurations.get(String(item.currentPublishedVersionId));
+        const binding = body.configRevisionId ?? inherited;
+        if (binding != null) {
+          if (
+            item.metadataScope !== 'APP' ||
+            !captures.some((c) => c.configRevisionId === binding && c.versionId === target.versionId)
+          ) {
+            throw new MockFailure('更换数据源版本后请重新固定当前配置', 409, 'QUERY_CONFIGURATION_REVISION_REQUIRED');
+          }
+          queryConfigurations.set(version.versionId, String(binding));
+        }
       }
       storeFor(group, item).versions.unshift(version);
       return version;
@@ -637,10 +649,6 @@ export function createExchange(
       version.status = 'PUBLISHED';
       item.currentPublishedVersionId = id;
       if (items === queries) {
-        queryConfigurations.set(
-          id,
-          captures.find((c) => c.versionId === version.dataSourceVersionId)?.configRevisionId
-        );
         publishQuery(item, version);
       }
     } else if (action === 'reject' && version.status === 'PENDING_REVIEW') version.status = 'REJECTED';

@@ -465,7 +465,10 @@ test('窄屏查询逐项定位编码、SQL、权限、数据范围、参数与�
   const sensitive = editor.getByRole('checkbox', { name: 'Schema 敏感字段 2' });
   await sensitive.click();
   await expect(sensitive).toBeChecked();
-  await editor.getByRole('button', { name: /^删\s*除$/ }).last().click();
+  await editor
+    .getByRole('button', { name: /^删\s*除$/ })
+    .last()
+    .click();
   await expect(input('Schema 字段名 2')).toBeHidden();
   const limit = editor.getByRole('spinbutton', { name: '查询超时秒数' });
   await limit.fill('');
@@ -496,4 +499,58 @@ test('窄屏查询逐项定位编码、SQL、权限、数据范围、参数与�
   await page.getByText('放弃修改', { exact: true }).click();
   await expect(add).toBeFocused();
   await expect(page.locator('main')).not.toContainText('qa_guards');
+});
+
+test('连续保存查询，重开并提交最新草稿，审批后工作区和列表保留新版本', async ({ consolePage: page }) => {
+  const code = 'qa_revision';
+  await page.getByText('新增 Query', { exact: true }).click();
+  const editor = page.getByRole('dialog');
+  await editor.getByLabel('Query 编码').fill(code);
+  await editor
+    .getByLabel(/^SQL 编/)
+    .fill('SELECT f.amount FROM public.sales f WHERE f.tenant_id = :__tenantId AND :__allScope = true');
+  await editor.getByRole('textbox', { name: '作用域资源码' }).fill('bi:dataset');
+  await editor.getByRole('textbox', { name: '受保护表或视图' }).fill('public.sales');
+  const pin = editor.getByRole('checkbox', { name: '固定所选数据源的当前配置' });
+  await pin.click();
+  await expect(pin).toBeChecked();
+  const save = editor.getByText('保存草稿', { exact: true });
+  await save.click();
+  await expect(editor.getByText('打开完整工作区')).toBeVisible();
+  await expect(editor.getByLabel('Query 编码')).toBeDisabled();
+  const limit = editor.getByRole('spinbutton', { name: '最大行数' });
+  await limit.fill('128');
+  const sensitive = editor.getByRole('checkbox', { name: 'Schema 敏感字段 1' });
+  await sensitive.click();
+  await expect(sensitive).toBeChecked();
+  await save.click();
+  await expect(editor.getByText(/^2 \/ \d+$/)).toBeVisible();
+  await expect(editor.getByText('DRAFT', { exact: true })).toBeVisible();
+  const version = (await editor.getByText(/^2 \/ \d+$/).innerText()).split(' / ')[1];
+  await editor.getByText('取消', { exact: true }).click();
+  await expect(editor).toBeHidden();
+  const row = page.locator('tr[data-row-key]').filter({ hasText: code });
+  await expect(row).toContainText('未发布');
+  await row.getByRole('button', { name: '编辑 ' + code }).click();
+  await expect(limit).toHaveValue('128');
+  await expect(sensitive).toBeChecked();
+  await editor.getByText('提交审核 Query').click();
+  await expect(editor.getByText('PENDING_REVIEW', { exact: true })).toBeVisible();
+  await expect(editor.getByText('2 / ' + version, { exact: true })).toBeVisible();
+  await expect(sensitive).toBeDisabled();
+  await editor.getByText('打开完整工作区').click();
+  await expect(page).toHaveURL(new RegExp('[?&]version=' + version + '(&|$)'));
+  await page.getByRole('menuitem', { name: '参数与输出 Schema' }).click();
+  await expect(page.getByRole('spinbutton', { name: '最大行数' })).toBeDisabled();
+  await page.getByText('审批发布 Query', { exact: true }).click();
+  await expect(page.getByText('PUBLISHED', { exact: true })).toBeVisible();
+  await page.getByText('取消', { exact: true }).click();
+  await expect(row).toContainText('已发布版本 ' + version);
+  await row.getByRole('button', { name: '编辑 ' + code }).click();
+  await expect(editor.getByText('2 / ' + version, { exact: true })).toBeVisible();
+  await expect(limit).toHaveValue('128');
+  await expect(sensitive).toBeChecked();
+  await expect(limit).toBeEnabled();
+  await editor.getByText('取消', { exact: true }).click();
+  await expect(editor).toBeHidden();
 });

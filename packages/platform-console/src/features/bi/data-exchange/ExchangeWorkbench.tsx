@@ -1,6 +1,6 @@
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
-import { findWorkspaceQuery } from './exchangeWorkspaceQueryLookup';
+import { findWorkspaceQuery, loadEditorQueryVersion, requireQueryVersion } from './exchangeWorkspaceQueryLookup';
 import { versionStatusColor, versionStatusLabel } from './exchangeVersionPresentation';
 import { CredentialSelect } from '../../credentials/CredentialSelect';
 import {
@@ -55,7 +55,6 @@ import type {
   ExchangeQuery,
   ExchangeQuerySecurityScopeContract,
   ExchangeQueryVersion,
-  ExchangeQueryVersionDetail,
   QueryDataScope
 } from '../../../shared/api/dataExchangeApi';
 import {
@@ -69,8 +68,6 @@ import {
   createExchangeQueryVersion,
   getExchangeDataSourceVersion,
   getExchangeDataSource,
-  getExchangeQueryVersion,
-  getLatestOpenExchangeQueryVersionId,
   grantDataSourceToCurrentTenant,
   inferExchangeQueryOutputSchema,
   listDataSourceConfigRefs,
@@ -159,8 +156,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   }
   const [queryEditorOpen, setQueryEditorOpen] = useState(false);
   const [editingQuery, setEditingQuery] = useState<ExchangeQuery>();
-  const [queryLoadedVersion, setQueryLoadedVersion] = useState<ExchangeQueryVersionDetail>();
-  const [queryDraftVersion, setQueryDraftVersion] = useState<ExchangeQueryVersion>();
+  const [queryLoadedVersion, setQueryLoadedVersion] = useState<ExchangeQueryVersion>();
   const [queryVersionToPin, setQueryVersionToPin] = useState<string>();
   const [queryForm] = Form.useForm<QueryFields>();
   const invalidQueryField = useRef<QueryFieldError['field']>();
@@ -665,7 +661,6 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setEditingQuery(undefined);
     setQueryRead(undefined);
     setQueryLoadedVersion(undefined);
-    setQueryDraftVersion(undefined);
     resetQueryFields('', sourceOptions.find(source => source.metadataScope === 'APP' && source.enabled && source.currentPublishedVersionId)?.id);
     setQueryEditorOpen(true);
   }
@@ -675,26 +670,18 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setError(undefined);
     setEditingQuery(query);
     setQueryRead({});
-    setQueryDraftVersion(undefined);
     setQueryLoadedVersion(undefined);
     resetQueryFields(query.queryCode);
     setQueryEditorOpen(true);
     setLoading(true);
     try {
-      const openVersionId = !workspace?.versionId && canManageQueries
-        ? await getLatestOpenExchangeQueryVersionId(query.id)
-        : undefined;
+      const version = await loadEditorQueryVersion(query, workspace?.versionId, canManageQueries, isCurrent);
       if (!isCurrent()) return;
-      const versionId = workspace?.versionId ?? openVersionId ?? query.currentPublishedVersionId;
-      if (!versionId) {
+      if (!version) {
         setQueryRead(undefined);
         setError(`Query ${query.queryCode} 尚无可编辑或待审核版本。`);
         return;
       }
-      const version = await getExchangeQueryVersion(versionId);
-      if (!isCurrent()) return;
-      if (version.versionId !== versionId) throw new Error('版本标识与请求不一致');
-      if (version.resourceId !== query.id) throw new Error('版本归属与当前 Query 不一致');
       if (canReadSources && !sourceOptions.some(source => source.id === version.dataSourceId)) {
         const source = await getExchangeDataSource(version.dataSourceId);
         if (!isCurrent()) return;
@@ -705,9 +692,6 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       setParameterSchema(version.parameterSchema);
       if (version.securityScopeContract?.enforcementMode === 'DATABASE_POLICY') {
         setQueryDatabasePolicyContract(version.securityScopeContract);
-      }
-      if (version.status === 'DRAFT' || version.status === 'PENDING_REVIEW') {
-        setQueryDraftVersion(version);
       }
       setQueryLoadedVersion(version);
       setQueryRead(undefined);
@@ -729,7 +713,6 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setEditingQuery(undefined);
     setQueryRead(undefined);
     setQueryLoadedVersion(undefined);
-    setQueryDraftVersion(undefined);
     setFixQueryConfiguration(false);
   }
 
@@ -790,9 +773,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     try {
       const version = await persistQueryDraft(isCurrent);
       if (!isCurrent()) return;
-      setQueryDraftVersion(version);
-      if (workspace?.kind === 'query') { setQueryLoadedVersion(undefined); setQueryVersionToPin(version.versionId); }
-      queryEditor.markClean();
+      if (workspace?.kind === 'query') setQueryVersionToPin(version.versionId);
       message.success('Query 草稿已保存');
     } catch (caught) {
       if (!isCurrent()) return;
@@ -810,12 +791,13 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setLoading(true);
     setError(undefined);
     try {
-      const version = queryDraftVersion?.status === 'DRAFT' && !queryDirty ? queryDraftVersion : await persistQueryDraft(isCurrent);
+      const version = queryLoadedVersion?.status === 'DRAFT' && !queryDirty ? queryLoadedVersion : await persistQueryDraft(isCurrent);
       if (!isCurrent()) return;
       const submitted = await submitExchangeQueryVersion(version.versionId);
       if (!isCurrent()) return;
-      setQueryDraftVersion(submitted);
-      if (workspace?.kind === 'query') { setQueryLoadedVersion(undefined); setQueryVersionToPin(submitted.versionId); }
+      requireQueryVersion(submitted, version.resourceId, version.versionId, 'PENDING_REVIEW');
+      setQueryLoadedVersion(submitted);
+      if (workspace?.kind === 'query') setQueryVersionToPin(submitted.versionId);
       queryEditor.markClean();
       message.success('Query 已提交审核，需由具备发布权限且非创建/编辑/提交人的用户审批发布');
     } catch (caught) {
@@ -831,15 +813,17 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   async function approveSubmittedQuery() {
     return approveSubmittedQueryLock.run(async () => {
     const isCurrent = requests.begin('approveQuery');
-    if (!queryDraftVersion || queryDraftVersion.status !== 'PENDING_REVIEW') {
+    if (!queryLoadedVersion || queryLoadedVersion.status !== 'PENDING_REVIEW') {
       setError('请先提交 Query 审核');
       return;
     }
     setLoading(true);
     setError(undefined);
     try {
-      await approveExchangeQueryVersion(queryDraftVersion.versionId);
+      const published = await approveExchangeQueryVersion(queryLoadedVersion.versionId);
       if (!isCurrent()) return;
+      requireQueryVersion(published, queryLoadedVersion.resourceId, queryLoadedVersion.versionId, 'PUBLISHED');
+      setQueryLoadedVersion(published);
       message.success('Query 已发布，可在 Dataset 中选择');
       queryEditor.markClean();
       if (workspace?.kind === 'query') {
@@ -903,11 +887,14 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       metadataScope: 'APP'
     });
     requireOwner();
-    setEditingQuery(query);
+    if (!editingQuery) {
+      setEditingQuery(query);
+      void queryCatalog.retry();
+    }
     const configRevisionId = fixQueryConfiguration
       ? (await captureDataSourceConfigRevision(selectedDataSourceVersionId)).revisionId : undefined;
     requireOwner();
-    return createExchangeQueryVersion(query.id, {
+    const version = await createExchangeQueryVersion(query.id, {
       configRevisionId,
       sql: normalizedSql,
       dataScope: fields.dataScope,
@@ -918,6 +905,12 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       queryTimeoutSeconds: fields.queryTimeoutSeconds,
       securityScopeContract
     });
+    requireOwner();
+    requireQueryVersion(version, query.id, undefined, 'DRAFT');
+    // Submission is a second operation. Retain the saved version if only that step fails.
+    setQueryLoadedVersion(version);
+    queryEditor.markClean();
+    return version;
   }
 
   const dataSourceColumns: ColumnsType<ExchangeDataSource> = [
@@ -1080,7 +1073,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   ];
 
   const sourceInteraction = useEditorInteraction({ open: dataSourceEditorOpen, identity: editingDataSource?.id, busy: loading, onClose: closeDataSourceEditor });
-  const queryInteraction = useEditorInteraction({ open: queryEditorOpen, identity: editingQuery?.id, busy: loading, onClose: closeQueryEditor });
+  const queryInteraction = useEditorInteraction({ open: queryEditorOpen, identity: editingQuery?.id, busy: loading, isDirty: () => queryDirty, onClose: closeQueryEditor });
   const sourceEditor = { ...sourceInteraction, markDirty: () => { sourceInteraction.markDirty(); setSourceDirty(true); }, markClean: () => { sourceInteraction.markClean(); setSourceDirty(false); } };
   const queryEditor = { ...queryInteraction, markDirty: () => { queryInteraction.markDirty(); setQueryDirty(true); }, markClean: () => { queryInteraction.markClean(); setQueryDirty(false); } };
   const mutationPending = createCurrentDataSourceLock.pending || createCustomDataSourceLock.pending || submitExistingSourceLock.pending || approvePendingDataSourceLock.pending || grantPublishedDataSourceLock.pending || approveSubmittedQueryLock.pending || saveQueryDraftLock.pending || submitQueryForReviewLock.pending;
@@ -1092,7 +1085,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   const interactionActive = Boolean(workspace) || dataSourceEditorOpen || queryEditorOpen || mutationPending;
   const blocked = sourceDirty || queryDirty || loading || mutationPending;
   const navigation = useDraftNavigationGuard(interactionActive && blocked, onBack, { pending: interactionActive && (loading || mutationPending) });
-  const queryReadonly = !canCreateQueries || queryDraftVersion?.status === 'PENDING_REVIEW';
+  const queryReadonly = !canCreateQueries || queryLoadedVersion?.status === 'PENDING_REVIEW';
   const workspaceTitle = workspace?.kind === 'source' ? workspaceSource?.dataSourceCode : editingQuery?.queryCode ?? (workspace?.kind === 'query' ? workspace.resource.queryCode : '');
   const approvalVersionId = workspace?.versionId ?? workspaceSource?.pendingReviewVersionId;
   const exactVersionPending = [dataSourceDetail.current, dataSourceDetail.pending]
@@ -1419,15 +1412,15 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
         <EditorErrorAlert message={error} />
         <AnalyticsEditorShell manageNavigation={false} title="Query 编辑" actions={<>
           <Button disabled={loading} onClick={() => { if (workspace) void navigation.onBack(); else void queryEditor.close(); }}>取消</Button>
-          {!workspace && editingQuery && workspaceNavigation && <Button disabled={loading} onClick={() => { const open = () => workspaceNavigation.open('query', editingQuery, queryDraftVersion?.versionId ?? queryLoadedVersion?.versionId); if (navigation.hasRouter) open(); else void queryEditor.discard(open); }}>打开完整工作区</Button>}
-          {canCreateQueries && <Button loading={loading} disabled={queryDraftVersion?.status === 'PENDING_REVIEW'} onClick={() => void saveQueryDraft()}>
+          {!workspace && editingQuery && workspaceNavigation && <Button disabled={loading} onClick={() => { const open = () => workspaceNavigation.open('query', editingQuery, queryLoadedVersion?.versionId ?? queryLoadedVersion?.versionId); if (navigation.hasRouter) open(); else void queryEditor.discard(open); }}>打开完整工作区</Button>}
+          {canCreateQueries && <Button loading={loading} disabled={queryLoadedVersion?.status === 'PENDING_REVIEW'} onClick={() => void saveQueryDraft()}>
             保存草稿
           </Button>}
-          {canSubmitQueries && (canCreateQueries || queryDraftVersion?.status === 'DRAFT') && <Button type="primary" loading={loading} disabled={queryDraftVersion?.status === 'PENDING_REVIEW'}
+          {canSubmitQueries && (canCreateQueries || queryLoadedVersion?.status === 'DRAFT') && <Button type="primary" loading={loading} disabled={queryLoadedVersion?.status === 'PENDING_REVIEW'}
             onClick={() => void submitQueryForReview()}>
             提交审核 Query
           </Button>}
-          {canManageQueries && queryDraftVersion?.status === 'PENDING_REVIEW' ? (
+          {canManageQueries && queryLoadedVersion?.status === 'PENDING_REVIEW' ? (
             <Button type="primary" loading={loading} onClick={() => void approveSubmittedQuery()}>
               审批发布 Query
             </Button>
@@ -1463,7 +1456,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
               onChange={source => { setFixQueryConfiguration(false);
                 if (source) setAdditionalSources(previous => [...previous.filter(item => item.id !== source.id), source]); }} />
           </Form.Item>
-          {canCaptureConfiguration && <Form.Item extra="保存草稿时固定所选数据源的当前配置。编辑已有固定配置的 Query 时，未勾选会沿用原配置；更换数据源需重新固定。">
+          {canCaptureConfiguration && editingQuery?.metadataScope !== 'TENANT' && <Form.Item extra="保存草稿时固定所选数据源的当前配置。编辑已有固定配置的 Query 时，未勾选会沿用原配置；更换数据源需重新固定。">
             <Checkbox checked={fixQueryConfiguration} disabled={loading || queryReadonly}
               onChange={(event) => { editQueryFields(); return setFixQueryConfiguration(event.target.checked); }}>固定所选数据源的当前配置</Checkbox>
           </Form.Item>}

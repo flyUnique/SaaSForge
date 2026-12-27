@@ -175,3 +175,37 @@ test('数据库连接绑定同一归属的凭据版本，不能复用无效引�
   });
   await expect(a.request(version + '/test', {})).resolves.toMatchObject({ status: 'FAILED' });
 });
+
+test('查询固定配置随已发布版本继承，换源需显式重绑，未固定的查询仍可换源', async () => {
+  const a = session(createExchangeApplication('11'), '101');
+  const source = (await a.request('data-sources', { metadataScope: 'APP', dataSourceCode: 'backup' })) as Fields;
+  const next = (await a.request('data-sources/' + source.id + '/versions', configured)) as Fields;
+  const other = 'data-source-versions/' + next.versionId;
+  await a.request(other + '/submit', {});
+  await a.request(other + '/approve', {});
+  const capture = (await a.request('data-source-versions/601/configuration-revisions', {})) as Fields;
+  const target = (await a.request(other + '/configuration-revisions', {})) as Fields;
+  const query = async (queryCode: string, metadataScope = 'APP') => {
+    const row = (await a.request('queries', { metadataScope, queryCode })) as Fields;
+    return 'queries/' + row.id + '/versions';
+  };
+  const definition = { dataScope: 'PLATFORM', dataSourceVersionId: '601', sql: 'SELECT amount FROM public.sales' };
+  const publish = async (path: string, payload: Fields) => {
+    const draft = (await a.request(path, payload)) as Fields;
+    const version = 'query-versions/' + draft.versionId;
+    await a.request(version + '/submit', {});
+    await a.request(version + '/approve', {});
+  };
+  const pinned = await query('pinned');
+  const fixed = { ...definition, configRevisionId: capture.revisionId };
+  await publish(pinned, fixed);
+  await publish(pinned, definition);
+  const changed = { ...definition, dataSourceVersionId: next.versionId };
+  await expect(a.request(pinned, changed)).rejects.toThrow('重新固定');
+  await expect(a.request(pinned, { ...changed, configRevisionId: capture.revisionId })).rejects.toThrow('重新固定');
+  await publish(pinned, { ...changed, configRevisionId: target.revisionId });
+  const direct = await query('direct');
+  await publish(direct, definition);
+  await publish(direct, changed);
+  await expect(a.request(await query('private_query', 'TENANT'), fixed)).rejects.toThrow('重新固定');
+});

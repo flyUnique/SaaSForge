@@ -1,4 +1,7 @@
-import { listExchangeQueries, listExchangeQueriesForManagement } from '../../../shared/api/dataExchangeApi';
+import {
+  getExchangeQueryVersion, getLatestOpenExchangeQueryVersionId, listExchangeQueries, listExchangeQueriesForManagement,
+  type ExchangeQuery, type ExchangeQueryVersion
+} from '../../../shared/api/dataExchangeApi';
 
 /** No exact summary endpoint exists: walk the normal authorized pages and compare the native ID. */
 export async function findWorkspaceQuery(id: string, canApprove: boolean, search: string, isCurrent: () => boolean = () => true) {
@@ -24,4 +27,29 @@ export async function findWorkspaceQuery(id: string, canApprove: boolean, search
     if (!result.hasNext) break;
   }
   throw new Error('未在当前授权查询中找到该 Query。请返回列表定位该查询后重新打开工作区。');
+}
+
+export function requireQueryVersion(version: ExchangeQueryVersion, queryId: string, versionId?: string, status?: ExchangeQueryVersion['status']) {
+  if (versionId && version.versionId !== versionId) throw new Error('版本标识与请求不一致');
+  if (version.resourceId !== queryId || version.resourceType !== 'QUERY') throw new Error('版本归属与当前 Query 不一致');
+  if (status && version.status !== status) throw new Error('查询版本状态未确认，请重新打开查询核对');
+}
+
+export async function loadEditorQueryVersion(query: ExchangeQuery, explicitVersion: string | undefined,
+  canApprove: boolean, isCurrent: () => boolean) {
+  const open = !explicitVersion && canApprove ? await getLatestOpenExchangeQueryVersionId(query.id) : undefined;
+  const published = query.currentPublishedVersionId;
+  const id = explicitVersion ?? open ?? published;
+  if (!id || !isCurrent()) return;
+  const version = await getExchangeQueryVersion(id);
+  if (!isCurrent()) return;
+  requireQueryVersion(version, query.id, id);
+  // A new save creates another draft. Older drafts can remain open after a later version is published.
+  if (open && published && open !== published && version.status === 'DRAFT') {
+    const current = await getExchangeQueryVersion(published);
+    if (!isCurrent()) return;
+    requireQueryVersion(current, query.id, published, 'PUBLISHED');
+    if (current.versionNo > version.versionNo) return current;
+  }
+  return version;
 }
