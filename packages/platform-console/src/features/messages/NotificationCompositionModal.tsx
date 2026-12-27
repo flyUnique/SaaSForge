@@ -120,12 +120,27 @@ function CompositionEditor({
   allowed.current = writable;
   const editingDisabled = !writable || editor.pending || Boolean(manual?.locked);
   const navigation = useDraftNavigationGuard(editor.dirty, undefined, { pending: editor.pending });
+  const recipientSection = useRef<HTMLDivElement>(null);
   const [fieldFocus, setFieldFocus] = useState<{ name: (string | number)[] }>();
   useEffect(() => {
-    if (!fieldFocus || !open) return;
-    const frame = window.requestAnimationFrame(() => form.scrollToField(fieldFocus.name, { focus: true }));
+    if (!fieldFocus || !open || editingDisabled) return;
+    const frame = window.requestAnimationFrame(() => {
+      setFieldFocus(undefined);
+      const [section, index, field] = fieldFocus.name;
+      // The channel selector in a recipient row is part of configPayload, not a registered Form field.
+      if (section === 'recipientStrategies' && field === 'channels') {
+        const empty = recipientSection.current?.querySelector<HTMLInputElement>(
+          `input[id^="strategy-${index}-"][id$="-channels"][aria-invalid="true"]`
+        );
+        if (empty) {
+          empty.focus();
+          return;
+        }
+      }
+      form.scrollToField(fieldFocus.name, { focus: true, block: 'center' });
+    });
     return () => window.cancelAnimationFrame(frame);
-  }, [activeSection, fieldFocus, form, open]);
+  }, [activeSection, fieldFocus, form, open, editingDisabled]);
   function revealField(name: (string | number)[]) {
     setActiveSection(manual && ruleSection(String(name[0])) === 'trigger' ? 'basic' : ruleSection(String(name[0])));
     setFieldFocus({ name });
@@ -626,16 +641,18 @@ function CompositionEditor({
                 label: '收件人策略',
                 forceRender: true,
                 children: (
-                  <NotificationRecipientStrategies
-                    editingDisabled={editingDisabled || strategiesUnavailable}
-                    availableRecipientStrategies={availableRecipientStrategies}
-                    recipientLookups={recipientLookups}
-                    selectedTrigger={selectedTrigger}
-                    watchedBizType={watchedBizType}
-                    onEstimateRecipientStrategy={writable ? onEstimateRecipientStrategy : undefined}
-                    strategyEditorRefs={strategyEditorRefs}
-                    onEdit={markDirty}
-                  />
+                  <div ref={recipientSection}>
+                    <NotificationRecipientStrategies
+                      editingDisabled={editingDisabled || strategiesUnavailable}
+                      availableRecipientStrategies={availableRecipientStrategies}
+                      recipientLookups={recipientLookups}
+                      selectedTrigger={selectedTrigger}
+                      watchedBizType={watchedBizType}
+                      onEstimateRecipientStrategy={writable ? onEstimateRecipientStrategy : undefined}
+                      strategyEditorRefs={strategyEditorRefs}
+                      onEdit={markDirty}
+                    />
+                  </div>
                 )
               }
             ].filter((item) => !manual || item.key !== 'trigger')}

@@ -2,6 +2,7 @@ import { Alert, AutoComplete, Button, Col, Form, Input, Row, Select, Space, Swit
 import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import { useEffect, useState } from 'react';
 import type {
+  MessageChannel,
   RecipientStrategyEstimateResult,
   RecipientLookupDefinition,
   TriggerDefinition
@@ -44,6 +45,25 @@ import {
 } from './notificationRecipientModel';
 import type { IamAudienceOptionsState } from './useNotificationAudience';
 import { NotificationHttpTargetSelect, NotificationDingTalkGroupSelect } from './NotificationHttpTargetSelect';
+
+function RecipientChannels({ id, value, options, onChange }: {
+  id: string;
+  value: MessageChannel[];
+  options: { label: string; value: MessageChannel }[];
+  onChange: (channels: MessageChannel[]) => void;
+}) {
+  const empty = value.length === 0;
+  return (
+    <Form.Item
+      label="收件人渠道"
+      htmlFor={id}
+      validateStatus={empty ? 'error' : undefined}
+      help={empty ? '请至少选择一个收件人渠道' : undefined}
+    >
+      <Select id={id} mode="multiple" aria-invalid={empty || undefined} value={value} options={options} onChange={onChange} />
+    </Form.Item>
+  );
+}
 
 export function BizReferenceRecipientConfigEditor({
   disabled,
@@ -186,15 +206,12 @@ export function BizReferenceRecipientConfigEditor({
                     </Form.Item>
                   </Col>
                   <Col xs={24} sm={7}>
-                    <Form.Item label="收件人渠道" htmlFor={channelsId}>
-                      <Select
-                        id={channelsId}
-                        mode="multiple"
-                        value={recipient.channels}
-                        options={bizReferenceFieldChannelOptions(field)}
-                        onChange={(channels) => updateRecipient(index, { channels })}
-                      />
-                    </Form.Item>
+                    <RecipientChannels
+                      id={channelsId}
+                      value={recipient.channels}
+                      options={bizReferenceFieldChannelOptions(field)}
+                      onChange={(channels) => updateRecipient(index, { channels })}
+                    />
                   </Col>
                   <Col xs={24} sm={4}>
                     <Form.Item label="必填" htmlFor={requiredId}>
@@ -415,15 +432,12 @@ export function FixedRecipientsConfigEditor({
                 </Form.Item>
               </Col>
               <Col xs={24} sm={8}>
-                <Form.Item label="收件人渠道" htmlFor={channelsId}>
-                  <Select
-                    id={channelsId}
-                    mode="multiple"
-                    value={recipient.channels}
-                    options={fixedRecipientChannelOptions(recipient.recipientType)}
-                    onChange={(channels) => updateRecipient(index, { channels })}
-                  />
-                </Form.Item>
+                <RecipientChannels
+                  id={channelsId}
+                  value={recipient.channels}
+                  options={fixedRecipientChannelOptions(recipient.recipientType)}
+                  onChange={(channels) => updateRecipient(index, { channels })}
+                />
               </Col>
               <Col xs={24} sm={2}>
                 <Form.Item label=" ">

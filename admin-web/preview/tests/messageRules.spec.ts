@@ -474,3 +474,98 @@ test('限流秒数和规则优先级超出整数范围，保存定位到对应�
   await rule.getByText('版本与发布').click();
   await expect(dialog.getByRole('button', { name: /查看版本/ })).toHaveCount(2);
 });
+
+test('业务对象收件人新增和删除字段，清空一行渠道不得自动改成全选，纠正后重开保留实际选择', async ({
+  consolePage: page
+}) => {
+  const { dialog, row, save, section, select, combo, button } = await rulesPage(page);
+  const item = row('任务完成提醒');
+  async function recipients() {
+    await item.getByText('编辑', { exact: true }).click();
+    await section('收件人策略');
+  }
+  await recipients();
+  await select(/策略类型/, '业务对象收件人 (BIZ_REFERENCE_RECIPIENT)');
+  await expect(dialog).toContainText('任务参与人 (task)');
+  const fields = combo(/收件人字段/);
+  const channels = combo(/收件人渠道/);
+  const add = button(/新增收件人字段/);
+  const remove = button('删除业务引用收件人字段 1');
+  await expect(fields).toHaveCount(1);
+  await expect(remove).toBeDisabled();
+  await add.click();
+  await expect(fields).toHaveCount(2);
+  await expect(add).toBeDisabled();
+  await expect(dialog).toContainText('任务创建人 (creatorId)');
+  await dialog.getByRole('switch', { name: '必填' }).last().click();
+  const second = channels.last();
+  await second.press('ArrowDown');
+  const menu = await selectMenu(page, second);
+  await menu.getByTitle('邮件', { exact: true }).click();
+  await menu.getByTitle('站内信', { exact: true }).click();
+  await expect(menu.locator('.ant-select-item-option-selected')).toHaveCount(0);
+  await second.press('Escape');
+  await save.click();
+  await expect(second).toBeFocused();
+  await expect(dialog.getByText('请至少选择一个收件人渠道')).toBeVisible();
+  await second.press('ArrowDown');
+  const choices = await selectMenu(page, second);
+  await expect(choices.locator('.ant-select-item-option-selected')).toHaveCount(0);
+  await choices.getByTitle('站内信', { exact: true }).click();
+  await second.press('Escape');
+  await expect(dialog.getByText('请至少选择一个收件人渠道')).toHaveCount(0);
+  await remove.click();
+  await expect(fields).toHaveCount(1);
+  await expect(remove).toBeDisabled();
+  await expect(add).toBeEnabled();
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await recipients();
+  await expect(dialog).toContainText('任务创建人 (creatorId)');
+  await expect(dialog.getByRole('switch', { name: '必填' }).last()).not.toBeChecked();
+  await channels.press('ArrowDown');
+  const saved = await selectMenu(page, channels);
+  await expect(saved.locator('.ant-select-item-option-selected')).toHaveCount(1);
+  await expect(saved.locator('.ant-select-item-option-selected')).toHaveText('站内信');
+});
+
+test('固定收件人清空渠道时阻止提交，修正后一行一渠道保存；策略渠道不能遗漏已选收件人', async ({
+  consolePage: page
+}) => {
+  const { row, section, select, combo, dialog, save, button } = await rulesPage(page);
+  const item = row('任务完成提醒');
+  await item.getByText('编辑', { exact: true }).click();
+  await section('收件人策略');
+  await select(/策略类型/, '固定收件人 (FIXED_RECIPIENTS)');
+  const add = button(/新增固定收件人/);
+  const id = dialog.getByRole('textbox', { name: '收件人 ID', exact: true });
+  await add.click();
+  await id.fill('1001');
+  await add.click();
+  await choose(page, combo(/收件人类型/).last(), '邮箱地址');
+  await id.last().fill('demo@example.invalid');
+  const email = combo(/收件人渠道/).last();
+  const toggleEmail = async (field: ReturnType<typeof combo>) => {
+    await field.press('ArrowDown');
+    await (await selectMenu(page, field)).getByTitle('邮件', { exact: true }).click();
+    await field.press('Escape');
+  };
+  await toggleEmail(email);
+  await save.click();
+  await expect(email).toBeFocused();
+  await expect(dialog.getByText('请至少选择一个收件人渠道')).toBeVisible();
+  await toggleEmail(email);
+  const parent = combo(/^\*?\s*渠道$/);
+  await toggleEmail(parent);
+  await save.click();
+  await expect(parent).toBeFocused();
+  await expect(dialog.getByText('策略渠道必须包含每位收件人的渠道')).toBeVisible();
+  await expect(id.last()).toHaveValue('demo@example.invalid');
+  await toggleEmail(parent);
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await item.getByText('编辑', { exact: true }).click();
+  await section('收件人策略');
+  await expect(id).toHaveCount(2);
+  await expect(id.last()).toHaveValue('demo@example.invalid');
+});

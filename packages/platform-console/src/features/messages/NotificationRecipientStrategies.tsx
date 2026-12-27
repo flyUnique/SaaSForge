@@ -19,6 +19,7 @@ import {
   defaultRecipientStrategyConfig,
   defaultRecipientStrategyChannels,
   fixedRecipientChannels,
+  recipientChannelIssue,
   filterRecipientStrategiesForTrigger
 } from './notificationRecipientModel';
 import type { MessageEventRuleFormValues } from './notificationCompositionModel';
@@ -146,7 +147,14 @@ export function NotificationRecipientStrategies({
                         {...field}
                         name={[field.name, 'channels']}
                         label="渠道"
-                        rules={[{ required: true, message: '请选择渠道' }]}
+                        rules={[
+                          { required: true, message: '请选择渠道' },
+                          { validator: async (_, value) => {
+                            const config = form.getFieldValue(['recipientStrategies', field.name, 'configPayload']);
+                            const issue = recipientChannelIssue(definition, config, value);
+                            if (issue) throw new Error(issue);
+                          } }
+                        ]}
                       >
                         <Select
                           mode="multiple"

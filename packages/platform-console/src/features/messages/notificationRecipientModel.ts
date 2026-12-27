@@ -225,7 +225,7 @@ function normalizeBizReferenceRecipientChannels(
   const channels = Array.isArray(value)
     ? value.filter((item): item is MessageChannel => isMessageChannel(item) && field.supportedChannels.includes(item))
     : [];
-  return channels.length > 0 ? [...new Set(channels)] : field.supportedChannels;
+  return Array.isArray(value) ? [...new Set(channels)] : field.supportedChannels;
 }
 
 export function bizReferenceRecipientConfigPayload(
@@ -493,11 +493,26 @@ export function fixedRecipientsConfigPayload(
       return {
         recipientType: recipient.recipientType,
         recipientId,
-        channels:
-          recipient.channels.length > 0 ? recipient.channels : fixedRecipientDefaultChannels(recipient.recipientType)
+        channels: recipient.channels
       };
     })
   };
+}
+
+// A missing list uses the defaults. An explicitly cleared list must stay empty until corrected.
+export function recipientChannelIssue(
+  definition: RecipientStrategyDefinition | undefined,
+  payload: Record<string, unknown> | undefined,
+  selected: MessageChannel[] = []
+) {
+  if (!isFixedRecipientsDefinition(definition) && !isBizReferenceRecipientDefinition(definition)) return;
+  if (!Array.isArray(payload?.recipients)) return;
+  for (const [index, recipient] of payload.recipients.entries()) {
+    const channels = recipient?.channels;
+    if (!Array.isArray(channels)) continue;
+    if (!channels.length) return '请补全第 ' + (index + 1) + ' 位收件人的渠道';
+    if (channels.some(channel => !selected.includes(channel))) return '策略渠道必须包含每位收件人的渠道';
+  }
 }
 
 export function fixedRecipientChannels(value: Record<string, unknown>): MessageChannel[] {
@@ -548,7 +563,7 @@ function fixedRecipientChannelList(value: unknown, recipientType: FixedRecipient
     (channel): channel is MessageChannel =>
       typeof channel === 'string' && supportedChannels.includes(channel as MessageChannel)
   );
-  return channels.length > 0 ? channels : supportedChannels;
+  return channels;
 }
 
 export function recommendedStrategyLabels(
