@@ -9,6 +9,7 @@ import { getWorkflowRunEvents, getWorkflowRunNodeDetail, getWorkflowRunSummary, 
 import { StatusTag } from '../../shared/ui/StatusTag/StatusTag';
 import { useAuth } from '../auth/AuthProvider';
 import { usePermission } from '../permissions/usePermission';
+import { mergeWorkflowRunEvents } from '../workflow-runtime/workflowRuntimeSelection';
 import { formatDateTime, nodeRunOptionLabel, nodeRunStatusTone } from '../workflow-runtime/workflowRuntimePresentation';
 import type { WorkflowDesignerDocument } from './workflowDesignerModel';
 import { compareWorkflowRunTemplate, formatWorkflowAttemptDuration } from './workflowDesignerRunComparison';
@@ -62,6 +63,11 @@ function RunInspectorSession({ document, selectedNodeKey, getPanelContainer, onF
   useEffect(() => {
     if (opened) closeHistoryButton.current?.focus({ preventScroll: true });
   }, [opened]);
+
+  function loadPage(target: number) {
+    if (pageNo === target) setListRetry(value => value + 1);
+    else setPageNo(target);
+  }
 
   function closeHistory() {
     setOpened(false);
@@ -136,17 +142,17 @@ function RunInspectorSession({ document, selectedNodeKey, getPanelContainer, onF
               options={[...(runId && !runOptions.some(run => run.runId === runId) ? [{ value: runId, label: `${runId}（已选运行）` }] : []), ...runOptions.map(run => ({ value: run.runId, label: `${run.runId} · v${run.flowVersion} · ${run.status} · ${formatDateTime(run.createdAt)}` }))]} />
           </div>
           <Space>
-            <Button size="small" disabled={listLoading || !list || list.pageNo <= 1} onClick={() => setPageNo((list?.pageNo ?? 1) - 1)}>上一页运行</Button>
+            <Button size="small" disabled={listLoading || !list || list.pageNo <= 1} onClick={() => loadPage((list?.pageNo ?? 1) - 1)}>上一页运行</Button>
             <span>{list ? `第 ${list.pageNo} / ${Math.max(1, list.totalPages)} 页 · ${list.total} 条` : '尚未加载'}</span>
-            <Button size="small" disabled={listLoading || !list?.hasNext} onClick={() => setPageNo((list?.pageNo ?? 1) + 1)}>下一页运行</Button>
-            <Button size="small" disabled={listLoading} onClick={() => setListRetry(value => value + 1)}>刷新列表</Button>
+            <Button size="small" disabled={listLoading || !list?.hasNext} onClick={() => loadPage((list?.pageNo ?? 1) + 1)}>下一页运行</Button>
+            <Button size="small" disabled={listLoading} onClick={() => loadPage(list?.pageNo ?? 1)}>刷新列表</Button>
           </Space>
         </div>
         {listLoading ? <Spin size="small" aria-label="正在读取历史运行" /> : null}
-        {listError ? <Alert showIcon type="error" message={`第 ${pageNo} 页运行读取失败；已保留上次列表`} action={<Button size="small" onClick={() => setListRetry(value => value + 1)}>重试列表</Button>} /> : null}
+        {listError ? <Alert showIcon type="error" message={`第 ${pageNo} 页运行读取失败${list ? '，已保留上次列表' : '，请重试'}`} action={<Button size="small" onClick={() => setListRetry(value => value + 1)}>重试列表</Button>} /> : null}
         {!listLoading && !listError && list?.items.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前流程暂无历史运行" /> : null}
         {runLoading ? <Typography.Text role="status">正在读取运行 {runId}…</Typography.Text> : null}
-        {runError ? <Alert showIcon type="error" message={`运行 ${runId} 读取失败；已保留上次结果`} action={<Button size="small" onClick={() => setRunRetry(value => value + 1)}>重试运行</Button>} /> : null}
+        {runError ? <Alert showIcon type="error" message={`运行 ${runId} 读取失败${snapshot ? '，已保留上次结果' : '，请重试'}`} action={<Button size="small" onClick={() => setRunRetry(value => value + 1)}>重试运行</Button>} /> : null}
         {snapshot && displayedRun ? <>
           <div className="workflow-run-inspector-toolbar">
             <Typography.Text strong>当前展示：运行 {displayedRun.runId} · 历史版本 v{snapshot.template.version}</Typography.Text>
@@ -194,7 +200,10 @@ function RunSnapshotFacts({ snapshot, selectedNodeKey, onFocusNode }: {
     if (selectedNodeKey) { setNodeKey(selectedNodeKey); setSelectedRecord(''); }
   }, [selectedNodeKey]);
   useEffect(() => {
-    if (!nodeRunId) return;
+    if (!nodeRunId) {
+      setDetail(undefined); setDetailLoading(false); setDetailError(false);
+      return;
+    }
     let cancelled = false;
     setDetailLoading(true); setDetailError(false);
     void getWorkflowRunNodeDetail(runtime.run.runId, nodeRunId).then(result => {
@@ -223,8 +232,8 @@ function RunSnapshotFacts({ snapshot, selectedNodeKey, onFocusNode }: {
     </div>
     {runtime.nodeRunsTruncated ? <Alert type="info" showIcon message="运行摘要中的节点记录已截断；此处仅列出服务端返回的记录" /> : null}
     {detailLoading && nodeRunId ? <Typography.Text role="status">正在读取节点记录 {nodeRunId}…</Typography.Text> : null}
-    {detailError && nodeRunId ? <Alert type="error" showIcon message={`节点记录 ${nodeRunId} 读取失败；已保留上次详情`} action={<Button size="small" onClick={() => setDetailRetry(value => value + 1)}>重试节点</Button>} /> : null}
-    {detail ? <div className="workflow-run-inspector-node-detail">
+    {detailError && nodeRunId ? <Alert type="error" showIcon message={`节点记录 ${nodeRunId} 读取失败${detail ? '，已保留上次详情' : '，请重试'}`} action={<Button size="small" onClick={() => setDetailRetry(value => value + 1)}>重试节点</Button>} /> : null}
+    {detail && nodeRunId ? <div className="workflow-run-inspector-node-detail">
       {detail.nodeRun.nodeRunId !== nodeRunId ? <Alert type="warning" showIcon message={`下方保留节点 ${detail.nodeRun.nodeKey} / ${detail.nodeRun.nodeRunId} 的上次详情，尚非当前选择的结果`} /> : null}
       <Space wrap>
         <Typography.Text strong>历史节点详情：{detail.nodeRun.nodeKey} / {detail.nodeRun.nodeRunId}</Typography.Text>
@@ -248,26 +257,28 @@ function RunSnapshotFacts({ snapshot, selectedNodeKey, onFocusNode }: {
       </div>)}
       {detail.attemptsTruncated ? <Typography.Text type="warning">执行尝试已截断，仅展示已返回记录</Typography.Text> : null}
     </div> : null}
-    <RunEventFacts runId={runtime.run.runId} />
+    <RunEventFacts runtime={runtime} />
   </div>;
 }
 
-function RunEventFacts({ runId }: { runId: string }) {
+function RunEventFacts({ runtime }: { runtime: WorkflowRunRuntime }) {
+  const { runId } = runtime.run;
   const [page, setPage] = useState<WorkflowRunEventPage>({ events: [], nextSequence: 0, hasMore: false });
-  const [cursor, setCursor] = useState(0);
+  const cursor = useRef(0);
   const [retry, setRetry] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setLoading(true); setError(false);
-    void getWorkflowRunEvents(runId, cursor, 50).then(result => {
+    void getWorkflowRunEvents(runId, cursor.current, 50).then(result => {
       if (cancelled) return;
-      setPage(current => ({ ...result, events: [...new Map([...current.events, ...result.events].map(event => [event.sequence, event])).values()].sort((left, right) => left.sequence - right.sequence) }));
+      cursor.current = result.nextSequence;
+      setPage(current => ({ ...result, events: mergeWorkflowRunEvents(current.events, result.events) }));
     }).catch(() => { if (!cancelled) setError(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [runId, cursor, retry]);
+  }, [runId, runtime, retry]);
   return <div className="workflow-run-inspector-events">
     <Typography.Text strong>运行事件 · {runId}</Typography.Text>
     {page.events.map(event => <details key={event.sequence}>
@@ -275,9 +286,9 @@ function RunEventFacts({ runId }: { runId: string }) {
       <pre>{JSON.stringify(event.payload, null, 2)}</pre>
     </details>)}
     {!page.events.length && !loading && !error ? <Typography.Text type="secondary">暂无事件</Typography.Text> : null}
-    {error ? <Alert type="error" showIcon message="事件读取失败；已有事件已保留" action={<Button size="small" onClick={() => setRetry(value => value + 1)}>重试事件</Button>} /> : null}
+    {error ? <Alert type="error" showIcon message={page.events.length ? '事件读取失败，已有事件已保留' : '事件读取失败，请重试'} action={<Button size="small" onClick={() => setRetry(value => value + 1)}>重试事件</Button>} /> : null}
     {loading ? <Spin size="small" aria-label="正在读取事件" /> : null}
-    {page.hasMore && !error ? <Button size="small" disabled={loading} onClick={() => { setCursor(page.nextSequence); setRetry(value => value + 1); }}>加载更多事件</Button> : null}
+    {page.hasMore && !error ? <Button size="small" disabled={loading} onClick={() => setRetry(value => value + 1)}>加载更多事件</Button> : null}
   </div>;
 }
 

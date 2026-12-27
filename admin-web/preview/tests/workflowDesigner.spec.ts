@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 import { choose, mockClipboard, openMenu, selectMenu, test } from './console';
+import { interrupt } from './mockTransport';
 
 async function designer(page: Page, published = false) {
   await openMenu(page, '/platform/workflow-templates');
@@ -173,4 +174,87 @@ test('添加并行连线先取消再确认，重回列表导出时只新增一�
       )
     )
   );
+});
+
+test('历史检查区分尚未读取和已有详情，切到未运行分支清空旧节点，失败后只重试所选记录', async ({
+  consolePage: page
+}) => {
+  const { button } = await designer(page, true);
+  await button('检查历史运行').click();
+  const history = page.getByRole('complementary', { name: '历史运行检查' });
+  const run = history.getByRole('combobox', { name: '历史运行' });
+  await run.press('ArrowDown');
+  await interrupt(page, /\/workflows\/runs\/2\/runtime\/events$/, 'send', 'GET');
+  await (await selectMenu(page, run)).getByTitle(/^2 · v1 · /).click();
+  const retryEvent = history.getByRole('button', { name: '重试事件' });
+  await expect(retryEvent).toBeVisible();
+  await expect(history).not.toContainText('已有事件已保留');
+  await retryEvent.click();
+  await expect(history.getByText(/^#1 RUN_STARTED/)).toBeVisible();
+  const node = history.getByRole('combobox', { name: '历史节点' });
+  const record = history.getByRole('combobox', { name: '节点执行记录' });
+  await choose(page, node, '填写申请 · collect');
+  await expect(history).toContainText('历史节点详情：collect / 2002');
+  await choose(page, node, '审批拒绝 · rejected');
+  await expect(record).toBeDisabled();
+  await expect(history).not.toContainText('历史节点详情');
+  await interrupt(page, /\/workflows\/runs\/2\/runtime\/nodes\/2003$/, 'send', 'GET');
+  await choose(page, node, '审核申请 · review');
+  const retryNode = history.getByRole('button', { name: '重试节点' });
+  await expect(retryNode).toBeVisible();
+  await expect(history).not.toContainText('已保留上次详情');
+  await retryNode.click();
+  await expect(history).toContainText('历史节点详情：review / 2003');
+  await interrupt(page, /\/workflows\/runs\/2\/runtime\/nodes\/2003$/, 'send', 'GET');
+  await history.getByText('刷新运行').click();
+  await expect(history).toContainText('已保留上次详情');
+  await expect(history).toContainText('历史节点详情：review / 2003');
+  await retryNode.click();
+  await expect(retryNode).toHaveCount(0);
+  await expect(history.getByText(/^#1 RUN_STARTED/)).toHaveCount(1);
+});
+
+test('历史列表加载失败可从空状态重试，翻页失败再点下一页、刷新当前页和重试列表分别生效', async ({
+  consolePage: page
+}) => {
+  const { button } = await designer(page, true);
+  const scope = /\/workflows\/runs$/;
+  const fail = () => interrupt(page, scope, 'send', 'GET');
+  await fail();
+  await button('检查历史运行').click();
+  const history = page.getByRole('complementary', { name: '历史运行检查' });
+  const next = history.getByText('下一页运行');
+  const previous = history.getByText('上一页运行');
+  const retry = history.getByRole('button', { name: '重试列表' });
+  const refresh = history.getByText('刷新列表');
+  const first = '第 1 / 2 页 · 21 条';
+  const second = '第 2 / 2 页 · 21 条';
+  await expect(retry).toBeVisible();
+  await expect(history).not.toContainText('已保留上次列表');
+  await expect(history.getByRole('button', { name: '下一页运行' })).toBeDisabled();
+  await retry.click();
+  await expect(history).toContainText(first);
+  await fail();
+  await next.click();
+  await expect(history).toContainText('第 2 页运行读取失败');
+  await expect(history).toContainText(first);
+  await next.click();
+  await expect(history).toContainText(second);
+  await fail();
+  await previous.click();
+  await expect(history).toContainText('第 1 页运行读取失败');
+  await refresh.click();
+  await expect(retry).toHaveCount(0);
+  await expect(history).toContainText(second);
+  await fail();
+  await previous.click();
+  await retry.click();
+  await expect(history).toContainText(first);
+  const run = history.getByRole('combobox', { name: '历史运行' });
+  await run.press('ArrowDown');
+  await interrupt(page, /\/workflows\/runs\/1\/runtime\/summary$/, 'send', 'GET');
+  await (await selectMenu(page, run)).getByTitle(/^1 · v1 · /).click();
+  await expect(history).toContainText('运行 1 读取失败，请重试');
+  await history.getByRole('button', { name: '重试运行' }).click();
+  await expect(history).toContainText('当前展示：运行 1 · 历史版本 v1');
 });

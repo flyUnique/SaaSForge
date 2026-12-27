@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { WorkflowRunNodeDetail, WorkflowRunRuntime, WorkflowTemplateDetail } from '../../entities/workflow/types';
 import { getWorkflowRunEvents, getWorkflowRunNodeDetail, getWorkflowRunSummary, getWorkflowRunTemplate } from '../../shared/api/workflowRunApi';
+import { mergeWorkflowRunEvents } from './workflowRuntimeSelection';
 
 export type WorkflowEventStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -56,7 +57,7 @@ export function useWorkflowRuntime(runId: string | undefined, eventsVisible: boo
       const page = await getWorkflowRunEvents(runId, cursorRef.current, 50);
       if (generation !== generationRef.current) return;
       cursorRef.current = page.nextSequence;
-      setRuntime(current => current ? { ...current, events: [...new Map([...current.events, ...page.events].map(event => [event.sequence, event])).values()].sort((a, b) => a.sequence - b.sequence) } : current);
+      setRuntime(current => current ? { ...current, events: mergeWorkflowRunEvents(current.events, page.events) } : current);
       setHasMoreEvents(page.hasMore);
       setEventStatus('ready');
     } catch {

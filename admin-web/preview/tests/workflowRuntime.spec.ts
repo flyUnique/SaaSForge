@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose } from './console';
+import { test, openMenu, choose, selectMenu } from './console';
 import { interrupt } from './mockTransport';
 
 const initial = { startInput: { schemaVersion: 1, mode: 'EMPTY', fields: [] } };
@@ -215,27 +215,36 @@ test('没有允许动作的表单只读，不能保存、提交或编辑字段',
   await expect(main.getByText('提交表单', { exact: true })).toBeHidden();
 });
 
+async function startParallel(page: Page, names: string[], mode: 'ALL' | 'ANY' | 'N_OF') {
+  const branches = names.map((portKey) => ({ portKey, label: portKey }));
+  return startGraph(
+    page,
+    [
+      node('start', 'START', 10, initial),
+      node('split', 'FORK', 20, { branches }),
+      ...names.map((name, i) => node(name, 'WAIT', 30 + i, { wait: { mode: 'DELAY', delaySeconds: 60 * (i + 1) } })),
+      node(
+        'merge',
+        'JOIN',
+        30 + names.length,
+        mode === 'N_OF' ? { joinMode: mode, requiredArrivals: 2 } : { joinMode: mode }
+      ),
+      node('end', 'END', 31 + names.length)
+    ],
+    [
+      edge('start', 'split', 'success'),
+      ...names.flatMap((name) => [edge('split', name, name), edge(name, 'merge', 'success')]),
+      edge('merge', 'end', 'success')
+    ]
+  );
+}
+
 for (const mode of ['ALL', 'ANY', 'N_OF'] as const) {
   test('并行分支按 ' + mode + ' 汇聚，分批到达和连续刷新只生成一个后续节点', async ({ consolePage: page }) => {
     const now = Date.now();
     await page.clock.setFixedTime(now);
     const names = mode === 'N_OF' ? ['east', 'west', 'south'] : ['east', 'west'];
-    const branches = names.map((portKey) => ({ portKey, label: portKey }));
-    const main = await startGraph(
-      page,
-      [
-        node('start', 'START', 10, initial),
-        node('split', 'FORK', 20, { branches }),
-        ...names.map((name, i) => node(name, 'WAIT', 30 + i, { wait: { mode: 'DELAY', delaySeconds: 60 * (i + 1) } })),
-        node('merge', 'JOIN', 40, mode === 'N_OF' ? { joinMode: mode, requiredArrivals: 2 } : { joinMode: mode }),
-        node('end', 'END', 50)
-      ],
-      [
-        edge('start', 'split', 'success'),
-        ...names.flatMap((name) => [edge('split', name, name), edge(name, 'merge', 'success')]),
-        edge('merge', 'end', 'success')
-      ]
-    );
+    const main = await startParallel(page, names, mode);
     const waiting = main.getByRole('region', { name: '等待' }).getByText('查看节点详情', { exact: true });
     await expect(waiting).toHaveCount(names.length);
     const refresh = main.getByText('刷新', { exact: true });
@@ -331,4 +340,82 @@ test('运行节点明细失败只在当前节点重试，切换未执行节点�
   await choose(page, record, '第 1 次 · root · 已完成');
   await expect(main).toContainText('2002');
   await expect(main).not.toContainText('已投票 0/1');
+});
+
+async function openStartedHistory(page: Page) {
+  const main = page.locator('main');
+  await main.getByText('返回运行查询', { exact: true }).click();
+  await openMenu(page, '/platform/workflow-templates');
+  const row = main.locator('tr[data-row-key]').filter({ hasText: 'waiting-step' });
+  await row.getByRole('link', { name: '查看模板' }).click();
+  await main.getByRole('button', { name: '检查历史运行' }).click();
+  const history = page.getByRole('complementary', { name: '历史运行检查' });
+  const run = history.getByRole('combobox', { name: '历史运行' });
+  await run.press('ArrowDown');
+  await (await selectMenu(page, run)).getByTitle(/^27 · v1 · /).click();
+  await expect(history).toContainText('当前展示：运行 27 · 历史版本 v1');
+  return history;
+}
+
+test('历史检查刷新运行时同步新增事件，重试和再次刷新都保留已展开的记录', async ({ consolePage: page }) => {
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
+  const main = await startWithNode(page, 'WAIT', { wait: { mode: 'DELAY', delaySeconds: 60 } }, ['success']);
+  await expect(main).toContainText('等待设定时间到达');
+  const history = await openStartedHistory(page);
+  const first = history.getByText(/^#1 RUN_STARTED/);
+  const completed = history.getByText(/^#\d+ RUN_COMPLETED/);
+  const refresh = history.getByText('刷新运行', { exact: true });
+  await first.click();
+  await expect(history.locator('details[open]')).toHaveCount(1);
+  await expect(completed).toHaveCount(0);
+  await page.clock.setFixedTime(now + 61000);
+  await refresh.click();
+  await expect(history.getByText('COMPLETED', { exact: true })).toBeVisible();
+  await expect(completed).toHaveCount(1);
+  await expect(history.locator('details[open]')).toHaveCount(1);
+  await interrupt(page, /\/workflows\/runs\/27\/runtime\/events$/, 'send', 'GET');
+  await refresh.click();
+  const retry = history.getByRole('button', { name: '重试事件' });
+  await expect(retry).toBeEnabled();
+  await expect(history).toContainText('已有事件已保留');
+  await expect(completed).toHaveCount(1);
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(first).toHaveCount(1);
+  await expect(history.locator('details[open]')).toHaveCount(1);
+  await expect(completed).toHaveCount(1);
+});
+
+test('超过五十条运行事件时，执行记录和历史检查均从上次游标重试，不重复也不漏掉最后一页', async ({
+  consolePage: page
+}) => {
+  const now = Date.now();
+  await page.clock.setFixedTime(now);
+  const names = Array.from({ length: 18 }, (_, i) => 'path_' + i);
+  const main = await startParallel(page, names, 'ALL');
+  await expect(main).toContainText('等待设定时间到达');
+  await page.clock.setFixedTime(now + 60_000 * (names.length + 1));
+  await main.getByText('刷新', { exact: true }).click();
+  await expect(main).toContainText('流程已完成');
+  await main.getByRole('tab', { name: '执行记录' }).click();
+  const events = /\/workflows\/runs\/27\/runtime\/events$/;
+  for (const view of ['执行记录', '历史检查']) {
+    const area = view === '执行记录' ? main : await openStartedHistory(page);
+    const rows = area.getByText(/^#\d+ [A-Z_]+/);
+    const more = area.getByRole('button', { name: '加载更多事件' });
+    await expect(more).toBeEnabled();
+    await expect(rows).toHaveCount(50);
+    await interrupt(page, events, 'send', 'GET');
+    await more.click();
+    const retry = area.getByRole('button', { name: view === '执行记录' ? '重试加载事件' : '重试事件' });
+    await expect(retry).toBeEnabled();
+    await expect(rows).toHaveCount(50);
+    await retry.click();
+    await expect(area.getByText(/^#\d+ RUN_COMPLETED/)).toHaveCount(1);
+    await expect(more).toHaveCount(0);
+    const sequence = (await rows.allTextContents()).map((text) => Number(text.match(/^#(\d+)/)?.[1]));
+    expect(sequence.length).toBeGreaterThan(50);
+    expect(sequence).toEqual(sequence.map((_, index) => index + 1));
+  }
 });

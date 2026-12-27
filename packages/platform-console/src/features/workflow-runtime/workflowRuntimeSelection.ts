@@ -1,4 +1,9 @@
-import type { WorkflowNodeRun } from '../../entities/workflow/types';
+import type { WorkflowNodeRun, WorkflowRunEvent } from '../../entities/workflow/types';
+
+export function mergeWorkflowRunEvents(current: WorkflowRunEvent[], incoming: WorkflowRunEvent[]) {
+  const bySequence = new Map([...current, ...incoming].map(event => [event.sequence, event]));
+  return [...bySequence.values()].sort((left, right) => left.sequence - right.sequence);
+}
 
 const closedStatuses = new Set(['SUCCEEDED', 'SKIPPED', 'CANCELLED', 'HANDLED_FAILURE']);
 
