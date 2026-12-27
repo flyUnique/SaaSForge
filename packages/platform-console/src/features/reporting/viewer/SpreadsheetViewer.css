@@ -121,7 +121,8 @@
   width: max-content;
 }
 
-.spreadsheet-viewer-grid td {
+/* Keep default grid lines and alignment below the per-cell settings. */
+.spreadsheet-viewer-grid :where(td) {
   height: 36px;
   max-width: 280px;
   padding: 7px 10px;

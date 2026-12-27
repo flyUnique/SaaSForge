@@ -257,6 +257,7 @@ test('粗体、对齐、填充、四边、日期数字格式和可见性可编�
   }
   await menu('填充色', '蓝色填充');
   await menu('边框', '细边框');
+  await menu('边框', '中等边框');
   await menu('日期格式', 'yyyy-MM-dd');
   const panel = page.getByRole('complementary', { name: '属性' });
   await expect(panel.getByRole('textbox', { name: '日期格式' })).toHaveValue('yyyy-MM-dd');
@@ -298,12 +299,32 @@ test('粗体、对齐、填充、四边、日期数字格式和可见性可编�
   await go('C2');
   for (const name of ['粗体', '右对齐', '底端对齐']) await expect(btn(name)).toHaveClass(/ant-btn-primary/);
   await expect(panel).toContainText('蓝色填充');
-  await expect(panel).toContainText('细边框');
+  await expect(panel).toContainText('中等边框');
   await expect(numeric).toHaveValue('0.00');
   await expect(btn('字体颜色').locator('i')).toHaveCSS('background-color', 'rgb(136, 68, 17)');
   await panel.getByText('单独设置四边', { exact: true }).click();
   await expect(panel).toContainText('粗边框');
   await expect(panel).toContainText('无边框');
+  await btn('校验').click();
+  await expect(btn('发布')).toBeEnabled();
+  await btn('预览').click();
+  const cell = page.getByRole('cell', { name: '46.00', exact: true });
+  const verifyStyle = async () => {
+    await expect(cell).toBeVisible();
+    await expect(cell).toHaveCSS('background-color', 'rgb(237, 244, 255)');
+    await expect(cell).toHaveCSS('color', 'rgb(136, 68, 17)');
+    await expect(cell).toHaveCSS('text-align', 'right');
+    await expect(cell).toHaveCSS('font-weight', '600');
+    await expect(cell).toHaveCSS('vertical-align', 'bottom');
+    await expect(cell).toHaveCSS('border-top-width', '3px');
+    await expect(cell).toHaveCSS('border-left-width', '2px');
+    await expect(cell).toHaveCSS('border-right-width', '2px');
+    await expect(cell).toHaveCSS('border-bottom-width', '0px');
+  };
+  await verifyStyle();
+  await btn('返回设计').click();
+  await publishAndRun(page);
+  await verifyStyle();
 });
 
 test('键盘进入与退出工作表，多选区域合并后可取消合并，两次保存均写回当前选区', async ({ consolePage: page }) => {
