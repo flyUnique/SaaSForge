@@ -421,18 +421,18 @@ describe('BiDataExchangePage workspaces', () => {
     await user.click(await screen.findByRole('tab', { name: '数据源管理' }));
     await user.click(await screen.findByRole('button', { name: '编辑配置 external_reader' }));
     await waitFor(() => expect(screen.getByLabelText('Host')).toHaveValue('db.internal'));
-    await user.click(screen.getByRole('radio', { name: '复用服务端配置' }));
-    await user.click(screen.getByRole('button', { name: '提交审核数据源' }));
+    const reuse = screen.getByRole('radio', { name: '复用服务端配置' });
+    await user.click(reuse);
+    if (hasReference) await user.click(screen.getByRole('button', { name: '提交审核数据源' }));
     if (hasReference) {
       expect(createVersion).toHaveBeenCalledWith('11', expect.objectContaining({
         databaseType, credentialMode: 'CONFIG_REF', configRef: 'saasforge.data-exchange.sources.reader'
       }));
     } else {
       expect(createVersion).not.toHaveBeenCalled();
-      const reference = screen.getByRole('combobox', { name: '服务端配置引用' });
-      await waitFor(() => expect(reference).toHaveFocus());
-      expect(reference).toHaveAttribute('aria-invalid', 'true');
-      expect(reference).toHaveAccessibleDescription(/请选择服务端配置引用/);
+      expect(reuse).toBeDisabled();
+      expect(screen.getByRole('radio', { name: '输入数据库连接' })).toBeChecked();
+      expect(screen.queryByRole('combobox', { name: '服务端配置引用' })).not.toBeInTheDocument();
     }
   });
 

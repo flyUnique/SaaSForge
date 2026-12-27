@@ -209,6 +209,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   const sourceOptions = [...new Map([...additionalSources, ...dataSources, ...(currentDataSource ? [currentDataSource] : [])]
     .map(item => [item.id, item])).values()];
   const currentDataSourceMissing = defaultSourceCatalog.data && !sourceOptions.some(item => item.dataSourceCode === currentDataSourceCode && item.metadataScope === 'APP');
+  const matchingConfigRefs = dataSourceConfigRefs.filter(item => item.databaseType === customDatabaseType);
   const configurationBlocked = dataSourceCreateMode === 'CONFIG_REF' && !configurationCatalog.data;
   useEffect(() => {
     if (queryCatalog.data) void loadInstalledQueries(queryCatalog.data.items.map(item => item.id));
@@ -368,10 +369,9 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     if (port === previous.port || (customDatabaseType === 'CLICKHOUSE' && port === '8123')) {
       sourceForm.setFieldValue('port', defaults.port);
     }
-    sourceForm.setFieldsValue({
-      sslMode: defaults.sslMode,
-      configRef: dataSourceConfigRefs.find(item => item.databaseType === next)?.configRef ?? ''
-    });
+    const reference = dataSourceConfigRefs.find(item => item.databaseType === next);
+    if (!reference) setDataSourceCreateMode('CONNECTION');
+    sourceForm.setFieldsValue({ sslMode: defaults.sslMode, configRef: reference?.configRef ?? '' });
   }
 
   function applyDataSourceVersionDetailToEditor(version: ExchangeDataSourceVersionDetail) {
@@ -483,7 +483,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     }
     if (configurationBlocked) return;
     if (dataSourceCreateMode === 'CONFIG_REF'
-      && !dataSourceConfigRefs.some(item => item.configRef === fields.configRef && item.databaseType === customDatabaseType)) {
+      && !matchingConfigRefs.some(item => item.configRef === fields.configRef)) {
       reportSourceField('configRef', '请选择服务端配置引用');
       return;
     }
@@ -1257,7 +1257,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
             <ExchangeCatalogFailure label="配置引用" catalog={configurationCatalog} />
             <Radio.Group name="data-source-create-mode" aria-label="创建方式" value={dataSourceCreateMode} disabled={loading}
               onChange={(event) => { markSourceConfigurationDirty(); setDataSourceCreateMode(event.target.value); }}>
-              <Space wrap><Radio value="CONNECTION">输入数据库连接</Radio><Radio value="CONFIG_REF" disabled={!configurationCatalog.data}>复用服务端配置</Radio></Space>
+              <Space wrap><Radio value="CONNECTION">输入数据库连接</Radio><Radio value="CONFIG_REF" disabled={!matchingConfigRefs.length}>复用服务端配置</Radio></Space>
             </Radio.Group>
           </Form.Item>
           </div>
@@ -1310,7 +1310,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
                 aria-label="服务端配置引用"
                 disabled={loading || configurationBlocked}
               >
-                {dataSourceConfigRefs.filter(item => item.databaseType === customDatabaseType).map((item) => (
+                {matchingConfigRefs.map((item) => (
                   <Select.Option label={[item.label, " / ", item.configRef].join('')} key={item.configRef} value={item.configRef}>
                     {item.label} / {item.configRef}
                   </Select.Option>

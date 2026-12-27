@@ -141,7 +141,10 @@ describe('Exchange direct resource workspaces', () => {
         databaseType: 'MYSQL', credentialMode: 'CONFIG_REF', configRef: saved.configRef, connectionConfig: {}
       })));
     } else {
-      expect(await screen.findByText('请选择服务端配置引用')).toBeVisible();
+      const reference = screen.getByRole('combobox', { name: '服务端配置引用' });
+      await waitFor(() => expect(reference).toHaveFocus());
+      expect(reference).toHaveAttribute('aria-invalid', 'true');
+      expect(reference).toHaveAccessibleDescription(/请选择服务端配置引用/);
       expect(create).not.toHaveBeenCalled();
     }
   });

@@ -5,6 +5,7 @@ import { createExchangeJobs } from './exchangeJobs';
 import { sealWorkbook, workbookLayout } from './exchangeWorkbook';
 import { workbook } from './workbook';
 import { isDevelopmentTenant } from './tenants';
+import type { createCredentialsDemo } from './credentials';
 import type { createFilesDemo } from './files';
 import {
   contentDigest,
@@ -67,7 +68,9 @@ function inferColumns(sql: string) {
 
 type Store = { items: Entry[]; versions: Version[] };
 
-function seedSource(tenantId?: string): Store {
+type SourceBinding = { id: string; currentVersion: string; policyGeneration: string };
+
+function seedSource(tenantId?: string): Store & { bindings: Map<string, SourceBinding> } {
   const item: Entry = {
     id: tenantId ? '2' : '1',
     enabled: true,
@@ -84,6 +87,7 @@ function seedSource(tenantId?: string): Store {
       : { dataSourceCode: 'current', metadataScope: 'APP', currentPublishedVersionId: '601' })
   };
   return {
+    bindings: new Map(),
     items: [item],
     versions: [
       {
@@ -122,7 +126,8 @@ export function createExchangeApplication(appId: string) {
 export function createExchange(
   tenantId: string,
   files: ReturnType<typeof createFilesDemo>,
-  app: ReturnType<typeof createExchangeApplication>
+  app: ReturnType<typeof createExchangeApplication>,
+  credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>
 ) {
   const catalog = initial.slice();
   const common = { metadataScope: 'APP', enabled: true, createdAt: now(), updatedAt: now() };
@@ -239,6 +244,58 @@ export function createExchange(
       sample
     )
   );
+  function bindSource(item: Entry, version: Version, credentialId: unknown) {
+    if (
+      version.credentialMode === 'CONFIG_REF' &&
+      version.databaseType === 'POSTGRESQL' &&
+      version.configRef === current &&
+      credentialId == null &&
+      version.connectionConfig &&
+      !Object.keys(version.connectionConfig).length
+    )
+      return;
+    if (version.credentialMode !== 'MANAGED' || version.configRef || !credentialId) {
+      throw new MockFailure(
+        '外部数据库连接需要选择同一归属的用户名密码凭据',
+        409,
+        'DATA_SOURCE_MANAGED_CREDENTIAL_REQUIRED'
+      );
+    }
+    const scope = item.metadataScope === 'APP' ? 'app' : 'tenant';
+    const { id, currentVersion, policyGeneration } = credentials.requireScoped(
+      scope,
+      credentialId,
+      'USERNAME_PASSWORD'
+    );
+    // Fixed material versions stay on the owning revision and are never returned as connection fields.
+    sources.store(item).bindings.set(version.versionId, { id, currentVersion, policyGeneration });
+    if (scope === 'app') capture(version.versionId);
+  }
+
+  function configured(item: Entry, version: Version) {
+    if (version.credentialMode === 'CONFIG_REF')
+      return version.configRef === current && version.databaseType === 'POSTGRESQL';
+    const link = sources.store(item).bindings.get(version.versionId);
+    if (!link) return false;
+    try {
+      const credential = credentials.requireScoped(
+        item.metadataScope === 'APP' ? 'app' : 'tenant',
+        link.id,
+        'USERNAME_PASSWORD'
+      );
+      return credential.currentVersion === link.currentVersion && credential.policyGeneration === link.policyGeneration;
+    } catch (error) {
+      if (error instanceof MockFailure) return false;
+      throw error;
+    }
+  }
+
+  function capture(versionId: string) {
+    const configRevisionId = String(1001 + captures.length);
+    captures.unshift({ versionId, configRevisionId });
+    return configRevisionId;
+  }
+
   function exportQuery(versionId: unknown) {
     const version = record(queryVersions, (q) => q.versionId === versionId);
     const query = record(queries, (q) => q.id === version.resourceId);
@@ -255,6 +312,7 @@ export function createExchange(
       version.status !== 'PUBLISHED' ||
       !source.enabled ||
       !['PUBLISHED', 'ARCHIVED'].includes(bound.status) ||
+      !configured(source, bound) ||
       (source.metadataScope === 'APP' && !grants.has(source.id))
     )
       throw new MockFailure('请核对导出查询版本和数据源授权', 409);
@@ -323,7 +381,13 @@ export function createExchange(
     const available = new Set(
       sources.items
         .filter(
-          (row) => row.enabled && row.metadataScope === 'APP' && grants.has(row.id) && row.currentPublishedVersionId
+          (row) =>
+            row.enabled &&
+            row.metadataScope === 'APP' &&
+            grants.has(row.id) &&
+            sources.versions.some(
+              (version) => version.versionId === row.currentPublishedVersionId && configured(row, version)
+            )
         )
         .map((row) => row.currentPublishedVersionId)
     );
@@ -434,15 +498,7 @@ export function createExchange(
     if (resource === 'import-handlers') return [handler];
     if (resource === 'query-output-schema' && id === 'infer') return inferColumns(String(body.sql));
     if (resource === 'data-source-config-refs')
-      return [
-        { databaseType: 'POSTGRESQL', label: '当前应用数据库', configRef: current, current: true },
-        {
-          databaseType: 'MYSQL',
-          label: '分析库',
-          configRef: 'saasforge.data-exchange.sources.analytics',
-          current: false
-        }
-      ];
+      return [{ databaseType: 'POSTGRESQL', label: '当前系统数据库', configRef: current, current: true }];
     const group = groups.find((candidate) => [candidate.name, candidate.versionsPath].includes(resource));
     if (!group) return;
     const { items, versions, code } = group;
@@ -496,8 +552,9 @@ export function createExchange(
       if (action !== 'versions') return;
       if (pending) throw new MockFailure('已有待处理版本，请先处理后再创建');
       if (group === sources) requireSourcePolicy(body);
+      const { credentialId, ...definition } = body;
       const version: Version = {
-        ...body,
+        ...definition,
         versionId: app.nextId(),
         versionNo: history.length + 1,
         resourceId: id,
@@ -507,6 +564,7 @@ export function createExchange(
         contentDigest: revision(),
         credentialsConfigured: true
       };
+      if (group === sources) bindSource(item, version, credentialId);
       if (items === queries) {
         const target = record(sources.versions, (row) => row.versionId === body.dataSourceVersionId);
         const owner = record(sources.items, (row) => row.id === target.resourceId);
@@ -521,7 +579,8 @@ export function createExchange(
     }
     const version = record(versions, (row) => row.versionId === id);
     const item = record(items, (row) => row.id === version.resourceId);
-    if (method === 'GET' && !action) return version;
+    if (method === 'GET' && !action)
+      return group === sources ? { ...version, credentialsConfigured: configured(item, version) } : version;
     if (action === 'selection' && method === 'GET' && items === queries) {
       exportQuery(id);
       return { versionId: id, queryId: item.id, metadataScope: item.metadataScope, dataScope: version.dataScope };
@@ -534,11 +593,18 @@ export function createExchange(
         version.status !== 'PUBLISHED'
       )
         throw new MockFailure('仅能固定已启用的平台数据源当前发布版本', 409, 'DATA_SOURCE_CONFIG_REVISION_INVALID');
-      const revisionId = String(1001 + captures.length);
-      captures.unshift({ versionId: id, configRevisionId: revisionId });
+      if (!configured(item, version)) throw new MockFailure('数据源凭据不可用，请重新配置', 409);
+      const revisionId =
+        version.credentialMode === 'MANAGED'
+          ? record(captures, (row) => row.versionId === id).configRevisionId
+          : capture(id);
       return { revisionId };
     }
-    if (action === 'test') return { versionId: id, status: 'SUCCEEDED', message: '演示连接测试通过' };
+    if (action === 'test' && group === sources && method === 'POST') {
+      return configured(item, version)
+        ? { versionId: id, status: 'SUCCEEDED', message: '演示连接测试通过' }
+        : { versionId: id, status: 'FAILED', message: '连接测试失败，请检查数据源配置或服务端网络' };
+    }
     if (method === 'PUT' && items === templates) {
       if (version.status !== 'DRAFT' || version.contentDigest !== body.expectedContentDigest)
         throw new MockFailure('版本已变更，请刷新后再操作', 409);
@@ -680,7 +746,12 @@ export function createExchange(
   function bindingCandidates(sourceCode: string) {
     const source = sources.items.find((s) => s.dataSourceCode === sourceCode && s.metadataScope === 'APP' && s.enabled);
     return captures
-      .filter((c) => source?.currentPublishedVersionId === c.versionId)
+      .filter(
+        (c) =>
+          source &&
+          source.currentPublishedVersionId === c.versionId &&
+          sources.versions.some((version) => version.versionId === c.versionId && configured(source, version))
+      )
       .map(({ versionId, configRevisionId }) => ({
         value: { kind: 'EXCHANGE_DATA_SOURCE', versionId, configRevisionId },
         label: sourceCode + ' · 配置修订 ' + configRevisionId,

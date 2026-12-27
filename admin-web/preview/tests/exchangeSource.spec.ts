@@ -88,7 +88,7 @@ test('配置新版本必须校验授权表、视图和函数，修正后预审�
   await expect(modal).toBeHidden();
 });
 
-test('切换数据库联动隔离模式，选择 MySQL 服务端引用后编辑保持原配置，切到手动输入带出对应端口', async ({
+test('PostgreSQL 复用当前系统配置，切换 MySQL 后改用同归属凭据，停用再启用可复测连接', async ({
   consolePage: page
 }) => {
   await page.getByRole('button', { name: '新增数据源' }).click();
@@ -99,49 +99,74 @@ test('切换数据库联动隔离模式，选择 MySQL 服务端引用后编辑�
   const tables = dialog.getByLabel('授权表', { exact: true });
   await tables.fill('sales.orders, analytics.INVALID');
   await choose(page, field('租户隔离'), 'DATABASE_POLICY · 数据库策略');
-  await choose(page, field('数据库类型'), 'MySQL');
-  await expect(field('租户隔离')).toBeDisabled();
-  await expect(dialog).toContainText('SQL_GUARD · SQL 守卫');
-  await expect(dialog.getByLabel('Port', { exact: true })).toHaveValue('3306');
-  await dialog.getByText('复用服务端配置').click();
-  const reference = '分析库 / saasforge.data-exchange.sources.analytics';
+  const reuse = dialog.getByRole('radio', { name: '复用服务端配置' });
+  await reuse.check();
+  await expect(dialog).toContainText('当前系统数据库 / saasforge.data-exchange.sources.current');
   const selector = field('服务端配置引用');
   await selector.evaluate((node) => node.scrollIntoView({ block: 'center' }));
   await selector.press('ArrowDown');
-  await expect(selector).toHaveAttribute('aria-expanded', 'true');
-  await expect(await selectMenu(page, selector)).toContainText(reference);
+  await expect(await selectMenu(page, selector)).toContainText('当前系统数据库');
   await selector.press('Enter');
-  await dialog.getByText('创建并提交审核数据源').click();
+  await choose(page, field('数据库类型'), 'MySQL');
+  await expect(reuse).toBeDisabled();
+  await expect(dialog.getByRole('radio', { name: '输入数据库连接' })).toBeChecked();
+  await expect(field('租户隔离')).toBeDisabled();
+  await expect(dialog).toContainText('SQL_GUARD · SQL 守卫');
+  await expect(dialog.getByLabel('Port', { exact: true })).toHaveValue('3306');
+  await dialog.getByLabel('Host', { exact: true }).fill('db.example.test');
+  await dialog.getByLabel('Database', { exact: true }).fill('sales');
+  await choose(page, field('数据库凭据'), '演示服务账号 · USERNAME_PASSWORD');
+  const submit = dialog.getByText('创建并提交审核数据源');
+  await submit.click();
   await expect(tables).toBeFocused();
   await expect(dialog).toHaveAccessibleName('新增数据源');
   await expect(dialog.getByLabel('Data Source 编码')).toBeEditable();
   await tables.fill('sales.orders');
-  await dialog.getByText('创建并提交审核数据源').click();
+  await submit.click();
   await expect(dialog).toBeHidden();
   await page.getByRole('button', { name: '审批发布首版 ' + source }).click();
   const detail = page.getByRole('button', { name: '查看详情 ' + source });
   const edit = page.getByRole('button', { name: '编辑配置 ' + source });
+  const close = async () => {
+    await dialog.getByRole('button', { name: '关闭', exact: true }).last().click();
+    await expect(dialog).toBeHidden();
+  };
+  async function verify(active: boolean) {
+    await detail.click();
+    await expect(dialog).toContainText('db.example.test');
+    await expect(dialog).toContainText('通用凭据');
+    await expect(dialog).toContainText(active ? '已配置' : '未配置');
+    await dialog.getByText('测试当前发布版本连接', { exact: true }).click();
+    await expect(dialog).toContainText(active ? '演示连接测试通过' : '连接测试失败');
+    await close();
+    await expect(detail).toBeFocused();
+  }
   await expect(edit).toBeEnabled();
-  await detail.click();
-  await expect(dialog).toContainText('saasforge.data-exchange.sources.analytics');
-  await dialog.getByRole('button', { name: '关闭', exact: true }).last().click();
-  await expect(dialog).toBeHidden();
+  await verify(true);
   await edit.click();
-  await expect(dialog.getByRole('radio', { name: '复用服务端配置' })).toBeChecked();
-  await expect(dialog).toContainText(reference);
+  await expect(reuse).toBeDisabled();
   await expect(dialog.getByLabel('授权表', { exact: true })).toHaveValue('sales.orders');
-  await expect(dialog.getByLabel('Host', { exact: true })).toHaveCount(0);
-  await dialog.getByText('输入数据库连接').click();
   await expect(dialog.getByLabel('Port', { exact: true })).toHaveValue('3306');
   await expect(
     dialog.locator('.ant-select').filter({ has: page.getByRole('combobox', { name: 'SSL Mode' }) })
   ).toContainText('VERIFY_FULL');
-  await expect(dialog.getByLabel('Host', { exact: true })).toHaveValue('');
-  await dialog.getByText('复用服务端配置').click();
-  await expect(dialog).toContainText(reference);
+  await expect(dialog.getByLabel('Host', { exact: true })).toHaveValue('db.example.test');
+  await expect(dialog).toContainText('请选择通用凭据');
+  await dialog.getByText('提交审核数据源', { exact: true }).click();
+  await expect(field('数据库凭据')).toBeFocused();
   await dialog.getByText('取消', { exact: true }).click();
-  await page.getByText('放弃修改', { exact: true }).click();
   await expect(edit).toBeFocused();
+  for (const action of ['停用', '启用']) {
+    await openMenu(page, '/platform/credentials');
+    await page.getByRole('tab', { name: 'App 凭据', exact: true }).click();
+    const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: 'app-username-password' });
+    await row.getByText(action, { exact: true }).click();
+    await page.getByText(action + '凭据', { exact: true }).click();
+    await expect(row).toContainText('已' + action);
+    await openMenu(page, '/platform/bi/data-exchange');
+    await page.getByRole('tab', { name: '数据源管理' }).click();
+    await verify(action === '启用');
+  }
 });
 
 test('窄屏创建逐项定位到未填写的字段，纠正端口并选择数据库凭据后可放弃修改', async ({ consolePage: page }) => {

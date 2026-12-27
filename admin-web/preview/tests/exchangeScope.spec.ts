@@ -1,11 +1,19 @@
 import { expect, test } from '@playwright/test';
 import { createExchange, createExchangeApplication } from '../mocks/exchange';
+import { createCredentialCatalog, createCredentialsDemo } from '../mocks/credentials';
 import { createFilesDemo } from '../mocks/files';
 import type { Fields } from '../mocks/runtime';
 
-function session(app: ReturnType<typeof createExchangeApplication>, tenantId: string) {
+function session(
+  app: ReturnType<typeof createExchangeApplication>,
+  tenantId: string,
+  store = createCredentialCatalog([app.appId]).forApp(app.appId)
+) {
   const files = createFilesDemo();
-  const exchange = createExchange(tenantId, files, app);
+  const credentials = createCredentialsDemo(() => {
+    throw new Error('意外的异步任务');
+  }, store);
+  const exchange = createExchange(tenantId, files, app, credentials);
   async function request(route: string, body?: Fields) {
     return exchange.handle({
       path: '/data-exchange/' + route,
@@ -16,7 +24,7 @@ function session(app: ReturnType<typeof createExchangeApplication>, tenantId: st
       body: body ?? {}
     });
   }
-  return { ...exchange, request, files };
+  return { ...exchange, request, files, credentials };
 }
 
 const configured = {
@@ -107,4 +115,63 @@ test('查询选择和数据集目录按当前租户的数据源授权与启停�
   expect(listed()).toBe(false);
   await a.request(path + '/enable', {});
   expect(listed()).toBe(true);
+});
+
+test('数据库连接绑定同一归属的凭据版本，不能复用无效引用或把旧版本自动换成新凭据', async () => {
+  const app = createExchangeApplication('31');
+  const catalog = createCredentialCatalog(['31', '32']);
+  const owner = catalog.forApp('31');
+  const a = session(app, '101', owner),
+    peer = session(app, '102', owner);
+  const account = owner.app.entries.find((item) => item.kind === 'USERNAME_PASSWORD')!;
+  const foreign = catalog.forApp('32').app.entries.find((item) => item.kind === 'USERNAME_PASSWORD')!;
+  await expect(a.request('data-source-config-refs')).resolves.toEqual([
+    { databaseType: 'POSTGRESQL', configRef: configured.configRef, current: true, label: '当前系统数据库' }
+  ]);
+  const source = (await a.request('data-sources', { metadataScope: 'APP', dataSourceCode: 'warehouse' })) as Fields;
+  const route = 'data-sources/' + source.id + '/versions';
+  const managed = {
+    databaseType: 'MYSQL',
+    credentialMode: 'MANAGED',
+    resourcePolicy: configured.resourcePolicy,
+    tenantIsolationMode: 'SQL_GUARD',
+    connectionConfig: { host: 'db.example.test', port: 3306, sslMode: 'VERIFY_FULL', database: 'sales' },
+    credentialId: account.id
+  };
+  for (const invalid of [
+    { ...configured, databaseType: 'MYSQL', configRef: 'saasforge.data-exchange.sources.analytics' },
+    { ...configured, credentialId: account.id },
+    { ...managed, credentialId: foreign.id },
+    { ...managed, credentialId: owner.app.entries.find((item) => item.kind === 'API_KEY')!.id },
+    { ...managed, credentialId: undefined }
+  ])
+    await expect(a.request(route, invalid)).rejects.toThrow();
+  const draft = (await a.request(route, managed)) as Fields;
+  expect(draft).not.toHaveProperty('credentialId');
+  const version = 'data-source-versions/' + draft.versionId;
+  await expect(peer.request(version)).resolves.toMatchObject({
+    credentialsConfigured: true,
+    connectionConfig: managed.connectionConfig
+  });
+  await expect(peer.request(version)).resolves.not.toHaveProperty('credentialId');
+  await a.request(version + '/submit', {});
+  await a.request(version + '/approve', {});
+  const pinned = await a.request(version + '/configuration-revisions', {});
+  await expect(peer.request(version + '/configuration-revisions', {})).resolves.toEqual(pinned);
+  await a.credentials.handle({
+    method: 'POST',
+    path: '/app-credentials/' + account.id + '/versions',
+    headers: new Headers(),
+    params: new URLSearchParams(),
+    signal: new AbortController().signal,
+    body: { versionNo: account.versionNo, material: { kind: 'USERNAME_PASSWORD' } }
+  });
+  await expect(peer.request(version)).resolves.toMatchObject({ credentialsConfigured: false });
+  await expect(peer.request(version + '/test', {})).resolves.toMatchObject({ status: 'FAILED' });
+  await expect(peer.request(version + '/configuration-revisions', {})).rejects.toThrow();
+  const replacement = (await peer.request(route, managed)) as Fields;
+  await expect(a.request('data-source-versions/' + replacement.versionId + '/test', {})).resolves.toMatchObject({
+    status: 'SUCCEEDED'
+  });
+  await expect(a.request(version + '/test', {})).resolves.toMatchObject({ status: 'FAILED' });
 });
