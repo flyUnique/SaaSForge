@@ -8,20 +8,20 @@ import { ReportRendererErrorBoundary } from './ReportRendererErrorBoundary';
 import type { ReportRendererRegistration, ReportRendererSlotAccessor, ReportRegionPageLoader, ReportSlotPageLoader, ReportSnapshotCommands } from './ReportRendererRegistry';
 import { createDefaultReportRendererRegistry, ReportRendererRegistry } from './ReportRendererRegistry';
 
-export type ReportRendererHostProps = { snapshot: ReportSnapshotView; definition?: ReportWorkbookViewDefinition; registry?: ReportRendererRegistry; commands: ReportSnapshotCommands; loadTablePage?: ReportSlotPageLoader; loadRegionPage?: ReportRegionPageLoader; mode?: 'snapshot' | 'preview'; allowWorkbookExport?: boolean; };
+export type ReportRendererHostProps = { snapshot: ReportSnapshotView; revisionNo?: number; definition?: ReportWorkbookViewDefinition; registry?: ReportRendererRegistry; commands: ReportSnapshotCommands; loadTablePage?: ReportSlotPageLoader; loadRegionPage?: ReportRegionPageLoader; mode?: 'snapshot' | 'preview'; allowWorkbookExport?: boolean; };
 
-export function ReportRendererHost({ snapshot, definition, registry = createDefaultReportRendererRegistry(), commands, loadTablePage, loadRegionPage, mode = 'snapshot', allowWorkbookExport = true }: ReportRendererHostProps) {
+export function ReportRendererHost({ snapshot, revisionNo, definition, registry = createDefaultReportRendererRegistry(), commands, loadTablePage, loadRegionPage, mode = 'snapshot', allowWorkbookExport = true }: ReportRendererHostProps) {
   const [workbookConsentIdentity, setWorkbookConsentIdentity] = useState<string>();
   const presentation = snapshot.presentation;
   const rendererIdentity = presentation?.viewType === 'CUSTOM' ? `${presentation.rendererKey}:${presentation.rendererContractVersion}` : 'WORKBOOK';
   const rendererInstanceIdentity = `${snapshot.id}:${rendererIdentity}`;
   useEffect(() => setWorkbookConsentIdentity(undefined), [rendererInstanceIdentity]);
   if (presentation?.viewType !== 'CUSTOM') {
-    return definition === undefined ? <Alert type="error" showIcon message="工作簿定义不可用" /> : <SpreadsheetViewer definition={definition} snapshot={snapshot} mode={mode} loadTablePage={loadTablePage} loadRegionPage={loadRegionPage} allowExport={allowWorkbookExport} />;
+    return definition === undefined ? <Alert type="error" showIcon message="工作簿定义不可用" /> : <SpreadsheetViewer definition={definition} snapshot={snapshot} revisionNo={revisionNo} mode={mode} loadTablePage={loadTablePage} loadRegionPage={loadRegionPage} allowExport={allowWorkbookExport} />;
   }
   const registration = presentation?.viewType === 'CUSTOM' ? registry.get(presentation.rendererKey, presentation.rendererContractVersion) : undefined;
   const mismatch = registration === undefined ? '本地未注册该 Renderer' : requiredSnapshotSlotMismatch(registration, snapshot);
-  const workbook = workbookConsentIdentity === rendererInstanceIdentity && definition !== undefined ? <SpreadsheetViewer definition={definition} snapshot={snapshot} mode={mode} loadTablePage={loadTablePage} loadRegionPage={loadRegionPage} allowExport={allowWorkbookExport} /> : undefined;
+  const workbook = workbookConsentIdentity === rendererInstanceIdentity && definition !== undefined ? <SpreadsheetViewer definition={definition} snapshot={snapshot} revisionNo={revisionNo} mode={mode} loadTablePage={loadTablePage} loadRegionPage={loadRegionPage} allowExport={allowWorkbookExport} /> : undefined;
   if (registration === undefined || mismatch !== undefined) return <RendererFallback identity={rendererIdentity} detail={mismatch ?? '本地未注册该 Renderer'} onShowWorkbook={definition === undefined ? undefined : () => setWorkbookConsentIdentity(rendererInstanceIdentity)} workbook={workbook} />;
   const Renderer = registration.component;
   return <ReportRendererErrorBoundary key={rendererInstanceIdentity} fallback={() => <RendererFallback identity={rendererIdentity} detail="Renderer 执行失败，请稍后重试或查看工作簿。" onShowWorkbook={definition === undefined ? undefined : () => setWorkbookConsentIdentity(rendererInstanceIdentity)} workbook={workbook} />}>

@@ -28,6 +28,7 @@ type SpreadsheetViewerMode = 'snapshot' | 'preview';
 export function SpreadsheetViewer({
   definition,
   snapshot,
+  revisionNo,
   loadTablePage,
   loadRegionPage,
   mode = 'snapshot',
@@ -38,6 +39,7 @@ export function SpreadsheetViewer({
 }: {
   definition: ReportWorkbookViewDefinition;
   snapshot: ReportSnapshotView;
+  revisionNo?: number;
   loadTablePage?: ReportSlotPageLoader;
   loadRegionPage?: ReportRegionPageLoader;
   mode?: SpreadsheetViewerMode;
@@ -130,7 +132,9 @@ export function SpreadsheetViewer({
       <div><dt>{previewMode ? '预览时间' : '执行时间'}</dt><dd>{formatDateTime(snapshot.manifest.executedAt)}</dd></div>
       <div><dt>{previewMode ? '结果类型' : '快照 ID'}</dt><dd>{previewMode ? '临时预览' : snapshot.id}</dd></div>
       <div><dt>{previewMode ? '快照状态' : '执行 ID'}</dt><dd>{previewMode ? '未生成正式快照' : snapshot.executionId}</dd></div>
-      <div><dt>报表版本</dt><dd>{snapshot.reportVersionId}</dd></div>
+      <div><dt>报表版本</dt><dd>{revisionNo == null
+        ? `版本 ID ${snapshot.reportVersionId}`
+        : `版本 ${revisionNo}（ID ${snapshot.reportVersionId}）`}</dd></div>
     </dl>}
     {exports.tracking && exports.pollAttempt > 0 && <Alert type="warning" showIcon message="导出状态暂时不可用，正在重试查询。" />}
     {exports.error && <Alert type="error" showIcon message={exports.error} action={exports.retry ? <Button onClick={() => void exports.retry?.()}>重试导出</Button> : undefined} />}

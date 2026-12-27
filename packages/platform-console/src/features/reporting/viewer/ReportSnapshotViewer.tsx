@@ -6,9 +6,10 @@ import type { ReportRegionPageLoader, ReportSlotPageLoader, ReportSnapshotComman
 import type { WorkbookViewerOptions } from './WorkbookViewerOptions';
 import { SpreadsheetViewer } from './SpreadsheetViewer';
 
-export function ReportSnapshotViewer({ definition, snapshot, commands, toolbar, showReportName, loadTablePage, loadRegionPage, allowWorkbookExport = true, workbookOptions }: {
+export function ReportSnapshotViewer({ definition, snapshot, revisionNo, commands, toolbar, showReportName, loadTablePage, loadRegionPage, allowWorkbookExport = true, workbookOptions }: {
   definition?: ReportWorkbookViewDefinition;
   snapshot: ReportSnapshotView;
+  revisionNo?: number;
   commands: ReportSnapshotCommands;
   toolbar?: ReactNode;
   showReportName?: boolean;
@@ -20,7 +21,7 @@ export function ReportSnapshotViewer({ definition, snapshot, commands, toolbar, 
   if (snapshot.presentation?.viewType !== 'CUSTOM') {
     return definition === undefined
       ? <p role="alert">工作簿定义不可用</p>
-      : <SpreadsheetViewer toolbar={toolbar} showReportName={showReportName} definition={definition} snapshot={snapshot} loadTablePage={loadTablePage} loadRegionPage={loadRegionPage} allowExport={allowWorkbookExport} options={workbookOptions} />;
+      : <SpreadsheetViewer toolbar={toolbar} showReportName={showReportName} definition={definition} snapshot={snapshot} revisionNo={revisionNo} loadTablePage={loadTablePage} loadRegionPage={loadRegionPage} allowExport={allowWorkbookExport} options={workbookOptions} />;
   }
-  return <ReportRendererHost snapshot={snapshot} definition={definition} commands={commands} loadTablePage={loadTablePage} loadRegionPage={loadRegionPage} allowWorkbookExport={allowWorkbookExport} />;
+  return <ReportRendererHost snapshot={snapshot} revisionNo={revisionNo} definition={definition} commands={commands} loadTablePage={loadTablePage} loadRegionPage={loadRegionPage} allowWorkbookExport={allowWorkbookExport} />;
 }

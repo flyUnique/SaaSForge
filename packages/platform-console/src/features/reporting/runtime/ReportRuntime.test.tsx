@@ -82,6 +82,7 @@ describe('ReportRuntime embedding', () => {
     render(<ReportRuntime reportCode="summary" gateway={api} />);
     fireEvent.click(await screen.findByRole('button', { name: '运行报表' }));
     await screen.findByText('401');
+    expect(screen.getByText('版本 1（ID 201）')).toBeInTheDocument();
     expect(api.getPublishedByCode).not.toHaveBeenCalled();
     expect(vi.mocked(api.submitExecution!).mock.calls[0][1]).not.toHaveProperty('reportVersionId');
   });
@@ -96,6 +97,8 @@ describe('ReportRuntime embedding', () => {
     await waitFor(() => expect(api.submitExecution).toHaveBeenCalledOnce());
     expect(vi.mocked(api.submitExecution!).mock.calls[0][1]).not.toHaveProperty('reportVersionId');
     expect(await screen.findByText('401')).toBeInTheDocument();
+    expect(screen.getByText('版本 ID 202')).toBeInTheDocument();
+    expect(screen.queryByText('版本 1（ID 202）')).not.toBeInTheDocument();
     expect(screen.queryByText('快照响应与当前报表版本不一致')).not.toBeInTheDocument();
     expect(api.getVersion).not.toHaveBeenCalled();
   });
@@ -201,8 +204,17 @@ describe('ReportRuntime embedding', () => {
     const readonly: ReportRuntimeGateway = { getSnapshot: full.getSnapshot, getVersion: full.getVersion, getPublishedByCode: full.getPublishedByCode, getSnapshotSlot: full.getSnapshotSlot, getSnapshotRegion: full.getSnapshotRegion };
     render(<ReportRuntime snapshotId="401" gateway={readonly} />);
     expect(await screen.findByText('401')).toBeInTheDocument();
+    expect(screen.getByText('版本 1（ID 201）')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '运行报表' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '导出 Excel' })).not.toBeInTheDocument();
+  });
+
+  it('rejects a fallback revision from another report even with the requested version ID', async () => {
+    const api = gateway();
+    vi.mocked(api.getVersion!).mockResolvedValue({ ...version(), reportDefinitionId: '102' });
+    render(<ReportRuntime snapshotId="401" gateway={api} />);
+    expect(await screen.findByText('快照版本与定义不一致')).toBeInTheDocument();
+    expect(screen.queryByText('版本 1（ID 201）')).not.toBeInTheDocument();
   });
 
   it('polls a created export immediately and retries a poll failure without recreating it', async () => {

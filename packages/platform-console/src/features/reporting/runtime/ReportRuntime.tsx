@@ -2,7 +2,7 @@ import { DownOutlined, DownloadOutlined, FileExcelOutlined, FileImageOutlined, F
 import { Alert, Button, Dropdown, Space, Spin } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ReportVersionDetail, ReportWorkbookViewDefinition } from '../../../entities/reporting/definitionTypes';
+import type { ReportVersionDetail } from '../../../entities/reporting/definitionTypes';
 import type { ReportExecutionView } from '../../../entities/reporting/executionTypes';
 import type { ReportScalar } from '../../../entities/reporting/formulaTypes';
 import type { ReportExportFormat, ReportSnapshotView } from '../../../entities/reporting/snapshotTypes';
@@ -14,7 +14,7 @@ import { useReportWorkspaceModule } from '../designer/useReportWorkspaceModule';
 import type { ReportExecutionGateway } from '../execution/ReportRunPanel';
 import { createDefaultReportRendererRegistry, type ReportSnapshotCommands } from '../renderer/ReportRendererRegistry';
 import { ReportSnapshotViewer } from '../viewer/ReportSnapshotViewer';
-import { defaultReportRuntimeGateway, type ReportRuntimeGateway } from './ReportRuntimeGateway';
+import { defaultReportRuntimeGateway, resolveSnapshotResult, type ReportRuntimeGateway, type ReportRuntimeResult } from './ReportRuntimeGateway';
 import type { WorkbookViewerOptions } from '../viewer/WorkbookViewerOptions';
 import './ReportRuntime.css';
 import { useReportExport } from './useReportExport';
@@ -44,8 +44,8 @@ export type ReportRuntimeProps = {
 export function ReportRuntime({ toolbarTarget, allowedExportFormats, printAnnotation, workbookOptions, reportCode, snapshotId, gateway = defaultReportRuntimeGateway, initialParameters, lockedParameterKeys, permissions, onExecutionChange, onSnapshotAvailable, onShare }: ReportRuntimeProps) {
   const [version, setVersion] = useState<ReportVersionDetail>();
   const [managed, setManaged] = useState(false);
-  const [snapshot, setSnapshot] = useState<ReportSnapshotView>();
-  const [projection, setProjection] = useState<ReportWorkbookViewDefinition>();
+  const [result, setResult] = useState<ReportRuntimeResult>();
+  const { snapshot, projection, revisionNo } = result ?? {};
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
@@ -64,21 +64,17 @@ export function ReportRuntime({ toolbarTarget, allowedExportFormats, printAnnota
     retrySnapshotId.current = undefined;
     acceptedExecution.current = undefined;
     setManaged(false);
-    setVersion(undefined); setProjection(undefined); setSnapshot(undefined); setError(undefined); setLoading(true);
+    setVersion(undefined); setResult(undefined); setError(undefined); setLoading(true);
     const load = async () => {
       try {
         if (snapshotId) {
           const loaded = await gateway.getSnapshot(snapshotId);
           if (current !== generation.current) return;
           if (loaded.id !== snapshotId) throw new Error('快照响应与请求不一致');
-          if (loaded.workbookProjection) setProjection(loaded.workbookProjection);
-          else if (loaded.presentation?.viewType !== 'CUSTOM' && gateway.getVersion) {
-            const pinned = await gateway.getVersion(loaded.reportDefinitionId, loaded.reportVersionId);
-            if (current !== generation.current) return;
-            if (pinned.id !== loaded.reportVersionId || pinned.reportDefinitionId !== loaded.reportDefinitionId) throw new Error('快照版本与定义不一致');
-            setProjection(pinned.definition);
-          } else if (loaded.presentation?.viewType !== 'CUSTOM') throw new Error('工作簿展示定义不可用');
-          setSnapshot(loaded); callbacks.current.onSnapshotAvailable?.(loaded);
+          const result = await resolveSnapshotResult(loaded, gateway);
+          if (current !== generation.current) return;
+          setResult(result);
+          callbacks.current.onSnapshotAvailable?.(loaded);
         } else if (runCode) {
           if (gateway.getRuntimeDefinitionByCode) {
             const selected = await gateway.getRuntimeDefinitionByCode(runCode);
@@ -105,26 +101,18 @@ export function ReportRuntime({ toolbarTarget, allowedExportFormats, printAnnota
     const current = ++generation.current;
     const execution = acceptedExecution.current;
     retrySnapshotId.current = id;
-    setLoading(true); setSnapshot(undefined); setError(undefined);
+    setLoading(true); setResult(undefined); setError(undefined);
     try {
       const loaded = await gateway.getSnapshot(id);
       if (current !== generation.current) return;
       if (loaded.id !== id || (execution
         ? loaded.executionId !== execution.id || loaded.reportVersionId !== execution.reportVersionId || loaded.reportDefinitionId !== execution.reportDefinitionId
         : loaded.reportVersionId !== version?.id || loaded.reportDefinitionId !== version.reportDefinitionId)) throw new Error('快照响应与当前报表版本不一致');
-      let workbook = loaded.workbookProjection;
-      if (!workbook && loaded.reportVersionId === version?.id) workbook = version.definition;
-      if (!workbook && loaded.presentation?.viewType !== 'CUSTOM') {
-        if (!gateway.getVersion) throw new Error('工作簿展示定义不可用');
-        const pinned = await gateway.getVersion(loaded.reportDefinitionId, loaded.reportVersionId);
-        if (current !== generation.current) return;
-        if (pinned.id !== loaded.reportVersionId || pinned.reportDefinitionId !== loaded.reportDefinitionId) throw new Error('快照版本与定义不一致');
-        workbook = pinned.definition;
-      }
-      // The accepted execution owns its version, even if routing changed after the form was loaded.
+      const result = await resolveSnapshotResult(loaded, gateway, version);
+      if (current !== generation.current) return;
       retrySnapshotId.current = undefined;
-      setProjection(workbook);
-      setSnapshot(loaded); callbacks.current.onSnapshotAvailable?.(loaded);
+      setResult(result);
+      callbacks.current.onSnapshotAvailable?.(loaded);
     } catch (caught) { if (current === generation.current) setError(caught instanceof Error ? caught.message : '快照加载失败'); }
     finally { if (current === generation.current) setLoading(false); }
   }, [gateway, version]);
@@ -132,7 +120,7 @@ export function ReportRuntime({ toolbarTarget, allowedExportFormats, printAnnota
   const loadRegionPage = useCallback((key: string, page: number, size: number) => gateway.getSnapshotRegion(snapshot!.id, key, page, size), [gateway, snapshot]);
   const executionChanged = useCallback((execution: ReportExecutionView | undefined) => {
     acceptedExecution.current = execution;
-    if (!execution || !execution.snapshotAvailable) { generation.current++; retrySnapshotId.current = undefined; setSnapshot(undefined); setError(undefined); setLoading(false); }
+    if (!execution || !execution.snapshotAvailable) { generation.current++; retrySnapshotId.current = undefined; setResult(undefined); setError(undefined); setLoading(false); }
     callbacks.current.onExecutionChange?.(execution);
   }, []);
   const execution = useReportWorkspaceModule(loadRunPanel, '报表运行表单', runCode);
@@ -193,7 +181,7 @@ export function ReportRuntime({ toolbarTarget, allowedExportFormats, printAnnota
       {canExport && exports.error && <Alert type="error" showIcon message={exports.error} action={exports.retry ? <Button onClick={() => void exports.retry?.()}>重试导出</Button> : undefined} />}
       {canExport && exports.tracking && exports.pollAttempt > 0 && <Alert showIcon type="warning" message="导出状态暂时不可用，正在重试查询。" />}
       {canExport && exports.result && !exports.pollStopped && !exports.pollAttempt && <Alert showIcon type={exports.result.status === 'SUCCEEDED' ? 'success' : ['FAILED', 'CANCELLED'].includes(exports.result.status) ? 'error' : 'info'} message={<span role="status">{exportStatus(exports.result.status, exports.result.errorMessage)}</span>} action={exports.result.status === 'SUCCEEDED' && exports.result.fileCode && gateway.downloadExport ? <Button type="primary" icon={<DownloadOutlined aria-hidden />} loading={exports.busy} onClick={() => void exports.download()}>下载 {exports.result.format}</Button> : undefined} />}
-      <ReportSnapshotViewer toolbar={inlineToolbar ? toolbar : undefined} showReportName={!reportCode} definition={projection} snapshot={snapshot} loadTablePage={loadTablePage} loadRegionPage={loadRegionPage} commands={commands} allowWorkbookExport={false} workbookOptions={workbookOptions} />
+      <ReportSnapshotViewer revisionNo={revisionNo} toolbar={inlineToolbar ? toolbar : undefined} showReportName={!reportCode} definition={projection} snapshot={snapshot} loadTablePage={loadTablePage} loadRegionPage={loadRegionPage} commands={commands} allowWorkbookExport={false} workbookOptions={workbookOptions} />
     </>}
   </section>;
 }

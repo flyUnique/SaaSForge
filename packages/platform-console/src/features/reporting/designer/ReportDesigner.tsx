@@ -1214,7 +1214,7 @@ export function ReportDesigner({
           editResource={editResource} key={`${draft.reportId}:${draft.draftVersionId}`} definition={draft.definition} catalogDatasets={catalogDatasets} catalogPage={catalog.page} diagnostics={checkedResources} checkingDatasets={catalog.checking} rendererCatalog={rendererCatalog} rendererCatalogStatus={rendererCatalogStatus} validationIssues={validation?.issues} disabled={!canEdit || formulaPicking} onEditingChange={setRendererConfigEditing} onChange={(nextDefinition) => updateDefinition(() => nextDefinition)} />
       </aside>
       <section className="report-designer-workspace" aria-label="画布" hidden={singlePanel && activePanel !== 'canvas'} onFocusCapture={() => rememberFocusedPanel('canvas')}>
-        {activeStage === 'preview' && <PreviewPanel definition={draft.definition} preview={preview} onExit={returnToDesign} />}
+        {activeStage === 'preview' && <PreviewPanel definition={draft.definition} revisionNo={draft.revisionNo} preview={preview} onExit={returnToDesign} />}
         {activeStage === 'verify' && <ReportPublishReview draft={currentDraft} validation={validation}
           diagnostics={resourceDiagnostics} checking={catalog.checking} editable={canEdit && !pending}
           onReturn={returnToDesign} onSelectSheet={key => {
@@ -1612,10 +1612,12 @@ function PreviewRenderer(props: ReportRendererHostProps) {
 
 function PreviewPanel({
   definition,
+  revisionNo,
   preview,
   onExit
 }: {
   definition: ReportDefinitionPayload;
+  revisionNo: number;
   preview?: DesignerPreviewState;
   onExit: () => void;
 }) {
@@ -1650,6 +1652,7 @@ function PreviewPanel({
       <section className="report-designer-preview-rendered" aria-label="用户呈现预览">
         <PreviewRenderer
           definition={definition}
+          revisionNo={revisionNo}
           snapshot={snapshot}
           commands={previewSnapshotCommands}
           mode="preview"

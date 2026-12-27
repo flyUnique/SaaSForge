@@ -628,6 +628,8 @@ test('发布新版后编辑调度，清空固定版本保留原锁定版本，�
   await button(page, '发布').click();
   await button(page, '确认发布').click();
   await button(page, '前往运行').click();
+  await button(page, '运行报表').click();
+  await expect(page.locator('.spreadsheet-viewer-meta')).toContainText('版本 2（ID 3）');
   await button(page, '返回报表列表').click();
   const history = button(page.locator('tr[data-row-key]').filter({ hasText: '经营日报' }), '版本历史');
   await history.click();
@@ -640,7 +642,8 @@ test('发布新版后编辑调度，清空固定版本保留原锁定版本，�
   const plans = page.getByRole('tab', { name: '定时计划' });
   const snapshots = page.getByRole('tabpanel', { name: '快照记录' }).locator('tr[data-row-key]');
   await page.getByRole('tab', { name: '快照记录' }).click();
-  await expect(snapshots.first()).toContainText('版本 1（历史归档）');
+  await expect(snapshots.first()).toContainText('版本 2（已发布）');
+  await expect(snapshots.nth(1)).toContainText('版本 1（历史归档）');
   await plans.click();
   const row = page.getByRole('row').filter({ hasText: '每日经营日报' });
   const edit = () => button(row, '编辑').click();
@@ -686,7 +689,7 @@ test('发布新版后编辑调度，清空固定版本保留原锁定版本，�
   await button(row, '立即运行').click();
   await button(page, '确认运行').click();
   await page.getByRole('tab', { name: '快照记录' }).click();
-  await expect(snapshots).toHaveCount(2);
+  await expect(snapshots).toHaveCount(3);
   await expect(snapshots.first()).toContainText('版本 1（历史归档）');
   await plans.click();
   await button(row, '停用').click();

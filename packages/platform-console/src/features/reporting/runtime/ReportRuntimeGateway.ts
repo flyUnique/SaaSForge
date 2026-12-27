@@ -1,5 +1,5 @@
 import type { ReportExportView, ReportSnapshotView } from '../../../entities/reporting/snapshotTypes';
-import type { ReportWorkbookViewDefinition } from '../../../entities/reporting/definitionTypes';
+import type { ReportVersionDetail, ReportWorkbookViewDefinition } from '../../../entities/reporting/definitionTypes';
 import { createFileAccessUrl } from '../../../shared/api/fileApi';
 import { reportingApi } from '../../../shared/api/reportingApi';
 import { downloadUrl } from '../../../shared/utils/downloadBlob';
@@ -14,6 +14,33 @@ export type ReportRuntimeGateway = Pick<typeof reportingApi,
   getSnapshot: (snapshotId: string) => Promise<ReportRuntimeSnapshot>;
   downloadExport?: (snapshotId: string, result: ReportExportView, signal?: AbortSignal) => Promise<void>;
 };
+
+export type ReportRuntimeResult = {
+  snapshot: ReportSnapshotView;
+  projection?: ReportWorkbookViewDefinition;
+  revisionNo?: number;
+};
+
+export async function resolveSnapshotResult(
+  snapshot: ReportRuntimeSnapshot,
+  gateway: ReportRuntimeGateway,
+  selected?: ReportVersionDetail
+): Promise<ReportRuntimeResult> {
+  const { reportVersionId, reportDefinitionId, workbookProjection } = snapshot;
+  // Routing may change after the form opens. Never label a different execution with the form's revision.
+  const matches = selected?.id === reportVersionId && selected.reportDefinitionId === reportDefinitionId;
+  if (workbookProjection || matches || snapshot.presentation?.viewType === 'CUSTOM') {
+    return {
+      snapshot,
+      projection: workbookProjection ?? (matches ? selected.definition : undefined),
+      revisionNo: matches ? selected.revisionNo : undefined
+    };
+  }
+  if (!gateway.getVersion) throw new Error('工作簿展示定义不可用');
+  const pinned = await gateway.getVersion(reportDefinitionId, reportVersionId);
+  if (pinned.id !== reportVersionId || pinned.reportDefinitionId !== reportDefinitionId) throw new Error('快照版本与定义不一致');
+  return { snapshot, projection: pinned.definition, revisionNo: pinned.revisionNo };
+}
 
 export const defaultReportRuntimeGateway: ReportRuntimeGateway = {
   getRuntimeDefinitionByCode: (code) => reportingApi.getRuntimeDefinitionByCode(code),

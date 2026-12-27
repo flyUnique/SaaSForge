@@ -200,6 +200,7 @@ describe('ReportDesigner', () => {
     fireEvent.click(screen.getByRole('button', { name: '预览' }));
     fireEvent.click(await screen.findByRole('button', { name: '重试加载预览视图' }));
     expect(await screen.findByText('临时预览')).toBeVisible();
+    expect(screen.getByText('版本 7（ID 201）')).toBeVisible();
     expect(preview).toHaveBeenCalledOnce();
     expect(renderer).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole('button', { name: '返回设计' }));
