@@ -231,6 +231,29 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
       },
       true
     );
+    // The first audit target and its active revision both sit on page two.
+    if (scope === 'GLOBAL') {
+      for (let number = 1; number <= 20; number++) {
+        const suffix = String(number).padStart(2, '0');
+        const draft = {
+          code: 'audit-' + suffix,
+          name: '全局审计投递 ' + suffix,
+          connectionScope: scope,
+          connectionRevisionId: connection.activeRevisionId,
+          channelCode: 'audit',
+          publishMode: 'DIRECT',
+          destination: { topic: 'audit-' + suffix }
+        };
+        const audit = create('bindings', owner, draft, true);
+        audit.defaultTarget = false;
+        if (number === 1) {
+          for (let revision = 2; revision <= 21; revision++) {
+            revise(audit, { ...draft, destination: { topic: draft.destination.topic + '-v' + revision } });
+            audit.versionNo = String(revision);
+          }
+        }
+      }
+    }
     const binding = create(
       'bindings',
       owner,
