@@ -111,6 +111,23 @@ export function createContracts(
       updatedAt: now()
     }
   ];
+  const original: Fields = initialVersion();
+  const originalTitle = String(templates[0].templateName);
+  let preparing: Promise<void> | undefined;
+  async function withOriginal<T>(id: string, read: () => T) {
+    if (id === original.templateId && !original.previewInputHash) {
+      preparing ??= previews
+        .publishedSnapshot(original, originalTitle)
+        .then((snapshot) => {
+          Object.assign(original, snapshot);
+        })
+        .finally(() => {
+          preparing = undefined;
+        });
+      await preparing;
+    }
+    return read();
+  }
   const versions: Fields[] = [
     {
       ...initialVersion(),
@@ -121,11 +138,16 @@ export function createContracts(
       validationStatus: 'NOT_VALIDATED',
       publishedAt: undefined
     },
-    initialVersion()
+    original
   ];
   const byTemplate = (id: unknown) => versions.filter((item) => item.templateId === id);
   function publish(template: Fields, selected: Fields) {
-    if (!['VALIDATED', 'RETIRED'].includes(String(selected.status))) throw new MockFailure('请先完成校验');
+    if (
+      !['VALIDATED', 'RETIRED'].includes(String(selected.status)) ||
+      selected.validationStatus !== 'VALID' ||
+      !selected.previewInputHash
+    )
+      throw new MockFailure('请先完成校验');
     const errors = contractValidationErrors(selected, signing.directory);
     if (errors.length) throw new MockFailure(errors.join('；'));
     for (const version of byTemplate(template.id)) {
@@ -290,9 +312,11 @@ export function createContracts(
     const { path, method, body, params } = request;
     const [, area, resource, id, op, versionId, action, jobId] = path.split('/');
     if (area === 'metadata-changes' && resource === 'CONTRACT_TEMPLATE')
-      return history(
-        request,
-        record(templates, (row) => row.id === id)
+      return withOriginal(id, () =>
+        history(
+          request,
+          record(templates, (row) => row.id === id)
+        )
       );
     if ((resource === 'instances' && area === 'contracts') || path === '/esign/flows/latest') return instances(request);
     if (area !== 'contracts' || resource !== 'templates') return signing.handle(request);
@@ -326,7 +350,7 @@ export function createContracts(
       return item;
     }
     const template = record(templates, (item) => item.id === id);
-    if (op === 'versions') return changes(request, template, versionId, action, jobId);
+    if (op === 'versions') return withOriginal(id, () => changes(request, template, versionId, action, jobId));
     const versionNo = advance(String(template.versionNo), body.versionNo);
     if (method === 'DELETE') {
       if (template.status !== 'DISABLED') throw new MockFailure('仅可删除已停用的合同模板');

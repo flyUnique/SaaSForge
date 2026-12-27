@@ -137,7 +137,7 @@ async function createPdf(
       ? [{ fieldKey: field.fieldKey, keyword: field.keyword, occurrence: 0 }]
       : []
   );
-  const doc = await PDFDocument.create();
+  const doc = await PDFDocument.create({ updateMetadata: false });
   doc.setTitle(title);
   const pairs = Object.entries(values);
   const count = Math.max(2, Math.ceil(pairs.length / 12));
@@ -213,12 +213,8 @@ export function createContractPreview(
   const latest = new Map<string, { task: ReturnType<Enqueue>; layout: string; preview: Preview }>();
   const digest = (value: string) => checksum(new TextEncoder().encode(value).buffer);
 
-  async function submit(version: Fields, body: Fields, title: string) {
-    advance(String(version.rowVersionNo), body.versionNo);
-    const versionId = String(version.id);
-    const { versionNo, documentTemplateId, documentRevisionId, documentMappingId } = body;
-    const sampleData = body.sampleData as Fields;
-    const signFields = body.signFields as ContractSignFieldDefinition[];
+  async function previewInputHash(version: Fields, input: Fields, signFields: ContractSignFieldDefinition[]) {
+    const { documentTemplateId, documentRevisionId, documentMappingId, sampleData } = input;
     const keywordPlacements = signFields
       .filter((field) => field.positionType === 'KEYWORD')
       .map(({ fieldKey, keyword, keywordOccurrence, keywordOffsetX, keywordOffsetY }) => ({
@@ -228,11 +224,11 @@ export function createContractPreview(
         keywordOffsetX,
         keywordOffsetY
       }));
-    const inputHash = (
+    return (
       await contentDigest({
         appId,
         templateId: version.templateId,
-        versionId,
+        versionId: String(version.id),
         documentTemplateId,
         documentRevisionId,
         documentMappingId,
@@ -240,6 +236,28 @@ export function createContractPreview(
         keywordPlacements
       })
     ).slice(7);
+  }
+
+  // A seeded published version already has a validated preview. Loading it must not submit a user job.
+  async function publishedSnapshot(version: Fields, title: string) {
+    const fields = version.signFieldSchema as ContractSignFieldDefinition[];
+    const { blob, pages, errorCode } = await createPdf(title, version.sampleData as Fields, fields);
+    if (errorCode) throw new MockFailure(previewErrorCodeMessage(errorCode) ?? '无法生成预置合同预览');
+    return {
+      previewInputHash: await previewInputHash(version, version, fields),
+      previewPdfChecksum: await checksum(await blob.arrayBuffer()),
+      previewPageCount: pages.length,
+      previewedAt: version.publishedAt
+    };
+  }
+
+  async function submit(version: Fields, body: Fields, title: string) {
+    advance(String(version.rowVersionNo), body.versionNo);
+    const versionId = String(version.id);
+    const { versionNo, documentTemplateId, documentMappingId } = body;
+    const sampleData = body.sampleData as Fields;
+    const signFields = body.signFields as ContractSignFieldDefinition[];
+    const inputHash = await previewInputHash(version, body, signFields);
     const reuseKey = 'ctpr-' + (await digest([tenantId, appId, versionId, inputHash].join('\n')));
     // The same document can have a different layout or version. Only exact matches are reusable.
     const layout = await contentDigest({ versionNo, signFields });
@@ -323,5 +341,5 @@ export function createContractPreview(
       throw new MockFailure(previewErrorCodeMessage('CONTRACT_TEMPLATE_PREVIEW_EXPIRED')!);
     return preview;
   }
-  return { jobs, submit, proof };
+  return { jobs, submit, proof, publishedSnapshot };
 }

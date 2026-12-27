@@ -460,3 +460,29 @@ test('合同版本列表首次加载和发布后回读失败能重试，已成�
   await expect(drawer.getByText('已退役', { exact: true })).toHaveCount(1);
   await expect(drawer.getByRole('row').filter({ hasText: 'v3' })).toContainText('已发布');
 });
+
+test('预置发布版的预览记录来自合同 PDF，刷新只读预览和重开抽屉不会改写已发布校验值', async ({
+  consolePage: page
+}) => {
+  const { button, drawer, editor } = await templates(page);
+  const view = async () => {
+    await button('管理版本 服务协议').click();
+    await drawer.getByRole('button', { name: '查看版本 1' }).click();
+    await expect(editor).toContainText('标准服务协议');
+  };
+  await view();
+  const cell = (label: string) =>
+    editor.locator('.ant-descriptions-item-label:has-text("' + label + '") + .ant-descriptions-item-content');
+  await expect(cell('预览页数')).toHaveText('2');
+  await expect(cell('预览时间')).toHaveText(await cell('发布时间').innerText());
+  const digest = cell('预览校验值');
+  await expect(digest).toHaveText(/^[a-f0-9]{64}$/);
+  const expected = await digest.innerText();
+  await editor.getByRole('button', { name: '刷新 PDF 预览' }).click();
+  await expect(editor.getByRole('button', { name: '第 2 页 · 0 个签署区' })).toBeVisible();
+  await editor.getByRole('button', { name: '关闭版本工作区' }).click();
+  await expect(editor).toBeHidden();
+  await view();
+  await expect(digest).toHaveText(expected);
+  await expect(cell('行版本')).toHaveText('1');
+});
