@@ -5,6 +5,7 @@ import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { FilterPanel } from '../../shared/design/FilterPanel';
 import { Link } from 'react-router-dom';
+import { ScheduleTriggerResult, triggerStatusLabels, type ManualTriggerResult } from '../../features/scheduled-tasks/ScheduleTriggerResult';
 import { useTriggerSchedules } from '../../features/scheduled-tasks/useTriggerSchedules';
 import { HttpProfileSelect } from '../../features/http-profiles/HttpProfileSelect';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
@@ -169,12 +170,6 @@ const scheduleStatusLabels: Record<ScheduledTaskScheduleStatus, string> = {
   DISABLED: '停用'
 };
 
-const triggerStatusLabels: Record<ScheduledTaskTriggerStatus, string> = {
-  RUNNING: '运行中',
-  SUCCEEDED: '成功',
-  FAILED: '失败',
-  SKIPPED: '跳过'
-};
 const taskKindLabels: Record<ScheduledTaskDefinition['taskKind'], string> = {
   CODE: '代码任务',
   HTTP_CALLBACK: 'HTTP 回调'
@@ -212,6 +207,9 @@ export function ScheduledTasksPage() {
   const [scheduleModalOpen, setScheduleModalOpen] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState<ScheduledTaskSchedule | null>(null);
   const triggerSchedules = useTriggerSchedules(activeTab === 'triggers');
+  const [triggerResult, setTriggerResult] = useState<ManualTriggerResult>();
+  const triggerTab = useRef<HTMLSpanElement>(null);
+  const inspectSchedule = useRef<string | undefined>(undefined);
   const plans = [...triggerSchedules.items, ...schedulePage.items];
   const [viewingTrigger, setViewingTrigger] = useState<ScheduledTaskTriggerRecord | null>(null);
   const viewingPlan = viewingTrigger ? findScheduleForTrigger(viewingTrigger, plans) : undefined;
@@ -337,6 +335,21 @@ export function ScheduledTasksPage() {
     triggerPagination.setPage(1);
   }
 
+  function inspectTrigger(schedule: ScheduledTaskSchedule) {
+    setTriggerResult(undefined);
+    triggerSchedules.reset(schedule);
+    handleTriggerSearch({ scheduleId: schedule.id });
+    inspectSchedule.current = schedule.id;
+    setActiveTab('triggers');
+  }
+
+  useEffect(() => {
+    if (activeTab !== 'triggers' || !inspectSchedule.current) return;
+    triggerFilterForm.setFieldsValue({ scheduleId: inspectSchedule.current, status: undefined });
+    inspectSchedule.current = undefined;
+    triggerTab.current?.closest<HTMLElement>('[role="tab"]')?.focus();
+  }, [activeTab, triggerFilterForm]);
+
   function handleTriggerReset() {
     triggerSchedules.reset();
     triggerFilterForm.resetFields();
@@ -446,17 +459,19 @@ export function ScheduledTasksPage() {
 
   async function triggerSchedule(schedule: ScheduledTaskSchedule) {
     return triggerScheduleLock.run(async () => {
-    setAction({ type: 'trigger', scheduleId: schedule.id });
-    try {
-      await triggerScheduledTaskSchedule(schedule.id);
-      message.success('手动触发已提交');
-      await loadSchedules();
-    } catch {
-      message.error('手动触发失败');
-    } finally {
-      setAction(null);
-    }
-
+      setAction({ type: 'trigger', scheduleId: schedule.id });
+      setTriggerResult(undefined);
+      try {
+        const record = await triggerScheduledTaskSchedule(schedule.id);
+        setTriggerResult({ schedule, record });
+        await loadSchedules();
+      } catch (error) {
+        // A second manual request receives a new fire key even if the first one succeeded.
+        const rejected = error instanceof ApiError && ['auth', 'permission', 'validation'].includes(error.kind);
+        setTriggerResult({ schedule, problem: rejected ? 'rejected' : 'unknown' });
+      } finally {
+        setAction(null);
+      }
     });
   }
 
@@ -895,6 +910,11 @@ export function ScheduledTasksPage() {
             children: (
               <Space direction="vertical" size={16} style={{ width: '100%' }}>
                 {renderScheduleFilters()}
+                {triggerResult && <ScheduleTriggerResult
+                  result={triggerResult}
+                  onInspect={() => inspectTrigger(triggerResult.schedule)}
+                  onClose={() => setTriggerResult(undefined)}
+                />}
                 <DataTableShell<ScheduledTaskSchedule>
                   recordLayout={{
                     title: 'schedule', status: 'status', fields: ['scheduler', 'nextTriggerAt'],
@@ -925,7 +945,7 @@ export function ScheduledTasksPage() {
           },
           {
             key: 'triggers',
-            label: '触发记录',
+            label: <span ref={triggerTab}>触发记录</span>,
             children: (
               <Space direction="vertical" size={16} style={{ width: '100%' }}>
                 {renderTriggerFilters()}

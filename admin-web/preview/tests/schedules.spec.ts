@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { interrupt } from './mockTransport';
 import { nextOccurrence } from '../mocks/scheduling';
 import { choose, openMenu, test } from './console';
 
@@ -190,3 +191,44 @@ test('计划名称和编码拒绝空白、超长与重复，固定间隔不截�
   await edit.getByRole('button', { name: '取消' }).click();
   await expect(edit).toBeHidden();
 });
+
+for (const phase of ['send', 'response', 'ok'] as const) {
+  test('手动触发可联查原计划且不重复提交 · ' + phase, async ({ consolePage: page }) => {
+    const main = page.getByRole('main');
+    const rows = main.locator('tr[data-row-key]:visible');
+    const tab = (name: string) => main.getByRole('tab', { name });
+    const triggers = tab('触发记录');
+    await triggers.click();
+    const triggerPanel = main.getByRole('tabpanel', { name: '触发记录' });
+    await triggerPanel.locator('.ant-pagination-next').click();
+    await expect(rows).toHaveCount(4);
+    await choose(page, main.getByRole('combobox', { name: '触发状态' }), '失败');
+    await triggerPanel.getByText('查询', { exact: true }).click();
+    await expect(rows).toHaveCount(6);
+    await tab('运行计划').click();
+    const row = rows.filter({ hasText: 'report-1' }).first();
+    if (phase !== 'ok') await interrupt(page, /\/scheduled-tasks\/schedules\/1\/trigger$/, phase);
+    await row.getByText('触发', { exact: true }).click();
+    await page.getByRole('button', { name: '确认触发' }).click();
+    const result = main.getByRole('region', { name: '手动触发结果' });
+    await expect(result).toContainText('更新经营日报');
+    if (phase === 'ok') {
+      await expect(result).toContainText('8001');
+      await expect(result).toContainText('成功');
+    } else {
+      await expect(result).toContainText('请先核对触发记录');
+    }
+    await result.getByRole('button', { name: '查看触发记录' }).click();
+    await expect(triggers).toBeFocused();
+    await expect(triggers).toHaveAttribute('aria-selected', 'true');
+    await expect(rows).toHaveCount(phase === 'send' ? 1 : 2);
+    await expect(rows.filter({ hasText: '手动' })).toHaveCount(phase === 'send' ? 0 : 1);
+    if (phase !== 'send') await expect(rows.first()).toContainText('8001');
+    await expect(main.getByRole('group', { name: '生效中的筛选条件' })).toContainText('计划 ID 1');
+    await expect(main.getByRole('group', { name: '生效中的筛选条件' })).not.toContainText('失败');
+    await triggerPanel.getByText('重置', { exact: true }).click();
+    await expect(rows).toHaveCount(20);
+    await tab('运行计划').click();
+    await expect(result).toHaveCount(0);
+  });
+}

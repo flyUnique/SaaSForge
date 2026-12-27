@@ -20,7 +20,7 @@ export function useTriggerSchedules(active: boolean) {
     loading,
     loadMore,
     retry,
-    reset() { setKeyword(''); setSelected(undefined); },
+    reset(schedule?: ScheduledTaskSchedule) { setKeyword(''); setSelected(schedule); },
     selectProps: {
       ...resourceSelectMenu({
         resourceName: '运行计划', emptyText: '没有匹配的运行计划', hasSelectable: choices.length > 0, loading, retry, loadMore

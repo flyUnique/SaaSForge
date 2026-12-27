@@ -287,6 +287,31 @@ describe('ScheduledTasksPage', () => {
     expect(within(dialog).getByText('平台执行')).toBeInTheDocument();
   });
 
+  it.each([
+    ['FAILED', '手动触发失败', '回调响应超时'],
+    ['SKIPPED', '已跳过本次触发', '已有运行中的任务'],
+    ['RUNNING', '手动触发已提交', '']
+  ])('shows the actual %s result before navigating to the matching trigger list', async (status, title, message) => {
+    const user = userEvent.setup();
+    scheduledTaskApiMock.triggerScheduledTaskSchedule.mockResolvedValueOnce({ ...triggerRecord(), status, message });
+    renderPage();
+    const row = await screen.findByRole('row', { name: /异步任务到期扫描/ });
+    await user.click(within(row).getByRole('button', { name: /触发/ }));
+    await user.click(await screen.findByRole('button', { name: '确认触发' }));
+    const result = await screen.findByRole('region', { name: '手动触发结果' });
+    expect(result).toHaveTextContent(title);
+    expect(result).toHaveTextContent('触发记录 501');
+    if (message) {
+      expect(result).toHaveTextContent(message);
+      expect(result).not.toHaveTextContent('手动触发已提交');
+    }
+    await user.click(within(result).getByRole('button', { name: '查看触发记录' }));
+    await waitFor(() => expect(screen.getByRole('tab', { name: /触发记录$/ })).toHaveFocus());
+    expect(scheduledTaskApiMock.listScheduledTaskTriggers).toHaveBeenLastCalledWith(expect.objectContaining({
+      scheduleId: '101', pageNo: 1, status: undefined
+    }));
+  });
+
   it('edits and triggers a platform schedule without source App or execution scope inputs', async () => {
     const user = userEvent.setup();
     scheduledTaskApiMock.updateScheduledTaskSchedule.mockImplementation(async (_id, payload) => {
