@@ -37,6 +37,7 @@ export function ActionMenu({ items, disabled, 'aria-label': label, ...button }: 
       const { onClick, ...item } = entry;
       return {
         ...item,
+        'aria-label': item.label,
         disabled: disabled || item.disabled,
         onClick: ({ domEvent }) => {
           if (domEvent.type === 'keydown') domEvent.preventDefault();

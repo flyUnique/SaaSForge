@@ -185,3 +185,45 @@ test('窄屏外部登录确认页刷新后失效，返回账号登录仍然可�
   await login(page);
   await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
 });
+
+test('业务侧栏图标保留且菜单名称与可见文案一致，员工页可用键盘进入并返回', async ({ homePage: page }) => {
+  const nav = page.getByRole('navigation');
+  const dashboard = nav.getByRole('menuitem', { name: /数据驾驶舱/ });
+  const staff = nav.getByRole('menuitem', { name: /员工和角色/ });
+  await expect(dashboard).toHaveAccessibleName('数据驾驶舱');
+  await expect(staff).toHaveAccessibleName('员工和角色');
+  await expect(staff.locator('svg')).toBeVisible();
+  await staff.press('Enter');
+  await expect(page).toHaveURL(/#\/rbac/);
+  await expect(staff).toHaveClass(/\bant-menu-item-selected\b/);
+  await dashboard.press('Enter');
+  await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+});
+
+test('平台侧栏分组和页面名称不含图标英文，窄屏搜索回车跳转后定位主内容', async ({ consolePage: page }) => {
+  const nav = page.getByRole('navigation');
+  const group = nav.getByRole('menuitem', { name: /文档与解析/ });
+  await expect(group).toHaveAccessibleName('文档与解析');
+  await expect(group.locator('svg').first()).toBeVisible();
+  if ((await group.getAttribute('aria-expanded')) !== 'true') await group.press('Enter');
+  await expect(group).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('menuitem', { name: /文件解析任务/ })).toHaveAccessibleName('文件解析任务');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const toggle = page.getByRole('button', { name: '打开导航' });
+  await toggle.click();
+  const drawer = page.getByRole('dialog', { name: '导航' });
+  const search = drawer.getByLabel('搜索导航');
+  await search.fill('文件解析任务');
+  const task = drawer.getByRole('menuitem', { name: '文件解析任务', exact: true });
+  await expect(task).toBeVisible();
+  await search.press('ArrowDown');
+  await expect(task).toBeFocused();
+  await task.press('Enter');
+  await expect(drawer).toBeHidden();
+  await expect(page).toHaveURL(/\/file-parsing\/requests/);
+  await expect(page.locator('main')).toBeFocused();
+  await toggle.click();
+  await expect(task).toHaveClass(/\bant-menu-item-selected\b/);
+  await search.press('Escape');
+  await expect(toggle).toBeFocused();
+});

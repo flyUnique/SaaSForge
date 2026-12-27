@@ -38,21 +38,25 @@ import type {
 
 const menuIcons = { ApiOutlined, AppstoreAddOutlined, AuditOutlined, BankOutlined, BuildOutlined, ClockCircleOutlined, CloudServerOutlined, DashboardOutlined, FileProtectOutlined, FileSearchOutlined, FileTextOutlined, FormOutlined, KeyOutlined, LockOutlined, MailOutlined, PartitionOutlined, RobotOutlined, SafetyCertificateOutlined, SettingOutlined, SyncOutlined, TeamOutlined };
 
+function menuIcon(icon: typeof ApiOutlined) {
+  return createElement(icon, { 'aria-hidden': true });
+}
+
 export const platformMenuGroups = [
-  { label: 'Agent 工作台', icon: createElement(RobotOutlined) },
-  { label: '文档与解析', icon: createElement(FileTextOutlined) },
-  { label: '流程与任务', icon: createElement(PartitionOutlined) },
-  { label: '运行与集成', icon: createElement(CloudServerOutlined) },
-  { label: '通知与合同', icon: createElement(FileProtectOutlined) },
-  { label: '数据分析', icon: createElement(DashboardOutlined) },
-  { label: '系统管理', icon: createElement(SettingOutlined) },
+  { label: 'Agent 工作台', icon: menuIcon(RobotOutlined) },
+  { label: '文档与解析', icon: menuIcon(FileTextOutlined) },
+  { label: '流程与任务', icon: menuIcon(PartitionOutlined) },
+  { label: '运行与集成', icon: menuIcon(CloudServerOutlined) },
+  { label: '通知与合同', icon: menuIcon(FileProtectOutlined) },
+  { label: '数据分析', icon: menuIcon(DashboardOutlined) },
+  { label: '系统管理', icon: menuIcon(SettingOutlined) },
 ];
 
 function decorateMenu(definition: MenuDefinition, parentArea: PlatformConsoleArea): PlatformConsoleMenuItem {
   const icon = menuIcons[definition.icon as keyof typeof menuIcons];
   if (!icon) throw new Error(`Unknown menu icon: ${definition.icon}`);
   const consoleArea = definition.consoleArea ?? parentArea;
-  return { ...definition, consoleArea, icon: createElement(icon),
+  return { ...definition, consoleArea, icon: menuIcon(icon),
     children: definition.children?.map(child => decorateMenu(child, consoleArea)) };
 }
 
@@ -73,7 +77,7 @@ export const platformMenuItems: PlatformConsoleMenuItem[] = platformMenuDefiniti
     if (definition.messagingTab !== 'connections') return [];
     return [{
       key: 'messaging', label: MESSAGING_WORKSPACE_LABEL, path: MESSAGING_WORKSPACE_PATH, group: definition.group,
-      description: '维护消息集群、发送目标和消费订阅', icon: createElement(ApiOutlined),
+      description: '维护消息集群、发送目标和消费订阅', icon: menuIcon(ApiOutlined),
       consoleArea: definition.consoleArea, workspaceAreas: messagingAreas
     }];
   }
@@ -81,7 +85,7 @@ export const platformMenuItems: PlatformConsoleMenuItem[] = platformMenuDefiniti
   if (definition.credentialTab !== 'tenant') return [];
   return [{
     key: 'credentials', label: CREDENTIAL_WORKSPACE_LABEL, path: CREDENTIAL_WORKSPACE_PATH, group: definition.group,
-    description: '维护认证材料与外部站点账号', icon: createElement(KeyOutlined),
+    description: '维护认证材料与外部站点账号', icon: menuIcon(KeyOutlined),
     consoleArea: 'PLATFORM_CONFIG', consoleAreas: ['PLATFORM_CONFIG', 'RUNTIME_CENTER'],
     workspaceAreas: credentialAreas
   }];

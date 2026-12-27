@@ -27,8 +27,8 @@ export type AdminMenuItem = {
 const menuIcons = { DashboardOutlined, TeamOutlined };
 export const adminMenuItems: AdminMenuItem[] = businessMenuDefinitions.map(item => ({
   ...item,
-  icon: createElement(menuIcons[item.icon as keyof typeof menuIcons]),
-  children: item.children?.map(child => ({ ...child, icon: createElement(menuIcons[child.icon as keyof typeof menuIcons]) }))
+  icon: createElement(menuIcons[item.icon as keyof typeof menuIcons], { 'aria-hidden': true }),
+  children: item.children?.map(child => ({ ...child, icon: createElement(menuIcons[child.icon as keyof typeof menuIcons], { 'aria-hidden': true }) }))
 }));
 
 export function getMenuItemByPath(pathname: string, items = adminMenuItems) {

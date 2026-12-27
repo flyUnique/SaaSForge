@@ -79,6 +79,10 @@ test('平台配置的窄屏密钥菜单用键盘停启、重置并回到原行',
   await more.press('ArrowDown');
   await expect(more).toHaveAttribute('aria-expanded', 'true');
   await expect(first).toBeFocused();
+  await expect(first).toHaveAccessibleName('编辑');
+  for (const name of ['配置权限', '停用', '重置', '撤销']) {
+    await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
+  }
   await page.keyboard.press('Escape');
   await expect(more).toHaveAttribute('aria-expanded', 'false');
   await expect(more).toBeFocused();
