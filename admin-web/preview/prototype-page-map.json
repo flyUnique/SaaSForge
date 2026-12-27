@@ -813,6 +813,7 @@
       "tests": [
         "exchange.spec.ts",
         "exchangeSource.spec.ts",
+        "exchangeScope.spec.ts",
         "exchangeImport.spec.ts",
         "exchangeRecovery.spec.ts",
         "biDependencies.spec.ts",
@@ -848,7 +849,8 @@
       "rendering": "production-component",
       "tests": [
         "exchange.spec.ts",
-        "exchangeSource.spec.ts"
+        "exchangeSource.spec.ts",
+        "exchangeScope.spec.ts"
       ]
     },
     {

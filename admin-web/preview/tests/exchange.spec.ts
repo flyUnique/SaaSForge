@@ -63,7 +63,7 @@ test('录入租户查询、解析 SQL、审阅发布，数据集直接选用新�
   await expect(main.getByRole('row').filter({ hasText: '华东' })).toContainText('18260');
 });
 
-test('新建数据源提交后首版审批，工作区与列表同步显示发布状态', async ({ consolePage: page }) => {
+test('新建应用数据源后切换租户审批，返回原租户时工作区、历史与列表同步显示发布状态', async ({ consolePage: page }) => {
   await page.getByRole('tab', { name: '数据源管理' }).click();
   await page.getByText('新增数据源', { exact: true }).click();
   const form = page.getByRole('dialog');
@@ -74,7 +74,20 @@ test('新建数据源提交后首版审批，工作区与列表同步显示发�
   await expect(form).toBeHidden();
   const row = page.locator('tr[data-row-key]:visible').filter({ hasText: 'sample_source' });
   await expect(row).toContainText('待审核新版本');
+  await switchTenant(page, '研发租户');
+  await page.getByRole('tab', { name: '数据源管理' }).click();
+  await expect(row).toContainText('待审核新版本');
   await row.getByRole('button', { name: '审批发布首版 sample_source' }).click();
+  await expect(row).toContainText('已发布版本');
+  await switchTenant(page, '演示租户');
+  await page.getByRole('tab', { name: '数据源管理' }).click();
+  await expect(row).toContainText('已发布版本');
+  const trigger = row.getByRole('button', { name: '版本历史' });
+  await trigger.click();
+  await expect(form.locator('.metadata-version-list li')).toContainText('当前生效');
+  await expect(form).toContainText('public.sales');
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
   await expect(row).toContainText('已发布版本');
   await row.getByText('打开工作区').click();
   await expect(page.locator('main')).toContainText('sample_source');
@@ -376,13 +389,11 @@ test('填充工作簿模式按当前导出适配器保留模板内容与文件�
       }
     ]).arrayBuffer()
   );
-  await template
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'sample.xlsx',
-      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      buffer
-    });
+  await template.locator('input[type=file]').setInputFiles({
+    name: 'sample.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer
+  });
   await click('上传并封存工作簿');
   await expect(template.getByText('sample.xlsx', { exact: true })).toBeHidden();
   await click('校验与发布');
