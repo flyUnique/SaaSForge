@@ -1714,3 +1714,56 @@ test('报表从生效灰度转为正式应用后运行本地新版，撤回恢�
   await expect(main).toContainText('正式应用已撤回');
   await run(1);
 });
+
+test('正式应用后再次安装同一报表，先使用本地版本，新灰度必须保存后才可激活', async ({ consolePage: page }) => {
+  const { main, dialog } = await install(page);
+  await main.getByRole('tab', { name: '正式应用' }).click();
+  await main.getByText('预览正式应用').click();
+  await dialog.getByLabel('操作原因').fill('本地稳定运行');
+  await confirmReplacements(dialog);
+  await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+  await expect(main).toContainText('已应用资源 · 2 项');
+  await openMenu(page, '/platform/metadata-releases');
+  await main.getByText('查看并推送', { exact: true }).click();
+  await choose(page, dialog.getByRole('combobox', { name: '已登记目标' }), 'test · demo');
+  await dialog.getByText('推送已保存发布包').click();
+  await expect(dialog).toContainText('安装 ID：2');
+  await dialog.getByText('关闭', { exact: true }).last().click();
+  const history = main.locator('.ant-card').filter({ hasText: '目标安装记录' }).last();
+  await history.getByText('刷新').click();
+  await history.getByRole('row').filter({ hasText: '已接收' }).getByText('查看', { exact: true }).click();
+  await expect(page).toHaveURL(/installations\/2$/);
+  await main.getByText('保存并检查', { exact: true }).click();
+  await main.getByText('开始安装', { exact: true }).click();
+  await main.getByRole('tab', { name: '验证与放量' }).click();
+  await main.getByText('配置灰度规则', { exact: true }).click();
+  const activate = main.getByRole('button', { name: '激活已保存规则' });
+  await expect(activate).toBeDisabled({ timeout: 2500 });
+  await expect(main).toContainText('使用本地发布版本 · 修订 1');
+  await main.getByText('解释当前上下文', { exact: true }).click();
+  const decision = main.locator('.ant-descriptions').filter({ hasText: '实际命中版本' });
+  await expect(decision).toContainText('当前发布版本');
+  await main.getByRole('button', { name: '策略修订', exact: true }).click();
+  const native = main.getByRole('row').filter({ hasText: '本地发布版本' });
+  await expect(native).toContainText('正式应用记录');
+  await expect(native.getByRole('button', { name: '回滚至此规则' })).toHaveCount(0);
+  const stable = await decision.locator('.ant-descriptions-item-content').first().innerText();
+  await main.getByLabel('稳定版本', { exact: true }).fill(stable);
+  await main.getByLabel('分桶标识', { exact: true }).fill('second-round');
+  await main.getByLabel('变更说明').fill('第二次分批上线');
+  await main.getByText('保存草稿', { exact: true }).click();
+  await expect(main).toContainText('已保存修订 2');
+  await expect(main.getByLabel('分桶标识', { exact: true })).toBeDisabled();
+  await expect(activate).toBeEnabled();
+  const candidate = await main.getByLabel('规则 1 目标版本 1').inputValue();
+  await activate.click();
+  await page
+    .locator('.ant-popconfirm:visible')
+    .filter({ hasText: '激活已保存规则，' })
+    .getByText('确定', { exact: true })
+    .click();
+  await expect(main).toContainText('已激活 · 修订 3');
+  await main.getByText('解释当前上下文', { exact: true }).click();
+  await expect(decision).toContainText('实际命中版本' + candidate);
+  await expect(decision).toContainText('命中灰度候选版本');
+});

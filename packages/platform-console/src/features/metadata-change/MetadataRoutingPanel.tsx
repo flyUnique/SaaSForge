@@ -195,13 +195,16 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
     action={error ? <Button aria-label="重试加载发布规则" onClick={() => setRetry(value => value + 1)}>重试</Button> : undefined} />;
   const disabled = busy || !permissions.write;
   const policy = state.policy;
-  const canActivate = Boolean(permissions.activate && policy && !dirty && !busy);
+  const hasSavedPolicy = Boolean(policy?.current?.policy);
+  const canActivate = permissions.activate && hasSavedPolicy && !dirty && !busy;
   return <Space direction="vertical" size="middle" style={{ width: '100%' }}>
     {error && <Alert type="error" showIcon message={error} />}
     <Space wrap>
       <Typography.Title level={5} style={{ margin: 0 }}>{state.descriptor.label} · 发布规则</Typography.Title>
-      {policy ? <Tag>已保存修订 {policy.currentRevision}</Tag> : <Tag>尚未配置</Tag>}
-      {policy?.activeRevision ? <Tag color={policy.paused ? 'orange' : 'green'}>{policy.paused ? '已暂停' : '已激活'} · 修订 {policy.activeRevision}</Tag> : <Tag>尚未激活</Tag>}
+      {policy?.current?.action === 'NATIVE_CURRENT' ? <Tag>使用本地发布版本 · 修订 {policy.currentRevision}</Tag> : <>
+        {policy ? <Tag>已保存修订 {policy.currentRevision}</Tag> : <Tag>尚未配置</Tag>}
+        {policy?.activeRevision ? <Tag color={policy.paused ? 'orange' : 'green'}>{policy.paused ? '已暂停' : '已激活'} · 修订 {policy.activeRevision}</Tag> : <Tag>尚未激活</Tag>}
+      </>}
       {dirty && <Tag color="gold">有未保存修改</Tag>}
     </Space>
     <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>规则按顺序匹配，未分配的流量使用稳定版本。保存后需激活才会影响新请求；已有任务保留原版本。没有稳定基线时，未命中明确受众的请求不可执行。</Typography.Paragraph>
@@ -213,10 +216,10 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
         <Card size="small" title="稳定版本与分流">
           <Space wrap align="start" size="large">
             <label>稳定版本<Input {...field('稳定版本')} value={draft.stableVersion?.version ?? ''} disabled={disabled} placeholder="原生版本 ID" onChange={event => edit({ ...draft, stableVersion: event.target.value?{origin:'NATIVE',version:event.target.value,preparation:null}:null })} />{feedback('稳定版本')}</label>
-            <label>分桶维度<Select aria-label="分桶维度" style={{ display: 'block', minWidth: 170 }} value={draft.bucketDimension} disabled={disabled || Boolean(policy)}
+            <label>分桶维度<Select aria-label="分桶维度" style={{ display: 'block', minWidth: 170 }} value={draft.bucketDimension} disabled={disabled || hasSavedPolicy}
               options={state.descriptor.bucketDimensions.map(key => ({ value: key, label: state.descriptor.dimensions.find(d => d.key === key)?.label ?? key }))}
               onChange={bucketDimension => edit({ ...draft, bucketDimension })} /></label>
-            <label>分桶标识<Input {...field('分桶标识')} value={draft.salt} disabled={disabled || Boolean(policy)} onChange={event => edit({ ...draft, salt: event.target.value })} />{feedback('分桶标识')}</label>
+            <label>分桶标识<Input {...field('分桶标识')} value={draft.salt} disabled={disabled || hasSavedPolicy} onChange={event => edit({ ...draft, salt: event.target.value })} />{feedback('分桶标识')}</label>
           </Space>
           <Typography.Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>分桶标识在放量期间保持不变，同一主体会稳定命中同一分组。</Typography.Paragraph>
         </Card>
@@ -257,7 +260,7 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
         </Card>
         <label>变更说明<Input.TextArea {...field('变更说明')} value={reason} maxLength={500} disabled={busy} rows={2} onChange={event => { clearError(); setReason(event.target.value); }} placeholder="记录本次调整的目的" />{feedback('变更说明')}</label>
         <Space wrap>
-          {permissions.write && <Button type="primary" disabled={busy || (!dirty && Boolean(policy))} loading={busy} onClick={event => void mutate('save', undefined, event.currentTarget)}>保存草稿</Button>}
+          {permissions.write && <Button type="primary" disabled={busy || (!dirty && hasSavedPolicy)} loading={busy} onClick={event => void mutate('save', undefined, event.currentTarget)}>保存草稿</Button>}
           {permissions.write&&candidate&&<ActionPopconfirm title="服务器将当前完整受众冻结为新草稿，未来新增主体不会自动纳入。" onConfirm={()=>fullAudience()}><Button disabled={busy}>保存当前全量受众草稿</Button></ActionPopconfirm>}
           {permissions.activate && <ActionPopconfirm title="激活已保存规则，影响后续新请求？" onConfirm={() => mutate('activate')} disabled={!canActivate}>
             <Button ref={activateButton} disabled={!canActivate}>激活已保存规则</Button>
@@ -271,8 +274,11 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
           <ResponsiveTable<RouteRevision>
             recordLayout={{ title: 'revision', showTitleLabel: true, fields: ['live', 'changedAt'] }}
             rowKey="revision" size="small" pagination={false} scroll={{ x: 'max-content' }} dataSource={history} columns={[
-            { title: '修订', dataIndex: 'revision' }, { title: '稳定版本', key: 'live', render: (_, row) => row.policy?.stableVersion?.version ?? '无稳定基线' },
-            { title: '说明', dataIndex: 'reason' }, { title: '时间', dataIndex: 'changedAt', render: formatDateTime },
+            { title: '修订', dataIndex: 'revision' },
+            { title: '稳定版本', key: 'live', render: (_, row) => row.action === 'NATIVE_CURRENT' ? '本地发布版本' : row.policy?.stableVersion?.version ?? '无稳定基线' },
+            { title: '说明', dataIndex: 'reason', render: (_, row) => row.action === 'NATIVE_CURRENT'
+              ? row.executionReference?.replace(/^metadata-application:/, '正式应用记录 ') ?? '切换至本地发布版本' : row.reason },
+            { title: '时间', dataIndex: 'changedAt', render: formatDateTime },
             { title: '操作', key: 'actions', render: (_, row) => permissions.rollback && row.policy && row.revision !== policy?.currentRevision ? <ActionPopconfirm returnFocusTo={() => historyButton.current} title={`用修订 ${row.revision} 创建并激活新的策略？`} onConfirm={() => mutate('rollback', row.revision)}>
               <Button type="link" disabled={busy || dirty}>回滚至此规则</Button></ActionPopconfirm> : null }
           ]} />

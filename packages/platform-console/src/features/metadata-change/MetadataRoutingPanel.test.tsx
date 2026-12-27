@@ -94,3 +94,21 @@ it('ignores an old observation after switching resources, even if the old policy
   expect(getMetadataRoute).toHaveBeenCalledTimes(2);
   expect(screen.queryByText(/样本 48/)).not.toBeInTheDocument();
 });
+
+it('does not offer native application revisions for activation or lock a new policy to the previous bucket', async () => {
+  vi.mocked(getMetadataRoute).mockResolvedValueOnce({ ...state, policy: {
+    id: '22', identity: { ...identity, tenantId: null, appId: '1' }, environmentCode: 'local',
+    currentRevision: '4', versionNo: '4', activeRevision: null, paused: false, active: null,
+    current: { revision: '4', action: 'NATIVE_CURRENT', policy: null, changedBy: '1', changedAt: '2026-09-27',
+      reason: 'Native application', executionReference: 'metadata-application:1024' }
+  } });
+  render(<MetadataRoutingPanel identity={identity} permissions={permissions} />);
+  fireEvent.click(await screen.findByRole('button', { name: /配置灰度规则/ }));
+  expect(await screen.findByText('使用本地发布版本 · 修订 4')).toBeVisible();
+  expect(screen.queryByText('已保存修订 4')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '激活已保存规则' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '暂停灰度' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '策略修订' })).toBeEnabled();
+  expect(screen.getByLabelText('分桶标识')).toBeEnabled();
+  expect(screen.getByRole('combobox', { name: '分桶维度' })).toBeEnabled();
+});
