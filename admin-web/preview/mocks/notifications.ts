@@ -8,7 +8,7 @@ import { createNotificationAccounts, type NotificationTarget, type AccountCreden
 import { createDeliveries } from './deliveries';
 import type { createMessaging } from './messaging';
 import type { Enqueue } from './operations';
-import { notificationSamples } from './notificationSamples';
+import { notificationSamples, verificationRecipient, verificationTriggers } from './notificationSamples';
 import { historyResult } from './history';
 import {
   createNotificationTemplates,
@@ -214,7 +214,7 @@ export function createNotifications(
       };
     };
     if (resource === 'trigger-definitions')
-      return definitions.filter((row) => matchesFields(params, row, ['kind', 'code']));
+      return [...definitions, ...verificationTriggers].filter((row) => matchesFields(params, row, ['kind', 'code']));
     if (resource === 'recipient-lookups')
       return lookups.filter(
         (row) =>
@@ -223,7 +223,7 @@ export function createNotifications(
       );
     if (resource === 'recipient-strategies') {
       if (id === 'estimate') return estimate(directory, body);
-      return recipientStrategies;
+      return [...recipientStrategies, verificationRecipient];
     }
     if (resource === 'requests' && id === 'manual') {
       const templates = (body.templateBindings as TemplateBinding[]).map((binding) => {
@@ -302,7 +302,7 @@ export function createNotifications(
                 detail: '本次真发临时覆盖为 ' + target.description + '（规则原策略未改库）'
               }
             ]
-          : resolveRecipients(directory, JSON.parse(String(current.recipientStrategy)), body).diagnostics;
+          : resolveRecipients(directory, JSON.parse(String(current.recipientStrategy)), body, bindings).diagnostics;
       const sent = target
         ? deliveries.send(
             rendered.map((item, index) => ({

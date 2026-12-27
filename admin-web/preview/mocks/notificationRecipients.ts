@@ -43,6 +43,9 @@ type Target = { recipientType: string; recipientId: string; channels: string[] }
 function targets(strategy: RecipientStrategyBinding, directory: Directory, variables: Fields): Target[] {
   const { strategyType, configPayload: config = {}, channels } = strategy;
   switch (strategyType) {
+    case 'VERIFICATION_CHALLENGE_RECIPIENT':
+      // The debug trigger is not a persisted verification challenge.
+      return [];
     case 'IAM_AUDIENCE':
       return directory
         .audience(config)
@@ -79,14 +82,31 @@ export function resolveRecipients(
   directory: Directory,
   strategies: RecipientStrategyBinding[],
   body: Fields,
-  templates: { channel: string; render: (phone?: string) => Fields }[] = []
+  templates: { channel: string; render?: (phone?: string) => Fields }[]
 ) {
   const unique = new Map<string, Fields>();
   const diagnostics = strategies.map((strategy) => {
+    const applicable = templates.filter(({ channel }) => strategy.channels.some((c) => c === channel));
+    if (!applicable.length)
+      return {
+        strategyType: strategy.strategyType,
+        status: 'SKIPPED',
+        resolvedCount: 0,
+        detail: 'skipped for current template channels'
+      };
     const resolved = targets(strategy, directory, { ...taskSample, ...(body.variables as Fields) });
-    if (strategy.required && resolved.length === 0) throw new MockFailure('未找到符合条件的收件人');
-    for (const { channel, render } of templates) {
-      if (!strategy.channels.some((c) => c === channel)) continue;
+    if (!resolved.length) {
+      if (strategy.required && applicable.some((template) => template.render))
+        throw new MockFailure('未找到符合条件的收件人');
+      return {
+        strategyType: strategy.strategyType,
+        status: 'EMPTY',
+        resolvedCount: 0,
+        detail: '干跑未解析到收件人（如验证码策略需要真实 challengeId）'
+      };
+    }
+    for (const { channel, render } of applicable) {
+      if (!render) continue;
       for (const { recipientType, recipientId, channels } of resolved) {
         if (!channels.includes(channel)) continue;
         unique.set([channel, recipientType, recipientId].join(':'), {

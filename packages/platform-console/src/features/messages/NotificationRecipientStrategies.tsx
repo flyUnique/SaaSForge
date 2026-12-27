@@ -262,6 +262,10 @@ function RecipientConfiguration({
     form.setFieldValue(['recipientStrategies', index, 'channels'], channels);
   };
 
+  const schema = definition?.configUiSchema;
+  if (schema?.hidden === true || schema?.editor === 'NONE') {
+    return <Typography.Text type="secondary">{typeof schema.emptyText === 'string' ? schema.emptyText : '该策略无需配置'}</Typography.Text>;
+  }
   if (isIamAudienceDefinition(definition))
     return (
       <IamAudienceConfigEditor

@@ -130,3 +130,55 @@ export function notificationSamples(tenantId: string, next: () => string) {
   }
   return { templates, rules };
 }
+
+const challengeFields = [
+  { fieldName: 'challengeId', description: '验证码挑战 ID', fieldType: 'LONG_ID' },
+  { fieldName: 'code', description: '一次性验证码', fieldType: 'STRING' },
+  { fieldName: 'bizType', description: '可选业务类型过滤', fieldType: 'STRING' },
+  { fieldName: 'bizId', description: '可选业务标识过滤', fieldType: 'STRING' }
+].map((field) => ({
+  ...field,
+  required: true,
+  conditionAllowed: ['bizType', 'bizId'].includes(field.fieldName),
+  templateAllowed: field.fieldName === 'code'
+}));
+const challengeVariables = challengeFields.filter((field) => field.templateAllowed);
+export const verificationTriggers = [
+  { code: 'verification.sms-code-requested', displayName: '验证码短信请求' },
+  { code: 'verification.email-code-requested', displayName: '验证码邮件请求' }
+].map((event) => ({
+  ...event,
+  kind: 'EVENT',
+  schemaVersion: 1,
+  sourceModule: 'verification',
+  fields: challengeFields,
+  templateVariables: challengeVariables,
+  eventPayloadVariables: challengeVariables,
+  conditionFields: challengeFields.filter((field) => field.conditionAllowed),
+  recommendedStrategyTypes: ['VERIFICATION_CHALLENGE_RECIPIENT'],
+  sampleVariables: { challengeId: '3001', code: '123456', bizType: 'verification', bizId: '1001' },
+  availableContextEnrichers: [],
+  resolvedTemplateVariables: challengeVariables
+}));
+
+export const verificationRecipient = {
+  strategyType: 'VERIFICATION_CHALLENGE_RECIPIENT',
+  displayName: 'Verification challenge recipient',
+  description: 'Resolves the verification challenge recipient referenced by the trigger id',
+  sourceModule: 'verification',
+  supportedChannels: ['SMS', 'EMAIL'],
+  defaultChannels: ['SMS', 'EMAIL'],
+  configSchema: {},
+  requiresBizReference: false,
+  defaultConfigPayload: {},
+  configUiSchema: { editor: 'NONE', hidden: true, emptyText: '该策略无需配置，会根据触发上下文解析收件人' },
+  applicableTriggers: verificationTriggers.map(({ kind, code, schemaVersion }) => ({ kind, code, schemaVersion })),
+  examples: [
+    {
+      title: '验证码挑战收件人',
+      description: '按 verification challenge 的触发上下文解析手机号或邮箱',
+      configPayload: {}
+    }
+  ],
+  warnings: ['该策略只能用于 verification 验证码请求事件']
+};

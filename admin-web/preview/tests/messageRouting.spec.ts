@@ -181,3 +181,93 @@ test('手机号分类仅接受受支持的国际区号、号段和位数，非�
     )
   ).toBeUndefined();
 });
+
+test('验证码预设贯通已发布模板和规则，切换事件时提示策略不适用，干跑按真实上下文返回空收件人', async ({
+  consolePage: page
+}) => {
+  await openMenu(page, '/platform/messages');
+  const main = page.locator('main');
+  const tab = (name: string) => main.getByRole('tab', { name, exact: true }).click();
+  const editor = page.getByRole('dialog').last();
+  const row = (code: string) => main.locator('tr[data-row-key]:visible').filter({ hasText: code });
+  const section = (name: string) => editor.getByRole('tab', { name, exact: true }).click();
+  const select = (name: RegExp, value: string) => choose(page, editor.getByRole('combobox', { name }), value);
+  const preset = () => select(/快速预设/, '香港验证码短信 · verification.sms-code-requested');
+  await tab('消息模板');
+  await main.getByText('新增模板', { exact: true }).click();
+  await preset();
+  await editor.getByText('保存', { exact: true }).click();
+  await expect(editor).toBeHidden();
+  const template = row('verification_sms_code_hk');
+  await template.getByText('发布', { exact: true }).click();
+  await expect(template).toContainText('已发布');
+  await tab('事件规则');
+  await main.getByText('新增规则', { exact: true }).click();
+  await preset();
+  await section('触发与上下文');
+  await expect(editor).toContainText('验证码短信请求 (verification.sms-code-requested · v1)');
+  await expect(editor.getByRole('spinbutton', { name: /限流秒数/ })).toHaveValue('60');
+  await section('模板绑定');
+  await expect(editor.getByRole('combobox', { name: /模板编码/ })).toHaveValue('verification_sms_code_hk');
+  await section('收件人策略');
+  await expect(editor).toContainText('Verification challenge recipient');
+  await expect(editor).toContainText('该策略无需配置，会根据触发上下文解析收件人');
+  await expect(editor.getByText('新增配置项')).toHaveCount(0);
+  await section('触发与上下文');
+  await select(/触发定义/, '任务完成 (task.completed · v1)');
+  await editor.getByText('保存草稿', { exact: true }).click();
+  await expect(editor.getByText(/该策略不适用于当前触发定义/)).toBeVisible();
+  await section('触发与上下文');
+  await select(/触发定义/, '验证码短信请求 (verification.sms-code-requested · v1)');
+  await editor.getByText('保存草稿', { exact: true }).click();
+  await expect(editor).toBeHidden();
+  const rule = row('verification_sms_code_hk');
+  await expect(rule).toContainText('未发布');
+  await rule.getByText('链路调试').click();
+  await editor.getByLabel('验证码 code').fill('654321');
+  await editor.getByText('干跑校验').click();
+  await expect(editor.getByRole('region', { name: '短信预览' })).toContainText('您的驗證碼是 654321');
+  await expect(editor).toContainText('VERIFICATION_CHALLENGE_RECIPIENT · EMPTY');
+  await expect(editor).toContainText('干跑未解析到收件人');
+  await editor.getByText('关闭', { exact: true }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(editor).toBeHidden();
+  await tab('发送消息记录');
+  await expect(main).toContainText('共 29 条');
+});
+
+test('验证码邮件事件自动推荐无需配置的收件人，手动发送不展示受事件限制的策略', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/messages');
+  const main = page.locator('main');
+  const editor = page.getByRole('dialog').last();
+  const section = (name: string) => editor.getByRole('tab', { name, exact: true }).click();
+  const strategy = editor.getByRole('combobox', { name: /策略类型/ });
+  const openStrategies = async () => {
+    await section('收件人策略');
+    await strategy.press('ArrowDown');
+    return selectMenu(page, strategy);
+  };
+  await main.getByRole('button', { name: '手动发送' }).click();
+  const manual = await openStrategies();
+  await expect(manual).toContainText('固定收件人');
+  await expect(manual).not.toContainText('VERIFICATION_CHALLENGE_RECIPIENT');
+  await strategy.press('Escape');
+  await editor.getByText('取消', { exact: true }).click();
+  await expect(editor).toBeHidden();
+  await main.getByRole('tab', { name: '事件规则' }).click();
+  await main.getByText('新增规则', { exact: true }).click();
+  await section('触发与上下文');
+  await choose(
+    page,
+    editor.getByRole('combobox', { name: /触发定义/ }),
+    '验证码邮件请求 (verification.email-code-requested · v1)'
+  );
+  await expect(editor.getByRole('textbox', { name: /触发编码/ })).toHaveValue('verification.email-code-requested');
+  const scoped = await openStrategies();
+  await expect(scoped).toContainText('VERIFICATION_CHALLENGE_RECIPIENT');
+  await expect(scoped).not.toContainText('固定收件人');
+  await strategy.press('Escape');
+  await expect(strategy).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(editor).toContainText('该策略无需配置，会根据触发上下文解析收件人');
+  await expect(editor.getByText('新增配置项')).toHaveCount(0);
+});
