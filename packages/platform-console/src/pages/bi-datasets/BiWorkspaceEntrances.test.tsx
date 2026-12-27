@@ -75,7 +75,7 @@ it.each([
 it('keeps initial creation in a native overlay and opens the full workspace only after a real saved version', async () => {
  const create = vi.spyOn(api, 'createDataset').mockResolvedValue(datasetVersion); setup('/platform/bi/datasets');
  await userEvent.click(await screen.findByRole('button', { name: '新增数据集' })); expect(await screen.findByRole('dialog', { name: '新增数据集' })).toBeInTheDocument(); expect(create).not.toHaveBeenCalled();
- fireEvent.change(await screen.findByLabelText('编码'), { target: { value: 'sales' } }); fireEvent.change(screen.getByLabelText('名称'), { target: { value: '销售数据集' } });
+ fireEvent.change(await screen.findByLabelText('编码'), { target: { value: 'SALES' } }); fireEvent.change(screen.getByLabelText('名称'), { target: { value: '销售数据集' } });
  await userEvent.click(screen.getByRole('button', { name: '保存草稿' }));
  await waitFor(() => expect(screen.getByLabelText('当前路由')).toHaveTextContent(`/platform/bi/datasets/${versionId}`)); expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); expect(create).toHaveBeenCalledOnce();
 });
@@ -107,7 +107,7 @@ it('waits for an initial direct new route save to settle before replacing it wit
  let finishRoot!: (value: BiDatasetSummary) => void; const rootRead = vi.mocked(api.getDataset).mockResolvedValue(createdRoot).mockImplementationOnce(() => new Promise<BiDatasetSummary>(resolve => { finishRoot = resolve; }));
  let finish!: (value: BiDatasetVersion) => void; const create = vi.spyOn(api, 'createDataset').mockImplementationOnce(() => new Promise<Awaited<ReturnType<typeof api.createDataset>>>(resolve => { finish = resolve; }));
  setup('/platform/bi/datasets/new'); await screen.findByRole('dialog', { name: '数据集编辑' });
- fireEvent.change(await screen.findByLabelText('编码'), { target: { value: 'sales' } }); fireEvent.change(screen.getByLabelText('名称'), { target: { value: '新建销售数据集' } });
+ fireEvent.change(await screen.findByLabelText('编码'), { target: { value: 'SALES' } }); fireEvent.change(screen.getByLabelText('名称'), { target: { value: '新建销售数据集' } });
  await userEvent.click(screen.getByRole('button', { name: '保存草稿' })); await waitFor(() => expect(create).toHaveBeenCalledOnce());
  expect(screen.getByLabelText('当前路由')).toHaveTextContent('/new'); expect(screen.getByRole('button', { name: '返回数据集列表' })).toBeDisabled();
  await act(async () => finish(createdVersion));

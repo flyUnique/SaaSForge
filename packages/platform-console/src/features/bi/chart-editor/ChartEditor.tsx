@@ -1,10 +1,13 @@
 import { useBiEditorLoad } from '../resource-editor/useBiEditorLoad';
 import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
 import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
+import { biMetadataValues } from '../resource-editor/biEditorFields';
+import { BiMetadataFields } from '../resource-editor/BiMetadataFields';
+import { useBiFieldFeedback } from '../resource-editor/useBiFieldFeedback';
 import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
 import { ApiError } from '../../../shared/api/httpClient';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
-import { Alert, Button, Card, Form, Input, Space, Typography, Select } from 'antd';
+import { Alert, Button, Card, Form, Space, Typography, Select } from 'antd';
 import { useCallback, useRef, useState } from 'react';
 
 import type { BiDatasetSummary, BiDatasetVersion } from '../../../entities/bi/catalogTypes';
@@ -85,9 +88,8 @@ export function ChartEditor({
   const changes = useBiDraftChanges();
   const metadata = useBiMetadataSave(getChart, updateChartMetadata);
   const [loadedVersion, setLoadedVersion] = useState<BiChartVersion>();
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+  const [basics, setBasics] = useState(() => biMetadataValues());
+  const { code, name, description } = basics;
   const [chartType, setChartType] = useState<BiChartType>('BAR');
   const [draftVersionId, setDraftVersionId] = useState<string>();
   const [versionNo, setVersionNo] = useState<string>();
@@ -98,6 +100,7 @@ export function ChartEditor({
   const [error, setError] = useState<string>();
   const [rejectedPins, setRejectedPins] = useState<string>();
   const operation = useBiEditorAction(initialVersionId, setError);
+  const fields = useBiFieldFeedback(initialVersionId, operation.pending);
 
   const immutableDefinition = Boolean(loadedVersion && loadedVersion.status !== 'DRAFT');
   const published = { enabled: true, versionStatus: 'PUBLISHED' as const };
@@ -184,9 +187,7 @@ export function ChartEditor({
       setLoadedVersion(loadedVersion);
       setDimensionBindings(loadedVersion.dimensions);
       setMetricBindings(loadedVersion.metrics);
-      setCode(chart.code);
-      setName(chart.name);
-      setDescription(chart.description ?? '');
+      setBasics(biMetadataValues(chart));
       setChartType(loadedVersion.chartType);
       setSelectedDatasetVersionId(loadedVersion.datasetVersionId);
       datasetIdentity.current = loadedDatasetVersion.versionId;
@@ -340,6 +341,7 @@ export function ChartEditor({
     const submittedRevision = changes.revision();
     const submittedDefinitionRevision = changes.definitionRevision();
     return operation.run('保存', async (isCurrent) => {
+      if (!fields.validMetadata(basics, !draftVersionId)) return;
       if (loadedVersion && !changes.definitionDirty) {
         await metadata.save(loadedVersion.chartId, { name: name.trim(), description: description.trim() || undefined }, isCurrent);
         if (!isCurrent()) return;
@@ -594,15 +596,9 @@ export function ChartEditor({
           {metricVersion && <Typography.Text type="secondary">已加载指标 {metricVersion.versionId}</Typography.Text>}
           </div>
           <div>
-          <Form.Item label="编码">
-            <Input aria-label="编码" value={code} disabled={readonly || Boolean(draftVersionId)} onChange={(event) => { changes.markMetadataDirty(); return setCode(event.target.value); }} />
-          </Form.Item>
-          <Form.Item label="名称">
-            <Input aria-label="名称" value={name} disabled={metadataReadonly} onChange={(event) => { changes.markMetadataDirty(); return setName(event.target.value); }} />
-          </Form.Item>
-          <Form.Item label="描述">
-            <Input aria-label="描述" value={description} disabled={metadataReadonly} onChange={(event) => { changes.markMetadataDirty(); return setDescription(event.target.value); }} />
-          </Form.Item>
+          <BiMetadataFields values={basics} fields={fields}
+            codeReadonly={readonly || Boolean(draftVersionId)} readonly={metadataReadonly}
+            onChange={value => { changes.markMetadataDirty(); setError(undefined); setBasics(value); }} />
           <Form.Item label="图表类型">
             <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择图表类型"} notFoundContent="暂无可用选项" aria-label="图表类型" value={chartType} disabled={readonly} onChange={(value: BiChartType) => void changeChartType(value)}>
               {biChartTypes.map((item) => (

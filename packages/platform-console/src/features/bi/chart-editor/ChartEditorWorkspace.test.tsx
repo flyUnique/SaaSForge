@@ -66,9 +66,16 @@ describe('ChartEditor workspace', () => {
     await screen.findByText('已加载 Dataset Version dataset-version');
     await selectChartOption('指标', '金额 (amount)');
     await screen.findByText('已加载指标 metric-version');
-    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+    const save = screen.getByRole('button', { name: '保存草稿' });
+    fireEvent.click(save);
+    await waitFor(() => expect(screen.getByLabelText('编码')).toHaveFocus());
+    expect(create).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('编码'), { target: { value: 'SALES_' + type } });
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: '销售额' } });
+    fireEvent.click(save);
     await waitFor(() => expect(create).toHaveBeenCalled());
     expect(create.mock.calls[0][0]).toMatchObject({
+      code: 'SALES_' + type, name: '销售额',
       chartType: type, metrics: [{ metricVersionId: 'metric-version', role: type === 'KPI' ? 'VALUE' : 'TABLE_COLUMN' }],
       ...(type === 'KPI' && { style: { legend: false } })
     });

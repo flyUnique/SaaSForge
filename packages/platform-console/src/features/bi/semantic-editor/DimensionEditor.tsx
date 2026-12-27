@@ -1,6 +1,9 @@
 import { useBiEditorLoad } from '../resource-editor/useBiEditorLoad';
 import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
 import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
+import { biMetadataValues } from '../resource-editor/biEditorFields';
+import { BiMetadataFields } from '../resource-editor/BiMetadataFields';
+import { useBiFieldFeedback } from '../resource-editor/useBiFieldFeedback';
 import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
 import { Alert, Button, Card, Form, Input, Space, Typography, Select } from 'antd';
 import { useCallback, useMemo, useState } from 'react';
@@ -56,9 +59,8 @@ export function DimensionEditor({
   const changes = useBiDraftChanges();
   const metadata = useBiMetadataSave(getDimension, updateDimensionMetadata);
   const [loadedVersion, setLoadedVersion] = useState<BiDimensionVersion>();
-  const [code, setCode] = useState(initial?.code ?? '');
-  const [name, setName] = useState(initial?.name ?? '');
-  const [description, setDescription] = useState(initial?.description ?? '');
+  const [basics, setBasics] = useState(() => biMetadataValues(initial));
+  const { code, name, description } = basics;
   const [sourceColumn, setSourceColumn] = useState(initial?.sourceColumn ?? '');
   const [valueType, setValueType] = useState<BiDimensionValueType>(initial?.valueType ?? 'STRING');
   const [semanticType, setSemanticType] = useState<BiDimensionSemanticType>(initial?.semanticType ?? 'CATEGORY');
@@ -68,6 +70,7 @@ export function DimensionEditor({
   const [validation, setValidation] = useState<BiValidationResult>();
   const [error, setError] = useState<string>();
   const operation = useBiEditorAction(`${initialVersionId ?? ''}:${datasetVersion?.versionId ?? ''}`, setError);
+  const fields = useBiFieldFeedback(`${initialVersionId ?? ''}:${datasetVersion?.versionId ?? ''}`, operation.pending);
 
   const loadInitial = useCallback(async (isActive: () => boolean) => {
     setError(undefined);
@@ -83,9 +86,7 @@ export function DimensionEditor({
     setLoadedDatasetVersion(loadedDataset);
     metadata.initialize(version.dimensionId, dimension);
     setLoadedVersion(version);
-    setCode(dimension.code);
-    setName(dimension.name);
-    setDescription(dimension.description ?? '');
+    setBasics(biMetadataValues(dimension));
     setSourceColumn(version.sourceColumn);
     setValueType(version.valueType);
     setSemanticType(version.semanticType);
@@ -119,6 +120,7 @@ export function DimensionEditor({
     const submittedRevision = changes.revision();
     const submittedDefinitionRevision = changes.definitionRevision();
     return operation.run('保存', async (isCurrent) => {
+      if (!fields.validMetadata(basics, !draftVersionId)) return;
       if (loadedVersion && !changes.definitionDirty) {
         await metadata.save(loadedVersion.dimensionId, { name: name.trim(), description: description.trim() || undefined }, isCurrent);
         if (!isCurrent()) return;
@@ -220,15 +222,9 @@ export function DimensionEditor({
         <Typography.Text type="secondary">数据集版本 {effectiveDatasetVersion.versionId}</Typography.Text>
         <div>
         <Form scrollToFirstError={{ focus: true }} layout="vertical">
-          <Form.Item label="编码">
-            <Input aria-label="编码" value={code} disabled={readonly || Boolean(draftVersionId)} onChange={(event) => { changes.markMetadataDirty(); return setCode(event.target.value); }} />
-          </Form.Item>
-          <Form.Item label="名称">
-            <Input aria-label="名称" value={name} disabled={metadataReadonly} onChange={(event) => { changes.markMetadataDirty(); return setName(event.target.value); }} />
-          </Form.Item>
-          <Form.Item label="描述">
-            <Input aria-label="描述" value={description} disabled={metadataReadonly} onChange={(event) => { changes.markMetadataDirty(); return setDescription(event.target.value); }} />
-          </Form.Item>
+          <BiMetadataFields values={basics} fields={fields}
+            codeReadonly={readonly || Boolean(draftVersionId)} readonly={metadataReadonly}
+            onChange={value => { changes.markMetadataDirty(); setError(undefined); setBasics(value); }} />
           <Form.Item label="来源列">
             <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择来源列"} notFoundContent="暂无可用选项" aria-label="来源列" value={sourceColumn || undefined} disabled={readonly} allowClear onChange={(value: string | undefined) => { changes.markDirty(); return setSourceColumn(value ?? ''); }}>
               {columns.map((column) => (

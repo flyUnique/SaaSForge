@@ -31,7 +31,7 @@ describe('semantic editor workspace', () => {
     let rejectPublish!: (error: Error) => void;
     publish.mockImplementation(() => new Promise<never>((_, reject) => { rejectPublish = reject; }));
     render(<Component embedded datasetVersion={datasetVersion} permissions={permissions} />);
-    fireEvent.change(screen.getByLabelText('编码'), { target: { value: 'amount' } });
+    fireEvent.change(screen.getByLabelText('编码'), { target: { value: 'AMOUNT' } });
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: '保留草稿名' } });
     const user = userEvent.setup();
     await user.click(screen.getByRole('combobox', { name: '来源列' }));

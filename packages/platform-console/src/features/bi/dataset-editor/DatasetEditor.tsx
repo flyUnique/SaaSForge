@@ -1,11 +1,13 @@
 import { ApiError } from '../../../shared/api/httpClient';
 import { CopyableText } from '../../../shared/design/CopyableText';
-import { BiFieldError, validateBiMetadata } from '../resource-editor/biEditorFields';
+import { BiFieldError } from '../resource-editor/biEditorFields';
 import { useBiFieldFeedback } from '../resource-editor/useBiFieldFeedback';
 import { useBiEditorLoad } from '../resource-editor/useBiEditorLoad';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
 import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
+import { biMetadataValues } from '../resource-editor/biEditorFields';
+import { BiMetadataFields } from '../resource-editor/BiMetadataFields';
 import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
 import { useFeedback } from '../../../shared/design/useFeedback';
 import { Alert, Button, Card, Collapse, Descriptions, Empty, Form, Input, InputNumber, Space, Typography, Select } from 'antd';
@@ -71,9 +73,8 @@ export function DatasetEditor({
   const [selectedQueryVersionId, setSelectedQueryVersionId] = useState('');
   const changes = useBiDraftChanges();
   const metadata = useBiMetadataSave(getDataset, updateDatasetMetadata);
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+  const [basics, setBasics] = useState(() => biMetadataValues());
+  const { code, name, description } = basics;
   const [advanced, setAdvanced] = useState<string[]>([]);
   const [limits, setLimits] = useState<Pick<DatasetDraftFormValues, 'maxRows' | 'queryTimeoutSeconds' | 'cacheTtlSeconds'>>({
     maxRows: 500, queryTimeoutSeconds: 15, cacheTtlSeconds: 60
@@ -131,9 +132,7 @@ export function DatasetEditor({
       setVersion(loadedVersion);
       if (loadedDataset) {
         metadata.initialize(loadedVersion.datasetId, loadedDataset);
-        setCode(loadedDataset.code);
-        setName(loadedDataset.name);
-        setDescription(loadedDataset.description ?? '');
+        setBasics(biMetadataValues(loadedDataset));
         setDatasetVersionNo(loadedDataset.versionNo);
       }
       setSelectedQueryVersionId(loadedVersion.queryVersionId);
@@ -201,9 +200,8 @@ export function DatasetEditor({
     const submittedRevision = changes.revision();
     const submittedDefinitionRevision = changes.definitionRevision();
     return operation.run('保存', async (isCurrent) => {
-      fields.clear();
+      if (!fields.validMetadata(basics, !version)) return;
       try {
-        validateBiMetadata({ code: version ? undefined : code, name, description });
         let next = version;
         if (!version || changes.definitionDirty) {
           if (!selectedQuery && !pinnedVersion) throw new BiFieldError('queryVersionId', '请选择已发布查询');
@@ -380,15 +378,9 @@ export function DatasetEditor({
       </Typography.Text> : null}
       <div>
       <Form scrollToFirstError={{ focus: true }} layout="vertical">
-        <Form.Item label="编码" required {...fields.feedback('code')}>
-          <Input aria-label="编码" {...fields.control('code')} value={code} disabled={readonly || Boolean(version)} onChange={(event) => { fields.clear('code'); setError(undefined); changes.markMetadataDirty(); return setCode(event.target.value); }} />
-        </Form.Item>
-        <Form.Item label="名称" required {...fields.feedback('name')}>
-          <Input aria-label="名称" {...fields.control('name')} value={name} disabled={metadataReadonly} onChange={(event) => { fields.clear('name'); setError(undefined); changes.markMetadataDirty(); return setName(event.target.value); }} />
-        </Form.Item>
-        <Form.Item label="描述" {...fields.feedback('description')}>
-          <Input.TextArea aria-label="描述" {...fields.control('description')} value={description} disabled={metadataReadonly} onChange={(event) => { fields.clear('description'); setError(undefined); changes.markMetadataDirty(); return setDescription(event.target.value); }} />
-        </Form.Item>
+        <BiMetadataFields values={basics} fields={fields} multiline
+          codeReadonly={readonly || Boolean(version)} readonly={metadataReadonly}
+          onChange={value => { changes.markMetadataDirty(); setError(undefined); setBasics(value); }} />
         <Form.Item label="已发布查询" required {...fields.feedback('queryVersionId')}>
           <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择已发布查询"} notFoundContent="暂无可用选项"
             aria-label="已发布查询" {...fields.control('queryVersionId')}

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react';
-import type { BiFieldError } from './biEditorFields';
+import { biMetadataIssue, type BiFieldError, type BiMetadataValues } from './biEditorFields';
 
 /** Return to the rejected field once the editor has released its submission lock. */
 export function useBiFieldFeedback(identity: string | undefined, pending: boolean) {
@@ -33,5 +33,10 @@ export function useBiFieldFeedback(identity: string | undefined, pending: boolea
   function clear(field?: string) {
     if (!field || issue?.field === field) report(undefined);
   }
-  return { control, feedback, clear, report };
+  function validMetadata(values: BiMetadataValues, creating: boolean) {
+    const problem = biMetadataIssue(values, creating);
+    report(problem);
+    return !problem;
+  }
+  return { control, feedback, clear, report, validMetadata };
 }

@@ -5,6 +5,9 @@ import { useConfirmAction, useFeedback } from '../../../shared/design/useFeedbac
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
 import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
+import { biMetadataValues } from '../resource-editor/biEditorFields';
+import { BiMetadataFields } from '../resource-editor/BiMetadataFields';
+import { useBiFieldFeedback } from '../resource-editor/useBiFieldFeedback';
 import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
 import { Alert, Button, Card, Form, Input, Select, Space, Typography } from 'antd';
 import type { Layout } from 'react-grid-layout';
@@ -81,9 +84,8 @@ export function DashboardDesigner({
   const changes = useBiDraftChanges();
   const metadata = useBiMetadataSave(getDashboard, updateDashboardMetadata);
   const [loadedVersion, setLoadedVersion] = useState<BiDashboardVersion>();
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+  const [basics, setBasics] = useState(() => biMetadataValues());
+  const { code, name, description } = basics;
   const [chartPage, setChartPage] = useState<PageResult<BiChartSummary>>();
   const chartSearch = usePagedCatalog(chartPage, query => listCharts({ ...query, enabled: true, versionStatus: 'PUBLISHED' }), item => item.chartId, '图表');
   const [pinnedLabels, setPinnedLabels] = useState<Record<string, string>>({});
@@ -102,6 +104,7 @@ export function DashboardDesigner({
   const [widgetError, setWidgetError] = useState<string>();
   const addingWidget = draftWidget !== undefined;
   const operation = useBiEditorAction(initialVersionId, addingWidget ? setWidgetError : setError);
+  const fields = useBiFieldFeedback(initialVersionId, operation.pending);
   const [previewWarning, setPreviewWarning] = useState<string>();
   const [previewDefinition, setPreviewDefinition] = useState<BiDashboardVersion>();
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -171,9 +174,7 @@ export function DashboardDesigner({
       }
       metadata.initialize(version.dashboardId, dashboard);
       setLoadedVersion(version);
-      setCode(dashboard.code);
-      setName(dashboard.name);
-      setDescription(dashboard.description ?? '');
+      setBasics(biMetadataValues(dashboard));
       setDraftWidget(undefined);
       setWidgetError(undefined);
       setWidgets(version.widgets.map(toDraftWidget));
@@ -371,6 +372,7 @@ export function DashboardDesigner({
     const submittedRevision = changes.revision();
     const submittedDefinitionRevision = changes.definitionRevision();
     return operation.run('保存', async (isCurrent) => {
+      if (!fields.validMetadata(basics, !versionId)) return;
       if (loadedVersion && !changes.definitionDirty) {
         await metadata.save(loadedVersion.dashboardId, { name: name.trim(), description: description.trim() || undefined }, isCurrent);
         if (!isCurrent()) return;
@@ -520,15 +522,9 @@ export function DashboardDesigner({
         <div className="bi-dashboard-section">
         <Card title="Dashboard 信息" size="small" className="bi-dashboard-basics-card">
           <Form scrollToFirstError={{ focus: true }} layout="vertical" className="bi-dashboard-basics-form">
-            <Form.Item label="Dashboard 编码">
-              <Input aria-label="Dashboard 编码" value={code} disabled={readonly || Boolean(versionId)} onChange={(event) => { changes.markMetadataDirty(); return setCode(event.target.value); }} />
-            </Form.Item>
-            <Form.Item label="Dashboard 名称">
-              <Input aria-label="Dashboard 名称" value={name} disabled={metadataReadonly} onChange={(event) => { changes.markMetadataDirty(); return setName(event.target.value); }} />
-            </Form.Item>
-            <Form.Item label="Dashboard 描述">
-              <Input aria-label="Dashboard 描述" value={description} disabled={metadataReadonly} onChange={(event) => { changes.markMetadataDirty(); return setDescription(event.target.value); }} />
-            </Form.Item>
+            <BiMetadataFields values={basics} fields={fields} prefix="Dashboard "
+              codeReadonly={readonly || Boolean(versionId)} readonly={metadataReadonly}
+              onChange={value => { changes.markMetadataDirty(); setError(undefined); setBasics(value); }} />
           </Form>
         </Card>
         <Card title="看板渲染" size="small" className="bi-dashboard-renderer-card">

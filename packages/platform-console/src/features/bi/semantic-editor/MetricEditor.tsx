@@ -1,8 +1,11 @@
 import { useBiEditorLoad } from '../resource-editor/useBiEditorLoad';
 import { useBiMetadataSave } from '../resource-editor/useBiMetadataSave';
 import { useBiDraftChanges } from '../resource-editor/useBiDraftChanges';
+import { biMetadataValues } from '../resource-editor/biEditorFields';
+import { BiMetadataFields } from '../resource-editor/BiMetadataFields';
+import { useBiFieldFeedback } from '../resource-editor/useBiFieldFeedback';
 import { useBiEditorAction } from '../resource-editor/useBiEditorAction';
-import { Alert, Button, Card, Form, Input, Space, Typography, Select } from 'antd';
+import { Alert, Button, Card, Form, Space, Typography, Select } from 'antd';
 import { useCallback, useMemo, useState } from 'react';
 
 import type { BiDatasetVersion } from '../../../entities/bi/catalogTypes';
@@ -55,9 +58,8 @@ export function MetricEditor({
   const changes = useBiDraftChanges();
   const metadata = useBiMetadataSave(getMetric, updateMetricMetadata);
   const [loadedVersion, setLoadedVersion] = useState<BiMetricVersion>();
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+  const [basics, setBasics] = useState(() => biMetadataValues());
+  const { code, name, description } = basics;
   const [sourceColumn, setSourceColumn] = useState('');
   const [aggregation, setAggregation] = useState<BiMetricAggregation>('SUM');
   const [resultType, setResultType] = useState<BiScalarType>('DECIMAL');
@@ -66,6 +68,7 @@ export function MetricEditor({
   const [validation, setValidation] = useState<BiValidationResult>();
   const [error, setError] = useState<string>();
   const operation = useBiEditorAction(`${initialVersionId ?? ''}:${datasetVersion?.versionId ?? ''}`, setError);
+  const fields = useBiFieldFeedback(`${initialVersionId ?? ''}:${datasetVersion?.versionId ?? ''}`, operation.pending);
 
   const loadInitial = useCallback(async (isActive: () => boolean) => {
     setError(undefined);
@@ -81,9 +84,7 @@ export function MetricEditor({
     setLoadedDatasetVersion(loadedDataset);
     metadata.initialize(version.metricId, metric);
     setLoadedVersion(version);
-    setCode(metric.code);
-    setName(metric.name);
-    setDescription(metric.description ?? '');
+    setBasics(biMetadataValues(metric));
     setSourceColumn(version.sourceColumn ?? '');
     setAggregation(version.aggregation);
     setResultType(version.resultType);
@@ -112,6 +113,7 @@ export function MetricEditor({
     const submittedRevision = changes.revision();
     const submittedDefinitionRevision = changes.definitionRevision();
     return operation.run('保存', async (isCurrent) => {
+      if (!fields.validMetadata(basics, !draftVersionId)) return;
       if (loadedVersion && !changes.definitionDirty) {
         await metadata.save(loadedVersion.metricId, { name: name.trim(), description: description.trim() || undefined }, isCurrent);
         if (!isCurrent()) return;
@@ -211,15 +213,9 @@ export function MetricEditor({
         <Typography.Text type="secondary">数据集版本 {effectiveDatasetVersion.versionId}</Typography.Text>
         <div>
         <Form scrollToFirstError={{ focus: true }} layout="vertical">
-          <Form.Item label="编码">
-            <Input aria-label="编码" value={code} disabled={readonly || Boolean(draftVersionId)} onChange={(event) => { changes.markMetadataDirty(); return setCode(event.target.value); }} />
-          </Form.Item>
-          <Form.Item label="名称">
-            <Input aria-label="名称" value={name} disabled={metadataReadonly} onChange={(event) => { changes.markMetadataDirty(); return setName(event.target.value); }} />
-          </Form.Item>
-          <Form.Item label="描述">
-            <Input aria-label="描述" value={description} disabled={metadataReadonly} onChange={(event) => { changes.markMetadataDirty(); return setDescription(event.target.value); }} />
-          </Form.Item>
+          <BiMetadataFields values={basics} fields={fields}
+            codeReadonly={readonly || Boolean(draftVersionId)} readonly={metadataReadonly}
+            onChange={value => { changes.markMetadataDirty(); setError(undefined); setBasics(value); }} />
           <Form.Item label="来源列">
             <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={"请选择来源列"} notFoundContent="暂无可用选项" aria-label="来源列" value={sourceColumn || undefined} disabled={readonly || aggregation === 'COUNT_ROWS'} allowClear onChange={(value: string | undefined) => { changes.markDirty(); return setSourceColumn(value ?? ''); }}>
               {columns.map((column) => (

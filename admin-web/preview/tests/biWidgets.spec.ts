@@ -1,9 +1,11 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, login, openMenu, test } from './console';
+import { choose, login, mockClipboard, openMenu, test } from './console';
 
 test('已有看板追加组件能取消、拒绝空值与重复编码、保留输入并保存回显', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/bi/dashboards');
   const first = page.locator('tr[data-row-key]').filter({ hasText: '销售看板' });
+  const copy = await mockClipboard(page);
+  await copy(first, '复制已发布版本', '1');
   await first.getByText('设计草稿').click();
   const editor = page.locator('.analytics-editor-shell');
   const key = editor.getByLabel('Widget key', { exact: true });
