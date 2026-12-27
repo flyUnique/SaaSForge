@@ -81,6 +81,7 @@ export function createExchangeJobs(
     } catch (error) {
       if (!(error instanceof MockFailure)) throw error;
       job.status = 'FAILED';
+      job.lastError = error.code ?? 'EXCHANGE_EXPORT_EXECUTION_FAILED';
       job.progressDescription = error.message;
       job.steps = [load(job), step('generate:result', {}, 'FAILED')];
       return;
@@ -251,6 +252,7 @@ export function createExchangeJobs(
     if (method !== 'POST') return;
     if (action === 'retry' && ['FAILED', 'TIMEOUT'].includes(job.status) && job.jobType === 'data_exchange_export') {
       job.steps = [];
+      delete job.lastError;
       job.progressPercent = 0;
       return schedule(job, () => finishExport(job));
     }

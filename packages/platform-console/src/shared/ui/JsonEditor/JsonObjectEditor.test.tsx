@@ -113,6 +113,21 @@ it('locates an invalid nested value and the duplicate key without losing valid r
   expect(screen.getByLabelText('配置值 1')).toHaveValue('draft');
 });
 
+it('focuses the type selector when the rejected value is a read-only null', () => {
+  const ref = createRef<JsonObjectEditorHandle>();
+  render(<JsonObjectEditor ref={ref} value={{ name: 'draft', limit: null }} />);
+  act(() => {
+    expect(() => ref.current!.validate(() => ({
+      path: ['limit'], field: 'value', message: '请选择其他类型'
+    }))).toThrow('请选择其他类型');
+  });
+  const field = screen.getByRole('combobox', { name: '配置类型 2' });
+  expect(field).toHaveAttribute('aria-invalid', 'true');
+  expect(field).toHaveFocus();
+  expect(screen.getByLabelText('配置值 2')).toBeDisabled();
+  expect(screen.getByLabelText('配置值 1')).toHaveValue('draft');
+});
+
 it('maps a rejected object path to the edited row before committing any values', () => {
   const ref = createRef<JsonObjectEditorHandle>();
   const onChange = vi.fn();

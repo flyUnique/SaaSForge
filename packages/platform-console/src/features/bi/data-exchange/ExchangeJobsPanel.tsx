@@ -7,6 +7,7 @@ import { ApiError } from '../../../shared/api/httpClient';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { JsonObjectEditor } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
+import { JsonEntryError } from '../../../shared/ui/JsonEditor/jsonObjectEditorModel';
 import type { JsonObjectEditorHandle } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
 import { usePermission } from '../../permissions/usePermission';
 import { ExchangeJobDrawer } from './ExchangeJobDrawer';
@@ -79,6 +80,11 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
     if (await confirm({ title: '已核对任务受理结果？', content: '将清除本次请求及重试凭据，不会取消已受理的任务。若结果仍不明确，请保留原请求。', okText: '已核对，清除记录', cancelText: '保留请求', danger: true })
       && getAuthSessionVersion() === session) clearRequest();
   }
+  const templateError = !pending && !template?.currentPublishedVersionId ? editor.error : undefined;
+  function changeInput() {
+    editor.markDirty();
+    if (!templateError) editor.setError(undefined);
+  }
   const permitted = direction === 'IMPORT' ? canImport : canExport;
   async function create() {
     if (!permitted || session !== getAuthSessionVersion()) return;
@@ -87,9 +93,14 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
       try {
         if (!command) {
           if (!template?.currentPublishedVersionId) { editor.setError('请选择已发布模板'); return; }
+          const parameters = direction === 'EXPORT' ? jsonEditor.current?.validate(values => {
+            // The export request accepts nested nulls, but its top-level parameter map cannot contain null.
+            const key = Object.keys(values).find(name => values[name] === null);
+            if (key !== undefined) return { path: [key], field: 'value', message: '导出参数不能为 null，请选择其他类型或删除该参数' };
+          }) ?? {} : {};
           command = {
             direction, key: crypto.randomUUID(), templateId: template.id, templateVersionId: template.currentPublishedVersionId,
-            format, parameters: direction === 'EXPORT' ? jsonEditor.current?.validate() ?? {} : {}
+            format, parameters
           };
           setPersisted(rememberExchangeRequest(command));
         }
@@ -104,6 +115,7 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
         setRefresh(value => value + 1);
       } catch (caught) {
         if (!current() || session !== getAuthSessionVersion()) return;
+        if (!command && caught instanceof JsonEntryError) return;
         if (command && (!(caught instanceof ApiError) || caught.kind === 'network' || caught.kind === 'server')) {
           setPending(command);
           return;
@@ -149,13 +161,17 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
       footer={<Space wrap><Button disabled={editor.pending} onClick={closeCreate}>{uncertain ? '收起并核对任务' : '取消'}</Button>
         <Button type="primary" disabled={!permitted} loading={editor.pending} onClick={() => void create()}>{uncertain ? '重试同一请求' : '创建交换任务'}</Button></Space>}>
       {createOpen && note}
-      {editor.error && <Alert type="error" showIcon message={editor.error} />}
+      {editor.error && !templateError && <Alert type="error" showIcon message={editor.error} />}
       <Form layout="vertical" scrollToFirstError={{ focus: true }}>
-        <Form.Item label="已发布模板"><ExchangeTemplatePicker key={direction} direction={direction} value={pending?.templateId ?? template?.id} disabled={editor.pending || uncertain} onChange={value => { editor.markDirty(); setTemplate(value); }} /></Form.Item>
+        <Form.Item label="已发布模板" required validateStatus={templateError ? 'error' : undefined} help={templateError}>
+          <ExchangeTemplatePicker key={direction} direction={direction} value={pending?.templateId ?? template?.id}
+            disabled={editor.pending || uncertain} invalid={Boolean(templateError)}
+            onChange={value => { editor.markDirty(); editor.setError(undefined); setTemplate(value); }} />
+        </Form.Item>
         {direction === 'EXPORT' && <>
           <Form.Item label="输出格式"><Select aria-label="输出格式" value={format} disabled={editor.pending || uncertain} options={[{ value: 'XLSX', label: 'XLSX 工作簿' }, { value: 'CSV', label: 'CSV' }]}
-            onChange={value => { editor.markDirty(); setFormat(value); }} /></Form.Item>
-          <Form.Item label="查询参数"><JsonObjectEditor ref={jsonEditor} value={pending?.parameters} disabled={editor.pending || uncertain} ariaLabelPrefix="导出参数" onEdit={() => { editor.markDirty(); }} /></Form.Item>
+            onChange={value => { changeInput(); setFormat(value); }} /></Form.Item>
+          <Form.Item label="查询参数"><JsonObjectEditor ref={jsonEditor} value={pending?.parameters} disabled={editor.pending || uncertain} ariaLabelPrefix="导出参数" onEdit={changeInput} /></Form.Item>
         </>}
       </Form>
     </Modal>

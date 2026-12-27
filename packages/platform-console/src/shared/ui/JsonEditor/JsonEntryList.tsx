@@ -204,6 +204,7 @@ export function JsonEntryList({
                   >
                     <Select
                       aria-label={`${ariaLabelPrefix}类型 ${rowLabel}`}
+                      aria-invalid={type === 'NULL' && error?.row === rowLabel && error.field === 'value' || undefined}
                       options={jsonTypeOptions}
                       value={type}
                       disabled={disabled}

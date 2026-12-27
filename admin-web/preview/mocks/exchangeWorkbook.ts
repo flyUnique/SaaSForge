@@ -2,6 +2,10 @@ import { strFromU8, strToU8, unzipSync, zipSync, type Unzipped } from 'fflate';
 import { contentDigest, type Fields, MockFailure } from './runtime';
 import { worksheetXml, type Sheet } from './workbook';
 import { datasetResult } from './biFixtures';
+import {
+  literalEntry,
+  schemaEntryErrors
+} from '../../../packages/platform-console/src/shared/ui/JsonEditor/jsonSchemaEditorModel';
 
 const bookPath = 'xl/workbook.xml';
 const relsPath = 'xl/_rels/workbook.xml.rels';
@@ -196,16 +200,23 @@ export function exportSheet(version: Fields, query: Fields, parameters: Fields):
   const schema = query.parameterSchema as { properties?: Fields; required?: string[] };
   const names = Object.keys(schema.properties ?? {});
   if (Object.keys(parameters).some((key) => !names.includes(key))) throw new MockFailure('导出参数未在查询中声明');
+  const [issue] = schemaEntryErrors(schema, literalEntry(parameters), '导出参数');
+  if (issue) throw new MockFailure(issue);
+  const maxRows = Math.min(Number(query.maxRows), Number(version.maxRows));
   const { columns, rows } = datasetResult(
     {
       parameterSchemaSnapshot: JSON.stringify(schema),
       outputSchemaSnapshot: JSON.stringify(query.outputSchema),
-      maxRows: Math.min(Number(query.maxRows), Number(version.maxRows)),
+      // Like the JDBC executor, read one extra row so an oversized export cannot look complete.
+      maxRows: maxRows + 1,
       bindings: names.map((name) => ({ name, required: schema.required?.includes(name), value: parameters[name] }))
     },
     {}
   );
-  if (headers.some((header) => !columns.includes(header))) throw new MockFailure('模板表头不匹配当前查询输出');
+  if (rows.length > maxRows)
+    throw new MockFailure('导出结果超过最大行数 ' + maxRows, 400, 'EXCHANGE_EXPORT_ROW_LIMIT_EXCEEDED');
+  if (headers.some((header) => !columns.includes(header)))
+    throw new MockFailure('模板表头不匹配当前查询输出', 400, 'EXCHANGE_EXPORT_HEADERS_INVALID');
   const values = rows.map((row) =>
     headers.map((header) => {
       const value = row.values[header].value;

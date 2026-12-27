@@ -1,13 +1,17 @@
-import { Alert, Select } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { Alert, Select, type RefSelectProps } from 'antd';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { getExchangeTemplate, listExchangeTemplates, type ExchangeTemplate } from '../../../shared/api/exchangeTemplateApi';
 import { DEFAULT_PAGE_SIZE } from '../../../shared/api/pageTypes';
 import { optionId, usePagedOptions } from '../../../shared/hooks/usePagedOptions';
 import { resourceSelectMenu } from '../../../shared/ui/resourceSelectMenu';
 import { usePermission } from '../../permissions/usePermission';
 
-export function ExchangeTemplatePicker({ direction, value, disabled, onChange }: { direction: 'IMPORT' | 'EXPORT'; value?: string; disabled?: boolean; onChange: (item?: ExchangeTemplate) => void }) {
+export function ExchangeTemplatePicker({ direction, value, disabled, invalid, onChange }: { direction: 'IMPORT' | 'EXPORT'; value?: string; disabled?: boolean; invalid?: boolean; onChange: (item?: ExchangeTemplate) => void }) {
   const canRead = usePermission(['data-exchange:template:read']);
+  const picker = useRef<RefSelectProps>(null);
+  useEffect(() => {
+    if (invalid && !disabled) picker.current?.focus();
+  }, [invalid, disabled]);
   const [keyword, setKeyword] = useState('');
   const [selected, setSelected] = useState<ExchangeTemplate>();
   const loader = useMemo(() => !canRead ? undefined : (pageNo: number) =>
@@ -27,7 +31,7 @@ export function ExchangeTemplatePicker({ direction, value, disabled, onChange }:
   }, [direction, missing, value]);
 
   if (!canRead) return <Alert type="warning" message="选择模板需要模板读取权限。" />;
-  return <Select aria-label="已发布模板" style={{ width: '100%' }} value={value} disabled={disabled}
+  return <Select ref={picker} aria-invalid={invalid || undefined} aria-label="已发布模板" style={{ width: '100%' }} value={value} disabled={disabled}
     showSearch filterOption={false} placeholder="搜索已发布模板" allowClear
     options={choices.map(item => ({ value: item.id, label: item.templateCode }))}
     labelRender={({ label }) => label ?? (selected?.id === value ? selected?.templateCode : value)}

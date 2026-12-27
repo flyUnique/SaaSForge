@@ -191,7 +191,9 @@ test('新增导出任务必须选择模板，CSV 结果可下载，新增导入�
   const dialog = page.getByRole('dialog').last();
   await dialog.getByText('创建交换任务').click();
   await expect(dialog).toContainText('请选择已发布模板');
+  await expect(dialog.getByRole('combobox', { name: '已发布模板' })).toBeFocused();
   await choose(page, dialog.getByRole('combobox', { name: '已发布模板' }), 'sales_export');
+  await expect(dialog.getByText('请选择已发布模板')).toBeHidden();
   await choose(page, dialog.getByRole('combobox', { name: '输出格式' }), 'CSV');
   await dialog.getByText('新增参数', { exact: true }).click();
   await dialog.getByLabel('导出参数键 1').fill('removed');
@@ -199,6 +201,15 @@ test('新增导出任务必须选择模板，CSV 结果可下载，新增导入�
   await expect(dialog.getByLabel('导出参数键 1')).toBeHidden();
   await dialog.getByText('新增参数', { exact: true }).click();
   await dialog.getByLabel('导出参数键 1').fill('region');
+  const type = dialog.getByRole('combobox', { name: '导出参数类型 1' });
+  await choose(page, type, '空值');
+  await dialog.getByText('创建交换任务').click();
+  const issue = dialog.getByText('导出参数不能为 null，请选择其他类型或删除该参数', { exact: true });
+  await expect(issue).toBeVisible();
+  await expect(type).toBeFocused();
+  await expect(dialog.getByLabel('导出参数键 1')).toHaveValue('region');
+  await choose(page, type, '字符串');
+  await expect(issue).toBeHidden();
   await dialog.getByLabel('导出参数值 1').fill('华南');
   await dialog.getByText('创建交换任务').click();
   const exporting = page.getByRole('dialog', { name: '交换任务 9104' });
@@ -330,6 +341,32 @@ test('新建交换模板、草稿选择查询、驳回再发布，按编码筛�
   await expect(drawer).toContainText('已驳回');
 });
 
+test('导出参数类型错误在任务详情中失败，重试保留原参数且不能下载空文件', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '导入导出任务' }).click();
+  await page.getByText('新增导出任务', { exact: true }).click();
+  const modal = page.getByRole('dialog', { name: '新增导出任务' });
+  await choose(page, modal.getByRole('combobox', { name: '已发布模板' }), 'sales_export');
+  await modal.getByText('新增参数', { exact: true }).click();
+  await modal.getByLabel('导出参数键 1').fill('region');
+  await choose(page, modal.getByRole('combobox', { name: '导出参数类型 1' }), '数字');
+  const value = modal.getByLabel('导出参数值 1');
+  await value.fill('123');
+  await modal.getByText('创建交换任务').click();
+  const drawer = page.getByRole('dialog', { name: '交换任务 9104' });
+  const failure = drawer.getByText('EXCHANGE_EXPORT_EXECUTION_FAILED', { exact: true });
+  await expect(drawer).toContainText('执行失败');
+  await expect(failure).toBeVisible();
+  await expect(drawer).toContainText('region');
+  await expect(drawer.getByText('下载导出结果')).toBeHidden();
+  await drawer.getByText('重试任务').click();
+  await expect(failure).toBeHidden();
+  await expect(drawer).toContainText('等待执行');
+  await expect(failure).toBeVisible();
+  await expect(drawer.getByText('下载导出结果')).toBeHidden();
+  await drawer.getByText('关闭任务详情').click();
+  await expect(page.getByRole('row').filter({ hasText: '9104' })).toContainText('执行失败');
+});
+
 test('直接导出遵循发布模板的列顺序、工作表名称和最大行数', async ({ consolePage: page }) => {
   await page.getByRole('tab', { name: '导入导出模板' }).click();
   await page.getByRole('button', { name: '管理模板 sales_export' }).click();
@@ -338,8 +375,8 @@ test('直接导出遵循发布模板的列顺序、工作表名称和最大行�
   await choose(
     page,
     template.getByRole('combobox', { name: '已发布查询' }),
-    'sales_daily_query · 401',
-    'sales_daily_query'
+    'sales_region_query · 413',
+    'sales_region_query'
   );
   await template.getByLabel('最大行数').fill('1');
   await configureSheet(page, template, '月度明细', ['amount', 'region']);
@@ -360,7 +397,18 @@ test('直接导出遵循发布模板的列顺序、工作表名称和最大行�
   const modal = page.getByRole('dialog', { name: '新增导出任务' });
   await choose(page, modal.getByRole('combobox', { name: '已发布模板' }), 'sales_export');
   await modal.getByText('创建交换任务').click();
-  const drawer = page.getByRole('dialog', { name: '交换任务 9104' });
+  const overLimit = page.getByRole('dialog', { name: '交换任务 9104' });
+  await expect(overLimit).toContainText('执行失败');
+  await expect(overLimit).toContainText('EXCHANGE_EXPORT_ROW_LIMIT_EXCEEDED');
+  await expect(overLimit.getByText('下载导出结果')).toBeHidden();
+  await overLimit.getByText('关闭任务详情').click();
+  await page.getByText('新增导出任务', { exact: true }).click();
+  await choose(page, modal.getByRole('combobox', { name: '已发布模板' }), 'sales_export');
+  await modal.getByText('新增参数', { exact: true }).click();
+  await modal.getByLabel('导出参数键 1').fill('region');
+  await modal.getByLabel('导出参数值 1').fill('华东');
+  await modal.getByText('创建交换任务').click();
+  const drawer = page.getByRole('dialog', { name: '交换任务 9105' });
   await expect(drawer).toContainText('已导出');
   const pending = page.waitForEvent('download');
   await drawer.getByText('下载导出结果').click();
@@ -387,6 +435,11 @@ test('填充工作簿模式按当前导出适配器保留模板内容与文件�
     'sales_daily_query'
   );
   await configureSheet(page, template, '业绩汇总', ['region', 'amount']);
+  await click('新增参数');
+  await template.getByLabel('模板配置键 3').fill('obsolete');
+  await template.getByRole('button', { name: '删除模板配置 3', exact: true }).click();
+  await expect(template.getByLabel('模板配置键 3')).toBeHidden();
+  await expect(template.getByLabel('模板配置值 2.2')).toHaveValue('amount');
   await click('新增参数');
   await template.getByLabel('模板配置键 3').fill('filenamePrefix');
   await template.getByLabel('模板配置值 3').fill('weekly-sales');
