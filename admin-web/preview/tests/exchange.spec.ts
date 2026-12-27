@@ -42,6 +42,7 @@ test('录入共享查询、解析 SQL、切换租户审阅发布，原租户的�
   await editor.getByText('审批发布 Query').click();
   await expect(editor).toBeHidden();
   await expect(row).toContainText('已发布版本');
+  await expect(row.getByRole('button', { name: '编辑 user_daily_query' })).toBeFocused();
   await switchTenant(page, '演示租户');
   await expect(row).toContainText('已发布版本 ' + pending.split(' / ')[1]);
   await row.getByText('版本历史').click();

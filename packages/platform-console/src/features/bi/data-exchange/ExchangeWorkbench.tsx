@@ -830,7 +830,11 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
         if (!isCurrent()) return;
         if (refreshed.metadataScope !== workspace.resource.metadataScope) throw new Error('查询发布后归属已变化，请返回列表重新打开');
         await openEditQueryEditor(refreshed);
-      } else { closeQueryEditor(); await queryCatalog.retry(); }
+      } else {
+        // Keep the row mounted so the drawer can restore focus to its original edit button.
+        await queryCatalog.retry(true);
+        if (isCurrent()) closeQueryEditor();
+      }
     } catch (caught) {
       if (!isCurrent()) return;
       reportQueryError(caught, 'Query 审批发布失败');

@@ -7,9 +7,9 @@ type CatalogState<T> = { data?: T; error?: string; loading: boolean };
 export function useExchangeCatalog<T>(enabled: boolean, request: () => Promise<T>) {
   const requests = useRequestEpoch();
   const [state, setState] = useState<CatalogState<T>>({ loading: enabled });
-  const retry = useCallback(async () => {
+  const retry = useCallback(async (keepRows = false) => {
     const current = requests.begin('catalog');
-    setState({ loading: enabled });
+    setState(previous => ({ loading: enabled, data: enabled && keepRows ? previous.data : undefined }));
     if (!enabled) return;
     try {
       const data = await request();
