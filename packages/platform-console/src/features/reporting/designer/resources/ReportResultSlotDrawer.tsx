@@ -1,13 +1,15 @@
 import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../../../shared/design/DetailDrawer';
-import { Alert, Button, Checkbox, Form, Input, Radio, Select, Space } from 'antd';
+import { Button, Checkbox, Form, Input, Radio, Select, Space } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useEditorInteraction } from '../../../../shared/hooks/useEditorInteraction';
 
 import type { ReportDefinitionPayload, ReportResultSlotDefinition } from '../../../../entities/reporting/definitionTypes';
 import type { ReportRendererCatalogItem } from '../../../../entities/reporting/rendererTypes';
 import type { ReportCatalogDataset } from '../../../../shared/api/reportingApi';
+import { useResourceValidation, type ResourceIssue } from './useResourceValidation';
 import { renameReportResource, validateReportResourceKey } from './reportResourceModel';
 import {
+  type ResultSlotOption,
   resultSlotColumnKeys,
   resultSlotLabels,
   resultSlotRangeEndOptions,
@@ -50,7 +52,6 @@ export function ReportResultSlotDrawer({
 }: ReportResultSlotDrawerProps) {
   const existing = definition.resultSlots.find((slot) => slot.slotKey === slotKey);
   const [state, setState] = useState<SlotState>(() => slotState(existing));
-  const [error, setError] = useState<string>();
   const dirty = JSON.stringify(state) !== JSON.stringify(slotState(existing));
   const editor = useEditorInteraction({ open, identity: slotKey, isDirty: () => dirty, onClose });
   useEffect(() => {
@@ -61,7 +62,6 @@ export function ReportResultSlotDrawer({
   useEffect(() => {
     if (open) {
       setState(slotState(existing));
-      setError(undefined);
     }
   }, [open, slotKey, existing]);
 
@@ -77,16 +77,19 @@ export function ReportResultSlotDrawer({
     () => resultSlotRangeEndOptions(definition, state.startCellKey),
     [definition, state.startCellKey]
   );
-  const rangeDiagnostics = useMemo(() => state.type !== 'CELL_RANGE' ? [] : validateResultSlotGraph(
-    definition.resultSlots,
-    definition,
-    catalogDatasets
-  ).filter((diagnostic) => diagnostic.location.startsWith(`resultSlots/${state.slotKey}/`)), [catalogDatasets, definition, state.slotKey, state.type]);
-  const chartDiagnostics = useMemo(() => state.type !== 'CHART' ? [] : validateResultSlotGraph(
-    definition.resultSlots,
-    definition,
-    catalogDatasets
-  ).filter((diagnostic) => diagnostic.location.startsWith(`resultSlots/${state.slotKey}/chartSpec/`)), [catalogDatasets, definition, state.slotKey, state.type]);
+  const nextSlot = useMemo(() => buildSlot(state, chartColumns), [state, chartColumns]);
+  const diagnostics = useMemo(() => {
+    if ('field' in nextSlot || !existing) return [];
+    // Keep the saved key for reference resolution until the rename is applied on save.
+    const resultSlots = definition.resultSlots.map(slot =>
+      slot === existing ? { ...nextSlot, slotKey: existing.slotKey } : slot);
+    const prefix = 'resultSlots/' + existing.slotKey + '/';
+    return validateResultSlotGraph(resultSlots, { ...definition, resultSlots }, catalogDatasets)
+      .filter(issue => issue.severity === 'ERROR' && issue.location.startsWith(prefix))
+      .map(issue => ({ field: issue.location.slice(prefix.length).replace(/^chartSpec\//, ''), message: issue.message }));
+  }, [nextSlot, existing, definition, catalogDatasets]);
+  const { field, feedback, focus, reject } = useResourceValidation(state, diagnostics);
+  const measureColumns = [...new Set([...chartColumns, ...state.measureColumnKeys])];
   const editable = !disabled;
 
   function setType(type: SlotType) {
@@ -114,18 +117,32 @@ export function ReportResultSlotDrawer({
     }));
   }
 
+  function sourceSelect(
+    name: Exclude<keyof SlotState, 'slotKey' | 'type' | 'tableSourceType' | 'measureColumnKeys'>,
+    label: string,
+    options: ResultSlotOption[]
+  ) {
+    const locked = (name === 'endCellKey' && !state.startCellKey) || (name === 'dimensionColumnKey' && !state.tableSlotKey);
+    return <Form.Item label={label}>
+      <Select {...field(name)} showSearch optionFilterProp="label" aria-label={label} disabled={!editable || locked}
+        value={state[name]} options={options} onChange={(value: string) => {
+          if (name === 'startCellKey') return setRangeStartCell(value);
+          if (name === 'tableSlotKey') {
+            setState(current => ({ ...current, tableSlotKey: value, dimensionColumnKey: undefined, measureColumnKeys: [] }));
+          } else {
+            setState(current => ({ ...current, [name]: value }));
+          }
+        }} />
+      {feedback(name)}
+    </Form.Item>;
+  }
+
   function save() {
     const nextKey = state.slotKey.trim();
     const keyError = validateReportResourceKey(nextKey, definition.resultSlots.map((slot) => slot.slotKey), existing?.slotKey);
-    if (keyError !== undefined) {
-      setError(keyError);
-      return;
-    }
-    const nextSlot = buildSlot({ ...state, slotKey: nextKey });
-    if (nextSlot === undefined) {
-      setError('请完整填写当前 Slot 类型所需配置');
-      return;
-    }
+    if (keyError) return reject('slotKey', keyError);
+    if ('field' in nextSlot) return reject(nextSlot.field, nextSlot.message);
+    if (diagnostics.length) return focus(diagnostics[0].field);
     try {
       const renamed = existing !== undefined && existing.slotKey !== nextKey
         ? renameReportResource(definition, { type: 'SLOT', key: existing.slotKey }, nextKey, renderer)
@@ -137,15 +154,19 @@ export function ReportResultSlotDrawer({
           resultSlots: renamed.resultSlots.map((slot) => slot.slotKey === nextKey ? nextSlot : slot)
         };
       const blocking = validateResultSlotGraph(nextDefinition.resultSlots, nextDefinition, catalogDatasets)
-        .filter((diagnostic) => diagnostic.severity === 'ERROR');
-      if (blocking.length > 0) {
-        setError(blocking.map((diagnostic) => diagnostic.message).join('；'));
-        return;
+        .filter(issue => issue.severity === 'ERROR');
+      if (blocking.length) {
+        // Several charts may need repair after the same dataset change. Only
+        // block this edit on its own errors or a newly broken dependency.
+        const before = validateResultSlotGraph(definition.resultSlots, definition, catalogDatasets);
+        const introduced = blocking.filter(issue => issue.location.startsWith('resultSlots/' + nextKey + '/')
+          || !before.some(prior => prior.code === issue.code && prior.location === issue.location));
+        if (introduced.length) return reject('slotKey', introduced.map(issue => issue.message).join('；'));
       }
       onChange(nextDefinition);
       onClose();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '结果槽位无法保存');
+      reject('slotKey', caught instanceof Error ? caught.message : '结果槽位无法保存');
     }
   }
 
@@ -159,29 +180,45 @@ export function ReportResultSlotDrawer({
     destroyOnClose
     footer={<Space wrap><Button onClick={() => void editor.close()}>取消</Button><Button type="primary" disabled={!editable} onClick={save}>保存结果槽位</Button></Space>}
   >
-    {error !== undefined && <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />}
     <Form scrollToFirstError={{ focus: true }} layout="vertical">
-      <Form.Item label="槽位键"><Input aria-label="槽位键" disabled={!editable} value={state.slotKey} onChange={(event) => setState((current) => ({ ...current, slotKey: event.target.value }))} /></Form.Item>
+      <Form.Item label="槽位键"><Input {...field('slotKey')} aria-label="槽位键" disabled={!editable} value={state.slotKey} onChange={(event) => setState((current) => ({ ...current, slotKey: event.target.value }))} />{feedback('slotKey')}</Form.Item>
       <Form.Item label="Slot 类型"><Select showSearch optionFilterProp="label" aria-label="Slot 类型" disabled={!editable} value={state.type} options={Object.entries(resultSlotLabels).map(([value, label]) => ({ value, label }))} onChange={setType} /></Form.Item>
-      {state.type === 'SCALAR' && <Form.Item label="单元格"><Select showSearch optionFilterProp="label" aria-label="单元格" disabled={!editable} value={state.cellKey} options={sourceOptions.cells} onChange={(cellKey) => setState((current) => ({ ...current, cellKey }))} /></Form.Item>}
+      {state.type === 'SCALAR' && sourceSelect('cellKey', '单元格', sourceOptions.cells)}
       {state.type === 'TABLE' && <>
         <Form.Item label="表格来源"><Radio.Group disabled={!editable} value={state.tableSourceType} onChange={(event) => setTableSourceType(event.target.value)}>
           <Radio value="DATASET">数据集</Radio><Radio value="REGION">重复区域</Radio><Radio value="SLOT">来源 Slot</Radio>
         </Radio.Group></Form.Item>
-        {state.tableSourceType === 'DATASET' && <Form.Item label="数据集来源"><Select showSearch optionFilterProp="label" aria-label="数据集来源" disabled={!editable} value={state.datasetKey} options={sourceOptions.datasets} onChange={(datasetKey) => setState((current) => ({ ...current, datasetKey }))} /></Form.Item>}
-        {state.tableSourceType === 'REGION' && <Form.Item label="重复区域来源"><Select showSearch optionFilterProp="label" aria-label="重复区域来源" disabled={!editable} value={state.regionKey} options={sourceOptions.regions} onChange={(regionKey) => setState((current) => ({ ...current, regionKey }))} /></Form.Item>}
-        {state.tableSourceType === 'SLOT' && <Form.Item label="来源 Slot"><Select showSearch optionFilterProp="label" aria-label="来源 Slot" disabled={!editable} value={state.sourceSlotKey} options={sourceOptions.tableSlots} onChange={(sourceSlotKey) => setState((current) => ({ ...current, sourceSlotKey }))} /></Form.Item>}
+        {state.tableSourceType === 'DATASET' && sourceSelect('datasetKey', '数据集来源', sourceOptions.datasets)}
+        {state.tableSourceType === 'REGION' && sourceSelect('regionKey', '重复区域来源', sourceOptions.regions)}
+        {state.tableSourceType === 'SLOT' && sourceSelect('sourceSlotKey', '来源 Slot', sourceOptions.tableSlots)}
       </>}
       {state.type === 'CELL_RANGE' && <>
-        <Form.Item label="起始单元格"><Select showSearch optionFilterProp="label" aria-label="起始单元格" disabled={!editable} value={state.startCellKey} options={sourceOptions.cells} onChange={setRangeStartCell} /></Form.Item>
-        <Form.Item label="结束单元格"><Select showSearch optionFilterProp="label" aria-label="结束单元格" disabled={!editable || state.startCellKey === undefined} value={state.endCellKey} options={rangeEndOptions} onChange={(endCellKey) => setState((current) => ({ ...current, endCellKey }))} /></Form.Item>
-        {rangeDiagnostics.map((diagnostic) => <Alert key={`${diagnostic.code}-${diagnostic.location}`} type="error" showIcon message={diagnostic.message} style={{ marginBottom: 12 }} />)}
+        {sourceSelect('startCellKey', '起始单元格', sourceOptions.cells)}
+        {sourceSelect('endCellKey', '结束单元格', rangeEndOptions)}
       </>}
       {state.type === 'CHART' && <>
-        <Form.Item label="图表表格来源"><Select showSearch optionFilterProp="label" aria-label="图表表格来源" disabled={!editable} value={state.tableSlotKey} options={sourceOptions.tableSlots} onChange={(tableSlotKey) => setState((current) => ({ ...current, tableSlotKey, dimensionColumnKey: undefined, measureColumnKeys: [] }))} /></Form.Item>
-        <Form.Item label="图表维度列"><Select showSearch optionFilterProp="label" aria-label="图表维度列" disabled={!editable || state.tableSlotKey === undefined} value={state.dimensionColumnKey} options={chartColumns.map(option)} onChange={(dimensionColumnKey) => setState((current) => ({ ...current, dimensionColumnKey }))} /></Form.Item>
-        <Form.Item label="图表度量列"><Space direction="vertical">{chartColumns.map((columnKey) => <Checkbox key={columnKey} aria-label={`图表度量列 ${columnKey}`} disabled={!editable || state.tableSlotKey === undefined} checked={state.measureColumnKeys.includes(columnKey)} onChange={(event) => setState((current) => ({ ...current, measureColumnKeys: event.target.checked ? [...current.measureColumnKeys, columnKey] : current.measureColumnKeys.filter((key) => key !== columnKey) }))}>{columnKey}</Checkbox>)}</Space></Form.Item>
-        {chartDiagnostics.map((diagnostic) => <Alert key={`${diagnostic.code}-${diagnostic.location}`} type="error" showIcon message={diagnostic.message} style={{ marginBottom: 12 }} />)}
+        {sourceSelect('tableSlotKey', '图表表格来源', sourceOptions.tableSlots)}
+        {sourceSelect('dimensionColumnKey', '图表维度列', chartColumns.map(option))}
+        <Form.Item label="图表度量列">
+          <Space direction="vertical">{measureColumns.map(columnKey => {
+            const name = 'measureColumnKeys/' + columnKey;
+            const stale = !chartColumns.includes(columnKey);
+            return <div key={columnKey}>
+              <Checkbox {...field(name)} aria-label={`图表度量列 ${columnKey}`} disabled={!editable || !state.tableSlotKey}
+                checked={state.measureColumnKeys.includes(columnKey)}
+                onChange={event => {
+                  const checked = event.target.checked;
+                  setState(current => ({ ...current, measureColumnKeys: checked
+                    ? [...current.measureColumnKeys, columnKey]
+                    : current.measureColumnKeys.filter(key => key !== columnKey) }));
+                  if (stale) focus(chartColumns.length ? 'measureColumnKeys/' + chartColumns[0] : 'tableSlotKey');
+                }}>
+                {columnKey}{stale && '（已失效，取消勾选移除）'}
+              </Checkbox>
+              {feedback(name)}
+            </div>;
+          })}</Space>
+        </Form.Item>
       </>}
     </Form>
   </Drawer>;
@@ -201,17 +238,34 @@ function emptyState(type: SlotType): SlotState {
   return { slotKey: '', type, tableSourceType: 'DATASET', measureColumnKeys: [] };
 }
 
-function buildSlot(state: SlotState): ReportResultSlotDefinition | undefined {
-  switch (state.type) {
-    case 'SCALAR': return state.cellKey === undefined ? undefined : { slotKey: state.slotKey, type: 'SCALAR', cellKey: state.cellKey };
+function buildSlot(state: SlotState, chartColumns: string[]): ReportResultSlotDefinition | ResourceIssue {
+  const { type, cellKey, startCellKey, endCellKey, tableSlotKey, dimensionColumnKey, measureColumnKeys } = state;
+  const slotKey = state.slotKey.trim();
+  switch (type) {
+    case 'SCALAR':
+      if (!cellKey) return { field: 'cellKey', message: '请选择单元格' };
+      return { type, slotKey, cellKey };
     case 'TABLE':
-      if (state.tableSourceType === 'DATASET') return state.datasetKey === undefined ? undefined : { slotKey: state.slotKey, type: 'TABLE', datasetKey: state.datasetKey };
-      if (state.tableSourceType === 'REGION') return state.regionKey === undefined ? undefined : { slotKey: state.slotKey, type: 'TABLE', regionKey: state.regionKey };
-      return state.sourceSlotKey === undefined ? undefined : { slotKey: state.slotKey, type: 'TABLE', sourceSlotKey: state.sourceSlotKey };
-    case 'CELL_RANGE': return state.startCellKey === undefined || state.endCellKey === undefined
-      ? undefined : { slotKey: state.slotKey, type: 'CELL_RANGE', startCellKey: state.startCellKey, endCellKey: state.endCellKey };
-    case 'CHART': return state.tableSlotKey === undefined || state.dimensionColumnKey === undefined || state.measureColumnKeys.length === 0
-      ? undefined : { slotKey: state.slotKey, type: 'CHART', chartSpec: { tableSlotKey: state.tableSlotKey, dimensionColumnKey: state.dimensionColumnKey, measureColumnKeys: [...state.measureColumnKeys] } };
+      if (state.tableSourceType === 'DATASET') {
+        if (!state.datasetKey) return { field: 'datasetKey', message: '请选择数据集来源' };
+        return { type, slotKey, datasetKey: state.datasetKey };
+      }
+      if (state.tableSourceType === 'REGION') {
+        if (!state.regionKey) return { field: 'regionKey', message: '请选择重复区域来源' };
+        return { type, slotKey, regionKey: state.regionKey };
+      }
+      if (!state.sourceSlotKey) return { field: 'sourceSlotKey', message: '请选择来源 Slot' };
+      return { type, slotKey, sourceSlotKey: state.sourceSlotKey };
+    case 'CELL_RANGE':
+      if (!startCellKey) return { field: 'startCellKey', message: '请选择起始单元格' };
+      if (!endCellKey) return { field: 'endCellKey', message: '请选择结束单元格' };
+      return { type, slotKey, startCellKey, endCellKey };
+    case 'CHART':
+      if (!tableSlotKey) return { field: 'tableSlotKey', message: '请选择图表表格来源' };
+      if (!chartColumns.length && (!dimensionColumnKey || !measureColumnKeys.length)) return { field: 'tableSlotKey', message: '请选择有可用列的表格来源' };
+      if (!dimensionColumnKey) return { field: 'dimensionColumnKey', message: '请选择图表维度列' };
+      if (!measureColumnKeys.length) return { field: 'measureColumnKeys/' + chartColumns[0], message: '图表至少需要一个度量列' };
+      return { type, slotKey, chartSpec: { tableSlotKey, dimensionColumnKey, measureColumnKeys } };
   }
 }
 

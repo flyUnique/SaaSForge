@@ -16,7 +16,8 @@ describe('ReportResultSlotDrawer', () => {
     render(<ReportResultSlotDrawer definition={definition()} catalogDatasets={[]} open disabled={false} onClose={onClose} onChange={vi.fn()} onEditingChange={onEditingChange} />);
     await user.type(screen.getByLabelText('槽位键'), 'unapplied');
     await user.click(screen.getByRole('button', { name: '保存结果槽位' }));
-    expect(await screen.findByText('请完整填写当前 Slot 类型所需配置')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '单元格' })).toHaveFocus();
+    expect(screen.getByRole('combobox', { name: '单元格' })).toHaveAccessibleDescription('请选择单元格');
     expect(onEditingChange).toHaveBeenLastCalledWith(true);
     fireEvent.keyDown(screen.getByRole('dialog', { name: '新增结果槽位' }), { key: 'Escape', keyCode: 27, which: 27 });
     await user.click(await screen.findByRole('button', { name: '继续编辑' }));
@@ -102,7 +103,8 @@ describe('ReportResultSlotDrawer', () => {
     await choose(user, '起始单元格', 'detail_cell');
     await user.click(screen.getByRole('button', { name: '保存结果槽位' }));
 
-    expect(screen.getByText('请完整填写当前 Slot 类型所需配置')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '结束单元格' })).toHaveFocus();
+    expect(screen.getByRole('combobox', { name: '结束单元格' })).toHaveAccessibleDescription('请选择结束单元格');
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -128,6 +130,28 @@ describe('ReportResultSlotDrawer', () => {
     }));
   });
 
+  it('blocks a type change that would break another slot and focuses cyclic source selections', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(<ReportResultSlotDrawer definition={definition({
+      resultSlots: [
+        { slotKey: 'sales_table', type: 'TABLE', datasetKey: 'sales' },
+        { slotKey: 'copy', type: 'TABLE', sourceSlotKey: 'sales_table' }
+      ]
+    })} slotKey="sales_table" catalogDatasets={[catalog()]} open disabled={false} onClose={vi.fn()} onChange={onChange} />);
+    await user.click(screen.getByRole('radio', { name: '来源 Slot' }));
+    await choose(user, '来源 Slot', 'copy');
+    const save = screen.getByRole('button', { name: '保存结果槽位' });
+    await user.click(save);
+    expect(screen.getByRole('combobox', { name: '来源 Slot' })).toHaveAccessibleDescription(/循环引用/);
+    expect(screen.getByRole('combobox', { name: '来源 Slot' })).toHaveFocus();
+    await choose(user, 'Slot 类型', '标量');
+    await choose(user, '单元格', 'total_cell');
+    await user.click(save);
+    expect(screen.getByLabelText('槽位键')).toHaveAccessibleDescription(/表格 Slot 来源 sales_table 不存在或类型不兼容/);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('keeps stale CHART columns visible and refuses to save them after a TABLE contract changes', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -135,7 +159,8 @@ describe('ReportResultSlotDrawer', () => {
       datasets: [{ datasetKey: 'sales', datasetVersionId: '101', parameterBindings: {}, selectedFields: ['amount'], orderBy: [], uniqueLookupFields: [], maximumRows: 100 }],
       resultSlots: [
         { slotKey: 'sales_table', type: 'TABLE', datasetKey: 'sales' },
-        { slotKey: 'sales_chart', type: 'CHART', chartSpec: { tableSlotKey: 'sales_table', dimensionColumnKey: 'region', measureColumnKeys: ['legacy'] } }
+        { slotKey: 'sales_chart', type: 'CHART', chartSpec: { tableSlotKey: 'sales_table', dimensionColumnKey: 'region', measureColumnKeys: ['legacy'] } },
+        { slotKey: 'next_chart', type: 'CHART', chartSpec: { tableSlotKey: 'sales_table', dimensionColumnKey: 'region', measureColumnKeys: ['old'] } }
       ]
     })} slotKey="sales_chart" catalogDatasets={[catalog()]} open disabled={false} onClose={vi.fn()} onChange={onChange} />);
 
@@ -144,6 +169,22 @@ describe('ReportResultSlotDrawer', () => {
     await user.click(screen.getByRole('button', { name: '保存结果槽位' }));
 
     expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByRole('combobox', { name: '图表维度列' })).toHaveFocus();
+    await choose(user, '图表维度列', 'amount');
+    expect(screen.queryByText('图表维度列 region 不在表格 Slot sales_table 中')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '保存结果槽位' }));
+    const legacy = screen.getByRole('checkbox', { name: '图表度量列 legacy' });
+    expect(legacy).toHaveFocus();
+    await user.click(legacy);
+    expect(screen.queryByText('图表度量列 legacy 不在表格 Slot sales_table 中')).not.toBeInTheDocument();
+    const amount = screen.getByRole('checkbox', { name: '图表度量列 amount' });
+    await waitFor(() => expect(amount).toHaveFocus());
+    await user.click(amount);
+    await user.click(screen.getByRole('button', { name: '保存结果槽位' }));
+    expect(onChange.mock.calls[0][0].resultSlots[2].chartSpec.measureColumnKeys).toEqual(['old']);
+    expect(onChange.mock.calls[0][0].resultSlots[1].chartSpec).toEqual({
+      tableSlotKey: 'sales_table', dimensionColumnKey: 'amount', measureColumnKeys: ['amount']
+    });
   });
 });
 
