@@ -111,6 +111,38 @@ describe('Exchange direct resource workspaces', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])('keeps the exact non-default configuration reference when available=%s', async available => {
+    access.write = true;
+    const saved: api.DataSourceConfigRef = {
+      label: 'Reporting database', configRef: 'saasforge.data-exchange.sources.reporting', current: false, databaseType: 'MYSQL'
+    };
+    const other = { ...saved, label: 'Another database', configRef: 'saasforge.data-exchange.sources.other' };
+    vi.mocked(api.getExchangeDataSourceVersion).mockResolvedValue({
+      ...currentSourceVersion, configRef: saved.configRef, databaseType: saved.databaseType
+    });
+    vi.mocked(api.listDataSourceConfigRefs).mockResolvedValue(available ? [other, saved] : [other]);
+    const create = vi.spyOn(api, 'createExchangeDataSourceVersion').mockRejectedValue(new Error('Submission boundary'));
+    const user = userEvent.setup();
+    view(`/platform/bi/data-exchange/sources/${source.id}`);
+    const configure = await screen.findByRole('button', { name: '配置新版本' });
+    await waitFor(() => expect(configure).toBeEnabled());
+    await user.click(configure);
+    const save = await screen.findByRole('button', { name: '提交审核数据源' });
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(screen.getByRole('radio', { name: '复用服务端配置' })).toBeChecked();
+    await user.click(screen.getByRole('menuitem', { name: '连接配置' }));
+    expect(screen.getByRole('combobox', { name: '服务端配置引用' }).closest('.ant-select')).toHaveTextContent(saved.configRef);
+    await user.click(save);
+    if (available) {
+      await waitFor(() => expect(create).toHaveBeenCalledWith(source.id, expect.objectContaining({
+        databaseType: 'MYSQL', credentialMode: 'CONFIG_REF', configRef: saved.configRef, connectionConfig: {}
+      })));
+    } else {
+      expect(await screen.findByText('请选择服务端配置引用')).toBeVisible();
+      expect(create).not.toHaveBeenCalled();
+    }
+  });
+
   it('preserves the published source policy while editing only its visible function authorization', async () => {
     access.write = true;
     const resourcePolicy = {

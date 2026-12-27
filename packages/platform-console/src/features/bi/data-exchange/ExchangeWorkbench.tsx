@@ -394,9 +394,12 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
     setCustomDataSourceTables(resourcePolicyList(policy.tables).join('\n'));
     setCustomDataSourceViews(resourcePolicyList(policy.views).join('\n'));
     setCustomDataSourceFunctions(resourcePolicyList(policy.functions).join('\n'));
-    if (version.credentialMode === 'CONFIG_REF' && version.configRef === currentDataSourceConfigRef) {
+    const defaults = databaseDefaults(version.databaseType);
+    if (version.credentialMode === 'CONFIG_REF') {
       setDataSourceCreateMode('CONFIG_REF');
-      setCustomDataSourceConfigRef(version.configRef ?? currentDataSourceConfigRef);
+      setCustomDataSourceConfigRef(version.configRef ?? '');
+      setCustomDataSourcePort(defaults.port);
+      setCustomDataSourceSslMode(defaults.sslMode);
       return;
     }
     setDataSourceCreateMode('CONNECTION');
@@ -406,9 +409,9 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
         ?? (version.databaseType === 'POSTGRESQL' ? currentDataSourceConfigRef : '')
     );
     setCustomDataSourceHost(textValue(version.connectionConfig.host));
-    setCustomDataSourcePort(textValue(version.connectionConfig.port) || databaseDefaults(version.databaseType).port);
+    setCustomDataSourcePort(textValue(version.connectionConfig.port) || defaults.port);
     setCustomDataSourceDatabase(textValue(version.connectionConfig.database));
-    setCustomDataSourceSslMode(textValue(version.connectionConfig.sslMode) || 'DISABLE');
+    setCustomDataSourceSslMode(textValue(version.connectionConfig.sslMode) || defaults.sslMode);
     setCustomDataSourceCredentialId(undefined);
   }
 
