@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 
 import type { ReportId } from '../../../entities/reporting/definitionTypes';
 import type { CreateReportSchedulePayload, ReportScheduleView, UpdateReportSchedulePayload } from '../../../entities/reporting/scheduleTypes';
+import { scheduleTimeZoneRules } from '../../../shared/utils/scheduleTimeZone';
 import { DetailDrawer } from '../../../shared/design/DetailDrawer';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
@@ -114,7 +115,7 @@ function ScheduleEditor({ reportDefinitionId, schedule, loadReportOptions, loadV
         rules={[{ required: true, whitespace: true, message: '请设置执行时间' }]}>
         <ReportScheduleTiming disabled={editor.pending} />
       </Form.Item>
-      <Form.Item name="timezone" label="执行时区" rules={[{ required: true, whitespace: true, message: '请输入时区' }]}>
+      <Form.Item name="timezone" label="执行时区" rules={scheduleTimeZoneRules}>
         <AutoComplete options={zoneOptions}
           onInputKeyDown={event => {
             // Escape should dismiss the suggestions without clearing the search input's saved zone.

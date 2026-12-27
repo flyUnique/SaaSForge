@@ -23,6 +23,8 @@ describe('schedule timing', () => {
 
   it('shows the trigger in its schedule zone even across a calendar boundary', () => {
     expect(formatTriggerTime('2026-10-31T22:10:22Z', 'Asia/Shanghai')).toBe('2026-11-01 06:10:22');
+    expect(formatTriggerTime('2026-10-31T22:10:22Z', 'UTC+08:00')).toBe('2026-11-01 06:10:22');
+    expect(formatTriggerTime('2026-11-01T01:30:00Z', '-03:30')).toBe('2026-10-31 22:00:00');
     expect(formatTriggerTime(null, 'UTC')).toBe('—');
   });
 });

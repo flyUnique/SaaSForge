@@ -14,6 +14,12 @@ test('定时计划翻页、表单校验、新建、取消编辑、筛选和状�
   await expect(dialog).toContainText('请输入计划编码');
   await dialog.getByLabel('计划编码').fill('demo-review');
   await dialog.getByLabel('计划名称').fill('每日数据复核');
+  const zone = dialog.getByLabel('时区', { exact: true });
+  await zone.fill('Asia/NoSuchZone');
+  await dialog.getByText('保存计划').click();
+  await expect(zone).toBeFocused({ timeout: 3500 });
+  await expect(dialog).toContainText('请输入有效时区');
+  await zone.fill('Asia/Hong_Kong');
   await dialog.getByText('保存计划').click();
   await expect(dialog).toBeHidden();
   const keyword = main.getByLabel('计划编码 / 名称');

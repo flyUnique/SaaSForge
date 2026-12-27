@@ -1,3 +1,5 @@
+import { scheduleTimeZone } from '../../../shared/utils/scheduleTimeZone';
+
 export const scheduleFrequencies = {
   daily: '每天', weekdays: '周一至周五', weekly: '每周', monthly: '每月', custom: '自定义 Cron'
 };
@@ -47,10 +49,12 @@ export function timingSummary(cron: string) {
 
 export function formatTriggerTime(value: string | null, timezone: string) {
   if (!value || !Number.isFinite(Date.parse(value))) return '—';
+  const resolved = scheduleTimeZone(timezone);
+  if (!resolved) return value;
   try {
     return new Intl.DateTimeFormat('sv-SE', {
-      timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
-    }).format(new Date(value));
+      timeZone: resolved.timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
+    }).format(new Date(Date.parse(value) + resolved.offsetSeconds * 1000));
   } catch {
     return value;
   }

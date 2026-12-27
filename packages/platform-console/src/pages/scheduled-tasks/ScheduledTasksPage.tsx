@@ -69,6 +69,7 @@ import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
 import type { JsonObjectEditorHandle } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { JsonObjectEditor } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { StatusTag } from '../../shared/ui/StatusTag/StatusTag';
+import { scheduleTimeZoneRules } from '../../shared/utils/scheduleTimeZone';
 
 type ScheduleFilters = {
   keyword?: string;
@@ -1055,7 +1056,7 @@ export function ScheduledTasksPage() {
             </Form.Item>
           </Space>
           <Space size={12} style={{ width: '100%' }} align="start">
-            <Form.Item label="时区" name="timezone" rules={[{ required: true, message: '请输入时区' }]} style={{ flex: 1 }}>
+            <Form.Item label="时区" name="timezone" rules={scheduleTimeZoneRules} style={{ flex: 1 }}>
               <Input aria-label="时区" />
             </Form.Item>
             <span style={{ flex: 1 }} />

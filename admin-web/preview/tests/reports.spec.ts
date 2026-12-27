@@ -612,3 +612,47 @@ test('手机手填报表提交日期和时分秒，反向区间禁用筛选，�
   await expect(toggle).toContainText('已应用');
   await expect(cards).toHaveCount(3);
 });
+
+test('报表停用时也校验执行时区，修正偏移后可启用，取消编辑保留上次计划', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 657, height: 989 });
+  await page.getByRole('tab', { name: '定时计划' }).click();
+  const tab = page.getByRole('tabpanel', { name: '定时计划' });
+  await button(tab, '新建计划').click();
+  const dialog = page.getByRole('dialog');
+  await choose(page, dialog.getByRole('combobox', { name: '报表', exact: true }), '经营日报');
+  await dialog.getByLabel('计划名称').fill('周一地区复核');
+  await choose(page, dialog.getByRole('combobox', { name: '执行频率' }), '每周');
+  await dialog.getByRole('switch', { name: '启用计划' }).click();
+  const zone = dialog.getByLabel('执行时区');
+  const save = button(dialog, '保存');
+  for (const value of ['Asia/NoSuchZone', 'UTC+18:01']) {
+    await zone.fill(value);
+    await zone.press('Tab');
+    await save.click();
+    await expect(zone).toBeFocused({ timeout: 3500 });
+    await expect(dialog).toContainText('请输入有效时区');
+    await expect(dialog.getByLabel('计划名称')).toHaveValue('周一地区复核');
+    await expect(dialog.getByRole('switch', { name: '启用计划' })).not.toBeChecked();
+  }
+  await zone.fill('UTC+08:00');
+  await zone.press('Tab');
+  await save.click();
+  await expect(dialog).toBeHidden();
+  const plan = tab.getByRole('article', { name: '周一地区复核' });
+  await expect(plan).toContainText('已停用');
+  await expect(plan).toContainText('UTC+08:00');
+  await button(plan, '启用').press('Enter');
+  await expect(plan).toContainText('已启用');
+  await expect(plan).toContainText(/下次触发 \d{4}-\d{2}-\d{2} 09:00:00/);
+  await button(plan, '编辑').click();
+  await expect(zone).toHaveValue('UTC+08:00');
+  await zone.fill('Asia/NoSuchZone');
+  await zone.press('Tab');
+  await save.click();
+  await expect(zone).toBeFocused();
+  await button(dialog, '取消').click();
+  await button(page, '放弃修改').click();
+  await expect(dialog).toBeHidden();
+  await expect(plan).toContainText('UTC+08:00');
+  await expect(plan).toContainText('已启用');
+});

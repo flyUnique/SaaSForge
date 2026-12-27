@@ -5,6 +5,7 @@ import {
   parseTiming,
   weekdays
 } from '../../../packages/platform-console/src/features/reporting/management/reportScheduleTimingModel';
+import { scheduleTimeZone } from '../../../packages/platform-console/src/shared/utils/scheduleTimeZone';
 import { MockFailure } from './runtime';
 
 dayjs.extend(utc);
@@ -17,14 +18,18 @@ export function nextOccurrence(cron: string, zone: string) {
   const { frequency, hour, minute, day, weekday } = parseTiming(parts.join(' '));
   if (frequency === 'custom') return null;
   try {
-    const today = dayjs().tz(zone);
+    const resolved = scheduleTimeZone(zone);
+    if (!resolved) throw new MockFailure('请检查计划的执行时区');
+    const { timeZone, offsetSeconds } = resolved;
+    const today = dayjs().tz(timeZone).add(offsetSeconds, 'second');
     for (let n = 0; n <= 62; n++) {
       const date = today.add(n, 'day');
       if (frequency === 'weekdays' && [0, 6].includes(date.day())) continue;
       if (frequency === 'weekly' && date.day() !== (weekdays.indexOf(weekday) + 1) % 7) continue;
       if (frequency === 'monthly' && date.date() !== day) continue;
-      const next = dayjs.tz(date.format('YYYY-MM-DD') + ' ' + hour + ':' + minute, zone);
-      if (next.isAfter(today)) return next.toISOString();
+      const next = dayjs.tz(date.format('YYYY-MM-DD') + ' ' + hour + ':' + minute, timeZone);
+      if (next.hour() === hour && next.minute() === minute && next.isAfter(today))
+        return next.subtract(offsetSeconds, 'second').toISOString();
     }
     return null;
   } catch {
