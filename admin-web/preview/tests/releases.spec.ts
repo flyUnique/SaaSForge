@@ -1986,3 +1986,53 @@ test('正式应用、撤回后刷新较慢或中断，结果和已展开的历�
   await expect(revert).toBeHidden();
   await expect(main).toContainText('本次应用已撤回');
 });
+
+for (const width of [390, 657]) {
+  test('窄屏鼠标推送回执可见，关闭抽屉后焦点入口仍在视口内 · ' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: width === 657 ? 989 : 812 });
+    await page.getByRole('button', { name: '打开导航', exact: true }).click();
+    await page.getByRole('textbox', { name: '搜索导航' }).fill('元数据发布');
+    await page.getByRole('menuitem', { name: '元数据发布', exact: true }).click();
+    const main = page.locator('main'),
+      dialog = page.getByRole('dialog').last();
+    await expect(dialog).toBeHidden();
+    const open = main.getByRole('button', { name: '创建跨环境发布' });
+    await open.click();
+    const field = (name: string) => dialog.getByRole('combobox', { name, exact: true });
+    await choose(page, field('资源类型'), '平台 Query');
+    await choose(page, field('资源'), 'sales_daily_query (sales_daily_query)');
+    await choose(page, field('已发布版本'), 'sales_daily_query · v1');
+    await dialog.getByText('生成发布包并检查依赖').click();
+    await choose(page, field('已登记目标'), 'test · demo');
+    await dialog.getByRole('button', { name: '推送到目标' }).click();
+    const receipt = dialog.getByRole('status', { name: /目标已接收，安装 ID：2/ });
+    await expect(receipt).toBeVisible();
+    await expect.soft(receipt).toBeFocused({ timeout: 2000 });
+    await expect.soft(receipt).toBeInViewport({ ratio: 1, timeout: 2000 });
+    await dialog.getByRole('button', { name: '关闭' }).last().click();
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
+    await expect(open).toBeInViewport({ ratio: 1, timeout: 2500 });
+  });
+}
+
+test('已保存发布包推送期间可核对摘要，延迟回执不抢焦点，关闭后回到原记录', async ({ consolePage: page }) => {
+  const { main, dialog } = await releases(page);
+  const open = main.getByRole('row').filter({ hasText: 'ops-daily' }).getByRole('button', { name: '查看并推送' });
+  await open.click();
+  await choose(page, dialog.getByRole('combobox', { name: '已登记目标' }), 'test · demo');
+  const release = await holdRequest(page, /\/metadata-releases\/bundles\/1\/push$/, 'POST');
+  await dialog.getByRole('button', { name: '推送已保存发布包' }).click();
+  const digest = dialog.getByRole('button', { name: '复制不可变摘要' });
+  await digest.focus();
+  await expect(digest).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await release();
+  await expect(dialog.getByRole('status', { name: /目标已接收，安装 ID：2/ })).toBeVisible();
+  await expect(digest).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(open).toBeFocused();
+  await expect(open).toBeInViewport();
+});

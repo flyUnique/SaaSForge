@@ -34,7 +34,7 @@ export function ReleasePushAction({ submission, disabled, history }: {
     const frame = panel?.getBoundingClientRect();
     const bounds = button.getBoundingClientRect();
     if (frame && (bounds.bottom < frame.top || bounds.top > frame.bottom)) return;
-    if (keyboard && receipt) result.current.focus({ preventScroll: true });
+    if (receipt) result.current.focus({ preventScroll: true });
     if (keyboard && issue) reviewButton.current?.focus({ preventScroll: true });
     return revealFeedback(result.current, panel);
   }, [receipt, error, issue, pending]);

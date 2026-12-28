@@ -22,6 +22,14 @@ export function restoreOverlayFocus(
     !element.closest('[inert]')
   ) {
     element.focus({ preventScroll: true });
+    // Inserting a row behind an open drawer can move its opener out of view.
+    const view = element.ownerDocument.defaultView;
+    if (view && element.ownerDocument.activeElement === element) {
+      const bounds = element.getBoundingClientRect();
+      if (bounds.top < 0 || bounds.bottom > view.innerHeight || bounds.left < 0 || bounds.right > view.innerWidth) {
+        element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+      }
+    }
   }
 }
 
