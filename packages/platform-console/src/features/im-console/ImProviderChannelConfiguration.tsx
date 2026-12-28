@@ -31,7 +31,7 @@ export function ImProviderChannelConfiguration({ channel, fields, refreshing, on
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (disabled || missingKeys || pending.current || fields.some(field => field.required && !field.secret && !settings[field.key]?.trim())) return;
+    if (disabled || missingKeys || pending.current) return;
     if (!configuration.validate(event.currentTarget)) return;
     pending.current = true;
     void scope.run(signal => imApi.configureProviderChannel(channel.id, {

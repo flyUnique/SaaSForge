@@ -21,16 +21,15 @@ const note = (text: string) => ({ parts: [textPart(text)] });
 export type ConversationSample = 'review' | 'handoff' | 'archive' | 'team';
 type Options = {
   sample?: ConversationSample;
-  tenantId: string;
   id: string;
   channelId: string;
   next: () => string;
   directory: ReturnType<typeof createImChannels>;
 };
 
-export function imConversation({ tenantId, id, channelId, next, directory, sample }: Options) {
+export function imConversation({ id, channelId, next, directory, sample }: Options) {
   const events = conversationEvents();
-  const scope = { tenantId, sourceAppId: '10' };
+  const { scope } = directory;
   const conversation: ImConversation = {
     id,
     ...scope,

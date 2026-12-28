@@ -43,6 +43,7 @@ function applicationCredentials() {
   return { credentials, targets: createReleaseTargets(credentials, consoleApp.appCode) };
 }
 let shared = applicationCredentials();
+let imUpstreams = new Set<string>();
 let exchangeApp = createExchangeApplication(consoleApp.appId);
 let biApp = createBiApplication(consoleApp.appId);
 let reportsApp = createReportsApplication(consoleApp.appId);
@@ -82,7 +83,10 @@ function createSession(tenantId: string) {
     sandboxConfig
   );
   const files = createFilesDemo();
-  const im = createIm(tenantId, createImChannels(tenantId, agents, directory, credentials), files);
+  const im = createIm(
+    createImChannels({ tenantId, sourceAppId: consoleApp.appId }, imUpstreams, agents, directory, credentials),
+    files
+  );
   const contracts = createContracts(tenantId, consoleApp.appId, files, operations.enqueue);
   const documents = createDocuments(files, tenantId, contracts.referencesMapping);
   const exchange = createExchange(tenantId, files, exchangeApp, credentials, isSuperAdmin);
@@ -213,6 +217,7 @@ export function resetDemo() {
   permissionsFor = createPermissionCatalog();
   cacheFor = createCacheCatalog();
   shared = applicationCredentials();
+  imUpstreams = new Set<string>();
   exchangeApp = createExchangeApplication(consoleApp.appId);
   biApp = createBiApplication(consoleApp.appId);
   reportsApp = createReportsApplication(consoleApp.appId);

@@ -29,8 +29,9 @@ const availability = {
   canReadDiagnostics: true
 };
 export function createImChannels(
-  tenantId: string,
-  agents: ReturnType<typeof createAgents>,
+  scope: Readonly<{ tenantId: string; sourceAppId: string }>,
+  upstreams: Set<string>,
+  agents: Pick<ReturnType<typeof createAgents>, 'routes'>,
   directory: Directory,
   credentials: SigningRegistry & Pick<ReturnType<typeof createCredentialsDemo>, 'requireTenant' | 'enrollProviderKey'>
 ) {
@@ -73,8 +74,7 @@ export function createImChannels(
     const row = {
       id: next(),
       publicKey: crypto.randomUUID(),
-      tenantId,
-      sourceAppId: '10',
+      ...scope,
       definitionId,
       alias,
       status: 'ACTIVE',
@@ -127,21 +127,37 @@ export function createImChannels(
   }
   const runtime = (item: Fields) =>
     item.status === 'DISABLED' ? 'DISABLED' : item.mode === 'WEBHOOK' ? 'WAITING_CALLBACK' : 'WAITING_CONNECTION';
-  function validateProvider(provider: string, input: Fields) {
+  function validateProvider(provider: string, mode: unknown, input: Fields) {
+    const catalog = record(providerCatalog, (item) => item.id === provider);
+    const { fields } = record(catalog.modes, (item) => item.mode === mode);
     const issue = providerConfigurationIssue(
       provider,
       input.settings as Record<string, string>,
-      input.allowedGroups as string[]
+      input.allowedGroups as string[],
+      fields
     );
     if (issue) throw new MockFailure(issue.message);
     for (const id of Object.values((input.credentialIds ?? {}) as Fields))
       credentials.requireTenant(String(id), 'API_KEY');
   }
+  // ImProviderStore reserves the receiving account across tenants and apps even while disabled.
+  function upstream(provider: Fields) {
+    if (provider.mode === 'WEBHOOK') return;
+    const account = provider.provider === 'slack' ? (provider.settings as Fields).appId : provider.accountId;
+    return JSON.stringify([provider.provider, account]);
+  }
+  function checkUpstream(input: Fields, previous?: string) {
+    const key = upstream(input);
+    if (key && key !== previous && upstreams.has(key))
+      throw new MockFailure('该平台账号已经接入', 409, 'IM_PROVIDER_ACCOUNT_IN_USE');
+    return key;
+  }
   function connect(input: Fields, enrollmentKey?: string) {
     if (providers.some((p) => p.provider === input.provider && p.accountId === input.accountId))
-      throw new MockFailure('该平台账号已经接入', 409);
+      throw new MockFailure('该平台账号已经接入', 409, 'IM_PROVIDER_ACCOUNT_IN_USE');
     const { definitionId, alias, mode, provider, accountId, settings, credentialIds, allowedGroups } = input;
-    validateProvider(String(provider), input);
+    validateProvider(String(provider), mode, input);
+    const key = checkUpstream(input);
     const base = create({ type: 'PROVIDER', definitionId, alias });
     const row = {
       ...base,
@@ -156,6 +172,7 @@ export function createImChannels(
       lastEventAt: null,
       runtime: runtime(input)
     };
+    if (key) upstreams.add(key);
     providers.push(row);
     return row;
   }
@@ -197,7 +214,7 @@ export function createImChannels(
     }
     if (current.phase === 'WAIT_PIN' && !validEnrollmentPin(body.pin)) throw new MockFailure('请输入 4 至 12 位数字');
     const config = record(providerCatalog, (p) => p.id === provider);
-    const accountId = 'demo-' + id;
+    const accountId = ['demo', scope.sourceAppId, scope.tenantId, id].join('-');
     const settings: Fields = {};
     if (provider === 'wechat')
       Object.assign(settings, { owner_id: accountId, api_origin: 'https://ilinkai.weixin.qq.com' });
@@ -228,7 +245,7 @@ export function createImChannels(
     outboundCredentialId: '513'
   });
   link(http.id, 'demo-member', actor);
-  if (isDevelopmentTenant(tenantId)) {
+  if (isDevelopmentTenant(scope.tenantId)) {
     for (let index = 2; index <= 22; index++) link(http.id, 'review-member-' + index, actor);
   }
   function nativeChannels() {
@@ -293,10 +310,20 @@ export function createImChannels(
       ) {
         throw new MockFailure('服务地址已变更，请为新地址重新选择机器人令牌和 Webhook 校验令牌');
       }
-      validateProvider(String(provider.provider), body);
-      channel.version = advance(String(channel.version), body.version);
+      validateProvider(String(provider.provider), provider.mode, body);
+      const version = advance(String(channel.version), body.version);
+      const previous = upstream(provider);
+      const key = checkUpstream({ ...provider, settings: body.settings }, previous);
       const credentialIds = { ...(provider.credentialIds as Fields), ...selected };
-      return Object.assign(provider, { ...body, credentialIds, version: channel.version });
+      if (previous) upstreams.delete(previous);
+      if (key) upstreams.add(key);
+      channel.version = version;
+      return Object.assign(provider, {
+        settings: body.settings,
+        allowedGroups: body.allowedGroups,
+        credentialIds,
+        version
+      });
     }
     if (resource !== 'channels') return;
     if (id === 'native') return imPage(nativeChannels(), params);
@@ -325,5 +352,5 @@ export function createImChannels(
       return channel;
     }
   }
-  return { handle, users, channels, requireNative };
+  return { handle, users, channels, requireNative, scope };
 }

@@ -1,10 +1,13 @@
+import type { ImProviderField } from '../../entities/im/providerChannels';
 import { credentialEndpoint } from '../credentials/credentialEndpoint';
 
 export type ProviderConfigurationIssue = { field: string; message: string };
 
 export function providerConfigurationIssue(
-  provider: string, settings: Record<string, string>, groups: string[]
+  provider: string, settings: Record<string, string>, groups: string[], fields: readonly ImProviderField[] = []
 ): ProviderConfigurationIssue | undefined {
+  const missing = fields.find(field => field.required && !field.secret && !settings[field.key]?.trim());
+  if (missing) return { field: missing.key, message: '请填写' + missing.label };
   if (provider === 'dingtalk' && settings.card_template_id && !/^[!-~]{1,128}$/.test(settings.card_template_id)) {
     return { field: 'card_template_id', message: '钉钉 AI 卡片模板 ID 仅支持 1 至 128 个非空格可见 ASCII 字符' };
   }

@@ -4,17 +4,13 @@ import { imConversation, type ConversationSample } from './imConversation';
 import { demoAdminUserId, isDevelopmentTenant } from './tenants';
 import { MockFailure, record, type DemoRequest } from './runtime';
 
-export function createIm(
-  tenantId: string,
-  directory: ReturnType<typeof createImChannels>,
-  files: ReturnType<typeof createFilesDemo>
-) {
+export function createIm(directory: ReturnType<typeof createImChannels>, files: ReturnType<typeof createFilesDemo>) {
   let sequence = 600;
   const next = () => String(++sequence);
   const rooms: ReturnType<typeof imConversation>[] = [];
   function create(id: string, channelId: string, sample?: ConversationSample) {
     record(directory.channels, (c) => c.id === channelId && c.status === 'ACTIVE');
-    const room = imConversation({ tenantId, id, channelId, next, directory, sample });
+    const room = imConversation({ id, channelId, next, directory, sample });
     rooms.push(room);
     return room.conversation;
   }
@@ -24,7 +20,7 @@ export function createIm(
     create('62', '42', 'handoff');
   }
   // Exercise real 20-item cursors without changing the first tenant's short list.
-  if (isDevelopmentTenant(tenantId)) {
+  if (isDevelopmentTenant(directory.scope.tenantId)) {
     for (let n = 63; n < 82; n++) create(String(n), '41', 'archive');
     create('82', '41', 'team');
   }

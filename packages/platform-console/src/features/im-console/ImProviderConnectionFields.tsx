@@ -16,7 +16,7 @@ export function useProviderConfiguration(provider: string, fields: ImProviderFie
     credentialIds: Object.fromEntries(fields.filter(field => field.secret && credentialIds[field.key])
       .map(field => [field.key, credentialIds[field.key]!]))
   };
-  const issue = providerConfigurationIssue(provider, payload.settings, payload.allowedGroups);
+  const issue = providerConfigurationIssue(provider, payload.settings, payload.allowedGroups, fields);
   return {
     payload, issue: checked ? issue : undefined,
     reset: () => setChecked(false),
