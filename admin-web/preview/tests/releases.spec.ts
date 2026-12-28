@@ -1595,7 +1595,9 @@ test('应用历史跨页只允许撤回最新记录，翻页中断保留原页�
   await history.locator('.ant-pagination-item-1').click();
   await expect(revert).toHaveCount(1);
   await revert.click();
+  await expect(dialog.getByRole('heading', { name: '撤回正式应用' })).toBeFocused();
   await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
   await expect(revert).toBeFocused();
 });
 
@@ -1884,3 +1886,103 @@ for (const [type, code] of [
     }
   });
 }
+
+test('灰度按租户列表匹配，改单值清空歧义，重新选择后可保存、解释并恢复编辑', async ({ consolePage: page }) => {
+  const { main, text, save, reason, activate, explain, decision } = await routingEditor(page);
+  const field = (name: string) => main.getByRole('combobox', { name, exact: true });
+  const bucket = field('分桶维度');
+  await expect(bucket).toBeEnabled();
+  await choose(page, bucket, '租户');
+  await text('添加条件').last().click();
+  await choose(page, field('匹配维度'), '租户');
+  const operator = field('比较方式');
+  const tenant = field('匹配租户');
+  const selection = main.locator('.ant-select').filter({ has: page.getByRole('combobox', { name: '匹配租户' }) });
+  const selectTenant = async (name: string) => {
+    await tenant.click();
+    await tenant.fill(name);
+    await page
+      .locator('.ant-select-dropdown:visible')
+      .getByText(new RegExp('^' + name + ' ·'))
+      .click();
+    await expect(selection).toContainText(name + ' ·');
+    if ((await tenant.getAttribute('aria-expanded')) === 'true') await tenant.press('Escape');
+  };
+  await selectTenant('研发租户');
+  await choose(page, operator, '属于列表');
+  await expect(selection).toContainText('研发租户 ·');
+  await selectTenant('演示租户');
+  await expect(selection).toContainText('研发租户 ·');
+  await choose(page, operator, '等于');
+  await expect(selection).not.toContainText(/研发租户|演示租户/);
+  await reason.fill('验证切换到单租户');
+  await save.click();
+  await expect(text('请选择匹配值')).toBeVisible();
+  await expect(tenant).toBeFocused();
+  await selectTenant('研发租户');
+  await expect(text('请选择匹配值')).toBeHidden();
+  await choose(page, operator, '属于列表');
+  await selectTenant('演示租户');
+  await text('配置健康观测').click();
+  await text('超限暂停').click();
+  await text('超限撤回候选').click();
+  await expect(text('超限暂停')).toBeVisible();
+  await activate(1);
+  await expect(bucket).toBeDisabled();
+  await expect(selection).toContainText('研发租户 ·');
+  await expect(selection).toContainText('演示租户 ·');
+  await expect(text('超限暂停')).toBeVisible();
+  await explain.click();
+  await expect(decision).toContainText('命中灰度候选版本');
+  await selection
+    .locator('.ant-select-selection-item')
+    .filter({ hasText: '演示租户' })
+    .locator('.ant-select-selection-item-remove')
+    .click();
+  await expect(selection).not.toContainText('演示租户');
+  await expect(decision).toBeHidden();
+  await choose(page, operator, '等于');
+  await expect(selection).toContainText('研发租户 ·');
+  await activate(3);
+  await explain.click();
+  await expect(decision).toContainText('命中原因稳定版本');
+});
+
+test('正式应用、撤回后刷新较慢或中断，结果和已展开的历史不消失，也不抢走新焦点', async ({ consolePage: page }) => {
+  const { main, dialog } = await installWithOriginalBinding(page);
+  const endpoint = /\/metadata-releases\/installations\/1\/activation-context$/;
+  const result = main.getByRole('tab', { name: '发布结果' });
+  const panel = main.locator('.metadata-application-panel');
+  const revert = panel.getByRole('button', { name: '预览撤回' });
+  await panel.getByText('预览正式应用').click();
+  await dialog.getByLabel('操作原因').fill('准备回查历史');
+  const release = await holdRequest(page, endpoint, 'GET');
+  await dialog.getByRole('button', { name: '应用为本地稳定版本', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(result).toBeFocused({ timeout: 3000 });
+  const first = panel.getByText('应用历史 · 1 次', { exact: true });
+  await first.click();
+  await expect(revert).toBeVisible();
+  await revert.focus();
+  await release();
+  await expect(main).toContainText('本次发布已完成');
+  await expect(revert).toBeFocused();
+  await revert.press('Enter');
+  await dialog.getByLabel('操作原因').fill('状态回读暂时不可用');
+  await interrupt(page, endpoint, 'send', 'GET');
+  await dialog.getByRole('button', { name: '确认撤回' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(result).toBeFocused();
+  await expect(main).toContainText('本次应用已撤回');
+  await expect(main).toContainText('发布操作已完成，状态刷新失败');
+  const history = panel.getByText('应用历史 · 2 次', { exact: true });
+  await history.click();
+  const rows = panel.locator('details[open] tr[data-row-key]');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('状态回读暂时不可用');
+  await main.getByRole('button', { name: '重试刷新发布状态' }).click();
+  await expect(main).not.toContainText('状态刷新失败');
+  await expect(rows).toHaveCount(2);
+  await expect(revert).toBeHidden();
+  await expect(main).toContainText('本次应用已撤回');
+});

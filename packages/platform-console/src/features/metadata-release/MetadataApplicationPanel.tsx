@@ -1,6 +1,7 @@
 import { Alert, Button, Card, Space, Tag, Typography } from 'antd';
 import { useEffect, useRef, type ComponentRef } from 'react';
 import { focusDrawerResult } from '../../shared/utils/overlayFocus';
+import type { ApplicationReceiptView } from '../../shared/api/metadataApplicationApi';
 import { usePermission } from '../permissions/usePermission';
 import { MetadataApplicationHistory } from './MetadataApplicationHistory';
 import { MetadataApplicationPreviewDrawer } from './MetadataApplicationPreviewDrawer';
@@ -8,16 +9,19 @@ import { MetadataAppliedResources } from './MetadataAppliedResources';
 import { useMetadataApplication } from './useMetadataApplication';
 import { useDrawerFocusReturn } from '../../shared/hooks/useDrawerFocusReturn';
 
-export function MetadataApplicationPanel(props: { installationId: string; onChanged?: () => void }) {
+type Props = { installationId: string; onChanged?: (operation: ApplicationReceiptView['operation']) => void };
+
+export function MetadataApplicationPanel(props: Props) {
   const canRead = usePermission(['metadata-release:application:read']);
   return canRead ? <Content key={props.installationId} {...props} /> : null;
 }
-function Content({ installationId, onChanged }: { installationId: string; onChanged?: () => void }) {
+function Content({ installationId, onChanged }: Props) {
   const state = useMetadataApplication(installationId);
   const canApply = usePermission(['metadata-release:application:apply']);
   const canRevert = usePermission(['metadata-release:application:revert']);
   const applied = state.latest?.operation === 'APPLY';
   const { captureOpener, returnFocusTo } = useDrawerFocusReturn(Boolean(state.preview));
+  const history = useRef<HTMLDetailsElement>(null);
   const feedback = useRef<ComponentRef<typeof Alert>>(null);
   useEffect(() => {
     if (!state.error || state.preview || state.pending || state.historyUnavailable) return;
@@ -44,7 +48,7 @@ function Content({ installationId, onChanged }: { installationId: string; onChan
       </Space>
       {applied && <Typography.Text type="secondary">正式应用已完成。本地版本可独立维护；如有后续本地修改，撤回时会提示冲突。</Typography.Text>}
       {applied && state.latest && <MetadataAppliedResources key={state.latest.applicationId} receipt={state.latest} />}
-      <details><summary>应用历史{state.history ? ` · ${state.history.total} 次` : ''}</summary>
+      <details ref={history}><summary>应用历史{state.history ? ` · ${state.history.total} 次` : ''}</summary>
         <MetadataApplicationHistory history={state.history} pending={Boolean(state.pending) || state.uncertain}
           loading={state.readingHistory} canRevert={canRevert && !state.historyUnavailable}
           onPage={state.setPageNo} onRevert={(id, element) => openPreview(element, id)} />
@@ -52,7 +56,11 @@ function Content({ installationId, onChanged }: { installationId: string; onChan
       {state.preview && <MetadataApplicationPreviewDrawer key={state.preview.previewId} preview={state.preview}
         pending={state.pending === 'confirm'} uncertain={state.uncertain} error={state.error} onClose={state.closePreview} returnFocusTo={returnFocusTo}
         onRefresh={() => void state.openPreview(state.preview?.revertsApplicationId)}
-        onConfirm={(reason, replacements) => { void state.confirm(reason, replacements).then((receipt) => { if (receipt) onChanged?.(); }); }} />}
+        onConfirm={(reason, replacements) => { void state.confirm(reason, replacements).then((receipt) => {
+          if (!receipt) return;
+          if (history.current) history.current.open = false;
+          onChanged?.(receipt.operation);
+        }); }} />}
     </Space>
   </Card>;
 }

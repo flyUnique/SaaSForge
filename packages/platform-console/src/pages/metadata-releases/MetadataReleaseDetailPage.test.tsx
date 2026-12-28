@@ -30,7 +30,7 @@ vi.mock('../../features/metadata-change/MetadataRoutingPanel', () => ({
   }
 }));
 vi.mock('../../features/metadata-release/MetadataApplicationPanel', () => ({
-  MetadataApplicationPanel: ({ onChanged }: { onChanged: () => void }) => <button onClick={onChanged}>完成正式应用</button>
+  MetadataApplicationPanel: ({ onChanged }: { onChanged: (operation: 'APPLY') => void }) => <button onClick={() => onChanged('APPLY')}>完成正式应用</button>
 }));
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.resetAllMocks(); });

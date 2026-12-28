@@ -78,9 +78,8 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
     ...record, state: checked.plan.state, planRevision: checked.plan.planRevision, planDigest: checked.plan.planDigest
   } : record;
   const [context, setContext] = useState<ActivationContextView>();
-  const [applicationChange, setApplicationChange] = useState(0);
+  const [contextAttempt, setContextAttempt] = useState(0);
   const [publicationChange, setPublicationChange] = useState(0);
-  const [completedInstallationId, setCompletedInstallationId] = useState<string>();
   const [installPending, setInstallPending] = useState(false);
   const [continuation, setContinuation] = useState<{ jobId: string; versionNo: string }>();
   const [recordAttempt, setRecordAttempt] = useState(0);
@@ -91,7 +90,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   const [selectedTab, setSelectedTab] = useState<{ installationId: string; completed: boolean; key: string }>();
   const currentScope = useRef<string>();
   const workspace = useRef<HTMLDivElement>(null);
-  const focusAfterRefresh = useRef(false);
+  const focusAfterRefresh = useRef<boolean | HTMLElement>(false);
   useLayoutEffect(() => {
     currentScope.current = scopeKey;
     return () => { currentScope.current = undefined; };
@@ -137,7 +136,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
       if (!controller.signal.aborted) setContextError(messageOf(caught, '安装资源加载失败'));
     });
     return () => controller.abort();
-  }, [canReadRoute, recordState, installationId, applicationChange, me?.app?.appId, me?.tenant?.tenantId, sessionVersion]);
+  }, [canReadRoute, recordState, installationId, contextAttempt, me?.app?.appId, me?.tenant?.tenantId, sessionVersion]);
 
   useEffect(() => {
     if (installTask.failed || !awaitingInstallation) return;
@@ -173,7 +172,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
     let active = true;
     setPublicationError(undefined);
     void getActivationContext(installationId).then((updated) => {
-      if (active) setContext((current) => current ? { ...current,
+      if (active) setContext((current) => current && !(current.releaseCompleted && !updated.releaseCompleted) ? { ...current,
         installation: updated.installation, releaseCompleted: updated.releaseCompleted, routes:updated.routes } : current);
     }).catch(() => {
       if (active) setPublicationError('发布操作已完成，状态刷新失败。');
@@ -192,7 +191,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   }
 
   const ready = installation?.state === 'READY';
-  const releaseCompleted = Boolean(context?.releaseCompleted || completedInstallationId === installationId);
+  const releaseCompleted = Boolean(context?.releaseCompleted);
   const reverted = context?.installation?.publicationStatus === 'FORMAL_REVERTED';
   const resultHint = !canReadApplication ? '' : reverted ? '可在发布结果中查看撤回记录。'
     : canRevertApplication ? '应用记录和撤回入口位于发布结果。' : '可在发布结果中查看应用记录。';
@@ -202,10 +201,12 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
       focusAfterRefresh.current = false;
       return;
     }
-    // Installation and application refresh the context and replace the old workspace tabs.
+    // Move focus once per completed operation, before any background refresh.
     if (!ready || context?.installation.state !== 'READY') return;
+    const trigger = focusAfterRefresh.current;
     focusAfterRefresh.current = false;
-    focusDrawerResult(workspace.current?.querySelector<HTMLElement>('.metadata-installation-workspace [role="tab"][aria-selected="true"]') ?? null);
+    const result = workspace.current?.querySelector<HTMLElement>('.metadata-installation-workspace [role="tab"][aria-selected="true"]');
+    focusDrawerResult(result ?? null, trigger === true ? undefined : trigger);
   }, [context, installTask.failed, ready]);
 
   const reportRoot = context?.roots.some((root) => root.resourceType === 'REPORT_VERSION') ?? false;
@@ -248,10 +249,15 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   const workspaceTabs = [
     ...(!releaseCompleted && ready && canReadRoute && context?.routes.length ? [{key:'route',label:'验证与放量',children:<Space direction="vertical" style={{width:'100%'}}>{context.routes.map(target=><MetadataRoutingPanel key={JSON.stringify(target.identity)} identity={{scope:target.identity.scope,resourceType:target.identity.resourceType,resourceKey:target.identity.resourceKey}} candidate={target.candidate} conditionValueEditor={target.identity.resourceType==='REPORT_VERSION' ? (condition,change,disabled)=>condition.dimension==='tenant' && (condition.operator==='EQ'||condition.operator==='IN') ? <RouteTenantSelect aria-label="匹配租户" value={condition.values} multiple={condition.operator==='IN'} disabled={disabled} onChange={values=>change({...condition,values})} /> : null : undefined} contextKey={scopeKey} permissions={{write:canWriteRoute,activate:canActivateRoute,pause:canPauseRoute,rollback:canRollbackRoute}} onChanged={()=>setPublicationChange(value=>value+1)}/>)}</Space>}] : []),
     ...(canReadApplication ? [{ key: 'application', label: releaseCompleted ? '发布结果' : '正式应用', children:
-      <MetadataApplicationPanel installationId={installationId} onChanged={() => {
-        focusAfterRefresh.current = true;
-        setCompletedInstallationId(installationId);
-        setApplicationChange((value) => value + 1);
+      <MetadataApplicationPanel installationId={installationId} onChanged={(operation) => {
+        // Keep the result tab mounted while refreshing. The receipt already confirms the transition.
+        focusAfterRefresh.current = workspace.current?.querySelector<HTMLElement>('.metadata-installation-workspace [role="tabpanel"] :focus') ?? true;
+        setContext((current) => current && {
+          ...current, releaseCompleted: true, routes: [],
+          installation: { ...current.installation, pendingPublicationRevision: false,
+            publicationStatus: operation === 'REVERT' ? 'FORMAL_REVERTED' : 'FORMAL_APPLIED' }
+        });
+        setPublicationChange((value) => value + 1);
       }} /> }] : []),
     { key: 'details', label: '安装详情', forceRender: true, children: installationDetails }
   ];
@@ -295,7 +301,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
           action={<Button aria-label="重试读取安装记录" onClick={() => setRecordAttempt(value => value + 1)}>重试</Button>} />
       ) : <div role="status">正在读取安装记录…</div>)}
       {contextError && <Alert type="error" showIcon message={contextError}
-        action={<Button aria-label="重试读取安装资源" onClick={() => setApplicationChange(value => value + 1)}>重试</Button>} />}
+        action={<Button aria-label="重试读取安装资源" onClick={() => setContextAttempt(value => value + 1)}>重试</Button>} />}
       {publicationError && <Alert type="error" showIcon message={publicationError}
         action={<Button aria-label="重试刷新发布状态" onClick={() => setPublicationChange(value => value + 1)}>重试</Button>} />}
       {refreshError && <Alert type="error" showIcon message={refreshError}
