@@ -50,10 +50,18 @@ export function demoWorkflow(
     nodes.push(
       node('collect', '填写申请', 'FORM', 20, {
         form: {
+          formCode: metadataScope === 'TENANT' ? 'team_request' : 'request_review',
           schemaVersion: 1,
           fields: [
-            { key: 'reason', label: '申请说明', type: 'TEXT', required: true },
-            { key: 'verified', label: '已核对信息', type: 'BOOLEAN', required: false }
+            { key: 'reason', label: '申请说明', type: 'TEXT', storage: 'CORE', sensitivity: 'NORMAL', required: true },
+            {
+              key: 'verified',
+              label: metadataScope === 'TENANT' ? '已核对团队信息' : '已核对信息',
+              type: 'BOOLEAN',
+              storage: 'CORE',
+              sensitivity: 'NORMAL',
+              required: false
+            }
           ]
         }
       }),

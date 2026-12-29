@@ -6,7 +6,8 @@ function ownsPager(container: HTMLElement, control: Element) {
 }
 
 export function pageControl(target: EventTarget, container: HTMLElement) {
-  if (!(target instanceof Element)) return;
+  const view = container.ownerDocument.defaultView;
+  if (!view || !(target instanceof view.Element)) return;
   const control = target.closest('.ant-pagination > li');
   if (!control || !ownsPager(container, control)) return;
   if (control.matches('.ant-pagination-item-active, .ant-pagination-disabled, [aria-disabled="true"]')) return;
@@ -21,7 +22,8 @@ export function usePaginationFocus(current: number | undefined, loading: boolean
   const pending = useRef<{ container: HTMLElement; control: HTMLElement; from: number }>();
 
   function onKeyDownCapture(event: KeyboardEvent<HTMLDivElement>) {
-    if (!current || event.key !== 'Enter' || !(event.target instanceof HTMLElement)) return;
+    const view = event.currentTarget.ownerDocument.defaultView;
+    if (!current || event.key !== 'Enter' || !view || !(event.target instanceof view.HTMLElement)) return;
     const jump = event.target.matches('.ant-pagination-options-quick-jumper input') &&
       ownsPager(event.currentTarget, event.target);
     if (jump || pageControl(event.target, event.currentTarget)) {
@@ -48,7 +50,8 @@ export function usePaginationFocus(current: number | undefined, loading: boolean
     const disabled = active === control && control.matches('[aria-disabled="true"]');
     if (active !== doc.body && active !== container && !disabled) return;
     const selector = container.matches('.responsive-table') ? '.ant-table-pagination' : ':scope > .ant-pagination';
-    container.querySelector<HTMLElement>(selector + ' .ant-pagination-item-active')?.focus();
+    const pager = container.querySelector(selector);
+    pager?.querySelector<HTMLElement>('.ant-pagination-item-active, .ant-pagination-simple-pager input')?.focus();
   }, [current, loading]);
 
   return onKeyDownCapture;

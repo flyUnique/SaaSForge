@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
 import { choose, mockClipboard, openMenu, selectMenu, test } from './console';
-import { interrupt } from './mockTransport';
+import { holdRead, interrupt } from './mockTransport';
 
 async function designer(page: Page, published = false) {
   await openMenu(page, '/platform/workflow-templates');
@@ -304,3 +304,211 @@ test('画布加载较晚也不抢走历史下拉的焦点，选择运行后能�
   await canvas.getByText('填写申请', { exact: true }).first().click();
   await expect(canvas.getByRole('button', { name: '关闭节点属性' })).toBeVisible();
 });
+
+async function editReviewForm(page: Page) {
+  const { main, canvas } = await designer(page, true);
+  await main.getByText('创建新版本', { exact: true }).click();
+  await expect(page).toHaveURL(/request-review\/versions\/2\/designer/);
+  await canvas.getByText('填写申请', { exact: true }).first().click();
+  const open = canvas.getByRole('button', { name: '选择已有表单', exact: true });
+  const modal = canvas.getByRole('dialog', { name: '选择已有表单' });
+  return { main, canvas, open, modal };
+}
+
+test('发布版复制为草稿，表单来源跨范围重试、只读预览、取消和确认选择', async ({ consolePage: page }) => {
+  const { main, canvas, open, modal } = await editReviewForm(page);
+  await open.click();
+  const apply = modal.getByRole('button', { name: '使用此表单' });
+  const source = modal.getByRole('button', { name: '申请审批 · v1', exact: true });
+  const scope = modal.getByRole('combobox', { name: '来源模板范围' });
+  const search = modal.getByLabel('搜索来源流程');
+  const select = modal.getByRole('button', { name: '选择 填写申请' });
+  const field = modal.getByLabel('申请说明');
+  await expect(apply).toBeDisabled();
+  await expect(modal.getByRole('button', { name: '信息核对 · 尚未发布' })).toBeDisabled();
+  await interrupt(page, /\/workflow\/templates\/request-review\/versions\/1$/, 'send', 'GET');
+  await source.click();
+  await expect(modal).toContainText('表单加载失败');
+  await scope.press('ArrowDown');
+  await canvas.getByTitle('当前租户', { exact: true }).click();
+  const team = modal.getByRole('button', { name: '团队申请 · v1' });
+  await expect(team).toBeVisible();
+  await expect(modal).not.toContainText('表单加载失败');
+  await expect(source).toBeHidden();
+  await expect(modal).toContainText('先选择左侧流程');
+  await search.fill('不匹配的来源');
+  await search.press('Enter');
+  await expect(modal).toContainText('没有匹配');
+  await search.fill('团队申请');
+  await search.press('Enter');
+  await team.click();
+  await select.click();
+  await expect(field).toBeDisabled();
+  await expect(modal.getByLabel('已核对团队信息')).toBeDisabled();
+  await expect(apply).toBeEnabled();
+  await modal.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(modal).toBeHidden();
+  await expect(open).toBeFocused();
+  await open.press('Enter');
+  await expect(search).toHaveValue('');
+  await expect(apply).toBeDisabled();
+  await source.click();
+  await select.click();
+  await expect(field).toBeDisabled();
+  await expect(modal.getByLabel('已核对信息')).toBeDisabled();
+  await scope.press('ArrowDown');
+  await canvas.getByTitle('当前租户', { exact: true }).click();
+  await expect(apply).toBeDisabled();
+  await expect(field).toBeHidden();
+  await team.click();
+  await select.click();
+  await apply.click();
+  await expect(modal).toBeHidden();
+  await expect(open).toBeFocused();
+  const preview = canvas.getByRole('button', { name: '预览表单' });
+  await preview.click();
+  const detail = canvas.getByRole('dialog', { name: '表单字段预览' });
+  await expect(detail.getByLabel('申请说明')).toBeDisabled();
+  await expect(detail.getByLabel('已核对团队信息')).toBeDisabled();
+  await detail.getByRole('button', { name: '关闭预览' }).click();
+  await expect(preview).toBeFocused();
+  await expect(main).toContainText('未保存');
+  await canvas.getByRole('button', { name: '关闭节点属性' }).click();
+  await main.getByText('保存草稿', { exact: true }).click();
+  await expect(main).toContainText('已保存');
+  await main.getByRole('button', { name: '返回', exact: true }).click();
+  const row = main.locator('tr[data-row-key]').filter({ hasText: 'request-review' });
+  await row.getByRole('link', { name: '编辑草稿' }).click();
+  await canvas.getByText('填写申请', { exact: true }).first().click();
+  await preview.click();
+  await expect(detail.getByLabel('已核对团队信息')).toBeDisabled();
+});
+
+test('表单来源目录重试，读取中切换范围不残留加载状态，旧响应不能覆盖新表单', async ({ consolePage: page }) => {
+  const { canvas, open, modal } = await editReviewForm(page);
+  await interrupt(page, /\/workflow\/templates$/, 'send', 'GET');
+  await open.press('Enter');
+  await expect(modal).toContainText('流程目录加载失败');
+  await modal.getByRole('button', { name: '重试目录' }).click();
+  const source = modal.getByRole('button', { name: '申请审批 · v1' });
+  await expect(source).toBeEnabled();
+  const resume = await holdRead(page, /\/workflow\/templates\/request-review\/versions\/1$/);
+  const scope = modal.getByRole('combobox', { name: '来源模板范围' });
+  const panel = modal.getByRole('region', { name: '选择表单与预览' });
+  const loading = panel.getByRole('status').filter({ hasText: '正在读取表单' });
+  try {
+    await source.click();
+    await expect(loading).toBeVisible();
+    await scope.press('ArrowDown');
+    await canvas.getByTitle('当前租户', { exact: true }).click();
+    const team = modal.getByRole('button', { name: '团队申请 · v1' });
+    await expect(team).toBeVisible();
+    await expect(loading).toBeHidden();
+    await expect(panel).toContainText('先选择左侧流程');
+    await interrupt(page, /\/workflow\/templates\/team-request\/versions\/1$/, 'send', 'GET');
+    await team.click();
+    await panel.getByRole('button', { name: '重试表单' }).click();
+    await panel.getByRole('button', { name: '选择 填写申请' }).click();
+    await expect(panel.getByLabel('申请说明')).toBeDisabled();
+  } finally {
+    await resume();
+  }
+  await expect(panel.getByLabel('已核对团队信息')).toBeDisabled();
+  await expect(modal.getByRole('button', { name: '团队申请 · v1' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(modal.getByRole('button', { name: '使用此表单' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await expect(open).toBeFocused();
+});
+
+test('选择已有表单目录键盘翻到第二页再返回，按流程名称筛选重置页码', async ({ consolePage: page }) => {
+  test.setTimeout(90_000);
+  await openMenu(page, '/platform/workflow-templates');
+  const main = page.locator('main');
+  const create = page.getByRole('dialog').last();
+  for (let i = 1; i <= 8; i++) {
+    await main.getByText('新增模板', { exact: true }).click();
+    await create.locator('#flowCode').fill('form-source-' + i);
+    await create.locator('#flowName').fill('资料收集 ' + i);
+    await create.getByText('创建草稿', { exact: true }).click();
+    await main.getByRole('button', { name: '返回', exact: true }).click();
+    await expect(main.getByText('资料收集 ' + i, { exact: true }).first()).toBeVisible();
+  }
+  const { open, modal } = await editReviewForm(page);
+  await open.click();
+  const catalog = modal.getByRole('region', { name: '表单来源流程' });
+  const pager = catalog.locator('.ant-pagination');
+  const current = pager.locator('input');
+  const next = pager.locator('.ant-pagination-next');
+  const prev = pager.locator('.ant-pagination-prev');
+  await expect(current).toHaveValue('1');
+  await current.press('Tab');
+  await expect(next).toBeFocused();
+  await next.press('Enter');
+  await expect(current).toHaveValue('2');
+  await expect(current).toBeFocused();
+  await expect(next).toHaveAttribute('aria-disabled', 'true');
+  await expect(catalog.getByRole('button', { name: /尚未发布/ })).toHaveCount(1);
+  await current.press('Shift+Tab');
+  await expect(prev).toBeFocused();
+  await prev.press('Enter');
+  await expect(current).toHaveValue('1');
+  await expect(current).toBeFocused();
+  await current.fill('2');
+  await current.press('Enter');
+  await expect(next).toHaveAttribute('aria-disabled', 'true');
+  const search = catalog.getByLabel('搜索来源流程');
+  await search.fill('申请审批');
+  await search.press('Enter');
+  await expect(catalog.getByRole('button', { name: '申请审批 · v1' })).toBeEnabled();
+  await expect(pager).toBeHidden();
+  await search.fill('');
+  await search.press('Enter');
+  await expect(current).toHaveValue('1');
+  await modal.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(open).toBeFocused();
+});
+
+for (const width of [390, 657, 1280]) {
+  test(`工作流重进草稿后首次点击打开节点，范围与预览不遮挡 @${width}`, async ({ consolePage: page }) => {
+    const { main, canvas } = await designer(page, true);
+    await main.getByText('创建新版本', { exact: true }).click();
+    await expect(page).toHaveURL(/request-review\/versions\/2\/designer/);
+    await main.getByRole('button', { name: '返回', exact: true }).click();
+    await page.setViewportSize({ width, height: 890 });
+    const row = main.getByRole('row').filter({ hasText: 'request-review' });
+    await row.getByRole('link', { name: '编辑草稿' }).click();
+    const node = canvas.getByText('填写申请', { exact: true }).first();
+    await node.click();
+    const open = canvas.getByRole('button', { name: '选择已有表单', exact: true });
+    await expect(open).toBeVisible();
+    await open.click();
+    const modal = canvas.getByRole('dialog', { name: '选择已有表单' });
+    const source = modal.getByRole('button', { name: '申请审批 · v1', exact: true });
+    await source.click();
+    await modal.getByRole('button', { name: '选择 填写申请' }).click();
+    await expect(modal.getByLabel('已核对信息')).toBeDisabled();
+    const catalog = modal.getByRole('region', { name: '表单来源流程' });
+    await expect
+      .poll(() =>
+        catalog.evaluate((el) => {
+          const scope = el.querySelector('.ant-select')!.getBoundingClientRect();
+          const search = el.querySelector('.ant-input-search')!.getBoundingClientRect();
+          return {
+            gap: Math.round(search.top - scope.bottom),
+            widthDifference: Math.round(search.width - scope.width)
+          };
+        })
+      )
+      .toEqual({ gap: 8, widthDifference: 0 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+    for (const area of [main, modal, catalog, modal.getByRole('region', { name: '选择表单与预览' })])
+      expect(await area.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const cancel = modal.getByRole('button', { name: /取\s*消/ });
+    await expect(cancel).toBeInViewport();
+    await expect(modal.getByRole('button', { name: '使用此表单' })).toBeInViewport();
+    await cancel.click();
+    await expect(open).toBeFocused();
+    await expect(main).toContainText('已保存');
+  });
+}
