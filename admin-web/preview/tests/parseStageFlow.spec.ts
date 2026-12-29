@@ -664,3 +664,102 @@ for (const [action, height] of [
     await expect(flow).toBeVisible();
   });
 }
+
+test('节点选择层无匹配项时正反向 Tab 留在搜索与关闭之间，不触发背后的流程快捷键', async ({ consolePage: page }) => {
+  const { flow, button } = await editFlow(page, true);
+  await button('在 root 添加节点').click();
+  await button('选择 SEQUENCE 节点').click();
+  await flow.getByText('画布', { exact: true }).click();
+  const add = button('在 root 添加节点');
+  await add.press('Enter');
+  const picker = flow.getByRole('dialog', { name: '选择 Flow 节点' });
+  const search = picker.getByRole('searchbox');
+  const close = button('关闭 Flow 节点选择器');
+  await search.fill('没有匹配的步骤类型');
+  await expect(picker.getByRole('status')).toContainText('没有匹配');
+  await search.press('Tab');
+  await expect(close).toBeFocused({ timeout: 2300 });
+  await close.press('Control+z');
+  await expect(picker).toBeVisible();
+  await close.press('Shift+Tab');
+  await expect(search).toBeFocused();
+  await search.fill('');
+  await search.press('Shift+Tab');
+  await expect(close).toBeFocused();
+  await close.press('Shift+Tab');
+  const last = picker.getByRole('button').last();
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport();
+  await last.press('Tab');
+  await expect(close).toBeFocused();
+  await close.press('Escape');
+  await expect(picker).toBeHidden();
+  await expect(add).toBeFocused();
+  await expect(button('在 sequence_1 添加节点')).toBeVisible();
+  await expect(button('重做')).toBeDisabled();
+});
+
+test('双击顺序连线能在两个步骤组间插入，Esc 和关闭回到来源，撤销重做保留顺序', async ({ consolePage: page }) => {
+  const { flow, button } = await editFlow(page, true);
+  const canvas = flow.getByRole('region', { name: /Flow 画布/ });
+  const add = button('在 root 添加节点');
+  const chooseStep = async (id: string) => {
+    await button('选择 SEQUENCE 节点').click();
+    await expect(flow.getByRole('textbox', { name: '节点 ID' })).toHaveValue(id);
+    await flow.getByText('画布', { exact: true }).click();
+    await expect(button('在 ' + id + ' 添加节点')).toBeVisible();
+  };
+  for (const step of ['sequence_1', 'sequence_2']) {
+    await add.click();
+    await chooseStep(step);
+  }
+  const source = button('在 sequence_1 的顺序输出 添加节点');
+  const target = button('在 sequence_2 添加节点');
+  const picker = flow.getByRole('dialog', { name: '选择 Flow 节点' });
+  async function openEdge() {
+    const from = await source.evaluate((el) => el.closest('.x6-node')!.getAttribute('data-cell-id'));
+    const to = await target.evaluate((el) => el.closest('.x6-node')!.getAttribute('data-cell-id'));
+    const edge = canvas.locator('.x6-edge[data-cell-id="' + from + '->' + to + '"] path[cursor="pointer"]');
+    // A straight vertical path has a zero-width bounding box, but its stroke receives pointer events.
+    const point = await edge.evaluate((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return {
+        x: x + width / 2,
+        y: y + height / 2,
+        hit: document.elementFromPoint(x + width / 2, y + height / 2) === el
+      };
+    });
+    expect(point.hit).toBe(true);
+    await page.mouse.dblclick(point.x, point.y);
+    await expect(picker).toContainText('添加至 sequence_1 · 之后');
+    await expect(picker.getByRole('searchbox')).toBeFocused();
+  }
+  for (const action of ['Escape', '关闭']) {
+    await openEdge();
+    if (action === 'Escape') await page.keyboard.press('Escape');
+    else await button('关闭 Flow 节点选择器').click();
+    await expect(picker).toBeHidden();
+    await expect(source).toBeFocused({ timeout: 2200 });
+    await expect(source).toBeInViewport();
+  }
+  await expect(source).toHaveAttribute('aria-keyshortcuts', 'Shift+Enter');
+  await source.press('Shift+Enter');
+  await expect(picker).toContainText('添加至 sequence_1 · 之后');
+  await page.keyboard.press('Escape');
+  await expect(source).toBeFocused();
+  await openEdge();
+  await chooseStep('sequence_3');
+  const order = async () =>
+    canvas
+      .getByRole('button', { name: /^在 sequence_\d+ 添加节点$/ })
+      .evaluateAll((buttons) =>
+        buttons
+          .sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y)
+          .map((b) => b.getAttribute('aria-label')?.split(' ')[1])
+      );
+  await expect.poll(order).toEqual(['sequence_1', 'sequence_3', 'sequence_2']);
+  await button('撤销').click();
+  await expect.poll(order).toEqual(['sequence_1', 'sequence_2']);
+  await button('重做').click();
+  await expect.poll(order).toEqual(['sequence_1', 'sequence_3', 'sequence_2']);
+});

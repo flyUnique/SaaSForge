@@ -98,7 +98,16 @@ export function FileParseFlowNodePicker({
       className="file-parse-flow-node-picker"
       style={position}
       onKeyDownCapture={(event) => {
-        if (event.key === 'Escape') {
+        if (event.key === 'Tab') {
+          // The surrounding modal also has controls, including a return action behind this picker.
+          const items = event.currentTarget.querySelectorAll<HTMLElement>('button:enabled, input:enabled');
+          const first = items[0], last = items[items.length - 1];
+          if (first && last && event.target === (event.shiftKey ? first : last)) {
+            event.preventDefault();
+            event.stopPropagation();
+            (event.shiftKey ? last : first).focus();
+          }
+        } else if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
           event.preventDefault();
           event.stopPropagation();
           onClose();
@@ -113,7 +122,6 @@ export function FileParseFlowNodePicker({
         <Button
           type="text"
           aria-label="关闭 Flow 节点选择器"
-          disabled={false}
           onClick={() => onClose()}
         >
           ×
@@ -125,7 +133,6 @@ export function FileParseFlowNodePicker({
         aria-label="搜索可添加的 Flow 节点"
         placeholder="搜索节点或已加载工具"
         value={query}
-        disabled={false}
         onChange={(event) => setQuery(event.target.value)}
       />
       <div className="file-parse-flow-node-picker__options">

@@ -22,6 +22,7 @@ type CardData = FlowCanvasNode & {
   selected: boolean;
   editable: boolean;
   onAdd: (anchor: FlowAddAnchor) => void;
+  onInsertAfter?: (anchor: FlowAddAnchor) => void;
   onSelect: () => void;
 };
 let registered = false;
@@ -78,11 +79,25 @@ function renderCard(cell: Cell) {
     for (const type of ['pointerdown', 'mousedown', 'touchstart']) {
       add.addEventListener(type, (event) => event.stopPropagation());
     }
+    const anchor = () => {
+      const bounds = add.getBoundingClientRect();
+      return { x: bounds.right + 8, y: bounds.top, trigger: add };
+    };
     add.addEventListener('click', (event) => {
       event.stopPropagation();
-      const bounds = add.getBoundingClientRect();
-      data.onAdd({ x: bounds.right + 8, y: bounds.top, trigger: add });
+      data.onAdd(anchor());
     });
+    const insertAfter = data.onInsertAfter;
+    if (insertAfter) {
+      add.title += ' · Shift + 回车在此步骤之后插入';
+      add.setAttribute('aria-keyshortcuts', 'Shift+Enter');
+      add.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter' || !event.shiftKey) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) insertAfter(anchor());
+      });
+    }
     card.append(add);
   }
   return card;
@@ -186,9 +201,16 @@ export const FileParseFlowCanvas = forwardRef<
     canvas.on('node:click', ({ node }) =>
       latest.current.onSelect(node.getData<CardData>().ownerKey)
     );
-    canvas.on('edge:dblclick', ({ edge }) => {
+    canvas.on('edge:dblclick', ({ edge, e }) => {
       const key = edge.getData<{ insertAfterKey?: string }>()?.insertAfterKey;
-      if (key && !latest.current.disabled) latest.current.onAdd(key, 'after');
+      if (!key || latest.current.disabled) return;
+      const source = canvas.findViewByCell(edge.getSourceCellId());
+      const trigger = source?.container.querySelector<HTMLButtonElement>('.file-parse-flow-card__add');
+      latest.current.onAdd(key, 'after', {
+        x: e.clientX + 8,
+        y: e.clientY,
+        trigger: trigger ?? undefined
+      });
     });
     canvas.on('scale', () => {
       followLayout.current = false;
@@ -235,45 +257,38 @@ export const FileParseFlowCanvas = forwardRef<
       .getCells()
       .filter((cell) => !nodeIds.has(cell.id) && !edgeIds.has(cell.id))
       .forEach((cell) => cell.remove());
+    const insertions = new Map(projection.edges.map(edge => [edge.source, edge.insertAfterKey]));
     for (const node of projection.nodes) {
-      let cell = canvas.getCellById(node.key);
-      if (!cell)
-        cell = canvas.addNode({
+      const afterKey = insertions.get(node.key);
+      const data: CardData = {
+        ...node,
+        selected: node.ownerKey === selected,
+        editable: !disabled,
+        onSelect: () => latest.current.onSelect(node.ownerKey),
+        onAdd: (anchor) => latest.current.onAdd(
+          node.ownerKey,
+          node.synthetic || node.type !== 'TOOL' ? 'inside' : 'after',
+          anchor
+        ),
+        onInsertAfter: afterKey
+          ? (anchor) => latest.current.onAdd(afterKey, 'after', anchor)
+          : undefined
+      };
+      const cell = canvas.getCellById(node.key);
+      if (cell?.isNode()) {
+        cell.size(node.width, node.height);
+        cell.setData(data, { overwrite: true });
+      } else if (!cell) {
+        canvas.addNode({
           id: node.key,
           shape: 'file-parse-flow-card',
           width: node.width,
           height: node.height,
           x: node.x + 48,
           y: node.y + 32,
-          data: {
-            ...node,
-            selected: node.ownerKey === selected,
-            editable: !disabled,
-            onSelect: () => latest.current.onSelect(node.ownerKey),
-            onAdd: (anchor: FlowAddAnchor) =>
-              latest.current.onAdd(
-                node.ownerKey,
-                node.synthetic || node.type !== 'TOOL' ? 'inside' : 'after',
-                anchor
-              )
-          }
+          data
         });
-      if (cell.isNode()) cell.size(node.width, node.height);
-      cell.setData(
-        {
-          ...node,
-          selected: node.ownerKey === selected,
-          editable: !disabled,
-          onSelect: () => latest.current.onSelect(node.ownerKey),
-          onAdd: (anchor: FlowAddAnchor) =>
-            latest.current.onAdd(
-              node.ownerKey,
-              node.synthetic || node.type !== 'TOOL' ? 'inside' : 'after',
-              anchor
-            )
-        },
-        { overwrite: true }
-      );
+      }
     }
     for (const edge of projection.edges) {
       const labels = edge.label

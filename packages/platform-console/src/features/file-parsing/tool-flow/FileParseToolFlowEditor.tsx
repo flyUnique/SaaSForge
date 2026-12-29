@@ -295,7 +295,8 @@ export const FileParseToolFlowEditor = forwardRef<
     setInsertion(undefined);
     if (restoreFocus)
       requestAnimationFrame(() => {
-        if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+        if (document.activeElement !== document.body) return;
+        (trigger?.isConnected ? trigger : toolbar.current)?.focus({ preventScroll: true });
       });
   }
   function add(type: FileParseFlowNodeType, tool?: FileParseToolOption) {
@@ -418,6 +419,7 @@ export const FileParseToolFlowEditor = forwardRef<
           className={`file-parse-flow-designer${libraryCollapsed ? ' is-library-collapsed' : ''}`}
           data-mobile-panel={mobilePanel}
           onKeyDown={(event) => {
+            if (picker) return;
             const target = event.target as HTMLElement;
             if (
               target.closest(
