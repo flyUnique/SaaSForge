@@ -638,3 +638,29 @@ test('长节点名的删除确认在窄屏可完整阅读，取消后仍保持�
   await expect(remove).toBeFocused();
   await expect(id).toHaveValue(name);
 });
+
+for (const [action, height] of [
+  ['返回配置', 800],
+  ['完成编排', 860],
+  ['Escape', 860]
+] as const) {
+  test(`缩窄窗口关闭编排后，原入口不会被抽屉底栏挡住 ${action}`, async ({ consolePage: page }) => {
+    const { flow, button, open } = await editFlow(page, true);
+    await page.setViewportSize({ width: 390, height });
+    if (action === 'Escape') await button('返回配置').press('Escape');
+    else await button(action).click();
+    await expect(flow).toBeHidden();
+    await expect(open).toBeFocused();
+    await expect(open).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() =>
+        open.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+        })
+      )
+      .toBe(true);
+    await page.keyboard.press('Enter');
+    await expect(flow).toBeVisible();
+  });
+}

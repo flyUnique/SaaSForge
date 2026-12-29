@@ -2,6 +2,7 @@ import { Alert, Button, Modal, Space, Typography } from 'antd';
 import { forwardRef, useId, useImperativeHandle, useRef, useState } from 'react';
 import type { FileParseFlowDefinition } from '../../../entities/file-parsing/toolFlowTypes';
 import type { FileParseStageCode } from '../../../entities/file-parsing/types';
+import { captureOverlayOpener } from '../../../shared/hooks/useOverlayFocusRestore';
 import { createFlowNode, flattenFlowNodes, validateFlowModel } from '../tool-flow/fileParseToolFlowModel';
 import { FileParseStageFlowAuthoring, type FileParseFlowAuthoringContext } from '../tool-flow/FileParseStageFlowAuthoring';
 import type { FileParseToolFlowEditorHandle } from '../tool-flow/FileParseToolFlowEditor';
@@ -14,6 +15,7 @@ export const FileParseStageFlowModal = forwardRef<FileParseToolFlowEditorHandle,
   const empty = useRef<FileParseFlowDefinition>({ schemaVersion: 'file-parse-tool-flow/v1', body: createFlowNode('SEQUENCE', 'root') });
   const flow = value ?? empty.current;
   const editor = useRef<FileParseToolFlowEditorHandle>(null);
+  const returnToStage = useRef<ReturnType<typeof captureOverlayOpener>>();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string>();
   const titleId = useId();
@@ -33,9 +35,16 @@ export const FileParseStageFlowModal = forwardRef<FileParseToolFlowEditorHandle,
   return <>
     <div className="file-parse-profile-flow-summary">
       <div><Typography.Text strong>阶段 Flow</Typography.Text><br /><Typography.Text type="secondary">{flattenFlowNodes(flow).length} 个节点 · 在独立弹框中编排</Typography.Text></div>
-      <Button disabled={false} aria-label={`${disabled ? '查看' : '编排'}${stageLabel(stageCode)} Flow`} onClick={() => setOpen(true)}>{disabled ? '查看 Flow' : '编排 Flow'}</Button>
+      <Button disabled={false} aria-label={`${disabled ? '查看' : '编排'}${stageLabel(stageCode)} Flow`} onClick={(event) => {
+        returnToStage.current = captureOverlayOpener(event.currentTarget);
+        setOpen(true);
+      }}>{disabled ? '查看 Flow' : '编排 Flow'}</Button>
     </div>
     <Modal className="file-parse-profile-flow-modal" title={<span id={titleId}>Flow 编排 · {stageLabel(stageCode)}<Typography.Text type="secondary" style={{display:'block',fontWeight:400,fontSize:12}}>返回后请保存配置草稿</Typography.Text></span>} aria-labelledby={titleId} open={open} width="min(1460px, calc(100vw - 24px))"
+      afterClose={() => {
+        returnToStage.current?.();
+        returnToStage.current = undefined;
+      }}
       style={{ top: 24 }} destroyOnHidden={false} maskClosable onCancel={() => setOpen(false)} styles={{ body: { height: 'min(760px, calc(100dvh - 190px))', overflow: 'hidden', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 } }}
       footer={<Space wrap><Button disabled={false} onClick={() => setOpen(false)}>返回配置</Button>{!disabled && <Button type="primary" onClick={() => { try { validate(); setOpen(false); } catch { /* Error remains in this modal. */ } }}>完成编排</Button>}</Space>}>
       {error && <Alert type="error" showIcon message={error} />}

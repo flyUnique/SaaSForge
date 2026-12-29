@@ -262,3 +262,22 @@ it('shows the start of a tall results region when its last row action disappears
   expect(results).toHaveFocus();
   expect(results.scrollIntoView).toHaveBeenCalledWith({ block: 'start', inline: 'nearest' });
 });
+
+it('reveals an opener clipped by the drawer footer without moving a fully visible opener', async () => {
+  render(<div className="ant-drawer-body"><button>编排</button></div>);
+  const opener = screen.getByRole('button');
+  const body = opener.parentElement!;
+  vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 60, 390, 540));
+  const rect = vi.spyOn(opener, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 615, 120, 32));
+  const scrollIntoView = vi.fn();
+  opener.scrollIntoView = scrollIntoView;
+  opener.focus();
+  const resume = captureOverlayOpener();
+  resume?.();
+  await Promise.resolve();
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', inline: 'nearest' });
+  rect.mockReturnValue(new DOMRect(20, 530, 120, 32));
+  resume?.();
+  await Promise.resolve();
+  expect(scrollIntoView).toHaveBeenCalledTimes(1);
+});

@@ -26,10 +26,17 @@ export function restoreOverlayFocus(
     const view = element.ownerDocument.defaultView;
     if (view && element.ownerDocument.activeElement === element) {
       const bounds = element.getBoundingClientRect();
-      if (bounds.top < 0 || bounds.bottom > view.innerHeight || bounds.left < 0 || bounds.right > view.innerWidth) {
-        // Aligning an opener above the viewport to the very top can hide it behind a sticky header.
-        // Centering a long list after removing a row can leave its heading several screens above focus.
-        const block = bounds.height > view.innerHeight ? 'start' : bounds.top < 0 ? 'center' : 'nearest';
+      // The parent overlay can clip its body above a fixed footer even inside the window.
+      const body = element.closest('.ant-drawer-body, .ant-modal-body')?.getBoundingClientRect();
+      const top = Math.max(0, body?.top ?? 0);
+      const bottom = Math.min(view.innerHeight, body?.bottom ?? view.innerHeight);
+      const left = Math.max(0, body?.left ?? 0);
+      const right = Math.min(view.innerWidth, body?.right ?? view.innerWidth);
+      if (bounds.top < top || bounds.bottom > bottom || bounds.left < left || bounds.right > right) {
+        // Leave room for the focus ring at a sticky header or overlay footer.
+        // A list taller than its viewport needs its heading at the top instead.
+        const clippedVertically = bounds.top < top || (body && bounds.bottom > bottom);
+        const block = bounds.height > bottom - top ? 'start' : clippedVertically ? 'center' : 'nearest';
         element.scrollIntoView?.({ block, inline: 'nearest' });
       }
     }
