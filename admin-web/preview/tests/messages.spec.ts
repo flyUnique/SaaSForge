@@ -219,6 +219,10 @@ test('手动发送按所选受众逐人生成记录，用户和角色重合时�
     await expect(rows.filter({ hasText: id })).toHaveCount(1);
   }
   await expect(rows.first()).toContainText('1028');
+  await openMenu(page, '/platform/messaging');
+  await main.getByText('发送目标', { exact: true }).click();
+  await rows.getByText('详情').click();
+  await expect(dialog).toContainText('保留任务目标：8');
 });
 
 test('协作组织在窄屏确认重发后核对回执，清除筛选仍可继续查看记录', async ({ entryPage: page }) => {

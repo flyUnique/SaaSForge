@@ -93,6 +93,7 @@ export function createNotificationHttp(tenantId: string, enqueue: Enqueue, resol
     const state = history(row, target, mode);
     histories.set(id, state);
     pending.set(job, state);
+    return job;
   }
   function settle() {
     for (const [job, state] of pending) {

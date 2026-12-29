@@ -110,7 +110,7 @@ export function createDeliveries(
     const prior = receipts.get(key);
     if (prior) return prior;
     if (!rendered.length) throw new MockFailure('没有匹配模板渠道的收件人');
-    const mode = messaging.deliveryMode(mqBindingCode);
+    const plan = messaging.planDelivery(mqBindingCode);
     // Validate every target first. A rejected callback must not leave partial deliveries behind.
     const targets = rendered.map((item) => {
       if (item.channel !== 'HTTP_CALLBACK') return;
@@ -152,8 +152,10 @@ export function createDeliveries(
         updatedAt: createdAt,
         versionNo: '1'
       };
-      if (callback) http.accept(row, callback, mode);
-      else if (!failed) {
+      if (callback) {
+        const job = http.accept(row, callback, plan.mode);
+        plan.admit(tenantId, job.jobId);
+      } else if (!failed) {
         const job = enqueue(
           'notification.send-delivery',
           'message_delivery',
@@ -162,7 +164,8 @@ export function createDeliveries(
           'SUCCEEDED',
           { deliveryId: id }
         );
-        job.triggerMode = mode;
+        job.triggerMode = plan.mode;
+        plan.admit(tenantId, job.jobId);
         job.idempotencyKey = 'notification:delivery:' + id;
       }
       list.unshift(row);

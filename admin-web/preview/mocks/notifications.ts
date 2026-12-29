@@ -133,7 +133,7 @@ export function createNotifications(
   const email = createEmailRenderer(describe, accounts.signatureAccount, sharedFile);
   const deliveries = createDeliveries(tenantId, messaging, enqueue, accounts.target);
   function validateRule(rule: Fields, owner: string | null) {
-    messaging.deliveryMode(rule.mqBindingCode);
+    messaging.planDelivery(rule.mqBindingCode);
     if (rule.triggerKind === 'ACTION' ? rule.triggerOutcome !== 'SUCCEEDED' : rule.triggerOutcome != null)
       throw new MockFailure('动作结果与触发类型不匹配', 400, 'NOTIFICATION_TRIGGER_INVALID');
     const bindings =

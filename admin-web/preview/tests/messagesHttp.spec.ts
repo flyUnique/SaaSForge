@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
-import { choose, login, openMenu, platform, selectMenu, test } from './console';
+import { choose, login, openMenu, platform, selectMenu, switchTenant, test } from './console';
+import { workspace } from './messagingWorkspace';
 
 async function callback(page: Page) {
   await openMenu(page, '/platform/messages');
@@ -351,6 +352,7 @@ test('停用后的事件规则允许干跑，禁止试发，返回投递记录�
   await page.getByText('放弃修改', { exact: true }).click();
   await main.getByText('发送消息记录', { exact: true }).click();
   await expect(main).toContainText('共 29 条');
+  await expect(await messagingTarget(page)).toContainText('保留任务目标：0');
 });
 
 test('已启用规则保存 HTTP 草稿后仍能试发，取消再确认发布只切换所选修订', async ({ consolePage: page }) => {
@@ -546,6 +548,9 @@ test('默认目标停用时阻止自动发送，明确取消默认后才允许�
   await main.locator('tr[data-row-key]:visible').first().getByText('详情').click();
   await dialog.getByText('异步任务 8001').click();
   await expect(dialog.getByText('THREAD', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(await messagingTarget(page)).toContainText('保留任务目标：0');
 });
 
 test('HTTP 端点停用后再启用，原发送事实保持不变，旧证明不能恢复到新修订', async ({ entryPage: page }) => {
@@ -618,4 +623,63 @@ test('消息连接停用后通知不能选择失效目标，恢复并取消默�
   await main.locator('tr[data-row-key]:visible').first().getByText('详情').click();
   await dialog.getByText('异步任务 8001').click();
   await expect(dialog.getByText('MQ', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(await messagingTarget(page)).toContainText('保留任务目标：1');
+});
+
+test('同应用两个租户任务完成后保留各自的 MQ 目标，取消默认与停用后仍阻止归档', async ({ consolePage: page }) => {
+  const main = page.locator('main');
+  const dialog = page.getByRole('dialog');
+  for (const tenant of ['演示租户', '研发租户']) {
+    if (tenant === '研发租户') await switchTenant(page, tenant);
+    await openMenu(page, '/platform/messages');
+    await main.getByText('手动发送').click();
+    await expect(dialog).toContainText('应用默认 MQ');
+    await dialog.getByLabel('业务类型 bizType').fill('task');
+    await dialog.getByLabel('业务 ID bizId').fill('task-http');
+    await bindCallback(page);
+    const now = Date.now();
+    await page.clock.setFixedTime(now);
+    await dialog.getByText('发送通知').click();
+    await expect(dialog).toBeHidden();
+    await page.clock.setFixedTime(now + 5000);
+    await main.locator('tr[data-row-key]:visible').first().getByText('详情').click();
+    await expect(dialog).toContainText('异步任务 8001');
+    await expect(dialog).toContainText('已发送');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    const target = await messagingTarget(page);
+    await expect(target).toContainText(tenant === '演示租户' ? '保留任务目标：1' : '保留任务目标：2');
+    await target.getByText('返回列表').click();
+    await expect(dialog).toBeHidden();
+  }
+  await switchTenant(page, '演示租户');
+  const { open, close, tab, drawer, operate } = await workspace(page);
+  await tab('消费订阅');
+  await open('应用任务订阅');
+  await operate('停用');
+  await expect(drawer).toContainText('期望状态停用');
+  await close();
+  await tab('发送目标');
+  await open('应用任务投递');
+  await drawer.getByText('取消默认', { exact: true }).click();
+  await page.getByText('确认取消默认', { exact: true }).click();
+  await expect(drawer).toContainText('默认目标否');
+  const verifyArchiveGuard = async () => {
+    await operate('停用');
+    await expect(drawer).toContainText('期望状态停用');
+    await expect(drawer).toContainText('待投递 Outbox：0；保留任务目标：2；活动订阅：0');
+    await operate('归档');
+    await expect(drawer).toContainText('配置操作失败');
+    await drawer.getByRole('button', { name: '刷新详情', exact: true }).first().click();
+    await expect(drawer).not.toContainText('配置操作失败');
+    await expect(drawer).toContainText('期望状态停用');
+    await expect(drawer).toContainText('保留任务目标：2');
+    await close();
+  };
+  await verifyArchiveGuard();
+  await tab('消息集群');
+  await open('应用事件集群');
+  await verifyArchiveGuard();
 });

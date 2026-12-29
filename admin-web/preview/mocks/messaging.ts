@@ -66,6 +66,7 @@ type Revision = Fields & {
   id: string;
   owner: MessagingOwner;
   revisionNo: string;
+  connectionId?: string;
   connection?: Reference;
   binding?: Reference;
 };
@@ -117,6 +118,15 @@ export function createMessaging(application: CredentialApplication, resources: E
         throw new MockFailure('RabbitMQ 消费订阅需要管理 API 地址和只读凭据');
     }
     return { root, revision };
+  }
+  // The App shares configuration across tenants, but task IDs belong to the tenant.
+  // Completed jobs keep their original binding revision even after a new default is selected.
+  const taskTargets = new Map<string, Revision>();
+  function retainedTaskTargets(item: Entry) {
+    const targets = Array.from(taskTargets.values());
+    if (item.kind === 'connections') return targets.filter((target) => target.connectionId === item.id).length;
+    if (item.kind === 'bindings') return targets.filter((target) => target.bindingId === item.id).length;
+    return 0;
   }
   function references(item: Entry, kind: 'bindings' | 'subscriptions') {
     return resources.filter((row) => {
@@ -387,7 +397,7 @@ export function createMessaging(application: CredentialApplication, resources: E
       if (op === 'references') {
         return {
           pendingOutbox: '0',
-          retainedTaskTargets: '0',
+          retainedTaskTargets: String(retainedTaskTargets(item)),
           activeSubscriptions: String(references(item, 'subscriptions')),
           brokerBacklog: 'UNKNOWN'
         };
@@ -441,6 +451,7 @@ export function createMessaging(application: CredentialApplication, resources: E
         if (item.defaultTarget || item.status !== 'DISABLED') throw new MockFailure('请先取消默认并停用');
         if (references(item, 'bindings') || references(item, 'subscriptions'))
           throw new MockFailure('配置仍被启用的发送目标或订阅引用', 409);
+        if (retainedTaskTargets(item)) throw new MockFailure('配置仍有保留的任务目标，不能归档', 409);
         item.status = 'ARCHIVED';
       } else if (op === 'drain') {
         if (item.status !== 'ACTIVE') throw new MockFailure('请先激活订阅', 409);
@@ -467,7 +478,7 @@ export function createMessaging(application: CredentialApplication, resources: E
     return view(item);
   };
   // A disabled default is still configured. Automatic delivery must not silently fall back to THREAD.
-  function deliveryOptions(selectedCode?: unknown) {
+  function deliverySelection(selectedCode?: unknown) {
     const bindings = resources.filter(
       (row) =>
         row.kind === 'bindings' &&
@@ -515,7 +526,7 @@ export function createMessaging(application: CredentialApplication, resources: E
       : bindings.some((item) => item.defaultTarget)
         ? 'UNAVAILABLE'
         : 'UNCONFIGURED';
-    return {
+    const options = {
       targets,
       selectedTarget: targets.find((item) => item.code === selectedCode) ?? null,
       defaultTarget,
@@ -524,13 +535,25 @@ export function createMessaging(application: CredentialApplication, resources: E
       canSelectTarget: true,
       mode: selectedCode || defaultState !== 'UNCONFIGURED' ? ('MQ' as const) : ('THREAD' as const)
     };
+    const target = selectedCode ? options.selectedTarget : defaultTarget;
+    const binding = target && bindings.find((row) => row.code === target.code);
+    return { options, revision: binding && active(binding) };
   }
-  function deliveryMode(code?: unknown) {
-    const options = deliveryOptions(code);
+  function deliveryOptions(code?: unknown) {
+    return deliverySelection(code).options;
+  }
+  function planDelivery(code?: unknown) {
+    const { options, revision } = deliverySelection(code);
     if (code && !options.selectedTarget) throw new MockFailure('指定 MQ 目标不可用或没有使用权限，请重新选择。');
     if (!code && options.defaultState === 'UNAVAILABLE')
       throw new MockFailure('应用默认 MQ 目标不可用，请恢复、改选或明确取消默认。');
-    return options.mode;
+    return {
+      mode: options.mode,
+      admit(tenantId: string, jobId: string) {
+        const key = tenantId + ':' + jobId;
+        if (revision && !taskTargets.has(key)) taskTargets.set(key, revision);
+      }
+    };
   }
-  return { handle, deliveryOptions, deliveryMode };
+  return { handle, deliveryOptions, planDelivery };
 }
