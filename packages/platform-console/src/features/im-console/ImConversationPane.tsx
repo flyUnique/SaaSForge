@@ -24,6 +24,7 @@ import { imDispatchLabels, memberLabel } from './imUi';
 import { imFirstBy, imMessageText, indexImMembers } from './imHelpers';
 import { imProvisionalText } from './imResponsePresentation';
 import { useImCurrentAvailability } from './useImCurrentAvailability';
+import { useImPageFocus } from './useImPageFocus';
 import { useImConversation } from './useImConversation';
 
 
@@ -104,6 +105,9 @@ export function ImConversationPane({ id, availability: initialAvailability, user
   const loadOlder = () => { scroll.holdPosition(); view.loadMessages(); };
   const [cancelBusy, setCancelBusy] = useState<string>();
   const [cancelRequested, setCancelRequested] = useState(new Set<string>());
+  const queuePage = useImPageFocus(view.dispatchesBusy, view.loadDispatches);
+  const memberPage = useImPageFocus(view.membersBusy, view.loadMembers);
+  const banner = detailsOpen && canReadConversation ? view.timelineError : view.error;
   const details = detailsState !== 'unopened' && <aside id={detailsId} className={`im-conversation-sidebar${useDetailsDrawer ? '' : ' im-conversation-context'}`}
     aria-label="会话管理与处理状态" hidden={!useDetailsDrawer && !detailsOpen}
     onFocusCapture={event => {
@@ -122,8 +126,8 @@ export function ImConversationPane({ id, availability: initialAvailability, user
       <strong>会话详情</strong>
       <Button ref={detailsClose} type="text" icon={<CloseOutlined />} aria-label="收起会话详情" title="收起会话详情" onClick={closeDetails} />
     </header>}
-    <Card className="im-panel" size="small" title="处理队列">
-      {view.dispatches.map((dispatch, index) => <div className="im-queue-row" key={dispatch.id}>
+    <Card {...queuePage.group} className="im-panel" size="small" title="处理队列">
+      {view.dispatches.map((dispatch, index) => <div {...queuePage.row} className="im-queue-row" key={dispatch.id}>
         <Tag color={dispatch.state === 'FAILED' ? 'error' : dispatch.agentState === 'WAITING_APPROVAL' ? 'warning' : ['COMPLETE', 'CANCELLED'].includes(dispatch.state) ? 'default' : 'processing'}>输入 {index + 1} · {imDispatchLabels[dispatch.agentState ?? dispatch.state] ?? dispatch.state}</Tag>
         {(dispatch.cancelRequested || cancelRequested.has(dispatch.id)) && dispatch.state !== 'CANCELLED' && <Tag color="warning">已请求取消，等待确认</Tag>}
         {dispatch.failureCode && <Tag color="error">{dispatch.failureCode}</Tag>}
@@ -132,13 +136,15 @@ export function ImConversationPane({ id, availability: initialAvailability, user
           void imApi.cancel(id, dispatch.id, view.signal()).then(() => { setCancelRequested((old) => new Set([...old, dispatch.id])); view.refresh(); }).catch(view.fail).finally(() => setCancelBusy(undefined));
         }}>取消此输入</Button>}
       </div>)}
-      {!view.dispatches.length && <p className="im-help">暂无可见队列输入</p>}
-      {view.moreDispatches && <Button onClick={view.loadDispatches}>加载更多队列输入</Button>}
+      {view.dispatchesError && <Alert type="error" message={view.dispatchesError} />}
+      {!view.dispatches.length && !view.dispatchesError && <p className="im-help">{view.dispatchesBusy ? '正在加载队列输入' : '暂无可见队列输入'}</p>}
+      {(view.moreDispatches || view.dispatchesError) && <Button {...queuePage.next}>{view.dispatchesError ? '重新加载队列输入' : '加载更多队列输入'}</Button>}
     </Card>
     <Collapse expandIcon={({ isActive }) => <RightOutlined aria-hidden="true" rotate={isActive ? 90 : 0} />} defaultActiveKey={['members']} items={[{ key: 'members', label: '当前成员', children: <>
-      <Space wrap>{view.members.map((member) => <Tag key={member.id}>{memberLabel(member)}{(nameCount.get(member.displayName) ?? 0) > 1 ? ` · ${member.principalId.slice(-6)}` : ''}{!member.active && '（已移除）'}</Tag>)}
-        {!view.members.length && <span className="im-help">暂无可显示成员</span>}
-        {view.moreMembers && <Button onClick={view.loadMembers}>加载更多成员</Button>}
+      <Space {...memberPage.group} wrap>{view.members.map((member) => <Tag key={member.id} {...memberPage.row}>{memberLabel(member)}{(nameCount.get(member.displayName) ?? 0) > 1 ? ` · ${member.principalId.slice(-6)}` : ''}{!member.active && '（已移除）'}</Tag>)}
+        {view.membersError && <Alert type="error" message={view.membersError} />}
+        {!view.members.length && !view.membersError && <span className="im-help">{view.membersBusy ? '正在加载成员' : '暂无可显示成员'}</span>}
+        {(view.moreMembers || view.membersError) && <Button key="load-members" {...memberPage.next}>{view.membersError ? '重新加载成员' : '加载更多成员'}</Button>}
         {availability.canManageMembers && <ImMemberControls key="member-controls" id={id} members={view.members} onChanged={view.revalidate} />}
       </Space>
     </> }]} />
@@ -159,7 +165,7 @@ export function ImConversationPane({ id, availability: initialAvailability, user
         aria-controls={canReadConversation && detailsState !== 'unopened' ? detailsId : undefined}
         onClick={event => detailsOpen ? closeDetails() : openDetails(event.currentTarget)}><span className="im-details-toggle__label">会话详情</span></Button>
     </>} />
-    {view.error && <Alert type="error" showIcon message={view.error} />}
+    {banner && <Alert type="error" showIcon message={banner} />}
     {currentAvailability.value && (!availability.enabled || !availability.canRead) && <Alert type="warning" showIcon message="当前会话读取权限已不可用" />}
     {currentAvailability.error && <Alert type="warning" showIcon message={currentAvailability.error} />}
     {canReadConversation && <>
@@ -193,7 +199,7 @@ export function ImConversationPane({ id, availability: initialAvailability, user
                   }}>加载更早消息</Button>
                   : <span className="im-help" style={{ alignSelf: 'center' }}>已到最早可见消息</span>}
               </div>}
-              {!view.error && <ThreadPrimitive.Empty><ImEmpty description="暂无可见消息" /></ThreadPrimitive.Empty>}
+              {!banner && <ThreadPrimitive.Empty><ImEmpty description="暂无可见消息" /></ThreadPrimitive.Empty>}
               <ThreadPrimitive.Messages>{({ message: entry }) => {
                 const message = view.timeline.byId.get(entry.id);
                 if (!message) {

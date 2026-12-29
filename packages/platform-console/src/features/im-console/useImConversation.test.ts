@@ -2,7 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { parseEvent } from '../../entities/im/events';
 import { fixtures } from '../../entities/im/fixtures.test-support';
-import { parseConversation, parseMember, parseMessage } from '../../entities/im/messages';
+import { parseConversation, parseDispatch, parseMember, parseMessage } from '../../entities/im/messages';
 import { ApiError } from '../../shared/api/httpClient';
 import { imAgUi } from '../../shared/api/im/imAgUi';
 import { imApi } from '../../shared/api/im/imApi';
@@ -124,4 +124,29 @@ it('batches a burst of queue events into one metadata refresh and drops schedule
   expect(api.conversation).toHaveBeenCalledTimes(3);
   expect(api.readState).toHaveBeenCalledTimes(3);
   expect(api.dispatches).toHaveBeenCalledTimes(3);
+});
+
+it('retries a failed queue refresh from the start and rechecks a previously empty tail without duplicating rows', async () => {
+  const api = mockConversation();
+  const page = Array.from({ length: 20 }, (_, index) => parseDispatch({ ...fixtures.dispatch, id: String(index + 1) }));
+  const added = parseDispatch({ ...fixtures.dispatch, id: '21' });
+  api.dispatches.mockResolvedValueOnce(page);
+  const { result } = renderHook(() => useImConversation(detail.id));
+  await act(async () => {});
+  await act(async () => { result.current.loadDispatches(); });
+  expect(result.current.moreDispatches).toBe(false);
+  api.dispatches.mockRejectedValueOnce(new Error('队列暂不可用'));
+  await act(async () => { result.current.refresh(); });
+  expect(result.current.dispatchesError).toBe('队列暂不可用');
+  expect(result.current.dispatchesBusy).toBe(false);
+  expect(result.current.dispatches).toEqual(page);
+  api.dispatches.mockResolvedValueOnce(page).mockResolvedValueOnce([added]);
+  await act(async () => { result.current.loadDispatches(); });
+  expect(api.dispatches.mock.calls.map(call => call[1]?.after)).toEqual(['0', '20', '0', '0', '20']);
+  expect(result.current.dispatchesError).toBe('');
+  expect(result.current.dispatches).toEqual([...page, added]);
+  expect(result.current.moreDispatches).toBe(true);
+  await act(async () => { result.current.loadDispatches(); });
+  expect(api.dispatches.mock.calls.at(-1)?.[1]?.after).toBe('21');
+  expect(result.current.moreDispatches).toBe(false);
 });

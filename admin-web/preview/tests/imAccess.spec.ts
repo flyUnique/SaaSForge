@@ -302,3 +302,76 @@ for (const operations of [false, true]) {
     }
   );
 }
+
+async function openTeamDetails(page: import('@playwright/test').Page) {
+  await login(page, '研发租户');
+  await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+  await platform(page);
+  await openMenu(page, '/platform/im');
+  await page.setViewportSize({ width: 360, height: 820 });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('加载更多会话').click();
+  await button('打开会话 · 82').click();
+  await button('会话详情').click();
+  const dialog = page.getByRole('dialog', { name: '会话详情' });
+  await expect(dialog).toBeVisible();
+  return { dialog, button: (name: string) => dialog.getByRole('button', { name, exact: true }) };
+}
+
+test('会话详情逐页浏览队列和成员，加载中不能重复提交，新增和末页都有可见焦点', async ({ entryPage: page }) => {
+  const { dialog, button } = await openTeamDetails(page);
+  const queue = dialog.locator('.im-queue-row');
+  const members = dialog.locator('.ant-collapse .ant-tag');
+  for (const [name, rows, endpoint] of [
+    ['队列输入', queue, /\/im\/conversations\/82\/dispatches$/],
+    ['成员', members, /\/im\/conversations\/82\/members$/]
+  ] as const) {
+    await expect(rows).toHaveCount(20);
+    const next = button('加载更多' + name);
+    const release = await holdRead(page, endpoint);
+    await next.click();
+    await expect(next).toBeDisabled({ timeout: 2000 });
+    await release();
+    await expect(rows).toHaveCount(22);
+    await expect(rows.nth(20)).toBeFocused();
+    await expect(rows.nth(20)).toBeInViewport();
+    await next.press('Enter');
+    await expect(next).toBeHidden();
+    await expect(rows).toHaveCount(22);
+    await expect(rows.last()).toBeFocused();
+    await expect(rows.last()).toBeInViewport();
+  }
+  await dialog.press('Escape');
+  await expect(page.getByRole('button', { name: '会话详情', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: '刷新状态', exact: true }).click();
+  await page.getByRole('button', { name: '会话详情', exact: true }).click();
+  await expect(queue).toHaveCount(22);
+  await expect(button('加载更多队列输入')).toBeHidden();
+});
+
+test('会话详情翻页中断可在抽屉内原位重试，慢响应不会抢走其他操作的焦点', async ({ entryPage: page }) => {
+  const { dialog, button } = await openTeamDetails(page);
+  const queue = dialog.locator('.im-queue-row');
+  const members = dialog.locator('.ant-collapse .ant-tag');
+  for (const [name, rows, endpoint] of [
+    ['队列输入', queue, /\/im\/conversations\/82\/dispatches$/],
+    ['成员', members, /\/im\/conversations\/82\/members$/]
+  ] as const) {
+    await expect(rows).toHaveCount(20);
+    await interrupt(page, endpoint, 'send', 'GET');
+    await button('加载更多' + name).press('Enter');
+    const retry = button('重新加载' + name);
+    await expect(retry).toBeFocused({ timeout: 2400 });
+    await expect(dialog.getByRole('alert').first()).toBeVisible();
+    await expect(rows).toHaveCount(20);
+    const release = await holdRead(page, endpoint);
+    await retry.click();
+    await expect(retry).toBeDisabled();
+    const other = button('管理会话成员');
+    await other.focus();
+    await release();
+    await expect(rows).toHaveCount(22);
+    await expect(other).toBeFocused();
+    await expect(retry).toBeHidden();
+  }
+});

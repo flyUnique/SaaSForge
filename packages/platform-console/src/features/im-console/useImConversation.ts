@@ -31,6 +31,8 @@ export function useImConversation(id: string) {
   const [historyLoading, setHistoryLoading] = useState(true);
   const [membersLoading, setMembersLoading] = useState(true);
   const [olderMessages, setOlderMessages] = useState<'available' | 'start'>();
+  const [membersBusy, setMembersBusy] = useState(true);
+  const [dispatchesBusy, setDispatchesBusy] = useState(true);
   const [moreMembers, setMoreMembers] = useState(true);
   const [moreDispatches, setMoreDispatches] = useState(true);
   const runtime = useRef<{ abort: AbortController; current: () => boolean; refresh: () => void; accepted: (result: ImAcceptance) => void; markRead: (sequence?: string) => void; revalidate: () => void; messages: () => void; members: () => void; dispatches: () => void; fail: (e: unknown) => void }>();
@@ -44,8 +46,9 @@ export function useImConversation(id: string) {
     let latestMetadata = 0;
     let readOrder = 0; const messageReads = new Map<string, number>(); let messagesCursor = '0'; let oldestCursor = '0'; let historyReady = false; let newerBusy = false; let membersCursor = '0'; let dispatchCursor = '0';
     let watermarkBusy = false; let displayedSequence: string | undefined; let watermarkReadOrder = 0;
-    let messagesBusy = false; let membersBusy = false; let dispatchBusy = false;
-    let dispatchPages = 1; let dispatchRefreshPending = false;
+    let messagesBusy = false; let readingMembers = false; let dispatchBusy = false;
+    let dispatchPages = 0; let dispatchExhausted = false;
+    let dispatchRefreshPending = false; let retryDispatchRefresh = false;
     const trackedDispatches = new Set<string>();
     let messagesRequest: AbortController | undefined;
     const pendingMessages = new Map<string, number>();
@@ -154,8 +157,8 @@ export function useImConversation(id: string) {
       }
     }
     async function loadMembers() {
-      if (membersBusy || !current()) return;
-      membersBusy = true; membersRetryPending = false; const epoch = generation;
+      if (readingMembers || !current()) return;
+      readingMembers = true; setMembersBusy(true); membersRetryPending = false; const epoch = generation;
       const query = { after: membersCursor, limit: 20 };
       const concurrentSnapshot = (e: unknown) => e instanceof ApiError && e.status === 409 && e.code === 'IM_CONCURRENT_CHANGE';
       try {
@@ -179,21 +182,24 @@ export function useImConversation(id: string) {
           setMembersError(concurrentSnapshot(e) ? '成员状态刚刚发生变化，请刷新状态重新读取' : imError(e));
         }
       } finally {
-        if (current() && epoch === generation) { membersBusy = false; setMembersLoading(false); }
+        if (current() && epoch === generation) { readingMembers = false; setMembersBusy(false); setMembersLoading(false); }
       }
     }
     async function loadDispatches(reset = false) {
       if (!current()) return;
       if (dispatchBusy) { if (reset) dispatchRefreshPending = true; return; }
-      dispatchBusy = true; const epoch = generation;
+      dispatchBusy = true; setDispatchesBusy(true); const epoch = generation;
       try {
         const rows: ImDispatch[] = []; let cursor = reset ? '0' : dispatchCursor; let more = true;
-        // Recheck every loaded page; a refresh must not drop the later queue pages.
-        for (let page = 0; page < (reset ? dispatchPages : 1); page++) {
+        // Replay the terminal probe too. An unchanged refresh must not bring back a dead next button.
+        const depth = reset ? Math.max(1, dispatchPages + Number(dispatchExhausted)) : 1;
+        let populated = 0;
+        for (let page = 0; page < depth; page++) {
           const batch = await imApi.dispatches(id, { after: cursor, limit: 20 }, epoch.signal);
           if (!current() || epoch !== generation) return;
           const next = imCursors.ids(batch, cursor);
           more = batch.length > 0 && BigInt(next) > BigInt(cursor);
+          if (more) populated++;
           rows.push(...batch); cursor = next;
           if (!more) break;
         }
@@ -204,14 +210,18 @@ export function useImConversation(id: string) {
           return batch.filter(row => row.id === target);
         }));
         if (!current() || epoch !== generation) return;
-        dispatchCursor = cursor; if (!reset && rows.length) dispatchPages++;
+        dispatchCursor = cursor; dispatchPages = (reset ? 0 : dispatchPages) + populated;
+        dispatchExhausted = !more; retryDispatchRefresh = false;
         setMoreDispatches(more);
         const refreshed = [...rows, ...targeted.flat()];
         setDispatches((old) => [...new Map([...(reset ? [] : old), ...refreshed].map((row) => [row.id, row])).values()]);
         setDispatchesError('');
-      } catch (e) { readFailure(e, epoch, setDispatchesError); } finally {
+      } catch (e) {
+        if (epoch === generation && current()) retryDispatchRefresh = reset;
+        readFailure(e, epoch, setDispatchesError);
+      } finally {
         if (epoch === generation && current()) {
-          dispatchBusy = false;
+          dispatchBusy = false; setDispatchesBusy(false);
           if (dispatchRefreshPending) {
             dispatchRefreshPending = false;
             schedule(() => { if (epoch === generation) void loadDispatches(true); }, 0);
@@ -305,20 +315,20 @@ export function useImConversation(id: string) {
       authority = undefined;
       conversationVersion = undefined;
       messagesRequest = undefined;
-      messagesBusy = membersBusy = dispatchBusy = newerBusy = watermarkBusy = false;
+      messagesBusy = readingMembers = dispatchBusy = newerBusy = watermarkBusy = false;
       dispatchRefreshPending = reloadPending = false;
       pendingMessages.clear(); messageErrors.clear(); setMessageError('');
       historyRetryPending = false; catchUpRetryPending = false; setMessagesError(''); setCatchUpError('');
       setHistoryLoading(true); setMembersLoading(true); setOlderMessages(undefined);
       setMoreMembers(false); setMoreDispatches(false); setMetadataError(''); setDispatchesError('');
-      trackedDispatches.clear(); dispatchPages = 1;
+      trackedDispatches.clear(); dispatchPages = 0; dispatchExhausted = retryDispatchRefresh = false;
       displayedSequence = undefined; setReadError(''); setMembersError(''); membersRetryPending = false;
       for (const anchor of provisionalGuard.anchors()) provisionalGuard.forget(anchor.runId!);
       messageReads.clear(); replayMessages.clear(); messagesCursor = '0'; oldestCursor = '0'; historyReady = false; membersCursor = '0'; dispatchCursor = '0';
       setConversation(undefined); setTimeline(emptyImTimeline()); setMembers([]); setDispatches([]); setReadState(undefined);
       reload(); void loadMessages(); void loadMembers();
     };
-    runtime.current = { abort, current, refresh, accepted: result => { trackDispatch(result.dispatchId); void loadMessage(result.messageId); reload(); }, markRead: sequence => { void markRead(sequence); }, revalidate, messages: () => { void loadMessages(); }, members: () => { void loadMembers(); }, dispatches: () => { void loadDispatches(); }, fail };
+    runtime.current = { abort, current, refresh, accepted: result => { trackDispatch(result.dispatchId); void loadMessage(result.messageId); reload(); }, markRead: sequence => { void markRead(sequence); }, revalidate, messages: () => { void loadMessages(); }, members: () => { void loadMembers(); }, dispatches: () => { void loadDispatches(retryDispatchRefresh); }, fail };
     reload(); void loadMessages(); void loadMembers();
     const provisionalGuard = createImProvisionalGuard(id, { signal: abort.signal, current,
       verify: (anchor, verdict, error) => setTimeline((state) => verifyImProvisional(state, anchor, verdict, error)),
@@ -386,7 +396,11 @@ export function useImConversation(id: string) {
   useEffect(() => {
     if (highestDisplayed) runtime.current?.markRead(highestDisplayed);
   }, [id, highestDisplayed]);
-  return { conversation, members, dispatches, readState, timeline, error: error || messageError || messagesError || catchUpError || dispatchesError || metadataError || membersError || readError, blocked, connection, historyLoading, membersLoading, membersFailed: Boolean(membersError), olderMessages, moreMembers, moreDispatches,
+  const primaryError = error || messageError || messagesError || catchUpError;
+  return { conversation, members, dispatches, readState, timeline,
+    error: primaryError || dispatchesError || metadataError || membersError || readError,
+    timelineError: primaryError || metadataError || readError,
+    dispatchesError, membersError, membersBusy, dispatchesBusy, blocked, connection, historyLoading, membersLoading, membersFailed: Boolean(membersError), olderMessages, moreMembers, moreDispatches,
     loadMessages: () => runtime.current?.messages(), loadMembers: () => runtime.current?.members(), loadDispatches: () => runtime.current?.dispatches(),
     accepted: (result: ImAcceptance) => runtime.current?.accepted(result), revalidate: () => runtime.current?.revalidate(), refresh: () => runtime.current?.refresh(), fail: (e: unknown) => runtime.current?.fail(e), signal: () => runtime.current?.abort.signal };
 }
