@@ -1,3 +1,4 @@
+import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
 import { CopyableText } from '../../shared/design/CopyableText';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { FilterPanel } from '../../shared/design/FilterPanel';
@@ -6,7 +7,7 @@ import { HttpCallbackDialog } from './HttpCallbackDialog';
 import { CredentialSelect } from '../credentials/CredentialSelect';
 import { CredentialConnectionSelect } from '../credentials/CredentialConnectionSelect';
 import type { CredentialKind } from '../../entities/credential/types';
-import { Alert, App, Button, Card, Col, ConfigProvider, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Typography } from 'antd';
+import { Alert, App, Button, Card, Col, ConfigProvider, Form, Input, Modal, Row, Select, Space, Switch, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { HttpAuthType, HttpEndpointProfile, HttpMethod, HttpProfilePayload } from '../../entities/http-profile/types';
@@ -189,9 +190,9 @@ function ProfilePanel({ canRead, canWrite, canUseMaterial, canPrivate }: ReturnT
                   </Form.Item>
                 </Col>
                 <Col xs={24} sm={12}>
-                  <Form.Item label="超时秒数" name="timeoutSeconds" extra="范围 1–300 秒。调用方默认最多接收 1 MiB 响应。" rules={[{ required: true, type: 'integer', min: 1, max: 300, message: '请输入 1 至 300 的整数' }]}>
-                    <InputNumber aria-label="超时秒数" inputMode="numeric" aria-valuemin={1} aria-valuemax={300} style={{ width: '100%' }} />
-                  </Form.Item>
+                  <IntegerFormItem name="timeoutSeconds" label="超时秒数" max={300}
+                    extra="范围 1–300 秒。调用方默认最多接收 1 MiB 响应。"
+                    inputProps={{ 'aria-label': '超时秒数', style: { width: '100%' } }} />
                 </Col>
               </Row>
               <Form.Item label="允许私网" name="allowPrivateNetwork" valuePropName="checked" extra={!canPrivate ? '当前账号没有私网访问配置权限。' : undefined}>

@@ -2,6 +2,7 @@ import { expect } from '@playwright/test';
 import { createCacheCatalog } from '../mocks/cache';
 import type { Fields } from '../mocks/runtime';
 import { choose, login, openMenu, platform, switchTenant, test } from './console';
+import { interrupt } from './mockTransport';
 
 test('缓存覆盖草稿发布、历史恢复生成新草稿，切换全局策略不串读', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/cache-policies');
@@ -366,7 +367,8 @@ test('应用缓存的容量和单条上限联动校验，切换同应用租户�
   await capacity.fill('512');
   await entry.fill('513');
   await editor.locator('#maximumEntries').fill('253');
-  await editor.locator('#negativeTtlSeconds').fill('9');
+  await expect(editor.locator('#negativeTtlSeconds')).toBeDisabled();
+  await editor.locator('#redisTtlSeconds').fill('91');
   await save.click();
   await expect(editor).toContainText('单条上限不能超过本地容量');
   await expect(entry).toBeFocused();
@@ -384,7 +386,8 @@ test('应用缓存的容量和单条上限联动校验，切换同应用租户�
   await expect(capacity).toHaveValue('1024');
   await expect(entry).toHaveValue('513');
   await expect(editor.locator('#maximumEntries')).toHaveValue('253');
-  await expect(editor.locator('#negativeTtlSeconds')).toHaveValue('9');
+  await expect(editor.locator('#negativeTtlSeconds')).toHaveValue('0');
+  await expect(editor.locator('#redisTtlSeconds')).toHaveValue('91');
   await close.click();
   await expect(edit).toBeFocused();
   await switchTenant(page, '演示租户');
@@ -398,8 +401,8 @@ test('应用缓存的容量和单条上限联动校验，切换同应用租户�
   await history.getByRole('button', { name: '关闭' }).click();
   await main.getByText('全局策略', { exact: true }).click();
   await edit.click();
-  await expect(capacity).toHaveValue('10485760');
-  await expect(entry).toHaveValue('65536');
+  await expect(capacity).toHaveValue('16777216');
+  await expect(entry).toHaveValue('524288');
 });
 
 test('缓存策略的草稿、发布、版本恢复与运行修订按应用隔离，显式全局策略在应用间共享', () => {
@@ -419,11 +422,23 @@ test('缓存策略的草稿、发布、版本恢复与运行修订按应用隔�
   const a = forApp('10');
   const b = forApp('20');
   const list = '/cache/policies';
-  const editor = list + '/workflow-template';
-  const revisions = '/metadata-changes/CACHE_POLICY/workflow-template/revisions';
+  const editor = list + '/metadata-workflow-template-content';
+  const revisions = '/metadata-changes/CACHE_POLICY/metadata-workflow-template-content/revisions';
   const [first] = a(list) as Fields[];
   const policy = { ...(first.policy as Fields), localTtlSeconds: 74 };
   const draft = { policy, expectedVersion: '1' };
+  for (const invalid of [
+    { localTtlSeconds: 301 },
+    { redisTtlSeconds: 0 },
+    { negativeTtlSeconds: 1 },
+    { maximumEntries: 10001 },
+    { maximumEntryBytes: 1048577 },
+    { maximumWeightBytes: '16777217' },
+    { localTtlSeconds: 1.5 }
+  ]) {
+    expect(() => a(editor, 'APP', 'PUT', { ...draft, policy: { ...policy, ...invalid } })).toThrow('场景');
+  }
+  expect(a(list)).toMatchObject([{ versionNo: '1', policy: { localTtlSeconds: 30 } }]);
   const { metadataRevisionId } = a(editor, 'APP', 'PUT', draft) as Fields;
   const version = revisions + '/' + String(metadataRevisionId);
   expect(a(list)).toMatchObject([{ appId: '10', policy, versionNo: '2' }]);
@@ -515,4 +530,97 @@ test('按本地时间填写法律保留，校验过期值，确认后按秒刷�
   await expect(row).not.toContainText('已到期');
   await expect(row.getByRole('button', { name: '释放保留' })).toHaveCount(0);
   await expect(target).toBeVisible();
+});
+
+test('缓存目录按场景编码列出全部正文，历史与业务单条上限独立，失焦和提交都不改写越界输入', async ({
+  consolePage: page
+}) => {
+  await openMenu(page, '/platform/cache-policies');
+  const rows = page.locator('main tr[data-row-key]').filter({ has: page.getByText('配置', { exact: true }) });
+  await expect(rows).toHaveCount(28);
+  await expect(rows.first()).toContainText('ai-prompt-content');
+  await expect(rows.last()).toContainText('metadata-workflow-template-content');
+  await expect(rows.filter({ hasText: '消息发送目标修订' })).toContainText('metadata-messaging-binding-content');
+  const history = rows.filter({ hasText: 'metadata-version-content' });
+  await history.getByText('配置', { exact: true }).click();
+  const editor = page.getByRole('dialog', { name: '元数据历史正文' });
+  const local = editor.getByRole('spinbutton', { name: 'L1 TTL（秒）' });
+  const redis = editor.getByRole('spinbutton', { name: 'L2 TTL（秒）' });
+  const count = editor.getByRole('spinbutton', { name: '最多条数' });
+  const size = editor.getByRole('spinbutton', { name: '单条上限（字节）' });
+  const save = editor.getByText('保存草稿');
+  await expect(editor.getByRole('spinbutton', { name: '空结果 TTL（秒）' })).toBeDisabled();
+  await expect(local).toHaveValue('60');
+  await expect(redis).toHaveValue('300');
+  await expect(count).toHaveValue('10000');
+  await expect(size).toHaveValue('524288');
+  await local.fill('301');
+  await redis.fill('1.5');
+  await count.fill('10001');
+  await size.fill('524289');
+  await save.click();
+  await expect(local).toBeFocused();
+  await expect(local).toHaveValue('301');
+  await expect(redis).toHaveValue('1.5');
+  await expect(count).toHaveValue('10001');
+  await expect(size).toHaveValue('524289');
+  await expect(editor.getByText('请输入 1 至 300 的整数')).toHaveCount(2);
+  await expect(editor.getByText('请输入 1 至 10000 的整数')).toBeVisible();
+  await expect(editor.getByText('请输入 1 至 524288 的整数')).toBeVisible();
+  await expect(history).not.toContainText('有待发布草稿');
+  await local.fill('300');
+  await redis.fill('1');
+  await count.fill('10000');
+  await size.fill('524288');
+  await editor.getByRole('radio', { name: 'TIERED' }).check();
+  await editor.getByRole('switch', { name: 'Redis 故障时允许回源' }).click();
+  await save.click();
+  await expect(history).toContainText('有待发布草稿');
+  await expect(editor.getByRole('button', { name: '保存草稿' })).toBeFocused();
+  await expect(editor.getByText('草稿已保存，发布后生效')).toBeInViewport();
+  await editor.getByRole('button', { name: '关闭' }).click();
+  await expect(history.getByText('配置', { exact: true })).toBeInViewport();
+  await history.getByText('配置', { exact: true }).click();
+  await expect(editor.getByRole('radio', { name: 'TIERED' })).toBeChecked();
+  await expect(editor.getByRole('switch', { name: 'Redis 故障时允许回源' })).not.toBeChecked();
+  await expect(redis).toHaveValue('1');
+  await editor.getByRole('button', { name: '关闭' }).click();
+  const report = rows.filter({ hasText: 'metadata-report-version-content' });
+  await report.getByText('配置', { exact: true }).click();
+  const form = page.getByRole('dialog', { name: '报表版本正文' });
+  await expect(form.getByRole('radio', { name: 'LOCAL' })).toBeChecked();
+  await form.locator('#maximumEntryBytes').fill('1048576');
+  await form.getByText('保存草稿').click();
+  await expect(report).toContainText('有待发布草稿');
+});
+
+test('缓存配置保存失败保留输入，重新编辑清除旧提示，成功后键盘焦点留在保存按钮', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/cache-policies');
+  const row = page.getByRole('row').filter({ hasText: 'ai-prompt-content' });
+  await row.getByText('配置', { exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'AI 提示词正文' });
+  const ttl = form.locator('#localTtlSeconds');
+  const save = form.getByRole('button', { name: '保存草稿' });
+  await ttl.fill('82');
+  await interrupt(page, /\/cache\/policies\/ai-prompt-content$/, 'send', 'PUT');
+  await save.press('Enter');
+  const failed = form.getByText(/保存结果未确认|保存失败/);
+  await expect(failed).toBeInViewport();
+  await expect(ttl).toHaveValue('82');
+  await expect(save).toBeFocused();
+  await expect(row).not.toContainText('有待发布草稿');
+  await ttl.fill('83');
+  await expect(failed).toBeHidden();
+  await save.press('Enter');
+  const saved = form.getByText('草稿已保存，发布后生效');
+  await expect(saved).toBeInViewport();
+  await expect(save).toBeFocused();
+  await expect(row).toContainText('有待发布草稿');
+  await ttl.fill('84');
+  await expect(saved).toBeHidden();
+  await form.getByRole('button', { name: '关闭' }).click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(form).toBeHidden();
+  await row.getByText('配置', { exact: true }).click();
+  await expect(ttl).toHaveValue('83');
 });

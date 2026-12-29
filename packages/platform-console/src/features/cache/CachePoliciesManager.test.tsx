@@ -146,8 +146,9 @@ it('recreates a deleted policy using the retained publication version', async ()
   fireEvent.click(await screen.findByRole('button', { name: '配置' }));
   fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
   await waitFor(() => expect(saveCachePolicy).toHaveBeenCalledWith('APP', 'content', expect.any(Object), '8'));
-  const notice = await screen.findByText('草稿已保存，发布后生效');
-  expect(notice.closest('.ant-message')).not.toBeNull();
+  const editor = within(screen.getByRole('dialog'));
+  expect(await editor.findByRole('status')).toHaveTextContent('草稿已保存，发布后生效');
+  await waitFor(() => expect(editor.getByRole('button', { name: '保存草稿' })).toHaveFocus());
 });
 
 it('refuses to edit old content using a concurrently advanced publication token', async () => {

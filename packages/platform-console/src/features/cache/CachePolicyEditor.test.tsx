@@ -58,3 +58,25 @@ it('rechecks the entry limit when the local capacity changes', async () => {
     expect.objectContaining({ maximumWeightBytes: '1024', maximumEntryBytes: 1024 }), '0'
   ));
 });
+
+it('honors the scene flag for negative entries and leaves invalid TTLs editable until corrected', async () => {
+  const save = vi.fn().mockResolvedValue({ configurationStatus: 'DRAFT' });
+  const { rerender } = render(<CachePolicyEditor scene={scene} canWrite onSave={save} />);
+  const negative = () => screen.getByRole('spinbutton', { name: /空结果 TTL/ });
+  expect(negative()).toBeDisabled();
+  expect(negative()).toHaveValue('0');
+  const optional = { ...scene, exactReadOnlyContent: false, allowNegative: true };
+  rerender(<CachePolicyEditor scene={optional} canWrite onSave={save} />);
+  expect(negative()).toBeEnabled();
+  for (const invalid of ['-1', '0.5', '301']) {
+    fireEvent.change(negative(), { target: { value: invalid } });
+    fireEvent.blur(negative());
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+    expect(await screen.findByText('请输入 0 至 300 的整数')).toBeVisible();
+    expect(negative()).toHaveValue(invalid);
+    expect(save).not.toHaveBeenCalled();
+  }
+  fireEvent.change(negative(), { target: { value: '300' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ negativeTtlSeconds: 300 }), '0'));
+});

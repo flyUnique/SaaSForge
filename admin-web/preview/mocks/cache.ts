@@ -1,36 +1,10 @@
 import { historyResult, publicationActions } from './history';
 import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 import type { CachePolicy } from '../../../packages/platform-console/src/entities/cache/types';
+import { cacheScenes as scenes, validateCachePolicy } from './cacheScenes';
 
 const now = () => new Date().toISOString();
-const defaultPolicy: CachePolicy = {
-  mode: 'LOCAL',
-  localTtlSeconds: 60,
-  redisTtlSeconds: 300,
-  negativeTtlSeconds: 0,
-  maximumEntries: 1000,
-  maximumWeightBytes: '10485760',
-  maximumEntryBytes: 65536,
-  allowSourceFallback: true
-};
-const scenes = [
-  ['workflow-template', '工作流模板正文', 'WORKFLOW_TEMPLATE'],
-  ['report', '报表正文', 'REPORT'],
-  ['history', '元数据历史正文']
-].map(([code, displayName, resourceType]) => ({
-  code,
-  displayName,
-  resourceType,
-  exactReadOnlyContent: true,
-  defaultPolicy,
-  allowedModes: ['OFF', 'LOCAL', 'REDIS', 'TIERED'],
-  maximumTtlSeconds: 3600,
-  maximumEntries: 10000,
-  maximumWeightBytes: '104857600',
-  maximumEntryBytes: 1048576,
-  allowNegative: true,
-  redisAvailable: true
-}));
+const workflow = record(scenes, (item) => item.resourceType === 'WORKFLOW_TEMPLATE');
 
 type Change = {
   id: string;
@@ -81,14 +55,14 @@ export function createCacheCatalog() {
       const key = scope === 'APP' ? appId : scope;
       if (runtimeRevisions.has(key)) continue;
       runtimeRevisions.set(key, '1');
-      const initial = create(scope, scenes[0].code);
+      const initial = create(scope, workflow.code);
       initial.versionNo = '1';
       initial.publishedRevisionId = next();
       initial.changes.push({
         id: initial.publishedRevisionId,
         createdAt: now(),
         operation: 'CREATE',
-        policy: { ...defaultPolicy, localTtlSeconds: scope === 'APP' ? 30 : 120 }
+        policy: { ...workflow.defaultPolicy, localTtlSeconds: scope === 'APP' ? 30 : 120 }
       });
     }
     return (request: DemoRequest) => {
@@ -183,8 +157,7 @@ export function createCacheCatalog() {
         op === 'restore' ? record(current?.changes ?? [], (item) => item.id === body.metadataRevisionId) : undefined;
       const policy = source ? source.policy : (body.policy as CachePolicy | undefined);
       if (!policy && (method !== 'DELETE' || scope !== 'APP')) throw new MockFailure('请选择有效的策略');
-      if (policy && BigInt(policy.maximumEntryBytes) > BigInt(policy.maximumWeightBytes))
-        throw new MockFailure('单条上限不能超过本地容量');
+      if (policy) validateCachePolicy(scene, policy);
       const head = current ?? create(scope, scene.code);
       const revisionId = next();
       head.changes.push({

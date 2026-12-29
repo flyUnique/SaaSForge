@@ -1,0 +1,24 @@
+import { Form, InputNumber } from 'antd';
+import type { FormItemProps, InputNumberProps } from 'antd';
+
+type Props = Pick<FormItemProps, 'name' | 'label' | 'dependencies' | 'extra' | 'rules'> & {
+  min?: number;
+  max: number;
+  inputProps?: Pick<InputNumberProps, 'aria-label' | 'disabled' | 'style'>;
+};
+
+/** Validate the entered number in Form. InputNumber min/max/precision would silently change it on blur. */
+export function IntegerFormItem({ label, min = 1, max, inputProps, rules = [], ...item }: Props) {
+  return (
+    <Form.Item
+      {...item}
+      label={label}
+      rules={[
+        { required: true, type: 'integer', min, max, message: `请输入 ${min} 至 ${max} 的整数` },
+        ...rules
+      ]}
+    >
+      <InputNumber inputMode="numeric" aria-valuemin={min} aria-valuemax={max} {...inputProps} />
+    </Form.Item>
+  );
+}

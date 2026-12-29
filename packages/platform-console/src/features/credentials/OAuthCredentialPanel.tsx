@@ -1,3 +1,4 @@
+import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
 import { isCredentialActive } from '../../entities/credential/expiry';
 import { CopyableText } from '../../shared/design/CopyableText';
 import { useConfirmAction } from '../../shared/design/useFeedback';
@@ -9,7 +10,7 @@ import { formatDateTime } from '../../shared/utils/dateTime';
 import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { OAuthCertificateBindings } from './OAuthCertificateBindings';
-import { Alert, Button, Col, Collapse, ConfigProvider, Descriptions, Divider, Form, Input, InputNumber, Row, Select, Space, Switch, Tag, Typography } from 'antd';
+import { Alert, Button, Col, Collapse, ConfigProvider, Descriptions, Divider, Form, Input, Row, Select, Space, Switch, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Credential, CredentialConnection, OAuthConfiguration, OAuthRegistration } from '../../entities/credential/types';
 import { createCredentialConnection, credentialAuthorizationStatus, getOAuthRegistration, listCredentialConnections, revokeCredentialConnection, saveOAuthRegistration, startCredentialAuthorization } from '../../shared/api/credentialApi';
@@ -243,8 +244,8 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
          <Col xs={24} sm={12}><Form.Item name="audienceParameter" label="Audience 传递方式">
            <Select options={[{ value: 'NONE', label: '不传递' }, { value: 'AUDIENCE', label: 'audience 参数' }, { value: 'RESOURCE', label: 'resource 参数' }]} />
          </Form.Item></Col>
-         <Col xs={24} sm={12}><Form.Item name="timeoutSeconds" label="Token 请求超时（秒）" rules={[{ required: true, type: 'integer', min: 1, max: 30, message: '请输入 1 至 30 的整数' }]}><InputNumber inputMode="numeric" aria-valuemin={1} aria-valuemax={30} style={{ width: '100%' }} /></Form.Item></Col>
-         <Col xs={24} sm={12}><Form.Item name="maximumResponseBytes" label="响应上限（字节）" rules={[{ required: true, type: 'integer', min: 1, max: 262144, message: '请输入 1 至 262144 的整数' }]}><InputNumber inputMode="numeric" aria-valuemin={1} aria-valuemax={262144} style={{ width: '100%' }} /></Form.Item></Col>
+         <Col xs={24} sm={12}><IntegerFormItem name="timeoutSeconds" label="Token 请求超时（秒）" max={30} inputProps={{ style: { width: '100%' } }} /></Col>
+         <Col xs={24} sm={12}><IntegerFormItem name="maximumResponseBytes" label="响应上限（字节）" max={262144} inputProps={{ style: { width: '100%' } }} /></Col>
          <Col xs={24} sm={12}><Form.Item name="fixedTtlSeconds" label="无 expires_in 时的期限（秒）" rules={[expiryRule]}><Input /></Form.Item></Col>
        </Row>
        {registration && canWrite && <OAuthCertificateBindings registration={registration} pending={pending}
