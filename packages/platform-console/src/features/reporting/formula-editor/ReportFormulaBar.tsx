@@ -3,6 +3,9 @@ import { Button, Input, Space, Tooltip } from 'antd';
 import type { InputRef } from 'antd';
 import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
 
+// On narrow screens these hints overlap the workspace switch above the formula bar.
+const hintStyles = { root: { pointerEvents: 'none' } } as const;
+
 export type ReportFormulaReferenceInsertion = {
   id: number;
   text: string;
@@ -86,7 +89,7 @@ export function ReportFormulaBar({
 
   return (
     <div className="report-designer-formula-bar">
-      {onLocate && <Tooltip title="Ctrl / ⌘ + G 定位到地址栏，输入地址后按 Enter 跳转" trigger="hover">
+      {onLocate && <Tooltip styles={hintStyles} mouseLeaveDelay={0} title="Ctrl / ⌘ + G 定位到地址栏，输入地址后按 Enter 跳转" trigger="hover">
         <Input
           ref={addressRef}
           aria-label="单元格地址"
@@ -138,10 +141,10 @@ export function ReportFormulaBar({
           }}
           onPressEnter={event => { if (!event.nativeEvent.isComposing) commit(); }}
         />
-        {editing && <Tooltip title="取消编辑 (Esc)">
+        {editing && <Tooltip styles={hintStyles} mouseLeaveDelay={0} title="取消编辑 (Esc)">
           <Button aria-label="取消公式编辑" icon={<CloseOutlined />} disabled={disabled} onClick={cancel} />
         </Tooltip>}
-        <Tooltip title="应用公式 (Enter)">
+        <Tooltip styles={hintStyles} mouseLeaveDelay={0} title={editing && !disabled ? '应用公式 (Enter)' : null}>
           <Button type={editing ? 'primary' : 'default'} aria-label="应用公式" icon={<CheckOutlined />} disabled={disabled || !editing} onClick={commit} />
         </Tooltip>
       </Space.Compact>

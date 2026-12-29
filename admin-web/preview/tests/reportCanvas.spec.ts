@@ -533,3 +533,36 @@ test('填充色与边框菜单同步属性，清除单边覆盖后继承整格�
   expect(style).toContain('<fgColor indexed="42"/>');
   expect(style).toContain('<left style="thick"/><right style="medium"/><top style="medium"/><bottom style="medium"/>');
 });
+
+for (const width of [390, 657]) {
+  test('公式提示不拦截工作区切换，应用后一次进入属性，取消后仍可切资源 ' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: 989 });
+    await page.getByRole('button', { name: '打开导航' }).click();
+    const { formula, btn } = await startReport(page, false);
+    const switchTo = async (name: string) => {
+      const radio = page.getByRole('radio', { name, exact: true });
+      const label = page.locator('label').filter({ has: radio });
+      const box = (await label.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await expect(radio).toBeChecked();
+    };
+    await formula.fill('=818+3');
+    const apply = btn('应用公式');
+    const hint = page.getByRole('tooltip').filter({ hasText: '应用公式 (Enter)' });
+    await apply.hover();
+    await expect(hint).toBeVisible();
+    await apply.click();
+    await expect(apply).toBeDisabled();
+    await expect(hint).toBeHidden({ timeout: 2000 });
+    await switchTo('属性');
+    await expect(page.getByRole('spinbutton', { name: '字号' })).toBeVisible();
+    await switchTo('画布');
+    await formula.fill('=9+1');
+    await btn('取消公式编辑').click();
+    await expect(formula).toHaveValue(/818.*3/);
+    await page.getByRole('textbox', { name: '单元格地址' }).hover();
+    await expect(page.getByRole('tooltip').filter({ hasText: '定位到地址栏' })).toBeVisible();
+    await switchTo('资源');
+    await expect(btn('新增数据集')).toBeVisible();
+  });
+}
