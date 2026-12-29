@@ -2,6 +2,29 @@ import { useEffect, useRef } from 'react';
 import { getAuthSessionVersion } from '../api/authSessionStorage';
 import { restoreOverlayFocus, type OverlayFocusReturnTarget } from '../utils/overlayFocus';
 
+// The compact table replaces its cells, but keeps the keyed row. Never
+// infer a replacement from position, another row or an ambiguous label.
+function captureRowAction(element: HTMLElement) {
+  const row = element.closest<HTMLTableRowElement>('tr[data-row-key]');
+  if (!row || !(element instanceof HTMLButtonElement)) return;
+  const key = row.dataset.rowKey;
+  const label = (button: HTMLButtonElement) => (button.getAttribute('aria-label') ?? button.textContent)?.trim();
+  const name = label(element);
+  if (!name || !key) return;
+  const find = () => {
+    const matches = Array.from(row.querySelectorAll('button')).filter(button =>
+      button.closest('tr') === row && label(button) === name);
+    return matches.length === 1 ? matches[0] : undefined;
+  };
+  if (find() !== element) return;
+  return () => {
+    if (!row.isConnected || row.dataset.rowKey !== key) return;
+    const replacement = find();
+    if (replacement && !replacement.closest('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"], :disabled'))
+      return replacement;
+  };
+}
+
 // The initiating control can be replaced when the parent list is reconciled.
 // Restore a surviving control only in the same session, without stealing focus.
 export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: OverlayFocusReturnTarget) {
@@ -12,6 +35,7 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
   const session = getAuthSessionVersion();
   const parent = element.closest('[role="dialog"]');
   const results = !fallback && !parent ? element.closest<HTMLElement>('.data-table-shell[role="region"][tabindex]') : null;
+  const rowAction = results && captureRowAction(element);
   return (cancelled: () => boolean = () => false) => {
     // DetailDrawer temporarily focuses its title when a busy action disappears.
     // An explicit replacement can then take over, unless the user moved to another control.
@@ -29,7 +53,8 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
       // A refreshed filter can remove the opening row while the detail drawer is still open.
       if (results && (!element.isConnected || element.matches(':disabled')) &&
         !results.closest('[hidden], [aria-hidden="true"]') && needsFocus()) {
-        restoreOverlayFocus(() => results);
+        if (rowAction && !element.isConnected) restoreOverlayFocus(rowAction);
+        if (needsFocus()) restoreOverlayFocus(() => results);
       }
       if (parent && needsFocus()) {
         restoreOverlayFocus(() => parent.querySelector<HTMLElement>('[role="heading"][tabindex="-1"]'));

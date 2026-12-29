@@ -1,6 +1,16 @@
 import { createHash } from 'node:crypto';
 import { expect, type Page } from '@playwright/test';
-import { choose, login, openMenu, platform, selectMenu, switchTenant, test } from './console';
+import {
+  choose,
+  expectReadyButton,
+  login,
+  mockClipboard,
+  openMenu,
+  platform,
+  selectMenu,
+  switchTenant,
+  test
+} from './console';
 import { workspace } from './messagingWorkspace';
 
 async function callback(page: Page) {
@@ -24,6 +34,53 @@ async function callback(page: Page) {
 }
 
 const resume = '凭可验证的未受理证明恢复发送';
+
+test('请求摘要在窄屏复制受限时可全选并重试，切换投递不会保留旧摘要', async ({ consolePage: page }) => {
+  const { dialog, rows, main } = await callback(page);
+  const copy = await mockClipboard(page, true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dialog.getByText('发送事实与尝试（1）').click();
+  const label = '请求摘要';
+  const code = dialog.getByRole('button', { name: '复制' + label });
+  const digest = await dialog
+    .locator('.ant-descriptions-item-content')
+    .filter({ has: page.getByRole('button', { name: '复制' + label }) })
+    .getByText(/^[a-f0-9]{64}$/)
+    .innerText();
+  await code.click();
+  const manual = dialog.getByRole('textbox', { name: label, exact: true });
+  await expect(manual).toHaveValue(digest);
+  await expect(manual).toHaveAttribute('readonly', '');
+  await expectReadyButton(code);
+  await code.press('Tab');
+  await expect(manual).toBeFocused();
+  expect(await manual.evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd])).toEqual([
+    0,
+    digest.length
+  ]);
+  await copy(dialog, '复制' + label, digest);
+  await expect(manual).toBeHidden();
+  await expect(dialog.getByRole('button', { name: '已复制', exact: true })).toBeVisible();
+  const fact = dialog.getByText('发送事实与尝试（1）');
+  await fact.click();
+  await expect(dialog.getByText(digest, { exact: true })).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  const trigger = main.getByRole('region', { name: '发送消息记录' }).getByRole('button', { name: '详情', exact: true });
+  await expectReadyButton(trigger);
+  await trigger.press('Enter');
+  await expect(dialog).toContainText('投递详情 · 5102');
+  await page.setViewportSize({ width: 1440, height: 928 });
+  await expect(rows.getByText('详情')).toBeVisible();
+  await dialog.getByRole('button', { name: '关闭', exact: true }).first().click();
+  await expect(dialog).toBeHidden();
+  await expectReadyButton(trigger);
+  await choose(page, main.getByRole('combobox', { name: '状态' }), '已发送');
+  await main.getByText('查询', { exact: true }).click();
+  await rows.first().getByText('详情').click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(digest)).toHaveCount(0);
+});
 
 test('结果未知时保留核对历史，放弃后进入已取消筛选，关闭详情能继续查询', async ({ consolePage: page }) => {
   const { main, rows, dialog, decision, submit } = await callback(page);

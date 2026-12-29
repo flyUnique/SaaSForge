@@ -196,6 +196,40 @@ it('returns to the visible results region when a filtered row disappears, unless
   expect(region).not.toHaveFocus();
 });
 
+it('returns to the same record after table and card layouts replace a unique action', async () => {
+  function table(mode: 'wide' | 'card' | 'duplicate' | 'disabled' | 'changed' | 'removed') {
+    return <div role="region" className="data-table-shell" tabIndex={-1}>
+      <table><tbody>
+        <tr data-row-key="11"><td><button>详情</button></td></tr>
+        {mode !== 'removed' && <tr data-row-key="12">
+          <td key={mode}>
+            <button disabled={mode === 'disabled'}>{mode === 'changed' ? '编辑' : '详情'}</button>
+            {mode === 'duplicate' && <button>详情</button>}
+          </td>
+        </tr>}
+      </tbody></table>
+    </div>;
+  }
+  const view = render(table('wide'));
+  const region = screen.getByRole('region');
+  function capture() {
+    const button = screen.getAllByRole('button', { name: '详情' })[1];
+    button.focus();
+    return captureOverlayOpener();
+  }
+  const restore = capture();
+  view.rerender(table('card'));
+  restore?.();
+  await waitFor(() => expect(screen.getAllByRole('button')[1]).toHaveFocus());
+  for (const mode of ['duplicate', 'disabled', 'changed', 'removed'] as const) {
+    view.rerender(table('wide'));
+    const restore = capture();
+    view.rerender(table(mode));
+    restore?.();
+    await waitFor(() => expect(region).toHaveFocus());
+  }
+});
+
 it('does not scroll back to the old row between a new pointer press and its click during confirmation exit', async () => {
   const view = setup();
   view.first.focus();
