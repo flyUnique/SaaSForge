@@ -404,6 +404,8 @@ test('画布视口变窄、隐藏后变宽保留手动缩放和视野中心，�
       const region = el.closest('[role="region"]')!.getBoundingClientRect();
       return Math.round(rect.x + rect.width / 2 - (region.x + region.width / 2));
     });
+  // Measure screen coordinates only after the modal has finished scaling in.
+  await expect(flow).toHaveCSS('transform', 'none');
   const initial = await centerOffset();
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(add).toBeInViewport({ ratio: 1 });
