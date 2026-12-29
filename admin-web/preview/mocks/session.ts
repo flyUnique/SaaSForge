@@ -7,7 +7,7 @@ import { createRetention } from './retention';
 import { createManagedFunctions } from './managedFunctions';
 import { createSandbox } from './sandbox';
 import { createSandboxCatalog, createSandboxConfig } from './sandboxConfig';
-import { createContracts } from './contracts';
+import { createContractApplication, createContracts } from './contracts';
 import { createDocuments } from './documents';
 import { createNotificationApplication } from './notificationApplication';
 import { createNotifications } from './notifications';
@@ -52,6 +52,7 @@ let reportsApp = createReportsApplication(consoleApp.appId);
 let sandboxCatalog = createSandboxCatalog();
 let workflowApp = createWorkflowApplication(consoleApp);
 let notificationApp = createNotificationApplication(consoleApp.appId);
+let contractApp = createContractApplication(consoleApp.appId);
 let agentApp = createAgentApplication(consoleApp.appId);
 let aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
 let tenantCatalog = createTenantCatalog();
@@ -125,7 +126,7 @@ function createSession(tenantId: string) {
     createImChannels({ tenantId, sourceAppId: consoleApp.appId }, imUpstreams, agents, directory, credentials),
     files
   );
-  const contracts = createContracts(tenantId, consoleApp.appId, files, operations.enqueue);
+  const contracts = createContracts(tenantId, contractApp, files, operations.enqueue);
   const documents = createDocuments(files, tenantId, contracts.referencesMapping);
   const exchange = createExchange(tenantId, files, exchangeApp, credentials, isSuperAdmin);
   const bi = createBiDemo(exchange, biApp);
@@ -271,6 +272,7 @@ export function resetDemo() {
   sandboxCatalog = createSandboxCatalog();
   workflowApp = createWorkflowApplication(consoleApp);
   notificationApp = createNotificationApplication(consoleApp.appId);
+  contractApp = createContractApplication(consoleApp.appId);
   agentApp = createAgentApplication(consoleApp.appId);
   aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
   tenantCatalog = createTenantCatalog();

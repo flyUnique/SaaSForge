@@ -100,14 +100,9 @@ function initialVersion() {
   };
 }
 
-export function createContracts(
-  tenantId: string,
-  appId: string,
-  files: ReturnType<typeof createFilesDemo>,
-  enqueue: Enqueue
-) {
+/** Templates, signing identities and eSign bindings are maintained by the App. */
+export function createContractApplication(appId: string) {
   const signing = createSigning();
-  const previews = createContractPreview(tenantId, appId, files, enqueue);
   let sequence = 3300;
   const next = () => String(++sequence);
   const templates: Fields[] = [
@@ -126,6 +121,39 @@ export function createContracts(
   ];
   const original: Fields = initialVersion();
   const originalTitle = String(templates[0].templateName);
+  const versions: Fields[] = [
+    {
+      ...initialVersion(),
+      id: '3202',
+      versionNo: '2',
+      versionName: '服务协议修订',
+      rowVersionNo: '1',
+      status: 'DRAFT',
+      validationStatus: 'NOT_VALIDATED',
+      publishedAt: undefined
+    },
+    original
+  ];
+  // Historical instances predate directory edits, even when their tenant is first visited later.
+  const sample = structuredClone({
+    template: templates[0],
+    version: original,
+    entity: signing.directory.entities[0],
+    signer: signing.directory.signers[0]
+  });
+  return { appId, templates, versions, signing, original, originalTitle, sample, next };
+}
+
+type ContractApplication = ReturnType<typeof createContractApplication>;
+
+export function createContracts(
+  tenantId: string,
+  application: ContractApplication,
+  files: ReturnType<typeof createFilesDemo>,
+  enqueue: Enqueue
+) {
+  const { appId, templates, versions, signing, original, originalTitle, next } = application;
+  const previews = createContractPreview(tenantId, appId, files, enqueue);
   let preparing: Promise<void> | undefined;
   async function withOriginal<T>(id: string, read: () => T) {
     if (id === original.templateId && !original.previewInputHash) {
@@ -141,19 +169,6 @@ export function createContracts(
     }
     return read();
   }
-  const versions: Fields[] = [
-    {
-      ...initialVersion(),
-      id: '3202',
-      versionNo: '2',
-      versionName: '服务协议修订',
-      rowVersionNo: '1',
-      status: 'DRAFT',
-      validationStatus: 'NOT_VALIDATED',
-      publishedAt: undefined
-    },
-    original
-  ];
   const byTemplate = (id: unknown) => versions.filter((item) => item.templateId === id);
   function publish(template: Fields, selected: Fields) {
     if (
@@ -317,7 +332,7 @@ export function createContracts(
     });
   }
   const invitations = createSigningInvitations(files);
-  const instances = createInstances(tenantId, files, enqueue, templates, versions, signing, invitations);
+  const instances = createInstances(tenantId, files, enqueue, application, invitations);
   function handle(request: DemoRequest) {
     const { path, method, body, params } = request;
     const [, area, resource, id, op, versionId, action, jobId] = path.split('/');
@@ -388,9 +403,7 @@ function createInstances(
   tenantId: string,
   files: ReturnType<typeof createFilesDemo>,
   enqueue: Enqueue,
-  templates: Fields[],
-  versions: Fields[],
-  signing: ReturnType<typeof createSigning>,
+  application: ContractApplication,
   invitations: ReturnType<typeof createSigningInvitations>
 ) {
   // Generation is controlled by the contract instance. The task drawer only receives its display fields.
@@ -407,6 +420,7 @@ function createInstances(
       payload: { contractInstanceId }
     });
   }
+  const { signing, templates, versions, sample } = application;
   const roles = signing.directory;
   let sequence = 6000;
   const next = () => String(++sequence);
@@ -428,7 +442,7 @@ function createInstances(
     invitations.invite(item, flow);
     Object.assign(item, { status: 'SIGNING', latestSigningAttempt: { status: 'SIGNING' } });
   }
-  function create(body: Fields, status = 'GENERATED') {
+  function resolveSelection(body: Fields) {
     const template = record(
       templates,
       (row) => row.templateCode === body.contractTemplateCode && row.status === 'ACTIVE'
@@ -437,6 +451,10 @@ function createInstances(
     const entity = record(roles.entities, (row) => row.id === body.signingEntityId);
     const auth = signing.requireSigningOptions(body);
     const signer = record(roles.signers, (row) => row.id === auth.signerProfileId);
+    return { template, version, entity, signer };
+  }
+  function create(body: Fields, status = 'GENERATED', selection = resolveSelection(body)) {
+    const { template, version, entity, signer } = selection;
     const id = next();
     const item = {
       id,
@@ -483,7 +501,8 @@ function createInstances(
         signingAuthorizationId: '1251',
         sealProfileId: '1301'
       },
-      status
+      status,
+      sample
     );
   }
   return ({ path, params, method, body }: DemoRequest) => {

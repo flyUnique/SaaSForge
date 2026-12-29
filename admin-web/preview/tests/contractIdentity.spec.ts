@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, test } from './console';
+import { choose, openMenu, switchTenant, test } from './console';
 
 async function identities(page: Page) {
   await openMenu(page, '/platform/contracts');
@@ -371,4 +371,49 @@ test('校验通过后签署授权过期，拒绝发布并保留当前生效版�
   await expect(list.getByRole('row').filter({ has: page.getByRole('button', { name: '查看版本 3' }) })).toContainText(
     '校验通过'
   );
+});
+
+test('切换租户后共用签署主体和 eSign 绑定，停用后不能沿用旧身份调试，历史合同仍可查看', async ({
+  consolePage: page
+}) => {
+  const { main, button, dialog, ready, fill, submit, confirmDisable } = await identities(page);
+  const area = (name: string) => main.getByRole('tab', { name, exact: true }).click();
+  await button('新增主体').click();
+  await fill('entityCode', 'COUNTERPART');
+  await fill('entityName', '合作主体');
+  await fill('jurisdiction', 'CN');
+  await fill('registeredAddress', '演示园区示例地址');
+  await submit();
+  await expect(dialog).toBeHidden();
+  await expect(main).not.toContainText('演示园区示例地址');
+  const binding = main.getByRole('row').filter({ hasText: '***3' }).filter({ hasText: '1301' });
+  await binding.getByText('停用', { exact: true }).click();
+  await confirmDisable();
+  await expect(binding).toContainText('DISABLED');
+  await switchTenant(page, '研发租户');
+  await area('签署身份');
+  await expect(button('停用签署主体 合作主体')).toBeVisible();
+  await expect(main).not.toContainText('演示园区示例地址');
+  await expect(binding).toContainText('DISABLED');
+  await choose(page, main.getByRole('combobox', { name: '签署主体', exact: true }), '示例技术有限公司');
+  await ready.click();
+  await expect(main).toContainText('缺少启用的供应商绑定');
+  await button('停用签署主体 示例技术有限公司').click();
+  await confirmDisable();
+  await expect(button('停用签署主体 示例技术有限公司')).toHaveCount(0);
+  await switchTenant(page, '演示租户');
+  await area('签署身份');
+  await expect(button('停用签署主体 合作主体')).toBeVisible();
+  await expect(button('停用签署主体 示例技术有限公司')).toHaveCount(0);
+  await expect(ready).toBeDisabled();
+  await area('合同实例');
+  const old = main.getByRole('row').filter({ hasText: 'CT-6002' });
+  await old.getByText('查看', { exact: true }).click();
+  await expect(dialog).toContainText('CT-6002');
+  await dialog.press('Escape');
+  await expect(dialog).toBeHidden();
+  await area('合同模板');
+  await button('调试签署 服务协议').click();
+  await expect(dialog).toContainText('无法调试签署');
+  await expect(dialog.getByRole('button', { name: '开始调试签署' })).toHaveCount(0);
 });

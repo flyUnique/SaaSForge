@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { choose, openMenu, test } from './console';
+import { choose, openMenu, switchTenant, test } from './console';
 import { interrupt } from './mockTransport';
 
 async function templates(page: Page) {
@@ -872,4 +872,44 @@ test('首次建稿从行版本零起步，绑定样例和签署区后保存校�
     editor.locator('.ant-descriptions-item-label:has-text("行版本") + .ant-descriptions-item-content')
   ).toHaveText('3');
   await expect(editor).toContainText('首版发布说明');
+});
+
+test('同一应用共享合同模板停启与历史，合同实例和签署进度只属于签约租户', async ({ consolePage: page }) => {
+  const { main, button, confirm } = await templates(page);
+  await button('调试签署 服务协议').click();
+  const debug = page.getByRole('dialog', { name: '调试签署流程' });
+  await debug.getByText('开始调试签署').click();
+  await expect(debug).toContainText('签署中');
+  await debug.getByRole('button', { name: '关闭' }).last().click();
+  await button('停用模板 服务协议').click();
+  await confirm('确认停用合同模板').getByText('停用', { exact: true }).click();
+  await expect(button('启用模板 服务协议')).toBeVisible();
+  await switchTenant(page, '研发租户');
+  await expect(button('启用模板 服务协议')).toBeVisible();
+  await expect(button('调试签署 服务协议')).toHaveCount(0);
+  await button('版本历史').click();
+  const history = page.getByRole('dialog', { name: /合同模板版本/ });
+  await expect(history.locator('.metadata-version-list li')).toHaveCount(2);
+  await expect(history.locator('.metadata-version-list li').filter({ hasText: '当前生效' })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(history).toBeHidden();
+  await button('启用模板 服务协议').click();
+  await confirm('确认启用合同模板').getByText('启用', { exact: true }).click();
+  await expect(button('调试签署 服务协议')).toBeVisible();
+  const checkDebug = async () => {
+    await main.getByRole('tab', { name: '合同实例' }).click();
+    await main.locator('#bizType').fill('CONTRACT_TEMPLATE_DEBUG');
+    await main.getByText('查询', { exact: true }).click();
+  };
+  const list = main.locator('tr[data-row-key]:visible');
+  await checkDebug();
+  await expect(list).toHaveCount(0);
+  await switchTenant(page, '演示租户');
+  await main.getByRole('tab', { name: '合同模板' }).click();
+  await expect(button('调试签署 服务协议')).toBeVisible();
+  await checkDebug();
+  await expect(list).toHaveCount(1);
+  await expect(list).toContainText('签署中');
+  await list.getByText('查看', { exact: true }).click();
+  await expect(page.getByRole('dialog', { name: /合同 CT/ })).toContainText('CT-6003');
 });
