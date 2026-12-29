@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { holdRead, interrupt } from './mockTransport';
 import { advance } from '../mocks/runtime';
-import { test, openMenu, choose, mockClipboard, switchTenant } from './console';
+import { test, openMenu, choose, mockClipboard, switchTenant, selectMenu, currentTenantLabel } from './console';
 
 async function newProfile(page: Page) {
   await openMenu(page, '/platform/file-parsing/profiles');
@@ -1125,4 +1125,52 @@ test('应用级解析配置跨租户接续保存、发布和停启，已发布�
   await button('返回列表').click();
   await switchTenant(page, '研发租户');
   await expect(row).toContainText('启用');
+});
+
+async function returnToLoadingProfiles(page: Page) {
+  const { main, edit, fullEditor } = await editBatchProfile(page, false);
+  await fullEditor();
+  const resume = await holdRead(page, /\/file-parsing\/profiles$/);
+  await main.getByRole('button', { name: '返回列表' }).click();
+  await expect(main.getByRole('region', { name: '解析配置列表' })).toBeVisible();
+  const showRows = async () => {
+    await resume();
+    await expect(edit).toBeVisible();
+    // Let the list's scheduled focus restoration run before checking the active control.
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    );
+  };
+  return { main, edit, showRows };
+}
+
+test('返回解析配置列表时先打开租户选择器，迟到的行定位不会关闭下拉框或抢走输入焦点', async ({ consolePage: page }) => {
+  const { edit, showRows } = await returnToLoadingProfiles(page);
+  const field = page.getByRole('combobox', { name: '当前租户' });
+  await field.press('ArrowDown');
+  const menu = await selectMenu(page, field);
+  await field.fill('研发');
+  const target = menu.getByTitle('研发租户', { exact: true });
+  await expect(target).toBeVisible();
+  await showRows();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('研发');
+  await target.click();
+  await expect(currentTenantLabel(page)).toHaveText('研发租户');
+  await expect(field).toBeEnabled();
+  await expect(edit).toBeVisible();
+});
+
+test('解析配置返回期间已在关键字框输入，原行加载后仍可继续筛选', async ({ consolePage: page }) => {
+  const { main, showRows } = await returnToLoadingProfiles(page);
+  const keyword = main.getByLabel('关键字');
+  await keyword.fill('demo');
+  await showRows();
+  await expect(keyword).toBeFocused();
+  await keyword.pressSequentially('-batch');
+  await keyword.press('Enter');
+  await expect(keyword).toHaveValue('demo-batch');
+  const rows = main.locator('tr[data-row-key]:visible');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('批量文档解析');
 });

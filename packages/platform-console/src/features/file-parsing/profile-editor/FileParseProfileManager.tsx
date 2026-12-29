@@ -417,6 +417,9 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
     if (listPosition.sessionVersion !== sessionVersion || !Number.isFinite(scrollY) || scrollY < 0) return;
     const restore = requestAnimationFrame(() => {
       restoredListPosition.current = listPosition;
+      // A slow list may finish after the user has moved on to a filter or the tenant switcher.
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== listRef.current?.closest('main')) return;
       window.scrollTo(0, scrollY);
       if (row && typeof row.profileId === 'string' && profileIdPattern.test(row.profileId) && (row.action === 'view' || row.action === 'edit')) {
         restoreOverlayFocus(() => listRef.current?.querySelector<HTMLElement>(
