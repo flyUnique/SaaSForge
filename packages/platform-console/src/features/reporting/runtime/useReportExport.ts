@@ -101,7 +101,7 @@ export function useReportExport(snapshotId: string | undefined, gateway: ReportE
 
   return {
     result, error, busy, submit, download, activeFormat, tracking, pollAttempt, pollStopped,
-    retry: retryCommand ? () => submit(retryCommand.format, retryCommand) : pollStopped ? retryPoll : undefined
+    retry: busy ? undefined : retryCommand ? () => submit(retryCommand.format, retryCommand) : pollStopped ? retryPoll : undefined
   };
 }
 

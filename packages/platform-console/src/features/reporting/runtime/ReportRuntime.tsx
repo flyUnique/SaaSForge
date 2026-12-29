@@ -1,4 +1,4 @@
-import { DownOutlined, DownloadOutlined, FileExcelOutlined, FileImageOutlined, FilePdfOutlined, PrinterOutlined, ShareAltOutlined } from '@ant-design/icons';
+import { DownOutlined, FileExcelOutlined, FileImageOutlined, FilePdfOutlined, PrinterOutlined, ShareAltOutlined } from '@ant-design/icons';
 import { Alert, Button, Dropdown, Space, Spin } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -17,6 +17,7 @@ import { ReportSnapshotViewer } from '../viewer/ReportSnapshotViewer';
 import { defaultReportRuntimeGateway, resolveSnapshotResult, type ReportRuntimeGateway, type ReportRuntimeResult } from './ReportRuntimeGateway';
 import type { WorkbookViewerOptions } from '../viewer/WorkbookViewerOptions';
 import './ReportRuntime.css';
+import { ReportExportNotice } from './ReportExportNotice';
 import { useReportExport } from './useReportExport';
 import { useWorkbookPrint } from './useWorkbookPrint';
 import type { WorkbookPrintAnnotation } from '../viewer/WorkbookPrintDocument';
@@ -56,6 +57,11 @@ export function ReportRuntime({ toolbarTarget, allowedExportFormats, printAnnota
   const runCode = !snapshotId && permissions?.run !== false && gateway.submitExecution ? reportCode : undefined;
   callbacks.current = { onSnapshotAvailable, onExecutionChange };
   const exports = useReportExport(permissions?.export === true ? snapshot?.id : undefined, gateway);
+  const exportTrigger = useRef<Element | null>(null);
+  function submitExport(format: ReportExportFormat) {
+    exportTrigger.current = document.activeElement;
+    return exports.submit(format);
+  }
   const workbookPrint = useWorkbookPrint(projection, snapshot, gateway,
     permissions?.print !== false && snapshot?.presentation?.viewType !== 'CUSTOM', printAnnotation);
 
@@ -133,9 +139,9 @@ export function ReportRuntime({ toolbarTarget, allowedExportFormats, printAnnota
   const compact = useMediaQuery('(max-width: 767px)') && inlineToolbar;
   const availableFormats = formats.filter(format => !custom || toolbarTarget || format === 'XLSX');
   const commands: ReportSnapshotCommands = {
-    ...(canExport && (!allowedExportFormats || allowedExportFormats.includes('XLSX')) ? { exportXlsx: () => exports.submit('XLSX') } : {}),
-    ...(canExport && (!allowedExportFormats || allowedExportFormats.includes('PDF')) ? { exportPdf: () => exports.submit('PDF') } : {}),
-    ...(canExport && (!allowedExportFormats || allowedExportFormats.includes('PNG')) ? { exportPng: () => exports.submit('PNG') } : {}),
+    ...(canExport && (!allowedExportFormats || allowedExportFormats.includes('XLSX')) ? { exportXlsx: () => submitExport('XLSX') } : {}),
+    ...(canExport && (!allowedExportFormats || allowedExportFormats.includes('PDF')) ? { exportPdf: () => submitExport('PDF') } : {}),
+    ...(canExport && (!allowedExportFormats || allowedExportFormats.includes('PNG')) ? { exportPng: () => submitExport('PNG') } : {}),
     ...(permissions?.print !== false ? { print: () => snapshot?.presentation?.viewType === 'CUSTOM' ? window.print() : void workbookPrint.print() } : {}),
     ...(onShare && snapshot ? { share: () => onShare(snapshot) } : {})
   };
@@ -154,13 +160,13 @@ export function ReportRuntime({ toolbarTarget, allowedExportFormats, printAnnota
       ? <Dropdown trigger={['click']} placement="bottomRight" disabled={exports.tracking || exports.busy}
           menu={{ items: availableFormats.map(format => ({
             key: format, icon: exportIcons[format], label: `导出 ${format === 'XLSX' ? 'Excel' : format}`,
-            onClick: () => void exports.submit(format)
+            onClick: () => void submitExport(format)
           })) }}>
           <Button aria-label="导出报表" loading={exports.tracking || exports.busy}>导出 <DownOutlined aria-hidden /></Button>
         </Dropdown>
       : availableFormats.map(format =>
       <Button key={format} icon={exportIcons[format]} loading={exports.activeFormat === format && (exports.tracking || (exports.busy && !exports.result))}
-        disabled={exports.busy || exports.tracking} onClick={() => void exports.submit(format)}>
+        disabled={exports.busy || exports.tracking} onClick={() => void submitExport(format)}>
         导出 {format === 'XLSX' ? 'Excel' : format}
       </Button>))}
     {!custom && onShare && snapshot && <Button icon={<ShareAltOutlined aria-hidden />} aria-label="分享" onClick={() => onShare(snapshot)}>分享</Button>}
@@ -177,10 +183,8 @@ export function ReportRuntime({ toolbarTarget, allowedExportFormats, printAnnota
     {loading && <Space role="status" className="report-runtime-loading"><Spin />{snapshotId || version ? '正在加载报表结果…' : '正在加载运行参数…'}</Space>}
     {snapshot && <>
       {!inlineToolbar && (toolbarTarget ? createPortal(toolbar, toolbarTarget) : toolbar)}
-      {workbookPrint.error && <Alert type="error" message={workbookPrint.error} action={<Space><Button onClick={() => void workbookPrint.print()}>重试打印</Button>{canExport && formats.includes('PDF') && <Button disabled={exports.tracking || exports.busy} onClick={() => void exports.submit('PDF')}>异步导出完整 PDF</Button>}</Space>} />}
-      {canExport && exports.error && <Alert type="error" showIcon message={exports.error} action={exports.retry ? <Button onClick={() => void exports.retry?.()}>重试导出</Button> : undefined} />}
-      {canExport && exports.tracking && exports.pollAttempt > 0 && <Alert showIcon type="warning" message="导出状态暂时不可用，正在重试查询。" />}
-      {canExport && exports.result && !exports.pollStopped && !exports.pollAttempt && <Alert showIcon type={exports.result.status === 'SUCCEEDED' ? 'success' : ['FAILED', 'CANCELLED'].includes(exports.result.status) ? 'error' : 'info'} message={<span role="status">{exportStatus(exports.result.status, exports.result.errorMessage)}</span>} action={exports.result.status === 'SUCCEEDED' && exports.result.fileCode && gateway.downloadExport ? <Button type="primary" icon={<DownloadOutlined aria-hidden />} loading={exports.busy} onClick={() => void exports.download()}>下载 {exports.result.format}</Button> : undefined} />}
+      {workbookPrint.error && <Alert type="error" message={workbookPrint.error} action={<Space><Button onClick={() => void workbookPrint.print()}>重试打印</Button>{canExport && formats.includes('PDF') && <Button disabled={exports.tracking || exports.busy} onClick={() => void submitExport('PDF')}>异步导出完整 PDF</Button>}</Space>} />}
+      {canExport && <ReportExportNotice state={exports} canDownload={!!gateway.downloadExport} trigger={exportTrigger} />}
       <ReportSnapshotViewer revisionNo={revisionNo} toolbar={inlineToolbar ? toolbar : undefined} showReportName={!reportCode} definition={projection} snapshot={snapshot} loadTablePage={loadTablePage} loadRegionPage={loadRegionPage} commands={commands} allowWorkbookExport={false} workbookOptions={workbookOptions} />
     </>}
   </section>;
@@ -191,9 +195,4 @@ function exportFormats(snapshot: ReportSnapshotView): ReportExportFormat[] {
   if (presentation?.viewType !== 'CUSTOM') return ['XLSX', 'PDF', 'PNG'];
   const capabilities = createDefaultReportRendererRegistry().get(presentation.rendererKey, presentation.rendererContractVersion)?.capabilities ?? [];
   return ['XLSX', ...(capabilities.includes('PDF') ? ['PDF' as const] : []), ...(capabilities.includes('IMAGE') ? ['PNG' as const] : [])];
-}
-function exportStatus(status: string, error?: string | null) {
-  if (status === 'SUCCEEDED') return '导出完成';
-  if (status === 'FAILED' || status === 'CANCELLED') return error ?? '导出未完成';
-  return status === 'RUNNING' ? '正在生成导出文件' : '导出任务排队中';
 }

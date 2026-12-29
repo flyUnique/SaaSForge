@@ -136,6 +136,7 @@ describe('ReportRuntime embedding', () => {
     render(<ReportRuntime snapshotId="401" gateway={api} permissions={{ export: true }} />);
     fireEvent.click(await screen.findByRole('button', { name: '导出 Excel' }));
     expect(await screen.findByText('network disconnected')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重试导出' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: '重试导出' }));
     fireEvent.click(await screen.findByRole('button', { name: '下载 XLSX' }));
     await waitFor(() => expect(api.downloadExport).toHaveBeenCalled());
@@ -226,10 +227,10 @@ describe('ReportRuntime embedding', () => {
     await act(async () => {});
     fireEvent.click(screen.getByRole('button', { name: '导出 Excel' }));
     await act(async () => {});
-    expect(screen.getByText('导出状态暂时不可用，正在重试查询。')).toBeInTheDocument();
+    expect(screen.getByText('导出状态暂时不可用，正在重试查询。')).toHaveFocus();
     expect(api.getSnapshotExport).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
-    expect(screen.getByRole('button', { name: '下载 XLSX' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '下载 XLSX' })).toHaveFocus();
     expect(api.createSnapshotExport).toHaveBeenCalledTimes(1);
   });
 
@@ -248,10 +249,14 @@ describe('ReportRuntime embedding', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
     expect(api.getSnapshotExport).toHaveBeenCalledTimes(3);
     expect(screen.getByText(/连续三次无法获取导出状态/)).toBeVisible();
-    vi.mocked(api.getSnapshotExport!).mockResolvedValue(exportResult());
+    expect(screen.getByRole('button', { name: '重试导出' })).toHaveFocus();
+    let finish!: (value: ReportExportView) => void;
+    vi.mocked(api.getSnapshotExport!).mockImplementationOnce(() => new Promise<ReportExportView>(resolve => { finish = resolve; }));
     fireEvent.click(screen.getByRole('button', { name: '重试导出' }));
-    await act(async () => {});
-    expect(screen.getByRole('button', { name: '下载 XLSX' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: '重试导出' })).not.toBeInTheDocument();
+    expect(screen.getByText('正在查询导出状态…')).toHaveFocus();
+    await act(async () => { finish(exportResult()); });
+    expect(screen.getByRole('button', { name: '下载 XLSX' })).toHaveFocus();
     expect(api.createSnapshotExport).toHaveBeenCalledOnce();
   });
 
@@ -300,7 +305,7 @@ describe('ReportRuntime embedding', () => {
     vi.mocked(api.createSnapshotExport!).mockResolvedValueOnce(exportResult({ status: 'FAILED', errorMessage: '生成文件失败', fileCode: null }));
     render(<ReportRuntime snapshotId="401" gateway={api} permissions={{ export: true }} />);
     fireEvent.click(await screen.findByRole('button', { name: '导出 Excel' }));
-    expect(await screen.findByText('生成文件失败')).toBeInTheDocument();
+    expect(await screen.findByText('生成文件失败')).toHaveFocus();
     expect(screen.queryByRole('button', { name: '下载 XLSX' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '导出 Excel' }));
     expect(await screen.findByRole('button', { name: '下载 XLSX' })).toBeInTheDocument();
