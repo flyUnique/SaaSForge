@@ -25,6 +25,12 @@ import type {
 } from '../../shared/api/notificationApi';
 import { usePageRequest } from '../../shared/hooks/usePageRequest';
 
+const ruleTestErrors = new Map([
+  ['NOTIFICATION_RULE_DISABLED', '规则已停用，仅支持干跑校验。'],
+  ['NOTIFICATION_RULE_TEST_CHANNEL_REQUIRED', '请选择测试通道。'],
+  ['NOTIFICATION_RULE_TEST_CHANNEL_NOT_BOUND', '所选通道需要且只能绑定一个模板，请检查规则配置。']
+]);
+
 /** Owns Rules queries, editor state and explicit user mutations. */
 export function useMessageRules(
   active: boolean,
@@ -111,13 +117,15 @@ export function useMessageRules(
         payload
       );
       setDebugResult(next);
+      if (next.status === 'NO_MATCH') return;
       if (next.success) {
         message.success(next.dryRun ? '干跑校验通过' : '测试发送已创建');
       } else {
         message.warning(next.message || '调试未通过');
       }
-    } catch {
-      throw new Error('规则调试失败，请检查输入后重试。');
+    } catch (error) {
+      const hint = error instanceof ApiError && error.code ? ruleTestErrors.get(error.code) : undefined;
+      throw new Error(hint ?? '规则调试失败，请检查输入后重试。');
     } finally {
       setDebugSaving(false);
     }

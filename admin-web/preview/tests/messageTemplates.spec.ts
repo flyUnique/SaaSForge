@@ -61,6 +61,17 @@ test('新增模板留空编码按名称生成，预览和发布后可取消删�
   await status('已归档');
   await expect(template.getByRole('button', { name: '删除' })).toBeDisabled();
   await expect(template.getByText('新建下一版')).toHaveCount(0);
+  const reopen = template.getByRole('button', { name: '预览/试发' });
+  await reopen.click();
+  const archived = page.getByRole('dialog', { name: /模板预览\/试发/ });
+  await expect(archived.getByLabel('真实发送到测试通道')).toBeDisabled();
+  await expect(archived).toContainText('归档版本仅支持预览');
+  await archived.getByRole('button', { name: '服务端预览' }).click();
+  await expect(archived.getByRole('region', { name: '站内信预览' })).toContainText(
+    '请回到任务中心查看处理结果和最新进度'
+  );
+  await page.keyboard.press('Escape');
+  await expect(reopen).toBeFocused();
   await template.getByText('详情', { exact: true }).click();
   const viewer = page.getByRole('dialog', { name: '消息模板详情' });
   await expect(viewer.getByLabel('正文模板')).toHaveValue('请回到任务中心查看处理结果和最新进度');

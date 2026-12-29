@@ -9,7 +9,13 @@ import { createEmailRenderer, renderFragment } from './notificationEmail';
 import { createDeliveries } from './deliveries';
 import type { createMessaging } from './messaging';
 import type { Enqueue } from './operations';
-import { templateTestVariables, validateEmailDefinition } from './notificationValidation';
+import {
+  matchesRuleTest,
+  ruleTestBindings,
+  templateTestChannels,
+  templateTestVariables,
+  validateEmailDefinition
+} from './notificationValidation';
 import type { NotificationCatalog } from './notificationApplication';
 import { verificationRecipient, verificationTriggers } from './notificationSamples';
 import { historyResult } from './history';
@@ -283,21 +289,44 @@ export function createNotifications(
     }
     const current = id ? record(list, (row) => row.id === id) : undefined;
     if (current && action === 'test') {
+      const identity = isRule
+        ? {
+            ruleCode: current.ruleCode,
+            ruleStatus: current.status,
+            triggerKey: {
+              kind: current.triggerKind,
+              code: current.triggerCode,
+              outcome: current.triggerOutcome,
+              schemaVersion: current.triggerSchemaVersion
+            }
+          }
+        : {
+            templateId: current.id,
+            templateCode: current.templateCode,
+            templateVersion: current.version,
+            templateStatus: current.status
+          };
+      if (isRule && !matchesRuleTest(current, body)) {
+        return {
+          ...identity,
+          dryRun: !body.liveSend,
+          success: false,
+          status: 'NO_MATCH',
+          message: 'rule conditions do not match provided bizType/bizId',
+          renderedBindings: [],
+          recipientDiagnostics: [],
+          deliveries: []
+        };
+      }
       if (isRule) validateRule(current, tenantId);
+      const bindings = isRule ? ruleTestBindings(current, body) : [];
+      const channels = isRule ? [] : templateTestChannels(current, body);
       const variables = isRule ? (body.variables as Fields) : templateTestVariables(current, body.variables);
-      const bindings = isRule
-        ? (JSON.parse(String(current.templateBindings)) as TemplateBinding[]).filter(
-            (item) => !body.testChannel || item.channel === body.testChannel
-          )
-        : [];
       // A rule preview always renders the default template, even when a trial recipient is provided.
       const rendered = isRule
         ? bindings.map((binding) => renderTemplate(binding, binding.templateCode))
-        : (current.channels as string[])
-            .filter((channel) => !body.testChannel || body.testChannel === channel)
-            .map((channel) => renderPreview(current, channel, variables));
+        : channels.map((channel) => renderPreview(current, channel, variables));
       const disabled = isRule && current.status === 'DISABLED';
-      if (disabled && body.liveSend) throw new MockFailure('已停用的规则仅支持干跑校验');
       const target = body.liveSend
         ? testTarget(body.testChannel, accounts.enabled, body.testRecipient as Fields)
         : null;
@@ -353,26 +382,10 @@ export function createNotifications(
               asyncJobId: channel === 'HTTP_CALLBACK' ? asyncJobId : undefined
             })
           ) ?? [],
+        ...identity,
         ...(isRule
-          ? {
-              ruleCode: current.ruleCode,
-              ruleStatus: current.status,
-              triggerKey: {
-                kind: current.triggerKind,
-                code: current.triggerCode,
-                outcome: current.triggerOutcome,
-                schemaVersion: current.triggerSchemaVersion
-              },
-              renderedBindings: rendered,
-              recipientDiagnostics: diagnostics
-            }
-          : {
-              templateId: current.id,
-              templateCode: current.templateCode,
-              templateVersion: current.version,
-              templateStatus: current.status,
-              renderedTemplates: rendered
-            })
+          ? { renderedBindings: rendered, recipientDiagnostics: diagnostics }
+          : { renderedTemplates: rendered })
       };
     }
     if (current && action === 'publish') {

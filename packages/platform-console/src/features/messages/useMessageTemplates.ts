@@ -38,6 +38,9 @@ const templateDefinitionErrors = new Map([
 
 const templateTestErrors = new Map([
   ...templateDefinitionErrors,
+  ['NOTIFICATION_TEMPLATE_TEST_ARCHIVED', '模板已归档，仅支持预览。'],
+  ['NOTIFICATION_TEMPLATE_TEST_CHANNEL_REQUIRED', '请选择测试通道。'],
+  ['NOTIFICATION_TEMPLATE_TEST_CHANNEL_NOT_SUPPORTED', '模板不支持所选测试通道，请刷新模板后重试。'],
   ['NOTIFICATION_TEMPLATE_VARIABLE_MISSING', '请补齐必填模板变量后重试。'],
   ['NOTIFICATION_TEMPLATE_TEST_VARIABLE_UNKNOWN', '存在未声明的模板变量，请核对变量定义。'],
   ['NOTIFICATION_TEMPLATE_TEST_VARIABLE_TYPE_INVALID', '模板变量格式不正确，请按声明的类型填写。'],

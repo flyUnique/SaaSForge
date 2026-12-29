@@ -1,7 +1,47 @@
 import { expect, it, vi } from 'vitest';
 import { createNotificationApplication } from './notificationApplication';
 import { createEmailRenderer } from './notificationEmail';
-import { templateTestVariables } from './notificationValidation';
+import {
+  matchesRuleTest,
+  ruleTestBindings,
+  templateTestChannels,
+  templateTestVariables
+} from './notificationValidation';
+
+it('matches explicit rule filters exactly, using the saved condition for missing debug values', () => {
+  const rule = { bizType: 'task', bizId: 'A2' };
+  expect(matchesRuleTest(rule, { bizType: ' task ', bizId: '  ' })).toBe(true);
+  expect(matchesRuleTest(rule, { bizType: 'Task' })).toBe(false);
+  expect(matchesRuleTest(rule, { bizId: 'A20' })).toBe(false);
+  expect(matchesRuleTest({}, { bizType: 'other', bizId: 'A2' })).toBe(true);
+});
+
+it('keeps dry runs available but rejects stale, unsupported or ambiguous test channels before delivery', () => {
+  const template = { ...draft, channels: ['EMAIL', 'SMS'], status: 'ARCHIVED' };
+  const bindings = [{ channel: 'EMAIL' }, { channel: 'INBOX' }];
+  const rule = { status: 'ENABLED', templateBindings: JSON.stringify(bindings) };
+  const send = { liveSend: true, testChannel: 'EMAIL' };
+  const failure = (code: string) => expect.objectContaining({ code, status: 400 });
+  expect(templateTestChannels(template, {})).toEqual(template.channels);
+  expect(templateTestChannels(template, { testChannel: 'SMS' })).toEqual(['SMS']);
+  expect(() => templateTestChannels(template, send)).toThrow(failure('NOTIFICATION_TEMPLATE_TEST_ARCHIVED'));
+  expect(() => templateTestChannels(draft, { liveSend: true })).toThrow(
+    failure('NOTIFICATION_TEMPLATE_TEST_CHANNEL_REQUIRED')
+  );
+  expect(() => templateTestChannels(draft, { testChannel: 'SMS' })).toThrow(
+    failure('NOTIFICATION_TEMPLATE_TEST_CHANNEL_NOT_SUPPORTED')
+  );
+  expect(ruleTestBindings(rule, { testChannel: 'EMAIL' })).toEqual(bindings);
+  expect(ruleTestBindings(rule, send)).toEqual([bindings[0]]);
+  expect(() => ruleTestBindings({ ...rule, status: 'DISABLED' }, send)).toThrow(failure('NOTIFICATION_RULE_DISABLED'));
+  expect(() => ruleTestBindings(rule, { liveSend: true })).toThrow(failure('NOTIFICATION_RULE_TEST_CHANNEL_REQUIRED'));
+  expect(() => ruleTestBindings(rule, { ...send, testChannel: 'SMS' })).toThrow(
+    failure('NOTIFICATION_RULE_TEST_CHANNEL_NOT_BOUND')
+  );
+  expect(() => ruleTestBindings({ templateBindings: JSON.stringify([...bindings, bindings[0]]) }, send)).toThrow(
+    failure('NOTIFICATION_RULE_TEST_CHANNEL_NOT_BOUND')
+  );
+});
 
 it('normalizes test values before rendering and reports invalid inputs with service error codes', () => {
   const template = {

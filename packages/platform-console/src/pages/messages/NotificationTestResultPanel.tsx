@@ -47,6 +47,16 @@ export function NotificationTestResultPanel({
   previews,
   children
 }: NotificationTestResultPanelProps) {
+  if (status === 'NO_MATCH') {
+    return (
+      <Alert
+        type="warning"
+        showIcon
+        message={`规则条件未匹配 · ${dryRun ? '干跑' : '试发'}`}
+        description="请核对高级选项中的业务类型（bizType）和业务 ID（bizId）。本次未创建消息请求或投递记录。"
+      />
+    );
+  }
   return (
     <Space direction="vertical" size={8} style={{ width: '100%' }}>
       <Alert

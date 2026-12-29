@@ -1,3 +1,4 @@
+import type { TemplateBinding } from '../../../packages/platform-console/src/shared/api/notificationApi';
 import { toRecord } from '../../../packages/platform-console/src/features/messages/messageObjectValues';
 import { parseTemplateTestVariableSchema } from '../../../packages/platform-console/src/features/messages/messageTemplateTestModel';
 import {
@@ -16,6 +17,40 @@ export function templateFields(item: Fields) {
       'NOTIFICATION_TEMPLATE_SCHEMA_INVALID'
     );
   }
+}
+
+export function templateTestChannels(template: Fields, body: Fields) {
+  if (body.liveSend && template.status === 'ARCHIVED')
+    throw new MockFailure('归档版本仅支持预览', 400, 'NOTIFICATION_TEMPLATE_TEST_ARCHIVED');
+  const channels = template.channels as string[];
+  if (body.testChannel == null) {
+    if (body.liveSend) throw new MockFailure('请选择测试通道', 400, 'NOTIFICATION_TEMPLATE_TEST_CHANNEL_REQUIRED');
+    return channels;
+  }
+  const selected = channels.filter((channel) => channel === body.testChannel);
+  if (!selected.length)
+    throw new MockFailure('模板不支持所选通道', 400, 'NOTIFICATION_TEMPLATE_TEST_CHANNEL_NOT_SUPPORTED');
+  return selected;
+}
+
+export function matchesRuleTest(rule: Fields, body: Fields) {
+  return ['bizType', 'bizId'].every((key) => {
+    const expected = rule[key];
+    const actual = String(body[key] ?? '').trim();
+    return expected == null || !actual || actual === expected;
+  });
+}
+
+export function ruleTestBindings(rule: Fields, body: Fields) {
+  const bindings = JSON.parse(String(rule.templateBindings)) as TemplateBinding[];
+  if (!body.liveSend) return bindings;
+  if (rule.status === 'DISABLED')
+    throw new MockFailure('已停用的规则仅支持干跑校验', 400, 'NOTIFICATION_RULE_DISABLED');
+  if (body.testChannel == null) throw new MockFailure('请选择测试通道', 400, 'NOTIFICATION_RULE_TEST_CHANNEL_REQUIRED');
+  const selected = bindings.filter((binding) => binding.channel === body.testChannel);
+  if (selected.length !== 1)
+    throw new MockFailure('测试通道必须绑定且只能绑定一个模板', 400, 'NOTIFICATION_RULE_TEST_CHANNEL_NOT_BOUND');
+  return selected;
 }
 
 export function templateTestVariables(item: Fields, variables: unknown) {
