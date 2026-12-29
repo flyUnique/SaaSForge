@@ -341,6 +341,7 @@ async function submitExchangeCandidate(page: Page, type: string, code: string) {
     await expect(revision).toBeHidden();
   }
   await main.getByText('开始安装', { exact: true }).click();
+  await expect(main.locator('.metadata-installation-heading').getByText('等待独立审核')).toBeFocused();
   await main.getByText('查看并审核').click();
   await dialog.getByText('提交独立审核').click();
   await expect(dialog.getByRole('button', { name: '审核通过' })).toBeDisabled();
@@ -380,12 +381,13 @@ test('平台 Query 驳回意见和抽屉状态可复查，继续安装后展示�
   await dialog.getByText('关闭', { exact: true }).last().click();
   await expect(review).toBeFocused();
   await refresh.click();
+  await expect(refresh).toBeFocused();
   await expect(main).toContainText('等待独立审核');
   await review.click();
   await expect(dialog).toContainText('目标字段缺少授权，请重新核对');
   await page.keyboard.press('Escape');
   await main.getByText('重新校验并继续安装').click();
-  await expect(main.locator('.metadata-installation-heading')).toContainText('已阻断');
+  await expect(main.locator('.metadata-installation-heading').getByText('已阻断')).toBeFocused();
   await expect(review).toBeHidden();
   await expect(main.getByRole('tab', { name: '正式应用' })).toBeHidden();
   await main.getByText('返回发布列表').click();
@@ -519,8 +521,21 @@ test('数据集安装并正式应用后，停用本地版本只改变对应资�
   await expect(page).toHaveURL(/#\/platform\/metadata-releases\/installations\/2$/);
 });
 
-test('发布中心安装任务可按安装编号筛选，计划修订与任务结果一致', async ({ consolePage: page }) => {
-  const { main } = await install(page);
+test('发布中心安装回执丢失后键盘重试，按安装编号筛选仍只有一条任务，计划修订与结果一致', async ({
+  consolePage: page
+}) => {
+  const { main } = await preflightReport(page);
+  const installEndpoint = /\/metadata-releases\/installations\/1\/install$/;
+  const start = main.getByRole('button', { name: '开始安装' });
+  await interrupt(page, installEndpoint, 'response');
+  const resume = await holdRequest(page, installEndpoint, 'POST');
+  await start.press('Enter');
+  await expect(start).toBeDisabled();
+  await resume();
+  await expect(main).toContainText('网络异常');
+  await expect(start).toBeFocused();
+  await start.press('Enter');
+  await expect(main.getByRole('tab', { name: '验证与放量' })).toBeFocused({ timeout: 10000 });
   await openMenu(page, '/platform/async-jobs');
   await main.getByLabel('任务类型').fill('METADATA_RELEASE_INSTALL');
   await main.getByLabel('业务类型').fill('METADATA_RELEASE_INSTALLATION');
@@ -890,10 +905,67 @@ for (const withdraw of [false, true]) {
   );
 }
 
+test('保存并检查中断后回到预检按钮，重新检查后再启用安装', async ({ consolePage: page }) => {
+  const { main, history } = await releases(page);
+  await history.getByText('查看', { exact: true }).click();
+  const check = main.getByRole('button', { name: '保存并检查' });
+  const start = main.getByRole('button', { name: '开始安装' });
+  const endpoint = /\/metadata-releases\/installations\/1\/preflight$/;
+  await interrupt(page, endpoint, 'send');
+  const resume = await holdRequest(page, endpoint, 'POST');
+  await check.click();
+  await expect(check).toBeDisabled();
+  await resume();
+  await expect(main).toContainText('网络异常');
+  await expect(check).toBeFocused();
+  await expect(start).toBeDisabled();
+  await check.press('Enter');
+  await expect(main).not.toContainText('网络异常');
+  await expect(start).toBeFocused();
+});
+
+test('安装任务慢读、失败、重试和结果页接续键盘操作，不重复提交安装', async ({ consolePage: page }) => {
+  const { main } = await preflightReport(page);
+  const start = main.getByRole('button', { name: '开始安装' });
+  await expect(start).toBeFocused();
+  await interrupt(page, /\/async-jobs$/, 'send', 'GET');
+  const resume = await holdRequest(page, /\/async-jobs$/, 'GET');
+  await start.press('Enter');
+  const progress = main.getByRole('status', { name: '正在安装版本' });
+  await expect(progress).toBeFocused();
+  await resume();
+  const retry = main.getByRole('button', { name: '重试读取安装任务' });
+  await expect(retry).toBeFocused();
+  await expect(start).toBeHidden();
+  await retry.press('Enter');
+  const refresh = main.getByRole('button', { name: '刷新任务状态' });
+  await expect(refresh).toBeFocused();
+  await expect(main).not.toContainText('安装任务状态读取失败');
+  await expect(main.getByRole('tab', { name: '验证与放量' })).toBeFocused({ timeout: 10000 });
+  await expect(refresh).toBeHidden();
+  await main.getByRole('tab', { name: '安装详情' }).click();
+  await expect(main).toContainText('计划修订1');
+});
+
+test('安装正在核对时主动转移焦点，后台完成不抢回用户操作', async ({ consolePage: page }) => {
+  const { main } = await preflightReport(page);
+  const resume = await holdRequest(page, /\/async-jobs$/, 'GET');
+  await main.getByRole('button', { name: '开始安装' }).press('Enter');
+  await expect(main.getByText('正在安装版本', { exact: true })).toBeVisible();
+  const back = main.getByRole('button', { name: '返回发布列表' });
+  await back.focus();
+  await resume();
+  await expect(main.getByRole('button', { name: '刷新任务状态' })).toBeVisible();
+  await expect(back).toBeFocused();
+  await expect(main.getByRole('tab', { name: '验证与放量' })).toBeVisible({ timeout: 10000 });
+  await expect(back).toBeFocused();
+});
+
 test('安装任务刷新保留焦点和展开进度，核对结果后显示安装详情', async ({ consolePage: page }) => {
   const { main } = await preflightReport(page);
   await main.getByText('开始安装', { exact: true }).click();
   const refresh = main.getByRole('button', { name: '刷新任务状态' });
+  await expect(refresh).toBeFocused();
   const task = main.locator('details').filter({ has: page.getByText('任务详情', { exact: true }) });
   await task.locator('summary').click();
   await expect(task).toContainText('SUCCEEDED');

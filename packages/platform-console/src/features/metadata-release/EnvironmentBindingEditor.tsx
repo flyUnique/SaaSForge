@@ -100,6 +100,7 @@ export function EnvironmentBindingEditor({ installationId, installation, install
       if (requestSeq.current !== seq) return;
       setState('FAILED');
       setError(messageOf(caught, '预检失败'));
+      setFocus({ target: 'check' });
     } finally {
       if (requestSeq.current === seq) setRunning(undefined);
     }
@@ -183,7 +184,9 @@ export function EnvironmentBindingEditor({ installationId, installation, install
       setState('INSTALLING');
       onInstallSubmitted?.();
     } catch (caught) {
-      if (sequence === requestSeq.current) setError(messageOf(caught, '安装任务提交失败'));
+      if (sequence !== requestSeq.current) return;
+      setError(messageOf(caught, '安装任务提交失败'));
+      setFocus({ target: 'install' });
     } finally {
       if (sequence === requestSeq.current) setRunning(undefined);
     }
@@ -245,7 +248,14 @@ export function EnvironmentBindingEditor({ installationId, installation, install
         {guided && requirements !== undefined && !locked && <EnvironmentDependencySetup checkButtonRef={checkButton}
           installationId={installationId} requirements={requirements} bindings={bindings} bindingsLoaded={bindingsLoaded}
           disabled={Boolean(running) || editing} checked={canInstall}
-          onPreparing={() => { requestSeq.current += 1; setRunning('binding'); setError(undefined); setPreflight(undefined); setBindingChanged(true); }}
+          onPreparing={() => {
+            requestSeq.current += 1;
+            setRunning('binding');
+            setFocus({ target: 'check' });
+            setError(undefined);
+            setPreflight(undefined);
+            setBindingChanged(true);
+          }}
           onBindingsChanged={(items) => { setBindings(items); setBindingsLoaded(true); }}
           onChecked={checked}
           onFinished={finishPreparation} onInstallationVariant={onInstallationVariant}

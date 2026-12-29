@@ -1,6 +1,6 @@
 import { CopyableText } from '../../shared/design/CopyableText';
 import { Alert, Button, Card, Descriptions, Progress, Space, Tag, Typography } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type Ref } from 'react';
 
 import type { AsyncJobRecord } from '../../entities/async-job/types';
 import { getAsyncJob, listAsyncJobs } from '../../shared/api/asyncJobApi';
@@ -28,11 +28,13 @@ export function useInstallationTask(installationId: string | undefined, installa
   const installing = installation?.state === 'INSTALLING';
   const readyToInstall = installation?.state === 'READY_TO_INSTALL';
 
+  const trackingPlan = installing || readyToInstall || submitted;
+
   // A manual refresh keeps the same card and open task details until the new snapshot arrives.
   useEffect(() => {
     setJob(undefined);
     setError(undefined);
-  }, [canRead, installationId, installing, readyToInstall, planRevision, sessionVersion, submitted, submittedJobId]);
+  }, [canRead, installationId, trackingPlan, planRevision, sessionVersion, submitted, submittedJobId]);
 
   useEffect(() => {
     let active = true;
@@ -75,12 +77,15 @@ export function useInstallationTask(installationId: string | undefined, installa
   return { job, error, failed, refresh: () => setRevision((value) => value + 1) };
 }
 
-export function InstallationTaskNotice({ job, error, failed, refresh }: ReturnType<typeof useInstallationTask>) {
+type InstallationTaskNoticeProps = ReturnType<typeof useInstallationTask> & { actionRef?: Ref<HTMLButtonElement> };
+
+export function InstallationTaskNotice({ job, error, failed, refresh, actionRef }: InstallationTaskNoticeProps) {
   if (!job && !error) return null;
   return <div className="metadata-installation-stack">
-    {error && <Alert type="warning" showIcon message="安装任务状态读取失败" description={error} />}
+    {error && <Alert type="warning" showIcon message="安装任务状态读取失败" description={error}
+      action={!job && <Button ref={actionRef} aria-label="重试读取安装任务" onClick={refresh}>重试</Button>} />}
     {job && <Card key={job.jobId} className="metadata-installation-card" title={taskLabels[job.status]}
-      extra={<Button size="small" onClick={refresh}>刷新任务状态</Button>}>
+      extra={<Button ref={actionRef} size="small" onClick={refresh}>刷新任务状态</Button>}>
       <div className="metadata-installation-stack">
         <Typography.Text type="secondary">{failed ? '安装已停止，请先处理以下问题。'
           : job.progressDescription || '正在按依赖顺序处理版本，页面会自动更新。'}</Typography.Text>

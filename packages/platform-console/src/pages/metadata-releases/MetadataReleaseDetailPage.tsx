@@ -90,6 +90,9 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   const [selectedTab, setSelectedTab] = useState<{ installationId: string; completed: boolean; key: string }>();
   const currentScope = useRef<string>();
   const workspace = useRef<HTMLDivElement>(null);
+  const taskAction = useRef<HTMLButtonElement>(null);
+  const pendingStatus = useRef<HTMLDivElement>(null);
+  const outcome = useRef<HTMLSpanElement>(null);
   const focusAfterRefresh = useRef<boolean | HTMLElement>(false);
   useLayoutEffect(() => {
     currentScope.current = scopeKey;
@@ -190,6 +193,11 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
     });
   }
 
+  const taskStep = installTask.job ? 'refresh' : installTask.error ? 'retry' : 'waiting';
+  useLayoutEffect(() => {
+    if (installPending) focusDrawerResult(taskAction.current ?? pendingStatus.current);
+  }, [installPending, taskStep]);
+
   const ready = installation?.state === 'READY';
   const releaseCompleted = Boolean(context?.releaseCompleted);
   const reverted = context?.installation?.publicationStatus === 'FORMAL_REVERTED';
@@ -201,13 +209,19 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
       focusAfterRefresh.current = false;
       return;
     }
+    if (installPending || taskStep !== 'waiting') return;
+    if (waitingForPreparation || installationState === 'BLOCKED' || installationState === 'FAILED') {
+      focusAfterRefresh.current = false;
+      focusDrawerResult(outcome.current);
+      return;
+    }
     // Move focus once per completed operation, before any background refresh.
     if (!ready || context?.installation.state !== 'READY') return;
     const trigger = focusAfterRefresh.current;
     focusAfterRefresh.current = false;
     const result = workspace.current?.querySelector<HTMLElement>('.metadata-installation-workspace [role="tab"][aria-selected="true"]');
     focusDrawerResult(result ?? null, trigger === true ? undefined : trigger);
-  }, [context, installTask.failed, ready]);
+  }, [context, installPending, installTask.failed, installationState, ready, taskStep, waitingForPreparation]);
 
   const reportRoot = context?.roots.some((root) => root.resourceType === 'REPORT_VERSION') ?? false;
   const installationEditor = context && <EnvironmentBindingEditor
@@ -281,7 +295,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
           <Space size={4} wrap>
             {!installation ? null : ready && context?.installation?.publicationStatus
               ? <ReleasePublicationStatus status={context.installation.publicationStatus} pendingRevision={context.installation.pendingPublicationRevision} />
-              : <Tag color={ready ? 'success' : failed ? 'error' : 'gold'}>{status}</Tag>}
+              : <Tag ref={outcome} tabIndex={-1} color={ready ? 'success' : failed ? 'error' : 'gold'}>{status}</Tag>}
             <Button type="text" icon={<ArrowLeftOutlined aria-hidden="true" />}
               onClick={returnToList}>返回发布列表</Button>
           </Space>
@@ -306,7 +320,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
         action={<Button aria-label="重试刷新发布状态" onClick={() => setPublicationChange(value => value + 1)}>重试</Button>} />}
       {refreshError && <Alert type="error" showIcon message={refreshError}
         action={!awaitingInstallation && <Button aria-label="重试刷新安装状态" onClick={refreshAfterReview}>重试</Button>} />}
-      <InstallationTaskNotice {...installTask} />
+      <InstallationTaskNotice {...installTask} actionRef={taskAction} />
       {waitingForPreparation && <ExchangeInstallationReviewPanel
         key={scopeKey} installationId={installationId} contextKey={scopeKey}
         onChanged={refreshAfterReview}
@@ -321,8 +335,12 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
           setInstallPending(true);
         } : undefined}
       />}
-      {installationStarted && !ready && !installTask.job && !installTask.error && <Alert type="info" showIcon
-        message="正在安装版本" description="系统将按依赖顺序执行，并自动更新安装结果。安装完成后可继续配置生效范围。" />}
+      {installationStarted && !ready && taskStep === 'waiting' && (
+        <div ref={pendingStatus} role="status" aria-label="正在安装版本" tabIndex={-1}>
+          <Alert type="info" role="none" showIcon message="正在安装版本"
+            description="系统将按依赖顺序执行，并自动更新安装结果。安装完成后可继续配置生效范围。" />
+        </div>
+      )}
       {!ready && !installationStarted && installationEditor}
       {installation && !context && !contextError && <Alert type="info" showIcon message="正在读取安装资源" />}
       {ready && !releaseCompleted && reportRoot && !canReadRoute && <Alert type="info" showIcon
