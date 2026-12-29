@@ -686,6 +686,13 @@ for (const width of [360, 1280]) {
     await expect(table).toHaveAttribute('aria-busy', 'false');
     await expect(row).toHaveCount(0);
     await expect(width === 1280 ? create : table).toBeFocused();
+    for (const nextWidth of [width === 360 ? 1280 : 360, 768, 320, width]) {
+      await page.setViewportSize({ width: nextWidth, height: 820 });
+      const toggle = nextWidth < 768 ? '打开导航' : nextWidth < 1024 ? '展开导航' : '收起导航';
+      await expect(page.getByRole('button', { name: toggle, exact: true })).toBeVisible();
+      await expect(create).toBeInViewport({ ratio: 0.99 });
+      await expect(width === 1280 ? create : table).toBeFocused();
+    }
   });
 }
 

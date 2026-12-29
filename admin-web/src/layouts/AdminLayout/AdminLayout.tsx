@@ -164,7 +164,7 @@ export function AdminLayout({ preloadPage }: { preloadPage?: (path: string) => v
   }
 
   return (
-    <Layout className="admin-layout">
+    <Layout className="admin-layout" hasSider={!navigation.mobile}>
       <SkipToContent navigation={navigation} />
       <NavigationSidebar navigation={navigation}>
         <div className="admin-layout__brand">
