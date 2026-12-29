@@ -168,9 +168,10 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
           else setDifferenceNotice({ message: '此来源没有出现在当前诊断页；请切换诊断页后再定位。' });
         }} onLocateField={path=>{
           const located=outcome?findDifferenceField(outcome, path, fieldLimit):null;
-          if(!located){setDifferenceNotice({ message: '当前结果不存在此字段路径，未更改字段或来源选择。' });return;}
+          if (!located) return '当前结果不存在此字段路径，未更改字段或来源选择。';
           openResultField(located);
           revealField();
+          return undefined;
         }}/>{execution ?? <Empty description="从运行记录查看本次执行过程" />}</div> }
       ]} />
     </section>

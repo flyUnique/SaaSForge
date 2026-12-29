@@ -21,6 +21,7 @@ import { QueryFeedback } from '../golden/GoldenFeedback';
 import { useGoldenQuery } from '../golden/useGoldenQuery';
 import { FileParseFlowStaticGraph } from './FileParseFlowRuntime';
 import { useFlowBodyReader } from './useFlowBodyReader';
+import type { LocateFlowField } from './FlowFieldLocator';
 import { FileParseFlowPager } from './FileParseFlowPager';
 import {
   DEFAULT_PAGE_QUERY,
@@ -30,7 +31,7 @@ import { FileParseFlowReadBody } from './FileParseFlowNodeDetails';
 type Props = {
   target: FileParseProjectionTarget;
   onForbidden?: () => void;
-  onLocateField?: (pointer: string) => void;
+  onLocateField?: LocateFlowField;
 };
 const subscribe = (notify: () => void) => subscribeAuthSession(() => notify());
 /** Its identity is an actual receipt/group/stage, independent of durable Flow/attempt IDs. */

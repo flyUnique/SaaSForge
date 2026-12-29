@@ -96,15 +96,24 @@ test('Golden 执行诊断按集合项定位来源，验证并定位结果字段'
   const output = page.getByRole('region', { name: '受保护节点正文' });
   await expect(output).toContainText('运营组');
   const pointer = output.getByLabel('结果字段 JSON Pointer');
-  await pointer.fill('code');
   const locate = button(page, '定位结果字段');
-  await expect(locate).toBeDisabled();
+  for (const bad of ['code', '/fields/code~', '/fields/~2name']) {
+    await pointer.fill(bad);
+    await expect(locate).toBeDisabled();
+    await expect(pointer).toHaveAccessibleDescription(/以 \/ 开头/);
+    await expect(pointer).toHaveAttribute('aria-invalid', 'true');
+  }
   await pointer.fill('/fake');
+  await expect(locate).toBeEnabled();
   await locate.click();
-  await expect(main).toContainText('当前结果不存在此字段路径');
+  await expect(output).toContainText('当前结果不存在此字段路径');
+  await expect(pointer).toBeInViewport({ ratio: 0.99 });
+  await expect(pointer).toBeFocused();
+  await expect(pointer).toHaveAccessibleDescription(/当前结果不存在此字段路径/);
   await pointer.fill('/fields/department');
-  await locate.click();
   await expect(main).not.toContainText('当前结果不存在此字段路径');
+  await expect(pointer).not.toHaveAttribute('aria-invalid', 'true');
+  await pointer.press('Enter');
   await expect(button(page, '选择字段 /fields/department')).toBeFocused();
   await expect(button(page, '选择字段 /fields/department')).toHaveClass(/is-selected/);
   await main.getByText('原文联动', { exact: true }).click();

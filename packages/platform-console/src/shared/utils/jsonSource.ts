@@ -1,5 +1,10 @@
 import { canSerializeJsonNumber, JsonNumberPrecisionError } from './jsonNumber';
 
+/** Empty selects the full document. Individual wire contracts bound the length. */
+export function isJsonPointer(value: string): boolean {
+  return value === '' || (value.startsWith('/') && !/~(?![01])/.test(value));
+}
+
 /** The original tokens remain authoritative even for arbitrary-precision JSON numbers. */
 export type JsonSourceNode = {
   literal: string;

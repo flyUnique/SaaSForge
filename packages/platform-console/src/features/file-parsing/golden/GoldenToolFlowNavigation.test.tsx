@@ -4,19 +4,20 @@ import { renderWithDesign } from '../../../test-support/renderWithDesign';
 import { GoldenResultWorkspace } from './GoldenResultWorkspace';
 import { fixtureEntry } from '../diagnostics/diagnosticFixtures';
 import type { FileParseFlowItemView } from '../../../shared/api/fileParsingToolFlowApi';
+const reportLookup = vi.hoisted(() => vi.fn());
 vi.mock('../tool-flow/FileParseFlowRuntime', () => ({
   FileParseFlowRuntime: ({
     onLocateField,
     onLocateSource
   }: {
-    onLocateField: (pointer: string) => void;
+    onLocateField: (pointer: string) => string | undefined;
     onLocateSource: (item: FileParseFlowItemView) => void;
   }) => (
     <>
       <button onClick={() => onLocateField('/fields/amount')}>
         Flow 定位字段
       </button>
-      <button onClick={() => onLocateField('/missing')}>
+      <button onClick={() => reportLookup(onLocateField('/missing'))}>
         Flow 定位不存在字段
       </button>
       <button
@@ -104,9 +105,8 @@ it('links Flow fields and derived source IDs through existing verified diagnosti
     screen.getByRole('button', { name: '选择字段 /fields/amount' })
   ).toHaveClass('is-selected');
   fireEvent.click(screen.getByRole('button', { name: 'Flow 定位不存在字段' }));
-  expect(
-    screen.getByText('当前结果不存在此字段路径，未更改字段或来源选择。')
-  ).toBeVisible();
+  expect(reportLookup).toHaveBeenCalledWith('当前结果不存在此字段路径，未更改字段或来源选择。');
+  expect(screen.getByRole('button', { name: '选择字段 /fields/amount' })).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(screen.getByRole('button', { name: 'Flow 定位派生来源' }));
   expect(screen.getByRole('tab', { name: '原文联动' })).toHaveAttribute(
     'aria-selected',

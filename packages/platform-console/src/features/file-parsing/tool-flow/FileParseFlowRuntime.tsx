@@ -17,12 +17,13 @@ import { FileParseFlowOwnerSummary } from './FileParseFlowOwnerSummary';
 import { QueryFeedback } from '../golden/GoldenFeedback';
 import { useFileParseFlowRuntime } from './useFileParseFlowRuntime';
 import { FileParseFlowNodeDetails } from './FileParseFlowNodeDetails';
+import type { LocateFlowField } from './FlowFieldLocator';
 import { FileParseFlowPager } from './FileParseFlowPager';
 type Props = {
   target: FileParseFlowReadTarget;
   onForbidden?: () => void;
   onLocateSource?: (item: FileParseFlowItemView) => void;
-  onLocateField?: (pointer: string) => void;
+  onLocateField?: LocateFlowField;
 };
 const subscribe = (notify: () => void) => subscribeAuthSession(() => notify());
 export function FileParseFlowRuntime(props: Props) {

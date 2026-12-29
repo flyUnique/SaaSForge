@@ -1,5 +1,5 @@
 import type { FileParseDebugOutcome, FileParseDiagnosticEntry } from '../../../entities/file-parsing/debugTypes';
-import type { JsonSourceNode } from '../../../shared/utils/jsonSource';
+import { isJsonPointer, type JsonSourceNode } from '../../../shared/utils/jsonSource';
 
 export type GoldenField = { pointer: string; label: string; depth: number; node: JsonSourceNode; container: boolean };
 const escapePointer = (key: string) => key.replace(/~/g, '~0').replace(/\//g, '~1');
@@ -37,7 +37,7 @@ export function goldenFields(node: JsonSourceNode, offset = 0, limit = 100): { f
 /** FileParseDebugEvaluation.value returns one candidate value or an ordered array of values. */
 export function findDifferenceField(outcome: FileParseDebugOutcome, path: string, limit = 100): { candidateIndex: number; pointer: string; offset: number } | null {
   checkFieldLimit(limit);
-  if (path && (!path.startsWith('/') || /~(?:[^01]|$)/.test(path))) return null;
+  if (!isJsonPointer(path)) return null;
   let candidateIndex = 0, pointer = path;
   if (outcome.candidates.length !== 1) {
     const match = /^\/(0|[1-9]\d*)(\/.*)?$/.exec(path);

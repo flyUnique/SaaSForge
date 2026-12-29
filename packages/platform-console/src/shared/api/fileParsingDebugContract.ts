@@ -6,7 +6,7 @@ import type {
   FileParseFailureHistory, FileParseGoldenAssertions, FileParseGoldenComparison,
   FileParseGoldenDifferenceValueKind, SubmitFileParseDebugRun
 } from '../../entities/file-parsing/debugTypes';
-import { parseJsonSource, type JsonSourceNode } from '../utils/jsonSource';
+import { isJsonPointer, parseJsonSource, type JsonSourceNode } from '../utils/jsonSource';
 import * as w from './wire';
 
 const mode = w.oneOf(['RULE_REPLAY', 'PARSE_COMPARE'] as const);
@@ -81,7 +81,7 @@ export function parseFileParseDebugSourceList<T>(node: JsonSourceNode, parse: (n
   return node.entries.map(entry => parse(entry.value));
 }
 export function isGoldenPointer(text: string) {
-  return text.length <= 4096 && (text === '' || (text.startsWith('/') && !/~(?![01])/.test(text)));
+  return text.length <= 4096 && isJsonPointer(text);
 }
 const pointer: w.Parser<string> = value => {
   const text = w.string(value);

@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
-import { Alert, Button, Card, Input, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Space, Tag, Typography } from 'antd';
+import { FlowFieldLocator, type LocateFlowField } from './FlowFieldLocator';
 import { useFlowBodyReader } from './useFlowBodyReader';
 import { revealDiagnostic } from '../diagnostics/revealDiagnostic';
 import { useOverlayFocusRestore } from '../../../shared/hooks/useOverlayFocusRestore';
@@ -34,7 +35,7 @@ export function FileParseFlowNodeDetails({
   onForbidden?: () => void;
   onExpandItem: (item: FileParseFlowItemView) => void;
   onLocateSource?: (item: FileParseFlowItemView) => void;
-  onLocateField?: (pointer: string) => void;
+  onLocateField?: LocateFlowField;
 }) {
   const identity = `${JSON.stringify(target)}:${flowId}:${node.nodeId}`;
   const [attemptPage, setAttemptPage] = useState(initialFlowPage),
@@ -294,7 +295,7 @@ function FlowProtectedBody({
   id: string;
   onClose: () => void;
   onForbidden?: () => void;
-  onLocateField?: (pointer: string) => void;
+  onLocateField?: LocateFlowField;
 }) {
   const identity = JSON.stringify({ target, flowId, nodeId, decisionId });
   const load = useCallback(
@@ -335,12 +336,11 @@ export function FileParseFlowReadBody({
   id: string;
   onClose: () => void;
   onForbidden?: () => void;
-  onLocateField?: (pointer: string) => void;
+  onLocateField?: LocateFlowField;
 }) {
   const titleId = id + '-title';
   useOverlayFocusRestore();
   const query = useGoldenQuery(identity, load, onForbidden);
-  const [pointer, setPointer] = useState('');
   // The drawer may already be at the end of its scroll range while only the
   // spinner is mounted. Reveal the full card once its content has a height.
   useLayoutEffect(() => {
@@ -401,24 +401,7 @@ export function FileParseFlowReadBody({
           >
             {query.data.valueSource}
           </pre>
-          {onLocateField ? (
-            <Space wrap>
-              <Input
-                aria-label="结果字段 JSON Pointer"
-                value={pointer}
-                onChange={(event) => setPointer(event.target.value)}
-              />
-              <Button
-                disabled={
-                  pointer !== '' &&
-                  (!pointer.startsWith('/') || /~(?![01])/.test(pointer))
-                }
-                onClick={() => onLocateField(pointer)}
-              >
-                定位结果字段
-              </Button>
-            </Space>
-          ) : null}
+          {onLocateField && <FlowFieldLocator onLocate={onLocateField} />}
         </>
       ) : null}
     </Card>
