@@ -1,3 +1,4 @@
+import { useDialogTarget } from '../../shared/hooks/useDialogTarget';
 import { Form } from 'antd';
 import { ApiError } from '../../shared/api/httpClient';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -69,22 +70,17 @@ export function useMessageTemplates(
   const [deletingTemplateId, setDeletingTemplateId] = useState<string | null>(
     null
   );
-  const [templateModalOpen, setTemplateModalOpen] = useState(false);
-  const [templateModalMode, setTemplateModalMode] =
-    useState<MessageTemplateModalMode>('create');
-  const [activeTemplate, setActiveTemplate] = useState<MessageTemplate | null>(
-    null
-  );
+  const editor = useDialogTarget<{ mode: MessageTemplateModalMode; template: MessageTemplate | null }>();
+  const templateModalMode = editor.value?.mode ?? 'create';
+  const activeTemplate = editor.value?.template ?? null;
   const [incompleteDraft, setIncompleteDraft] = useState<MessageTemplate | null>(null);
   const uploadedFiles = useRef<UploadedEmailFiles>(new WeakMap());
-  const [templateTestOpen, setTemplateTestOpen] = useState(false);
+  const preview = useDialogTarget<MessageTemplate>();
+  const templateTestTemplate = preview.value ?? null;
   const [templateTestSaving, setTemplateTestSaving] = useState(false);
-  const [templateTestTemplate, setTemplateTestTemplate] =
-    useState<MessageTemplate | null>(null);
   const [templateTestResult, setTemplateTestResult] =
     useState<MessageTemplateTestResult | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [historyCode, setHistoryCode] = useState<string | null>(null);
+  const history = useDialogTarget<string>();
   const [historyVersions, setHistoryVersions] = useState<MessageTemplate[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const templatePagination = usePaginationState();
@@ -107,51 +103,25 @@ export function useMessageTemplates(
     templatePagination.setPage(1);
   }
 
-  function openCreateTemplateModal() {
-    setTemplateModalMode('create');
-    setActiveTemplate(null);
-    setTemplateModalOpen(true);
-  }
-
-  function openEditTemplateModal(template: MessageTemplate) {
-    setTemplateModalMode('edit');
-    setActiveTemplate(template);
-    setTemplateModalOpen(true);
-  }
-
-  function openViewTemplateModal(template: MessageTemplate) {
-    setTemplateModalMode('view');
-    setActiveTemplate(template);
-    setTemplateModalOpen(true);
+  function openEditor(mode: MessageTemplateModalMode, template: MessageTemplate | null) {
+    setIncompleteDraft(null);
+    editor.show({ mode, template });
   }
 
   function openReviseTemplateModal(template: MessageTemplate) {
-    const latestVersion =
-      template.latestVersion ??
-      Math.max(
-        template.version,
-        template.livePublishedVersion ?? template.version
-      );
-    setTemplateModalMode('revise');
-    setActiveTemplate({
-      ...template,
-      latestVersion
-    });
-    setTemplateModalOpen(true);
+    const latestVersion = template.latestVersion ?? Math.max(template.version, template.livePublishedVersion ?? template.version);
+    openEditor('revise', { ...template, latestVersion });
   }
 
   function closeTemplateModal() {
     uploadedFiles.current = new WeakMap();
-    setIncompleteDraft(null);
-    setTemplateModalOpen(false);
-    setActiveTemplate(null);
-    setTemplateModalMode('create');
+    editor.close();
   }
 
   async function openHistoryDrawer(template: MessageTemplate) {
     const isCurrent = requests.begin('openHistoryDrawer');
-    setHistoryCode(template.templateCode);
-    setHistoryOpen(true);
+    setHistoryVersions([]);
+    history.show(template.templateCode);
     setLoadingHistory(true);
     try {
       const versions = await listMessageTemplateVersions(
@@ -173,21 +143,12 @@ export function useMessageTemplates(
 
   function closeHistoryDrawer() {
     requests.invalidate('openHistoryDrawer');
-    setHistoryOpen(false);
-    setHistoryCode(null);
-    setHistoryVersions([]);
+    history.close();
   }
 
   function openTemplateTestModal(template: MessageTemplate) {
-    setTemplateTestTemplate(template);
     setTemplateTestResult(null);
-    setTemplateTestOpen(true);
-  }
-
-  function closeTemplateTestModal() {
-    setTemplateTestOpen(false);
-    setTemplateTestTemplate(null);
-    setTemplateTestResult(null);
+    preview.show(template);
   }
 
   async function handleTemplateTestSubmit(payload: MessageTemplateTestPayload) {
@@ -257,8 +218,9 @@ export function useMessageTemplates(
       message.success(templateModalMode === 'revise'
         ? '已创建下一版草稿，发布后生效'
         : templateModalMode === 'edit' ? '消息模板已更新' : '消息模板已新增');
-      closeTemplateModal();
+      // The refreshed list can replace the published row or remove it under the active filters.
       await loadTemplates();
+      closeTemplateModal();
     } catch {
       if (!existing && target) {
         setIncompleteDraft(target);
@@ -319,32 +281,35 @@ export function useMessageTemplates(
     saving,
     publishingId,
     deletingTemplateId,
-    templateModalOpen,
+    templateModalOpen: editor.open,
+    afterTemplateClose: editor.afterClose,
     templateModalMode,
     activeTemplate,
     incompleteDraft,
-    templateTestOpen,
+    templateTestOpen: preview.open,
+    afterTemplateTestClose: preview.afterClose,
     templateTestSaving,
     templateTestTemplate,
     templateTestResult,
     clearTemplateTestResult: () => setTemplateTestResult(null),
-    historyOpen,
-    historyCode,
+    historyOpen: history.open,
+    afterHistoryClose: history.afterClose,
+    historyCode: history.value,
     historyVersions,
     loadingHistory,
     templatePagination,
     loadTemplates,
     handleTemplateSearch,
     handleTemplateReset,
-    openCreateTemplateModal,
-    openEditTemplateModal,
-    openViewTemplateModal,
+    openCreateTemplateModal: () => openEditor('create', null),
+    openEditTemplateModal: (template: MessageTemplate) => openEditor('edit', template),
+    openViewTemplateModal: (template: MessageTemplate) => openEditor('view', template),
     openReviseTemplateModal,
     closeTemplateModal,
     openHistoryDrawer,
     closeHistoryDrawer,
     openTemplateTestModal,
-    closeTemplateTestModal,
+    closeTemplateTestModal: preview.close,
     handleTemplateTestSubmit,
     handleTemplateSubmit,
     handlePublishTemplate,

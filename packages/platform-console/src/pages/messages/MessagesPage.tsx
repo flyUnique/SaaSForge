@@ -47,7 +47,9 @@ import type { ColumnsType } from 'antd/es/table';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
 import { useConsoleTab } from '../../shared/hooks/useConsoleTab';
-import { useMemo, useState } from 'react';
+import { useDrawerFocusReturn } from '../../shared/hooks/useDrawerFocusReturn';
+import { restoreOverlayFocus } from '../../shared/utils/overlayFocus';
+import { useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type {
@@ -194,15 +196,18 @@ export function MessagesPage({
     publishingId,
     deletingTemplateId,
     templateModalOpen,
+    afterTemplateClose,
     templateModalMode,
     activeTemplate,
     incompleteDraft,
     templateTestOpen,
+    afterTemplateTestClose,
     templateTestSaving,
     templateTestTemplate,
     templateTestResult,
     clearTemplateTestResult,
     historyOpen,
+    afterHistoryClose,
     historyCode,
     historyVersions,
     loadingHistory,
@@ -224,6 +229,21 @@ export function MessagesPage({
     handlePublishTemplate,
     handleDeleteTemplate
   } = useMessageTemplates(activeTab === 'templates', metadataOwnerScope);
+
+  // Keep the original table action across version history → preview/detail → draft.
+  const templateRegion = useRef<HTMLDivElement>(null);
+  const originCode = useRef<string>();
+  const draftButtons = useRef(new Map<string, HTMLElement>());
+  const templateFocus = useDrawerFocusReturn(templateModalOpen || templateTestOpen || historyOpen, () =>
+    (originCode.current && draftButtons.current.get(originCode.current)) || templateRegion.current
+  );
+  function templateAction(template: MessageTemplate, open: (value: MessageTemplate) => void) {
+    return (event: React.MouseEvent<HTMLElement>) => {
+      originCode.current = template.templateCode;
+      templateFocus.captureOpener(event.currentTarget);
+      open(template);
+    };
+  }
 
   const ruleVisible = ruleModalOpen && visibleTabKeys.has('rules');
   const editingTemplate = templateModalOpen && templateModalMode !== 'view' && visibleTabKeys.has('templates');
@@ -430,12 +450,18 @@ export function MessagesPage({
       width: 400,
       render: (_, template) => (
         <Space size={4} wrap>
-          {canManage && <Button type="link" size="small" onClick={() => openTemplateTestModal(template)}>
+          {canManage && <Button type="link" size="small" onClick={templateAction(template, openTemplateTestModal)}>
             预览/试发
           </Button>}
           {canManage && template.status === 'DRAFT' ? (
             <>
-              <Button type="link" size="small" onClick={() => openEditTemplateModal(template)}>
+              <Button type="link" size="small"
+                ref={node => {
+                  if (node) draftButtons.current.set(template.templateCode, node);
+                  else draftButtons.current.delete(template.templateCode);
+                }}
+                onClick={templateAction(template, openEditTemplateModal)}
+              >
                 编辑
               </Button>
               <Button
@@ -449,11 +475,11 @@ export function MessagesPage({
             </>
           ) : (
             <>
-              <Button type="link" size="small" onClick={() => openViewTemplateModal(template)}>
+              <Button type="link" size="small" onClick={templateAction(template, openViewTemplateModal)}>
                 详情
               </Button>
               {canManage && template.status !== 'ARCHIVED' ? (
-                <Button type="link" size="small" onClick={() => openReviseTemplateModal(template)}>
+                <Button type="link" size="small" onClick={templateAction(template, openReviseTemplateModal)}>
                   新建下一版
                 </Button>
               ) : null}
@@ -461,7 +487,7 @@ export function MessagesPage({
           )}
           <MetadataVersionsAction identity={{ scope: template.tenantId === null ? 'APP' : 'TENANT', resourceType: 'MESSAGE_TEMPLATE', resourceKey: template.templateCode }} onPublished={() => void loadTemplates()} />
           {(template.versionCount ?? 1) > 1 ? (
-            <Button type="link" size="small" onClick={() => void openHistoryDrawer(template)}>
+            <Button type="link" size="small" onClick={templateAction(template, openHistoryDrawer)}>
               版本操作
             </Button>
           ) : null}
@@ -860,7 +886,11 @@ export function MessagesPage({
 
   const tabActions: Partial<Record<MessagePageTabKey, ReactNode>> = {
     'send-records': canSendManual && <Button aria-label="手动发送" type="primary" icon={<PlusOutlined />} onClick={() => setManualOpen(true)}>手动发送</Button>,
-    templates: canManage && <Button type="primary" onClick={openCreateTemplateModal}>新增模板</Button>,
+    templates: canManage && <Button type="primary" onClick={event => {
+      originCode.current = undefined;
+      templateFocus.captureOpener(event.currentTarget);
+      openCreateTemplateModal();
+    }}>新增模板</Button>,
     rules: canManage && <Button type="primary" onClick={openCreateRuleModal}>新增规则</Button>,
     'channel-accounts': canManage && <Button type="primary" onClick={openCreateChannelAccountModal}>新增通道账号</Button>
   };
@@ -921,6 +951,7 @@ export function MessagesPage({
           {templateFeedback}
           {templateQueryToolbar}
           <DataTableShell<MessageTemplate>
+            regionRef={templateRegion}
             recordLayout={{
               title: 'templateName', status: 'status', fields: ['templateCode', 'channels', 'version'],
               groups: [
@@ -1035,6 +1066,8 @@ export function MessagesPage({
         incompleteDraft={incompleteDraft}
         triggerCatalog={triggerCatalog}
         triggerDefinitions={triggerDefinitions}
+        returnFocusTo={templateFocus.returnFocusTo}
+        afterClose={afterTemplateClose}
         onCancel={closeTemplateModal}
         onSubmit={handleTemplateSubmit}
         onCreateNextVersion={
@@ -1049,6 +1082,10 @@ export function MessagesPage({
         template={templateTestTemplate}
         result={templateTestResult}
         onClearResult={clearTemplateTestResult}
+        afterClose={() => {
+          afterTemplateTestClose();
+          if (document.activeElement === document.body) restoreOverlayFocus(templateFocus.returnFocusTo);
+        }}
         onCancel={closeTemplateTestModal}
         onSubmit={handleTemplateTestSubmit}
       />
@@ -1200,6 +1237,8 @@ export function MessagesPage({
       <Drawer
         title={historyCode ? `版本操作 · ${historyCode}` : '版本操作'}
         open={historyOpen}
+        returnFocusTo={templateFocus.returnFocusTo}
+        afterOpenChange={visible => { if (!visible) afterHistoryClose(); }}
         width={720}
         onClose={closeHistoryDrawer}
         destroyOnHidden

@@ -1,3 +1,4 @@
+import { focusDialogButton } from '../../shared/utils/overlayFocus';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useConfirmAction } from '../../shared/design/useFeedback';
 import { Alert, Collapse, Descriptions, Form, Input, Modal, Select, Space, Tag } from 'antd';
@@ -30,6 +31,7 @@ type MessageTemplateTestModalProps = {
   result: MessageTemplateTestResult | null;
   onClearResult: () => void;
   onCancel: () => void;
+  afterClose?: () => void;
   onSubmit: (payload: MessageTemplateTestPayload) => Promise<void> | void;
 };
 
@@ -45,6 +47,7 @@ export function MessageTemplateTestModal({
   result,
   onClearResult,
   onCancel,
+  afterClose,
   onSubmit
 }: MessageTemplateTestModalProps) {
   const confirmAction = useConfirmAction();
@@ -123,6 +126,7 @@ export function MessageTemplateTestModal({
     <Modal
       title={template ? `模板预览/试发 · ${template.templateCode} v${template.version}` : '模板预览/试发'}
       open={open}
+      afterClose={afterClose}
       onCancel={() => void editor.close()}
       onOk={() => void editor.submit(handleOk, form)}
       confirmLoading={editor.pending}
@@ -132,7 +136,7 @@ export function MessageTemplateTestModal({
       cancelButtonProps={{ disabled: editor.pending }}
       okButtonProps={{ disabled: Boolean(schema.error) }}
       okText={liveSend ? '真实发送' : '服务端预览'}
-      cancelText="关闭"
+      cancelText={<span ref={focusDialogButton}>关闭</span>}
       width={960}
       destroyOnHidden
     >

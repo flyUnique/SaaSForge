@@ -13,7 +13,7 @@ export type { MessageTemplateModalMode, MessageTemplateSubmitOptions, PendingEma
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useFeedback } from '../../shared/design/useFeedback';
-import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
+import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../shared/design/DetailDrawer';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import {
   Alert,
@@ -108,6 +108,8 @@ type MessageTemplateModalProps = {
   triggerCatalog?: CatalogProgress;
   triggerDefinitions?: TriggerDefinition[];
   onCancel: () => void;
+  afterClose?: () => void;
+  returnFocusTo?: DrawerFocusReturnTarget;
   onSubmit: (
     payload: MessageTemplatePayload,
     options?: MessageTemplateSubmitOptions
@@ -166,6 +168,8 @@ export function MessageTemplateModal({
   triggerCatalog,
   triggerDefinitions = [],
   onCancel,
+  afterClose,
+  returnFocusTo,
   onSubmit,
   onCreateNextVersion
 }: MessageTemplateModalProps) {
@@ -535,6 +539,8 @@ export function MessageTemplateModal({
     <>
     {navigation.hasRouter && <DraftRouteGuard blocked={open && (editor.dirty || editor.pending)} pending={open && editor.pending} />}
     <Drawer
+      returnFocusTo={returnFocusTo}
+      afterOpenChange={visible => { if (!visible) afterClose?.(); }}
       title={titleByMode[incompleteDraft ? 'edit' : mode]}
       open={open}
       width={736}

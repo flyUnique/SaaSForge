@@ -1,6 +1,15 @@
 import { expect, type Page, type Locator } from '@playwright/test';
 import { createNotificationTemplates } from '../mocks/notificationTemplates';
-import { choose, login, openMenu, platform, switchTenant, test } from './console';
+import {
+  choose,
+  expectReadyButton,
+  login,
+  openMenu,
+  platform,
+  switchTenant,
+  test,
+  watchVisibleDialog
+} from './console';
 
 async function templateList(page: Page) {
   await openMenu(page, '/platform/messages');
@@ -846,6 +855,7 @@ test('模板版本号拒绝零、小数和溢出，返回同一模板后只多�
   }
   await version.fill('2');
   await saveDraft();
+  await expectReadyButton(template.getByRole('button', { name: '编辑', exact: true }));
   await expect(template).toContainText('v2');
   await expect(template).toContainText('草稿');
   await expect(template.getByText('新建下一版')).toHaveCount(0);
@@ -859,3 +869,58 @@ test('模板版本号拒绝零、小数和溢出，返回同一模板后只多�
   await template.getByText('新建下一版').click();
   await expect(version).toHaveValue('3');
 });
+
+test('模板改名后离开当前筛选，关闭动画不变成新增，焦点留在结果区域', async ({ consolePage: page }) => {
+  const { main, row, editor, saveDraft } = await templateList(page);
+  const keyword = main.getByRole('textbox', { name: '模板编码 / 名称' });
+  await keyword.fill('任务状态通知');
+  await main.getByText('查询', { exact: true }).click();
+  const template = row('task-notice');
+  await template.getByText('新建下一版').click();
+  await editor.getByLabel('模板名称').fill('限额告警通知');
+  const stable = await watchVisibleDialog(editor);
+  await saveDraft();
+  await stable();
+  await expect(template).toHaveCount(0);
+  await expect(main.getByRole('region', { name: '消息模板' })).toBeFocused({ timeout: 2400 });
+  await expect(keyword).toHaveValue('任务状态通知');
+  await main.getByText('重置', { exact: true }).click();
+  await expect(template).toContainText('限额告警通知');
+});
+
+for (const width of [390, 1280])
+  test('版本操作切到试发、详情和新建下一版，关闭均回到同一条版本操作 @' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: 810 });
+    if (width < 768) await page.getByRole('button', { name: '打开导航' }).click();
+    const { row, editor, saveDraft } = await templateList(page);
+    const template = row('task-notice');
+    const next = template.getByRole('button', { name: '新建下一版' });
+    await next.click();
+    await saveDraft();
+    const trigger = template.getByRole('button', { name: '版本操作' });
+    const history = page.getByRole('dialog', { name: '版本操作 · task-notice' });
+    const published = history.locator('tr[data-row-key]:visible').filter({ hasText: '已发布' });
+    const preview = page.getByRole('dialog', { name: '模板预览/试发 · task-notice v1' });
+    const view = page.getByRole('dialog', { name: '消息模板详情' });
+    for (const [action, dialog] of [
+      ['预览/试发', preview],
+      ['详情', view],
+      ['新建下一版', editor]
+    ] as const) {
+      await trigger.click();
+      await expect(published).toHaveCount(1);
+      const stableHistory = await watchVisibleDialog(history);
+      await published.getByText(action, { exact: true }).click();
+      await expect(dialog).toBeVisible();
+      if (action === '预览/试发')
+        await expect(dialog.getByRole('button', { name: '关闭', exact: true }).last()).toBeFocused();
+      if (width === 1280) await expect(history).toBeHidden();
+      const stable = await watchVisibleDialog(dialog);
+      await page.keyboard.press('Escape');
+      await expect(history).toBeHidden();
+      await stableHistory();
+      await expect(dialog).toBeHidden();
+      await stable();
+      await expectReadyButton(trigger);
+    }
+  });
