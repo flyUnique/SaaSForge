@@ -5,10 +5,16 @@ import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/use
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
 
-export function PermissionEditor({ permission, onSaved, onClose }: {
-  permission: IamPermission; onSaved: (saved: IamPermission) => void; onClose: () => void;
+export type PermissionEditTarget = {
+  permission: IamPermission;
+  trigger: HTMLElement;
+  returnFocusTo: () => HTMLElement | null | undefined;
+};
+
+export function PermissionEditor({ permission, trigger, returnFocusTo, onSaved, onClose }: PermissionEditTarget & {
+  onSaved: (saved: IamPermission) => void; onClose: () => void;
 }) {
-  useOverlayFocusRestore();
+  useOverlayFocusRestore(true, trigger, returnFocusTo);
   const [form] = Form.useForm<Pick<IamPermission, 'permissionName' | 'description' | 'apiKeyEnabled'>>();
   const editor = useEditorInteraction({ open: true, identity: permission.permissionId, onClose });
   const { hasRouter } = useDraftNavigationGuard(editor.dirty, undefined, { pending: editor.pending });

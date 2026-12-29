@@ -38,7 +38,11 @@ describe('PermissionsPage', () => {
     renderWithDesign(<PermissionsPage />);
     const search = await screen.findByLabelText('搜索权限点');
     expect(screen.getByRole('button', { name: '编辑 iam:permission' })).toBeVisible();
-    await user.click(screen.getByRole('button', { name: '全部收起' }));
+    const collapse = screen.getByRole('button', { name: '全部收起' });
+    await user.click(collapse);
+    expect(collapse).toHaveFocus();
+    expect(collapse).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
     expect(screen.queryByRole('button', { name: '编辑 iam:permission:read' })).toBeNull();
     await user.type(search, 'IAM 读取');
     expect(screen.getByText('匹配 1 / 3 条')).toBeVisible();
@@ -92,6 +96,26 @@ describe('PermissionsPage', () => {
     expect(search).toHaveValue('iam');
     expect(api.updatePermission).toHaveBeenLastCalledWith('1', { permissionName: '新名称', apiKeyEnabled: false, description: undefined });
     expect(api.listPermissions).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the filter and returns to search when a rename removes the active row', async () => {
+    api.listPermissions.mockResolvedValueOnce([{ ...apiPermission, permissionName: '读取权限' }]);
+    api.updatePermission.mockResolvedValueOnce({ ...apiPermission, permissionName: '查看权限' });
+    const user = userEvent.setup();
+    renderWithDesign(<PermissionsPage />);
+    const search = await screen.findByLabelText('搜索权限点');
+    await user.type(search, '读取权限');
+    await user.click(screen.getByRole('button', { name: '编辑 iam:permission:read' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const name = dialog.getByLabelText('权限名称');
+    await user.clear(name);
+    await user.type(name, '查看权限');
+    await user.click(dialog.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(search).toHaveFocus());
+    expect(search).toHaveValue('读取权限');
+    expect(screen.getByText('没有符合条件的权限点')).toBeVisible();
+    await user.keyboard('{Escape}');
+    expect(screen.getByText('查看权限')).toBeVisible();
   });
 
   it('hides the old classification during loading and retries the failed current classification', async () => {

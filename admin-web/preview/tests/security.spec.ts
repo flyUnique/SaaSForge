@@ -795,3 +795,63 @@ test('窄屏权限目录清除检索、切到文件权限，保存未完成时�
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect(file).toBeFocused();
 });
+
+for (const width of [390, 1366]) {
+  test(`权限目录批量展开与收起保留键盘焦点，检索和清除恢复分组 ${width}`, async ({ consolePage: page }) => {
+    await openMenu(page, '/platform/permissions');
+    await page.setViewportSize({ width, height: 900 });
+    const main = page.locator('main');
+    const button = (name: string) => main.getByRole('button', { name, exact: true });
+    const search = main.getByLabel('搜索权限点');
+    const edit = button('编辑 bi:dashboard:view');
+    await expect(edit).toBeVisible();
+    await button('收起分组 bi:dashboard').press('Enter');
+    await expect(button('展开分组 bi:dashboard')).toBeFocused();
+    for (const name of ['全部收起', '全部展开']) {
+      const trigger = button(name);
+      await trigger.press('Enter');
+      await expect(trigger).toBeDisabled();
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toBeInViewport();
+      await page.keyboard.press('Enter');
+      if (name === '全部收起') await expect(edit).toBeHidden();
+      else await expect(edit).toBeVisible();
+    }
+    await search.fill('无此权限点');
+    await expect(button('全部收起')).toBeDisabled();
+    await expect(button('全部展开')).toBeDisabled();
+    await search.press('Escape');
+    await expect(search).toBeFocused();
+    await expect(edit).toBeVisible();
+  });
+
+  test(`权限点修改名称后不再命中筛选回搜索框，改布局仍命中回编辑按钮 ${width}`, async ({ consolePage: page }) => {
+    await openMenu(page, '/platform/permissions');
+    await page.setViewportSize({ width, height: 900 });
+    const main = page.locator('main');
+    const search = main.getByLabel('搜索权限点');
+    const edit = main.getByRole('button', { name: '编辑 bi:dashboard:view', exact: true });
+    const dialog = page.getByRole('dialog', { name: '编辑权限点' });
+    await search.fill('查看数据驾驶舱');
+    await edit.click();
+    await dialog.getByLabel('权限名称').fill('浏览数据看板');
+    await dialog.getByRole('button', { name: '保存' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(main).toContainText('没有符合条件的权限点');
+    await expect(search).toHaveValue('查看数据驾驶舱');
+    await expect(search).toBeFocused();
+    await expect(search).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(search).toHaveValue('');
+    await expect(main).toContainText('浏览数据看板');
+    await edit.click();
+    await expect(dialog.getByLabel('权限名称')).toHaveValue('浏览数据看板');
+    await page.setViewportSize({ width: width === 390 ? 1440 : 390, height: 900 });
+    await expect(main.getByRole('columnheader', { name: '权限点', exact: true })).toHaveCount(width === 390 ? 0 : 1);
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await expect(edit).toBeFocused();
+    await expect(edit).toBeInViewport();
+    await page.keyboard.press('Enter');
+    await expect(dialog.getByLabel('权限名称')).toHaveValue('浏览数据看板');
+  });
+}

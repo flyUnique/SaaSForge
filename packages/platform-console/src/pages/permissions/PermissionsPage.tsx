@@ -3,7 +3,7 @@ import { Card, Space } from 'antd';
 import { useCallback, useState } from 'react';
 
 import { PermissionDirectory } from '../../features/permission-catalog/PermissionDirectory';
-import { PermissionEditor } from '../../features/permission-catalog/PermissionEditor';
+import { PermissionEditor, type PermissionEditTarget } from '../../features/permission-catalog/PermissionEditor';
 import { listPermissions, type IamPermission } from '../../shared/api/iamApi';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
@@ -32,10 +32,10 @@ function PermissionCatalog({ permissionType }: { permissionType: PermissionType 
   const load = useCallback(() => listPermissions({ permissionType }), [permissionType]);
   const { items, setItems, error, loading, refresh } = useDirectory(load, loadError);
   const { message } = useFeedback();
-  const [editing, setEditing] = useState<IamPermission>();
+  const [editing, setEditing] = useState<PermissionEditTarget>();
   return <>
     <PermissionDirectory permissions={items} onEdit={setEditing} refresh={refresh} loading={loading} error={error} />
-    {editing && <PermissionEditor permission={editing} onClose={() => setEditing(undefined)} onSaved={saved => {
+    {editing && <PermissionEditor {...editing} onClose={() => setEditing(undefined)} onSaved={saved => {
       setItems(previous => previous.map(item => item.permissionId === saved.permissionId ? saved : item));
       setEditing(undefined);
       message.success('权限点已保存');

@@ -1,13 +1,14 @@
 import { DownOutlined, RightOutlined } from '@ant-design/icons';
-import { Alert, Button, Space, Table, Tag } from 'antd';
+import { Alert, Button, Space, Table, Tag, type InputRef } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { memo, useMemo, useState } from 'react';
+import { memo, useId, useMemo, useRef, useState } from 'react';
 
 import type { IamPermission } from '../../shared/api/iamApi';
 import { DirectorySearch } from '../../shared/design/DirectorySearch';
 import { useNarrowContainer } from '../../shared/hooks/useNarrowContainer';
 import { directoryFilter } from '../../shared/utils/directorySearch';
 import { PermissionGate } from '../permissions/PermissionGate';
+import type { PermissionEditTarget } from './PermissionEditor';
 import { permissionTree, type PermissionNode } from './permissionTree';
 import './PermissionDirectory.css';
 
@@ -22,12 +23,14 @@ export const PermissionDirectory = memo(function PermissionDirectory({
   permissions, onEdit, refresh, loading, error
 }: {
   permissions: IamPermission[];
-  onEdit: (permission: IamPermission) => void;
+  onEdit: (target: PermissionEditTarget) => void;
   refresh: () => Promise<void>;
   loading: boolean;
   error?: string;
 }) {
   const { ref, narrow } = useNarrowContainer(940);
+  const search = useRef<InputRef>(null);
+  const directoryId = useId();
   const [keyword, setKeyword] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const matches = useMemo(() => directoryFilter(permissions, keyword, row => [
@@ -36,9 +39,23 @@ export const PermissionDirectory = memo(function PermissionDirectory({
   const { roots, groups } = useMemo(() => permissionTree(matches), [matches]);
   const expanded = groups.filter(key => !collapsed.has(key));
 
+  function toggleAll(expand: boolean) {
+    const unchanged = expand ? expanded.length === groups.length : !expanded.length;
+    return <Button size="small" disabled={!groups.length} aria-disabled={unchanged}
+      className={unchanged ? 'ant-btn-disabled' : undefined}
+      onClick={() => { if (!unchanged) setCollapsed(new Set(expand ? [] : groups)); }}>
+      {expand ? '全部展开' : '全部收起'}
+    </Button>;
+  }
+
   function edit(permission: IamPermission) {
+    const id = `${directoryId}-edit-${permission.permissionId}`;
     return <PermissionGate permissions={['iam:permission:update']}>
-      <Button size="small" aria-label={`编辑 ${permission.permissionCode}`} onClick={() => onEdit(permission)}>编辑</Button>
+      <Button id={id} size="small" aria-label={`编辑 ${permission.permissionCode}`} onClick={event => onEdit({
+        permission,
+        trigger: event.currentTarget,
+        returnFocusTo: () => document.getElementById(id) ?? search.current?.input
+      })}>编辑</Button>
     </PermissionGate>;
   }
 
@@ -71,10 +88,10 @@ export const PermissionDirectory = memo(function PermissionDirectory({
     action={<Button onClick={() => void refresh()}>重试</Button>} />;
 
   return <div ref={ref} className="permission-directory">
-    <DirectorySearch label="搜索权限点" loadingMessage={loading ? '正在加载权限点…' : undefined} placeholder="编码、名称、资源或动作" value={keyword}
+    <DirectorySearch inputRef={search} label="搜索权限点" loadingMessage={loading ? '正在加载权限点…' : undefined} placeholder="编码、名称、资源或动作" value={keyword}
       onChange={value => { setKeyword(value); setCollapsed(new Set()); }} count={matches.length} total={permissions.length}>
-      <Button size="small" disabled={expanded.length === groups.length} onClick={() => setCollapsed(new Set())}>全部展开</Button>
-      <Button size="small" disabled={!expanded.length} onClick={() => setCollapsed(new Set(groups))}>全部收起</Button>
+      {toggleAll(true)}
+      {toggleAll(false)}
       <Button loading={loading} onClick={() => void refresh()}>刷新</Button>
     </DirectorySearch>
     {!loading && <Table<PermissionNode> columns={columns} size="small" rowKey="key" dataSource={roots} pagination={false} tableLayout="fixed"
