@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { workbook } from '../mocks/workbook';
-import { test, openMenu, choose, login, platform, selectMenu } from './console';
+import { test, openMenu, choose, login, platform, selectMenu, watchVisibleDialog } from './console';
 import { interrupt } from './mockTransport';
 
 async function desk(page: Page) {
@@ -44,14 +44,20 @@ test('创建导出任务响应丢失，收起核对后恢复原 CSV 和地区，
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toContainText('9104');
   await expect(act('新增导入任务')).toBeDisabled();
+  await expect(act('返回待核对请求')).toBeFocused();
   await act('已核对任务').click();
   await button('保留请求').click();
+  await expect(act('已核对任务')).toBeFocused();
   await act('返回待核对请求').click();
   await expect(dialog).toContainText('CSV');
   await expect(region).toHaveValue('华南');
+  const verifyRetry = await watchVisibleDialog(dialog);
   await button('重试同一请求').click();
   await expect(dialog).toHaveAccessibleName('交换任务 9104');
   await expect(dialog).toContainText('已导出');
+  await expect(page.getByRole('dialog', { name: '新增导出任务' })).toBeHidden();
+  await expect(dialog.getByRole('heading', { name: '交换任务 · 9104' })).toBeFocused();
+  await verifyRetry();
   const download = page.waitForEvent('download');
   await button('下载导出结果').click();
   expect((await download).suggestedFilename()).toMatch(/\.csv$/);
@@ -78,6 +84,7 @@ test('未送达的导入请求可收起，核对后清除待处理记录再正�
   await button('已核对，清除记录').click();
   await expect(dialog).toBeHidden();
   await expect(jobs).not.toContainText('尚未确认任务受理结果');
+  await expect(act('刷新任务列表')).toBeFocused();
   await pick('导入');
   await button('创建交换任务').click();
   await expect(dialog).toHaveAccessibleName('交换任务 9104');

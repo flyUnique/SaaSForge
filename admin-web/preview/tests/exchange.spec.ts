@@ -214,6 +214,8 @@ test('新增导出任务必须选择模板，CSV 结果可下载，新增导入�
   await dialog.getByText('创建交换任务').click();
   const exporting = page.getByRole('dialog', { name: '交换任务 9104' });
   await expect(exporting).toContainText('已导出');
+  await expect(page.getByRole('dialog', { name: '新增导出任务' })).toBeHidden();
+  await expect(exporting.getByRole('heading', { name: '交换任务 · 9104' })).toBeFocused();
   const download = page.waitForEvent('download');
   await exporting.getByText('下载导出结果').click();
   const file = await download;
@@ -225,11 +227,14 @@ test('新增导出任务必须选择模板，CSV 结果可下载，新增导入�
   expect(csv.trim().split(/\r?\n/)).toHaveLength(2);
   await expect(exporting).toContainText('rowCount: 1');
   await exporting.getByText('关闭任务详情').click();
+  await expect(jobs.getByRole('button', { name: '查看交换任务 9104' })).toBeFocused();
   await jobs.getByText('新增导入任务').click();
   await choose(page, dialog.getByRole('combobox', { name: '已发布模板' }), 'orders_import');
   await dialog.getByText('创建交换任务').click();
   const importing = page.getByRole('dialog', { name: '交换任务 9105' });
   await expect(importing).toContainText('等待输入');
+  await expect(page.getByRole('dialog', { name: '新增导入任务' })).toBeHidden();
+  await expect(importing.getByRole('heading', { name: '交换任务 · 9105' })).toBeFocused();
   await importing.getByText('取消任务', { exact: true }).click();
   const confirm = page.getByRole('dialog', { name: /取消交换任务/ });
   await confirm.getByText('取消任务', { exact: true }).click();
@@ -695,4 +700,32 @@ test('窄屏模板抽屉关闭、复制内容摘要、放弃新版本后回到�
   await manage.click();
   await drawer.getByRole('button', { name: '关闭', exact: true }).click();
   await expect(manage).toBeFocused();
+});
+
+test('窄屏创建的交换任务详情接管键盘，Esc 关闭后保留不匹配的用途筛选', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 390, height: 810 });
+  await page.getByRole('tab', { name: '导入导出任务' }).click();
+  const jobs = page.getByRole('region', { name: '导入导出任务' });
+  await choose(page, jobs.getByRole('combobox', { name: '交换任务用途' }), '导出');
+  const add = jobs.getByRole('button', { name: '新增导入任务' });
+  await add.click();
+  const create = page.getByRole('dialog', { name: '新增导入任务' });
+  await create.getByRole('button', { name: '取消' }).click();
+  await expect(add).toBeFocused();
+  await add.click();
+  await choose(page, create.getByRole('combobox', { name: '已发布模板' }), 'orders_import');
+  await create.getByRole('button', { name: '创建交换任务' }).click();
+  const detail = page.getByRole('dialog', { name: '交换任务 9104' });
+  await expect(detail).toContainText('等待输入');
+  await expect(create).toBeHidden();
+  const title = detail.getByRole('heading', { name: '交换任务 · 9104' });
+  await expect(title).toBeFocused();
+  await expect(title).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  await expect(jobs.getByRole('button', { name: '刷新任务列表' })).toBeFocused();
+  const view = jobs.getByRole('button', { name: '查看交换任务 9104' });
+  await expect(view).toHaveCount(0);
+  await jobs.getByRole('button', { name: '重置' }).click();
+  await expect(view).toBeEnabled();
 });
