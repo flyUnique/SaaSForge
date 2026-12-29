@@ -886,3 +886,37 @@ it('keeps loaded history and its DOM during same-handler HUMAN mode replay', asy
   expect(screen.getByText(/原文/)).toBe(body);
   expect(paths.filter(path => path.includes('/messages?'))).toHaveLength(reads);
 });
+
+it('revalidates all scanned operations pages in bounded batches and restores refresh when the assignment vanished', async () => {
+  const rows = Array.from({ length: 103 }, (_, index) => ({
+    ...conversation, id: String(9007199254740993n + BigInt(index)),
+    mode: 'HUMAN', handlerId: index === 102 ? '31' : '32'
+  }));
+  const reads: [string, number][] = [];
+  extra = path => {
+    if (path === '/im/availability') return json({ ...availability, canReadDiagnostics: true });
+    if (!path.startsWith('/im/conversations?')) return;
+    const search = new URL(path, 'http://localhost').searchParams;
+    const after = search.get('after')!;
+    const limit = Number(search.get('limit'));
+    reads.push([after, limit]);
+    const from = after === '0' ? 0 : rows.findIndex(item => item.id === after) + 1;
+    return json(rows.slice(from, from + limit));
+  };
+  render(<ImWorkbench userId="31" operationsOnly />);
+  const list = await screen.findByRole('complementary', { name: '会话列表' });
+  const more = await screen.findByRole('button', { name: '加载更多会话' });
+  for (let page = 1; page < 6; page++) {
+    fireEvent.click(more);
+    await waitFor(() => expect(list).toHaveAttribute('aria-busy', 'false'));
+  }
+  const choice = await screen.findByRole('button', { name: '打开会话 · ' + rows[102].id.slice(-6) });
+  fireEvent.click(choice);
+  const back = await screen.findByRole('button', { name: '返回运营会话选择' });
+  rows[102].handlerId = '32';
+  reads.length = 0;
+  fireEvent.click(back);
+  await waitFor(() => expect(reads).toEqual([['0', 100], [rows[99].id, 3]]));
+  await waitFor(() => expect(screen.queryByRole('button', { name: /打开会话 ·/ })).toBeNull());
+  expect(screen.getByRole('button', { name: '刷新会话列表' })).toHaveFocus();
+});

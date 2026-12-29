@@ -1,5 +1,7 @@
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
 import { lazyPage } from '../../shared/design/lazyPage';
+import { useActionGroupFocus } from '../../shared/hooks/useActionGroupFocus';
+import { restoreOverlayFocus } from '../../shared/utils/overlayFocus';
 import { useMediaQuery } from '../../shared/hooks/useMediaQuery';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import type { KeyboardEvent } from 'react';
@@ -17,6 +19,7 @@ import type { ImAvailability, ImNativeChannel } from '../../entities/im/catalog'
 import type { ImConversation } from '../../entities/im/messages';
 import { getAuthSessionVersion, subscribeAuthSession } from '../../shared/api/authSessionStorage';
 import { formatDateTime } from '../../shared/utils/dateTime';
+import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from '../../shared/api/pageTypes';
 import { imApi } from '../../shared/api/im/imApi';
 import { isAgentMutationRejected } from '../agent-console/mutationOutcome';
 import { imAborted, imError } from './imUi';
@@ -83,7 +86,7 @@ function ImWorkbenchScope({ userId, canCancel, canReadActions, canManageDelivery
   useLayoutEffect(() => {
     if (selected || !returnFocusId.current) return;
     const target = conversationButtons.current.get(returnFocusId.current) ?? listRefreshButton.current;
-    target?.focus({ preventScroll: true });
+    restoreOverlayFocus(() => target);
     returnFocusId.current = undefined;
   }, [selected]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -96,16 +99,39 @@ function ImWorkbenchScope({ userId, canCancel, canReadActions, canManageDelivery
   const [channelId, setChannelId] = useState(createRecovery.snapshot?.request.channelId ?? ''); const [busy, setBusy] = useState(false);
   const abort = useRef(new AbortController()); const cursor = useRef('0'); const channelCursor = useRef('0'); const loading = useRef(false);
   const current = () => !abort.current.signal.aborted;
-  async function load(reset = false) {
+  const listActions = useActionGroupFocus(busy);
+
+  async function load(mode: 'next' | 'refresh' | 'return' = 'next') {
     if (loading.current || !current()) return;
     const isCurrent = requests.begin('load');
     loading.current = true; setBusy(true); setError('');
     try {
-      const rows = await imApi.conversations({ after: reset ? '0' : cursor.current, limit: 20 }, abort.current.signal);
-      if (!isCurrent()) return;
-      if (!current()) return;
+      const reset = mode !== 'next';
+      const returning = mode === 'return';
+      // Recheck the loaded prefix, including an empty last page, before restoring the list.
+      // IM accepts at most 100 rows per request. Keep partial reads out of the visible list.
+      const exhausted = returning && more === false;
+      const count = returning
+        ? Math.max(DEFAULT_PAGE_SIZE, conversations.length + (exhausted ? 1 : 0))
+        : DEFAULT_PAGE_SIZE;
+      const rows: ImConversation[] = [];
+      let after = reset ? '0' : cursor.current;
+      while (rows.length < count) {
+        const limit = Math.min(MAX_PAGE_SIZE, count - rows.length);
+        const page = await imApi.conversations({ after, limit }, abort.current.signal);
+        if (!isCurrent() || !current()) return;
+        rows.push(...page);
+        after = imCursors.ids(page, after);
+        if (page.length < limit) break;
+      }
+      const opener = returning && selected ? conversationButtons.current.get(selected) : undefined;
+      if (selected && opener && opener === document.activeElement) {
+        listActions.remember(opener);
+        listActions.focusResult(() => conversationButtons.current.get(selected) ?? listRefreshButton.current);
+      }
       if (reset) { setListRefresh(value => value + 1); setReadCounts({}); }
-      cursor.current = imCursors.ids(rows, reset ? '0' : cursor.current); setMore(rows.length > 0);
+      cursor.current = after;
+      setMore(exhausted ? rows.length === count : rows.length > 0);
       setConversations((old) => [...new Map([...(reset ? [] : old), ...rows].map((row) => [row.id, row])).values()]);
     } catch (e) {
       if (!isCurrent()) return; if (current() && !imAborted(e)) setError(imError(e)); }
@@ -170,7 +196,21 @@ function ImWorkbenchScope({ userId, canCancel, canReadActions, canManageDelivery
   function returnToList() {
     returnFocusId.current = selected;
     setSelected(undefined);
-    void load(true);
+    void load('return');
+  }
+
+  function loadMoreConversations(trigger: HTMLElement) {
+    const previous = new Set(visibleConversations.map(row => row.id));
+    listActions.remember(trigger);
+    listActions.focusResult(() => {
+      for (const [id, button] of conversationButtons.current) {
+        if (!previous.has(id)) return button;
+      }
+      if (trigger.isConnected) return trigger;
+      const last = visibleConversations.at(-1);
+      return (last && conversationButtons.current.get(last.id)) ?? listRefreshButton.current;
+    });
+    void load();
   }
 
   const canList = availability && canListConversations(availability, operationsOnly);
@@ -186,7 +226,7 @@ function ImWorkbenchScope({ userId, canCancel, canReadActions, canManageDelivery
     if (input && event.target !== input) { event.preventDefault(); input.focus(); }
   }}>
     {operationsOnly && <ImWorkbenchHeader title="所选会话运营" description="选择当前指派给你的人工会话，查看执行与投递情况。" actions={canList &&
-      <Button ref={listRefreshButton} icon={<ReloadOutlined aria-hidden="true" />} loading={busy} onClick={() => { void load(true); }}>刷新会话列表</Button>
+      <Button ref={listRefreshButton} icon={<ReloadOutlined aria-hidden="true" />} loading={busy} onClick={() => { void load('refresh'); }}>刷新会话列表</Button>
     } />}
     {!operationsOnly && !canList && <ImWorkbenchHeader title="会话" description="与 Agent 开始协作" />}
     {!creating && feedback}
@@ -219,8 +259,8 @@ function ImWorkbenchScope({ userId, canCancel, canReadActions, canManageDelivery
         </div>
       </Drawer>}
       <div className={operationsOnly ? undefined : `im-chat-shell${selected ? ' has-selection' : ''}`}>
-      <aside className="im-conversation-list" aria-label="会话列表">
-        {!operationsOnly && <header className="im-list-header"><div><h1>会话</h1><p>与 Agent 开始协作</p></div><Space size={0}>{!selected && <ImShortcutHelp />}<Button ref={listRefreshButton} type="text" icon={<ReloadOutlined aria-hidden="true" />} aria-label="刷新会话列表" title="刷新会话列表" loading={busy} onClick={() => { void load(true); }} /></Space></header>}
+      <aside {...listActions.group} className="im-conversation-list" aria-label="会话列表" aria-busy={busy}>
+        {!operationsOnly && <header className="im-list-header"><div><h1>会话</h1><p>与 Agent 开始协作</p></div><Space size={0}>{!selected && <ImShortcutHelp />}<Button ref={listRefreshButton} type="text" icon={<ReloadOutlined aria-hidden="true" />} aria-label="刷新会话列表" title="刷新会话列表" loading={busy} onClick={() => { void load('refresh'); }} /></Space></header>}
         {!operationsOnly && availability.canSend && <Button className="im-new-conversation" icon={<PlusOutlined aria-hidden="true" />} disabled={busy || createUnknown || Boolean(createRecovery.error)} onClick={() => { setCreating(true); if (!channels.length) void loadChannels(); }}>新建会话</Button>}
       {!visibleConversations.length && !busy && more !== undefined && !error && (
         <ImEmpty description={operationsOnly
@@ -235,7 +275,7 @@ function ImWorkbenchScope({ userId, canCancel, canReadActions, canManageDelivery
         if (!mobile) setSelected(next.id);
         conversationButtons.current.get(next.id)?.focus();
       }} conversation={item} selected={selected === item.id} readCount={readCounts[item.id]} refresh={listRefresh} onOpen={() => setSelected(item.id)} />)}</div>}
-      {more && <Button className="im-list-more" loading={busy} onClick={() => { void load(); }}>加载更多会话</Button>}
+      {more && <Button className="im-list-more" loading={busy} onClick={event => loadMoreConversations(event.currentTarget)}>加载更多会话</Button>}
       </aside>
       {!operationsOnly && <section className="im-chat-stage" aria-label="聊天工作区">
         {selected ? <ImConversationPane key={selected} id={selected} availability={availability} userId={userId} canCancel={canCancel} canReadActions={canReadActions} canManageDelivery={canManageDelivery} initialDraft={drafts[selected]} onDraftChange={text => { setDrafts(old => ({ ...old, [selected]: text })); }} onReadStateChange={updateReadState} onConversationChange={updateConversation} focusOnOpen={mobile} onClose={returnToList} /> : <div className="im-chat-welcome"><span className="im-welcome-mark"><RobotOutlined aria-hidden="true" /></span><h2>今天想完成什么？</h2><p>选择左侧会话继续讨论，或新建会话开始协作。</p><div className="im-welcome-note"><span>连续对话</span><span>文件协作</span><span>人工协同</span></div></div>}

@@ -256,3 +256,49 @@ test('会话详情抽屉收起成员管理不打断已提交的绑定，更新�
   await expect(tag).toContainText('已移除');
   await expect(open).toBeFocused({ timeout: 2500 });
 });
+
+for (const operations of [false, true]) {
+  test(
+    (operations ? '会话运营' : '会话列表') + '返回已加载末页，刷新才回首页，继续扫描与末页焦点可用',
+    async ({ entryPage: page }) => {
+      await login(page, '研发租户');
+      await platform(page);
+      await openMenu(page, '/platform/im');
+      if (operations) await page.locator('.agent-workspace-subnav').getByText('会话运营').click();
+      await page.setViewportSize({ width: 360, height: 820 });
+      const main = page.locator('main');
+      const list = main.getByRole('complementary', { name: '会话列表' });
+      const buttons = list.getByRole('button', { name: /打开会话 · / });
+      const button = (name: string) => main.getByRole('button', { name, exact: true });
+      const more = button('加载更多会话');
+      const last = button('打开会话 · 82');
+      const refresh = button('刷新会话列表');
+      const firstCount = operations ? 1 : 20;
+      await expect(buttons).toHaveCount(firstCount);
+      await more.click();
+      await expect(buttons).toHaveCount(operations ? 2 : 22);
+      await expect(operations ? last : button('打开会话 · 81')).toBeFocused({ timeout: 2300 });
+      await more.press('Enter');
+      await expect(more).toBeHidden();
+      await expect(last).toBeFocused();
+      await expect(last).toBeInViewport();
+      await last.press('Enter');
+      const back = button(operations ? '返回运营会话选择' : '返回会话列表');
+      await expect(back).toBeVisible();
+      const release = await holdRead(page, /\/im\/conversations$/);
+      await back.click();
+      await expect(list).toHaveAttribute('aria-busy', 'true');
+      await expect(last).toBeFocused();
+      await release();
+      await expect(list).toHaveAttribute('aria-busy', 'false');
+      await expect(buttons).toHaveCount(operations ? 2 : 22);
+      await expect(last).toBeFocused();
+      await expect(last).toBeInViewport();
+      await expect(more).toBeHidden();
+      await refresh.click();
+      await expect(buttons).toHaveCount(firstCount);
+      await expect(last).toBeHidden();
+      await expect(more).toBeEnabled();
+    }
+  );
+}
