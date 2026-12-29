@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentStudioDraftContent } from './types';
-import { validateAgentStudioDraft } from './validation';
+import { canPersistAgentDraft, draftInputErrors, validateAgentStudioDraft } from './validation';
 
 describe('validateAgentStudioDraft', () => {
   it('maps missing editor fields to stable sections and paths', () => {
@@ -20,6 +20,20 @@ describe('validateAgentStudioDraft', () => {
   it('accepts a complete draft without built-in service policies', () => {
     expect(validateAgentStudioDraft(validContent())).toEqual([]);
   });
+});
+
+it('工作室不覆盖未设置的温度，显式输入只保存范围内的值', () => {
+  const content = validContent();
+  expect(canPersistAgentDraft(content)).toBe(true);
+  for (const temperature of [-0.1, 2.1, NaN, Infinity, '', '  ', true]) {
+    content.modelParameterOverrides = { temperature };
+    expect(draftInputErrors(content).temperature).toContain('0 至 2');
+    expect(canPersistAgentDraft(content)).toBe(false);
+  }
+  for (const temperature of [0, 0.75, '0.75', 2]) {
+    content.modelParameterOverrides = { temperature };
+    expect(canPersistAgentDraft(content)).toBe(true);
+  }
 });
 
 function validContent(): AgentStudioDraftContent {

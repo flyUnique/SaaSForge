@@ -29,7 +29,8 @@ import { agentAliasError } from '../../entities/agent/alias';
 import type { AgentDefinitionDetail, AgentModelProfile } from '../../entities/agent/types';
 import type { AgentStudioDraftContent, AgentStudioResourceCatalog, AgentStudioSchedule, AgentStudioVersionHistory } from '../../entities/agent-studio/types';
 import { normalizeTextBudget } from '../../entities/agent/budget';
-import { draftCounts, draftInputErrors, validateAgentStudioDraft, type DraftInputErrors } from '../../entities/agent-studio/validation';
+import { useDraftInputFocus } from '../../features/agent-studio/useDraftInputFocus';
+import { draftCounts, draftInputErrors, studioTemperature, validateAgentStudioDraft, type DraftInputErrors } from '../../entities/agent-studio/validation';
 import { AgentRunDetailDrawer } from '../../features/agent-console/AgentRunDetailDrawer';
 import { useAgentRunDrawer } from '../../features/agent-console/useAgentRunDrawer';
 import { AgentConversationDrawer } from '../../features/agent-console/AgentConversationDrawer';
@@ -119,6 +120,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   const [resourceError, setResourceError] = useState<string>();
   const [resourceAttempt, setResourceAttempt] = useState(0);
   const [resourceLoading, setResourceLoading] = useState(true);
+  const inputFocus = useDraftInputFocus();
   const [outputSchemaError, setOutputSchemaError] = useState<string>();
   const inputErrors = useMemo(() => studio.content ? draftInputErrors(studio.content) : {}, [studio.content]);
   const inputError = outputSchemaError ?? Object.values(inputErrors).find(Boolean);
@@ -338,6 +340,10 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   }
 
   async function validate() {
+    if (inputError) {
+      inputFocus.showFirstError(inputErrors, outputSchemaError);
+      return;
+    }
     validationRequested.current = true;
     const revision = draftRevision.current;
     return draftSubmission.run(async () => {
@@ -726,7 +732,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
         </div>
       ) : null}
 
-      <div className="agent-studio-grid" aria-busy={draftPending}>
+      <div className="agent-studio-grid" ref={inputFocus.editor} aria-busy={draftPending}>
         <aside className="agent-studio-pane agent-studio-persona">
           <PaneTitle title="人设与回复逻辑" subtitle="定义 Agent 的身份、边界与输出方式" />
           <label className="agent-studio-field agent-studio-field-grow">
@@ -761,10 +767,10 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
 
         <section aria-label="编排" className="agent-studio-pane agent-studio-orchestration">
           <PaneTitle title="编排" subtitle="模型、能力和运行边界" />
-          <ConsoleTabs tabListLabel="智能体配置" size="small" items={[
+          <ConsoleTabs tabListLabel="智能体配置" size="small" activeKey={inputFocus.activeKey} onChange={inputFocus.setActiveKey} items={[
             {
               key: 'model', label: '模型', children: <ModelPanel content={content} models={resources?.models ?? []} update={update}
-                disabled={draftPending} budgetError={inputErrors.maxOutputTokens} onSchemaError={reportSchemaError} />
+                disabled={draftPending} errors={inputErrors} onSchemaError={reportSchemaError} />
             },
             {
               key: 'tools', label: `工具 ${content.capabilityBindings.length || ''}`, children: (
@@ -996,8 +1002,12 @@ function SaveIndicator({ state, error, onRetry, disabled }: { state: keyof typeo
   </Typography.Text></Tooltip>;
 }
 
-function ModelPanel({ content, models, update, onSchemaError, disabled, budgetError }: PanelProps & { models: AgentModelProfile[]; budgetError?: string; onSchemaError: (error?: string) => void }) {
+function ModelPanel({ content, models, update, onSchemaError, disabled, errors }: PanelProps & {
+  models: AgentModelProfile[]; errors: DraftInputErrors; onSchemaError: (error?: string) => void
+}) {
   const budgetHint = useId();
+  const temperatureHint = useId();
+  const budgetError = errors.maxOutputTokens;
   return <div className="agent-studio-form-grid">
     <label className="agent-studio-field agent-studio-field-wide"><span>模型</span>
       <Select aria-label="模型" disabled={disabled} value={content.modelProfileCode} placeholder="选择 Model Profile" showSearch
@@ -1005,8 +1015,12 @@ function ModelPanel({ content, models, update, onSchemaError, disabled, budgetEr
         onChange={(modelProfileCode) => update({ modelProfileCode })} />
     </label>
     <label className="agent-studio-field"><span>Temperature</span>
-      <InputNumber aria-label="Temperature" disabled={disabled} min={0} max={2} step={0.1} value={Number(content.modelParameterOverrides.temperature ?? 0.3)}
-        onChange={(value) => update({ modelParameterOverrides: { ...content.modelParameterOverrides, temperature: value ?? 0.3 } })} />
+      <InputNumber aria-label="Temperature" inputMode="decimal" disabled={disabled} step={0.1}
+        aria-valuemin={0} aria-valuemax={2} value={studioTemperature(content)}
+        aria-invalid={Boolean(errors.temperature)} aria-describedby={errors.temperature ? temperatureHint : undefined}
+        status={errors.temperature ? 'error' : undefined}
+        onChange={value => update({ modelParameterOverrides: { ...content.modelParameterOverrides, temperature: value ?? '' } })} />
+      {errors.temperature && <Typography.Text id={temperatureHint} role="alert" type="danger">{errors.temperature}</Typography.Text>}
     </label>
     <label className="agent-studio-field"><span>最大输出 Token</span>
       <Input aria-label="最大输出 Token" inputMode="numeric" disabled={disabled} value={content.maxOutputTokens}

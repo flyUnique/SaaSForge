@@ -25,13 +25,26 @@ export const draftCounts = [
   ['maxModelTurns', '模型轮次'], ['maxToolCalls', '工具调用'], ['maxWriteActions', '写操作']
 ] as const;
 export type DraftInputErrors = Partial<Record<
-  'instruction' | 'prologue' | 'questions' | 'maxOutputTokens' | 'maxWallClockMillis' | typeof draftCounts[number][0], string
+  'instruction' | 'prologue' | 'questions' | 'temperature' | 'maxOutputTokens' | 'maxWallClockMillis' | typeof draftCounts[number][0], string
 >>;
 
-/** Match the text and numeric limits of AgentDraftContent and AgentConversationExperience. */
+/** A missing override uses the Studio default. A cleared control stays empty until corrected. */
+export function studioTemperature(content: AgentStudioDraftContent): number | null {
+  const value = content.modelParameterOverrides.temperature;
+  if (value === undefined) return 0.3;
+  if (typeof value === 'boolean' || (typeof value === 'string' && !value.trim())) return null;
+  const temperature = Number(value);
+  return Number.isFinite(temperature) ? temperature : null;
+}
+
+/** Validate editable Studio inputs before manual or automatic draft persistence. */
 export function draftInputErrors(content: AgentStudioDraftContent) {
   const { prologue, suggestedQuestions } = content.conversationExperience;
   const errors: DraftInputErrors = {};
+  const temperature = studioTemperature(content);
+  if (temperature === null || temperature < 0 || temperature > 2) {
+    errors.temperature = 'Temperature 须为 0 至 2 的数字';
+  }
   for (const [field, label] of draftCounts) {
     const count = content[field];
     if (!Number.isInteger(count) || count < 1 || count > maxBudgetCount) {
