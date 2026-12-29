@@ -3,7 +3,7 @@ import { configureSheet } from './exchangeTemplate';
 import { expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
-import { test, expectReadyButton, openMenu, choose, switchTenant, mockClipboard } from './console';
+import { test, expectReadyButton, expectSectionMenu, openMenu, choose, switchTenant, mockClipboard } from './console';
 
 test.beforeEach(async ({ consolePage: page }) => {
   await openMenu(page, '/platform/bi/data-exchange');
@@ -818,4 +818,33 @@ test('Query 最大行数和超时按原值校验，修正后草稿回读保留�
   await page.getByRole('button', { name: '编辑 limit_review' }).click();
   await expect(rows).toHaveValue('2500');
   await expect(timeout).toHaveValue('25');
+});
+
+test('Query 窄屏直接切换参数与输出分区，保存错误返回原字段，修正后草稿保留上限', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 360, height: 820 });
+  await page.getByRole('button', { name: '打开查询工作区 sales_daily_query' }).click();
+  const menu = page.getByRole('menu', { name: '配置分区' });
+  const labels = ['基本配置', 'SQL 与数据安全', '参数与输出 Schema'];
+  const section = (name: string) => menu.getByRole('menuitem', { name, exact: true });
+  for (const width of [360, 320]) {
+    await page.setViewportSize({ width, height: 820 });
+    await expectSectionMenu(menu, labels);
+  }
+  await section('参数与输出 Schema').click();
+  const rows = page.getByRole('spinbutton', { name: '最大行数' });
+  await expect(rows).toHaveValue('500');
+  await rows.fill('0');
+  await section('SQL 与数据安全').click();
+  await expect(page.getByRole('region', { name: 'SQL 与数据安全' })).toBeVisible();
+  const save = page.getByRole('button', { name: /保存草稿/ });
+  await save.click();
+  await expect(rows).toBeFocused();
+  await expect(section('参数与输出 Schema')).toHaveClass(/ant-menu-item-selected/);
+  await expect(page.getByText('请输入有效的最大行数')).toBeVisible();
+  await rows.fill('128');
+  await save.click();
+  await expect(page.getByText('DRAFT', { exact: true })).toBeVisible();
+  await section('基本配置').click();
+  await section('参数与输出 Schema').click();
+  await expect(rows).toHaveValue('128');
 });

@@ -239,3 +239,13 @@ export async function expectLocalFormLabels(scope: Locator, ...labels: string[])
     ).toBe(true);
   }
 }
+
+/** Hidden rc-menu entries can still have text and a bounding box during overflow measurement. */
+export async function expectSectionMenu(menu: Locator, labels: string[]) {
+  for (const label of labels) {
+    const item = menu.getByRole('menuitem', { name: label, exact: true });
+    await expect(item).toBeVisible();
+    await expect.poll(() => item.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  await expect.poll(() => menu.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+}

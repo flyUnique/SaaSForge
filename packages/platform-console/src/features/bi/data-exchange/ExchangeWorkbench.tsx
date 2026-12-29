@@ -18,6 +18,7 @@ import {
 } from './queryAuthoring';
 import { JsonEntryError } from '../../../shared/ui/JsonEditor/jsonObjectEditorModel';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
+import { useOverlayFocusRestore } from '../../../shared/hooks/useOverlayFocusRestore';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { useFeedback } from '../../../shared/design/useFeedback';
@@ -27,13 +28,13 @@ import { ExchangeCatalogFailure, useExchangeCatalog } from './ExchangeCatalog';
 import { ExchangeDataSourcePicker } from './ExchangeDataSourcePicker';
 import { ExchangeJobsPanel } from './ExchangeJobsPanel';
 import { exchangeMetadataScope } from '../../../shared/api/exchangeTemplateApi';
-import { Alert, Button, Card, Checkbox, Radio, Descriptions, Form, Input, Space, Tag, Typography, Select, InputNumber, Menu, Grid } from 'antd';
+import { Alert, Button, Card, Checkbox, Radio, Descriptions, Form, Input, Space, Tag, Typography, Select, InputNumber } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { Children, useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { DrawerProps } from 'antd';
 import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
-import { ManagementWorkspace } from '../../../shared/design/ManagementWorkspace';
+import { ManagementWorkspace, WorkspaceSectionMenu } from '../../../shared/design/ManagementWorkspace';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../../shared/hooks/useDraftNavigationGuard';
 import type { JsonObjectEditorHandle } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
 import { JsonObjectEditor } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
@@ -108,6 +109,9 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   const [pendingDataSourceVersionIds, setPendingDataSourceVersionIds] = useState<Record<string, string>>({});
   const { statuses: installedQueries, error: installationError, load: loadInstalledQueries } = useInstalledResources('EXCHANGE_QUERY_VERSION');
   const [dataSourceEditorOpen, setDataSourceEditorOpen] = useState(false);
+  const configureVersion = useRef<HTMLButtonElement>(null);
+  // The workspace unmounts its action while the inline editor is open.
+  useOverlayFocusRestore(workspace?.kind === 'source' && dataSourceEditorOpen, undefined, () => configureVersion.current);
   const [editingDataSource, setEditingDataSource] = useState<ExchangeDataSource>();
   const [editingDataSourceVersion, setEditingDataSourceVersion] = useState<ExchangeDataSourceVersionDetail>();
   const [editedDataSourcePolicyFields, setEditedDataSourcePolicyFields] = useState<Partial<Record<'tables' | 'views' | 'functions', boolean>>>({});
@@ -1110,7 +1114,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
         <Descriptions size="small" items={[{ key: 'id', label: '资源 ID', children: workspace.resource.id }, { key: 'scope', label: '归属', children: workspace.resource.metadataScope === 'APP' ? 'App 共享' : `当前租户 ${workspace.resource.tenantId ?? ''}` }]} />
         <Space wrap style={{ marginTop: 16 }}>
           <MetadataVersionsAction identity={{ resourceType: workspace.kind === 'source' ? 'EXCHANGE_DATA_SOURCE' : 'EXCHANGE_QUERY', resourceKey: workspace.resource.id, scope: exchangeMetadataScope(workspace.resource.metadataScope) }} />
-          {workspaceSource && canCreateSources && !dataSourceEditorOpen && <Button disabled={loading} onClick={() => void openDataSourcePublisher(workspaceSource)}>配置新版本</Button>}
+          {workspaceSource && canCreateSources && !dataSourceEditorOpen && <Button ref={configureVersion} disabled={loading} onClick={() => void openDataSourcePublisher(workspaceSource)}>配置新版本</Button>}
           {dataSourceDetail.current?.status === 'DRAFT' && canSubmitSources && <Button disabled={loading || dataSourceEditorOpen} onClick={() => void submitExistingSourceDraft(dataSourceDetail.current!)}>提交当前草稿审核</Button>}
           {workspaceSource?.pendingReviewVersionId && canApproveSources && approvalVersionId && exactVersionPending && (
             <Button disabled={loading || dataSourceEditorOpen} onClick={() => void approvePendingDataSource(workspaceSource, approvalVersionId)}>
@@ -1777,10 +1781,10 @@ function ExchangeEditorSections({ inline, titles, children, section, onSelect }:
   const [localSection, setLocalSection] = useState('0');
   const selected = section ?? localSection;
   const setSelected = onSelect ?? setLocalSection;
-  const screens = Grid.useBreakpoint();
   if (!inline) return <>{children}</>;
   return <div className="exchange-editor-layout">
-    <Menu className="exchange-workspace-section-menu" aria-label="配置分区" mode={screens.md ? 'inline' : 'horizontal'} selectedKeys={[selected]} items={titles.map((label, index) => ({ key: String(index), label }))} onClick={({ key }) => setSelected(key)} />
+    <WorkspaceSectionMenu className="exchange-workspace-section-menu" selectedKeys={[selected]}
+      items={titles.map((label, index) => ({ key: String(index), label }))} onClick={({ key }) => setSelected(key)} />
     <div className="exchange-editor-sections">{Children.toArray(children).map((child, index) => <section className="exchange-workspace-section" id={`${id}-${index}`} key={index} hidden={selected !== String(index)} aria-label={titles[index]}>{child}</section>)}</div>
   </div>;
 }

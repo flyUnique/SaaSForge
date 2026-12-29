@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choose, openMenu, selectMenu, test } from './console';
+import { choose, expectSectionMenu, openMenu, selectMenu, test } from './console';
 
 test.beforeEach(async ({ consolePage: page }) => {
   await openMenu(page, '/platform/bi/data-exchange');
@@ -45,6 +45,12 @@ test('配置新版本必须校验授权表、视图和函数，修正后预审�
   const tables = editor.locator('[aria-label="授权表"]');
   const views = editor.locator('[aria-label="授权视图"]');
   const functions = editor.locator('[aria-label="授权函数"]');
+  const menu = main.getByRole('menu', { name: '配置分区' });
+  const desktop = page.viewportSize()!;
+  for (const width of [360, 320]) {
+    await page.setViewportSize({ width, height: 820 });
+    await expectSectionMenu(menu, ['数据库与隔离', '资源权限', '函数权限', '连接配置']);
+  }
   const submit = editor.getByText('提交审核数据源', { exact: true });
   await main.getByRole('menuitem', { name: '资源权限' }).click();
   await tables.fill('public.sales.month');
@@ -64,6 +70,9 @@ test('配置新版本必须校验授权表、视图和函数，修正后预审�
   await submit.click();
   await expect(functions).toBeFocused();
   await expect(main).toContainText('授权函数格式不正确');
+  await expect(menu.getByRole('menuitem', { name: '函数权限' })).toHaveClass(/ant-menu-item-selected/);
+  await page.setViewportSize(desktop);
+  await expect(functions).toHaveValue('sum()');
   await functions.fill('sum,count');
   await submit.click();
   await expect(editor).toBeHidden();
@@ -224,4 +233,29 @@ test('窄屏创建逐项定位到未填写的字段，纠正端口并选择数�
   await expect(drawer).not.toContainText('演示服务账号');
   await drawer.getByText('取消', { exact: true }).click();
   await expect(add).toBeFocused();
+});
+
+test('数据源完整工作区取消配置新版本和丢弃修改都回到可见入口', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 320, height: 820 });
+  await page.getByRole('article', { name: 'current App 共享' }).getByRole('button', { name: '打开工作区' }).click();
+  const edit = page.getByRole('button', { name: '配置新版本' });
+  const cancel = page.getByRole('button', { name: '取消', exact: true });
+  await edit.click();
+  await cancel.click();
+  await expect(edit).toBeFocused({ timeout: 2500 });
+
+  await edit.press('Enter');
+  await page.getByRole('menuitem', { name: '资源权限' }).click();
+  const tables = page.getByRole('textbox', { name: '授权表', exact: true });
+  await tables.fill('public.weekly_sales');
+  await cancel.click();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(tables).toHaveValue('public.weekly_sales');
+  await cancel.click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(edit).toBeFocused({ timeout: 2500 });
+  await expect(edit).toBeInViewport();
+  await edit.press('Enter');
+  await page.getByRole('menuitem', { name: '资源权限' }).click();
+  await expect(tables).toHaveValue('');
 });

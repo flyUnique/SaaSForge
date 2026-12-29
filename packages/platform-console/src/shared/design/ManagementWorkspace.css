@@ -15,7 +15,21 @@
   .management-workspace__header .ant-btn, .management-workspace__footer .ant-btn { min-height: 44px; }
   .management-workspace__compact-heading > .ant-btn { min-width: 44px; min-height: 44px; }
   .management-workspace__compact-heading .console-page-header__main { gap: 8px; }
-  .management-workspace__navigation .ant-menu-horizontal { max-width: 100%; }
+  .workspace-section-menu.ant-menu-horizontal { display: flex; max-width: 100%; min-width: 0; }
+  .workspace-section-menu.ant-menu-horizontal > .ant-menu-item {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    justify-content: center;
+    min-width: calc(4em + 4px);
+    min-height: 46px;
+    padding-inline: 2px;
+    line-height: 1.4;
+    text-align: center;
+    white-space: normal;
+    word-break: keep-all;
+  }
+  .workspace-section-menu.ant-menu-horizontal > .ant-menu-item::after { inset-inline: 6px; }
   .management-workspace__footer { padding: 12px; gap: 8px; }
   .management-workspace__layout + .management-workspace__footer { margin-left: 0; }
 }

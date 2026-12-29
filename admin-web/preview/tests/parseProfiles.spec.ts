@@ -10,7 +10,8 @@ import {
   selectMenu,
   currentTenantLabel,
   watchVisibleDialog,
-  expectReadyButton
+  expectReadyButton,
+  expectSectionMenu
 } from './console';
 
 async function newProfile(page: Page) {
@@ -1472,11 +1473,7 @@ test('完整编辑在窄屏直接切换四个配置分区，回到输入策略�
   const names = ['质量与留存', '输出结构', '阶段处理', '输入策略'];
   for (const width of [360, 320, 657, 960, 360]) {
     await page.setViewportSize({ width, height: 820 });
-    for (const label of names) {
-      const item = section(label);
-      await expect(item).toBeVisible();
-      await expect.poll(() => item.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-    }
+    await expectSectionMenu(menu, names);
     if (width < 768) {
       await expect
         .poll(() =>

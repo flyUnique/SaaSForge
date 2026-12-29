@@ -13,7 +13,7 @@ import { checkProfileTransition, matchesInitialProfile, type ProfileTransition }
 import { FileParseProfileActions } from './FileParseProfileActions';
 import { FileParseProfileNavigation, profileEditorPages, profileEditorPageTitles, type FileParseProfileEditorPage } from './FileParseProfileNavigation';
 import './fileParseProfileEditor.css';
-import { ManagementWorkspace } from '../../../shared/design/ManagementWorkspace';
+import { ManagementWorkspace, WorkspaceSectionMenu } from '../../../shared/design/ManagementWorkspace';
 import { useMediaQuery } from '../../../shared/hooks/useMediaQuery';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../../shared/hooks/useDraftNavigationGuard';
 
@@ -24,7 +24,7 @@ import {
   ReloadOutlined,
   SaveOutlined,
 } from '@ant-design/icons';
-import { Alert, Button, Card, Descriptions, Form, Input, List, Menu, Modal, Popover, Select, Space, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Card, Descriptions, Form, Input, List, Modal, Popover, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -934,9 +934,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
     description={detail?.profileCode}
     onBack={() => void navigation.onBack()} backLabel={returningToDetail ? '返回来源页面' : '返回列表'} backDisabled={detailInteraction.pending}
     footer={workspaceFooter}
-    navigation={mode === 'editor' && detail ? <Menu
-      className="file-parse-profile-partitions" aria-label="配置分区"
-      mode={mobile ? 'horizontal' : 'inline'} disabledOverflow={mobile}
+    navigation={mode === 'editor' && detail ? <WorkspaceSectionMenu
       selectedKeys={[detailPage]}
       items={profileEditorPages.map((key, index) => ({
         key, label: profileEditorPageTitles[index], disabled: detailInteraction.pending
