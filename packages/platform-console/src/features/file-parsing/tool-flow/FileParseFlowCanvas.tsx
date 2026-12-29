@@ -14,6 +14,8 @@ import {
 } from './fileParseFlowCanvasModel';
 import '@antv/x6/dist/index.css';
 
+const zoomRange = { minScale: 0.25, maxScale: 2 };
+
 export type FlowAddAnchor = { x: number; y: number; trigger?: HTMLElement };
 
 type CardData = FlowCanvasNode & {
@@ -118,7 +120,7 @@ export const FileParseFlowCanvas = forwardRef<
     if (!canvas || !host || host.clientWidth === 0 || host.clientHeight === 0)
       return;
     canvas.resize(host.clientWidth, host.clientHeight);
-    canvas.zoomToFit({ padding: 42, minScale: 0.25, maxScale: 1 });
+    canvas.zoomToFit({ padding: 42, minScale: zoomRange.minScale, maxScale: 1 });
     setScale(Math.round(canvas.zoom() * 100));
     fitted.current = true;
   };
@@ -158,8 +160,7 @@ export const FileParseFlowCanvas = forwardRef<
       mousewheel: {
         enabled: true,
         modifiers: ['ctrl', 'meta'],
-        minScale: 0.25,
-        maxScale: 2
+        ...zoomRange
       },
       interacting: () => ({
         nodeMovable: !latest.current.disabled,
@@ -303,6 +304,26 @@ export const FileParseFlowCanvas = forwardRef<
     }
     if (!fitted.current) fit();
   }, [projection, selected, disabled]);
+  const zoomButton = (direction: '缩小' | '放大') => {
+    const shrink = direction === '缩小';
+    const atLimit = shrink
+      ? scale <= zoomRange.minScale * 100
+      : scale >= zoomRange.maxScale * 100;
+    return (
+      <Tooltip title={direction}>
+        <Button
+          aria-label={direction}
+          aria-disabled={atLimit}
+          className={atLimit ? 'ant-btn-disabled' : undefined}
+          onClick={() => {
+            if (!atLimit) graph.current?.zoom(shrink ? -0.1 : 0.1, zoomRange);
+          }}
+        >
+          {shrink ? '−' : '＋'}
+        </Button>
+      </Tooltip>
+    );
+  };
   return (
     <div
       ref={shell}
@@ -313,31 +334,14 @@ export const FileParseFlowCanvas = forwardRef<
     >
       <div ref={container} className="file-parse-flow-canvas" />
       <div className="file-parse-flow-canvas-tools" aria-label="画布工具栏">
-        <Tooltip title="缩小">
-          <Button
-            aria-label="缩小"
-            disabled={false}
-            onClick={() => graph.current?.zoom(-0.1)}
-          >
-            −
-          </Button>
-        </Tooltip>
+        {zoomButton('缩小')}
         <span aria-label="画布缩放比例">{scale}%</span>
-        <Tooltip title="放大">
-          <Button
-            aria-label="放大"
-            disabled={false}
-            onClick={() => graph.current?.zoom(0.1)}
-          >
-            ＋
-          </Button>
-        </Tooltip>
-        <Button aria-label="适应画布" disabled={false} onClick={fit}>
+        {zoomButton('放大')}
+        <Button aria-label="适应画布" onClick={fit}>
           适应
         </Button>
         <Button
           aria-label="自动布局"
-          disabled={false}
           onClick={() => {
             applyLayout();
             fit();

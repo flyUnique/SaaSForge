@@ -344,3 +344,49 @@ test('阶段输出的长整数和高精度小数在预览、保存、重开和�
   await main.getByRole('button', { name: '校验草稿' }).click();
   await expect(main).toContainText('草稿校验通过');
 });
+
+for (const narrow of [false, true]) {
+  test(`画布缩放按钮遵守滚轮范围，适应与自动布局恢复可操作视图 ${narrow ? '窄屏' : '桌面'}`, async ({
+    consolePage: page
+  }) => {
+    const { flow, button, preview, open } = await editFlow(page, narrow);
+    const scale = flow.getByLabel('画布缩放比例');
+    const minus = button('缩小');
+    const plus = button('放大');
+    await button('适应画布').click();
+    await expect(scale).toHaveText('100%');
+    for (let i = 0; i < 8; i++) await minus.click();
+    await expect(scale).toHaveText('25%');
+    await expect(minus).toBeDisabled();
+    await expect(minus).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(scale).toHaveText('25%');
+    await plus.click();
+    await expect(scale).toHaveText('35%');
+    await expect(minus).toBeEnabled();
+    await button('适应画布').click();
+    await expect(scale).toHaveText('100%');
+    for (let i = 0; i < 10; i++) await plus.press('Enter');
+    await expect(scale).toHaveText('200%');
+    await expect(plus).toBeDisabled();
+    await expect(plus).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(scale).toHaveText('200%');
+    await flow.getByRole('region', { name: /Flow 画布/ }).hover({ position: { x: 50, y: 60 } });
+    await page.keyboard.down('Control');
+    try {
+      await page.mouse.wheel(0, 100);
+      await expect(plus).toBeEnabled();
+      await expect(scale).not.toHaveText('200%');
+    } finally {
+      await page.keyboard.up('Control');
+    }
+    await button('自动布局').click();
+    await expect(scale).toHaveText('100%');
+    await expect(plus).toBeEnabled();
+    await preview.click();
+    await expect(flow.getByRole('region', { name: 'Flow 预览结果' })).toContainText('编译预览通过');
+    await button('返回配置').click();
+    await expect(open).toBeFocused();
+  });
+}
