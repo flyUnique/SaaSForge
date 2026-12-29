@@ -18,7 +18,7 @@ export function acceptanceField(index: number, field: AcceptanceField) {
 
 type NodeLimitField = keyof typeof flowNodeLimits;
 type LimitField = NodeLimitField | ReturnType<typeof acceptanceField>;
-export type FlowEditorProblem = { key: string; message: string; field?: 'id' | LimitField };
+export type FlowEditorProblem = { key: string; message: string; field?: 'id' | 'incomplete' | LimitField };
 
 export function nodeLimitProblems(node: FileParseFlowNode, tools: FileParseToolOption[]) {
   const issues: Array<{ field: LimitField; message: string }> = [];
@@ -112,6 +112,7 @@ export function fileParseFlowEditorProblems(
     if (rows.some((item) => item.key === key))
       result.push({
         key,
+        field: 'incomplete',
         message: '存在未完成的输入、参数或不支持的表达式类型'
       });
   });

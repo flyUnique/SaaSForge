@@ -260,7 +260,9 @@ export const FileParseToolFlowEditor = forwardRef<
     requestAnimationFrame(() => {
       const panel = inspector.current;
       panel?.scrollTo?.({ top: 0 });
-      const target = field && panel?.querySelector<HTMLInputElement>('[data-flow-field="' + field + '"]');
+      const target = field && panel?.querySelector<HTMLInputElement>(
+        field === 'incomplete' ? 'input[aria-invalid="true"]' : '[data-flow-field="' + field + '"]'
+      );
       (target || panel)?.focus();
     });
   }

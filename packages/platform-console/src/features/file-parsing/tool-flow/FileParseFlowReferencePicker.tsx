@@ -1,5 +1,6 @@
 import { Alert, Input, InputNumber, Select, Space, Typography } from 'antd';
-import { useContext, useEffect, useRef } from 'react';
+import { useContext, useEffect, useId, useRef } from 'react';
+import { useFlowTextDrafts } from './fileParseFlowEditorDrafts';
 import type { FileParseFlowReference } from '../../../entities/file-parsing/toolFlowTypes';
 import { FlowBindingSchemaContext } from './fileParseFlowSchemaContext';
 import {
@@ -46,7 +47,8 @@ export function FileParseFlowReferencePicker({
       : /^(?:\/(?:[^~]|~[01])*)*$/.test(value.pointer));
   const notify = useRef(onValidityChange);
   notify.current = onValidityChange;
-  useEffect(() => notify.current(valid), [valid]);
+  const positions = useFlowTextDrafts(`${label} 数组位置`);
+  const errorId = useId();
   const choices = schema ? schemaPointerChoices(schema) : [];
   const tokens = value.pointer
     ? value.pointer
@@ -63,6 +65,17 @@ export function FileParseFlowReferencePicker({
           : token === tokens[index]
       )
   );
+  const complete =
+    valid &&
+    !choice?.tokens.some(
+      (token, index) =>
+        token === null && positions.get(String(index)) !== undefined
+    );
+  useEffect(() => notify.current(complete), [complete]);
+  function changeReference(next: FileParseFlowReference) {
+    positions.clear();
+    onChange(next);
+  }
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
       <Select
@@ -88,7 +101,7 @@ export function FileParseFlowReferencePicker({
           delete next.node;
           delete next.loop;
           if (from === 'NODE_OUTPUT') next.node = context?.nodes[0]?.id;
-          onChange(next);
+          changeReference(next);
         }}
       />
       {value.from === 'NODE_OUTPUT' ? (
@@ -104,7 +117,9 @@ export function FileParseFlowReferencePicker({
               value: node.id,
               label: node.id
             }))}
-            onChange={(node) => onChange({ ...value, node, pointer: '' })}
+            onChange={(node) =>
+              changeReference({ ...value, node, pointer: '' })
+            }
           />
         ) : (
           <Input
@@ -112,7 +127,7 @@ export function FileParseFlowReferencePicker({
             value={value.node}
             disabled={disabled}
             onChange={(event) =>
-              onChange({ ...value, node: event.target.value })
+              changeReference({ ...value, node: event.target.value })
             }
           />
         )
@@ -135,7 +150,7 @@ export function FileParseFlowReferencePicker({
               const next = { ...value, pointer: '' };
               delete next.loop;
               if (loop) next.loop = loop;
-              onChange(next);
+              changeReference(next);
             }}
           />
         ) : (
@@ -147,7 +162,7 @@ export function FileParseFlowReferencePicker({
               const next = { ...value };
               delete next.loop;
               if (event.target.value) next.loop = event.target.value;
-              onChange(next);
+              changeReference(next);
             }}
           />
         )
@@ -171,7 +186,7 @@ export function FileParseFlowReferencePicker({
                 (item) => JSON.stringify(item.tokens) === key
               );
               if (chosen)
-                onChange({
+                changeReference({
                   ...value,
                   pointer: chosen.tokens.length
                     ? '/' +
@@ -192,6 +207,14 @@ export function FileParseFlowReferencePicker({
                 schemaType(arraySchema) === 'array'
                   ? schemaObject(arraySchema.items)
                   : schemaObject(schemaObject(arraySchema.properties)[prefix]);
+            const maximum =
+              typeof arraySchema.maxItems === 'number'
+                ? Math.min(99999, arraySchema.maxItems - 1)
+                : 99999;
+            const key = String(index);
+            const pending = positions.get(key);
+            const error =
+              pending === undefined ? undefined : `${errorId}-${key}`;
             return (
               <Space key={index} wrap>
                 <Typography.Text>
@@ -199,31 +222,49 @@ export function FileParseFlowReferencePicker({
                 </Typography.Text>
                 <InputNumber
                   aria-label={`${label} 数组位置 ${index + 1}`}
-                  min={0}
-                  max={
-                    typeof arraySchema.maxItems === 'number'
-                      ? Math.min(99999, arraySchema.maxItems - 1)
-                      : 99999
-                  }
-                  precision={0}
+                  inputMode="numeric"
+                  aria-valuemin={0}
+                  aria-valuemax={maximum}
+                  aria-invalid={pending !== undefined}
+                  aria-describedby={error}
+                  status={error ? 'error' : undefined}
                   disabled={disabled}
-                  value={Number(tokens[index])}
+                  value={
+                    pending === '' ? null : Number(pending ?? tokens[index])
+                  }
                   onChange={(position) => {
-                    if (position !== null)
-                      onChange({
-                        ...value,
-                        pointer:
-                          '/' +
-                          tokens
-                            .map((token, at) =>
-                              escapePointerToken(
-                                at === index ? String(position) : token
-                              )
+                    if (
+                      position === null ||
+                      !Number.isInteger(position) ||
+                      position < 0 ||
+                      position > maximum
+                    ) {
+                      positions.set(
+                        key,
+                        position === null ? '' : String(position)
+                      );
+                      return;
+                    }
+                    if (pending !== undefined) positions.set(key, undefined);
+                    onChange({
+                      ...value,
+                      pointer:
+                        '/' +
+                        tokens
+                          .map((token, at) =>
+                            escapePointerToken(
+                              at === index ? String(position) : token
                             )
-                            .join('/')
-                      });
+                          )
+                          .join('/')
+                    });
                   }}
                 />
+                {error ? (
+                  <Typography.Text id={error} role="alert" type="danger">
+                    请输入 0 至 {maximum} 的整数
+                  </Typography.Text>
+                ) : null}
               </Space>
             );
           })}
@@ -242,7 +283,7 @@ export function FileParseFlowReferencePicker({
             disabled={disabled}
             placeholder="/field"
             onChange={(event) =>
-              onChange({ ...value, pointer: event.target.value })
+              changeReference({ ...value, pointer: event.target.value })
             }
           />
         </>

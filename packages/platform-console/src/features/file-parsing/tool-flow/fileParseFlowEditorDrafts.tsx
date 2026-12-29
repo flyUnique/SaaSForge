@@ -10,7 +10,7 @@ export type FlowEditorDraftStore = {
 export const FlowEditorDraftContext = createContext<
   FlowEditorDraftStore | undefined
 >(undefined);
-/** Incomplete JSON/name rows survive node selection; they never enter the logical wire model. */
+/** Incomplete JSON fields, names and array positions survive node selection; they never enter the logical wire model. */
 export function useFlowJsonDraft(label: string) {
   const store = useContext(FlowEditorDraftContext),
     [local, setLocal] = useState<JsonEntry>();
@@ -23,11 +23,18 @@ export function useFlowJsonDraft(label: string) {
     }
   };
 }
-export function useFlowNameDrafts(label: string) {
+export function useFlowTextDrafts(label: string) {
   const store = useContext(FlowEditorDraftContext),
     [local, setLocal] = useState<Record<string, string | undefined>>({});
   const prefix = `${store?.owner ?? ''}:${label}:`;
   return {
+    clear: () => {
+      if (!store) return setLocal({});
+      for (const [key, value] of Object.entries(store.names)) {
+        if (key.startsWith(prefix) && value !== undefined)
+          store.setName(key, undefined);
+      }
+    },
     get: (name: string) =>
       store ? store.names[`${prefix}${name}`] : local[name],
     set: (name: string, value: string | undefined) => {
@@ -37,19 +44,27 @@ export function useFlowNameDrafts(label: string) {
   };
 }
 
-/** Explicit deletion drops only that binding's unfinished rows, including nested EVAL inputs. */
-export function useFlowBindingDraftRemoval() {
+/** Discard or move only this binding's unfinished fields, including nested EVAL inputs. */
+export function useFlowBindingDraftChange() {
   const store = useContext(FlowEditorDraftContext);
-  return (label: string) => {
+  return (label: string, renameTo?: string) => {
     if (!store) return;
-    const prefix = `${store.owner}:${label}`;
+    const { owner } = store;
+    const prefix = `${owner}:${label}`;
     const belongs = (key: string) =>
       key.startsWith(`${prefix}:`) || key.startsWith(`${prefix} `);
-    Object.keys(store.json)
-      .filter(belongs)
-      .forEach((key) => store.setJson(key, undefined));
-    Object.keys(store.names)
-      .filter(belongs)
-      .forEach((key) => store.setName(key, undefined));
+    function update<T>(
+      fields: Record<string, T | undefined>,
+      set: (key: string, value: T | undefined) => void
+    ) {
+      for (const [key, value] of Object.entries(fields)) {
+        if (!belongs(key) || value === undefined) continue;
+        set(key, undefined);
+        if (renameTo)
+          set(`${owner}:${renameTo}${key.slice(prefix.length)}`, value);
+      }
+    }
+    update(store.json, store.setJson);
+    update(store.names, store.setName);
   };
 }

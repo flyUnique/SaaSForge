@@ -18,8 +18,8 @@ import { parseJsonSource } from '../../../shared/utils/jsonSource';
 import { FileParseEvalEditor } from './FileParseEvalEditor';
 import {
   useFlowJsonDraft,
-  useFlowBindingDraftRemoval,
-  useFlowNameDrafts
+  useFlowBindingDraftChange,
+  useFlowTextDrafts
 } from './fileParseFlowEditorDrafts';
 import { defaultFlowCondition } from './fileParseToolFlowModel';
 type Props = {
@@ -53,6 +53,7 @@ function BindingEditor({
   notify.current = onValidityChange;
   const bindingValid = referenceValid && contentValid;
   useEffect(() => notify.current?.(bindingValid), [bindingValid]);
+  const discardDraft = useFlowBindingDraftChange();
   const jsonDraft = useFlowJsonDraft(`${label}:value`),
     defaultDraft = useFlowJsonDraft(`${label}:default`);
   return (
@@ -80,8 +81,7 @@ function BindingEditor({
           ]
         }))}
         onChange={(type) => {
-          jsonDraft.onDraftChange(undefined);
-          defaultDraft.onDraftChange(undefined);
+          discardDraft(label);
           onChange(
             type === 'REFERENCE'
               ? { type, from: 'STAGE_INPUT', pointer: '' }
@@ -199,8 +199,8 @@ export function FileParseNamedBindings({
   schema?: JsonSchema;
   onValidityChange?: (valid: boolean) => void;
 }) {
-  const names = useFlowNameDrafts(label);
-  const removeDraft = useFlowBindingDraftRemoval();
+  const names = useFlowTextDrafts(label);
+  const changeDraft = useFlowBindingDraftChange();
   const [invalid, setInvalid] = useState<Record<string, boolean>>({});
   const notify = useRef(onValidityChange);
   notify.current = onValidityChange;
@@ -244,6 +244,9 @@ export function FileParseNamedBindings({
               <Input
                 aria-label={`${label} ${name} 名称`}
                 value={names.get(name) ?? name}
+                aria-invalid={
+                  names.get(name) !== undefined && names.get(name) !== name
+                }
                 disabled={disabled}
                 onChange={(event) => {
                   const next = event.target.value;
@@ -257,6 +260,8 @@ export function FileParseNamedBindings({
                     const updated = { ...value };
                     delete updated[name];
                     updated[next] = binding;
+                    if (next !== name)
+                      changeDraft(`${label} ${name}`, `${label} ${next}`);
                     names.set(name, undefined);
                     setInvalid((current) => {
                       const next = { ...current };
@@ -274,7 +279,7 @@ export function FileParseNamedBindings({
                 const next = { ...value };
                 delete next[name];
                 names.set(name, undefined);
-                removeDraft(`${label} ${name}`);
+                changeDraft(`${label} ${name}`);
                 setInvalid((current) => {
                   const next = { ...current };
                   delete next[name];

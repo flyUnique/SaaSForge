@@ -1008,3 +1008,63 @@ test('备用分支验收按所在分支定位，同名字段互不覆盖', async
   await expect(confidence(1)).toHaveValue('0.2');
   await expect(confidence(2)).toHaveValue('100e-2');
 });
+
+async function sourceIndex(page: Page, flow: Locator, label: string) {
+  const select = flow.getByRole('combobox', { name: label + ' Schema 字段', exact: true });
+  await select.fill('sources/{index}/height');
+  await page
+    .locator('.ant-select-dropdown:visible')
+    .getByTitle(/^\/sources\/\{index\}\/height ·/)
+    .click();
+  const index = flow.getByRole('spinbutton', { name: label + ' 数组位置 2', exact: true });
+  await expect(index).toHaveValue('0');
+  return index;
+}
+
+test('数组位置超界、清空和小数均保留当前来源，修正后回读精确路径', async ({ consolePage: page }) => {
+  const { flow, button, preview, open } = await editFlow(page, false);
+  await button('添加节点').click();
+  await button('选择 SEQUENCE 节点').click();
+  await choose(page, flow.getByRole('combobox', { name: '顺序输出 yield 绑定类型' }), '引用数据');
+  const position = await sourceIndex(page, flow, '顺序输出 yield');
+  for (const value of ['10000', '2.5', '-1', '']) {
+    await position.fill(value);
+    await position.press('Tab');
+    await expect(position).toHaveValue(value, { timeout: 1800 });
+    await expect(preview).toBeDisabled();
+    await expect(flow).toContainText('请输入 0 至 9999 的整数');
+  }
+  await button('选择节点 root SEQUENCE').click();
+  await expect(preview).toBeDisabled();
+  await button('完成编排').click();
+  await expect(position).toHaveValue('');
+  await expect(position).toBeFocused();
+  await position.fill('9999');
+  await expect(preview).toBeEnabled();
+  await expect(flow).toContainText('JSON Pointer: /sources/9999/height');
+  await button('完成编排').click();
+  await expect(flow).toBeHidden();
+  await open.click();
+  await button('选择节点 sequence_1 SEQUENCE').click();
+  await expect(position).toHaveValue('9999');
+});
+
+test('数组位置无效时切到表达式释放原引用错误，切回不带入旧下标', async ({ consolePage: page }) => {
+  const { flow, button, preview } = await editFlow(page, true);
+  await button('添加节点').click();
+  await button('选择工具 expression.eval@1').click();
+  await button('添加 Tool 输入 value').click();
+  const index = await sourceIndex(page, flow, 'Tool 输入 value');
+  await index.fill('10000');
+  await expect(preview).toBeDisabled({ timeout: 2000 });
+  const kind = flow.getByRole('combobox', { name: 'Tool 输入 value 绑定类型' });
+  await choose(page, kind, '表达式');
+  await expect(index).toBeHidden();
+  await expect(preview).toBeEnabled({ timeout: 2300 });
+  await preview.click();
+  await expect(flow).toContainText('编译预览通过');
+  await choose(page, kind, '引用数据');
+  await expect(index).toBeHidden();
+  await sourceIndex(page, flow, 'Tool 输入 value');
+  await expect(preview).toBeEnabled();
+});

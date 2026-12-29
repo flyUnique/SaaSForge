@@ -125,3 +125,82 @@ it('keeps an inaccessible reference invalid even when its optional default is va
   );
   expect(valid).toHaveBeenLastCalledWith(false);
 });
+
+it('keeps nested array drafts independent until corrected or a different field is chosen', async () => {
+  const valid = vi.fn();
+  const change = vi.fn();
+  function Harness() {
+    const [value, setValue] = useState<FileParseFlowBinding>({
+      type: 'REFERENCE',
+      from: 'STAGE_INPUT',
+      pointer: '/docs/1/pages/0'
+    });
+    return (
+      <FlowBindingSchemaContext.Provider
+        value={{
+          stageInput: {
+            type: 'object',
+            properties: {
+              text: { type: 'string' },
+              docs: {
+                type: 'array',
+                maxItems: 2,
+                items: {
+                  type: 'object',
+                  properties: {
+                    pages: {
+                      type: 'array',
+                      maxItems: 4,
+                      items: { type: 'string' }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          nodes: [],
+          loops: [],
+          outputs: {}
+        }}
+      >
+        <FileParseFlowBindingEditor
+          label="输入"
+          value={value}
+          onChange={(next) => {
+            change(next);
+            setValue(next);
+          }}
+          onValidityChange={valid}
+        />
+      </FlowBindingSchemaContext.Provider>
+    );
+  }
+  render(<Harness />);
+  const docs = screen.getByRole('spinbutton', { name: '输入 数组位置 2' });
+  const pages = screen.getByRole('spinbutton', { name: '输入 数组位置 4' });
+  fireEvent.change(docs, { target: { value: '2' } });
+  fireEvent.change(pages, { target: { value: '4' } });
+  expect(change).not.toHaveBeenCalled();
+  expect(docs).toHaveAccessibleDescription('请输入 0 至 1 的整数');
+  expect(pages).toHaveAccessibleDescription('请输入 0 至 3 的整数');
+  expect(valid).toHaveBeenLastCalledWith(false);
+  fireEvent.change(pages, { target: { value: '3' } });
+  expect(change).toHaveBeenLastCalledWith(
+    expect.objectContaining({ pointer: '/docs/1/pages/3' })
+  );
+  expect(docs).toHaveAttribute('aria-invalid', 'true');
+  expect(valid).toHaveBeenLastCalledWith(false);
+  fireEvent.mouseDown(
+    screen.getByRole('combobox', { name: '输入 Schema 字段' })
+  );
+  fireEvent.click(
+    await screen.findByText(/^\/text · string/, {
+      selector: '.ant-select-item-option-content'
+    })
+  );
+  expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
+  expect(change).toHaveBeenLastCalledWith(
+    expect.objectContaining({ pointer: '/text' })
+  );
+  expect(valid).toHaveBeenLastCalledWith(true);
+});
