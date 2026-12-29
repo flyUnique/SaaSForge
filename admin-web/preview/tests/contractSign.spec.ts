@@ -172,7 +172,7 @@ test('停用印章绑定后发起签署失败，补绑定后同一实例可以�
   const main = page.locator('main');
   const tab = (name: string) => main.getByRole('tab', { name }).click();
   await tab('签署身份');
-  const seal = main.getByRole('row').filter({ hasText: '***3' }).filter({ hasText: '1301' });
+  const seal = main.getByRole('row').filter({ hasText: 'de****03' }).filter({ hasText: '1301' });
   await seal.getByText('停用', { exact: true }).click();
   await page.getByText('确认停用', { exact: true }).click();
   await expect(seal).toContainText('DISABLED');
@@ -194,7 +194,7 @@ test('停用印章绑定后发起签署失败，补绑定后同一实例可以�
   const setup = page.getByRole('dialog', { name: '配置 eSign 绑定' });
   await setup.locator('#providerSealId').fill('demo-restore-7');
   await setup.getByText('确定', { exact: true }).click();
-  await expect(main.getByRole('row').filter({ hasText: '***7' }).filter({ hasText: '1301' })).toContainText('ACTIVE');
+  await expect(main.getByRole('row').filter({ hasText: 'de****-7' }).filter({ hasText: '1301' })).toContainText('ACTIVE');
   await tab('合同实例');
   await start();
   await expect(row).toContainText('签署中');

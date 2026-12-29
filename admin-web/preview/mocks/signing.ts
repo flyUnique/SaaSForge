@@ -2,7 +2,29 @@ import type { ContractTemplateSigningOptions } from '../../../packages/platform-
 import { isoInstantNanos } from '../../../packages/platform-console/src/shared/utils/isoInstant';
 import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
-const masked = (value: unknown) => (value ? '***' + String(value).slice(-1) : undefined);
+const textValue = (value: unknown) => String(value ?? '').trim();
+
+function masked(value: string) {
+  return value.length <= 2 ? '***' : value[0] + '***' + value.slice(-1);
+}
+
+function contactMasks(input: Fields) {
+  const result: Fields = {};
+  const registration = textValue(input.registrationNo);
+  const address = textValue(input.registeredAddress);
+  const email = textValue(input.email);
+  const phone = textValue(input.mobile);
+  if (registration) result.registrationNoMasked = masked(registration);
+  if (address) result.registeredAddressMasked = masked(address);
+  if (email)
+    result.emailMasked = email.indexOf('@') > 0 ? email[0] + '***' + email.slice(email.indexOf('@')) : masked(email);
+  if (phone) result.mobileMasked = phone.length > 7 ? phone.slice(0, 3) + '****' + phone.slice(-4) : masked(phone);
+  return result;
+}
+
+function maskProviderId(value: string) {
+  return value.length <= 4 ? '****' : value.slice(0, 2) + '****' + value.slice(-2);
+}
 
 const identityFields: Record<string, [string, string]> = {
   entities: ['entityCode', 'entityName'],
@@ -78,7 +100,7 @@ export function createSigning() {
         entityName: '示例技术有限公司',
         registrationNoMasked: '9***1',
         jurisdiction: 'CN',
-        registeredAddressMasked: '上***'
+        registeredAddressMasked: '上***区'
       }
     ],
     signers: [
@@ -87,7 +109,7 @@ export function createSigning() {
         id: '1201',
         signerCode: 'OPERATOR',
         signerName: '李言',
-        mobileMasked: '1***3',
+        mobileMasked: '130****0003',
         emailMasked: 'l***@example.invalid'
       }
     ],
@@ -120,11 +142,11 @@ export function createSigning() {
         id: '1501',
         subjectType: 'SIGNING_ENTITY',
         subjectId: '1101',
-        providerOrganizationIdMasked: '***1'
+        providerOrganizationIdMasked: 'de****01'
       },
-      { ...provider, id: '1502', subjectType: 'SIGNER_PROFILE', subjectId: '1201', providerAccountIdMasked: '***2' }
+      { ...provider, id: '1502', subjectType: 'SIGNER_PROFILE', subjectId: '1201', providerAccountIdMasked: 'de****02' }
     ],
-    seals: [{ ...provider, id: '1503', sealProfileId: '1301', providerSealIdMasked: '***3' }]
+    seals: [{ ...provider, id: '1503', sealProfileId: '1301', providerSealIdMasked: 'de****03' }]
   };
   function bound(type: 'SIGNER_PROFILE' | 'SIGNING_ENTITY' | 'SEAL_PROFILE', id: unknown) {
     const seal = type === 'SEAL_PROFILE';
@@ -203,11 +225,11 @@ export function createSigning() {
       const statusKey = kind === 'authorizations' ? 'authorizationStatus' : 'status';
       if (operation === 'disable' && entry) return Object.assign(entry, { [statusKey]: 'DISABLED', versionNo });
       const { registrationNo, registeredAddress, email, mobile, ...publicFields } = body;
-      const data: Fields = { ...publicFields, versionNo };
-      if (registrationNo) data.registrationNoMasked = masked(registrationNo);
-      if (registeredAddress) data.registeredAddressMasked = masked(registeredAddress);
-      if (email) data.emailMasked = masked(email);
-      if (mobile) data.mobileMasked = masked(mobile);
+      const data: Fields = {
+        ...publicFields,
+        ...contactMasks({ registrationNo, registeredAddress, email, mobile }),
+        versionNo
+      };
       if (entry && entry[statusKey] !== 'ACTIVE') throw new MockFailure('已停用的签署配置不能修改');
       if (!entry && (kind === 'authorizations' || kind === 'seals') && !activeProfile('entities', data.signingEntityId))
         throw new MockFailure('请选择已启用的签署主体');
@@ -227,16 +249,13 @@ export function createSigning() {
     if (area !== 'esign' || resource !== 'provider-bindings') return;
     if (kind === 'readiness') {
       const errors: Fields[] = [];
-      for (const slot of ['accountSubjectRef', 'organizationSubjectRef', 'sealSubjectRef']) {
-        const subjectRef = body[slot] as Fields;
+      const slots = { account: 'SIGNER_PROFILE', organization: 'SIGNING_ENTITY', seal: 'SEAL_PROFILE' } as const;
+      for (const [slot, type] of Object.entries(slots)) {
+        const subjectRef = body[slot + 'SubjectRef'] as Fields | undefined;
         if (!subjectRef) continue;
-        const type =
-          slot === 'sealSubjectRef'
-            ? 'SEAL_PROFILE'
-            : slot === 'accountSubjectRef'
-              ? 'SIGNER_PROFILE'
-              : 'SIGNING_ENTITY';
-        if (!bound(type, subjectRef.id)) errors.push({ slot, subjectRef, message: '缺少启用的供应商绑定' });
+        if (subjectRef.type !== 'CONTRACT_' + type) throw new MockFailure('请核对签署身份类型');
+        if (!bound(type, subjectRef.id))
+          errors.push({ slot, subjectRef, message: 'provider ' + slot + ' binding is unavailable' });
       }
       return { ready: !errors.length, errors };
     }
@@ -247,14 +266,42 @@ export function createSigning() {
         list.filter((row) => row.provider === params.get('provider')),
         params
       );
-    const { providerAccountId, providerOrganizationId, providerSealId, ...input } = body;
-    const entry = body.id ? record(list, (item) => item.id === body.id) : undefined;
-    const data: Fields = { ...input, versionNo: entry ? advance(String(entry.versionNo), input.versionNo) : '1' };
-    if (providerAccountId) data.providerAccountIdMasked = masked(providerAccountId);
-    if (providerOrganizationId) data.providerOrganizationIdMasked = masked(providerOrganizationId);
-    if (providerSealId) data.providerSealIdMasked = masked(providerSealId);
+    if (body.provider !== provider.provider || !['ACTIVE', 'DISABLED'].includes(String(body.status)))
+      throw new MockFailure('请核对供应商和绑定状态');
+    const seal = kind === 'seals';
+    const type = seal ? 'SEAL_PROFILE' : body.subjectType;
+    if (type !== 'SIGNING_ENTITY' && type !== 'SIGNER_PROFILE' && !(seal && type === 'SEAL_PROFILE'))
+      throw new MockFailure('请选择有效的签署身份');
+    const owner = seal ? body.sealProfileId : body.subjectId;
+    const entry = body.id != null ? record(list, (item) => item.id === body.id) : undefined;
+    const versionNo = entry ? advance(String(entry.versionNo), body.versionNo) : '0';
+    if (entry && (seal ? entry.sealProfileId !== owner : entry.subjectType !== type || entry.subjectId !== owner))
+      throw new MockFailure('不能修改供应商绑定的业务身份');
+    const data: Fields = { provider: body.provider, status: body.status, versionNo };
+    let label: string;
+    let key: string;
+    if (seal) {
+      if (!activeProfile('seals', owner)) throw new MockFailure('印章不存在或已停用');
+      data.sealProfileId = owner;
+      label = '印章 ID';
+      key = 'providerSealId';
+    } else {
+      const signer = type === 'SIGNER_PROFILE';
+      if (!activeProfile(signer ? 'signers' : 'entities', owner)) throw new MockFailure('签署身份不存在或已停用');
+      if (textValue(signer ? body.providerOrganizationId : body.providerAccountId))
+        throw new MockFailure(signer ? '签署人不能填写供应商机构 ID' : '签署主体不能填写供应商账号 ID');
+      data.subjectType = type;
+      data.subjectId = owner;
+      label = signer ? '账号 ID' : '机构 ID';
+      key = signer ? 'providerAccountId' : 'providerOrganizationId';
+    }
+    if ((!entry || (entry.status !== 'ACTIVE' && body.status === 'ACTIVE')) && bound(type, owner))
+      throw new MockFailure('已存在启用的供应商绑定，请刷新后重试', 409, 'ESIGN_PROVIDER_BINDING_CONFLICT');
+    const value = textValue(body[key]);
+    if (value) data[key + 'Masked'] = maskProviderId(value);
+    else if (!entry) throw new MockFailure('请填写供应商' + label);
     if (entry) return Object.assign(entry, data);
-    const created = { ...provider, ...data, id: next() };
+    const created = { ...data, id: next() };
     list.unshift(created);
     return created;
   }

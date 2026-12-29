@@ -111,7 +111,11 @@ describe('signing identity selection', () => {
     expect(screen.getByRole('button', { name: /检查就绪状态/ })).toBeDisabled();
     expect(screen.getAllByRole('button', { name: /停用签署授权/ })).toHaveLength(2);
     await user.click(screen.getByRole('button', { name: /配置 eSign 绑定/ }));
-    expect(await screen.findByRole('dialog')).not.toHaveTextContent('21');
+    const setup = within(await screen.findByRole('dialog'));
+    expect(setup.getByRole('combobox', { name: '签署人' })).toBeDisabled();
+    expect(setup.getByRole('button', { name: 'OK' })).toBeDisabled();
+    await waitFor(() => expect(setup.getByText(/请先新增签署人/)).toBeVisible());
+    expect(screen.getByRole('dialog')).not.toHaveTextContent('21');
   });
 
   it('clears a completed readiness result when a different seal is selected', async () => {

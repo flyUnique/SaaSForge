@@ -161,3 +161,58 @@ it('创建时解析当前发布版的签署默认项，按模板、主体和运�
     status: 'SIGNING'
   });
 });
+
+it('签署身份、联系方式和供应商标识使用各自掩码，空值更新不覆盖旧值', async () => {
+  const call = session(createContractApplication('10'), '101');
+  const directory = '/contracts/signing-identities/';
+  const signer = await call(directory + 'signers', 'POST', {
+    signerCode: 'MOCK',
+    signerName: '模拟',
+    mobile: '13000000456',
+    email: 'demo@example.invalid'
+  });
+  expect(signer).toMatchObject({ mobileMasked: '130****0456', emailMasked: 'd***@example.invalid' });
+  const entity = await call(directory + 'entities', 'POST', {
+    entityCode: 'SOUTH',
+    entityName: '模拟公司',
+    registrationNo: 'SOUTH-78',
+    registeredAddress: '测试'
+  });
+  expect(entity).toMatchObject({ registrationNoMasked: 'S***8', registeredAddressMasked: '***' });
+  const subjects = '/esign/provider-bindings/subjects';
+  const binding = { provider: 'ESIGNBAO', subjectType: 'SIGNING_ENTITY', subjectId: entity.id, status: 'ACTIVE' };
+  const row = await call(subjects, 'PUT', { ...binding, providerOrganizationId: 'sample-19' });
+  expect(row).toMatchObject({ providerOrganizationIdMasked: 'sa****19', versionNo: '0' });
+  expect(row).not.toHaveProperty('providerOrganizationId');
+  await expect(call(subjects, 'PUT', { ...binding, providerOrganizationId: 'other-12' })).rejects.toThrow('已存在');
+  const edit = { ...binding, id: row.id, versionNo: row.versionNo };
+  await expect(call(subjects, 'PUT', { ...edit, subjectId: '1101' })).rejects.toThrow('不能修改');
+  await expect(call(subjects, 'PUT', { ...edit, providerAccountId: 'extra-29' })).rejects.toThrow('账号');
+  await expect(call(subjects, 'PUT', edit)).resolves.toMatchObject({
+    versionNo: '1',
+    providerOrganizationIdMasked: 'sa****19'
+  });
+  await expect(call(subjects, 'PUT', edit)).rejects.toThrow();
+  await call(directory + 'entities/' + entity.id + '/disable', 'POST', { versionNo: entity.versionNo });
+  await expect(call(subjects, 'PUT', { ...edit, versionNo: '1', status: 'DISABLED' })).rejects.toThrow('停用');
+  const seals = '/esign/provider-bindings/seals';
+  const seal = { provider: 'ESIGNBAO', sealProfileId: '1301', status: 'ACTIVE' };
+  await expect(call(seals, 'PUT', { ...seal, providerSealId: 'other-18' })).rejects.toThrow('已存在');
+  const current = { ...seal, id: '1503', versionNo: '1' };
+  await expect(call(seals, 'PUT', { ...current, sealProfileId: '1302' })).rejects.toThrow('不能修改');
+  await expect(call(seals, 'PUT', { ...current, providerSealId: 'abcd' })).resolves.toMatchObject({
+    providerSealIdMasked: '****'
+  });
+  await call(seals, 'PUT', { ...current, versionNo: '2', status: 'DISABLED' });
+  await expect(
+    call('/esign/provider-bindings/readiness', 'POST', {
+      provider: 'ESIGNBAO',
+      sealSubjectRef: { type: 'CONTRACT_SEAL_PROFILE', id: '1301' }
+    })
+  ).resolves.toMatchObject({ ready: false, errors: [{ slot: 'seal' }] });
+  await expect(call(seals, 'PUT', seal)).rejects.toThrow('印章 ID');
+  await expect(call(seals, 'PUT', { ...seal, providerSealId: 'sample-23' })).resolves.toMatchObject({
+    providerSealIdMasked: 'sa****23',
+    versionNo: '0'
+  });
+});

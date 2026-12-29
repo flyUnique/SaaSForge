@@ -3,6 +3,7 @@ import { selectableSigningIdentities } from './selectableSigningIdentities';
 import { useSelectableSigningIdentities } from './useSelectableSigningIdentities';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { useDatePickerText } from '../../../shared/hooks/useDatePickerText';
+import { captureOverlayOpener } from '../../../shared/hooks/useOverlayFocusRestore';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
@@ -62,6 +63,11 @@ type EditTarget =
   | { kind: 'sealBinding'; record: EsignProviderSealBinding };
 type EditorMode = Exclude<CreateMode, null> | EditTarget['kind'];
 type BindingSlotState = {
+  unavailable?: string;
+  seals?: SealProfile[];
+  signingEntityId?: string;
+  signerProfileId?: string;
+  sealProfileId?: string;
   entity?: EsignProviderSubjectBinding;
   signer?: EsignProviderSubjectBinding;
   seal?: EsignProviderSealBinding;
@@ -85,7 +91,6 @@ type CreateValues = {
   sealCode?: string;
   sealName?: string;
   purpose?: string;
-  bindingType?: 'ENTITY' | 'SIGNER' | 'SEAL';
   subjectId?: string;
   sealProfileId?: string;
   providerAccountId?: string;
@@ -99,6 +104,7 @@ export function SigningIdentityPanel() {
   const { message, feedbackError } = usePageFeedback();
   const confirmAction = useConfirmAction();
   const [form] = Form.useForm<CreateValues>();
+  const restoreEditor = useRef<ReturnType<typeof captureOverlayOpener>>();
   const sectionTitles = useRef<Partial<Record<EditTarget['kind'], HTMLElement | null>>>({});
   const readyButton = useRef<HTMLButtonElement>(null);
   const entitySelect = useRef<ComponentRef<typeof Select>>(null);
@@ -205,7 +211,14 @@ export function SigningIdentityPanel() {
     const signingEntityId = formValueId(bindingSigningEntityId ?? form.getFieldValue('signingEntityId'));
     const signerProfileId = formValueId(bindingSignerProfileId ?? form.getFieldValue('signerProfileId'));
     const sealProfileId = formValueId(bindingSealProfileId ?? form.getFieldValue('sealProfileId'));
+    const availableSeals = selectable.seals.filter((seal) => seal.signingEntityId === signingEntityId);
+    let unavailable: string | undefined;
+    if (!selectable.entities.length) unavailable = '请先新增签署主体，再配置绑定。';
+    else if (!selectable.signers.length) unavailable = '请先新增签署人，再配置绑定。';
+    else if (signingEntityId && !availableSeals.length) unavailable = '请先新增印章，或切换到已有印章的签署主体。';
     return {
+      unavailable, seals: availableSeals,
+      signingEntityId, signerProfileId, sealProfileId,
       entity: signingEntityId
         ? activeSubjectBinding(subjectBindings, 'SIGNING_ENTITY', signingEntityId)
         : undefined,
@@ -216,11 +229,22 @@ export function SigningIdentityPanel() {
     };
   }, [
     bindingSigningEntityId, bindingSignerProfileId, bindingSealProfileId,
-    createMode, form, sealBindings, subjectBindings
+    createMode, form, sealBindings, subjectBindings, selectable
   ]);
+
+  const bindingBlocked = Boolean(bindingSlots.unavailable || (bindingSlots.entity && bindingSlots.signer && bindingSlots.seal));
+
+  function changeFields(changed: Partial<CreateValues>) {
+    modalEditor1.markDirty();
+    if (createMode !== 'binding') return;
+    if ('signingEntityId' in changed) form.resetFields(['sealProfileId', 'providerOrganizationId', 'providerSealId']);
+    if ('signerProfileId' in changed) form.resetFields(['providerAccountId']);
+    if ('sealProfileId' in changed) form.resetFields(['providerSealId']);
+  }
 
   async function saveCreate(isCurrent: () => boolean) {
     return saveCreateLock.run(async () => {
+    if (bindingBlocked) return;
     const values = await form.validateFields();
     setSaving(true);
     try {
@@ -266,8 +290,8 @@ export function SigningIdentityPanel() {
           provider: editTarget.record.provider,
           subjectType: editTarget.record.subjectType,
           subjectId: editTarget.record.subjectId,
-          providerAccountId: values.providerAccountId,
-          providerOrganizationId: values.providerOrganizationId,
+          providerAccountId: editTarget.record.subjectType === 'SIGNER_PROFILE' ? values.providerAccountId?.trim() || undefined : undefined,
+          providerOrganizationId: editTarget.record.subjectType === 'SIGNING_ENTITY' ? values.providerOrganizationId?.trim() || undefined : undefined,
           status: editTarget.record.status
         });
       } else if (editTarget?.kind === 'sealBinding') {
@@ -276,7 +300,7 @@ export function SigningIdentityPanel() {
           versionNo: editTarget.record.versionNo,
           provider: editTarget.record.provider,
           sealProfileId: editTarget.record.sealProfileId,
-          providerSealId: values.providerSealId,
+          providerSealId: values.providerSealId?.trim() || undefined,
           status: editTarget.record.status
         });
       } else if (createMode === 'entity') {
@@ -307,6 +331,10 @@ export function SigningIdentityPanel() {
         const signingEntityId = String(values.signingEntityId);
         const signerProfileId = String(values.signerProfileId);
         const sealProfileId = String(values.sealProfileId);
+        if (!selectable.seals.some((seal) => seal.id === sealProfileId && seal.signingEntityId === signingEntityId)) {
+          modalEditor1.reportFieldError(form, 'sealProfileId', '请选择该主体下已启用的印章');
+          return;
+        }
         const entityBinding = activeSubjectBinding(subjectBindings, 'SIGNING_ENTITY', signingEntityId);
         const signerBinding = activeSubjectBinding(subjectBindings, 'SIGNER_PROFILE', signerProfileId);
         const sealBinding = activeSealBinding(sealBindings, sealProfileId);
@@ -374,7 +402,10 @@ export function SigningIdentityPanel() {
         sealSubjectRef: { type: 'CONTRACT_SEAL_PROFILE', id: selectedSealId }
       });
       if (!isCurrent()) return;
-      setReadiness({ ready: result.ready, messages: result.errors.map((item) => item.message) });
+      setReadiness({ ready: result.ready, messages: result.errors.map(({ slot, message }) => {
+        const label = slot === 'organization' ? '签署主体' : slot === 'account' ? '签署人' : slot === 'seal' ? '印章' : '';
+        return label && message === `provider ${slot} binding is unavailable` ? label + '缺少启用的供应商绑定' : message;
+      }) });
     } catch (reason) {
       if (!isCurrent()) return;
       setReadiness({ ready: false, messages: [reason instanceof Error ? reason.message : '就绪检查失败'] });
@@ -436,16 +467,16 @@ export function SigningIdentityPanel() {
       >
         <Space wrap>
           <PermissionGate permissions={['contract:signing-identity:manage']}>
-            <Button icon={<PlusOutlined />} onClick={() => openCreate('entity')}>新增主体</Button>
+            <Button icon={<PlusOutlined />} onClick={(event) => openCreate('entity', event.currentTarget)}>新增主体</Button>
           </PermissionGate>
           <PermissionGate permissions={['contract:signing-identity:manage']}>
-            <Button icon={<PlusOutlined />} onClick={() => openCreate('signerProfile')}>新增签署人</Button>
+            <Button icon={<PlusOutlined />} onClick={(event) => openCreate('signerProfile', event.currentTarget)}>新增签署人</Button>
           </PermissionGate>
           <PermissionGate permissions={['contract:signing-identity:manage']}>
-            <Button icon={<PlusOutlined />} onClick={() => openCreate('authorization')}>新增授权</Button>
+            <Button icon={<PlusOutlined />} onClick={(event) => openCreate('authorization', event.currentTarget)}>新增授权</Button>
           </PermissionGate>
           <PermissionGate permissions={['contract:signing-identity:manage']}>
-            <Button icon={<PlusOutlined />} onClick={() => openCreate('seal')}>新增印章</Button>
+            <Button icon={<PlusOutlined />} onClick={(event) => openCreate('seal', event.currentTarget)}>新增印章</Button>
           </PermissionGate>
         </Space>
         {sectionTitle('entity', '主体')}
@@ -493,7 +524,7 @@ export function SigningIdentityPanel() {
             <Button ref={readyButton} icon={<SafetyCertificateOutlined />} loading={checkingReadiness} disabled={loading || !selectedEntityId || !selectedAuthorizationId || !selectedSealId} onClick={() => void verifyReadiness()}>检查就绪状态</Button>
           </PermissionGate>
           <PermissionGate permissions={['esign:provider-binding:manage']}>
-            <Button onClick={() => openCreate('binding')}>配置 eSign 绑定</Button>
+            <Button onClick={(event) => openCreate('binding', event.currentTarget)}>配置 eSign 绑定</Button>
           </PermissionGate>
         </Space>
         {readiness ? (
@@ -536,19 +567,22 @@ export function SigningIdentityPanel() {
         open={createMode !== null || Boolean(editTarget)}
         title={editorTitle(editTarget?.kind ?? createMode)}
         onCancel={() => void modalEditor1.close()}
+        afterClose={() => { restoreEditor.current?.(); restoreEditor.current = undefined; }}
         onOk={() => void modalEditor1.submit(async (isCurrent) => { await saveCreate(isCurrent); }, form)}
+        okButtonProps={{ disabled: bindingBlocked }}
         confirmLoading={modalEditor1.pending}
         destroyOnHidden
       >
       {modalEditor1.error && <Alert type="error" showIcon message={modalEditor1.error} />}
-        <Form disabled={modalEditor1.pending} scrollToFirstError={{ focus: true }} onValuesChange={modalEditor1.markDirty} form={form} layout="vertical">
-          {editorFields(editTarget?.kind ?? createMode, selectable, Boolean(editTarget), bindingSlots, modalEditor1.pending)}
+        <Form disabled={modalEditor1.pending} scrollToFirstError={{ focus: true }} onValuesChange={changeFields} form={form} layout="vertical">
+          {editorFields(editTarget?.kind ?? createMode, selectable, editTarget, bindingSlots, modalEditor1.pending)}
         </Form>
       </Modal>
     </Space>
   )}</>;
 
-  function openCreate(mode: Exclude<CreateMode, null>) {
+  function openCreate(mode: Exclude<CreateMode, null>, trigger: HTMLElement) {
+    restoreEditor.current = captureOverlayOpener(trigger);
     form.resetFields();
     const authorization = authorizations.find((item) => item.id === selectedAuthorizationId);
     const fallbackAuthorization = authorizations[0];
@@ -562,13 +596,13 @@ export function SigningIdentityPanel() {
       signingEntityId: selectedEntityId,
       signerProfileId,
       sealProfileId,
-      bindingType: 'ENTITY',
       capacity: 'OPERATOR'
     });
     setCreateMode(mode);
   }
 
-  function openEdit(target: EditTarget) {
+  function openEdit(target: EditTarget, trigger: HTMLElement) {
+    restoreEditor.current = captureOverlayOpener(trigger, () => sectionTitles.current[target.kind]);
     setCreateMode(null);
     setEditTarget(target);
     form.resetFields();
@@ -614,7 +648,7 @@ export function SigningIdentityPanel() {
     return (
       <PermissionGate permissions={['contract:signing-identity:manage']}>
         <Space wrap>
-          <Button size="small" disabled={disabled} onClick={() => openEdit({ kind, record } as EditTarget)}>编辑</Button>
+          <Button size="small" disabled={disabled} onClick={(event) => openEdit({ kind, record } as EditTarget, event.currentTarget)}>编辑</Button>
           <Button
             size="small"
             danger
@@ -631,22 +665,27 @@ export function SigningIdentityPanel() {
     kind: 'subjectBinding' | 'sealBinding',
     record: EsignProviderSubjectBinding | EsignProviderSealBinding
   ) {
+    const available = 'sealProfileId' in record
+      ? catalog.seals.some((seal) => seal.id === record.sealProfileId && seal.status === 'ACTIVE')
+      : (record.subjectType === 'SIGNING_ENTITY' ? entityById : signerById).get(record.subjectId)?.status === 'ACTIVE';
     return (
       <PermissionGate permissions={['esign:provider-binding:manage']}>
         <Space wrap>
+          {!available && <Typography.Text type="secondary">关联身份已停用</Typography.Text>}
           <Button
             size="small"
+            disabled={!available}
             aria-label={`编辑 eSign ${kind === 'subjectBinding' ? '主体' : '印章'}绑定 ${
               kind === 'subjectBinding'
                 ? (record as EsignProviderSubjectBinding).subjectId
                 : (record as EsignProviderSealBinding).sealProfileId
             }`}
-            onClick={() => openEdit({ kind, record } as EditTarget)}
+            onClick={(event) => openEdit({ kind, record } as EditTarget, event.currentTarget)}
           >编辑</Button>
           <Button
             size="small"
             danger
-            disabled={record.status === 'DISABLED'}
+            disabled={!available || record.status === 'DISABLED'}
             onClick={() => confirmDisableBinding(kind, record)}
           >停用</Button>
         </Space>
@@ -706,10 +745,11 @@ function emptyBindingPage<T>() {
 function editorFields(
   mode: EditorMode | null,
   catalog: ContractSigningIdentityCatalog,
-  editing: boolean,
+  target: EditTarget | undefined,
   bindingSlots: BindingSlotState,
   disabled: boolean
 ) {
+  const editing = Boolean(target);
   if (mode === 'entity') {
     return <>
       <Form.Item name="entityCode" label="主体编码" rules={[{ required: true }]}><Input /></Form.Item>
@@ -768,28 +808,31 @@ function editorFields(
     </>;
   }
   if (mode === 'binding') {
+    const seals = bindingSlots.seals ?? [];
     return <>
       <Alert
-        type="info"
+        type={bindingSlots.unavailable ? 'warning' : 'info'}
         showIcon
-        message="一次配置当前签署组合的 e签宝标识；供应商标识仅保存在 eSign 绑定中，不写入合同业务配置。"
+        message={bindingSlots.unavailable ?? '一次配置当前签署组合的 e签宝标识。供应商标识仅保存在 eSign 绑定中。'}
       />
       <Form.Item name="signingEntityId" label="签署主体" rules={[{ required: true, message: '请选择签署主体' }]}>
-        <Select showSearch optionFilterProp="label" aria-label="签署主体" style={{ width: 220, maxWidth: '100%' }} placeholder="请选择签署主体" notFoundContent="暂无可用选项" disabled={disabled}>{catalog.entities.filter((item) => item.status === 'ACTIVE').map((item) => (
+        <Select showSearch optionFilterProp="label" aria-label="签署主体" style={{ width: 220, maxWidth: '100%' }} placeholder="请选择签署主体" notFoundContent="暂无可用选项" disabled={disabled || !catalog.entities.length}>{catalog.entities.map((item) => (
           <Select.Option label={entityOptionLabel(item)} key={item.id} value={item.id}>{entityOptionLabel(item)}</Select.Option>
         ))}</Select>
       </Form.Item>
       <Form.Item name="signerProfileId" label="签署人" rules={[{ required: true, message: '请选择签署人' }]}>
-        <Select showSearch optionFilterProp="label" aria-label="签署人" style={{ width: 220, maxWidth: '100%' }} placeholder="请选择签署人" notFoundContent="暂无可用选项" disabled={disabled}>{catalog.signers.filter((item) => item.status === 'ACTIVE').map((item) => (
+        <Select showSearch optionFilterProp="label" aria-label="签署人" style={{ width: 220, maxWidth: '100%' }} placeholder="请选择签署人" notFoundContent="暂无可用选项" disabled={disabled || !catalog.signers.length}>{catalog.signers.map((item) => (
           <Select.Option label={signerOptionLabel(item)} key={item.id} value={item.id}>{signerOptionLabel(item)}</Select.Option>
         ))}</Select>
       </Form.Item>
       <Form.Item name="sealProfileId" label="印章" rules={[{ required: true, message: '请选择印章' }]}>
-        <Select showSearch optionFilterProp="label" aria-label="印章" style={{ width: 220, maxWidth: '100%' }} placeholder="请选择印章" notFoundContent="暂无可用选项" disabled={disabled}>{catalog.seals.filter((item) => item.status === 'ACTIVE').map((item) => (
+        <Select showSearch optionFilterProp="label" aria-label="印章" style={{ width: 220, maxWidth: '100%' }}
+          placeholder={!bindingSlots.signingEntityId ? '请先选择签署主体' : seals.length ? '请选择印章' : '该主体暂无可用印章'}
+          notFoundContent="暂无可用选项" disabled={disabled || seals.length === 0}>{seals.map((item) => (
           <Select.Option label={sealOptionLabel(item, catalog)} key={item.id} value={item.id}>{sealOptionLabel(item, catalog)}</Select.Option>
         ))}</Select>
       </Form.Item>
-      {bindingSlots.entity
+      {!bindingSlots.signingEntityId ? null : bindingSlots.entity
         ? boundProviderMessage('签署主体', bindingSlots.entity.providerOrganizationIdMasked)
         : (
           <Form.Item
@@ -798,7 +841,7 @@ function editorFields(
             rules={[{ required: true, whitespace: true, message: '请输入 e签宝机构 ID' }]}
           ><Input /></Form.Item>
         )}
-      {bindingSlots.signer
+      {!bindingSlots.signerProfileId ? null : bindingSlots.signer
         ? boundProviderMessage('签署人', bindingSlots.signer.providerAccountIdMasked)
         : (
           <Form.Item
@@ -807,7 +850,7 @@ function editorFields(
             rules={[{ required: true, whitespace: true, message: '请输入 e签宝账号 ID' }]}
           ><Input /></Form.Item>
         )}
-      {bindingSlots.seal
+      {!bindingSlots.sealProfileId ? null : bindingSlots.seal
         ? boundProviderMessage('印章', bindingSlots.seal.providerSealIdMasked)
         : (
           <Form.Item
@@ -824,10 +867,11 @@ function editorFields(
   if (mode === 'subjectBinding' || mode === 'sealBinding') {
     return <>
       <Alert type="info" showIcon message="脱敏值不会回填；留空表示保留当前供应商标识。" />
-      {mode === 'subjectBinding' ? <>
+      {target?.kind === 'subjectBinding' ? target.record.subjectType === 'SIGNER_PROFILE' ? (
         <Form.Item name="providerAccountId" label="供应商账号 ID"><Input /></Form.Item>
+      ) : (
         <Form.Item name="providerOrganizationId" label="供应商机构 ID"><Input /></Form.Item>
-      </> : <Form.Item name="providerSealId" label="供应商印章 ID"><Input /></Form.Item>}
+      ) : <Form.Item name="providerSealId" label="供应商印章 ID"><Input /></Form.Item>}
     </>;
   }
   return null;

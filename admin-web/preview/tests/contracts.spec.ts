@@ -92,7 +92,7 @@ test('签署主体校验、敏感字段脱敏、停用和 eSign 就绪检查', a
   await form.getByText('确定', { exact: true }).click();
   await expect(form).toBeHidden();
   const row = main.locator('tr[data-row-key]').filter({ hasText: '示例主体' });
-  await expect(row).toContainText('***9');
+  await expect(row).toContainText('M***9');
   await expect(row).not.toContainText('MOCK-ONLY-9');
   await row.getByText('停用').click();
   await page.getByText('确认停用', { exact: true }).click();
@@ -175,13 +175,13 @@ test('eSign 编辑保留脱敏值，停用印章使就绪检查失败，补绑�
   await org.fill('demo-org-5');
   await editor.getByText('确定', { exact: true }).click();
   const organization = main.getByRole('row').filter({ hasText: 'SIGNING_ENTITY' });
-  await expect(organization).toContainText('***5');
+  await expect(organization).toContainText('de****-5');
   await expect(organization).not.toContainText('demo-org');
   await edit.click();
   await expect(org).toHaveValue('');
   await editor.getByText('取消', { exact: true }).click();
-  await expect(organization).toContainText('***5');
-  const old = main.getByRole('row').filter({ hasText: '***3' }).filter({ hasText: '1301' });
+  await expect(organization).toContainText('de****-5');
+  const old = main.getByRole('row').filter({ hasText: 'de****03' }).filter({ hasText: '1301' });
   await old.getByText('停用', { exact: true }).click();
   await page.getByText('确认停用', { exact: true }).click();
   await expect(old).toContainText('DISABLED');
@@ -191,10 +191,10 @@ test('eSign 编辑保留脱敏值，停用印章使就绪检查失败，补绑�
   await expect(main).toContainText('缺少启用的供应商绑定');
   await main.getByText('配置 eSign 绑定').click();
   const setup = page.getByRole('dialog', { name: '配置 eSign 绑定' });
-  await expect(setup).toContainText('签署主体已绑定：***5');
+  await expect(setup).toContainText('签署主体已绑定：de****-5');
   await setup.locator('#providerSealId').fill('demo-seal-6');
   await setup.getByText('确定', { exact: true }).click();
-  const active = main.getByRole('row').filter({ hasText: '***6' }).filter({ hasText: '1301' });
+  const active = main.getByRole('row').filter({ hasText: 'de****-6' }).filter({ hasText: '1301' });
   await expect(active).toContainText('ACTIVE');
   await expect(old).toContainText('DISABLED');
   await expect(main.getByRole('button', { name: '配置 eSign 绑定' })).toBeFocused();
