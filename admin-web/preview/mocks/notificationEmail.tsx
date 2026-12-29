@@ -83,10 +83,14 @@ function resolveAttachment(rule: Fields, templateId: string, variables: Fields, 
   };
 }
 
-export function createEmailRenderer(describe: DescribeUpload, signatureAccount: SignatureAccount) {
-  function images(items: unknown, bizType: string, bizId: string, bizRole: string) {
+export function createEmailRenderer(
+  describe: DescribeUpload,
+  signatureAccount: SignatureAccount,
+  sharedFile: DescribeUpload = describe
+) {
+  function images(items: unknown, bizType: string, bizId: string, bizRole: string, lookup: DescribeUpload = describe) {
     return records(items).map((item) => {
-      const file = describe(text(item.fileCode), { bizType, bizId, bizRole });
+      const file = lookup(text(item.fileCode), { bizType, bizId, bizRole });
       const contentType = file?.contentType.split(';')[0].trim().toLowerCase();
       if (!file || !contentType || !imageTypes.has(contentType))
         throw new MockFailure('无法解析邮件内联图片', 400, 'EMAIL_INLINE_IMAGE_FORBIDDEN');
@@ -95,6 +99,7 @@ export function createEmailRenderer(describe: DescribeUpload, signatureAccount: 
   }
   return (item: Fields, body: string, variables: Fields = {}) => {
     const id = String(item.id);
+    const staticFile = item.tenantId === null ? sharedFile : describe;
     const config = toRecord(JSON.parse(String(item.configPayload || '{}')));
     const email = toRecord(config?.email);
     const signature = toRecord(email?.signature);
@@ -105,7 +110,8 @@ export function createEmailRenderer(describe: DescribeUpload, signatureAccount: 
     let inlineImages: ReturnType<typeof images> = [];
     if (mode === 'TEMPLATE_CUSTOM') {
       suffix = renderFragment(signature?.contentTemplate, variables);
-      if (!plain) inlineImages = images(signature?.inlineImages, 'message_template', id, 'email_signature_image');
+      if (!plain)
+        inlineImages = images(signature?.inlineImages, 'message_template', id, 'email_signature_image', staticFile);
     } else if (mode === 'ACCOUNT_DEFAULT') {
       const smtp = signatureAccount();
       if (!smtp) throw new MockFailure('未配置启用的邮箱账号', 400, 'EMAIL_SIGNATURE_REQUIRED');
@@ -128,13 +134,13 @@ export function createEmailRenderer(describe: DescribeUpload, signatureAccount: 
     }
     if (!plain) {
       suffix = html(suffix);
-      inlineImages.unshift(...images(email?.inlineImages, 'message_template', id, 'email_inline_image'));
+      inlineImages.unshift(...images(email?.inlineImages, 'message_template', id, 'email_inline_image', staticFile));
     }
     if (suffix.trim())
       content += plain ? '\n\n' + suffix : '<div class="saasforge-email-signature">' + suffix + '</div>';
     let size = 0;
     const attachments = records(email?.attachments).map((rule) => {
-      const resolved = resolveAttachment(rule, id, variables, describe);
+      const resolved = resolveAttachment(rule, id, variables, rule.source === 'STATIC_FILE' ? staticFile : describe);
       if ('sizeBytes' in resolved) size += Number(resolved.sizeBytes);
       if (size > maxAttachmentBytes)
         throw new MockFailure('邮件附件总大小超过 15 MB', 400, 'EMAIL_ATTACHMENT_LIMIT_EXCEEDED');

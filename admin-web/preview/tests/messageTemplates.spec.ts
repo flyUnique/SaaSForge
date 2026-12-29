@@ -1,6 +1,6 @@
 import { expect, type Page, type Locator } from '@playwright/test';
 import { createNotificationTemplates } from '../mocks/notificationTemplates';
-import { choose, login, openMenu, platform, test } from './console';
+import { choose, login, openMenu, platform, switchTenant, test } from './console';
 
 async function templateList(page: Page) {
   await openMenu(page, '/platform/messages');
@@ -467,7 +467,12 @@ test('大陆供应商模板改为纯站内信，重开再选短信时没有旧�
 });
 
 test('模板草稿拒绝非法配置及与渠道不符的内容，失败的修改不替换现有草稿', async () => {
-  const catalog = createNotificationTemplates([], () => '2001');
+  const templates: Record<string, unknown>[] = [];
+  const catalog = createNotificationTemplates(
+    '10',
+    () => templates,
+    () => '2001'
+  );
   const body = {
     templateCode: 'notice-action',
     channels: ['INBOX'],
@@ -599,4 +604,59 @@ test('短信临时切换保留两地草稿，保存后只保留当前区域的�
   await region('中国大陆');
   await expect(id).toHaveValue('');
   await expect(sign).toHaveValue('');
+});
+
+test('应用模板跨租户发布后同步历史，租户自己的同名模板保持原版', async ({ consolePage: page }) => {
+  const { main, row, editor, saveDraft } = await templateList(page);
+  const app = () => choose(page, main.getByRole('combobox', { name: '消息元数据作用域' }), '当前应用');
+  const templates = () => main.getByRole('tab', { name: '消息模板' }).click();
+  const template = row('task-notice');
+  await app();
+  await template.getByText('新建下一版').click();
+  await editor.getByLabel('模板名称').fill('应用任务完成提醒');
+  await editor.getByLabel('正文模板').fill('应用新版任务结果');
+  await saveDraft();
+  await expect(template).toContainText('v2');
+  await switchTenant(page, '研发租户');
+  await templates();
+  await expect(template).toContainText('v1');
+  await app();
+  await expect(template).toContainText('v2');
+  await template.getByText('发布', { exact: true }).click();
+  await expect(template).toContainText('已发布');
+  await switchTenant(page, '演示租户');
+  await templates();
+  await expect(template).toContainText('v1');
+  await app();
+  await expect(template).toContainText('已发布');
+  await template.getByText('版本历史').click();
+  const drawer = page.getByRole('dialog', { name: /消息模板版本 · task-notice/ });
+  await expect(drawer.getByRole('button', { name: '查看版本 2' })).toContainText('已发布');
+  await drawer.getByRole('button', { name: '查看版本 1' }).click();
+  await expect(drawer).toContainText('任务状态已更新');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+});
+
+test('应用事件规则确认停用后在另一租户可重新启用，租户规则不受影响', async ({ consolePage: page }) => {
+  const { main, row } = await templateList(page);
+  const rules = () => main.getByRole('tab', { name: '事件规则' }).click();
+  const app = () => choose(page, main.getByRole('combobox', { name: '消息元数据作用域' }), '当前应用');
+  const rule = row('任务完成提醒');
+  await rules();
+  await app();
+  await rule.getByText('停用', { exact: true }).click();
+  await page.locator('.ant-popover:visible').getByText('确定停用', { exact: true }).click();
+  await expect(rule).toContainText('已停用');
+  await switchTenant(page, '研发租户');
+  await rules();
+  await expect(rule).toContainText('已启用');
+  await app();
+  await expect(rule).toContainText('已停用');
+  await rule.getByText('启用', { exact: true }).click();
+  await expect(rule).toContainText('已启用');
+  await switchTenant(page, '演示租户');
+  await rules();
+  await app();
+  await expect(rule).toContainText('已启用');
 });

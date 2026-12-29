@@ -9,6 +9,7 @@ import { createSandbox } from './sandbox';
 import { createSandboxCatalog, createSandboxConfig } from './sandboxConfig';
 import { createContracts } from './contracts';
 import { createDocuments } from './documents';
+import { createNotificationApplication } from './notificationApplication';
 import { createNotifications } from './notifications';
 import { createWorkflowToolSamples } from './workflowToolSamples';
 import { createWorkflows } from './workflows';
@@ -48,6 +49,7 @@ let exchangeApp = createExchangeApplication(consoleApp.appId);
 let biApp = createBiApplication(consoleApp.appId);
 let reportsApp = createReportsApplication(consoleApp.appId);
 let sandboxCatalog = createSandboxCatalog();
+let notificationApp = createNotificationApplication(consoleApp.appId);
 let agentApp = createAgentApplication(consoleApp.appId);
 let aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
 let tenantCatalog = createTenantCatalog();
@@ -112,13 +114,12 @@ function createSession(tenantId: string) {
       agents.handle,
       createWorkflows(tenantId, tenant, createWorkflowToolSamples(agents.availableCapabilities, operations)),
       createNotifications(
-        tenantId,
+        notificationApp.forTenant(tenantId, files.describeUpload),
         messaging,
         operations.enqueue,
         directory,
         httpProfiles.notificationTarget,
-        credentials,
-        files.describeUpload
+        credentials
       ),
       documents.handle,
       contracts.handle,
@@ -223,6 +224,7 @@ export function resetDemo() {
   biApp = createBiApplication(consoleApp.appId);
   reportsApp = createReportsApplication(consoleApp.appId);
   sandboxCatalog = createSandboxCatalog();
+  notificationApp = createNotificationApplication(consoleApp.appId);
   agentApp = createAgentApplication(consoleApp.appId);
   aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
   tenantCatalog = createTenantCatalog();

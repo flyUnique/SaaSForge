@@ -64,9 +64,15 @@ export function deliveryTemplateCode(binding: TemplateBinding, phone?: string) {
   return undefined;
 }
 
-export function createNotificationTemplates(templates: Fields[], next: () => string) {
+export function createNotificationTemplates(
+  appId: string,
+  rows: (owner: string | null) => Fields[],
+  next: () => string
+) {
   const scoped = (owner: string | null) =>
-    templates.filter((row) => row.tenantId === owner).sort((a, b) => Number(b.version) - Number(a.version));
+    rows(owner)
+      .filter((row) => row.appId === appId && row.tenantId === owner)
+      .sort((a, b) => Number(b.version) - Number(a.version));
   function requirePublished(owner: string | null, channel: string, code: string) {
     const matches = (row: Fields) =>
       row.status === 'PUBLISHED' && row.templateCode === code && (row.channels as string[]).includes(channel);
@@ -138,6 +144,8 @@ export function createNotificationTemplates(templates: Fields[], next: () => str
   }
 
   async function save(body: Fields, owner: string | null, current?: Fields) {
+    const templates = rows(owner);
+    if (current && !scoped(owner).includes(current)) throw new MockFailure('当前作用域没有该消息模板', 404);
     const templateCode =
       body.templateCode ?? current?.templateCode ?? (await generateCode(String(body.templateName ?? '')));
     const version = body.version ?? current?.version ?? 1;
@@ -152,7 +160,7 @@ export function createNotificationTemplates(templates: Fields[], next: () => str
     const item: Fields = {
       ...body,
       configPayload,
-      appId: '10',
+      appId,
       tenantId: owner,
       id: current?.id ?? next(),
       templateCode,
@@ -170,6 +178,7 @@ export function createNotificationTemplates(templates: Fields[], next: () => str
     return item;
   }
   function changeStatus(row: Fields, status: 'PUBLISHED' | 'ARCHIVED') {
+    if (!scoped(row.tenantId as string | null).includes(row)) throw new MockFailure('当前作用域没有该消息模板', 404);
     if (row.status === 'ARCHIVED' || (status === 'PUBLISHED' && row.status !== 'DRAFT'))
       throw new MockFailure('模板状态已变更', 409);
     const at = new Date().toISOString();

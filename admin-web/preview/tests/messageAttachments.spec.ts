@@ -1,15 +1,16 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose } from './console';
+import { test, openMenu, choose, switchTenant } from './console';
 import { image } from './messageImage';
 
 // Playwright's DOM snapshot script is blocked by the script-free HTML preview frame.
 // Keep screenshot traces and assert the frame's restrictions directly.
 test.use({ trace: { mode: 'retain-on-failure', snapshots: false, screenshots: true } });
 
-async function mailTemplate(page: Page) {
+async function mailTemplate(page: Page, scope: 'APP' | 'TENANT' = 'TENANT') {
   await openMenu(page, '/platform/messages');
   const main = page.locator('main');
   await main.getByRole('tab', { name: '消息模板' }).click();
+  if (scope === 'APP') await choose(page, main.getByRole('combobox', { name: '消息元数据作用域' }), '当前应用');
   await main.getByText('新增模板', { exact: true }).click();
   const editor = page.getByRole('dialog').last();
   const button = (name: string) => editor.getByRole('button', { name, exact: true });
@@ -322,4 +323,34 @@ test('签名图片编码不能冒用为附件，改为可选会在预览保留�
   await preview();
   await expect(editor).toContainText('对账单.png · 已跳过 · 错误=EMAIL_ATTACHMENT_FORBIDDEN');
   await expect(editor).toContainText('logo.png · cid:logo');
+});
+
+test('同一应用的固定附件和签名图片可跨租户预览，租户模板列表不混入应用模板', async ({ consolePage: page }) => {
+  const { editor, field, button, addImage, setSignature, row, addFile, save, upload } = await mailTemplate(page, 'APP');
+  await setSignature();
+  await addImage();
+  await field('上传签名图片文件选择').setInputFiles(image);
+  await button('插入签名图片 1 到自定义签名').click();
+  await addFile();
+  await upload(1);
+  await save();
+  await expect(editor).toBeHidden();
+  await row.getByText('发布', { exact: true }).click();
+  await expect(row).toContainText('已发布');
+  await switchTenant(page, '研发租户');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '消息模板' }).click();
+  await expect(main.locator('tr[data-row-key]:visible')).toHaveCount(20);
+  const search = main.getByRole('textbox', { name: '模板编码 / 名称' });
+  await search.fill('report-email');
+  await search.press('Enter');
+  await expect(main.locator('tr[data-row-key]:visible')).toHaveCount(0);
+  await choose(page, main.getByRole('combobox', { name: '消息元数据作用域' }), '当前应用');
+  await row.getByText('预览/试发').click();
+  await editor.getByText('服务端预览').click();
+  await expect(editor).toContainText('report.txt · text/plain · 已解析');
+  await expect(editor).toContainText('logo.png · cid:logo');
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeHidden();
+  await expect(row.getByRole('button', { name: '预览/试发' })).toBeFocused();
 });

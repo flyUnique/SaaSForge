@@ -5,17 +5,14 @@ import type {
 import type { Directory } from './directory';
 import { estimate, lookups, resolveRecipients, taskFields, taskSample, testTarget } from './notificationRecipients';
 import { createNotificationAccounts, type NotificationTarget, type AccountCredentials } from './notificationAccounts';
-import { createEmailRenderer, renderFragment, type DescribeUpload } from './notificationEmail';
+import { createEmailRenderer, renderFragment } from './notificationEmail';
 import { createDeliveries } from './deliveries';
 import type { createMessaging } from './messaging';
 import type { Enqueue } from './operations';
-import { notificationSamples, verificationRecipient, verificationTriggers } from './notificationSamples';
+import type { NotificationCatalog } from './notificationApplication';
+import { verificationRecipient, verificationTriggers } from './notificationSamples';
 import { historyResult } from './history';
-import {
-  createNotificationTemplates,
-  deliveryTemplateCode,
-  notificationPublicationActions
-} from './notificationTemplates';
+import { deliveryTemplateCode, notificationPublicationActions } from './notificationTemplates';
 import {
   advance,
   keywordMatches,
@@ -115,23 +112,17 @@ function render(item: Fields, channel: unknown, variables: Fields = {}) {
 }
 
 export function createNotifications(
-  tenantId: string,
+  resources: NotificationCatalog,
   messaging: ReturnType<typeof createMessaging>,
   enqueue: Enqueue,
   directory: Directory,
   notificationTarget: NotificationTarget,
-  credentials: AccountCredentials,
-  describeUpload: DescribeUpload
+  credentials: AccountCredentials
 ) {
+  const { appId, tenantId, metadata, catalog, next, describe, sharedFile } = resources;
   const accounts = createNotificationAccounts(tenantId, notificationTarget, credentials);
-  const email = createEmailRenderer(describeUpload, accounts.signatureAccount);
+  const email = createEmailRenderer(describe, accounts.signatureAccount, sharedFile);
   const deliveries = createDeliveries(tenantId, messaging, enqueue, accounts.target);
-  let seq = 11900;
-  const next = () => String(++seq);
-  const { templates, rules } = notificationSamples(tenantId, next);
-  // Staging appends a content revision. Enabling or publishing only moves the runtime state or its head.
-  const ruleHistory = new Map<string, Fields[]>(rules.map((rule) => [String(rule.id), [{ ...rule }]]));
-  const catalog = createNotificationTemplates(templates, next);
   function validateRule(rule: Fields, owner: string | null) {
     messaging.deliveryMode(rule.mqBindingCode);
     if (rule.triggerKind === 'ACTION' ? rule.triggerOutcome !== 'SUCCEEDED' : rule.triggerOutcome != null)
@@ -158,7 +149,8 @@ export function createNotifications(
     const [, , , key] = request.path.split('/');
     const isRule = request.path.startsWith('/metadata-changes/MESSAGE_EVENT_RULE/');
     const scope = request.params.get('metadataScope') === 'APP' ? null : tenantId;
-    const rule = isRule ? record(rules, (row) => row.id === key && row.tenantId === scope) : null;
+    const { rules, ruleHistory } = metadata(scope);
+    const rule = isRule ? record(rules, (row) => row.id === key) : null;
     const owner = scope;
     return historyResult(
       request,
@@ -184,7 +176,7 @@ export function createNotifications(
         }
         return catalog.revisions(scope, decodeURIComponent(key));
       },
-      owner ? { scope: 'TENANT', tenantId, appId: '10' } : { scope: 'APP', appId: '10' }
+      owner ? { scope: 'TENANT', tenantId, appId } : { scope: 'APP', appId }
     );
   }
   return (request: DemoRequest) => {
@@ -252,7 +244,8 @@ export function createNotifications(
     }
     if (resource !== 'templates' && resource !== 'event-rules') return;
     const isRule = resource === 'event-rules';
-    const list = isRule ? rules.filter((row) => row.tenantId === owner) : scoped;
+    const { rules, ruleHistory } = metadata(owner);
+    const list = isRule ? rules : scoped;
     if (id === 'codes') return scoped.filter((row) => row.templateCode === decodeURIComponent(action));
     if (id === 'validate') {
       try {
@@ -405,7 +398,7 @@ export function createNotifications(
     const base = {
       ...current,
       ...body,
-      appId: '10',
+      appId,
       createdAt: current?.createdAt ?? now(),
       createdBy: '1001',
       updatedBy: '1001',
