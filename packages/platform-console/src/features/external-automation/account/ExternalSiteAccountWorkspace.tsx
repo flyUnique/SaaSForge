@@ -463,7 +463,7 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
       {accountId !== undefined ? <Link to="/platform/credentials?tab=site">查看全部外部站点账号</Link>
       : <FilterPanel applied={{
           归属主体类型: filters.ownerType, '归属主体 ID': filters.ownerId, 站点: filters.siteCode
-        }} onClear={handleReset}><Form scrollToFirstError={{ focus: true }} form={form} layout="inline" onFinish={handleSearch}>
+        }} onClear={handleReset}><Form name="externalAccountFilters" scrollToFirstError={{ focus: true }} form={form} layout="inline" onFinish={handleSearch}>
         <Form.Item name="ownerType" label="归属主体类型" dependencies={['ownerId']}
           rules={[({ getFieldValue }) => ({
             required: Boolean(normalize(getFieldValue('ownerId'))), transform: normalize, message: '请同时填写归属主体类型'

@@ -329,9 +329,17 @@ test('外部账号绑定 OAuth 连接后脱敏显示，按站点筛选、改名�
   const rows = main.locator('tr[data-row-key]:visible');
   await main.getByText('新增账号').click();
   const dialog = page.getByRole('dialog', { name: '新增外部账号' });
-  await dialog.locator('#ownerType').fill('SYS_USER');
-  await dialog.locator('#ownerId').fill('1001');
-  await dialog.locator('#siteCode').fill('external-demo');
+  for (const [label, value] of [
+    ['归属主体类型', 'SYS_USER'],
+    ['归属主体 ID', '1001'],
+    ['站点', 'external-demo']
+  ]) {
+    await dialog.getByText(label, { exact: true }).click();
+    const field = dialog.getByLabel(label, { exact: true });
+    await expect(field).toBeFocused({ timeout: 3000 });
+    await field.fill(value);
+    await expect(main.getByLabel(label, { exact: true })).toHaveValue('');
+  }
   await dialog.locator('#accountAlias').fill('外部审批');
   await dialog.locator('#loginId').fill('preview-demo');
   await choose(page, dialog.locator('#authMode'), 'OAuth / Token');
@@ -353,7 +361,7 @@ test('外部账号绑定 OAuth 连接后脱敏显示，按站点筛选、改名�
   await rebind.getByRole('button', { name: '保存绑定' }).click();
   await expect(rebind).toBeHidden();
   await expect(row).toContainText('代次 2 · 待验证');
-  await main.locator('#siteCode').fill('external-demo');
+  await main.getByLabel('站点', { exact: true }).fill('external-demo');
   await main.getByRole('button', { name: '查询' }).click();
   await expect(rows).toHaveCount(1);
   await row.getByText('编辑', { exact: true }).click();
@@ -816,9 +824,9 @@ test('外部账号更换通用凭据时移除旧授权连接，切换认证方�
   const credential = form.getByRole('combobox', { name: '通用凭据' });
   const connection = form.getByRole('combobox', { name: 'OAuth 授权连接' });
   const mode = form.locator('#authMode');
-  await form.locator('#ownerType').fill('SYS_USER');
-  await form.locator('#ownerId').fill('1001');
-  await form.locator('#siteCode').fill('audit-preview');
+  await form.getByLabel('归属主体类型', { exact: true }).fill('SYS_USER');
+  await form.getByLabel('归属主体 ID', { exact: true }).fill('1001');
+  await form.getByLabel('站点', { exact: true }).fill('audit-preview');
   await form.locator('#accountAlias').fill('模拟审批站点');
   await form.locator('#loginId').fill('example-login');
   await choose(page, mode, 'OAuth / Token');
