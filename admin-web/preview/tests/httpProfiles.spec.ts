@@ -275,3 +275,29 @@ test('HTTP 消息签名拒绝原生签名算法，换用 HMAC 凭据后保留签
   await expect(dialog.getByLabel('签名 Key ID')).toHaveValue('demo-key-id');
   await expect(dialog).toContainText('@method');
 });
+
+test('端点超时拒绝越界与小数，取消保留原值，保存整数边界后列表和编辑器同步', async ({ consolePage: page }) => {
+  const { row, dialog, edit, save } = await billing(page);
+  await edit();
+  const timeout = dialog.getByRole('spinbutton', { name: '超时秒数' });
+  const initial = await timeout.inputValue();
+  for (const value of ['301', '0', '1.5']) {
+    await timeout.fill(value);
+    await timeout.press('Tab');
+    await expect(timeout).toHaveValue(value);
+    await save();
+    await expect(dialog.getByText('请输入 1 至 300 的整数')).toBeVisible();
+    await expect(timeout).toBeFocused();
+  }
+  await button(dialog, '取消').click();
+  await button(page, '放弃修改').click();
+  await expect(dialog).toBeHidden();
+  await edit();
+  await expect(timeout).toHaveValue(initial);
+  await timeout.fill('300');
+  await save();
+  await expect(dialog).toBeHidden();
+  await expect(row).toContainText('300 秒');
+  await edit();
+  await expect(timeout).toHaveValue('300');
+});

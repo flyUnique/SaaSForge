@@ -192,13 +192,21 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
  const config = <ConfigProvider theme={denseFormTheme}>
    <Form name="credential-oauth-client" form={form} layout="vertical" onValuesChange={editor.markDirty}
      onFinish={save} disabled={!canWrite || pending || registration === undefined} scrollToFirstError={false}
+     onTransitionEndCapture={({ propertyName, target, currentTarget }) => {
+       // The drawer may not have room to reveal the invalid field until the panel has expanded.
+       const focused = currentTarget.ownerDocument.activeElement;
+       if (advancedOpen && propertyName === 'height' && target instanceof HTMLElement &&
+           focused?.matches('[aria-invalid="true"]') && target.contains(focused)) {
+         focused.scrollIntoView({ block: 'center', inline: 'nearest' });
+       }
+     }}
      onFinishFailed={({ errorFields, outOfDate }) => {
        const name = errorFields[0]?.name[0];
        if (outOfDate || typeof name !== 'string') return;
        if (['fixedTtlSeconds', 'timeoutSeconds', 'maximumResponseBytes', 'tlsBindingId', 'assertionKeyId', 'accessType', 'prompt'].includes(name)) {
          setAdvancedOpen(true);
        }
-       requestAnimationFrame(() => form.scrollToField(name, { focus: true, block: 'center' }));
+       requestAnimationFrame(() => form.scrollToField(name, { focus: true, block: 'center', scrollMode: 'always' }));
      }}>
      <Alert type="info" showIcon message="配置改变会使旧绑定与授权失效，需要重新绑定并授权。" />
      {editor.error && <Alert type="error" showIcon message={editor.error} />}
@@ -235,8 +243,8 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
          <Col xs={24} sm={12}><Form.Item name="audienceParameter" label="Audience 传递方式">
            <Select options={[{ value: 'NONE', label: '不传递' }, { value: 'AUDIENCE', label: 'audience 参数' }, { value: 'RESOURCE', label: 'resource 参数' }]} />
          </Form.Item></Col>
-         <Col xs={24} sm={12}><Form.Item name="timeoutSeconds" label="Token 请求超时（秒）" rules={[{ required: true, type: 'integer', min: 1, max: 30, message: '请输入 1 至 30 的整数' }]}><InputNumber min={1} max={30} style={{ width: '100%' }} /></Form.Item></Col>
-         <Col xs={24} sm={12}><Form.Item name="maximumResponseBytes" label="响应上限（字节）" rules={[{ required: true, type: 'integer', min: 1, max: 262144, message: '请输入 1 至 262144 的整数' }]}><InputNumber min={1} max={262144} style={{ width: '100%' }} /></Form.Item></Col>
+         <Col xs={24} sm={12}><Form.Item name="timeoutSeconds" label="Token 请求超时（秒）" rules={[{ required: true, type: 'integer', min: 1, max: 30, message: '请输入 1 至 30 的整数' }]}><InputNumber inputMode="numeric" aria-valuemin={1} aria-valuemax={30} style={{ width: '100%' }} /></Form.Item></Col>
+         <Col xs={24} sm={12}><Form.Item name="maximumResponseBytes" label="响应上限（字节）" rules={[{ required: true, type: 'integer', min: 1, max: 262144, message: '请输入 1 至 262144 的整数' }]}><InputNumber inputMode="numeric" aria-valuemin={1} aria-valuemax={262144} style={{ width: '100%' }} /></Form.Item></Col>
          <Col xs={24} sm={12}><Form.Item name="fixedTtlSeconds" label="无 expires_in 时的期限（秒）" rules={[expiryRule]}><Input /></Form.Item></Col>
        </Row>
        {registration && canWrite && <OAuthCertificateBindings registration={registration} pending={pending}

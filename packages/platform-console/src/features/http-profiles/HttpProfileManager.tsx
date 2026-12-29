@@ -189,8 +189,8 @@ function ProfilePanel({ canRead, canWrite, canUseMaterial, canPrivate }: ReturnT
                   </Form.Item>
                 </Col>
                 <Col xs={24} sm={12}>
-                  <Form.Item label="超时秒数" name="timeoutSeconds" extra="范围 1–300 秒。调用方默认最多接收 1 MiB 响应。" rules={[{ required: true }]}>
-                    <InputNumber aria-label="超时秒数" min={1} max={300} precision={0} style={{ width: '100%' }} />
+                  <Form.Item label="超时秒数" name="timeoutSeconds" extra="范围 1–300 秒。调用方默认最多接收 1 MiB 响应。" rules={[{ required: true, type: 'integer', min: 1, max: 300, message: '请输入 1 至 300 的整数' }]}>
+                    <InputNumber aria-label="超时秒数" inputMode="numeric" aria-valuemin={1} aria-valuemax={300} style={{ width: '100%' }} />
                   </Form.Item>
                 </Col>
               </Row>

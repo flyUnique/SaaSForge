@@ -56,7 +56,9 @@ function makeProfile(id: string, input: HttpProfilePayload) {
     profileName.length > 128 ||
     !allowedMethods.length ||
     !allowedPathPatterns.length ||
-    !(Number(input.timeoutSeconds) >= 1 && Number(input.timeoutSeconds) <= 300)
+    !Number.isInteger(input.timeoutSeconds) ||
+    input.timeoutSeconds < 1 ||
+    input.timeoutSeconds > 300
   )
     throw new MockFailure('端点配置不完整');
   if (authOptions?.apiKeyHeader != null) header(authOptions.apiKeyHeader, true);

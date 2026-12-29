@@ -171,7 +171,24 @@ export function createAuthorization(
         throw new MockFailure('客户端凭据模式需要客户端认证');
       if (configuration.clientAuthentication !== methods.get(id))
         throw new MockFailure('客户端认证方式与凭据材料不一致');
-      const bindingId = configuration.tokenPolicy.tlsBindingId;
+      const {
+        timeoutSeconds,
+        maximumResponseBytes,
+        fixedTtlSeconds,
+        tlsBindingId: bindingId,
+        certificateBoundAccessTokens
+      } = configuration.tokenPolicy;
+      if (
+        !Number.isInteger(timeoutSeconds) ||
+        timeoutSeconds < 1 ||
+        timeoutSeconds > 30 ||
+        !Number.isInteger(maximumResponseBytes) ||
+        maximumResponseBytes < 1 ||
+        maximumResponseBytes > 262144 ||
+        (fixedTtlSeconds != null && (!/^[1-9]\d*$/.test(fixedTtlSeconds) || Number(fixedTtlSeconds) > 31622400))
+      )
+        throw new MockFailure('Token 超时、响应上限或有效期限无效');
+      if (certificateBoundAccessTokens && !bindingId) throw new MockFailure('请先建立 Token 证书绑定');
       if (bindingId) {
         const binding = bindings.find(bindingId);
         if (
