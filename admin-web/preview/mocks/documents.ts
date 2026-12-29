@@ -1,3 +1,7 @@
+import {
+  documentCodeError,
+  trimDocumentText
+} from '../../../packages/platform-console/src/features/document-template/documentCode';
 import { validateDocumentTemplateFile } from '../../../packages/platform-console/src/features/document-template/templateFileValidation';
 import { demoDocumentSource, docx, readDocumentSource, type DocumentSource } from './documentSource';
 import type { createFilesDemo } from './files';
@@ -14,13 +18,13 @@ type Template = Fields & {
 const now = () => new Date().toISOString();
 function text(value: unknown, label: string) {
   if (typeof value !== 'string' || !value.trim()) throw new MockFailure('请填写' + label);
-  return value.trim();
+  return trimDocumentText(value);
 }
 
 function code(value: unknown) {
   const result = text(value, '编码');
-  if (!/^[A-Za-z0-9_-]+$/.test(result))
-    throw new MockFailure('编码只能包含字母、数字、下划线和短横线', 400, 'DOCUMENT_TEMPLATE_CODE_INVALID');
+  const error = documentCodeError(result);
+  if (error) throw new MockFailure(error, 400, 'DOCUMENT_TEMPLATE_CODE_INVALID');
   return result;
 }
 

@@ -23,8 +23,9 @@ export function ConfirmationError({ message }: { message: ReactNode }) {
     const doc = node.ownerDocument;
     const active = doc.activeElement;
     if (active === doc.body || (active?.matches(':disabled') && node.closest('[role="dialog"]')?.contains(active))) {
-      node.focus();
+      node.focus({ preventScroll: true });
     }
+    node.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [message]);
   return <div role="alert" tabIndex={-1} ref={ref}>
     <Alert role="presentation" type="error" showIcon message={message} />

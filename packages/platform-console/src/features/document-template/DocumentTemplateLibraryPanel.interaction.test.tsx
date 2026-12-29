@@ -161,6 +161,38 @@ it('freezes the actual upload and metadata snapshot until failed save restores e
   expect(within(dialog).getByLabelText('模板名称')).toHaveValue('Fixture');
 });
 
+it('checks trimmed mapping codes against other mappings only and keeps case significant', async () => {
+  const original = sampleTemplate();
+  original.mappings = ['DEFAULT', 'default'].map((mappingCode, index) => ({
+    id: String(13 + index), appId: original.appId, templateId: original.id, mappingCode,
+    mappingName: index ? '额外映射' : '主映射', status: 'ACTIVE', versionNo: '3', definition: { fields: [] }
+  }));
+  vi.spyOn(api, 'listDocumentTemplates').mockResolvedValue([original]);
+  const update = vi.spyOn(api, 'updateDocumentTemplateMapping').mockResolvedValue(original);
+  const user = userEvent.setup();
+  renderWithDesign(<PlatformConsoleAuthProvider auth={auth}><DocumentTemplateLibraryPanel /></PlatformConsoleAuthProvider>);
+  await user.click(await screen.findByRole('button', { name: '管理映射 Agreement' }));
+  await user.click(await screen.findByRole('button', { name: '编辑映射 额外映射' }));
+  const form = within(await screen.findByRole('dialog'));
+  const field = form.getByLabelText('映射编码');
+  expect(field).toHaveValue('default');
+  const submit = form.getByRole('button', { name: '确定' });
+  fireEvent.change(field, { target: { value: ' DEFAULT ' } });
+  await user.click(submit);
+  expect(await form.findByText('字段映射编码重复')).toBeVisible();
+  expect(field).toHaveFocus();
+  fireEvent.change(field, { target: { value: '\u00a0default' } });
+  await user.click(submit);
+  expect(await form.findByText(/编码只能包含/)).toBeVisible();
+  expect(update).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: ' default ' } });
+  await user.click(submit);
+  await waitFor(() => expect(update).toHaveBeenCalledWith('12', '14', expect.objectContaining({
+    mappingCode: 'default', mappingName: '额外映射', versionNo: '3'
+  })));
+  expect(update).toHaveBeenCalledOnce();
+});
+
 it('uses the new template version for the next edit after a mapping deletion', async () => {
   const original = sampleTemplate();
   original.mappings = [{

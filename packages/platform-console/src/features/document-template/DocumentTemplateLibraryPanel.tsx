@@ -4,7 +4,7 @@ import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { captureOverlayOpener } from '../../shared/hooks/useOverlayFocusRestore';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
-import { useFeedback } from '../../shared/design/useFeedback';
+import { ConfirmationError, useFeedback } from '../../shared/design/useFeedback';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
 import {
@@ -21,6 +21,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { PermissionGate } from '../permissions/PermissionGate';
 import { MetadataVersionsAction } from '../metadata-change/MetadataVersionsAction';
+import { documentCodeError, trimDocumentText } from './documentCode';
 import { validateDocumentTemplateFile } from './templateFileValidation';
 import {
   createDocumentTemplate,
@@ -290,29 +291,45 @@ export function DocumentTemplateLibraryPanel() {
   }
 
   async function handleTemplateSubmit() {
+    setError(null);
     const values = await templateForm.validateFields();
     const { value: configPayload, error: configurationError } = configurationDraft.current;
     if (configurationError) {
       setInvalidFields(configurationFields.current);
       return;
     }
+    if (creating && !selectedFile) {
+      setError('请选择文档模板文件');
+      return;
+    }
+    const templateCode = trimDocumentText(values.templateCode);
+    const templateVersion = trimDocumentText(values.templateVersion);
+    const codeError = documentCodeError(templateCode);
+    if (codeError || templates.some(item => item.id !== editingTemplate?.id &&
+      item.templateCode === templateCode && item.templateVersion === templateVersion)) {
+      templateEditor.reportFieldError(templateForm, 'templateCode', codeError ?? '模板编码和版本已存在');
+      return;
+    }
+    if (editingTemplate && editingTemplate.templateType !== values.templateType) {
+      templateEditor.reportFieldError(templateForm, 'templateType', '请通过替换文件更改模板类型');
+      return;
+    }
+    if (creating && selectedFile && (values.templateType === 'PDF_ACROFORM') !== (selectedFile.type === 'application/pdf')) {
+      templateEditor.reportFieldError(templateForm, 'templateType', '文件与模板类型不匹配');
+      return;
+    }
     setSaving(true);
-    setError(null);
     try {
       const payload: SaveDocumentTemplatePayload = {
         versionNo: editingTemplate?.versionNo,
-        templateCode: values.templateCode,
-        templateVersion: values.templateVersion,
+        templateCode,
+        templateVersion,
         templateName: values.templateName,
         templateType: values.templateType,
         status: values.status,
         configPayload
       };
-      if (creating) {
-        if (!selectedFile) {
-          setError('请选择文档模板文件');
-          return;
-        }
+      if (creating && selectedFile) {
         await createDocumentTemplate(payload, selectedFile);
         message.success('文档模板草稿已创建，发布后生效');
       } else if (editingTemplate) {
@@ -333,7 +350,15 @@ export function DocumentTemplateLibraryPanel() {
     if (!editingMapping) {
       return;
     }
+    setError(null);
     const values = await mappingForm.validateFields();
+    const mappingCode = trimDocumentText(values.mappingCode);
+    const codeError = documentCodeError(mappingCode);
+    if (codeError || editingMapping.template.mappings.some(item =>
+      item.id !== editingMapping.mapping?.id && item.mappingCode === mappingCode)) {
+      mappingEditor.reportFieldError(mappingForm, 'mappingCode', codeError ?? '字段映射编码重复');
+      return;
+    }
     let definition: DocumentTemplateMappingDefinition;
     if (mappingDraft.current.error) {
       setInvalidFields(mappingFields.current);
@@ -346,12 +371,11 @@ export function DocumentTemplateLibraryPanel() {
       return;
     }
     setSaving(true);
-    setError(null);
     try {
       if (editingMapping.mapping) {
         const updatedTemplate = await updateDocumentTemplateMapping(editingMapping.template.id, editingMapping.mapping.id, {
           versionNo: editingMapping.mapping.versionNo,
-          mappingCode: values.mappingCode,
+          mappingCode,
           mappingName: values.mappingName,
           status: values.status,
           definition
@@ -360,7 +384,7 @@ export function DocumentTemplateLibraryPanel() {
         message.success('字段映射草稿已保存，与模板一起发布后生效');
       } else {
         const updatedTemplate = await createDocumentTemplateMapping(editingMapping.template.id, {
-          mappingCode: values.mappingCode,
+          mappingCode,
           mappingName: values.mappingName,
           status: values.status,
           definition
@@ -537,17 +561,17 @@ export function DocumentTemplateLibraryPanel() {
         confirmLoading={templateEditor.pending}
         forceRender
       >
-        {templateEditor.error && <Alert type="error" showIcon message={templateEditor.error} />}
-        {templateOpen && error && <Alert type="error" showIcon message={error} />}
+        {templateOpen && !templateEditor.pending && (templateEditor.error || error) &&
+          <ConfirmationError message={templateEditor.error ?? error} />}
         <Form disabled={templateEditor.pending} scrollToFirstError={{ focus: true }} onValuesChange={templateEditor.markDirty} form={templateForm} layout="vertical">
           {editingTemplate?.publishedRevisionId && <Alert type="info" message="首次发布后模板编码和模板版本固定；需要另一标识时请新增模板。名称和内容仍可编辑后发布。" />}
-          <Form.Item name="templateCode" label="模板编码" rules={[{ required: true }]}>
+          <Form.Item name="templateCode" label="模板编码" rules={[{ required: true, whitespace: true, message: '请输入模板编码' }]}>
             <Input disabled={templateEditor.pending || Boolean(editingTemplate?.publishedRevisionId)} />
           </Form.Item>
-          <Form.Item name="templateVersion" label="模板版本" rules={[{ required: true }]}>
+          <Form.Item name="templateVersion" label="模板版本" rules={[{ required: true, whitespace: true, message: '请输入模板版本' }]}>
             <Input disabled={templateEditor.pending || Boolean(editingTemplate?.publishedRevisionId)} />
           </Form.Item>
-          <Form.Item name="templateName" label="模板名称" rules={[{ required: true }]}>
+          <Form.Item name="templateName" label="模板名称" rules={[{ required: true, whitespace: true, message: '请输入模板名称' }]}>
             <Input />
           </Form.Item>
           <Form.Item name="templateType" label="模板类型" rules={[{ required: true }]}>
@@ -641,13 +665,13 @@ export function DocumentTemplateLibraryPanel() {
           </Space>
         )}
       >
-        {mappingEditor.error && <Alert type="error" showIcon message={mappingEditor.error} />}
-        {editingMapping && error && <Alert type="error" showIcon message={error} />}
+        {editingMapping && !mappingEditor.pending && (mappingEditor.error || error) &&
+          <ConfirmationError message={mappingEditor.error ?? error} />}
         <Form disabled={mappingEditor.pending} scrollToFirstError={{ focus: true }} onValuesChange={mappingEditor.markDirty} form={mappingForm} layout="vertical">
-          <Form.Item name="mappingCode" label="映射编码" rules={[{ required: true }]}>
+          <Form.Item name="mappingCode" label="映射编码" rules={[{ required: true, whitespace: true, message: '请输入映射编码' }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="mappingName" label="映射名称" rules={[{ required: true }]}>
+          <Form.Item name="mappingName" label="映射名称" rules={[{ required: true, whitespace: true, message: '请输入映射名称' }]}>
             <Input />
           </Form.Item>
           <Form.Item name="status" label="发布后的状态" rules={[{ required: true }]}>
