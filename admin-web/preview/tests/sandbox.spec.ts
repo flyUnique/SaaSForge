@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choose, openMenu, test, expectReadyButton } from './console';
+import { choose, login, openMenu, test, expectReadyButton } from './console';
 
 test('沙箱配置绑定模板回显，校验与测试执行路由，复制新模板版本并禁用', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/sandbox-configs');
@@ -94,6 +94,7 @@ test('沙箱运行时游标翻页、按服务筛选、创建、暂停、恢复�
   await expect(drawer).toContainText('已终止');
   await drawer.getByRole('button', { name: '关闭' }).last().click();
   await expect(rows.first()).toContainText('已终止');
+  await expectReadyButton(main.getByRole('button', { name: '新建沙箱' }));
 });
 
 test('沙箱命令输入输出、文件写入回读与端口租约均留在当前实例内', async ({ consolePage: page }) => {
@@ -220,4 +221,57 @@ test('沙箱操作和事件独立翻页，定位待确认记录并对账后回�
   await expect(result.locator('pre')).toContainText('SUCCEEDED');
   await events.getByLabel('事件上一页').click();
   await expect(events.getByLabel('事件上一页')).toBeDisabled();
+});
+
+test('从实例列表、查询框和手机筛选打开沙箱，关闭后回到对应入口', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/sandboxes');
+  const main = page.locator('main');
+  const row = main.locator('tr[data-row-key]').first();
+  const view = row.getByRole('button', { name: '查看', exact: true });
+  await view.click();
+  const detail = page.getByRole('dialog', { name: '沙箱详情' });
+  const close = async () => {
+    await detail.getByRole('button', { name: '关闭', exact: true }).last().click();
+    await expect(detail).toBeHidden();
+  };
+  await expect(detail).toBeVisible();
+  const id = new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('sandboxId')!;
+  await close();
+  await expectReadyButton(view);
+  const input = main.getByPlaceholder('按 ID 直接打开');
+  await input.fill(id);
+  await input.press('Enter');
+  await close();
+  await expect(input).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 810 });
+  const filters = main.getByRole('button', { name: /筛选条件/ });
+  await filters.click();
+  await input.fill(id);
+  await main.getByRole('button', { name: '查询', exact: true }).click();
+  await close();
+  await expectReadyButton(filters);
+  await filters.click();
+  await expect(input).toHaveValue(id);
+});
+
+test('登录回跳到沙箱交互后无原按钮，关闭直接定位实例列表，再查看时恢复原行', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/sandboxes');
+  const list = page.getByRole('region', { name: '沙箱实例' });
+  const view = list.getByRole('button', { name: '查看', exact: true }).first();
+  const detail = page.getByRole('dialog', { name: '沙箱详情' });
+  const interaction = detail.getByRole('tab', { name: '交互', exact: true });
+  await view.click();
+  await interaction.click();
+  await expect(interaction).toHaveAttribute('aria-selected', 'true');
+  await page.reload();
+  await login(page);
+  await expect(interaction).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  await expect(list).toBeFocused({ timeout: 2400 });
+  await expect(list).toBeInViewport();
+  await view.click();
+  await detail.getByRole('button', { name: '关闭', exact: true }).last().click();
+  await expect(detail).toBeHidden();
+  await expectReadyButton(view);
 });

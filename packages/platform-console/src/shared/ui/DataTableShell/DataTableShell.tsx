@@ -1,6 +1,6 @@
 import { Alert, Button, Card, Space } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useRef, type ReactNode } from 'react';
+import { useRef, type ReactNode, type RefObject } from 'react';
 import type { RecordPresentation } from './RecordLayout';
 import { ResponsiveTable } from './ResponsiveTable';
 
@@ -24,6 +24,7 @@ export type DataTableShellProps<T extends object> = {
   error?: ReactNode;
   onRetry?: () => void;
   ariaLabel?: string;
+  regionRef?: RefObject<HTMLDivElement>;
   pagination?: DataTablePagination;
   scrollX?: number | string | true;
   scrollY?: number | string;
@@ -42,11 +43,13 @@ export function DataTableShell<T extends object>({
   error,
   onRetry,
   ariaLabel,
+  regionRef,
   pagination,
   scrollX = 'max-content',
   scrollY
 }: DataTableShellProps<T>) {
-  const region = useRef<HTMLDivElement>(null);
+  const internalRegion = useRef<HTMLDivElement>(null);
+  const region = regionRef ?? internalRegion;
   const hasTitle = title !== undefined && title !== null && title !== false && title !== '';
   const hasHeader = hasTitle || Boolean(toolbar);
   const scroll = scrollX || scrollY

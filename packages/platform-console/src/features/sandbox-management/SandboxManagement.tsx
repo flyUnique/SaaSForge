@@ -86,8 +86,12 @@ export function SandboxManagement() {
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedId = searchParams.get('sandboxId') || undefined;
   const selectedOperationId = searchParams.get('operationId') || undefined;
+  const instanceList = useRef<HTMLDivElement>(null);
+  // The initial URL may open a detail directly after login, without a list button to restore.
+  const [openedFromUrl, setOpenedFromUrl] = useState(Boolean(selectedId));
   const activeTab = searchParams.get('sandboxTab') || 'operations';
   const select = (id?: string, operationId?: string, tab = 'operations') => {
+    if (id && !selectedId) setOpenedFromUrl(false);
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       for (const key of ['sandboxId', 'operationId', 'sandboxTab'])
@@ -235,6 +239,7 @@ export function SandboxManagement() {
       <DataTableShell
         recordLayout={{ title: 'sandboxId', showTitleLabel: true, status: 'status', fields: ['providerCode', 'owner', 'expiresAt'] }}
         ariaLabel="沙箱实例"
+        regionRef={instanceList}
         dataSource={list.data?.items ?? []}
         loading={list.loading}
         emptyText="暂无沙箱实例"
@@ -293,6 +298,7 @@ export function SandboxManagement() {
       />
       <Drawer
         title="沙箱详情"
+        returnFocusTo={openedFromUrl ? () => instanceList.current : undefined}
         open={Boolean(selectedId)}
         width={980}
         onClose={() => select()}
