@@ -69,6 +69,7 @@ export function DetailDrawer(props: DetailDrawerProps) {
   return (
     <Drawer
       {...drawerProps}
+      rootClassName={['console-detail-drawer', props.rootClassName].filter(Boolean).join(' ')}
       width={mobile ? '100%' : props.width}
       title={namedTitle}
       closable={props.closable === false ? false : { 'aria-label': '关闭', ...(typeof props.closable === 'object' ? props.closable : {}) }}

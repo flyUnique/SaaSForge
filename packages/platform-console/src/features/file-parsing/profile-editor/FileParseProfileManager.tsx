@@ -461,10 +461,14 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   function closeDetail() {
     requests.invalidate('openDetail');
     setDetailOpen(false);
+    setDetailDirty(false);
+  }
+
+  function clearClosedDetail(open: boolean) {
+    if (open || detailOpen) return;
+    setDetail(null);
     setRecovery(undefined);
     setTransition(undefined);
-    setDetail(null);
-    setDetailDirty(false);
     setValidation(undefined);
   }
 
@@ -1024,7 +1028,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
       </div>
 
       <Drawer title={editingInDrawer ? `编辑解析配置 · ${detail?.displayName ?? ''}` : detail ? `文件解析配置：${detail.profileCode}` : '文件解析配置'}
-        open={detailOpen} width={editingInDrawer ? 736 : 378} closable={!detailInteraction.pending}
+        open={detailOpen} afterOpenChange={clearClosedDetail} width={editingInDrawer ? 736 : 378} closable={!detailInteraction.pending}
         onClose={() => void detailInteraction.close()} destroyOnHidden
         returnFocusTo={() => {
           const row = openedListPosition.current?.row;

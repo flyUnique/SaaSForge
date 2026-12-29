@@ -9,6 +9,7 @@ import {
   switchTenant,
   selectMenu,
   currentTenantLabel,
+  watchVisibleDialog,
   expectReadyButton
 } from './console';
 
@@ -189,9 +190,9 @@ test('跨区创建遇到缺少页数和重复编码时保留表单，修正后�
   await expect(main.locator('tr[data-row-key]').filter({ hasText: '校验输入' })).toHaveCount(1);
 });
 
-async function editBatchProfile(page: Page, narrow: boolean) {
+async function editBatchProfile(page: Page, narrow: boolean, width = 657) {
   await openMenu(page, '/platform/file-parsing/profiles');
-  if (narrow) await page.setViewportSize({ width: 657, height: 989 });
+  if (narrow) await page.setViewportSize({ width, height: 989 });
   const main = page.locator('main');
   const rows = narrow
     ? main.getByRole('region', { name: '解析配置列表' }).getByRole('listitem')
@@ -1287,4 +1288,47 @@ test('解析配置新建与完整编辑跨区校验文件、页数、像素、�
   await expect(retention).toHaveValue('1');
   await section('输入策略');
   await expect(size).toHaveValue(oneByte);
+});
+
+for (const width of [390, 657, 1366]) {
+  test(
+    '配置抽屉首屏按下创建草稿到入场结束松开仍生效，关闭时保持原标题和操作 · ' + width,
+    async ({ consolePage: page }) => {
+      if (width >= 768) await page.setViewportSize({ width, height: 860 });
+      const { drawer, edit } = await editBatchProfile(page, width < 768, width);
+      const create = drawer.getByRole('button', { name: '创建草稿' });
+      // A press starts the moment the button is on screen. Release when the drawer has settled.
+      await expect(create).toBeInViewport({ ratio: 1 });
+      const point = await create.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      });
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.down();
+      try {
+        const panel = page.locator('.ant-drawer-content-wrapper:visible');
+        await expect(panel).toHaveCSS('opacity', '1');
+        await expect(panel).toHaveCSS('transform', 'none');
+      } finally {
+        await page.mouse.up();
+      }
+      const save = drawer.getByRole('button', { name: '保存草稿' });
+      await expect(save).toBeFocused({ timeout: 2800 });
+      await expect(drawer).toContainText('草稿 v2');
+      const check = await watchVisibleDialog(drawer);
+      await drawer.getByRole('button', { name: '取消', exact: true }).click();
+      await expect(page.getByRole('dialog')).toBeHidden();
+      await check();
+      await expect(edit).toBeFocused();
+    }
+  );
+}
+
+test('解析抽屉退出前编辑配置的标题与创建按钮不消失', async ({ consolePage: page }) => {
+  const { drawer } = await editBatchProfile(page, false);
+  await expect(drawer.getByRole('button', { name: '创建草稿' })).toBeEnabled();
+  const check = await watchVisibleDialog(drawer);
+  await drawer.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await check();
 });

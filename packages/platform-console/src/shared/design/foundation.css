@@ -142,6 +142,10 @@
 }
 .ant-modal .ant-modal-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .ant-drawer .ant-drawer-content-wrapper { max-width: 100vw; }
+/* Fade detail panels in at their final position so visible actions cannot slide out from under a press. */
+.console-detail-drawer.ant-drawer-right > .ant-drawer-content-wrapper:is(.ant-drawer-panel-motion-right-appear, .ant-drawer-panel-motion-right-enter) {
+  transform: none;
+}
 .ant-drawer .ant-drawer-body { min-height: 0; overflow: auto; }
 .ant-drawer .ant-drawer-body[tabindex="0"]:focus-visible { outline-offset: -3px; }
 @media (max-width: 1023px) {
