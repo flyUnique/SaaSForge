@@ -26,6 +26,12 @@ describe('contract definition edits', () => {
     expect(reconcileSigningOptions([], ['1'], { A: '1' }, available)).toEqual({ ids: [], defaults: {} });
   });
 
+  it('retains a word separator while rebuilding the schema for an unfinished label', () => {
+    const [definition] = readVariableDefinitions({ properties: { contact: { type: 'string' } } });
+    const [draft] = readVariableDefinitions(buildVariableSchema([{ ...definition, title: 'Contact ', description: 'Phone ' }]));
+    expect(draft).toMatchObject({ title: 'Contact ', description: 'Phone ' });
+  });
+
   it('keeps a required sample while erasing a key and typing its replacement, but removes a deleted variable', () => {
     const before = readVariableDefinitions({ properties: { amount: { type: 'integer' } }, required: ['amount'] });
     const empty = readVariableDefinitions(buildVariableSchema([{ ...before[0], key: '' }]));

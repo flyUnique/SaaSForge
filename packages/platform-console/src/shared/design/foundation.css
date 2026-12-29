@@ -142,6 +142,8 @@
 }
 .ant-modal .ant-modal-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .ant-drawer .ant-drawer-content-wrapper { max-width: 100vw; }
+/* Resolve drawer width immediately at breakpoints, before focus scrolls a new field into view. */
+.console-detail-drawer.ant-drawer > .ant-drawer-content-wrapper { transition-property: transform, opacity; }
 /* Fade detail panels in at their final position so visible actions cannot slide out from under a press. */
 .console-detail-drawer.ant-drawer-right > .ant-drawer-content-wrapper:is(.ant-drawer-panel-motion-right-appear, .ant-drawer-panel-motion-right-enter) {
   transform: none;

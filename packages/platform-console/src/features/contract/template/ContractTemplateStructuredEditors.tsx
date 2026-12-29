@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { useFormListFocus } from '../../../shared/hooks/useFormListFocus';
 import { useReorderButtons } from '../../../shared/hooks/useReorderButtons';
 
 import { Button, Card, Checkbox, Input, InputNumber, Select, Space, Tag, Typography } from 'antd';
@@ -74,13 +75,19 @@ function IdentifierInput({ kind, index, keys, disabled, onChange, edits }: {
 export function ContractVariableSchemaEditor({ value, onChange, disabled, edits }: ValueProps<JsonObject> & { edits: KeyEdits }) {
   const definitions = readVariableDefinitions(value);
   const keys = definitions.map(item => item.key);
+  const focus = useFormListFocus();
 
   function update(index: number, patch: Partial<(typeof definitions)[number]>) {
     const next = definitions.map((definition, current) => current === index ? { ...definition, ...patch } : definition);
     onChange(buildVariableSchema(next, value));
   }
 
+  function trimLabel(index: number, field: 'title' | 'description', text: string) {
+    if (text.trim() !== text) update(index, { [field]: text.trim() });
+  }
+
   function add() {
+    focus.adding(definitions.length);
     const existing = new Set(definitions.map((item) => item.key));
     let sequence = definitions.length + 1;
     while (existing.has(`variable${sequence}`)) sequence += 1;
@@ -98,7 +105,7 @@ export function ContractVariableSchemaEditor({ value, onChange, disabled, edits 
     <Card
       size="small"
       title="业务变量"
-      extra={<Button disabled={disabled} onClick={add}>新增变量</Button>}
+      extra={<Button ref={focus.bind('add')} disabled={disabled} onClick={add}>新增变量</Button>}
     >
       <Typography.Paragraph type="secondary">
         变量用于 Document 字段映射和运行时业务数据校验；字段名应与业务发起参数保持一致。
@@ -107,7 +114,7 @@ export function ContractVariableSchemaEditor({ value, onChange, disabled, edits 
       <Space direction="vertical" style={{ width: '100%' }}>
         {definitions.map((definition, index) => (
           <Card key={index} size="small">
-            <Space wrap align="start">
+            <Space ref={focus.bind(index)} wrap align="start">
               <IdentifierInput kind="变量" index={index} keys={keys} disabled={disabled} edits={edits}
                 onChange={key => update(index, { key })} />
               <label>
@@ -115,8 +122,9 @@ export function ContractVariableSchemaEditor({ value, onChange, disabled, edits 
                 <Input
                   aria-label={`${definition.key} 显示名称`}
                   disabled={disabled}
-                  value={definition.title}
+                  value={definition.title ?? ''}
                   onChange={(event) => update(index, { title: event.target.value })}
+                  onBlur={(event) => trimLabel(index, 'title', event.target.value)}
                   style={{ width: 160, maxWidth: '100%' }}
                 />
               </label>
@@ -140,6 +148,7 @@ export function ContractVariableSchemaEditor({ value, onChange, disabled, edits 
                 danger
                 disabled={disabled}
                 onClick={() => {
+                  focus.removing(index, definitions.length);
                   edits.setConflict('变量' + definition.key);
                   onChange(buildVariableSchema(definitions.filter((_, current) => current !== index), value));
                 }}
@@ -149,8 +158,9 @@ export function ContractVariableSchemaEditor({ value, onChange, disabled, edits 
               aria-label={`${definition.key} 说明`}
               disabled={disabled}
               placeholder="变量说明（可选）"
-              value={definition.description}
+              value={definition.description ?? ''}
               onChange={(event) => update(index, { description: event.target.value })}
+              onBlur={(event) => trimLabel(index, 'description', event.target.value)}
               style={{ marginTop: 8 }}
             />
           </Card>
@@ -167,11 +177,13 @@ export function ContractSignerSchemaEditor({
   edits
 }: ValueProps<ContractSignerDefinition[]> & { edits: KeyEdits }) {
   const keys = value.map(item => item.signerKey);
+  const focus = useFormListFocus();
   function update(index: number, patch: Partial<ContractSignerDefinition>) {
     onChange(normalizeSignerOrder(value.map((signer, current) => current === index ? { ...signer, ...patch } : signer)));
   }
 
   function add() {
+    focus.adding(value.length);
     const existing = new Set(value.map((item) => item.signerKey));
     let sequence = value.length + 1;
     while (existing.has(`SIGNER_${sequence}`)) sequence += 1;
@@ -191,7 +203,7 @@ export function ContractSignerSchemaEditor({
     <Card
       size="small"
       title="签署角色"
-      extra={<Button disabled={disabled} onClick={add}>新增签署角色</Button>}
+      extra={<Button ref={focus.bind('add')} disabled={disabled} onClick={add}>新增签署角色</Button>}
     >
       <Typography.Paragraph type="secondary">
         可配置多个我方签署角色。角色只表达合同业务责任，不绑定具体 e 签服务商账号。
@@ -201,21 +213,23 @@ export function ContractSignerSchemaEditor({
           <Card
             key={index}
             size="small"
-            title={<Space><Tag>{signer.signOrder}</Tag><span>{signer.signerRole || signer.signerKey}</span></Space>}
-            extra={<Space>
+            className="console-responsive-card"
+            title={<Space wrap><Tag>{signer.signOrder}</Tag><span style={{ overflowWrap: 'anywhere' }}>{signer.signerRole || signer.signerKey}</span></Space>}
+            extra={<Space wrap>
               <Button {...move(index, -1)}>上移</Button>
               <Button {...move(index, 1)}>下移</Button>
               <Button
                 danger
                 disabled={disabled}
                 onClick={() => {
+                  focus.removing(index, value.length);
                   edits.setConflict('角色' + signer.signerKey);
                   onChange(normalizeSignerOrder(value.filter((_, current) => current !== index)));
                 }}
               >删除</Button>
             </Space>}
           >
-            <Space wrap align="start">
+            <Space ref={focus.bind(index)} wrap align="start">
               <IdentifierInput kind="角色" index={index} keys={keys} disabled={disabled} edits={edits}
                 onChange={signerKey => update(index, { signerKey })} />
               <label>

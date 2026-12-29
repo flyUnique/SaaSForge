@@ -261,6 +261,79 @@ async function contentDraft(page: Page) {
   return { editor, edit, act, mode, rename, reopen };
 }
 
+test('窄屏增删业务变量和签署角色可继续键盘编辑，不会跳到其他组或触发连删', async ({ consolePage: page }) => {
+  const { editor, edit, act } = await contentDraft(page);
+  await page.setViewportSize({ width: 390, height: 740 });
+  for (const [field, add] of [
+    ['变量', '新增变量'],
+    ['角色', '新增签署角色']
+  ] as const) {
+    const id = (number: number) => edit(field + ' ' + number + ' 标识');
+    const remove = async (number: number) => {
+      const card = editor
+        .locator('.ant-card-small')
+        .filter({ has: page.getByLabel(field + ' ' + number + ' 标识', { exact: true }) })
+        .last();
+      await card.getByRole('button', { name: '删除', exact: true }).press('Enter');
+    };
+    const original = await id(1).inputValue();
+    await act(add).press('Enter');
+    await expect(id(2)).toBeFocused();
+    await expect(id(2)).toBeInViewport({ ratio: 0.99 });
+    await act(add).click();
+    await expect(id(3)).toBeFocused();
+    const last = await id(3).inputValue();
+    await remove(2);
+    await expect(id(2)).toHaveValue(last);
+    await expect(id(2)).toBeFocused();
+    await remove(2);
+    await expect(id(1)).toHaveValue(original);
+    await expect(id(1)).toBeFocused();
+    await remove(1);
+    await expect(act(add)).toBeFocused();
+    await expect(act(add)).toBeInViewport({ ratio: 0.99 });
+  }
+});
+
+test('长角色名称和顺序操作在窄屏分行显示，移动后焦点跟随原角色', async ({ consolePage: page }) => {
+  const { editor, edit, act } = await contentDraft(page);
+  await page.setViewportSize({ width: 390, height: 740 });
+  await act('新增签署角色').click();
+  const name = '合同签署代理机构LongCompanyNameWithoutSpaces0123456789';
+  await edit('SIGNER_2 角色名称').fill(name);
+  await expect(editor.getByText(name, { exact: true })).toBeVisible();
+  async function stacked() {
+    const label = editor.locator('.ant-card-head-wrapper').filter({ hasText: name });
+    const rect = await label.evaluate((el) => {
+      const heading = el.querySelector('.ant-card-head-title')!;
+      const actions = el.querySelector('.ant-card-extra')!;
+      return {
+        overflow: heading.scrollWidth - heading.clientWidth,
+        bottom: heading.getBoundingClientRect().bottom,
+        top: actions.getBoundingClientRect().top
+      };
+    });
+    expect(rect.overflow).toBeLessThanOrEqual(1);
+    expect(rect.bottom).toBeLessThanOrEqual(rect.top);
+  }
+  await stacked();
+  await act('上移').last().press('Enter');
+  await expect(act('上移').first()).toBeFocused();
+  await expect(edit('角色 1 标识')).toHaveValue('SIGNER_2');
+  await stacked();
+});
+
+test('逐字输入业务变量名称和说明保留单词之间的空格，重开后与预览样例一致', async ({ consolePage: page }) => {
+  const { edit, rename, reopen } = await contentDraft(page);
+  await rename('customerName 显示名称', 'Customer Name');
+  await rename('customerName 说明', 'Customer name in PDF');
+  await expect(edit('customerName 样例值')).toHaveValue('演示企业');
+  await reopen();
+  await expect(edit('customerName 显示名称')).toHaveValue('Customer Name');
+  await expect(edit('customerName 说明')).toHaveValue('Customer name in PDF');
+  await expect(edit('customerName 样例值')).toHaveValue('演示企业');
+});
+
 test('业务变量连续键入不失焦，改名保留样例，重复标识修正后保存并重开', async ({ consolePage: page }) => {
   const { editor, edit, act, mode, rename, reopen } = await contentDraft(page);
   await act('新增变量').click();

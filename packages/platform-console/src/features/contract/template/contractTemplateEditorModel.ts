@@ -172,8 +172,9 @@ export function buildVariableSchema(
     .map((definition) => [definition.key.trim(), compact({
       ...definition.propertyExtensions,
       type: definition.type,
-      title: definition.title?.trim() || undefined,
-      description: definition.description?.trim() || undefined
+      // The structured editor writes every keystroke. Trim display text only on blur.
+      title: definition.title || undefined,
+      description: definition.description || undefined
     })]));
   const required = definitions
     .filter((definition) => definition.required)
