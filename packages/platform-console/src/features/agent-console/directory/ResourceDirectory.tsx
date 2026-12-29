@@ -13,6 +13,7 @@ import type { AgentMetadataScope } from '../../../entities/agent/types';
 import { listAgentDirectory } from '../../../shared/api/agentDirectoryApi';
 import { useConfirmAction, useFeedback } from '../../../shared/design/useFeedback';
 import { useNarrowContainer } from '../../../shared/hooks/useNarrowContainer';
+import { captureOverlayOpener } from '../../../shared/hooks/useOverlayFocusRestore';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { DataTableShell } from '../../../shared/ui/DataTableShell/DataTableShell';
 import { SessionRecoveryWarning } from '../../../shared/design/SessionRecoveryWarning';
@@ -52,7 +53,7 @@ export default function ResourceDirectory({ access, invalidate }: Props) {
   const lookupLabel = useId();
   const [unresolved, setUnresolved] = useState<string>();
   const requests = useRequestEpoch();
-  const { ref, narrow } = useNarrowContainer();
+  const { ref, narrow, element } = useNarrowContainer();
   const [filters, setFilters] = useState<Filters>({
     resourceType: access.kinds[0], metadataScope: 'TENANT', keyword: '', cursors: []
   });
@@ -65,6 +66,7 @@ export default function ResourceDirectory({ access, invalidate }: Props) {
   const [outstanding, setOutstanding] = useState<LifecycleIntent[]>([]);
   const [lookingUp, setLookingUp] = useState<string>();
   const lookupLock = useRef(false);
+  const restoreResult = useRef<ReturnType<typeof captureOverlayOpener>>();
   const [revision, setRevision] = useState(0);
   const [pending, setPending] = useState<DirectoryIntent[]>([]);
   const [storageError, setStorageError] = useState<{ cause: unknown }>();
@@ -96,9 +98,36 @@ export default function ResourceDirectory({ access, invalidate }: Props) {
     return () => requests.invalidate('page');
   }, [filters, revision, requests]);
 
+  // A successful change reloads the whole page, replacing the original opener.
+  // Return to its replacement, or to the table when the row no longer exists.
+  function rememberAction(current: Selection | undefined) {
+    const opener = current?.opener;
+    const region = opener?.closest<HTMLElement>('[role="region"]');
+    if (!opener || !region) return;
+    const action = opener.dataset.directoryAction;
+    restoreResult.current = captureOverlayOpener(opener, () =>
+      region.querySelector<HTMLElement>(`button[data-directory-action="${action}"]:not(:disabled)`) ?? region
+    );
+  }
+
+  useEffect(() => {
+    if (!page && !error) return;
+    restoreResult.current?.();
+    restoreResult.current = undefined;
+  }, [page, error]);
+
   function search(update: Partial<Filters>) {
+    restoreResult.current = undefined;
     setPage(undefined);
     setFilters(previous => ({ ...previous, keyword: input.trim(), cursors: [], ...update }));
+  }
+
+  function changePage(cursors: string[]) {
+    // Both cursor controls can become disabled. Move before loading so later input wins.
+    const region = element?.querySelector<HTMLElement>('.data-table-shell[role="region"]');
+    region?.focus({ preventScroll: true });
+    region?.scrollIntoView?.({ block: 'start', inline: 'nearest' });
+    search({ cursors });
   }
 
   function refresh() {
@@ -106,12 +135,14 @@ export default function ResourceDirectory({ access, invalidate }: Props) {
   }
 
   function complete(receipt: DirectoryReceipt) {
+    rememberAction(selection);
     setSelection(undefined);
     void message.success(`已确认${actionNames[receipt.action]}${directoryNames[receipt.resourceType]}，操作 ID ${receipt.operationId}`);
     refresh();
   }
 
   function finishAction(receipt: LifecycleReceipt) {
+    rememberAction(managed);
     setManaged(undefined);
     void message.success(`已确认${verbs[receipt.action]}${directoryNames[receipt.resourceType]}，操作 ID ${receipt.operationId}`);
     invalidate(receipt.resourceType);
@@ -202,10 +233,10 @@ export default function ResourceDirectory({ access, invalidate }: Props) {
     const disabled = Boolean(lookingUp || storageError || hasSearch);
     if (!canToggle && !manage) return <Typography.Text type="secondary">只读</Typography.Text>;
     return <Space wrap size={0}>
-      {canToggle && <Button type="link" aria-label={`${text} ${item.code} ID ${item.resourceId}`}
+      {canToggle && <Button type="link" data-directory-action={`toggle-${item.resourceId}`} aria-label={`${text} ${item.code} ID ${item.resourceId}`}
           disabled={disabled || Boolean(unresolved)}
           onClick={event => setSelection({ item, opener: event.currentTarget, pending: prior })}>{text}</Button>}
-      {manage && <Button type="link" aria-label={`${openText} ${item.code} ID ${item.resourceId}`}
+      {manage && <Button type="link" data-directory-action={`manage-${item.resourceId}`} aria-label={`${openText} ${item.code} ID ${item.resourceId}`}
         disabled={disabled || Boolean(prior || unresolved)}
         onClick={event => setManaged({ item, opener: event.currentTarget })}>{openText}</Button>}
       {item.resourceType === 'CAPABILITY' && !disabled && !prior && !unresolved && <MetadataVersionsAction
@@ -258,8 +289,8 @@ export default function ResourceDirectory({ access, invalidate }: Props) {
     <Space wrap>
       <span role="status">{hasSearch ? '筛选条件已变更，请查询' :
         `${scopeNames[metadataScope]} · 第 ${cursors.length + 1} 页 · 本页 ${page?.items.length ?? 0} 条`}</span>
-      <Button disabled={loading || !cursors.length || hasSearch} onClick={() => search({ cursors: cursors.slice(0, -1) })}>上一页</Button>
-      <Button disabled={!next || hasSearch} onClick={() => next && search({ cursors: [...cursors, next] })}>下一页</Button>
+      <Button disabled={loading || !cursors.length || hasSearch} onClick={() => changePage(cursors.slice(0, -1))}>上一页</Button>
+      <Button disabled={!next || hasSearch} onClick={() => next && changePage([...cursors, next])}>下一页</Button>
     </Space>
     {managed && <LifecycleDrawer {...managed} canAct={access.canAct} onSuccess={finishAction}
       onInvalidate={() => invalidate(managed.item.resourceType)}
