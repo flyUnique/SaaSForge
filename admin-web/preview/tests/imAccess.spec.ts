@@ -375,3 +375,47 @@ test('会话详情翻页中断可在抽屉内原位重试，慢响应不会抢�
     await expect(retry).toBeHidden();
   }
 });
+
+test('抽屉内处理历史和投递分页保留已有记录，失败原位重试，末页、刷新与关闭均留在当前区域', async ({
+  entryPage: page
+}) => {
+  const { dialog, button } = await openTeamDetails(page);
+  for (const [entry, region, label, endpoint, total] of [
+    ['处理人历史', '处理历史', '处理历史', /\/im\/conversations\/82\/history$/, 25],
+    ['投递状态', '投递记录', '投递', /\/im\/conversations\/82\/delivery-diagnostics$/, 22]
+  ] as const) {
+    await button(entry).click();
+    const panel = dialog.getByRole('region', { name: region });
+    const rows = panel.locator(label === '投递' ? '.im-queue-row' : 'p');
+    const next = button('加载更多' + label);
+    const close = button('关闭' + region);
+    await expect(rows).toHaveCount(20);
+    await interrupt(page, endpoint, 'send', 'GET');
+    await next.press('Enter');
+    const retry = button('重新加载' + label);
+    await expect(retry).toBeFocused({ timeout: 2300 });
+    await expect(panel.getByRole('alert')).toBeVisible();
+    await expect(rows).toHaveCount(20);
+    const release = await holdRead(page, endpoint);
+    await retry.click();
+    await expect(panel).toHaveAttribute('aria-busy', 'true');
+    await release();
+    await expect(rows).toHaveCount(total);
+    await expect(rows.nth(20)).toBeFocused();
+    await expect(rows.nth(20)).toBeInViewport();
+    await next.press('Enter');
+    await expect(next).toBeHidden();
+    await expect(rows.last()).toBeFocused();
+    await expect(rows.last()).toBeInViewport();
+    if (label === '投递') {
+      const refresh = button('刷新投递状态');
+      await refresh.click();
+      await expect(rows).toHaveCount(20);
+      await expect(refresh).toBeFocused();
+      await expect(next).toBeEnabled();
+    }
+    await close.press('Enter');
+    await expect(panel).toBeHidden();
+    await expect(button(entry)).toBeFocused();
+  }
+});

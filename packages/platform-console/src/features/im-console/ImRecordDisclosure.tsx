@@ -38,6 +38,9 @@ export function useImCheckFocus(busy: boolean, fallback?: RefObject<HTMLElement>
   return { pendingRef, checkRef, requestFocus: () => { requested.current = true; } };
 }
 
+/** A mismatched response invalidates earlier pages too. Do not retry it from a stale cursor. */
+export class ImRecordMismatch extends Error {}
+
 /** Mount under the selected conversation and permission key. Closing discards the whole request scope. */
 export function useImRecords<Row>(
   id: string,
@@ -48,17 +51,24 @@ export function useImRecords<Row>(
   const scope = useImControlScope();
   const [rows, setRows] = useState<Row[]>([]);
   const [more, setMore] = useState(false);
+  const [retryPage, setRetryPage] = useState(false);
   function load(reset = false) {
     const after = reset ? '0' : cursor(rows, '0');
     return scope.run(signal => read(id, { after, limit: 20 }, signal), next => {
       setRows(previous => reset ? next : [...previous, ...next]);
       setMore(next.length > 0);
-    }, error => { if (imDenied(error)) onDenied?.(); });
+      setRetryPage(false);
+    }, error => {
+      if (imDenied(error)) onDenied?.();
+      else if (error instanceof ImRecordMismatch) {
+        setRows([]); setMore(false); setRetryPage(false);
+      } else setRetryPage(!reset);
+    });
   }
   useEffect(() => {
     void load(true);
     // The disclosure remounts for each opening and change of authority.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return { scope, rows, more, load, setRows };
+  return { scope, rows, more, load, setRows, retryPage };
 }

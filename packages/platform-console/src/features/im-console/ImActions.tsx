@@ -8,6 +8,7 @@ import { formatDateTime } from '../../shared/utils/dateTime';
 import { riskLabels } from '../agent-console/agentEnumLabels';
 import { ImRecordDisclosure, useImCheckFocus, useImRecords } from './ImRecordDisclosure';
 import { imCursors } from './imHelpers';
+import { useImPageFocus } from './useImPageFocus';
 import { useImActionDecision } from './useImActionDecision';
 
 const approvalStates: Record<ImActionPreview['detail']['approval']['status'], string> = {
@@ -20,19 +21,22 @@ function ActionList({ id, canDecide, onChanged, onSelect, locked }: ActionProps 
   onSelect: (card: ImActionCard, trigger: HTMLElement) => void;
   locked: boolean;
 }) {
-  const { scope, rows, more, load } = useImRecords(id, imApi.actions, imCursors.actions);
+  const { scope, rows, more, load, retryPage } = useImRecords(id, imApi.actions, imCursors.actions);
+  const paging = useImPageFocus(scope.busy, load);
   if (scope.denied) return <Alert type="error" message={scope.error} description="请关闭后重新打开审批列表以核验权限" />;
-  return <Card size="small" title="当前授权审批">
-    {scope.error && <Alert type="error" message={scope.error} action={<Button disabled={scope.busy} onClick={() => { void load(true); }}>重新加载审批</Button>} />}
-    {canDecide && <Button disabled={scope.busy} onClick={() => {
+  return <Card {...paging.group} size="small" title="当前授权审批">
+    {scope.error && !retryPage && <Alert type="error" message={scope.error} action={<Button disabled={scope.busy} onClick={event => { paging.remember(event.currentTarget); void load(true); }}>重新加载审批</Button>} />}
+    {canDecide && <Button disabled={scope.busy} onClick={event => {
+      paging.remember(event.currentTarget);
       void scope.run(signal => imApi.discoverActions(id, signal), () => { void load(true); onChanged(); });
     }}>发现待处理审批</Button>}
     <List size="small" rowKey="actionId" dataSource={rows} loading={scope.busy} locale={{ emptyText: scope.error ? null : '暂无授权审批' }}
-      renderItem={row => <List.Item><Flex align="center" justify="space-between" gap={8} wrap style={{ width: '100%' }}>
+      renderItem={row => <List.Item {...paging.row}><Flex align="center" justify="space-between" gap={8} wrap style={{ width: '100%' }}>
         <Space wrap><Tag>{row.used ? '已使用' : '待核验'}</Tag><Typography.Text type="secondary">截止 {formatDateTime(row.expiresAt)}</Typography.Text></Space>
         <Button disabled={row.used || locked} onClick={event => onSelect(row, event.currentTarget)}>查看审批 · {row.actionId.slice(-6)}</Button>
       </Flex></List.Item>} />
-    {more && <Button disabled={scope.busy} onClick={() => { void load(); }}>加载更多审批</Button>}
+    {scope.error && retryPage && <Alert type="error" message={scope.error} />}
+    {more && <Button {...paging.next}>{retryPage ? '重新加载审批' : '加载更多审批'}</Button>}
   </Card>;
 }
 

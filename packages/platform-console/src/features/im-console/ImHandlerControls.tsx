@@ -7,17 +7,19 @@ import { ImRecordDisclosure, useImRecords } from './ImRecordDisclosure';
 import { watchImAuthority } from './imAuthority';
 import { imCursors, imFirstBy } from './imHelpers';
 import { memberLabel, senderLabel } from './imUi';
+import { useImPageFocus } from './useImPageFocus';
 import { useImControlScope } from './useImControlScope';
 
 function HistoryPage({ id, members, onDenied }: { id: string; members: ReadonlyMap<string, ImMember>; onDenied: () => void }) {
   const { scope, rows, more, load } = useImRecords(id, imApi.history, imCursors.ids, onDenied);
+  const paging = useImPageFocus(scope.busy, load);
   if (scope.denied) return null;
-  return <Card size="small" title="处理历史" aria-busy={scope.busy}>
-    {scope.error && <Alert type="error" message={scope.error} />}
-    {rows.map(row => <p key={row.id}>{row.action} · {senderLabel(row.actorId, members, 'USER')} · {row.occurredAt}{row.targetId && ` · 关联 ${row.targetId.slice(-6)}`}</p>)}
+  return <Card {...paging.group} size="small" title="处理历史" role="region" aria-label="处理历史">
+    {rows.map(row => <p key={row.id} {...paging.row}>{row.action} · {senderLabel(row.actorId, members, 'USER')} · {row.occurredAt}{row.targetId && ` · 关联 ${row.targetId.slice(-6)}`}</p>)}
     {!rows.length && !scope.busy && !scope.error && <p>暂无历史</p>}
     {scope.busy && !rows.length && <span role="status">正在加载处理历史</span>}
-    {(more || scope.error) && <Button disabled={scope.busy} onClick={() => { void load(); }}>{scope.error ? '重新加载处理历史' : '加载更多处理历史'}</Button>}
+    {scope.error && <Alert type="error" message={scope.error} />}
+    {(more || scope.error) && <Button {...paging.next}>{scope.error ? '重新加载处理历史' : '加载更多处理历史'}</Button>}
   </Card>;
 }
 

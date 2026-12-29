@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { choose, openMenu, test } from './console';
+import { interrupt } from './mockTransport';
 
 async function room(page: Page, id = '61') {
   await openMenu(page, '/platform/im');
@@ -69,7 +70,13 @@ test('历史翻页、引用抽屉、两次评价与消息诊断', async ({ conso
   await choose(page, drawer.getByRole('combobox', { name: '评价原因' }), '不准确');
   await drawer.getByText('提交评价').click();
   await expect(drawer).toContainText('不满意 · 不准确 · 修订 2');
+  await interrupt(page, /\/im\/messages\/\d+\/feedback$/, 'send', 'GET');
   await drawer.getByText('加载更多评价').click();
+  const retry = drawer.getByRole('button', { name: '重新加载评价' });
+  await expect(retry).toBeFocused();
+  await expect(drawer.getByText(/不满意 · 不准确 · 修订 2/)).toHaveCount(1);
+  await retry.press('Enter');
+  await expect(drawer.getByText(/不满意 · 不准确 · 修订 2/)).toBeFocused();
   await expect(drawer.getByText('加载更多评价')).toBeHidden();
   await expect(drawer.getByText(/不满意 · 不准确 · 修订 2/)).toHaveCount(1);
   await drawer.getByText('关闭消息详情').click();
@@ -267,7 +274,14 @@ test('等待审批可直达处理状态，展开成员和处理历史，读完�
   await btn('审批事项').click();
   const preview = main.getByRole('button', { name: /查看审批 ·/ });
   await expect(preview).toHaveCount(1);
+  await interrupt(page, /\/im\/conversations\/62\/actions$/, 'send', 'GET');
   await btn('加载更多审批').click();
+  await expect(btn('重新加载审批')).toBeFocused();
+  await expect(preview).toBeEnabled();
+  await btn('重新加载审批').press('Enter');
+  await expect(
+    main.getByRole('listitem').filter({ has: page.getByRole('button', { name: /查看审批 ·/ }) })
+  ).toBeFocused();
   await expect(btn('加载更多审批')).toBeHidden();
   await expect(preview).toHaveCount(1);
   await btn('关闭审批列表').click();

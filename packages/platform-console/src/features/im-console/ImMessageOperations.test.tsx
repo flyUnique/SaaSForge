@@ -241,6 +241,9 @@ it('discards feedback on an unrelated page and never renders a foreign message',
   fireEvent.click(screen.getByRole('button', { name: '加载更多评价' }));
   await screen.findByText(/评价与当前消息不匹配/);
   expect(screen.queryByText(/修订 [12]/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '重新加载评价' }));
+  expect(await screen.findByText(/修订 1/)).toHaveFocus();
+  expect(screen.queryByText(/修订 2/)).toBeNull();
 });
 
 it('does not display feedback from a different user for the same message', async () => {

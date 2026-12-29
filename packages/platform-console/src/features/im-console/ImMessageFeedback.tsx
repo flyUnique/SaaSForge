@@ -9,7 +9,8 @@ import { SessionRecoveryWarning } from '../../shared/design/SessionRecoveryWarni
 import { useFeedback } from '../../shared/design/useFeedback';
 import { clearImControl, rememberImControl } from './imControlRecovery';
 import { imCursors } from './imHelpers';
-import { useImRecords } from './ImRecordDisclosure';
+import { ImRecordMismatch, useImRecords } from './ImRecordDisclosure';
+import { useImPageFocus } from './useImPageFocus';
 import { useImControlRecovery } from './useImControlRecovery';
 import { useImControlScope } from './useImControlScope';
 
@@ -32,22 +33,21 @@ export function ImMessageFeedback({ id, userId, canRead, canWrite }: FeedbackTar
 }
 
 function FeedbackHistory({ id, userId }: FeedbackTarget) {
-  const { rows, more, load, scope, setRows } = useImRecords<ImFeedback>(id, async (messageId, query, signal) => {
+  const { rows, more, load, scope } = useImRecords<ImFeedback>(id, async (messageId, query, signal) => {
     const page = await imApi.feedback(messageId, query, signal);
-    if (page.some(item => !matchesTarget(item, messageId, userId))) throw new Error('评价与当前消息不匹配，请重新加载');
+    if (page.some(item => !matchesTarget(item, messageId, userId))) throw new ImRecordMismatch('评价与当前消息不匹配，请重新加载');
     return page;
   }, imCursors.ids);
-  if (scope.error) return <>
-    <Alert type="error" message={scope.error} />
-    {!scope.denied && <Button onClick={() => { setRows([]); void load(true); }}>重新加载评价</Button>}
-  </>;
-  return <section aria-label="评价历史" aria-busy={scope.busy}>
+  const paging = useImPageFocus(scope.busy, load);
+  if (scope.denied) return <Alert type="error" message={scope.error} />;
+  return <div {...paging.group} role="region" aria-label="评价历史">
     <h3>我的评价记录</h3>
-    {rows.map(row => <p key={row.id}>{ratings[row.rating]} · {reasons[row.reason]} · 修订 {row.revision} · {row.createdAt}</p>)}
+    {rows.map(row => <p key={row.id} {...paging.row}>{ratings[row.rating]} · {reasons[row.reason]} · 修订 {row.revision} · {row.createdAt}</p>)}
     {scope.busy && <p role="status">读取评价中</p>}
-    {!rows.length && !scope.busy && <p>暂无评价</p>}
-    {more && <Button loading={scope.busy} onClick={() => { void load(); }}>加载更多评价</Button>}
-  </section>;
+    {!rows.length && !scope.busy && !scope.error && <p>暂无评价</p>}
+    {scope.error && <Alert type="error" message={scope.error} />}
+    {(more || scope.error) && <Button {...paging.next}>{scope.error ? '重新加载评价' : '加载更多评价'}</Button>}
+  </div>;
 }
 
 function parseSavedFeedback(value: unknown) {

@@ -1,6 +1,8 @@
 import type { MouseEvent } from 'react';
 import { useActionGroupFocus } from '../../shared/hooks/useActionGroupFocus';
 
+export const imPageRow = { tabIndex: -1, 'data-im-page-row': true };
+
 /** Keep paging inside the current drawer, including retries and the empty terminal page. */
 export function useImPageFocus(busy: boolean, load: () => void) {
   const actions = useActionGroupFocus(busy);
@@ -18,7 +20,7 @@ export function useImPageFocus(busy: boolean, load: () => void) {
   }
   return {
     group: { ...actions.group, 'aria-busy': busy },
-    row: { tabIndex: -1, 'data-im-page-row': true },
+    row: imPageRow,
     next: { disabled: busy, onClick: next, 'data-im-page-next': true },
     remember: actions.remember
   };

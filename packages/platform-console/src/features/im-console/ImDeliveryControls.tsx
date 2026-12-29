@@ -9,6 +9,7 @@ import { ImRecordDisclosure, useImCheckFocus, useImRecords } from './ImRecordDis
 import { imCursors } from './imHelpers';
 import { imDeliveryLabels } from './imUi';
 import type { useImControlScope } from './useImControlScope';
+import { imPageRow, useImPageFocus } from './useImPageFocus';
 import { useImUnkeyedRecovery } from './useImUnkeyedRecovery';
 
 type DeliveryProps = { id: string; canManage: boolean };
@@ -80,7 +81,7 @@ function DeliveryRetry({ id, row, scope, replace, summary }: DeliveryRowProps & 
 function DeliveryRow({ canManage, ...props }: DeliveryRowProps & { canManage: boolean }) {
   const { row } = props;
   const summary = useRef<HTMLDivElement>(null);
-  return <div className="im-queue-row">
+  return <div className="im-queue-row" {...imPageRow}>
     <Flex ref={summary} tabIndex={-1} wrap gap={8}>
       <Tag>{imDeliveryLabels[row.state]}</Tag><span>尝试 {row.attempts} 次</span><span>消息 {row.messageId?.slice(-6) ?? '尚未关联'}</span>
     </Flex>
@@ -93,19 +94,21 @@ function DeliveryRow({ canManage, ...props }: DeliveryRowProps & { canManage: bo
 }
 
 function DeliveryPage({ id, canManage }: DeliveryProps) {
-  const { scope, rows, more, load, setRows } = useImRecords(id, canManage ? imApi.deliveryDiagnostics : imApi.deliveries, imCursors.ids);
+  const { scope, rows, more, load, setRows, retryPage } = useImRecords(id, canManage ? imApi.deliveryDiagnostics : imApi.deliveries, imCursors.ids);
+  const paging = useImPageFocus(scope.busy, load);
   function replace(next: ImDelivery) {
     setRows(previous => previous.map(row => row.id === next.id ? next : row));
   }
   if (scope.denied) return <Alert type="error" message={scope.error} description="请关闭后重新打开投递记录以核验权限" />;
-  return <Flex vertical gap={8} role="region" aria-label="投递记录" aria-busy={scope.busy}>
+  return <Flex {...paging.group} vertical gap={8} role="region" aria-label="投递记录">
     <span>接收状态与已读状态分别确认</span>
-    {scope.error && <Alert type="error" message={scope.error} />}
-    <Button disabled={scope.busy} onClick={() => { void load(true); }}>刷新投递状态</Button>
+    {scope.error && !retryPage && <Alert type="error" message={scope.error} />}
+    <Button disabled={scope.busy} onClick={event => { paging.remember(event.currentTarget); void load(true); }}>刷新投递状态</Button>
     {!rows.length && !scope.busy && !scope.error && <p>暂无可见投递</p>}
     {scope.busy && !rows.length && <span role="status">正在加载投递记录</span>}
     {rows.map(row => <DeliveryRow key={row.id} id={id} canManage={canManage} row={row} scope={scope} replace={replace} />)}
-    {more && <Button disabled={scope.busy} onClick={() => { void load(); }}>加载更多投递</Button>}
+    {scope.error && retryPage && <Alert type="error" message={scope.error} />}
+    {more && <Button {...paging.next}>{retryPage ? '重新加载投递' : '加载更多投递'}</Button>}
   </Flex>;
 }
 
