@@ -1,6 +1,28 @@
 import { expect, it, vi } from 'vitest';
 import { createNotificationApplication } from './notificationApplication';
 import { createEmailRenderer } from './notificationEmail';
+import { templateTestVariables } from './notificationValidation';
+
+it('normalizes test values before rendering and reports invalid inputs with service error codes', () => {
+  const template = {
+    variablesSchema: JSON.stringify({
+      owner: { type: 'long_id', required: true },
+      amount: { type: 'decimal', required: false },
+      enabled: { type: 'boolean', required: false },
+      day: { type: 'date', required: false }
+    })
+  };
+  expect(
+    templateTestVariables(template, { owner: '+009223372036854775807', amount: '001.200e1', enabled: 'FALSE' })
+  ).toEqual({ owner: '9223372036854775807', amount: '12.00', enabled: 'false' });
+  for (const [values, code] of [
+    [{ owner: '1', day: '2027-02-29' }, 'NOTIFICATION_TEMPLATE_TEST_VARIABLE_TYPE_INVALID'],
+    [{ owner: '1', extra: 'ignored' }, 'NOTIFICATION_TEMPLATE_TEST_VARIABLE_UNKNOWN'],
+    [{}, 'NOTIFICATION_TEMPLATE_VARIABLE_MISSING']
+  ] as const) {
+    expect(() => templateTestVariables(template, values)).toThrow(expect.objectContaining({ status: 400, code }));
+  }
+});
 
 const draft = {
   channels: ['EMAIL'],

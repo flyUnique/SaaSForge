@@ -9,7 +9,7 @@ import { createEmailRenderer, renderFragment } from './notificationEmail';
 import { createDeliveries } from './deliveries';
 import type { createMessaging } from './messaging';
 import type { Enqueue } from './operations';
-import { validateEmailDefinition } from './notificationValidation';
+import { templateTestVariables, validateEmailDefinition } from './notificationValidation';
 import type { NotificationCatalog } from './notificationApplication';
 import { verificationRecipient, verificationTriggers } from './notificationSamples';
 import { historyResult } from './history';
@@ -195,8 +195,7 @@ export function createNotifications(
     // Publication checks the owner. Preview and delivery use the current tenant.
     const renderTemplate = (binding: TemplateBinding, code: string) =>
       render(catalog.requirePublished(tenantId, binding.channel, code), binding.channel, body.variables as Fields);
-    function renderPreview(item: Fields, channel: string, delivery = false) {
-      const variables = body.variables as Fields;
+    function renderPreview(item: Fields, channel: string, variables: Fields, delivery = false) {
       const result = render(item, channel, variables);
       if (channel !== 'EMAIL') return result;
       try {
@@ -209,7 +208,13 @@ export function createNotifications(
     }
     const renderDelivery = (binding: TemplateBinding, phone?: string) => {
       const code = deliveryTemplateCode(binding, phone);
-      if (code) return renderPreview(catalog.requirePublished(tenantId, binding.channel, code), binding.channel, true);
+      if (code)
+        return renderPreview(
+          catalog.requirePublished(tenantId, binding.channel, code),
+          binding.channel,
+          body.variables as Fields,
+          true
+        );
       return {
         ...renderTemplate(binding, binding.templateCode),
         providerErrorCode: 'NOTIFICATION_TEMPLATE_ROUTE_UNRESOLVED',
@@ -279,6 +284,7 @@ export function createNotifications(
     const current = id ? record(list, (row) => row.id === id) : undefined;
     if (current && action === 'test') {
       if (isRule) validateRule(current, tenantId);
+      const variables = isRule ? (body.variables as Fields) : templateTestVariables(current, body.variables);
       const bindings = isRule
         ? (JSON.parse(String(current.templateBindings)) as TemplateBinding[]).filter(
             (item) => !body.testChannel || item.channel === body.testChannel
@@ -289,7 +295,7 @@ export function createNotifications(
         ? bindings.map((binding) => renderTemplate(binding, binding.templateCode))
         : (current.channels as string[])
             .filter((channel) => !body.testChannel || body.testChannel === channel)
-            .map((channel) => renderPreview(current, channel));
+            .map((channel) => renderPreview(current, channel, variables));
       const disabled = isRule && current.status === 'DISABLED';
       if (disabled && body.liveSend) throw new MockFailure('已停用的规则仅支持干跑校验');
       const target = body.liveSend

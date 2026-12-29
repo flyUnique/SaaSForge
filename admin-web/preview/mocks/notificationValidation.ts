@@ -1,5 +1,9 @@
 import { toRecord } from '../../../packages/platform-console/src/features/messages/messageObjectValues';
 import { parseTemplateTestVariableSchema } from '../../../packages/platform-console/src/features/messages/messageTemplateTestModel';
+import {
+  normalizeTemplateTestVariables,
+  TemplateVariableError
+} from '../../../packages/platform-console/src/features/messages/templateTestValues';
 import { MockFailure, type Fields } from './runtime';
 
 export function templateFields(item: Fields) {
@@ -11,6 +15,15 @@ export function templateFields(item: Fields) {
       400,
       'NOTIFICATION_TEMPLATE_SCHEMA_INVALID'
     );
+  }
+}
+
+export function templateTestVariables(item: Fields, variables: unknown) {
+  try {
+    return normalizeTemplateTestVariables(templateFields(item), toRecord(variables) ?? {});
+  } catch (error) {
+    if (error instanceof TemplateVariableError) throw new MockFailure(error.message, 400, error.code);
+    throw error;
   }
 }
 

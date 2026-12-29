@@ -21,6 +21,7 @@ import {
   parseTemplateTestVariableSchema
 } from '../../features/messages/messageTemplateTestModel';
 import type { TemplateTestVariableField } from '../../features/messages/messageTemplateTestModel';
+import { normalizeTemplateTestVariables, TemplateVariableError } from '../../features/messages/templateTestValues';
 
 type MessageTemplateTestModalProps = {
   open: boolean;
@@ -85,8 +86,14 @@ export function MessageTemplateTestModal({
     }
     let variables: Record<string, string>;
     try {
-      variables = buildTemplateTestVariables(schema.fields, values.variables ?? {}, values.advancedVariablesJson);
+      const supplied = buildTemplateTestVariables(schema.fields, values.variables ?? {}, values.advancedVariablesJson);
+      variables = normalizeTemplateTestVariables(schema.fields, supplied);
     } catch (error) {
+      if (error instanceof TemplateVariableError &&
+          (error.code === 'NOTIFICATION_TEMPLATE_VARIABLE_MISSING' || values.variables?.[error.variable]?.trim())) {
+        editor.reportFieldError(form, ['variables', error.variable], error.message);
+        return;
+      }
       setAdvanced(['advanced-variables']);
       editor.reportFieldError(form, 'advancedVariablesJson',
         error instanceof Error ? error.message : '高级变量 JSON 无效');
@@ -153,8 +160,12 @@ export function MessageTemplateTestModal({
             editor.markDirty();
             editor.setError(undefined);
             if (result) onClearResult();
-            if (form.getFieldError('advancedVariablesJson').length)
-              form.setFields([{ name: 'advancedVariablesJson', errors: [] }]);
+            for (const { name: [section, key], errors } of form.getFieldsError()) {
+              if (!errors.length) continue;
+              if (section === 'advancedVariablesJson') form.setFields([{ name: section, errors: [] }]);
+              if (section === 'variables' && typeof key === 'string')
+                form.setFields([{ name: ['variables', key], errors: [] }]);
+            }
           }}
           form={form}
           layout="vertical"
@@ -231,16 +242,16 @@ export function MessageTemplateTestModal({
 }
 
 function VariableInput({ field }: { field: TemplateTestVariableField }) {
-  const rules = [{ required: field.required, message: `请填写变量 ${field.name}` }];
+  // Requiredness is checked after merging the ordinary fields with the advanced JSON.
   if (field.type === 'BOOLEAN') {
     return (
-      <Form.Item label={`${field.name} · ${field.type}`} name={['variables', field.name]} rules={rules}>
+      <Form.Item label={`${field.name} · ${field.type}`} name={['variables', field.name]} required={field.required}>
         <Select allowClear options={[{ label: 'true', value: 'true' }, { label: 'false', value: 'false' }]} />
       </Form.Item>
     );
   }
   return (
-    <Form.Item label={`${field.name} · ${field.type}`} name={['variables', field.name]} rules={rules}>
+    <Form.Item label={`${field.name} · ${field.type}`} name={['variables', field.name]} required={field.required}>
       <Input placeholder={variablePlaceholder(field)} allowClear />
     </Form.Item>
   );

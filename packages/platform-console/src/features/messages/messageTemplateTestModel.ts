@@ -52,9 +52,9 @@ export function buildTemplateTestVariables(
   advancedJson?: string
 ): Record<string, string> {
   const allowedNames = new Set(fields.map((field) => field.name));
-  const variables: Record<string, string> = {};
+  const variables: Record<string, string> = Object.create(null);
   for (const field of fields) {
-    const value = fieldValues[field.name]?.trim();
+    const value = Object.prototype.hasOwnProperty.call(fieldValues, field.name) ? fieldValues[field.name]?.trim() : undefined;
     if (value) {
       variables[field.name] = value;
     }

@@ -38,6 +38,9 @@ const templateDefinitionErrors = new Map([
 
 const templateTestErrors = new Map([
   ...templateDefinitionErrors,
+  ['NOTIFICATION_TEMPLATE_VARIABLE_MISSING', '请补齐必填模板变量后重试。'],
+  ['NOTIFICATION_TEMPLATE_TEST_VARIABLE_UNKNOWN', '存在未声明的模板变量，请核对变量定义。'],
+  ['NOTIFICATION_TEMPLATE_TEST_VARIABLE_TYPE_INVALID', '模板变量格式不正确，请按声明的类型填写。'],
   ['EMAIL_ATTACHMENT_REQUIRED', '请补齐必填附件的文件变量和业务引用后重试。'],
   ['EMAIL_ATTACHMENT_FORBIDDEN', '无法解析必填邮件附件，请检查文件编码和业务绑定。'],
   ['EMAIL_ATTACHMENT_LIMIT_EXCEEDED', '邮件附件总大小不能超过 15 MB，请移除部分附件后重试。'],
