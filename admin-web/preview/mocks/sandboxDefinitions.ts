@@ -45,14 +45,22 @@ export async function profileDefinition(identity: unknown[], body: Fields) {
   };
 }
 
-export async function routeDefinition(identity: unknown[], body: Fields, template: Fields) {
-  const { providerCode, protocolVersion } = body;
-  const source = String(body.routeSnapshot);
+export function canonicalRouteSnapshot(snapshot: unknown) {
+  const source = String(snapshot);
   if (encoder.encode(source).byteLength > 64 * 1024)
     throw new MockFailure('Sandbox configuration must be a bounded JSON object');
-  const fields = JSON.parse(source);
-  // Provider snapshots are a flat map of string fields.
-  const routeSnapshot = JSON.stringify(fields, Object.keys(fields).sort());
+  try {
+    const fields = JSON.parse(source);
+    // Provider snapshots are a flat map of string fields.
+    return JSON.stringify(fields, Object.keys(fields).sort());
+  } catch {
+    throw new MockFailure('Sandbox configuration must be a bounded JSON object');
+  }
+}
+
+export async function routeDefinition(identity: unknown[], body: Fields, template: Fields) {
+  const { providerCode, protocolVersion } = body;
+  const routeSnapshot = canonicalRouteSnapshot(body.routeSnapshot);
   const routeDigest = await digest('provider-route', [
     ...identity,
     template.metadataScope,

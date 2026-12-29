@@ -262,3 +262,55 @@ test('另一管理租户停用 App 凭据后，绑定的路由拒绝探测和重
   await expect(version).toContainText('已启用');
   await expect(row).toContainText('启用');
 });
+
+test('执行路由临时探测和取消发布不占用凭据，正式发布后另一租户不能直接替换已固定材料', async ({
+  consolePage: page
+}) => {
+  const code = 'pinned-python';
+  const main = page.locator('main');
+  const row = main.getByRole('row').filter({ hasText: code });
+  async function prepare() {
+    const { form, configure, address, auth, credential, probe, submit } = await openRoutes(page);
+    await configure(code);
+    await address.fill(remote);
+    await choose(page, auth, 'API_KEY（托管凭据）');
+    await choose(page, credential, '验收环境 API Key · API_KEY');
+    await probe.click();
+    await expect(form).toContainText('OpenSandbox lifecycle API is reachable');
+    await submit.click();
+    return form;
+  }
+  const edit = page.getByRole('dialog', { name: '整体替换材料' });
+  const account = main.getByRole('row').filter({ hasText: 'app-acceptance' });
+  async function replace() {
+    await openMenu(page, '/platform/credentials');
+    await main.getByRole('tab', { name: 'App 凭据' }).click();
+    await account.getByText('替换材料').click();
+    await edit.getByLabel('API Key', { exact: true }).fill('mock-sandbox-material');
+    await edit.getByRole('button', { name: '保存', exact: true }).click();
+  }
+  const draft = await prepare();
+  await page
+    .getByRole('dialog', { name: /确认发布沙箱配置/ })
+    .getByRole('button', { name: '取消', exact: true })
+    .click();
+  await draft.getByRole('button', { name: '关闭编辑' }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(draft).toBeHidden();
+  await expect(row).toHaveCount(0);
+  await replace();
+  await expect(edit).toBeHidden();
+  await expect(account.getByText('2', { exact: true })).toBeVisible();
+  const published = await prepare();
+  await page.getByRole('button', { name: '确认发布', exact: true }).click();
+  await expect(published).toBeHidden();
+  await expect(row).toContainText('启用');
+  await switchTenant(page, '研发租户');
+  await replace();
+  await expect(edit).toContainText('当前材料版本仍被资源固定引用');
+  await expect(edit.getByLabel('API Key', { exact: true })).toHaveValue('mock-sandbox-material');
+  await edit.getByRole('button', { name: '取消', exact: true }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(edit).toBeHidden();
+  await expect(account.getByText('2', { exact: true })).toBeVisible();
+});

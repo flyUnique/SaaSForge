@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, type Locator, type Page } from '@playwright/test';
+import { createCredentialCatalog, createCredentialsDemo } from '../mocks/credentials';
+import { localOpenSandboxRoute, openSandbox } from '../mocks/openSandbox';
 import { createSandboxCatalog, createSandboxConfig } from '../mocks/sandboxConfig';
 import { choose, openMenu, selectMenu, switchTenant, test } from './console';
 
@@ -155,14 +157,10 @@ test('资源配置校验有效期、发布、同版本冲突和新版本继承�
 });
 
 test('资源配置按应用区分摘要，禁止原地改内容，两个同时提交的新版本只接受一次', async () => {
-  const credentials = {
-    requireScoped: () => {
-      throw new Error('本地路由无需凭据');
-    }
-  };
+  const credentials = createCredentialCatalog(['10', '21']);
   const catalog = createSandboxCatalog();
-  const first = createSandboxConfig(credentials, '10', catalog, () => true);
-  const second = createSandboxConfig(credentials, '21', catalog, () => false);
+  const first = createSandboxConfig(sandboxCredentials(credentials.forApp('10')), '10', catalog, () => true);
+  const second = createSandboxConfig(sandboxCredentials(credentials.forApp('21')), '21', catalog, () => false);
   await Promise.all([first.ready, second.ready]);
   const selection = {
     templateCode: 'base',
@@ -357,4 +355,79 @@ test('同应用切换管理租户后保留沙箱模板启停和资源配置，�
   await openMenu(page, '/platform/sandbox-configs');
   await expect(main.getByRole('tabpanel', { name: '模板配置' })).toBeVisible();
   await expect(current('base')).toContainText('启用');
+});
+
+function sandboxCredentials(app: Parameters<typeof createCredentialsDemo>[1]) {
+  return createCredentialsDemo(() => {
+    throw new Error('配置操作不应发起后台任务');
+  }, app);
+}
+
+test('沙箱路由凭据按应用与全局范围固定，探测限定原模板和路由，发布冲突不占用其他材料', async () => {
+  const catalog = createSandboxCatalog();
+  const credentials = createCredentialCatalog(['10', '21']);
+  const first = credentials.forApp('10');
+  const second = credentials.forApp('21');
+  const one = createSandboxConfig(sandboxCredentials(first), '10', catalog, () => true);
+  const two = createSandboxConfig(sandboxCredentials(second), '21', catalog, () => true);
+  await Promise.all([one.ready, two.ready]);
+  const key = first.app.entries.find((row) => row.code === 'app-acceptance')!;
+  const other = second.app.entries.find((row) => row.code === 'app-acceptance')!;
+  const platform = first.platform.entries.find((row) => row.kind === 'API_KEY')!;
+  const submit = (config: typeof one, path: string, body: Record<string, unknown>, method = 'PUT') =>
+    config.handle({
+      method,
+      path: '/sandbox/config/' + path,
+      body,
+      headers: new Headers(),
+      params: new URLSearchParams(),
+      signal: new AbortController().signal
+    });
+  const routeSnapshot = JSON.stringify({
+    ...JSON.parse(localOpenSandboxRoute),
+    authMode: 'API_KEY',
+    credentialRef: 'managed-control'
+  });
+  const body = {
+    metadataScope: 'APP',
+    expectedVersionNo: '0',
+    enabled: true,
+    templateScope: 'APP',
+    templateCode: 'base',
+    templateVersion: 1,
+    providerCode: openSandbox.providerCode,
+    protocolVersion: openSandbox.protocolVersion,
+    routeSnapshot
+  };
+  const save = 'provider-routes/python/versions/1';
+  const testRoute = 'provider-routes/test-connection';
+  expect(
+    submit(one, testRoute, { ...body, metadataScope: undefined, credentialId: platform.id }, 'POST')
+  ).toMatchObject({
+    healthy: false
+  });
+  const saved = (await submit(one, save, { ...body, credentialId: key.id })) as Record<string, unknown>;
+  expect(() => first.app.pins.assertUnpinned(key)).toThrow('固定引用');
+  expect(() => second.app.pins.assertUnpinned(other)).not.toThrow();
+  const probe = { ...body, routeId: saved.id };
+  expect(submit(one, testRoute, probe, 'POST')).toMatchObject({ healthy: true });
+  expect(submit(two, testRoute, probe, 'POST')).toMatchObject({ healthy: false });
+  expect(
+    submit(one, testRoute, { ...probe, routeSnapshot: routeSnapshot.replace('18088', '18089') }, 'POST')
+  ).toMatchObject({ healthy: false });
+  const alternate = first.app.entries.find((row) => row.kind === 'API_KEY' && row.id !== key.id)!;
+  await expect(submit(one, save, { ...body, credentialId: alternate.id })).rejects.toThrow(
+    '路由凭据与已发布版本不匹配'
+  );
+  expect(() => first.app.pins.assertUnpinned(alternate)).not.toThrow();
+  const global = { metadataScope: 'GLOBAL', enabled: true, expectedVersionNo: '0' };
+  await submit(one, 'templates/base/versions/1', {
+    ...global,
+    templateSnapshot: JSON.stringify({ runtimeContract: 'saasforge-sandbox-runtime-v1', runtimeFamily: 'GENERIC' })
+  });
+  const shared = { ...body, ...global, templateScope: 'GLOBAL' };
+  const published = (await submit(one, save, { ...shared, credentialId: platform.id })) as Record<string, unknown>;
+  expect(() => second.platform.pins.assertUnpinned(platform)).toThrow('固定引用');
+  expect(submit(two, testRoute, { ...shared, routeId: published.id }, 'POST')).toMatchObject({ healthy: true });
+  expect(submit(two, testRoute, { ...shared, routeId: saved.id }, 'POST')).toMatchObject({ healthy: false });
 });

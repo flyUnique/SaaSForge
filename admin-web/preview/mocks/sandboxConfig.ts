@@ -1,4 +1,4 @@
-import { templateDefinition, profileDefinition, routeDefinition } from './sandboxDefinitions';
+import { canonicalRouteSnapshot, templateDefinition, profileDefinition, routeDefinition } from './sandboxDefinitions';
 import { historyResult } from './history';
 import { intelligenceAction, type PublicationAccess } from './intelligencePublication';
 import { advance, domainLong, MockFailure, parseExactCommand, type DemoRequest, type Fields } from './runtime';
@@ -40,8 +40,7 @@ function definitions() {
   return {
     templates: [] as Fields[],
     profiles: [] as Fields[],
-    providerRoutes: [] as Fields[],
-    routeCredentials: new Map<unknown, string>()
+    providerRoutes: [] as Fields[]
   };
 }
 
@@ -65,7 +64,7 @@ export function createSandboxCatalog() {
 export type SandboxConfig = ReturnType<typeof createSandboxConfig>;
 
 export function createSandboxConfig(
-  credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>,
+  credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped' | 'materialPins'>,
   currentAppId: string,
   catalog: ReturnType<typeof createSandboxCatalog>,
   canPublish: PublicationAccess
@@ -84,15 +83,34 @@ export function createSandboxConfig(
     if (!template) throw new MockFailure('绑定的 Sandbox Template 不存在或当前 App 不可见');
     return template;
   };
-  function checkRoute(body: Fields, routeId = body.routeId) {
+  const routeSlot = (routeId: unknown) => 'sandbox-route:' + String(routeId);
+  const credentialScope = (scope: unknown) => (owner(scope) === app ? 'app' : 'platform');
+  function checkRoute(body: Fields, routeId?: unknown) {
     if (body.metadataScope === 'GLOBAL' && body.templateScope !== 'GLOBAL')
       throw new MockFailure('GLOBAL 执行路由只能绑定 GLOBAL Template');
     const template = boundTemplate(body);
     if (!template.enabled) throw new MockFailure('绑定的 Sandbox Template 已禁用');
-    if (validateOpenSandbox(body)) {
-      const credentialId = routeId ? owner(body.metadataScope).routeCredentials.get(routeId) : body.credentialId;
-      if (!credentialId) throw new MockFailure('请选择路由凭据');
-      credentials.requireScoped(body.metadataScope === 'APP' ? 'app' : 'platform', credentialId, 'API_KEY');
+    const managed = validateOpenSandbox(body);
+    const scope = credentialScope(body.metadataScope);
+    if (routeId != null) {
+      const route = owner(body.metadataScope).providerRoutes.find((item) => item.id === routeId);
+      if (
+        !route ||
+        route.templateDigest !== template.digest ||
+        route.providerCode !== body.providerCode ||
+        route.protocolVersion !== body.protocolVersion ||
+        route.routeSnapshot !== canonicalRouteSnapshot(body.routeSnapshot)
+      )
+        throw new MockFailure('路由与已发布的模板或配置不匹配');
+      if (!managed) return;
+      const pin = credentials.materialPins(scope).find(routeSlot(routeId));
+      if (!pin || (body.credentialId != null && body.credentialId !== pin.id))
+        throw new MockFailure('路由凭据与已发布版本不匹配');
+      const credential = credentials.requireScoped(scope, pin.id, 'API_KEY');
+      if (credential.currentVersion !== pin.currentVersion) throw new MockFailure('路由凭据材料版本不可用');
+    } else if (managed) {
+      if (!body.credentialId) throw new MockFailure('请选择路由凭据');
+      credentials.requireScoped(scope, body.credentialId, 'API_KEY');
     }
   }
 
@@ -140,7 +158,9 @@ export function createSandboxConfig(
     };
     if (current) Object.assign(current, entry);
     else {
-      if (kind === 'providerRoutes' && body.credentialId) target.routeCredentials.set(id, String(body.credentialId));
+      // Candidate probes never retain a credential. Pin only after the version check succeeds.
+      if (kind === 'providerRoutes' && body.credentialId)
+        credentials.materialPins(credentialScope(metadataScope)).bind(routeSlot(id), body.credentialId, 'API_KEY');
       list.unshift(entry);
     }
     return entry;
@@ -232,7 +252,7 @@ export function createSandboxConfig(
     if (resource === 'provider-routes' && method === 'POST' && (key === 'validate' || key === 'test-connection')) {
       const testing = key === 'test-connection';
       try {
-        checkRoute(body);
+        checkRoute(body, body.routeId);
         return {
           valid: true,
           healthy: testing ? true : null,
