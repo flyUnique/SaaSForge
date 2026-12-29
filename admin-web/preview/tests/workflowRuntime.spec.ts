@@ -537,7 +537,8 @@ test('补充资料混合数组可逐项切换类型，保存草稿再加载仍�
   await expect(field('2.4')).toHaveValue('null');
   await expect(field('2.4')).toBeDisabled();
   await expect(field('2.5.1')).toHaveValue('南区');
-  await field('1').fill('已核对类型');
+  const note = '已核对类型' + '，逐项检查结束路径输出'.repeat(66);
+  await field('1').fill(note);
   await save.click();
   await expect(page.getByText('表单草稿已保存', { exact: true })).toBeVisible();
   await expect(save).toBeFocused();
@@ -557,7 +558,7 @@ test('补充资料混合数组可逐项切换类型，保存草稿再加载仍�
   await main.getByRole('button', { name: '重新加载表单' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '重新加载', exact: true }).click();
   await expect(field('2.5.1')).toHaveValue('南区');
-  await expect(field('1')).toHaveValue('已核对类型');
+  await expect(field('1')).toHaveValue(note);
   await expect(field('2.2')).toHaveValue('11');
   await expect(field('2.2')).toHaveAttribute('placeholder', '数字');
   await expect(group.getByRole('combobox', { name: '补充资料值 2.3', exact: true })).toBeEnabled();
@@ -569,6 +570,19 @@ test('补充资料混合数组可逐项切换类型，保存草稿再加载仍�
   await expect(main).toContainText('流程已完成');
   await main.getByRole('tab', { name: '流程进度' }).click();
   await main.getByRole('button', { name: '执行详情：end_success' }).click();
+  const output = main.getByRole('group', { name: '结束路径输出' });
+  const expand = main.getByRole('button', { name: '展开全部结束路径输出' });
+  const collapse = main.getByRole('button', { name: '收起结束路径输出' });
+  await expect(output).toContainText(note);
+  await expand.click();
+  await expect(collapse).toBeFocused();
+  await expect(output).not.toHaveAttribute('tabindex', '0');
+  expect(await output.evaluate((el) => [el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth])).toEqual([
+    0, 0
+  ]);
+  await collapse.press('Enter');
+  await expect(expand).toBeFocused();
+  await expect(output).toHaveAttribute('tabindex', '0');
   await expect(main).toContainText('已核对类型');
   await expect(main).toContainText('南区');
   await expect(main).not.toContainText('临时修改');

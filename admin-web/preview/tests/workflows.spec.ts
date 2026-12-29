@@ -126,6 +126,25 @@ test('从发布版手动启动并填写表单，重载草稿、审批完成后�
   await expect(main.getByRole('combobox', { name: '选择节点运行记录' })).toBeDisabled();
   await main.getByText('检查新事件', { exact: true }).click();
   await expect(main.getByText(/#\d+ RUN_COMPLETED/)).toHaveCount(1);
+  const event = main.getByRole('group', { name: '事件 #1 内容' });
+  const more = main.getByRole('button', { name: '展开全部事件 #1 内容' });
+  const less = main.getByRole('button', { name: '收起事件 #1 内容' });
+  await expect(event).toContainText(title);
+  await more.press('Enter');
+  await expect(less).toBeFocused();
+  expect(await event.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1440, height: 928 });
+  await expect.poll(() => event.evaluate((el) => el.clientHeight)).toBeLessThan(315);
+  await expect(less).toBeHidden({ timeout: 1800 });
+  await expect(more).toBeHidden();
+  await expect(event).toBeFocused();
+  await expect(event).toBeInViewport();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await expect(event).toHaveAttribute('tabindex', '0');
+  await more.click();
+  await less.click();
+  await expect(more).toBeFocused();
 });
 
 test('工作流运行列表分页、组合筛选、回车按 ID 查询、重置、调度确认和收起运行事实', async ({ consolePage: page }) => {
