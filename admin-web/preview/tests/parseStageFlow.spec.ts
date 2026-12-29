@@ -915,3 +915,96 @@ test('工具重试次数以所选工具上限为准，返回配置后再次完�
   await preview.click();
   await expect(flow).toContainText('编译预览通过');
 });
+
+test('备用分支验收保留非法计数和高精度置信度，纠正或清空后重开不改值', async ({ consolePage: page }) => {
+  const { flow, button, preview, drawer, edit, stageTab, open } = await editFlow(page, false);
+  await button('添加节点').click();
+  await button('选择 FALLBACK 节点').click();
+  const enable = flow.getByRole('switch', { name: '分支 1 质量验收' });
+  await enable.click();
+  const count = flow.getByRole('spinbutton', { name: /备用验收 最少字段数/ });
+  const length = flow.getByRole('spinbutton', { name: /备用验收 最少文本长度/ });
+  const confidence = flow.getByRole('textbox', { name: /备用验收 最低置信度/ });
+  const finish = button('完成编排');
+  for (const [field, bad, valid] of [
+    [count, '-1', '0'],
+    [length, '2147483648', '2147483647'],
+    [length, '2.1', ''],
+    [confidence, '1.00000000000000001', '0.99999999999999999']
+  ] as const) {
+    await field.fill(bad);
+    await field.press('Tab');
+    await expect(field).toHaveValue(bad, { timeout: 1800 });
+    await expect(preview).toBeDisabled({ timeout: 1800 });
+    await finish.click();
+    await expect(field).toBeFocused({ timeout: 2000 });
+    await expect(field).toBeInViewport();
+    await field.fill(valid);
+    await expect(preview).toBeEnabled();
+  }
+  await finish.click();
+  await expect(flow).toBeHidden();
+  await open.click();
+  await button('选择节点 fallback_1 FALLBACK').click();
+  await expect(count).toHaveValue('0');
+  await expect(length).toHaveValue('');
+  await expect(confidence).toHaveValue('0.99999999999999999');
+  await button('选择节点 fallback_1.primary TOOL').click();
+  await choose(page, flow.getByRole('combobox', { name: 'Tool 版本' }), 'expression.eval@1');
+  await button('添加 Tool 输入 value').click();
+  await choose(page, flow.getByRole('combobox', { name: 'Tool 输入 value 绑定类型' }), '表达式');
+  await preview.click();
+  await expect(flow).toContainText('编译预览通过');
+  await finish.click();
+  await drawer.getByRole('button', { name: '保存草稿' }).click();
+  await expect(drawer).toContainText('本次尚未校验');
+  await drawer.getByRole('button', { name: '取消' }).click();
+  await edit.click();
+  await stageTab.click();
+  await open.click();
+  await button('选择节点 fallback_1 FALLBACK').click();
+  await expect(confidence).toHaveValue('0.99999999999999999');
+  await expect(count).toHaveValue('0');
+  await confidence.fill('-1e-400');
+  await expect(preview).toBeDisabled();
+  await enable.click();
+  await expect(confidence).toBeHidden();
+  await expect(preview).toBeEnabled();
+  await enable.click();
+  await expect(confidence).toHaveValue('');
+});
+
+test('备用分支验收按所在分支定位，同名字段互不覆盖', async ({ consolePage: page }) => {
+  const { flow, button, open } = await editFlow(page, true);
+  await button('添加节点').click();
+  await button('选择 FALLBACK 节点').click();
+  await button('添加节点').click();
+  await button('选择 SEQUENCE 节点').click();
+  const select = async () => {
+    await flow.getByText('节点库', { exact: true }).click();
+    await expect(flow.getByRole('radio', { name: '节点库' })).toBeChecked();
+    await button('选择节点 fallback_1 FALLBACK').click();
+  };
+  await select();
+  const confidence = (branch: number) =>
+    flow.getByRole('textbox', { name: '分支 ' + branch + ' 备用验收 最低置信度', exact: true });
+  for (const [index, value] of [
+    [1, '0.2'],
+    [2, '1.001']
+  ] as const) {
+    await flow.getByRole('switch', { name: '分支 ' + index + ' 质量验收' }).click();
+    await confidence(index).fill(value);
+  }
+  const finish = button('完成编排');
+  await finish.click();
+  await expect(confidence(2)).toBeFocused({ timeout: 2000 });
+  await expect(confidence(2)).toBeInViewport();
+  await expect(flow).toContainText('分支 2 最低置信度');
+  await confidence(2).fill('100e-2');
+  await finish.click();
+  await expect(flow).toBeHidden();
+  await open.click();
+  await select();
+  await expect(confidence(1)).toHaveValue('0.2');
+  await expect(confidence(2)).toHaveValue('100e-2');
+});

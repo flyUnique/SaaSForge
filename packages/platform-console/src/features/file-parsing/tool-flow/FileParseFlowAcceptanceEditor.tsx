@@ -1,3 +1,5 @@
+import { maxInt32 } from '../../../shared/utils/int32';
+import { acceptanceField } from './fileParseFlowEditorDiagnostics';
 import { Input, InputNumber, Space, Switch, Typography } from 'antd';
 import type { FileParseFlowAcceptance } from '../../../entities/file-parsing/toolFlowTypes';
 import type { FileParseExpressionProvider } from '../../../shared/api/fileParsingToolFlowApi';
@@ -5,6 +7,7 @@ import { FileParseEvalEditor } from './FileParseEvalEditor';
 import { defaultFlowCondition } from './fileParseToolFlowModel';
 export function FileParseFlowAcceptanceEditor({
   label,
+  branchIndex = 0,
   value,
   onChange,
   providers,
@@ -12,6 +15,7 @@ export function FileParseFlowAcceptanceEditor({
   onValidityChange
 }: {
   label: string;
+  branchIndex?: number;
   value: FileParseFlowAcceptance;
   onChange: (value: FileParseFlowAcceptance) => void;
   providers: FileParseExpressionProvider[];
@@ -38,8 +42,11 @@ export function FileParseFlowAcceptanceEditor({
         最少字段数
         <InputNumber
           aria-label={`${label} 最少字段数`}
-          min={0}
-          value={value.minimumFieldCount}
+          data-flow-field={acceptanceField(branchIndex, 'minimumFieldCount')}
+          inputMode="numeric"
+          aria-valuemin={0}
+          aria-valuemax={maxInt32}
+          value={value.minimumFieldCount ?? null}
           disabled={disabled}
           onChange={(minimumFieldCount) => {
             const rest = { ...value };
@@ -52,8 +59,11 @@ export function FileParseFlowAcceptanceEditor({
         最少文本长度
         <InputNumber
           aria-label={`${label} 最少文本长度`}
-          min={0}
-          value={value.minimumTextLength}
+          data-flow-field={acceptanceField(branchIndex, 'minimumTextLength')}
+          inputMode="numeric"
+          aria-valuemin={0}
+          aria-valuemax={maxInt32}
+          value={value.minimumTextLength ?? null}
           disabled={disabled}
           onChange={(minimumTextLength) => {
             const rest = { ...value };
@@ -66,6 +76,7 @@ export function FileParseFlowAcceptanceEditor({
       </Space>
       <Input
         aria-label={`${label} 最低置信度`}
+        data-flow-field={acceptanceField(branchIndex, 'minimumConfidence')}
         placeholder="0–1，留空不限制"
         value={value.minimumConfidence ?? ''}
         disabled={disabled}

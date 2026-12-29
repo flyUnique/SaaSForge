@@ -456,7 +456,8 @@ export function FileParseFlowNodeInspector({
                     }}
                   >
                     <FileParseFlowAcceptanceEditor
-                      label="备用验收"
+                      label={`分支 ${index + 1} 备用验收`}
+                      branchIndex={index}
                       value={node.attempts[index].acceptance!}
                       {...branchBindingProps(branch, 'acceptance')}
                       onChange={(acceptance) =>

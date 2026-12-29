@@ -1,5 +1,6 @@
 import type { FileParseToolOption } from '../../../shared/api/fileParsingToolFlowApi';
-import { flowNodeLimits } from '../../../shared/api/fileParsingToolFlowContract';
+import { isNonNegativeInt32 } from '../../../shared/utils/int32';
+import { flowNodeLimits, validFlowConfidence } from '../../../shared/api/fileParsingToolFlowContract';
 import type { FileParseFlowDefinition, FileParseFlowNode } from '../../../entities/file-parsing/toolFlowTypes';
 import type { JsonEntry } from '../../../shared/ui/JsonEditor/jsonObjectEditorModel';
 import {
@@ -10,11 +11,17 @@ import {
   validateFlowModel,
   type FlowEditorKeys
 } from './fileParseToolFlowModel';
+type AcceptanceField = 'minimumFieldCount' | 'minimumTextLength' | 'minimumConfidence';
+export function acceptanceField(index: number, field: AcceptanceField) {
+  return `attempt-${index}-${field}` as const;
+}
+
 type NodeLimitField = keyof typeof flowNodeLimits;
-export type FlowEditorProblem = { key: string; message: string; field?: 'id' | NodeLimitField };
+type LimitField = NodeLimitField | ReturnType<typeof acceptanceField>;
+export type FlowEditorProblem = { key: string; message: string; field?: 'id' | LimitField };
 
 export function nodeLimitProblems(node: FileParseFlowNode, tools: FileParseToolOption[]) {
-  const issues: Array<{ field: NodeLimitField; message: string }> = [];
+  const issues: Array<{ field: LimitField; message: string }> = [];
   function check(field: NodeLimitField, label: string, value: number, maximum: number = flowNodeLimits[field]) {
     if (!Number.isInteger(value) || value < 1 || value > maximum) {
       const range = maximum === 1 ? '1' : `1 至 ${maximum} 的整数`;
@@ -26,6 +33,20 @@ export function nodeLimitProblems(node: FileParseFlowNode, tools: FileParseToolO
   } else if (node.type === 'FOREACH') {
     check('parallelism', '页并发上限', node.parallelism);
     if (node.maximumItems !== undefined) check('maximumItems', '集合项数上限', node.maximumItems);
+  } else if (node.type === 'FALLBACK') {
+    node.attempts.forEach(({ acceptance }, index) => {
+      if (!acceptance) return;
+      function reject(field: AcceptanceField, message: string) {
+        issues.push({ field: acceptanceField(index, field), message: `${node.id} 的分支 ${index + 1} ${message}` });
+      }
+      const { minimumFieldCount, minimumTextLength, minimumConfidence } = acceptance;
+      if (minimumFieldCount !== undefined && !isNonNegativeInt32(minimumFieldCount))
+        reject('minimumFieldCount', '最少字段数必须为 0 至 2147483647 的整数');
+      if (minimumTextLength !== undefined && !isNonNegativeInt32(minimumTextLength))
+        reject('minimumTextLength', '最少文本长度必须为 0 至 2147483647 的整数');
+      if (minimumConfidence !== undefined && !validFlowConfidence(minimumConfidence))
+        reject('minimumConfidence', '最低置信度必须为 0 至 1 的数值');
+    });
   }
   return issues;
 }

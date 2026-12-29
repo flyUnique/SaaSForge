@@ -127,3 +127,24 @@ describe('typed Tool Flow source contract', () => {
     ).toThrow();
   });
 });
+
+describe('fallback quality acceptance', () => {
+  const acceptance = (fields: string) => parseFileParseFlowDefinition(parseJsonSource(flow(
+    `{"type":"FALLBACK","id":"choose","attempts":[{"code":"primary","body":${tool()},"acceptance":{"requiredPaths":[],${fields}}}],"continueOn":{"qualityRejected":true,"contentReasons":[]}}`
+  )));
+  it.each(['minimumFieldCount', 'minimumTextLength'])('bounds %s to a nonnegative int32', field => {
+    for (const value of ['-1', '1.5', '2147483648']) {
+      expect(() => acceptance(`"${field}":${value}`)).toThrow();
+    }
+    expect(serializeFileParseFlowDefinition(acceptance(`"${field}":2147483647`))).toContain(`"${field}":2147483647`);
+  });
+
+  it.each(['1.0000000000000000001', '-1e-400', '10000000000000001e-16'])('rejects %s without rounding', confidence => {
+    expect(() => acceptance('"minimumConfidence":' + confidence)).toThrow();
+  });
+
+  it.each(['0', '1.00', '100e-2', '0.9999999999999999999','1e-400'])('round trips %s verbatim', confidence => {
+    const field = '"minimumConfidence":' + confidence;
+    expect(serializeFileParseFlowDefinition(acceptance(field))).toContain(field);
+  });
+});

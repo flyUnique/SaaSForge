@@ -9,6 +9,8 @@ import type {
   FileParseFlowReference
 } from '../../entities/file-parsing/toolFlowTypes';
 import { parseJsonSource, type JsonSourceNode } from '../utils/jsonSource';
+import { decimalParts } from '../utils/jsonNumber';
+import { maxInt32 } from '../utils/int32';
 import * as w from './wire';
 
 export type {
@@ -186,6 +188,15 @@ function condition(source: JsonSourceNode): FileParseFlowEval {
     fail('BOOLEAN condition');
   return value;
 }
+// The service compares a BigDecimal. A JS number can round values just over 1 to 1
+// or underflow a negative exponent to -0 before the comparison.
+export function validFlowConfidence(token: string) {
+  if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(token)) return false;
+  const { digits, power } = decimalParts(token);
+  if (digits.startsWith('-') || !Number.isSafeInteger(power)) return false;
+  return digits === '0' || digits.length + power <= 0 || (digits === '1' && power === 0);
+}
+
 function acceptance(source: JsonSourceNode): FileParseFlowAcceptance {
   const fields = closed(
     source,
@@ -204,20 +215,11 @@ function acceptance(source: JsonSourceNode): FileParseFlowAcceptance {
       pointer(JSON.parse(value.literal))
     );
   if (fields.minimumFieldCount)
-    result.minimumFieldCount = field(source, 'minimumFieldCount', w.integer);
+    result.minimumFieldCount = field(source, 'minimumFieldCount', integerBetween(0, maxInt32));
   if (fields.minimumTextLength)
-    result.minimumTextLength = field(source, 'minimumTextLength', w.integer);
+    result.minimumTextLength = field(source, 'minimumTextLength', integerBetween(0, maxInt32));
   if (fields.minimumConfidence) {
-    const number = Number(fields.minimumConfidence.literal);
-    if (
-      !Number.isFinite(number) ||
-      number < 0 ||
-      number > 1 ||
-      !/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(
-        fields.minimumConfidence.literal
-      )
-    )
-      fail('confidence');
+    if (!validFlowConfidence(fields.minimumConfidence.literal)) fail('confidence');
     result.minimumConfidence = fields.minimumConfidence.literal;
   }
   if (fields.expression) result.expression = condition(fields.expression);
@@ -446,6 +448,7 @@ export function serializeFileParseFlowBinding(
   }
 }
 function acceptanceSource(value: FileParseFlowAcceptance): string {
+  if (value.minimumConfidence !== undefined && !validFlowConfidence(value.minimumConfidence)) fail('confidence');
   return objectSource({
     ...(value.requiredPaths !== undefined
       ? { requiredPaths: encode(value.requiredPaths) }
