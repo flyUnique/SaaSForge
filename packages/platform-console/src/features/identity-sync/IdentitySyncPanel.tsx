@@ -16,6 +16,10 @@ import { formatDateTime } from '../../shared/utils/dateTime';
 import { IdentityBindingDialog } from './IdentityBindingDialog';
 import { IdentitySyncRunDetails, syncStatusLabels } from './IdentitySyncRunDetails';
 
+function needsReadback(reason: unknown) {
+  return !(reason instanceof ApiError) || reason.kind === 'network' || reason.kind === 'server' || reason.status === 409;
+}
+
 export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: boolean; canBind: boolean; canUnbind: boolean }) {
   const requests = useRequestEpoch(), lock = useSubmissionLock();
   const [sources, setSources] = useState<Awaited<ReturnType<typeof api.listDirectorySources>>>(), [source, setSource] = useState<string>();
@@ -24,6 +28,7 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
   const [runQuery, setRunQuery] = useState({ pageNo: 1, pageSize: 20 }), [identityQuery, setIdentityQuery] = useState({ pageNo: 1, pageSize: 20 });
   const [keyword, setKeyword] = useState(''), [filter, setFilter] = useState(''), [detail, setDetail] = useState<string>();
   const binding = useDialogTarget<DirectoryIdentity>();
+  const [bindingNotice, setBindingNotice] = useState('');
   const [unconfirmed, setUnconfirmed] = useState(() => new Map<string, string>());
   const retryId = source ? unconfirmed.get(source) : undefined;
   const startButton = useRef<HTMLButtonElement>(null);
@@ -44,8 +49,13 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
   }, [requests, runQuery]);
   const loadIdentities = useCallback(async () => {
     const current = requests.begin('identities'); if (!source) { setIdentities(undefined); return; }
-    setIdentityLoading(true); setIdentityError('');
-    try { const result = await api.pageDirectoryIdentityCandidates(source, { ...identityQuery, keyword: filter }); if (current()) setIdentities(result); }
+    setIdentityLoading(true); setIdentityError(''); setBindingNotice('');
+    try {
+      const result = await api.pageDirectoryIdentityCandidates(source, { ...identityQuery, keyword: filter });
+      if (!current()) return;
+      setIdentities(result);
+      return result;
+    }
     catch { if (current()) setIdentityError('来源身份加载失败'); } finally { if (current()) setIdentityLoading(false); }
   }, [requests, source, identityQuery, filter]);
   useEffect(() => { void loadSources(); }, [loadSources]);
@@ -92,11 +102,45 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
       }
     });
   }
-  function unbind(identityId: string) {
+  async function readBinding(identity: DirectoryIdentity) {
+    const result = await loadIdentities();
+    return result?.items.find(row => row.identityId === identity.identityId &&
+      row.sourceCode === identity.sourceCode && row.externalUuid === identity.externalUuid);
+  }
+
+  async function checkBinding(identity: DirectoryIdentity, userId: string, reason: unknown) {
+    if (!needsReadback(reason)) return 'rejected';
+    const current = requests.begin('action');
+    const row = await readBinding(identity);
+    if (!current()) return 'closed';
+    if (row?.status === 'ACTIVE' && row.bindingStatus === 'UNBOUND') return 'unbound';
+    if (!row || row.status !== 'ACTIVE' || row.bindingStatus !== 'BOUND' || row.userId !== userId) {
+      setBindingNotice('未能确认所选用户的关联，请核对当前来源身份。');
+    }
+    binding.handoff();
+    return 'closed';
+  }
+
+  function unbind(identity: DirectoryIdentity) {
     if (!canUnbind) return;
-    void lock.run(async () => { const current = requests.begin('action'); setActionError('');
-      try { await api.unbindDirectoryIdentity(identityId); if (current()) void loadIdentities(); }
-      catch { if (current()) setActionError('解绑失败，请刷新身份状态后重试'); }
+    void lock.run(async () => {
+      const current = requests.begin('action');
+      setBindingNotice('');
+      try {
+        await api.unbindDirectoryIdentity(identity.identityId);
+        if (current()) void loadIdentities();
+      } catch (reason) {
+        if (!current()) return;
+        if (!needsReadback(reason)) {
+          setBindingNotice('解绑失败，请刷新身份状态后重试');
+          return;
+        }
+        const row = await readBinding(identity);
+        if (!current() || row?.bindingStatus === 'UNBOUND') return;
+        setBindingNotice(row
+          ? '当前仍有关联，请核对本地用户后再尝试解绑。'
+          : '未能确认解绑结果，请重新查询来源身份。');
+      }
     });
   }
   return <Space direction="vertical" style={{ width: '100%' }}>
@@ -124,6 +168,7 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
             onClick={() => { returnTo.current = run.runId; setDetail(run.runId); }}
           >查看详情</Button> }]}
         pagination={{ ...runQuery, total: runs?.total ?? 0, onChange: (pageNo, pageSize) => setRunQuery({ pageNo, pageSize }) }} />
+      {bindingNotice && <Alert type="warning" showIcon message={bindingNotice} />}
       <DataTableShell
         recordLayout={{ title: 'externalUuid', status: 'status' }}
         regionRef={identitiesRegion}
@@ -137,7 +182,7 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
         dataSource={(identities?.items ?? []).map(identity => ({ ...identity, id: identity.identityId }))}
         columns={[{ title: '来源 UUID', dataIndex: 'externalUuid' }, { title: '本地用户', key: 'user', render: (_, identity) => identity.displayName ?? identity.username ?? '尚未绑定' },
           { title: '来源状态', key: 'status', render: (_, identity) => identity.status === 'ACTIVE' ? '在职' : '已离职' }, { title: '维护方式', key: 'maintenance', render: (_, identity) => identity.maintenanceMode === 'DIRECTORY_MANAGED' ? '目录管理用户' : '仅登录身份关联' },
-          { title: '操作', key: 'actions', render: (_, identity) => identity.bindingStatus === 'UNBOUND' ? canBind && identity.status === 'ACTIVE' && <Button disabled={lock.pending} onClick={() => binding.show(identity)}>绑定用户</Button> : canUnbind && <ActionPopconfirm title="解绑后，该来源的登录会话将失效，是否继续？" onConfirm={() => unbind(identity.identityId)}><Button disabled={lock.pending} danger>解绑</Button></ActionPopconfirm> }]}
+          { title: '操作', key: 'actions', render: (_, identity) => identity.bindingStatus === 'UNBOUND' ? canBind && identity.status === 'ACTIVE' && <Button disabled={lock.pending} onClick={() => binding.show(identity)}>绑定用户</Button> : canUnbind && <ActionPopconfirm title="解绑后，该来源的登录会话将失效，是否继续？" onConfirm={() => unbind(identity)}><Button disabled={lock.pending} danger>解绑</Button></ActionPopconfirm> }]}
         pagination={{ ...identityQuery, total: identities?.total ?? 0, onChange: (pageNo, pageSize) => setIdentityQuery({ pageNo, pageSize }) }} />
     </>}
     {binding.value && (
@@ -152,6 +197,7 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
             });
           }
         }}
+        onBindingFailure={checkBinding}
         onBound={() => { binding.handoff(); void loadIdentities(); }}
       />
     )}

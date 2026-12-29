@@ -235,6 +235,83 @@ test('身份绑定换关键词清空已选用户与上次分页，取消后重�
   await expect(dialog).toBeHidden();
 });
 
+for (const phase of ['send', 'response'] as const) {
+  test('来源身份绑定和解绑中断后以当前关联为准，保留原筛选并且不自动重发 · ' + phase, async ({ consolePage: page }) => {
+    await openMenu(page, '/platform/user-sync');
+    const main = page.locator('main');
+    const identities = main.getByRole('region', { name: '来源身份与本地用户' });
+    const query = main.getByLabel('搜索来源身份');
+    await query.fill('30100');
+    await query.press('Enter');
+    const row = identities.locator('tr[data-row-key]');
+    await expect(row).toHaveCount(1);
+    const attach = row.getByRole('button', { name: '绑定用户' });
+    const detach = row.getByRole('button', { name: '解绑' });
+    await attach.click();
+    const dialog = page.getByRole('dialog', { name: '绑定本地用户' });
+    const search = dialog.getByLabel('搜索本地用户');
+    await search.fill('employee3');
+    await search.press('Enter');
+    const selected = dialog.getByRole('radio', { name: '李言（employee3）' });
+    await selected.check();
+    const confirm = dialog.getByRole('button', { name: '确认绑定' });
+    await interrupt(page, /\/identity-sync\/bindings$/, phase);
+    await confirm.click();
+    if (phase === 'send') {
+      await expect(dialog).toContainText('尚未绑定');
+      await expect(selected).toBeChecked();
+      await expect(confirm).toBeEnabled();
+      await expect(row).toContainText('尚未绑定');
+      await confirm.click();
+    }
+    await expect(dialog).toBeHidden();
+    await expect(row).toContainText('李言');
+    await expect(identities).toBeFocused();
+    const unlink = async () => {
+      await detach.click();
+      await page
+        .locator('.ant-popover:visible')
+        .getByRole('button', { name: /确\s*定/ })
+        .click();
+    };
+    await interrupt(page, /\/identity-sync\/bindings\/\d+$/, phase, 'DELETE');
+    await unlink();
+    if (phase === 'send') {
+      await expect(main).toContainText('当前仍有关联');
+      await expect(row).toContainText('李言');
+      await unlink();
+    }
+    await expect(row).toContainText('尚未绑定');
+    await expect(attach).toBeEnabled();
+    await expect(query).toHaveValue('30100');
+    await expect(main).not.toContainText('解绑失败');
+    await expect(main).not.toContainText('当前仍有关联');
+  });
+}
+
+test('绑定回执与首次回查都中断时返回来源列表，重试只读取不重复绑定', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/user-sync');
+  const identities = page.getByRole('region', { name: '来源身份与本地用户' });
+  const row = identities.locator('tr[data-row-key]').filter({ hasText: '30100' });
+  await row.getByRole('button', { name: '绑定用户' }).click();
+  const dialog = page.getByRole('dialog', { name: '绑定本地用户' });
+  const search = dialog.getByLabel('搜索本地用户');
+  await search.fill('employee3');
+  await search.press('Enter');
+  await dialog.getByRole('radio', { name: '李言（employee3）' }).check();
+  await interrupt(page, /\/identity-sync\/identities$/, 'send', 'GET');
+  await interrupt(page, /\/identity-sync\/bindings$/, 'response');
+  await dialog.getByRole('button', { name: '确认绑定' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('main')).toContainText('未能确认所选用户的关联');
+  await expect(identities).toContainText('来源身份加载失败');
+  await expect(identities).toBeFocused();
+  await identities.getByRole('button', { name: '重试' }).click();
+  await expect(row).toContainText('李言');
+  await expect(row.getByRole('button', { name: '解绑' })).toBeEnabled();
+  await expect(page.locator('main')).not.toContainText('未能确认所选用户的关联');
+});
+
 test('手动重绑为仅登录关联，目录来源独立，来源筛选仅匹配 UUID', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/user-sync');
   const main = page.locator('main');

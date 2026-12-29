@@ -10,7 +10,7 @@ import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 
 export function IdentityBindingDialog({
-  identity, open = true, afterClose, focusTriggerAfterClose = true, onClose, onBound
+  identity, open = true, afterClose, focusTriggerAfterClose = true, onClose, onBound, onBindingFailure
 }: {
   identity: DirectoryIdentity;
   open?: boolean;
@@ -18,6 +18,8 @@ export function IdentityBindingDialog({
   focusTriggerAfterClose?: boolean;
   onClose: () => void;
   onBound: () => void;
+  onBindingFailure?: (identity: DirectoryIdentity, userId: string, reason: unknown) =>
+    Promise<'unbound' | 'closed' | 'rejected'>;
 }) {
   const searchInput = useRef<InputRef>(null);
   const requests = useRequestEpoch(), lock = useSubmissionLock();
@@ -53,7 +55,12 @@ export function IdentityBindingDialog({
     void lock.run(async () => {
       const current = requests.begin('bind'); setError('');
       try { await bindDirectoryIdentity(identity.sourceCode, identity.externalUuid, selected); if (current()) onBound(); }
-      catch { if (current()) setError('绑定失败，请检查用户状态或身份冲突后重试'); }
+      catch (reason) {
+        if (!current()) return;
+        const result = await onBindingFailure?.(identity, selected, reason);
+        if (!current() || result === 'closed') return;
+        setError(result === 'unbound' ? '当前尚未绑定，已保留所选用户，请确认后重试。' : '绑定失败，请检查用户状态或身份冲突后重试');
+      }
     });
   }
   return (
