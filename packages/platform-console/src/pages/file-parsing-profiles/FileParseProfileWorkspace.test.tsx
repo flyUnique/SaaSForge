@@ -68,10 +68,10 @@ it('retains unfinished fields on canceled browser Back and restores source filte
 });
 it('blocks browser Back during a pending save and sends the precise draft CAS', async () => {
  let finish!: (version: FileParseProfileVersion) => void; const save = vi.spyOn(api, 'saveFileParseProfileDraft').mockImplementation(() => new Promise<Awaited<ReturnType<typeof api.saveFileParseProfileDraft>>>(resolve => { finish = resolve; }));
- const { router } = setup(); await screen.findByLabelText('最大页数'); fireEvent.change(screen.getByLabelText('最大页数'), { target: { value: '321' } });
+ const { router } = setup(); await screen.findByLabelText('最大页数'); fireEvent.change(screen.getByLabelText('最大页数'), { target: { value: '121' } });
  await userEvent.click(screen.getByRole('button', { name: '保存草稿' })); await waitFor(() => expect(save).toHaveBeenCalledWith('documents', expect.objectContaining({ expectedVersionNo: '9007199254740993007' })));
  act(() => { void router.navigate(-1); }); await waitFor(() => expect([...router.state.blockers.values()].every(blocker => blocker.state === 'unblocked')).toBe(true)); expect(screen.getByLabelText('当前位置')).toHaveTextContent('/editor');
- expect(screen.queryByRole('button', { name: /离\s*开/ })).not.toBeInTheDocument(); expect(screen.getByLabelText('最大页数')).toHaveValue('321');
+ expect(screen.queryByRole('button', { name: /离\s*开/ })).not.toBeInTheDocument(); expect(screen.getByLabelText('最大页数')).toHaveValue('121');
  await act(async () => finish(draft));
 });
 it('clears old-owner direct detail and discards a late old-owner load', async () => {

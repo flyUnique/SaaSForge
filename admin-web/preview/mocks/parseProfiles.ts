@@ -7,6 +7,7 @@ import {
   defaultRoutePolicyCode,
   isFlowHost,
   NON_SKIPPABLE_STAGES,
+  profileLimits,
   REQUIRED_STAGES
 } from '../../../packages/platform-console/src/features/file-parsing/profile-editor/fileParseProfileEditorOptions';
 import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
@@ -17,6 +18,7 @@ import {
   domainLong,
   MockFailure,
   nextRevision,
+  objectValue,
   parseExactCommand,
   record,
   type DemoRequest,
@@ -74,8 +76,25 @@ export type Profile = {
   draftVersion?: Version;
   versions: Version[];
 };
+function validateLimits(data: Fields) {
+  const input = objectValue(data.inputPolicy, '输入策略');
+  const quality = objectValue(data.qualityPolicy, '质量策略');
+  const review = objectValue(data.reviewPolicy, '审核策略');
+  const retention = objectValue(data.retentionPolicy, '留存策略');
+  function check(value: unknown, label: string, max: number, min = 1) {
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max)
+      throw new MockFailure(`${label}必须是 ${min} 至 ${max} 的整数`);
+  }
+  check(domainLong(input.maxBytes), '最大文件字节数', profileLimits.maxBytes);
+  check(input.maxPages, '最大页数', profileLimits.maxPages);
+  check(domainLong(input.maxPixelsPerPage), '单页最大像素', profileLimits.maxPixelsPerPage);
+  check(quality.minQualityScore, '最低质量分', profileLimits.maxQualityScore, 0);
+  check(retention.intermediateDays, '中间产物保留天数', profileLimits.intermediateDays);
+  if (review.required !== true) throw new MockFailure('必须开启人工审核');
+  return input;
+}
 function definition(data: Fields) {
-  const policy = data.inputPolicy as Fields;
+  const policy = validateLimits(data);
   return {
     stageConfig: data.stageConfig as Fields[],
     outputSchema: data.outputSchema,
@@ -129,6 +148,7 @@ function validate(draft: Version) {
   if (draft.stageConfig.reduce((sum, row) => sum + Number(row.weight), 0) !== 100)
     errors.push('阶段权重合计必须为 100');
   try {
+    validateLimits(draft);
     validateFlows(draft.stageConfig);
   } catch (error) {
     errors.push(error instanceof Error ? error.message : 'Flow 校验失败');

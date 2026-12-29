@@ -1,7 +1,7 @@
 import { Form, InputNumber } from 'antd';
 import type { FormItemProps, InputNumberProps } from 'antd';
 
-type Props = Pick<FormItemProps, 'name' | 'label' | 'dependencies' | 'extra' | 'rules'> & {
+type Props = Pick<FormItemProps, 'name' | 'label' | 'dependencies' | 'extra' | 'rules' | 'style'> & {
   min?: number;
   max: number;
   inputProps?: Pick<InputNumberProps, 'aria-label' | 'disabled' | 'style'>;

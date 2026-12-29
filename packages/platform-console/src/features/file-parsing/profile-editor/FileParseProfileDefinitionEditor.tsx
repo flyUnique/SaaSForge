@@ -1,3 +1,4 @@
+import { IntegerFormItem } from '../../../shared/design/IntegerFormItem';
 import { keepRequiredOnCombobox } from '../../../shared/design/keepRequiredOnCombobox';
 import { literalEntry, schemaEntryErrors } from '../../../shared/ui/JsonEditor/jsonSchemaEditorModel';
 import type { FileParseFlowDefinition } from '../../../entities/file-parsing/toolFlowTypes';
@@ -41,12 +42,17 @@ import {
   isFlowHost,
   type FileParseProfileDefinitionFormValue,
   mbToBytes,
+  profileLimits,
   parseProcessorKey,
   processorsForStage,
   stageLabel,
   stageWeightTotal,
   withAutoAllocatedWeights
 } from './fileParseProfileEditorOptions';
+
+const minSizeMb = bytesToMb(1);
+const maxSizeMb = bytesToMb(profileLimits.maxBytes);
+const fullWidth = { style: { width: '100%' } };
 
 export type FileParseProfileDefinitionEditorHandle = {
   validate: () => Promise<FileParseProfileDefinitionFormValue>;
@@ -302,27 +308,31 @@ export const FileParseProfileDefinitionEditor = forwardRef<
             <Form.Item
               name="maxBytesMb"
               label="最大文件大小 (MB)"
-              rules={[{ required: true, type: 'number', min: 0.01, message: '请输入有效大小' }]}
+              rules={[{
+                required: true,
+                type: 'number',
+                min: minSizeMb,
+                max: maxSizeMb,
+                message: `请输入 1 字节至 ${maxSizeMb} MB 的文件大小`
+              }]}
               style={{ minWidth: 0, flex: '1 1 180px' }}
             >
-              <InputNumber min={0.01} step={0.5} precision={2} style={{ width: '100%' }} />
+              <InputNumber inputMode="decimal" aria-valuemin={minSizeMb} aria-valuemax={maxSizeMb} step={0.5} {...fullWidth} />
             </Form.Item>
-            <Form.Item
+            <IntegerFormItem
               name="maxPages"
               label="最大页数"
-              rules={[{ required: true, type: 'number', min: 1, message: '请输入最大页数' }]}
+              max={profileLimits.maxPages}
               style={{ minWidth: 0, flex: '1 1 140px' }}
-            >
-              <InputNumber min={1} precision={0} style={{ width: '100%' }} />
-            </Form.Item>
-            <Form.Item
+              inputProps={fullWidth}
+            />
+            <IntegerFormItem
               name="maxPixelsPerPage"
               label="单页最大像素"
-              rules={[{ required: true, type: 'number', min: 1, message: '请输入像素上限' }]}
+              max={profileLimits.maxPixelsPerPage}
               style={{ minWidth: 0, flex: '1 1 180px' }}
-            >
-              <InputNumber min={1} precision={0} style={{ width: '100%' }} />
-            </Form.Item>
+              inputProps={fullWidth}
+            />
           </div>
         </section>
 
@@ -393,16 +403,14 @@ export const FileParseProfileDefinitionEditor = forwardRef<
         <section hidden={currentPage !== 'quality'} aria-label="质量与留存配置">
           <Typography.Title level={2} className="console-section-heading" style={{ marginTop: 0 }}>质量与人审</Typography.Title>
           <div style={{ display: 'flex', flexWrap: 'wrap', width: '100%', gap: 16 }}>
-            <Form.Item
+            <IntegerFormItem
               name="minQualityScore"
               label="最低质量分"
-              rules={[
-                { required: true, type: 'number', min: 0, max: 100, message: '质量分需在 0–100' }
-              ]}
+              min={0}
+              max={profileLimits.maxQualityScore}
               style={{ minWidth: 0, flex: '1 1 160px' }}
-            >
-              <InputNumber min={0} max={100} precision={0} style={{ width: '100%' }} />
-            </Form.Item>
+              inputProps={fullWidth}
+            />
             <Form.Item
               name="reviewRequired"
               label="需要人工审核"
@@ -417,14 +425,13 @@ export const FileParseProfileDefinitionEditor = forwardRef<
 
           <Typography.Title level={2} className="console-section-heading" style={{ marginTop: 0 }}>留存策略</Typography.Title>
           <div style={{ display: 'flex', flexWrap: 'wrap', width: '100%', gap: 16 }}>
-            <Form.Item
+            <IntegerFormItem
               name="intermediateDays"
               label="中间产物保留天数"
-              rules={[{ required: true, type: 'number', min: 1, message: '请输入正整数天数' }]}
+              max={profileLimits.intermediateDays}
               style={{ minWidth: 0, flex: '1 1 180px' }}
-            >
-              <InputNumber min={1} precision={0} style={{ width: '100%' }} />
-            </Form.Item>
+              inputProps={fullWidth}
+            />
           </div>
         </section>
       </FileParseProfileSections>

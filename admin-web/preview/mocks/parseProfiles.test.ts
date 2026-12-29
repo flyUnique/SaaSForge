@@ -67,3 +67,45 @@ it('同一版草稿并发保存仅一次成功，发布后示例版本固定在 
     profileVersionId: profiles.demoVersion.profileVersionId
   });
 });
+
+it('越界配置不能新建、覆盖或发布草稿，合法的边界值按原始字节和修订号保存', async () => {
+  const profiles = createParseProfiles('12');
+  await profiles.handle(request(base + '/draft', 'POST'));
+  const item = profiles.get(demoCode);
+  const draft = item.draftVersion!;
+  const input = draft.inputPolicy as Fields;
+  const initial = { ...draft };
+  const update = (changes: Fields) =>
+    profiles.handle(request(base + '/draft', 'PUT', { ...draft, expectedVersionNo: draft.rowVersionNo, ...changes }));
+  for (const changes of [
+    { inputPolicy: { ...input, maxBytes: '52428801' } },
+    { inputPolicy: { ...input, maxPages: 201 } },
+    { inputPolicy: { ...input, maxPixelsPerPage: '40000001' } },
+    { inputPolicy: { ...input, maxPixelsPerPage: '1.5' } },
+    { qualityPolicy: { minQualityScore: 101 } },
+    { qualityPolicy: { minQualityScore: -1 } },
+    { reviewPolicy: { required: false } },
+    { retentionPolicy: { intermediateDays: 0 } },
+    { retentionPolicy: { intermediateDays: 8 } }
+  ]) {
+    expect(() =>
+      profiles.handle(request('/file-parsing/profiles', 'POST', { ...draft, profileCode: 'limit', ...changes }))
+    ).toThrow();
+    expect(() => update(changes)).toThrow();
+    expect(draft).toEqual(initial);
+  }
+  expect(profiles.profiles).toHaveLength(2);
+  await update({
+    inputPolicy: { ...input, maxBytes: '1', maxPages: 200, maxPixelsPerPage: '40000000' },
+    retentionPolicy: { intermediateDays: 7 },
+    qualityPolicy: { minQualityScore: 0 }
+  });
+  expect(draft).toMatchObject({
+    rowVersionNo: '1',
+    inputPolicy: { maxBytes: '1', maxPages: 200, maxPixelsPerPage: '40000000' }
+  });
+  draft.retentionPolicy = { intermediateDays: 8 };
+  expect(profiles.handle(request(base + '/draft/validate', 'POST'))).toMatchObject({ valid: false });
+  expect(() => profiles.handle(request(base + '/draft/publish', 'POST', { expectedVersionNo: '1' }))).toThrow();
+  expect(item.currentVersion?.versionNo).toBe(1);
+});

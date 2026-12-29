@@ -12,6 +12,15 @@ import type {
 } from '../../../entities/file-parsing/types';
 import { fileParseStageCodes } from '../../../entities/file-parsing/types';
 
+/** FileParsingProperties hard ceilings. A deployment can enforce lower limits. */
+export const profileLimits = {
+  maxBytes: 50 * 1024 * 1024,
+  maxPages: 200,
+  maxPixelsPerPage: 40_000_000,
+  maxQualityScore: 100,
+  intermediateDays: 7
+} as const;
+
 export type FileParseProfileDefinitionFormValue = {
   inputPolicy: FileParseInputPolicy;
   stageConfig: FileParseStageDefinition[];
@@ -221,7 +230,7 @@ export function createDefaultDefinitionFormValue(
       required: true
     },
     retentionPolicy: {
-      intermediateDays: 7
+      intermediateDays: profileLimits.intermediateDays
     }
   };
 }
@@ -261,7 +270,9 @@ export function stageWeightTotal(stages: FileParseStageDefinition[]): number {
 }
 
 export function bytesToMb(bytes: number): number {
-  return Math.round((bytes / (1024 * 1024)) * 100) / 100;
+  const mb = bytes / (1024 * 1024);
+  const display = Math.round(mb * 100) / 100;
+  return mbToBytes(display) === bytes ? display : mb;
 }
 
 export function mbToBytes(mb: number): number {

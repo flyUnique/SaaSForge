@@ -68,7 +68,7 @@ test('新配置逐区填写、保存并校验草稿，取消和确认发布，�
   await expect(modal.getByRole('region', { name: '输出结构配置' })).toBeVisible();
   await tab('质量与留存').click();
   await modal.getByLabel('最低质量分').fill('83');
-  await modal.getByLabel('中间产物保留天数').fill('23');
+  await modal.getByLabel('中间产物保留天数').fill('6');
   await tab('输入策略').click();
   await expect(modal.getByLabel('最大页数')).toHaveValue('42');
   await tab('质量与留存').click();
@@ -82,7 +82,7 @@ test('新配置逐区填写、保存并校验草稿，取消和确认发布，�
   await expect(pages).toHaveValue('42');
   await section('质量与留存');
   await expect(main.getByLabel('最低质量分')).toHaveValue('83');
-  await expect(main.getByLabel('中间产物保留天数')).toHaveValue('23');
+  await expect(main.getByLabel('中间产物保留天数')).toHaveValue('6');
   await section('输入策略');
   await pages.fill('44');
   await expect(button('校验草稿')).toBeDisabled();
@@ -161,7 +161,7 @@ test('跨区创建遇到缺少页数和重复编码时保留表单，修正后�
   };
   await pages.clear();
   await submit();
-  await expect(modal).toContainText('请输入最大页数');
+  await expect(modal).toContainText('请输入 1 至 200 的整数');
   await expect(pages).toBeFocused();
   await pages.fill('24');
   await submit();
@@ -497,7 +497,7 @@ test('人审开关校验定位、改正后清错，保留质量和留存设置',
   const review = drawer.getByRole('switch', { name: '需要人工审核' });
   await review.click();
   await drawer.getByLabel('最低质量分').fill('88');
-  await drawer.getByLabel('中间产物保留天数').fill('12');
+  await drawer.getByLabel('中间产物保留天数').fill('5');
   await drawer.getByRole('tab', { name: '输出结构' }).click();
   await save.click();
   await expect(review).toBeFocused();
@@ -510,7 +510,7 @@ test('人审开关校验定位、改正后清错，保留质量和留存设置',
   await save.click();
   await expect(page.getByText('草稿已保存')).toBeVisible();
   await expect(drawer.getByLabel('最低质量分')).toHaveValue('88');
-  await expect(drawer.getByLabel('中间产物保留天数')).toHaveValue('12');
+  await expect(drawer.getByLabel('中间产物保留天数')).toHaveValue('5');
 });
 
 test('完整阶段开关、处理器、路由策略和权重随创建与再次保存保持一致', async ({ consolePage: page }) => {
@@ -1201,4 +1201,81 @@ test('窄屏查询一完成就能点击编辑，收起筛选时首行操作不�
   await expect(edit).toBeFocused();
   await filters.click();
   await expect(keyword).toHaveValue('demo-batch');
+});
+
+test('解析配置新建与完整编辑跨区校验文件、页数、像素、质量和留存上限，失焦不改写输入', async ({
+  consolePage: page
+}) => {
+  const { main, modal, configure } = await newProfile(page);
+  await configure('limits-check', '解析限制验收');
+  const bytes = modal.getByLabel('最大文件大小 (MB)');
+  const pages = modal.getByLabel('最大页数');
+  const pixels = modal.getByLabel('单页最大像素');
+  const score = modal.getByLabel('最低质量分');
+  const days = modal.getByLabel('中间产物保留天数');
+  const tab = (name: string) => modal.getByRole('tab', { name, exact: true }).click();
+  const submit = modal.getByRole('button', { name: '创建草稿' });
+  await bytes.fill('50.001');
+  await pages.fill('0');
+  await pixels.fill('123.5');
+  await tab('质量与留存');
+  await score.fill('101');
+  await days.fill('8');
+  await submit.click();
+  await expect(bytes).toBeFocused();
+  await expect(bytes).toHaveValue('50.001');
+  await expect(pages).toHaveValue('0');
+  await expect(pixels).toHaveValue('123.5');
+  await expect(modal).toContainText('1 字节至 50 MB');
+  await expect(modal).toContainText('1 至 200 的整数');
+  await expect(modal).toContainText('1 至 40000000 的整数');
+  await bytes.fill('50');
+  await pages.fill('201');
+  await pixels.fill('40000001');
+  await tab('质量与留存');
+  await submit.click();
+  await expect(pages).toBeFocused();
+  await expect(pixels).toHaveAttribute('aria-invalid', 'true');
+  await pages.fill('200');
+  await pixels.fill('40000000');
+  await tab('质量与留存');
+  await submit.click();
+  await expect(score).toBeFocused();
+  await expect(score).toHaveValue('101');
+  await expect(days).toHaveValue('8');
+  await expect(modal).toContainText('0 至 100 的整数');
+  await expect(modal).toContainText('1 至 7 的整数');
+  await score.fill('0');
+  await days.fill('7');
+  await submit.click();
+  await expect(modal).toBeHidden();
+  await expect(main.getByLabel('最大文件大小 (MB)')).toHaveValue(/^50(?:\.0+)?$/);
+  await expect(main.getByLabel('最大页数')).toHaveValue('200');
+  await expect(main.getByLabel('单页最大像素')).toHaveValue('40000000');
+  const section = (name: string) =>
+    main.getByRole('menu', { name: '配置分区' }).getByRole('menuitem', { name, exact: true }).click();
+  await section('质量与留存');
+  const quality = main.getByLabel('最低质量分');
+  const retention = main.getByLabel('中间产物保留天数');
+  await expect(quality).toHaveValue('0');
+  await expect(retention).toHaveValue('7');
+  await quality.fill('99.5');
+  await retention.fill('0');
+  await section('输入策略');
+  const oneByte = '0.00000095367431640625';
+  const size = main.getByLabel('最大文件大小 (MB)');
+  await size.fill(oneByte);
+  const save = main.getByRole('button', { name: '保存草稿', exact: true });
+  await save.click();
+  await expect(quality).toBeFocused();
+  await expect(quality).toHaveValue('99.5');
+  await expect(retention).toHaveValue('0');
+  await quality.fill('100');
+  await retention.fill('1');
+  await save.click();
+  await expect(page.getByText('草稿已保存')).toBeVisible();
+  await expect(quality).toHaveValue('100');
+  await expect(retention).toHaveValue('1');
+  await section('输入策略');
+  await expect(size).toHaveValue(oneByte);
 });
