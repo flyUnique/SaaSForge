@@ -354,3 +354,45 @@ test('同一应用的固定附件和签名图片可跨租户预览，租户模�
   await expect(editor).toBeHidden();
   await expect(row.getByRole('button', { name: '预览/试发' })).toBeFocused();
 });
+
+test('上下文附件自动补齐预览变量，错误业务引用阻止预览，纠正后保留输入并解析文件', async ({ consolePage: page }) => {
+  const { editor, row, save, addFile, upload, attach } = await mailTemplate(page);
+  await addFile();
+  await upload(1);
+  await addFile();
+  await choose(page, editor.getByRole('combobox', { name: /邮件附件 2 来源/ }), '上下文文件变量');
+  for (const [key, value] of [
+    ['文件变量名', 'reportFile'],
+    ['业务角色', 'email_attachment'],
+    ['业务类型字段', 'bizType'],
+    ['业务 ID 字段', 'bizId'],
+    ['显示文件名', '回执.txt']
+  ])
+    await attach(2, key).fill(value);
+  await save();
+  await expect(editor).toBeHidden();
+  const id = await row.getAttribute('data-row-key');
+  expect(id).toMatch(/^\d+$/);
+  await row.getByText('编辑', { exact: true }).click();
+  const code = await attach(1, '文件编码').inputValue();
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeHidden();
+  await row.getByText('预览/试发').click();
+  const preview = () => editor.getByText('服务端预览').click();
+  const input = (name: string) => editor.getByRole('textbox', { name: new RegExp(name + ' · STRING') });
+  await expect(input('reportFile')).toBeVisible();
+  await preview();
+  await expect(editor).toContainText('请填写变量 reportFile');
+  await input('reportFile').fill(code);
+  await input('bizType').fill('message_template');
+  await input('bizId').fill('9900');
+  await preview();
+  await expect(editor).toContainText('无法解析必填邮件附件');
+  await expect(input('reportFile')).toHaveValue(code);
+  await input('bizId').fill(id!);
+  await preview();
+  await expect(editor).toContainText('回执.txt · text/plain · 已解析');
+  await expect(editor).not.toContainText('无法解析必填邮件附件');
+  await input('bizId').fill('9900');
+  await expect(editor).not.toContainText('回执.txt · text/plain · 已解析');
+});

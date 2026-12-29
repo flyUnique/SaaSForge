@@ -1,6 +1,9 @@
 import {
   buildTemplateChannelConfig, editableTemplateConfig, inactiveTemplateConfigKeys, templateEditorConfigIssue
 } from '../../features/messages/messageTemplateConfig';
+import {
+  type AttachmentVariableFields, extractTemplateVariableNames, schemaWithTemplateVariables, triggerVariableSchemaEntry
+} from '../../features/messages/messageTemplateVariables';
 import { NotificationCatalogNotice } from '../../features/messages/NotificationCatalogNotice';
 import type { CatalogProgress } from '../../features/messages/notificationCompositionModel';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
@@ -63,15 +66,10 @@ import { NotificationTemplatePreview } from './NotificationTemplatePreview';
 
 
 type EmailSignatureMode = 'NONE' | 'ACCOUNT_DEFAULT' | 'TEMPLATE_CUSTOM';
-type EmailAttachmentSource = 'STATIC_FILE' | 'CONTEXT_FILE';
+type EmailAttachmentSource = NonNullable<AttachmentVariableFields['source']>;
 
-type EmailAttachmentFormItem = NotificationFileSelection & {
-  source?: EmailAttachmentSource;
-  variableName?: string;
+type EmailAttachmentFormItem = NotificationFileSelection & AttachmentVariableFields & {
   displayName?: string;
-  required?: boolean;
-  bizTypeField?: string;
-  bizIdField?: string;
   bizRole?: string;
 };
 
@@ -341,7 +339,8 @@ export function MessageTemplateModal({
     nextVariablesSchema = schemaWithTemplateVariables(
       nextVariablesSchema,
       [values.subjectTemplate, values.bodyTemplate, values.emailSignatureContentTemplate],
-      selectedTriggerVariables
+      selectedTriggerVariables,
+      includesEmail ? values.emailAttachments : undefined
     );
     const { config, providerTemplateId } = buildTemplateChannelConfig(nextConfigPayload, values, parameterKeys);
     if (includesEmail) config.email = buildEmailConfig(values);
@@ -894,7 +893,7 @@ export function MessageTemplateModal({
             ) : null}
             <Form.Item
               label="邮件附件"
-              extra="固定附件用于服务说明等模板文件；上下文附件从事件变量读取 fileCode/fileId，并按业务绑定校验。"
+              extra="上下文附件按业务绑定校验。保存时自动补齐文件变量、业务类型和业务 ID 的定义，保留已有变量设置。"
             >
               <Form.List name="emailAttachments">
                 {(fields, { add, remove }) => (
@@ -1443,56 +1442,8 @@ function mergeTemplateVariableDefinitions(fields: TriggerVariableDefinition[]) {
   });
 }
 
-function schemaWithTemplateVariables(
-  current: Record<string, unknown>,
-  templateValues: Array<string | undefined>,
-  triggerVariables: TriggerVariableDefinition[]
-) {
-  const variableNames = extractTemplateVariableNames(templateValues);
-  if (variableNames.length === 0) {
-    return current;
-  }
-  const nextSchema = { ...current };
-  variableNames.forEach((fieldName) => {
-    if (Object.prototype.hasOwnProperty.call(nextSchema, fieldName)) {
-      return;
-    }
-    const triggerVariable = triggerVariables.find((field) => field.fieldName === fieldName);
-    nextSchema[fieldName] = triggerVariable
-      ? triggerVariableSchemaEntry(triggerVariable)
-      : defaultTemplateVariableSchemaEntry();
-  });
-  return nextSchema;
-}
-
-function extractTemplateVariableNames(templateValues: Array<string | undefined>) {
-  const names = new Set<string>();
-  templateValues.forEach((value) => {
-    const matches = (value ?? '').matchAll(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g);
-    Array.from(matches).forEach((match) => {
-      names.add(match[1]);
-    });
-  });
-  return [...names];
-}
-
 function isTemplateVariableName(value: string) {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(value);
-}
-
-function triggerVariableSchemaEntry(field: TriggerVariableDefinition) {
-  return {
-    type: field.fieldType.toLowerCase(),
-    required: field.required,
-    ...(field.description ? { description: field.description } : {})
-  };
-}
-
-function defaultTemplateVariableSchemaEntry() {
-  return {
-    type: 'string',
-    required: true
-  };
 }
 
 function filterAutoCompleteOption(inputValue: string, option?: { value?: string; label?: unknown }) {
