@@ -53,6 +53,9 @@ const catalog: FileParseCapabilityCatalog = {
 export const demoCode = 'demo-batch-document';
 type Version = Fields & {
   profileVersionId: string;
+  profileId: string;
+  profileCode: string;
+  contentHash: string;
   versionNo: number;
   rowVersionNo: string;
   status: string;

@@ -29,7 +29,8 @@ export type DebugExecution = {
     reusedFromRunCaseId: string | null;
     resultAvailable: boolean;
   };
-  receipt: { asyncJobId: string; createdAt: string; completedAt: string | null };
+  receipt: { asyncJobId: string };
+  owner: { runCaseId: string; attempt: number; createdAt: string; completedAt: string | null };
   sides: FileParseDebugSide[];
   pageIds: string[];
 };
@@ -140,22 +141,22 @@ export function technicalFiles(row: Row, runCaseId: string, sides: FileParseDebu
     })
   );
 }
-export async function debugTimeline({ detail, receipt, files, sides }: DebugExecution) {
+export async function debugTimeline({ detail, receipt, owner, files, sides }: DebugExecution) {
   const { runCaseId: id, attempt, state, nextRunAt, errorCode, reusedFromRunCaseId } = detail;
   const entries: Timeline[] = [
     { ...blank, kind: 'RUN_CASE', id, state, attempt, nextRunAt, errorCode, relatedId: receipt.asyncJobId }
   ];
   if (reusedFromRunCaseId)
-    entries.push({ ...blank, kind: 'REUSED_FROM', id, state: 'REUSED', attempt, relatedId: reusedFromRunCaseId });
+    entries.push({ ...blank, kind: 'REUSED_FROM', id, state: 'REUSED', attempt, relatedId: owner.runCaseId });
   for (const file of files)
     entries.push({
       ...blank,
       kind: 'OCR_CALL',
       id: file.callId,
       state: 'SUCCEEDED',
-      attempt,
+      attempt: owner.attempt,
       classification: 'TECHNICAL_CALL',
-      at: receipt.createdAt,
+      at: owner.createdAt,
       relatedId: file.id
     });
   for (const file of files) {
@@ -165,7 +166,7 @@ export async function debugTimeline({ detail, receipt, files, sides }: DebugExec
       state: 'SUCCEEDED',
       attempt: 0,
       classification: file.side,
-      at: receipt.completedAt,
+      at: owner.completedAt,
       relatedId: file.page.artifactId
     };
     let inputDigest = file.page.checksumSha256;
@@ -189,7 +190,7 @@ export async function debugTimeline({ detail, receipt, files, sides }: DebugExec
         kind: 'STRATEGY',
         code: selectedDecision.location,
         state: selectedDecision.state,
-        attempt,
+        attempt: owner.attempt,
         classification: side
       });
     }

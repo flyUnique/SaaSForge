@@ -472,3 +472,46 @@ test('工作区提交后返回运行记录定位新运行，取消后同步列�
   await button('关闭运行详情').click();
   await expect(button('查看运行 ' + nextId)).toBeFocused();
 });
+
+test('Golden 续跑沿用原冻结摘要，复用通过及差异项，深度达到八层后停止', async ({ consolePage: page }) => {
+  const { main, dialog } = await workspace(page);
+  const open = async (id: string) => {
+    await main.getByRole('button', { name: '查看运行 ' + id, exact: true }).click();
+    await expect(dialog).toHaveAccessibleName('运行详情 · ' + id);
+  };
+  const digest = async () => {
+    await dialog.getByText('冻结来源与配置', { exact: true }).click();
+    const summary = dialog.getByText(/^冻结摘要 [0-9a-f]{64}$/);
+    await expect(summary).toBeVisible();
+    return summary.innerText();
+  };
+  await main.getByRole('button', { name: '查看运行记录' }).click();
+  await open('6108');
+  const other = await digest();
+  await dialog.getByRole('button', { name: '关闭运行详情' }).click();
+  await open('6105');
+  const original = await digest();
+  expect(original).not.toBe(other);
+  let prior = '6105';
+  let sources = ['6106', '6107'];
+  const resume = dialog.getByRole('button', { name: '按原配置续跑' });
+  for (let depth = 1; depth <= 8; depth++) {
+    await resume.click();
+    await expect(dialog).toContainText(prior + ' · 复用深度 ' + depth);
+    await expect(dialog).toContainText('通过 1 / 差异 1 / 异常 0 / 取消 0');
+    for (const id of sources) {
+      const row = dialog.getByRole('row').filter({ hasText: '复用自 ' + id });
+      await expect(row.getByRole('cell', { name: '0', exact: true })).toBeVisible();
+    }
+    expect(await digest()).toBe(original);
+    prior = (await dialog.getByText(/^运行详情 · /).innerText()).split(' · ')[1];
+    sources = await dialog
+      .getByRole('button', { name: /查看执行项 / })
+      .evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label')!.split(' ')[1]));
+    expect(sources).toHaveLength(2);
+  }
+  await expect(resume).toBeDisabled();
+  await expect(dialog).toContainText('已达到续跑上限');
+  await dialog.getByRole('button', { name: '关闭运行详情' }).click();
+  await expect(main.getByRole('button', { name: '查看运行 ' + prior })).toBeFocused();
+});

@@ -63,7 +63,7 @@ export function GoldenRuns(props: GoldenRunsProps) {
   }, [submittedRunId, showNewest]);
 
   // Details can open from the workspace or switch to a new run after resuming.
-  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const buttons = useRef(new Map<string, HTMLElement>());
   const refreshButton = useRef<HTMLButtonElement>(null);
   const returnTarget = useCallback(() => buttons.current.get(lastRunId.current ?? '') ?? refreshButton.current, []);
   const { captureOpener, returnFocusTo } = useDrawerFocusReturn(Boolean(runId), returnTarget);

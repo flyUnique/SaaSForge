@@ -368,7 +368,7 @@ export function createEvidence(
             ...context,
             unitId: debug ? null : unitId,
             generation: debug ? null : '1',
-            attempt: debug?.detail.attempt ?? stage?.stageAttempt
+            attempt: debug?.owner.attempt ?? stage?.stageAttempt
           }
         ]
       };

@@ -1,0 +1,119 @@
+import { webcrypto } from 'node:crypto';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createFilesDemo } from './files';
+import { createGolden } from './golden';
+import { createOperationsDemo } from './operations';
+import { createParseProfiles, demoCode } from './parseProfiles';
+import { createParseRequests } from './parseRequests';
+import type { DemoRequest, Fields } from './runtime';
+
+beforeEach(() => {
+  vi.stubGlobal('crypto', webcrypto);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function request(path: string, body: Fields = {}, method = 'POST'): DemoRequest {
+  return {
+    path,
+    method,
+    body,
+    params: new URLSearchParams(),
+    headers: new Headers(),
+    signal: new AbortController().signal
+  };
+}
+
+function fixture() {
+  const profiles = createParseProfiles('11');
+  const enqueue = vi.fn(createOperationsDemo('101', profiles.appId).enqueue);
+  const requests = createParseRequests('101', profiles, enqueue, createFilesDemo());
+  const debug = createGolden('101', profiles, requests, enqueue);
+  return { profiles, enqueue, debug };
+}
+
+const runs = '/file-parsing/debug/runs';
+
+it('同一命令并发重试只建一次运行，后续修改草稿不改变续跑快照', async () => {
+  const { profiles, enqueue, debug } = fixture();
+  const path = '/file-parsing/profiles/' + demoCode + '/draft';
+  await profiles.handle(request(path));
+  const draft = profiles.get(demoCode).draftVersion!;
+  const target = {
+    side: 'CANDIDATE',
+    kind: 'DRAFT_SNAPSHOT',
+    versionId: draft.profileVersionId,
+    rowVersion: draft.rowVersionNo,
+    contentHash: draft.contentHash,
+    templates: []
+  };
+  const command = { idempotencyKey: 'review', mode: 'RULE_REPLAY', cases: [{ revisionId: '6102', targets: [target] }] };
+  const submit = () => debug(request(runs, command));
+  const [one, two] = await Promise.all([submit(), submit()]);
+  expect(one).toEqual(two);
+  expect(enqueue).toHaveBeenCalledTimes(1);
+  expect(one).toMatchObject({ runId: '6110', reuseDepth: 0 });
+  await expect(debug(request(runs, { ...command, mode: 'PARSE_COMPARE' }))).rejects.toMatchObject({
+    code: 'DEBUG_IDEMPOTENCY_CONFLICT'
+  });
+  await profiles.handle(
+    request(
+      path,
+      {
+        ...draft,
+        expectedVersionNo: draft.rowVersionNo,
+        inputPolicy: { ...(draft.inputPolicy as Fields), maxPages: 31 }
+      },
+      'PUT'
+    )
+  );
+  expect(draft.contentHash).not.toBe(target.contentHash);
+  await expect(submit()).resolves.toEqual(one);
+  await expect(debug(request(runs, { ...command, idempotencyKey: 'stale' }))).rejects.toThrow('配置版本已变化');
+  const resume = (id: string) => debug(request(runs + '/' + id + '/resume', { idempotencyKey: 'again' }));
+  const next = await resume('6110');
+  expect(next).toMatchObject({ resumeFromRunId: '6110', reuseDepth: 1, selections: [{ targets: [target] }] });
+  expect(next).toHaveProperty('frozenDigest', (one as Fields).frozenDigest);
+  expect(enqueue).toHaveBeenCalledTimes(2);
+  await expect(resume('6110')).resolves.toEqual(next);
+  await expect(resume('6105')).rejects.toMatchObject({ code: 'DEBUG_IDEMPOTENCY_CONFLICT' });
+});
+
+it('运行中不能续跑，取消项重新执行，达到八层后拒绝续跑且允许重试同一请求', async () => {
+  const { debug, enqueue } = fixture();
+  const resume = (id: string, key: string) => debug(request(runs + '/' + id + '/resume', { idempotencyKey: key }));
+  await expect(resume('6108', 'retry')).rejects.toMatchObject({ code: 'DEBUG_REUSE_OWNER_UNAVAILABLE' });
+  await debug(request(runs + '/6108/cancel'));
+  await resume('6108', 'retry');
+  await expect(debug(request(runs + '/6110/snapshot', {}, 'GET'))).resolves.toMatchObject({
+    cases: [{ reusedFromRunCaseId: null, attempt: 1, state: 'PASS' }]
+  });
+  let id = '6110';
+  for (let i = 2; i <= 8; i++) {
+    const data = (await resume(id, String(i))) as Fields;
+    expect(data).toMatchObject({ reuseDepth: i, resumeFromRunId: id });
+    id = String(data.runId);
+  }
+  await expect(resume(id, 'ninth')).rejects.toMatchObject({ code: 'DEBUG_REUSE_OWNER_UNAVAILABLE' });
+  expect(enqueue).toHaveBeenCalledTimes(8);
+});
+
+it('多次复用在列表关联直接来源，执行时间线追溯真正产出结果的执行项', async () => {
+  const { debug } = fixture();
+  await debug(request(runs + '/6105/resume', { idempotencyKey: 'first' }));
+  await debug(request(runs + '/6110/resume', { idempotencyKey: 'second' }));
+  await expect(debug(request(runs + '/6113/snapshot', {}, 'GET'))).resolves.toMatchObject({
+    cases: [
+      { runCaseId: '6114', attempt: 0, reusedFromRunCaseId: '6111' },
+      { runCaseId: '6115', attempt: 0, reusedFromRunCaseId: '6112' }
+    ]
+  });
+  await expect(debug(request(runs + '/6113/cases/6114/timeline', {}, 'GET'))).resolves.toMatchObject({
+    entries: expect.arrayContaining([
+      expect.objectContaining({ kind: 'RUN_CASE', attempt: 0 }),
+      expect.objectContaining({ kind: 'REUSED_FROM', relatedId: '6106' }),
+      expect.objectContaining({ kind: 'STRATEGY', attempt: 1 })
+    ])
+  });
+});

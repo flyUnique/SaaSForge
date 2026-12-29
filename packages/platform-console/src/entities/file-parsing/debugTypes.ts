@@ -1,5 +1,8 @@
 import type { JsonSourceNode } from '../../shared/utils/jsonSource';
 
+/** FileParseDebugReuseService accepts a predecessor only below this depth. */
+export const fileParseDebugMaxReuseDepth = 8;
+
 export type FileParseDebugMode = 'RULE_REPLAY' | 'PARSE_COMPARE';
 export type FileParseDebugSide = 'CANDIDATE' | 'BASELINE';
 export type FileParseDebugTargetKind = 'PUBLISHED' | 'DRAFT_SNAPSHOT';

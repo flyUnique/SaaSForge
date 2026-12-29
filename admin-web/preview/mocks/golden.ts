@@ -4,15 +4,19 @@ import {
   MockFailure,
   parseExactCommand,
   record,
+  textChecksum,
   type DemoRequest,
   type Fields
 } from './runtime';
+import { fileParseDebugMaxReuseDepth } from '../../../packages/platform-console/src/entities/file-parsing/debugTypes';
 import type {
   FileParseDebugCase as Example,
+  FileParseDebugRun,
   FileParseDebugSourceSelection,
   FileParseDebugSide,
   FileParseDebugTargetSelection
 } from '../../../packages/platform-console/src/entities/file-parsing/debugTypes';
+import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
 import { createEvidence, layoutAssertions, layoutEvidence, offsetPage } from './parseEvidence';
 import { compareGolden, exactAssertions, validateGolden } from './goldenComparison';
 import { sampleDocument, sampleArtifact, type createParseRequests } from './parseRequests';
@@ -134,94 +138,137 @@ export function createGolden(
   }
   const getRevision = (id: string) => record(revisions, (row) => row.revisionId === id);
   const getCase = (id: string) => record(cases, (row) => row.caseId === id);
-  const runs: ReturnType<typeof run>[] = [];
-  const receipts = new Map<string, string>();
+  type Run = Awaited<ReturnType<typeof run>>;
+  type Entry = ReturnType<typeof evaluateCase>;
+  const runs: Run[] = [];
+  const receipts = new Map<string, { command: string; pending: Promise<Run['receipt']> }>();
   const versions = () => profiles.profiles.flatMap((profile) => profile.versions);
-  function run(mode: string, commands: Fields[], state: string, resumeFromRunId: string | null = null, seed = false) {
+
+  function evaluateCase(
+    mode: string,
+    state: string,
+    runCaseId: string,
+    createdAt: string,
+    revision: Revision,
+    selection: FileParseDebugRun['selections'][number]
+  ) {
+    const { caseOrder, targets } = selection;
+    const counts = {
+      pageCount: revision.source.roots.reduce((sum, root) => sum + root.pageArtifactIds.length, 0),
+      candidateCount: revision.source.roots.length
+    };
+    const resultAvailable = state === 'COMPLETED';
+    const { sourceRequestId, roots } = revision.source;
+    const files =
+      mode === 'PARSE_COMPARE' && resultAvailable
+        ? technicalFiles(
+            requests.find(sourceRequestId).row,
+            runCaseId,
+            targets.map((target) => target.side),
+            roots.flatMap((root) => root.pageArtifactIds)
+          )
+        : [];
+    function outcome(side: FileParseDebugSide) {
+      const sideFiles = files.filter((file) => file.side === side);
+      const candidates = roots.map((root) => {
+        const evidence = layoutEvidence(sourceRequestId, root.pageArtifactIds, sideFiles);
+        return {
+          rootCode: root.rootCode ?? rootCode,
+          sourceGroupId: root.groupId,
+          sourceRefs: root.pageArtifactIds.map((id) => 'artifact:' + id),
+          value: { fields: sampleDocument, fieldEvidence: evidence },
+          evidence
+        };
+      });
+      const value = candidates.length === 1 ? candidates[0].value : candidates.map((item) => item.value);
+      return {
+        value,
+        result: {
+          completeness: 'COMPLETE_SELECTED_ROOTS',
+          candidates,
+          issues: [],
+          transformations: [],
+          diagnostics: candidates.flatMap((item) => item.evidence),
+          decisions: [selectedDecision],
+          counts
+        }
+      };
+    }
+    const candidate = outcome('CANDIDATE');
+    const baseline = targets.some((target) => target.side === 'BASELINE') ? outcome('BASELINE') : undefined;
+    const candidateGolden = compareGolden(revision.expected, candidate.value, revision.assertions, counts);
+    const diff = baseline
+      ? {
+          candidateGolden,
+          baselineGolden: compareGolden(revision.expected, baseline.value, revision.assertions, counts),
+          baselineCandidate: compareGolden(baseline.value, candidate.value, exactAssertions, counts)
+        }
+      : { candidateGolden };
+    const output = {
+      candidate: candidate.result,
+      candidateValue: candidate.value,
+      ...(baseline ? { baseline: baseline.result, baselineValue: baseline.value } : {})
+    };
+    const detail = {
+      runCaseId,
+      revisionId: revision.revisionId,
+      caseOrder,
+      state: resultAvailable ? candidateGolden.status : state,
+      attempt: 1,
+      nextRunAt: null,
+      reusedFromRunCaseId: null as string | null,
+      outputBytes: resultAvailable ? String(new Blob([JSON.stringify(output)]).size) : '0',
+      resultAvailable,
+      errorCode: resultAvailable ? candidateGolden.errorCode : null
+    };
+    const owner = { runCaseId, attempt: detail.attempt, createdAt, completedAt: resultAvailable ? createdAt : null };
+    return { selection, detail, owner, files, diff: { schemaVersion: 'file-parse-debug-diff/v2', ...diff }, output };
+  }
+
+  async function run(
+    mode: string,
+    commands: Fields[],
+    state: string,
+    prior?: { receipt: Pick<FileParseDebugRun, 'runId' | 'reuseDepth' | 'frozenDigest'>; entries: Entry[] },
+    seed = false
+  ) {
     const runId = next(),
       createdAt = now();
-    const entries = commands.map((command, caseOrder) => {
-      const revision = getRevision(String(command.revisionId));
-      const targets = (command.targets as FileParseDebugTargetSelection[]).map((target) => {
-        const version = record(versions(), (row) => row.profileVersionId === target.versionId);
-        if (!seed && (target.rowVersion !== version.rowVersionNo || target.contentHash !== version.contentHash))
-          throw new MockFailure('配置版本已变化，请重新选择', 409);
-        return { ...target, profileId: version.profileId, planDigest: target.contentHash };
-      });
-      if (!seed && (revision.retiredAt || getCase(revision.caseId).archived))
-        throw new MockFailure('所选样本或版本已归档，请重新选择', 409);
-      const counts = {
-        pageCount: revision.source.roots.reduce((sum, root) => sum + root.pageArtifactIds.length, 0),
-        candidateCount: revision.source.roots.length
-      };
-      const runCaseId = next();
-      const resultAvailable = state === 'COMPLETED';
-      const { sourceRequestId, roots } = revision.source;
-      const files =
-        mode === 'PARSE_COMPARE' && resultAvailable
-          ? technicalFiles(
-              requests.find(sourceRequestId).row,
-              runCaseId,
-              targets.map((target) => target.side),
-              roots.flatMap((root) => root.pageArtifactIds)
-            )
-          : [];
-      function outcome(side: FileParseDebugSide) {
-        const sideFiles = files.filter((file) => file.side === side);
-        const candidates = roots.map((root) => {
-          const evidence = layoutEvidence(sourceRequestId, root.pageArtifactIds, sideFiles);
+    const entries = await Promise.all(
+      commands.map(async (command, caseOrder): Promise<Entry> => {
+        const runCaseId = next();
+        const previous = prior?.entries[caseOrder];
+        if (previous && ['PASS', 'FAIL'].includes(previous.detail.state)) {
           return {
-            rootCode: root.rootCode ?? rootCode,
-            sourceGroupId: root.groupId,
-            sourceRefs: root.pageArtifactIds.map((id) => 'artifact:' + id),
-            value: { fields: sampleDocument, fieldEvidence: evidence },
-            evidence
+            ...previous,
+            detail: { ...previous.detail, runCaseId, attempt: 0, reusedFromRunCaseId: previous.detail.runCaseId }
           };
+        }
+        const revision = getRevision(String(command.revisionId));
+        // A cancelled or failed case retries from the original inputs, even after a draft changes.
+        if (previous) return evaluateCase(mode, state, runCaseId, createdAt, revision, previous.selection);
+        if (revision.retiredAt || getCase(revision.caseId).archived)
+          throw new MockFailure('所选样本或版本已归档，请重新选择', 409);
+        const targets = await Promise.all(
+          (command.targets as FileParseDebugTargetSelection[]).map(async (target) => {
+            const version = record(versions(), (row) => row.profileVersionId === target.versionId);
+            if (target.rowVersion !== version.rowVersionNo || target.contentHash !== version.contentHash)
+              throw new MockFailure('配置版本已变化，请重新选择', 409);
+            const planDigest = await textChecksum(canonicalJsonValue({ mode, target }));
+            return { ...target, profileId: version.profileId, planDigest };
+          })
+        );
+        return evaluateCase(mode, state, runCaseId, createdAt, revision, {
+          caseOrder,
+          revisionId: revision.revisionId,
+          sourceRequestId: revision.source.sourceRequestId,
+          targets
         });
-        const value = candidates.length === 1 ? candidates[0].value : candidates.map((item) => item.value);
-        return {
-          value,
-          result: {
-            completeness: 'COMPLETE_SELECTED_ROOTS',
-            candidates,
-            issues: [],
-            transformations: [],
-            diagnostics: candidates.flatMap((item) => item.evidence),
-            decisions: [selectedDecision],
-            counts
-          }
-        };
-      }
-      const candidate = outcome('CANDIDATE');
-      const baseline = targets.some((target) => target.side === 'BASELINE') ? outcome('BASELINE') : undefined;
-      const candidateGolden = compareGolden(revision.expected, candidate.value, revision.assertions, counts);
-      const selection = { caseOrder, revisionId: revision.revisionId, sourceRequestId, targets };
-      const diff = baseline
-        ? {
-            candidateGolden,
-            baselineGolden: compareGolden(revision.expected, baseline.value, revision.assertions, counts),
-            baselineCandidate: compareGolden(baseline.value, candidate.value, exactAssertions, counts)
-          }
-        : { candidateGolden };
-      const output = {
-        candidate: candidate.result,
-        candidateValue: candidate.value,
-        ...(baseline ? { baseline: baseline.result, baselineValue: baseline.value } : {})
-      };
-      const detail = {
-        runCaseId,
-        revisionId: revision.revisionId,
-        caseOrder,
-        state: resultAvailable ? candidateGolden.status : state,
-        attempt: 1,
-        nextRunAt: null,
-        reusedFromRunCaseId: null,
-        outputBytes: resultAvailable ? String(new Blob([JSON.stringify(output)]).size) : '0',
-        resultAvailable,
-        errorCode: resultAvailable ? candidateGolden.errorCode : null
-      };
-      return { selection, detail, files, diff: { schemaVersion: 'file-parse-debug-diff/v2', ...diff }, output };
-    });
+      })
+    );
+    const selections = entries.map((entry) => entry.selection);
+    const frozenDigest =
+      prior?.receipt.frozenDigest ?? (await textChecksum(canonicalJsonValue({ mode, cases: selections })));
     const results = entries.map((entry) => entry.detail);
     const summary = {
       runId,
@@ -231,7 +278,6 @@ export function createGolden(
       errorCount: results.filter((r) => r.state === 'ERROR').length,
       cancelledCount: 0
     };
-    const frozenDigest = sampleArtifact.checksumSha256;
     const asyncJobId = seed
       ? runId + '30'
       : enqueue('file-parsing.debug', 'FILE_PARSE_DEBUG_RUN', runId, summary, 'SUCCEEDED', {
@@ -245,14 +291,14 @@ export function createGolden(
       asyncJobId,
       mode,
       frozenDigest,
-      resumeFromRunId,
-      reuseDepth: resumeFromRunId ? 1 : 0,
+      resumeFromRunId: prior?.receipt.runId ?? null,
+      reuseDepth: prior ? prior.receipt.reuseDepth + 1 : 0,
       caseCount: results.length,
       outputBytes: String(results.reduce((sum, r) => sum + Number(r.outputBytes), 0)),
       createdAt,
       deadline: new Date(Date.now() + 3600000).toISOString(),
       completedAt: state === 'COMPLETED' ? createdAt : null,
-      selections: entries.map((item) => item.selection)
+      selections
     };
     return { receipt, entries, commands };
   }
@@ -278,24 +324,42 @@ export function createGolden(
       ]
     }));
     runs.push(
-      run('RULE_REPLAY', samples.slice(0, 2), 'COMPLETED', null, true),
-      run('RULE_REPLAY', samples.slice(0, 1), 'RUNNING', null, true),
-      ...samples.slice(2).map((sample) => run('RULE_REPLAY', [sample], 'COMPLETED', null, true))
+      ...(await Promise.all([
+        run('RULE_REPLAY', samples.slice(0, 2), 'COMPLETED', undefined, true),
+        run('RULE_REPLAY', samples.slice(0, 1), 'RUNNING', undefined, true),
+        ...samples.slice(2).map((sample) => run('RULE_REPLAY', [sample], 'COMPLETED', undefined, true))
+      ]))
     );
   });
 
-  function submit(body: Fields, prior?: ReturnType<typeof run>) {
+  function submit(body: Fields, prior?: Run) {
     const key = String(body.idempotencyKey);
-    if (receipts.has(key)) return record(runs, (item) => item.receipt.runId === receipts.get(key)).receipt;
-    const result = run(
-      prior?.receipt.mode ?? String(body.mode),
-      prior?.commands ?? (body.cases as Fields[]),
-      'COMPLETED',
-      prior?.receipt.runId
-    );
-    receipts.set(key, result.receipt.runId);
-    runs.unshift(result);
-    return result.receipt;
+    const mode = prior?.receipt.mode ?? String(body.mode);
+    const commands = prior?.commands ?? (body.cases as Fields[]);
+    const command = canonicalJsonValue(prior ? { resumeFromRunId: prior.receipt.runId } : { mode, cases: commands });
+    const existing = receipts.get(key);
+    if (existing) {
+      if (existing.command !== command)
+        throw new MockFailure('幂等键已用于不同的评估命令', 409, 'DEBUG_IDEMPOTENCY_CONFLICT');
+      return existing.pending;
+    }
+    if (
+      prior &&
+      (!['COMPLETED', 'CANCELLED', 'ERROR'].includes(prior.receipt.state) ||
+        prior.receipt.reuseDepth >= fileParseDebugMaxReuseDepth)
+    )
+      throw new MockFailure('仅终态且未达到续跑上限的运行可以续跑', 409, 'DEBUG_REUSE_OWNER_UNAVAILABLE');
+    const pending = run(mode, commands, 'COMPLETED', prior)
+      .then((result) => {
+        runs.unshift(result);
+        return result.receipt;
+      })
+      .catch((error: unknown) => {
+        receipts.delete(key);
+        throw error;
+      });
+    receipts.set(key, { command, pending });
+    return pending;
   }
   function handle(request: DemoRequest) {
     const { path, method, params, bodySource } = request;
@@ -407,6 +471,7 @@ export function createGolden(
     }
     return evidence(request, entry.selection.sourceRequestId, {
       detail: entry.detail,
+      owner: entry.owner,
       files: entry.files,
       receipt,
       sides: entry.selection.targets.map((target) => target.side),

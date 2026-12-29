@@ -13,9 +13,10 @@ import {
 import type { ComponentProps } from 'react';
 import type { ColumnsType } from 'antd/es/table';
 import { useEffect, useRef, useState } from 'react';
-import type {
-  FileParseDebugRun,
-  FileParseDebugRunCase
+import {
+  fileParseDebugMaxReuseDepth,
+  type FileParseDebugRun,
+  type FileParseDebugRunCase
 } from '../../../entities/file-parsing/debugTypes';
 import {
   cancelFileParseDebugRun,
@@ -64,6 +65,7 @@ export function GoldenRunDetailDrawer({
     if (!open) setRunCaseId(undefined);
   }, [open]);
   const run = query.data?.run;
+  const atReuseLimit = run && run.reuseDepth >= fileParseDebugMaxReuseDepth;
   const cases = query.data?.cases ?? [];
   const selected = cases.find((item) => item.runCaseId === runCaseId);
   const columns: ColumnsType<FileParseDebugRunCase> = [
@@ -187,6 +189,7 @@ export function GoldenRunDetailDrawer({
                 <Button
                   type="primary"
                   loading={mutation.pending}
+                  disabled={atReuseLimit}
                   onClick={() => {
                     if (!resumeKey.current)
                       resumeKey.current = crypto.randomUUID();
@@ -207,6 +210,9 @@ export function GoldenRunDetailDrawer({
               ))}
           </Space>
           <MutationFeedback key="mutation" mutation={mutation} />
+          {canExecute && atReuseLimit && (
+            <Alert type="info" message="已达到续跑上限。如需再次评估，请在工作区选择样本和配置版本。" />
+          )}
           {resumeStarted && (
             <Alert
               key="resume"
