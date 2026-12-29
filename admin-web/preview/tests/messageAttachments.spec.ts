@@ -145,6 +145,102 @@ test('同一封邮件先上传固定附件再绑定上下文文件，保存后�
   await expect(attach(2, '显示文件名')).toHaveCount(0);
 });
 
+test('附件切换来源仅预览当前配置，切回仍保留文件，保存只提交上下文绑定', async ({ consolePage: page }) => {
+  const { editor, row, save, addFile, attach, button } = await mailTemplate(page);
+  const preview = editor.getByRole('region', { name: '邮件预览' });
+  const source = editor.getByRole('combobox', { name: '邮件附件 1 来源' });
+  const summary = preview.getByRole('listitem');
+  await addFile();
+  await chooseMessageFile(button('上传附件'), {
+    name: 'report.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('monthly-report')
+  });
+  await expect(summary).toHaveText('report.txt · text/plain');
+  await choose(page, source, '上下文文件变量');
+  await expect(summary).toHaveText('附件 1');
+  const bindContext = async () => {
+    for (const [key, value] of [
+      ['文件变量名', 'monthlyPdf'],
+      ['业务角色', 'document_report'],
+      ['业务类型字段', 'bizType'],
+      ['业务 ID 字段', 'bizId']
+    ]) {
+      await attach(1, key).fill(value);
+      await attach(1, key).press('Tab');
+    }
+    await expect(summary).toHaveText('monthlyPdf');
+  };
+  await bindContext();
+  await attach(1, '显示文件名').fill('月报.pdf');
+  await expect(summary).toHaveText('月报.pdf');
+  await choose(page, source, '固定文件编码');
+  await expect(summary).toHaveText('月报.pdf · text/plain');
+  await expect(editor.getByText('保存后上传')).toBeVisible();
+  await attach(1, '显示文件名').clear();
+  await save();
+  await expect(editor).toBeHidden();
+  await row.getByText('编辑', { exact: true }).click();
+  const code = await attach(1, '文件编码').inputValue();
+  expect(code).toMatch(/^demo-/);
+  await choose(page, source, '上下文文件变量');
+  await attach(1, '显示文件名').clear();
+  await expect(summary).toHaveText('附件 1');
+  await bindContext();
+  await choose(page, source, '固定文件编码');
+  await expect(attach(1, '文件编码')).toHaveValue(code);
+  await choose(page, source, '上下文文件变量');
+  await expect(attach(1, '文件变量名')).toHaveValue('monthlyPdf');
+  await expect(summary).toHaveText('monthlyPdf');
+  await save();
+  await expect(editor).toBeHidden();
+  await row.getByText('编辑', { exact: true }).click();
+  await expect(attach(1, '文件变量名')).toHaveValue('monthlyPdf');
+  await expect(summary).toHaveText('monthlyPdf');
+  await choose(page, source, '固定文件编码');
+  await expect(attach(1, '文件编码')).toHaveValue('');
+  await expect(summary).toHaveText('附件 1');
+});
+
+test('邮件改为纯文本时预览不列出隐藏的签名图片，切回 HTML 仍可继续编辑', async ({ consolePage: page }) => {
+  const { editor, button, combo, addImage, setSignature, save, row, field } = await mailTemplate(page);
+  const preview = editor.getByRole('region', { name: '邮件预览' });
+  await setSignature();
+  await addImage();
+  await chooseMessageFile(button('上传签名图片'), image);
+  await expect(preview).toContainText('logo.png · cid:logo');
+  await choose(page, combo(/正文格式/), '纯文本');
+  await expect(button('上传签名图片')).toBeHidden();
+  await expect(preview).not.toContainText('cid:logo');
+  await choose(page, combo(/正文格式/), 'HTML');
+  await expect(preview).toContainText('logo.png · cid:logo');
+  await choose(page, combo(/正文格式/), '纯文本');
+  await save();
+  await expect(editor).toBeHidden();
+  await row.getByText('编辑', { exact: true }).click();
+  await choose(page, combo(/正文格式/), 'HTML');
+  await expect(field('签名图片 1 文件编码')).toHaveCount(0);
+  await expect(preview).not.toContainText('cid:logo');
+});
+
+test('固定和上下文附件合计到达十个时禁止继续新增，删行后恢复入口和焦点', async ({ consolePage: page }) => {
+  const { editor, addFile, button, attach } = await mailTemplate(page);
+  const add = editor.getByRole('button', { name: /新增邮件附件/ });
+  await addFile();
+  await choose(page, editor.getByRole('combobox', { name: '邮件附件 1 来源' }), '上下文文件变量');
+  await attach(1, '文件变量名').fill('monthlyPdf');
+  for (let i = 1; i < 10; i++) await add.click();
+  await expect(add).toBeDisabled();
+  await expect(editor).toContainText('最多 10 个');
+  await expect(editor.getByRole('combobox', { name: '邮件附件 10 来源' })).toBeFocused();
+  await button('删除邮件附件 2').click();
+  await expect(editor.getByRole('combobox', { name: '邮件附件 2 来源' })).toBeFocused();
+  await expect(add).toBeEnabled();
+  await add.press('Enter');
+  await expect(add).toBeDisabled();
+  await expect(attach(1, '文件变量名')).toHaveValue('monthlyPdf');
+});
+
 test('邮件模板空附件阻止保存，上传后更改编码不沿用旧文件，发布详情可以另建下一版', async ({ consolePage: page }) => {
   const { editor, button, field, click, row, save, addFile, upload, attach } = await mailTemplate(page);
   await addFile();

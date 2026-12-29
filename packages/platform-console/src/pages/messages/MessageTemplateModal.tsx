@@ -131,6 +131,8 @@ const emailSignatureModeOptions: Array<{ label: string; value: EmailSignatureMod
   { label: '模板自定义签名', value: 'TEMPLATE_CUSTOM' }
 ];
 
+const maxEmailAttachments = 10; // EmailTemplateConfigurationParser.MAX_ATTACHMENT_COUNT
+
 const emailAttachmentSourceOptions: Array<{ label: string; value: EmailAttachmentSource }> = [
   { label: '固定文件编码', value: 'STATIC_FILE' },
   { label: '上下文文件变量', value: 'CONTEXT_FILE' }
@@ -487,7 +489,7 @@ export function MessageTemplateModal({
   const previewSignature = emailSignatureMode === 'TEMPLATE_CUSTOM'
     ? {
       content: emailSignatureContentValue,
-      inlineImages: emailSignatureInlineImages
+      inlineImages: contentFormat === 'PLAIN_TEXT' ? [] : emailSignatureInlineImages
         .filter((item): item is EmailInlineImageFormItem => item != null)
         .map((item, index) => ({
           cid: normalizeCid(item.cid) ?? `image-${index + 1}`,
@@ -503,15 +505,16 @@ export function MessageTemplateModal({
       : undefined;
   const previewAttachments = emailAttachments
     .filter((item): item is EmailAttachmentFormItem => item != null)
-    .map((item, index) => ({
-      filename: optionalText(item.displayName)
-        ?? item.file?.originalFilename
-        ?? item.pendingFile?.name
-        ?? item.fileCode
-        ?? item.variableName
-        ?? `附件 ${index + 1}`,
-      contentType: item.file?.contentType ?? item.pendingFile?.type ?? undefined
-    }));
+    .map((item, index) => {
+      const contextFile = item.source === 'CONTEXT_FILE';
+      const sourceName = contextFile
+        ? optionalText(item.variableName)
+        : item.file?.originalFilename ?? item.pendingFile?.name ?? item.fileCode;
+      return {
+        filename: optionalText(item.displayName) ?? sourceName ?? `附件 ${index + 1}`,
+        contentType: contextFile ? undefined : item.file?.contentType ?? item.pendingFile?.type ?? undefined
+      };
+    });
   const previewItems = channels.map((channel) => ({
     key: channel,
     label: channelLabel(channel),
@@ -596,7 +599,7 @@ export function MessageTemplateModal({
       <Form<MessageTemplateFormValues> scrollToFirstError={{ focus: true }}
         form={form}
         layout="vertical"
-        preserve={false}
+        clearOnDestroy
         disabled={(readOnly) || editor.pending}
         onValuesChange={editor.markDirty}
       >
@@ -904,7 +907,7 @@ export function MessageTemplateModal({
             ) : null}
             <Form.Item
               label="邮件附件"
-              extra="上下文附件按业务绑定校验。保存时自动补齐文件变量、业务类型和业务 ID 的定义，保留已有变量设置。"
+              extra={`最多 ${maxEmailAttachments} 个附件。上下文附件按业务绑定校验。保存时自动补齐文件变量、业务类型和业务 ID 的定义，保留已有变量设置。`}
             >
               <Form.List name="emailAttachments">
                 {(fields, { add, remove }) => (
@@ -1089,6 +1092,7 @@ export function MessageTemplateModal({
                       <Button
                         icon={<PlusOutlined />}
                         ref={attachmentFocus.bind('add')}
+                        disabled={fields.length >= maxEmailAttachments || editor.pending}
                         onClick={() => {
                           attachmentFocus.adding(fields.length);
                           add({ source: 'STATIC_FILE', required: true });
