@@ -1,3 +1,4 @@
+import { findFlowTool } from './fileParseToolFlowModel';
 import type {
   FileParseFlowBinding,
   FileParseFlowDefinition,
@@ -98,11 +99,7 @@ export function flowBindingContext(
     let output: JsonSchema | undefined;
     switch (node.type) {
       case 'TOOL':
-        output = tools.find(
-          (tool) =>
-            tool.descriptor.code === node.tool.code &&
-            tool.descriptor.version === node.tool.version
-        )?.descriptor.outputSchema;
+        output = findFlowTool(tools, node.tool)?.descriptor.outputSchema;
         break;
       case 'SEQUENCE': {
         const completed = [...nodes];

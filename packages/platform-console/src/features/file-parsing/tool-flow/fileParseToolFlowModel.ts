@@ -1,3 +1,4 @@
+import type { FileParseToolOption } from '../../../shared/api/fileParsingToolFlowApi';
 import type {
   FileParseFlowDefinition,
   FileParseFlowNode,
@@ -8,6 +9,7 @@ import type {
 } from '../../../entities/file-parsing/toolFlowTypes';
 import { parseJsonSource } from '../../../shared/utils/jsonSource';
 import {
+  flowNodeLimits,
   parseFileParseFlowDefinition,
   serializeFileParseFlowDefinition
 } from '../../../shared/api/fileParsingToolFlowContract';
@@ -266,6 +268,14 @@ export function connectFlowNode(
   if (!parent) throw new Error('目标父节点不存在');
   return replaceFlowNode(detached, parentId, addFlowChild(parent, selected));
 }
+export function findFlowTool(tools: FileParseToolOption[], reference: { code: string; version: string }) {
+  return tools.find(({ descriptor }) => descriptor.code === reference.code && descriptor.version === reference.version);
+}
+
+export function flowAttemptLimit(tool?: FileParseToolOption) {
+  return Math.min(flowNodeLimits.maxAttempts, tool?.descriptor.retryContract.maximumAttempts ?? flowNodeLimits.maxAttempts);
+}
+
 export function validateFlowModel(flow: FileParseFlowDefinition) {
   return parseFileParseFlowDefinition(serializeFileParseFlowDefinition(flow));
 }

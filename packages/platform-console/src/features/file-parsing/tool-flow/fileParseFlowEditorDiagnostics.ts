@@ -1,19 +1,43 @@
-import type { FileParseFlowDefinition } from '../../../entities/file-parsing/toolFlowTypes';
+import type { FileParseToolOption } from '../../../shared/api/fileParsingToolFlowApi';
+import { flowNodeLimits } from '../../../shared/api/fileParsingToolFlowContract';
+import type { FileParseFlowDefinition, FileParseFlowNode } from '../../../entities/file-parsing/toolFlowTypes';
 import type { JsonEntry } from '../../../shared/ui/JsonEditor/jsonObjectEditorModel';
 import {
+  findFlowTool,
+  flowAttemptLimit,
   flowEditorRows,
   flowEditorBranchOwners,
   validateFlowModel,
   type FlowEditorKeys
 } from './fileParseToolFlowModel';
-export type FlowEditorProblem = { key: string; message: string; field?: 'id' };
+type NodeLimitField = keyof typeof flowNodeLimits;
+export type FlowEditorProblem = { key: string; message: string; field?: 'id' | NodeLimitField };
+
+export function nodeLimitProblems(node: FileParseFlowNode, tools: FileParseToolOption[]) {
+  const issues: Array<{ field: NodeLimitField; message: string }> = [];
+  function check(field: NodeLimitField, label: string, value: number, maximum: number = flowNodeLimits[field]) {
+    if (!Number.isInteger(value) || value < 1 || value > maximum) {
+      const range = maximum === 1 ? '1' : `1 至 ${maximum} 的整数`;
+      issues.push({ field, message: `${node.id} 的${label}必须为 ${range}` });
+    }
+  }
+  if (node.type === 'TOOL') {
+    check('maxAttempts', '最大尝试次数', node.retry.maxAttempts, flowAttemptLimit(findFlowTool(tools, node.tool)));
+  } else if (node.type === 'FOREACH') {
+    check('parallelism', '页并发上限', node.parallelism);
+    if (node.maximumItems !== undefined) check('maximumItems', '集合项数上限', node.maximumItems);
+  }
+  return issues;
+}
+
 export function fileParseFlowEditorProblems(
   draft: FileParseFlowDefinition,
   keys: FlowEditorKeys,
   invalid: Record<string, boolean>,
   jsonDrafts: Record<string, JsonEntry | undefined>,
   nameDrafts: Record<string, string | undefined>,
-  owner: string
+  owner: string,
+  tools: FileParseToolOption[]
 ): FlowEditorProblem[] {
   const rows = flowEditorRows(draft, keys);
   const result: FlowEditorProblem[] = [],
@@ -29,6 +53,7 @@ export function fileParseFlowEditorProblems(
     else if (used.has(item.node.id))
       result.push({ key: item.key, field: 'id', message: `节点 ID 重复：${item.node.id}` });
     used.add(item.node.id);
+    for (const problem of nodeLimitProblems(item.node, tools)) result.push({ key: item.key, ...problem });
     if (
       item.node.type === 'SWITCH' ||
       item.node.type === 'PARALLEL' ||

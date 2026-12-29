@@ -592,3 +592,41 @@ it('limits removal to editable children and guards read-only and structural node
   fireEvent.keyDown(canvas, { key: 'Delete' });
   expect(onChange).not.toHaveBeenCalled();
 });
+
+it('keeps retries outside the selected Tool version contract in local editor state only', async () => {
+  const { authoringTool } = await import('./fileParseToolFlowAuthoringFixtures');
+  const node = createFlowNode('TOOL', 'read');
+  if (node.type !== 'TOOL') throw new Error('fixture');
+  node.tool = { code: 'fixture.read', version: '1' };
+  const { descriptor } = authoringTool;
+  const other = {
+    ...authoringTool,
+    descriptor: {
+      ...descriptor,
+      version: '2',
+      retryContract: { ...descriptor.retryContract, maximumAttempts: 3 }
+    }
+  };
+  const onChange = vi.fn();
+  const onValidate = vi.fn();
+  render(
+    <FileParseToolFlowEditor
+      value={{ schemaVersion: 'file-parse-tool-flow/v1', body: node }}
+      onChange={onChange}
+      onValidate={onValidate}
+      tools={[other, authoringTool]}
+    />
+  );
+  const retries = screen.getByRole('spinbutton', { name: '最大尝试次数' });
+  expect(retries).toHaveAttribute('aria-valuemax', '1');
+  for (const value of ['2', '', '1.5']) {
+    fireEvent.change(retries, { target: { value } });
+    fireEvent.blur(retries);
+    expect(retries).toHaveValue(value);
+    expect(onValidate).toHaveBeenLastCalledWith(false, 'read 的最大尝试次数必须为 1');
+    expect(onChange).not.toHaveBeenCalled();
+  }
+  fireEvent.change(retries, { target: { value: '1' } });
+  expect(onChange).toHaveBeenCalledTimes(1);
+  expect(onChange.mock.lastCall?.[0].body.retry).toEqual({ maxAttempts: 1 });
+});

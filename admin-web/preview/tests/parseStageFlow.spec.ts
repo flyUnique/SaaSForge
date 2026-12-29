@@ -849,3 +849,69 @@ test('流程步骤用键盘连续排序时焦点随步骤移动，边界再次�
   await button('重做').click();
   await expect.poll(order).toEqual(['sequence_1', 'sequence_2', 'sequence_3']);
 });
+
+test('遍历参数超出整数范围时切换节点仍定位原字段，撤销和重开保留上限', async ({ consolePage: page }) => {
+  const { flow, button, preview, drawer, open } = await editFlow(page, false);
+  await button('添加节点').click();
+  await button('选择 FOREACH 节点').click();
+  const parallel = flow.getByRole('spinbutton', { name: '页并发上限' });
+  const limit = flow.getByRole('spinbutton', { name: '集合项数上限' });
+  const finish = button('完成编排');
+  for (const [field, bad, valid] of [
+    [parallel, '33', '32'],
+    [parallel, '', '32'],
+    [limit, '2.5', '10000'],
+    [limit, '0', '10000']
+  ] as const) {
+    await field.fill(bad);
+    await field.press('Tab');
+    await expect(field).toHaveValue(bad, { timeout: 1800 });
+    await expect(preview).toBeDisabled();
+    await button('选择节点 root SEQUENCE').click();
+    await finish.click();
+    await expect(field).toBeFocused({ timeout: 2100 });
+    await expect(field).toBeInViewport();
+    await expect(field).toHaveValue(bad);
+    await field.fill(valid);
+  }
+  await button('撤销').click();
+  await expect(limit).toHaveValue('0');
+  await button('重做').click();
+  await expect(limit).toHaveValue('10000');
+  await finish.click();
+  await expect(flow).toBeHidden();
+  await expect(drawer).toContainText('3 个节点');
+  await open.click();
+  await button('选择节点 foreach_1 FOREACH').click();
+  await expect(parallel).toHaveValue('32');
+  await expect(limit).toHaveValue('10000');
+  await limit.fill('');
+  await finish.click();
+  await expect(flow).toBeHidden();
+  await open.click();
+  await button('选择节点 foreach_1 FOREACH').click();
+  await expect(limit).toHaveValue('');
+});
+
+test('工具重试次数以所选工具上限为准，返回配置后再次完成仍能定位并修正', async ({ consolePage: page }) => {
+  const { flow, button, preview, drawer } = await editFlow(page, true);
+  await button('添加节点').click();
+  await button('选择工具 expression.eval@1').click();
+  const attempts = flow.getByRole('spinbutton', { name: '最大尝试次数' });
+  await attempts.fill('2');
+  await attempts.press('Tab');
+  await expect(attempts).toHaveValue('2', { timeout: 1800 });
+  await expect(preview).toBeDisabled();
+  await button('返回配置').click();
+  await drawer.getByRole('button', { name: '保存草稿' }).click();
+  await expect(attempts).toBeFocused({ timeout: 2300 });
+  await expect(attempts).toBeInViewport();
+  await expect(attempts).toHaveValue('2');
+  await attempts.fill('1');
+  await expect(flow).not.toContainText('最大尝试次数必须');
+  await button('添加 Tool 输入 value').click();
+  await choose(page, flow.getByRole('combobox', { name: 'Tool 输入 value 绑定类型' }), '表达式');
+  await expect(preview).toBeEnabled();
+  await preview.click();
+  await expect(flow).toContainText('编译预览通过');
+});

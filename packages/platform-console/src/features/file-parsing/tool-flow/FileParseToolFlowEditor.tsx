@@ -41,6 +41,7 @@ import {
   removeEditorFlowNode,
   replaceEditorFlowNode,
   uniqueFlowNode,
+  flattenFlowNodes,
   validateFlowModel
 } from './fileParseToolFlowModel';
 import {
@@ -57,6 +58,7 @@ import { FileParseFlowNodeLibrary } from './FileParseFlowNodeLibrary';
 import { FileParseFlowNodeInspector } from './FileParseFlowNodeInspector';
 import {
   fileParseFlowEditorProblems,
+  nodeLimitProblems,
   type FlowEditorProblem
 } from './fileParseFlowEditorDiagnostics';
 import { toolPresentation } from '../tool-catalog/fileParseToolCatalogModel';
@@ -64,6 +66,7 @@ import './fileParseFlowDesigner.css';
 
 export type FileParseToolFlowEditorHandle = {
   validate: () => FileParseFlowDefinition;
+  focusFirstProblem?: () => void;
 };
 type Props = {
   value: FileParseFlowDefinition;
@@ -89,6 +92,8 @@ type Snapshot = {
   invalid: Record<string, boolean>;
 };
 
+const noTools: FileParseToolOption[] = [];
+
 export const FileParseToolFlowEditor = forwardRef<
   FileParseToolFlowEditorHandle,
   Props
@@ -100,7 +105,7 @@ export const FileParseToolFlowEditor = forwardRef<
     onValidate,
     disabled,
     providers = [],
-    tools = [],
+    tools = noTools,
     stageInputSchema,
     catalogControls,
     previewControls,
@@ -212,6 +217,8 @@ export const FileParseToolFlowEditor = forwardRef<
     setHistoryEpoch((current) => current + 1);
   }
   function emit(next: FileParseFlowDefinition) {
+    // A tool descriptor may impose a tighter retry limit than the wire format.
+    if (flattenFlowNodes(next).some(({ node }) => nodeLimitProblems(node, tools).length)) return;
     try {
       const valid = validateFlowModel(next);
       lastEmitted.current = valid;
@@ -377,9 +384,10 @@ export const FileParseToolFlowEditor = forwardRef<
         invalid,
         jsonDrafts,
         nameDrafts,
-        owner
+        owner,
+        tools
       ),
-    [draft, invalid, jsonDrafts, nameDrafts, owner]
+    [draft, invalid, jsonDrafts, nameDrafts, owner, tools]
   );
   function locate(problem: FlowEditorProblem) {
     selectNode(problem.key, true, problem.field);
@@ -393,7 +401,12 @@ export const FileParseToolFlowEditor = forwardRef<
     }
     return validateFlowModel(draft);
   }
-  useImperativeHandle(ref, () => ({ validate }));
+  useImperativeHandle(ref, () => ({
+    validate,
+    focusFirstProblem: () => {
+      if (issues[0]) locate(issues[0]);
+    }
+  }));
   const validateCallback = useRef(onValidate);
   validateCallback.current = onValidate;
   useEffect(() => {

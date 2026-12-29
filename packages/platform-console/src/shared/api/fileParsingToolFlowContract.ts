@@ -83,6 +83,8 @@ function list(node: JsonSourceNode, maximum = 256) {
     fail('bounded list');
   return node.entries.map((value) => value.value);
 }
+export const flowNodeLimits = { maxAttempts: 3, parallelism: 32, maximumItems: 10000 } as const;
+
 function integerBetween(minimum: number, maximum: number): w.Parser<number> {
   return (value) => {
     const n = w.integer(value);
@@ -272,7 +274,7 @@ function parseNode(
         inputs: map(raw.inputs, parseFileParseFlowBinding),
         parameters: raw.parameters,
         retry: {
-          maxAttempts: field(raw.retry, 'maxAttempts', integerBetween(1, 3))
+          maxAttempts: field(raw.retry, 'maxAttempts', integerBetween(1, flowNodeLimits.maxAttempts))
         }
       };
     }
@@ -320,20 +322,20 @@ function parseNode(
       if (
         items.type === 'CONSTANT' &&
         items.value.literal[0] === '[' &&
-        items.value.entries.length > 10000
+        items.value.entries.length > flowNodeLimits.maximumItems
       )
         fail('collection budget');
       return {
         type,
         id,
         items,
-        parallelism: field(source, 'parallelism', integerBetween(1, 32)),
+        parallelism: field(source, 'parallelism', integerBetween(1, flowNodeLimits.parallelism)),
         ...(raw.maximumItems
           ? {
               maximumItems: field(
                 source,
                 'maximumItems',
-                integerBetween(1, 10000)
+                integerBetween(1, flowNodeLimits.maximumItems)
               )
             }
           : {}),

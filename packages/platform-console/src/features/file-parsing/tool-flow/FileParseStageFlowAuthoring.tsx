@@ -115,7 +115,8 @@ export const FileParseStageFlowAuthoring = forwardRef<
       validate: () => {
         if (!editor.current) throw new Error('Flow 编辑器尚未就绪');
         return editor.current.validate();
-      }
+      },
+      focusFirstProblem: () => editor.current?.focusFirstProblem?.()
     }),
     []
   );

@@ -31,7 +31,8 @@ import {
 } from './FileParseFlowBindingEditor';
 import { FileParseEvalEditor } from './FileParseEvalEditor';
 import { FileParseFlowAcceptanceEditor } from './FileParseFlowAcceptanceEditor';
-import { createFlowNode, flowNodeTypes } from './fileParseToolFlowModel';
+import { flowNodeLimits } from '../../../shared/api/fileParsingToolFlowContract';
+import { createFlowNode, findFlowTool, flowAttemptLimit, flowNodeTypes } from './fileParseToolFlowModel';
 import { flowNodePresentation } from './fileParseFlowCanvasModel';
 import { toolPresentation } from '../tool-catalog/fileParseToolCatalogModel';
 
@@ -77,14 +78,7 @@ export function FileParseFlowNodeInspector({
     onValidityChange: (valid: boolean) =>
       validity(`${getBranchKey(branch)}:${slot}`, valid)
   });
-  const selectedTool =
-    node.type === 'TOOL'
-      ? tools.find(
-          (tool) =>
-            tool.descriptor.code === node.tool.code &&
-            tool.descriptor.version === node.tool.version
-        )
-      : undefined;
+  const selectedTool = node.type === 'TOOL' ? findFlowTool(tools, node.tool) : undefined;
   const common = { providers, disabled };
   const bindingProps = (slot: string) => ({
     ...common,
@@ -228,16 +222,16 @@ export function FileParseFlowNodeInspector({
             <InspectorField label="最大尝试次数">
               <InputNumber
                 aria-label="最大尝试次数"
-                min={1}
-                max={
-                  selectedTool?.descriptor.retryContract.maximumAttempts ?? 3
-                }
-                value={node.retry.maxAttempts}
+                data-flow-field="maxAttempts"
+                inputMode="numeric"
+                aria-valuemin={1}
+                aria-valuemax={flowAttemptLimit(selectedTool)}
+                value={Number.isNaN(node.retry.maxAttempts) ? null : node.retry.maxAttempts}
                 disabled={disabled}
                 onChange={(maxAttempts) =>
                   update({
                     ...node,
-                    retry: { maxAttempts: maxAttempts ?? 1 }
+                    retry: { maxAttempts: maxAttempts ?? Number.NaN }
                   })
                 }
               />
@@ -299,21 +293,24 @@ export function FileParseFlowNodeInspector({
           <InspectorField label="页并发上限">
             <InputNumber
               aria-label="页并发上限"
-              min={1}
-              max={32}
-              value={node.parallelism}
+              data-flow-field="parallelism"
+              inputMode="numeric"
+              aria-valuemin={1}
+              aria-valuemax={flowNodeLimits.parallelism}
+              value={Number.isNaN(node.parallelism) ? null : node.parallelism}
               disabled={disabled}
               onChange={(parallelism) =>
-                update({ ...node, parallelism: parallelism ?? 1 })
+                update({ ...node, parallelism: parallelism ?? Number.NaN })
               }
             />
           </InspectorField>
           <InspectorField label="集合项数上限">
             <InputNumber
               aria-label="集合项数上限"
-              min={1}
-              max={10000}
-              precision={0}
+              data-flow-field="maximumItems"
+              inputMode="numeric"
+              aria-valuemin={1}
+              aria-valuemax={flowNodeLimits.maximumItems}
               placeholder="使用来源上限"
               value={node.maximumItems}
               disabled={disabled}
