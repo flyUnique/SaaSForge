@@ -84,6 +84,7 @@ import {
   reconcileSampleData,
   reconcileSignFields,
   reconcileSigningOptions,
+  sampleDataIssues,
   signFieldKeyErrors,
   validateContractTemplateDraftStructure
 } from './contractTemplateEditorModel';
@@ -180,6 +181,13 @@ export function ContractTemplatePanel() {
   useEffect(() => {
     if (!versionWorkspace || !draftFieldFocus) return;
     const frame = window.requestAnimationFrame(() => {
+      setDraftFieldFocus(undefined);
+      if (draftFieldFocus.name[0] === 'sampleData' && identifierFields.current) {
+        const invalid = identifierFields.current.querySelector<HTMLElement>('[data-contract-sample] :is(input,textarea)[aria-invalid="true"]');
+        invalid?.scrollIntoView({ block: 'center' });
+        invalid?.focus({ preventScroll: true });
+        return;
+      }
       draftForm.scrollToField(draftFieldFocus.name, { focus: true });
       const field = draftForm.getFieldInstance(draftFieldFocus.name);
       if (field instanceof HTMLElement) field.querySelector<HTMLInputElement>('input:not(:disabled)')?.focus();
@@ -643,7 +651,7 @@ export function ContractTemplatePanel() {
     setVersionError(undefined);
     setSaving(true);
     try {
-      const parsed = parseDraftValues(values);
+      const parsed = readForPreview(values);
       if (!parsed) return;
       const structureErrors = validateContractTemplateDraftStructure(parsed);
       if (structureErrors.length) {
@@ -828,7 +836,7 @@ export function ContractTemplatePanel() {
     if (!selectedTemplate || !selectedVersion) return;
     try {
       const values = draftForm.getFieldsValue(true) as DraftForm;
-      const parsed = parseDraftValues(values);
+      const parsed = readForPreview(values);
       if (!parsed) return;
       if (!values.documentTemplateId || !values.documentRevisionId || !values.documentMappingId) {
         message.warning('请先在基础配置中选择文档模板、版本和映射。');
@@ -1361,6 +1369,8 @@ export function ContractTemplatePanel() {
       variableSchema: variableSchemaText, signerSchema: signerSchemaText,
       signFieldSchema: signFieldSchemaText, sampleData: sampleDataText
     }, advancedJsonMode);
+    const sampleError = errors.sampleData || (advancedJsonMode && !errors.variableSchema
+      ? sampleDataIssues(variableSchema, sampleData).values().next().value : undefined);
     const editorDisabled = !canManage || saving || Boolean(versionListError || unconfirmedDraft) || version.status !== 'DRAFT';
     const currentDraftValues = {
       ...(draftForm.getFieldsValue(true) as DraftForm),
@@ -1558,8 +1568,8 @@ export function ContractTemplatePanel() {
               </Form.Item>
               <Button onClick={() => applyJson('layout')}>应用并返回签署版面</Button>
               <Form.Item name="sampleData" label="校验样例（JSON）"
-                validateStatus={errors.sampleData ? 'error' : undefined} help={errors.sampleData}>
-                <Input.TextArea aria-label="校验样例 JSON" aria-invalid={Boolean(errors.sampleData)} rows={8} />
+                validateStatus={sampleError ? 'error' : undefined} help={sampleError}>
+                <Input.TextArea aria-label="校验样例 JSON" aria-invalid={Boolean(sampleError)} rows={8} />
               </Form.Item>
             </>
           ) : (
@@ -1804,6 +1814,15 @@ export function ContractTemplatePanel() {
         <pre>{pretty(version.sampleData)}</pre>
       </Card>
     );
+  }
+
+  function readForPreview(values: DraftForm) {
+    const parsed = parseDraftValues(values);
+    if (parsed && sampleDataIssues(parsed.variableSchema, parsed.sampleData).size) {
+      revealDraftField(['sampleData']);
+      return;
+    }
+    return parsed;
   }
 
   function parseDraftValues(values: DraftForm) {

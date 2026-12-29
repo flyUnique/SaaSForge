@@ -334,6 +334,102 @@ test('逐字输入业务变量名称和说明保留单词之间的空格，重�
   await expect(edit('customerName 样例值')).toHaveValue('演示企业');
 });
 
+test('整数样例不自动取整，从其他标签保存回到出错位置，保留零和负数', async ({ consolePage: page }) => {
+  const { editor, edit, act, mode, reopen } = await contentDraft(page);
+  await act('新增变量').click();
+  await choose(page, editor.getByRole('combobox', { name: 'variable2 类型', exact: true }), '整数');
+  const sample = editor.getByRole('spinbutton', { name: 'variable2 样例值' });
+  await sample.fill('12.7');
+  await sample.press('Tab');
+  await expect(sample).toHaveValue('12.7');
+  await page.setViewportSize({ width: 390, height: 740 });
+  await editor.getByRole('tab', { name: '基础配置' }).click();
+  await act('保存草稿').click();
+  await expect(sample).toBeFocused();
+  await expect(sample).toBeInViewport({ ratio: 1 });
+  await expect(sample).toHaveAccessibleDescription(/样例数据必须是整数/);
+  await sample.fill('0');
+  await expect(sample).not.toHaveAttribute('aria-invalid', 'true');
+  await mode.check();
+  await expect(edit('校验样例 JSON')).toHaveValue(/"variable2": 0/);
+  await mode.uncheck();
+  await sample.fill('-7');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await reopen();
+  await expect(sample).toHaveValue('-7');
+});
+
+test('清空可选样例后移除字段，设为必填时阻止预览，改回可选后能保存', async ({ consolePage: page }) => {
+  const { editor, edit, act, mode, reopen } = await contentDraft(page);
+  await act('新增变量').click();
+  await choose(page, editor.getByRole('combobox', { name: 'variable2 类型', exact: true }), '数字');
+  const sample = editor.getByRole('spinbutton', { name: 'variable2 样例值' });
+  await sample.fill('0.15');
+  await sample.clear();
+  await mode.check();
+  expect(JSON.parse(await edit('校验样例 JSON').inputValue())).toEqual({ customerName: '演示企业' });
+  await mode.uncheck();
+  const required = editor.getByRole('checkbox', { name: '必填', exact: true }).last();
+  await required.check();
+  await editor.getByRole('tab', { name: '签署版面' }).click();
+  await act('刷新 PDF 预览').click();
+  await expect(sample).toBeFocused();
+  await expect(sample).toHaveAccessibleDescription(/必填变量缺少样例数据/);
+  await required.uncheck();
+  await reopen();
+  await expect(sample).toHaveValue('');
+  await mode.check();
+  expect(JSON.parse(await edit('校验样例 JSON').inputValue())).not.toHaveProperty('variable2');
+});
+
+test('数字样例超出可序列化精度时保留原文，切换类型仍可清空不兼容的样例', async ({ consolePage: page }) => {
+  const { editor, edit, act, mode } = await contentDraft(page);
+  await act('新增变量').click();
+  await choose(page, editor.getByRole('combobox', { name: 'variable2 类型', exact: true }), '数字');
+  const sample = editor.getByRole('spinbutton', { name: 'variable2 样例值' });
+  await sample.fill('0.1234567890123456789');
+  await sample.press('Tab');
+  await expect(sample).toHaveValue('0.1234567890123456789');
+  await act('保存草稿').click();
+  await expect(sample).toBeFocused();
+  await expect(sample).toHaveAccessibleDescription(/精度/);
+  await sample.fill('1.25');
+  await choose(page, editor.getByRole('combobox', { name: 'variable2 类型', exact: true }), '是/否');
+  const choice = editor.getByRole('combobox', { name: 'variable2 样例值' });
+  await expect(choice).toHaveAttribute('aria-invalid', 'true');
+  await act('清空 variable2 样例值').click();
+  await expect(choice).toBeFocused();
+  await choose(page, choice, '否');
+  await mode.check();
+  expect(JSON.parse(await edit('校验样例 JSON').inputValue()).variable2).toBe(false);
+});
+
+test('数字样例逐字录入和键盘步进同步到 JSON，错误样例从基础配置回到高级编辑框', async ({ consolePage: page }) => {
+  const { editor, edit, act, mode } = await contentDraft(page);
+  await act('新增变量').click();
+  await choose(page, editor.getByRole('combobox', { name: 'variable2 类型', exact: true }), '数字');
+  const sample = editor.getByRole('spinbutton', { name: 'variable2 样例值' });
+  await sample.pressSequentially('-1.25');
+  await sample.press('ArrowUp');
+  await expect(sample).toHaveValue('-0.25');
+  await mode.check();
+  const json = edit('校验样例 JSON');
+  expect(JSON.parse(await json.inputValue()).variable2).toBe(-0.25);
+  await json.fill('{"customerName":"演示企业","variable2":"1"}');
+  await editor.getByRole('tab', { name: '基础配置' }).click();
+  await act('保存草稿').click();
+  await expect(json).toBeFocused();
+  await expect(json).toHaveAttribute('aria-invalid', 'true');
+  await json.fill('{"customerName":"演示企业","variable2":1}');
+  await mode.uncheck();
+  await expect(sample).toHaveValue('1');
+  await sample.fill('12x');
+  await sample.press('Tab');
+  await expect(sample).toHaveValue('12x');
+  await act('保存草稿').click();
+  await expect(sample).toBeFocused();
+});
+
 test('业务变量连续键入不失焦，改名保留样例，重复标识修正后保存并重开', async ({ consolePage: page }) => {
   const { editor, edit, act, mode, rename, reopen } = await contentDraft(page);
   await act('新增变量').click();

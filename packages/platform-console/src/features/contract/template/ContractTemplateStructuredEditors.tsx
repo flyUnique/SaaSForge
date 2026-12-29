@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import { useFormListFocus } from '../../../shared/hooks/useFormListFocus';
 import { useReorderButtons } from '../../../shared/hooks/useReorderButtons';
 
@@ -13,7 +14,9 @@ import {
   buildVariableSchema,
   compatibleSignAction,
   normalizeSignerOrder,
+  parseSampleNumber,
   readVariableDefinitions,
+  sampleDataIssues,
   synchronizeSignFieldActions,
   synchronizeSignFieldForSigner,
   synchronizeSignFieldPosition
@@ -439,54 +442,74 @@ export function ContractSampleDataEditor({
   disabled
 }: ValueProps<JsonObject> & { schema: JsonObject }) {
   const definitions = readVariableDefinitions(schema);
+  const issues = sampleDataIssues(schema, value);
+  const prefix = useId();
   function change(key: string, next: unknown) {
-    onChange({ ...value, [key]: next });
+    const updated = { ...value, [key]: next };
+    if (next === undefined) delete updated[key];
+    onChange(updated);
   }
   return (
     <Card size="small" title="预览样例数据">
       <Typography.Paragraph type="secondary">保存后可用该数据渲染 Document 模板预览。</Typography.Paragraph>
       <Space direction="vertical" style={{ width: '100%' }}>
-        {definitions.map((definition) => (
-          <label key={definition.key}>
-            <Typography.Text>{definition.title || definition.key}{definition.required ? ' *' : ''}</Typography.Text>
-            {definition.type === 'boolean' ? (
-              <Select showSearch optionFilterProp="label"
-                aria-label={`${definition.key} 样例值`}
-                disabled={disabled}
-                allowClear
-                value={typeof value[definition.key] === 'boolean' ? value[definition.key] : undefined}
-                options={[{ value: true, label: '是' }, { value: false, label: '否' }]}
-                onChange={(next) => change(definition.key, next)}
-                style={{ width: '100%' }}
-              />
-            ) : ['number', 'integer'].includes(definition.type) ? (
-              <InputNumber
-                aria-label={`${definition.key} 样例值`}
-                disabled={disabled}
-                precision={definition.type === 'integer' ? 0 : undefined}
-                value={typeof value[definition.key] === 'number' ? value[definition.key] as number : undefined}
-                onChange={(next) => change(definition.key, next)}
-                style={{ width: '100%' }}
-              />
-            ) : ['object', 'array'].includes(definition.type) ? (
-              <Input.TextArea
-                aria-label={`${definition.key} 样例值`}
-                disabled={disabled}
-                readOnly
-                value={value[definition.key] === undefined ? '' : JSON.stringify(value[definition.key], null, 2)}
-                placeholder="复杂值请使用高级 JSON 模式"
-                autoSize={{ minRows: 2, maxRows: 6 }}
-              />
-            ) : (
-              <Input
-                aria-label={`${definition.key} 样例值`}
-                disabled={disabled}
-                value={typeof value[definition.key] === 'string' ? value[definition.key] as string : ''}
-                onChange={(event) => change(definition.key, event.target.value)}
-              />
-            )}
-          </label>
-        ))}
+        {definitions.map(({ key, type, title, required }, index) => {
+          const sample = Object.prototype.hasOwnProperty.call(value, key) ? value[key] : undefined;
+          const issue = issues.get(key);
+          const errorId = `${prefix}-sample-${index}`;
+          const field = {
+            'aria-label': `${key} 样例值`,
+            'aria-invalid': Boolean(issue),
+            'aria-describedby': issue ? errorId : undefined,
+            status: issue ? 'error' as const : undefined,
+            disabled,
+            style: { width: '100%' }
+          };
+          return (
+            <div key={key} data-contract-sample="">
+              <label>
+                <Typography.Text>{title || key}{required ? ' *' : ''}</Typography.Text>
+                {type === 'boolean' ? (
+                  <Select {...field} showSearch optionFilterProp="label" allowClear
+                    value={typeof sample === 'boolean' ? sample : undefined}
+                    options={[{ value: true, label: '是' }, { value: false, label: '否' }]}
+                    onChange={(next) => change(key, next)}
+                  />
+                ) : type === 'number' || type === 'integer' ? (
+                  <InputNumber {...field} stringMode changeOnBlur={false}
+                    inputMode="decimal"
+                    value={typeof sample === 'number' || typeof sample === 'string' ? String(sample) : null}
+                    onInput={(text) => change(key, parseSampleNumber(text))}
+                    onStep={(text) => change(key, parseSampleNumber(text))}
+                  />
+                ) : type === 'object' || type === 'array' ? (
+                  <Input.TextArea {...field} readOnly
+                    value={sample === undefined ? '' : JSON.stringify(sample, null, 2)}
+                    placeholder="复杂值请使用高级 JSON 模式"
+                    autoSize={{ minRows: 2, maxRows: 6 }}
+                  />
+                ) : (
+                  <Input {...field} value={typeof sample === 'string' ? sample : ''}
+                    onChange={(event) => change(key, event.target.value)}
+                  />
+                )}
+              </label>
+              {issue && (
+                <div>
+                  <Typography.Text type="danger" id={errorId}>{issue}</Typography.Text>
+                  {sample !== undefined && (
+                    <Button type="link" size="small" disabled={disabled} aria-label={`清空 ${key} 样例值`}
+                      onClick={(event) => {
+                        const row = event.currentTarget.closest('[data-contract-sample]');
+                        restoreOverlayFocus(() => row?.querySelector<HTMLElement>('input,textarea'));
+                        change(key, undefined);
+                      }}>清空样例</Button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
         {definitions.length === 0 ? <Typography.Text type="secondary">请先添加业务变量</Typography.Text> : null}
       </Space>
     </Card>

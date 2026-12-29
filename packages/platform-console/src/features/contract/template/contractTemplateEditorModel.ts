@@ -10,6 +10,7 @@ import type {
   JsonObject
 } from '../../../entities/contract/types';
 
+import { canSerializeJsonNumber } from '../../../shared/utils/jsonNumber';
 import { canonicalJsonSource } from '../../../shared/utils/canonicalJsonValue';
 
 // A later edit by another operator is not a receipt for this save. Compare the
@@ -223,7 +224,8 @@ export function validateContractTemplateDraftStructure({
   sampleData: JsonObject;
 }): string[] {
   return [
-    ...validateVariableSchema(variableSchema, sampleData),
+    ...validateVariableSchema(variableSchema),
+    ...sampleDataIssues(variableSchema, sampleData).values(),
     ...validateSignerSchema(signerSchema, signFieldSchema),
     ...validateSignFieldSchema(signFieldSchema, signerSchema)
   ];
@@ -328,7 +330,34 @@ function isServerOwnedVariableKey(key: string) {
     || normalized.includes('uploadurl');
 }
 
-function validateVariableSchema(schema: JsonObject, sampleData: JsonObject): string[] {
+const numericSample = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+// Keep incomplete or lossy input editable. A string cannot pass a numeric sample check.
+export function parseSampleNumber(input: string) {
+  const text = input.trim();
+  if (!text) return undefined;
+  const value = Number(text);
+  return numericSample.test(text) && canSerializeJsonNumber(text, value) ? value : input;
+}
+
+export function sampleDataIssues(schema: JsonObject, sampleData: JsonObject) {
+  const issues = new Map<string, string>();
+  for (const { key, type, required } of readVariableDefinitions(schema)) {
+    if (!Object.prototype.hasOwnProperty.call(sampleData, key)) {
+      if (required) issues.set(key, `业务变量 ${key}：必填变量缺少样例数据`);
+      continue;
+    }
+    const value = sampleData[key];
+    if (matchesVariableType(value, type)) continue;
+    const precision = (type === 'number' || type === 'integer') && typeof value === 'string'
+      && numericSample.test(value.trim()) && typeof parseSampleNumber(value) === 'string';
+    const reason = precision ? '样例数据超出可保证的数值精度，请调整数字' : `样例数据必须是${variableTypeLabel(type)}`;
+    issues.set(key, `业务变量 ${key}：${reason}`);
+  }
+  return issues;
+}
+
+function validateVariableSchema(schema: JsonObject): string[] {
   const errors: string[] = [];
   const rootType = schema.type;
   if (rootType !== undefined && rootType !== 'object') {
@@ -352,10 +381,6 @@ function validateVariableSchema(schema: JsonObject, sampleData: JsonObject): str
     if (type !== undefined && (typeof type !== 'string' || !VARIABLE_TYPES.has(type))) {
       errors.push(`业务变量 ${key}：暂不支持类型 ${String(type)}`);
     }
-    if (typeof type === 'string' && Object.prototype.hasOwnProperty.call(sampleData, key)
-        && !matchesVariableType(sampleData[key], type)) {
-      errors.push(`业务变量 ${key}：样例数据必须是${variableTypeLabel(type)}`);
-    }
   });
   if (schema.required !== undefined && !Array.isArray(schema.required)) {
     errors.push('业务变量：required 必须是数组');
@@ -370,9 +395,6 @@ function validateVariableSchema(schema: JsonObject, sampleData: JsonObject): str
     if (!Object.prototype.hasOwnProperty.call(properties, value)) {
       errors.push(`业务变量 ${value}：已设为必填，但未在变量列表中定义`);
       return;
-    }
-    if (!Object.prototype.hasOwnProperty.call(sampleData, value)) {
-      errors.push(`业务变量 ${value}：必填变量缺少样例数据`);
     }
   });
   return errors;
