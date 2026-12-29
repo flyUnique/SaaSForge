@@ -7,6 +7,7 @@ const draft = {
   templateCode: 'summary',
   templateName: '月报',
   bodyTemplate: '已完成',
+  variablesSchema: '{}',
   contentFormat: 'PLAIN_TEXT',
   configPayload: '{}'
 };
@@ -51,9 +52,9 @@ it('uses the original uploader only for shared static files and resolves context
   const payload = {
     ...draft,
     variablesSchema: JSON.stringify({
-      attachment: { type: 'STRING' },
-      type: { type: 'STRING' },
-      id: { type: 'STRING' }
+      attachment: { type: 'STRING', required: false },
+      type: { type: 'STRING', required: false },
+      id: { type: 'STRING', required: false }
     }),
     configPayload: JSON.stringify({
       email: {
@@ -90,4 +91,43 @@ it('uses the original uploader only for shared static files and resolves context
     bizId: shared.id,
     bizRole: 'email_attachment'
   });
+});
+
+it.each([
+  [{ variablesSchema: '{"note":"pending"}' }, 'NOTIFICATION_TEMPLATE_SCHEMA_INVALID'],
+  [{ bodyTemplate: '通知 {{missing}}' }, 'NOTIFICATION_TEMPLATE_VARIABLE_INVALID'],
+  [{ subjectTemplate: '{{ missing }}' }, 'NOTIFICATION_TEMPLATE_VARIABLE_INVALID'],
+  [
+    {
+      configPayload: JSON.stringify({
+        email: { signature: { mode: 'TEMPLATE_CUSTOM', contentTemplate: '{{missing}}' } }
+      })
+    },
+    'EMAIL_TEMPLATE_CONFIG_INVALID'
+  ],
+  [
+    {
+      configPayload: JSON.stringify({
+        email: {
+          attachments: [
+            {
+              source: 'CONTEXT_FILE',
+              variableName: 'receipt',
+              binding: { bizTypeField: 'type', bizIdField: 'id', bizRole: 'document' }
+            }
+          ]
+        }
+      })
+    },
+    'EMAIL_TEMPLATE_CONFIG_INVALID'
+  ]
+] as const)('keeps the editable draft when publishing %o fails in either entry', async (invalid, code) => {
+  const { catalog } = createNotificationApplication('10').forTenant('101', () => undefined);
+  const item = await catalog.save({ ...draft, ...invalid }, '101');
+  expect(() => catalog.changeStatus(item, 'PUBLISHED')).toThrow(expect.objectContaining({ code }));
+  expect(() => catalog.revisions('101', draft.templateCode)[0].apply()).toThrow(expect.objectContaining({ code }));
+  expect(item).toMatchObject({ status: 'DRAFT', versionNo: '0' });
+  const fixed = await catalog.save(draft, '101', item);
+  catalog.changeStatus(fixed, 'PUBLISHED');
+  expect(fixed.status).toBe('PUBLISHED');
 });

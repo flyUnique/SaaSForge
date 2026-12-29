@@ -1,0 +1,96 @@
+import { toRecord } from '../../../packages/platform-console/src/features/messages/messageObjectValues';
+import { parseTemplateTestVariableSchema } from '../../../packages/platform-console/src/features/messages/messageTemplateTestModel';
+import { MockFailure, type Fields } from './runtime';
+
+export function templateFields(item: Fields) {
+  try {
+    return parseTemplateTestVariableSchema(String(item.variablesSchema));
+  } catch {
+    throw new MockFailure(
+      '模板变量定义无效，请检查每个变量的 type 和 required。',
+      400,
+      'NOTIFICATION_TEMPLATE_SCHEMA_INVALID'
+    );
+  }
+}
+
+function declared(content: unknown, names: Set<string>) {
+  return Array.from(String(content ?? '').matchAll(/\{\{([^{}]+)}}/g)).every((match) => names.has(match[1]));
+}
+
+function configured(value: unknown): value is string {
+  return typeof value === 'string' && Boolean(value.trim());
+}
+
+function validImages(value: unknown) {
+  if (value == null) return true;
+  if (!Array.isArray(value) || value.length > 5) return false;
+  const cids = new Set<string>();
+  return value.every((entry) => {
+    const image = toRecord(entry);
+    const cid = image?.cid;
+    if (!configured(cid) || !/^[A-Za-z0-9._-]{1,80}$/.test(cid) || cids.has(cid) || !configured(image?.fileCode))
+      return false;
+    cids.add(cid);
+    return true;
+  });
+}
+
+function validAttachments(value: unknown, names: Set<string>) {
+  if (value == null) return true;
+  if (!Array.isArray(value) || value.length > 10) return false;
+  return value.every((entry) => {
+    const file = toRecord(entry);
+    if (!file || (file.required != null && typeof file.required !== 'boolean')) return false;
+    if (file.source === 'STATIC_FILE') return configured(file.fileCode) && !file.variableName && !file.binding;
+    const binding = toRecord(file.binding);
+    return (
+      file.source === 'CONTEXT_FILE' &&
+      !file.fileCode &&
+      configured(file.variableName) &&
+      names.has(file.variableName) &&
+      configured(binding?.bizTypeField) &&
+      configured(binding?.bizIdField) &&
+      configured(binding?.bizRole)
+    );
+  });
+}
+
+export function validateEmailDefinition(
+  item: Fields,
+  names = new Set(templateFields(item).map((field) => field.name))
+) {
+  const config = toRecord(JSON.parse(String(item.configPayload)));
+  if (config?.email == null) return;
+  const email = toRecord(config.email);
+  const signature = toRecord(email?.signature);
+  const mode = signature?.mode ?? 'NONE';
+  const custom = mode === 'TEMPLATE_CUSTOM';
+  const validSignature =
+    (email?.signature == null || signature) &&
+    (custom
+      ? configured(signature?.contentTemplate) &&
+        declared(signature.contentTemplate, names) &&
+        validImages(signature.inlineImages)
+      : (mode === 'ACCOUNT_DEFAULT' || mode === 'NONE') &&
+        !signature?.contentTemplate &&
+        (signature?.inlineImages == null || (Array.isArray(signature.inlineImages) && !signature.inlineImages.length)));
+  if (!email || !validSignature || !validImages(email.inlineImages) || !validAttachments(email.attachments, names))
+    throw new MockFailure(
+      '邮件配置无效，请检查签名、图片、附件和关联的变量定义。',
+      400,
+      'EMAIL_TEMPLATE_CONFIG_INVALID'
+    );
+}
+
+// Drafts can be saved while incomplete. Both publication entries validate before advancing the version.
+export function validateTemplatePublication(item: Fields) {
+  const names = new Set(templateFields(item).map((field) => field.name));
+  if (!declared(item.subjectTemplate, names) || !declared(item.bodyTemplate, names))
+    throw new MockFailure(
+      '标题或正文引用了未声明的变量，请核对占位符和变量名。',
+      400,
+      'NOTIFICATION_TEMPLATE_VARIABLE_INVALID'
+    );
+  validateEmailDefinition(item, names);
+}

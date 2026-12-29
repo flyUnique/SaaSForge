@@ -19,8 +19,8 @@ import { NotificationTestResultPanel } from './NotificationTestResultPanel';
 import {
   buildTemplateTestVariables,
   parseTemplateTestVariableSchema
-} from './messageTemplateTestModel';
-import type { TemplateTestVariableField } from './messageTemplateTestModel';
+} from '../../features/messages/messageTemplateTestModel';
+import type { TemplateTestVariableField } from '../../features/messages/messageTemplateTestModel';
 
 type MessageTemplateTestModalProps = {
   open: boolean;
@@ -123,6 +123,7 @@ export function MessageTemplateTestModal({
       closable={!editor.pending}
       maskClosable={!editor.pending}
       cancelButtonProps={{ disabled: editor.pending }}
+      okButtonProps={{ disabled: Boolean(schema.error) }}
       okText={liveSend ? '真实发送' : '服务端预览'}
       cancelText="关闭"
       width={960}
@@ -191,7 +192,9 @@ export function MessageTemplateTestModal({
             allowedChannels={template?.channels ?? []}
             liveSend={liveSend}
             testChannel={testChannel}
-            liveSendDisabledReason={template?.status === 'ARCHIVED' ? '归档版本仅支持预览' : undefined}
+            liveSendDisabledReason={schema.error
+              ? '请先修正模板变量定义，再预览或试发。'
+              : template?.status === 'ARCHIVED' ? '归档版本仅支持预览' : undefined}
           />
         </Form>
 

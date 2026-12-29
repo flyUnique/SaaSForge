@@ -1,3 +1,4 @@
+import { validateTemplatePublication } from './notificationValidation';
 import type { TemplateBinding } from '../../../packages/platform-console/src/shared/api/notificationApi';
 import {
   isTemplateRouteStrategySupportedForChannel,
@@ -181,6 +182,7 @@ export function createNotificationTemplates(
     if (!scoped(row.tenantId as string | null).includes(row)) throw new MockFailure('当前作用域没有该消息模板', 404);
     if (row.status === 'ARCHIVED' || (status === 'PUBLISHED' && row.status !== 'DRAFT'))
       throw new MockFailure('模板状态已变更', 409);
+    if (status === 'PUBLISHED') validateTemplatePublication(row);
     const at = new Date().toISOString();
     return Object.assign(row, {
       status,

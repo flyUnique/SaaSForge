@@ -32,3 +32,18 @@ it('keeps the real-send confirmation and parent pending through rejection, then 
   await waitFor(() => expect(screen.getAllByRole('button', { name: /关\s*闭/ }).at(-1)!).toBeEnabled());
   expect(cancel).not.toHaveBeenCalled();
 });
+
+it('keeps invalid template schemas readable without offering a preview or live-send action', async () => {
+  const submit = vi.fn();
+  const cancel = vi.fn();
+  renderWithDesign(
+    <MessageTemplateTestModal open saving={false} template={{ ...template, variablesSchema: '{"remark":"unfinished"}' }}
+      result={null} onClearResult={vi.fn()} onSubmit={submit} onCancel={cancel} />
+  );
+  await waitFor(() => expect(screen.getByText('变量 remark 定义无效')).toBeVisible());
+  expect(screen.getByRole('button', { name: '服务端预览' })).toBeDisabled();
+  expect(screen.getByRole('checkbox', { name: '真实发送到测试通道' })).toBeDisabled();
+  await userEvent.click(screen.getByText('关闭'));
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(submit).not.toHaveBeenCalled();
+});

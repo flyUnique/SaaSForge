@@ -9,6 +9,7 @@ import { createEmailRenderer, renderFragment } from './notificationEmail';
 import { createDeliveries } from './deliveries';
 import type { createMessaging } from './messaging';
 import type { Enqueue } from './operations';
+import { validateEmailDefinition } from './notificationValidation';
 import type { NotificationCatalog } from './notificationApplication';
 import { verificationRecipient, verificationTriggers } from './notificationSamples';
 import { historyResult } from './history';
@@ -199,6 +200,7 @@ export function createNotifications(
       const result = render(item, channel, variables);
       if (channel !== 'EMAIL') return result;
       try {
+        validateEmailDefinition(item);
         return { ...result, ...email(item, result.body, variables) };
       } catch (error) {
         if (!delivery || !(error instanceof MockFailure)) throw error;

@@ -30,7 +30,14 @@ import type {
 import { usePageRequest } from '../../shared/hooks/usePageRequest';
 import { type UploadedEmailFiles, withUploadedPendingEmailFiles } from './messageTemplateFiles';
 
+const templateDefinitionErrors = new Map([
+  ['NOTIFICATION_TEMPLATE_SCHEMA_INVALID', '模板变量定义无效，请检查每个变量的 type 和 required。'],
+  ['NOTIFICATION_TEMPLATE_VARIABLE_INVALID', '标题或正文引用了未声明的变量，请核对占位符和变量名。'],
+  ['EMAIL_TEMPLATE_CONFIG_INVALID', '邮件配置无效，请检查签名、图片、附件和关联的变量定义。']
+]);
+
 const templateTestErrors = new Map([
+  ...templateDefinitionErrors,
   ['EMAIL_ATTACHMENT_REQUIRED', '请补齐必填附件的文件变量和业务引用后重试。'],
   ['EMAIL_ATTACHMENT_FORBIDDEN', '无法解析必填邮件附件，请检查文件编码和业务绑定。'],
   ['EMAIL_ATTACHMENT_LIMIT_EXCEEDED', '邮件附件总大小不能超过 15 MB，请移除部分附件后重试。'],
@@ -269,8 +276,9 @@ export function useMessageTemplates(
         );
         message.success('消息模板已发布');
         await loadTemplates();
-      } catch {
-        message.error('消息模板发布失败');
+      } catch (error) {
+        const hint = error instanceof ApiError && error.code ? templateDefinitionErrors.get(error.code) : undefined;
+        message.error(hint ?? '消息模板发布失败');
       } finally {
         setPublishingId(null);
       }
