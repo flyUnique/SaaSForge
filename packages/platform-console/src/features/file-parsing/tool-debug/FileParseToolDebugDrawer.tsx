@@ -56,6 +56,7 @@ function ToolDebugOwner({ tool, api = fileParsingToolDebugApi, canExecute, canRe
   }, [clearValidation]);
   const expressionValidity = useCallback((value: boolean) => setValidity(previous => ({ ...previous, expression: value })), []);
   const capability = debug.capability;
+  const inputLabel = capability?.inputKind === 'FILE' ? '文件输入选项' : '测试输入';
   const variablesSchema = useMemo(() => { const source = targets.AI ? parseJsonSource(targets.AI.executionSource).children.variablesSchema : undefined; return source ? parseJsonSchemaSource(source) : undefined; }, [targets.AI]);
   const disabled = !canExecute || debug.pending || debug.uncertain;
   const active = !!debug.run && activeToolDebugStates.has(debug.run.state);
@@ -70,7 +71,8 @@ function ToolDebugOwner({ tool, api = fileParsingToolDebugApi, canExecute, canRe
     } else onClose();
   }
   function buildCommand() {
-    if (![inputSource, parametersSource].every(source => parseJsonSource(source).literal.startsWith('{'))) throw new Error('测试输入与工具参数必须是 JSON 对象');
+    if (!parseJsonSource(inputSource).literal.startsWith('{')) throw new Error(inputLabel + '必须是 JSON 对象');
+    if (!parseJsonSource(parametersSource).literal.startsWith('{')) throw new Error('工具参数必须是 JSON 对象');
     const chosen = (capability?.targetKinds ?? []).map(kind => {
       const source = parseJsonSource(targets[kind]!.executionSource);
       const profile = source.children.executionProfile;
@@ -113,8 +115,8 @@ function ToolDebugOwner({ tool, api = fileParsingToolDebugApi, canExecute, canRe
               {debug.sourceArtifact && <Typography.Text style={{ overflowWrap: 'anywhere' }}>来源产物：{debug.sourceArtifact.filename} · 产物编号 {debug.sourceArtifact.artifactId} · {debug.sourceArtifact.sizeBytes} 字节</Typography.Text>}
               {debug.sourceArtifact && <Typography.Text style={{ overflowWrap: 'anywhere' }}>来源工具：{debug.sourceArtifact.sourceToolCode}@{debug.sourceArtifact.sourceToolVersion} · 来源运行 {debug.sourceArtifact.sourceRunId}</Typography.Text>}
               {debug.sourceArtifact && !canRead && <Alert type="warning" message="使用既有产物需要当前结果读取权限，请重新上传文件或恢复权限。" />}
-              {editor('文件输入选项', inputSource, setInputSource, capability.inputSchema)}
-            </Space> : <>{capability.inputKind === 'EXPRESSION' && <Typography.Paragraph type="secondary">此处填写表达式变量对象。</Typography.Paragraph>}{editor('测试输入', inputSource, setInputSource, capability.inputSchema)}</>}
+              {editor(inputLabel, inputSource, setInputSource, capability.inputSchema)}
+            </Space> : <>{capability.inputKind === 'EXPRESSION' && <Typography.Paragraph type="secondary">此处填写表达式变量对象。</Typography.Paragraph>}{editor(inputLabel, inputSource, setInputSource, capability.inputSchema)}</>}
           </Card>
           <Card size="small" title="2 · 工具参数">{editor('工具参数', parametersSource, setParametersSource, capability.parameterSchema)}</Card>
           {(capability.targetKinds.length > 0 || capability.requiresOutputSchema || capability.inputKind === 'EXPRESSION') && <Card size="small" title="3 · 执行配置"><Space direction="vertical" size={16} style={{ width: '100%' }}>

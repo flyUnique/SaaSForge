@@ -779,3 +779,51 @@ test('从工具详情切到调试时保持抽屉内键盘焦点，最终返回�
     await expect(direct).toBeFocused();
   }
 });
+test('文件根类型错误指向文件输入选项，保留上传和授权目标并按重建的输出结构抽取', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 390, height: 820 });
+  await page.getByRole('button', { name: '打开导航' }).click();
+  const { debug } = await catalog(page);
+  const dialog = await debug('document.ai-extract');
+  const type = (name: string, value: string) =>
+    choose(page, dialog.getByRole('combobox', { name, exact: true }), value);
+  const field = (name: string) => dialog.getByLabel(name, { exact: true });
+  const output = dialog.getByRole('region', { name: '输出结构', exact: true });
+  const add = (path: string) => output.getByRole('button', { name: '新增子参数 ' + path, exact: true });
+  const feedback = dialog.getByRole('group', { name: '工具调试反馈' });
+  const run = dialog.getByRole('button', { name: '执行工具', exact: true });
+  await type('文件输入选项类型 1', '数组');
+  await expect(run).toBeDisabled();
+  await upload(dialog);
+  await type('AI 授权目标', 'document-summary · 1');
+  await run.click();
+  await expect(feedback).toBeFocused();
+  await expect(feedback).toContainText('文件输入选项必须是 JSON 对象');
+  await expect(feedback).not.toContainText('测试输入');
+  await expect(dialog).not.toContainText('复制运行编号');
+  await type('文件输入选项类型 1', '对象');
+  await expect(feedback).toHaveCount(0);
+  await expect(dialog).toContainText('demo.pdf · ' + pdf.buffer.length + ' 字节 · 已上传');
+  await expect(dialog).toContainText('document-summary · 1');
+  await output.locator('details summary').click();
+  const raw = field('输出结构 JSON 源码');
+  await output.getByRole('button', { name: '删除输出结构 1.2' }).click();
+  await expect(field('输出结构键 1.1')).toBeFocused();
+  await expect(raw).toHaveValue('{"type":"object"}');
+  for (const [i, key] of [
+    ['1', 'properties'],
+    ['1.2', 'summary'],
+    ['1.2.1', 'type']
+  ]) {
+    await add(i).click();
+    const index = i === '1' ? '1.2' : i + '.1';
+    const name = field('输出结构键 ' + index);
+    await expect(name).toBeFocused();
+    await name.fill(key);
+    if (key === 'type') await field('输出结构值 ' + index).fill('string');
+    else await type('输出结构类型 ' + index, '对象');
+  }
+  await expect(raw).toHaveValue('{"type":"object","properties":{"summary":{"type":"string"}}}');
+  const result = await execute(dialog, 'nativeInvocationId');
+  expect(result.candidate).toEqual({ summary: expect.stringContaining('资料提交确认单') });
+  await expect(dialog.getByText('当前工具运行', { exact: true })).toBeFocused();
+});

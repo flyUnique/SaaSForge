@@ -145,17 +145,27 @@ it('continues status polling after a transient read failure without resubmitting
   expect(api.submit).toHaveBeenCalledTimes(1);
 });
 
-it('rejects a non-object input locally without freezing an unsent command', async () => {
-  const api = transport(); renderWithDesign(subject(api));
-  const execute = await screen.findByRole('button', { name: '执行工具' }); await waitFor(() => expect(execute).toBeEnabled());
-  await userEvent.click(screen.getAllByText('JSON 源码')[0]);
-  fireEvent.change(screen.getByRole('textbox', { name: '测试输入 JSON 源码' }), { target: { value: '[]' } });
-  await userEvent.click(execute);
-  expect(await screen.findByText('测试输入与工具参数必须是 JSON 对象')).toBeInTheDocument();
-  fireEvent.change(screen.getByRole('textbox', { name: '测试输入 JSON 源码' }), { target: { value: '{}' } });
-  expect(screen.queryByText('测试输入与工具参数必须是 JSON 对象')).not.toBeInTheDocument();
+it('identifies each invalid root in form order before creating a debug session', async () => {
+  const api = transport();
+  renderWithDesign(subject(api));
+  const run = await screen.findByRole('button', { name: '执行工具' });
+  await waitFor(() => expect(run).toBeEnabled());
+  for (const group of ['测试输入', '工具参数']) {
+    await userEvent.click(within(screen.getByRole('region', { name: group })).getByText('JSON 源码'));
+    fireEvent.change(screen.getByLabelText(group + ' JSON 源码'), { target: { value: '[]' } });
+  }
+  for (const group of ['测试输入', '工具参数']) {
+    await userEvent.click(run);
+    expect(await screen.findByText(group + '必须是 JSON 对象')).toBeVisible();
+    expect(screen.getByRole('group', { name: '工具调试反馈' })).toHaveFocus();
+    fireEvent.change(screen.getByLabelText(group + ' JSON 源码'), { target: { value: '{}' } });
+    expect(screen.queryByRole('group', { name: '工具调试反馈' })).not.toBeInTheDocument();
+  }
+  expect(api.createSession).not.toHaveBeenCalled();
   expect(api.submit).not.toHaveBeenCalled();
-  expect(execute).toBeEnabled();
+  expect(run).toBeEnabled();
+  await userEvent.click(run);
+  await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(1));
 });
 
 it('uses the selected descriptor NUMBER type with a compatible registered expression provider', async () => {
