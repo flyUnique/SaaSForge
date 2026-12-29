@@ -2,6 +2,7 @@ import { expect, type Page, type Locator } from '@playwright/test';
 import { createNotificationTemplates } from '../mocks/notificationTemplates';
 import {
   choose,
+  expectLocalFormLabels,
   expectReadyButton,
   login,
   openMenu,
@@ -83,6 +84,16 @@ test('新增模板留空编码按名称生成，预览和发布后可取消删�
   await expect(reopen).toBeFocused();
   await template.getByText('详情', { exact: true }).click();
   const viewer = page.getByRole('dialog', { name: '消息模板详情' });
+  await expectLocalFormLabels(viewer, '变量 Schema', '配置 Payload');
+  for (const label of ['变量 Schema', '配置 Payload']) {
+    const config = viewer.getByRole('textbox', { name: label });
+    await expect(config).toHaveJSProperty('readOnly', true);
+    await viewer.locator('label').filter({ hasText: label }).click();
+    await expect(config).toBeFocused();
+    const snapshot = await config.inputValue();
+    await config.press('x');
+    await expect(config).toHaveValue(snapshot);
+  }
   await expect(viewer.getByLabel('正文模板')).toHaveValue('请回到任务中心查看处理结果和最新进度');
   await page.keyboard.press('Escape');
   await expect(viewer).toBeHidden();

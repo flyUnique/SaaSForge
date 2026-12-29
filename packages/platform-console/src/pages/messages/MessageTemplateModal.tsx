@@ -29,7 +29,7 @@ import {
   Select,
   Space,
   Typography} from 'antd';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type {
   MessageChannel,
@@ -179,6 +179,7 @@ export function MessageTemplateModal({
 }: MessageTemplateModalProps) {
   const { message } = useFeedback();
   const [form] = Form.useForm<MessageTemplateFormValues>();
+  const viewId = useId();
   const editor = useEditorInteraction({ open, identity: template, busy: saving, onClose: onCancel });
   const navigation = useDraftNavigationGuard(open && (editor.dirty || editor.pending), undefined, { pending: open && editor.pending });
   const variablesSchemaRef = useRef<JsonObjectEditorHandle>(null);
@@ -1119,13 +1120,16 @@ export function MessageTemplateModal({
 
         <Form.Item
           label="变量 Schema"
+          htmlFor={readOnly ? `${viewId}-variablesSchema` : undefined}
           required={!readOnly}
           extra='例如 {"code":{"type":"string","required":true}}；仅 type / required 生效，其它字段忽略'
         >
           {readOnly ? (
             <Input.TextArea
+              id={`${viewId}-variablesSchema`}
               rows={6}
               readOnly
+              disabled={editor.pending}
               value={JSON.stringify(variablesSchema, null, 2)}
             />
           ) : (
@@ -1150,6 +1154,7 @@ export function MessageTemplateModal({
         )}
         <Form.Item
           label="配置 Payload"
+          htmlFor={readOnly ? `${viewId}-configPayload` : undefined}
           required={!readOnly}
           extra={
             usesTemplateParameters
@@ -1159,8 +1164,10 @@ export function MessageTemplateModal({
         >
           {readOnly ? (
             <Input.TextArea
+              id={`${viewId}-configPayload`}
               rows={6}
               readOnly
+              disabled={editor.pending}
               value={JSON.stringify(configPayload, null, 2)}
             />
           ) : (

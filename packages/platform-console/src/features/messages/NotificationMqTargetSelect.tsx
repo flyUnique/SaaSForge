@@ -4,6 +4,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { DEFAULT_PAGE_SIZE } from '../../shared/api/pageTypes';
 import { useActionGroupFocus } from '../../shared/hooks/useActionGroupFocus';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
+import type { ResourceFieldProps } from '../../shared/ui/ResourceSelectField';
 import { listNotificationDeliveryOptions } from '../../shared/api/notificationApi';
 import type { NotificationDeliveryOptions, NotificationMqTarget } from '../../shared/api/notificationApi';
 
@@ -14,9 +15,11 @@ function targetLabel(target: NotificationMqTarget) {
   return `${target.name} (${target.code}) · ${target.brokerType} · ${target.destinationLabel}`;
 }
 
-export const NotificationMqTargetSelect = forwardRef<NotificationMqTargetSelectHandle, {
+type TargetFieldProps = Pick<ResourceFieldProps, 'id' | 'aria-required' | 'aria-invalid' | 'aria-describedby'>;
+
+export const NotificationMqTargetSelect = forwardRef<NotificationMqTargetSelectHandle, TargetFieldProps & {
   active: boolean; identity?: string; value?: string | null; disabled?: boolean; onChange?: (value: string | null) => void;
-}>(function NotificationMqTargetSelect({ active, identity, value = null, disabled, onChange }, ref) {
+}>(function NotificationMqTargetSelect({ active, identity, value = null, disabled, onChange, ...field }, ref) {
   const { sessionVersion } = useAuth();
   const requests = useRequestEpoch();
   const [options, setOptions] = useState<NotificationDeliveryOptions>();
@@ -78,7 +81,7 @@ export const NotificationMqTargetSelect = forwardRef<NotificationMqTargetSelectH
 
   return <Space direction="vertical" size={8} style={{ width: '100%' }}>
     <div {...paging.group}>
-      <Select ref={selector} aria-label="MQ 发送目标" style={{ width: '100%' }} value={value ?? appDefault} loading={loading}
+      <Select {...field} ref={selector} aria-label="MQ 发送目标" style={{ width: '100%' }} value={value ?? appDefault} loading={loading}
         disabled={disabled || !options?.canSelectTarget} showSearch filterOption={false} options={choices}
         labelRender={() => !value ? automatic : selected ? targetLabel(selected) : value}
         searchValue={expanded ? keyword : ''}

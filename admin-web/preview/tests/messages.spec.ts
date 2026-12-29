@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose, login, selectMenu, switchTenant } from './console';
+import { test, openMenu, choose, expectLocalFormLabels, login, selectMenu, switchTenant } from './console';
 import { holdRequest, interrupt } from './mockTransport';
 import { workspace } from './messagingWorkspace';
 
@@ -708,6 +708,10 @@ test('手动发送的 MQ 筛选不混入默认项或已选项，选择清空搜�
   const { main, dialog } = await notifications(page);
   await main.getByText('手动发送').click();
   const mq = dialog.getByRole('combobox', { name: 'MQ 发送目标' });
+  await expect(mq).toBeEnabled();
+  await expectLocalFormLabels(dialog, 'MQ 发送目标');
+  await dialog.locator('label').filter({ hasText: 'MQ 发送目标' }).click();
+  await expect(mq).toBeFocused();
   const option = '应用任务投递 (job-target) · KAFKA · jobs';
   await choose(page, mq, option, 'job-target');
   await expect(dialog).toContainText('指定 MQ：KAFKA · jobs');
