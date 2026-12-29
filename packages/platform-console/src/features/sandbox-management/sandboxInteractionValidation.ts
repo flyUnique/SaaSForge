@@ -1,5 +1,21 @@
 import { isInternalId } from '../../shared/utils/internalId';
 
+/** The console applies tighter resource and terminal bounds than the provider protocol. */
+export const processFieldBounds = {
+  timeoutSeconds: { min: 1, max: 30 * 24 * 60 * 60 },
+  memoryMib: { min: 16, max: 16_384 },
+  cpuCount: { min: 1, max: 1_024 },
+  outputBytes: { min: 1_024, max: 1_048_576 },
+  columns: { min: 1, max: 500 },
+  rows: { min: 1, max: 200 }
+} as const;
+
+export function validProcessField(field: keyof typeof processFieldBounds, value: unknown) {
+  const { min, max } = processFieldBounds[field];
+  const number = typeof value === 'string' && /^[1-9]\d*$/.test(value) ? Number(value) : value;
+  return typeof number === 'number' && Number.isInteger(number) && number >= min && number <= max;
+}
+
 /** Matches SandboxProviderRequests.SandboxWorkspacePath, including Windows separators. */
 export function workspacePath(value?: string): string | undefined {
   if (!value?.trim() || value.length > 4096) return undefined;

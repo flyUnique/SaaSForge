@@ -1,5 +1,5 @@
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
-import { optionalInternalIdRule } from '../../shared/utils/internalId';
+import { isInternalId, optionalInternalIdRule } from '../../shared/utils/internalId';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
@@ -7,7 +7,8 @@ import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
 import { FilterPanel } from '../../shared/design/FilterPanel';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { Alert, Button, Descriptions, Form, Input, Modal, Select, Space, Typography } from 'antd';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import type { InputRef } from 'antd';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 import type {
@@ -440,7 +441,7 @@ function SandboxDetail({
           </Descriptions.Item>
         </Descriptions>
       )}
-      <ConsoleTabs tabListLabel="沙箱详情"
+      <ConsoleTabs tabListLabel="沙箱详情" focusOnActiveChange
         activeKey={activeTab}
         onChange={onTabChange}
         items={[
@@ -601,6 +602,22 @@ function OperationTable({
   );
   const resource = useCursorResource(sandboxId, revision, query, active);
   const [operationSearch, setOperationSearch] = useState('');
+  const search = useRef<InputRef>(null);
+  const back = useRef<HTMLButtonElement>(null);
+  const locating = useRef<string | undefined>(undefined);
+  const validSearch = isInternalId(operationSearch);
+  const locate = (id: string) => {
+    if (id === selectedOperationId) {
+      back.current?.focus();
+      return;
+    }
+    locating.current = id;
+    onSelect(id);
+  };
+  useLayoutEffect(() => {
+    if (active && selectedOperationId && locating.current === selectedOperationId) back.current?.focus();
+    locating.current = undefined;
+  }, [active, selectedOperationId]);
   const [pending, setPending] = useState<string>();
   const locked = useRef(false);
   async function reconcile(operation: SandboxOperation) {
@@ -625,23 +642,32 @@ function OperationTable({
   }
   return <>{feedbackError}{(
     <Space direction="vertical" style={{ width: '100%' }}>
-      <Space>
+      <Space wrap>
         <Input
+          ref={search}
           aria-label="操作 ID"
+          aria-invalid={!!operationSearch && !validSearch}
+          onPressEnter={() => { if (validSearch) locate(operationSearch); }}
           value={operationSearch}
           onChange={(event) => setOperationSearch(event.target.value)}
           placeholder="输入操作 ID"
         />
         <Button
-          disabled={!/^[1-9]\d*$/.test(operationSearch)}
-          onClick={() => onSelect(operationSearch)}
+          disabled={!validSearch}
+          onClick={() => locate(operationSearch)}
         >
           定位操作
         </Button>
         {selectedOperationId && (
-          <Button onClick={() => onSelect()}>返回全部操作</Button>
+          <Button ref={back} onClick={() => {
+            search.current?.focus();
+            onSelect();
+          }}>返回全部操作</Button>
         )}
       </Space>
+      {operationSearch && !validSearch && (
+        <Typography.Text type="danger" role="alert">请输入有效的操作 ID</Typography.Text>
+      )}
       {resource.error && <Alert type="error" message={resource.error} />}
       <DataTableShell
         recordLayout={{ title: 'operationType', status: 'status', fields: ['operationId', 'error'], actions: ['action'] }}
@@ -653,7 +679,7 @@ function OperationTable({
             title: '操作 ID',
             dataIndex: 'operationId',
             render: (id: string) => (
-              <Button type="link" onClick={() => onSelect(id)}>
+              <Button type="link" onClick={() => locate(id)}>
                 {id}
               </Button>
             )

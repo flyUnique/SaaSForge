@@ -1,3 +1,4 @@
+import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { confirmCancelProps } from '../../shared/design/confirmCancelProps';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
@@ -12,7 +13,7 @@ import {
   Switch,
   Typography
 } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { SandboxInstanceStatus } from '../../entities/sandbox/types';
 import type {
   SandboxFileActionRequest,
@@ -30,8 +31,9 @@ import {
   decodeSandboxBytes,
   encodeSandboxText
 } from './sandboxOutput';
+import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { isInternalId } from '../../shared/utils/internalId';
-import { validByteOffset, validPortPath, workspacePath } from './sandboxInteractionValidation';
+import { processFieldBounds, validByteOffset, validPortPath, workspacePath } from './sandboxInteractionValidation';
 import { useSandboxAction } from './useSandboxAction';
 
 type Props = {
@@ -109,10 +111,21 @@ function ActionStatus({
   action: ReturnType<typeof useSandboxAction>;
   onOperation: Props['onOperation'];
 }) {
+  const operationLink = useRef<HTMLButtonElement>(null);
+  const error = useRef<HTMLDivElement>(null);
+  const submissionFailed = !action.operationId && !!action.notice;
+  useLayoutEffect(() => {
+    if (action.operationId || submissionFailed) {
+      focusDrawerResult(operationLink.current ?? error.current);
+    }
+  }, [action.operationId, submissionFailed]);
+
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
       {action.notice && (
-        <Alert showIcon type="warning" message={action.notice} />
+        <div ref={error} tabIndex={-1}>
+          <Alert showIcon type="warning" message={action.notice} />
+        </div>
       )}
       {action.operationId && (
         <Space>
@@ -123,7 +136,7 @@ function ActionStatus({
                 ? '操作已完成'
                 : '请核对操作结果'}
           </Typography.Text>
-          <Button type="link" onClick={() => onOperation(action.operationId!)}>
+          <Button ref={operationLink} type="link" onClick={() => onOperation(action.operationId!)}>
             查看操作 {action.operationId}
           </Button>
         </Space>
@@ -150,8 +163,6 @@ function ProcessPanel({
   const [processId, setProcessId] = useState('');
   const [input, setInput] = useState('');
   const [inputOffset, setInputOffset] = useState('0');
-  const [columns, setColumns] = useState(100);
-  const [rows, setRows] = useState(30);
   const [stdout, setStdout] = useState('');
   const [stderr, setStderr] = useState('');
   const [outputNotice, setOutputNotice] = useState<string>();
@@ -264,30 +275,10 @@ function ProcessPanel({
           <Form.Item name="cwd" label="工作目录" rules={[{ required: true, whitespace: true }, workspacePathRule]}>
             <Input />
           </Form.Item>
-          <Form.Item
-            name="timeoutSeconds"
-            label="超时（秒）"
-            rules={[{ required: true }]}
-          >
-            <InputNumber min={1} precision={0} />
-          </Form.Item>
-          <Form.Item
-            name="memoryMib"
-            label="内存（MiB）"
-            rules={[{ required: true }]}
-          >
-            <InputNumber min={16} max={16384} />
-          </Form.Item>
-          <Form.Item name="cpuCount" label="CPU" rules={[{ required: true }]}>
-            <InputNumber min={1} max={1024} precision={0} />
-          </Form.Item>
-          <Form.Item
-            name="outputBytes"
-            label="输出上限（字节）"
-            rules={[{ required: true }]}
-          >
-            <InputNumber min={1024} max={1048576} />
-          </Form.Item>
+          <IntegerFormItem name="timeoutSeconds" label="超时（秒）" {...processFieldBounds.timeoutSeconds} />
+          <IntegerFormItem name="memoryMib" label="内存（MiB）" {...processFieldBounds.memoryMib} />
+          <IntegerFormItem name="cpuCount" label="CPU" {...processFieldBounds.cpuCount} />
+          <IntegerFormItem name="outputBytes" label="输出上限（字节）" {...processFieldBounds.outputBytes} />
           <Form.Item name="pty" label="交互终端" valuePropName="checked">
             <Switch />
           </Form.Item>
@@ -399,29 +390,29 @@ function ProcessPanel({
         >
           中断进程
         </Button>
-        <InputNumber
-          aria-label="终端列数"
-          min={1}
-          max={500}
-          value={columns}
-          onChange={(value) => setColumns(value ?? 100)}
-        />
-        <InputNumber
-          aria-label="终端行数"
-          min={1}
-          max={200}
-          value={rows}
-          onChange={(value) => setRows(value ?? 30)}
-        />
-        <Button
-          disabled={blocked || !processValid || !pty}
-          onClick={() =>
-            void processAction({ action: 'RESIZE', columns, rows })
-          }
-        >
-          调整终端
-        </Button>
       </Space>
+      <Form<{ columns: number; rows: number }>
+        layout="vertical"
+        scrollToFirstError={{ focus: true }}
+        initialValues={{ columns: 100, rows: 30 }}
+        onFinish={({ columns, rows }) => {
+          if (!blocked && processValid && pty) void processAction({ action: 'RESIZE', columns, rows });
+        }}
+      >
+        <Space wrap align="start" size={12}>
+          <IntegerFormItem name="columns" label="终端列数" {...processFieldBounds.columns}
+            style={{ width: 148, marginBottom: 0 }}
+            inputProps={{ 'aria-label': '终端列数', disabled: blocked, style: { width: '100%' } }} />
+          <IntegerFormItem name="rows" label="终端行数" {...processFieldBounds.rows}
+            style={{ width: 148, marginBottom: 0 }}
+            inputProps={{ 'aria-label': '终端行数', disabled: blocked, style: { width: '100%' } }} />
+          <Form.Item label=" " style={{ marginBottom: 0 }}>
+            <Button htmlType="submit" disabled={blocked || !processValid || !pty}>
+              调整终端
+            </Button>
+          </Form.Item>
+        </Space>
+      </Form>
       <ActionStatus action={action} onOperation={onOperation} />
       {outputNotice && (
         <Typography.Text type="secondary">

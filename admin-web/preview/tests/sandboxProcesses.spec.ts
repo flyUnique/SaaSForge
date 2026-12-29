@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { openMenu, test } from './console';
+import { holdRequest } from './mockTransport';
 
 async function processes(page: Page) {
   await openMenu(page, '/platform/sandboxes');
@@ -25,10 +26,14 @@ async function processes(page: Page) {
     await operation.click();
     const table = panel.getByRole('tabpanel', { name: '操作记录' });
     await expect(table).toBeVisible();
+    await expect(tab('操作记录')).toBeFocused();
+    await expect(tab('操作记录')).toBeInViewport();
     await expect(table.locator('tr[data-row-key]')).toHaveCount(1);
     await expect(table).toContainText(kind);
     await expect(table).toContainText(id);
     await table.getByText('返回全部操作', { exact: true }).click();
+    await expect(table.getByLabel('操作 ID')).toBeFocused();
+    await expect(table.getByLabel('操作 ID')).toBeInViewport();
     await expect(table.locator('tr[data-row-key]').nth(1)).toBeVisible();
     await tab('交互').click();
     await expect(tab('命令与输出')).toHaveAttribute('aria-selected', 'true');
@@ -152,4 +157,107 @@ test('达到输出上限后仍可读取保留的内容，异常的终端调整�
   await expect(input).toHaveValue('退出后保留的草稿');
   await expect(offset).toHaveValue('1100');
   await showOperation('PROCESS_INPUT');
+});
+
+test('进程限额越界保留原数值，不生成操作，纠正后按填写的限制启动', async ({ consolePage: page }) => {
+  const { panel, button, process, operation } = await processes(page);
+  const names = ['timeoutSeconds', 'memoryMib', 'cpuCount', 'outputBytes'];
+  const fields = names.map((name) => panel.locator('#' + name));
+  const invalid = ['2592001', '15', '1.5', '1048577'];
+  const valid = ['2592000', '16', '2', '1024'];
+  await panel.locator('#executable').fill('demo-terminal');
+  for (const [i, control] of fields.entries()) await control.fill(invalid[i]);
+  await button('启动进程').click();
+  await expect(fields[0]).toBeFocused({ timeout: 2300 });
+  for (const [i, control] of fields.entries()) {
+    await expect(control).toHaveValue(invalid[i]);
+    await expect(control).toHaveAttribute('aria-invalid', 'true');
+  }
+  await expect(process).toHaveValue('');
+  await expect(operation).toHaveCount(0);
+  for (const [i, control] of fields.entries()) await control.fill(valid[i]);
+  await button('启动进程').click();
+  await expect(operation).toBeEnabled();
+  await expect(process).toHaveValue(/^\d+$/);
+  for (const [i, control] of fields.entries()) await expect(control).toHaveValue(valid[i]);
+});
+
+test('终端行列可清空重填，越界和小数不覆盖已有操作，调整只作用于当前进程', async ({ consolePage: page }) => {
+  const { panel, button, field, operation, start, process, showOperation } = await processes(page);
+  await panel.getByRole('switch', { name: '交互终端' }).click();
+  const first = await start('demo-pty');
+  await expect(operation).toBeFocused();
+  await expect(operation).toBeInViewport();
+  const before = await operation.innerText();
+  const width = field('终端列数');
+  const height = field('终端行数');
+  await width.fill('501');
+  await height.fill('');
+  await button('调整终端').click();
+  await expect(width).toBeFocused({ timeout: 2300 });
+  await expect(width).toHaveValue('501');
+  await expect(height).toHaveValue('');
+  await expect(height).toHaveAttribute('aria-invalid', 'true');
+  await expect(operation).toHaveText(before);
+  await width.fill('500');
+  await height.fill('38.5');
+  await button('调整终端').click();
+  await expect(height).toBeFocused();
+  await expect(height).toHaveValue('38.5');
+  await expect(operation).toHaveText(before);
+  await height.fill('200');
+  await button('调整终端').click();
+  await expect(operation).not.toHaveText(before);
+  await expect(process).toHaveValue(first);
+  await expect(operation).toBeFocused();
+  await expect(operation).toBeInViewport();
+  await showOperation('PROCESS_RESIZE');
+  await expect(width).toHaveValue('500');
+  await expect(height).toHaveValue('200');
+});
+
+test('终端尺寸标签和字段在手机、窄屏和桌面左对齐，按钮和错误都留在抽屉内', async ({ consolePage: page }) => {
+  const { panel, button, field, start } = await processes(page);
+  await panel.getByRole('switch', { name: '交互终端' }).click();
+  await start('resize-layout');
+  await field('终端列数').fill('501');
+  await field('终端行数').fill('');
+  await button('调整终端').click();
+  await expect(field('终端列数')).toBeFocused();
+  for (const width of [657, 390, 1366]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const label of ['终端列数', '终端行数']) {
+      await expect(field(label)).toHaveAttribute('aria-invalid', 'true');
+      await expect
+        .poll(
+          () =>
+            field(label).evaluate((input) => {
+              const item = input.closest('.ant-form-item')!;
+              const label = item.querySelector('label')!.getBoundingClientRect();
+              const control = item.querySelector('.ant-input-number')!.getBoundingClientRect();
+              return label.bottom <= control.top && Math.abs(label.left - control.left) < 4;
+            }),
+          { message: label + ' ' + width }
+        )
+        .toBe(true);
+    }
+    await button('调整终端').click();
+    await expect(field('终端列数')).toBeFocused();
+    await expect(button('调整终端')).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByText('请输入 1 至 200 的整数')).toBeInViewport();
+    await expect(panel.getByText('请输入 1 至 500 的整数')).toBeInViewport();
+  }
+});
+
+test('启动进程后等待期间移到其他控件，回执不抢焦点', async ({ consolePage: page }) => {
+  const { panel, button, operation } = await processes(page);
+  const resume = await holdRequest(page, /\/processes$/, 'POST');
+  await panel.locator('#executable').fill('pause-start');
+  await button('启动进程').click();
+  await expect(panel.locator('#executable')).toBeDisabled();
+  await button('刷新详情').focus();
+  await resume();
+  await expect(operation).toBeVisible();
+  await expect(button('检查进程')).toBeEnabled();
+  await expect(button('刷新详情')).toBeFocused();
 });

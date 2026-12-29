@@ -3,6 +3,7 @@ import {
   encodeSandboxBytes,
   encodeSandboxText
 } from '../../../packages/platform-console/src/features/sandbox-management/sandboxOutput';
+import { validProcessField } from '../../../packages/platform-console/src/features/sandbox-management/sandboxInteractionValidation';
 import { advance, matchesFields, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 import { createSandboxFiles } from './sandboxFiles';
 import type { SandboxConfig } from './sandboxConfig';
@@ -249,6 +250,9 @@ export function createSandbox(config: SandboxConfig, seed: Awaited<SandboxConfig
   function processes(sandbox: Instance, id: string, body: Fields) {
     const { processes, info } = sandbox;
     if (!id) {
+      for (const field of ['timeoutSeconds', 'memoryMib', 'cpuCount', 'outputBytes'] as const) {
+        if (!validProcessField(field, body[field])) throw new MockFailure('进程资源限制超出允许范围');
+      }
       const processId = next();
       const { operationId } = log(
         sandbox,
@@ -259,7 +263,7 @@ export function createSandbox(config: SandboxConfig, seed: Awaited<SandboxConfig
         'SUCCEEDED',
         'PROCESS'
       );
-      outputs.set(processId, createProcessOutput(String(body.executable), Number(body.outputBytes ?? 262144)));
+      outputs.set(processId, createProcessOutput(String(body.executable), Number(body.outputBytes)));
       const item = {
         sandboxId: info.sandboxId,
         processId,
@@ -275,6 +279,11 @@ export function createSandbox(config: SandboxConfig, seed: Awaited<SandboxConfig
     }
     const item = record(processes, (row) => row.processId === id);
     const output = outputs.get(id)!;
+    if (
+      body.action === 'RESIZE' &&
+      (!validProcessField('columns', body.columns) || !validProcessField('rows', body.rows))
+    )
+      throw new MockFailure('请检查终端行数和列数');
     const type = body.action === 'OUTPUT' ? 'PROCESS_ATTACH' : 'PROCESS_' + body.action;
     const finished = item.status !== 'RUNNING';
     if (body.action === 'OUTPUT')
