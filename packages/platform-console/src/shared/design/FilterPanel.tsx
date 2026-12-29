@@ -16,7 +16,7 @@ type FilterPanelProps = {
 /** The submitted query and the form draft are independent. Collapse never destroys the form. */
 export function FilterPanel({ children, label = '筛选条件', applied, onClear, clearLabel = '清空条件', disabled }: FilterPanelProps) {
   const mobile = useMediaQuery('(max-width: 767px)');
-  const [expanded, setExpanded] = useState(false);
+  const [state, setState] = useState<'closed' | 'expanded' | 'submitted'>('closed');
   const root = useRef<HTMLDivElement>(null);
   const conditions = Object.entries(applied ?? {}).filter(([, value]) => Boolean(value));
 
@@ -27,16 +27,20 @@ export function FilterPanel({ children, label = '筛选条件', applied, onClear
   }
 
   function collapse() {
-    if (!mobile || !expanded) return;
-    setExpanded(false);
+    if (!mobile || state !== 'expanded') return;
+    setState('submitted');
     focusFilters();
   }
 
   const panel = <Collapse ghost className={`console-filter-panel${mobile ? '' : ' console-filter-panel--desktop'}`}
-    activeKey={!mobile || expanded ? ['filters'] : []}
-    onChange={keys => setExpanded(keys.includes('filters'))}
+    activeKey={!mobile || state === 'expanded' ? ['filters'] : []}
+    onChange={keys => setState(keys.includes('filters') ? 'expanded' : 'closed')}
     items={[{ key: 'filters', label, forceRender: true, children,
-      styles: { header: { padding: '10px 12px' }, body: { padding: mobile ? '0 12px 12px' : 0 } }
+      styles: {
+        header: { padding: '10px 12px' },
+        // Keep result actions stationary on submit. Manual toggles still animate.
+        body: { padding: mobile ? '0 12px 12px' : 0, display: mobile && state === 'submitted' ? 'none' : undefined }
+      }
     }]} />;
 
   if (!applied) return panel;

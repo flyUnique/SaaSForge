@@ -1174,3 +1174,31 @@ test('解析配置返回期间已在关键字框输入，原行加载后仍可�
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('批量文档解析');
 });
+
+test('窄屏查询一完成就能点击编辑，收起筛选时首行操作不再滑走', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/file-parsing/profiles');
+  await page.setViewportSize({ width: 657, height: 989 });
+  const main = page.locator('main');
+  const filters = main.getByRole('button', { name: /筛选条件/ });
+  await filters.click();
+  const keyword = main.getByLabel('关键字');
+  await keyword.fill('demo-batch');
+  await main.getByRole('button', { name: '查询', exact: true }).click();
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
+  await expect(main.getByRole('group', { name: '生效中的筛选条件' })).toContainText('demo-batch');
+  const edit = main.getByRole('button', { name: '编辑', exact: true });
+  // Use the position the user first sees. Locator.click() would wait for the button to stop moving.
+  const point = await edit.evaluate((button) => {
+    const box = button.getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  });
+  await expect(keyword).toBeHidden();
+  await page.mouse.click(point.x, point.y);
+  const editor = page.getByRole('dialog', { name: /编辑解析配置/ });
+  await expect(editor).toBeVisible();
+  await expect(editor.getByLabel('最大页数')).toHaveValue('20');
+  await editor.getByRole('button', { name: '关闭', exact: true }).first().click();
+  await expect(edit).toBeFocused();
+  await filters.click();
+  await expect(keyword).toHaveValue('demo-batch');
+});
