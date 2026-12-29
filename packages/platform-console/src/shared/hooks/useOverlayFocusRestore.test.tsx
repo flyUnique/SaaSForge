@@ -195,3 +195,27 @@ it('returns to the visible results region when a filtered row disappears, unless
   await Promise.resolve();
   expect(region).not.toHaveFocus();
 });
+
+it('does not scroll back to the old row between a new pointer press and its click during confirmation exit', async () => {
+  const view = setup();
+  view.first.focus();
+  view.open();
+  const confirm = document.createElement('div');
+  confirm.className = 'ant-popconfirm';
+  const cancel = document.createElement('button');
+  confirm.append(cancel);
+  document.body.append(confirm);
+  cancel.focus();
+  view.close();
+  await Promise.resolve();
+
+  // Native blur precedes focus on the pressed button. Chrome can run a microtask in between.
+  view.second.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+  cancel.blur();
+  await Promise.resolve();
+  confirm.remove();
+  expect(view.first).not.toHaveFocus();
+  view.second.focus();
+  await Promise.resolve();
+  expect(view.second).toHaveFocus();
+});

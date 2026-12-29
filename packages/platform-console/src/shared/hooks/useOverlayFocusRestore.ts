@@ -40,9 +40,15 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
       const closingDetail = results && !element.isConnected &&
         focused?.closest('.ant-drawer:not(.ant-drawer-open), .ant-modal');
       if (!focused || (!closingDetail && !focused.closest('.ant-modal-confirm, .ant-popconfirm'))) return restore();
-      const onRelease = () => {
+      // A pointer press can blur the closing popup before the next control takes focus.
+      // Scrolling the opener into view at that point changes what receives pointerup.
+      const stop = () => {
         observer.disconnect();
         focused.removeEventListener('blur', onRelease);
+        doc.removeEventListener('pointerdown', stop, true);
+      };
+      const onRelease = () => {
+        stop();
         queueMicrotask(restore);
       };
       const observer = new MutationObserver(() => {
@@ -50,6 +56,7 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
       });
       observer.observe(doc.body, { childList: true, subtree: true });
       focused.addEventListener('blur', onRelease, { once: true });
+      doc.addEventListener('pointerdown', stop, true);
     });
   };
 }
