@@ -324,6 +324,26 @@ export function createAgentCatalog(context: AgentContext) {
   context.app.seedShared('definitions', () => seed('1', 'document-reviewer', '资料核对助手', 'APP'));
   seed('2', 'task-assistant', '待办助手', 'TENANT');
 
+  // The development tenant keeps enough real release records for cursor navigation.
+  if (context.tenantId === '102') {
+    const review = create(
+      {
+        metadataScope: 'TENANT',
+        code: 'release-review',
+        name: '发布复核助手',
+        description: '按发布范围复核变更并整理回归清单。'
+      },
+      '73'
+    );
+    for (let version = 1; version <= 22; version++) {
+      const content = { ...draftDefaults(), systemInstruction: `按第 ${version} 版发布规范整理变更和回归清单。` };
+      const release = stage(review, content, `demo-review-${version}`, String(7300 + version));
+      if (version < 22) publish(release);
+      if (version <= 20)
+        Object.assign(release, { status: 'RETIRED', versionNo: '2', retiredAt: now(), retiredBy: '1001' });
+    }
+  }
+
   function visibleSkills(scope: unknown) {
     if (scope === 'APP') return shared.skills;
     if (scope !== 'TENANT') throw new MockFailure('请指定 Skill 资源归属');

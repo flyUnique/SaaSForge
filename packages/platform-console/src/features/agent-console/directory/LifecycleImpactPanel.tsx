@@ -6,7 +6,7 @@ import type { LifecycleAction, LifecycleVersion } from '../../../entities/agent/
 import { getLifecycleImpact } from '../../../shared/api/agentLifecycleApi';
 import type { LifecycleImpact } from '../../../shared/api/agentLifecycleApi';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
-import { focusOverlayButtonOnMouseDown } from '../../../shared/utils/overlayFocus';
+import { focusDrawerResult, focusOverlayButtonOnMouseDown } from '../../../shared/utils/overlayFocus';
 import { stateLabels } from '../agentEnumLabels';
 import { ImpactPagination } from '../ImpactPagination';
 import { consequences, dependencyLabels, lifecycleError, verbs } from './lifecycleOperations';
@@ -25,6 +25,9 @@ export function LifecycleImpactPanel({ item, choice, reason, busy, onReason, onS
   const feedback = useRef<HTMLDivElement>(null);
   const requests = useRequestEpoch();
   const verb = verbs[action];
+  useEffect(() => {
+    if (version || action === 'DELETE') focusDrawerResult(feedback.current);
+  }, [action, version]);
   const valid = Boolean(reason.trim()) && !reason.includes('\0') && reason.length <= 1000;
   function load(pageNo: number) {
     feedback.current?.focus();

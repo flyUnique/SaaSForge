@@ -3,7 +3,8 @@ import { createAgentStudio } from '../mocks/agentStudio';
 import { createAi, createAiCatalog } from '../mocks/ai';
 import { createOperationsDemo } from '../mocks/operations';
 import type { Fields } from '../mocks/runtime';
-import { test, openMenu, choose, switchTenant } from './console';
+import { test, openMenu, choose, switchTenant, expectReadyButton } from './console';
+import { holdRead, interrupt } from './mockTransport';
 import { createAgentApplication, createAgentCatalog } from '../mocks/agentCatalog';
 import {
   agentBindingsAvailable,
@@ -494,4 +495,69 @@ test('工作室计划和草稿拒绝嵌套的归属字段，计划摘要只返�
       inputSummary: { kind, bytes: new TextEncoder().encode(JSON.stringify(input)).length }
     });
   }
+});
+
+test('版本管理翻页、返回和放弃操作原因时保留原版本与按钮', async ({ consolePage: page }) => {
+  await switchTenant(page, '研发租户');
+  const { find, section, action } = await resources(page, '资源与版本');
+  const versions = find('release-review').getByRole('button', { name: '版本管理 release-review ID 73' });
+  await versions.click();
+  const prev = action('上一页版本'),
+    next = action('下一页版本');
+  await expect(next).toBeEnabled();
+  await next.click();
+  const retire = action('检查退役 v21');
+  await expect(retire).toBeVisible();
+  await expect(prev).toBeFocused();
+  await expect(prev).toBeInViewport();
+  await expect(next).toBeDisabled();
+  await retire.click();
+  const feedback = section.getByRole('group', { name: '引用检查' });
+  await expect(feedback).toBeFocused();
+  await expect(section).toContainText('版本 ID 7321');
+  await action('返回版本列表').click();
+  await expect(retire).toBeFocused();
+  await expect(section).toContainText('第 2 页');
+  const discard = action('检查废弃 v22');
+  await discard.click();
+  const reason = section.locator('textarea');
+  await reason.fill('核对发布范围');
+  await action('返回版本列表').click();
+  await action('继续编辑').click();
+  await expect(reason).toHaveValue('核对发布范围');
+  await action('返回版本列表').click();
+  await action('放弃输入').click();
+  await expect(discard).toBeFocused();
+  await expect(section).toContainText('第 2 页');
+  await prev.press('Enter');
+  await expect(next).toBeFocused();
+  await expect(next).toBeInViewport();
+  await expect(section).toContainText('第 1 页');
+  await section.getByText('关闭', { exact: true }).click();
+  await expectReadyButton(versions);
+});
+
+test('版本管理第二页读取失败原页重试，慢请求结束后保留手动切走的焦点', async ({ consolePage: page }) => {
+  await switchTenant(page, '研发租户');
+  const { find, section, action } = await resources(page, '资源与版本');
+  const versions = find('release-review').getByRole('button', { name: '版本管理 release-review ID 73' });
+  await versions.click();
+  const endpoint = /\/agent-lifecycle\/definitions\/73\/versions$/;
+  await expect(action('下一页版本')).toBeEnabled();
+  await interrupt(page, endpoint, 'send', 'GET');
+  await action('下一页版本').click();
+  await expectReadyButton(action('重新查询'));
+  await action('重新查询').press('Enter');
+  await expectReadyButton(action('上一页版本'));
+  await expect(action('检查退役 v21')).toBeVisible();
+  const resume = await holdRead(page, endpoint);
+  await action('上一页版本').click();
+  await expect(section).toContainText('正在读取版本');
+  const close = section.getByLabel('关闭', { exact: true });
+  await close.focus();
+  await resume();
+  await expect(action('下一页版本')).toBeEnabled();
+  await expect(close).toBeFocused();
+  await close.press('Escape');
+  await expectReadyButton(versions);
 });

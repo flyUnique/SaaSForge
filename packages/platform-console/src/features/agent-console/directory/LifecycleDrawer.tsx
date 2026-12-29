@@ -1,5 +1,5 @@
 import { Alert, Button, Space, Tag, Typography } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import type { DirectoryItem } from '../../../entities/agent/directoryTypes';
 import { hasVersions } from '../../../entities/agent/lifecycleTypes';
@@ -9,8 +9,9 @@ import type { LifecycleReceipt } from '../../../shared/api/agentLifecycleApi';
 import { DetailDrawer } from '../../../shared/design/DetailDrawer';
 import { useConfirmAction } from '../../../shared/design/useFeedback';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../../shared/hooks/useDraftNavigationGuard';
+import { usePageStepFocus } from '../../../shared/hooks/usePageStepFocus';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
-import { focusOverlayButtonOnMouseDown } from '../../../shared/utils/overlayFocus';
+import { focusDrawerResult, focusOverlayButtonOnMouseDown } from '../../../shared/utils/overlayFocus';
 import { UnconfirmedAgentOperation } from '../agentOperations';
 import { createIdempotencyKey } from '../createIdempotencyKey';
 import { directoryNames, scopeNames } from './directoryAccess';
@@ -29,25 +30,41 @@ type Props = {
   onSuccess: (receipt: LifecycleReceipt) => void;
 };
 
-function VersionList({ item, canAct, choose }: {
-  item: DirectoryItem; canAct: Props['canAct']; choose: (choice: LifecycleChoice) => void;
+type VersionPosition = { history: string[]; choice: LifecycleChoice };
+
+function VersionList({ item, canAct, origin, choose }: {
+  item: DirectoryItem; canAct: Props['canAct']; origin?: VersionPosition; choose: (position: VersionPosition) => void;
 }) {
   const requests = useRequestEpoch();
-  const [history, setHistory] = useState<string[]>([]);
+  const [history, setHistory] = useState(origin?.history ?? []);
+  const [paging, setPaging] = useState(false);
   const [page, setPage] = useState<Awaited<ReturnType<typeof listLifecycleVersions>>>();
   const [error, setError] = useState<string>();
-  useEffect(() => {
-    const current = requests.begin('versions');
+  const returning = useRef(origin?.choice);
+  const previousAction = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const loading = !page && !error;
+  const { pager } = usePageStepFocus(loading);
+  function changePage(cursors: string[]) {
+    setPaging(true);
     setPage(undefined);
     setError(undefined);
+    setHistory(cursors);
+  }
+  useLayoutEffect(() => {
+    if (!returning.current || !page) return;
+    returning.current = undefined;
+    focusDrawerResult(previousAction.current ?? list.current);
+  }, [page]);
+  useEffect(() => {
+    const current = requests.begin('versions');
     void listLifecycleVersions(item, history.at(-1)).then(data => {
-      if (current()) setPage(data);
+      if (current()) { setPage(data); setPaging(false); }
     }).catch((caught: unknown) => { if (current()) setError(lifecycleError(caught)); });
     return () => requests.invalidate('versions');
   }, [item, history, requests]);
   const next = page?.nextId;
-  return <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-    {error && <Alert type="error" message={error} action={<Button onClick={() => setHistory([])}>重新查询</Button>} />}
+  return <Space ref={list} tabIndex={-1} direction="vertical" size="middle" style={{ width: '100%' }}>
     {!page && !error && <span role="status">正在读取版本…</span>}
     {page && !page.items.length && <Alert type="info" message="当前没有版本。" />}
     {page?.items.map(version => {
@@ -66,16 +83,19 @@ function VersionList({ item, canAct, choose }: {
         </details>
         <Space wrap>{actions.filter(action => canAct(item, action)).map(action =>
           <Button key={action} danger={action === 'SECURITY_RETIRE'} aria-label={`检查${verbs[action]} v${version.version}`}
-            onClick={() => choose({ version, action })}>检查{verbs[action]}</Button>)}</Space>
+            ref={origin?.choice.version?.versionId === version.versionId && origin.choice.action === action ? previousAction : undefined}
+            onClick={() => choose({ history, choice: { version, action } })}>检查{verbs[action]}</Button>)}</Space>
       </div>;
     })}
-    {(next || history.length > 0) && <Space wrap>
-      <Button disabled={!history.length || !page} onClick={() => setHistory(history.slice(0, -1))}>上一页版本</Button>
-      <span>第 {history.length + 1} 页</span>
-      <Button disabled={!next} onClick={() => next && setHistory([...history, next])}>下一页版本</Button>
+    {(next || history.length > 0 || paging || error) && <Space key="version-pagination" wrap {...pager}>
+      {error && <Alert type="error" message={error} action={<Button onClick={() => changePage([...history])}>重新查询</Button>} />}
+      <Button disabled={!history.length || !page} onClick={() => changePage(history.slice(0, -1))}>上一页版本</Button>
+      <span role="status">第 {history.length + 1} 页</span>
+      <Button disabled={!next} onClick={() => next && changePage([...history, next])}>下一页版本</Button>
     </Space>}
     {canAct(item, 'DELETE') && page && history.length === 0 && page.items.length === 0 &&
-      <Button danger onClick={() => choose({ action: 'DELETE' })}>检查删除空目录</Button>}
+      <Button ref={origin?.choice.action === 'DELETE' ? previousAction : undefined} danger
+        onClick={() => choose({ history, choice: { action: 'DELETE' } })}>检查删除空目录</Button>}
   </Space>;
 }
 
@@ -83,6 +103,7 @@ export function LifecycleDrawer({ item, opener, canAct, onClose, onSuccess, onIn
   const versioned = hasVersions(item.resourceType);
   const [choice, choose] = useState<LifecycleChoice | undefined>(versioned ? undefined :
     { action: item.resourceType === 'ALIAS' ? 'UNBIND' : 'DELETE' });
+  const [origin, setOrigin] = useState<VersionPosition>();
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<LifecycleIntent>();
@@ -160,7 +181,8 @@ export function LifecycleDrawer({ item, opener, canAct, onClose, onSuccess, onIn
         <Alert showIcon type="warning" message="结果尚未确认，请查询操作结果。系统不会自动重复提交。" description={error} />
         <Button type="primary" loading={busy} onClick={() => void execute()}>查询操作结果</Button>
       </> : choice ? <LifecycleImpactPanel item={item} choice={choice} reason={reason} busy={busy}
-        onReason={setReason} onSubmit={execute} /> : <VersionList item={item} canAct={canAct} choose={choose} />}
+        onReason={setReason} onSubmit={execute} /> : <VersionList item={item} canAct={canAct} origin={origin}
+          choose={position => { setOrigin(position); choose(position.choice); }} />}
     </Space>
   </DetailDrawer>;
 }
