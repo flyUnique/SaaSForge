@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
-import { choose, login, openMenu, platform, test } from './console';
+import { holdRead, interrupt } from './mockTransport';
+import { expectReadyButton, choose, login, openMenu, platform, test } from './console';
 
 test('消息集群筛选与作用域隔离，新增修订、测试连接、激活后查看动作历史', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/messaging');
@@ -82,6 +83,7 @@ test('内部员工同步身份绑定与解绑，发起同步后按页回查逐�
   await dialog.getByText('常飞（admin）').click();
   await dialog.getByText('确认绑定').click();
   await expect(row).toContainText('常飞');
+  await expect(main.getByRole('region', { name: '来源身份与本地用户' })).toBeFocused();
   await row.getByText('解绑', { exact: true }).click();
   await page
     .locator('.ant-popover:visible')
@@ -107,6 +109,89 @@ test('内部员工同步身份绑定与解绑，发起同步后按页回查逐�
   await expect(task).toContainText('SCHEDULED');
   await expect(task).toContainText('"status": "COMPLETED_WITH_ISSUES"');
   await expect(task).toContainText('"processedCount": "28"');
+});
+
+test('窄屏绑定弹窗能用回车搜索和往返两页，取消与 Esc 回到原行', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/user-sync');
+  await page.setViewportSize({ width: 390, height: 740 });
+  const main = page.locator('main');
+  const row = main.locator('tr[data-row-key]').filter({ hasText: '30100' });
+  const trigger = row.getByRole('button', { name: '绑定用户' });
+  const dialog = page.getByRole('dialog', { name: '绑定本地用户' });
+  const search = dialog.getByRole('textbox', { name: '搜索本地用户' });
+  const button = (name: string) => dialog.getByRole('button', { name, exact: true });
+  const confirm = button('确认绑定');
+  await trigger.press('Enter');
+  await expect(search).toBeFocused();
+  await search.press('Enter');
+  await expect(dialog.getByRole('radio')).toHaveCount(20);
+  await expect(confirm).toBeDisabled();
+  await expect(dialog).toContainText('第 1 / 2 页');
+  await expect(button('下一页')).toBeInViewport({ ratio: 1 });
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await expect(confirm).toBeInViewport({ ratio: 1 });
+  await dialog.getByRole('radio').last().check();
+  await expect(confirm).toBeEnabled();
+  await button('下一页').press('Enter');
+  await expect(dialog.getByRole('radio')).toHaveCount(9);
+  await expectReadyButton(button('上一页'));
+  await expect(confirm).toBeDisabled();
+  await expect(dialog.getByRole('radio').first()).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Enter');
+  await expectReadyButton(button('下一页'));
+  await expect(dialog.getByRole('radio')).toHaveCount(20);
+  await expect(dialog.getByRole('radio', { checked: true })).toHaveCount(0);
+  await button('取消').click();
+  await expectReadyButton(trigger);
+  await expect(row).toContainText('尚未绑定');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await trigger.click();
+  await expect(search).toBeFocused();
+  await search.fill('admin');
+  await search.press('Enter');
+  await expect(dialog.getByRole('radio')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expectReadyButton(trigger);
+});
+
+test('来源身份支持回车查询，候选翻页失败可从原页重试，慢请求不会覆盖新关键词', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/user-sync');
+  const identities = page.getByRole('region', { name: '来源身份与本地用户' });
+  const query = identities.getByLabel('搜索来源身份');
+  await query.fill('30100');
+  await query.press('Enter');
+  const rows = identities.locator('tr[data-row-key]');
+  await expect(rows).toHaveCount(1);
+  await rows.getByRole('button', { name: '绑定用户' }).click();
+  const dialog = page.getByRole('dialog', { name: '绑定本地用户' });
+  const search = dialog.getByLabel('搜索本地用户');
+  const next = dialog.getByRole('button', { name: '下一页' });
+  const candidates = dialog.getByRole('radio');
+  await search.press('Enter');
+  await expect(candidates).toHaveCount(20);
+  const matches = /\/user-candidates$/;
+  await interrupt(page, matches, 'send', 'GET');
+  await next.click();
+  await expect(dialog).toContainText('用户搜索失败，请重试');
+  await expect(candidates).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '确认绑定' })).toBeDisabled();
+  const retry = dialog.getByRole('button', { name: '重试' });
+  await expectReadyButton(retry);
+  await retry.press('Enter');
+  await expect(candidates).toHaveCount(9);
+  await expect(dialog).toContainText('第 2 / 2 页');
+  await expect(search).toBeFocused();
+  const resume = await holdRead(page, matches);
+  await dialog.getByRole('button', { name: '上一页' }).click();
+  await expect(next).toBeDisabled();
+  await search.fill('admin');
+  await search.press('Enter');
+  await expect(candidates).toHaveCount(1);
+  await resume();
+  await expect(candidates).toHaveAccessibleName('常飞（admin）');
+  await expect(search).toBeFocused();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expectReadyButton(rows.getByRole('button', { name: '绑定用户' }));
 });
 
 test('身份绑定换关键词清空已选用户与上次分页，取消后重开仍未绑定', async ({ consolePage: page }) => {

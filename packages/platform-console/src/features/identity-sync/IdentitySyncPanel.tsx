@@ -1,11 +1,13 @@
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { Alert, Button, Input, Select, Space } from 'antd';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as api from '../../shared/api/identitySyncApi';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import type { DirectoryIdentity, DirectorySyncRun } from '../../shared/api/identitySyncApi';
 import type { PageResult } from '../../shared/api/pageTypes';
+import { useDialogTarget } from '../../shared/hooks/useDialogTarget';
+import { restoreOverlayFocus } from '../../shared/utils/overlayFocus';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
@@ -19,7 +21,9 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
   const [sourceError, setSourceError] = useState(false), [actionError, setActionError] = useState('');
   const [runs, setRuns] = useState<PageResult<DirectorySyncRun>>(), [identities, setIdentities] = useState<PageResult<DirectoryIdentity>>();
   const [runQuery, setRunQuery] = useState({ pageNo: 1, pageSize: 20 }), [identityQuery, setIdentityQuery] = useState({ pageNo: 1, pageSize: 20 });
-  const [keyword, setKeyword] = useState(''), [filter, setFilter] = useState(''), [detail, setDetail] = useState<string>(), [binding, setBinding] = useState<DirectoryIdentity>();
+  const [keyword, setKeyword] = useState(''), [filter, setFilter] = useState(''), [detail, setDetail] = useState<string>();
+  const binding = useDialogTarget<DirectoryIdentity>();
+  const identitiesRegion = useRef<HTMLDivElement>(null);
   const [runError, setRunError] = useState(''), [identityError, setIdentityError] = useState(''), [runLoading, setRunLoading] = useState(false), [identityLoading, setIdentityLoading] = useState(false);
   const loadSources = useCallback(async () => {
     const current = requests.begin('sources'); setSourceError(false);
@@ -40,6 +44,11 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
   useEffect(() => { void loadSources(); }, [loadSources]);
   useEffect(() => { void loadRuns(); }, [loadRuns]);
   useEffect(() => { void loadIdentities(); }, [loadIdentities]);
+  function searchIdentities() {
+    if (!source) return;
+    setFilter(keyword);
+    setIdentityQuery({ pageNo: 1, pageSize: 20 });
+  }
   function start() {
     if (!canRun || !source) return;
     const code = source;
@@ -61,7 +70,7 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
     {detail ? <IdentitySyncRunDetails key={detail} runId={detail} onBack={() => { setDetail(undefined); void loadRuns(); void loadIdentities(); }} /> : <>
       {sourceError && <Alert type="error" message="来源加载失败" action={<Button onClick={() => void loadSources()}>重试来源</Button>} />}
       {sources?.length === 0 && <Alert type="warning" message="尚未配置可用的内部员工来源" />}
-      <Space wrap><Select aria-label="内部员工来源" placeholder="选择来源" value={source} disabled={lock.pending} style={{ minWidth: 200 }} options={sources?.map(s => ({ value: s.sourceCode, label: s.displayName }))} onChange={code => { requests.invalidate('identities'); setIdentities(undefined); setSource(code); setIdentityQuery({ pageNo: 1, pageSize: 20 }); setBinding(undefined); }} />
+      <Space wrap><Select aria-label="内部员工来源" placeholder="选择来源" value={source} disabled={lock.pending} style={{ minWidth: 200 }} options={sources?.map(s => ({ value: s.sourceCode, label: s.displayName }))} onChange={code => { requests.invalidate('identities'); setIdentities(undefined); setSource(code); setIdentityQuery({ pageNo: 1, pageSize: 20 }); binding.close(); }} />
         {canRun && <Button type="primary" loading={lock.pending} disabled={!source} onClick={start}>开始同步</Button>}
         <Button onClick={() => { void loadRuns(); void loadIdentities(); }} disabled={lock.pending}>刷新列表</Button></Space>
       <DataTableShell
@@ -71,14 +80,34 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
         pagination={{ ...runQuery, total: runs?.total ?? 0, onChange: (pageNo, pageSize) => setRunQuery({ pageNo, pageSize }) }} />
       <DataTableShell
         recordLayout={{ title: 'externalUuid', status: 'status' }}
+        regionRef={identitiesRegion}
         title="来源身份与本地用户" loading={identityLoading} error={identityError} onRetry={() => void loadIdentities()} emptyText={!source ? '请先选择来源' : filter.trim() ? '未找到匹配的来源身份' : '暂无来源身份，请先执行同步'}
-        toolbar={<Space><Input aria-label="搜索来源身份" placeholder="搜索来源 UUID" value={keyword} onChange={e => setKeyword(e.target.value)} /><Button disabled={!source} onClick={() => { setFilter(keyword); setIdentityQuery({ pageNo: 1, pageSize: 20 }); }}>查询</Button></Space>}
+        toolbar={<Space wrap>
+          <Input aria-label="搜索来源身份" placeholder="搜索来源 UUID" value={keyword}
+            onChange={e => setKeyword(e.target.value)}
+            onPressEnter={event => { if (!event.nativeEvent.isComposing) searchIdentities(); }} />
+          <Button disabled={!source} onClick={searchIdentities}>查询</Button>
+        </Space>}
         dataSource={(identities?.items ?? []).map(identity => ({ ...identity, id: identity.identityId }))}
         columns={[{ title: '来源 UUID', dataIndex: 'externalUuid' }, { title: '本地用户', key: 'user', render: (_, identity) => identity.displayName ?? identity.username ?? '尚未绑定' },
           { title: '来源状态', key: 'status', render: (_, identity) => identity.status === 'ACTIVE' ? '在职' : '已离职' }, { title: '维护方式', key: 'maintenance', render: (_, identity) => identity.maintenanceMode === 'DIRECTORY_MANAGED' ? '目录管理用户' : '仅登录身份关联' },
-          { title: '操作', key: 'actions', render: (_, identity) => identity.bindingStatus === 'UNBOUND' ? canBind && identity.status === 'ACTIVE' && <Button disabled={lock.pending} onClick={() => setBinding(identity)}>绑定用户</Button> : canUnbind && <ActionPopconfirm title="解绑后，该来源的登录会话将失效，是否继续？" onConfirm={() => unbind(identity.identityId)}><Button disabled={lock.pending} danger>解绑</Button></ActionPopconfirm> }]}
+          { title: '操作', key: 'actions', render: (_, identity) => identity.bindingStatus === 'UNBOUND' ? canBind && identity.status === 'ACTIVE' && <Button disabled={lock.pending} onClick={() => binding.show(identity)}>绑定用户</Button> : canUnbind && <ActionPopconfirm title="解绑后，该来源的登录会话将失效，是否继续？" onConfirm={() => unbind(identity.identityId)}><Button disabled={lock.pending} danger>解绑</Button></ActionPopconfirm> }]}
         pagination={{ ...identityQuery, total: identities?.total ?? 0, onChange: (pageNo, pageSize) => setIdentityQuery({ pageNo, pageSize }) }} />
     </>}
-    {binding && <IdentityBindingDialog key={binding.identityId} identity={binding} onClose={() => setBinding(undefined)} onBound={() => { setBinding(undefined); void loadIdentities(); }} />}
+    {binding.value && (
+      <IdentityBindingDialog key={binding.value.identityId} identity={binding.value}
+        open={binding.open} onClose={binding.close} focusTriggerAfterClose={binding.focusTriggerAfterClose}
+        afterClose={() => {
+          binding.afterClose();
+          if (!binding.focusTriggerAfterClose) {
+            // The former binding button becomes an unbind action. Wait for the closing portal to release focus.
+            window.requestAnimationFrame(() => {
+              if (document.activeElement === document.body) restoreOverlayFocus(() => identitiesRegion.current);
+            });
+          }
+        }}
+        onBound={() => { binding.handoff(); void loadIdentities(); }}
+      />
+    )}
   </Space>;
 }
