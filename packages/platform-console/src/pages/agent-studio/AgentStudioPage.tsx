@@ -19,7 +19,7 @@ import {
   CalendarOutlined,
   SendOutlined
 } from '@ant-design/icons';
-import { Alert, Button, Checkbox, Divider, Empty, Input, type InputRef, InputNumber, Modal, Select, Space, Spin, Tooltip, Typography } from 'antd';
+import { Alert, Button, Checkbox, Divider, Empty, Input, InputNumber, Modal, Select, Space, Spin, Tooltip, Typography } from 'antd';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -52,6 +52,8 @@ import { getAuthSessionVersion } from '../../shared/api/authSessionStorage';
 import { ApiError } from '../../shared/api/httpClient';
 import { loadSessionRecovery, removeSessionRecovery, saveSessionRecovery } from '../../shared/api/sessionRecoveryStorage';
 import { SessionRecoveryWarning } from '../../shared/design/SessionRecoveryWarning';
+import { parseJsonForSubmission } from '../../shared/utils/jsonSource';
+import { parseStudioInput } from '../../entities/agent-studio/studioJson';
 import { cronError, parseScheduleCron } from '../../shared/utils/scheduleCron';
 import { isComposingKey } from '../../shared/utils/keyboard';
 import {
@@ -157,12 +159,21 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   const [scheduleAlias, setScheduleAlias] = useState('');
   const [scheduleEnabled, setScheduleEnabled] = useState(true);
   const [scheduleName, setScheduleName] = useState('每日 Agent 运行');
-  const scheduleCronInput = useRef<InputRef>(null);
   const [scheduleCron, setScheduleCron] = useState('0 0 9 * * ?');
   const [scheduleInput, setScheduleInput] = useState('{"text":"请执行例行任务"}');
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduleDirty, setScheduleDirty] = useState(false);
-  const [scheduleError, setScheduleError] = useState<string>();
+  const scheduleProblemId = useId();
+  const scheduleProblem = useRef<HTMLDivElement>(null);
+  const [scheduleError, setScheduleError] = useState<{
+    field?: 'alias' | 'cron' | 'input'; message: string; trigger: HTMLElement
+  }>();
+  useLayoutEffect(() => {
+    const notice = scheduleProblem.current;
+    if (!scheduleOpen || !scheduleError || !notice || createScheduleLock.pending) return;
+    const invalid = notice.closest('[role="dialog"]')?.querySelector<HTMLElement>('[aria-invalid="true"]');
+    focusDrawerResult(invalid ?? notice, scheduleError.trigger);
+  }, [scheduleError, scheduleOpen, createScheduleLock.pending]);
   const scheduleEditor = useEditorInteraction({ open: scheduleOpen, busy: createScheduleLock.pending, isDirty: () => scheduleDirty, onClose: () => { setScheduleOpen(false); setScheduleDirty(false); } });
   function openScheduleForm() {
     setScheduleName('每日 Agent 运行');
@@ -644,30 +655,32 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
 
   const canCreateSchedule = Boolean(studio.shell?.permissions.canManage && scheduleAlias.trim()
     && scheduleName.trim() && scheduleCron.trim() && scheduleInput.trim());
-  async function createSchedule() {
-    if (canCreateSchedule && !parseScheduleCron(scheduleCron)) {
-      setScheduleError(cronError);
-      scheduleCronInput.current?.focus();
+  function scheduleField(field: 'alias' | 'cron' | 'input') {
+    const invalid = scheduleError?.field === field;
+    return { 'aria-invalid': invalid, 'aria-describedby': invalid ? scheduleProblemId : undefined,
+      status: invalid ? 'error' as const : undefined };
+  }
+  async function createSchedule(trigger: HTMLElement) {
+    if (!canCreateSchedule || createScheduleLock.isLocked()) return;
+    if (!parseScheduleCron(scheduleCron)) {
+      setScheduleError({ field: 'cron', message: cronError, trigger });
+      return;
+    }
+    const parsed = parseStudioInput(scheduleInput, '请检查定时输入的 JSON 格式，确保引号、括号和逗号正确。');
+    if ('error' in parsed) {
+      setScheduleError({ field: 'input', trigger, message: parsed.error });
       return;
     }
     return createScheduleLock.run(async () => {
-      if (!canCreateSchedule) return;
       const isCurrent = requests.begin('createSchedule');
       setScheduleError(undefined);
-      let input: unknown;
-      try {
-        input = JSON.parse(scheduleInput);
-      } catch {
-        setScheduleError('请检查定时输入的 JSON 格式，确保引号、括号和逗号正确。');
-        return;
-      }
       try {
         const created = await createAgentStudioSchedule(definitionId!, {
           name: scheduleName.trim(),
           aliasName: scheduleAlias.trim(),
           cronExpression: scheduleCron.trim(),
           timezone: 'Asia/Shanghai',
-          input,
+          input: parsed.value,
           enabled: scheduleEnabled
         });
         if (!isCurrent()) return;
@@ -677,7 +690,9 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
         setScheduleOpen(false);
         void message.success(scheduleEnabled ? '定时运行已创建并启用' : '计划已保存，启用后才会运行');
       } catch (caught) {
-        if (isCurrent()) setScheduleError(errorText(caught));
+        if (isCurrent()) setScheduleError({
+          field: scheduleAliasUnavailable(caught) ? 'alias' : undefined, message: errorText(caught), trigger
+        });
       }
     });
   }
@@ -913,15 +928,17 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
       </Drawer>
       {guard.hasRouter && <DraftRouteGuard blocked={unsaved} pending={leavingPending} />}
       <Modal title="新建运行计划" open={scheduleOpen} width="min(600px, calc(100vw - 24px))" okText={scheduleEnabled ? '创建并启用' : '保存为停用'} confirmLoading={createScheduleLock.pending}
-        onOk={() => void createSchedule()} onCancel={() => void scheduleEditor.close()} closable={!createScheduleLock.pending} keyboard={!createScheduleLock.pending} maskClosable={false}
+        onOk={event => void createSchedule(event.currentTarget)} onCancel={() => void scheduleEditor.close()} closable={!createScheduleLock.pending} keyboard={!createScheduleLock.pending} maskClosable={false}
         cancelButtonProps={{ disabled: createScheduleLock.pending, 'aria-label': '取消计划编辑' }} okButtonProps={{ disabled: !canCreateSchedule }}>
         <Space direction="vertical" className="agent-studio-full-width">
-          {scheduleError && <Alert type="error" showIcon message={scheduleError} />}
-          <label className="agent-studio-field"><span>运行别名</span><Input aria-label="运行别名" value={scheduleAlias} disabled={createScheduleLock.pending} onChange={event => changeSchedule(() => setScheduleAlias(event.target.value))} /></label>
+          {scheduleError && <div ref={scheduleProblem} id={scheduleProblemId} tabIndex={-1}>
+            <Alert type="error" showIcon message={scheduleError.message} />
+          </div>}
+          <label className="agent-studio-field"><span>运行别名</span><Input {...scheduleField('alias')} aria-label="运行别名" value={scheduleAlias} disabled={createScheduleLock.pending} onChange={event => changeSchedule(() => setScheduleAlias(event.target.value))} /></label>
           <Typography.Text type="secondary">按 Asia/Shanghai 时区运行。此处修改别名仅影响本计划。</Typography.Text>
           <label className="agent-studio-field"><span>计划名称</span><Input aria-label="计划名称" value={scheduleName} disabled={createScheduleLock.pending} onChange={event => changeSchedule(() => setScheduleName(event.target.value))} /></label>
-          <label className="agent-studio-field"><span>Cron 表达式</span><Input ref={scheduleCronInput} aria-label="Cron 表达式" value={scheduleCron} disabled={createScheduleLock.pending} onChange={event => changeSchedule(() => setScheduleCron(event.target.value))} /></label>
-          <label className="agent-studio-field"><span>定时输入 JSON</span><Input.TextArea aria-label="定时输入 JSON" value={scheduleInput} disabled={createScheduleLock.pending} onChange={event => changeSchedule(() => setScheduleInput(event.target.value))} autoSize={{ minRows: 3 }} /></label>
+          <label className="agent-studio-field"><span>Cron 表达式</span><Input {...scheduleField('cron')} aria-label="Cron 表达式" value={scheduleCron} disabled={createScheduleLock.pending} onChange={event => changeSchedule(() => setScheduleCron(event.target.value))} /></label>
+          <label className="agent-studio-field"><span>定时输入 JSON</span><Input.TextArea {...scheduleField('input')} aria-label="定时输入 JSON" value={scheduleInput} disabled={createScheduleLock.pending} onChange={event => changeSchedule(() => setScheduleInput(event.target.value))} autoSize={{ minRows: 3 }} /></label>
           <Checkbox disabled={createScheduleLock.pending} checked={scheduleEnabled}
             onChange={event => changeSchedule(() => setScheduleEnabled(event.target.checked))}>创建后立即启用</Checkbox>
         </Space>
@@ -1041,19 +1058,22 @@ function OutputSchemaEditor({ value, onChange, onError, disabled }: {
   const [error, setError] = useState<string>();
   const errorId = useId();
   useEffect(() => setText(previous => {
-    try { if (JSON.stringify(JSON.parse(previous), null, 2) === serialized) return previous; } catch { /* External replacement owns its text. */ }
+    try { if (JSON.stringify(parseJsonForSubmission(previous), null, 2) === serialized) return previous; } catch { /* External replacement owns its text. */ }
     return serialized;
   }), [serialized]);
   function edit(next: string) {
     setText(next);
-    try {
-      const parsed: unknown = JSON.parse(next);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('JSON Schema 必须是对象');
-      setError(undefined); onError(undefined); onChange(parsed as Record<string, unknown>);
-    } catch {
-      const message = 'JSON Schema 必须是有效的 JSON 对象；输入已保留，修正后才能保存、预览或发布。';
-      setError(message); onError(message);
+    const hint = 'JSON Schema 必须是有效的 JSON 对象，输入已保留，修正后才能保存、预览或发布。';
+    const result = parseStudioInput(next, hint);
+    if ('error' in result || !result.value || typeof result.value !== 'object' || Array.isArray(result.value)) {
+      const message = 'error' in result ? result.error : hint;
+      setError(message);
+      onError(message);
+      return;
     }
+    setError(undefined);
+    onError(undefined);
+    onChange(result.value as Record<string, unknown>);
   }
   return <label className="agent-studio-field agent-studio-field-wide"><span>输出 JSON Schema</span>
     <Input.TextArea aria-label="输出 JSON Schema" disabled={disabled} value={text} aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined}
@@ -1092,8 +1112,12 @@ type PanelProps = {
   disabled?: boolean;
 };
 
+function scheduleAliasUnavailable(caught: unknown) {
+  return caught instanceof ApiError && caught.code === 'AGENT_SCHEDULE_ALIAS_UNAVAILABLE';
+}
+
 function errorText(caught: unknown) {
-  if (caught instanceof ApiError && caught.code === 'AGENT_SCHEDULE_ALIAS_UNAVAILABLE') {
+  if (scheduleAliasUnavailable(caught)) {
     return '别名或依赖不可用，请核对启用状态和目标版本后重试。';
   }
   return caught instanceof Error ? caught.message : '操作失败';

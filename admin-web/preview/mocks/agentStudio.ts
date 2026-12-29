@@ -1,3 +1,4 @@
+import { studioFieldError } from '../../../packages/platform-console/src/entities/agent-studio/studioJson';
 import { cronError, parseScheduleCron } from '../../../packages/platform-console/src/shared/utils/scheduleCron';
 import { capabilityBindingsAvailable, skillBindingsAvailable } from './agentDependencies';
 import type { AgentStudioDraftContent } from '../../../packages/platform-console/src/entities/agent-studio/types';
@@ -31,7 +32,7 @@ export function createAgentStudio(
   function view({ bindingId, definitionId, aliasName, input, plan }: (typeof schedules)[number]) {
     const { id: scheduleId, scheduleName: name, cronExpression, timezone, status, nextTriggerAt, lastTriggerAt } = plan;
     const inputSummary = {
-      kind: Array.isArray(input) ? 'ARRAY' : typeof input === 'object' ? 'OBJECT' : typeof input,
+      kind: input === null ? 'NULL' : Array.isArray(input) ? 'ARRAY' : (typeof input).toUpperCase(),
       bytes: new TextEncoder().encode(JSON.stringify(input)).length
     };
     return {
@@ -186,7 +187,7 @@ export function createAgentStudio(
     const rows = schedules.filter((r) => r.definitionId === definitionId);
     const requireRoute = (alias: unknown) => {
       if (!catalog.routes().some((route) => route.definitionId === definitionId && route.alias === alias))
-        throw new MockFailure('运行别名未绑定已发布版本', 409);
+        throw new MockFailure('运行别名未绑定已发布版本', 409, 'AGENT_SCHEDULE_ALIAS_UNAVAILABLE');
     };
     if (method === 'GET') return rows.map(view);
     if (bindingId) {
@@ -251,6 +252,13 @@ export function createAgentStudio(
       return { definitionId: copy.definition.definitionId, draftId: result.draftId, draftVersionNo: result.versionNo };
     }
     if (area !== 'studio') return;
+    if (
+      (part === 'schedules' && !action && method === 'POST') ||
+      (part === 'draft' && ((!action && method === 'PUT') || action === 'validate'))
+    ) {
+      const error = studioFieldError(body);
+      if (error) throw new MockFailure(error);
+    }
     if (!part) return shell(agent);
     if (part === 'resources') return resources(agent, params);
     if (part === 'versions') {

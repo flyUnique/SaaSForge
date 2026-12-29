@@ -117,7 +117,9 @@ test('运行计划验证、启停，以及调度中心与工作室之间的双�
   await detail.getByText('新建运行计划').click();
   await detail.getByLabel('运行别名', { exact: true }).fill('invalid');
   await detail.getByText('创建并启用').click();
-  await expect(detail).toContainText('运行别名未绑定已发布版本');
+  await expect(detail).toContainText('别名或依赖不可用，请核对启用状态和目标版本后重试。');
+  await expect(detail.getByLabel('运行别名', { exact: true })).toBeFocused();
+  await expect(detail.getByLabel('运行别名', { exact: true })).toHaveAccessibleDescription(/别名或依赖不可用/);
   await detail.getByLabel('运行别名', { exact: true }).fill('main');
   const cron = detail.getByLabel('Cron 表达式', { exact: true });
   await cron.fill('0 90 9 * * ?');
@@ -272,6 +274,8 @@ test('取消计划可继续编辑或放弃，重新建计划恢复默认值并�
   await enabled.uncheck();
   await detail.getByText('保存为停用').click();
   await expect(detail).toContainText('请检查定时输入的 JSON 格式');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveAccessibleDescription(/请检查定时输入的 JSON 格式/);
   await input.fill('{"text":"复核任务"}');
   await detail.getByText('保存为停用').click();
   await expect(name).toBeHidden();
@@ -299,13 +303,14 @@ test('取消计划可继续编辑或放弃，重新建计划恢复默认值并�
   };
   await changeAlias('停用');
   await toggle.click();
-  await expect(detail).toContainText('运行别名未绑定已发布版本');
+  await expect(detail).toContainText('别名或依赖不可用，请核对启用状态和目标版本后重试。');
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await page.keyboard.press('Escape');
   await expect(detail).toBeHidden();
   await changeAlias('启用');
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
+  await expect(toggle).toBeFocused();
   await create();
   await name.fill('预留计划');
   await detail.getByLabel('运行别名', { exact: true }).fill('not-published-yet');
@@ -314,8 +319,10 @@ test('取消计划可继续编辑或放弃，重新建计划恢复默认值并�
   await expect(name).toBeHidden();
   const reserved = detail.getByLabel('预留计划启停');
   await reserved.click();
-  await expect(detail).toContainText('运行别名未绑定已发布版本');
+  await expect(detail).toContainText('别名或依赖不可用，请核对启用状态和目标版本后重试。');
   await expect(reserved).toHaveAttribute('aria-checked', 'false');
+  await expect(reserved).toBeFocused();
+  await expect(reserved).toHaveAccessibleDescription(/别名或依赖不可用/);
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
 });
 
@@ -750,4 +757,86 @@ test('工作室跨页签校验温度与运行限制，越界值不改写，修�
   await expect(temperature).toHaveValue('0.75');
   await limits.click();
   await expect(turns).toHaveValue('6');
+});
+
+test('窄屏运行计划新建后关闭弹窗，启停原行保持焦点和触发时间', async ({ consolePage: page }) => {
+  const { main } = await openStudio(page);
+  await page.setViewportSize({ width: 657, height: 989 });
+  const open = main.getByRole('button', { name: '运行计划', exact: true });
+  await open.click();
+  const drawer = page.getByRole('dialog', { name: '运行计划', exact: true });
+  const create = drawer.getByRole('button', { name: '新建运行计划' });
+  await create.click();
+  const modal = page.getByRole('dialog', { name: '新建运行计划' });
+  await modal.getByLabel('计划名称').fill('抽屉复核计划');
+  await modal.getByLabel('创建后立即启用').uncheck();
+  await modal.getByRole('button', { name: '保存为停用' }).press('Enter');
+  await expect(modal).toBeHidden();
+  await expect(create).toBeFocused();
+  const row = drawer.getByRole('article', { name: '抽屉复核计划' });
+  const toggle = row.getByRole('switch', { name: '抽屉复核计划启停' });
+  await expect(toggle).not.toBeChecked();
+  await toggle.press('Space');
+  await expect(row).toContainText('已启用');
+  await expect(row).toContainText('09:00:00');
+  await expect(toggle).toBeFocused();
+  await toggle.click();
+  await expect(row).toContainText('已停用');
+  await expect(row).not.toContainText('09:00:00');
+  await expect(toggle).toBeFocused();
+  await expect(toggle).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(open).toBeFocused();
+});
+
+test('工作室输出 Schema 和计划输入保留长数字及重复字段的原文，修正为字符串后只创建一项', async ({
+  consolePage: page
+}) => {
+  const { main } = await openStudio(page);
+  const schema = main.getByLabel('输出 JSON Schema');
+  const number = '9007199254740993';
+  const duplicate = '{"type":"string","t\\u0079pe":"object"}';
+  const oversized = '{"type":"object","properties":{"count":{"minimum":' + number + '}}}';
+  const reserved = '{"items":[{"tenantId":"102"}]}';
+  const corrected = '{"type":"object","properties":{"ref":{"const":"' + number + '"}}}';
+  for (const [source, message] of [
+    [duplicate, 'JSON 字段名不能重复'],
+    [oversized, '超出可保证的数值精度'],
+    [reserved, '字段 tenantId']
+  ]) {
+    await schema.fill(source);
+    await expect(main).toContainText(message);
+    await expect(schema).toHaveValue(source);
+    await expect(main.getByRole('button', { name: '发布', exact: true })).toBeDisabled();
+    await expect(main).toContainText('配置未保存');
+  }
+  await schema.fill(corrected);
+  await expect(main).toContainText('已保存');
+  await openStudio(page);
+  expect(JSON.parse(await schema.inputValue())).toEqual(JSON.parse(corrected));
+  await main.getByRole('button', { name: '运行计划' }).click();
+  const drawer = page.getByRole('dialog', { name: '运行计划', exact: true });
+  await drawer.getByRole('button', { name: '新建运行计划' }).click();
+  const modal = page.getByRole('dialog', { name: '新建运行计划' });
+  await modal.getByLabel('创建后立即启用').uncheck();
+  await modal.getByLabel('计划名称').fill('字段完整性复核');
+  const input = modal.getByLabel('定时输入 JSON');
+  const save = modal.getByRole('button', { name: '保存为停用' });
+  for (const [source, message] of [
+    [duplicate, 'JSON 字段名不能重复'],
+    ['{"ref":' + number + '}', '超出可保证的数值精度'],
+    [reserved, '字段 tenantId']
+  ]) {
+    await input.fill(source);
+    await save.click();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveAccessibleDescription(new RegExp(message));
+    await expect(input).toHaveValue(source);
+    await expect(drawer).not.toContainText('字段完整性复核');
+  }
+  await input.fill('{"ref":"' + number + '"}');
+  await save.click();
+  await expect(modal).toBeHidden();
+  await expect(drawer.getByRole('switch', { name: '字段完整性复核启停' })).toHaveCount(1);
 });

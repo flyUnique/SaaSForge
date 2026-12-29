@@ -1,4 +1,7 @@
 import { expect } from '@playwright/test';
+import { createAgentStudio } from '../mocks/agentStudio';
+import { createAi, createAiCatalog } from '../mocks/ai';
+import { createOperationsDemo } from '../mocks/operations';
 import type { Fields } from '../mocks/runtime';
 import { test, openMenu, choose, switchTenant } from './console';
 import { createAgentApplication, createAgentCatalog } from '../mocks/agentCatalog';
@@ -447,4 +450,48 @@ test('同码私有 Skill 未发布时不回退共享版本，已绑定的共享�
   expect(data.skills).toEqual([]);
   expect(data.boundSkills).toMatchObject([{ releaseId: '841', available: true, metadataScope: 'APP' }]);
   expect(catalog.publishedSkills('APP')).toMatchObject([{ releaseId: '841' }]);
+});
+
+test('工作室计划和草稿拒绝嵌套的归属字段，计划摘要只返回 JSON 类型与 UTF-8 字节数', async () => {
+  const catalog = adminCatalog('101');
+  const ai = createAi('101', createAiCatalog('10', []), () => true);
+  const studio = createAgentStudio(catalog, ai, createOperationsDemo('101', '10').schedules);
+  const call = (method: string, endpoint: string, body: Fields = {}) =>
+    studio.handle({
+      method,
+      path: '/agent-definitions/1/studio/' + endpoint,
+      body,
+      params: new URLSearchParams(),
+      headers: new Headers(),
+      signal: new AbortController().signal
+    });
+  const draft = catalog.get('1').draft;
+  const revision = draft.versionNo;
+  const override = { properties: { items: [{ tenantId: '102' }] } };
+  const content = { ...(draft.content as Fields), outputSchema: override };
+  expect(() => call('PUT', 'draft', { content, expectedVersionNo: revision })).toThrow(/tenantId/);
+  expect(() => call('POST', 'draft/validate', { content })).toThrow(/tenantId/);
+  expect(draft.versionNo).toBe(revision);
+  const plan = {
+    name: '周期复核',
+    aliasName: 'main',
+    cronExpression: '0 0 9 * * ?',
+    timezone: 'Asia/Shanghai',
+    enabled: false
+  };
+  expect(() => call('POST', 'schedules', { ...plan, input: override })).toThrow(/tenantId/);
+  expect(call('GET', 'schedules')).toHaveLength(0);
+  for (const [kind, input] of [
+    ['STRING', '周报'],
+    ['NUMBER', 101],
+    ['BOOLEAN', true],
+    ['ARRAY', [1, 2]],
+    ['OBJECT', { avatarFileId: null }]
+  ] as const) {
+    const result = call('POST', 'schedules', { ...plan, input });
+    expect(result).not.toHaveProperty('input');
+    expect(result).toMatchObject({
+      inputSummary: { kind, bytes: new TextEncoder().encode(JSON.stringify(input)).length }
+    });
+  }
 });

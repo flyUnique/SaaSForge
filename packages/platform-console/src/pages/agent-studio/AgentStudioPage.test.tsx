@@ -199,10 +199,13 @@ describe('AgentStudioPage', () => {
     fireEvent.change(input, { target: { value: '{' } });
     fireEvent.click(form.getByRole('button', { name: '创建并启用' }));
     expect(await form.findByText(/请检查定时输入的 JSON 格式/)).toBeVisible();
+    expect(input).toHaveAccessibleDescription(/请检查定时输入的 JSON 格式/);
     expect(agentApiMock.createAgentStudioSchedule).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: '{"text":"hello"}' } });
     fireEvent.click(form.getByRole('button', { name: '创建并启用' }));
     expect(await form.findByText(/别名或依赖不可用/)).toBeVisible();
+    expect(alias).toHaveAccessibleDescription(/别名或依赖不可用/);
+    expect(input).not.toHaveAttribute('aria-invalid', 'true');
     expect(alias).toHaveValue('nightly');
     expect(input).toHaveValue('{"text":"hello"}');
     fireEvent.click(form.getByRole('checkbox', { name: '创建后立即启用' }));

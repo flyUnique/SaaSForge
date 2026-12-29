@@ -1,6 +1,7 @@
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { Button, Space, Switch, Tag, Typography } from 'antd';
-import type { ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import type { AgentStudioSchedule, AgentStudioVersionHistory } from '../../entities/agent-studio/types';
 import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
 
@@ -25,13 +26,25 @@ export function AgentStudioSchedules({ schedules, loading, error, onRetry, onCre
   change?: { bindingId: string; error?: string };
   canManage: boolean; pending: boolean; onToggle: (row: AgentStudioSchedule, enabled: boolean) => void;
 }) {
+  const source = useRef<HTMLElement>();
+  const errorId = useId();
+  useLayoutEffect(() => {
+    if (pending || !source.current) return;
+    focusDrawerResult(source.current);
+    source.current = undefined;
+  }, [pending, change, schedules]);
+
   function scheduleControl(row: AgentStudioSchedule) {
     const current = change?.bindingId === row.bindingId ? change : undefined;
     return <Space direction="vertical" size={4}>
       <Switch size="small" checked={row.status === 'ENABLED'} disabled={!canManage || pending}
         loading={pending && Boolean(current) && !current?.error} aria-label={`${row.name}启停`}
-        onChange={enabled => onToggle(row, enabled)} />
-      {current?.error && <Typography.Text type="danger" role="alert">{current.error}</Typography.Text>}
+        aria-describedby={current?.error ? errorId : undefined}
+        onChange={(enabled, event) => {
+          source.current = event.currentTarget;
+          onToggle(row, enabled);
+        }} />
+      {current?.error && <Typography.Text id={errorId} type="danger" role="alert">{current.error}</Typography.Text>}
     </Space>;
   }
   return <DataTableShell recordLayout={{ title: 'name', status: 'status', fields: ['aliasName', 'cronExpression', 'nextTriggerAt'] }} title="定时运行" ariaLabel="Agent 运行计划" dataSource={schedules.map(row => ({ ...row, id: row.bindingId }))}
