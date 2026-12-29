@@ -1,5 +1,6 @@
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
+import { useDialogTarget } from '../../shared/hooks/useDialogTarget';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { captureOverlayOpener } from '../../shared/hooks/useOverlayFocusRestore';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
@@ -83,14 +84,17 @@ export function DocumentTemplateLibraryPanel() {
   const [listError, setListError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [editingTemplate, setEditingTemplate] = useState<DocumentTemplate | null>(null);
-  const [creating, setCreating] = useState(false);
+  const templateDialog = useDialogTarget<DocumentTemplate | 'new'>();
+  const creating = templateDialog.value === 'new';
+  const editingTemplate = templateDialog.value === 'new' ? undefined : templateDialog.value;
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [editingMapping, setEditingMapping] = useState<{
+  const mappingDialog = useDialogTarget<{
     template: DocumentTemplate;
     mapping: DocumentTemplateMapping | null;
-  } | null>(null);
-  const [mappingManagerTemplate, setMappingManagerTemplate] = useState<DocumentTemplate | null>(null);
+  }>();
+  const editingMapping = mappingDialog.value;
+  const mappingManager = useDialogTarget<DocumentTemplate>();
+  const mappingManagerTemplate = mappingManager.value;
   const [templateForm] = Form.useForm<TemplateFormValues>();
   const [mappingForm] = Form.useForm<MappingFormValues>();
   const configurationFields = useRef<HTMLDivElement>(null);
@@ -183,7 +187,7 @@ export function DocumentTemplateLibraryPanel() {
                   key="manage-mapping"
                   onClick={event => {
                     mappingOpener.current = captureOverlayOpener(event.currentTarget);
-                    setMappingManagerTemplate(template);
+                    mappingManager.show(template);
                   }}
                 >
                   管理映射
@@ -250,8 +254,7 @@ export function DocumentTemplateLibraryPanel() {
 
   function openCreateModal() {
     setError(null);
-    setCreating(true);
-    setEditingTemplate(null);
+    templateDialog.show('new');
     setSelectedFile(null);
     configurationDraft.current = { value: {} };
     templateForm.setFieldsValue({
@@ -265,8 +268,7 @@ export function DocumentTemplateLibraryPanel() {
 
   function openTemplateModal(template: DocumentTemplate) {
     setError(null);
-    setCreating(false);
-    setEditingTemplate(template);
+    templateDialog.show(template);
     setSelectedFile(null);
     configurationDraft.current = { value: template.configPayload ?? {} };
     templateForm.setFieldsValue({
@@ -280,8 +282,8 @@ export function DocumentTemplateLibraryPanel() {
 
   function openMappingModal(template: DocumentTemplate, mapping: DocumentTemplateMapping | null) {
     setError(null);
-    setMappingManagerTemplate(null);
-    setEditingMapping({ template, mapping });
+    mappingManager.close();
+    mappingDialog.show({ template, mapping });
     mappingDraft.current = { value: mapping?.definition ?? EMPTY_MAPPING };
     mappingForm.setFieldsValue({
       mappingCode: mapping?.mappingCode ?? 'default',
@@ -291,6 +293,7 @@ export function DocumentTemplateLibraryPanel() {
   }
 
   async function handleTemplateSubmit() {
+    if (!templateDialog.open) return;
     setError(null);
     const values = await templateForm.validateFields();
     const { value: configPayload, error: configurationError } = configurationDraft.current;
@@ -336,8 +339,7 @@ export function DocumentTemplateLibraryPanel() {
         await updateDocumentTemplate(editingTemplate.id, payload);
         message.success('文档模板草稿已保存，发布后生效');
       }
-      setCreating(false);
-      setEditingTemplate(null);
+      templateDialog.close();
       await loadTemplates();
     } catch (reason) {
       setError(errorMessage(reason, '文档模板保存失败'));
@@ -347,7 +349,7 @@ export function DocumentTemplateLibraryPanel() {
   }
 
   async function handleMappingSubmit() {
-    if (!editingMapping) {
+    if (!mappingDialog.open || !editingMapping) {
       return;
     }
     setError(null);
@@ -392,7 +394,7 @@ export function DocumentTemplateLibraryPanel() {
         replaceTemplate(mergeMappingResponse(editingMapping.template, updatedTemplate));
         message.success('字段映射草稿已创建，与模板一起发布后生效');
       }
-      setEditingMapping(null);
+      mappingDialog.close();
     } catch (reason) {
       setError(errorMessage(reason, '字段映射保存失败'));
     } finally {
@@ -462,7 +464,7 @@ export function DocumentTemplateLibraryPanel() {
 
   async function handleDeleteMapping() {
     return handleDeleteMappingLock.run(async () => {
-    if (!editingMapping?.mapping) {
+    if (!mappingDialog.open || !editingMapping?.mapping) {
       return;
     }
     setSaving(true);
@@ -476,7 +478,7 @@ export function DocumentTemplateLibraryPanel() {
       message.success('字段映射已删除');
       // A mapping removal advances the template revision. The DELETE response has no new version.
       await loadTemplates();
-      setEditingMapping(null);
+      mappingDialog.close();
     } catch (reason) {
       setError(errorMessage(reason, '字段映射删除失败', 'mapping'));
     } finally {
@@ -486,22 +488,21 @@ export function DocumentTemplateLibraryPanel() {
     });
   }
 
-  const templateOpen = creating || Boolean(editingTemplate);
+  const templateOpen = templateDialog.open;
   const templateEditor = useEditorInteraction({
     open: templateOpen,
     busy: saving,
     onClose: () => {
-      setCreating(false);
-      setEditingTemplate(null);
+      templateDialog.close();
       setSelectedFile(null);
       setError(null);
     }
   });
   const mappingEditor = useEditorInteraction({
-    open: Boolean(editingMapping),
+    open: mappingDialog.open,
     busy: saving,
     onClose: () => {
-      setEditingMapping(null);
+      mappingDialog.close();
       setError(null);
     }
   });
@@ -554,6 +555,7 @@ export function DocumentTemplateLibraryPanel() {
       <Modal maskClosable={!templateEditor.pending} keyboard={!templateEditor.pending} closable={!templateEditor.pending} cancelButtonProps={{ disabled: templateEditor.pending }}
         title={creating ? '新增文档模板' : '编辑文档模板'}
         open={templateOpen}
+        afterClose={templateDialog.afterClose}
         onCancel={() => void templateEditor.close()}
         onOk={() => void templateEditor.submit(async () => { await handleTemplateSubmit(); }, templateForm)}
         okText="确定"
@@ -630,7 +632,7 @@ export function DocumentTemplateLibraryPanel() {
 
       <Modal maskClosable={!mappingEditor.pending} keyboard={!mappingEditor.pending} closable={!mappingEditor.pending} cancelButtonProps={{ disabled: mappingEditor.pending }}
         title={editingMapping?.mapping ? '编辑字段映射' : '新增字段映射'}
-        open={Boolean(editingMapping)}
+        open={mappingDialog.open}
         focusTriggerAfterClose={false}
         afterClose={() => {
           // Chrome can keep focus inside the closing modal until the next paint.
@@ -638,6 +640,7 @@ export function DocumentTemplateLibraryPanel() {
           if (focused instanceof HTMLElement && mappingFooter.current?.closest('[role="dialog"]')?.contains(focused)) {
             focused.blur();
           }
+          mappingDialog.afterClose();
           mappingOpener.current?.();
         }}
         onCancel={() => void mappingEditor.close()}
@@ -694,8 +697,10 @@ export function DocumentTemplateLibraryPanel() {
 
       <Modal
         title={mappingManagerTemplate ? `管理字段映射 - ${mappingManagerTemplate.templateName}` : '管理字段映射'}
-        open={Boolean(mappingManagerTemplate)}
-        onCancel={() => { setMappingManagerTemplate(null); }}
+        open={mappingManager.open}
+        focusTriggerAfterClose={!mappingDialog.open}
+        onCancel={mappingManager.close}
+        afterClose={mappingManager.afterClose}
         footer={null}
         destroyOnHidden
         width={720}
@@ -766,9 +771,6 @@ export function DocumentTemplateLibraryPanel() {
     setTemplates((current) => current.map((template) => (
       template.id === updatedTemplate.id ? updatedTemplate : template
     )));
-    setMappingManagerTemplate((current) => (
-      current?.id === updatedTemplate.id ? updatedTemplate : current
-    ));
   }
 
 }

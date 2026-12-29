@@ -423,6 +423,61 @@ test('草稿状态不能直接发布，改为启用后同一份模板可以发�
   await expect(original.getByText('启用', { exact: true })).toBeVisible();
 });
 
+async function watchVisibleDialog(dialog: Locator) {
+  const watch = await dialog.evaluateHandle((node) => {
+    const frames = new Set<string>();
+    function capture() {
+      if (!node.isConnected || !node.getClientRects().length) return;
+      const title = node.querySelector('.ant-modal-title')?.textContent;
+      const footer = Array.from(node.querySelectorAll('.ant-modal-footer button'), (button) => button.textContent);
+      frames.add([title, ...footer].join('/'));
+    }
+    capture();
+    const observer = new MutationObserver(capture);
+    observer.observe(node, { childList: true, subtree: true, characterData: true });
+    return () => {
+      observer.disconnect();
+      return Array.from(frames);
+    };
+  });
+  return async () => {
+    const frames = await watch.evaluate((read) => read());
+    await watch.dispose();
+    expect(frames).toHaveLength(1);
+  };
+}
+
+test('关闭模板和映射时保留原有标题与底栏，焦点回到入口后可以立即重开', async ({ consolePage: page }) => {
+  const { main, original, editor } = await library(page);
+  const create = main.getByText('新增模板', { exact: true });
+  await create.click();
+  const checkCreate = await watchVisibleDialog(editor);
+  await editor.getByRole('button', { name: '取消' }).click();
+  await expect(editor).toBeHidden();
+  await checkCreate();
+  const manage = original.getByText('管理映射', { exact: true });
+  const manager = page.getByRole('dialog', { name: /管理字段映射/ });
+  const mapping = page.getByRole('dialog', { name: /编辑字段映射|新增字段映射/ });
+  await manage.click();
+  const checkManager = await watchVisibleDialog(manager);
+  await manager.getByRole('button', { name: '编辑映射 默认映射' }).click();
+  await expect(manager).toBeHidden();
+  await checkManager();
+  await expectMappingFooter(mapping);
+  const checkEdit = await watchVisibleDialog(mapping);
+  await mapping.getByRole('button', { name: '取消' }).click();
+  await expect(mapping).toBeHidden();
+  await checkEdit();
+  await expect(original.getByRole('button', { name: /管理映射/ })).toBeFocused();
+  await manage.click();
+  await manager.getByRole('button', { name: '新增映射' }).click();
+  await expect(mapping.getByLabel('映射编码')).toHaveValue('default');
+  await expect(mapping.getByRole('button', { name: '删除映射' })).toHaveCount(0);
+  await mapping.getByRole('button', { name: '取消' }).click();
+  await expect(mapping).toBeHidden();
+  await expect(original.getByRole('button', { name: /管理映射/ })).toBeFocused();
+});
+
 async function expectMappingFooter(form: Locator) {
   // During the zoom transition an offscreen footer briefly looks visible.
   await expect(form).toBeVisible();
