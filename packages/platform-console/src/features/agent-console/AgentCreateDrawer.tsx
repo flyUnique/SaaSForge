@@ -2,9 +2,10 @@ import { requiredAgentTags, normalizeAgentTags } from './agentTagRules';
 import { agentAliasError } from '../../entities/agent/alias';
 import { validateForm } from '../../shared/utils/formValidation';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
+import { useAgentPickerRetry } from './useAgentPickerRetry';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import type { ReactNode } from 'react';
-import { Alert, Collapse, Form, Input, InputNumber, Select, Space, Typography } from 'antd';
+import { Alert, Button, Collapse, Form, Input, InputNumber, Select, Space, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
@@ -126,25 +127,22 @@ export function AgentCreateDrawer({
   const editor = useEditorInteraction({ open, identity: `${mode}:${definition?.definitionId ?? 'new'}`, busy: submitting, onClose });
   const [createdDefinition, setCreatedDefinition] = useState<AgentDefinitionSummary>();
   const [createdRelease, setCreatedRelease] = useState<AgentReleaseDetail>();
-  const [aliasReleases, setAliasReleases] = useState<AgentReleaseDetail[]>([]);
+  const [aliasContext, setAliasContext] = useState<{
+    releases: AgentReleaseDetail[];
+    aliases: AgentAlias[];
+    error?: string;
+  }>();
   const [capabilityRefs, setCapabilityRefs] = useState<CapabilityRefValue[]>([]);
   const skillRefList = useRef<SkillRefListHandle>(null);
   const [skillRefs, setSkillRefs] = useState<SkillRefValue[]>([]);
   const [outputSchema, setOutputSchema] = useState<Record<string, unknown>>(DEFAULT_OUTPUT_SCHEMA);
   const [definitionUnknown, setDefinitionUnknown] = useState(false);
-  const [aliases, setAliases] = useState<AgentAlias[]>([]);
   const definitionRequest = useRef<CreateAgentDefinitionRequest>();
   const releaseRequest = useRef<CreateAgentReleaseRequest>();
   const selectedCode = Form.useWatch('aliasCode', aliasForm);
-  const selectedAlias = aliases.find(alias => alias.aliasCode === selectedCode?.trim());
-  const activeReleases = useMemo(() => {
-    const choices = createdRelease ? [createdRelease, ...aliasReleases] : aliasReleases;
-    const active = new Map<string, AgentReleaseDetail>();
-    for (const release of choices) {
-      if (release.status === 'ACTIVE' && !active.has(release.releaseId)) active.set(release.releaseId, release);
-    }
-    return active;
-  }, [createdRelease, aliasReleases]);
+  const selectedAlias = aliasContext?.aliases.find(alias => alias.aliasCode === selectedCode?.trim());
+  const needsAlias = mode === 'alias' || canPublish;
+  const aliasBlocked = current === 4 && needsAlias && !aliasContext?.releases.length;
   const aliasRequest = useRef<{ code: string; request: PutAgentAliasRequest }>();
   const aliasSaved = useRef(false);
   const session = useRef('');
@@ -161,18 +159,35 @@ export function AgentCreateDrawer({
 
   const loadAliasContext = useCallback(async (definitionId: string, selectedReleaseId?: string) => {
     const generation = ++aliasContextGeneration.current;
+    setAliasContext(undefined);
+    aliasForm.setFieldValue('releaseId', undefined);
     try {
       const detail = await getAgentDefinition(definitionId);
       if (generation !== aliasContextGeneration.current) return;
       setCreatedDefinition(detail.definition);
-      setAliasReleases(detail.releases.filter((release) => release.status === 'ACTIVE'));
-      setAliases(detail.aliases);
-      const releaseId = selectedReleaseId ?? detail.releases.find((release) => release.status === 'ACTIVE')?.releaseId;
-      if (releaseId) aliasForm.setFieldsValue({ releaseId });
+      const releases = detail.releases.filter(release => release.status === 'ACTIVE');
+      setAliasContext({ releases, aliases: detail.aliases });
+      // Never silently redirect a newly published binding to a different release.
+      const target = selectedReleaseId ? releases.find(item => item.releaseId === selectedReleaseId) : releases[0];
+      if (target) aliasForm.setFieldValue('releaseId', target.releaseId);
+      return true;
     } catch (caught) {
-      if (generation === aliasContextGeneration.current) setError(errorMessage(caught, 'Release 列表加载失败'));
+      if (generation === aliasContextGeneration.current) {
+        setAliasContext({ releases: [], aliases: [], error: errorMessage(caught, 'Release 列表加载失败') });
+      }
     }
   }, [aliasForm]);
+  const aliasDefinition = createdDefinition ?? definition;
+  const releasePicker = useAgentPickerRetry(
+    open && current === 4 ? aliasDefinition?.definitionId : undefined,
+    !!aliasContext,
+    () => {
+      if (aliasDefinition) {
+        setError(undefined);
+        void loadAliasContext(aliasDefinition.definitionId, createdRelease?.releaseId);
+      }
+    }
+  );
 
   useEffect(() => {
     if (!open) {
@@ -190,7 +205,7 @@ export function AgentCreateDrawer({
     releaseRequest.current = undefined;
     aliasRequest.current = undefined;
     aliasSaved.current = false;
-    setAliases([]);
+    setAliasContext(undefined);
     setError(undefined);
     setSubmitting(false);
     setCapabilityRefs([]);
@@ -208,7 +223,6 @@ export function AgentCreateDrawer({
       releaseForm.setFieldsValue(defaultReleaseValues(modelProfiles[0]?.code));
       setCurrent(0);
       setCreatedDefinition(undefined);
-      setAliasReleases([]);
       return;
     }
     if (mode === 'release') {
@@ -218,8 +232,6 @@ export function AgentCreateDrawer({
     setCurrent(minCurrent);
     if (mode === 'alias' && definition) {
       void loadAliasContext(definition.definitionId);
-    } else {
-      setAliasReleases([]);
     }
   }, [aliasForm, definition, definitionForm, loadAliasContext, minCurrent, mode, modelProfiles, open, releaseForm]);
 
@@ -378,13 +390,13 @@ export function AgentCreateDrawer({
       ? { aliasCode: aliasRequest.current.code, releaseId: aliasRequest.current.request.releaseId }
       : await validateForm(aliasForm);
     if (!activeDefinition || !values) return;
-    if (!activeReleases.has(values.releaseId)) {
+    if (!aliasContext?.releases.some(release => release.releaseId === values.releaseId)) {
       setError('请选择已发布的 ACTIVE Release'); return;
     }
     const code = values.aliasCode.trim();
     aliasRequest.current ??= { code, request: {
       metadataScope: activeDefinition.metadataScope, releaseId: values.releaseId,
-      expectedVersionNo: aliases.find((alias) => alias.aliasCode === code)?.versionNo ?? '0'
+      expectedVersionNo: aliasContext.aliases.find((alias) => alias.aliasCode === code)?.versionNo ?? '0'
     } };
     setSubmitting(true);
     try {
@@ -395,8 +407,9 @@ export function AgentCreateDrawer({
     } catch (caught) {
       if (caught instanceof ApiError && (caught.status === 409 || caught.code?.includes('CONFLICT'))) {
         aliasRequest.current = undefined;
-        await loadAliasContext(activeDefinition.definitionId);
-        setError('Alias 已被修改，已重新加载当前版本。请重新选择并确认绑定。');
+        if (await loadAliasContext(activeDefinition.definitionId, values.releaseId)) {
+          setError('Alias 已被修改，已重新加载当前版本。请重新选择并确认绑定。');
+        }
       } else {
         if (!aliasSaved.current && isAgentMutationRejected(caught)) aliasRequest.current = undefined;
         setError(errorMessage(caught, 'Agent Alias 保存失败'));
@@ -426,7 +439,7 @@ export function AgentCreateDrawer({
       current={current}
       submitting={submitting}
       error={error}
-      nextDisabled={definitionUnknown}
+      nextDisabled={definitionUnknown || aliasBlocked}
       showSkip={current === 4 && mode !== 'alias' && Boolean(createdRelease)}
       onClose={() => void editor.close()}
       onBack={current > minCurrent ? () => setCurrent(current - 1) : undefined}
@@ -561,15 +574,24 @@ export function AgentCreateDrawer({
           }]}>
             <Input />
           </Form.Item>
-          <Form.Item label="Release" name="releaseId" rules={[{ required: true }]}>
-            <Select
-              aria-label="Release"
-              options={Array.from(activeReleases.values(), release => ({
+          <div ref={releasePicker.field}>
+            <Form.Item label="Release" name="releaseId" rules={[{ required: true, message: '请选择已发布的 ACTIVE Release' }]}>
+              <Select
+                aria-label="Release"
+                loading={needsAlias && !aliasContext}
+                disabled={aliasBlocked || !needsAlias || submitting || Boolean(aliasRequest.current)}
+                options={aliasContext?.releases.map(release => ({
                   value: release.releaseId,
                   label: `${release.releaseId} / #${release.releaseNo}`
                 }))}
-            />
-          </Form.Item>
+              />
+            </Form.Item>
+            {aliasBlocked && (aliasContext
+              ? <Alert type={aliasContext.error ? 'error' : 'info'} showIcon
+                  message={aliasContext.error || '没有可绑定的已发布版本，请先发布版本。'}
+                  action={<Button onClick={releasePicker.retry}>重试读取发布版本</Button>} />
+              : <span role="status">正在读取发布版本…</span>)}
+          </div>
         </Form>
       </div>
     </CreateWizardShell>

@@ -1,7 +1,7 @@
 import { Alert, Button, Form, Input, InputNumber, Select, Switch } from 'antd';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 
-import { focusDrawerResult } from '../../shared/utils/overlayFocus';
+import { useAgentPickerRetry } from './useAgentPickerRetry';
 import { validateForm } from '../../shared/utils/formValidation';
 import type {
   AgentCapability,
@@ -62,8 +62,6 @@ export function PolicyEditorDrawer({
     options: Array<{ value: string; label: string }>;
     error?: string;
   }>();
-  const releaseField = useRef<HTMLDivElement>(null);
-  const focusAfterRetry = useRef(false);
   const [attempt, setAttempt] = useState(0);
   const definitionId = Form.useWatch('definitionId', form) as string | undefined;
   const targetScope = Form.useWatch('targetScope', form) as AgentPolicyScope | undefined;
@@ -71,6 +69,7 @@ export function PolicyEditorDrawer({
   const selectedAgent = open && creating && targetScope === 'AGENT_RELEASE' ? definitionId : undefined;
   const currentReleases = selectedAgent && releases?.definitionId === selectedAgent ? releases : undefined;
   const waitingForTarget = Boolean(selectedAgent && !currentReleases?.options.length);
+  const releasePicker = useAgentPickerRetry(selectedAgent, !!currentReleases, () => setAttempt(value => value + 1));
 
   useEffect(() => {
     if (!open) {
@@ -78,7 +77,6 @@ export function PolicyEditorDrawer({
     }
     setError(undefined);
     setCurrent(0);
-    focusAfterRetry.current = false;
     form.resetFields();
     form.setFieldsValue(initialValues);
   }, [form, initialValues, open]);
@@ -103,15 +101,7 @@ export function PolicyEditorDrawer({
     return () => controller.abort();
   }, [selectedAgent, loadDefinitionDetail, attempt]);
 
-  useEffect(() => {
-    if (!focusAfterRetry.current || !currentReleases) return;
-    focusAfterRetry.current = false;
-    const control = currentReleases.options.length ? '[role="combobox"]' : 'button';
-    focusDrawerResult(releaseField.current?.querySelector<HTMLElement>(control) ?? null);
-  }, [currentReleases]);
-
   function resetTarget() {
-    focusAfterRetry.current = false;
     setError(undefined);
     form.setFieldValue('scopeRefId', undefined);
   }
@@ -200,7 +190,7 @@ export function PolicyEditorDrawer({
                   onChange={resetTarget}
                 />
               </Form.Item>}
-              <div ref={releaseField}>
+              <div ref={releasePicker.field}>
                 <Form.Item label="Release" name="scopeRefId">
                   <Select disabled={!creating || !currentReleases?.options.length} loading={!!selectedAgent && !currentReleases}
                     options={currentReleases?.options} onChange={() => setError(undefined)} />
@@ -208,10 +198,7 @@ export function PolicyEditorDrawer({
                 {waitingForTarget && (currentReleases
                   ? <Alert type={currentReleases.error ? 'error' : 'info'} showIcon
                       message={currentReleases.error || '该 Agent 暂无发布版本'}
-                      action={<Button onClick={() => {
-                        focusAfterRetry.current = true;
-                        setAttempt(value => value + 1);
-                      }}>重试加载版本</Button>} />
+                      action={<Button onClick={releasePicker.retry}>重试加载版本</Button>} />
                   : <span role="status">正在加载发布版本…</span>)}
               </div>
             </>

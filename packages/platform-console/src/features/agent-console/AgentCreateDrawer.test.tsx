@@ -349,7 +349,40 @@ describe('AgentCreateDrawer', () => {
     expect(agentApiMock.putAgentReleaseAlias.mock.calls[1][2].expectedVersionNo).toBe('8');
   });
 
+  it('does not silently bind an older release when the version just published is no longer active', async () => {
+    agentApiMock.getAgentDefinition.mockResolvedValueOnce({
+      ...definitionDetail,
+      releases: [
+        { ...definitionDetail.releases[0], status: 'ACTIVE', releaseId: '1999' },
+        { ...definitionDetail.releases[0], status: 'RETIRED', versionNo: '3' }
+      ]
+    });
+    renderDrawer();
+    await advanceFromDefinitionToAlias();
+    const release = screen.getByRole('combobox', { name: 'Release' });
+    expect(screen.queryByTitle('1999 / #1')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('2001 / #1')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '完成' }));
+    await waitFor(() => expect(release).toHaveFocus());
+    expect(agentApiMock.putAgentReleaseAlias).not.toHaveBeenCalled();
+  });
+
+  it('can skip a failed alias lookup after publishing without a second publish or bind', async () => {
+    agentApiMock.getAgentDefinition.mockRejectedValueOnce(new Error('release list unavailable'));
+    const { onCreated } = renderDrawer();
+    await advanceFromDefinitionToAlias();
+    await screen.findByText('release list unavailable');
+    expect(screen.getByRole('button', { name: '完成' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: '跳过' }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
+    expect(agentApiMock.publishAgentDefinitionRelease).toHaveBeenCalledTimes(1);
+    expect(agentApiMock.putAgentReleaseAlias).not.toHaveBeenCalled();
+  });
+
   it('does not repeat a saved alias when refreshing the list fails', async () => {
+    agentApiMock.getAgentDefinition.mockResolvedValueOnce({
+      ...definitionDetail, releases: [{ ...definitionDetail.releases[0], status: 'ACTIVE', versionNo: '2' }]
+    });
     const onCreated = vi.fn().mockRejectedValueOnce(new Error('list unavailable')).mockResolvedValue(undefined);
     renderDrawer({ onCreated });
     await advanceFromDefinitionToAlias();

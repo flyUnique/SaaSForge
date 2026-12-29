@@ -17,6 +17,7 @@ import {
   submitAgentSend, type AgentRecoveryIssue, type AgentSendIntent, type AgentThreadCreationIntent
 } from './agentSendConfirmation';
 import { createIdempotencyKey } from './createIdempotencyKey';
+import { useAgentPickerRetry } from './useAgentPickerRetry';
 import { useAgentRecoveryInput } from './useAgentRecoveryInput';
 
 export type RunCreateDrawerProps = {
@@ -99,7 +100,7 @@ export function RunCreateDrawer({ open, definitions, referencesFooter, onClose, 
       setRecoveryIssue(issue);
       attempt.current = pending;
       form.setFieldsValue({ definitionId: pending?.definitionId ?? preferredRef.current?.definitionId,
-        aliasCode: pending?.aliasCode ?? 'prod', text: pending?.text ?? DEFAULT_TEXT });
+        aliasCode: pending?.aliasCode, text: pending?.text ?? DEFAULT_TEXT });
       setAdvancedContent(pending?.content ?? { text: pending?.text ?? DEFAULT_TEXT });
       setJsonOpen(pending?.content !== undefined);
       setJsonMode(pending?.content ? 'custom' : 'linked');
@@ -140,8 +141,11 @@ export function RunCreateDrawer({ open, definitions, referencesFooter, onClose, 
   }, [open, definitionId, form, contextRevision, session, recoveryIssue, canReadDefinitions, hasAttempt]);
 
   const locked = submitting || hasAttempt || !!recoveryIssue || !canReadDefinitions;
-  const ready = canReadDefinitions && (customMessage || !!message?.trim()) && !loadingAliases && loadedDefinitionId === definitionId
+  const pickerReady = loadedDefinitionId === definitionId && !loadingAliases;
+  const ready = canReadDefinitions && (customMessage || !!message?.trim()) && pickerReady
     && aliases.some((alias) => alias.aliasCode === aliasCode);
+  const entryPicker = useAgentPickerRetry(open ? definitionId : undefined, !loadingAliases && (!!loadingError || !!loadedDefinitionId),
+    () => setContextRevision(value => value + 1));
   const pending = hasAttempt && !recoveryIssue && !submitted && progress !== 'submit';
   const primaryAction = submitted ? 'open' : pending ? 'check' : 'submit';
   async function handleSubmit(action: RunAction) {
@@ -273,10 +277,8 @@ export function RunCreateDrawer({ open, definitions, referencesFooter, onClose, 
     nextDisabled={!!recoveryIssue || (!hasAttempt && !ready)} onClose={() => void editor.close()} onNext={() => void handleSubmit(primaryAction)}>
     {recoveryIssue ? <SessionRecoveryWarning cause={recoveryIssue.cause} disabled={submitting}
       onRetry={() => setRecoveryRevision(value => value + 1)} /> : null}
-    {loadingError ? <Button onClick={() => setContextRevision((value) => value + 1)}>重试读取入口</Button> : null}
     {!canReadDefinitions && <Alert type="info" message="当前账号无法读取 Agent 定义。"
       description={hasAttempt ? undefined : '请关闭窗口，联系管理员核对定义读取权限与数据范围。'} />}
-    {!loadingAliases && loadedDefinitionId && !aliases.length ? <Alert type="warning" message="没有可运行的已发布入口，请先发布版本并设置运行入口。" /> : null}
     {pending ? <>
       <Typography.Text role="status">{notice ?? (progress === 'check' ? '正在查询提交结果…' : '提交结果尚未确认。')}</Typography.Text>
       <Typography.Paragraph type="secondary">查询只读取回执。重试会沿用原请求标识，未受理时会发送原消息。</Typography.Paragraph>
@@ -289,9 +291,18 @@ export function RunCreateDrawer({ open, definitions, referencesFooter, onClose, 
       if (jsonMode === 'linked' && typeof changed.text === 'string') setAdvancedContent({ text: changed.text });
     }} scrollToFirstError={{ focus: true }} form={form} layout="vertical" disabled={locked}>
       <Form.Item label="Agent Definition" name="definitionId" rules={[{ required: true }]}>
-        <Select aria-label="Agent Definition" options={definitions?.map((definition) => ({ value: definition.definitionId, label: `${definition.name} (${definition.code})` }))} />
+        <Select aria-label="Agent Definition" onChange={() => form.setFieldValue('aliasCode', undefined)} options={definitions?.map((definition) => ({ value: definition.definitionId, label: `${definition.name} (${definition.code})` }))} />
       </Form.Item>
-      <Form.Item label="运行入口" name="aliasCode"><Select loading={loadingAliases} options={aliases.map((alias) => ({ value: alias.aliasCode, label: alias.aliasCode }))} /></Form.Item>
+      <div ref={entryPicker.field}>
+        <Form.Item label="运行入口" name="aliasCode">
+          <Select loading={loadingAliases} disabled={locked || !pickerReady || !aliases.length}
+            options={aliases.map(alias => ({ value: alias.aliasCode, label: alias.aliasCode }))} />
+        </Form.Item>
+        {loadingError ? <Button onClick={entryPicker.retry}>重试读取入口</Button> : null}
+        {pickerReady && loadedDefinitionId && !aliases.length ? <Alert type="warning"
+          message="没有可运行的已发布入口，请先发布版本并设置运行入口。"
+          action={<Button onClick={entryPicker.retry}>重新读取入口</Button>} /> : null}
+      </div>
       <Form.Item label="用户消息" name="text" required={!customMessage}
         extra={customMessage ? '将发送下方完整 JSON。收起后可改用上方文本，JSON 草稿会保留。' : undefined}>
         <Input.TextArea ref={input} disabled={locked || customMessage} autoSize={{ minRows: 4, maxRows: 8 }} />

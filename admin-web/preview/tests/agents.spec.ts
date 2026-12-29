@@ -1,5 +1,7 @@
 import { expect } from '@playwright/test';
 import { test, openMenu, choose, selectMenu } from './console';
+import { resources } from './agentResourceFixture';
+import { holdRead, interrupt } from './mockTransport';
 
 test('创建向导校验必填项，发布后只绑定新版本，查看详情与版本历史', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/agents');
@@ -182,4 +184,147 @@ test('创建向导校验必填项，发布后只绑定新版本，查看详情�
   await expect(drawer).toContainText('本次输入：整理摘要');
   await expect.poll(() => classifications.jsonValue()).toEqual({ USER: 'RESTRICTED', ASSISTANT: 'CONFIDENTIAL' });
   await classifications.dispose();
+});
+
+test('模型目录晚于创建到达，已进入发布步骤的名称、系统指令和进度不应重置', async ({ consolePage: page }) => {
+  const { main, section, action } = await resources(page, '定义与发布');
+  const resume = await holdRead(page, /\/agent-model-profiles$/);
+  await main.getByText('创建 Agent', { exact: true }).click();
+  const code = section.getByLabel('编码', { exact: true });
+  await code.fill('slow-release');
+  await section.getByLabel('名称', { exact: true }).fill('延时加载助手');
+  await action('下一步').click();
+  const instruction = section.getByLabel('系统指令');
+  await instruction.fill('保留发布指令');
+  await resume();
+  await expect(section.getByTitle('structured-default')).toHaveCount(0);
+  await expect(instruction).toBeVisible();
+  await expect(instruction).toHaveValue('保留发布指令');
+  await expect(code).toHaveValue('slow-release');
+  await action('下一步').click();
+  await expect(action('添加能力')).toBeVisible();
+  await action('上一步').click();
+  await expect(instruction).toHaveValue('保留发布指令');
+  await expect(section.getByLabel('Model Profile')).toBeEnabled();
+});
+
+test('绑定 Alias 加载失败时保留输入，重试成功后按当前版本选择和确认', async ({ consolePage: page }) => {
+  const { section, action, find } = await resources(page, '定义与发布');
+  const row = find('document-reviewer');
+  await interrupt(page, /\/agents\/1$/, 'send', 'GET');
+  await row.getByText('绑定 Alias', { exact: true }).click();
+  const alias = section.getByLabel('Alias Code');
+  await alias.fill('audit');
+  await expect(action('完成')).toBeDisabled();
+  const release = section.getByRole('combobox', { name: 'Release', exact: true });
+  await expect(release).toBeDisabled();
+  await action('重试读取发布版本').press('Enter');
+  await expect(release).toBeEnabled();
+  await expect(release).toBeFocused();
+  await expect(alias).toHaveValue('audit');
+  await expect(section).toContainText('101 / #1');
+  await action('完成').click();
+  await expect(section).toBeHidden();
+  await row.getByText('查看', { exact: true }).click();
+  await expect(section).toContainText('audit');
+  await expect(section).toContainText('main');
+});
+
+test('跳过绑定后不能误用上一助手入口，补绑可运行，停用再启用后同步更新', async ({ consolePage: page }) => {
+  const { main, section, action, find, pick, confirm } = await resources(page, '定义与发布');
+  const go = (name: string) => main.getByRole('tab', { name, exact: true }).click();
+  const next = action('下一步');
+  await main.getByText('创建 Agent', { exact: true }).click();
+  await section.getByLabel('编码', { exact: true }).fill('skip-entry');
+  await section.getByLabel('名称', { exact: true }).fill('结论核对助手');
+  await next.click();
+  await section.getByLabel('系统指令').fill('标出待核对的结论');
+  await next.click();
+  await next.click();
+  await next.click();
+  await expect(section.getByLabel('Alias Code')).toHaveValue('prod');
+  await action('跳过').click();
+  await expect(section).toBeHidden();
+  const row = find('skip-entry');
+  const run = async () => {
+    await go('运行调试');
+    await main.getByText('发起 Agent Run', { exact: true }).click();
+    await expect(section).toContainText('main');
+    await choose(page, section.getByRole('combobox', { name: 'Agent Definition' }), '结论核对助手 (skip-entry)');
+  };
+  const submit = action('提交运行');
+  const entry = section.getByRole('combobox', { name: '运行入口' });
+  const blocked = async () => {
+    await run();
+    await expect(section).toContainText('没有可运行的已发布入口');
+    await expect(section).not.toContainText('main');
+    await expect(submit).toBeDisabled();
+    await expect(entry).toBeDisabled();
+    await action('取消').click();
+    await page.getByRole('button', { name: '放弃修改' }).click();
+    await expect(section).toBeHidden();
+  };
+  await blocked();
+  await go('定义与发布');
+  await row.getByText('绑定 Alias', { exact: true }).click();
+  await expect(section).toContainText('/ #1');
+  await section.getByLabel('Alias Code').fill('audit');
+  await action('完成').click();
+  await expect(section).toBeHidden();
+  await run();
+  await expect(section).toContainText('audit');
+  await expect(entry).toBeEnabled();
+  await section.getByLabel('用户消息').fill('检查结论一致性');
+  await submit.click();
+  await expect(section).toContainText('本次输入：检查结论一致性');
+  await expect(section.getByRole('button', { name: '继续对话', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(section).toBeHidden();
+  const lifecycle = async (verb: string) => {
+    await go('资源与版本');
+    await pick('资源类型', 'Agent 别名');
+    const alias = find('结论核对助手').filter({ hasText: 'audit' });
+    await alias.getByText('检查' + verb).click();
+    await confirm(verb);
+    await expect(alias).toContainText('已' + verb);
+  };
+  await lifecycle('停用');
+  await blocked();
+  await lifecycle('启用');
+  await run();
+  await expect(section).toContainText('audit');
+  await expect(submit).toBeEnabled();
+});
+
+test('切换助手后入口读取失败，不能残留上一条别名，重试保留草稿并返回入口', async ({ consolePage: page }) => {
+  const { main, section, action } = await resources(page, '运行调试');
+  await main.getByText('发起 Agent Run', { exact: true }).click();
+  await expect(section).toContainText('main');
+  const target = section.getByRole('combobox', { name: 'Agent Definition' });
+  const alias = section.getByRole('combobox', { name: '运行入口' });
+  const draft = section.getByLabel('用户消息');
+  await draft.fill('保留输入等待重试');
+  await interrupt(page, /\/agents\/2$/, 'send', 'GET');
+  await choose(page, target, '待办助手 (task-assistant)');
+  const retry = action('重试读取入口');
+  await expect(retry).toBeVisible();
+  await expect(alias).toBeDisabled();
+  await expect(section).not.toContainText('main');
+  await expect(action('提交运行')).toBeDisabled();
+  await retry.press('Enter');
+  await expect(alias).toBeEnabled();
+  await expect(alias).toBeFocused();
+  await expect(section).toContainText('main');
+  await expect(draft).toHaveValue('保留输入等待重试');
+  await expect(action('提交运行')).toBeEnabled();
+  await interrupt(page, /\/agents\/1$/, 'send', 'GET');
+  await choose(page, target, '资料核对助手 (document-reviewer)');
+  await expect(retry).toBeVisible();
+  const resume = await holdRead(page, /\/agents\/1$/);
+  await retry.click();
+  await draft.fill('仍在修改输入');
+  await resume();
+  await expect(alias).toBeEnabled();
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue('仍在修改输入');
 });
