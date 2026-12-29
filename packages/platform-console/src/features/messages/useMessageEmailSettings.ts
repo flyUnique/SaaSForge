@@ -1,6 +1,8 @@
 import { Form } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
+import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
+import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
 import type {
   EmailSettingsFormValues,
@@ -33,12 +35,17 @@ export function useMessageEmailSettings(active: boolean) {
   const { message, feedbackError, clearError } = usePageFeedback();
   const [emailSettingsForm] = Form.useForm<EmailSettingsFormValues>();
   const [loadingEmailSettings, setLoadingEmailSettings] = useState(false);
-  const [savingEmailSettings, setSavingEmailSettings] = useState(false);
+  const { pending: savingEmailSettings, isLocked, run } = useSubmissionLock();
+  const [saveResult, setSaveResult] = useState<'saved' | 'failed'>();
+  useOverlayFocusRestore(active && (savingEmailSettings || loadingEmailSettings));
   const [emailSettings, setEmailSettings] =
     useState<EmailChannelSettings | null>(null);
 
   const loadEmailSettings = useCallback(async () => {
-    const isCurrent = requests.begin('loadEmailSettings');
+    // Re-entering the tab during a write must not replace the draft with a stale GET.
+    if (isLocked()) return;
+    const isCurrent = requests.begin('emailSettings');
+    setSaveResult(undefined);
     setLoadingEmailSettings(true);
     try {
       const nextSettings = await getEmailSettings();
@@ -54,26 +61,42 @@ export function useMessageEmailSettings(active: boolean) {
         setLoadingEmailSettings(false);
       }
     }
-  }, [message, requests, emailSettingsForm, clearError]);
+  }, [message, requests, emailSettingsForm, clearError, isLocked]);
 
   useEffect(() => {
     if (active) void loadEmailSettings();
   }, [active, loadEmailSettings]);
 
-  async function handleEmailSettingsSubmit(values: EmailSettingsFormValues) {
-    setSavingEmailSettings(true);
-    try {
-      const nextSettings = await updateEmailSettings({
-        defaultSignature: normalizeEmailDefaultSignature(values)
-      });
-      setEmailSettings(nextSettings);
-      emailSettingsForm.setFieldsValue(toEmailSettingsFormValues(nextSettings));
-      message.success('邮件设置已保存');
-    } catch {
-      message.error('邮件设置保存失败');
-    } finally {
-      setSavingEmailSettings(false);
-    }
+  function handleEmailSettingsSubmit(values: EmailSettingsFormValues) {
+    if (!active || loadingEmailSettings || !emailSettings) return;
+    return run(async () => {
+      const isCurrent = requests.begin('emailSettings');
+      clearError();
+      setSaveResult(undefined);
+      try {
+        const updated = await updateEmailSettings({
+          defaultSignature: normalizeEmailDefaultSignature(values)
+        });
+        if (!isCurrent()) return;
+        setEmailSettings(updated);
+        emailSettingsForm.setFieldsValue(toEmailSettingsFormValues(updated));
+        setSaveResult('saved');
+      } catch {
+        if (isCurrent()) setSaveResult('failed');
+      }
+    });
+  }
+
+  function isSaved() {
+    if (saveResult !== 'saved' || !emailSettings) return false;
+    const form = emailSettingsForm.getFieldsValue();
+    const saved = emailSettings.defaultSignature;
+    const images = form.inlineImages ?? [];
+    return (form.textTemplate ?? '') === (saved.textTemplate ?? '')
+      && (form.htmlTemplate ?? '') === (saved.htmlTemplate ?? '')
+      && images.length === (saved.inlineImages?.length ?? 0)
+      && images.every((image, index) => image?.fileCode === saved.inlineImages?.[index]?.fileCode
+        && image?.cid === saved.inlineImages?.[index]?.cid);
   }
 
   function insertEmailSettingsVariable(
@@ -89,6 +112,8 @@ export function useMessageEmailSettings(active: boolean) {
 
   return {
     feedbackError,
+    saveFailed: saveResult === 'failed',
+    isSaved,
     emailSettingsForm,
     loadingEmailSettings,
     savingEmailSettings,

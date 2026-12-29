@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu } from './console';
 import { image } from './messageImage';
+import { holdRequest, interrupt } from './mockTransport';
 
 async function settings(page: Page) {
   await openMenu(page, '/platform/messages');
@@ -145,4 +146,60 @@ test('空的签名图片不能插入，按编码查询失败可纠正，五张�
   await expect(addButton).toBeDisabled();
   await reload();
   await expect(main.getByText('暂无签名图片')).toBeVisible();
+});
+
+const emailSettingsPath = /\/notifications\/email-settings$/;
+for (const width of [1280, 390]) {
+  test('签名保存失败保留输入和焦点，重试成功、修改、重载均能核对当前结果 · ' + width, async ({ consolePage: page }) => {
+    const { main, text } = await settings(page);
+    await page.setViewportSize({ width, height: 820 });
+    const save = main.getByRole('button', { name: '保存邮件设置', exact: true });
+    const reload = main.getByRole('button', { name: '重新加载', exact: true });
+    const done = main.getByText('邮件设置已保存', { exact: true });
+    const failed = main.getByRole('alert').filter({ hasText: '邮件设置保存失败' });
+    await text.fill('签名保存验收');
+    await interrupt(page, emailSettingsPath, 'send', 'PUT');
+    await save.press('Enter');
+    await expect(failed).toBeInViewport();
+    await expect(save).toBeFocused();
+    await expect(save).toBeInViewport();
+    await expect(text).toHaveValue('签名保存验收');
+    await save.press('Enter');
+    await expect(done).toBeInViewport();
+    await expect(failed).toHaveCount(0);
+    await expect(save).toBeFocused();
+    await main.getByRole('button', { name: '插入 senderName 到文本签名' }).click();
+    await expect(text).toHaveValue('签名保存验收{{senderName}}');
+    await expect(done).toHaveCount(0);
+    await save.click();
+    await expect(done).toBeVisible();
+    await expect(save).toBeFocused();
+    await text.fill('未保存变更');
+    await expect(done).toHaveCount(0);
+    await reload.press('Enter');
+    await expect(text).toHaveValue('签名保存验收{{senderName}}');
+    await expect(reload).toBeFocused();
+  });
+}
+test('签名保存中的跨页签返回不重载旧值，后台响应不抢走新焦点', async ({ consolePage: page }) => {
+  const { main, text } = await settings(page);
+  const save = main.getByRole('button', { name: '保存邮件设置', exact: true });
+  const pending = await holdRequest(page, emailSettingsPath, 'PUT');
+  await text.fill('跨页签保留');
+  await save.press('Enter');
+  await expect(text).toBeDisabled();
+  const accounts = main.getByRole('tab', { name: '通道账号' });
+  const email = main.getByRole('tab', { name: '邮件设置' });
+  await accounts.click();
+  await expect(accounts).toHaveAttribute('aria-selected', 'true');
+  await email.click();
+  await expect(main.getByText('App连接修订 1 · 待绑定')).toBeVisible();
+  await expect(text).toHaveValue('跨页签保留');
+  await expect(text).toBeDisabled();
+  await email.focus();
+  await pending();
+  await expect(text).toBeEnabled();
+  await expect(text).toHaveValue('跨页签保留');
+  await expect(email).toBeFocused();
+  await expect(main.getByText('邮件设置已保存')).toBeVisible();
 });

@@ -30,7 +30,7 @@ import { revealInvalidImageCids } from '../../features/messages/emailInlineImage
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
 
 import { MetadataVersionsAction } from '../../features/metadata-change/MetadataVersionsAction';
-import { PlusOutlined } from '@ant-design/icons';
+import { CheckCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import {
   Alert,
   Button,
@@ -263,6 +263,8 @@ export function MessagesPage({
   useOverlayFocusRestore(Boolean(togglingChannelAccountId));
   const {
     feedbackError: emailSettingsFeedback,
+    saveFailed: emailSaveFailed,
+    isSaved: isEmailSignatureSaved,
     emailSettingsForm,
     loadingEmailSettings,
     savingEmailSettings,
@@ -834,14 +836,23 @@ export function MessagesPage({
         <EmailSignatureImages target="account" bizId={emailSettings?.accountId}
           disabled={!canManage || loadingEmailSettings || savingEmailSettings} />
         <Form.Item>
-          <Space>
-            {canManage && <Button type="primary" htmlType="submit" loading={savingEmailSettings}>
-              保存邮件设置
-            </Button>}
-            <Button onClick={() => void loadEmailSettings()} disabled={savingEmailSettings}>
-              重新加载
-            </Button>
-          </Space>
+          <div>
+            {emailSaveFailed && <Alert type="error" showIcon message="邮件设置保存失败，输入已保留，请重试。" />}
+            <Space wrap>
+              {canManage && <Button type="primary" htmlType="submit" loading={savingEmailSettings}
+                disabled={!emailSettings || loadingEmailSettings || savingEmailSettings}>
+                保存邮件设置
+              </Button>}
+              <Button onClick={() => void loadEmailSettings()} disabled={savingEmailSettings || loadingEmailSettings}>
+                重新加载
+              </Button>
+              <Form.Item noStyle shouldUpdate>
+                {() => isEmailSignatureSaved() ? (
+                  <Typography.Text role="status"><CheckCircleOutlined aria-hidden /> 邮件设置已保存</Typography.Text>
+                ) : null}
+              </Form.Item>
+            </Space>
+          </div>
         </Form.Item>
       </Form>
     </Space>
