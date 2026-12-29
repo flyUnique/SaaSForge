@@ -729,3 +729,41 @@ test('窄屏创建的交换任务详情接管键盘，Esc 关闭后保留不匹�
   await jobs.getByRole('button', { name: '重置' }).click();
   await expect(view).toBeEnabled();
 });
+
+for (const width of [390, 1366]) {
+  test(
+    '新增交换模板退场不抢走新版本的查询搜索焦点，取消和关闭都回到新增入口 · ' + width,
+    async ({ consolePage: page }) => {
+      await page.setViewportSize({ width, height: 810 });
+      // Allow a fast user to type before the previous modal finishes leaving, even on slower runners.
+      await page.addStyleTag({ content: '.ant-modal.ant-zoom-leave { animation-duration: 900ms !important; }' });
+      const main = page.locator('main');
+      await main.getByRole('tab', { name: '导入导出模板' }).click();
+      const add = main.getByRole('region', { name: '导入导出模板' }).getByRole('button', { name: '新增模板' });
+      const create = page.getByRole('dialog', { name: '新增交换模板' });
+      await add.click();
+      await create.getByRole('button', { name: '取消' }).click();
+      await expect(create).toBeHidden();
+      await expect(add).toBeFocused();
+      await add.click();
+      await create.getByLabel('模板编码', { exact: true }).fill('quick_export');
+      await create.getByText('创建模板').click();
+      const drawer = page.getByRole('dialog', { name: '模板管理 quick_export' });
+      await drawer.getByText('新建版本').click();
+      const picker = drawer.getByRole('combobox', { name: '已发布查询' });
+      await picker.press('ArrowDown');
+      await picker.fill('sales_daily');
+      await expect(create).toBeHidden();
+      await expect(picker).toBeFocused({ timeout: 2200 });
+      await expect(picker).toHaveValue('sales_daily');
+      await expect(picker).toHaveAttribute('aria-expanded', 'true');
+      await page.getByRole('option', { name: 'sales_daily_query · 401' }).click();
+      await expect(drawer).toContainText('sales_daily_query · 401');
+      await drawer.getByRole('button', { name: '关闭模板管理' }).click();
+      await page.getByRole('button', { name: '放弃修改', exact: true }).click();
+      await expect(drawer).toBeHidden();
+      await expect(add).toBeFocused();
+      await expect(add).toBeInViewport();
+    }
+  );
+}

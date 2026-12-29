@@ -112,7 +112,9 @@ export function ExchangeTemplatesPanel() {
         <MetadataVersionsAction identity={{ resourceType: 'EXCHANGE_TEMPLATE', resourceKey: item.id, scope: exchangeMetadataScope(item.metadataScope) }} onPublished={refresh} />
         {canDisable && <Button disabled={lock.pending} danger={item.enabled} onClick={event => { toggleTarget.current = event.currentTarget; toggle(item); }}>{item.enabled ? '停用' : '启用'}</Button>}</Space> }
     ]} />}
-    <Modal destroyOnHidden aria-label="新增交换模板" title="新增交换模板" open={createOpen} onCancel={() => void editor.close()} maskClosable={!editor.pending} closable={!editor.pending} keyboard={!editor.pending}
+    <Modal destroyOnHidden aria-label="新增交换模板" title="新增交换模板" open={createOpen}
+      focusTriggerAfterClose={!selected} onCancel={() => void editor.close()}
+      maskClosable={!editor.pending} closable={!editor.pending} keyboard={!editor.pending}
       footer={<Space><Button disabled={editor.pending} onClick={() => void editor.close()}>取消</Button><Button type="primary" loading={editor.pending} onClick={() => void create()}>创建模板</Button></Space>}>
       {editor.error && <Alert type="error" showIcon message={editor.error} />}
       <Form form={form} clearOnDestroy layout="vertical" initialValues={{ templateCode: '', direction: 'EXPORT', metadataScope: 'TENANT' }} onValuesChange={editor.markDirty} scrollToFirstError={{ focus: true }}>
