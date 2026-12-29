@@ -62,16 +62,21 @@ export function parseFileParseDebugSourceList<T>(node: JsonSourceNode, parse: (n
   if (!node.literal.startsWith('[')) throw new w.WireContractError('JSON source array');
   return node.entries.map(entry => parse(entry.value));
 }
+export function isGoldenPointer(text: string) {
+  return text.length <= 4096 && (text === '' || (text.startsWith('/') && !/~(?![01])/.test(text)));
+}
 const pointer: w.Parser<string> = value => {
   const text = w.string(value);
-  if (text.length > 4096 || (text !== '' && (!text.startsWith('/') || /~(?![01])/.test(text)))) throw new w.WireContractError('JSON pointer');
+  if (!isGoldenPointer(text)) throw new w.WireContractError('JSON pointer');
   return text;
 };
 const pointers = w.list(pointer);
+export function isGoldenTolerance(value: string) {
+  return /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value)
+    && !(value.startsWith('-') && /[1-9]/.test(value.split(/[eE]/)[0]));
+}
 function decimalToken(value: string) {
-  if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(value) || (value.startsWith('-') && /[1-9]/.test(value.split(/[eE]/)[0]))) {
-    throw new w.WireContractError('nonnegative decimal token');
-  }
+  if (!isGoldenTolerance(value)) throw new w.WireContractError('nonnegative decimal token');
   return value;
 }
 type GoldenLimits = Pick<FileParseGoldenAssertions, 'expectedErrorCode' | 'expectedPageCount' | 'expectedCandidateCount'>

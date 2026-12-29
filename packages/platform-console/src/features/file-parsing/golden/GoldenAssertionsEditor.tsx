@@ -1,7 +1,8 @@
 import { Alert, Button, Form, Input, InputNumber, Space, Typography } from 'antd';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import type { FileParseGoldenAssertions } from '../../../entities/file-parsing/debugTypes';
-import { goldenAssertionLimitErrors, serializeFileParseGoldenAssertions } from '../../../shared/api/fileParsingDebugContract';
+import { goldenAssertionLimitErrors, isGoldenPointer, isGoldenTolerance, serializeFileParseGoldenAssertions } from '../../../shared/api/fileParsingDebugContract';
 
 export function emptyGoldenAssertions(): FileParseGoldenAssertions {
   return { ignoredPaths: [], decimalTolerances: {}, arrayKeys: {}, requiredPaths: [], absentPaths: [], canonicalDatePaths: [], expectedErrorCode: null, maximumDifferences: 100, expectedPageCount: null, expectedCandidateCount: null };
@@ -23,38 +24,37 @@ export function GoldenAssertionsEditor({ initial, onChange, onValidityChange, di
   const [decimals, setDecimals] = useState<string[][]>(Object.entries(initial.decimalTolerances));
   const [keys, setKeys] = useState<string[][]>(Object.entries(initial.arrayKeys));
   const [error, setError] = useState<string>();
+  const paths = lists.map(([field, label]) => ({
+    field, label, rows: value[field].map(path => [path]),
+    errors: value[field].map(path => [pointerError(path)])
+  }));
+  const decimalErrors = pairErrors(decimals, '数值容差');
+  const keyErrors = pairErrors(keys, '数组配对键');
+  const invalidRows = [decimalErrors, keyErrors, ...paths.map(group => group.errors)]
+    .some(rows => rows.some(row => row.some(Boolean)));
   useEffect(() => {
-    if (invalidLimits) {
+    if (invalidLimits || invalidRows) {
       setError(undefined);
       onValidityChange(false);
       return;
     }
     try {
-      for (const [rows, label] of [[decimals, '数值容差'], [keys, '数组配对键']] as const) {
-        if (new Set(rows.map(row => row[0])).size !== rows.length) {
-          setError(`${label}路径不能重复`);
-          onValidityChange(false);
-          return;
-        }
-      }
       const next = { ...value, maximumDifferences: value.maximumDifferences ?? 0, decimalTolerances: Object.fromEntries(decimals), arrayKeys: Object.fromEntries(keys) };
       serializeFileParseGoldenAssertions(next);
       setError(undefined); onValidityChange(true); onChange(next);
     } catch { setError('请检查 JSON Pointer、数值容差和数组配对键。'); onValidityChange(false); }
-  }, [value, decimals, keys, invalidLimits, onChange, onValidityChange]);
+  }, [value, decimals, keys, invalidLimits, invalidRows, onChange, onValidityChange]);
   return <Form layout="vertical" component="div" disabled={disabled}>
     <Typography.Paragraph>数组默认按原顺序比较；仅显式配置配对键或数值容差时改变比较方式。路径采用 JSON Pointer，空路径代表根。</Typography.Paragraph>
-    {lists.map(([field, label]) => <Form.Item key={field} label={label}>
-      <Space direction="vertical" style={{ width: '100%' }}>
-        {value[field].map((path, index) => <Space.Compact key={index} style={{ width: '100%' }}><Input aria-label={`${label} ${index + 1}`} value={path} onChange={event => setValue(previous => ({ ...previous, [field]: previous[field].map((item, i) => i === index ? event.target.value : item) }))} /><Button aria-label={`删除${label} ${index + 1}`} onClick={() => setValue(previous => ({ ...previous, [field]: previous[field].filter((_, i) => i !== index) }))}>删除</Button></Space.Compact>)}
-        <Button onClick={() => setValue(previous => ({ ...previous, [field]: [...previous[field], ''] }))}>添加{label}</Button>
-      </Space>
+    {paths.map(({ field, label, rows, errors }) => <Form.Item key={field} label={label}>
+      <AssertionRows rows={rows} errors={errors} pathLabel={label} addLabel={'添加' + label}
+        setRows={items => setValue(previous => ({ ...previous, [field]: items.map(([path]) => path) }))} />
     </Form.Item>)}
     <Form.Item label="数值容差（仅输入明确允许的非负差值）">
-      <PairRows rows={decimals} setRows={setDecimals} pathLabel="容差路径" valueLabel="容差数值" addLabel="添加数值容差" />
+      <AssertionRows rows={decimals} errors={decimalErrors} setRows={setDecimals} pathLabel="容差路径" valueLabel="容差数值" addLabel="添加数值容差" />
     </Form.Item>
     <Form.Item label="数组唯一配对键（值也是 JSON Pointer）">
-      <PairRows rows={keys} setRows={setKeys} pathLabel="数组路径" valueLabel="唯一键路径" addLabel="添加数组配对键" />
+      <AssertionRows rows={keys} errors={keyErrors} setRows={setKeys} pathLabel="数组路径" valueLabel="唯一键路径" addLabel="添加数组配对键" />
     </Form.Item>
     <Form.Item label="预期错误码" htmlFor={id + '-code'} validateStatus={invalid.expectedErrorCode ? 'error' : undefined}
       help={invalid.expectedErrorCode && <span id={id + '-code-help'}>请以大写字母开头，仅使用大写字母、数字和下划线，最多 128 个字符。</span>}>
@@ -77,13 +77,68 @@ export function GoldenAssertionsEditor({ initial, onChange, onValidityChange, di
     {error && <Alert type="error" showIcon message={error} />}
   </Form>;
 }
-function PairRows({ rows, setRows, pathLabel, valueLabel, addLabel }: { rows: string[][]; setRows: (rows: string[][]) => void; pathLabel: string; valueLabel: string; addLabel: string }) {
+function pointerError(path: string) {
+  return isGoldenPointer(path) ? undefined : 'JSON Pointer 需以 / 开头，~ 仅能写作 ~0 或 ~1，最多 4096 个字符。';
+}
+
+function pairErrors(rows: string[][], kind: '数值容差' | '数组配对键') {
+  const seen = new Set<string>();
+  return rows.map(([path, value]) => {
+    const duplicate = seen.has(path);
+    seen.add(path);
+    return [
+      duplicate ? kind + '路径不能重复' : pointerError(path),
+      kind === '数组配对键' ? pointerError(value) : isGoldenTolerance(value) ? undefined : '数值容差必须是非负数。'
+    ];
+  });
+}
+
+type AssertionRowsProps = {
+  rows: string[][];
+  errors: (string | undefined)[][];
+  setRows: (rows: string[][]) => void;
+  pathLabel: string;
+  valueLabel?: string;
+  addLabel: string;
+};
+
+function AssertionRows({ rows, errors, setRows, pathLabel, valueLabel, addLabel }: AssertionRowsProps) {
+  const id = useId();
+  const focus = useRef<string>();
+  useLayoutEffect(() => {
+    const target = focus.current;
+    focus.current = undefined;
+    if (target) restoreOverlayFocus(() => document.getElementById(target));
+  }, [rows.length]);
+
+  function remove(index: number) {
+    focus.current = rows.length === 1 ? id + '-add' : id + '-' + Math.min(index, rows.length - 2) + '-0';
+    setRows(rows.filter((_, i) => i !== index));
+  }
+  function add() {
+    focus.current = id + '-' + rows.length + '-0';
+    setRows([...rows, valueLabel ? ['', ''] : ['']]);
+  }
+
   return <Space direction="vertical" style={{ width: '100%' }}>
-    {rows.map(([path, value], index) => <Space wrap key={index}>
-      <Input aria-label={`${pathLabel} ${index + 1}`} value={path} onChange={event => setRows(rows.map((row, i) => i === index ? [event.target.value, value] : row))} />
-      <Input aria-label={`${valueLabel} ${index + 1}`} value={value} onChange={event => setRows(rows.map((row, i) => i === index ? [path, event.target.value] : row))} />
-      <Button aria-label={`删除${pathLabel} ${index + 1}`} onClick={() => setRows(rows.filter((_, i) => i !== index))}>删除</Button>
-    </Space>)}
-    <Button onClick={() => setRows([...rows, ['', '']])}>{addLabel}</Button>
+    {rows.map((row, index) => (
+      <div key={index} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'start', gap: 8 }}>
+        {row.map((value, column) => {
+          const label = column ? valueLabel : pathLabel;
+          const controlId = id + '-' + index + '-' + column;
+          const error = errors[index][column];
+          return <div key={column} style={{ flex: '1 1 150px', minWidth: 0 }}>
+            <Input id={controlId} aria-label={label + ' ' + (index + 1)} placeholder={label}
+              value={value} status={error ? 'error' : undefined}
+              aria-invalid={!!error} aria-describedby={error ? controlId + '-help' : undefined}
+              onChange={event => setRows(rows.map((item, i) =>
+                i === index ? item.map((current, j) => j === column ? event.target.value : current) : item))} />
+            {error && <Typography.Text id={controlId + '-help'} type="danger" role="alert">{error}</Typography.Text>}
+          </div>;
+        })}
+        <Button aria-label={`删除${pathLabel} ${index + 1}`} onClick={() => remove(index)}>删除</Button>
+      </div>
+    ))}
+    <Button id={id + '-add'} onClick={add}>{addLabel}</Button>
   </Space>;
 }

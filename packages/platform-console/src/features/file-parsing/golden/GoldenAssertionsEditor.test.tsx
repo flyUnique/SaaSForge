@@ -69,3 +69,29 @@ it('retains invalid count and expected error code drafts and reports all fields 
   expect(validity).toHaveBeenLastCalledWith(true);
   expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ expectedErrorCode: 'ERR_1', expectedPageCount: 2, expectedCandidateCount: 0, maximumDifferences: 1000 }));
 });
+
+it('associates each invalid pointer with its input and retains neighboring drafts across deletion', () => {
+  const validity = vi.fn();
+  const change = vi.fn();
+  renderWithDesign(<GoldenAssertionsEditor initial={emptyGoldenAssertions()} onChange={change} onValidityChange={validity} />);
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const edit = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
+  click('添加禁止路径');
+  expect(screen.getByLabelText('禁止路径 1')).toHaveFocus();
+  edit('禁止路径 1', 'invalid');
+  click('添加禁止路径');
+  edit('禁止路径 2', '/a~1b');
+  click('添加日期规范化路径');
+  edit('日期规范化路径 1', '/date~');
+  expect(screen.getByLabelText('日期规范化路径 1')).toHaveAccessibleDescription(/JSON Pointer/);
+  expect(screen.getByLabelText('禁止路径 1')).toHaveAccessibleDescription(/JSON Pointer/);
+  expect(screen.getByLabelText('禁止路径 2')).not.toHaveAttribute('aria-invalid', 'true');
+  click('删除禁止路径 1');
+  expect(screen.getByLabelText('禁止路径 1')).toHaveFocus();
+  expect(screen.getByLabelText('禁止路径 1')).toHaveValue('/a~1b');
+  expect(validity).toHaveBeenLastCalledWith(false);
+  click('删除日期规范化路径 1');
+  expect(screen.getByRole('button', { name: '添加日期规范化路径' })).toHaveFocus();
+  expect(validity).toHaveBeenLastCalledWith(true);
+  expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ absentPaths: ['/a~1b'], canonicalDatePaths: [] }));
+});

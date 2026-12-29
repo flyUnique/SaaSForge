@@ -340,6 +340,8 @@ test('追加版本逐项填写比较断言，刷新保留草稿并准确保存�
   await input('容差路径 2').fill('/amount');
   await expect(dialog).toContainText('数值容差路径不能重复');
   await input('删除容差路径 2').click();
+  await expect(input('容差路径 1')).toBeFocused({ timeout: 1800 });
+  await expect(input('容差数值 1')).toHaveValue('0.100000000000000001');
   await click('添加数组配对键');
   await input('数组路径 1').fill('/rows');
   await input('唯一键路径 1').fill('/id');
@@ -365,22 +367,44 @@ test('追加版本逐项填写比较断言，刷新保留草稿并准确保存�
 test('追加版本删除断言行，非法预期错误码和越界计数分别拦截，修正后回读同一版本', async ({ consolePage: page }) => {
   const { dialog, input, click } = await revisionEditor(page);
   const save = dialog.getByRole('button', { name: '保存新版本', exact: true });
-  for (const name of ['忽略路径', '必需路径']) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const name of ['忽略路径', '必需路径', '禁止路径', '日期规范化路径']) {
     await click('添加' + name);
+    await expect(input(name + ' 1')).toBeFocused({ timeout: 1800 });
+    await expect(input(name + ' 1')).toBeInViewport();
+    await input(name + ' 1').fill('/bad~path');
+    await expect(input(name + ' 1')).toHaveAttribute('aria-invalid', 'true');
+    await expect(input(name + ' 1')).toHaveAccessibleDescription(/JSON Pointer/);
+    await expect(save).toBeDisabled();
     await input(name + ' 1').fill('/retired');
     await click('添加' + name);
     await input(name + ' 2').fill('/remaining');
     await input('删除' + name + ' 1').click();
     await expect(input(name + ' 1')).toHaveValue('/remaining');
+    await expect(input(name + ' 1')).toBeFocused();
+    await expect(input(name + ' 1')).toBeInViewport();
     await expect(input(name + ' 2')).toHaveCount(0);
     await input('删除' + name + ' 1').click();
     await expect(input(name + ' 1')).toHaveCount(0);
+    await expectReadyButton(dialog.getByRole('button', { name: '添加' + name, exact: true }));
   }
   await click('添加数组配对键');
   await input('数组路径 1').fill('/rows');
+  await input('唯一键路径 1').fill('code');
+  await expect(input('唯一键路径 1')).toHaveAccessibleDescription(/JSON Pointer/);
+  await expect(save).toBeDisabled();
   await input('唯一键路径 1').fill('/code');
   await input('删除数组路径 1').click();
   await expect(input('数组路径 1')).toHaveCount(0);
+  await expectReadyButton(dialog.getByRole('button', { name: '添加数组配对键', exact: true }));
+  await click('添加数值容差');
+  await expect(input('容差路径 1')).toBeFocused();
+  await input('容差路径 1').fill('/amount');
+  await input('容差数值 1').fill('-1');
+  await expect(input('容差数值 1')).toHaveAccessibleDescription(/非负/);
+  await expect(save).toBeDisabled();
+  await input('删除容差路径 1').click();
+  await expectReadyButton(dialog.getByRole('button', { name: '添加数值容差', exact: true }));
   await expect(save).toBeEnabled();
   await input('预期错误码').fill('blocked@1');
   await expect(save).toBeDisabled();
