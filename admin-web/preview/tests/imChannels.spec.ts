@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { holdRead, interrupt } from './mockTransport';
 import { choose, login, mockClipboard, platform, test, openMenu } from './console';
 
 async function channels(page: Page) {
@@ -824,4 +825,64 @@ test('企业微信手动接入切换方式清空凭据，必填项只含空白�
   await edit.click();
   await expect(agent).toHaveValue('10003');
   await expect(groups).toHaveValue('qa-1');
+});
+
+test('窄屏取消新增渠道不保留签名和路由，切到平台接入可重新翻页并原位刷新', async ({ consolePage: page }) => {
+  const { button, main, pick } = await channels(page);
+  await page.setViewportSize({ width: 360, height: 820 });
+  const route = main.getByRole('combobox', { name: 'Agent 路由' });
+  const refresh = button('刷新发布路由');
+  const more = button('加载更多路由');
+  for (const [entry, close] of [
+    ['新增渠道', '关闭渠道创建'],
+    ['接入 IM 平台', '关闭平台接入']
+  ] as const) {
+    await button(entry).click();
+    await expect(button(close)).toBeFocused({ timeout: 2200 });
+    await expect(more).toBeEnabled();
+    await more.click();
+    await expect(more).toBeHidden();
+    await expect(route).toBeFocused();
+    await pick('Agent 路由', '待办助手 · main · 发布 1');
+    await refresh.click();
+    await expect(refresh).toBeFocused();
+    await expect(main).not.toContainText('待办助手 · main · 发布 1');
+    await expect(more).toBeEnabled();
+    if (entry === '新增渠道') {
+      await pick('渠道类型', '签名 HTTP');
+      await pick('Agent 路由', '待办助手 · main · 发布 1');
+      await main.getByLabel('投递地址').fill('https://hooks.example.invalid/drop');
+      await main.getByRole('checkbox', { name: '接收方支持幂等去重' }).check();
+    }
+    await button(close).click();
+    await expect(button(entry)).toBeFocused();
+    await expect(route).toBeHidden();
+  }
+  await button('新增渠道').click();
+  await expect(button('创建渠道')).toBeDisabled();
+  await expect(main.getByLabel('投递地址')).toBeHidden();
+  await pick('渠道类型', '签名 HTTP');
+  await expect(main.getByLabel('投递地址')).toHaveValue('');
+  await expect(main.getByRole('checkbox', { name: '接收方支持幂等去重' })).not.toBeChecked();
+});
+
+test('关闭新增渠道立即释放路由查询，旧响应不会抢占另一表单，重新加载可恢复发布路由', async ({ consolePage: page }) => {
+  const { button, main, pick } = await channels(page);
+  const endpoint = /\/im\/routes$/;
+  const release = await holdRead(page, endpoint);
+  await button('新增渠道').click();
+  await expect(button('刷新发布路由')).toBeDisabled();
+  await button('关闭渠道创建').click();
+  await interrupt(page, endpoint, 'send', 'GET');
+  await button('接入 IM 平台').click();
+  const form = main.locator('.ant-card').filter({ has: page.getByRole('button', { name: '关闭平台接入' }) });
+  await expect(form.getByRole('alert').filter({ hasText: '网络异常' })).toBeVisible({ timeout: 2400 });
+  await expect(form).not.toContainText('暂无可用发布路由');
+  await button('刷新发布路由').click();
+  await expect(button('刷新发布路由')).toBeFocused();
+  await pick('Agent 路由', '待办助手 · main · 发布 1');
+  await release();
+  await expect(form).toContainText('待办助手 · main · 发布 1');
+  await button('关闭平台接入').click();
+  await expect(button('接入 IM 平台')).toBeFocused();
 });

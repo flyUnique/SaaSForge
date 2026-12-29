@@ -8,20 +8,22 @@ import { imApi } from '../../shared/api/im/imApi';
 import { isAgentMutationRejected } from '../agent-console/mutationOutcome';
 import { imProviderModes } from './ImProviderChannelCards';
 import { ImProviderConnectionFields, ImProviderCopyValue, useProviderConfiguration } from './ImProviderConnectionFields';
+import { ImChannelRouteField, useImChannelRoute } from './ImChannelRouteField';
 import { useImControlScope } from './useImControlScope';
 import { useImProviderCredentialDraft } from './useImProviderCredentialDraft';
 
 type ConnectionMethod = ImProviderMode | 'QR';
 
-export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRoutes, canManageAgents, loadRoutes, onCreated, onClose }: {
-  catalog: ImProvider[]; routes: ImRoute[]; routesBusy: boolean; moreRoutes: boolean; canManageAgents: boolean;
-  loadRoutes: (reset?: boolean) => void; onCreated: (channel: ImProviderChannel) => void; onClose: () => void;
+export function ImProviderConnectionForm({ catalog, onRoutes, canManageAgents, onCreated, onClose }: {
+  catalog: ImProvider[]; onRoutes: (routes: ImRoute[]) => void; canManageAgents: boolean;
+  onCreated: (channel: ImProviderChannel) => void; onClose: () => void;
 }) {
+  const selection = useImChannelRoute(onRoutes);
+  const { selected: route, rows: routes } = selection;
   const scope = useImControlScope();
   const pending = useRef(false);
   const [providerId, setProviderId] = useState('');
   const [method, setMethod] = useState<ConnectionMethod>();
-  const [routeId, setRouteId] = useState('');
   const [accountId, setAccountId] = useState('');
   const [settings, setSettings] = useState<Record<string, string>>({});
   const { canBind, canEnroll, credentialIds, clearCredentials, selectCredential } = useImProviderCredentialDraft();
@@ -38,7 +40,6 @@ export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRout
   const provider = catalog.find(item => item.id === providerId);
   const fields = provider?.modes.find(item => item.mode === method)?.fields ?? [];
   const configuration = useProviderConfiguration(providerId, fields, settings, credentialIds, groups);
-  const route = routes.find(item => item.aliasId === routeId);
   const enrollmentRoute = enrollment && routes.find(item => item.definitionId === enrollment.definitionId && item.alias === enrollment.alias);
   const inProgress = enrollment?.phase === 'WAIT_SCAN' || enrollment?.phase === 'WAIT_PIN' || enrollment?.phase === 'WAIT_MESSAGE';
   const frozen = scope.busy || unconfirmed || scope.denied;
@@ -104,7 +105,7 @@ export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRout
     run(signal => imApi.cancelProviderEnrollment(enrollment.id, signal), acceptEnrollment);
   }
 
-  return <Card className="im-panel" title="接入 IM 平台" extra={<Button type="text" disabled={scope.busy} onClick={onClose}>关闭平台接入</Button>}>
+  return <Card className="im-panel" title="接入 IM 平台" extra={<Button type="text" autoFocus disabled={scope.busy} onClick={onClose}>关闭平台接入</Button>}>
     <div className="im-form">
       {scope.error && <Alert type="error" message={scope.error} />}
       {method === 'QR' && !canEnroll && <Alert type="warning" message="扫码接入需要凭据创建、绑定和使用权限，以及相应的全部数据范围。"
@@ -115,15 +116,7 @@ export function ImProviderConnectionForm({ catalog, routes, routesBusy, moreRout
           onChange={selectProvider} showSearch optionFilterProp="label" placeholder="请选择" options={catalog.map(item => ({ value: item.id, label: item.label }))} /></label>
         {provider && <label className="im-field">接入方式<Select aria-label="接入方式" value={method} disabled={frozen}
           onChange={selectMethod} showSearch optionFilterProp="label" placeholder="请选择" options={availableMethods} /></label>}
-        <label className="im-field">Agent 路由<Select aria-label="Agent 路由" value={routeId || undefined} disabled={frozen}
-          onChange={(value = '') => setRouteId(value)} showSearch optionFilterProp="label" placeholder="请选择当前发布路由"
-          loading={routesBusy} notFoundContent="暂无可用选项" allowClear
-          options={routes.map(item => ({ value: item.aliasId, label: `${item.definitionName} · ${item.alias} · 发布 ${item.releaseNo}` }))} /></label>
-        <Space wrap><Button disabled={routesBusy || frozen} onClick={() => loadRoutes(true)}>刷新发布路由</Button>
-          {moreRoutes && <Button disabled={routesBusy || frozen} onClick={() => loadRoutes()}>加载更多路由</Button>}</Space>
-        {!routes.length && !routesBusy && <Alert type="info" message="暂无可用发布路由" description={canManageAgents
-          ? <>请先发布 Agent 并绑定别名，再刷新发布路由。<Button href="/platform/agents">配置并发布 Agent</Button></>
-          : '请联系管理员发布当前应用和租户可用的 Agent 并绑定别名。'} />}
+        <ImChannelRouteField selection={selection} disabled={frozen} canManageAgents={canManageAgents} />
         {provider && method && method !== 'QR' && <>
           <label className="im-field">{provider.accountLabel}<Input aria-label={provider.accountLabel} value={accountId} required
             maxLength={256} disabled={frozen} onChange={event => setAccountId(event.target.value)} /></label>

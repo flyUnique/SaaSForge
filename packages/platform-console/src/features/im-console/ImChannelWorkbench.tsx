@@ -1,7 +1,9 @@
 import { Alert, Button, Card, Input, Space, Tag, Select, Checkbox } from 'antd';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { ImEmpty, ImWorkbenchHeader } from './ImWorkbenchHeader';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
+import { ImChannelRouteField, useImChannelRoute } from './ImChannelRouteField';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { ImChannel, ImRoute } from '../../entities/im/catalog';
 import { getAuthSessionVersion, subscribeAuthSession } from '../../shared/api/authSessionStorage';
 import { isAgentMutationRejected } from '../agent-console/mutationOutcome';
@@ -50,6 +52,51 @@ function SigningChoices({ ingress, outbound, onIngress, onOutbound, disabled }: 
 
 type ChannelAccess = { canManageAgents: boolean; canBindCredentials: boolean; canReadCredentials: boolean };
 
+function ChannelCreationForm({ canBindCredentials, canManageAgents, formDisabled, onRoutes, onCreate, onClose }: {
+  canBindCredentials: boolean; canManageAgents: boolean; formDisabled: boolean;
+  onRoutes: (rows: ImRoute[]) => void; onCreate: (route: ImRoute, request: ImCreateChannel) => void; onClose: () => void;
+}) {
+  const selection = useImChannelRoute(onRoutes);
+  const selected = selection.selected;
+  const [type, setType] = useState<ImCreateChannel['type']>('NATIVE');
+  const [destination, setDestination] = useState('');
+  const [ingress, setIngress] = useState('');
+  const [outbound, setOutbound] = useState('');
+  const [dedupe, setDedupe] = useState(false);
+
+  useEffect(() => {
+    if (!canBindCredentials) { setIngress(''); setOutbound(''); }
+  }, [canBindCredentials]);
+
+  return <Card className="im-panel" title="新建渠道" extra={<Button type="text" autoFocus onClick={onClose}>关闭渠道创建</Button>}>
+    <div className="im-form">
+      <label className="im-field">渠道类型 <Select aria-label="渠道类型" disabled={formDisabled} value={type} onChange={setType} style={{ width: '100%' }} showSearch optionFilterProp="label" placeholder="请选择" notFoundContent="暂无可用选项" options={[({ value: "NATIVE", label: `原生会话` }), ({ value: "SIGNED_HTTP", label: "签名 HTTP", disabled: !canBindCredentials })]} /></label>
+      {!canBindCredentials && <p className="im-help">签名 HTTP 渠道需要当前租户的凭据读取、绑定及使用权限。</p>}
+      <ImChannelRouteField selection={selection} disabled={formDisabled} canManageAgents={canManageAgents} />
+      <p className="im-help">渠道创建后固定 Agent 定义与别名；选中的发布版本用于核对当前路由。</p>
+      {type === 'SIGNED_HTTP' && <>
+        <label className="im-field">投递地址
+          <Input aria-label="投递地址" disabled={formDisabled} value={destination}
+            onChange={event => setDestination(event.target.value)} placeholder="https://" />
+        </label>
+        <SigningChoices ingress={canBindCredentials ? ingress : ''} outbound={canBindCredentials ? outbound : ''}
+          onIngress={setIngress} onOutbound={setOutbound}
+          disabled={formDisabled || !canBindCredentials} />
+        <Checkbox disabled={formDisabled} checked={dedupe} onChange={event => setDedupe(event.target.checked)}>接收方支持幂等去重</Checkbox>
+      </>}
+      <Button type="primary" disabled={!selected || formDisabled || (type === 'SIGNED_HTTP' && (!canBindCredentials || !destination || !ingress || !outbound))} onClick={() => {
+        if (!selected) return;
+        const request: ImCreateChannel = {
+          type, definitionId: selected.definitionId, alias: selected.alias, destination: type === 'SIGNED_HTTP' ? destination : null,
+          receiverDedupe: type === 'NATIVE' || dedupe, ingressCredentialId: type === 'SIGNED_HTTP' ? ingress : null,
+          outboundCredentialId: type === 'SIGNED_HTTP' ? outbound : null
+        };
+        onCreate(selected, request);
+      }}>创建渠道</Button>
+    </div>
+  </Card>;
+}
+
 function ChannelScope({ canManageAgents, canBindCredentials, canReadCredentials }: ChannelAccess) {
   const recovery = useImUnkeyedRecovery('create-channel', createSnapshot);
   const unknown = Boolean(recovery.snapshot);
@@ -60,37 +107,35 @@ function ChannelScope({ canManageAgents, canBindCredentials, canReadCredentials 
   const [creating, setCreating] = useState(false);
   const [providerFormOpen, setProviderFormOpen] = useState(false);
   const providers = useImProviderChannels(Boolean(availability?.enabled && availability.canManageChannels));
-  const [routes, setRoutes] = useState<ImRoute[]>([]); const [moreRoutes, setMoreRoutes] = useState(true); const [route, setRoute] = useState(recovery.snapshot?.route.aliasId ?? '');
-  const [type, setType] = useState<ImCreateChannel['type']>(recovery.snapshot?.request.type ?? 'NATIVE');
-  const [destination, setDestination] = useState(recovery.snapshot?.request.destination ?? '');
-  const [ingress, setIngress] = useState(recovery.snapshot?.request.ingressCredentialId ?? '');
-  const [outbound, setOutbound] = useState(recovery.snapshot?.request.outboundCredentialId ?? '');
-  const [dedupe, setDedupe] = useState(recovery.snapshot?.request.receiverDedupe ?? false);
+  const [routes, setRoutes] = useState<ImRoute[]>([]);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const connectButton = useRef<HTMLButtonElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  useOverlayFocusRestore(creating, addButton.current, () => refreshButton.current);
+  useOverlayFocusRestore(providerFormOpen, connectButton.current, () => refreshButton.current);
   const [replacement, setReplacement] = useState<{ id: string; version: string; ingress: string; outbound: string }>();
-  const formDisabled = scope.busy || unknown || Boolean(recovery.error);
-
   useEffect(() => {
-    if (canBindCredentials) return;
-    setReplacement(undefined);
-    // Unconfirmed creation is immutable and belongs to the recovery flow.
-    if (!unknown) {
-      setIngress('');
-      setOutbound('');
-    }
-  }, [canBindCredentials, unknown]);
+    if (!canBindCredentials) setReplacement(undefined);
+  }, [canBindCredentials]);
 
-  const loadRoutes = (reset = false) => {
-    if (reset) { setRoute(''); setRoutes([]); }
-    return scope.run((signal) => imApi.routes({ after: reset ? '0' : routes.at(-1)?.aliasId ?? '0', limit: 20 }, signal), (next) => { setRoutes(reset ? next : [...routes, ...next]); setMoreRoutes(next.length > 0); });
-  };
-  const selected = routes.find((item) => item.aliasId === route) ?? recovery.snapshot?.route;
+  function create(route: ImRoute, request: ImCreateChannel) {
+    void scope.run(signal => {
+      recovery.begin({ route, request });
+      return imApi.createChannel(request, signal);
+    }, row => {
+      setRows(old => [row, ...old]);
+      setCreating(false);
+      recovery.clear();
+    }, error => { if (isAgentMutationRejected(error)) recovery.clear(); });
+  }
+
   const standaloneRows = rows.filter(row => row.type !== 'PROVIDER');
   return <div className="im-workbench"><ImWorkbenchHeader title="IM 渠道管理" description="配置 Agent 连接渠道，管理启用状态与外部身份。" actions={availability?.enabled && availability.canManageChannels && <>
-      <Button icon={<ReloadOutlined aria-hidden="true" />} loading={scope.busy || providers.busy} aria-busy={scope.busy || providers.busy} onClick={() => { void load(true); void providers.refresh(); }}>刷新渠道</Button>
-      <Button type="primary" icon={<PlusOutlined aria-hidden="true" />} disabled={providerFormOpen || unknown || Boolean(recovery.error)} onClick={() => { setCreating(true); if (!routes.length) void loadRoutes(); }}>新增渠道</Button>
-      {!providers.denied && providers.catalog.length > 0 && <Button disabled={creating || providerFormOpen} onClick={() => {
-        setProviderFormOpen(true); if (!routes.length) void loadRoutes();
-      }}>接入 IM 平台</Button>}
+      <Button ref={refreshButton} icon={<ReloadOutlined aria-hidden="true" />} loading={scope.busy || providers.busy} aria-busy={scope.busy || providers.busy} onClick={() => { void load(true); void providers.refresh(); }}>刷新渠道</Button>
+      <Button ref={addButton} type="primary" icon={<PlusOutlined aria-hidden="true" />} disabled={creating || providerFormOpen || unknown || Boolean(recovery.error)}
+        onClick={() => setCreating(true)}>新增渠道</Button>
+      {!providers.denied && providers.catalog.length > 0 && <Button ref={connectButton} disabled={creating || providerFormOpen}
+        onClick={() => setProviderFormOpen(true)}>接入 IM 平台</Button>}
     </>} />
     {recovery.error && <Alert type="error" message={recovery.error} />}
     {scope.error && <Alert type="error" showIcon message={scope.error}
@@ -101,39 +146,12 @@ function ChannelScope({ canManageAgents, canBindCredentials, canReadCredentials 
     {availability?.enabled && availability.canManageChannels && <>
       {unknown && <Alert type="warning" message="创建结果未确认，原配置已锁定；刷新渠道核对，不自动重复创建" />}
       {providers.error && providers.error !== scope.error && <Alert type="error" message="IM 平台渠道加载失败" description={providers.error} />}
-      {providerFormOpen && !providers.denied && <ImProviderConnectionForm catalog={providers.catalog} routes={routes} routesBusy={scope.busy}
-        moreRoutes={moreRoutes} canManageAgents={canManageAgents} loadRoutes={reset => { void loadRoutes(reset); }}
-        onClose={() => setProviderFormOpen(false)} onCreated={channel => { providers.acceptChannel(channel); setProviderFormOpen(false); }} />}
-      {creating && <Card className="im-panel" title="新建渠道" extra={<Button type="text" onClick={() => setCreating(false)}>关闭渠道创建</Button>}><div className="im-form">
-        <label className="im-field">渠道类型 <Select loading={scope.busy} aria-label="渠道类型" disabled={unknown || Boolean(recovery.error)} value={type} onChange={setType} style={{ width: '100%' }} showSearch optionFilterProp="label" placeholder="请选择" notFoundContent="暂无可用选项" options={[({ value: "NATIVE", label: `原生会话` }), ({ value: "SIGNED_HTTP", label: "签名 HTTP", disabled: !canBindCredentials })]} /></label>
-        {!canBindCredentials && <p className="im-help">签名 HTTP 渠道需要当前租户的凭据读取、绑定及使用权限。</p>}
-        <label className="im-field">Agent 路由 <Select loading={scope.busy} aria-label="Agent 路由" disabled={unknown || Boolean(recovery.error)} value={(route) || undefined} onChange={(value = '') => setRoute(value)} style={{ width: '100%' }} showSearch optionFilterProp="label" placeholder="请选择当前发布路由" notFoundContent="暂无可用选项" allowClear options={[...routes.map((r) => ({ value: r.aliasId, label: `${r.definitionName} · ${r.alias} · 发布 ${r.releaseNo}` }))]} /></label>
-        <Space wrap><Button disabled={scope.busy || unknown} onClick={() => { void loadRoutes(true); }}>刷新发布路由</Button>
-        {moreRoutes && <Button disabled={scope.busy} onClick={() => { void loadRoutes(); }}>加载更多路由</Button>}</Space>
-        {!routes.length && !scope.busy && !scope.error && <Alert type="info" message="暂无可用发布路由" description={canManageAgents
-          ? <>请先发布 Agent 并绑定别名，再刷新发布路由。<Button href="/platform/agents">配置并发布 Agent</Button></>
-          : '请联系管理员发布当前应用和租户可用的 Agent 并绑定别名，然后刷新发布路由。'} />}
-        <p className="im-help">渠道创建后固定 Agent 定义与别名；选中的发布版本用于核对当前路由。</p>
-        {type === 'SIGNED_HTTP' && <>
-          <label className="im-field">投递地址
-            <Input aria-label="投递地址" disabled={formDisabled} value={destination}
-              onChange={event => setDestination(event.target.value)} placeholder="https://" />
-          </label>
-          <SigningChoices ingress={canBindCredentials ? ingress : ''} outbound={canBindCredentials ? outbound : ''}
-            onIngress={setIngress} onOutbound={setOutbound}
-            disabled={formDisabled || !canBindCredentials} />
-          <Checkbox disabled={formDisabled} checked={dedupe} onChange={event => setDedupe(event.target.checked)}>接收方支持幂等去重</Checkbox>
-        </>}
-        <Button type="primary" disabled={!selected || formDisabled || (type === 'SIGNED_HTTP' && (!canBindCredentials || !destination || !ingress || !outbound))} onClick={() => {
-          if (!selected) return;
-          const request: ImCreateChannel = {
-            type, definitionId: selected.definitionId, alias: selected.alias, destination: type === 'SIGNED_HTTP' ? destination : null,
-            receiverDedupe: type === 'NATIVE' || dedupe, ingressCredentialId: type === 'SIGNED_HTTP' ? ingress : null,
-            outboundCredentialId: type === 'SIGNED_HTTP' ? outbound : null
-          };
-          void scope.run((signal) => { recovery.begin({ route: selected, request }); return imApi.createChannel(request, signal); }, (row) => { setRows((old) => [row, ...old]); setCreating(false); recovery.clear(); }, (e) => { if (isAgentMutationRejected(e)) recovery.clear(); });
-        }}>创建渠道</Button>
-      </div></Card>}
+      {providerFormOpen && !providers.denied && <ImProviderConnectionForm catalog={providers.catalog} onRoutes={setRoutes}
+        canManageAgents={canManageAgents} onClose={() => setProviderFormOpen(false)}
+        onCreated={channel => { providers.acceptChannel(channel); setProviderFormOpen(false); }} />}
+      {creating && <ChannelCreationForm canManageAgents={canManageAgents} canBindCredentials={canBindCredentials}
+        formDisabled={scope.busy || unknown || Boolean(recovery.error)} onRoutes={setRoutes}
+        onClose={() => setCreating(false)} onCreate={create} />}
       {more !== undefined && !standaloneRows.length && !providers.rows.length &&
         !scope.busy && !providers.busy && !scope.error && !providers.error && <ImEmpty description="暂无渠道" />}
       {!providers.denied && <ImProviderChannelCards channels={providers.rows} catalog={providers.catalog} routes={routes}
