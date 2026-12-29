@@ -1,3 +1,4 @@
+import { maxInt32 } from '../../../shared/utils/int32';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import { findWorkspaceQuery, loadEditorQueryVersion, QueryStatusUnknown, requireQueryVersion, transitionEditorQuery } from './exchangeWorkspaceQueryLookup';
@@ -1510,10 +1511,10 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
               ariaLabelPrefix="参数 Schema" onEdit={editQueryFields} onChange={setParameterSchema} />
           </Form.Item>
           <Form.Item name="maxRows" label="最大行数">
-            <InputNumber aria-label="最大行数" min={1} precision={0} disabled={loading || queryReadonly} />
+            <InputNumber aria-label="最大行数" inputMode="numeric" aria-valuemin={1} aria-valuemax={maxInt32} disabled={loading || queryReadonly} />
           </Form.Item>
           <Form.Item name="queryTimeoutSeconds" label="查询超时秒数">
-            <InputNumber aria-label="查询超时秒数" min={1} precision={0} disabled={loading || queryReadonly} />
+            <InputNumber aria-label="查询超时秒数" inputMode="numeric" aria-valuemin={1} aria-valuemax={maxInt32} disabled={loading || queryReadonly} />
           </Form.Item>
           <Form.Item label="输出 Schema">
             <Space direction="vertical" size={8} style={{ width: '100%' }}>

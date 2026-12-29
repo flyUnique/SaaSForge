@@ -1,3 +1,4 @@
+import { isPositiveInt32 } from '../../../shared/utils/int32';
 import type {
   ExchangeQuerySecurityScopeContract, ExchangeQueryVersionDetail, QueryDataScope, QueryOutputSchemaColumn
 } from '../../../shared/api/dataExchangeApi';
@@ -94,7 +95,7 @@ export function querySecurityContract(fields: QueryFields, databasePolicy?: Exch
 export function validateQueryLimits(fields: QueryFields) {
   for (const [key, label] of [['maxRows', '最大行数'], ['queryTimeoutSeconds', '查询超时秒数']] as const) {
     const value = fields[key];
-    if (!Number.isInteger(value) || value < 1 || value > 2147483647) {
+    if (!isPositiveInt32(value)) {
       throw new QueryFieldError(key, '请输入有效的' + label);
     }
   }

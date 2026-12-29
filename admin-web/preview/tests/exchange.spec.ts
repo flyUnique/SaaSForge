@@ -783,3 +783,39 @@ test('创建交换任务后立即关闭详情，旧弹窗退场不能从新任�
   await expect(create).toBeHidden();
   await expectReadyButton(jobs.getByRole('button', { name: '查看交换任务 9104' }));
 });
+
+test('Query 最大行数和超时按原值校验，修正后草稿回读保留行数和秒数', async ({ consolePage: page }) => {
+  await page.getByText('新增 Query', { exact: true }).click();
+  const editor = page.getByRole('dialog');
+  const save = editor.getByRole('button', { name: /保存草稿/ });
+  await editor.getByLabel('Query 编码').fill('limit_review');
+  await editor
+    .getByLabel(/^SQL 编/)
+    .fill('SELECT f.amount FROM public.sales f WHERE f.tenant_id = :__tenantId AND :__allScope = true');
+  await editor.locator('[aria-label="作用域资源码"]').fill('bi:dataset');
+  await editor.locator('[aria-label="受保护表或视图"]').fill('public.sales');
+  const rows = editor.getByLabel('最大行数');
+  const timeout = editor.getByLabel('查询超时秒数');
+  for (const [name, value] of [
+    ['最大行数', '0'],
+    ['最大行数', '2147483648'],
+    ['查询超时秒数', '1.5'],
+    ['查询超时秒数', '']
+  ]) {
+    const field = editor.getByLabel(name);
+    await field.fill(value);
+    await save.click();
+    await expect(field).toBeFocused({ timeout: 2500 });
+    await expect(field).toHaveValue(value);
+    await expect(editor.getByText('请输入有效的' + name)).toBeInViewport();
+    await expect(editor.getByText('打开完整工作区')).toHaveCount(0);
+    await field.fill(name === '最大行数' ? '2500' : '25');
+  }
+  await save.click();
+  await expect(editor.getByText('打开完整工作区')).toBeVisible();
+  await editor.getByText('取消', { exact: true }).click();
+  await expect(editor).toBeHidden();
+  await page.getByRole('button', { name: '编辑 limit_review' }).click();
+  await expect(rows).toHaveValue('2500');
+  await expect(timeout).toHaveValue('25');
+});

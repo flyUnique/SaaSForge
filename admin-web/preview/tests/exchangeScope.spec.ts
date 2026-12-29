@@ -255,7 +255,13 @@ test('查询固定配置随已发布版本继承，换源需显式重绑，未�
     const row = (await a.request('queries', { metadataScope, queryCode })) as Fields;
     return 'queries/' + row.id + '/versions';
   };
-  const definition = { dataScope: 'PLATFORM', dataSourceVersionId: '601', sql: 'SELECT amount FROM public.sales' };
+  const definition = {
+    dataScope: 'PLATFORM',
+    dataSourceVersionId: '601',
+    sql: 'SELECT amount FROM public.sales',
+    maxRows: 1000,
+    queryTimeoutSeconds: 15
+  };
   const publish = async (path: string, payload: Fields) => {
     const draft = (await a.request(path, payload)) as Fields;
     const version = 'query-versions/' + draft.versionId;
@@ -285,6 +291,8 @@ test('私有查询、版本与同名 App 查询分别维护，后进入的租户
       dataScope: 'TENANT',
       sql: 'SELECT amount FROM public.sales WHERE tenant_id = :__tenantId AND :__allScope = true',
       dataSourceVersionId: '601',
+      maxRows: 1000,
+      queryTimeoutSeconds: 15,
       parameterSchema: { type: 'object' },
       outputSchema: [{ name: 'amount', type: 'number' }],
       securityScopeContract: { resourceCode: 'bi:dataset', enforcementMode: 'SQL_GUARD' }
@@ -364,4 +372,27 @@ test('App 工作簿按封存版本共享，原始上传、私有模板和任务�
   await expect(a.file(path, access)).resolves.toMatchObject({ filename: 'shared.xlsx' });
   a.files.close();
   other.files.close();
+});
+
+test('查询版本拒绝无效执行限制，修正后仍是首个草稿', async () => {
+  const a = session(createExchangeApplication('11'), '101');
+  const query = (await a.request('queries', { queryCode: 'query_limits', metadataScope: 'APP' })) as Fields;
+  const path = 'queries/' + query.id + '/versions';
+  const definition = {
+    dataScope: 'PLATFORM',
+    dataSourceVersionId: '601',
+    sql: 'SELECT amount FROM public.sales',
+    maxRows: 1000,
+    queryTimeoutSeconds: 15
+  };
+  for (const key of ['maxRows', 'queryTimeoutSeconds']) {
+    for (const value of [undefined, 0, 1.5, 2147483648]) {
+      await expect(a.request(path, { ...definition, [key]: value })).rejects.toThrow('正整数');
+    }
+  }
+  await expect(a.request(path, definition)).resolves.toMatchObject({
+    versionNo: 1,
+    maxRows: 1000,
+    queryTimeoutSeconds: 15
+  });
 });

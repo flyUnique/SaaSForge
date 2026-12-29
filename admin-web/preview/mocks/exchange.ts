@@ -1,3 +1,4 @@
+import { isPositiveInt32 } from '../../../packages/platform-console/src/shared/utils/int32';
 import { invalidResourceField } from '../../../packages/platform-console/src/features/bi/data-exchange/dataSourceAuthoring';
 import { historyResult, isEffectiveVersion } from './history';
 import { catalog as initial } from './biFixtures';
@@ -389,6 +390,8 @@ export function createExchange(
       if (action !== 'versions') return;
       if (pending && group !== queries) throw new MockFailure('已有待处理版本，请先处理后再创建');
       if (group === sources) requireSourcePolicy(body);
+      if (group === queries && (!isPositiveInt32(body.maxRows) || !isPositiveInt32(body.queryTimeoutSeconds)))
+        throw new MockFailure('最大行数和查询超时秒数必须是有效的正整数');
       const { credentialId, ...definition } = body;
       const version: Version = {
         ...definition,
