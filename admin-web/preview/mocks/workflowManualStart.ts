@@ -1,13 +1,12 @@
 import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
-import type { TenantContext } from '../../src/shared/api/authTypes';
+import type { WorkflowRuntimeContext } from './workflowApplication';
 import { contentDigest, MockFailure, type DemoRequest, type Fields } from './runtime';
-import { consoleApp, demoAdminUserId } from './tenants';
+import { demoAdminUserId } from './tenants';
 import { startFields } from './workflowData';
 import type { Template } from './workflowFixtures';
 
 export function createManualStart(
-  templates: Template[],
-  tenant: () => TenantContext,
+  { app, templates, tenant }: WorkflowRuntimeContext,
   start: (template: Template, input: Fields) => { runId: string; startedAt: string }
 ) {
   const receipts = new Map<string, { inputKey: string; receipt: Fields }>();
@@ -19,7 +18,7 @@ export function createManualStart(
       return accepted.receipt;
     }
     const flowCode = params.get('flowCode') ?? body.flowCode;
-    const template = templates
+    const template = templates()
       .filter((item) => item.flowCode === flowCode && item.status === 'PUBLISHED')
       .sort(
         (a, b) => Number(b.metadataScope === 'TENANT') - Number(a.metadataScope === 'TENANT') || b.version - a.version
@@ -27,7 +26,7 @@ export function createManualStart(
     const confirmationDigest =
       template &&
       (await contentDigest({
-        appId: consoleApp.appId,
+        appId: app.appId,
         tenantId: tenant().tenantId,
         actorId: demoAdminUserId,
         template
@@ -54,8 +53,8 @@ export function createManualStart(
       const fields = startFields(template);
       return {
         ...tenant(),
-        appId: consoleApp.appId,
-        appName: consoleApp.appName,
+        appId: app.appId,
+        appName: app.appName,
         flowCode,
         flowName,
         metadataScope,

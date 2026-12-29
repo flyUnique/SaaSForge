@@ -12,7 +12,7 @@ import type { Template } from './workflowFixtures';
 import { workflowFields, endOutput, mapInput, requireSample } from './workflowData';
 import { branchHistory, nextIteration } from './workflowBranches';
 import { conditionPorts } from './workflowCondition';
-import type { TenantContext } from '../../src/shared/api/authTypes';
+import type { WorkflowRuntimeContext } from './workflowApplication';
 
 const now = () => new Date().toISOString();
 
@@ -25,11 +25,18 @@ function counts(rows: Fields[]) {
   return result;
 }
 
-function execution(tenantId: string, runId: string, template: Template, input: Fields, createdAt: string) {
+function execution(
+  sourceAppId: string,
+  tenantId: string,
+  runId: string,
+  template: Template,
+  input: Fields,
+  createdAt: string
+) {
   const run = {
     tenantId,
     runId,
-    sourceAppId: '10',
+    sourceAppId,
     flowCode: template.flowCode,
     flowVersion: template.version,
     flowMode: template.flowMode,
@@ -430,13 +437,16 @@ function execution(tenantId: string, runId: string, template: Template, input: F
   }
   return { run, templateId: template.id, handle, complete, nodeRuns, refresh };
 }
-export function createWorkflowRuns(tenantId: string, templates: Template[], tenant: () => TenantContext) {
+export function createWorkflowRuns(context: WorkflowRuntimeContext, samples: { review: Template; team: Template }) {
+  const { appId } = context.app;
+  const { tenantId } = context.tenant();
   const runs = Array.from({ length: 26 }, (_, i) => {
     const at = new Date(Date.now() - i * 3600000).toISOString();
     const state = execution(
+      appId,
       tenantId,
       String(i + 1),
-      structuredClone(templates[i % 5 === 4 ? 2 : 0]),
+      structuredClone(i % 5 === 4 ? samples.team : samples.review),
       { title: '申请 ' + (i + 1) },
       at
     );
@@ -444,10 +454,10 @@ export function createWorkflowRuns(tenantId: string, templates: Template[], tena
     if (i % 3 === 2) state.complete(state.nodeRuns[2], { opinion: '同意' }, 'approved', at);
     return state;
   });
-  const manual = createManualStart(templates, tenant, (template, input) => {
+  const manual = createManualStart(context, (template, input) => {
     const startedAt = now();
     const runId = String(1 + runs.length);
-    runs.unshift(execution(tenantId, runId, structuredClone(template), input, startedAt));
+    runs.unshift(execution(appId, tenantId, runId, structuredClone(template), input, startedAt));
     return { runId, startedAt };
   });
   function handle(request: DemoRequest) {
