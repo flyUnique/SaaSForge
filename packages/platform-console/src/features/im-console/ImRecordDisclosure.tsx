@@ -1,19 +1,20 @@
 import { Button } from 'antd';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type PropsWithChildren, type Ref, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref, type RefObject } from 'react';
 import type { ImCursorQuery } from '../../entities/im/requests';
 import { imDenied } from './imUi';
 import { useImControlScope } from './useImControlScope';
 
-export function ImRecordDisclosure({ label, title, triggerRef, children }: PropsWithChildren<{
+export function ImRecordDisclosure({ label, title, triggerRef, children }: {
   label: string; title: string; triggerRef?: Ref<HTMLButtonElement>;
-}>) {
+  children: ReactNode | ((close: () => void) => ReactNode);
+}) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   return <>
     <Button ref={triggerRef} aria-expanded={open} aria-controls={open ? panelId : undefined} onClick={() => setOpen(!open)}>
       {open ? '关闭' + title : label}
     </Button>
-    {open && <div id={panelId}>{children}</div>}
+    {open && <div id={panelId}>{typeof children === 'function' ? children(() => setOpen(false)) : children}</div>}
   </>;
 }
 

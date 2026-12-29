@@ -139,7 +139,7 @@ export function ImConversationPane({ id, availability: initialAvailability, user
       <Space wrap>{view.members.map((member) => <Tag key={member.id}>{memberLabel(member)}{(nameCount.get(member.displayName) ?? 0) > 1 ? ` · ${member.principalId.slice(-6)}` : ''}{!member.active && '（已移除）'}</Tag>)}
         {!view.members.length && <span className="im-help">暂无可显示成员</span>}
         {view.moreMembers && <Button onClick={view.loadMembers}>加载更多成员</Button>}
-        {availability.canManageMembers && <ImMemberControls id={id} members={view.members} onChanged={view.revalidate} />}
+        {availability.canManageMembers && <ImMemberControls key="member-controls" id={id} members={view.members} onChanged={view.revalidate} />}
       </Space>
     </> }]} />
     {availability.canHandle && <ImHandlerControls conversation={view.conversation} userId={userId} members={view.members}
