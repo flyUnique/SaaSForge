@@ -24,13 +24,11 @@ import {
 import {
   Alert,
   Button,
-  Col,
   Descriptions,
   Form,
   Input,
   InputNumber,
   Modal,
-  Row,
   Select,
   Space,
   Typography
@@ -1069,28 +1067,20 @@ export function ScheduledTasksPage() {
           <Form.Item label="计划名称" name="scheduleName" rules={planTextRules('计划名称')}>
             <Input aria-label="计划名称" />
           </Form.Item>
-          <Row gutter={12}>
-            <Col span={12}>
-              <Form.Item label="调度器" name="schedulerType" rules={[{ required: true }]}>
-                <Select aria-label="调度器" options={schedulerOptions} />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item label="集群策略" name="clusterPolicy" rules={[{ required: true }]}>
-                <Select aria-label="集群策略" options={clusterPolicyOptions} />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item label="执行模式" name="executionMode" rules={[{ required: true }]}>
-                <Select aria-label="执行模式" options={executionOptions} />
-              </Form.Item>
-            </Col>
-            <Col span={12}>
-              <Form.Item label="触发方式" name="triggerType" rules={[{ required: true }]}>
-                <Select aria-label="触发方式" options={triggerOptions.filter((option) => option.value !== 'MANUAL')} />
-              </Form.Item>
-            </Col>
-          </Row>
+          <div className="console-form-columns">
+            <Form.Item label="调度器" name="schedulerType" rules={[{ required: true }]}>
+              <Select aria-label="调度器" options={schedulerOptions} />
+            </Form.Item>
+            <Form.Item label="集群策略" name="clusterPolicy" rules={[{ required: true }]}>
+              <Select aria-label="集群策略" options={clusterPolicyOptions} />
+            </Form.Item>
+            <Form.Item label="执行模式" name="executionMode" rules={[{ required: true }]}>
+              <Select aria-label="执行模式" options={executionOptions} />
+            </Form.Item>
+            <Form.Item label="触发方式" name="triggerType" rules={[{ required: true }]}>
+              <Select aria-label="触发方式" options={triggerOptions.filter((option) => option.value !== 'MANUAL')} />
+            </Form.Item>
+          </div>
           <Form.Item label="时区" name="timezone" rules={scheduleTimeZoneRules}>
             <Input aria-label="时区" />
           </Form.Item>

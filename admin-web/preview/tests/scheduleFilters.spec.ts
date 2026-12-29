@@ -1,5 +1,13 @@
-import { expect } from '@playwright/test';
+import { expect, type Locator } from '@playwright/test';
 import { test, choose, openMenu, expectStackedJsonRow } from './console';
+
+async function expectPlanWidth(form: Locator) {
+  await expect
+    .poll(() => form.locator('.ant-modal-body').evaluate((el) => [el.scrollLeft, el.scrollWidth - el.clientWidth]), {
+      timeout: 3000
+    })
+    .toEqual([0, 0]);
+}
 
 test('停用模板后已有计划仍能更名，编辑保留原模板，新建会跳过停用项', async ({ consolePage: page }) => {
   const main = page.locator('main');
@@ -102,6 +110,7 @@ test('HTTP 计划必须选端点，保存后可修改固定频率、回看绑定
   const original = page.viewportSize()!;
   await page.setViewportSize({ width: 375, height: 780 });
   await expectStackedJsonRow(key('4.1'));
+  await expectPlanWidth(form);
   await form.getByText('新增子参数 4', { exact: true }).click();
   await key('4.2').fill('temporary');
   await select('执行参数类型 4.2', '布尔');
@@ -234,6 +243,7 @@ test('窄屏切换计划调度、执行方式和集群策略，取消可继续�
   const pick = (label: string, value: string) =>
     choose(page, form.getByRole('combobox', { name: label, exact: true }), value);
   const checkLayout = async () => {
+    await expectPlanWidth(form);
     const input = await name.boundingBox();
     const time = await zone.boundingBox();
     expect(time!.width).toBeCloseTo(input!.width, 0);
