@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { choose, openMenu, switchTenant, test } from './console';
+import { interrupt } from './mockTransport';
 
 async function identities(page: Page) {
   await openMenu(page, '/platform/contracts');
@@ -669,4 +670,55 @@ test('eSign 印章绑定独立翻页，第一页看不到的启用项仍能阻�
   await expect(pageSize).toBeFocused();
   await expect(pageSize).toBeInViewport();
   await expect(main.getByRole('region', { name: '供应商主体绑定' })).toContainText('de****01');
+});
+
+test('组合绑定丢失回执时核对已写入项，再次提交只补写缺项，最终状态可复查', async ({ consolePage: page }) => {
+  const { main, button, row, dialog, submit, fill, ready, confirmDisable } = await identities(page);
+  for (const mask of ['de****01', 'de****02', 'de****03']) {
+    const binding = row(mask);
+    await binding.getByRole('button', { name: '停用', exact: true }).click();
+    await confirmDisable();
+    await expect(binding).toContainText('DISABLED');
+  }
+  await ready.click();
+  await expect(main).toContainText('印章缺少启用的供应商绑定');
+  const setup = button('配置 eSign 绑定');
+  await setup.click();
+  await fill('providerOrganizationId', 'agency-15');
+  await fill('providerAccountId', 'person-28');
+  await fill('providerSealId', 'stamp-38');
+  const ok = dialog.getByRole('button', { name: '确定' });
+  const readiness = /\/esign\/provider-bindings\/readiness$/;
+  await interrupt(page, readiness, 'send');
+  await interrupt(page, /\/esign\/provider-bindings\/subjects$/, 'response', 'PUT');
+  await submit();
+  const retry = dialog.getByRole('button', { name: '重新检查绑定' });
+  await expect(retry).toBeVisible();
+  await expect(ok).toBeDisabled();
+  await retry.click();
+  await expect(dialog).toContainText('签署主体已绑定：ag****15');
+  await expect(dialog.locator('#providerOrganizationId')).toHaveCount(0);
+  await expect(dialog.locator('#providerAccountId')).toHaveValue('person-28');
+  await expect(dialog.locator('#providerAccountId')).toBeFocused();
+  await expect(dialog.locator('#providerSealId')).toHaveValue('stamp-38');
+  await expect(ok).toBeEnabled();
+  await interrupt(page, /\/esign\/provider-bindings\/seals$/, 'send', 'PUT');
+  await submit();
+  await expect(dialog).toContainText('签署人已绑定：pe****28');
+  await expect(dialog.locator('#providerAccountId')).toHaveCount(0);
+  await expect(dialog.locator('#providerSealId')).toHaveValue('stamp-38');
+  await interrupt(page, /\/esign\/provider-bindings\/seals$/, 'response', 'PUT');
+  await submit();
+  await expect(dialog).toContainText('当前组合已完成 eSign 绑定');
+  await expect(dialog).toContainText('印章已绑定：st****38');
+  await expect(dialog).toContainText('已查到全部绑定，请核对脱敏标识');
+  await expect(ok).toBeDisabled();
+  await dialog.getByRole('button', { name: '关闭', exact: true }).last().click();
+  await expect(dialog).toBeHidden();
+  await expect(setup).toBeFocused();
+  await expect(main).not.toContainText('印章缺少启用的供应商绑定');
+  for (const mask of ['ag****15', 'pe****28', 'st****38']) await expect(row(mask)).toContainText('ACTIVE');
+  await expect(main).not.toContainText(/agency-15|person-28|stamp-38/);
+  await ready.click();
+  await expect(main).toContainText('eSign 配置已就绪');
 });

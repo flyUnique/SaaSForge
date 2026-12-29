@@ -125,6 +125,7 @@ export function SigningIdentityPanel() {
   const [checkingReadiness, setCheckingReadiness] = useState(false);
   const canReadProviderBindings = usePermission(['esign:provider-binding:read']);
 
+  const [confirmedSubjects, setConfirmedSubjects] = useState<EsignProviderSubjectBinding[]>([]);
   const subjects = useProviderBindingPage(canReadProviderBindings, listProviderSubjectBindings, '供应商主体绑定加载失败');
   const providerSeals = useProviderBindingPage(canReadProviderBindings, listProviderSealBindings, '供应商印章绑定加载失败');
   const { reload: reloadSubjects } = subjects;
@@ -212,22 +213,27 @@ export function SigningIdentityPanel() {
     else if (entityId && !bindingSlots.seals.length) bindingSlots.unavailable = '请先新增印章，或切换到已有印章的签署主体。';
     bindingSlots.checking = check.pending;
     if (check.failed) bindingSlots.retry = check.retry;
-    if (check.bound?.entity && entityId) {
-      bindingSlots.entity = { mask: activeSubjectBinding(subjects.table.dataSource, 'SIGNING_ENTITY', entityId)?.providerOrganizationIdMasked };
+    // With write-only access, only receipts from this dialog can prove a completed step.
+    const records = canReadProviderBindings ? subjects.table.dataSource : confirmedSubjects;
+    const organization = entityId && activeSubjectBinding(records, 'SIGNING_ENTITY', entityId);
+    const account = signerId && activeSubjectBinding(records, 'SIGNER_PROFILE', signerId);
+    if (canReadProviderBindings ? check.bound?.entity : organization) {
+      bindingSlots.entity = { mask: organization ? organization.providerOrganizationIdMasked : undefined };
     }
-    if (check.bound?.signer && signerId) {
-      bindingSlots.signer = { mask: activeSubjectBinding(subjects.table.dataSource, 'SIGNER_PROFILE', signerId)?.providerAccountIdMasked };
+    if (canReadProviderBindings ? check.bound?.signer : account) {
+      bindingSlots.signer = { mask: account ? account.providerAccountIdMasked : undefined };
     }
     if (check.bound?.seal && stampId) {
       bindingSlots.seal = { mask: activeSealBinding(providerSeals.table.dataSource, stampId)?.providerSealIdMasked };
     }
   }
-  const bindingBlocked = check.pending || check.failed || Boolean(bindingSlots.unavailable ||
-    (bindingSlots.entity && bindingSlots.signer && bindingSlots.seal));
+  const fullyBound = Boolean(bindingSlots.entity && bindingSlots.signer && bindingSlots.seal);
+  const bindingBlocked = check.pending || check.failed || Boolean(bindingSlots.unavailable) || fullyBound;
 
   function changeFields(changed: Partial<CreateValues>) {
     modalEditor1.markDirty();
     if (createMode !== 'binding') return;
+    modalEditor1.setError(undefined);
     if ('signingEntityId' in changed) form.resetFields(['sealProfileId', 'providerOrganizationId', 'providerSealId']);
     if ('signerProfileId' in changed) form.resetFields(['providerAccountId']);
     if ('sealProfileId' in changed) form.resetFields(['providerSealId']);
@@ -237,6 +243,7 @@ export function SigningIdentityPanel() {
     return saveCreateLock.run(async () => {
     if (bindingBlocked) return;
     const values = await form.validateFields();
+    if (!isCurrent()) return;
     setSaving(true);
     try {
       if (editTarget?.kind === 'entity') {
@@ -328,7 +335,7 @@ export function SigningIdentityPanel() {
         }
         const { entity: entityBinding, signer: signerBinding, seal: sealBinding } = bindingSlots;
         if (!entityBinding) {
-          await upsertProviderSubjectBinding({
+          const saved = await upsertProviderSubjectBinding({
             provider: 'ESIGNBAO',
             subjectType: 'SIGNING_ENTITY',
             subjectId: signingEntityId,
@@ -336,9 +343,11 @@ export function SigningIdentityPanel() {
             providerOrganizationId: String(values.providerOrganizationId),
             status: 'ACTIVE'
           });
+          if (!isCurrent()) return;
+          if (!canReadProviderBindings) setConfirmedSubjects((current) => [...current, saved]);
         }
         if (!signerBinding) {
-          await upsertProviderSubjectBinding({
+          const saved = await upsertProviderSubjectBinding({
             provider: 'ESIGNBAO',
             subjectType: 'SIGNER_PROFILE',
             subjectId: signerProfileId,
@@ -346,6 +355,8 @@ export function SigningIdentityPanel() {
             providerOrganizationId: undefined,
             status: 'ACTIVE'
           });
+          if (!isCurrent()) return;
+          if (!canReadProviderBindings) setConfirmedSubjects((current) => [...current, saved]);
         }
         if (!sealBinding) {
           await upsertProviderSealBinding({
@@ -364,7 +375,17 @@ export function SigningIdentityPanel() {
       setEditTarget(undefined);
       form.resetFields();
     } catch (reason) {
-      if (isCurrent()) modalEditor1.setError(reason instanceof Error ? reason.message : '签署配置保存失败');
+      if (!isCurrent()) return;
+      modalEditor1.setError(reason instanceof Error ? reason.message : '签署配置保存失败');
+      if (createMode === 'binding' && canReadProviderBindings) {
+        // Each binding is committed separately. Even a failed response can follow a successful write.
+        requests.invalidate('readiness');
+        setCheckingReadiness(false);
+        setReadiness(undefined);
+        check.retry();
+        void reloadSubjects();
+        void reloadSeals();
+      }
     } finally {
       setSaving(false);
     }
@@ -439,6 +460,12 @@ export function SigningIdentityPanel() {
   }
 
   const modalEditor1 = useEditorInteraction({ open: Boolean(createMode !== null || Boolean(editTarget)), busy: saving, onClose: () => { setCreateMode(null); setEditTarget(undefined); form.resetFields(); } });
+
+  const recovered = fullyBound && Boolean(modalEditor1.error);
+  const { markClean } = modalEditor1;
+  useEffect(() => {
+    if (recovered) markClean();
+  }, [recovered, markClean]);
 
   return <>{feedbackError}{(
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -560,11 +587,17 @@ export function SigningIdentityPanel() {
         onCancel={() => void modalEditor1.close()}
         afterClose={() => { restoreEditor.current?.(); restoreEditor.current = undefined; }}
         onOk={() => void modalEditor1.submit(async (isCurrent) => { await saveCreate(isCurrent); }, form)}
+        cancelText={recovered ? '关闭' : undefined}
         okButtonProps={{ disabled: bindingBlocked }}
         confirmLoading={modalEditor1.pending}
         destroyOnHidden
       >
-      {modalEditor1.error && <Alert type="error" showIcon message={modalEditor1.error} />}
+        {recovered ? (
+          <Alert type="warning" showIcon message="未收到正常的保存结果，已查到全部绑定，请核对脱敏标识。" />
+        ) : modalEditor1.error && (
+          <Alert type="error" showIcon message={modalEditor1.error} description={configuring && !canReadProviderBindings
+            ? '当前账号无法核对绑定，部分操作可能已生效。请先联系有查看权限的人员确认。' : undefined} />
+        )}
         <Form disabled={modalEditor1.pending} scrollToFirstError={{ focus: true }} onValuesChange={changeFields} form={form} layout="vertical">
           {editorFields(editTarget?.kind ?? createMode, selectable, editTarget, bindingSlots, modalEditor1.pending)}
         </Form>
@@ -573,6 +606,7 @@ export function SigningIdentityPanel() {
   )}</>;
 
   function openCreate(mode: Exclude<CreateMode, null>, trigger: HTMLElement) {
+    setConfirmedSubjects([]);
     restoreEditor.current = captureOverlayOpener(trigger);
     form.resetFields();
     const authorization = authorizations.find((item) => item.id === selectedAuthorizationId);
@@ -819,11 +853,7 @@ function editorFields(
           <Select.Option label={sealOptionLabel(item, catalog)} key={item.id} value={item.id}>{sealOptionLabel(item, catalog)}</Select.Option>
         ))}</Select>
       </Form.Item>
-      {bindingSlots.checking ? <Typography.Text role="status">正在检查当前组合的绑定…</Typography.Text>
-        : bindingSlots.retry ? (
-          <Alert type="error" showIcon message="无法确认当前组合的绑定，请重试。"
-            action={<Button onClick={bindingSlots.retry}>重新检查绑定</Button>} />
-        ) : providerIdFields(bindingSlots)}
+      <BindingFields slots={bindingSlots} disabled={disabled} />
     </>;
   }
   if (mode === 'subjectBinding' || mode === 'sealBinding') {
@@ -837,6 +867,30 @@ function editorFields(
     </>;
   }
   return null;
+}
+
+function BindingFields({ slots, disabled }: { slots: BindingSlotState; disabled: boolean }) {
+  const group = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const root = group.current;
+    if (disabled || slots.checking || !root || root.ownerDocument.activeElement !== root) return;
+    root.querySelector<HTMLElement>('input:enabled, button:enabled')?.focus();
+  }, [disabled, slots.checking, slots.retry]);
+
+  function retry() {
+    group.current?.focus({ preventScroll: true });
+    slots.retry?.();
+  }
+
+  return (
+    <div role="group" aria-label="供应商标识" tabIndex={-1} ref={group}>
+      {slots.checking ? <Typography.Text role="status">正在检查当前组合的绑定…</Typography.Text>
+        : slots.retry ? (
+          <Alert type="error" showIcon message="无法确认当前组合的绑定，请重试。"
+            action={<Button onClick={retry}>重新检查绑定</Button>} />
+        ) : providerIdFields(slots)}
+    </div>
+  );
 }
 
 function providerIdFields(bindingSlots: BindingSlotState) {

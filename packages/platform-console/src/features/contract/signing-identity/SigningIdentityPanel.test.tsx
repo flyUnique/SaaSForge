@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { EsignProviderReadiness } from '../../../entities/contract/types';
+import type { EsignProviderReadiness, EsignProviderSubjectBinding } from '../../../entities/contract/types';
 import { usePermission } from '../../permissions/usePermission';
 import * as api from '../../../shared/api/contractApi';
 import { renderWithDesign as render } from '../../../test-support/renderWithDesign';
@@ -56,6 +56,82 @@ describe('signing identity selection', () => {
       sealSubjectRef: { type: 'CONTRACT_SEAL_PROFILE', id: '41' }
     });
     expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('skips already bound subjects when the second write failed, retaining the unfinished fields', async () => {
+    const user = userEvent.setup();
+    mockBindingLists();
+    const errors: EsignProviderReadiness['errors'] = [
+      { slot: 'organization', subjectRef: { type: 'CONTRACT_SIGNING_ENTITY', id: '11' }, message: 'missing' },
+      { slot: 'account', subjectRef: { type: 'CONTRACT_SIGNER_PROFILE', id: '21' }, message: 'missing' },
+      { slot: 'seal', subjectRef: { type: 'CONTRACT_SEAL_PROFILE', id: '41' }, message: 'missing' }
+    ];
+    const check = vi.spyOn(api, 'checkProviderReadiness')
+      .mockResolvedValueOnce({ ready: false, errors })
+      .mockResolvedValueOnce({ ready: false, errors: errors.slice(1) });
+    const active = { provider: 'ESIGNBAO' as const, status: 'ACTIVE' as const, versionNo: '0' };
+    const bind = vi.spyOn(api, 'upsertProviderSubjectBinding')
+      .mockResolvedValueOnce({ ...active, id: '51', subjectId: '11', subjectType: 'SIGNING_ENTITY' })
+      .mockRejectedValueOnce(new Error('账号保存失败'))
+      .mockResolvedValueOnce({ ...active, id: '52', subjectId: '21', subjectType: 'SIGNER_PROFILE' });
+    const stamp = vi.spyOn(api, 'upsertProviderSealBinding')
+      .mockResolvedValue({ ...active, id: '53', sealProfileId: '41' });
+    const { dialog } = await fillBindings(user);
+    const ok = dialog.getByRole('button', { name: 'OK' });
+    await user.click(ok);
+    expect(await dialog.findByText('签署主体已绑定')).toBeVisible();
+    expect(dialog.getByText(/账号保存失败/)).toBeVisible();
+    expect(dialog.queryByLabelText('e签宝机构 ID')).not.toBeInTheDocument();
+    expect(dialog.getByLabelText('e签宝账号 ID')).toHaveValue('account-demo');
+    expect(dialog.getByLabelText('e签宝印章 ID')).toHaveValue('seal-demo');
+    expect(stamp).not.toHaveBeenCalled();
+    await user.click(ok);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(bind.mock.calls.map(([command]) => command.subjectId)).toEqual(['11', '21', '21']);
+    expect(stamp).toHaveBeenCalledTimes(1);
+    expect(stamp).toHaveBeenCalledWith(expect.objectContaining({ sealProfileId: '41', providerSealId: 'seal-demo' }));
+  });
+
+  it('warns about uncertain writes without requesting a binding check when read permission is absent', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, 'listSigningIdentities').mockResolvedValue(readinessCatalog());
+    const check = vi.spyOn(api, 'checkProviderReadiness');
+    const subjects = vi.spyOn(api, 'listProviderSubjectBindings');
+    const stamps = vi.spyOn(api, 'listProviderSealBindings');
+    const bind = vi.spyOn(api, 'upsertProviderSubjectBinding')
+      .mockResolvedValueOnce({ id: '51', provider: 'ESIGNBAO', status: 'ACTIVE', versionNo: '0', subjectId: '11', subjectType: 'SIGNING_ENTITY' })
+      .mockRejectedValueOnce(new Error('网络异常'))
+      .mockRejectedValueOnce(new Error('未确认'));
+    const stamp = vi.spyOn(api, 'upsertProviderSealBinding');
+    const { dialog } = await fillBindings(user);
+    await user.click(dialog.getByRole('button', { name: 'OK' }));
+    expect(await dialog.findByText(/当前账号无法核对绑定/)).toBeVisible();
+    expect(dialog.getByText('网络异常')).toBeVisible();
+    expect(dialog.getByText('签署主体已绑定')).toBeVisible();
+    expect(dialog.getByLabelText('e签宝账号 ID')).toHaveValue('account-demo');
+    await user.click(dialog.getByRole('button', { name: 'OK' }));
+    expect(await dialog.findByText('未确认')).toBeVisible();
+    expect(bind.mock.calls.map(([command]) => command.subjectId)).toEqual(['11', '21', '21']);
+    for (const call of [check, subjects, stamps, stamp]) expect(call).not.toHaveBeenCalled();
+  });
+
+  it('stops the remaining binding writes when leaving the current view before a receipt arrives', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(api, 'listSigningIdentities').mockResolvedValue(readinessCatalog());
+    let finish!: (value: EsignProviderSubjectBinding) => void;
+    const bind = vi.spyOn(api, 'upsertProviderSubjectBinding')
+      .mockImplementationOnce(() => new Promise<EsignProviderSubjectBinding>(resolve => { finish = resolve; }));
+    const stamp = vi.spyOn(api, 'upsertProviderSealBinding');
+    const { dialog, unmount } = await fillBindings(user);
+    await user.click(dialog.getByRole('button', { name: 'OK' }));
+    await waitFor(() => expect(bind).toHaveBeenCalledOnce());
+    unmount();
+    await act(async () => finish({
+      id: '51', provider: 'ESIGNBAO', status: 'ACTIVE', versionNo: '0', subjectId: '11', subjectType: 'SIGNING_ENTITY'
+    }));
+    expect(bind).toHaveBeenCalledOnce();
+    expect(stamp).not.toHaveBeenCalled();
   });
 
   it('ignores the prior binding check when another seal has already been selected', async () => {
@@ -307,6 +383,16 @@ describe('signing identity selection', () => {
 
 function authorizationFixture() {
   return { id: '9007199254740993', signingEntityId: '9007199254740994', signerProfileId: '9007199254740995', capacity: 'OPERATOR' as const, authorizationStatus: 'ACTIVE' as const, effectiveFrom: '2026-10-02T01:02:03Z', effectiveTo: '2026-10-12T04:05:06Z', versionNo: '7' };
+}
+
+async function fillBindings(user: ReturnType<typeof userEvent.setup>) {
+  const { unmount } = render(<SigningIdentityPanel />);
+  await user.click(await screen.findByRole('button', { name: /配置 eSign 绑定/ }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await user.type(await dialog.findByLabelText('e签宝机构 ID'), 'org-demo');
+  await user.type(dialog.getByLabelText('e签宝账号 ID'), 'account-demo');
+  await user.type(dialog.getByLabelText('e签宝印章 ID'), 'seal-demo');
+  return { dialog, unmount };
 }
 
 function mockBindingLists() {
