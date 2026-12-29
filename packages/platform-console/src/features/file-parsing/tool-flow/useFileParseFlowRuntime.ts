@@ -10,13 +10,15 @@ import {
   listFileParseFlowRuns,
   type FileParseFlowNodeQuery
 } from '../../../shared/api/fileParsingToolFlowApi';
+import type { PageQuery } from '../../../shared/api/pageTypes';
+import { initialFlowPage } from './FileParseFlowPager';
 import { useGoldenQuery } from '../golden/useGoldenQuery';
 export function useFileParseFlowRuntime(
   target: FileParseFlowReadTarget,
   onForbidden?: () => void
 ) {
   const identity = JSON.stringify(target);
-  const [pageNo, setPage] = useState(1),
+  const [page, setPage] = useState(initialFlowPage),
     [selectedFlowId, setFlowId] = useState<string>(),
     [selectedNodeId, setNodeId] = useState<string>();
   const [nodeQuery, setNodeQuery] = useState<FileParseFlowNodeQuery>({
@@ -25,11 +27,10 @@ export function useFileParseFlowRuntime(
     rootsOnly: true
   });
   const flows = useGoldenQuery(
-    `${identity}:flows:${pageNo}`,
+    `${identity}:flows:${page.pageNo}:${page.pageSize}`,
     useCallback(
-      (signal) =>
-        listFileParseFlowRuns(target, { pageNo, pageSize: 100 }, signal),
-      [target, pageNo]
+      (signal) => listFileParseFlowRuns(target, page, signal),
+      [target, page]
     ),
     onForbidden
   );
@@ -79,9 +80,9 @@ export function useFileParseFlowRuntime(
   return {
     flows,
     visibleFlows,
-    pageNo,
-    setPage: (page: number) => {
-      setPage(page);
+    page,
+    setPage: (next: PageQuery) => {
+      setPage(next);
       setFlowId(undefined);
       setNodeId(undefined);
     },

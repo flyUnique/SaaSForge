@@ -14,13 +14,10 @@ import {
   type FileParseFlowStructure
 } from '../../../shared/api/fileParsingToolFlowRuntimeContract';
 import { FileParseFlowOwnerSummary } from './FileParseFlowOwnerSummary';
-import { usePageStepFocus } from '../../../shared/hooks/usePageStepFocus';
 import { QueryFeedback } from '../golden/GoldenFeedback';
 import { useFileParseFlowRuntime } from './useFileParseFlowRuntime';
-import {
-  FileParseFlowNodeDetails,
-  FileParseFlowPager
-} from './FileParseFlowNodeDetails';
+import { FileParseFlowNodeDetails } from './FileParseFlowNodeDetails';
+import { FileParseFlowPager } from './FileParseFlowPager';
 type Props = {
   target: FileParseFlowReadTarget;
   onForbidden?: () => void;
@@ -55,7 +52,6 @@ function RuntimeSession({
   const runtime = useFileParseFlowRuntime(target, onForbidden);
   const refreshing =
     runtime.flows.loading || runtime.structure.loading || runtime.nodes.loading;
-  const { pager: refreshControls } = usePageStepFocus(refreshing);
   return (
     <Card title="Tool Flow 执行诊断" size="small">
       <Space direction="vertical" style={{ width: '100%' }}>
@@ -76,13 +72,13 @@ function RuntimeSession({
           </Space>
         ))}
         <FileParseFlowPager
+          key="pager-Flow"
           label="Flow"
-          page={runtime.flows.data}
+          page={runtime.page}
+          query={runtime.flows}
           onChange={runtime.setPage}
-          loading={runtime.flows.loading}
-        />
-        <Space wrap {...refreshControls} aria-busy={refreshing}>
-          <QueryFeedback query={runtime.flows} />
+          refreshing={refreshing}
+        >
           {runtime.selectedFlowId && (
             <Button
               disabled={refreshing || !!runtime.flows.error}
@@ -91,7 +87,7 @@ function RuntimeSession({
               刷新执行状态
             </Button>
           )}
-        </Space>
+        </FileParseFlowPager>
         {runtime.flow ? (
           <>
             <FileParseFlowOwnerSummary owner={runtime.flow.owner} />
@@ -128,7 +124,15 @@ function RuntimeSession({
                 返回根节点
               </Button>
             </Space>
-            <QueryFeedback query={runtime.nodes} />
+            <FileParseFlowPager
+              key="pager-节点"
+              label="节点"
+              page={runtime.nodeQuery}
+              query={runtime.nodes}
+              onChange={(page) =>
+                runtime.queryNodes({ ...runtime.nodeQuery, ...page })
+              }
+            />
             {runtime.nodes.data ? (
               <Typography.Text>
                 本页待推进{' '}
@@ -183,14 +187,6 @@ function RuntimeSession({
                 ) : null}
               </Card>
             ))}
-            <FileParseFlowPager
-              label="节点"
-              page={runtime.nodes.data}
-              loading={runtime.nodes.loading}
-              onChange={(pageNo) =>
-                runtime.queryNodes({ ...runtime.nodeQuery, pageNo })
-              }
-            />
             {runtime.node ? (
               <FileParseFlowNodeDetails
                 key={`${runtime.flow.flowId}:${runtime.flow.generation}:${runtime.node.nodeId}:${runtime.node.currentAttempt}:${runtime.node.acceptedAttemptId}:${runtime.node.state}`}

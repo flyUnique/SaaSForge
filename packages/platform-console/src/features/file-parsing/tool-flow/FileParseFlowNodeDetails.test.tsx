@@ -33,6 +33,21 @@ beforeEach(() => {
   ])
     vi.mocked(call).mockResolvedValue(runtimePage([]));
 });
+const decision = {
+  decisionId: '51',
+  nodeId: '30',
+  attemptId: null,
+  flowGeneration: '1',
+  type: 'EXPRESSION_EVAL',
+  selectedCode: null,
+  inputDigest: 'a',
+  ruleDigest: 'b',
+  evidenceDigest: 'c',
+  originalAttemptId: null,
+  reuseSourceDecisionId: null,
+  occurredAt: runtimeNow
+} as const;
+
 describe('read-only node facts and explicit bodies', () => {
   it('shows an original UNKNOWN native call and has no per-node retry or force-success action', async () => {
     vi.mocked(api.listFileParseFlowAttempts).mockResolvedValue(
@@ -87,22 +102,7 @@ describe('read-only node facts and explicit bodies', () => {
   });
   it('loads EVAL evidence only on demand, supports read retry, and closes without late data', async () => {
     vi.mocked(api.listFileParseFlowDecisions).mockResolvedValue(
-      runtimePage([
-        {
-          decisionId: '51',
-          nodeId: '30',
-          attemptId: null,
-          flowGeneration: '1',
-          type: 'EXPRESSION_EVAL',
-          selectedCode: null,
-          inputDigest: 'a',
-          ruleDigest: 'b',
-          evidenceDigest: 'c',
-          originalAttemptId: null,
-          reuseSourceDecisionId: null,
-          occurredAt: runtimeNow
-        }
-      ])
+      runtimePage([decision])
     );
     vi.mocked(api.getFileParseFlowDecisionEvidence)
       .mockRejectedValueOnce(
@@ -136,5 +136,41 @@ describe('read-only node facts and explicit bodies', () => {
       expect(screen.queryByText(/9007199254740993/)).not.toBeInTheDocument()
     );
     await act(async () => {});
+  });
+  it('closes a decision on paging and returns after a failed read without reopening the body', async () => {
+    vi.mocked(api.listFileParseFlowDecisions)
+      .mockResolvedValue(runtimePage([decision], 101))
+      .mockResolvedValueOnce(runtimePage([decision], 101))
+      .mockRejectedValueOnce(new Error('no decision page'));
+    vi.mocked(api.getFileParseFlowDecisionEvidence).mockResolvedValue({
+      contentType: 'application/json',
+      valueSource: '{"proof":42}',
+      digest: 'c'
+    });
+    renderWithDesign(
+      <FileParseFlowNodeDetails
+        target={target}
+        flowId="20"
+        node={runtimeNode}
+        onExpandItem={vi.fn()}
+      />
+    );
+    const reader = () =>
+      screen.findByRole('button', { name: '读取决策依据 51' });
+    fireEvent.click(await reader());
+    await screen.findByText(/"proof"/);
+    const next = screen.getByRole('button', { name: '下一页决策' });
+    next.focus();
+    fireEvent.click(next);
+    await screen.findByText('no decision page');
+    expect(screen.queryByText(/"proof"/)).toBeNull();
+    const prev = screen.getByRole('button', { name: '上一页决策' });
+    expect(prev).toBeEnabled();
+    prev.focus();
+    fireEvent.click(prev);
+    await reader();
+    await waitFor(() => expect(next).toHaveFocus());
+    expect(api.getFileParseFlowDecisionEvidence).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/"proof"/)).toBeNull();
   });
 });

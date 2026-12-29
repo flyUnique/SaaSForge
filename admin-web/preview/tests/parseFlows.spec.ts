@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, expectReadyButton } from './console';
+import { test, choose, openMenu, expectReadyButton } from './console';
 import { holdRead, interrupt } from './mockTransport';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true });
@@ -167,3 +167,70 @@ test('回执刷新、失败和重读都不会沿用旧节点正文，恢复后�
   await expect(dialog).toContainText('实例顺序 1');
   await expect(body).toHaveCount(0);
 });
+
+for (const width of [390, 1280]) {
+  test('回执集合、依赖和子节点逐条独立翻页，失败可回退且正文跟随当前节点 ' + width, async ({ consolePage: page }) => {
+    const dialog = await requestDiagnosis(page, '101');
+    await page.setViewportSize({ width, height: 830 });
+    const group = (label: string) => dialog.getByRole('region', { name: label + '分页', exact: true });
+    const single = async (label: string) => {
+      const region = group(label);
+      await choose(page, region.getByRole('combobox'), '1 条 / 页');
+      await expect(region.getByRole('button', { name: '下一页' + label })).toBeEnabled();
+    };
+    const item = (order: number) => button(page, '查看集合项 ' + order + ' 的节点');
+    await single('集合项');
+    await expect(item(0)).toBeVisible();
+    await expect(item(1)).toHaveCount(0);
+    const back = button(page, '上一页集合项');
+    const next = button(page, '下一页集合项');
+    const retry = group('集合项').getByRole('button', { name: '重试读取' });
+    await interrupt(page, /\/nodes\/\d+\/items$/, 'send', 'GET');
+    await next.press('Enter');
+    await expectReadyButton(retry);
+    await expect(back).toBeEnabled();
+    await expect(item(0)).toHaveCount(0);
+    await retry.press('Enter');
+    await expectReadyButton(back);
+    await expect(item(1)).toBeVisible();
+    await expect(group('集合项')).toContainText('集合项第 2 页 · 共 2 条');
+    await single('依赖');
+    await button(page, '下一页依赖').press('Enter');
+    await expectReadyButton(button(page, '上一页依赖'));
+    await expect(group('依赖')).toContainText('依赖第 2 页 · 共 2 条');
+    await back.press('Enter');
+    await expectReadyButton(next);
+    await expect(group('依赖')).toContainText('依赖第 2 页 · 共 2 条');
+    await expect(item(0)).toBeVisible();
+    await button(page, '展开子节点 10103011').click();
+    await single('节点');
+    const read = button(page, '读取节点正文');
+    const nodes = button(page, /^查看节点 /);
+    await expect(nodes).toHaveCount(1);
+    await nodes.click();
+    await read.click();
+    const body = page.getByRole('region', { name: '受保护节点正文' });
+    await expect(body).toContainText('10101');
+    const prev = button(page, '上一页节点');
+    const forward = button(page, '下一页节点');
+    await interrupt(page, /\/flows\/\d+\/nodes$/, 'send', 'GET');
+    await forward.press('Enter');
+    await expectReadyButton(group('节点').getByRole('button', { name: '重试读取' }));
+    await expect(body).toHaveCount(0);
+    await expect(read).toHaveCount(0);
+    await prev.press('Enter');
+    await expectReadyButton(forward);
+    await forward.press('Enter');
+    await expectReadyButton(prev);
+    await expect(nodes).toHaveCount(1);
+    await expect(nodes).toHaveAttribute('aria-pressed', 'false');
+    await nodes.click();
+    await read.click();
+    await expect(body).toContainText('附件清单');
+    await expect(body).not.toContainText('10101');
+    await button(page, '返回根节点').click();
+    await expect(button(page, '查看节点 10103011')).toBeVisible();
+    await expect(body).toHaveCount(0);
+    await expect(group('节点')).toContainText('节点第 1 页 · 共 1 条');
+  });
+}

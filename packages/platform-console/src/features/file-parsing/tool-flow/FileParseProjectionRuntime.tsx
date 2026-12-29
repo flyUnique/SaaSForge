@@ -20,10 +20,12 @@ import type {
 import { QueryFeedback } from '../golden/GoldenFeedback';
 import { useGoldenQuery } from '../golden/useGoldenQuery';
 import { FileParseFlowStaticGraph } from './FileParseFlowRuntime';
+import { FileParseFlowPager } from './FileParseFlowPager';
 import {
-  FileParseFlowPager,
-  FileParseFlowReadBody
-} from './FileParseFlowNodeDetails';
+  DEFAULT_PAGE_QUERY,
+  type PageQuery
+} from '../../../shared/api/pageTypes';
+import { FileParseFlowReadBody } from './FileParseFlowNodeDetails';
 type Props = {
   target: FileParseProjectionTarget;
   onForbidden?: () => void;
@@ -45,7 +47,7 @@ export function FileParseProjectionRuntime(props: Props) {
   );
 }
 function ProjectionSession({ target, onForbidden, onLocateField }: Props) {
-  const [pageNo, setPageNo] = useState(1),
+  const [page, setPage] = useState(DEFAULT_PAGE_QUERY),
     [selection, setSelection] = useState<FileParseProjectionSummary | null>(
       null
     );
@@ -63,16 +65,18 @@ function ProjectionSession({ target, onForbidden, onLocateField }: Props) {
     (signal: AbortSignal) =>
       listFileParseProjections(
         { requestId: target.requestId, receiptId: target.receiptId },
-        { pageNo, pageSize: 20 },
+        page,
         signal
       ),
-    [target.requestId, target.receiptId, pageNo]
+    [target.requestId, target.receiptId, page]
   );
   const identity = selection
     ? `${selection.owner.requestId}:${selection.owner.receiptId}:${selection.owner.groupId}:${selection.owner.stage}:${selection.proofDigest}`
     : null;
   const rows = useGoldenQuery(
-    blocked ? null : `${target.requestId}:${target.receiptId}:${pageNo}`,
+    blocked
+      ? null
+      : `${target.requestId}:${target.receiptId}:${page.pageNo}:${page.pageSize}`,
     loadRows,
     forbidden
   );
@@ -93,11 +97,11 @@ function ProjectionSession({ target, onForbidden, onLocateField }: Props) {
   const selectedNode = structure.data?.nodes.find(
     (node) => node.nodePath === nodePath
   );
-  const changePage = (next: number) => {
+  const changePage = (next: PageQuery) => {
     setSelection(null);
     setBody(false);
     setNodePath(undefined);
-    setPageNo(next);
+    setPage(next);
   };
   if (blocked)
     return (
@@ -111,7 +115,13 @@ function ProjectionSession({ target, onForbidden, onLocateField }: Props) {
   return (
     <Card size="small" title="质量重放">
       <Space direction="vertical" style={{ width: '100%' }}>
-        <QueryFeedback query={rows} />
+        <FileParseFlowPager
+          key="pager-投影"
+          label="投影"
+          page={page}
+          query={rows}
+          onChange={changePage}
+        />
         {rows.data && !rows.data.items.length ? (
           <Empty description="该阶段没有质量重放记录" />
         ) : null}
@@ -130,12 +140,6 @@ function ProjectionSession({ target, onForbidden, onLocateField }: Props) {
             <Typography.Text>轮次 {row.qualityRoundCode}</Typography.Text>
           </Space>
         ))}
-        <FileParseFlowPager
-          label="投影"
-          page={rows.data}
-          onChange={changePage}
-          loading={rows.loading}
-        />
         {selection ? (
           <>
             <Typography.Paragraph style={{ overflowWrap: 'anywhere' }}>
@@ -168,7 +172,9 @@ function ProjectionSession({ target, onForbidden, onLocateField }: Props) {
               identity={identity!}
               onForbidden={forbidden}
             />
-            <Button aria-expanded={body} onClick={() => setBody(true)}>读取重放结果</Button>
+            <Button aria-expanded={body} onClick={() => setBody(true)}>
+              读取重放结果
+            </Button>
             {body && identity ? (
               <FileParseFlowReadBody
                 key={`output:${identity}`}
@@ -197,20 +203,15 @@ function ProjectionEvidence({
   onForbidden: () => void;
 }) {
   const [kind, setKind] = useState<FileParseProjectionEvidenceKind>(),
-    [pageNo, setPageNo] = useState(1),
+    [page, setPage] = useState(DEFAULT_PAGE_QUERY),
     [body, setBody] = useState<FileParseProjectionEvidence>();
   const load = useCallback(
     (signal: AbortSignal) =>
-      listFileParseProjectionEvidence(
-        projection,
-        kind!,
-        { pageNo, pageSize: 20 },
-        signal
-      ),
-    [projection, kind, pageNo]
+      listFileParseProjectionEvidence(projection, kind!, page, signal),
+    [projection, kind, page]
   );
   const rows = useGoldenQuery(
-    kind ? `${identity}:${kind}:${pageNo}` : null,
+    kind ? `${identity}:${kind}:${page.pageNo}:${page.pageSize}` : null,
     load,
     onForbidden
   );
@@ -221,7 +222,7 @@ function ProjectionEvidence({
   );
   const choose = (next: FileParseProjectionEvidenceKind) => {
     setBody(undefined);
-    setPageNo(1);
+    setPage(DEFAULT_PAGE_QUERY);
     setKind(next);
   };
   return (
@@ -233,7 +234,16 @@ function ProjectionEvidence({
       </Space>
       {kind ? (
         <>
-          <QueryFeedback query={rows} />
+          <FileParseFlowPager
+            key="pager-证据"
+            label="证据"
+            page={page}
+            query={rows}
+            onChange={(next) => {
+              setBody(undefined);
+              setPage(next);
+            }}
+          />
           {rows.data?.items.length === 0 ? (
             <Empty description="该类型没有留存证据" />
           ) : null}
@@ -241,7 +251,9 @@ function ProjectionEvidence({
             <Space key={`${row.kind}:${row.index}`} wrap>
               <Button
                 disabled={!row.readable}
-                aria-expanded={body?.kind === row.kind && body.index === row.index}
+                aria-expanded={
+                  body?.kind === row.kind && body.index === row.index
+                }
                 onClick={() => setBody(row)}
               >
                 读取证据 {row.index + 1}
@@ -252,15 +264,6 @@ function ProjectionEvidence({
               {!row.readable ? <Tag>证据较大，仅展示摘要</Tag> : null}
             </Space>
           ))}
-          <FileParseFlowPager
-            label="证据"
-            page={rows.data}
-            loading={rows.loading}
-            onChange={(next) => {
-              setBody(undefined);
-              setPageNo(next);
-            }}
-          />
         </>
       ) : null}
       {body ? (

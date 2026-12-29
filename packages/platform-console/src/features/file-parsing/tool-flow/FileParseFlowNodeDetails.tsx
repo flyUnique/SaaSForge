@@ -16,37 +16,7 @@ import {
 } from '../../../shared/api/fileParsingToolFlowApi';
 import { QueryFeedback } from '../golden/GoldenFeedback';
 import { useGoldenQuery } from '../golden/useGoldenQuery';
-export function FileParseFlowPager({
-  label,
-  page,
-  onChange,
-  loading
-}: {
-  label: string;
-  page?: { pageNo: number; total: number; hasNext: boolean };
-  onChange: (page: number) => void;
-  loading: boolean;
-}) {
-  return page ? (
-    <Space wrap>
-      <Button
-        disabled={loading || page.pageNo <= 1}
-        onClick={() => onChange(page.pageNo - 1)}
-      >
-        上一页{label}
-      </Button>
-      <Typography.Text>
-        {label}第 {page.pageNo} 页 · 共 {page.total} 条
-      </Typography.Text>
-      <Button
-        disabled={loading || !page.hasNext}
-        onClick={() => onChange(page.pageNo + 1)}
-      >
-        下一页{label}
-      </Button>
-    </Space>
-  ) : null;
-}
+import { FileParseFlowPager, initialFlowPage } from './FileParseFlowPager';
 export function FileParseFlowNodeDetails({
   target,
   flowId,
@@ -65,21 +35,21 @@ export function FileParseFlowNodeDetails({
   onLocateField?: (pointer: string) => void;
 }) {
   const identity = `${JSON.stringify(target)}:${flowId}:${node.nodeId}`;
-  const [attemptPage, setAttemptPage] = useState(1),
-    [decisionPage, setDecisionPage] = useState(1),
-    [itemPage, setItemPage] = useState(1),
-    [dependencyPage, setDependencyPage] = useState(1);
+  const [attemptPage, setAttemptPage] = useState(initialFlowPage),
+    [decisionPage, setDecisionPage] = useState(initialFlowPage),
+    [itemPage, setItemPage] = useState(initialFlowPage),
+    [dependencyPage, setDependencyPage] = useState(initialFlowPage);
   const [body, setBody] = useState<'OUTPUT' | string>();
 
   const attempts = useGoldenQuery(
-    `${identity}:attempts:${attemptPage}`,
+    `${identity}:attempts:${attemptPage.pageNo}:${attemptPage.pageSize}`,
     useCallback(
       (signal) =>
         listFileParseFlowAttempts(
           target,
           flowId,
           node.nodeId,
-          { pageNo: attemptPage, pageSize: 100 },
+          attemptPage,
           signal
         ),
       [target, flowId, node.nodeId, attemptPage]
@@ -87,14 +57,14 @@ export function FileParseFlowNodeDetails({
     onForbidden
   );
   const decisions = useGoldenQuery(
-    `${identity}:decisions:${decisionPage}`,
+    `${identity}:decisions:${decisionPage.pageNo}:${decisionPage.pageSize}`,
     useCallback(
       (signal) =>
         listFileParseFlowDecisions(
           target,
           flowId,
           node.nodeId,
-          { pageNo: decisionPage, pageSize: 100 },
+          decisionPage,
           signal
         ),
       [target, flowId, node.nodeId, decisionPage]
@@ -102,29 +72,25 @@ export function FileParseFlowNodeDetails({
     onForbidden
   );
   const items = useGoldenQuery(
-    node.kind === 'FOREACH' ? `${identity}:items:${itemPage}` : null,
+    node.kind === 'FOREACH'
+      ? `${identity}:items:${itemPage.pageNo}:${itemPage.pageSize}`
+      : null,
     useCallback(
       (signal) =>
-        listFileParseFlowItems(
-          target,
-          flowId,
-          node.nodeId,
-          { pageNo: itemPage, pageSize: 100 },
-          signal
-        ),
+        listFileParseFlowItems(target, flowId, node.nodeId, itemPage, signal),
       [target, flowId, node.nodeId, itemPage]
     ),
     onForbidden
   );
   const dependencies = useGoldenQuery(
-    `${identity}:dependencies:${dependencyPage}`,
+    `${identity}:dependencies:${dependencyPage.pageNo}:${dependencyPage.pageSize}`,
     useCallback(
       (signal) =>
         listFileParseFlowDependencies(
           target,
           flowId,
           node.nodeId,
-          { pageNo: dependencyPage, pageSize: 100 },
+          dependencyPage,
           signal
         ),
       [target, flowId, node.nodeId, dependencyPage]
@@ -163,7 +129,13 @@ export function FileParseFlowNodeDetails({
           <Typography.Text>复用决策 {node.reuseDecisionId}</Typography.Text>
         ) : null}
         <Typography.Title level={5}>实际尝试</Typography.Title>
-        <QueryFeedback query={attempts} />
+        <FileParseFlowPager
+          key="pager-尝试"
+          label="尝试"
+          query={attempts}
+          page={attemptPage}
+          onChange={setAttemptPage}
+        />
         {attempts.data?.items.map((attempt) => (
           <Card key={attempt.attemptId} size="small">
             <Space wrap>
@@ -200,14 +172,17 @@ export function FileParseFlowNodeDetails({
             暂无 Tool 尝试；控制节点的依据见决策。
           </Typography.Text>
         ) : null}
-        <FileParseFlowPager
-          label="尝试"
-          page={attempts.data}
-          loading={attempts.loading}
-          onChange={setAttemptPage}
-        />
         <Typography.Title level={5}>决策与 EVAL 依据</Typography.Title>
-        <QueryFeedback query={decisions} />
+        <FileParseFlowPager
+          key="pager-决策"
+          label="决策"
+          query={decisions}
+          page={decisionPage}
+          onChange={(next) => {
+            setBody((current) => (current === 'OUTPUT' ? current : undefined));
+            setDecisionPage(next);
+          }}
+        />
         {decisions.data?.items.map((decision) => (
           <Card key={decision.decisionId} size="small">
             <Typography.Paragraph>
@@ -229,18 +204,18 @@ export function FileParseFlowNodeDetails({
             </Button>
           </Card>
         ))}
-        <FileParseFlowPager
-          label="决策"
-          page={decisions.data}
-          loading={decisions.loading}
-          onChange={setDecisionPage}
-        />
         {node.kind === 'FOREACH' ? (
           <>
             <Typography.Title level={5}>
               冻结集合（按原始稳定顺序）
             </Typography.Title>
-            <QueryFeedback query={items} />
+            <FileParseFlowPager
+              key="pager-集合项"
+              label="集合项"
+              query={items}
+              page={itemPage}
+              onChange={setItemPage}
+            />
             {items.data?.items.map((item) => (
               <Card key={item.itemId} size="small">
                 <Typography.Paragraph>
@@ -262,16 +237,16 @@ export function FileParseFlowNodeDetails({
                 </Space>
               </Card>
             ))}
-            <FileParseFlowPager
-              label="集合项"
-              page={items.data}
-              loading={items.loading}
-              onChange={setItemPage}
-            />
           </>
         ) : null}
         <Typography.Title level={5}>依赖与来源</Typography.Title>
-        <QueryFeedback query={dependencies} />
+        <FileParseFlowPager
+          key="pager-依赖"
+          label="依赖"
+          query={dependencies}
+          page={dependencyPage}
+          onChange={setDependencyPage}
+        />
         {dependencies.data?.items.map((dependency) => (
           <Typography.Paragraph
             key={dependency.dependencyId}
@@ -281,12 +256,6 @@ export function FileParseFlowNodeDetails({
             {dependency.referenceId} · {dependency.contentDigest}
           </Typography.Paragraph>
         ))}
-        <FileParseFlowPager
-          label="依赖"
-          page={dependencies.data}
-          loading={dependencies.loading}
-          onChange={setDependencyPage}
-        />
         <Button
           disabled={node.state !== 'SUCCEEDED'}
           onClick={() => setBody('OUTPUT')}
@@ -374,7 +343,11 @@ export function FileParseFlowReadBody({
       title={<span id={titleId}>{title}</span>}
       role="region"
       aria-labelledby={titleId}
-      extra={<Button aria-describedby={titleId} onClick={onClose}>关闭正文</Button>}
+      extra={
+        <Button aria-describedby={titleId} onClick={onClose}>
+          关闭正文
+        </Button>
+      }
     >
       <QueryFeedback query={query} />
       {query.data ? (
