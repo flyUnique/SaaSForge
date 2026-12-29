@@ -120,7 +120,7 @@ test('账号安全创建、配置权限、明文仅显示一次、停启、重�
   await form.locator('#api-key-name').fill('订单运营');
   await form.getByRole('button', { name: /确\s*定/ }).click();
   const scope = page.getByRole('dialog', { name: '配置 API Key 权限' });
-  await scope.getByRole('checkbox', { name: '查看数据驾驶舱' }).check();
+  await scope.getByRole('checkbox', { name: '查询元数据接收回执' }).check();
   await scope.getByRole('button', { name: /确\s*定/ }).click();
   const secret = page.getByLabel('API Key 明文');
   await expect(secret).toHaveValue(/^demo_/);
@@ -147,7 +147,7 @@ test('账号安全创建、配置权限、明文仅显示一次、停启、重�
   await expect(row).toContainText(first.slice(-4));
   await expect(row).not.toContainText(first);
   await row.getByRole('button', { name: '配置权限 订单运营' }).click();
-  await expect(scope.getByRole('checkbox', { name: '查看数据驾驶舱' })).toBeChecked();
+  await expect(scope.getByRole('checkbox', { name: '查询元数据接收回执' })).toBeChecked();
   await scope.getByRole('button', { name: /取\s*消/ }).click();
   for (const action of ['停用', '启用', '重置', '撤销']) {
     await row.getByRole('button', { name: action + ' 订单运营' }).click();
@@ -193,7 +193,7 @@ test('不限时 Key 拒绝全空白，修正后按权限创建并从编辑框回
   const confirm = scope.getByRole('button', { name: /确\s*定/ });
   await confirm.click();
   await expect(scope).toContainText('请选择至少一个权限');
-  await scope.getByRole('checkbox', { name: '查看数据驾驶舱' }).check();
+  await scope.getByRole('checkbox', { name: '查询元数据接收回执' }).check();
   await confirm.click();
   await page.getByText('我已保存').click();
   const row = page.locator('tr[data-row-key]').filter({ hasText: '日报订阅' });
@@ -248,7 +248,7 @@ test('编辑密钥时校验并去重 IP 白名单，跨工作区核对保存与�
   const main = page.locator('main');
   await expect(main.getByRole('button', { name: '停用 过期调试' })).toBeDisabled();
   await expect(main.getByRole('button', { name: '启用 临时同步' })).toBeEnabled();
-  await main.getByRole('button', { name: '编辑 报表只读' }).click();
+  await main.getByRole('button', { name: '编辑 回执只读' }).click();
   const form = page.getByRole('dialog', { name: '编辑 API Key' });
   const address = form.getByPlaceholder('添加 IPv4 或 CIDR');
   const save = form.getByRole('button', { name: /确\s*定/ });
@@ -390,7 +390,7 @@ test('自定义到期时间必须晚于当前时刻，选择权限时到期则�
   const save = form.getByRole('button', { name: /确\s*定/ });
   const permissions = page.getByRole('dialog', { name: '配置 API Key 权限' });
   const submit = permissions.getByRole('button', { name: /确\s*定/ });
-  const read = permissions.getByRole('checkbox', { name: '读取数据集' });
+  const read = permissions.getByRole('checkbox', { name: 'MCP 加法工具调用' });
   const secret = page.getByRole('dialog', { name: '保存 API Key' });
   const row = page.locator('tr[data-row-key]').filter({ hasText: '验收自定义期限' });
   await name.fill('验收自定义期限');
@@ -499,14 +499,14 @@ async function permissionPicker(page: Page) {
   const dialog = page.getByRole('dialog', { name: '配置 API Key 权限' });
   const cancel = dialog.getByRole('button', { name: /取\s*消/ });
   const ok = dialog.getByRole('button', { name: /确\s*定/ });
-  const read = dialog.getByRole('checkbox', { name: '读取数据集' });
-  const view = dialog.getByRole('checkbox', { name: '查看数据驾驶舱' });
+  const read = dialog.getByRole('checkbox', { name: 'MCP 加法工具调用' });
+  const view = dialog.getByRole('checkbox', { name: '查询元数据接收回执' });
   return { open, dialog, cancel, ok, read, view };
 }
 
 test('权限目录刷新失败时隐藏旧权限并禁用提交，弹窗内重试后保存再回查', async ({ homePage: page }) => {
   const { open, dialog, cancel, ok, read, view } = await permissionPicker(page);
-  await open('报表只读');
+  await open('回执只读');
   await expect(view).toBeChecked();
   await cancel.click();
   await expect(dialog).toBeHidden();
@@ -526,7 +526,7 @@ test('权限目录刷新失败时隐藏旧权限并禁用提交，弹窗内重�
   await open('临时同步');
   await expect(read).toBeChecked();
   await cancel.click();
-  await open('报表只读');
+  await open('回执只读');
   await expect(view).toBeChecked();
   await expect(read).not.toBeChecked();
 });
@@ -535,7 +535,7 @@ test('关闭加载中的权限框再新建，旧读取不能阻塞下一次打�
   const { open, dialog, cancel, ok, read, view } = await permissionPicker(page);
   const resume = await holdRead(page, /\/iam\/permissions$/);
   try {
-    await open('报表只读');
+    await open('回执只读');
     await expect(dialog).toContainText('正在加载权限');
     await expect(ok).toBeDisabled();
     await cancel.click();
@@ -560,7 +560,7 @@ test('关闭加载中的权限框再新建，旧读取不能阻塞下一次打�
 
 test('权限写入失败保留勾选并显示行内错误，提交期间冻结选项', async ({ homePage: page }) => {
   const { open, dialog, ok, cancel, read, view } = await permissionPicker(page);
-  await open('报表只读');
+  await open('回执只读');
   await expect(view).toBeChecked();
   await read.check();
   const endpoint = /\/security\/api-keys\/1$/;
@@ -574,13 +574,13 @@ test('权限写入失败保留勾选并显示行内错误，提交期间冻结�
     await ok.click();
     await expect(cancel).toBeDisabled();
     await expect(read).toBeDisabled();
-    await expect(dialog.getByRole('checkbox', { name: 'bi 模块' })).toBeDisabled();
+    await expect(dialog.getByRole('checkbox', { name: 'mcp 模块' })).toBeDisabled();
     await expect(dialog.getByRole('alert')).toBeHidden();
   } finally {
     await resume();
   }
   await expect(dialog).toBeHidden();
-  await open('报表只读');
+  await open('回执只读');
   await expect(read).toBeChecked();
   await expect(view).toBeChecked();
 });
@@ -682,13 +682,13 @@ test('权限目录逐级收展，修改 API Key 授权后账号安全只列出�
   await expect(edit).toBeFocused();
   await expect(row).toContainText('允许');
   const { open, dialog, cancel, view, ok } = await permissionPicker(page);
-  await open('报表只读');
+  await open('回执只读');
   await expect(view).toBeChecked();
   const channel = dialog.getByRole('checkbox', { name: '维护演示渠道', exact: true });
   await channel.check();
   await ok.click();
   await expect(dialog).toBeHidden();
-  await open('报表只读');
+  await open('回执只读');
   await expect(channel).toBeChecked();
   await cancel.click();
   await page.goBack();
@@ -698,12 +698,12 @@ test('权限目录逐级收展，修改 API Key 授权后账号安全只列出�
   await save.click();
   await expect(row).toContainText('禁止');
   await permissionPicker(page);
-  await open('报表只读');
+  await open('回执只读');
   await expect(view).toBeChecked();
   await expect(channel).toBeHidden();
   await cancel.click();
 
-  await main.getByRole('button', { name: '编辑 报表只读' }).click();
+  await main.getByRole('button', { name: '编辑 回执只读' }).click();
   const settings = page.getByRole('dialog', { name: '编辑 API Key' });
   await settings.locator('#api-key-name').fill('报表读者');
   await settings.getByRole('button', { name: '确定' }).click();
@@ -722,17 +722,14 @@ test('权限目录逐级收展，修改 API Key 授权后账号安全只列出�
   await cancel.click();
 });
 
-test('菜单、按钮、数据和文件权限不允许 API Key 授权，搜索空态可恢复，取消回到原权限点', async ({
-  consolePage: page
-}) => {
+test('菜单、数据和文件权限不允许 API Key 授权，搜索空态可恢复，取消回到原权限点', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/permissions');
   const main = page.locator('main');
   const search = main.getByLabel('搜索权限点');
   for (const [tab, code] of [
     ['MENU', 'bi:dashboard:*'],
-    ['BUTTON', 'iam:org:create'],
     ['DATA', 'iam:organization:scope'],
-    ['FILE', 'file:asset:preview']
+    ['FILE', 'demo:archive:classify']
   ]) {
     await main.getByRole('tab', { name: tab, exact: true }).click();
     const edit = main.getByRole('button', { name: '编辑 ' + code, exact: true });
@@ -766,11 +763,11 @@ test('窄屏权限目录清除检索、切到文件权限，保存未完成时�
   await search.press('Escape');
   await expect(search).toHaveValue('');
   await main.getByRole('tab', { name: 'FILE', exact: true }).click();
-  const file = main.getByRole('button', { name: '编辑 file:asset:preview' });
+  const file = main.getByRole('button', { name: '编辑 demo:archive:classify' });
   await file.click();
   const dialog = page.getByRole('dialog', { name: '编辑权限点' });
   const name = dialog.getByLabel('权限名称');
-  await name.fill('预览已绑定文件');
+  await name.fill('设置归档分类');
   const release = await holdRequest(page, /\/iam\/permissions\/\d+$/, 'PUT');
   try {
     await dialog.getByRole('button', { name: '保存' }).click();
@@ -783,14 +780,14 @@ test('窄屏权限目录清除检索、切到文件权限，保存未完成时�
     await release();
   }
   await expect(file).toBeFocused();
-  await expect(main).toContainText('预览已绑定文件');
+  await expect(main).toContainText('设置归档分类');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(main.getByRole('tab', { name: 'FILE', exact: true })).toHaveAttribute('aria-selected', 'true');
   await main.getByRole('button', { name: '刷新' }).click();
-  await expect(main).toContainText('预览已绑定文件');
+  await expect(main).toContainText('设置归档分类');
   await file.click();
-  await expect(name).toHaveValue('预览已绑定文件');
+  await expect(name).toHaveValue('设置归档分类');
   await expect(dialog.getByRole('checkbox')).toBeDisabled();
   await dialog.getByRole('button', { name: '取消' }).click();
   await expect(file).toBeFocused();
@@ -855,3 +852,32 @@ for (const width of [390, 1366]) {
     await expect(dialog.getByLabel('权限名称')).toHaveValue('浏览数据看板');
   });
 }
+
+test('权限登记目录保留真实动作分类、独立于菜单的权限及逐项授权状态', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/permissions');
+  const main = page.locator('main');
+  await expect(main.getByRole('status')).toHaveText('共 322 条');
+  const search = main.getByLabel('搜索权限点');
+  for (const [code, name, allowed] of [
+    ['iam:org:create', '新建下级组织', false],
+    ['bi:dashboard:view', '查看数据驾驶舱', false],
+    ['mcp:tool:add', 'MCP 加法工具调用', true],
+    ['agent:skill:security-retire', '安全退役 Agent Skill', false]
+  ] as const) {
+    await search.fill(code);
+    await main.getByRole('button', { name: '编辑 ' + code, exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '编辑权限点' });
+    await expect(dialog).toContainText('API · ' + code);
+    await expect(dialog.getByLabel('权限名称')).toHaveValue(name);
+    const checkbox = dialog.getByRole('checkbox');
+    await expect(checkbox).toBeEnabled();
+    await expect(checkbox).toBeChecked({ checked: allowed });
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await expect(dialog).toBeHidden();
+  }
+  await main.getByRole('tab', { name: 'MENU', exact: true }).click();
+  await expect(main.getByRole('status')).toHaveText('共 62 条');
+  await main.getByRole('tab', { name: 'BUTTON', exact: true }).click();
+  await expect(main.getByRole('status')).toHaveText('共 0 条');
+  await expect(main).toContainText('暂无权限点');
+});

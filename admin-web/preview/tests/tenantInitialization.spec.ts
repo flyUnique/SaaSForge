@@ -256,7 +256,7 @@ test('给研发租户重新绑定管理后台会自动初始化，手动提交�
   await expect(main.locator('tr[data-row-key]').filter({ hasText: 'IAM_TENANT_APP_INITIALIZATION' })).toHaveCount(1);
 });
 
-test('修改管理后台权限名称后，发布抽屉按所选应用读取授权目录', async ({ consolePage: page }) => {
+test('全局权限改名后各应用同步显示，管理后台专属动作不进入协作中心', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/permissions');
   const main = page.locator('main');
   await main.getByRole('button', { name: '编辑 bi:dashboard:view' }).click();
@@ -265,20 +265,24 @@ test('修改管理后台权限名称后，发布抽屉按所选应用读取授�
   await dialog.getByRole('button', { name: /保\s*存/ }).click();
   await expect(dialog).toBeHidden();
   await openMenu(page, '/platform/tenant-app-initialization');
-  const inspect = async (label: string) => {
+  const inspect = async (management: boolean) => {
     await main.getByText('配置版本', { exact: true }).click();
     await dialog.getByRole('tab', { name: '权限授权' }).click();
     await dialog.getByLabel('查找权限编码 / 名称 / 资源 / 动作').fill('bi:dashboard:view');
     const permission = dialog.locator('tr[data-row-key="bi:dashboard:view"]:visible');
-    await expect(permission).toContainText(label);
+    await expect(permission).toContainText('管理看板专用名称');
     await expect(permission.getByRole('checkbox')).toBeChecked();
+    await dialog.getByLabel('查找权限编码 / 名称 / 资源 / 动作').fill('file-parsing:tool-debug:read');
+    await expect(dialog.locator('tr[data-row-key="file-parsing:tool-debug:read"]:visible')).toHaveCount(
+      management ? 1 : 0
+    );
     await dialog.getByRole('button', { name: '取消发布' }).click();
     await expect(dialog).toBeHidden();
   };
-  await inspect('管理看板专用名称');
+  await inspect(true);
   await choose(page, main.getByRole('combobox', { name: '选择应用' }), '协作中心（studio）');
   await expect(main).toContainText('协作中心初始权限');
-  await inspect('查看数据驾驶舱');
+  await inspect(false);
 });
 
 test('发布抽屉按角色、范围和权限筛选后继续勾选，已选的隐藏记录仍然保留', async ({ consolePage: page }) => {
@@ -301,7 +305,7 @@ test('发布抽屉按角色、范围和权限筛选后继续勾选，已选的�
   await tab('权限授权');
   const permissions = editor.getByLabel('查找权限编码 / 名称 / 资源 / 动作');
   await permissions.fill('bi:dashboard:export');
-  await editor.getByLabel('选择权限 导出看板（bi:dashboard:export）').check();
+  await editor.getByLabel('选择权限 BI 看板 导出（bi:dashboard:export）').check();
   await permissions.fill('bi:dashboard:view');
   await expect(editor.getByLabel('选择权限 查看数据驾驶舱（bi:dashboard:view）')).toBeChecked();
   await permissions.clear();
@@ -341,7 +345,7 @@ test('发布抽屉按角色、范围和权限筛选后继续勾选，已选的�
   await expect(editor.getByRole('tab', { name: 'API', exact: true })).toHaveAttribute('aria-selected', 'true');
   await permissions.fill('bi:dashboard:');
   await expect(editor.getByLabel('选择权限 查看数据驾驶舱（bi:dashboard:view）')).toBeChecked();
-  await expect(editor.getByLabel('选择权限 导出看板（bi:dashboard:export）')).toBeChecked();
+  await expect(editor.getByLabel('选择权限 BI 看板 导出（bi:dashboard:export）')).toBeChecked();
   await permissions.clear();
   await tab('DATA');
   await expect(editor.getByRole('checkbox', { name: '选择权限 组织数据范围（iam:organization:scope）' })).toBeChecked();
@@ -383,7 +387,7 @@ test('空白应用可从未配置开始，选角色、授权和数据范围，�
   await expect(grant).toBeChecked();
   await tab('权限授权');
   await editor.getByLabel('查找权限编码 / 名称 / 资源 / 动作').fill('bi:dashboard:export');
-  await editor.getByLabel('选择权限 导出看板（bi:dashboard:export）').check();
+  await editor.getByLabel('选择权限 BI 看板 导出（bi:dashboard:export）').check();
   await tab('版本概览');
   await expect(editor).toContainText('1 范围授权');
   await publish.click();
@@ -452,7 +456,7 @@ for (const width of [320, 390, 657]) {
       await editor.getByRole('button', { name: '更多页签（权限类型）' }).click();
       await page.getByRole('option', { name: 'FILE', exact: true }).click();
       await expect(editor.getByRole('tab', { name: 'FILE', exact: true })).toHaveAttribute('aria-selected', 'true');
-      await editor.getByRole('checkbox', { name: /选择权限 预览文件/ }).check();
+      await editor.getByRole('checkbox', { name: /选择权限 归档分类标记/ }).check();
       await editor.getByRole('button', { name: '更多页签（发布版本配置）' }).click();
       await page.getByRole('option', { name: '版本概览', exact: true }).click();
     } else {
@@ -620,18 +624,19 @@ test('窄屏授权分页用键盘往返时页码保持可见，鼠标翻页回�
   await choose(page, role, '超级管理员（SUPER_ADMIN）');
   const search = editor.getByRole('textbox', { name: '查找权限编码 / 名称 / 资源 / 动作' });
   const setPage = editor.getByRole('checkbox', { name: '全选本页记录' });
-  const read = editor.getByLabel('选择权限 读取数据集（bi:dataset:read）');
+  const read = editor.getByLabel('选择权限 查看 Agent 审批（agent:approval:read）');
   const dashboard = editor.getByLabel('选择权限 查看数据驾驶舱（bi:dashboard:view）');
+  await search.fill('bi:dashboard:view');
   await expect(dashboard).not.toBeChecked();
-  await search.fill('bi:');
+  await search.fill('agent:approval:');
   await read.check();
-  await search.fill('工作流运行');
+  await search.fill('workflow:run:form-');
   await setPage.check();
-  await expect(editor).toContainText('已勾选 4 条角色权限授权');
+  await expect(editor).toContainText('已勾选 5 条角色权限授权');
   await search.clear();
   await expect(read).toBeChecked();
   const first = editor.getByRole('listitem', { name: '1', exact: true });
-  const last = editor.getByRole('listitem', { name: '9', exact: true });
+  const last = editor.getByRole('listitem', { name: '41', exact: true });
   const keyboard = async (item: typeof first) => {
     await item.press('Enter');
     await expect(item).toHaveClass(/ant-pagination-item-active/);
@@ -648,7 +653,7 @@ test('窄屏授权分页用键盘往返时页码保持可见，鼠标翻页回�
   };
   await keyboard(last);
   await setPage.check();
-  await expect(editor).toContainText('已勾选 9 条角色权限授权');
+  await expect(editor).toContainText('已勾选 7 条角色权限授权');
   await keyboard(first);
   // The whole focus outline should clear the fixed drawer footer.
   await expect
@@ -663,12 +668,13 @@ test('窄屏授权分页用键盘往返时页码保持可见，鼠标翻页回�
   await expect(read).toBeChecked();
   await expect(setPage).toHaveJSProperty('indeterminate', true);
   await last.click();
-  await expect(editor.getByLabel('选择权限 数据接入（data-exchange:job:read）')).toBeInViewport();
+  await expect(editor.getByLabel('选择权限 编辑工作流模板（workflow:template:edit）')).toBeInViewport();
   await expect(setPage).toBeChecked();
   await first.click();
   await expect(read).toBeInViewport();
   await choose(page, role, '成员（MEMBER）');
   await expect(read).not.toBeChecked();
+  await search.fill('bi:dashboard:view');
   await expect(dashboard).toBeChecked();
   await editor.getByRole('button', { name: '取消发布' }).click();
   await page.getByRole('button', { name: '放弃修改' }).click();

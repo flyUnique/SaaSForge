@@ -13,6 +13,7 @@
     "check:prototype": "node ../scripts/check-frontend-prototype-manifest.mjs",
     "generate:prototype": "node ../scripts/generate-frontend-prototype-manifest.mjs",
     "generate:prototype-menu": "node ../scripts/generate-frontend-prototype-menu.mjs",
+    "generate:prototype-permissions": "node ../scripts/generate-frontend-prototype-permissions.mjs",
     "generate:prototype-pages": "node ../scripts/generate-frontend-prototype-pages.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "preview:prototype": "node preview/serve-prototype.mjs",

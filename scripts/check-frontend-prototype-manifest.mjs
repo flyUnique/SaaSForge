@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { permissionOutput, permissionSource } from './generate-frontend-prototype-permissions.mjs';
 
 const root = resolve(import.meta.dirname, '..');
+if (readFileSync(permissionOutput, 'utf8') !== permissionSource()) {
+  throw new Error('Regenerate the permission directory with node scripts/generate-frontend-prototype-permissions.mjs');
+}
 const manifestPath = resolve(root, 'admin-web/preview/prototype-manifest.json');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 const menuManifest = JSON.parse(readFileSync(resolve(root, 'admin-web/preview/prototype-menu-manifest.json'), 'utf8'));

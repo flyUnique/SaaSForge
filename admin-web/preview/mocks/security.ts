@@ -1,60 +1,24 @@
-import type { IamPermission } from '../../../packages/platform-console/src/shared/api/iamApi';
+import type {
+  IamPermission,
+  IamPermissionUpdatePayload
+} from '../../../packages/platform-console/src/shared/api/iamApi';
 import {
   isApiKeyEnabledPermission,
   normalizePermissionCodes,
   selectAllowedPermissionCodes
 } from '../../../packages/platform-console/src/features/permissions/apiKeyPermissions';
 import { apps, consoleApp } from './tenants';
-import {
-  businessMenuDefinitions,
-  platformMenuDefinitions,
-  type MenuDefinition
-} from '../../../packages/platform-console/src/iam/consoleMenuCatalog';
+import { permissionSeeds } from './permissionSeeds';
 import { matchesFields, MockFailure, pageOf, record, withinRange, type DemoRequest, type Fields } from './runtime';
 
 const now = () => new Date().toISOString();
 const ago = (hours: number) => new Date(Date.now() - hours * 3600000).toISOString();
 
-function permissionDirectory(appId: string, nextId: () => string) {
-  const entries: IamPermission[] = [];
-  function add(permissionType: IamPermission['permissionType'], permissionCode: string, permissionName: string) {
-    if (entries.some((entry) => entry.permissionCode === permissionCode)) return;
-    const parts = permissionCode.split(':');
-    const actionCode = parts.pop() ?? '';
-    const apiKeyEnabled = permissionType === 'API' && ['view', 'read', 'list', 'export'].includes(actionCode);
-    entries.push({
-      appId,
-      metadataScope: 'APP',
-      permissionType,
-      permissionName,
-      permissionCode,
-      actionCode,
-      permissionId: nextId(),
-      resourceCode: parts.join(':'),
-      status: 'ACTIVE',
-      createdAt: ago(48),
-      updatedAt: ago(6),
-      apiKeyEnabled,
-      apiKeyRiskLevel: apiKeyEnabled ? 'LOW' : 'FORBIDDEN'
-    });
-  }
-  add('API', 'bi:dashboard:view', '查看数据驾驶舱');
-  add('API', 'bi:dashboard:export', '导出看板');
-  add('API', 'bi:dataset:read', '读取数据集');
-  add('DATA', 'iam:organization:scope', '组织数据范围');
-  add('FILE', 'file:asset:preview', '预览文件');
-  function visit(item: MenuDefinition) {
-    for (const code of item.requiredPermissions ?? (item.permissionCode ? [item.permissionCode] : [])) {
-      add('MENU', code.replace(/:[^:]+$/, ':*'), item.label);
-      if (!code.endsWith(':*')) add('API', code, item.label);
-    }
-    for (const code of item.actionPermissionCodes ?? [])
-      add('BUTTON', code, item.label + ' · ' + code.split(':').pop());
-    item.children?.forEach(visit);
-  }
-  [...businessMenuDefinitions, ...platformMenuDefinitions].forEach(visit);
-  return entries;
-}
+// Extra classifications are explicit examples owned by the demo App, not menu-derived grants.
+const demoPermissions: typeof permissionSeeds = [
+  ['iam:organization:scope', '组织数据范围', 'DATA', '演示组织的数据范围', 'FORBIDDEN', 'APP'],
+  ['demo:archive:classify', '归档分类标记', 'FILE', '仅用于目录展示，不控制文件访问', 'FORBIDDEN', 'APP']
+];
 
 function event(action: string, resourceType: string, id: string, index: number, hours: number) {
   const failure = index % 5 === 0;
@@ -81,10 +45,32 @@ function event(action: string, resourceType: string, id: string, index: number, 
 }
 
 export function createPermissionCatalog() {
-  let sequence = 310;
+  const permissions = [...permissionSeeds, ...demoPermissions].map<IamPermission>(
+    ([permissionCode, permissionName, permissionType, description, apiKeyRiskLevel, metadataScope], index) => {
+      const split = permissionCode.lastIndexOf(':');
+      return {
+        permissionId: String(310 + index),
+        permissionCode,
+        permissionName,
+        permissionType,
+        description,
+        metadataScope,
+        appId: metadataScope === 'APP' ? consoleApp.appId : undefined,
+        resourceCode: permissionCode.slice(0, split),
+        actionCode: permissionCode.slice(split + 1),
+        status: 'ACTIVE',
+        apiKeyEnabled: apiKeyRiskLevel !== 'FORBIDDEN',
+        apiKeyRiskLevel,
+        createdAt: ago(48),
+        updatedAt: ago(6)
+      };
+    }
+  );
   const catalogs = apps.map(({ appId }) => ({
     appId,
-    entries: permissionDirectory(appId, () => String(sequence++))
+    entries: permissions
+      .filter((entry) => entry.metadataScope === 'GLOBAL' || entry.appId === appId)
+      .sort((a, b) => (a.permissionCode < b.permissionCode ? -1 : a.permissionCode > b.permissionCode ? 1 : 0))
   }));
   return (appId: string) => record(catalogs, (catalog) => catalog.appId === appId).entries;
 }
@@ -92,7 +78,7 @@ export function createPermissionCatalog() {
 export type PermissionCatalog = ReturnType<typeof createPermissionCatalog>;
 
 // Match IamAccessManagementService when the editor submits only the API Key toggle.
-function updatePermission(item: Fields, body: Fields) {
+function updatePermission(item: IamPermission, body: IamPermissionUpdatePayload) {
   const enabled =
     body.apiKeyEnabled ?? (body.apiKeyRiskLevel == null ? item.apiKeyEnabled : body.apiKeyRiskLevel !== 'FORBIDDEN');
   const previousRisk = item.apiKeyEnabled && item.apiKeyRiskLevel !== 'FORBIDDEN' ? item.apiKeyRiskLevel : undefined;
@@ -100,7 +86,17 @@ function updatePermission(item: Fields, body: Fields) {
   if (enabled && (body.permissionType ?? item.permissionType) !== 'API')
     throw new MockFailure('只有 API 动作允许 API Key 授权');
   if (enabled === (risk === 'FORBIDDEN')) throw new MockFailure('API Key 授权与风险等级不一致');
-  return Object.assign(item, body, { apiKeyEnabled: enabled, apiKeyRiskLevel: risk, updatedAt: now() });
+  return Object.assign(item, {
+    permissionCode: body.permissionCode ?? item.permissionCode,
+    permissionName: body.permissionName ?? item.permissionName,
+    permissionType: body.permissionType ?? item.permissionType,
+    resourceCode: body.resourceCode ?? item.resourceCode,
+    actionCode: body.actionCode ?? item.actionCode,
+    description: body.description,
+    apiKeyEnabled: enabled,
+    apiKeyRiskLevel: risk,
+    updatedAt: now()
+  });
 }
 
 export function createSecurity(tenantId: string, permissionsFor: PermissionCatalog, currentGrants: () => string[]) {
@@ -109,7 +105,7 @@ export function createSecurity(tenantId: string, permissionsFor: PermissionCatal
     const type = ['workflow.run.start', 'report.snapshot.create', 'iam.role.update'][index % 3];
     return event(type, type.split('.')[0], String(101 + index), index + 1, index);
   });
-  const keys: Fields[] = ['报表只读', '临时同步', '过期调试'].map((keyName, i) => ({
+  const keys: Fields[] = ['回执只读', '临时同步', '过期调试'].map((keyName, i) => ({
     keyName,
     tenantId,
     apiKeyId: String(i + 1),
@@ -118,7 +114,7 @@ export function createSecurity(tenantId: string, permissionsFor: PermissionCatal
     keyLast4: '000' + i,
     keyType: 'SHORT_TERM',
     status: ['ACTIVE', 'DISABLED', 'EXPIRED'][i],
-    permissionCodes: ['bi:dashboard:view'],
+    permissionCodes: ['metadata-release:receiver:read'],
     allowedIpCidrs: [],
     riskLevel: 'LOW',
     expiresAt: ago(i === 2 ? 1 : -168),

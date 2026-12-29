@@ -27,7 +27,7 @@ test('密钥表单纠正网段后一次确认进入权限，保存后保留白�
   await next.click();
   const permissions = page.getByRole('dialog', { name: '配置 API Key 权限' });
   await expect(permissions).toBeVisible();
-  await permissions.getByRole('checkbox', { name: '查看数据驾驶舱' }).check();
+  await permissions.getByRole('checkbox', { name: '查询元数据接收回执' }).check();
   await permissions.getByRole('button', { name: /确\s*定/ }).click();
   await page.getByRole('button', { name: '我已保存' }).click();
   await expect(page.getByRole('row').filter({ hasText: '日报白名单' })).toContainText('192.0.2.0/24');
@@ -36,8 +36,8 @@ test('密钥表单纠正网段后一次确认进入权限，保存后保留白�
 
 test('窄屏密钥菜单取消撤销后回到原按钮，确认撤销后回到可用的刷新入口', async ({ homePage: page }) => {
   await openKeys(page);
-  const row = page.getByRole('row').filter({ hasText: '报表只读' });
-  const more = row.getByRole('button', { name: /更多操作 报表只读/ });
+  const row = page.getByRole('row').filter({ hasText: '回执只读' });
+  const more = row.getByRole('button', { name: /更多操作 回执只读/ });
   const revoke = page.getByRole('menuitem', { name: /撤销/ });
   const dialog = page.getByRole('dialog', { name: /撤销 API Key/ });
   await more.press('Enter');
@@ -56,7 +56,7 @@ test('窄屏密钥菜单取消撤销后回到原按钮，确认撤销后回到�
 
 test('窄屏密钥编辑、权限和重置逐一关闭后仍能从行菜单继续操作', async ({ homePage: page }) => {
   await openKeys(page);
-  const more = page.getByRole('button', { name: /更多操作 报表只读/ });
+  const more = page.getByRole('button', { name: /更多操作 回执只读/ });
   for (const [action, title] of [
     ['编辑', '编辑 API Key'],
     ['配置权限', '配置 API Key 权限'],
@@ -73,8 +73,8 @@ test('窄屏密钥编辑、权限和重置逐一关闭后仍能从行菜单继�
 
 test('平台配置的窄屏密钥菜单用键盘停启、重置并回到原行', async ({ consolePage: page }) => {
   await openKeys(page);
-  const row = page.getByRole('row').filter({ hasText: '报表只读' });
-  const more = row.getByRole('button', { name: /更多操作 报表只读/ });
+  const row = page.getByRole('row').filter({ hasText: '回执只读' });
+  const more = row.getByRole('button', { name: /更多操作 回执只读/ });
   const first = page.getByRole('menuitem', { name: /编辑/ });
   await more.press('ArrowDown');
   await expect(more).toHaveAttribute('aria-expanded', 'true');
@@ -167,9 +167,9 @@ test('停用密钥编辑和修改权限不自动启用，重置后启用且沿�
   const configure = row.getByRole('button', { name: '配置权限 临时同步' });
   await configure.click();
   const permissions = page.getByRole('dialog', { name: '配置 API Key 权限' });
-  const original = permissions.getByRole('checkbox', { name: '查看数据驾驶舱' });
+  const original = permissions.getByRole('checkbox', { name: '查询元数据接收回执' });
   await expect(original).toBeChecked();
-  const second = permissions.getByRole('checkbox', { name: '导出看板' });
+  const second = permissions.getByRole('checkbox', { name: 'MCP 加法工具调用' });
   await second.check();
   await permissions.getByRole('button', { name: /确\s*定/ }).click();
   await expect(permissions).toHaveCount(0);
@@ -200,7 +200,7 @@ test('场景密钥首次设定到期时间后不可选择不会生效的不设�
   await expect(create.getByRole('radio', { name: '不设置' })).toBeChecked();
   await create.getByRole('button', { name: /确\s*定/ }).click();
   const scope = page.getByRole('dialog', { name: '配置 API Key 权限' });
-  await scope.getByRole('checkbox', { name: '查看数据驾驶舱' }).check();
+  await scope.getByRole('checkbox', { name: '查询元数据接收回执' }).check();
   await scope.getByRole('button', { name: /确\s*定/ }).click();
   await page.getByRole('button', { name: '我已保存' }).click();
   const edit = page.getByRole('button', { name: '编辑 期限回查' });
@@ -227,9 +227,9 @@ test('场景密钥首次设定到期时间后不可选择不会生效的不设�
 test('已打开的重置窗口跨过到期时间时不得签发失效密钥，重开才可指定新期限', async ({ homePage: page }) => {
   await page.locator('button[title="常飞"]').click();
   await page.getByRole('menuitem', { name: '账号安全' }).click();
-  const reset = page.getByRole('button', { name: '重置 报表只读' });
+  const reset = page.getByRole('button', { name: '重置 回执只读' });
   await reset.click();
-  const dialog = page.getByRole('dialog', { name: '重置 API Key“报表只读”？' });
+  const dialog = page.getByRole('dialog', { name: '重置 API Key“回执只读”？' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('radiogroup')).toHaveCount(0);
   await page.clock.setFixedTime(Date.now() + 8 * 86400000);
