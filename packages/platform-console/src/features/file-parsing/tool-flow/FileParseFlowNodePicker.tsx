@@ -37,14 +37,20 @@ export function FileParseFlowNodePicker({
   useLayoutEffect(() => {
     const measure = () => {
       const bounds = container?.getBoundingClientRect();
-      const width = bounds?.width || 900,
-        height = bounds?.height || 600;
+      // The modal zoom transforms the viewport rect without resizing the layout.
+      // Position in layout pixels so the picker stays usable when the zoom ends.
+      const width = container?.clientWidth || bounds?.width || 900,
+        height = container?.clientHeight || bounds?.height || 600;
       const popupWidth = Math.max(160, Math.min(360, width - 16));
       const maxHeight = Math.max(120, Math.min(440, height - 16));
-      const x = anchor
-        ? anchor.x - (bounds?.left ?? 0)
-        : (width - popupWidth) / 2;
-      const y = anchor ? anchor.y - (bounds?.top ?? 0) : 58;
+      const x =
+        anchor && bounds?.width
+          ? ((anchor.x - bounds.left) * width) / bounds.width
+          : (width - popupWidth) / 2;
+      const y =
+        anchor && bounds?.height
+          ? ((anchor.y - bounds.top) * height) / bounds.height
+          : 58;
       setPosition({
         width: popupWidth,
         maxHeight,

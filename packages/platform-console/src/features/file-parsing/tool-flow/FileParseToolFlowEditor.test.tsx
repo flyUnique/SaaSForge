@@ -630,3 +630,31 @@ it('keeps retries outside the selected Tool version contract in local editor sta
   expect(onChange).toHaveBeenCalledTimes(1);
   expect(onChange.mock.lastCall?.[0].body.retry).toEqual({ maxAttempts: 1 });
 });
+
+it('sizes quick-add in the layout space when the stage modal is still scaling', async () => {
+  render(
+    <FileParseToolFlowEditor
+      value={{
+        schemaVersion: 'file-parse-tool-flow/v1',
+        body: createFlowNode('SEQUENCE', 'root')
+      }}
+      onChange={vi.fn()}
+    />
+  );
+  const host = screen.getByRole('region', { name: 'Stage Tool Flow 编辑器' });
+  Object.defineProperties(host, {
+    clientWidth: { value: 640 },
+    clientHeight: { value: 700 },
+    getBoundingClientRect: { value: () => new DOMRect(0, 0, 128, 140) }
+  });
+  const add = screen.getByRole('button', { name: '添加节点' });
+  add.getBoundingClientRect = () => new DOMRect(28, 2, 12, 6);
+  await userEvent.click(add);
+  const picker = screen.getByRole('dialog', { name: '选择 Flow 节点' });
+  expect(picker).toHaveStyle({
+    width: '360px',
+    left: '140px',
+    top: '80px',
+    'max-height': '440px'
+  });
+});

@@ -1119,3 +1119,22 @@ test('表达式输入逐字改名保持焦点和行序，重复名称不能覆�
   await button('删除输入 input_2').click();
   await expect(add).toBeFocused();
 });
+
+test('编排弹窗缩放中打开添加节点，展开后不丢失节点选项', async ({ consolePage: page }) => {
+  const { flow, button } = await editFlow(page, true);
+  // Hold a frame of the dialog zoom. Transforms do not emit a ResizeObserver update.
+  const zoom = await page.addStyleTag({
+    content: '.file-parse-flow-designer { transform:scale(.18); transform-origin:top left; }'
+  });
+  await button('添加节点').press('Enter');
+  const picker = flow.getByRole('dialog', { name: '选择 Flow 节点' });
+  await expect(picker.getByRole('searchbox')).toBeFocused();
+  await zoom.evaluate((element) => {
+    element.parentNode?.removeChild(element);
+  });
+  const sequence = button('选择 SEQUENCE 节点');
+  await expect(sequence).toBeInViewport({ ratio: 0.99, timeout: 3000 });
+  await sequence.click();
+  await expect(picker).toBeHidden();
+  await expect(flow.getByRole('textbox', { name: '节点 ID' })).toHaveValue('sequence_1');
+});
