@@ -238,7 +238,7 @@ export const FileParseToolFlowEditor = forwardRef<
     onEdit?.();
     emit(next);
   }
-  function selectNode(key: string, focusCanvas = true) {
+  function selectNode(key: string, focusCanvas = true, field?: FlowEditorProblem['field']) {
     setPicker(undefined);
     setSelected(key);
     if (key !== owner) setFormEpoch((current) => current + 1);
@@ -246,6 +246,12 @@ export const FileParseToolFlowEditor = forwardRef<
     setMobilePanel('properties');
     setInsertion(undefined);
     if (focusCanvas) canvas.current?.focus(key);
+    requestAnimationFrame(() => {
+      const panel = inspector.current;
+      panel?.scrollTo?.({ top: 0 });
+      const target = field && panel?.querySelector<HTMLInputElement>('[data-flow-field="' + field + '"]');
+      (target || panel)?.focus();
+    });
   }
   function update(next: FileParseFlowNode) {
     apply(
@@ -311,10 +317,6 @@ export const FileParseToolFlowEditor = forwardRef<
         )
       );
       selectNode(keys.current.get(next), false);
-      if (picker)
-        requestAnimationFrame(() =>
-          inspector.current?.focus({ preventScroll: true })
-        );
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '添加节点失败');
     }
@@ -375,13 +377,7 @@ export const FileParseToolFlowEditor = forwardRef<
     [draft, invalid, jsonDrafts, nameDrafts, owner]
   );
   function locate(problem: FlowEditorProblem) {
-    selectNode(problem.key);
-    requestAnimationFrame(() => {
-      const panel = inspector.current;
-      panel?.scrollTo?.({ top: 0 });
-      const target = problem.field && panel?.querySelector<HTMLInputElement>('[data-flow-field="' + problem.field + '"]');
-      (target || panel)?.focus();
-    });
+    selectNode(problem.key, true, problem.field);
   }
   function validate() {
     const found = issues;

@@ -34,43 +34,46 @@ function renderCard(cell: Cell) {
   card.style.width = `${data.width}px`;
   card.style.height = `${data.height}px`;
   card.style.paddingRight = '24px';
-  const icon = document.createElement('span');
-  icon.className = 'file-parse-flow-card__icon';
-  icon.textContent = data.synthetic ? '✓' : presentation.icon;
-  const copy = document.createElement('div');
-  copy.className = 'file-parse-flow-card__copy';
-  const title = document.createElement('strong');
-  title.textContent = data.label;
-  title.title = data.label;
-  const detail = document.createElement('small');
-  detail.textContent = data.detail;
-  detail.title = data.detail;
-  copy.append(title, detail);
+  const configure = document.createElement('button');
+  configure.type = 'button';
+  configure.setAttribute('aria-label', `配置 ${data.label} ${data.detail}`);
+  configure.title = `${data.detail} · ${data.label}`;
+  configure.addEventListener('click', (event) => {
+    // X6 handles pointer clicks on draggable cards, including its drag threshold.
+    if (!data.sequenceScope && event.detail !== 0) return;
+    event.stopPropagation();
+    data.onSelect();
+  });
   if (data.sequenceScope) {
-    const configure = document.createElement('button');
-    configure.type = 'button';
     configure.className = 'file-parse-flow-card__configure';
     configure.textContent = data.label;
-    configure.setAttribute('aria-label', `配置 ${data.label} ${data.detail}`);
     configure.title = `${data.detail} · 配置步骤与输出`;
     for (const type of ['pointerdown', 'mousedown', 'touchstart']) {
       configure.addEventListener(type, (event) => event.stopPropagation());
     }
-    configure.addEventListener('click', (event) => {
-      event.stopPropagation();
-      data.onSelect();
-    });
     const order = document.createElement('small');
     order.className = 'file-parse-flow-card__order';
     order.textContent = '默认顺序';
     card.append(configure, order);
-  } else card.append(icon, copy);
+  } else {
+    const icon = document.createElement('span');
+    icon.className = 'file-parse-flow-card__icon';
+    icon.textContent = presentation.icon;
+    configure.className = 'file-parse-flow-card__copy';
+    const title = document.createElement('strong');
+    title.textContent = data.label;
+    const detail = document.createElement('small');
+    detail.textContent = data.detail;
+    configure.append(title, detail);
+    card.append(icon, configure);
+  }
   if (data.editable) {
     const add = document.createElement('button');
     add.type = 'button';
     add.textContent = '+';
     add.className = 'file-parse-flow-card__add';
-    add.setAttribute('aria-label', `在 ${data.detail || data.label} 添加节点`);
+    const location = data.synthetic ? `${data.detail} 的${data.label}` : data.detail;
+    add.setAttribute('aria-label', `在 ${location} 添加节点`);
     add.title = data.type === 'TOOL' ? '添加后续步骤' : '添加内部步骤';
     for (const type of ['pointerdown', 'mousedown', 'touchstart']) {
       add.addEventListener(type, (event) => event.stopPropagation());
@@ -323,6 +326,19 @@ export const FileParseFlowCanvas = forwardRef<
     }
     if (!viewport.current) fit();
   }, [projection, selected, disabled]);
+  function revealControl(target: HTMLElement) {
+    const host = shell.current;
+    if (!host || !target.matches(':focus-visible')) return;
+    const bounds = host.getBoundingClientRect();
+    const rect = target.getBoundingClientRect();
+    const dx = rect.left < bounds.left || rect.right > bounds.right
+      ? (bounds.left + bounds.right - rect.left - rect.right) / 2
+      : 0;
+    const dy = rect.top < bounds.top || rect.bottom > bounds.bottom
+      ? (bounds.top + bounds.bottom - rect.top - rect.bottom) / 2
+      : 0;
+    if (dx || dy) graph.current?.translateBy(dx, dy);
+  }
   const zoomButton = (direction: '缩小' | '放大') => {
     const shrink = direction === '缩小';
     const atLimit = shrink
@@ -350,7 +366,11 @@ export const FileParseFlowCanvas = forwardRef<
       aria-label="Flow 画布（可局部滚动）"
       tabIndex={0}
     >
-      <div ref={shell} className="file-parse-flow-canvas-viewport">
+      <div
+        ref={shell}
+        className="file-parse-flow-canvas-viewport"
+        onFocusCapture={(event) => revealControl(event.target)}
+      >
         <div ref={container} className="file-parse-flow-canvas" />
       </div>
       <div className="file-parse-flow-canvas-tools" aria-label="画布工具栏">

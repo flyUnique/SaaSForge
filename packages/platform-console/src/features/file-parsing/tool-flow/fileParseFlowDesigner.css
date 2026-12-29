@@ -189,6 +189,13 @@
 .file-parse-flow-card__copy {
   flex: 1;
   min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  padding: 0;
+  cursor: pointer;
 }
 .file-parse-flow-card__copy strong,
 .file-parse-flow-card__copy small {
@@ -577,6 +584,7 @@
   font-size: 12px;
   cursor: pointer;
 }
+.file-parse-flow-card__copy:focus-visible,
 .file-parse-flow-card__configure:focus-visible {
   outline: 2px solid #2563eb;
   outline-offset: 2px;

@@ -434,7 +434,7 @@ test('嵌套画布自动布局与适应后每个加号均可直接点中，顺�
         return button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
       })
     );
-  for (const [index, name] of ['root', '顺序输出'].entries()) {
+  for (const [index, name] of ['root', 'sequence_1 的顺序输出'].entries()) {
     await button(`在 ${name} 添加节点`).click();
     await button('选择 SEQUENCE 节点').click();
     await expect(flow.getByRole('textbox', { name: '节点 ID' })).toHaveValue(`sequence_${index + 1}`);
@@ -447,4 +447,95 @@ test('嵌套画布自动布局与适应后每个加号均可直接点中，顺�
   }
   await preview.click();
   await expect(flow.getByRole('region', { name: 'Flow 预览结果' })).toContainText('静态节点 3 · 动态节点 3');
+});
+
+test('键盘选中画布与结构列表的节点后进入对应属性，鼠标点击和新增同样可继续编辑', async ({ consolePage: page }) => {
+  const { flow, button } = await editFlow(page, true);
+  const inspector = flow.getByRole('region', { name: 'Flow 属性' });
+  const inspect = async (value: string) => {
+    await expect(inspector.getByRole('textbox', { name: '节点 ID' })).toHaveValue(value);
+    await expect(inspector).toBeFocused();
+    await expect(inspector).toBeInViewport();
+  };
+  await button('配置 流程步骤 root').press('Enter');
+  await inspect('root');
+  await flow.getByText('节点库', { exact: true }).click();
+  const library = flow.getByRole('region', { name: 'Flow 节点库' });
+  await library.getByRole('button', { name: '添加 SEQUENCE 节点' }).click();
+  await inspect('sequence_1');
+  await flow.getByText('节点库', { exact: true }).click();
+  await button('选择节点 root SEQUENCE').press('Space');
+  await inspect('root');
+  const canvas = () => flow.getByText('画布', { exact: true }).click();
+  await canvas();
+  await button('配置 步骤组 sequence_1').press('Space');
+  await inspect('sequence_1');
+  await canvas();
+  await button('配置 流程步骤 root').click();
+  await inspect('root');
+  await canvas();
+  await button('配置 顺序输出 sequence_1').click();
+  await inspect('sequence_1');
+});
+
+test('按 Tab 访问放大画布自动平移到焦点，输出节点加号根据所属步骤区分', async ({ consolePage: page }) => {
+  const { flow, button } = await editFlow(page, true);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await button('在 root 添加节点').click();
+  await button('选择 SEQUENCE 节点').click();
+  await flow.getByText('画布', { exact: true }).click();
+  await button('在 sequence_1 添加节点').click();
+  await button('选择 SEQUENCE 节点').click();
+  await flow.getByText('画布', { exact: true }).click();
+  const canvas = flow.getByRole('region', { name: /Flow 画布/ });
+  const plus = button('放大');
+  for (let i = 0; i < 18 && (await plus.isEnabled()); i++) await plus.click();
+  const scale = flow.getByLabel('画布缩放比例');
+  await expect(scale).toHaveText('200%');
+  const buttons = canvas.getByRole('button', { name: /^配置 |^在 .* 添加节点$/ });
+  await expect(buttons).toHaveCount(10);
+  await canvas.focus();
+  for (const target of await buttons.all()) {
+    await page.keyboard.press('Tab');
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport();
+    await target.click({ trial: true });
+    await expect(scale).toHaveText('200%');
+  }
+  await button('适应画布').click();
+  for (const owner of ['sequence_1', 'sequence_2']) {
+    const add = button(`在 ${owner} 的顺序输出 添加节点`);
+    await add.click();
+    await flow.getByRole('searchbox', { name: '搜索可添加的 Flow 节点' }).press('Escape');
+    await expect(add).toBeFocused();
+  }
+});
+
+test('桌面画布拖动保留选中项与节点配置，自动布局恢复位置后仍可点击属性', async ({ consolePage: page }) => {
+  const { flow, button } = await editFlow(page, false);
+  await button('在 root 添加节点').click();
+  await button('选择 SEQUENCE 节点').click();
+  const id = flow.getByRole('textbox', { name: '节点 ID' });
+  await expect(id).toHaveValue('sequence_1');
+  await button('配置 流程步骤 root').click();
+  await expect(id).toHaveValue('root');
+  const step = button('配置 步骤组 sequence_1');
+  const position = () =>
+    step.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+    });
+  await button('适应画布').click();
+  const original = await position();
+  await page.mouse.move(original.x, original.y);
+  await page.mouse.down();
+  await page.mouse.move(original.x + 55, original.y + 24, { steps: 12 });
+  await page.mouse.up();
+  await expect.poll(async () => (await position()).x - original.x).toBeGreaterThan(32);
+  await expect(id).toHaveValue('root');
+  await button('自动布局').click();
+  await expect.poll(position).toEqual(original);
+  await step.click();
+  await expect(id).toHaveValue('sequence_1');
+  await expect(flow.getByRole('region', { name: 'Flow 属性' })).toBeFocused();
 });

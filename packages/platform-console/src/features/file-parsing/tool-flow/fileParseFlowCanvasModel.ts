@@ -213,7 +213,7 @@ export function projectFileParseFlow(
       key: joinKey,
       ownerKey: key,
       label: joinLabel,
-      detail: '',
+      detail: own.detail,
       type: node.type,
       synthetic: true,
       x: (width - 128) / 2,
