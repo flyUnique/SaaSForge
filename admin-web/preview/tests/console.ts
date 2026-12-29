@@ -208,3 +208,10 @@ export async function watchVisibleDialog(dialog: Locator) {
     expect(frames).toHaveLength(1);
   };
 }
+
+/** Check both keyboard continuity and whether a closing overlay still blocks pointer input. */
+export async function expectReadyButton(button: Locator) {
+  await expect(button).toBeFocused();
+  await expect(button).toBeInViewport();
+  await button.click({ trial: true });
+}

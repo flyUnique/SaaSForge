@@ -1,7 +1,16 @@
 import { expect, type Page } from '@playwright/test';
 import { holdRead, interrupt } from './mockTransport';
 import { advance } from '../mocks/runtime';
-import { test, openMenu, choose, mockClipboard, switchTenant, selectMenu, currentTenantLabel } from './console';
+import {
+  test,
+  openMenu,
+  choose,
+  mockClipboard,
+  switchTenant,
+  selectMenu,
+  currentTenantLabel,
+  expectReadyButton
+} from './console';
 
 async function newProfile(page: Page) {
   await openMenu(page, '/platform/file-parsing/profiles');
@@ -216,7 +225,7 @@ for (const narrow of [true, false]) {
       await expect(open).toHaveAttribute('aria-expanded', 'false');
       await page.keyboard.press('Escape');
       await expect(drawer).toBeHidden();
-      await expect(edit).toBeFocused();
+      await expectReadyButton(edit);
       await edit.press('Enter');
       await fullEditor();
       const version = main.getByRole('button', { name: '版本信息' });

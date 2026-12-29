@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { choose, mockClipboard, selectMenu, test } from './console';
+import { choose, mockClipboard, selectMenu, test, expectReadyButton } from './console';
 import { openProviders, settings } from './credentialSettings';
 
 test.beforeEach(async ({ consolePage: page }) => openProviders(page));
@@ -283,7 +283,7 @@ for (const width of [390, 1366]) {
       else if (index === 2) await drawer.getByLabel('关闭', { exact: true }).click();
       else await page.keyboard.press('Escape');
       await expect(drawer).toBeHidden();
-      await expect(trigger).toBeFocused();
+      await expectReadyButton(trigger);
       await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     }
   });

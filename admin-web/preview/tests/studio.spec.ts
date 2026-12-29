@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, test, switchTenant } from './console';
+import { choose, openMenu, test, switchTenant, expectReadyButton } from './console';
 import { interrupt } from './mockTransport';
 
 export async function openStudio(page: Page) {
@@ -280,6 +280,7 @@ test('取消计划可继续编辑或放弃，重新建计划恢复默认值并�
   await detail.getByText('保存为停用').click();
   await expect(name).toBeHidden();
   await expect(detail).toContainText('暂停的计划');
+  await expectReadyButton(detail.getByRole('button', { name: '新建运行计划' }));
   const toggle = detail.getByLabel('暂停的计划启停');
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await page.keyboard.press('Escape');
@@ -630,6 +631,7 @@ test('共享别名绑定了其他租户的停用计划时不能解绑，影响�
   await detail.getByText('保存为停用').click();
   await expect(name).toBeHidden();
   await expect(detail).toContainText('演示组私有定时任务');
+  await expectReadyButton(detail.getByRole('button', { name: '新建运行计划' }));
   await page.keyboard.press('Escape');
   await expect(detail).toBeHidden();
   await main.getByRole('button', { name: '返回 Agent 管理' }).click();
@@ -676,6 +678,7 @@ test('已绑定停用计划的独立草稿不能删除，保留正文和操作�
   await detail.getByText('保存为停用').click();
   await expect(detail.getByLabel('计划名称', { exact: true })).toBeHidden();
   await expect(detail).toContainText('已停用');
+  await expectReadyButton(detail.getByRole('button', { name: '新建运行计划' }));
   await page.keyboard.press('Escape');
   await expect(detail).toBeHidden();
   await action('删除未提交草稿').click();

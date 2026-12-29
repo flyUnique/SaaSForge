@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choose, openMenu, test } from './console';
+import { choose, openMenu, test, expectReadyButton } from './console';
 
 test('沙箱配置绑定模板回显，校验与测试执行路由，复制新模板版本并禁用', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/sandbox-configs');
@@ -82,7 +82,9 @@ test('沙箱运行时游标翻页、按服务筛选、创建、暂停、恢复�
   const form = page.getByRole('dialog', { name: '确认终止沙箱' });
   await form.getByText('取消', { exact: true }).click();
   await expect(form).toBeHidden();
-  await drawer.getByText('终止沙箱', { exact: true }).click();
+  const terminate = drawer.getByRole('button', { name: '终止沙箱', exact: true });
+  await expectReadyButton(terminate);
+  await terminate.click();
   await form.locator('#sandbox-termination-reason').fill('验收完成');
   await form.getByRole('button', { name: '确认终止' }).click();
   await expect(drawer).toContainText('终止中');
