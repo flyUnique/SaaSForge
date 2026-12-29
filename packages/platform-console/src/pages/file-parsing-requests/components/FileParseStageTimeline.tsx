@@ -1,4 +1,4 @@
-import { Button, Card, Collapse, Descriptions, Empty, Flex, List, Select, Steps, Typography } from 'antd';
+import { Button, Card, Collapse, ConfigProvider, Descriptions, Empty, Flex, List, Select, Steps, Typography } from 'antd';
 import type { StepsProps } from 'antd';
 import { useState } from 'react';
 import type {
@@ -175,25 +175,29 @@ function StageReceipt({ item, requestId, narrow, retryLoading, onRetryStage }: {
         { key: 'error', label: '错误码', children: item.errorCode || '—' },
         { key: 'completed', label: '完成时间', children: formatDateTime(item.completedAt) }
       ]} />
-      <Collapse size="small" items={[{
-        key: item.receiptId,
-        label: '回执诊断',
-        children: (
-          <Flex vertical gap={8} className="file-parse-stage-timeline__diagnostic">
-            <Descriptions size="small" column={1} items={[
-              { key: 'receipt', label: '回执 ID', children: item.receiptId },
-              { key: 'invocation', label: 'invocationCode', children: item.invocationCode },
-              { key: 'created', label: '创建时间', children: formatDateTime(item.createdAt) },
-              { key: 'dispatched', label: '派发时间', children: formatDateTime(item.dispatchedAt) },
-              { key: 'deadline', label: '回调截止', children: formatDateTime(item.callbackDeadline) }
-            ]} />
-            <pre className="file-parse-stage-timeline__metrics">{JSON.stringify(item.safeMetrics, null, 2)}</pre>
-            {requestId && (
-              <StageFlowDetails key={`${requestId}:${item.receiptId}`} requestId={requestId} item={item} />
-            )}
-          </Flex>
-        )
-      }]} />
+      {/* The receipt grows as Flow data arrives. A fixed animated height can
+          scroll the clicked node out from under the pointer while expanding. */}
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <Collapse size="small" items={[{
+          key: item.receiptId,
+          label: '回执诊断',
+          children: (
+            <Flex vertical gap={8} className="file-parse-stage-timeline__diagnostic">
+              <Descriptions size="small" column={1} items={[
+                { key: 'receipt', label: '回执 ID', children: item.receiptId },
+                { key: 'invocation', label: 'invocationCode', children: item.invocationCode },
+                { key: 'created', label: '创建时间', children: formatDateTime(item.createdAt) },
+                { key: 'dispatched', label: '派发时间', children: formatDateTime(item.dispatchedAt) },
+                { key: 'deadline', label: '回调截止', children: formatDateTime(item.callbackDeadline) }
+              ]} />
+              <pre className="file-parse-stage-timeline__metrics">{JSON.stringify(item.safeMetrics, null, 2)}</pre>
+              {requestId && (
+                <StageFlowDetails key={`${requestId}:${item.receiptId}`} requestId={requestId} item={item} />
+              )}
+            </Flex>
+          )
+        }]} />
+      </ConfigProvider>
     </Flex>
   );
 }

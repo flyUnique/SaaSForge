@@ -14,6 +14,7 @@ import {
   type FileParseFlowStructure
 } from '../../../shared/api/fileParsingToolFlowRuntimeContract';
 import { FileParseFlowOwnerSummary } from './FileParseFlowOwnerSummary';
+import { usePageStepFocus } from '../../../shared/hooks/usePageStepFocus';
 import { QueryFeedback } from '../golden/GoldenFeedback';
 import { useFileParseFlowRuntime } from './useFileParseFlowRuntime';
 import {
@@ -52,16 +53,21 @@ function RuntimeSession({
   onLocateField
 }: Props) {
   const runtime = useFileParseFlowRuntime(target, onForbidden);
+  const refreshing =
+    runtime.flows.loading || runtime.structure.loading || runtime.nodes.loading;
+  const { pager: refreshControls } = usePageStepFocus(refreshing);
   return (
     <Card title="Tool Flow 执行诊断" size="small">
       <Space direction="vertical" style={{ width: '100%' }}>
-        <QueryFeedback query={runtime.flows} />
         {runtime.flows.data && !runtime.visibleFlows.length ? (
           <Empty description="当前页没有匹配的持久化 Tool Flow 实例。纯计算与普通 Processor 使用所属阶段或 Run/Case 的执行证明。" />
         ) : null}
         {runtime.visibleFlows.map((flow) => (
           <Space key={flow.flowId} wrap>
-            <Button onClick={() => runtime.openFlow(flow)}>
+            <Button
+              aria-pressed={runtime.flow?.flowId === flow.flowId}
+              onClick={() => runtime.openFlow(flow)}
+            >
               打开 Flow {flow.flowId}
             </Button>
             <Tag>{flow.state}</Tag>
@@ -75,6 +81,17 @@ function RuntimeSession({
           onChange={runtime.setPage}
           loading={runtime.flows.loading}
         />
+        <Space wrap {...refreshControls} aria-busy={refreshing}>
+          <QueryFeedback query={runtime.flows} />
+          {runtime.selectedFlowId && (
+            <Button
+              disabled={refreshing || !!runtime.flows.error}
+              onClick={runtime.flows.reload}
+            >
+              刷新执行状态
+            </Button>
+          )}
+        </Space>
         {runtime.flow ? (
           <>
             <FileParseFlowOwnerSummary owner={runtime.flow.owner} />
@@ -110,14 +127,6 @@ function RuntimeSession({
               >
                 返回根节点
               </Button>
-              <Button
-                onClick={() => {
-                  runtime.nodes.reload();
-                  runtime.flows.reload();
-                }}
-              >
-                刷新执行状态
-              </Button>
             </Space>
             <QueryFeedback query={runtime.nodes} />
             {runtime.nodes.data ? (
@@ -138,7 +147,10 @@ function RuntimeSession({
             {runtime.nodes.data?.items.map((node) => (
               <Card key={node.nodeId} size="small">
                 <Space wrap>
-                  <Button onClick={() => runtime.selectNode(node)}>
+                  <Button
+                    aria-pressed={runtime.node?.nodeId === node.nodeId}
+                    onClick={() => runtime.selectNode(node)}
+                  >
                     查看节点 {node.nodeId}
                   </Button>
                   <Tag>

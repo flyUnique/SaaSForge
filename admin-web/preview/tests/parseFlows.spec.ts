@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu } from './console';
+import { test, openMenu, expectReadyButton } from './console';
+import { holdRead, interrupt } from './mockTransport';
 
 const button = (page: Page, name: string | RegExp) => page.getByRole('button', { name, exact: true });
 
@@ -110,4 +111,59 @@ test('Golden 执行诊断按集合项定位来源，验证并定位结果字段'
   await expect(main).toContainText('原页 2 · 720 × 920');
   await button(page, '选择字段 /fields/code').click();
   await expect(main).toContainText('原页 1 · 720 × 920');
+});
+
+test('回执刷新、失败和重读都不会沿用旧节点正文，恢复后保留当前子节点条件', async ({ consolePage: page }) => {
+  const dialog = await requestDiagnosis(page, '101');
+  await button(page, '查看集合项 1 的节点').click();
+  const node = button(page, /^查看节点 /);
+  await expect(node).toHaveCount(1);
+  await node.click();
+  const read = button(page, '读取节点正文');
+  const body = page.getByRole('region', { name: '受保护节点正文' });
+  const refresh = button(page, '刷新执行状态');
+  const retry = dialog.getByRole('button', { name: '重试读取', exact: true });
+  await read.click();
+  await expect(body).toContainText('附件清单');
+  const resume = await holdRead(page, /\/stages\/\d+\/flows$/);
+  try {
+    await refresh.press('Enter');
+    await expect(body).toHaveCount(0);
+    await expect(read).toHaveCount(0);
+    await expect(refresh).toBeDisabled();
+    await expect(node).toHaveCount(0);
+  } finally {
+    await resume();
+  }
+  await expectReadyButton(refresh);
+  await expect(node).toHaveCount(1);
+  await expect(node).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog).toContainText('实例顺序 1');
+  await expect(body).toHaveCount(0);
+  await read.click();
+  await expect(body).toContainText('附件清单');
+  await interrupt(page, /\/stages\/\d+\/flows$/, 'send', 'GET');
+  await refresh.press('Enter');
+  await expectReadyButton(retry);
+  await expect(node).toHaveCount(0);
+  await expect(read).toHaveCount(0);
+  await expect(body).toHaveCount(0);
+  await retry.press('Enter');
+  await expectReadyButton(refresh);
+  await expect(node).toHaveCount(1);
+  await expect(node).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog).toContainText('实例顺序 1');
+  await expect(body).toHaveCount(0);
+  await read.click();
+  await expect(body).toContainText('附件清单');
+  await interrupt(page, /\/flows\/\d+\/nodes$/, 'send', 'GET');
+  await refresh.press('Enter');
+  await expect(retry).toBeVisible();
+  await expect(body).toHaveCount(0);
+  await expect(read).toHaveCount(0);
+  await retry.click();
+  await expect(node).toHaveCount(1);
+  await expect(node).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog).toContainText('实例顺序 1');
+  await expect(body).toHaveCount(0);
 });

@@ -296,3 +296,32 @@ it('shows Golden purpose and round with the actual Case side and root', async ()
     'ROOT root'
   );
 });
+
+it.each(['flow', 'node'])(
+  'retires the open details when the selected %s leaves the current read',
+  async (removed) => {
+    renderWithDesign(<FileParseFlowRuntime target={target} />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: '打开 Flow 20' })
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '查看节点 30' }));
+    await screen.findByText(/来源 ARTIFACT 501/);
+    if (removed === 'flow') {
+      vi.mocked(api.listFileParseFlowRuns).mockResolvedValue(runtimePage([]));
+    } else {
+      vi.mocked(api.listFileParseFlowNodes).mockResolvedValue(runtimePage([]));
+    }
+    fireEvent.click(screen.getByRole('button', { name: '刷新执行状态' }));
+    await screen.findByText(
+      removed === 'flow' ? /当前页没有匹配的持久化/ : /当前筛选下暂无节点实例/
+    );
+    expect(screen.queryByText(/来源 ARTIFACT 501/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: '读取节点正文' })
+    ).not.toBeInTheDocument();
+    expect(api.listFileParseFlowNodes).toHaveBeenCalledTimes(
+      removed === 'flow' ? 1 : 2
+    );
+    expect(api.listFileParseFlowItems).toHaveBeenCalledTimes(1);
+  }
+);

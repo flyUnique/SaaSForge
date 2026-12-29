@@ -17,8 +17,8 @@ export function useFileParseFlowRuntime(
 ) {
   const identity = JSON.stringify(target);
   const [pageNo, setPage] = useState(1),
-    [flow, setFlow] = useState<FileParseFlowSummary>(),
-    [node, setNode] = useState<FileParseFlowNodeView>();
+    [selectedFlowId, setFlowId] = useState<string>(),
+    [selectedNodeId, setNodeId] = useState<string>();
   const [nodeQuery, setNodeQuery] = useState<FileParseFlowNodeQuery>({
     pageNo: 1,
     pageSize: 100,
@@ -33,6 +33,20 @@ export function useFileParseFlowRuntime(
     ),
     onForbidden
   );
+  const visibleFlows =
+    flows.data?.items.filter((item) =>
+      target.kind === 'PRODUCTION'
+        ? item.owner.ownerKind !== 'DEBUG_CASE' &&
+          item.owner.requestId === target.requestId
+        : item.owner.ownerKind === 'DEBUG_CASE' &&
+          item.owner.runId === target.runId &&
+          item.owner.runCaseId === target.runCaseId &&
+          item.owner.side === target.side &&
+          (!target.rootCode || item.owner.rootCode === target.rootCode)
+    ) ?? [];
+  // A parent refresh must close its children until the selection is confirmed
+  // against the current result. Never fall back to a previous response.
+  const flow = visibleFlows.find((item) => item.flowId === selectedFlowId);
   const structure = useGoldenQuery(
     flow ? `${identity}:${flow.flowId}:structure` : null,
     useCallback(
@@ -52,46 +66,33 @@ export function useFileParseFlowRuntime(
     ),
     onForbidden
   );
-  const visibleFlows =
-    flows.data?.items.filter((item) =>
-      target.kind === 'PRODUCTION'
-        ? item.owner.ownerKind !== 'DEBUG_CASE' &&
-          item.owner.requestId === target.requestId
-        : item.owner.ownerKind === 'DEBUG_CASE' &&
-          item.owner.runId === target.runId &&
-          item.owner.runCaseId === target.runCaseId &&
-          item.owner.side === target.side &&
-          (!target.rootCode || item.owner.rootCode === target.rootCode)
-    ) ?? [];
   function openFlow(value: FileParseFlowSummary) {
-    setFlow(value);
-    setNode(undefined);
+    setFlowId(value.flowId);
+    setNodeId(undefined);
     setNodeQuery({ pageNo: 1, pageSize: 100, rootsOnly: true });
   }
   function queryNodes(query: FileParseFlowNodeQuery) {
-    setNode(undefined);
+    setNodeId(undefined);
     setNodeQuery(query);
   }
-  const currentFlow =
-    visibleFlows.find((value) => value.flowId === flow?.flowId) ?? flow;
-  const currentNode =
-    nodes.data?.items.find((value) => value.nodeId === node?.nodeId) ?? node;
+  const node = nodes.data?.items.find((item) => item.nodeId === selectedNodeId);
   return {
     flows,
     visibleFlows,
     pageNo,
     setPage: (page: number) => {
       setPage(page);
-      setFlow(undefined);
-      setNode(undefined);
+      setFlowId(undefined);
+      setNodeId(undefined);
     },
-    flow: currentFlow,
+    flow,
+    selectedFlowId,
     openFlow,
     structure,
     nodes,
-    node: currentNode,
+    node,
     nodeQuery,
-    selectNode: setNode,
+    selectNode: (value: FileParseFlowNodeView) => setNodeId(value.nodeId),
     queryNodes
   };
 }
