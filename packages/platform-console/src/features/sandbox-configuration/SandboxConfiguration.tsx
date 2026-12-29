@@ -319,6 +319,19 @@ export function SandboxConfiguration() {
     };
   }
 
+  // Keep the invoking button focusable while validation runs and a nested confirmation opens.
+  // Ant's loading state suppresses clicks, and runOperation also guards the submission lock.
+  function operationProps(kind: SandboxOperation, blocked = false) {
+    const loading = pending && operation === kind;
+    const unavailable = !canManage || blocked;
+    return {
+      loading,
+      'aria-busy': loading,
+      'aria-disabled': unavailable || pending,
+      disabled: unavailable || (pending && !loading)
+    };
+  }
+
   function runOperation(kind: SandboxOperation, perform: (isCurrent: () => boolean) => Promise<void>) {
     if (!drawer.open || !canManage || editor.isLocked()) return;
     setOperation(kind);
@@ -615,15 +628,15 @@ export function SandboxConfiguration() {
             style={{ marginBottom: 8, overflowWrap: 'anywhere', maxHeight: '25dvh', overflowY: 'auto' }} />}
           {conflict && <Alert type="warning" showIcon
             message="配置已被他人更新，草稿已保留。请重新载入最新配置后再发布。"
-            action={<Button onClick={reloadDraft} loading={pending && operation === 'reload'} disabled={pending}>
+            action={<Button aria-label="重新载入最新配置" onClick={reloadDraft} {...operationProps('reload')}>
               重新载入最新配置
             </Button>}
             style={{ marginBottom: 8 }}
           />}
           <Space wrap>
             <Button aria-label={canManage ? '关闭编辑' : '关闭详情'} disabled={pending} onClick={requestClose}>关闭</Button>
-            {canManage && <Button type="primary" aria-label="发布" loading={pending && operation === 'publish'}
-              disabled={pending || conflict || (drawer.kind === 'providerRoute' && !provider && !disablingRoute)}
+            {canManage && <Button type="primary" aria-label="发布"
+              {...operationProps('publish', conflict || (drawer.kind === 'providerRoute' && !provider && !disablingRoute))}
               onClick={() => void confirmAndPublish()}>发布</Button>}
           </Space>
         </> : undefined}
@@ -911,14 +924,16 @@ export function SandboxConfiguration() {
                   </Typography.Paragraph>
                   <Space style={{ marginBottom: 16 }}>
                     <Button
+                      aria-label="校验配置"
                       onClick={() => void checkRoute(false)}
-                      loading={pending && operation === 'validate'}
+                      {...operationProps('validate')}
                     >
                       校验配置
                     </Button>
                     <Button
+                      aria-label="测试连接"
                       onClick={() => void checkRoute(true)}
-                      loading={pending && operation === 'probe'}
+                      {...operationProps('probe')}
                     >
                       测试连接
                     </Button>

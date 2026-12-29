@@ -3,6 +3,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { createCredentialCatalog, createCredentialsDemo } from '../mocks/credentials';
 import { localOpenSandboxRoute, openSandbox } from '../mocks/openSandbox';
 import { createSandboxCatalog, createSandboxConfig } from '../mocks/sandboxConfig';
+import { interrupt } from './mockTransport';
 import { choose, openMenu, selectMenu, switchTenant, test } from './console';
 
 // The service frames each immutable definition field by its UTF-8 byte length.
@@ -430,4 +431,37 @@ test('沙箱路由凭据按应用与全局范围固定，探测限定原模板�
   expect(() => second.platform.pins.assertUnpinned(platform)).toThrow('固定引用');
   expect(submit(two, testRoute, { ...shared, routeId: published.id }, 'POST')).toMatchObject({ healthy: true });
   expect(submit(two, testRoute, { ...shared, routeId: saved.id }, 'POST')).toMatchObject({ healthy: false });
+});
+
+test('重新载入冲突的模板时可取消回原按钮，确认重载后按服务器的启用状态继续编辑', async ({ consolePage: page }) => {
+  const { current, edit } = await configuration(page);
+  const form = await edit(current('base'), '模板配置');
+  const enabled = form.getByRole('switch', { name: '启用' });
+  const submit = form.getByRole('button', { name: '发布', exact: true });
+  await enabled.click();
+  await interrupt(page, /\/sandbox\/config\/templates\/base\/versions\/1$/, 'response', 'PUT');
+  await publish(page, form, false);
+  await expect(form.getByRole('alert').first()).toBeVisible();
+  await expect(submit).toBeEnabled();
+  await expect(enabled).not.toBeChecked();
+  await enabled.click();
+  await publish(page, form, false);
+  const reload = form.getByRole('button', { name: '重新载入最新配置' });
+  await expect(reload).toBeEnabled();
+  await expect(submit).toBeDisabled();
+  await reload.press('Enter');
+  const confirm = page.getByRole('dialog', { name: '重新载入最新配置？' });
+  await confirm.getByRole('button', { name: '继续编辑' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(enabled).toBeChecked();
+  await expect(reload).toBeFocused();
+  await page.keyboard.press('Enter');
+  await confirm.getByRole('button', { name: '放弃草稿并载入' }).click();
+  await expect(reload).toBeHidden();
+  await expect(enabled).not.toBeChecked();
+  await expect(submit).toBeEnabled();
+  await expect(form.getByRole('alert').filter({ hasText: '配置已被他人更新' })).toHaveCount(0);
+  await enabled.click();
+  await publish(page, form);
+  await expect(current('base')).toContainText('启用');
 });

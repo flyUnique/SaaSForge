@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { holdRequest } from './mockTransport';
 import { choose, currentTenantLabel, openMenu, selectMenu, switchTenant, test } from './console';
 
 const local = 'http://127.0.0.1:18088';
@@ -294,6 +295,7 @@ test('执行路由临时探测和取消发布不占用凭据，正式发布后�
     .getByRole('dialog', { name: /确认发布沙箱配置/ })
     .getByRole('button', { name: '取消', exact: true })
     .click();
+  await expect(draft.getByRole('button', { name: '发布', exact: true })).toBeFocused();
   await draft.getByRole('button', { name: '关闭编辑' }).click();
   await page.getByRole('button', { name: '放弃修改' }).click();
   await expect(draft).toBeHidden();
@@ -313,4 +315,37 @@ test('执行路由临时探测和取消发布不占用凭据，正式发布后�
   await page.getByRole('button', { name: '放弃修改' }).click();
   await expect(edit).toBeHidden();
   await expect(account.getByText('2', { exact: true })).toBeVisible();
+});
+
+test('执行路由的校验和测试连接只冻结其他控件，键盘可留在原按钮重试并取消发布', async ({ consolePage: page }) => {
+  const { form, configure, submit, address } = await openRoutes(page);
+  await configure('keyboard-route');
+  for (const [action, endpoint, result] of [
+    ['校验配置', /\/provider-routes\/validate$/, '配置校验通过'],
+    ['测试连接', /\/provider-routes\/test-connection$/, 'OpenSandbox lifecycle API is reachable']
+  ] as const) {
+    const control = form.getByRole('button', { name: action, exact: true });
+    const resume = await holdRequest(page, endpoint, 'POST');
+    await control.press('Enter');
+    await expect(submit).toBeDisabled();
+    await expect(address).toBeDisabled();
+    await expect(control).toBeFocused();
+    await expect(control).toBeDisabled();
+    await page.keyboard.press('Enter');
+    await resume();
+    await expect(form).toContainText(result);
+    await expect(control).toBeEnabled();
+    await expect(control).toBeFocused();
+  }
+  await submit.press('Enter');
+  const confirm = page.getByRole('dialog', { name: /确认发布沙箱配置/ });
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toBeHidden();
+  await expect(submit).toBeFocused();
+  await expect(address).toHaveValue(local);
+  await page.keyboard.press('Enter');
+  await confirm.getByRole('button', { name: '确认发布' }).click();
+  await expect(form).toBeHidden();
+  await expect(page.locator('main').getByRole('row').filter({ hasText: 'keyboard-route' })).toHaveCount(1);
 });
