@@ -465,3 +465,32 @@ test('重新载入冲突的模板时可取消回原按钮，确认重载后按�
   await publish(page, form);
   await expect(current('base')).toContainText('启用');
 });
+
+test('极窄屏切换模板、资源和执行路由，编码校验与关闭编辑不产生横向滚动', async ({ consolePage: page }) => {
+  const { main } = await configuration(page);
+  await page.setViewportSize({ width: 320, height: 760 });
+  for (const [tab, opener] of [
+    ['模板配置', '新建模板'],
+    ['资源配置', '新建资源配置'],
+    ['执行路由', '新建执行路由']
+  ]) {
+    await main.getByRole('tab', { name: tab, exact: true }).click();
+    const button = main.getByRole('button', { name: opener });
+    await button.click();
+    const dialog = page.getByRole('dialog', { name: '新建' + tab, exact: true });
+    const body = dialog.locator('.ant-drawer-body');
+    const checkWidth = () =>
+      expect
+        .poll(() => body.evaluate((el) => el.scrollWidth - el.clientWidth), { message: tab })
+        .toBeLessThanOrEqual(1);
+    await expect(dialog.locator('#code')).toBeVisible();
+    await checkWidth();
+    await dialog.getByRole('button', { name: '发布', exact: true }).click();
+    await expect(dialog.locator('#code')).toBeFocused();
+    await expect(dialog.getByText('请输入配置编码')).toBeVisible();
+    await checkWidth();
+    await dialog.getByRole('button', { name: '关闭编辑' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(button).toBeFocused();
+  }
+});
