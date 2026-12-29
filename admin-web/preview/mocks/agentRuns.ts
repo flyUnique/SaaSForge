@@ -1,4 +1,4 @@
-import { skillBindingsAvailable } from './agentDependencies';
+import { agentBindingsAvailable } from './agentDependencies';
 import { agentContentText } from '../../../packages/platform-console/src/features/agent-console/agentMessageText';
 import { pendingApproval } from './agentApproval';
 import { cursorPage, now, type AgentCatalog } from './agentCatalog';
@@ -271,7 +271,7 @@ export function createAgentRuns(
       // The worker enforces the current execution policy before the first model call.
       if (!policies.enabled(String(thread.agentReleaseId)))
         return finish(entry, 'FAILED', undefined, 'AGENT_EXECUTION_DISABLED');
-      if (!skillBindingsAvailable(catalog, agent.definition.metadataScope, release.skillBindings))
+      if (!agentBindingsAvailable(catalog, agent.definition.metadataScope, release))
         return finish(entry, 'FAILED', undefined, 'AGENT_NATIVE_EXECUTION_FAILED');
       const subject = agentContentText(content).slice(0, 80);
       const text =

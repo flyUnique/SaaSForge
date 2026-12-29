@@ -1,5 +1,5 @@
 import { cronError, parseScheduleCron } from '../../../packages/platform-console/src/shared/utils/scheduleCron';
-import { skillBindingsAvailable } from './agentDependencies';
+import { capabilityBindingsAvailable, skillBindingsAvailable } from './agentDependencies';
 import type { AgentStudioDraftContent } from '../../../packages/platform-console/src/entities/agent-studio/types';
 import {
   canPersistAgentDraft,
@@ -100,11 +100,7 @@ export function createAgentStudio(
         path: '/modelProfileCode',
         message: '所选模型未启用，请重新选择'
       });
-    if (
-      content.capabilityBindings.some(
-        (b) => !catalog.available(scope).some((c) => c.capabilityVersionId === b.capabilityVersionId)
-      )
-    )
+    if (!capabilityBindingsAvailable(catalog, scope, content.capabilityBindings))
       issues.push({
         section: 'capabilities',
         code: 'CAPABILITY_UNAVAILABLE',

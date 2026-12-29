@@ -1,3 +1,4 @@
+import { capabilityBindingsAvailable } from './agentDependencies';
 import {
   governanceList,
   nativeSpecification,
@@ -23,7 +24,7 @@ import {
 export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpCredentials, sandbox: SandboxConfig) {
   const access = createMcpAccess(credentials);
   const { next, owned, tenantId } = catalog;
-  const connections: Fields[] = [];
+  const { connections } = catalog;
   function group(scope: unknown, code: unknown, name: unknown) {
     const { groups } = owned(scope);
     let entry = groups.find((r) => r.code === code);
@@ -39,16 +40,7 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     validateCapability(code, spec, sandbox);
     const id = spec.compensationCapabilityVersionId;
     if (id == null) return;
-    const target = catalog.capabilities.find(
-      (c) =>
-        c.capabilityVersionId === id &&
-        c.status === 'ACTIVE' &&
-        (c.metadataScope === metadataScope || c.metadataScope === 'APP')
-    );
-    if (
-      !target ||
-      !owned(target.metadataScope).groups.some((g) => g.resourceId === target.capabilityId && g.status === 'ACTIVE')
-    )
+    if (!capabilityBindingsAvailable(catalog, metadataScope, [{ capabilityVersionId: id }]))
       throw new MockFailure('补偿能力版本不可用，请重新选择', 409);
   }
 

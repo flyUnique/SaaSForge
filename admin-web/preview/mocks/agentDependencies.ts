@@ -1,29 +1,91 @@
 import type { AgentCatalog } from './agentCatalog';
 import type { Fields } from './runtime';
 
+// Check the entire frozen compensation chain, including the exact MCP connection.
+// During re-enable only the selected parent may still be disabled.
+export function capabilityBindingsAvailable(
+  catalog: AgentCatalog,
+  scope: unknown,
+  bindings: unknown,
+  enabling?: unknown
+) {
+  if (!Array.isArray(bindings) || !bindings.length) return true;
+  const versions = new Map(catalog.capabilities.map((row) => [row.capabilityVersionId, row]));
+  const seen = new Set<unknown>();
+  for (const binding of bindings) {
+    let id: unknown = binding.capabilityVersionId;
+    if (id == null) return false;
+    while (id != null && !seen.has(id)) {
+      const row = versions.get(id);
+      if (!row || row.status !== 'ACTIVE' || (scope !== 'TENANT' && row.metadataScope !== 'APP')) return false;
+      if (row.disabled && (enabling == null || row.capabilityId !== enabling)) return false;
+      if (row.executionTarget === 'MCP') {
+        const mcp = (row.inputSchema as Fields)?.['x-saasforge-mcp'] as Fields | undefined;
+        if (
+          scope !== 'TENANT' ||
+          !mcp ||
+          !catalog.connections.some(
+            (c) =>
+              c.status === 'ACTIVE' && c.connectionId === mcp.connectionId && c.connectionCode === mcp.connectionCode
+          )
+        )
+          return false;
+      }
+      seen.add(id);
+      id = row.compensationCapabilityVersionId;
+    }
+  }
+  return true;
+}
+
 // Follow frozen release IDs, never the latest version of a same-named skill.
-export function skillBindingsAvailable(catalog: AgentCatalog, scope: unknown, bindings: unknown) {
+export function skillBindingsAvailable(catalog: AgentCatalog, scope: unknown, bindings: unknown, enabling?: unknown) {
   if (!Array.isArray(bindings) || !bindings.length) return true;
   const releases = new Map(
     catalog.skills
       .filter(
-        ({ definition }) => definition.status === 'ACTIVE' && (scope === 'TENANT' || definition.metadataScope === 'APP')
+        ({ definition }) =>
+          (definition.status === 'ACTIVE' || (enabling != null && definition.definitionId === enabling)) &&
+          (scope === 'TENANT' || definition.metadataScope === 'APP')
       )
-      .flatMap(({ releases }) =>
-        releases.filter((row) => row.status === 'ACTIVE').map((row) => [row.releaseId, row] as const)
+      .flatMap(({ releases, contents }) =>
+        releases
+          .filter((row) => row.status === 'ACTIVE')
+          .map(
+            (row) => [row.releaseId, { row, resourceRefs: contents.get(String(row.releaseId))?.resourceRefs }] as const
+          )
       )
   );
   const seen = new Set<unknown>();
   const queue = [...bindings];
   while (queue.length) {
     const binding = queue.pop();
-    const release = releases.get(binding.skillReleaseId);
+    const entry = releases.get(binding.skillReleaseId);
+    const release = entry?.row;
     if (!release || (binding.contentHash && binding.contentHash !== release.contentHash)) return false;
     if (seen.has(release.releaseId)) continue;
+    if (!capabilityBindingsAvailable(catalog, scope, release.capabilityDependencies)) return false;
+    if (
+      scope === 'TENANT' &&
+      Array.isArray(entry?.resourceRefs) &&
+      entry.resourceRefs.some(
+        (ref) =>
+          ref.connectionCode != null &&
+          !catalog.connections.some((c) => c.connectionCode === ref.connectionCode && c.status === 'ACTIVE')
+      )
+    )
+      return false;
     seen.add(release.releaseId);
     if (Array.isArray(release.skillDependencies)) queue.push(...release.skillDependencies);
   }
   return true;
+}
+
+export function agentBindingsAvailable(catalog: AgentCatalog, scope: unknown, release: Fields) {
+  return (
+    capabilityBindingsAvailable(catalog, scope, release.capabilityBindings) &&
+    skillBindingsAvailable(catalog, scope, release.skillBindings)
+  );
 }
 
 // Record each affected version once, at the shortest distance from the selected resource.

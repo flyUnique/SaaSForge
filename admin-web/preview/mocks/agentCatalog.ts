@@ -458,6 +458,7 @@ export function createAgentCatalog(context: AgentContext) {
     );
   return {
     ...context,
+    connections: [] as Fields[],
     next,
     owned,
     get definitions() {

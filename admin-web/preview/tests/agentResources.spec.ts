@@ -8,7 +8,12 @@ import { createSandboxCatalog, createSandboxConfig } from '../mocks/sandboxConfi
 import type { Fields } from '../mocks/runtime';
 import { createAgentApplication, createAgentCatalog } from '../mocks/agentCatalog';
 import { versionReferences } from '../mocks/agentVersionImpacts';
-import { dependencyDepths, skillBindingsAvailable } from '../mocks/agentDependencies';
+import {
+  agentBindingsAvailable,
+  capabilityBindingsAvailable,
+  dependencyDepths,
+  skillBindingsAvailable
+} from '../mocks/agentDependencies';
 
 async function resources(page: Page, tab = 'Skill 与 MCP') {
   await openMenu(page, '/platform/agents');
@@ -1230,4 +1235,92 @@ test('补偿依赖按冻结 ID 追溯，重复路径只保留最短引用，不�
   expect(impacts(other)).toEqual([]);
   agent.releases[0].capabilityBindings = [];
   expect(impacts(owner).find((row) => row.id === '201')?.direct).toBe(false);
+});
+
+test('停用补偿目录时阻止启用依赖它的能力，恢复补偿目录后可以再次启用', async ({ consolePage: page }) => {
+  const { main, section, field, select, pick, find, publish, action, confirm } = await resources(page, '能力与模型');
+  await main.getByText('暂存能力版本').click();
+  await field('code').fill('review.lookup');
+  await field('name').fill('核对记录');
+  await select('executionTarget', '本地已注册处理器');
+  await addCapabilityPermission(page);
+  await select('compensationCapabilityVersionId', 'document.lookup v1 · APP');
+  await action('暂存版本').click();
+  await publish();
+  await action('关闭').first().click();
+  await expect(section).toBeHidden();
+  await main.getByRole('tab', { name: '资源与版本' }).click();
+  await pick('资源类型', '能力目录');
+  const local = find('review.lookup');
+  const app = find('document.lookup');
+  await local.getByText('检查停用').click();
+  await confirm('停用');
+  await pick('资源归属', '应用共享');
+  await app.getByText('检查停用').click();
+  await confirm('停用');
+  await pick('资源归属', '当前租户');
+  await local.getByText('检查启用').click();
+  await expect(section).toContainText('关联版本或依赖不可用');
+  await section.locator('textarea').fill('依赖未恢复');
+  await expect(action('提交启用')).toBeDisabled();
+  await action('重新检查影响').click();
+  await expect(section).toContainText('关联版本或依赖不可用');
+  await section.locator('textarea').clear();
+  await page.keyboard.press('Escape');
+  await expect(section).toBeHidden();
+  await expect(local).toContainText('已停用');
+  await pick('资源归属', '应用共享');
+  await app.getByText('检查启用').click();
+  await confirm('启用');
+  await pick('资源归属', '当前租户');
+  await local.getByText('检查启用').click();
+  await confirm('启用');
+  await expect(local).toContainText('已启用');
+});
+
+test('启用目录不能绕过间接 Skill、补偿链及绑定的 MCP，恢复准确版本后重新放行', () => {
+  const catalog = adminCatalog('101');
+  const tenant = catalog.owned('TENANT');
+  const mcp = { connectionId: '901', connectionCode: 'review-tools', status: 'ACTIVE' };
+  catalog.connections.push(mcp);
+  const original = {
+    capabilityVersionId: '311',
+    capabilityId: '301',
+    metadataScope: 'TENANT',
+    status: 'ACTIVE',
+    executionTarget: 'MCP',
+    inputSchema: { 'x-saasforge-mcp': { connectionId: '901', connectionCode: 'review-tools' } }
+  };
+  tenant.capabilities.push(
+    original,
+    { ...original, capabilityVersionId: '312' },
+    { capabilityVersionId: '313', metadataScope: 'TENANT', status: 'ACTIVE', compensationCapabilityVersionId: '311' }
+  );
+  const skill = {
+    definition: { definitionId: '401', metadataScope: 'TENANT', status: 'ACTIVE' },
+    releases: [
+      { releaseId: '411', status: 'ACTIVE', capabilityDependencies: [{ capabilityVersionId: '313' }] },
+      { releaseId: '412', status: 'ACTIVE', skillDependencies: [{ skillReleaseId: '411' }] }
+    ],
+    contents: new Map()
+  };
+  tenant.skills.push(skill);
+  const release = { skillBindings: [{ skillReleaseId: '412' }] };
+  const ready = () => agentBindingsAvailable(catalog, 'TENANT', release);
+  expect(ready()).toBe(true);
+  expect(agentBindingsAvailable(catalog, 'APP', release)).toBe(false);
+  expect(capabilityBindingsAvailable(catalog, 'APP', [{ capabilityVersionId: '313' }])).toBe(false);
+  mcp.status = 'DISABLED';
+  expect(ready()).toBe(false);
+  mcp.status = 'ACTIVE';
+  mcp.connectionId = '902';
+  expect(ready()).toBe(false);
+  mcp.connectionId = '901';
+  original.status = 'RETIRED';
+  expect(ready()).toBe(false);
+  original.status = 'ACTIVE';
+  expect(ready()).toBe(true);
+  skill.definition.status = 'DISABLED';
+  expect(ready()).toBe(false);
+  expect(skillBindingsAvailable(catalog, 'TENANT', release.skillBindings, '401')).toBe(true);
 });

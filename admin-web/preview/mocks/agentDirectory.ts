@@ -1,4 +1,9 @@
-import { dependencyDepths } from './agentDependencies';
+import {
+  agentBindingsAvailable,
+  capabilityBindingsAvailable,
+  dependencyDepths,
+  skillBindingsAvailable
+} from './agentDependencies';
 import { versionReferences, type AgentReference } from './agentVersionImpacts';
 import { agentOperationKey, now, requireAgentReceipt, type AgentCatalog } from './agentCatalog';
 import { impactPage } from './agentSkills';
@@ -193,18 +198,32 @@ export function createAgentDirectory(
       return catalog.get(String(item.definitionId)).scheduledAliases.has(String(item.code));
     return item.resourceType === 'DEFINITION' && catalog.get(String(item.resourceId)).scheduledAliases.size > 0;
   }
-  function canEnable(item: Fields) {
-    if (item.resourceType !== 'ALIAS') return true;
-    const agent = catalog.get(String(item.definitionId));
-    return (
-      agent.definition.status === 'ACTIVE' &&
-      agent.releases.some((r) => r.releaseId === item.releaseId && r.status === 'ACTIVE')
-    );
+  function canEnable({ item, versions }: Resource) {
+    const { resourceType, resourceId, metadataScope } = item;
+    if (resourceType === 'ALIAS') {
+      const agent = catalog.get(String(item.definitionId));
+      const release = agent.releases.find((row) => row.releaseId === item.releaseId && row.status === 'ACTIVE');
+      return (
+        agent.definition.status === 'ACTIVE' && !!release && agentBindingsAvailable(catalog, metadataScope, release)
+      );
+    }
+    const active = versions.filter((row) => row.status === 'ACTIVE');
+    if (resourceType === 'DEFINITION')
+      return active.every((row) => agentBindingsAvailable(catalog, metadataScope, row));
+    if (resourceType === 'CAPABILITY') return capabilityBindingsAvailable(catalog, metadataScope, active, resourceId);
+    if (resourceType === 'SKILL')
+      return skillBindingsAvailable(
+        catalog,
+        metadataScope,
+        active.map((row) => ({ skillReleaseId: row.releaseId })),
+        resourceId
+      );
+    return resourceType === 'MCP';
   }
   function allowed(action: string, owner: Resource, version: Fields | undefined, blocked: boolean) {
     const status = (version ?? owner.item).status;
     if (action === 'DISABLE') return status === 'ACTIVE';
-    if (action === 'ENABLE') return status === 'DISABLED' && canEnable(owner.item);
+    if (action === 'ENABLE') return status === 'DISABLED' && canEnable(owner);
     if (action === 'SECURITY_RETIRE') return status === 'ACTIVE';
     if (blocked) return false;
     return (
