@@ -5,6 +5,7 @@ import { usePageFeedback } from '../../shared/design/usePageFeedback';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
 import { FilterPanel } from '../../shared/design/FilterPanel';
+import { usePageStepFocus } from '../../shared/hooks/usePageStepFocus';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { Alert, Button, Descriptions, Form, Input, Modal, Select, Space, Typography } from 'antd';
 import type { InputRef } from 'antd';
@@ -78,6 +79,26 @@ function canTerminate(sandbox: SandboxInstance) {
   );
 }
 
+function useSandboxTable<T>(load: () => Promise<T>, active: boolean) {
+  const resource = useSandboxResource(load, active);
+  const { data, error, loading, refreshing, refresh } = resource;
+  const regionRef = useRef<HTMLDivElement>(null);
+  function retry() {
+    regionRef.current?.focus({ preventScroll: true });
+    void refresh();
+  }
+  return {
+    ...resource,
+    tableProps: {
+      regionRef, loading, error: data ? undefined : error, onRetry: refresh
+    },
+    refreshWarning: error && data ? (
+      <Alert type="warning" showIcon message="刷新失败，仍显示上次查询的结果"
+        description={error} action={<Button loading={refreshing} onClick={retry}>重试</Button>} />
+    ) : null
+  };
+}
+
 export function SandboxManagement() {
   const canCreate = usePermissionRequirement({ permissions: ['sandbox:instance:operate', 'sandbox:config:read'], mode: 'all' });
   const requests = useRequestEpoch();
@@ -86,7 +107,6 @@ export function SandboxManagement() {
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedId = searchParams.get('sandboxId') || undefined;
   const selectedOperationId = searchParams.get('operationId') || undefined;
-  const instanceList = useRef<HTMLDivElement>(null);
   // The initial URL may open a detail directly after login, without a list button to restore.
   const [openedFromUrl, setOpenedFromUrl] = useState(Boolean(selectedId));
   const activeTab = searchParams.get('sandboxTab') || 'operations';
@@ -121,7 +141,7 @@ export function SandboxManagement() {
       )
     };
   }, [requests, filters, cursor]);
-  const list = useSandboxResource(load, !selectedId);
+  const list = useSandboxTable(load, !selectedId);
   const setListData = list.setData;
   const updateInstance = useCallback(
     (updated: SandboxInstance) => {
@@ -234,17 +254,13 @@ export function SandboxManagement() {
           </Space>
         </Form.Item>
       </Form></FilterPanel>
-      {list.error && list.data && <Alert type="warning" showIcon message="刷新失败，仍显示上次查询的结果"
-        description={list.error} action={<Button loading={list.refreshing} onClick={() => void list.refresh()}>重试</Button>} />}
+      {list.refreshWarning}
       <DataTableShell
         recordLayout={{ title: 'sandboxId', showTitleLabel: true, status: 'status', fields: ['providerCode', 'owner', 'expiresAt'] }}
         ariaLabel="沙箱实例"
-        regionRef={instanceList}
+        {...list.tableProps}
         dataSource={list.data?.items ?? []}
-        loading={list.loading}
         emptyText="暂无沙箱实例"
-        error={!list.data ? list.error : undefined}
-        onRetry={() => void list.refresh()}
         hasActiveFilters={Object.values(filters).some(Boolean)}
         scrollX={1100}
         columns={[
@@ -298,7 +314,7 @@ export function SandboxManagement() {
       />
       <Drawer
         title="沙箱详情"
-        returnFocusTo={openedFromUrl ? () => instanceList.current : undefined}
+        returnFocusTo={openedFromUrl ? () => list.tableProps.regionRef.current : undefined}
         open={Boolean(selectedId)}
         width={980}
         onClose={() => select()}
@@ -574,7 +590,7 @@ function useCursorResource<T>(
     void revision;
     return query(sandboxId, cursor);
   }, [sandboxId, cursor, revision, query]);
-  return { ...useSandboxResource(load, active), cursors, setCursors };
+  return { ...useSandboxTable(load, active), cursors, setCursors };
 }
 const operationsQuery = (id: string, cursor?: string) =>
   listSandboxOperations(id, { cursor, limit: 20 });
@@ -674,11 +690,12 @@ function OperationTable({
       {operationSearch && !validSearch && (
         <Typography.Text type="danger" role="alert">请输入有效的操作 ID</Typography.Text>
       )}
-      {resource.error && <Alert type="error" message={resource.error} />}
+      {resource.refreshWarning}
       <DataTableShell
         recordLayout={{ title: 'operationType', status: 'status', fields: ['operationId', 'error'], actions: ['action'] }}
         dataSource={resource.data?.items ?? []}
-        loading={resource.loading}
+        {...resource.tableProps}
+        ariaLabel="沙箱操作记录"
         emptyText="暂无操作"
         columns={[
           {
@@ -772,11 +789,12 @@ function ProcessTable({
   );
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
-      {resource.error && <Alert type="error" message={resource.error} />}
+      {resource.refreshWarning}
       <DataTableShell<SandboxProcess>
         recordLayout={{ title: 'processId', showTitleLabel: true, status: 'status' }}
         dataSource={resource.data?.items ?? []}
-        loading={resource.loading}
+        {...resource.tableProps}
+        ariaLabel="沙箱进程记录"
         emptyText="暂无进程"
         columns={[
           { title: '进程 ID', dataIndex: 'processId' },
@@ -809,11 +827,12 @@ function EventTable({
   const resource = useCursorResource(sandboxId, revision, eventsQuery, active);
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
-      {resource.error && <Alert type="error" message={resource.error} />}
+      {resource.refreshWarning}
       <DataTableShell<SandboxEvent>
         recordLayout={{ title: 'operationType', fields: ['operationId', 'createdAt'] }}
         dataSource={resource.data?.items ?? []}
-        loading={resource.loading}
+        {...resource.tableProps}
+        ariaLabel="沙箱事件记录"
         emptyText="暂无事件"
         columns={[
           { title: '序号', dataIndex: 'sequence' },
@@ -862,8 +881,9 @@ function CursorControls({
   nextCursor?: string;
   loading: boolean;
 }) {
+  const { pager } = usePageStepFocus(loading);
   return (
-    <Space>
+    <Space wrap {...pager}>
       <Button
         aria-label={`${name}上一页`}
         disabled={loading || cursors.length <= 1}

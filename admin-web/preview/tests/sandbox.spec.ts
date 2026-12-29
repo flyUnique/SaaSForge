@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import { holdRead, interrupt } from './mockTransport';
 import { choose, login, openMenu, test, expectReadyButton } from './console';
 
 test('沙箱配置绑定模板回显，校验与测试执行路由，复制新模板版本并禁用', async ({ consolePage: page }) => {
@@ -166,6 +167,82 @@ test('沙箱关闭输入或中断后能回看进程、事件内容和操作记�
   await expect(drawer.getByRole('tabpanel', { name: '只读诊断' })).toContainText('opensandbox');
   await drawer.getByRole('button', { name: '关闭' }).last().click();
   await expect(drawer).toBeHidden();
+});
+
+test('沙箱实例、操作和事件在首末页回焦，慢请求不打断操作筛选', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/sandboxes');
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('实例下一页').press('Enter');
+  await expect(page.locator('main tr[data-row-key]')).toHaveCount(1);
+  await expectReadyButton(button('实例上一页'));
+  await page.keyboard.press('Enter');
+  await expect(page.locator('main tr[data-row-key]')).toHaveCount(20);
+  await expectReadyButton(button('实例下一页'));
+  await page.locator('main tr[data-row-key]').nth(1).getByText('查看').click();
+  const drawer = page.getByRole('dialog', { name: '沙箱详情' });
+  const operations = drawer.getByRole('tabpanel', { name: '操作记录' });
+  await expect(operations.getByRole('article')).toHaveCount(20);
+  await button('操作下一页').press('Enter');
+  await expect(operations.getByRole('article')).toHaveCount(2);
+  await expectReadyButton(button('操作上一页'));
+  await page.keyboard.press('Enter');
+  await expectReadyButton(button('操作下一页'));
+  const resume = await holdRead(page, /\/sandboxes\/\d+\/operations$/);
+  await button('操作下一页').press('Enter');
+  await expect(button('操作上一页')).toBeDisabled();
+  const search = drawer.getByRole('textbox', { name: '操作 ID' });
+  await search.fill('100');
+  await resume();
+  await expect(operations.getByRole('article')).toHaveCount(2);
+  await expect(search).toBeFocused();
+  await drawer.getByRole('tab', { name: '事件' }).click();
+  await button('事件下一页').press('Enter');
+  await expectReadyButton(button('事件上一页'));
+  await page.keyboard.press('Enter');
+  await expectReadyButton(button('事件下一页'));
+  await drawer.getByRole('tab', { name: '操作记录' }).click();
+  await expect(operations.getByRole('article')).toHaveCount(2);
+  await expect(search).toHaveValue('100');
+});
+
+test('沙箱操作分页中断可原页重试，不把失败当空记录', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/sandboxes');
+  await page.locator('main tr[data-row-key]').nth(1).getByText('查看').click();
+  const operations = page.getByRole('tabpanel', { name: '操作记录' });
+  const rows = operations.getByRole('article');
+  await expect(rows).toHaveCount(20);
+  await interrupt(page, /\/sandboxes\/\d+\/operations$/, 'send', 'GET');
+  await operations.getByLabel('操作下一页').click();
+  await expect(operations.getByRole('alert')).toBeVisible();
+  await expect(operations.getByText('暂无操作')).toHaveCount(0);
+  await operations.getByRole('button', { name: '重试' }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(operations).toContainText('第 2 页');
+  await expect(operations).toContainText('SANDBOX_ACCEPTANCE_UNKNOWN');
+  await expect(operations.getByRole('region')).toBeFocused();
+});
+
+test('切回操作记录刷新失败保留当前页和筛选，重试后提示消失且不丢焦点', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/sandboxes');
+  await page.locator('main tr[data-row-key]').nth(1).getByText('查看').click();
+  const drawer = page.getByRole('dialog', { name: '沙箱详情' });
+  const operations = drawer.getByRole('tabpanel', { name: '操作记录' });
+  await operations.getByLabel('操作下一页').click();
+  const rows = operations.getByRole('article');
+  await expect(rows).toHaveCount(2);
+  await operations.getByRole('textbox', { name: '操作 ID' }).fill('888');
+  await drawer.getByRole('tab', { name: '事件' }).click();
+  await interrupt(page, /\/sandboxes\/\d+\/operations$/, 'send', 'GET');
+  await drawer.getByRole('tab', { name: '操作记录' }).click();
+  const warning = operations.getByRole('alert');
+  await expect(warning).toContainText('刷新失败，仍显示上次查询的结果');
+  await expect(rows).toHaveCount(2);
+  await expect(operations).toContainText('第 2 页');
+  await warning.getByRole('button', { name: '重试' }).press('Enter');
+  await expect(warning).toHaveCount(0);
+  await expect(operations.getByRole('region')).toBeFocused();
+  await expect(operations.getByRole('textbox', { name: '操作 ID' })).toHaveValue('888');
+  await expect(rows).toHaveCount(2);
 });
 
 test('沙箱操作和事件独立翻页，定位待确认记录并对账后回查最终状态', async ({ consolePage: page }) => {

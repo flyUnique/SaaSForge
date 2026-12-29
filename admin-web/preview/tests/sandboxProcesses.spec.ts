@@ -224,7 +224,7 @@ test('终端尺寸标签和字段在手机、窄屏和桌面左对齐，按钮�
   await field('终端行数').fill('');
   await button('调整终端').click();
   await expect(field('终端列数')).toBeFocused();
-  for (const width of [657, 390, 1366]) {
+  for (const width of [657, 390, 1366, 390]) {
     await page.setViewportSize({ width, height: 800 });
     for (const label of ['终端列数', '终端行数']) {
       await expect(field(label)).toHaveAttribute('aria-invalid', 'true');
@@ -244,8 +244,8 @@ test('终端尺寸标签和字段在手机、窄屏和桌面左对齐，按钮�
     await button('调整终端').click();
     await expect(field('终端列数')).toBeFocused();
     await expect(button('调整终端')).toBeInViewport({ ratio: 1 });
-    await expect(panel.getByText('请输入 1 至 200 的整数')).toBeInViewport();
-    await expect(panel.getByText('请输入 1 至 500 的整数')).toBeInViewport();
+    await expect(panel.getByText('请输入 1 至 200 的整数')).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByText('请输入 1 至 500 的整数')).toBeInViewport({ ratio: 1 });
   }
 });
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** Refreshes the currently selected page; stale responses never replace newer data. */
 export function useSandboxResource<T>(load: () => Promise<T>, enabled = true) {
+  const [source, setSource] = useState(() => load);
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
@@ -35,6 +36,7 @@ export function useSandboxResource<T>(load: () => Promise<T>, enabled = true) {
     }
   }, [load, enabled]);
   useEffect(() => {
+    setSource(() => load);
     hasData.current = false;
     setData(undefined);
     setError(undefined);
@@ -65,5 +67,16 @@ export function useSandboxResource<T>(load: () => Promise<T>, enabled = true) {
     setData(value);
     setError(undefined);
   }, []);
-  return { data, setData, replaceData, error, loading, refreshing, refresh };
+  // A new cursor renders before its effect runs. Never expose the old rows or
+  // next cursor under the new page number, even to the pager's layout effect.
+  const current = source === load;
+  return {
+    data: current ? data : undefined,
+    setData,
+    replaceData,
+    error: current ? error : undefined,
+    loading: enabled && (!current || loading),
+    refreshing: enabled && (!current || refreshing),
+    refresh
+  };
 }

@@ -80,6 +80,25 @@ describe('sandbox refresh lifecycle', () => {
     expect(result.current.data).toBe('updated');
   });
 
+  it('does not expose the previous cursor for a render while switching pages', async () => {
+    const next = deferred<string>();
+    const pageOne = async () => 'first';
+    const pageTwo = () => next.promise;
+    const seen: Array<[string | undefined, boolean]> = [];
+    const { rerender, result } = renderHook((load) => {
+      const resource = useSandboxResource(load);
+      if (load === pageTwo) seen.push([resource.data, resource.loading]);
+      return resource;
+    }, { initialProps: pageOne });
+    await act(async () => {});
+    expect(result.current.data).toBe('first');
+    rerender(pageTwo);
+    expect(seen[0]).toEqual([undefined, true]);
+    await act(async () => next.resolve('second'));
+    expect(result.current.data).toBe('second');
+    expect(result.current.loading).toBe(false);
+  });
+
   it('retains the selected page while an inactive tab stops polling', async () => {
     vi.useFakeTimers();
     const load = vi.fn().mockResolvedValue('page-two');
