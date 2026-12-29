@@ -249,7 +249,8 @@ function WorkbenchSession({
     useState<FileParseDebugRevision>();
   const [locked, setLocked] = useState(false);
   const [pending, setPending] = useState(false);
-  const [settings, setSettings] = useState(false);
+  const [settings, setSettings] = useState<'closed' | 'open' | 'submitted'>('closed');
+  const reviewSubmission = useRef<HTMLButtonElement>(null);
   const [runId, setRunId] = useState<string>();
   const [acceptedRunId, setAcceptedRunId] = useState<string>();
   const [candidateOverrides, setCandidateOverrides] = useState<
@@ -309,7 +310,7 @@ function WorkbenchSession({
         }
         return [...current, revision];
       });
-      setSettings(true);
+      setSettings('open');
     },
     [locked]
   );
@@ -363,7 +364,7 @@ function WorkbenchSession({
     if (!workingRevision) return;
     if (locked) {
       setSelectionError('当前命令已冻结，请先在运行设置中明确开始新的评估。');
-      setSettings(true);
+      setSettings('open');
       return;
     }
     if (draftDirty || draftPending) {
@@ -374,7 +375,7 @@ function WorkbenchSession({
     setCandidateOverrides(
       target ? { [workingRevision.revisionId]: target } : {}
     );
-    setSettings(true);
+    setSettings('open');
   }
   return (
     <section
@@ -400,8 +401,9 @@ function WorkbenchSession({
           )}
           {canExecute && (
             <Button
+              ref={reviewSubmission}
               disabled={!locked && (draftDirty || draftPending)}
-              onClick={() => setSettings(true)}
+              onClick={() => setSettings('open')}
             >
               {locked ? '查看本次提交' : '批量评估'}
             </Button>
@@ -482,7 +484,7 @@ function WorkbenchSession({
                   </Space>
                   <Space wrap>
                     {canExecute && (
-                      <Button onClick={() => setSettings(true)}>
+                      <Button onClick={() => setSettings('open')}>
                         运行设置
                       </Button>
                     )}
@@ -616,16 +618,17 @@ function WorkbenchSession({
           title={<span id="golden-settings-title">运行设置与提交</span>}
           aria-labelledby="golden-settings-title"
           width="min(760px, calc(100vw - 24px))"
-          open={settings}
+          open={settings === 'open'}
+          returnFocusTo={settings === 'submitted' ? () => reviewSubmission.current : undefined}
           onClose={() => {
-            if (!pending) setSettings(false);
+            if (!pending) setSettings('closed');
           }}
           closable={!pending}
           maskClosable={!pending}
           keyboard={!pending}
           forceRender
           footer={
-            <Button disabled={pending} onClick={() => setSettings(false)}>
+            <Button disabled={pending} onClick={() => setSettings('closed')}>
               返回工作区
             </Button>
           }
@@ -640,7 +643,7 @@ function WorkbenchSession({
             defaultCandidate={profileEntry.target}
             onSubmitted={(run) => {
               setAcceptedRunId(run.runId);
-              setSettings(false);
+              setSettings('submitted');
               if (canRead) openResult({ runId: run.runId, side: 'CANDIDATE' });
             }}
             onRemove={(id) =>

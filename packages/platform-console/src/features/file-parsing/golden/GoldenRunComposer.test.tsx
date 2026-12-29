@@ -33,9 +33,15 @@ it('freezes same exact command/key across ambiguous failure and double-click, th
   renderWithDesign(<GoldenRunComposer revisions={[revision]} canExecute onSubmitted={() => undefined} onLocked={() => undefined} onRemove={() => undefined} />);
   fireEvent.click(await screen.findByRole('button', { name: /候选 Profile Actual/ }));
   fireEvent.click(await screen.findByRole('button', { name: /候选 PUBLISHED 3/ }));
-  const submit = screen.getByRole('button', { name: '提交评估' }); fireEvent.click(submit); fireEvent.click(submit);
+  const submit = screen.getByRole('button', { name: '提交评估' });
+  submit.focus();
+  const reveal = vi.fn();
+  submit.scrollIntoView = reveal;
+  fireEvent.click(submit); fireEvent.click(submit);
   await waitFor(() => expect(writes).toHaveLength(1)); reject(new TypeError('network lost'));
   await screen.findByText(/网络异常/);
+  await waitFor(() => expect(reveal).toHaveBeenCalledWith({ block: 'center', inline: 'nearest' }));
+  expect(submit).toHaveFocus();
   fireEvent.click(screen.getByRole('button', { name: '重试相同评估命令' }));
   await waitFor(() => expect(writes).toHaveLength(2)); expect(writes[1]).toBe(writes[0]);
   expect(JSON.parse(writes[0]).cases[0].targets[0].versionId).toBe('51');

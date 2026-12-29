@@ -1,7 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
-import { openMenu, test, choose, login, platform } from './console';
+import { openMenu, test, choose, login, platform, expectReadyButton } from './console';
+import { interrupt } from './mockTransport';
 
 async function workspace(page: Page, path = 'debug') {
   await openMenu(page, '/platform/file-parsing/' + path);
@@ -514,4 +515,64 @@ test('Golden 续跑沿用原冻结摘要，复用通过及差异项，深度达�
   await expect(dialog).toContainText('已达到续跑上限');
   await dialog.getByRole('button', { name: '关闭运行详情' }).click();
   await expect(main.getByRole('button', { name: '查看运行 ' + prior })).toBeFocused();
+});
+
+for (const width of [390, 1366]) {
+  test('评估回执中断后使用冻结的候选版本重试，回查时只有一个新运行 ' + width, async ({ consolePage: page }) => {
+    const { main } = await workspace(page);
+    await page.setViewportSize({ width, height: 798 });
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    await button('查看运行记录').click();
+    await button('查看运行 6105').click();
+    await button('查看执行项 6107').click();
+    await button('运行此样本').click();
+    const settings = page.getByRole('dialog', { name: '运行设置与提交' });
+    await button('候选 Profile 批量文档解析 (demo-batch-document)').click();
+    await button('候选 PUBLISHED 1 · ID 301').click();
+    await interrupt(page, /\/file-parsing\/debug\/runs$/, 'response');
+    await button('提交评估').click();
+    const retry = button('重试相同评估命令');
+    const issue = settings.getByText(/不会自动重放写入/);
+    await expect(issue).toBeVisible();
+    await expect(settings).toContainText('命令已冻结');
+    await expect(settings.getByRole('combobox', { name: '评估模式' })).toBeDisabled();
+    await expect(retry).toBeEnabled();
+    await expect(issue).toBeInViewport();
+    await expectReadyButton(retry);
+    await retry.press('Enter');
+    await expect(settings).toBeHidden();
+    await expect(main).toContainText('已受理运行 6110');
+    await expectReadyButton(button('查看本次提交'));
+    await button('查看本次提交').press('Enter');
+    await expect(issue).toBeHidden();
+    await expect(retry).toBeDisabled();
+    await expect(settings).toContainText('已受理 Run 6110');
+    await button('返回工作区').click();
+    await expectReadyButton(button('查看本次提交'));
+    await button('运行详情').click();
+    await expect(page.getByRole('dialog', { name: '运行详情 · 6110' })).toBeVisible();
+    await button('关闭运行详情').click();
+    await expect(button('查看运行 6110')).toBeFocused();
+    await expect(main.getByRole('button', { name: /^查看运行 \d+$/ })).toHaveCount(3);
+  });
+}
+
+test('续跑回执中断后重试同一次续跑，复用深度与新运行编号只增加一次', async ({ consolePage: page }) => {
+  const { main, dialog } = await workspace(page);
+  await main.getByText('运行记录', { exact: true }).click();
+  await main.getByRole('button', { name: '查看运行 6105' }).click();
+  await interrupt(page, /\/file-parsing\/debug\/runs\/6105\/resume$/, 'response');
+  await dialog.getByRole('button', { name: '按原配置续跑' }).click();
+  const retry = dialog.getByRole('button', { name: '重试续跑提交' });
+  await expect(dialog).toHaveAccessibleName('运行详情 · 6105');
+  await expect(dialog.getByText(/不会自动重放写入/)).toBeInViewport();
+  await expectReadyButton(retry);
+  await retry.press('Enter');
+  await expect(dialog).toHaveAccessibleName('运行详情 · 6110');
+  await expect(dialog).toContainText('6105 · 复用深度 1');
+  await expect(dialog.getByText(/不会自动重放写入/)).toBeHidden();
+  await expect(dialog.getByRole('button', { name: '按原配置续跑' })).toBeEnabled();
+  await dialog.getByRole('button', { name: '关闭运行详情' }).click();
+  await expect(main.getByRole('button', { name: '查看运行 6110' })).toBeFocused();
+  await expect(main.getByRole('button', { name: /^查看运行 \d+$/ })).toHaveCount(3);
 });

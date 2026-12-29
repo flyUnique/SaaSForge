@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FileParseDebugMode, FileParseDebugRevision, FileParseDebugRun, FileParseDebugTargetSelection, SubmitFileParseDebugRun } from '../../../entities/file-parsing/debugTypes';
 import { submitFileParseDebugRun } from '../../../shared/api/fileParsingApi';
 import { serializeFileParseDebugRun } from '../../../shared/api/fileParsingDebugContract';
+import { focusDrawerResult } from '../../../shared/utils/overlayFocus';
+import { revealDiagnostic } from '../diagnostics/revealDiagnostic';
 import { GoldenTargetPicker } from './GoldenTargetPicker';
 import { MutationFeedback } from './GoldenFeedback';
 import { useGoldenMutation } from './useGoldenMutation';
@@ -14,6 +16,14 @@ export function GoldenRunComposer({ revisions, canExecute, canReadProfile = true
   const command = useRef<SubmitFileParseDebugRun>();
   const [accepted, setAccepted] = useState<string>();
   const mutation = useGoldenMutation(onForbidden);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const button = submitButton.current;
+    if (!mutation.error || mutation.pending || !button || button.disabled) return;
+    // The error and frozen command push the focused retry action below the drawer viewport.
+    focusDrawerResult(button);
+    if (button.ownerDocument.activeElement === button) revealDiagnostic(button);
+  }, [mutation.error, mutation.pending]);
   useEffect(() => { onPendingChange?.(mutation.pending); }, [mutation.pending, onPendingChange]);
   const locked = Boolean(frozen) || mutation.pending;
   const retainedOverrides = useRef(candidateOverrides);
@@ -46,7 +56,7 @@ export function GoldenRunComposer({ revisions, canExecute, canReadProfile = true
       <MutationFeedback mutation={mutation} />
       {frozen && <Alert type="info" message={`命令已冻结 · ${frozen.idempotencyKey}`} description="响应丢失不表示未受理。重试保持同一幂等键和精确选择；新评估会创建新的运行。" />}
       {accepted && <Alert type="success" message={`已受理 Run ${accepted}`} />}
-      <Space wrap><Button type="primary" loading={mutation.pending} disabled={!canExecute || Boolean(accepted) || (!frozen && !valid)} onClick={submit}>{frozen ? '重试相同评估命令' : '提交评估'}</Button>
+      <Space wrap><Button ref={submitButton} type="primary" loading={mutation.pending} disabled={!canExecute || Boolean(accepted) || (!frozen && !valid)} onClick={submit}>{frozen ? '重试相同评估命令' : '提交评估'}</Button>
         {frozen && <Button disabled={mutation.pending} onClick={() => { command.current = undefined; setFrozen(undefined); setAccepted(undefined); onLocked(false); }}>明确开始新的评估</Button>}</Space>
     </Space>
   </Card>;
