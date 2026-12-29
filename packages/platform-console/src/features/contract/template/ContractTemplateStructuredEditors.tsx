@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { parseJsonNumberInput } from '../../../shared/utils/jsonNumber';
 import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import { useFormListFocus } from '../../../shared/hooks/useFormListFocus';
 import { useReorderButtons } from '../../../shared/hooks/useReorderButtons';
@@ -14,7 +15,6 @@ import {
   buildVariableSchema,
   compatibleSignAction,
   normalizeSignerOrder,
-  parseSampleNumber,
   readVariableDefinitions,
   sampleDataIssues,
   synchronizeSignFieldActions,
@@ -479,8 +479,8 @@ export function ContractSampleDataEditor({
                   <InputNumber {...field} stringMode changeOnBlur={false}
                     inputMode="decimal"
                     value={typeof sample === 'number' || typeof sample === 'string' ? String(sample) : null}
-                    onInput={(text) => change(key, parseSampleNumber(text))}
-                    onStep={(text) => change(key, parseSampleNumber(text))}
+                    onInput={(text) => change(key, parseJsonNumberInput(text))}
+                    onStep={(text) => change(key, parseJsonNumberInput(text))}
                   />
                 ) : type === 'object' || type === 'array' ? (
                   <Input.TextArea {...field} readOnly

@@ -7,6 +7,7 @@ import type { PageResult } from '../../../../shared/api/pageTypes';
 import { ReportDetailPager, ReportDetailTable } from '../../viewer/ReportDetailTable';
 import { scalarClassName, scalarText } from '../../viewer/reportTableValues';
 import type { ReportRendererProps, ReportRendererSlotAccessor } from '../ReportRendererRegistry';
+import { operationSummaryPageSize } from './operationSummaryPageSize';
 import './OperationSummaryRenderer.css';
 
 type OperationSummaryConfig = { density: 'COMPACT' | 'COMFORTABLE'; title?: string; emptyText: string; showSlotTitles: boolean; tablePageSize: number };
@@ -117,6 +118,6 @@ function normalizedConfig(config: Readonly<Record<string, unknown>>): OperationS
     title: typeof config.title === 'string' && config.title.trim() ? config.title : undefined,
     emptyText: typeof config.emptyText === 'string' ? config.emptyText : '暂无数据',
     showSlotTitles: typeof config.showSlotTitles === 'boolean' ? config.showSlotTitles : true,
-    tablePageSize: Math.max(1, Math.min(100, Math.trunc(typeof config.tablePageSize === 'number' && Number.isFinite(config.tablePageSize) ? config.tablePageSize : 20)))
+    tablePageSize: operationSummaryPageSize(config.tablePageSize)
   };
 }

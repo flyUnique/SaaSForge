@@ -22,6 +22,20 @@ export function canSerializeJsonNumber(source: string, value: number) {
     && decimalKey(source) === decimalKey(JSON.stringify(value));
 }
 
+const decimalInput = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+// Preserve incomplete or lossy text until the form can report a numeric type error.
+export function parseJsonNumberInput(input: string) {
+  const text = input.trim();
+  if (!text) return undefined;
+  const value = Number(text);
+  return decimalInput.test(text) && canSerializeJsonNumber(text, value) ? value : input;
+}
+
+export function losesJsonNumberPrecision(value: unknown) {
+  return typeof value === 'string' && decimalInput.test(value.trim()) && typeof parseJsonNumberInput(value) === 'string';
+}
+
 export class JsonNumberPrecisionError extends Error {
   constructor() {
     super('超出可保证的数值精度，请调整数字。编号等需要保留原文的值请使用字符串。');

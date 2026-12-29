@@ -10,7 +10,7 @@ import type {
   JsonObject
 } from '../../../entities/contract/types';
 
-import { canSerializeJsonNumber } from '../../../shared/utils/jsonNumber';
+import { losesJsonNumberPrecision } from '../../../shared/utils/jsonNumber';
 import { canonicalJsonSource } from '../../../shared/utils/canonicalJsonValue';
 
 // A later edit by another operator is not a receipt for this save. Compare the
@@ -330,16 +330,6 @@ function isServerOwnedVariableKey(key: string) {
     || normalized.includes('uploadurl');
 }
 
-const numericSample = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
-
-// Keep incomplete or lossy input editable. A string cannot pass a numeric sample check.
-export function parseSampleNumber(input: string) {
-  const text = input.trim();
-  if (!text) return undefined;
-  const value = Number(text);
-  return numericSample.test(text) && canSerializeJsonNumber(text, value) ? value : input;
-}
-
 export function sampleDataIssues(schema: JsonObject, sampleData: JsonObject) {
   const issues = new Map<string, string>();
   for (const { key, type, required } of readVariableDefinitions(schema)) {
@@ -349,8 +339,7 @@ export function sampleDataIssues(schema: JsonObject, sampleData: JsonObject) {
     }
     const value = sampleData[key];
     if (matchesVariableType(value, type)) continue;
-    const precision = (type === 'number' || type === 'integer') && typeof value === 'string'
-      && numericSample.test(value.trim()) && typeof parseSampleNumber(value) === 'string';
+    const precision = (type === 'number' || type === 'integer') && losesJsonNumberPrecision(value);
     const reason = precision ? '样例数据超出可保证的数值精度，请调整数字' : `样例数据必须是${variableTypeLabel(type)}`;
     issues.set(key, `业务变量 ${key}：${reason}`);
   }

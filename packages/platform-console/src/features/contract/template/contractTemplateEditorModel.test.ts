@@ -1,18 +1,19 @@
 import { describe, expect, it } from 'vitest';
+import { parseJsonNumberInput } from '../../../shared/utils/jsonNumber';
 import type { ContractSignFieldDefinition } from '../../../entities/contract/types';
 import {
-  buildDefaultContractSignerSchema, buildVariableSchema, normalizeSignerOrder, parseSampleNumber, readVariableDefinitions,
+  buildDefaultContractSignerSchema, buildVariableSchema, normalizeSignerOrder, readVariableDefinitions,
   reconcileSampleData, reconcileSignFields, reconcileSigningOptions, sampleDataIssues, signFieldKeyErrors
 } from './contractTemplateEditorModel';
 
 describe('contract definition edits', () => {
   it('keeps lossy and unfinished samples out of numeric previews without rewriting the input', () => {
     const schema = { properties: { count: { type: 'integer' }, cost: { type: 'number' } }, required: ['count'] };
-    expect(parseSampleNumber('')).toBeUndefined();
-    expect(parseSampleNumber('-0.00')).toBe(-0);
-    expect(parseSampleNumber('1.20e-1')).toBe(0.12);
+    expect(parseJsonNumberInput('')).toBeUndefined();
+    expect(parseJsonNumberInput('-0.00')).toBe(-0);
+    expect(parseJsonNumberInput('1.20e-1')).toBe(0.12);
     for (const input of ['-', '1a', '9007199254740993', '0.1234567890123456789', '1e-400']) {
-      const cost = parseSampleNumber(input);
+      const cost = parseJsonNumberInput(input);
       expect(cost).toBe(input);
       expect([...sampleDataIssues(schema, { count: 0, cost }).keys()]).toEqual(['cost']);
     }

@@ -1030,3 +1030,53 @@ test('分组字段随绑定缩减失效，校验后能回到区域换列并重�
   await btn('确认发布').click();
   await expect(btn('前往运行')).toBeVisible();
 });
+
+test('经营汇总行数保留无效输入、阻止保存并定位字段，超出展示范围提示实际每页行数', async ({ consolePage: page }) => {
+  const { btn } = await startReport(page, false);
+  await page.getByText('自定义页面', { exact: true }).click();
+  const renderer = page.getByRole('combobox', { name: 'Renderer', exact: true });
+  await choose(page, renderer, 'Operation summary v2');
+  const field = page.getByRole('spinbutton', { name: 'Renderer 配置 tablePageSize' });
+  const apply = btn('应用 Renderer 配置');
+  await expect(field).toHaveValue('20');
+  const title = page.getByRole('textbox', { name: 'Renderer 配置 title' });
+  await title.fill('清除标题');
+  await btn('清除 Renderer 配置 title').press('Enter');
+  await expect(title).toHaveValue('');
+  await expect(title).toBeFocused();
+  await title.fill('经营汇总');
+  for (const value of ['2.7', '', '2.000000000000000001', '3abc']) {
+    await field.fill(value);
+    await field.press('Tab');
+    await expect(field).toHaveValue(value);
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    for (const action of ['保存草稿', '预览', '校验', '发布']) await expect(btn(action)).toBeDisabled();
+    await apply.click();
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport();
+    await expect(field).toHaveValue(value);
+  }
+  for (const [value, actual] of [
+    ['101', '100'],
+    ['0', '1']
+  ]) {
+    await field.fill(value);
+    await apply.click();
+    await expect(field).toHaveValue(value);
+    await expect(page.getByText('每页实际显示 ' + actual + ' 行', { exact: false })).toBeVisible();
+  }
+  await field.fill('1');
+  await field.press('ArrowUp');
+  await expect(field).toHaveValue('2');
+  await expect(page.getByText(/每页实际显示/)).toHaveCount(0);
+  await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+  await apply.click();
+  await choose(page, renderer, 'Operation summary v1');
+  await choose(page, renderer, 'Operation summary v2');
+  await expect(title).toHaveValue('经营汇总');
+  await expect(field).toHaveValue('2');
+  await btn('保存草稿').click();
+  await expect(btn('保存草稿')).toBeDisabled();
+  await btn('校验').click();
+  await expect(btn('发布')).toBeEnabled();
+});

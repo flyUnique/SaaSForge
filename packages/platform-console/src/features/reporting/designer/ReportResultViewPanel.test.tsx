@@ -77,6 +77,33 @@ describe('ReportResultViewPanel', () => {
     expect(screen.getByDisplayValue('compact')).toBeInTheDocument();
   });
 
+  it('keeps unfinished numeric edits local and applies adjacent changes together after correction', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const onEditingChange = vi.fn();
+    render(<ReportResultViewPanel draft={{
+      ...draftWithSlots(),
+      presentation: {
+        viewType: 'CUSTOM', rendererKey: 'operation_summary', rendererContractVersion: 'v2',
+        rendererConfig: { density: 'COMPACT', showSlotTitles: true, emptyText: '无', tablePageSize: 20 }
+      }
+    }} rendererCatalog={rendererCatalogWithV2()} onChange={onChange} onEditingChange={onEditingChange} />);
+
+    const size = screen.getByRole('spinbutton', { name: 'Renderer 配置 tablePageSize' });
+    await user.clear(size);
+    await user.click(screen.getByRole('switch', { name: 'Renderer 配置 showSlotTitles' }));
+    await user.click(screen.getByRole('button', { name: '应用 Renderer 配置' }));
+    expect(size).toHaveFocus();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onEditingChange).toHaveBeenLastCalledWith(true);
+    await user.keyboard('2');
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({
+      presentation: expect.objectContaining({ rendererConfig: expect.objectContaining({ tablePageSize: 2, showSlotTitles: false }) })
+    }));
+    expect(onEditingChange).toHaveBeenLastCalledWith(false);
+  });
+
   it('shows renderer config errors in the local resource diagnostics as errors', () => {
     render(<ReportResultViewPanel draft={{
       ...draftWithSlots(),

@@ -1,3 +1,5 @@
+import { losesJsonNumberPrecision } from '../../../shared/utils/jsonNumber';
+
 export type RendererConfigEditorMode = 'STRUCTURED' | 'JSON';
 
 export type RendererConfigIssue = {
@@ -56,6 +58,9 @@ function isStructuredObjectSchema(value: unknown, root = false): value is Record
 
 function validate(schema: Record<string, unknown>, value: unknown, path: string): RendererConfigIssue[] {
   const type = schema.type;
+  if ((type === 'number' || type === 'integer') && losesJsonNumberPrecision(value)) {
+    return [{ path, message: '超出可保证的数值精度，请调整数字' }];
+  }
   if (typeof type === 'string' && !matchesType(type, value)) {
     return [{ path, message: `类型应为 ${type}` }];
   }

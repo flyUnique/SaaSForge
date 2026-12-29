@@ -8,6 +8,8 @@ import {
   getCompatibleRenderers,
   rendererRegistrationCompatibilityIssues
 } from '../renderer/ReportRendererRegistry';
+import { operationSummaryPageSize } from '../renderer/builtinRenderers/operationSummaryPageSize';
+import { validateRendererConfig } from './rendererConfigSchemaModel';
 import { RendererConfigEditor, type RendererConfigEditorHandle } from './RendererConfigEditor';
 import {
   setCustomPresentation,
@@ -31,6 +33,7 @@ export function ReportResultViewPanel({
   onChange: (draft: ReportDefinitionPayload) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const [pendingConfig, setPendingConfig] = useState<Record<string, unknown>>();
   const [configError, setConfigError] = useState<string>();
   const configByRendererIdentity = useRef(new Map<string, Record<string, unknown>>());
   const lastRendererIdentity = useRef<string | undefined>(undefined);
@@ -49,6 +52,10 @@ export function ReportResultViewPanel({
     createDefaultReportRendererRegistry().get(selectedRenderer.rendererKey, selectedRenderer.contractVersion)
   );
   const selectedRendererIdentity = selectedRenderer === undefined ? undefined : rendererIdentity(selectedRenderer);
+
+  const tablePageSize = (pendingConfig ?? draft.presentation.rendererConfig)?.tablePageSize;
+  const actualPageSize = selectedRendererIdentity === 'operation_summary:v2' && typeof tablePageSize === 'number'
+    && Number.isSafeInteger(tablePageSize) ? operationSummaryPageSize(tablePageSize) : undefined;
 
   if (selectedRendererIdentity !== undefined) {
     lastRendererIdentity.current = selectedRendererIdentity;
@@ -74,11 +81,21 @@ export function ReportResultViewPanel({
       configByRendererIdentity.current.set(selectedRendererIdentity, draft.presentation.rendererConfig);
     }
     lastRendererIdentity.current = rendererIdentity(renderer);
-    onChange(setCustomPresentation(draft, renderer));
+    onChange(withCachedConfig(setCustomPresentation(draft, renderer), renderer));
   }
 
   function updateRendererConfig(rendererConfig: Record<string, unknown>) {
     if (draft.presentation.viewType !== 'CUSTOM') return;
+    // Existing server diagnostics can remain on a draft. Keep newly invalid edits out of it.
+    const previous = draft.presentation.rendererConfig;
+    const invalid = selectedRenderer && validateRendererConfig(selectedRenderer.configSchema, rendererConfig)
+      .some(({ path }) => !Object.is(configValue(previous, path), configValue(rendererConfig, path)));
+    if (invalid || pendingConfig) {
+      setPendingConfig(invalid ? rendererConfig : undefined);
+      setEditing(Boolean(invalid));
+      onEditingChange?.(Boolean(invalid));
+      if (invalid) return;
+    }
     if (selectedRendererIdentity !== undefined) configByRendererIdentity.current.set(selectedRendererIdentity, rendererConfig);
     onChange({
       ...draft,
@@ -88,7 +105,7 @@ export function ReportResultViewPanel({
 
   function applyRendererConfig() {
     try {
-      rendererConfigEditorRef.current?.validate();
+      if (!rendererConfigEditorRef.current?.validate()) return;
       setEditing(false);
       onEditingChange?.(false);
       setConfigError(undefined);
@@ -129,7 +146,9 @@ export function ReportResultViewPanel({
             disabled={disabled || editing}
           />
           {selectedRenderer !== undefined && <RendererContract renderer={selectedRenderer} />}
-          {selectedRenderer !== undefined && <RendererConfigEditor ref={rendererConfigEditorRef} schema={selectedRenderer.configSchema} value={draft.presentation.rendererConfig} onChange={updateRendererConfig} onEdit={() => { setEditing(true); onEditingChange?.(true); }} disabled={disabled} />}
+          {selectedRenderer !== undefined && <RendererConfigEditor ref={rendererConfigEditorRef} schema={selectedRenderer.configSchema} value={pendingConfig ?? draft.presentation.rendererConfig} onChange={updateRendererConfig} onEdit={() => { setEditing(true); onEditingChange?.(true); }} disabled={disabled} />}
+          {actualPageSize !== undefined && actualPageSize !== tablePageSize && <Alert type="warning" showIcon
+            message={`每页实际显示 ${actualPageSize} 行，配置值 ${tablePageSize} 超出明细分页范围。`} />}
           {selectedRenderer !== undefined && <Button disabled={disabled} onClick={applyRendererConfig}>应用 Renderer 配置</Button>}
           {configError && <Alert type="error" showIcon message={configError} />}
           {registrationIssues.map((issue) => <Alert key={issue} type="error" showIcon message={`Renderer 注册不兼容：${issue}`} />)}
@@ -151,6 +170,11 @@ function RendererContract({ renderer }: { renderer: ReportRendererCatalogItem })
     <Typography.Text type="secondary">可选 Slot: {renderer.optionalSlots.length === 0 ? '无' : renderer.optionalSlots.map((slot) => `${slot.slotKey} (${slot.slotType})`).join('、')}</Typography.Text>
     <Typography.Text type="secondary">能力: {renderer.capabilities.join('、')}</Typography.Text>
   </Space>;
+}
+
+function configValue(config: Record<string, unknown>, path: string): unknown {
+  return path.split('.').reduce<unknown>((value, key) =>
+    value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined, config);
 }
 
 function rendererIdentity(renderer: Pick<ReportRendererCatalogItem, 'rendererKey' | 'contractVersion'>): string {

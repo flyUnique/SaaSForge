@@ -31,6 +31,34 @@ describe('RendererConfigEditor', () => {
     })));
   });
 
+  it('keeps missing, fractional and imprecise numbers visible until a valid integer replaces them', async () => {
+    const user = userEvent.setup();
+    render(<StatefulEditor schema={operationSummarySchema()} value={{
+      density: 'COMPACT', showSlotTitles: false, emptyText: '', tablePageSize: 20
+    }} />);
+    const size = screen.getByRole('spinbutton', { name: 'Renderer 配置 tablePageSize' });
+    await user.clear(size);
+    await user.tab();
+    expect(screen.getByRole('alert')).toHaveTextContent('tablePageSize: 必填字段不能为空');
+    expect(screen.getByTestId('renderer-config-value')).not.toHaveTextContent('tablePageSize');
+
+    await user.type(size, '1.25');
+    await user.tab();
+    expect(size).toHaveValue('1.25');
+    expect(size).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('tablePageSize: 类型应为 integer');
+    await user.clear(size);
+    await user.type(size, '9007199254740993');
+    await user.tab();
+    expect(size).toHaveValue('9007199254740993');
+    expect(screen.getByRole('alert')).toHaveTextContent('超出可保证的数值精度');
+
+    await user.clear(size);
+    await user.type(size, '7{ArrowDown}');
+    expect(screen.getByTestId('renderer-config-value')).toHaveTextContent('"tablePageSize":6');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('falls back to JsonObjectEditor for an unsupported array schema', () => {
     render(<StatefulEditor schema={{ type: 'object', properties: { rows: { type: 'array', items: { type: 'string' } } } }} value={{ rows: [] }} />);
 
