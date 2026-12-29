@@ -5,6 +5,7 @@ import type { FileParseProfileVersion } from '../../../entities/file-parsing/typ
 import { getFileParseProfile, listFileParseProfiles } from '../../../shared/api/fileParsingApi';
 import { getAiUseCase, listAiUseCases } from '../../../shared/api/aiUseCaseApi';
 import { listMetadataVersions } from '../../../shared/api/metadataChangeApi';
+import { usePageStepFocus } from '../../../shared/hooks/usePageStepFocus';
 import { QueryFeedback } from './GoldenFeedback';
 import { useGoldenQuery } from './useGoldenQuery';
 
@@ -56,12 +57,13 @@ function NativeTemplates({ code, onSelect, disabled, onForbidden }: { code: stri
   const detail = useGoldenQuery(code, loadDetail, onForbidden);
   const loadVersions = useCallback((signal: AbortSignal) => listMetadataVersions({ scope, resourceType: 'AI_PROMPT', resourceKey: code }, { pageNo, pageSize: 20 }, signal), [code, scope, pageNo]);
   const versions = useGoldenQuery(`${code}:${scope}:${pageNo}`, loadVersions, onForbidden);
+  const { pager } = usePageStepFocus(versions.loading);
   const effective = detail.data?.tenantUseCase ?? detail.data?.sharedUseCase;
   return <>
     <QueryFeedback query={detail} /><QueryFeedback query={versions} />
     <Typography.Text>当前有效模型关联：{effective?.modelProfileCode ?? '不可用'}</Typography.Text>
     <Select aria-label="模板归属" value={scope} disabled={disabled} onChange={next => { setScope(next); setPageNo(1); }} options={[{ value: 'APP', label: 'APP 原生模板' }, { value: 'TENANT', label: 'TENANT 原生模板' }]} />
     <List dataSource={versions.data?.items ?? []} renderItem={item => <List.Item key={item.id}><Button disabled={disabled || !effective?.enabled || !['ACTIVE', 'RETIRED'].includes(item.lifecycle ?? '')} onClick={() => onSelect({ useCaseCode: code, templateId: item.id, metadataScope: scope })}>使用 {scope} 模板 {item.id} · 版本 {item.versionNo} · {item.lifecycle}</Button></List.Item>} />
-    <Space><Button disabled={disabled || pageNo === 1 || versions.loading} onClick={() => setPageNo(pageNo - 1)}>上一页模板</Button><Button disabled={disabled || !versions.data?.hasNext || versions.loading} onClick={() => setPageNo(pageNo + 1)}>下一页模板</Button></Space>
+    <Space {...pager}><Button disabled={disabled || pageNo === 1 || versions.loading} onClick={() => setPageNo(pageNo - 1)}>上一页模板</Button><Button disabled={disabled || !versions.data?.hasNext || versions.loading} onClick={() => setPageNo(pageNo + 1)}>下一页模板</Button></Space>
   </>;
 }

@@ -378,12 +378,14 @@ test('生产来源请求翻页清除上次诊断，末页返回后重新选择�
   await next.click();
   await expect(select('127')).toBeVisible();
   await expect(next).toBeDisabled();
+  await expectReadyButton(prev);
   await expect(drawer).not.toContainText('实际执行时间线');
   await select('122').click();
   await drawer.getByRole('button', { name: '查看 document-1 失败历史' }).click();
   await expect(drawer).toContainText('FORMAT_UNSUPPORTED');
-  await prev.click();
+  await prev.press('Enter');
   await expect(select('101')).toBeVisible();
+  await expectReadyButton(next);
   await expect(drawer).not.toContainText('FORMAT_UNSUPPORTED');
   await expect(drawer).not.toContainText('不可变失败历史');
 });

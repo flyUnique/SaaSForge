@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { zipSync } from 'fflate';
-import { openMenu, test, choose, mockClipboard } from './console';
+import { openMenu, test, choose, mockClipboard, expectReadyButton } from './console';
 import { holdRequest, interrupt } from './mockTransport';
 import { localToolSchema } from '../mocks/parseToolSchema';
 
@@ -122,10 +122,11 @@ test('OCR 授权目标翻页和跨页保留，执行后按编号回查、刷新�
   await expect(prev).toBeDisabled();
   await next.click();
   await expect(next).toBeDisabled();
+  await expectReadyButton(prev);
   const label = 'ocr-document-21 · 1 · demo-ocr';
   await choose(page, dialog.getByRole('combobox', { name: 'OCR 授权目标' }), label, 'ocr-document-21');
-  await prev.click();
-  await expect(next).toBeEnabled();
+  await prev.press('Enter');
+  await expectReadyButton(next);
   await expect(dialog.getByTitle(label)).toBeVisible();
   await submit.click();
   await expect(dialog).toContainText('正在轮询此运行');

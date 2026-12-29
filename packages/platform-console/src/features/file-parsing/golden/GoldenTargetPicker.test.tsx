@@ -21,10 +21,16 @@ it('selects actual draft CAS/hash and clears it when the target identity changes
 
 it('uses native AI_PROMPT revision IDs and explicit scope, with the current server model association', async () => {
   const changed = vi.fn(); const urls: string[] = [];
-  const snapshot = { useCaseCode: 'native-ai', executionMode: 'SYNC', allowRawInput: false, modelProfileCode: 'server-model', activeTemplateVersion: 2, enabled: true, versionNo: '1', createdAt: 'now', updatedAt: 'now' };
+  const snapshot = { useCaseCode: 'native-ai', executionMode: 'SYNC', allowRawInput: false, modelProfileCode: 'server-model', activeTemplateVersion: 21, enabled: true, versionNo: '1', createdAt: 'now', updatedAt: 'now' };
   vi.stubGlobal('fetch', vi.fn((url: string) => {
     urls.push(url);
-    const data = url.includes('/metadata-changes/') ? { items: [{ id: '9007199254740993', identity: { scope: 'APP', appId: '2', resourceType: 'AI_PROMPT', resourceKey: 'native-ai' }, versionNo: '2', current: true, canRestore: false, lifecycle: 'ACTIVE' }], total: '1', pageNo: 1, pageSize: 20, totalPages: '1', hasNext: false }
+    const second = url.includes('pageNo=2');
+    const identity = { scope: 'APP', appId: '2', resourceType: 'AI_PROMPT', resourceKey: 'native-ai' };
+    const items = Array.from({ length: second ? 1 : 20 }, (_, i) => ({
+      id: second ? '9007199254740993' : String(100 + i), identity, versionNo: String(second ? 1 : 21 - i),
+      current: !second && i === 0, canRestore: false, lifecycle: !second && i === 0 ? 'ACTIVE' : 'RETIRED'
+    }));
+    const data = url.includes('/metadata-changes/') ? { items, total: '21', pageNo: second ? 2 : 1, pageSize: 20, totalPages: '2', hasNext: !second }
       : url.endsWith('/ai/use-cases/native-ai') ? { useCaseCode: 'native-ai', sharedUseCase: snapshot, sharedTemplates: [], tenantTemplates: [] }
       : url.endsWith('/ai/use-cases') ? [{ ...snapshot, scope: 'APP_SHARED', hasTenantOverride: false }]
       : url.endsWith('/profiles') ? [profile] : { ...profile, versions: [{ ...version, status: 'PUBLISHED' }] };
@@ -36,7 +42,19 @@ it('uses native AI_PROMPT revision IDs and explicit scope, with the current serv
   fireEvent.click(screen.getByRole('button', { name: '选择原生 AI 模板（可选）' }));
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '原生 AI 用例' }));
   fireEvent.click(await screen.findByText('native-ai · server-model'));
-  fireEvent.click(await screen.findByRole('button', { name: /使用 APP 模板 9007199254740993/ }));
+  const next = await screen.findByRole('button', { name: '下一页模板' });
+  const prev = screen.getByRole('button', { name: '上一页模板' });
+  await waitFor(() => expect(next).toBeEnabled());
+  next.focus();
+  fireEvent.click(next);
+  const retired = await screen.findByRole('button', { name: /使用 APP 模板 9007199254740993/ });
+  expect(prev).toHaveFocus();
+  expect(next).toBeDisabled();
+  fireEvent.click(retired);
+  prev.focus();
+  fireEvent.click(prev);
+  await waitFor(() => expect(next).toHaveFocus());
+  expect(prev).toBeDisabled();
   expect(changed).toHaveBeenLastCalledWith(expect.objectContaining({ templates: [{ useCaseCode: 'native-ai', templateId: '9007199254740993', metadataScope: 'APP' }] }));
   expect(screen.getByText('当前有效模型关联：server-model')).toBeVisible();
   expect(urls.some(url => url.includes('AI_PROMPT/native-ai/versions?') && url.includes('metadataScope=APP'))).toBe(true);
