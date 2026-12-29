@@ -101,20 +101,7 @@ export const demoTodoReader = {
   requiredPermissions: ['agent:tool-todo:read-open']
 };
 
-export function createAgentApplication(appId: string) {
-  let sequence = 9200;
-  return { appId, next: () => String(++sequence), policies: [] as Fields[] };
-}
-
-export type AgentContext = {
-  app: ReturnType<typeof createAgentApplication>;
-  tenantId: string;
-  canPublish: PublicationAccess;
-  isPlatformAdmin: () => boolean;
-};
-
-export function createAgentCatalog(context: AgentContext) {
-  const { next } = context.app;
+function metadata(scope: 'APP' | 'TENANT') {
   const definitions: AgentItem[] = [];
   const skills: AgentSkill[] = [];
   const capabilities: Fields[] = [
@@ -133,34 +120,68 @@ export function createAgentCatalog(context: AgentContext) {
       requiredPermissions: ['todo:item:read']
     },
     demoTodoReader
-  ].map((capability) => ({
-    ...capability,
-    capabilityVersion: 1,
-    executionTarget: 'LOCAL_TRUSTED',
-    kind: 'TOOL',
-    inputSchema: { type: 'object' },
-    outputSchema: { type: 'object' },
-    retryPolicyPayload: {},
-    costModelPayload: {},
-    status: 'ACTIVE',
-    dataClassification: 'INTERNAL',
-    allowedPrincipalTypes: ['SYS_USER'],
-    allowedAuthenticationMethods: ['BEARER'],
-    audiences: ['platform'],
-    riskLevel: 'READ_ONLY',
-    minimumApprovalMode: 'NONE',
-    idempotencyMode: 'IDEMPOTENT',
-    timeoutMillis: '30000',
-    maxInputBytes: '65536',
-    maxOutputBytes: '262144',
-    publishedAt: now(),
-    createdAt: now(),
-    versionNo: '1'
-  }));
+  ]
+    .filter((capability) => capability.metadataScope === scope)
+    .map((capability) => ({
+      ...capability,
+      capabilityVersion: 1,
+      executionTarget: 'LOCAL_TRUSTED',
+      kind: 'TOOL',
+      inputSchema: { type: 'object' },
+      outputSchema: { type: 'object' },
+      retryPolicyPayload: {},
+      costModelPayload: {},
+      status: 'ACTIVE',
+      dataClassification: 'INTERNAL',
+      allowedPrincipalTypes: ['SYS_USER'],
+      allowedAuthenticationMethods: ['BEARER'],
+      audiences: ['platform'],
+      riskLevel: 'READ_ONLY',
+      minimumApprovalMode: 'NONE',
+      idempotencyMode: 'IDEMPOTENT',
+      timeoutMillis: '30000',
+      maxInputBytes: '65536',
+      maxOutputBytes: '262144',
+      publishedAt: now(),
+      createdAt: now(),
+      versionNo: '1'
+    }));
+  return { definitions, skills, capabilities, groups: [] as Fields[] };
+}
+export function createAgentApplication(appId: string) {
+  let sequence = 9200;
+  const initialized = new Set<'definitions' | 'skills'>();
+  function seedShared(key: 'definitions' | 'skills', populate: () => void) {
+    if (initialized.has(key)) return;
+    populate();
+    initialized.add(key);
+  }
+  return { appId, next: () => String(++sequence), policies: [] as Fields[], shared: metadata('APP'), seedShared };
+}
+
+export type AgentContext = {
+  app: ReturnType<typeof createAgentApplication>;
+  tenantId: string;
+  canPublish: PublicationAccess;
+  isPlatformAdmin: () => boolean;
+};
+
+export function createAgentCatalog(context: AgentContext) {
+  const { next, shared } = context.app;
+  const tenant = metadata('TENANT');
+  function owned(scope: unknown) {
+    if (scope === 'APP') return shared;
+    if (scope === 'TENANT') return tenant;
+    throw new MockFailure('请指定 Agent 资源归属');
+  }
+  // 合并视图每次读取，其他租户新增或移除应用资源后，已打开的租户也能看到变更。
+  const definitions = () => [...shared.definitions, ...tenant.definitions];
+  const skills = () => [...tenant.skills, ...shared.skills];
+  const capabilities = () => [...shared.capabilities, ...tenant.capabilities];
   function create(body: Fields, definitionId = next()) {
     const { metadataScope, code, name, description } = body;
-    if (definitions.some((d) => d.definition.metadataScope === metadataScope && d.definition.code === code))
-      throw new MockFailure('Agent 编码已存在', 409);
+    const { definitions } = owned(metadataScope);
+    if (definitions.some((d) => d.definition.code === code)) throw new MockFailure('Agent 编码已存在', 409);
     const definition = {
       definitionId,
       code,
@@ -187,7 +208,7 @@ export function createAgentCatalog(context: AgentContext) {
     definitions.push(entry);
     return entry;
   }
-  const get = (id: string) => record(definitions, (a) => a.definition.definitionId === id);
+  const get = (id: string) => record(definitions(), (a) => a.definition.definitionId === id);
   const fixed = (agent: AgentItem, releaseId: unknown) => record(agent.releases, (r) => r.releaseId === releaseId);
   function stage(agent: AgentItem, content: Fields, contentHash: string, releaseId = next()) {
     const { definition } = agent;
@@ -275,11 +296,11 @@ export function createAgentCatalog(context: AgentContext) {
       updatedAt: now()
     });
   }
-  seed('1', 'document-reviewer', '资料核对助手', 'APP');
+  context.app.seedShared('definitions', () => seed('1', 'document-reviewer', '资料核对助手', 'APP'));
   seed('2', 'task-assistant', '待办助手', 'TENANT');
 
   function skillVersions(scope: unknown) {
-    return skills
+    return skills()
       .filter(({ definition }) => scope === 'TENANT' || definition.metadataScope === 'APP')
       .flatMap(({ definition: d, releases }) =>
         releases.map((r) => ({
@@ -309,7 +330,7 @@ export function createAgentCatalog(context: AgentContext) {
     // An exact binding stays visible after retirement. The picker only offers the current active release.
     const boundSkills = versions.filter((item) => ids.has(String(item.releaseId)));
     const tenantCodes = new Set(
-      skills
+      skills()
         .filter(({ definition }) => scope === 'TENANT' && definition.metadataScope === 'TENANT')
         .map(({ definition }) => definition.skillCode)
     );
@@ -330,7 +351,7 @@ export function createAgentCatalog(context: AgentContext) {
     };
   }
   function available(scope: unknown) {
-    return capabilities.filter(
+    return capabilities().filter(
       (c) => !c.disabled && c.status === 'ACTIVE' && (scope === 'TENANT' || c.metadataScope === 'APP')
     );
   }
@@ -378,7 +399,7 @@ export function createAgentCatalog(context: AgentContext) {
     if (resource !== 'agents') return;
     if (!id && method === 'GET')
       return cursorPage(
-        definitions.map((item) => item.definition),
+        definitions().map((item) => item.definition),
         params,
         'definitionId'
       );
@@ -392,7 +413,7 @@ export function createAgentCatalog(context: AgentContext) {
       return bind(agent, readAliasCode(decodeURIComponent(key)), body.releaseId, body.expectedVersionNo);
   }
   const routes = () =>
-    definitions.flatMap(({ definition, releases, aliases }) =>
+    definitions().flatMap(({ definition, releases, aliases }) =>
       definition.status !== 'ACTIVE'
         ? []
         : aliases.flatMap((alias) => {
@@ -414,11 +435,18 @@ export function createAgentCatalog(context: AgentContext) {
   return {
     ...context,
     next,
-    definitions,
+    owned,
+    get definitions() {
+      return definitions();
+    },
     get,
     create,
-    skills,
-    capabilities,
+    get skills() {
+      return skills();
+    },
+    get capabilities() {
+      return capabilities();
+    },
     stage,
     publish,
     bind,

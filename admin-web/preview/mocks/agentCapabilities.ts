@@ -22,29 +22,33 @@ import {
 
 export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpCredentials, sandbox: SandboxConfig) {
   const access = createMcpAccess(credentials);
-  const { next, capabilities, tenantId } = catalog;
+  const { next, owned, tenantId } = catalog;
   const connections: Fields[] = [];
-  const groups: Fields[] = [];
   function group(scope: unknown, code: unknown, name: unknown) {
-    let entry = groups.find((r) => r.metadataScope === scope && r.code === code);
+    const { groups } = owned(scope);
+    let entry = groups.find((r) => r.code === code);
     if (!entry) {
       entry = { resourceId: next(), metadataScope: scope, name, code, versionNo: '1', status: 'ACTIVE' };
       groups.push(entry);
     }
     return entry;
   }
-  for (const row of capabilities) row.capabilityId = group(row.metadataScope, row.capabilityCode, row.name).resourceId;
+  for (const row of catalog.capabilities)
+    row.capabilityId ??= group(row.metadataScope, row.capabilityCode, row.name).resourceId;
   function validate(metadataScope: unknown, code: unknown, spec: Fields) {
     validateCapability(code, spec, sandbox);
     const id = spec.compensationCapabilityVersionId;
     if (id == null) return;
-    const target = capabilities.find(
+    const target = catalog.capabilities.find(
       (c) =>
         c.capabilityVersionId === id &&
         c.status === 'ACTIVE' &&
         (c.metadataScope === metadataScope || c.metadataScope === 'APP')
     );
-    if (!target || !groups.some((g) => g.resourceId === target.capabilityId && g.status === 'ACTIVE'))
+    if (
+      !target ||
+      !owned(target.metadataScope).groups.some((g) => g.resourceId === target.capabilityId && g.status === 'ACTIVE')
+    )
       throw new MockFailure('补偿能力版本不可用，请重新选择', 409);
   }
 
@@ -52,6 +56,7 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     const contentHash = (await contentDigest(specification)).slice(7);
     const entry = group(metadataScope, code, name);
     if (entry.status !== 'ACTIVE') throw new MockFailure('能力目录已停用');
+    const { capabilities } = owned(metadataScope);
     const existing = capabilities.find((c) => c.capabilityId === entry.resourceId && c.capabilityVersion === version);
     if (existing) {
       // Only MCP retries with the original discovery and governance rules can
@@ -234,11 +239,11 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     const [, resource, id, action] = path.split('/');
     if (resource === 'metadata-changes' && id === 'AGENT_CAPABILITY') {
       const key = decodeURIComponent(action);
-      const versions = capabilities.filter(
+      const versions = catalog.capabilities.filter(
         (c) => c.metadataScope === params.get('metadataScope') && c.capabilityCode === key
       );
       return capabilityHistory(request, catalog, versions, (item) => {
-        if (!groups.some((g) => g.resourceId === item.capabilityId && g.status === 'ACTIVE'))
+        if (!owned(item.metadataScope).groups.some((g) => g.resourceId === item.capabilityId && g.status === 'ACTIVE'))
           throw new MockFailure('能力目录已停用', 409);
         if (item.executionTarget === 'MCP')
           currentTool(
@@ -305,5 +310,5 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     access.remove(String(item.connectionId));
     connections.splice(connections.indexOf(item), 1);
   }
-  return { handle, connections, groups, removeConnection };
+  return { handle, connections, removeConnection };
 }

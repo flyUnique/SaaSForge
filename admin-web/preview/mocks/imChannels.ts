@@ -69,8 +69,11 @@ export function createImChannels(
     }
   }
   function create(input: Fields) {
+    record(agents.routes(), (r) => r.definitionId === input.definitionId && r.alias === input.alias);
+    return addChannel(input);
+  }
+  function addChannel(input: Fields) {
     const { type, definitionId, alias, destination, ingressCredentialId, outboundCredentialId } = input;
-    record(agents.routes(), (r) => r.definitionId === definitionId && r.alias === alias);
     const row = {
       id: next(),
       publicKey: crypto.randomUUID(),
@@ -235,8 +238,9 @@ export function createImChannels(
     sessions.delete(provider);
     return { ...current, channel, phase: 'COMPLETE', instruction: null, qrContent: null };
   }
-  create({ type: 'NATIVE', definitionId: '1', alias: 'main' });
-  const http = create({
+  // 既有渠道早于首次切换租户创建。共享别名停用后保留记录，新建和会话入口仍校验当前路由。
+  addChannel({ type: 'NATIVE', definitionId: '1', alias: 'main' });
+  const http = addChannel({
     type: 'SIGNED_HTTP',
     definitionId: '2',
     alias: 'main',

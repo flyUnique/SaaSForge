@@ -42,10 +42,11 @@ export function createAgentDirectory(
   runs: ReturnType<typeof createAgentRuns>,
   policies: ReturnType<typeof createAgentPolicies>
 ) {
-  const { capabilities, definitions, skills, next } = catalog;
-  const { groups, connections } = resources;
+  const { owned, next } = catalog;
+  const { connections } = resources;
   const receipts = new Map<string, Fields>();
   function collection(kind: string, scope: unknown) {
+    const { definitions, skills, capabilities, groups } = owned(scope);
     const entries: Resource[] = [];
     function add(
       resourceType: string,
@@ -62,7 +63,7 @@ export function createAgentDirectory(
       entries.push({ source, item, versions, discard });
     }
     if (kind === 'definitions' || kind === 'aliases') {
-      for (const agent of definitions.filter((a) => a.definition.metadataScope === scope)) {
+      for (const agent of definitions) {
         const { definition: d, aliases, releases } = agent;
         if (kind === 'definitions') {
           add('DEFINITION', d, d.definitionId, d.code, d.name, releases, () =>
@@ -78,7 +79,7 @@ export function createAgentDirectory(
       }
     }
     if (kind === 'capabilities')
-      for (const g of groups.filter((g) => g.metadataScope === scope)) {
+      for (const g of groups) {
         add(
           'CAPABILITY',
           g,
@@ -90,7 +91,7 @@ export function createAgentDirectory(
         );
       }
     if (kind === 'skills')
-      for (const s of skills.filter((s) => s.definition.metadataScope === scope)) {
+      for (const s of skills) {
         const d = s.definition;
         add('SKILL', d, d.definitionId, d.skillCode, d.skillName, s.releases, () =>
           skills.splice(skills.indexOf(s), 1)
@@ -108,7 +109,7 @@ export function createAgentDirectory(
     if (resourceType === 'DEFINITION') return new Set(targets.map(versionOf));
     const capabilityIds = new Set(
       (resourceType === 'MCP'
-        ? capabilities.filter((c) => c.connectionId === resourceId)
+        ? catalog.capabilities.filter((c) => c.connectionId === resourceId)
         : resourceType === 'CAPABILITY'
           ? targets
           : []
@@ -132,7 +133,8 @@ export function createAgentDirectory(
     return {
       activeVersions: String(owner.versions.filter((r) => r.status === 'ACTIVE').length),
       activeAliases: String(
-        definitions.flatMap((a) => a.aliases).filter((a) => a.status === 'ACTIVE' && ids.has(a.releaseId)).length
+        catalog.definitions.flatMap((a) => a.aliases).filter((a) => a.status === 'ACTIVE' && ids.has(a.releaseId))
+          .length
       ),
       inFlightRuns: String(runs.references(ids).filter((r) => r.inFlight).length)
     };
@@ -174,19 +176,19 @@ export function createAgentDirectory(
     if (resourceType === 'CAPABILITY' && version) {
       const includes = (refs: unknown) =>
         Array.isArray(refs) && refs.some((c) => c.capabilityVersionId === version.capabilityVersionId);
-      for (const a of definitions) {
+      for (const a of catalog.definitions) {
         if (a.draft.persisted && includes((a.draft.content as Fields).capabilityBindings))
           add('AGENT_DRAFT', a.draft.draftId, 'DRAFT', version.status === 'STAGED');
         for (const r of a.releases)
           if (includes(r.capabilityBindings)) add('AGENT_RELEASE', r.releaseId, r.status, r.status === 'ACTIVE');
       }
-      for (const s of skills)
+      for (const s of catalog.skills)
         for (const r of s.releases)
           if (includes(r.capabilityDependencies))
             add('AGENT_SKILL_RELEASE', r.releaseId, r.status, r.status === 'ACTIVE');
     }
     if (resourceType === 'MCP')
-      for (const r of capabilities.filter((r) => r.connectionId === resourceId))
+      for (const r of catalog.capabilities.filter((r) => r.connectionId === resourceId))
         add('AGENT_CAPABILITY_VERSION', r.capabilityVersionId, r.status);
     if (version) {
       const scope = resourceType === 'DEFINITION' ? 'AGENT_RELEASE' : 'CAPABILITY';

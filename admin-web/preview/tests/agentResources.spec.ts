@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose, selectMenu } from './console';
+import { test, openMenu, choose, selectMenu, switchTenant } from './console';
 import { bindMcpCredential, rotateMcpCredential } from './agentMcp';
 import { createAgentPolicies } from '../mocks/agentPolicies';
 import { createAgentCapabilities } from '../mocks/agentCapabilities';
@@ -635,7 +635,7 @@ test('工作室目录按编号分页，检索排除不可用版本，已绑定�
   const catalog = adminCatalog('101');
   for (let index = 0; index < 103; index++) {
     const definitionId = String(2000 + index);
-    catalog.skills.unshift({
+    catalog.owned(index === 0 ? 'APP' : 'TENANT').skills.unshift({
       definition: {
         definitionId,
         skillCode: 'demo-' + index,
@@ -716,11 +716,13 @@ test('间接技能引用只计最短路径，退役旧版本后不能用同名�
     releases,
     contents: new Map()
   });
-  catalog.skills.push(
-    wrap('summary', skill('303', ['302', '301'])),
-    wrap('check', skill('302', ['301'])),
-    wrap('source', skill('304', []), original)
-  );
+  catalog
+    .owned('TENANT')
+    .skills.push(
+      wrap('summary', skill('303', ['302', '301'])),
+      wrap('check', skill('302', ['301'])),
+      wrap('source', skill('304', []), original)
+    );
   const agent = catalog.get('2');
   const bindings = [{ skillReleaseId: '303', contentHash: 'hash-303' }];
   agent.releases[0].skillBindings = bindings;
@@ -978,4 +980,140 @@ test('Skill 历史只显示摘要，发布和退役后同步正文抽屉，取�
   await expect(action('发布所选版本')).toBeDisabled();
   await action('关闭').first().click();
   await expect(section).toBeHidden();
+});
+
+test('应用共享别名在两租户联动运行和 IM 入口，租户别名单独停用', async ({ consolePage: page }) => {
+  const { main, find, pick, confirm, section, action } = await resources(page, '资源与版本');
+  const appAlias = find('资料核对助手');
+  const tenantAlias = find('待办助手');
+  const aliases = async () => {
+    await pick('资源类型', 'Agent 别名');
+    await expect(tenantAlias).toContainText('main');
+    await pick('资源归属', '应用共享');
+    await expect(appAlias).toContainText('main');
+  };
+  await aliases();
+  await appAlias.getByText('检查停用').click();
+  await confirm('停用');
+  await expect(appAlias).toContainText('已停用');
+  await switchTenant(page, '研发租户');
+  await main.getByRole('tab', { name: '资源与版本' }).click();
+  await aliases();
+  await expect(appAlias).toContainText('已停用');
+  await expect(appAlias.getByRole('cell', { name: '2', exact: true })).toBeVisible();
+  await main.getByRole('tab', { name: '运行调试' }).click();
+  await main.getByText('发起 Agent Run').click();
+  await expect(section).toContainText('没有可运行的已发布入口');
+  await expect(action('提交运行')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(section).toBeHidden();
+  await openMenu(page, '/platform/im/channels');
+  await main.getByText('新增渠道', { exact: true }).click();
+  const route = main.getByRole('combobox', { name: 'Agent 路由' });
+  await route.press('ArrowDown');
+  const choices = page.locator('.ant-select-dropdown:visible');
+  await expect(choices).toContainText('待办助手');
+  await expect(choices).not.toContainText('资料核对助手');
+  await route.press('Escape');
+  await openMenu(page, '/platform/agents');
+  await main.getByRole('tab', { name: '资源与版本' }).click();
+  await aliases();
+  await appAlias.getByText('检查启用').click();
+  await confirm('启用');
+  await pick('资源归属', '当前租户');
+  await tenantAlias.getByText('检查停用').click();
+  await confirm('停用');
+  await expect(tenantAlias).toContainText('已停用');
+  await switchTenant(page, '演示租户');
+  await main.getByRole('tab', { name: '资源与版本' }).click();
+  await pick('资源类型', 'Agent 别名');
+  await expect(tenantAlias).toContainText('已启用');
+  await pick('资源归属', '应用共享');
+  await expect(appAlias).toContainText('已启用');
+  await expect(appAlias.getByRole('cell', { name: '3', exact: true })).toBeVisible();
+});
+
+test('已打开租户可以接续另一租户的应用能力发布和 Skill 变更', async ({ consolePage: page }) => {
+  const { main, section, find, pick, action, select, field, confirm } = await resources(page, '资源与版本');
+  const go = async (name: string) => main.getByRole('tab', { name, exact: true }).click();
+  const inspect = async (kind: string) => {
+    await go('资源与版本');
+    await pick('资源归属', '应用共享');
+    await pick('资源类型', kind);
+  };
+  const skill = find('review-checklist');
+  await inspect('Skill 目录');
+  await skill.getByText('检查停用').click();
+  await confirm('停用');
+  await expect(skill).toContainText('已停用');
+  await switchTenant(page, '研发租户');
+  await inspect('Skill 目录');
+  await expect(skill).toContainText('已停用');
+  await skill.getByText('检查启用').click();
+  await confirm('启用');
+  await go('能力与模型');
+  await pick('能力范围', 'APP');
+  await main.getByText('暂存能力版本').click();
+  await expect(section).toContainText('App 共享');
+  await field('code').fill('review.lookup');
+  await field('name').fill('应用清单');
+  await select('executionTarget', '本地已注册处理器');
+  await addCapabilityPermission(page);
+  await action('暂存版本').click();
+  await expect(section).toContainText('尚未发布');
+  await action('关闭').first().click();
+  await expect(section).toBeHidden();
+  await switchTenant(page, '演示租户');
+  await inspect('Skill 目录');
+  await expect(skill).toContainText('已启用');
+  await pick('资源类型', '能力目录');
+  const shared = find('review.lookup');
+  await shared.getByText('版本历史', { exact: true }).click();
+  await expect(section).toContainText('review.lookup');
+  await expect(section).toContainText('待准入');
+  await action('发布版本').click();
+  await section.locator('textarea').fill('核对应用共享处理器');
+  await action('确认发布版本').click();
+  await expect(section.locator('button[aria-current="true"]')).toContainText('已启用');
+  await action('关闭').first().click();
+  await expect(section).toBeHidden();
+  await switchTenant(page, '研发租户');
+  await go('能力与模型');
+  await pick('能力范围', 'APP');
+  await expect(shared).toContainText('agent:definition:read');
+  await expect(find('tenant.task.lookup')).toHaveCount(0);
+});
+
+test('同一 App 的共享定义、版本与别名同步，跨 App 同码资源和租户私有运行入口独立', () => {
+  const appA = createAgentApplication('10');
+  const appB = createAgentApplication('20');
+  const catalog = (app: typeof appA, tenantId: string) =>
+    createAgentCatalog({ app, tenantId, canPublish: () => true, isPlatformAdmin: () => true });
+  const author = catalog(appA, '101');
+  const peer = catalog(appA, '102');
+  const other = catalog(appB, '101');
+  const publish = (target: typeof author, scope: string, name: string) => {
+    const entry = target.create({ metadataScope: scope, code: 'qa-review', name });
+    const release = target.publish(target.stage(entry, entry.draft.content as Fields, 'example-digest'));
+    target.bind(entry, 'main', release.releaseId, '0');
+    return entry;
+  };
+  const shared = publish(author, 'APP', '共享资料');
+  publish(author, 'TENANT', '专用资料');
+  publish(other, 'APP', '其他应用资料');
+  const routes = (target: typeof author) => target.routes().map((row) => row.definitionName);
+  expect(routes(author)).toEqual(expect.arrayContaining(['专用资料', '共享资料']));
+  expect(routes(peer)).toContain('共享资料');
+  expect(routes(peer)).not.toContain('专用资料');
+  expect(routes(other)).toContain('其他应用资料');
+  expect(routes(other)).not.toContain('共享资料');
+  expect(() => publish(peer, 'APP', '重复')).toThrow('Agent 编码已存在');
+  const updated = peer.get(String(shared.definition.definitionId));
+  const next = peer.publish(peer.stage(updated, updated.draft.content as Fields, 'updated-digest'));
+  peer.bind(updated, 'main', next.releaseId, updated.aliases[0].versionNo);
+  const version = (target: typeof author) =>
+    target.routes().find((route) => route.definitionId === shared.definition.definitionId)?.releaseNo;
+  expect(version(author)).toBe(2);
+  expect(version(other)).toBe(1);
+  expect(() => author.create({ code: 'missing-scope' })).toThrow('资源归属');
 });

@@ -24,10 +24,11 @@ export function createAgentSkills(
   runs: ReturnType<typeof createAgentRuns>,
   policies: ReturnType<typeof createAgentPolicies>
 ) {
-  const { skills, next } = catalog;
+  const { owned, next } = catalog;
   const receipts = new Map<string, Fields>();
   function create({ code, name, description, metadataScope }: Fields) {
-    if (skills.some((s) => s.definition.skillCode === code && s.definition.metadataScope === metadataScope))
+    const { skills } = owned(metadataScope);
+    if (skills.some((s) => s.definition.skillCode === code))
       throw new MockFailure('同一范围内已存在此 Skill 编码', 409);
     const item: AgentSkill = {
       definition: {
@@ -103,26 +104,28 @@ export function createAgentSkills(
   function publish(row: Fields, expected: unknown = row.versionNo) {
     return Object.assign(catalog.publish(row, expected), { publishedByType: 'SYS_USER', publishedById: '1001' });
   }
-  const seed = create({
-    metadataScope: 'APP',
-    code: 'review-checklist',
-    name: '资料核对清单',
-    description: '检查资料的提交要素'
+  catalog.app.seedShared('skills', () => {
+    const seed = create({
+      metadataScope: 'APP',
+      code: 'review-checklist',
+      name: '资料核对清单',
+      description: '检查资料的提交要素'
+    });
+    publish(
+      stage(
+        seed,
+        {
+          body: '先核对名称、来源和生效日期，再列出需要补充的材料。',
+          resourceRefs: [],
+          applicability: {},
+          skillRefs: [],
+          capabilityRefs: [],
+          idempotencyKey: 'demo-checklist'
+        },
+        '01'.repeat(32)
+      )
+    );
   });
-  publish(
-    stage(
-      seed,
-      {
-        body: '先核对名称、来源和生效日期，再列出需要补充的材料。',
-        resourceRefs: [],
-        applicability: {},
-        skillRefs: [],
-        capabilityRefs: [],
-        idempotencyKey: 'demo-checklist'
-      },
-      '01'.repeat(32)
-    )
-  );
   const examples = [
     '会议纪要',
     '工单分类',
@@ -188,7 +191,7 @@ export function createAgentSkills(
     ) {
       result.push({ resourceType, metadataScope, resourceCode, versionId, status, depth, blocking, inFlight });
     }
-    for (const { definition, releases } of skills) {
+    for (const { definition, releases } of catalog.skills) {
       for (const release of releases) {
         const depth = affected.skills.get(release.releaseId);
         if (depth)
@@ -253,6 +256,7 @@ export function createAgentSkills(
     const status = action === 'ABANDON' ? 'ABANDONED' : action === 'DELETE_EMPTY' ? 'DELETED' : 'RETIRED';
     if (action === 'DELETE_EMPTY') {
       if (item.releases.length) throw new MockFailure('请先处理目录中的版本', 409);
+      const { skills } = owned(metadataScope);
       skills.splice(skills.indexOf(item), 1);
     } else {
       if ((action === 'ABANDON' ? 'STAGED' : 'ACTIVE') !== row.status) throw new MockFailure('版本状态已变化', 409);
@@ -278,7 +282,7 @@ export function createAgentSkills(
     const { path, params, method, body } = request;
     const [, resource, id, op, key, action] = path.split('/');
     if (resource === 'metadata-changes' && id === 'AGENT_SKILL_RELEASE') {
-      const item = record(skills, (s) => s.definition.definitionId === op);
+      const item = record(catalog.skills, (s) => s.definition.definitionId === op);
       return releaseHistory(request, catalog, item, publish, (row) => {
         change(item, row, 'RETIRE', {
           expectedVersionNo: row.versionNo,
@@ -295,13 +299,13 @@ export function createAgentSkills(
     if (applied) return applied;
     if (!id && method === 'GET')
       return cursorPage(
-        skills
+        catalog.skills
           .map((s) => s.definition)
           .filter((d) => !params.get('metadataScope') || d.metadataScope === params.get('metadataScope')),
         params,
         'definitionId'
       );
-    const item = id ? record(skills, (s) => s.definition.definitionId === id) : create(body);
+    const item = id ? record(catalog.skills, (s) => s.definition.definitionId === id) : create(body);
     const { definition, releases, contents } = item;
     if (!op) return { definition, releases };
     if (method === 'POST' && body.metadataScope !== definition.metadataScope) throw new MockFailure('Skill 归属不匹配');
