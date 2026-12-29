@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
-import { choose, mockClipboard, test } from './console';
+import { choose, expectReadyButton, mockClipboard, test } from './console';
+import { holdRequest, interrupt } from './mockTransport';
 import { strFromU8 } from 'fflate';
 import { startReport, publishAndRun, firstSheetXml, exportWorkbook } from './reportDesigner';
 
@@ -64,6 +65,7 @@ test('循环引用和参数数量错误时阻止发布，修正后重新校验�
     await formula.press('Enter');
     await saveAndCheck();
     await expect(page.getByText('校验未通过，请处理下方问题')).toBeVisible({ timeout: 3200 });
+    await expect(page.getByRole('heading', { name: '发布条件检查' })).toBeFocused();
     await expect(btn('发布')).toBeDisabled();
     await btn('设计画布').click();
   }
@@ -566,3 +568,68 @@ for (const width of [390, 657]) {
     await expect(btn('新增数据集')).toBeVisible();
   });
 }
+
+test('报表操作按键保存后可继续校验和预览，错误可重试，等待时移开的焦点不会被抢回', async ({ consolePage: page }) => {
+  const { go, formula, btn } = await startReport(page, false);
+  await go('B2');
+  await formula.fill('=3+4');
+  await formula.press('Enter');
+  const save = btn('保存草稿');
+  const validate = btn('校验');
+  const preview = btn('预览');
+  await save.press('Enter');
+  await expect(save).toBeDisabled();
+  await expectReadyButton(validate);
+  const release = await holdRequest(page, /\/reports\/\d+\/validate$/, 'POST');
+  await validate.press('Enter');
+  await expect(validate).toBeDisabled();
+  await expect(page.getByRole('group', { name: '报表操作' })).toBeFocused();
+  await btn('设计画布').focus();
+  await release();
+  await expect(btn('发布')).toBeEnabled();
+  await expectReadyButton(btn('设计画布'));
+  await validate.press('Enter');
+  await expectReadyButton(validate);
+
+  await page.setViewportSize({ width: 390, height: 740 });
+  await interrupt(page, /\/reports\/\d+\/preview$/, 'send');
+  await preview.press('Enter');
+  await expect(btn('预览结果')).toBeDisabled();
+  await expectReadyButton(preview);
+  await preview.press('Enter');
+  const heading = page.getByRole('heading', { name: '预览结果', exact: true });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await page.keyboard.press('Tab');
+  await expectReadyButton(btn('返回设计'));
+  await page.keyboard.press('Enter');
+  await expectReadyButton(btn('设计画布'));
+  await btn('版本历史').press('Enter');
+  await expect(page.getByRole('dialog', { name: '版本历史' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expectReadyButton(btn('版本历史'));
+});
+
+test('窄屏保存草稿提示不挡住左上角返回，保存后可直接点回列表', async ({ consolePage: page }) => {
+  const { go, formula, btn } = await startReport(page, false);
+  await go('C3');
+  await formula.fill('=12+7');
+  await formula.press('Enter');
+  await page.setViewportSize({ width: 657, height: 900 });
+  const back = btn('返回');
+  const save = btn('保存草稿');
+  await save.click();
+  await expect(save).toBeDisabled();
+  const hint = page.getByRole('tooltip', { name: '暂无修改可保存' });
+  await expect(hint).toBeVisible();
+  await expect
+    .poll(() =>
+      back.evaluate((button) => {
+        const box = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      })
+    )
+    .toBe(true);
+  await back.click();
+  await expect(btn('新建报表')).toBeVisible();
+});

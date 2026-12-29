@@ -1,5 +1,6 @@
 import { reportVersionStatusLabel, reportVersionStatusColor, reportVersionActionLabel } from './reportVersionPresentation';
 import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
+import { useActionGroupFocus } from '../../../shared/hooks/useActionGroupFocus';
 import { useMediaQuery } from '../../../shared/hooks/useMediaQuery';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { ArrowLeftOutlined, CheckCircleOutlined, CopyOutlined, DeleteOutlined, EditOutlined, EyeOutlined, FullscreenExitOutlined, FullscreenOutlined, HistoryOutlined, MoreOutlined, PlusOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
@@ -210,6 +211,9 @@ export function ReportDesigner({
   const lastFormulaReferenceSelectionRef = useRef<string>();
   currentDraftRef.current = draft;
   const pending = Boolean(saving || running || creatingDraft || versionHistoryLoading);
+  const actions = useActionGroupFocus(pending);
+  const workspace = useRef<HTMLElement>(null);
+  const stageHeading = () => workspace.current?.querySelector<HTMLElement>('[data-report-stage-title]');
   const editing = rendererConfigEditing || invalidRegionInput || formulaPicking || renamingSheetKey !== undefined;
   const blocked = Boolean(draft?.dirty || editing || saving || running);
   const navigationGuard = useReportDraftNavigationGuard(blocked, onBack, { pending });
@@ -439,7 +443,7 @@ export function ReportDesigner({
       icon={compactToolbar ? undefined : <EyeOutlined />}
       loading={running === 'preview'}
       disabled={!canWrite || editing || pending}
-      onClick={() => void loadPreview()}
+      onClick={(event) => { actions.remember(event.currentTarget); void loadPreview(); }}
     >预览</ToolbarIconButton>
   );
 
@@ -932,6 +936,7 @@ export function ReportDesigner({
         setWarning(undefined);
         message.success('校验通过，可以发布。');
       } else {
+        actions.focusResult(stageHeading);
         showStage('verify');
         setWarning(`校验未通过，共 ${version.validation?.issues.length ?? 0} 项`);
       }
@@ -972,6 +977,7 @@ export function ReportDesigner({
         reportVersionId: target.draftVersionId,
         definitionContentDigest: target.definitionContentDigest
       });
+      actions.focusResult(stageHeading);
       showStage('preview');
       setWarning(undefined);
     } catch (caught) {
@@ -1148,10 +1154,10 @@ export function ReportDesigner({
         <Typography.Title className="report-designer-title" level={1} ellipsis={{ tooltip: true }}>{draft.definition.title}</Typography.Title>
         <Tag color={editable ? draft.dirty ? 'gold' : 'blue' : reportVersionStatusColor(draft.status)}>{editable ? draft.dirty ? '草稿未保存' : '草稿' : draft.status === 'ARCHIVED' ? '历史版本只读' : `${reportVersionStatusLabel(draft.status)}只读`}</Tag>
       </div>
-      <div className="report-designer-actions" role="group" aria-label="报表操作">
+      <div {...actions.group} className="report-designer-actions" role="group" aria-label="报表操作">
         {draftVersion ? <>
-          <ToolbarIconButton tooltip={saveTooltip} aria-label="保存草稿" icon={compactToolbar ? undefined : <SaveOutlined />} loading={saving} type={draft.dirty ? 'primary' : 'default'} disabled={!canSave} aria-keyshortcuts="Control+s Meta+s" onClick={() => { if (!actionBusy.current) void save(); }}>保存草稿</ToolbarIconButton>
-          <ToolbarIconButton tooltip="校验报表定义" aria-label="校验" icon={compactToolbar ? undefined : <CheckCircleOutlined />} loading={running === 'validate'} disabled={!canWrite || editing || pending} onClick={() => void validate()}>校验</ToolbarIconButton>
+          <ToolbarIconButton tooltip={saveTooltip} hintPlacement={compactToolbar ? 'bottom' : 'top'} aria-label="保存草稿" icon={compactToolbar ? undefined : <SaveOutlined />} loading={saving} type={draft.dirty ? 'primary' : 'default'} disabled={!canSave} aria-keyshortcuts="Control+s Meta+s" onClick={(event) => { if (!actionBusy.current) { actions.remember(event.currentTarget); void save(); } }}>保存草稿</ToolbarIconButton>
+          <ToolbarIconButton tooltip="校验报表定义" aria-label="校验" icon={compactToolbar ? undefined : <CheckCircleOutlined />} loading={running === 'validate'} disabled={!canWrite || editing || pending} onClick={(event) => { actions.remember(event.currentTarget); void validate(); }}>校验</ToolbarIconButton>
           {previewButton}
           <ToolbarIconButton tooltip={publishTooltip} aria-label="发布" icon={compactToolbar ? undefined : <SendOutlined />} loading={running === 'publish'} type={activeStage === 'verify' ? 'primary' : 'default'} disabled={!canPublish || editing || draft.dirty || validation?.successful !== true || hasResourceErrors || pending} onClick={() => void publish()}>发布</ToolbarIconButton>
           {versionHistoryButton}
@@ -1213,7 +1219,7 @@ export function ReportDesigner({
         <ReportResourcePanel onLocateReference={canvasAdapter ? locateWorkbookReference : undefined}
           editResource={editResource} key={`${draft.reportId}:${draft.draftVersionId}`} definition={draft.definition} catalogDatasets={catalogDatasets} catalogPage={catalog.page} diagnostics={checkedResources} checkingDatasets={catalog.checking} rendererCatalog={rendererCatalog} rendererCatalogStatus={rendererCatalogStatus} validationIssues={validation?.issues} disabled={!canEdit || formulaPicking} onEditingChange={setRendererConfigEditing} onChange={(nextDefinition) => updateDefinition(() => nextDefinition)} />
       </aside>
-      <section className="report-designer-workspace" aria-label="画布" hidden={singlePanel && activePanel !== 'canvas'} onFocusCapture={() => rememberFocusedPanel('canvas')}>
+      <section ref={workspace} className="report-designer-workspace" aria-label="画布" hidden={singlePanel && activePanel !== 'canvas'} onFocusCapture={() => rememberFocusedPanel('canvas')}>
         {activeStage === 'preview' && <PreviewPanel definition={draft.definition} revisionNo={draft.revisionNo} preview={preview} onExit={returnToDesign} />}
         {activeStage === 'verify' && <ReportPublishReview draft={currentDraft} validation={validation}
           diagnostics={resourceDiagnostics} checking={catalog.checking} editable={canEdit && !pending}
@@ -1301,11 +1307,13 @@ export function ReportDesigner({
 
 type ToolbarIconButtonProps = ButtonProps & {
   tooltip: string;
+  hintPlacement?: 'bottom' | 'top';
 };
 
-function ToolbarIconButton({ tooltip, ...buttonProps }: ToolbarIconButtonProps) {
+function ToolbarIconButton({ tooltip, hintPlacement, ...buttonProps }: ToolbarIconButtonProps) {
   return (
-    <Tooltip title={tooltip} mouseEnterDelay={0} mouseLeaveDelay={0}>
+    <Tooltip title={tooltip} placement={hintPlacement} mouseEnterDelay={0} mouseLeaveDelay={0}
+      styles={{ root: { pointerEvents: 'none' } }}>
       <span className="report-designer-toolbar-tooltip-target">
         <Button autoInsertSpace={false} {...buttonProps} aria-label={buttonProps['aria-label'] ?? tooltip} />
       </span>
@@ -1730,7 +1738,7 @@ function PreviewPanelHeader({ onExit, summary }: { onExit: () => void; summary?:
   return (
     <header className="report-designer-preview-header">
       <div>
-        <Typography.Title level={2}>预览结果</Typography.Title>
+        <Typography.Title level={2} tabIndex={-1} data-report-stage-title>预览结果</Typography.Title>
         {summary && <Typography.Text type="secondary">{summary}</Typography.Text>}
       </div>
       <Button onClick={onExit}>返回设计</Button>

@@ -50,7 +50,7 @@ export function ReportPublishReview({ draft, validation, diagnostics, checking, 
 
   return <section className="report-designer-review" aria-label="发布条件检查">
     <div className="report-check-header">
-      <Typography.Title level={2}>发布条件检查</Typography.Title>
+      <Typography.Title level={2} tabIndex={-1} data-report-stage-title>发布条件检查</Typography.Title>
       <Button size="small" onClick={onReturn}>返回画布处理</Button>
     </div>
     <div className="report-check-summary">
