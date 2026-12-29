@@ -211,7 +211,7 @@ it('refreshes existing branch labels without rebuilding the graph', () => {
   expect(state.graphs).toHaveLength(1);
 });
 
-it('measures the responsive shell rather than the pixel-sized X6 host after narrowing', () => {
+it('automatically fits the responsive viewport on a size change but leaves the same size alone', () => {
   let availableWidth = 640;
   Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
     configurable: true,
@@ -241,9 +241,13 @@ it('measures the responsive shell rather than the pixel-sized X6 host after narr
       onAdd={vi.fn()}
     />
   );
+  const graph = state.graphs[0]!;
+  graph.zoomToFit.mockClear();
+  window.dispatchEvent(new Event('resize'));
+  expect(graph.zoomToFit).not.toHaveBeenCalled();
   availableWidth = 320;
   window.dispatchEvent(new Event('resize'));
-  ref.current!.fit();
+  expect(graph.zoomToFit).toHaveBeenCalledTimes(1);
   expect(
     (view.container.querySelector('.file-parse-flow-canvas') as HTMLElement)
       .style.width

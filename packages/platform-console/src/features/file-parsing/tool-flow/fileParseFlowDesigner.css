@@ -113,11 +113,17 @@
   font-size: 12px;
 }
 .file-parse-flow-canvas-shell {
-  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
   background: #f8fafc;
+}
+.file-parse-flow-canvas-viewport {
+  position: relative;
+  overflow: clip;
 }
 .file-parse-flow-canvas {
   position: absolute;
@@ -127,9 +133,9 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  position: absolute;
-  bottom: 32px;
-  left: 12px;
+  justify-self: start;
+  margin: 4px 12px;
+  flex-wrap: wrap;
   padding: 6px;
   border: 1px solid var(--flow-border);
   border-radius: 10px;
@@ -146,9 +152,7 @@
   color: #64748b;
 }
 .file-parse-flow-canvas-help {
-  position: absolute;
-  bottom: 8px;
-  left: 12px;
+  margin: 0 12px 8px;
   font-size: 10px;
   color: #64748b;
   pointer-events: none;
@@ -433,7 +437,7 @@
   }
   .file-parse-flow-designer[data-mobile-panel="canvas"]
     .file-parse-flow-canvas-shell {
-    display: block;
+    display: grid;
   }
   .file-parse-flow-designer[data-mobile-panel="properties"]
     .file-parse-flow-inspector {
@@ -448,8 +452,7 @@
     padding-inline: 8px;
   }
   .file-parse-flow-canvas-tools {
-    left: 6px;
-    bottom: 40px;
+    margin-inline: 6px;
     padding: 4px;
     gap: 2px;
   }
@@ -458,8 +461,7 @@
     padding-inline: 5px;
   }
   .file-parse-flow-canvas-help {
-    left: 8px;
-    right: 8px;
+    margin-inline: 8px;
     line-height: 14px;
   }
 }

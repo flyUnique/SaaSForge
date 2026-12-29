@@ -390,3 +390,59 @@ for (const narrow of [false, true]) {
     await expect(open).toBeFocused();
   });
 }
+
+test('画布视口变窄、隐藏后变宽保留手动缩放和视野中心，关闭选择层回到节点', async ({ consolePage: page }) => {
+  const { flow, button } = await editFlow(page, true);
+  const scale = flow.getByLabel('画布缩放比例');
+  const add = button('在 root 添加节点');
+  const root = button('配置 流程步骤 root');
+  await button('放大').click();
+  await expect(scale).toHaveText('110%');
+  const centerOffset = () =>
+    add.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const region = el.closest('[role="region"]')!.getBoundingClientRect();
+      return Math.round(rect.x + rect.width / 2 - (region.x + region.width / 2));
+    });
+  const initial = await centerOffset();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await expect(scale).toHaveText('110%');
+  await add.click();
+  await flow.getByRole('searchbox', { name: '搜索可添加的 Flow 节点' }).press('Escape');
+  await expect(add).toBeFocused();
+  await root.click();
+  await expect(flow.getByRole('textbox', { name: '节点 ID' })).toHaveValue('root');
+  await page.setViewportSize({ width: 657, height: 989 });
+  await flow.getByText('画布', { exact: true }).click();
+  await expect(scale).toHaveText('110%');
+  await expect(add).toBeInViewport({ ratio: 1 });
+  await expect.poll(async () => Math.abs((await centerOffset()) - initial)).toBeLessThanOrEqual(1);
+});
+
+test('嵌套画布自动布局与适应后每个加号均可直接点中，顺序输出不被工具栏遮挡', async ({ consolePage: page }) => {
+  const { flow, button, preview } = await editFlow(page, true);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await button('适应画布').click();
+  const canvas = flow.getByRole('region', { name: /Flow 画布/ });
+  const visibleAdditions = () =>
+    canvas.getByRole('button', { name: /^在 .* 添加节点$/ }).evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const b = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2));
+      })
+    );
+  for (const [index, name] of ['root', '顺序输出'].entries()) {
+    await button(`在 ${name} 添加节点`).click();
+    await button('选择 SEQUENCE 节点').click();
+    await expect(flow.getByRole('textbox', { name: '节点 ID' })).toHaveValue(`sequence_${index + 1}`);
+    await flow.getByText('画布', { exact: true }).click();
+    await expect.poll(visibleAdditions).toEqual(Array(index === 0 ? 3 : 5).fill(true));
+  }
+  for (const action of ['适应画布', '自动布局']) {
+    await button(action).click();
+    await expect.poll(visibleAdditions).toEqual(Array(5).fill(true));
+  }
+  await preview.click();
+  await expect(flow.getByRole('region', { name: 'Flow 预览结果' })).toContainText('静态节点 3 · 动态节点 3');
+});

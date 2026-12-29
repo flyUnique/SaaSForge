@@ -112,17 +112,19 @@ export const FileParseFlowCanvas = forwardRef<
   const [scale, setScale] = useState(100);
   const latest = useRef({ projection, selected, disabled, onSelect, onAdd });
   latest.current = { projection, selected, disabled, onSelect, onAdd };
-  const layoutSignature = useRef(''),
-    fitted = useRef(false);
+  const layoutSignature = useRef('');
+  const viewport = useRef<{ width: number; height: number }>();
+  const followLayout = useRef(true);
   const fit = () => {
     const canvas = graph.current,
       host = shell.current;
     if (!canvas || !host || host.clientWidth === 0 || host.clientHeight === 0)
       return;
+    viewport.current = { width: host.clientWidth, height: host.clientHeight };
     canvas.resize(host.clientWidth, host.clientHeight);
-    canvas.zoomToFit({ padding: 42, minScale: zoomRange.minScale, maxScale: 1 });
+    canvas.zoomToFit({ padding: 20, minScale: zoomRange.minScale, maxScale: 1 });
     setScale(Math.round(canvas.zoom() * 100));
-    fitted.current = true;
+    followLayout.current = true;
   };
   function applyLayout() {
     latest.current.projection.nodes.forEach((node) => {
@@ -176,7 +178,7 @@ export const FileParseFlowCanvas = forwardRef<
       }
     });
     graph.current = canvas;
-    fitted.current = false;
+    viewport.current = undefined;
     layoutSignature.current = '';
     canvas.on('node:click', ({ node }) =>
       latest.current.onSelect(node.getData<CardData>().ownerKey)
@@ -185,12 +187,27 @@ export const FileParseFlowCanvas = forwardRef<
       const key = edge.getData<{ insertAfterKey?: string }>()?.insertAfterKey;
       if (key && !latest.current.disabled) latest.current.onAdd(key, 'after');
     });
-    canvas.on('scale', () => setScale(Math.round(canvas.zoom() * 100)));
+    canvas.on('scale', () => {
+      followLayout.current = false;
+      setScale(Math.round(canvas.zoom() * 100));
+    });
+    canvas.on('translate', () => {
+      followLayout.current = false;
+    });
     const resize = () => {
       const host = shell.current;
-      if (!host || host.clientWidth === 0 || host.clientHeight === 0) return;
-      canvas.resize(host.clientWidth, host.clientHeight);
-      if (!fitted.current && canvas.getCells().length) fit();
+      if (!host || !host.clientWidth || !host.clientHeight) return;
+      const { clientWidth: width, clientHeight: height } = host;
+      const previous = viewport.current;
+      if (previous?.width === width && previous.height === height) return;
+      if (!previous || followLayout.current) {
+        if (canvas.getCells().length) fit();
+        return;
+      }
+      // Keep the user's pan and zoom centered when the workspace changes size.
+      viewport.current = { width, height };
+      canvas.resize(width, height);
+      canvas.translateBy((width - previous.width) / 2, (height - previous.height) / 2);
     };
     const observer =
       typeof ResizeObserver !== 'undefined'
@@ -301,8 +318,10 @@ export const FileParseFlowCanvas = forwardRef<
     if (signature !== layoutSignature.current) {
       applyLayout();
       layoutSignature.current = signature;
+      // The canvas can be hidden behind the mobile inspector until the next resize.
+      viewport.current = undefined;
     }
-    if (!fitted.current) fit();
+    if (!viewport.current) fit();
   }, [projection, selected, disabled]);
   const zoomButton = (direction: '缩小' | '放大') => {
     const shrink = direction === '缩小';
@@ -326,13 +345,14 @@ export const FileParseFlowCanvas = forwardRef<
   };
   return (
     <div
-      ref={shell}
       className="file-parse-flow-canvas-shell"
       role="region"
       aria-label="Flow 画布（可局部滚动）"
       tabIndex={0}
     >
-      <div ref={container} className="file-parse-flow-canvas" />
+      <div ref={shell} className="file-parse-flow-canvas-viewport">
+        <div ref={container} className="file-parse-flow-canvas" />
+      </div>
       <div className="file-parse-flow-canvas-tools" aria-label="画布工具栏">
         {zoomButton('缩小')}
         <span aria-label="画布缩放比例">{scale}%</span>
