@@ -718,3 +718,37 @@ test('工具变量约束和输出结构只解析 Schema 位置，允许本地锚
   expect(verify(nested(64))).toBeDefined();
   expect(() => verify(nested(65))).toThrow(/输出结构/);
 });
+
+test('文件调试 15 分钟到期后保留页码，查回原任务不重新执行，新提交必须重新上传', async ({ consolePage: page }) => {
+  const { debug } = await catalog(page);
+  const dialog = await debug('pdf.render');
+  const start = Date.now();
+  await page.clock.setFixedTime(start);
+  await upload(dialog);
+  await edit(dialog, '文件输入选项', { pageIndex: 1 });
+  const options = dialog.getByLabel('文件输入选项 JSON 源码');
+  const submit = dialog.getByRole('button', { name: '执行工具' });
+  await page.clock.setFixedTime(start + 899_999);
+  await interrupt(page, /\/file-parsing\/tool-debug\/sessions\/\d+\/runs$/, 'response');
+  await submit.click();
+  const recover = dialog.getByRole('button', { name: '查回本次运行' });
+  await expect(recover).toBeVisible();
+  await page.clock.setFixedTime(start + 900_000);
+  await recover.click();
+  await expect(dialog.getByText('预览 page-2.png', { exact: true })).toBeVisible();
+  await expect(recover).toBeHidden();
+  const id = await runId(dialog);
+  await edit(dialog, '文件输入选项', { pageIndex: 0 });
+  await submit.click();
+  await expect(dialog).toContainText('调试会话已过期，请重新上传文件');
+  await expect(options).toHaveValue(/"pageIndex":\s*0/);
+  await expect(submit).toBeDisabled();
+  await expect(recover).toBeHidden();
+  await expect(dialog).not.toContainText('已上传');
+  await expect(dialog.getByText('预览 page-2.png', { exact: true })).toBeVisible();
+  await upload(dialog, { ...pdf, name: 'again.pdf' });
+  await expect(submit).toBeEnabled();
+  await execute(dialog, 'artifact');
+  await expect(dialog.getByText('预览 page-1.png', { exact: true })).toBeVisible();
+  expect(await runId(dialog)).not.toBe(id);
+});

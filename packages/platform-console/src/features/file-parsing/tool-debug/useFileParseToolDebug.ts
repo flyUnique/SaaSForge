@@ -32,7 +32,6 @@ export function useFileParseToolDebug(tool: FileParseToolOption, api: FileParsin
   const [pending, setPending] = useState(false);
   const lock = useRef(false);
   const [session, setSession] = useState<ToolDebugSession>();
-  const sessionPromise = useRef<Promise<ToolDebugSession>>();
   const [file, setFile] = useState<ToolDebugFile>();
   const [sourceArtifact, setSourceArtifact] = useState<ToolDebugInputArtifact>();
   const [run, setRun] = useState<ToolDebugRun>();
@@ -52,14 +51,24 @@ export function useFileParseToolDebug(tool: FileParseToolOption, api: FileParsin
     }).catch(failure => { if (current()) setError(toolDebugError(failure)); }).finally(() => { if (current()) setLoading(false); });
   }, [api, epoch, tool.descriptor.code, tool.descriptor.version, tool.descriptor.implementationDigest]);
   useEffect(load, [load]);
-  async function ensureSession() {
-    if (session) return session;
+  const expired = () => !!session && Date.parse(session.expiresAt) <= Date.now();
+  function clearSession() {
+    setSession(undefined);
+    setFile(undefined);
+    frozen.current = undefined;
+    setUncertain(false);
+  }
+  async function ensureSession(renew: boolean) {
+    if (session && !renew) return session;
     if (!capability?.supported || !canExecute) throw new Error('当前工具不可执行');
-    if (!sessionPromise.current) sessionPromise.current = api.createSession({ toolCode: capability.toolCode, toolVersion: capability.toolVersion, implementationDigest: capability.implementationDigest }, controller.current.signal).then(owner => {
-      if (owner.toolCode !== capability.toolCode || owner.toolVersion !== capability.toolVersion || owner.implementationDigest !== capability.implementationDigest) throw new ApiError('validation', '调试会话与固定工具不匹配，请重新打开');
-      return owner;
-    }).catch(failure => { sessionPromise.current = undefined; throw failure; });
-    return sessionPromise.current;
+    const owner = await api.createSession({
+      toolCode: capability.toolCode,
+      toolVersion: capability.toolVersion,
+      implementationDigest: capability.implementationDigest
+    }, controller.current.signal);
+    if (owner.toolCode !== capability.toolCode || owner.toolVersion !== capability.toolVersion || owner.implementationDigest !== capability.implementationDigest)
+      throw new ApiError('validation', '调试会话与固定工具不匹配，请重新打开');
+    return owner;
   }
   async function upload(value: File) {
     if (lock.current || uncertain || !canExecute || !capability) return;
@@ -67,34 +76,72 @@ export function useFileParseToolDebug(tool: FileParseToolOption, api: FileParsin
     if (BigInt(value.size) > maximum) { setError(`文件超出大小限制（${capability.maximumInputBytes} 字节）`); return; }
     if (capability.contentTypes.length && !capability.contentTypes.includes(value.type)) { setError('文件类型不符合此工具要求'); return; }
     lock.current = true; setPending(true); setError(undefined); const current = epoch.begin('action');
-    try { const owner = await ensureSession(); const uploaded = await api.upload(owner.sessionId, value, controller.current.signal); if (current()) { setSession(owner); if (uploaded.status !== 'AVAILABLE') throw new Error('文件尚不可用，请重新上传'); setFile(uploaded); setSourceArtifact(undefined); frozen.current = undefined; } }
-    catch (failure) { if (current()) setError(toolDebugError(failure)); }
-    finally { if (current()) { lock.current = false; setPending(false); } }
+    const renew = expired();
+    if (renew) clearSession();
+    try {
+      const owner = await ensureSession(renew);
+      if (!current()) return;
+      const uploaded = await api.upload(owner.sessionId, value, controller.current.signal);
+      if (!current()) return;
+      setSession(owner);
+      if (uploaded.status !== 'AVAILABLE') throw new Error('文件尚不可用，请重新上传');
+      setFile(uploaded);
+      setSourceArtifact(undefined);
+      frozen.current = undefined;
+    } catch (failure) {
+      if (!current()) return;
+      if (failure instanceof ApiError && failure.code === 'TOOL_DEBUG_SESSION_EXPIRED') {
+        clearSession();
+        setError('调试会话已过期，请重新上传文件');
+      } else setError(toolDebugError(failure));
+    } finally {
+      if (current()) {
+        lock.current = false;
+        setPending(false);
+      }
+    }
   }
   async function submit(command?: Omit<ToolDebugCommand, 'idempotencyKey' | 'fileCode' | 'inputArtifactId'>) {
     if (lock.current || !canExecute || !capability?.supported) return;
     if (!uncertain && !command) return;
+    // A retry must address the original session, even after its upload window closed.
+    const renew = !uncertain && expired();
+    if (renew && file) {
+      clearSession();
+      setError('调试会话已过期，请重新上传文件');
+      return false;
+    }
     if (sourceArtifact && !canRead) { setError('使用既有产物需要当前结果读取权限'); return; }
     lock.current = true; setPending(true); setError(undefined); clearValidation(); epoch.invalidate('run'); const current = epoch.begin('action');
     if (!uncertain && command) frozen.current = { ...command, idempotencyKey: crypto.randomUUID(), fileCode: file?.fileCode ?? null, inputArtifactId: sourceArtifact?.artifactId ?? null };
+    let submitted = false;
     try {
-      const owner = await ensureSession();
+      const owner = await ensureSession(renew);
       if (!current()) return;
       setSession(owner);
+      submitted = true;
       const accepted = await api.submit(owner.sessionId, frozen.current!, controller.current.signal);
       if (!current()) return;
       if (accepted.sessionId !== owner.sessionId || accepted.toolCode !== tool.descriptor.code || accepted.toolVersion !== tool.descriptor.version) throw new Error('运行所属工具或会话不匹配');
       setUncertain(false); setAcceptedId(accepted.runId); setOutput(undefined);
       if (canRead) {
         setRun(accepted);
-        if (accepted.state === 'SUCCEEDED' && !accepted.resultAvailable) void refreshRun(accepted.runId);
+        if ((accepted.state === 'SUCCEEDED' && !accepted.resultAvailable) ||
+            (accepted.state === 'FAILED' && !accepted.errorCode && !accepted.errorMessage)) {
+          void refreshRun(accepted.runId);
+        }
       }
       return true;
     } catch (failure) {
       if (!current()) return;
+      if (failure instanceof ApiError && failure.code === 'TOOL_DEBUG_SESSION_EXPIRED') {
+        clearSession();
+        setError(file ? '调试会话已过期，请重新上传文件' : '调试会话已过期，请重新执行');
+        return false;
+      }
       // A timeout, response decoding error or server failure may follow a committed command.
       const knownRejection = failure instanceof ApiError && ['validation', 'permission', 'auth'].includes(failure.kind);
-      setUncertain(!knownRejection);
+      setUncertain(submitted && !knownRejection);
       if (failure instanceof ApiError && failure.kind === 'validation') setValidationError(toolDebugError(failure));
       else setError(toolDebugError(failure));
       return false;
@@ -105,7 +152,7 @@ export function useFileParseToolDebug(tool: FileParseToolOption, api: FileParsin
     const actual = sourceRun.artifacts.find(item => item.artifactId === artifact.artifactId);
     if (!actual || (capability.contentTypes.length && !capability.contentTypes.includes(actual.contentType)) || BigInt(actual.sizeBytes) > BigInt(capability.maximumInputBytes)) return;
     setSourceArtifact({ ...actual, sourceRunId: sourceRun.runId, sourceToolCode: sourceRun.toolCode, sourceToolVersion: sourceRun.toolVersion });
-    setFile(undefined); setSession(undefined); sessionPromise.current = undefined; frozen.current = undefined;
+    clearSession();
   }
   const refreshRun = useCallback(async (id: string) => {
     if (!canRead) return;
@@ -114,7 +161,8 @@ export function useFileParseToolDebug(tool: FileParseToolOption, api: FileParsin
       const value = await api.run(id, controller.current.signal);
       if (!current()) return;
       if (value.toolCode !== tool.descriptor.code || value.toolVersion !== tool.descriptor.version) throw new Error('运行不属于当前精确工具');
-      if (value.runId !== run?.runId) setOutput(undefined);
+      if (value.runId !== id) throw new Error('运行编号响应不匹配');
+      if (!value.resultAvailable || value.runId !== run?.runId) setOutput(undefined);
       setRun(value); setAcceptedId(value.runId); setError(undefined);
       if (value.resultAvailable) setOutputRevision(revision => revision + 1);
     } catch (failure) { if (current()) setError(toolDebugError(failure)); }

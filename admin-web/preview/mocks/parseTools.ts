@@ -1,3 +1,4 @@
+import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
 import { checkToolInput, localToolSchema } from './parseToolSchema';
 import { createFlowCatalog, flowExpressionProvider } from './parseStageFlow';
 import schemas from './parseStageSchemas.json';
@@ -43,9 +44,9 @@ const ocrProfiles = Array.from({ length: 22 }, (_, i) => ({
 export function createParseTools(enqueue: Enqueue, extractionProfiles: ExtractionProfiles) {
   let seq = 5100;
   const next = () => String(++seq);
-  const sessions = new Map<string, { capability: Capability; expiresAt: string; file?: ToolFile }>();
+  const sessions = new Map<string, { capability: Capability; expiresAt: string; files: Map<string, ToolFile> }>();
   const runs = new Map<string, { run: ToolDebugRun; blob?: Blob; outputs: Map<string, ToolFile> }>();
-  const receipts = new Map<string, ToolDebugRun>();
+  const receipts = new Map<string, { identity: string; pending: Promise<ToolDebugRun> }>();
 
   function targets(kind: string | null) {
     const ai = kind === 'AI';
@@ -59,9 +60,6 @@ export function createParseTools(enqueue: Enqueue, extractionProfiles: Extractio
   }
 
   async function submit(sessionId: string, tool: Capability, file: ToolFile | undefined, body: Fields) {
-    const key = sessionId + '/' + body.idempotencyKey;
-    const previous = receipts.get(key);
-    if (previous) return previous;
     const { toolCode, toolVersion } = tool;
     const { input, parameters, execution } = body as { input: Fields; parameters: Fields; execution: Fields };
     const allowed = new Set<string>();
@@ -175,7 +173,6 @@ export function createParseTools(enqueue: Enqueue, extractionProfiles: Extractio
       errorMessage: null,
       artifacts: []
     };
-    receipts.set(key, accepted);
     return accepted;
   }
 
@@ -207,17 +204,49 @@ export function createParseTools(enqueue: Enqueue, extractionProfiles: Extractio
         const descriptor = capability(body.toolCode, body.toolVersion);
         if (descriptor.implementationDigest !== body.implementationDigest)
           throw new MockFailure('工具实现已变化，请刷新目录');
-        const expiresAt = new Date(Date.now() + 3600000).toISOString();
-        sessions.set(sessionId, { capability: descriptor, expiresAt });
+        const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+        sessions.set(sessionId, { capability: descriptor, expiresAt, files: new Map() });
         return {
           ...body,
           sessionId,
           expiresAt,
-          upload: { filePurpose: 'FILE_PARSE', bizType: 'TOOL_DEBUG', bizId: sessionId, bizRole: 'INPUT' }
+          upload: {
+            filePurpose: 'file_parse_tool_debug',
+            bizType: 'FILE_PARSE_TOOL_DEBUG_SESSION',
+            bizId: sessionId,
+            bizRole: 'INPUT'
+          }
         };
       }
       const session = sessions.get(id);
-      if (!session || Date.parse(session.expiresAt) <= Date.now()) throw new MockFailure('调试会话已结束');
+      if (!session) throw new MockFailure('调试会话不可用', 403, 'TOOL_DEBUG_SESSION_UNAVAILABLE');
+      const requireLive = () => {
+        if (Date.parse(session.expiresAt) <= Date.now())
+          throw new MockFailure('调试会话已过期', 409, 'TOOL_DEBUG_SESSION_EXPIRED');
+      };
+      if (action === 'runs') {
+        const command = bodySource ? parseExactCommand(bodySource) : body;
+        const { idempotencyKey, fileCode = null, inputArtifactId = null, input, parameters, execution } = command;
+        const key = id + '/' + idempotencyKey;
+        const identity = canonicalJsonValue({ fileCode, inputArtifactId, input, parameters, execution });
+        // A committed run can still be recovered after the upload session expires.
+        const previous = receipts.get(key);
+        if (previous) {
+          if (previous.identity !== identity)
+            throw new MockFailure('幂等键已用于其他工具输入', 409, 'TOOL_DEBUG_IDEMPOTENCY_CONFLICT');
+          return previous.pending.then((accepted) => ({ ...accepted, state: runs.get(accepted.runId)!.run.state }));
+        }
+        requireLive();
+        const pending = submit(id, session.capability, session.files.get(String(fileCode)), command).catch(
+          (error: unknown) => {
+            receipts.delete(key);
+            throw error;
+          }
+        );
+        receipts.set(key, { identity, pending });
+        return pending;
+      }
+      requireLive();
       if (action === 'files' && body.file instanceof File) {
         const file = body.file,
           fileCode = 'input-' + next();
@@ -225,7 +254,7 @@ export function createParseTools(enqueue: Enqueue, extractionProfiles: Extractio
           .arrayBuffer()
           .then(checksum)
           .then((checksumSha256) => {
-            session.file = { fileCode, blob: file, ref: { toolDebugArtifactId: next(), checksumSha256 } };
+            session.files.set(fileCode, { fileCode, blob: file, ref: { toolDebugArtifactId: next(), checksumSha256 } });
             return {
               fileCode,
               originalFilename: file.name,
@@ -235,10 +264,6 @@ export function createParseTools(enqueue: Enqueue, extractionProfiles: Extractio
               status: 'AVAILABLE'
             };
           });
-      }
-      if (action === 'runs') {
-        const command = bodySource ? parseExactCommand(bodySource) : body;
-        return submit(id, session.capability, session.file, command);
       }
     }
     if (op === 'runs') {

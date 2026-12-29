@@ -411,3 +411,63 @@ it('submits current expression.eval@1 only as the BOOLEAN declared by the tool',
   expect(api.createSession).toHaveBeenCalledWith({ toolCode: 'expression.eval', toolVersion: '1', implementationDigest: expressionTool.descriptor.implementationDigest }, expect.any(AbortSignal));
   expect(vi.mocked(api.submit).mock.calls[0]?.[1].executionSource).toContain('"resultType":"BOOLEAN"');
 });
+
+it('allows editing and a fresh attempt if creating the session failed before submission',async () => {
+  const api = transport();
+  vi.mocked(api.createSession).mockRejectedValueOnce(new Error('会话未创建'));
+  renderWithDesign(subject(api));
+  const execute = await screen.findByRole('button', { name: '执行工具' });
+  await waitFor(() => expect(execute).toBeEnabled());
+  await userEvent.click(execute);
+  expect(await screen.findByText('会话未创建')).toBeVisible();
+  expect(api.submit).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: '查回本次运行' })).not.toBeInTheDocument();
+  await userEvent.click(execute);
+  await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(1));
+  expect(api.createSession).toHaveBeenCalledTimes(2);
+});
+
+it('clears an expired session without freezing an unaccepted tool run',async () => {
+  const api = transport();
+  vi.mocked(api.submit).mockRejectedValueOnce(new ApiError('server','调试状态已变化',409,'TOOL_DEBUG_SESSION_EXPIRED'));
+  renderWithDesign(subject(api));
+  const execute = await screen.findByRole('button', { name: '执行工具' });
+  await waitFor(() => expect(execute).toBeEnabled());
+  await userEvent.click(execute);
+  expect(await screen.findByText('调试会话已过期，请重新执行')).toBeVisible();
+  expect(screen.queryByRole('button', { name: '查回本次运行' })).not.toBeInTheDocument();
+  await userEvent.click(execute);
+  await waitFor(() => expect(api.submit).toHaveBeenCalledTimes(2));
+  expect(api.createSession).toHaveBeenCalledTimes(2);
+  const [first,second] = vi.mocked(api.submit).mock.calls;
+  expect(second[1].idempotencyKey).not.toBe(first[1].idempotencyKey);
+});
+
+it('shows the terminal error returned by a recovered run without resubmitting',async () => {
+  const api = transport();
+  vi.mocked(api.submit).mockRejectedValueOnce(new TypeError('回执丢失'))
+    .mockResolvedValueOnce({ ...run, state:'FAILED', resultAvailable:false });
+  vi.mocked(api.run).mockResolvedValueOnce({ ...run, state:'FAILED', resultAvailable:false, errorCode:'INPUT_INVALID',errorMessage:'页码超出文件范围' });
+  renderWithDesign(subject(api));
+  const execute = await screen.findByRole('button', { name: '执行工具' });
+  await waitFor(() => expect(execute).toBeEnabled());
+  await userEvent.click(execute);
+  await userEvent.click(await screen.findByRole('button', { name: '查回本次运行' }));
+  expect(await screen.findByText('页码超出文件范围')).toBeVisible();
+  expect(api.submit).toHaveBeenCalledTimes(2);
+  expect(api.run).toHaveBeenCalledTimes(1);
+  expect(api.output).not.toHaveBeenCalled();
+});
+
+it('removes the old JSON when a refresh reports the result is no longer available', async () => {
+  const api = transport();
+  vi.mocked(api.run).mockResolvedValueOnce({ ...run, resultAvailable: false });
+  renderWithDesign(subject(api));
+  const execute = await screen.findByRole('button', { name: '执行工具' });
+  await waitFor(() => expect(execute).toBeEnabled());
+  await userEvent.click(execute);
+  expect(await screen.findByLabelText('工具 JSON 输出')).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: '刷新运行状态' }));
+  expect(await screen.findByText(/结果当前不可读取/)).toBeVisible();
+  expect(screen.queryByLabelText('工具 JSON 输出')).not.toBeInTheDocument();
+});
