@@ -185,6 +185,7 @@ test('eSign 编辑保留脱敏值，停用印章使就绪检查失败，补绑�
   await old.getByText('停用', { exact: true }).click();
   await page.getByText('确认停用', { exact: true }).click();
   await expect(old).toContainText('DISABLED');
+  await expect(main.getByRole('heading', { name: /供应商印章绑定/ })).toBeFocused();
   await main.getByText('检查就绪状态').click();
   await expect(main).toContainText('eSign 配置未就绪');
   await expect(main).toContainText('缺少启用的供应商绑定');
@@ -196,6 +197,7 @@ test('eSign 编辑保留脱敏值，停用印章使就绪检查失败，补绑�
   const active = main.getByRole('row').filter({ hasText: '***6' }).filter({ hasText: '1301' });
   await expect(active).toContainText('ACTIVE');
   await expect(old).toContainText('DISABLED');
+  await expect(main.getByRole('button', { name: '配置 eSign 绑定' })).toBeFocused();
   await main.getByText('检查就绪状态').click();
   await expect(main).toContainText('eSign 配置已就绪');
   await expect(main).not.toContainText('demo-seal-6');

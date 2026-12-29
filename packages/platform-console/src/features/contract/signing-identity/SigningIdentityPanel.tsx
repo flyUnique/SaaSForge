@@ -13,7 +13,7 @@ import { Alert, Button, Card, DatePicker, Form, Input, Modal, Space, Tag, Typogr
 import { isoInstantNanos } from '../../../shared/utils/isoInstant';
 import { parseIsoInstant, parseLocalDateTime } from '../../../shared/utils/dateTime';
 import type { ColumnsType } from 'antd/es/table';
-import { forwardRef, useCallback, useEffect, useMemo, useState, type AriaAttributes, type ComponentRef } from 'react';
+import { forwardRef, useCallback, useEffect, useMemo, useRef, useState, type AriaAttributes, type ComponentRef } from 'react';
 
 import type {
   ContractSigningCapacity,
@@ -99,6 +99,9 @@ export function SigningIdentityPanel() {
   const { message, feedbackError } = usePageFeedback();
   const confirmAction = useConfirmAction();
   const [form] = Form.useForm<CreateValues>();
+  const sectionTitles = useRef<Partial<Record<EditTarget['kind'], HTMLElement | null>>>({});
+  const readyButton = useRef<HTMLButtonElement>(null);
+  const entitySelect = useRef<ComponentRef<typeof Select>>(null);
   const [catalog, setCatalog] = useState(emptyCatalog);
   const [subjectBindings, setSubjectBindings] = useState<EsignProviderSubjectBinding[]>([]);
   const [sealBindings, setSealBindings] = useState<EsignProviderSealBinding[]>([]);
@@ -115,12 +118,13 @@ export function SigningIdentityPanel() {
   const [checkingReadiness, setCheckingReadiness] = useState(false);
   const canReadProviderBindings = usePermission(['esign:provider-binding:read']);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (origin: 'page' | 'dialog' = 'page') => {
     const isCurrent = requests.begin('load');
     requests.invalidate('readiness');
     setReadiness(undefined);
     setCheckingReadiness(false);
-    setLoading(true);
+    // A pending dialog already blocks the page. Keep its opener mounted while refreshing the rows.
+    if (origin === 'page') setLoading(true);
     setError(undefined);
     setBindingWarning(undefined);
     try {
@@ -168,6 +172,9 @@ export function SigningIdentityPanel() {
   ), [selectable.seals, selectedEntityId]);
 
   useEffect(() => {
+    if (!authorizations.length && readyButton.current === document.activeElement) {
+      entitySelect.current?.focus();
+    }
     setSelectedAuthorizationId((current) => authorizations.some((item) => item.id === current)
       ? current
       : authorizations[0]?.id ?? '');
@@ -332,11 +339,13 @@ export function SigningIdentityPanel() {
           });
         }
       }
+      if (!isCurrent()) return;
+      await load('dialog');
+      if (!isCurrent()) return;
       message.success('签署配置已保存');
       setCreateMode(null);
       setEditTarget(undefined);
       form.resetFields();
-      await load();
     } catch (reason) {
       if (isCurrent()) modalEditor1.setError(reason instanceof Error ? reason.message : '签署配置保存失败');
     } finally {
@@ -406,7 +415,15 @@ export function SigningIdentityPanel() {
     { title: '操作', key: 'actions', render: (_, record) => identityActions('seal', record) }
   ];
 
-    const modalEditor1 = useEditorInteraction({ open: Boolean(createMode !== null || Boolean(editTarget)), busy: saving, onClose: () => { setCreateMode(null); setEditTarget(undefined); form.resetFields(); } });
+  function sectionTitle(kind: EditTarget['kind'], label: string) {
+    return (
+      <Typography.Title level={5} tabIndex={-1} ref={(node) => { sectionTitles.current[kind] = node; }}>
+        {label}
+      </Typography.Title>
+    );
+  }
+
+  const modalEditor1 = useEditorInteraction({ open: Boolean(createMode !== null || Boolean(editTarget)), busy: saving, onClose: () => { setCreateMode(null); setEditTarget(undefined); form.resetFields(); } });
 
   return <>{feedbackError}{(
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
@@ -431,19 +448,19 @@ export function SigningIdentityPanel() {
             <Button icon={<PlusOutlined />} onClick={() => openCreate('seal')}>新增印章</Button>
           </PermissionGate>
         </Space>
-        <Typography.Title level={5}>主体</Typography.Title>
+        {sectionTitle('entity', '主体')}
         <ResponsiveTable
           recordLayout={{ title: 'entityName', status: 'status', fields: ['entityCode', 'jurisdiction'] }}
           scroll={{ x: 'max-content' }} rowKey="id" size="small" pagination={false} dataSource={catalog.entities} columns={entityColumns} />
-        <Typography.Title level={5}>签署人档案</Typography.Title>
+        {sectionTitle('signerProfile', '签署人档案')}
         <ResponsiveTable
           recordLayout={{ title: 'signerName', status: 'status', fields: ['signerCode', 'mobileMasked'] }}
           scroll={{ x: 'max-content' }} rowKey="id" size="small" pagination={false} dataSource={catalog.signers} columns={signerColumns} />
-        <Typography.Title level={5}>签署人授权</Typography.Title>
+        {sectionTitle('authorization', '签署人授权')}
         <ResponsiveTable
           recordLayout={{ title: 'signingEntityId', showTitleLabel: true, status: 'authorizationStatus' }}
           scroll={{ x: 'max-content' }} rowKey="id" size="small" pagination={false} dataSource={catalog.authorizations} columns={authorizationColumns} />
-        <Typography.Title level={5}>印章</Typography.Title>
+        {sectionTitle('seal', '印章')}
         <ResponsiveTable
           recordLayout={{ title: 'sealName', status: 'status', fields: ['sealCode', 'purpose'] }}
           scroll={{ x: 'max-content' }} rowKey="id" size="small" pagination={false} dataSource={catalog.seals} columns={sealColumns} />
@@ -452,7 +469,7 @@ export function SigningIdentityPanel() {
       <Card title="签署配置联动与 eSign 就绪检查">
         <Space wrap align="end">
           <div><Typography.Text>签署主体</Typography.Text><br />
-            <Select showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={loading ? '正在加载签署主体' : catalog.entities.some((item) => item.status === 'ACTIVE') ? '请选择签署主体' : '暂无启用的签署主体'} notFoundContent="暂无可用选项" aria-label="签署主体" loading={loading} disabled={loading || !catalog.entities.some((item) => item.status === 'ACTIVE')} value={selectedEntityId || undefined} onChange={(value: string) => setSelectedEntityId(value)}>
+            <Select ref={entitySelect} showSearch optionFilterProp="label" style={{ width: 220, maxWidth: '100%' }} placeholder={loading ? '正在加载签署主体' : catalog.entities.some((item) => item.status === 'ACTIVE') ? '请选择签署主体' : '暂无启用的签署主体'} notFoundContent="暂无可用选项" aria-label="签署主体" loading={loading} disabled={loading || !catalog.entities.some((item) => item.status === 'ACTIVE')} value={selectedEntityId || undefined} onChange={(value: string) => setSelectedEntityId(value)}>
               {catalog.entities.filter((item) => item.status === 'ACTIVE').map((item) => (
                 <Select.Option label={item.entityName} key={item.id} value={item.id}>{item.entityName}</Select.Option>
               ))}
@@ -473,7 +490,7 @@ export function SigningIdentityPanel() {
             </Select>
           </div>
           <PermissionGate permissions={['esign:provider-binding:read']}>
-            <Button icon={<SafetyCertificateOutlined />} loading={checkingReadiness} disabled={loading || !selectedEntityId || !selectedAuthorizationId || !selectedSealId} onClick={() => void verifyReadiness()}>检查就绪状态</Button>
+            <Button ref={readyButton} icon={<SafetyCertificateOutlined />} loading={checkingReadiness} disabled={loading || !selectedEntityId || !selectedAuthorizationId || !selectedSealId} onClick={() => void verifyReadiness()}>检查就绪状态</Button>
           </PermissionGate>
           <PermissionGate permissions={['esign:provider-binding:manage']}>
             <Button onClick={() => openCreate('binding')}>配置 eSign 绑定</Button>
@@ -488,7 +505,7 @@ export function SigningIdentityPanel() {
             showIcon
           />
         ) : null}
-        <Typography.Title level={5}>供应商主体绑定（只显示脱敏值）</Typography.Title>
+        {sectionTitle('subjectBinding', '供应商主体绑定（只显示脱敏值）')}
         <ResponsiveTable
           recordLayout={{ title: 'subjectType', status: 'status' }}
           scroll={{ x: 'max-content' }}
@@ -501,7 +518,7 @@ export function SigningIdentityPanel() {
             { title: '操作', key: 'actions', render: (_, record) => providerBindingActions('subjectBinding', record) }
           ]}
         />
-        <Typography.Title level={5}>供应商印章绑定（只显示脱敏值）</Typography.Title>
+        {sectionTitle('sealBinding', '供应商印章绑定（只显示脱敏值）')}
         <ResponsiveTable
           recordLayout={{ title: 'sealProfileId', showTitleLabel: true, status: 'status' }}
           scroll={{ x: 'max-content' }}
@@ -645,6 +662,7 @@ export function SigningIdentityPanel() {
       title: `确认停用${identityKindLabel(kind)}？`,
       content: '历史合同快照不受影响；新合同不能再选择该配置。',
       okText: '确认停用',
+      returnFocusTo: () => sectionTitles.current[kind],
       danger: true,
       onConfirm: async () => {
         if (kind === 'entity') await disableSigningEntity(record.id, record.versionNo);
@@ -652,7 +670,7 @@ export function SigningIdentityPanel() {
         else if (kind === 'authorization') await disableSigningAuthorization(record.id, record.versionNo);
         else await disableSealProfile(record.id, record.versionNo);
         message.success('签署配置已停用');
-        await load();
+        await load('dialog');
       }
     });
   }
@@ -665,6 +683,7 @@ export function SigningIdentityPanel() {
       title: '确认停用 eSign 绑定？',
       content: '停用后使用该业务身份的新签署流程将无法通过就绪检查。',
       okText: '确认停用',
+      returnFocusTo: () => sectionTitles.current[kind],
       danger: true,
       onConfirm: async () => {
         if (kind === 'subjectBinding') {
@@ -674,7 +693,7 @@ export function SigningIdentityPanel() {
           const seal = record as EsignProviderSealBinding;
           await upsertProviderSealBinding({ ...seal, status: 'DISABLED' });
         }
-        await load();
+        await load('dialog');
       }
     });
   }
