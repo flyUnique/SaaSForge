@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import { historyResult } from '../mocks/history';
 import { demoDocumentSource } from '../mocks/documentSource';
-import { choose, openMenu, test } from './console';
+import { choose, openMenu, switchTenant, test } from './console';
 
 async function library(page: Page) {
   await openMenu(page, '/platform/document-templates');
@@ -672,4 +672,42 @@ test('映射里新增子参数和嵌套数组后定位无效数字，修正和�
   await expect(extra).toHaveCount(0);
   await action('取消').click();
   await expect(manage).toBeFocused();
+});
+
+test('应用共享模板与映射，替换文件后当前文件仅上传租户可见，版本保留各自的来源', async ({ consolePage: page }) => {
+  const { rows, create, save, upload, editor, revisions, replace, publish } = await library(page);
+  await create('TEAM_DOC', '协作文档');
+  await upload.setInputFiles({ ...(await docxFile()), name: '演示版.docx' });
+  await save();
+  await expect(editor).toBeHidden();
+  const shared = rows.filter({ hasText: 'TEAM_DOC' });
+  await expect(shared).toContainText('演示版.docx');
+  await publish(shared);
+  await switchTenant(page, '研发租户');
+  await expect(shared).toContainText('协作文档');
+  await expect(shared).toContainText('默认字段映射');
+  await expect(shared).not.toContainText('演示版.docx');
+  await expect(shared).toContainText('当前租户无可见文件');
+  await replace(shared, { ...(await docxFile()), name: '研发版.docx' });
+  await expect(shared).toContainText('研发版.docx');
+  await expect(shared).toContainText('有待发布修改');
+  await switchTenant(page, '演示租户');
+  await expect(shared).toContainText('有待发布修改');
+  await expect(shared).toContainText('当前租户无可见文件');
+  await expect(shared).not.toContainText('研发版.docx');
+  await shared.getByText('版本与发布').click();
+  const raw = revisions.locator('details pre');
+  const source = async (version: number, tenantId: string) => {
+    await revisions.getByRole('button', { name: '查看版本 ' + version, exact: true }).click();
+    if (!(await raw.isVisible())) await revisions.getByText('查看原始 JSON', { exact: true }).click();
+    await expect(raw).toContainText('"fileTenantId": "' + tenantId + '"');
+    await expect(raw).toContainText('"appId": "10"');
+  };
+  await source(2, '102');
+  await source(1, '101');
+  await revisions.getByRole('button', { name: '关闭', exact: true }).click();
+  await publish(shared);
+  await switchTenant(page, '研发租户');
+  await expect(shared).toContainText('研发版.docx');
+  await expect(shared).not.toContainText('有待发布修改');
 });

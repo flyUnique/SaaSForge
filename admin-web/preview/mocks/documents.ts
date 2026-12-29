@@ -2,7 +2,7 @@ import { validateDocumentTemplateFile } from '../../../packages/platform-console
 import { demoDocumentSource, docx, readDocumentSource, type DocumentSource } from './documentSource';
 import type { createFilesDemo } from './files';
 import { historyResult } from './history';
-import { checksum, advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import { checksum, advance, nextRevision, MockFailure, record, type DemoRequest, type Fields } from './runtime';
 
 type Template = Fields & {
   id: string;
@@ -68,16 +68,14 @@ function mappingDefinition(input: unknown) {
   };
 }
 
-export function createDocuments(
-  files: ReturnType<typeof createFilesDemo>,
-  tenantId: string,
-  mappingInUse: (templateId: string, mappingId: string) => boolean
-) {
+/** Revisions and mapping definitions belong to the App. Files stay in their uploading tenant. */
+export function createDocumentApplication(appId: string, sampleTenantId: string) {
   let sequence = 9200;
   const next = () => String(++sequence);
   const initial = demoDocumentSource();
-  files.add('demo-contract', initial.name, async () => initial);
-  const sources = new Map<string, DocumentSource>([['demo-contract', { variables: ['customerName'] }]]);
+  const sources = new Map<string, DocumentSource & { tenantId: string }>([
+    ['demo-contract', { variables: ['customerName'], tenantId: sampleTenantId }]
+  ]);
   function sourceFor(snapshot: Template) {
     const source = sources.get(String((snapshot.currentFile as Fields).fileCode));
     if (!source)
@@ -86,7 +84,7 @@ export function createDocuments(
   }
   const base: Template = {
     id: '4101',
-    appId: '10',
+    appId,
     templateCode: 'SERVICE_DOC',
     templateName: '服务协议文档',
     templateVersion: 'v1',
@@ -110,7 +108,7 @@ export function createDocuments(
     mappings: [
       {
         id: '4201',
-        appId: '10',
+        appId,
         templateId: '4101',
         versionNo: '0',
         mappingCode: 'DEFAULT',
@@ -134,6 +132,22 @@ export function createDocuments(
   base.mappings[0].definition = mappingDefinition(base.mappings[0].definition);
   const list = [base];
   const snapshots = new Map<string, Template>([['7101', structuredClone(base)]]);
+  return { appId, next, sources, sourceFor, list, snapshots, initial, sampleTenantId };
+}
+
+export function createDocuments(
+  files: ReturnType<typeof createFilesDemo>,
+  tenantId: string,
+  application: ReturnType<typeof createDocumentApplication>,
+  mappingInUse: (templateId: string, mappingId: string) => boolean
+) {
+  const { appId, next, sources, sourceFor, list, snapshots, initial, sampleTenantId } = application;
+  if (tenantId === sampleTenantId) files.add('demo-contract', initial.name, async () => initial);
+
+  function detail(item: Template) {
+    return sourceFor(item).tenantId === tenantId ? item : { ...item, currentFile: null };
+  }
+
   function options() {
     return {
       documents: list.flatMap((template) => {
@@ -192,12 +206,12 @@ export function createDocuments(
     item.draftRevisionId = next();
     item.updatedAt = now();
     snapshots.set(item.draftRevisionId, structuredClone(item));
-    item.versionNo = String(Number(item.versionNo) + 1);
-    return item;
+    item.versionNo = nextRevision(item.versionNo);
+    return detail(item);
   }
 
   function versions(request: DemoRequest, item: Template) {
-    return historyResult(request, () =>
+    const historyRows = () =>
       [...snapshots]
         .filter(([, row]) => row.id === item.id)
         .map(([id, snapshot], index) => {
@@ -220,7 +234,7 @@ export function createDocuments(
           } = snapshot;
           const source = {
             type: sourceType,
-            fileTenantId: tenantId,
+            fileTenantId: sourceFor(snapshot).tenantId,
             fileCode: (currentFile as Fields).fileCode,
             localPath: null
           };
@@ -260,12 +274,12 @@ export function createDocuments(
                 throw new MockFailure(publicationError, 409, 'DOCUMENT_TEMPLATE_FILE_INVALID');
               item.draftRevisionId = null;
               item.publishedRevisionId = id;
-              item.versionNo = String(Number(item.versionNo) + 1);
+              item.versionNo = nextRevision(item.versionNo);
               item.updatedAt = now();
             }
           };
-        })
-    );
+        });
+    return historyResult(request, historyRows, { scope: 'APP', appId });
   }
 
   async function upload({ body, params }: DemoRequest, existing?: Template) {
@@ -283,7 +297,7 @@ export function createDocuments(
     const item = existing ?? {
       ...metadata(payload),
       id: next(),
-      appId: '10',
+      appId,
       mappings: [] as Fields[],
       sourceType: 'FILE_ASSET',
       versionNo,
@@ -292,7 +306,7 @@ export function createDocuments(
       createdAt: now()
     };
     const fileCode = 'template-' + next();
-    sources.set(fileCode, source);
+    sources.set(fileCode, { ...source, tenantId });
     files.add(fileCode, file.name, async () => file);
     const currentFile = {
       fileCode,
@@ -328,11 +342,12 @@ export function createDocuments(
     if (path === '/contracts/templates/document-options') return options();
     if (area !== 'document' || resource !== 'templates') return;
     if (!id && method === 'GET')
-      return [...list].sort(
-        (a, b) => compare(a.templateCode, b.templateCode) || compare(a.templateVersion, b.templateVersion)
-      );
+      return list
+        .map(detail)
+        .sort((a, b) => compare(a.templateCode, b.templateCode) || compare(a.templateVersion, b.templateVersion));
     if (!id && method === 'POST') return upload(request);
     const item = record(list, (row) => row.id === id);
+    if (method === 'GET' && !op) return detail(item);
     if (op === 'file' && method === 'POST') return upload(request, item);
     if (op === 'mappings') {
       const mapping = mappingId ? record(item.mappings, (row) => row.id === mappingId) : undefined;
@@ -370,7 +385,7 @@ export function createDocuments(
     }
     if (method === 'PUT' && !op) {
       const changes = metadata(body, item);
-      if (!changed(item, changes)) return item;
+      if (!changed(item, changes)) return detail(item);
       Object.assign(item, changes, { versionNo });
     } else if (op === 'retire' && method === 'POST') Object.assign(item, { status: 'RETIRED', versionNo });
     else return;

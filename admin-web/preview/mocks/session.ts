@@ -8,7 +8,7 @@ import { createManagedFunctions } from './managedFunctions';
 import { createSandbox } from './sandbox';
 import { createSandboxCatalog, createSandboxConfig } from './sandboxConfig';
 import { createContractApplication, createContracts } from './contracts';
-import { createDocuments } from './documents';
+import { createDocumentApplication, createDocuments } from './documents';
 import { createNotificationApplication } from './notificationApplication';
 import { createNotifications } from './notifications';
 import { createWorkflowToolSamples } from './workflowToolSamples';
@@ -27,7 +27,7 @@ import { createReleases } from './releases';
 import { createReleaseTargets } from './releaseTargets';
 import { createDirectory, type Directory } from './directory';
 import { createTenantExecutions } from './tenantInitialization';
-import { consoleApp, createTenantCatalog, createTenants, demoAdminUserId } from './tenants';
+import { consoleApp, createTenantCatalog, createTenants, demoAdminUserId, demoTenantId } from './tenants';
 import { createPermissionCatalog, createSecurity } from './security';
 import { createExchange } from './exchange';
 import { createExchangeApplication } from './exchangeCatalog';
@@ -52,6 +52,7 @@ let reportsApp = createReportsApplication(consoleApp.appId);
 let sandboxCatalog = createSandboxCatalog();
 let workflowApp = createWorkflowApplication(consoleApp);
 let notificationApp = createNotificationApplication(consoleApp.appId);
+let documentApp = createDocumentApplication(consoleApp.appId, demoTenantId);
 let contractApp = createContractApplication(consoleApp.appId);
 let agentApp = createAgentApplication(consoleApp.appId);
 let aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
@@ -127,7 +128,7 @@ function createSession(tenantId: string) {
     files
   );
   const contracts = createContracts(tenantId, contractApp, files, operations.enqueue);
-  const documents = createDocuments(files, tenantId, contracts.referencesMapping);
+  const documents = createDocuments(files, tenantId, documentApp, contracts.referencesMapping);
   const exchange = createExchange(tenantId, files, exchangeApp, credentials, isSuperAdmin);
   const bi = createBiDemo(exchange, biApp);
   const reports = createReportsDemo(bi, files, reportsApp, {
@@ -272,6 +273,7 @@ export function resetDemo() {
   sandboxCatalog = createSandboxCatalog();
   workflowApp = createWorkflowApplication(consoleApp);
   notificationApp = createNotificationApplication(consoleApp.appId);
+  documentApp = createDocumentApplication(consoleApp.appId, demoTenantId);
   contractApp = createContractApplication(consoleApp.appId);
   agentApp = createAgentApplication(consoleApp.appId);
   aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());

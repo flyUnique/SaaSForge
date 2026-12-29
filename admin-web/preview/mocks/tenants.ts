@@ -12,8 +12,9 @@ import type { PermissionCatalog } from './security';
 import type { TenantExecutions } from './tenantInitialization';
 
 export const demoAdminUserId = '1001';
+export const demoTenantId = '101';
 export const demoTenants: TenantContext[] = [
-  { tenantId: '101', tenantCode: 'demo', tenantType: 'ADMIN', tenantName: '演示租户', tenantVersion: '1' },
+  { tenantId: demoTenantId, tenantCode: 'demo', tenantType: 'ADMIN', tenantName: '演示租户', tenantVersion: '1' },
   { tenantId: '102', tenantCode: 'dev', tenantType: 'ADMIN', tenantName: '研发租户', tenantVersion: '1' },
   { tenantId: '103', tenantCode: 'team', tenantType: 'ORGANIZATION', tenantName: '协作组织', tenantVersion: '1' }
 ];

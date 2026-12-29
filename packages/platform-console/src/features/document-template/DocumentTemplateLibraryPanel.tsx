@@ -155,7 +155,7 @@ export function DocumentTemplateLibraryPanel() {
           <Typography.Text type="secondary">{template.currentFile.fileCode}</Typography.Text>
         </Space>
       ) : (
-        <Typography.Text type="danger">未绑定文件</Typography.Text>
+        <Typography.Text type="secondary">当前租户无可见文件</Typography.Text>
       )
     },
     {

@@ -1,4 +1,6 @@
-import { afterEach, expect, it } from 'vitest';
+import { webcrypto } from 'node:crypto';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createDocumentApplication, createDocuments } from './documents';
 import { createContractApplication, createContracts } from './contracts';
 import { createFilesDemo } from './files';
 import { createOperationsDemo } from './operations';
@@ -7,24 +9,29 @@ import type { Fields } from './runtime';
 const cleanup: Array<() => void> = [];
 afterEach(() => {
   for (const close of cleanup.splice(0)) close();
+  vi.unstubAllGlobals();
 });
 
-function session(app: ReturnType<typeof createContractApplication>, tenantId: string) {
+function session(
+  app: ReturnType<typeof createContractApplication>,
+  tenantId: string,
+  catalog?: ReturnType<typeof createDocumentApplication>
+) {
   const files = createFilesDemo();
   const contracts = createContracts(tenantId, app, files, createOperationsDemo(tenantId, app.appId).enqueue);
+  const documents = catalog && createDocuments(files, tenantId, catalog, contracts.referencesMapping);
   cleanup.push(contracts.close, files.close);
   return async (url: string, method = 'GET', body: Fields = {}) => {
     const [path, query] = url.split('?');
-    return structuredClone(
-      await contracts.handle({
-        path,
-        method,
-        body,
-        params: new URLSearchParams(query),
-        headers: new Headers(),
-        signal: new AbortController().signal
-      })
-    ) as Fields;
+    const request = {
+      path,
+      method,
+      body,
+      params: new URLSearchParams(query),
+      headers: new Headers(),
+      signal: new AbortController().signal
+    };
+    return structuredClone(await (documents?.handle(request) ?? contracts.handle(request))) as Fields;
   };
 }
 
@@ -56,4 +63,49 @@ it('应用共用模板和签署身份，其他应用同号记录独立，旧实�
   expect((await other(templates)).items).toContainEqual(
     expect.objectContaining({ templateName: '协议乙', versionNo: '0' })
   );
+});
+
+it('文档目录和版本归属按应用隔离，非上传租户修改映射不改变文件来源', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  const primary = createContractApplication('10');
+  const secondary = createContractApplication('20');
+  const documents = createDocumentApplication(primary.appId, '101');
+  const others = createDocumentApplication(secondary.appId, '202');
+  const owner = session(primary, '101', documents);
+  const peer = session(primary, '102', documents);
+  const isolated = session(secondary, '102', others);
+  const endpoint = '/document/templates/4101';
+  const history = '/metadata-changes/DOCUMENT_TEMPLATE/4101/versions';
+  expect((await owner(endpoint)).currentFile).toMatchObject({ fileCode: 'demo-contract' });
+  expect((await peer(endpoint)).currentFile).toBeNull();
+  await peer(endpoint + '/mappings', 'POST', {
+    mappingCode: 'STAFF',
+    mappingName: '协作映射',
+    definition: { fields: [] }
+  });
+  const item = await owner(endpoint);
+  expect(item.mappings).toHaveLength(2);
+  expect((await isolated(endpoint)).mappings).toHaveLength(1);
+  for (const [read, appId, origin] of [
+    [peer, '10', '101'],
+    [isolated, '20', '202']
+  ] as const) {
+    const revision = await read(history + '/7101');
+    expect(revision.identity).toMatchObject({ scope: 'APP', appId });
+    const snapshot = JSON.parse((revision.snapshot as Fields).canonicalJson as string);
+    expect(snapshot.template).toMatchObject({ appId, source: { fileTenantId: origin } });
+    expect(snapshot.mappings).toMatchObject([{ appId }]);
+    const template = await read('/contracts/templates', 'POST', {
+      templateCode: 'NEW_CONTRACT',
+      templateName: '新合同',
+      bizScene: 'EXAMPLE'
+    });
+    const version = await read('/contracts/templates/' + template.id + '/versions', 'POST', { versionName: '首版' });
+    const contract = await read('/metadata-changes/CONTRACT_TEMPLATE/' + template.id + '/versions/' + version.id);
+    expect(contract.identity).toMatchObject({ scope: 'APP', appId });
+  }
+  const draft = await peer(history + '/' + item.draftRevisionId);
+  const snapshot = JSON.parse((draft.snapshot as Fields).canonicalJson as string);
+  expect(snapshot.template.source.fileTenantId).toBe('101');
+  expect(snapshot.mappings).toContainEqual(expect.objectContaining({ mappingCode: 'STAFF', appId: '10' }));
 });

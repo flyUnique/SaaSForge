@@ -201,7 +201,7 @@ export function createContracts(
     return selected;
   }
   function history(request: DemoRequest, template: Fields) {
-    return historyResult(request, () =>
+    const historyRows = () =>
       byTemplate(template.id).map((row) => ({
         id: String(row.id),
         versionNo: row.id + ':' + row.rowVersionNo,
@@ -229,8 +229,8 @@ export function createContracts(
           }
         ],
         apply: () => publish(template, row)
-      }))
-    );
+      }));
+    return historyResult(request, historyRows, { scope: 'APP', appId });
   }
   function changes(request: DemoRequest, template: Fields, versionId: string, action: string, jobId: string) {
     const { method, body, params } = request;
