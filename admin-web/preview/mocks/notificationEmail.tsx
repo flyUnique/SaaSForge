@@ -1,6 +1,10 @@
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import ReactMarkdown from 'react-markdown';
+import {
+  emailSignatureMode,
+  emailAttachmentSource
+} from '../../../packages/platform-console/src/features/messages/messageTemplateConfig';
 import { toRecord } from '../../../packages/platform-console/src/features/messages/messageObjectValues';
 import { sanitizeEmailHtml } from '../../../packages/platform-console/src/features/messages/sanitizeEmailHtml';
 import type { createFilesDemo } from './files';
@@ -61,15 +65,22 @@ function text(value: unknown) {
   return typeof value === 'string' && value.trim() ? value : '';
 }
 
-function resolveAttachment(rule: Fields, templateId: string, variables: Fields, describe: DescribeUpload) {
-  const context = rule.source === 'CONTEXT_FILE';
+function resolveAttachment(
+  rule: Fields,
+  templateId: string,
+  variables: Fields,
+  describe: DescribeUpload,
+  staticFile: DescribeUpload
+) {
+  const context = emailAttachmentSource(rule.source) === 'CONTEXT_FILE';
   const binding = toRecord(rule.binding);
   const fileCode = text(context ? variables[String(rule.variableName)] : rule.fileCode);
   const bizType = context ? text(variables[String(binding?.bizTypeField)]) : 'message_template';
   const bizId = context ? text(variables[String(binding?.bizIdField)]) : templateId;
   const bizRole = context ? text(binding?.bizRole) : 'email_attachment';
   const missing = !fileCode || !bizType || !bizId || !bizRole;
-  const file = missing ? undefined : describe(fileCode, { bizType, bizId, bizRole });
+  const lookup = context ? describe : staticFile;
+  const file = missing ? undefined : lookup(fileCode, { bizType, bizId, bizRole });
   const displayName = text(rule.displayName);
   if (file) return { ...file, filename: displayName || file.filename, resolutionStatus: 'RESOLVED' };
   if (rule.required !== false) {
@@ -103,7 +114,7 @@ export function createEmailRenderer(
     const config = toRecord(JSON.parse(String(item.configPayload || '{}')));
     const email = toRecord(config?.email);
     const signature = toRecord(email?.signature);
-    const mode = signature?.mode ?? 'NONE';
+    const mode = emailSignatureMode(signature?.mode) ?? 'NONE';
     const plain = item.contentFormat === 'PLAIN_TEXT';
     let content = emailBody(body, item.contentFormat);
     let suffix = '';
@@ -140,7 +151,7 @@ export function createEmailRenderer(
       content += plain ? '\n\n' + suffix : '<div class="saasforge-email-signature">' + suffix + '</div>';
     let size = 0;
     const attachments = records(email?.attachments).map((rule) => {
-      const resolved = resolveAttachment(rule, id, variables, rule.source === 'STATIC_FILE' ? staticFile : describe);
+      const resolved = resolveAttachment(rule, id, variables, describe, staticFile);
       if ('sizeBytes' in resolved) size += Number(resolved.sizeBytes);
       if (size > maxAttachmentBytes)
         throw new MockFailure('邮件附件总大小超过 15 MB', 400, 'EMAIL_ATTACHMENT_LIMIT_EXCEEDED');

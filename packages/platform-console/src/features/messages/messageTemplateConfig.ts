@@ -3,6 +3,21 @@ import type { SmsRegion } from './messageCatalog';
 import type { JsonObjectIssue } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { optionalText, toRecord } from './messageObjectValues';
 
+export function emailSignatureMode(value: unknown) {
+  const mode = typeof value === 'string' ? value.toUpperCase() : undefined;
+  return mode === 'ACCOUNT_DEFAULT' || mode === 'TEMPLATE_CUSTOM' || mode === 'NONE' ? mode : undefined;
+}
+
+export function emailAttachmentSource(value: unknown) {
+  const source = typeof value === 'string' ? value.toUpperCase() : undefined;
+  return source === 'STATIC_FILE' || source === 'CONTEXT_FILE' ? source : undefined;
+}
+
+// EmailTemplateConfigurationParser rejects the full ISO control range, including DEL and C1.
+export function validAttachmentName(value: unknown) {
+  return value == null || (typeof value === 'string' && !/\p{Cc}/u.test(value));
+}
+
 type Fields = {
   channels: MessageChannel[];
   providerTemplateId?: string;

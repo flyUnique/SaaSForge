@@ -164,6 +164,23 @@ it('uses the original uploader only for shared static files and resolves context
 });
 
 it.each([
+  ...[
+    { obsolete: true },
+    { signature: { mode: null } },
+    { signature: { mode: 'none', contentTemplate: '' } },
+    { signature: { unknown: 'x' } },
+    { inlineImages: [{ cid: 'cid', fileCode: 'img', name: 'extra' }] },
+    ...[
+      { variableName: '' },
+      { unused: 0 },
+      { displayName: 2 },
+      { displayName: '账单\u007f.txt' },
+      { displayName: '账单\u0085.txt' },
+      { displayName: '账\u001f单.txt' }
+    ].map((extra) => ({
+      attachments: [{ source: 'STATIC_FILE', fileCode: 'txt', ...extra }]
+    }))
+  ].map((email) => [{ configPayload: JSON.stringify({ email }) }, 'EMAIL_TEMPLATE_CONFIG_INVALID'] as const),
   [{ variablesSchema: '{"note":"pending"}' }, 'NOTIFICATION_TEMPLATE_SCHEMA_INVALID'],
   [{ bodyTemplate: '通知 {{missing}}' }, 'NOTIFICATION_TEMPLATE_VARIABLE_INVALID'],
   [{ subjectTemplate: '{{ missing }}' }, 'NOTIFICATION_TEMPLATE_VARIABLE_INVALID'],

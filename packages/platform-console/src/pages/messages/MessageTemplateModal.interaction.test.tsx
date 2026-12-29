@@ -74,3 +74,31 @@ it.each(['APP', 'TENANT'] as const)('creates a template with explicit %s ownersh
   expect(submit.mock.calls[0][0]).not.toHaveProperty('tenantId');
   expect(submit.mock.calls[0][0]).not.toHaveProperty('createdBy');
 });
+
+it('reopens mixed-case email policies without changing the signature or context attachment to a static file', async () => {
+  const submit = vi.fn();
+  const email = {
+    signature: { mode: 'template_custom', contentTemplate: '结算中心' },
+    attachments: [{ source: 'Context_File', variableName: 'monthlyPdf', displayName: '月报.pdf', required: true,
+      binding: { bizTypeField: 'kind', bizIdField: 'ref', bizRole: 'report' } }]
+  };
+  renderWithDesign(<MessageTemplateModal
+    ownerScope="TENANT" open saving={false} mode="edit" onCancel={vi.fn()} onSubmit={submit}
+    template={{
+      id: '805', appId: '10', tenantId: '102', templateCode: 'report', templateName: '月报',
+      channels: ['EMAIL'], contentFormat: 'PLAIN_TEXT', messageType: 'TRANSACTIONAL',
+      version: 1, latestVersion: 1, languageTag: 'zh-CN', status: 'DRAFT', subjectTemplate: '月报',
+      bodyTemplate: '详见附件', variablesSchema: '{}', configPayload: JSON.stringify({ email }), versionNo: '1',
+      createdAt: '2026-12-24T09:00:00Z', updatedAt: '2026-12-24T09:00:00Z', createdBy: '1', updatedBy: '1'
+    }}
+  />);
+  expect(await screen.findByLabelText('自定义签名模板')).toHaveValue('结算中心');
+  expect(screen.getByRole('combobox', { name: '邮件附件 1 文件变量名' })).toHaveValue('monthlyPdf');
+  expect(screen.getByLabelText('邮件附件 1 显示文件名')).toHaveValue('月报.pdf');
+  fireEvent.click(screen.getByRole('button', { name: '保存' }));
+  await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+  expect(JSON.parse(submit.mock.calls[0][0].configPayload).email).toEqual({
+    signature: { ...email.signature, mode: 'TEMPLATE_CUSTOM' },
+    attachments: [{ ...email.attachments[0], source: 'CONTEXT_FILE' }]
+  });
+});

@@ -1,7 +1,8 @@
 import { useFormListFocus } from '../../shared/hooks/useFormListFocus';
 import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
 import {
-  buildTemplateChannelConfig, editableTemplateConfig, inactiveTemplateConfigKeys, templateEditorConfigIssue
+  buildTemplateChannelConfig, editableTemplateConfig, inactiveTemplateConfigKeys, templateEditorConfigIssue,
+  emailSignatureMode as parseEmailSignatureMode, emailAttachmentSource, validAttachmentName
 } from '../../features/messages/messageTemplateConfig';
 import {
   type AttachmentVariableFields, extractTemplateVariableNames, schemaWithTemplateVariables, triggerVariableSchemaEntry
@@ -943,7 +944,15 @@ export function MessageTemplateModal({
                               <Form.Item
                                 label="显示文件名"
                                 name={[field.name, 'displayName']}
-                                extra="可选；留空使用文件原名"
+                                extra="留空时使用文件原名"
+                                dependencies={[['emailAttachments', field.name, 'source'], ['emailAttachments', field.name]]}
+                                rules={[{ validator: async (_, value?: string) => {
+                                  if (!validAttachmentName(value)) throw new Error('显示文件名不能包含控制字符');
+                                  const item: EmailAttachmentFormItem | undefined = form.getFieldValue(['emailAttachments', field.name]);
+                                  if (!optionalText(value) && item?.source !== 'CONTEXT_FILE' && !validAttachmentName(item?.pendingFile?.name)) {
+                                    throw new Error('原文件名包含控制字符，请填写显示文件名');
+                                  }
+                                } }]}
                               >
                                 <Input
                                   aria-label={`邮件附件 ${index + 1} 显示文件名`}
@@ -1223,7 +1232,7 @@ function parseEmailConfig(config: Record<string, unknown>): {
   }
   const signature = toRecord(email.signature);
   return {
-    signatureMode: parseEmailSignatureMode(signature?.mode),
+    signatureMode: parseEmailSignatureMode(signature?.mode) ?? 'NONE',
     signatureContentTemplate: typeof signature?.contentTemplate === 'string'
       ? signature.contentTemplate
       : undefined,
@@ -1251,7 +1260,7 @@ function parseEmailAttachment(value: unknown): EmailAttachmentFormItem[] {
   if (!raw) {
     return [];
   }
-  const source = parseEmailAttachmentSource(raw.source);
+  const source = emailAttachmentSource(raw.source) ?? 'STATIC_FILE';
   const binding = toRecord(raw.binding);
   return [{
     source,
@@ -1359,17 +1368,6 @@ function normalizeEmailAttachments(items?: EmailAttachmentFormItem[]): Array<Rec
       required
     }];
   });
-}
-
-function parseEmailSignatureMode(value: unknown): EmailSignatureMode {
-  if (value === 'ACCOUNT_DEFAULT' || value === 'TEMPLATE_CUSTOM' || value === 'NONE') {
-    return value;
-  }
-  return 'NONE';
-}
-
-function parseEmailAttachmentSource(value: unknown): EmailAttachmentSource {
-  return value === 'CONTEXT_FILE' ? 'CONTEXT_FILE' : 'STATIC_FILE';
 }
 
 function toRecord(value: unknown): Record<string, unknown> | undefined {

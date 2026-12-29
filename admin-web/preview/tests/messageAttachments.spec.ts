@@ -552,3 +552,58 @@ test('上下文附件自动补齐预览变量，错误业务引用阻止预览�
   await input('bizId').fill('9900');
   await expect(editor).not.toContainText('回执.txt · text/plain · 已解析');
 });
+
+test('显示文件名中的控制字符阻止上传和保存，修正后预览、重开与发布保留合法名称', async ({ consolePage: page }) => {
+  const { editor, row, addFile, upload, attach, save } = await mailTemplate(page);
+  await addFile();
+  await upload(1);
+  const name = attach(1, '显示文件名');
+  await name.fill('对账\u007f单.txt');
+  await save();
+  await expect(name).toBeFocused();
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await expect(editor.getByText('显示文件名不能包含控制字符')).toBeVisible();
+  await expect(editor.getByText('保存后上传')).toBeVisible();
+  await name.fill('结算 · 账单.txt');
+  await expect(editor.getByText('显示文件名不能包含控制字符')).toHaveCount(0);
+  await expect(editor.getByRole('region', { name: '邮件预览' })).toContainText('结算 · 账单.txt');
+  await save();
+  await expect(editor).toBeHidden();
+  await row.getByText('编辑', { exact: true }).click();
+  await expect(name).toHaveValue('结算 · 账单.txt');
+  await expect(attach(1, '文件编码')).toHaveValue(/^demo-/);
+  await save();
+  await expect(editor).toBeHidden();
+  await row.getByText('发布', { exact: true }).click();
+  await expect(row).toContainText('已发布');
+  await row.getByText('详情', { exact: true }).click();
+  await expect(name).toHaveValue('结算 · 账单.txt');
+  await expect(name).toBeDisabled();
+});
+
+test('原文件名含控制字符时可以改用显示名，不影响切换上下文来源', async ({ consolePage: page }) => {
+  const { editor, addFile, attach, field, save, row } = await mailTemplate(page);
+  await addFile();
+  await field('上传附件文件选择').setInputFiles({
+    name: 'monthly\u007f-report.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('report')
+  });
+  const name = attach(1, '显示文件名');
+  const source = editor.getByRole('combobox', { name: '邮件附件 1 来源' });
+  const issue = editor.getByText('原文件名包含控制字符，请填写显示文件名');
+  await save();
+  await expect(name).toBeFocused();
+  await expect(issue).toBeVisible();
+  await choose(page, source, '上下文文件变量');
+  await expect(issue).toBeHidden();
+  await choose(page, source, '固定文件编码');
+  await name.fill('发布月报.txt');
+  await expect(issue).toBeHidden();
+  await save();
+  await expect(editor).toBeHidden();
+  await row.getByText('发布', { exact: true }).click();
+  await expect(row).toContainText('已发布');
+  await row.getByText('详情', { exact: true }).click();
+  await expect(name).toHaveValue('发布月报.txt');
+});

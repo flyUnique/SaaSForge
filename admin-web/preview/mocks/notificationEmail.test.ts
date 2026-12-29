@@ -81,3 +81,29 @@ it('checks the inline image MIME type only for HTML mail and never treats text a
     bizRole: 'email_signature_image'
   });
 });
+
+it('renders case-insensitive signatures and resolves lower-case sources with their original file owner', () => {
+  const tenant = vi.fn(() => descriptor);
+  const shared = vi.fn(() => descriptor);
+  const render = createEmailRenderer(tenant, vi.fn(), shared);
+  const email = template({
+    signature: { mode: 'template_custom', contentTemplate: '结算中心' },
+    attachments: [
+      { source: 'static_file', fileCode: 'statement' },
+      {
+        source: 'Context_File',
+        variableName: 'receipt',
+        binding: { bizTypeField: 'kind', bizIdField: 'ref', bizRole: 'receipt' }
+      }
+    ]
+  });
+  const result = render({ ...email, tenantId: null }, '对账', { receipt: 'bill', kind: 'invoice', ref: '12' });
+  expect(result.emailSignatureMode).toBe('TEMPLATE_CUSTOM');
+  expect(result.body).toBe('对账\n\n结算中心');
+  expect(shared).toHaveBeenCalledWith('statement', {
+    bizType: 'message_template',
+    bizId: '901',
+    bizRole: 'email_attachment'
+  });
+  expect(tenant).toHaveBeenCalledWith('bill', { bizType: 'invoice', bizId: '12', bizRole: 'receipt' });
+});

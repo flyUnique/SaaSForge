@@ -1,4 +1,9 @@
 import type { TemplateBinding } from '../../../packages/platform-console/src/shared/api/notificationApi';
+import {
+  emailSignatureMode,
+  emailAttachmentSource,
+  validAttachmentName
+} from '../../../packages/platform-console/src/features/messages/messageTemplateConfig';
 import { toRecord } from '../../../packages/platform-console/src/features/messages/messageObjectValues';
 import { parseTemplateTestVariableSchema } from '../../../packages/platform-console/src/features/messages/messageTemplateTestModel';
 import {
@@ -70,14 +75,19 @@ function configured(value: unknown): value is string {
   return typeof value === 'string' && Boolean(value.trim());
 }
 
+function onlyFields(item: Fields, keys: string[]) {
+  return Object.keys(item).every((key) => keys.includes(key));
+}
+
 function validImages(value: unknown) {
   if (value == null) return true;
   if (!Array.isArray(value) || value.length > 5) return false;
   const cids = new Set<string>();
   return value.every((entry) => {
     const image = toRecord(entry);
-    const cid = image?.cid;
-    if (!configured(cid) || !/^[A-Za-z0-9._-]{1,80}$/.test(cid) || cids.has(cid) || !configured(image?.fileCode))
+    if (!image || !onlyFields(image, ['cid', 'fileCode'])) return false;
+    const cid = image.cid;
+    if (!configured(cid) || !/^[A-Za-z0-9._-]{1,80}$/.test(cid) || cids.has(cid) || !configured(image.fileCode))
       return false;
     cids.add(cid);
     return true;
@@ -89,15 +99,24 @@ function validAttachments(value: unknown, names: Set<string>) {
   if (!Array.isArray(value) || value.length > 10) return false;
   return value.every((entry) => {
     const file = toRecord(entry);
-    if (!file || (file.required != null && typeof file.required !== 'boolean')) return false;
-    if (file.source === 'STATIC_FILE') return configured(file.fileCode) && !file.variableName && !file.binding;
+    if (
+      !file ||
+      !onlyFields(file, ['source', 'fileCode', 'variableName', 'displayName', 'required', 'binding']) ||
+      !validAttachmentName(file.displayName) ||
+      (file.required != null && typeof file.required !== 'boolean')
+    )
+      return false;
+    const source = emailAttachmentSource(file.source);
+    if (source === 'STATIC_FILE') return configured(file.fileCode) && file.variableName == null && file.binding == null;
     const binding = toRecord(file.binding);
     return (
-      file.source === 'CONTEXT_FILE' &&
-      !file.fileCode &&
+      source === 'CONTEXT_FILE' &&
+      file.fileCode == null &&
       configured(file.variableName) &&
       names.has(file.variableName) &&
-      configured(binding?.bizTypeField) &&
+      !!binding &&
+      onlyFields(binding, ['bizTypeField', 'bizIdField', 'bizRole']) &&
+      configured(binding.bizTypeField) &&
       configured(binding?.bizIdField) &&
       configured(binding?.bizRole)
     );
@@ -112,18 +131,24 @@ export function validateEmailDefinition(
   if (config?.email == null) return;
   const email = toRecord(config.email);
   const signature = toRecord(email?.signature);
-  const mode = signature?.mode ?? 'NONE';
+  const mode = signature && 'mode' in signature ? emailSignatureMode(signature.mode) : 'NONE';
   const custom = mode === 'TEMPLATE_CUSTOM';
   const validSignature =
-    (email?.signature == null || signature) &&
+    (email?.signature == null || (signature && onlyFields(signature, ['mode', 'contentTemplate', 'inlineImages']))) &&
     (custom
       ? configured(signature?.contentTemplate) &&
         declared(signature.contentTemplate, names) &&
         validImages(signature.inlineImages)
       : (mode === 'ACCOUNT_DEFAULT' || mode === 'NONE') &&
-        !signature?.contentTemplate &&
+        signature?.contentTemplate == null &&
         (signature?.inlineImages == null || (Array.isArray(signature.inlineImages) && !signature.inlineImages.length)));
-  if (!email || !validSignature || !validImages(email.inlineImages) || !validAttachments(email.attachments, names))
+  if (
+    !email ||
+    !onlyFields(email, ['signature', 'inlineImages', 'attachments']) ||
+    !validSignature ||
+    !validImages(email.inlineImages) ||
+    !validAttachments(email.attachments, names)
+  )
     throw new MockFailure(
       '邮件配置无效，请检查签名、图片、附件和关联的变量定义。',
       400,
