@@ -687,7 +687,7 @@ export function TenantAppInitializationPage() {
         </Space> }
       ].map(item => ({ ...item, disabled: submitting }))} />
       {executionGuard.hasRouter && <DraftRouteGuard blocked={executionDirty || submitting || modalEditor1.dirty || publishing} pending={submitting || publishing || modalEditor1.pending} />}
-      <Modal title="新建初始化" open={executionModalOpen} destroyOnHidden width="min(600px, calc(100vw - 24px))"
+      <Modal title="新建初始化" open={executionModalOpen} focusTriggerAfterClose={!executionDetailOpen} destroyOnHidden width="min(600px, calc(100vw - 24px))"
         okText="提交初始化" cancelText={<span ref={focusDialogButton}>取消</span>}
         onOk={() => void handleSubmitExecution()} onCancel={() => void executionEditor.close()} closable={!submitting} keyboard={!submitting} maskClosable={false}
         confirmLoading={submitting} okButtonProps={{ disabled: currentTenantCurrentAppSelected || !selectedTenantId || !executionAppId }} cancelButtonProps={{ disabled: submitting, 'aria-label': '取消初始化' }}>

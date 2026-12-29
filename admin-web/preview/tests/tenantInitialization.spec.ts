@@ -93,13 +93,15 @@ test('初始化查询区分待执行、执行中和已完成，同一目标和�
 });
 
 test('初始化任务归属目标租户和目标应用，任务载荷与执行详情引用同一版本', async ({ consolePage: page }) => {
-  const { open, tenant, currentApp, submit, detail, close, main, executionId } = await executions(page);
+  const { open, tenant, currentApp, form, submit, detail, close, main, executionId } = await executions(page);
   const start = Date.now();
   await page.clock.setFixedTime(start);
   await open();
   await choose(page, tenant, '研发租户（dev）');
   await submit.click();
   await expect(detail).toContainText('401');
+  await expect(form).toBeHidden();
+  await expect(detail.getByRole('heading', { name: '初始化执行 6001' })).toBeFocused();
   const copy = await mockClipboard(page);
   await copy(detail, '复制目标租户 ID', '102');
   await copy(detail, '复制目标应用 ID', '10');
@@ -111,6 +113,8 @@ test('初始化任务归属目标租户和目标应用，任务载荷与执行�
   await choose(page, currentApp, '协作中心（studio）');
   await submit.click();
   await expect(detail).toContainText('402');
+  await expect(form).toBeHidden();
+  await expect(detail.getByRole('heading', { name: '初始化执行 6002' })).toBeFocused();
   await copy(detail, '复制目标租户 ID', '102');
   await copy(detail, '复制目标应用 ID', '20');
   await copy(detail, '复制异步任务 ID', '8002');
@@ -672,4 +676,32 @@ test('窄屏授权分页用键盘往返时页码保持可见，鼠标翻页回�
   await trigger.click();
   await expect(editor).toContainText('1 角色定义');
   await expect(editor).toContainText('1 权限授权');
+});
+
+test('窄屏提交初始化后详情接管键盘，Esc 回到对应执行，重查后可再次打开', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 390, height: 810 });
+  await page.getByRole('button', { name: '打开导航' }).click();
+  const { open, tenant, form, submit, detail, main, query, close } = await executions(page);
+  const start = Date.now();
+  await page.clock.setFixedTime(start);
+  await open();
+  await expect(submit).toBeDisabled();
+  await choose(page, tenant, '研发租户（dev）');
+  await submit.click();
+  await expect(form).toBeHidden();
+  const title = detail.getByRole('heading', { name: '初始化执行 6001' });
+  await expect(title).toBeFocused();
+  await expect(title).toBeInViewport();
+  await expect(detail).toContainText('待执行');
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  const view = main.getByRole('button', { name: '查看初始化执行 6001' });
+  await expect(view).toBeFocused();
+  await page.clock.setFixedTime(start + 60_000);
+  await query();
+  await expect(main.getByRole('article', { name: '执行编号 6001' })).toContainText('已完成');
+  await view.click();
+  await expect(title).toBeFocused();
+  await expect(detail).toContainText('已完成');
+  await close();
 });
