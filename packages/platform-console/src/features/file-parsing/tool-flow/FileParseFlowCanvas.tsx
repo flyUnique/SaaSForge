@@ -1,5 +1,6 @@
 import { Graph, Shape, type Cell, type Edge } from '@antv/x6';
 import { Button, Tooltip } from 'antd';
+import { focusableButton } from '../../../shared/utils/focusableButton';
 import {
   forwardRef,
   useEffect,
@@ -388,11 +389,7 @@ export const FileParseFlowCanvas = forwardRef<
       <Tooltip title={direction}>
         <Button
           aria-label={direction}
-          aria-disabled={atLimit}
-          className={atLimit ? 'ant-btn-disabled' : undefined}
-          onClick={() => {
-            if (!atLimit) graph.current?.zoom(shrink ? -0.1 : 0.1, zoomRange);
-          }}
+          {...focusableButton(atLimit, () => graph.current?.zoom(shrink ? -0.1 : 0.1, zoomRange))}
         >
           {shrink ? '−' : '＋'}
         </Button>

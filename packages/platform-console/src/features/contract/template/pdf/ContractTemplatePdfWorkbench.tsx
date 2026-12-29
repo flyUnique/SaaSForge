@@ -7,6 +7,7 @@ import type {
   ContractTemplatePreviewResolvedField,
   JsonObject
 } from '../../../../entities/contract/types';
+import { focusableButton } from '../../../../shared/utils/focusableButton';
 import type { ContractPdfDocumentHandle } from './pdfJsAdapter';
 import { previewJobErrorMessage } from './contractTemplatePreviewModel';
 import { useContractPdfZoom } from './useContractPdfZoom';
@@ -157,13 +158,14 @@ export function ContractTemplatePdfWorkbench({
       <div className="contract-template-pdf-workbench__toolbar">
         <span role="status" aria-label="PDF 预览状态" className="contract-template-pdf-workbench__status"
           data-state={previewState}>{status}</span>
-        <Button onClick={onRefreshPreview} disabled={loading || previewState === 'forbidden'}>刷新 PDF 预览</Button>
+        <Button disabled={previewState === 'forbidden'} aria-busy={loading}
+          {...focusableButton(loading || previewState === 'forbidden', onRefreshPreview)}>刷新 PDF 预览</Button>
         <Space.Compact>
-          <Button disabled={!canZoom || zoom.percent <= zoom.minimum} onClick={zoom.zoomOut}>缩小</Button>
+          <Button disabled={!canZoom} {...focusableButton(!canZoom || zoom.percent <= zoom.minimum, zoom.zoomOut)}>缩小</Button>
           <Button disabled={!canZoom} onClick={zoom.actualSize} title="恢复原始大小" aria-label={`${zoom.percent}%，恢复原始大小`}>
             <span>{zoom.percent}%</span>
           </Button>
-          <Button disabled={!canZoom || zoom.percent >= 200} onClick={zoom.zoomIn}>放大</Button>
+          <Button disabled={!canZoom} {...focusableButton(!canZoom || zoom.percent >= 200, zoom.zoomIn)}>放大</Button>
         </Space.Compact>
         <Button disabled={!canZoom} onClick={zoom.fitWidth} aria-pressed={zoom.fitting}>适应宽度</Button>
         <Button disabled={!activeField && !canJumpToField} onClick={() => {

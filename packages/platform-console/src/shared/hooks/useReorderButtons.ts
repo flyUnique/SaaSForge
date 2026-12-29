@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef } from 'react';
+import { focusableButton } from '../utils/focusableButton';
 import { restoreOverlayFocus } from '../utils/overlayFocus';
 
 /** Keep repeated key presses on the moved item, even in lists keyed by position. */
@@ -24,17 +25,14 @@ export function useReorderButtons<T>(
       id: buttonId(index, direction),
       disabled,
       // A native disabled button drops focus on arrival. Keep the boundary out of the Tab order.
-      'aria-disabled': atLimit || disabled || undefined,
       'aria-description': `第 ${index + 1} 项，共 ${items.length} 项`,
-      className: atLimit ? 'ant-btn-disabled' : undefined,
       tabIndex: atLimit ? -1 : undefined,
-      onClick: () => {
-        if (disabled || atLimit) return;
+      ...focusableButton(atLimit || !!disabled, () => {
         const next = [...items];
         [next[index], next[target]] = [next[target], next[index]];
         pending.current = buttonId(target, direction);
         onChange(next);
-      }
+      })
     };
   };
 }

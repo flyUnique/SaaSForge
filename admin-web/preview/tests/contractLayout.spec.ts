@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test, choose, openMenu } from './console';
+import { holdRequest, interrupt } from './mockTransport';
 async function openDraft(page: Page) {
   await openMenu(page, '/platform/contracts');
   await page.getByRole('button', { name: '管理版本 服务协议' }).click();
@@ -303,4 +304,63 @@ test('签署区标识有误时从基础配置保存应返回版面并选中错�
   await choose(page, picker, '2 · PAGE_TWO');
   await expect(key).toHaveValue('PAGE_TWO');
   await expect(action('第 2 页 · 1 个签署区')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('签署版面刷新预览时保留键盘焦点，失败可直接重试，成功不抢回主动移走的焦点', async ({ consolePage: page }) => {
+  const { editor, field } = await openDraft(page);
+  const refresh = editor.getByRole('button', { name: '刷新 PDF 预览' });
+  const status = editor.getByRole('status', { name: 'PDF 预览状态' });
+  const jobs = /\/preview-jobs$/;
+  await interrupt(page, jobs, 'send');
+  await refresh.press('Enter');
+  await expect(status).toHaveText('PDF 预览失败');
+  await expect(refresh).toBeFocused({ timeout: 2200 });
+  await page.keyboard.press('Enter');
+  await expect(status).toHaveText('PDF 预览已生成');
+  await expect(field).toBeVisible();
+  await expect(refresh).toBeFocused();
+  const release = await holdRequest(page, jobs, 'POST');
+  const create = editor.getByRole('button', { name: '新增坐标签署区' });
+  try {
+    await refresh.press('Enter');
+    await expect(status).toHaveText('正在生成预览…');
+    await expect(refresh).toBeDisabled();
+    await expect(refresh).toBeFocused({ timeout: 2200 });
+    await page.keyboard.press('Enter');
+    await expect(status).toHaveText('正在生成预览…');
+    await create.focus();
+  } finally {
+    await release();
+  }
+  await expect(status).toHaveText('PDF 预览已生成');
+  await expect(create).toBeFocused();
+  await expect(refresh).toBeEnabled();
+});
+
+test('签署版面缩放到两端后仍可从原按钮按 Tab 继续，不改变按宽度适应的状态', async ({ consolePage: page }) => {
+  const { editor } = await openDraft(page);
+  const scale = editor.getByRole('button', { name: /%，恢复原始大小$/ });
+  const smaller = editor.getByRole('button', { name: '缩小' });
+  const bigger = editor.getByRole('button', { name: '放大' });
+  const fit = editor.getByRole('button', { name: '适应宽度' });
+  await scale.click();
+  for (const [control, attempts, result, next] of [
+    [smaller, 5, '50%', scale],
+    [bigger, 15, '200%', fit]
+  ] as const) {
+    await control.focus();
+    for (let i = 0; i < attempts; i++) await page.keyboard.press('Enter');
+    await expect(scale).toHaveText(result);
+    await expect(control).toBeDisabled();
+    await expect(control).toBeFocused({ timeout: 2200 });
+    await page.keyboard.press('Enter');
+    await expect(scale).toHaveText(result);
+    await page.keyboard.press('Tab');
+    await expect(next).toBeFocused();
+  }
+  await page.setViewportSize({ width: 390, height: 810 });
+  await fit.click();
+  await expect(fit).toHaveAttribute('aria-pressed', 'true');
+  await expect(smaller).toBeDisabled();
+  await expect.poll(async () => parseInt((await scale.innerText()) || '0', 10)).toBeLessThan(50);
 });
