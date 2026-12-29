@@ -1,6 +1,7 @@
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { Alert, Button, Checkbox, Empty, Input, Tag } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import type {
   AgentStudioCapabilityBinding, AgentStudioResourceCatalog, AgentStudioSkillBinding, AgentStudioSkillResource
 } from '../../entities/agent-studio/types';
@@ -50,18 +51,36 @@ function useResourceQuery(definitionId: string) {
   return { load, loading, error };
 }
 
+function useBindingRemoval() {
+  const list = useRef<HTMLDivElement>(null);
+  const removing = useRef<HTMLElement>();
+  useLayoutEffect(() => {
+    const trigger = removing.current;
+    if (!trigger) return;
+    removing.current = undefined;
+    if (trigger.isConnected || !list.current) return;
+    const next = list.current.querySelector<HTMLElement>('[data-unbind]:enabled')
+      ?? list.current.querySelector<HTMLElement>('input:enabled, button:enabled')
+      ?? list.current;
+    focusDrawerResult(next, trigger);
+  });
+  return { list, removing };
+}
+
 export function AgentToolsPanel({ definitionId, resources, bindings, onChange, disabled }: PanelProps<AgentStudioCapabilityBinding>) {
   const [page, setPage] = useState(resources);
+  const { list, removing } = useBindingRemoval();
   const { load, loading, error } = useResourceQuery(definitionId);
   const selected = new Set(bindings.map(item => item.capabilityVersionId));
   const visible = new Set(page.capabilities.map(item => item.capabilityVersionId));
   const remove = (id: string) => onChange(bindings.filter(item => item.capabilityVersionId !== id));
-  return <div className="agent-studio-resource-list">
+  return <div ref={list} className="agent-studio-resource-list" role="group" aria-label="工具绑定" tabIndex={-1}>
     {bindings.filter(item => !visible.has(item.capabilityVersionId)).map(item => (
       <div key={item.capabilityVersionId} className="agent-studio-resource-item">
         <Tag>已绑定</Tag>
         <span><strong>{item.capabilityRef.capabilityCode} · v{item.capabilityRef.capabilityVersion}</strong><small>当前列表未显示</small></span>
-        <Button size="small" disabled={disabled} aria-label={`移除 ${item.capabilityRef.capabilityCode} v${item.capabilityRef.capabilityVersion}`} onClick={() => remove(item.capabilityVersionId)}>移除</Button>
+        <Button size="small" disabled={disabled} aria-label={`移除 ${item.capabilityRef.capabilityCode} v${item.capabilityRef.capabilityVersion}`} data-unbind
+          onClick={event => { removing.current = event.currentTarget; remove(item.capabilityVersionId); }}>移除</Button>
       </div>
     ))}
     {page.capabilities.length ? page.capabilities.map(item => (
@@ -94,6 +113,7 @@ function bindingFor(item: AgentStudioSkillResource): AgentStudioSkillBinding {
 
 export function AgentSkillsPanel({ definitionId, resources, bindings, onChange, disabled }: PanelProps<AgentStudioSkillBinding>) {
   const [page, setPage] = useState(resources);
+  const { list, removing } = useBindingRemoval();
   const [keyword, setKeyword] = useState('');
   const { load, loading, error } = useResourceQuery(definitionId);
   const selected = new Map(bindings.map(item => [item.skillRef.skillCode, item]));
@@ -109,7 +129,7 @@ export function AgentSkillsPanel({ definitionId, resources, bindings, onChange, 
       setPage({ ...next, boundSkills: [...boundSkills.values()], skills: afterSkillDefinitionId ? [...page.skills, ...next.skills] : next.skills });
     });
   }
-  return <div className="agent-studio-resource-list">
+  return <div ref={list} className="agent-studio-resource-list" role="group" aria-label="技能绑定" tabIndex={-1}>
     <Input.Search aria-label="搜索技能" placeholder="按技能名称或编码搜索" allowClear onSearch={value => search(value)} loading={loading} />
     {error && <Alert type="error" message="加载技能失败，已保留上次结果" description={error} />}
     {bindings.filter(item => !visible.has(item.skillReleaseId)).map(item => {
@@ -120,7 +140,8 @@ export function AgentSkillsPanel({ definitionId, resources, bindings, onChange, 
         <Tag color={verified ? 'green' : 'gold'}>已固定</Tag>
         <span><strong>{item.skillRef.skillCode} · v{item.skillRef.releaseNo}</strong>
           <small>{verified ? '可用' : exact ? '该版本不可用或内容已变化' : '无法核实该版本，请检查权限和发布状态'}</small></span>
-        <Button size="small" disabled={disabled} aria-label={`移除 ${item.skillRef.skillCode} v${item.skillRef.releaseNo}`} onClick={() => remove(item.skillReleaseId)}>移除</Button>
+        <Button size="small" disabled={disabled} aria-label={`移除 ${item.skillRef.skillCode} v${item.skillRef.releaseNo}`} data-unbind
+          onClick={event => { removing.current = event.currentTarget; remove(item.skillReleaseId); }}>移除</Button>
       </div>;
     })}
     {page.skills.length ? page.skills.map(item => {

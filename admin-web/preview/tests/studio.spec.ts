@@ -338,15 +338,23 @@ test('已保存的工具停用后从可选列表移出，工作室显示原版�
   await openStudio(page);
   await main.getByRole('tab', { name: '工具 1' }).click();
   await expect(tool).toHaveCount(0);
-  await action('校验').click();
+  const validate = main.getByRole('button', { name: '校验', exact: true });
+  await validate.press('Enter');
   await expect(main).toContainText('已绑定能力不可用');
+  await expect(validate).toBeFocused();
   const remove = main.getByRole('button', { name: '移除 document.lookup v1' });
-  await remove.click();
+  await remove.press('Enter');
   await expect(remove).toHaveCount(0);
-  await expect(main).toContainText('已保存');
-  await action('校验').click();
-  await expect(page.getByText('草稿校验通过')).toBeVisible();
+  const available = main.getByRole('checkbox', { name: /platform\.todo\.list-own-open/ });
+  await expect(available).toBeFocused();
   await expect(main).not.toContainText('已绑定能力不可用');
+  await expect(main).toContainText('已保存');
+  await expect(available).toBeFocused();
+  await validate.press('Enter');
+  await expect(main.getByText('草稿校验通过')).toBeVisible();
+  await expect(validate).toBeFocused();
+  await available.check();
+  await expect(main.getByText('草稿校验通过')).toBeHidden();
 });
 
 test('开场白和预设问题按 UTF-8 字节数校验，修正后保存，重新进入保持八条原顺序', async ({ consolePage: page }) => {
@@ -668,4 +676,30 @@ test('已绑定停用计划的独立草稿不能删除，保留正文和操作�
   await expect(reason).toHaveValue('检查关联绑定');
   await expect(detail.getByRole('button', { name: '继续删除' })).toBeDisabled();
   await expect(instruction).toHaveValue(original);
+});
+
+test('工作室手动保存后落在状态上，校验结果留在当前草稿，改动后自动清除', async ({ consolePage: page }) => {
+  const { main, instruction } = await openStudio(page);
+  await instruction.fill('核实编号与时间');
+  await main.getByRole('button', { name: '立即保存' }).press('Enter');
+  const saved = main.getByRole('status').filter({ hasText: '已保存' });
+  await expect(saved).toBeFocused();
+  const validate = main.getByRole('button', { name: '校验', exact: true });
+  await validate.press('Enter');
+  const success = main.getByText('草稿校验通过');
+  await expect(success).toBeVisible();
+  await expect(validate).toBeFocused();
+  await interrupt(page, /\/draft\/validate$/, 'send');
+  await validate.press('Enter');
+  await expect(success).toBeHidden();
+  await expect(main).toContainText('草稿校验失败');
+  await expect(main).toContainText('网络异常');
+  await expect(validate).toBeFocused();
+  await validate.press('Enter');
+  await expect(success).toBeVisible();
+  await expect(main).not.toContainText('网络异常');
+  await instruction.fill('核实编号与签署时间');
+  await expect(success).toBeHidden();
+  await expect(saved).toBeVisible();
+  await expect(instruction).toBeFocused();
 });

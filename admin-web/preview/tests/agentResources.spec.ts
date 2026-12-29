@@ -578,6 +578,8 @@ test('工作室已绑定技能时检查引用，普通停用受阻，安全退�
   await expect(main).toContainText('该版本不可用或内容已变化');
   await unbind.click();
   await expect(unbind).toBeHidden();
+  await expect(main.getByLabel('搜索技能')).toBeFocused();
+  await expect(main).not.toContainText('已绑定 Skill 不可用');
   await expect(main).toContainText('已保存');
   await main.getByText('校验', { exact: true }).first().click();
   await expect(page.getByText('草稿校验通过')).toBeVisible();

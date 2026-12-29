@@ -20,13 +20,14 @@ import {
   SendOutlined
 } from '@ant-design/icons';
 import { Alert, Button, Checkbox, Divider, Empty, Input, type InputRef, InputNumber, Modal, Select, Space, Spin, Tooltip, Typography } from 'antd';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { useNavigate, useParams } from 'react-router-dom';
 
 import { AgentSkillsPanel, AgentToolsPanel, loadStudioResources } from '../../features/agent-studio/AgentResourcePanels';
 import { agentAliasError } from '../../entities/agent/alias';
 import type { AgentDefinitionDetail, AgentModelProfile } from '../../entities/agent/types';
-import type { AgentStudioDraftContent, AgentStudioResourceCatalog, AgentStudioSchedule, AgentStudioValidationIssue, AgentStudioVersionHistory } from '../../entities/agent-studio/types';
+import type { AgentStudioDraftContent, AgentStudioResourceCatalog, AgentStudioSchedule, AgentStudioVersionHistory } from '../../entities/agent-studio/types';
 import { normalizeTextBudget } from '../../entities/agent/budget';
 import { draftCounts, draftInputErrors, validateAgentStudioDraft, type DraftInputErrors } from '../../entities/agent-studio/validation';
 import { AgentRunDetailDrawer } from '../../features/agent-console/AgentRunDetailDrawer';
@@ -123,7 +124,9 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   const inputError = outputSchemaError ?? Object.values(inputErrors).find(Boolean);
   const inputErrorRef = useRef(inputError);
   inputErrorRef.current = inputError;
-  const [issues, setIssues] = useState<AgentStudioValidationIssue[]>([]);
+  const [validation, setValidation] = useState<{ valid: boolean; messages: string[]; error?: string }>();
+  const validateButton = useRef<HTMLButtonElement>(null);
+  const validationRequested = useRef(false);
   const [previewInput, setPreviewInput] = useState('请介绍一下你能提供的帮助');
   const [previewing, setPreviewing] = useState(false);
   const [previewRejected, setPreviewRejected] = useState(false);
@@ -247,6 +250,12 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   });
   const [deletingDraft, setDeletingDraft] = useState(false);
   const draftPending = draftSubmission.pending || deletingDraft;
+  useLayoutEffect(() => {
+    if (!draftPending && validationRequested.current) {
+      validationRequested.current = false;
+      focusDrawerResult(validateButton.current);
+    }
+  }, [draftPending, validation]);
   const [copyDestination, setCopyDestination] = useState<string>();
   const leavingPending = draftPending || studio.saveState === 'saving' || createScheduleLock.pending
     || rollbackReleaseLock.pending || copyEditor.pending || optimization.pending || toggleScheduleLock.pending;
@@ -304,10 +313,12 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   const changeDraftInput = (change: () => void) => { draftRevision.current += 1; change(); };
   const update = (patch: Partial<AgentStudioDraftContent>) => {
     if (draftSubmission.isLocked()) return;
+    setValidation(undefined);
     changeDraftInput(() => studio.updateContent((previous) => ({ ...previous, ...patch })));
   };
   function reportSchemaError(error?: string) {
     inputErrorRef.current = error;
+    setValidation(undefined);
     changeDraftInput(() => setOutputSchemaError(error));
   }
   function snapshotIsCurrent(revision: number, isCurrent: () => boolean) {
@@ -327,6 +338,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
   }
 
   async function validate() {
+    validationRequested.current = true;
     const revision = draftRevision.current;
     return draftSubmission.run(async () => {
       await validateSnapshot(requests.begin('validate'), revision);
@@ -335,20 +347,19 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
 
   async function validateSnapshot(isCurrent: () => boolean, revision: number) {
     if (!snapshotIsCurrent(revision, isCurrent)) return false;
+    setValidation(undefined);
     const local = validateAgentStudioDraft(content);
     if (local.length) {
-      setIssues(local);
+      setValidation({ valid: false, messages: local.map(item => item.message) });
       return false;
     }
     try {
       const result = await validateAgentStudioDraftOnServer(definitionId!, content);
       if (!snapshotIsCurrent(revision, isCurrent)) return false;
-      setIssues(result.issues);
-      if (result.valid) void message.success('草稿校验通过');
+      setValidation({ valid: result.valid, messages: result.issues.map(item => item.message) });
       return result.valid;
     } catch (caught) {
-      if (!isCurrent()) return false;
-      void message.error(errorText(caught));
+      if (snapshotIsCurrent(revision, isCurrent)) setValidation({ valid: false, messages: [], error: errorText(caught) });
       return false;
     }
   }
@@ -497,6 +508,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
             mutationId: createIdempotencyKey('agent-studio-reset')
           });
           if (!isCurrent()) return;
+          setValidation(undefined);
           studio.replaceDraft(next);
           setResourceAttempt(value => value + 1);
           void message.success('已从该版本恢复为可编辑草稿');
@@ -689,7 +701,7 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
           <Button size="small" icon={<HistoryOutlined aria-hidden="true" />} onClick={() => void openVersions()}>发布与别名</Button>
           <Button size="small" icon={<ExperimentOutlined aria-hidden="true" />} onClick={optimization.show}>优化指令</Button>
           <Button size="small" icon={<CalendarOutlined aria-hidden="true" />} onClick={() => void openTools()}>运行计划</Button>
-          <Button size="small" disabled={draftPending} onClick={() => void validate()}>校验</Button>
+          <Button ref={validateButton} size="small" disabled={draftPending} onClick={() => void validate()}>校验</Button>
           <Input size="small" aria-label="发布别名" disabled={draftPending} value={aliasInput}
             aria-invalid={Boolean(aliasError)} aria-describedby={aliasError ? aliasErrorId : undefined}
             status={aliasError ? 'error' : undefined} onBlur={() => setAliasCode(aliasCode)}
@@ -700,13 +712,17 @@ function AgentStudioSession({ definitionId, onReload }: { definitionId?: string;
         </Space>
       </header>
 
-      {(resourceLoading || resourceError || issues.length || studio.saveState === 'conflict') ? (
+      {(resourceLoading || resourceError || validation || studio.saveState === 'conflict') ? (
         <div className="agent-studio-notices">
           {resourceLoading && <span role="status">正在加载 Agent 资源</span>}
           {resourceError ? <Alert type="warning" showIcon message="部分资源加载失败" description={resourceError}
             action={<Button size="small" onClick={() => setResourceAttempt(value => value + 1)}>重新加载资源</Button>} /> : null}
           {studio.saveState === 'conflict' ? <Alert type="error" showIcon message="草稿已被其他窗口更新" description="本地内容已保留。请复制必要内容后刷新页面，再继续编辑。" /> : null}
-          {issues.length ? <Alert type="warning" showIcon message={`发现 ${issues.length} 个配置问题`} description={issues.map((item) => item.message).join('；')} /> : null}
+          {validation && <Alert type={validation.valid ? 'success' : 'warning'} showIcon
+            role={validation.valid ? 'status' : 'alert'}
+            message={validation.error ? '草稿校验失败' : validation.valid ? '草稿校验通过' : validation.messages.length
+              ? `发现 ${validation.messages.length} 个配置问题` : '草稿未通过校验'}
+            description={validation.error ?? validation.messages.join('；')} />}
         </div>
       ) : null}
 
@@ -963,11 +979,19 @@ function PaneTitle({ title, subtitle }: { title: string; subtitle: string }) {
 function SaveIndicator({ state, error, onRetry, disabled }: { state: keyof typeof saveLabels; error?: string; onRetry: () => void; disabled?: boolean }) {
   const icon = state === 'saving' ? <LoadingOutlined aria-hidden="true" /> : state === 'dirty' ? <ClockCircleOutlined aria-hidden="true" /> : <CloudSyncOutlined aria-hidden="true" />;
   const invalid = state === 'dirty' && Boolean(error);
+  const requested = useRef(false);
+  const retry = useRef<HTMLButtonElement>(null);
+  const status = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    if (!requested.current || disabled || state === 'saving') return;
+    requested.current = false;
+    focusDrawerResult(retry.current ?? status.current);
+  }, [state, disabled]);
   if (!invalid && (state === 'failed' || state === 'dirty')) {
-    return <Tooltip title={error}><Button size="small" disabled={disabled} danger={state === 'failed'}
-      icon={icon} onClick={onRetry}>{state === 'failed' ? '保存失败，重试' : '立即保存'}</Button></Tooltip>;
+    return <Tooltip title={error}><Button ref={retry} size="small" disabled={disabled} danger={state === 'failed'}
+      icon={icon} onClick={() => { requested.current = true; onRetry(); }}>{state === 'failed' ? '保存失败，重试' : '立即保存'}</Button></Tooltip>;
   }
-  return <Tooltip title={error}><Typography.Text role="status" type={invalid || state === 'conflict' ? 'danger' : 'secondary'}>
+  return <Tooltip title={error}><Typography.Text ref={status} tabIndex={-1} role="status" type={invalid || state === 'conflict' ? 'danger' : 'secondary'}>
     {icon} {invalid ? '配置未保存' : saveLabels[state]}
   </Typography.Text></Tooltip>;
 }
