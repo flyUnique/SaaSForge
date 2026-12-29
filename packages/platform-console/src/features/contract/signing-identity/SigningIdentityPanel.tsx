@@ -1,5 +1,6 @@
 import { capacityLabel } from '../../../entities/contract/labels';
 import { selectableSigningIdentities } from './selectableSigningIdentities';
+import { providerRefs, useBindingCheck, useProviderBindingPage } from './useProviderBindings';
 import { useSelectableSigningIdentities } from './useSelectableSigningIdentities';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { useDatePickerText } from '../../../shared/hooks/useDatePickerText';
@@ -62,15 +63,18 @@ type EditTarget =
   | { kind: 'subjectBinding'; record: EsignProviderSubjectBinding }
   | { kind: 'sealBinding'; record: EsignProviderSealBinding };
 type EditorMode = Exclude<CreateMode, null> | EditTarget['kind'];
+type BoundProviderId = { mask?: string };
 type BindingSlotState = {
   unavailable?: string;
   seals?: SealProfile[];
   signingEntityId?: string;
   signerProfileId?: string;
   sealProfileId?: string;
-  entity?: EsignProviderSubjectBinding;
-  signer?: EsignProviderSubjectBinding;
-  seal?: EsignProviderSealBinding;
+  entity?: BoundProviderId;
+  signer?: BoundProviderId;
+  seal?: BoundProviderId;
+  checking?: boolean;
+  retry?: () => void;
 };
 type CreateValues = {
   entityCode?: string;
@@ -109,8 +113,6 @@ export function SigningIdentityPanel() {
   const readyButton = useRef<HTMLButtonElement>(null);
   const entitySelect = useRef<ComponentRef<typeof Select>>(null);
   const [catalog, setCatalog] = useState(emptyCatalog);
-  const [subjectBindings, setSubjectBindings] = useState<EsignProviderSubjectBinding[]>([]);
-  const [sealBindings, setSealBindings] = useState<EsignProviderSealBinding[]>([]);
   const [selectedEntityId, setSelectedEntityId] = useState('');
   const [selectedAuthorizationId, setSelectedAuthorizationId] = useState('');
   const [selectedSealId, setSelectedSealId] = useState('');
@@ -119,12 +121,16 @@ export function SigningIdentityPanel() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  const [bindingWarning, setBindingWarning] = useState<string>();
   const [readiness, setReadiness] = useState<{ ready: boolean; messages: string[] }>();
   const [checkingReadiness, setCheckingReadiness] = useState(false);
   const canReadProviderBindings = usePermission(['esign:provider-binding:read']);
 
-  const load = useCallback(async (origin: 'page' | 'dialog' = 'page') => {
+  const subjects = useProviderBindingPage(canReadProviderBindings, listProviderSubjectBindings, '供应商主体绑定加载失败');
+  const providerSeals = useProviderBindingPage(canReadProviderBindings, listProviderSealBindings, '供应商印章绑定加载失败');
+  const { reload: reloadSubjects } = subjects;
+  const { reload: reloadSeals } = providerSeals;
+
+  const load = useCallback(async (origin: 'initial' | 'page' | 'dialog' = 'page') => {
     const isCurrent = requests.begin('load');
     requests.invalidate('readiness');
     setReadiness(undefined);
@@ -132,27 +138,14 @@ export function SigningIdentityPanel() {
     // A pending dialog already blocks the page. Keep its opener mounted while refreshing the rows.
     if (origin === 'page') setLoading(true);
     setError(undefined);
-    setBindingWarning(undefined);
     try {
-      const [identityResult, subjectResult, sealResult] = await Promise.allSettled([
+      const [identities] = await Promise.all([
         listSigningIdentities(),
-        canReadProviderBindings
-          ? listProviderSubjectBindings({ provider: 'ESIGNBAO', pageNo: 1, pageSize: 100 })
-          : Promise.resolve(emptyBindingPage<EsignProviderSubjectBinding>()),
-        canReadProviderBindings
-          ? listProviderSealBindings({ provider: 'ESIGNBAO', pageNo: 1, pageSize: 100 })
-          : Promise.resolve(emptyBindingPage<EsignProviderSealBinding>())
+        origin !== 'initial' && reloadSubjects(),
+        origin !== 'initial' && reloadSeals()
       ]);
       if (!isCurrent()) return;
-      if (identityResult.status === 'rejected') throw identityResult.reason;
-      const identities = identityResult.value;
       setCatalog(identities);
-      setSubjectBindings(subjectResult.status === 'fulfilled' ? subjectResult.value.items : []);
-      setSealBindings(sealResult.status === 'fulfilled' ? sealResult.value.items : []);
-      if (canReadProviderBindings
-        && (subjectResult.status === 'rejected' || sealResult.status === 'rejected')) {
-        setBindingWarning('eSign 供应商绑定不可见；签署身份仍可正常维护。');
-      }
       setSelectedEntityId((current) => identities.entities.some((entity) => entity.id === current && entity.status === 'ACTIVE')
         ? current
         : identities.entities.find((entity) => entity.status === 'ACTIVE')?.id ?? '');
@@ -160,14 +153,11 @@ export function SigningIdentityPanel() {
       if (!isCurrent()) return;
       setError(reason instanceof Error ? reason.message : '签署身份加载失败');
     } finally {
-      if (isCurrent()) {
-      setLoading(false);
-
-      }
+      if (isCurrent()) setLoading(false);
     }
-  }, [requests, canReadProviderBindings]);
+  }, [requests, reloadSubjects, reloadSeals]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load('initial'); }, [load]);
 
   const selectable = useSelectableSigningIdentities(catalog);
   const authorizations = useMemo(() => selectable.authorizations.filter(
@@ -206,33 +196,34 @@ export function SigningIdentityPanel() {
   const bindingSigningEntityId = Form.useWatch('signingEntityId', form);
   const bindingSignerProfileId = Form.useWatch('signerProfileId', form);
   const bindingSealProfileId = Form.useWatch('sealProfileId', form);
-  const bindingSlots = useMemo<BindingSlotState>(() => {
-    if (createMode !== 'binding') return {};
-    const signingEntityId = formValueId(bindingSigningEntityId ?? form.getFieldValue('signingEntityId'));
-    const signerProfileId = formValueId(bindingSignerProfileId ?? form.getFieldValue('signerProfileId'));
-    const sealProfileId = formValueId(bindingSealProfileId ?? form.getFieldValue('sealProfileId'));
-    const availableSeals = selectable.seals.filter((seal) => seal.signingEntityId === signingEntityId);
-    let unavailable: string | undefined;
-    if (!selectable.entities.length) unavailable = '请先新增签署主体，再配置绑定。';
-    else if (!selectable.signers.length) unavailable = '请先新增签署人，再配置绑定。';
-    else if (signingEntityId && !availableSeals.length) unavailable = '请先新增印章，或切换到已有印章的签署主体。';
-    return {
-      unavailable, seals: availableSeals,
-      signingEntityId, signerProfileId, sealProfileId,
-      entity: signingEntityId
-        ? activeSubjectBinding(subjectBindings, 'SIGNING_ENTITY', signingEntityId)
-        : undefined,
-      signer: signerProfileId
-        ? activeSubjectBinding(subjectBindings, 'SIGNER_PROFILE', signerProfileId)
-        : undefined,
-      seal: sealProfileId ? activeSealBinding(sealBindings, sealProfileId) : undefined
-    };
-  }, [
-    bindingSigningEntityId, bindingSignerProfileId, bindingSealProfileId,
-    createMode, form, sealBindings, subjectBindings, selectable
-  ]);
-
-  const bindingBlocked = Boolean(bindingSlots.unavailable || (bindingSlots.entity && bindingSlots.signer && bindingSlots.seal));
+  const configuring = createMode === 'binding';
+  const entityId = configuring ? formValueId(bindingSigningEntityId ?? form.getFieldValue('signingEntityId')) : undefined;
+  const signerId = configuring ? formValueId(bindingSignerProfileId ?? form.getFieldValue('signerProfileId')) : undefined;
+  const stampId = configuring ? formValueId(bindingSealProfileId ?? form.getFieldValue('sealProfileId')) : undefined;
+  const check = useBindingCheck(configuring && canReadProviderBindings, entityId, signerId, stampId);
+  const bindingSlots: BindingSlotState = {};
+  if (configuring) {
+    bindingSlots.signingEntityId = entityId;
+    bindingSlots.signerProfileId = signerId;
+    bindingSlots.sealProfileId = stampId;
+    bindingSlots.seals = selectable.seals.filter((seal) => seal.signingEntityId === entityId);
+    if (!selectable.entities.length) bindingSlots.unavailable = '请先新增签署主体，再配置绑定。';
+    else if (!selectable.signers.length) bindingSlots.unavailable = '请先新增签署人，再配置绑定。';
+    else if (entityId && !bindingSlots.seals.length) bindingSlots.unavailable = '请先新增印章，或切换到已有印章的签署主体。';
+    bindingSlots.checking = check.pending;
+    if (check.failed) bindingSlots.retry = check.retry;
+    if (check.bound?.entity && entityId) {
+      bindingSlots.entity = { mask: activeSubjectBinding(subjects.table.dataSource, 'SIGNING_ENTITY', entityId)?.providerOrganizationIdMasked };
+    }
+    if (check.bound?.signer && signerId) {
+      bindingSlots.signer = { mask: activeSubjectBinding(subjects.table.dataSource, 'SIGNER_PROFILE', signerId)?.providerAccountIdMasked };
+    }
+    if (check.bound?.seal && stampId) {
+      bindingSlots.seal = { mask: activeSealBinding(providerSeals.table.dataSource, stampId)?.providerSealIdMasked };
+    }
+  }
+  const bindingBlocked = check.pending || check.failed || Boolean(bindingSlots.unavailable ||
+    (bindingSlots.entity && bindingSlots.signer && bindingSlots.seal));
 
   function changeFields(changed: Partial<CreateValues>) {
     modalEditor1.markDirty();
@@ -335,9 +326,7 @@ export function SigningIdentityPanel() {
           modalEditor1.reportFieldError(form, 'sealProfileId', '请选择该主体下已启用的印章');
           return;
         }
-        const entityBinding = activeSubjectBinding(subjectBindings, 'SIGNING_ENTITY', signingEntityId);
-        const signerBinding = activeSubjectBinding(subjectBindings, 'SIGNER_PROFILE', signerProfileId);
-        const sealBinding = activeSealBinding(sealBindings, sealProfileId);
+        const { entity: entityBinding, signer: signerBinding, seal: sealBinding } = bindingSlots;
         if (!entityBinding) {
           await upsertProviderSubjectBinding({
             provider: 'ESIGNBAO',
@@ -395,12 +384,7 @@ export function SigningIdentityPanel() {
     setCheckingReadiness(true);
     setReadiness(undefined);
     try {
-      const result = await checkProviderReadiness({
-        provider: 'ESIGNBAO',
-        accountSubjectRef: { type: 'CONTRACT_SIGNER_PROFILE', id: authorization.signerProfileId },
-        organizationSubjectRef: { type: 'CONTRACT_SIGNING_ENTITY', id: selectedEntityId },
-        sealSubjectRef: { type: 'CONTRACT_SEAL_PROFILE', id: selectedSealId }
-      });
+      const result = await checkProviderReadiness(providerRefs(selectedEntityId, authorization.signerProfileId, selectedSealId));
       if (!isCurrent()) return;
       setReadiness({ ready: result.ready, messages: result.errors.map(({ slot, message }) => {
         const label = slot === 'organization' ? '签署主体' : slot === 'account' ? '签署人' : slot === 'seal' ? '印章' : '';
@@ -459,7 +443,6 @@ export function SigningIdentityPanel() {
   return <>{feedbackError}{(
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       {error ? <Alert type="error" showIcon message={error} /> : null}
-      {bindingWarning ? <Alert type="warning" showIcon message={bindingWarning} /> : null}
       <Card
         title="签署身份"
         extra={<Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>}
@@ -536,31 +519,39 @@ export function SigningIdentityPanel() {
             showIcon
           />
         ) : null}
-        {sectionTitle('subjectBinding', '供应商主体绑定（只显示脱敏值）')}
-        <ResponsiveTable
-          recordLayout={{ title: 'subjectType', status: 'status' }}
-          scroll={{ x: 'max-content' }}
-          rowKey="id" size="small" pagination={false} dataSource={subjectBindings}
-          columns={[
-            { title: '类型', dataIndex: 'subjectType' }, { title: '业务引用', dataIndex: 'subjectId' },
-            { title: '账号', dataIndex: 'providerAccountIdMasked', render: optionalValue },
-            { title: '机构', dataIndex: 'providerOrganizationIdMasked', render: optionalValue },
-            { title: '状态', dataIndex: 'status', render: statusTag },
-            { title: '操作', key: 'actions', render: (_, record) => providerBindingActions('subjectBinding', record) }
-          ]}
-        />
-        {sectionTitle('sealBinding', '供应商印章绑定（只显示脱敏值）')}
-        <ResponsiveTable
-          recordLayout={{ title: 'sealProfileId', showTitleLabel: true, status: 'status' }}
-          scroll={{ x: 'max-content' }}
-          rowKey="id" size="small" pagination={false} dataSource={sealBindings}
-          columns={[
-            { title: '业务印章', dataIndex: 'sealProfileId' },
-            { title: '供应商印章', dataIndex: 'providerSealIdMasked', render: optionalValue },
-            { title: '状态', dataIndex: 'status', render: statusTag },
-            { title: '操作', key: 'actions', render: (_, record) => providerBindingActions('sealBinding', record) }
-          ]}
-        />
+        <section aria-label="供应商主体绑定">
+          {sectionTitle('subjectBinding', '供应商主体绑定（只显示脱敏值）')}
+          {subjects.error && <Alert type="warning" showIcon message={subjects.error}
+            action={<Button onClick={() => void subjects.reload()}>重试</Button>} />}
+          <ResponsiveTable
+            recordLayout={{ title: 'subjectType', status: 'status' }}
+            scroll={{ x: 'max-content' }}
+            rowKey="id" size="small" {...subjects.table}
+            columns={[
+              { title: '类型', dataIndex: 'subjectType' }, { title: '业务引用', dataIndex: 'subjectId' },
+              { title: '账号', dataIndex: 'providerAccountIdMasked', render: optionalValue },
+              { title: '机构', dataIndex: 'providerOrganizationIdMasked', render: optionalValue },
+              { title: '状态', dataIndex: 'status', render: statusTag },
+              { title: '操作', key: 'actions', render: (_, record) => providerBindingActions('subjectBinding', record) }
+            ]}
+          />
+        </section>
+        <section aria-label="供应商印章绑定">
+          {sectionTitle('sealBinding', '供应商印章绑定（只显示脱敏值）')}
+          {providerSeals.error && <Alert type="warning" showIcon message={providerSeals.error}
+            action={<Button onClick={() => void providerSeals.reload()}>重试</Button>} />}
+          <ResponsiveTable
+            recordLayout={{ title: 'sealProfileId', showTitleLabel: true, status: 'status' }}
+            scroll={{ x: 'max-content' }}
+            rowKey="id" size="small" {...providerSeals.table}
+            columns={[
+              { title: '业务印章', dataIndex: 'sealProfileId' },
+              { title: '供应商印章', dataIndex: 'providerSealIdMasked', render: optionalValue },
+              { title: '状态', dataIndex: 'status', render: statusTag },
+              { title: '操作', key: 'actions', render: (_, record) => providerBindingActions('sealBinding', record) }
+            ]}
+          />
+        </section>
       </Card>
 
       <Modal maskClosable={!modalEditor1.pending} keyboard={!modalEditor1.pending} closable={!modalEditor1.pending} cancelButtonProps={{ ...({}), disabled: modalEditor1.pending }}
@@ -738,10 +729,6 @@ export function SigningIdentityPanel() {
   }
 }
 
-function emptyBindingPage<T>() {
-  return { items: [] as T[], total: 0, pageNo: 1, pageSize: 100, totalPages: 0, hasNext: false };
-}
-
 function editorFields(
   mode: EditorMode | null,
   catalog: ContractSigningIdentityCatalog,
@@ -832,36 +819,11 @@ function editorFields(
           <Select.Option label={sealOptionLabel(item, catalog)} key={item.id} value={item.id}>{sealOptionLabel(item, catalog)}</Select.Option>
         ))}</Select>
       </Form.Item>
-      {!bindingSlots.signingEntityId ? null : bindingSlots.entity
-        ? boundProviderMessage('签署主体', bindingSlots.entity.providerOrganizationIdMasked)
-        : (
-          <Form.Item
-            name="providerOrganizationId"
-            label="e签宝机构 ID"
-            rules={[{ required: true, whitespace: true, message: '请输入 e签宝机构 ID' }]}
-          ><Input /></Form.Item>
-        )}
-      {!bindingSlots.signerProfileId ? null : bindingSlots.signer
-        ? boundProviderMessage('签署人', bindingSlots.signer.providerAccountIdMasked)
-        : (
-          <Form.Item
-            name="providerAccountId"
-            label="e签宝账号 ID"
-            rules={[{ required: true, whitespace: true, message: '请输入 e签宝账号 ID' }]}
-          ><Input /></Form.Item>
-        )}
-      {!bindingSlots.sealProfileId ? null : bindingSlots.seal
-        ? boundProviderMessage('印章', bindingSlots.seal.providerSealIdMasked)
-        : (
-          <Form.Item
-            name="providerSealId"
-            label="e签宝印章 ID"
-            rules={[{ required: true, whitespace: true, message: '请输入 e签宝印章 ID' }]}
-          ><Input /></Form.Item>
-        )}
-      {bindingSlots.entity && bindingSlots.signer && bindingSlots.seal ? (
-        <Alert type="success" showIcon message="当前组合已完成 eSign 绑定" />
-      ) : null}
+      {bindingSlots.checking ? <Typography.Text role="status">正在检查当前组合的绑定…</Typography.Text>
+        : bindingSlots.retry ? (
+          <Alert type="error" showIcon message="无法确认当前组合的绑定，请重试。"
+            action={<Button onClick={bindingSlots.retry}>重新检查绑定</Button>} />
+        ) : providerIdFields(bindingSlots)}
     </>;
   }
   if (mode === 'subjectBinding' || mode === 'sealBinding') {
@@ -875,6 +837,41 @@ function editorFields(
     </>;
   }
   return null;
+}
+
+function providerIdFields(bindingSlots: BindingSlotState) {
+  return <>
+    {!bindingSlots.signingEntityId ? null : bindingSlots.entity
+      ? boundProviderMessage('签署主体', bindingSlots.entity)
+      : (
+        <Form.Item
+          name="providerOrganizationId"
+          label="e签宝机构 ID"
+          rules={[{ required: true, whitespace: true, message: '请输入 e签宝机构 ID' }]}
+        ><Input /></Form.Item>
+      )}
+    {!bindingSlots.signerProfileId ? null : bindingSlots.signer
+      ? boundProviderMessage('签署人', bindingSlots.signer)
+      : (
+        <Form.Item
+          name="providerAccountId"
+          label="e签宝账号 ID"
+          rules={[{ required: true, whitespace: true, message: '请输入 e签宝账号 ID' }]}
+        ><Input /></Form.Item>
+      )}
+    {!bindingSlots.sealProfileId ? null : bindingSlots.seal
+      ? boundProviderMessage('印章', bindingSlots.seal)
+      : (
+        <Form.Item
+          name="providerSealId"
+          label="e签宝印章 ID"
+          rules={[{ required: true, whitespace: true, message: '请输入 e签宝印章 ID' }]}
+        ><Input /></Form.Item>
+      )}
+    {bindingSlots.entity && bindingSlots.signer && bindingSlots.seal ? (
+      <Alert type="success" showIcon message="当前组合已完成 eSign 绑定" />
+    ) : null}
+  </>;
 }
 
 function entityField(catalog: ContractSigningIdentityCatalog, editing: boolean, disabled: boolean) {
@@ -911,13 +908,13 @@ function activeSealBinding(bindings: EsignProviderSealBinding[], sealProfileId: 
   return bindings.find((item) => item.status === 'ACTIVE' && item.sealProfileId === sealProfileId);
 }
 
-function boundProviderMessage(label: string, maskedValue?: string) {
+function boundProviderMessage(label: string, { mask }: BoundProviderId) {
   return (
     <Alert
       style={{ marginBottom: 16 }}
       type="success"
       showIcon
-      message={`${label}已绑定：${maskedValue || '已配置'}`}
+      message={mask ? `${label}已绑定：${mask}` : `${label}已绑定`}
     />
   );
 }

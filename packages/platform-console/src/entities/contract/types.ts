@@ -249,7 +249,7 @@ export type EsignProviderReadinessPayload = {
   provider: EsignProvider;
   accountSubjectRef: EsignSubjectRef;
   organizationSubjectRef: EsignSubjectRef;
-  sealSubjectRef: EsignSubjectRef;
+  sealSubjectRef?: EsignSubjectRef;
 };
 
 export type EsignProviderReadiness = {

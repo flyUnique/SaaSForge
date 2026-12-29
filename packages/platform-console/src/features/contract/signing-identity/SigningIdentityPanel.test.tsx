@@ -4,16 +4,83 @@ import type { ReactNode } from 'react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { EsignProviderReadiness } from '../../../entities/contract/types';
+import { usePermission } from '../../permissions/usePermission';
 import * as api from '../../../shared/api/contractApi';
 import { renderWithDesign as render } from '../../../test-support/renderWithDesign';
 import { selectableSigningIdentities } from './selectableSigningIdentities';
 import { SigningIdentityPanel } from './SigningIdentityPanel';
 
-vi.mock('../../permissions/usePermission', () => ({ usePermission: () => false }));
+vi.mock('../../permissions/usePermission', () => ({ usePermission: vi.fn(() => false) }));
 vi.mock('../../permissions/PermissionGate', () => ({ PermissionGate: ({ children }: { children: ReactNode }) => children }));
 
 describe('signing identity selection', () => {
-  afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
+  afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.mocked(usePermission).mockReturnValue(false); });
+
+  it('retains server paging while checking a binding outside the visible page, and can retry a failed lookup', async () => {
+    vi.mocked(usePermission).mockReturnValue(true);
+    vi.spyOn(api, 'listSigningIdentities').mockResolvedValue(readinessCatalog());
+    const history = Array.from({ length: 101 }, (_, index) => ({
+      id: String(1000 + index), provider: 'ESIGNBAO' as const, sealProfileId: '41',
+      providerSealIdMasked: index === 100 ? 'AB****78' : 'XX****00',
+      status: index === 100 ? 'ACTIVE' as const : 'DISABLED' as const, versionNo: '1'
+    }));
+    const list = vi.spyOn(api, 'listProviderSealBindings').mockImplementation(async ({ pageNo, pageSize }) => ({
+      items: history.slice((pageNo - 1) * pageSize, pageNo * pageSize),
+      total: history.length, pageNo, pageSize, totalPages: Math.ceil(history.length / pageSize), hasNext: pageNo * pageSize < history.length
+    }));
+    vi.spyOn(api, 'listProviderSubjectBindings').mockImplementation(async ({ pageNo, pageSize }) => ({
+      items: [], total: 0, totalPages: 0, hasNext: false, pageNo, pageSize
+    }));
+    const check = vi.spyOn(api, 'checkProviderReadiness')
+      .mockRejectedValueOnce(new Error('失去连接'))
+      .mockResolvedValue({ ready: true, errors: [] });
+    const upsert = vi.spyOn(api, 'upsertProviderSealBinding');
+    const user = userEvent.setup();
+    render(<SigningIdentityPanel />);
+    await screen.findByText('甲印章', { selector: 'td' });
+    await user.click(screen.getByRole('button', { name: /配置 eSign 绑定/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const retry = await dialog.findByRole('button', { name: '重新检查绑定' });
+    expect(dialog.getByRole('button', { name: 'OK' })).toBeDisabled();
+    expect(dialog.queryByLabelText('e签宝印章 ID')).not.toBeInTheDocument();
+    await user.click(retry);
+    expect(await dialog.findByText('当前组合已完成 eSign 绑定')).toBeInTheDocument();
+    expect(dialog.getByText('印章已绑定')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'OK' })).toBeDisabled();
+    expect(list.mock.calls).toEqual([[{ pageNo: 1, pageSize: 10, provider: 'ESIGNBAO' }]]);
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(check).toHaveBeenLastCalledWith({
+      provider: 'ESIGNBAO', accountSubjectRef: { type: 'CONTRACT_SIGNER_PROFILE', id: '21' },
+      organizationSubjectRef: { type: 'CONTRACT_SIGNING_ENTITY', id: '11' },
+      sealSubjectRef: { type: 'CONTRACT_SEAL_PROFILE', id: '41' }
+    });
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('ignores the prior binding check when another seal has already been selected', async () => {
+    const user = userEvent.setup();
+    mockBindingLists();
+    let finish!: (value: EsignProviderReadiness) => void;
+    const check = vi.spyOn(api, 'checkProviderReadiness')
+      .mockImplementationOnce(() => new Promise<EsignProviderReadiness>(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ ready: false, errors: [
+        { slot: 'seal', subjectRef: { type: 'CONTRACT_SEAL_PROFILE', id: '42' }, message: 'missing' }
+      ] });
+    render(<SigningIdentityPanel />);
+    await user.click(await screen.findByRole('button', { name: /配置 eSign 绑定/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+    expect(dialog.getByRole('button', { name: 'OK' })).toBeDisabled();
+    await user.click(dialog.getByRole('combobox', { name: '印章' }));
+    await user.click(await screen.findByText(/乙印章/, { selector: '.ant-select-item-option-content' }));
+    const input = await dialog.findByLabelText('e签宝印章 ID');
+    await user.type(input, 'second-seal');
+    await act(async () => finish({ ready: true, errors: [] }));
+    expect(dialog.getByLabelText('e签宝印章 ID')).toHaveValue('second-seal');
+    expect(dialog.getByRole('button', { name: 'OK' })).toBeEnabled();
+    expect(check).toHaveBeenCalledTimes(2);
+  });
 
   it('switches to the next signer at the exact expiry and drops the first signer’s pending readiness', async () => {
     const start = Date.parse('2027-01-01T00:00:00Z');
@@ -27,9 +94,9 @@ describe('signing identity selection', () => {
         { ...catalog.authorizations[1], effectiveFrom: boundary, effectiveTo: '2027-03-01T00:00:00Z' }
       ]
     });
-    let complete!: (result: Awaited<ReturnType<typeof api.checkProviderReadiness>>) => void;
+    let complete!: (result: EsignProviderReadiness) => void;
     const check = vi.spyOn(api, 'checkProviderReadiness').mockImplementation(() =>
-      new Promise<Awaited<ReturnType<typeof api.checkProviderReadiness>>>(resolve => { complete = resolve; })
+      new Promise<EsignProviderReadiness>(resolve => { complete = resolve; })
     );
     await act(async () => { render(<SigningIdentityPanel />); });
     const selected = screen.getByRole('combobox', { name: '签署人授权' }).closest('.ant-select');
@@ -52,9 +119,9 @@ describe('signing identity selection', () => {
     const user = userEvent.setup();
     let loadCatalog!: (value: Awaited<ReturnType<typeof api.listSigningIdentities>>) => void;
     vi.spyOn(api, 'listSigningIdentities').mockReturnValue(new Promise(complete => { loadCatalog = complete; }));
-    let resolve!: (value: Awaited<ReturnType<typeof api.checkProviderReadiness>>) => void;
+    let resolve!: (value: EsignProviderReadiness) => void;
     let reject!: (reason: Error) => void;
-    const check = vi.spyOn(api, 'checkProviderReadiness').mockImplementationOnce(() => new Promise<Awaited<ReturnType<typeof api.checkProviderReadiness>>>((yes, no) => { resolve = yes; reject = no; }));
+    const check = vi.spyOn(api, 'checkProviderReadiness').mockImplementationOnce(() => new Promise<EsignProviderReadiness>((yes, no) => { resolve = yes; reject = no; }));
     render(<SigningIdentityPanel />);
     await act(async () => { loadCatalog(readinessCatalog()); });
     const authorization = screen.getByRole('combobox', { name: '签署人授权' });
@@ -240,6 +307,14 @@ describe('signing identity selection', () => {
 
 function authorizationFixture() {
   return { id: '9007199254740993', signingEntityId: '9007199254740994', signerProfileId: '9007199254740995', capacity: 'OPERATOR' as const, authorizationStatus: 'ACTIVE' as const, effectiveFrom: '2026-10-02T01:02:03Z', effectiveTo: '2026-10-12T04:05:06Z', versionNo: '7' };
+}
+
+function mockBindingLists() {
+  vi.mocked(usePermission).mockReturnValue(true);
+  vi.spyOn(api, 'listSigningIdentities').mockResolvedValue(readinessCatalog());
+  const empty = { items: [], pageNo: 1, pageSize: 10, total: 0, totalPages: 0, hasNext: false };
+  vi.spyOn(api, 'listProviderSubjectBindings').mockResolvedValue(empty);
+  vi.spyOn(api, 'listProviderSealBindings').mockResolvedValue(empty);
 }
 
 function readinessCatalog() {

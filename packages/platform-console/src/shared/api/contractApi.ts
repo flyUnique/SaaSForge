@@ -297,7 +297,7 @@ export async function checkProviderReadiness(
       provider: payload.provider,
       accountSubjectRef: subjectRefPayload(payload.accountSubjectRef),
       organizationSubjectRef: subjectRefPayload(payload.organizationSubjectRef),
-      sealSubjectRef: subjectRefPayload(payload.sealSubjectRef)
+      sealSubjectRef: payload.sealSubjectRef && subjectRefPayload(payload.sealSubjectRef)
     })
   }));
 }

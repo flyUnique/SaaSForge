@@ -22,6 +22,16 @@ function contactMasks(input: Fields) {
   return result;
 }
 
+// Same order as the provider binding mappers. Subject references are text, seal IDs are internal IDs.
+function bindingOrder(a: Fields, b: Fields) {
+  const owner =
+    a.sealProfileId != null
+      ? Number(BigInt(String(a.sealProfileId)) - BigInt(String(b.sealProfileId)))
+      : String(a.subjectType).localeCompare(String(b.subjectType)) ||
+        String(a.subjectId).localeCompare(String(b.subjectId));
+  return owner || Number(BigInt(String(a.id)) - BigInt(String(b.id)));
+}
+
 function maskProviderId(value: string) {
   return value.length <= 4 ? '****' : value.slice(0, 2) + '****' + value.slice(-2);
 }
@@ -262,10 +272,7 @@ export function createSigning() {
     const list = bindings[kind];
     if (!list) return;
     if (method === 'GET')
-      return pageOf(
-        list.filter((row) => row.provider === params.get('provider')),
-        params
-      );
+      return pageOf(list.filter((row) => row.provider === params.get('provider')).sort(bindingOrder), params);
     if (body.provider !== provider.provider || !['ACTIVE', 'DISABLED'].includes(String(body.status)))
       throw new MockFailure('请核对供应商和绑定状态');
     const seal = kind === 'seals';

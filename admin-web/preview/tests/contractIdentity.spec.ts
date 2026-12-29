@@ -603,3 +603,55 @@ test('eSign 只编辑对应身份的标识，已绑定组合不可重复保存�
   await expect(person).toBeDisabled();
   await expect(row('SIGNER_PROFILE', '1201')).toContainText('关联身份已停用');
 });
+
+test('eSign 印章绑定独立翻页，第一页看不到的启用项仍能阻止重复绑定，卡片和表格共用页码', async ({
+  consolePage: page
+}) => {
+  test.setTimeout(90000);
+  const { main, button, row, dialog, submit, fill, ready, confirmDisable } = await identities(page);
+  const setup = button('配置 eSign 绑定');
+  let mask = 'de****03';
+  for (let i = 1; i <= 10; i++) {
+    const binding = row('1301', mask);
+    await binding.getByRole('button', { name: '停用', exact: true }).click();
+    await confirmDisable();
+    await expect(binding).toContainText('DISABLED');
+    await setup.click();
+    const value = 'seal-' + String(i).padStart(2, '0');
+    await fill('providerSealId', value);
+    await submit();
+    await expect(dialog).toBeHidden();
+    mask = 'se****' + value.slice(-2);
+    if (i < 10) await expect(row('1301', mask)).toContainText('ACTIVE');
+  }
+  const seals = main.getByRole('region', { name: '供应商印章绑定' });
+  await expect(seals).toContainText('共 11 条');
+  await expect(row('1301', 'de****03')).toBeVisible();
+  await expect(main).not.toContainText('se****10');
+  await ready.click();
+  await expect(main).toContainText('eSign 配置已就绪');
+  await setup.click();
+  await expect(dialog).toContainText('当前组合已完成 eSign 绑定');
+  await expect(dialog.getByText('印章已绑定', { exact: true })).toBeVisible();
+  await expect(dialog.locator('#providerSealId')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '确定' })).toBeDisabled();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toBeHidden();
+  await seals.locator('.ant-pagination-item-2').click();
+  await expect(row('1301', 'se****10')).toContainText('ACTIVE');
+  await expect(seals).not.toContainText('de****03');
+  await page.setViewportSize({ width: 657, height: 989 });
+  await expect(seals.getByRole('article')).toHaveCount(1);
+  await expect(seals).toContainText('11–11 条');
+  await seals.getByRole('button', { name: '切换为表格视图' }).click();
+  await expect(row('1301', 'se****10')).toContainText('ACTIVE');
+  await setup.click();
+  await expect(dialog).toContainText('印章已绑定：se****10');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toBeHidden();
+  await seals.locator('.ant-pagination-item-1').press('Enter');
+  await expect(seals).toContainText('de****03');
+  await expect(seals.locator('.ant-pagination-item-1')).toBeFocused();
+  await expect(seals.locator('.ant-pagination-item-1')).toBeInViewport();
+  await expect(main.getByRole('region', { name: '供应商主体绑定' })).toContainText('de****01');
+});
