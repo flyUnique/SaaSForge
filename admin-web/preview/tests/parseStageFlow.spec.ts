@@ -539,3 +539,102 @@ test('桌面画布拖动保留选中项与节点配置，自动布局恢复位�
   await expect(id).toHaveValue('sequence_1');
   await expect(flow.getByRole('region', { name: 'Flow 属性' })).toBeFocused();
 });
+
+test('删除快捷键只在画布自身生效，工具栏和其他节点的加号不会误删当前步骤', async ({ consolePage: page }) => {
+  const { flow, button } = await editFlow(page, false);
+  await button('在 root 添加节点').click();
+  await button('选择 SEQUENCE 节点').click();
+  const step = button('选择节点 sequence_1 SEQUENCE');
+  const id = flow.getByRole('textbox', { name: '节点 ID' });
+  await expect(id).toHaveValue('sequence_1');
+  for (const name of ['适应画布', '在 root 添加节点', '配置 流程步骤 root', '缩小']) {
+    await button(name).press('Delete');
+    await expect(id).toHaveValue('sequence_1');
+    await expect(step).toBeVisible();
+  }
+  await flow.getByRole('region', { name: /Flow 画布/ }).press('Delete');
+  await expect(id).toHaveValue('root');
+  await expect(step).toHaveCount(0);
+  await button('撤销').click();
+  await expect(id).toHaveValue('sequence_1');
+  await expect(step).toBeVisible();
+});
+
+test('窄屏属性可删除嵌套步骤组，取消或 Esc 保留，确认后回到父级，可撤销重做', async ({ consolePage: page }) => {
+  const { flow, button, preview } = await editFlow(page, true);
+  await page.setViewportSize({ width: 390, height: 800 });
+  for (let i = 1; i <= 2; i++) {
+    await button('添加节点').click();
+    await button('选择 SEQUENCE 节点').click();
+    await expect(flow.getByRole('textbox', { name: '节点 ID' })).toHaveValue(`sequence_${i}`);
+  }
+  await flow.getByText('画布', { exact: true }).click();
+  await button('配置 步骤组 sequence_1').click();
+  const remove = button('删除节点 sequence_1');
+  const inspector = flow.getByRole('region', { name: 'Flow 属性' });
+  const id = inspector.getByRole('textbox', { name: '节点 ID' });
+  const popup = page.getByRole('tooltip').filter({ hasText: '删除节点“sequence_1”' });
+  const cancel = popup.getByRole('button', { name: '取消' });
+  for (const action of ['escape', 'cancel', 'confirm']) {
+    await remove.click();
+    await expect(cancel).toBeFocused();
+    await expect(popup).toBeInViewport();
+    if (action === 'confirm') {
+      await popup.getByRole('button', { name: '删除', exact: true }).click();
+      break;
+    }
+    if (action === 'escape') await page.keyboard.press('Escape');
+    else await cancel.click();
+    await expect(popup).toBeHidden();
+    await expect(remove).toBeFocused();
+    await expect(id).toHaveValue('sequence_1');
+  }
+  await expect(id).toHaveValue('root');
+  await expect(inspector).toBeFocused();
+  await expect(button('删除节点 root')).toHaveCount(0);
+  await button('撤销').click();
+  await expect(id).toHaveValue('sequence_1');
+  await expect(button('上移 sequence_2')).toBeVisible();
+  await button('重做').click();
+  await expect(id).toHaveValue('root');
+  await expect(button('上移 sequence_2')).toHaveCount(0);
+  await preview.click();
+  await expect(flow.getByRole('region', { name: 'Flow 预览结果' })).toContainText('静态节点 1 · 动态节点 1');
+});
+
+test('撤销和重做耗尽时焦点仍在设计工具栏，回车不会意外反转上一步', async ({ consolePage: page }) => {
+  const { flow, button } = await editFlow(page, true);
+  await button('添加节点').click();
+  await button('选择 SEQUENCE 节点').click();
+  for (const [action, id] of [
+    ['撤销', 'root'],
+    ['重做', 'sequence_1']
+  ] as const) {
+    await button(action).press('Enter');
+    await expect(button(action)).toBeDisabled();
+    await expect(flow.getByLabel('Flow 设计工具栏')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(flow.getByRole('textbox', { name: '节点 ID' })).toHaveValue(id);
+  }
+});
+
+test('长节点名的删除确认在窄屏可完整阅读，取消后仍保持原输入', async ({ consolePage: page }) => {
+  const { flow, button } = await editFlow(page, true);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await button('添加节点').click();
+  await button('选择 SEQUENCE 节点').click();
+  const id = flow.getByRole('textbox', { name: '节点 ID' });
+  const name = 'sequence_for_nested_invoice_group_202612_review_before_export';
+  await id.fill(name);
+  const remove = button('删除节点 ' + name);
+  await remove.click();
+  const popup = page.getByRole('tooltip').filter({ hasText: name });
+  const cancel = popup.getByRole('button', { name: '取消' });
+  await expect(cancel).toBeFocused();
+  await expect(popup).toBeInViewport({ ratio: 1 });
+  expect(await popup.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(popup.getByRole('button', { name: '删除', exact: true })).toBeInViewport({ ratio: 1 });
+  await cancel.click();
+  await expect(remove).toBeFocused();
+  await expect(id).toHaveValue(name);
+});

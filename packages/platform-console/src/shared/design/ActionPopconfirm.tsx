@@ -34,6 +34,10 @@ export function ActionPopconfirm({ returnFocusTo, cancelButtonProps, okButtonPro
   return <Popconfirm
     getPopupContainer={getConfirmationContainer}
     {...props}
+    styles={{
+      root: { maxWidth: 'min(420px, calc(100vw - 24px))', ...props.styles?.root },
+      body: { overflowWrap: 'anywhere', ...props.styles?.body }
+    }}
     ref={trigger}
     open={open}
     onOpenChange={setOpen}

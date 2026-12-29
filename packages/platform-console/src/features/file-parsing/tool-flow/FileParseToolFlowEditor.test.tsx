@@ -566,3 +566,29 @@ it('cancels quick add with Escape without closing the Flow modal or modifying it
   expect(change).not.toHaveBeenCalled();
   await waitFor(() => expect(trigger).toHaveFocus());
 });
+
+it('limits removal to editable children and guards read-only and structural nodes from the canvas shortcut', () => {
+  const root = createFlowNode('SEQUENCE', 'root');
+  if (root.type !== 'SEQUENCE') throw Error('fixture');
+  root.steps = [createFlowNode('SWITCH', 'switch'), createFlowNode('FOREACH', 'loop')];
+  const onChange = vi.fn();
+  const props = {
+    value: { schemaVersion: 'file-parse-tool-flow/v1' as const, body: root },
+    onChange
+  };
+  const view = render(<FileParseToolFlowEditor {...props} />);
+  const canvas = screen.getByRole('region', { name: /Flow 画布/ });
+  const remove = () => screen.queryByRole('button', { name: /^删除节点 / });
+  for (const row of ['root SEQUENCE', 'switch.default TOOL', 'loop.body TOOL']) {
+    fireEvent.click(screen.getByRole('button', { name: '选择节点 ' + row }));
+    expect(remove()).not.toBeInTheDocument();
+    fireEvent.keyDown(canvas, { key: 'Delete' });
+    expect(onChange).not.toHaveBeenCalled();
+  }
+  fireEvent.click(screen.getByRole('button', { name: '选择节点 loop FOREACH' }));
+  expect(remove()).toHaveAccessibleName('删除节点 loop');
+  view.rerender(<FileParseToolFlowEditor {...props} disabled />);
+  expect(remove()).not.toBeInTheDocument();
+  fireEvent.keyDown(canvas, { key: 'Delete' });
+  expect(onChange).not.toHaveBeenCalled();
+});

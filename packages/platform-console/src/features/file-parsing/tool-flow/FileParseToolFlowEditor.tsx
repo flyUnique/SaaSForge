@@ -1,4 +1,5 @@
 import { useMediaQuery } from '../../../shared/hooks/useMediaQuery';
+import { ActionPopconfirm } from '../../../shared/design/ActionPopconfirm';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import {
   Alert,
@@ -33,6 +34,7 @@ import { flowBindingContext } from './fileParseFlowSchemas';
 import { FlowEditorDraftContext } from './fileParseFlowEditorDrafts';
 import {
   createFlowEditorKeys,
+  editorFlowNodePosition,
   flowEditorRows,
   flowEditorBranchOwners,
   insertEditorFlowNode,
@@ -109,6 +111,7 @@ export const FileParseToolFlowEditor = forwardRef<
 ) {
   const keys = useRef(createFlowEditorKeys());
   const workbench = useRef<HTMLElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
   const [picker, setPicker] = useState<{ anchor?: FlowAddAnchor }>();
   const [draft, setDraft] = useState(value),
     [selected, setSelected] = useState(() => keys.current.get(value.body));
@@ -167,6 +170,7 @@ export const FileParseToolFlowEditor = forwardRef<
     row = rows.find((item) => item.key === selected) ?? rows[0]!;
   const node = row.node,
     owner = row.key;
+  const canRemove = !disabled && editorFlowNodePosition(draft, owner, keys.current).index >= 0;
   const projection = useMemo(
     () =>
       projectFileParseFlow(
@@ -322,7 +326,7 @@ export const FileParseToolFlowEditor = forwardRef<
     }
   }
   function remove() {
-    if (disabled) return;
+    if (!canRemove) return;
     try {
       const next = removeEditorFlowNode(draft, owner, keys.current);
       apply(next);
@@ -436,7 +440,7 @@ export const FileParseToolFlowEditor = forwardRef<
               redo();
             } else if (
               event.key === 'Delete' &&
-              target.closest('.file-parse-flow-canvas-shell')
+              target.matches('.file-parse-flow-canvas-shell')
             ) {
               event.preventDefault();
               remove();
@@ -444,6 +448,9 @@ export const FileParseToolFlowEditor = forwardRef<
           }}
         >
           <div
+            ref={toolbar}
+            role="group"
+            tabIndex={-1}
             className="file-parse-flow-designer__toolbar"
             aria-label="Flow 设计工具栏"
           >
@@ -475,7 +482,10 @@ export const FileParseToolFlowEditor = forwardRef<
               <Button
                 aria-label="撤销"
                 disabled={disabled || !undoStack.current.length}
-                onClick={undo}
+                onClick={() => {
+                  if (undoStack.current.length === 1) toolbar.current?.focus({ preventScroll: true });
+                  undo();
+                }}
               >
                 ↶
               </Button>
@@ -484,7 +494,10 @@ export const FileParseToolFlowEditor = forwardRef<
               <Button
                 aria-label="重做"
                 disabled={disabled || !redoStack.current.length}
-                onClick={redo}
+                onClick={() => {
+                  if (redoStack.current.length === 1) toolbar.current?.focus({ preventScroll: true });
+                  redo();
+                }}
               >
                 ↷
               </Button>
@@ -568,6 +581,26 @@ export const FileParseToolFlowEditor = forwardRef<
                     {node.id || '未填写 ID'}
                   </Typography.Text>
                 </div>
+                {canRemove && (
+                  <ActionPopconfirm
+                    key={owner}
+                    title={`删除节点“${node.id || '未填写 ID'}”？`}
+                    description="该节点及其内部步骤将从当前编排移除，可在本次编辑中撤销。"
+                    okText="删除"
+                    cancelText="取消"
+                    okButtonProps={{ danger: true }}
+                    returnFocusTo={() => inspector.current}
+                    onConfirm={remove}
+                  >
+                    <Button
+                      danger
+                      type="text"
+                      aria-label={`删除节点 ${node.id || '未填写 ID'}`}
+                    >
+                      删除节点
+                    </Button>
+                  </ActionPopconfirm>
+                )}
               </div>
               <ConsoleTabs tabListLabel="流程节点配置"
                 activeKey={inspectorTab}
