@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseJsonSource } from '../../../shared/utils/jsonSource';
 import { fixtureEntry } from '../diagnostics/diagnosticFixtures';
-import { automaticDiagnostic, goldenFields, goldenFieldDiagnostics, diagnosticIdentity, findDiagnosticField, findDifferenceField } from './goldenResultModel';
+import { matchingSourceEntries, automaticDiagnostic, goldenFields, goldenFieldDiagnostics, diagnosticIdentity, findDiagnosticField, findDifferenceField } from './goldenResultModel';
 import type { FileParseDebugOutcome } from '../../../entities/file-parsing/debugTypes';
 
 describe('lossless field selection', () => {
@@ -76,4 +76,15 @@ it('locates a direct field across pages only when the source proves a unique mat
   expect(findDiagnosticField(outcome, candidate, accepted, {
     root: candidate.value.children.fields, prefix: '/fields', limit: 10
   })).toEqual({ pointer: '/fields/amount', offset: 0 });
+});
+
+it('checks the source namespace on each diagnostic page and preserves ambiguous matches', () => {
+  const entries = [fixtureEntry(), { ...fixtureEntry(), target: '/code' }];
+  expect(matchingSourceEntries(entries, { sourceKind: 'DEBUG_TECHNICAL_FILE', sourceId: '800' })).toEqual(entries);
+  expect(matchingSourceEntries(entries, { sourceKind: 'DEBUG_TECHNICAL_FILE', sourceId: '900' })).toEqual(entries);
+  expect(matchingSourceEntries(entries, { sourceKind: 'DEBUG_SOURCE', sourceId: '20' })).toEqual(entries);
+  expect(matchingSourceEntries(entries, { sourceKind: 'ARTIFACT', sourceId: '10' })).toEqual(entries);
+  expect(matchingSourceEntries(entries, { sourceKind: 'ARTIFACT', sourceId: '800' })).toEqual([]);
+  expect(matchingSourceEntries(entries, { sourceKind: 'GROUP', sourceId: '10' })).toEqual([]);
+  expect(matchingSourceEntries(entries, { sourceKind: 'DEBUG_TECHNICAL_FILE', sourceId: '20' })).toEqual([]);
 });

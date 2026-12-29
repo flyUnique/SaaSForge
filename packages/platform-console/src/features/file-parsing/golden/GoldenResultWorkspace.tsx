@@ -19,7 +19,7 @@ import { diagnosticLayerLabels } from '../diagnostics/DiagnosticBody';
 import { QueryFeedback } from './GoldenFeedback';
 import { GoldenComparisonPanel, GoldenSourcePanel } from './GoldenResultPanels';
 import type { GoldenDiagnosticSelection } from './GoldenRuns';
-import { automaticDiagnostic, diagnosticIdentity, diagnosticRuleIdentity, findDiagnosticField, findDifferenceField, goldenFieldDiagnostics, goldenFields } from './goldenResultModel';
+import { type DiagnosticSource, matchingSourceEntries, automaticDiagnostic, diagnosticIdentity, diagnosticRuleIdentity, findDiagnosticField, findDifferenceField, goldenFieldDiagnostics, goldenFields } from './goldenResultModel';
 import { useGoldenQuery } from './useGoldenQuery';
 
 type Props = { selection: GoldenDiagnosticSelection; onForbidden?: () => void; renderRules?: (entry?: FileParseDiagnosticEntry) => ReactNode; execution?: ReactNode };
@@ -60,7 +60,11 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
   const linked = field && outcome && candidate ? goldenFieldDiagnostics(outcome, candidate, field, entries) : [];
   const [selectedKey, setSelectedKey] = useState<string>();
   const automatic = automaticDiagnostic(linked);
-  const selected = selectedKey === undefined ? automatic : entries.find(entry => diagnosticIdentity(entry) === selectedKey);
+  const [pendingSource, setPendingSource] = useState<DiagnosticSource>();
+  const sourceStatus = useRef<HTMLDivElement>(null);
+  const matches = pendingSource ? matchingSourceEntries(entries, pendingSource) : [];
+  const currentEntry = selectedKey === undefined ? automatic : entries.find(entry => diagnosticIdentity(entry) === selectedKey);
+  const selected = pendingSource ? undefined : currentEntry;
   const [overlap, setOverlap] = useState<FileParseDiagnosticEntry[]>([]);
   const [layers, setLayers] = useState<FileParseDiagnosticLayer[]>(['VALUE', 'ANCHOR']);
   const [canvas, setCanvas] = useState('document');
@@ -90,6 +94,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
   const [differenceNotice, setDifferenceNotice] = useState<{ message: string; nearFields?: boolean }>();
   const previewEntries = showOtherFields || !selected ? entries : entries.filter(entry => diagnosticRuleIdentity(entry) === diagnosticRuleIdentity(selected));
   function chooseField(next?: string) {
+    setPendingSource(undefined);
     setPointer(next);
     setSelectedKey(undefined);
     setOverlap([]);
@@ -112,6 +117,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
     setInspector('fields');
   }
   const selectEntry = (entry: FileParseDiagnosticEntry) => {
+    setPendingSource(undefined);
     setSelectedKey(diagnosticIdentity(entry)); setOverlap([]);
     if (outcome && candidate && fieldRoot) {
       const match = findDiagnosticField(outcome, candidate, entry, { root: fieldRoot, prefix, limit: fieldLimit });
@@ -123,8 +129,30 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
       }
     }
   };
+  function locateSource(source: DiagnosticSource) {
+    const hits = matchingSourceEntries(entries, source);
+    setDifferenceNotice(undefined);
+    setPendingSource(hits.length ? undefined : { sourceKind: source.sourceKind, sourceId: source.sourceId });
+    setOverlap(hits.length > 1 ? hits : []);
+    if (hits.length === 1) selectEntry(hits[0]);
+    setCanvas('document');
+    setSmallPane('document');
+    if (hits.length < 2) requestAnimationFrame(() => revealDiagnostic(sourceStatus.current ?? viewport.current));
+  }
   const options = entries.map((entry, index) => ({ value: diagnosticIdentity(entry), label: `${index + 1}. ${diagnosticLayerLabels[entry.layer]} · ${entry.target} · ${entry.location} · ${entry.state}` }));
   const canvasBody = <Space direction="vertical" className="golden-full-width" size="middle">
+    {pendingSource && <div ref={sourceStatus} role="region" aria-label={`查找来源 ${pendingSource.sourceId}`} tabIndex={-1}>
+      <Alert type={matches.length ? 'success' : 'info'} message={<span role="status">
+        来源 {pendingSource.sourceId} · {pendingSource.sourceKind === 'INPUT_ITEM' || pendingSource.sourceKind === 'GROUP'
+          ? '此来源没有可直接定位的原文标识，请手动选择诊断目标'
+          : diagnostics.loading ? '正在查找' : diagnostics.error ? '诊断加载失败，请重试'
+          : matches.length ? `本页有 ${matches.length} 条匹配诊断`
+          : diagnosticPage.offset || diagnostics.data?.hasMore ? '当前诊断页没有此来源，请翻页查找' : '当前诊断没有此来源'}
+      </span>} description={<Space wrap>
+        {!!matches.length && <Button size="small" type="primary" onClick={() => locateSource(pendingSource)}>定位到来源 {pendingSource.sourceId}</Button>}
+        <Button size="small" onClick={() => { setPendingSource(undefined); revealDocument(); }}>取消查找</Button>
+      </Space>} />
+    </div>}
     <DiagnosticPager compact label="诊断" query={diagnostics} page={diagnosticPage} onChange={page => {
       setSelectedKey(undefined);
       setOverlap([]);
@@ -135,14 +163,14 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
       <LayerControls layers={layers} onChange={setLayers} />
       <Checkbox checked={showOtherFields} onChange={event => setShowOtherFields(event.target.checked)}>显示本页其他字段证据</Checkbox>
     </LayerPicker></div>
-    {diagnostics.data && (selected ? <><DiagnosticValueState entry={selected} /><DiagnosticPreview originalViewRef={originalView} key={`${identity}:${diagnosticIdentity(selected)}`} embedded target={diagnosticTarget} entry={selected} entries={previewEntries} layers={layers} onLayers={setLayers} onForbidden={onForbidden} onSelectEntries={hits => { if (hits.length === 1) selectEntry(hits[0]); else setOverlap(hits); }} /></> : <Empty description="没有可验证的原文定位"><Typography.Text type="secondary">结果字段仍可读取。可选择诊断目标；没有唯一来源时不会绘制推测框。</Typography.Text></Empty>)}
+    {diagnostics.data && !pendingSource && (selected ? <><DiagnosticValueState entry={selected} /><DiagnosticPreview originalViewRef={originalView} key={`${identity}:${diagnosticIdentity(selected)}`} embedded target={diagnosticTarget} entry={selected} entries={previewEntries} layers={layers} onLayers={setLayers} onForbidden={onForbidden} onSelectEntries={hits => { if (hits.length === 1) selectEntry(hits[0]); else setOverlap(hits); }} /></> : <Empty description="没有可验证的原文定位"><Typography.Text type="secondary">结果字段仍可读取。可选择诊断目标；没有唯一来源时不会绘制推测框。</Typography.Text></Empty>)}
   </Space>;
   const notice = differenceNotice && <Alert type="info" className="golden-difference-notice" message={differenceNotice.message} closable onClose={() => setDifferenceNotice(undefined)} />;
   return <FileParseFlowWorkspaceContext.Provider value={true}><div className="golden-result-workspace">
     {!differenceNotice?.nearFields && notice}
     <div className="golden-mobile-pane"><Segmented aria-label="工作区内容" block value={smallPane} onChange={value => setSmallPane(String(value))} options={[{ label: '原文与差异', value: 'document' }, { label: '字段、规则与来源', value: 'inspector' }]} /></div>
     <section ref={viewport} tabIndex={-1} className="golden-result-viewport" data-active={smallPane === 'document'} aria-label="原文与差异">
-      <ConsoleTabs tabListLabel="结果视图" activeKey={canvas} onChange={setCanvas} items={[
+      <ConsoleTabs tabListLabel="结果视图" activeKey={canvas} onChange={key => { setPendingSource(undefined); setCanvas(key); }} items={[
         { key: 'document', label: '原文联动', children: <div className="golden-canvas-scroll">{canvasBody}</div> },
         { key: 'compare', label: '版本差异', children: <div className="golden-canvas-scroll"><QueryFeedback query={diff} /><GoldenComparisonPanel side={selection.side} value={diff.data} onDirectionChange={() => setDifferenceNotice(undefined)} onLocate={(kind, path) => {
           if ((kind === 'candidateGolden' && selection.side !== 'CANDIDATE') || (kind === 'baselineGolden' && selection.side !== 'BASELINE')) { setDifferenceNotice({ message: '此比较对应另一个结果侧，请先切换结果侧。' }); return; }
@@ -161,12 +189,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
             revealField();
           }
         }} /></div> },
-        { key: 'execution', label: '执行诊断', children: <div className="golden-canvas-scroll"><FileParseFlowRuntime target={{kind:'DEBUG',...selection}} onForbidden={onForbidden} onLocateSource={item=>{
-          const matches=entries.filter(entry=>item.sourceKind==='DEBUG_TECHNICAL_FILE'?entry.debugRawFileId===item.sourceId||entry.geometry.chain.some(step=>step.technicalFileId===item.sourceId):['ARTIFACT','DEBUG_SOURCE'].includes(item.sourceKind)&&(entry.geometry.artifactId===item.sourceId||entry.sourceArtifactId===item.sourceId));
-          if (matches.length === 1) { selectEntry(matches[0]); setDifferenceNotice(undefined); revealDocument(); }
-          else if(matches.length>1) {setOverlap(matches);setCanvas('document');setSmallPane('document');}
-          else setDifferenceNotice({ message: '此来源没有出现在当前诊断页；请切换诊断页后再定位。' });
-        }} onLocateField={path=>{
+        { key: 'execution', label: '执行诊断', children: <div className="golden-canvas-scroll"><FileParseFlowRuntime target={{kind:'DEBUG',...selection}} onForbidden={onForbidden} onLocateSource={locateSource} onLocateField={path=>{
           const located=outcome?findDifferenceField(outcome, path, fieldLimit):null;
           if (!located) return '当前结果不存在此字段路径，未更改字段或来源选择。';
           openResultField(located);

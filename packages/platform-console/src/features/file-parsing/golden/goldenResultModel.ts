@@ -1,4 +1,5 @@
 import type { FileParseDebugOutcome, FileParseDiagnosticEntry } from '../../../entities/file-parsing/debugTypes';
+import type { FileParseFlowItemView } from '../../../shared/api/fileParsingToolFlowApi';
 import { isJsonPointer, type JsonSourceNode } from '../../../shared/utils/jsonSource';
 
 export type GoldenField = { pointer: string; label: string; depth: number; node: JsonSourceNode; container: boolean };
@@ -58,6 +59,20 @@ export function diagnosticRuleIdentity(entry: FileParseDiagnosticEntry): string 
   return JSON.stringify([entry.rootCode, entry.location, entry.rulePath, entry.ruleDigest, entry.target, entry.state, entry.errorCode,
     entry.sourceArtifactId, entry.rawArtifactId, entry.debugRawFileId, entry.geometry.artifactId, entry.geometry.pageIndex]);
 }
+export type DiagnosticSource = Pick<FileParseFlowItemView, 'sourceKind' | 'sourceId'>;
+
+// Collection order is independent of diagnostic pagination. IDs belong to separate namespaces.
+export function matchingSourceEntries(entries: FileParseDiagnosticEntry[], { sourceKind, sourceId }: DiagnosticSource) {
+  if (sourceKind === 'DEBUG_TECHNICAL_FILE') {
+    return entries.filter(entry => entry.debugRawFileId === sourceId ||
+      entry.geometry.chain.some(step => step.technicalFileId === sourceId));
+  }
+  if (sourceKind === 'ARTIFACT' || sourceKind === 'DEBUG_SOURCE') {
+    return entries.filter(entry => entry.geometry.artifactId === sourceId || entry.sourceArtifactId === sourceId);
+  }
+  return [];
+}
+
 export function diagnosticIdentity(entry: FileParseDiagnosticEntry): string {
   return JSON.stringify([entry.rootCode, entry.location, entry.rulePath, entry.ruleDigest, entry.target, entry.layer, entry.reason, entry.state, entry.errorCode,
     entry.evidenceArtifactId, entry.sourceArtifactId, entry.rawArtifactId, entry.debugRawFileId, entry.pageId, entry.frameIndex, entry.blockId, entry.providerPath, entry.geometry.artifactId, entry.geometry.pageIndex]);
