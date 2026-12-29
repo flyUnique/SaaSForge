@@ -752,3 +752,30 @@ test('文件调试 15 分钟到期后保留页码，查回原任务不重新执�
   await expect(dialog.getByText('预览 page-1.png', { exact: true })).toBeVisible();
   expect(await runId(dialog)).not.toBe(id);
 });
+
+test('从工具详情切到调试时保持抽屉内键盘焦点，最终返回实际入口', async ({ consolePage: page }) => {
+  const { main } = await catalog(page);
+  const panel = page.getByRole('dialog', { name: '在线调试：builtin.clean@1' });
+  const fromDetail = main.getByRole('button', { name: '查看 builtin.clean@1', exact: true });
+  const direct = main.getByRole('button', { name: '调试 builtin.clean@1', exact: true });
+  const detail = page.getByRole('dialog', { name: '工具详情：builtin.clean@1' });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 770 });
+    await fromDetail.click();
+    await detail.getByRole('button', { name: '在线调试此版本' }).press('Enter');
+    await expect(detail).toBeHidden();
+    await expect(panel.getByRole('button', { name: '执行工具' })).toBeEnabled();
+    await expect.poll(() => panel.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect.poll(() => panel.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(fromDetail).toBeFocused();
+    await direct.press('Enter');
+    await expect(panel).toBeVisible();
+    await expect.poll(() => panel.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await panel.getByRole('button', { name: '关闭', exact: true }).last().click();
+    await expect(panel).toBeHidden();
+    await expect(direct).toBeFocused();
+  }
+});

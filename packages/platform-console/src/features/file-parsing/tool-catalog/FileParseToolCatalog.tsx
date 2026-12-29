@@ -1,6 +1,7 @@
 import { FilterPanel } from '../../../shared/design/FilterPanel';
 import { ConsolePageHeader } from '../../../shared/design/ConsolePageHeader';
-import { useRef, useState } from 'react';
+import { useDrawerFocusReturn } from '../../../shared/hooks/useDrawerFocusReturn';
+import { useState } from 'react';
 import { Button, Form, Select, Space, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { ReloadOutlined } from '@ant-design/icons';
@@ -20,7 +21,7 @@ export function FileParseToolCatalog({ identity }: { identity: string }) {
   const canRead = usePermission(['file-parsing:tool-debug:read']);
   const [debug, setDebug] = useState<{ identity: string; tool: FileParseToolOption }>();
   const [form] = Form.useForm<ToolCatalogFilters>();
-  const trigger = useRef<HTMLElement | null>(null);
+  const { captureOpener, returnFocusTo } = useDrawerFocusReturn(Boolean(catalog.selected || debug?.identity === identity));
   const columns: ColumnsType<FileParseToolOption & { id: string }> = [
     { title: '工具 / 用途', key: 'purpose', width: 320, render: (_, tool) => {
       const presentation = toolPresentation(tool);
@@ -31,8 +32,8 @@ export function FileParseToolCatalog({ identity }: { identity: string }) {
     { title: '适用阶段', key: 'stages', width: 240, render: (_, tool) => <Space wrap>{tool.descriptor.allowedStages.map(stage => <Tag key={stage}>{stageLabel(stage)}</Tag>)}</Space> },
     { title: '所需依赖', key: 'dependencies', width: 230, render: (_, tool) => <Space wrap>{dependencyLabels(tool).map(label => <Tag key={label}>{label}</Tag>)}</Space> },
     { title: '操作', key: 'actions', width: 180, fixed: 'right', render: (_, tool) => <Space><Button aria-label={`查看 ${tool.descriptor.code}@${tool.descriptor.version}`} onClick={event => {
-      trigger.current = event.currentTarget; catalog.select(tool);
-    }}>查看</Button><Button aria-label={`调试 ${tool.descriptor.code}@${tool.descriptor.version}`} onClick={event => { trigger.current = event.currentTarget; setDebug({ identity, tool }); }}>调试</Button></Space> }
+      captureOpener(event.currentTarget); catalog.select(tool);
+    }}>查看</Button><Button aria-label={`调试 ${tool.descriptor.code}@${tool.descriptor.version}`} onClick={event => { captureOpener(event.currentTarget); setDebug({ identity, tool }); }}>调试</Button></Space> }
   ];
   function resetFilters() {
     form.resetFields();
@@ -63,7 +64,7 @@ export function FileParseToolCatalog({ identity }: { identity: string }) {
       emptyText={catalog.filters.stageCode || catalog.filters.capability ? '当前筛选没有匹配的工具' : '暂无已注册工具'}
       dataSource={(catalog.data?.items ?? []).map(tool => ({ ...tool, id: `${tool.descriptor.code}@${tool.descriptor.version}` }))}
       pagination={{ pageNo: catalog.pageNo, pageSize: catalog.pageSize, total: catalog.data?.total ?? 0, onChange: catalog.onPageChange }} />
-    <FileParseToolDetail tool={catalog.selected} onDebug={tool => { catalog.select(undefined); setDebug({ identity, tool }); }} onClose={() => catalog.select(undefined)} returnFocusTo={() => trigger.current} />
-    {debug?.identity === identity && <FileParseToolDebugDrawer tool={debug.tool} identity={identity} canExecute={canExecute} canRead={canRead} onClose={() => setDebug(undefined)} returnFocusTo={() => trigger.current} />}
+    <FileParseToolDetail tool={catalog.selected} onDebug={tool => { catalog.select(undefined); setDebug({ identity, tool }); }} onClose={() => catalog.select(undefined)} returnFocusTo={returnFocusTo} />
+    {debug?.identity === identity && <FileParseToolDebugDrawer tool={debug.tool} identity={identity} canExecute={canExecute} canRead={canRead} onClose={() => setDebug(undefined)} returnFocusTo={returnFocusTo} />}
   </Space>;
 }
