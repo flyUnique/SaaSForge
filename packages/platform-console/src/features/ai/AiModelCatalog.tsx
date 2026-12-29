@@ -1,6 +1,8 @@
+import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
+import { isPositiveInt32 } from '../../shared/utils/int32';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { HistoryOutlined, PlusOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Checkbox, Col, ConfigProvider, Descriptions, Form, Input, InputNumber, Row, Space, Typography } from 'antd';
+import { Alert, Button, Card, Checkbox, Col, ConfigProvider, Descriptions, Form, Input, Row, Space, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useState } from 'react';
 import type { AiDeploymentModel, AiManagedModel, AiModelConfig, AiModelRevision } from '../../entities/ai/modelTypes';
@@ -232,7 +234,16 @@ function AiModelEditor({ model, onClose, onSaved, returnFocusTo }: { model?: AiM
         {editor.error && <Alert type="error" showIcon message={editor.error} description="输入已保留。若发生版本冲突，请关闭并重新打开编辑器，取得最新修订后重试。" />}
         <ConfigProvider theme={{ components: { Form: { itemMarginBottom: 12 } } }}>
           <Form form={form} layout="vertical" initialValues={initialValues} disabled={editor.pending} scrollToFirstError={{ focus: true }}
-            onValuesChange={() => { editor.markDirty(); setDirty(true); }}>
+            onValuesChange={({ inputModalities }: Partial<AiModelConfig>, values: AiModelConfig) => {
+              editor.markDirty();
+              setDirty(true);
+              if (!inputModalities) return;
+              for (const [type, name] of [['IMAGE', 'imageInputTokenReserve'], ['AUDIO', 'audioInputTokenReserve']] as const) {
+                if (!inputModalities.includes(type) && !isPositiveInt32(values[name])) {
+                  form.setFieldValue(name, initialValues[name]);
+                }
+              }
+            }}>
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
               <Card size="small" title="模型标识">
                 <Row gutter={12}>
@@ -251,25 +262,26 @@ function AiModelEditor({ model, onClose, onSaved, returnFocusTo }: { model?: AiM
                 </Row>
               </Card>
               <Card size="small" title="输入能力与 Token 限制">
-                <Form.Item name="inputModalities" label="输入能力" rules={[{ validator: (_, value: string[]) => value?.includes('TEXT') ? Promise.resolve() : Promise.reject(new Error('文本输入能力为必选')) }]}>
+                <Form.Item name="inputModalities" label="输入能力" extra="关闭图片或音频输入时，无效的预留值会恢复为原值。"
+                  rules={[{ validator: (_, value: string[]) => value?.includes('TEXT') ? Promise.resolve() : Promise.reject(new Error('文本输入能力为必选')) }]}>
                   <Checkbox.Group options={[{ label: '文本（必选）', value: 'TEXT', disabled: true }, { label: '图片', value: 'IMAGE' }, { label: '音频', value: 'AUDIO' }]} />
                 </Form.Item>
                 <Row gutter={12}>
                   <Col xs={24} sm={12}>
-                    <Form.Item name="maxInputTokens" label="最大输入 Token" rules={[{ validator: (_, value) => positiveInteger(value) }]}><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item>
+                    <IntegerFormItem name="maxInputTokens" label="最大输入 Token"
+                      inputProps={{ style: { width: '100%' } }} />
                   </Col>
                   <Col xs={24} sm={12}>
-                    <Form.Item name="maxOutputTokens" label="最大输出 Token" rules={[{ validator: (_, value) => positiveInteger(value) }]}><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item>
+                    <IntegerFormItem name="maxOutputTokens" label="最大输出 Token"
+                      inputProps={{ style: { width: '100%' } }} />
                   </Col>
                   <Col xs={24} sm={12}>
-                    <Form.Item name="imageInputTokenReserve" label="图片输入预留 Token" rules={[{ validator: (_, value) => positiveInteger(value) }]}>
-                      <InputNumber min={1} precision={0} disabled={!selectedModalities.includes('IMAGE') || editor.pending} style={{ width: '100%' }} />
-                    </Form.Item>
+                    <IntegerFormItem name="imageInputTokenReserve" label="图片输入预留 Token"
+                      inputProps={{ disabled: !selectedModalities.includes('IMAGE') || editor.pending, style: { width: '100%' } }} />
                   </Col>
                   <Col xs={24} sm={12}>
-                    <Form.Item name="audioInputTokenReserve" label="音频输入预留 Token" rules={[{ validator: (_, value) => positiveInteger(value) }]}>
-                      <InputNumber min={1} precision={0} disabled={!selectedModalities.includes('AUDIO') || editor.pending} style={{ width: '100%' }} />
-                    </Form.Item>
+                    <IntegerFormItem name="audioInputTokenReserve" label="音频输入预留 Token"
+                      inputProps={{ disabled: !selectedModalities.includes('AUDIO') || editor.pending, style: { width: '100%' } }} />
                   </Col>
                 </Row>
               </Card>
@@ -321,7 +333,6 @@ function AiModelHistory({ code, onClose, returnFocusTo }: { code: string; onClos
     </Space>
   </DetailDrawer>;
 }
-function positiveInteger(value: unknown) { return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? Promise.resolve() : Promise.reject(new Error('请输入正整数')); }
 function errorText(failure: unknown, fallback: string) {
   if (failure instanceof ApiError && (failure.status === 409 || failure.code?.includes('VERSION_CONFLICT'))) return `${failure.message}。请关闭并重新打开编辑器取得最新修订。`;
   return failure instanceof Error ? failure.message : fallback;

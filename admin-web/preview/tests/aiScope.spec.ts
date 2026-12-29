@@ -221,6 +221,12 @@ test('租户草稿与新建共用敏感权限、温度、提示词及 JSON 校�
   await click('保存草稿');
   await expect(field('temperature')).toBeFocused();
   await field('temperature').fill('2');
+  await field('maxOutputTokens').fill('2147483648');
+  await click('保存草稿');
+  await expect(field('maxOutputTokens')).toBeFocused({ timeout: 2400 });
+  await expect(field('maxOutputTokens')).toHaveValue('2147483648');
+  await expect(field('maxOutputTokens')).toHaveAttribute('aria-invalid', 'true');
+  await field('maxOutputTokens').fill('512');
   await click('保存草稿');
   await click('激活草稿');
   await expect(drawer.getByText('新建草稿', { exact: true })).toBeVisible();
@@ -229,6 +235,7 @@ test('租户草稿与新建共用敏感权限、温度、提示词及 JSON 校�
   await row.getByText('查看').click();
   await expect(field('requiredSensitivePermission')).toHaveValue('reports:source:read');
   await expect(field('temperature')).toHaveValue('2');
+  await expect(field('maxOutputTokens')).toHaveValue('512');
   await expect(field('userPromptTemplate')).toHaveValue('草稿中保留的内容');
 });
 

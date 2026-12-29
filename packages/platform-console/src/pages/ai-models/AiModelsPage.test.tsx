@@ -99,10 +99,24 @@ describe('App managed AI model catalog', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存模型' }));
     await waitFor(() => expect(api.createAiModel).toHaveBeenCalledWith(expect.objectContaining({ code: 'x'.repeat(100) })));
   });
-  it('requires a token budget before writing', async () => {
-    show(); await createForm(); fireEvent.change(screen.getByLabelText('最大输入 Token'), { target: { value: '' } });
-    await userEvent.click(screen.getByRole('button', { name: '保存模型' }));
-    expect(await screen.findByText('请输入正整数')).toBeInTheDocument(); expect(api.createAiModel).not.toHaveBeenCalled();
+  it('preserves invalid token budgets, focuses the first error and sends only a valid integer', async () => {
+    show();
+    await createForm();
+    const input = screen.getByLabelText('最大输入 Token');
+    const save = screen.getByRole('button', { name: '保存模型' });
+    for (const value of ['', '0', '1.5', '2147483648']) {
+      fireEvent.change(input, { target: { value } });
+      await userEvent.click(save);
+      await waitFor(() => expect(input).toHaveFocus());
+      expect(input).toHaveAttribute('aria-invalid', 'true');
+      expect(input).toHaveValue(value);
+      expect(screen.getByText('请输入 1 至 2147483647 的整数')).toBeInTheDocument();
+      expect(api.createAiModel).not.toHaveBeenCalled();
+    }
+    fireEvent.change(input, { target: { value: '2147483647' } });
+    await userEvent.click(save);
+    await waitFor(() => expect(api.createAiModel).toHaveBeenCalledWith(expect.objectContaining({ maxInputTokens: 2147483647 })));
+    expect(api.createAiModel).toHaveBeenCalledTimes(1);
   });
   it('provides read-only history while hiding writes for non-admin viewers', async () => {
     state.tenantType = 'ORGANIZATION'; show(); expect(await screen.findByText('Gateway A')).toBeInTheDocument();

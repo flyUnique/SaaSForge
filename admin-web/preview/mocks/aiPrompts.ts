@@ -1,3 +1,4 @@
+import { isPositiveInt32 } from '../../../packages/platform-console/src/shared/utils/int32';
 import type {
   AiUseCaseDetail,
   AiPromptTemplateSnapshot,
@@ -27,8 +28,7 @@ function validateDraft(data: CreateAiUseCasePayload) {
   if (!data.systemPromptTemplate?.trim() || !data.userPromptTemplate?.trim())
     throw new MockFailure('请填写系统与用户提示词');
   if (!validTemperature(String(data.temperature ?? ''))) throw new MockFailure('temperature 必须介于 0 和 2');
-  if (!Number.isInteger(data.maxOutputTokens) || data.maxOutputTokens < 1 || data.maxOutputTokens > 2147483647)
-    throw new MockFailure('最大输出 Token 必须为正整数');
+  if (!isPositiveInt32(data.maxOutputTokens)) throw new MockFailure('最大输出 Token 必须为正整数');
   if (!validSchemaObject(data.variableSchemaJson) || !validSchemaObject(data.outputJsonSchema))
     throw new MockFailure('请输入 JSON 对象');
 }

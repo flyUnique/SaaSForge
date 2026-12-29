@@ -1,6 +1,7 @@
+import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
 import { executionModeOptions } from '../../entities/ai/executionMode';
 import { PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Form, Input, InputNumber, Select, Space, Switch } from 'antd';
+import { Alert, Button, Form, Input, Select, Space, Switch } from 'antd';
 import { useState } from 'react';
 import type { AiModelProfileSummary, AiUseCaseDetail, AiUseCaseOwnerScope, CreateAiUseCasePayload } from '../../entities/ai/types';
 import { createAiUseCase } from '../../shared/api/aiUseCaseApi';
@@ -76,7 +77,7 @@ export function AiUseCaseCreationAction({ profiles, loading, catalogError, canWr
         <Form.Item name="variableSchemaJson" label="变量 Schema JSON" rules={[{ required: true }, schemaObjectRule]}><Input.TextArea rows={4} /></Form.Item>
         <Form.Item name="outputJsonSchema" label="输出 Schema JSON" rules={[{ required: true }, schemaObjectRule]}><Input.TextArea rows={4} /></Form.Item>
         <Form.Item name="temperature" label="temperature" rules={[{ required: true }, temperatureRule]}><Input /></Form.Item>
-        <Form.Item name="maxOutputTokens" label="最大输出 Token" rules={[{ required: true }]}><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item>
+        <IntegerFormItem name="maxOutputTokens" label="最大输出 Token" inputProps={{ style: { width: '100%' } }} />
       </Form>
     </DetailDrawer>
   </>;

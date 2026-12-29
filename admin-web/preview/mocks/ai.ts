@@ -1,3 +1,4 @@
+import { isPositiveInt32 } from '../../../packages/platform-console/src/shared/utils/int32';
 import {
   advance,
   keywordMatches,
@@ -179,6 +180,12 @@ export function createAiCatalog(appId: string, gateway: AiModelConfig[]) {
   const models: AiManagedModel[] = [];
   const revisions: Fields[] = [];
   function store(data: AiModelConfig, action: string, target?: AiManagedModel, at = now()) {
+    if (
+      ![data.maxInputTokens, data.maxOutputTokens, data.imageInputTokenReserve, data.audioInputTokenReserve].every(
+        isPositiveInt32
+      )
+    )
+      throw new MockFailure('模型 Token 限额和预留值必须为正整数');
     const row = {
       ...data,
       createdAt: target?.createdAt ?? at,

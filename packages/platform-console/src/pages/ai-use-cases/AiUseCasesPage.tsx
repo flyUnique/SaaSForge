@@ -1,3 +1,4 @@
+import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
 import { executionModeLabels, executionModeOptions } from '../../entities/ai/executionMode';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
@@ -10,7 +11,7 @@ import { useConfirmAction } from '../../shared/design/useFeedback';
 
 import { MetadataVersionsAction } from '../../features/metadata-change/MetadataVersionsAction';
 import { CheckCircleOutlined, EyeOutlined, PlusOutlined, ReloadOutlined, SaveOutlined, StopOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Col, ConfigProvider, Descriptions, Form, Input, InputNumber, Row, Select, Space, Switch, Typography } from 'antd';
+import { Alert, Button, Card, Col, ConfigProvider, Descriptions, Form, Input, Row, Select, Space, Switch, Typography } from 'antd';
 import type { FormInstance } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -479,7 +480,7 @@ export function AiUseCasesPage() {
                           <Form.Item label="temperature" name="temperature" rules={[{ required: true }, temperatureRule]}><Input /></Form.Item>
                         </Col>
                         <Col xs={24} sm={12}>
-                          <Form.Item label="最大输出 Token" name="maxOutputTokens" rules={[{ required: true }]}><InputNumber min={1} precision={0} style={{ width: '100%' }} /></Form.Item>
+                          <IntegerFormItem name="maxOutputTokens" label="最大输出 Token" inputProps={{ style: { width: '100%' } }} />
                         </Col>
                       </Row>
                     </Card>

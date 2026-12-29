@@ -107,8 +107,16 @@ test('新建 AI 用例校验、选择模型、激活首个草稿', async ({ cons
   await dialog.getByText('创建草稿').click();
   await expect(dialog.locator('.ant-form-item-has-error')).toHaveCount(1);
   await dialog.locator('#variableSchemaJson').fill('{}');
+  const output = dialog.getByRole('spinbutton', { name: '最大输出 Token' });
+  await output.fill('0.5');
+  await dialog.getByText('创建草稿').click();
+  await expect(output).toBeFocused({ timeout: 2500 });
+  await expect(output).toHaveValue('0.5');
+  await expect(output).toHaveAttribute('aria-invalid', 'true');
+  await output.fill('256');
   await dialog.getByText('创建草稿').click();
   await expect(dialog).toContainText('用例 demo-check');
+  await expect(output).toHaveValue('256');
   await dialog.getByText('激活草稿').click();
   await expect(dialog).toContainText('新建草稿');
   await dialog.getByRole('button', { name: '关闭' }).last().click();
@@ -250,4 +258,47 @@ test('AI 调用确认单个创建时间后可精确查找范围外 ID，退出�
   await main.getByText('重置', { exact: true }).click();
   await expect(start).toHaveValue('');
   await expect(rows).toHaveCount(20);
+});
+
+test('模型 Token 限额和预留值不能因失焦而变成合法数值，停用输入能力时可退出错误并重新启用', async ({
+  consolePage: page
+}) => {
+  const { main, dialog } = await ai(page, 'models');
+  const open = main.getByRole('button', { name: '编辑 balanced' });
+  const save = dialog.getByRole('button', { name: '保存模型' });
+  const image = dialog.getByRole('checkbox', { name: '图片' });
+  const audio = dialog.getByRole('checkbox', { name: '音频' });
+  const labels = ['最大输入 Token', '最大输出 Token', '图片输入预留 Token', '音频输入预留 Token'];
+  const controls = labels.map((name) => dialog.getByRole('spinbutton', { name }));
+  const bad = ['0', '1.5', '2147483648', '-2'];
+  const good = ['2147483647', '1', '500', '2048'];
+  await open.click();
+  await image.click();
+  await expect(image).toBeChecked();
+  await audio.click();
+  await expect(audio).toBeChecked();
+  for (const [i, control] of controls.entries()) await control.fill(bad[i]);
+  await save.click();
+  await expect(dialog).toBeVisible();
+  for (const [i, control] of controls.entries()) {
+    await expect(control).toHaveValue(bad[i], { timeout: 2200 });
+    await expect(control).toHaveAttribute('aria-invalid', 'true');
+  }
+  await expect(controls[0]).toBeFocused();
+  await image.click();
+  await expect(image).not.toBeChecked();
+  await expect(controls[2]).toBeDisabled();
+  await expect(controls[2]).toHaveValue('1024');
+  await expect(controls[2]).not.toHaveAttribute('aria-invalid', 'true');
+  await image.click();
+  await expect(image).toBeChecked();
+  for (const [i, control] of controls.entries()) await control.fill(good[i]);
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await open.click();
+  for (const [i, control] of controls.entries()) await expect(control).toHaveValue(good[i]);
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(dialog).toBeHidden();
+  await main.getByRole('button', { name: '修订历史 balanced' }).click();
+  await expect(dialog).toContainText('共 2 条');
 });

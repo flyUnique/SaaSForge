@@ -1,14 +1,15 @@
 import { Form, InputNumber } from 'antd';
 import type { FormItemProps, InputNumberProps } from 'antd';
+import { maxInt32 } from '../utils/int32';
 
 type Props = Pick<FormItemProps, 'name' | 'label' | 'dependencies' | 'extra' | 'rules' | 'style'> & {
   min?: number;
-  max: number;
+  max?: number;
   inputProps?: Pick<InputNumberProps, 'aria-label' | 'disabled' | 'style'>;
 };
 
 /** Validate the entered number in Form. InputNumber min/max/precision would silently change it on blur. */
-export function IntegerFormItem({ label, min = 1, max, inputProps, rules = [], ...item }: Props) {
+export function IntegerFormItem({ label, min = 1, max = maxInt32, inputProps, rules = [], ...item }: Props) {
   return (
     <Form.Item
       {...item}
