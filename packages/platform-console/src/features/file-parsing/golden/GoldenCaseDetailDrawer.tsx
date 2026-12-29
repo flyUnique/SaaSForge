@@ -23,7 +23,7 @@ import {
   type GoldenRevisionFormHandle,
   type GoldenRevisionFormState
 } from './GoldenRevisionForm';
-import type { GoldenFormState } from './GoldenManagementPresentation';
+import { GoldenCaseTags, type GoldenFormState } from './GoldenManagementPresentation';
 import { MutationFeedback, QueryFeedback } from './GoldenFeedback';
 import { useGoldenMutation } from './useGoldenMutation';
 import { useGoldenQuery } from './useGoldenQuery';
@@ -172,9 +172,7 @@ export function GoldenCaseDetailDrawer({
                   {
                     key: 'tags',
                     label: '标签',
-                    children: snapshot.tags.length
-                      ? snapshot.tags.map((tag) => <Tag key={tag}>{tag}</Tag>)
-                      : '—'
+                    children: <GoldenCaseTags tags={snapshot.tags} />
                   },
                   {
                     key: 'time',
@@ -272,9 +270,12 @@ export function GoldenCaseDetailDrawer({
           item={snapshot}
           readPending={unavailable}
           onReload={query.reload}
-          onSaved={() => {
+          onSaved={(updated) => {
+            // The response includes the committed metadata and version. Keep the
+            // editing action available while the parent list catches up.
+            setSnapshot(updated);
             setForm(undefined);
-            refresh();
+            onChanged();
           }}
           onClose={() => setForm(undefined)}
           onForbidden={onForbidden}

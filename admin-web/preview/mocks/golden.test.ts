@@ -117,3 +117,43 @@ it('多次复用在列表关联直接来源，执行时间线追溯真正产出�
     ])
   });
 });
+
+it('rejects invalid Golden case metadata before creating a record or updating its version', async () => {
+  const { debug } = fixture();
+  const path = '/file-parsing/debug/cases';
+  const valid = {
+    code: 'case-A.x_5:'.padEnd(100, '1'),
+    description: '测'.repeat(4000),
+    tags: Array.from({ length: 20 }, (_, i) => String(i).padEnd(80, '标'))
+  };
+  const invalid = [
+    { code: 'x/1' },
+    { code: valid.code + 'z' },
+    { description: valid.description + '!' },
+    { tags: [...valid.tags, '21'] },
+    { tags: ['x'.repeat(81)] },
+    { tags: ['a\tb'] },
+    { tags: ['  '] },
+    { tags: [12] }
+  ];
+  for (const change of invalid)
+    await expect(debug(request(path, { ...valid, ...change }))).rejects.toMatchObject({ status: 400 });
+  const created = (await debug(request(path, valid))) as Fields;
+  expect(created).toMatchObject({ ...valid, caseId: '6110', versionNo: '0' });
+  const row = path + '/' + created.caseId;
+  for (const change of invalid) {
+    await expect(debug(request(row, { ...valid, ...change, expectedVersion: '0' }, 'PUT'))).rejects.toMatchObject({
+      status: 400
+    });
+    expect(await debug(request(row, {}, 'GET'))).toMatchObject({ ...valid, versionNo: '0' });
+  }
+  await expect(debug(request(row, { ...valid, expectedVersion: '0', tags: ['验收'] }, 'PUT'))).resolves.toMatchObject({
+    versionNo: '1',
+    tags: ['验收']
+  });
+  await expect(debug(request(row, { ...valid, expectedVersion: '0' }, 'PUT'))).rejects.toMatchObject({
+    status: 409,
+    code: 'DEBUG_CASE_VERSION_CONFLICT'
+  });
+  expect(await debug(request(row, {}, 'GET'))).toMatchObject({ versionNo: '1', tags: ['验收'] });
+});

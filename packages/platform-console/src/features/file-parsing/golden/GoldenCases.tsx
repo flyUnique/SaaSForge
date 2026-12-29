@@ -1,7 +1,7 @@
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Space, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import type {
   FileParseDebugCase,
   FileParseDebugRevision
@@ -14,6 +14,7 @@ import { formatDateTime } from '../../../shared/utils/dateTime';
 import { GoldenCaseFormModal } from './GoldenCaseFormModal';
 import { GoldenCaseDetailDrawer } from './GoldenCaseDetailDrawer';
 import {
+  GoldenCaseTags,
   GoldenListPagination,
   type GoldenFormState
 } from './GoldenManagementPresentation';
@@ -47,7 +48,12 @@ export function GoldenCases({
     useCallback((signal) => listFileParseDebugCases(page, signal), [page]),
     onForbidden
   );
-  const focus = useDrawerFocusReturn(Boolean(caseId));
+  const region = useRef<HTMLDivElement>(null);
+  const origin = useRef<string>();
+  const buttons = useRef(new Map<string, HTMLElement>());
+  const focus = useDrawerFocusReturn(Boolean(caseId), () =>
+    buttons.current.get(origin.current ?? '') ?? region.current
+  );
   const columns: ColumnsType<FileParseDebugCase> = [
     { title: '样本编码', dataIndex: 'code', width: 180, fixed: 'left' },
     {
@@ -61,16 +67,7 @@ export function GoldenCases({
       title: '标签',
       dataIndex: 'tags',
       width: 180,
-      render: (tags: string[]) =>
-        tags.length ? (
-          <Space wrap size={[0, 4]}>
-            {tags.map((tag) => (
-              <Tag key={tag}>{tag}</Tag>
-            ))}
-          </Space>
-        ) : (
-          '—'
-        )
+      render: (tags: string[]) => <GoldenCaseTags tags={tags} />
     },
     {
       title: '状态',
@@ -103,7 +100,12 @@ export function GoldenCases({
           type="link"
           size="small"
           aria-label={`查看样本 ${row.code}`}
+          ref={button => {
+            if (button) buttons.current.set(row.caseId, button);
+            else buttons.current.delete(row.caseId);
+          }}
           onClick={(event) => {
+            origin.current = row.caseId;
             focus.captureOpener(event.currentTarget);
             setCaseId(row.caseId);
           }}
@@ -130,7 +132,11 @@ export function GoldenCases({
           aria-label="新建样本"
           type="primary"
           icon={<PlusOutlined />}
-          onClick={() => setCreating(true)}
+          onClick={event => {
+            origin.current = undefined;
+            focus.captureOpener(event.currentTarget);
+            setCreating(true);
+          }}
         >
           新建样本
         </Button>
@@ -149,6 +155,7 @@ export function GoldenCases({
             recordLayout={{ title: 'code', status: 'archived', fields: ['description', 'updatedAt'] }}
             title="样本库"
             ariaLabel="Golden 样本库"
+            regionRef={region}
             toolbar={toolbar}
             columns={columns}
             dataSource={(query.data ?? []).map((row) => ({

@@ -16,6 +16,7 @@ import type {
   FileParseDebugSide,
   FileParseDebugTargetSelection
 } from '../../../packages/platform-console/src/entities/file-parsing/debugTypes';
+import { debugCaseInput } from '../../../packages/platform-console/src/shared/api/fileParsingDebugContract';
 import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
 import { createEvidence, layoutAssertions, layoutEvidence, offsetPage } from './parseEvidence';
 import { compareGolden, exactAssertions, validateGolden } from './goldenComparison';
@@ -54,14 +55,22 @@ export function createGolden(
   const next = () => String(++seq);
   const cases: Example[] = [],
     revisions: Revision[] = [];
+  function metadata(data: Fields, current?: Example) {
+    let fields;
+    try {
+      fields = debugCaseInput(data);
+    } catch {
+      throw new MockFailure('样本编码、说明或标签不符合要求');
+    }
+    if (cases.some((item) => item !== current && item.code === fields.code)) throw new MockFailure('样本编码已存在');
+    return fields;
+  }
   function create(data: Fields) {
-    if (cases.some((item) => item.code === data.code)) throw new MockFailure('样本编码已存在');
+    const fields = metadata(data);
     const item: Example = {
       caseId: next(),
-      code: String(data.code),
-      description: String(data.description),
-      tags: data.tags as string[],
-      versionNo: '1',
+      ...fields,
+      versionNo: '0',
       archived: false,
       currentRevisionId: null,
       createdAt: now(),
@@ -71,6 +80,7 @@ export function createGolden(
     return item;
   }
   function append(item: Example, data: Fields) {
+    item.versionNo = advance(item.versionNo, data.expectedVersion, 'DEBUG_CASE_VERSION_CONFLICT');
     const revision: Revision = {
       caseId: item.caseId,
       revisionId: next(),
@@ -119,7 +129,12 @@ export function createGolden(
           description: 'DOC-' + id + ' · ' + description,
           tags: ['文件解析', description]
         });
-        append(item, { source, expected: { fields: expected }, assertions: layoutAssertions });
+        append(item, {
+          expectedVersion: item.versionNo,
+          source,
+          expected: { fields: expected },
+          assertions: layoutAssertions
+        });
       }
     }
   }
@@ -131,6 +146,7 @@ export function createGolden(
       tags: ['文件解析']
     });
     append(example, {
+      expectedVersion: example.versionNo,
       source,
       expected: { fields: mismatch ? { ...sampleDocument, department: '行政组' } : sampleDocument },
       assertions: layoutAssertions
@@ -372,19 +388,18 @@ export function createGolden(
       const item = getCase(id);
       if (method === 'GET') return op === 'revisions' ? revisions.filter((row) => row.caseId === id) : item;
       if (item.archived) throw new MockFailure('该样本已归档', 409);
-      if (op === 'revisions') validateGolden(body.expected, body.assertions as Revision['assertions']);
-      if (method === 'PUT' && cases.some((row) => row !== item && row.code === body.code))
-        throw new MockFailure('样本编码已存在');
-      item.versionNo = advance(item.versionNo, body.expectedVersion);
-      item.updatedAt = now();
-      if (op === 'archive') item.archived = true;
-      else if (op === 'revisions') {
+      if (op === 'revisions') {
+        validateGolden(body.expected, body.assertions as Revision['assertions']);
         const revision = append(item, body);
         return Promise.all([hash(body.source), hash(body.expected)]).then(([sourceDigest, expectedDigest]) =>
           Object.assign(revision, { sourceDigest, expectedDigest })
         );
-      } else if (method === 'PUT')
-        Object.assign(item, { code: body.code, description: body.description, tags: body.tags });
+      }
+      const versionNo = advance(item.versionNo, body.expectedVersion, 'DEBUG_CASE_VERSION_CONFLICT');
+      if (op === 'archive') item.archived = true;
+      else if (method === 'PUT') Object.assign(item, metadata(body, item));
+      item.versionNo = versionNo;
+      item.updatedAt = now();
       return item;
     }
     if (resource === 'revisions') {

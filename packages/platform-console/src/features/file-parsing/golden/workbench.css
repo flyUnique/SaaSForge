@@ -87,3 +87,17 @@
 
 .golden-management-modal .ant-modal-title { padding-inline-end: 24px; overflow-wrap: anywhere; }
 .golden-management-detail .ant-drawer-title { overflow-wrap: anywhere; }
+
+.golden-case-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.golden-case-tags .ant-tag {
+  margin-inline-end: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

@@ -182,6 +182,23 @@ describe('Golden shared API source contract', () => {
     expect(fetcher.mock.calls[2][1].body).toBe('{"idempotencyKey":"explicit-resume-key"}');
   });
 
+  it('prevents invalid case fields before transport and passes zero as the first edit version', async () => {
+    const fields = { code: 'case-v1.2:doc_A', description: '说明', tags: ['已核对', '试用'] };
+    const saved = { ...fields, versionNo: '1', archived: false, currentRevisionId: null, caseId: '6',
+      createdAt: '2026-09-21T00:00:00Z', updatedAt: '2026-09-21T00:00:00Z' };
+    const fetcher = vi.fn().mockResolvedValue(wire(JSON.stringify(saved)));
+    vi.stubGlobal('fetch', fetcher);
+    for (const invalid of [{ code: 'x/y' }, { description: 'x'.repeat(4001) },
+      { tags: ['x\u007fy'] }, { tags: ['x'.repeat(81)] }, { tags: Array(21).fill('x') }]) {
+      await expect(api.createFileParseDebugCase({ ...fields, ...invalid })).rejects.toThrow();
+      await expect(api.updateFileParseDebugCase('6', { ...fields, ...invalid, expectedVersion: '0' })).rejects.toThrow();
+    }
+    expect(fetcher).not.toHaveBeenCalled();
+    const command = { ...fields, expectedVersion: '0' };
+    await expect(api.updateFileParseDebugCase('6', command)).resolves.toMatchObject(saved);
+    expect(fetcher.mock.calls[0][1].body).toBe(JSON.stringify(command));
+  });
+
   it('surfaces CAS conflicts without retrying or modifying the submitted draft', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response('{"success":false,"code":"DEBUG_CASE_VERSION_CONFLICT","message":"reload case"}', { status: 409 }));
     vi.stubGlobal('fetch', fetcher);

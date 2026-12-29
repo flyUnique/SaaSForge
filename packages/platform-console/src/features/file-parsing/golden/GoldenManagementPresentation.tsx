@@ -1,4 +1,4 @@
-import { Button, Select, Space, Typography } from 'antd';
+import { Button, Select, Space, Tag, Typography } from 'antd';
 import type {
   FileParseDebugRunState,
   FileParseDebugCaseState,
@@ -23,6 +23,13 @@ const labels: Record<FileParseDebugRunState | FileParseDebugCaseState, string> =
   };
 export const goldenModeLabel = (mode: FileParseDebugMode) =>
   mode === 'RULE_REPLAY' ? '规则回放' : '解析对比';
+export function GoldenCaseTags({ tags }: { tags: string[] }) {
+  if (!tags.length) return <>—</>;
+  return <div className="golden-case-tags">
+    {tags.map((tag, index) => <Tag key={index}>{tag}</Tag>)}
+  </div>;
+}
+
 export function GoldenStateTag({
   state
 }: {

@@ -70,7 +70,7 @@ import type {
   FileParseDiagnosticQuery, FileParseOffsetQuery, SubmitFileParseDebugRun
 } from '../../entities/file-parsing/debugTypes';
 import {
-  parseFileParseDebugSourceRoots, parseFileParseDebugSourceItems, parseFileParseDebugRevisionLifecycle,
+  debugCaseInput, parseFileParseDebugSourceRoots, parseFileParseDebugSourceItems, parseFileParseDebugRevisionLifecycle,
   parseDebugList, parseFileParseDebugCase, parseFileParseDebugRevision, parseFileParseDebugRun, parseFileParseDebugRunSnapshot,
   parseFileParseDebugRunCase, parseFileParseDebugSourceList, parseFileParseDebugDiff, parseFileParseDebugOutput,
   parseFileParseDiagnosticPage, parseFileParseDiagnosticTimeline, parseFileParseFailureHistory,
@@ -1156,11 +1156,6 @@ function diagnosticQuery(query: FileParseDiagnosticQuery) {
     params.set('originalPageIndex', String(page));
   }
   return params;
-}
-function debugCaseInput(payload: FileParseDebugCaseInput) {
-  if (typeof payload.description !== 'string') throw new Error('Case description required');
-  return { code: text(payload.code, 'Case code required'), description: payload.description,
-    tags: array(payload.tags, 'Case tags required').map(value => text(value, 'Invalid case tag')) };
 }
 function requireSameDebugId(actual: string, expected: string) {
   if (actual !== expected) throw new Error('Debug response belongs to a different selection');

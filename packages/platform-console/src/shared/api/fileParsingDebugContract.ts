@@ -1,6 +1,6 @@
 import type { FileParseDemoReference } from '../../entities/file-parsing/demoTypes';
 import type {
-  AppendFileParseDebugRevision, FileParseDebugCase, FileParseDebugDiff, FileParseDebugOutput,
+  AppendFileParseDebugRevision, FileParseDebugCase, FileParseDebugCaseInput, FileParseDebugDiff, FileParseDebugOutput,
   FileParseDebugOutcome, FileParseDebugRevision, FileParseDebugRun, FileParseDebugRunCase, FileParseDebugRunSnapshot,
   FileParseDiagnosticPage, FileParseDiagnosticGeometry, FileParseDiagnosticTimelinePage,
   FileParseFailureHistory, FileParseGoldenAssertions, FileParseGoldenComparison,
@@ -22,6 +22,24 @@ const bounded = (maximum: number, minimum = 0): w.Parser<number> => value => {
 const limited = <T>(parser: w.Parser<T>, maximum: number): w.Parser<T[]> => value => {
   const result = w.list(parser)(value); if (result.length > maximum) throw new w.WireContractError('bounded list'); return result;
 };
+
+const caseFields = w.record({ code: w.string, description: w.string, tags: w.list(w.string) });
+export function goldenCaseInputErrors({ code, description, tags }: FileParseDebugCaseInput) {
+  const invalidTag = tags.findIndex(tag => !tag.trim() || tag.length > 80 || /\p{Cc}/u.test(tag));
+  return {
+    code: /^[A-Za-z0-9_.:-]{1,100}$/.test(code) ? undefined : '样本编码限 1 至 100 位，可用英文字母、数字、点、下划线、冒号和连字符。',
+    description: description.length > 4000 ? '样本说明最多 4000 个字符。' : undefined,
+    tags: tags.length > 20 ? '最多可添加 20 个样本标签。'
+      : invalidTag >= 0 ? `第 ${invalidTag + 1} 个标签不能为空、超过 80 个字符或包含控制字符。` : undefined
+  };
+}
+
+export function debugCaseInput(payload: unknown): FileParseDebugCaseInput {
+  const fields = caseFields(payload);
+  const issue = Object.values(goldenCaseInputErrors(fields)).find(Boolean);
+  if (issue) throw new Error(issue);
+  return fields;
+}
 
 export const parseFileParseDebugCase: w.Parser<FileParseDebugCase> = w.record({
   caseId: w.id, code: w.text, description: w.string, tags: limited(w.text, 20), currentRevisionId: nilId,
