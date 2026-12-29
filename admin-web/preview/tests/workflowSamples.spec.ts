@@ -393,3 +393,58 @@ test('画布新增工具节点可选能力、检查样例，换能力再保存�
   await dialog.getByRole('button', { name: '关闭', exact: true }).last().click();
   await expect(dialog).toBeHidden();
 });
+
+for (const width of [390, 657, 1440])
+  test('节点与画布试运行各自回焦，冻结草稿保留当次未保存的阈值和输入 @' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: 960 });
+    if (width < 768) await page.getByRole('button', { name: '打开导航' }).click();
+    const { main, canvas } = await openExpense(page);
+    await canvas.getByText('判断金额', { exact: true }).first().click();
+    const value = canvas.getByLabel('规则 1 比较值', { exact: true });
+    await expect(value).toHaveValue('50');
+    await value.fill('75');
+    const nodeTrial = canvas.getByRole('button', { name: '试运行此节点' });
+    await nodeTrial.click();
+    const { dialog, run, input } = await samplePanel(page);
+    await run({ amount: 70 });
+    await expect(dialog).toContainText('样例选中端口：false');
+    const summary = dialog.getByText('查看本次冻结的草稿', { exact: true });
+    const draft = dialog.locator('details pre');
+    const submitted = dialog.locator('.workflow-node-test-result-grid pre').first();
+    await expect(draft).toBeHidden();
+    await summary.click();
+    const snapshot = await draft.innerText();
+    const frozen = JSON.parse(snapshot);
+    expect(frozen.flowName).toBe('费用核对');
+    const condition = frozen.nodes.find((item: { nodeKey: string }) => item.nodeKey === 'check').config.condition;
+    expect(condition.rules[0].builderDefinition).toEqual({
+      field: 'input.amount',
+      operator: 'GREATER_THAN',
+      value: 75
+    });
+    await input.fill('{"amount":80}');
+    await expect(dialog).toContainText('旧样例结果');
+    await expect(draft).toHaveText(snapshot);
+    expect(JSON.parse(await submitted.innerText())).toEqual({ amount: 70 });
+    await summary.press('Space');
+    await expect(draft).toBeHidden();
+    await summary.press('Enter');
+    await expect(draft).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(nodeTrial).toBeFocused();
+    await expect(value).toHaveValue('75');
+    await expect(main).toContainText('未保存');
+    const toolbarTrial = canvas.getByRole('button', { name: '试运行', exact: true });
+    await toolbarTrial.press('Enter');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('旧样例结果');
+    await expect(input).toHaveValue('{"amount":80}');
+    expect(JSON.parse(await submitted.innerText())).toEqual({ amount: 70 });
+    await run({ amount: 80 });
+    await expect(dialog).toContainText('样例选中端口：true');
+    expect(JSON.parse(await submitted.innerText())).toEqual({ amount: 80 });
+    await dialog.getByRole('button', { name: '关闭', exact: true }).last().click();
+    await expect(dialog).toBeHidden();
+    await expect(toolbarTrial).toBeFocused();
+  });

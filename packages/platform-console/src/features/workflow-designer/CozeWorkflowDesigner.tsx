@@ -35,7 +35,7 @@ type Props = {
   };
   onChange?: (document: WorkflowDesignerDocument) => void;
   onSelectionChange?: (selection: WorkflowDesignerSelection) => void;
-  onTrial?: () => void;
+  onTrial?: (opener: HTMLButtonElement | null) => void;
 };
 
 export type CozeWorkflowDesignerHandle = {
@@ -58,6 +58,7 @@ export const CozeWorkflowDesigner = forwardRef<CozeWorkflowDesignerHandle, Props
     const [messageError, setMessageError] = useState<string>();
     const [connectionOpen, setConnectionOpen] = useState(false);
     const frame = useRef<HTMLIFrameElement>(null);
+    const lastCanvasButton = useRef<HTMLButtonElement | null>(null);
     const [frameOwner, setFrameOwner] = useState<Document>();
     const [slot, setSlot] = useState<HTMLElement>();
     const appliedPropertyFocus = useRef<WorkflowPropertyFocus>();
@@ -301,7 +302,8 @@ export const CozeWorkflowDesigner = forwardRef<CozeWorkflowDesignerHandle, Props
                 if (!document.nodes.some(node => node.nodeKey === nodeKey)) return;
                 onSelectionChange?.({ type: 'node', nodeKey });
               }
-              onTrial?.();
+              onTrial?.(lastCanvasButton.current);
+              lastCanvasButton.current = null;
             }
             return;
           case 'adding-edge': {
@@ -353,10 +355,19 @@ export const CozeWorkflowDesigner = forwardRef<CozeWorkflowDesignerHandle, Props
       function closed(event: Event) {
         setSlot(previous => previous === (event as CustomEvent<HTMLElement>).detail ? undefined : previous);
       }
+      // Both trial buttons blur before the asynchronous canvas message reaches the host.
+      // Capture clicks (including keyboard activation) before the node toolbar stops propagation.
+      const view = frameOwner.defaultView;
+      function rememberButton(event: MouseEvent) {
+        lastCanvasButton.current = view && event.target instanceof view.Element ? event.target.closest('button') : null;
+      }
+      frameOwner.addEventListener('click', rememberButton, true);
       setSlot(frameOwner.getElementById('saasforge-workflow-properties') ?? undefined);
       frameOwner.addEventListener('saasforge:properties-slot', opened);
       frameOwner.addEventListener('saasforge:properties-slot-closed', closed);
       return () => {
+        lastCanvasButton.current = null;
+        frameOwner.removeEventListener('click', rememberButton, true);
         frameOwner.removeEventListener('saasforge:properties-slot', opened);
         frameOwner.removeEventListener('saasforge:properties-slot-closed', closed);
       };

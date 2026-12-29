@@ -76,6 +76,7 @@ export function WorkflowTemplateDesignerPage() {
   const [readingCanvas, setReadingCanvas] = useState(false);
   const commandInFlight = useRef(false);
   const commandRef = useRef<{ check: () => Promise<unknown>; save: () => Promise<unknown>; publish: () => Promise<unknown> }>();
+  const trialOpener = useRef<HTMLButtonElement | null>(null);
   const focusAfterClose = useRef<{ drawer: DesignerDrawer; focus: () => void }>();
   const cozeDesignerRef = useRef<CozeWorkflowDesignerHandle>(null);
   const canvasBodyRef = useRef<HTMLDivElement>(null);
@@ -104,6 +105,7 @@ export function WorkflowTemplateDesignerPage() {
     onCreated: (draft) => navigate(`/platform/workflow-templates/${encodeURIComponent(draft.flowCode)}/versions/${draft.version}/designer?metadataScope=${draft.metadataScope}`, { state: { returnTo } }),
     onLoaded: () => {
       setDrawer(undefined);
+      trialOpener.current = null;
       focusAfterClose.current = undefined;
       setCanvasError(undefined);
       setSelection({ type: 'none' });
@@ -239,6 +241,7 @@ export function WorkflowTemplateDesignerPage() {
       }));
     };
     if (drawer) {
+      if (drawer === 'trial') trialOpener.current = null;
       focusAfterClose.current = { drawer, focus };
       setDrawer(undefined);
     } else {
@@ -377,7 +380,10 @@ export function WorkflowTemplateDesignerPage() {
           focusRequest={focusRequest}
           unavailableNodeTypes={unavailableNodeTypes}
           locked={loading || saving || publishing}
-          onTrial={() => setDrawer('trial')}
+          onTrial={opener => {
+            trialOpener.current = opener;
+            setDrawer('trial');
+          }}
           runtimeOverlay={historyOverlay}
           onChange={updateDocument}
           onSelectionChange={handleSelectionChange}
@@ -454,6 +460,7 @@ export function WorkflowTemplateDesignerPage() {
       <DetailDrawer
         title="节点试运行"
         open={drawer === 'trial'}
+        returnFocusTo={() => trialOpener.current}
         onClose={() => setDrawer(undefined)}
         width={736}
         afterOpenChange={open => handleDrawerMotion('trial', open)}
