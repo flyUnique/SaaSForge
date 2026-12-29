@@ -30,13 +30,17 @@ it('offers declared Tool inputs and reports missing required ports instead of re
   fireEvent.click(screen.getByRole('button', { name: '添加 Tool 输入 page' }));
   expect(
     screen.getByRole('combobox', { name: 'Tool 输入 page 绑定类型' })
-  ).toBeInTheDocument();
+  ).toHaveFocus();
   expect(
     screen.queryByLabelText('Tool 输入 page 名称')
   ).not.toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: '新增Tool 输入' })
   ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '删除输入 page' }));
+  expect(
+    screen.getByRole('button', { name: '添加 Tool 输入 page' })
+  ).toHaveFocus();
 });
 it('selects a visible upstream node field from its Schema and retains a stale inaccessible reference as invalid', async () => {
   const change = vi.fn(),

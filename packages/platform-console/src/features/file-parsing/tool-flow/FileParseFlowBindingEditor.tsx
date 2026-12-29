@@ -1,5 +1,6 @@
 import { Alert, Button, Input, Select, Space, Switch, Typography } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import type {
   FileParseFlowBinding,
   FileParseFlowConstant,
@@ -200,6 +201,26 @@ export function FileParseNamedBindings({
   onValidityChange?: (valid: boolean) => void;
 }) {
   const names = useFlowTextDrafts(label);
+  // A name is editable. Remounting its row on each keystroke drops focus and nested drafts.
+  const id = useId();
+  const [keys, setKeys] = useState(
+    () =>
+      new Map(Object.keys(value).map((name, index) => [name, `${id}-${index}`]))
+  );
+  const nextKey = useRef(keys.size);
+  const rowKey = (name: string) => keys.get(name) ?? `${id}-field-${name}`;
+  const pending = useRef<string>();
+  useLayoutEffect(() => {
+    const target = pending.current;
+    pending.current = undefined;
+    if (!target) return;
+    restoreOverlayFocus(() => {
+      const row = document.getElementById(target);
+      return (
+        row?.querySelector<HTMLInputElement>('input:not(:disabled)') ?? row
+      );
+    });
+  });
   const changeDraft = useFlowBindingDraftChange();
   const [invalid, setInvalid] = useState<Record<string, boolean>>({});
   const notify = useRef(onValidityChange);
@@ -215,103 +236,137 @@ export function FileParseNamedBindings({
         (name) => !Object.prototype.hasOwnProperty.call(declared, name)
       )
     : [];
+  function addInput(name: string) {
+    const key = `${id}-${nextKey.current++}`;
+    setKeys(new Map(keys).set(name, key));
+    pending.current = key;
+    onChange({
+      ...value,
+      [name]: { type: 'REFERENCE', from: 'STAGE_INPUT', pointer: '' }
+    });
+  }
   const validity =
     !missing.length &&
     !unknown.length &&
     Object.entries(value).every(
       ([name]) =>
-        !invalid[name] &&
+        !invalid[rowKey(name)] &&
         (names.get(name) === undefined || names.get(name) === name)
     );
   useEffect(() => notify.current?.(validity), [validity]);
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
-      {Object.entries(value).map(([name, binding]) => (
-        <section
-          key={name}
-          style={{
-            border: '1px solid var(--ant-color-border-secondary)',
-            padding: 8
-          }}
-        >
-          <Space wrap>
-            {declared && names.get(name) === undefined ? (
-              <Typography.Text>
-                {name}
-                {schemaRequired(schema!).includes(name) ? ' · 必填' : ' · 可选'}
-              </Typography.Text>
-            ) : (
-              <Input
-                aria-label={`${label} ${name} 名称`}
-                value={names.get(name) ?? name}
-                aria-invalid={
-                  names.get(name) !== undefined && names.get(name) !== name
-                }
+      {Object.entries(value).map(([name, binding], index, fields) => {
+        const key = rowKey(name);
+        const draftName = names.get(name);
+        const invalidName = draftName !== undefined && draftName !== name;
+        return (
+          <section
+            key={key}
+            id={key}
+            style={{
+              border: '1px solid var(--ant-color-border-secondary)',
+              padding: 8
+            }}
+          >
+            <Space wrap>
+              {declared && draftName === undefined ? (
+                <Typography.Text>
+                  {name}
+                  {schemaRequired(schema!).includes(name)
+                    ? ' · 必填'
+                    : ' · 可选'}
+                </Typography.Text>
+              ) : (
+                <Input
+                  aria-label={`${label} ${name} 名称`}
+                  value={draftName ?? name}
+                  aria-invalid={invalidName}
+                  aria-describedby={invalidName ? key + '-error' : undefined}
+                  disabled={disabled}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    const valid =
+                      /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(next) &&
+                      (!Object.prototype.hasOwnProperty.call(value, next) ||
+                        next === name);
+                    names.set(name, valid ? undefined : next);
+                    if (!valid || next === name) return;
+                    const updatedKeys = new Map(keys);
+                    updatedKeys.delete(name);
+                    setKeys(updatedKeys.set(next, key));
+                    changeDraft(`${label} ${name}`, `${label} ${next}`);
+                    onChange(
+                      Object.fromEntries(
+                        fields.map(([field, entry]) => [
+                          field === name ? next : field,
+                          entry
+                        ])
+                      )
+                    );
+                  }}
+                />
+              )}
+              <Button
                 disabled={disabled}
-                onChange={(event) => {
-                  const next = event.target.value;
-                  names.set(name, next);
-                  const valid =
-                    /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(next) &&
-                    (!Object.prototype.hasOwnProperty.call(value, next) ||
-                      next === name);
-                  setInvalid((current) => ({ ...current, [name]: !valid }));
-                  if (valid) {
-                    const updated = { ...value };
-                    delete updated[name];
-                    updated[next] = binding;
-                    if (next !== name)
-                      changeDraft(`${label} ${name}`, `${label} ${next}`);
-                    names.set(name, undefined);
-                    setInvalid((current) => {
-                      const next = { ...current };
-                      delete next[name];
-                      return next;
-                    });
-                    onChange(updated);
-                  }
-                }}
-              />
-            )}
-            <Button
-              disabled={disabled}
-              onClick={() => {
-                const next = { ...value };
-                delete next[name];
-                names.set(name, undefined);
-                changeDraft(`${label} ${name}`);
-                setInvalid((current) => {
-                  const next = { ...current };
+                onClick={() => {
+                  const next = { ...value };
                   delete next[name];
-                  return next;
-                });
-                onChange(next);
-              }}
-            >
-              删除输入 {name}
-            </Button>
-          </Space>
-          {names.get(name) !== undefined && names.get(name) !== name ? (
-            <Alert type="error" message="输入名称不能为空或重复" />
-          ) : null}
-          <FileParseFlowBindingEditor
-            label={`${label} ${name}`}
-            value={binding}
-            providers={providers}
-            disabled={disabled}
-            primitiveOnly={primitiveOnly}
-            schema={declared?.[name]}
-            onValidityChange={(valid) =>
-              setInvalid((current) =>
-                current[name] === !valid
-                  ? current
-                  : { ...current, [name]: !valid }
-              )
-            }
-            onChange={(next) => onChange({ ...value, [name]: next })}
-          />
-        </section>
-      ))}
+                  const updatedKeys = new Map(keys);
+                  updatedKeys.delete(name);
+                  setKeys(updatedKeys);
+                  const neighbour = fields[index + 1] ?? fields[index - 1];
+                  pending.current =
+                    declared &&
+                    Object.prototype.hasOwnProperty.call(declared, name)
+                      ? `${id}-add-${name}`
+                      : neighbour
+                        ? rowKey(neighbour[0])
+                        : `${id}-add`;
+                  names.set(name, undefined);
+                  changeDraft(`${label} ${name}`);
+                  setInvalid((current) => {
+                    const next = { ...current };
+                    delete next[key];
+                    return next;
+                  });
+                  onChange(next);
+                }}
+              >
+                删除输入 {name}
+              </Button>
+            </Space>
+            {invalidName ? (
+              <Alert
+                id={key + '-error'}
+                type="error"
+                message={
+                  !draftName ||
+                  Object.prototype.hasOwnProperty.call(value, draftName)
+                    ? '输入名称不能为空或重复'
+                    : '请输入 1 至 64 位英文字母、数字或下划线，不能以数字开头'
+                }
+              />
+            ) : null}
+            <FileParseFlowBindingEditor
+              label={`${label} ${name}`}
+              value={binding}
+              providers={providers}
+              disabled={disabled}
+              primitiveOnly={primitiveOnly}
+              schema={declared?.[name]}
+              onValidityChange={(valid) =>
+                setInvalid((current) =>
+                  current[key] === !valid
+                    ? current
+                    : { ...current, [key]: !valid }
+                )
+              }
+              onChange={(next) => onChange({ ...value, [name]: next })}
+            />
+          </section>
+        );
+      })}
       {missing.length || unknown.length ? (
         <Alert
           type="error"
@@ -327,23 +382,16 @@ export function FileParseNamedBindings({
           .map((name) => (
             <Button
               key={name}
+              id={`${id}-add-${name}`}
               disabled={disabled}
-              onClick={() =>
-                onChange({
-                  ...value,
-                  [name]: {
-                    type: 'REFERENCE',
-                    from: 'STAGE_INPUT',
-                    pointer: ''
-                  }
-                })
-              }
+              onClick={() => addInput(name)}
             >
               添加 {label} {name}
             </Button>
           ))
       ) : (
         <Button
+          id={`${id}-add`}
           disabled={disabled}
           onClick={() => {
             let index = 1;
@@ -351,14 +399,7 @@ export function FileParseNamedBindings({
               Object.prototype.hasOwnProperty.call(value, `input_${index}`)
             )
               index++;
-            onChange({
-              ...value,
-              [`input_${index}`]: {
-                type: 'REFERENCE',
-                from: 'STAGE_INPUT',
-                pointer: ''
-              }
-            });
+            addInput(`input_${index}`);
           }}
         >
           新增{label}
