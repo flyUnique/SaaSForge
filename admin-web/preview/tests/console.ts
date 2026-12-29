@@ -87,10 +87,14 @@ export async function login(page: Page, tenant = '演示租户') {
   await page.getByRole('button', { name: '进入租户 · ' + tenant }).click();
 }
 
-export async function platform(page: Page) {
+export async function enterPlatform(page: Page, entry: '平台配置' | '运行中心') {
   await page.locator('button[title="常飞"]').click();
-  await page.getByRole('menuitem', { name: '平台配置' }).click();
+  await page.getByRole('menuitem', { name: entry }).click();
   await expect(page).toHaveURL(/#\/platform\/scheduled-tasks/);
+}
+
+export async function platform(page: Page) {
+  await enterPlatform(page, '平台配置');
   await expect(page.locator('main tr[data-row-key]').first()).toBeVisible();
 }
 
@@ -135,20 +139,25 @@ const sections = getAgentWorkspaceSections(
     .map((row) => ({ ...row, children: undefined, consoleArea: 'PLATFORM_CONFIG', icon: null }))
 );
 
-export async function openMenu(page: Page, path: string) {
+export async function openMenu(page: Page, path: string, via: 'tree' | 'drawerSearch' = 'tree') {
   const menu = areas.flatMap((area) => area.menus).find((item) => item.path === path);
   if (!menu) throw new Error('找不到菜单 ' + path);
   const section = sections.find((s) => s.entries.some((e) => e.path === path));
   const route = section?.entries[0].path ?? path;
   // 切回宽屏后 Ant Design 仍会缓存收起导航的弹层，只能点击当前可访问的菜单项。
   const item = page.getByRole('menuitem').and(page.locator('li[data-menu-id$="-' + route + '"]'));
-  if (path.startsWith('/platform/')) {
+  const drawer = page.getByRole('dialog', { name: '导航' });
+  if (via === 'drawerSearch') {
+    await page.getByRole('button', { name: '打开导航' }).click();
+    await drawer.getByLabel('搜索导航').fill(section?.label ?? menu.label);
+  } else if (path.startsWith('/platform/')) {
     // A just-collapsed submenu can still be visible while its parent is already closed.
     const group = page.locator('.ant-menu-submenu-title').filter({ hasText: menu.group });
     if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click();
     await expect(group).toHaveAttribute('aria-expanded', 'true');
   }
   await item.click();
+  if (via === 'drawerSearch') await expect(drawer).toBeHidden();
   // The selected section keeps its current child, including on a return to its first entry.
   if (section && section.entries.length > 1) {
     const label = section.entries.find((e) => e.path === path)!.label;

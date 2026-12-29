@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { areas, login, openMenu, platform, test } from './console';
+import { areas, enterPlatform, login, openMenu, test } from './console';
 
 const { entries } = JSON.parse(readFileSync('preview/prototype-manifest.json', 'utf8')) as {
   entries: { previewPath: string; title: string; componentName: string }[];
@@ -155,28 +155,32 @@ for (const [width, height] of [
 
 // Exercise the menu tree independently of direct links. In particular the Agent workspace
 // combines several destinations under one sidebar entry and RBAC keeps tabs on the same URL.
-for (const org of [false, true]) {
-  test(
-    org ? '从协作组织的运行中心逐项进入菜单' : '从业务首页和平台配置逐项进入菜单及页签',
-    async ({ entryPage: page }) => {
+for (const tenant of ['演示租户', '协作组织']) {
+  const org = tenant === '协作组织';
+  const title = org ? '从协作组织的运行中心逐项进入菜单' : '从业务首页和平台配置逐项进入菜单及页签';
+  for (const compact of [false, true]) {
+    test((compact ? '窄屏导航搜索 · ' : '') + title, async ({ entryPage: page }) => {
       test.setTimeout(180000);
-      await login(page, org ? '协作组织' : '演示租户');
+      if (compact) await page.setViewportSize({ width: 360, height: 800 });
+      await login(page, tenant);
       await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
       const main = page.locator('main').first();
       for (const area of areas) {
         if (area.key === 'business' && org) continue;
-        if (area.key === 'platform') {
-          if (org) {
-            await page.locator('button[title="常飞"]').click();
-            await page.getByRole('menuitem', { name: '运行中心' }).click();
-            await expect(page).toHaveURL(/#\/platform\/scheduled-tasks/);
-          } else await platform(page);
-        }
+        if (area.key === 'platform') await enterPlatform(page, org ? '运行中心' : '平台配置');
         const menus = area.menus.filter((menu) => organization.has(menu.path) === org);
         for (const menu of menus) {
           await test.step(menu.path + ' ' + menu.label, async () => {
-            const item = await openMenu(page, menu.path);
-            await expect(item).toHaveClass(/\bant-menu-item-selected\b/);
+            const item = await openMenu(page, menu.path, compact ? 'drawerSearch' : 'tree');
+            if (compact) {
+              const toggle = page.getByRole('button', { name: '打开导航' });
+              await toggle.click();
+              const search = page.getByRole('dialog', { name: '导航' }).getByLabel('搜索导航');
+              await expect(search).toHaveValue('');
+              await expect(item).toHaveClass(/\bant-menu-item-selected\b/);
+              await search.press('Escape');
+              await expect(toggle).toBeFocused();
+            } else await expect(item).toHaveClass(/\bant-menu-item-selected\b/);
             const path = menu.path === '/dashboard' ? '/dashboard/SALES' : menu.path;
             await expect.poll(() => new URL(page.url()).hash.split('?')[0].slice(1)).toBe(path);
             const entry = entries.find((item) => item.previewPath === menu.path)!;
@@ -193,6 +197,6 @@ for (const org of [false, true]) {
           });
         }
       }
-    }
-  );
+    });
+  }
 }
