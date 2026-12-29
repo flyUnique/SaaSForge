@@ -342,6 +342,17 @@ test('外部账号绑定 OAuth 连接后脱敏显示，按站点筛选、改名�
   const row = rows.filter({ hasText: 'external-demo' });
   await expect(row).toContainText('p***');
   await expect(row).not.toContainText('preview-demo');
+  await row.getByText('换密', { exact: true }).click();
+  const rebind = page.getByRole('dialog', { name: '更换凭据绑定 · 外部审批' });
+  const replacement = rebind.getByRole('combobox', { name: '通用凭据' });
+  const authorization = rebind.getByRole('combobox', { name: 'OAuth 授权连接' });
+  await choose(page, replacement, '演示 OAUTH2_CLIENT · OAUTH2_CLIENT');
+  await choose(page, authorization, 'demo-authorization · READY');
+  await choose(page, replacement, '演示 BEARER_TOKEN · BEARER_TOKEN');
+  await expect(authorization).toBeHidden();
+  await rebind.getByRole('button', { name: '保存绑定' }).click();
+  await expect(rebind).toBeHidden();
+  await expect(row).toContainText('代次 2 · 待验证');
   await main.locator('#siteCode').fill('external-demo');
   await main.getByRole('button', { name: '查询' }).click();
   await expect(rows).toHaveCount(1);
@@ -794,3 +805,77 @@ for (const width of [390, 657, 1280]) {
     await expect(page.getByRole('row').filter({ hasText: name })).toContainText('已撤销');
   });
 }
+
+test('外部账号更换通用凭据时移除旧授权连接，切换认证方式会清除绑定，验证后回到列表', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '外部站点账号' }).click();
+  await page.setViewportSize({ width: 360, height: 820 });
+  const main = page.locator('main');
+  const create = main.getByText('新增账号', { exact: true });
+  await create.click();
+  const form = page.getByRole('dialog', { name: '新增外部账号' });
+  const credential = form.getByRole('combobox', { name: '通用凭据' });
+  const connection = form.getByRole('combobox', { name: 'OAuth 授权连接' });
+  const mode = form.locator('#authMode');
+  await form.locator('#ownerType').fill('SYS_USER');
+  await form.locator('#ownerId').fill('1001');
+  await form.locator('#siteCode').fill('audit-preview');
+  await form.locator('#accountAlias').fill('模拟审批站点');
+  await form.locator('#loginId').fill('example-login');
+  await choose(page, mode, 'OAuth / Token');
+  await choose(page, credential, '演示 OAUTH2_CLIENT · OAUTH2_CLIENT');
+  await choose(page, connection, 'demo-authorization · READY');
+  const selected = form
+    .locator('.ant-form-item')
+    .filter({ has: page.getByRole('combobox', { name: 'OAuth 授权连接' }) })
+    .locator('.ant-select-selection-item');
+  await expect(selected).toHaveText('demo-authorization · READY');
+  await choose(page, credential, '演示 BEARER_TOKEN · BEARER_TOKEN');
+  await expect(connection).toBeHidden();
+  await choose(page, credential, '演示 OAUTH2_CLIENT · OAUTH2_CLIENT');
+  await expect(connection).toBeVisible();
+  await expect(selected).toHaveCount(0);
+  await choose(page, connection, 'demo-authorization · READY');
+  await choose(page, mode, '密码');
+  await expect(connection).toBeHidden();
+  await expect(form.locator('.ant-select-selection-item').filter({ hasText: 'OAUTH2_CLIENT' })).toHaveCount(0);
+  await choose(page, credential, '演示服务账号 · USERNAME_PASSWORD');
+  await form.getByRole('button', { name: '保存账号' }).click();
+  await expect(form).toBeHidden();
+  const row = main.locator('tr[data-row-key]:visible').filter({ hasText: '模拟审批站点' });
+  await expect(row).toContainText('e***');
+  await expect(row).not.toContainText('example-login');
+  await row.getByRole('button', { name: '更多字段' }).click();
+  await expect(row).toContainText('代次 1 · 待验证');
+  await row.getByText('验证', { exact: true }).click();
+  await page.locator('.ant-popover:visible').getByText('确认验证', { exact: true }).click();
+  await expect(row).toContainText('当前身份已验证');
+  const open = row.getByRole('button', { name: '验证记录' });
+  await open.click();
+  const history = page.getByRole('dialog', { name: /验证记录 · 模拟审批站点/ });
+  await expect(history).toContainText('共 1 条验证任务');
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+});
+
+test('窄屏外部账号表单校验空白项并保留焦点，不产生横向滚动', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '外部站点账号' }).click();
+  await page.setViewportSize({ width: 320, height: 760 });
+  const main = page.locator('main');
+  const create = main.getByRole('button', { name: /新增账号/ });
+  await create.click();
+  const form = page.getByRole('dialog', { name: '新增外部账号' });
+  const body = form.locator('.ant-modal-body');
+  await expect.poll(() => body.evaluate((el) => el.scrollWidth - el.clientWidth), { timeout: 3000 }).toBe(0);
+  await form.locator('#ownerType').fill('SYS_USER');
+  await form.locator('#ownerId').fill('1001');
+  for (const id of ['siteCode', 'accountAlias', 'loginId']) await form.locator('#' + id).fill('   ');
+  await form.getByRole('button', { name: '保存账号' }).click();
+  await expect(form.locator('#siteCode')).toBeFocused();
+  for (const id of ['siteCode', 'accountAlias', 'loginId'])
+    await expect(form.locator('#' + id)).toHaveAttribute('aria-invalid', 'true');
+  await expect.poll(() => body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await form.getByText('取消', { exact: true }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(form).toBeHidden();
+  await expect(create).toBeFocused();
+});

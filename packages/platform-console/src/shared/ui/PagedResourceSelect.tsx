@@ -17,12 +17,13 @@ type Props<T> = ResourceFieldProps & {
   include?: (item: T) => boolean;
   renderOption?: (item: T) => ReactNode;
   renderSummary?: (item?: T) => ReactNode;
+  onItemChange?: (item?: T) => void;
 };
 
 /** Callers key the picker by access and parent resource. A closed search has no active query. */
 export function PagedResourceSelect<T extends { id: string }>({
   value, onChange, resourceName, list, detail, label, disabledOption, include, renderOption, renderSummary,
-  allowClear = true, ...field
+  allowClear = true, onItemChange, ...field
 }: Props<T>) {
   const [selected, setSelected] = useState<T>();
   const [query, setQuery] = useState<string | undefined>('');
@@ -49,7 +50,11 @@ export function PagedResourceSelect<T extends { id: string }>({
       return { value: item.id, disabled, 'aria-disabled': disabled, label: label(item), item };
     });
   return <>
-    <Select {...field} value={value} onChange={onChange} allowClear={allowClear} showSearch filterOption={false}
+    <Select {...field} value={value} allowClear={allowClear} showSearch filterOption={false}
+      onChange={onItemChange ? next => {
+        onItemChange(options.find(option => option.value === next)?.item);
+        onChange?.(next);
+      } : onChange}
       labelRender={({ label: found }) => found ?? (current && label(current))}
       onOpenChange={open => setQuery(previous => open ? previous ?? '' : previous ? undefined : previous)}
       onSearch={text => setQuery(previous => !text && previous === undefined ? previous : text.trim())}

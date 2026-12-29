@@ -1,7 +1,5 @@
-import { CredentialSelect } from '../../credentials/CredentialSelect';
-import { CredentialConnectionSelect } from '../../credentials/CredentialConnectionSelect';
 import { externalAuthModeLabels } from './externalAccountOptions';
-import type { CredentialKind } from '../../../entities/credential/types';
+import { ExternalCredentialFields } from './ExternalCredentialFields';
 import type { ExternalAuthMode } from '../../../entities/external-automation/types';
 import { optionalInternalIdRule } from '../../../shared/utils/internalId';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
@@ -50,8 +48,6 @@ export function ExternalSiteAccountFormModal({
   const jsonEditorRef = useRef<JsonObjectEditorHandle>(null);
   const editing = Boolean(account);
   const authMode=Form.useWatch('authMode',form)??'PASSWORD';
-  const credentialId=Form.useWatch('credentialId',form);
-  const kinds:CredentialKind[]=authMode==='CERTIFICATE'?['CLIENT_CERTIFICATE']:authMode==='OAUTH'?['BEARER_TOKEN','OAUTH2_CLIENT']:['USERNAME_PASSWORD'];
 
   useEffect(() => {
     if (!open) {
@@ -115,7 +111,7 @@ export function ExternalSiteAccountFormModal({
     >
       {editor.error && <Alert type="error" showIcon message={editor.error} />}
       <Form disabled={editor.pending} scrollToFirstError={{ focus: true }} onValuesChange={editor.markDirty} form={form} layout="vertical" onFinish={(values) => editor.submit(() => handleFinish(values), form)}>
-        <Row gutter={16}>
+        <Row gutter={{ md: 16 }} style={{ marginInline: 0 }}>
           {!editing && (
             <Col span={8}>
               <Form.Item name="ownerType" label="归属主体类型" rules={[{ required: true, whitespace: true }]}>
@@ -132,26 +128,25 @@ export function ExternalSiteAccountFormModal({
           )}
           {!editing && (
             <Col span={8}>
-              <Form.Item name="siteCode" label="站点" rules={[{ required: true }]}>
+              <Form.Item name="siteCode" label="站点" rules={[{ required: true, whitespace: true }]}>
                 <Input />
               </Form.Item>
             </Col>
           )}
           <Col span={8}>
-            <Form.Item name="accountAlias" label="账号别名" rules={[{ required: true }]}>
+            <Form.Item name="accountAlias" label="账号别名" rules={[{ required: true, whitespace: true }]}>
               <Input />
             </Form.Item>
           </Col>
           {!editing && (
             <>
               <Col span={8}>
-                <Form.Item name="loginId" label="登录 ID" rules={[{ required: true }]}>
+                <Form.Item name="loginId" label="登录 ID" rules={[{ required: true, whitespace: true }]}>
                   <Input autoComplete="off" />
                 </Form.Item>
               </Col>
               <Col span={12}><Form.Item name="authMode" label="认证方式" rules={[{required:true}]}><Select options={Object.entries(externalAuthModeLabels).map(([value,label])=>({value,label}))} onChange={()=>form.setFieldsValue({credentialId:undefined,oauthConnectionId:undefined})}/></Form.Item></Col>
-              <Col span={24}><Form.Item name="credentialId" label="通用凭据" rules={[{required:true}]}><CredentialSelect kinds={kinds}/></Form.Item></Col>
-              {authMode==='OAUTH'&&<Col span={24}><Form.Item name="oauthConnectionId" label="OAuth 连接（授权码模式需选择）"><CredentialConnectionSelect credentialId={credentialId}/></Form.Item></Col>}
+              <Col span={24}><ExternalCredentialFields mode={authMode} /></Col>
             </>
           )}
           <Col span={24}>

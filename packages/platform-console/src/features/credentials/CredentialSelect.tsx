@@ -16,10 +16,11 @@ type Props = ResourceFieldProps & {
   scope?: CredentialRecordScope;
   required?: boolean;
   unavailableReason?: string;
+  onItemChange?: (item?: Credential) => void;
 };
 
 export function CredentialSelect({
-  value, onChange, disabled, kinds, cloudVendor, label = '通用凭据', scope = 'tenant', required, unavailableReason, ...field
+  value, onChange, disabled, kinds, cloudVendor, label = '通用凭据', scope = 'tenant', required, unavailableReason, onItemChange, ...field
 }: Props) {
   const { canSelect, identity } = useCredentialSelectionAccess(scope);
   const kind = cloudVendor ? 'CLOUD_ACCESS_KEY' : kinds?.length === 1 ? kinds[0] : undefined;
@@ -34,7 +35,7 @@ export function CredentialSelect({
   return <ResourceSelectField {...field} {...aria} value={value} disabled={disabled} placeholder="请选择通用凭据"
     unavailable={canSelect ? unavailableReason : '需要凭据权限和全部范围'}>
     <PagedResourceSelect {...field} {...aria} key={JSON.stringify([identity, kinds, cloudVendor])}
-      value={value} onChange={onChange} resourceName="凭据" placeholder="请选择通用凭据"
+      value={value} onChange={onChange} onItemChange={onItemChange} resourceName="凭据" placeholder="请选择通用凭据"
       list={list} detail={detail} include={accepted} disabledOption={unavailable}
       label={item => `${item.name} · ${item.cloudVendor ?? item.kind}${unavailable(item) ? '（不可用）' : ''}`} />
   </ResourceSelectField>;

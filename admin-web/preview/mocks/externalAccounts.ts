@@ -1,4 +1,5 @@
 import type { Credential } from '../../../packages/platform-console/src/entities/credential/types';
+import { externalCredentialKinds } from '../../../packages/platform-console/src/entities/external-automation/credentialKinds';
 import type { Enqueue } from './operations';
 import { requireActiveCredential, type createVisibleBindings } from './credentialBindings';
 import {
@@ -41,8 +42,14 @@ export function createExternalAccounts(
       purpose: 'EXTERNAL_LOGIN'
     }).id;
   }
-  function requireCredential(input: Fields) {
+  function requireCredential(input: Fields, mode: unknown = input.authMode) {
     const credential = requireActiveCredential(credentials, input.credentialId);
+    if (
+      !externalCredentialKinds(mode).includes(credential.kind) ||
+      (credential.kind !== 'OAUTH2_CLIENT' && input.oauthConnectionId != null)
+    ) {
+      throw new MockFailure('凭据类型或授权连接与认证方式不匹配', 403, 'CREDENTIAL_KIND_MISMATCH');
+    }
     if (credential.kind === 'OAUTH2_CLIENT') requireConnection(credential.id, input.oauthConnectionId);
     return credential;
   }
@@ -191,7 +198,7 @@ export function createExternalAccounts(
       return job;
     }
     if (method === 'PUT' && action === 'credentials') {
-      const credential = requireCredential(body);
+      const credential = requireCredential(body, account.authMode);
       advance(String(account.versionNo), body.versionNo);
       bindings.unbind(account.credentialBindingId);
       Object.assign(account, {
