@@ -16,7 +16,7 @@ test('文档模板编辑与字段映射，合同选择器仅在文档发布后�
   const mapping = page.getByRole('dialog', { name: /管理字段映射/ });
   await mapping.getByText('编辑', { exact: true }).click();
   const change = page.getByRole('dialog', { name: '编辑字段映射' });
-  await change.locator('#mappingName').fill('服务字段');
+  await change.getByLabel('映射名称', { exact: true }).fill('服务字段');
   await change.getByRole('button', { name: /确\s*定/ }).click();
   await expect(change).toBeHidden();
   await expect(row).toContainText('服务字段');

@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { choose, openMenu, selectMenu, test } from './console';
+import { expectLocalFormLabels, choose, openMenu, selectMenu, test } from './console';
 
 async function publish(editor: Locator) {
   await editor.getByLabel('校验', { exact: true }).click();
@@ -62,6 +62,7 @@ for (const [kind, code, column, duplicate] of [
   test('新增' + kind + '可取消并重填，处理编码冲突后发布，修改基本信息不新增版本', async ({ consolePage: page }) => {
     await openMenu(page, '/platform/bi/semantics');
     if (kind === '指标') await page.getByRole('tab', { name: kind, exact: true }).click();
+    await expectLocalFormLabels(page.getByRole('tabpanel', { name: kind, exact: true }), '版本记录', '启用状态');
     const add = page.getByRole('button', { name: '新增' + kind, exact: true });
     const modal = page.getByRole('dialog', { name: '新增' + kind, exact: true });
     const dataset = modal.getByRole('combobox', { name: 'Dataset', exact: true });

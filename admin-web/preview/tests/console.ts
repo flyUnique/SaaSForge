@@ -215,3 +215,18 @@ export async function expectReadyButton(button: Locator) {
   await expect(button).toBeInViewport();
   await button.click({ trial: true });
 }
+
+/** A hidden filter or closing dialog with the same input id can capture a label click. */
+export async function expectLocalFormLabels(scope: Locator, ...labels: string[]) {
+  for (const text of labels) {
+    const label = scope.locator('label[for]:visible').filter({ hasText: text });
+    await expect(label).toHaveCount(1);
+    expect(
+      await label.evaluate((node: HTMLLabelElement) => {
+        const item = node.closest('.ant-form-item');
+        return Boolean(node.control && item?.contains(node.control));
+      }),
+      text
+    ).toBe(true);
+  }
+}

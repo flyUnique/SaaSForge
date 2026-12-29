@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import { historyResult } from '../mocks/history';
 import { demoDocumentSource } from '../mocks/documentSource';
-import { choose, openMenu, switchTenant, test, watchVisibleDialog } from './console';
+import { expectLocalFormLabels, choose, openMenu, switchTenant, test, watchVisibleDialog } from './console';
 
 async function library(page: Page) {
   await openMenu(page, '/platform/document-templates');
@@ -565,6 +565,7 @@ test('映射数组增删、转换规则和重复目标字段校验，保留原�
     await original.getByText('管理映射', { exact: true }).click();
     await manager.getByRole('button', { name: '编辑映射 默认映射' }).click();
     await expect(value('1.1.1')).toHaveValue('customerName');
+    await expectLocalFormLabels(editor, '发布后的状态');
   };
   await edit();
   await button('新增字段映射字段').click();

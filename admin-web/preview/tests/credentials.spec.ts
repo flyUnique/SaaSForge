@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { createCredentialCatalog, createCredentialsDemo } from '../mocks/credentials';
 import { createReleaseTargets } from '../mocks/releaseTargets';
-import { choose, openMenu, switchTenant, test } from './console';
+import { expectLocalFormLabels, choose, openMenu, switchTenant, test } from './console';
 
 test.beforeEach(async ({ consolePage: page }) => {
   await openMenu(page, '/platform/credentials');
@@ -119,6 +119,7 @@ test('凭据创建校验和取消不写入，停用、启用和撤销后历史�
   const row = main.locator('tr[data-row-key]').filter({ hasText: 'acceptance-account' });
   const dialog = page.getByRole('dialog', { name: '创建凭据' });
   await main.getByText('创建凭据').click();
+  await expectLocalFormLabels(dialog, '材料类型');
   await dialog.getByText('保存', { exact: true }).click();
   await expect(dialog).toContainText('请输入凭据编码');
   await dialog.getByText('取消', { exact: true }).click();

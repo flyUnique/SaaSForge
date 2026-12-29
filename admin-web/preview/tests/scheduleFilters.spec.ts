@@ -1,5 +1,5 @@
 import { expect, type Locator } from '@playwright/test';
-import { test, choose, openMenu, expectStackedJsonRow } from './console';
+import { expectLocalFormLabels, test, choose, openMenu, expectStackedJsonRow } from './console';
 
 async function expectPlanWidth(form: Locator) {
   await expect
@@ -238,6 +238,7 @@ test('窄屏切换计划调度、执行方式和集群策略，取消可继续�
   const create = page.getByRole('button', { name: '新增计划' });
   await create.click();
   const form = page.getByRole('dialog', { name: '新增运行计划' });
+  await expectLocalFormLabels(form, '调度器');
   const name = form.getByLabel('计划名称', { exact: true });
   const zone = form.getByLabel('时区', { exact: true });
   const pick = (label: string, value: string) =>

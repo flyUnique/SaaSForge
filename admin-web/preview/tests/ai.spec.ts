@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, login, openMenu, platform, test } from './console';
+import { expectLocalFormLabels, choose, login, openMenu, platform, test } from './console';
 
 async function ai(page: Page, area: string) {
   await openMenu(page, '/platform/ai/' + area);
@@ -99,14 +99,14 @@ test('新建 AI 用例校验、选择模型、激活首个草稿', async ({ cons
   await main.getByText('新建用例').click();
   await dialog.getByText('创建草稿').click();
   await expect(dialog).toContainText('请选择已注册模型');
-  await dialog.locator('#useCaseCode').fill('demo-check');
+  await dialog.getByLabel('用例编码', { exact: true }).fill('demo-check');
   await choose(page, dialog.getByRole('combobox', { name: '选择模型' }), 'demo-chat · balanced');
-  await dialog.locator('#systemPromptTemplate').fill('核对文件名称');
-  await dialog.locator('#userPromptTemplate').fill('只输出文件名');
-  await dialog.locator('#variableSchemaJson').fill('[]');
+  await dialog.getByLabel('系统提示词', { exact: true }).fill('核对文件名称');
+  await dialog.getByLabel('用户提示词', { exact: true }).fill('只输出文件名');
+  await dialog.getByLabel('变量 Schema JSON', { exact: true }).fill('[]');
   await dialog.getByText('创建草稿').click();
   await expect(dialog.locator('.ant-form-item-has-error')).toHaveCount(1);
-  await dialog.locator('#variableSchemaJson').fill('{}');
+  await dialog.getByLabel('变量 Schema JSON', { exact: true }).fill('{}');
   const output = dialog.getByRole('spinbutton', { name: '最大输出 Token' });
   await output.fill('0.5');
   await dialog.getByText('创建草稿').click();
@@ -114,8 +114,25 @@ test('新建 AI 用例校验、选择模型、激活首个草稿', async ({ cons
   await expect(output).toHaveValue('0.5');
   await expect(output).toHaveAttribute('aria-invalid', 'true');
   await output.fill('256');
+  const fields = [
+    '执行模式',
+    '允许原文',
+    '敏感权限码',
+    '系统提示词',
+    '用户提示词',
+    '变量 Schema JSON',
+    '输出 Schema JSON',
+    'temperature',
+    '最大输出 Token'
+  ];
+  const targetIds = () =>
+    dialog.locator('label[for]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('for')));
+  const creating = await targetIds();
   await dialog.getByText('创建草稿').click();
   await expect(dialog).toContainText('用例 demo-check');
+  // During the handoff the exiting drawer can still own all of its field ids.
+  await expectLocalFormLabels(dialog, ...fields);
+  expect((await targetIds()).filter((id) => creating.includes(id))).toEqual([]);
   await expect(output).toHaveValue('256');
   await dialog.getByText('激活草稿').click();
   await expect(dialog).toContainText('新建草稿');

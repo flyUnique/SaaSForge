@@ -36,7 +36,7 @@ export function CredentialFilters({ scope, applied, onApply }: Props) {
       材料类型: applied.kind && credentialKindLabels[applied.kind],
       状态: applied.status && statusNames[applied.status]
     }} onClear={reset}>
-      <Form form={form} layout="inline" onFinish={values =>
+      <Form name={`credentialFilters-${scope}`} form={form} layout="inline" onFinish={values =>
         onApply({ ...values, keyword: values.keyword?.trim() || undefined })}>
         <Form.Item name="keyword">
           <Input aria-label="搜索凭据" placeholder="编码或名称" allowClear />

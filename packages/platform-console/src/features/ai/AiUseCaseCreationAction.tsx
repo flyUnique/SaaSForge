@@ -60,7 +60,7 @@ export function AiUseCaseCreationAction({ profiles, loading, catalogError, canWr
       <Alert type="info" showIcon message="创建用例和首个草稿。创建后可继续编辑，并激活提示词供后续调用。" />
       {catalogError && <Alert type="error" showIcon message={catalogError} />}
       {editor.error && <Alert type="error" showIcon message={editor.error} description="输入已保留，请检查后重试。" />}
-      <Form form={form} clearOnDestroy layout="vertical" disabled={editor.pending} scrollToFirstError={{ focus: true }} onValuesChange={editor.markDirty}
+      <Form name="createAiUseCase" form={form} clearOnDestroy layout="vertical" disabled={editor.pending} scrollToFirstError={{ focus: true }} onValuesChange={editor.markDirty}
         initialValues={{ ownerScope: 'TENANT', executionMode: 'SYNC', allowRawInput: false, variableSchemaJson: '{}',
           outputJsonSchema: '{}', temperature: '0.1', maxOutputTokens: 200 }}>
         <Form.Item name="ownerScope" label="作用域" rules={[{ required: true }]}><Select options={scopeOptions} /></Form.Item>

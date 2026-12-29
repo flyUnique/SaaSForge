@@ -5,7 +5,7 @@ import { FilterPanel } from '../../../shared/design/FilterPanel';
 import { Alert, Button, Form, Input, Space, Select } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { ReactNode, Ref } from 'react';
-import { useCallback, useEffect, useImperativeHandle, useMemo, useState } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useMemo, useState } from 'react';
 
 import type { BiResourceListQuery, BiVersionStatus } from '../../../entities/bi/commonTypes';
 import { MAX_PAGE_SIZE, type PageResult } from '../../../shared/api/pageTypes';
@@ -88,6 +88,7 @@ function BiResourceTableContent<T extends object>({
   toolbar,
   createAction, routedQuery, onQueryChange, restoreScrollY
 }: BiResourceTableProps<T> & { routedQuery?: TableQueryState; onQueryChange?: (query: TableQueryState) => void; restoreScrollY?: number }) {
+  const filterId = useId();
   const [form] = Form.useForm<BiResourceFilters>();
   const [localQuery, setLocalQuery] = useState<TableQueryState>({ pageNo: 1, pageSize: 20 });
   const { pageNo, pageSize, keyword, enabled, versionStatus } = routedQuery ?? localQuery;
@@ -144,7 +145,7 @@ function BiResourceTableContent<T extends object>({
         版本: versionStatus && versionLabels[versionStatus],
         状态: enabled === undefined ? undefined : enabled ? '已启用' : '已停用'
       }} onClear={handleReset}>
-        <Form scrollToFirstError={{ focus: true }} form={form} layout="inline" initialValues={formValues} onFinish={handleSearch}>
+        <Form name={`biResourceFilters-${filterId}`} scrollToFirstError={{ focus: true }} form={form} layout="inline" initialValues={formValues} onFinish={handleSearch}>
           <Form.Item name="keyword">
             <Input aria-label="编码或名称" placeholder="编码 / 名称" allowClear />
           </Form.Item>

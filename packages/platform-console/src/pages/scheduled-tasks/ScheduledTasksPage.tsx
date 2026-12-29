@@ -1142,7 +1142,7 @@ export function ScheduledTasksPage() {
         调度器: scheduleFilters.schedulerType && schedulerTypeLabels[scheduleFilters.schedulerType],
         任务模板: definitions.find(item => item.definitionCode === scheduleFilters.definitionCode)?.definitionName ?? scheduleFilters.definitionCode
       }} onClear={handleScheduleReset}>
-        <Form scrollToFirstError={{ focus: true }} form={scheduleFilterForm} layout="inline" onFinish={handleScheduleSearch}>
+        <Form name="scheduleFilters" scrollToFirstError={{ focus: true }} form={scheduleFilterForm} layout="inline" onFinish={handleScheduleSearch}>
         <Form.Item name="keyword">
           <Input aria-label="计划编码 / 名称" placeholder="计划编码 / 名称" allowClear />
         </Form.Item>

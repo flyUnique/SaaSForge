@@ -670,7 +670,7 @@ export function DocumentTemplateLibraryPanel() {
       >
         {editingMapping && !mappingEditor.pending && (mappingEditor.error || error) &&
           <ConfirmationError message={mappingEditor.error ?? error} />}
-        <Form disabled={mappingEditor.pending} scrollToFirstError={{ focus: true }} onValuesChange={mappingEditor.markDirty} form={mappingForm} layout="vertical">
+        <Form name="documentMapping" disabled={mappingEditor.pending} scrollToFirstError={{ focus: true }} onValuesChange={mappingEditor.markDirty} form={mappingForm} layout="vertical">
           <Form.Item name="mappingCode" label="映射编码" rules={[{ required: true, whitespace: true, message: '请输入映射编码' }]}>
             <Input />
           </Form.Item>
