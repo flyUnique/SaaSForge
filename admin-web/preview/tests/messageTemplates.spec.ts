@@ -716,3 +716,35 @@ test('无效变量可暂存但不能发布，预览和试发禁用，删除错�
   await expect(template).toContainText('已发布');
   await expect(main).not.toContainText('模板变量定义无效');
 });
+
+for (const width of [390, 657, 1280]) {
+  test('版本历史键盘双向翻页保留焦点和跨页选择，Esc 返回原模板 @' + width, async ({ entryPage: page }) => {
+    await login(page, '研发租户');
+    await platform(page);
+    const { main, row } = await templateList(page);
+    await page.setViewportSize({ width, height: 844 });
+    if (width < 800) await expect(main.getByText('更多字段', { exact: true }).first()).toBeVisible();
+    await main.locator('.ant-pagination-next:visible').click();
+    const trigger = row('备份恢复通知').getByRole('button', { name: '版本历史' });
+    await expect(trigger).toBeVisible();
+    await trigger.press('Enter');
+    const drawer = page.getByRole('dialog', { name: '消息模板版本 · task-restore' });
+    const selected = drawer.getByRole('checkbox', { name: '选择版本 22 参与比较' });
+    await selected.check();
+    for (const [arrow, target, version] of [
+      ['下一页', '2', '1'],
+      ['上一页', '1', '22']
+    ]) {
+      await drawer.getByRole('listitem', { name: arrow, exact: true }).press('Enter');
+      await expect(drawer.getByRole('button', { name: '查看版本 ' + version, exact: true })).toBeVisible();
+      const current = drawer.getByRole('listitem', { name: target, exact: true });
+      await expect(current).toBeFocused({ timeout: 2900 });
+      await expect(current).toBeInViewport();
+    }
+    await expect(selected).toBeChecked();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toBeInViewport();
+  });
+}

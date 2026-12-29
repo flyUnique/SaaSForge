@@ -1,3 +1,4 @@
+import { usePaginationFocus } from '../../shared/hooks/usePaginationFocus';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../shared/design/DetailDrawer';
@@ -52,6 +53,7 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
   const [comparison, setComparison] = useState<{ result: MetadataComparison; left: MetadataRevision; right: MetadataRevision }>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(false);
+  const capturePageKey = usePaginationFocus(page, loading);
   const [detailLoading, setDetailLoading] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -208,7 +210,7 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
             </li>)}
           </ol>
           {!loading && versions.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="此范围尚未配置版本记录" />}
-          {total > 20 && <div className="metadata-version-pagination"><Pagination size="small" current={page} total={total} pageSize={20}
+          {total > 20 && <div className="metadata-version-pagination" onKeyDownCapture={capturePageKey}><Pagination size="small" current={page} total={total} pageSize={20}
             showSizeChanger={false} showLessItems onChange={changePage} /></div>}
         </aside>
         <section className="metadata-version-main" aria-label="版本详情">

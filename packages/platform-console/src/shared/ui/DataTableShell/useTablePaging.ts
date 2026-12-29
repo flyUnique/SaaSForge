@@ -1,14 +1,5 @@
 import { useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
-
-function pageControl(target: EventTarget, table: HTMLElement) {
-  if (!(target instanceof Element)) return;
-  const control = target.closest('.ant-pagination > li');
-  if (!control || control.closest('.responsive-table') !== table) return;
-  if (control.matches('.ant-pagination-item-active, .ant-pagination-disabled, [aria-disabled="true"]')) return;
-  if (control.matches('.ant-pagination-item, .ant-pagination-prev, .ant-pagination-next, .ant-pagination-jump-next, .ant-pagination-jump-prev')) {
-    return control;
-  }
-}
+import { pageControl, usePaginationFocus } from '../../hooks/usePaginationFocus';
 
 // Ant resets its internal scroller, but a long card list scrolls the surrounding page.
 function revealPageStart(event: MouseEvent<HTMLDivElement>) {
@@ -32,9 +23,8 @@ function scrollToPageStart(table: HTMLElement, sizePicker?: Element) {
   }
 }
 
-/** Some server-paged lists remove the pager while changing queries. Restore only lost keyboard focus. */
 export function useTablePaging(current: number | undefined, pageSize: number | undefined, loading: boolean) {
-  const pending = useRef<{ table: HTMLElement; control: HTMLElement; from: number }>();
+  const capturePageKey = usePaginationFocus(current, loading);
   const resizing = useRef<{ table: HTMLElement; control: Element; size: number }>();
 
   // Ant portals the option list. Pointer events still bubble through the owning table.
@@ -57,31 +47,8 @@ export function useTablePaging(current: number | undefined, pageSize: number | u
 
   function onKeyDownCapture(event: KeyboardEvent<HTMLDivElement>) {
     resizing.current = undefined;
-    if (!current || event.key !== 'Enter' || !(event.target instanceof HTMLElement)) return;
-    const jump = event.target.matches('.ant-pagination-options-quick-jumper input') &&
-      event.target.closest('.responsive-table') === event.currentTarget;
-    if (jump || pageControl(event.target, event.currentTarget)) {
-      pending.current = { table: event.currentTarget, control: event.target, from: current };
-    }
+    capturePageKey(event);
   }
-
-  useLayoutEffect(() => {
-    if (!pending.current) return;
-    const { table, control, from } = pending.current;
-    const doc = table.ownerDocument;
-    if (!table.isConnected || table.closest('[hidden], [inert], [aria-hidden="true"]')) {
-      pending.current = undefined;
-      return;
-    }
-    if (loading) {
-      // Keep focus inside the list while the pager is absent, before a drawer restores its heading.
-      if (!control.isConnected && doc.activeElement === doc.body) table.focus({ preventScroll: true });
-      return;
-    }
-    pending.current = undefined;
-    if (!current || current === from || (doc.activeElement !== doc.body && doc.activeElement !== table)) return;
-    table.querySelector<HTMLElement>('.ant-table-pagination .ant-pagination-item-active')?.focus();
-  }, [current, loading]);
 
   return { onClick: revealPageStart, onKeyDownCapture, onPointerDownCapture };
 }

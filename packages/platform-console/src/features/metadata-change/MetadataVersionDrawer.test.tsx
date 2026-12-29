@@ -285,3 +285,22 @@ it('retries the exact published version outside the new first page without selec
   expect(getMetadataRevision).toHaveBeenLastCalledWith(revision.identity, revision.id);
   expect(publishMetadata).toHaveBeenCalledTimes(1);
 });
+
+it('keeps keyboard focus on the boundary page and respects a later focus change while versions are loading', async () => {
+  const pending = deferred<typeof page>();
+  vi.mocked(listMetadataVersions)
+    .mockResolvedValueOnce({ ...page, items: [latest], total: 21 })
+    .mockReturnValueOnce(pending.promise);
+  render(<MetadataVersionDrawer open identity={revision.identity} onClose={() => {}} />);
+  await screen.findByRole('button', { name: '查看版本 3' });
+  const pager = screen.getByTitle('2').parentElement!;
+  const next = pager.querySelector<HTMLElement>('.ant-pagination-next')!;
+  next.focus();
+  fireEvent.keyDown(next, { key: 'Enter', code: 'Enter', keyCode: 13 });
+  expect(screen.getByTitle('2')).toHaveFocus();
+  const first = screen.getByTitle('1');
+  first.focus();
+  await act(async () => pending.resolve({ ...page, pageNo: 2, total: 21 }));
+  expect(await screen.findByRole('button', { name: '查看版本 1' })).toBeInTheDocument();
+  expect(first).toHaveFocus();
+});
