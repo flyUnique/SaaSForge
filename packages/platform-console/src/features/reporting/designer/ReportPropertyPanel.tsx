@@ -86,7 +86,8 @@ function CellStyleEditor({
       <Typography.Text strong>单元格样式</Typography.Text>
       <StyleRow label="字体">
         <div className="report-style-font">
-          <InputNumber aria-label="字号" size="small" placeholder="默认" min={8} max={48} value={style.fontSize} onChange={fontSize => onStyleChange({ fontSize })} />
+          <InputNumber aria-label="字号" size="small" placeholder="默认" min={8} max={48} precision={0} value={style.fontSize}
+            onChange={value => onStyleChange({ fontSize: value == null ? null : Math.round(value) })} />
           <ColorPicker value={style.fontColor ?? '#1f2329'} disabledAlpha onChange={color => onStyleChange({ fontColor: color.toHexString() })}>
             <Button size="small" aria-label="字体颜色"><i style={{ backgroundColor: style.fontColor ?? '#1f2329' }} />字体颜色</Button>
           </ColorPicker>

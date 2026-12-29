@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choose, test } from './console';
+import { choose, mockClipboard, test } from './console';
 import { strFromU8 } from 'fflate';
 import { startReport, publishAndRun, firstSheetXml, exportWorkbook } from './reportDesigner';
 
@@ -442,4 +442,94 @@ test('公式栏比较运算按优先级求值，错误输入可撤销，修正�
   const sheet = await firstSheetXml(page);
   expect(sheet).toMatch(/<c r="B2"[^>]* t="b"><v>1<\/v>/);
   expect(sheet).toMatch(/<c r="C3"[^>]*><v>278<\/v>/);
+});
+
+test('单元格键支持手动和自动复制，字号只接受 8 到 48 的整数，离开属性后与预览保持一致', async ({
+  consolePage: page
+}) => {
+  await page.setViewportSize({ width: 1536, height: 960 });
+  const { go, formula, btn } = await startReport(page, false);
+  await go('B2');
+  await formula.fill('=818+3');
+  await formula.press('Enter');
+  await go('B2');
+  await mockClipboard(page, true);
+  const panel = page.getByRole('complementary', { name: '属性' });
+  await btn('复制单元格键').click();
+  const manual = panel.getByRole('textbox', { name: '单元格键', exact: true });
+  await expect(manual).not.toBeEditable();
+  const id = await manual.inputValue();
+  expect(id).toBeTruthy();
+  await btn('复制单元格键').click();
+  await expect(manual).toBeHidden();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(id);
+  const size = panel.getByRole('spinbutton', { name: '字号' });
+  for (const [value, normalized] of [
+    ['60', '48'],
+    ['4', '8'],
+    ['', ''],
+    ['12.7', '13']
+  ]) {
+    await size.fill(value);
+    await size.press('Tab');
+    await expect(size).toHaveValue(normalized);
+  }
+  await go('C3');
+  await go('B2');
+  await expect(size).toHaveValue('13');
+  await btn('预览').click();
+  await expect(page.getByRole('cell', { name: '821', exact: true })).toHaveCSS('font-size', /17\.33\d*px/);
+});
+
+test('填充色与边框菜单同步属性，清除单边覆盖后继承整格设置，保存重开、运行和 Excel 一致', async ({
+  consolePage: page
+}) => {
+  await page.setViewportSize({ width: 1536, height: 960 });
+  const { go, formula, btn } = await startReport(page, false);
+  await go('C2');
+  await formula.fill('=403+42');
+  await formula.press('Enter');
+  await go('C2');
+  const panel = page.getByRole('complementary', { name: '属性' });
+  const field = (name: string) => panel.getByRole('combobox', { name, exact: true });
+  const row = (name: string) =>
+    panel.locator('.report-style-row').filter({ has: page.getByRole('combobox', { name, exact: true }) });
+  const selectMenu = async (name: string, label: string) => {
+    await btn(name).click();
+    await page.getByRole('menuitem', { name: label, exact: true }).click();
+    await expect(row('属性' + name)).toContainText(label);
+  };
+  for (const color of ['灰色填充', '绿色填充', '黄色填充', '红色填充', '无填充']) await selectMenu('填充色', color);
+  await choose(page, field('属性填充色'), '绿色填充');
+  for (const border of ['粗边框', '无边框']) await selectMenu('边框', border);
+  await choose(page, field('属性边框'), '细边框');
+  await panel.getByText('单独设置四边', { exact: true }).click();
+  await choose(page, field('左边框'), '粗边框');
+  await choose(page, field('右边框'), '无边框');
+  await expect(row('右边框')).toContainText('无边框');
+  await row('右边框').locator('.ant-select').hover();
+  await row('右边框').locator('.ant-select-clear').click();
+  await expect(row('右边框')).toContainText('继承边框');
+  await selectMenu('边框', '中等边框');
+  await btn('保存草稿').click();
+  await expect(btn('保存草稿')).toBeDisabled();
+  await btn('返回').click();
+  await page.getByRole('row').filter({ hasText: '月度收益' }).getByRole('button', { name: '设计' }).click();
+  await go('C2');
+  await expect(row('属性填充色')).toContainText('绿色填充');
+  await expect(row('属性边框')).toContainText('中等边框');
+  await panel.getByText('单独设置四边', { exact: true }).click();
+  await expect(row('左边框')).toContainText('粗边框');
+  await expect(row('右边框')).toContainText('继承边框');
+  await btn('校验').click();
+  await expect(btn('发布')).toBeEnabled();
+  await publishAndRun(page);
+  const cell = page.getByRole('cell', { name: '445', exact: true });
+  await expect(cell).toHaveCSS('background-color', 'rgb(237, 248, 240)');
+  await expect(cell).toHaveCSS('border-left-width', '3px');
+  await expect(cell).toHaveCSS('border-right-width', '2px');
+  const archive = await exportWorkbook(page);
+  const style = strFromU8(archive['xl/styles.xml']);
+  expect(style).toContain('<fgColor indexed="42"/>');
+  expect(style).toContain('<left style="thick"/><right style="medium"/><top style="medium"/><bottom style="medium"/>');
 });

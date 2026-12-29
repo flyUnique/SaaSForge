@@ -25,6 +25,20 @@ describe('ReportPropertyPanel', () => {
     expect(onStyleChange).toHaveBeenCalledWith({ border: 'THICK' });
   });
 
+  it('keeps fractional font sizes out of the draft even before the input loses focus', async () => {
+    const user = userEvent.setup();
+    const onStyleChange = vi.fn();
+    render(<ReportPropertyPanel cell={cell()} formula="=B4" resultSlots={[]} onStyleChange={onStyleChange} />);
+    const size = screen.getByRole('spinbutton', { name: '字号' });
+    await user.type(size, '12.7');
+    expect(onStyleChange).toHaveBeenLastCalledWith({ fontSize: 13 });
+    expect(onStyleChange).not.toHaveBeenCalledWith({ fontSize: 12.7 });
+    await user.tab();
+    expect(size).toHaveValue('13');
+    await user.clear(size);
+    expect(onStyleChange).toHaveBeenLastCalledWith({ fontSize: null });
+  });
+
   it('opens the standard font color picker from the keyboard', async () => {
     const user = userEvent.setup();
     render(<ReportPropertyPanel cell={cell()} formula="=B4" resultSlots={[]} onStyleChange={vi.fn()} />);
