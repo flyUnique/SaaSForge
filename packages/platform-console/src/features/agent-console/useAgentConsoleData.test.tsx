@@ -27,6 +27,31 @@ const base = {
   runEditor: false
 };
 describe('useAgentConsoleData', () => {
+  it('reloads a scoped reference list when an inactive scope change cleared its rows', async () => {
+    api.listAgentCapabilities
+      .mockResolvedValueOnce({ items: [{ capabilityVersionId: '4' }], nextCapabilityVersionId: '4' })
+      .mockResolvedValueOnce({ items: [{ capabilityVersionId: '8' }] });
+    const view = renderHook(({ open }: { open: boolean }) => useAgentConsoleData({
+      ...base,
+      access: { ...base.access, canDefinitions: false },
+      tab: 'directories',
+      policyEditor: open,
+      capabilityScope: open ? 'TENANT' : 'APP',
+      runStatuses: []
+    }), { initialProps: { open: true } });
+    const list = () => view.result.current.capabilities;
+    await waitFor(() => expect(list().cursor).toBe('4'));
+    view.rerender({ open: false });
+    expect(list().items).toEqual([]);
+    expect(list().cursor).toBeUndefined();
+    view.rerender({ open: true });
+    await waitFor(() => expect(list().items).toEqual([{ capabilityVersionId: '8' }]));
+    expect(api.listAgentCapabilities).toHaveBeenCalledTimes(2);
+    expect(api.listAgentCapabilities).toHaveBeenLastCalledWith(expect.objectContaining({
+      metadataScope: 'TENANT', afterCapabilityVersionId: undefined
+    }));
+  });
+
   it('ignores old filter responses and only refreshes the active data group', async () => {
     let old!: (value: unknown) => void;
     api.listAgentRuns

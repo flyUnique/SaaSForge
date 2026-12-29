@@ -28,10 +28,11 @@ function policySnapshot(row: Fields) {
   };
 }
 
-export function createAgentPolicies({ app, next, tenantId, isPlatformAdmin }: AgentCatalog) {
+export function createAgentPolicies(catalog: AgentCatalog) {
+  const { app, next, tenantId, isPlatformAdmin } = catalog;
   const platform = {
     platform: true,
-    policyCode: 'platform',
+    policyCode: 'RUNTIME',
     policyVersion: 1,
     status: 'ACTIVE',
     content: limits,
@@ -89,10 +90,18 @@ export function createAgentPolicies({ app, next, tenantId, isPlatformAdmin }: Ag
   }
   const active = () => policies().filter((p) => p.status === 'ACTIVE');
   function update(targetScope: string, scopeRefId: string | undefined, body: Fields) {
+    if (
+      (targetScope === 'AGENT_RELEASE' &&
+        !catalog.definitions.some(({ releases }) => releases.some((row) => row.releaseId === scopeRefId))) ||
+      (targetScope === 'CAPABILITY' && !catalog.capabilities.some((row) => row.capabilityVersionId === scopeRefId))
+    )
+      throw new MockFailure('策略目标不存在或不可见', 404, 'AGENT_METADATA_NOT_FOUND');
     const previous = active().find((p) => p.targetScope === targetScope && p.scopeRefId === scopeRefId);
     const { expectedVersion, ...content } = body;
-    const versionNo = advance(String(previous?.versionNo ?? '0'), expectedVersion);
+    const versionNo = advance(String(previous?.versionNo ?? '0'), expectedVersion, 'AGENT_POLICY_CONFLICT');
     for (const key of Object.keys(limits).filter((k) => k.startsWith('max')) as (keyof typeof limits)[]) {
+      if (!Number.isInteger(Number(content[key])) || Number(content[key]) <= 0)
+        throw new MockFailure('限额必须是正整数');
       if (Number(content[key]) > Number(limits[key])) throw new MockFailure('超出平台硬策略限制');
       content[key] = String(content[key]);
     }
@@ -103,7 +112,7 @@ export function createAgentPolicies({ app, next, tenantId, isPlatformAdmin }: Ag
       platform: false,
       targetScope,
       scopeRefId,
-      policyCode: 'default',
+      policyCode: 'RUNTIME',
       policyVersion: Number(versionNo),
       status: 'ACTIVE',
       content,

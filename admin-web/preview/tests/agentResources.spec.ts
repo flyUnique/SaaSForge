@@ -839,9 +839,9 @@ test('暂存能力必须明确权限、主体、认证和受众，修正执行�
 test('同名 Agent 应用策略及历史按 App 隔离，非平台管理员不能查看或覆盖应用策略', async () => {
   const appA = createAgentApplication('10');
   const appB = createAgentApplication('20');
-  const open = (app: typeof appA, admin: boolean) => {
+  const open = (app: typeof appA, admin: boolean, tenantId = '101') => {
     const policies = createAgentPolicies(
-      createAgentCatalog({ app, tenantId: '101', isPlatformAdmin: () => admin, canPublish: () => admin })
+      createAgentCatalog({ app, tenantId, isPlatformAdmin: () => admin, canPublish: () => admin })
     );
     return (path: string, body?: Fields) =>
       policies.handle({
@@ -857,10 +857,24 @@ test('同名 Agent 应用策略及历史按 App 隔离，非平台管理员不�
   const b = open(appB, true);
   const restricted = open(appA, false);
   const appPolicy = '/agent-policies/APP';
-  const history = '/metadata-changes/AGENT_POLICY/APP%3Adefault/revisions';
+  const history = '/metadata-changes/AGENT_POLICY/APP%3ARUNTIME/revisions';
   const first = a(appPolicy) as Fields;
   const change = { ...(first.content as Fields), expectedVersion: '1', maxToolCalls: '16' };
   expect(restricted('/agent-policies')).toMatchObject({ items: [] });
+  const secondTenant = open(appA, true, '202');
+  const initial = { ...change, expectedVersion: '0' };
+  for (const path of ['CAPABILITY/101', 'AGENT_RELEASE/9101', 'AGENT_RELEASE/9999', 'CAPABILITY/9999']) {
+    expect(() => a('/agent-policies/' + path, initial)).toThrow('策略目标');
+  }
+  for (const scope of ['AGENT_RELEASE/101', 'CAPABILITY/9101']) {
+    const path = '/agent-policies/' + scope;
+    expect(a(path, initial)).toMatchObject({ policyCode: 'RUNTIME', policyVersion: 1 });
+    expect(() => a(path, initial)).toThrow();
+    expect(() => b(path)).toThrow();
+    expect(() => secondTenant(path)).toThrow();
+    expect(secondTenant(path, { ...initial, maxToolCalls: '6' })).toMatchObject({ policyVersion: 1 });
+    expect(a(path)).toMatchObject({ content: { maxToolCalls: '16' } });
+  }
   for (const path of [history, appPolicy]) expect(() => restricted(path)).toThrow('应用策略需要平台管理员权限');
   expect(() => restricted(appPolicy, change)).toThrow('应用策略需要平台管理员权限');
   a(appPolicy, change);

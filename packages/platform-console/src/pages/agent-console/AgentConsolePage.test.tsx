@@ -355,6 +355,7 @@ describe('AgentConsolePage', () => {
       fireEvent.click(within(drawer).getByRole('button', { name: '加载更多策略 Agent' }));
       await waitFor(() => expect(agentApiMock.listAgentDefinitions).toHaveBeenLastCalledWith({ pageSize: 50, afterDefinitionId: '1001' }));
       await selectOption('Agent Definition', 'Next Agent (next-agent)');
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Release' })).toBeEnabled());
       await selectOption('Release', '2001 / #1');
     } else {
       fireEvent.click(within(drawer).getByRole('button', { name: '加载更多策略能力' }));

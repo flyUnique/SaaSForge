@@ -138,7 +138,8 @@ function AgentConsoleSession({ access, directories, tabs }: {
   const data = useAgentConsoleData({
     access,
     tab,
-    capabilityScope: scope,
+    // A runtime capability policy can target all versions visible to this tenant.
+    capabilityScope: policyEditor ? 'TENANT' : scope,
     runStatuses,
     agentEditor: Boolean(agentCreate && agentCreate.mode !== 'alias'),
     skillEditor: Boolean(skillCreate),

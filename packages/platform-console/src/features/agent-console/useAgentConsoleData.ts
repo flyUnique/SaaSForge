@@ -103,8 +103,14 @@ function useCursorList<T>(
     [queryKey, invalidate, refreshPages]
   );
   useEffect(() => {
-    if (dataKey.current !== queryKey) setState({ items: [], loading: false });
-    else setState((old) => ({ ...old, loading: false }));
+    if (dataKey.current !== queryKey) {
+      // Inactive tabs may switch scopes twice before the next request. Discard the
+      // cache marker together with the rows or a reopened picker will stay empty.
+      cacheKey.current = undefined;
+      dataKey.current = undefined;
+      loadedPages.current = 0;
+      setState({ items: [], loading: false });
+    } else setState((old) => ({ ...old, loading: false }));
     if (enabled && cacheKey.current !== queryKey) void request(false);
     return invalidate;
   }, [enabled, queryKey, request, invalidate]);

@@ -1,6 +1,7 @@
-import { Alert, Form, Input, InputNumber, Select, Switch } from 'antd';
-import { type ReactNode, useEffect, useState } from 'react';
+import { Alert, Button, Form, Input, InputNumber, Select, Switch } from 'antd';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { validateForm } from '../../shared/utils/formValidation';
 import type {
   AgentCapability,
@@ -28,7 +29,7 @@ export type PolicyEditorDrawerProps = {
   definitions: AgentDefinitionSummary[];
   capabilities: AgentCapability[];
   referencesFooter?: ReactNode;
-  loadDefinitionDetail: (definitionId: string) => Promise<AgentDefinitionDetail>;
+  loadDefinitionDetail: (definitionId: string, signal?: AbortSignal) => Promise<AgentDefinitionDetail>;
   onClose: () => void;
   onSaved: () => Promise<void>;
 };
@@ -56,9 +57,20 @@ export function PolicyEditorDrawer({
   const [current, setCurrent] = useState(0);
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
-  const [releaseOptions, setReleaseOptions] = useState<Array<{ value: string; label: string }>>([]);
+  const [releases, setReleases] = useState<{
+    definitionId: string;
+    options: Array<{ value: string; label: string }>;
+    error?: string;
+  }>();
+  const releaseField = useRef<HTMLDivElement>(null);
+  const focusAfterRetry = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  const definitionId = Form.useWatch('definitionId', form) as string | undefined;
   const targetScope = Form.useWatch('targetScope', form) as AgentPolicyScope | undefined;
   const creating = mode === 'create';
+  const selectedAgent = open && creating && targetScope === 'AGENT_RELEASE' ? definitionId : undefined;
+  const currentReleases = selectedAgent && releases?.definitionId === selectedAgent ? releases : undefined;
+  const waitingForTarget = Boolean(selectedAgent && !currentReleases?.options.length);
 
   useEffect(() => {
     if (!open) {
@@ -66,26 +78,58 @@ export function PolicyEditorDrawer({
     }
     setError(undefined);
     setCurrent(0);
-    setReleaseOptions([]);
+    focusAfterRetry.current = false;
+    form.resetFields();
     form.setFieldsValue(initialValues);
   }, [form, initialValues, open]);
 
-  async function handleDefinitionChange(definitionId: string) {
+  useEffect(() => {
+    setReleases(undefined);
+    if (!selectedAgent) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    loadDefinitionDetail(selectedAgent, signal).then((detail) => {
+      if (signal.aborted) return;
+      const options = detail.releases.map(release => ({
+        value: release.releaseId, label: `${release.releaseId} / #${release.releaseNo}`
+      }));
+      setReleases({ definitionId: selectedAgent, options });
+    }).catch((caught) => {
+      if (!signal.aborted) setReleases({
+        definitionId: selectedAgent, options: [],
+        error: caught instanceof Error ? caught.message : '读取发布版本失败'
+      });
+    });
+    return () => controller.abort();
+  }, [selectedAgent, loadDefinitionDetail, attempt]);
+
+  useEffect(() => {
+    if (!focusAfterRetry.current || !currentReleases) return;
+    focusAfterRetry.current = false;
+    const control = currentReleases.options.length ? '[role="combobox"]' : 'button';
+    focusDrawerResult(releaseField.current?.querySelector<HTMLElement>(control) ?? null);
+  }, [currentReleases]);
+
+  function resetTarget() {
+    focusAfterRetry.current = false;
+    setError(undefined);
     form.setFieldValue('scopeRefId', undefined);
-    const detail = await loadDefinitionDetail(definitionId);
-    setReleaseOptions(detail.releases.map((release) => ({
-      value: release.releaseId,
-      label: `${release.releaseId} / #${release.releaseNo}`
-    })));
   }
 
   async function handleNext() {
     setError(undefined);
     if (current === 0) {
       const values = form.getFieldsValue(true);
-      if ((values.targetScope === 'AGENT_RELEASE' || values.targetScope === 'CAPABILITY') && !values.scopeRefId) {
-        setError('请选择策略目标');
-        return;
+      if (creating && (values.targetScope === 'AGENT_RELEASE' || values.targetScope === 'CAPABILITY')) {
+        const isRelease = values.targetScope === 'AGENT_RELEASE';
+        const valid = isRelease
+          ? currentReleases?.options.some(option => option.value === values.scopeRefId)
+          : capabilities.some(item => item.capabilityVersionId === values.scopeRefId);
+        if (!valid) {
+          setError('请选择策略目标');
+          form.scrollToField(isRelease && !values.definitionId ? 'definitionId' : 'scopeRefId', { focus: true });
+          return;
+        }
       }
       setCurrent(1);
       return;
@@ -126,6 +170,7 @@ export function PolicyEditorDrawer({
       steps={STEPS}
       current={current}
       submitting={submitting}
+      nextDisabled={current === 0 && waitingForTarget}
       error={error}
       onClose={onClose}
       onBack={current > 0 ? () => setCurrent(0) : undefined}
@@ -142,24 +187,40 @@ export function PolicyEditorDrawer({
       <Form scrollToFirstError={{ focus: true }} form={form} layout="vertical">
         <div style={{ display: current === 0 ? 'block' : 'none' }}>
           <Form.Item label="策略范围" name="targetScope" rules={[{ required: true }]}>
-            <Select disabled={!creating} options={enumOptions(policyScopeLabels)} />
+            <Select disabled={!creating} options={enumOptions(policyScopeLabels)} onChange={() => {
+              form.setFieldValue('definitionId', undefined);
+              resetTarget();
+            }} />
           </Form.Item>
           {targetScope === 'AGENT_RELEASE' ? (
             <>
-              <Form.Item label="Agent Definition" name="definitionId">
+              {creating && <Form.Item label="Agent Definition" name="definitionId">
                 <Select
                   options={definitions.map((item) => ({ value: item.definitionId, label: `${item.name} (${item.code})` }))}
-                  onChange={(value) => void handleDefinitionChange(value)}
+                  onChange={resetTarget}
                 />
-              </Form.Item>
-              <Form.Item label="Release" name="scopeRefId">
-                <Select options={releaseOptions} />
-              </Form.Item>
+              </Form.Item>}
+              <div ref={releaseField}>
+                <Form.Item label="Release" name="scopeRefId">
+                  <Select disabled={!creating || !currentReleases?.options.length} loading={!!selectedAgent && !currentReleases}
+                    options={currentReleases?.options} onChange={() => setError(undefined)} />
+                </Form.Item>
+                {waitingForTarget && (currentReleases
+                  ? <Alert type={currentReleases.error ? 'error' : 'info'} showIcon
+                      message={currentReleases.error || '该 Agent 暂无发布版本'}
+                      action={<Button onClick={() => {
+                        focusAfterRetry.current = true;
+                        setAttempt(value => value + 1);
+                      }}>重试加载版本</Button>} />
+                  : <span role="status">正在加载发布版本…</span>)}
+              </div>
             </>
           ) : null}
           {targetScope === 'CAPABILITY' ? (
             <Form.Item label="能力版本" name="scopeRefId">
               <Select
+                disabled={!creating}
+                onChange={() => setError(undefined)}
                 options={capabilities.map((capability) => ({
                   value: capability.capabilityVersionId,
                   label: `${capability.capabilityCode} / v${capability.capabilityVersion}`

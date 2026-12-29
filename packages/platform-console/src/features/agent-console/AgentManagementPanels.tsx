@@ -292,7 +292,7 @@ export function PoliciesPanel({
         }
         columns={[
           { title: '策略', key: 'policy', render: (_, item) => (item.platform ? '平台硬策略' : item.policyCode) },
-          { title: '范围', key: 'scope', render: (_, item) => (item.platform ? 'PLATFORM' : item.targetScope) },
+          { title: '范围', key: 'scope', render: (_, item) => (item.platform ? 'PLATFORM' : [item.targetScope, item.scopeRefId].filter(Boolean).join(' / ')) },
           { title: '版本历史', key: 'history', render: (_, item) => !item.platform && item.targetScope && <MetadataVersionsAction
             identity={{ scope: item.targetScope === 'APP' ? 'APP' : 'TENANT', resourceType: 'AGENT_POLICY',
               resourceKey: [item.targetScope, item.scopeRefId, item.policyCode].filter(Boolean).join(':') }}

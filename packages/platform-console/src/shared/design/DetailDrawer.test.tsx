@@ -152,3 +152,26 @@ it('does not return to the opener after the next page control receives focus', a
     field.remove();
   }
 });
+
+it('brings the restored trigger back into view after a portaled picker scrolled the page', async () => {
+  const opener = document.createElement('button');
+  const reveal = vi.fn();
+  opener.scrollIntoView = reveal;
+  document.body.appendChild(opener);
+  try {
+    opener.focus();
+    const opened = vi.fn();
+    const content = (open: boolean) => (
+      <DetailDrawer open={open} title="新建策略" afterOpenChange={opened}>策略目标</DetailDrawer>
+    );
+    const view = renderWithDesign(content(true));
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(true));
+    vi.spyOn(opener, 'getBoundingClientRect').mockReturnValue({ top: -480, bottom: -436 } as DOMRect);
+    view.rerender(content(false));
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(false));
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(reveal).toHaveBeenCalledWith({ block: 'center', inline: 'nearest' });
+  } finally {
+    opener.remove();
+  }
+});

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { test, openMenu, choose, switchTenant } from './console';
+import { test, openMenu, choose, selectMenu, switchTenant } from './console';
+import { holdRead, interrupt } from './mockTransport';
 
 async function clearRunFilters(main: Locator) {
   const states = main.getByRole('combobox', { name: '运行状态' });
@@ -9,7 +10,13 @@ async function clearRunFilters(main: Locator) {
   return states;
 }
 async function agents(page: Page, tab = '运行调试') {
-  await openMenu(page, '/platform/agents');
+  if ((page.viewportSize()?.width ?? 1200) < 768) {
+    await page.getByRole('button', { name: '打开导航' }).click();
+    await page.getByRole('textbox', { name: '搜索导航' }).fill('Agent');
+    await page.getByRole('menuitem', { name: `Agent 控制台 · ${tab}`, exact: true }).click();
+  } else {
+    await openMenu(page, '/platform/agents');
+  }
   const main = page.locator('main');
   const drawer = page.getByRole('dialog').last();
   const area = (label: string) => main.getByRole('tab', { name: label }).click();
@@ -434,4 +441,168 @@ test('应用策略在同一应用的两个管理租户间实时共享，租户�
   await expect(drawer.getByRole('button', { name: '查看版本 3' })).toContainText('当前生效');
   await expect(drawer.getByRole('button', { name: '查看版本 2' })).toContainText('已退役');
   await expect(drawer.getByRole('button', { name: '查看版本 1' })).toContainText('已退役');
+});
+
+test('策略切换范围清空原目标，单独保存能力限制，编辑和历史不能串到另一个对象', async ({ consolePage: page }) => {
+  const { main, drawer, action, rows } = await agents(page, '策略与用量');
+  const field = (name: string) => drawer.getByRole('combobox', { name, exact: true });
+  await main.getByText('新建策略', { exact: true }).click();
+  const scope = drawer.getByRole('combobox', { name: '策略范围' });
+  await choose(page, scope, 'Agent Release');
+  await choose(page, field('Agent Definition'), '资料核对助手 (document-reviewer)');
+  await choose(page, field('Release'), '101 / #1');
+  await choose(page, scope, '能力版本');
+  await expect(drawer).not.toContainText('101');
+  await action('下一步').click();
+  await expect(drawer).toContainText('请选择策略目标');
+  await expect(field('能力版本')).toBeFocused();
+  await choose(page, field('能力版本'), 'document.lookup / v1');
+  await choose(page, scope, 'Agent Release');
+  await expect(drawer).not.toContainText('9101');
+  await action('下一步').click();
+  await expect(field('Agent Definition')).toBeFocused();
+  await choose(page, scope, '能力版本');
+  await choose(page, field('能力版本'), 'document.lookup / v1');
+  await action('下一步').click();
+  await choose(page, field('最低风险等级'), '可逆写入');
+  await choose(page, field('最低审批模式'), '双人审批');
+  await drawer.getByLabel('最大模型轮次').fill('8');
+  await drawer.getByLabel('最大写操作数').fill('2');
+  await action('完成').click();
+  await expect(drawer).toBeHidden();
+  const row = rows.filter({ hasText: 'CAPABILITY' }).filter({ hasText: '9101' });
+  await expect(row).toContainText('REVERSIBLE_WRITE');
+  await row.getByText('编辑', { exact: true }).click();
+  await expect(scope).toBeDisabled();
+  await expect(field('能力版本')).toBeDisabled();
+  await expect(drawer).toContainText('document.lookup / v1');
+  await action('下一步').click();
+  await expect(drawer.getByLabel('最大模型轮次')).toHaveValue('8');
+  await expect(drawer.getByLabel('最大写操作数')).toHaveValue('2');
+  await expect(drawer).toContainText('双人审批');
+  await action('取消').click();
+  await row.getByRole('button', { name: '版本历史' }).click();
+  await expect(drawer).toContainText('CAPABILITY:9101:RUNTIME');
+});
+
+test('策略发布版本按当前选择读取，加载失败可以重试，迟到的旧列表不能改变新选择', async ({ consolePage: page }) => {
+  const { main, drawer, action, rows } = await agents(page, '策略与用量');
+  await main.getByText('新建策略', { exact: true }).click();
+  await choose(page, drawer.getByRole('combobox', { name: '策略范围' }), 'Agent Release');
+  const target = drawer.getByRole('combobox', { name: 'Agent Definition' });
+  const release = drawer.getByRole('combobox', { name: 'Release', exact: true });
+  await interrupt(page, /\/agents\/1$/, 'send', 'GET');
+  await choose(page, target, '资料核对助手 (document-reviewer)');
+  const retry = action('重试加载版本');
+  await expect(retry).toBeVisible();
+  await expect(release).toBeDisabled();
+  const resume = await holdRead(page, /\/agents\/1$/);
+  await retry.click();
+  await expect(release).toBeDisabled();
+  await choose(page, target, '待办助手 (task-assistant)');
+  await choose(page, release, '201 / #1');
+  await resume();
+  await release.press('ArrowDown');
+  const options = await selectMenu(page, release);
+  await expect(options.getByTitle('201 / #1')).toBeVisible();
+  await expect(options.getByTitle('101 / #1')).toHaveCount(0);
+  await release.press('Escape');
+  await action('下一步').click();
+  await drawer.getByRole('switch').click();
+  await action('完成').click();
+  const row = rows.filter({ hasText: 'AGENT_RELEASE' }).filter({ hasText: '201' });
+  await expect(row).toContainText('停用');
+  await row.getByText('编辑', { exact: true }).click();
+  await expect(release).toBeDisabled();
+  await expect(drawer).toContainText('201');
+  await action('取消').click();
+  await expect(drawer).toBeHidden();
+});
+
+test('切到应用能力目录后仍可维护租户能力策略，返回目录保留应用筛选', async ({ consolePage: page }) => {
+  const { main, drawer, action, area, rows } = await agents(page, '能力与模型');
+  const filter = main.getByRole('combobox', { name: '能力范围' });
+  await choose(page, filter, 'APP');
+  await expect(rows.filter({ hasText: 'document.lookup' })).toHaveCount(1);
+  await expect(rows.filter({ hasText: 'tenant.task.lookup' })).toHaveCount(0);
+  await area('策略与用量');
+  await main.getByText('新建策略', { exact: true }).click();
+  await choose(page, drawer.getByRole('combobox', { name: '策略范围' }), '能力版本');
+  await choose(page, drawer.getByRole('combobox', { name: '能力版本' }), 'tenant.task.lookup / v1');
+  await action('下一步').click();
+  await action('完成').click();
+  await expect(drawer).toBeHidden();
+  await expect(rows.filter({ hasText: 'CAPABILITY' })).toContainText('9102');
+  await area('能力与模型');
+  await expect(
+    main.locator('.ant-select').filter({ has: page.getByRole('combobox', { name: '能力范围' }) })
+  ).toContainText('APP');
+  await expect(rows.filter({ hasText: 'document.lookup' })).toHaveCount(1);
+  await expect(rows.filter({ hasText: 'tenant.task.lookup' })).toHaveCount(0);
+});
+
+test('策略发布版本读取失败后原地重试将焦点交给新列表，关闭重开不会继续使用上次目标', async ({ consolePage: page }) => {
+  const { main, drawer, action } = await agents(page, '策略与用量');
+  const scope = drawer.getByRole('combobox', { name: '策略范围' });
+  const agent = drawer.getByRole('combobox', { name: 'Agent Definition' });
+  const release = drawer.getByRole('combobox', { name: 'Release', exact: true });
+  const add = main.getByText('新建策略', { exact: true });
+  await add.click();
+  await choose(page, scope, 'Agent Release');
+  await interrupt(page, /\/agents\/1$/, 'send', 'GET');
+  await choose(page, agent, '资料核对助手 (document-reviewer)');
+  await action('重试加载版本').press('Enter');
+  await expect(release).toBeEnabled();
+  await expect(release).toBeFocused();
+  await choose(page, release, '101 / #1');
+  await action('取消').click();
+  await expect(drawer).toBeHidden();
+  await add.click();
+  await choose(page, scope, 'Agent Release');
+  await expect(release).toBeDisabled();
+  await expect(drawer).not.toContainText('资料核对助手');
+  await expect(drawer).not.toContainText('101 / #1');
+});
+
+test('窄屏先看 APP 能力再新建租户策略，保存要回到可见入口，重开编辑保留目标名称', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 657, height: 989 });
+  const { main, drawer, action, area, rows } = await agents(page, '能力与模型');
+  await choose(page, main.getByRole('combobox', { name: '能力范围' }), 'APP');
+  await expect(rows.filter({ hasText: 'document.lookup' })).toHaveCount(1);
+  await expect(rows.filter({ hasText: 'tenant.task.lookup' })).toHaveCount(0);
+  await area('策略与用量');
+  const open = main.getByRole('button', { name: '新建策略' });
+  await open.click();
+  const scope = drawer.getByRole('combobox', { name: '策略范围' });
+  await choose(page, scope, 'Agent Release');
+  await choose(page, drawer.getByRole('combobox', { name: 'Agent Definition' }), '资料核对助手 (document-reviewer)');
+  await choose(page, drawer.getByRole('combobox', { name: 'Release', exact: true }), '101 / #1');
+  await choose(page, scope, '能力版本');
+  const capability = drawer.getByRole('combobox', { name: '能力版本' });
+  await action('下一步').click();
+  await expect(capability).toBeFocused();
+  await choose(page, capability, 'tenant.task.lookup / v1');
+  await action('下一步').click();
+  await choose(page, drawer.getByRole('combobox', { name: '最低风险等级' }), '可逆写入');
+  // Some embedded browsers center an option in the body portal, scrolling the page behind a fixed drawer.
+  const approval = drawer.getByRole('combobox', { name: '最低审批模式' });
+  await drawer.getByTitle('无需审批', { exact: true }).click();
+  const dual = (await selectMenu(page, approval)).getByTitle('双人审批', { exact: true });
+  await dual.evaluate((option) => option.scrollIntoView({ block: 'center' }));
+  await dual.click();
+  await expect(open).not.toBeInViewport();
+  await drawer.getByLabel('最大模型轮次').fill('8');
+  await drawer.getByLabel('最大写操作数').fill('2');
+  await action('完成').click();
+  await expect(drawer).toBeHidden();
+  await expect(open).toBeFocused();
+  await expect(open).toBeInViewport();
+  await open.click({ trial: true });
+  await rows.filter({ hasText: '9102' }).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(capability).toBeDisabled();
+  await expect(drawer).toContainText('tenant.task.lookup / v1');
+  await action('下一步').click();
+  await expect(drawer.getByLabel('最大写操作数')).toHaveValue('2');
+  await action('取消').click();
+  await expect(drawer).toBeHidden();
 });

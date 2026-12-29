@@ -103,8 +103,12 @@ export function DetailDrawer(props: DetailDrawerProps) {
           }
           return;
         }
-        if (focusTarget.current) queueMicrotask(() => {
-          if (!currentOpen.current) restoreOverlayFocus(focusTarget.current);
+        // rc-drawer uses preventScroll. A portaled Select can have scrolled the
+        // page while the drawer was fixed. Only reveal the trigger if it won focus.
+        queueMicrotask(() => {
+          if (currentOpen.current) return;
+          if (focusTarget.current) restoreOverlayFocus(focusTarget.current);
+          else if (trigger && document.activeElement === trigger) restoreOverlayFocus(() => trigger);
         });
       }}
     />
