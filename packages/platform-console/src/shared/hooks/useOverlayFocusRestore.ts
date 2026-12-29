@@ -20,7 +20,9 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
       (fallback && parent && (!element.isConnected || element.matches(':disabled')) &&
         doc.activeElement === parent.querySelector('[role="heading"][tabindex="-1"]'));
     const restore = () => {
-      if (cancelled() || session !== getAuthSessionVersion() || !needsFocus()) return;
+      if (cancelled() || session !== getAuthSessionVersion()) return;
+      // Modal focus restoration can precede afterClose without scrolling a reordered row into view.
+      if (doc.activeElement !== element && !needsFocus()) return;
       restoreOverlayFocus(() => element);
       if (parent && (!parent.isConnected || parent.closest('[hidden], [inert], [aria-hidden="true"]'))) return;
       if (needsFocus()) restoreOverlayFocus(fallback);

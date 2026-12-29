@@ -219,3 +219,25 @@ it('does not scroll back to the old row between a new pointer press and its clic
   await Promise.resolve();
   expect(view.second).toHaveFocus();
 });
+
+it('reveals an already refocused opener after a reordered row moves it above the viewport', async () => {
+  const { first, second } = setup();
+  const scrollIntoView = vi.fn();
+  first.scrollIntoView = scrollIntoView;
+  vi.spyOn(first, 'getBoundingClientRect').mockReturnValue({ top: -644, bottom: -612, left: 60, right: 150 } as DOMRect);
+  first.focus();
+  const resume = captureOverlayOpener();
+  // A portal can restore DOM focus with preventScroll before its afterClose callback.
+  second.focus();
+  first.focus({ preventScroll: true });
+  resume?.();
+  await Promise.resolve();
+  expect(first).toHaveFocus();
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', inline: 'nearest' });
+  scrollIntoView.mockClear();
+  second.focus();
+  resume?.();
+  await Promise.resolve();
+  expect(second).toHaveFocus();
+  expect(scrollIntoView).not.toHaveBeenCalled();
+});

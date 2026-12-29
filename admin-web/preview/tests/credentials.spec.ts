@@ -763,3 +763,34 @@ test('发布目标保留曾使用过的凭据归属，同一来源和环境可�
     versionNo: '0'
   });
 });
+
+for (const width of [390, 657, 1280]) {
+  test('凭据停用重新排序后同一行的启用按钮应在视口内，撤销后回列表 · ' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await page.getByRole('tab', { name: 'App 凭据' }).click();
+    const name = '演示服务账号';
+    const button = (action: string) => page.getByRole('button', { name: action + ' ' + name, exact: true });
+    const disable = button('停用');
+    const enable = button('启用');
+    const revoke = button('撤销');
+    await disable.click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(disable).toBeFocused();
+    await expect(disable).toBeInViewport();
+    await disable.press('Enter');
+    await dialog.getByRole('button', { name: '停用凭据' }).press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(enable).toBeFocused();
+    await expect(enable).toBeInViewport({ ratio: 1 });
+    await enable.press('Enter');
+    await dialog.getByRole('button', { name: '启用凭据' }).click();
+    await expect(disable).toBeFocused();
+    await expect(disable).toBeInViewport({ ratio: 1 });
+    await revoke.click();
+    await dialog.getByRole('button', { name: '撤销凭据' }).click();
+    await expect(revoke).toHaveCount(0);
+    await expect(page.getByRole('region', { name: '凭据列表' })).toBeFocused();
+    await expect(page.getByRole('row').filter({ hasText: name })).toContainText('已撤销');
+  });
+}
