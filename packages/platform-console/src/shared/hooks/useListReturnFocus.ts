@@ -1,0 +1,43 @@
+import { useEffect, useRef, type RefObject } from 'react';
+import { useLocation, useNavigationType } from 'react-router-dom';
+
+/** Opt-in links on a list can reappear after both the route and its page of rows load. */
+export function useListReturnFocus(root: RefObject<HTMLElement>, session: string | null) {
+  const location = useLocation();
+  const navigation = useNavigationType();
+  const previous = useRef({ location, session });
+  useEffect(() => {
+    const source = previous.current;
+    previous.current = { location, session };
+    if (session !== source.session || location.pathname === source.location.pathname) return;
+    if (navigation !== 'POP' && location.state?.restoreListLink !== true) return;
+    if (source.location.state?.returnTo !== location.pathname + location.search) return;
+
+    const main = root.current;
+    if (!main) return;
+    const doc = main.ownerDocument;
+    const destination = source.location.pathname + source.location.search;
+    const observer = new MutationObserver(findLink);
+    const interactions = ['focusin', 'pointerdown', 'keydown', 'wheel'] as const;
+    function stop() {
+      observer.disconnect();
+      for (const type of interactions) doc.removeEventListener(type, stop, true);
+    }
+    function findLink() {
+      const links = main?.querySelectorAll<HTMLAnchorElement>('a[data-list-entry]');
+      if (!links?.length) return;
+      stop();
+      if (doc.activeElement !== main && doc.activeElement !== doc.body) return;
+      const link = Array.from(links).find(item => item.dataset.listEntry === destination &&
+        !item.closest('[hidden], [inert], [aria-hidden="true"]'));
+      if (!link) return;
+      link.focus({ preventScroll: true });
+      link.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+    }
+
+    observer.observe(main, { childList: true, subtree: true });
+    for (const type of interactions) doc.addEventListener(type, stop, { capture: true, passive: true });
+    findLink();
+    return stop;
+  }, [location, navigation, root, session]);
+}

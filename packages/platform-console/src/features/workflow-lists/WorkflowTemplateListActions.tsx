@@ -63,7 +63,7 @@ export function WorkflowTemplateListActions({ template, designerPath, returnTo, 
   return (
     <Space size={12}>
       {canEdit || canPublish ? (
-        <Link to={designerPath} state={{ returnTo }}>
+        <Link to={designerPath} data-list-entry={designerPath} state={{ returnTo }}>
           {canEdit && template.latestStatus === 'DRAFT' ? '编辑草稿' : '查看模板'}
         </Link>
       ) : null}

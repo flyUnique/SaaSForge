@@ -4,6 +4,7 @@ import { NavigationMenu, NavigationSidebar, NavigationToggle, SkipToContent, use
 import { UserMenu } from './shared/design/UserMenu';
 import { useFeedback } from './shared/design/useFeedback';
 import { validateForm } from './shared/utils/formValidation';
+import { useListReturnFocus } from './shared/hooks/useListReturnFocus';
 import { useSubmissionLock } from './shared/hooks/useSubmissionLock';
 import { ArrowLeftOutlined, KeyOutlined, LockOutlined, LogoutOutlined } from '@ant-design/icons';
 import { Alert, Button, Empty, Form, Input, Layout, Modal, Space, Spin, Typography } from 'antd';
@@ -97,6 +98,7 @@ export function PlatformConsoleLayout({
   const isAccountSecurity = Boolean(matchPath(accountSecurityPath, location.pathname));
   const routeTitle = isAccountSecurity ? '账号安全' : activeMenu?.label ?? '控制台';
   const navigation = useConsoleNavigation(routeTitle);
+  useListReturnFocus(navigation.contentRef, sessionVersion);
   sessionRef.current = sessionVersion;
   const previousSession = useRef(sessionVersion);
   useEffect(() => {

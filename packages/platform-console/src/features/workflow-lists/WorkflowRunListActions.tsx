@@ -17,6 +17,7 @@ type Props = {
 
 export function WorkflowRunListActions({ run, returnTo, busy, onOpenFacts, onDispatch }: Props) {
   const confirmAction = useConfirmAction();
+  const runtimePath = `/platform/workflow-runs/${encodeURIComponent(run.runId)}/runtime`;
   const canRead = usePermission(['workflow:run:runtime-read']);
   const canDispatch = usePermission(['workflow:run:dispatch']);
   const items: ActionMenuItem[] = [];
@@ -37,7 +38,7 @@ export function WorkflowRunListActions({ run, returnTo, busy, onOpenFacts, onDis
   return (
     <Space size={12}>
       {canRead ? (
-        <Link to={`/platform/workflow-runs/${encodeURIComponent(run.runId)}/runtime`} state={{ returnTo }}>
+        <Link to={runtimePath} data-list-entry={runtimePath} state={{ returnTo }}>
           {run.status === 'ACTIVE' ? '查看 / 办理' : '查看'}
         </Link>
       ) : null}

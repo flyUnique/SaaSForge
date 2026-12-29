@@ -134,7 +134,7 @@ export function WorkflowTemplateDesignerPage() {
     }
   }
 
-  const guard = useDraftNavigationGuard(dirty || saving || publishing, () => navigate(returnTo), { pending: saving || publishing });
+  const guard = useDraftNavigationGuard(dirty || saving || publishing, () => navigate(returnTo, { state: { restoreListLink: true } }), { pending: saving || publishing });
   useEffect(() => { setHistoryRuntime(undefined); }, [draftKey]);
 
   useEffect(() => {

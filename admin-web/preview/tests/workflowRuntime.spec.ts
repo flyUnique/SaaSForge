@@ -746,3 +746,48 @@ test('执行记录在节点重试中改选其他节点，检查事件时切走�
   await expect(main).not.toContainText('已投票 0/1');
   await expect(check).toBeEnabled();
 });
+
+test('按申请审批筛选到第二页，办理返回和浏览器后退回到原行，等待期间手动切换焦点优先', async ({
+  consolePage: page
+}) => {
+  await openMenu(page, '/platform/workflow-runs');
+  const main = page.locator('main');
+  const template = main.getByRole('combobox', { name: /工作流模板/ });
+  await choose(page, template, '申请审批 · request-review');
+  await main.getByRole('button', { name: /查询/ }).click();
+  await expect(main.getByText('共 21 条', { exact: true })).toBeVisible();
+  await main.getByRole('listitem', { name: '2', exact: true }).click();
+  const row = main
+    .getByRole('row')
+    .filter({ has: page.getByRole('button', { name: '更多操作：运行 26', exact: true }) });
+  const link = row.getByRole('link', { name: '查看 / 办理' });
+  const back = main.getByRole('link', { name: '返回运行查询' });
+  await expect(link).toBeVisible();
+  const list = page.url();
+  expect(list).toContain('flowCode=request-review');
+  expect(list).toContain('pageNo=2');
+  for (const action of ['返回链接', '浏览器后退']) {
+    await link.press('Enter');
+    await expect(back).toBeVisible();
+    if (action === '返回链接') await back.press('Enter');
+    else await page.goBack();
+    await expect(page).toHaveURL(list);
+    await expect(link).toBeFocused();
+    await expect(link).toBeInViewport();
+    await expect(main.getByText('共 21 条', { exact: true })).toBeVisible();
+    await expect(main).toContainText('申请审批 · request-review');
+  }
+  await link.click();
+  await expect(back).toBeVisible();
+  const resume = await holdRead(page, /\/workflows\/runs$/);
+  const id = main.getByRole('textbox', { name: /运行 ID/ });
+  try {
+    await back.click();
+    await id.click();
+    await expect(link).toHaveCount(0);
+  } finally {
+    await resume();
+  }
+  await expect(link).toBeVisible();
+  await expect(id).toBeFocused();
+});

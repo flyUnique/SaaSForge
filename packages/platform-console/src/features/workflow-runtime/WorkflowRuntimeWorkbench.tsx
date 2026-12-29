@@ -50,7 +50,7 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
   // Multiple active forms share the data router's single blocker.
   const dirty = formProtection.size > 0;
   const pending = [...formProtection.values()].includes('pending');
-  const navigation = useDraftNavigationGuard(dirty, () => navigate(returnPath), { pending });
+  const navigation = useDraftNavigationGuard(dirty, () => navigate(returnPath, { state: { restoreListLink: true } }), { pending });
   const selectedKey = selection.type === 'node' ? selection.nodeKey : undefined;
   const selectedRun = selectWorkflowNodeRun(runtime?.nodeRuns ?? [], selectedKey, explicitNodeRunId);
   const selectedNodeRunId = selectedRun?.nodeRunId;
@@ -126,7 +126,7 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <Space style={{ width: '100%', justifyContent: 'space-between' }} wrap>
           <Space wrap>
-            <Link to={returnPath} className="console-return-link" onClick={event => {
+            <Link to={returnPath} state={{ restoreListLink: true }} className="console-return-link" onClick={event => {
               if (navigation.hasRouter || !dirty || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
               event.preventDefault();
               void navigation.onBack();

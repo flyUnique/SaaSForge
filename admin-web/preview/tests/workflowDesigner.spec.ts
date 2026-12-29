@@ -630,3 +630,26 @@ test('历史检查窄屏分页、失败重试和刷新保持面板内的操作�
   await expect(history).toBeHidden();
   await expect(button('检查历史运行')).toBeFocused();
 });
+
+test('窄屏浏览已发布流程后返回到原卡片的查看模板入口，筛选保留', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/workflow-templates');
+  await page.setViewportSize({ width: 390, height: 780 });
+  const main = page.locator('main');
+  await main.getByRole('button', { name: /筛选条件 · 应用共享/ }).click();
+  const keyword = main.getByRole('textbox', { name: '模板编码 / 名称' });
+  await keyword.fill('request-review');
+  await keyword.press('Enter');
+  await expect(main.getByRole('article')).toHaveCount(1);
+  const link = main.getByRole('link', { name: '查看模板', exact: true });
+  const before = page.url();
+  await link.press('Enter');
+  const back = main.getByRole('button', { name: '返回', exact: true });
+  await expect(back).toBeVisible();
+  await back.press('Enter');
+  await expect(page).toHaveURL(before);
+  await expect(main.getByRole('article')).toHaveCount(1);
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport();
+  await expect(link).toBeEnabled();
+  await link.click({ trial: true });
+});
