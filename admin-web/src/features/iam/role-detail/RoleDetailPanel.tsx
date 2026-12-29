@@ -275,6 +275,7 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
                   {permissionsError === 'failed' && <Alert type="error" showIcon message="角色功能权限加载失败，请重试。" />}
                   {permissionsLoading ? <Typography.Text type="secondary">正在加载权限...</Typography.Text> : !permissionsError && (
                     <Tree
+                      motion={false}
                       blockNode
                       selectable={false}
                       treeData={permissionTreeData()}

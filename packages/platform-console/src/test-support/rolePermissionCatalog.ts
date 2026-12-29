@@ -22,6 +22,6 @@ function toGroup(menu: Omit<MenuDefinition, 'icon' | 'description'>, directoryNa
     directoryName, menuKey: menu.key, menuName: menu.label,
     menuPermissionCodes: menu.children?.length ? [] : menu.requiredPermissions ?? (menu.permissionCode ? [menu.permissionCode] : []),
     actionPermissionCodes: menu.actionPermissionCodes ?? [],
-    children: menu.children?.map(child => toGroup(child, directoryName))
+    children: menu.children?.map(child => toGroup(child, directoryName)) ?? []
   };
 }

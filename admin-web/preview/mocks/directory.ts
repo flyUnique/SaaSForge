@@ -3,16 +3,12 @@ import type {
   IamTenantAppInitializationTemplateVersion
 } from '../../../packages/platform-console/src/shared/api/iamApi';
 import type { PermissionCatalog } from './security';
-import { demoAdminUserId, demoTenants } from './tenants';
+import { demoAdminUserId, demoTenants, type createTenantCatalog } from './tenants';
 import { searchAccounts, type TenantAccounts } from './tenantAccounts';
 import { dataScopeKey } from '../../../packages/platform-console/src/features/tenant-initialization/initializationModel';
 import { normalizeIamAudienceConfig } from '../../../packages/platform-console/src/features/messages/notificationRecipientModel';
-import {
-  businessMenuDefinitions,
-  platformMenuDefinitions,
-  type MenuDefinition
-} from '../../../packages/platform-console/src/iam/consoleMenuCatalog';
-import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import { createRoleMenuCatalog } from './roleMenuCatalog';
+import { MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
 const now = () => new Date().toISOString();
 const active = () => ({ status: 'ACTIVE', createdAt: now(), updatedAt: now() });
@@ -21,7 +17,7 @@ export function createDirectory(
   tenantId: string,
   permissionsFor: PermissionCatalog,
   appId: string,
-  catalog: TenantAccounts
+  catalog: TenantAccounts & Pick<ReturnType<typeof createTenantCatalog>, 'context'>
 ) {
   const sample = demoTenants.some((tenant) => tenant.tenantId === tenantId);
   const roster = catalog.members.get(tenantId) ?? new Map<string, string | null>();
@@ -72,7 +68,7 @@ export function createDirectory(
       scopeType
     }));
   const roleScopes = new Map<string, string[]>(sample ? [['102', ['21']]] : []);
-  type RoleAccess = Map<string, { revision: string; permissionIds: string[] }>;
+  type RoleAccess = Map<string, string[]>;
   const accessByApp = new Map<string, RoleAccess>();
   function permissionAccess(targetAppId: string) {
     let grants = accessByApp.get(targetAppId);
@@ -130,12 +126,9 @@ export function createDirectory(
     const selectedApp = permissionAccess(version.appId);
     let rolePermissionGrantCount = 0;
     for (const { roleId, id } of permissionGrants) {
-      const selection = selectedApp.get(roleId) ?? { revision: '1', permissionIds: [] };
-      if (selection.permissionIds.includes(id)) continue;
-      selectedApp.set(roleId, {
-        revision: String(Number(selection.revision) + 1),
-        permissionIds: [...selection.permissionIds, id]
-      });
+      const selection = selectedApp.get(roleId) ?? [];
+      if (selection.includes(id)) continue;
+      selectedApp.set(roleId, [...selection, id]);
       rolePermissionGrantCount++;
     }
     return {
@@ -146,34 +139,7 @@ export function createDirectory(
     };
   }
 
-  function menuCatalog(area: unknown) {
-    const allowed = area === 'BUSINESS' ? 'RUNTIME_CENTER' : 'PLATFORM_CONFIG';
-    const source: MenuDefinition[] = platformMenuDefinitions.filter(
-      (item) => item.consoleAreas?.includes(allowed) ?? item.consoleArea === allowed
-    );
-    if (area === 'BUSINESS') source.unshift(...businessMenuDefinitions);
-    const codes = new Set<string>();
-    const resources = new Set<string>();
-    function menu(item: MenuDefinition): Fields {
-      const menuPermissionCodes = item.requiredPermissions ?? (item.permissionCode ? [item.permissionCode] : []);
-      const actionPermissionCodes = item.actionPermissionCodes ?? [];
-      menuPermissionCodes.forEach((code) => resources.add(code.split(':').slice(0, -1).join(':')));
-      actionPermissionCodes.forEach((code) => codes.add(code));
-      return {
-        directoryName: item.group,
-        menuKey: item.key,
-        menuName: item.label,
-        menuPermissionCodes,
-        actionPermissionCodes,
-        children: item.children?.map(menu) ?? []
-      };
-    }
-    const menus = source.map(menu);
-    const directory = permissions.filter(
-      (item) => codes.has(String(item.permissionCode)) || resources.has(String(item.resourceCode))
-    );
-    return { menus, permissions: directory };
-  }
+  const menuCatalog = createRoleMenuCatalog(() => catalog.context(tenantId), appId, permissions);
   const users = catalog.accounts.filter((user) => roster.get(user.userId));
   const assignments = new Map(
     users.map((user, i) => [user.userId, new Set([i === 0 ? '101' : i === 1 ? '103' : '102'])])
@@ -277,7 +243,7 @@ export function createDirectory(
       (role) => role.status === 'ACTIVE' && assignments.get(userId)?.has(String(role.roleId))
     );
     const roleCodes = assigned.map((role) => String(role.roleCode));
-    const grants = new Set(assigned.flatMap((role) => access.get(String(role.roleId))?.permissionIds ?? []));
+    const grants = new Set(assigned.flatMap((role) => access.get(String(role.roleId)) ?? []));
     const permissionCodes = permissions
       .filter((item) => roleCodes.includes('SUPER_ADMIN') || grants.has(String(item.permissionId)))
       .map((item) => String(item.permissionCode));
@@ -440,26 +406,20 @@ export function createDirectory(
     }
     if (action === 'menu-permissions' || action === 'permissions') {
       const area = params.get('area') ?? body.area;
-      const selection = access.get(roleId) ?? { revision: '1', permissionIds: [] };
-      if (action === 'permissions' && method === 'GET') return selection.permissionIds;
-      const catalog = menuCatalog(area);
-      const available = new Set(catalog.permissions.map((item) => String(item.permissionId)));
+      const selection = access.get(roleId) ?? [];
+      if (action === 'permissions' && method === 'GET') return selection;
+      const view = menuCatalog(roleId, area, selection);
       if (method === 'POST') {
+        if (body.expectedRevision !== view.revision)
+          throw new MockFailure('角色权限或菜单目录已变更，请核对后重新保存', 409, 'IAM_ROLE_PERMISSIONS_CHANGED');
+        const available = new Set(view.permissions.map((item) => item.permissionId));
         const incoming = body.permissionIds as string[];
         if (incoming.some((id) => !available.has(id))) throw new MockFailure('所选权限不在当前授权目录中');
-        const retained = selection.permissionIds.filter((id) => !available.has(id));
-        access.set(roleId, {
-          revision: advance(selection.revision, body.expectedRevision),
-          permissionIds: [...new Set([...retained, ...incoming])]
-        });
+        const retained = selection.filter((id) => !available.has(id));
+        access.set(roleId, [...new Set([...retained, ...incoming])]);
         return null;
       }
-      return {
-        area,
-        ...catalog,
-        revision: selection.revision,
-        permissionIds: selection.permissionIds.filter((id) => available.has(id))
-      };
+      return view;
     }
     if (!['users', 'assignable-users', 'employees'].includes(action)) return;
     if (method === 'POST') {

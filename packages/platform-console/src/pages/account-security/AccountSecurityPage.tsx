@@ -1327,6 +1327,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
           ) : (
             <div style={{ maxHeight: 420, overflow: 'auto' }}>
               <Tree
+                motion={false}
                 blockNode
                 defaultExpandAll
                 selectable={false}

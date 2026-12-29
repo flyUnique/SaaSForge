@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { holdRead, interrupt } from './mockTransport';
-import { choose, openMenu, test } from './console';
+import { choose, login, openMenu, platform, test } from './console';
 
 test('组织树与员工分页，取消建档后重新创建，员工授权同步到角色用户列表', async ({ homePage: page }) => {
   await openMenu(page, '/rbac');
@@ -444,4 +444,64 @@ test('窄屏员工卡片键盘翻页，查看详情后返回原员工并翻回�
   await pager.locator('.ant-pagination-prev').press('Enter');
   await expect(open).toHaveCount(20);
   await expect(pager.locator('.ant-pagination-item-1')).toBeFocused();
+});
+
+for (const [tenant, route, runtime] of [
+  ['演示租户', '/rbac', false],
+  ['协作组织', '/rbac', true],
+  ['演示租户', '/platform/rbac', true]
+] as const) {
+  test(
+    '角色授权目录按租户和区域显示账号安全与流程菜单，保存后回显 · ' + tenant + ' ' + route,
+    async ({ entryPage: page }) => {
+      await login(page, tenant);
+      if (route === '/platform/rbac') await platform(page);
+      await openMenu(page, route);
+      const main = page.locator('main');
+      await main.getByRole('tab', { name: '角色管理' }).click();
+      const expand = async (name: RegExp) => main.getByRole('treeitem', { name }).locator('.ant-tree-switcher').click();
+      const account = main.getByLabel('账号安全', { exact: true });
+      const read = main.getByLabel('查看自己的 API Key', { exact: true });
+      const reset = main.getByLabel('重置自己的 API Key', { exact: true });
+      const open = async () => {
+        await main.locator('tr[data-row-key]:visible').filter({ hasText: 'MEMBER' }).getByText('配置权限').click();
+        await expand(/系统与权限/);
+        await expect(account).toBeVisible();
+        await expand(/账号安全/);
+        await expect(read).toBeVisible();
+      };
+      await open();
+      const workflows = main.getByRole('treeitem', { name: /流程与任务/ });
+      if (runtime) {
+        await expand(/流程与任务/);
+        await expect(main.getByLabel('定时任务', { exact: true })).toBeVisible();
+      } else await expect(workflows).toHaveCount(0);
+      await account.check();
+      await expect(read).toBeChecked();
+      await expect(reset).toBeDisabled();
+      await account.uncheck();
+      await read.check();
+      await expect(account).toHaveJSProperty('indeterminate', true);
+      await expect(reset).not.toBeChecked();
+      const save = main.getByRole('button', { name: '保存功能权限' });
+      await save.click();
+      await expect(save).toBeDisabled();
+      await main.getByRole('button', { name: '返回角色管理' }).click();
+      await open();
+      await expect(read).toBeChecked();
+      await expect(reset).not.toBeChecked();
+      await expect(account).toHaveJSProperty('indeterminate', true);
+    }
+  );
+}
+
+test('组织树快速收起再展开总部仍能按部门筛选', async ({ homePage: page }) => {
+  await openMenu(page, '/rbac');
+  const main = page.locator('main');
+  const root = main.getByRole('treeitem', { name: /总部/ });
+  await expect(root).toHaveAttribute('aria-expanded', 'true');
+  await root.locator('.ant-tree-switcher').dblclick();
+  await expect(root).toHaveAttribute('aria-expanded', 'true');
+  await main.locator('.ant-tree').getByText('研发部', { exact: true }).click();
+  await expect(main.locator('tr[data-row-key]:visible')).toHaveCount(7);
 });

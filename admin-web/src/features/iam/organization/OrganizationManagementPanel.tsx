@@ -434,6 +434,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
           <Spin spinning={orgLoading}>
             <div className="organization-management__tree">
               {orgUnits.length > 0 ? <Tree
+                motion={false}
                 blockNode
                 expandedKeys={expanded}
                 onExpand={keys => setExpanded(keys.map(String))}

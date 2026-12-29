@@ -881,3 +881,21 @@ test('权限登记目录保留真实动作分类、独立于菜单的权限及�
   await expect(main.getByRole('status')).toHaveText('共 0 条');
   await expect(main).toContainText('暂无权限点');
 });
+
+test('授权树快速收起再展开模块，保留已选动作及草稿', async ({ homePage: page }) => {
+  const { open, dialog, read, view, cancel } = await permissionPicker(page);
+  await open('回执只读');
+  await expect(view).toBeChecked();
+  await read.check();
+  const module = dialog.getByRole('treeitem', { name: /mcp 模块/ });
+  await expect(module).toHaveAttribute('aria-expanded', 'true');
+  await module.locator('.ant-tree-switcher').dblclick();
+  await expect(module).toHaveAttribute('aria-expanded', 'true');
+  await expect(read).toBeChecked();
+  await expect(view).toBeChecked();
+  await cancel.click();
+  await expect(dialog).toBeHidden();
+  await open('回执只读');
+  await expect(read).not.toBeChecked();
+  await expect(view).toBeChecked();
+});
