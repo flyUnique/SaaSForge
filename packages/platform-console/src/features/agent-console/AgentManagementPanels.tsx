@@ -1,6 +1,6 @@
 import { scopeLabels, stateLabels } from './agentEnumLabels';
 import { mcpAvailability } from './mcpAvailability';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { SkillPendingOperations } from './SkillPendingOperations';
 import { canWriteSkillScope } from './skillAccess';
 import { useAuth } from '../auth/AuthProvider';
@@ -178,10 +178,12 @@ export function SkillsMcpPanel({
   onDiscovery: (id: string) => void;
 }) {
   const auth = useAuth();
+  const skillTable = useRef<HTMLDivElement>(null);
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
-      {skills && !skillOpen && <SkillPendingOperations refresh={skills.refresh} />}
+      {skills && !skillOpen && <SkillPendingOperations refresh={skills.refresh} result={skillTable} />}
       {skills && <DataTableShell
+        regionRef={skillTable}
         recordLayout={{ title: 'skillName', status: 'metadataScope' }}
         title="Agent Skill"
         loading={skills.loading}

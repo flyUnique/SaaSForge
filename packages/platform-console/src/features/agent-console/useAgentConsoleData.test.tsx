@@ -199,4 +199,19 @@ describe('useAgentConsoleData', () => {
     expect(api.listAgentSkills).toHaveBeenLastCalledWith({ metadataScope: 'TENANT', pageSize: 50, afterDefinitionId: undefined });
   });
 
+  it('removes only the confirmed directory even if the next list read fails', async () => {
+    const keep = { definitionId: '1101' };
+    api.listAgentSkills.mockResolvedValueOnce({ items: [keep, { definitionId: '1201' }] })
+      .mockRejectedValueOnce(new Error('refresh unavailable'))
+      .mockResolvedValueOnce({ items: [keep] });
+    const view = renderHook(() => useAgentConsoleData({
+      ...base, access: { ...base.access, canMcp: false }, tab: 'skills-mcp', runStatuses: []
+    }));
+    await waitFor(() => expect(view.result.current.skills.items).toHaveLength(2));
+    await act(() => view.result.current.skills.refresh({ deletedKey: '1201' }));
+    expect(view.result.current.skills).toMatchObject({ items: [keep], loading: false, error: 'refresh unavailable' });
+    await act(() => view.result.current.skills.refresh());
+    expect(view.result.current.skills.items).toEqual([keep]);
+    expect(view.result.current.skills.error).toBeUndefined();
+  });
 });

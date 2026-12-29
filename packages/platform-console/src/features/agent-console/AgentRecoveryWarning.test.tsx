@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { createRef } from 'react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { clearAuthSession, replaceAuthSession } from '../../shared/api/authSessionStorage';
@@ -9,7 +10,7 @@ import { SkillPendingOperations } from './SkillPendingOperations';
 
 vi.mock('../auth/AuthProvider', () => ({
   useAuth: () => ({
-    isAuthenticated: true, rolesSet: new Set(), permissionsSet: new Set(['agent:skill:read', 'agent:skill:publish']),
+    isAuthenticated: true, rolesSet: new Set(), permissionsSet: new Set(['agent:skill:read', 'agent:skill:publish', 'agent:skill:delete']),
     me: { authMethod: 'BEARER', principal: { principalType: 'SYS_USER' }, tenant: { tenantType: 'ADMIN' },
       dataScopes: [{ resourceCode: 'agent:skill', scopeType: 'ALL' }] }
   })
@@ -105,9 +106,38 @@ it('preserves Skill entries while only showing actions allowed by the current se
   const entry = { ...intent, definitionId: '12', releaseId: '16', action: 'RETIRE' };
   saveSessionRecovery('agent-skill-operations', 'pending', [entry, false,
     { ...entry, action: 'ABANDON', idempotencyKey: 'not-permitted' }]);
-  renderWithDesign(<SkillPendingOperations refresh={vi.fn()} />);
+  renderWithDesign(<SkillPendingOperations refresh={vi.fn()} result={createRef<HTMLDivElement>()} />);
   await repair();
   expect(await screen.findByText(/版本 ID 16 的停用结果待核对/)).toBeVisible();
   expect(screen.queryByText(/废弃结果待核对/)).toBeNull();
   expect(get).not.toHaveBeenCalled();
+});
+
+it('queries the original Skill operation without repeating a delete and restores the results on confirmation', async () => {
+  const entry = { ...intent, definitionId: '12', action: 'DELETE_EMPTY' };
+  saveSessionRecovery('agent-skill-operations', 'pending', [entry]);
+  const result = createRef<HTMLDivElement>();
+  const refresh = vi.fn().mockResolvedValue(undefined);
+  get.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+    ok: true, json: async () => ({ success: true, data: {
+      ...entry, status: 'DELETED', operationId: '17', versionNo: '4', occurredAt: '2026-12-24T09:12:00Z'
+    } })
+  });
+  renderWithDesign(<>
+    <SkillPendingOperations refresh={refresh} result={result} />
+    <div ref={result} tabIndex={-1}>Skill 列表</div>
+  </>);
+  const retry = screen.getByRole('button', { name: '查询操作结果' });
+  retry.focus();
+  fireEvent.click(retry);
+  await waitFor(() => expect(retry).toHaveFocus());
+  expect(refresh).not.toHaveBeenCalled();
+  fireEvent.click(retry);
+  await waitFor(() => expect(result.current).toHaveFocus());
+  expect(refresh).toHaveBeenCalledWith({ deletedKey: '12' });
+  expect(get).toHaveBeenCalledTimes(2);
+  for (const [url, options] of get.mock.calls) {
+    expect(url).toContain('/agent-skills/operations/pending-action');
+    expect(options.method ?? 'GET').toBe('GET');
+  }
 });

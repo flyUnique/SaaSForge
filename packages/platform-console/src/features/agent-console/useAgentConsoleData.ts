@@ -5,12 +5,13 @@ import * as api from '../../shared/api/agentApi';
 import type { AgentConsoleAccess } from './agentConsoleAccess';
 
 type CursorPage<T> = { items: T[]; cursor?: string };
+export type ConsoleRefresh = { deletedKey: string };
 export type ConsoleList<T> = {
   items: T[];
   cursor?: string;
   loading: boolean;
   error?: string;
-  refresh: () => Promise<void>;
+  refresh: (change?: ConsoleRefresh) => Promise<void>;
   loadMore: () => Promise<void>;
 };
 
@@ -45,7 +46,7 @@ function useCursorList<T>(
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
   const request = useCallback(
-    async (append: boolean) => {
+    async (append: boolean, change?: ConsoleRefresh) => {
       if (!enabledRef.current) {
         if (!append) {
           invalidate();
@@ -59,7 +60,13 @@ function useCursorList<T>(
       if (append && (!previous.cursor || previous.loading)) return;
       const version = ++generation.current;
       inFlight.current = true;
-      setState((old) => ({ ...old, loading: true, error: undefined }));
+      // Remove a confirmed deletion before the drawer restores focus. A slow or failed
+      // refresh must not leave the removed row actionable.
+      const key = keyRef.current;
+      setState((old) => ({
+        ...old, loading: true, error: undefined,
+        items: change ? old.items.filter(item => key(item) !== change.deletedKey) : old.items
+      }));
       try {
         const keepPages = !append && refreshPages === 'loaded' && dataKey.current === queryKey;
         const count = keepPages ? Math.max(1, loadedPages.current) : 1;
@@ -116,7 +123,7 @@ function useCursorList<T>(
   }, [enabled, queryKey, request, invalidate]);
   return {
     ...state,
-    refresh: useCallback(() => request(false), [request]),
+    refresh: useCallback((change?: ConsoleRefresh) => request(false, change), [request]),
     loadMore: useCallback(() => request(true), [request])
   };
 }

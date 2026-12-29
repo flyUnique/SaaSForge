@@ -18,6 +18,7 @@ import { MetadataVersionsAction } from '../metadata-change/MetadataVersionsActio
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { canWriteSkillScope } from './skillAccess';
 import { releaseStatusLabel } from './agentEnumLabels';
+import type { ConsoleRefresh } from './useAgentConsoleData';
 import { SkillReleaseActions } from './SkillReleaseActions';
 
 type Props = {
@@ -26,7 +27,7 @@ type Props = {
   initialReleaseId?: string;
   allowManagement: boolean;
   onClose: () => void;
-  onUpdated?: () => void | Promise<void>;
+  onUpdated?: (change?: ConsoleRefresh) => void | Promise<void>;
 };
 
 export function SkillDetailDrawer(props: Props) {
@@ -154,7 +155,8 @@ function SkillDetail({ definitionId, initialReleaseId, allowManagement, onClose,
         : receipt.action === 'SECURITY_RETIRE' ? '已安全退役该版本' : '已停用该版本');
     }
     try {
-      await onUpdated?.();
+      if (receipt.status === 'DELETED') await onUpdated?.({ deletedKey: definitionId });
+      else await onUpdated?.();
     } catch {
       void feedback.message.warning('操作已完成，列表刷新失败，请刷新列表。');
     }

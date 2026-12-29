@@ -373,6 +373,7 @@ describe('SkillDetailDrawer', () => {
     fireEvent.click(await proceed('删除'));
     await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
     expect(updated).toHaveBeenCalledTimes(1);
+    expect(updated).toHaveBeenCalledWith({ deletedKey: '10' });
     expect(api.submitAgentSkillOperation).toHaveBeenCalledTimes(1);
     expect(api.getAgentSkillOperation).toHaveBeenCalledWith({
       definitionId: '10', expectedVersionNo: '7', metadataScope: 'TENANT', action: 'DELETE_EMPTY',

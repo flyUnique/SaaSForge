@@ -662,3 +662,63 @@ test('资源目录键盘翻页和停用保持焦点，从 Skill 详情删除后�
   await expect(back).toBeDisabled();
   await expect(next).toBeDisabled();
 });
+
+for (const width of [360, 1280]) {
+  test('删除空 Skill 目录后列表延迟刷新，焦点留在现有结果区 ' + width, async ({ consolePage: page }) => {
+    const { main, find, dialog, action } = await resources(page, 'Skill 与 MCP');
+    await page.setViewportSize({ width, height: 820 });
+    const table = main.getByRole('region', { name: 'Agent Skill', exact: true });
+    const row = find('office-21');
+    await row.getByText('版本与正文').click();
+    await action('删除空目录').click();
+    await dialog.getByLabel('操作原因', { exact: true }).fill('清理演示空目录');
+    await action('继续删除').click();
+    const resume = await holdRequest(page, /\/agent-skills$/, 'GET');
+    await action('确认删除').click();
+    await expect(table).toHaveAttribute('aria-busy', 'true');
+    await expect(dialog).toBeHidden();
+    await expect(row).toHaveCount(0);
+    await expect(table).toBeFocused();
+    const create = table.getByRole('button', { name: '创建 Skill' });
+    await expect(create).toBeInViewport();
+    if (width === 1280) await create.focus();
+    await resume();
+    await expect(table).toHaveAttribute('aria-busy', 'false');
+    await expect(row).toHaveCount(0);
+    await expect(width === 1280 ? create : table).toBeFocused();
+  });
+}
+
+test('Skill 删除回执晚到时可从列表核对，重试仅回读，成功后回到结果区', async ({ consolePage: page }) => {
+  const { main, find, dialog, action } = await resources(page, 'Skill 与 MCP');
+  const table = main.getByRole('region', { name: 'Agent Skill', exact: true });
+  const row = find('office-21');
+  await row.getByText('版本与正文').click();
+  await action('删除空目录').click();
+  await dialog.getByLabel('操作原因', { exact: true }).fill('清理无版本记录');
+  await action('继续删除').click();
+  const lookup = /\/agent-skills\/operations\/[^/]+$/;
+  await interrupt(page, lookup, 'send', 'GET');
+  await interrupt(page, /\/agent-skills\/\d+\/delete-empty$/, 'response');
+  await action('确认删除').click();
+  await expect(dialog).toContainText('请先查询操作结果');
+  await action('取消').click();
+  await action('关闭').first().click();
+  await action('放弃并关闭').click();
+  await expect(dialog).toBeHidden();
+  const check = main.getByRole('button', { name: '查询操作结果', exact: true });
+  await expect(check).toBeVisible();
+  await expect(row).toHaveCount(1);
+  await interrupt(page, lookup, 'send', 'GET');
+  await check.click();
+  await expect(check).toBeEnabled();
+  await expect(check).toBeFocused({ timeout: 3500 });
+  const resume = await holdRequest(page, /\/agent-skills$/, 'GET');
+  await check.click();
+  await expect(table).toHaveAttribute('aria-busy', 'true');
+  await expect(row).toHaveCount(0);
+  await expect(check).toBeHidden();
+  await resume();
+  await expect(table).toBeFocused({ timeout: 3500 });
+  await expect(table).toHaveAttribute('aria-busy', 'false');
+});
