@@ -1,9 +1,9 @@
 import { iamMembershipError, renderIamStatus } from '../IamPresentation';
-import { ActionPopconfirm, ResponsiveTable } from '@saasforge/platform-console';
+import { ActionPopconfirm, ConsolePagination, ResponsiveTable } from '@saasforge/platform-console';
 import { useEditorInteraction, usePageRequest, useSubmissionLock } from '@saasforge/platform-console';
 import { usePageFeedback } from '@saasforge/platform-console';
 
-import { Alert, Button, Card, Checkbox, Empty, Input, Modal, Pagination, Space } from 'antd';
+import { Alert, Button, Card, Checkbox, Empty, Input, type InputRef, Modal, Space } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
@@ -36,6 +36,7 @@ export function RoleUsersTab(props: RoleUsersTabProps) { return <RoleUsersConten
 
 function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
   const removeUserLock = useSubmissionLock();
+  const assignableSearch = useRef<InputRef>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const { message, feedbackError } = usePageFeedback();
   const [assignedKeyword, setAssignedKeyword] = useState('');
@@ -95,6 +96,14 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
       else next.delete(user.userId);
       return next;
     });
+  }
+
+  function removeSelection(user: IamRoleUser, trigger: HTMLElement) {
+    const row = trigger.closest('li');
+    const adjacent = row?.nextElementSibling ?? row?.previousElementSibling;
+    const target = adjacent?.querySelector('button') ?? assignableSearch.current;
+    target?.focus();
+    selectUser(user, false);
   }
 
   function openAddModal() {
@@ -237,7 +246,7 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
           {assignableError && <Alert type="error" showIcon message={assignableError}
             action={<Button onClick={() => void loadAssignableUsers()} disabled={addInteraction.pending}>重试</Button>} />}
           {mutationError && <Alert type="error" showIcon message={mutationError} />}
-          <Input.Search disabled={addInteraction.pending} aria-label="搜索可添加用户"
+          <Input.Search ref={assignableSearch} disabled={addInteraction.pending} aria-label="搜索可添加用户"
             allowClear
             placeholder="搜索可添加用户"
             value={assignableSearchValue}
@@ -252,7 +261,8 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
                 onChange={event => selectUser(user, event.target.checked)}>{recipientLabel(user)}</Checkbox>)}
             </Space> : <Empty description={assignableKeyword ? '没有匹配的用户' : '暂无可添加用户'} />
           )}
-          <Pagination
+          <ConsolePagination
+            loading={assignableLoading}
             current={assignablePage.pageNo}
             pageSize={assignablePage.pageSize}
             total={assignablePage.total}
@@ -266,7 +276,7 @@ function RoleUsersContent({ roleId, canGrantRole }: RoleUsersTabProps) {
               {[...selectedUsers.values()].map(user => <li key={user.userId}>
                 {recipientLabel(user)}
                 <Button type="link" size="small" aria-label={`取消选择 ${recipientLabel(user)}`}
-                  disabled={addInteraction.pending} onClick={() => selectUser(user, false)}>取消选择</Button>
+                  disabled={addInteraction.pending} onClick={event => removeSelection(user, event.currentTarget)}>取消选择</Button>
               </li>)}
             </ul>
           </>}

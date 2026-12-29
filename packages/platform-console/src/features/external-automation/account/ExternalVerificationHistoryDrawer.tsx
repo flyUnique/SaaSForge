@@ -1,4 +1,5 @@
-import { Alert, Button, Empty, Pagination, Space, Typography } from 'antd';
+import { ConsolePagination } from '../../../shared/design/ConsolePagination';
+import { Alert, Button, Empty, Space, Typography } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import type { ExternalSiteAccount } from '../../../entities/external-automation/types';
 import type { AsyncJobSummary } from '../../../entities/async-job/types';
@@ -35,7 +36,8 @@ export function ExternalVerificationHistoryDrawer({ account, onClose, onSelect }
         <Typography.Text>{job.status} · {job.createdAt}</Typography.Text>
         <Button onClick={() => onSelect(job.jobId)}>查看任务 {job.jobId}</Button>
       </Space>)}
-      {page && <Pagination current={pageNo} pageSize={20} total={page.total} showSizeChanger={false} onChange={setPageNo} showTotal={total => `共 ${total} 条验证任务`} />}
+      {(page || loading) && <ConsolePagination key="history-pagination" loading={loading} current={page?.pageNo}
+        pageSize={20} total={page?.total ?? 0} showSizeChanger={false} onChange={setPageNo} showTotal={total => `共 ${total} 条验证任务`} />}
     </Space>
   </DetailDrawer>;
 }

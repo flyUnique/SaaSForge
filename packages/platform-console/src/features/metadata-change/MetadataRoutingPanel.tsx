@@ -1,8 +1,9 @@
+import { ConsolePagination } from '../../shared/design/ConsolePagination';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
-import { Alert, Button, Card, Collapse, Descriptions, Empty, Input, InputNumber, Pagination, Radio, Select, Space, Spin, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Collapse, Descriptions, Empty, Input, InputNumber, Radio, Select, Space, Spin, Tag, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { MetadataIdentity } from '../../entities/metadata-change/types';
@@ -282,7 +283,7 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
             { title: '操作', key: 'actions', render: (_, row) => permissions.rollback && row.policy && row.revision !== policy?.currentRevision ? <ActionPopconfirm returnFocusTo={() => historyButton.current} title={`用修订 ${row.revision} 创建并激活新的策略？`} onConfirm={() => mutate('rollback', row.revision)}>
               <Button type="link" disabled={busy || dirty}>回滚至此规则</Button></ActionPopconfirm> : null }
           ]} />
-          <Pagination size="small" current={historyPage} total={historyTotal} pageSize={10} showSizeChanger={false} onChange={page => void loadHistory(page)} disabled={busy} />
+          <ConsolePagination loading={busy} size="small" current={historyPage} total={historyTotal} pageSize={10} showSizeChanger={false} onChange={page => void loadHistory(page)} disabled={busy} />
         </Card>}
       </Space>
     }]} />

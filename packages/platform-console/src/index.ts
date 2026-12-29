@@ -151,6 +151,7 @@ export { usePageRequest } from './shared/hooks/usePageRequest';
 export { usePagedOptions } from './shared/hooks/usePagedOptions';
 export { resourceSelectMenu } from './shared/ui/resourceSelectMenu';
 export { useRequestEpoch } from './shared/hooks/useRequestEpoch';
+export { ConsolePagination } from './shared/design/ConsolePagination';
 export { DetailDrawer } from './shared/design/DetailDrawer';
 export { lazyPage } from './shared/design/lazyPage';
 export { preloadRoutePage } from './routePreload';

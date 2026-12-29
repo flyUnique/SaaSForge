@@ -242,8 +242,9 @@ test('全局订阅分别翻到发送目标和固定修订第二页，翻回清�
   await pick('引用资源', '全局任务投递 (job-target)');
   await pick('固定修订', '修订 1 · 当前激活');
   await pick('消费者处理器', 'job-worker');
-  await resourcePage.getByText('2', { exact: true }).click();
+  await resourcePage.locator('.ant-pagination-next').press('Enter');
   await expect(fixed).toHaveCount(0);
+  await expect(resourcePage.locator('.ant-pagination-item-2')).toBeFocused();
   await expect(editor).not.toContainText('job-worker');
   await pick('引用资源', '全局审计投递 01 (audit-01)');
   await pick('固定修订', '修订 21 · 历史 / 草稿');
@@ -255,9 +256,11 @@ test('全局订阅分别翻到发送目标和固定修订第二页，翻回清�
   await expect(editor).toContainText('全局审计投递 01');
   await editor.getByRole('button', { name: '重试' }).click();
   await pick('固定修订', '修订 1 · 当前激活');
-  await revisionPage.getByText('1', { exact: true }).click();
+  await revisionPage.locator('.ant-pagination-prev').press('Enter');
   await expect(editor).not.toContainText('修订 1 · 当前激活');
-  await revisionPage.getByText('2', { exact: true }).click();
+  await expect(revisionPage.locator('.ant-pagination-item-1')).toBeFocused();
+  await revisionPage.locator('.ant-pagination-next').press('Enter');
+  await expect(revisionPage.locator('.ant-pagination-item-2')).toBeFocused();
   await pick('固定修订', '修订 1 · 当前激活');
   await pick('消费者处理器', 'audit-writer');
   await pick('初始位置', 'LATEST');

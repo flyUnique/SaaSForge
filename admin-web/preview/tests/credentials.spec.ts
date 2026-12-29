@@ -634,8 +634,9 @@ test('验证任务跨页刷新保留第二页，首条任务仍能打开，其�
   const jobs = history.getByRole('button', { name: /查看任务/ });
   await expect(jobs).toHaveCount(20);
   await expect(jobs.first()).toHaveText('查看任务 8021');
-  await history.getByTitle('2', { exact: true }).click();
+  await history.locator('.ant-pagination-next').press('Enter');
   await expect(jobs).toHaveCount(1);
+  await expect(history.locator('.ant-pagination-item-2')).toBeFocused();
   await history.getByRole('button', { name: '刷新验证记录' }).click();
   await expect(jobs).toHaveText(['查看任务 8001']);
   await jobs.click();

@@ -69,6 +69,24 @@ describe('ReportResourceDetailDrawer', () => {
     expect(screen.queryByRole('button', { name: /查看设计|继续编辑/ })).not.toBeInTheDocument();
   });
 
+  it('returns keyboard focus to the new page after the version pager disappears during loading', async () => {
+    const user = userEvent.setup();
+    const props = { report: report(), open: true, onClose: vi.fn() };
+    const onChange = vi.fn();
+    const { rerender } = render(<ReportResourceDetailDrawer {...props} versions={[version({ revisionNo: 21 })]}
+      pagination={{ current: 1, total: 21, onChange }} />);
+    const drawer = await screen.findByRole('dialog');
+    const next = drawer.querySelector<HTMLElement>('.ant-pagination-next')!;
+    next.focus();
+    await user.keyboard('{Enter}');
+    expect(onChange).toHaveBeenCalledWith(2, 20);
+    rerender(<ReportResourceDetailDrawer {...props} loading versions={[]} />);
+    expect(drawer.querySelector('.ant-pagination')).toBeNull();
+    rerender(<ReportResourceDetailDrawer {...props} versions={[version({ revisionNo: 1 })]}
+      pagination={{ current: 2, total: 21, onChange }} />);
+    expect(drawer.querySelector('.ant-pagination-item-2')).toHaveFocus();
+  });
+
   it('opens the current draft version from the version list for editing', async () => {
     const user = userEvent.setup();
     const onEditDraft = vi.fn();

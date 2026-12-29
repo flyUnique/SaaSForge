@@ -1,4 +1,5 @@
-import { Alert, Button, Form, Input, Pagination, Select, Space, Typography } from 'antd';
+import { ConsolePagination } from '../../shared/design/ConsolePagination';
+import { Alert, Button, Form, Input, Select, Space, Typography } from 'antd';
 import { useCallback, useMemo, useState } from 'react';
 
 import type { MessagingResource, MessagingRevision, MessagingScope } from '../../entities/messaging/types';
@@ -88,7 +89,8 @@ export function MessagingRevisionPicker({ kind, owner, onChange }: PickerProps) 
         onChange={id => selectRoot(roots.page.items.find(item => item.id === id))}
       />
     </Form.Item>
-    <Pagination
+    <ConsolePagination
+      loading={roots.loading}
       aria-label="引用资源分页"
       size="small"
       current={pageQuery.pageNo}
@@ -121,7 +123,8 @@ export function MessagingRevisionPicker({ kind, owner, onChange }: PickerProps) 
           }}
         />
       </Form.Item>
-      <Pagination
+      <ConsolePagination
+        loading={revisions.loading}
         aria-label="固定修订分页"
         size="small"
         current={revisionQuery.pageNo}

@@ -2,7 +2,7 @@ import { isAccountConflict, renderIamStatus } from '../IamPresentation';
 import { useListPosition } from '../useListPosition';
 import { MoreOutlined } from '@ant-design/icons';
 import {
-  ResponsiveTable, resourceSelectMenu, useEditorInteraction, usePagedOptions, usePageFeedback, usePageRequest,
+  ConsolePagination, ResponsiveTable, resourceSelectMenu, useEditorInteraction, usePagedOptions, usePageFeedback, usePageRequest,
   useRequestEpoch, useSubmissionLock
 } from '@saasforge/platform-console';
 import {
@@ -17,7 +17,6 @@ import {
   Input,
   List,
   Modal,
-  Pagination,
   Select,
   Space,
   Spin,
@@ -496,7 +495,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
               </List.Item>
             )}
           />
-          {total > 0 && <Pagination {...pagination} align="end" className="organization-management__pagination" />}
+          {(total > 0 || employeesLoading) && <ConsolePagination loading={employeesLoading} {...pagination} align="end" className="organization-management__pagination" />}
         </> : (
           <ResponsiveTable size="small"
             recordLayout={{ title: 'displayName', status: 'status' }}

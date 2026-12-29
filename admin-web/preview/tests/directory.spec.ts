@@ -425,3 +425,23 @@ test('新增部门选项读取失败可在弹窗重试，岗位失败不沿用�
   await expect(row).not.toContainText('成员');
   await expect(row.getByRole('button', { name: '设为主部门 运营部' })).toBeEnabled();
 });
+
+test('窄屏员工卡片键盘翻页，查看详情后返回原员工并翻回第一页', async ({ homePage: page }) => {
+  await openMenu(page, '/rbac');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const main = page.locator('main');
+  const open = main.getByRole('button', { name: '查看详情', exact: true });
+  await expect(open).toHaveCount(20);
+  const pager = main.locator('.organization-management__pagination');
+  await pager.locator('.ant-pagination-next').press('Enter');
+  await expect(open).toHaveCount(8);
+  await expect(pager.locator('.ant-pagination-item-2')).toBeFocused();
+  await open.first().press('Enter');
+  const back = main.getByRole('button', { name: '返回组织架构' });
+  await back.press('Enter');
+  await expect(back).toBeHidden();
+  await expect(open.first()).toBeFocused();
+  await pager.locator('.ant-pagination-prev').press('Enter');
+  await expect(open).toHaveCount(20);
+  await expect(pager.locator('.ant-pagination-item-1')).toBeFocused();
+});

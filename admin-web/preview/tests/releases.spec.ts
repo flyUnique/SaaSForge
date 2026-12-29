@@ -1230,8 +1230,9 @@ test('灰度修订历史翻页、取消和确认回滚会复原规则并回到�
   const card = main.locator('.ant-card').filter({ hasText: '策略修订历史' }).last();
   await expect(card.locator('tr[data-row-key]')).toHaveCount(10);
   await expect(history).toBeFocused();
-  await card.locator('.ant-pagination-item-2').click();
+  await card.locator('.ant-pagination-next').press('Enter');
   await expect(card.locator('tr[data-row-key]')).toHaveCount(2);
+  await expect(card.locator('.ant-pagination-item-2')).toBeFocused();
   const rollback = card.locator('tr[data-row-key="1"]').getByRole('button', { name: '回滚至此规则' });
   await rollback.click();
   await page.locator('.ant-popconfirm:visible').getByRole('button', { name: '取消' }).click();

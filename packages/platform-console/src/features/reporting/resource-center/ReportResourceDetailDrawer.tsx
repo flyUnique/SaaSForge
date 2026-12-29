@@ -1,5 +1,6 @@
+import { ConsolePagination } from '../../../shared/design/ConsolePagination';
 import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
-import { Alert, Button, Descriptions, Pagination, Space, Spin, Tag, Typography } from 'antd';
+import { Alert, Button, Descriptions, Space, Spin, Tag, Typography } from 'antd';
 
 import { useEffect, useState } from 'react';
 
@@ -112,7 +113,7 @@ export function ReportResourceDetailDrawer({
           ]}
         />
       )}
-      {pagination && pagination.total > 20 && <Pagination {...pagination} size="small" pageSize={20} showSizeChanger={false}
+      {(loading || pagination) && <ConsolePagination loading={loading} {...pagination} hideOnSinglePage size="small" pageSize={20} showSizeChanger={false}
         showTotal={total => `共 ${total} 条`} style={{ marginTop: 16 }} />}
     </Drawer>
   );
