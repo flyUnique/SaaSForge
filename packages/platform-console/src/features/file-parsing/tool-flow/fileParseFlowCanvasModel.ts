@@ -64,7 +64,7 @@ export type FlowCanvasEdge = {
   source: string;
   target: string;
   label?: string;
-  insertAfterKey?: string;
+  insertion?: { key: string; placement: 'before' | 'after' | 'inside' };
 };
 export type FlowCanvasProjection = {
   nodes: FlowCanvasNode[];
@@ -143,14 +143,14 @@ export function projectFileParseFlow(
       source: string,
       target: string,
       label?: string,
-      insertAfterKey?: string
+      insertion?: FlowCanvasEdge['insertion']
     ) => {
       result.edges.push({
         key: `${source}->${target}`,
         source,
         target,
         label,
-        insertAfterKey
+        insertion
       });
     };
     children.forEach((child, index) => {
@@ -178,9 +178,11 @@ export function projectFileParseFlow(
         branched || node.type === 'FOREACH' ? key : previous,
         child.entry,
         label,
-        node.type === 'SEQUENCE' && index > 0
-          ? keys.get(node.steps[index - 1]!)
-          : undefined
+        node.type !== 'SEQUENCE'
+          ? undefined
+          : index === 0
+            ? { key: child.entry, placement: 'before' }
+            : { key: keys.get(node.steps[index - 1]!), placement: 'after' }
       );
       if (branched) x += child.width + HORIZONTAL_GAP;
       else y += child.height + VERTICAL_GAP;
@@ -221,8 +223,15 @@ export function projectFileParseFlow(
       width: 128,
       height: 36
     });
-    if (!children.length) pushEdge(key, joinKey, '添加步骤');
-    else if (branched || node.type === 'FALLBACK')
+    if (!children.length) {
+      const emptyGroup = node.type === 'SEQUENCE';
+      pushEdge(
+        key,
+        joinKey,
+        emptyGroup ? '添加步骤' : undefined,
+        emptyGroup ? { key, placement: 'inside' } : undefined
+      );
+    } else if (branched || node.type === 'FALLBACK')
       children.forEach((child) =>
         pushEdge(
           child.exit,
@@ -235,7 +244,9 @@ export function projectFileParseFlow(
         previous,
         joinKey,
         node.type === 'FOREACH' ? '全部处理完成' : undefined,
-        node.type === 'SEQUENCE' ? keys.get(node.steps.at(-1)!) : undefined
+        node.type === 'SEQUENCE'
+          ? { key: keys.get(node.steps.at(-1)!), placement: 'after' }
+          : undefined
       );
     result.exit = joinKey;
     result.height = joinY + 36;

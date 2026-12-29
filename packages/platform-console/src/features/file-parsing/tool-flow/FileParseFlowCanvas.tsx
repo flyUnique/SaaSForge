@@ -1,4 +1,4 @@
-import { Graph, Shape, type Cell } from '@antv/x6';
+import { Graph, Shape, type Cell, type Edge } from '@antv/x6';
 import { Button, Tooltip } from 'antd';
 import {
   forwardRef,
@@ -22,7 +22,10 @@ type CardData = FlowCanvasNode & {
   selected: boolean;
   editable: boolean;
   onAdd: (anchor: FlowAddAnchor) => void;
-  onInsertAfter?: (anchor: FlowAddAnchor) => void;
+  shortcut?: {
+    placement: 'before' | 'after';
+    open: (anchor: FlowAddAnchor) => void;
+  };
   onSelect: () => void;
 };
 let registered = false;
@@ -87,15 +90,17 @@ function renderCard(cell: Cell) {
       event.stopPropagation();
       data.onAdd(anchor());
     });
-    const insertAfter = data.onInsertAfter;
-    if (insertAfter) {
-      add.title += ' · Shift + 回车在此步骤之后插入';
+    const { shortcut } = data;
+    if (shortcut) {
+      add.title += shortcut.placement === 'before'
+        ? ' · Shift + 回车在第一步之前插入'
+        : ' · Shift + 回车在此步骤之后插入';
       add.setAttribute('aria-keyshortcuts', 'Shift+Enter');
       add.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter' || !event.shiftKey) return;
         event.preventDefault();
         event.stopPropagation();
-        if (!event.repeat) insertAfter(anchor());
+        if (!event.repeat) shortcut.open(anchor());
       });
     }
     card.append(add);
@@ -116,7 +121,7 @@ export const FileParseFlowCanvas = forwardRef<
     onSelect: (key: string) => void;
     onAdd: (
       key: string,
-      placement: 'inside' | 'after',
+      placement: 'inside' | 'before' | 'after',
       anchor?: FlowAddAnchor
     ) => void;
   }
@@ -201,17 +206,23 @@ export const FileParseFlowCanvas = forwardRef<
     canvas.on('node:click', ({ node }) =>
       latest.current.onSelect(node.getData<CardData>().ownerKey)
     );
-    canvas.on('edge:dblclick', ({ edge, e }) => {
-      const key = edge.getData<{ insertAfterKey?: string }>()?.insertAfterKey;
-      if (!key || latest.current.disabled) return;
+    function openEdge(edge: Edge, point: { clientX: number; clientY: number }, action: 'click' | 'dblclick') {
+      const { disabled, projection, onAdd } = latest.current;
+      if (disabled) return;
+      const insertion = projection.edges.find((item) => item.key === edge.id)?.insertion;
+      if (!insertion) return;
+      // Empty groups have a visible “添加步骤” action. Bare sequence lines require a double click.
+      if (action !== (insertion.placement === 'inside' ? 'click' : 'dblclick')) return;
       const source = canvas.findViewByCell(edge.getSourceCellId());
       const trigger = source?.container.querySelector<HTMLButtonElement>('.file-parse-flow-card__add');
-      latest.current.onAdd(key, 'after', {
-        x: e.clientX + 8,
-        y: e.clientY,
+      onAdd(insertion.key, insertion.placement, {
+        x: point.clientX + 8,
+        y: point.clientY,
         trigger: trigger ?? undefined
       });
-    });
+    }
+    canvas.on('edge:click', ({ edge, e }) => openEdge(edge, e, 'click'));
+    canvas.on('edge:dblclick', ({ edge, e }) => openEdge(edge, e, 'dblclick'));
     canvas.on('scale', () => {
       followLayout.current = false;
       setScale(Math.round(canvas.zoom() * 100));
@@ -257,9 +268,9 @@ export const FileParseFlowCanvas = forwardRef<
       .getCells()
       .filter((cell) => !nodeIds.has(cell.id) && !edgeIds.has(cell.id))
       .forEach((cell) => cell.remove());
-    const insertions = new Map(projection.edges.map(edge => [edge.source, edge.insertAfterKey]));
+    const insertions = new Map(projection.edges.map(edge => [edge.source, edge.insertion]));
     for (const node of projection.nodes) {
-      const afterKey = insertions.get(node.key);
+      const insertion = insertions.get(node.key);
       const data: CardData = {
         ...node,
         selected: node.ownerKey === selected,
@@ -270,8 +281,11 @@ export const FileParseFlowCanvas = forwardRef<
           node.synthetic || node.type !== 'TOOL' ? 'inside' : 'after',
           anchor
         ),
-        onInsertAfter: afterKey
-          ? (anchor) => latest.current.onAdd(afterKey, 'after', anchor)
+        shortcut: insertion && insertion.placement !== 'inside'
+          ? {
+              placement: insertion.placement,
+              open: (anchor) => latest.current.onAdd(insertion.key, insertion.placement, anchor)
+            }
           : undefined
       };
       const cell = canvas.getCellById(node.key);
@@ -291,18 +305,29 @@ export const FileParseFlowCanvas = forwardRef<
       }
     }
     for (const edge of projection.edges) {
+      const cursor = edge.insertion && !disabled ? 'pointer' : 'default';
+      const action = cursor === 'pointer' && edge.insertion?.placement === 'inside';
       const labels = edge.label
         ? [
             {
               attrs: {
-                label: { text: edge.label, fontSize: 11, fill: '#64748b' },
-                body: { fill: '#f8fafc' }
+                label: {
+                  text: edge.label,
+                  fontSize: 11,
+                  fill: action ? '#2563eb' : '#64748b',
+                  cursor,
+                  pointerEvents: action ? 'all' : 'none'
+                },
+                body: { fill: '#f8fafc', cursor, pointerEvents: action ? 'all' : 'none' }
               }
             }
           ]
         : [];
       const existing = canvas.getCellById(edge.key);
-      if (existing?.isEdge()) existing.setLabels(labels);
+      if (existing?.isEdge()) {
+        existing.attr('wrap/cursor', cursor);
+        existing.setLabels(labels);
+      }
       if (!existing)
         canvas.addEdge({
           id: edge.key,
@@ -319,14 +344,14 @@ export const FileParseFlowCanvas = forwardRef<
           },
           connector: { name: 'rounded', args: { radius: 8 } },
           attrs: {
+            wrap: { cursor },
             line: {
               stroke: '#94a3b8',
               strokeWidth: 1.5,
               targetMarker: { name: 'block', width: 7, height: 6 }
             }
           },
-          labels,
-          data: { insertAfterKey: edge.insertAfterKey }
+          labels
         });
     }
     const signature = JSON.stringify([
@@ -406,7 +431,7 @@ export const FileParseFlowCanvas = forwardRef<
         </Button>
       </div>
       <span className="file-parse-flow-canvas-help">
-        拖动画布 · Ctrl/⌘ + 滚轮缩放 · 双击顺序连线插入
+        拖动画布 · Ctrl/⌘ + 滚轮缩放{!disabled && ' · 双击顺序连线插入'}
       </span>
     </div>
   );

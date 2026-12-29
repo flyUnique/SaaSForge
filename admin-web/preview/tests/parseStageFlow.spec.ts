@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { test, choose, openMenu } from './console';
 import { interrupt } from './mockTransport';
 import { readFileSync } from 'node:fs';
@@ -699,7 +699,7 @@ test('节点选择层无匹配项时正反向 Tab 留在搜索与关闭之间，
   await expect(button('重做')).toBeDisabled();
 });
 
-test('双击顺序连线能在两个步骤组间插入，Esc 和关闭回到来源，撤销重做保留顺序', async ({ consolePage: page }) => {
+async function twoSequenceSteps(page: Page) {
   const { flow, button } = await editFlow(page, true);
   const canvas = flow.getByRole('region', { name: /Flow 画布/ });
   const add = button('在 root 添加节点');
@@ -713,10 +713,8 @@ test('双击顺序连线能在两个步骤组间插入，Esc 和关闭回到来�
     await add.click();
     await chooseStep(step);
   }
-  const source = button('在 sequence_1 的顺序输出 添加节点');
-  const target = button('在 sequence_2 添加节点');
   const picker = flow.getByRole('dialog', { name: '选择 Flow 节点' });
-  async function openEdge() {
+  async function openEdge(source: Locator, target: Locator, description: string) {
     const from = await source.evaluate((el) => el.closest('.x6-node')!.getAttribute('data-cell-id'));
     const to = await target.evaluate((el) => el.closest('.x6-node')!.getAttribute('data-cell-id'));
     const edge = canvas.locator('.x6-edge[data-cell-id="' + from + '->' + to + '"] path[cursor="pointer"]');
@@ -731,11 +729,26 @@ test('双击顺序连线能在两个步骤组间插入，Esc 和关闭回到来�
     });
     expect(point.hit).toBe(true);
     await page.mouse.dblclick(point.x, point.y);
-    await expect(picker).toContainText('添加至 sequence_1 · 之后');
+    await expect(picker).toContainText('添加至 ' + description);
     await expect(picker.getByRole('searchbox')).toBeFocused();
   }
+  const order = async () =>
+    canvas
+      .getByRole('button', { name: /^在 sequence_\d+ 添加节点$/ })
+      .evaluateAll((buttons) =>
+        buttons
+          .sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y)
+          .map((b) => b.getAttribute('aria-label')?.split(' ')[1])
+      );
+  return { add, button, canvas, chooseStep, openEdge, order, picker };
+}
+
+test('双击顺序连线能在两个步骤组间插入，Esc 和关闭回到来源，撤销重做保留顺序', async ({ consolePage: page }) => {
+  const { button, chooseStep, openEdge, order, picker } = await twoSequenceSteps(page);
+  const source = button('在 sequence_1 的顺序输出 添加节点');
+  const target = button('在 sequence_2 添加节点');
   for (const action of ['Escape', '关闭']) {
-    await openEdge();
+    await openEdge(source, target, 'sequence_1 · 之后');
     if (action === 'Escape') await page.keyboard.press('Escape');
     else await button('关闭 Flow 节点选择器').click();
     await expect(picker).toBeHidden();
@@ -747,19 +760,58 @@ test('双击顺序连线能在两个步骤组间插入，Esc 和关闭回到来�
   await expect(picker).toContainText('添加至 sequence_1 · 之后');
   await page.keyboard.press('Escape');
   await expect(source).toBeFocused();
-  await openEdge();
+  await openEdge(source, target, 'sequence_1 · 之后');
   await chooseStep('sequence_3');
-  const order = async () =>
-    canvas
-      .getByRole('button', { name: /^在 sequence_\d+ 添加节点$/ })
-      .evaluateAll((buttons) =>
-        buttons
-          .sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y)
-          .map((b) => b.getAttribute('aria-label')?.split(' ')[1])
-      );
   await expect.poll(order).toEqual(['sequence_1', 'sequence_3', 'sequence_2']);
   await button('撤销').click();
   await expect.poll(order).toEqual(['sequence_1', 'sequence_2']);
   await button('重做').click();
   await expect.poll(order).toEqual(['sequence_1', 'sequence_3', 'sequence_2']);
+});
+
+test('双击入口连线与首个加号的快捷键均能在第一步之前插入，重做后首步仍可插入', async ({ consolePage: page }) => {
+  const { add, button, chooseStep, openEdge, order, picker } = await twoSequenceSteps(page);
+  await openEdge(add, button('在 sequence_1 添加节点'), 'sequence_1 · 之前');
+  await page.keyboard.press('Escape');
+  await expect(add).toBeFocused();
+  await expect(add).toHaveAttribute('aria-keyshortcuts', 'Shift+Enter');
+  await add.press('Shift+Enter');
+  await expect(picker).toContainText('添加至 sequence_1 · 之前');
+  await chooseStep('sequence_3');
+  const inserted = ['sequence_3', 'sequence_1', 'sequence_2'];
+  await expect.poll(order).toEqual(inserted);
+  await button('撤销').click();
+  await expect.poll(order).toEqual(['sequence_1', 'sequence_2']);
+  await button('重做').click();
+  await expect.poll(order).toEqual(inserted);
+  await openEdge(add, button('在 sequence_3 添加节点'), 'sequence_3 · 之前');
+  await page.keyboard.press('Escape');
+  await expect(add).toBeFocused();
+});
+
+test('点击空步骤组的添加步骤可插入组内，撤销恢复入口，不误入相邻组', async ({ consolePage: page }) => {
+  const { button, canvas, chooseStep, openEdge, order, picker } = await twoSequenceSteps(page);
+  const labels = canvas.getByText('添加步骤', { exact: true });
+  const first = button('在 sequence_1 添加节点');
+  const inner = button('在 sequence_3 添加节点');
+  await expect(labels).toHaveCount(2);
+  const clickLabel = async () => {
+    await labels.first().click({ position: { x: 5, y: 6 }, timeout: 3300 });
+    await expect(picker).toContainText('添加至 sequence_1 · 内部');
+    await expect(picker.getByRole('searchbox')).toBeFocused();
+  };
+  await clickLabel();
+  await page.keyboard.press('Escape');
+  await expect(first).toBeFocused();
+  await clickLabel();
+  await chooseStep('sequence_3');
+  await expect.poll(order).toEqual(['sequence_1', 'sequence_3', 'sequence_2']);
+  await openEdge(first, inner, 'sequence_3 · 之前');
+  await page.keyboard.press('Escape');
+  await expect(first).toBeFocused();
+  await button('撤销').click();
+  await expect(inner).toBeHidden();
+  await expect(labels).toHaveCount(2);
+  await first.press('Enter');
+  await expect(picker).toContainText('添加至 sequence_1 · 内部');
 });

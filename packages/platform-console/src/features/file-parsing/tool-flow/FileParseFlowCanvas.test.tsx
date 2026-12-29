@@ -27,6 +27,7 @@ type MockCell = {
   node: boolean;
   data: unknown;
   labels: unknown;
+  attr: ReturnType<typeof vi.fn>;
   position: ReturnType<typeof vi.fn>;
   size: ReturnType<typeof vi.fn>;
   isNode: () => boolean;
@@ -80,6 +81,7 @@ vi.mock('@antv/x6', () => ({
         node,
         data: value.data,
         labels: value.labels,
+        attr: vi.fn(),
         position: vi.fn(),
         size: vi.fn(),
         isNode: () => node,
@@ -294,6 +296,9 @@ it('exposes compact scope configuration and inside insertion while readonly scop
     keys = createFlowEditorKeys(),
     onSelect = vi.fn(),
     onAdd = vi.fn();
+  if (body.type !== 'SEQUENCE') throw Error('fixture');
+  const first = createFlowNode('TOOL', 'read');
+  body.steps = [first];
   const props = {
     projection: projectFileParseFlow(
       { schemaVersion: 'file-parse-tool-flow/v1' as const, body },
@@ -322,7 +327,17 @@ it('exposes compact scope configuration and inside insertion while readonly scop
     'inside',
     expect.anything()
   );
+  const add = card.querySelector('.file-parse-flow-card__add')!;
+  fireEvent.keyDown(add, { key: 'Enter', shiftKey: true });
+  expect(onAdd).toHaveBeenLastCalledWith(
+    keys.get(first),
+    'before',
+    expect.objectContaining({ trigger: add })
+  );
+  const edge = state.graphs[0]!.cells.get(props.projection.edges[0]!.key)!;
   view.rerender(<FileParseFlowCanvas {...props} disabled />);
+  expect(edge.attr).toHaveBeenLastCalledWith('wrap/cursor', 'default');
+  expect(view.queryByText(/双击顺序连线/)).toBeNull();
   const readonly = state.renderCard!({
     getData: () => state.graphs[0]!.cells.get(keys.get(body))!.data
   });

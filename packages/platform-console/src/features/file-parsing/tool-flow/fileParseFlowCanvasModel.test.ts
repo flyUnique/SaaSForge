@@ -45,6 +45,7 @@ it('projects branches and a synthetic merge without changing the logical Flow', 
   expect(
     projection.edges.filter((edge) => edge.label?.startsWith('分支'))
   ).toHaveLength(2);
+  expect(projection.edges.every((edge) => !edge.insertion)).toBe(true);
   expect(JSON.stringify(value)).toBe(before);
 });
 
@@ -111,10 +112,17 @@ it('uses compact default-order entries for root and iteration scopes without cha
     expect.objectContaining({
       source: `${keys.get(loop)}::join`,
       target: keys.get(root.steps[1]!),
-      insertAfterKey: keys.get(loop)
+      insertion: { key: keys.get(loop), placement: 'after' }
     })
   );
   expect(JSON.stringify(value)).toBe(before);
+  expect(projection.edges).toContainEqual(
+    expect.objectContaining({
+      source: keys.get(page),
+      target: keys.get(page.steps[0]!),
+      insertion: { key: keys.get(page.steps[0]!), placement: 'before' }
+    })
+  );
   expect(serializeFileParseFlowDefinition(value)).toBe(wireBefore);
 });
 
@@ -171,4 +179,32 @@ it('preserves explicit branch step groups and their output joins', () => {
       target: `${keys.get(body)}::join`
     })
   );
+});
+
+it('maps sequence entry, empty, intermediate and exit edges to their own logical insertion points', () => {
+  const root = createFlowNode('SEQUENCE', 'root'),
+    group = createFlowNode('SEQUENCE', 'group'),
+    empty = createFlowNode('SEQUENCE', 'empty'),
+    last = createFlowNode('TOOL', 'last');
+  if (root.type !== 'SEQUENCE' || group.type !== 'SEQUENCE')
+    throw Error('fixture');
+  root.steps = [group];
+  group.steps = [empty, last];
+  const keys = createFlowEditorKeys();
+  const { edges } = projectFileParseFlow(
+    { schemaVersion: 'file-parse-tool-flow/v1', body: root },
+    keys
+  );
+  const entry = (source: string, target: string) =>
+    edges.find((edge) => edge.source === source && edge.target === target)
+      ?.insertion;
+  const a = keys.get(root),
+    b = keys.get(group),
+    c = keys.get(empty),
+    d = keys.get(last);
+  expect(entry(a, b)).toEqual({ key: b, placement: 'before' });
+  expect(entry(b, c)).toEqual({ key: c, placement: 'before' });
+  expect(entry(c, c + '::join')).toEqual({ key: c, placement: 'inside' });
+  expect(entry(c + '::join', d)).toEqual({ key: c, placement: 'after' });
+  expect(entry(d, b + '::join')).toEqual({ key: d, placement: 'after' });
 });
