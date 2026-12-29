@@ -156,3 +156,32 @@ it('does not replace unsaved edits with a different save after an interrupted re
   expect(calls.saveContractTemplateVersion).toHaveBeenCalledTimes(1);
   expect(name).toHaveValue('My unsent choices');
 });
+
+it.each(['签署人授权', '印章'])('调试不拿备用%s替代已停用的默认项，失败后停止准备', async (missing) => {
+  calls.listContractTemplates.mockResolvedValue(page([{ ...template, currentPublishedVersionId: '101' }]));
+  const defaults = base.signingOptions;
+  const version = {
+    ...versions[1], status: 'PUBLISHED', validationStatus: 'VALID',
+    signingPolicy: { allowRuntimeSelection: false },
+    signingOptions: {
+      ...defaults,
+      signers: [...defaults.signers, { id: '3', signingAuthorizationId: '104', defaultOption: false }],
+      seals: [{ id: '4', sealProfileId: '105', defaultOption: true }, { id: '5', sealProfileId: '106', defaultOption: false }]
+    }
+  };
+  calls.listContractTemplateVersions.mockResolvedValue(page([version]));
+  calls.listSigningIdentities.mockResolvedValue({
+    entities: [{ id: '101', entityName: '甲方', status: 'ACTIVE' }],
+    signers: [{ id: '103', signerName: '经办人', status: 'ACTIVE' }],
+    authorizations: (missing === '印章' ? ['102', '104'] : ['104']).map((id) => ({
+      id, signingEntityId: '101', signerProfileId: '103', capacity: 'OPERATOR', authorizationStatus: 'ACTIVE'
+    })),
+    seals: [{ id: '106', signingEntityId: '101', status: 'ACTIVE' }]
+  });
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: '调试签署 Sample' }));
+  const drawer = within(await screen.findByRole('dialog', { name: '调试签署流程' }));
+  expect(await drawer.findByText(new RegExp('默认.*' + missing + '.*无法调试签署'))).toBeVisible();
+  expect(drawer.queryByText(/正在准备/)).not.toBeInTheDocument();
+  expect(drawer.queryByRole('button', { name: '开始调试签署' })).not.toBeInTheDocument();
+});

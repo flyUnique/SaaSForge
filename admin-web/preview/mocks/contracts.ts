@@ -139,7 +139,8 @@ export function createContractApplication(appId: string) {
     template: templates[0],
     version: original,
     entity: signing.directory.entities[0],
-    signer: signing.directory.signers[0]
+    signer: signing.directory.signers[0],
+    sealProfileId: signing.directory.seals[0].id
   });
   return { appId, templates, versions, signing, original, originalTitle, sample, next };
 }
@@ -421,7 +422,6 @@ function createInstances(
     });
   }
   const { signing, templates, versions, sample } = application;
-  const roles = signing.directory;
   let sequence = 6000;
   const next = () => String(++sequence);
   const list: Fields[] = [];
@@ -448,13 +448,10 @@ function createInstances(
       (row) => row.templateCode === body.contractTemplateCode && row.status === 'ACTIVE'
     );
     const version = record(versions, (row) => row.id === template.currentPublishedVersionId);
-    const entity = record(roles.entities, (row) => row.id === body.signingEntityId);
-    const auth = signing.requireSigningOptions(body);
-    const signer = record(roles.signers, (row) => row.id === auth.signerProfileId);
-    return { template, version, entity, signer };
+    return { template, version, ...signing.resolveSigningOptions(version, body) };
   }
   function create(body: Fields, status = 'GENERATED', selection = resolveSelection(body)) {
-    const { template, version, entity, signer } = selection;
+    const { template, version, entity, signer, sealProfileId } = selection;
     const id = next();
     const item = {
       id,
@@ -467,7 +464,7 @@ function createInstances(
       status,
       signingEntityId: entity.id,
       signerProfileId: signer.id,
-      sealProfileId: body.sealProfileId,
+      sealProfileId,
       variableSnapshot: structuredClone(body.variables as Fields),
       signingEntitySnapshot: structuredClone(entity),
       signerSnapshot: freezeSigners(
@@ -496,10 +493,7 @@ function createInstances(
         bizType: 'SERVICE',
         bizId: String(200 + i),
         contractTemplateCode: 'SERVICE',
-        variables: { customerName: i <= 2 ? '演示企业' : '演示企业 ' + i },
-        signingEntityId: '1101',
-        signingAuthorizationId: '1251',
-        sealProfileId: '1301'
+        variables: { customerName: i <= 2 ? '演示企业' : '演示企业 ' + i }
       },
       status,
       sample

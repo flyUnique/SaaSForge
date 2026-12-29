@@ -109,3 +109,55 @@ it('文档目录和版本归属按应用隔离，非上传租户修改映射不�
   expect(snapshot.template.source.fileTenantId).toBe('101');
   expect(snapshot.mappings).toContainEqual(expect.objectContaining({ mappingCode: 'STAFF', appId: '10' }));
 });
+
+it('创建时解析当前发布版的签署默认项，按模板、主体和运行时可选策略限制显式改选', async () => {
+  const app = createContractApplication('10');
+  const first = session(app, '101');
+  const peer = session(app, '102');
+  const url = '/contracts/instances';
+  const request = {
+    contractTemplateCode: 'SERVICE',
+    bizType: 'SERVICE',
+    bizId: '210',
+    variables: {},
+    idempotencyKey: 'contract-210'
+  };
+  const { authorizations, seals } = app.signing.directory;
+  authorizations.push({ ...authorizations[0], id: '1252', capacity: 'REPRESENTATIVE' });
+  seals.push({ ...seals[0], id: '1302', sealName: '备用签约章' });
+  const defaults = { signingEntityId: '1101', signingAuthorizationId: '1251', sealProfileId: '1301' };
+  const change = (values: Fields) => first(url, 'POST', { ...request, ...defaults, ...values });
+  await expect(change({ signingAuthorizationId: '1252' })).rejects.toThrow('发布版本');
+  await expect(change({ sealProfileId: '1302' })).rejects.toThrow('发布版本');
+  await expect(change({ signingEntityId: '1102' })).rejects.toThrow('发布版本');
+  const options = app.original.signingOptions as Record<string, Fields[]>;
+  options.signers.push({ signingAuthorizationId: '1252', defaultOption: false });
+  options.seals.push({ sealProfileId: '1302', defaultOption: false });
+  const policy = app.original.signingPolicy as Fields;
+  policy.allowRuntimeSelection = false;
+  await expect(change({ signingAuthorizationId: '1252' })).rejects.toThrow('默认');
+  await expect(change({ sealProfileId: '1302' })).rejects.toThrow('默认');
+  await expect(first(url)).resolves.toMatchObject({ total: '2' });
+  const created = await first(url, 'POST', request);
+  expect(created).toMatchObject({ contractInstanceId: '6003', status: 'SIGNING' });
+  expect(await first(url + '/6003')).toMatchObject({
+    signingEntityId: '1101',
+    signerProfileId: '1201',
+    sealProfileId: '1301'
+  });
+  policy.allowRuntimeSelection = true;
+  const alternate = { ...request, signingAuthorizationId: '1252', sealProfileId: '1302' };
+  const chosen = await peer(url, 'POST', alternate);
+  expect(await peer(url + '/' + chosen.contractInstanceId)).toMatchObject({
+    sealProfileId: '1302',
+    status: 'GENERATED'
+  });
+  await peer('/contracts/signing-identities/authorizations/1251/disable', 'POST', { versionNo: '1' });
+  await expect(first(url, 'POST', request)).resolves.toEqual(created);
+  await expect(change({ idempotencyKey: 'late' })).rejects.toThrow('授权');
+  await expect(first(url, 'POST', { ...request, idempotencyKey: 'late' })).rejects.toThrow('授权');
+  await expect(first(url)).resolves.toMatchObject({ total: '3' });
+  await expect(session(createContractApplication('20'), '101')(url, 'POST', request)).resolves.toMatchObject({
+    status: 'SIGNING'
+  });
+});

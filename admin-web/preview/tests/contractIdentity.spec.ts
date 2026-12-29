@@ -142,7 +142,7 @@ test('已停用档案的历史授权仍可撤销，但不能拿来检查就绪�
   await dialog.getByText('取消', { exact: true }).click();
   await main.getByRole('tab', { name: '合同模板' }).click();
   await button('调试签署 服务协议').click();
-  await expect(dialog).toContainText('发布版本缺少默认我方签署人授权');
+  await expect(dialog).toContainText('发布版本的默认我方签署人授权不可用');
   await dialog.press('Escape');
   await expect(dialog).toBeHidden();
   await main.getByRole('tab', { name: '签署身份' }).click();
@@ -417,3 +417,58 @@ test('切换租户后共用签署主体和 eSign 绑定，停用后不能沿用�
   await expect(dialog).toContainText('无法调试签署');
   await expect(dialog.getByRole('button', { name: '开始调试签署' })).toHaveCount(0);
 });
+
+for (const missing of ['签署人授权', '印章'] as const) {
+  test('发布版默认' + missing + '停用后不能拿另一已勾选项调试，也不遗留准备状态', async ({ consolePage: page }) => {
+    const { main, button, dialog, submit, fill, confirmDisable } = await identities(page);
+    await button('新增授权').click();
+    await choose(page, dialog.getByRole('combobox', { name: '授权身份' }), '授权代表');
+    await submit();
+    await expect(dialog).toBeHidden();
+    await button('新增印章').click();
+    await fill('sealCode', 'BACKUP');
+    await fill('sealName', '备用签约章');
+    await fill('purpose', 'COMPANY_SEAL');
+    await submit();
+    await expect(dialog).toBeHidden();
+    const area = (name: string) => main.getByRole('tab', { name }).click();
+    await area('合同模板');
+    await button('管理版本 服务协议').click();
+    await page.getByText('新建草稿版本', { exact: true }).click();
+    const editor = page.getByRole('dialog', { name: /版本工作区/ });
+    const runtime = editor.getByRole('checkbox', { name: /允许业务发起/ });
+    await expect(runtime).toBeChecked();
+    await runtime.uncheck();
+    for (const field of [
+      editor.getByRole('checkbox', { name: /李言.*授权代表/ }),
+      editor.getByRole('checkbox', { name: '备用签约章' })
+    ]) {
+      await field.click();
+      await expect(field).toBeChecked();
+    }
+    await expect(runtime).not.toBeChecked();
+    for (const name of ['保存草稿', '后端校验', '发布版本']) await editor.getByRole('button', { name }).click();
+    await expect(editor).toContainText('已发布版本只读');
+    await expect(editor).toContainText('李言 / 经办人（默认）');
+    await expect(editor).toContainText('公司印（默认）');
+    await editor.getByRole('button', { name: '关闭版本工作区' }).click();
+    await expect(dialog).toBeHidden();
+    await area('签署身份');
+    const target = button(missing === '印章' ? '停用印章 公司印' : '停用签署授权 1251');
+    await target.click();
+    await confirmDisable();
+    await expect(target).toHaveCount(0);
+    await area('合同模板');
+    const open = button('调试签署 服务协议');
+    await open.click();
+    await expect(dialog).toContainText('默认我方' + missing + '不可用');
+    await expect(dialog).not.toContainText('正在准备');
+    await expect(dialog.getByRole('button', { name: '开始调试签署' })).toHaveCount(0);
+    await dialog.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
+    await area('合同实例');
+    await expect(main).toContainText('CT-6002');
+    await expect(main).not.toContainText('CT-6003');
+  });
+}

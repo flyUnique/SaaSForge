@@ -1226,9 +1226,9 @@ export function ContractTemplatePanel() {
             {debugRun.error ? <Alert type="error" showIcon message={debugRun.error} /> : null}
             {debugRun.createResult ? debugSigningDetail(debugRun) : debugRun.preparedPayload ? (
               debugSigningCounterpartyForm(debugRun)
-            ) : (
+            ) : debugRun.creating ? (
               <Typography.Text type="secondary">正在准备调试签署参数...</Typography.Text>
-            )}
+            ) : null}
           </Space>
         </Spin>
       </Drawer>
@@ -2089,7 +2089,7 @@ function buildDebugContractInstancePayload(
   identities: ContractSigningIdentityCatalog
 ): CreateContractInstancePayload {
   const timestamp = Date.now();
-  const signingEntityId = resolveDefaultSigningEntityId(version);
+  const signingEntityId = resolveDefaultSigningEntityId(version, identities);
   const signingAuthorizationId = resolveDefaultSigningAuthorizationId(version, identities, signingEntityId);
   const sealProfileId = resolveDefaultSealProfileId(version, identities, signingEntityId);
   return {
@@ -2105,13 +2105,15 @@ function buildDebugContractInstancePayload(
   };
 }
 
-function resolveDefaultSigningEntityId(version: ContractTemplateVersion) {
-  const option = version.signingOptions.entities.find((item) => item.defaultOption)
-    ?? version.signingOptions.entities[0];
-  if (!option?.signingEntityId) {
-    throw new Error('发布版本缺少默认我方签署主体，无法调试签署');
+function resolveDefaultSigningEntityId(
+  version: ContractTemplateVersion,
+  identities: ContractSigningIdentityCatalog
+) {
+  const defaults = version.signingOptions.entities.filter((item) => item.defaultOption);
+  if (defaults.length !== 1 || !identities.entities.some((entity) => entity.id === defaults[0].signingEntityId)) {
+    throw new Error('发布版本的默认我方签署主体不可用，无法调试签署。请检查主体状态和发布配置。');
   }
-  return option.signingEntityId;
+  return defaults[0].signingEntityId;
 }
 
 function resolveDefaultSigningAuthorizationId(
@@ -2120,14 +2122,13 @@ function resolveDefaultSigningAuthorizationId(
   signingEntityId: string
 ) {
   const authorizationById = new Map(identities.authorizations.map((item) => [item.id, item]));
-  const compatible = version.signingOptions.signers.filter((option) => (
-    authorizationById.get(option.signingAuthorizationId)?.signingEntityId === signingEntityId
+  const defaults = version.signingOptions.signers.filter((option) => (
+    option.defaultOption && authorizationById.get(option.signingAuthorizationId)?.signingEntityId === signingEntityId
   ));
-  const option = compatible.find((item) => item.defaultOption) ?? compatible[0];
-  if (!option?.signingAuthorizationId) {
-    throw new Error('发布版本缺少默认我方签署人授权，无法调试签署');
+  if (defaults.length !== 1) {
+    throw new Error('发布版本的默认我方签署人授权不可用，无法调试签署。请检查授权有效期和签署人状态。');
   }
-  return option.signingAuthorizationId;
+  return defaults[0].signingAuthorizationId;
 }
 
 function resolveDefaultSealProfileId(
@@ -2143,14 +2144,14 @@ function resolveDefaultSealProfileId(
       && Object.values(field.actionsBySignerType).includes('ORG_SEAL')
   ));
   const sealById = new Map(identities.seals.map((item) => [item.id, item]));
-  const compatible = version.signingOptions.seals.filter((option) => (
-    sealById.get(option.sealProfileId)?.signingEntityId === signingEntityId
-  ));
-  const option = compatible.find((item) => item.defaultOption) ?? compatible[0];
-  if (requiresOrganizationSeal && !option?.sealProfileId) {
-    throw new Error('发布版本缺少默认我方印章，无法调试签署');
+  const defaults = version.signingOptions.seals.filter((option) => option.defaultOption);
+  const matches = defaults.filter((option) => sealById.get(option.sealProfileId)?.signingEntityId === signingEntityId);
+  // When the request omits the seal, the server loads all declared default seals before matching the entity.
+  const unavailable = defaults.some((option) => !sealById.has(option.sealProfileId));
+  if (matches.length > 1 || (!matches.length && (requiresOrganizationSeal || unavailable))) {
+    throw new Error('发布版本的默认我方印章不可用，无法调试签署。请检查印章状态和发布配置。');
   }
-  return option?.sealProfileId;
+  return matches[0]?.sealProfileId;
 }
 
 function buildDebugBusinessSigners(

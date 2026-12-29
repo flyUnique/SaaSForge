@@ -1,3 +1,4 @@
+import type { ContractTemplateSigningOptions } from '../../../packages/platform-console/src/entities/contract/types';
 import { isoInstantNanos } from '../../../packages/platform-console/src/shared/utils/isoInstant';
 import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
@@ -134,25 +135,50 @@ export function createSigning() {
   }
   const activeProfile = (kind: string, id: unknown) =>
     directory[kind].some((row) => row.id === id && row.status === 'ACTIVE');
-  function requireSigningOptions(input: Fields) {
-    const grant = directory.authorizations.find((row) => row.id === input.signingAuthorizationId);
-    if (
-      !activeProfile('entities', input.signingEntityId) ||
-      !grant ||
-      grant.signingEntityId !== input.signingEntityId ||
-      !activeProfile('signers', grant.signerProfileId) ||
-      !effectiveGrant(grant, Date.now())
+  function resolveSigningOptions(version: Fields, input: Fields) {
+    const policy = version.signingPolicy as Fields | undefined;
+    if (version.status !== 'PUBLISHED' || !policy) throw new MockFailure('请先发布完整的签署配置');
+    const options = version.signingOptions as ContractTemplateSigningOptions;
+    const allowed = <T extends { defaultOption: boolean }>(
+      rows: T[],
+      id: unknown,
+      getId: (row: T) => string,
+      label: string
+    ) => {
+      if (id == null) return rows.filter((row) => row.defaultOption);
+      const selection = rows.find((row) => getId(row) === id);
+      if (!selection) throw new MockFailure('发布版本未允许该' + label);
+      if (!policy.allowRuntimeSelection && !selection.defaultOption)
+        throw new MockFailure('发布版本只允许使用默认' + label);
+      return [selection];
+    };
+    const entities = allowed(options.entities, input.signingEntityId, (row) => row.signingEntityId, '签署主体');
+    const entity = directory.entities.find((row) => row.id === entities[0]?.signingEntityId && row.status === 'ACTIVE');
+    if (entities.length !== 1 || !entity) throw new MockFailure('请选择有效的签署主体');
+
+    const grants = allowed(
+      options.signers,
+      input.signingAuthorizationId,
+      (row) => row.signingAuthorizationId,
+      '签署人授权'
     )
-      throw new MockFailure('请选择有效的签署主体和签署人授权');
-    if (
-      input.sealProfileId &&
-      !directory.seals.some(
-        (item) =>
-          item.id === input.sealProfileId && item.signingEntityId === input.signingEntityId && item.status === 'ACTIVE'
-      )
-    )
-      throw new MockFailure('请选择该主体下已启用的印章');
-    return grant;
+      .map((option) => record(directory.authorizations, (row) => row.id === option.signingAuthorizationId))
+      .filter((row) => row.signingEntityId === entity.id);
+    if (grants.length !== 1 || !effectiveGrant(grants[0], Date.now()))
+      throw new MockFailure('请选择该主体下仍在有效期内的签署人授权');
+    const signer = directory.signers.find((row) => row.id === grants[0].signerProfileId && row.status === 'ACTIVE');
+    if (!signer) throw new MockFailure('签署人不存在或已停用');
+
+    const seals = allowed(options.seals, input.sealProfileId, (row) => row.sealProfileId, '印章')
+      .map((option) => {
+        const seal = directory.seals.find((row) => row.id === option.sealProfileId && row.status === 'ACTIVE');
+        if (!seal) throw new MockFailure('印章不存在或已停用');
+        return seal;
+      })
+      .filter((row) => row.signingEntityId === entity.id);
+    if (seals.length > 1 || (input.sealProfileId != null && !seals.length))
+      throw new MockFailure('请选择该主体下唯一的印章');
+    return { entity, signer, sealProfileId: seals[0]?.id };
   }
   function canSign(contract: Fields) {
     return (
@@ -232,5 +258,5 @@ export function createSigning() {
     list.unshift(created);
     return created;
   }
-  return { handle, directory, canSign, requireSigningOptions };
+  return { handle, directory, canSign, resolveSigningOptions };
 }
