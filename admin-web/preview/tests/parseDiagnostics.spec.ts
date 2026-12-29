@@ -857,3 +857,46 @@ test('勾选可选基线后必须补齐版本，刷新或切换模式时目标�
   await expect(detail.getByText('基线配置', { exact: true })).toBeVisible();
   await expect(detail.getByText('301', { exact: true })).toHaveCount(2);
 });
+
+test('诊断筛选错误定位原字段并保留上次结果，最大页索引、零和清空互不混淆', async ({ consolePage: page }) => {
+  const main = await debug(page);
+  const query = main.getByRole('button', { name: '查询诊断' });
+  const pageIndex = main.getByLabel('原文件页索引（从 0 开始）');
+  await pageIndex.fill('1');
+  await query.click();
+  await expect(main).toContainText('偏移 0 · 本页 1 条');
+  for (const [label, invalid, message] of [
+    ['原文件页索引（从 0 开始）', '-1', '请输入 0 至 20000 的整数'],
+    ['原文件页索引（从 0 开始）', '1.5', '请输入 0 至 20000 的整数'],
+    ['原文件页索引（从 0 开始）', '20001', '请输入 0 至 20000 的整数'],
+    ['原文件 Artifact ID', '0', '请输入有效的原文件 Artifact ID'],
+    ['原文件 Artifact ID', '9223372036854775808', '请输入有效的原文件 Artifact ID'],
+    ['精确规则路径', '/fields/1000', '请输入 /fields/ 或 /tables/ 后接 1 至 3 位数字'],
+    ['精确 ROOT 编码', '  ', '请填写 1 至 256 个字符，不能全为空白或包含控制字符'],
+    ['精确执行位置', 'x'.repeat(257), '请填写 1 至 256 个字符，不能全为空白或包含控制字符'],
+    ['原生 OCR pageId', 'y'.repeat(201), '原生页 ID 不能超过 200 个字符或包含控制字符']
+  ]) {
+    const field = main.getByLabel(label, { exact: true });
+    await field.fill(invalid);
+    await query.click();
+    await expect(field).toBeFocused({ timeout: 2000 });
+    await expect(field).toHaveValue(invalid);
+    await expect(field).toHaveAccessibleDescription(message);
+    await expect(field).toBeInViewport();
+    await expect(main).toContainText('偏移 0 · 本页 1 条');
+    await expect(main).toContainText('原文件 10106 · 原页索引 1');
+    await field.fill('');
+  }
+  await pageIndex.fill('20000');
+  await query.click();
+  await expect(main).toContainText('没有匹配的诊断条目');
+  await pageIndex.fill('0');
+  await pageIndex.press('Enter');
+  await expect(main).toContainText('原文件 10101 · 原页索引 0');
+  await pageIndex.fill('1.1');
+  await query.click();
+  await main.getByRole('button', { name: '重置诊断筛选' }).click();
+  await expect(pageIndex).toHaveValue('');
+  await expect(main).not.toContainText('请输入 0 至 20000 的整数');
+  await expect(main).toContainText('偏移 0 · 本页 2 条');
+});

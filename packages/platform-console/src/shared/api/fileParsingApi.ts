@@ -3,6 +3,7 @@ import { safeContentUrl } from '../utils/safeContentUrl';
 import { attachProfileFlowSources, serializeProfileWithFlows } from './fileParsingToolFlowApi';
 import type { JsonSourceNode } from '../utils/jsonSource';
 import { canonicalJsonSource } from '../utils/canonicalJsonValue';
+import { diagnosticRuleDigest, diagnosticRulePath, maxOriginalPageIndex, validDiagnosticFilterText, validDiagnosticPageId } from './fileParsingDiagnosticFilters';
 import { internalId as validateInternalId } from './strictValues';
 import { internalId as id, optionalInternalId as optionalId, versionString, longNumber } from './strictValues';
 import type {
@@ -1129,29 +1130,29 @@ function debugPageQuery(query: FileParseOffsetQuery, maximumOffset = Number.MAX_
   return new URLSearchParams({ offset: String(offset), limit: String(debugLimit(query.limit ?? 20)) });
 }
 function diagnosticFilterText(value: string) {
-  if (!value.trim() || value.length > 256 || hasDiagnosticControlCharacter(value)) throw new Error('Invalid diagnostic filter');
+  if (!validDiagnosticFilterText(value)) throw new Error('Invalid diagnostic filter');
   return value;
 }
 function diagnosticQuery(query: FileParseDiagnosticQuery) {
   const params = debugPageQuery({ ...query, limit: query.limit ?? 100 }, 1000);
   for (const key of ['rootCode', 'location'] as const) if (query[key] !== undefined) params.set(key, diagnosticFilterText(query[key]!));
   if (query.pageId !== undefined) {
-    if (query.pageId.length > 200 || hasDiagnosticControlCharacter(query.pageId)) throw new Error('Invalid native page filter');
+    if (!validDiagnosticPageId(query.pageId)) throw new Error('Invalid native page filter');
     params.set('pageId', query.pageId);
   }
   if (query.rulePath !== undefined) {
-    if (!/^\/(fields|tables)\/[0-9]{1,3}$/.test(query.rulePath)) throw new Error('Invalid rule path');
+    if (!diagnosticRulePath.test(query.rulePath)) throw new Error('Invalid rule path');
     params.set('rulePath', query.rulePath);
   }
   if (query.ruleDigest !== undefined) {
-    if (!/^[0-9a-f]{64}$/.test(query.ruleDigest)) throw new Error('Invalid rule digest');
+    if (!diagnosticRuleDigest.test(query.ruleDigest)) throw new Error('Invalid rule digest');
     params.set('ruleDigest', query.ruleDigest);
   }
   if (query.layer !== undefined) params.set('layer', enumValue(query.layer, ['VALUE', 'ANCHOR', 'TITLE', 'SCOPE', 'EXCLUDED'] as const, 'Invalid diagnostic layer'));
   if (query.originalArtifactId !== undefined) params.set('originalArtifactId', id(query.originalArtifactId));
   if (query.originalPageIndex !== undefined) {
     const page = integer(query.originalPageIndex, 'Invalid original page index');
-    if (page < 0 || page > 20000) throw new Error('Invalid original page index');
+    if (page < 0 || page > maxOriginalPageIndex) throw new Error('Invalid original page index');
     params.set('originalPageIndex', String(page));
   }
   return params;
@@ -1160,9 +1161,6 @@ function debugCaseInput(payload: FileParseDebugCaseInput) {
   if (typeof payload.description !== 'string') throw new Error('Case description required');
   return { code: text(payload.code, 'Case code required'), description: payload.description,
     tags: array(payload.tags, 'Case tags required').map(value => text(value, 'Invalid case tag')) };
-}
-function hasDiagnosticControlCharacter(value: string) {
-  return Array.from(value).some(character => { const code = character.charCodeAt(0); return code < 32 || code >= 127 && code <= 159; });
 }
 function requireSameDebugId(actual: string, expected: string) {
   if (actual !== expected) throw new Error('Debug response belongs to a different selection');

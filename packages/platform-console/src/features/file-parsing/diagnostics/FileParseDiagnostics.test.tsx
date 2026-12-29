@@ -104,3 +104,41 @@ it.each(['SELECTED', 'SUCCEEDED'])('does not label known successful %s VALUE as 
   expect(screen.queryByText('失败尝试中的值，未接受')).not.toBeInTheDocument();
   expect(screen.queryByText('未记录接受决策，仅供诊断')).not.toBeInTheDocument();
 });
+
+it('retains the active diagnostic page on invalid filters and restarts at zero only after correction', async () => {
+  const requests: URLSearchParams[] = [];
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    const params = new URL(url, 'http://localhost').searchParams;
+    requests.push(params);
+    const offset = Number(params.get('offset'));
+    return Promise.resolve(wire({ ...page, offset, hasMore: offset === 0 }));
+  }));
+  renderWithDesign(<FileParseDiagnostics target={target} />);
+  fireEvent.click(await screen.findByRole('button', { name: '下一页诊断' }));
+  expect(await screen.findByText('偏移 100 · 本页 3 条')).toBeVisible();
+  const submit = screen.getByRole('button', {name: '查询诊断'});
+  for (const [name, invalid, valid] of [
+    ['精确规则路径', '/fields/-1', '/tables/007'],
+    ['精确 ROOT 编码', ' ', 'root-A'],
+    ['精确执行位置', 'a\u007fb', 'body'],
+    ['原生 OCR pageId', 'a\u0080b', 'A-2'],
+    ['原文件 Artifact ID', '9223372036854775808', '9223372036854775807']
+  ]) {
+    const input = screen.getByRole('textbox', { name });
+    fireEvent.change(input, { target: { value: invalid } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(screen.getByText('偏移 100 · 本页 3 条')).toBeVisible();
+    expect(requests).toHaveLength(2);
+    fireEvent.change(input, { target: { value: valid } });
+  }
+  const pageIndex = screen.getByRole('spinbutton', { name: '原文件页索引（从 0 开始）' });
+  fireEvent.change(pageIndex, { target: { value: '0' } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(requests).toHaveLength(3));
+  expect(Object.fromEntries(requests[2])).toMatchObject({
+    offset: '0', rulePath: '/tables/007', rootCode: 'root-A', location: 'body', pageId: 'A-2',
+    originalArtifactId: '9223372036854775807', originalPageIndex: '0'
+  });
+  expect(await screen.findByText('偏移 0 · 本页 3 条')).toBeVisible();
+});

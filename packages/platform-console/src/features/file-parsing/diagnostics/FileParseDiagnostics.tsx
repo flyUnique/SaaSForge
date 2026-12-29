@@ -1,10 +1,13 @@
+import { diagnosticRuleDigest, diagnosticRulePath, maxOriginalPageIndex, validDiagnosticFilterText, validDiagnosticPageId } from '../../../shared/api/fileParsingDiagnosticFilters';
+import { IntegerFormItem } from '../../../shared/design/IntegerFormItem';
+import { optionalInternalIdRule } from '../../../shared/utils/internalId';
 import { revealDiagnostic } from './revealDiagnostic';
 import { focusDialogButton } from '../../../shared/utils/overlayFocus';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import { FileParseFlowRuntime } from '../tool-flow/FileParseFlowRuntime';
 import { FileParseFlowWorkspaceContext } from '../tool-flow/fileParseFlowWorkspaceContext';
 import type { FileParseFlowItemView } from '../../../shared/api/fileParsingToolFlowApi';
-import { Alert, Button, Card, Checkbox, Collapse, Form, Input, InputNumber, Modal, Select, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Checkbox, Collapse, Form, Input, Modal, Select, Space, Tag, Typography } from 'antd';
 import { useCallback, useContext, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import type { FileParseDebugSide, FileParseDiagnosticEntry, FileParseDiagnosticLayer, FileParseDiagnosticQuery } from '../../../entities/file-parsing/debugTypes';
 import { getFileParseDebugDiagnostics, getFileParseDebugSourceBody, getFileParseDebugTechnicalBody, getFileParseRequestDiagnostics } from '../../../shared/api/fileParsingApi';
@@ -26,6 +29,15 @@ export function FileParseDiagnostics({ target, onForbidden }: { target: Diagnost
   if (stableTarget.current.key !== targetKey) stableTarget.current = { key: targetKey, value: target };
   return <DiagnosticsViews key={targetKey} target={stableTarget.current.value} onForbidden={onForbidden} embedded={embedded}/>;
 }
+function filterRule(valid: (value: string) => boolean, message: string) {
+  return {
+    validator: (_: unknown, value?: string) =>
+      !value || valid(value) ? Promise.resolve() : Promise.reject(new Error(message))
+  };
+}
+const exactTextRule = filterRule(validDiagnosticFilterText, '请填写 1 至 256 个字符，不能全为空白或包含控制字符');
+const pageIdRule = filterRule(validDiagnosticPageId, '原生页 ID 不能超过 200 个字符或包含控制字符');
+
 function DiagnosticsViews({target,onForbidden,embedded}:{target:DiagnosticTarget;onForbidden?:()=>void;embedded:boolean}) {
   const [tab,setTab]=useState('evidence'),[source,setSource]=useState<FileParseFlowItemView>();
   const evidence=<DiagnosticsSession key={source?.itemId??'none'} target={target} onForbidden={onForbidden} source={source}/>;
@@ -50,15 +62,16 @@ function DiagnosticsSession({ target, onForbidden, source }: { target: Diagnosti
     <Space direction="vertical" style={{ width: '100%' }} size="middle">
       {source&&!['ARTIFACT','DEBUG_SOURCE'].includes(source.sourceKind)?<Alert type="info" message={`来源 ${source.sourceKind} ${source.sourceId}：请通过原始来源证明查看对应正文；不会将此 ID 当作原文件或页索引。`}/>:null}
       <Alert type="info" message="以下原因与状态来自已存执行证据。技术提取成功不代表业务采纳；失败尝试中的 VALUE 未被接受。" />
-      <Form form={form} layout="vertical" initialValues={initialFilters} onFinish={values => { setFilters(Object.fromEntries(Object.entries(values).filter(([, value]) => value != null && value !== ''))); setOffset(0); setSelected(undefined); }}>
+      <Form form={form} layout="vertical" scrollToFirstError={{ focus: true, block: 'center' }} initialValues={initialFilters} onFinish={values => { setFilters(Object.fromEntries(Object.entries(values).filter(([, value]) => value != null && value !== ''))); setOffset(0); setSelected(undefined); }}>
         <div className="file-parse-diagnostics-filters">
-          <Form.Item name="rulePath" label="精确规则路径"><Input placeholder="/fields/0 或 /tables/0" /></Form.Item>
-          <Form.Item name="ruleDigest" label="精确规则摘要" rules={[{ pattern: /^[a-f0-9]{64}$/, message: '请输入 64 位 SHA-256' }]}><Input /></Form.Item>
-          <Form.Item name="rootCode" label="精确 ROOT 编码"><Input /></Form.Item>
-          <Form.Item name="location" label="精确执行位置"><Input /></Form.Item>
-          <Form.Item name="pageId" label="原生 OCR pageId"><Input /></Form.Item>
-          <Form.Item name="originalArtifactId" label="原文件 Artifact ID"><Input /></Form.Item>
-          <Form.Item name="originalPageIndex" label="原文件页索引（从 0 开始）"><InputNumber min={0} precision={0} style={{ width: '100%' }} /></Form.Item>
+          <Form.Item name="rulePath" label="精确规则路径" rules={[{ pattern: diagnosticRulePath, message: '请输入 /fields/ 或 /tables/ 后接 1 至 3 位数字' }]}><Input placeholder="/fields/0 或 /tables/0" /></Form.Item>
+          <Form.Item name="ruleDigest" label="精确规则摘要" rules={[{ pattern: diagnosticRuleDigest, message: '请输入 64 位 SHA-256' }]}><Input /></Form.Item>
+          <Form.Item name="rootCode" label="精确 ROOT 编码" rules={[exactTextRule]}><Input /></Form.Item>
+          <Form.Item name="location" label="精确执行位置" rules={[exactTextRule]}><Input /></Form.Item>
+          <Form.Item name="pageId" label="原生 OCR pageId" rules={[pageIdRule]}><Input /></Form.Item>
+          <Form.Item name="originalArtifactId" label="原文件 Artifact ID" normalize={(id: string) => id.trim()} rules={[optionalInternalIdRule('原文件 Artifact ID')]}><Input /></Form.Item>
+          <IntegerFormItem name="originalPageIndex" label="原文件页索引（从 0 开始）"
+            min={0} max={maxOriginalPageIndex} required={false} inputProps={{ style: { width: '100%' } }} />
           <Form.Item name="layer" label="服务端图层筛选"><Select allowClear options={diagnosticLayers.map(value => ({ value, label: `${diagnosticLayerLabels[value]} (${value})` }))} /></Form.Item>
         </div>
         <Space wrap><Button htmlType="submit" type="primary">查询诊断</Button><Button onClick={() => { form.resetFields(); setFilters(initialFilters); setOffset(0); setSelected(undefined); }}>重置诊断筛选</Button></Space>
