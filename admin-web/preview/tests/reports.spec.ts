@@ -1191,3 +1191,113 @@ test('报表资源更多菜单键盘切到执行、快照或调度时，焦点�
     await expect(source).toBeFocused();
   }
 });
+
+test('导出回执丢失后重试复用同一任务，排队中锁定其它格式，完成后快照仅有一条导出记录', async ({
+  consolePage: page
+}) => {
+  const tab = page.getByRole('tab', { name: '快照记录' });
+  await tab.click();
+  const rows = page.getByRole('tabpanel', { name: '快照记录' }).locator('tr[data-row-key]');
+  await button(rows.first(), '查看结果').click();
+  const grid = page.getByTestId('spreadsheet-viewer-grid');
+  await expect(grid).toContainText('18260');
+  const excel = button(page, '导出 Excel');
+  await interrupt(page, /\/report-snapshots\/\d+\/exports$/, 'response');
+  await excel.click();
+  const retry = button(page, '重试导出');
+  await expect(retry).toBeVisible();
+  const release = await holdRequest(page, /\/report-snapshots\/\d+\/exports\/\d+$/, 'GET');
+  await retry.press('Enter');
+  await expect(retry).toBeHidden();
+  await expect(button(page, '导出 PDF')).toBeDisabled();
+  await expect(button(page, '下载 XLSX')).toHaveCount(0);
+  await release();
+  await expect(page.getByText('正在生成导出文件', { exact: true })).toBeVisible();
+  const download = button(page, '下载 XLSX');
+  await expect(download).toBeEnabled();
+  await expect(excel).toBeEnabled();
+  await expect(grid).toContainText('华东');
+  await button(page, '返回报表列表').click();
+  await tab.click();
+  await expect(rows.first()).toContainText('1 次');
+  await button(rows.first(), '详情').click();
+  const drawer = page.getByRole('dialog', { name: '快照详情' });
+  await expect(drawer.getByText('XLSX / 已完成', { exact: true })).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await openMenu(page, '/platform/async-jobs');
+  const main = page.locator('main');
+  await main.getByLabel('业务类型').fill('report-export');
+  await main.getByRole('button', { name: /查询$/ }).click();
+  const jobs = main.locator('tr[data-row-key]:visible');
+  await expect(jobs).toHaveCount(1);
+  await expect(jobs).toContainText('REPORT_EXPORT');
+  const open = button(jobs, '查看');
+  await open.click();
+  const detail = page.getByRole('dialog');
+  await expect(detail).toContainText('THREAD');
+  const result = detail.getByRole('group', { name: '执行结果', exact: true });
+  await expect(result).toContainText('exportId');
+  const values = JSON.parse(await result.innerText());
+  expect(values.exportId).toMatch(/^[1-9]\d*$/);
+  expect(values.fileCode).toBe('report-demo-' + values.exportId);
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+});
+
+test('窄屏报表导出菜单可取消，打印准备失败后异步导出完整 PDF，轮询中断仅重查原任务', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '快照记录' }).click();
+  await button(page.locator('tr[data-row-key]:visible').first(), '查看结果').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const grid = page.getByTestId('spreadsheet-viewer-grid');
+  await expect(grid).toContainText('18260');
+  const menu = button(page, '导出报表');
+  await menu.press('Enter');
+  const item = page.getByRole('menuitem', { name: '导出 PDF', exact: true });
+  await expect(item).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(item).toBeHidden();
+  await expect(menu).toBeFocused();
+  await interrupt(page, /\/report-snapshots\/\d+\/viewer$/, 'send', 'GET');
+  await button(page, '打印整本报表').click();
+  const pdf = button(page, '异步导出完整 PDF');
+  await expect(pdf).toBeEnabled();
+  const poll = /\/report-snapshots\/\d+\/exports\/\d+$/;
+  for (let attempt = 0; attempt < 3; attempt++) await interrupt(page, poll, 'send', 'GET');
+  await pdf.click();
+  await expect(page.getByText('导出状态暂时不可用，正在重试查询。')).toBeVisible();
+  await expect(pdf).toBeDisabled();
+  await expect(button(page, '下载 PDF')).toHaveCount(0);
+  const retry = button(page, '重试导出');
+  await expect(retry).toBeVisible();
+  await expect(page.getByText(/连续三次无法获取导出状态/)).toBeVisible();
+  await retry.click();
+  await expect(button(page, '下载 PDF')).toBeEnabled();
+  await expect(retry).toBeHidden();
+  await expect(grid).toContainText('18260');
+  await expect(menu).toBeEnabled();
+});
+
+test('手机端从导出菜单选择 Excel，排队时不可重复提交，等待期间仍可搜索单元格', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 657, height: 989 });
+  await page.getByRole('tab', { name: '快照记录' }).click();
+  await button(page.getByRole('tabpanel', { name: '快照记录' }), '查看结果')
+    .first()
+    .click();
+  const menu = button(page, '导出报表');
+  await menu.click();
+  const excel = page.getByRole('menuitem', { name: '导出 Excel', exact: true });
+  await expect(excel).toBeInViewport();
+  await expect(page.getByRole('menuitem', { name: '导出 PNG', exact: true })).toBeVisible();
+  await excel.click();
+  await expect(excel).toBeHidden();
+  await expect(page.getByText('导出任务排队中', { exact: true })).toBeVisible();
+  await expect(menu).toBeDisabled();
+  const search = page.getByRole('textbox', { name: '查找当前页单元格' });
+  await search.fill('华东');
+  await expect(button(page, '下载 XLSX')).toBeEnabled();
+  await expect(search).toBeFocused();
+  await expect(page.getByTestId('spreadsheet-viewer-grid').locator('[aria-current="true"]')).toHaveText('华东');
+  await expect(menu).toBeEnabled();
+  await expect(button(page, '下载 XLSX')).toBeInViewport();
+});

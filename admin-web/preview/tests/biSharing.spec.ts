@@ -156,3 +156,18 @@ test('订单分享不携带发起人的地区筛选，等待输入的组件在�
   await expect(filter).toBeHidden();
   await shared.close();
 });
+
+test('未登录直接打开报表和看板样例，切换和刷新仍是只读，离开后仍需登录', async ({ entryPage: page }) => {
+  await page.goto('/preview/prototype-hub.html#/share/reports/prototype-token');
+  await expect(page.getByText('只读分享', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('spreadsheet-viewer-grid')).toContainText('华东');
+  await expect(page.getByRole('button', { name: /分享|导出|设计|发布/ })).toHaveCount(0);
+  await page.goto('/preview/prototype-hub.html#/share/bi/dashboard/prototype-share-token');
+  const main = page.getByRole('main', { name: '共享看板' });
+  await expect(main.locator('.bi-dashboard-grid canvas')).toHaveCount(3);
+  await page.reload();
+  await expect(main.locator('.bi-dashboard-grid canvas')).toHaveCount(3);
+  await expect(main.getByRole('button', { name: /分享预览|编辑|发布/ })).toHaveCount(0);
+  await page.goto('/preview/prototype-hub.html#/platform/reports');
+  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
+});

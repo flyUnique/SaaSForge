@@ -22,6 +22,12 @@ function demoRequest(path: string, body?: Fields) {
   };
 }
 
+function reportScope(tenantId: string, appId: string) {
+  let seq = 30000;
+  const jobs = createAsyncJobs(tenantId, appId, () => String(++seq));
+  return { jobs, tenantId, sourceAppCode: 'demo-' + appId, enqueue: jobs.enqueue };
+}
+
 function session(app: ReturnType<typeof createExchangeApplication>, tenantId: string) {
   return createExchange(
     tenantId,
@@ -86,6 +92,96 @@ it('keeps definitions and revision writes within an App while checking pinned BI
   expect(preview()).toMatchObject({ columns: ['region', 'day', 'amount', 'quantity'] });
 });
 
+it('shares export progress with the tenant job and operations view, retaining the first accepted request', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const create = (appId: string, tenantId: string, metadata = createReportsApplication(appId)) => {
+      const exchange = createExchangeApplication(appId);
+      const bi = createBiDemo(session(exchange, tenantId), createBiApplication(appId));
+      const scope = reportScope(tenantId, appId);
+      const files = createFilesDemo();
+      const write = vi.spyOn(files, 'add');
+      const reports = createReportsDemo(bi, files, metadata, scope);
+      return { reports, scope, write };
+    };
+    const metadata = createReportsApplication('11');
+    const { reports, scope, write } = create('11', '101', metadata);
+    const peers = [create('11', '102', metadata), create('22', '101')];
+    const path = '/report-snapshots/1/exports';
+    const request = { format: 'XLSX', idempotencyKey: 'one-click' };
+    const submit = () => reports.handle(demoRequest(path, request)) as Fields;
+    const overview = () => reports.handle(demoRequest('/reports/operations/overview'));
+    const { id, asyncJobId } = submit();
+    const read = () => reports.handle(demoRequest(path + '/' + id)) as Fields;
+    const job = () => scope.jobs.handle(demoRequest('/async-jobs/' + asyncJobId));
+    expect(read()).toMatchObject({ status: 'QUEUED', asyncJobId });
+    expect(read().fileCode).toBeFalsy();
+    expect(submit()).toMatchObject({ id, asyncJobId });
+    expect(overview()).toMatchObject({ activeExports: '1' });
+    expect(job()).toMatchObject({
+      jobType: 'REPORT_EXPORT',
+      bizType: 'report-export',
+      bizId: id,
+      sourceAppId: '11',
+      tenantId: '101',
+      status: 'PENDING',
+      triggerMode: 'THREAD',
+      payload: { exportId: id, snapshotId: '1', sourceAppCode: scope.sourceAppCode }
+    });
+    expect(() => scope.jobs.handle(demoRequest('/async-jobs/' + asyncJobId + '/cancel', {}))).toThrow();
+    expect(() => reports.handle(demoRequest(path, { ...request, format: 'PDF' }))).toThrow(
+      expect.objectContaining({ code: 'REPORT_IDEMPOTENCY_CONFLICT' })
+    );
+    for (const peer of peers) {
+      expect(peer.reports.handle(demoRequest('/reports/operations/overview'))).toMatchObject({ activeExports: '0' });
+      expect(() => peer.reports.handle(demoRequest(path + '/' + id))).toThrow();
+      expect(() => peer.scope.jobs.handle(demoRequest('/async-jobs/' + asyncJobId))).toThrow();
+    }
+    vi.setSystemTime(Date.now() + 1000);
+    await scope.jobs.advance();
+    expect(read()).toMatchObject({ status: 'RUNNING' });
+    expect(job()).toMatchObject({ status: 'RUNNING', attempts: 1 });
+    expect(write).not.toHaveBeenCalled();
+    vi.setSystemTime(Date.now() + 4000);
+    await Promise.all([scope.jobs.advance(), scope.jobs.advance()]);
+    const finished = read();
+    expect(finished).toMatchObject({
+      status: 'SUCCEEDED',
+      fileCode: expect.any(String),
+      finishedAt: expect.any(String)
+    });
+    expect(submit()).toEqual(finished);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(job()).toMatchObject({ status: 'SUCCEEDED', resultPayload: { exportId: id, fileCode: finished.fileCode } });
+    expect(overview()).toMatchObject({ activeExports: '0' });
+    const list = reports.handle(demoRequest('/report-snapshots')) as { items: Fields[] };
+    expect(list.items.find((row) => row.id === '1')?.exports).toEqual([
+      expect.objectContaining({ id, status: 'SUCCEEDED' })
+    ]);
+    write.mockImplementationOnce(() => {
+      throw new Error('storage unavailable');
+    });
+    const retry = { ...request, idempotencyKey: 'another-click' };
+    const second = reports.handle(demoRequest(path, retry)) as Fields;
+    expect(second.id).not.toBe(id);
+    vi.setSystemTime(Date.now() + 4000);
+    await scope.jobs.advance();
+    expect(reports.handle(demoRequest(path, retry))).toMatchObject({
+      status: 'FAILED',
+      errorCode: 'REPORT_INTERNAL_FAILURE',
+      asyncJobId: second.asyncJobId
+    });
+    expect(second.fileCode).toBeFalsy();
+    expect(scope.jobs.handle(demoRequest('/async-jobs/' + second.asyncJobId))).toMatchObject({ status: 'FAILED' });
+    expect(overview()).toMatchObject({ activeExports: '0' });
+    expect(submit()).toEqual(finished);
+    for (const peer of peers)
+      expect(peer.reports.handle(demoRequest(path, request))).toMatchObject({ status: 'QUEUED' });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('shares report definitions and plan invalidation only inside the BI app, never tenant jobs or snapshots', () => {
   const app = createExchangeApplication('11');
   const biApp = createBiApplication(app.appId);
@@ -93,9 +189,16 @@ it('shares report definitions and plan invalidation only inside the BI app, neve
   const first = createBiDemo(session(app, '101'), biApp);
   const second = createBiDemo(session(app, '102'), biApp);
   const other = createBiDemo(session(createExchangeApplication('22'), '101'), createBiApplication('22'));
-  expect(() => createReportsDemo(other, createFilesDemo(), metadata, '101')).toThrow('不属于同一应用');
-  const owner = createReportsDemo(first, createFilesDemo(), metadata, '101');
-  const isolated = createReportsDemo(other, createFilesDemo(), createReportsApplication(other.appId), '101');
+  expect(() => createReportsDemo(other, createFilesDemo(), metadata, reportScope('101', other.appId))).toThrow(
+    '不属于同一应用'
+  );
+  const owner = createReportsDemo(first, createFilesDemo(), metadata, reportScope('101', first.appId));
+  const isolated = createReportsDemo(
+    other,
+    createFilesDemo(),
+    createReportsApplication(other.appId),
+    reportScope('101', other.appId)
+  );
   const definition = { name: '跨租户报表', code: 'report-team', definition: sampleWorkbook('跨租户报表') };
   const report = owner.handle(demoRequest('/reports', definition)) as Fields;
   const path = '/reports/' + report.id;
@@ -111,7 +214,7 @@ it('shares report definitions and plan invalidation only inside the BI app, neve
   const run = owner.handle(demoRequest(trigger, {})) as Fields;
   const overview = demoRequest('/reports/operations/overview');
   owner.handle(demoRequest('/reports/operations/cache/invalidate', {}));
-  const peer = createReportsDemo(second, createFilesDemo(), metadata, '102');
+  const peer = createReportsDemo(second, createFilesDemo(), metadata, reportScope('102', second.appId));
   expect(report.versionNo).toBe('0');
   expect(peer.handle(demoRequest(path + '/draft'))).toMatchObject({ id: report.currentDraftVersionId, versionNo: '0' });
   expect(() => peer.handle(demoRequest('/reports', { ...definition, code: '  ' }))).toThrow('编码');
@@ -146,7 +249,12 @@ it('shares report definitions and plan invalidation only inside the BI app, neve
 it('requires current validation and keeps only previously pinned report schedules on the archived revision', () => {
   const app = createExchangeApplication('11');
   const bi = createBiDemo(session(app, '101'), createBiApplication(app.appId));
-  const reports = createReportsDemo(bi, createFilesDemo(), createReportsApplication(app.appId), '101');
+  const reports = createReportsDemo(
+    bi,
+    createFilesDemo(),
+    createReportsApplication(app.appId),
+    reportScope('101', bi.appId)
+  );
   const send = (path: string, body?: Fields) => reports.handle(demoRequest('/reports/1/' + path, body)) as Fields;
   const draft = send('draft');
   const before = draft.versionNo;
@@ -181,9 +289,19 @@ it('pins installed executions to a sealed version while keeping the route and ca
   const app = createExchangeApplication('11');
   const exchange = session(app, '101');
   const bi = createBiDemo(exchange, createBiApplication(app.appId));
-  const reports = createReportsDemo(bi, createFilesDemo(), createReportsApplication(app.appId), '101');
+  const reports = createReportsDemo(
+    bi,
+    createFilesDemo(),
+    createReportsApplication(app.appId),
+    reportScope('101', bi.appId)
+  );
   const other = createBiDemo(session(createExchangeApplication('22'), '101'), createBiApplication('22'));
-  const isolated = createReportsDemo(other, createFilesDemo(), createReportsApplication('22'), '101');
+  const isolated = createReportsDemo(
+    other,
+    createFilesDemo(),
+    createReportsApplication('22'),
+    reportScope('101', other.appId)
+  );
   try {
     const catalog = createReleaseCatalog(
       () => {
@@ -327,7 +445,12 @@ it('freezes exchange definitions at export, binds each plan separately and expos
   const app = createExchangeApplication('11');
   const exchange = session(app, '101');
   const bi = createBiDemo(exchange, createBiApplication(app.appId));
-  const reports = createReportsDemo(bi, createFilesDemo(), createReportsApplication(app.appId), '101');
+  const reports = createReportsDemo(
+    bi,
+    createFilesDemo(),
+    createReportsApplication(app.appId),
+    reportScope('101', bi.appId)
+  );
   try {
     const catalog = createReleaseCatalog(
       () => ({ tenantCode: 'demo', tenantId: '101', tenantName: '演示', tenantType: 'ADMIN', tenantVersion: '1' }),

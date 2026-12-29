@@ -9,10 +9,8 @@ import type {
 } from '../../../packages/platform-console/src/entities/reporting/definitionTypes';
 import type { ReportScalar } from '../../../packages/platform-console/src/entities/reporting/formulaTypes';
 import type { ReportSnapshotShareView } from '../../../packages/platform-console/src/entities/reporting/shareTypes';
-import type {
-  ReportExportView,
-  ReportSnapshotListItem
-} from '../../../packages/platform-console/src/entities/reporting/snapshotTypes';
+import { createReportExports, type ReportRuntimeScope } from './reportExports';
+import type { ReportSnapshotListItem } from '../../../packages/platform-console/src/entities/reporting/snapshotTypes';
 import type { ReportScheduleView } from '../../../packages/platform-console/src/entities/reporting/scheduleTypes';
 import type {
   ReportExecutionView,
@@ -102,8 +100,9 @@ export function createReportsDemo(
   { appId, reportDatasets: datasets }: Pick<ReturnType<typeof createBiDemo>, 'appId' | 'reportDatasets'>,
   files: ReturnType<typeof createFilesDemo>,
   app: ReturnType<typeof createReportsApplication>,
-  tenantId: string
+  scope: ReportRuntimeScope
 ) {
+  const { tenantId } = scope;
   if (app.appId !== appId) throw new MockFailure('报表与数据集不属于同一应用', 403);
   const { reports, versions, sealed, routes, next, pinnedQueries, plans, cache } = app;
   function calculate(version: Version, parameters: Record<string, ReportScalar> = {}, validating = false) {
@@ -145,7 +144,7 @@ export function createReportsDemo(
     ? structuredClone(app.samples)
     : { executions: [], snapshots: [], schedules: [] };
   const shares: ReportSnapshotShareView[] = [];
-  const exports: ReportExportView[] = [];
+  const exports = createReportExports(scope, files, next);
   const sharing = createShareSession('demo-report-');
   const submitted = new Map<string, Execution>();
   const running = new Map<string, () => void>();
@@ -512,7 +511,7 @@ export function createReportsDemo(
       case 'overview':
         return {
           activeExecutions: String(executions.filter((item) => item.status === 'RUNNING').length),
-          activeExports: '0',
+          activeExports: String(exports.active()),
           recentFailures: String(failures.length),
           cache: cacheStats(),
           failures,
@@ -542,7 +541,7 @@ export function createReportsDemo(
               bucketStart: now(),
               executions: String(executions.length),
               failedExecutions: String(failures.length),
-              exports: String(exports.length),
+              exports: String(exports.count),
               snapshots: String(snapshots.length),
               snapshotBytes: payloadBytes
             }
@@ -850,26 +849,13 @@ export function createReportsDemo(
       return { ...share, token };
     }
     if (action === 'exports') {
-      if (method === 'GET') return record(exports, (row) => row.id === sub && row.snapshotId === id);
-      const exportId = next();
-      const value: ReportExportView = {
-        id: exportId,
-        snapshotId: id,
-        format: body.format as ReportExportView['format'],
-        status: 'SUCCEEDED',
-        fileCode: 'report-demo-' + exportId,
-        asyncJobId: next(),
-        createdAt: now(),
-        finishedAt: now()
-      };
-      const version = resultVersion(item.reportDefinitionId, item.reportVersionId);
-      files.add(value.fileCode!, item.reportCode + '-' + item.id + '.' + value.format.toLowerCase(), async () => {
+      if (method === 'GET') return exports.get(id, sub);
+      if (method !== 'POST' || sub) return undefined;
+      return exports.submit(item, owner.requesterId, body, async (format) => {
+        const version = resultVersion(item.reportDefinitionId, item.reportVersionId);
         const { exportReport } = await import('./reportExport');
-        return exportReport(value.format, version.definition, viewer(item));
+        return exportReport(format, version.definition, viewer(item));
       });
-      item.exports.unshift(value);
-      exports.unshift(value);
-      return value;
     }
     return undefined;
   }

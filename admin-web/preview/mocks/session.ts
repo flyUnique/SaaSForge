@@ -61,6 +61,40 @@ function directoryFor(tenantId: string): Directory {
   return sessionFor(tenantId).directory;
 }
 
+// Public links have no tenant session. Use isolated fixtures for the two catalogue samples.
+// Generated links still resolve through their originating tab, including revocation and expiry.
+function createPublicViewers() {
+  const { appId, appCode } = consoleApp;
+  const files = createFilesDemo();
+  const readOnly = (): never => {
+    throw new MockFailure('分享页仅支持查看', 403);
+  };
+  const exchange = createExchange(
+    '',
+    files,
+    createExchangeApplication(appId),
+    { requireScoped: readOnly },
+    () => false
+  );
+  const bi = createBiDemo(exchange, createBiApplication(appId));
+  const reports = createReportsDemo(bi, files, createReportsApplication(appId), {
+    tenantId: '',
+    sourceAppCode: appCode,
+    enqueue: readOnly
+  });
+  return {
+    bi: bi.handle,
+    reports: reports.handle,
+    close() {
+      reports.close();
+      bi.close();
+      files.close();
+    }
+  };
+}
+
+let publicViewers: ReturnType<typeof createPublicViewers> | undefined;
+
 function createSession(tenantId: string) {
   const catalog = tenantCatalog;
   const tenant = () => catalog.context(tenantId);
@@ -95,7 +129,11 @@ function createSession(tenantId: string) {
   const documents = createDocuments(files, tenantId, contracts.referencesMapping);
   const exchange = createExchange(tenantId, files, exchangeApp, credentials, isSuperAdmin);
   const bi = createBiDemo(exchange, biApp);
-  const reports = createReportsDemo(bi, files, reportsApp, tenantId);
+  const reports = createReportsDemo(bi, files, reportsApp, {
+    tenantId,
+    sourceAppCode: consoleApp.appCode,
+    enqueue: operations.enqueue
+  });
   return {
     resolvePreview: files.resolvePreview,
     enqueueForApp: operations.enqueueForApp,
@@ -221,6 +259,8 @@ export function resetDemo() {
   cancelScan();
   sessions.forEach((session) => session.close());
   sessions.clear();
+  publicViewers?.close();
+  publicViewers = undefined;
   permissionsFor = createPermissionCatalog();
   cacheFor = createCacheCatalog();
   shared = applicationCredentials();
@@ -246,10 +286,13 @@ export function installDemo() {
     if (request.path === '/auth/tenants' && request.method === 'GET' && active)
       return tenantCatalog.available(demoAdminUserId, consoleApp.appId);
     if (request.path === '/auth/password' && request.method === 'PUT') return changePassword(request.body);
-    // A public viewer can load a sample or read a token from its owning tab before login.
-    const key = request.path.startsWith('/public/') ? '' : active;
+    if (request.path.startsWith('/public/share-links/')) return (publicViewers ??= createPublicViewers()).bi(request);
+    if (request.method === 'GET' && request.path.startsWith('/report-shares/'))
+      return (publicViewers ??= createPublicViewers()).reports(request);
+    const key = active;
+    if (!key) throw new MockFailure('请先登录并选择租户', 401);
     // A platform administrator can follow a job running under a different tenant.
-    if (key) await Promise.all(Array.from(sessions.values(), (state) => state.advanceJobs()));
+    await Promise.all(Array.from(sessions.values(), (state) => state.advanceJobs()));
     const session = sessionFor(key);
     for (const handle of await session.handlers) {
       const result = handle(request);
