@@ -3,6 +3,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type Ref 
 
 import type { AgentSkillDetail, AgentSkillSummary } from '../../entities/agent/types';
 import { getAgentSkill } from '../../shared/api/agentApi';
+import { useFormListFocus } from '../../shared/hooks/useFormListFocus';
 import { SkillDetailDrawer } from './SkillDetailDrawer';
 
 export type SkillRefValue = { skillCode: string; releaseNo: number };
@@ -13,6 +14,7 @@ export const SkillRefList = forwardRef<SkillRefListHandle, {
   value: SkillRefValue[]; onChange: (value: SkillRefValue[]) => void;
   skills: AgentSkillSummary[]; disabled?: boolean;
 }>(function SkillRefList({ value, onChange, skills, disabled = false }, ref) {
+  const focus = useFormListFocus();
   const missing = value.find(item => item.skillCode && !item.releaseNo);
   const versionRef = useRef<RefSelectProps>(null);
   const [invalid, setInvalid] = useState<SkillRefValue>();
@@ -24,16 +26,19 @@ export const SkillRefList = forwardRef<SkillRefListHandle, {
     }
   }), [missing]);
   return <Space direction="vertical" size={8} style={{ width: '100%' }}>
-    {value.map((item, index) => <SkillRefRow key={index} item={item} index={index} skills={skills} disabled={disabled}
+    {value.map((item, index) => <SkillRefRow key={index} rowRef={focus.bind(index)} item={item} index={index} skills={skills} disabled={disabled}
       versionRef={item === missing ? versionRef : undefined} invalid={item === invalid}
       onChange={(next) => onChange(value.map((old, i) => i === index ? next : old))}
-      onRemove={() => onChange(value.filter((_, i) => i !== index))} />)}
-    <Button disabled={disabled} onClick={() => onChange([...value, { skillCode: '', releaseNo: 0 }])}>添加 Skill</Button>
+      onRemove={() => { focus.removing(index, value.length); onChange(value.filter((_, i) => i !== index)); }} />)}
+    <Button key="add" ref={focus.bind('add')} disabled={disabled} onClick={() => {
+      focus.adding(value.length);
+      onChange([...value, { skillCode: '', releaseNo: 0 }]);
+    }}>添加 Skill</Button>
   </Space>;
 });
 
-function SkillRefRow({ item, index, skills, disabled, versionRef, invalid, onChange, onRemove }: {
-  versionRef?: Ref<RefSelectProps>; invalid: boolean;
+function SkillRefRow({ rowRef, item, index, skills, disabled, versionRef, invalid, onChange, onRemove }: {
+  rowRef: Ref<HTMLDivElement>; versionRef?: Ref<RefSelectProps>; invalid: boolean;
   item: SkillRefValue; index: number; skills: AgentSkillSummary[]; disabled: boolean;
   onChange: (value: SkillRefValue) => void; onRemove: () => void;
 }) {
@@ -50,18 +55,20 @@ function SkillRefRow({ item, index, skills, disabled, versionRef, invalid, onCha
   }, [definitionId]);
   const releases = detail?.releases.filter((release) => release.status === 'ACTIVE') ?? [];
   const selected = detail?.releases.find((release) => release.releaseNo === item.releaseNo);
-  return <Space direction="vertical">
-    <Space wrap>
-      <Select aria-label={`Skill ${index + 1}`} value={item.skillCode || undefined} style={{ minWidth: 220 }} disabled={disabled}
+  return <Space direction="vertical" style={{ width: '100%' }}>
+    <div ref={rowRef} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <Select aria-label={`Skill ${index + 1}`} value={item.skillCode || undefined} style={{ flex: '1 1 200px', minWidth: 0 }} disabled={disabled}
         placeholder="选择 Skill" showSearch options={skills.filter((skill) => skill.lastReleaseNo > 0).map((skill) => ({ value: skill.skillCode, label: skill.skillCode }))}
         onChange={(skillCode) => onChange({ skillCode, releaseNo: 0 })} />
       <Select ref={versionRef} status={invalid ? 'error' : undefined} aria-invalid={invalid}
-        aria-label={`Skill 版本 ${index + 1}`} value={item.releaseNo || undefined} style={{ minWidth: 120 }} disabled={disabled}
+        aria-label={`Skill 版本 ${index + 1}`} value={item.releaseNo || undefined} style={{ flex: '0 1 120px', minWidth: 0 }} disabled={disabled}
         placeholder="ACTIVE 版本" options={releases.map((release) => ({ value: release.releaseNo, label: `r${release.releaseNo}` }))}
         onChange={(releaseNo) => onChange({ ...item, releaseNo })} />
-      <Button disabled={!selected} onClick={() => setPreview(true)}>预览 Skill</Button>
-      <Button aria-label={`移除 Skill ${index + 1}`} disabled={disabled} onClick={onRemove}>移除</Button>
-    </Space>
+      <Space wrap>
+        <Button disabled={!selected} onClick={() => setPreview(true)}>预览 Skill</Button>
+        <Button aria-label={`移除 Skill ${index + 1}`} disabled={disabled} onClick={onRemove}>移除</Button>
+      </Space>
+    </div>
     {error ? <Alert type="error" message={error} /> : null}
     {invalid && <Alert type="error" message="请选择 Skill 版本" />}
     {detail && releases.length === 0 ? <Alert type="warning" message="此 Skill 暂无 ACTIVE 版本" /> : null}

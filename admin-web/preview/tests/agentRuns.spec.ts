@@ -590,6 +590,10 @@ test('窄屏先看 APP 能力再新建租户策略，保存要回到可见入口
   const dual = (await selectMenu(page, approval)).getByTitle('双人审批', { exact: true });
   await dual.evaluate((option) => option.scrollIntoView({ block: 'center' }));
   await dual.click();
+  await expect(dual).toBeHidden();
+  // Simulate a short viewport and a scrolled background even if the browser kept the portal in place.
+  await page.setViewportSize({ width: 657, height: 520 });
+  await main.evaluate((content) => content.scrollIntoView({ block: 'end' }));
   await expect(open).not.toBeInViewport();
   await drawer.getByLabel('最大模型轮次').fill('8');
   await drawer.getByLabel('最大写操作数').fill('2');

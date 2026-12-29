@@ -21,6 +21,21 @@ function SkillHost({ skills }: { skills: AgentSkillSummary[] }) {
 }
 
 describe('agent console ref lists', () => {
+  it.each(['能力', 'Skill'])('keeps %s reference changes on an editable row or the add button', (label) => {
+    render(label === '能力' ? <CapabilityHost capabilities={[]} /> : <SkillHost skills={[]} />);
+    const add = screen.getByRole('button', { name: label === '能力' ? '添加能力' : '添加 Skill' });
+    const field = (index: number) => screen.getByRole('combobox', { name: `${label} ${index}` });
+    const remove = (index: number) => screen.getByRole('button', { name: `${label === '能力' ? '移除能力' : '移除 Skill'} ${index}` });
+    fireEvent.click(add);
+    expect(field(1)).toHaveFocus();
+    fireEvent.click(add);
+    expect(field(2)).toHaveFocus();
+    fireEvent.click(remove(1));
+    expect(field(1)).toHaveFocus();
+    fireEvent.click(remove(1));
+    expect(add).toHaveFocus();
+  });
+
   it('adds a catalog capability as code plus version', () => {
     render(
       <CapabilityHost
@@ -48,7 +63,7 @@ describe('agent console ref lists', () => {
     fireEvent.click(screen.getByRole('button', { name: '添加能力' }));
     fireEvent.mouseDown(screen.getByRole('combobox', { name: '能力 1' }));
     fireEvent.click(screen.getByText('saasforge.sandbox.run-code / v1'));
-    expect(screen.getByText('saasforge.sandbox.run-code / v1')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: '能力 1' }).closest('.ant-select')).toHaveTextContent('saasforge.sandbox.run-code / v1');
   });
 
   it('focuses the first missing release and clears its error when the row changes', () => {

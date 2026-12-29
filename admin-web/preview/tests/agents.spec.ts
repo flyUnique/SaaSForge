@@ -29,11 +29,13 @@ test('创建向导校验必填项，发布后只绑定新版本，查看详情�
   const action = (name: string) => drawer.getByRole('button', { name, exact: true });
   const combo = (name: string) => drawer.getByRole('combobox', { name, exact: true });
   await action('添加能力').click();
+  await expect(combo('能力 1')).toBeFocused();
   await choose(page, combo('能力 1'), 'tenant.task.lookup / v1', 'tenant.task');
   await action('添加能力').click();
   await expect(combo('能力 2')).toBeVisible();
   await action('移除能力 2').click();
   await expect(combo('能力 2')).toHaveCount(0);
+  await expect(combo('能力 1')).toBeFocused();
   await action('添加 Skill').click();
   await choose(page, combo('Skill 1'), 'office-8', 'office-8');
   await expect(action('预览 Skill')).toBeDisabled();
@@ -50,22 +52,28 @@ test('创建向导校验必填项，发布后只绑定新版本，查看详情�
   await expect(action('预览 Skill')).toBeFocused();
   await action('添加 Skill').click();
   await action('移除 Skill 2').click();
+  await expect(combo('Skill 1')).toBeFocused();
   await expect(combo('Skill 2')).toHaveCount(0);
   await next.click();
   await drawer.getByText('上一步', { exact: true }).click();
   await expect(drawer).toContainText('tenant.task.lookup / v1');
   await expect(action('预览 Skill')).toBeEnabled();
-  await page.setViewportSize({ width: 390, height: 844 });
-  const remove = action('移除能力 1');
-  await expect
-    .poll(() =>
-      remove.evaluate((button) => {
-        const dialog = button.closest('[role="dialog"]')!.getBoundingClientRect();
-        const rect = button.getBoundingClientRect();
-        return rect.left >= dialog.left && rect.right <= Math.min(innerWidth, dialog.right);
-      })
-    )
-    .toBe(true);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const name of ['移除能力 1', '预览 Skill', '移除 Skill 1']) {
+      const control = action(name);
+      await expect
+        .poll(() =>
+          control.evaluate((button) => {
+            const dialog = button.closest('[role="dialog"]')!.getBoundingClientRect();
+            const rect = button.getBoundingClientRect();
+            return rect.left >= dialog.left && rect.right <= Math.min(innerWidth, dialog.right);
+          })
+        )
+        .toBe(true);
+      await control.click({ trial: true });
+    }
+  }
   await page.setViewportSize({ width: 1366, height: 900 });
   await next.click();
   const audience = drawer.getByLabel('受众');

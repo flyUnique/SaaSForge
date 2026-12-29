@@ -1,6 +1,7 @@
 import { Button, Select, Space } from 'antd';
 
 import type { AgentCapability } from '../../entities/agent/types';
+import { useFormListFocus } from '../../shared/hooks/useFormListFocus';
 
 export type CapabilityRefValue = {
   capabilityCode: string;
@@ -18,6 +19,7 @@ export function CapabilityRefList({
   capabilities: AgentCapability[];
   disabled?: boolean;
 }) {
+  const focus = useFormListFocus();
   const options = capabilities.map((capability) => ({
     value: capabilityKey(capability.capabilityCode, capability.capabilityVersion),
     label: `${capability.capabilityCode} / v${capability.capabilityVersion}`
@@ -26,13 +28,13 @@ export function CapabilityRefList({
   return (
     <Space direction="vertical" size={8} style={{ width: '100%' }}>
       {value.map((item, index) => (
-        <Space key={`${item.capabilityCode}:${item.capabilityVersion}:${index}`} align="start" style={{ width: '100%' }}>
+        <div key={index} ref={focus.bind(index)} style={{ display: 'flex', gap: 8, alignItems: 'start' }}>
           <Select
             aria-label={`能力 ${index + 1}`}
             value={item.capabilityCode ? capabilityKey(item.capabilityCode, item.capabilityVersion) : undefined}
             options={options}
             placeholder="选择能力版本"
-            style={{ minWidth: 360 }}
+            style={{ flex: 1, minWidth: 0 }}
             disabled={disabled}
             showSearch
             onChange={(selected) => {
@@ -44,13 +46,19 @@ export function CapabilityRefList({
           <Button
             aria-label={`移除能力 ${index + 1}`}
             disabled={disabled}
-            onClick={() => onChange(value.filter((_, itemIndex) => itemIndex !== index))}
+            onClick={() => {
+              focus.removing(index, value.length);
+              onChange(value.filter((_, itemIndex) => itemIndex !== index));
+            }}
           >
             移除
           </Button>
-        </Space>
+        </div>
       ))}
-      <Button disabled={disabled} onClick={() => onChange([...value, { capabilityCode: '', capabilityVersion: 0 }])}>
+      <Button key="add" ref={focus.bind('add')} disabled={disabled} onClick={() => {
+        focus.adding(value.length);
+        onChange([...value, { capabilityCode: '', capabilityVersion: 0 }]);
+      }}>
         添加能力
       </Button>
     </Space>
