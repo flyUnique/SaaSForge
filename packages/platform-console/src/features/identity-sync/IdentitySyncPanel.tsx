@@ -1,7 +1,8 @@
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { Alert, Button, Input, Select, Space } from 'antd';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ApiError } from '../../shared/api/httpClient';
 import * as api from '../../shared/api/identitySyncApi';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import type { DirectoryIdentity, DirectorySyncRun } from '../../shared/api/identitySyncApi';
@@ -23,6 +24,12 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
   const [runQuery, setRunQuery] = useState({ pageNo: 1, pageSize: 20 }), [identityQuery, setIdentityQuery] = useState({ pageNo: 1, pageSize: 20 });
   const [keyword, setKeyword] = useState(''), [filter, setFilter] = useState(''), [detail, setDetail] = useState<string>();
   const binding = useDialogTarget<DirectoryIdentity>();
+  const [unconfirmed, setUnconfirmed] = useState(() => new Map<string, string>());
+  const retryId = source ? unconfirmed.get(source) : undefined;
+  const startButton = useRef<HTMLButtonElement>(null);
+  const runsRegion = useRef<HTMLDivElement>(null);
+  const runButtons = useRef(new Map<string, HTMLElement>());
+  const returnTo = useRef<string>();
   const identitiesRegion = useRef<HTMLDivElement>(null);
   const [runError, setRunError] = useState(''), [identityError, setIdentityError] = useState(''), [runLoading, setRunLoading] = useState(false), [identityLoading, setIdentityLoading] = useState(false);
   const loadSources = useCallback(async () => {
@@ -44,6 +51,14 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
   useEffect(() => { void loadSources(); }, [loadSources]);
   useEffect(() => { void loadRuns(); }, [loadRuns]);
   useEffect(() => { void loadIdentities(); }, [loadIdentities]);
+  useLayoutEffect(() => {
+    const origin = returnTo.current;
+    if (!origin || detail) return;
+    returnTo.current = undefined;
+    const target = origin === 'start' ? startButton.current : runButtons.current.get(origin);
+    restoreOverlayFocus(() => target ?? runsRegion.current);
+  }, [detail]);
+
   function searchIdentities() {
     if (!source) return;
     setFilter(keyword);
@@ -52,9 +67,29 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
   function start() {
     if (!canRun || !source) return;
     const code = source;
-    void lock.run(async () => { const current = requests.begin('action'); setActionError('');
-      try { const run = await api.startDirectorySync(code, crypto.randomUUID()); if (current()) { setDetail(run.runId); void loadRuns(); } }
-      catch { if (current()) setActionError('同步提交失败，请重试；不会自动重新提交'); }
+    void lock.run(async () => {
+      const current = requests.begin('action');
+      setActionError('');
+      const requestId = retryId ?? crypto.randomUUID();
+      try {
+        const run = await api.startDirectorySync(code, requestId);
+        if (!current()) return;
+        setUnconfirmed(previous => {
+          const next = new Map(previous);
+          next.delete(code);
+          return next;
+        });
+        returnTo.current = 'start';
+        setDetail(run.runId);
+        void loadRuns();
+      } catch (reason) {
+        if (!current()) return;
+        if (!(reason instanceof ApiError) || reason.kind === 'network' || reason.kind === 'server') {
+          setUnconfirmed(previous => new Map(previous).set(code, requestId));
+        } else {
+          setActionError(reason.message);
+        }
+      }
     });
   }
   function unbind(identityId: string) {
@@ -70,13 +105,24 @@ export function IdentitySyncPanel({ canRun, canBind, canUnbind }: { canRun: bool
     {detail ? <IdentitySyncRunDetails key={detail} runId={detail} onBack={() => { setDetail(undefined); void loadRuns(); void loadIdentities(); }} /> : <>
       {sourceError && <Alert type="error" message="来源加载失败" action={<Button onClick={() => void loadSources()}>重试来源</Button>} />}
       {sources?.length === 0 && <Alert type="warning" message="尚未配置可用的内部员工来源" />}
-      <Space wrap><Select aria-label="内部员工来源" placeholder="选择来源" value={source} disabled={lock.pending} style={{ minWidth: 200 }} options={sources?.map(s => ({ value: s.sourceCode, label: s.displayName }))} onChange={code => { requests.invalidate('identities'); setIdentities(undefined); setSource(code); setIdentityQuery({ pageNo: 1, pageSize: 20 }); binding.close(); }} />
-        {canRun && <Button type="primary" loading={lock.pending} disabled={!source} onClick={start}>开始同步</Button>}
+      {canRun && retryId && (
+        <Alert type="warning" showIcon message="未收到本次同步的确认"
+          description="点击“重试同步”会使用本次请求编号。已受理的请求会打开原执行记录。" />
+      )}
+      <Space wrap><Select aria-label="内部员工来源" placeholder="选择来源" value={source} disabled={lock.pending} style={{ minWidth: 200 }} options={sources?.map(s => ({ value: s.sourceCode, label: s.displayName }))} onChange={code => { requests.invalidate('identities'); setIdentities(undefined); setActionError(''); setSource(code); setIdentityQuery({ pageNo: 1, pageSize: 20 }); binding.close(); }} />
+        {canRun && <Button ref={startButton} type="primary" loading={lock.pending} disabled={!source} onClick={start}>
+          {retryId ? '重试同步' : '开始同步'}
+        </Button>}
         <Button onClick={() => { void loadRuns(); void loadIdentities(); }} disabled={lock.pending}>刷新列表</Button></Space>
       <DataTableShell
         recordLayout={{ title: 'sourceCode', status: 'status' }}
+        regionRef={runsRegion}
         title="同步记录" loading={runLoading} error={runError} onRetry={() => void loadRuns()} dataSource={(runs?.items ?? []).map(run => ({ ...run, id: run.runId }))}
-        columns={[{ title: '来源', dataIndex: 'sourceCode' }, { title: '状态', key: 'status', render: (_, run) => syncStatusLabels[run.status] }, { title: '已处理', dataIndex: 'processedCount' }, { title: '提交时间', dataIndex: 'requestedAt', render: formatDateTime }, { title: '操作', key: 'actions', render: (_, run) => <Button onClick={() => setDetail(run.runId)}>查看详情</Button> }]}
+        columns={[{ title: '来源', dataIndex: 'sourceCode' }, { title: '状态', key: 'status', render: (_, run) => syncStatusLabels[run.status] }, { title: '已处理', dataIndex: 'processedCount' }, { title: '提交时间', dataIndex: 'requestedAt', render: formatDateTime }, { title: '操作', key: 'actions', render: (_, run) => <Button
+            ref={node => { if (node) runButtons.current.set(run.runId, node); else runButtons.current.delete(run.runId); }}
+            disabled={lock.pending}
+            onClick={() => { returnTo.current = run.runId; setDetail(run.runId); }}
+          >查看详情</Button> }]}
         pagination={{ ...runQuery, total: runs?.total ?? 0, onChange: (pageNo, pageSize) => setRunQuery({ pageNo, pageSize }) }} />
       <DataTableShell
         recordLayout={{ title: 'externalUuid', status: 'status' }}

@@ -281,6 +281,86 @@ test('手动重绑为仅登录关联，目录来源独立，来源筛选仅匹�
   await expect(rows).toContainText('常飞');
 });
 
+test('同步回执中断后手动重试只产生一次任务，确认后可发起新的同步', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/user-sync');
+  const main = page.locator('main');
+  const start = main.getByRole('button', { name: '开始同步' });
+  const records = main.getByRole('region', { name: '同步记录' }).locator('tr[data-row-key]');
+  await expect(records).toHaveCount(1);
+  await interrupt(page, /\/identity-sync\/runs$/, 'response');
+  await start.click();
+  await expect(main.getByRole('alert')).toContainText('同步');
+  await main.getByRole('button', { name: '重试同步' }).click();
+  await expect(main).toContainText('28 / 28');
+  await main.getByRole('button', { name: '返回同步列表' }).click();
+  await expect(records).toHaveCount(2);
+  await expectReadyButton(start);
+  await openMenu(page, '/platform/async-jobs');
+  await main.getByLabel('任务类型').fill('iam-directory-sync');
+  await main.getByRole('button', { name: '查询' }).click();
+  await expect(main.locator('tr[data-row-key]')).toHaveCount(1);
+  await openMenu(page, '/platform/user-sync');
+  await start.click();
+  await main.getByRole('button', { name: '返回同步列表' }).click();
+  await expect(records).toHaveCount(3);
+});
+
+test('未确认同步按来源重试，切换通讯录不会串用或丢失原请求', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/user-sync');
+  const main = page.locator('main');
+  const source = main.getByRole('combobox', { name: '内部员工来源' });
+  const button = (name: string) => main.getByRole('button', { name, exact: true });
+  const runs = main.getByRole('region', { name: '同步记录' }).locator('tr[data-row-key]');
+  await expect(runs).toHaveCount(1);
+  await interrupt(page, /\/identity-sync\/runs$/, 'response');
+  await button('开始同步').click();
+  await expect(main).toContainText('未收到本次同步的确认');
+  await expectReadyButton(button('重试同步'));
+  await choose(page, source, '协作通讯录');
+  await expect(main).not.toContainText('未收到本次同步的确认');
+  await interrupt(page, /\/identity-sync\/runs$/, 'send');
+  await button('开始同步').click();
+  await button('重试同步').click();
+  await expect(main).toContainText('partners');
+  await button('返回同步列表').click();
+  await expect(runs).toHaveCount(3);
+  await choose(page, source, '内部通讯录');
+  await expect(main).toContainText('未收到本次同步的确认');
+  await button('重试同步').click();
+  await expect(main).toContainText('staff');
+  await button('返回同步列表').click();
+  await expectReadyButton(button('开始同步'));
+  await expect(runs).toHaveCount(3);
+  await expect(main).not.toContainText('未收到本次同步的确认');
+});
+
+test('同步详情窄屏单列展示，返回原页的同一执行记录并保留来源筛选', async ({ entryPage: page }) => {
+  await login(page, '研发租户');
+  await platform(page);
+  await openMenu(page, '/platform/user-sync');
+  const main = page.locator('main');
+  await page.setViewportSize({ width: 390, height: 780 });
+  const runs = main.getByRole('region', { name: '同步记录' });
+  await runs.locator('.ant-pagination-next').click();
+  await expect(runs.locator('tr[data-row-key]')).toHaveCount(2);
+  await main.getByLabel('搜索来源身份').fill('30100');
+  await main.getByLabel('搜索来源身份').press('Enter');
+  const open = runs.getByRole('button', { name: '查看详情' }).last();
+  await open.press('Enter');
+  const back = main.getByRole('button', { name: '返回同步列表' });
+  await expectReadyButton(back);
+  const processed = main.getByText('28 / 28', { exact: true });
+  await expect(processed).toBeVisible();
+  await expect.poll(() => processed.evaluate((cell) => cell.closest('tr')?.cells.length)).toBe(1);
+  const outcomes = main.getByRole('region', { name: '逐项处理结果' });
+  await outcomes.locator('.ant-pagination-next').click();
+  await expect(outcomes).toContainText('30127');
+  await back.click();
+  await expectReadyButton(open);
+  await expect(main.getByLabel('搜索来源身份')).toHaveValue('30100');
+  await expect(runs.locator('tr[data-row-key]')).toHaveCount(2);
+});
+
 test('研发租户同步记录、身份列表与逐项结果独立翻页，离职身份不能绑定', async ({ entryPage: page }) => {
   await login(page, '研发租户');
   await platform(page);

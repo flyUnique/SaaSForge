@@ -98,7 +98,7 @@ export function createSync(
     if (resource === 'sources') return sources;
     if (resource === 'runs') {
       if (method === 'POST') {
-        const key = String(body.requestId);
+        const key = JSON.stringify([body.sourceCode, body.requestId]);
         if (!receipts.has(key)) receipts.set(key, sync(String(body.sourceCode)));
         return receipts.get(key);
       }
