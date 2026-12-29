@@ -9,6 +9,7 @@ import { createExchangeTemplate, exchangeMetadataScope, listExchangeTemplates, s
 import type { ExchangeTemplate } from '../../../shared/api/exchangeTemplateApi';
 import { MetadataVersionsAction } from '../../metadata-change/MetadataVersionsAction';
 import { usePermission } from '../../permissions/usePermission';
+import { useDialogTarget } from '../../../shared/hooks/useDialogTarget';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
@@ -29,7 +30,8 @@ export function ExchangeTemplatesPanel() {
   const keyword = workspaceNavigation ? (workspaceNavigation.params.get('templateKeyword') ?? '') : localKeyword;
   const [search, setSearch] = useState(keyword);
   useEffect(() => { setSearch(keyword); }, [keyword]);
-  const [createOpen, setCreateOpen] = useState(false);
+  const createDialog = useDialogTarget();
+  const createOpen = createDialog.open;
   const [selected, setSelected] = useState<{ template: ExchangeTemplate; opener: string }>();
   const changePage = useCallback((pageNo: number) => {
     if (workspaceNavigation) workspaceNavigation.updateList({ templatePage: pageNo });
@@ -46,7 +48,7 @@ export function ExchangeTemplatesPanel() {
   const canCreate = usePermission(['data-exchange:template:create']);
   const canDisable = usePermission(['data-exchange:template:disable']);
   const confirm = useConfirmAction();
-  const editor = useEditorInteraction({ open: createOpen, onClose: () => setCreateOpen(false) });
+  const editor = useEditorInteraction({ open: createOpen, onClose: createDialog.close });
   useEffect(() => {
     if (lock.pending || !toggleTarget.current) return;
     const button = toggleTarget.current;
@@ -72,7 +74,7 @@ export function ExchangeTemplatesPanel() {
         const result = await createExchangeTemplate(input);
         if (!current()) return;
         editor.markClean();
-        setCreateOpen(false);
+        createDialog.handoff();
         setSelected({ template: result, opener: actions + '-create' });
         refresh();
       } catch (caught) { if (current() && caught instanceof Error) editor.setError(caught.message); else throw caught; }
@@ -88,7 +90,7 @@ export function ExchangeTemplatesPanel() {
       }
     });
   }
-  return <Card ref={region} tabIndex={-1} aria-busy={loading} size="small" role="region" aria-label="导入导出模板" extra={canCreate && <Button type="primary" id={actions + '-create'} onClick={() => setCreateOpen(true)}>新增模板</Button>}>
+  return <Card ref={region} tabIndex={-1} aria-busy={loading} size="small" role="region" aria-label="导入导出模板" extra={canCreate && <Button type="primary" id={actions + '-create'} onClick={() => createDialog.show()}>新增模板</Button>}>
     <Space wrap style={{ marginBottom: 16 }}><Input.Search aria-label="模板编码筛选" value={search} allowClear placeholder="搜索模板编码" onChange={event => setSearch(event.target.value)}
       onSearch={filter} /><Button ref={reset} onClick={() => filter('')}>重置</Button></Space>
     <ExchangeCatalogFailure label="导入导出模板" catalog={{ error: listError, retry: () => {
@@ -113,7 +115,8 @@ export function ExchangeTemplatesPanel() {
         {canDisable && <Button disabled={lock.pending} danger={item.enabled} onClick={event => { toggleTarget.current = event.currentTarget; toggle(item); }}>{item.enabled ? '停用' : '启用'}</Button>}</Space> }
     ]} />}
     <Modal destroyOnHidden aria-label="新增交换模板" title="新增交换模板" open={createOpen}
-      focusTriggerAfterClose={!selected} onCancel={() => void editor.close()}
+      focusTriggerAfterClose={createDialog.focusTriggerAfterClose} afterClose={createDialog.afterClose}
+      onCancel={() => void editor.close()}
       maskClosable={!editor.pending} closable={!editor.pending} keyboard={!editor.pending}
       footer={<Space><Button disabled={editor.pending} onClick={() => void editor.close()}>取消</Button><Button type="primary" loading={editor.pending} onClick={() => void create()}>创建模板</Button></Space>}>
       {editor.error && <Alert type="error" showIcon message={editor.error} />}

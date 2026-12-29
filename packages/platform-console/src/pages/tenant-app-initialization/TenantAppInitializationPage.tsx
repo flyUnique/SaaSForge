@@ -32,6 +32,7 @@ import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
+import { useDialogTarget } from '../../shared/hooks/useDialogTarget';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
@@ -78,8 +79,8 @@ export function TenantAppInitializationPage() {
   const requests = useRequestEpoch();
   const { message, feedbackError } = usePageFeedback();
   const { me } = useAuth();
-  const [executionDraft, setExecutionDraft] = useState<{ tenantId?: string; appId?: string }>();
-  const executionModalOpen = Boolean(executionDraft);
+  const executionForm = useDialogTarget<{ tenantId?: string; appId?: string }>();
+  const { open: executionModalOpen, value: executionDraft } = executionForm;
   const [executionDetailOpen, setExecutionDetailOpen] = useState(false);
   const [executionError, setExecutionError] = useState<string>();
   const [executionQueryError, setExecutionQueryError] = useState<string>();
@@ -514,15 +515,15 @@ export function TenantAppInitializationPage() {
     open: executionModalOpen,
     busy: submitting,
     isDirty: () => executionDirty,
-    onClose: () => setExecutionDraft(undefined)
+    onClose: executionForm.close
   });
   function openExecutionForm() {
     setExecutionError(undefined);
-    setExecutionDraft({ tenantId: savedTenantId, appId: savedAppId });
+    executionForm.show({ tenantId: savedTenantId, appId: savedAppId });
   }
   function changeExecutionTarget(change: { tenantId: string } | { appId: string }) {
     setExecutionError(undefined);
-    setExecutionDraft(current => current && { ...current, ...change });
+    if (executionModalOpen) executionForm.show({ ...executionDraft, ...change });
   }
   async function handleSubmitExecution() {
     return handleSubmitExecutionLock.run(async () => {
@@ -537,7 +538,7 @@ export function TenantAppInitializationPage() {
         setExecutionSearchId(next.executionId);
         setSelectedTenantId(next.tenantId);
         setExecutionAppId(next.appId);
-        setExecutionDraft(undefined);
+        executionForm.handoff();
         setExecutionDetailOpen(true);
         message.success(next.asyncJobId ? `初始化任务已提交：${next.asyncJobId}` : '初始化执行已提交');
       } catch (error) { if (current()) setExecutionError(initializationErrorMessage(error, '初始化提交失败')); }
@@ -687,7 +688,8 @@ export function TenantAppInitializationPage() {
         </Space> }
       ].map(item => ({ ...item, disabled: submitting }))} />
       {executionGuard.hasRouter && <DraftRouteGuard blocked={executionDirty || submitting || modalEditor1.dirty || publishing} pending={submitting || publishing || modalEditor1.pending} />}
-      <Modal title="新建初始化" open={executionModalOpen} focusTriggerAfterClose={!executionDetailOpen} destroyOnHidden width="min(600px, calc(100vw - 24px))"
+      <Modal title="新建初始化" open={executionModalOpen} focusTriggerAfterClose={executionForm.focusTriggerAfterClose}
+        afterClose={executionForm.afterClose} destroyOnHidden width="min(600px, calc(100vw - 24px))"
         okText="提交初始化" cancelText={<span ref={focusDialogButton}>取消</span>}
         onOk={() => void handleSubmitExecution()} onCancel={() => void executionEditor.close()} closable={!submitting} keyboard={!submitting} maskClosable={false}
         confirmLoading={submitting} okButtonProps={{ disabled: currentTenantCurrentAppSelected || !selectedTenantId || !executionAppId }} cancelButtonProps={{ disabled: submitting, 'aria-label': '取消初始化' }}>

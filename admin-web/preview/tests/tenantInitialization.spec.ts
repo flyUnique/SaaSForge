@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, mockClipboard, openMenu, switchTenant, test } from './console';
+import { choose, mockClipboard, expectReadyButton, openMenu, switchTenant, test } from './console';
 
 async function executions(page: Page) {
   await openMenu(page, '/platform/tenant-app-initialization');
@@ -710,4 +710,22 @@ test('窄屏提交初始化后详情接管键盘，Esc 回到对应执行，重�
   await expect(title).toBeFocused();
   await expect(detail).toContainText('已完成');
   await close();
+});
+
+test('立即关闭提交结果时，新建初始化的退场动画不抢回焦点，再次取消仍回到新建入口', async ({ consolePage: page }) => {
+  const { open, tenant, form, submit, detail, main, cancel } = await executions(page);
+  await page.addStyleTag({ content: '.ant-modal.ant-zoom-leave { animation-duration: 900ms !important; }' });
+  await open();
+  await choose(page, tenant, '研发租户（dev）');
+  await submit.click();
+  await detail.getByRole('button', { name: '关闭执行详情' }).click();
+  await expect(detail).toBeHidden();
+  await expect(form).toBeHidden();
+  const view = main.getByRole('button', { name: '查看初始化执行 6001' });
+  await expectReadyButton(view);
+  await open();
+  await expect(form).toContainText('研发租户（dev）');
+  await cancel.click();
+  await expect(form).toBeHidden();
+  await expectReadyButton(main.getByRole('button', { name: '新建初始化' }));
 });

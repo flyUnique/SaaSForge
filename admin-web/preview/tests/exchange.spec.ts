@@ -3,7 +3,7 @@ import { configureSheet } from './exchangeTemplate';
 import { expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
-import { test, openMenu, choose, switchTenant, mockClipboard } from './console';
+import { test, expectReadyButton, openMenu, choose, switchTenant, mockClipboard } from './console';
 
 test.beforeEach(async ({ consolePage: page }) => {
   await openMenu(page, '/platform/bi/data-exchange');
@@ -767,3 +767,19 @@ for (const width of [390, 1366]) {
     }
   );
 }
+
+test('创建交换任务后立即关闭详情，旧弹窗退场不能从新任务抢回焦点', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '导入导出任务' }).click();
+  await page.addStyleTag({ content: '.ant-modal.ant-zoom-leave { animation-duration: 900ms !important; }' });
+  const jobs = page.getByRole('region', { name: '导入导出任务' });
+  await jobs.getByRole('button', { name: '新增导入任务' }).click();
+  const create = page.getByRole('dialog', { name: '新增导入任务' });
+  await choose(page, create.getByRole('combobox', { name: '已发布模板' }), 'orders_import');
+  await create.getByRole('button', { name: '创建交换任务' }).click();
+  const detail = page.getByRole('dialog', { name: '交换任务 9104' });
+  await expect(detail.getByRole('heading', { name: '交换任务 · 9104' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  await expect(create).toBeHidden();
+  await expectReadyButton(jobs.getByRole('button', { name: '查看交换任务 9104' }));
+});

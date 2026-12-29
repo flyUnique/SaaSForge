@@ -7,6 +7,7 @@ import { ApiError } from '../../../shared/api/httpClient';
 import { usePageRequest } from '../../../shared/hooks/usePageRequest';
 import { AnalyticsEmptyState } from '../workspace/AnalyticsEmptyState';
 import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
+import { useDialogTarget } from '../../../shared/hooks/useDialogTarget';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { JsonObjectEditor } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
 import { JsonEntryError } from '../../../shared/ui/JsonEditor/jsonObjectEditorModel';
@@ -38,7 +39,8 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
     true, api.listExchangeJobs, query, '交换任务加载失败，请重试。', changePage
   );
   const reset = () => setQuery({ pageNo: 1, pageSize });
-  const [createOpen, setCreateOpen] = useState(false);
+  const createDialog = useDialogTarget();
+  const createOpen = createDialog.open;
   const [direction, setDirection] = useState<'IMPORT' | 'EXPORT'>(pending?.direction ?? 'EXPORT');
   const [template, setTemplate] = useState<ExchangeTemplate>();
   const [format, setFormat] = useState<'XLSX' | 'CSV'>(pending?.format ?? 'XLSX');
@@ -49,18 +51,18 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
   const jsonEditor = useRef<JsonObjectEditorHandle>(null);
   const canImport = usePermission(['data-exchange:job:import']);
   const canExport = usePermission(['data-exchange:job:export']);
-  const editor = useEditorInteraction({ open: createOpen, onClose: () => setCreateOpen(false) });
+  const editor = useEditorInteraction({ open: createOpen, onClose: createDialog.close });
   function openCreate(next: 'IMPORT' | 'EXPORT') {
     if (uncertain) return;
     setDirection(next);
     setTemplate(undefined);
     setFormat('XLSX');
-    setCreateOpen(true);
+    createDialog.show();
   }
   function closeCreate() {
     if (editor.isLocked()) return;
     if (!pending) return void editor.close();
-    setCreateOpen(false);
+    createDialog.handoff();
     setQuery({ pageNo: 1, pageSize, jobType: pending.direction === 'IMPORT' ? 'data_exchange_import' : 'data_exchange_export' });
   }
   function clearRequest() {
@@ -102,7 +104,7 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
         if (!current() || session !== getAuthSessionVersion()) return;
         clearRequest();
         editor.markClean();
-        setCreateOpen(false);
+        createDialog.handoff();
         setSelectedJob(result.jobId);
         changePage(1);
       } catch (caught) {
@@ -123,7 +125,7 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
       {!persisted && '浏览器无法保存本次请求，核对前请勿刷新或离开页面。'}
     </>}
     action={!createOpen && <Space wrap>
-      {permitted && <Button ref={resumeRequest} onClick={() => setCreateOpen(true)}>返回待核对请求</Button>}
+      {permitted && <Button ref={resumeRequest} onClick={() => createDialog.show()}>返回待核对请求</Button>}
       <Button onClick={() => void finishChecking()}>已核对任务</Button>
     </Space>} />;
   return <Card ref={region} tabIndex={-1} aria-busy={loading} size="small" role="region" aria-label="导入导出任务" extra={(canImport || canExport) && <Space wrap>{canImport && <Button disabled={createOpen || uncertain} onClick={() => openCreate('IMPORT')}>新增导入任务</Button>}
@@ -154,8 +156,9 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
       { title: '操作', key: 'actions', render: (_, row) => <Button id={`${jobActions}-${row.jobId}`} aria-label={`查看交换任务 ${row.jobId}`} onClick={() => setSelectedJob(row.jobId)}>详情</Button> }
     ]} />}
     <Modal aria-label={`新增${direction === 'IMPORT' ? '导入' : '导出'}任务`} title={`新增${direction === 'IMPORT' ? '导入' : '导出'}任务`} open={createOpen}
-      focusTriggerAfterClose={!selectedJob && !uncertain}
+      focusTriggerAfterClose={createDialog.focusTriggerAfterClose}
       afterClose={() => {
+        createDialog.afterClose();
         if (uncertain && !selectedJob && !createOpen) restoreOverlayFocus(() => resumeRequest.current ?? refreshJobs.current);
       }}
       destroyOnHidden onCancel={closeCreate} maskClosable={!editor.pending} closable={!editor.pending} keyboard={!editor.pending}

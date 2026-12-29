@@ -282,7 +282,7 @@ export function DocumentTemplateLibraryPanel() {
 
   function openMappingModal(template: DocumentTemplate, mapping: DocumentTemplateMapping | null) {
     setError(null);
-    mappingManager.close();
+    mappingManager.handoff();
     mappingDialog.show({ template, mapping });
     mappingDraft.current = { value: mapping?.definition ?? EMPTY_MAPPING };
     mappingForm.setFieldsValue({
@@ -698,7 +698,7 @@ export function DocumentTemplateLibraryPanel() {
       <Modal
         title={mappingManagerTemplate ? `管理字段映射 - ${mappingManagerTemplate.templateName}` : '管理字段映射'}
         open={mappingManager.open}
-        focusTriggerAfterClose={!mappingDialog.open}
+        focusTriggerAfterClose={mappingManager.focusTriggerAfterClose}
         onCancel={mappingManager.close}
         afterClose={mappingManager.afterClose}
         footer={null}
