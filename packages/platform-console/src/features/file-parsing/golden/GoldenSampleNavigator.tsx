@@ -4,6 +4,7 @@ import { Fragment, useCallback, useState } from 'react';
 import type { FileParseDebugRevision } from '../../../entities/file-parsing/debugTypes';
 import { listFileParseDebugCases, listFileParseDebugRevisions } from '../../../shared/api/fileParsingApi';
 import { DetailDrawer } from '../../../shared/design/DetailDrawer';
+import { usePageStepFocus } from '../../../shared/hooks/usePageStepFocus';
 import { directoryFilter } from '../../../shared/utils/directorySearch';
 import { QueryFeedback } from './GoldenFeedback';
 import { useGoldenQuery } from './useGoldenQuery';
@@ -25,6 +26,7 @@ export function GoldenSampleNavigator({ selected, onSelecting, onSelect, onForbi
   const load = useCallback((signal: AbortSignal) =>
     listFileParseDebugCases({ offset, limit: pageSize }, signal), [offset]);
   const query = useGoldenQuery(`navigator:${offset}`, load, onForbidden);
+  const { pager } = usePageStepFocus(query.loading);
   const visible = directoryFilter(query.data ?? [], filter, item => [item.code, item.description]);
 
   // The selection owns the read even when the navigator moves between the sidebar and drawer.
@@ -87,10 +89,10 @@ export function GoldenSampleNavigator({ selected, onSelecting, onSelect, onForbi
     })}
     {query.data && !visible.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
       description={filter.trim() ? '本页没有匹配样本' : '本页没有可见样例'} />}
-    <Space wrap className="golden-pagination">
+    <Space wrap className="golden-pagination" {...pager}>
       <Button size="small" disabled={offset === 0 || query.loading} onClick={() => move(offset - pageSize)}>上一页样本</Button>
       <Button size="small" disabled={query.loading} onClick={() => move(offset + pageSize)}>下一页样本</Button>
-      <Typography.Text type="secondary">第 {offset / pageSize + 1} 页 · 授权过滤可能产生空页</Typography.Text>
+      <Typography.Text type="secondary" role="status" aria-busy={query.loading}>第 {offset / pageSize + 1} 页 · 授权过滤可能产生空页</Typography.Text>
     </Space>
   </>;
 

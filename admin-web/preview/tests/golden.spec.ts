@@ -195,6 +195,7 @@ for (const label of ['样本库', '运行记录'] as const) {
     await expect(prev).toBeDisabled();
     await next.click();
     await expect(pager).toContainText('第 2 页 · 本页 2 条');
+    await expectReadyButton(next);
     const view = main.getByRole('button', { name: sample ? /^查看样本 / : /^查看运行 / });
     await expect(view).toHaveCount(2);
     const detailButton = view.last();
@@ -209,14 +210,27 @@ for (const label of ['样本库', '运行记录'] as const) {
       .click();
     await expect(detail).toBeHidden();
     await expect(pager).toContainText('第 2 页 · 本页 2 条');
-    await next.click();
+    await expectReadyButton(detailButton);
+    await next.press('Enter');
     await expect(main).toContainText(sample ? '本页暂无可见样本' : '本页没有可见运行');
+    await expectReadyButton(next);
+    await expect(pager).toContainText('授权过滤可能产生空页');
     await prev.click();
     await expect(pager).toContainText('第 2 页 · 本页 2 条');
-    await choose(page, pager.getByRole('combobox', { name: label + '每页条数' }), '50 条 / 页');
+    await expectReadyButton(prev);
+    await prev.press('Enter');
+    await expect(pager).toContainText('第 1 页 · 本页 20 条');
+    await expect(prev).toBeDisabled();
+    await expectReadyButton(next);
+    await next.press('Space');
+    await expect(pager).toContainText('第 2 页 · 本页 2 条');
+    const size = pager.getByRole('combobox', { name: label + '每页条数' });
+    await choose(page, size, '50 条 / 页');
     await expect(pager).toContainText('第 1 页 · 本页 22 条');
     await expect(prev).toBeDisabled();
     await expect(view).toHaveCount(22);
+    await expect(size).toBeFocused();
+    await expect(size).toBeInViewport();
   });
 }
 

@@ -1,4 +1,5 @@
 import { Button, Select, Space, Tag, Typography } from 'antd';
+import { usePageStepFocus } from '../../../shared/hooks/usePageStepFocus';
 import type {
   FileParseDebugRunState,
   FileParseDebugCaseState,
@@ -63,16 +64,18 @@ export function GoldenListPagination({
   loading: boolean;
   onChange: (offset: number, limit: number) => void;
 }) {
+  const { pager, rememberSize } = usePageStepFocus(loading);
   return (
     <div
       role="region"
       aria-label={`${label}分页`}
       className="golden-management-pagination"
     >
-      <Typography.Text type="secondary">
+      <Typography.Text type="secondary" role="status" aria-busy={loading}>
         第 {Math.floor(offset / limit) + 1} 页 · 本页 {count} 条
+        {!loading && count === 0 && ' · 授权过滤可能产生空页'}
       </Typography.Text>
-      <Space wrap>
+      <Space wrap {...pager}>
         <Select
           aria-label={`${label}每页条数`}
           style={{ width: 112 }}
@@ -82,7 +85,10 @@ export function GoldenListPagination({
             value,
             label: `${value} 条 / 页`
           }))}
-          onChange={(size) => onChange(0, size)}
+          onChange={(size) => {
+            rememberSize();
+            onChange(0, size);
+          }}
         />
         <Button
           disabled={loading || offset === 0}
