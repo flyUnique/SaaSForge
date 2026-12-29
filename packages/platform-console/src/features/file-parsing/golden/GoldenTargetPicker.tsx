@@ -1,5 +1,6 @@
 import { Alert, Button, Card, List, Select, Space, Typography } from 'antd';
-import { useCallback, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react';
+import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import type { FileParseDebugMode, FileParseDebugSide, FileParseDebugTargetSelection, FileParseDebugTemplate } from '../../../entities/file-parsing/debugTypes';
 import type { FileParseProfileVersion } from '../../../entities/file-parsing/types';
 import { getFileParseProfile, listFileParseProfiles } from '../../../shared/api/fileParsingApi';
@@ -29,24 +30,53 @@ function TargetVersion({ profile, label, ...props }: Props & { profile: string; 
   const query = useGoldenQuery(profile, load, onForbidden);
   const [chosen, setChosen] = useState<FileParseProfileVersion>();
   const [templates, setTemplates] = useState<FileParseDebugTemplate[]>([]);
-  const [chooseTemplates, setChooseTemplates] = useState(false);
+  const [chooseTemplates, setChooseTemplates] = useState<boolean>();
+  const panelId = useId();
   const publish = useCallback((version: FileParseProfileVersion, selections: FileParseDebugTemplate[]) => onChange({ side, kind: version.status === 'DRAFT' ? 'DRAFT_SNAPSHOT' : 'PUBLISHED', versionId: version.profileVersionId, rowVersion: version.rowVersionNo, contentHash: version.contentHash, templates: mode === 'RULE_REPLAY' ? [] : selections }), [onChange, side, mode]);
   const setChoices = useCallback((next: FileParseDebugTemplate[]) => { setTemplates(next); if (chosen) publish(chosen, next); }, [chosen, publish]);
   return <Space direction="vertical" style={{ width: '100%' }}>
     <QueryFeedback query={query} />
     <Space wrap>{query.data?.versions.filter(version => version.status !== 'RETIRED').map(version => <Button key={version.profileVersionId} disabled={disabled} onClick={() => { setChosen(version); setTemplates([]); publish(version, []); }}>{label} {version.status} {version.versionNo} · ID {version.profileVersionId}</Button>)}</Space>
     {chosen && <><Typography.Text>已选 {chosen.status} / {chosen.profileVersionId} / CAS {chosen.rowVersionNo} / SHA256 {chosen.contentHash}</Typography.Text>
-      {mode === 'PARSE_COMPARE' && <><Alert type="info" message="未指定的 AI 依赖由服务端冻结当前有效原生模板与模型关联。只有选择自定义模板时才读取 AI 目录。" /><Button disabled={disabled} onClick={() => setChooseTemplates(true)}>选择原生 AI 模板（可选）</Button>{chooseTemplates && <GoldenTemplates key={chosen.profileVersionId} value={templates} onChange={setChoices} disabled={disabled} onForbidden={onForbidden} />}</>}</>}
+      {mode === 'PARSE_COMPARE' && <><Alert type="info" message="未指定的 AI 依赖由服务端冻结当前有效原生模板与模型关联。只有选择自定义模板时才读取 AI 目录。" />
+        <Button disabled={disabled} aria-expanded={!!chooseTemplates} aria-controls={panelId}
+          onClick={() => setChooseTemplates(open => !open)}>
+          {chooseTemplates ? '收起原生 AI 模板' :
+            templates.length ? `选择原生 AI 模板（已选 ${templates.length}）` : '选择原生 AI 模板（可选）'}
+        </Button>
+        <div id={panelId} hidden={!chooseTemplates}>
+          {chooseTemplates !== undefined && <GoldenTemplates key={chosen.profileVersionId}
+            value={templates} onChange={setChoices} disabled={disabled} onForbidden={onForbidden} />}
+        </div>
+      </>}</>}
   </Space>;
 }
 function GoldenTemplates({ value, onChange, disabled, onForbidden }: { value: FileParseDebugTemplate[]; onChange: (value: FileParseDebugTemplate[]) => void; disabled?: boolean; onForbidden?: () => void }) {
   const list = useGoldenQuery('native-use-cases', listAiUseCases, onForbidden);
   const [code, setCode] = useState<string>();
+  const inputId = useId();
+  const returnTo = useRef<string>();
+  useLayoutEffect(() => {
+    const id = returnTo.current;
+    returnTo.current = undefined;
+    if (id) restoreOverlayFocus(() => document.getElementById(id));
+  }, [value]);
+  function remove(index: number) {
+    const remaining = value.filter((_, i) => i !== index);
+    returnTo.current = remaining.length ? `${inputId}-remove-${Math.min(index, remaining.length - 1)}` : inputId;
+    onChange(remaining);
+  }
   return <Space direction="vertical" style={{ width: '100%' }}>
     <Alert type="info" message="解析对比可能调用 OCR/AI。可为目标依赖的用例指定原生已发布模板；未指定的依赖由服务端冻结当前有效模板。模型沿用服务端用例关联。" />
     <QueryFeedback query={list} />
-    <Select aria-label="原生 AI 用例" style={{ minWidth: 240 }} disabled={disabled} value={code} onChange={setCode} options={list.data?.map(item => ({ value: item.useCaseCode, label: `${item.useCaseCode} · ${item.modelProfileCode}`, disabled: !item.enabled || item.executionMode !== 'SYNC' }))} />
-    <List dataSource={value} renderItem={item => <List.Item key={item.useCaseCode}>{item.useCaseCode} / {item.metadataScope} / 原生模板 ID {item.templateId}<Button disabled={disabled} onClick={() => onChange(value.filter(entry => entry.useCaseCode !== item.useCaseCode))}>移除模板 {item.useCaseCode}</Button></List.Item>} />
+    <Select aria-label="原生 AI 用例" id={inputId} style={{ width: '100%' }} disabled={disabled} value={code} onChange={setCode} options={list.data?.map(item => ({ value: item.useCaseCode, label: `${item.useCaseCode} · ${item.modelProfileCode}`, disabled: !item.enabled || item.executionMode !== 'SYNC' }))} />
+    <List dataSource={value} renderItem={(item, index) => <List.Item key={item.useCaseCode}>
+      <Space wrap>
+        <span className="golden-break-word">{item.useCaseCode} / {item.metadataScope} / 原生模板 ID {item.templateId}</span>
+        <Button id={`${inputId}-remove-${index}`} disabled={disabled} aria-label={`移除模板 ${item.useCaseCode}`}
+          onClick={() => remove(index)}>移除模板</Button>
+      </Space>
+    </List.Item>} />
     {code && <NativeTemplates key={code} code={code} disabled={disabled} onForbidden={onForbidden} onSelect={template => onChange([...value.filter(item => item.useCaseCode !== code), template])} />}
   </Space>;
 }

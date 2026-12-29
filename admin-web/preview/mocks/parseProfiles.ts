@@ -27,28 +27,50 @@ import {
 import { historyResult } from './history';
 import { previewFlow } from './parseStageFlow';
 import { flowCatalog } from './parseTools';
+import { checkToolInput } from './parseToolSchema';
 
 const now = () => new Date().toISOString();
+// DocumentMultimodalAiExtractProcessor.descriptor(), registered alongside the default extract processor.
+const multimodal: FileParseCapabilityCatalog['processors'][number] = {
+  stageCode: 'EXTRACT',
+  processorCode: 'builtin.document-multimodal-ai-extract-v1',
+  processorVersion: '1',
+  allowedTargets: ['IN_PROCESS'],
+  skippable: false,
+  safeParameterSchema: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['aiUseCaseCode', 'outputSchema'],
+    properties: {
+      aiUseCaseCode: { type: 'string' },
+      contextVariables: { type: 'object', additionalProperties: true },
+      outputSchema: { type: 'object', additionalProperties: true }
+    }
+  }
+};
 const catalog: FileParseCapabilityCatalog = {
   businessHandlers: [{ handlerCode: 'generic-file-parse' }, { handlerCode: 'file-parsing.demo-batch-v1' }],
-  processors: fileParseStageCodes.flatMap((stageCode) =>
-    ['builtin', 'flow'].map((prefix) => ({
-      stageCode,
-      processorCode: prefix + '.' + stageCode.toLowerCase().replace(/_/g, '-'),
-      processorVersion: '1',
-      allowedTargets: ['IN_PROCESS'] as ['IN_PROCESS'],
-      skippable: prefix !== 'flow' && !NON_SKIPPABLE_STAGES.has(stageCode),
-      safeParameterSchema:
-        prefix === 'flow'
-          ? {
-              type: 'object',
-              properties: { flow: { type: 'object' }, contract: { type: 'object' } },
-              required: ['flow'],
-              additionalProperties: false
-            }
-          : { type: 'object', properties: {}, additionalProperties: true }
-    }))
-  ),
+  processors: [
+    ...fileParseStageCodes.flatMap((stageCode) =>
+      ['builtin', 'flow'].map((prefix) => ({
+        stageCode,
+        processorCode: prefix + '.' + stageCode.toLowerCase().replace(/_/g, '-'),
+        processorVersion: '1',
+        allowedTargets: ['IN_PROCESS'] as ['IN_PROCESS'],
+        skippable: prefix !== 'flow' && !NON_SKIPPABLE_STAGES.has(stageCode),
+        safeParameterSchema:
+          prefix === 'flow'
+            ? {
+                type: 'object',
+                properties: { flow: { type: 'object' }, contract: { type: 'object' } },
+                required: ['flow'],
+                additionalProperties: false
+              }
+            : { type: 'object', properties: {}, additionalProperties: true }
+      }))
+    ),
+    multimodal
+  ],
   routePolicies: [{ policyCode: defaultRoutePolicyCode() }, { policyCode: 'sandbox-only-v1' }],
   contentTypes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
 };
@@ -129,8 +151,26 @@ function profileHash(appId: string, profile: Profile, versionNo: number, value: 
   });
   return checksum(new TextEncoder().encode(snapshot).buffer);
 }
-function validateFlows(stages: Fields[]) {
+// Only this registered processor consumes a native AI template in the preview catalog.
+export function extractionUseCase(stage: Fields) {
+  if (
+    stage.skipped ||
+    stage.stageCode !== multimodal.stageCode ||
+    stage.processorCode !== multimodal.processorCode ||
+    stage.processorVersion !== multimodal.processorVersion
+  )
+    return;
+  const parameters = objectValue(stage.safeParameters, '提取参数');
+  checkToolInput(multimodal.safeParameterSchema, parameters, '提取参数');
+  const code = parameters.aiUseCaseCode;
+  if (typeof code !== 'string' || !code || code.trim() !== code || code.length > 200)
+    throw new MockFailure('请填写有效的 AI 用例编码');
+  return code;
+}
+
+function validateProcessors(stages: Fields[]) {
   for (const stage of stages) {
+    extractionUseCase(stage);
     const code = fileParseStageCodes.find((item) => item === stage.stageCode);
     if (!code || !isFlowHost(code, String(stage.processorCode), String(stage.processorVersion))) continue;
     const params = stage.safeParameters as Fields;
@@ -149,7 +189,7 @@ function validate(draft: Version) {
     errors.push('阶段权重合计必须为 100');
   try {
     validateLimits(draft);
-    validateFlows(draft.stageConfig);
+    validateProcessors(draft.stageConfig);
   } catch (error) {
     errors.push(error instanceof Error ? error.message : 'Flow 校验失败');
   }
@@ -164,7 +204,7 @@ export function createParseProfiles(appId: string) {
     return item;
   }
   function createDraft(item: Profile, data: Fields) {
-    validateFlows(data.stageConfig as Fields[]);
+    validateProcessors(data.stageConfig as Fields[]);
     const versionNo = (item.versions[0]?.versionNo ?? 0) + 1;
     const draft = {
       ...definition(data),
@@ -323,7 +363,7 @@ export function createParseProfiles(appId: string) {
     }
     if (method === 'PUT') {
       const saved = definition(body);
-      validateFlows(saved.stageConfig);
+      validateProcessors(saved.stageConfig);
       return profileHash(appId, item, draft.versionNo, saved).then((contentHash) => {
         const rowVersionNo = advance(draft.rowVersionNo, body.expectedVersionNo);
         return Object.assign(draft, saved, { rowVersionNo, contentHash, updatedAt: now() });

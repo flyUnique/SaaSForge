@@ -270,6 +270,7 @@ export function createAi(tenantId: string, catalog: ReturnType<typeof createAiCa
     handle,
     profiles: catalog.profiles,
     trace: invocations.trace,
-    extractionProfiles: prompts.extractionProfiles
+    extractionProfiles: prompts.extractionProfiles,
+    debugTemplate: prompts.debugTemplate
   };
 }

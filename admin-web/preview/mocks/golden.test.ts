@@ -1,5 +1,6 @@
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createAi, createAiCatalog, createModelGateway } from './ai';
 import { createFilesDemo } from './files';
 import { createGolden } from './golden';
 import { createOperationsDemo } from './operations';
@@ -29,8 +30,9 @@ function fixture() {
   const profiles = createParseProfiles('11');
   const enqueue = vi.fn(createOperationsDemo('101', profiles.appId).enqueue);
   const requests = createParseRequests('101', profiles, enqueue, createFilesDemo());
-  const debug = createGolden('101', profiles, requests, enqueue);
-  return { profiles, enqueue, debug };
+  const ai = createAi('101', createAiCatalog(profiles.appId, createModelGateway()), () => true);
+  const debug = createGolden('101', profiles, requests, enqueue, ai.debugTemplate);
+  return { profiles, enqueue, debug, ai };
 }
 
 const runs = '/file-parsing/debug/runs';
@@ -156,4 +158,116 @@ it('rejects invalid Golden case metadata before creating a record or updating it
     code: 'DEBUG_CASE_VERSION_CONFLICT'
   });
   expect(await debug(request(row, {}, 'GET'))).toMatchObject({ versionNo: '1', tags: ['验收'] });
+});
+
+it('无关模板或回放时选模板均在创建任务前拒绝，移除后允许重新提交', async () => {
+  const { profiles, debug, enqueue } = fixture();
+  const version = (await profiles.detail(profiles.get(demoCode))).currentVersion!;
+  const template = { useCaseCode: 'document-summary', templateId: '7101', metadataScope: 'APP' };
+  const target = {
+    side: 'CANDIDATE',
+    kind: 'PUBLISHED',
+    versionId: version.profileVersionId,
+    rowVersion: version.rowVersionNo,
+    contentHash: version.contentHash,
+    templates: []
+  };
+  const submit = (mode: string, targets: Fields[]) =>
+    debug(request(runs, { idempotencyKey: 'templates', mode, cases: [{ revisionId: '6104', targets }] }));
+  const baseline = { ...target, side: 'BASELINE' };
+  const invalid = { code: 'BAD_REQUEST', status: 400, message: 'FILE_PARSE_DEBUG_AI_DEPENDENCIES_INVALID' };
+  await expect(submit('RULE_REPLAY', [{ ...target, templates: [template] }])).rejects.toMatchObject(invalid);
+  await expect(submit('PARSE_COMPARE', [target, { ...baseline, templates: [template] }])).rejects.toMatchObject(
+    invalid
+  );
+  expect(enqueue).not.toHaveBeenCalled();
+  await expect(debug(request(runs, {}, 'GET'))).resolves.toHaveLength(2);
+  await expect(submit('PARSE_COMPARE', [target, baseline])).resolves.toMatchObject({ state: 'COMPLETED' });
+  expect(enqueue).toHaveBeenCalledTimes(1);
+});
+
+it('按 App 和当前租户解析有效模板，允许明确选退役版本，拒绝草稿和作用域不符的编号', () => {
+  const catalog = createAiCatalog('11', createModelGateway());
+  const first = createAi('101', catalog, () => true);
+  const second = createAi('102', catalog, () => true);
+  const other = createAi('101', createAiCatalog('12', createModelGateway()), () => true);
+  const code = 'document-summary';
+  const base = '/ai/use-cases/' + code;
+  const shared = { useCaseCode: code, metadataScope: 'APP' as const, templateId: '7101' };
+  const local = { useCaseCode: code, metadataScope: 'TENANT' as const, templateId: '7102' };
+  expect(first.debugTemplate(code)).toMatchObject({ templateId: shared.templateId, metadataScope: 'APP' });
+  first.handle(request(base + '/tenant-override'));
+  expect(first.debugTemplate(code, local)).toBeUndefined();
+  expect(first.debugTemplate(code)).toMatchObject({ templateId: shared.templateId });
+  first.handle(request(base + '/templates/1', { expectedTemplateVersionNo: '0' }));
+  expect(first.debugTemplate(code)).toMatchObject({ templateId: local.templateId, metadataScope: 'TENANT' });
+  expect(first.debugTemplate(code, shared)).toMatchObject({ templateId: shared.templateId });
+  expect(first.debugTemplate(code, { ...local, metadataScope: 'APP' })).toBeUndefined();
+  for (const isolated of [second, other]) {
+    expect(isolated.debugTemplate(code, local)).toBeUndefined();
+    expect(isolated.debugTemplate(code)).toMatchObject({ templateId: shared.templateId, metadataScope: 'APP' });
+  }
+  first.handle(request(base + '/shared-draft'));
+  first.handle(request(base + '/shared-templates/2', { expectedTemplateVersionNo: '0' }));
+  expect(second.debugTemplate(code, shared)).toMatchObject({ templateId: shared.templateId });
+  expect(second.debugTemplate(code)).not.toMatchObject({ templateId: shared.templateId });
+  expect(other.debugTemplate(code)).toMatchObject({ templateId: shared.templateId });
+  first.handle(request(base + '/disable'));
+  expect(first.debugTemplate(code, local)).toBeUndefined();
+  expect(second.debugTemplate(code)).toBeDefined();
+});
+
+it('解析对比只读取启用的抽取处理器，并在用例变化后保持已受理计划的摘要', async () => {
+  const { debug, ai, profiles, enqueue } = fixture();
+  const path = '/file-parsing/profiles/' + demoCode + '/draft';
+  await profiles.handle(request(path));
+  const draft = profiles.get(demoCode).draftVersion!;
+  const code = 'document-summary';
+  const base = '/ai/use-cases/' + code;
+  const processorCode = 'builtin.document-multimodal-ai-extract-v1';
+  const stageConfig = draft.stageConfig.map((row) =>
+    row.stageCode === 'EXTRACT'
+      ? { ...row, processorCode, safeParameters: { aiUseCaseCode: code, outputSchema: { type: 'object' } } }
+      : row
+  );
+  await profiles.handle(request(path, { ...draft, stageConfig, expectedVersionNo: draft.rowVersionNo }, 'PUT'));
+  const target = {
+    side: 'CANDIDATE',
+    kind: 'DRAFT_SNAPSHOT',
+    versionId: draft.profileVersionId,
+    rowVersion: draft.rowVersionNo,
+    contentHash: draft.contentHash,
+    templates: []
+  };
+  const submit = (key: string, templates: Fields[] = []) =>
+    debug(
+      request(runs, {
+        idempotencyKey: key,
+        mode: 'PARSE_COMPARE',
+        cases: [{ revisionId: '6104', targets: [target, { ...target, side: 'BASELINE', templates }] }]
+      })
+    );
+  const template = { useCaseCode: code, metadataScope: 'APP', templateId: '7101' };
+  for (const invalid of [
+    [template, template],
+    [{ ...template, metadataScope: 'TENANT' }],
+    [{ ...template, templateId: '7777' }],
+    [{ ...template, useCaseCode: 'task-review' }]
+  ]) {
+    await expect(submit('check', invalid)).rejects.toThrow('FILE_PARSE_DEBUG_AI_DEPENDENCIES_INVALID');
+  }
+  expect(enqueue).not.toHaveBeenCalled();
+  const original = await submit('initial');
+  await expect(submit('explicit', [template])).resolves.toMatchObject({ state: 'COMPLETED' });
+  ai.handle(request(base + '/shared-draft'));
+  ai.handle(request(base + '/shared-templates/2', { expectedTemplateVersionNo: '0' }));
+  await expect(submit('initial')).resolves.toEqual(original);
+  const fresh = await submit('new');
+  expect(fresh).not.toMatchObject({ frozenDigest: (original as Fields).frozenDigest });
+  await expect(submit('retired', [template])).resolves.toMatchObject({ state: 'COMPLETED' });
+  const disable = request(base + '/disable');
+  disable.params.set('metadataScope', 'APP');
+  ai.handle(disable);
+  await expect(submit('disabled')).rejects.toThrow('FILE_PARSE_DEBUG_AI_DEPENDENCIES_INVALID');
+  await expect(submit('initial')).resolves.toEqual(original);
 });

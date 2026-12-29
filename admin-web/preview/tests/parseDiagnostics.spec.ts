@@ -79,7 +79,7 @@ test('规则回放诊断精确匹配页码、规则和原件，重置还原两�
   await expect(main.getByRole('button', { name: /查看原生 File/ })).toHaveCount(0);
 });
 
-async function runWithBaseline(page: Page) {
+async function configureBaseline(page: Page) {
   await openMenu(page, '/platform/file-parsing/profiles');
   const main = page.locator('main');
   await main.locator('tr[data-row-key]').filter({ hasText: '批量文档解析' }).getByText('查看', { exact: true }).click();
@@ -94,6 +94,54 @@ async function runWithBaseline(page: Page) {
   await expect(submit).toBeDisabled();
   await form.getByRole('button', { name: '基线 Profile ' + demo }).click();
   await form.getByRole('button', { name: /基线 .* ID 301/ }).click();
+  return { main, form, submit };
+}
+
+test('解析对比拒绝基线未引用的无关原生模板，保留版本并允许移除后重提', async ({ consolePage: page }) => {
+  const { main, form, submit } = await configureBaseline(page);
+  await page.setViewportSize({ width: 390, height: 820 });
+  await form.getByRole('button', { name: '选择原生 AI 模板（可选）' }).click();
+  await choose(page, form.getByRole('combobox', { name: '原生 AI 用例' }), 'document-summary · structured');
+  const scope = form.getByRole('combobox', { name: '模板归属' });
+  const app = form.getByRole('button', { name: '使用 APP 模板 7101 · 版本 1 · ACTIVE' });
+  await expect(app).toBeEnabled();
+  await choose(page, scope, 'TENANT 原生模板');
+  await expect(app).toHaveCount(0);
+  await expect(form.getByRole('button', { name: '下一页模板' })).toBeDisabled();
+  await choose(page, scope, 'APP 原生模板');
+  await app.click();
+  const remove = form.getByRole('button', { name: '移除模板 document-summary' });
+  await expect(form).toContainText('document-summary / APP / 原生模板 ID 7101');
+  const collapse = form.getByRole('button', { name: '收起原生 AI 模板' });
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true');
+  await collapse.press('Enter');
+  await expect(remove).toBeHidden();
+  const reopen = form.getByRole('button', { name: '选择原生 AI 模板（已选 1）' });
+  await expect(reopen).toHaveAttribute('aria-expanded', 'false');
+  await reopen.click();
+  await expect(remove).toBeVisible();
+  await expect(app).toBeVisible();
+  await submit.click();
+  await expect(form).toContainText('请核对解析配置使用的 AI 用例');
+  await expect(form).not.toContainText('命令已冻结');
+  await expect(form).not.toContainText('已受理运行');
+  await expectReadyButton(submit);
+  await expect(remove).toBeEnabled();
+  await remove.click();
+  const useCase = form.getByRole('combobox', { name: '原生 AI 用例' });
+  await expect(useCase).toBeFocused();
+  await expect(useCase).toBeInViewport();
+  await expect(form).not.toContainText('原生模板 ID 7101');
+  await expect(form).not.toContainText('请核对解析配置使用的 AI 用例');
+  await expect(form).toContainText('已选 PUBLISHED / 301');
+  await expect(form).toContainText('已选择候选配置版本');
+  await submit.click();
+  await expect(form).toBeHidden();
+  await expect(main).toContainText('通过 1 · 差异 0');
+});
+
+async function runWithBaseline(page: Page) {
+  const { main, submit } = await configureBaseline(page);
   await submit.click();
   await expect(main).toContainText('通过 1 · 差异 0');
   return main;

@@ -29,18 +29,35 @@ export function GoldenRunComposer({ revisions, canExecute, canReadProfile = true
   const retainedOverrides = useRef(candidateOverrides);
   const retainedDefault = useRef(defaultCandidate);
   if (!locked) { retainedOverrides.current = candidateOverrides; retainedDefault.current = defaultCandidate; }
-  const updateTargets = useCallback((id: string, values: FileParseDebugTargetSelection[]) => setTargets(current => ({ ...current, [id]: values })), []);
+  const { clearError } = mutation;
+  const updateTargets = useCallback((id: string, values: FileParseDebugTargetSelection[]) => {
+    clearError();
+    setTargets(current => ({ ...current, [id]: values }));
+  }, [clearError]);
   const valid = revisions.length > 0 && revisions.length <= 100 && new Set(revisions.map(item => item.revisionId)).size === revisions.length
     && revisions.every(item => targets[item.revisionId]?.some(target => target.side === 'CANDIDATE') && (mode === 'RULE_REPLAY' || targets[item.revisionId]?.some(target => target.side === 'BASELINE')));
   function submit() {
     if (!canExecute || accepted || (!command.current && !valid)) return;
+    const retry = Boolean(command.current);
     if (!command.current) {
       const next: SubmitFileParseDebugRun = { idempotencyKey: crypto.randomUUID(), mode, cases: revisions.map(item => ({ revisionId: item.revisionId, targets: targets[item.revisionId] })) };
       serializeFileParseDebugRun(next);
       command.current = next; setFrozen(next); onLocked(true);
     }
     const exact = command.current;
-    void mutation.execute(signal => submitFileParseDebugRun(exact, signal), run => { setAccepted(run.runId); onSubmitted(run); });
+    void mutation.execute(
+      signal => submitFileParseDebugRun(exact, signal),
+      run => { setAccepted(run.runId); onSubmitted(run); },
+      cause => {
+        // Only a definitive rejection of the initial request proves it was not accepted.
+        if (retry || cause.status !== 400 || cause.code !== 'BAD_REQUEST' ||
+            cause.message !== 'FILE_PARSE_DEBUG_AI_DEPENDENCIES_INVALID') return;
+        command.current = undefined;
+        setFrozen(undefined);
+        onLocked(false);
+        return '请核对解析配置使用的 AI 用例、模型和模板归属，移除不匹配的模板或重新选择。';
+      }
+    );
   }
   const initialCandidateFor = (id: string) => retainedOverrides.current?.[id] ?? retainedDefault.current;
   return <Card title="创建 Golden 评估">
@@ -50,14 +67,14 @@ export function GoldenRunComposer({ revisions, canExecute, canReadProfile = true
       <Select aria-label="评估模式" disabled={locked || !canExecute} value={mode} onChange={setMode} options={[{ value: 'RULE_REPLAY', label: '规则回放（不调用外部服务）' }, { value: 'PARSE_COMPARE', label: '解析对比（两侧可能调用 OCR/AI）' }]} />
       {mode === 'PARSE_COMPARE' && <Alert type="warning" message="两侧分别执行真实解析，可能产生外部 OCR/AI 调用和费用。" />}
       <Typography.Text>选中 {revisions.length} / 100 个不同的不可变版本</Typography.Text>
-      {revisions.map(item => <Card size="small" key={item.revisionId} title={`Golden ${item.revisionId} · v${item.revisionNo} · 来源 ${item.source.sourceRequestId}`} extra={<Button disabled={locked} onClick={() => { setTargets(current => { const next = { ...current }; delete next[item.revisionId]; return next; }); onRemove(item.revisionId); }}>移除版本 {item.revisionId}</Button>}>
+      {revisions.map(item => <Card size="small" key={item.revisionId} title={`Golden ${item.revisionId} · v${item.revisionNo} · 来源 ${item.source.sourceRequestId}`} extra={<Button disabled={locked} onClick={() => { clearError(); setTargets(current => { const next = { ...current }; delete next[item.revisionId]; return next; }); onRemove(item.revisionId); }}>移除版本 {item.revisionId}</Button>}>
         {canReadProfile && <RevisionTargets key={`${item.revisionId}:${initialCandidateFor(item.revisionId)?.versionId ?? ''}:${initialCandidateFor(item.revisionId)?.rowVersion ?? ''}:${initialCandidateFor(item.revisionId)?.contentHash ?? ''}`} revisionId={item.revisionId} initialCandidate={initialCandidateFor(item.revisionId)} mode={mode} disabled={locked || !canExecute} onChange={updateTargets} onForbidden={onForbidden} />}
       </Card>)}
       <MutationFeedback mutation={mutation} />
       {frozen && <Alert type="info" message={`命令已冻结 · ${frozen.idempotencyKey}`} description="响应丢失不表示未受理。重试保持同一幂等键和精确选择；新评估会创建新的运行。" />}
       {accepted && <Alert type="success" message={`已受理 Run ${accepted}`} />}
       <Space wrap><Button ref={submitButton} type="primary" loading={mutation.pending} disabled={!canExecute || Boolean(accepted) || (!frozen && !valid)} onClick={submit}>{frozen ? '重试相同评估命令' : '提交评估'}</Button>
-        {frozen && <Button disabled={mutation.pending} onClick={() => { command.current = undefined; setFrozen(undefined); setAccepted(undefined); onLocked(false); }}>明确开始新的评估</Button>}</Space>
+        {frozen && <Button disabled={mutation.pending} onClick={() => { clearError(); command.current = undefined; setFrozen(undefined); setAccepted(undefined); onLocked(false); }}>明确开始新的评估</Button>}</Space>
     </Space>
   </Card>;
 }

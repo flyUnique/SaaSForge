@@ -5,6 +5,7 @@ import type {
   AiUseCaseSnapshot,
   CreateAiUseCasePayload
 } from '../../../packages/platform-console/src/entities/ai/types';
+import type { FileParseDebugTemplate } from '../../../packages/platform-console/src/entities/file-parsing/debugTypes';
 import type { AiModelConfig } from '../../../packages/platform-console/src/entities/ai/modelTypes';
 import { validSchemaObject, validTemperature } from '../../../packages/platform-console/src/features/ai/aiUseCaseRules';
 import { decimalParts } from '../../../packages/platform-console/src/shared/utils/jsonNumber';
@@ -223,6 +224,29 @@ export function createPrompts(
       return [{ code: owner.useCaseCode, version: owner.versionNo, variablesSchema }];
     });
   }
+  // Golden can pin a retired native revision. Unpinned requests use the effective
+  // active template and the current tenant's model association.
+  function debugTemplate(code: string, choice?: FileParseDebugTemplate) {
+    const item = detail(code);
+    const owner = item.tenantUseCase ?? item.sharedUseCase;
+    const model = profiles().find((row) => row.code === owner?.modelProfileCode);
+    if (!owner?.enabled || owner.executionMode !== 'SYNC' || !model?.enabled) return;
+    const active = (row: AiPromptTemplateSnapshot) =>
+      row.templateVersion === owner.activeTemplateVersion && row.status === 'ACTIVE';
+    const rows = choice?.metadataScope === 'TENANT' ? item.tenantTemplates : item.sharedTemplates;
+    const template = choice
+      ? rows.find((row) => catalog.revisionId(row) === choice.templateId)
+      : (item.tenantTemplates.find(active) ?? item.sharedTemplates.find(active));
+    if (!template || template.status === 'DRAFT') return;
+    return {
+      useCaseCode: code,
+      version: owner.versionNo,
+      model,
+      templateId: catalog.revisionId(template),
+      metadataScope: item.tenantTemplates.includes(template) ? 'TENANT' : 'APP'
+    };
+  }
+
   function handle(request: DemoRequest) {
     const { path, params, method, body } = request;
     const [, root, , code, action, ordinal] = path.split('/');
@@ -327,7 +351,7 @@ export function createPrompts(
     } else return;
     return item;
   }
-  return { handle, extractionProfiles };
+  return { handle, extractionProfiles, debugTemplate };
 }
 
 export type ExtractionProfiles = ReturnType<typeof createPrompts>['extractionProfiles'];

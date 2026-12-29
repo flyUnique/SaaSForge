@@ -23,7 +23,8 @@ import { compareGolden, exactAssertions, validateGolden } from './goldenComparis
 import { sampleDocument, sampleArtifact, type createParseRequests } from './parseRequests';
 import { rootCode, selectedDecision, technicalFiles } from './parseTimeline';
 import { parseFlowFacts } from './parseFlows';
-import { demoCode, type createParseProfiles } from './parseProfiles';
+import type { createPrompts } from './aiPrompts';
+import { demoCode, extractionUseCase, type createParseProfiles } from './parseProfiles';
 import type { Enqueue } from './operations';
 import { isDevelopmentTenant } from './tenants';
 
@@ -48,13 +49,35 @@ export function createGolden(
   tenantId: string,
   profiles: ReturnType<typeof createParseProfiles>,
   requests: ReturnType<typeof createParseRequests>,
-  enqueue: Enqueue
+  enqueue: Enqueue,
+  debugTemplate: ReturnType<typeof createPrompts>['debugTemplate']
 ) {
   const evidence = createEvidence(tenantId, profiles, requests);
   let seq = 6100;
   const next = () => String(++seq);
   const cases: Example[] = [],
     revisions: Revision[] = [];
+  function dependencies(mode: string, stages: Fields[], target: FileParseDebugTargetSelection) {
+    const invalid = () => new MockFailure('FILE_PARSE_DEBUG_AI_DEPENDENCIES_INVALID', 400, 'BAD_REQUEST');
+    const choices = target.templates ?? [];
+    const codes = new Set(
+      mode === 'PARSE_COMPARE' ? stages.map(extractionUseCase).filter((code): code is string => !!code) : []
+    );
+    if (
+      choices.length > 100 ||
+      new Set(choices.map((choice) => choice.useCaseCode)).size !== choices.length ||
+      choices.some((choice) => !codes.has(choice.useCaseCode) || !['APP', 'TENANT'].includes(choice.metadataScope))
+    )
+      throw invalid();
+    return [...codes].sort().map((code) => {
+      const binding = debugTemplate(
+        code,
+        choices.find((item) => item.useCaseCode === code)
+      );
+      if (!binding) throw invalid();
+      return binding;
+    });
+  }
   function metadata(data: Fields, current?: Example) {
     let fields;
     try {
@@ -270,7 +293,8 @@ export function createGolden(
             const version = record(versions(), (row) => row.profileVersionId === target.versionId);
             if (target.rowVersion !== version.rowVersionNo || target.contentHash !== version.contentHash)
               throw new MockFailure('配置版本已变化，请重新选择', 409);
-            const planDigest = await textChecksum(canonicalJsonValue({ mode, target }));
+            const ai = dependencies(mode, version.stageConfig, target);
+            const planDigest = await textChecksum(canonicalJsonValue({ mode, target, ...(ai.length ? { ai } : {}) }));
             return { ...target, profileId: version.profileId, planDigest };
           })
         );

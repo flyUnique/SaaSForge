@@ -92,3 +92,38 @@ it.each([1,2])('preserves manual candidates for %s revisions through required an
  if(count===2){fireEvent.mouseDown(screen.getByRole('combobox',{name:'评估模式'}));fireEvent.click(await screen.findByText('规则回放（不调用外部服务）'));}
  await waitFor(()=>expect(screen.getByRole('button',{name:'提交评估'})).toBeEnabled());fireEvent.click(screen.getByRole('button',{name:'提交评估'}));await waitFor(()=>expect(writes).toHaveLength(1));const cases=JSON.parse(writes[0]).cases;expect(cases).toHaveLength(count);for(const item of cases){expect(item.targets.find((target:{side:string})=>target.side==='CANDIDATE').versionId).toBe('51');if(count===2)expect(item.targets).toHaveLength(1);}
 });
+
+it('a rejected retry cannot unfreeze a previously unconfirmed submission', async () => {
+  const writes: string[] = [];
+  const locked = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method !== 'POST') return wire([]);
+    writes.push(String(init.body));
+    if (writes.length === 1) throw new TypeError('network lost');
+    return new Response(JSON.stringify({
+      success: false, code: 'BAD_REQUEST', message: 'FILE_PARSE_DEBUG_AI_DEPENDENCIES_INVALID'
+    }), { status: 400 });
+  }));
+  const initial = {
+    side: 'CANDIDATE' as const, kind: 'DRAFT_SNAPSHOT' as const, versionId: '51',
+    rowVersion: '1', contentHash: hash, templates: []
+  };
+  renderWithDesign(<GoldenRunComposer revisions={[revision]} canExecute defaultCandidate={initial}
+    onSubmitted={() => undefined} onLocked={locked} onRemove={() => undefined} />);
+  const submit = screen.getByRole('button', { name: '提交评估' });
+  await waitFor(() => expect(submit).toBeEnabled());
+  fireEvent.click(submit);
+  await screen.findByText(/网络异常/);
+  const retry = screen.getByRole('button', { name: '重试相同评估命令' });
+  fireEvent.click(retry);
+  await screen.findByText(/FILE_PARSE_DEBUG_AI_DEPENDENCIES_INVALID/);
+  expect(locked).toHaveBeenCalledTimes(1);
+  expect(locked).toHaveBeenCalledWith(true);
+  expect(writes).toHaveLength(2);
+  expect(writes[1]).toBe(writes[0]);
+  expect(retry).toBeEnabled();
+  fireEvent.click(screen.getByRole('button', { name: '明确开始新的评估' }));
+  expect(locked).toHaveBeenLastCalledWith(false);
+  expect(screen.queryByText(/FILE_PARSE_DEBUG_AI_DEPENDENCIES_INVALID/)).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '提交评估' })).toBeEnabled();
+});

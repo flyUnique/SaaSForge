@@ -11,7 +11,12 @@ export function useGoldenMutation(onForbidden?: () => void) {
   const mounted = useRef(true);
   const [error, setError] = useState<{ message: string; status?: number; code?: string }>();
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; current.current?.abort(); }; }, []);
-  const execute = useCallback(<T,>(action: (signal: AbortSignal) => Promise<T>, success: (result: T) => void) => run(async () => {
+  const clearError = useCallback(() => setError(undefined), []);
+  const execute = useCallback(<T,>(
+    action: (signal: AbortSignal) => Promise<T>,
+    success: (result: T) => void,
+    onRejected?: (cause: ApiError) => string | undefined
+  ) => run(async () => {
     const controller = new AbortController(); current.current = controller;
     const session = getAuthSessionVersion();
     const valid = () => mounted.current && !controller.signal.aborted && session === getAuthSessionVersion();
@@ -20,9 +25,11 @@ export function useGoldenMutation(onForbidden?: () => void) {
     try { const result = await action(controller.signal); if (valid()) success(result); }
     catch (cause) {
       if (!valid()) return;
-      setError({ message: goldenError(cause), ...(cause instanceof ApiError ? { status: cause.status, code: cause.code } : {}) });
+      if (cause instanceof ApiError) {
+        setError({ message: onRejected?.(cause) ?? cause.message, status: cause.status, code: cause.code });
+      } else setError({ message: goldenError(cause) });
       if (cause instanceof ApiError && cause.status === 403) onForbidden?.();
     }
   }), [run, onForbidden]);
-  return { execute, pending, error };
+  return { execute, pending, error, clearError };
 }

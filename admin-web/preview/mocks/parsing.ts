@@ -1,5 +1,5 @@
 import type { createFilesDemo } from './files';
-import type { ExtractionProfiles } from './aiPrompts';
+import type { createPrompts } from './aiPrompts';
 import type { Enqueue } from './operations';
 import { createGolden } from './golden';
 import { createParseTools } from './parseTools';
@@ -13,13 +13,13 @@ export function createParsing(
   tenantId: string,
   profiles: ReturnType<typeof createParseProfiles>,
   enqueue: Enqueue,
-  extractionProfiles: ExtractionProfiles,
+  ai: Pick<ReturnType<typeof createPrompts>, 'extractionProfiles' | 'debugTemplate'>,
   credentials: SigningRegistry,
   files: ReturnType<typeof createFilesDemo>
 ) {
-  const tools = createParseTools(enqueue, extractionProfiles);
+  const tools = createParseTools(enqueue, ai.extractionProfiles);
   const requests = createParseRequests(tenantId, profiles, enqueue, files);
-  const golden = createGolden(tenantId, profiles, requests, enqueue);
+  const golden = createGolden(tenantId, profiles, requests, enqueue, ai.debugTemplate);
   const subscriptions = createParseSubscriptions(credentials);
   return (request: DemoRequest) => {
     const { path } = request;

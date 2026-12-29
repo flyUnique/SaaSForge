@@ -159,7 +159,7 @@ function createSession(tenantId: string) {
         shared.targets,
         operations.enqueue
       ),
-      createParsing(tenantId, parseProfiles, operations.enqueue, ai.extractionProfiles, credentials, files),
+      createParsing(tenantId, parseProfiles, operations.enqueue, ai, credentials, files),
       agents.handle,
       createWorkflows(
         workflowApp.forTenant(tenant),
