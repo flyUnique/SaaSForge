@@ -5,6 +5,7 @@ import type {
 import type { Directory } from './directory';
 import { estimate, lookups, resolveRecipients, taskFields, taskSample, testTarget } from './notificationRecipients';
 import { createNotificationAccounts, type NotificationTarget, type AccountCredentials } from './notificationAccounts';
+import { createEmailRenderer, renderFragment, type DescribeUpload } from './notificationEmail';
 import { createDeliveries } from './deliveries';
 import type { createMessaging } from './messaging';
 import type { Enqueue } from './operations';
@@ -99,11 +100,6 @@ function ruleSnapshot(row: Fields) {
 }
 
 function render(item: Fields, channel: unknown, variables: Fields = {}) {
-  function interpolate(text: unknown) {
-    return String(text ?? '').replace(/(?:\$\{|\{\{)\s*([\w.]+)\s*\}\}?/g, (match, key) =>
-      String(variables[key] ?? match)
-    );
-  }
   return {
     channel,
     templateCode: item.templateCode,
@@ -111,8 +107,8 @@ function render(item: Fields, channel: unknown, variables: Fields = {}) {
     templateId: item.id,
     messageType: item.messageType,
     contentFormat: item.contentFormat,
-    subject: interpolate(item.subjectTemplate),
-    body: interpolate(item.bodyTemplate),
+    subject: renderFragment(item.subjectTemplate, variables),
+    body: renderFragment(item.bodyTemplate, variables),
     inlineImages: [],
     attachments: []
   };
@@ -124,9 +120,11 @@ export function createNotifications(
   enqueue: Enqueue,
   directory: Directory,
   notificationTarget: NotificationTarget,
-  credentials: AccountCredentials
+  credentials: AccountCredentials,
+  describeUpload: DescribeUpload
 ) {
   const accounts = createNotificationAccounts(tenantId, notificationTarget, credentials);
+  const email = createEmailRenderer(describeUpload, accounts.signatureAccount);
   const deliveries = createDeliveries(tenantId, messaging, enqueue, accounts.target);
   let seq = 11900;
   const next = () => String(++seq);
@@ -204,9 +202,20 @@ export function createNotifications(
     // Publication checks the owner. Preview and delivery use the current tenant.
     const renderTemplate = (binding: TemplateBinding, code: string) =>
       render(catalog.requirePublished(tenantId, binding.channel, code), binding.channel, body.variables as Fields);
+    function renderPreview(item: Fields, channel: string, delivery = false) {
+      const variables = body.variables as Fields;
+      const result = render(item, channel, variables);
+      if (channel !== 'EMAIL') return result;
+      try {
+        return { ...result, ...email(item, result.body, variables) };
+      } catch (error) {
+        if (!delivery || !(error instanceof MockFailure)) throw error;
+        return { ...result, providerErrorCode: error.code, providerErrorMessage: 'message delivery creation failed' };
+      }
+    }
     const renderDelivery = (binding: TemplateBinding, phone?: string) => {
       const code = deliveryTemplateCode(binding, phone);
-      if (code) return renderTemplate(binding, code);
+      if (code) return renderPreview(catalog.requirePublished(tenantId, binding.channel, code), binding.channel, true);
       return {
         ...renderTemplate(binding, binding.templateCode),
         providerErrorCode: 'NOTIFICATION_TEMPLATE_ROUTE_UNRESOLVED',
@@ -285,7 +294,7 @@ export function createNotifications(
         ? bindings.map((binding) => renderTemplate(binding, binding.templateCode))
         : (current.channels as string[])
             .filter((channel) => !body.testChannel || body.testChannel === channel)
-            .map((channel) => render(current, channel, body.variables as Fields));
+            .map((channel) => renderPreview(current, channel));
       const disabled = isRule && current.status === 'DISABLED';
       if (disabled && body.liveSend) throw new MockFailure('已停用的规则仅支持干跑校验');
       const target = body.liveSend

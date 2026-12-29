@@ -212,6 +212,12 @@ export function createNotificationAccounts(
     list.push(created);
     return view(created);
   }
-  return { handle, target, enabled };
+  function signatureAccount() {
+    const account = list.find(
+      (row) => row.channel === 'EMAIL' && row.providerCode === 'SMTP' && row.status === 'ENABLED'
+    );
+    if (account) return { account, signature: account === smtp ? defaultSignature : undefined };
+  }
+  return { handle, target, enabled, signatureAccount };
 }
 export type CallbackTarget = ReturnType<typeof createNotificationAccounts>['target'];

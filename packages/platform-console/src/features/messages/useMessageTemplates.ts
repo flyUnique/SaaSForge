@@ -1,4 +1,5 @@
 import { Form } from 'antd';
+import { ApiError } from '../../shared/api/httpClient';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
@@ -28,6 +29,14 @@ import type {
 } from '../../shared/api/notificationApi';
 import { usePageRequest } from '../../shared/hooks/usePageRequest';
 import { type UploadedEmailFiles, withUploadedPendingEmailFiles } from './messageTemplateFiles';
+
+const templateTestErrors = new Map([
+  ['EMAIL_ATTACHMENT_REQUIRED', '请补齐必填附件的文件变量和业务引用后重试。'],
+  ['EMAIL_ATTACHMENT_FORBIDDEN', '无法解析必填邮件附件，请检查文件编码和业务绑定。'],
+  ['EMAIL_ATTACHMENT_LIMIT_EXCEEDED', '邮件附件总大小不能超过 15 MB，请移除部分附件后重试。'],
+  ['EMAIL_SIGNATURE_REQUIRED', '请启用邮箱账号并在邮件设置中补齐当前正文格式的默认签名。'],
+  ['EMAIL_INLINE_IMAGE_FORBIDDEN', '无法解析邮件图片，请检查图片格式和文件绑定。']
+]);
 
 /** Owns Templates queries, editor state and explicit user mutations. */
 export function useMessageTemplates(
@@ -186,8 +195,9 @@ export function useMessageTemplates(
       } else {
         message.warning(next.message || '模板预览/试发未成功');
       }
-    } catch {
-      throw new Error('模板预览/试发失败，请检查输入后重试。');
+    } catch (error) {
+      const hint = error instanceof ApiError && error.code ? templateTestErrors.get(error.code) : undefined;
+      throw new Error(hint ?? '模板预览/试发失败，请检查输入后重试。');
     } finally {
       setTemplateTestSaving(false);
     }

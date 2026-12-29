@@ -209,3 +209,117 @@ test('上传中断后继续编辑保留文件，放弃后重新新增不继承�
   await expect(draft).toContainText('对账邮件');
   await expect(row).toContainText('全新模板');
 });
+
+test('邮件服务端预览解析签名和附件，缺失的上下文文件按必填开关跳过或阻止发送', async ({ consolePage: page }) => {
+  const { editor, button, field, row, save, addFile, upload, setSignature, addImage, attach } =
+    await mailTemplate(page);
+  await setSignature();
+  await addImage();
+  await field('上传签名图片文件选择').setInputFiles(image);
+  await button('插入签名图片 1 到自定义签名').click();
+  await addFile();
+  await upload(1);
+  await attach(1, '显示文件名').fill('对账单.txt');
+  await addFile();
+  await choose(page, editor.getByRole('combobox', { name: /邮件附件 2 来源/ }), '上下文文件变量');
+  for (const [key, value] of [
+    ['文件变量名', 'reportFile'],
+    ['业务角色', 'document_report'],
+    ['业务类型字段', 'bizType'],
+    ['业务 ID 字段', 'bizId'],
+    ['显示文件名', '明细.txt']
+  ])
+    await attach(2, key).fill(value);
+  const required = editor.getByRole('checkbox', { name: /必填/ }).last();
+  await expect(required).toBeChecked();
+  await required.uncheck();
+  const runPreview = async () => {
+    await save();
+    await expect(editor).toBeHidden();
+    await row.getByText('预览/试发').click();
+    await editor.getByText('服务端预览').click();
+  };
+  await runPreview();
+  await expect(editor).toContainText('对账单.txt · text/plain · 已解析');
+  await expect(editor).toContainText('明细.txt · 已跳过 · 错误=EMAIL_ATTACHMENT_CONTEXT_MISSING');
+  await expect(editor).toContainText('logo.png · cid:logo');
+  await expect(editor.frameLocator('iframe[title="邮件正文预览"]').locator('body')).toContainText('财务部');
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeHidden();
+  await row.getByText('编辑', { exact: true }).click();
+  await expect(required).not.toBeChecked();
+  await required.check();
+  await runPreview();
+  await expect(editor).toContainText('请补齐必填附件的文件变量和业务引用后重试。');
+  await expect(editor.locator('iframe[title="邮件正文预览"]')).toHaveCount(0);
+});
+
+test('模板按邮件设置读取签名，HTML 为空时不能套用文本签名，补齐后 Markdown 和账号变量一起渲染', async ({
+  consolePage: page
+}) => {
+  const { editor, combo, row, save, field } = await mailTemplate(page);
+  const main = page.locator('main');
+  const preview = async () => {
+    await row.getByText('预览/试发').click();
+    await editor.getByText('服务端预览').click();
+  };
+  await choose(page, combo(/签名模式/), '使用邮箱账号默认签名');
+  await save();
+  await expect(editor).toBeHidden();
+  await preview();
+  await expect(editor).toContainText('请启用邮箱账号并在邮件设置中补齐当前正文格式的默认签名。');
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeHidden();
+  await main.getByRole('tab', { name: '邮件设置' }).click();
+  await expect(main.getByLabel('文本签名模板')).toHaveValue('消息中心');
+  await main.getByLabel('HTML 签名模板').fill('<p>{{senderName}} · {{senderAddress}} · {{providerCode}}</p>');
+  await main.getByText('新增签名图片', { exact: true }).click();
+  await main.getByLabel('上传签名图片文件选择').setInputFiles(image);
+  await expect(main.getByLabel('签名图片 1 文件编码')).toHaveValue(/^demo-/);
+  await main.getByRole('button', { name: '插入签名图片 1 到 HTML 签名', exact: true }).click();
+  await main.getByRole('button', { name: '保存邮件设置' }).click();
+  await expect(page.getByText('邮件设置已保存')).toBeVisible();
+  await main.getByRole('tab', { name: '消息模板' }).click();
+  await row.getByText('编辑', { exact: true }).click();
+  await choose(page, combo(/正文格式/), 'Markdown');
+  await field('正文模板').fill('## 对账完成\n\n**本月对账结果**，请查收。');
+  await save();
+  await expect(editor).toBeHidden();
+  await preview();
+  await expect(editor).toContainText('logo.png · cid:logo');
+  const frame = editor.frameLocator('iframe[title="邮件正文预览"]');
+  await expect(frame.locator('h2')).toHaveText('对账完成');
+  await expect(frame.locator('strong')).toHaveText('本月对账结果');
+  await expect(frame.locator('body')).toContainText('消息中心 · preview@example.invalid · SMTP');
+});
+
+test('签名图片编码不能冒用为附件，改为可选会在预览保留跳过原因', async ({ consolePage: page }) => {
+  const { editor, field, button, addImage, setSignature, row, addFile, save, attach } = await mailTemplate(page);
+  await setSignature();
+  await addImage();
+  await field('上传签名图片文件选择').setInputFiles(image);
+  await button('插入签名图片 1 到自定义签名').click();
+  await save();
+  await expect(editor).toBeHidden();
+  await row.getByText('编辑', { exact: true }).click();
+  const code = field('签名图片 1 文件编码');
+  await expect(code).toHaveValue(/^demo-/);
+  await addFile();
+  await attach(1, '文件编码').fill(await code.inputValue());
+  await attach(1, '显示文件名').fill('对账单.png');
+  const preview = async () => {
+    await save();
+    await expect(editor).toBeHidden();
+    await row.getByText('预览/试发').click();
+    await editor.getByText('服务端预览').click();
+  };
+  await preview();
+  await expect(editor).toContainText('无法解析必填邮件附件');
+  await page.keyboard.press('Escape');
+  await expect(editor).toBeHidden();
+  await row.getByText('编辑', { exact: true }).click();
+  await editor.getByRole('checkbox', { name: /必填/ }).last().uncheck();
+  await preview();
+  await expect(editor).toContainText('对账单.png · 已跳过 · 错误=EMAIL_ATTACHMENT_FORBIDDEN');
+  await expect(editor).toContainText('logo.png · cid:logo');
+});

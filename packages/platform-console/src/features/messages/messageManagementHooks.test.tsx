@@ -1,5 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../../shared/api/httpClient';
 import { DesignProvider } from '../../shared/design/DesignProvider';
 import type {
   MessageDelivery,
@@ -188,6 +189,25 @@ describe('message feature boundaries', () => {
     });
     expect(result.current.activeDelivery?.status).toBe('SENT');
     expect(result.current.deliveryDetailLoading).toBe(false);
+  });
+
+  it.each([
+    ['EMAIL_ATTACHMENT_REQUIRED', '请补齐必填附件的文件变量和业务引用后重试。'],
+    ['EMAIL_ATTACHMENT_FORBIDDEN', '无法解析必填邮件附件，请检查文件编码和业务绑定。'],
+    ['EMAIL_ATTACHMENT_LIMIT_EXCEEDED', '邮件附件总大小不能超过 15 MB，请移除部分附件后重试。'],
+    ['EMAIL_SIGNATURE_REQUIRED', '请启用邮箱账号并在邮件设置中补齐当前正文格式的默认签名。'],
+    ['EMAIL_INLINE_IMAGE_FORBIDDEN', '无法解析邮件图片，请检查图片格式和文件绑定。'],
+    ['OTHER_ERROR', '模板预览/试发失败，请检查输入后重试。']
+  ])('reports %s without exposing raw template or account details', async (code, expected) => {
+    const { result } = renderHook(() => useMessageTemplates(false, 'APP'), { wrapper: DesignProvider });
+    act(() => result.current.openTemplateTestModal(template));
+    api.testMessageTemplate.mockRejectedValueOnce(new ApiError('validation', 'private details', 400, code));
+    await act(async () => {
+      await expect(result.current.handleTemplateTestSubmit({ variables: {} })).rejects.toThrow(new Error(expected));
+    });
+    expect(result.current.templateTestOpen).toBe(true);
+    expect(result.current.templateTestResult).toBeNull();
+    expect(result.current.templateTestSaving).toBe(false);
   });
 
   it('ignores the old owner catalog when a newer owner query has completed', async () => {

@@ -4,6 +4,8 @@ import { MockFailure, type DemoRequest } from './runtime';
 export type TemplateFile = { name: string; create: () => Promise<Blob> };
 type TemplateLookup = (code: string, versionId: string, download: boolean) => TemplateFile | undefined;
 
+type FileBinding = { bizType: string; bizId: string; bizRole: string };
+
 export function createFilesDemo() {
   let template: TemplateLookup | undefined;
   function useTemplates(lookup: TemplateLookup) {
@@ -44,14 +46,24 @@ export function createFilesDemo() {
     const entry = files.get(fileCode);
     return entry?.previewGrant === grant ? entry.url : undefined;
   }
-  async function boundUpload(
-    fileCode: string,
-    binding: { filePurpose: string; bizType: string; bizId: string; bizRole: string }
-  ) {
-    const entry = files.get(fileCode);
+  function matchingUpload(fileCode: string, binding: FileBinding) {
     const upload = uploads.get(fileCode);
-    if (!entry || !upload || Object.entries(binding).some(([key, value]) => upload[key] !== value))
-      throw new MockFailure('上传文件与当前业务引用不匹配');
+    if (upload?.status === 'AVAILABLE' && Object.entries(binding).every(([key, value]) => upload[key] === value))
+      return upload;
+  }
+  function describeUpload(fileCode: string, binding: FileBinding) {
+    const upload = matchingUpload(fileCode, binding);
+    if (upload && files.has(fileCode))
+      return {
+        filename: String(upload.originalFilename),
+        contentType: String(upload.contentType),
+        sizeBytes: String(upload.sizeBytes)
+      };
+  }
+  async function boundUpload(fileCode: string, binding: FileBinding & { filePurpose: string }) {
+    const entry = files.get(fileCode);
+    const upload = matchingUpload(fileCode, binding);
+    if (!entry || !upload) throw new MockFailure('上传文件与当前业务引用不匹配');
     const blob = await entry.create();
     const read = () => {
       if (files.get(fileCode) !== entry || uploads.get(fileCode) !== upload)
@@ -182,5 +194,5 @@ export function createFilesDemo() {
     files.clear();
     uploads.clear();
   }
-  return { add, handle, close, discard, useTemplates, templateSource, boundUpload, resolvePreview };
+  return { add, handle, close, discard, useTemplates, templateSource, boundUpload, describeUpload, resolvePreview };
 }

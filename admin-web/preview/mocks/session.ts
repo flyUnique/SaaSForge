@@ -117,7 +117,8 @@ function createSession(tenantId: string) {
         operations.enqueue,
         directory,
         httpProfiles.notificationTarget,
-        credentials
+        credentials,
+        files.describeUpload
       ),
       documents.handle,
       contracts.handle,
