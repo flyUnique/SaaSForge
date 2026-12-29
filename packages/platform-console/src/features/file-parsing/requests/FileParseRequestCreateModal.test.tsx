@@ -76,3 +76,40 @@ it('keeps the reference download retry local and rejects a late download after t
  const view=renderWithDesign(subject());await waitFor(()=>expect(api.listFileParseProfiles).toHaveBeenCalledOnce());fireEvent.click(screen.getByText('接入示例（可选）'));fireEvent.click(await screen.findByRole('button',{name:'下载两页参考 ZIP'}));await screen.findByText('download unavailable');expect(screen.getByLabelText('业务 ID')).not.toHaveValue('');
  fireEvent.click(screen.getByRole('button',{name:'下载两页参考 ZIP'}));await waitFor(()=>expect(finish).toBeTypeOf('function'));view.rerender(subject({...auth,me:{...auth.me!,app:{...auth.me!.app,appId:'3'}}}));await act(async()=>finish({blob:new Blob(['zip']),filename:'reference.zip'}));expect(screen.queryByText('download unavailable')).not.toBeInTheDocument();expect(save).not.toHaveBeenCalled();expect(api.submitFileParseDebugRequest).not.toHaveBeenCalled();
 });
+
+it('rejects invalid priorities before upload and submits the selected files once with priority zero', async () => {
+  renderWithDesign(subject());
+  await fill();
+  const priority = screen.getByLabelText('优先级');
+  const submit = screen.getByRole('button', { name: '上传并提交解析' });
+  for (const original of ['101', '-1', '3.5', '']) {
+    fireEvent.change(priority, { target: { value: original } });
+    fireEvent.blur(priority);
+    fireEvent.click(submit);
+    expect(await screen.findByText('请输入 0 至 100 的整数')).toBeVisible();
+    await waitFor(() => expect(priority).toHaveFocus());
+    expect(priority).toHaveValue(original);
+    expect(files.directUploadFile).not.toHaveBeenCalled();
+    expect(api.submitFileParseDebugRequest).not.toHaveBeenCalled();
+  }
+  fireEvent.change(priority, { target: { value: '0' } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(callbacks.onSubmitted).toHaveBeenCalledOnce());
+  expect(files.directUploadFile).toHaveBeenCalledTimes(2);
+  expect(api.submitFileParseDebugRequest).toHaveBeenCalledWith(expect.objectContaining({ priority: 0 }));
+});
+
+it('returns to the close action when an accepted request cannot be opened', async () => {
+  const state = { ...auth, permissionsSet: new Set(['file-parsing:profile:read', 'file-parsing:request:debug']) };
+  renderWithDesign(<PlatformConsoleAuthProvider auth={state}>
+    <FileParseRequestCreateModal open initialProfileCode="documents" {...callbacks} onViewRequest={vi.fn()} />
+  </PlatformConsoleAuthProvider>);
+  await fill();
+  await userEvent.click(screen.getByRole('button', { name: '上传并提交解析' }));
+  const close = await screen.findByRole('button', { name: '关闭新建解析' });
+  await waitFor(() => expect(close).toHaveFocus());
+  expect(screen.getByText('当前权限允许创建解析；任务详情需要请求读取权限。')).toBeVisible();
+  expect(screen.queryByRole('button', { name: '查看解析任务' })).not.toBeInTheDocument();
+  await userEvent.click(close);
+  expect(callbacks.onClose).toHaveBeenCalledOnce();
+});

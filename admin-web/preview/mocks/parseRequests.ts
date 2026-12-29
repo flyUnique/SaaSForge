@@ -1,5 +1,5 @@
 import type { SubmitFileParseDebugRequestPayload } from '../../../packages/platform-console/src/entities/file-parsing/types';
-import { inputArtifacts, resolveInputs, type ParseInputFiles, type ParseInputs } from './parseInputs';
+import { inputArtifacts, parseRequestPriority, resolveInputs, type ParseInputFiles, type ParseInputs } from './parseInputs';
 import { attachmentUrl, sampleUrl } from './parseImages';
 import { evidenceArtifact, extractionPages, extractions } from './parseTimeline';
 import { parseFlowFacts } from './parseFlows';
@@ -224,6 +224,7 @@ export function createParseRequests(
     if (path === '/file-parsing/debug/requests') {
       const input = body as SubmitFileParseDebugRequestPayload;
       const { profileCode, bizType, bizId, files, idempotencyKey } = input;
+      const priority = parseRequestPriority(input.priority);
       const profile = profiles.get(profileCode);
       const profileVersionId = profile.currentVersionId;
       if (profile.status !== 'ACTIVE' || !profileVersionId) throw new MockFailure('请先启用已发布的配置');
@@ -250,7 +251,7 @@ export function createParseRequests(
         { requestId, profileCode, profileVersionId }
       );
       job.triggerMode = 'THREAD';
-      job.priority = input.priority ?? job.priority;
+      job.priority = priority;
       requests.unshift(makeRequest(requestId, status, now(), profileVersionId, input, job, inputs));
       receipts.set(key, { requestId, fingerprint });
       return { requestId, profileVersionId, status, asyncJobId: job.jobId, reusedExisting: false };

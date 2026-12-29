@@ -220,7 +220,7 @@ test('重复幂等键换业务或文件不能冒用旧回执，重试冻结请�
   };
   await submit('original-batch', 'first.json');
   await expect(dialog).toContainText('解析请求已受理');
-  await dialog.getByRole('button', { name: '取消新建解析' }).click();
+  await dialog.getByRole('button', { name: '关闭新建解析' }).click();
   await expect(rows.first()).toContainText('original-batch');
   for (const id of ['other-batch', 'original-batch']) {
     await submit(id, 'changed.json');

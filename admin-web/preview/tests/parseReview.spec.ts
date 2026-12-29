@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose } from './console';
 import { image } from './messageImage';
+import { parseRequestPriority } from '../mocks/parseInputs';
 
 async function requestDetail(page: Page, id: string) {
   await openMenu(page, '/platform/file-parsing/requests');
@@ -279,4 +280,54 @@ test('从文件选择器替换多份输入，技术证据逐一预览上传原�
   await expect(attachment).toBeFocused();
   await panel.getByText('返回列表').click();
   await expect(panel).toBeHidden();
+});
+
+test('新建解析先定位必填错误，优先级超限不改值不上传，选中的文件可在修正后提交', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/file-parsing/requests');
+  await page.setViewportSize({ width: 390, height: 810 });
+  await page.locator('main').getByText('新建解析', { exact: true }).click();
+  const modal = page.getByRole('dialog', { name: '新建解析' });
+  const submit = modal.getByRole('button', { name: '上传并提交解析' });
+  const pick = modal.getByRole('button', { name: '选择本地文件' });
+  const business = modal.getByLabel('业务类型');
+  const priority = modal.getByLabel('优先级');
+  await submit.click();
+  await expect(business).toBeFocused({ timeout: 2400 });
+  await expect(modal.getByText('请输入业务类型')).toBeInViewport();
+  await business.fill('FILE_PARSE_DEMO_BATCH');
+  await modal.getByLabel('文件角色前缀').fill('DEMO_INPUT');
+  await submit.click();
+  await expect(pick).toBeFocused();
+  await expect(modal.locator('input[type=file]')).toBeHidden({ timeout: 1500 });
+  await expect(modal.getByText('请至少选择一个本地文件')).toBeInViewport();
+  const picker = page.waitForEvent('filechooser');
+  await pick.click();
+  await (await picker).setFiles({ ...image, name: 'priority.png' });
+  await expect(modal).toContainText('priority.png');
+  await expect(modal).not.toContainText('请至少选择一个本地文件');
+  for (const value of ['101', '-1', '3.5', '']) {
+    await priority.fill(value);
+    await submit.click();
+    await expect(priority).toBeFocused();
+    await expect(priority).toHaveValue(value);
+    await expect(modal.getByText('请输入 0 至 100 的整数')).toBeInViewport();
+    await expect(modal).toContainText('priority.png');
+    await expect(modal).not.toContainText('已上传文件');
+  }
+  await priority.fill('100');
+  await submit.click();
+  const view = modal.getByRole('button', { name: '查看解析任务' });
+  await expect(view).toBeFocused();
+  await expect(modal).toContainText('解析请求已受理');
+  await expect(modal).toContainText('已上传文件');
+  await view.press('Enter');
+  const detail = page.getByRole('dialog', { name: /文件解析任务/ });
+  await expect(detail).toBeVisible();
+  await expect(modal).toBeHidden();
+});
+
+test('解析接口优先级省略时默认零，拒绝负数、小数和溢出', () => {
+  for (const value of [undefined, null, 0]) expect(parseRequestPriority(value)).toBe(0);
+  for (const value of [100, 101, 2147483647]) expect(parseRequestPriority(value)).toBe(value);
+  for (const value of [-1, 1.5, 2147483648]) expect(() => parseRequestPriority(value)).toThrow('优先级必须是非负整数');
 });
