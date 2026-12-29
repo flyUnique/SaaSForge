@@ -57,7 +57,14 @@ export function ConsoleTabs({ tabListLabel, focusOnActiveChange, ...props }: Con
     previousKey.current = props.activeKey;
     const bar = ref.current?.nativeElement?.querySelector(':scope > .ant-tabs-nav');
     const list = bar?.querySelector<HTMLElement>(':scope > .ant-tabs-nav-wrap > .ant-tabs-nav-list');
-    if (!bar || !list || !list.querySelector('[role="tab"]')) return;
+    if (!bar || !list) return;
+    const tabs = list.querySelectorAll<HTMLElement>(':scope > .ant-tabs-tab > [role="tab"]');
+    if (!tabs.length) return;
+    // Announce position as tab metadata without changing the name when focus returns.
+    tabs.forEach((tab, index) => {
+      tab.setAttribute('aria-posinset', String(index + 1));
+      tab.setAttribute('aria-setsize', String(tabs.length));
+    });
     const orientation = bar.getAttribute('aria-orientation') ?? list.getAttribute('aria-orientation');
     bar.removeAttribute('role');
     bar.removeAttribute('aria-orientation');

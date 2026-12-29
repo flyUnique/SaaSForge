@@ -75,3 +75,14 @@ it('moves focus on a controlled switch only when requested, leaving other update
   rerender(renderTabs('a', true));
   expect(fields).toHaveFocus();
 });
+
+it('updates position metadata when the tab set changes, including disabled and nested labels', () => {
+  const items = [{ key: 'a', label: '概览', disabled: true }, { key: 'b', label: <span>用户</span> }];
+  const { rerender } = renderWithDesign(<ConsoleTabs tabListLabel="角色" items={items} />);
+  const tab = screen.getByRole('tab', { name: '用户' });
+  expect(tab).toHaveAttribute('aria-posinset', '2');
+  expect(tab).toHaveAttribute('aria-setsize', '2');
+  rerender(<ConsoleTabs tabListLabel="角色" items={items.slice(1)} />);
+  expect(tab).toHaveAttribute('aria-posinset', '1');
+  expect(tab).toHaveAttribute('aria-setsize', '1');
+});

@@ -4,11 +4,11 @@ import { IamDetailHeader } from '../IamDetailHeader';
 import { userTypeName } from '../IamPresentation';
 import { Alert, Button, Card, Checkbox, Space, Tag, Tree, Typography} from 'antd';
 import type { DataNode } from 'antd/es/tree';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import type { Ref } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { Key, Ref } from 'react';
 
 import { ApiError } from '../../../shared/api/httpClient';
-import type { IamPermission, IamRole, IamPermissionArea } from '../../../shared/api/iamApi';
+import type { IamPermission, IamRole, IamPermissionArea, IamRoleMenuPermissionView } from '../../../shared/api/iamApi';
 import { listRoleMenuPermissions, replaceRolePermissions } from '../../../shared/api/iamApi';
 import { RoleDataScopesTab } from './RoleDataScopesTab';
 import { RoleUsersTab } from './RoleUsersTab';
@@ -43,11 +43,27 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
   const [permissions, setPermissions] = useState<IamPermission[]>([]);
   const [selectedPermissionIds, setSelectedPermissionIds] = useState<string[]>([]);
   const [revision, setRevision] = useState('');
+  const [expandedKeys, setExpandedKeys] = useState<Key[]>([]);
+  const [saveIssue, setSaveIssue] = useState<'failed' | 'unchanged' | 'unverified'>();
+  const verifyOnly = saveIssue === 'unverified';
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const afterSave = useRef(false);
   const [conflict, setConflict] = useState('');
   const [permissionsLoading, setPermissionsLoading] = useState(true);
   const [permissionsError, setPermissionsError] = useState<'forbidden' | 'failed'>();
   const [scopeReviewOpen, setScopeReviewOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('permissions');
+
+  const applyView = useCallback((response: IamRoleMenuPermissionView) => {
+    if (response.area !== area) throw new Error('Menu area mismatch');
+    setRevision(response.revision);
+    setMenuGroups(response.menus);
+    setPermissions(response.permissions);
+    setSelectedPermissionIds(response.permissionIds);
+    setSavedPermissionIds(response.permissionIds);
+    setSaveIssue(undefined);
+  }, [area]);
 
   const loadFunctionalPermissions = useCallback(async () => {
     const isCurrent = requests.begin('loadFunctionalPermissions');
@@ -56,20 +72,14 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
     setConflict('');
     try {
       const response = await listRoleMenuPermissions(role.roleId, area);
-      if (!isCurrent()) return;
-      if (response.area !== area) throw new Error('Menu area mismatch');
-      setRevision(response.revision);
-      setMenuGroups(response.menus);
-      setPermissions(response.permissions);
-      setSelectedPermissionIds(response.permissionIds);
-      setSavedPermissionIds(response.permissionIds);
+      if (isCurrent()) applyView(response);
     } catch (error) {
       if (!isCurrent()) return;
       setPermissionsError(error instanceof ApiError && error.status === 403 ? 'forbidden' : 'failed');
     } finally {
       if (isCurrent()) setPermissionsLoading(false);
     }
-  }, [area, requests, role.roleId]);
+  }, [applyView, area, requests, role.roleId]);
 
   useEffect(() => {
     void loadFunctionalPermissions();
@@ -81,8 +91,18 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
   );
   const selectedPermissionIdSet = useMemo(() => new Set(selectedPermissionIds), [selectedPermissionIds]);
 
-  const dirty = selectedPermissionIds.length !== savedPermissionIds.length
-    || savedPermissionIds.some(id => !selectedPermissionIdSet.has(id));
+  function matchesSelection(ids: string[]) {
+    return ids.length === selectedPermissionIdSet.size && ids.every(id => selectedPermissionIdSet.has(id));
+  }
+  const dirty = !matchesSelection(savedPermissionIds);
+  useLayoutEffect(() => {
+    if (saving || !afterSave.current) return;
+    afterSave.current = false;
+    const save = saveButton.current;
+    if (!save || (document.activeElement !== document.body && document.activeElement !== save)) return;
+    (save.disabled ? refreshButton.current : save)?.focus();
+  }, [saving, dirty, conflict, saveIssue, permissionsLoading]);
+
   const navigation = useDraftNavigationGuard(dirty, undefined, { pending: saving });
 
   const discard = useCallback(async (transition: () => void, refresh = false) => {
@@ -98,7 +118,10 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
         danger: true
       })) return;
       if (!isCurrent() || isSaving()) return;
-      if (dirty) setSelectedPermissionIds(savedPermissionIds);
+      if (dirty) {
+        setSelectedPermissionIds(savedPermissionIds);
+        setSaveIssue(undefined);
+      }
       transition();
     } finally {
       leaving.current = false;
@@ -107,11 +130,15 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
   useImperativeHandle(navigationRef, () => ({ discard }), [discard]);
 
   function changeTab(nextTab: string) {
-    if (nextTab !== activeTab) void discard(() => setActiveTab(nextTab));
+    if (nextTab !== activeTab) void discard(() => {
+      if (verifyOnly) void loadFunctionalPermissions();
+      setActiveTab(nextTab);
+    });
   }
 
   function togglePermission(permissionId: string, checked: boolean) {
-    if (isSaving()) return;
+    if (isSaving() || verifyOnly) return;
+    setSaveIssue(undefined);
     setSelectedPermissionIds((current) => {
       if (checked) {
         return current.includes(permissionId) ? current : [...current, permissionId];
@@ -120,10 +147,43 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
     });
   }
 
+  async function reconcilePermissions(isCurrent: () => boolean, outdated: boolean) {
+    try {
+      const latest = await listRoleMenuPermissions(role.roleId, area);
+      if (!isCurrent()) return;
+      if (latest.area !== area) throw new Error('Menu area mismatch');
+      if (!outdated && matchesSelection(latest.permissionIds)) {
+        applyView(latest);
+        message.success('已核对，当前授权与本次选择一致');
+        return;
+      }
+      if (!outdated && latest.revision === revision) {
+        setSaveIssue('unchanged');
+        return;
+      }
+      const names = new Map([...permissions, ...latest.permissions].map(p => [p.permissionId, p.permissionName]));
+      const labels = (ids: string[]) => ids.map(id => names.get(id) ?? id).join('、');
+      const added = latest.permissionIds.filter(id => !savedPermissionIds.includes(id));
+      const removed = savedPermissionIds.filter(id => !latest.permissionIds.includes(id));
+      setSaveIssue(undefined);
+      setConflict([
+        added.length && '服务器已授予 ' + labels(added),
+        removed.length && '服务器已撤销 ' + labels(removed)
+      ].filter(Boolean).join('。') || '权限目录或菜单绑定已更新');
+    } catch {
+      if (!isCurrent()) return;
+      if (outdated) setConflict('暂时无法读取最新权限');
+      else setSaveIssue('unverified');
+    }
+  }
+
   async function savePermissions() {
     if (!canManageRole || !dirty || !revision || conflict || permissionsLoading || permissionsError || leaving.current) return;
     await runSave(async () => {
       const isCurrent = requests.begin('savePermissions');
+      afterSave.current = true;
+      if (verifyOnly) return reconcilePermissions(isCurrent, false);
+      setSaveIssue(undefined);
       try {
         await replaceRolePermissions(role.roleId, selectedPermissionIds, area, revision);
         if (!isCurrent()) return;
@@ -132,30 +192,18 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
         await loadFunctionalPermissions();
       } catch (error) {
         if (!isCurrent()) return;
-        if (!(error instanceof ApiError) || error.status !== 409) {
-          message.error('角色功能权限保存失败');
-          return;
-        }
-        try {
-          const latest = await listRoleMenuPermissions(role.roleId, area);
-          if (!isCurrent()) return;
-          const names = new Map([...permissions, ...latest.permissions].map(p => [p.permissionId, p.permissionName]));
-          const labels = (ids: string[]) => ids.map(id => names.get(id) ?? id).join('、');
-          const added = latest.permissionIds.filter(id => !savedPermissionIds.includes(id));
-          const removed = savedPermissionIds.filter(id => !latest.permissionIds.includes(id));
-          setConflict([
-            added.length && '服务器已授予 ' + labels(added),
-            removed.length && '服务器已撤销 ' + labels(removed)
-          ].filter(Boolean).join('。') || '权限目录或菜单绑定已更新');
-        } catch {
-          if (isCurrent()) setConflict('暂时无法读取最新权限');
+        if (error instanceof ApiError && (error.status === 409 || error.kind === 'network' || error.kind === 'server')) {
+          await reconcilePermissions(isCurrent, error.status === 409);
+        } else {
+          setSaveIssue('failed');
         }
       }
     });
   }
 
   function toggleMenuPermissions(binding: MenuPermissionBinding, checked: boolean) {
-    if (isSaving()) return;
+    if (isSaving() || verifyOnly) return;
+    setSaveIssue(undefined);
     setSelectedPermissionIds(current => selectMenuGrantIds(binding, current, checked));
   }
 
@@ -165,7 +213,7 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
       <Checkbox
         key={`${permission.permissionId}-${label}`}
         checked={inheritedFromMenu || selectedPermissionIdSet.has(permission.permissionId)}
-        disabled={saving || inheritedFromMenu || disabled || !canManageRole}
+        disabled={saving || verifyOnly || inheritedFromMenu || disabled || !canManageRole}
         onChange={(event) => togglePermission(permission.permissionId, event.target.checked)}
       >
         {label}
@@ -208,7 +256,7 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
           <Checkbox
             checked={checked}
             indeterminate={indeterminate}
-            disabled={saving || !canToggle || !canManageRole}
+            disabled={saving || verifyOnly || !canToggle || !canManageRole}
             onChange={(event) => toggleMenuPermissions(binding, event.target.checked)}
           >
             {group.menuName}
@@ -228,7 +276,7 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
       role={role}
       canManageRole={canManageRole}
       permissionsDirty={dirty}
-      savedCodes={permissionsLoading || permissionsError || conflict ? undefined : new Set(permissions.filter(permission => permission.status === 'ACTIVE' && savedPermissionIds.includes(permission.permissionId))
+      savedCodes={permissionsLoading || permissionsError || conflict || verifyOnly ? undefined : new Set(permissions.filter(permission => permission.status === 'ACTIVE' && savedPermissionIds.includes(permission.permissionId))
         .map(permission => permission.permissionCode))}
       onClose={() => setScopeReviewOpen(false)}
     />}
@@ -254,14 +302,15 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
                 title="菜单与功能权限"
                 extra={(
                   <Space>
-                    <Button disabled={saving} onClick={() => void discard(() => void loadFunctionalPermissions(), true)}>刷新</Button>
+                    <Button ref={refreshButton} disabled={saving} onClick={() => void discard(() => void loadFunctionalPermissions(), true)}>刷新</Button>
                     <Button
+                      ref={saveButton}
                       type="primary"
                       disabled={!canManageRole || !dirty || !revision || Boolean(conflict) || permissionsLoading || Boolean(permissionsError)}
                       loading={saving}
                       onClick={() => void savePermissions()}
                     >
-                      保存功能权限
+                      {verifyOnly ? '核对保存结果' : '保存功能权限'}
                     </Button>
                   </Space>
                 )}
@@ -269,6 +318,9 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
                 <Space direction="vertical" size={16} style={{ width: '100%' }}>
                   <Typography.Text type="secondary">当前维护{area === 'BUSINESS' ? '业务菜单与运行中心' : '平台配置菜单'}。共用菜单及操作权限在任一平台修改均同步生效。勾选菜单授予所属资源当前及未来的全部操作；关联资源仅授予明确列出的操作。数据范围仍需单独配置。</Typography.Text>
                   <Button disabled={saving} onClick={() => setScopeReviewOpen(true)}>核对数据范围</Button>
+                  {saveIssue === 'failed' && <Alert type="error" showIcon message="角色功能权限保存失败，已保留本地选择，请重试。" />}
+                  {saveIssue === 'unchanged' && <Alert type="warning" showIcon message="已核对，本次修改尚未生效。已保留本地选择，可重新保存。" />}
+                  {verifyOnly && <Alert type="warning" showIcon message="未能核对保存结果，请再次核对。核对只读取当前授权，不会重新提交。" />}
                   {conflict && <Alert type="warning" showIcon message="功能权限已变化，本次未保存"
                     description={conflict + '。已保留本地选择，请记录要保留的修改，再刷新核对。'} />}
                   {permissionsError === 'forbidden' && <Alert type="info" showIcon message="无权读取功能权限目录，仍可单独核对数据范围。" />}
@@ -276,6 +328,8 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
                   {permissionsLoading ? <Typography.Text type="secondary">正在加载权限...</Typography.Text> : !permissionsError && (
                     <Tree
                       motion={false}
+                      expandedKeys={expandedKeys}
+                      onExpand={setExpandedKeys}
                       blockNode
                       selectable={false}
                       treeData={permissionTreeData()}

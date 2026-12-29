@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { holdRead, interrupt } from './mockTransport';
+import { holdRead, holdRequest, interrupt } from './mockTransport';
 import { choose, login, openMenu, platform, test } from './console';
 
 test('组织树与员工分页，取消建档后重新创建，员工授权同步到角色用户列表', async ({ homePage: page }) => {
@@ -484,8 +484,13 @@ for (const [tenant, route, runtime] of [
       await expect(account).toHaveJSProperty('indeterminate', true);
       await expect(reset).not.toBeChecked();
       const save = main.getByRole('button', { name: '保存功能权限' });
-      await save.click();
+      await save.press('Enter');
+      const refresh = main.getByRole('button', { name: /刷\s*新/ });
+      await expect(refresh).toBeFocused();
       await expect(save).toBeDisabled();
+      await expect(read).toBeChecked();
+      await refresh.click();
+      await expect(read).toBeChecked();
       await main.getByRole('button', { name: '返回角色管理' }).click();
       await open();
       await expect(read).toBeChecked();
@@ -504,4 +509,89 @@ test('组织树快速收起再展开总部仍能按部门筛选', async ({ homeP
   await expect(root).toHaveAttribute('aria-expanded', 'true');
   await main.locator('.ant-tree').getByText('研发部', { exact: true }).click();
   await expect(main.locator('tr[data-row-key]:visible')).toHaveCount(7);
+});
+
+for (const phase of ['send', 'response', 'readback'] as const) {
+  test('角色功能授权遇到断网先核对结果，保留树和草稿，核对不重复写入 · ' + phase, async ({ homePage: page }) => {
+    await openMenu(page, '/rbac');
+    const main = page.locator('main');
+    await main.getByRole('tab', { name: '角色管理' }).click();
+    await main.locator('tr[data-row-key]:visible').filter({ hasText: 'MEMBER' }).getByText('配置权限').click();
+    await main.getByRole('treeitem', { name: /概览/ }).locator('.ant-tree-switcher').click();
+    const grant = main.getByLabel('数据驾驶舱', { exact: true });
+    const save = main.getByRole('button', { name: '保存功能权限' });
+    const refresh = main.getByRole('button', { name: /刷\s*新/ });
+    const write = /\/iam\/roles\/102\/permissions$/;
+    const read = /\/iam\/roles\/102\/menu-permissions$/;
+    await grant.check();
+    if (phase === 'readback') await interrupt(page, read, 'send', 'GET');
+    await interrupt(page, write, phase === 'send' ? 'send' : 'response');
+    await save.click();
+    if (phase === 'send') {
+      await expect(main.getByRole('alert')).toContainText('尚未生效');
+      await expect(grant).toBeChecked();
+      await expect(save).toBeEnabled();
+      await save.press('Enter');
+    }
+    if (phase === 'readback') {
+      await expect(main.getByRole('alert')).toContainText('未能核对保存结果');
+      const check = main.getByRole('button', { name: '核对保存结果' });
+      await expect(check).toBeFocused();
+      await expect(grant).toBeDisabled();
+      const release = await holdRequest(page, write, 'POST');
+      try {
+        await check.press('Enter');
+        await expect(refresh).toBeFocused({ timeout: 3000 });
+      } finally {
+        await release();
+      }
+    }
+    await expect(refresh).toBeFocused();
+    await expect(main.getByRole('alert')).toHaveCount(0);
+    await expect(save).toBeDisabled();
+    await expect(grant).toBeChecked();
+    await refresh.click();
+    await expect(grant).toBeChecked();
+    await expect(grant).toBeEnabled();
+  });
+}
+
+test('核对中切到角色用户可继续编辑或放弃，回到权限读取实际结果，展开状态不串角色', async ({ homePage: page }) => {
+  await page.setViewportSize({ width: 390, height: 810 });
+  await page.getByRole('button', { name: '打开导航' }).click();
+  await openMenu(page, '/rbac');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '角色管理' }).click();
+  const open = async (name: string) => {
+    await main.getByRole('article', { name, exact: true }).getByRole('button', { name: '配置权限' }).click();
+    const overview = main.getByRole('treeitem', { name: /概览/ });
+    await expect(overview).toHaveAttribute('aria-expanded', 'false');
+    await overview.locator('.ant-tree-switcher').click();
+  };
+  await open('成员');
+  const dashboard = main.getByLabel('数据驾驶舱', { exact: true });
+  const users = main.getByRole('tab', { name: '用户', exact: true });
+  await dashboard.check();
+  await interrupt(page, /\/iam\/roles\/102\/menu-permissions$/, 'send', 'GET');
+  await interrupt(page, /\/iam\/roles\/102\/permissions$/, 'response');
+  await main.getByRole('button', { name: '保存功能权限' }).press('Enter');
+  const verify = main.getByRole('button', { name: '核对保存结果' });
+  await expect(verify).toBeFocused();
+  await users.click();
+  await page.getByRole('button', { name: '继续编辑' }).click();
+  await expect(verify).toBeEnabled();
+  await expect(dashboard).toBeChecked();
+  await expect(users).toBeFocused();
+  await expect(users).toHaveAttribute('aria-posinset', '2');
+  await expect(users).toHaveAttribute('aria-setsize', '2');
+  await users.press('Enter');
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(users).toHaveAttribute('aria-selected', 'true');
+  await main.getByRole('tab', { name: '功能权限' }).click();
+  await expect(dashboard).toBeChecked();
+  await expect(dashboard).toBeEnabled();
+  await expect(verify).toBeHidden();
+  await main.getByRole('button', { name: '返回角色管理' }).click();
+  await open('审计员');
+  await expect(dashboard).not.toBeChecked();
 });

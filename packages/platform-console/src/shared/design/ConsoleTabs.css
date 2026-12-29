@@ -29,3 +29,8 @@
     padding-inline: 8px;
   }
 }
+
+/* rc-tabs puts an English position prefix inside the focused tab. ConsoleTabs supplies its position separately. */
+.console-tabs > .ant-tabs-nav .ant-tabs-tab-btn > div[aria-live="polite"]:first-child {
+  display: none;
+}

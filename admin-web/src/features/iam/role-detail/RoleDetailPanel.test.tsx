@@ -378,6 +378,7 @@ describe('RoleDetailPanel', () => {
     iamApiMock.listRolePermissionIds.mockResolvedValueOnce([]);
     await user.click(screen.getByRole('button', { name: '保存功能权限' }));
     expect(await screen.findByText(/服务器已撤销/)).toBeVisible();
+    expect(screen.getByRole('button', { name: /刷\s*新/ })).toHaveFocus();
     expect(permission).not.toBeChecked();
     expect(screen.getByRole('button', { name: '保存功能权限' })).toBeDisabled();
   });
@@ -594,14 +595,14 @@ describe('RoleDetailPanel', () => {
     expect(checkbox).toBeDisabled();
     expect(screen.getByRole('button', { name: /刷\s*新/ })).toBeDisabled();
     await act(async () => pending.reject(new Error('save unavailable')));
+    expect(await screen.findByText(/角色功能权限保存失败/)).toBeVisible();
     expect(checkbox).not.toBeDisabled();
     expect(checkbox).not.toBeChecked();
     await user.click(screen.getByRole('button', { name: /刷\s*新/ }));
     await user.click(await screen.findByRole('button', { name: '放弃并刷新' }));
     await waitFor(() => expect(iamApiMock.listRolePermissionIds).toHaveBeenCalledTimes(2));
-    await expandTreeNode(user, '系统管理');
-    await expandTreeNode(user, '员工和角色');
     expect(await screen.findByLabelText('角色管理')).toBeChecked();
+    expect(screen.queryByText(/角色功能权限保存失败/)).not.toBeInTheDocument();
   });
 
   it('defaults to functional permissions and preserves the unchanged menu wildcard', async () => {
