@@ -315,6 +315,9 @@ test('签署角色改名、下移再上移后顺序连续，签署区始终引�
   await expect(act('上移').first()).toBeDisabled();
   await expect(act('下移').last()).toBeDisabled();
   await act('下移').first().click();
+  await expect(act('下移').last()).toBeFocused({ timeout: 2300 });
+  await expect(act('下移').last()).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Enter');
   await expect(edit('角色 2 标识')).toHaveValue('ISSUER');
   await mode.check();
   const roles = JSON.parse(await edit('签署角色定义 JSON').inputValue());
@@ -328,6 +331,8 @@ test('签署角色改名、下移再上移后顺序连续，签署区始终引�
   });
   await mode.uncheck();
   await act('上移').last().click();
+  await expect(act('上移').first()).toBeFocused();
+  await expect(act('上移').first()).toBeInViewport({ ratio: 1 });
   await expect(edit('角色 1 标识')).toHaveValue('ISSUER');
   await edit('角色 2 标识').fill('ISSUER');
   await expect(mode).toBeDisabled();

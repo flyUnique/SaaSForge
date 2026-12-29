@@ -763,7 +763,12 @@ test('报表灰度按顺序使用第一条匹配规则，零分流保留稳定�
   await explain.click();
   await expect(decision).toContainText('命中规则的稳定版本区间');
   await expect(decision).toContainText('规则pilot');
-  await text('上移').last().click();
+  const moveRule = main.getByRole('button', { name: '上移', exact: true });
+  await moveRule.last().press('Enter');
+  await expect(moveRule.first()).toBeDisabled();
+  await expect(moveRule.first()).toBeFocused({ timeout: 2200 });
+  await expect(moveRule.first()).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Enter');
   await expect(percent(1)).toHaveValue('100.00');
   await text('删除规则').last().click();
   await expect(percent(2)).toBeHidden();

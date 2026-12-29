@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { useReorderButtons } from '../../../shared/hooks/useReorderButtons';
 
 import { Button, Card, Checkbox, Input, InputNumber, Select, Space, Tag, Typography } from 'antd';
 
@@ -184,13 +185,7 @@ export function ContractSignerSchemaEditor({
     }]));
   }
 
-  function move(index: number, offset: number) {
-    const target = index + offset;
-    if (target < 0 || target >= value.length) return;
-    const next = [...value];
-    [next[index], next[target]] = [next[target], next[index]];
-    onChange(normalizeSignerOrder(next));
-  }
+  const move = useReorderButtons(value, next => onChange(normalizeSignerOrder(next)), disabled);
 
   return (
     <Card
@@ -208,8 +203,8 @@ export function ContractSignerSchemaEditor({
             size="small"
             title={<Space><Tag>{signer.signOrder}</Tag><span>{signer.signerRole || signer.signerKey}</span></Space>}
             extra={<Space>
-              <Button disabled={disabled || index === 0} onClick={() => move(index, -1)}>上移</Button>
-              <Button disabled={disabled || index === value.length - 1} onClick={() => move(index, 1)}>下移</Button>
+              <Button {...move(index, -1)}>上移</Button>
+              <Button {...move(index, 1)}>下移</Button>
               <Button
                 danger
                 disabled={disabled}

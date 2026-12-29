@@ -1,4 +1,5 @@
 import { useContext, type ReactNode } from 'react';
+import { useReorderButtons } from '../../../shared/hooks/useReorderButtons';
 import { ArrowDownOutlined, ArrowUpOutlined } from '@ant-design/icons';
 import { FlowEditorDraftContext } from './fileParseFlowEditorDrafts';
 import {
@@ -63,6 +64,13 @@ export function FileParseFlowNodeInspector({
   getBranchKey
 }: Props) {
   const draftStore = useContext(FlowEditorDraftContext);
+  const moveStep = useReorderButtons(
+    node.type === 'SEQUENCE' ? node.steps : [],
+    (steps) => {
+      if (node.type === 'SEQUENCE') update({ ...node, steps });
+    },
+    disabled
+  );
   const branchBindingProps = (branch: FileParseFlowBranch, slot: string) => ({
     providers,
     disabled,
@@ -264,30 +272,14 @@ export function FileParseFlowNodeInspector({
                       type="text"
                       aria-label={`上移 ${step.id}`}
                       icon={<ArrowUpOutlined />}
-                      disabled={disabled || index === 0}
-                      onClick={() => {
-                        const steps = [...node.steps];
-                        [steps[index - 1], steps[index]] = [
-                          steps[index],
-                          steps[index - 1]
-                        ];
-                        update({ ...node, steps });
-                      }}
+                      {...moveStep(index, -1)}
                     />
                     <Button
                       size="small"
                       type="text"
                       aria-label={`下移 ${step.id}`}
                       icon={<ArrowDownOutlined />}
-                      disabled={disabled || index === node.steps.length - 1}
-                      onClick={() => {
-                        const steps = [...node.steps];
-                        [steps[index + 1], steps[index]] = [
-                          steps[index],
-                          steps[index + 1]
-                        ];
-                        update({ ...node, steps });
-                      }}
+                      {...moveStep(index, 1)}
                     />
                   </Space>
                 </div>

@@ -740,7 +740,7 @@ async function twoSequenceSteps(page: Page) {
           .sort((a, b) => a.getBoundingClientRect().y - b.getBoundingClientRect().y)
           .map((b) => b.getAttribute('aria-label')?.split(' ')[1])
       );
-  return { add, button, canvas, chooseStep, openEdge, order, picker };
+  return { add, button, canvas, chooseStep, flow, openEdge, order, picker };
 }
 
 test('双击顺序连线能在两个步骤组间插入，Esc 和关闭回到来源，撤销重做保留顺序', async ({ consolePage: page }) => {
@@ -814,4 +814,38 @@ test('点击空步骤组的添加步骤可插入组内，撤销恢复入口，�
   await expect(labels).toHaveCount(2);
   await first.press('Enter');
   await expect(picker).toContainText('添加至 sequence_1 · 内部');
+});
+
+test('流程步骤用键盘连续排序时焦点随步骤移动，边界再次回车不反向操作', async ({ consolePage: page }) => {
+  const { add, button, chooseStep, flow, order } = await twoSequenceSteps(page);
+  await add.click();
+  await chooseStep('sequence_3');
+  await button('配置 流程步骤 root').click();
+  const down = button('下移 sequence_1');
+  const up = button('上移 sequence_1');
+  const sequence = () =>
+    flow
+      .getByRole('button', { name: /^下移 sequence_/ })
+      .evaluateAll((items) => items.map((el) => el.getAttribute('aria-label')?.split('_')[1]));
+  await down.press('Enter');
+  await expect.poll(sequence).toEqual(['2', '1', '3']);
+  await expect(down).toBeFocused({ timeout: 2200 });
+  await page.keyboard.press('Enter');
+  await expect.poll(sequence).toEqual(['2', '3', '1']);
+  await expect(down).toBeDisabled();
+  await expect(down).toBeFocused();
+  await expect(down).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Enter');
+  await expect.poll(sequence).toEqual(['2', '3', '1']);
+  await up.press('Space');
+  await expect(up).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect.poll(sequence).toEqual(['1', '2', '3']);
+  await expect(up).toBeFocused();
+  await expect(up).toBeDisabled();
+  await flow.getByText('画布', { exact: true }).click();
+  await button('撤销').click();
+  await expect.poll(order).toEqual(['sequence_2', 'sequence_1', 'sequence_3']);
+  await button('重做').click();
+  await expect.poll(order).toEqual(['sequence_1', 'sequence_2', 'sequence_3']);
 });

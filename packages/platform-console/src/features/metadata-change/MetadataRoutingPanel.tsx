@@ -1,5 +1,6 @@
 import { ConsolePagination } from '../../shared/design/ConsolePagination';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
+import { useReorderButtons } from '../../shared/hooks/useReorderButtons';
 import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
@@ -191,10 +192,14 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
         {feedback(share)}</div>
     </>;
   }
+  const disabled = busy || !permissions.write;
+  const moveRule = useReorderButtons(draft?.rules ?? [], rules => {
+    if (draft) edit({ ...draft, rules });
+  }, disabled);
+
   if (loading) return <div role="status" aria-live="polite"><Spin /> 正在加载发布规则…</div>;
   if (!state || !draft) return <Alert type={error ? 'error' : 'info'} showIcon message={error ?? '资源尚未启用发布路由'}
     action={error ? <Button aria-label="重试加载发布规则" onClick={() => setRetry(value => value + 1)}>重试</Button> : undefined} />;
-  const disabled = busy || !permissions.write;
   const policy = state.policy;
   const hasSavedPolicy = Boolean(policy?.current?.policy);
   const canActivate = permissions.activate && hasSavedPolicy && !dirty && !busy;
@@ -228,7 +233,7 @@ export function MetadataRoutingPanel({ identity, contextKey = '', candidate = nu
           <RouteConditionEditor issue={issue} valueEditor={conditionValueEditor} value={draft.excluded} descriptor={state.descriptor} disabled={disabled} emptyLabel="不排除任何主体" onChange={excluded => edit({ ...draft, excluded })} />
         </Card>
         {draft.rules.map((rule, index) => <Card key={rule.key} size="small" title={`规则 ${index + 1}`} extra={<Space>
-          <Button size="small" disabled={disabled || index === 0} onClick={() => { const rules = [...draft.rules]; [rules[index - 1], rules[index]] = [rules[index], rules[index - 1]]; edit({ ...draft, rules }); }}>上移</Button>
+          <Button size="small" {...moveRule(index, -1)}>上移</Button>
           <Button size="small" disabled={disabled} onClick={() => edit({ ...draft, rules: draft.rules.filter((_, i) => i !== index) })}>删除规则</Button>
         </Space>}>
           <RouteConditionEditor issue={issue} valueEditor={conditionValueEditor} value={rule.condition} descriptor={state.descriptor} disabled={disabled} onChange={condition => edit({ ...draft, rules: draft.rules.map((item, i) => i === index ? { ...item, condition } : item) })} />
