@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, login, openMenu, platform, test } from './console';
+import { choose, expectReadyButton, login, openMenu, platform, test } from './console';
 
 const demo = '批量文档解析 (demo-batch-document)';
 async function sources(page: Page) {
@@ -156,9 +156,10 @@ test('解析对比选择基线后提交评估，能从执行时间线分别读�
     await files.nth(index).click();
     await expect(body.locator('pre')).toContainText(index === 0 ? 'CANDIDATE' : 'BASELINE');
     await expect(body.locator('pre')).toContainText(index === 0 ? '10101' : '10106');
-    await page.keyboard.press('Escape');
+    if (index === 0) await page.keyboard.press('Escape');
+    else await body.getByRole('button', { name: '关闭技术正文', exact: true }).click();
     await expect(body).toBeHidden();
-    await expect(files.nth(index)).toBeFocused();
+    await expectReadyButton(files.nth(index));
   }
   const image = 'img[alt="受保护诊断正文"]:visible';
   const size = (img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight];
@@ -166,8 +167,10 @@ test('解析对比选择基线后提交评估，能从执行时间线分别读�
     await images.nth(index).click();
     await expect(body.locator(image)).toBeVisible();
     await expect.poll(() => body.locator(image).evaluate(size)).toEqual(index % 2 === 0 ? [360, 460] : [216, 138]);
-    await page.keyboard.press('Escape');
-    await expect(images.nth(index)).toBeFocused();
+    if (index % 2 === 0) await body.getByRole('button', { name: '关闭技术正文', exact: true }).press('Enter');
+    else await page.keyboard.press('Escape');
+    await expect(body).toBeHidden();
+    await expectReadyButton(images.nth(index));
   }
   const rawId = async (index: number) => (await files.nth(index).innerText()).replace('查看原生 File ', '');
   const imageIds = (await images.allInnerTexts()).map((text) => text.replace('查看原生 File ', ''));
@@ -736,6 +739,28 @@ test('本页字段筛选同步原文和详情，键盘与按钮定位，空结�
   await inspector.getByRole('checkbox', { name: '显示完整输出' }).check();
   await expect(search).toHaveValue('');
   await expect(field('department')).toBeVisible();
+  const select = (path: string) => inspector.getByRole('button', { name: '选择字段 ' + path, exact: true });
+  const root = select('(根)');
+  await root.click();
+  await expect(root).toHaveAttribute('aria-pressed', 'true');
+  await expect(detail).toContainText('根字段');
+  const output = JSON.parse(await detail.locator('pre').innerText());
+  expect(output.fieldEvidence).toHaveLength(2);
+  const nested = '/fieldEvidence/1/sources/0';
+  await select('/fieldEvidence/1').press('Enter');
+  expect(JSON.parse(await detail.locator('pre').innerText())).toEqual(output.fieldEvidence[1]);
+  await select(nested).click();
+  await expect(detail).toContainText(nested);
+  expect(JSON.parse(await detail.locator('pre').innerText())).toEqual(output.fieldEvidence[1].sources[0]);
+  await search.fill('providerPath');
+  await search.press('Enter');
+  await expectReadyButton(select('/fieldEvidence/0/sources/0/providerPath'));
+  await inspector.getByRole('checkbox', { name: '显示完整输出' }).uncheck();
+  await expect(root).toHaveCount(0);
+  await expect(search).toHaveValue('');
+  await expect(detail).not.toContainText('providerPath');
+  await field('department').click();
+  await expect(main).toContainText('原页 2 · 720 × 920');
 });
 
 test('窄屏从差异定位原文后焦点回到诊断区，切换字段时不保留旧筛选', async ({ consolePage: page }) => {
