@@ -91,3 +91,24 @@ it('blocks an unavailable automatic default but permits a valid explicit target 
   expect(screen.getByText('rocket-jobs')).toBeInTheDocument();
   expect(change).not.toHaveBeenCalled();
 });
+
+it('keeps the chosen label separate from an empty search and clears the filter independently', async () => {
+  const selectedTarget = options.items[0];
+  const list = vi.mocked(listNotificationDeliveryOptions).mockResolvedValue({ ...options, selectedTarget });
+  const change = vi.fn();
+  render(<NotificationMqTargetSelect active value={selectedTarget.code} onChange={change} />);
+  const input = screen.getByRole('combobox', { name: 'MQ 发送目标' });
+  await screen.findByText('第 1 页 · 21 个目标');
+  fireEvent.mouseDown(input);
+  list.mockResolvedValueOnce({ ...options, selectedTarget, items: [], total: 0 });
+  fireEvent.change(input, { target: { value: 'absent' } });
+  expect(await screen.findByText('没有匹配的可用目标')).toBeInTheDocument();
+  expect(list).toHaveBeenLastCalledWith({ keyword: 'absent', selectedCode: selectedTarget.code, pageNo: 1, pageSize: 20 });
+  expect(screen.getByText('指定 MQ：ROCKETMQ · notices')).toBeInTheDocument();
+  expect(screen.queryByRole('option')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '清除目标筛选' }));
+  await screen.findByText('第 1 页 · 21 个目标');
+  expect(list).toHaveBeenLastCalledWith({ keyword: undefined, selectedCode: selectedTarget.code, pageNo: 1, pageSize: 20 });
+  expect(input).toHaveFocus();
+  expect(change).not.toHaveBeenCalled();
+});

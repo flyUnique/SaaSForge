@@ -1,6 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose, login, selectMenu, switchTenant } from './console';
 import { holdRequest, interrupt } from './mockTransport';
+import { workspace } from './messagingWorkspace';
 
 async function notifications(page: Page) {
   await openMenu(page, '/platform/messages');
@@ -701,4 +702,93 @@ test('SMTP 绑定回执较慢时可以继续编辑签名，完成后不抢焦点
   await expect(main).toContainText(/App连接修订 1 · 已绑定凭据 \d+/);
   await expect(signature).toBeFocused();
   await expect(signature).toHaveValue('正在输入');
+});
+
+test('手动发送的 MQ 筛选不混入默认项或已选项，选择清空搜索，恢复自动后留在选择框', async ({ consolePage: page }) => {
+  const { main, dialog } = await notifications(page);
+  await main.getByText('手动发送').click();
+  const mq = dialog.getByRole('combobox', { name: 'MQ 发送目标' });
+  const option = '应用任务投递 (job-target) · KAFKA · jobs';
+  await choose(page, mq, option, 'job-target');
+  await expect(dialog).toContainText('指定 MQ：KAFKA · jobs');
+  await mq.press('ArrowDown');
+  await mq.fill('no-such-job');
+  const menu = await selectMenu(page, mq);
+  await expect(dialog).toContainText('第 1 页 · 0 个目标');
+  await expect(menu).toContainText('没有匹配的可用目标');
+  await expect(menu.getByTitle(option, { exact: true })).toHaveCount(0);
+  await mq.press('Tab');
+  await expect(mq).toHaveAttribute('aria-expanded', 'false');
+  await expect(mq).toHaveValue('');
+  await expect(dialog.getByTitle(option, { exact: true })).toBeVisible();
+  await expect(dialog).toContainText('筛选：no-such-job');
+  await mq.press('ArrowDown');
+  await expect(mq).toHaveValue('no-such-job');
+  await mq.press('Escape');
+  await expect(dialog).toContainText('第 1 页 · 1 个目标');
+  await expect(dialog).toContainText('指定 MQ：KAFKA · jobs');
+  await dialog.getByRole('button', { name: '自动选择（应用默认 MQ / 后台线程）' }).press('Enter');
+  await expect(dialog).toContainText('将使用应用默认 MQ');
+  await expect(mq).toBeFocused();
+});
+
+test('应用 MQ 目标按页选取，保留指定项，失联时不显示上一页的候选，重试当前筛选页', async ({ consolePage: page }) => {
+  test.slow();
+  const { tab, editor, open, close, operate, pick, reference, save } = await workspace(page);
+  await tab('发送目标');
+  for (let i = 1; i <= 21; i++) {
+    const code = String(i).padStart(2, '0');
+    const name = '订单通知演示' + code;
+    await tab('新增发送目标');
+    await editor.getByLabel('配置编码').fill('queues-qa-' + code);
+    await editor.getByLabel('显示名称').fill(name);
+    await reference('应用事件集群 (events)');
+    await pick('逻辑通道', 'async-job');
+    await editor.getByLabel('Topic').fill('demo-orders-' + code);
+    await save();
+    await expect(editor).toBeHidden();
+    await open(name);
+    await operate('激活');
+    await close();
+  }
+  const { main, dialog } = await notifications(page);
+  await main.getByText('手动发送').click();
+  const mq = dialog.getByRole('combobox', { name: 'MQ 发送目标' });
+  const button = (name: string) => dialog.getByRole('button', { name, exact: true });
+  await expect(dialog).toContainText('第 1 页 · 22 个目标');
+  await choose(page, mq, '订单通知演示01 (queues-qa-01) · KAFKA · demo-orders-01', 'queues-qa-01');
+  await expect(dialog).toContainText('指定 MQ：KAFKA · demo-orders-01');
+  await expect(dialog).toContainText('第 1 页 · 22 个目标');
+  await page.setViewportSize({ width: 390, height: 740 });
+  const next = button('下一页');
+  const prev = button('上一页');
+  await next.press('Enter');
+  await expect(dialog).toContainText('第 2 页 · 22 个目标');
+  await expect(prev).toBeFocused();
+  await expect(prev).toBeInViewport();
+  await expect(dialog).toContainText('指定 MQ：KAFKA · demo-orders-01');
+  await mq.press('ArrowDown');
+  await mq.fill('queues-qa');
+  await expect(dialog).toContainText('第 1 页 · 21 个目标');
+  await interrupt(page, /\/notifications\/delivery-options$/, 'send', 'GET');
+  await next.click();
+  const retry = button('重试加载目标');
+  await expect(retry).toBeFocused();
+  await expect(dialog).not.toContainText('第 2 页 · 21 个目标');
+  await expect(dialog).toContainText('MQ 目标加载失败，当前选择已保留');
+  await expect(mq).toHaveValue('');
+  await expect(
+    dialog.getByTitle('订单通知演示01 (queues-qa-01) · KAFKA · demo-orders-01', { exact: true })
+  ).toBeVisible();
+  await expect(dialog).toContainText('筛选：queues-qa');
+  await retry.press('Enter');
+  await expect(dialog).toContainText('第 2 页 · 21 个目标');
+  await expect(prev).toBeFocused();
+  await mq.press('ArrowDown');
+  await expect(mq).toHaveValue('queues-qa');
+  const menu = await selectMenu(page, mq);
+  await expect(menu.getByTitle(/queues-qa-01/)).toHaveCount(0);
+  await menu.getByTitle('订单通知演示21 (queues-qa-21) · KAFKA · demo-orders-21', { exact: true }).click();
+  await expect(dialog).toContainText('指定 MQ：KAFKA · demo-orders-21');
+  await expect(dialog).toContainText('第 1 页 · 22 个目标');
 });
