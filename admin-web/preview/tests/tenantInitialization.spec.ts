@@ -101,6 +101,9 @@ test('初始化任务归属目标租户和目标应用，任务载荷与执行�
   await submit.click();
   await expect(detail).toContainText('401');
   const copy = await mockClipboard(page);
+  await copy(detail, '复制目标租户 ID', '102');
+  await copy(detail, '复制目标应用 ID', '10');
+  await copy(detail, '复制异步任务 ID', '8001');
   await copy(detail, '复制配置版本 ID', '401');
   await close();
   const first = await executionId.inputValue();
@@ -108,6 +111,9 @@ test('初始化任务归属目标租户和目标应用，任务载荷与执行�
   await choose(page, currentApp, '协作中心（studio）');
   await submit.click();
   await expect(detail).toContainText('402');
+  await copy(detail, '复制目标租户 ID', '102');
+  await copy(detail, '复制目标应用 ID', '20');
+  await copy(detail, '复制异步任务 ID', '8002');
   await copy(detail, '复制配置版本 ID', '402');
   await close();
   await expect(executionId).not.toHaveValue(first);
@@ -548,4 +554,44 @@ test('初始化角色冲突时任务与执行同时失败，移除冲突并重�
   await detail.getByText('执行摘要原文').click();
   await expect(detail.locator('pre')).toContainText('"roleCount": 2');
   await expect(detail.locator('pre')).toContainText('"rolePermissionGrantCount": 1');
+});
+
+test('窄屏复制任务 ID 的提示不能拦截上一行租户 ID 的第一次点击', async ({ consolePage: page }) => {
+  const { open, tenant, submit, detail, close } = await executions(page);
+  await page.setViewportSize({ width: 657, height: 989 });
+  await open();
+  await choose(page, tenant, '研发租户（dev）');
+  await submit.click();
+  const copy = await mockClipboard(page);
+  const above = detail.getByRole('button', { name: '复制目标租户 ID' });
+  await copy(detail, '复制异步任务 ID', '8001');
+  const hint = page.getByRole('tooltip', { name: '已复制' });
+  await expect(hint).toBeVisible();
+  // A locator click retries after the tooltip disappears. Test the user's first pointer press instead.
+  const box = await above.boundingBox();
+  if (!box) throw new Error('租户复制按钮不可见');
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('102');
+  await expect(detail.getByRole('cell', { name: /102 已复制/ }).getByRole('button')).toBeFocused();
+  await close();
+});
+
+test('执行详情复制应用 ID 被拒绝时可选取完整值，重试后收起手动输入框', async ({ consolePage: page }) => {
+  const { open, tenant, submit, detail, close } = await executions(page);
+  await open();
+  await choose(page, tenant, '研发租户（dev）');
+  await submit.click();
+  const retry = await mockClipboard(page, true);
+  const application = detail.getByRole('button', { name: '复制目标应用 ID' });
+  await application.click();
+  const input = detail.getByRole('textbox', { name: '目标应用 ID' });
+  await expect(input).toHaveValue('10');
+  await expect(input).toHaveAttribute('readonly', '');
+  await input.focus();
+  expect(
+    await input.evaluate((el: HTMLInputElement) => el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0))
+  ).toBe('10');
+  await retry(detail, '复制目标应用 ID', '10');
+  await expect(input).toBeHidden();
+  await close();
 });

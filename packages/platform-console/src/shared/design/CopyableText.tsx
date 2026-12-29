@@ -47,7 +47,8 @@ function ClipboardAction({ value, label, copyLabel = '复制' + label }: CopyPro
   }
 
   return <>
-    <Tooltip title={title}>
+    {/* A copy hint can overlap the previous row's button in compact descriptions. */}
+    <Tooltip title={title} styles={{ root: { pointerEvents: 'none' } }}>
       <Button type="link" size="small" aria-label={title} loading={status === 'writing'}
         icon={copied ? <CheckOutlined aria-hidden /> : <CopyOutlined aria-hidden />}
         onClick={event => {
