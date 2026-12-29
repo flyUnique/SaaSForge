@@ -587,3 +587,100 @@ test('补充资料混合数组可逐项切换类型，保存草稿再加载仍�
   await expect(main).toContainText('南区');
   await expect(main).not.toContainText('临时修改');
 });
+
+test('补充资料逐层增删、重名校验与类型切换后保存，回读不包含已删除项', async ({ consolePage: page }) => {
+  const main = await startWithNode(
+    page,
+    'FORM',
+    {
+      form: {
+        schemaVersion: 1,
+        fields: [
+          {
+            key: 'details',
+            type: 'JSON_OBJECT',
+            label: '补充资料',
+            required: true,
+            defaultValue: {
+              first: '待删除字段',
+              region: { location: '南区', lines: [{ code: '旧编号', stock: 10, detail: { owner: '测试员' } }] }
+            }
+          }
+        ]
+      }
+    },
+    ['success'],
+    ['SAVE_DRAFT', 'SUBMIT']
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  const group = main.getByRole('group', { name: '补充资料' });
+  const key = (i: string) => group.getByLabel('补充资料键 ' + i, { exact: true });
+  const value = (i: string) => group.getByLabel('补充资料值 ' + i, { exact: true });
+  const type = (i: string) => group.getByRole('combobox', { name: '补充资料类型 ' + i, exact: true });
+  const button = (name: string) => group.getByRole('button', { name, exact: true });
+  const remove = async (i: string) => button('删除补充资料 ' + i).click();
+  const save = main.getByRole('button', { name: '保存草稿' });
+  await remove('1');
+  await expect(key('1')).toHaveValue('region');
+  await expect(key('1')).toBeFocused();
+  await remove('1.1');
+  await expect(key('1.1')).toHaveValue('lines');
+  await expect(key('1.1')).toBeFocused();
+  await remove('1.1.1.1');
+  const child = '1.1.1.1';
+  await expect(key(child)).toHaveValue('stock');
+  await expect(key(child)).toBeFocused();
+  await expect(key(child)).toBeInViewport();
+  await key('1.1.1.2').fill('stock');
+  await save.click();
+  await expect(key('1.1.1.2')).toBeFocused();
+  await expect(group).toContainText('配置 key 不能重复');
+  await key('1.1.1.2').fill('detail');
+  await choose(page, type('1.1.1.2'), '布尔');
+  await save.click();
+  const choice = group.getByRole('combobox', { name: '补充资料值 1.1.1.2', exact: true });
+  await expect(choice).toBeFocused();
+  await choose(page, choice, 'true');
+  await value(child).fill('25');
+  await button('新增子参数 1.1.1').click();
+  const newName = key('1.1.1.3');
+  await expect(newName).toBeFocused();
+  await newName.fill('zone');
+  await value('1.1.1.3').fill('东区');
+  await choose(page, type('1.1.1.3'), '空值');
+  await expect(value('1.1.1.3')).toBeDisabled();
+  await button('新增参数').click();
+  await expect(key('2')).toBeFocused();
+  await key('2').fill('tags');
+  await choose(page, type('2'), '数组');
+  await button('新增数组项 2').click();
+  await expect(value('2.1')).toBeFocused();
+  await value('2.1').fill('核对');
+  await save.click();
+  await expect(page.getByText('表单草稿已保存', { exact: true })).toBeVisible();
+  await main.getByRole('button', { name: '重新加载表单' }).click();
+  await expect(value(child)).toHaveValue('25');
+  await expect(value('2.1')).toHaveValue('核对');
+  await expect(value('1.1.1.3')).toHaveValue('null');
+  await expect(key('1.1.1.2.1')).toHaveCount(0);
+  await remove('1.1.1');
+  await expect(button('新增数组项 1.1')).toBeFocused();
+  await remove('1.1');
+  await expect(button('新增子参数 1')).toBeFocused();
+  await remove('1');
+  await remove('1');
+  await expect(button('新增参数')).toBeFocused();
+  await expect(button('新增参数')).toBeInViewport();
+  await expect(group).toContainText('暂无配置参数');
+  await main.getByRole('button', { name: '重新加载表单' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '重新加载', exact: true }).click();
+  await expect(value(child)).toHaveValue('25');
+  await main.getByRole('button', { name: '提交表单' }).click();
+  await main.getByRole('tab', { name: '流程进度' }).click();
+  await main.getByRole('button', { name: '执行详情：end_success' }).click();
+  const output = main.getByRole('group', { name: '结束路径输出' });
+  await expect(output).toContainText('核对');
+  expect(JSON.parse(await output.innerText())).toEqual({
+    details: { region: { lines: [{ stock: 25, detail: true, zone: null }] }, tags: ['核对'] }
+  });
+});
