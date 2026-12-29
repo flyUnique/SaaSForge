@@ -42,5 +42,9 @@
 }
 @media print {
   .operation-summary-actions, .operation-summary .report-detail-pager { display: none; }
+  body:has(.operation-summary) { background: white; }
   .operation-summary { padding: 0; border: 0; }
+  .operation-summary .report-detail-scroll .ant-table-wrapper { width: 100%; }
+  .operation-summary .ant-table-cell { overflow-wrap: anywhere; }
+  .operation-summary .ant-table-row { break-inside: avoid; }
 }

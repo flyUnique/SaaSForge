@@ -1,0 +1,22 @@
+/* Only the standalone current-view print uses the console document.
+   Workbook printing has a separate frame, and public shares keep their read-only header. */
+@media print {
+  .admin-layout:has(.report-viewer-page .operation-summary),
+  .admin-layout:has(.report-viewer-page .operation-summary) > .ant-layout {
+    display: block;
+    /* The nested Ant layout normally grows from width: 0 inside the flex shell. */
+    width: auto;
+    min-height: 0;
+    background: white;
+  }
+
+  .admin-layout__content:has(.report-viewer-page .operation-summary) {
+    padding: 0;
+  }
+
+  .admin-layout:has(.report-viewer-page .operation-summary) :is(.admin-layout__sider, .admin-layout__header, .console-skip-link),
+  .report-viewer-page:has(.operation-summary) > :not(.report-runtime),
+  .report-viewer-page .report-runtime:has(> .operation-summary) > :not(.operation-summary) {
+    display: none;
+  }
+}

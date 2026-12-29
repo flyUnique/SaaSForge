@@ -224,6 +224,38 @@ test('自定义页面使用第二版经营汇总，校验唯一排序，运行�
     await expect(next).toBeDisabled();
     await prev.click();
     await expect(table).toContainText(/西南.*123.*华北.*152/);
+    const print = tab.getByRole('button', { name: '打印', exact: true });
+    await tab.evaluate(() => {
+      window.print = () => {
+        document.body.dataset.printed = 'true';
+        window.dispatchEvent(new Event('afterprint'));
+      };
+    });
+    await print.press('Enter');
+    await expect(tab.locator('body')).toHaveAttribute('data-printed', 'true');
+    await expect(print).toBeFocused();
+    await tab.emulateMedia({ media: 'print' });
+    await expect(tab.getByRole('heading', { name: '按地区列示订单' })).toBeVisible();
+    await expect(table).toContainText(/西南.*123.*华北.*152/);
+    await expect(table).not.toContainText(/华东|西北/);
+    // The layout's nested flex column uses width: 0 on screen. Hidden controls alone do not prove it prints.
+    for (const value of ['西南', '123', '华北', '152']) {
+      await expect(table.getByRole('cell', { name: value, exact: true })).toBeInViewport();
+    }
+    await expect(print).toBeHidden();
+    await expect(next).toBeHidden();
+    await expect(tab.getByRole('button', { name: '返回报表列表' })).toBeHidden();
+    await expect(tab.getByRole('button', { name: '运行报表' })).toBeHidden();
+    await expect(tab.getByRole('button', { name: /打开用户菜单/ })).toBeHidden();
+    await expect(tab.getByRole('menuitem')).toHaveCount(0);
+    await expect(tab.getByRole('button', { name: '退出' })).toBeHidden();
+    if (tab !== page) await expect(tab.getByText('只读分享')).toBeVisible();
+    await tab.emulateMedia({ media: 'screen' });
+    await expect(print).toBeVisible();
+    await expect(next).toBeEnabled();
+    await expect(table).toContainText(/西南.*123.*华北.*152/);
+    if (tab === page) await expect(tab.getByRole('button', { name: '返回报表列表' })).toBeVisible();
+    else await expect(tab.getByRole('button', { name: /分享|导出/ })).toHaveCount(0);
   }
   await pages(page);
   await page.getByRole('button', { name: '分享', exact: true }).first().click();

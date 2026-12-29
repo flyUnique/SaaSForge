@@ -1308,3 +1308,57 @@ test('手机端从导出菜单选择 Excel，排队时不可重复提交，等�
   await expect(menu).toBeEnabled();
   await expect(button(page, '下载 XLSX')).toBeInViewport();
 });
+
+test('每周执行日和时间保存后重开，改成每月 31 日提示跳月，取消保留原计划，确认后跳过二月', async ({
+  consolePage: page
+}) => {
+  await page.clock.setFixedTime(new Date('2027-01-31T08:10:00Z'));
+  await page.getByRole('tab', { name: '定时计划' }).click();
+  const tab = page.getByRole('tabpanel', { name: '定时计划' });
+  await button(tab, '新建计划').click();
+  const drawer = page.getByRole('dialog');
+  await choose(page, drawer.getByRole('combobox', { name: '报表', exact: true }), '经营日报');
+  await drawer.getByLabel('计划名称').fill('结算复核');
+  const frequency = drawer.getByRole('combobox', { name: '执行频率' });
+  await choose(page, frequency, '每周');
+  await choose(page, drawer.getByRole('combobox', { name: '每周执行日' }), '周日');
+  const time = drawer.getByLabel('执行时间', { exact: true });
+  await time.fill('16:05');
+  await time.press('Enter');
+  await expect(drawer).toContainText('0 5 16 * * SUN');
+  await button(drawer, '保存').click();
+  await expect(drawer).toBeHidden();
+  const row = tab.getByRole('row').filter({ hasText: '结算复核' });
+  await expect(row).toContainText('每周日 16:05');
+  await expect(row).toContainText('2027-02-07 16:05:00');
+  const monthly = async () => {
+    await button(row, '编辑').click();
+    await expect(time).toHaveValue('16:05');
+    await expect(drawer).toContainText('周日');
+    await choose(page, frequency, '每月');
+    const day = drawer.getByRole('combobox', { name: '每月执行日' });
+    await day.press('ArrowDown');
+    await expect(day).toHaveAttribute('aria-expanded', 'true');
+    await day.press('ArrowUp');
+    await day.press('Enter');
+    await expect(drawer).toContainText('没有该日期的月份将跳过执行。');
+    await expect(drawer).toContainText('0 5 16 31 * *');
+  };
+  await monthly();
+  await button(drawer, '取消').click();
+  await button(page, '放弃修改').click();
+  await expect(drawer).toBeHidden();
+  await expect(row).toContainText('每周日 16:05');
+  await expect(button(row, '编辑')).toBeFocused();
+  await monthly();
+  await button(drawer, '保存').click();
+  await expect(drawer).toBeHidden();
+  await expect(row).toContainText('每月 31 日 16:05');
+  await expect(row).toContainText('2027-03-31 16:05:00');
+  await button(row, '编辑').click();
+  await expect(drawer).toContainText('31 日');
+  await expect(time).toHaveValue('16:05');
+  await button(drawer, '取消').click();
+  await expect(drawer).toBeHidden();
+  await expect(button(row, '编辑')).toBeFocused();
+});
