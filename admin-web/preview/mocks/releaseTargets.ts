@@ -57,9 +57,16 @@ export function createReleaseTargets(credentials: CredentialApplication, appCode
     slots.set(target.targetId, binding.id);
   }
   bindTarget(targets[0]);
+  function snapshot(target: ReleaseTargetView): ReleaseTargetView {
+    // Management reads the current name but the version verified when binding, even after expiry or disable.
+    const { credential } = target;
+    if (!credential) return target;
+    const entry = record(credentials.app.entries, (row) => row.id === credential.credentialId);
+    return { ...target, credential: { ...credential, name: entry.name } };
+  }
   function handle({ method, path, params, body }: DemoRequest) {
     const [, , , id, action] = path.split('/');
-    if (method === 'GET') return pageOf(targets, params);
+    if (method === 'GET') return pageOf(targets.map(snapshot), params);
     if (!body.credentialId) throw new MockFailure('请选择目标 App 凭据');
     const credential = credentials.appCredential(body.credentialId);
     if (action === 'credential') {

@@ -1,6 +1,6 @@
 import { credentialExpiryNanos } from '../../../packages/platform-console/src/entities/credential/expiry';
 import { createTenantSigning } from './credentialSigning';
-import { createVisibleBindings, requireActiveCredential } from './credentialBindings';
+import { createVisibleBindings, isCredentialActive, requireActiveCredential } from './credentialBindings';
 import { createSmsProviders } from './smsProviders';
 import { createCredentialProviders, createHttpProviders } from './credentialProviders';
 import {
@@ -147,7 +147,8 @@ export function createCredentialCatalog(ocrAppIds: string[]) {
         entries,
         (row) => row.kind === 'API_KEY' && (id ? row.id === id : row.code === 'app-api-key')
       );
-      if (entry.status !== 'ACTIVE') throw new MockFailure('发布目标的 App 凭据不可用，请重新选择');
+      if (!isCredentialActive(entry))
+        throw new MockFailure('发布目标的 App 凭据不可用，请重新选择', 409, 'CREDENTIAL_INACTIVE');
       return { credentialId: entry.id, name: entry.name, materialVersion: entry.currentVersion };
     }
     return { appId, platform, app, providers, sms, appCredential, next, tenant: () => store('tenant', '5801', 501) };
@@ -262,6 +263,14 @@ export function createCredentialsDemo(enqueue: Enqueue, application: CredentialA
       const material = body.material as CredentialPayload['material'];
       const expiry = effectiveExpiry(body.expiresAt as string | undefined, material);
       if (scope === 'platform') providers.assertUnpinned(item);
+      // Release target slots always pin the material they verified. Other App bindings may follow rotations.
+      if (
+        scope === 'app' &&
+        bindings
+          .forCredential(id)
+          .some((binding) => binding.status === 'ACTIVE' && binding.consumer.type === 'METADATA_RELEASE_TARGET')
+      )
+        throw new MockFailure('当前材料版本仍由发布目标引用', 409, 'CREDENTIAL_MATERIAL_PINNED');
       if (scope === 'tenant') {
         signing.replace(item.id, material);
         oauth.replace(item.id, material);

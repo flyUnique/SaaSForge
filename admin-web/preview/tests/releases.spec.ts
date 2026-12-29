@@ -2037,3 +2037,111 @@ test('已保存发布包推送期间可核对摘要，延迟回执不抢焦点�
   await expect(open).toBeFocused();
   await expect(open).toBeInViewport();
 });
+
+async function openAppKeys(page: Page) {
+  await openMenu(page, '/platform/credentials');
+  await page.getByRole('tab', { name: 'App 凭据' }).click();
+  const panel = page.getByRole('tabpanel', { name: 'App 凭据' });
+  await expect(panel.getByRole('button', { name: '创建凭据', exact: true })).toBeVisible();
+  return panel;
+}
+
+test('发布目标显示 App 凭据的新名称，禁止直接替换固定版本，换绑后原凭据可轮换', async ({ consolePage: page }) => {
+  const keys = await openAppKeys(page);
+  await keys.getByRole('button', { name: '演示 API_KEY', exact: true }).click();
+  await page.getByRole('button', { name: '修改名称' }).click();
+  const rename = page.getByRole('dialog').filter({ hasText: '修改凭据名称' });
+  await rename.getByLabel('凭据名称').fill('测试环境专用');
+  await rename.getByText('保存名称').click();
+  const detail = page.getByRole('dialog', { name: '测试环境专用' });
+  await detail.getByRole('button', { name: '关闭', exact: true }).last().click();
+  await expect(detail).toBeHidden();
+  const edit = page.getByRole('dialog', { name: '整体替换材料' });
+  const key = edit.getByLabel('API Key', { exact: true });
+  const rotate = async () => {
+    await keys.getByRole('row').filter({ hasText: '测试环境专用' }).getByText('替换材料').click();
+    await key.fill('mock-only');
+    await edit.getByRole('button', { name: '保存', exact: true }).click();
+  };
+  await rotate();
+  await expect(edit).toContainText('当前材料版本仍被资源固定引用');
+  await expect(key).toHaveValue('mock-only');
+  await edit.getByText('取消', { exact: true }).click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(edit).toBeHidden();
+  const { main, dialog } = await releases(page);
+  const target = main.getByRole('row').filter({ hasText: 'testing' });
+  await expect(target).toContainText('测试环境专用 · v1');
+  await target.getByRole('button', { name: '替换 API Key' }).click();
+  await choose(page, dialog.getByRole('combobox', { name: '新 App API Key' }), '验收环境 API Key · API_KEY');
+  await dialog.getByText('验证并替换').click();
+  await expect(target).toContainText('验收环境 API Key · v1');
+  await openAppKeys(page);
+  await rotate();
+  await expect(edit).toBeHidden();
+  await keys.getByRole('button', { name: '测试环境专用', exact: true }).click();
+  await detail.getByRole('tab', { name: '动作历史' }).click();
+  const history = detail.getByRole('tabpanel');
+  await expect(history).toHaveText(/CREATE.*RENAME.*ROTATE/);
+  await expect(history.getByRole('article', { name: /ROTATE/ })).toHaveCount(1);
+});
+
+for (const action of ['换绑', '推送']) {
+  test(
+    'App 凭据恰好到期时重新检查发布目标' + action + '，保留原目标，改用有效凭据可完成',
+    async ({ consolePage: page }) => {
+      const keys = await openAppKeys(page);
+      const expiry = Date.now() + 60000;
+      await page.clock.setFixedTime(expiry - 60000);
+      await keys.getByRole('button', { name: '创建凭据', exact: true }).click();
+      const create = page.getByRole('dialog', { name: '创建凭据' });
+      await create.getByLabel('凭据编码').fill('expiring-target');
+      await create.getByLabel('名称', { exact: true }).fill('限时发布');
+      await choose(page, create.getByRole('combobox', { name: '材料类型' }), 'API Key');
+      await create.getByLabel('API Key', { exact: true }).fill('mock-target');
+      await create.getByLabel('材料到期时间', { exact: true }).fill(new Date(expiry).toISOString());
+      await create.getByText('保存', { exact: true }).click();
+      await expect(create).toBeHidden();
+      const { main, dialog } = await releases(page);
+      const target = main.getByRole('row').filter({ hasText: 'testing' });
+      const replace = target.getByRole('button', { name: '替换 API Key' });
+      const picker = dialog.getByRole('combobox', { name: '新 App API Key' });
+      const submit = dialog.getByText('验证并替换');
+      const push = async () => {
+        await main
+          .getByRole('row')
+          .filter({ hasText: 'ops-daily' })
+          .getByRole('button', { name: '查看并推送' })
+          .click();
+        await choose(page, dialog.getByRole('combobox', { name: '已登记目标' }), 'test · demo');
+        await dialog.getByRole('button', { name: '推送已保存发布包' }).click();
+      };
+      await page.clock.setFixedTime(expiry - 1);
+      await replace.click();
+      await choose(page, picker, '限时发布 · API_KEY');
+      if (action === '换绑') {
+        await page.clock.setFixedTime(expiry);
+        await submit.click();
+        await expect(dialog).toContainText('当前凭据已停用或过期，请重新选择');
+        await expect(picker).toBeFocused();
+        await expect(target).toContainText('演示 API_KEY · v1');
+      } else {
+        await submit.click();
+        await expect(target).toContainText('限时发布 · v1');
+        await page.clock.setFixedTime(expiry);
+        await push();
+        await expect(dialog).toContainText('发布目标的 App 凭据不可用');
+        await expect(dialog).not.toContainText('目标已接收');
+        await page.keyboard.press('Escape');
+        await expect(dialog).toBeHidden();
+        await expect(target).toContainText('限时发布 · v1');
+        await replace.click();
+      }
+      await choose(page, picker, '验收环境 API Key · API_KEY');
+      await submit.click();
+      await expect(target).toContainText('验收环境 API Key · v1');
+      await push();
+      await expect(dialog).toContainText('目标已接收，安装 ID：2');
+    }
+  );
+}

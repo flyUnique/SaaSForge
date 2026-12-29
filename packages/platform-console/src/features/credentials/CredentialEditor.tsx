@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import type { Credential, CredentialCloudVendor, CredentialKind, CredentialMaterial, CredentialPayload, CredentialRecordScope, CredentialSigningAlgorithm } from '../../entities/credential/types';
 import { credentialCloudVendors, credentialKindsFor, credentialSigningAlgorithms } from '../../entities/credential/types';
 import { credentialExpiryNanos } from '../../entities/credential/expiry';
+import { ApiError } from '../../shared/api/httpClient';
 import { createCredential, rotateCredential } from '../../shared/api/credentialApi';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
@@ -47,7 +48,24 @@ export function CredentialEditor({open,credential,onClose,onSaved,onSubmit,ident
      // Type-specific inputs mount after the common deadline, but appear above it.
      const first = errorFields.find(field => field.name[0] !== 'expiresAt') ?? errorFields[0];
      if (!outOfDate && first) form.scrollToField(first.name, { focus: true, block: 'center' });
-   }} onValuesChange={editor.markDirty} onFinish={v=>editor.submit(async current=>{const payload={code:v.code,name:v.name,material:material(v),expiresAt:v.expiresAt||undefined};if(onSubmit)await onSubmit(payload);else if(credential)await rotateCredential(credential.id,payload.material,credential.versionNo,payload.expiresAt,scope);else await createCredential(payload,scope);if(!current())return;form.resetFields();editor.markClean();onClose();await onSaved();},form)}>
+   }} onValuesChange={editor.markDirty} onFinish={v=>editor.submit(async current=>{
+     const payload = { code: v.code, name: v.name, material: material(v), expiresAt: v.expiresAt || undefined };
+     try {
+       if (onSubmit) await onSubmit(payload);
+       else if (credential) await rotateCredential(credential.id, payload.material, credential.versionNo, payload.expiresAt, scope);
+       else await createCredential(payload, scope);
+     } catch (error) {
+       if (!current()) return;
+       if (!(error instanceof ApiError) || error.code !== 'CREDENTIAL_MATERIAL_PINNED') throw error;
+       editor.setError('当前材料版本仍被资源固定引用，输入已保留。请先为引用资源更换凭据，再替换材料。');
+       return;
+     }
+     if (!current()) return;
+     form.resetFields();
+     editor.markClean();
+     onClose();
+     await onSaved();
+   },form)}>
  <Form.Item name="code" label="凭据编码" rules={[{required:true},{pattern:/^[a-z0-9][a-z0-9._-]{0,127}$/,message:'使用小写字母、数字、点、下划线或短横线'}]}><Input aria-label="凭据编码" disabled={!!credential}/></Form.Item>
  <Form.Item name="name" label="名称" rules={[{required:true}]}><Input aria-label="名称" maxLength={128} disabled={!!credential}/></Form.Item>
  <Form.Item name="kind" label="材料类型" rules={[{required:true}]}><Select aria-label="材料类型" disabled={!!credential} options={credentialKindsFor(scope).map(value=>({value,label:credentialKindLabels[value]}))} onChange={()=>{const values=form.getFieldsValue(['code','name','kind']);form.resetFields();form.setFieldsValue({...values,authentication:'CLIENT_SECRET_BASIC',algorithm:'HMAC_SHA256',format:'PEM'});}}/></Form.Item>
