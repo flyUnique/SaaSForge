@@ -1,4 +1,6 @@
 import { DiagnosticPager, initialDiagnosticPage } from '../diagnostics/DiagnosticPager';
+import { usePageStepFocus } from '../../../shared/hooks/usePageStepFocus';
+import { useGoldenSelection } from './useGoldenSelection';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import { FileParseFlowRuntime } from '../tool-flow/FileParseFlowRuntime';
 import { FileParseFlowWorkspaceContext } from '../tool-flow/fileParseFlowWorkspaceContext';
@@ -17,7 +19,7 @@ import { diagnosticLayerLabels } from '../diagnostics/DiagnosticBody';
 import { QueryFeedback } from './GoldenFeedback';
 import { GoldenComparisonPanel, GoldenSourcePanel } from './GoldenResultPanels';
 import type { GoldenDiagnosticSelection } from './GoldenRuns';
-import { automaticDiagnostic, diagnosticIdentity, diagnosticRuleIdentity, findDifferenceField, goldenFieldDiagnostics, goldenFields } from './goldenResultModel';
+import { automaticDiagnostic, diagnosticIdentity, diagnosticRuleIdentity, findDiagnosticField, findDifferenceField, goldenFieldDiagnostics, goldenFields } from './goldenResultModel';
 import { useGoldenQuery } from './useGoldenQuery';
 
 type Props = { selection: GoldenDiagnosticSelection; onForbidden?: () => void; renderRules?: (entry?: FileParseDiagnosticEntry) => ReactNode; execution?: ReactNode };
@@ -38,20 +40,22 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
   const [candidateIndex, setCandidateIndex] = useState(0);
   const candidate = outcome?.candidates[candidateIndex];
   const [fieldOffset, setFieldOffset] = useState(0);
+  const [fieldLimit, setFieldLimit] = useState(100);
+  const { pager: fieldPager, rememberSize } = usePageStepFocus(false);
   const [fullOutput, setFullOutput] = useState(false);
   const [fieldFilter, setFieldFilter] = useState('');
   const [pointer, setPointer] = useState<string>();
   const fieldRoot = !fullOutput && candidate?.value.children.fields ? candidate.value.children.fields : candidate?.value;
   const prefix = fieldRoot && fieldRoot !== candidate?.value ? '/fields' : '';
   const filterInput = useRef<InputRef>(null);
-  const fieldList = useRef<HTMLDivElement>(null);
   const { fields: fieldWindow, hasMore: hasMoreFields } = useMemo(() => {
     if (!fieldRoot) return { fields: [], hasMore: false };
-    const page = goldenFields(fieldRoot, fieldOffset);
+    const page = goldenFields(fieldRoot, fieldOffset, fieldLimit);
     return { ...page, fields: page.fields.map(row => ({ ...row, pointer: prefix + row.pointer })) };
-  }, [fieldRoot, fieldOffset, prefix]);
+  }, [fieldRoot, fieldOffset, fieldLimit, prefix]);
   const visibleFields = fieldWindow.filter(row => row.pointer.includes(fieldFilter));
   const field = visibleFields.find(row => row.pointer === pointer) ?? visibleFields.find(row => !row.container) ?? visibleFields[0];
+  const fieldList = useGoldenSelection(fieldOffset, field?.pointer, fieldFilter);
   const entries = diagnostics.data?.entries ?? [];
   const linked = field && outcome && candidate ? goldenFieldDiagnostics(outcome, candidate, field, entries) : [];
   const [selectedKey, setSelectedKey] = useState<string>();
@@ -109,11 +113,12 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
   }
   const selectEntry = (entry: FileParseDiagnosticEntry) => {
     setSelectedKey(diagnosticIdentity(entry)); setOverlap([]);
-    if (outcome && candidate) {
-      const matches = fieldWindow.filter(item => goldenFieldDiagnostics(outcome, candidate, item, [entry]).length);
-      if (matches.length === 1) {
-        if (!matches[0].pointer.includes(fieldFilter)) setFieldFilter('');
-        setPointer(matches[0].pointer);
+    if (outcome && candidate && fieldRoot) {
+      const match = findDiagnosticField(outcome, candidate, entry, { root: fieldRoot, prefix, limit: fieldLimit });
+      if (match) {
+        if (match.offset !== fieldOffset || !match.pointer.includes(fieldFilter)) setFieldFilter('');
+        setFieldOffset(match.offset);
+        setPointer(match.pointer);
         setDifferenceNotice(undefined);
       }
     }
@@ -141,7 +146,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
         { key: 'document', label: '原文联动', children: <div className="golden-canvas-scroll">{canvasBody}</div> },
         { key: 'compare', label: '版本差异', children: <div className="golden-canvas-scroll"><QueryFeedback query={diff} /><GoldenComparisonPanel side={selection.side} value={diff.data} onDirectionChange={() => setDifferenceNotice(undefined)} onLocate={(kind, path) => {
           if ((kind === 'candidateGolden' && selection.side !== 'CANDIDATE') || (kind === 'baselineGolden' && selection.side !== 'BASELINE')) { setDifferenceNotice({ message: '此比较对应另一个结果侧，请先切换结果侧。' }); return; }
-          const located = outcome ? findDifferenceField(outcome, path) : null;
+          const located = outcome ? findDifferenceField(outcome, path, fieldLimit) : null;
           if (!outcome || !located) {
             setDifferenceNotice({ message: `差异路径 ${path || '(根)'} 在当前结果中不存在，未能定位；当前字段和来源选择保持不变。`, nearFields: true });
             setSmallPane('inspector');
@@ -162,7 +167,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
           else if(matches.length>1) {setOverlap(matches);setCanvas('document');setSmallPane('document');}
           else setDifferenceNotice({ message: '此来源没有出现在当前诊断页；请切换诊断页后再定位。' });
         }} onLocateField={path=>{
-          const located=outcome?findDifferenceField(outcome,path):null;
+          const located=outcome?findDifferenceField(outcome, path, fieldLimit):null;
           if(!located){setDifferenceNotice({ message: '当前结果不存在此字段路径，未更改字段或来源选择。' });return;}
           openResultField(located);
           revealField();
@@ -176,7 +181,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
       {outcome && <Space wrap className="golden-inspector-summary"><Tag>{outcome.completeness}</Tag><Typography.Text type="secondary">页 {outcome.counts.pageCount} · 候选 {outcome.counts.candidateCount}</Typography.Text></Space>}
       {outcome && outcome.candidates.length > 1 && <Select aria-label="结果分组" className="golden-full-width" value={candidateIndex} options={outcome.candidates.map((item, index) => ({ value: index, label: `${item.rootCode} · 分组 ${item.sourceGroupId ?? '未提供'} · 候选 ${index + 1}` }))} onChange={index => { setCandidateIndex(index); changeFieldPage(0); }} />}
       <ConsoleTabs tabListLabel="检查面板" focusOnActiveChange={inspector !== 'fields'} activeKey={inspector} onChange={setInspector} items={[
-        { key: 'fields', label: '字段', children: <div className="golden-inspector-scroll">
+        { key: 'fields', label: '字段', children: <div className="golden-field-panel">
           <Checkbox checked={fullOutput} onChange={event => { setFullOutput(event.target.checked); changeFieldPage(0); }}>显示完整输出</Checkbox>
           <Input.Search ref={filterInput} aria-label="筛选本页字段" placeholder="筛选本页字段路径" allowClear
             value={fieldFilter} onChange={event => filterFields(event.target.value)}
@@ -186,6 +191,18 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
               chooseField(field.pointer);
               selectedFieldButton()?.focus();
             }} />
+          {candidate && <div role="region" aria-label="结果字段分页" className="golden-field-pagination" {...fieldPager}>
+            <Typography.Text role="status" type="secondary">第 {fieldOffset / fieldLimit + 1} 页 · 本页 {fieldWindow.length} 项</Typography.Text>
+            {(fieldOffset > 0 || fieldWindow.length > 10 || hasMoreFields) && <Select
+              aria-label="字段每页条数" size="small" style={{width: 110}} value={fieldLimit}
+              options={[10,20,50,100].map(value => ({ value, label: `${value} 条 / 页` }))}
+              onChange={limit => { rememberSize(); setFieldLimit(limit); changeFieldPage(0); }}
+            />}
+            <Space wrap>
+              <Button size="small" disabled={!fieldOffset} onClick={() => changeFieldPage(Math.max(0, fieldOffset - fieldLimit))}>上一页字段</Button>
+              <Button size="small" disabled={!hasMoreFields} onClick={() => changeFieldPage(fieldOffset + fieldLimit)}>下一页字段</Button>
+            </Space>
+          </div>}
           <div ref={fieldList} className="golden-field-list">
             {fieldFilter && !field && <Space wrap>
               <span role="status">本页没有匹配的字段</span>
@@ -201,11 +218,6 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
               </Button>
             ))}
           </div>
-          {candidate && <Space wrap>
-            <Button size="small" disabled={!fieldOffset} onClick={() => changeFieldPage(Math.max(0, fieldOffset - 100))}>上一页字段</Button>
-            <Typography.Text type="secondary">第 {fieldOffset / 100 + 1} 页</Typography.Text>
-            <Button size="small" disabled={!hasMoreFields} onClick={() => changeFieldPage(fieldOffset + 100)}>下一页字段</Button>
-          </Space>}
           {field && <section className="golden-field-detail"><Typography.Text strong>{field.pointer || '根字段'}</Typography.Text><pre className="golden-literal">{field.node.literal}</pre>{!automatic && <Alert type="info" message="当前字段没有唯一可验证的来源关联" description="转换后字段或缺少完整来源证明时，可手动查看执行诊断。" />}{selectedKey !== undefined && selected && !linked.some(entry => diagnosticIdentity(entry) === selectedKey) && <Alert type="warning" message="正在手动查看诊断，未将其标记为当前字段来源" />}<Space wrap><Button size="small" onClick={() => setInspector('rules')}>查看规则</Button><Button size="small" onClick={() => setInspector('source')}>追溯来源</Button></Space></section>}
           {outcome?.issues.filter(issue => !issue.rootCode || issue.rootCode === candidate?.rootCode).map((issue, index) => <Alert key={index} type={issue.blocking ? 'error' : 'warning'} message={`${issue.code} · ${issue.path ?? ''}`} description={issue.message} />)}
         </div> },

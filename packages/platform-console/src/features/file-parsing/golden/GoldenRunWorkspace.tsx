@@ -5,11 +5,11 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useRef,
   useState
 } from 'react';
 import type { ReactNode } from 'react';
 import { DEFAULT_PAGE_SIZE } from '../../../shared/api/pageTypes';
+import { useGoldenSelection } from './useGoldenSelection';
 import { usePageStepFocus } from '../../../shared/hooks/usePageStepFocus';
 import type {
   FileParseDebugRevision,
@@ -238,7 +238,6 @@ function RunSamples({
   onPick: (runCaseId: string) => void;
 }) {
   const { pager } = usePageStepFocus(false);
-  const list = useRef<HTMLDivElement>(null);
   // caseOrder identifies a frozen item. Only its position in the visible list determines the page.
   const index = selected ? cases.indexOf(selected) : -1;
   const selectedPage = Math.floor(Math.max(0, index) / DEFAULT_PAGE_SIZE);
@@ -250,37 +249,7 @@ function RunSamples({
   useLayoutEffect(() => {
     setBrowse(undefined);
   }, [selected?.runCaseId, selectedPage]);
-  useLayoutEffect(() => {
-    const container = list.current;
-    if (!container) return;
-    const active = container.querySelector<HTMLElement>(
-      '[aria-pressed="true"]'
-    );
-    if (!active) {
-      container.scrollTop = 0;
-      return;
-    }
-    // Portaled drawers and the responsive sidebar can be mounted before they are visible.
-    const reveal = () => {
-      if (!container.clientHeight) return;
-      const top = active.offsetTop;
-      const bottom = top + active.offsetHeight;
-      if (
-        top < container.scrollTop ||
-        bottom > container.scrollTop + container.clientHeight
-      ) {
-        container.scrollTop = Math.max(
-          0,
-          top - (container.clientHeight - active.offsetHeight) / 2
-        );
-      }
-    };
-    reveal();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(reveal);
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, [page, selected?.runCaseId]);
+  const list = useGoldenSelection(page, selected?.runCaseId);
 
   return (
     <>

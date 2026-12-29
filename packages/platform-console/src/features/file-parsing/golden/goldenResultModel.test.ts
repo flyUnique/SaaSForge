@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseJsonSource } from '../../../shared/utils/jsonSource';
 import { fixtureEntry } from '../diagnostics/diagnosticFixtures';
-import { automaticDiagnostic, goldenFields, goldenFieldDiagnostics, diagnosticIdentity, findDifferenceField } from './goldenResultModel';
+import { automaticDiagnostic, goldenFields, goldenFieldDiagnostics, diagnosticIdentity, findDiagnosticField, findDifferenceField } from './goldenResultModel';
 import type { FileParseDebugOutcome } from '../../../entities/file-parsing/debugTypes';
 
 describe('lossless field selection', () => {
@@ -54,6 +54,7 @@ it('resolves differences against the actual single-value or ordered multi-candid
   expect(findDifferenceField(outcome, '/fields/missing')).toBeNull();
   const large = { ...outcome, candidates: [{ ...candidate, value: parseJsonSource(JSON.stringify(Object.fromEntries(Array.from({ length: 150 }, (_, i) => ['f'+i, i])))) }] };
   expect(findDifferenceField(large, '/f149')).toEqual({ candidateIndex: 0, pointer: '/f149', offset: 100 });
+  expect(findDifferenceField(large, '/f149', 20)?.offset).toBe(140);
 });
 
 it('prefers the value layer from one source and never chooses between two source pages for one rule', () => {
@@ -62,4 +63,17 @@ it('prefers the value layer from one source and never chooses between two source
   expect(automaticDiagnostic([anchor, value])).toBe(value);
   expect(automaticDiagnostic([value, { ...value, geometry: { ...value.geometry, pageIndex: 99 } }])).toBeUndefined();
   expect(automaticDiagnostic([anchor, { ...value, sourceArtifactId: '801' }])).toBeUndefined();
+});
+
+it('locates a direct field across pages only when the source proves a unique match', () => {
+  const accepted = { ...fixtureEntry(), layer: 'VALUE' as const, state: 'SUCCEEDED' };
+  const envelope = candidate.value.literal;
+  const root = parseJsonSource('{"decoy":{"amount":0},"rows":[' + envelope + ']}');
+  const locate = (value: typeof root) => findDiagnosticField(outcome, { ...candidate, value }, accepted, { root: value, prefix: '', limit: 3 });
+  expect(locate(root)).toEqual({ pointer: '/rows/0/fields/amount', offset: 6 });
+  expect(locate(parseJsonSource('[' + envelope + ',' + envelope + ']'))).toBeNull();
+  expect(locate(parseJsonSource(envelope.replace('"900"', '"901"')))).toBeNull();
+  expect(findDiagnosticField(outcome, candidate, accepted, {
+    root: candidate.value.children.fields, prefix: '/fields', limit: 10
+  })).toEqual({ pointer: '/fields/amount', offset: 0 });
 });

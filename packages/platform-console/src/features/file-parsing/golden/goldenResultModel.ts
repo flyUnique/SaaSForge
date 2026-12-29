@@ -15,9 +15,16 @@ function* walkFields(node: JsonSourceNode): Generator<GoldenField> {
     }
   }
 }
+function checkFieldLimit(limit: number) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error('Invalid field window');
+}
+function fieldOffset(ordinal: number, limit: number) {
+  return Math.floor(ordinal / limit) * limit;
+}
 /** Window the token tree; arbitrary numbers are never converted to JS Number. */
 export function goldenFields(node: JsonSourceNode, offset = 0, limit = 100): { fields: GoldenField[]; hasMore: boolean } {
-  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error('Invalid field page');
+  checkFieldLimit(limit);
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid field page');
   const fields: GoldenField[] = [];
   let count = 0;
   for (const field of walkFields(node)) {
@@ -28,7 +35,8 @@ export function goldenFields(node: JsonSourceNode, offset = 0, limit = 100): { f
   return { fields, hasMore: false };
 }
 /** FileParseDebugEvaluation.value returns one candidate value or an ordered array of values. */
-export function findDifferenceField(outcome: FileParseDebugOutcome, path: string): { candidateIndex: number; pointer: string; offset: number } | null {
+export function findDifferenceField(outcome: FileParseDebugOutcome, path: string, limit = 100): { candidateIndex: number; pointer: string; offset: number } | null {
+  checkFieldLimit(limit);
   if (path && (!path.startsWith('/') || /~(?:[^01]|$)/.test(path))) return null;
   let candidateIndex = 0, pointer = path;
   if (outcome.candidates.length !== 1) {
@@ -41,7 +49,7 @@ export function findDifferenceField(outcome: FileParseDebugOutcome, path: string
   if (!candidate) return null;
   let ordinal = 0;
   for (const field of walkFields(candidate.value)) {
-    if (field.pointer === pointer) return { candidateIndex, pointer, offset: Math.floor(ordinal / 100) * 100 };
+    if (field.pointer === pointer) return { candidateIndex, pointer, offset: fieldOffset(ordinal, limit) };
     ordinal++;
   }
   return null;
@@ -89,4 +97,26 @@ export function goldenFieldDiagnostics(outcome: FileParseDebugOutcome, candidate
       return [...(item.children.sources?.entries ?? []), ...(item.children.anchors?.entries ?? [])].some(block =>
         text(block.value.children.providerPath) === entry.providerPath && text(block.value.children.blockId) === entry.blockId);
     }));
+}
+
+/** Reverse lookup uses the same evidence checks as forward navigation, across the entire candidate. */
+export function findDiagnosticField(
+  outcome: FileParseDebugOutcome,
+  candidate: FileParseDebugOutcome['candidates'][number],
+  entry: FileParseDiagnosticEntry,
+  { root, prefix, limit }: { root: JsonSourceNode; prefix: string; limit: number }
+) {
+  checkFieldLimit(limit);
+  if (outcome.transformations.entries.length || candidate.rootCode !== entry.rootCode) return null;
+  let matched: { pointer: string; offset: number } | null = null;
+  let ordinal = 0;
+  for (const row of walkFields(root)) {
+    const pointer = prefix + row.pointer;
+    if (pointer.endsWith('/fields' + entry.target) && goldenFieldDiagnostics(outcome, candidate, { pointer }, [entry]).length) {
+      if (matched) return null;
+      matched = { pointer, offset: fieldOffset(ordinal, limit) };
+    }
+    ordinal++;
+  }
+  return matched;
 }

@@ -1097,3 +1097,66 @@ test('原文联动切换诊断页后只绘制当前字段在该页的证据，�
   await expect(main).toContainText(origin);
   await expect(mark).toHaveCount(1);
 });
+
+test('完整输出从末行联动原文时滚回已选字段，保留键盘焦点和可见的筛选器', async ({ consolePage: page }) => {
+  const main = await replayResult(page);
+  const inspector = main.getByRole('complementary', { name: '字段规则与来源' });
+  const pick = (pointer: string) => inspector.getByRole('button', { name: '选择字段 ' + pointer, exact: true });
+  await main.getByText('原文联动', { exact: true }).click();
+  await inspector.getByRole('checkbox', { name: '显示完整输出' }).check();
+  await pick('/fieldEvidence/1/sources/0/providerPath').press('Enter');
+  const target = main.getByRole('combobox', { name: '选择诊断目标' });
+  await target.press('ArrowDown');
+  await target.fill('department');
+  await target.press('Enter');
+  const department = pick('/fields/department');
+  await expect(department).toHaveAttribute('aria-pressed', 'true');
+  await expect(target).toBeFocused();
+  await expect(department).toBeInViewport({ ratio: 0.99 });
+  await expect(inspector.getByLabel('筛选本页字段')).toBeInViewport({ ratio: 0.99 });
+  await expect(main).toContainText('原页 2 · 720 × 920');
+});
+
+for (const width of [390, 1280]) {
+  test('完整输出的分页、筛选与跨页定位联动 ' + width, async ({ consolePage: page }) => {
+    const main = await replayResult(page);
+    await page.setViewportSize({ width, height: 820 });
+    if (width < 768) await main.getByText('字段、规则与来源', { exact: true }).click();
+    const inspector = main.getByRole('complementary', { name: '字段规则与来源' });
+    const field = (pointer: string) => inspector.getByRole('button', { name: '选择字段 ' + pointer, exact: true });
+    await inspector.getByRole('checkbox', { name: '显示完整输出' }).check();
+    const pager = inspector.getByRole('region', { name: '结果字段分页' });
+    await choose(page, pager.getByRole('combobox'), '10 条 / 页');
+    const prev = pager.getByRole('button', { name: '上一页字段' });
+    const next = pager.getByRole('button', { name: '下一页字段' });
+    await expect(prev).toBeDisabled();
+    await next.press('Enter');
+    await expectReadyButton(next);
+    await expect(pager).toContainText('第 2 页');
+    const filter = inspector.getByLabel('筛选本页字段');
+    await filter.fill('providerPath');
+    await filter.press('Enter');
+    await expectReadyButton(field('/fieldEvidence/0/sources/0/providerPath'));
+    await next.press('Enter');
+    await expectReadyButton(prev);
+    await expect(filter).toHaveValue('');
+    await expect(pager).toContainText('第 3 页');
+    await expect(next).toBeDisabled();
+    await field('/fieldEvidence/1/sources/0/providerPath').press('Enter');
+    if (width < 768) await main.getByText('原文与差异', { exact: true }).click();
+    await main.getByText('原文联动', { exact: true }).click();
+    const target = main.getByRole('combobox', { name: '选择诊断目标' });
+    await choose(page, target, '2. 值 · /department · body · SELECTED');
+    await expect(main).toContainText('原页 2 · 720 × 920');
+    if (width < 768) await main.getByText('字段、规则与来源', { exact: true }).click();
+    await expect(field('/fields/department')).toHaveAttribute('aria-pressed', 'true');
+    await expect(prev).toBeDisabled();
+    await expect(pager).toContainText('第 1 页');
+    await expect(inspector.getByText(/正在手动查看诊断/)).toHaveCount(0);
+    await next.press('Enter');
+    await prev.press('Enter');
+    await expectReadyButton(next);
+    await expect(field('/fields/title')).toHaveAttribute('aria-pressed', 'true');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  });
+}
