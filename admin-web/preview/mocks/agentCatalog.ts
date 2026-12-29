@@ -70,6 +70,8 @@ export type AgentItem = {
   definition: Fields;
   releases: Fields[];
   aliases: Fields[];
+  // 计划绑定不会因停用而解除。定义上只记录占用的别名，计划数据仍由各租户维护。
+  scheduledAliases: Set<string>;
   draft: Fields;
   contents: Map<string, Fields>;
 };
@@ -204,7 +206,14 @@ export function createAgentCatalog(context: AgentContext) {
       safeSummary: {},
       content: draftDefaults()
     };
-    const entry: AgentItem = { definition, draft, releases: [], aliases: [], contents: new Map() };
+    const entry: AgentItem = {
+      definition,
+      draft,
+      releases: [],
+      aliases: [],
+      scheduledAliases: new Set(),
+      contents: new Map()
+    };
     definitions.push(entry);
     return entry;
   }

@@ -199,26 +199,25 @@ export function createAgentStudio(
       scheduler.setEnabled(row.plan, action === 'enable');
       return view(row);
     }
-    const { aliasName, cronExpression } = body;
+    const { cronExpression } = body;
+    const aliasName = typeof body.aliasName === 'string' ? body.aliasName.trim() : '';
+    if (!aliasName) throw new MockFailure('请填写运行别名');
     if (body.enabled) requireRoute(aliasName);
     if (!parseScheduleCron(String(cronExpression))) throw new MockFailure(cronError);
     const id = next();
     const plan = scheduler.agentPlan(String(definitionId), id, body);
     const row = { bindingId: id, definitionId: String(definitionId), aliasName, input: body.input, plan };
     schedules.unshift(row);
+    agent.scheduledAliases.add(aliasName);
     return view(row);
   }
   function remove(agent: AgentItem, body: Fields) {
     const { draft, definition } = agent;
-    if (
-      !draft.persisted ||
-      body.draftId !== draft.draftId ||
-      draft.baseReleaseId ||
-      draft.materializedReleaseId ||
-      agent.releases.length
-    )
-      throw new MockFailure('只有从未发布或生成版本的独立草稿能删除', 409);
+    if (!draft.persisted || body.draftId !== draft.draftId)
+      throw new MockFailure('草稿已变化，请刷新后重试', 409, 'AGENT_DRAFT_VERSION_CONFLICT');
     const versionNo = advance(String(draft.versionNo), body.expectedVersionNo, draftConflict);
+    if (draft.baseReleaseId || draft.materializedReleaseId || agent.releases.length || agent.scheduledAliases.size)
+      throw new MockFailure('草稿已冻结或存在关联历史，无法删除。', 409, 'AGENT_DRAFT_DELETE_BLOCKED');
     const result = {
       definitionId: definition.definitionId,
       metadataScope: definition.metadataScope,
@@ -315,5 +314,5 @@ export function createAgentStudio(
       return response;
     }
   }
-  return { handle, materialize, schedules };
+  return { handle, materialize };
 }

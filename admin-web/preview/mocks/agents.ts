@@ -24,7 +24,7 @@ export function createAgents(
   const policies = createAgentPolicies(catalog);
   const runs = createAgentRuns(catalog, studio, ai, policies, operations);
   const skills = createAgentSkills(catalog, runs, policies);
-  const directory = createAgentDirectory(catalog, resources, studio, runs, policies);
+  const directory = createAgentDirectory(catalog, resources, runs, policies);
   function handle(request: DemoRequest) {
     for (const handle of [
       catalog.handle,

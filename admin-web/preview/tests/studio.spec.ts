@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, test } from './console';
+import { choose, openMenu, test, switchTenant } from './console';
 import { interrupt } from './mockTransport';
 
 export async function openStudio(page: Page) {
@@ -598,4 +598,74 @@ test('预览任务详情可回查草稿版本，最终消息和事件顺序与�
   await expect(detail).toContainText('"draftVersion": "2"');
   await expect(detail).toContainText('"finalMessageId": "' + finalMessageId + '"');
   await expect(detail).toContainText('"eventSequence": "' + sequence + '"');
+});
+
+test('共享别名绑定了其他租户的停用计划时不能解绑，影响检查不展示计划明细', async ({ consolePage: page }) => {
+  const { main, detail, action } = await openStudio(page);
+  await action('运行计划').click();
+  await detail.getByText('新建运行计划').click();
+  const name = detail.getByLabel('计划名称', { exact: true });
+  await name.fill('演示组私有定时任务');
+  await detail.getByLabel('运行别名', { exact: true }).fill('main');
+  await detail.getByRole('checkbox', { name: '创建后立即启用' }).uncheck();
+  await detail.getByText('保存为停用').click();
+  await expect(name).toBeHidden();
+  await expect(detail).toContainText('演示组私有定时任务');
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  await main.getByRole('button', { name: '返回 Agent 管理' }).click();
+  await expect(main.getByRole('tab', { name: '资源与版本' })).toBeVisible();
+  const loadAlias = async (tenant: string) => {
+    await switchTenant(page, tenant);
+    await main.getByRole('tab', { name: '资源与版本' }).click();
+    await choose(page, main.getByRole('combobox', { name: '资源归属' }), '应用共享');
+    await choose(page, main.getByRole('combobox', { name: '资源类型' }), 'Agent 别名');
+  };
+  await loadAlias('研发租户');
+  const act = (name: string) => detail.getByRole('button', { name, exact: true });
+  await main.getByRole('button', { name: '检查停用 main ID 102' }).click();
+  await detail.locator('textarea').fill('暂停共享别名');
+  await act('提交停用').click();
+  await act('确认停用').click();
+  await expect(detail).toBeHidden();
+  const verify = async () => {
+    await main.getByRole('button', { name: '检查解绑 main ID 102' }).click();
+    await expect(detail).toContainText('有引用阻止此操作');
+    await expect(detail).toContainText('还有当前范围外的影响');
+    await expect(detail).toContainText('可见引用 0 · 阻塞 0 · 进行中 0');
+    await expect(detail).not.toContainText('演示组私有定时任务');
+    await expect(act('提交解绑')).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(detail).toBeHidden();
+    await expect(main.getByRole('button', { name: '检查解绑 main ID 102' })).toBeFocused();
+  };
+  await verify();
+  await loadAlias('演示租户');
+  await verify();
+});
+
+test('已绑定停用计划的独立草稿不能删除，保留正文和操作原因', async ({ consolePage: page }) => {
+  const { main, detail, action, instruction } = await openStudio(page);
+  const original = await instruction.inputValue();
+  await action('复制').click();
+  await detail.getByText('创建副本').click();
+  await expect(main).toContainText('资料核对助手 副本');
+  await action('运行计划').click();
+  await detail.getByText('新建运行计划').click();
+  await detail.getByLabel('运行别名', { exact: true }).fill('future');
+  await detail.getByRole('checkbox', { name: '创建后立即启用' }).uncheck();
+  await detail.getByText('保存为停用').click();
+  await expect(detail.getByLabel('计划名称', { exact: true })).toBeHidden();
+  await expect(detail).toContainText('已停用');
+  await page.keyboard.press('Escape');
+  await expect(detail).toBeHidden();
+  await action('删除未提交草稿').click();
+  const reason = detail.getByLabel('删除原因');
+  await reason.fill('检查关联绑定');
+  await detail.getByText('继续删除').click();
+  await detail.getByRole('button', { name: '永久删除', exact: true }).click();
+  await expect(detail).toContainText('草稿已冻结或存在关联历史，无法删除。');
+  await expect(reason).toHaveValue('检查关联绑定');
+  await expect(detail.getByRole('button', { name: '继续删除' })).toBeDisabled();
+  await expect(instruction).toHaveValue(original);
 });

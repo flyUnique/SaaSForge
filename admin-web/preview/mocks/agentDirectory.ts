@@ -4,7 +4,6 @@ import { impactPage } from './agentSkills';
 import type { createAgentCapabilities } from './agentCapabilities';
 import type { createAgentRuns } from './agentRuns';
 import type { createAgentPolicies } from './agentPolicies';
-import type { createAgentStudio } from './agentStudio';
 import {
   advance,
   contentDigest,
@@ -38,7 +37,6 @@ const versionOf = (r: Fields) => r.releaseId ?? r.capabilityVersionId;
 export function createAgentDirectory(
   catalog: AgentCatalog,
   resources: ReturnType<typeof createAgentCapabilities>,
-  studio: ReturnType<typeof createAgentStudio>,
   runs: ReturnType<typeof createAgentRuns>,
   policies: ReturnType<typeof createAgentPolicies>
 ) {
@@ -163,16 +161,6 @@ export function createAgentDirectory(
       )
         add('AGENT_DRAFT', agent.draft.draftId, 'DRAFT', !version || version.status === 'STAGED');
     }
-    if (resourceType === 'ALIAS' || resourceType === 'DEFINITION') {
-      for (const s of studio.schedules)
-        if (
-          !version &&
-          (resourceType === 'ALIAS'
-            ? s.definitionId === item.definitionId && s.aliasName === item.code
-            : s.definitionId === resourceId)
-        )
-          add('AGENT_SCHEDULE', s.bindingId, s.plan.status);
-    }
     if (resourceType === 'CAPABILITY' && version) {
       const includes = (refs: unknown) =>
         Array.isArray(refs) && refs.some((c) => c.capabilityVersionId === version.capabilityVersionId);
@@ -207,6 +195,11 @@ export function createAgentDirectory(
       }
     }
     return linked;
+  }
+  function hasSchedule(item: Fields) {
+    if (item.resourceType === 'ALIAS')
+      return catalog.get(String(item.definitionId)).scheduledAliases.has(String(item.code));
+    return item.resourceType === 'DEFINITION' && catalog.get(String(item.resourceId)).scheduledAliases.size > 0;
   }
   function canEnable(item: Fields) {
     if (item.resourceType !== 'ALIAS') return true;
@@ -277,7 +270,8 @@ export function createAgentDirectory(
     if (op === 'versions') return versionsPage(versions, params);
     const versionId = params.get('versionId') ?? body.versionId;
     const version = versionId ? record(versions, (v) => versionOf(v) === versionId) : undefined;
-    const refs = dependencies(owner, version);
+    const refs = directory ? [] : dependencies(owner, version);
+    const scheduled = !directory && !version && hasSchedule(item);
     const action =
       op === 'impact'
         ? directory
@@ -286,7 +280,7 @@ export function createAgentDirectory(
             : 'ENABLE'
           : String(params.get('action'))
         : op.toUpperCase().replace('-', '_');
-    const canApply = allowed(action, owner, version, refs);
+    const canApply = !scheduled && allowed(action, owner, version, refs);
     const subject = version ?? source;
     const target = {
       ...item,
@@ -297,7 +291,7 @@ export function createAgentDirectory(
       versionNo: subject.versionNo
     };
     if (method === 'GET' && op === 'impact') {
-      const impact = { ...target, allowed: canApply, hasOtherImpact: false };
+      const impact = { ...target, allowed: canApply, hasOtherImpact: scheduled };
       if (directory)
         return {
           ...impact,
@@ -307,7 +301,11 @@ export function createAgentDirectory(
       return {
         ...impact,
         ...impactPage(refs, params),
-        reasonCode: canApply ? null : refs.length ? 'AGENT_LIFECYCLE_IN_USE' : 'AGENT_LIFECYCLE_STATE_CONFLICT'
+        reasonCode: canApply
+          ? null
+          : scheduled || refs.some((r) => r.blocking || r.inFlight)
+            ? 'AGENT_LIFECYCLE_IN_USE'
+            : 'AGENT_LIFECYCLE_STATE_CONFLICT'
       };
     }
     if (method !== 'POST') return;
