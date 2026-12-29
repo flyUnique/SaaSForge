@@ -2,6 +2,7 @@ import { DownOutlined } from '@ant-design/icons';
 import { Tabs, type TabsProps } from 'antd';
 import { useLayoutEffect, useRef, type ComponentRef } from 'react';
 
+import { restoreOverlayFocus } from '../utils/overlayFocus';
 import { getPopupContainer } from '../utils/popupContainer';
 import './ConsoleTabs.css';
 
@@ -42,9 +43,18 @@ function preserveScrolledTabPress(list: HTMLElement) {
 }
 
 /** Keep Ant's overflow menu and extra actions outside the accessible tab list. */
-export function ConsoleTabs({ tabListLabel, ...props }: TabsProps & { tabListLabel: string }) {
+type ConsoleTabsProps = TabsProps & {
+  tabListLabel: string;
+  /** Use when a button in a disappearing panel or dialog selects a different tab. */
+  focusOnActiveChange?: boolean;
+};
+
+export function ConsoleTabs({ tabListLabel, focusOnActiveChange, ...props }: ConsoleTabsProps) {
+  const previousKey = useRef(props.activeKey);
   const ref = useRef<ComponentRef<typeof Tabs>>(null);
   useLayoutEffect(() => {
+    const changed = previousKey.current !== props.activeKey;
+    previousKey.current = props.activeKey;
     const bar = ref.current?.nativeElement?.querySelector(':scope > .ant-tabs-nav');
     const list = bar?.querySelector<HTMLElement>(':scope > .ant-tabs-nav-wrap > .ant-tabs-nav-list');
     if (!bar || !list || !list.querySelector('[role="tab"]')) return;
@@ -54,6 +64,9 @@ export function ConsoleTabs({ tabListLabel, ...props }: TabsProps & { tabListLab
     list.setAttribute('role', 'tablist');
     list.setAttribute('aria-label', tabListLabel);
     if (orientation) list.setAttribute('aria-orientation', orientation);
+    if (changed && focusOnActiveChange) {
+      restoreOverlayFocus(() => list.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'));
+    }
     return preserveScrolledTabPress(list);
   });
   const moreLabel = `更多页签（${tabListLabel}）`;

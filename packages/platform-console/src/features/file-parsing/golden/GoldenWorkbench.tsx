@@ -453,7 +453,9 @@ function WorkbenchSession({
           }
         />
       )}
-      <ConsoleTabs tabListLabel="标注工作台"
+      <ConsoleTabs
+        tabListLabel="标注工作台"
+        focusOnActiveChange={section !== 'runs' || !runId}
         activeKey={section}
         onChange={setSection}
         items={[

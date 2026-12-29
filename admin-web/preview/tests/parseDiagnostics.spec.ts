@@ -759,3 +759,56 @@ test('窄屏从差异定位原文后焦点回到诊断区，切换字段时不�
     'true'
   );
 });
+
+test('候选配置完整编辑保护输入、放弃和重读，保存后才能校验和用于评估', async ({ consolePage: page }) => {
+  const main = await replayResult(page);
+  const inspector = main.getByRole('complementary', { name: '字段规则与来源' });
+  await inspector.getByRole('button', { name: '选择字段 /fields/code', exact: true }).click();
+  await inspector.getByRole('button', { name: '查看规则' }).click();
+  await expect(inspector.getByRole('tab', { name: '规则' })).toBeFocused();
+  await inspector.getByRole('tab', { name: '字段' }).click();
+  await inspector.getByRole('button', { name: '追溯来源' }).click();
+  await expect(inspector.getByRole('tab', { name: '来源' })).toBeFocused();
+  await inspector.getByRole('tab', { name: '规则' }).click();
+  const edit = inspector.getByRole('button', { name: '编辑候选配置草稿' });
+  await edit.click();
+  const dialog = page.getByRole('dialog', { name: /编辑候选配置草稿/ });
+  const button = (name: string) => dialog.getByRole('button', { name, exact: true });
+  const pages = dialog.getByLabel('最大页数');
+  const save = button('保存草稿'),
+    validate = button('校验已保存草稿');
+  await button('创建配置草稿').click();
+  await expect(pages).toHaveValue('20');
+  await expect(save).toBeDisabled();
+  await pages.fill('43');
+  await expect(save).toBeEnabled();
+  await expect(validate).toBeDisabled();
+  await expect(dialog).toContainText('有未保存的规则修改');
+  const confirm = page.getByRole('dialog', { name: '放弃未保存的配置修改？' });
+  await button('返回工作区').click();
+  await confirm.getByRole('button', { name: '继续编辑' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(pages).toHaveValue('43');
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(validate).toBeEnabled();
+  await validate.click();
+  await expect(dialog).toContainText('配置草稿校验通过');
+  await pages.fill('48');
+  await expect(dialog).not.toContainText('配置草稿校验通过');
+  await button('重新读取草稿').click();
+  await confirm.getByRole('button', { name: '放弃修改' }).click();
+  await expect(pages).toHaveValue('43');
+  await expect(save).toBeDisabled();
+  await pages.fill('47');
+  await pages.press('Escape');
+  await confirm.getByRole('button', { name: '放弃修改' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(edit).toBeFocused();
+  await expect(main).toContainText('草稿已保存，可显式用于新评估');
+  await edit.click();
+  await expect(pages).toHaveValue('43');
+  await button('返回工作区').click();
+  await expect(dialog).toBeHidden();
+  await expect(edit).toBeFocused();
+});

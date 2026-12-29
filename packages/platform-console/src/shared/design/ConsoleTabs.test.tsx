@@ -58,3 +58,20 @@ it('keeps menu and toolbar buttons outside the named tab list while preserving s
   expect(onChange).toHaveBeenCalledWith('b');
   expect(within(list).getByRole('tab', { name: '版本' })).toHaveAttribute('aria-selected', 'true');
 });
+
+it('moves focus on a controlled switch only when requested, leaving other updates alone', () => {
+  const renderTabs = (activeKey: string, focusOnActiveChange?: boolean) => (
+    <ConsoleTabs tabListLabel="诊断" activeKey={activeKey} focusOnActiveChange={focusOnActiveChange}
+      items={[{ key: 'a', label: '字段' }, { key: 'b', label: '规则' }]} />
+  );
+  const { rerender } = renderWithDesign(renderTabs('a', true));
+  const fields = screen.getByRole('tab', { name: '字段' });
+  const rules = screen.getByRole('tab', { name: '规则' });
+  expect(fields).not.toHaveFocus();
+  rerender(renderTabs('b'));
+  expect(rules).not.toHaveFocus();
+  rerender(renderTabs('b', true));
+  expect(rules).not.toHaveFocus();
+  rerender(renderTabs('a', true));
+  expect(fields).toHaveFocus();
+});

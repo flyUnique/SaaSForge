@@ -403,3 +403,37 @@ test('追加版本删除断言行，非法预期错误码和越界计数分别�
   await expect(dialog).toContainText('"expectedCandidateCount": 0');
   await expect(dialog).not.toContainText('/retired');
 });
+
+test('Golden 在工作区、样本库和运行记录之间跳转把焦点交给目标页签或详情', async ({ consolePage: page }) => {
+  const { main } = await workspace(page);
+  const tab = (name: string) => main.getByRole('tab', { name });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const verifyTab = async (name: string) => {
+    await expect(tab(name)).toHaveAttribute('aria-selected', 'true');
+    await expect(tab(name)).toBeFocused();
+    await expect(tab(name)).toBeInViewport();
+  };
+  await button('前往样本库').press('Enter');
+  await verifyTab('样本库');
+  await button('查看样本 doc-sample').click();
+  await button('查看样本版本 1').click();
+  await button('在工作区查看').press('Enter');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(main.getByText('Golden v1', { exact: true }).first()).toBeVisible();
+  await verifyTab('工作区');
+
+  await page.setViewportSize({ width: 390, height: 798 });
+  await tab('运行记录').click();
+  await button('查看运行 6105').click();
+  await button('查看执行项 6107').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(button('运行详情')).toBeVisible();
+  await verifyTab('工作区');
+  await button('运行详情').press('Enter');
+  const details = page.getByRole('dialog', { name: '运行详情 · 6105' });
+  await expect(details).toBeVisible();
+  await expect.poll(() => details.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await button('关闭运行详情').click();
+  await expect(details).toBeHidden();
+  await expect(button('查看运行 6105')).toBeFocused();
+});

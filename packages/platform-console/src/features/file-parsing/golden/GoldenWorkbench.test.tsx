@@ -549,7 +549,7 @@ it.each(['accepted', 'retry', 'single'])(
       </PlatformConsoleAuthProvider>
     );
     fireEvent.click(screen.getByRole('tab', { name: '样本库' }));
-    const samples = within(screen.getByRole('tabpanel', { name: '样本库' }));
+    const samples = within(screen.getByRole('tabpanel', { name: /^(?:Tab 2 of 3 )?样本库$/ }));
     fireEvent.click(
       await samples.findByRole('button', { name: '查看样本 sample' })
     );
@@ -563,7 +563,7 @@ it.each(['accepted', 'retry', 'single'])(
     );
     if (submission === 'single') {
       fireEvent.click(revisionDetails.getByRole('button', { name: '在工作区查看' }));
-      fireEvent.click(within(screen.getByRole('tabpanel', { name: '工作区' })).getByRole('button', { name: '运行此样本' }));
+      fireEvent.click(within(screen.getByRole('tabpanel', { name: /^(?:Tab 1 of 3 )?工作区$/ })).getByRole('button', { name: '运行此样本' }));
     } else {
       fireEvent.click(revisionDetails.getByRole('button', { name: '加入运行选择' }));
     }
@@ -609,7 +609,7 @@ it.each(['accepted', 'retry', 'single'])(
       )
     ).toBe(true);
     expect(
-      within(screen.getByRole('tabpanel', { name: '工作区' })).getByText(
+      within(screen.getByRole('tabpanel', { name: /^(?:Tab 1 of 3 )?工作区$/ })).getByText(
         'Run 7'
       )
     ).toBeVisible();
@@ -800,7 +800,10 @@ it('carries a URL version through the real Golden page without automatic executi
  const router=createMemoryRouter([{path:'/platform/file-parsing/debug',element:<FileParsingGoldenPage/>}],{initialEntries:[buildGoldenProfileEntryHref('documents',entryVersion)]});
  renderWithDesign(<PlatformConsoleAuthProvider auth={auth([read,'file-parsing:debug-run:execute','file-parsing:profile:read'])}><RouterProvider router={router}/></PlatformConsoleAuthProvider>);
  expect(await screen.findByText('待验证配置：documents')).toBeVisible();expect(screen.getByText(/候选版本 51/)).toBeVisible();expect(readProfile).toHaveBeenCalledWith('documents',expect.any(AbortSignal));expect(submit).not.toHaveBeenCalled();
- fireEvent.click(screen.getByRole('button',{name:'选择 Golden 样本'}));expect(screen.getByRole('tab',{name:'样本库'})).toHaveAttribute('aria-selected','true');expect(screen.getByRole('button',{name:'清除入口目标'})).toBeEnabled();fireEvent.click(screen.getByRole('button',{name:'清除入口目标'}));await waitFor(()=>expect(router.state.location.search).toBe(''));expect(screen.queryByText('待验证配置：documents')).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'选择 Golden 样本'}));const samples = screen.getByRole('tab', { name: /样本库$/ });
+ expect(samples).toHaveAttribute('aria-selected', 'true');
+ expect(samples).toHaveFocus();
+ expect(screen.getByRole('button',{name:'清除入口目标'})).toBeEnabled();fireEvent.click(screen.getByRole('button',{name:'清除入口目标'}));await waitFor(()=>expect(router.state.location.search).toBe(''));expect(screen.queryByText('待验证配置：documents')).not.toBeInTheDocument();
 });
 it.each(['app','tenant'] as const)('does not carry a foreign or late entry selection across a trusted %s change',async(scope)=>{
  vi.stubGlobal('fetch',vi.fn(()=>Promise.resolve(wire([]))));let resolve!:(value:FileParseProfileDetail)=>void;

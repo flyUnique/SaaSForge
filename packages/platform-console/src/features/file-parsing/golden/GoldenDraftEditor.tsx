@@ -113,7 +113,7 @@ const DraftSession = forwardRef<GoldenDraftEditorHandle, Props & { request: Gold
         {version && definition && !binding.loading && (simple && binding.data ? <>
           <SimpleLayoutRuleEditor key={`${editorEpoch}:${binding.data.canonical}`} ref={simpleEditor} binding={binding.data} disabled={mutation.pending || query.loading} onEdit={markDirty} />
           <Button disabled={mutation.pending} onClick={() => { void mutation.execute(async () => collect(), values => { setDefinition(values); setFull(true); setEditorEpoch(value => value + 1); }); }}>使用完整配置编辑器</Button>
-        </> : <><Alert type="info" message="此规则没有唯一的简明编辑关联，使用完整配置编辑器。" /><QueryFeedback query={catalog} /><FileParseProfileDefinitionEditor key={editorEpoch} ref={fullEditor} value={definition} onChange={setDefinition} onEdit={markDirty} catalog={catalog.data} disabled={mutation.pending || query.loading || !catalog.data} /></>)}
+        </> : <><Alert type="info" message="此规则没有唯一的简明编辑关联，使用完整配置编辑器。" /><QueryFeedback query={catalog} /><FileParseProfileDefinitionEditor key={editorEpoch} ref={fullEditor} value={definition} onChange={next => { markDirty(); setDefinition(next); }} onEdit={markDirty} catalog={catalog.data} disabled={mutation.pending || query.loading || !catalog.data} /></>)}
       </Space>
     </Drawer>
   </>;

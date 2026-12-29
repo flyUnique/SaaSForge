@@ -171,7 +171,7 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
       <QueryFeedback query={output} />
       {outcome && <Space wrap className="golden-inspector-summary"><Tag>{outcome.completeness}</Tag><Typography.Text type="secondary">页 {outcome.counts.pageCount} · 候选 {outcome.counts.candidateCount}</Typography.Text></Space>}
       {outcome && outcome.candidates.length > 1 && <Select aria-label="结果分组" className="golden-full-width" value={candidateIndex} options={outcome.candidates.map((item, index) => ({ value: index, label: `${item.rootCode} · 分组 ${item.sourceGroupId ?? '未提供'} · 候选 ${index + 1}` }))} onChange={index => { setCandidateIndex(index); changeFieldPage(0); }} />}
-      <ConsoleTabs tabListLabel="检查面板" activeKey={inspector} onChange={setInspector} items={[
+      <ConsoleTabs tabListLabel="检查面板" focusOnActiveChange={inspector !== 'fields'} activeKey={inspector} onChange={setInspector} items={[
         { key: 'fields', label: '字段', children: <div className="golden-inspector-scroll">
           <Checkbox checked={fullOutput} onChange={event => { setFullOutput(event.target.checked); changeFieldPage(0); }}>显示完整输出</Checkbox>
           <Input.Search ref={filterInput} aria-label="筛选本页字段" placeholder="筛选本页字段路径" allowClear
