@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { choose, login, openMenu, platform, test } from './console';
 import { holdRead, holdRequest, interrupt } from './mockTransport';
 test('移除本人后旧会话不能继续发送消息，刷新列表不再列出该会话', async ({ consolePage: page }) => {
@@ -303,13 +303,18 @@ for (const operations of [false, true]) {
   );
 }
 
-async function openTeamDetails(page: import('@playwright/test').Page) {
+async function openDevelopmentIm(page: Page) {
   await login(page, '研发租户');
   await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
   await platform(page);
   await openMenu(page, '/platform/im');
   await page.setViewportSize({ width: 360, height: 820 });
   const button = (name: string) => page.getByRole('button', { name, exact: true });
+  return button;
+}
+
+async function openTeamDetails(page: Page) {
+  const button = await openDevelopmentIm(page);
   await button('加载更多会话').click();
   await button('打开会话 · 82').click();
   await button('会话详情').click();
@@ -418,4 +423,44 @@ test('抽屉内处理历史和投递分页保留已有记录，失败原位重�
     await expect(panel).toBeHidden();
     await expect(button(entry)).toBeFocused();
   }
+});
+
+test('会话首页新建后返回保留本人可见的新会话与草稿，继续下一页不漏行也不重复', async ({ entryPage: page }) => {
+  const button = await openDevelopmentIm(page);
+  const list = page.getByRole('complementary', { name: '会话列表' });
+  const choices = list.getByRole('button', { name: /^打开会话 · / });
+  await expect(choices).toHaveCount(20);
+  await button('新建会话').click();
+  await choose(page, page.getByRole('combobox', { name: '渠道', exact: true }), '资料核对助手 · main');
+  await button('创建会话').click();
+  const compose = page.getByRole('textbox', { name: '消息', exact: true });
+  await compose.fill('等待继续填写的资料');
+  const title = await page.getByRole('heading', { name: /^会话 · \d+$/ }).innerText();
+  const created = button('打开' + title);
+  const back = button('返回会话列表');
+  await back.click();
+  await expect(list).toHaveAttribute('aria-busy', 'false');
+  await expect(choices).toHaveCount(21);
+  await expect(created).toBeFocused({ timeout: 2000 });
+  await expect(created).toBeInViewport();
+  await expect(button('打开会话 · 81')).toHaveCount(0);
+  await created.click();
+  await expect(compose).toHaveValue('等待继续填写的资料');
+  await back.click();
+  await expect(list).toHaveAttribute('aria-busy', 'false');
+  await expect(created).toBeFocused();
+  const more = button('加载更多会话');
+  await more.click();
+  await expect(button('打开会话 · 81')).toBeFocused();
+  await expect(button('打开会话 · 82')).toHaveCount(1);
+  await expect(created).toHaveCount(1);
+  await expect(choices).toHaveCount(23);
+  await more.click();
+  await expect(more).toBeHidden();
+  await created.click();
+  await back.click();
+  await expect(list).toHaveAttribute('aria-busy', 'false');
+  await expect(created).toBeFocused();
+  await expect(more).toBeHidden();
+  await expect(choices).toHaveCount(23);
 });

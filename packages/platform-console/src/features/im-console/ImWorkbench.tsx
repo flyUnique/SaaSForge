@@ -111,8 +111,10 @@ function ImWorkbenchScope({ userId, canCancel, canReadActions, canManageDelivery
       // Recheck the loaded prefix, including an empty last page, before restoring the list.
       // IM accepts at most 100 rows per request. Keep partial reads out of the visible list.
       const exhausted = returning && more === false;
+      // Creation prepends a row without advancing the list cursor. It is not part of the prefix.
+      const created = returning ? conversations.filter(row => BigInt(row.id) > BigInt(cursor.current)) : [];
       const count = returning
-        ? Math.max(DEFAULT_PAGE_SIZE, conversations.length + (exhausted ? 1 : 0))
+        ? Math.max(DEFAULT_PAGE_SIZE, exhausted ? conversations.length + 1 : conversations.length - created.length)
         : DEFAULT_PAGE_SIZE;
       const rows: ImConversation[] = [];
       let after = reset ? '0' : cursor.current;
@@ -124,6 +126,14 @@ function ImWorkbenchScope({ userId, canCancel, canReadActions, canManageDelivery
         after = imCursors.ids(page, after);
         if (page.length < limit) break;
       }
+      // Recheck membership through the same list. A successor is not proof the requested row is visible.
+      const retained: ImConversation[] = [];
+      for (const row of created) {
+        if (rows.length < count || BigInt(row.id) <= BigInt(after)) continue;
+        const [visible] = await imApi.conversations(imCursors.target(row.id), abort.current.signal);
+        if (!isCurrent() || !current()) return;
+        if (visible?.id === row.id) retained.push(visible);
+      }
       const opener = returning && selected ? conversationButtons.current.get(selected) : undefined;
       if (selected && opener && opener === document.activeElement) {
         listActions.remember(opener);
@@ -132,7 +142,7 @@ function ImWorkbenchScope({ userId, canCancel, canReadActions, canManageDelivery
       if (reset) { setListRefresh(value => value + 1); setReadCounts({}); }
       cursor.current = after;
       setMore(exhausted ? rows.length === count : rows.length > 0);
-      setConversations((old) => [...new Map([...(reset ? [] : old), ...rows].map((row) => [row.id, row])).values()]);
+      setConversations((old) => [...new Map([...(reset ? retained : old), ...rows].map((row) => [row.id, row])).values()]);
     } catch (e) {
       if (!isCurrent()) return; if (current() && !imAborted(e)) setError(imError(e)); }
     finally {

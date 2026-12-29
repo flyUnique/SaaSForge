@@ -920,3 +920,26 @@ it('revalidates all scanned operations pages in bounded batches and restores ref
   await waitFor(() => expect(screen.queryByRole('button', { name: /打开会话 ·/ })).toBeNull());
   expect(screen.getByRole('button', { name: '刷新会话列表' })).toHaveFocus();
 });
+
+it('never substitutes a later conversation when the created one is no longer visible on return', async () => {
+  const prefix = Array.from({ length: 20 }, (_, index) => ({ ...conversation, id: String(index + 1) }));
+  extra = (path, init) => {
+    if (path.startsWith('/im/channels/native?')) return json([fixtures.nativeChannel]);
+    if (path === '/im/conversations' && init?.method === 'POST') return json(conversation);
+    if (path === '/im/conversations?after=20&limit=1') return json([{ ...conversation, id: '22' }]);
+    if (path.startsWith('/im/conversations?')) return json(prefix);
+  };
+  render(<ImWorkbench userId="31" />);
+  const list = await screen.findByRole('complementary', { name: '会话列表' });
+  await screen.findByRole('button', { name: '打开会话 · 20' });
+  fireEvent.click(screen.getByRole('button', { name: '新建会话' }));
+  await openSelectOptions('渠道', 'Assistant · main');
+  await selectOption('渠道', 'Assistant · main');
+  fireEvent.click(screen.getByRole('button', { name: '创建会话' }));
+  fireEvent.click(await screen.findByRole('button', { name: '返回会话列表' }));
+  await waitFor(() => expect(list).toHaveAttribute('aria-busy', 'false'));
+  expect(paths).toContain('/im/conversations?after=20&limit=1');
+  expect(within(list).getAllByRole('button', { name: /打开会话 · / })).toHaveLength(20);
+  expect(within(list).queryByRole('button', { name: /打开会话 · 2[12]/ })).toBeNull();
+  expect(screen.getByRole('button', { name: '刷新会话列表' })).toHaveFocus();
+});
