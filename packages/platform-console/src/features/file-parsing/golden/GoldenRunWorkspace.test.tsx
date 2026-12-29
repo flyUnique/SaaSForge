@@ -39,3 +39,24 @@ it.each(['0', '1282'])('shows a hard error with %s staged bytes without requesti
   expect(await screen.findByText('本执行项未生成评估结果：DEBUG_SOURCE_UNAVAILABLE')).toBeVisible();
   expect(fetcher.mock.calls.every(([url]) => !url.includes('/output') && !url.includes('/diff') && !url.includes('/diagnostics'))).toBe(true);
 });
+
+it('pages by visible position while preserving the frozen case number and selection', async () => {
+  const visible = Array.from({ length: 21 }, (_, index) => ({
+    ...cases[0], caseOrder: index * 2, runCaseId: String(100 + index)
+  }));
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(wire({ run: { ...run, caseCount: 41 }, cases: visible }))));
+  const select = vi.fn();
+  const view = (id: string) => <GoldenRunWorkspace selection={{ runId: '7', runCaseId: id, side: 'CANDIDATE' }}
+    onSelect={select} canReadProfile={false} canWriteProfile={false} />;
+  const { rerender } = renderWithDesign(view('120'));
+  expect(await screen.findByRole('button', { name: '打开运行样本 41' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByText('第 2 / 2 页 · 共 21 项')).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '上一页' }));
+  expect(screen.getByText('第 1 / 2 页 · 共 21 项')).toBeVisible();
+  expect(screen.getByText('当前样本 41')).toBeVisible();
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+  rerender(view('103'));
+  expect(await screen.findByRole('button', { name: '打开运行样本 7' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.queryByRole('button', { name: '打开运行样本 41' })).toBeNull();
+});

@@ -367,7 +367,12 @@ export function createGolden(
       ...(await Promise.all([
         run('RULE_REPLAY', samples.slice(0, 2), 'COMPLETED', undefined, true),
         run('RULE_REPLAY', samples.slice(0, 1), 'RUNNING', undefined, true),
-        ...samples.slice(2).map((sample) => run('RULE_REPLAY', [sample], 'COMPLETED', undefined, true))
+        // The last development run covers the whole library so both lists have a second page.
+        ...samples
+          .slice(2)
+          .map((sample, index, group) =>
+            run('RULE_REPLAY', index === group.length - 1 ? samples : [sample], 'COMPLETED', undefined, true)
+          )
       ]))
     );
   });

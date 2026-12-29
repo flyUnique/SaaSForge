@@ -7,6 +7,7 @@ import { DetailDrawer } from '../../../shared/design/DetailDrawer';
 import { usePageStepFocus } from '../../../shared/hooks/usePageStepFocus';
 import { directoryFilter } from '../../../shared/utils/directorySearch';
 import { QueryFeedback } from './GoldenFeedback';
+import { useGoldenTheme } from './useGoldenTheme';
 import { useGoldenQuery } from './useGoldenQuery';
 
 type Props = {
@@ -19,6 +20,7 @@ type Props = {
 const pageSize = 20;
 
 export function GoldenSampleNavigator({ selected, onSelecting, onSelect, onForbidden }: Props) {
+  const goldenTheme = useGoldenTheme();
   const [offset, setOffset] = useState(0);
   const [filter, setFilter] = useState('');
   const [caseId, setCaseId] = useState<string>();
@@ -102,7 +104,7 @@ export function GoldenSampleNavigator({ selected, onSelecting, onSelect, onForbi
       aria-label="样本与版本">
       {!chooserOpen && content}
     </aside>
-    <DetailDrawer title="样本与版本" open={chooserOpen} width="min(380px, calc(100vw - 24px))"
+    <DetailDrawer title="样本与版本" style={goldenTheme} open={chooserOpen} width="min(380px, calc(100vw - 24px))"
       onClose={() => setChooserOpen(false)}>
       {chooserOpen && content}
     </DetailDrawer>

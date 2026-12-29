@@ -11,10 +11,10 @@ import {
   Flex,
   Space,
   Tag,
-  Typography,
-  theme
+  Typography
 } from 'antd';
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { useGoldenTheme } from './useGoldenTheme';
 import {
   Fragment,
   useCallback,
@@ -235,7 +235,7 @@ function WorkbenchSession({
   canWriteProfile: boolean;
   onForbidden: () => void;
 }) {
-  const { token } = theme.useToken();
+  const goldenTheme = useGoldenTheme();
   const profileEntry = useGoldenProfileEntry(props.profileEntry ?? {}, canReadProfile, onForbidden);
   const entryBlocked = profileEntry.requested && !profileEntry.target;
   const [section, setSection] = useState(canRead ? 'work' : 'cases');
@@ -380,15 +380,7 @@ function WorkbenchSession({
   return (
     <section
       className="golden-workbench"
-      style={
-        {
-          '--golden-border': token.colorBorderSecondary,
-          '--golden-panel': token.colorBgContainer,
-          '--golden-surface': token.colorFillAlter,
-          '--golden-muted': token.colorTextSecondary,
-          '--golden-accent': token.colorPrimary
-        } as CSSProperties
-      }
+      style={goldenTheme}
       aria-label="文件解析工作台"
     >
       {guard.hasRouter && <DraftRouteGuard blocked={navigationBlocked} pending={pending || (locked && !acceptedRunId) || draftPending || caseForm.pending} />}
