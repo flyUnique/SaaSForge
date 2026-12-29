@@ -261,7 +261,29 @@ test('批量评估去重、移除、刷新和冻结精确目标，切换运行�
   await close();
   await main.getByText('样本库', { exact: true }).click();
   await add('doc-sample');
+  await page.setViewportSize({ width: 320, height: 760 });
+  const body = settings.locator('.ant-drawer-body');
+  const noPan = () =>
+    expect.poll(() => body.evaluate((el) => [el.scrollLeft, el.scrollWidth - el.clientWidth])).toEqual([0, 0]);
+  await noPan();
   await pick(0);
+  await noPan();
+  const header = settings.locator('.ant-card-head-title').filter({ hasText: /^Golden \d+ · v/ });
+  await expect
+    .poll(() => header.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight))
+    .toBe(true);
+  const baseline = settings.getByRole('checkbox', { name: '添加可选基线' });
+  await baseline.check();
+  await expect(submit).toBeDisabled();
+  await settings.getByRole('button', { name: '基线 Profile 批量文档解析 (demo-batch-document)' }).click();
+  await noPan();
+  await settings.getByRole('button', { name: '基线 PUBLISHED 1 · ID 301' }).click();
+  await expect(submit).toBeEnabled();
+  await submit.scrollIntoViewIfNeeded();
+  await noPan();
+  await expect(submit).toBeInViewport({ ratio: 0.99 });
+  await baseline.uncheck();
+  await page.setViewportSize({ width: 1440, height: 900 });
   await expect(submit).toBeEnabled();
   await close();
   await add('doc-sample');

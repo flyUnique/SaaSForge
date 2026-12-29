@@ -1412,6 +1412,9 @@ test('多模态抽取草稿保存并回读，在候选和基线之间按实际�
   await app.click();
   await expect(dialog).toContainText('已选 DRAFT / 303');
   await expect(dialog).toContainText('原生模板 ID 7101');
+  await expect
+    .poll(() => dialog.locator('.ant-drawer-body').evaluate((el) => [el.scrollLeft, el.scrollWidth - el.clientWidth]))
+    .toEqual([0, 0]);
   await action('提交评估').click();
   await expect(dialog).toBeHidden();
   await expect(main).toContainText('通过 1 · 差异 0');

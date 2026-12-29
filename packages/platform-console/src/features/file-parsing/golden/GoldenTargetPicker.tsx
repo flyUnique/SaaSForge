@@ -94,6 +94,6 @@ function NativeTemplates({ code, onSelect, disabled, onForbidden }: { code: stri
     <Typography.Text>当前有效模型关联：{effective?.modelProfileCode ?? '不可用'}</Typography.Text>
     <Select aria-label="模板归属" value={scope} disabled={disabled} onChange={next => { setScope(next); setPageNo(1); }} options={[{ value: 'APP', label: 'APP 原生模板' }, { value: 'TENANT', label: 'TENANT 原生模板' }]} />
     <List dataSource={versions.data?.items ?? []} renderItem={item => <List.Item key={item.id}><Button disabled={disabled || !effective?.enabled || !['ACTIVE', 'RETIRED'].includes(item.lifecycle ?? '')} onClick={() => onSelect({ useCaseCode: code, templateId: item.id, metadataScope: scope })}>使用 {scope} 模板 {item.id} · 版本 {item.versionNo} · {item.lifecycle}</Button></List.Item>} />
-    <Space {...pager}><Button disabled={disabled || pageNo === 1 || versions.loading} onClick={() => setPageNo(pageNo - 1)}>上一页模板</Button><Button disabled={disabled || !versions.data?.hasNext || versions.loading} onClick={() => setPageNo(pageNo + 1)}>下一页模板</Button></Space>
+    <Space {...pager} wrap><Button disabled={disabled || pageNo === 1 || versions.loading} onClick={() => setPageNo(pageNo - 1)}>上一页模板</Button><Button disabled={disabled || !versions.data?.hasNext || versions.loading} onClick={() => setPageNo(pageNo + 1)}>下一页模板</Button></Space>
   </>;
 }

@@ -93,6 +93,24 @@
 .golden-management-modal .ant-modal-title { padding-inline-end: 24px; overflow-wrap: anywhere; }
 .golden-management-detail .ant-drawer-title { overflow-wrap: anywhere; }
 
+.golden-run-composer { overflow-wrap: anywhere; }
+.golden-run-composer :is(.ant-space, .ant-space-item, .ant-select, .ant-card-extra) { min-width: 0; max-width: 100%; }
+.golden-run-composer .ant-btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 32px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.golden-run-composer .ant-btn > span { min-width: 0; }
+.golden-run-revision > .ant-card-head .ant-card-head-wrapper { flex-wrap: wrap; gap: 8px; padding-block: 8px; }
+.golden-run-revision > .ant-card-head .ant-card-head-title { flex: 1 1 240px; white-space: normal; }
+@media (max-width: 600px) {
+  .golden-run-composer > .ant-card-body { padding: 12px; }
+  .golden-run-composer > .ant-card-head { padding-inline: 12px; }
+  .golden-run-composer .ant-btn { min-height: 44px; }
+}
+
 .golden-case-tags {
   display: flex;
   flex-wrap: wrap;
