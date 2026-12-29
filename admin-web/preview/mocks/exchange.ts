@@ -79,7 +79,7 @@ export function createExchange(
   tenantId: string,
   files: ReturnType<typeof createFilesDemo>,
   app: ReturnType<typeof createExchangeApplication>,
-  credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>,
+  credentials: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped' | 'materialPins'>,
   isSuperAdmin: () => boolean
 ) {
   const { catalog, captures, queryConfigurations } = app;
@@ -102,6 +102,9 @@ export function createExchange(
     });
   }
 
+  function sourceSlot(version: Version) {
+    return 'DATA_SOURCE:' + version.versionId;
+  }
   function bindSource(item: Entry, version: Version, credentialId: unknown) {
     if (
       version.credentialMode === 'CONFIG_REF' &&
@@ -120,27 +123,19 @@ export function createExchange(
       );
     }
     const scope = item.metadataScope === 'APP' ? 'app' : 'tenant';
-    const { id, currentVersion, policyGeneration } = credentials.requireScoped(
-      scope,
-      credentialId,
-      'USERNAME_PASSWORD'
-    );
-    // Fixed material versions stay on the owning revision and are never returned as connection fields.
-    sources.store(item).bindings.set(version.versionId, { id, currentVersion, policyGeneration });
+    // Keep the pin in the same owner as the credential, outside the connection response.
+    credentials.materialPins(scope).bind(sourceSlot(version), credentialId, 'USERNAME_PASSWORD');
     if (scope === 'app') capture(version.versionId);
   }
 
   function configured(item: Entry, version: Version) {
     if (version.credentialMode === 'CONFIG_REF')
       return version.configRef === current && version.databaseType === 'POSTGRESQL';
-    const link = sources.store(item).bindings.get(version.versionId);
+    const scope = item.metadataScope === 'APP' ? 'app' : 'tenant';
+    const link = credentials.materialPins(scope).find(sourceSlot(version));
     if (!link) return false;
     try {
-      const credential = credentials.requireScoped(
-        item.metadataScope === 'APP' ? 'app' : 'tenant',
-        link.id,
-        'USERNAME_PASSWORD'
-      );
+      const credential = credentials.requireScoped(scope, link.id, 'USERNAME_PASSWORD');
       return credential.currentVersion === link.currentVersion && credential.policyGeneration === link.policyGeneration;
     } catch (error) {
       if (error instanceof MockFailure) return false;

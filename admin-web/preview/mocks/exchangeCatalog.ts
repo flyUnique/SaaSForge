@@ -13,9 +13,7 @@ export const current = 'saasforge.data-exchange.sources.current';
 
 type Store = { items: Entry[]; versions: Version[] };
 
-type SourceBinding = { id: string; currentVersion: string; policyGeneration: string };
-
-function seedSource(tenantId?: string): Store & { bindings: Map<string, SourceBinding> } {
+function seedSource(tenantId?: string): Store {
   const item: Entry = {
     id: tenantId ? '2' : '1',
     enabled: true,
@@ -32,7 +30,6 @@ function seedSource(tenantId?: string): Store & { bindings: Map<string, SourceBi
       : { dataSourceCode: 'current', metadataScope: 'APP', currentPublishedVersionId: '601' })
   };
   return {
-    bindings: new Map(),
     items: [item],
     versions: [
       {

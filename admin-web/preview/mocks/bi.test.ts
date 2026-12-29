@@ -34,6 +34,9 @@ function session(app: ReturnType<typeof createExchangeApplication>, tenantId: st
     createFilesDemo(),
     app,
     {
+      materialPins: () => {
+        throw new Error('系统数据源不应固定凭据');
+      },
       requireScoped: () => {
         throw new Error('系统数据源不应读取租户凭据');
       }

@@ -77,7 +77,7 @@ function createPublicViewers() {
     '',
     files,
     createExchangeApplication(appId),
-    { requireScoped: readOnly },
+    { requireScoped: readOnly, materialPins: readOnly },
     () => false
   );
   const bi = createBiDemo(exchange, createBiApplication(appId));

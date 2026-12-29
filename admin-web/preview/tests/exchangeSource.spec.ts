@@ -160,6 +160,18 @@ test('PostgreSQL 复用当前系统配置，切换 MySQL 后改用同归属凭�
     await openMenu(page, '/platform/credentials');
     await page.getByRole('tab', { name: 'App 凭据', exact: true }).click();
     const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: 'app-username-password' });
+    if (action === '停用') {
+      await row.getByText('替换材料').click();
+      const rotate = page.getByRole('dialog', { name: '整体替换材料' });
+      await rotate.getByLabel('用户名', { exact: true }).fill('warehouse');
+      await rotate.getByLabel('密码', { exact: true }).fill('mock-only');
+      await rotate.getByText('保存', { exact: true }).click();
+      await expect(rotate).toContainText('当前材料版本仍被资源固定引用');
+      await rotate.getByText('取消', { exact: true }).click();
+      await page.getByText('放弃修改', { exact: true }).click();
+      await expect(rotate).toBeHidden();
+      await expect(row.getByRole('button', { name: '替换材料' })).toBeFocused();
+    }
     await row.getByText(action, { exact: true }).click();
     await page.getByText(action + '凭据', { exact: true }).click();
     await expect(row).toContainText('已' + action);

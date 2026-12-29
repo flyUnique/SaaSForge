@@ -170,7 +170,7 @@ test('查询选择和数据集目录按当前租户的数据源授权与启停�
   expect(runPinned).not.toThrow();
 });
 
-test('数据库连接绑定同一归属的凭据版本，不能复用无效引用或把旧版本自动换成新凭据', async () => {
+test('数据库连接固定同归属的凭据版本，阻止直接轮换，停用旧凭据后可单独发布新引用', async () => {
   const app = createExchangeApplication('31');
   const catalog = createCredentialCatalog(['31', '32']);
   const owner = catalog.forApp('31');
@@ -211,18 +211,31 @@ test('数据库连接绑定同一归属的凭据版本，不能复用无效引�
   await a.request(version + '/approve', {});
   const pinned = await a.request(version + '/configuration-revisions', {});
   await expect(peer.request(version + '/configuration-revisions', {})).resolves.toEqual(pinned);
-  await a.credentials.handle({
-    method: 'POST',
-    path: '/app-credentials/' + account.id + '/versions',
-    headers: new Headers(),
-    params: new URLSearchParams(),
-    signal: new AbortController().signal,
-    body: { versionNo: account.versionNo, material: { kind: 'USERNAME_PASSWORD' } }
-  });
+  const change = (action: string) =>
+    peer.credentials.handle({
+      method: 'POST',
+      path: '/app-credentials/' + account.id + '/' + action,
+      headers: new Headers(),
+      params: new URLSearchParams(),
+      signal: new AbortController().signal,
+      body: { versionNo: account.versionNo, material: { kind: 'USERNAME_PASSWORD' } }
+    });
+  expect(() => change('versions')).toThrow('固定引用');
+  expect(account).toMatchObject({ currentVersion: '1', versionNo: '1' });
+  await expect(peer.request(version + '/configuration-revisions', {})).resolves.toEqual(pinned);
+  change('disable');
   await expect(peer.request(version)).resolves.toMatchObject({ credentialsConfigured: false });
   await expect(peer.request(version + '/test', {})).resolves.toMatchObject({ status: 'FAILED' });
   await expect(peer.request(version + '/configuration-revisions', {})).rejects.toThrow();
-  const replacement = (await peer.request(route, managed)) as Fields;
+  const other = peer.credentials.handle({
+    method: 'POST',
+    path: '/app-credentials',
+    headers: new Headers(),
+    params: new URLSearchParams(),
+    signal: new AbortController().signal,
+    body: { code: 'warehouse-replacement', name: '新连接账号', material: { kind: 'USERNAME_PASSWORD' } }
+  }) as Fields;
+  const replacement = (await peer.request(route, { ...managed, credentialId: other.id })) as Fields;
   await expect(a.request('data-source-versions/' + replacement.versionId + '/test', {})).resolves.toMatchObject({
     status: 'SUCCEEDED'
   });
