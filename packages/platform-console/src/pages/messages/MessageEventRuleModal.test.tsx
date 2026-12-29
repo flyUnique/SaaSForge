@@ -113,6 +113,30 @@ it('clears the stale strategy error after applying the first trigger recommendat
   await waitFor(() => expect(screen.queryByText('请选择策略')).not.toBeInTheDocument());
 });
 
+it('keeps keyboard focus in an optional context enrichment list after adding and removing rows', async () => {
+  const trigger = {
+    kind: 'EVENT' as const, code: 'task.completed', displayName: '任务完成', sourceModule: 'task', schemaVersion: 1,
+    fields: [], templateVariables: [], eventPayloadVariables: [], conditionFields: [],
+    recommendedStrategyTypes: [], sampleVariables: {}, resolvedTemplateVariables: [],
+    availableContextEnrichers: [{
+      enricherType: 'TASK_INFO', displayName: '任务信息', sourceModule: 'task',
+      applicableTriggerCodes: ['task.completed'], requiredFields: [], variables: []
+    }]
+  };
+  render(<MessageEventRuleModal ownerScope="TENANT" open saving={false} editingRule={null}
+    triggerDefinitions={[trigger]} recipientStrategies={[]} publishedTemplateOptions={[]}
+    onCancel={vi.fn()} onSubmit={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('tab', { name: '触发与上下文' }));
+  fireEvent.mouseDown(await screen.findByRole('combobox', { name: /触发定义/ }));
+  fireEvent.click(await screen.findByText(/任务完成 .*task.completed/, { selector: '.ant-select-item-option-content' }));
+  const add = () => screen.getByRole('button', { name: /新增上下文增强/ });
+  await screen.findByRole('button', { name: /新增上下文增强/ });
+  fireEvent.click(add());
+  expect(screen.getByRole('combobox', { name: /增强器/ })).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: /删除/ }));
+  expect(add()).toHaveFocus();
+});
+
 it('routes a hidden required trigger error to its section and retains added template bindings', async () => {
   render(modal([]));
   fireEvent.change(await screen.findByLabelText('规则编码'), { target: { value: 'new_rule' } });

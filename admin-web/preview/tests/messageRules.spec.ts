@@ -40,9 +40,11 @@ test('空规则定位、触发推荐策略、增删模板和收件人后保存�
   await name.fill('任务通知验收');
   await trigger();
   await bind();
-  await button(/新增模板绑定/).click();
+  await button(/新增模板绑定/).press('Enter');
   await expect(combo(/模板编码/)).toHaveCount(2);
+  await expect(combo(/渠道/).nth(1)).toBeFocused();
   await button(/删除/).last().click();
+  await expect(combo(/渠道/)).toBeFocused();
   await expect(combo(/模板编码/)).toHaveValue('task-notice');
   await section('收件人策略');
   await expect(dialog).toContainText('任务负责人 (TASK_OWNER)');
@@ -50,7 +52,9 @@ test('空规则定位、触发推荐策略、增删模板和收件人后保存�
   await expect(dialog.getByText('请选择策略', { exact: true })).not.toBeVisible();
   await button(/新增收件人策略/).click();
   await expect(combo(/策略类型/)).toHaveCount(2);
-  await button(/删除/).last().click();
+  await expect(combo(/策略类型/).nth(1)).toBeFocused();
+  await button(/删除/).last().press('Enter');
+  await expect(combo(/策略类型/)).toBeFocused();
   await expect(combo(/策略类型/)).toHaveCount(1);
   await save.click();
   await expect(dialog).toBeHidden();

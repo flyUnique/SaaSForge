@@ -1,3 +1,4 @@
+import { useFormListFocus } from '../../shared/hooks/useFormListFocus';
 import { Alert, Button, Card, Col, ConfigProvider, Form, Row, Select, Space, Switch, Typography } from 'antd';
 import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import { useMemo, type MutableRefObject } from 'react';
@@ -56,6 +57,7 @@ export function NotificationRecipientStrategies({
   strategyEditorRefs
 }: StrategiesProps) {
   const form = Form.useFormInstance<MessageEventRuleFormValues>();
+  const listFocus = useFormListFocus();
   const strategies = Form.useWatch('recipientStrategies', form) ?? [];
   const needsAudience = strategies.some((row) =>
     isIamAudienceDefinition(availableRecipientStrategies.find((item) => item.strategyType === row?.strategyType))
@@ -108,14 +110,17 @@ export function NotificationRecipientStrategies({
                   title={`策略 #${field.name + 1}`}
                   extra={
                     fields.length > 1 ? (
-                      <Button type="link" danger icon={<MinusCircleOutlined />} onClick={() => remove(field.name)}>
+                      <Button type="link" danger icon={<MinusCircleOutlined />} onClick={() => {
+                        listFocus.removing(field.name, fields.length);
+                        remove(field.name);
+                      }}>
                         删除
                       </Button>
                     ) : null
                   }
                 >
                   <Row gutter={12}>
-                    <Col xs={24} sm={12}>
+                    <Col xs={24} sm={12} ref={listFocus.bind(field.name)}>
                       <Form.Item
                         {...field}
                         name={[field.name, 'strategyType']}
@@ -212,14 +217,16 @@ export function NotificationRecipientStrategies({
               type="dashed"
               block
               icon={<PlusOutlined />}
-              onClick={() =>
+              ref={listFocus.bind('add')}
+              onClick={() => {
+                listFocus.adding(fields.length);
                 add({
                   strategyType: '',
                   configPayload: {},
                   channels: ['SMS'],
                   required: true
-                })
-              }
+                });
+              }}
             >
               新增收件人策略
             </Button>

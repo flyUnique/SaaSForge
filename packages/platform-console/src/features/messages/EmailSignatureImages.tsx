@@ -1,3 +1,4 @@
+import { useFormListFocus } from '../../shared/hooks/useFormListFocus';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { Button, Col, Form, Input, Row, Space, Typography } from 'antd';
 import { cidPattern, insertCidImage, selectInlineImage } from './emailInlineImageHelpers';
@@ -14,6 +15,7 @@ type Props = {
 
 export function EmailSignatureImages({ target, bizId, disabled, readOnly, onPreview }: Props) {
   const form = Form.useFormInstance();
+  const imageFocus = useFormListFocus();
   const template = target === 'template';
   const list = template ? 'emailSignatureInlineImages' : 'inlineImages';
   const html = template ? 'emailSignatureContentTemplate' : 'htmlTemplate';
@@ -49,7 +51,7 @@ export function EmailSignatureImages({ target, bizId, disabled, readOnly, onPrev
                 }}
               >
                 <Row gutter={12} align="top">
-                  <Col span={21}>
+                  <Col span={21} ref={imageFocus.bind(index)}>
                     <Typography.Text strong>签名图片 {index + 1}</Typography.Text>
                     <Form.Item
                       name={[field.name]}
@@ -129,14 +131,25 @@ export function EmailSignatureImages({ target, bizId, disabled, readOnly, onPrev
                       danger
                       icon={<DeleteOutlined />}
                       aria-label={`删除签名图片 ${index + 1}`}
-                      onClick={() => remove(field.name)}
+                      onClick={() => {
+                        imageFocus.removing(index, fields.length);
+                        remove(field.name);
+                      }}
                     />
                   </Col>
                 </Row>
               </div>
             ))}
             {!readOnly && (
-              <Button icon={<PlusOutlined />} disabled={disabled || fields.length >= 5} onClick={() => add({})}>
+              <Button
+                ref={imageFocus.bind('add')}
+                icon={<PlusOutlined />}
+                disabled={disabled || fields.length >= 5}
+                onClick={() => {
+                  imageFocus.adding(fields.length);
+                  add({});
+                }}
+              >
                 新增签名图片
               </Button>
             )}

@@ -1,3 +1,4 @@
+import { useFormListFocus } from '../../shared/hooks/useFormListFocus';
 import { Alert, AutoComplete, Button, Card, Col, Form, Input, InputNumber, Row, Select, Space, Typography } from 'antd';
 import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import type { RecipientStrategyDefinition, TriggerDefinition } from '../../shared/api/notificationApi';
@@ -31,6 +32,7 @@ export function NotificationTriggerFields({
   onTriggerSelect: (value?: string) => void;
 }) {
   const form = Form.useFormInstance<MessageEventRuleFormValues>();
+  const listFocus = useFormListFocus();
   return (
     <>
       <Row gutter={12}>
@@ -125,7 +127,10 @@ export function NotificationTriggerFields({
                     size="small"
                     title={`增强 #${field.name + 1}`}
                     extra={
-                      <Button type="link" danger icon={<MinusCircleOutlined />} onClick={() => remove(field.name)}>
+                      <Button type="link" danger icon={<MinusCircleOutlined />} onClick={() => {
+                        listFocus.removing(field.name, fields.length);
+                        remove(field.name);
+                      }}>
                         删除
                       </Button>
                     }
@@ -141,7 +146,7 @@ export function NotificationTriggerFields({
                           ) ?? selectedTrigger.availableContextEnrichers?.[0];
                         return (
                           <Row gutter={12}>
-                            <Col xs={24} sm={8}>
+                            <Col xs={24} sm={8} ref={listFocus.bind(field.name)}>
                               <Form.Item
                                 {...field}
                                 name={[field.name, 'enricherType']}
@@ -207,7 +212,9 @@ export function NotificationTriggerFields({
                   type="dashed"
                   block
                   icon={<PlusOutlined />}
+                  ref={listFocus.bind('add')}
                   onClick={() => {
+                    listFocus.adding(fields.length);
                     const definition = selectedTrigger.availableContextEnrichers?.[0];
                     add(defaultContextEnrichment(definition, selectedTrigger));
                   }}

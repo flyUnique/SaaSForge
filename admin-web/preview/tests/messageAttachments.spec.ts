@@ -1,10 +1,19 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type FileChooser, type Locator, type Page } from '@playwright/test';
 import { test, openMenu, choose, switchTenant } from './console';
 import { image } from './messageImage';
 
 // Playwright's DOM snapshot script is blocked by the script-free HTML preview frame.
 // Keep screenshot traces and assert the frame's restrictions directly.
 test.use({ trace: { mode: 'retain-on-failure', snapshots: false, screenshots: true } });
+
+async function chooseMessageFile(trigger: Locator, files: Parameters<FileChooser['setFiles']>[0], key?: 'Enter') {
+  const opening = trigger.page().waitForEvent('filechooser');
+  if (key) await trigger.press(key);
+  else await trigger.click();
+  const chooser = await opening;
+  expect(chooser.isMultiple()).toBe(false);
+  await chooser.setFiles(files);
+}
 
 async function mailTemplate(page: Page, scope: 'APP' | 'TENANT' = 'TENANT') {
   await openMenu(page, '/platform/messages');
@@ -47,6 +56,57 @@ async function mailTemplate(page: Page, scope: 'APP' | 'TENANT' = 'TENANT') {
   const attach = (n: number, key: string) => field('邮件附件 ' + n + ' ' + key).and(editor.locator('input'));
   return { editor, button, click, field, combo, row, save, addFile, addImage, upload, setSignature, attach };
 }
+
+test('邮件附件和签名图片从可见按钮选文件，增删后焦点留在当前组，保存后能重开', async ({ consolePage: page }) => {
+  const { editor, button, field, row, save, addFile, setSignature, addImage, attach } = await mailTemplate(page);
+  await page.setViewportSize({ width: 390, height: 820 });
+  const source = (i: number) => editor.getByRole('combobox', { name: '邮件附件 ' + i + ' 来源' });
+  const logo = button('上传签名图片');
+  const file = button('上传附件');
+  await addFile();
+  await expect(source(1)).toBeFocused();
+  const report = { name: 'report.txt', mimeType: 'text/plain', buffer: Buffer.from('monthly-report') };
+  await chooseMessageFile(file, []);
+  await expect(editor.getByText('保存后上传')).toHaveCount(0);
+  await chooseMessageFile(file, report, 'Enter');
+  await expect(editor.getByText('保存后上传')).toHaveCount(1);
+  await addFile();
+  await expect(source(2)).toBeFocused();
+  await button('删除邮件附件 2').press('Enter');
+  await expect(source(1)).toBeFocused();
+  await expect(editor.getByText('保存后上传')).toHaveCount(1);
+  await button('删除邮件附件 1').click();
+  await expect(editor.getByRole('button', { name: /新增邮件附件/ })).toBeFocused();
+  await addFile();
+  await chooseMessageFile(file, report);
+  await setSignature();
+  await addImage();
+  await expect(logo).toBeFocused();
+  await button('插入签名图片 1 到自定义签名').click();
+  await expect(field('签名图片 1 文件编码')).toBeFocused();
+  await expect(editor).toContainText('请选择签名图片或输入文件编码');
+  await addImage();
+  await expect(logo.nth(1)).toBeFocused();
+  await chooseMessageFile(logo.nth(1), image, 'Enter');
+  await button('删除签名图片 1').click();
+  await expect(logo).toBeFocused();
+  await expect(field('签名图片 1 CID')).toHaveValue('logo');
+  await button('删除签名图片 1').click();
+  await expect(editor.getByRole('button', { name: /新增签名图片/ })).toBeFocused();
+  await addImage();
+  await chooseMessageFile(logo, image);
+  await button('插入签名图片 1 到自定义签名').click();
+  await expect(field('自定义签名模板')).toHaveValue(/cid:logo/);
+  await expect(editor.getByText('保存后上传')).toHaveCount(2);
+  await save();
+  await expect(editor).toBeHidden();
+  await page.setViewportSize({ width: 1320, height: 900 });
+  await row.getByText('编辑', { exact: true }).click();
+  await expect(attach(1, '文件编码')).toHaveValue(/^demo-/);
+  await expect(field('签名图片 1 文件编码')).toHaveValue(/^demo-/);
+  await expect(field('自定义签名模板')).toHaveValue(/cid:logo/);
+  await expect(editor.getByText('保存后上传')).toHaveCount(0);
+});
 
 test('同一封邮件先上传固定附件再绑定上下文文件，保存后两个附件均保留并能删除其中一个', async ({
   consolePage: page

@@ -1,3 +1,4 @@
+import { useFormListFocus } from '../../shared/hooks/useFormListFocus';
 import { Alert, AutoComplete, Button, Card, Col, Form, Input, Row, Select, Space, Switch, Typography } from 'antd';
 import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
 import type { MessageChannel } from '../../shared/api/notificationApi';
@@ -24,6 +25,7 @@ export function NotificationTemplateBindings({
   onEdit: () => void;
 }) {
   const form = Form.useFormInstance<{ templateBindings: MessageEventRuleTemplateBindingFormItem[] }>();
+  const listFocus = useFormListFocus();
   const watchedTemplateBindings = Form.useWatch('templateBindings', form) ?? [];
 
   function changeBindingChannel(index: number, channel: MessageChannel) {
@@ -117,14 +119,17 @@ export function NotificationTemplateBindings({
                   title={`绑定 #${field.name + 1}`}
                   extra={
                     fields.length > 1 ? (
-                      <Button type="link" danger icon={<MinusCircleOutlined />} onClick={() => remove(field.name)}>
+                      <Button type="link" danger icon={<MinusCircleOutlined />} onClick={() => {
+                        listFocus.removing(field.name, fields.length);
+                        remove(field.name);
+                      }}>
                         删除
                       </Button>
                     ) : null
                   }
                 >
                   <Row gutter={12}>
-                    <Col xs={24} sm={8}>
+                    <Col xs={24} sm={8} ref={listFocus.bind(field.name)}>
                       <Form.Item {...field} name={[field.name, 'channel']} label="渠道" rules={[{ required: true }]}>
                         <Select
                           options={channelOptions}
@@ -240,13 +245,15 @@ export function NotificationTemplateBindings({
               type="dashed"
               block
               icon={<PlusOutlined />}
-              onClick={() =>
+              ref={listFocus.bind('add')}
+              onClick={() => {
+                listFocus.adding(fields.length);
                 add({
                   channel: 'SMS',
                   templateCode: '',
                   required: true
-                })
-              }
+                });
+              }}
             >
               新增模板绑定
             </Button>

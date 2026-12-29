@@ -1,3 +1,4 @@
+import { useFormListFocus } from '../../shared/hooks/useFormListFocus';
 import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
 import {
   buildTemplateChannelConfig, editableTemplateConfig, inactiveTemplateConfigKeys, templateEditorConfigIssue
@@ -204,6 +205,7 @@ export function MessageTemplateModal({
   const emailSignatureMode = Form.useWatch('emailSignatureMode', form) ?? 'NONE';
   const emailSignatureContentValue = Form.useWatch('emailSignatureContentTemplate', form);
   const emailSignatureInlineImages = Form.useWatch('emailSignatureInlineImages', form) ?? [];
+  const attachmentFocus = useFormListFocus();
   const emailAttachments = Form.useWatch('emailAttachments', form) ?? [];
   const includesSms = channels.includes('SMS');
   const includesEmail = channels.includes('EMAIL');
@@ -922,7 +924,7 @@ export function MessageTemplateModal({
                           }}
                         >
                           <Row gutter={12} align="top">
-                            <Col span={8}>
+                            <Col span={8} ref={attachmentFocus.bind(index)}>
                               <Form.Item
                                 label="附件来源"
                                 name={[field.name, 'source']}
@@ -960,7 +962,10 @@ export function MessageTemplateModal({
                                 danger
                                 icon={<DeleteOutlined />}
                                 aria-label={`删除邮件附件 ${index + 1}`}
-                                onClick={() => remove(field.name)}
+                                onClick={() => {
+                                  attachmentFocus.removing(index, fields.length);
+                                  remove(field.name);
+                                }}
                               />
                             </Col>
                           </Row>
@@ -1083,7 +1088,11 @@ export function MessageTemplateModal({
                     {!readOnly ? (
                       <Button
                         icon={<PlusOutlined />}
-                        onClick={() => add({ source: 'STATIC_FILE', required: true })}
+                        ref={attachmentFocus.bind('add')}
+                        onClick={() => {
+                          attachmentFocus.adding(fields.length);
+                          add({ source: 'STATIC_FILE', required: true });
+                        }}
                       >
                         新增邮件附件
                       </Button>
