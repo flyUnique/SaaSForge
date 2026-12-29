@@ -596,6 +596,7 @@ function WorkbenchSession({
                   children: (
                     <div className="golden-maintenance">
                       <GoldenRuns
+                        submittedRunId={acceptedRunId}
                         runId={runId}
                         onSelectRun={setRunId}
                         canExecute={canExecute}

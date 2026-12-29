@@ -58,8 +58,17 @@ function RevisionTargets({ revisionId, mode, disabled, onChange, onForbidden, in
   const baselineEnabled = mode === 'PARSE_COMPARE' || withBaseline;
   useEffect(() => { setCandidate(initialCandidate ?? null); }, [initialCandidate]);
   useEffect(() => {
+    if (!baselineEnabled) setBaseline(null);
+  }, [baselineEnabled]);
+  useEffect(() => {
+    if (!candidate || (baselineEnabled && !baseline)) {
+      onChange(revisionId, []);
+      return;
+    }
     const compatible = (target: FileParseDebugTargetSelection) => mode === 'RULE_REPLAY' ? { ...target, templates: [] } : target;
-    onChange(revisionId, [...(candidate ? [compatible(candidate)] : []), ...(baseline && baselineEnabled ? [compatible(baseline)] : [])]);
+    const selected = [compatible(candidate)];
+    if (baselineEnabled && baseline) selected.push(compatible(baseline));
+    onChange(revisionId, selected);
   }, [candidate, baseline, baselineEnabled, mode, onChange, revisionId]);
   const candidateChanged = useCallback((next: FileParseDebugTargetSelection | null) => setCandidate(next), []);
   const baselineChanged = useCallback((next: FileParseDebugTargetSelection | null) => setBaseline(next), []);
@@ -67,6 +76,7 @@ function RevisionTargets({ revisionId, mode, disabled, onChange, onForbidden, in
     {candidate && <Alert type="info" message="已选择候选配置版本" description={`版本 ${candidate.versionId} · CAS ${candidate.rowVersion} · 内容摘要 ${candidate.contentHash}`} />}
     <GoldenTargetPicker side="CANDIDATE" mode={mode} onChange={candidateChanged} disabled={disabled} onForbidden={onForbidden} />
     {mode === 'RULE_REPLAY' && <Checkbox checked={withBaseline} disabled={disabled} onChange={event => { setWithBaseline(event.target.checked); setBaseline(null); }}>添加可选基线</Checkbox>}
+    {baselineEnabled && !baseline && <Typography.Text type="secondary">请选择基线配置版本后再提交。</Typography.Text>}
     {baselineEnabled && <GoldenTargetPicker side="BASELINE" mode={mode} onChange={baselineChanged} disabled={disabled} onForbidden={onForbidden} />}
   </Space>;
 }

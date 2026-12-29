@@ -2,7 +2,7 @@ import { ReloadOutlined } from '@ant-design/icons';
 import { Button, Empty, Space, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { ReactNode } from 'react';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   FileParseDebugRun,
   FileParseDebugSide
@@ -30,6 +30,7 @@ export type GoldenDiagnosticRenderer = (
 ) => ReactNode;
 export type GoldenRunsProps = {
   runId?: string;
+  submittedRunId?: string;
   onSelectRun: (id: string | undefined) => void;
   canExecute: boolean;
   onForbidden?: () => void;
@@ -37,7 +38,7 @@ export type GoldenRunsProps = {
   onOpenResult?: (selection: GoldenDiagnosticSelection) => void;
 };
 export function GoldenRuns(props: GoldenRunsProps) {
-  const { runId, onSelectRun, onForbidden } = props;
+  const { runId, submittedRunId, onSelectRun, onForbidden } = props;
   const [pagination, setPagination] = useState({ offset: 0, limit: 20 });
   const { offset, limit } = pagination;
   const load = useCallback(
@@ -46,9 +47,31 @@ export function GoldenRuns(props: GoldenRunsProps) {
   );
   const query = useGoldenQuery(`runs:${offset}:${limit}`, load, onForbidden);
   // Closing suspends reads while retaining the original uncertain resume command key.
-  const focus = useDrawerFocusReturn(Boolean(runId));
   const lastRunId = useRef(runId);
   if (runId) lastRunId.current = runId;
+  const { reload } = query;
+  const showNewest = useCallback(() => {
+    setPagination(current => ({ ...current, offset: 0 }));
+    reload();
+  }, [reload]);
+  const lastSubmission = useRef(submittedRunId);
+  useEffect(() => {
+    if (submittedRunId && lastSubmission.current !== submittedRunId) {
+      lastSubmission.current = submittedRunId;
+      showNewest();
+    }
+  }, [submittedRunId, showNewest]);
+
+  // Details can open from the workspace or switch to a new run after resuming.
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const returnTarget = useCallback(() => buttons.current.get(lastRunId.current ?? '') ?? refreshButton.current, []);
+  const { captureOpener, returnFocusTo } = useDrawerFocusReturn(Boolean(runId), returnTarget);
+  const closeDetail = () => {
+    const target = returnTarget();
+    if (target) captureOpener(target);
+    onSelectRun(undefined);
+  };
   const columns: ColumnsType<FileParseDebugRun> = [
     { title: '运行编号', dataIndex: 'runId', width: 190 },
     { title: '模式', dataIndex: 'mode', width: 110, render: goldenModeLabel },
@@ -90,10 +113,11 @@ export function GoldenRuns(props: GoldenRunsProps) {
           type="link"
           size="small"
           aria-label={`查看运行 ${run.runId}`}
-          onClick={(event) => {
-            focus.captureOpener(event.currentTarget);
-            onSelectRun(run.runId);
+          ref={(button) => {
+            if (button) buttons.current.set(run.runId, button);
+            else buttons.current.delete(run.runId);
           }}
+          onClick={() => onSelectRun(run.runId)}
         >
           查看
         </Button>
@@ -114,6 +138,7 @@ export function GoldenRuns(props: GoldenRunsProps) {
         toolbar={
           <Button
             icon={<ReloadOutlined />}
+            ref={refreshButton}
             aria-label="刷新运行列表"
             onClick={query.reload}
             loading={query.loading}
@@ -140,14 +165,15 @@ export function GoldenRuns(props: GoldenRunsProps) {
         <GoldenRunDetailDrawer
           key={lastRunId.current}
           {...props}
-          returnFocusTo={focus.returnFocusTo}
+          returnFocusTo={returnFocusTo}
+          onCancelled={reload}
           onSelectRun={(id) => {
-            query.reload();
+            showNewest();
             onSelectRun(id);
           }}
           runId={lastRunId.current}
           open={Boolean(runId)}
-          onClose={() => onSelectRun(undefined)}
+          onClose={closeDetail}
         />
       )}
     </Space>

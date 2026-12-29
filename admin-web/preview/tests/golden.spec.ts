@@ -437,3 +437,38 @@ test('Golden 在工作区、样本库和运行记录之间跳转把焦点交给�
   await expect(details).toBeHidden();
   await expect(button('查看运行 6105')).toBeFocused();
 });
+
+test('工作区提交后返回运行记录定位新运行，取消后同步列表并可续跑', async ({ consolePage: page }) => {
+  const { main } = await workspace(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('查看运行记录').click();
+  await button('查看运行 6105').click();
+  await button('查看执行项 6107').click();
+  await button('运行此样本').click();
+  await button('候选 Profile 批量文档解析 (demo-batch-document)').click();
+  await button('候选 PUBLISHED 1 · ID 301').click();
+  await button('提交评估').click();
+  await expect(main).toContainText('已受理运行 6110');
+  await button('运行详情').click();
+  await expect(page.getByRole('dialog', { name: '运行详情 · 6110' })).toBeVisible();
+  await button('关闭运行详情').click();
+  await expect(button('查看运行 6110')).toBeFocused();
+  await expect(button('查看运行 6110')).toBeInViewport();
+  const running = main.getByRole('row').filter({ has: button('查看运行 6108') });
+  await expect(running).toContainText('运行中');
+  await button('查看运行 6108').click();
+  await button('取消运行').click();
+  await button('确认取消').click();
+  await expect(page.getByRole('dialog')).toContainText('已取消');
+  await button('关闭运行详情').click();
+  await expect(running).toContainText('已取消');
+  await expect(running).toContainText('取消 1');
+  await expect(button('查看运行 6108')).toBeFocused();
+  await button('查看运行 6108').click();
+  await button('按原配置续跑').click();
+  const detail = page.getByRole('dialog', { name: /运行详情 · / });
+  await expect(detail).toContainText('6108 · 复用深度 1');
+  const nextId = (await detail.getByText(/^运行详情 · /).innerText()).split(' · ')[1];
+  await button('关闭运行详情').click();
+  await expect(button('查看运行 ' + nextId)).toBeFocused();
+});

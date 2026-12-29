@@ -41,6 +41,7 @@ export function GoldenRunDetailDrawer({
   open,
   onClose,
   returnFocusTo,
+  onCancelled,
   canExecute,
   onSelectRun,
   onForbidden,
@@ -51,6 +52,7 @@ export function GoldenRunDetailDrawer({
   open: boolean;
   onClose: () => void;
   returnFocusTo?: DrawerFocusReturnTarget;
+  onCancelled: () => void;
 }) {
   const query = useGoldenRun(runId, onForbidden, open);
   const mutation = useGoldenMutation(onForbidden);
@@ -171,6 +173,7 @@ export function GoldenRunDetailDrawer({
                       (signal) => cancelFileParseDebugRun(runId, signal),
                       (cancelled) => {
                         query.acceptCancelled(cancelled);
+                        onCancelled();
                         query.reload();
                       }
                     )

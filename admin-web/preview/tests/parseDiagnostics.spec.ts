@@ -812,3 +812,48 @@ test('候选配置完整编辑保护输入、放弃和重读，保存后才能�
   await expect(dialog).toBeHidden();
   await expect(edit).toBeFocused();
 });
+
+test('勾选可选基线后必须补齐版本，刷新或切换模式时目标与实际提交一致', async ({ consolePage: page }) => {
+  const main = await replayResult(page);
+  await main.getByRole('button', { name: '运行此样本' }).click();
+  const settings = page.getByRole('dialog', { name: '运行设置与提交' });
+  const button = (name: string) => settings.getByRole('button', { name, exact: true });
+  const submit = button('提交评估'),
+    optional = settings.getByRole('checkbox', { name: '添加可选基线' });
+  const mode = settings.getByRole('combobox', { name: '评估模式' });
+  const chooseVersion = async (side: string) => {
+    await button(side + ' Profile ' + demo).click();
+    await button(side + ' PUBLISHED 1 · ID 301').click();
+  };
+  await chooseVersion('候选');
+  await expect(submit).toBeEnabled();
+  await optional.check();
+  await expect(submit).toBeDisabled();
+  await chooseVersion('基线');
+  await expect(submit).toBeEnabled();
+  await button('刷新基线版本').click();
+  await expect(submit).toBeDisabled();
+  await optional.uncheck();
+  await expect(submit).toBeEnabled();
+  await choose(page, mode, '解析对比（两侧可能调用 OCR/AI）');
+  await expect(submit).toBeDisabled();
+  await expect(settings.getByText(/^已选 PUBLISHED \/ 301/)).toHaveCount(1);
+  await chooseVersion('基线');
+  await expect(submit).toBeEnabled();
+  await choose(page, mode, '规则回放（不调用外部服务）');
+  await expect(optional).not.toBeChecked();
+  await choose(page, mode, '解析对比（两侧可能调用 OCR/AI）');
+  await expect(submit).toBeDisabled();
+  await choose(page, mode, '规则回放（不调用外部服务）');
+  await optional.check();
+  await chooseVersion('基线');
+  await expect(settings.getByText(/^已选 PUBLISHED \/ 301/)).toHaveCount(2);
+  await submit.click();
+  await expect(settings).toBeHidden();
+  await main.getByRole('button', { name: '运行详情' }).click();
+  const detail = page.getByRole('dialog', { name: /运行详情 ·/ });
+  await detail.getByText('冻结来源与配置', { exact: true }).click();
+  await expect(detail.getByText('候选配置', { exact: true })).toBeVisible();
+  await expect(detail.getByText('基线配置', { exact: true })).toBeVisible();
+  await expect(detail.getByText('301', { exact: true })).toHaveCount(2);
+});

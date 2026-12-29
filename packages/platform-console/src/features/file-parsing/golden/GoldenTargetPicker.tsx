@@ -18,7 +18,7 @@ export function GoldenTargetPicker(props: Props) {
   return <Card size="small" title={`${label}精确目标`}>
     <QueryFeedback query={profiles} />
     <Space wrap>{profiles.data?.map(item => <Button key={item.profileId} disabled={disabled} onClick={() => { onChange(null); setProfile(item.profileCode); setEpoch(value => value + 1); }}>{label} Profile {item.displayName} ({item.profileCode})</Button>)}</Space>
-    {profile && <TargetVersion key={`${profile}:${epoch}:${props.mode}`} {...props} profile={profile} label={label} />}
+    {profile && <TargetVersion key={`${profile}:${epoch}`} {...props} profile={profile} label={label} />}
     <Button disabled={disabled} onClick={() => { onChange(null); setEpoch(value => value + 1); profiles.reload(); }}>刷新{label}版本</Button>
   </Card>;
 }
