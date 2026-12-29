@@ -48,13 +48,21 @@ export function useImRecords<Row>(
   cursor: (rows: Row[], previous: string) => string,
   onDenied?: () => void
 ) {
+  return useImRecordPages((query, signal) => read(id, query, signal), cursor, onDenied);
+}
+
+export function useImRecordPages<Row>(
+  read: (query: ImCursorQuery, signal: AbortSignal) => Promise<Row[]>,
+  cursor: (rows: Row[], previous: string) => string,
+  onDenied?: () => void
+) {
   const scope = useImControlScope();
   const [rows, setRows] = useState<Row[]>([]);
   const [more, setMore] = useState(false);
   const [retryPage, setRetryPage] = useState(false);
   function load(reset = false) {
     const after = reset ? '0' : cursor(rows, '0');
-    return scope.run(signal => read(id, { after, limit: 20 }, signal), next => {
+    return scope.run(signal => read({ after, limit: 20 }, signal), next => {
       setRows(previous => reset ? next : [...previous, ...next]);
       setMore(next.length > 0);
       setRetryPage(false);

@@ -464,3 +464,66 @@ test('会话首页新建后返回保留本人可见的新会话与草稿，继�
   await expect(more).toBeHidden();
   await expect(choices).toHaveCount(23);
 });
+
+test('新建抽屉取消未提交的渠道，关闭时的慢读取不能阻塞再次新建，刷新与末页留在抽屉内', async ({
+  consolePage: page
+}) => {
+  await openMenu(page, '/platform/im');
+  await page.setViewportSize({ width: 360, height: 820 });
+  const open = page.getByRole('button', { name: '新建会话', exact: true });
+  const dialog = page.getByRole('dialog', { name: '选择会话渠道' });
+  const channel = dialog.getByRole('combobox', { name: '渠道', exact: true });
+  const create = dialog.getByRole('button', { name: '创建会话', exact: true });
+  const refresh = dialog.getByRole('button', { name: '刷新渠道选项' });
+  const endpoint = /\/im\/channels\/native$/;
+  const release = await holdRead(page, endpoint);
+  await open.click();
+  await expect(channel).toBeDisabled();
+  await dialog.getByRole('button', { name: '关闭新建' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(open).toBeEnabled({ timeout: 2100 });
+  await expect(open).toBeFocused();
+  await open.click();
+  await choose(page, channel, '资料核对助手 · main');
+  await expect(create).toBeEnabled();
+  await release();
+  await expect(create).toBeEnabled();
+  await channel.press('Escape');
+  await expect(dialog).toBeHidden();
+  await open.click();
+  await expect(channel).toBeEnabled();
+  await expect(create).toBeDisabled();
+  await interrupt(page, endpoint, 'send', 'GET');
+  await refresh.click();
+  await expect(dialog.getByRole('alert')).toContainText('网络异常');
+  await expect(refresh).toBeFocused();
+  await refresh.press('Enter');
+  await expect(dialog.getByRole('alert')).toBeHidden();
+  await expect(refresh).toBeFocused();
+  const more = dialog.getByRole('button', { name: '加载更多渠道' });
+  await more.click();
+  await expect(more).toBeHidden();
+  await expect(channel).toBeFocused();
+  await choose(page, channel, '资料核对助手 · main');
+  await expect(create).toBeEnabled();
+});
+
+test('新建会话提交后关闭抽屉仍处理原回执，返回后不会重复创建', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/im');
+  await page.setViewportSize({ width: 360, height: 820 });
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  const choices = page.getByRole('button', { name: /^打开会话 · / });
+  await expect(choices).toHaveCount(2);
+  await button('新建会话').click();
+  await choose(page, page.getByRole('combobox', { name: '渠道', exact: true }), '资料核对助手 · main');
+  const release = await holdRequest(page, /\/im\/conversations$/, 'POST');
+  await button('创建会话').click();
+  await expect(button('创建会话')).toBeDisabled();
+  await button('关闭新建').click();
+  await expect(button('新建会话')).toBeDisabled();
+  await release();
+  await expect(page.getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
+  await button('返回会话列表').click();
+  await expect(choices).toHaveCount(3);
+  await expect(button('新建会话')).toBeEnabled();
+});

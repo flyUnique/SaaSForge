@@ -5,13 +5,14 @@ import { restoreOverlayFocus } from '../../shared/utils/overlayFocus';
 import { useMediaQuery } from '../../shared/hooks/useMediaQuery';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import type { KeyboardEvent } from 'react';
+import { ImNativeChannelForm } from './ImNativeChannelForm';
 import { ImShortcutHelp } from './ImShortcutHelp';
 import { useImUnkeyedRecovery } from './useImUnkeyedRecovery';
 import { parseNativeChannel } from '../../entities/im/catalog';
 import * as w from '../../shared/api/wire';
 import { ImConversationOperations } from './ImConversationOperations';
 import { useImLocalDraftLifecycle } from './useImLocalDraftLifecycle';
-import { Alert, Button, Space, Select } from 'antd';
+import { Alert, Button, Space } from 'antd';
 import { MessageOutlined, PlusOutlined, ReloadOutlined, RobotOutlined } from '@ant-design/icons';
 import { ImEmpty, ImWorkbenchHeader } from './ImWorkbenchHeader';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -95,9 +96,8 @@ function ImWorkbenchScope({ userId, canCancel, canReadActions, canManageDelivery
   const updateConversation = useCallback((conversation: ImConversation) => {
     setConversations(old => old.map(item => item.id === conversation.id ? conversation : item));
   }, []);
-  const [channels, setChannels] = useState<ImNativeChannel[]>([]); const [moreChannels, setMoreChannels] = useState(true);
-  const [channelId, setChannelId] = useState(createRecovery.snapshot?.request.channelId ?? ''); const [busy, setBusy] = useState(false);
-  const abort = useRef(new AbortController()); const cursor = useRef('0'); const channelCursor = useRef('0'); const loading = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const abort = useRef(new AbortController()); const cursor = useRef('0'); const loading = useRef(false);
   const current = () => !abort.current.signal.aborted;
   const listActions = useActionGroupFocus(busy);
 
@@ -175,24 +175,25 @@ function ImWorkbenchScope({ userId, canCancel, canReadActions, canManageDelivery
     // The parent remounts this scope on session replacement.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  async function loadChannels(reset = false) {
-    if (loading.current || busy || !availability?.canSend || !current()) return;
-    loading.current = true;
-    const isCurrent = requests.begin('loadChannels');
-    if (reset) { setChannelId(''); setChannels([]); channelCursor.current = '0'; setMoreChannels(true); }
+  async function createConversation(channel: ImNativeChannel) {
+    if (createUnknown || busy || !current()) return;
+    const request = { channelId: channel.id };
+    try { createRecovery.begin({ channel, request }); } catch (e) { setError(imError(e)); return; }
     setBusy(true); setError('');
     try {
-      const after = reset ? '0' : channelCursor.current;
-      const rows = await imApi.nativeChannels({ after, limit: 20 }, abort.current.signal);
-      if (!isCurrent()) return;
+      const result = await imApi.createConversation(request, abort.current.signal);
       if (!current()) return;
-      channelCursor.current = imCursors.ids(rows, after); setMoreChannels(rows.length > 0);
-      setChannels((old) => [...new Map([...(reset ? [] : old), ...rows].map((row) => [row.id, row])).values()]);
+      createRecovery.clear();
+      setConversations(old => [result, ...old.filter(item => item.id !== result.id)]);
+      setSelected(result.id);
+      setCreating(false);
     } catch (e) {
-      if (!isCurrent()) return; if (current() && !imAborted(e)) setError(imError(e)); }
-    finally {
-      if (isCurrent()) { loading.current = false; if (current()) setBusy(false);
+      if (current() && !imAborted(e)) {
+        setError(imError(e));
+        if (isAgentMutationRejected(e)) createRecovery.clear();
       }
+    } finally {
+      if (current()) setBusy(false);
     }
   }
   const visibleConversations = operationsOnly
@@ -247,31 +248,14 @@ function ImWorkbenchScope({ userId, canCancel, canReadActions, canManageDelivery
     {availability && !canList && <Alert type="info" message="当前应用与租户未开放会话读取，或缺少读取权限" />}
     {canList && <>
       {creating && <Drawer rootClassName="im-workbench" title="选择会话渠道" open onClose={() => setCreating(false)} extra={<Button type="text" onClick={() => setCreating(false)}>关闭新建</Button>}>
-        <div className="im-form">
-          {feedback}
-          <p className="im-help">选择已启用的渠道，开始一段新的会话。</p>
-          <label className="im-field">渠道 <Select loading={busy} disabled={busy || createUnknown} aria-label="渠道" value={(channelId) || undefined} onChange={(value = '') => setChannelId(value)} style={{ width: '100%' }} showSearch optionFilterProp="label" placeholder="请选择" notFoundContent="暂无可用选项" allowClear options={[...channels.map((item) => ({ value: item.id, label: `${item.name} · ${item.alias}` }))]} /></label>
-          {!channels.length && !busy && !error && <Alert type="info" message="暂无可用原生渠道" description={availability.canManageChannels
-            ? <>请先配置并启用原生渠道，再刷新渠道选项。<Button href="/platform/im/channels">配置原生渠道</Button></>
-            : '请联系管理员配置并启用原生渠道，然后刷新渠道选项。'} />}
-          <Space wrap><Button disabled={busy || createUnknown} onClick={() => { void loadChannels(true); }}>刷新渠道选项</Button>
-          {moreChannels && <Button disabled={busy} onClick={() => { void loadChannels(); }}>加载更多渠道</Button>}</Space>
-          <Button type="primary" disabled={!channelId || busy || createUnknown || Boolean(createRecovery.error)} onClick={() => {
-            const channel = channels.find(item => item.id === channelId);
-            if (!channel || createUnknown || busy) return;
-            const request = { channelId: channel.id };
-            try { createRecovery.begin({ channel, request }); } catch (e) { setError(imError(e)); return; }
-            setBusy(true); setError('');
-            void imApi.createConversation(request, abort.current.signal).then((result) => { if (current()) { createRecovery.clear(); setConversations(old => [result, ...old.filter(item => item.id !== result.id)]); setSelected(result.id); setCreating(false); } })
-              .catch((e) => { if (current() && !imAborted(e)) { setError(imError(e)); if (isAgentMutationRejected(e)) createRecovery.clear(); } })
-              .finally(() => { if (current()) setBusy(false); });
-          }}>创建会话</Button>
-        </div>
+        {feedback}
+        <ImNativeChannelForm canManage={availability.canManageChannels} saving={busy} locked={createUnknown || Boolean(createRecovery.error)}
+          create={channel => { void createConversation(channel); }} />
       </Drawer>}
       <div className={operationsOnly ? undefined : `im-chat-shell${selected ? ' has-selection' : ''}`}>
       <aside {...listActions.group} className="im-conversation-list" aria-label="会话列表" aria-busy={busy}>
         {!operationsOnly && <header className="im-list-header"><div><h1>会话</h1><p>与 Agent 开始协作</p></div><Space size={0}>{!selected && <ImShortcutHelp />}<Button ref={listRefreshButton} type="text" icon={<ReloadOutlined aria-hidden="true" />} aria-label="刷新会话列表" title="刷新会话列表" loading={busy} onClick={() => { void load('refresh'); }} /></Space></header>}
-        {!operationsOnly && availability.canSend && <Button className="im-new-conversation" icon={<PlusOutlined aria-hidden="true" />} disabled={busy || createUnknown || Boolean(createRecovery.error)} onClick={() => { setCreating(true); if (!channels.length) void loadChannels(); }}>新建会话</Button>}
+        {!operationsOnly && availability.canSend && <Button className="im-new-conversation" icon={<PlusOutlined aria-hidden="true" />} disabled={busy || createUnknown || Boolean(createRecovery.error)} onClick={() => { setError(''); setCreating(true); }}>新建会话</Button>}
       {!visibleConversations.length && !busy && more !== undefined && !error && (
         <ImEmpty description={operationsOnly
           ? more ? '本批没有当前指派给你的人工会话，可继续扫描' : '暂无指派给你的人工会话'
