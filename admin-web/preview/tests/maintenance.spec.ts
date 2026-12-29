@@ -26,9 +26,20 @@ test('缓存覆盖草稿发布、历史恢复生成新草稿，切换全局策�
   await expect(row).toContainText('已发布');
   await history.getByRole('button', { name: '查看版本 1' }).click();
   await history.getByText('恢复为新版本', { exact: true }).click();
-  await page.getByText('确认恢复并创建新版本').click();
+  const resume = await holdRead(page, /\/metadata-changes\/CACHE_POLICY\/[^/]+\/versions$/);
+  const close = history.getByRole('button', { name: '关闭' }).first();
+  try {
+    await page.getByText('确认恢复并创建新版本').click();
+    await expect(page.getByRole('dialog', { name: /恢复版本/ })).toBeHidden();
+    await expect(history.getByRole('button', { name: '查看版本 1' })).toHaveCount(0);
+    await expect(history.getByRole('button', { name: '关闭' })).toHaveCount(1);
+    await close.focus();
+  } finally {
+    await resume();
+  }
   await expect(history.getByRole('button', { name: '查看版本 3' })).toBeVisible();
-  await history.getByRole('button', { name: '关闭' }).click();
+  await expect(close).toBeFocused();
+  await close.click();
   await expect(row).toContainText('有待发布草稿');
   await main.getByText('全局策略', { exact: true }).click();
   await expect(row).toContainText('已发布');
@@ -366,6 +377,7 @@ test('缓存删除后定位删除前版本，取消恢复保留删除状态，�
     await expect(confirm).toHaveCount(0);
   };
   await publish();
+  await expect(remove).toBeFocused();
   await expect(history).toContainText('当前已删除');
   await button(/查看删除前版本/).click();
   await expect(history).toContainText('30 秒');
@@ -373,20 +385,28 @@ test('缓存删除后定位删除前版本，取消恢复保留删除状态，�
   await restore.click();
   const accept = page.getByRole('button', { name: '确认恢复并创建新版本' });
   await expect(accept).toBeVisible();
+  const confirm = page.getByRole('dialog', { name: '恢复版本 1 的内容' });
+  const verifyCancel = await watchVisibleDialog(confirm);
   await page.keyboard.press('Escape');
   await expect(accept).toHaveCount(0);
+  await verifyCancel();
   await expect(restore).toBeFocused();
   await remove.click();
   await expect(history).toContainText('当前已删除');
   await button(/查看删除前版本/).click();
   await restore.click();
+  const verifyRestore = await watchVisibleDialog(confirm);
   await accept.click();
-  await button('查看版本 3').click();
+  await expect(button('查看版本 3')).toBeFocused();
+  await verifyRestore();
+  await expect(button('查看版本 3')).toBeInViewport();
   await expect(history).toContainText('30 秒');
   await button(/恢复来源.*版本 1/).click();
   await expect(restore).toBeEnabled();
   await button('查看版本 3').click();
   await publish();
+  await expect(button('查看版本 3')).toBeFocused();
+  await expect(button('查看版本 3')).toContainText('当前生效');
   await button('关闭').click();
   await expect(open).toBeFocused();
   await expect(row).toContainText('已发布');

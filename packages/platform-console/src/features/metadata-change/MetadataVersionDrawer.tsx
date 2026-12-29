@@ -2,6 +2,7 @@ import { ConsolePagination } from '../../shared/design/ConsolePagination';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../shared/design/DetailDrawer';
+import { useDialogTarget } from '../../shared/hooks/useDialogTarget';
 import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { ApiError } from '../../shared/api/httpClient';
 import { Alert, Button, Checkbox, Empty, Modal, Space, Spin, Tag, Typography } from 'antd';
@@ -56,7 +57,8 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
   const [detailLoading, setDetailLoading] = useState(false);
   const [comparing, setComparing] = useState(false);
   const [restoring, setRestoring] = useState(false);
-  const [restoreTarget, setRestoreTarget] = useState<MetadataRevision>();
+  const { value: restoreTarget, open: confirmingRestore, show: confirmRestore, close: closeRestore,
+    afterClose: afterRestoreClose } = useDialogTarget<MetadataRevision>();
   const [refresh, setRefresh] = useState(0);
   const [tab, setTab] = useState('content');
   const generation = useRef(0);
@@ -73,7 +75,7 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
     const request = ++generation.current;
     ++detailRequest.current; ++compareRequest.current;
     setVersions([]); setSelected(undefined); setReferences({}); setComparison(undefined);
-    setError(undefined); setDetailLoading(false); setComparing(false); setRestoreTarget(undefined); setTab('content');
+    setError(undefined); setDetailLoading(false); setComparing(false); closeRestore(); setTab('content');
     if (!open) return;
     setLoading(true);
     void dataSource.list({ scope, resourceType, resourceKey, appId, tenantId }, { pageNo: page, pageSize: 20 })
@@ -91,14 +93,15 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
       .catch(failure => { if (request === generation.current) setError(historyError(failure, '元数据版本加载失败，请重试')); })
       .finally(() => { if (request === generation.current) setLoading(false); });
     return () => { generation.current = request + 1; };
-  }, [open, scope, resourceType, resourceKey, appId, tenantId, page, refresh, dataSource]);
+  }, [open, scope, resourceType, resourceKey, appId, tenantId, page, refresh, dataSource, closeRestore]);
 
   // A confirmed action or retry replaces its trigger. Leave an intentional focus change alone.
   useEffect(() => {
-    if (!focusAfterReload.current || loading) return;
+    // The version list may finish while the restore dialog is still closing.
+    if (!focusAfterReload.current || loading || restoreTarget) return;
     focusAfterReload.current = false;
     focusDrawerResult(error ? retryButton.current : selectedButton.current ?? versionHeading.current);
-  }, [loading, selected, error]);
+  }, [loading, selected, error, restoreTarget]);
 
   // Resolve provenance independently of the visible page. A source failure does not hide the version itself.
   useEffect(() => {
@@ -116,7 +119,7 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
   }, [selected?.restoredFromRevisionId, selected?.predecessorId, selected?.operation, versions, scope, resourceType, resourceKey, appId, tenantId, dataSource]);
 
   function selectRevision(revision: MetadataRevision) {
-    ++detailRequest.current; setDetailLoading(false); setSelected(revision); setError(undefined); setTab('content'); setRestoreTarget(undefined);
+    ++detailRequest.current; setDetailLoading(false); setSelected(revision); setError(undefined); setTab('content'); closeRestore();
   }
   async function viewRevision(id: string) {
     const known = versions.find(row => row.id === id) ?? references[id];
@@ -125,7 +128,7 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
     setDetailLoading(true); setError(undefined);
     try {
       const revision = await dataSource.get(identity, id);
-      if (session === generation.current && request === detailRequest.current) { setSelected(revision); setTab('content'); setRestoreTarget(undefined); }
+      if (session === generation.current && request === detailRequest.current) { setSelected(revision); setTab('content'); closeRestore(); }
     } catch { if (session === generation.current && request === detailRequest.current) setError('版本内容加载失败，请重试'); }
     finally { if (session === generation.current && request === detailRequest.current) setDetailLoading(false); }
   }
@@ -159,12 +162,12 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
     return Boolean(onRestore && !revision.current && revision.operation !== 'DELETE' && revision.snapshot && revision.canRestore);
   }
   async function restore() {
-    if (!restoreTarget || !canRestore(restoreTarget) || !onRestore || restoring) return;
+    if (!confirmingRestore || !restoreTarget || !canRestore(restoreTarget) || !onRestore || restoring) return;
     const session = generation.current; setRestoring(true); setError(undefined);
     try {
       await onRestore(restoreTarget.id);
-      if (session === generation.current) { setRestoreTarget(undefined); setPage(1); reloadVersions(); }
-    } catch (failure) { if (session === generation.current) { setRestoreTarget(undefined); setError(failure instanceof Error ? failure.message : '恢复失败，请重试'); } }
+      if (session === generation.current) { closeRestore(); setPage(1); reloadVersions(); }
+    } catch (failure) { if (session === generation.current) { closeRestore(); setError(failure instanceof Error ? failure.message : '恢复失败，请重试'); } }
     finally { if (session === generation.current) setRestoring(false); }
   }
   const scopeLabel = { APP: '应用范围', TENANT: '租户范围', GLOBAL: '全局范围' }[scope];
@@ -180,16 +183,16 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
             : presentation?.restoreUnavailableMessages?.[selected.restoreUnavailableReason ?? '']
               ?? (selected.restoreUnavailableReason && !/^[A-Z0-9_]+$/.test(selected.restoreUnavailableReason) ? selected.restoreUnavailableReason : undefined)
               ?? (!onRestore ? '当前入口未开放恢复操作。' : '该版本暂不支持恢复，请通过所属资源的管理入口操作。')}</p></div>
-    {canRestore(selected) && <Button type="primary" disabled={detailLoading} loading={restoring} onClick={() => setRestoreTarget(selected)}>恢复为新版本</Button>}
+    {canRestore(selected) && <Button type="primary" disabled={detailLoading} loading={restoring} onClick={() => confirmRestore(selected)}>恢复为新版本</Button>}
   </div>;
   return <>
     <Drawer open={open} returnFocusTo={returnFocusTo} onClose={() => {
       // Escape can reach the drawer while the confirmation is still taking focus.
       if (restoring) return;
-      if (restoreTarget) setRestoreTarget(undefined);
+      if (confirmingRestore) closeRestore();
       else onClose();
     }} title={`${versionTitle} · ${resourceKey}`}
-      width={960} rootClassName="metadata-version-drawer" footer={footer}>
+      width={960} rootClassName="metadata-version-drawer" footer={loading && !selected ? null : footer}>
       <div className="metadata-version-layout">
         <aside className="metadata-version-sidebar" aria-label="版本历史">
           <div className="metadata-version-sidebar-heading"><h3>版本历史</h3><Typography.Text type="secondary">{total} 条记录</Typography.Text></div>
@@ -269,8 +272,8 @@ function VersionBrowser({ open, identity, onClose, returnFocusTo, onRestore, pre
         </section>
       </div>
     </Drawer>
-    <Modal open={Boolean(restoreTarget)} keyboard={!restoring} title={restoreTarget ? `恢复${versionLabel(restoreTarget)} 的内容` : '恢复历史内容'}
-      onCancel={() => { if (!restoring) setRestoreTarget(undefined); }} onOk={() => void restore()} confirmLoading={restoring}
+    <Modal open={confirmingRestore} destroyOnHidden afterClose={afterRestoreClose} keyboard={!restoring} title={restoreTarget ? `恢复${versionLabel(restoreTarget)} 的内容` : '恢复历史内容'}
+      onCancel={() => { if (!restoring) closeRestore(); }} onOk={() => void restore()} confirmLoading={restoring}
       okText="确认恢复并创建新版本" cancelText="取消" width={640} closable={!restoring} maskClosable={!restoring} cancelButtonProps={{ disabled: restoring }}>
       <Alert type="info" showIcon message="将历史内容保存为新的最新编辑版本" description="不会删除现有历史，也不会跳过资源的审核和发布流程。请核对以下恢复内容。" />
       <div className="metadata-version-confirm"><MetadataVersionContent snapshot={restoreTarget?.snapshot} presentation={presentation} showRaw={false} /></div>

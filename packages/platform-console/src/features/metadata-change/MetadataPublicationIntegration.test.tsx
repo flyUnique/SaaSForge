@@ -31,5 +31,7 @@ it('publishes selected history and refreshes both authoritative history and owni
   await waitFor(() => expect(onPublished).toHaveBeenCalledWith('81'));
   await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   expect(await screen.findAllByText('当前生效')).not.toHaveLength(0);
-  await waitFor(() => expect(screen.getByRole('heading', { name: /版本 · sample/ })).toHaveFocus());
+  const current = await screen.findByRole('button', { name: '查看版本 1' });
+  expect(current).toHaveAttribute('aria-current', 'true');
+  await waitFor(() => expect(current).toHaveFocus());
 });
