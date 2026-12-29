@@ -190,7 +190,13 @@ test('历史检查区分尚未读取和已有详情，切到未运行分支清�
   await expect(retryEvent).toBeVisible();
   await expect(history).not.toContainText('已有事件已保留');
   await retryEvent.click();
-  await expect(history.getByText(/^#1 RUN_STARTED/)).toBeVisible();
+  const firstEvent = history.getByText(/^#1 RUN_STARTED/);
+  await expect(firstEvent).toBeFocused();
+  await expect(firstEvent).toBeInViewport();
+  await firstEvent.press('Enter');
+  await expect(history.locator('details[open]').filter({ hasText: 'RUN_STARTED' })).toContainText('"input"');
+  await firstEvent.press('Space');
+  await expect(history.locator('details[open]').filter({ hasText: 'RUN_STARTED' })).toHaveCount(0);
   const node = history.getByRole('combobox', { name: '历史节点' });
   const record = history.getByRole('combobox', { name: '节点执行记录' });
   await choose(page, node, '填写申请 · collect');
@@ -204,13 +210,16 @@ test('历史检查区分尚未读取和已有详情，切到未运行分支清�
   await expect(retryNode).toBeVisible();
   await expect(history).not.toContainText('已保留上次详情');
   await retryNode.click();
-  await expect(history).toContainText('历史节点详情：review / 2003');
+  const nodeFacts = history.getByRole('heading', { name: '历史节点详情：review / 2003', exact: true });
+  await expect(nodeFacts).toBeFocused();
+  await expect(nodeFacts).toBeInViewport();
   await interrupt(page, /\/workflows\/runs\/2\/runtime\/nodes\/2003$/, 'send', 'GET');
   await history.getByText('刷新运行').click();
   await expect(history).toContainText('已保留上次详情');
   await expect(history).toContainText('历史节点详情：review / 2003');
-  await retryNode.click();
+  await retryNode.press('Enter');
   await expect(retryNode).toHaveCount(0);
+  await expect(nodeFacts).toBeFocused();
   await expect(history.getByText(/^#1 RUN_STARTED/)).toHaveCount(1);
 });
 
@@ -259,6 +268,16 @@ test('历史列表加载失败可从空状态重试，翻页失败再点下一�
   await expect(history).toContainText('运行 1 读取失败，请重试');
   await history.getByRole('button', { name: '重试运行' }).click();
   await expect(history).toContainText('当前展示：运行 1 · 历史版本 v1');
+  const refreshRun = history.getByRole('button', { name: '刷新运行' });
+  await expect(refreshRun).toBeFocused();
+  await interrupt(page, /\/workflows\/runs\/1\/runtime\/summary$/, 'send', 'GET');
+  await refreshRun.press('Enter');
+  const retryRun = history.getByRole('button', { name: '重试运行' });
+  await expect(retryRun).toBeFocused();
+  await expect(history).toContainText('已保留上次结果');
+  await retryRun.press('Enter');
+  await expect(retryRun).toHaveCount(0);
+  await expect(refreshRun).toBeFocused();
 });
 
 test('画布加载较晚也不抢走历史下拉的焦点，选择运行后能继续操作画布', async ({ consolePage: page }) => {
@@ -512,3 +531,102 @@ for (const width of [390, 657, 1280]) {
     await expect(main).toContainText('已保存');
   });
 }
+
+test('历史运行清除选中时移除对应事实和告警，慢请求不能留下空编号或盖回原选择', async ({ consolePage: page }) => {
+  const { button } = await designer(page, true);
+  await button('检查历史运行').click();
+  const history = page.getByRole('complementary', { name: '历史运行检查' });
+  const run = history.getByRole('combobox', { name: '历史运行' });
+  const select = history.locator('.ant-select').filter({ has: page.getByRole('combobox', { name: '历史运行' }) });
+  const pick = async (id: string) => {
+    await run.press('ArrowDown');
+    await (await selectMenu(page, run)).getByTitle(new RegExp('^' + id + ' · v1 · ')).click();
+  };
+  const cleared = async () => {
+    await select.hover();
+    await select.locator('.ant-select-clear').click();
+    await expect(history).toContainText('选择一次运行开始检查');
+    await expect(history).not.toContainText(/正在读取运行|当前展示|历史节点详情|运行事件|读取失败/);
+    await expect(run).toBeFocused();
+  };
+  await pick('2');
+  await expect(history).toContainText('运行事件 · 2');
+  for (const width of [657, 360]) {
+    await page.setViewportSize({ width, height: 740 });
+    await expect(history).toContainText('历史节点详情：review / 2003');
+    await expect(history).toContainText('画布已显示该次运行路径');
+    const body = history.locator('.workflow-run-inspector-body');
+    await expect.poll(() => body.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  const next = history.getByRole('button', { name: '下一页运行' });
+  const prev = history.getByRole('button', { name: '上一页运行' });
+  await next.press('Enter');
+  await expect(prev).toBeFocused();
+  await expect(history).toContainText('2（已选运行）');
+  await expect(history).toContainText('历史节点详情：review / 2003');
+  await prev.press('Enter');
+  await expect(next).toBeFocused();
+  await page.setViewportSize({ width: 657, height: 989 });
+  await cleared();
+  const resume = await holdRead(page, /\/workflows\/runs\/1\/runtime\/summary$/);
+  try {
+    await pick('1');
+    await expect(history).toContainText('正在读取运行 1');
+    await cleared();
+  } finally {
+    await resume();
+  }
+  await interrupt(page, /\/workflows\/runs\/3\/runtime\/summary$/, 'send', 'GET');
+  await pick('3');
+  await expect(history).toContainText('运行 3 读取失败');
+  await cleared();
+  await pick('2');
+  await expect(history).toContainText('当前展示：运行 2 · 历史版本 v1');
+  await expect(history).not.toContainText('运行 1 读取失败');
+});
+
+test('历史检查窄屏分页、失败重试和刷新保持面板内的操作位置，慢翻页不抢回焦点', async ({ consolePage: page }) => {
+  const { button } = await designer(page, true);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await button('检查历史运行').click();
+  const history = page.getByRole('complementary', { name: '历史运行检查' });
+  const action = (name: string) => history.getByRole('button', { name, exact: true });
+  const next = action('下一页运行');
+  const prev = action('上一页运行');
+  const refresh = action('刷新列表');
+  const retry = action('重试列表');
+  const close = action('收起历史检查');
+  const scope = /\/workflows\/runs$/;
+  await expect(next).toBeEnabled();
+  await next.press('Enter');
+  await expect(history).toContainText('第 2 / 2 页');
+  await expect(prev).toBeFocused();
+  await expect(prev).toBeInViewport();
+  await expect(refresh).toBeInViewport({ ratio: 0.98 });
+  await interrupt(page, scope, 'send', 'GET');
+  await prev.press('Enter');
+  await expect(history).toContainText('第 1 页运行读取失败');
+  await expect(retry).toBeFocused();
+  await retry.press('Enter');
+  await expect(history).toContainText('第 1 / 2 页');
+  await expect(next).toBeFocused();
+  await refresh.press('Enter');
+  await expect(refresh).toBeEnabled();
+  await expect(refresh).toBeFocused();
+  const resume = await holdRead(page, scope);
+  try {
+    await next.press('Enter');
+    await expect(refresh).toBeDisabled();
+    await page.keyboard.press('Shift+Tab');
+    await expect(history.getByRole('combobox', { name: '历史运行' })).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(close).toBeFocused();
+  } finally {
+    await resume();
+  }
+  await expect(history).toContainText('第 2 / 2 页');
+  await expect(close).toBeFocused();
+  await close.press('Escape');
+  await expect(history).toBeHidden();
+  await expect(button('检查历史运行')).toBeFocused();
+});

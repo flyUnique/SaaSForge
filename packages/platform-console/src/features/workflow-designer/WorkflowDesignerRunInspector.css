@@ -28,7 +28,7 @@
 .workflow-run-inspector-heading h5.ant-typography { margin: 0; font-size: 16px; font-weight: 500; }
 .workflow-run-inspector-body { padding: 12px; overflow: auto; overscroll-behavior: contain; }
 .workflow-run-inspector-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.workflow-run-inspector-body, .workflow-run-inspector-facts, .workflow-run-inspector-node-detail,
+.workflow-run-inspector-body, .workflow-run-inspector-section, .workflow-run-inspector-facts, .workflow-run-inspector-node-detail,
 .workflow-run-inspector-events, .workflow-run-inspector-attempt { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .workflow-run-inspector-field { display: flex; flex: 1 1 230px; min-width: 0; flex-direction: column; gap: 4px; }
 .workflow-run-inspector-data-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

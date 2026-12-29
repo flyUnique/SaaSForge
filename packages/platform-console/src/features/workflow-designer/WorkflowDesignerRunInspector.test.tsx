@@ -184,6 +184,23 @@ describe('WorkflowDesignerRunInspector', () => {
     expect(screen.getByText(/run-1-first-output/)).toBeInTheDocument();
   });
 
+  it('clears the overlay, run facts and pending selection together and ignores the late reply', async () => {
+    const view = mount();
+    const user = await selectRun();
+    await screen.findByText(/run-1-first-output/);
+    const pending = deferred<WorkflowRunRuntime>();
+    api.getWorkflowRunSummary.mockReturnValueOnce(pending.promise);
+    const select = screen.getByRole('combobox', { name: '历史运行' });
+    await selectWorkflowOption(select, /^run-2 ·/);
+    await screen.findByText(/正在读取运行 run-2/);
+    await user.click(select.closest('.ant-select')!.querySelector('.ant-select-clear')!);
+    expect(screen.getByText('选择一次运行开始检查')).toBeInTheDocument();
+    expect(screen.queryByText(/正在读取运行|run-1-first-output|当前展示|运行事件/)).not.toBeInTheDocument();
+    await act(async () => { pending.resolve(runtime('run-2')); });
+    expect(screen.queryByText(/当前展示|历史节点详情/)).not.toBeInTheDocument();
+    expect(view.onRuntimeChange).toHaveBeenLastCalledWith(undefined);
+  });
+
   it('clears private history on session switch and ignores pending work from the previous session', async () => {
     const old = deferred<WorkflowRunRuntime>();
     api.getWorkflowRunSummary.mockReturnValue(old.promise);
@@ -207,6 +224,16 @@ describe('WorkflowDesignerRunInspector', () => {
     expect(await screen.findByText(/事件读取失败/)).toBeInTheDocument();
     expect(screen.getByText(/FIRST_EVENT/)).toBeInTheDocument();
     expect(api.getWorkflowRunEvents).toHaveBeenLastCalledWith('run-1', 3, 50);
+    const retry = screen.getByRole('button', { name: '重试事件' });
+    expect(retry).toHaveFocus();
+    api.getWorkflowRunEvents.mockResolvedValueOnce({
+      events: [4, 5].map(sequence => ({ sequence, eventType: 'NEXT_EVENT', payload: {}, occurredAt: '2026-09-08T00:00:00Z' })),
+      nextSequence: 5, hasMore: false
+    });
+    await user.keyboard('{Enter}');
+    expect(await screen.findByText(/#4 NEXT_EVENT/)).toHaveFocus();
+    expect(screen.getByText(/FIRST_EVENT/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '加载更多事件' })).not.toBeInTheDocument();
   });
 
   it('refreshes the selected node facts together with the selected run', async () => {

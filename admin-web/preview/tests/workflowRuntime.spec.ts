@@ -363,8 +363,16 @@ test('超过五十条运行事件时，执行记录和历史检查均从上次�
     const retry = area.getByRole('button', { name: view === '执行记录' ? '重试加载事件' : '重试事件' });
     await expect(retry).toBeEnabled();
     await expect(rows).toHaveCount(50);
-    await retry.click();
+    await expect(retry).toBeFocused();
+    await retry.press('Enter');
     await expect(area.getByText(/^#\d+ RUN_COMPLETED/)).toHaveCount(1);
+    if (view === '历史检查') {
+      const firstNew = area.getByText(/^#51 /);
+      await expect(firstNew).toBeFocused();
+      await expect(firstNew).toBeInViewport();
+      await firstNew.press('Enter');
+      await expect(area.locator('details[open] summary')).toContainText('#51 ');
+    }
     await expect(more).toHaveCount(0);
     const sequence = (await rows.allTextContents()).map((text) => Number(text.match(/^#(\d+)/)?.[1]));
     expect(sequence.length).toBeGreaterThan(50);
