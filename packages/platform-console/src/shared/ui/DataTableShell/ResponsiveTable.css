@@ -5,6 +5,12 @@
   scroll-margin-block-start: 12px;
 }
 
+/* Leave room for the keyboard outline next to fixed drawer and dialog footers. */
+.responsive-table .ant-table-pagination > li,
+.responsive-table .ant-table-pagination input {
+  scroll-margin-block: 8px;
+}
+
 .responsive-table .responsive-table__shortcut {
   position: absolute;
   inset-inline-start: 8px;

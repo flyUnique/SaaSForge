@@ -595,3 +595,81 @@ test('执行详情复制应用 ID 被拒绝时可选取完整值，重试后收�
   await expect(input).toBeHidden();
   await close();
 });
+
+test('窄屏授权分页用键盘往返时页码保持可见，鼠标翻页回到结果区，草稿按角色和筛选保留选择', async ({
+  consolePage: page
+}) => {
+  await openMenu(page, '/platform/tenant-app-initialization');
+  await page.setViewportSize({ width: 657, height: 989 });
+  const trigger = page.locator('main').getByRole('button', { name: '配置版本' });
+  await trigger.click();
+  const editor = page.getByRole('dialog', { name: /发布新版本/ });
+  const tab = (name: string) => editor.getByRole('tab', { name, exact: true }).click();
+  await tab('角色定义');
+  const keyword = editor.getByRole('textbox', { name: '查找角色编码 / 名称 / 用户类型 / 说明' });
+  await keyword.fill('超级管理');
+  await editor.getByLabel('选择角色 超级管理员（SUPER_ADMIN）').check();
+  await keyword.clear();
+  await expect(editor.getByLabel('选择角色 成员（MEMBER）')).toBeChecked();
+  await tab('权限授权');
+  const role = editor.getByRole('combobox', { name: '当前授权角色' });
+  await choose(page, role, '超级管理员（SUPER_ADMIN）');
+  const search = editor.getByRole('textbox', { name: '查找权限编码 / 名称 / 资源 / 动作' });
+  const setPage = editor.getByRole('checkbox', { name: '全选本页记录' });
+  const read = editor.getByLabel('选择权限 读取数据集（bi:dataset:read）');
+  const dashboard = editor.getByLabel('选择权限 查看数据驾驶舱（bi:dashboard:view）');
+  await expect(dashboard).not.toBeChecked();
+  await search.fill('bi:');
+  await read.check();
+  await search.fill('工作流运行');
+  await setPage.check();
+  await expect(editor).toContainText('已勾选 4 条角色权限授权');
+  await search.clear();
+  await expect(read).toBeChecked();
+  const first = editor.getByRole('listitem', { name: '1', exact: true });
+  const last = editor.getByRole('listitem', { name: '9', exact: true });
+  const keyboard = async (item: typeof first) => {
+    await item.press('Enter');
+    await expect(item).toHaveClass(/ant-pagination-item-active/);
+    await expect(item).toBeFocused();
+    await expect(item).toBeInViewport({ ratio: 0.95 });
+    await expect
+      .poll(() =>
+        item.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return el.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+        })
+      )
+      .toBe(true);
+  };
+  await keyboard(last);
+  await setPage.check();
+  await expect(editor).toContainText('已勾选 9 条角色权限授权');
+  await keyboard(first);
+  // The whole focus outline should clear the fixed drawer footer.
+  await expect
+    .poll(() =>
+      first.evaluate((el) => {
+        const bounds = el.getBoundingClientRect();
+        const panel = el.closest('.ant-drawer-body');
+        return (panel?.getBoundingClientRect().bottom ?? 0) - bounds.bottom;
+      })
+    )
+    .toBeGreaterThanOrEqual(5);
+  await expect(read).toBeChecked();
+  await expect(setPage).toHaveJSProperty('indeterminate', true);
+  await last.click();
+  await expect(editor.getByLabel('选择权限 数据接入（data-exchange:job:read）')).toBeInViewport();
+  await expect(setPage).toBeChecked();
+  await first.click();
+  await expect(read).toBeInViewport();
+  await choose(page, role, '成员（MEMBER）');
+  await expect(read).not.toBeChecked();
+  await expect(dashboard).toBeChecked();
+  await editor.getByRole('button', { name: '取消发布' }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await expect(editor).toContainText('1 角色定义');
+  await expect(editor).toContainText('1 权限授权');
+});

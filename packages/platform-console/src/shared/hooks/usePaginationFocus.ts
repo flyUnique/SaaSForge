@@ -16,18 +16,44 @@ export function pageControl(target: EventTarget, container: HTMLElement) {
   }
 }
 
+function selectedPage(container: HTMLElement) {
+  const selector = container.matches('.responsive-table') ? '.ant-table-pagination' : ':scope > .ant-pagination';
+  return container.querySelector(selector)?.querySelector<HTMLElement>('.ant-pagination-item-active, .ant-pagination-simple-pager input');
+}
+
+function revealPageControl(container: HTMLElement, control: HTMLElement) {
+  if (!container.isConnected || container.closest('[hidden], [inert], [aria-hidden="true"]')) return;
+  const doc = container.ownerDocument;
+  const active = doc.activeElement;
+  if (active !== control && active !== doc.body && active !== container) return;
+  // Returning from a short final page can move a still-focused page number below a drawer footer.
+  const target = active === control && !control.matches('[aria-disabled="true"], :disabled')
+    ? control : selectedPage(container);
+  if (!target) return;
+  if (target !== active) target.focus({ preventScroll: true });
+  if (doc.activeElement === target) target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+}
+
 /** Ant removes tabIndex from the previous/next control when it reaches a boundary.
- * A server-paged list may also remove the entire pager. Restore only lost keyboard focus. */
+ * A server-paged list may also remove the entire pager. Keep keyboard paging in view unless focus moved elsewhere. */
 export function usePaginationFocus(current: number | undefined, loading: boolean) {
   const pending = useRef<{ container: HTMLElement; control: HTMLElement; from: number }>();
 
   function onKeyDownCapture(event: KeyboardEvent<HTMLDivElement>) {
     const view = event.currentTarget.ownerDocument.defaultView;
-    if (!current || event.key !== 'Enter' || !view || !(event.target instanceof view.HTMLElement)) return;
+    if (event.key !== 'Enter' || !view || !(event.target instanceof view.HTMLElement)) return;
     const jump = event.target.matches('.ant-pagination-options-quick-jumper input') &&
       ownsPager(event.currentTarget, event.target);
     if (jump || pageControl(event.target, event.currentTarget)) {
-      pending.current = { container: event.currentTarget, control: event.target, from: current };
+      const { currentTarget: container, target: control } = event;
+      if (current) pending.current = { container, control, from: current };
+      else {
+        // A client-paged Ant table updates its own rows without rerendering the wrapper.
+        const before = selectedPage(container);
+        view.requestAnimationFrame(() => {
+          if (selectedPage(container) !== before) revealPageControl(container, control);
+        });
+      }
     }
   }
 
@@ -46,12 +72,7 @@ export function usePaginationFocus(current: number | undefined, loading: boolean
     }
     pending.current = undefined;
     if (!current || current === from) return;
-    const active = doc.activeElement;
-    const disabled = active === control && control.matches('[aria-disabled="true"]');
-    if (active !== doc.body && active !== container && !disabled) return;
-    const selector = container.matches('.responsive-table') ? '.ant-table-pagination' : ':scope > .ant-pagination';
-    const pager = container.querySelector(selector);
-    pager?.querySelector<HTMLElement>('.ant-pagination-item-active, .ant-pagination-simple-pager input')?.focus();
+    revealPageControl(container, control);
   }, [current, loading]);
 
   return onKeyDownCapture;
