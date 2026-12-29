@@ -42,3 +42,39 @@ it('locks the form and all three out-of-form JSON editors during the actual save
   for (const button of screen.getAllByRole('button', { name: /删除/ })) expect(button).toBeDisabled();
   await act(async () => finish());
 });
+
+it.each([[1, 31], [15, 14]])('keeps rapid arrow navigation from day %i to day %i after deferred positioning', (before, after) => {
+  vi.useFakeTimers();
+  try {
+    const change = vi.fn();
+    renderWithDesign(<ReportScheduleTiming value={`0 5 16 ${before} * *`} onChange={change} />);
+    const day = screen.getByRole('combobox', { name: '每月执行日' });
+    act(() => day.focus());
+    fireEvent.keyDown(day, { key: 'ArrowDown', which: 40, keyCode: 40 });
+    fireEvent.keyDown(day, { key: 'ArrowUp', which: 38, keyCode: 38 });
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(change).not.toHaveBeenCalled();
+    fireEvent.keyDown(day, { key: 'Enter', which: 13, keyCode: 13 });
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(change).toHaveBeenCalledWith(`0 5 16 ${after} * *`);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('confirms the selected day without jumping to the first option before positioning', () => {
+  vi.useFakeTimers();
+  try {
+    const change = vi.fn();
+    renderWithDesign(<ReportScheduleTiming value="0 5 16 15 * *" onChange={change} />);
+    const day = screen.getByRole('combobox', { name: '每月执行日' });
+    act(() => day.focus());
+    fireEvent.keyDown(day, { key: 'ArrowDown', which: 40, keyCode: 40 });
+    fireEvent.keyDown(day, { key: 'Enter', which: 13, keyCode: 13 });
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(change).not.toHaveBeenCalled();
+    expect(day).toHaveAttribute('aria-expanded', 'false');
+  } finally {
+    vi.useRealTimers();
+  }
+});

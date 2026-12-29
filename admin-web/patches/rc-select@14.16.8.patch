@@ -56,3 +56,109 @@ diff --git a/lib/BaseSelect/index.js b/lib/BaseSelect/index.js
 -        if (!mobile && !popupElement.contains(document.activeElement)) {
 +        if (!mobile && !popupElement.contains(active)) {
            var _selectorRef$current3;
+diff --git a/es/OptionList.js b/es/OptionList.js
+--- a/es/OptionList.js
++++ b/es/OptionList.js
+@@ -106,3 +106,9 @@
+     setActiveIndex = _React$useState2[1];
++  // A fast key starts from the selected option even before its deferred positioning runs.
++  var pendingIndex = React.useRef(-1);
++  var keyboardIndex = function keyboardIndex() {
++    return pendingIndex.current === -1 ? activeIndex : pendingIndex.current;
++  };
+   var setActive = function setActive(index) {
++    pendingIndex.current = -1;
+     var fromKeyboard = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : false;
+@@ -142,3 +148,3 @@
+      */
+-    var timeoutId = setTimeout(function () {
++    var selectedIndex = function selectedIndex() {
+       if (!multiple && open && rawValues.size === 1) {
+@@ -146,3 +152,3 @@
+         // Scroll to the option closest to the searchValue if searching.
+-        var index = memoFlattenOptions.findIndex(function (_ref2) {
++        return memoFlattenOptions.findIndex(function (_ref2) {
+           var data = _ref2.data;
+@@ -150,6 +156,11 @@
+         });
+-        if (index !== -1) {
+-          setActive(index);
+-          scrollIntoView(index);
+-        }
++      }
++      return -1;
++    };
++    pendingIndex.current = selectedIndex();
++    var timeoutId = setTimeout(function () {
++      var index = pendingIndex.current;
++      if (index !== -1) {
++        setActive(index);
++        scrollIntoView(index);
+       }
+@@ -163,2 +174,3 @@
+     return function () {
++      pendingIndex.current = -1;
+       return clearTimeout(timeoutId);
+@@ -207,3 +219,3 @@
+               if (offset !== 0) {
+-                var nextActiveIndex = getEnabledActiveIndex(activeIndex + offset, offset);
++                var nextActiveIndex = getEnabledActiveIndex(keyboardIndex() + offset, offset);
+                 scrollIntoView(nextActiveIndex);
+@@ -220,3 +232,3 @@
+               // value
+-              var item = memoFlattenOptions[activeIndex];
++              var item = memoFlattenOptions[keyboardIndex()];
+               if (item && !(item !== null && item !== void 0 && (_item$data = item.data) !== null && _item$data !== void 0 && _item$data.disabled) && !overMaxCount) {
+diff --git a/lib/OptionList.js b/lib/OptionList.js
+--- a/lib/OptionList.js
++++ b/lib/OptionList.js
+@@ -115,3 +115,9 @@
+     setActiveIndex = _React$useState2[1];
++  // A fast key starts from the selected option even before its deferred positioning runs.
++  var pendingIndex = React.useRef(-1);
++  var keyboardIndex = function keyboardIndex() {
++    return pendingIndex.current === -1 ? activeIndex : pendingIndex.current;
++  };
+   var setActive = function setActive(index) {
++    pendingIndex.current = -1;
+     var fromKeyboard = arguments.length > 1 && arguments[1] !== undefined ? arguments[1] : false;
+@@ -151,3 +157,3 @@
+      */
+-    var timeoutId = setTimeout(function () {
++    var selectedIndex = function selectedIndex() {
+       if (!multiple && open && rawValues.size === 1) {
+@@ -155,3 +161,3 @@
+         // Scroll to the option closest to the searchValue if searching.
+-        var index = memoFlattenOptions.findIndex(function (_ref2) {
++        return memoFlattenOptions.findIndex(function (_ref2) {
+           var data = _ref2.data;
+@@ -159,6 +165,11 @@
+         });
+-        if (index !== -1) {
+-          setActive(index);
+-          scrollIntoView(index);
+-        }
++      }
++      return -1;
++    };
++    pendingIndex.current = selectedIndex();
++    var timeoutId = setTimeout(function () {
++      var index = pendingIndex.current;
++      if (index !== -1) {
++        setActive(index);
++        scrollIntoView(index);
+       }
+@@ -172,2 +183,3 @@
+     return function () {
++      pendingIndex.current = -1;
+       return clearTimeout(timeoutId);
+@@ -216,3 +228,3 @@
+               if (offset !== 0) {
+-                var nextActiveIndex = getEnabledActiveIndex(activeIndex + offset, offset);
++                var nextActiveIndex = getEnabledActiveIndex(keyboardIndex() + offset, offset);
+                 scrollIntoView(nextActiveIndex);
+@@ -229,3 +241,3 @@
+               // value
+-              var item = memoFlattenOptions[activeIndex];
++              var item = memoFlattenOptions[keyboardIndex()];
+               if (item && !(item !== null && item !== void 0 && (_item$data = item.data) !== null && _item$data !== void 0 && _item$data.disabled) && !overMaxCount) {
