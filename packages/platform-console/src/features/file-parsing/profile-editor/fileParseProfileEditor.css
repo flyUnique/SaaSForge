@@ -13,6 +13,14 @@
 .file-parse-profile-flow-summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 16px; margin-bottom: 12px; background: var(--ant-color-fill-quaternary, #fafafa); border-radius: 8px; }
 @media (max-width: 767px) {
   .file-parse-profile-stage-layout { grid-template-columns: minmax(0, 1fr); }
+  .file-parse-profile-partitions.ant-menu-horizontal { display: flex; }
+  .file-parse-profile-partitions.ant-menu-horizontal > .ant-menu-item {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-inline: 2px;
+    text-align: center;
+  }
+  .file-parse-profile-partitions.ant-menu-horizontal > .ant-menu-item::after { inset-inline: 6px; }
 }
 @media (max-width: 575px) {
   .management-workspace__footer .file-parse-profile-footer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }

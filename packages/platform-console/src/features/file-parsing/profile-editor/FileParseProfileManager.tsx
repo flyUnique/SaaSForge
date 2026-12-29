@@ -934,7 +934,15 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
     description={detail?.profileCode}
     onBack={() => void navigation.onBack()} backLabel={returningToDetail ? '返回来源页面' : '返回列表'} backDisabled={detailInteraction.pending}
     footer={workspaceFooter}
-    navigation={mode === 'editor' && detail ? <Menu aria-label="配置分区" mode={mobile ? 'horizontal' : 'inline'} selectedKeys={[detailPage]} items={profileEditorPages.map((key, index) => ({ key, label: profileEditorPageTitles[index], disabled: detailInteraction.pending }))} onClick={({ key }) => setDetailPage(key as FileParseProfileEditorPage)} /> : undefined}
+    navigation={mode === 'editor' && detail ? <Menu
+      className="file-parse-profile-partitions" aria-label="配置分区"
+      mode={mobile ? 'horizontal' : 'inline'} disabledOverflow={mobile}
+      selectedKeys={[detailPage]}
+      items={profileEditorPages.map((key, index) => ({
+        key, label: profileEditorPageTitles[index], disabled: detailInteraction.pending
+      }))}
+      onClick={({ key }) => setDetailPage(key as FileParseProfileEditorPage)}
+    /> : undefined}
     actions={mode === 'detail' && canWrite && detail ? <Button ref={draftAction} type="primary" onClick={() => openWorkspace('editor')}>编辑配置</Button> : undefined}>
     {editorBody}
   </ManagementWorkspace>;

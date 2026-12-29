@@ -1460,3 +1460,51 @@ test('内容类型筛选只接受注册值，跨页清空定位，键盘与鼠�
   await expect(types).toBeVisible();
   await expect(drawer.locator('.ant-select-selection-item-content')).toHaveText(['image/png', 'application/pdf']);
 });
+
+test('完整编辑在窄屏直接切换四个配置分区，回到输入策略及取消离开时保留草稿', async ({ consolePage: page }) => {
+  const { main, fullEditor, edit, drawer } = await editBatchProfile(page, true, 360);
+  await fullEditor();
+  const menu = main.getByRole('menu', { name: '配置分区' });
+  const section = (name: string) => menu.getByRole('menuitem', { name, exact: true });
+  const pages = main.getByLabel('最大页数');
+  await main.getByRole('button', { name: '创建草稿' }).click();
+  await pages.fill('58');
+  const names = ['质量与留存', '输出结构', '阶段处理', '输入策略'];
+  for (const width of [360, 320, 657, 960, 360]) {
+    await page.setViewportSize({ width, height: 820 });
+    for (const label of names) {
+      const item = section(label);
+      await expect(item).toBeVisible();
+      await expect.poll(() => item.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    if (width < 768) {
+      await expect
+        .poll(() =>
+          section('质量与留存').evaluate((el) => {
+            const row = el.closest('[role=menu]')!.getBoundingClientRect();
+            return Math.abs(row.right - el.getBoundingClientRect().right);
+          })
+        )
+        .toBeLessThanOrEqual(1);
+    }
+    await expect.poll(() => main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  }
+  for (const label of names) {
+    await section(label).click();
+    await expect(section(label)).toHaveClass(/\bant-menu-item-selected\b/);
+    await expect(main.getByRole('region', { name: label + '配置' })).toBeVisible();
+  }
+  await expect(pages).toHaveValue('58');
+  const back = main.getByRole('button', { name: '返回列表' });
+  await back.click();
+  await page.getByText('继续编辑', { exact: true }).click();
+  await expect(back).toBeFocused();
+  await expect(pages).toHaveValue('58');
+  await back.click();
+  await page.getByRole('button', { name: '离开', exact: true }).click();
+  await edit.click();
+  await expect(drawer.getByLabel('最大页数')).toHaveValue('20');
+  await drawer.getByText('取消', { exact: true }).click();
+  await expect(drawer).toBeHidden();
+  await expect(edit).toBeFocused();
+});
