@@ -292,22 +292,31 @@ test('新建 Skill、发布、停用，废弃另一项待发布版本并删除�
   await view('check-skill');
   await expect(section).toContainText('检查数据的格式');
   await action('发布所选版本').click();
+  const picker = section.getByRole('combobox', { name: '查看 Skill 版本' });
   await expect(section).toContainText('r1 · 已发布');
+  await expect(picker).toBeFocused();
   await action('停用所选版本').click();
+  await expect(section.getByRole('group', { name: '引用检查' })).toBeFocused();
   await action('取消操作').click();
+  await expect(action('停用所选版本')).toBeFocused();
   await action('停用所选版本').click();
   await change('停用');
   await expect(section).toContainText('已退役');
+  await expect(picker).toBeFocused();
   await action('关闭').first().click();
   await view('office-20');
   await action('废弃所选版本').click();
   await change('废弃');
   await expect(section).toContainText('已废弃');
+  await expect(picker).toBeFocused();
+  await expect(picker).toBeInViewport();
   await action('关闭').first().click();
+  await expect(find('office-20').getByRole('button', { name: '版本与正文' })).toBeFocused();
   await view('office-21');
   await action('删除空目录').click();
   await change('删除');
   await expect(find('office-21')).toHaveCount(0);
+  await expect(main.getByRole('region', { name: 'Agent Skill' })).toBeFocused();
 });
 
 test('MCP 连接、认证和出站规则、模拟工具发现、暂存和单独发布', async ({ consolePage: page }) => {
@@ -534,10 +543,12 @@ test('工作室已绑定技能时检查引用，普通停用受阻，安全退�
   await act('继续安全退役').click();
   await act('取消').click();
   await expect(reason).toHaveValue('模拟资源不可用，复核所有引用');
+  await expect(act('继续安全退役')).toBeFocused();
   await act('继续安全退役').click();
   await act('确认安全退役').click();
   await expect(drawer).toContainText('已退役');
   await expect(act('安全退役')).toHaveCount(0);
+  await expect(drawer.getByRole('combobox', { name: '查看 Skill 版本' })).toBeFocused();
   await act('关闭').first().click();
   await expect(drawer).toBeHidden();
   const submit = async (message: string) => {

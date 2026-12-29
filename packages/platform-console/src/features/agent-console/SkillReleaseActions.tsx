@@ -1,5 +1,5 @@
 import { Alert, Button, Input, Space, Typography } from 'antd';
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type {
   AgentSkillRelease, AgentSkillRetirementImpact, AgentSkillSummary, SkillLifecycleTarget,
   SkillOperationIntent, SkillOperationReceipt
@@ -26,9 +26,9 @@ type Props = {
   busy: boolean;
   reason: string;
   onReason: (value: string) => void;
-  onBegin: () => (attached: boolean) => void;
+  onBegin: (trigger: HTMLElement) => (attached: boolean) => void;
   onEditing: (value: boolean) => void;
-  onPublish: () => Promise<void>;
+  onPublish: (trigger: HTMLElement) => Promise<void>;
   onComplete: (receipt: SkillOperationReceipt) => Promise<void>;
   onStale: (explanation?: string) => Promise<void>;
 };
@@ -70,6 +70,24 @@ export function SkillReleaseActions({
 
   const [retryReason, setRetryReason] = useState<string>();
 
+  const started = useRef<Action>();
+  const actions = useRef<Partial<Record<Action, HTMLElement | null>>>({});
+  const notice = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (target) {
+      (feedback.current ?? notice.current)?.focus();
+      return;
+    }
+    const action = started.current;
+    started.current = undefined;
+    if (action) actions.current[action]?.focus();
+  }, [target]);
+
+  function actionButton(action: Action, label: string, disabled = false) {
+    return <Button ref={node => { actions.current[action] = node; }} danger
+      disabled={busy || disabled} onClick={() => start(action)}>{label}</Button>;
+  }
+
   async function check(next: SkillLifecycleTarget, page = 1) {
     feedback.current?.focus();
     const current = requests.begin('impact');
@@ -101,6 +119,7 @@ export function SkillReleaseActions({
       setPending(existing);
       setRetryReason(undefined);
       setRetry(false);
+      started.current = action;
       setTarget(existing ?? next);
       onEditing(true);
       if (!existing && release) void check(next);
@@ -130,9 +149,9 @@ export function SkillReleaseActions({
     setError(missing ? '暂未查到回执，请稍后再查。重试时须使用原操作原因。' : '暂时无法核对结果，请稍后再查。');
   }
 
-  async function lookup(intent: SkillOperationIntent) {
+  async function lookup(intent: SkillOperationIntent, trigger: HTMLElement) {
     const current = requests.begin('write');
-    const finish = onBegin();
+    const finish = onBegin(trigger);
     try {
       const result = await reconcileSkillOperation(intent);
       if (current()) await onComplete(result);
@@ -147,7 +166,7 @@ export function SkillReleaseActions({
     && !reason.includes('\0')
     && (target.action === 'DELETE_EMPTY' ? !error || retry : target.action === 'ABANDON' ? impact?.canAbandon : impact?.canRetire);
 
-  async function submit() {
+  async function submit(trigger: HTMLElement) {
     if (!target || !ready) return;
     const action = target.action;
     const label = skillActionNames[action];
@@ -164,7 +183,7 @@ export function SkillReleaseActions({
       danger: true, okText: `确认${label}`, canRetry: () => false, getErrorMessage: operationError,
       onConfirm: async () => {
         const current = requests.begin('write');
-        const finish = onBegin();
+        const finish = onBegin(trigger);
         setError(undefined);
         setImpact(undefined);
         try {
@@ -195,22 +214,22 @@ export function SkillReleaseActions({
   return <Space direction="vertical" style={{ width: '100%' }}>
     {!target && <Space wrap>
       {release && publish && <>
-        <Button disabled={busy || release.status !== 'STAGED'} onClick={() => void onPublish()}>发布所选版本</Button>
-        <Button danger disabled={busy || release.status !== 'ACTIVE'} onClick={() => start('RETIRE')}>停用所选版本</Button>
+        <Button disabled={busy || release.status !== 'STAGED'} onClick={event => void onPublish(event.currentTarget)}>发布所选版本</Button>
+        {actionButton('RETIRE', '停用所选版本', release.status !== 'ACTIVE')}
       </>}
       {release && manage && release.status === 'STAGED' &&
-        <Button danger disabled={busy} onClick={() => start('ABANDON')}>废弃所选版本</Button>}
+        actionButton('ABANDON', '废弃所选版本')}
       {release && security && release.status === 'ACTIVE' &&
-        <Button danger disabled={busy} onClick={() => start('SECURITY_RETIRE')}>安全退役</Button>}
-      {!release && remove && <Button danger disabled={busy} onClick={() => start('DELETE_EMPTY')}>删除空目录</Button>}
+        actionButton('SECURITY_RETIRE', '安全退役')}
+      {!release && remove && actionButton('DELETE_EMPTY', '删除空目录')}
     </Space>}
-    {target && <>
+    {target && <div ref={notice} tabIndex={-1}>
       <Alert type={target.action === 'RETIRE' ? 'info' : 'warning'} showIcon
         message={skillActionNames[target.action] + (release ? ' r' + release.releaseNo : '空目录')}
         description={consequence[target.action]} />
       {pending && <Alert type="warning" message="操作结果待核对" description={`请求标识 ${pending.idempotencyKey}`}
-        style={{ overflowWrap: 'anywhere' }} action={<Button disabled={busy || checking} onClick={() => void lookup(pending)}>查询操作结果</Button>} />}
-    </>}
+        style={{ overflowWrap: 'anywhere' }} action={<Button disabled={busy || checking} onClick={event => void lookup(pending, event.currentTarget)}>查询操作结果</Button>} />}
+    </div>}
     {target && release && (!pending || retry) ? <div ref={feedback} tabIndex={-1} role="group" aria-label="引用检查">
       {error && <Alert type="error" message={error} showIcon />}
       {checking && <div role="status">正在检查版本引用和在途执行…</div>}
@@ -225,7 +244,7 @@ export function SkillReleaseActions({
           disabled={busy} readOnly={Boolean(pending && retryReason)} onChange={event => onReason(event.target.value)} />
       </label>
       {reason.includes('\0') && <div role="alert">请移除操作原因中的空字符。</div>}
-      <Button danger type="primary" disabled={!ready} onClick={() => void submit()}>
+      <Button danger type="primary" disabled={!ready} onClick={event => void submit(event.currentTarget)}>
         继续{skillActionNames[target.action]}
       </Button>
     </>}

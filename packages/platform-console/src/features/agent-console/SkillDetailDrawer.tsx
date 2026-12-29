@@ -1,5 +1,5 @@
 import { Alert, Button, Select, Space, Typography } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 
 import type { AgentSkillContentPreview, AgentSkillDetail } from '../../entities/agent/types';
 import {
@@ -8,6 +8,7 @@ import {
   publishAgentSkillRelease
 } from '../../shared/api/agentApi';
 import { useConfirmAction, useFeedback } from '../../shared/design/useFeedback';
+import { captureOverlayOpener } from '../../shared/hooks/useOverlayFocusRestore';
 import { usePermission } from '../permissions/usePermission';
 import type { SkillOperationReceipt } from '../../entities/agent/types';
 import { DetailDrawer } from '../../shared/design/DetailDrawer';
@@ -93,7 +94,21 @@ function SkillDetail({ definitionId, initialReleaseId, allowManagement, onClose,
   // Keep its reason in this drawer, and keep an already submitted write single-flight.
   useEffect(() => { setEditing(false); }, [writable, manage, publish, security, remove]);
 
-  function beginOperation() {
+  // A successful mutation remounts the keyed action editor before its confirmation closes.
+  const versionPicker = useRef<ComponentRef<typeof Select>>(null);
+  const restoreAction = useRef<ReturnType<typeof captureOverlayOpener>>();
+  function rememberAction(trigger: HTMLElement) {
+    restoreAction.current = captureOverlayOpener(trigger, () => versionPicker.current?.nativeElement.querySelector('input'));
+  }
+  useEffect(() => {
+    if (busy || !restoreAction.current) return;
+    const restore = restoreAction.current;
+    restoreAction.current = undefined;
+    restore();
+  }, [busy, selected]);
+
+  function beginOperation(trigger: HTMLElement) {
+    rememberAction(trigger);
     const current = requests.begin('operation');
     setWriting(true);
     return (attached: boolean) => {
@@ -175,8 +190,9 @@ function SkillDetail({ definitionId, initialReleaseId, allowManagement, onClose,
     }
   }
 
-  async function publishRelease() {
+  async function publishRelease(trigger: HTMLElement) {
     if (!validRelease || !publish || !writable || busy || selected.status !== 'STAGED') return;
+    rememberAction(trigger);
     const current = requests.begin('write');
     requests.invalidate('detail');
     setPublishing(true);
@@ -222,7 +238,7 @@ function SkillDetail({ definitionId, initialReleaseId, allowManagement, onClose,
             resourceKey: detail.definition.definitionId
           }} onPublished={() => void refresh()} />}
           {detail.releases.length === 0 ? <Typography.Text type="secondary">暂无版本</Typography.Text> : (
-            <Select<string> aria-label="查看 Skill 版本" style={{ width: '100%' }}
+            <Select<string> ref={versionPicker} aria-label="查看 Skill 版本" style={{ width: '100%' }}
               value={selected?.releaseId} placeholder="请选择版本" disabled={busy || editing}
               onChange={id => void switchRelease(id)}
               options={detail.releases.map(release => ({
