@@ -1,6 +1,6 @@
 import { PrinterOutlined, ShareAltOutlined } from '@ant-design/icons';
 import { Alert, Button, Space, Typography } from 'antd';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 
 import type { ReportTablePageRow } from '../../../../entities/reporting/snapshotTypes';
 import type { PageResult } from '../../../../shared/api/pageTypes';
@@ -21,6 +21,17 @@ export function OperationSummaryRenderer({ manifest, slotAccessor, commands, con
   }
   const tables = Object.entries(slotAccessor.tableSlots);
   const metrics = Object.entries(slotAccessor.scalarSlots);
+  const [ready, setReady] = useState(() => new Set<string>());
+  const markReady = useCallback((key: string, loaded: boolean) => {
+    setReady(previous => {
+      if (previous.has(key) === loaded) return previous;
+      const next = new Set(previous);
+      if (loaded) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+  const printable = !slotAccessor.paged || tables.every(([key]) => ready.has(key));
   const canPrint = capabilities.includes('PRINT') && !!commands.print;
   const canPdf = capabilities.includes('PDF') && !!commands.exportPdf;
   const canPng = capabilities.includes('IMAGE') && !!commands.exportPng;
@@ -31,7 +42,7 @@ export function OperationSummaryRenderer({ manifest, slotAccessor, commands, con
       {hasActions && <Space wrap className="operation-summary-actions">
         {canPdf && <Button onClick={() => void invoke(commands.exportPdf)}>PDF</Button>}
         {canPng && <Button onClick={() => void invoke(commands.exportPng)}>PNG</Button>}
-        {canPrint && <Button icon={<PrinterOutlined aria-hidden />} aria-label="打印" title="打印当前视图" onClick={() => void invoke(commands.print)}>打印</Button>}
+        {canPrint && <Button icon={<PrinterOutlined aria-hidden />} aria-label="打印" disabled={!printable} title={printable ? '打印当前视图' : '明细加载完成后可打印'} onClick={() => void invoke(commands.print)}>打印</Button>}
         {commands.share && <Button icon={<ShareAltOutlined aria-hidden />} aria-label="分享" onClick={() => void invoke(commands.share)}>分享</Button>}
       </Space>}
     </header>}
@@ -43,12 +54,13 @@ export function OperationSummaryRenderer({ manifest, slotAccessor, commands, con
     </div>}
     {!metrics.length && !tables.length && <Typography.Text type="secondary">{options.emptyText}</Typography.Text>}
     {tables.map(([key, table]) => <SummaryTable key={`${manifest.executionId}:${key}`}
-      slotKey={key} table={table} accessor={slotAccessor} options={options} canPrint={canPrint} />)}
+      slotKey={key} table={table} accessor={slotAccessor} options={options} canPrint={canPrint} markReady={markReady} />)}
   </section>;
 }
 
-function SummaryTable({ slotKey, table, accessor, options, canPrint }: {
+function SummaryTable({ slotKey, table, accessor, options, canPrint, markReady }: {
   canPrint: boolean;
+  markReady: (key: string, ready: boolean) => void;
   slotKey: string;
   table: ReportRendererSlotAccessor['tableSlots'][string];
   accessor: ReportRendererSlotAccessor;
@@ -79,18 +91,23 @@ function SummaryTable({ slotKey, table, accessor, options, canPrint }: {
   const schema = 'columns' in table ? table.columns.map(column => column.columnKey) : [];
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const pending = loading || (accessor.paged && !page && !error);
-  return <section aria-label={`${slotKey} 明细`} className="operation-summary-table">
+  useLayoutEffect(() => {
+    markReady(slotKey, !pending && !error);
+  }, [markReady, slotKey, pending, error]);
+
+  return <section tabIndex={-1} aria-label={`${slotKey} 明细`} className="operation-summary-table">
     <header>
       {options.showSlotTitles && <h2>{slotKey}</h2>}
       {!pending && <Typography.Text type="secondary">共 {total} 行</Typography.Text>}
     </header>
-    {error && <Alert type="error" message={error} action={<Button aria-label="重试" onClick={() => setAttempt(value => value + 1)}>重试</Button>} />}
     {pending ? <span role="status">加载中</span> : !error && (rows.length > 0
       ? <ReportDetailTable label={`${slotKey} 表格滚动区域`} rows={rows} schema={schema} compact={options.density === 'COMPACT'} />
       : <Typography.Text type="secondary">{options.emptyText}</Typography.Text>)}
     {canPrint && totalPages > 1 && <Typography.Text type="secondary">打印只包含当前页明细。</Typography.Text>}
-    <ReportDetailPager page={{ pageNo, totalPages, hasNext: error ? false : page?.hasNext }}
-      loading={pending} onChange={setPageNo} />
+    <ReportDetailPager page={{ pageNo, totalPages, hasNext: page?.hasNext }}
+      loading={pending} error={error}
+      onRetry={() => { setLoading(true); setAttempt(value => value + 1); }}
+      onChange={next => { if (accessor.paged) setLoading(true); setPageNo(next); }} />
   </section>;
 }
 

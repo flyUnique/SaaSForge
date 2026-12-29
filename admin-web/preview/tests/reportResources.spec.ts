@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { test, choose, openMenu, selectMenu } from './console';
+import { holdRead, interrupt } from './mockTransport';
+import { test, choose, openMenu, selectMenu, expectReadyButton } from './console';
 import { changeDatasetStatus } from './datasets';
 import { startReport, publishAndRun, firstSheetXml } from './reportDesigner';
 
@@ -207,6 +208,13 @@ test('自定义页面使用第二版经营汇总，校验唯一排序，运行�
   const preview = page.getByRole('region', { name: '用户呈现预览' });
   await expect(preview).toContainText('按地区列示订单');
   await expect(preview).toContainText('共 6 行');
+  const previewTable = preview.getByRole('region', { name: 'lines 明细' });
+  const previewNext = previewTable.getByRole('button', { name: '下一页' });
+  await previewNext.press('Enter');
+  await expect(previewTable).toContainText(/西南.*123.*华北.*152/);
+  await previewNext.press('Enter');
+  await expect(previewTable).toContainText(/华南.*187.*华东.*213/);
+  await expectReadyButton(previewTable.getByRole('button', { name: '上一页' }));
   await btn('返回设计').click();
   await publishAndRun(page);
   async function pages(tab: Page) {
@@ -217,14 +225,31 @@ test('自定义页面使用第二版经营汇总，校验唯一排序，运行�
     await expect(table).toContainText(/西北.*85.*华中.*115/);
     await expect(table).not.toContainText('华东');
     await expect(prev).toBeDisabled();
-    await next.click();
+    const print = tab.getByRole('button', { name: '打印', exact: true });
+    const endpoint = /\/slots\/lines$/;
+    const resume = await holdRead(tab, endpoint);
+    await next.press('Enter');
+    await expect(table.getByRole('status')).toBeVisible();
+    await expect(print).toBeDisabled();
+    await expect(next).toBeDisabled();
+    await resume();
     await expect(table).toContainText(/西南.*123.*华北.*152/);
-    await next.click();
+    await expectReadyButton(next);
+    await interrupt(tab, endpoint, 'response', 'GET');
+    await tab.keyboard.press('Enter');
+    await expect(table.getByRole('alert')).toBeVisible();
+    await expect(table).not.toContainText('西南');
+    await expect(print).toBeDisabled();
+    const retry = table.getByRole('button', { name: '重试' });
+    await expectReadyButton(retry);
+    await tab.keyboard.press('Enter');
     await expect(table).toContainText(/华南.*187.*华东.*213/);
     await expect(next).toBeDisabled();
-    await prev.click();
+    await expectReadyButton(prev);
+    await tab.keyboard.press('Enter');
     await expect(table).toContainText(/西南.*123.*华北.*152/);
-    const print = tab.getByRole('button', { name: '打印', exact: true });
+    await expectReadyButton(prev);
+    await expect(print).toBeEnabled();
     await tab.evaluate(() => {
       window.print = () => {
         document.body.dataset.printed = 'true';

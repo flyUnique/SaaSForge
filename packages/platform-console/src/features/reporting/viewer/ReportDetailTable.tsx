@@ -1,4 +1,5 @@
-import { Button, Space, Table, Typography } from 'antd';
+import { usePageStepFocus } from '../../../shared/hooks/usePageStepFocus';
+import { Alert, Button, Space, Table, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 
 import type { ReportScalar } from '../../../entities/reporting/formulaTypes';
@@ -34,15 +35,31 @@ export function ReportDetailTable({ rows, schema, label, compact = true }: {
   </div>;
 }
 
-export function ReportDetailPager({ page, onChange, loading }: {
+export function ReportDetailPager({ page, onChange, loading = false, error, retryLabel = '重试', onRetry }: {
   loading?: boolean;
   page: { pageNo: number; totalPages: number; hasNext?: boolean };
   onChange: (next: number) => void;
+  error?: string;
+  retryLabel?: string;
+  onRetry?: () => void;
 }) {
-  if (page.totalPages <= 1) return null;
-  return <Space size={6} className="report-detail-pager">
-    <Button disabled={loading || page.pageNo <= 1} onClick={() => onChange(page.pageNo - 1)}>上一页</Button>
-    <Typography.Text aria-live="polite">{page.pageNo} / {page.totalPages}</Typography.Text>
-    <Button disabled={loading || page.hasNext === false || page.pageNo >= page.totalPages} onClick={() => onChange(page.pageNo + 1)}>下一页</Button>
+  const { pager } = usePageStepFocus(loading);
+  const multiple = page.totalPages > 1;
+  if (!multiple && !error) return null;
+  return <Space wrap {...pager} size={6} className="report-detail-pager">
+    {error && <Alert type="error" message={error} action={
+      <Button disabled={loading} aria-label={retryLabel} onClick={event => {
+        // A successful single-page retry removes the entire pager.
+        if (!multiple) event.currentTarget.closest<HTMLElement>('section[tabindex], [role="group"][tabindex]')?.focus();
+        if (onRetry) onRetry();
+        else onChange(page.pageNo);
+      }}>{retryLabel}</Button>
+    } />}
+    {multiple && <>
+      <Button disabled={loading || page.pageNo <= 1} onClick={() => onChange(page.pageNo - 1)}>上一页</Button>
+      <Typography.Text aria-live="polite">{page.pageNo} / {page.totalPages}</Typography.Text>
+      <Button disabled={loading || !!error || page.hasNext === false || page.pageNo >= page.totalPages}
+        onClick={() => onChange(page.pageNo + 1)}>下一页</Button>
+    </>}
   </Space>;
 }

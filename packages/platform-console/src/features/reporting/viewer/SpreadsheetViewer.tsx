@@ -154,16 +154,15 @@ export function SpreadsheetViewer({
       {pagedRegions.map((region) => {
         const page = regionPages.pages[region.regionKey];
         const label = embedded || pagedRegions.length === 1 ? '明细' : humanizeKey(region.regionKey);
-        return <div key={region.regionKey} className="spreadsheet-viewer-region-pagination" role="group" aria-label={`${label}分页`}>
-          {!page || page.loading ? <span role="status">{label}加载中</span> : page.error
-            ? <Alert type="error" message={page.error} action={<Button onClick={() => void regionPages.loadPage(region.regionKey, page.pageNo)}>重试明细</Button>} />
-            : <>
-              <Typography.Text type="secondary">
-                {label} · {page.total === 0 ? '本次查询没有明细' : `共 ${page.total} 行`}
-                {page.totalPages > 1 && '，汇总和总计按全部明细计算'}
-              </Typography.Text>
-              <ReportDetailPager page={page} onChange={next => void regionPages.loadPage(region.regionKey, next)} />
-            </>}
+        return <div key={region.regionKey} className="spreadsheet-viewer-region-pagination" role="group" tabIndex={-1} aria-label={`${label}分页`}>
+          {!page || page.loading ? <span role="status">{label}加载中</span> : !page.error && (
+            <Typography.Text type="secondary">
+              {label} · {page.total === 0 ? '本次查询没有明细' : `共 ${page.total} 行`}
+              {page.totalPages > 1 && '，汇总和总计按全部明细计算'}
+            </Typography.Text>
+          )}
+          {page && <ReportDetailPager page={page} error={page.error} loading={page.loading} retryLabel="重试明细"
+            onChange={next => void regionPages.loadPage(region.regionKey, next)} />}
         </div>;
       })}
       <div className="spreadsheet-viewer-paper" aria-busy={detailsPending}>
@@ -219,18 +218,18 @@ function inlineSlotPageFromSnapshot(snapshot: ReportSnapshotView, slotKey: strin
 }
 
 function TableSlot({ slotKey, schema, page, onPageChange }: { slotKey: string; schema: string[]; page: SlotPageState | undefined; onPageChange: (slotKey: string, pageNo: number) => Promise<void> }) {
-  return <section className="spreadsheet-viewer-table-slot" data-testid={`report-table-slot-${slotKey}`}>
-    {page?.error && <Alert type="error" message={page.error} action={<Button onClick={() => void onPageChange(slotKey, page.pageNo)}>重试表格</Button>} />}
+  return <section tabIndex={-1} className="spreadsheet-viewer-table-slot" data-testid={`report-table-slot-${slotKey}`}>
     <div className="spreadsheet-viewer-table-slot-head">
       <div>
         <Typography.Title level={3}>{humanizeKey(slotKey)}</Typography.Title>
         {!page?.error && <Typography.Text type="secondary">{!page || page.loading ? '加载中' : page.total === 0 ? '本次查询没有明细' : `共 ${page.total} 行`}</Typography.Text>}
       </div>
     </div>
-    {page && !page.error && !page.loading && page.total > 0 && <>
-    <ReportDetailTable rows={page.items} schema={schema} label={`${humanizeKey(slotKey)} 明细表格`} />
-    <ReportDetailPager page={page} onChange={next => void onPageChange(slotKey, next)} />
-    </>}
+    {page && !page.error && !page.loading && page.total > 0 && (
+      <ReportDetailTable rows={page.items} schema={schema} label={`${humanizeKey(slotKey)} 明细表格`} />
+    )}
+    {page && <ReportDetailPager page={page} error={page.error} loading={page.loading} retryLabel="重试表格"
+      onChange={next => void onPageChange(slotKey, next)} />}
   </section>;
 }
 

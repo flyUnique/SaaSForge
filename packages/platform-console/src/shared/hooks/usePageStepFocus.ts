@@ -12,7 +12,9 @@ export function usePageStepFocus(loading: boolean) {
     const trigger = pending.current;
     if (!trigger) return;
     pending.current = undefined;
-    if (!pager?.contains(trigger) || pager.closest('[hidden], [inert], [aria-hidden="true"]')) return;
+    if (!pager || pager.closest('[hidden], [inert], [aria-hidden="true"]')) return;
+    // A retry can disappear as soon as the next request starts.
+    if (trigger.isConnected && !pager.contains(trigger)) return;
     const doc = pager.ownerDocument;
     const active = doc.activeElement;
     if (active !== trigger && active !== doc.body && active !== pager) return;
@@ -22,8 +24,8 @@ export function usePageStepFocus(loading: boolean) {
       if (active === doc.body || trigger.matches(':disabled')) pager.focus({ preventScroll: true });
       return;
     }
-    restoreOverlayFocus(() => trigger.matches(':disabled')
-      ? pager.querySelector<HTMLButtonElement>('button:enabled')
+    restoreOverlayFocus(() => !trigger.isConnected || trigger.matches(':disabled')
+      ? pager.querySelector<HTMLButtonElement>('button:enabled') ?? pager
       : trigger);
   });
 

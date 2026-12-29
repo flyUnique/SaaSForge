@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ReportRendererProps } from '../ReportRendererRegistry';
@@ -82,6 +82,30 @@ describe('OperationSummaryRenderer', () => {
     render(<OperationSummaryRenderer {...props({ commands: { share: vi.fn().mockRejectedValue(new Error('分享权限不足')) } })} />);
     fireEvent.click(screen.getByRole('button', { name: '分享' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('分享权限不足');
+  });
+
+  it('keeps print disabled until all tables have loaded, including a failed table after retry', async () => {
+    const print = vi.fn();
+    const base = props({ commands: { print }, capabilities: ['SCREEN', 'PRINT'] });
+    const table = { columns: [], rows: [], rowCount: '0' };
+    base.slotAccessor.paged = true;
+    base.slotAccessor.tableSlots = { orders: table, refunds: table };
+    const empty = { items: [], total: '0', pageNo: 1, pageSize: 20, totalPages: 0, hasNext: false };
+    base.slotAccessor.loadTablePage = vi.fn().mockResolvedValueOnce(empty)
+      .mockRejectedValueOnce(new Error('退款明细不可用')).mockResolvedValueOnce(empty);
+    render(<OperationSummaryRenderer {...base} />);
+    const button = screen.getByRole('button', { name: '打印' });
+    expect(button).toBeDisabled();
+    const retry = await screen.findByRole('button', { name: '重试' });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(print).not.toHaveBeenCalled();
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(screen.getByRole('region', { name: 'refunds 明细' })).toHaveFocus();
+    fireEvent.click(button);
+    expect(print).toHaveBeenCalledOnce();
   });
 
   it('does not show previous detail rows after the next page fails', async () => {

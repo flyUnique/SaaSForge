@@ -134,11 +134,42 @@ describe('SpreadsheetViewer', () => {
       .mockResolvedValueOnce({ items: [{ values: { row: { type: 'TEXT', value: 'second page row' } } }], total: 51, pageNo: 2, totalPages: 2, hasNext: false });
     render(<SpreadsheetViewer definition={definition()} snapshot={snapshot()} loadTablePage={pageLoader} allowExport={false} />);
     expect(await screen.findByText('first page row')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '下一页' }));
+    const next = screen.getByRole('button', { name: '下一页' });
+    next.focus();
+    fireEvent.click(next);
     expect(await screen.findByText('page unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重试表格' })).toHaveFocus();
     expect(screen.queryByText('first page row')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '重试表格' }));
     expect(await screen.findByText('second page row')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '上一页' })).toHaveFocus();
+  });
+
+  it('keeps the repeat region pager and retries the requested page without moving to the table slot', async () => {
+    const report = definition();
+    report.workbook.sheets[0].repeatRegions = [{
+      regionKey: 'lines', datasetKey: 'sales', rowAlias: 'line', maximumRows: 101,
+      overflowPolicy: 'SHIFT_DOWN', itemBand: { startRowIndex: 0, endRowIndex: 0 }
+    }];
+    const view = snapshot();
+    view.regionResults.lines = { regionKey: 'lines', rowCount: '101', rows: [], groups: [], regionAggregates: {} };
+    const page = (pageNo: number) => ({
+      pageNo, pageSize: 100, totalPages: 2, total: '101', hasNext: pageNo < 2, items: []
+    });
+    const region = vi.fn().mockResolvedValueOnce(page(1)).mockRejectedValueOnce(new Error('明细不可用'))
+      .mockResolvedValueOnce(page(2));
+    render(<SpreadsheetViewer definition={report} snapshot={view} loadRegionPage={region} allowExport={false} />);
+    const navigation = within(screen.getByRole('group', { name: '明细分页' }));
+    const next = await navigation.findByRole('button', { name: '下一页' });
+    await waitFor(() => expect(next).toBeEnabled());
+    next.focus();
+    fireEvent.click(next);
+    const retry = await navigation.findByRole('button', { name: '重试明细' });
+    expect(retry).toHaveFocus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(navigation.getByRole('button', { name: '上一页' })).toHaveFocus());
+    expect(region.mock.calls).toEqual([['lines', 1, 100], ['lines', 2, 100], ['lines', 2, 100]]);
+    expect(navigation.getByText('2 / 2')).toBeInTheDocument();
   });
 
   it('rejects the previous loader response when the business gateway changes', async () => {
