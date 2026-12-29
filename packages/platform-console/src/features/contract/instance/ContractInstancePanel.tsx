@@ -249,7 +249,7 @@ export function ContractInstancePanel() {
         loading={loading} error={error} onRetry={() => void load()}
         emptyText="暂无合同实例" hasActiveFilters={Object.values(filters).some(Boolean)} onClearFilters={resetFilters}
         toolbar={<Button icon={<ReloadOutlined />} disabled={saving} loading={loading} onClick={() => void load()}>刷新</Button>}
-        pagination={{ ...pageQuery, total: page.total, onChange: onTablePageChange }} />
+        pagination={{ pageNo: page.pageNo, pageSize: page.pageSize, total: page.total, onChange: onTablePageChange }} />
     </Space>
 
     <Drawer

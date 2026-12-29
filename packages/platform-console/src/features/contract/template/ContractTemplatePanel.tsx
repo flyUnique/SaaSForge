@@ -12,7 +12,7 @@ import { useDrawerFocusReturn } from '../../../shared/hooks/useDrawerFocusReturn
 import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
-import { DEFAULT_PAGE_QUERY, MAX_PAGE_SIZE, type PageQuery } from '../../../shared/api/pageTypes';
+import { DEFAULT_PAGE_QUERY, MAX_PAGE_SIZE, type PageQuery, type PageResult } from '../../../shared/api/pageTypes';
 import { usePaginationState } from '../../../shared/hooks/usePaginationState';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
@@ -166,8 +166,8 @@ export function ContractTemplatePanel() {
   const signFieldSchemaText = Form.useWatch('signFieldSchema', draftForm) ?? '[]';
   const sampleDataText = Form.useWatch('sampleData', draftForm) ?? '{}';
   const { pageQuery, setPage, onTablePageChange } = usePaginationState();
-  const [templateTotal, setTemplateTotal] = useState(0);
-  const [templates, setTemplates] = useState<ContractTemplate[]>([]);
+  const [templatePage, setTemplatePage] = useState<PageResult<ContractTemplate>>();
+  const templates = templatePage?.items ?? [];
   const [selectedTemplate, setSelectedTemplate] = useState<ContractTemplate>();
   const [versions, setVersions] = useState<ContractTemplateVersion[]>([]);
   const [versionPage, setVersionPage] = useState({ ...DEFAULT_PAGE_QUERY, total: 0 });
@@ -265,8 +265,7 @@ export function ContractTemplatePanel() {
         setPage(Math.max(1, page.totalPages));
         return;
       }
-      setTemplateTotal(page.total);
-      setTemplates(page.items);
+      setTemplatePage(page);
     } catch (reason) {
       if (!isCurrent()) return;
       setError(errorText(reason, '合同模板加载失败'));
@@ -885,7 +884,9 @@ export function ContractTemplatePanel() {
   }
 
   function replaceTemplate(next: ContractTemplate) {
-    setTemplates((items) => items.map((item) => item.id === next.id ? next : item));
+    setTemplatePage((page) => page && {
+      ...page, items: page.items.map((item) => item.id === next.id ? next : item)
+    });
     setSelectedTemplate((current) => current?.id === next.id ? next : current);
   }
 
@@ -1148,11 +1149,11 @@ export function ContractTemplatePanel() {
         {error ? <Alert type="error" showIcon message={error}
           action={<Button onClick={() => void load()}>重试加载合同模板</Button>} />
           : <ResponsiveTable recordLayout={{ title: 'templateName', status: 'status', fields: ['templateCode', 'bizScene'] }} size="small" scroll={{ x: 'max-content' }} rowKey="id" dataSource={templates} columns={columns}
-            loading={loading} pagination={templateTotal > 10 && {
-              current: pageQuery.pageNo, pageSize: pageQuery.pageSize, total: templateTotal,
+            loading={loading} pagination={templatePage && templatePage.total > 10 ? {
+              current: templatePage.pageNo, pageSize: templatePage.pageSize, total: templatePage.total,
               showSizeChanger: true, pageSizeOptions: [10, 20, 50, 100], responsive: true,
               showTotal: total => `共 ${total} 条`, onChange: onTablePageChange
-            }} />}
+            } : false} />}
       </Card>
 
       <Modal maskClosable={!modalEditor1.pending} keyboard={!modalEditor1.pending} closable={!modalEditor1.pending} cancelButtonProps={{ ...({}), disabled: modalEditor1.pending }}

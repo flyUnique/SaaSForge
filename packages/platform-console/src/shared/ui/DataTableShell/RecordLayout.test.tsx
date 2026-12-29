@@ -174,6 +174,39 @@ for (const moved of [false, true]) {
   });
 }
 
+it('restores the page size selector across server paging unless the user moved on', async () => {
+  const user = userEvent.setup();
+  const content = (pageSize: number, loading = false) => <>
+    <input aria-label="搜索任务" />
+    <DataTableShell {...props()} loading={loading}
+      pagination={loading ? undefined : { pageNo: 1, total: 300, pageSize, onChange: page }} />
+  </>;
+  const view = renderWithDesign(content(10));
+  const table = screen.getByRole('region', { name: '任务记录' }).querySelector('.responsive-table');
+  const size = () => screen.getByRole('combobox');
+  const changeSize = (down: boolean) => {
+    fireEvent.keyDown(size(), { key: 'ArrowDown', keyCode: 40 });
+    fireEvent.keyDown(size(), down ? { key: 'ArrowDown', keyCode: 40 } : { key: 'ArrowUp', keyCode: 38 });
+    fireEvent.keyDown(size(), { key: 'Enter', keyCode: 13 });
+  };
+  size().focus();
+  changeSize(true);
+  expect(page).toHaveBeenCalledWith(1, 20);
+  view.rerender(content(10, true));
+  expect(table).toHaveFocus();
+  view.rerender(content(20));
+  expect(size()).toHaveFocus();
+
+  changeSize(false);
+  expect(page).toHaveBeenLastCalledWith(1, 10);
+  view.rerender(content(10, true));
+  const search = screen.getByRole('textbox', { name: '搜索任务' });
+  await user.type(search, '下一个任务');
+  view.rerender(content(10));
+  expect(search).toHaveFocus();
+  expect(search).toHaveValue('下一个任务');
+});
+
 it('restores an unmounted pager after Enter without stealing focus from a new input', async () => {
   const user = userEvent.setup();
   containerWidth(350);

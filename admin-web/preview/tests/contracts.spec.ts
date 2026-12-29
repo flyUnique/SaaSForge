@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { choose, login, mockClipboard, openMenu, platform, test } from './console';
+import { holdRead } from './mockTransport';
 
 test('文档模板编辑与字段映射，合同选择器仅在文档发布后读取新快照', async ({ consolePage: page }) => {
   const main = page.locator('main');
@@ -240,6 +241,62 @@ test('合同编号允许小写，组合业务和状态筛选可清空，末页�
   await main.getByText('重置', { exact: true }).click();
   await expect(rows).toHaveCount(20);
   await expect(main.locator('.ant-pagination-prev')).toHaveClass(/disabled/);
+});
+
+test('末页键盘调整合同卡片每页条数，列表变长后仍能接着操作', async ({ entryPage: page }) => {
+  await login(page, '研发租户');
+  await expect(page.locator('.bi-dashboard-viewer h1')).toHaveText('销售经营分析');
+  await platform(page);
+  await openMenu(page, '/platform/contracts');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '合同实例' }).click();
+  await page.setViewportSize({ width: 657, height: 989 });
+  const cards = main.getByRole('article');
+  const size = main.getByRole('combobox', { name: '每页条数' });
+  await expect(cards).toHaveCount(20);
+  await main.locator('.ant-pagination-item-2').press('Enter');
+  await expect(cards).toHaveCount(2);
+  await size.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(cards).toHaveCount(22);
+  await expect(size).toBeFocused();
+  await expect(main.locator('.ant-pagination-options')).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect(cards).toHaveCount(20);
+  await expect(size).toBeFocused();
+  await expect(main.locator('.ant-pagination-options')).toBeInViewport({ ratio: 1 });
+  await main.locator('.ant-pagination-item-2').press('Enter');
+  await expect(cards).toHaveCount(2);
+  const first = main.locator('.ant-pagination-item-1');
+  await first.press('Enter');
+  await expect(cards).toHaveCount(20);
+  await expect(first).toBeFocused();
+  await expect(first).toBeInViewport({ ratio: 1 });
+  await main.locator('.ant-pagination-item-2').click();
+  await expect(cards).toHaveCount(2);
+  await choose(page, size, '50 条/页');
+  await expect(cards).toHaveCount(22);
+  await expect(main.getByRole('region', { name: '合同实例列表' })).toBeFocused();
+  await expect(main.getByRole('button', { name: '查看合同 CT-6022' })).toBeInViewport();
+
+  const release = await holdRead(page, /\/contracts\/instances$/);
+  await size.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect(main.getByRole('region', { name: '合同实例列表' })).toHaveAttribute('aria-busy', 'true');
+  await main.getByText('筛选合同实例', { exact: true }).click();
+  const search = main.getByRole('textbox', { name: '合同编号' });
+  await search.fill('ct-6022');
+  await release();
+  await expect(cards).toHaveCount(20);
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('ct-6022');
+  await search.press('Enter');
+  await expect(cards).toHaveCount(1);
+  await expect(cards).toContainText('CT-6022');
 });
 
 test('合同重试生成可从异步任务按实例反查，任务只暴露实例编号和生成文件标识', async ({ consolePage: page }) => {

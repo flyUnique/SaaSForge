@@ -114,7 +114,7 @@ export function TodosPage() {
     </Form></FilterPanel>
     <DataTableShell
       recordLayout={{ title: 'title', status: 'status' }}
-      ariaLabel="待办列表" columns={columns} dataSource={page.items} loading={loading} error={listError} onRetry={() => void load()} emptyText="当前状态下没有可见待办" pagination={{ ...pageQuery, total: page.total, onChange: onTablePageChange }} />
+      ariaLabel="待办列表" columns={columns} dataSource={page.items} loading={loading} error={listError} onRetry={() => void load()} emptyText="当前状态下没有可见待办" pagination={{ pageNo: page.pageNo, pageSize: page.pageSize, total: page.total, onChange: onTablePageChange }} />
     <Drawer open={detailId !== undefined} title="待办详情" aria-label="待办详情" onClose={closeDetail} closable={!submission.pending} maskClosable={!submission.pending} keyboard={!submission.pending} destroyOnHidden extra={<Button disabled={submission.pending} onClick={closeDetail}>关闭详情</Button>}>
       {detailLoading ? <Spin aria-label="正在加载待办详情" /> : detailError ? <Alert type="error" showIcon message={detailError} action={<Button onClick={() => detailId && void openDetail(detailId)}>重试详情</Button>} /> : detail ? <Space direction="vertical" size={16} style={{ width: '100%' }}>
         {actionError && <Alert type="error" showIcon message={actionError} />}

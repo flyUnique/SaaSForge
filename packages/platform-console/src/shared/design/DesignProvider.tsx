@@ -15,7 +15,10 @@ export function DesignProvider({ children, theme = platformTheme, locale }: {
   const effectiveTheme = useMemo(() => reducedMotion
     ? { ...theme, token: { ...theme.token, motion: false } }
     : theme, [reducedMotion, theme]);
-  return <ConfigProvider theme={effectiveTheme} locale={locale}
+  const effectiveLocale = useMemo(() => locale?.Pagination?.page_size === '页码'
+    ? { ...locale, Pagination: { ...locale.Pagination, page_size: '每页条数' } }
+    : locale, [locale]);
+  return <ConfigProvider theme={effectiveTheme} locale={effectiveLocale}
     button={{ autoInsertSpace: false }}
     form={{ scrollToFirstError: { focus: true } }}
     modal={{ closable: { 'aria-label': '关闭' } }}

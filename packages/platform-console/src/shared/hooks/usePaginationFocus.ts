@@ -16,50 +16,59 @@ export function pageControl(target: EventTarget, container: HTMLElement) {
   }
 }
 
-function selectedPage(container: HTMLElement) {
+const sizeInput = '.ant-pagination-options-size-changer input';
+
+function pagerTarget(container: HTMLElement, resizing: boolean) {
   const selector = container.matches('.responsive-table') ? '.ant-table-pagination' : ':scope > .ant-pagination';
-  return container.querySelector(selector)?.querySelector<HTMLElement>('.ant-pagination-item-active, .ant-pagination-simple-pager input');
+  const pager = container.querySelector(selector);
+  const size = resizing && pager?.querySelector<HTMLElement>(sizeInput);
+  return size || pager?.querySelector<HTMLElement>('.ant-pagination-item-active, .ant-pagination-simple-pager input');
 }
 
-function revealPageControl(container: HTMLElement, control: HTMLElement) {
+function revealPageControl(container: HTMLElement, control: HTMLElement, resizing: boolean) {
   if (!container.isConnected || container.closest('[hidden], [inert], [aria-hidden="true"]')) return;
   const doc = container.ownerDocument;
   const active = doc.activeElement;
   if (active !== control && active !== doc.body && active !== container) return;
   // Returning from a short final page can move a still-focused page number below a drawer footer.
   const target = active === control && !control.matches('[aria-disabled="true"], :disabled')
-    ? control : selectedPage(container);
+    ? control : pagerTarget(container, resizing);
   if (!target) return;
   if (target !== active) target.focus({ preventScroll: true });
-  if (doc.activeElement === target) target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  // The transparent search input is shorter than the visible selector and its focus ring.
+  const frame = target.closest<HTMLElement>('.ant-pagination-options') ?? target;
+  if (doc.activeElement === target) frame.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 }
 
 /** Ant removes tabIndex from the previous/next control when it reaches a boundary.
  * A server-paged list may also remove the entire pager. Keep keyboard paging in view unless focus moved elsewhere. */
-export function usePaginationFocus(current: number | undefined, loading: boolean) {
-  const pending = useRef<{ container: HTMLElement; control: HTMLElement; from: number }>();
+export function usePaginationFocus(current: number | undefined, loading: boolean, pageSize?: number) {
+  const pending = useRef<{ container: HTMLElement; control: HTMLElement; from: number; resizing: boolean }>();
 
   function onKeyDownCapture(event: KeyboardEvent<HTMLDivElement>) {
+    pending.current = undefined;
     const view = event.currentTarget.ownerDocument.defaultView;
     if (event.key !== 'Enter' || !view || !(event.target instanceof view.HTMLElement)) return;
-    const jump = event.target.matches('.ant-pagination-options-quick-jumper input') &&
-      ownsPager(event.currentTarget, event.target);
-    if (jump || pageControl(event.target, event.currentTarget)) {
-      const { currentTarget: container, target: control } = event;
-      if (current) pending.current = { container, control, from: current };
-      else {
-        // A client-paged Ant table updates its own rows without rerendering the wrapper.
-        const before = selectedPage(container);
-        view.requestAnimationFrame(() => {
-          if (selectedPage(container) !== before) revealPageControl(container, control);
-        });
-      }
+    const { currentTarget: container, target: control } = event;
+    if (!ownsPager(container, control)) return;
+    const resizing = control.matches(sizeInput) && control.getAttribute('aria-expanded') === 'true';
+    if (!resizing && !control.matches('.ant-pagination-options-quick-jumper input') && !pageControl(control, container)) return;
+    const from = resizing ? pageSize : current;
+    if (from) {
+      pending.current = { container, control, from, resizing };
+      return;
     }
+    // A client-paged Ant table updates its own rows without rerendering the wrapper.
+    const before = pagerTarget(container, resizing);
+    view.requestAnimationFrame(() => {
+      if (resizing || pagerTarget(container, false) !== before) revealPageControl(container, control, resizing);
+    });
   }
 
   useLayoutEffect(() => {
-    if (!pending.current) return;
-    const { container, control, from } = pending.current;
+    const request = pending.current;
+    if (!request) return;
+    const { container, control, from, resizing } = request;
     const doc = container.ownerDocument;
     if (!container.isConnected || container.closest('[hidden], [inert], [aria-hidden="true"]')) {
       pending.current = undefined;
@@ -71,9 +80,9 @@ export function usePaginationFocus(current: number | undefined, loading: boolean
       return;
     }
     pending.current = undefined;
-    if (!current || current === from) return;
-    revealPageControl(container, control);
-  }, [current, loading]);
+    const next = resizing ? pageSize : current;
+    if (next && next !== from) revealPageControl(container, control, resizing);
+  }, [current, pageSize, loading]);
 
   return onKeyDownCapture;
 }

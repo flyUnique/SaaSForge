@@ -14,16 +14,16 @@ function scrollToPageStart(table: HTMLElement, control: Element) {
   const active = doc.activeElement;
   if (active !== doc.body && active !== table && !control.contains(active)) return;
   const panel = table.closest('.ant-drawer-body, .ant-modal-body');
+  // Even a fully visible last page can grow past the viewport once the next rows arrive.
+  const region = table.closest<HTMLElement>('.data-table-shell[role="region"][tabindex]');
+  (region ?? table).focus({ preventScroll: true });
   if (table.getBoundingClientRect().top < (panel?.getBoundingClientRect().top ?? 0)) {
-    // Keep focus with the newly visible results when the pointer sends the page controls offscreen.
-    const region = table.closest<HTMLElement>('.data-table-shell[role="region"][tabindex]');
-    (region ?? table).focus({ preventScroll: true });
     table.scrollIntoView?.({ block: 'start', inline: 'nearest' });
   }
 }
 
 export function useTablePaging(current: number | undefined, pageSize: number | undefined, loading: boolean) {
-  const capturePageKey = usePaginationFocus(current, loading);
+  const capturePageKey = usePaginationFocus(current, loading, pageSize);
   const resizing = useRef<{ table: HTMLElement; control: Element; size: number }>();
 
   // Ant portals the option list. Pointer events still bubble through the owning table.
