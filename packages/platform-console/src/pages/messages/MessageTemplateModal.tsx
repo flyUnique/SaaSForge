@@ -1,3 +1,4 @@
+import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
 import {
   buildTemplateChannelConfig, editableTemplateConfig, inactiveTemplateConfigKeys, templateEditorConfigIssue
 } from '../../features/messages/messageTemplateConfig';
@@ -22,7 +23,6 @@ import {
   Col,
   Form,
   Input,
-  InputNumber,
   Row,
   Select,
   Space,
@@ -739,13 +739,16 @@ export function MessageTemplateModal({
             </Form.Item>
           </Col>
           <Col span={12}>
-            <Form.Item
+            <IntegerFormItem
               label="版本号"
               name="version"
+              required={false}
               extra={mode === 'revise' && !incompleteDraft ? '默认原版本 + 1，可按需调整' : undefined}
-            >
-              <InputNumber disabled={mode === 'edit' || readOnly || Boolean(incompleteDraft) || editor.pending} min={1} style={{ width: '100%' }} />
-            </Form.Item>
+              inputProps={{
+                disabled: mode === 'edit' || readOnly || Boolean(incompleteDraft) || editor.pending,
+                style: { width: '100%' }
+              }}
+            />
           </Col>
         </Row>
 

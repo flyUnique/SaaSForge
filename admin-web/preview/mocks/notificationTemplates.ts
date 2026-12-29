@@ -1,3 +1,4 @@
+import { isPositiveInt32 } from '../../../packages/platform-console/src/shared/utils/int32';
 import { validateTemplatePublication } from './notificationValidation';
 import type { TemplateBinding } from '../../../packages/platform-console/src/shared/api/notificationApi';
 import {
@@ -150,8 +151,7 @@ export function createNotificationTemplates(
     const templateCode =
       body.templateCode ?? current?.templateCode ?? (await generateCode(String(body.templateName ?? '')));
     const version = body.version ?? current?.version ?? 1;
-    if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || version > 2147483647)
-      throw new MockFailure('请输入有效的模板版本号');
+    if (!isPositiveInt32(version)) throw new MockFailure('请输入有效的模板版本号');
     if (current && (current.status !== 'DRAFT' || templateCode !== current.templateCode || version !== current.version))
       throw new MockFailure('只能修改草稿内容，模板编码和版本号不可更改', 409);
     if (!current && scoped(owner).some((row) => row.templateCode === templateCode && row.version === version))

@@ -13,13 +13,6 @@ import type { RecipientStrategyFormItem } from './notificationRecipientModel';
 import { parseRecipientStrategies } from './notificationRecipientModel';
 import { optionalText } from './messageObjectValues';
 
-export const notificationIntegerRule = {
-  type: 'integer' as const,
-  min: 0,
-  max: 2_147_483_647,
-  message: '请输入 0 到 2147483647 之间的整数'
-};
-
 export const notificationCatalogLabels = {
   triggers: '触发定义',
   lookups: '业务收件人',

@@ -207,9 +207,15 @@ test('手动发送按所选受众逐人生成记录，用户和角色重合时�
   await main.getByText('手动发送').click();
   await dialog.getByLabel('业务类型 bizType').fill('task');
   await dialog.getByLabel('业务 ID bizId').fill('task-2');
+  const rate = dialog.getByRole('spinbutton', { name: '限流秒数' });
+  await rate.fill('-1');
   await dialog.getByRole('tab', { name: '模板绑定' }).click();
   await dialog.getByRole('combobox', { name: '模板编码' }).fill('task-notice');
   await audience(page);
+  await dialog.getByText('发送通知').click();
+  await expect(rate).toBeFocused({ timeout: 2300 });
+  await expect(rate).toHaveValue('-1');
+  await rate.fill('0');
   await dialog.getByText('发送通知').click();
   await expect(dialog).toBeHidden();
   await expect(main).toContainText('共 37 条');

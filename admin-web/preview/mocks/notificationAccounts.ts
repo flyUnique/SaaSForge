@@ -1,3 +1,4 @@
+import { isNonNegativeInt32 } from '../../../packages/platform-console/src/shared/utils/int32';
 import type {
   DingTalkRobotConfiguration,
   DingTalkRobotSelection
@@ -192,6 +193,7 @@ export function createNotificationAccounts(
     }
     if (action || (current ? method !== 'PUT' : method !== 'POST')) return;
     const { channel, providerCode, dingTalkSelection, expectedVersion } = body;
+    if (!isNonNegativeInt32(body.priority ?? 0)) throw new MockFailure('优先级必须是非负整数');
     if (current && current.channel !== channel) throw new MockFailure('不能更改通道');
     if (channel === 'HTTP_CALLBACK') resolve(body.httpEndpointProfileId, body.callbackPath);
     else if (list.some((row) => row !== current && row.channel === channel && row.providerCode === providerCode))

@@ -3,7 +3,7 @@ import type {
   SubmitFileParseDebugRequestPayload
 } from '../../../packages/platform-console/src/entities/file-parsing/types';
 import type { createFilesDemo } from './files';
-import { isPositiveInt32 } from '../../../packages/platform-console/src/shared/utils/int32';
+import { isNonNegativeInt32 } from '../../../packages/platform-console/src/shared/utils/int32';
 import { checksum, MockFailure } from './runtime';
 
 export type RequestArtifact = Omit<FileParseArtifact, 'sizeBytes'> & { sizeBytes: string };
@@ -12,7 +12,7 @@ export type ParseInputFiles = Pick<ReturnType<typeof createFilesDemo>, 'boundUpl
 /** The debug API accepts a nonnegative Java Integer. The console offers a narrower 0–100 range. */
 export function parseRequestPriority(value: unknown) {
   const priority = value ?? 0;
-  if (priority !== 0 && !isPositiveInt32(priority)) throw new MockFailure('优先级必须是非负整数');
+  if (!isNonNegativeInt32(priority)) throw new MockFailure('优先级必须是非负整数');
   return priority;
 }
 

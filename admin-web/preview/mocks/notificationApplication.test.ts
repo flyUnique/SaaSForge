@@ -1,4 +1,10 @@
 import { expect, it, vi } from 'vitest';
+import { createDirectory } from './directory';
+import { createPermissionCatalog } from './security';
+import { createTenantCatalog } from './tenants';
+import { createMessagingCatalog } from './messaging';
+import { createNotifications } from './notifications';
+import type { Fields } from './runtime';
 import { createCredentialCatalog, createCredentialsDemo } from './credentials';
 import { createNotificationAccounts } from './notificationAccounts';
 import { createNotificationApplication } from './notificationApplication';
@@ -243,4 +249,51 @@ it('SMTP 仅允许本 App 有权限的管理员占用当前连接修订一次，
   expect(b.smtp()).toMatchObject({ credentialId: undefined, canSelect: true });
   expect(b.smtp(b.credentialId)).toMatchObject({ credentialId: b.credentialId, canSelect: false });
   expect(session('10').smtp()).toMatchObject({ credentialId: a.credentialId, canSelect: false });
+});
+
+it('rejects invalid integer inputs before changing account order, rule revisions, template versions or deliveries', async () => {
+  const app = createCredentialCatalog(['10']).forApp('10');
+  const enqueue = vi.fn();
+  const credentials = createCredentialsDemo(enqueue, app);
+  const notify = createNotifications(
+    createNotificationApplication('10').forTenant('101', vi.fn()),
+    createMessagingCatalog().forApp(app),
+    enqueue,
+    createDirectory('101', createPermissionCatalog(), '10', createTenantCatalog()),
+    vi.fn(),
+    credentials,
+    () => true
+  );
+  const request = (path: string, body?: Fields) =>
+    notify({
+      path: '/notifications/' + path,
+      method: body ? 'POST' : 'GET',
+      headers: new Headers(),
+      params: new URLSearchParams(),
+      signal: new AbortController().signal,
+      body: body ?? {}
+    });
+  try {
+    const lists = () => ['channel-accounts', 'event-rules', 'templates'].map((path) => request(path));
+    const initial = structuredClone(lists());
+    for (const input of [-1, 1.5, 2147483648]) {
+      expect(() => request('channel-accounts', { channel: 'EMAIL', providerCode: 'BACKUP', priority: input })).toThrow(
+        '优先级'
+      );
+      expect(() => request('event-rules', { priority: input })).toThrow('规则优先级');
+      expect(request('event-rules/validate', { rateLimitSeconds: input })).toMatchObject({ valid: false });
+      expect(() => request('event-rules', { rateLimitSeconds: input })).toThrow('限流秒数');
+      await expect(request('templates', { ...draft, version: input })).rejects.toThrow('模板版本号');
+    }
+    for (const input of [-2147483649, 1.5, 2147483648]) {
+      expect(() => request('requests/manual', { rateLimitSeconds: input })).toThrow('限流秒数');
+    }
+    expect(lists()).toEqual(initial);
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(
+      request('channel-accounts', { channel: 'EMAIL', providerCode: 'BACKUP', priority: 2147483647 })
+    ).toMatchObject({ priority: 2147483647 });
+  } finally {
+    credentials.close();
+  }
 });

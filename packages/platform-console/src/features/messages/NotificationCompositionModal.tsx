@@ -1,3 +1,4 @@
+import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
 import { NotificationCatalogNotice } from './NotificationCatalogNotice';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
@@ -7,7 +8,7 @@ import { ApiError } from '../../shared/api/httpClient';
 import { useMessageManagementPermission } from './useMessageManagementPermission';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
-import { Alert, Button, Col, Form, Input, InputNumber, Row, Select, Space, Typography } from 'antd';
+import { Alert, Button, Col, Form, Input, Row, Select, Space, Typography } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   CreateMessageEventRulePayload,
@@ -41,7 +42,6 @@ import {
 import type { MessageEventRuleFormValues, NotificationCatalogState } from './notificationCompositionModel';
 import {
   notificationCatalogLabels,
-  notificationIntegerRule,
   initialCompositionValues,
   rulePayload,
   defaultContextEnrichments,
@@ -556,9 +556,7 @@ function CompositionEditor({
                             addButtonLabel="新增变量"
                           />
                         </Form.Item>
-                        <Form.Item label="限流秒数" name="rateLimitSeconds" rules={[notificationIntegerRule]}>
-                          <InputNumber min={0} />
-                        </Form.Item>
+                        <IntegerFormItem label="限流秒数" name="rateLimitSeconds" min={0} required={false} />
                       </>
                     ) : (
                       <>
@@ -592,9 +590,12 @@ function CompositionEditor({
                             </Form.Item>
                           </Col>
                           <Col xs={24} sm={6}>
-                            <Form.Item label="规则优先级" name="priority" rules={[{ required: true }, notificationIntegerRule]}>
-                              <InputNumber min={0} style={{ width: '100%' }} placeholder="100" />
-                            </Form.Item>
+                            <IntegerFormItem
+                              label="规则优先级"
+                              name="priority"
+                              min={0}
+                              inputProps={{ style: { width: '100%' }, placeholder: '100' }}
+                            />
                           </Col>
                         </Row>
                       </>

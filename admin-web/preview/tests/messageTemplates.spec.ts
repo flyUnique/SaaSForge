@@ -829,3 +829,33 @@ test('模板试发校验编号和带偏移时间，错误定位原值，修正�
   await expect(result).toContainText('任务已于 2028-02-29T08:30Z 受理');
   await expect(result).toContainText('9223372036854775807');
 });
+
+test('模板版本号拒绝零、小数和溢出，返回同一模板后只多一个有效版本', async ({ consolePage: page }) => {
+  const { row, editor, save, saveDraft } = await templateList(page);
+  const template = row('task-notice');
+  await template.getByText('新建下一版').click();
+  const version = editor.getByRole('spinbutton', { name: '版本号' });
+  await editor.getByLabel('模板名称').fill('限额告警通知');
+  for (const value of ['0', '1.5', '2147483648']) {
+    await version.fill(value);
+    await save();
+    await expect(version).toBeFocused({ timeout: 2400 });
+    await expect(version).toHaveValue(value);
+    await expect(editor.getByText('请输入 1 至 2147483647 的整数')).toBeInViewport();
+    await expect(editor.getByLabel('模板名称')).toHaveValue('限额告警通知');
+  }
+  await version.fill('2');
+  await saveDraft();
+  await expect(template).toContainText('v2');
+  await expect(template).toContainText('草稿');
+  await expect(template.getByText('新建下一版')).toHaveCount(0);
+  await template.getByText('版本历史').click();
+  const history = page.getByRole('dialog', { name: /消息模板版本 · task-notice/ });
+  await expect(history.getByRole('button', { name: /查看版本/ })).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await expect(history).toBeHidden();
+  await template.getByText('发布', { exact: true }).click();
+  await expect(template).toContainText('已发布');
+  await template.getByText('新建下一版').click();
+  await expect(version).toHaveValue('3');
+});

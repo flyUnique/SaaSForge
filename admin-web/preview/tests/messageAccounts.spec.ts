@@ -191,3 +191,30 @@ test('钉钉账号可更换令牌，停用凭据后禁止恢复，两个凭据�
     await expect(drawer).toBeHidden();
   }
 });
+
+test('通道账号优先级越界和小数保留输入，纠正后排序和回显一致', async ({ consolePage: page }) => {
+  const { rows, row, editor, save, create } = await accounts(page);
+  await create('邮件');
+  await editor.getByLabel('供应商编码').fill('qa-priority');
+  await editor.getByLabel('账号名称').fill('备用通道优先级');
+  const input = editor.getByRole('spinbutton', { name: '优先级' });
+  for (const value of ['-1', '10000', '3.5']) {
+    await input.fill(value);
+    await save();
+    await expect(input).toBeFocused({ timeout: 2300 });
+    await expect(input).toHaveValue(value);
+    await expect(editor.getByText('请输入 0 至 9999 的整数')).toBeInViewport();
+    await expect(row('备用通道优先级')).toHaveCount(0);
+  }
+  await input.fill('9999');
+  await save();
+  await expect(editor).toBeHidden();
+  await expect(rows.first()).toContainText('备用通道优先级');
+  await row('备用通道优先级').getByText('编辑', { exact: true }).click();
+  await expect(input).toHaveValue('9999');
+  await input.fill('');
+  await save();
+  await expect(editor).toBeHidden();
+  await row('备用通道优先级').getByText('编辑', { exact: true }).click();
+  await expect(input).toHaveValue('0');
+});

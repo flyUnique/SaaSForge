@@ -1,3 +1,4 @@
+import { isInt32, isNonNegativeInt32 } from '../../../packages/platform-console/src/shared/utils/int32';
 import type {
   RecipientStrategyBinding,
   TemplateBinding
@@ -133,6 +134,8 @@ export function createNotifications(
   const email = createEmailRenderer(describe, accounts.signatureAccount, sharedFile);
   const deliveries = createDeliveries(tenantId, messaging, enqueue, accounts.target);
   function validateRule(rule: Fields, owner: string | null) {
+    if (!isNonNegativeInt32(rule.priority ?? 0)) throw new MockFailure('规则优先级必须是非负整数');
+    if (!isNonNegativeInt32(rule.rateLimitSeconds ?? 0)) throw new MockFailure('限流秒数必须是非负整数');
     messaging.planDelivery(rule.mqBindingCode);
     if (rule.triggerKind === 'ACTION' ? rule.triggerOutcome !== 'SUCCEEDED' : rule.triggerOutcome != null)
       throw new MockFailure('动作结果与触发类型不匹配', 400, 'NOTIFICATION_TRIGGER_INVALID');
@@ -242,6 +245,7 @@ export function createNotifications(
       return [...recipientStrategies, verificationRecipient];
     }
     if (resource === 'requests' && id === 'manual') {
+      if (!isInt32(body.rateLimitSeconds ?? 0)) throw new MockFailure('限流秒数必须是整数');
       const templates = (body.templateBindings as TemplateBinding[]).map((binding) => {
         // As in filterManualVariables, a missing candidate rejects the whole request before any delivery.
         catalog.requirePublished(tenantId, binding.channel, binding.templateCode);
@@ -434,6 +438,7 @@ export function createNotifications(
     const item = {
       ...base,
       ruleCode: current?.ruleCode ?? body.ruleCode,
+      priority: body.priority ?? 0,
       status: current?.status ?? 'DRAFT',
       versionNo: current?.versionNo ?? '1',
       triggerSchemaVersion: body.triggerSchemaVersion ?? 1,

@@ -1,5 +1,6 @@
+import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
-import { Alert, Checkbox, Form, Input, InputNumber, Modal, Select } from 'antd';
+import { Alert, Checkbox, Form, Input, Modal, Select } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../../shared/api/httpClient';
@@ -210,9 +211,14 @@ export function MessageChannelAccountModal({
         <Form.Item label="发送方地址" name="senderAddress">
           <Input placeholder={senderAddressPlaceholder(activeChannel)} allowClear />
         </Form.Item>
-        <Form.Item label="优先级" name="priority">
-          <InputNumber min={0} max={9999} style={{ width: '100%' }} />
-        </Form.Item>
+        <IntegerFormItem
+          label="优先级"
+          name="priority"
+          required={false}
+          min={0}
+          max={9999}
+          inputProps={{ style: { width: '100%' } }}
+        />
         {isDingTalk ? (
           <>
             <Form.Item label="机器人名称" name="robotName">
