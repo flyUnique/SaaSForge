@@ -28,7 +28,9 @@ export function restoreOverlayFocus(
       const bounds = element.getBoundingClientRect();
       if (bounds.top < 0 || bounds.bottom > view.innerHeight || bounds.left < 0 || bounds.right > view.innerWidth) {
         // Aligning an opener above the viewport to the very top can hide it behind a sticky header.
-        element.scrollIntoView?.({ block: bounds.top < 0 ? 'center' : 'nearest', inline: 'nearest' });
+        // Centering a long list after removing a row can leave its heading several screens above focus.
+        const block = bounds.height > view.innerHeight ? 'start' : bounds.top < 0 ? 'center' : 'nearest';
+        element.scrollIntoView?.({ block, inline: 'nearest' });
       }
     }
   }

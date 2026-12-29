@@ -1,8 +1,8 @@
 import { expect } from '@playwright/test';
 import { createCacheCatalog } from '../mocks/cache';
 import type { Fields } from '../mocks/runtime';
-import { choose, login, openMenu, platform, switchTenant, test } from './console';
-import { interrupt } from './mockTransport';
+import { choose, login, openMenu, platform, switchTenant, test, watchVisibleDialog } from './console';
+import { holdRead, interrupt } from './mockTransport';
 
 test('缓存覆盖草稿发布、历史恢复生成新草稿，切换全局策略不串读', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/cache-policies');
@@ -75,14 +75,18 @@ test('受控函数路由重命名、发布并按函数编码筛选，删除取�
   await main.getByRole('button', { name: '编辑 document-render' }).click();
   const editor = page.getByRole('dialog', { name: /编辑受控函数路由/ });
   await editor.locator('#function-route-editor_functionCode').fill('summary-render');
+  const verifyTitle = await watchVisibleDialog(editor);
   await editor.getByRole('button', { name: '发布', exact: true }).click();
   await page
     .getByRole('dialog', { name: /确认重命名并发布/ })
     .getByRole('button', { name: '发布', exact: true })
     .click();
   await expect(editor).toBeHidden();
+  await verifyTitle();
   const row = main.locator('tr[data-row-key]');
   await expect(row).toContainText('summary-render');
+  const results = main.getByRole('region', { name: '路由列表' });
+  await expect(results).toBeFocused();
   const input = main.getByRole('textbox').first();
   await input.fill('document');
   await main.getByRole('button', { name: '筛选路由' }).click();
@@ -92,9 +96,45 @@ test('受控函数路由重命名、发布并按函数编码筛选，删除取�
   await remove.click();
   await page.getByRole('dialog').getByText('取消', { exact: true }).click();
   await expect(row).toContainText('v2');
+  await expect(remove).toBeFocused();
   await remove.click();
   await page.getByText('删除路由', { exact: true }).click();
   await expect(row).toHaveCount(0);
+  await expect(results).toBeFocused();
+});
+
+test('路由重命名后不再命中筛选，等列表刷新再关闭两层弹窗并定位空结果', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/managed-function-routes');
+  const main = page.locator('main');
+  const results = main.getByRole('region', { name: '路由列表' });
+  await main.getByRole('textbox').first().fill('document');
+  await main.getByRole('button', { name: '筛选路由' }).click();
+  const edit = main.getByRole('button', { name: '编辑 document-render' });
+  await edit.click();
+  const drawer = page.getByRole('dialog', { name: /编辑受控函数路由/ });
+  const code = drawer.getByRole('textbox', { name: /functionCode/ });
+  await code.fill('summary-render');
+  const submit = drawer.getByRole('button', { name: '发布', exact: true });
+  await submit.click();
+  const confirm = page.getByRole('dialog', { name: /确认重命名并发布/ });
+  await confirm.getByRole('button', { name: '取消' }).click();
+  await expect(submit).toBeFocused();
+  await expect(code).toHaveValue('summary-render');
+  const resume = await holdRead(page, /\/managed-functions\/routes$/);
+  await submit.click();
+  await confirm.getByRole('button', { name: '发布', exact: true }).click();
+  try {
+    await expect(results).toHaveAttribute('aria-busy', 'true');
+    await expect(confirm).toBeVisible();
+    await expect(drawer).toBeVisible();
+  } finally {
+    await resume();
+  }
+  await expect(drawer).toBeHidden();
+  await expect(edit).toHaveCount(0);
+  await expect(results).toBeFocused();
+  await main.getByText('重置', { exact: true }).click();
+  await expect(main.getByRole('button', { name: '编辑 summary-render' })).toBeEnabled();
 });
 
 test('实际执行取消不产生任务，确认后从任务详情核对目标、保留数和执行模式', async ({ consolePage: page }) => {

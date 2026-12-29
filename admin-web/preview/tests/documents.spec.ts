@@ -3,7 +3,7 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import { historyResult } from '../mocks/history';
 import { demoDocumentSource } from '../mocks/documentSource';
-import { choose, openMenu, switchTenant, test } from './console';
+import { choose, openMenu, switchTenant, test, watchVisibleDialog } from './console';
 
 async function library(page: Page) {
   await openMenu(page, '/platform/document-templates');
@@ -422,30 +422,6 @@ test('草稿状态不能直接发布，改为启用后同一份模板可以发�
   await publish(original);
   await expect(original.getByText('启用', { exact: true })).toBeVisible();
 });
-
-async function watchVisibleDialog(dialog: Locator) {
-  const watch = await dialog.evaluateHandle((node) => {
-    const frames = new Set<string>();
-    function capture() {
-      if (!node.isConnected || !node.getClientRects().length) return;
-      const title = node.querySelector('.ant-modal-title')?.textContent;
-      const footer = Array.from(node.querySelectorAll('.ant-modal-footer button'), (button) => button.textContent);
-      frames.add([title, ...footer].join('/'));
-    }
-    capture();
-    const observer = new MutationObserver(capture);
-    observer.observe(node, { childList: true, subtree: true, characterData: true });
-    return () => {
-      observer.disconnect();
-      return Array.from(frames);
-    };
-  });
-  return async () => {
-    const frames = await watch.evaluate((read) => read());
-    await watch.dispose();
-    expect(frames).toHaveLength(1);
-  };
-}
 
 test('关闭模板和映射时保留原有标题与底栏，焦点回到入口后可以立即重开', async ({ consolePage: page }) => {
   const { main, original, editor } = await library(page);

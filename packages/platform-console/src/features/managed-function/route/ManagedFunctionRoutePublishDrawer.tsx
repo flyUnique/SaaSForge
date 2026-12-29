@@ -48,7 +48,8 @@ type ManagedFunctionRoutePublishDrawerProps = {
   functionCode: string | null;
   canPublish: boolean;
   onClose: () => void;
-  onRefresh: () => void;
+  onAfterClose?: () => void;
+  onRefresh: () => void | Promise<void>;
   onPublish: (
     functionCode: string,
     payload: PublishManagedFunctionRoutePayload
@@ -61,6 +62,7 @@ export function ManagedFunctionRoutePublishDrawer({
   functionCode,
   canPublish,
   onClose,
+  onAfterClose,
   onRefresh,
   onPublish
 }: ManagedFunctionRoutePublishDrawerProps) {
@@ -124,9 +126,10 @@ export function ManagedFunctionRoutePublishDrawer({
     if (!open) {
       return;
     }
+    form.resetFields();
+    setRoute(null);
+    setLoadError(undefined);
     if (isCreate) {
-      setRoute(null);
-      setLoadError(undefined);
       setLoading(false);
       form.setFieldsValue({
         functionCode: '',
@@ -142,13 +145,6 @@ export function ManagedFunctionRoutePublishDrawer({
     void loadRoute(functionCode);
     return () => { requests.invalidate('loadRoute'); requests.invalidate('publishRoute'); };
   }, [open, mode, functionCode, isCreate, form, loadRoute, requests]);
-
-  function handleClose() {
-    form.resetFields();
-    setRoute(null);
-    setLoadError(undefined);
-    onClose();
-  }
 
   async function confirmAndPublish() {
     if (!canPublish || !formReady) {
@@ -200,12 +196,17 @@ export function ManagedFunctionRoutePublishDrawer({
           });
           if (!isCurrent()) return;
           message.success(isCreate ? '路由已创建' : renaming ? '路由已重命名并发布' : '路由已发布');
-          onRefresh();
-          handleClose();
+          // A rename can remove the opener. Let the table settle before both overlays close.
+          try {
+            await onRefresh();
+          } catch {
+            if (isCurrent()) message.warning('路由已发布，列表刷新失败，请刷新列表。');
+          }
+          if (isCurrent()) onClose();
         } catch (error) {
           if (!isCurrent()) return;
           if (error instanceof ApiError && error.status === 409) {
-            onRefresh();
+            void onRefresh();
             if (!isCreate && !renaming && functionCode && await loadRoute(functionCode)) {
               modalEditor1.markClean();
             }
@@ -218,7 +219,7 @@ export function ManagedFunctionRoutePublishDrawer({
     });
   }
 
-  const modalEditor1 = useEditorInteraction({ open: Boolean(open), identity: `${mode}:${functionCode ?? ''}`, busy: submitting, onClose: handleClose });
+  const modalEditor1 = useEditorInteraction({ open: Boolean(open), identity: `${mode}:${functionCode ?? ''}`, busy: submitting, onClose });
 
   const navigation = useDraftNavigationGuard(Boolean(open && modalEditor1.dirty), undefined, { pending: open && modalEditor1.pending });
 
@@ -234,7 +235,8 @@ export function ManagedFunctionRoutePublishDrawer({
       width={736}
       open={open}
       onClose={() => void modalEditor1.close()}
-      destroyOnClose
+      afterOpenChange={visible => { if (!visible) onAfterClose?.(); }}
+      destroyOnHidden
       footer={<Space wrap>
         <Button aria-label={canPublish ? '取消发布' : '关闭路由详情'} disabled={submitting || modalEditor1.pending} onClick={() => void modalEditor1.close()}>{canPublish ? '取消' : '关闭'}</Button>
         {canPublish && <Button type="primary" loading={submitting} disabled={loading || !formReady} onClick={() => void modalEditor1.submit(confirmAndPublish, form)}>{isCreate ? '新建' : '发布'}</Button>}

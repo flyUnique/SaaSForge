@@ -181,3 +181,30 @@ export async function expectStackedJsonRow(key: Locator) {
     )
     .toBe('ok');
 }
+
+export async function watchVisibleDialog(dialog: Locator) {
+  const watch = await dialog.evaluateHandle((node) => {
+    const frames = new Set<string>();
+    function capture() {
+      if (!node.isConnected || !node.getClientRects().length) return;
+      const title = node.querySelector('.ant-modal-title, .ant-drawer-title')?.textContent;
+      const footer = Array.from(
+        node.querySelectorAll('.ant-modal-footer button, .ant-drawer-footer button'),
+        (button) => button.textContent
+      );
+      frames.add([title, ...footer].join('/'));
+    }
+    capture();
+    const observer = new MutationObserver(capture);
+    observer.observe(node, { childList: true, subtree: true, characterData: true });
+    return () => {
+      observer.disconnect();
+      return Array.from(frames);
+    };
+  });
+  return async () => {
+    const frames = await watch.evaluate((read) => read());
+    await watch.dispose();
+    expect(frames).toHaveLength(1);
+  };
+}

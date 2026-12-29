@@ -4,6 +4,7 @@ import { FilterPanel } from '../../shared/design/FilterPanel';
 import { useConfirmAction } from '../../shared/design/useFeedback';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
+import { useDialogTarget } from '../../shared/hooks/useDialogTarget';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Button, Form, Input, Space, Tag } from 'antd';
@@ -31,10 +32,9 @@ type Filters = {
 
 type RouteRow = ManagedFunctionRouteSummary & { id: string };
 
-type DrawerState =
-  | { open: false }
-  | { open: true; mode: 'create'; functionCode: null }
-  | { open: true; mode: 'edit'; functionCode: string };
+type DrawerTarget =
+  | { mode: 'create'; functionCode: null }
+  | { mode: 'edit'; functionCode: string };
 
 export function ManagedFunctionRoutesPage() {
   const handlePublishLock = useSubmissionLock();
@@ -47,7 +47,7 @@ export function ManagedFunctionRoutesPage() {
   const [routes, setRoutes] = useState<ManagedFunctionRouteSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [listError, setListError] = useState<string>();
-  const [drawer, setDrawer] = useState<DrawerState>({ open: false });
+  const drawer = useDialogTarget<DrawerTarget>();
   const canPublish = usePermissionRequirement({
     permissions: ['managed-function:route:publish']
   });
@@ -171,7 +171,7 @@ export function ManagedFunctionRoutesPage() {
               type="link"
               icon={<EditOutlined />}
               aria-label={canPublish ? `编辑 ${record.functionCode}` : `查看 ${record.functionCode}`}
-              onClick={() => setDrawer({ open: true, mode: 'edit', functionCode: record.functionCode })}
+              onClick={() => drawer.show({ mode: 'edit', functionCode: record.functionCode })}
             >
               {canPublish ? '编辑' : '查看'}
             </Button>
@@ -203,7 +203,7 @@ export function ManagedFunctionRoutesPage() {
         primaryAction={canPublish && (
           <PermissionGate permissions={['managed-function:route:publish']}>
             <Button type="primary" icon={<PlusOutlined />} aria-label="新建路由"
-              onClick={() => setDrawer({ open: true, mode: 'create', functionCode: null })}>
+              onClick={() => drawer.show({ mode: 'create', functionCode: null })}>
               新建路由
             </Button>
           </PermissionGate>
@@ -243,13 +243,12 @@ export function ManagedFunctionRoutesPage() {
 
       <ManagedFunctionRoutePublishDrawer
         open={drawer.open}
-        mode={drawer.open ? drawer.mode : 'edit'}
-        functionCode={drawer.open ? drawer.functionCode : null}
+        mode={drawer.value?.mode ?? 'edit'}
+        functionCode={drawer.value?.functionCode ?? null}
         canPublish={canPublish}
-        onClose={() => setDrawer({ open: false })}
-        onRefresh={() => {
-          void load();
-        }}
+        onClose={drawer.close}
+        onAfterClose={drawer.afterClose}
+        onRefresh={load}
         onPublish={handlePublish}
       />
     </Space>

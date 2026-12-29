@@ -241,3 +241,24 @@ it('reveals an already refocused opener after a reordered row moves it above the
   expect(second).toHaveFocus();
   expect(scrollIntoView).not.toHaveBeenCalled();
 });
+
+it('shows the start of a tall results region when its last row action disappears', async () => {
+  const table = (active: boolean) => (
+    <div role="region" className="data-table-shell" tabIndex={-1}>
+      {active && <button>查看版本</button>}
+    </div>
+  );
+  const view = render(table(true));
+  const results = screen.getByRole('region');
+  results.scrollIntoView = vi.fn();
+  vi.spyOn(results, 'getBoundingClientRect').mockReturnValue({
+    top: -809, bottom: window.innerHeight, height: window.innerHeight + 809, left: 10, right: 600
+  } as DOMRect);
+  screen.getByRole('button').focus();
+  const restore = captureOverlayOpener();
+  view.rerender(table(false));
+  restore?.();
+  await Promise.resolve();
+  expect(results).toHaveFocus();
+  expect(results.scrollIntoView).toHaveBeenCalledWith({ block: 'start', inline: 'nearest' });
+});
