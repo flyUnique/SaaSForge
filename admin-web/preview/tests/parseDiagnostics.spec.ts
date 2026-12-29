@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { holdRead, interrupt } from './mockTransport';
 import { choose, expectReadyButton, login, openMenu, platform, test } from './console';
 
 const demo = '批量文档解析 (demo-batch-document)';
@@ -677,6 +678,7 @@ for (const width of [320, 390]) {
     await fit();
     await open.click();
     await expect(sample(2)).toHaveClass(/is-selected/);
+    await expect(chooser.getByRole('region', { name: '运行样本分页' })).toContainText('第 1 / 1 页 · 共 2 项');
     await expect(chooser.getByRole('button', { name: '上一页' })).toBeDisabled();
     await expect(chooser.getByRole('button', { name: '下一页' })).toBeDisabled();
     await sample(1).click();
@@ -984,4 +986,114 @@ test('诊断筛选错误定位原字段并保留上次结果，最大页索引�
   await expect(pageIndex).toHaveValue('');
   await expect(main).not.toContainText('请输入 0 至 20000 的整数');
   await expect(main).toContainText('偏移 0 · 本页 2 条');
+});
+
+for (const width of [360, 1280]) {
+  test('执行诊断和时间线独立逐条翻页，筛选重置及读取失败可恢复 ' + width, async ({ consolePage: page }) => {
+    const main = await debug(page);
+    await page.setViewportSize({ width, height: 780 });
+    const diagnostic = main.getByRole('region', { name: '诊断分页', exact: true });
+    const timeline = main.getByRole('region', { name: '时间线分页', exact: true });
+    const inspect = main.getByRole('button', { name: /打开诊断预览/ });
+    const first = '原文件 10101 · 原页索引 0';
+    const second = '原文件 10106 · 原页索引 1';
+    await expect(inspect).toHaveCount(2);
+    await choose(page, diagnostic.getByRole('combobox'), '1 条 / 页');
+    await expect(diagnostic).toContainText('偏移 0 · 本页 1 条');
+    await expect(inspect).toHaveCount(1);
+    await expect(main).toContainText(first);
+    const prev = diagnostic.getByRole('button', { name: '上一页诊断' });
+    const next = diagnostic.getByRole('button', { name: '下一页诊断' });
+    const retry = diagnostic.getByRole('button', { name: '重试读取' });
+    await interrupt(page, /\/diagnostics$/, 'send', 'GET');
+    await next.press('Enter');
+    await expectReadyButton(retry);
+    await expect(prev).toBeEnabled();
+    await expect(inspect).toHaveCount(0);
+    await retry.press('Enter');
+    await expectReadyButton(prev);
+    await expect(main).toContainText(second);
+    await expect(main).not.toContainText(first);
+    await expect(diagnostic).toContainText('偏移 1 · 本页 1 条');
+    await expect(timeline).toContainText('偏移 0 · 2 条');
+    await choose(page, timeline.getByRole('combobox'), '1 条 / 页');
+    await expect(timeline).toContainText('偏移 0 · 1 条');
+    const older = timeline.getByRole('button', { name: '上一页时间线' });
+    const newer = timeline.getByRole('button', { name: '下一页时间线' });
+    await newer.press('Enter');
+    await expectReadyButton(older);
+    await expect(timeline).toContainText('偏移 1 · 1 条');
+    const path = main.getByLabel('精确规则路径');
+    await path.fill('/fields/0');
+    await main.getByRole('button', { name: '查询诊断' }).click();
+    await expect(diagnostic).toContainText('偏移 0 · 本页 1 条');
+    await expect(next).toBeDisabled();
+    await expect(main).toContainText(first);
+    await expect(main).not.toContainText(second);
+    await main.getByRole('button', { name: '重置诊断筛选' }).click();
+    await expect(next).toBeEnabled();
+    await expect(timeline).toContainText('偏移 1 · 1 条');
+    const resume = await holdRead(page, /\/diagnostics$/);
+    try {
+      await next.press('Enter');
+      await expect(next).toBeDisabled();
+      await expect(prev).toBeDisabled();
+      await expect(inspect).toHaveCount(0);
+      await path.focus();
+    } finally {
+      await resume();
+    }
+    await expect(main).toContainText(second);
+    await expect(path).toBeFocused();
+    await prev.press('Enter');
+    await expectReadyButton(next);
+    await older.press('Enter');
+    await expectReadyButton(newer);
+    await interrupt(page, /\/timeline$/, 'send', 'GET');
+    await newer.press('Enter');
+    await expectReadyButton(timeline.getByRole('button', { name: '重试读取' }));
+    await older.press('Enter');
+    await expectReadyButton(newer);
+    await expect(timeline).toContainText('偏移 0 · 1 条');
+    await expect(main).toContainText(first);
+    await expect(main).not.toContainText(second);
+  });
+}
+
+test('原文联动切换诊断页后只绘制当前字段在该页的证据，重试不残留旧标框', async ({ consolePage: page }) => {
+  const main = await replayResult(page);
+  const department = main.getByRole('button', { name: '选择字段 /fields/department', exact: true });
+  await department.click();
+  await main.getByText('原文联动', { exact: true }).click();
+  const pager = main.getByRole('region', { name: '诊断分页', exact: true });
+  const mark = main.locator('polygon[data-layer="VALUE"]:visible');
+  const origin = '原页 2 · 720 × 920';
+  await expect(main).toContainText(origin);
+  await expect(mark).toHaveCount(1);
+  await choose(page, pager.getByRole('combobox'), '1 条 / 页');
+  await expect(main).toContainText('没有可验证的原文定位');
+  await expect(mark).toHaveCount(0);
+  const prev = pager.getByRole('button', { name: '上一页诊断' });
+  const next = pager.getByRole('button', { name: '下一页诊断' });
+  await expect(next).toBeEnabled();
+  await next.press('Enter');
+  await expectReadyButton(prev);
+  await expect(main).toContainText(origin);
+  await expect(mark).toHaveCount(1);
+  await interrupt(page, /\/diagnostics$/, 'send', 'GET');
+  await prev.press('Enter');
+  const retry = pager.getByRole('button', { name: '重试读取' });
+  await expectReadyButton(retry);
+  await expect(mark).toHaveCount(0);
+  await expect(main).not.toContainText(origin);
+  await expect(main.getByRole('combobox', { name: '选择诊断目标' })).toBeDisabled();
+  await expect(main.getByText('没有可验证的原文定位')).toBeHidden();
+  await retry.press('Enter');
+  await expectReadyButton(next);
+  await expect(department).toHaveAttribute('aria-pressed', 'true');
+  await expect(mark).toHaveCount(0);
+  await choose(page, pager.getByRole('combobox'), '100 条 / 页');
+  await expect(next).toBeDisabled();
+  await expect(main).toContainText(origin);
+  await expect(mark).toHaveCount(1);
 });

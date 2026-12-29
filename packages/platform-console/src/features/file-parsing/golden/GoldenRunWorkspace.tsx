@@ -284,33 +284,31 @@ function RunSamples({
 
   return (
     <>
-      {pages > 1 && (
-        <div
-          className="golden-management-pagination"
-          role="region"
-          aria-label="运行样本分页"
-        >
-          <Typography.Text type="secondary" role="status">
-            第 {page + 1} / {pages} 页 · 共 {cases.length} 项
-          </Typography.Text>
-          <Space wrap {...pager}>
-            <Button
-              size="small"
-              disabled={!page}
-              onClick={() => setBrowse(page - 1)}
-            >
-              上一页
-            </Button>
-            <Button
-              size="small"
-              disabled={page + 1 >= pages}
-              onClick={() => setBrowse(page + 1)}
-            >
-              下一页
-            </Button>
-          </Space>
-        </div>
-      )}
+      <div
+        className="golden-management-pagination"
+        role="region"
+        aria-label="运行样本分页"
+      >
+        <Typography.Text type="secondary" role="status">
+          第 {page + 1} / {pages} 页 · 共 {cases.length} 项
+        </Typography.Text>
+        <Space wrap {...pager}>
+          <Button
+            size="small"
+            disabled={!page}
+            onClick={() => setBrowse(page - 1)}
+          >
+            上一页
+          </Button>
+          <Button
+            size="small"
+            disabled={page + 1 >= pages}
+            onClick={() => setBrowse(page + 1)}
+          >
+            下一页
+          </Button>
+        </Space>
+      </div>
       <div ref={list} className="golden-run-sample-list">
         {cases.slice(start, start + DEFAULT_PAGE_SIZE).map((item) => (
           <Button

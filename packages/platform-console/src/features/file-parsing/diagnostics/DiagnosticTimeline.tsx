@@ -3,6 +3,7 @@ import { focusDialogButton } from '../../../shared/utils/overlayFocus';
 import { Alert, Button, Card, Collapse, Modal, Space, Typography } from 'antd';
 import { useCallback, useRef, useState } from 'react';
 import { getFileParseDebugTechnicalBody, getFileParseDebugTimeline, getFileParseFailedDiagnostics, getFileParseRequestDiagnosticTimeline } from '../../../shared/api/fileParsingApi';
+import { DiagnosticPager, initialDiagnosticPage } from './DiagnosticPager';
 import { QueryFeedback } from '../golden/GoldenFeedback';
 import { useGoldenQuery } from '../golden/useGoldenQuery';
 import { FileParseDiagnostics } from './FileParseDiagnostics';
@@ -17,27 +18,30 @@ export function DiagnosticTimeline({ target, onForbidden }: { target: TimelineTa
   return <TimelineSession key={targetKey} target={stableTarget.current.value} onForbidden={onForbidden} />;
 }
 function TimelineSession({ target, onForbidden }: { target: TimelineTarget; onForbidden?: () => void }) {
-  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState(initialDiagnosticPage);
   const [history, setHistory] = useState<{ code: string; opener: HTMLElement }>();
   const [fileId, setFileId] = useState<string>();
-  const load = useCallback((signal: AbortSignal) => target.kind === 'DEBUG' ? getFileParseDebugTimeline(target.runId, target.runCaseId, { offset, limit: 100 }, signal) : getFileParseRequestDiagnosticTimeline(target.requestId, { offset, limit: 100 }, signal), [target, offset]);
-  const query = useGoldenQuery(`${JSON.stringify(target)}:${offset}`, load, onForbidden);
+  const load = useCallback((signal: AbortSignal) => target.kind === 'DEBUG' ? getFileParseDebugTimeline(target.runId, target.runCaseId, page, signal) : getFileParseRequestDiagnosticTimeline(target.requestId, page, signal), [target, page]);
+  const query = useGoldenQuery(`${JSON.stringify(target)}:${page.offset}:${page.limit}`, load, onForbidden);
   return <Card title="实际执行时间线与失败历史" className="file-parse-diagnostics" aria-busy={query.loading}>
     <Space direction="vertical" style={{ width: '100%' }}>
       <Alert type="info" message="只展示已有执行事实。UNKNOWN 不触发重发；技术 SUCCEEDED 不表示 Golden PASS 或业务采纳。未记录的时刻保持未知。" />
-      <QueryFeedback query={query} />
+      <DiagnosticPager label="时间线" query={query} page={page} onChange={next => {
+        setHistory(undefined);
+        setFileId(undefined);
+        setPage(next);
+      }} />
       {query.data && <>
         {query.data.truncated && <Alert type="warning" message="时间线集合已截断" />}
         {!query.data.entries.length && <Alert type="info" message="本页没有执行记录" />}
         {query.data.entries.map((entry, index) => <Card key={`${entry.kind}:${entry.id}:${index}`} size="small" title={`${entry.kind} · ${entry.code ?? entry.id ?? '无标识'} · ${entry.state}`}>
           <Typography.Paragraph>attempt {entry.attempt} · {entry.classification ?? '无分类'} · {entry.errorCode ?? '无错误码'}</Typography.Paragraph>
+          {target.kind === 'PRODUCTION' && entry.kind === 'ROOT' && entry.code && <Button aria-expanded={history?.code === entry.code} onClick={event => setHistory({ code: entry.code!, opener: event.currentTarget })}>查看 {entry.code} 失败历史</Button>}
           <Typography.Paragraph>发生时间 {entry.at ?? '未记录'} · 下次执行 {entry.nextRunAt ?? '未记录'}</Typography.Paragraph>
           <Typography.Paragraph>关联 {entry.relatedId ?? '无'} · 策略 {entry.strategyCode ?? '无'} · 原生 File {entry.nativeFileId ?? '无'}</Typography.Paragraph>
           {entry.inputDigest && <Typography.Paragraph>输入摘要 {entry.inputDigest}</Typography.Paragraph>}
-          {target.kind === 'PRODUCTION' && entry.kind === 'ROOT' && entry.code && <Button aria-expanded={history?.code === entry.code} onClick={event => setHistory({ code: entry.code!, opener: event.currentTarget })}>查看 {entry.code} 失败历史</Button>}
           {target.kind === 'DEBUG' && entry.kind === 'TECHNICAL_FILE' && entry.nativeFileId && <Button onClick={() => setFileId(entry.nativeFileId!)}>查看原生 File {entry.nativeFileId}</Button>}
         </Card>)}
-        <Space wrap><Button disabled={offset === 0} onClick={() => { setHistory(undefined); setFileId(undefined); setOffset(value => Math.max(0, value - 100)); }}>上一页时间线</Button><span>偏移 {query.data.offset} · {query.data.entries.length} 条</span><Button disabled={!query.data.hasMore || offset >= 1000} onClick={() => { setHistory(undefined); setFileId(undefined); setOffset(value => value + 100); }}>下一页时间线</Button></Space>
       </>}
       {target.kind === 'PRODUCTION' && history && <FailureHistory key={history.code} requestId={target.requestId} rootCode={history.code} onForbidden={onForbidden} onClose={() => {
         revealDiagnostic(history.opener);

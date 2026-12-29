@@ -1,3 +1,4 @@
+import { DiagnosticPager, initialDiagnosticPage } from '../diagnostics/DiagnosticPager';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import { FileParseFlowRuntime } from '../tool-flow/FileParseFlowRuntime';
 import { FileParseFlowWorkspaceContext } from '../tool-flow/fileParseFlowWorkspaceContext';
@@ -28,11 +29,11 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
   const diagnosticTarget = useMemo(() => ({ kind: 'DEBUG' as const, runId: selection.runId, runCaseId: selection.runCaseId, side: selection.side }), [selection.runId, selection.runCaseId, selection.side]);
   const loadOutput = useCallback((signal: AbortSignal) => getFileParseDebugOutput(selection.runId, selection.runCaseId, signal), [selection.runId, selection.runCaseId]);
   const loadDiff = useCallback((signal: AbortSignal) => getFileParseDebugDiff(selection.runId, selection.runCaseId, signal), [selection.runId, selection.runCaseId]);
-  const [diagnosticOffset, setDiagnosticOffset] = useState(0);
-  const loadDiagnostics = useCallback((signal: AbortSignal) => getFileParseDebugDiagnostics(selection.runId, selection.runCaseId, { side: selection.side, offset: diagnosticOffset, limit: 100 }, signal), [selection.runId, selection.runCaseId, selection.side, diagnosticOffset]);
+  const [diagnosticPage, setDiagnosticPage] = useState(initialDiagnosticPage);
+  const loadDiagnostics = useCallback((signal: AbortSignal) => getFileParseDebugDiagnostics(selection.runId, selection.runCaseId, { side: selection.side, ...diagnosticPage }, signal), [selection.runId, selection.runCaseId, selection.side, diagnosticPage]);
   const output = useGoldenQuery(`${identity}:output`, loadOutput, onForbidden);
   const diff = useGoldenQuery(`${identity}:diff`, loadDiff, onForbidden);
-  const diagnostics = useGoldenQuery(`${identity}:diagnostics:${diagnosticOffset}`, loadDiagnostics, onForbidden);
+  const diagnostics = useGoldenQuery(`${identity}:diagnostics:${diagnosticPage.offset}:${diagnosticPage.limit}`, loadDiagnostics, onForbidden);
   const outcome = selection.side === 'CANDIDATE' ? output.data?.candidate : output.data?.baseline;
   const [candidateIndex, setCandidateIndex] = useState(0);
   const candidate = outcome?.candidates[candidateIndex];
@@ -119,14 +120,17 @@ function ResultSession({ selection, onForbidden, renderRules, execution }: Props
   };
   const options = entries.map((entry, index) => ({ value: diagnosticIdentity(entry), label: `${index + 1}. ${diagnosticLayerLabels[entry.layer]} · ${entry.target} · ${entry.location} · ${entry.state}` }));
   const canvasBody = <Space direction="vertical" className="golden-full-width" size="middle">
-    <QueryFeedback query={diagnostics} />
+    <DiagnosticPager compact label="诊断" query={diagnostics} page={diagnosticPage} onChange={page => {
+      setSelectedKey(undefined);
+      setOverlap([]);
+      setDiagnosticPage(page);
+    }} />
     {diagnostics.data?.truncated && <Alert type="warning" message="诊断采集已截断，缺失条目不会补造来源" />}
-    <div className="golden-canvas-controls"><Select aria-label="选择诊断目标" placeholder="按提取目标选择原文与执行位置" value={selected ? diagnosticIdentity(selected) : undefined} showSearch optionFilterProp="label" options={options} onChange={key => { const entry = entries.find(item => diagnosticIdentity(item) === key); if (entry) selectEntry(entry); }} /><LayerPicker>
+    <div className="golden-canvas-controls"><Select disabled={!entries.length} aria-label="选择诊断目标" placeholder="按提取目标选择原文与执行位置" value={selected ? diagnosticIdentity(selected) : undefined} showSearch optionFilterProp="label" options={options} onChange={key => { const entry = entries.find(item => diagnosticIdentity(item) === key); if (entry) selectEntry(entry); }} /><LayerPicker>
       <LayerControls layers={layers} onChange={setLayers} />
       <Checkbox checked={showOtherFields} onChange={event => setShowOtherFields(event.target.checked)}>显示本页其他字段证据</Checkbox>
     </LayerPicker></div>
-    {selected ? <><DiagnosticValueState entry={selected} /><DiagnosticPreview originalViewRef={originalView} key={`${identity}:${diagnosticIdentity(selected)}`} embedded target={diagnosticTarget} entry={selected} entries={previewEntries} layers={layers} onLayers={setLayers} onForbidden={onForbidden} onSelectEntries={hits => { if (hits.length === 1) selectEntry(hits[0]); else setOverlap(hits); }} /></> : <Empty description="没有可验证的原文定位"><Typography.Text type="secondary">结果字段仍可读取。可选择诊断目标；没有唯一来源时不会绘制推测框。</Typography.Text></Empty>}
-    <Space wrap><Button size="small" disabled={!diagnosticOffset || diagnostics.loading} onClick={() => { setDiagnosticOffset(value => Math.max(0, value - 100)); setSelectedKey(undefined); }}>上一页诊断</Button><Typography.Text type="secondary">诊断偏移 {diagnosticOffset}</Typography.Text><Button size="small" disabled={!diagnostics.data?.hasMore || diagnosticOffset >= 1000 || diagnostics.loading} onClick={() => { setDiagnosticOffset(value => value + 100); setSelectedKey(undefined); }}>下一页诊断</Button></Space>
+    {diagnostics.data && (selected ? <><DiagnosticValueState entry={selected} /><DiagnosticPreview originalViewRef={originalView} key={`${identity}:${diagnosticIdentity(selected)}`} embedded target={diagnosticTarget} entry={selected} entries={previewEntries} layers={layers} onLayers={setLayers} onForbidden={onForbidden} onSelectEntries={hits => { if (hits.length === 1) selectEntry(hits[0]); else setOverlap(hits); }} /></> : <Empty description="没有可验证的原文定位"><Typography.Text type="secondary">结果字段仍可读取。可选择诊断目标；没有唯一来源时不会绘制推测框。</Typography.Text></Empty>)}
   </Space>;
   const notice = differenceNotice && <Alert type="info" className="golden-difference-notice" message={differenceNotice.message} closable onClose={() => setDifferenceNotice(undefined)} />;
   return <FileParseFlowWorkspaceContext.Provider value={true}><div className="golden-result-workspace">

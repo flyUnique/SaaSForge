@@ -12,7 +12,7 @@ import { useCallback, useContext, useImperativeHandle, useMemo, useRef, useState
 import type { FileParseDebugSide, FileParseDiagnosticEntry, FileParseDiagnosticLayer, FileParseDiagnosticQuery } from '../../../entities/file-parsing/debugTypes';
 import { getFileParseDebugDiagnostics, getFileParseDebugSourceBody, getFileParseDebugTechnicalBody, getFileParseRequestDiagnostics } from '../../../shared/api/fileParsingApi';
 import { getFileParseDiagnosticArtifactBody } from '../../../shared/api/fileParsingDiagnosticBodyApi';
-import { QueryFeedback } from '../golden/GoldenFeedback';
+import { DiagnosticPager, initialDiagnosticPage } from './DiagnosticPager';
 import { useGoldenQuery } from '../golden/useGoldenQuery';
 import { DiagnosticBody, diagnosticLayerLabels, diagnosticLayerLines, diagnosticLayers } from './DiagnosticBody';
 import { diagnosticViewKey, diagnosticViews, type DiagnosticView } from './diagnosticGeometry';
@@ -48,21 +48,21 @@ function DiagnosticsSession({ target, onForbidden, source }: { target: Diagnosti
   const [initialFilters] = useState<FileParseDiagnosticQuery>(() => source && ['ARTIFACT', 'DEBUG_SOURCE'].includes(source.sourceKind)
     ? { originalArtifactId: source.sourceId } : {});
   const [filters, setFilters] = useState(initialFilters);
-  const [offset, setOffset] = useState(0);
+  const [page, setPage] = useState(initialDiagnosticPage);
   const [layers, setLayers] = useState<FileParseDiagnosticLayer[]>(diagnosticLayers);
   const [selected, setSelected] = useState<number>();
   const [form] = Form.useForm<FileParseDiagnosticQuery>();
   const identity = JSON.stringify(target);
   const load = useCallback((signal: AbortSignal) => target.kind === 'DEBUG'
-    ? getFileParseDebugDiagnostics(target.runId, target.runCaseId, { ...filters, offset, limit: 100, side: target.side }, signal)
-    : getFileParseRequestDiagnostics(target.requestId, target.evidenceArtifactId, { rootCode: target.rootCode, ...filters, offset, limit: 100 }, signal), [target, filters, offset]);
-  const query = useGoldenQuery(`${identity}:${JSON.stringify(filters)}:${offset}`, load, onForbidden);
+    ? getFileParseDebugDiagnostics(target.runId, target.runCaseId, { ...filters, ...page, side: target.side }, signal)
+    : getFileParseRequestDiagnostics(target.requestId, target.evidenceArtifactId, { rootCode: target.rootCode, ...filters, ...page }, signal), [target, filters, page]);
+  const query = useGoldenQuery(`${identity}:${JSON.stringify(filters)}:${page.offset}:${page.limit}`, load, onForbidden);
   const selectedEntry = selected === undefined ? undefined : query.data?.entries[selected];
   return <Card title={<span ref={target.kind === 'PRODUCTION' ? revealDiagnostic : undefined} tabIndex={-1}>证据与规则诊断</span>} className="file-parse-diagnostics">
     <Space direction="vertical" style={{ width: '100%' }} size="middle">
       {source&&!['ARTIFACT','DEBUG_SOURCE'].includes(source.sourceKind)?<Alert type="info" message={`来源 ${source.sourceKind} ${source.sourceId}：请通过原始来源证明查看对应正文；不会将此 ID 当作原文件或页索引。`}/>:null}
       <Alert type="info" message="以下原因与状态来自已存执行证据。技术提取成功不代表业务采纳；失败尝试中的 VALUE 未被接受。" />
-      <Form form={form} layout="vertical" scrollToFirstError={{ focus: true, block: 'center' }} initialValues={initialFilters} onFinish={values => { setFilters(Object.fromEntries(Object.entries(values).filter(([, value]) => value != null && value !== ''))); setOffset(0); setSelected(undefined); }}>
+      <Form form={form} layout="vertical" scrollToFirstError={{ focus: true, block: 'center' }} initialValues={initialFilters} onFinish={values => { setFilters(Object.fromEntries(Object.entries(values).filter(([, value]) => value != null && value !== ''))); setPage({ ...page, offset: 0 }); setSelected(undefined); }}>
         <div className="file-parse-diagnostics-filters">
           <Form.Item name="rulePath" label="精确规则路径" rules={[{ pattern: diagnosticRulePath, message: '请输入 /fields/ 或 /tables/ 后接 1 至 3 位数字' }]}><Input placeholder="/fields/0 或 /tables/0" /></Form.Item>
           <Form.Item name="ruleDigest" label="精确规则摘要" rules={[{ pattern: diagnosticRuleDigest, message: '请输入 64 位 SHA-256' }]}><Input /></Form.Item>
@@ -74,10 +74,13 @@ function DiagnosticsSession({ target, onForbidden, source }: { target: Diagnosti
             min={0} max={maxOriginalPageIndex} required={false} inputProps={{ style: { width: '100%' } }} />
           <Form.Item name="layer" label="服务端图层筛选"><Select allowClear options={diagnosticLayers.map(value => ({ value, label: `${diagnosticLayerLabels[value]} (${value})` }))} /></Form.Item>
         </div>
-        <Space wrap><Button htmlType="submit" type="primary">查询诊断</Button><Button onClick={() => { form.resetFields(); setFilters(initialFilters); setOffset(0); setSelected(undefined); }}>重置诊断筛选</Button></Space>
+        <Space wrap><Button htmlType="submit" type="primary">查询诊断</Button><Button onClick={() => { form.resetFields(); setFilters(initialFilters); setPage({ ...page, offset: 0 }); setSelected(undefined); }}>重置诊断筛选</Button></Space>
       </Form>
       <LayerControls layers={layers} onChange={setLayers} />
-      <QueryFeedback query={query} />
+      <DiagnosticPager label="诊断" query={query} page={page} onChange={next => {
+        setSelected(undefined);
+        setPage(next);
+      }} />
       {query.data && <>
         {query.data.truncated && <Alert type="warning" message="诊断采集已截断：每规则最多 100 条，每次执行最多 1000 条；业务输出不因此截断。" description={`规则路径：${query.data.truncatedRules.join('、') || '未提供'}。分页仍独立显示。`} />}
         {query.data.contexts.map((context, index) => <Typography.Paragraph key={`context:${index}`}>{context.rootCode ?? '普通阶段'} · {context.location} · {context.state} · {context.errorCode ?? '无错误码'} · {context.rootCode !== null && <>generation {context.generation ?? '未提供'} · </>}attempt {context.attempt}</Typography.Paragraph>)}
@@ -90,7 +93,6 @@ function DiagnosticsSession({ target, onForbidden, source }: { target: Diagnosti
           <Space wrap><Button onClick={() => setSelected(index)} aria-label={`打开诊断预览 ${index + 1} ${entry.layer}`}>查看正文与定位</Button><Typography.Text>原文件 {entry.geometry.artifactId} · 原页索引 {entry.geometry.pageIndex ?? '无'} · 原生页 {entry.pageId ?? '无'}</Typography.Text></Space>
           <Collapse items={[{ key: 'proof', label: '规则、来源与完整派生证明', children: <DiagnosticProof entry={entry} /> }]} />
         </Card>)}
-        <Space wrap><Button disabled={offset === 0} onClick={() => { setSelected(undefined); setOffset(value => Math.max(0, value - 100)); }}>上一页诊断</Button><span>偏移 {query.data.offset} · 本页 {query.data.entries.length} 条</span><Button disabled={!query.data.hasMore || offset >= 1000} onClick={() => { setSelected(undefined); setOffset(value => value + 100); }}>下一页诊断</Button></Space>
       </>}
     </Space>
     <Modal title="受保护证据预览" open={Boolean(selectedEntry)} onCancel={() => setSelected(undefined)} destroyOnHidden width="min(1100px, calc(100vw - 32px))" footer={<Button ref={focusDialogButton} onClick={() => setSelected(undefined)}>关闭预览</Button>}>
