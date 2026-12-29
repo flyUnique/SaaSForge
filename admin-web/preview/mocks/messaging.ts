@@ -19,7 +19,7 @@ import {
 } from '../../../packages/platform-console/src/entities/messaging/settings';
 import { messagingDestination, messagingText } from './messagingValues';
 import { createBrokerConnections } from './messagingConnections';
-import type { createCredentialsDemo } from './credentials';
+import type { CredentialApplication } from './credentials';
 
 const now = () => new Date().toISOString();
 const catalog = {
@@ -71,11 +71,26 @@ type Revision = Fields & {
 };
 type Entry = MessagingResource & { kind: MessagingKind; revisions: Revision[]; actions: Fields[]; draining: boolean };
 
-export function createMessaging(credentials: ReturnType<typeof createCredentialsDemo>) {
-  const connections = createBrokerConnections(credentials);
+export function createMessagingCatalog() {
   let sequence = 5100;
   const next = () => String(++sequence);
   const resources: Entry[] = [];
+  const apps = new Map<string, ReturnType<typeof createMessaging>>();
+  function forApp(application: CredentialApplication) {
+    let messaging = apps.get(application.appId);
+    if (!messaging) {
+      messaging = createMessaging(application, resources, next);
+      apps.set(application.appId, messaging);
+    }
+    return messaging;
+  }
+  return { forApp };
+}
+
+export function createMessaging(application: CredentialApplication, resources: Entry[], next: () => string) {
+  const { appId } = application;
+  const connections = createBrokerConnections(application);
+  const visible = (row: Entry) => row.owner.scope === 'GLOBAL' || row.owner.appId === appId;
   const active = (item: Entry) => item.revisions.find((rev) => rev.id === item.activeRevisionId);
   function log(item: Entry, action: string, revisionId: string | null | undefined = item.activeRevisionId) {
     item.actions.unshift({ id: next(), action, afterRevisionId: revisionId, actorId: '1001', occurredAt: now() });
@@ -85,7 +100,7 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
   function resolveRevision(kind: 'connections' | 'bindings', scope: unknown, id: unknown, activating: boolean) {
     const root = record(
       resources,
-      (row) => row.kind === kind && row.owner.scope === scope && row.revisions.some((r) => r.id === id)
+      (row) => visible(row) && row.kind === kind && row.owner.scope === scope && row.revisions.some((r) => r.id === id)
     );
     const revision = record(root.revisions, (r) => r.id === id);
     const wasActive = root.actions.some((a) => a.action === 'ACTIVATE' && a.afterRevisionId === id);
@@ -205,7 +220,11 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
     log(item, revisionNo === '1' ? 'CREATE' : 'SAVE_REVISION', rev.id);
   }
   function create(kind: MessagingKind, owner: MessagingOwner, body: Fields, enabled = false) {
-    if (resources.some((item) => item.kind === kind && item.owner.scope === owner.scope && item.code === body.code))
+    if (
+      resources.some(
+        (item) => visible(item) && item.kind === kind && item.owner.scope === owner.scope && item.code === body.code
+      )
+    )
       throw new MockFailure('此范围已存在相同配置编码');
     const item: Entry = {
       id: next(),
@@ -261,7 +280,8 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
     };
   }
   for (const scope of ['APP', 'GLOBAL'] as const) {
-    const owner: MessagingOwner = scope === 'APP' ? { scope, appId: '10' } : { scope };
+    const owner: MessagingOwner = scope === 'APP' ? { scope, appId } : { scope };
+    if (scope === 'GLOBAL' && resources.some((item) => item.owner.scope === 'GLOBAL')) continue;
     const prefix = scope === 'APP' ? '应用' : '全局';
     const connection = create(
       'connections',
@@ -337,9 +357,9 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
     if (area !== 'messaging' || !(kind === 'connections' || kind === 'bindings' || kind === 'subscriptions')) return;
     const scope = params.get('scope');
     if (scope !== 'GLOBAL' && scope !== 'APP') throw new MockFailure('请选择配置范围');
-    const owner: MessagingOwner = scope === 'GLOBAL' ? { scope } : { scope, appId: '10' };
+    const owner: MessagingOwner = scope === 'GLOBAL' ? { scope } : { scope, appId };
     if (id === 'catalog') return catalog;
-    const list = resources.filter((item) => item.kind === kind && item.owner.scope === scope);
+    const list = resources.filter((item) => visible(item) && item.kind === kind && item.owner.scope === scope);
     if (!id && method === 'GET')
       return pageOf(
         list
@@ -449,7 +469,11 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
   // A disabled default is still configured. Automatic delivery must not silently fall back to THREAD.
   function deliveryOptions(selectedCode?: unknown) {
     const bindings = resources.filter(
-      (row) => row.kind === 'bindings' && row.owner.scope === 'APP' && row.channelCode === 'async-job'
+      (row) =>
+        row.kind === 'bindings' &&
+        row.owner.scope === 'APP' &&
+        row.owner.appId === appId &&
+        row.channelCode === 'async-job'
     );
     const targets = bindings
       .flatMap((row) => {
@@ -460,7 +484,9 @@ export function createMessaging(credentials: ReturnType<typeof createCredentials
           revision.connection?.owner.scope !== 'APP'
         )
           return [];
-        const connection = resources.find((item) => item.kind === 'connections' && item.id === revision.connectionId);
+        const connection = resources.find(
+          (item) => visible(item) && item.kind === 'connections' && item.id === revision.connectionId
+        );
         if (
           connection?.status !== 'ACTIVE' ||
           !connection.actions.some(

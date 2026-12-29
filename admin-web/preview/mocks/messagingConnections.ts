@@ -2,20 +2,20 @@ import type {
   MessagingOwner,
   MessagingSettings
 } from '../../../packages/platform-console/src/entities/messaging/types';
-import type { createCredentialsDemo } from './credentials';
+import type { CredentialApplication } from './credentials';
+import { requireActiveCredential } from './credentialBindings';
 import { messagingCodePattern } from '../../../packages/platform-console/src/entities/messaging/settings';
 import { messagingText } from './messagingValues';
 import { httpEndpoint } from './httpTarget';
 import { MockFailure, type Fields } from './runtime';
 
 type Settings = Omit<MessagingSettings, 'timeout'> & { timeoutSeconds: number };
-type Revision = { owner: MessagingOwner };
+type Revision = { id: string; owner: MessagingOwner; settings?: unknown };
 type Slot = {
   kind: 'USERNAME_PASSWORD' | 'ROCKETMQ_ACL';
   target: string;
   field: 'credentialId' | 'managementCredentialId';
 };
-type Binding = Slot & { id: string; version: string; generation: string };
 
 function normalize(input: Settings) {
   if (!Number.isInteger(input.timeoutSeconds) || input.timeoutSeconds < 1 || input.timeoutSeconds > 300)
@@ -72,33 +72,42 @@ function slots(settings: Settings): Slot[] {
 
 // Each immutable revision pins the selected material version privately. Only
 // configuration status, never credentials or their IDs, is in the response.
-export function createBrokerConnections({
-  requireScoped
-}: Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>) {
-  const bindings = new WeakMap<Revision, Binding[]>();
-  function available(revision: Revision, selected: Binding) {
-    const entry = requireScoped(revision.owner.scope === 'APP' ? 'app' : 'platform', selected.id, selected.kind);
-    if (entry.currentVersion !== selected.version || entry.policyGeneration !== selected.generation)
+export function createBrokerConnections(application: CredentialApplication) {
+  function store({ owner }: Revision) {
+    if (owner.scope === 'GLOBAL') return application.platform;
+    if (owner.appId !== application.appId) throw new MockFailure('消息连接不属于当前应用');
+    return application.app;
+  }
+  function key(revision: Revision, slot: Slot) {
+    return 'BROKER:' + revision.id + ':' + slot.field;
+  }
+  function bound(revision: Revision, slot: Slot) {
+    const { entries, pins } = store(revision);
+    const pin = pins.find(key(revision, slot));
+    if (!pin) throw new MockFailure('请重新选择认证凭据');
+    const entry = requireActiveCredential(entries, pin.id, slot.kind);
+    if (entry.currentVersion !== pin.currentVersion || entry.policyGeneration !== pin.policyGeneration)
       throw new MockFailure('凭据版本已变化，请重新选择凭据');
+    return entry;
   }
   function configure(revision: Revision, previous: Revision | undefined, input: Fields, update: Fields) {
     const settings = normalize(input as Settings);
+    const { entries, pins } = store(revision);
+    // Resolve both RabbitMQ slots before pinning either one. A failed draft must not block rotation.
     const selected = slots(settings).map((slot) => {
       if (update.change === 'KEEP') {
-        const prior = previous && bindings.get(previous)?.find((binding) => binding.field === slot.field);
-        if (!prior || prior.target !== slot.target) throw new MockFailure('目标已变更，请重新选择凭据');
-        available(revision, prior);
-        return prior;
+        const prior = previous && slots(previous.settings as Settings).find((binding) => binding.field === slot.field);
+        if (!previous || !prior || prior.target !== slot.target) throw new MockFailure('目标已变更，请重新选择凭据');
+        return { slot, entry: bound(previous, prior) };
       }
       if (update.change !== 'BIND') throw new MockFailure('请选择认证凭据');
-      const entry = requireScoped(revision.owner.scope === 'APP' ? 'app' : 'platform', update[slot.field], slot.kind);
-      return { ...slot, id: entry.id, version: entry.currentVersion, generation: entry.policyGeneration };
+      return { slot, entry: requireActiveCredential(entries, update[slot.field], slot.kind) };
     });
-    bindings.set(revision, selected);
+    for (const { slot, entry } of selected) pins.bind(key(revision, slot), entry.id, slot.kind);
     return { settings, credentialConfigured: selected.length > 0 };
   }
   function check(revision: Revision) {
-    for (const selected of bindings.get(revision) ?? []) available(revision, selected);
+    for (const slot of slots(revision.settings as Settings)) bound(revision, slot);
   }
   function usable(revision: Revision) {
     try {

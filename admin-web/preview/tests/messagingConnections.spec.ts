@@ -1,6 +1,9 @@
 import { expect, type Page } from '@playwright/test';
-import { openMenu, test } from './console';
+import { openMenu, switchTenant, test } from './console';
 import { workspace } from './messagingWorkspace';
+import { createCredentialCatalog } from '../mocks/credentials';
+import { createMessagingCatalog } from '../mocks/messaging';
+import type { Fields } from '../mocks/runtime';
 
 async function secureConnection(page: Page) {
   const ui = await workspace(page);
@@ -68,7 +71,7 @@ test('消息连接修订拒绝不带端口的地址，目标变更必须重选�
   await expect(drawer).toContainText('SAVE_REVISION');
 });
 
-test('Kafka 凭据轮换后原修订不可继续使用，改选现行凭据创建新修订再验证', async ({ consolePage: page }) => {
+test('Kafka 修订阻止原地轮换，停用后原修订失败，换绑另一凭据只恢复新修订', async ({ consolePage: page }) => {
   const { row, drawer, open, editor, pick, save } = await secureConnection(page);
   await openMenu(page, '/platform/credentials');
   await page.getByRole('tab', { name: 'App 凭据' }).click();
@@ -77,14 +80,28 @@ test('Kafka 凭据轮换后原修订不可继续使用，改选现行凭据创�
   await replace.getByLabel('用户名', { exact: true }).fill('demo');
   await replace.getByLabel('密码', { exact: true }).fill('local-only');
   await replace.getByRole('button', { name: /保\s*存/ }).click();
+  await expect(replace).toContainText('当前材料版本仍被资源固定引用');
+  await replace.getByText('取消', { exact: true }).click();
+  await page.getByText('放弃修改', { exact: true }).click();
   await expect(replace).toBeHidden();
+  await row('app-username-password').getByText('停用', { exact: true }).click();
+  await page.getByText('停用凭据', { exact: true }).click();
+  await expect(row('app-username-password')).toContainText('已停用');
+  await page.getByText('创建凭据', { exact: true }).click();
+  const create = page.getByRole('dialog', { name: '创建凭据' });
+  await create.getByLabel('凭据编码').fill('broker-revision-next');
+  await create.getByLabel('名称', { exact: true }).fill('集群备用账号');
+  await create.getByLabel('用户名', { exact: true }).fill('demo');
+  await create.getByLabel('密码', { exact: true }).fill('preview-only');
+  await create.getByText('保存', { exact: true }).click();
+  await expect(create).toBeHidden();
   await openMenu(page, '/platform/messaging');
   await open('认证集群');
   await expect(drawer).toContainText('凭据：未配置');
   await drawer.getByText('测试连接', { exact: true }).click();
   await expect(drawer).toContainText('连接失败（MESSAGING_CONNECTION_PROBE_FAILED）');
   await drawer.getByText('以此新增修订').click();
-  await pick('Kafka 认证凭据', '演示服务账号 · USERNAME_PASSWORD');
+  await pick('Kafka 认证凭据', '集群备用账号 · USERNAME_PASSWORD');
   await save();
   await expect(editor).toBeHidden();
   await open('认证集群');
@@ -245,4 +262,75 @@ test('Kafka 超时不静默取整，切换认证模式需重选凭据，改用 S
   await expect(drawer).toContainText('最新修订2');
   await expect(drawer).toContainText('凭据：未配置');
   await expect(drawer).toContainText('凭据：已配置');
+});
+
+test('同一 App 的消息集群修订、激活与停用跨租户可回查，引用的版本仍能探测', async ({ consolePage: page }) => {
+  const { row, open, drawer, operate, close } = await secureConnection(page);
+  await open('认证集群');
+  await operate('激活');
+  await expect(drawer).toContainText('当前激活');
+  await close();
+  await switchTenant(page, '研发租户');
+  await expect(row('认证集群')).toContainText('启用');
+  await open('认证集群');
+  await drawer.getByText('测试连接', { exact: true }).click();
+  await expect(drawer).toContainText('连接成功');
+  await operate('停用');
+  await expect(row('认证集群')).toContainText('停用');
+  await close();
+  await switchTenant(page, '演示租户');
+  await expect(row('认证集群')).toContainText('停用');
+  await open('认证集群');
+  await expect(drawer).toContainText('凭据：已配置');
+  await drawer.getByText('测试连接', { exact: true }).click();
+  await expect(drawer).toContainText('连接成功');
+});
+
+test('两应用可使用同一集群编码，凭据与修订隔离，全局配置只有一份，管理凭据失败不遗留固定引用', () => {
+  const credentials = createCredentialCatalog(['71', '72']);
+  const catalog = createMessagingCatalog();
+  function access(appId: string) {
+    const app = credentials.forApp(appId);
+    const service = catalog.forApp(app);
+    const account = app.app.entries.find((entry) => entry.kind === 'USERNAME_PASSWORD')!;
+    const request = (path: string, body?: Fields, scope = 'APP') =>
+      service.handle({
+        path: '/messaging/connections' + path,
+        method: body ? 'POST' : 'GET',
+        body: body ?? {},
+        signal: new AbortController().signal,
+        headers: new Headers(),
+        params: new URLSearchParams({ scope })
+      });
+    const create = (managementCredentialId: string) =>
+      request('', {
+        code: 'broker-east',
+        name: '东区集群',
+        credentials: { change: 'BIND', credentialId: account.id, managementCredentialId },
+        settings: {
+          brokerType: 'RABBITMQ',
+          endpoints: ['broker.example.invalid:5671'],
+          timeoutSeconds: 10,
+          virtualHost: '/',
+          tls: true,
+          managementEndpoint: 'https://admin.example.invalid'
+        }
+      }) as { id: string };
+    return { app, account, request, create };
+  }
+  const a = access('71'),
+    b = access('72');
+  expect(() => a.create(b.account.id)).toThrow('记录不存在');
+  expect(() => a.app.app.pins.assertUnpinned(a.account)).not.toThrow();
+  const one = a.create(a.account.id),
+    two = b.create(b.account.id);
+  expect(one).toMatchObject({ owner: { scope: 'APP', appId: '71' } });
+  expect(two).toMatchObject({ owner: { scope: 'APP', appId: '72' } });
+  expect(one.id).not.toBe(two.id);
+  expect(() => a.app.app.pins.assertUnpinned(a.account)).toThrow('固定引用');
+  expect(() => b.request('/' + one.id + '/revisions')).toThrow('记录不存在');
+  expect(() => a.request('/' + two.id + '/disable', { versionNo: '1' })).toThrow('记录不存在');
+  expect(access('71').request('/' + one.id + '/revisions')).toMatchObject({ items: [{ credentialConfigured: true }] });
+  expect(a.request('', undefined, 'GLOBAL')).toEqual(b.request('', undefined, 'GLOBAL'));
+  expect(a.request('', undefined, 'GLOBAL')).toMatchObject({ items: [{ owner: { scope: 'GLOBAL' } }] });
 });

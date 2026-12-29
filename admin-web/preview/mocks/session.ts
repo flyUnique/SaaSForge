@@ -1,5 +1,5 @@
 import { cancelScan, externalLogin } from './externalLogin';
-import { createMessaging } from './messaging';
+import { createMessagingCatalog } from './messaging';
 import { disconnectTabs, installLinkedTabs, openConsoleTab, type LinkedIdentity } from './linkedTabs';
 import { createSync } from './sync';
 import { createCacheCatalog } from './cache';
@@ -43,7 +43,11 @@ let permissionsFor = createPermissionCatalog();
 let cacheFor = createCacheCatalog();
 function applicationCredentials() {
   const credentials = createCredentialCatalog([consoleApp.appId]).forApp(consoleApp.appId);
-  return { credentials, targets: createReleaseTargets(credentials, consoleApp.appCode) };
+  return {
+    credentials,
+    targets: createReleaseTargets(credentials, consoleApp.appCode),
+    messaging: createMessagingCatalog().forApp(credentials)
+  };
 }
 let shared = applicationCredentials();
 let imUpstreams = new Set<string>();
@@ -113,7 +117,7 @@ function createSession(tenantId: string) {
   const operations = createOperationsDemo(tenantId, consoleApp.appId);
   const credentials = createCredentialsDemo(operations.enqueue, shared.credentials);
   const httpProfiles = createHttpProfiles(credentials, operations.enqueue);
-  const messaging = createMessaging(credentials);
+  const { messaging } = shared;
   const sandboxConfig = createSandboxConfig(credentials, consoleApp.appId, sandboxCatalog, canPublish);
   const isSuperAdmin = () => directory.profile(demoAdminUserId).roleCodes.includes('SUPER_ADMIN');
   const isPlatformAdmin = () => ['ADMIN', 'PLATFORM'].includes(tenant().tenantType) && isSuperAdmin();
