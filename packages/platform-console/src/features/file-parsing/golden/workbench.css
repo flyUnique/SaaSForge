@@ -94,6 +94,7 @@
 .golden-management-detail .ant-drawer-title { overflow-wrap: anywhere; }
 
 .golden-run-composer { overflow-wrap: anywhere; }
+.golden-run-target > .ant-card-body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .golden-run-composer :is(.ant-space, .ant-space-item, .ant-select, .ant-card-extra) { min-width: 0; max-width: 100%; }
 .golden-run-composer .ant-btn {
   max-width: 100%;

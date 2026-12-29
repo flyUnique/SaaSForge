@@ -1,7 +1,7 @@
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import { useGoldenProfileEntry } from './useGoldenProfileEntry';
 import { ConsolePageHeader } from '../../../shared/design/ConsolePageHeader';
-import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
+import { DetailDrawer as Drawer, type DrawerFocusReturnTarget } from '../../../shared/design/DetailDrawer';
 import type { GoldenProfileEntryRequest } from './goldenProfileEntry';
 import {
   Alert,
@@ -249,7 +249,8 @@ function WorkbenchSession({
     useState<FileParseDebugRevision>();
   const [locked, setLocked] = useState(false);
   const [pending, setPending] = useState(false);
-  const [settings, setSettings] = useState<'closed' | 'open' | 'submitted'>('closed');
+  const [settings, setSettings] = useState<{ open: boolean; returnTo?: DrawerFocusReturnTarget }>({ open: false });
+  const closeSettings = () => setSettings(current => ({ ...current, open: false }));
   const reviewSubmission = useRef<HTMLButtonElement>(null);
   const [runId, setRunId] = useState<string>();
   const [acceptedRunId, setAcceptedRunId] = useState<string>();
@@ -296,7 +297,7 @@ function WorkbenchSession({
     if (request) revealDiagnostic(requestHeading.current);
   }, [request]);
   const selectRevision = useCallback(
-    (revision: FileParseDebugRevision) => {
+    (revision: FileParseDebugRevision, returnToSample: DrawerFocusReturnTarget) => {
       if (locked) {
         setSelectionError('当前评估命令已冻结，请先明确开始新的评估。');
         return;
@@ -310,7 +311,7 @@ function WorkbenchSession({
         }
         return [...current, revision];
       });
-      setSettings('open');
+      setSettings({ open: true, returnTo: returnToSample });
     },
     [locked]
   );
@@ -364,7 +365,7 @@ function WorkbenchSession({
     if (!workingRevision) return;
     if (locked) {
       setSelectionError('当前命令已冻结，请先在运行设置中明确开始新的评估。');
-      setSettings('open');
+      setSettings({ open: true });
       return;
     }
     if (draftDirty || draftPending) {
@@ -375,7 +376,7 @@ function WorkbenchSession({
     setCandidateOverrides(
       target ? { [workingRevision.revisionId]: target } : {}
     );
-    setSettings('open');
+    setSettings({ open: true });
   }
   return (
     <section
@@ -395,7 +396,7 @@ function WorkbenchSession({
             <Button
               ref={reviewSubmission}
               disabled={!locked && (draftDirty || draftPending)}
-              onClick={() => setSettings('open')}
+              onClick={() => setSettings({ open: true })}
             >
               {locked ? '查看本次提交' : '批量评估'}
             </Button>
@@ -476,7 +477,7 @@ function WorkbenchSession({
                   </Space>
                   <Space wrap>
                     {canExecute && (
-                      <Button onClick={() => setSettings('open')}>
+                      <Button onClick={() => setSettings({ open: true })}>
                         运行设置
                       </Button>
                     )}
@@ -610,17 +611,17 @@ function WorkbenchSession({
           title={<span id="golden-settings-title">运行设置与提交</span>}
           aria-labelledby="golden-settings-title"
           width="min(760px, calc(100vw - 24px))"
-          open={settings === 'open'}
-          returnFocusTo={settings === 'submitted' ? () => reviewSubmission.current : undefined}
+          open={settings.open}
+          returnFocusTo={settings.returnTo}
           onClose={() => {
-            if (!pending) setSettings('closed');
+            if (!pending) closeSettings();
           }}
           closable={!pending}
           maskClosable={!pending}
           keyboard={!pending}
           forceRender
           footer={
-            <Button disabled={pending} onClick={() => setSettings('closed')}>
+            <Button disabled={pending} onClick={closeSettings}>
               返回工作区
             </Button>
           }
@@ -635,7 +636,7 @@ function WorkbenchSession({
             defaultCandidate={profileEntry.target}
             onSubmitted={(run) => {
               setAcceptedRunId(run.runId);
-              setSettings('submitted');
+              setSettings({ open: false, returnTo: () => reviewSubmission.current });
               if (canRead) openResult({ runId: run.runId, side: 'CANDIDATE' });
             }}
             onRemove={(id) =>

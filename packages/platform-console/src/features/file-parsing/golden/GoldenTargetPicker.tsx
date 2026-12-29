@@ -17,7 +17,7 @@ export function GoldenTargetPicker(props: Props) {
   const profiles = useGoldenQuery('target-profiles', listFileParseProfiles, onForbidden);
   const [profile, setProfile] = useState<string>();
   const [epoch, setEpoch] = useState(0);
-  return <Card size="small" title={`${label}精确目标`}>
+  return <Card className="golden-run-target" size="small" title={`${label}精确目标`}>
     <QueryFeedback query={profiles} />
     <Space wrap>{profiles.data?.map(item => <Button key={item.profileId} disabled={disabled} onClick={() => { onChange(null); setProfile(item.profileCode); setEpoch(value => value + 1); }}>{label} Profile {item.displayName} ({item.profileCode})</Button>)}</Space>
     {profile && <TargetVersion key={`${profile}:${epoch}`} {...props} profile={profile} label={label} />}

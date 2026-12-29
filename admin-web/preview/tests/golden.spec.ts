@@ -821,3 +821,33 @@ test('Golden 从运行执行项第二页进入工作区，选中样本定位、�
   await expect(drawer).toBeHidden();
   await expectReadyButton(switcher);
 });
+
+for (const width of [320, 1280]) {
+  test('从样本版本加入运行后返回原样本，下一次批量评估使用新的入口 ' + width, async ({ consolePage: page }) => {
+    const { main } = await workspace(page);
+    await page.setViewportSize({ width, height: 820 });
+    const samples = main.getByRole('tab', { name: '样本库' });
+    await samples.click();
+    const row = main.getByRole('button', { name: '查看样本 doc-sample' });
+    const details = page.getByRole('dialog', { name: '样本详情 · doc-sample' });
+    const revision = page.getByRole('dialog', { name: '样本版本 v1' });
+    const settings = page.getByRole('dialog', { name: '运行设置与提交' });
+    await row.click();
+    await details.getByRole('button', { name: '查看样本版本 1' }).click();
+    await revision.getByRole('button', { name: '加入运行选择' }).click();
+    await expect(settings).toBeVisible();
+    await expect(details).toBeHidden();
+    const back = settings.getByRole('button', { name: '返回工作区' });
+    if (width === 320) await back.click();
+    else await back.press('Escape');
+    await expect(settings).toBeHidden();
+    await expect(samples).toHaveAttribute('aria-selected', 'true');
+    await expect(row).toBeFocused({ timeout: 3000 });
+    await expectReadyButton(row);
+    const batch = main.getByRole('button', { name: '批量评估' });
+    await batch.click();
+    await expect(settings).toContainText('选中 1 / 100');
+    await back.click();
+    await expectReadyButton(batch);
+  });
+}

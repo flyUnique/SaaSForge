@@ -8,6 +8,7 @@ import type {
 } from '../../../entities/file-parsing/debugTypes';
 import { listFileParseDebugCases } from '../../../shared/api/fileParsingApi';
 import { useFeedback } from '../../../shared/design/useFeedback';
+import type { DrawerFocusReturnTarget } from '../../../shared/design/DetailDrawer';
 import { useDrawerFocusReturn } from '../../../shared/hooks/useDrawerFocusReturn';
 import { DataTableShell } from '../../../shared/ui/DataTableShell/DataTableShell';
 import { formatDateTime } from '../../../shared/utils/dateTime';
@@ -24,7 +25,7 @@ export type GoldenCasesProps = {
   canRead: boolean;
   canManage: boolean;
   canExecute?: boolean;
-  onSelectRevision: (revision: FileParseDebugRevision) => void;
+  onSelectRevision: (revision: FileParseDebugRevision, returnToSample: DrawerFocusReturnTarget) => void;
   onOpenRevision?: (revision: FileParseDebugRevision) => void;
   onForbidden?: () => void;
   onFormStateChange?: (state: GoldenFormState) => void;
@@ -207,7 +208,7 @@ export function GoldenCases({
           canBrowseProduction={canBrowseProduction}
           onClose={() => setCaseId(undefined)}
           onChanged={query.reload}
-          onSelectRevision={onSelectRevision}
+          onSelectRevision={revision => onSelectRevision(revision, focus.returnFocusTo)}
           onOpenRevision={onOpenRevision}
           onForbidden={onForbidden}
           onFormStateChange={onFormStateChange}
