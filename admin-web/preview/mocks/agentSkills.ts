@@ -2,15 +2,17 @@ import { releaseHistory } from './agentHistory';
 import { dependencyDepths } from './agentDependencies';
 import type { createAgentRuns } from './agentRuns';
 import type { createAgentPolicies } from './agentPolicies';
+import { agentOperationKey, now, requireAgentReceipt, type AgentCatalog, type AgentSkill } from './agentCatalog';
 import {
-  agentOperationKey,
-  cursorPage,
-  now,
-  requireAgentReceipt,
-  type AgentCatalog,
-  type AgentSkill
-} from './agentCatalog';
-import { advance, contentDigest, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+  advance,
+  contentDigest,
+  MockFailure,
+  pageOf,
+  record,
+  rowsAfterId,
+  type DemoRequest,
+  type Fields
+} from './runtime';
 
 export function impactPage<T extends { blocking: boolean; inFlight: boolean }>(values: T[], params: URLSearchParams) {
   return {
@@ -167,7 +169,7 @@ export function createAgentSkills(
     );
     if (index < examples.length - 2) publish(release);
   });
-  function references(releaseId: unknown) {
+  function references(releaseId: unknown, abandon = false) {
     const affected = dependencyDepths(catalog, [releaseId]);
     const result: {
       resourceType: string;
@@ -189,7 +191,16 @@ export function createAgentSkills(
       blocking: boolean,
       inFlight = false
     ) {
-      result.push({ resourceType, metadataScope, resourceCode, versionId, status, depth, blocking, inFlight });
+      result.push({
+        resourceType,
+        metadataScope,
+        resourceCode,
+        versionId,
+        status,
+        depth,
+        blocking: abandon || blocking,
+        inFlight
+      });
     }
     for (const { definition, releases } of catalog.skills) {
       for (const release of releases) {
@@ -249,6 +260,12 @@ export function createAgentSkills(
         String(a.versionId).localeCompare(String(b.versionId), 'en', { numeric: true })
     );
   }
+  function otherBlockers(row: Fields, abandon: boolean) {
+    if (row.metadataScope !== 'APP') return false;
+    for (const [tenantId, impact] of catalog.app.impacts)
+      if (tenantId !== catalog.tenantId && impact.skill(row.releaseId, abandon)) return true;
+    return false;
+  }
   function change(item: AgentSkill, row: Fields, action: string, body: Fields) {
     const { definitionId, metadataScope, releaseId } = row;
     const { idempotencyKey, expectedVersionNo } = body;
@@ -260,7 +277,11 @@ export function createAgentSkills(
       skills.splice(skills.indexOf(item), 1);
     } else {
       if ((action === 'ABANDON' ? 'STAGED' : 'ACTIVE') !== row.status) throw new MockFailure('版本状态已变化', 409);
-      if (action !== 'SECURITY_RETIRE' && references(releaseId).some((r) => r.blocking))
+      if (
+        action !== 'SECURITY_RETIRE' &&
+        (references(releaseId, action === 'ABANDON').some((r) => r.blocking) ||
+          otherBlockers(row, action === 'ABANDON'))
+      )
         throw new MockFailure('仍有引用，请先处理', 409);
       Object.assign(row, { versionNo, status, retiredAt: now(), retiredByType: 'SYS_USER', retiredById: '1001' });
     }
@@ -278,7 +299,7 @@ export function createAgentSkills(
     receipts.set(agentOperationKey(metadataScope, idempotencyKey), result);
     return result;
   }
-  return function handle(request: DemoRequest) {
+  function handle(request: DemoRequest) {
     const { path, params, method, body } = request;
     const [, resource, id, op, key, action] = path.split('/');
     if (resource === 'metadata-changes' && id === 'AGENT_SKILL_RELEASE') {
@@ -297,14 +318,13 @@ export function createAgentSkills(
     }
     const applied = receipts.get(agentOperationKey(body.metadataScope, body.idempotencyKey));
     if (applied) return applied;
-    if (!id && method === 'GET')
-      return cursorPage(
-        catalog.skills
-          .map((s) => s.definition)
-          .filter((d) => !params.get('metadataScope') || d.metadataScope === params.get('metadataScope')),
-        params,
-        'definitionId'
-      );
+    if (!id && method === 'GET') {
+      const rows = catalog.visibleSkills(params.get('metadataScope') ?? 'TENANT').map((s) => s.definition);
+      const pageSize = Number(params.get('pageSize') ?? 20);
+      const sorted = rowsAfterId(rows, 'definitionId', params.get('afterDefinitionId'));
+      const items = sorted.slice(0, pageSize);
+      return { items, nextDefinitionId: sorted.length > pageSize ? items.at(-1)?.definitionId : null };
+    }
     const item = id ? record(catalog.skills, (s) => s.definition.definitionId === id) : create(body);
     const { definition, releases, contents } = item;
     if (!op) return { definition, releases };
@@ -316,13 +336,15 @@ export function createAgentSkills(
     if (action === 'content') return contents.get(key);
     if (action === 'publish') return publish(row, body.expectedVersionNo);
     if (action.endsWith('-impact')) {
-      const page = impactPage(references(key), params);
-      const blocked = page.blockingTotal !== '0';
+      const abandon = action === 'abandonment-impact';
+      const page = impactPage(references(key, abandon), params);
+      const hasOtherBlockers = otherBlockers(row, abandon);
+      const blocked = hasOtherBlockers || page.blockingTotal !== '0';
       return {
         ...row,
         ...page,
         references: page.items,
-        hasOtherBlockers: false,
+        hasOtherBlockers,
         canAbandon: action === 'abandonment-impact' && row.status === 'STAGED' && !blocked,
         canRetire:
           action !== 'abandonment-impact' &&
@@ -332,5 +354,10 @@ export function createAgentSkills(
     }
     if (['abandon', 'retire', 'security-retire'].includes(action))
       return change(item, row, action.replace('-', '_').toUpperCase(), body);
+  }
+  return {
+    handle,
+    blocks: (id: unknown, abandon: boolean) =>
+      references(id, abandon).some((row) => row.metadataScope === 'TENANT' && row.blocking)
   };
 }

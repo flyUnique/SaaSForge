@@ -164,6 +164,7 @@ export function createAgentApplication(appId: string) {
     {
       version: (version: Fields) => { hidden: boolean; blocked: boolean };
       directory: (item: Fields, versions: Fields[]) => boolean;
+      skill: (id: unknown, abandon: boolean) => boolean;
     }
   >();
   return {
@@ -323,24 +324,28 @@ export function createAgentCatalog(context: AgentContext) {
   context.app.seedShared('definitions', () => seed('1', 'document-reviewer', '资料核对助手', 'APP'));
   seed('2', 'task-assistant', '待办助手', 'TENANT');
 
-  function skillVersions(scope: unknown) {
-    return skills()
-      .filter(({ definition }) => scope === 'TENANT' || definition.metadataScope === 'APP')
-      .flatMap(({ definition: d, releases }) =>
-        releases.map((r) => ({
-          definitionId: d.definitionId,
-          releaseId: r.releaseId,
-          skillCode: d.skillCode,
-          skillName: d.skillName,
-          releaseNo: r.releaseNo,
-          metadataScope: d.metadataScope,
-          contentHash: r.contentHash,
-          available: d.status === 'ACTIVE' && r.status === 'ACTIVE'
-        }))
-      );
+  function visibleSkills(scope: unknown) {
+    if (scope === 'APP') return shared.skills;
+    if (scope !== 'TENANT') throw new MockFailure('请指定 Skill 资源归属');
+    const codes = new Set(tenant.skills.map(({ definition }) => definition.skillCode));
+    return [...tenant.skills, ...shared.skills.filter(({ definition }) => !codes.has(definition.skillCode))];
+  }
+  function skillVersions(rows: AgentSkill[]) {
+    return rows.flatMap(({ definition: d, releases }) =>
+      releases.map((r) => ({
+        definitionId: d.definitionId,
+        releaseId: r.releaseId,
+        skillCode: d.skillCode,
+        skillName: d.skillName,
+        releaseNo: r.releaseNo,
+        metadataScope: d.metadataScope,
+        contentHash: r.contentHash,
+        available: d.status === 'ACTIVE' && r.status === 'ACTIVE'
+      }))
+    );
   }
   function publishedSkills(scope: unknown) {
-    return skillVersions(scope).filter((version) => version.available);
+    return skillVersions(visibleSkills(scope)).filter((version) => version.available);
   }
   function studioResources(scope: unknown, params: URLSearchParams) {
     const limit = 100;
@@ -349,19 +354,15 @@ export function createAgentCatalog(context: AgentContext) {
     const tools = skillPage
       ? []
       : rowsAfterId(available(scope), 'capabilityVersionId', params.get('afterCapabilityVersionId'));
-    const versions = capabilityPage ? [] : skillVersions(scope);
+    const versions = capabilityPage ? [] : skillVersions(scope === 'TENANT' ? skills() : shared.skills);
     const ids = new Set(params.getAll('skillReleaseIds'));
     // An exact binding stays visible after retirement. The picker only offers the current active release.
     const boundSkills = versions.filter((item) => ids.has(String(item.releaseId)));
-    const tenantCodes = new Set(
-      skills()
-        .filter(({ definition }) => scope === 'TENANT' && definition.metadataScope === 'TENANT')
-        .map(({ definition }) => definition.skillCode)
-    );
+    const visible = new Set(visibleSkills(scope).map(({ definition }) => definition.definitionId));
     const latest = new Map<unknown, (typeof versions)[number]>();
     for (const item of versions) {
       if (!item.available || latest.has(item.definitionId)) continue;
-      if (item.metadataScope === 'APP' && tenantCodes.has(item.skillCode)) continue;
+      if (!visible.has(item.definitionId)) continue;
       if (keywordMatches(params, [String(item.skillCode), String(item.skillName)], 'skillKeyword'))
         latest.set(item.definitionId, item);
     }
@@ -477,6 +478,7 @@ export function createAgentCatalog(context: AgentContext) {
     bind,
     fixed,
     available,
+    visibleSkills,
     publishedSkills,
     studioResources,
     handle,

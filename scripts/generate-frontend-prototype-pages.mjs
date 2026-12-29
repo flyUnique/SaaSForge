@@ -54,12 +54,13 @@ const suites = [
   [/^platform\/metadata-releases(?:\/.*)?$/, 'releases', 'linkedTabs'],
   [/^platform\/tenants$/, 'tenants', 'tenantInitialization', 'tenantAccess', 'tenantMembers', 'tenantLifecycle'],
   [/^platform\/tenant-app-initialization$/, 'tenants', 'tenantInitialization', 'tenantPublication'],
-  [/^platform\/agents$/, 'agents', 'agentResources', 'agentRuns', 'agentRecovery', 'studio'],
+  [/^platform\/agents$/, 'agents', 'agentResources', 'agentScope', 'agentRuns', 'agentRecovery', 'studio'],
   [/^platform\/agents\/:definitionId\/studio$/, 'studio', 'agentResources', 'agentRecovery'],
   [/^platform\/ai\/(?:models|use-cases)$/, 'ai', 'aiScope'],
   [/^platform\/ai\/invocations$/, 'ai', 'aiScope', 'studio'],
   [/^platform\/im(?:\/operations)?$/, 'im', 'imAccess'],
-  [/^platform\/im\/(?:bindings|channels)$/, 'imChannels']
+  [/^platform\/im\/bindings$/, 'imChannels'],
+  [/^platform\/im\/channels$/, 'imChannels', 'agentScope']
 ];
 
 const entries = manifest.entries.map(({ routePattern, previewPath, pageSource, componentName }) => {

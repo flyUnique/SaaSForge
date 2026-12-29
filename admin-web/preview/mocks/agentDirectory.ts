@@ -43,7 +43,8 @@ export function createAgentDirectory(
   catalog: AgentCatalog,
   resources: ReturnType<typeof createAgentCapabilities>,
   runs: ReturnType<typeof createAgentRuns>,
-  policies: ReturnType<typeof createAgentPolicies>
+  policies: ReturnType<typeof createAgentPolicies>,
+  blocksSkill: (id: unknown, abandon: boolean) => boolean
 ) {
   const { owned, next } = catalog;
   const { connections } = resources;
@@ -161,6 +162,7 @@ export function createAgentDirectory(
   }
 
   catalog.app.impacts.set(catalog.tenantId, {
+    skill: blocksSkill,
     version(version) {
       const refs = versionReferences(catalog, runs, policies, version, true);
       return { hidden: refs.length > 0, blocked: refs.some((r) => r.blocking) };

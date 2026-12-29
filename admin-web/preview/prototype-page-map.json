@@ -571,6 +571,7 @@
       "tests": [
         "agents.spec.ts",
         "agentResources.spec.ts",
+        "agentScope.spec.ts",
         "agentRuns.spec.ts",
         "agentRecovery.spec.ts",
         "studio.spec.ts"
@@ -674,7 +675,8 @@
       "pageSource": "packages/platform-console/src/pages/im-console/ImAdministrationPages.tsx",
       "rendering": "production-component",
       "tests": [
-        "imChannels.spec.ts"
+        "imChannels.spec.ts",
+        "agentScope.spec.ts"
       ]
     },
     {
