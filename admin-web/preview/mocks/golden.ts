@@ -264,7 +264,7 @@ export function createGolden(
     })
   ).then(async () => {
     await profiles.detail(demo);
-    const current = demo.currentVersion!;
+    const current = profiles.demoVersion;
     const samples = revisions.map((revision) => ({
       revisionId: revision.revisionId,
       targets: [
@@ -381,7 +381,7 @@ export function createGolden(
               .value,
             owner: {
               ownerKind: 'DEBUG_CASE',
-              scope: { tenantId, sourceAppId: '10' },
+              scope: { tenantId, sourceAppId: profiles.appId },
               runId: id,
               runCaseId: subId,
               side: target.side,

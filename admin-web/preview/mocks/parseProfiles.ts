@@ -10,11 +10,11 @@ import {
   REQUIRED_STAGES
 } from '../../../packages/platform-console/src/features/file-parsing/profile-editor/fileParseProfileEditorOptions';
 import { canonicalJsonValue } from '../../../packages/platform-console/src/shared/utils/canonicalJsonValue';
-import { consoleApp } from './tenants';
 import {
   advance,
   checksum,
   contentDigest,
+  domainLong,
   MockFailure,
   nextRevision,
   parseExactCommand,
@@ -87,11 +87,11 @@ function definition(data: Fields) {
     }
   };
 }
-function profileHash(profile: Profile, versionNo: number, value: ReturnType<typeof definition>) {
+function profileHash(appId: string, profile: Profile, versionNo: number, value: ReturnType<typeof definition>) {
   const { profileCode, displayName, businessHandlerCode } = profile;
   const { stageConfig, inputPolicy, ...policies } = value;
   const snapshot = canonicalJsonValue({
-    appId: Number(consoleApp.appId),
+    appId: domainLong(appId),
     profileCode,
     displayName,
     businessHandlerCode,
@@ -99,8 +99,8 @@ function profileHash(profile: Profile, versionNo: number, value: ReturnType<type
     inputPolicy: {
       ...inputPolicy,
       allowedContentTypes: [...inputPolicy.allowedContentTypes].sort(),
-      maxBytes: Number(inputPolicy.maxBytes),
-      maxPixelsPerPage: Number(inputPolicy.maxPixelsPerPage)
+      maxBytes: domainLong(inputPolicy.maxBytes),
+      maxPixelsPerPage: domainLong(inputPolicy.maxPixelsPerPage)
     },
     stages: stageConfig,
     ...policies
@@ -132,7 +132,7 @@ function validate(draft: Version) {
   }
   return { errors, valid: !errors.length };
 }
-export function createParseProfiles() {
+export function createParseProfiles(appId: string) {
   const profiles: Profile[] = [];
   let seq = 300;
   const pendingHashes = new Map<Version, Promise<void>>();
@@ -157,7 +157,7 @@ export function createParseProfiles() {
     };
     pendingHashes.set(
       draft,
-      profileHash(item, versionNo, draft).then((hash) => {
+      profileHash(appId, item, versionNo, draft).then((hash) => {
         draft.contentHash = hash;
         pendingHashes.delete(draft);
       })
@@ -209,6 +209,8 @@ export function createParseProfiles() {
     },
     true
   );
+  // Historical requests and the demo endpoint refer to the published v1 snapshot.
+  const demoVersion = demo.currentVersion!;
   create({
     profileCode: 'file-review',
     displayName: '文件内容核对',
@@ -218,7 +220,7 @@ export function createParseProfiles() {
   const get = (key: string) => record(profiles, (row) => row.profileCode === key || row.profileId === key);
   async function history(request: DemoRequest, item: Profile) {
     await detail(item);
-    return historyResult(request, () =>
+    const historyRows = () =>
       item.versions.map((version) => {
         const draft = version === item.draftVersion && version.status === 'DRAFT';
         return {
@@ -238,15 +240,23 @@ export function createParseProfiles() {
           ],
           apply: () => publish(item, version)
         };
-      })
-    );
+      });
+    return historyResult(request, historyRows, { scope: 'APP', appId });
   }
 
   function handle(request: DemoRequest) {
     const { path, method, bodySource } = request;
     const [, , resource, key, action, operation, stageCode] = path.split('/');
     if (path === '/file-parsing/catalog') return catalog;
-    if (path === '/file-parsing/debug/demo-profile') return { ...demo, ...demo.currentVersion };
+    if (path === '/file-parsing/debug/demo-profile')
+      return {
+        profileCode: demo.profileCode,
+        displayName: demo.displayName,
+        businessHandlerCode: demo.businessHandlerCode,
+        versionNo: demoVersion.versionNo,
+        profileVersionId: demoVersion.profileVersionId,
+        status: demoVersion.status
+      };
     if (resource !== 'profiles' && resource !== 'FILE_PARSE_PROFILE') return;
     const body = bodySource ? parseExactCommand(bodySource) : request.body;
     if (!key) return method === 'POST' ? detail(create(body)) : profiles;
@@ -284,15 +294,18 @@ export function createParseProfiles() {
         preview: { plan: { definition, digest, cost }, stageContract }
       }));
     }
-    const rowVersionNo = advance(draft.rowVersionNo, body.expectedVersionNo);
-    if (operation === 'publish') return publish(item, draft);
+    if (operation === 'publish') {
+      advance(draft.rowVersionNo, body.expectedVersionNo);
+      return publish(item, draft);
+    }
     if (method === 'PUT') {
       const saved = definition(body);
       validateFlows(saved.stageConfig);
-      return profileHash(item, draft.versionNo, saved).then((contentHash) =>
-        Object.assign(draft, saved, { rowVersionNo, contentHash, updatedAt: now() })
-      );
+      return profileHash(appId, item, draft.versionNo, saved).then((contentHash) => {
+        const rowVersionNo = advance(draft.rowVersionNo, body.expectedVersionNo);
+        return Object.assign(draft, saved, { rowVersionNo, contentHash, updatedAt: now() });
+      });
     }
   }
-  return { profiles, get, detail, handle };
+  return { appId, profiles, demoVersion, get, detail, handle };
 }

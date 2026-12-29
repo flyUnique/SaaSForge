@@ -19,6 +19,7 @@ import { createHttpProfiles } from './httpProfiles';
 import { createIm } from './im';
 import { createImChannels } from './imChannels';
 import { createAgents } from './agents';
+import { createParseProfiles } from './parseProfiles';
 import { createParsing } from './parsing';
 import { createReleaseCatalog } from './releaseCatalog';
 import { createAgentApplication } from './agentCatalog';
@@ -54,6 +55,7 @@ let workflowApp = createWorkflowApplication(consoleApp);
 let notificationApp = createNotificationApplication(consoleApp.appId);
 let documentApp = createDocumentApplication(consoleApp.appId, demoTenantId);
 let contractApp = createContractApplication(consoleApp.appId);
+let parseProfiles: ReturnType<typeof createParseProfiles> | undefined;
 let agentApp = createAgentApplication(consoleApp.appId);
 let aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
 let tenantCatalog = createTenantCatalog();
@@ -123,6 +125,7 @@ function createSession(tenantId: string) {
     sandboxConfig
   );
   const files = createFilesDemo();
+  parseProfiles ??= createParseProfiles(consoleApp.appId);
   const im = createIm(
     createImChannels({ tenantId, sourceAppId: consoleApp.appId }, imUpstreams, agents, directory, credentials),
     files
@@ -152,7 +155,7 @@ function createSession(tenantId: string) {
         shared.targets,
         operations.enqueue
       ),
-      createParsing(tenantId, operations.enqueue, ai.extractionProfiles, credentials, files),
+      createParsing(tenantId, parseProfiles, operations.enqueue, ai.extractionProfiles, credentials, files),
       agents.handle,
       createWorkflows(
         workflowApp.forTenant(tenant),
@@ -275,6 +278,7 @@ export function resetDemo() {
   notificationApp = createNotificationApplication(consoleApp.appId);
   documentApp = createDocumentApplication(consoleApp.appId, demoTenantId);
   contractApp = createContractApplication(consoleApp.appId);
+  parseProfiles = undefined;
   agentApp = createAgentApplication(consoleApp.appId);
   aiCatalog = createAiCatalog(consoleApp.appId, createModelGateway());
   tenantCatalog = createTenantCatalog();

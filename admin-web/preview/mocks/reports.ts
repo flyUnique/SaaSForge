@@ -735,7 +735,7 @@ export function createReportsDemo(
     if (kind.startsWith('report')) running.forEach((tick) => tick());
     if (kind === 'metadata-changes' && id === 'REPORT') {
       const report = record(reports, (row) => row.code === decodeURIComponent(action));
-      return historyResult(request, () =>
+      const historyRows = () =>
         versions
           .filter((row) => row.reportDefinitionId === report.id)
           .map((row) => ({
@@ -754,8 +754,8 @@ export function createReportsDemo(
                 path: '/reports/' + report.id + '/publish',
                 body: { expectedDraftVersionNo: row.versionNo }
               })
-          }))
-      );
+          }));
+      return historyResult(request, historyRows, { scope: 'APP', appId });
     }
     if (kind === 'reports') return definitions(request);
     if (kind === 'report-executions') {

@@ -208,7 +208,7 @@ export function createParseRequests(
   storage: ParseInputFiles
 ) {
   let seq = 200;
-  const demoVersionId = profiles.get(demoCode).currentVersionId!;
+  const demoVersionId = profiles.demoVersion.profileVersionId;
   const requests = Array.from({ length: 27 }, (_, i) =>
     makeRequest(
       String(101 + i),
@@ -348,7 +348,7 @@ export function createParseRequests(
             sources,
             owner: {
               ownerKind: 'PRODUCTION_STAGE',
-              scope: { tenantId, sourceAppId: '10' },
+              scope: { tenantId, sourceAppId: profiles.appId },
               requestId: id,
               owningStage: stage.stageCode
             }

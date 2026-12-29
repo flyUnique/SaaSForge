@@ -607,7 +607,8 @@ test('模板快照比较按 JSON 指针区分删除、空值和数组顺序，�
           mappings: ['b', 'a']
         }
       }
-    ]
+    ],
+    { scope: 'APP', appId: '10' }
   );
   expect(result).toEqual({
     leftId: '11',

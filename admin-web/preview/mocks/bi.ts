@@ -818,7 +818,7 @@ export function createBiDemo(
       }
       return content;
     };
-    return historyResult(request, () =>
+    const historyRows = () =>
       revisions.map((item) => ({
         id: item.versionId,
         revisionNo: item.revisionNo,
@@ -830,8 +830,8 @@ export function createBiDemo(
         snapshot: snapshot(item),
         actions: publicationActions(item.status === 'DRAFT', Boolean(item.validation?.valid)),
         apply: () => changeVersion(kind, item.versionId, 'publish', request)
-      }))
-    );
+      }));
+    return historyResult(request, historyRows, { scope: 'APP', appId });
   }
 
   function handle(request: DemoRequest) {

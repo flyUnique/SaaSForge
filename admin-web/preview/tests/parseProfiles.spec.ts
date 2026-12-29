@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { holdRead, interrupt } from './mockTransport';
 import { advance } from '../mocks/runtime';
-import { test, openMenu, choose, mockClipboard } from './console';
+import { test, openMenu, choose, mockClipboard, switchTenant } from './console';
 
 async function newProfile(page: Page) {
   await openMenu(page, '/platform/file-parsing/profiles');
@@ -1087,4 +1087,42 @@ test('已有同编码且数据不同的草稿不能作为创建结果，改编�
   await quality.click();
   await create.click();
   await expect(main).toContainText('编辑 · 不能覆盖已有配置');
+});
+
+test('应用级解析配置跨租户接续保存、发布和停启，已发布参数可从另一租户查看', async ({ consolePage: page }) => {
+  const { main, button, pages } = await openDraftWorkspace(page);
+  await pages.fill('37');
+  await button('保存草稿').click();
+  await expect(button('校验草稿')).toBeEnabled();
+  await button('返回列表').click();
+  const row = main.locator('tr[data-row-key]').filter({ hasText: '批量文档解析' });
+  const open = async () => {
+    await row.getByRole('button', { name: '编辑', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: /编辑解析配置/ });
+    await expect(dialog.getByLabel('最大页数')).toHaveValue('37');
+    await dialog.getByRole('button', { name: '打开完整编辑' }).click();
+    await expect(dialog).toBeHidden();
+  };
+  await switchTenant(page, '研发租户');
+  await open();
+  await expect(main).toContainText('草稿 v2');
+  await button('校验草稿').click();
+  await button('发布').click();
+  await page.locator('.ant-popconfirm:visible').getByRole('button', { name: '发布', exact: true }).click();
+  await expect(main).toContainText('已发布 v2');
+  await button('更多操作').click();
+  await page.getByRole('menuitem', { name: '停用配置' }).click();
+  await page.getByRole('dialog', { name: '确认停用该配置？' }).getByRole('button', { name: '停用' }).click();
+  await expect(main.getByText('停用', { exact: true })).toBeVisible();
+  await button('返回列表').click();
+  await switchTenant(page, '演示租户');
+  await expect(row).toContainText('停用');
+  await open();
+  await expect(main).toContainText('已发布 v2');
+  await button('更多操作').click();
+  await page.getByRole('menuitem', { name: '启用配置' }).click();
+  await expect(main.getByText('启用', { exact: true })).toBeVisible();
+  await button('返回列表').click();
+  await switchTenant(page, '研发租户');
+  await expect(row).toContainText('启用');
 });

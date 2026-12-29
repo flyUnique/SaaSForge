@@ -66,7 +66,7 @@ function differences(left: Fields, right: Fields) {
 export function historyResult(
   { path, method, params, body }: DemoRequest,
   source: () => Revision[],
-  scope: { scope: 'APP' | 'TENANT' | 'GLOBAL'; appId?: string; tenantId?: string } = { scope: 'APP', appId: '10' }
+  scope: { scope: 'APP' | 'TENANT' | 'GLOBAL'; appId?: string; tenantId?: string }
 ) {
   const [, , resourceType, resourceKey, , revisionId, publication] = path.split('/');
   const revisions = source().sort((a, b) => a.revisionNo - b.revisionNo);

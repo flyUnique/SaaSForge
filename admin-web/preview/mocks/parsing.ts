@@ -4,19 +4,19 @@ import type { Enqueue } from './operations';
 import { createGolden } from './golden';
 import { createParseTools } from './parseTools';
 import { createParseRequests } from './parseRequests';
-import { createParseProfiles } from './parseProfiles';
+import type { createParseProfiles } from './parseProfiles';
 import { createParseSubscriptions } from './parseSubscriptions';
 import type { SigningRegistry } from './credentialSigning';
 import type { DemoRequest } from './runtime';
 
 export function createParsing(
   tenantId: string,
+  profiles: ReturnType<typeof createParseProfiles>,
   enqueue: Enqueue,
   extractionProfiles: ExtractionProfiles,
   credentials: SigningRegistry,
   files: ReturnType<typeof createFilesDemo>
 ) {
-  const profiles = createParseProfiles();
   const tools = createParseTools(enqueue, extractionProfiles);
   const requests = createParseRequests(tenantId, profiles, enqueue, files);
   const golden = createGolden(tenantId, profiles, requests, enqueue);

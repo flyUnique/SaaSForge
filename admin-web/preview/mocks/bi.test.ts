@@ -514,3 +514,30 @@ it('freezes exchange definitions at export, binds each plan separately and expos
     vi.unstubAllGlobals();
   }
 });
+
+it('两应用使用相同报表编码和数据集编号，历史版本返回各自应用的身份', async () => {
+  vi.stubGlobal('crypto', webcrypto);
+  try {
+    for (const appId of ['11', '22']) {
+      const exchange = createExchangeApplication(appId);
+      const bi = createBiDemo(session(exchange, '101'), createBiApplication(appId));
+      const files = createFilesDemo();
+      const reports = createReportsDemo(bi, files, createReportsApplication(appId), reportScope('101', appId));
+      try {
+        const dataset = await bi.handle(demoRequest('/metadata-changes/BI_DATASET/1/versions'));
+        const report = await reports.handle(demoRequest('/metadata-changes/REPORT/ops-daily/versions'));
+        for (const result of [dataset, report]) {
+          const rows = (result as { items: Fields[] }).items;
+          expect(rows.length).toBeGreaterThan(0);
+          for (const row of rows) expect(row.identity).toMatchObject({ scope: 'APP', appId });
+        }
+      } finally {
+        reports.close();
+        files.close();
+        bi.close();
+      }
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
