@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose, selectMenu } from './console';
-import { interrupt } from './mockTransport';
+import { holdRead, interrupt } from './mockTransport';
 import { initial, node, edge, importGraph } from './workflowGraph';
 
 async function startWithNode(
@@ -255,14 +255,19 @@ test('运行事件首次失败不预填记录，成功后继续核对失败保�
   await expect(retry).toBeVisible();
   await expect(started).toHaveCount(0);
   await expect(main).toContainText('事件加载失败，请重试');
-  await retry.click();
+  await retry.press('Enter');
   await expect(started).toHaveCount(1);
+  await expect(started).toBeFocused();
+  await expect(started).toBeInViewport();
   await interrupt(page, events, 'send', 'GET');
   await main.getByRole('button', { name: '检查新事件' }).click();
   await expect(main).toContainText('事件加载失败，已有记录已保留');
   await expect(started).toHaveCount(1);
   await retry.click();
   await expect(main).not.toContainText('事件加载失败');
+  const check = main.getByRole('button', { name: '检查新事件' });
+  await expect(check).toBeFocused();
+  await expect(check).toBeInViewport();
   await expect(started).toHaveCount(1);
 });
 
@@ -284,8 +289,18 @@ test('运行节点明细失败只在当前节点重试，切换未执行节点�
   await expect(record).toBeDisabled();
   await interrupt(page, detail, 'send', 'GET');
   await choose(page, node, '审核申请');
-  await retry.click();
-  await expect(retry).toHaveCount(0);
+  const release = await holdRead(page, detail);
+  try {
+    await retry.press('Enter');
+    await expect(main.getByRole('status').filter({ hasText: '正在读取节点记录 2003' })).toBeVisible();
+    await expect(retry).toHaveCount(0);
+  } finally {
+    await release();
+  }
+  const heading = main.getByRole('heading', { name: '节点运行详情' });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await expect(main).not.toContainText('正在读取节点记录 2003');
   await choose(page, record, '第 1 次 · root · 等待审批');
   await expect(main).toContainText('已投票 0/1');
   await choose(page, node, '填写申请');
@@ -366,10 +381,10 @@ test('超过五十条运行事件时，执行记录和历史检查均从上次�
     await expect(retry).toBeFocused();
     await retry.press('Enter');
     await expect(area.getByText(/^#\d+ RUN_COMPLETED/)).toHaveCount(1);
+    const firstNew = area.getByText(/^#51 /);
+    await expect(firstNew).toBeFocused();
+    await expect(firstNew).toBeInViewport();
     if (view === '历史检查') {
-      const firstNew = area.getByText(/^#51 /);
-      await expect(firstNew).toBeFocused();
-      await expect(firstNew).toBeInViewport();
       await firstNew.press('Enter');
       await expect(area.locator('details[open] summary')).toContainText('#51 ');
     }
@@ -691,4 +706,43 @@ test('补充资料逐层增删、重名校验与类型切换后保存，回读�
   expect(JSON.parse(await output.innerText())).toEqual({
     details: { region: { lines: [{ stock: 25, detail: true, zone: null }] }, tags: ['核对'] }
   });
+});
+
+test('执行记录在节点重试中改选其他节点，检查事件时切走，迟到的结果不改内容或抢焦点', async ({ consolePage: page }) => {
+  const { main, tab } = await runRecords(page);
+  await tab.click();
+  const node = main.getByRole('combobox', { name: '选择节点', exact: true });
+  const detail = /\/workflows\/runs\/2\/runtime\/nodes\/2003$/;
+  await interrupt(page, detail, 'send', 'GET');
+  await choose(page, node, '审核申请');
+  const retry = main.getByRole('button', { name: '重试详情' });
+  await expect(retry).toBeVisible();
+  const finishDetail = await holdRead(page, detail);
+  try {
+    await retry.press('Enter');
+    await expect(main).toContainText('正在读取节点记录 2003');
+    await choose(page, node, '填写申请');
+    await expect(main).toContainText('2002');
+    await expect(main).not.toContainText('正在读取节点记录');
+  } finally {
+    await finishDetail();
+  }
+  await expect(node).toBeFocused();
+  const check = main.getByRole('button', { name: '检查新事件' });
+  const work = main.getByRole('tab', { name: '办理内容' });
+  const finishEvents = await holdRead(page, /\/workflows\/runs\/2\/runtime\/events$/);
+  try {
+    await check.press('Enter');
+    await expect(main.getByRole('button', { name: '正在加载事件' })).toHaveAttribute('aria-busy', 'true');
+    await work.click();
+    await expect(work).toHaveAttribute('aria-selected', 'true');
+  } finally {
+    await finishEvents();
+  }
+  await expect(main.locator('[aria-label="检查新事件"]')).toHaveCount(1);
+  await expect(work).toBeFocused();
+  await tab.click();
+  await expect(main).toContainText('2002');
+  await expect(main).not.toContainText('已投票 0/1');
+  await expect(check).toBeEnabled();
 });

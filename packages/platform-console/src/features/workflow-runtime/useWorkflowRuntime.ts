@@ -13,6 +13,7 @@ export function useWorkflowRuntime(runId: string | undefined, eventsVisible: boo
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
   const [nodeDetail, setNodeDetail] = useState<WorkflowRunNodeDetail>();
+  const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState(false);
   const [eventStatus, setEventStatus] = useState<WorkflowEventStatus>('idle');
   const [hasMoreEvents, setHasMoreEvents] = useState(false);
@@ -79,6 +80,7 @@ export function useWorkflowRuntime(runId: string | undefined, eventsVisible: boo
     setRuntime(undefined);
     setTemplate(undefined);
     setNodeDetail(undefined);
+    setDetailLoading(false);
     setDetailError(false);
     setLoading(false);
     setError(false);
@@ -105,22 +107,26 @@ export function useWorkflowRuntime(runId: string | undefined, eventsVisible: boo
 
   const loadNodeDetail = useCallback(async (nodeRunId?: string) => {
     const request = ++detailRequestRef.current;
+    setDetailLoading(Boolean(runId && nodeRunId));
     setDetailError(false);
     setNodeDetail(current => current?.nodeRun.nodeRunId === nodeRunId ? current : undefined);
     if (!runId || !nodeRunId) return;
     const generation = generationRef.current;
+    const current = () => generation === generationRef.current && request === detailRequestRef.current;
     try {
       const detail = await getWorkflowRunNodeDetail(runId, nodeRunId);
-      if (generation !== generationRef.current || request !== detailRequestRef.current) return;
+      if (!current()) return;
       if (detail.nodeRun.runId !== runId || detail.nodeRun.nodeRunId !== nodeRunId) {
         setDetailError(true);
         return;
       }
       setNodeDetail(detail);
     } catch {
-      if (generation === generationRef.current && request === detailRequestRef.current) setDetailError(true);
+      if (current()) setDetailError(true);
+    } finally {
+      if (current()) setDetailLoading(false);
     }
   }, [runId]);
 
-  return { runtime, template, loading, error, loadRuntime, nodeDetail, detailError, loadNodeDetail, loadEvents, eventStatus, hasMoreEvents };
+  return { runtime, template, loading, error, loadRuntime, nodeDetail, detailLoading, detailError, loadNodeDetail, loadEvents, eventStatus, hasMoreEvents };
 }

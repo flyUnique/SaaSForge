@@ -93,7 +93,9 @@ describe('useWorkflowRuntime', () => {
     await waitFor(() => expect(result.current.runtime).toBeDefined());
     let old!: Promise<void>;
     act(() => { old = result.current.loadNodeDetail('old'); });
+    expect(result.current.detailLoading).toBe(true);
     await act(() => result.current.loadNodeDetail('new'));
+    expect(result.current.detailLoading).toBe(false);
     await act(async () => { resolveOld({ nodeRun: { runId: '1', nodeRunId: 'old' } }); await old; });
     expect(result.current.nodeDetail?.nodeRun.nodeRunId).toBe('new');
   });

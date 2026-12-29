@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } 
 import { Link, useNavigate } from 'react-router-dom';
 
 import type { WorkflowNodeRun } from '../../entities/workflow/types';
+import { useActionGroupFocus } from '../../shared/hooks/useActionGroupFocus';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { StatusTag } from '../../shared/ui/StatusTag/StatusTag';
 import { CozeWorkflowDesigner } from '../workflow-designer/CozeWorkflowDesigner';
@@ -26,9 +27,12 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
   const [tab, setTab] = useState('work');
   const workbench = useRef<HTMLDivElement>(null);
   const focusNode = useRef(false);
-  const { runtime, template, loading, error, loadRuntime, nodeDetail, detailError, loadNodeDetail,
+  const { runtime, template, loading, error, loadRuntime, nodeDetail, detailLoading, detailError, loadNodeDetail,
     loadEvents, eventStatus, hasMoreEvents } = useWorkflowRuntime(runId, tab === 'records');
   const eventsLoading = eventStatus === 'loading';
+  const nodeActions = useActionGroupFocus(detailLoading);
+  const eventActions = useActionGroupFocus(eventsLoading);
+  const retryDetail = useRef<HTMLButtonElement>(null);
   const eventAction = eventsLoading ? '正在加载事件' : eventStatus === 'error'
     ? '重试加载事件' : hasMoreEvents ? '加载更多事件' : '检查新事件';
   const [selection, setSelection] = useState<WorkflowDesignerSelection>({ type: 'none' });
@@ -94,6 +98,21 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
       if (owner && root?.isConnected && (owner.activeElement === active || owner.activeElement === owner.body)) picker.focus();
     });
   }, [tab]);
+
+  function retryNode(trigger: HTMLElement, nodeRunId: string) {
+    nodeActions.remember(trigger);
+    nodeActions.focusResult(() => retryDetail.current
+      ?? nodeActions.group.ref.current?.querySelector<HTMLElement>('[data-workflow-node-details]'));
+    void loadNodeDetail(nodeRunId);
+  }
+
+  function readEvents(trigger: HTMLElement) {
+    const firstNew = runtime?.events.length ?? 0;
+    eventActions.remember(trigger);
+    eventActions.focusResult(() => nodeActions.group.ref.current
+      ?.querySelectorAll<HTMLElement>('[data-workflow-event]')[firstNew] ?? trigger);
+    void loadEvents();
+  }
 
   const viewNode = (node: WorkflowNodeRun) => {
     setExplicitNodeRunId(node.nodeRunId);
@@ -167,7 +186,7 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
               setExplicitNodeRunId(undefined); setSelection(next); if (next.type === 'node') openRecords();
             }} /></div> : null}
           </Space> },
-          { key: 'records', label: '执行记录', children: <Space direction="vertical" size={16} style={{ width: '100%' }}>
+          { key: 'records', label: '执行记录', children: <Space {...nodeActions.group} direction="vertical" size={16} style={{ width: '100%' }}>
             <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }} bordered>
               <Descriptions.Item label="运行 ID">{runtime.run.runId}</Descriptions.Item>
               <Descriptions.Item label="流程编码">{runtime.run.flowCode}</Descriptions.Item>
@@ -176,12 +195,15 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
             </Descriptions>
             <Select ref={nodePicker} aria-label="选择节点" placeholder="选择节点查看执行详情" value={selectedKey} style={{ width: '100%' }} options={template.nodes.map(node => ({ value: node.nodeKey, label: node.nodeName }))} onChange={nodeKey => { setExplicitNodeRunId(undefined); setSelection({ type: 'node', nodeKey }); }} />
             {selectedKey ? <Select aria-label="选择节点运行记录" value={selectedNodeRunId} disabled={!selectedRun} placeholder="无可选记录" style={{ width: '100%' }} options={runtime.nodeRuns.filter(node => node.nodeKey === selectedKey).map(node => ({ value: node.nodeRunId, label: nodeRunOptionLabel(node) }))} onChange={setExplicitNodeRunId} /> : null}
-            {selectedRun && detailError ? <Alert type="warning" message={hasSelectedDetail ? '节点详情加载失败，已保留上次结果。' : '节点详情加载失败，请重试。'} action={<Button onClick={() => void loadNodeDetail(selectedRun.nodeRunId)}>重试详情</Button>} /> : null}
+            {selectedRun && detailLoading ? <Typography.Text role="status">正在读取节点记录 {selectedRun.nodeRunId}…</Typography.Text> : null}
+            {selectedRun && detailError ? <Alert type="warning" message={hasSelectedDetail ? '节点详情加载失败，已保留上次结果。' : '节点详情加载失败，请重试。'} action={<Button ref={retryDetail} onClick={event => retryNode(event.currentTarget, selectedRun.nodeRunId)}>重试详情</Button>} /> : null}
             {hasSelectedDetail && (nodeDetail?.attemptsTruncated || nodeDetail?.tokensTruncated || nodeDetail?.approvalDecisionsTruncated) ? <Alert type="info" message="节点历史已截断，当前展示最近的部分记录。" /> : null}
             <RuntimeFactsPanel eventStatus={eventStatus} selectedNodeKey={selectedKey} nodeRuns={selectedRun ? [hasSelectedDetail && nodeDetail ? nodeDetail.nodeRun : selectedRun] : []} runtime={detailRuntime ?? runtime} />
-            <Button loading={eventsLoading} aria-busy={eventsLoading} aria-label={eventAction} onClick={() => void loadEvents()}>
-              {eventAction}
-            </Button>
+            <div {...eventActions.group}>
+              <Button loading={eventsLoading} aria-busy={eventsLoading} aria-label={eventAction} onClick={event => readEvents(event.currentTarget)}>
+                {eventAction}
+              </Button>
+            </div>
           </Space> }
         ]} />
       </Card> : null}

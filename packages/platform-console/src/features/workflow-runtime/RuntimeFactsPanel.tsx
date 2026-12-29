@@ -35,7 +35,7 @@ export function RuntimeFactsPanel({
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <RuntimeSummaryFacts runtime={runtime} />
-      <Card title="节点运行详情">
+      <Card title={<span data-workflow-node-details="" role="heading" aria-level={3} tabIndex={-1}>节点运行详情</span>}>
         {!selectedNodeKey ? (
           <Typography.Text type="secondary">选择上方节点，或从流程进度打开执行详情</Typography.Text>
         ) : (
@@ -112,9 +112,6 @@ type RuntimeEventFactsProps = {
 function RuntimeEventFacts({ events, status }: RuntimeEventFactsProps) {
   return (
     <Card title="运行事件">
-      {status === 'error' && <Alert type="warning" showIcon
-        message={events.length ? '事件加载失败，已有记录已保留。' : '事件加载失败，请重试。'} />}
-      {(status === 'idle' || status === 'loading') && <Typography.Text role="status">正在加载运行事件…</Typography.Text>}
       {!events.length && status === 'ready' && <Typography.Text type="secondary">暂无事件</Typography.Text>}
       {events.length > 0 && (
         <List
@@ -125,7 +122,7 @@ function RuntimeEventFacts({ events, status }: RuntimeEventFactsProps) {
             <List.Item>
               <Space direction="vertical" size={4} style={{ width: '100%' }}>
                 <Space size={4} wrap>
-                  <Typography.Text strong>#{event.sequence} {event.eventType}</Typography.Text>
+                  <Typography.Text><strong data-workflow-event="" tabIndex={-1}>#{event.sequence} {event.eventType}</strong></Typography.Text>
                   <Typography.Text type="secondary">{formatDateTime(event.occurredAt)}</Typography.Text>
                 </Space>
                 {hasPayload(event.payload) ? (
@@ -136,6 +133,9 @@ function RuntimeEventFacts({ events, status }: RuntimeEventFactsProps) {
           )}
         />
       )}
+      {status === 'error' && <Alert type="warning" showIcon
+        message={events.length ? '事件加载失败，已有记录已保留。' : '事件加载失败，请重试。'} />}
+      {(status === 'idle' || status === 'loading') && <Typography.Text role="status">正在加载运行事件…</Typography.Text>}
     </Card>
   );
 }
