@@ -1333,23 +1333,47 @@ test('解析抽屉退出前编辑配置的标题与创建按钮不消失', async
   await check();
 });
 test('多模态抽取草稿保存并回读，在候选和基线之间按实际用例核对原生模板', async ({ consolePage: page }) => {
-  const { main, row, drawer, edit } = await editBatchProfile(page, true);
+  const { main, row, drawer, edit } = await editBatchProfile(page, true, 390);
   const btn = (name: string) => drawer.getByRole('button', { name, exact: true });
+  await page.setViewportSize({ width: 390, height: 820 });
   await btn('创建草稿').click();
   await drawer.getByRole('tab', { name: '阶段处理' }).click();
   await choose(page, drawer.getByRole('combobox', { name: '当前处理阶段' }), '6. 抽取');
   const multimodal = 'builtin.document-multimodal-ai-extract-v1@1';
   await choose(page, drawer.getByRole('combobox', { name: '处理器', exact: true }), multimodal);
   await expect(drawer).toContainText('必填参数：aiUseCaseCode、outputSchema');
+  await drawer.getByRole('button', { name: /安全参数/ }).click();
+  await expect(btn('新增参数')).toBeHidden();
+  await drawer.getByRole('tab', { name: '质量与留存' }).click();
   await btn('保存草稿').click();
   await expect(drawer).toContainText('缺少必填字段 aiUseCaseCode');
+  // A trial click scrolls the drawer and could hide an opener covered by the sticky footer.
+  await expect(btn('新增参数')).toBeFocused();
+  await expect
+    .poll(() =>
+      btn('新增参数').evaluate((button) => {
+        const panel = button.closest('.ant-collapse-content');
+        if (panel && panel.clientHeight < panel.scrollHeight) return false;
+        const { left, top, width, height } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+      })
+    )
+    .toBe(true);
   const input = (field: string) => drawer.getByLabel('EXTRACT 参数' + field, { exact: true });
   await btn('新增参数').click();
   await input('键 1').fill('aiUseCaseCode');
   await input('值 1').fill('document-summary');
   await btn('新增参数').click();
   await input('键 2').fill('outputSchema');
-  await choose(page, drawer.getByRole('combobox', { name: 'EXTRACT 参数类型 2', exact: true }), '对象');
+  const type = drawer.getByRole('combobox', { name: 'EXTRACT 参数类型 2', exact: true });
+  await input('值 2').fill('object');
+  await btn('保存草稿').click();
+  await expect(drawer).toContainText('类型必须为 object');
+  await expect(type).toBeFocused();
+  await expect(type).toBeInViewport();
+  await expect(type).toHaveAttribute('aria-invalid', 'true');
+  await choose(page, type, '对象');
+  await expect(type).not.toHaveAttribute('aria-invalid', 'true');
   await btn('新增子参数 2').click();
   await input('键 2.1').fill('type');
   await input('值 2.1').fill('object');
@@ -1391,4 +1415,45 @@ test('多模态抽取草稿保存并回读，在候选和基线之间按实际�
   await action('提交评估').click();
   await expect(dialog).toBeHidden();
   await expect(main).toContainText('通过 1 · 差异 0');
+});
+
+test('内容类型筛选只接受注册值，跨页清空定位，键盘与鼠标选择后回读', async ({ consolePage: page }) => {
+  const { drawer, edit } = await editBatchProfile(page, true, 390);
+  const action = (name: string) => drawer.getByRole('button', { name, exact: true });
+  await action('创建草稿').click();
+  const types = drawer.getByRole('combobox', { name: /允许的内容类型/ });
+  await types.click();
+  await types.press('Escape');
+  await expect(drawer).toBeVisible();
+  for (const mime of ['image/webp', 'image/png', 'image/jpeg', 'application/pdf']) {
+    await types.press('Backspace');
+    await expect(drawer.getByText(mime, { exact: true })).toHaveCount(0);
+  }
+  await drawer.getByRole('tab', { name: '质量与留存' }).click();
+  await action('保存草稿').click();
+  await expect(drawer.getByRole('tab', { name: '输入策略' })).toHaveAttribute('aria-selected', 'true');
+  await expect(types).toBeFocused();
+  await expect(drawer).toContainText('至少选择一种内容类型');
+  await types.fill('text/plain');
+  await expect(page.getByRole('listbox')).toContainText('暂无可选项');
+  await types.press('Enter');
+  await expect(drawer).toContainText('至少选择一种内容类型');
+  await types.fill('png');
+  await types.press('Enter');
+  await expect(drawer.getByText('image/png', { exact: true })).toBeVisible();
+  await types.fill('pdf');
+  await page
+    .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
+    .filter({ hasText: 'application/pdf' })
+    .click();
+  await types.press('Escape');
+  await expect(types).toBeFocused();
+  await expect(drawer).not.toContainText('至少选择一种内容类型');
+  await action('保存草稿').click();
+  await expect(page.getByText('草稿已保存')).toBeVisible();
+  await action('取消').click();
+  await expectReadyButton(edit);
+  await edit.click();
+  await expect(types).toBeVisible();
+  await expect(drawer.locator('.ant-select-selection-item-content')).toHaveText(['image/png', 'application/pdf']);
 });

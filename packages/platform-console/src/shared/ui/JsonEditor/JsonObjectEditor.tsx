@@ -4,23 +4,22 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useMemo,
   useState
 } from 'react';
 
+import { restoreOverlayFocus } from '../../utils/overlayFocus';
 import { useNarrowContainer } from '../../hooks/useNarrowContainer';
 import { JsonEntryList } from './JsonEntryList';
 import {
   buildJsonObject,
   JsonEntryError,
   jsonObjectToEntries,
-  type JsonEntry
+  type JsonEntry,
+  type JsonObjectIssue
 } from './jsonObjectEditorModel';
 
-export type JsonObjectIssue = {
-  path: (string | number)[];
-  field: 'key' | 'value';
-  message: string;
-};
+export type { JsonObjectIssue } from './jsonObjectEditorModel';
 
 function locateIssue(entries: JsonEntry[], issue: JsonObjectIssue) {
   const row: number[] = [];
@@ -39,6 +38,7 @@ export type JsonObjectEditorHandle = {
 };
 
 export type JsonObjectEditorProps = {
+  issue?: JsonObjectIssue;
   value?: Record<string, unknown>;
   onChange?: (value: Record<string, unknown>) => void;
   onEdit?: () => void;
@@ -52,6 +52,7 @@ export type JsonObjectEditorProps = {
 export const JsonObjectEditor = forwardRef<JsonObjectEditorHandle, JsonObjectEditorProps>(
   function JsonObjectEditor({
     value,
+    issue,
     onChange,
     onEdit,
     onDraftChange,
@@ -63,11 +64,26 @@ export const JsonObjectEditor = forwardRef<JsonObjectEditorHandle, JsonObjectEdi
     const { ref: container, narrow, element } = useNarrowContainer(628);
     const { componentDisabled } = ConfigProvider.useConfig();
     const [entries, setEntries] = useState<JsonEntry[]>(() => jsonObjectToEntries(value));
-    const [error, setError] = useState<Error>();
+    const [localError, setError] = useState<Error>();
+    const error = useMemo(() => localError ?? (issue && locateIssue(entries, issue)), [entries, issue, localError]);
 
     useEffect(() => {
       if (!error || disabled || componentDisabled) return;
-      element?.querySelector<HTMLInputElement>('input[aria-invalid="true"]:not(:disabled)')?.focus();
+      const field = element?.querySelector<HTMLElement>(
+        'input[aria-invalid="true"]:not(:disabled), button[data-missing-entry]:not(:disabled)'
+      );
+      if (!field) return;
+      restoreOverlayFocus(() => field);
+      // The first scroll is limited to the collapsed height. Recheck once the panel has expanded.
+      const panel = field.closest('.ant-collapse-content');
+      if (!panel || panel.clientHeight >= panel.scrollHeight || typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(() => {
+        if (panel.clientHeight < panel.scrollHeight) return;
+        observer.disconnect();
+        if (field.ownerDocument.activeElement === field) restoreOverlayFocus(() => field);
+      });
+      observer.observe(panel);
+      return () => observer.disconnect();
     }, [element, error, disabled, componentDisabled]);
 
     useEffect(() => {

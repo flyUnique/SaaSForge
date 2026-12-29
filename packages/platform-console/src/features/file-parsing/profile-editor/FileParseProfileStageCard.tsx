@@ -5,7 +5,7 @@ import type { FileParseCapabilityCatalog, FileParseJsonObject, FileParseStageCod
 import type { FileParseFlowDefinition } from '../../../entities/file-parsing/toolFlowTypes';
 import type { FileParseFlowAuthoringContext } from '../tool-flow/FileParseStageFlowAuthoring';
 import type { FileParseToolFlowEditorHandle } from '../tool-flow/FileParseToolFlowEditor';
-import { JsonObjectEditor, type JsonObjectEditorHandle } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
+import { JsonObjectEditor, type JsonObjectEditorHandle, type JsonObjectIssue } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
 import { FileParseStageFlowModal } from './FileParseStageFlowModal';
 import { REQUIRED_STAGES, findProcessorOption, isFlowHost, processorsForStage, processorKey, processorSelectOptions, routePolicySelectOptions, stageLabel } from './fileParseProfileEditorOptions';
 
@@ -24,6 +24,7 @@ export function FileParseProfileStageCard({
   onEdit,
   onProcessorChange,
   parameterRef,
+  parameterIssue,
   flow, flowRef, onFlowChange, authoringContext, onFlowInvalid
 }: {
   index: number;
@@ -39,6 +40,7 @@ export function FileParseProfileStageCard({
   onParametersChange: (value: FileParseJsonObject) => void;
   onEdit?: () => void;
   onProcessorChange: (processorKeyValue: string) => void;
+  parameterIssue?: JsonObjectIssue;
   parameterRef: (handle: JsonObjectEditorHandle | null) => void;
   flow?:FileParseFlowDefinition;
   flowRef:(handle:FileParseToolFlowEditorHandle|null)=>void;
@@ -156,6 +158,7 @@ export function FileParseProfileStageCard({
             children: (
               <JsonObjectEditor
                 ref={parameterRef}
+                issue={parameterIssue}
                 value={parameters}
                 onEdit={onEdit}
                 onChange={onParametersChange}

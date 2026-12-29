@@ -56,11 +56,17 @@ export function jsonObjectToEntries(value?: Record<string, unknown>): JsonEntry[
   return Object.entries(value ?? {}).map(([key, entryValue]) => jsonValueToEntry(key, entryValue));
 }
 
+export type JsonObjectIssue = {
+  path: (string | number)[];
+  field: 'key' | 'value' | 'type' | 'add';
+  message: string;
+};
+
 export class JsonEntryError extends Error {
   readonly row: string;
-  readonly field: 'key' | 'value';
+  readonly field: JsonObjectIssue['field'];
 
-  constructor(message: string, row: string, field: 'key' | 'value') {
+  constructor(message: string, row: string, field: JsonObjectIssue['field']) {
     super(message);
     this.row = row;
     this.field = field;

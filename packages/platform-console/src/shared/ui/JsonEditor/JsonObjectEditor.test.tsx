@@ -4,6 +4,7 @@ import { DesignProvider } from '../../design/DesignProvider';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { literalEntry, schemaEntryIssues } from './jsonSchemaEditorModel';
 import { JsonObjectEditor, type JsonObjectEditorHandle } from './JsonObjectEditor';
 
 afterEach(cleanup);
@@ -199,4 +200,38 @@ it('preserves heterogeneous array items through unrelated edits, validation and 
       note: 'new', details: [7, false, null, { nested: [8.5, '3', true], tags: ['ops', 'data'] }, [null, 0]]
     });
   });
+});
+
+it('maps schema issues through arrays, numeric keys and literal dots to their editable controls', () => {
+  const value = { 'a.b': [{ '0': 'wrong', other: 'keep' }, {}] };
+  const schema = {
+    type: 'object', properties: {
+      'a.b': { type: 'array', items: {
+        type: 'object', required: ['0'], properties: { '0': { type: 'number' } }, additionalProperties: false
+      } }
+    }
+  };
+  const [type, extra, missing] = schemaEntryIssues(schema, literalEntry(value));
+  expect(type.path).toEqual(['a.b', 0, '0']);
+  expect(missing.path).toEqual(['a.b', 1]);
+  const view = render(<JsonObjectEditor value={value} issue={type} />);
+  expect(screen.getByRole('combobox', { name: '配置类型 1.1.1' })).toHaveFocus();
+  view.rerender(<JsonObjectEditor value={value} issue={extra} />);
+  expect(screen.getByLabelText('配置键 1.1.2')).toHaveFocus();
+  view.rerender(<JsonObjectEditor value={value} issue={missing} />);
+  expect(screen.getByRole('button', { name: '新增子参数 1.2' })).toHaveFocus();
+  expect(screen.getByLabelText('配置值 1.1.2')).toHaveValue('keep');
+  view.rerender(<JsonObjectEditor value={value} />);
+  expect(screen.queryByText(/缺少必填字段/)).not.toBeInTheDocument();
+});
+
+it('focuses the shared element type when a homogeneous array has no per-row type selector', () => {
+  const value = { limits: ['1', '2'] };
+  const [issue] = schemaEntryIssues({
+    type: 'object', properties: { limits: { type: 'array', items: { type: 'integer' } } }
+  }, literalEntry(value));
+  render(<JsonObjectEditor value={value} issue={issue} />);
+  const type = screen.getByRole('combobox', { name: '数组元素类型 1' });
+  expect(type).toHaveFocus();
+  expect(type).toHaveAttribute('aria-invalid', 'true');
 });

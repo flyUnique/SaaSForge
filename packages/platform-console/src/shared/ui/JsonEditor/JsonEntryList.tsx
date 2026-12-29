@@ -67,6 +67,8 @@ export function JsonEntryList({
   const resolvedArrayItemType = arrayItemType ?? 'STRING';
   const stacked = layout === 'stacked';
   const sharedType = kind === 'array' && !individualArrayTypes && arrayItemType !== undefined;
+  const invalidElementType = sharedType && error?.field === 'type'
+    && entries.some((_, index) => error.row === `${labelPrefix}${index + 1}`);
   const rows = useRef<Array<HTMLDivElement | null>>([]);
   const addButton = useRef<HTMLButtonElement>(null);
   const nextFocus = useRef<number | undefined>(undefined);
@@ -120,6 +122,7 @@ export function JsonEntryList({
           <Typography.Text type="secondary">元素类型</Typography.Text>
           <Select
             aria-label={`数组元素类型 ${scopeLabel}`}
+            aria-invalid={invalidElementType || undefined}
             options={jsonTypeOptions}
             value={resolvedArrayItemType}
             disabled={disabled}
@@ -189,7 +192,8 @@ export function JsonEntryList({
                   >
                     <Select
                       aria-label={`${ariaLabelPrefix}类型 ${rowLabel}`}
-                      aria-invalid={type === 'NULL' && error?.row === rowLabel && error.field === 'value' || undefined}
+                      aria-invalid={error?.row === rowLabel &&
+                        (error.field === 'type' || (type === 'NULL' && error.field === 'value')) || undefined}
                       options={jsonTypeOptions}
                       value={type}
                       disabled={disabled}
@@ -293,6 +297,7 @@ export function JsonEntryList({
           type="dashed"
           key="add"
           ref={addButton}
+          data-missing-entry={error?.field === 'add' && error.row === (scopeLabel ?? '') || undefined}
           className="json-entry-list__add"
           icon={<PlusOutlined aria-hidden="true" />}
           disabled={disabled}

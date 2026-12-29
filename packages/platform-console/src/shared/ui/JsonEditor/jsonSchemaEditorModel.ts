@@ -1,4 +1,4 @@
-import type { JsonEntry } from './jsonObjectEditorModel';
+import type { JsonEntry, JsonObjectIssue } from './jsonObjectEditorModel';
 import { jsonSchemaSource } from '../../utils/jsonSchemaSource';
 import { jsonSourceToEntry, jsonEntryToSource } from './jsonSourceEditorModel';
 
@@ -95,9 +95,19 @@ export function schemaEntryErrors(
   entry: JsonEntry,
   path = ''
 ): string[] {
-  const errors: string[] = [];
-  const issue = (text: string) =>
-    errors.push(`${path ? `${path}: ` : ''}${text}`);
+  return schemaEntryIssues(schema, entry, path).map(issue => issue.message);
+}
+
+/** Keep the editor path separate from display text. An object key may itself be "0" or contain dots. */
+export function schemaEntryIssues(
+  schema: JsonSchema,
+  entry: JsonEntry,
+  path = '',
+  keys: JsonObjectIssue['path'] = []
+): JsonObjectIssue[] {
+  const errors: JsonObjectIssue[] = [];
+  const issue = (text: string, field: JsonObjectIssue['field'] = 'value', target = keys) =>
+    errors.push({ message: `${path ? `${path}: ` : ''}${text}`, field, path: target });
   const type = schemaType(schema, entry);
   try {
     jsonEntryToSource(entry);
@@ -128,7 +138,7 @@ export function schemaEntryErrors(
     entry.type !== (type === 'integer' ? 'NUMBER' : type.toUpperCase())
   ) {
     const declared = Array.isArray(schema.type) ? schema.type.filter(value => typeof value === 'string').join(' / ') : type;
-    issue(`类型必须为 ${declared}，原值已保留`);
+    issue(`类型必须为 ${declared}，原值已保留`, 'type');
     return errors;
   }
   if (entry.type === 'OBJECT') {
@@ -136,17 +146,17 @@ export function schemaEntryErrors(
       children = entry.children ?? [];
     for (const key of schemaRequired(schema))
       if (!children.some((child) => child.key === key))
-        issue(`缺少必填字段 ${key}`);
+        issue(`缺少必填字段 ${key}`, 'add');
     for (const child of children) {
       if (
         child.key !== undefined &&
         Object.prototype.hasOwnProperty.call(fields, child.key)
       )
         errors.push(
-          ...schemaEntryErrors(fields[child.key], child, `${path}.${child.key}`)
+          ...schemaEntryIssues(fields[child.key], child, `${path}.${child.key}`, [...keys, child.key])
         );
       else if (schema.additionalProperties === false)
-        issue(`未声明字段 ${child.key ?? ''}，原值已保留`);
+        issue(`未声明字段 ${child.key ?? ''}，原值已保留`, 'key', [...keys, child.key ?? '']);
     }
     // Basic branch checks cannot prove oneOf exclusivity (e.g. boolean schemas, anyOf or $ref).
     // Composed-schema decisions remain with the authoritative server validator.
@@ -157,7 +167,7 @@ export function schemaEntryErrors(
       typeof schema.minItems === 'number' &&
       children.length < schema.minItems
     )
-      issue(`至少需要 ${schema.minItems} 项`);
+      issue(`至少需要 ${schema.minItems} 项`, 'add');
     if (
       typeof schema.maxItems === 'number' &&
       children.length > schema.maxItems
@@ -165,10 +175,11 @@ export function schemaEntryErrors(
       issue(`最多允许 ${schema.maxItems} 项`);
     children.forEach((child, index) =>
       errors.push(
-        ...schemaEntryErrors(
+        ...schemaEntryIssues(
           schemaObject(schema.items),
           child,
-          `${path}[${index}]`
+          `${path}[${index}]`,
+          [...keys, index]
         )
       )
     );

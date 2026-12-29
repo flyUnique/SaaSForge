@@ -1,6 +1,6 @@
 import { IntegerFormItem } from '../../../shared/design/IntegerFormItem';
 import { keepRequiredOnCombobox } from '../../../shared/design/keepRequiredOnCombobox';
-import { literalEntry, schemaEntryErrors } from '../../../shared/ui/JsonEditor/jsonSchemaEditorModel';
+import { literalEntry, schemaEntryIssues } from '../../../shared/ui/JsonEditor/jsonSchemaEditorModel';
 import type { FileParseFlowDefinition } from '../../../entities/file-parsing/toolFlowTypes';
 import { type FileParseFlowAuthoringContext } from '../tool-flow/FileParseStageFlowAuthoring';
 import type { FileParseToolFlowEditorHandle } from '../tool-flow/FileParseToolFlowEditor';
@@ -30,7 +30,8 @@ import type {
 import { fileParseStageCodes } from '../../../entities/file-parsing/types';
 import {
   JsonObjectEditor,
-  type JsonObjectEditorHandle
+  type JsonObjectEditorHandle,
+  type JsonObjectIssue
 } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
 import {
   NON_SKIPPABLE_STAGES,
@@ -110,6 +111,7 @@ export const FileParseProfileDefinitionEditor = forwardRef<
   const [selectedStage, setSelectedStage] = useState<FileParseStageCode>('INPUT_VALIDATE');
   function changePage(next: FileParseProfileEditorPage) { setLocalPage(next); onPageChange?.(next); }
   const [parameterPanels, setParameterPanels] = useState<Partial<Record<FileParseStageCode, boolean>>>({});
+  const [parameterIssue, setParameterIssue] = useState<{ code: FileParseStageCode; issue: JsonObjectIssue }>();
   const [invalidField, setInvalidField] = useState<Array<string | number>>();
   function showParameters(code: FileParseStageCode, expanded: boolean) {
     setParameterPanels(current => ({ ...current, [code]: expanded }));
@@ -147,6 +149,7 @@ export const FileParseProfileDefinitionEditor = forwardRef<
 
   useImperativeHandle(ref, () => ({
     async validate() {
+      setParameterIssue(undefined);
       let result: FileParseProfileDefinitionFormValue;
       try {
         result = await collectValidatedDefinition(form, outputSchemaRef, stageParameterRefs, stageParameters, configuredCodes, catalog, locate);
@@ -175,10 +178,11 @@ export const FileParseProfileDefinitionEditor = forwardRef<
         if (!processor) continue;
         const parameters = isFlowHost(stage.stageCode, stage.processorCode, stage.processorVersion)
           ? { ...stage.safeParameters, flow: stage.flowDefinition } : stage.safeParameters;
-        const errors = schemaEntryErrors(processor.safeParameterSchema, literalEntry(parameters));
-        if (errors.length) {
+        const issues = schemaEntryIssues(processor.safeParameterSchema, literalEntry(parameters));
+        if (issues.length) {
+          setParameterIssue({ code: stage.stageCode, issue: issues[0] });
           locate('stages', stage.stageCode, true);
-          throw new Error(`${stageLabel(stage.stageCode)}（${stage.stageCode}）处理器 ${stage.processorCode}@${stage.processorVersion} 安全参数不符合要求：${errors.join('；')}`);
+          throw new Error(`${stageLabel(stage.stageCode)}（${stage.stageCode}）处理器 ${stage.processorCode}@${stage.processorVersion} 安全参数不符合要求：${issues.map(issue => issue.message).join('；')}`);
         }
       }
       return definition;
@@ -235,6 +239,7 @@ export const FileParseProfileDefinitionEditor = forwardRef<
   function handleEnabledChange(stageCode: FileParseStageCode, enabled: boolean) {
     if (disabled || REQUIRED_STAGES.has(stageCode)) return;
     if (enabled && processorsForStage(catalog, stageCode).length === 0) return;
+    setParameterIssue(undefined);
     onEdit?.();
     const fields = form.getFieldsValue(true);
     const current = fields.stages?.[stageCode] ?? createStageDefinition(stageCode, catalog);
@@ -251,6 +256,7 @@ export const FileParseProfileDefinitionEditor = forwardRef<
   }
 
   function handleProcessorChange(stageCode: FileParseStageCode, nextKey: string) {
+    setParameterIssue(undefined);
     const parsed = parseProcessorKey(nextKey);
     if (!parsed) {
       return;
@@ -363,7 +369,8 @@ export const FileParseProfileDefinitionEditor = forwardRef<
                 flowRef={handle=>{flowRefs.current[stageCode]=handle;}}
                 authoringContext={authoringContext}
                 onFlowChange={next=>{setFlows(current=>({...current,[stageCode]:next}));onEdit?.();const fields=form.getFieldsValue(true);const stages=mergeStagesFromForm(stagesFromFields(fields,configuredCodes),stageParameters);onChange({...value,stageConfig:stages.map(stage=>isFlowHost(stage.stageCode,stage.processorCode,stage.processorVersion)?{...stage,flowDefinition:stage.stageCode===stageCode?next:flows[stage.stageCode]??emptyFlow()}:stage)});}}
-                onEdit={onEdit}
+                parameterIssue={parameterIssue?.code === stageCode ? parameterIssue.issue : undefined}
+                onEdit={() => { setParameterIssue(undefined); onEdit?.(); }}
                 onFlowInvalid={() => locate('stages', stageCode)}
                 onParametersChange={(next) => handleStageParametersChange(stageCode, next)}
                 onProcessorChange={(nextKey) => handleProcessorChange(stageCode, nextKey)}
