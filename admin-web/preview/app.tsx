@@ -6,6 +6,7 @@ import zhCN from 'antd/locale/zh_CN';
 import 'dayjs/locale/zh-cn';
 
 import { configureAuthSessionStorage } from '../../packages/platform-console/src/shared/api/authSessionStorage';
+import { ContractDebugSigningInstructions } from '../../packages/platform-console/src/features/contract/template/debugSigningInstructions';
 import { FileParseArtifactAccess } from '../../packages/platform-console/src/features/file-parsing/fileParseArtifactAccess';
 import { PublicRouteBase } from '../../packages/platform-console/src/shared/hooks/usePublicRoute';
 import { adminTheme } from '../src/app/providers/theme';
@@ -19,6 +20,18 @@ import { followInNewTab, installDemo, resolveArtifactSource } from './mocks/sess
 configureAuthSessionStorage({ namespace: 'saasforge.prototype', storage: 'memory' });
 const linkedTenant = installDemo();
 installAuthorizationWindow();
+const signingInstructions = {
+  title: '本次调试只创建模拟合同实例',
+  description:
+    '沿用已发布版本的样例数据和默认我方签署配置，在本地模拟合同生成、签署和归档。不会调用 eSign 或联系签署方。',
+  accountTitle: '请使用虚构的业务相对方信息',
+  accountDescription:
+    '请填写虚构姓名和机构名称，邮箱可使用 demo@example.invalid。请勿填写真实个人资料。样例数据只用于填充合同正文。',
+  namePlaceholder: '请输入虚构的签署人姓名',
+  organizationPlaceholder: '请输入虚构的机构名称',
+  accountError: '请填写用于调试的虚构手机号或邮箱，例如 demo@example.invalid。',
+  created: '模拟合同已创建，正在生成本地签署链接'
+};
 const router = createHashRouter([...adminRoutes, { path: scanRoute, element: <DemoScan /> }]);
 
 // Plain links in the console (including portalled modals) target BrowserRouter
@@ -43,7 +56,9 @@ createRoot(document.getElementById('root')!).render(
       <SessionProvider linkedTenant={linkedTenant}>
         <PublicRouteBase.Provider value={location.pathname + '#'}>
           <FileParseArtifactAccess.Provider value={resolveArtifactSource}>
-            <RouterProvider router={router} future={{ v7_startTransition: true }} />
+            <ContractDebugSigningInstructions.Provider value={signingInstructions}>
+              <RouterProvider router={router} future={{ v7_startTransition: true }} />
+            </ContractDebugSigningInstructions.Provider>
           </FileParseArtifactAccess.Provider>
         </PublicRouteBase.Provider>
       </SessionProvider>

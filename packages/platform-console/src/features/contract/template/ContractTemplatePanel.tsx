@@ -1,3 +1,5 @@
+import { ContractDebugSigners, type DebugBusinessSignerDraft } from './ContractDebugSigners';
+import { ContractDebugSigningInstructions } from './debugSigningInstructions';
 import { capacityLabel } from '../../../entities/contract/labels';
 import { selectableSigningIdentities } from '../signing-identity/selectableSigningIdentities';
 import { useSelectableSigningIdentities } from '../signing-identity/useSelectableSigningIdentities';
@@ -26,7 +28,7 @@ import { MetadataVersionsAction } from '../../metadata-change/MetadataVersionsAc
 import { FileSearchOutlined, PlayCircleOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Checkbox, Descriptions, Form, Input, InputNumber, Modal, Radio, Select, Space, Spin, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 
 import type {
   ContractBusinessSignerPayload,
@@ -109,17 +111,6 @@ type DebugSigningRun = {
   esignFlow?: EsignFlow;
   error?: string;
 };
-type DebugBusinessSignerDraft = {
-  signerKey: string;
-  signerRole: string;
-  signerType: ContractSignerType;
-  name: string;
-  mobile?: string;
-  email?: string;
-  organizationName?: string;
-  refType?: string;
-  refId?: string;
-};
 type DraftForm = {
   versionName: string;
   documentTemplateId: string;
@@ -146,6 +137,7 @@ const emptyIdentities: ContractSigningIdentityCatalog = {
 };
 
 export function ContractTemplatePanel() {
+  const signingInstructions = useContext(ContractDebugSigningInstructions);
   const canManage = usePermission(['contract:template:manage']);
   const saveTemplateLock = useSubmissionLock();
   const saveDraftLock = useSubmissionLock();
@@ -980,7 +972,7 @@ export function ContractTemplatePanel() {
     }
   }
 
-  async function submitDebugSigning() {
+  async function submitDebugSigning(businessSigners: ContractBusinessSignerPayload[]) {
     return submitDebugSigningLock.run(async () => {
     const requestId = ++debugRequestRef.current;
     const preparedPayload = debugRun.preparedPayload;
@@ -988,13 +980,6 @@ export function ContractTemplatePanel() {
       return;
     }
     try {
-      const businessSigners = (debugRun.businessSigners ?? []).map(debugBusinessSignerPayload);
-      const validationError = validateDebugBusinessSigners(businessSigners);
-      if (validationError) {
-        setDebugRun((current) => ({ ...current, error: validationError }));
-        message.error(validationError);
-        return;
-      }
       setDebugRun((current) => ({ ...current, creating: true, error: undefined }));
       const createResult = await createContractInstance({ ...preparedPayload, businessSigners });
       const instance = await getContractInstance(createResult.contractInstanceId).catch(() => undefined);
@@ -1012,7 +997,7 @@ export function ContractTemplatePanel() {
         esignFlow,
         error: undefined
       }));
-      message.success('调试合同已创建，正在生成并发起签署');
+      message.success(signingInstructions.created);
     } catch (reason) {
       if (debugRequestRef.current !== requestId) {
         return;
@@ -1221,12 +1206,17 @@ export function ContractTemplatePanel() {
             <Alert
               type="info"
               showIcon
-              message="调试会创建一条真实合同实例"
-              description="系统会复用发布版本样例数据和默认我方签署配置，走合同生成、PDF 文件、eSign 发起、回调归档的完整链路；供应商内部 ID 仍只留存在 eSign 模块。"
+              message={signingInstructions.title}
+              description={signingInstructions.description}
             />
             {debugRun.error ? <Alert type="error" showIcon message={debugRun.error} /> : null}
             {debugRun.createResult ? debugSigningDetail(debugRun) : debugRun.preparedPayload ? (
-              debugSigningCounterpartyForm(debugRun)
+              <ContractDebugSigners
+                signers={debugRun.businessSigners ?? []}
+                creating={debugRun.creating}
+                onEdit={updateDebugBusinessSigner}
+                onSubmit={submitDebugSigning}
+              />
             ) : debugRun.creating ? (
               <Typography.Text type="secondary">正在准备调试签署参数...</Typography.Text>
             ) : null}
@@ -1235,72 +1225,6 @@ export function ContractTemplatePanel() {
       </Drawer>
     </>
   )}</>;
-
-  function debugSigningCounterpartyForm(run: DebugSigningRun) {
-    const signers = run.businessSigners ?? [];
-    return (
-      <Space direction="vertical" size={16} style={{ width: '100%' }}>
-        <Alert
-          type="warning"
-          showIcon
-          message="填写业务相对方真实签署账号"
-          description="样例数据只用于填充合同正文，不会作为 eSign 签署参数。请在这里填写本次调试运行时的真实业务相对方手机号或邮箱；我方签署主体、签署人授权和印章仍使用模板发布版本绑定的默认配置。"
-        />
-        {signers.length === 0 ? (
-          <Typography.Text type="secondary">当前模板没有业务相对方签署人，可直接开始调试。</Typography.Text>
-        ) : signers.map((signer, index) => (
-          <Card key={signer.signerKey} size="small" title={`${signer.signerRole}（${signer.signerKey}）`}>
-            <Space direction="vertical" size={12} style={{ width: '100%' }}>
-              <Input
-                aria-label={`${signer.signerRole}姓名`}
-                addonBefore="姓名"
-                value={signer.name}
-                placeholder="请输入真实签署人姓名"
-                onChange={(event) => updateDebugBusinessSigner(index, { name: event.target.value })}
-              />
-              {signer.signerType === 'ORGANIZATION' ? (
-                <Input
-                  aria-label={`${signer.signerRole}机构名称`}
-                  addonBefore="机构名称"
-                  value={signer.organizationName}
-                  placeholder="请输入真实机构名称"
-                  onChange={(event) => updateDebugBusinessSigner(index, { organizationName: event.target.value })}
-                />
-              ) : null}
-              <Input
-                aria-label={`${signer.signerRole}手机号`}
-                addonBefore="手机号"
-                value={signer.mobile}
-                placeholder="手机号或邮箱至少填一项"
-                onChange={(event) => updateDebugBusinessSigner(index, { mobile: event.target.value })}
-              />
-              <Input
-                aria-label={`${signer.signerRole}邮箱`}
-                addonBefore="邮箱"
-                value={signer.email}
-                placeholder="手机号或邮箱至少填一项"
-                onChange={(event) => updateDebugBusinessSigner(index, { email: event.target.value })}
-              />
-              <Typography.Text type="secondary">
-                eSign 个人签署人使用手机号或邮箱识别；机构签署人还需要机构名称，并由该账号作为经办人。
-              </Typography.Text>
-            </Space>
-          </Card>
-        ))}
-        <Space wrap>
-          <Button
-            type="primary"
-            icon={<PlayCircleOutlined />}
-            aria-label="开始调试签署"
-            loading={run.creating}
-            onClick={() => void submitDebugSigning()}
-          >
-            开始调试签署
-          </Button>
-        </Space>
-      </Space>
-    );
-  }
 
   function debugSigningDetail(run: DebugSigningRun) {
     const createResult = run.createResult;
@@ -2194,54 +2118,6 @@ function debugBusinessSignerDrafts(
       refId: signer.refId
     };
   });
-}
-
-function debugBusinessSignerPayload(draft: DebugBusinessSignerDraft): ContractBusinessSignerPayload {
-  const base = {
-    signerKey: draft.signerKey,
-    signerType: draft.signerType,
-    name: draft.name.trim(),
-    mobile: trimOptional(draft.mobile),
-    email: trimOptional(draft.email),
-    refType: draft.refType,
-    refId: draft.refId
-  };
-  return draft.signerType === 'ORGANIZATION'
-    ? { ...base, organizationName: trimOptional(draft.organizationName) ?? draft.name.trim() }
-    : base;
-}
-
-function validateDebugBusinessSigners(signers: ContractBusinessSignerPayload[]) {
-  for (const signer of signers) {
-    if (!signer.name?.trim()) {
-      return '请填写调试运行时业务相对方签署人姓名。';
-    }
-    if (signer.signerType === 'ORGANIZATION' && !signer.organizationName?.trim()) {
-      return '请填写调试运行时业务相对方机构名称。';
-    }
-    const mobile = trimOptional(signer.mobile);
-    const email = trimOptional(signer.email);
-    if (!mobile && !email) {
-      return '请填写调试运行时业务相对方真实签署账号。';
-    }
-    if (isPlaceholderDebugAccount(mobile) || isPlaceholderDebugAccount(email)) {
-      return '请填写调试运行时业务相对方真实签署账号。';
-    }
-  }
-  return undefined;
-}
-
-function isPlaceholderDebugAccount(value?: string) {
-  const normalized = value?.trim().toLowerCase();
-  return normalized === 'partner@example.com'
-    || normalized === 'debug-signer@example.com'
-    || normalized === '+85290000000'
-    || normalized === '85290000000';
-}
-
-function trimOptional(value?: string) {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : undefined;
 }
 
 function defaultBusinessSignerType(allowed: ContractSignerType[]) {

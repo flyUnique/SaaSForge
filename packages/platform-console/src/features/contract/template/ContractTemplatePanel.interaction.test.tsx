@@ -4,7 +4,7 @@ import { ApiError } from '../../../shared/api/httpClient';
 import { renderWithDesign } from '../../../test-support/renderWithDesign';
 import { PlatformConsoleAuthProvider } from '../../auth/AuthProvider';
 import type { PlatformConsoleAuthState } from '../../../types';
-const calls=vi.hoisted(()=>({listContractTemplates:vi.fn(),listContractTemplateVersions:vi.fn(),listContractDocumentOptions:vi.fn(),listSigningIdentities:vi.fn(),saveContractTemplateVersion:vi.fn(),validateContractTemplateVersion:vi.fn(),publishContractTemplateVersion:vi.fn()}));
+const calls=vi.hoisted(()=>({createContractInstance:vi.fn(),listContractTemplates:vi.fn(),listContractTemplateVersions:vi.fn(),listContractDocumentOptions:vi.fn(),listSigningIdentities:vi.fn(),saveContractTemplateVersion:vi.fn(),validateContractTemplateVersion:vi.fn(),publishContractTemplateVersion:vi.fn()}));
 vi.mock('../../../shared/api/contractApi',async importActual=>({...await importActual<object>(),...calls}));
 import { ContractTemplatePanel } from './ContractTemplatePanel';
 const time='2026-11-02T08:00:00Z';
@@ -121,6 +121,42 @@ it('finds the current published version behind a full page of drafts before prep
   expect(calls.listContractTemplateVersions.mock.calls).toEqual([
     ['100', { pageNo: 1, pageSize: 100 }], ['100', { pageNo: 2, pageSize: 100 }]
   ]);
+});
+
+it('keeps company and operator distinct and validates the selected signer before requesting an instance', async () => {
+  calls.listContractTemplates.mockResolvedValue(page([{ ...template, currentPublishedVersionId: '101' }]));
+  const person = base.signerSchema[0];
+  calls.listContractTemplateVersions.mockResolvedValue(page([{
+    ...versions[1], status: 'PUBLISHED', validationStatus: 'VALID',
+    signerSchema: [person, { ...person, signerKey: 'firm', signerRole: '乙方', allowedSignerTypes: ['ORGANIZATION'] }]
+  }]));
+  calls.createContractInstance.mockRejectedValueOnce(new Error('调试请求失败'));
+  renderPanel();
+  fireEvent.click(await screen.findByRole('button', { name: '调试签署 Sample' }));
+  const drawer = within(await screen.findByRole('dialog', { name: '调试签署流程' }));
+  expect(drawer.getByText('调试会创建一条真实合同实例')).toBeVisible();
+  const start = await drawer.findByRole('button', { name: '开始调试签署' });
+  const fill = (label: string, value: string) => fireEvent.change(drawer.getByLabelText(label), { target: { value } });
+  expect(drawer.queryByLabelText('对方机构名称')).not.toBeInTheDocument();
+  fill('对方姓名', '演示个人');
+  fill('对方邮箱', 'demo@example.invalid');
+  fill('乙方姓名', '演示经办人');
+  fill('乙方机构名称', '  ');
+  fill('乙方邮箱', 'operator@example.invalid');
+  fireEvent.click(start);
+  await waitFor(() => expect(drawer.getByLabelText('乙方机构名称')).toHaveFocus());
+  expect(calls.createContractInstance).not.toHaveBeenCalled();
+  fill('乙方姓名', ' 演示经办人 ');
+  expect(drawer.getByLabelText('乙方机构名称')).toHaveAttribute('aria-invalid', 'true');
+  fill('乙方机构名称', ' 演示单位 ');
+  fireEvent.click(start);
+  await waitFor(() => expect(calls.createContractInstance).toHaveBeenCalledOnce());
+  expect(calls.createContractInstance.mock.calls[0][0].businessSigners).toEqual([
+    expect.objectContaining({ signerKey: 'party', name: '演示个人', email: 'demo@example.invalid' }),
+    expect.objectContaining({ signerKey: 'firm', name: '演示经办人', organizationName: '演示单位' })
+  ]);
+  expect(await drawer.findByText('调试请求失败')).toBeVisible();
+  expect(drawer.getByLabelText('乙方机构名称')).toHaveValue(' 演示单位 ');
 });
 
 it('stops scanning history as soon as the debug drawer is closed', async () => {
