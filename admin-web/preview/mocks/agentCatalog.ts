@@ -158,7 +158,22 @@ export function createAgentApplication(appId: string) {
     populate();
     initialized.add(key);
   }
-  return { appId, next: () => String(++sequence), policies: [] as Fields[], shared: metadata('APP'), seedShared };
+  // Cross-tenant checks only report that a shared resource is referenced, never the tenant rows.
+  const impacts = new Map<
+    string,
+    {
+      version: (version: Fields) => { hidden: boolean; blocked: boolean };
+      directory: (item: Fields, versions: Fields[]) => boolean;
+    }
+  >();
+  return {
+    appId,
+    next: () => String(++sequence),
+    policies: [] as Fields[],
+    shared: metadata('APP'),
+    seedShared,
+    impacts
+  };
 }
 
 export type AgentContext = {

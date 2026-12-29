@@ -1,4 +1,5 @@
 import { dependencyDepths } from './agentDependencies';
+import { versionReferences, type AgentReference } from './agentVersionImpacts';
 import { agentOperationKey, now, requireAgentReceipt, type AgentCatalog } from './agentCatalog';
 import { impactPage } from './agentSkills';
 import type { createAgentCapabilities } from './agentCapabilities';
@@ -25,7 +26,6 @@ const operations: Record<string, string> = {
   ABANDON: 'ABANDONED'
 };
 type Resource = { source: Fields; item: Fields; versions: Fields[]; discard: () => void };
-type Reference = { type: string; id: string; status: string; direct: boolean; blocking: boolean; inFlight: boolean };
 
 function page(rows: Fields[], params: URLSearchParams, key: string) {
   const limit = Number(params.get('pageSize') || 20);
@@ -101,9 +101,7 @@ export function createAgentDirectory(
     return entries;
   }
 
-  function referencedReleases({ item, versions }: Resource, version?: Fields) {
-    const { resourceType, resourceId } = item;
-    const targets = version ? [version] : versions;
+  function referencedReleases({ resourceType, resourceId }: Fields, targets: Fields[]) {
     if (resourceType === 'DEFINITION') return new Set(targets.map(versionOf));
     const capabilityIds = new Set(
       (resourceType === 'MCP'
@@ -127,7 +125,7 @@ export function createAgentDirectory(
             .releases.filter((r) => r.releaseId === owner.item.releaseId && r.status === 'ACTIVE').length
         )
       };
-    const ids = referencedReleases(owner);
+    const ids = referencedReleases(owner.item, owner.versions);
     return {
       activeVersions: String(owner.versions.filter((r) => r.status === 'ACTIVE').length),
       activeAliases: String(
@@ -137,64 +135,58 @@ export function createAgentDirectory(
       inFlightRuns: String(runs.references(ids).filter((r) => r.inFlight).length)
     };
   }
-  function dependencies(owner: Resource, version?: Fields) {
-    const { item, versions } = owner;
+  function dependencies({ item, versions }: Resource, version?: Fields) {
+    if (version) return versionReferences(catalog, runs, policies, version);
     const { resourceType, resourceId } = item;
-    const linked: Reference[] = [];
-    function add(type: string, id: unknown, status: unknown, blocking = true, inFlight = false, direct = true) {
-      linked.push({ type, id: String(id), status: String(status), direct, blocking, inFlight });
+    const linked: AgentReference[] = [];
+    function add(type: string, id: unknown, status: unknown) {
+      linked.push({ type, id: String(id), status: String(status), direct: true, blocking: true, inFlight: false });
     }
-    if (!version) {
-      for (const r of versions)
-        add(resourceType === 'DEFINITION' ? 'AGENT_RELEASE' : 'AGENT_CAPABILITY_VERSION', versionOf(r), r.status);
-    }
+    for (const r of versions)
+      add(resourceType === 'DEFINITION' ? 'AGENT_RELEASE' : 'AGENT_CAPABILITY', versionOf(r), r.status);
     if (resourceType === 'DEFINITION') {
       const agent = catalog.get(String(resourceId));
-      for (const a of agent.aliases)
-        if (!version || a.releaseId === version.releaseId)
-          add('AGENT_ALIAS', a.aliasId, a.status, !version || a.status === 'ACTIVE');
-      if (
-        agent.draft.persisted &&
-        (!version ||
-          agent.draft.baseReleaseId === version.releaseId ||
-          agent.draft.materializedReleaseId === version.releaseId)
-      )
-        add('AGENT_DRAFT', agent.draft.draftId, 'DRAFT', !version || version.status === 'STAGED');
-    }
-    if (resourceType === 'CAPABILITY' && version) {
-      const includes = (refs: unknown) =>
-        Array.isArray(refs) && refs.some((c) => c.capabilityVersionId === version.capabilityVersionId);
-      for (const a of catalog.definitions) {
-        if (a.draft.persisted && includes((a.draft.content as Fields).capabilityBindings))
-          add('AGENT_DRAFT', a.draft.draftId, 'DRAFT', version.status === 'STAGED');
-        for (const r of a.releases)
-          if (includes(r.capabilityBindings)) add('AGENT_RELEASE', r.releaseId, r.status, r.status === 'ACTIVE');
-      }
-      for (const s of catalog.skills)
-        for (const r of s.releases)
-          if (includes(r.capabilityDependencies))
-            add('AGENT_SKILL_RELEASE', r.releaseId, r.status, r.status === 'ACTIVE');
+      for (const a of agent.aliases) add('AGENT_ALIAS', a.aliasId, a.status);
+      if (agent.draft.persisted) add('AGENT_DRAFT', agent.draft.draftId, 'DRAFT');
     }
     if (resourceType === 'MCP')
       for (const r of catalog.capabilities.filter((r) => r.connectionId === resourceId))
-        add('AGENT_CAPABILITY_VERSION', r.capabilityVersionId, r.status);
-    if (version) {
-      const scope = resourceType === 'DEFINITION' ? 'AGENT_RELEASE' : 'CAPABILITY';
-      for (const p of policies.active())
-        if (p.targetScope === scope && p.scopeRefId === versionOf(version)) add('AGENT_POLICY', p.policyId, p.status);
-      for (const { run, approval, inFlight } of runs.references(referencedReleases(owner, version))) {
-        add(
-          'AGENT_RUN',
-          run.runId,
-          run.status,
-          inFlight || version.status === 'STAGED',
-          inFlight,
-          resourceType === 'DEFINITION'
-        );
-        if (approval) add('AGENT_APPROVAL', approval.approvalId, approval.status, inFlight, inFlight, false);
+        add('AGENT_CAPABILITY', r.capabilityVersionId, r.status);
+    return linked;
+  }
+
+  catalog.app.impacts.set(catalog.tenantId, {
+    version(version) {
+      const refs = versionReferences(catalog, runs, policies, version, true);
+      return { hidden: refs.length > 0, blocked: refs.some((r) => r.blocking) };
+    },
+    directory(item, versions) {
+      if (item.resourceType === 'ALIAS') return false;
+      const ids = referencedReleases(item, versions);
+      return (
+        runs.references(ids).some((r) => r.inFlight) ||
+        owned('TENANT').definitions.some((a) =>
+          a.aliases.some((alias) => alias.status === 'ACTIVE' && ids.has(alias.releaseId))
+        )
+      );
+    }
+  });
+  function otherImpacts(owner: Resource, directory: boolean, version?: Fields) {
+    const { item, versions } = owner;
+    let hidden = false;
+    let blocked = false;
+    if (item.metadataScope === 'APP') {
+      for (const [tenantId, check] of catalog.app.impacts) {
+        if (tenantId === catalog.tenantId) continue;
+        if (directory) hidden ||= check.directory(item, versions);
+        else if (version) {
+          const impact = check.version(version);
+          hidden ||= impact.hidden;
+          blocked ||= impact.blocked;
+        }
       }
     }
-    return linked;
+    return { hidden, blocked };
   }
   function hasSchedule(item: Fields) {
     if (item.resourceType === 'ALIAS')
@@ -209,12 +201,12 @@ export function createAgentDirectory(
       agent.releases.some((r) => r.releaseId === item.releaseId && r.status === 'ACTIVE')
     );
   }
-  function allowed(action: string, owner: Resource, version: Fields | undefined, refs: Reference[]) {
+  function allowed(action: string, owner: Resource, version: Fields | undefined, blocked: boolean) {
     const status = (version ?? owner.item).status;
     if (action === 'DISABLE') return status === 'ACTIVE';
     if (action === 'ENABLE') return status === 'DISABLED' && canEnable(owner.item);
     if (action === 'SECURITY_RETIRE') return status === 'ACTIVE';
-    if (refs.some((r) => r.blocking || r.inFlight)) return false;
+    if (blocked) return false;
     return (
       (action === 'ABANDON' && status === 'STAGED') ||
       (action === 'RETIRE' && status === 'ACTIVE') ||
@@ -280,7 +272,9 @@ export function createAgentDirectory(
             : 'ENABLE'
           : String(params.get('action'))
         : op.toUpperCase().replace('-', '_');
-    const canApply = !scheduled && allowed(action, owner, version, refs);
+    const other = otherImpacts(owner, directory, version);
+    const blocked = scheduled || other.blocked || refs.some((r) => r.blocking);
+    const canApply = allowed(action, owner, version, blocked);
     const subject = version ?? source;
     const target = {
       ...item,
@@ -291,7 +285,7 @@ export function createAgentDirectory(
       versionNo: subject.versionNo
     };
     if (method === 'GET' && op === 'impact') {
-      const impact = { ...target, allowed: canApply, hasOtherImpact: scheduled };
+      const impact = { ...target, allowed: canApply, hasOtherImpact: scheduled || other.hidden };
       if (directory)
         return {
           ...impact,
@@ -301,11 +295,7 @@ export function createAgentDirectory(
       return {
         ...impact,
         ...impactPage(refs, params),
-        reasonCode: canApply
-          ? null
-          : scheduled || refs.some((r) => r.blocking || r.inFlight)
-            ? 'AGENT_LIFECYCLE_IN_USE'
-            : 'AGENT_LIFECYCLE_STATE_CONFLICT'
+        reasonCode: canApply ? null : blocked ? 'AGENT_LIFECYCLE_IN_USE' : 'AGENT_LIFECYCLE_STATE_CONFLICT'
       };
     }
     if (method !== 'POST') return;

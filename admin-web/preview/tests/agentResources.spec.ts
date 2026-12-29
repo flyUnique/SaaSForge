@@ -7,6 +7,7 @@ import { createCredentialCatalog, createCredentialsDemo } from '../mocks/credent
 import { createSandboxCatalog, createSandboxConfig } from '../mocks/sandboxConfig';
 import type { Fields } from '../mocks/runtime';
 import { createAgentApplication, createAgentCatalog } from '../mocks/agentCatalog';
+import { versionReferences } from '../mocks/agentVersionImpacts';
 import { dependencyDepths, skillBindingsAvailable } from '../mocks/agentDependencies';
 
 async function resources(page: Page, tab = 'Skill 与 MCP') {
@@ -1116,4 +1117,117 @@ test('同一 App 的共享定义、版本与别名同步，跨 App 同码资源�
   expect(version(author)).toBe(2);
   expect(version(other)).toBe(1);
   expect(() => author.create({ code: 'missing-scope' })).toThrow('资源归属');
+});
+
+test('发布可逆写入能力后，补偿版本的退役检查显示本租户引用并隐藏跨租户明细', async ({ consolePage: page }) => {
+  const { main, section, field, pick, select, action, find } = await resources(page, '能力与模型');
+  await main.getByText('暂存能力版本').click();
+  await field('code').fill('review.lookup');
+  await field('name').fill('资料变更');
+  await select('executionTarget', '本地已注册处理器');
+  await addCapabilityPermission(page);
+  await select('riskLevel', '可逆写入');
+  await select('minimumApprovalMode', '双人审批');
+  await select('idempotencyMode', 'IDEMPOTENCY_KEY_REQUIRED');
+  await select('compensationCapabilityVersionId', 'document.lookup v1 · APP');
+  await action('暂存版本').click();
+  await expect(section).toContainText('已暂存 review.lookup v1');
+  await action('关闭').first().click();
+  await expect(section).toBeHidden();
+  const inspect = async () => {
+    await main.getByRole('tab', { name: '资源与版本' }).click();
+    await pick('资源归属', '应用共享');
+    await pick('资源类型', '能力目录');
+    await find('document.lookup').getByText('版本管理').click();
+    await action('检查退役 v1').click();
+  };
+  await inspect();
+  await expect(section).toContainText('可见引用 1 · 阻塞 0 · 进行中 0');
+  await expect(section).toContainText('直接引用');
+  await expect(section).toContainText('能力版本 · ID');
+  await page.keyboard.press('Escape');
+  await expect(section).toBeHidden();
+  await pick('资源归属', '当前租户');
+  const staged = find('review.lookup');
+  await staged.getByText('版本历史', { exact: true }).click();
+  for (const content of ['REVERSIBLE_WRITE', 'DUAL', 'IDEMPOTENCY_KEY_REQUIRED', '9101'])
+    await expect(section).toContainText(content);
+  await action('发布版本').click();
+  await section.locator('textarea').fill('可逆写入能力和补偿版本已核对');
+  await action('确认发布版本').click();
+  await expect(section.locator('button[aria-current="true"]')).toContainText('已启用');
+  await action('关闭').first().click();
+  await expect(section).toBeHidden();
+  await find('review.lookup').getByText('版本管理').click();
+  await expect(section).toContainText('已发布');
+  await page.keyboard.press('Escape');
+  await expect(section).toBeHidden();
+  await inspect();
+  await expect(section).toContainText('可见引用 1 · 阻塞 1 · 进行中 0');
+  await expect(section).toContainText('有引用阻止此操作');
+  await expect(action('提交退役')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(section).toBeHidden();
+  await switchTenant(page, '研发租户');
+  await inspect();
+  await expect(section).toContainText('可见引用 0 · 阻塞 0 · 进行中 0');
+  await expect(section).toContainText('有引用阻止此操作');
+  await expect(section).toContainText('还有当前范围外的影响');
+  await expect(section).not.toContainText('能力版本 · ID');
+  await expect(action('提交退役')).toBeDisabled();
+  await action('返回版本列表').click();
+  await action('检查安全退役 v1').click();
+  await expect(section).toContainText('还有当前范围外的影响');
+  await section.locator('textarea').fill('仅核查紧急停用按钮的可用性');
+  await expect(action('提交安全退役')).toBeEnabled();
+});
+
+test('补偿依赖按冻结 ID 追溯，重复路径只保留最短引用，不跨 App 影响同 ID 版本', () => {
+  const create = (appId: string) =>
+    createAgentCatalog({
+      app: createAgentApplication(appId),
+      tenantId: '101',
+      canPublish: () => true,
+      isPlatformAdmin: () => true
+    });
+  const owner = create('10');
+  const other = create('20');
+  const tenant = owner.owned('TENANT');
+  const capability = (capabilityVersionId: string, target: string) => ({
+    capabilityVersionId,
+    metadataScope: 'TENANT',
+    status: 'ACTIVE',
+    compensationCapabilityVersionId: target
+  });
+  tenant.capabilities.push(capability('310', '9101'), capability('311', '310'));
+  tenant.skills.push({
+    definition: { metadataScope: 'TENANT', status: 'ACTIVE' },
+    releases: [{ releaseId: '400', status: 'ACTIVE', capabilityDependencies: [{ capabilityVersionId: '311' }] }],
+    contents: new Map()
+  });
+  const agent = owner.get('2');
+  agent.releases[0].skillBindings = [{ skillReleaseId: '400' }];
+  agent.releases[0].capabilityBindings = [{ capabilityVersionId: '9101' }];
+  const impacts = (catalog: typeof owner) =>
+    versionReferences(
+      catalog,
+      { references: () => [] },
+      { active: () => [] },
+      catalog.available('APP').find((row) => row.capabilityVersionId === '9101')!
+    );
+  const refs = impacts(owner);
+  expect(refs.map((r) => r.id)).toEqual(['310', '201', '202', '311', '203', '400']);
+  expect(refs).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'AGENT_CAPABILITY', id: '310', direct: true, blocking: true }),
+      expect.objectContaining({ type: 'AGENT_CAPABILITY', id: '311', direct: false }),
+      expect.objectContaining({ type: 'AGENT_SKILL_RELEASE', id: '400', direct: false }),
+      expect.objectContaining({ type: 'AGENT_RELEASE', id: '201', direct: true }),
+      expect.objectContaining({ type: 'AGENT_ALIAS', id: '202', direct: false }),
+      expect.objectContaining({ type: 'AGENT_DRAFT', id: '203', direct: false, blocking: false })
+    ])
+  );
+  expect(impacts(other)).toEqual([]);
+  agent.releases[0].capabilityBindings = [];
+  expect(impacts(owner).find((row) => row.id === '201')?.direct).toBe(false);
 });

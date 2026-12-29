@@ -28,15 +28,28 @@ export function skillBindingsAvailable(catalog: AgentCatalog, scope: unknown, bi
 
 // Record each affected version once, at the shortest distance from the selected resource.
 export function dependencyDepths(catalog: AgentCatalog, skillIds: unknown[], capabilityIds = new Set<unknown>()) {
+  const capabilities = new Map<unknown, number>(Array.from(capabilityIds, (id) => [id, 0]));
+  if (capabilities.size) {
+    const dependents = new Map<unknown, unknown[]>();
+    for (const row of catalog.capabilities) {
+      const target = row.compensationCapabilityVersionId;
+      if (target == null) continue;
+      const children = dependents.get(target) ?? [];
+      children.push(row.capabilityVersionId);
+      dependents.set(target, children);
+    }
+    // Map traversal visits newly discovered versions in breadth-first order.
+    for (const [target, distance] of capabilities)
+      for (const id of dependents.get(target) ?? []) if (!capabilities.has(id)) capabilities.set(id, distance + 1);
+  }
   const skills = new Map<unknown, number>(skillIds.map((id) => [id, 0]));
   function depth(abilities: unknown, bindings: unknown) {
-    if (Array.isArray(abilities) && abilities.some((ref) => capabilityIds.has(ref.capabilityVersionId))) return 1;
-    if (!Array.isArray(bindings)) return;
     let result: number | undefined;
-    for (const binding of bindings) {
-      const parent = skills.get(binding.skillReleaseId);
+    function include(parent: number | undefined) {
       if (parent !== undefined && (result === undefined || parent + 1 < result)) result = parent + 1;
     }
+    if (Array.isArray(abilities)) for (const ref of abilities) include(capabilities.get(ref.capabilityVersionId));
+    if (Array.isArray(bindings)) for (const ref of bindings) include(skills.get(ref.skillReleaseId));
     return result;
   }
   const releases = catalog.skills.flatMap((s) => s.releases);
@@ -64,5 +77,5 @@ export function dependencyDepths(catalog: AgentCatalog, skillIds: unknown[], cap
       if (distance !== undefined) drafts.set(draft.draftId, distance);
     }
   }
-  return { skills, agents, drafts };
+  return { capabilities, skills, agents, drafts };
 }
