@@ -1928,6 +1928,30 @@ describe('ReportDesigner', () => {
     expect(await screen.findByText('校验未通过，共 1 项')).toBeInTheDocument();
   });
 
+  it('discards a pending history selection after closing and reopening the version drawer', async () => {
+    const user = userEvent.setup();
+    const read = deferred<ReportVersionDetail>();
+    const prior = versionSummary({ id: '200', revisionNo: 5, status: 'ARCHIVED' });
+    vi.spyOn(reportingApi, 'getDraft').mockResolvedValue(draftVersion());
+    vi.spyOn(reportingApi, 'listVersions').mockResolvedValue(page([versionSummary(), prior]));
+    vi.spyOn(reportingApi, 'getVersion').mockReturnValue(read.promise);
+    render(<ReportDesigner reportId="101" adapter={fakeAdapter()} />);
+
+    const history = await screen.findByRole('button', { name: '版本历史' });
+    await user.click(history);
+    const inspect = await screen.findByRole('button', { name: '查看历史设计' });
+    await user.click(inspect);
+    expect(inspect).toBeDisabled();
+    await user.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: '关闭' }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(history);
+    expect(await screen.findByRole('button', { name: '查看历史设计' })).toBeEnabled();
+    await act(async () => { read.resolve(draftVersion(prior)); await read.promise; });
+    expect(screen.getByRole('dialog', { name: '版本历史' })).toBeVisible();
+    expect(screen.getByRole('button', { name: '当前正在查看' })).toBeDisabled();
+    expect(screen.queryByText('历史版本只读')).not.toBeInTheDocument();
+  });
+
   it('shows the current published design read-only when the editable draft no longer exists', async () => {
     const user = userEvent.setup();
     const adapter = fakeAdapter();

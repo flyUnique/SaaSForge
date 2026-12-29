@@ -1400,3 +1400,99 @@ test('报表月计划快速用方向键选到月末，弹出层定位结束后�
   await expect(row).toContainText('每月 31 日 09:00');
   await expect(button(row, '编辑')).toBeFocused();
 });
+
+test('设计器版本历史可翻到第 21 条，翻页失败原地重试，关闭时不应用迟到的版本', async ({ consolePage: page }) => {
+  test.slow();
+  const design = button(page.getByRole('row').filter({ hasText: '经营日报' }), '设计');
+  const btn = (name: string) => button(page, name);
+  // Build a full first page through the same draft and publish actions, without seeding a different catalog.
+  for (let revision = 2; revision <= 21; revision++) {
+    await design.click();
+    await btn(revision === 2 ? '继续编辑草稿' : '新增版本').click();
+    await expect(btn('校验')).toBeEnabled();
+    if (revision === 21) break;
+    await btn('校验').click();
+    await btn('发布').click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('版本 ' + revision + '？');
+    await button(dialog, '确认发布').click();
+    await btn('返回报表列表').click();
+  }
+  await page.setViewportSize({ width: 390, height: 740 });
+  const history = btn('版本历史');
+  await history.click();
+  const drawer = page.getByRole('dialog', { name: '版本历史' });
+  const version = (n: number) => drawer.getByText('版本 ' + n, { exact: true });
+  await expect(version(21)).toBeVisible();
+  await expect(version(1)).toHaveCount(0);
+  const second = drawer.locator('.ant-pagination-item-2');
+  await expect(second).toBeVisible();
+  await interrupt(page, /\/reports\/\d+\/versions$/, 'send', 'GET');
+  await second.press('Enter');
+  const retry = button(drawer, '重试');
+  await expect(retry).toBeFocused();
+  await expect(retry).toBeInViewport();
+  await expect(version(21)).toHaveCount(0);
+  await retry.press('Enter');
+  await expect(version(1)).toBeVisible();
+  await expect(version(21)).toHaveCount(0);
+  await expect(drawer.locator('.ant-pagination-next')).toHaveClass(/disabled/);
+  await button(drawer, '刷新').click();
+  await expect(version(1)).toBeVisible();
+  const inspect = button(drawer, '查看历史设计');
+  const release = await holdRequest(page, /\/reports\/\d+\/versions\/1$/, 'GET');
+  await inspect.click();
+  await expect(inspect).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await release();
+  await expect(history).toBeFocused();
+  await history.press('Enter');
+  await expect(version(21)).toBeVisible();
+  await second.press('Enter');
+  await expect(version(1)).toBeVisible();
+  await expect(second).toBeFocused();
+  await expect(second).toBeInViewport();
+  await inspect.click();
+  await expect(drawer).toBeHidden();
+  await expect(page.getByText('历史版本只读', { exact: true })).toBeVisible();
+  await expect(btn('保存草稿')).toHaveCount(0);
+  await expect(history).toBeFocused();
+  await history.press('Enter');
+  await expect(version(21)).toBeVisible();
+  await button(drawer, '继续编辑').click();
+  await expect(drawer).toBeHidden();
+  await expect(btn('保存草稿')).toBeVisible();
+  await expect(history).toBeFocused();
+});
+
+test('已发布设计内可从历史继续编辑，新增版本请求尚未完成时留在原页，完成后自动打开可编辑草稿', async ({
+  consolePage: page
+}) => {
+  const btn = (name: string) => button(page, name);
+  await button(page.getByRole('row').filter({ hasText: '经营日报' }), '设计').click();
+  await expect(btn('继续编辑草稿')).toBeEnabled();
+  await btn('版本历史').click();
+  const drawer = page.getByRole('dialog', { name: '版本历史' });
+  await button(drawer, '继续编辑').click();
+  await expect(drawer).toBeHidden();
+  await expect(btn('保存草稿')).toBeVisible();
+  await expect(page).toHaveURL(/\/reports\/1\/designer$/);
+  await btn('返回').click();
+  await button(page.getByRole('row').filter({ hasText: '风险周报' }), '设计').click();
+  const release = await holdRequest(page, /\/reports\/2\/drafts$/, 'POST');
+  await btn('新增版本').click();
+  await expect(btn('新增版本')).toHaveClass(/loading/);
+  await btn('返回').click();
+  await expect(page).toHaveURL(/\/reports\/risk-weekly\/published-designer$/);
+  await release();
+  await expect(page).toHaveURL(/\/reports\/2\/designer$/);
+  await expect(btn('校验')).toBeEnabled();
+  await btn('版本历史').click();
+  await expect(drawer.getByText('版本 2', { exact: true })).toBeVisible();
+  await expect(drawer.getByText('版本 3', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await page.goBack();
+  await expect(btn('新建报表')).toBeVisible();
+});

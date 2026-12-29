@@ -1,5 +1,6 @@
-import { reportVersionStatusLabel, reportVersionStatusColor, reportVersionActionLabel } from './reportVersionPresentation';
-import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
+import { reportVersionStatusLabel, reportVersionStatusColor } from './reportVersionPresentation';
+import { ReportVersionHistoryDrawer } from './ReportVersionHistoryDrawer';
+import { DEFAULT_PAGE_SIZE, type PageResult } from '../../../shared/api/pageTypes';
 import { useActionGroupFocus } from '../../../shared/hooks/useActionGroupFocus';
 import { useMediaQuery } from '../../../shared/hooks/useMediaQuery';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
@@ -81,7 +82,6 @@ type ReportDesignerProps = {
 };
 
 const PREVIEW_REPEAT_COLUMN_MIN_WIDTH = 160;
-const VERSION_HISTORY_PAGE_SIZE = 20;
 
 type DesignerPreviewState = {
   result: ReportPreviewResult;
@@ -148,6 +148,7 @@ export function ReportDesigner({
   const confirmPublish = useConfirmAction();
   const editResource = useRef<(target: ReportResourceEditorTarget) => void>(null);
   const [published, setPublished] = useState(false);
+  const [createdDraft, setCreatedDraft] = useState<ReportVersionDetail>();
   const [preview, setPreview] = useState<DesignerPreviewState>();
   const [activeStage, setActiveStage] = useState<DesignerStage>('design');
   const [canvasOnly, setCanvasOnly] = useState(false);
@@ -191,7 +192,8 @@ export function ReportDesigner({
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
   const [versionHistoryLoading, setVersionHistoryLoading] = useState(false);
   const [versionHistoryError, setVersionHistoryError] = useState<string>();
-  const [versionHistory, setVersionHistory] = useState<ReportVersionSummary[]>([]);
+  const [versionHistoryPage, setVersionHistoryPage] = useState(1);
+  const [versionHistory, setVersionHistory] = useState<PageResult<ReportVersionSummary>>();
   const designStageButton = useRef<HTMLButtonElement>(null);
   const previewParameterSection = useRef<HTMLElement>(null);
   const designPane = useRef<HTMLDivElement>(null);
@@ -219,6 +221,16 @@ export function ReportDesigner({
   const navigationGuard = useReportDraftNavigationGuard(blocked, onBack, { pending });
   const canSave = Boolean(draft?.dirty && !readOnly && canWrite && draft.status === 'DRAFT' && !pending && !editing);
   const focusMode = canvasOnly && !singlePanel && activeStage === 'design';
+
+  // The pending route blocker is removed on commit. Navigating inside the create
+  // request can leave the newly created draft on the published, read-only route.
+  useEffect(() => {
+    if (!createdDraft || pending || blocked) return;
+    setCreatedDraft(undefined);
+    if (draft?.reportId === createdDraft.reportDefinitionId && draft.draftVersionId === createdDraft.id) {
+      onDraftCreated?.(createdDraft);
+    }
+  }, [blocked, createdDraft, draft, onDraftCreated, pending]);
 
   useEffect(() => {
     if (loading || !draft || published) return;
@@ -268,9 +280,10 @@ export function ReportDesigner({
     lastFormulaReferenceSelectionRef.current = undefined;
     setVersionHistoryOpen(false);
     setVersionHistoryError(undefined);
-    setVersionHistory([]);
-    return () => { actionSequence.current += 1; };
-  }, [publishedReportCode, reportId]);
+    setVersionHistory(undefined);
+    setVersionHistoryLoading(false);
+    return () => { actionSequence.current += 1; requests.invalidate('versionHistory'); };
+  }, [publishedReportCode, reportId, requests]);
 
   useEffect(() => {
     if (referenceFocus.current === 'CELL') addressInput.current?.focus({ cursor: 'all' });
@@ -1017,36 +1030,32 @@ export function ReportDesigner({
     if (created !== undefined) {
       setWarning(undefined);
       message.success('已基于当前发布版本创建新草稿。');
-      onDraftCreated?.(created);
+      if (onDraftCreated) setCreatedDraft(created);
     }
   }
 
-  async function openVersionHistory() {
-    setVersionHistoryOpen(true);
-    await loadVersionHistory();
+  function closeVersionHistory() {
+    requests.invalidate('versionHistory');
+    setVersionHistoryOpen(false);
+    setVersionHistoryLoading(false);
   }
 
-  async function loadVersionHistory() {
-    const isCurrent = requests.begin('loadVersionHistory');
+  async function loadVersionHistory(pageNo: number) {
     const activeDraft = currentDraftRef.current;
-    if (activeDraft === undefined) return;
+    if (!activeDraft) return;
+    const isCurrent = requests.begin('versionHistory');
+    setVersionHistoryOpen(true);
+    setVersionHistoryPage(pageNo);
     setVersionHistoryLoading(true);
+    setVersionHistory(undefined);
     setVersionHistoryError(undefined);
     try {
-      const page = await reportingApi.listVersions(activeDraft.reportId, {
-        pageNo: 1,
-        pageSize: VERSION_HISTORY_PAGE_SIZE
-      });
-      if (!isCurrent()) return;
-      setVersionHistory(page.items);
+      const page = await reportingApi.listVersions(activeDraft.reportId, { pageNo, pageSize: DEFAULT_PAGE_SIZE });
+      if (isCurrent()) setVersionHistory(page);
     } catch (caught) {
-      if (!isCurrent()) return;
-      setVersionHistoryError(reportDesignerErrorMessage(caught, '版本历史加载失败'));
+      if (isCurrent()) setVersionHistoryError(reportDesignerErrorMessage(caught, '版本历史加载失败'));
     } finally {
-      if (isCurrent()) {
-      setVersionHistoryLoading(false);
-
-      }
+      if (isCurrent()) setVersionHistoryLoading(false);
     }
   }
 
@@ -1062,12 +1071,19 @@ export function ReportDesigner({
       setVersionHistoryError('当前草稿有未保存修改，请先保存后再切换版本。');
       return;
     }
+    if (readOnly && canWrite && version.status === 'DRAFT' && onOpenDraft) {
+      setVersionHistoryOpen(false);
+      onOpenDraft(activeDraft.reportId);
+      return;
+    }
+    const isCurrent = requests.begin('versionHistory');
     setVersionHistoryLoading(true);
     setVersionHistoryError(undefined);
     try {
       const loadedVersion = await reportingApi.getVersion(activeDraft.reportId, version.id);
+      if (!isCurrent()) return;
       const latestDraft = currentDraftRef.current;
-      if (latestDraft === undefined || latestDraft.reportId !== loadedVersion.reportDefinitionId) {
+      if (!latestDraft || latestDraft.reportId !== loadedVersion.reportDefinitionId || loadedVersion.id !== version.id) {
         setVersionHistoryError('版本加载结果与当前报表不一致，请刷新后重试。');
         return;
       }
@@ -1081,9 +1097,9 @@ export function ReportDesigner({
       setWarning(undefined);
       setVersionHistoryOpen(false);
     } catch (caught) {
-      setVersionHistoryError(reportDesignerErrorMessage(caught, '版本加载失败'));
+      if (isCurrent()) setVersionHistoryError(reportDesignerErrorMessage(caught, '版本加载失败'));
     } finally {
-      setVersionHistoryLoading(false);
+      if (isCurrent()) setVersionHistoryLoading(false);
     }
   }
 
@@ -1092,9 +1108,8 @@ export function ReportDesigner({
       tooltip="版本历史"
       aria-label="版本历史"
       icon={<HistoryOutlined />}
-      disabled={editing || Boolean(running)}
-      loading={versionHistoryLoading && !versionHistoryOpen}
-      onClick={() => void openVersionHistory()}
+      disabled={editing || Boolean(running) || saving || creatingDraft}
+      onClick={() => void loadVersionHistory(1)}
     />
   );
 
@@ -1160,7 +1175,6 @@ export function ReportDesigner({
           <ToolbarIconButton tooltip="校验报表定义" aria-label="校验" icon={compactToolbar ? undefined : <CheckCircleOutlined />} loading={running === 'validate'} disabled={!canWrite || editing || pending} onClick={(event) => { actions.remember(event.currentTarget); void validate(); }}>校验</ToolbarIconButton>
           {previewButton}
           <ToolbarIconButton tooltip={publishTooltip} aria-label="发布" icon={compactToolbar ? undefined : <SendOutlined />} loading={running === 'publish'} type={activeStage === 'verify' ? 'primary' : 'default'} disabled={!canPublish || editing || draft.dirty || validation?.successful !== true || hasResourceErrors || pending} onClick={() => void publish()}>发布</ToolbarIconButton>
-          {versionHistoryButton}
         </> : <>
           {previewButton}
           {canWrite && currentDraft.status === 'PUBLISHED'
@@ -1170,8 +1184,8 @@ export function ReportDesigner({
                 ? <Button type="primary" onClick={() => onOpenDraft(currentDraft.reportId)}>继续编辑草稿</Button>
                 : null
             : null}
-          {versionHistoryButton}
         </>}
+        {versionHistoryButton}
       </div>
     </div>
     <nav className="report-designer-stage-nav" aria-label="报表设计步骤">
@@ -1296,10 +1310,11 @@ export function ReportDesigner({
       open={versionHistoryOpen}
       loading={versionHistoryLoading}
       error={versionHistoryError}
-      versions={versionHistory}
+      page={versionHistory}
+      canWrite={canWrite}
       currentVersionId={currentDraft.draftVersionId}
-      onClose={() => setVersionHistoryOpen(false)}
-      onRefresh={() => void loadVersionHistory()}
+      onClose={closeVersionHistory}
+      onPage={(pageNo = versionHistoryPage) => void loadVersionHistory(pageNo)}
       onOpenVersion={(version) => void openVersionFromHistory(version)}
     />
   </section>;
@@ -1528,71 +1543,6 @@ function FormulaDependencyTag({ dependency }: { dependency: Exclude<ReportExpres
     <Tooltip title={dependencyTooltip(dependency)} mouseEnterDelay={0} mouseLeaveDelay={0}>
       <Tag className="report-designer-dependency-tag">{label}</Tag>
     </Tooltip>
-  );
-}
-
-function ReportVersionHistoryDrawer({
-  open,
-  loading,
-  error,
-  versions,
-  currentVersionId,
-  onClose,
-  onRefresh,
-  onOpenVersion
-}: {
-  open: boolean;
-  loading: boolean;
-  error?: string;
-  versions: ReportVersionSummary[];
-  currentVersionId: string;
-  onClose: () => void;
-  onRefresh: () => void;
-  onOpenVersion: (version: ReportVersionSummary) => void;
-}) {
-  return (
-    <Drawer
-      title="版本历史"
-      open={open}
-      onClose={onClose}
-      width={520}
-      destroyOnClose
-      extra={<Button size="small" loading={loading} onClick={onRefresh}>刷新</Button>}
-    >
-      <Space direction="vertical" size={12} style={{ width: '100%' }}>
-        {error && <Alert type="warning" showIcon message={error} />}
-        <Spin spinning={loading}>
-          {versions.length === 0 ? (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无版本记录" />
-          ) : (
-            <div className="report-designer-version-history-list">
-              {versions.map((version) => {
-                const isCurrent = version.id === currentVersionId;
-                return (
-                  <div className="report-designer-version-history-item" key={version.id}>
-                    <div className="report-designer-version-history-meta">
-                      <Space size={6} wrap>
-                        <Typography.Text strong>版本 {version.revisionNo}</Typography.Text>
-                        <Tag color={reportVersionStatusColor(version.status)}>{reportVersionStatusLabel(version.status)}</Tag>
-                      </Space>
-                      <Typography.Text type="secondary">行版本 {version.versionNo}</Typography.Text>
-                    </div>
-                    <Button
-                      type="link"
-                      size="small"
-                      disabled={isCurrent}
-                      onClick={() => onOpenVersion(version)}
-                    >
-                      {isCurrent ? '当前正在查看' : reportVersionActionLabel(version.status)}
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </Spin>
-      </Space>
-    </Drawer>
   );
 }
 

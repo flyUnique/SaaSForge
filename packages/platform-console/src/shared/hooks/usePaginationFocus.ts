@@ -52,7 +52,11 @@ export function usePaginationFocus(current: number | undefined, loading: boolean
     const { currentTarget: container, target: control } = event;
     if (!ownsPager(container, control)) return;
     const resizing = control.matches(sizeInput) && control.getAttribute('aria-expanded') === 'true';
-    if (!resizing && !control.matches('.ant-pagination-options-quick-jumper input') && !pageControl(control, container)) return;
+    const step = pageControl(control, container);
+    if (!resizing && !control.matches('.ant-pagination-options-quick-jumper input') && !step) return;
+    // rc-pagination already changes page on keydown. Its Enter must not also
+    // activate a newly focused retry button when the request fails immediately.
+    if (step) event.preventDefault();
     const from = resizing ? pageSize : current;
     if (from) {
       pending.current = { container, control, from, resizing };
