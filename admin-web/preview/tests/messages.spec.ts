@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose, login, selectMenu } from './console';
-import { interrupt } from './mockTransport';
+import { test, openMenu, choose, login, selectMenu, switchTenant } from './console';
+import { holdRequest, interrupt } from './mockTransport';
 
 async function notifications(page: Page) {
   await openMenu(page, '/platform/messages');
@@ -142,7 +142,8 @@ test('邮件设置保存签名与凭据，重新加载并更新通道账号', as
   await main.getByText('邮件设置', { exact: true }).click();
   await choose(page, main.getByRole('combobox', { name: 'SMTP 认证凭据' }), '演示服务账号 · USERNAME_PASSWORD');
   await main.getByText('绑定 SMTP 凭据', { exact: true }).click();
-  await expect(main).toContainText('连接修订 2');
+  await expect(main).toContainText(/App连接修订 1 · 已绑定凭据 \d+/);
+  await expect(main.getByRole('button', { name: '绑定 SMTP 凭据' })).toHaveCount(0);
   await main.locator('#textTemplate').fill('运营组');
   await main.getByText('保存邮件设置', { exact: true }).click();
   await main.locator('#textTemplate').fill('未保存');
@@ -615,4 +616,79 @@ test('调试草稿逐项匹配业务类型和业务 ID，不匹配不渲染也�
   await expect(open).toBeFocused();
   await main.getByText('发送消息记录', { exact: true }).click();
   await expect(main).toContainText('共 29 条');
+});
+
+test('SMTP 绑定固定当前修订，成功后收起操作并恢复焦点，跨租户读取同一 App 绑定并阻止材料轮换', async ({
+  consolePage: page
+}) => {
+  const { main } = await notifications(page);
+  const settings = main.getByRole('tab', { name: '邮件设置' });
+  await settings.click();
+  const bound = main.getByText(/App连接修订 1 · 已绑定凭据 \d+/);
+  const picker = main.getByRole('combobox', { name: 'SMTP 认证凭据' });
+  const bind = main.getByRole('button', { name: '绑定 SMTP 凭据' });
+  await expect(main).toContainText('App连接修订 1 · 待绑定');
+  await expect(bind).toBeDisabled();
+  await choose(page, picker, '演示服务账号 · USERNAME_PASSWORD');
+  await bind.press('Enter');
+  await expect(bound).toBeVisible();
+  await expect(bound).toBeFocused();
+  await expect(picker).toHaveCount(0);
+  await expect(bind).toHaveCount(0);
+  const status = await bound.innerText();
+  await switchTenant(page, '研发租户');
+  await settings.click();
+  await expect(bound).toHaveText(status);
+  await expect(bind).toHaveCount(0);
+  await openMenu(page, '/platform/credentials');
+  await page.getByRole('tab', { name: 'App 凭据' }).click();
+  await main.getByRole('row').filter({ hasText: 'app-username-password' }).getByText('替换材料').click();
+  const edit = page.getByRole('dialog', { name: '整体替换材料' });
+  await edit.getByLabel('用户名', { exact: true }).fill('preview');
+  await edit.getByLabel('密码', { exact: true }).fill('mock-only');
+  await edit.getByText('保存', { exact: true }).click();
+  await expect(edit).toContainText('当前材料版本仍被资源固定引用');
+  await edit.getByText('取消', { exact: true }).click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(edit).toBeHidden();
+  await switchTenant(page, '演示租户');
+  await openMenu(page, '/platform/messages');
+  await settings.click();
+  await expect(bound).toHaveText(status);
+  await expect(bind).toHaveCount(0);
+});
+
+const smtpUrl = /\/notifications\/email-settings\/smtp-credential$/;
+for (const phase of ['send', 'response'] as const) {
+  test('SMTP 绑定中断后重新核对连接修订，仅未受理时保留选择重试 · ' + phase, async ({ consolePage: page }) => {
+    const { main } = await notifications(page);
+    await main.getByRole('tab', { name: '邮件设置' }).click();
+    await choose(page, main.getByRole('combobox', { name: 'SMTP 认证凭据' }), '演示服务账号 · USERNAME_PASSWORD');
+    const bind = main.getByRole('button', { name: '绑定 SMTP 凭据' });
+    const bound = main.getByText(/App连接修订 1 · 已绑定凭据 \d+/);
+    await interrupt(page, smtpUrl, phase, 'PUT');
+    await bind.click();
+    if (phase === 'send') {
+      await expect(main).toContainText('SMTP 凭据绑定失败');
+      await expect(bind).toBeEnabled();
+      await expect(main).toContainText('演示服务账号 · USERNAME_PASSWORD');
+      await bind.click();
+    }
+    await expect(bound).toBeVisible();
+    await expect(bind).toHaveCount(0);
+    await expect(main).not.toContainText('SMTP 凭据绑定失败');
+  });
+}
+test('SMTP 绑定回执较慢时可以继续编辑签名，完成后不抢焦点', async ({ consolePage: page }) => {
+  const { main } = await notifications(page);
+  await main.getByRole('tab', { name: '邮件设置' }).click();
+  await choose(page, main.getByRole('combobox', { name: 'SMTP 认证凭据' }), '演示服务账号 · USERNAME_PASSWORD');
+  const release = await holdRequest(page, smtpUrl, 'PUT');
+  await main.getByRole('button', { name: '绑定 SMTP 凭据' }).press('Enter');
+  const signature = main.locator('#textTemplate');
+  await signature.fill('正在输入');
+  await release();
+  await expect(main).toContainText(/App连接修订 1 · 已绑定凭据 \d+/);
+  await expect(signature).toBeFocused();
+  await expect(signature).toHaveValue('正在输入');
 });

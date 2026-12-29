@@ -14,6 +14,27 @@ export function requireActiveCredential(entries: Credential[], id: unknown, kind
   return entry;
 }
 
+// Scoped consumers keep their own references. They block rotation even when there is no
+// reference reader for the credential drawer. Each owner has its own set, shared only within that scope.
+export function createMaterialPins(entries: Credential[]) {
+  const slots = new Map<string, Pick<Credential, 'id' | 'currentVersion' | 'policyGeneration'>>();
+  return {
+    find: (resource: string) => slots.get(resource),
+    bind(resource: string, id: unknown, kind: CredentialKind) {
+      const entry = requireActiveCredential(entries, id, kind);
+      const pin = { id: entry.id, currentVersion: entry.currentVersion, policyGeneration: entry.policyGeneration };
+      slots.set(resource, pin);
+      return pin;
+    },
+    assertUnpinned(credential: Credential) {
+      for (const active of slots.values()) {
+        if (active.id === credential.id && active.currentVersion === credential.currentVersion)
+          throw new MockFailure('当前材料版本仍被资源固定引用', 409, 'CREDENTIAL_MATERIAL_PINNED');
+      }
+    }
+  };
+}
+
 // Match CredentialBindingReferences. Scoped consumers without a reference reader
 // (storage, native OCR, WeChat and SMS) are visible only in their own settings.
 type Binding = CredentialBindingSummary & { credentialId: string; policyGeneration?: string };

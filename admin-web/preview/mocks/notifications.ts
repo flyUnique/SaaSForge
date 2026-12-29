@@ -16,6 +16,7 @@ import {
   templateTestVariables,
   validateEmailDefinition
 } from './notificationValidation';
+import type { PublicationAccess } from './intelligencePublication';
 import type { NotificationCatalog } from './notificationApplication';
 import { verificationRecipient, verificationTriggers } from './notificationSamples';
 import { historyResult } from './history';
@@ -124,10 +125,11 @@ export function createNotifications(
   enqueue: Enqueue,
   directory: Directory,
   notificationTarget: NotificationTarget,
-  credentials: AccountCredentials
+  credentials: AccountCredentials,
+  canAccess: PublicationAccess
 ) {
   const { appId, tenantId, metadata, catalog, next, describe, sharedFile } = resources;
-  const accounts = createNotificationAccounts(tenantId, notificationTarget, credentials);
+  const accounts = createNotificationAccounts(tenantId, notificationTarget, credentials, canAccess);
   const email = createEmailRenderer(describe, accounts.signatureAccount, sharedFile);
   const deliveries = createDeliveries(tenantId, messaging, enqueue, accounts.target);
   function validateRule(rule: Fields, owner: string | null) {

@@ -1,4 +1,6 @@
 import { expect, it, vi } from 'vitest';
+import { createCredentialCatalog, createCredentialsDemo } from './credentials';
+import { createNotificationAccounts } from './notificationAccounts';
 import { createNotificationApplication } from './notificationApplication';
 import { createEmailRenderer } from './notificationEmail';
 import {
@@ -192,4 +194,53 @@ it.each([
   const fixed = await catalog.save(draft, '101', item);
   catalog.changeStatus(fixed, 'PUBLISHED');
   expect(fixed.status).toBe('PUBLISHED');
+});
+
+it('SMTP 仅允许本 App 有权限的管理员占用当前连接修订一次，两应用的同名连接互不影响', () => {
+  const applications = createCredentialCatalog(['10', '21']);
+  function session(appId: string, canRead = true, canWrite = true) {
+    const app = applications.forApp(appId);
+    const credentialId = app.app.entries.find((row) => row.kind === 'USERNAME_PASSWORD')!.id;
+    const credentials = createCredentialsDemo(() => {
+      throw new Error('绑定不发起任务');
+    }, app);
+    const accounts = createNotificationAccounts(
+      '101',
+      () => {
+        throw new Error('SMTP 不发起 HTTP 回调');
+      },
+      credentials,
+      (_permission, adminOnly) => (adminOnly ? canWrite : canRead)
+    );
+    const smtp = (id?: string, revision = '1', connection = '701') =>
+      accounts.handle({
+        path: '/notifications/email-settings/smtp-credential',
+        method: id ? 'PUT' : 'GET',
+        headers: new Headers(),
+        signal: new AbortController().signal,
+        params: new URLSearchParams(),
+        body: { connectionId: connection, connectionRevision: revision, credentialId: id }
+      });
+    return { credentialId, smtp };
+  }
+  const a = session('10'),
+    b = session('21'),
+    reader = session('10', true, false);
+  expect(a.credentialId).not.toBe(b.credentialId);
+  expect(session('10', false).smtp()).toBeNull();
+  expect(reader.smtp()).toMatchObject({ canSelect: false });
+  expect(() => reader.smtp(a.credentialId)).toThrow('SMTP');
+  expect(() => a.smtp(b.credentialId)).toThrow('记录不存在');
+  expect(() => a.smtp(a.credentialId, '2')).toThrow('SMTP');
+  expect(() => a.smtp(a.credentialId, '1', '702')).toThrow('SMTP');
+  expect(a.smtp(a.credentialId)).toMatchObject({
+    credentialId: a.credentialId,
+    connectionRevision: '1',
+    canSelect: false
+  });
+  expect(reader.smtp()).toEqual(a.smtp());
+  expect(() => a.smtp(a.credentialId)).toThrow('SMTP');
+  expect(b.smtp()).toMatchObject({ credentialId: undefined, canSelect: true });
+  expect(b.smtp(b.credentialId)).toMatchObject({ credentialId: b.credentialId, canSelect: false });
+  expect(session('10').smtp()).toMatchObject({ credentialId: a.credentialId, canSelect: false });
 });

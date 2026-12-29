@@ -1,6 +1,11 @@
 import { credentialExpiryNanos } from '../../../packages/platform-console/src/entities/credential/expiry';
 import { createTenantSigning } from './credentialSigning';
-import { createVisibleBindings, isCredentialActive, requireActiveCredential } from './credentialBindings';
+import {
+  createMaterialPins,
+  createVisibleBindings,
+  isCredentialActive,
+  requireActiveCredential
+} from './credentialBindings';
 import { createSmsProviders } from './smsProviders';
 import { createCredentialProviders, createHttpProviders } from './credentialProviders';
 import {
@@ -128,7 +133,7 @@ export function createCredentialCatalog(ocrAppIds: string[]) {
       });
     }
     entries.forEach((item) => track(item, 'CREATE'));
-    return { entries, versions, actions, track, bindings, http };
+    return { entries, versions, actions, track, bindings, http, pins: createMaterialPins(entries) };
   }
   const platform = store('platform', '5803', 701);
   const providers = createCredentialProviders(platform.entries, platform.bindings, nextProvider, ocrAppIds);
@@ -262,6 +267,7 @@ export function createCredentialsDemo(enqueue: Enqueue, application: CredentialA
     else if (method === 'POST' && action === 'versions') {
       const material = body.material as CredentialPayload['material'];
       const expiry = effectiveExpiry(body.expiresAt as string | undefined, material);
+      stores[scope].pins.assertUnpinned(item);
       if (scope === 'platform') providers.assertUnpinned(item);
       // Release target slots always pin the material they verified. Other App bindings may follow rotations.
       if (
@@ -295,6 +301,7 @@ export function createCredentialsDemo(enqueue: Enqueue, application: CredentialA
     handle,
     appCredential,
     requireScoped,
+    materialPins: (scope: CredentialRecordScope) => stores[scope].pins,
     requireTenant,
     enrollProviderKey,
     requireConnection: oauth.requireConnection,

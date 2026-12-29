@@ -2,6 +2,8 @@ import type {
   DingTalkRobotConfiguration,
   DingTalkRobotSelection
 } from '../../../packages/platform-console/src/shared/api/notificationApi';
+import type { PublicationAccess } from './intelligencePublication';
+import { credentialPermissions } from '../../../packages/platform-console/src/iam/consoleMenuCatalog';
 import type { createCredentialsDemo } from './credentials';
 import type { createHttpProfiles } from './httpProfiles';
 import { createRobotBindings, type NotificationCredentials } from './notificationDingTalk';
@@ -10,7 +12,7 @@ import { MockFailure, advance, matchesFields, pageOf, record, type DemoRequest, 
 
 export type NotificationTarget = ReturnType<typeof createHttpProfiles>['notificationTarget'];
 export type AccountCredentials = NotificationCredentials &
-  Pick<ReturnType<typeof createCredentialsDemo>, 'requireScoped'>;
+  Pick<ReturnType<typeof createCredentialsDemo>, 'materialPins'>;
 
 function accountOrder(a: Fields, b: Fields) {
   return (
@@ -22,7 +24,8 @@ function accountOrder(a: Fields, b: Fields) {
 export function createNotificationAccounts(
   tenantId: string,
   resolve: NotificationTarget,
-  credentials: AccountCredentials
+  credentials: AccountCredentials,
+  canAccess: PublicationAccess
 ) {
   const robots = createRobotBindings(credentials);
   const started = Date.now();
@@ -90,13 +93,23 @@ export function createNotificationAccounts(
   }
   const view = (row: Fields) =>
     row.channel === 'DINGTALK' ? { ...row, credentialConfigured: robots.ready(row) } : row;
-  const selection = {
-    ownerScope: 'APP',
-    connectionId: '701',
-    connectionRevision: '1',
-    credentialId: undefined as unknown,
-    canSelect: true
-  };
+  const connection = { ownerScope: 'APP', connectionId: '701', connectionRevision: '1' } as const;
+  const smtpSlot = 'NOTIFICATION_SMTP:' + connection.connectionId + ':' + connection.connectionRevision;
+  const pins = credentials.materialPins('app');
+  const access = credentialPermissions('app');
+  function smtpSelection() {
+    if (!canAccess(access.read, false)) return null;
+    const credentialId = pins.find(smtpSlot)?.id;
+    return {
+      ...connection,
+      credentialId,
+      canSelect:
+        !credentialId &&
+        canAccess('notification:message:manage', true) &&
+        canAccess(access.bind, true) &&
+        canAccess(access.use, true)
+    };
+  }
   let defaultSignature: unknown = { textTemplate: '消息中心', inlineImages: [] };
   function enabled(channel: unknown, id: unknown) {
     const account = record(list, (row) => row.id === id && row.channel === channel);
@@ -116,12 +129,17 @@ export function createNotificationAccounts(
     const [, , resource, id, action] = path.split('/');
     if (resource === 'email-settings') {
       if (id === 'smtp-credential') {
-        if (method === 'PUT') {
-          credentials.requireScoped('app', body.credentialId, 'USERNAME_PASSWORD');
-          selection.connectionRevision = advance(selection.connectionRevision, body.connectionRevision);
-          selection.credentialId = body.credentialId;
+        if (method === 'GET') return smtpSelection();
+        if (method !== 'PUT') return;
+        if (
+          !smtpSelection()?.canSelect ||
+          body.connectionId !== connection.connectionId ||
+          body.connectionRevision !== connection.connectionRevision
+        ) {
+          throw new MockFailure('请核对当前 SMTP 连接修订和权限', 403, 'SMTP_CREDENTIAL_DENIED');
         }
-        return selection;
+        pins.bind(smtpSlot, body.credentialId, 'USERNAME_PASSWORD');
+        return smtpSelection();
       }
       if (method === 'PUT') defaultSignature = body.defaultSignature;
       return {
