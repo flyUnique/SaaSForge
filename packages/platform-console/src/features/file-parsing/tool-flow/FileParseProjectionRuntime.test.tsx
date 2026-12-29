@@ -98,6 +98,18 @@ describe('actual receipt projection viewer', () => {
     reader.focus();
     fireEvent.click(reader);
     await screen.findByText(/SENSITIVE/);
+    const heading = screen.getByText('质量重放结果');
+    expect(heading).toHaveFocus();
+    expect(screen.getByRole('region', { name: '质量重放结果' })).toHaveAttribute('id', reader.getAttribute('aria-controls'));
+    reader.focus();
+    fireEvent.click(reader);
+    expect(heading).toHaveFocus();
+    expect(api.getFileParseProjectionOutput).toHaveBeenCalledOnce();
+    fireEvent.keyDown(heading, { key: 'Escape' });
+    expect(reader).toHaveFocus();
+    expect(screen.queryByText(/SENSITIVE/)).toBeNull();
+    fireEvent.click(reader);
+    await screen.findByText(/SENSITIVE/);
     const close = screen.getByRole('button', { name: '关闭正文' });
     close.focus();
     fireEvent.click(close);
@@ -137,6 +149,7 @@ describe('actual receipt projection viewer', () => {
     evidence.focus();
     fireEvent.click(evidence);
     await screen.findByText(/EVIDENCE SECRET/);
+    expect(screen.getByText('质量重放证据')).toHaveFocus();
     expect(evidence).toHaveAttribute('aria-expanded', 'true');
     const replay = screen.getByRole('button', { name: '读取重放结果' });
     replay.focus();

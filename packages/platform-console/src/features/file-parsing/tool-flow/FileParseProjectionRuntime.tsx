@@ -20,6 +20,7 @@ import type {
 import { QueryFeedback } from '../golden/GoldenFeedback';
 import { useGoldenQuery } from '../golden/useGoldenQuery';
 import { FileParseFlowStaticGraph } from './FileParseFlowRuntime';
+import { useFlowBodyReader } from './useFlowBodyReader';
 import { FileParseFlowPager } from './FileParseFlowPager';
 import {
   DEFAULT_PAGE_QUERY,
@@ -51,8 +52,8 @@ function ProjectionSession({ target, onForbidden, onLocateField }: Props) {
     [selection, setSelection] = useState<FileParseProjectionSummary | null>(
       null
     );
-  const [body, setBody] = useState(false),
-    [blocked, setBlocked] = useState(false),
+  const { body, setBody, readButton, panel } = useFlowBodyReader<boolean>();
+  const [blocked, setBlocked] = useState(false),
     [nodePath, setNodePath] = useState<string>();
   const forbidden = useCallback(() => {
     setSelection(null);
@@ -60,7 +61,7 @@ function ProjectionSession({ target, onForbidden, onLocateField }: Props) {
     setNodePath(undefined);
     setBlocked(true);
     onForbidden?.();
-  }, [onForbidden]);
+  }, [onForbidden, setBody]);
   const loadRows = useCallback(
     (signal: AbortSignal) =>
       listFileParseProjections(
@@ -172,16 +173,14 @@ function ProjectionSession({ target, onForbidden, onLocateField }: Props) {
               identity={identity!}
               onForbidden={forbidden}
             />
-            <Button aria-expanded={body} onClick={() => setBody(true)}>
-              读取重放结果
-            </Button>
+            <Button {...readButton(true)}>读取重放结果</Button>
             {body && identity ? (
               <FileParseFlowReadBody
                 key={`output:${identity}`}
                 identity={identity}
                 title="质量重放结果"
                 load={loadBody}
-                onClose={() => setBody(false)}
+                {...panel}
                 onForbidden={forbidden}
                 onLocateField={onLocateField}
               />
@@ -203,8 +202,9 @@ function ProjectionEvidence({
   onForbidden: () => void;
 }) {
   const [kind, setKind] = useState<FileParseProjectionEvidenceKind>(),
-    [page, setPage] = useState(DEFAULT_PAGE_QUERY),
-    [body, setBody] = useState<FileParseProjectionEvidence>();
+    [page, setPage] = useState(DEFAULT_PAGE_QUERY);
+  const { body, setBody, readButton, panel } =
+    useFlowBodyReader<FileParseProjectionEvidence>();
   const load = useCallback(
     (signal: AbortSignal) =>
       listFileParseProjectionEvidence(projection, kind!, page, signal),
@@ -249,13 +249,7 @@ function ProjectionEvidence({
           ) : null}
           {rows.data?.items.map((row) => (
             <Space key={`${row.kind}:${row.index}`} wrap>
-              <Button
-                disabled={!row.readable}
-                aria-expanded={
-                  body?.kind === row.kind && body.index === row.index
-                }
-                onClick={() => setBody(row)}
-              >
+              <Button disabled={!row.readable} {...readButton(row)}>
                 读取证据 {row.index + 1}
               </Button>
               <Typography.Text style={{ overflowWrap: 'anywhere' }}>
@@ -272,7 +266,7 @@ function ProjectionEvidence({
           identity={`${identity}:${body.kind}:${body.index}:${body.digest}`}
           title="质量重放证据"
           load={loadBody}
-          onClose={() => setBody(undefined)}
+          {...panel}
           onForbidden={onForbidden}
         />
       ) : null}

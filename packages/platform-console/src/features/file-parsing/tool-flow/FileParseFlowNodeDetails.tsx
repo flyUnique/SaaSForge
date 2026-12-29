@@ -1,5 +1,7 @@
-import { useCallback, useId, useState } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 import { Alert, Button, Card, Input, Space, Tag, Typography } from 'antd';
+import { useFlowBodyReader } from './useFlowBodyReader';
+import { revealDiagnostic } from '../diagnostics/revealDiagnostic';
 import { useOverlayFocusRestore } from '../../../shared/hooks/useOverlayFocusRestore';
 import type {
   FileParseFlowReadTarget,
@@ -39,7 +41,7 @@ export function FileParseFlowNodeDetails({
     [decisionPage, setDecisionPage] = useState(initialFlowPage),
     [itemPage, setItemPage] = useState(initialFlowPage),
     [dependencyPage, setDependencyPage] = useState(initialFlowPage);
-  const [body, setBody] = useState<'OUTPUT' | string>();
+  const { body, setBody, readButton, panel } = useFlowBodyReader<string>();
 
   const attempts = useGoldenQuery(
     `${identity}:attempts:${attemptPage.pageNo}:${attemptPage.pageSize}`,
@@ -199,7 +201,7 @@ export function FileParseFlowNodeDetails({
                 {decision.reuseSourceDecisionId ?? '无'}
               </Typography.Paragraph>
             ) : null}
-            <Button onClick={() => setBody(decision.decisionId)}>
+            <Button {...readButton(decision.decisionId)}>
               读取决策依据 {decision.decisionId}
             </Button>
           </Card>
@@ -256,10 +258,7 @@ export function FileParseFlowNodeDetails({
             {dependency.referenceId} · {dependency.contentDigest}
           </Typography.Paragraph>
         ))}
-        <Button
-          disabled={node.state !== 'SUCCEEDED'}
-          onClick={() => setBody('OUTPUT')}
-        >
+        <Button disabled={node.state !== 'SUCCEEDED'} {...readButton('OUTPUT')}>
           读取节点正文
         </Button>
         {body ? (
@@ -269,7 +268,7 @@ export function FileParseFlowNodeDetails({
             flowId={flowId}
             nodeId={node.nodeId}
             decisionId={body === 'OUTPUT' ? undefined : body}
-            onClose={() => setBody(undefined)}
+            {...panel}
             onForbidden={onForbidden}
             onLocateField={onLocateField}
           />
@@ -283,6 +282,7 @@ function FlowProtectedBody({
   flowId,
   nodeId,
   decisionId,
+  id,
   onClose,
   onForbidden,
   onLocateField
@@ -291,6 +291,7 @@ function FlowProtectedBody({
   flowId: string;
   nodeId: string;
   decisionId?: string;
+  id: string;
   onClose: () => void;
   onForbidden?: () => void;
   onLocateField?: (pointer: string) => void;
@@ -308,6 +309,7 @@ function FlowProtectedBody({
       identity={identity}
       title={decisionId ? '受保护决策依据' : '受保护节点正文'}
       load={load}
+      id={id}
       onClose={onClose}
       onForbidden={onForbidden}
       onLocateField={onLocateField}
@@ -318,6 +320,7 @@ export function FileParseFlowReadBody({
   identity,
   title,
   load,
+  id,
   onClose,
   onForbidden,
   onLocateField
@@ -329,18 +332,43 @@ export function FileParseFlowReadBody({
   ) => Promise<
     import('../../../shared/api/fileParsingToolFlowRuntimeContract').FileParseFlowReadBody
   >;
+  id: string;
   onClose: () => void;
   onForbidden?: () => void;
   onLocateField?: (pointer: string) => void;
 }) {
-  const titleId = useId();
+  const titleId = id + '-title';
   useOverlayFocusRestore();
   const query = useGoldenQuery(identity, load, onForbidden);
   const [pointer, setPointer] = useState('');
+  // The drawer may already be at the end of its scroll range while only the
+  // spinner is mounted. Reveal the full card once its content has a height.
+  useLayoutEffect(() => {
+    if (query.loading || document.activeElement?.id !== titleId) return;
+    document
+      .getElementById(id)
+      ?.scrollIntoView?.({ block: 'start', inline: 'nearest' });
+  }, [id, titleId, query.loading]);
   return (
     <Card
       size="small"
-      title={<span id={titleId}>{title}</span>}
+      id={id}
+      title={
+        <span ref={revealDiagnostic} tabIndex={-1} id={titleId}>
+          {title}
+        </span>
+      }
+      onKeyDown={(event) => {
+        if (
+          event.key !== 'Escape' ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing
+        )
+          return;
+        event.stopPropagation();
+        event.preventDefault();
+        onClose();
+      }}
       role="region"
       aria-labelledby={titleId}
       extra={
@@ -349,7 +377,15 @@ export function FileParseFlowReadBody({
         </Button>
       }
     >
-      <QueryFeedback query={query} />
+      <QueryFeedback
+        query={{
+          ...query,
+          reload: () => {
+            revealDiagnostic(document.getElementById(titleId));
+            query.reload();
+          }
+        }}
+      />
       {query.data ? (
         <>
           <Typography.Paragraph style={{ overflowWrap: 'anywhere' }}>

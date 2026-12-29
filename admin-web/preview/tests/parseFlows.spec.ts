@@ -234,3 +234,72 @@ for (const width of [390, 1280]) {
     await expect(group('节点')).toContainText('节点第 1 页 · 共 1 条');
   });
 }
+
+for (const width of [390, 1280]) {
+  test('读取节点和决策正文自动定位，关闭或 Escape 先收起正文并回原按钮 ' + width, async ({ consolePage: page }) => {
+    const dialog = await requestDiagnosis(page, '101');
+    await page.setViewportSize({ width, height: 740 });
+    for (const [label, title] of [
+      ['读取决策依据 101030111', '受保护决策依据'],
+      ['读取节点正文', '受保护节点正文']
+    ]) {
+      const read = button(page, label);
+      const region = page.getByRole('region', { name: title });
+      const heading = region.getByText(title, { exact: true });
+      await read.press('Enter');
+      await expect(heading).toBeFocused({ timeout: 2500 });
+      await expect(heading).toBeInViewport({ ratio: 0.99 });
+      await expect(read).toHaveAttribute('aria-expanded', 'true');
+      await expect(region.getByRole('button', { name: '关闭正文' })).toBeInViewport({ ratio: 0.99 });
+      await expect(region.locator('pre')).toBeInViewport({ ratio: 0.99 });
+      await expect(region.locator('pre')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(region).toHaveCount(0);
+      await expect(dialog).toBeVisible();
+      await expectReadyButton(read);
+      await expect(read).toHaveAttribute('aria-expanded', 'false');
+      await read.click();
+      await expect(heading).toBeFocused();
+      await read.press('Enter');
+      await expect(heading).toBeFocused();
+      await page.keyboard.press('Tab');
+      const close = region.getByRole('button', { name: '关闭正文' });
+      await expectReadyButton(close);
+      await close.press('Enter');
+      await expectReadyButton(read);
+      await expect(region).toHaveCount(0);
+    }
+  });
+}
+
+test('决策正文重试后展示内容，等待读取时转向别处不再抢焦点', async ({ consolePage: page }) => {
+  const dialog = await requestDiagnosis(page, '101');
+  const reader = button(page, /读取决策依据 /);
+  const evidence = /\/decisions\/\d+\/evidence$/;
+  const body = dialog.getByRole('region', { name: '受保护决策依据' });
+  const title = body.getByText('受保护决策依据', { exact: true });
+  await interrupt(page, evidence, 'send', 'GET');
+  await reader.press('Enter');
+  const retry = body.getByRole('button', { name: '重试读取' });
+  await expect(retry).toBeInViewport({ ratio: 0.99 });
+  await retry.press('Enter');
+  await expect(title).toBeFocused();
+  await expect(body.locator('pre')).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press('Escape');
+  await expectReadyButton(reader);
+  const returnToRoot = button(page, '返回根节点');
+  const resume = await holdRead(page, evidence);
+  try {
+    await reader.press('Enter');
+    await expect(title).toBeFocused();
+    await returnToRoot.focus();
+    await expectReadyButton(returnToRoot);
+  } finally {
+    await resume();
+  }
+  await expect(body).toContainText('10106');
+  await expectReadyButton(returnToRoot);
+  await reader.click();
+  await expect(title).toBeFocused();
+  await expect(body.locator('pre')).toBeInViewport({ ratio: 0.99 });
+});
