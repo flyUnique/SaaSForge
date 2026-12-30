@@ -165,3 +165,37 @@ it.each(['compact', 'moved', 'session'])('restores retry focus only for the orig
   if (flow === 'moved') expect(input).toHaveFocus();
   if (flow === 'session') expect(screen.getByRole('combobox', { name: '当前租户' })).not.toHaveFocus();
 });
+
+it.each(['target', 'moved', 'unrelated', 'retry'])('waits for the requested tenant menu only (%s)', async flow => {
+  const tenants = ['1', '2', '3'].map(id => ({
+    tenantId: id, tenantCode: 'org-' + id, tenantName: '组织 ' + id, tenantType: 'ORGANIZATION' as const, tenantVersion: '0'
+  }));
+  const select = vi.fn();
+  const menu = (phase: 'ready' | 'switching' | 'waiting' | 'loaded') => {
+    const next = phase === 'waiting' || phase === 'loaded';
+    const retry = phase === 'loaded' && flow === 'retry';
+    return <>
+      <UserMenu label="用户" sessionKey={next ? 'next' : 'first'} items={[]} onSelect={vi.fn()} tenantSelection={{
+        pending: phase === 'switching', onSelect: select,
+        currentTenantId: next ? (flow === 'unrelated' ? '3' : '2') : '1',
+        tenants: phase === 'waiting' || retry ? [] : tenants,
+        recovery: retry ? { retry: vi.fn(), pending: false } : undefined
+      }} />
+      <input aria-label="模型筛选" />
+    </>;
+  };
+  const { rerender } = renderWithDesign(menu('ready'));
+  const field = screen.getByRole('combobox', { name: '当前租户' });
+  await userEvent.type(field, 'org-2');
+  await userEvent.click(await screen.findByText('组织 2'));
+  expect(select).toHaveBeenCalledWith('2');
+  rerender(menu('switching'));
+  rerender(menu('waiting'));
+  const input = screen.getByRole('textbox', { name: '模型筛选' });
+  if (flow === 'moved') input.focus();
+  rerender(menu('loaded'));
+  if (flow === 'retry') expect(screen.getByRole('button', { name: '重试加载租户' })).toHaveFocus();
+  else if (flow === 'moved') expect(input).toHaveFocus();
+  else if (flow === 'unrelated') expect(screen.getByRole('combobox')).not.toHaveFocus();
+  else expect(screen.getByRole('combobox')).toHaveFocus();
+});

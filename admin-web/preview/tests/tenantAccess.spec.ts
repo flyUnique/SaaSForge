@@ -134,6 +134,7 @@ test('切换租户时暂停旧页面，失败后保留筛选草稿，重试成�
   await expect(pending).toBeHidden();
   await expect(page.getByText('租户切换失败', { exact: true })).toBeVisible();
   await expect(search).toHaveValue('原租户尚未提交的搜索条件');
+  await expect(field).toBeFocused({ timeout: 2000 });
   await expect(currentTenantLabel(page)).toHaveText('演示租户');
   await switchTenant(page, '研发租户');
   await expect(search).toHaveValue('');
@@ -175,4 +176,91 @@ test('完整编辑切租户先确认，取消或切换失败后仍保留未保�
   await switchTenant(page, '演示租户');
   await button(row, '编辑').click();
   await expect(page.getByRole('dialog').getByLabel('最大页数')).toHaveValue('20');
+});
+
+test('选择器重建后可继续用键盘操作，慢目录到达不抢新租户的输入焦点', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/ai/models');
+  const field = tenantField(page);
+  await expect(field).toBeEnabled();
+  await field.press('ArrowDown');
+  await field.press('ArrowDown');
+  await field.press('Enter');
+  await expect(currentTenantLabel(page)).toHaveText('研发租户');
+  await expect(field).toBeFocused({ timeout: 2000 });
+  const tenants = /\/auth\/tenants$/;
+  // Failed validation drops stale choices and starts a fresh directory read on the same page.
+  const finish = await holdRead(page, tenants);
+  await interrupt(page, tenants, 'send', 'GET');
+  await choose(page, field, '演示租户');
+  await expect(page.getByText('租户切换失败', { exact: true })).toBeVisible();
+  await expect(field).toBeHidden();
+  const input = page.getByRole('textbox', { name: '搜索模型' });
+  await input.fill('研发租户新筛选');
+  await finish();
+  await expect(currentTenantLabel(page)).toHaveText('研发租户');
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('研发租户新筛选');
+});
+
+test('手机切换租户完成后回到用户菜单触发按钮，重开可核对新租户', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/ai/models');
+  await page.setViewportSize({ width: 360, height: 820 });
+  const trigger = button(page, '打开用户菜单：常飞');
+  const modal = page.getByRole('dialog', { name: '切换租户' });
+  const open = async () => {
+    await trigger.click();
+    await page.getByRole('menuitem', { name: '切换租户' }).click();
+    await expect(modal).toBeVisible();
+    await expect(tenantField(page)).toBeFocused();
+  };
+  await open();
+  await choose(page, tenantField(page), '研发租户');
+  await expect(modal).toBeHidden();
+  await expect(trigger).toBeFocused({ timeout: 2200 });
+  await open();
+  await expect(currentTenantLabel(page)).toHaveText('研发租户');
+  await page.keyboard.press('Escape');
+  await expect(modal).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test('选择器重建失败后回到重试按钮，再次加载成功回到原租户选择器', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/ai/models');
+  const field = tenantField(page);
+  await expect(field).toBeEnabled();
+  const tenants = /\/auth\/tenants$/;
+  await interrupt(page, tenants, 'send', 'GET');
+  await interrupt(page, tenants, 'send', 'GET');
+  await choose(page, field, '研发租户');
+  const retry = button(page, '重试加载租户');
+  await expect(retry).toBeFocused();
+  await retry.press('Enter');
+  await expect(currentTenantLabel(page)).toHaveText('演示租户');
+  await expect(field).toBeFocused();
+});
+
+test('手机切换失败时可在当前弹窗重试加载租户，恢复后继续选择', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/ai/models');
+  await page.setViewportSize({ width: 360, height: 820 });
+  const trigger = button(page, '打开用户菜单：常飞');
+  await trigger.click();
+  await page.getByRole('menuitem', { name: '切换租户' }).click();
+  const modal = page.getByRole('dialog', { name: '切换租户' });
+  const field = tenantField(page);
+  await expect(field).toBeFocused();
+  const tenants = /\/auth\/tenants$/;
+  await interrupt(page, tenants, 'send', 'GET');
+  await interrupt(page, tenants, 'send', 'GET');
+  await choose(page, field, '研发租户');
+  const retry = button(modal, '重试加载租户');
+  await expect(retry).toBeFocused({ timeout: 2600 });
+  await expect(button(page, '重试加载租户')).toHaveCount(1);
+  await expect(modal.getByText('租户列表加载失败', { exact: true })).toBeVisible();
+  await retry.press('Enter');
+  await expect(modal).toBeVisible();
+  await expect(currentTenantLabel(page)).toHaveText('演示租户');
+  await expect(field).toBeFocused();
+  await choose(page, field, '研发租户');
+  await expect(modal).toBeHidden();
+  await expect(trigger).toBeFocused();
 });

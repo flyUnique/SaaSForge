@@ -1,5 +1,5 @@
 import { ReloadOutlined, SwapOutlined, UserOutlined } from '@ant-design/icons';
-import { Button, Dropdown, Modal, Select, Space } from 'antd';
+import { Alert, Button, Dropdown, Modal, Select, Space } from 'antd';
 import type { RefSelectProps } from 'antd';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
@@ -31,7 +31,7 @@ function TenantSelect({ selection, selectRef }: { selection: TenantSelection; se
 }
 
 /** Ant Design owns the portal, positioning, menu navigation and Escape focus return. */
-export function UserMenu({ label, items, onSelect, compact = false, tenantSelection, sessionKey }: {
+export function UserMenu({ label, items, onSelect, compact = false, tenantSelection: selection, sessionKey }: {
   label: ReactNode; items: UserMenuItem[]; onSelect: (key: string) => void;
   compact?: boolean;
   tenantSelection?: TenantSelection;
@@ -44,42 +44,70 @@ export function UserMenu({ label, items, onSelect, compact = false, tenantSelect
   const trigger = useRef<HTMLButtonElement>(null);
   const tenantSelector = useRef<RefSelectProps>(null);
   const headerSelector = useRef<RefSelectProps>(null);
-  const wasSwitching = useRef(false);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const switchFocus = useRef<{ session?: string | null; target?: string }>();
+  const tenantSelection = selection && {
+    ...selection,
+    onSelect(tenantId: string) {
+      switchFocus.current = { session: sessionKey, target: tenantId };
+      return selection.onSelect(tenantId);
+    }
+  };
   const retryFocus = useRef<{ session?: string | null }>();
   const recovery = tenantSelection?.recovery;
   const canSelectTenant = tenantSelection && tenantSelection.tenants.length > 1;
   useLayoutEffect(() => {
+    // A compact selector stays mounted during validation and can lose focus only
+    // when the later directory failure replaces it inside the open dialog.
+    if (recovery) {
+      if (tenantOpen && document.activeElement === document.body) retryButton.current?.focus();
+      return;
+    }
     const source = retryFocus.current;
-    if (!source || recovery) return;
+    if (!source) return;
     retryFocus.current = undefined;
     if (source.session !== sessionKey || document.activeElement !== document.body) return;
-    if (!compact && canSelectTenant) headerSelector.current?.focus();
+    if (tenantOpen) tenantSelector.current?.focus();
+    else if (!compact && canSelectTenant) headerSelector.current?.focus();
     else trigger.current?.focus();
-  }, [canSelectTenant, compact, recovery, sessionKey]);
+  }, [canSelectTenant, compact, recovery, sessionKey, tenantOpen]);
 
   const menuItems = (compact && canSelectTenant ? [
     { key: 'switch-tenant', label: '切换租户', icon: <SwapOutlined />, disabled: tenantSelection.pending },
     ...items
   ] : items).map(item => ({ ...item, icon: item.icon && <span aria-hidden="true">{item.icon}</span> }));
   useEffect(() => {
-    wasSwitching.current = false;
     setOpen(false);
     setTenantOpen(false);
     setOpeningKey(undefined);
   }, [sessionKey]);
   useEffect(() => {
-    if (wasSwitching.current && !tenantSelection?.pending) {
-      (tenantOpen ? tenantSelector : headerSelector).current?.focus();
+    if (selection?.pending) {
+      switchFocus.current ??= { session: sessionKey };
+      return;
     }
-    wasSwitching.current = Boolean(tenantSelection?.pending);
-  }, [tenantOpen, tenantSelection?.pending]);
+    const request = switchFocus.current;
+    switchFocus.current = undefined;
+    if (!request || !selection) return;
+    const changed = request.session !== sessionKey;
+    // Only the requested transition may carry focus to the replacement menu.
+    if (changed && (!request.target || request.target !== selection.currentTenantId)) return;
+    if (document.activeElement !== document.body) return;
+    if (tenantOpen && changed) return; // The closing modal restores its trigger.
+    if (recovery) retryButton.current?.focus();
+    else if (!selection.tenants.length) {
+      // The directory is cleared before the new tenant's selector can mount.
+      switchFocus.current = { session: sessionKey };
+    } else if (tenantOpen) tenantSelector.current?.focus();
+    else if (compact || !canSelectTenant) trigger.current?.focus();
+    else headerSelector.current?.focus();
+  }, [canSelectTenant, compact, recovery, selection, sessionKey, tenantOpen]);
   useEffect(() => {
     setOpen(false);
     setOpeningKey(undefined);
   }, [compact]);
   const closeTenant = () => { if (!tenantSelection?.pending) setTenantOpen(false); };
-  return <><Space size={12} className="console-user-actions">
-    {recovery && <Button icon={compact ? undefined : <ReloadOutlined aria-hidden="true" />}
+  const retry = recovery && <Button ref={retryButton} icon={compact ? undefined : <ReloadOutlined aria-hidden="true" />}
       aria-label="重试加载租户" title={recovery.pending ? '正在加载租户' : '租户列表加载失败'}
       loading={!compact && recovery.pending} aria-busy={recovery.pending} aria-disabled={recovery.pending}
       onClick={event => {
@@ -88,7 +116,9 @@ export function UserMenu({ label, items, onSelect, compact = false, tenantSelect
         recovery.retry();
       }} onBlur={event => { if (event.relatedTarget) retryFocus.current = undefined; }}>
       {recovery.pending ? '正在加载租户' : '重试加载租户'}
-    </Button>}
+    </Button>;
+  return <><Space size={12} className="console-user-actions">
+    {!tenantOpen && retry}
     {!compact && canSelectTenant && <TenantSelect selection={tenantSelection} selectRef={headerSelector} />}
     <Dropdown key={compact ? 'compact' : 'regular'} open={open} onOpenChange={setOpen} trigger={['click']} placement="bottomRight"
     autoFocus destroyOnHidden overlayClassName={`console-user-dropdown${compact ? ' console-user-dropdown--compact' : ''}`}
@@ -139,7 +169,9 @@ export function UserMenu({ label, items, onSelect, compact = false, tenantSelect
       afterOpenChange={visible => { if (visible) tenantSelector.current?.focus(); }}
       closable={!tenantSelection.pending} maskClosable={!tenantSelection.pending} keyboard={!tenantSelection.pending}
       destroyOnHidden footer={<Button aria-label="关闭" disabled={tenantSelection.pending} onClick={closeTenant}>关闭</Button>}>
-      <TenantSelect selection={tenantSelection} selectRef={tenantSelector} />
+      {recovery
+        ? <Alert type="error" message="租户列表加载失败" description={retry} />
+        : <TenantSelect selection={tenantSelection} selectRef={tenantSelector} />}
     </Modal>}
   </>;
 }
