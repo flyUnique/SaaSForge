@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose, switchTenant } from './console';
+import { test, openMenu, choose, expectLocalFormLabels, switchTenant } from './console';
 
 async function templates(page: Page) {
   await openMenu(page, '/platform/workflow-templates');
@@ -355,6 +355,7 @@ test('租户模板仅本租户可见，切回后同编码的本地草稿与应�
     await main.getByRole('button', { name: /查\s*询/ }).click();
   }
   await main.getByText('新增模板', { exact: true }).click();
+  await expectLocalFormLabels(dialog, '范围', '模板编码', '模板名称');
   await choose(page, dialog.getByRole('combobox', { name: '新模板范围' }), '当前租户');
   await dialog.getByLabel('模板编码', { exact: true }).fill('request-review');
   await dialog.getByLabel('模板名称', { exact: true }).fill('专属经办审批');

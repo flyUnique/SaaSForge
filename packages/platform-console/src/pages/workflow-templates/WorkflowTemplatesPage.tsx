@@ -314,6 +314,7 @@ export function WorkflowTemplatesPage() {
       >
       {createEditor.error && <Alert type="error" showIcon message={createEditor.error} />}
         <Form disabled={createEditor.pending} scrollToFirstError={{ focus: true }} onValuesChange={createEditor.markDirty}
+          name="createWorkflowTemplate"
           form={createForm}
           layout="vertical"
         >
