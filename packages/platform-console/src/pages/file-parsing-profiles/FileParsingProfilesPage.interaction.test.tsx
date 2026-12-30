@@ -246,17 +246,24 @@ async function open() {
   await within(workspace).findByLabelText('最大页数');
   return workspace.closest('.management-workspace') as HTMLElement;
 }
-it('edits and saves only the artifact deletion retention period', async () => {
+it('blocks an excessive artifact retention period and allows correcting only that field', async () => {
   const save = vi.spyOn(api, 'saveFileParseProfileDraft').mockResolvedValue(draft);
   renderWithDesign(subject());
   const dialog = await open();
   await userEvent.click(profileSection(dialog, /质量与留存/));
   expect(within(dialog).getByLabelText('中间产物保留天数')).toHaveValue('7');
   expect(within(dialog).queryByLabelText('终态后候选结果保留天数')).not.toBeInTheDocument();
-  fireEvent.change(within(dialog).getByLabelText('中间产物保留天数'), { target: { value: '14' } });
-  await userEvent.click(within(dialog).getByRole('button', { name: /保存草稿/ }));
+  const retention = within(dialog).getByLabelText('中间产物保留天数');
+  const submit = within(dialog).getByRole('button', { name: /保存草稿/ });
+  fireEvent.change(retention, { target: { value: '14' } });
+  await userEvent.click(submit);
+  expect(await within(dialog).findByText('请输入 1 至 7 的整数')).toBeVisible();
+  await waitFor(() => expect(retention).toHaveFocus());
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.change(retention, { target: { value: '6' } });
+  await userEvent.click(submit);
   await waitFor(() => expect(save).toHaveBeenCalledWith('documents', expect.objectContaining({
-    retentionPolicy: { intermediateDays: 14 }, expectedVersionNo: '7'
+    retentionPolicy: { intermediateDays: 6 }, expectedVersionNo: '7'
   })));
 });
 it('submits only enabled stages after switching a built-in optional stage off and on', async () => {
@@ -287,31 +294,33 @@ it('protects an existing draft on return, pending save and failure without losin
   const save = vi.spyOn(api, 'saveFileParseProfileDraft').mockImplementation(() => new Promise<FileParseProfileVersion>((_, fail) => { reject = fail; }));
   renderWithDesign(subject());
   const dialog = await open();
-  fireEvent.change(within(dialog).getByLabelText('最大页数'), { target: { value: '321' } });
+  fireEvent.change(within(dialog).getByLabelText('最大页数'), { target: { value: '200' } });
   await userEvent.click(within(dialog).getByRole('button', { name: '返回列表' }));
   await userEvent.click(await screen.findByRole('button', { name: '继续编辑' }));
-  expect(within(dialog).getByLabelText('最大页数')).toHaveValue('321');
+  expect(within(dialog).getByLabelText('最大页数')).toHaveValue('200');
   fireEvent.click(within(dialog).getByRole('button', { name: /保存草稿/ }));
-  await waitFor(() => expect(save).toHaveBeenCalledWith('documents', expect.objectContaining({ expectedVersionNo: '7' })));
+  await waitFor(() => expect(save).toHaveBeenCalledWith('documents', expect.objectContaining({
+    expectedVersionNo: '7', inputPolicy: expect.objectContaining({ maxPages: 200 })
+  })));
   expect(within(dialog).getByRole('button', { name: '返回列表' })).toBeDisabled();
   fireEvent.keyDown(dialog, { key: 'Escape', keyCode: 27 });
   await act(async () => reject(new Error('草稿保存暂不可用')));
   expect(await screen.findByText('草稿保存暂不可用')).toBeInTheDocument();
-  expect(within(dialog).getByLabelText('最大页数')).toHaveValue('321');
+  expect(within(dialog).getByLabelText('最大页数')).toHaveValue('200');
 });
 it('ignores a late old-session save after reopening the existing draft in a new session', async () => {
   let finish!: (value: FileParseProfileVersion) => void;
   const save = vi.spyOn(api, 'saveFileParseProfileDraft').mockImplementation(() => new Promise<FileParseProfileVersion>(resolve => { finish = resolve; }));
   const view = renderWithDesign(subject());
   let dialog = await open();
-  fireEvent.change(within(dialog).getByLabelText('最大页数'), { target: { value: '321' } });
+  fireEvent.change(within(dialog).getByLabelText('最大页数'), { target: { value: '200' } });
   await userEvent.click(within(dialog).getByRole('button', { name: /保存草稿/ }));
   await waitFor(() => expect(save).toHaveBeenCalledOnce());
   view.rerender(subject('session-b'));
   dialog = await open();
-  fireEvent.change(within(dialog).getByLabelText('最大页数'), { target: { value: '456' } });
+  fireEvent.change(within(dialog).getByLabelText('最大页数'), { target: { value: '156' } });
   await act(async () => finish({ ...draft, rowVersionNo: '8' }));
-  expect(within(dialog).getByLabelText('最大页数')).toHaveValue('456');
+  expect(within(dialog).getByLabelText('最大页数')).toHaveValue('156');
   expect(api.getFileParseProfile).toHaveBeenCalledTimes(3);
 });
 it('protects unfinished JSON rows before they have a valid definition projection', async () => {

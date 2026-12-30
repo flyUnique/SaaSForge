@@ -115,15 +115,17 @@ describe('WorkflowRunRuntimePage', () => {
     expect(await screen.findByText('正在加载运行事件…')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '正在加载事件', busy: true })).toHaveFocus();
     await act(async () => { finish(page); });
-    expect(await screen.findByText('#1 NODE_WAITING_APPROVAL')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '加载更多事件' })).toHaveFocus();
+    expect(await screen.findByText('#1 NODE_WAITING_APPROVAL')).toHaveFocus();
+    expect(screen.getByRole('button', { name: '加载更多事件' })).toBeEnabled();
     await user.click(screen.getByRole('tab', { name: '办理内容' }));
     await user.click(screen.getByRole('tab', { name: '执行记录' }));
     await user.click(screen.getByRole('button', { name: '加载更多事件' }));
     expect(await screen.findByText('事件加载失败，已有记录已保留。')).toBeInTheDocument();
     expect(screen.getByText('#1 NODE_WAITING_APPROVAL')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '重试加载事件' }));
-    expect(await screen.findByRole('button', { name: '检查新事件' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '重试加载事件' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await screen.findByRole('button', { name: '检查新事件' })).toHaveFocus();
+    expect(screen.getAllByText('#1 NODE_WAITING_APPROVAL')).toHaveLength(1);
     expect(workflowRunApiMock.getWorkflowRunEvents.mock.calls).toEqual([
       ['9201', 0, 50], ['9201', 0, 50], ['9201', 1, 50], ['9201', 1, 50]
     ]);
