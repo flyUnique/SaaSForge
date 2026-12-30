@@ -53,7 +53,7 @@ export function imConversation({ id, channelId, next, directory, sample }: Optio
   const history: Fields[] = [],
     citations: Fields[] = [];
   const cards: { actionId: string; messageId: string; approval: ReturnType<typeof pendingApproval> }[] = [];
-  const operations = imOperations(next, dispatches, deliveries);
+  const operations = imOperations(next, dispatches, deliveries, cards);
   const accepted = new Map<string, Fields>();
   const timers = new Map<string, number>();
   function audit(action: string, targetId: unknown = null) {
@@ -351,7 +351,7 @@ export function imConversation({ id, channelId, next, directory, sample }: Optio
     if (resource === 'messages') {
       const m = record(messages, (m) => m.id === target && visibleMessage(m));
       if (action === 'feedback') return operations.feedback(m, request);
-      if (action === 'diagnostics') return operations.diagnostics(m);
+      if (action === 'diagnostics') return operations.diagnostics(m, params);
       return m;
     }
     if (resource === 'actions') return approve(target, action, body);
@@ -506,6 +506,7 @@ export function imConversation({ id, channelId, next, directory, sample }: Optio
           { ...fields, kind: 'CITATION', text: null, referenceId: sourceId }
         ]
       });
+      operations.recordReview(answer);
       citations.push({
         id: sourceId,
         runId: answer.runId,

@@ -201,7 +201,12 @@ test('投递重试、人工回复、发布暂存消息，运营概览复核投�
 
 for (const decision of ['批准', '拒绝']) {
   test('审批预览关闭、重新发现、' + decision + '后状态与回答联动', async ({ consolePage: page }) => {
-    const { main, btn, drawer } = await room(page, '62');
+    const { main, btn, drawer, entries } = await room(page, '62');
+    const inspect = entries.filter({ hasText: '登记复核待办前需要审批' }).getByRole('button', { name: '消息诊断' });
+    await inspect.click();
+    await expect(drawer).toContainText('task.create v1 · 等待审批');
+    await drawer.getByText('关闭消息详情').click();
+    await expect(inspect).toBeFocused();
     await btn('会话详情').click();
     await btn('审批事项').click();
     const preview = main.getByRole('button', { name: /查看审批 ·/ });
@@ -219,6 +224,11 @@ for (const decision of ['批准', '拒绝']) {
     await expect(preview).toBeDisabled();
     await btn('关闭审批列表').click();
     await expect(preview).toHaveCount(0);
+    await inspect.click();
+    await expect(drawer).toContainText('task.create v1 · ' + (decision === '批准' ? '执行成功' : '已拒绝'));
+    await expect(drawer).not.toContainText('等待审批');
+    await page.keyboard.press('Escape');
+    await expect(inspect).toBeFocused();
   });
 }
 
@@ -326,4 +336,48 @@ test('人工回复附件可以放弃再上传，发送后可预览，重新进�
   const file = await popup;
   await expect(file.locator('pre')).toHaveText('核对结果已补齐');
   await file.close();
+});
+
+test('消息可见范围说明与原始状态码可展开收起，诊断工具翻页、刷新和切换消息互不串页', async ({ consolePage: page }) => {
+  const { main, btn, drawer, input } = await room(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const draft = '待发送的资料核对说明';
+  await input.fill(draft);
+  const help = main.getByText('谁可以看到消息？', { exact: true });
+  const hint = main.getByText(/公开仅改变这条输入的可见范围/);
+  await help.press('Enter');
+  await expect(hint).toBeVisible();
+  await expect(help).toBeFocused();
+  await help.press('Space');
+  await expect(hint).toBeHidden();
+  await expect(input).toHaveValue(draft);
+  const trigger = btn('消息诊断').last();
+  await trigger.click();
+  const codes = drawer.getByText('查看原始状态码', { exact: true });
+  const state = drawer.getByText('执行关联：ASSOCIATED', { exact: true });
+  await expect(state).toBeHidden();
+  await codes.click();
+  await expect(state).toBeVisible();
+  await expect(drawer.getByText('运行：SUCCEEDED')).toBeVisible();
+  await codes.press('Enter');
+  await expect(state).toBeHidden();
+  const more = drawer.getByRole('button', { name: '加载更多工具调用' });
+  const tools = drawer.getByText(/document\.lookup v1 · 执行成功/);
+  await expect(tools).toHaveCount(20);
+  await more.click();
+  await expect(tools).toHaveCount(22);
+  await expect(more).toBeHidden();
+  await drawer.getByRole('button', { name: '刷新消息诊断' }).click();
+  await expect(tools).toHaveCount(20);
+  await more.press('Enter');
+  await expect(tools).toHaveCount(22);
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+  await btn('消息诊断').first().click();
+  await expect(codes).toBeVisible();
+  await expect(state).toBeHidden();
+  await expect(tools).toHaveCount(0);
+  await expect(more).toBeHidden();
+  await drawer.getByText('关闭消息详情').click();
+  await expect(input).toHaveValue(draft);
 });
