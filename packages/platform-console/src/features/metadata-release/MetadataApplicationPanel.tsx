@@ -43,7 +43,7 @@ function Content({ installationId, onChanged }: Props) {
       <Space wrap>
         {canApply && !applied && <Button type="primary" loading={state.pending === 'preview'} disabled={Boolean(state.pending) || state.uncertain || state.historyUnavailable}
           onClick={(event) => openPreview(event.currentTarget)}>预览正式应用</Button>}
-        <Button disabled={Boolean(state.pending)} aria-busy={state.readingHistory} loading={state.readingHistory}
+        <Button aria-label="刷新应用记录" disabled={Boolean(state.pending)} aria-busy={state.readingHistory} loading={state.readingHistory}
           onClick={() => void state.refresh()}>刷新应用记录</Button>
       </Space>
       {applied && <Typography.Text type="secondary">正式应用已完成。本地版本可独立维护；如有后续本地修改，撤回时会提示冲突。</Typography.Text>}

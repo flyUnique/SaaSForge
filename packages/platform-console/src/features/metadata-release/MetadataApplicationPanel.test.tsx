@@ -303,10 +303,13 @@ describe('formal application interaction', () => {
       .mockResolvedValue({ ...empty, items: [entry(receipt)], total: '1' });
     render(<MetadataApplicationPanel installationId="700" />);
     const apply = screen.getByRole('button', { name: '预览正式应用' });
+    const refresh = screen.getByRole('button', { name: '刷新应用记录' });
+    expect(refresh).toHaveAttribute('aria-busy', 'true');
     expect(apply).toBeDisabled();
     expect(await screen.findByText('读取中断')).toBeVisible();
     expect(apply).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: '刷新应用记录' }));
+    expect(refresh).toHaveAttribute('aria-busy', 'false');
+    fireEvent.click(refresh);
     await screen.findByText('已正式应用');
     expect(apply).not.toBeInTheDocument();
     expect(screen.queryByText('读取中断')).not.toBeInTheDocument();
