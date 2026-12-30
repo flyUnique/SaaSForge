@@ -165,8 +165,19 @@ export function ReportResourceTable({
 function MoreActions({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
+
+  // The portal can mount after the trigger. Waiting for the animation loses
+  // the first key and can override a choice already reached with Tab.
+  const focusMenu = useCallback((panel: HTMLDivElement | null) => {
+    if (!open || !panel) return;
+    queueMicrotask(() => {
+      const doc = panel.ownerDocument;
+      if (!panel.isConnected || trigger.current?.getAttribute('aria-expanded') !== 'true') return;
+      if (doc.activeElement !== trigger.current && doc.activeElement !== doc.body) return;
+      panel.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus({ preventScroll: true });
+    });
+  }, [open]);
 
   useLayoutEffect(() => {
     const button = trigger.current;
@@ -178,10 +189,8 @@ function MoreActions({ children }: { children: ReactNode }) {
 
   return <Popover trigger="click" placement="bottomRight" open={open} onOpenChange={setOpen}
     getPopupContainer={getPopupContainer}
-    afterOpenChange={visible => {
-      if (visible && open) panel.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-    }}
-    content={<div className="report-action-popover" ref={panel} id={panelId} role="group" aria-label="更多报表操作"
+    destroyOnHidden
+    content={<div className="report-action-popover" ref={focusMenu} id={panelId} role="group" aria-label="更多报表操作"
       onMouseDown={focusOverlayButtonOnMouseDown}
       onClickCapture={event => {
         // A dialog must capture the persistent trigger before the menu item disappears.

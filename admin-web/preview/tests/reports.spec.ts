@@ -379,6 +379,43 @@ test('已归档报表的详情只读，恢复后可从原来两个版本入口�
   await inspect(true);
 });
 
+test('报表更多菜单刚展开即可用方向键和 Tab，动画完成不会抢回第一项，Esc 始终关闭', async ({ consolePage: page }) => {
+  const row = page.locator('tr[data-row-key]').filter({ hasText: '经营日报' });
+  const more = button(row, '更多');
+  const actions = page.getByRole('group', { name: '更多报表操作' });
+  const records = button(actions, '执行记录');
+  const snapshots = button(actions, '快照记录');
+
+  await more.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await expect(snapshots).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(records).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(actions).toBeHidden();
+  await expect(more).toBeFocused();
+
+  await more.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(snapshots).toBeFocused();
+  await actions.evaluate(async (group) => {
+    const animations = group.closest('.ant-popover')?.getAnimations({ subtree: true }) ?? [];
+    await Promise.allSettled(
+      animations.filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished)
+    );
+  });
+  await expect(snapshots).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(actions).toBeHidden();
+  await expect(more).toBeFocused();
+
+  await more.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(actions).toBeHidden();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await expect(more).toBeFocused();
+});
+
 test('更多菜单用键盘打开弹窗和发布抽屉，关闭后归位，跨页签操作聚焦目标页签', async ({ consolePage: page }) => {
   const row = page.locator('tr[data-row-key]').filter({ hasText: '经营日报' });
   const more = button(row, '更多');
