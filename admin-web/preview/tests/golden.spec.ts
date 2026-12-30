@@ -1133,3 +1133,33 @@ test('未选回放的样本阻止规则回放，切换解析对比并选全基�
   await expect(dialog).toBeHidden();
   await expect(page.locator('main')).toContainText('已受理运行');
 });
+
+test('样本标签可立即退格撤销，长按不会连删，保存后只保留确认的标签', async ({ consolePage: page }) => {
+  const { main, dialog } = await workspace(page);
+  await main.getByText('样本库', { exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await main.getByRole('button', { name: '新建样本' }).click();
+  await dialog.getByRole('textbox', { name: '样本编码', exact: true }).fill('qa.tags.backspace');
+  const input = dialog.getByRole('combobox', { name: '样本标签' });
+  await input.fill('保留，复核,');
+  await input.fill('撤销');
+  await input.press('Enter');
+  await page.keyboard.down('Backspace');
+  await page.keyboard.down('Backspace');
+  await page.keyboard.up('Backspace');
+  await expect(dialog.getByText('撤销', { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText('复核', { exact: true })).toBeVisible();
+  await input.fill('删');
+  await input.press('End');
+  await page.keyboard.down('Backspace');
+  await page.keyboard.down('Backspace');
+  await page.keyboard.up('Backspace');
+  await expect(input).toHaveValue('');
+  await expect(dialog.getByText('复核', { exact: true })).toBeVisible();
+  await input.press('Backspace');
+  await expect(dialog.getByText('复核', { exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: '创建样本', exact: true }).click();
+  const detail = page.getByRole('dialog', { name: '样本详情 · qa.tags.backspace' });
+  await expect(detail.getByText('保留', { exact: true })).toBeVisible();
+  await expect(detail.getByText(/^(撤销|复核|删)$/)).toHaveCount(0);
+});

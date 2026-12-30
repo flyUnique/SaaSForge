@@ -21,12 +21,22 @@ diff --git a/lib/Select.js b/lib/Select.js
 diff --git a/es/BaseSelect/index.js b/es/BaseSelect/index.js
 --- a/es/BaseSelect/index.js
 +++ b/es/BaseSelect/index.js
-@@ -414,2 +414,4 @@
+@@ -286,3 +286,8 @@
+       }
+     }
+-    setClearLock(!!mergedSearchValue);
++    if (mode === 'tags') {
++      // A fresh Backspace can undo a just-committed tag. A held key or IME edit must not remove tags.
++      clearLock = event.repeat || event.nativeEvent.isComposing || event.keyCode === 229;
++    } else {
++      setClearLock(!!mergedSearchValue);
++    }
+@@ -414,2 +419,4 @@
      if (popupElement && popupElement.contains(target)) {
 +      var ownerDocument = popupElement.ownerDocument;
 +      var focusedOnPress = ownerDocument.activeElement;
        var timeoutId = setTimeout(function () {
-@@ -419,4 +421,9 @@
+@@ -419,4 +426,9 @@
          }
 +        var active = ownerDocument.activeElement;
 +        // If focus moved to another field, let this select finish blurring.
@@ -40,12 +50,22 @@ diff --git a/es/BaseSelect/index.js b/es/BaseSelect/index.js
 diff --git a/lib/BaseSelect/index.js b/lib/BaseSelect/index.js
 --- a/lib/BaseSelect/index.js
 +++ b/lib/BaseSelect/index.js
-@@ -424,2 +424,4 @@
+@@ -296,3 +296,8 @@
+       }
+     }
+-    setClearLock(!!mergedSearchValue);
++    if (mode === 'tags') {
++      // A fresh Backspace can undo a just-committed tag. A held key or IME edit must not remove tags.
++      clearLock = event.repeat || event.nativeEvent.isComposing || event.keyCode === 229;
++    } else {
++      setClearLock(!!mergedSearchValue);
++    }
+@@ -424,2 +429,4 @@
      if (popupElement && popupElement.contains(target)) {
 +      var ownerDocument = popupElement.ownerDocument;
 +      var focusedOnPress = ownerDocument.activeElement;
        var timeoutId = setTimeout(function () {
-@@ -429,4 +431,9 @@
+@@ -429,4 +436,9 @@
          }
 +        var active = ownerDocument.activeElement;
 +        // If focus moved to another field, let this select finish blurring.
