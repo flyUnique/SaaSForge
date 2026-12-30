@@ -1,7 +1,7 @@
 import { useOverlayFocusRestore } from '../hooks/useOverlayFocusRestore';
 import { Button, Drawer } from 'antd';
 import type { DrawerProps } from 'antd';
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
 
 import {
@@ -14,11 +14,19 @@ type DetailDrawerProps = DrawerProps & {
   returnFocusTo?: DrawerFocusReturnTarget;
 };
 
+// Callers can clear their selection as soon as close is accepted. Keep the last
+// rendered panel during the slide-out, then release it even for a retained drawer.
+const DrawerContents = memo(function DrawerContents({ children }: { leaving: boolean; children: ReactNode }) {
+  return <>{children}</>;
+}, (_, next) => next.leaving);
+
 /** A visible exit for read/detail drawers; editor-specific close and pending rules remain caller-owned. */
 export function DetailDrawer(props: DetailDrawerProps) {
   useOverlayFocusRestore(Boolean(props.open && !props.returnFocusTo));
   const mobile = useMediaQuery('(max-width: 767px)');
-  const { returnFocusTo, afterOpenChange, onClose, ...drawerProps } = props;
+  const { returnFocusTo, afterOpenChange, onClose, drawerRender, ...drawerProps } = props;
+  const [visible, setVisible] = useState(Boolean(props.open));
+  const leaving = visible && !props.open;
   const focusTarget = useRef(returnFocusTo);
   focusTarget.current = returnFocusTo;
   const currentOpen = useRef(props.open);
@@ -26,6 +34,7 @@ export function DetailDrawer(props: DetailDrawerProps) {
   const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (!props.open) return;
+    setVisible(true);
     const active = document.activeElement;
     opener.current = active instanceof HTMLElement && active !== document.body ? active : null;
   }, [props.open]);
@@ -69,6 +78,11 @@ export function DetailDrawer(props: DetailDrawerProps) {
   return (
     <Drawer
       {...drawerProps}
+      drawerRender={(panel) => (
+        <div style={{ display: 'contents' }} {...(leaving ? { inert: '' } : {})}>
+          <DrawerContents leaving={leaving}>{drawerRender ? drawerRender(panel) : panel}</DrawerContents>
+        </div>
+      )}
       rootClassName={['console-detail-drawer', props.rootClassName].filter(Boolean).join(' ')}
       width={mobile ? '100%' : props.width}
       title={namedTitle}
@@ -87,6 +101,7 @@ export function DetailDrawer(props: DetailDrawerProps) {
         onClose(event);
       })}
       afterOpenChange={(open) => {
+        if (!open && !currentOpen.current) setVisible(false);
         afterOpenChange?.(open);
         if (open) return;
         // rc-drawer unconditionally focuses the opener after this callback. Even a

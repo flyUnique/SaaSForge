@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { choose, expectChoiceTitle, openMenu, switchTenant, test } from './console';
+import { choose, expectChoiceTitle, openMenu, switchTenant, test, watchDrawerExit } from './console';
 import { interrupt } from './mockTransport';
 
 async function templates(page: Page) {
@@ -1091,4 +1091,16 @@ test('同一应用共享合同模板停启与历史，合同实例和签署进�
   await expect(list).toContainText('签署中');
   await list.getByText('查看', { exact: true }).click();
   await expect(page.getByRole('dialog', { name: /合同 CT/ })).toContainText('CT-6003');
+});
+
+test('服务协议版本管理退场保留合同名称，焦点回到该模板', async ({ consolePage: page }) => {
+  const { button, drawer } = await templates(page);
+  const trigger = button('管理版本 服务协议');
+  await trigger.click();
+  await expect(drawer).toContainText('标准服务协议');
+  const stable = await watchDrawerExit(drawer);
+  await drawer.getByRole('button', { name: '关闭版本工作区' }).click();
+  await expect(page.locator('.ant-drawer-content:visible')).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  await stable();
 });

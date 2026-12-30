@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose } from './console';
+import { test, openMenu, choose, watchDrawerExit } from './console';
 import { image } from './messageImage';
 import { parseRequestPriority } from '../mocks/parseInputs';
 
@@ -330,4 +330,25 @@ test('解析接口优先级省略时默认零，拒绝负数、小数和溢出',
   for (const value of [undefined, null, 0]) expect(parseRequestPriority(value)).toBe(0);
   for (const value of [100, 101, 2147483647]) expect(parseRequestPriority(value)).toBe(value);
   for (const value of [-1, 1.5, 2147483648]) expect(() => parseRequestPriority(value)).toThrow('优先级必须是非负整数');
+});
+
+test('文件解析详情退场保留任务编号，关闭后列表仍定位原任务', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 657, height: 860 });
+  await openMenu(page, '/platform/file-parsing/requests', 'drawerSearch');
+  const main = page.locator('main');
+  await main.getByRole('button', { name: /筛选条件/ }).click();
+  await main.getByLabel('关键字').fill('DOC-101');
+  await main.getByRole('button', { name: '查询', exact: true }).click();
+  const applied = main.getByRole('group', { name: '生效中的筛选条件' });
+  await expect(applied).toContainText('DOC-101');
+  const open = main.getByRole('button', { name: /详情/ });
+  await open.click();
+  const panel = page.getByRole('dialog', { name: '文件解析任务：101' });
+  await expect(panel).toContainText('DOC-101');
+  const stable = await watchDrawerExit(panel);
+  await panel.getByRole('button', { name: '返回列表' }).click();
+  await expect(page.locator('.ant-drawer-content:visible')).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await expect(applied).toContainText('DOC-101');
+  await stable();
 });

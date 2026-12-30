@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { choose, expectSectionMenu, openMenu, selectMenu, test } from './console';
+import { choose, expectSectionMenu, openMenu, selectMenu, test, watchDrawerExit } from './console';
 
 test.beforeEach(async ({ consolePage: page }) => {
   await openMenu(page, '/platform/bi/data-exchange');
@@ -259,3 +259,33 @@ test('数据源完整工作区取消配置新版本和丢弃修改都回到可�
   await page.getByRole('menuitem', { name: '资源权限' }).click();
   await expect(tables).toHaveValue('');
 });
+
+for (const kind of ['编辑 Query', '编辑数据源配置', 'Data Source 详情'] as const) {
+  test(kind + ' 退场保留原标题和操作，重开不继承上次对象', async ({ consolePage: page }) => {
+    const main = page.locator('main');
+    const button = (name: string) => main.getByRole('button', { name, exact: true });
+    const query = kind === '编辑 Query',
+      detail = kind === 'Data Source 详情';
+    if (query) await main.getByRole('tab', { name: '查询指标管理' }).click();
+    const edit = button(query ? '编辑 sales_daily_query' : detail ? '查看详情 current' : '编辑配置 current');
+    await edit.click();
+    const drawer = page.getByRole('dialog', { name: kind, exact: true });
+    await expect(drawer.getByRole('button', { name: '打开完整工作区' })).toBeEnabled();
+    if (query) await expect(drawer.getByRole('spinbutton', { name: '最大行数' })).toBeVisible();
+    if (detail) await expect(drawer).toContainText('测试当前发布版本连接');
+    const stable = await watchDrawerExit(drawer);
+    if (detail) await page.keyboard.press('Escape');
+    else await drawer.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page.locator('.ant-drawer-content:visible')).toHaveCount(0);
+    await expect(edit).toBeFocused();
+    await stable();
+    const title = query ? '新增 Query' : '新增数据源';
+    await button(title).click();
+    const create = page.getByRole('dialog', { name: title, exact: true });
+    await expect(create).toBeVisible();
+    await expect(create.getByRole('button', { name: '打开完整工作区' })).toHaveCount(0);
+    await expect(create.getByLabel(query ? 'Query 编码' : 'Data Source 编码', { exact: true })).toHaveValue('');
+    await create.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(button(title)).toBeFocused();
+  });
+}

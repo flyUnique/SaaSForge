@@ -191,6 +191,16 @@ export async function expectStackedJsonRow(key: Locator) {
     .toBe('ok');
 }
 
+/** Close after the entrance finishes. A close during entry can unmount the panel immediately. */
+export async function watchDrawerExit(drawer: Locator) {
+  await drawer.evaluate(async (node) => {
+    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    const panel = node.closest('.ant-drawer-content-wrapper');
+    await Promise.allSettled((panel?.getAnimations() ?? []).map((animation) => animation.finished));
+  });
+  return watchVisibleDialog(drawer);
+}
+
 export async function watchVisibleDialog(dialog: Locator) {
   const watch = await dialog.evaluateHandle((node) => {
     const frames = new Set<string>();

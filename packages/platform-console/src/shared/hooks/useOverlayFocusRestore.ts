@@ -39,7 +39,10 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
   return (cancelled: () => boolean = () => false) => {
     // DetailDrawer temporarily focuses its title when a busy action disappears.
     // An explicit replacement can then take over, unless the user moved to another control.
+    // An inert button can still be active until the browser blurs the outgoing
+    // panel. A refreshed list may already have replaced the original opener.
     const needsFocus = () => doc.activeElement === doc.body ||
+      Boolean(doc.activeElement?.closest('.console-detail-drawer:not(.ant-drawer-open) [inert]')) ||
       (doc.activeElement === element && element.matches(':disabled')) ||
       (fallback && parent && (!element.isConnected || element.matches(':disabled')) &&
         doc.activeElement === parent.querySelector('[role="heading"][tabindex="-1"]'));

@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { Button } from 'antd';
 import { expect, it, vi } from 'vitest';
 import { renderWithDesign } from '../../test-support/renderWithDesign';
@@ -32,4 +32,31 @@ it('restores a retained drawer opener when destroyOnClose interrupts its opening
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(afterOpenChange).not.toHaveBeenCalledWith(false);
   expect(opener).toHaveFocus();
+});
+
+it('holds the outgoing panel inert until hidden and shows only the next selection on reopen', async () => {
+  const afterOpenChange = vi.fn();
+  const content = (name?: string) => (
+    <DetailDrawer open={Boolean(name)} title={name ?? '新增'} onClose={() => {}}
+      afterOpenChange={afterOpenChange} footer={name && <Button>保存修改</Button>}>
+      {name && <span>正在编辑{name}</span>}
+    </DetailDrawer>
+  );
+  const view = renderWithDesign(content('甲'));
+  await waitFor(() => expect(afterOpenChange).toHaveBeenCalledWith(true), { timeout: 2200 });
+  const dialog = screen.getByRole('dialog', { name: '甲' });
+
+  view.rerender(content());
+  expect(dialog).toHaveAccessibleName('甲');
+  expect(dialog).toHaveTextContent('正在编辑甲');
+  expect(dialog).toHaveTextContent('保存修改');
+  expect(dialog.closest('[inert]')).toBeTruthy();
+  view.rerender(content('乙'));
+  expect(screen.getByRole('dialog', { name: '乙' })).toHaveTextContent('正在编辑乙');
+  expect(dialog.closest('[inert]')).toBeNull();
+  expect(dialog).not.toHaveTextContent('正在编辑甲');
+
+  view.rerender(content());
+  await waitFor(() => expect(afterOpenChange).toHaveBeenCalledWith(false), { timeout: 2200 });
+  await waitFor(() => expect(screen.queryByText('正在编辑乙')).not.toBeInTheDocument());
 });

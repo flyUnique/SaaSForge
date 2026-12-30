@@ -112,6 +112,35 @@ it('uses an explicit page target only when the opening action disappears and foc
   await waitFor(() => expect(refresh).toHaveFocus());
 });
 
+it('treats focus held by an inert outgoing drawer as released, without taking it from a new editor', async () => {
+  const content = (closing: boolean) => <>
+    <button key={closing ? 'next' : 'previous'}>配置版本</button>
+    <div className={closing ? 'console-detail-drawer' : 'console-detail-drawer ant-drawer-open'}>
+      <div {...(closing ? { inert: '' } : {})}><button>发布版本</button></div>
+    </div>
+    <input aria-label="新编辑器" />
+  </>;
+  const view = render(content(false));
+  const trigger = () => screen.getByRole('button', { name: '配置版本' });
+  const opener = trigger();
+  opener.focus();
+  const restore = captureOverlayOpener(undefined, trigger);
+  const publish = screen.getByRole('button', { name: '发布版本' });
+  publish.focus();
+  view.rerender(content(true));
+  expect(opener).not.toBeInTheDocument();
+  expect(publish).toHaveFocus();
+  restore?.();
+  await Promise.resolve();
+  expect(trigger()).toHaveFocus();
+
+  const next = screen.getByRole('textbox');
+  next.focus();
+  restore?.();
+  await Promise.resolve();
+  expect(next).toHaveFocus();
+});
+
 it('continues from a drawer’s temporary title focus only for a replaced action, never from a chosen input', async () => {
   const content = (changing: boolean) => <div role="dialog">
     <span role="heading" aria-level={2} tabIndex={-1}>应用</span>
