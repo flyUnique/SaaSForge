@@ -29,7 +29,6 @@ const biTypes = {
   BI_DASHBOARD: 'dashboard'
 } as const;
 const templates: Record<string, string> = {
-  WORKFLOW_TEMPLATE: 'request-review',
   FILE_PARSE_PROFILE: 'demo-batch-document',
   DOCUMENT_TEMPLATE: 'SERVICE_DOC',
   CONTRACT_TEMPLATE: 'SERVICE',
@@ -60,7 +59,8 @@ const canExport = (status: string) =>
   ['PUBLISHED', 'ARCHIVED', 'ACTIVE', 'RETIRED', 'ENABLED', 'DISABLED'].includes(status);
 function descriptor(resourceType: string) {
   const shared = /^(AGENT_|WORKFLOW_|EXCHANGE_|MESSAGE_|AI_)/.test(resourceType);
-  const native = resourceType === 'REPORT_VERSION' || resourceType.startsWith('EXCHANGE_');
+  const native =
+    resourceType === 'REPORT_VERSION' || resourceType === 'WORKFLOW_TEMPLATE' || resourceType.startsWith('EXCHANGE_');
   return {
     resourceType,
     localResourceType: resourceType,
@@ -285,10 +285,16 @@ export function createReleaseCatalog(
     };
   }
 
-  function publication(ref: ArtifactRef, reuseDependencies: boolean, bindings: Fields[], inputJson: string) {
+  function publication(
+    ref: ArtifactRef,
+    reuseDependencies: boolean,
+    bindings: Fields[],
+    inputJson: string,
+    candidateId: string
+  ) {
     const { key, version } = ref;
     const port = ports.get(key.resourceType);
-    if (port) return port.publication(ref, inputJson, bindings, reuseDependencies);
+    if (port) return port.publication(ref, inputJson, bindings, reuseDependencies, candidateId);
     const [binding] = bindings;
     if (sandboxKind(key.resourceType)) return sandbox?.publication(ref, inputJson, binding);
     const { resourceType, resourceCode, metadataScope } = key;
@@ -306,6 +312,9 @@ export function createReleaseCatalog(
     build,
     local,
     publication,
+    sealCandidate(ref: ArtifactRef, inputJson: string) {
+      return ports.get(ref.key.resourceType)?.sealCandidate?.(ref, inputJson);
+    },
     bindingCandidates(requirement: Requirement) {
       if (requirement.kind === 'TENANT') return tenantCandidates(tenant(), requirement);
       for (const resource of resources) {

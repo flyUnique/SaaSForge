@@ -56,7 +56,7 @@ async function prepare(catalog: Catalog, prepared: Prepared[], bindings: Fields[
     const targets = boundValues(entry, bindings);
     const current = catalog.local(source, targets);
     const reuseDependencies = !entry.dependencies.some((dep) => changing.has(dep.portableDigest));
-    const publish = catalog.publication(source, reuseDependencies, targets, entry.inputJson);
+    const publish = catalog.publication(source, reuseDependencies, targets, entry.inputJson, versionId);
     if (publish) changing.add(source.portableDigest);
     const expectedHead = await head(entry, current);
     const plan = {
@@ -170,7 +170,7 @@ export function createApplications(installations: Installation[], catalog: Catal
       const writes = restorations.get(revertsApplicationId) ?? [];
       const withdraws: PlannedWithdrawal = (type, id) =>
         writes.some((write) => write.resourceType === type && write.versionId === id);
-      for (const write of writes) write.verifyRestore?.(withdraws);
+      for (const write of writes) write.verifyRestore?.(withdraws, !action.endsWith('previews'));
     }
     const changes = revertsApplicationId ? [] : await prepare(catalog, prepared, bindings);
     const original = revertsApplicationId ? entries[0].current.items : [];

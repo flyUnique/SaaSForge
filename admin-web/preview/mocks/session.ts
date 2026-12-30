@@ -13,6 +13,7 @@ import { createNotificationApplication } from './notificationApplication';
 import { createNotifications } from './notifications';
 import { createWorkflowToolSamples } from './workflowToolSamples';
 import { createWorkflowApplication } from './workflowApplication';
+import { createWorkflowReleases } from './workflowReleases';
 import { createWorkflows } from './workflows';
 import { createAi, createAiCatalog, createModelGateway } from './ai';
 import { createHttpProfiles } from './httpProfiles';
@@ -149,6 +150,7 @@ function createSession(tenantId: string) {
     credentials,
     canPublish
   );
+  const workflow = workflowApp.forTenant(tenant);
   const contracts = createContracts(tenantId, contractApp, files, operations.enqueue);
   const documents = createDocuments(files, tenantId, documentApp, contracts.referencesMapping);
   const exchange = createExchange(tenantId, files, exchangeApp, credentials, isSuperAdmin);
@@ -178,6 +180,7 @@ function createSession(tenantId: string) {
           [
             ...agents.releases,
             cache.releases,
+            createWorkflowReleases(workflow, canPublish),
             notifications.releases,
             createPromptReleases(ai, permissionsFor, canPublish)
           ]
@@ -187,10 +190,7 @@ function createSession(tenantId: string) {
       ),
       createParsing(tenantId, parseProfiles, operations.enqueue, ai, credentials, files),
       agents.handle,
-      createWorkflows(
-        workflowApp.forTenant(tenant),
-        createWorkflowToolSamples(agents.availableCapabilities, operations)
-      ),
+      createWorkflows(workflow, createWorkflowToolSamples(agents.availableCapabilities, operations)),
       notifications.handle,
       documents.handle,
       contracts.handle,

@@ -10,6 +10,7 @@ const enabledTypes = new Set([
   'AGENT_RELEASE',
   'AGENT_POLICY',
   'AI_PROMPT',
+  'WORKFLOW_TEMPLATE',
   'MESSAGE_EVENT_RULE'
 ]);
 type Effect = ApplicationRuntimeImpact['effects'][number];
@@ -34,7 +35,11 @@ export function releaseRuntimeImpact(type: string, current?: string, proposed?: 
       effects.push({ field, before: policyValue(kind, before[key]), proposed: policyValue(kind, after[key]) });
     }
   } else if (sandboxKind(type) || enabledTypes.has(type)) {
-    const value = (state: string): ApplicationRuntimeValue => ({ kind: 'BOOLEAN', value: JSON.parse(state).enabled });
+    const value = (state: string): ApplicationRuntimeValue => {
+      const content = JSON.parse(state);
+      // Workflow artifacts describe the graph. Publishing one makes the workflow executable.
+      return { kind: 'BOOLEAN', value: type === 'WORKFLOW_TEMPLATE' ? (content.enabled ?? true) : content.enabled };
+    };
     effects.push({ field: 'ENABLED', before: value(current), proposed: value(proposed) });
     if (type === 'AGENT_RELEASE')
       effects.push({ field: 'AGENT_ALIASES', before: { kind: 'UNAVAILABLE' }, proposed: { kind: 'UNCHANGED' } });

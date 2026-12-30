@@ -272,6 +272,12 @@ export function receive(
         throw new MockFailure('请重新检查安装计划', 409);
       const invalid = invalidModelTargets(true);
       const failed = invalid.length > 0;
+      if (!failed && !hasSuccessfulSteps) {
+        for (const item of prepared) {
+          const id = catalog.sealCandidate(item.source, item.inputJson);
+          if (id) item.versionId = id;
+        }
+      }
       const completedResources = failed
         ? prepared.filter((entry) => !entry.dependencies.length).length
         : prepared.length;

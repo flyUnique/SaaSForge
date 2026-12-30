@@ -512,6 +512,7 @@ async function pushRelease(
   await chooseRevision(page, dialog.getByRole('combobox', { name: '已发布版本' }), revision);
   await dialog.getByText('生成发布包并检查依赖').click();
   if (type === '缓存策略') await expect(dialog.getByText(code + ':2', { exact: true })).toBeVisible();
+  if (type === '工作流模板') await expect(dialog.getByText('GRAPH:1', { exact: true })).toBeVisible();
   if (type.startsWith('消息')) {
     const templateRow = dialog.getByRole('row').filter({ hasText: 'MESSAGE_TEMPLATE' });
     await expect(templateRow).toContainText('站内信通道');
@@ -3394,3 +3395,106 @@ for (const global of [false, true])
       await expect(history.getByRole('button', { name: '发布', exact: true })).toBeEnabled();
     }
   );
+
+for (const tenant of [false, true]) {
+  test(
+    '工作流模板发布后以实际版本启动和撤回 · ' + (tenant ? '租户运行保护' : '应用恢复原版'),
+    async ({ consolePage: page }) => {
+      const name = tenant ? '团队申请' : '申请审批',
+        code = tenant ? 'team-request' : 'request-review';
+      const scope = tenant ? '当前租户' : '当前应用';
+      const { main, history, dialog } = await pushRelease(page, '工作流模板', name, code, 1, scope);
+      await history.getByText('刷新').click();
+      await history.getByRole('row').filter({ hasText: code }).getByText('查看').click();
+      if (tenant) {
+        const check = main.getByRole('button', { name: '重新预检' });
+        await check.click();
+        await expect(main).toContainText('待处理依赖 · 目标租户');
+        await expect(main.getByRole('button', { name: '开始安装' })).toBeDisabled();
+        await bindTarget(page, /^owner:tenant:/, '演示租户');
+        await check.click();
+      } else await main.getByText('保存并检查', { exact: true }).click();
+      await main.getByText('开始安装', { exact: true }).click();
+      await main.getByRole('tab', { name: '正式应用' }).click();
+      const preview = main.getByText('预览正式应用');
+      await preview.click();
+      await expect(dialog.getByRole('region', { name: code + ' 的运行时影响' })).toContainText('启用 → 启用');
+      await dialog.getByLabel('操作原因').fill('复核工作流审批版本');
+      const confirm = dialog.getByRole('button', { name: '应用为本地稳定版本' });
+      await expect(confirm).toBeDisabled();
+      await dialog.getByRole('checkbox', { name: '确认替换 ' + code }).check();
+      await confirm.click();
+      const manage = main.getByRole('link', { name: '管理 ' + code });
+      await manage.click();
+      await expect(page).toHaveURL(new RegExp('workflow-templates\\?metadataScope=' + (tenant ? 'TENANT' : 'APP')));
+      const row = main.locator('tr[data-row-key]').filter({ hasText: code });
+      await expect(row).toContainText('已发布 v2');
+      const historyButton = row.getByRole('button', { name: '版本历史' });
+      const version = (n: number) => dialog.getByRole('button', { name: '查看版本 ' + n, exact: true });
+      await historyButton.click();
+      await expect(version(2)).toContainText('当前生效');
+      await version(1).click();
+      await expect(dialog.getByRole('button', { name: '归档', exact: true })).toBeEnabled();
+      await page.keyboard.press('Escape');
+      await expect(historyButton).toBeFocused();
+      const start = page.getByRole('dialog', { name: '启动工作流' });
+      const open = row.getByRole('button', { name: '启动工作流' });
+      await open.click();
+      await start.getByRole('button', { name: '检查版本' }).click();
+      await expect(start).toContainText(name);
+      if (tenant) {
+        await start.getByLabel('title').fill('核对已应用的租户流程');
+        await start.getByRole('button', { name: '确认启动' }).click();
+        await page.getByRole('button', { name: '确定启动' }).click();
+        await expect(start).toContainText('运行 ID 27');
+        await start.getByRole('button', { name: '关闭' }).last().click();
+      } else await page.keyboard.press('Escape');
+      await expect(start).toBeHidden();
+      await expect(open).toBeFocused();
+      await page.goBack();
+      await expect(manage).toBeFocused();
+      await main.getByText('应用历史 · 1 次').click();
+      await main.getByText('预览撤回').click();
+      await expect(dialog.getByRole('region', { name: code + ' 的运行时影响' })).toContainText('启用 → 启用');
+      await dialog.getByLabel('操作原因').fill('核对原有流程是否保留');
+      await dialog.getByRole('button', { name: '确认撤回' }).click();
+      if (tenant) {
+        await expect(dialog).toContainText('仍有运行中的工作流');
+        await expect(dialog.getByLabel('操作原因')).toHaveValue('核对原有流程是否保留');
+        await expect(main).toContainText('应用历史 · 1 次');
+        await page.keyboard.press('Escape');
+        await expect(main.getByRole('button', { name: '预览撤回' })).toBeFocused();
+        await openMenu(page, '/platform/workflow-runs');
+        const running = main
+          .getByRole('row')
+          .filter({ has: page.getByRole('button', { name: '更多操作：运行 27', exact: true }) });
+        await running.getByRole('link', { name: '查看 / 办理' }).click();
+        await main.getByLabel('申请说明').fill('完成版本 2 对应的申请');
+        await main.getByRole('checkbox', { name: '已核对团队信息' }).check();
+        await main.getByRole('button', { name: '提交表单' }).click();
+        await main.getByLabel('审批意见').fill('同意此次申请');
+        await main.getByRole('button', { name: '同意' }).click();
+        await expect(main).toContainText('流程已完成');
+        await main.getByRole('link', { name: '返回运行查询' }).click();
+        await expect(running).toContainText('已完成');
+        await openMenu(page, '/platform/metadata-releases');
+        await history.getByRole('row').filter({ hasText: code }).getByText('查看').click();
+        await main.getByText('应用历史 · 1 次').click();
+        await main.getByText('预览撤回').click();
+        await dialog.getByLabel('操作原因').fill('流程办理完毕，恢复原版');
+        await dialog.getByRole('button', { name: '确认撤回' }).click();
+      }
+      await expect(main).toContainText('已撤回');
+      await openMenu(page, '/platform/workflow-templates');
+      if (tenant) {
+        await choose(page, main.getByRole('combobox', { name: '模板范围' }), '当前租户');
+        await main.getByRole('button', { name: '查询' }).click();
+      }
+      await expect(row).toContainText('已发布 v1');
+      await historyButton.click();
+      await expect(version(1)).toContainText('当前生效');
+      await version(2).click();
+      await expect(dialog).toContainText('已归档');
+    }
+  );
+}

@@ -159,6 +159,7 @@ describe('formal application interaction', () => {
   });
 
   it.each([
+    ['WORKFLOW_INSTALLATION_CHANGED', '工作流模板在安装后已变化，请重新推送发布包并安装。'],
     ['METADATA_APPLICATION_RUNTIME_IMPACT_CHANGED', '运行配置已变化，请重新预览后确认。'],
     ['METADATA_APPLICATION_RUNTIME_IMPACT_UNAVAILABLE', '无法确认运行配置的变化，请检查目标资源后重新预览。']
   ])('keeps the reason and permits a new preview after definitive %s rejection', async (code, message) => {
@@ -401,17 +402,20 @@ describe('formal application interaction', () => {
     await screen.findByText('已撤回');
     expect(screen.queryByRole('link', { name: '管理 sales' })).not.toBeInTheDocument();
   });
-  it('blocks an unavailable native restoration and shows its actual findings', () => {
+  it.each([
+    ['AGENT_NATIVE_RESTORATION_REFERENCED', '该版本仍被别名、其他资源或运行记录引用，请先处理引用后再撤回。'],
+    ['WORKFLOW_TEMPLATE_IN_USE', '该版本仍有运行中的工作流，请先处理相关实例再撤回。']
+  ])('blocks an unavailable native restoration and shows the %s finding', (code, message) => {
     const revert: api.ApplicationRevertItem = { applied: receipt.items[0], expectedCurrent: head, restoreTarget: { kind: 'ABSENT', key },
       restoredDependencies: [], withdrawsCurrent: true, restorationDigest: digest, runtimeImpact: { status: 'UNAVAILABLE', effects: [] },
-      findings: [{ code: 'AGENT_NATIVE_RESTORATION_REFERENCED', resourceKey: 'sales', fieldPath: '$.restore' }] };
+      findings: [{ code, resourceKey: 'sales', fieldPath: '$.restore' }] };
     render(<MetadataApplicationPreviewDrawer preview={{ ...preview, operation: 'REVERT', revertsApplicationId: '900', items: [], reverts: [revert] }}
       pending={false} uncertain={false} onClose={vi.fn()} onConfirm={vi.fn()} onRefresh={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('操作原因'), { target: { value: '恢复原配置' } });
     expect(screen.getByRole('button', { name: '确认撤回' })).toBeDisabled();
     expect(screen.getByText('暂不可恢复')).toBeInTheDocument();
     expect(screen.queryByText('恢复原状态')).not.toBeInTheDocument();
-    expect(screen.getByText('该版本仍被别名、其他资源或运行记录引用，请先处理引用后再撤回。')).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
   });
   it('requires separate confirmations for the same code in different tenant owners', () => {
     const firstOwner = { scope: 'TENANT' as const, appId: '2', tenantId: '11' };

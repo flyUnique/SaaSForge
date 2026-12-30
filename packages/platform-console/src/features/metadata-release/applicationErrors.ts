@@ -1,5 +1,7 @@
 import { ApiError } from '../../shared/api/httpClient';
 const messages: Record<string, string> = {
+  WORKFLOW_TEMPLATE_IN_USE: '该版本仍有运行中的工作流，请先处理相关实例再撤回。',
+  WORKFLOW_INSTALLATION_CHANGED: '工作流模板在安装后已变化，请重新推送发布包并安装。',
   AGENT_NATIVE_RESTORATION_REFERENCED: '该版本仍被别名、其他资源或运行记录引用，请先处理引用后再撤回。',
   METADATA_APPLICATION_HEAD_CHANGED: '本地版本或草稿已变化，请重新预览后确认。',
   METADATA_APPLICATION_ROLLOUT_CHANGED: '放量策略已变化，请重新预览后确认。',

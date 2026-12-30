@@ -33,20 +33,22 @@ export type PlannedWithdrawal = (resourceType: string, versionId: unknown) => bo
 export type Publication = (resolve: ResolveVersion) => {
   versionId: string;
   restore: () => void;
-  verifyRestore?: (withdraws?: PlannedWithdrawal) => void;
+  verifyRestore?: (withdraws?: PlannedWithdrawal, committing?: boolean) => void;
 };
 export type ReleasePort = {
   types: readonly string[];
   canRead?: (scope: string) => boolean;
   sources: (type: string, scope: string, label: string) => ReleaseSource[];
   exportVersion: (root: ReleaseRootInput) => ReleaseSnapshot | Promise<ReleaseSnapshot>;
+  sealCandidate?: (ref: ArtifactRef, inputJson: string) => string;
   bindingCandidates?: (requirement: Requirement) => EnvironmentBindingCandidate[] | undefined;
   local: (ref: ArtifactRef, bindings?: Fields[]) => Head | undefined;
   publication: (
     ref: ArtifactRef,
     inputJson: string,
     bindings: Fields[],
-    reuseDependencies: boolean
+    reuseDependencies: boolean,
+    candidateId?: string
   ) => Publication | undefined;
 };
 

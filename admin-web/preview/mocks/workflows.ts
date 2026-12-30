@@ -10,7 +10,7 @@ const now = () => new Date().toISOString();
 async function view(item: Template) {
   return { ...item, ...(await digests(item)) };
 }
-function publish(item: Template) {
+export function publishWorkflow(item: Template) {
   if (item.status !== 'DRAFT') throw new MockFailure('只能发布草稿');
   const { errors } = validation(item);
   if (errors.length) throw new MockFailure(errors[0].message);
@@ -51,16 +51,18 @@ async function compiledPayload(item: Template) {
   return { ...raw, schemaVersion: 1, release: { authoringDigest, contentHash: await contentDigest(raw) } };
 }
 
+export function archiveWorkflow(catalog: WorkflowCatalog, item: Template) {
+  if (item.status !== 'PUBLISHED') throw new MockFailure('只能归档已发布的工作流模板', 409);
+  if (catalog.hasActive(item))
+    throw new MockFailure('该版本仍有运行中的工作流，暂时无法归档', 409, 'WORKFLOW_TEMPLATE_IN_USE');
+  item.status = 'ARCHIVED';
+  item.updatedAt = now();
+  item.revision = String(Number(item.revision) + 1);
+}
+
 export function createWorkflows(catalog: WorkflowCatalog, tools: WorkflowToolSamples) {
   const { appId, tenantId, runs } = catalog;
-  function archive(item: Template) {
-    if (item.status !== 'PUBLISHED') throw new MockFailure('只能归档已发布的工作流模板', 409);
-    if (catalog.hasActive(item))
-      throw new MockFailure('该版本仍有运行中的工作流，暂时无法归档', 409, 'WORKFLOW_TEMPLATE_IN_USE');
-    item.status = 'ARCHIVED';
-    item.updatedAt = now();
-    item.revision = String(Number(item.revision) + 1);
-  }
+  const archive = (item: Template) => archiveWorkflow(catalog, item);
 
   async function history(request: DemoRequest, versions: Template[], scope: 'APP' | 'TENANT') {
     const payloads = await Promise.all(versions.map(compiledPayload));
@@ -99,7 +101,7 @@ export function createWorkflows(catalog: WorkflowCatalog, tools: WorkflowToolSam
                 reason: published ? undefined : '仅已发布版本可归档'
               }
             ],
-            apply: (action: string) => (action === 'RETIRE' ? archive(item) : publish(item))
+            apply: (action: string) => (action === 'RETIRE' ? archive(item) : publishWorkflow(item))
           };
         });
       },
@@ -146,7 +148,7 @@ export function createWorkflows(catalog: WorkflowCatalog, tools: WorkflowToolSam
         id: catalog.next(),
         metadataScope: scope,
         flowCode,
-        version: (versions[0]?.version ?? 0) + 1,
+        version: catalog.reserveVersion(scope, flowCode),
         revision: '1',
         updatedAt: now(),
         status: 'DRAFT'
@@ -170,7 +172,7 @@ export function createWorkflows(catalog: WorkflowCatalog, tools: WorkflowToolSam
           draft.expectedRevisionDigest !== current.revisionDigest
         )
           throw new MockFailure('草稿已变更，请重新加载', 409);
-        if (action === 'publish') publish(item);
+        if (action === 'publish') publishWorkflow(item);
         else
           Object.assign(item, {
             flowName: draft.flowName,
