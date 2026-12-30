@@ -46,7 +46,7 @@ export function environmentBindingLabel(value: EnvironmentBindingValue): string 
     case 'SIGNING_ENTITY': case 'SIGNING_SIGNER': case 'SIGNING_SEAL': return `签署资源 ${value.resourceId}`;
     case 'MCP_TOOL': case 'MCP_RESOURCE': case 'MCP_RESOURCE_TEMPLATE': case 'MCP_PROMPT': return value.memberCode;
     case 'BUSINESS_REFERENCE': return `${value.namespace} / ${value.key}`;
-    default: return value.code;
+    default: return 'version' in value ? `${value.code} / ${value.version}` : value.code;
   }
 }
 

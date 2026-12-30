@@ -230,6 +230,14 @@ test('资源配置按应用区分摘要，禁止原地改内容，两个同时�
   await put(1, '0', '7200', true, 'GLOBAL');
   const global = first.configuration({ ...selection, profileScope: 'GLOBAL' }).profile;
   expect(second.configuration({ ...selection, profileScope: 'GLOBAL' }).profile).toEqual(global);
+  const profiles = (config: typeof first, scope: string) =>
+    config.releases.sources('SANDBOX_PROFILE', scope, '沙箱配置').find((entry) => entry.code === 'standard')!.versions;
+  expect(profiles(first, 'APP').map((item) => item.label)).toEqual(['standard · v2', 'standard · v1']);
+  expect(profiles(second, 'APP')).toEqual([{ id: b.profile.id, label: 'standard · v1' }]);
+  for (const app of [first, second])
+    expect(profiles(app, 'GLOBAL')).toEqual([{ id: global.id, label: 'standard · v1' }]);
+  expect(() => second.releases.exportVersion('SANDBOX_PROFILE', 'APP', 'standard', String(a.profile.id))).toThrow();
+  expect(() => first.releases.exportVersion('SANDBOX_PROFILE', 'GLOBAL', 'standard', String(a.profile.id))).toThrow();
   expect(second.configuration(selection).profile.ttlSeconds).toBe('3600');
   expect(global.appId).toBeUndefined();
   expect(global.ttlSeconds).toBe('7200');
@@ -364,6 +372,53 @@ function sandboxCredentials(app: Parameters<typeof createCredentialsDemo>[1]) {
     throw new Error('配置操作不应发起后台任务');
   }, app);
 }
+
+test('发布依赖使用目标应用下仍启用的路由与模板，禁止跨应用绑定和导出地址', async () => {
+  const credentials = createCredentialCatalog(['10', '21']);
+  const catalog = createSandboxCatalog();
+  const session = (id: string, canWrite = true) =>
+    createSandboxConfig(sandboxCredentials(credentials.forApp(id)), id, catalog, () => canWrite);
+  const first = session('10'),
+    second = session('21'),
+    readOnly = session('10', false);
+  const [seed] = await Promise.all([first.ready, second.ready, readOnly.ready]);
+  const type = 'SANDBOX_PROVIDER_ROUTE';
+  const artifact = first.releases.exportVersion(type, 'APP', 'local', String(seed.route.id));
+  expect(artifact.payloadJson).not.toContain('127.0.0.1');
+  expect(artifact.contractJson).not.toContain('127.0.0.1');
+  expect(artifact.payloadJson).not.toContain('credentialId');
+  const contract = artifact.contractJson!;
+  const target = (session: typeof first) => session.releases.bindingCandidates(contract);
+  const route = target(first)[0];
+  expect(route).toMatchObject({
+    label: 'local / 1',
+    value: { owner: { scope: 'APP', appId: '10' }, code: 'local', version: '1' }
+  });
+  expect(target(second)[0].value).toMatchObject({ owner: { appId: '21' } });
+  const ref = {
+    key: { resourceType: type, resourceCode: 'local', metadataScope: 'APP' as const, appCode: 'demo' },
+    originDomain: 'metadata',
+    version: '1',
+    portableDigest: '1'.repeat(64)
+  };
+  expect(() => readOnly.releases.publication(ref, artifact.payloadJson, route.value)).toThrow('缺少沙箱配置管理权限');
+  expect(() => first.releases.publication(ref, artifact.payloadJson, target(second)[0].value)).toThrow('相同作用域');
+  const toggle = (enabled: boolean, expectedVersionNo: string) =>
+    first.handle({
+      method: 'PUT',
+      path: '/sandbox/config/templates/base/versions/1',
+      params: new URLSearchParams(),
+      headers: new Headers(),
+      signal: new AbortController().signal,
+      body: { ...seed.template, enabled, expectedVersionNo }
+    });
+  await toggle(false, '1');
+  expect(target(first)).toHaveLength(0);
+  expect(target(second)).toHaveLength(1);
+  await toggle(true, '2');
+  expect(target(first)[0].value).toEqual(route.value);
+  expect(target(first)[0].targetConfigRevision).not.toEqual(route.targetConfigRevision);
+});
 
 test('沙箱路由凭据按应用与全局范围固定，探测限定原模板和路由，发布冲突不占用其他材料', async () => {
   const catalog = createSandboxCatalog();

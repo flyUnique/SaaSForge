@@ -1,4 +1,5 @@
 import { canonicalRouteSnapshot, templateDefinition, profileDefinition, routeDefinition } from './sandboxDefinitions';
+import { createSandboxReleases, sandboxKind } from './sandboxReleases';
 import { historyResult } from './history';
 import { intelligenceAction, type PublicationAccess } from './intelligencePublication';
 import { advance, domainLong, MockFailure, parseExactCommand, type DemoRequest, type Fields } from './runtime';
@@ -195,14 +196,7 @@ export function createSandboxConfig(
     const { path, method, body, params } = request;
     if (path.startsWith('/metadata-changes/SANDBOX_')) {
       const [, , type, code] = path.split('/');
-      const kind =
-        type === 'SANDBOX_TEMPLATE'
-          ? 'templates'
-          : type === 'SANDBOX_PROFILE'
-            ? 'profiles'
-            : type === 'SANDBOX_PROVIDER_ROUTE'
-              ? 'providerRoutes'
-              : undefined;
+      const kind = sandboxKind(type);
       if (!kind) return;
       const scope = params.get('metadataScope');
       if (scope !== 'APP' && scope !== 'GLOBAL') throw new MockFailure('版本不存在', 404);
@@ -302,5 +296,6 @@ export function createSandboxConfig(
       throw new MockFailure('路由绑定的模板版本与所选模板不一致');
     return { template, profile, route };
   }
-  return { ready, handle, configuration };
+  const releases = createSandboxReleases(currentAppId, owner, boundTemplate, checkRoute, canPublish);
+  return { ready, handle, configuration, releases };
 }

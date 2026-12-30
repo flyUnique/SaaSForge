@@ -5,9 +5,9 @@ import { choose, login, openMenu, test, expectReadyButton } from './console';
 test('沙箱配置绑定模板回显，校验与测试执行路由，复制新模板版本并禁用', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/sandbox-configs');
   const main = page.locator('main');
-  const row = main.locator('tr[data-row-key]:visible').first();
   await main.getByRole('tab', { name: '执行路由' }).click();
-  await row.getByText('编辑', { exact: true }).click();
+  const edit = main.getByRole('row').filter({ hasText: 'local' }).getByRole('button', { name: /编辑/ });
+  await edit.click();
   const route = page.getByRole('dialog', { name: '编辑执行路由' });
   await expect(route).toContainText('应用共享 / base / v1');
   await route.getByText('校验配置').click();
@@ -15,7 +15,10 @@ test('沙箱配置绑定模板回显，校验与测试执行路由，复制新�
   await route.getByText('测试连接').click();
   await expect(route).toContainText('OpenSandbox lifecycle API is reachable');
   await route.getByRole('button', { name: '关闭编辑' }).click();
+  await expect(route).toBeHidden();
+  await expect(edit).toBeFocused();
   await main.getByRole('tab', { name: '模板配置' }).click();
+  const row = main.getByRole('row').filter({ hasText: 'base' }).first();
   await row.getByText('新版本', { exact: true }).click();
   const form = page.getByRole('dialog', { name: /新建版本/ });
   await expect(form.locator('#version')).toHaveValue('2');

@@ -281,8 +281,8 @@ export function EnvironmentBindingEditor({ installationId, installation, install
           <Card key={resourceKey} size="small" title={`待处理依赖 · ${resourceKey}`}>
             <Space direction="vertical">
               {issues.map((issue) => <Typography.Text key={`${issue.code}:${issue.fieldPath}`}>
-                {guided ? issueDescription(issue.code) : `${issue.code} · ${issue.fieldPath}`}
-                {guided && <details><summary>查看检查详情</summary>{issue.code} · {issue.fieldPath}</details>}
+                {issueDescription(issue.code)}
+                <details><summary>查看检查详情</summary>{issue.code} · {issue.fieldPath}</details>
               </Typography.Text>)}
             </Space>
           </Card>
@@ -321,7 +321,9 @@ export function EnvironmentBindingEditor({ installationId, installation, install
 
 function issueDescription(code: string) {
   const messages: Record<string, string> = {
-    METADATA_RELEASE_BINDING_REQUIRED: '此依赖尚未绑定，请配置对应的目标数据源。',
+    BINDING_REQUIRED: '此依赖尚未绑定，请选择目标资源并保存绑定修订。',
+    METADATA_RELEASE_BINDING_REQUIRED: '此依赖尚未绑定，请选择目标资源并保存绑定修订。',
+    SANDBOX_ROUTE_BINDING_UNAVAILABLE: '沙箱执行路由或关联模板已变化，请重新选择路由并保存绑定修订。',
     DATA_SOURCE_CONFIG_REVISION_DRIFT: '数据源的固定配置与目标服务当前配置不一致，请确认目标连接配置后重新固定配置。',
     DATA_SOURCE_CONFIG_REVISION_INVALID: '已绑定的数据源配置未通过完整性校验，请重新固定目标配置后检查。',
     EXCHANGE_QUERY_LOGICAL_DATA_SOURCE_MISMATCH: '目标数据源编码与发布包要求不一致，请检查绑定。',

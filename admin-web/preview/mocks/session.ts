@@ -153,8 +153,13 @@ function createSession(tenantId: string) {
       ai.handle,
       createReleases(
         tenantId,
-        createReleaseCatalog(tenant, reports, bi, exchange, () =>
-          catalog.activeForApp(consoleApp.appId).map((row) => String(row.tenantId))
+        createReleaseCatalog(
+          tenant,
+          reports,
+          bi,
+          exchange,
+          () => catalog.activeForApp(consoleApp.appId).map((row) => String(row.tenantId)),
+          sandboxConfig.releases
         ),
         shared.targets,
         operations.enqueue

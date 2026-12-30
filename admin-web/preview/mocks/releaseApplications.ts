@@ -2,10 +2,15 @@ import {
   applicationResourceIdentity,
   type ApplicationResourceKey
 } from '../../../packages/platform-console/src/shared/api/metadataApplicationApi';
+import { sandboxKind } from './sandboxReleases';
 import type { Installation } from './releaseInstallation';
 import { digest, type createReleaseCatalog } from './releaseCatalog';
 import { MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
+function enabledImpact(current: string, proposed: string) {
+  const value = (state: string) => ({ kind: 'BOOLEAN', value: JSON.parse(state).enabled });
+  return { status: 'KNOWN', effects: [{ field: 'ENABLED', before: value(current), proposed: value(proposed) }] };
+}
 const noImpact = { status: 'NOT_APPLICABLE', effects: [] };
 type Catalog = ReturnType<typeof createReleaseCatalog>;
 type Prepared = Installation['prepared'][number];
@@ -51,7 +56,7 @@ async function prepare(catalog: Catalog, prepared: Prepared[], bindings: Fields[
     const current = catalog.local(source);
     const binding = bindings.find((b) => b.logicalKey === entry.bindingKey)?.value as Fields | undefined;
     const reuseDependencies = !entry.dependencies.some((dep) => changing.has(dep.portableDigest));
-    const publish = catalog.publication(source, reuseDependencies, binding);
+    const publish = catalog.publication(source, reuseDependencies, binding, entry.inputJson);
     if (publish) changing.add(source.portableDigest);
     const expectedHead = await head(entry, current);
     const plan = {
@@ -63,7 +68,8 @@ async function prepare(catalog: Catalog, prepared: Prepared[], bindings: Fields[
       dependenciesDigest: await digest(entry.dependencies),
       bindingDigest,
       findings: [],
-      runtimeImpact: noImpact
+      runtimeImpact:
+        current && sandboxKind(entry.resourceType) ? enabledImpact(current.state, entry.inputJson) : noImpact
     };
     changes.push({ entry, plan, current, publish });
   }
@@ -122,7 +128,7 @@ export function createApplications(installations: Installation[], catalog: Catal
     const [, , area, id, action] = path.split('/');
     const revertsApplicationId = area === 'applications' ? id : undefined;
     const installationId = revertsApplicationId ? record(history, (h) => h.applicationId === id).installationId : id;
-    const { installation, context, prepared, bindings, routes } = record(
+    const { installation, context, prepared, bindings, routes, verifyBindings } = record(
       installations,
       (i) => i.installation.installationId === installationId
     );
@@ -155,6 +161,7 @@ export function createApplications(installations: Installation[], catalog: Catal
     )
       throw new MockFailure('本地资源已变化，请重新核对版本', 409, 'METADATA_APPLICATION_HEAD_CHANGED');
     const scope = { installationId, operation, revertsApplicationId };
+    if (!revertsApplicationId) verifyBindings();
     const changes = revertsApplicationId ? [] : await prepare(catalog, prepared, bindings);
     const original = revertsApplicationId ? entries[0].current.items : [];
     const plans = changes.map((change) => change.plan);
@@ -183,7 +190,10 @@ export function createApplications(installations: Installation[], catalog: Catal
           withdrawsCurrent: item.plan.action !== 'REUSE',
           restorationDigest: hash,
           findings: [],
-          runtimeImpact: noImpact,
+          runtimeImpact:
+            sandboxKind(item.plan.resourceType) && item.after.stateJson && item.before.stateJson
+              ? enabledImpact(item.after.stateJson, item.before.stateJson)
+              : noImpact,
           restoredDependencies: []
         }))
       };
@@ -201,6 +211,7 @@ export function createApplications(installations: Installation[], catalog: Catal
     )
       throw new MockFailure('应用预览已失效，请重新预览', 409, 'METADATA_APPLICATION_PREVIEW_EXPIRED');
 
+    if (!revertsApplicationId) verifyBindings();
     const replacements = plans
       .filter((plan) => plan.action === 'REPLACE')
       .map(applicationResourceIdentity)

@@ -476,8 +476,16 @@ test('安装就绪后报表和依赖查询显示最新安装，可从状态返�
   await expectInstalledReport();
 });
 
-async function previewRelease(page: Page, type: string, name: string, code: string, revision = 1, versionLabel = name) {
-  const { main, history, dialog } = await releases(page);
+async function pushRelease(
+  page: Page,
+  type: string,
+  name: string,
+  code: string,
+  revision: number,
+  versionLabel: string
+) {
+  const context = await releases(page);
+  const { main, dialog } = context;
   await main.getByText('创建跨环境发布').click();
   const select = (name: string, value: string) =>
     choose(page, dialog.getByRole('combobox', { name, exact: true }), value);
@@ -494,9 +502,40 @@ async function previewRelease(page: Page, type: string, name: string, code: stri
   await dialog.getByText('推送到目标').click();
   await expect(dialog).toContainText('安装 ID：2');
   await dialog.getByText('关闭', { exact: true }).last().click();
+  await expect(dialog).toBeHidden();
+  return context;
+}
+
+async function previewRelease(
+  page: Page,
+  type: string,
+  name: string,
+  code: string,
+  revision = 1,
+  versionLabel = name,
+  afterPush?: () => Promise<void>
+) {
+  const { main, history, dialog } = await pushRelease(page, type, name, code, revision, versionLabel);
+  if (afterPush) await afterPush();
   await history.getByText('刷新').click();
   await history.getByRole('row').filter({ hasText: code }).getByText('查看').click();
-  await main.getByText('保存并检查', { exact: true }).click();
+  if (type === '沙箱供应商路由') {
+    const check = main.getByRole('button', { name: '重新预检' });
+    await expect(main.getByRole('button', { name: '开始安装' })).toBeDisabled();
+    await check.click();
+    await expect(main).toContainText('需要配置环境依赖');
+    await expect(main).toContainText('此依赖尚未绑定，请选择目标资源并保存绑定修订。');
+    await main.getByRole('button', { name: '修改环境绑定' }).click();
+    const selection = main.getByRole('combobox', { name: /待绑定依赖/ });
+    await selection.press('ArrowDown');
+    await (await selectMenu(page, selection)).getByTitle(/^sandbox\.route\.configuration\./).click();
+    await main.getByRole('radio', { name: 'local / 1' }).check();
+    await main.getByRole('button', { name: '保存绑定修订' }).click();
+    await expect(main).toContainText('环境绑定已变更');
+    await expect(main.getByRole('row').filter({ hasText: '目标版本' })).toContainText('local / 1');
+    await expect(check).toBeFocused();
+    await check.click();
+  } else await main.getByText('保存并检查', { exact: true }).click();
   await main.getByText('开始安装', { exact: true }).click();
   await main.getByRole('tab', { name: '正式应用' }).click();
   await main.getByText('预览正式应用').click();
@@ -509,12 +548,18 @@ for (const [type, code, tab] of [
   ['Agent 技能版本', 'review-checklist', 'Skill 与 MCP'],
   ['Agent 能力', 'document.lookup', '能力与模型'],
   ['Agent 治理策略', 'RUNTIME', '策略与用量'],
+  ['沙箱模板', 'base', '模板配置'],
   ['沙箱配置', 'standard', '资源配置'],
   ['沙箱供应商路由', 'local', '执行路由']
 ]) {
   test('发布结果进入对应管理标签并返回 · ' + type, async ({ consolePage: page }) => {
     const { main, dialog } = await previewRelease(page, type, type + ' · ' + code, code, 1, code);
     await dialog.getByLabel('操作原因').fill('核对管理入口');
+    if (type.startsWith('沙箱')) {
+      await expect(dialog.getByRole('button', { name: '应用为本地稳定版本' })).toBeDisabled();
+      await expect(dialog.getByRole('region', { name: code + ' 的运行时影响' })).toContainText('启用 → 启用');
+      await dialog.getByRole('checkbox', { name: '确认替换 ' + code }).check();
+    }
     await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
     const manage = main.getByRole('link', { name: '管理 ' + code, exact: true });
     await manage.click();
@@ -522,8 +567,52 @@ for (const [type, code, tab] of [
     await page.goBack();
     await expect(main.getByRole('tab', { name: '发布结果' })).toHaveAttribute('aria-selected', 'true');
     await expect(manage).toBeFocused();
+    if (type.startsWith('沙箱')) {
+      await main.getByText('应用历史 · 1 次').click();
+      await main.getByText('预览撤回').click();
+      await expect(dialog.getByRole('region', { name: code + ' 的运行时影响' })).toContainText('启用 → 启用');
+      await dialog.getByLabel('操作原因').fill('还原沙箱配置');
+      await dialog.getByRole('button', { name: '确认撤回' }).click();
+      await expect(main).toContainText('已撤回');
+    }
   });
 }
+
+test('沙箱发布冻结启用状态，应用和撤回都只改变对应固定版本，资源页回显与预览一致', async ({ consolePage: page }) => {
+  const template = page.getByRole('row').filter({ hasText: 'base' });
+  const { main, dialog } = await previewRelease(page, '沙箱模板', '沙箱模板 · base', 'base', 1, 'base', async () => {
+    await openMenu(page, '/platform/sandbox-configs');
+    await template.getByRole('button', { name: /编辑/ }).click();
+    const editor = page.getByRole('dialog', { name: '编辑模板配置' });
+    await expect(editor.locator('#enabled')).toHaveAttribute('aria-checked', 'true');
+    await editor.locator('#enabled').click();
+    await editor.getByRole('button', { name: '发布', exact: true }).click();
+    await page.getByRole('button', { name: '确认发布', exact: true }).click();
+    await expect(editor).toBeHidden();
+    await expect(template).toContainText('禁用');
+    await releases(page);
+  });
+  const impact = dialog.getByRole('region', { name: 'base 的运行时影响' });
+  await expect(impact).toContainText('停用 → 启用');
+  await dialog.getByLabel('操作原因').fill('按原版本恢复模板');
+  await dialog.getByRole('checkbox', { name: '确认替换 base' }).check();
+  await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+  const link = main.getByRole('link', { name: '管理 base' });
+  await link.click();
+  await expect(template).toHaveCount(1);
+  await expect(template).toContainText('启用');
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await main.getByText('应用历史 · 1 次').click();
+  await main.getByText('预览撤回').click();
+  await expect(impact).toContainText('启用 → 停用');
+  await dialog.getByLabel('操作原因').fill('撤回后保留本地停用');
+  await dialog.getByRole('button', { name: '确认撤回' }).click();
+  await expect(main).toContainText('已撤回');
+  await openMenu(page, '/platform/sandbox-configs');
+  await expect(template).toHaveCount(1);
+  await expect(template).toContainText('禁用');
+});
 
 async function applyDataset(page: Page) {
   const { main, dialog } = await previewRelease(page, '数据集', '销售日报', 'SALES_DAILY', 2);

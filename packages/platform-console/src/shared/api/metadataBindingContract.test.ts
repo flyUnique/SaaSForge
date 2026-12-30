@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { parseEnvironmentBindingValue } from './metadataBindingContract';
+import { environmentBindingLabel, parseEnvironmentBindingValue } from './metadataBindingContract';
 
 const owner = { scope: 'APP', appId: '9007199254740993', tenantId: null };
 describe('typed environment binding values', () => {
   it.each(['MODEL_PROFILE', 'CODE_EXECUTOR', 'SANDBOX_PROVIDER', 'SANDBOX_ROUTE', 'AGENT_RELEASE', 'AGENT_CAPABILITY', 'MESSAGE_PROVIDER'])('preserves the exact owned %s deployment', (kind) => {
     const value = { kind, owner, code: 'current-target', version: 'a'.repeat(64) };
-    expect(parseEnvironmentBindingValue(value)).toEqual(value);
+    const parsed = parseEnvironmentBindingValue(value);
+    expect(parsed).toEqual(value);
+    expect(environmentBindingLabel(parsed)).toBe('current-target / ' + value.version);
   });
   it.each(['MCP_TOOL', 'MCP_RESOURCE', 'MCP_RESOURCE_TEMPLATE', 'MCP_PROMPT'])('keeps the exact %s member discovery identity', (kind) => {
     const value = { kind, connectionId: '9007199254740993', discoveryRevision: '9007199254740995', memberCode: 'target-member', schemaDigest: 'a'.repeat(64) };
