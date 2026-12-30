@@ -37,7 +37,7 @@ export function MetadataAppliedResources({ receipt }: { receipt: ApplicationRece
         { title: '资源类型', dataIndex: 'resourceType', width: 140, render: releaseResourceLabel },
         { title: '资源代码', dataIndex: 'resourceCode', ellipsis: true, render: (_, resource) => label(resource, false) },
         { title: '操作', key: 'action', width: 130, render: (_, resource) => {
-          const path = releaseResourceManagementPath(resource.resourceType);
+          const path = releaseResourceManagementPath(resource.resourceType, resource.owner.scope);
           return path ? <ResourceManagementLink path={path} code={label(resource)} entryKey={rowKey(resource)}
             returnTo={location && location.pathname + location.search} /> : '暂无管理入口';
         } }

@@ -482,7 +482,8 @@ async function pushRelease(
   name: string,
   code: string,
   revision: number,
-  versionLabel: string
+  versionLabel: string,
+  scope: '当前应用' | '当前租户'
 ) {
   const context = await releases(page);
   const { main, dialog } = context;
@@ -495,6 +496,7 @@ async function pushRelease(
   const option = (await selectMenu(page, field)).getByTitle(type, { exact: true });
   for (let i = 0; i < 25 && !(await option.count()); i++) await field.press('ArrowDown');
   await option.click();
+  if (scope === '当前租户') await select('资源归属', scope);
   await select('资源', name + ' (' + code + ')');
   await select('已发布版本', versionLabel + ' · v' + revision);
   await dialog.getByText('生成发布包并检查依赖').click();
@@ -513,9 +515,10 @@ async function previewRelease(
   code: string,
   revision = 1,
   versionLabel = name,
-  afterPush?: () => Promise<void>
+  afterPush?: () => Promise<void>,
+  scope: '当前应用' | '当前租户' = '当前应用'
 ) {
-  const { main, history, dialog } = await pushRelease(page, type, name, code, revision, versionLabel);
+  const { main, history, dialog } = await pushRelease(page, type, name, code, revision, versionLabel, scope);
   if (afterPush) await afterPush();
   await history.getByText('刷新').click();
   await history.getByRole('row').filter({ hasText: code }).getByText('查看').click();
@@ -564,6 +567,24 @@ for (const [type, code, tab] of [
     const manage = main.getByRole('link', { name: '管理 ' + code, exact: true });
     await manage.click();
     await expect(main.getByRole('tab', { name: tab, exact: true })).toHaveAttribute('aria-selected', 'true');
+    if (type.startsWith('消息')) {
+      const scope = page.getByRole('combobox', { name: '消息元数据作用域' });
+      await expect(main.locator('.ant-select').filter({ has: scope })).toContainText('当前应用');
+      const history = main
+        .getByRole('row')
+        .filter({ hasText: code })
+        .getByRole('button', { name: type === '消息模板' ? '版本历史' : '版本与发布' });
+      await history.click();
+      await expect(dialog).toContainText('应用范围');
+      await page.keyboard.press('Escape');
+      await expect(history).toBeFocused();
+    }
+    if (type === 'Agent 能力') {
+      const scope = page.getByRole('combobox', { name: '能力范围' });
+      await expect(main.locator('.ant-select').filter({ has: scope })).toContainText('APP');
+      await expect(main.getByRole('row').filter({ hasText: code })).toBeVisible();
+      await expect(main.getByRole('row').filter({ hasText: 'tenant.task.lookup' })).toHaveCount(0);
+    }
     await page.goBack();
     await expect(main.getByRole('tab', { name: '发布结果' })).toHaveAttribute('aria-selected', 'true');
     await expect(manage).toBeFocused();
@@ -577,6 +598,39 @@ for (const [type, code, tab] of [
     }
   });
 }
+
+test('租户模板从应用结果进入同码版本，切换和后退不会混入应用记录', async ({ consolePage: page }) => {
+  const code = 'task-notice';
+  const { main, dialog } = await previewRelease(
+    page,
+    '消息模板',
+    '消息模板 · ' + code,
+    code,
+    1,
+    code,
+    undefined,
+    '当前租户'
+  );
+  await dialog.getByLabel('操作原因').fill('核对租户通知');
+  await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+  const manage = main.getByRole('link', { name: '管理 ' + code });
+  await manage.click();
+  const scope = page.getByRole('combobox', { name: '消息元数据作用域' });
+  const history = main.getByRole('row').filter({ hasText: code }).getByRole('button', { name: '版本历史' });
+  async function verify(label: string) {
+    await history.click();
+    await expect(dialog).toContainText(label + '范围 · 消息模板');
+    await page.keyboard.press('Escape');
+    await expect(history).toBeFocused();
+  }
+  await verify('租户');
+  await choose(page, scope, '当前应用');
+  await verify('应用');
+  await page.goBack();
+  await verify('租户');
+  await page.goBack();
+  await expect(manage).toBeFocused();
+});
 
 test('沙箱发布冻结启用状态，应用和撤回都只改变对应固定版本，资源页回显与预览一致', async ({ consolePage: page }) => {
   const template = page.getByRole('row').filter({ hasText: 'base' });

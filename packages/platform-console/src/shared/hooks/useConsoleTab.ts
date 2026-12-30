@@ -4,20 +4,29 @@ import type { Location, NavigateFunction } from 'react-router-dom';
 
 type TabLocation = Location & { navigate?: NavigateFunction };
 
-// Only a committed router transition changes the active tab. Embedded views have no outlet.
 export function useConsoleTab<T extends string>(allowed: readonly T[], fallback: T) {
+  return useConsoleSelection('tab', allowed, fallback);
+}
+
+// A filter only selects a catalog. App and tenant identity still come from the authenticated session.
+export function useConsoleMetadataScope() {
+  return useConsoleSelection('metadataScope', ['APP', 'TENANT'] as const, 'TENANT');
+}
+
+// Only a committed transition changes the selection. Embedded views have no router outlet.
+function useConsoleSelection<T extends string>(param: string, allowed: readonly T[], fallback: T) {
   const location = useOutletContext<TabLocation | null>();
-  const [selection, setSelection] = useState<{ entry?: string; tab: T }>();
+  const [selection, setSelection] = useState<{ entry?: string; value: T }>();
   const params = new URLSearchParams(location?.search);
-  const requested = selection && selection.entry === location?.key ? selection.tab : params.get('tab');
-  const active = allowed.find(tab => tab === requested) ?? fallback;
-  function select(tab: T) {
-    if (tab === active || !allowed.includes(tab)) return;
+  const requested = selection && selection.entry === location?.key ? selection.value : params.get(param);
+  const active = allowed.find(value => value === requested) ?? fallback;
+  function select(value: T) {
+    if (value === active || !allowed.includes(value)) return;
     if (!location?.navigate) {
-      setSelection({ entry: location?.key, tab });
+      setSelection({ entry: location?.key, value });
       return;
     }
-    params.set('tab', tab);
+    params.set(param, value);
     void location.navigate({ pathname: location.pathname, search: params.toString(), hash: location.hash },
       { state: location.state, preventScrollReset: true });
   }

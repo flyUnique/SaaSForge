@@ -44,7 +44,7 @@ import { restoreAgentThreadCreation } from '../../features/agent-console/agentSe
 import { createIdempotencyKey } from '../../features/agent-console/createIdempotencyKey';
 import { defaultPolicyForm, policyFormValues } from '../../features/agent-console/policyFormValues';
 import { useAuth } from '../../features/auth/AuthProvider';
-import { useConsoleTab } from '../../shared/hooks/useConsoleTab';
+import { useConsoleMetadataScope, useConsoleTab } from '../../shared/hooks/useConsoleTab';
 import { canWriteSkillScope } from '../../features/agent-console/skillAccess';
 import { useAgentConsoleData } from '../../features/agent-console/useAgentConsoleData';
 import { agentConsoleAccess, agentConsoleTabs, type AgentConsoleAccess } from '../../features/agent-console/agentConsoleAccess';
@@ -92,7 +92,8 @@ function AgentConsoleSession({ access, directories, tabs }: {
   const { canReadRun, canRun, canCancel, canReadApproval, canDecide } = access;
   const canStart = canRun && access.canDefinitions;
   const [tab, setTab] = useConsoleTab(tabs, tabs[0]);
-  const [scope, setScope] = useState<AgentMetadataScope>('TENANT');
+  const [capabilityScope, setCapabilityScope] = useConsoleMetadataScope();
+  const [editorScope, setEditorScope] = useState<AgentMetadataScope>('TENANT');
   const [runStatuses, setRunStatuses] = useState<AgentRunStatus[]>([
     'QUEUED',
     'RUNNING',
@@ -139,7 +140,7 @@ function AgentConsoleSession({ access, directories, tabs }: {
     access,
     tab,
     // A runtime capability policy can target all versions visible to this tenant.
-    capabilityScope: policyEditor ? 'TENANT' : scope,
+    capabilityScope: policyEditor ? 'TENANT' : agentCreate || skillCreate ? editorScope : capabilityScope,
     runStatuses,
     agentEditor: Boolean(agentCreate && agentCreate.mode !== 'alias'),
     skillEditor: Boolean(skillCreate),
@@ -385,7 +386,7 @@ function AgentConsoleSession({ access, directories, tabs }: {
                 onStudio={(id) => navigate(`/platform/agents/${id}/studio`)}
                 onOpen={(id) => void openDefinition(id)}
                 onCreate={(mode, definition) => {
-                  setScope(definition?.metadataScope ?? 'TENANT');
+                  setEditorScope(definition?.metadataScope ?? 'TENANT');
                   setAgentCreate({ mode, definition });
                 }}
               />
@@ -400,8 +401,8 @@ function AgentConsoleSession({ access, directories, tabs }: {
               <CapabilitiesPanel
                 list={data.capabilities}
                 models={data.models}
-                metadataScope={scope}
-                onScope={setScope}
+                metadataScope={capabilityScope}
+                onScope={setCapabilityScope}
               />
             )
           },
@@ -414,7 +415,7 @@ function AgentConsoleSession({ access, directories, tabs }: {
                 skills={access.canSkills ? data.skills : undefined}
                 mcp={access.canMcp ? data.mcp : undefined}
                 onCreateSkill={(skill) => {
-                  setScope(skill?.metadataScope ?? 'TENANT');
+                  setEditorScope(skill?.metadataScope ?? 'TENANT');
                   setSkillCreate({ skill });
                 }}
                 onSkill={setSkillId}
@@ -460,7 +461,7 @@ function AgentConsoleSession({ access, directories, tabs }: {
       ) : null}
       <AgentCreateDrawer
         referencesFooter={referencesFooter}
-        onScopeChange={setScope}
+        onScopeChange={setEditorScope}
         open={Boolean(agentCreate)}
         mode={agentCreate?.mode ?? 'create'}
         definition={agentCreate?.definition}
@@ -474,7 +475,7 @@ function AgentConsoleSession({ access, directories, tabs }: {
       <SkillCreateDrawer
         allowApp={canWriteSkillScope(auth, 'APP')}
         referencesFooter={referencesFooter}
-        onScopeChange={setScope}
+        onScopeChange={setEditorScope}
         open={Boolean(skillCreate)}
         mode={skillCreate?.skill ? 'release' : 'create'}
         skill={skillCreate?.skill}

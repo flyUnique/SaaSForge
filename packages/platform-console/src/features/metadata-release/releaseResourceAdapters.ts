@@ -58,7 +58,15 @@ const managementPaths: Readonly<Record<string, string>> = {
   SANDBOX_PROVIDER_ROUTE: '/platform/sandbox-configs?tab=providerRoutes'
 };
 
-export function releaseResourceManagementPath(type: string): string | undefined { return managementPaths[type]; }
+export function releaseResourceManagementPath(type: string, scope?: ArtifactKey['metadataScope']): string | undefined {
+  const path = managementPaths[type];
+  if (scope !== 'APP' && scope !== 'TENANT') return path;
+  if (type === 'WORKFLOW_TEMPLATE') return path + '?metadataScope=' + scope;
+  if (type === 'MESSAGE_TEMPLATE' || type === 'MESSAGE_EVENT_RULE' || type === 'AGENT_CAPABILITY') {
+    return path + '&metadataScope=' + scope;
+  }
+  return path;
+}
 
 export function releaseResourceLabel(resourceType: string): string {
   return releaseResourceLabels[resourceType] ?? resourceType;

@@ -46,7 +46,7 @@ import {
 import type { ColumnsType } from 'antd/es/table';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
-import { useConsoleTab } from '../../shared/hooks/useConsoleTab';
+import { useConsoleMetadataScope, useConsoleTab } from '../../shared/hooks/useConsoleTab';
 import { useDrawerFocusReturn } from '../../shared/hooks/useDrawerFocusReturn';
 import { restoreOverlayFocus } from '../../shared/utils/overlayFocus';
 import { useMemo, useRef, useState } from 'react';
@@ -54,7 +54,6 @@ import type { ReactNode } from 'react';
 
 import type {
   MessageChannel,
-  NotificationMetadataOwnerScope,
   MessageChannelAccount,
   MessageChannelAccountStatus,
   MessageDelivery,
@@ -118,7 +117,7 @@ export function MessagesPage({
   const visibleTabKeys = useMemo(() => new Set(allowedTabs), [allowedTabs]);
   const firstVisibleTab = allowedTabs[0] ?? 'send-records';
   const [activeTab, setActiveTab] = useConsoleTab<MessagePageTabKey>(allowedTabs, firstVisibleTab);
-  const [metadataOwnerScope, setMetadataOwnerScope] = useState<NotificationMetadataOwnerScope>('TENANT');
+  const [metadataOwnerScope, setMetadataOwnerScope] = useConsoleMetadataScope();
   const {
     deliveryListError,
     deliveryDetailError,
