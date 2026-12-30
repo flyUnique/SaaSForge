@@ -35,28 +35,8 @@ type Props = {
   onValidityChange?: (valid: boolean) => void;
 };
 export function FileParseFlowBindingEditor(props: Props) {
-  return <BindingEditor key={props.value.type} {...props} />;
-}
-function BindingEditor({
-  label,
-  title,
-  value,
-  onChange,
-  providers = [],
-  disabled,
-  primitiveOnly,
-  schema,
-  onValidityChange
-}: Props) {
-  const [referenceValid, setReferenceValid] = useState(true),
-    [contentValid, setContentValid] = useState(true);
-  const notify = useRef(onValidityChange);
-  notify.current = onValidityChange;
-  const bindingValid = referenceValid && contentValid;
-  useEffect(() => notify.current?.(bindingValid), [bindingValid]);
+  const { label, title, value, onChange, disabled, primitiveOnly } = props;
   const discardDraft = useFlowBindingDraftChange();
-  const jsonDraft = useFlowJsonDraft(`${label}:value`),
-    defaultDraft = useFlowJsonDraft(`${label}:default`);
   return (
     <Space
       className="file-parse-flow-binding"
@@ -92,95 +72,117 @@ function BindingEditor({
           );
         }}
       />
-      {value.type === 'EVAL' ? (
-        <FileParseEvalEditor
-          label={label}
-          value={value}
-          onChange={onChange}
-          providers={providers}
-          disabled={disabled}
-          onValidityChange={setContentValid}
-        />
-      ) : value.type === 'CONSTANT' ? (
-        schema ? (
-          <JsonSchemaValueEditor
-            layout="stacked"
-            schema={schema}
-            label={`${label} 常量`}
-            {...jsonDraft}
-            value={value.value.literal}
-            onChange={(source) =>
-              onChange({ ...value, value: parseJsonSource(source) })
-            }
-            disabled={disabled}
-            onValidityChange={setContentValid}
-          />
-        ) : (
-          <JsonValueEditor
-            mode="source"
-            layout="stacked"
-            label={`${label} 常量`}
-            {...jsonDraft}
-            value={value.value.literal}
-            onChange={(source) =>
-              onChange({ ...value, value: parseJsonSource(source) })
-            }
-            disabled={disabled}
-            onValidityChange={setContentValid}
-          />
-        )
-      ) : (
-        <Space direction="vertical" style={{ width: '100%' }}>
-          <FileParseFlowReferencePicker
-            label={label}
-            value={value}
-            disabled={disabled}
-            onChange={onChange}
-            onValidityChange={setReferenceValid}
-          />
-          <Space wrap>
-            <Typography.Text>允许缺失（必须提供默认值）</Typography.Text>
-            <Switch
-              aria-label={`${label} 允许缺失`}
-              checked={value.optional === true}
-              disabled={disabled}
-              onChange={(optional) => {
-                setContentValid(true);
-                defaultDraft.onDraftChange(undefined);
-                const rest = { ...value };
-                delete rest.default;
-                delete rest.optional;
-                onChange(
-                  optional
-                    ? {
-                        ...rest,
-                        optional: true,
-                        default: parseJsonSource('null')
-                      }
-                    : rest
-                );
-              }}
-            />
-          </Space>
-          {value.optional ? (
-            <JsonValueEditor
-              mode="source"
-              layout="stacked"
-              label={`${label} 默认值`}
-              {...defaultDraft}
-              value={value.default?.literal ?? 'null'}
-              disabled={disabled}
-              onChange={(source) =>
-                onChange({ ...value, default: parseJsonSource(source) })
-              }
-              onValidityChange={setContentValid}
-            />
-          ) : null}
-        </Space>
-      )}
+      {/* Reset drafts and validation on a type change without replacing the focused picker. */}
+      <BindingFields key={value.type} {...props} />
     </Space>
   );
 }
+
+function BindingFields({
+  label,
+  value,
+  onChange,
+  providers = [],
+  disabled,
+  schema,
+  onValidityChange
+}: Props) {
+  const [referenceValid, setReferenceValid] = useState(true),
+    [contentValid, setContentValid] = useState(true);
+  const notify = useRef(onValidityChange);
+  notify.current = onValidityChange;
+  const bindingValid = referenceValid && contentValid;
+  useEffect(() => notify.current?.(bindingValid), [bindingValid]);
+  const jsonDraft = useFlowJsonDraft(`${label}:value`),
+    defaultDraft = useFlowJsonDraft(`${label}:default`);
+  return value.type === 'EVAL' ? (
+    <FileParseEvalEditor
+      label={label}
+      value={value}
+      onChange={onChange}
+      providers={providers}
+      disabled={disabled}
+      onValidityChange={setContentValid}
+    />
+  ) : value.type === 'CONSTANT' ? (
+    schema ? (
+      <JsonSchemaValueEditor
+        layout="stacked"
+        schema={schema}
+        label={`${label} 常量`}
+        {...jsonDraft}
+        value={value.value.literal}
+        onChange={(source) =>
+          onChange({ ...value, value: parseJsonSource(source) })
+        }
+        disabled={disabled}
+        onValidityChange={setContentValid}
+      />
+    ) : (
+      <JsonValueEditor
+        mode="source"
+        layout="stacked"
+        label={`${label} 常量`}
+        {...jsonDraft}
+        value={value.value.literal}
+        onChange={(source) =>
+          onChange({ ...value, value: parseJsonSource(source) })
+        }
+        disabled={disabled}
+        onValidityChange={setContentValid}
+      />
+    )
+  ) : (
+    <Space direction="vertical" style={{ width: '100%' }}>
+      <FileParseFlowReferencePicker
+        label={label}
+        value={value}
+        disabled={disabled}
+        onChange={onChange}
+        onValidityChange={setReferenceValid}
+      />
+      <Space wrap>
+        <Typography.Text>允许缺失（必须提供默认值）</Typography.Text>
+        <Switch
+          aria-label={`${label} 允许缺失`}
+          checked={value.optional === true}
+          disabled={disabled}
+          onChange={(optional) => {
+            setContentValid(true);
+            defaultDraft.onDraftChange(undefined);
+            const rest = { ...value };
+            delete rest.default;
+            delete rest.optional;
+            onChange(
+              optional
+                ? {
+                    ...rest,
+                    optional: true,
+                    default: parseJsonSource('null')
+                  }
+                : rest
+            );
+          }}
+        />
+      </Space>
+      {value.optional ? (
+        <JsonValueEditor
+          mode="source"
+          layout="stacked"
+          label={`${label} 默认值`}
+          {...defaultDraft}
+          value={value.default?.literal ?? 'null'}
+          disabled={disabled}
+          onChange={(source) =>
+            onChange({ ...value, default: parseJsonSource(source) })
+          }
+          onValidityChange={setContentValid}
+        />
+      ) : null}
+    </Space>
+  );
+}
+
 export function FileParseNamedBindings({
   label,
   value,

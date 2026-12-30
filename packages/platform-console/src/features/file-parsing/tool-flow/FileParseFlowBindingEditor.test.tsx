@@ -106,6 +106,57 @@ it('validates bounded array positions against the source Schema', () => {
   expect(screen.getByRole('alert')).toHaveTextContent('路径不在声明 Schema 内');
 });
 
+it('retains the binding picker when switching from an invalid reference to an expression and back', async () => {
+  const valid = vi.fn();
+  function Harness() {
+    const [value, setValue] = useState<FileParseFlowBinding>({
+      type: 'REFERENCE',
+      from: 'STAGE_INPUT',
+      pointer: '/pages/2'
+    });
+    return (
+      <FlowBindingSchemaContext.Provider
+        value={{
+          stageInput: {
+            type: 'object',
+            properties: {
+              pages: { type: 'array', maxItems: 2, items: { type: 'string' } }
+            }
+          },
+          nodes: [],
+          loops: [],
+          outputs: {}
+        }}
+      >
+        <FileParseFlowBindingEditor
+          label="输入"
+          value={value}
+          onChange={setValue}
+          onValidityChange={valid}
+        />
+      </FlowBindingSchemaContext.Provider>
+    );
+  }
+  render(<Harness />);
+  const picker = screen.getByRole('combobox', { name: '输入 绑定类型' });
+  expect(valid).toHaveBeenLastCalledWith(false);
+  for (const option of ['表达式', '引用数据']) {
+    picker.focus();
+    fireEvent.mouseDown(picker);
+    fireEvent.click(
+      await screen.findByText(option, {
+        selector: '.ant-select-item-option-content'
+      })
+    );
+    expect(picker).toHaveFocus();
+    expect(screen.getByRole('combobox', { name: '输入 绑定类型' })).toBe(
+      picker
+    );
+    expect(screen.queryByText('路径不在声明 Schema 内')).toBeNull();
+  }
+  expect(valid).toHaveBeenLastCalledWith(true);
+});
+
 it('keeps an inaccessible reference invalid even when its optional default is valid JSON', () => {
   const valid = vi.fn();
   render(

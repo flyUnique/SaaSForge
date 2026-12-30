@@ -136,7 +136,10 @@ test('Flow 预览拒绝把固定值当作表达式，选择已注册的布尔表
   await fields.fill('sources');
   await expect(page.locator('.ant-select-dropdown:visible')).toContainText('sources');
   await fields.press('Escape');
-  await choose(page, flow.getByRole('combobox', { name: 'Tool 输入 value 绑定类型' }), '固定值');
+  const binding = flow.getByRole('combobox', { name: 'Tool 输入 value 绑定类型' });
+  await choose(page, binding, '固定值');
+  await expect(binding).toBeFocused({ timeout: 2400 });
+  await expect(binding).toBeInViewport();
   await button('按 Schema 重新填写 Tool 输入 value 常量').click();
   const flag = flow.getByRole('switch', { name: 'Tool 输入 value 常量' });
   await flag.click();
@@ -144,7 +147,8 @@ test('Flow 预览拒绝把固定值当作表达式，选择已注册的布尔表
   await preview.click();
   await expect(flow).toContainText('必须绑定 BOOLEAN 表达式');
   await expect(flow).not.toContainText('编译预览通过');
-  await choose(page, flow.getByRole('combobox', { name: 'Tool 输入 value 绑定类型' }), '表达式');
+  await choose(page, binding, '表达式');
+  await expect(binding).toBeFocused({ timeout: 2400 });
   const source = flow.getByRole('textbox', { name: 'Tool 输入 value 表达式', exact: true });
   await expect(source).toHaveValue('true');
   await expect(flow).toContainText('AVIATOR/1/SAFE_V1');
@@ -1059,11 +1063,14 @@ test('数组位置无效时切到表达式释放原引用错误，切回不带�
   await expect(preview).toBeDisabled({ timeout: 2000 });
   const kind = flow.getByRole('combobox', { name: 'Tool 输入 value 绑定类型' });
   await choose(page, kind, '表达式');
+  await expect(kind).toBeFocused({ timeout: 2400 });
+  await expect(kind).toBeInViewport();
   await expect(index).toBeHidden();
   await expect(preview).toBeEnabled({ timeout: 2300 });
   await preview.click();
   await expect(flow).toContainText('编译预览通过');
   await choose(page, kind, '引用数据');
+  await expect(kind).toBeFocused({ timeout: 2400 });
   await expect(index).toBeHidden();
   await sourceIndex(page, flow, 'Tool 输入 value');
   await expect(preview).toBeEnabled();
