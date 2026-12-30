@@ -123,11 +123,7 @@ export function createReleases(
           params
         );
       const entry = record(installations, (i) => i.installation.installationId === id);
-      if (
-        action === 'bindings' &&
-        method === 'POST' &&
-        !['RECEIVED', 'BINDING_REQUIRED', 'READY_TO_INSTALL'].includes(entry.installation.state)
-      ) {
+      if (action === 'bindings' && method === 'POST' && entry.requiresVariant()) {
         const bundle = record(bundles, (b) => b.bundleId === entry.installation.bundleId);
         const variant = receive(bundle, String(installations.length + 1), tenantId, enqueue, catalog);
         variant.bindings.push(

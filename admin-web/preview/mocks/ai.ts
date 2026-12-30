@@ -1,3 +1,4 @@
+import { createModelBindings } from './modelBindings';
 import { isPositiveInt32 } from '../../../packages/platform-console/src/shared/utils/int32';
 import {
   advance,
@@ -253,7 +254,7 @@ export function createAiCatalog(appId: string, gateway: AiModelConfig[]) {
     const updated = action ? { ...current, enabled: action === 'enable' } : { ...current, ...body };
     return store(updated, action?.toUpperCase() ?? 'UPDATE', current);
   }
-  return { handle, profiles, prompts: createPromptCatalog(appId) };
+  return { handle, profiles, appId, prompts: createPromptCatalog(appId) };
 }
 
 export function createAi(tenantId: string, catalog: ReturnType<typeof createAiCatalog>, canPublish: PublicationAccess) {
@@ -269,6 +270,7 @@ export function createAi(tenantId: string, catalog: ReturnType<typeof createAiCa
   return {
     handle,
     profiles: catalog.profiles,
+    modelBindings: createModelBindings(catalog.appId, catalog.profiles, canPublish),
     trace: invocations.trace,
     extractionProfiles: prompts.extractionProfiles,
     debugTemplate: prompts.debugTemplate

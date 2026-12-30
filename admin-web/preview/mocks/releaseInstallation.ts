@@ -53,9 +53,26 @@ export function receive(
     // A data source uses a sealed configuration revision, checked by its own candidate review.
     if (requirement.kind === 'EXCHANGE_DATA_SOURCE') return;
     if (candidateFor(requirement, binding.value)?.targetConfigRevision === binding.targetConfigRevision) return;
+    if (requirement.kind === 'MODEL_PROFILE') return 'RELEASE_TARGET_MODEL_CHANGED';
     return requirement.kind === 'SANDBOX_ROUTE'
       ? 'SANDBOX_ROUTE_BINDING_UNAVAILABLE'
       : 'RELEASE_TARGET_BINDING_CHANGED';
+  }
+  // The directory includes managed profiles, but both native publication contracts
+  // accept deployment models only. A package with dependencies is checked at preparation.
+  function invalidModelTargets(withDependencies: boolean) {
+    const managed = new Set(
+      bindings
+        .filter(({ value }) => {
+          const model = value as Fields;
+          return model.kind === 'MODEL_PROFILE' && (model.owner as Fields).scope !== 'GLOBAL';
+        })
+        .map((row) => row.logicalKey)
+    );
+    return prepared.filter(
+      (item) =>
+        Boolean(item.dependencies.length) === withDependencies && item.bindingKeys.some((key) => managed.has(key))
+    );
   }
   function verifyBindings() {
     for (const requirement of environmentRequirements) {
@@ -116,6 +133,7 @@ export function receive(
     };
   }
   const jobs = new Map<unknown, Fields>();
+  let hasSuccessfulSteps = false;
   function transition(state: string) {
     installation.state = state;
     installation.versionNo = String(Number(installation.versionNo) + 1);
@@ -172,6 +190,10 @@ export function receive(
         const code = bindingIssue(requirement);
         return code ? [{ code, resourceKey: requirement.logicalKey, fieldPath: 'value' }] : [];
       });
+      if (!issues.length)
+        for (const { resourceType } of invalidModelTargets(false)) {
+          issues.push({ code: resourceType + '_TARGET_INVALID', resourceKey: resourceType, fieldPath: '$.payload' });
+        }
       installation.planRevision = advance(installation.planRevision, installation.planRevision);
       // A new plan owns new candidates. Continuing the same plan keeps its review.
       for (const item of prepared) item.bindingDigest = installation.bindingSetDigest;
@@ -201,7 +223,13 @@ export function receive(
           candidate.inputJson
         ]);
       }
-      transition(issues.length ? 'BINDING_REQUIRED' : 'READY_TO_INSTALL');
+      transition(
+        !issues.length
+          ? 'READY_TO_INSTALL'
+          : issues.some((issue) => issue.code.includes('BINDING'))
+            ? 'BINDING_REQUIRED'
+            : 'BLOCKED'
+      );
       return digest([installation.planRevision, installation.bindingSetDigest]).then((hash) => {
         installation.planDigest = hash;
         return { ...installation, validationReport: { issues, evidenceDigest: hash } };
@@ -242,13 +270,20 @@ export function receive(
         installation.planRevision !== body.planRevision
       )
         throw new MockFailure('请重新检查安装计划', 409);
+      const invalid = invalidModelTargets(true);
+      const failed = invalid.length > 0;
+      const completedResources = failed
+        ? prepared.filter((entry) => !entry.dependencies.length).length
+        : prepared.length;
+      if (completedResources > 0) hasSuccessfulSteps = true;
       const expiresAt = new Date(Date.now() + 600_000).toISOString();
       for (const candidate of candidates) candidate.validationExpiresAt = expiresAt;
       const rejected = candidates.some((c) => c.review.state === 'REJECTED');
       const pending = candidates.some((c) => c.review.state !== 'APPROVED');
-      if (!pending && !rejected) routes.forEach((route) => route.seal());
-      transition(rejected ? 'BLOCKED' : pending ? 'APPROVAL_REQUIRED' : 'READY');
-      if (!pending) installation.publicationStatus = routes.length ? 'PENDING_ACTIVATION' : 'PENDING_APPLICATION';
+      if (!failed && !pending && !rejected) routes.forEach((route) => route.seal());
+      transition(failed ? 'FAILED' : rejected ? 'BLOCKED' : pending ? 'APPROVAL_REQUIRED' : 'READY');
+      if (!failed && !pending)
+        installation.publicationStatus = routes.length ? 'PENDING_ACTIVATION' : 'PENDING_APPLICATION';
       const { planRevision, state } = installation;
       const job = enqueue(
         'METADATA_RELEASE_INSTALL',
@@ -258,10 +293,11 @@ export function receive(
           installationId,
           planRevision,
           state,
-          completedResources: prepared.length,
-          totalResources: prepared.length
+          completedResources,
+          totalResources: prepared.length,
+          ...(failed ? { issues: invalid.map(({ resourceType }) => resourceType + '_TARGET_INVALID') } : {})
         },
-        'SUCCEEDED',
+        failed ? 'FAILED' : 'SUCCEEDED',
         { planRevision }
       );
       const receipt = { installationId, jobId: job.jobId, status: job.status };
@@ -269,6 +305,8 @@ export function receive(
       return receipt;
     }
   }
-  return { handle, installation, context, prepared, routes, bindings, verifyBindings };
+  const requiresVariant = () =>
+    installation.state === 'INSTALLING' || installation.state === 'READY' || hasSuccessfulSteps;
+  return { handle, installation, context, prepared, routes, bindings, verifyBindings, requiresVariant };
 }
 export type Installation = ReturnType<typeof receive>;

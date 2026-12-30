@@ -34,7 +34,7 @@ export type EnvironmentBindingEditorProps = {
   requirements?: EnvironmentDependencyView[];
   onInstallationVariant?: (installationId: string) => void;
   onInstallSubmitted?: () => void;
-  onPreflight?: (plan: PreflightView) => void;
+  onPreflight?: (plan?: PreflightView) => void;
 };
 
 export function EnvironmentBindingEditor({ installationId, installation, installTaskFailed = false, installationStarted = false, requirements, onInstallationVariant, onInstallSubmitted, onPreflight }: EnvironmentBindingEditorProps) {
@@ -167,6 +167,7 @@ export function EnvironmentBindingEditor({ installationId, installation, install
         setBindingChanged(true);
         setPreflight(undefined);
         setState('RECEIVED');
+        onPreflight?.();
       } catch (caught) {
         if (sequence === requestSeq.current) setError(messageOf(caught, '环境绑定保存失败'));
       } finally {
@@ -334,6 +335,10 @@ function issueDescription(code: string) {
     BINDING_REQUIRED: '此依赖尚未绑定，请选择目标资源并保存绑定修订。',
     METADATA_RELEASE_BINDING_REQUIRED: '此依赖尚未绑定，请选择目标资源并保存绑定修订。',
     RELEASE_TARGET_BINDING_CHANGED: '目标资源的权限或配置已变化，请刷新候选后重新绑定并预检。',
+    AGENT_RELEASE_TARGET_INVALID: 'Agent 版本未通过目标检查。请确认绑定的是部署模型，并核对目标定义和引用版本。',
+    AI_PROMPT_TARGET_INVALID: '提示词版本未通过目标检查。请确认绑定的是部署模型，并核对输出额度和所需权限。',
+    RELEASE_TARGET_MODEL_UNAVAILABLE: '目标模型不可用。请核对模型权限、输入类型和额度，重新选择可用模型。',
+    RELEASE_TARGET_MODEL_CHANGED: '目标模型配置已变化，请重新选择模型并保存绑定修订后再预检。',
     SANDBOX_ROUTE_BINDING_UNAVAILABLE: '沙箱执行路由或关联模板已变化，请重新选择路由并保存绑定修订。',
     DATA_SOURCE_CONFIG_REVISION_DRIFT: '数据源的固定配置与目标服务当前配置不一致，请确认目标连接配置后重新固定配置。',
     DATA_SOURCE_CONFIG_REVISION_INVALID: '已绑定的数据源配置未通过完整性校验，请重新固定目标配置后检查。',

@@ -7,6 +7,7 @@ import { createAgentCatalog, type AgentContext } from './agentCatalog';
 import { createPolicyReleases } from './agentPolicyReleases';
 import { createAgentPolicies } from './agentPolicies';
 import { createSkillReleases } from './agentSkillReleases';
+import { createAgentReleases } from './agentReleases';
 import { createAgentSkills } from './agentSkills';
 import { createAgentStudio } from './agentStudio';
 import type { McpCredentials } from './agentMcpCredentials';
@@ -46,6 +47,7 @@ export function createAgents(
     }
   }
   const releases = [
+    createAgentReleases(catalog, ai.modelBindings, runs, policies),
     createPolicyReleases(catalog, policies),
     createSkillReleases(catalog, skills, resources, permissions),
     createCapabilityReleases(catalog, resources, permissions, (version, withdraws) =>

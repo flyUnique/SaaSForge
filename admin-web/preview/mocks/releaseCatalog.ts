@@ -35,8 +35,7 @@ const templates: Record<string, string> = {
   DOCUMENT_TEMPLATE: 'SERVICE_DOC',
   CONTRACT_TEMPLATE: 'SERVICE',
   IAM_INITIALIZATION_TEMPLATE: 'standard',
-  AI_PROMPT: 'document-summary',
-  AGENT_RELEASE: 'document-reviewer'
+  AI_PROMPT: 'document-summary'
 };
 const types = [
   'REPORT_VERSION',

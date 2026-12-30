@@ -3083,3 +3083,116 @@ test('Skill 的 MCP 资源与 Prompt 分别绑定，重新发现后需要分别�
   await main.getByText('预览正式应用').click();
   await expect(section).toContainText('复用已有版本');
 });
+
+async function previewAgent(page: Page, name: string, code: string, tenant = false, revision = 1) {
+  const { main, dialog, history } = await pushRelease(
+    page,
+    'Agent 发布版本',
+    name,
+    code,
+    revision,
+    tenant ? '当前租户' : '当前应用'
+  );
+  await history.getByText('刷新').click();
+  await history.getByRole('row').filter({ hasText: code }).getByText('查看').click();
+  const check = main.getByRole('button', { name: '重新预检' });
+  await check.click();
+  await expect(main).toContainText('待处理依赖 · 模型档案');
+  if (!tenant) {
+    await bindTarget(page, /^agent\.release\.model\./, 'balanced / demo-chat');
+    await check.click();
+    await expect(main).toContainText('已阻断');
+    await expect(main).toContainText('Agent 版本未通过目标检查。请确认绑定的是部署模型');
+    await expect(main.getByRole('button', { name: '开始安装' })).toBeDisabled();
+    const edit = main.getByRole('button', { name: '修改环境绑定' });
+    await edit.click();
+    await expect(main.getByRole('radio', { name: 'balanced / demo-chat' })).toBeChecked();
+    await main.getByRole('button', { name: '加载更多候选' }).click();
+    await expect(main.getByRole('radio')).toHaveCount(40);
+    await main.getByRole('radio', { name: 'compact / demo-small' }).check();
+    await main.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(edit).toBeFocused();
+    await expect(main.getByRole('row').filter({ hasText: '目标版本' })).toContainText('balanced / 1');
+    await expect(main.getByRole('button', { name: '开始安装' })).toBeDisabled();
+  }
+  await bindTarget(page, /^agent\.release\.model\./, 'compact / demo-small');
+  await expect(page).toHaveURL(/installations\/2$/);
+  await expect(main).not.toContainText('已阻断');
+  if (tenant) await bindTarget(page, /^owner:tenant:/, '演示租户');
+  await check.click();
+  await main.getByRole('button', { name: '开始安装' }).click();
+  await main.getByRole('tab', { name: '正式应用' }).click();
+  await main.getByText('预览正式应用').click();
+  return { main, dialog };
+}
+
+test('Agent 发布版本选择实际模型并保留原别名，撤回后旧模型重新发布', async ({ consolePage: page }) => {
+  const code = 'document-reviewer';
+  const { main, dialog } = await previewAgent(page, '资料核对助手', code);
+  await expect(dialog).toContainText('替换当前版本');
+  await dialog.getByLabel('操作原因').fill('改用轻量模型核对清单');
+  await dialog.getByRole('checkbox', { name: '确认替换 ' + code }).check();
+  await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+  await main.getByRole('link', { name: '管理 ' + code }).click();
+  await expect(main.getByRole('tab', { name: '定义与发布' })).toHaveAttribute('aria-selected', 'true');
+  const item = main.locator('tr[data-row-key]:visible').filter({ hasText: code });
+  const view = item.getByRole('button', { name: '查看', exact: true });
+  await view.click();
+  const rows = dialog.locator('tr[data-row-key]:visible');
+  await expect(rows.filter({ hasText: 'compact' })).toContainText('已发布');
+  await expect(rows.filter({ hasText: 'balanced' })).toContainText('已发布');
+  await expect(rows.filter({ hasText: 'main' })).toContainText('101');
+  await page.keyboard.press('Escape');
+  await expect(view).toBeFocused();
+  await page.goBack();
+  await main.getByText('应用历史 · 1 次').click();
+  await main.getByText('预览撤回').click();
+  await dialog.getByLabel('操作原因').fill('恢复标准模型');
+  await dialog.getByRole('button', { name: '确认撤回' }).click();
+  await expect(main).toContainText('已撤回');
+  await resources(page, '定义与发布');
+  await view.click();
+  await expect(rows.filter({ hasText: 'compact' })).toContainText('已退役');
+  await expect(rows.filter({ hasText: 'balanced' })).toHaveCount(2);
+  await expect(rows.filter({ hasText: 'main' })).toContainText('101');
+});
+
+test('租户新建 Agent 选中已有 Skill 后打包，应用结果进入真实助手并显示冻结引用', async ({ consolePage: page }) => {
+  const code = 'notice-collator';
+  const name = '通知整理助手';
+  const { main, action, section, find } = await resources(page, '定义与发布');
+  const next = action('下一步');
+  await main.getByText('创建 Agent', { exact: true }).click();
+  await section.getByLabel('编码', { exact: true }).fill(code);
+  await section.getByLabel('名称', { exact: true }).fill(name);
+  await next.click();
+  await section.getByLabel('系统指令').fill('整理通知内容并核对来源。');
+  await next.click();
+  await action('添加 Skill').click();
+  await choose(
+    page,
+    section.getByRole('combobox', { name: 'Skill 1', exact: true }),
+    'review-checklist',
+    'review-checklist'
+  );
+  await choose(page, section.getByRole('combobox', { name: 'Skill 版本 1', exact: true }), 'r1');
+  await next.click();
+  await next.click();
+  await action('跳过').click();
+  await expect(section).toBeHidden();
+  await previewAgent(page, name, code, true);
+  await expect(section).toContainText('复用已有版本');
+  await expect(section).toContainText('替换当前版本');
+  await section.getByRole('checkbox', { name: '确认替换 ' + code }).check();
+  await section.getByLabel('操作原因').fill('复用已有资料清单');
+  await action('应用为本地稳定版本').click();
+  await expect(main.getByRole('link', { name: '管理 review-checklist' })).toBeVisible();
+  await main.getByRole('link', { name: '管理 ' + code }).click();
+  await find(code).getByText('版本历史').click();
+  await expect(action('查看版本 2')).toContainText('已启用');
+  await section.getByText('查看原始 JSON').click();
+  const snapshot = section.locator('details pre');
+  await expect(snapshot).toContainText('compact');
+  await expect(snapshot).toContainText('review-checklist');
+  await expect(snapshot).not.toContainText('整理通知内容并核对来源');
+});

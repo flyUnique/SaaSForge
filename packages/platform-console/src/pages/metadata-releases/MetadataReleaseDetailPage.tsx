@@ -72,10 +72,10 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   const canReadApplication = usePermission(['metadata-release:application:read']) && scopes.applications;
   const canRevertApplication = usePermission(['metadata-release:application:revert']);
   const [record, setInstallation] = useState<InstallationView>();
-  const [checked, setChecked] = useState<{ source: InstallationView; plan: PreflightView }>();
+  const [checked, setChecked] = useState<{ source: InstallationView; plan?: PreflightView }>();
   // Keep the binding editor mounted while it checks a new plan. The next server read supersedes it.
-  const installation = record && checked?.source === record ? {
-    ...record, state: checked.plan.state, planRevision: checked.plan.planRevision, planDigest: checked.plan.planDigest
+  const installation: InstallationView | undefined = record && checked?.source === record ? {
+    ...record, state: checked.plan?.state ?? 'RECEIVED', planRevision: checked.plan?.planRevision ?? record.planRevision, planDigest: checked.plan?.planDigest
   } : record;
   const [context, setContext] = useState<ActivationContextView>();
   const [contextAttempt, setContextAttempt] = useState(0);
@@ -238,6 +238,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
       { replace: true, state: { listSource } }
     )}
   />;
+  const blockedAtPreflight = checked?.source === record && checked?.plan?.state === 'BLOCKED' && !installationStarted;
   const failed = installTask.failed || installationState === 'FAILED' || installationState === 'BLOCKED';
   const status = releaseCompleted ? '发布完成' : ready ? '安装成功'
     : installationState === 'BLOCKED' ? '已阻断' : failed ? '安装失败' : installationStarted ? '安装中'
@@ -306,7 +307,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
             : reportRoot ? '通过白名单或灰度验证；验收后正式应用为本地稳定版本。' : '安装已完成，验收后可正式应用为本地稳定版本。'}
         </Typography.Paragraph>}
         {installation && <Steps size="small" responsive={false} type={compact ? 'inline' : 'default'} status={failed ? 'error' : undefined}
-          current={releaseCompleted ? 3 : ready ? 2 : installationStarted || waitingForPreparation || failed ? 1 : 0} items={[
+          current={releaseCompleted ? 3 : ready ? 2 : blockedAtPreflight ? 0 : installationStarted || waitingForPreparation || failed ? 1 : 0} items={[
             { title: '检查环境依赖' }, { title: '安装版本' }, { title: reverted ? '已撤回' : releaseCompleted ? '正式应用' : '配置生效' }
           ]} />}
       </Card>

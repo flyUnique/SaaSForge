@@ -379,6 +379,24 @@ describe('metadata release target flow', () => {
     expect(api.saveEnvironmentBinding).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['AGENT_RELEASE_TARGET_INVALID', 'Agent 版本未通过目标检查'],
+    ['AI_PROMPT_TARGET_INVALID', '提示词版本未通过目标检查'],
+    ['RELEASE_TARGET_MODEL_UNAVAILABLE', '目标模型不可用'],
+    ['RELEASE_TARGET_MODEL_CHANGED', '目标模型配置已变化']
+  ])('explains blocked model validation for %s without losing the original issue', async (code, message) => {
+    const result = preflight('BLOCKED', '5');
+    result.validationReport.issues = [{ code, resourceKey: 'model', fieldPath: '$.payload' }];
+    api.preflightInstallation.mockResolvedValue(result);
+    renderWithAuth(<EnvironmentBindingEditor installationId="701" requirements={[{ logicalKey: 'model', kind: 'MODEL_PROFILE' }]} />, setupPermissions());
+    await userEvent.click(await screen.findByRole('button', { name: '重新预检' }));
+    expect(await screen.findByText(new RegExp(message))).toBeVisible();
+    expect(screen.getByRole('button', { name: '开始安装' })).toBeDisabled();
+    await userEvent.click(screen.getByText('查看检查详情'));
+    expect(screen.getByText(new RegExp(code))).toBeVisible();
+    expect(api.installRelease).not.toHaveBeenCalled();
+  });
+
   it('discards a successful preflight after losing permission to install', async () => {
     const auth = permissions('metadata-release:installation:read', 'metadata-release:installation:install');
     api.preflightInstallation.mockResolvedValue(preflight('READY_TO_INSTALL', '4'));

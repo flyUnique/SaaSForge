@@ -17,7 +17,8 @@ const showsEnabled = (type: string) =>
   type === 'AGENT_CAPABILITY' ||
   type === 'MESSAGE_EVENT_RULE' ||
   type === 'AGENT_POLICY' ||
-  type === 'AGENT_SKILL_RELEASE';
+  type === 'AGENT_SKILL_RELEASE' ||
+  type === 'AGENT_RELEASE';
 const noImpact = { status: 'NOT_APPLICABLE', effects: [] };
 type Catalog = ReturnType<typeof createReleaseCatalog>;
 type Prepared = Installation['prepared'][number];
