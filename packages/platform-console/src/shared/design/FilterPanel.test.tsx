@@ -21,9 +21,10 @@ it('retains the same form and unsent input across viewport changes and collapse'
   const input = screen.getByRole('textbox', { name: '关键字' });
   fireEvent.change(input, { target: { value: '未提交条件' } });
   act(() => { mobile = true; listeners.forEach(listener => listener()); });
-  const toggle = screen.getByRole('button', { name: /筛选条件/ });
+  const toggle = screen.getByRole('button', { name: '筛选条件' });
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await userEvent.click(toggle);
+  expect(toggle).toHaveAccessibleName('筛选条件');
   expect(screen.getByRole('textbox', { name: '关键字' })).toBe(input);
   expect(input).toHaveValue('未提交条件');
   await userEvent.type(input, ' 内容');
@@ -64,7 +65,7 @@ it('keeps invalid or unsent mobile drafts open, then restores focus without echo
     query === '(max-width: 767px)' ? { ...native(query), matches: true } : native(query));
   const user = userEvent.setup();
   renderWithDesign(<SearchForm />);
-  const toggle = screen.getByRole('button', { name: /筛选条件/ });
+  const toggle = screen.getByRole('button', { name: '筛选条件' });
   await user.click(toggle);
   await user.click(screen.getByRole('button', { name: '查询' }));
   expect(await screen.findByText('请输入收件人')).toBeVisible();

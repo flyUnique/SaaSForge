@@ -217,8 +217,11 @@ test('窄屏通过键盘展开筛选、提交和重置，查询和刷新按钮�
   ]) {
     await test.step(path, async () => {
       await openMenu(page, path, 'drawerSearch');
+      const label = path === '/platform/workflow-templates' ? '筛选条件 · 应用共享' : '筛选条件';
+      await expect(trigger).toHaveAccessibleName(label);
       await trigger.press('Space');
       await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      await expect(trigger).toHaveAccessibleName(label);
       const query = panel.locator('button[type="submit"]');
       await expect(query).toBeEnabled();
       await expect.soft(query, path).toHaveAccessibleName('查询', { timeout: 1500 });

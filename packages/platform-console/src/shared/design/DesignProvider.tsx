@@ -1,3 +1,4 @@
+import { RightOutlined } from '@ant-design/icons';
 import { App, ConfigProvider } from 'antd';
 import type { ConfigProviderProps, ThemeConfig } from 'antd';
 import { useMemo } from 'react';
@@ -20,6 +21,7 @@ export function DesignProvider({ children, theme = platformTheme, locale }: {
     : locale, [locale]);
   return <ConfigProvider theme={effectiveTheme} locale={effectiveLocale}
     button={{ autoInsertSpace: false }}
+    collapse={{ expandIcon: ({ isActive }) => <RightOutlined aria-hidden="true" rotate={isActive ? 90 : undefined} /> }}
     form={{ scrollToFirstError: { focus: true } }}
     modal={{ closable: { 'aria-label': '关闭' } }}
     drawer={{ closable: { 'aria-label': '关闭' } }}><App>{children}</App></ConfigProvider>;
