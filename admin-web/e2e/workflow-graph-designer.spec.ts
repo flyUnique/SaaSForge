@@ -781,7 +781,10 @@ test('compares a real historical version and keeps node samples separate from hi
   const history = page.getByRole('complementary', { name: '历史运行检查' });
   await expect(history).toHaveCSS('background-color', 'rgb(252, 252, 255)');
   expect((await history.boundingBox())!.width).toBeLessThan(canvasSize!.width * 0.55);
-  await selectWorkflowOption(page, '历史运行', '9201');
+  const run = history.getByRole('combobox', { name: '历史运行', exact: true });
+  await run.press('ArrowDown');
+  await page.getByRole('option', { name: /^9201 · v2 · COMPLETED · / }).click();
+  await expect(run).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByText('历史版本 v2 与当前草稿 v1 不同；仅展示历史事实，不应用到画布')).toBeVisible();
   await selectWorkflowOption(page, '历史节点', 'tool');
   await selectWorkflowOption(page, '节点执行记录', '9301');

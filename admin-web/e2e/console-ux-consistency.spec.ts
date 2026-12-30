@@ -359,7 +359,7 @@ for (const abandon of [false, true]) {
     expect(checks).toEqual(['GET?metadataScope=TENANT&pageNo=1&pageSize=20', 'GET?metadataScope=TENANT&pageNo=1&pageSize=20']);
     expect(writes).toEqual([]);
     await confirm.click();
-    await expect(drawer.getByText(abandon ? 'r3 · 已废弃' : 'r3 · 已退役')).toBeVisible();
+    await expect(drawer.getByTitle(abandon ? 'r3 · 已废弃' : 'r3 · 已退役', { exact: true })).toBeVisible();
     if (abandon) await expect(action).toHaveCount(0);
     else await expect(action).toBeDisabled();
     expect(writes).toEqual([{ metadataScope: 'TENANT', expectedVersionNo: '4', reason: '已完成版本切换', idempotencyKey: expect.any(String) }]);
