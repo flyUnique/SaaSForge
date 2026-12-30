@@ -13,7 +13,7 @@ export type ReleaseSource = {
   code: string;
   label: string;
   head?: { enabled: boolean; currentPublishedVersionId?: unknown };
-  versions: { id: string; label: string; revision?: string }[];
+  versions: { id: string; revision: string; lifecycle: string }[];
 };
 export type ReleaseSnapshot = {
   version: string;

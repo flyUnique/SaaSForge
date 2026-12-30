@@ -63,30 +63,36 @@ export function createNotificationReleases(
       .filter((item) => publishedRules.has(item.id))
       .reverse();
   }
-  function sources(type: string, scope: string, label: string) {
+  function sources(type: string, scope: string) {
     if (!canAccess('notification:message:manage', false)) return [];
     const owner = ownerOf(scope);
     const grouped = new Map<string, Fields[]>();
     if (type === templateType) {
       for (const row of catalog.scoped(owner)) {
-        if (row.status !== 'PUBLISHED') continue;
         const code = String(row.templateCode);
         const group = grouped.get(code) ?? [];
         group.push(row);
         grouped.set(code, group);
       }
     } else {
-      for (const row of metadata(owner).rules) if (row.publishedRevisionId) grouped.set(String(row.ruleCode), [row]);
+      for (const row of metadata(owner).rules) grouped.set(String(row.ruleCode), [row]);
     }
     return Array.from(grouped, ([code, rows]) => {
-      const versions = type === templateType ? rows : published(owner, rows[0]);
-      return {
-        id: String(rows[0].id),
-        code,
-        label: label + ' · ' + code,
-        versions: versions.map((item) => ({ id: String(item.id), label: code + ' · v' + item.version }))
-      };
-    }).filter((source) => source.versions.length);
+      const row = rows.reduce((latest, item) => (BigInt(String(item.id)) > BigInt(String(latest.id)) ? item : latest));
+      const versions =
+        type === templateType
+          ? rows.map((item) => ({
+              id: String(item.id),
+              revision: String(item.version),
+              lifecycle: item.publishedAt ? String(item.status) : 'DRAFT'
+            }))
+          : published(owner, row).map((item) => ({
+              id: item.id,
+              revision: String(item.version),
+              lifecycle: item.id === row.publishedRevisionId ? 'PUBLISHED' : 'ARCHIVED'
+            }));
+      return { id: String(row.id), code, label: String(row.templateName ?? row.ruleName), versions };
+    });
   }
 
   async function seal(material: Material) {
@@ -101,7 +107,7 @@ export function createNotificationReleases(
     if (type === templateType) {
       const row = record(
         catalog.scoped(owner),
-        (item) => item.templateCode === code && item.id === id && item.status === 'PUBLISHED'
+        (item) => item.templateCode === code && item.id === id && !!item.publishedAt && item.status !== 'DRAFT'
       );
       validateTemplatePublication(row);
       const files = templateFiles(resources, row);

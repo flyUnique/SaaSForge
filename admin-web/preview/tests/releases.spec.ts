@@ -128,7 +128,7 @@ test('发布包选择精确版本、检查依赖、推送并从历史抽屉再�
   const { main, history, dialog } = await releases(page);
   await main.getByText('创建跨环境发布').click();
   await choose(page, dialog.getByRole('combobox', { name: '资源', exact: true }), '风险周报 (risk-weekly)');
-  await choose(page, dialog.getByRole('combobox', { name: '已发布版本' }), '风险周报 · v1');
+  await choose(page, dialog.getByRole('combobox', { name: '已发布版本' }), '修订 1 · 2');
   await dialog.getByText('生成发布包并检查依赖').click();
   await expect(dialog).toContainText('source.current');
   await choose(page, dialog.getByRole('combobox', { name: '已登记目标' }), 'test · demo');
@@ -160,7 +160,7 @@ test('报表更多菜单带入已发布版本，跳转发布列表后保留草�
   await page.locator('tr[data-row-key]').first().getByRole('button', { name: '更多' }).click();
   await page.getByText('跨环境发布', { exact: true }).click();
   const wizard = page.getByRole('dialog').last();
-  await expect(wizard).toContainText('经营日报 · v1');
+  await expect(wizard).toContainText('修订 1 · 1');
   await wizard.getByText('生成发布包并检查依赖').click();
   await expect(wizard).toContainText('sales_daily_query@401');
   await wizard.getByRole('button', { name: '关闭' }).last().click();
@@ -305,13 +305,20 @@ test('正式应用预览取消、重新预览、确认应用并从历史撤回',
   await expect(main.locator('tr[data-row-key]').filter({ hasText: 'ops-daily' })).toContainText('已撤回正式应用');
 });
 
+async function chooseRevision(page: Page, field: Locator, revision: number) {
+  await expect(field).toBeEnabled();
+  await field.press('ArrowDown');
+  const menu = await selectMenu(page, field);
+  await menu.getByTitle(new RegExp('^修订 ' + revision + ' · [0-9]+$')).click();
+  await expect(field).toHaveAttribute('aria-expanded', 'false');
+}
 async function submitExchangeCandidate(page: Page, type: string, code: string) {
   const { main, history, dialog } = await releases(page);
   await main.getByText('创建跨环境发布').click();
   const field = (name: string) => dialog.getByRole('combobox', { name, exact: true });
   await choose(page, field('资源类型'), type);
   await choose(page, field('资源'), code + ' (' + code + ')');
-  await choose(page, field('已发布版本'), code + ' · v1');
+  await chooseRevision(page, field('已发布版本'), 1);
   await dialog.getByText('生成发布包并检查依赖').click();
   await choose(page, field('已登记目标'), 'test · demo');
   await dialog.getByText('推送到目标').click();
@@ -477,13 +484,21 @@ test('安装就绪后报表和依赖查询显示最新安装，可从状态返�
   await expectInstalledReport();
 });
 
+async function chooseReleaseType(page: Page, dialog: Locator, type: string) {
+  // 后半段资源类型按需渲染，逐项移动后再点击实际选项。
+  const field = dialog.getByRole('combobox', { name: '资源类型' });
+  await field.press('ArrowDown');
+  const option = (await selectMenu(page, field)).getByTitle(type, { exact: true });
+  for (let i = 0; i < 25 && !(await option.count()); i++) await field.press('ArrowDown');
+  await option.click();
+}
+
 async function pushRelease(
   page: Page,
   type: string,
   name: string,
   code: string,
   revision: number,
-  versionLabel: string,
   scope: '当前应用' | '当前租户'
 ) {
   const context = await releases(page);
@@ -491,15 +506,10 @@ async function pushRelease(
   await main.getByText('创建跨环境发布').click();
   const select = (name: string, value: string) =>
     choose(page, dialog.getByRole('combobox', { name, exact: true }), value);
-  // 后半段资源类型按需渲染，逐项移动后再点击实际选项。
-  const field = dialog.getByRole('combobox', { name: '资源类型' });
-  await field.press('ArrowDown');
-  const option = (await selectMenu(page, field)).getByTitle(type, { exact: true });
-  for (let i = 0; i < 25 && !(await option.count()); i++) await field.press('ArrowDown');
-  await option.click();
+  await chooseReleaseType(page, dialog, type);
   if (scope === '当前租户') await select('资源归属', scope);
   await select('资源', name + ' (' + code + ')');
-  await select('已发布版本', versionLabel + ' · v' + revision);
+  await chooseRevision(page, dialog.getByRole('combobox', { name: '已发布版本' }), revision);
   await dialog.getByText('生成发布包并检查依赖').click();
   if (type.startsWith('消息')) {
     const templateRow = dialog.getByRole('row').filter({ hasText: 'MESSAGE_TEMPLATE' });
@@ -534,11 +544,10 @@ async function previewRelease(
   name: string,
   code: string,
   revision = 1,
-  versionLabel = name,
   afterPush?: () => Promise<void>,
   scope: '当前应用' | '当前租户' = '当前应用'
 ) {
-  const { main, history, dialog } = await pushRelease(page, type, name, code, revision, versionLabel, scope);
+  const { main, history, dialog } = await pushRelease(page, type, name, code, revision, scope);
   if (afterPush) await afterPush();
   await history.getByText('刷新').click();
   await history.getByRole('row').filter({ hasText: code }).getByText('查看').click();
@@ -616,18 +625,18 @@ async function previewRelease(
   return { main, dialog };
 }
 
-for (const [type, code, tab] of [
-  ['消息模板', 'task-notice', '消息模板'],
-  ['消息事件规则', 'task-completion', '事件规则'],
-  ['Agent 技能版本', 'review-checklist', 'Skill 与 MCP'],
-  ['Agent 能力', 'document.lookup', '能力与模型'],
-  ['Agent 治理策略', 'RUNTIME', '策略与用量'],
-  ['沙箱模板', 'base', '模板配置'],
-  ['沙箱配置', 'standard', '资源配置'],
-  ['沙箱供应商路由', 'local', '执行路由']
+for (const [type, code, tab, name] of [
+  ['消息模板', 'task-notice', '消息模板', '任务状态通知'],
+  ['消息事件规则', 'task-completion', '事件规则', '任务完成提醒'],
+  ['Agent 技能版本', 'review-checklist', 'Skill 与 MCP', 'Agent 技能版本 · review-checklist'],
+  ['Agent 能力', 'document.lookup', '能力与模型', '资料检索'],
+  ['Agent 治理策略', 'RUNTIME', '策略与用量', 'RUNTIME'],
+  ['沙箱模板', 'base', '模板配置', 'base'],
+  ['沙箱配置', 'standard', '资源配置', 'standard'],
+  ['沙箱供应商路由', 'local', '执行路由', 'local']
 ]) {
   test('发布结果进入对应管理标签并返回 · ' + type, async ({ consolePage: page }) => {
-    const { main, dialog } = await previewRelease(page, type, type + ' · ' + code, code, 1, code);
+    const { main, dialog } = await previewRelease(page, type, name, code);
     await dialog.getByLabel('操作原因').fill('核对管理入口');
     if (type.startsWith('消息')) {
       await expect(dialog.getByText('复用已有版本', { exact: true })).toHaveCount(type === '消息事件规则' ? 2 : 1);
@@ -692,7 +701,7 @@ test('租户 MCP 工具按新发现修订重新绑定，旧发现不能通过预
   const code = 'review.document';
   const { main, find, action } = await publishMcpTool(page);
   await action('关闭').first().click();
-  const { dialog, history } = await pushRelease(page, 'Agent 能力', 'Agent 能力 · ' + code, code, 1, code, '当前租户');
+  const { dialog, history } = await pushRelease(page, 'Agent 能力', '审核资料', code, 1, '当前租户');
   await history.getByText('刷新').click();
   const view = history.getByRole('row').filter({ hasText: code }).getByText('查看');
   await view.click();
@@ -744,7 +753,7 @@ test('应用旧能力时新增版本，撤回会退役安装版本并重新发�
   await action('暂存版本').click();
   await publish();
   await action('关闭').first().click();
-  const { dialog } = await previewRelease(page, 'Agent 能力', 'Agent 能力 · ' + code, code, 1, code);
+  const { dialog } = await previewRelease(page, 'Agent 能力', '资料检索', code);
   await expect(dialog).toContainText('替换当前版本');
   await dialog.getByLabel('操作原因').fill('应用第一版资料检索');
   const apply = dialog.getByRole('button', { name: '应用为本地稳定版本' });
@@ -779,20 +788,22 @@ test('应用旧能力时新增版本，撤回会退役安装版本并重新发�
   await expect(version(3)).toContainText('已退役');
   await expect(dialog).toContainText('agent:definition:read');
   await expect(dialog).toContainText('4 条记录');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  // The withdrawn publication is retired. It is still a published source, never an active dependency.
+  await releases(page);
+  await main.getByText('创建跨环境发布').click();
+  const fieldFor = (name: string) => dialog.getByRole('combobox', { name, exact: true });
+  await chooseReleaseType(page, dialog, 'Agent 能力');
+  await choose(page, fieldFor('资源'), '第二版资料检索 (document.lookup)');
+  await chooseRevision(page, fieldFor('已发布版本'), 3);
+  await dialog.getByText('生成发布包并检查依赖').click();
+  await expect(dialog.getByRole('row').filter({ hasText: 'document.lookup' })).toContainText('AGENT_CAPABILITY · 3');
 });
 
 test('租户模板从应用结果进入同码版本，切换和后退不会混入应用记录', async ({ consolePage: page }) => {
   const code = 'task-notice';
-  const { main, dialog } = await previewRelease(
-    page,
-    '消息模板',
-    '消息模板 · ' + code,
-    code,
-    1,
-    code,
-    undefined,
-    '当前租户'
-  );
+  const { main, dialog } = await previewRelease(page, '消息模板', '任务状态通知', code, 1, undefined, '当前租户');
   await dialog.getByLabel('操作原因').fill('核对租户通知');
   await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
   const manage = main.getByRole('link', { name: '管理 ' + code });
@@ -816,7 +827,7 @@ test('租户模板从应用结果进入同码版本，切换和后退不会混�
 
 test('沙箱发布冻结启用状态，应用和撤回都只改变对应固定版本，资源页回显与预览一致', async ({ consolePage: page }) => {
   const template = page.getByRole('row').filter({ hasText: 'base' });
-  const { main, dialog } = await previewRelease(page, '沙箱模板', '沙箱模板 · base', 'base', 1, 'base', async () => {
+  const { main, dialog } = await previewRelease(page, '沙箱模板', 'base', 'base', 1, async () => {
     await openMenu(page, '/platform/sandbox-configs');
     await template.getByRole('button', { name: /编辑/ }).click();
     const editor = page.getByRole('dialog', { name: '编辑模板配置' });
@@ -2461,7 +2472,7 @@ for (const width of [390, 657]) {
     const field = (name: string) => dialog.getByRole('combobox', { name, exact: true });
     await choose(page, field('资源类型'), '平台 Query');
     await choose(page, field('资源'), 'sales_daily_query (sales_daily_query)');
-    await choose(page, field('已发布版本'), 'sales_daily_query · v1');
+    await chooseRevision(page, field('已发布版本'), 1);
     await dialog.getByText('生成发布包并检查依赖').click();
     await choose(page, field('已登记目标'), 'test · demo');
     await dialog.getByRole('button', { name: '推送到目标' }).click();
@@ -2614,7 +2625,7 @@ test('消息推送后本地改版，应用包内旧模板生成新版本，撤�
     await view.getByRole('tab', { name: '消息模板' }).click();
     await choose(page, view.getByRole('combobox', { name: '消息元数据作用域' }), '当前应用');
   }
-  const { main, dialog } = await previewRelease(page, '消息模板', '消息模板 · ' + code, code, 1, code, async () => {
+  const { main, dialog } = await previewRelease(page, '消息模板', '任务状态通知', code, 1, async () => {
     await templates();
     await template.getByText('新建下一版').click();
     const editor = page.getByRole('dialog', { name: /新建下一版模板/ });
@@ -2679,27 +2690,19 @@ test('应用旧规则切换生效版本，保留未发布草稿，撤回后恢�
     await expect(drawer).toBeHidden();
     await expect(rule).toContainText(name);
   }
-  const { main, dialog } = await previewRelease(
-    page,
-    '消息事件规则',
-    '消息事件规则 · ' + code,
-    code,
-    1,
-    code,
-    async () => {
-      await openRules();
-      await edit('第二版提醒');
-      await history.click();
-      await drawer.getByRole('button', { name: '发布', exact: true }).click();
-      await drawer.getByRole('textbox', { name: '操作原因' }).fill('启用第二版提醒');
-      await drawer.getByRole('button', { name: '确认发布' }).click();
-      await expect(version(2)).toContainText('当前生效');
-      await page.keyboard.press('Escape');
-      await expect(history).toBeFocused();
-      await edit('待审第三版提醒');
-      await releases(page);
-    }
-  );
+  const { main, dialog } = await previewRelease(page, '消息事件规则', '任务完成提醒', code, 1, async () => {
+    await openRules();
+    await edit('第二版提醒');
+    await history.click();
+    await drawer.getByRole('button', { name: '发布', exact: true }).click();
+    await drawer.getByRole('textbox', { name: '操作原因' }).fill('启用第二版提醒');
+    await drawer.getByRole('button', { name: '确认发布' }).click();
+    await expect(version(2)).toContainText('当前生效');
+    await page.keyboard.press('Escape');
+    await expect(history).toBeFocused();
+    await edit('待审第三版提醒');
+    await releases(page);
+  });
   await expect(dialog).toContainText('替换当前版本');
   await expect(dialog.getByText('复用已有版本', { exact: true })).toHaveCount(1);
   await dialog.getByLabel('操作原因').fill('检查草稿和生效规则分离');
@@ -2735,26 +2738,18 @@ test('应用旧规则切换生效版本，保留未发布草稿，撤回后恢�
 test('Agent 策略打包后调整调用上限，应用与撤回各新增一版，策略历史展示实际限额', async ({ consolePage: page }) => {
   const view = page.locator('main');
   const app = view.locator('tr[data-row-key]:visible').filter({ hasText: 'APP' });
-  const { main, dialog } = await previewRelease(
-    page,
-    'Agent 治理策略',
-    'Agent 治理策略 · RUNTIME',
-    'RUNTIME',
-    1,
-    'RUNTIME',
-    async () => {
-      await openMenu(page, '/platform/agents');
-      await view.getByRole('tab', { name: '策略与用量' }).click();
-      await app.getByText('编辑').click();
-      const drawer = page.getByRole('dialog').last();
-      await drawer.getByRole('button', { name: '下一步' }).click();
-      await drawer.locator('#maxToolCalls').fill('17');
-      await drawer.getByRole('button', { name: '完成', exact: true }).click();
-      await expect(drawer).toBeHidden();
-      await expect(app).toContainText('17');
-      await releases(page);
-    }
-  );
+  const { main, dialog } = await previewRelease(page, 'Agent 治理策略', 'RUNTIME', 'RUNTIME', 1, async () => {
+    await openMenu(page, '/platform/agents');
+    await view.getByRole('tab', { name: '策略与用量' }).click();
+    await app.getByText('编辑').click();
+    const drawer = page.getByRole('dialog').last();
+    await drawer.getByRole('button', { name: '下一步' }).click();
+    await drawer.locator('#maxToolCalls').fill('17');
+    await drawer.getByRole('button', { name: '完成', exact: true }).click();
+    await expect(drawer).toBeHidden();
+    await expect(app).toContainText('17');
+    await releases(page);
+  });
   await expect(dialog).toContainText('替换当前版本');
   await dialog.getByLabel('操作原因').fill('恢复策略包中的版本');
   await dialog.getByRole('checkbox', { name: '确认替换 RUNTIME' }).check();
@@ -2792,7 +2787,7 @@ for (const [scope, kind, name, nativeCode, id] of [
     await main.getByText('新建策略', { exact: true }).click();
     const select = (name: string, label: string) =>
       choose(page, section.getByRole('combobox', { name, exact: true }), label);
-    await choose(page,section.getByRole('combobox',{name:'策略范围'}),scope);
+    await choose(page, section.getByRole('combobox', { name: '策略范围' }), scope);
     if (scope === '能力版本') await select(scope, nativeCode + ' / v1');
     else {
       await select('Agent Definition', '资料核对助手 (document-reviewer)');
@@ -2805,15 +2800,7 @@ for (const [scope, kind, name, nativeCode, id] of [
     const policy = find(kind).filter({ hasText: id });
     await expect(policy).toBeVisible();
     const code = 'RUNTIME:' + kind + ':APP:' + nativeCode + ':1';
-    const { history, dialog } = await pushRelease(
-      page,
-      'Agent 治理策略',
-      'Agent 治理策略 · ' + code,
-      code,
-      1,
-      code,
-      '当前租户'
-    );
+    const { history, dialog } = await pushRelease(page, 'Agent 治理策略', code, code, 1, '当前租户');
     await history.getByText('刷新').click();
     await history.getByRole('row').filter({ hasText: code }).getByText('查看').click();
     const check = main.getByRole('button', { name: '重新预检' });
@@ -2837,3 +2824,46 @@ for (const [scope, kind, name, nativeCode, id] of [
     await expect(dialog).toContainText('1 条记录');
   });
 }
+
+test('发布选择器按名称检索，翻到旧版本后保留精确修订，草稿不会进入发布包', async ({ consolePage: page }) => {
+  await switchTenant(page, '研发租户');
+  const { main, dialog } = await releases(page);
+  await main.getByText('创建跨环境发布').click();
+  const field = (name: string) => dialog.getByRole('combobox', { name, exact: true });
+  await chooseReleaseType(page, dialog, '消息模板');
+  await choose(page, field('资源归属'), '当前租户');
+  const resource = field('资源');
+  await resource.press('ArrowDown');
+  const list = await selectMenu(page, resource);
+  const more = list.getByRole('button', { name: '加载更多资源' });
+  await expect(more).toBeVisible();
+  await more.click();
+  await expect(more).toBeHidden();
+  await resource.fill('备份恢复');
+  await list.getByTitle('备份恢复通知 (task-restore)', { exact: true }).click();
+  const version = field('已发布版本');
+  await version.press('ArrowDown');
+  const revisions = await selectMenu(page, version);
+  await expect(revisions.getByTitle(/^修订 22 ·/)).toHaveCount(0);
+  await expect(revisions.getByTitle('修订 21 · 17921')).toBeVisible();
+  const load = revisions.getByRole('button', { name: '加载更多版本' });
+  await load.click();
+  await expect(load).toBeHidden();
+  const first = revisions.getByTitle('修订 1 · 17901', { exact: true });
+  for (let i = 0; i < 23 && !(await first.count()); i++) await version.press('ArrowDown');
+  await first.click();
+  await expect(dialog).toContainText('修订 1 · 17901');
+  await resource.press('ArrowDown');
+  await resource.fill('导入');
+  await expect((await selectMenu(page, resource)).getByTitle('文件导入通知 (task-import)')).toBeVisible();
+  await resource.press('Escape');
+  await expect(dialog).toContainText('修订 1 · 17901');
+  await dialog.getByText('生成发布包并检查依赖').click();
+  const row = dialog.getByRole('row').filter({ hasText: 'task-restore' });
+  await expect(row).toContainText('MESSAGE_TEMPLATE · 1');
+  await expect(row).toContainText('TENANT');
+  await expect(row).toContainText('邮件通道');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(main.getByRole('button', { name: '创建跨环境发布' })).toBeFocused();
+});

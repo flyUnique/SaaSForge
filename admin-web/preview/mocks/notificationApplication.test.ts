@@ -444,8 +444,16 @@ it('resolves channels separately, preserves the tenant draft and falls back to a
     };
     const mixed = await releases.exportVersion(rulesRoot);
     expect(mixed.dependencies).toEqual([messageRoot, { ...root, localVersionId: email.id }]);
-    expect(releases.sources(root.resourceType, 'TENANT', '模板')[0].versions.map((row) => row.id)).toEqual([email.id]);
-    await expect(releases.exportVersion(root)).rejects.toThrow();
+    expect(
+      releases.sources(root.resourceType, 'TENANT', '模板')[0].versions.map((row) => [row.id, row.lifecycle])
+    ).toEqual([
+      [installed.versionId, 'ARCHIVED'],
+      [draft.id, 'DRAFT'],
+      [email.id, 'PUBLISHED'],
+      ['601', 'ARCHIVED']
+    ]);
+    await expect(releases.exportVersion(root)).resolves.toMatchObject({ version: '1' });
+    await expect(releases.exportVersion({ ...root, localVersionId: draft.id })).rejects.toThrow();
     expect(() => releases.publication(refFor(messageRoot), first.payloadJson, providerBindings, true)).toThrow(
       '消息发布内容'
     );

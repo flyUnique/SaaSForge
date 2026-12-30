@@ -35,14 +35,18 @@ export function createSandboxReleases(
     if (!kind) throw new MockFailure('未知沙箱资源类型');
     return owner(scope)[kind];
   };
-  function sources(type: string, scope: string, label: string) {
+  function sources(type: string, scope: string) {
     const entries = rows(type, scope);
     return [...new Set(entries.map((item) => String(item.code)))].map((code) => {
       const versions = entries
         .filter((item) => item.code === code)
         .sort((a, b) => Number(b.version) - Number(a.version))
-        .map((item) => ({ id: String(item.id), label: code + ' · v' + item.version }));
-      return { id: versions[0].id, code, label: label + ' · ' + code, versions };
+        .map((item) => ({
+          id: String(item.id),
+          revision: String(item.version),
+          lifecycle: item.enabled ? 'ENABLED' : 'DISABLED'
+        }));
+      return { id: versions[0].id, code, label: code, versions };
     });
   }
   function routeContract(row: Fields) {

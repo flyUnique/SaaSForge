@@ -583,8 +583,8 @@ export function createExchange(
         label: String(item[group.code]),
         head: { enabled: item.enabled, currentPublishedVersionId: item.currentPublishedVersionId },
         versions: group.versions
-          .filter((v) => v.resourceId === item.id && v.status === 'PUBLISHED')
-          .map((v) => ({ id: v.versionId, label: String(item[group.code]) + ' · v' + v.versionNo }))
+          .filter((v) => v.resourceId === item.id)
+          .map((v) => ({ id: v.versionId, revision: String(v.versionNo), lifecycle: v.status }))
       }));
   }
   function sourceForRelease(resourceType: string, versionId: string) {

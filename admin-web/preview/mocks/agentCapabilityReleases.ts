@@ -42,7 +42,7 @@ export function createCapabilityReleases(
       .capabilities.filter((row) => row.capabilityCode === code)
       .sort(newest);
   }
-  function sources(_type: string, scope: string, label: string) {
+  function sources(_type: string, scope: string) {
     if (!visible('read') || !visible('manage')) return [];
     return catalog
       .owned(scope)
@@ -50,15 +50,18 @@ export function createCapabilityReleases(
       .map((group) => {
         const code = String(group.code);
         const rows = versions(scope, code).filter(
-          (row) => row.status === 'ACTIVE' && (row.executionTarget === 'LOCAL_TRUSTED' || row.executionTarget === 'MCP')
+          (row) =>
+            (row.status === 'ACTIVE' || row.status === 'RETIRED') &&
+            (row.executionTarget === 'LOCAL_TRUSTED' || row.executionTarget === 'MCP')
         );
         return {
           id: String(group.resourceId),
           code,
-          label: label + ' · ' + code,
+          label: String(group.name),
           versions: rows.map((row) => ({
             id: String(row.capabilityVersionId),
-            label: code + ' · v' + row.capabilityVersion
+            revision: String(row.capabilityVersion),
+            lifecycle: String(row.status)
           }))
         };
       });
@@ -68,7 +71,13 @@ export function createCapabilityReleases(
     const { resourceCode: code, localVersionId, metadataScope: scope } = root;
     const row = record(versions(scope, code), (row) => row.capabilityVersionId === localVersionId);
     if (!visible('read') || !visible('manage')) throw new MockFailure('缺少能力目录读取或管理权限', 403);
-    if (!capabilityBindingsAvailable(catalog, scope, [{ capabilityVersionId: localVersionId }]))
+    // A previously published version can be selected as a root. Compensation must still resolve to an active version.
+    const required = row.status === 'RETIRED' ? row.compensationCapabilityVersionId : localVersionId;
+    if (
+      (row.status !== 'ACTIVE' && row.status !== 'RETIRED') ||
+      row.disabled ||
+      (required != null && !capabilityBindingsAvailable(catalog, scope, [{ capabilityVersionId: required }]))
+    )
       throw new MockFailure('能力或补偿版本已不可用，请重新选择', 409);
     const { requiredPermissions, compensationCapabilityVersionId, ...content } = definition(row);
     const dependencies: ReleaseRootInput[] = [];

@@ -433,7 +433,7 @@ test('更多菜单用键盘打开弹窗和发布抽屉，关闭后归位，跨�
   await expect(dialog).toBeHidden();
   await expect(more).toBeFocused({ timeout: 2400 });
   await open('跨环境发布');
-  await expect(dialog).toContainText('经营日报 · v1');
+  await expect(dialog).toContainText('修订 1 · 1');
   await button(dialog, '关闭').first().press('Enter');
   await expect(dialog).toBeHidden();
   await expect(more).toBeFocused({ timeout: 2400 });

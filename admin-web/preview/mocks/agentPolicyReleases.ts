@@ -66,7 +66,7 @@ export function createPolicyReleases(
       .filter((row) => (scope === 'APP' ? row.targetScope === 'APP' : row.targetScope !== 'APP'))
       .sort((a, b) => Number(b.policyVersion) - Number(a.policyVersion));
   }
-  const sources: ReleasePort['sources'] = (_, scope, label) => {
+  const sources: ReleasePort['sources'] = (_, scope) => {
     if (!allowed('read', scope)) return [];
     const groups = new Map<string, Fields[]>();
     for (const row of rows(scope)) {
@@ -80,8 +80,12 @@ export function createPolicyReleases(
     return Array.from(groups, ([code, history]) => ({
       id: String(history[0].policyId),
       code,
-      label: label + ' · ' + code,
-      versions: history.map((row) => ({ id: String(row.policyId), label: code + ' · v' + row.policyVersion }))
+      label: code,
+      versions: history.map((row) => ({
+        id: String(row.policyId),
+        revision: String(row.policyVersion),
+        lifecycle: String(row.status)
+      }))
     }));
   };
   const exportVersion: ReleasePort['exportVersion'] = ({

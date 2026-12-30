@@ -958,8 +958,8 @@ export function createBiDemo(
       label: row.name,
       head: { enabled: row.enabled, currentPublishedVersionId: row.currentPublishedVersionId },
       versions: versions[kind]
-        .filter((v) => v[kind + 'Id'] === row[kind + 'Id'] && v.status === 'PUBLISHED')
-        .map((v) => ({ id: v.versionId, label: row.name + ' · v' + v.revisionNo }))
+        .filter((v) => v[kind + 'Id'] === row[kind + 'Id'])
+        .map((v) => ({ id: v.versionId, revision: String(v.revisionNo), lifecycle: v.status }))
     }));
   }
   return { appId, handle, releaseSources, releaseNode, releasePublication, reportDatasets, close: shares.close };

@@ -927,8 +927,8 @@ export function createReportsDemo(
       label: name,
       head: { enabled, currentPublishedVersionId },
       versions: versions
-        .filter((v) => v.reportDefinitionId === id && v.status === 'PUBLISHED')
-        .map((v) => ({ id: v.id, label: name + ' · v' + v.revisionNo, revision: String(v.revisionNo) }))
+        .filter((v) => v.reportDefinitionId === id)
+        .map((v) => ({ id: v.id, revision: String(v.revisionNo), lifecycle: v.status }))
     }));
   }
   return {

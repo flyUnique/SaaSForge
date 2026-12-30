@@ -60,6 +60,8 @@ const types = [
   'AGENT_POLICY',
   ...Object.keys(sandboxKinds)
 ];
+const canExport = (status: string) =>
+  ['PUBLISHED', 'ARCHIVED', 'ACTIVE', 'RETIRED', 'ENABLED', 'DISABLED'].includes(status);
 function descriptor(resourceType: string) {
   const shared = /^(AGENT_|WORKFLOW_|EXCHANGE_|MESSAGE_|AI_)/.test(resourceType);
   const native = resourceType === 'REPORT_VERSION' || resourceType.startsWith('EXCHANGE_');
@@ -94,7 +96,7 @@ export function createReleaseCatalog(
     if (kind) return bi.releaseSources(kind);
     if (type === 'REPORT_VERSION') return reports.releaseSources();
     if (type.startsWith('EXCHANGE_')) return exchange.releaseSources(type, scope);
-    if (sandboxKind(type)) return sandbox?.sources(type, scope, releaseResourceLabel(type)) ?? [];
+    if (sandboxKind(type)) return sandbox?.sources(type, scope) ?? [];
     const port = ports.get(type);
     if (port) return port.sources(type, scope, releaseResourceLabel(type));
     const code = templates[type];
@@ -104,7 +106,7 @@ export function createReleaseCatalog(
             id: String(100 + types.indexOf(type)),
             code,
             label: releaseResourceLabel(type) + ' · ' + code,
-            versions: [{ id: '1', label: code + ' · v1' }]
+            versions: [{ id: '1', revision: '1', lifecycle: 'PUBLISHED' }]
           }
         ]
       : [];
@@ -126,11 +128,11 @@ export function createReleaseCatalog(
     const [, , , resourceType, code, , versionId] = path.split('/');
     const type = resourceType ?? String(params.get('resourceType')),
       metadataScope = String(params.get('metadataScope'));
-    const list = sources(type, metadataScope);
+    const list = sources(type, metadataScope).sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
     if (!code)
       return pageOf(
         list
-          .filter((item) => item.versions.length && keywordMatches(params, [item.label, item.code]))
+          .filter((item) => keywordMatches(params, [item.label, item.code]))
           .map((item) => ({
             id: item.id,
             label: item.label,
@@ -140,11 +142,15 @@ export function createReleaseCatalog(
           })),
         params
       );
-    const versions = record(list, (row) => row.code === decodeURIComponent(code)).versions.map((v) => ({
-      ...v,
-      lifecycle: 'PUBLISHED',
-      exportable: true
-    }));
+    const versions = record(list, (row) => row.code === decodeURIComponent(code))
+      .versions.slice()
+      .sort((a, b) => Number(b.revision) - Number(a.revision))
+      .map(({ id, lifecycle, revision }) => ({
+        id,
+        label: '修订 ' + revision + ' · ' + id,
+        lifecycle,
+        exportable: canExport(lifecycle)
+      }));
     return versionId ? record(versions, (row) => row.id === versionId) : pageOf(versions, params);
   }
   async function build(roots: ReleaseRootInput[], bundleId: string, importedSource?: string) {
@@ -158,7 +164,7 @@ export function createReleaseCatalog(
       if (!dependency) {
         const list = sources(key.resourceType, key.metadataScope);
         const version = list.find((r) => r.code === key.resourceCode)?.versions.find((v) => v.id === localVersionId);
-        if (!version) throw new MockFailure('版本已变化，请重新选择已发布版本');
+        if (!version || !canExport(version.lifecycle)) throw new MockFailure('版本已变化，请重新选择已发布版本');
       }
       const port = ports.get(key.resourceType);
       const snapshot = port

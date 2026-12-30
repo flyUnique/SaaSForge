@@ -231,11 +231,11 @@ test('资源配置按应用区分摘要，禁止原地改内容，两个同时�
   const global = first.configuration({ ...selection, profileScope: 'GLOBAL' }).profile;
   expect(second.configuration({ ...selection, profileScope: 'GLOBAL' }).profile).toEqual(global);
   const profiles = (config: typeof first, scope: string) =>
-    config.releases.sources('SANDBOX_PROFILE', scope, '沙箱配置').find((entry) => entry.code === 'standard')!.versions;
-  expect(profiles(first, 'APP').map((item) => item.label)).toEqual(['standard · v2', 'standard · v1']);
-  expect(profiles(second, 'APP')).toEqual([{ id: b.profile.id, label: 'standard · v1' }]);
+    config.releases.sources('SANDBOX_PROFILE', scope).find((entry) => entry.code === 'standard')!.versions;
+  expect(profiles(first, 'APP').map((item) => item.revision)).toEqual(['2', '1']);
+  expect(profiles(second, 'APP')).toEqual([{ id: b.profile.id, revision: '1', lifecycle: 'ENABLED' }]);
   for (const app of [first, second])
-    expect(profiles(app, 'GLOBAL')).toEqual([{ id: global.id, label: 'standard · v1' }]);
+    expect(profiles(app, 'GLOBAL')).toEqual([{ id: global.id, revision: '1', lifecycle: 'ENABLED' }]);
   expect(() => second.releases.exportVersion('SANDBOX_PROFILE', 'APP', 'standard', String(a.profile.id))).toThrow();
   expect(() => first.releases.exportVersion('SANDBOX_PROFILE', 'GLOBAL', 'standard', String(a.profile.id))).toThrow();
   expect(second.configuration(selection).profile.ttlSeconds).toBe('3600');
