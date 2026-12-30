@@ -9,8 +9,8 @@ test('模板创建、画布属性修改、保存重进、发布确认和新版�
   await main.getByText('新增模板', { exact: true }).click();
   await dialog.getByText('创建草稿', { exact: true }).click();
   await expect(dialog.locator('.ant-form-item-explain-error').first()).toBeVisible();
-  await dialog.locator('#flowCode').fill('review-sample');
-  await dialog.locator('#flowName').fill('材料归档');
+  await dialog.getByLabel('模板编码', { exact: true }).fill('review-sample');
+  await dialog.getByLabel('模板名称', { exact: true }).fill('材料归档');
   await dialog.getByText('创建草稿', { exact: true }).click();
   const canvas = page.frameLocator('iframe[title="Coze Studio 工作流画布"]');
   const end = canvas.getByText('结束', { exact: true });

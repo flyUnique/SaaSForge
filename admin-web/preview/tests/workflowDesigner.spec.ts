@@ -447,8 +447,8 @@ test('选择已有表单目录键盘翻到第二页再返回，按流程名称�
   const create = page.getByRole('dialog').last();
   for (let i = 1; i <= 8; i++) {
     await main.getByText('新增模板', { exact: true }).click();
-    await create.locator('#flowCode').fill('form-source-' + i);
-    await create.locator('#flowName').fill('资料收集 ' + i);
+    await create.getByLabel('模板编码', { exact: true }).fill('form-source-' + i);
+    await create.getByLabel('模板名称', { exact: true }).fill('资料收集 ' + i);
     await create.getByText('创建草稿', { exact: true }).click();
     await main.getByRole('button', { name: '返回', exact: true }).click();
     await expect(main.getByText('资料收集 ' + i, { exact: true }).first()).toBeVisible();
