@@ -380,6 +380,12 @@ test('MCP 连接、认证和出站规则、模拟工具发现、暂存和单独�
   await expect(section).toContainText('已暂存 review.document v1');
   await publish();
   await expect(section).toContainText('已发布 review.document v1');
+  const history = action('查看版本历史');
+  await history.click();
+  await expect(section.locator('button[aria-current="true"]')).toContainText('已启用');
+  await expect(action('发布版本')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(history).toBeFocused();
   await action('关闭').first().click();
   await main.getByRole('tab', { name: '能力与模型' }).click();
   await expect(find('review.document')).toContainText('MCP');

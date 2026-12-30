@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { test, openMenu, choose, selectMenu } from './console';
+import { test, openMenu, choose, selectMenu, switchTenant } from './console';
 import { resources } from './agentResourceFixture';
 import { holdRead, interrupt } from './mockTransport';
 
@@ -302,6 +302,31 @@ test('跳过绑定后不能误用上一助手入口，补绑可运行，停用�
   await run();
   await expect(section).toContainText('audit');
   await expect(submit).toBeEnabled();
+});
+
+test('没有可运行入口时可重新读取，保留草稿和键盘焦点，改选后才能提交', async ({ consolePage: page }) => {
+  await switchTenant(page, '研发租户');
+  const { main, section, action } = await resources(page, '运行调试');
+  await main.getByText('发起 Agent Run', { exact: true }).click();
+  const definition = section.getByRole('combobox', { name: 'Agent Definition' });
+  const draft = section.getByLabel('用户消息');
+  const retry = action('重新读取入口');
+  const submit = action('提交运行');
+  await draft.fill('等待可用入口');
+  await choose(page, definition, '发布复核助手 (release-review)');
+  await expect(retry).toBeVisible();
+  await expect(submit).toBeDisabled();
+  const resume = await holdRead(page, /\/agents\/73$/);
+  await retry.press('Enter');
+  await expect(retry).toBeHidden();
+  await expect(submit).toBeDisabled();
+  await resume();
+  await expect(retry).toBeFocused();
+  await expect(submit).toBeDisabled();
+  await choose(page, definition, '资料核对助手 (document-reviewer)');
+  await expect(submit).toBeEnabled();
+  await expect(retry).toHaveCount(0);
+  await expect(draft).toHaveValue('等待可用入口');
 });
 
 test('切换助手后入口读取失败，不能残留上一条别名，重试保留草稿并返回入口', async ({ consolePage: page }) => {
