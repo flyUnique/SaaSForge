@@ -40,7 +40,7 @@ function OwnedWorkspace({ kind, id }: { kind: ExchangeWorkspaceKind; id: string 
   // Selecting a template version keeps the loaded owner and the list's current page.
   if (kind === 'template') search.delete('version');
   const resourceSearch = kind === 'template' ? search.toString() : location.search;
-  const onBack = useCallback(() => navigate(returnTo), [navigate, returnTo]);
+  const onBack = useCallback(() => navigate(returnTo, { state: { restoreListLink: true } }), [navigate, returnTo]);
   const pinVersion = useCallback((savedVersionId?: string) => {
     const search = new URLSearchParams(location.search);
     if ((search.get('version') || undefined) === savedVersionId) {

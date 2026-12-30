@@ -8,10 +8,19 @@ export const exchangeListPath = '/platform/bi/data-exchange';
 export type ExchangeWorkspaceKind = 'source' | 'query' | 'template';
 export type ExchangeWorkspaceResource = ExchangeDataSource | ExchangeQuery | ExchangeTemplate;
 const segments = { source: 'sources', query: 'queries', template: 'templates' };
+type WorkspaceEntry = 'open' | 'edit' | 'detail';
+
+export function exchangeListEntry(kind: ExchangeWorkspaceKind, resource: ExchangeWorkspaceResource, entry: WorkspaceEntry = 'open') {
+  return {
+    'data-list-entry': `${exchangeListPath}/${segments[kind]}/${encodeURIComponent(resource.id)}`,
+    'data-list-entry-key': `${resource.metadataScope}:${entry}`
+  };
+}
+
 type Navigation = {
   params: URLSearchParams;
   updateList: (values: Record<string, string | number>) => void;
-  open: (kind: ExchangeWorkspaceKind, resource: ExchangeWorkspaceResource, versionId?: string) => void;
+  open: (kind: ExchangeWorkspaceKind, resource: ExchangeWorkspaceResource, versionId?: string, entry?: WorkspaceEntry) => void;
 };
 const Context = createContext<Navigation | undefined>(undefined);
 export function useExchangeWorkspaceNavigation() { return useContext(Context); }
@@ -25,11 +34,15 @@ function ConnectedNavigation({ children }: { children: ReactNode }) {
   const params = new URLSearchParams(location.search);
   return <Context.Provider value={{ params,
     updateList: values => { const next = new URLSearchParams(location.search); Object.entries(values).forEach(([key, value]) => next.set(key, String(value))); navigate({ pathname: exchangeListPath, search: next.toString() }, { replace: true }); },
-    open: (kind, resource, versionId) => {
-      const next = new URLSearchParams({ returnTo: `${location.pathname}${location.search}`, scope: resource.metadataScope });
+    open: (kind, resource, versionId, entry) => {
+      const returnTo = location.pathname + location.search;
+      const target = exchangeListEntry(kind, resource, entry);
+      const next = new URLSearchParams({ returnTo, scope: resource.metadataScope });
       if (versionId) next.set('version', versionId);
       if ('queryCode' in resource) { next.set('code', resource.queryCode); next.set('page', params.get('queryPage') ?? '1'); }
-      navigate(`${exchangeListPath}/${segments[kind]}/${encodeURIComponent(resource.id)}?${next}`);
+      navigate(`${target['data-list-entry']}?${next}`, {
+        state: { returnTo, returnByPath: true, returnEntryKey: target['data-list-entry-key'] }
+      });
     }
   }}>{children}</Context.Provider>;
 }

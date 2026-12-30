@@ -559,3 +559,77 @@ for (const [tabName, region, url] of [
     await expect(list.locator('.ant-pagination-item-active')).toHaveText('1');
   });
 }
+
+for (const width of [1440, 320]) {
+  test('查询完整工作区返回时回到原行，第二页编辑入口和浏览器后退可区分 · ' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await openMenu(page, '/platform/bi/data-exchange', width < 768 ? 'drawerSearch' : 'tree');
+    const main = page.locator('main');
+    const button = (name: string) => main.getByRole('button', { name, exact: true });
+    const direct = button('打开查询工作区 collection_daily_query');
+    await direct.click();
+    await expect(main.getByLabel('Query 编码', { exact: true })).toHaveValue('collection_daily_query');
+    await button('返回数据接入').click();
+    await expect(direct).toBeFocused({ timeout: 2800 });
+    await expect(direct).toBeInViewport();
+    await main.locator('.ant-pagination-next:visible').click();
+    const edit = button('编辑 profit_monthly_query');
+    await edit.click();
+    await page.getByRole('dialog').getByRole('button', { name: '打开完整工作区' }).click();
+    await expect(main.getByLabel('Query 编码', { exact: true })).toHaveValue('profit_monthly_query');
+    await page.goBack();
+    await expect(edit).toBeFocused({ timeout: 2800 });
+    await expect(edit).toBeInViewport();
+    await expect(main.locator('.ant-pagination-item-active:visible')).toHaveText('2');
+  });
+}
+
+test('数据源完整工作区区分直接、编辑和详情入口，关闭后回到对应按钮', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/data-exchange');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '数据源管理' }).click();
+  const source = main.locator('tr[data-row-key]:visible').filter({ hasText: 'current' }).first();
+  for (const action of ['打开工作区', '编辑配置 current', '查看详情 current']) {
+    const opener = source.getByRole('button', { name: action, exact: true });
+    await opener.click();
+    if (action !== '打开工作区') await page.getByRole('dialog').getByRole('button', { name: '打开完整工作区' }).click();
+    await expect(main.getByRole('button', { name: '配置新版本' })).toBeVisible();
+    await main.getByRole('button', { name: '返回数据接入' }).click();
+    await expect(opener).toBeFocused({ timeout: 2800 });
+    await expect(opener).toBeInViewport();
+  }
+});
+
+test('模板完整工作区选定具体版本后返回，保留筛选并聚焦管理按钮', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/data-exchange');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '导入导出模板' }).click();
+  const search = main.getByLabel('模板编码筛选');
+  await search.fill('orders');
+  await search.press('Enter');
+  const manage = main.getByRole('button', { name: '管理模板 orders_import' });
+  await manage.click();
+  await page.getByRole('dialog').getByRole('button', { name: '打开完整工作区' }).click();
+  await main.getByRole('button', { name: '查看版本 1' }).click();
+  await expect(page).toHaveURL(/[?&]version=\d+/);
+  await main.getByRole('button', { name: '返回数据接入' }).click();
+  await expect(search).toHaveValue('orders');
+  await expect(manage).toBeFocused({ timeout: 2800 });
+  await expect(manage).toBeInViewport();
+});
+
+test('完整工作区返回慢列表，不能从用户正在操作的页签抢走焦点', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/data-exchange');
+  const main = page.locator('main');
+  const direct = main.getByRole('button', { name: '打开查询工作区 sales_daily_query' });
+  await direct.click();
+  await expect(main.getByLabel('Query 编码', { exact: true })).toHaveValue('sales_daily_query');
+  const finish = await holdRead(page, /\/data-exchange\/queries\/management$/);
+  await main.getByRole('button', { name: '返回数据接入' }).click();
+  const tab = main.getByRole('tab', { name: '查询指标管理' });
+  await tab.focus();
+  await expect(direct).toHaveCount(0);
+  await finish();
+  await expect(direct).toBeVisible();
+  await expect(tab).toBeFocused();
+});

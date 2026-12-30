@@ -16,7 +16,9 @@ export function useListReturnFocus(root: RefObject<HTMLElement>, session: string
     const main = root.current;
     if (!main) return;
     const doc = main.ownerDocument;
-    const destination = source.location.pathname + source.location.search;
+    // A workspace can change its version in the URL without changing the originating row.
+    const byPath = source.location.state?.returnByPath === true && Boolean(source.location.state.returnEntryKey);
+    const destination = source.location.pathname + (byPath ? '' : source.location.search);
     // Several list entries can open the same management route.
     const entryKey = source.location.state?.returnEntryKey;
     const observer = new MutationObserver(findLink);

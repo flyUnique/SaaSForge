@@ -25,9 +25,9 @@ function View({ session, target, restore }: { session: string; target?: string; 
   </main>;
 }
 
-function open(restore = true, returnTo = list, returnEntryKey?: string) {
+function open(restore = true, returnTo = list, returnEntryKey?: string, returnByPath = false) {
   const view = (session: string, target?: string) =>
-    <MemoryRouter initialEntries={[{ pathname: '/item/26', search: '?scope=APP', state: { returnTo, returnEntryKey } }]}>
+    <MemoryRouter initialEntries={[{ pathname: '/item/26', search: '?scope=APP', state: { returnTo, returnEntryKey, returnByPath } }]}>
       <View session={session} target={target} restore={restore} />
     </MemoryRouter>;
   const { rerender } = render(view('first'));
@@ -67,6 +67,19 @@ it('restores the actual row when several links share a management route', async 
 it('does not focus another resource when the original row no longer exists', async () => {
   const load = open(true, list, 'removed');
   load();
+  await screen.findByText('第二项');
+  expect(screen.getByRole('main')).toHaveFocus();
+});
+
+it('matches a keyed workspace by path only when it opts in to variable search parameters', async () => {
+  const load = open(true, list, 'metric-2', true);
+  load('first', '/item/26');
+  await waitFor(() => expect(screen.getByText('第二项')).toHaveFocus());
+});
+
+it('requires the original search parameters for other keyed entries', async () => {
+  const load = open(true, list, 'metric-2');
+  load('first', '/item/26');
   await screen.findByText('第二项');
   expect(screen.getByRole('main')).toHaveFocus();
 });

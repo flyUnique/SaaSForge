@@ -14,7 +14,7 @@ import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { useConfirmAction } from '../../../shared/design/useFeedback';
-import { listPage, useExchangeWorkspaceNavigation } from './ExchangeWorkspaceNavigation';
+import { exchangeListEntry, listPage, useExchangeWorkspaceNavigation } from './ExchangeWorkspaceNavigation';
 import { ExchangeTemplateDrawer } from './ExchangeTemplateDrawer';
 
 export function ExchangeTemplatesPanel() {
@@ -107,7 +107,7 @@ export function ExchangeTemplatesPanel() {
       { title: '范围', key: 'scope', render: (_, item) => item.metadataScope === 'APP' ? 'App共享' : '当前租户' },
       { title: '状态', key: 'state', render: (_, item) => <Tag>{item.enabled ? '已启用' : '已停用'}</Tag> },
       { title: '当前发布版本', key: 'live', render: (_, item) => item.currentPublishedVersionId ?? '未发布' },
-      { title: '操作', key: 'actions', render: (_, item) => <Space wrap><Button id={`${actions}-${item.id}`} aria-label={`管理模板 ${item.templateCode}`} onClick={event => setSelected({ template: item, opener: event.currentTarget.id })}>管理</Button>
+      { title: '操作', key: 'actions', render: (_, item) => <Space wrap><Button {...exchangeListEntry('template', item)} id={`${actions}-${item.id}`} aria-label={`管理模板 ${item.templateCode}`} onClick={event => setSelected({ template: item, opener: event.currentTarget.id })}>管理</Button>
         <MetadataVersionsAction identity={{ resourceType: 'EXCHANGE_TEMPLATE', resourceKey: item.id, scope: exchangeMetadataScope(item.metadataScope) }} onPublished={refresh} />
         {canDisable && <Button disabled={lock.pending} danger={item.enabled} onClick={event => { toggleTarget.current = event.currentTarget; toggle(item); }}>{item.enabled ? '停用' : '启用'}</Button>}</Space> }
     ]} />}

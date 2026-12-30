@@ -40,7 +40,7 @@ import { DraftRouteGuard, useDraftNavigationGuard } from '../../../shared/hooks/
 import type { JsonObjectEditorHandle } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
 import { JsonObjectEditor } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
 import type { ExchangeWorkspaceOwner } from './ExchangeResourceWorkspace';
-import { listPage, useExchangeWorkspaceNavigation } from './ExchangeWorkspaceNavigation';
+import { exchangeListEntry, listPage, useExchangeWorkspaceNavigation } from './ExchangeWorkspaceNavigation';
 import './exchangeWorkspace.css';
 
 import { AnalyticsPageHeader } from '../../bi/workspace/AnalyticsPageHeader';
@@ -933,7 +933,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   }
 
   const dataSourceColumns: ColumnsType<ExchangeDataSource> = [
-    { title: '工作区', key: 'open', render: (_, item) => workspaceNavigation && <Button onClick={() => workspaceNavigation.open('source', item)}>打开工作区</Button> },
+    { title: '工作区', key: 'open', render: (_, item) => workspaceNavigation && <Button {...exchangeListEntry('source', item)} onClick={() => workspaceNavigation.open('source', item)}>打开工作区</Button> },
     { title: '历史', key: 'history', render: (_, item) => <MetadataVersionsAction identity={{ scope: exchangeMetadataScope(item.metadataScope), resourceType: 'EXCHANGE_DATA_SOURCE', resourceKey: item.id }} onPublished={() => void refreshSources()} /> },
     {
       title: 'Data Source',
@@ -995,6 +995,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
           <Space wrap>
             {(item.currentPublishedVersionId || pendingVersionId) && (
               <Button
+                {...exchangeListEntry('source', item, 'detail')}
                 aria-label={`查看详情 ${item.dataSourceCode}`}
                 disabled={loading}
                 onClick={() => void openDataSourceDetail(item)}
@@ -1012,6 +1013,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
                   </Button>}
                 </PermissionGate>
                 <Button
+                  {...exchangeListEntry('source', item, 'edit')}
                   aria-label={`编辑配置 ${item.dataSourceCode}`}
                   disabled={loading || !canCreateSources}
                   onClick={() => void openDataSourcePublisher(item)}
@@ -1021,6 +1023,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
               </>
             ) : !pendingVersionId && (
               <Button
+                {...exchangeListEntry('source', item, 'edit')}
                 aria-label={`配置并提交审核 ${item.dataSourceCode}`}
                 disabled={loading || !canCreateSources}
                 onClick={() => void openDataSourcePublisher(item)}
@@ -1045,7 +1048,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   ];
 
   const queryColumns: ColumnsType<ExchangeQuery> = [
-    { title: '工作区', key: 'open', render: (_, item) => workspaceNavigation && <Button aria-label={`打开查询工作区 ${item.queryCode}`} onClick={() => workspaceNavigation.open('query', item)}>打开查询工作区</Button> },
+    { title: '工作区', key: 'open', render: (_, item) => workspaceNavigation && <Button {...exchangeListEntry('query', item)} aria-label={`打开查询工作区 ${item.queryCode}`} onClick={() => workspaceNavigation.open('query', item)}>打开查询工作区</Button> },
     { title: '历史', key: 'history', render: (_, item) => <MetadataVersionsAction identity={{ scope: exchangeMetadataScope(item.metadataScope), resourceType: 'EXCHANGE_QUERY', resourceKey: item.id }} onPublished={() => void queryCatalog.retry()} /> },
     {
       title: 'Query 指标',
@@ -1081,6 +1084,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
       key: 'action',
       render: (_, item) => (
         <Button
+          {...exchangeListEntry('query', item, 'edit')}
           aria-label={`${installedQueries[item.id] ? '编辑本地草稿' : '编辑'} ${item.queryCode}`}
           disabled={loading}
           onClick={() => void openEditQueryEditor(item)}
@@ -1213,7 +1217,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
         <EditorErrorAlert message={error} />
         <AnalyticsEditorShell manageNavigation={false} title="数据源配置" actions={<>
             <Button disabled={loading} onClick={() => void sourceEditor.close()}>取消</Button>
-            {!workspace && editingDataSource && workspaceNavigation && <Button disabled={loading} onClick={() => { const open = () => workspaceNavigation.open('source', editingDataSource); if (navigation.hasRouter) open(); else void sourceEditor.discard(open); }}>打开完整工作区</Button>}
+            {!workspace && editingDataSource && workspaceNavigation && <Button disabled={loading} onClick={() => { const open = () => workspaceNavigation.open('source', editingDataSource, undefined, 'edit'); if (navigation.hasRouter) open(); else void sourceEditor.discard(open); }}>打开完整工作区</Button>}
             <Button type="primary" loading={loading} disabled={loading || configurationBlocked || !sourcePolicyReady || !canSubmitSources || !canCreateSources}
               onClick={() => void createCustomDataSource()}>
               {editingDataSource ? '提交审核数据源' : '创建并提交审核数据源'}
@@ -1364,7 +1368,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
         width={736}
         footer={[
           <Button key="close" aria-label="关闭" disabled={loading} onClick={closeDataSourceDetail}>关闭</Button>,
-          !workspace && dataSourceDetailSource && workspaceNavigation ? <Button key="workspace" disabled={loading} onClick={() => workspaceNavigation.open('source', dataSourceDetailSource)}>打开完整工作区</Button> : null
+          !workspace && dataSourceDetailSource && workspaceNavigation ? <Button key="workspace" disabled={loading} onClick={() => workspaceNavigation.open('source', dataSourceDetailSource, undefined, 'detail')}>打开完整工作区</Button> : null
         ]}
       >
         {sourceReadError && dataSourceDetailSource && (
@@ -1432,7 +1436,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
         <EditorErrorAlert message={error} />
         <AnalyticsEditorShell manageNavigation={false} title="Query 编辑" actions={<>
           <Button disabled={loading} onClick={() => { if (workspace) void navigation.onBack(); else void queryEditor.close(); }}>取消</Button>
-          {!workspace && editingQuery && workspaceNavigation && <Button disabled={loading} onClick={() => { const open = () => workspaceNavigation.open('query', editingQuery, queryLoadedVersion?.versionId); if (navigation.hasRouter) open(); else void queryEditor.discard(open); }}>打开完整工作区</Button>}
+          {!workspace && editingQuery && workspaceNavigation && <Button disabled={loading} onClick={() => { const open = () => workspaceNavigation.open('query', editingQuery, queryLoadedVersion?.versionId, 'edit'); if (navigation.hasRouter) open(); else void queryEditor.discard(open); }}>打开完整工作区</Button>}
           {canCreateQueries && <Button loading={loading} disabled={queryLoadedVersion?.status === 'PENDING_REVIEW'} onClick={() => void saveQueryDraft()}>
             保存草稿
           </Button>}
