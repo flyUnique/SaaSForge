@@ -4,6 +4,7 @@ import type { PermissionCatalog } from './security';
 import { createAgentCapabilities } from './agentCapabilities';
 import { createAgentDirectory } from './agentDirectory';
 import { createAgentCatalog, type AgentContext } from './agentCatalog';
+import { createPolicyReleases } from './agentPolicyReleases';
 import { createAgentPolicies } from './agentPolicies';
 import { createAgentSkills } from './agentSkills';
 import { createAgentStudio } from './agentStudio';
@@ -44,6 +45,7 @@ export function createAgents(
     }
   }
   const releases = [
+    createPolicyReleases(catalog, policies),
     createCapabilityReleases(catalog, resources, permissions, (version) =>
       versionReferences(catalog, runs, policies, version).some((ref) => ref.blocking)
     )

@@ -34,7 +34,7 @@ export type ReleasePort = {
   sources: (type: string, scope: string, label: string) => ReleaseSource[];
   exportVersion: (root: ReleaseRootInput) => ReleaseSnapshot | Promise<ReleaseSnapshot>;
   bindingCandidates?: (requirement: Requirement) => EnvironmentBindingCandidate[] | undefined;
-  local: (ref: ArtifactRef) => Head | undefined;
+  local: (ref: ArtifactRef, bindings?: Fields[]) => Head | undefined;
   publication: (
     ref: ArtifactRef,
     inputJson: string,

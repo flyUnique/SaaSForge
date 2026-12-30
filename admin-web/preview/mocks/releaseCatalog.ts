@@ -37,8 +37,7 @@ const templates: Record<string, string> = {
   IAM_INITIALIZATION_TEMPLATE: 'standard',
   AI_PROMPT: 'document-summary',
   AGENT_RELEASE: 'document-reviewer',
-  AGENT_SKILL_RELEASE: 'review-checklist',
-  AGENT_POLICY: 'RUNTIME'
+  AGENT_SKILL_RELEASE: 'review-checklist'
 };
 const types = [
   'REPORT_VERSION',
@@ -264,11 +263,11 @@ export function createReleaseCatalog(
       receivedCount: '0'
     };
   }
-  function local(ref: ArtifactRef) {
+  function local(ref: ArtifactRef, bindings?: Fields[]) {
     const { key } = ref;
     if (sandboxKind(key.resourceType)) return sandbox?.local(ref);
     const port = ports.get(key.resourceType);
-    if (port) return port.local(ref);
+    if (port) return port.local(ref, bindings);
     const source = sources(key.resourceType, key.metadataScope).find((item) => item.code === key.resourceCode);
     if (!source?.head) return;
     const versionId = source.head.currentPublishedVersionId;

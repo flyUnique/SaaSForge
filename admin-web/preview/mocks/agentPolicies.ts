@@ -89,6 +89,9 @@ export function createAgentPolicies(catalog: AgentCatalog) {
     return { rows: [...totals.values()].slice(0, Number(params.get('limit') ?? 100)) };
   }
   const active = () => policies().filter((p) => p.status === 'ACTIVE');
+  function retire(policy: Fields, retiredAt = now()) {
+    Object.assign(policy, { status: 'RETIRED', retiredBy: '1001', retiredAt });
+  }
   function update(targetScope: string, scopeRefId: string | undefined, body: Fields) {
     if (
       (targetScope === 'AGENT_RELEASE' &&
@@ -106,14 +109,15 @@ export function createAgentPolicies(catalog: AgentCatalog) {
       content[key] = String(content[key]);
     }
     const createdAt = now();
-    if (previous) Object.assign(previous, { status: 'RETIRED', retiredBy: '1001', retiredAt: createdAt });
+    const history = policies().filter((item) => item.targetScope === targetScope && item.scopeRefId === scopeRefId);
+    if (previous) retire(previous, createdAt);
     const policy = {
       policyId: next(),
       platform: false,
       targetScope,
       scopeRefId,
       policyCode: 'RUNTIME',
-      policyVersion: Number(versionNo),
+      policyVersion: history.reduce((max, row) => Math.max(max, Number(row.policyVersion)), 0) + 1,
       status: 'ACTIVE',
       content,
       versionNo,
@@ -188,5 +192,5 @@ export function createAgentPolicies(catalog: AgentCatalog) {
         !(p.content as Fields).executionEnabled
     );
   }
-  return { handle, log, enabled, active };
+  return { handle, log, enabled, active, policies, update, retire };
 }

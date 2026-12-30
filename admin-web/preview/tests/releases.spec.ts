@@ -635,7 +635,7 @@ for (const [type, code, tab] of [
         await expect(dialog.getByRole('region', { name: code + ' 的运行时影响' })).toContainText('启用 → 启用');
       }
     }
-    if (type === 'Agent 能力') {
+    if (type === 'Agent 能力' || type === 'Agent 治理策略') {
       await expect(dialog).toContainText('复用已有版本');
       await expect(dialog.getByRole('region', { name: code + ' 的运行时影响' })).toContainText('启用 → 启用');
     }
@@ -2731,3 +2731,109 @@ test('应用旧规则切换生效版本，保留未发布草稿，撤回后恢�
   await version(3).click();
   await expect(drawer.getByRole('button', { name: '发布', exact: true })).toBeEnabled();
 });
+
+test('Agent 策略打包后调整调用上限，应用与撤回各新增一版，策略历史展示实际限额', async ({ consolePage: page }) => {
+  const view = page.locator('main');
+  const app = view.locator('tr[data-row-key]:visible').filter({ hasText: 'APP' });
+  const { main, dialog } = await previewRelease(
+    page,
+    'Agent 治理策略',
+    'Agent 治理策略 · RUNTIME',
+    'RUNTIME',
+    1,
+    'RUNTIME',
+    async () => {
+      await openMenu(page, '/platform/agents');
+      await view.getByRole('tab', { name: '策略与用量' }).click();
+      await app.getByText('编辑').click();
+      const drawer = page.getByRole('dialog').last();
+      await drawer.getByRole('button', { name: '下一步' }).click();
+      await drawer.locator('#maxToolCalls').fill('17');
+      await drawer.getByRole('button', { name: '完成', exact: true }).click();
+      await expect(drawer).toBeHidden();
+      await expect(app).toContainText('17');
+      await releases(page);
+    }
+  );
+  await expect(dialog).toContainText('替换当前版本');
+  await dialog.getByLabel('操作原因').fill('恢复策略包中的版本');
+  await dialog.getByRole('checkbox', { name: '确认替换 RUNTIME' }).check();
+  await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+  await main.getByRole('link', { name: '管理 RUNTIME' }).click();
+  await expect(app).toContainText('24');
+  const history = app.getByRole('button', { name: '版本历史' });
+  const version = (n: number) => dialog.getByRole('button', { name: '查看版本 ' + n, exact: true });
+  await history.click();
+  await expect(version(3)).toContainText('当前生效');
+  await expect(version(2)).toContainText('已退役');
+  await page.keyboard.press('Escape');
+  await expect(history).toBeFocused();
+  await page.goBack();
+  await main.getByText('应用历史 · 1 次').click();
+  await main.getByText('预览撤回').click();
+  await dialog.getByLabel('操作原因').fill('恢复目标应用的上限');
+  await dialog.getByRole('button', { name: '确认撤回' }).click();
+  await expect(main).toContainText('已撤回');
+  await openMenu(page, '/platform/agents');
+  await main.getByRole('tab', { name: '策略与用量' }).click();
+  await expect(app).toContainText('17');
+  await history.click();
+  await expect(version(4)).toContainText('当前生效');
+  await expect(version(3)).toContainText('已退役');
+  await expect(dialog).toContainText('4 条记录');
+});
+
+for (const [scope, kind, name, nativeCode, id] of [
+  ['能力版本', 'CAPABILITY', 'Agent 能力', 'document.lookup', '9101'],
+  ['Agent Release', 'AGENT_RELEASE', 'Agent 发布版本', 'document-reviewer', '101']
+]) {
+  test('目标策略按租户和版本绑定到实际' + name + '并复用', async ({ consolePage: page }) => {
+    const { main, section, find, action } = await resources(page, '策略与用量');
+    await main.getByText('新建策略', { exact: true }).click();
+    const select = (name: string, label: string) =>
+      choose(page, section.getByRole('combobox', { name, exact: true }), label);
+    await choose(page,section.getByRole('combobox',{name:'策略范围'}),scope);
+    if (scope === '能力版本') await select(scope, nativeCode + ' / v1');
+    else {
+      await select('Agent Definition', '资料核对助手 (document-reviewer)');
+      await select('Release', '101 / #1');
+    }
+    await action('下一步').click();
+    await section.getByLabel('最大模型轮次').fill('8');
+    await action('完成').click();
+    await expect(section).toBeHidden();
+    const policy = find(kind).filter({ hasText: id });
+    await expect(policy).toBeVisible();
+    const code = 'RUNTIME:' + kind + ':APP:' + nativeCode + ':1';
+    const { history, dialog } = await pushRelease(
+      page,
+      'Agent 治理策略',
+      'Agent 治理策略 · ' + code,
+      code,
+      1,
+      code,
+      '当前租户'
+    );
+    await history.getByText('刷新').click();
+    await history.getByRole('row').filter({ hasText: code }).getByText('查看').click();
+    const check = main.getByRole('button', { name: '重新预检' });
+    await check.click();
+    await expect(main).toContainText('待处理依赖 · ' + name);
+    await expect(main).toContainText('待处理依赖 · 目标租户');
+    await bindTarget(page, /^owner:tenant:/, '演示租户');
+    await check.click();
+    await expect(main.getByRole('button', { name: '开始安装' })).toBeDisabled();
+    await bindTarget(page, /^agent\.policy\.target\./, nativeCode + ' / 1');
+    await check.click();
+    await main.getByRole('button', { name: '开始安装' }).click();
+    await main.getByRole('tab', { name: '正式应用' }).click();
+    await main.getByText('预览正式应用').click();
+    await expect(dialog).toContainText('复用已有版本');
+    await dialog.getByLabel('操作原因').fill('核对目标策略');
+    await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+    await main.getByRole('link', { name: '管理 ' + code }).click();
+    await policy.getByRole('button', { name: '版本历史' }).click();
+    await expect(dialog).toContainText(kind + ':' + id + ':RUNTIME');
+    await expect(dialog).toContainText('1 条记录');
+  });
+}

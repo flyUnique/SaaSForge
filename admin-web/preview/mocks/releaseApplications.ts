@@ -12,7 +12,7 @@ function enabledImpact(current: string, proposed: string) {
   return { status: 'KNOWN', effects: [{ field: 'ENABLED', before: value(current), proposed: value(proposed) }] };
 }
 const showsEnabled = (type: string) =>
-  Boolean(sandboxKind(type)) || type === 'AGENT_CAPABILITY' || type === 'MESSAGE_EVENT_RULE';
+  Boolean(sandboxKind(type)) || type === 'AGENT_CAPABILITY' || type === 'MESSAGE_EVENT_RULE' || type === 'AGENT_POLICY';
 const noImpact = { status: 'NOT_APPLICABLE', effects: [] };
 type Catalog = ReturnType<typeof createReleaseCatalog>;
 type Prepared = Installation['prepared'][number];
@@ -32,6 +32,10 @@ async function head(entry: Prepared, local: Local) {
     stateJson: local.state,
     stateDigest
   };
+}
+
+function boundValues(entry: Prepared, bindings: Fields[]) {
+  return entry.bindingKeys.map((key) => record(bindings, (b) => b.logicalKey === key).value as Fields);
 }
 
 // Validate every target first. Generate versions only after the operator confirms the whole plan.
@@ -55,8 +59,8 @@ async function prepare(catalog: Catalog, prepared: Prepared[], bindings: Fields[
   prepared.forEach(visit);
   for (const entry of ordered) {
     const { source, versionId, contentDigest, bindingDigest } = entry;
-    const current = catalog.local(source);
-    const targets = entry.bindingKeys.map((key) => record(bindings, (b) => b.logicalKey === key).value as Fields);
+    const targets = boundValues(entry, bindings);
+    const current = catalog.local(source, targets);
     const reuseDependencies = !entry.dependencies.some((dep) => changing.has(dep.portableDigest));
     const publish = catalog.publication(source, reuseDependencies, targets, entry.inputJson);
     if (publish) changing.add(source.portableDigest);
@@ -105,13 +109,17 @@ type ReceiptItem = Awaited<ReturnType<typeof applied>>;
 export function createApplications(installations: Installation[], catalog: Catalog) {
   const { local } = catalog;
   const restorations = new Map<string, Write[]>();
-  const decisions = new Map<string, { applicationId: string; operation: string; state?: string }>();
+  const decisions = new Map<string, { applicationId: string; operation: string; state?: string; targets: Fields[] }>();
   const keyFor = (item: Prepared) => applicationResourceIdentity(item);
   function status(item: Prepared) {
     const last = decisions.get(keyFor(item));
     if (!last) return {};
     const applicationStatus =
-      last.state !== local(item.source)?.state ? 'LOCAL_CHANGED' : last.operation === 'APPLY' ? 'APPLIED' : 'REVERTED';
+      last.state !== local(item.source, last.targets)?.state
+        ? 'LOCAL_CHANGED'
+        : last.operation === 'APPLY'
+          ? 'APPLIED'
+          : 'REVERTED';
     return { applicationId: last.applicationId, applicationStatus };
   }
   let seq = 4200;
@@ -169,7 +177,8 @@ export function createApplications(installations: Installation[], catalog: Catal
     const original = revertsApplicationId ? entries[0].current.items : [];
     const plans = changes.map((change) => change.plan);
     const routeVersions = routes.map((r) => r.revision());
-    const currentHeads = () => prepared.map((item) => local(item.source)?.state);
+    const boundLocal = (item: Prepared) => local(item.source, boundValues(item, bindings));
+    const currentHeads = () => prepared.map((item) => boundLocal(item)?.state);
     const heads = currentHeads();
     const previewDigest = (previewId: string, expiresAt: string) =>
       digest({ scope, plans, original, routeVersions, heads, previewId, expiresAt });
@@ -246,7 +255,7 @@ export function createApplications(installations: Installation[], catalog: Catal
         if (write) writes.set(entry.source.portableDigest, write);
         const versionId = write?.versionId ?? current?.versionId ?? entry.versionId;
         versions.set(entry.source.portableDigest, versionId);
-        return applied(change, versionId, local(entry.source));
+        return applied(change, versionId, boundLocal(entry));
       });
       restorations.set(applicationId, [...writes.values()]);
       items = await Promise.all(pending);
@@ -263,7 +272,12 @@ export function createApplications(installations: Installation[], catalog: Catal
     routes.forEach((route) => route.nativeCurrent(current));
     history.unshift({ ...current, current, schemaVersion: 2, key: body.idempotencyKey });
     prepared.forEach((item) =>
-      decisions.set(keyFor(item), { applicationId, operation, state: local(item.source)?.state })
+      decisions.set(keyFor(item), {
+        applicationId,
+        operation,
+        state: boundLocal(item)?.state,
+        targets: boundValues(item, bindings)
+      })
     );
     context.releaseCompleted = true;
     installation.versionNo = String(Number(installation.versionNo) + 1);

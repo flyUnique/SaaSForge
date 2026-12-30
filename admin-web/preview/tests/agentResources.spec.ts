@@ -2,6 +2,8 @@ import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose, switchTenant } from './console';
 import { holdRead } from './mockTransport';
 import { bindMcpCredential, rotateMcpCredential } from './agentMcp';
+import { createPolicyReleases } from '../mocks/agentPolicyReleases';
+import { requirementsFor } from '../mocks/portableResources';
 import { createAgentPolicies } from '../mocks/agentPolicies';
 import { createAgentCapabilities } from '../mocks/agentCapabilities';
 import { createCredentialCatalog, createCredentialsDemo } from '../mocks/credentials';
@@ -945,4 +947,68 @@ test('Skill 历史只显示摘要，发布和退役后同步正文抽屉，取�
   await expect(action('发布所选版本')).toBeDisabled();
   await action('关闭').first().click();
   await expect(section).toBeHidden();
+});
+
+test('策略发布只列出有权读取的范围，绑定其他活动版本后独立发布和撤回', async () => {
+  const catalog = adminCatalog('101');
+  const policies = createAgentPolicies(catalog);
+  const source = catalog.definitions.find((entry) => entry.definition.code === 'document-reviewer')!;
+  const other: Fields = { ...source.releases[0], releaseId: '191', releaseNo: 2 };
+  source.releases.unshift(other);
+  const releases = createPolicyReleases(catalog, policies);
+  const app = policies.active()[0];
+  const first = policies.update('AGENT_RELEASE', '101', {
+    ...(app.content as Fields),
+    maxToolCalls: '8',
+    expectedVersion: '0'
+  });
+  const type = 'AGENT_POLICY';
+  const root = {
+    resourceType: type,
+    resourceCode: 'RUNTIME:AGENT_RELEASE:APP:document-reviewer:1',
+    metadataScope: 'TENANT' as const,
+    originDomain: 'preview',
+    tenantCode: 'demo',
+    appCode: 'demo',
+    localVersionId: first.policyId
+  };
+  const frozen = await releases.exportVersion(root);
+  const ref = { key: root, originDomain: 'preview', version: frozen.version, portableDigest: 'sample' };
+  const [requirement] = await requirementsFor(ref, frozen);
+  const candidates = () => releases.bindingCandidates!(requirement)!;
+  expect(
+    candidates()
+      .map((item) => item.label)
+      .sort()
+  ).toEqual(['document-reviewer / 1', 'document-reviewer / 2']);
+  const binding = candidates().find((item) => item.label.endsWith(' / 2'))!.value;
+  const install = () =>
+    releases.publication(ref, frozen.payloadJson, [binding], true)!(() => {
+      throw new Error('Unexpected dependency');
+    });
+  expect(releases.local(ref, [binding])).toBeUndefined();
+  const installed = install();
+  expect(policies.active().find((row) => row.policyId === installed.versionId)).toMatchObject({
+    scopeRefId: '191',
+    policyVersion: 1
+  });
+  expect(releases.local(ref, [binding])?.versionId).toBe(installed.versionId);
+  other.status = 'RETIRED';
+  expect(candidates().map((item) => item.label)).toEqual(['document-reviewer / 1']);
+  expect(() => installed.verifyRestore?.()).toThrow('目标版本');
+  other.status = 'ACTIVE';
+  installed.verifyRestore?.();
+  installed.restore();
+  expect(policies.active().map((row) => row.policyId)).toEqual([app.policyId, first.policyId]);
+  const again = install();
+  expect(policies.policies().find((row) => row.policyId === again.versionId)).toBeDefined();
+  const current = policies.active().find((row) => row.scopeRefId === '191');
+  expect(current?.policyVersion).toBe(2);
+  catalog.isPlatformAdmin = () => false;
+  expect(releases.sources(type, 'APP', '治理策略')).toEqual([]);
+  expect(releases.sources(type, 'TENANT', '治理策略')).toHaveLength(2);
+  catalog.canPublish = () => false;
+  expect(releases.sources(type, 'TENANT', '治理策略')).toEqual([]);
+  expect(candidates()).toEqual([]);
+  expect(() => releases.exportVersion(root)).toThrow('权限');
 });
