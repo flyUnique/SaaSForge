@@ -82,6 +82,21 @@ it('clears old-owner direct detail and discards a late old-owner load', async ()
  await act(async () => finish({ ...detail, displayName: '旧租户的配置' })); expect(screen.queryByText('旧租户的配置')).not.toBeInTheDocument();
 });
 
+it('labels retired revisions consistently and prevents edits and Golden runs on that selection', async () => {
+ const id = '9007199254740993303';
+ const retired: FileParseProfileVersion = { ...published, id, profileVersionId: id, status: 'RETIRED', versionNo: 3 };
+ vi.mocked(api.getFileParseProfile).mockResolvedValue({ ...detail, versions: [retired, ...detail.versions] });
+ setup();
+ await screen.findByLabelText('最大页数');
+ fireEvent.mouseDown(screen.getByRole('combobox', { name: '查看配置版本' }));
+ await userEvent.click((await screen.findAllByText('已退役 v3 · ' + id)).at(-1)!);
+ expect(await screen.findByText('已退役 v3')).toBeVisible();
+ expect(screen.getByLabelText('最大页数')).toBeDisabled();
+ expect(screen.getByRole('button', { name: '进入 Golden 验证' })).toBeDisabled();
+ await userEvent.click(screen.getByRole('button', { name: '查看最新版本' }));
+ await waitFor(() => expect(screen.getByLabelText('最大页数')).toBeEnabled());
+});
+
 it('confirms an unfinished version switch once and keeps the historical selection readonly', async () => {
  setup(); await screen.findByLabelText('最大页数');
  fireEvent.change(screen.getByLabelText('最大页数'), { target: { value: '321' } });

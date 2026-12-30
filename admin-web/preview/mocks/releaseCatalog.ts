@@ -29,7 +29,6 @@ const biTypes = {
   BI_DASHBOARD: 'dashboard'
 } as const;
 const templates: Record<string, string> = {
-  FILE_PARSE_PROFILE: 'demo-batch-document',
   DOCUMENT_TEMPLATE: 'SERVICE_DOC',
   CONTRACT_TEMPLATE: 'SERVICE',
   IAM_INITIALIZATION_TEMPLATE: 'standard'

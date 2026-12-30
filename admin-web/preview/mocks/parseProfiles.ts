@@ -115,7 +115,7 @@ function validateLimits(data: Fields) {
   if (review.required !== true) throw new MockFailure('必须开启人工审核');
   return input;
 }
-function definition(data: Fields) {
+function profileDefinition(data: Fields) {
   const policy = validateLimits(data);
   return {
     stageConfig: data.stageConfig as Fields[],
@@ -131,15 +131,13 @@ function definition(data: Fields) {
     }
   };
 }
-function profileHash(appId: string, profile: Profile, versionNo: number, value: ReturnType<typeof definition>) {
+export function profileContent(profile: Profile, value: Fields) {
   const { profileCode, displayName, businessHandlerCode } = profile;
-  const { stageConfig, inputPolicy, ...policies } = value;
-  const snapshot = canonicalJsonValue({
-    appId: domainLong(appId),
+  const { stageConfig, inputPolicy, ...policies } = profileDefinition(value);
+  return {
     profileCode,
     displayName,
     businessHandlerCode,
-    versionNo,
     inputPolicy: {
       ...inputPolicy,
       allowedContentTypes: [...inputPolicy.allowedContentTypes].sort(),
@@ -148,7 +146,11 @@ function profileHash(appId: string, profile: Profile, versionNo: number, value: 
     },
     stages: stageConfig,
     ...policies
-  });
+  };
+}
+
+function profileHash(appId: string, profile: Profile, versionNo: number, value: ReturnType<typeof profileDefinition>) {
+  const snapshot = canonicalJsonValue({ appId: domainLong(appId), versionNo, ...profileContent(profile, value) });
   return checksum(new TextEncoder().encode(snapshot).buffer);
 }
 // Only this registered processor consumes a native AI template in the preview catalog.
@@ -179,7 +181,7 @@ function validateProcessors(stages: Fields[]) {
     previewFlow(flowCatalog, code, params.flow);
   }
 }
-function validate(draft: Version) {
+function validate(draft: Pick<Version, 'stageConfig'> & Fields) {
   const errors: string[] = [];
   for (const code of REQUIRED_STAGES) {
     if (!draft.stageConfig.some((stage) => stage.stageCode === code && !stage.skipped))
@@ -203,11 +205,11 @@ export function createParseProfiles(appId: string) {
     await Promise.all(item.versions.map((row) => pendingHashes.get(row)));
     return item;
   }
-  function createDraft(item: Profile, data: Fields) {
+  function createVersion(item: Profile, data: Fields) {
     validateProcessors(data.stageConfig as Fields[]);
     const versionNo = (item.versions[0]?.versionNo ?? 0) + 1;
     const draft = {
-      ...definition(data),
+      ...profileDefinition(data),
       profileVersionId: String(++seq),
       profileId: item.profileId,
       profileCode: item.profileCode,
@@ -225,19 +227,25 @@ export function createParseProfiles(appId: string) {
         pendingHashes.delete(draft);
       })
     );
-    item.draftVersion = draft;
     item.versions.unshift(draft);
+    return draft;
+  }
+  function createDraft(item: Profile, data: Fields) {
+    item.draftVersion = createVersion(item, data);
   }
   function publish(item: Profile, draft: Version) {
     if (draft !== item.draftVersion) throw new MockFailure('请先建立草稿');
     const result = validate(draft);
     if (!result.valid) throw new MockFailure(result.errors[0]);
+    delete item.draftVersion;
+    return activate(item, draft);
+  }
+  function activate(item: Profile, draft: Version) {
     draft.rowVersionNo = nextRevision(draft.rowVersionNo);
     draft.updatedAt = now();
     draft.status = 'PUBLISHED';
     item.currentVersion = draft;
     item.currentVersionId = draft.profileVersionId;
-    delete item.draftVersion;
     item.status = 'ACTIVE';
     item.rowVersionNo = nextRevision(item.rowVersionNo);
     return item;
@@ -297,7 +305,7 @@ export function createParseProfiles(appId: string) {
             item.status === 'ACTIVE' &&
             item.currentVersionId === version.profileVersionId &&
             version.status === 'PUBLISHED',
-          snapshot: { businessHandlerCode: version.businessHandlerCode, ...definition(version) },
+          snapshot: { businessHandlerCode: version.businessHandlerCode, ...profileDefinition(version) },
           actions: [
             { action: 'PUBLISH', label: '发布', available: draft, reason: draft ? undefined : '仅当前草稿可发布' }
           ],
@@ -362,7 +370,7 @@ export function createParseProfiles(appId: string) {
       return publish(item, draft);
     }
     if (method === 'PUT') {
-      const saved = definition(body);
+      const saved = profileDefinition(body);
       validateProcessors(saved.stageConfig);
       return profileHash(appId, item, draft.versionNo, saved).then((contentHash) => {
         const rowVersionNo = advance(draft.rowVersionNo, body.expectedVersionNo);
@@ -370,5 +378,39 @@ export function createParseProfiles(appId: string) {
       });
     }
   }
-  return { appId, profiles, demoVersion, get, detail, handle };
+  // An installation appends its own publication alongside any authored draft.
+  function preparePublication(item: Profile, data: Fields) {
+    const parsed = profileDefinition(data);
+    const result = validate(parsed);
+    if (item.businessHandlerCode !== data.businessHandlerCode || item.profileCode !== data.profileCode)
+      throw new MockFailure('文件解析配置身份或业务处理器已变化', 409);
+    if (!result.valid) throw new MockFailure(result.errors[0]);
+    const { displayName, status, currentVersion, currentVersionId } = item;
+    return () => {
+      item.displayName = String(data.displayName);
+      const published = createVersion(item, parsed);
+      activate(item, published);
+      return {
+        versionId: published.profileVersionId,
+        verifyRestore() {
+          if (item.currentVersion !== published || (currentVersion && currentVersion.status !== 'PUBLISHED'))
+            throw new MockFailure('解析版本已变化', 409, 'METADATA_APPLICATION_HEAD_CHANGED');
+          if (currentVersion && !validate(currentVersion).valid) throw new MockFailure('原解析版本已不可用', 409);
+        },
+        restore() {
+          published.status = 'RETIRED';
+          published.updatedAt = now();
+          published.rowVersionNo = nextRevision(published.rowVersionNo);
+          Object.assign(item, {
+            displayName,
+            status,
+            currentVersion,
+            currentVersionId,
+            rowVersionNo: nextRevision(item.rowVersionNo)
+          });
+        }
+      };
+    };
+  }
+  return { appId, profiles, demoVersion, get, detail, preparePublication, handle };
 }

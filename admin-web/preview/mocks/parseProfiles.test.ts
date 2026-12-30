@@ -1,5 +1,6 @@
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { createParseProfileReleases } from './parseProfileReleases';
 import { createParseProfiles, demoCode } from './parseProfiles';
 import type { DemoRequest, Fields } from './runtime';
 
@@ -108,4 +109,58 @@ it('越界配置不能新建、覆盖或发布草稿，合法的边界值按原�
   expect(profiles.handle(request(base + '/draft/validate', 'POST'))).toMatchObject({ valid: false });
   expect(() => profiles.handle(request(base + '/draft/publish', 'POST', { expectedVersionNo: '1' }))).toThrow();
   expect(item.currentVersion?.versionNo).toBe(1);
+});
+
+it('publishes a disabled parsing snapshot only in the receiving App and keeps the original draft and hash', async () => {
+  const app = createParseProfiles('71');
+  const other = createParseProfiles('72');
+  const current = await app.detail(app.get(demoCode));
+  const untouched = await other.detail(other.get(demoCode));
+  const source = current.currentVersion!;
+  const releases = createParseProfileReleases(app, () => true);
+  const key = {
+    metadataScope: 'APP' as const,
+    resourceType: 'FILE_PARSE_PROFILE',
+    resourceCode: demoCode,
+    appCode: 'office'
+  };
+  const originDomain = 'file-parsing';
+  const frozen = await releases.exportVersion({ ...key, originDomain, localVersionId: source.profileVersionId });
+  const ref = { key, version: frozen.version, originDomain, portableDigest: 'parsing' };
+  const plan = () => releases.publication(ref, frozen.payloadJson, [], true);
+  expect(plan()).toBeUndefined();
+  expect(releases.sources(key.resourceType, 'TENANT', '')).toEqual([]);
+  expect(frozen.payloadJson).not.toContain('"appId"');
+  expect(frozen.payloadJson).not.toContain('"profileVersionId"');
+  expect(frozen.payloadJson).not.toContain('"contentHash"');
+  await app.handle(request(base + '/draft', 'POST'));
+  const draft = current.draftVersion!;
+  await app.handle(request(base + '/disable', 'POST', { expectedVersionNo: current.rowVersionNo }));
+  const before = releases.local(ref);
+  expect(releases.sources(key.resourceType, 'APP', '').find((row) => row.code === demoCode)?.versions).toEqual([
+    { id: source.profileVersionId, lifecycle: 'PUBLISHED', revision: '1' }
+  ]);
+  const install = plan()!;
+  expect(releases.local(ref)).toEqual(before);
+  const applied = install(vi.fn());
+  await app.detail(current);
+  expect(current.currentVersion).toMatchObject({
+    profileVersionId: applied.versionId,
+    versionNo: 3,
+    status: 'PUBLISHED'
+  });
+  expect(current.currentVersion!.contentHash).toHaveLength(64);
+  expect(current.currentVersion!.contentHash).not.toBe(source.contentHash);
+  expect(current.draftVersion).toBe(draft);
+  expect(untouched.versions).toHaveLength(1);
+  expect(untouched.currentVersionId).toBe(source.profileVersionId);
+  applied.verifyRestore!();
+  applied.restore();
+  expect(current.status).toBe('DISABLED');
+  expect(current.currentVersion).toBe(source);
+  expect(current.draftVersion).toBe(draft);
+  expect(current.versions[0].status).toBe('RETIRED');
+  expect(untouched.status).toBe('ACTIVE');
+  const archived = await releases.exportVersion({ ...key, originDomain, localVersionId: applied.versionId });
+  expect(archived.payloadJson).toBe(frozen.payloadJson);
 });

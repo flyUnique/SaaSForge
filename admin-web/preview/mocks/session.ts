@@ -20,6 +20,7 @@ import { createHttpProfiles } from './httpProfiles';
 import { createIm } from './im';
 import { createImChannels } from './imChannels';
 import { createAgents } from './agents';
+import { createParseProfileReleases } from './parseProfileReleases';
 import { createParseProfiles } from './parseProfiles';
 import { createParsing } from './parsing';
 import { createPromptReleases } from './aiPromptReleases';
@@ -181,6 +182,7 @@ function createSession(tenantId: string) {
             ...agents.releases,
             cache.releases,
             createWorkflowReleases(workflow, canPublish),
+            createParseProfileReleases(parseProfiles, canPublish),
             notifications.releases,
             createPromptReleases(ai, permissionsFor, canPublish)
           ]

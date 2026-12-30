@@ -876,7 +876,6 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   const workspaceFooter = detail && <FileParseProfileNavigation page={detailPage} onChange={setDetailPage} busy={detailInteraction.pending}
     left={<Typography.Text type="secondary">{needsReview ? '待核对草稿' : detailDirty ? '存在未保存修改' : canEditVersion ? '保存后校验并发布' : '只读版本内容'}</Typography.Text>}
     actions={workspaceActions} />;
-  const versionStatus = displayedVersion?.status === 'DRAFT' ? '草稿' : displayedVersion?.status === 'RETIRED' ? '已退役' : '已发布';
   const editorBody = (
     <section aria-label={detail ? `文件解析配置：${detail.profileCode}` : '文件解析配置工作区'} className="file-parse-profile-workspace">
       {workspaceLoading && <Typography.Paragraph role="status">正在读取配置详情</Typography.Paragraph>}
@@ -903,8 +902,8 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
           {!canEditVersion && <Tag>只读</Tag>}
           <Select aria-label="查看配置版本" disabled={detailInteraction.pending || blocked} value={displayedVersion?.profileVersionId}
             className="file-parse-profile-version-choice"
-            labelRender={() => displayedVersion ? `${versionStatus} v${displayedVersion.versionNo}` : '选择版本'}
-            options={detail.versions.map(version => ({ value: version.profileVersionId, label: `${version.status === 'DRAFT' ? '草稿' : version.status === 'PUBLISHED' ? '已发布' : '历史'} v${version.versionNo} · ${version.profileVersionId}` }))}
+            labelRender={() => displayedVersion ? profileVersionLabel(displayedVersion) : '选择版本'}
+            options={detail.versions.map(version => ({ value: version.profileVersionId, label: `${profileVersionLabel(version)} · ${version.profileVersionId}` }))}
             onChange={selectVersion} />
           {displayedVersion?.profileVersionId !== (detail.draftVersion ?? detail.currentVersion)?.profileVersionId && <Button disabled={detailInteraction.pending || blocked} onClick={() => selectVersion()}>查看最新版本</Button>}
           <ProfileVersionInfo detail={detail} displayedVersion={displayedVersion} />
@@ -1192,6 +1191,11 @@ function updateDraftVersion(
       version.profileVersionId === saved.profileVersionId ? saved : version
     ))
   };
+}
+
+function profileVersionLabel(version: FileParseProfileVersion) {
+  const status = version.status === 'DRAFT' ? '草稿' : version.status === 'RETIRED' ? '已退役' : '已发布';
+  return `${status} v${version.versionNo}`;
 }
 
 function profileStatusTone(status: FileParseProfileStatus) {

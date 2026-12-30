@@ -513,6 +513,7 @@ async function pushRelease(
   await dialog.getByText('生成发布包并检查依赖').click();
   if (type === '缓存策略') await expect(dialog.getByText(code + ':2', { exact: true })).toBeVisible();
   if (type === '工作流模板') await expect(dialog.getByText('GRAPH:1', { exact: true })).toBeVisible();
+  if (type === '文件解析配置') await expect(dialog.getByText('PROFILE:1', { exact: true })).toBeVisible();
   if (type.startsWith('消息')) {
     const templateRow = dialog.getByRole('row').filter({ hasText: 'MESSAGE_TEMPLATE' });
     await expect(templateRow).toContainText('站内信通道');
@@ -3497,4 +3498,106 @@ for (const tenant of [false, true]) {
       await expect(dialog).toContainText('已归档');
     }
   );
+}
+
+for (const mode of ['保留草稿', '恢复停用', '复用启用版']) {
+  test('文件解析配置发布和撤回 · ' + mode, async ({ consolePage: page }) => {
+    const code = 'demo-batch-document';
+    const name = '批量文档解析';
+    const main = page.locator('main');
+    const row = main.locator('tr[data-row-key]').filter({ hasText: code });
+    const editor = page.getByRole('dialog', { name: /编辑解析配置/ });
+    const edit = row.getByRole('button', { name: '编辑', exact: true });
+    const pages = editor.getByLabel('最大页数');
+    const button = (label: string) => main.getByRole('button', { name: label, exact: true });
+    const menu = async (label: string) => {
+      await button('更多操作').click();
+      await page.getByRole('menuitem', { name: label, exact: true }).click();
+    };
+    const withDraft = mode === '保留草稿';
+    const disabled = mode === '恢复停用';
+    const reuse = mode === '复用启用版';
+    const changeLocal = async () => {
+      await openMenu(page, '/platform/file-parsing/profiles');
+      await edit.click();
+      await editor.getByRole('button', { name: '打开完整编辑' }).click();
+      await expect(editor).toBeHidden();
+      if (withDraft) {
+        const field = main.getByLabel('最大页数');
+        await button('创建草稿').click();
+        await field.fill('31');
+        await button('保存草稿').click();
+        await expect(button('校验草稿')).toBeEnabled();
+        await button('发布').click();
+        await page.locator('.ant-popconfirm:visible').getByRole('button', { name: '发布' }).click();
+        await expect(main).toContainText('已发布 v2');
+        await button('创建草稿').click();
+        await field.fill('42');
+        await button('保存草稿').click();
+        await expect(button('校验草稿')).toBeEnabled();
+      } else {
+        await menu('停用配置');
+        await page.getByRole('dialog', { name: '确认停用该配置？' }).getByRole('button', { name: '停用' }).click();
+        await expect(main.getByText('停用', { exact: true })).toBeVisible();
+      }
+      await openMenu(page, '/platform/metadata-releases');
+    };
+    const { dialog } = await previewRelease(page, '文件解析配置', name, code, 1, reuse ? undefined : changeLocal);
+    const impact = dialog.getByRole('region', { name: code + ' 的运行时影响' });
+    await expect(impact).toContainText(disabled ? '停用 → 启用' : '启用 → 启用');
+    if (reuse) await expect(dialog).toContainText('复用已有版本');
+    else await dialog.getByRole('checkbox', { name: '确认替换 ' + code }).check();
+    await dialog.getByLabel('操作原因').fill('核对解析策略发布');
+    await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+    const manage = main.getByRole('link', { name: '管理 ' + code });
+    await manage.click();
+    const installed = withDraft ? '305' : disabled ? '303' : '301';
+    await expect(row).toContainText(installed);
+    await expect(row).toContainText('启用');
+    await edit.click();
+    await expect(pages).toHaveValue(withDraft ? '42' : '20');
+    if (withDraft) {
+      await expect(editor).toContainText('草稿 v3');
+      await choose(page, editor.getByRole('combobox', { name: '查看配置版本' }), '已发布 v4 · 305');
+      await expect(pages).toHaveValue('20');
+      await expect(pages).toBeDisabled();
+    }
+    await page.keyboard.press('Escape');
+    await expect(editor).toBeHidden();
+    await expect(edit).toBeFocused();
+    await page.goBack();
+    await expect(manage).toBeFocused();
+    await main.getByText('应用历史 · 1 次').click();
+    await main.getByText('预览撤回').click();
+    await expect(impact).toContainText(disabled ? '启用 → 停用' : '启用 → 启用');
+    await dialog.getByLabel('操作原因').fill('恢复解析策略');
+    await dialog.getByRole('button', { name: '确认撤回' }).click();
+    await expect(main).toContainText('已撤回');
+    await openMenu(page, '/platform/file-parsing/profiles');
+    await expect(row).toContainText(withDraft ? '303' : '301');
+    await expect(row).toContainText(disabled ? '停用' : '启用');
+    await edit.click();
+    await editor.getByRole('button', { name: '打开完整编辑' }).click();
+    await expect(editor).toBeHidden();
+    await menu('版本历史');
+    const versions = dialog.locator('.metadata-version-list li');
+    await expect(versions).toHaveCount(withDraft ? 4 : disabled ? 2 : 1);
+    await expect(versions.filter({ hasText: '当前生效' })).toHaveCount(disabled ? 0 : 1);
+    if (!reuse) await expect(versions.first()).toContainText('已退役');
+    await page.keyboard.press('Escape');
+    await expect(button('更多操作')).toBeFocused();
+    if (withDraft) {
+      const choice = main.getByRole('combobox', { name: '查看配置版本' });
+      const field = main.getByLabel('最大页数');
+      await expect(field).toHaveValue('42');
+      await choose(page, choice, '已退役 v4 · 305');
+      await expect(field).toHaveValue('20');
+      await expect(button('进入 Golden 验证')).toBeDisabled();
+      await choose(page, choice, '已发布 v2 · 303');
+      await expect(field).toHaveValue('31');
+      await button('查看最新版本').click();
+      await expect(field).toHaveValue('42');
+      await expect(field).toBeEnabled();
+    }
+  });
 }

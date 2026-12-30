@@ -11,6 +11,7 @@ const enabledTypes = new Set([
   'AGENT_POLICY',
   'AI_PROMPT',
   'WORKFLOW_TEMPLATE',
+  'FILE_PARSE_PROFILE',
   'MESSAGE_EVENT_RULE'
 ]);
 type Effect = ApplicationRuntimeImpact['effects'][number];
@@ -37,8 +38,12 @@ export function releaseRuntimeImpact(type: string, current?: string, proposed?: 
   } else if (sandboxKind(type) || enabledTypes.has(type)) {
     const value = (state: string): ApplicationRuntimeValue => {
       const content = JSON.parse(state);
-      // Workflow artifacts describe the graph. Publishing one makes the workflow executable.
-      return { kind: 'BOOLEAN', value: type === 'WORKFLOW_TEMPLATE' ? (content.enabled ?? true) : content.enabled };
+      // Workflow graphs and parsing profiles become executable on native publication.
+      return {
+        kind: 'BOOLEAN',
+        value:
+          type === 'WORKFLOW_TEMPLATE' || type === 'FILE_PARSE_PROFILE' ? (content.enabled ?? true) : content.enabled
+      };
     };
     effects.push({ field: 'ENABLED', before: value(current), proposed: value(proposed) });
     if (type === 'AGENT_RELEASE')
