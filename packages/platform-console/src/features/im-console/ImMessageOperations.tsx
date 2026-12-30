@@ -2,11 +2,14 @@ import { Alert, Button, Space } from 'antd';
 import { useEffect, useState } from 'react';
 import type { ImMessage } from '../../entities/im/messages';
 import type { ImDiagnostics } from '../../entities/im/operations';
+import { ApiError } from '../../shared/api/httpClient';
 import { imApi } from '../../shared/api/im/imApi';
 import { DetailDrawer } from '../../shared/design/DetailDrawer';
 import { useAbortableTask } from '../../shared/hooks/useAbortableTask';
 import { ImMessageFeedback } from './ImMessageFeedback';
 import { ImDiagnosticsSummary } from './ImDiagnosticsSummary';
+import { imDenied } from './imUi';
+import { useImPageFocus } from './useImPageFocus';
 
 type Props = {
   message: ImMessage;
@@ -43,34 +46,57 @@ function MessageActions({ message, userId, canReadFeedback, canWriteFeedback, ca
   </Space>;
 }
 
+function continuesToolHistory(previous: ImDiagnostics | undefined, next: ImDiagnostics) {
+  if (previous && previous.run?.id !== next.run?.id) return false;
+  const { items, nextCursor } = next.tools;
+  if (nextCursor && nextCursor !== items.at(-1)?.id) return false;
+  let cursor = BigInt(previous?.tools.nextCursor ?? '0');
+  for (const item of items) {
+    const id = BigInt(item.id);
+    if (id <= cursor) return false;
+    cursor = id;
+  }
+  return true;
+}
+
 function MessageDiagnostics({ message }: { message: ImMessage }) {
   const diagnosticTask = useAbortableTask();
   const [diagnostics, setDiagnostics] = useState<ImDiagnostics>();
+  const paging = useImPageFocus(diagnosticTask.busy, () => loadDiagnostics(true));
   function loadDiagnostics(append = false) {
     const previous = append ? diagnostics : undefined;
     if (!append) setDiagnostics(undefined);
     void diagnosticTask.run(async signal => {
       const next = await imApi.messageDiagnostics(message.id, { afterTool: previous?.tools.nextCursor ?? '0', limit: 20 }, signal);
-      if (next.messageId !== message.id || next.conversationId !== message.conversationId || next.role !== message.role) {
+      if (next.messageId !== message.id || next.conversationId !== message.conversationId || next.role !== message.role
+          || !continuesToolHistory(previous, next)) {
         throw new Error('诊断与当前消息不匹配，请刷新后重试');
       }
       return next;
     }, next => setDiagnostics({
       ...next, tools: { ...next.tools, items: [...(previous?.tools.items ?? []), ...next.tools.items] }
-    }), () => setDiagnostics(undefined));
+    }), error => {
+      // Only a temporary failure can resume from a previously authorised tool page.
+      const retryable = error instanceof ApiError && !imDenied(error)
+        && (error.kind === 'network' || (error.status ?? 0) >= 500);
+      if (!retryable) setDiagnostics(undefined);
+    });
   }
   useEffect(() => {
     loadDiagnostics();
     // A new detail view owns a fresh snapshot and aborts its request on unmount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return <>
-    <Button disabled={diagnosticTask.busy} onClick={() => loadDiagnostics()}>刷新消息诊断</Button>
+  return <div {...paging.group}>
+    <Button disabled={diagnosticTask.busy} onClick={event => {
+      paging.remember(event.currentTarget);
+      loadDiagnostics();
+    }}>刷新消息诊断</Button>
+    {diagnostics && <ImDiagnosticsSummary data={diagnostics} />}
     {diagnosticTask.error && <Alert type="error" message={diagnosticTask.error} />}
     {diagnosticTask.busy && <p role="status">读取当前消息诊断中</p>}
-    {diagnostics && <>
-      <ImDiagnosticsSummary data={diagnostics} />
-      {diagnostics.tools.nextCursor && <Button loading={diagnosticTask.busy} onClick={() => loadDiagnostics(true)}>加载更多工具调用</Button>}
-    </>}
-  </>;
+    {diagnostics?.tools.nextCursor && <Button {...paging.next}>
+      {diagnosticTask.error ? '重新加载工具调用' : '加载更多工具调用'}
+    </Button>}
+  </div>;
 }

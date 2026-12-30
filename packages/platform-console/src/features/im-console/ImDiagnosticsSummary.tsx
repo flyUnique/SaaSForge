@@ -1,5 +1,6 @@
 import type { ImDiagnostics } from '../../entities/im/operations';
 import { imDeliveryLabels, imDispatchLabels } from './imUi';
+import { imPageRow } from './useImPageFocus';
 
 const executionLabels = {
   ASSOCIATED: '已关联运行记录', DISPATCH_ONLY: '仅有调度记录',
@@ -45,6 +46,8 @@ export function ImDiagnosticsSummary({ data }: { data: ImDiagnostics }) {
       <p>Embedding：{data.embedding.associationStatus}</p>
     </details>
     {tools.items.length > 0 && <h3>工具调用</h3>}
-    {tools.items.map(tool => <p key={tool.id}>{tool.capabilityCode} v{tool.capabilityVersion} · {toolLabels[tool.status]}</p>)}
+    {tools.items.map(tool => <p key={tool.id} {...imPageRow}>
+      {tool.capabilityCode} v{tool.capabilityVersion} · {toolLabels[tool.status]} <span className="im-help">#{tool.id}</span>
+    </p>)}
   </div>;
 }

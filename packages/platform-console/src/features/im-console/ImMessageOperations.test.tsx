@@ -43,6 +43,8 @@ it('feedback is lazy and unknown submit reuses the exact feedback operation key'
   expect(await screen.findByText('评价已提交')).toBeVisible();
   expect(within(screen.getByRole('dialog')).queryByText('评价已提交')).not.toBeInTheDocument();
 });
+const diagnosticTool = (id: string, capabilityCode = 'lookup.' + id) =>
+  ({ id, capabilityCode, capabilityVersion: 1, status: 'SUCCEEDED', startedAt: null, finishedAt: null });
 const diagnosticMessage = () => parseMessage({ ...fixtures.message, role: 'USER', draft: false });
 const runningDiagnostic = () => ({ ...fixtures.diagnostics, role: 'USER', messageId: diagnosticMessage().id, run: { ...fixtures.diagnostics.run, status: 'RUNNING' }, tools: { items: [], nextCursor: null }, ttftMillis: null, settledUsage: [] });
 const completedDiagnostic = () => ({ ...runningDiagnostic(), run: { ...fixtures.diagnostics.run, status: 'SUCCEEDED' }, ttftMillis: '37', settledUsage: [{ unit: 'INPUT_TOKEN', amount: 5, entryCount: '1' }], invocations: { ...fixtures.diagnostics.invocations, pending: 0, measured: 2 } });
@@ -63,8 +65,7 @@ it('aborts closed diagnostics and drops a late first response after a fresh reop
 });
 it('appends tool pages only when requested and clears them on explicit current refresh', async () => {
   replaceAuthSession({ accessToken: 'diagnostic-pages', accessTokenExpiresAt: '2099-01-01T00:00:00Z', refreshToken: 'fixture-refresh', refreshTokenExpiresAt: '2099-02-01T00:00:00Z', sessionId: '9001' }); const paths: string[] = []; let refreshed = false;
-  const tool = (id: string, code: string) => ({ id, capabilityCode: code, capabilityVersion: 1, status: 'SUCCEEDED', startedAt: null, finishedAt: null });
-  vi.stubGlobal('fetch', async (path: string) => { paths.push(path); const later = path.includes('afterTool=71'); return json({ ...completedDiagnostic(), tools: refreshed ? { items: [], nextCursor: null } : { items: [tool(later ? '72' : '71', later ? 'second.tool' : 'first.tool')], nextCursor: later ? null : '71' } }); });
+  vi.stubGlobal('fetch', async (path: string) => { paths.push(path); const later = path.includes('afterTool=71'); return json({ ...completedDiagnostic(), tools: refreshed ? { items: [], nextCursor: null } : { items: [diagnosticTool(later ? '72' : '71', later ? 'second.tool' : 'first.tool')], nextCursor: later ? null : '71' } }); });
   render(<ImMessageOperations userId={fixtures.feedback.submittedBy} message={diagnosticMessage()} canReadFeedback={false} canWriteFeedback={false} canReadDiagnostics />);
   fireEvent.click(screen.getByRole('button', { name: '消息诊断' })); fireEvent.click(await screen.findByRole('button', { name: '加载更多工具调用' })); await screen.findByText(/second.tool/); expect(screen.getByText(/first.tool/)).toBeTruthy();
   refreshed = true; fireEvent.click(screen.getByRole('button', { name: '刷新消息诊断' })); await waitFor(() => expect(screen.queryByText(/second.tool/)).toBeNull()); expect(screen.queryByText(/first.tool/)).toBeNull(); await waitFor(() => expect(paths).toHaveLength(3)); expect(paths[1]).toContain('afterTool=71'); expect(paths[2]).toContain('afterTool=0');
@@ -198,11 +199,12 @@ it('discards diagnostics if the server returns another conversation on a later p
   feedbackSession();
   vi.stubGlobal('fetch', async (path: string) => json(path.includes('afterTool=71')
     ? { ...completedDiagnostic(), conversationId: '71' }
-    : { ...runningDiagnostic(), tools: { items: [], nextCursor: '71' } }));
+    : { ...runningDiagnostic(), tools: { items: [diagnosticTool('71')], nextCursor: '71' } }));
   render(<ImMessageOperations userId={fixtures.feedback.submittedBy} message={diagnosticMessage()} canReadFeedback={false} canWriteFeedback={false} canReadDiagnostics />);
   fireEvent.click(screen.getByRole('button', { name: '消息诊断' }));
   fireEvent.click(await screen.findByRole('button', { name: '加载更多工具调用' }));
   await screen.findByText(/诊断与当前消息不匹配/);
+  expect(screen.queryByText(/lookup\.71/)).toBeNull();
   expect(screen.queryByText(/运行：/)).toBeNull();
 });
 
@@ -320,4 +322,25 @@ it('defaults a negative rating to a matching reason but preserves a deliberate c
   choose('评价', '满意');
   expect(within(screen.getByRole('dialog')).getByText('其他')).toBeVisible();
   expect(request).not.toHaveBeenCalled();
+});
+
+it.each(['denied', 'different run', 'duplicate tool', 'wrong cursor'])('drops old tools on an unsafe page (%s)', async failure => {
+  feedbackSession();
+  const data = completedDiagnostic();
+  vi.stubGlobal('fetch', async (path: string) => {
+    if (path.includes('afterTool=0')) return json({ ...data, tools: { items: [diagnosticTool('71')], nextCursor: '71' } });
+    if (failure === 'denied') return new Response(JSON.stringify({ success: false, code: 'FORBIDDEN', message: '诊断权限已撤销' }), { status: 403 });
+    return json({
+      ...data,
+      run: failure === 'different run' ? { ...data.run, id: '99384' } : data.run,
+      tools: { items: [diagnosticTool(failure === 'duplicate tool' ? '71' : '72')], nextCursor: failure === 'wrong cursor' ? '71' : null }
+    });
+  });
+  render(<ImMessageOperations userId={fixtures.feedback.submittedBy} message={diagnosticMessage()} canReadFeedback={false} canWriteFeedback={false} canReadDiagnostics />);
+  fireEvent.click(screen.getByRole('button', { name: '消息诊断' }));
+  fireEvent.click(await screen.findByRole('button', { name: '加载更多工具调用' }));
+  await screen.findByText(failure === 'denied' ? /诊断权限已撤销/ : /请刷新后重试/);
+  expect(screen.queryByText(/lookup\./)).toBeNull();
+  expect(screen.queryByRole('button', { name: /加载.*工具调用/ })).toBeNull();
+  await waitFor(() => expect(screen.getByRole('button', { name: '刷新消息诊断' })).toHaveFocus());
 });
