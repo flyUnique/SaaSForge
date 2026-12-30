@@ -321,3 +321,34 @@ it('requires both Mattermost credentials for a changed address and drops them wh
   fireEvent.change(address, { target: { value: configured.settings.serverUrl } });
   expect(save).toBeEnabled();
 });
+
+it('verifies a provider toggle by exact string id, ignoring older snapshots and dropping inaccessible rows', async () => {
+  login('9211');
+  const checks: string[] = [];
+  let disabled = false;
+  vi.stubGlobal('fetch', vi.fn(async (path: string, request?: RequestInit) => {
+    if (path.endsWith('/availability')) return json({ ...fixtures.availability, enabled: true, canManageChannels: true });
+    if (path.endsWith('/providers')) return json([manual]);
+    if (path.includes('/provider-channels?after=0&')) return json([channel]);
+    if (path.includes('/provider-channels?')) {
+      checks.push(path);
+      return json(disabled ? [channel] : [{ ...channel, id: '9007199254740994', accountId: 'OTHER' }]);
+    }
+    if (request?.method === 'POST' && path.endsWith('/status')) {
+      disabled = !disabled;
+      return json({ ...fixtures.channel, id: channel.id, type: 'PROVIDER', version: disabled ? '12' : '13',
+        status: disabled ? 'DISABLED' : 'ACTIVE' });
+    }
+    return json([]);
+  }));
+  renderWorkbench();
+  const check = '/api/v1/im/provider-channels?after=9007199254740992&limit=1';
+  fireEvent.click(await screen.findByRole('button', { name: '停用渠道' }));
+  await waitFor(() => expect(checks).toEqual([check]));
+  const enable = await screen.findByRole('button', { name: '启用渠道' });
+  await waitFor(() => expect(enable).toBeEnabled());
+  fireEvent.click(enable);
+  await waitFor(() => expect(checks).toEqual([check, check]));
+  await waitFor(() => expect(screen.queryByText(/T123/)).toBeNull());
+  expect(screen.queryByText(/OTHER/)).toBeNull();
+});

@@ -50,7 +50,7 @@ export function ImProviderChannelConfiguration({ channel, fields, refreshing, on
       onCredentialChange={selectCredential} onGroupsChange={setGroups} />
     <Space wrap>
       <Button type="primary" htmlType="submit" disabled={disabled || missingKeys} loading={scope.busy}>保存平台配置</Button>
-      <Button disabled={scope.busy} onClick={onClose}>关闭配置编辑</Button>
+      <Button autoFocus disabled={scope.busy} onClick={onClose}>关闭配置编辑</Button>
     </Space>
   </form>;
 }

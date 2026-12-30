@@ -156,8 +156,7 @@ function ChannelScope({ canManageAgents, canBindCredentials, canReadCredentials 
         !scope.busy && !providers.busy && !scope.error && !providers.error && <ImEmpty description="暂无渠道" />}
       {!providers.denied && <ImProviderChannelCards channels={providers.rows} catalog={providers.catalog} routes={routes}
         canReadBindings={availability.canManageBindings} busy={providers.busy} onToggle={channel => { void providers.toggle(channel); }}
-        onUpdated={providers.acceptChannel} />}
-      {providers.more && !providers.denied && <Button className="im-list-more" disabled={providers.busy} onClick={() => { void providers.loadMore(); }}>加载更多平台渠道</Button>}
+        more={providers.more} onMore={() => { void providers.loadMore(); }} onUpdated={providers.acceptChannel} />}
       <div className="im-card-grid">{!scope.denied && standaloneRows.map((row) => <Card className="im-panel" key={row.id} title={`${row.type === 'NATIVE' ? '原生会话' : '签名 HTTP'} · ${row.id.slice(-6)}`} extra={<Tag color={row.status === 'ACTIVE' ? 'success' : 'default'}>{row.status === 'ACTIVE' ? '已启用' : '已停用'}</Tag>}>
         <div className="im-channel-content"><dl className="im-facts">
           <dt>Agent 路由</dt><dd>{routes.find((r) => r.definitionId === row.definitionId && r.alias === row.alias)?.definitionName ?? 'Agent 定义'} · {row.alias}</dd>

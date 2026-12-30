@@ -379,7 +379,11 @@ test('研发租户末页激活、撤销个人绑定和渠道绑定后保持当�
   await button('加载更多我的绑定').click();
   await expect(last).toContainText('已撤销');
   await openMenu(page, '/platform/im/channels');
-  await button('管理渠道身份').click();
+  await main
+    .locator('.im-panel')
+    .filter({ hasText: '签名 HTTP · 42' })
+    .getByRole('button', { name: '管理渠道身份' })
+    .click();
   const rows = main.locator('.im-queue-row').filter({ hasText: /review-member-|demo-member/ });
   await expect(rows).toHaveCount(20);
   await button('加载更多渠道绑定').click();
@@ -885,4 +889,62 @@ test('关闭新增渠道立即释放路由查询，旧响应不会抢占另一�
   await expect(form).toContainText('待办助手 · main · 发布 1');
   await button('关闭平台接入').click();
   await expect(button('接入 IM 平台')).toBeFocused();
+});
+
+async function openProviderTail(page: Page) {
+  await login(page, '研发租户');
+  await platform(page);
+  const { main, button } = await channels(page);
+  await page.setViewportSize({ width: 360, height: 820 });
+  const cards = main.locator('.im-panel').filter({ hasText: 'QQ 机器人 · 6100' });
+  await expect(cards).toHaveCount(20);
+  const next = button('加载更多平台渠道');
+  await next.click();
+  await expect(cards).toHaveCount(22);
+  await expect(next).toBeHidden();
+  const last = cards.filter({ hasText: '61000022' });
+  return { main, button, cards, last, next, action: (name: string) => last.getByRole('button', { name, exact: true }) };
+}
+
+test('研发租户末页停用再启用平台渠道保留 22 条，显式刷新才回首页', async ({ entryPage: page }) => {
+  const { button, cards, last, action, next } = await openProviderTail(page);
+  const refresh = button('刷新渠道');
+  await action('停用渠道').click();
+  await expect(refresh).toHaveAttribute('aria-busy', 'false');
+  await expect(cards).toHaveCount(22, { timeout: 2600 });
+  await expect(last).toContainText('已停用');
+  await expect(action('启用渠道')).toBeFocused();
+  await expect(action('启用渠道')).toBeInViewport();
+  await action('启用渠道').press('Enter');
+  await expect(action('停用渠道')).toBeFocused();
+  await expect(last).toContainText('等待回调');
+  await expect(cards).toHaveCount(22);
+  await refresh.click();
+  await expect(cards).toHaveCount(20);
+  await expect(last).toBeHidden();
+  await next.click();
+  await expect(cards.nth(20)).toBeFocused();
+  await expect(cards.nth(20)).toBeInViewport();
+  await expect(last).toContainText('已启用');
+});
+
+test('研发租户末页编辑平台配置，放弃不保存，保存后返回当前卡片再查仍可见', async ({ entryPage: page }) => {
+  const { cards, last, action, next, button } = await openProviderTail(page);
+  const edit = action('编辑平台配置');
+  const groups = last.getByLabel('允许的群组 ID');
+  await edit.click();
+  await expect(action('关闭配置编辑')).toBeFocused({ timeout: 2500 });
+  await groups.fill('cancel-group');
+  await action('关闭配置编辑').click();
+  await expect(edit).toBeFocused();
+  await edit.press('Enter');
+  await expect(groups).toHaveValue('');
+  await groups.fill('review-group');
+  await action('保存平台配置').click();
+  await expect(edit).toBeFocused();
+  await expect(last).toContainText('review-group');
+  await expect(cards).toHaveCount(22);
+  await button('刷新渠道').click();
+  await next.click();
+  await expect(last).toContainText('review-group');
 });

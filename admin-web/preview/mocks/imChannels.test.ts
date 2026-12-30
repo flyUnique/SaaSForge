@@ -37,7 +37,7 @@ it('scopes channels and conversations to the active app and tenant but reserves 
         path: '/im/' + resource,
         body: body ?? {},
         method: body ? 'POST' : 'GET',
-        params: new URLSearchParams(),
+        params: new URLSearchParams({ limit: '100' }),
         headers: new Headers(),
         signal: new AbortController().signal
       });
@@ -66,14 +66,16 @@ it('scopes channels and conversations to the active app and tenant but reserves 
       [otherApp, '20', '101'],
       [otherTenant, '10', '102']
     ] as const) {
-      expect(session.providers()).toEqual([]);
+      const seeded = session.providers() as Fields[];
+      expect(seeded).toHaveLength(tenantId === '102' ? 22 : 0);
+      for (const channel of seeded) expect(channel).toMatchObject({ sourceAppId, tenantId, provider: 'qqbot' });
       expect(session.conversation()).toMatchObject({ sourceAppId, tenantId });
       expect(session.create('WEBHOOK', 'T1', 'A1')).toMatchObject({ sourceAppId, tenantId });
     }
     expect(first.create('STREAM', 'T2', 'A1')).toMatchObject({ sourceAppId: '10', tenantId: '101' });
     for (const session of [otherApp, otherTenant]) {
       expect(() => session.create('STREAM', 'T3', 'A1')).toThrow('已经接入');
-      expect(session.providers()).toHaveLength(1);
+      expect(session.providers()).toHaveLength(session === otherTenant ? 23 : 1);
     }
     expect(otherTenant.create('STREAM', 'T2', 'A2')).toMatchObject({ sourceAppId: '10', tenantId: '102' });
     expect(first.providers()).toHaveLength(2);

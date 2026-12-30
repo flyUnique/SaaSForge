@@ -158,10 +158,16 @@ export function createImChannels(
   function connect(input: Fields, enrollmentKey?: string) {
     if (providers.some((p) => p.provider === input.provider && p.accountId === input.accountId))
       throw new MockFailure('该平台账号已经接入', 409, 'IM_PROVIDER_ACCOUNT_IN_USE');
-    const { definitionId, alias, mode, provider, accountId, settings, credentialIds, allowedGroups } = input;
+    const { definitionId, alias, mode, provider } = input;
     validateProvider(String(provider), mode, input);
     const key = checkUpstream(input);
     const base = create({ type: 'PROVIDER', definitionId, alias });
+    const row = addProvider(base, input, enrollmentKey);
+    if (key) upstreams.add(key);
+    return row;
+  }
+  function addProvider(base: Fields, input: Fields, enrollmentKey?: string) {
+    const { mode, provider, accountId, settings, credentialIds, allowedGroups } = input;
     const row = {
       ...base,
       mode,
@@ -175,7 +181,6 @@ export function createImChannels(
       lastEventAt: null,
       runtime: runtime(input)
     };
-    if (key) upstreams.add(key);
     providers.push(row);
     return row;
   }
@@ -251,6 +256,17 @@ export function createImChannels(
   link(http.id, 'demo-member', actor);
   if (isDevelopmentTenant(scope.tenantId)) {
     for (let index = 2; index <= 22; index++) link(http.id, 'review-member-' + index, actor);
+    for (let index = 1; index <= 22; index++) {
+      const base = addChannel({ type: 'PROVIDER', definitionId: '1', alias: 'main' });
+      addProvider(base, {
+        provider: 'qqbot',
+        mode: 'WEBHOOK',
+        accountId: String(61000000 + index),
+        settings: {},
+        credentialIds: { app_secret: '511' },
+        allowedGroups: []
+      });
+    }
   }
   function nativeChannels() {
     const routes = agents.routes();
