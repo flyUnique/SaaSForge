@@ -319,5 +319,10 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     access.remove(String(item.connectionId));
     connections.splice(connections.indexOf(item), 1);
   }
-  return { handle, connections, removeConnection, toolCandidates, validate };
+  function activeDiscoveries() {
+    return connections
+      .filter((connection) => access.view(connection).discoveryCurrent)
+      .map((connection) => ({ connection, snapshot: connection.recentDiscovery as Fields }));
+  }
+  return { handle, connections, removeConnection, toolCandidates, activeDiscoveries, validate };
 }

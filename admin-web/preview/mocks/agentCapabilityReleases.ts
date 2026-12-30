@@ -10,7 +10,7 @@ import { capabilityBindingsAvailable } from './agentDependencies';
 import { capabilitySnapshot } from './agentHistory';
 import { releasePermissions } from './releasePermissions';
 import type { PermissionCatalog } from './security';
-import type { ReleasePort, ReleaseSnapshot } from './portableResources';
+import type { PlannedWithdrawal, ReleasePort, ReleaseSnapshot } from './portableResources';
 import { canonicalChecksum, MockFailure, nextRevision, record, type Fields } from './runtime';
 
 const type = 'AGENT_CAPABILITY';
@@ -31,7 +31,7 @@ export function createCapabilityReleases(
   catalog: AgentCatalog,
   resources: ReturnType<typeof createAgentCapabilities>,
   permissions: PermissionCatalog,
-  referenced: (version: Fields) => boolean
+  referenced: (version: Fields, withdraws?: PlannedWithdrawal) => boolean
 ): ReleasePort {
   const iam = releasePermissions(permissions, catalog.app.appId);
   const executors = new Map<string, string>();
@@ -240,7 +240,7 @@ export function createCapabilityReleases(
       const installed = append(target);
       return {
         versionId: String(installed.capabilityVersionId),
-        verifyRestore() {
+        verifyRestore(withdraws) {
           if (!visible('publish') || !visible('manage')) throw new MockFailure('缺少能力发布权限', 403);
           if (previous?.executionTarget === 'MCP') {
             const original = (previous.inputSchema as Fields)[toolKey] as Fields;
@@ -257,8 +257,11 @@ export function createCapabilityReleases(
               );
           }
           if (
-            referenced(installed) ||
-            (scope === 'APP' && [...catalog.app.impacts.values()].some((impact) => impact.version(installed).blocked))
+            referenced(installed, withdraws) ||
+            (scope === 'APP' &&
+              [...catalog.app.impacts].some(
+                ([tenantId, impact]) => tenantId !== catalog.tenantId && impact.version(installed).blocked
+              ))
           )
             throw new MockFailure('该版本仍被引用，请先处理引用后再撤回', 409, 'AGENT_NATIVE_RESTORATION_REFERENCED');
         },

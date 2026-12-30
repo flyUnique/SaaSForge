@@ -23,11 +23,17 @@ export type ReleaseSnapshot = {
   dependencies?: ReleaseRootInput[];
 };
 export type Head = { id: string; versionId?: string; state: string };
-export type ResolveVersion = (resourceType: string, sourceVersion: string) => string;
+export type ResolveVersion = (
+  resourceType: string,
+  sourceVersion: string,
+  resourceCode?: string,
+  scope?: string
+) => string;
+export type PlannedWithdrawal = (resourceType: string, versionId: unknown) => boolean;
 export type Publication = (resolve: ResolveVersion) => {
   versionId: string;
   restore: () => void;
-  verifyRestore?: () => void;
+  verifyRestore?: (withdraws?: PlannedWithdrawal) => void;
 };
 export type ReleasePort = {
   types: readonly string[];

@@ -2,6 +2,7 @@ import {
   applicationResourceIdentity,
   type ApplicationResourceKey
 } from '../../../packages/platform-console/src/shared/api/metadataApplicationApi';
+import type { PlannedWithdrawal, Publication } from './portableResources';
 import { sandboxKind } from './sandboxReleases';
 import type { Installation } from './releaseInstallation';
 import { digest, type createReleaseCatalog } from './releaseCatalog';
@@ -12,12 +13,16 @@ function enabledImpact(current: string, proposed: string) {
   return { status: 'KNOWN', effects: [{ field: 'ENABLED', before: value(current), proposed: value(proposed) }] };
 }
 const showsEnabled = (type: string) =>
-  Boolean(sandboxKind(type)) || type === 'AGENT_CAPABILITY' || type === 'MESSAGE_EVENT_RULE' || type === 'AGENT_POLICY';
+  Boolean(sandboxKind(type)) ||
+  type === 'AGENT_CAPABILITY' ||
+  type === 'MESSAGE_EVENT_RULE' ||
+  type === 'AGENT_POLICY' ||
+  type === 'AGENT_SKILL_RELEASE';
 const noImpact = { status: 'NOT_APPLICABLE', effects: [] };
 type Catalog = ReturnType<typeof createReleaseCatalog>;
 type Prepared = Installation['prepared'][number];
 type Local = ReturnType<Catalog['local']>;
-type Write = { versionId: string; restore: () => void; verifyRestore?: () => void };
+type Write = ReturnType<Publication> & { resourceType: string };
 
 async function head(entry: Prepared, local: Local) {
   const { resourceType, resourceCode, owner } = entry;
@@ -172,7 +177,13 @@ export function createApplications(installations: Installation[], catalog: Catal
       throw new MockFailure('本地资源已变化，请重新核对版本', 409, 'METADATA_APPLICATION_HEAD_CHANGED');
     const scope = { installationId, operation, revertsApplicationId };
     if (!revertsApplicationId) verifyBindings();
-    else for (const write of restorations.get(revertsApplicationId) ?? []) write.verifyRestore?.();
+    else {
+      // Only versions this receipt actually wrote are withdrawn, in reverse dependency order.
+      const writes = restorations.get(revertsApplicationId) ?? [];
+      const withdraws: PlannedWithdrawal = (type, id) =>
+        writes.some((write) => write.resourceType === type && write.versionId === id);
+      for (const write of writes) write.verifyRestore?.(withdraws);
+    }
     const changes = revertsApplicationId ? [] : await prepare(catalog, prepared, bindings);
     const original = revertsApplicationId ? entries[0].current.items : [];
     const plans = changes.map((change) => change.plan);
@@ -243,16 +254,20 @@ export function createApplications(installations: Installation[], catalog: Catal
       const versions = new Map<string, string>();
       const pending = changes.map((change) => {
         const { entry, current, publish } = change;
-        const write = publish?.((resourceType, version) => {
+        const write = publish?.((resourceType, version, code, scope) => {
           const ref = record(
             entry.dependencies,
-            (item) => item.key.resourceType === resourceType && item.version === version
+            (item) =>
+              item.key.resourceType === resourceType &&
+              item.version === version &&
+              (!code || item.key.resourceCode === code) &&
+              (!scope || item.key.metadataScope === scope)
           );
           const selected = versions.get(ref.portableDigest);
           if (!selected) throw new MockFailure('依赖发布版本不可用', 409);
           return selected;
         });
-        if (write) writes.set(entry.source.portableDigest, write);
+        if (write) writes.set(entry.source.portableDigest, { ...write, resourceType: entry.resourceType });
         const versionId = write?.versionId ?? current?.versionId ?? entry.versionId;
         versions.set(entry.source.portableDigest, versionId);
         return applied(change, versionId, boundLocal(entry));

@@ -1,3 +1,4 @@
+import type { PlannedWithdrawal } from './portableResources';
 import { releaseHistory } from './agentHistory';
 import { dependencyDepths } from './agentDependencies';
 import type { createAgentRuns } from './agentRuns';
@@ -54,7 +55,7 @@ export function createAgentSkills(
   function stage(item: AgentSkill, input: Fields, contentHash: string) {
     const { definition: d } = item;
     const { definitionId, metadataScope } = d;
-    const { body, resourceRefs, applicability, skillRefs, capabilityRefs, idempotencyKey } = input;
+    const { skillRefs, capabilityRefs, idempotencyKey } = input;
     const prior = item.releases.find((r) => r.idempotencyKey === idempotencyKey);
     if (prior) return prior;
     const skillDependencies = (skillRefs as Fields[]).map((ref) => {
@@ -71,6 +72,18 @@ export function createAgentSkills(
       );
       return { ...ref, capabilityVersionId: c.capabilityVersionId };
     });
+    return append(item, input, contentHash, skillDependencies, capabilityDependencies);
+  }
+  function append(
+    item: AgentSkill,
+    input: Fields,
+    contentHash: string,
+    skillDependencies: Fields[],
+    capabilityDependencies: Fields[]
+  ) {
+    const { definition: d } = item;
+    const { definitionId, metadataScope } = d;
+    const { body, resourceRefs, applicability, idempotencyKey } = input;
     const releaseId = next(),
       releaseNo = Number(d.lastReleaseNo) + 1;
     const release: Fields = {
@@ -357,6 +370,11 @@ export function createAgentSkills(
   }
   return {
     handle,
+    append,
+    publish,
+    referenced: (row: Fields, withdraws?: PlannedWithdrawal) =>
+      references(row.releaseId, false).some((ref) => ref.blocking && !withdraws?.(ref.resourceType, ref.versionId)) ||
+      otherBlockers(row, false),
     blocks: (id: unknown, abandon: boolean) =>
       references(id, abandon).some((row) => row.metadataScope === 'TENANT' && row.blocking)
   };
