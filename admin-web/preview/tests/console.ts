@@ -225,6 +225,21 @@ export async function expectReadyButton(button: Locator) {
   await button.click({ trial: true });
 }
 
+/** A group title should only focus a choice, never change the form value. */
+export async function expectChoiceTitle(scope: Locator, name: string, role: 'group' | 'radiogroup') {
+  const label = scope.locator('.ant-form-item-label > label:visible').and(scope.getByText(name, { exact: true }));
+  const group = scope.getByRole(role, { name, exact: true });
+  await expect(label).toHaveCount(1);
+  await expect(group).toHaveCount(1);
+  const checked = group.locator('input:enabled:checked');
+  const target = (await checked.count()) ? checked.first() : group.locator('input:enabled').first();
+  const selection = () => group.locator('input').evaluateAll((nodes) => nodes.map((node) => node instanceof HTMLInputElement && node.checked));
+  const before = await selection();
+  await label.click();
+  await expect(target).toBeFocused();
+  expect(await selection()).toEqual(before);
+}
+
 /** A hidden filter or closing dialog with the same input id can capture a label click. */
 export async function expectLocalFormLabels(scope: Locator, ...labels: string[]) {
   for (const text of labels) {

@@ -8,6 +8,7 @@ import {
   esignSignerName, isFailedSigningAttempt, isSignedButArchivePending, providerSmsNoticeText, statusLabels, statusTag, templateStatusTag
 } from '../contractPresentation';
 import { formatDateTime } from '../../../shared/utils/dateTime';
+import { choiceGroupLabel } from '../../../shared/design/choiceGroupLabel';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { useDrawerFocusReturn } from '../../../shared/hooks/useDrawerFocusReturn';
@@ -1462,9 +1463,11 @@ export function ContractTemplatePanel() {
             </Form.Item>
           </Space>
           <Space wrap align="start" style={{ width: '100%' }} styles={{ item: { minWidth: 0, maxWidth: '100%' } }}>
-            <Form.Item name="signMode" label="签署模式"><Radio.Group options={[
-              { value: 'SEQUENTIAL', label: '顺序签署' }, { value: 'PARALLEL', label: '并行签署' }
-            ]} /></Form.Item>
+            <Form.Item {...choiceGroupLabel} name="signMode" label="签署模式">
+              <Radio.Group {...{ role: 'radiogroup' }} aria-label="签署模式" options={[
+                { value: 'SEQUENTIAL', label: '顺序签署' }, { value: 'PARALLEL', label: '并行签署' }
+              ]} />
+            </Form.Item>
             <Form.Item name="signDeadlineDays" label="签署期限（天）" rules={[
               { required: true, type: 'integer', min: 1, max: 2_147_483_647, message: '签署期限必须为正整数，最多 2147483647 天' }
             ]}>
@@ -1474,26 +1477,26 @@ export function ContractTemplatePanel() {
               <Checkbox>允许业务发起时选择其他已授权配置</Checkbox>
             </Form.Item>
           </Space>
-          <Form.Item name="entityIds" label="允许的签署主体" rules={[
+          <Form.Item {...choiceGroupLabel} name="entityIds" label="允许的签署主体" rules={[
             { required: true, type: 'array', min: 1, message: '请至少选择一个签署主体' }
           ]}>
-            <Checkbox.Group options={identities.entities.map((item) => ({ value: item.id, label: item.entityName }))} />
+            <Checkbox.Group {...{ role: 'group' }} aria-label="允许的签署主体" options={identities.entities.map((item) => ({ value: item.id, label: item.entityName }))} />
           </Form.Item>
-          <Form.Item name="defaultEntityId" label="默认签署主体" dependencies={['entityIds']} rules={[
+          <Form.Item {...choiceGroupLabel} name="defaultEntityId" label="默认签署主体" dependencies={['entityIds']} rules={[
             { required: true, message: '请选择默认签署主体' }
           ]}>
-            <Radio.Group options={identities.entities.map((item) => ({
+            <Radio.Group {...{ role: 'radiogroup' }} aria-label="默认签署主体" options={identities.entities.map((item) => ({
               value: item.id, label: item.entityName, disabled: editorDisabled || !selectedEntityIds.includes(item.id)
             }))} />
           </Form.Item>
-          <Form.Item name="authorizationIds" label="允许的签署人授权" rules={[{
+          <Form.Item {...choiceGroupLabel} name="authorizationIds" label="允许的签署人授权" rules={[{
             async validator(_, ids: string[]) {
               if (ids.some(id => !allowedGrants.some(grant => grant.id === id))) {
                 throw new Error('请移除失效授权或选择其他有效授权');
               }
             }
           }]}>
-            <Checkbox.Group options={[
+            <Checkbox.Group {...{ role: 'group' }} aria-label="允许的签署人授权" options={[
               ...allowedGrants.map(item => ({
                 value: item.id,
                 label: `${signerNames.get(item.signerProfileId) ?? item.signerProfileId} / ${capacityLabel(item.capacity)}`
@@ -1522,8 +1525,8 @@ export function ContractTemplatePanel() {
               </Form.Item>
             );
           })}
-          <Form.Item name="sealIds" label="允许的印章">
-            <Checkbox.Group options={identities.seals.filter(item => selectedEntityIds.includes(item.signingEntityId))
+          <Form.Item {...choiceGroupLabel} name="sealIds" label="允许的印章">
+            <Checkbox.Group {...{ role: 'group' }} aria-label="允许的印章" options={identities.seals.filter(item => selectedEntityIds.includes(item.signingEntityId))
               .map((item) => ({ value: item.id, label: item.sealName }))} />
           </Form.Item>
           {selectedEntityIds.map((entityId) => {

@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { choose, openMenu, switchTenant, test } from './console';
+import { choose, expectChoiceTitle, openMenu, switchTenant, test } from './console';
 import { interrupt } from './mockTransport';
 
 async function templates(page: Page) {
@@ -195,6 +195,7 @@ test('新草稿沿用当前发布配置，不采纳未发布的期限和模式�
   const days = editor.getByLabel('签署期限（天）');
   await days.fill('15');
   await editor.getByText('并行签署', { exact: true }).click();
+  await expectChoiceTitle(editor, '签署模式', 'radiogroup');
   await editor.getByRole('tab', { name: '签署版面' }).click();
   await editor.getByText('刷新 PDF 预览', { exact: true }).click();
   await expect(editor.getByRole('button', { name: /签署区 OUR_SEAL$/ })).toBeVisible();
@@ -543,6 +544,8 @@ for (const kind of ['复制草稿', '新模板首版']) {
     const primary = editor.getByRole('radio', { name: '示例技术有限公司' });
     const save = editor.getByRole('button', { name: '保存草稿' });
     await expect(entity).toBeChecked();
+    await expectChoiceTitle(editor, '允许的签署主体', 'group');
+    await expectChoiceTitle(editor, '默认签署主体', 'radiogroup');
     await entity.click();
     await expect(entity).not.toBeChecked();
     await editor.getByRole('tab', { name: '签署版面' }).click();
@@ -561,6 +564,8 @@ for (const kind of ['复制草稿', '新模板首版']) {
     await expect(editor).not.toContainText('请选择默认签署主体');
     const signer = editor.getByRole('checkbox', { name: /李言/ });
     const seal = editor.getByRole('checkbox', { name: /公司印/ });
+    await expectChoiceTitle(editor, '允许的签署人授权', 'group');
+    await expectChoiceTitle(editor, '允许的印章', 'group');
     await expect(signer).not.toBeChecked();
     await expect(seal).not.toBeChecked();
     await signer.click();
