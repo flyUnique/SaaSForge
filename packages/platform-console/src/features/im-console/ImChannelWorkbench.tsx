@@ -1,4 +1,4 @@
-import { Alert, Button, Card, Input, Space, Tag, Select, Checkbox } from 'antd';
+import { Alert, Button, Card, Flex, Input, Space, Tag, Select, Checkbox } from 'antd';
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { ImEmpty, ImWorkbenchHeader } from './ImWorkbenchHeader';
 import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
@@ -12,6 +12,8 @@ import { ImChannelBindings } from './ImChannelBindings';
 import { standaloneChannelType, parseRoute } from '../../entities/im/catalog';
 import * as w from '../../shared/api/wire';
 import { useImUnkeyedRecovery } from './useImUnkeyedRecovery';
+import { useImEditFocus } from './useImEditFocus';
+import { useImPageFocus } from './useImPageFocus';
 import { useImManagementList } from './useImManagementList';
 import { CredentialSelect } from '../credentials/CredentialSelect';
 import type { ImCreateChannel } from '../../entities/im/requests';
@@ -102,7 +104,8 @@ function ChannelScope({ canManageAgents, canBindCredentials, canReadCredentials 
   const unknown = Boolean(recovery.snapshot);
   const { scope, availability, checkAvailability, rows, setRows, replaceRow, load, more } = useImManagementList(
     'canManageChannels',
-    imApi.channels
+    imApi.channels,
+    row => row.type !== 'PROVIDER'
   );
   const [creating, setCreating] = useState(false);
   const [providerFormOpen, setProviderFormOpen] = useState(false);
@@ -115,8 +118,8 @@ function ChannelScope({ canManageAgents, canBindCredentials, canReadCredentials 
   useOverlayFocusRestore(providerFormOpen, connectButton.current, () => refreshButton.current);
   const [replacement, setReplacement] = useState<{ id: string; version: string; ingress: string; outbound: string }>();
   useEffect(() => {
-    if (!canBindCredentials) setReplacement(undefined);
-  }, [canBindCredentials]);
+    if (replacement && (!canBindCredentials || !rows.some(row => row.id === replacement.id))) setReplacement(undefined);
+  }, [canBindCredentials, replacement, rows]);
 
   function create(route: ImRoute, request: ImCreateChannel) {
     void scope.run(signal => {
@@ -129,7 +132,8 @@ function ChannelScope({ canManageAgents, canBindCredentials, canReadCredentials 
     }, error => { if (isAgentMutationRejected(error)) recovery.clear(); });
   }
 
-  const standaloneRows = rows.filter(row => row.type !== 'PROVIDER');
+  const changeButton = useImEditFocus(replacement?.id);
+  const paging = useImPageFocus(scope.busy, load);
   return <div className="im-workbench"><ImWorkbenchHeader title="IM 渠道管理" description="配置 Agent 连接渠道，管理启用状态与外部身份。" actions={availability?.enabled && availability.canManageChannels && <>
       <Button ref={refreshButton} icon={<ReloadOutlined aria-hidden="true" />} loading={scope.busy || providers.busy} aria-busy={scope.busy || providers.busy} onClick={() => { void load(true); void providers.refresh(); }}>刷新渠道</Button>
       <Button ref={addButton} type="primary" icon={<PlusOutlined aria-hidden="true" />} disabled={creating || providerFormOpen || unknown || Boolean(recovery.error)}
@@ -152,46 +156,49 @@ function ChannelScope({ canManageAgents, canBindCredentials, canReadCredentials 
       {creating && <ChannelCreationForm canManageAgents={canManageAgents} canBindCredentials={canBindCredentials}
         formDisabled={scope.busy || unknown || Boolean(recovery.error)} onRoutes={setRoutes}
         onClose={() => setCreating(false)} onCreate={create} />}
-      {more !== undefined && !standaloneRows.length && !providers.rows.length &&
+      {more !== undefined && !rows.length && !providers.rows.length &&
         !scope.busy && !providers.busy && !scope.error && !providers.error && <ImEmpty description="暂无渠道" />}
       {!providers.denied && <ImProviderChannelCards channels={providers.rows} catalog={providers.catalog} routes={routes}
         canReadBindings={availability.canManageBindings} busy={providers.busy} onToggle={channel => { void providers.toggle(channel); }}
         more={providers.more} onMore={() => { void providers.loadMore(); }} onUpdated={providers.acceptChannel} />}
-      <div className="im-card-grid">{!scope.denied && standaloneRows.map((row) => <Card className="im-panel" key={row.id} title={`${row.type === 'NATIVE' ? '原生会话' : '签名 HTTP'} · ${row.id.slice(-6)}`} extra={<Tag color={row.status === 'ACTIVE' ? 'success' : 'default'}>{row.status === 'ACTIVE' ? '已启用' : '已停用'}</Tag>}>
-        <div className="im-channel-content"><dl className="im-facts">
-          <dt>Agent 路由</dt><dd>{routes.find((r) => r.definitionId === row.definitionId && r.alias === row.alias)?.definitionName ?? 'Agent 定义'} · {row.alias}</dd>
-          {row.destination && <><dt>投递地址</dt><dd>{row.destination}</dd></>}
-          {row.type === 'SIGNED_HTTP' && <>
-            <dt>入站验签凭据</dt><dd>{canReadCredentials && row.ingressCredentialId ? row.ingressCredentialId : row.ingressConfigured ? '已配置' : '未配置'}</dd>
-            <dt>出站签名凭据</dt><dd>{canReadCredentials && row.outboundCredentialId ? row.outboundCredentialId : row.outboundConfigured ? '已配置' : '未配置'}</dd>
-          </>}
-          <dt>接收方去重</dt><dd>{row.receiverDedupe ? '支持' : '不支持'}</dd>
-        </dl><div className="im-toolbar">
-          <Button disabled={scope.busy} onClick={() => { void scope.run((signal) => imApi.channelStatus(row.id, { status: row.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE', version: row.version }, signal), replaceRow); }}>{row.status === 'ACTIVE' ? '停用渠道' : '启用渠道'}</Button>
-          {row.type === 'NATIVE' && row.status === 'ACTIVE' && availability.canRead && <Button href="/platform/im">前往 IM 会话</Button>}
-          {recovery.snapshot && (row.type === 'NATIVE' || canReadCredentials) && matchesCreation(row, recovery.snapshot.request) && <Button onClick={() => {
-            recovery.clear(); setCreating(false);
-          }}>使用匹配的已有渠道</Button>}
-          {canBindCredentials && row.type === 'SIGNED_HTTP' && !unknown && replacement?.id !== row.id
-            && <Button disabled={scope.busy} onClick={() => setReplacement({
-              id: row.id, version: row.version, ingress: row.ingressCredentialId ?? '', outbound: row.outboundCredentialId ?? ''
-            })}>更换签名凭据</Button>}
-        </div>
-        {canBindCredentials && replacement?.id === row.id && !unknown && <div className="im-form">
-          <SigningChoices ingress={replacement.ingress} outbound={replacement.outbound}
-            onIngress={value => setReplacement({ ...replacement, ingress: value })}
-            onOutbound={value => setReplacement({ ...replacement, outbound: value })} disabled={scope.busy} />
-          <Space wrap>
-            <Button type="primary" disabled={scope.busy || !replacement.ingress || !replacement.outbound || replacement.version !== row.version}
-              onClick={() => void scope.run(signal => imApi.channelCredentials(row.id, {
-                version: replacement.version, ingressCredentialId: replacement.ingress, outboundCredentialId: replacement.outbound
-              }, signal), updated => { setReplacement(undefined); replaceRow(updated); })}>保存签名凭据</Button>
-            <Button disabled={scope.busy} onClick={() => setReplacement(undefined)}>关闭凭据更换</Button>
-          </Space>
-        </div>}
-        {row.type === 'SIGNED_HTTP'  && <ImChannelBindings channelId={row.id} canReadBindings={availability.canManageBindings} />}</div>
-      </Card>)}</div>
-      {more && <Button className="im-list-more" disabled={scope.busy} onClick={() => { void load(); }}>加载更多管理渠道</Button>}
+      <Flex {...paging.group} vertical gap={16} role="region" aria-label="原生与签名渠道">
+        <div className="im-card-grid">{!scope.denied && rows.map((row) => <Card {...paging.row} className="im-panel" key={row.id} title={`${row.type === 'NATIVE' ? '原生会话' : '签名 HTTP'} · ${row.id.slice(-6)}`} extra={<Tag color={row.status === 'ACTIVE' ? 'success' : 'default'}>{row.status === 'ACTIVE' ? '已启用' : '已停用'}</Tag>}>
+          <div className="im-channel-content"><dl className="im-facts">
+            <dt>Agent 路由</dt><dd>{routes.find((r) => r.definitionId === row.definitionId && r.alias === row.alias)?.definitionName ?? 'Agent 定义'} · {row.alias}</dd>
+            {row.destination && <><dt>投递地址</dt><dd>{row.destination}</dd></>}
+            {row.type === 'SIGNED_HTTP' && <>
+              <dt>入站验签凭据</dt><dd>{canReadCredentials && row.ingressCredentialId ? row.ingressCredentialId : row.ingressConfigured ? '已配置' : '未配置'}</dd>
+              <dt>出站签名凭据</dt><dd>{canReadCredentials && row.outboundCredentialId ? row.outboundCredentialId : row.outboundConfigured ? '已配置' : '未配置'}</dd>
+            </>}
+            <dt>接收方去重</dt><dd>{row.receiverDedupe ? '支持' : '不支持'}</dd>
+          </dl><div className="im-toolbar">
+            <Button disabled={scope.busy || replacement?.id === row.id} onClick={event => { paging.remember(event.currentTarget); void scope.run((signal) => imApi.channelStatus(row.id, { status: row.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE', version: row.version }, signal), replaceRow); }}>{row.status === 'ACTIVE' ? '停用渠道' : '启用渠道'}</Button>
+            {row.type === 'NATIVE' && row.status === 'ACTIVE' && availability.canRead && <Button href="/platform/im">前往 IM 会话</Button>}
+            {recovery.snapshot && (row.type === 'NATIVE' || canReadCredentials) && matchesCreation(row, recovery.snapshot.request) && <Button onClick={() => {
+              recovery.clear(); setCreating(false);
+            }}>使用匹配的已有渠道</Button>}
+            {canBindCredentials && row.type === 'SIGNED_HTTP' && !unknown && replacement?.id !== row.id
+              && <Button ref={changeButton(row.id)} disabled={scope.busy || Boolean(replacement)} onClick={() => setReplacement({
+                id: row.id, version: row.version, ingress: row.ingressCredentialId ?? '', outbound: row.outboundCredentialId ?? ''
+              })}>更换签名凭据</Button>}
+          </div>
+          {canBindCredentials && replacement?.id === row.id && !unknown && <div className="im-form">
+            {replacement.version !== row.version && <Alert type="warning" message="渠道配置已有更新。关闭后重新打开以读取最新配置。" />}
+            <SigningChoices ingress={replacement.ingress} outbound={replacement.outbound}
+              onIngress={value => setReplacement({ ...replacement, ingress: value })}
+              onOutbound={value => setReplacement({ ...replacement, outbound: value })} disabled={scope.busy} />
+            <Space wrap>
+              <Button type="primary" disabled={scope.busy || !replacement.ingress || !replacement.outbound || replacement.version !== row.version}
+                onClick={() => void scope.run(signal => imApi.channelCredentials(row.id, {
+                  version: replacement.version, ingressCredentialId: replacement.ingress, outboundCredentialId: replacement.outbound
+                }, signal), updated => { setReplacement(undefined); replaceRow(updated); })}>保存签名凭据</Button>
+              <Button autoFocus disabled={scope.busy} onClick={() => setReplacement(undefined)}>关闭凭据更换</Button>
+            </Space>
+          </div>}
+          {row.type === 'SIGNED_HTTP'  && <ImChannelBindings channelId={row.id} canReadBindings={availability.canManageBindings} />}</div>
+        </Card>)}</div>
+        {more && !scope.denied && <Button className="im-list-more" {...paging.next}>加载更多管理渠道</Button>}
+      </Flex>
     </>}
   </div>;
 }

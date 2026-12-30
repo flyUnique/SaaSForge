@@ -7,7 +7,8 @@ import { useImControlScope } from './useImControlScope';
 
 export function useImManagementList<Row extends { id: string }>(
   permission: 'canManageBindings' | 'canManageChannels',
-  request: (query: ImCursorQuery, signal: AbortSignal) => Promise<Row[]>
+  request: (query: ImCursorQuery, signal: AbortSignal) => Promise<Row[]>,
+  include?: (row: Row) => boolean
 ) {
   const scope = useImControlScope();
   const [availability, setAvailability] = useState<ImAvailability>();
@@ -17,9 +18,20 @@ export function useImManagementList<Row extends { id: string }>(
   // Newly created rows are pinned at the top. Only a server page advances the cursor.
   const cursor = useRef('0');
   function load(reset = false) {
-    const after = reset ? '0' : cursor.current;
-    return scope.run(signal => request({ after, limit: 20 }, signal), next => {
-      cursor.current = imCursors.ids(next, after);
+    let after = reset ? '0' : cursor.current;
+    return scope.run(async signal => {
+      // Platform channels appear in their own list. Advance over batches containing only those rows.
+      while (!signal.aborted) {
+        const batch = await request({ after, limit: 20 }, signal);
+        const end = imCursors.ids(batch, after);
+        if (!batch.length || BigInt(end) <= BigInt(after)) return [];
+        after = end;
+        const visible = include ? batch.filter(include) : batch;
+        if (visible.length) return visible;
+      }
+      return [];
+    }, next => {
+      cursor.current = after;
       setRows(current => reset ? next : [...imFirstBy([...current, ...next], row => row.id).values()]);
       setMore(next.length > 0);
     });
