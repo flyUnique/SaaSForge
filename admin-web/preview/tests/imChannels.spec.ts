@@ -87,27 +87,36 @@ test('平台接入、更换一个凭据、保存群组、停用并恢复', async
 
 test('扫码接入可取消、关闭重开等待扫码状态、确认 PIN 后新增渠道', async ({ consolePage: page }) => {
   const { main, button, pick } = await channels(page);
+  await page.setViewportSize({ width: 360, height: 820 });
   async function begin() {
     await button('接入 IM 平台').click();
     await pick('IM 平台', '微信');
     await pick('接入方式', '扫码登录');
   }
   await begin();
+  await expect(main.getByRole('combobox', { name: '接入方式' })).toBeFocused({ timeout: 3000 });
   await pick('Agent 路由', '资料核对助手 · main · 发布 1');
   await button('生成登录二维码').click();
   const qr = main.getByRole('img', { name: '平台登录二维码' });
   await expect(qr).toBeVisible();
+  await expect(qr).toBeInViewport();
+  await expect(button('刷新扫码状态')).toBeFocused();
   await button('取消扫码接入').click();
   await expect(qr).toBeHidden();
+  await expect(button('生成登录二维码')).toBeFocused();
   await button('生成登录二维码').click();
   await button('关闭平台接入').click();
   await begin();
   await expect(qr).toBeVisible();
-  await button('刷新扫码状态').click();
+  await expect(button('刷新扫码状态')).toBeFocused();
+  await button('刷新扫码状态').press('Enter');
   await expect(button('确认 PIN')).toBeDisabled();
+  await expect(main.getByLabel('平台 PIN')).toBeFocused();
+  await expect(main.getByLabel('平台 PIN')).toBeInViewport();
   await main.getByLabel('平台 PIN').fill('123456');
   await button('确认 PIN').click();
   await expect(main).toContainText('微信 · demo-');
+  await expect(button('接入 IM 平台')).toBeFocused();
   await expect(main.getByLabel('平台 PIN')).toHaveCount(0);
 });
 
@@ -608,6 +617,7 @@ test('扫码会话到期边界、重新生成、PIN 格式和清除，完成后�
   await expect(main).toContainText('二维码已过期');
   await expect(main).not.toContainText('微信 · demo-');
   await expect(pin).toHaveCount(0);
+  await expect(button('生成登录二维码')).toBeFocused({ timeout: 3000 });
   await button('生成登录二维码').click();
   await expect(scan).toBeEnabled();
   await button('关闭平台接入').click();
@@ -664,6 +674,7 @@ test('钉钉扫码经连接指令二次确认，中途重开保留原指令，�
   await button('刷新扫码状态').click();
   const command = main.getByLabel('连接指令', { exact: true });
   await expect(command).not.toHaveValue('');
+  await expect(command).toBeFocused({ timeout: 3000 });
   await mockClipboard(page);
   await button('复制连接指令').click();
   await expect(main).toContainText('连接指令已复制');
@@ -672,6 +683,7 @@ test('钉钉扫码经连接指令二次确认，中途重开保留原指令，�
   await button('关闭平台接入').click();
   await open();
   await expect(command).toHaveValue(copied);
+  await expect(command).toBeFocused();
   await button('刷新连接状态').click();
   await expect(command).toHaveCount(0);
   await expect(main).toContainText('钉钉 · demo-');
@@ -1210,4 +1222,35 @@ test('自助绑定回执丢失清空证明，刷新并采用匹配的本人记�
   await row.getByText('撤销我的绑定').click();
   await expect(row).toContainText('已撤销');
   await expect(row).toBeFocused();
+});
+
+test('扫码接入查询期间可关闭，重开遇到网络异常可单独重查，旧结果不覆盖当前选择', async ({ consolePage: page }) => {
+  const { button, main, pick } = await channels(page);
+  const endpoint = /\/im\/provider-enrollments$/;
+  const open = async (platform: string) => {
+    await button('接入 IM 平台').click();
+    await pick('IM 平台', platform);
+    await pick('接入方式', '扫码登录');
+  };
+  const release = await holdRead(page, endpoint);
+  await open('微信');
+  await expect(main.getByRole('combobox', { name: '接入方式' })).toBeDisabled();
+  await expect(button('关闭平台接入')).toBeEnabled({ timeout: 2200 });
+  await button('关闭平台接入').click();
+  await expect(button('接入 IM 平台')).toBeFocused();
+  await interrupt(page, endpoint, 'send', 'GET');
+  await open('钉钉');
+  const retry = button('重新查询扫码接入');
+  await expect(retry).toBeFocused();
+  await expect(main.getByRole('alert').filter({ hasText: '网络异常' })).toBeVisible();
+  await retry.press('Enter');
+  await expect(main.getByRole('combobox', { name: '接入方式' })).toBeFocused();
+  await expect(main.getByRole('alert').filter({ hasText: '网络异常' })).toHaveCount(0);
+  await pick('Agent 路由', '资料核对助手 · main · 发布 1');
+  await button('生成登录二维码').click();
+  await release();
+  await expect(main).toContainText('在钉钉中扫一扫');
+  await expect(button('刷新扫码状态')).toBeFocused();
+  await button('取消扫码接入').click();
+  await expect(button('生成登录二维码')).toBeFocused();
 });

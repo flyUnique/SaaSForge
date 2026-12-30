@@ -9,6 +9,7 @@ import { isAgentMutationRejected } from '../agent-console/mutationOutcome';
 import { imProviderModes } from './ImProviderChannelCards';
 import { ImProviderConnectionFields, ImProviderCopyValue, useProviderConfiguration } from './ImProviderConnectionFields';
 import { ImChannelRouteField, useImChannelRoute } from './ImChannelRouteField';
+import { useActionGroupFocus } from '../../shared/hooks/useActionGroupFocus';
 import { useImControlScope } from './useImControlScope';
 import { useImProviderCredentialDraft } from './useImProviderCredentialDraft';
 
@@ -21,6 +22,9 @@ export function ImProviderConnectionForm({ catalog, onRoutes, canManageAgents, o
   const selection = useImChannelRoute(onRoutes);
   const { selected: route, rows: routes } = selection;
   const scope = useImControlScope();
+  const lookup = useImControlScope();
+  const busy = scope.busy || lookup.busy;
+  const actions = useActionGroupFocus(busy);
   const pending = useRef(false);
   const [providerId, setProviderId] = useState('');
   const [method, setMethod] = useState<ConnectionMethod>();
@@ -42,7 +46,7 @@ export function ImProviderConnectionForm({ catalog, onRoutes, canManageAgents, o
   const configuration = useProviderConfiguration(providerId, fields, settings, credentialIds, groups);
   const enrollmentRoute = enrollment && routes.find(item => item.definitionId === enrollment.definitionId && item.alias === enrollment.alias);
   const inProgress = enrollment?.phase === 'WAIT_SCAN' || enrollment?.phase === 'WAIT_PIN' || enrollment?.phase === 'WAIT_MESSAGE';
-  const frozen = scope.busy || unconfirmed || scope.denied;
+  const frozen = busy || unconfirmed || scope.denied || lookup.denied;
   const missingRequired = !accountId.trim() || fields.some(field => field.required
     && !(field.secret ? credentialIds : settings)[field.key]?.trim());
   const availableMethods: { value: ConnectionMethod; label: string }[] = (provider?.modes ?? [])
@@ -56,7 +60,28 @@ export function ImProviderConnectionForm({ catalog, onRoutes, canManageAgents, o
     void scope.run(request, accept, reject).finally(() => { pending.current = false; });
   }
 
+  // The form changes between configuration, scanning, PIN and connection instructions.
+  // Follow its next control only if focus stayed inside the active request.
+  function rememberStep() {
+    const root = actions.group.ref.current;
+    if (!root) return;
+    const active = root.ownerDocument.activeElement;
+    const trigger = active instanceof HTMLElement && root.contains(active) ? active : root;
+    actions.remember(trigger);
+    actions.focusResult(() => {
+      const step = root.querySelector<HTMLElement>('[data-im-enrollment]');
+      if (step) return step.querySelector<HTMLElement>('input:enabled, button:enabled') ?? root;
+      const retry = root.querySelector<HTMLButtonElement>('[data-im-recheck]:enabled');
+      if (retry) return retry;
+      if (trigger !== root && trigger.isConnected && !trigger.matches(':disabled')) return trigger;
+      return root.querySelector<HTMLElement>('button[type="submit"]:enabled')
+        ?? root.querySelector<HTMLElement>('[data-im-method] input:enabled')
+        ?? root;
+    });
+  }
+
   function selectProvider(id: string) {
+    lookup.setError('');
     const selected = catalog.find(item => item.id === id);
     setProviderId(id);
     setMethod(selected?.modes[0]?.mode);
@@ -70,12 +95,19 @@ export function ImProviderConnectionForm({ catalog, onRoutes, canManageAgents, o
     if (view.phase === 'COMPLETE' && view.channel) onCreated(view.channel);
   }
 
+  function checkEnrollment() {
+    if (!provider?.enrollmentMode || lookup.busy) return;
+    rememberStep();
+    void lookup.run(signal => imApi.currentProviderEnrollment(provider.id, signal), view => {
+      if (view) acceptEnrollment(view);
+    });
+  }
+
   function selectMethod(next: ConnectionMethod) {
     setMethod(next);
     setSettings({}); clearCredentials(); setEnrollment(undefined); setPin(''); configuration.reset(); scope.setError('');
-    if (next === 'QR' && provider?.enrollmentMode) {
-      run(signal => imApi.currentProviderEnrollment(provider.id, signal), view => { if (view) acceptEnrollment(view); });
-    }
+    lookup.setError('');
+    if (next === 'QR') checkEnrollment();
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -83,7 +115,8 @@ export function ImProviderConnectionForm({ catalog, onRoutes, canManageAgents, o
     if (!provider || !route || !method || frozen) return;
     const routeSelection = { provider: provider.id, definitionId: route.definitionId, alias: route.alias };
     if (method === 'QR') {
-      if (!canEnroll) return;
+      if (!canEnroll || lookup.error) return;
+      rememberStep();
       run(signal => imApi.startProviderEnrollment(routeSelection, signal), acceptEnrollment);
       return;
     }
@@ -96,17 +129,19 @@ export function ImProviderConnectionForm({ catalog, onRoutes, canManageAgents, o
 
   function poll() {
     if (!canEnroll || !enrollment || !inProgress || frozen || invalidPin) return;
+    rememberStep();
     const enteredPin = enrollment.phase === 'WAIT_PIN' ? pin.trim() : undefined;
     run(signal => imApi.pollProviderEnrollment(enrollment.id, enteredPin, signal), acceptEnrollment);
   }
 
   function cancel() {
     if (!enrollment || !inProgress) return;
+    rememberStep();
     run(signal => imApi.cancelProviderEnrollment(enrollment.id, signal), acceptEnrollment);
   }
 
   return <Card className="im-panel" title="接入 IM 平台" extra={<Button type="text" autoFocus disabled={scope.busy} onClick={onClose}>关闭平台接入</Button>}>
-    <div className="im-form">
+    <div className="im-form" {...actions.group} aria-busy={busy}>
       {scope.error && <Alert type="error" message={scope.error} />}
       {method === 'QR' && !canEnroll && <Alert type="warning" message="扫码接入需要凭据创建、绑定和使用权限，以及相应的全部数据范围。"
         description={inProgress ? '仍可取消当前接入。' : undefined} />}
@@ -114,8 +149,11 @@ export function ImProviderConnectionForm({ catalog, onRoutes, canManageAgents, o
       {!inProgress && <form className="im-form" onSubmit={submit} autoComplete="off">
         <label className="im-field">IM 平台<Select aria-label="IM 平台" value={providerId || undefined} disabled={frozen}
           onChange={selectProvider} showSearch optionFilterProp="label" placeholder="请选择" options={catalog.map(item => ({ value: item.id, label: item.label }))} /></label>
-        {provider && <label className="im-field">接入方式<Select aria-label="接入方式" value={method} disabled={frozen}
+        {provider && <label className="im-field" data-im-method>接入方式<Select aria-label="接入方式" value={method} disabled={frozen}
           onChange={selectMethod} showSearch optionFilterProp="label" placeholder="请选择" options={availableMethods} /></label>}
+        {lookup.busy && <p role="status">正在查询已有扫码接入</p>}
+        {lookup.error && <Alert type="error" message={lookup.error}
+          action={!lookup.denied && <Button data-im-recheck onClick={checkEnrollment}>重新查询扫码接入</Button>} />}
         <ImChannelRouteField selection={selection} disabled={frozen} canManageAgents={canManageAgents} />
         {provider && method && method !== 'QR' && <>
           <label className="im-field">{provider.accountLabel}<Input aria-label={provider.accountLabel} value={accountId} required
@@ -129,11 +167,11 @@ export function ImProviderConnectionForm({ catalog, onRoutes, canManageAgents, o
         {enrollment?.phase === 'EXPIRED' && <Alert type="warning" message="二维码已过期，可以重新生成。" />}
         {enrollment?.phase === 'CANCELLED' && <Alert type="info" message="扫码接入已取消。" />}
         {enrollment?.phase === 'COMPLETE' && !enrollment.channel && <Alert type="error" message="渠道详情暂不可用，请刷新渠道列表。" />}
-        {method === 'QR' ? <Button type="primary" htmlType="submit" loading={scope.busy} disabled={!canEnroll || !route || frozen}>生成登录二维码</Button>
+        {method === 'QR' ? <Button type="primary" htmlType="submit" loading={scope.busy} disabled={!canEnroll || !route || frozen || Boolean(lookup.error)}>生成登录二维码</Button>
           : <Button type="primary" htmlType="submit" loading={scope.busy}
             disabled={!provider || !method || !route || missingRequired || frozen}>接入渠道</Button>}
       </form>}
-      {inProgress && enrollment && <form className="im-form" onSubmit={event => { event.preventDefault(); poll(); }} autoComplete="off">
+      {inProgress && enrollment && <form data-im-enrollment className="im-form" onSubmit={event => { event.preventDefault(); poll(); }} autoComplete="off">
         {canEnroll && <p role="status">{enrollment.phase === 'WAIT_SCAN' ? `在${provider?.label ?? '对应平台'}中扫一扫，然后刷新扫码状态。`
           : enrollment.phase === 'WAIT_MESSAGE' ? '复制连接指令，点击「刷新连接状态」后立即在平台中发送给机器人。' : '平台需要 PIN 才能完成登录。'}</p>}
         {canEnroll && enrollment.phase === 'WAIT_SCAN' && enrollment.qrContent && <div role="img" aria-label="平台登录二维码">
