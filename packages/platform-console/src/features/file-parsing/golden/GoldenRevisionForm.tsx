@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   Collapse,
+  Flex,
   Form,
   Input,
   Select,
@@ -68,6 +69,7 @@ export const GoldenRevisionForm = forwardRef<
   const [mode, setMode] = useState<FileParseDebugMode>('RULE_REPLAY');
   const [requestInput, setRequestInput] = useState('');
   const [requestId, setRequestId] = useState<string>();
+  const [catalogRevision, setCatalogRevision] = useState(0);
   const [browse, setBrowse] = useState(false);
   const [source, setSource] = useState<FileParseDebugSourceSelection | null>(
     null
@@ -132,9 +134,11 @@ export const GoldenRevisionForm = forwardRef<
           disabled={locked}
           onForbidden={onForbidden}
           onChange={(request) => {
+            // Browsing another profile or page does not change the captured source.
+            if (!request || request.requestId === requestId) return;
             setSource(null);
-            setRequestId(request?.requestId);
-            setRequestInput(request?.requestId ?? '');
+            setRequestId(request.requestId);
+            setRequestInput(request.requestId);
           }}
         />
       )}
@@ -163,8 +167,9 @@ export const GoldenRevisionForm = forwardRef<
           label="来源请求 ID"
           extra="填入已有生产请求 ID，然后从受保护目录选择真实 ROOT、分组和页。目录读取不会调用 OCR/AI。"
         >
-          <Space.Compact style={{ width: '100%' }}>
+          <Flex gap={8} wrap>
             <Input
+              style={{ flex: '1 1 12em', minWidth: 0 }}
               aria-label="来源请求 ID"
               value={requestInput}
               onChange={(event) => {
@@ -177,17 +182,18 @@ export const GoldenRevisionForm = forwardRef<
               disabled={!/^[1-9][0-9]{0,18}$/.test(requestInput)}
               onClick={() => {
                 setSource(null);
-                setRequestId(requestInput);
+                if (requestId) setCatalogRevision(value => value + 1);
+                else setRequestId(requestInput);
               }}
             >
-              读取来源目录
+              {requestId ? '刷新来源目录并清空选择' : '读取来源目录'}
             </Button>
-          </Space.Compact>
+          </Flex>
         </Form.Item>
       </Form>
       {requestId && (
         <GoldenSourcePicker
-          key={`${requestId}:${mode}`}
+          key={`${requestId}:${mode}:${catalogRevision}`}
           requestId={requestId}
           mode={mode}
           disabled={locked}

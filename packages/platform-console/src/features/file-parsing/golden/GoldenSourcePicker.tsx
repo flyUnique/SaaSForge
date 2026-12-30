@@ -7,11 +7,7 @@ import { useGoldenQuery } from './useGoldenQuery';
 type Selection = FileParseDebugSourceSelection['roots'][number];
 type Props = { requestId: string; mode: FileParseDebugMode; onChange: (selection: FileParseDebugSourceSelection | null) => void; onForbidden?: () => void; disabled?: boolean };
 export function GoldenSourcePicker(props: Props) {
-  const [refresh, setRefresh] = useState(0);
-  return <Space direction="vertical" style={{ width: '100%' }}>
-    <Button disabled={props.disabled} onClick={() => setRefresh(value => value + 1)}>刷新来源目录并清空选择</Button>
-    <SourcePickerSession key={`${props.requestId}:${props.mode}:${refresh}`} {...props} />
-  </Space>;
+  return <SourcePickerSession key={`${props.requestId}:${props.mode}`} {...props} />;
 }
 function SourcePickerSession({ requestId, mode, onChange, onForbidden, disabled }: Props) {
   const [cursor, setCursor] = useState('0');

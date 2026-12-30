@@ -926,3 +926,38 @@ test('批量来源跨页勾选首尾页，超过百页的整份回放不可选�
   await expect(firstReplay).toBeChecked();
   await expect(lastReplay).toBeChecked();
 });
+
+test('相同来源请求只保留明确的刷新入口，重选当前请求不会清空可保存的勾选', async ({ consolePage: page }) => {
+  const { button, check, dialog } = await batchRevision(page);
+  const refresh = button('刷新来源目录并清空选择');
+  await expect(refresh).toBeFocused();
+  await expect(button('读取来源目录')).toHaveCount(0);
+  await button('选择 ROOT document-1').click();
+  const first = check('页 12501'),
+    item = check('回放 1253001');
+  await first.check();
+  await item.check();
+  const save = button('保存新版本');
+  await expect(save).toBeEnabled();
+  await button('浏览生产 Profile 与请求').click();
+  await button('选择 Profile 批量文档解析 (demo-batch-document)').click();
+  await button('下一页生产请求').click();
+  const request = button('选择请求 125');
+  await expect(request).toHaveAttribute('aria-pressed', 'true');
+  await request.click();
+  await expect(first).toBeChecked();
+  await expect(item).toBeChecked();
+  await request.click();
+  await expect(save).toBeEnabled();
+  await expect(dialog).toContainText('已选择 1 个 ROOT');
+  await refresh.click();
+  await expect(save).toBeDisabled();
+  await expect(first).toBeHidden();
+  await expect(refresh).toBeFocused();
+  await button('选择 ROOT document-1').click();
+  await expect(first).not.toBeChecked();
+  await dialog.getByLabel('来源请求 ID').fill('101');
+  await expect(first).toBeHidden();
+  await expect(button('读取来源目录')).toBeEnabled();
+  await expect(refresh).toHaveCount(0);
+});
