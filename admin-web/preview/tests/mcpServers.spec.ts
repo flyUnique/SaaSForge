@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { login, mockClipboard, openMenu, platform, test } from './console';
+import { expectChoiceTitle, login, mockClipboard, openMenu, platform, test } from './console';
 import { holdRead, interrupt } from './mockTransport';
 
 const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true });
@@ -291,6 +291,7 @@ test('MCP 编辑发送前中断可更正，已接收后中断按版本核对并�
   await expect(button(main, '停用 Server 目录工具')).toBeEnabled();
   await edit.click();
   await expect(editor.getByRole('checkbox', { name: /files.list/ })).toBeChecked();
+  await expectChoiceTitle(editor, '暴露工具', 'group');
   await expect(editor.getByRole('checkbox', { name: /files.read/ })).not.toBeChecked();
   await name.fill('新版本目录');
   await save.click();

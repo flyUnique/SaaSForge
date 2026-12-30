@@ -1,3 +1,4 @@
+import { choiceGroupLabel } from '../../../shared/design/choiceGroupLabel';
 import { useConfirmAction } from '../../../shared/design/useFeedback';
 import { usePageFeedback } from '../../../shared/design/usePageFeedback';
 import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
@@ -292,12 +293,13 @@ export function ManagedFunctionRoutePublishDrawer({
           </Form.Item>
 
           <Form.Item
+            {...choiceGroupLabel}
             name="metadataScope"
             label="作用域"
             rules={[{ required: true, message: '请选择作用域' }]}
             extra="站点路由请选择全局共享；只有确实需要按业务 App 分流时才用 App 共享"
           >
-            <Segmented options={routeScopeOptions} />
+            <Segmented aria-label="作用域" options={routeScopeOptions} />
           </Form.Item>
 
           <Form.Item

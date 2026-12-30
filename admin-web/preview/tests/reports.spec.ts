@@ -2,7 +2,16 @@ import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { test, openMenu, choose, switchTenant, mockClipboard, selectMenu, expectStackedJsonRow } from './console';
+import {
+  expectChoiceTitle,
+  test,
+  openMenu,
+  choose,
+  switchTenant,
+  mockClipboard,
+  selectMenu,
+  expectStackedJsonRow
+} from './console';
 import { holdRequest, interrupt } from './mockTransport';
 
 function button(parent: Page | Locator, name: string) {
@@ -146,6 +155,7 @@ test('新建报表空值和重复编码定位到字段，继续编辑保留输�
   await code.fill('  ops-daily  ');
   await description.fill('保留说明');
   await dialog.getByText('示例工作簿').click();
+  await expectChoiceTitle(dialog, '起始内容', 'radiogroup');
   await confirm.click();
   const conflict = dialog.getByText(/编码是否已被使用/);
   await expect(conflict).toBeVisible({ timeout: 3200 });

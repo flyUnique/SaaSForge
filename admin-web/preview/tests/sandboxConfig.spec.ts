@@ -4,7 +4,7 @@ import { createCredentialCatalog, createCredentialsDemo } from '../mocks/credent
 import { localOpenSandboxRoute, openSandbox } from '../mocks/openSandbox';
 import { createSandboxCatalog, createSandboxConfig } from '../mocks/sandboxConfig';
 import { interrupt } from './mockTransport';
-import { choose, openMenu, selectMenu, switchTenant, test } from './console';
+import { expectChoiceTitle, choose, openMenu, selectMenu, switchTenant, test } from './console';
 
 // The service frames each immutable definition field by its UTF-8 byte length.
 function digest(...values: string[]) {
@@ -35,6 +35,7 @@ test('新建模板拒绝错误契约和未声明字段，改正后按规范保�
   const trigger = main.getByRole('button', { name: '新建模板' });
   await trigger.click();
   const panel = page.getByRole('dialog', { name: '新建模板配置' });
+  await expectChoiceTitle(panel, '作用域', 'radiogroup');
   const code = 'node-acceptance';
   await panel.locator('#code').fill(code);
   const draft = panel.locator('#templateSnapshot');

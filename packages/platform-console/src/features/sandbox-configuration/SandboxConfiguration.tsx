@@ -1,3 +1,4 @@
+import { choiceGroupLabel } from '../../shared/design/choiceGroupLabel';
 import { CopyableText } from '../../shared/design/CopyableText';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { CredentialSelect } from '../credentials/CredentialSelect';
@@ -739,12 +740,13 @@ export function SandboxConfiguration() {
               />
             </Form.Item>
             <Form.Item
+              {...choiceGroupLabel}
               name="metadataScope"
               label="作用域"
               rules={[{ required: true, message: '请选择作用域' }]}
               style={{ minWidth: 220 }}
             >
-              <Segmented
+              <Segmented aria-label="作用域"
                 options={
                   drawer.open && drawer.kind === 'providerRoute' && provider
                     ? scopeOptions.filter((option) =>

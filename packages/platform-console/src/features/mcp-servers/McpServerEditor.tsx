@@ -1,3 +1,4 @@
+import { choiceGroupLabel } from '../../shared/design/choiceGroupLabel';
 import { Alert, Button, Checkbox, Form, Input, Space } from 'antd';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { PageResult } from '../../shared/api/pageTypes';
@@ -140,9 +141,9 @@ export function McpServerEditor({ server, tools, returnFocusTo, pageSize, onClos
           <Input maxLength={64} readOnly={!!server} placeholder="例如 sandbox" />
         </Form.Item>
         <Form.Item name="description" label="说明"><Input.TextArea rows={2} maxLength={1024} /></Form.Item>
-        <Form.Item name="toolNames" label="暴露工具" extra="调用方仍需拥有所选工具的调用权限。"
+        <Form.Item {...choiceGroupLabel} name="toolNames" label="暴露工具" extra="调用方仍需拥有所选工具的调用权限。"
           rules={[{ type: 'array', max: 100, message: '每个 Server 最多选择 100 个工具' }]}>
-          <Checkbox.Group aria-label="暴露工具">
+          <Checkbox.Group {...{ role: 'group' }} aria-label="暴露工具">
             <Space direction="vertical">
               {tools?.map(tool => <Checkbox key={tool.name} value={tool.name}>
                 {tool.title ? `${tool.title} · ${tool.name}` : tool.name}

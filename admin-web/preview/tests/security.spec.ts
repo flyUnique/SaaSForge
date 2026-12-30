@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { holdRead, holdRequest, interrupt } from './mockTransport';
-import { choose, login, mockClipboard, openMenu, platform, test } from './console';
+import { expectChoiceTitle, choose, login, mockClipboard, openMenu, platform, test } from './console';
 
 test('审计组合查询、明细、翻页和重置，筛选文本不改变 DOM', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/compliance');
@@ -256,6 +256,7 @@ test('编辑密钥时校验并去重 IP 白名单，跨工作区核对保存与�
   await form.locator('#api-key-name').fill('报表集成');
   await form.getByText('30 天', { exact: true }).click();
   await expect(form.getByRole('radio', { name: '30 天' })).toBeChecked();
+  await expectChoiceTitle(form, '有效期', 'radiogroup');
   await expect(form.getByPlaceholder('选择到期时间')).toBeHidden();
   await address.fill('192.0.2.0/33');
   await save.click();

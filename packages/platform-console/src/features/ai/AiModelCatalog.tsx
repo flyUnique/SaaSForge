@@ -1,3 +1,4 @@
+import { choiceGroupLabel } from '../../shared/design/choiceGroupLabel';
 import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
 import { isPositiveInt32 } from '../../shared/utils/int32';
 import { formatDateTime } from '../../shared/utils/dateTime';
@@ -262,9 +263,9 @@ function AiModelEditor({ model, onClose, onSaved, returnFocusTo }: { model?: AiM
                 </Row>
               </Card>
               <Card size="small" title="输入能力与 Token 限制">
-                <Form.Item name="inputModalities" label="输入能力" extra="关闭图片或音频输入时，无效的预留值会恢复为原值。"
+                <Form.Item {...choiceGroupLabel} name="inputModalities" label="输入能力" extra="关闭图片或音频输入时，无效的预留值会恢复为原值。"
                   rules={[{ validator: (_, value: string[]) => value?.includes('TEXT') ? Promise.resolve() : Promise.reject(new Error('文本输入能力为必选')) }]}>
-                  <Checkbox.Group options={[{ label: '文本（必选）', value: 'TEXT', disabled: true }, { label: '图片', value: 'IMAGE' }, { label: '音频', value: 'AUDIO' }]} />
+                  <Checkbox.Group {...{ role: 'group' }} aria-label="输入能力" options={[{ label: '文本（必选）', value: 'TEXT', disabled: true }, { label: '图片', value: 'IMAGE' }, { label: '音频', value: 'AUDIO' }]} />
                 </Form.Item>
                 <Row gutter={12}>
                   <Col xs={24} sm={12}>

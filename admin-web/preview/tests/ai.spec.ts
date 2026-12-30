@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { expectLocalFormLabels, choose, login, openMenu, platform, test } from './console';
+import { expectChoiceTitle, expectLocalFormLabels, choose, login, openMenu, platform, test } from './console';
 
 async function ai(page: Page, area: string) {
   await openMenu(page, '/platform/ai/' + area);
@@ -292,6 +292,7 @@ test('模型 Token 限额和预留值不能因失焦而变成合法数值，停�
   await open.click();
   await image.click();
   await expect(image).toBeChecked();
+  await expectChoiceTitle(dialog, '输入能力', 'group');
   await audio.click();
   await expect(audio).toBeChecked();
   for (const [i, control] of controls.entries()) await control.fill(bad[i]);

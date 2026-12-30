@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { choose, openMenu, test } from './console';
+import { expectChoiceTitle, choose, openMenu, test } from './console';
 import { interrupt } from './mockTransport';
 
 async function routes(page: Page) {
@@ -58,6 +58,7 @@ test('全局函数路由新建先校验 endpoint，取消确认后可以改为 A
   await expect(editor).toBeVisible();
   await expect(main.getByRole('button', { name: '编辑 archive' })).toHaveCount(0);
   await editor.getByText('App 共享', { exact: true }).click();
+  await expectChoiceTitle(editor, '作用域', 'radiogroup');
   await publish('新建');
   await expect(editor).toBeHidden();
   await main.getByRole('button', { name: '编辑 archive' }).click();

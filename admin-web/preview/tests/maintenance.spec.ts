@@ -1,7 +1,16 @@
 import { expect } from '@playwright/test';
 import { createCacheCatalog } from '../mocks/cache';
 import type { Fields } from '../mocks/runtime';
-import { choose, login, openMenu, platform, switchTenant, test, watchVisibleDialog } from './console';
+import {
+  expectChoiceTitle,
+  choose,
+  login,
+  openMenu,
+  platform,
+  switchTenant,
+  test,
+  watchVisibleDialog
+} from './console';
 import { holdRead, interrupt } from './mockTransport';
 
 test('缓存覆盖草稿发布、历史恢复生成新草稿，切换全局策略不串读', async ({ consolePage: page }) => {
@@ -424,6 +433,7 @@ test('应用缓存的容量和单条上限联动校验，切换同应用租户�
   const capacity = editor.locator('#maximumWeightBytes');
   const entry = editor.locator('#maximumEntryBytes');
   const save = editor.getByText('保存草稿');
+  await expectChoiceTitle(editor, '缓存模式', 'radiogroup');
   await capacity.fill('512');
   await entry.fill('513');
   await editor.locator('#maximumEntries').fill('253');

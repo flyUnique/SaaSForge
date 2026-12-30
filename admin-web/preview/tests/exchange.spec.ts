@@ -3,7 +3,16 @@ import { configureSheet } from './exchangeTemplate';
 import { expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
-import { test, expectReadyButton, expectSectionMenu, openMenu, choose, switchTenant, mockClipboard } from './console';
+import {
+  expectChoiceTitle,
+  test,
+  expectReadyButton,
+  expectSectionMenu,
+  openMenu,
+  choose,
+  switchTenant,
+  mockClipboard
+} from './console';
 
 test.beforeEach(async ({ consolePage: page }) => {
   await openMenu(page, '/platform/bi/data-exchange');
@@ -612,9 +621,11 @@ test('窄屏查询逐项定位编码、SQL、权限、数据范围、参数与�
   await editor.getByRole('button', { name: '删除参数 Schema 4' }).click();
   await expect(parameter).toBeHidden();
   await editor.getByRole('radio', { name: '平台授权数据' }).check();
+  await expectChoiceTitle(editor, '数据范围', 'radiogroup');
   await expect(input('作用域资源码')).toBeHidden();
   await editor.getByRole('radio', { name: '租户数据' }).check();
   await expect(input('执行权限码')).toHaveValue('bi:dataset:read');
+  await expectChoiceTitle(editor, '支持的数据范围', 'group');
   await editor.getByText('取消', { exact: true }).click();
   await page.getByText('继续编辑', { exact: true }).click();
   await expect(limit).toHaveValue('23');

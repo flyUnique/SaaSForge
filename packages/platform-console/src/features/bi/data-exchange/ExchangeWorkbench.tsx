@@ -1,3 +1,4 @@
+import { choiceGroupLabel } from '../../../shared/design/choiceGroupLabel';
 import { maxInt32 } from '../../../shared/utils/int32';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
@@ -1457,12 +1458,13 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
             <Input aria-label="Query 编码" disabled={loading || queryReadonly || Boolean(editingQuery)} />
           </Form.Item>
           <Form.Item
+            {...choiceGroupLabel}
             name="dataScope" label="数据范围"
             extra={queryDataScope === 'TENANT'
               ? '默认租户数据查询：SQL 必须包含 :__tenantId，后端会校验租户隔离。'
               : '平台授权数据查询：需要 data-exchange:query:platform 权限，且 Data Source 必须白名单授权表/视图。'}
           >
-            <Radio.Group name="query-data-metadataScope" aria-label="数据范围" disabled={loading || queryReadonly}>
+            <Radio.Group {...{ role: 'radiogroup' }} name="query-data-metadataScope" aria-label="数据范围" disabled={loading || queryReadonly}>
               <Space wrap><Radio value="TENANT">租户数据</Radio><Radio value="PLATFORM">平台授权数据</Radio></Space>
             </Radio.Group>
           </Form.Item>
@@ -1503,8 +1505,8 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
                 <Form.Item name="protectedRelations" label="受保护表或视图" extra="每行一个 schema.table 或 schema.view，必须与 SQL 实际引用一致">
                   <Input.TextArea aria-label="受保护表或视图" rows={3} disabled={loading || queryReadonly} />
                 </Form.Item>
-                <Form.Item name="supportedScopes" label="支持的数据范围">
-                  <Checkbox.Group options={['ALL', 'DEPARTMENT', 'SELF']} disabled={loading || queryReadonly} />
+                <Form.Item {...choiceGroupLabel} name="supportedScopes" label="支持的数据范围">
+                  <Checkbox.Group {...{ role: 'group' }} aria-label="支持的数据范围" options={['ALL', 'DEPARTMENT', 'SELF']} disabled={loading || queryReadonly} />
                 </Form.Item>
             </Space>}
           </Card>}

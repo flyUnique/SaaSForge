@@ -1,3 +1,4 @@
+import { choiceGroupLabel } from '../../shared/design/choiceGroupLabel';
 import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
 import { ApiError } from '../../shared/api/httpClient';
 import { focusDrawerResult } from '../../shared/utils/overlayFocus';
@@ -47,7 +48,7 @@ export function CachePolicyEditor({ scene, record, expectedVersion, canWrite, on
     {scene.exactReadOnlyContent && <Alert type="info" message="每次读取仍检查当前状态和精确版本，仅复用对应修订的正文。发布、写事务和锁定读取直接回源；空结果不缓存，超出单条上限的正文直接返回。" />}
     {!record && <Alert type="info" message={`场景默认：${scene.defaultPolicy.mode}；保存后形成独立策略草稿，发布后生效。`} />}
     <Form scrollToFirstError={{ focus: true }} form={form} initialValues={initial} layout="vertical" onValuesChange={() => { setNotice(undefined); onDirty?.(); }} onFinish={values => void save(values)} disabled={!canWrite || saving}>
-      <Form.Item name="mode" label="缓存模式" rules={[{ required: true }]}>
+      <Form.Item {...choiceGroupLabel} name="mode" label="缓存模式" rules={[{ required: true }]}>
         <Radio.Group {...{ role: 'radiogroup' }} aria-label="缓存模式" options={['OFF', 'LOCAL', 'REDIS', 'TIERED'].map(mode => ({ label: mode, value: mode,
           disabled: !scene.allowedModes.includes(mode as CachePolicy['mode']) || (!scene.redisAvailable && (mode === 'REDIS' || mode === 'TIERED')) }))} />
       </Form.Item>

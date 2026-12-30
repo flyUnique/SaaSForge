@@ -1,3 +1,4 @@
+import { choiceGroupLabel } from '../../shared/design/choiceGroupLabel';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { captureOverlayOpener } from '../../shared/hooks/useOverlayFocusRestore';
@@ -1244,6 +1245,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
           )}
           {selectedKeyType !== 'NO_EXPIRY' && (
             <Form.Item
+              {...choiceGroupLabel}
               label="有效期"
               name="expiryPreset"
               rules={[{ required: selectedKeyType === 'SHORT_TERM', message: '请选择有效期' }]}

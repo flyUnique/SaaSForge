@@ -1,3 +1,4 @@
+import { choiceGroupLabel } from '../../../shared/design/choiceGroupLabel';
 import { ApiError } from '../../../shared/api/httpClient';
 import { useOverlayFocusRestore } from '../../../shared/hooks/useOverlayFocusRestore';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
@@ -123,9 +124,9 @@ export function ReportCreateModal({ open, confirmLoading, onCancel, onCreate }: 
           extra="用于识别报表和生成运行链接">
           <Input autoComplete="off" maxLength={128} placeholder="例如，monthly-sales" />
         </Form.Item>
-        <Form.Item label="起始内容" name="template" extra={template === 'example'
+        <Form.Item {...choiceGroupLabel} label="起始内容" name="template" extra={template === 'example'
           ? '将填入 B4 = 100、D4 = 25、E4 = 0，方便练习公式。' : '从一张空白工作表开始。'}>
-          <Radio.Group options={[{ value: 'empty', label: '空白工作簿' }, { value: 'example', label: '示例工作簿' }]} />
+          <Radio.Group {...{ role: 'radiogroup' }} aria-label="起始内容" options={[{ value: 'empty', label: '空白工作簿' }, { value: 'example', label: '示例工作簿' }]} />
         </Form.Item>
         <Form.Item label="说明" name="description">
           <Input.TextArea placeholder="可选，简述报表用途" maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} />
