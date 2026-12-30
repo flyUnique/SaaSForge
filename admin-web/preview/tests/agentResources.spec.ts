@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose } from './console';
+import { test, openMenu, choose, switchTenant } from './console';
 import { holdRead } from './mockTransport';
 import { bindMcpCredential, rotateMcpCredential } from './agentMcp';
 import { createAgentPolicies } from '../mocks/agentPolicies';
@@ -71,6 +71,18 @@ test('别名停用后解绑，IM 新建渠道排除已解绑的路由', async ({
   const choices = page.locator('.ant-select-dropdown:visible');
   await expect(choices).toContainText('资料核对助手');
   await expect(choices).not.toContainText('待办助手');
+});
+
+test('切换租户保留能力页签，重置应用编辑范围，重新读取当前租户的能力', async ({ consolePage: page }) => {
+  const { main, find, pick } = await resources(page, '能力与模型');
+  await expect(find('tenant.task.lookup')).toBeVisible();
+  await pick('能力范围', 'APP');
+  await expect(find('tenant.task.lookup')).toHaveCount(0);
+  await expect(find('document.lookup')).toBeVisible();
+  await switchTenant(page, '研发租户');
+  await expect(main.getByRole('tab', { name: '能力与模型' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).not.toHaveURL(/metadataScope/);
+  await expect(find('tenant.task.lookup')).toBeVisible();
 });
 
 test('新增能力、填写输入输出、从版本历史发布，切换范围后独立可见', async ({ consolePage: page }) => {

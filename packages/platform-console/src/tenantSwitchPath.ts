@@ -10,9 +10,10 @@ import {
 import { getPlatformConsoleRouteAccess } from './routes';
 import type { AuthMeResponse } from './shared/api/authTypes';
 
-// Keep list filters and anchors, but never reopen an object selected in the previous tenant.
+// Keep list filters and anchors. Drop object selections and the previous edit scope on a tenant switch.
 const tenantSelections: Record<string, readonly string[]> = {
-  '/platform/agents': ['thread'],
+  '/platform/agents': ['thread', 'metadataScope'],
+  '/platform/messages': ['metadataScope'],
   '/platform/async-jobs': ['jobId'],
   '/platform/sandboxes': ['sandboxId', 'operationId'],
   '/platform/ai/invocations': ['invocationId'],

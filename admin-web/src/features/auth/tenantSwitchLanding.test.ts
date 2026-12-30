@@ -61,6 +61,9 @@ describe('resolveTenantSwitchLandingPath', () => {
 
   it.each([
     ['/platform/agents?thread=991&tab=runs', '/platform/agents?tab=runs'],
+    ['/platform/agents?tab=capabilities&metadataScope=APP', '/platform/agents?tab=capabilities'],
+    ['/platform/messages?metadataScope=APP&tab=rules&metadataScope=APP#list', '/platform/messages?tab=rules#list'],
+    ['/platform/messages?tab=templates&metadataScope=APP', '/platform/messages?tab=templates'],
     ['/platform/async-jobs?jobId=991&status=FAILED&jobId=992#job-list', '/platform/async-jobs?status=FAILED#job-list'],
     ['/platform/sandboxes?sandboxId=991&operationId=992', '/platform/sandboxes'],
     ['/platform/ai/invocations?invocationId=991', '/platform/ai/invocations'],
