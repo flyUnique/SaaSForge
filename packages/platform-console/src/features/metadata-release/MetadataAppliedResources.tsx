@@ -4,6 +4,8 @@ import { Typography } from 'antd';
 import { Link, useOutletContext, type Location, type NavigateFunction } from 'react-router-dom';
 import { getPlatformRoutePermission } from '../../routePermissions';
 import type { ApplicationReceiptView } from '../../shared/api/metadataApplicationApi';
+import { useAuth } from '../auth/AuthProvider';
+import { canReadAgentResource } from '../permissions/agentResourceAccess';
 import { usePermissionRequirement } from '../permissions/usePermission';
 import { applicationResourceLabels } from './applicationResourceLabels';
 import { releaseResourceManagementPath, releaseResourceLabel } from './releaseResourceAdapters';
@@ -38,18 +40,46 @@ export function MetadataAppliedResources({ receipt }: { receipt: ApplicationRece
         { title: '资源代码', dataIndex: 'resourceCode', ellipsis: true, render: (_, resource) => label(resource, false) },
         { title: '操作', key: 'action', width: 130, render: (_, resource) => {
           const path = releaseResourceManagementPath(resource.resourceType, resource.owner.scope);
-          return path ? <ResourceManagementLink path={path} code={label(resource)} entryKey={rowKey(resource)}
+          return path ? <ResourceManagementLink type={resource.resourceType} path={path} code={label(resource)} entryKey={rowKey(resource)}
             returnTo={location && location.pathname + location.search} /> : '暂无管理入口';
         } }
       ]} />
   </section>;
 }
 
-function ResourceManagementLink({ path, code, entryKey, returnTo }: {
-  path: string; code: string; entryKey: string; returnTo: string | null;
-}) {
-  const allowed = usePermissionRequirement(getPlatformRoutePermission(path.split('?')[0]));
+// The parent routes admit readers of any tab. A release link must be usable on its exact tab.
+const catalogPermissions: Readonly<Record<string, string>> = {
+  EXCHANGE_DATA_SOURCE: 'data-exchange:data-source:read',
+  EXCHANGE_QUERY_VERSION: 'data-exchange:query:read',
+  EXCHANGE_TEMPLATE: 'data-exchange:template:read',
+  CONTRACT_TEMPLATE: 'contract:template:read'
+};
+
+const agentCatalogs: Readonly<Record<string, string>> = {
+  AGENT_RELEASE: 'agent:definition', AGENT_SKILL_RELEASE: 'agent:skill',
+  AGENT_CAPABILITY: 'agent:capability', AGENT_POLICY: 'agent:policy'
+};
+
+type ManagementLinkProps = {
+  type: string; path: string; code: string; entryKey: string; returnTo: string | null;
+};
+
+function ResourceManagementLink(props: ManagementLinkProps) {
+  const permission = catalogPermissions[props.type];
+  const allowed = usePermissionRequirement(permission ? { permissions: [permission], mode: 'all' }
+    : getPlatformRoutePermission(props.path.split('?')[0]));
   if (!allowed) return <Typography.Text type="secondary">无查看权限</Typography.Text>;
+  const resource = agentCatalogs[props.type];
+  return resource ? <AgentManagementLink {...props} resource={resource} /> : <ManagementLink {...props} />;
+}
+
+function AgentManagementLink({ resource, ...props }: ManagementLinkProps & { resource: string }) {
+  const auth = useAuth();
+  return canReadAgentResource(auth, resource)
+    ? <ManagementLink {...props} /> : <Typography.Text type="secondary">无查看权限</Typography.Text>;
+}
+
+function ManagementLink({ path, code, entryKey, returnTo }: ManagementLinkProps) {
   if (!returnTo) return <a href={path} aria-label={`管理 ${code}`}>管理资源</a>;
   return <Link to={path} aria-label={`管理 ${code}`} data-list-entry={path} data-list-entry-key={entryKey}
     state={{ returnTo, returnEntryKey: entryKey }}>管理资源</Link>;

@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../shared/api/metadataApplicationApi';
 import { MetadataApplicationPanel } from './MetadataApplicationPanel';
 import { MetadataApplicationPreviewDrawer } from './MetadataApplicationPreviewDrawer';
+import { PlatformConsoleAuthProvider } from '../auth/AuthProvider';
+import { releaseTestUser } from '../../test-support/releaseDataScopes';
+import { hasPermission } from '../permissions/permissionUtils';
 import { usePermissionRequirement } from '../permissions/usePermission';
 import { ApiError } from '../../shared/api/httpClient';
 import { clearAuthSession, setAuthSession } from '../../shared/api/authSessionStorage';
@@ -350,6 +353,37 @@ describe('formal application interaction', () => {
     expect(screen.getByText('future_resource')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '管理 future_resource' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /报表/ })).not.toBeInTheDocument();
+  });
+  it('requires the exact catalog permission even when other tabs are readable', async () => {
+    const resources = [
+      ['EXCHANGE_DATA_SOURCE', 'warehouse'], ['EXCHANGE_QUERY_VERSION', 'orders'], ['EXCHANGE_TEMPLATE', 'import'],
+      ['CONTRACT_TEMPLATE', 'agreement'], ['AGENT_CAPABILITY', 'lookup'], ['AGENT_SKILL_RELEASE', 'review'],
+      ['AGENT_POLICY', 'policy'], ['AGENT_RELEASE', 'assistant']
+    ];
+    const values = ['data-exchange:query:read', 'contract:instance:read', 'agent:capability:read', 'agent:mcp:read',
+      'agent:usage:read', 'agent:definition:read'];
+    const me = releaseTestUser(values);
+    me.dataScopes.push({ resourceCode: 'agent:capability', scopeType: 'ALL', bindingId: null });
+    const permissionsSet = new Set(values);
+    const rolesSet = new Set<string>();
+    vi.mocked(usePermissionRequirement).mockImplementation(requirement => hasPermission(requirement, permissionsSet, rolesSet));
+    vi.mocked(api.listMetadataApplications).mockResolvedValue({ ...empty, total: '1', items: [entry({ ...receipt,
+      items: resources.map(([resourceType, resourceCode]) => ({ ...receipt.items[0],
+        plan: { ...item, resourceType, resourceCode },
+        nativeVersion: { ...receipt.items[0].nativeVersion, key: { ...key, resourceType, resourceCode } } })) })] });
+    render(<PlatformConsoleAuthProvider auth={{
+      me, sessionVersion: 'session', availableTenants: [], permissionsSet, rolesSet,
+      logout: vi.fn(), isInitializing: false, isSwitchingTenant: false, isAuthenticated: true,
+      loadAvailableTenants: async () => [], switchTenant: async () => undefined, refreshMe: async () => null
+    }}><MetadataApplicationPanel installationId="700" /></PlatformConsoleAuthProvider>);
+    await screen.findByText('已正式应用');
+    expect(screen.getByRole('link', { name: '管理 orders' })).toBeVisible();
+    expect(screen.getByRole('link', { name: '管理 lookup' })).toBeVisible();
+    for (const code of ['warehouse', 'import', 'agreement', 'assistant', 'review', 'policy']) {
+      expect(screen.getByText(code)).toBeVisible();
+      expect(screen.queryByRole('link', { name: '管理 ' + code })).not.toBeInTheDocument();
+    }
+    expect(screen.getAllByText('无查看权限')).toHaveLength(6);
   });
   it('keeps receipt resources visible without linking to an inaccessible management page', async () => {
     vi.mocked(usePermissionRequirement).mockReturnValue(false);
