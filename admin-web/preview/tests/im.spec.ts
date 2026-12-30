@@ -25,7 +25,7 @@ test('新建会话取消、选择原生渠道、公开输入、私密回答与�
   await expect(drawer).toBeHidden();
   await btn('新建会话').click();
   await expect(drawer.getByRole('button', { name: '创建会话' })).toBeDisabled();
-  await drawer.getByText('刷新渠道选项').click();
+  await drawer.getByRole('button', { name: '刷新渠道选项' }).click();
   await drawer.getByText('加载更多渠道').click();
   await expect(drawer.getByText('加载更多渠道')).toBeHidden();
   await choose(page, drawer.getByRole('combobox', { name: '渠道' }), '资料核对助手 · main');

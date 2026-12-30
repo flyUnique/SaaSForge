@@ -56,7 +56,8 @@ export function useImRecordPages<Row>(
   cursor: (rows: Row[], previous: string) => string,
   onDenied?: () => void
 ) {
-  const scope = useImControlScope();
+  // The first render precedes the effect. Do not show an empty result or enable actions yet.
+  const scope = useImControlScope(true);
   const [rows, setRows] = useState<Row[]>([]);
   const [more, setMore] = useState(false);
   const [retryPage, setRetryPage] = useState(false);

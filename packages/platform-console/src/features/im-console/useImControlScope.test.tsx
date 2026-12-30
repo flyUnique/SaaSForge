@@ -1,6 +1,8 @@
 import { StrictMode, useEffect } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
+import { useImRecordPages } from './ImRecordDisclosure';
+import { imCursors } from './imHelpers';
 import { useImControlScope } from './useImControlScope';
 
 it('releases the current session while an aborted StrictMode request is still settling', async () => {
@@ -25,4 +27,21 @@ it('releases the current session while an aborted StrictMode request is still se
   await act(async () => finishAborted('old'));
   expect(accept).toHaveBeenCalledTimes(1);
   expect(result.current.busy).toBe(false);
+});
+
+it('does not expose an empty channel list before the opening read completes', async () => {
+  const frames: boolean[] = [];
+  let resolve!: (rows: { id: string }[]) => void;
+  const request = () => new Promise<{ id: string }[]>(accept => { resolve = accept; });
+  const { result } = renderHook(() => {
+    const page = useImRecordPages(request, imCursors.ids);
+    frames.push(page.scope.busy);
+    return page;
+  });
+  expect(frames[0]).toBe(true);
+  expect(result.current.scope.busy).toBe(true);
+  await act(async () => resolve([]));
+  expect(result.current.scope.busy).toBe(false);
+  expect(result.current.rows).toEqual([]);
+  expect(result.current.more).toBe(false);
 });

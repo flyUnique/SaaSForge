@@ -3,10 +3,10 @@ import { getAuthSessionVersion } from '../../shared/api/authSessionStorage';
 import { imAborted, imDenied, imError } from './imUi';
 
 /** Each mounted control owns its requests; closing or replacing its authority discards private views. */
-export function useImControlScope() {
+export function useImControlScope(initiallyBusy = false) {
   const owner = useRef({ controller: new AbortController(), inFlight: 0 });
   const version = useRef(getAuthSessionVersion());
-  const [error, setError] = useState(''); const [denied, setDenied] = useState(false); const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(''); const [denied, setDenied] = useState(false); const [busy, setBusy] = useState(initiallyBusy);
   useEffect(() => {
     const controller = new AbortController();
     owner.current = { controller, inFlight: 0 };
