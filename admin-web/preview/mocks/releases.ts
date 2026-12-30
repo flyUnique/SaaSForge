@@ -1,4 +1,5 @@
 import { isDevelopmentTenant } from './tenants';
+import { notificationTopics } from './notificationSamples';
 import type { createReleaseTargets } from './releaseTargets';
 import type { Enqueue } from './operations';
 import type { ReleaseRootInput } from '../../../packages/platform-console/src/shared/api/metadataReleaseApi';
@@ -28,30 +29,58 @@ export function createReleases(
       state: item.installation.state
     };
   }
-  // A tenant can sign in for the first time after the original sample version was archived.
-  const sampleVersion = catalog.currentReport('ops-daily')?.head.currentPublishedVersionId;
-  const initialized =
-    sampleVersion &&
-    catalog
-      .build(
-        [
-          {
-            resourceType: 'REPORT_VERSION',
-            metadataScope: 'APP',
-            resourceCode: 'ops-daily',
-            localVersionId: sampleVersion,
-            appCode: targetCatalog.appCode,
-            originDomain: 'reporting'
-          }
-        ],
-        '1',
-        // This received package points to the source created by the default data-source action.
-        isDevelopmentTenant(tenantId) ? 'CURRENT_APP_DB' : undefined
-      )
-      .then((bundle) => {
-        bundles.push(bundle);
-        accept(bundle, 'testing');
+  async function seedHistory() {
+    const development = isDevelopmentTenant(tenantId);
+    const appCode = targetCatalog.appCode;
+    const roots: ReleaseRootInput[] = [];
+    // Each older package is a real, separately inspectable publication of this tenant's first revision.
+    if (development) {
+      const tenantCode = catalog.tenant().tenantCode;
+      const sources = catalog.sources('MESSAGE_TEMPLATE', 'TENANT');
+      for (const [topic] of [...notificationTopics].reverse()) {
+        const resourceCode = 'task-' + topic;
+        const version = sources
+          .find((item) => item.code === resourceCode)
+          ?.versions.find((v) => v.revision === '1' && v.lifecycle === 'PUBLISHED');
+        if (version)
+          roots.push({
+            resourceType: 'MESSAGE_TEMPLATE',
+            metadataScope: 'TENANT',
+            resourceCode,
+            localVersionId: version.id,
+            appCode,
+            tenantCode,
+            originDomain: 'metadata'
+          });
+      }
+    }
+    // A tenant can sign in for the first time after the original sample version was archived.
+    const sampleVersion = catalog.currentReport('ops-daily')?.head.currentPublishedVersionId;
+    if (sampleVersion)
+      roots.push({
+        resourceType: 'REPORT_VERSION',
+        metadataScope: 'APP',
+        resourceCode: 'ops-daily',
+        localVersionId: sampleVersion,
+        appCode,
+        originDomain: 'reporting'
       });
+    const samples = await Promise.all(
+      roots.map((root, index) =>
+        catalog.build(
+          [root],
+          String(index + 1),
+          development && root.resourceType === 'REPORT_VERSION' ? 'CURRENT_APP_DB' : undefined
+        )
+      )
+    );
+    samples.forEach((bundle, index) => {
+      bundle.createdAt = new Date(Date.now() - (samples.length - index - 1) * 60000).toISOString();
+      bundles.unshift(bundle);
+      accept(bundle, 'testing');
+    });
+  }
+  const initialized = seedHistory();
   function installedResources(params: URLSearchParams) {
     const type = params.get('resourceType');
     const ids = new Set(params.get('resourceIds')?.split(','));

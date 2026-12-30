@@ -82,8 +82,11 @@ test('研发租户从待配置发布依赖新开数据接入，提交并审批�
   await openMenu(page, '/platform/metadata-releases');
   const main = page.locator('main');
   const history = main.locator('.ant-card').filter({ hasText: '目标安装记录' }).last();
-  await history.getByText('查看', { exact: true }).click();
-  await expect(page).toHaveURL(/installations\/1$/);
+  const report = history.getByRole('row').filter({ hasText: 'ops-daily' });
+  const id = await report.getByRole('cell').first().innerText();
+  expect(id).toMatch(/^\d+$/);
+  await report.getByText('查看', { exact: true }).click();
+  await expect(page).toHaveURL(new RegExp('/installations/' + id + '$'));
   await expect(main).toContainText('source.CURRENT_APP_DB');
   await expect(main).toContainText('未找到已发布且启用的同编码平台数据源');
   const check = main.getByRole('button', { name: '保存并检查' });

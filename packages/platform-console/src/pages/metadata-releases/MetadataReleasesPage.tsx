@@ -1,11 +1,12 @@
 import { CopyableText } from '../../shared/design/CopyableText';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { Alert, Button, Card, Space, Tag, Typography } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 
 import { installationListOwner, readInstallationListSource, releaseTargetSectionId } from '../../features/metadata-release/installationListNavigation';
 import { captureListSource } from '../../shared/utils/listReturn';
+import { useActionGroupFocus } from '../../shared/hooks/useActionGroupFocus';
 import { useListScrollRestore } from '../../shared/hooks/useListScrollRestore';
 import { ReleasePromotionWizard } from '../../features/metadata-release/ReleasePromotionWizard';
 import { ReleaseBundleHistoryDrawer } from '../../features/metadata-release/ReleaseBundleHistoryDrawer';
@@ -34,7 +35,8 @@ export function MetadataReleasesPage() {
 function MetadataReleasesContent({ owner }: { owner: string }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const source = readInstallationListSource(location.state?.listRestore, owner);
+  const [source] = useState(() => readInstallationListSource(location.state?.listRestore, owner));
+  const listHref = location.pathname + location.search;
   const { me } = useAuth();
   const scopes = useReleaseScopes();
   const credentials = useCredentialSelectionAccess('app');
@@ -47,32 +49,36 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
   const [targets, setTargets] = useState<ReleaseTargetView[]>([]);
   const [bundles, setBundles] = useState<ReleaseBundleHistoryItem[]>([]);
   const [nextBeforeId, setNextBeforeId] = useState<string | null>(null);
-  const [bundlePageNo, setBundlePageNo] = useState(1);
-  const [bundleCursors, setBundleCursors] = useState<Array<string | undefined>>([undefined]);
+  const [bundleCursors, setBundleCursors] = useState<string[]>(source?.bundleCursors ?? []);
+  const bundlePageNo = bundleCursors.length + 1;
   const [historyLoading, setHistoryLoading] = useState(canReadBundles);
   const [bundleFailure, setBundleFailure] = useState<{ message: string; cursor?: string; page: number }>();
   const [targetFailure, setTargetFailure] = useState<string>();
   const [installationFailure, setInstallationFailure] = useState<string>();
   const historySequence = useRef(0);
+  const historyFocus = useActionGroupFocus(historyLoading);
+  const bundleResults = useRef<HTMLDivElement>(null);
+  const bundleSteps = useRef<HTMLDivElement>(null);
+  const bundleRetry = useRef<HTMLButtonElement>(null);
   const [selectedBundleId, setSelectedBundleId] = useState<string>();
   const [installationPageNo, setInstallationPageNo] = useState(source?.pageNo ?? 1);
   const [installationTotal, setInstallationTotal] = useState(0);
   const [installationLoading, setInstallationLoading] = useState(canReadInstallations);
   const [installationLoaded, setInstallationLoaded] = useState(false);
-  useListScrollRestore(source?.scrollY, installationLoaded && !installationLoading);
   const [installationRefresh, setInstallationRefresh] = useState(0);
-  const [targetPageNo, setTargetPageNo] = useState(1);
+  const [targetPageNo, setTargetPageNo] = useState(source?.targetPageNo ?? 1);
   const [targetTotal, setTargetTotal] = useState(0);
   const [targetLoading, setTargetLoading] = useState(canReadTargets);
   const [targetRefresh, setTargetRefresh] = useState(0);
+  useListScrollRestore(source?.scrollY, installationLoaded && !installationLoading && !historyLoading && !targetLoading);
   const targetSection = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!canReadTargets || location.hash !== `#${releaseTargetSectionId}`) return;
+    if (source?.pageNo || !canReadTargets || location.hash !== `#${releaseTargetSectionId}`) return;
     const section = targetSection.current;
     if (!section) return;
     section.focus({ preventScroll: true });
     section.scrollIntoView?.({ block: 'start' });
-  }, [canReadTargets, location.hash, location.key]);
+  }, [canReadTargets, location.hash, location.key, source?.pageNo]);
   const [promotionOpen, setPromotionOpen] = useState(false);
   const { captureOpener, returnFocusTo } = useDrawerFocusReturn(promotionOpen);
   const [targetCreateOpen, setTargetCreateOpen] = useState(false);
@@ -91,7 +97,7 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
       if (historySequence.current !== sequence) return;
       setBundles(page.items);
       setNextBeforeId(page.nextBeforeId);
-      setBundlePageNo(nextPageNo);
+      setBundleCursors(current => beforeId ? [...current.slice(0, nextPageNo - 2), beforeId] : []);
     } catch (caught) {
       if (historySequence.current === sequence) setBundleFailure({
         message: caught instanceof Error ? caught.message : '发布包历史加载失败', cursor: beforeId, page: nextPageNo
@@ -103,11 +109,10 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
     setBundles([]);
     setNextBeforeId(null);
     setSelectedBundleId(undefined);
-    setBundlePageNo(1);
-    setBundleCursors([undefined]);
-    if (canReadBundles) void loadBundles();
+    const cursors = source?.bundleCursors ?? [];
+    if (canReadBundles) void loadBundles(cursors[cursors.length - 1], cursors.length + 1);
     return () => { historySequence.current += 1; };
-  }, [canReadBundles, me?.app?.appId]);
+  }, [canReadBundles, me?.app?.appId, source]);
 
   useEffect(() => {
     setInstallations([]);
@@ -142,10 +147,31 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
     return () => { active = false; };
   }, [canReadTargets, me?.app?.appId, targetPageNo, targetRefresh]);
 
-  function changeBundlePage(nextPageNo: number) {
-    const cursor = nextPageNo > bundlePageNo ? nextBeforeId ?? undefined : bundleCursors[nextPageNo - 1];
+  function openInstallation(path: string) {
+    const listSource = {
+      ...captureListSource(location), owner, pageNo: installationPageNo, targetPageNo, bundleCursors
+    };
+    // The browser restores the current entry. The detail's own return button uses the same snapshot.
+    navigate(listSource.href, { replace: true, state: { ...location.state, listRestore: listSource } });
+    navigate(path, { state: { returnTo: listHref, listSource } });
+  }
+
+  function followBundlePage(event: MouseEvent<HTMLElement>) {
+    const control = event.currentTarget;
+    const keepStep = event.detail === 0 && bundleSteps.current?.contains(control);
+    historyFocus.remember(control);
+    historyFocus.focusResult(() => {
+      if (bundleRetry.current) return bundleRetry.current;
+      if (!keepStep) return bundleResults.current;
+      return control.isConnected && control.matches(':enabled') ? control
+        : bundleSteps.current?.querySelector<HTMLButtonElement>('button:enabled') ?? bundleResults.current;
+    });
+  }
+
+  function changeBundlePage(event: MouseEvent<HTMLElement>, nextPageNo: number) {
+    const cursor = nextPageNo > bundlePageNo ? nextBeforeId ?? undefined : bundleCursors[nextPageNo - 2];
     if (nextPageNo > bundlePageNo && !cursor) return;
-    if (nextPageNo > bundleCursors.length) setBundleCursors((current) => [...current, cursor]);
+    followBundlePage(event);
     void loadBundles(cursor, nextPageNo);
   }
 
@@ -158,34 +184,39 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
             captureOpener(event.currentTarget); setPromotionOpen(true);
           }}>创建跨环境发布</Button>}
         </PermissionGate>} />
-      {canReadBundles && <Card title="源环境发布包" extra={<Button onClick={() => {
-        setBundlePageNo(1); setBundleCursors([undefined]); void loadBundles();
+      {canReadBundles && <Card {...historyFocus.group} title="源环境发布包" extra={<Button onClick={() => {
+        void loadBundles();
       }} loading={historyLoading}>刷新</Button>}>
         <Typography.Paragraph type="secondary">生成的发布包会保留在源环境。未推送的包可直接打开并选择目标，无需重新生成。</Typography.Paragraph>
         {bundleFailure ? <Alert type="error" showIcon message={bundleFailure.message}
-          action={<Button onClick={() => void loadBundles(bundleFailure.cursor, bundleFailure.page)}>重试加载发布包</Button>} /> : <>
-        <ResponsiveTable
-          recordLayout={{ title: 'roots', status: 'status', fields: ['bundleId', 'createdAt'] }}
-          size="small" scroll={{ x: 'max-content' }} rowKey="bundleId" pagination={false} dataSource={bundles} loading={historyLoading}
-          locale={{ emptyText: historyLoading ? null : '暂无已生成的发布包' }} columns={[
-            { title: '资源', dataIndex: 'roots', render: (roots: ReleaseBundleHistoryItem['roots']) =>
-              roots.length === 0 ? '未识别根资源' : roots.map((root) => <div key={`${root.key.resourceType}:${root.key.resourceCode}:${root.version}`}>
-                {releaseDisplayCode(root.key)}<Typography.Text type="secondary"> · {root.version}</Typography.Text>
-              </div>) },
-            { title: '发布包 ID', dataIndex: 'bundleId', render: (value: string) => <CopyableText label="发布包 ID" value={value} /> },
-            { title: '打包资源数', dataIndex: 'artifactCount' },
-            { title: '生成时间', dataIndex: 'createdAt', render: (value: string) => new Date(value).toLocaleString() },
-            { title: '推送状态', key: 'status', render: (_: unknown, row: ReleaseBundleHistoryItem) =>
-              <Tag color={row.receivedCount !== '0' ? 'green' : row.pushCount !== '0' ? 'blue' : 'default'}>
-                {row.receivedCount !== '0' ? '已接收' : row.pushCount !== '0' ? '推送待确认' : '未推送'}
-              </Tag> },
-            { title: '操作', key: 'actions', render: (_: unknown, row: ReleaseBundleHistoryItem) =>
-              <Button type="link" onClick={() => setSelectedBundleId(row.bundleId)}>查看并推送</Button> }
-          ]} />
-        <Space wrap style={{ marginTop: 12 }}>
-          <Button disabled={bundlePageNo === 1 || historyLoading} onClick={() => changeBundlePage(bundlePageNo - 1)}>上一页</Button>
-          <Typography.Text>第 {bundlePageNo} 页</Typography.Text>
-          <Button disabled={!nextBeforeId || historyLoading} onClick={() => changeBundlePage(bundlePageNo + 1)}>下一页</Button>
+          action={<Button ref={bundleRetry} onClick={event => {
+            followBundlePage(event);
+            void loadBundles(bundleFailure.cursor, bundleFailure.page);
+          }}>重试加载发布包</Button>} /> : <>
+        <div ref={bundleResults} role="region" tabIndex={-1} aria-label={`发布包第 ${bundlePageNo} 页`}>
+          <ResponsiveTable
+            recordLayout={{ title: 'roots', status: 'status', fields: ['bundleId', 'createdAt'] }}
+            size="small" scroll={{ x: 'max-content' }} rowKey="bundleId" pagination={false} dataSource={bundles} loading={historyLoading}
+            locale={{ emptyText: historyLoading ? null : '暂无已生成的发布包' }} columns={[
+              { title: '资源', dataIndex: 'roots', render: (roots: ReleaseBundleHistoryItem['roots']) =>
+                roots.length === 0 ? '未识别根资源' : roots.map((root) => <div key={`${root.key.resourceType}:${root.key.resourceCode}:${root.version}`}>
+                  {releaseDisplayCode(root.key)}<Typography.Text type="secondary"> · {root.version}</Typography.Text>
+                </div>) },
+              { title: '发布包 ID', dataIndex: 'bundleId', render: (value: string) => <CopyableText label="发布包 ID" value={value} /> },
+              { title: '打包资源数', dataIndex: 'artifactCount' },
+              { title: '生成时间', dataIndex: 'createdAt', render: (value: string) => new Date(value).toLocaleString() },
+              { title: '推送状态', key: 'status', render: (_: unknown, row: ReleaseBundleHistoryItem) =>
+                <Tag color={row.receivedCount !== '0' ? 'green' : row.pushCount !== '0' ? 'blue' : 'default'}>
+                  {row.receivedCount !== '0' ? '已接收' : row.pushCount !== '0' ? '推送待确认' : '未推送'}
+                </Tag> },
+              { title: '操作', key: 'actions', render: (_: unknown, row: ReleaseBundleHistoryItem) =>
+                <Button type="link" onClick={() => setSelectedBundleId(row.bundleId)}>查看并推送</Button> }
+            ]} />
+        </div>
+        <Space ref={bundleSteps} wrap style={{ marginTop: 12 }}>
+          <Button disabled={bundlePageNo === 1 || historyLoading} onClick={event => changeBundlePage(event, bundlePageNo - 1)}>上一页</Button>
+          <Typography.Text role="status">第 {bundlePageNo} 页</Typography.Text>
+          <Button disabled={!nextBeforeId || historyLoading} onClick={event => changeBundlePage(event, bundlePageNo + 1)}>下一页</Button>
         </Space>
         </>}
       </Card>}
@@ -239,17 +270,18 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
               </Tag> },
             { title: '发布状态', key: 'releaseStatus', render: (_: unknown, row: InstallationView) =>
               <ReleasePublicationStatus status={row.publicationStatus} pendingRevision={row.pendingPublicationRevision} /> },
-            { title: '操作', key: 'actions', render: (_, row) => <Button type="link" onClick={() => navigate(`/platform/metadata-releases/installations/${row.installationId}`, {
-              state: { listSource: { ...captureListSource(location), owner, pageNo: installationPageNo } }
-            })}>查看</Button> }
+            { title: '操作', key: 'actions', render: (_, row) => {
+              const path = `/platform/metadata-releases/installations/${row.installationId}`;
+              return <Button type="link" data-list-entry={path} onClick={() => openInstallation(path)}>查看</Button>;
+            } }
           ]}
         />}
       </Card>}
       <ReleasePromotionWizard open={promotionOpen} returnFocusTo={returnFocusTo} onClose={() => {
-        setPromotionOpen(false); if (canReadBundles) { setBundlePageNo(1); setBundleCursors([undefined]); void loadBundles(); }
+        setPromotionOpen(false); if (canReadBundles) { void loadBundles(); }
       }} />
       <ReleaseBundleHistoryDrawer bundleId={selectedBundleId} onClose={() => setSelectedBundleId(undefined)}
-        onPushed={() => { setBundlePageNo(1); setBundleCursors([undefined]); void loadBundles(); }} />
+        onPushed={() => { void loadBundles(); }} />
       {canWriteTargets && <ReleaseTargetCreateModal open={targetCreateOpen} appCode={me?.app?.appCode}
         onClose={() => setTargetCreateOpen(false)} onCreated={() => {
           setTargetPageNo(1); setTargetRefresh((value) => value + 1);

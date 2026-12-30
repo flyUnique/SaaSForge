@@ -3,7 +3,7 @@ import { renderWithDesign as render } from '../../test-support/renderWithDesign'
 import { act, cleanup, screen, waitFor, within} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 
 import type { PlatformConsoleAuthState } from '../../types';
 import { PlatformConsoleAuthProvider } from '../../features/auth/AuthProvider';
@@ -195,9 +195,11 @@ describe('MetadataReleasesPage', () => {
     expect(await screen.findByText('old-report')).toBeInTheDocument();
     expect(screen.queryByText('new-report')).not.toBeInTheDocument();
     expect(api.listReleaseBundles).toHaveBeenNthCalledWith(2, '202');
+    expect(screen.getByRole('region', { name: '发布包第 2 页' })).toHaveFocus();
     await userEvent.click(screen.getByRole('button', { name: '上一页' }));
     expect(await screen.findByText('new-report')).toBeInTheDocument();
     expect(api.listReleaseBundles).toHaveBeenNthCalledWith(3, undefined);
+    expect(screen.getByRole('region', { name: '发布包第 1 页' })).toHaveFocus();
   });
 
   it('fetches installation rows again when the user changes table page', async () => {
@@ -323,7 +325,11 @@ describe('MetadataReleasesPage', () => {
     await waitFor(() => expect(screen.queryByDisplayValue('303')).not.toBeInTheDocument());
   });
 
-  it('returns to the installation page that opened the detail', async () => {
+  it.each(['返回发布列表','浏览器后退'])('returns to the installation page that opened the detail using %s', async action => {
+    function Back() {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate(-1)}>浏览器后退</button>;
+    }
     api.listInstallations.mockImplementation(async (pageNo: number) => ({
       ...page([{ installationId: pageNo === 2 ? '702' : '701', bundleId: '703', state: 'READY' }]),
       pageNo, total: 11, totalPages: 2
@@ -333,6 +339,7 @@ describe('MetadataReleasesPage', () => {
     const user = userEvent.setup();
     render(<PlatformConsoleAuthProvider auth={auth}>
       <MemoryRouter initialEntries={['/platform/metadata-releases?bookmark=1#installations']}>
+        <Back />
         <Routes>
           <Route path="/platform/metadata-releases" element={<><MetadataReleasesPage /><ListLocation /></>} />
           <Route path="/platform/metadata-releases/installations/:installationId" element={<MetadataReleaseDetailPage />} />
@@ -345,7 +352,7 @@ describe('MetadataReleasesPage', () => {
     await screen.findByText('702');
     await user.click(screen.getByRole('button', { name: '查看' }));
     api.listInstallations.mockClear();
-    await user.click(screen.getByRole('button', { name: '返回发布列表' }));
+    await user.click(screen.getByRole('button', { name: action }));
     await waitFor(() => expect(api.listInstallations).toHaveBeenCalledWith(2, 10));
     expect(await screen.findByText('702')).toBeInTheDocument();
     expect(screen.getByLabelText('当前地址')).toHaveTextContent('?bookmark=1#installations');

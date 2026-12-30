@@ -288,6 +288,8 @@ export function createReleaseCatalog(
   return {
     handle,
     build,
+    sources,
+    tenant,
     local,
     publication,
     sealCandidate(ref: ArtifactRef, inputJson: string, material: InstallationInput) {

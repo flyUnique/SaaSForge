@@ -1,7 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { useLocation, useNavigationType } from 'react-router-dom';
 
-/** Opt-in links on a list can reappear after both the route and its page of rows load. */
+/** Restore the initiating link or button once the list route and its page of rows have loaded. */
 export function useListReturnFocus(root: RefObject<HTMLElement>, session: string | null) {
   const location = useLocation();
   const navigation = useNavigationType();
@@ -26,7 +26,7 @@ export function useListReturnFocus(root: RefObject<HTMLElement>, session: string
       for (const type of interactions) doc.removeEventListener(type, stop, true);
     }
     function findLink() {
-      const links = main?.querySelectorAll<HTMLAnchorElement>('a[data-list-entry]');
+      const links = main?.querySelectorAll<HTMLElement>('a[data-list-entry], button[data-list-entry]:enabled');
       if (!links?.length) return;
       stop();
       if (doc.activeElement !== main && doc.activeElement !== doc.body) return;

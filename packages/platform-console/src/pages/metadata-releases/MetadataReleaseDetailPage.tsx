@@ -58,7 +58,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
   const listSource = readInstallationListSource(location.state?.listSource, installationListOwner(me?.app?.appId, me?.tenant.tenantId, sessionVersion));
 
   function returnToList() {
-    if (listSource) navigate(listSource.href, { state: { listRestore: listSource } });
+    if (listSource) navigate(listSource.href, { state: { listRestore: listSource, restoreListLink: true } });
     else navigate(installationListPath);
   }
   const { token } = theme.useToken();
@@ -235,7 +235,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
     onInstallSubmitted={() => { focusAfterRefresh.current = true; setInstallPending(true); }}
     onInstallationVariant={(nextInstallationId) => navigate(
       '/platform/metadata-releases/installations/' + nextInstallationId,
-      { replace: true, state: { listSource } }
+      { replace: true, state: { listSource, returnTo: listSource?.href.split('#')[0] } }
     )}
   />;
   const blockedAtPreflight = checked?.source === record && checked?.plan?.state === 'BLOCKED' && !installationStarted;
