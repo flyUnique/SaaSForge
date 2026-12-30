@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 
 import { getWorkflowRunForm, saveWorkflowRunFormDraft, submitWorkflowRunForm } from '../../shared/api/workflowRunApi';
 import type { WorkflowRunForm } from '../../entities/workflow/types';
-import { JsonObjectEditor, type JsonObjectEditorHandle } from '../../shared/ui/JsonEditor/JsonObjectEditor';
+import { jsonObjectLabel, JsonObjectEditor, type JsonObjectEditorHandle } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { conditionValues, fieldsFrom, formPayload, matches, requiredField, WorkflowFieldError } from './workflowFormFields';
 
@@ -132,7 +132,7 @@ export function WorkflowFormWorkbench({ runId, nodeRunId, onComplete, onNavigati
           const props = { id, 'aria-label': field.label, 'aria-required': required, 'aria-invalid': invalid || undefined,
             'aria-describedby': invalid ? id + '-error' : undefined };
           return <Form.Item key={field.key} label={field.label} required={required} hidden={!matches(field.visibleWhen, conditionData)}
-            htmlFor={field.type === 'JSON_OBJECT' ? undefined : id} validateStatus={invalid ? 'error' : undefined}
+            {...(field.type === 'JSON_OBJECT' ? jsonObjectLabel : { htmlFor: id })} validateStatus={invalid ? 'error' : undefined}
             help={invalid && <span role="alert" id={id + '-error'}>{error.message}</span>}>
             {field.type === 'BOOLEAN' ? <Checkbox {...props} checked={value === true} onChange={event => update(field.key, event.target.checked)}>是</Checkbox>
               : field.type === 'SELECT' || field.type === 'MULTI_SELECT' ? <Select {...props} mode={field.type === 'MULTI_SELECT' ? 'multiple' : undefined}

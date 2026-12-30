@@ -1,3 +1,4 @@
+import { formGroupLabel } from '../../design/formGroupLabel';
 import { ConfigProvider, Space, Typography } from 'antd';
 import {
   forwardRef,
@@ -30,6 +31,19 @@ function locateIssue(entries: JsonEntry[], issue: JsonObjectIssue) {
     entries = entries[index].children ?? [];
   }
   return new JsonEntryError(issue.message, row.join('.'), issue.field);
+}
+
+export const jsonObjectLabel = formGroupLabel(field => {
+  const list = field.querySelector('.json-entry-list');
+  return list?.querySelector<HTMLInputElement>('input[aria-invalid="true"]:enabled')
+    ?? list?.querySelector<HTMLInputElement>('input:enabled:not([type="hidden"])')
+    ?? list?.querySelector<HTMLButtonElement>('.json-entry-list__add:enabled');
+});
+
+/** The read-only variant renders a native text area with its own id. */
+export function jsonObjectField(label: string, readOnlyId?: string) {
+  if (readOnlyId) return { label, htmlFor: readOnlyId };
+  return { label, role: 'group', 'aria-label': label, ...jsonObjectLabel };
 }
 
 export type JsonObjectEditorHandle = {

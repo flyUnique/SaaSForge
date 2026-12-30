@@ -1,5 +1,5 @@
 import { expect, type Page, type Locator } from '@playwright/test';
-import { test, openMenu, choose } from './console';
+import { expectObjectTitle, test, openMenu, choose } from './console';
 
 function button(parent: Page | Locator, name: string) {
   return parent.getByRole('button', { name, exact: true });
@@ -157,9 +157,11 @@ test('异步调用拒绝未授权路径与业务头，修改和删除请求头�
   await expect(dialog).toContainText('调用未被受理');
   await expect(path).toBeEnabled();
   await path.fill('/events/1?source=ui');
+  await expectObjectTitle(dialog, '业务请求头', '新增请求头');
   await button(dialog, '新增请求头').click();
   const key = dialog.getByRole('textbox', { name: /业务请求头键/ });
   await key.fill('X-Trace');
+  await expectObjectTitle(dialog, '业务请求头', '业务请求头键 1');
   await dialog.getByRole('textbox', { name: /业务请求头值/ }).fill('example');
   await submit();
   await expect(dialog).toContainText('调用未被受理');

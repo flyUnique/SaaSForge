@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { choose, login, openMenu, platform, test } from './console';
+import { expectObjectTitle, choose, login, openMenu, platform, test } from './console';
 
 async function accounts(page: Page) {
   await openMenu(page, '/platform/messages');
@@ -29,6 +29,7 @@ test('邮件通道拒绝同供应商编码，修正后按优先级排序，可�
 }) => {
   const { main, rows, row, editor, save, create, disable } = await accounts(page);
   await create('邮件');
+  await expectObjectTitle(editor, '扩展配置 JSON', '新增配置项');
   await save();
   await expect(editor.getByLabel('供应商编码')).toHaveAttribute('aria-invalid', 'true');
   await editor.getByLabel('供应商编码').fill('SMTP');

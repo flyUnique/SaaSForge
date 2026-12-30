@@ -1,6 +1,7 @@
 import { expect, type Page, type Locator } from '@playwright/test';
 import { createNotificationTemplates } from '../mocks/notificationTemplates';
 import {
+  expectObjectTitle,
   choose,
   expectLocalFormLabels,
   expectReadyButton,
@@ -303,10 +304,12 @@ test('手填变量后插入触发字段、应用所选变量和切换预览，�
   await editor.getByLabel('模板名称').fill('任务回执');
   await editor.getByLabel('模板编码').fill('notice-merged');
   await editor.getByLabel('正文模板').fill('最新处理结果');
+  await expectObjectTitle(editor, '变量 Schema', '新增变量');
   await editor.getByText('新增变量', { exact: true }).click();
   const variable = (n: string) => editor.getByRole('textbox', { name: '变量 Schema键 ' + n, exact: true });
   const value = (n: string) => editor.getByRole('textbox', { name: '变量 Schema值 ' + n, exact: true });
   await variable('1').fill('area');
+  await expectObjectTitle(editor, '变量 Schema', '变量 Schema键 1');
   await choose(page, editor.getByRole('combobox', { name: '变量 Schema类型 1', exact: true }), '对象');
   await editor.getByText('新增子参数 1', { exact: true }).click();
   await variable('1.1').fill('type');
@@ -350,6 +353,7 @@ test('配置项重复、嵌套数字、未知属性和站内跳转校验定位�
     choose(page, editor.getByRole('combobox', { name: '配置 Payload类型 ' + n, exact: true }), opt);
   await add();
   await key('1').fill('tag');
+  await expectObjectTitle(editor, '配置 Payload', '配置 Payload键 1');
   await value('1').fill('carry');
   await add();
   await key('2').fill('tag');

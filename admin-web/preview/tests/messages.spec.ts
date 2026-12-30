@@ -1,5 +1,14 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose, expectLocalFormLabels, login, selectMenu, switchTenant } from './console';
+import {
+  expectObjectTitle,
+  test,
+  openMenu,
+  choose,
+  expectLocalFormLabels,
+  login,
+  selectMenu,
+  switchTenant
+} from './console';
 import { holdRequest, interrupt } from './mockTransport';
 import { workspace } from './messagingWorkspace';
 
@@ -206,6 +215,7 @@ test('事件规则合并用户、角色与组织，去重预估和全员范围�
 test('手动发送按所选受众逐人生成记录，用户和角色重合时只投递一次', async ({ consolePage: page }) => {
   const { main, rows, dialog } = await notifications(page);
   await main.getByText('手动发送').click();
+  await expectObjectTitle(dialog, '通知变量', '新增变量');
   await dialog.getByLabel('业务类型 bizType').fill('task');
   await dialog.getByLabel('业务 ID bizId').fill('task-2');
   const rate = dialog.getByRole('spinbutton', { name: '限流秒数' });

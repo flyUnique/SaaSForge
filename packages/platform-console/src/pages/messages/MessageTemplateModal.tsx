@@ -42,7 +42,7 @@ import type {
   TriggerVariableDefinition
 } from '../../shared/api/notificationApi';
 import type { JsonObjectEditorHandle } from '../../shared/ui/JsonEditor/JsonObjectEditor';
-import { JsonObjectEditor } from '../../shared/ui/JsonEditor/JsonObjectEditor';
+import { jsonObjectField, JsonObjectEditor } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import {
   channelOptions,
   channelLabel,
@@ -1119,8 +1119,7 @@ export function MessageTemplateModal({
         ) : null}
 
         <Form.Item
-          label="变量 Schema"
-          htmlFor={readOnly ? `${viewId}-variablesSchema` : undefined}
+          {...jsonObjectField('变量 Schema', readOnly ? `${viewId}-variablesSchema` : undefined)}
           required={!readOnly}
           extra='例如 {"code":{"type":"string","required":true}}；仅 type / required 生效，其它字段忽略'
         >
@@ -1153,8 +1152,7 @@ export function MessageTemplateModal({
           />
         )}
         <Form.Item
-          label="配置 Payload"
-          htmlFor={readOnly ? `${viewId}-configPayload` : undefined}
+          {...jsonObjectField('配置 Payload', readOnly ? `${viewId}-configPayload` : undefined)}
           required={!readOnly}
           extra={
             usesTemplateParameters

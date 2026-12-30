@@ -1,5 +1,5 @@
 import { expect, type Locator } from '@playwright/test';
-import { expectLocalFormLabels, test, choose, openMenu, expectStackedJsonRow } from './console';
+import { expectObjectTitle, expectLocalFormLabels, test, choose, openMenu, expectStackedJsonRow } from './console';
 
 async function expectPlanWidth(form: Locator) {
   await expect
@@ -73,10 +73,12 @@ test('HTTP 计划必须选端点，保存后可修改固定频率、回看绑定
   await expect(dropdown).not.toContainText('Notification API');
   await dropdown.getByText('Billing API', { exact: true }).click();
   const add = form.getByRole('button', { name: '新增执行参数' });
+  await expectObjectTitle(form, '执行参数', '新增执行参数');
   const key = (n: number | string) => form.getByRole('textbox', { name: '执行参数键 ' + n, exact: true });
   const value = (n: number | string) => form.getByRole('textbox', { name: '执行参数值 ' + n, exact: true });
   await add.click();
   await key(1).fill('batchLabel');
+  await expectObjectTitle(form, '执行参数', '执行参数键 1');
   await value(1).fill('季末结算');
   await add.click();
   await key(2).fill('batchLabel');

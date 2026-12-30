@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose, selectMenu } from './console';
+import { expectObjectTitle, test, openMenu, choose, selectMenu } from './console';
 import { holdRead, interrupt } from './mockTransport';
 import { initial, node, edge, importGraph } from './workflowGraph';
 
@@ -510,9 +510,11 @@ test('下拉、复选框和对象逐项纠错，未保存时的其它选择不�
   await expect(details).toHaveAccessibleDescription('请填写补充资料');
   await page.keyboard.press('Tab');
   await expect(details.getByRole('button', { name: '新增参数' })).toBeFocused();
+  await expectObjectTitle(main, '补充资料', '新增参数');
   await page.keyboard.press('Enter');
   const key = details.getByLabel('补充资料键 1');
   await details.getByLabel('补充资料值 1').fill('线上核对验收');
+  await expectObjectTitle(main, '补充资料', '补充资料键 1');
   await submit.click();
   await expect(key).toBeFocused();
   await expect(key).toHaveAttribute('aria-invalid', 'true');

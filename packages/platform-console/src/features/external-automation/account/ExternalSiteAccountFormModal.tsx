@@ -12,6 +12,7 @@ import type {
 } from '../../../entities/external-automation/types';
 import {
   JsonObjectEditor,
+  jsonObjectField,
   type JsonObjectEditorHandle
 } from '../../../shared/ui/JsonEditor/JsonObjectEditor';
 
@@ -150,7 +151,7 @@ export function ExternalSiteAccountFormModal({
             </>
           )}
           <Col span={24}>
-            <Form.Item label="站点配置参数" style={{ marginBottom: 0 }}>
+            <Form.Item {...jsonObjectField('站点配置参数')} style={{ marginBottom: 0 }}>
               <JsonObjectEditor
                 onEdit={editor.markDirty}
                 ref={jsonEditorRef}

@@ -225,6 +225,19 @@ export async function expectReadyButton(button: Locator) {
   await button.click({ trial: true });
 }
 
+/** A composite field title must not click Add or change the current object. */
+export async function expectObjectTitle(scope: Locator, name: string, target: string) {
+  const caption = scope.locator('.ant-form-item-label > label:visible').and(scope.getByText(name, { exact: true }));
+  const editor = scope.getByRole('group', { name, exact: true });
+  const fields = editor.getByRole('textbox');
+  const before = await fields.count();
+  await caption.click();
+  await expect(
+    editor.getByRole(target.startsWith('新增') ? 'button' : 'textbox', { name: target, exact: true })
+  ).toBeFocused({ timeout: 2800 });
+  await expect(fields).toHaveCount(before);
+}
+
 /** A group title should only focus a choice, never change the form value. */
 export async function expectChoiceTitle(scope: Locator, name: string, role: 'group' | 'radiogroup') {
   const label = scope.locator('.ant-form-item-label > label:visible').and(scope.getByText(name, { exact: true }));
@@ -233,7 +246,10 @@ export async function expectChoiceTitle(scope: Locator, name: string, role: 'gro
   await expect(group).toHaveCount(1);
   const checked = group.locator('input:enabled:checked');
   const target = (await checked.count()) ? checked.first() : group.locator('input:enabled').first();
-  const selection = () => group.locator('input').evaluateAll((nodes) => nodes.map((node) => node instanceof HTMLInputElement && node.checked));
+  const selection = () =>
+    group
+      .locator('input')
+      .evaluateAll((nodes) => nodes.map((node) => node instanceof HTMLInputElement && node.checked));
   const before = await selection();
   await label.click();
   await expect(target).toBeFocused();

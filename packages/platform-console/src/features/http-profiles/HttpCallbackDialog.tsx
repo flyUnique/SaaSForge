@@ -7,7 +7,7 @@ import { submitHttpCallback } from '../../shared/api/httpProfileApi';
 import { ApiError } from '../../shared/api/httpClient';
 import type { HttpCallbackPayload } from '../../shared/api/httpProfileApi';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
-import { JsonObjectEditor } from '../../shared/ui/JsonEditor/JsonObjectEditor';
+import { jsonObjectField, JsonObjectEditor } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import type { JsonObjectEditorHandle } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { useAuth } from '../auth/AuthProvider';
 
@@ -60,7 +60,7 @@ export function HttpCallbackDialog({ profile, onClose }: { profile: HttpEndpoint
       disabled={editor.pending || submitted} onValuesChange={editor.markDirty}>
       <Form.Item label="请求路径" name="path" rules={[{ required: true, message: '请输入请求路径' }, { pattern: /^\/(?!\/)/, message: '请输入端点下的绝对路径' }]}><Input aria-label="请求路径" /></Form.Item>
       <Form.Item label="请求方法" name="method" rules={[{ required: true }]}><Select aria-label="请求方法" options={profile.allowedMethods.map(value => ({ value, label: value }))} /></Form.Item>
-      <Form.Item label="业务请求头" extra="认证材料由凭据绑定注入。"><JsonObjectEditor ref={headers} ariaLabelPrefix="业务请求头" addButtonLabel="新增请求头" emptyText="无业务请求头" disabled={editor.pending || submitted} onEdit={editor.markDirty} /></Form.Item>
+      <Form.Item {...jsonObjectField('业务请求头')} extra="认证材料由凭据绑定注入。"><JsonObjectEditor ref={headers} ariaLabelPrefix="业务请求头" addButtonLabel="新增请求头" emptyText="无业务请求头" disabled={editor.pending || submitted} onEdit={editor.markDirty} /></Form.Item>
       <Form.Item label="请求正文" name="body"><Input.TextArea aria-label="请求正文" autoSize={{ minRows: 3, maxRows: 10 }} /></Form.Item>
     </Form>}
   </Modal>;

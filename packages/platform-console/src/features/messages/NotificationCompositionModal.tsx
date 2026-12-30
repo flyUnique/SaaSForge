@@ -26,7 +26,7 @@ import type {
   UpdateMessageEventRulePayload
 } from '../../shared/api/notificationApi';
 import type { JsonObjectEditorHandle } from '../../shared/ui/JsonEditor/JsonObjectEditor';
-import { JsonObjectEditor } from '../../shared/ui/JsonEditor/JsonObjectEditor';
+import { jsonObjectField, JsonObjectEditor } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { knownTriggerPresets, messageTypeOptions } from './messageCatalog';
 import { useAuth } from '../auth/AuthProvider';
 import { toTemplateBindingFormItem, normalizeTemplateBinding } from './notificationTemplateModel';
@@ -547,7 +547,7 @@ function CompositionEditor({
                             </Form.Item>
                           </Col>
                         </Row>
-                        <Form.Item label="通知变量" name="variables">
+                        <Form.Item {...jsonObjectField('通知变量')} name="variables">
                           <JsonObjectEditor
                             ref={variablesEditor}
                             disabled={editingDisabled}

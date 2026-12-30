@@ -5,9 +5,42 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { literalEntry, schemaEntryIssues } from './jsonSchemaEditorModel';
-import { JsonObjectEditor, type JsonObjectEditorHandle } from './JsonObjectEditor';
+import { jsonObjectField, JsonObjectEditor, type JsonObjectEditorHandle } from './JsonObjectEditor';
 
 afterEach(cleanup);
+
+it('focuses only the matching object editor, preserving empty rows, invalid data and native read-only labels', async () => {
+  const user = userEvent.setup();
+  const ref = createRef<JsonObjectEditorHandle>();
+  const onEdit = vi.fn();
+  render(<DesignProvider><Form>
+    <Form.Item {...jsonObjectField('通知变量')} name="variables">
+      <JsonObjectEditor addButtonLabel="新增变量" ariaLabelPrefix="通知变量" onEdit={onEdit} />
+    </Form.Item>
+    <Form.Item {...jsonObjectField('执行参数')}>
+      <JsonObjectEditor ref={ref} value={{ limit: 3 }} ariaLabelPrefix="执行参数" />
+    </Form.Item>
+    <Form.Item {...jsonObjectField('配置原文', 'raw-config')}>
+      <textarea id="raw-config" readOnly value="{}" />
+    </Form.Item>
+  </Form></DesignProvider>);
+  const variables = screen.getByText('通知变量');
+  expect(variables).not.toHaveAttribute('for');
+  await user.click(variables);
+  expect(screen.getByRole('button', { name: '新增变量' })).toHaveFocus();
+  expect(screen.queryByLabelText('通知变量键 1')).toBeNull();
+  expect(onEdit).not.toHaveBeenCalled();
+  await user.click(screen.getByText('执行参数'));
+  expect(screen.getByLabelText('执行参数键 1')).toHaveFocus();
+  const invalid = screen.getByLabelText('执行参数值 1');
+  fireEvent.change(invalid, { target: { value: '1.00000000000000001' } });
+  act(() => { expect(() => ref.current!.validate()).toThrow('数值精度'); });
+  await user.click(screen.getByText('配置原文'));
+  expect(screen.getByRole('textbox', { name: '配置原文' })).toHaveFocus();
+  await user.click(screen.getByText('执行参数'));
+  expect(invalid).toHaveFocus();
+  expect(invalid).toHaveValue('1.00000000000000001');
+});
 
 it('announces inexact values, preserves the draft and only commits a corrected projection', () => {
   const ref = createRef<JsonObjectEditorHandle>();

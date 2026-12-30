@@ -70,7 +70,7 @@ import { usePaginationState } from '../../shared/hooks/usePaginationState';
 import type { ExecutionScope } from '../../shared/types/executionScope';
 import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
 import type { JsonObjectEditorHandle } from '../../shared/ui/JsonEditor/JsonObjectEditor';
-import { JsonObjectEditor } from '../../shared/ui/JsonEditor/JsonObjectEditor';
+import { jsonObjectField, JsonObjectEditor } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { StatusTag } from '../../shared/ui/StatusTag/StatusTag';
 import { scheduleCronRule } from '../../shared/utils/scheduleCron';
 import { scheduleTimeZoneRules } from '../../shared/utils/scheduleTimeZone';
@@ -1118,7 +1118,7 @@ export function ScheduledTasksPage() {
             <HttpProfileSelect disabled={selectedDefinition?.taskKind !== 'HTTP_CALLBACK' || scheduleEditor.pending} />
           </Form.Item>
           <PermissionGate permissions={['http-client:profile:read']}><Link to="/platform/http-endpoint-profiles">管理 HTTP 端点</Link></PermissionGate>
-          <Form.Item label="执行参数">
+          <Form.Item {...jsonObjectField('执行参数')}>
             <JsonObjectEditor
               ref={parametersEditorRef}
               value={parameters}

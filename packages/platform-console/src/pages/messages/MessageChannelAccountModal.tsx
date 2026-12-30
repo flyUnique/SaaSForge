@@ -11,6 +11,7 @@ import type {
 } from '../../shared/api/notificationApi';
 import {
   JsonObjectEditor,
+  jsonObjectField,
   type JsonObjectEditorHandle
 } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { externalChannelOptions } from './messageCatalog';
@@ -250,7 +251,7 @@ export function MessageChannelAccountModal({
           </>
         ) : null}
         {isHttp ? <NotificationHttpAccountFields blocked={bindingBlocked} canRead={http.canRead} keepBinding={canKeepBinding} /> : null}
-        {!isHttp ? <Form.Item label="扩展配置 JSON" extra={configPayloadDescription(activeChannel)}>
+        {!isHttp ? <Form.Item {...jsonObjectField('扩展配置 JSON')} extra={configPayloadDescription(activeChannel)}>
           {configPayloadError ? (
             <Alert
               type="warning"

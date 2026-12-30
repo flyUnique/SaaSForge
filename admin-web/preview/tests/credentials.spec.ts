@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { createCredentialCatalog, createCredentialsDemo } from '../mocks/credentials';
 import { createReleaseTargets } from '../mocks/releaseTargets';
-import { expectLocalFormLabels, choose, openMenu, switchTenant, test } from './console';
+import { expectObjectTitle, expectLocalFormLabels, choose, openMenu, switchTenant, test } from './console';
 
 test.beforeEach(async ({ consolePage: page }) => {
   await openMenu(page, '/platform/credentials');
@@ -822,6 +822,7 @@ test('外部账号更换通用凭据时移除旧授权连接，切换认证方�
   const create = main.getByText('新增账号', { exact: true });
   await create.click();
   const form = page.getByRole('dialog', { name: '新增外部账号' });
+  await expectObjectTitle(form, '站点配置参数', '新增参数');
   const credential = form.getByRole('combobox', { name: '通用凭据' });
   const connection = form.getByRole('combobox', { name: 'OAuth 授权连接' });
   const mode = form.locator('#authMode');
