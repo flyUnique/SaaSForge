@@ -1,5 +1,6 @@
 import { CopyableText } from '../../shared/design/CopyableText';
 import { focusDrawerResult } from '../../shared/utils/overlayFocus';
+import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { Alert, Button, Card, Descriptions, Form, Select, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -43,6 +44,8 @@ export function EnvironmentBindingEditor({ installationId, installation, install
   const [preflight, setPreflight] = useState<PreflightView>();
   const [bindings, setBindings] = useState<EnvironmentBindingView[]>([]);
   const [bindingsLoaded, setBindingsLoaded] = useState(false);
+  const [bindingReadError, setBindingReadError] = useState<string>();
+  const reads = useRequestEpoch();
   const [editing, setEditing] = useState(false);
   const [bindingChanged, setBindingChanged] = useState(false);
   const [targetUnavailable, setTargetUnavailable] = useState(false);
@@ -90,7 +93,7 @@ export function EnvironmentBindingEditor({ installationId, installation, install
   }
 
   async function runPreflight() {
-    if (!canInstallPermission || running) return;
+    if (!canInstallPermission || running || editing) return;
     const seq = ++requestSeq.current;
     setRunning('preflight');
     setError(undefined);
@@ -109,6 +112,21 @@ export function EnvironmentBindingEditor({ installationId, installation, install
     }
   }
 
+  // A preflight reads the persisted plan independently of the editable binding list.
+  const readBindings = useCallback(async (trigger?: HTMLElement) => {
+    const current = reads.begin('bindings');
+    setBindingReadError(undefined);
+    try {
+      const items = await listEnvironmentBindings(installationId);
+      if (!current()) return;
+      setBindings(items);
+      setBindingsLoaded(true);
+      if (trigger) setFocus({ target: canBind ? 'edit' : 'check', trigger });
+    } catch (caught) {
+      if (current()) setBindingReadError(messageOf(caught, '环境绑定加载失败'));
+    }
+  }, [canBind, installationId, reads]);
+
   useEffect(() => {
     requestSeq.current += 1;
     setFocus(undefined);
@@ -120,19 +138,16 @@ export function EnvironmentBindingEditor({ installationId, installation, install
     setRunning(undefined);
     setState(installation?.state ?? 'RECEIVED');
     setError(undefined);
-    if (canReadBindings && needsBindings) {
-      const seq = requestSeq.current;
-      void listEnvironmentBindings(installationId).then((items) => {
-        if (requestSeq.current === seq) { setBindings(items); setBindingsLoaded(true); }
-      }).catch((caught) => {
-        if (requestSeq.current === seq) setError(messageOf(caught, '环境绑定加载失败'));
-      });
-    }
-    return () => { requestSeq.current += 1; };
-  }, [canReadBindings, canBind, canInstallPermission, installation?.state, installationId, needsBindings]);
+    setBindingReadError(undefined);
+    if (canReadBindings && needsBindings) void readBindings();
+    return () => {
+      requestSeq.current += 1;
+      reads.invalidate('bindings');
+    };
+  }, [canReadBindings, canInstallPermission, installation?.state, installationId, needsBindings, readBindings, reads]);
 
   function saveBinding(trigger: HTMLElement) {
-    if (!canBind || !canReadBindings || !editing || running || targetUnavailable) return;
+    if (!canBind || !canReadBindings || !bindingsLoaded || !editing || running || targetUnavailable) return;
     const sequence = requestSeq.current;
     return saveBindingLock.run(async () => {
       if (sequence !== requestSeq.current) return;
@@ -197,9 +212,15 @@ export function EnvironmentBindingEditor({ installationId, installation, install
   }
 
   const canInstall = canInstallPermission && state === 'READY_TO_INSTALL'
-    && Boolean(preflight) && !bindingChanged && !installTaskFailed && !installationStarted;
+    && Boolean(preflight) && !bindingChanged && !installTaskFailed && !installationStarted && !editing;
   const guided = requirements !== undefined && requirements.every((item) => item.kind === 'EXCHANGE_DATA_SOURCE');
   const locked = state === 'INSTALLING' || state === 'READY' || installTaskFailed || installationStarted;
+  const needsRecheck = state === 'READY_TO_INSTALL' && !preflight && !locked && !editing && canInstallPermission;
+  const guidance = editing ? '请先保存或取消本次绑定修改。'
+    : needsRecheck ? '请重新检查依赖后再安装。'
+    : canInstall ? '准备完成，安装后再配置生效范围。' : '先完成检查，再开始安装。';
+  const status = installTaskFailed ? '安装失败' : installationStarted && state === 'READY_TO_INSTALL' ? '安装中'
+    : editing ? '正在修改绑定' : needsRecheck ? '待重新检查' : stateLabel(state);
   const bindingControls = <>
     {editing && canBind && canReadBindings && <Form name={`binding-${installationId}`} disabled={saveBindingLock.pending} form={form} layout="vertical">
       <Form.Item name="logicalKey" label="待绑定依赖" rules={[{ required: true, message: '请选择待绑定依赖' }]}>
@@ -217,7 +238,7 @@ export function EnvironmentBindingEditor({ installationId, installation, install
     </Form>}
     {canBind && !canReadBindings && <Alert type="warning" showIcon message="缺少环境绑定读取权限，无法选择目标资源。" />}
     <Space wrap>
-      {canBind && !editing && <Button ref={editButton} disabled={Boolean(running) || !canReadBindings} onClick={(event) => {
+      {canBind && !editing && <Button ref={editButton} disabled={Boolean(running) || !canReadBindings || !bindingsLoaded} onClick={(event) => {
         form.resetFields();
         const missing = effectiveRequirements.filter(item => !bindings.some(binding => binding.logicalKey === item.logicalKey));
         const next = bindings.length && missing.length === 1 ? missing[0] : undefined;
@@ -233,6 +254,7 @@ export function EnvironmentBindingEditor({ installationId, installation, install
       {editing && canBind && canReadBindings && <Button type="primary" disabled={targetUnavailable || Boolean(running)} loading={saveBindingLock.pending} onClick={(event) => void saveBinding(event.currentTarget)}>保存绑定修订</Button>}
       {editing && <Button aria-label="取消" disabled={saveBindingLock.pending} onClick={(event) => {
         setEditing(false);
+        setError(undefined);
         setFocus({ target: 'edit', trigger: event.currentTarget });
       }}>取消</Button>}
     </Space>
@@ -242,13 +264,15 @@ export function EnvironmentBindingEditor({ installationId, installation, install
     <Card
       className="metadata-installation-card"
       title={locked ? '环境配置' : '检查环境依赖'}
-      extra={<Tag color={installTaskFailed ? 'red' : stateColor(state)}>{installTaskFailed ? '安装失败' : stateLabel(state)}</Tag>}
+      extra={<Tag color={installTaskFailed ? 'red' : stateColor(state)}>{status}</Tag>}
     >
       <div className="metadata-installation-stack">
+        {bindingReadError && <Alert type="error" showIcon message={bindingReadError}
+          action={<Button size="small" disabled={Boolean(running)} onClick={event => void readBindings(event.currentTarget)}>重新读取绑定</Button>} />}
         {error && <Alert type="error" showIcon message={error} />}
-        {bindingChanged && !guided && <Alert type="warning" showIcon message="环境绑定已变更，请重新预检" />}
+        {bindingChanged && !guided && !editing && <Alert type="warning" showIcon message="环境绑定已变更，请重新预检" />}
         {state === 'BINDING_REQUIRED' && !guided && <Alert type="warning" showIcon message="需要配置环境依赖" />}
-        {state === 'READY_TO_INSTALL' && !bindingChanged && !installTaskFailed && <Alert type="success" showIcon message="检查通过，可以安装"
+        {canInstall && !running && <Alert type="success" showIcon message="检查通过，可以安装"
           description="依赖和版本兼容性检查已通过，点击“开始安装”继续。" />}
         {state === 'INSTALLING' && !installTaskFailed && <Alert type="info" showIcon message="安装任务已提交；安装完成后仍不会自动激活" />}
         {state === 'READY' && <Alert type="success" showIcon message="安装已就绪；当前版本尚未自动扩大生效范围" />}
@@ -257,13 +281,14 @@ export function EnvironmentBindingEditor({ installationId, installation, install
           disabled={Boolean(running) || editing} checked={canInstall}
           onPreparing={() => {
             requestSeq.current += 1;
+            reads.invalidate('bindings');
             setRunning('binding');
             setFocus({ target: 'check' });
             setError(undefined);
             setPreflight(undefined);
             setBindingChanged(true);
           }}
-          onBindingsChanged={(items) => { setBindings(items); setBindingsLoaded(true); }}
+          onBindingsChanged={(items) => { setBindings(items); setBindingsLoaded(true); setBindingReadError(undefined); }}
           onChecked={checked}
           onFinished={finishPreparation} onInstallationVariant={onInstallationVariant}
         />}
@@ -309,13 +334,13 @@ export function EnvironmentBindingEditor({ installationId, installation, install
         ))}
         {!guided && bindingControls}
         {!locked && <div className="metadata-installation-actions">
-          <Typography.Text type="secondary">{canInstall ? '准备完成，安装后再配置生效范围。' : '先完成检查，再开始安装。'}</Typography.Text>
+          <Typography.Text type="secondary">{guidance}</Typography.Text>
           <Space wrap>
-            {canInstallPermission && !guided && <Button ref={checkButton} loading={running === 'preflight'} onClick={() => void runPreflight()}>重新预检</Button>}
-            {canInstallPermission && <Button ref={installButton} type={canInstall ? 'primary' : 'default'} loading={running === 'install'} disabled={!canInstall || Boolean(running) || editing} onClick={() => void install()}>开始安装</Button>}
+            {canInstallPermission && !guided && <Button ref={checkButton} disabled={editing || Boolean(running)} loading={running === 'preflight'} onClick={() => void runPreflight()}>重新预检</Button>}
+            {canInstallPermission && <Button ref={installButton} type={canInstall ? 'primary' : 'default'} loading={running === 'install'} disabled={!canInstall || Boolean(running)} onClick={() => void install()}>开始安装</Button>}
           </Space>
         </div>}
-        {guided && canBind && <details className="metadata-installation-details metadata-installation-details-inset">
+        {guided && needsBindings && canBind && <details className="metadata-installation-details metadata-installation-details-inset">
           <summary>高级设置</summary>
           <div className="metadata-installation-detail-body metadata-installation-stack">
             <Typography.Text type="secondary">手动选择目标版本与固定配置。已开始安装的记录更换绑定时，将创建新的安装记录。</Typography.Text>

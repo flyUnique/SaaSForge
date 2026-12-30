@@ -434,6 +434,63 @@ describe('metadata release target flow', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存绑定修订' }));
     await waitFor(() => expect(api.saveEnvironmentBinding).toHaveBeenCalledWith('701', { logicalKey: 'executor', value: alternative, expectedRevision: '0' }));
   });
+  it('pauses installation and preflight during binding edits and resumes the checked plan on cancel', async () => {
+    api.preflightInstallation.mockResolvedValue(preflight('READY_TO_INSTALL', '4'));
+    api.listEnvironmentBindings.mockResolvedValue([executorBinding('701')]);
+    renderWithAuth(<EnvironmentBindingEditor installationId="701" requirements={executorRequirements} />, setupPermissions());
+    const check = screen.getByRole('button', { name: '重新预检' });
+    const install = screen.getByRole('button', { name: '开始安装' });
+    const edit = screen.getByRole('button', { name: '修改环境绑定' });
+    await userEvent.click(check);
+    expect(await screen.findByText('检查通过，可以安装')).toBeVisible();
+    await userEvent.click(edit);
+    expect(await screen.findByRole('radio', { name: '当前执行器' })).toBeChecked();
+    expect(check).toBeDisabled();
+    expect(install).toBeDisabled();
+    expect(screen.queryByText('检查通过，可以安装')).not.toBeInTheDocument();
+    expect(screen.getByText('请先保存或取消本次绑定修改。')).toBeVisible();
+    await userEvent.click(check);
+    expect(api.preflightInstallation).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(screen.getByRole('button', { name: '修改环境绑定' })).toHaveFocus();
+    expect(install).toBeEnabled();
+    expect(check).toBeEnabled();
+    expect(screen.getByText('检查通过，可以安装')).toBeVisible();
+    expect(api.saveEnvironmentBinding).not.toHaveBeenCalled();
+  });
+
+  it('preserves a slow binding read across preflight before editing the saved revision', async () => {
+    const read = deferred<ReturnType<typeof executorBinding>[]>();
+    api.listEnvironmentBindings.mockReturnValue(read.promise);
+    api.preflightInstallation.mockResolvedValue(preflight('READY_TO_INSTALL', '4'));
+    api.saveEnvironmentBinding.mockResolvedValue(executorBinding('701'));
+    renderWithAuth(<EnvironmentBindingEditor installationId="701" requirements={executorRequirements} />, setupPermissions());
+    const edit = screen.getByRole('button', { name: '修改环境绑定' });
+    expect(edit).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: '重新预检' }));
+    expect(await screen.findByText('检查通过，可以安装')).toBeVisible();
+    read.resolve([executorBinding('701')]);
+    await waitFor(() => expect(edit).toBeEnabled());
+    await userEvent.click(edit);
+    expect(await screen.findByRole('radio', { name: '当前执行器' })).toBeChecked();
+    await userEvent.click(screen.getByRole('button', { name: '保存绑定修订' }));
+    await waitFor(() => expect(api.saveEnvironmentBinding).toHaveBeenCalledWith('701', {
+      logicalKey: 'executor', value: executorTarget, expectedRevision: '1'
+    }));
+  });
+
+  it('does not offer an empty binding editor or an unusable install action on reopening a checked package', async () => {
+    renderWithAuth(<EnvironmentBindingEditor installationId="701" requirements={[]}
+      installation={{ installationId: '701', bundleId: '703', state: 'READY_TO_INSTALL', planRevision: '4',
+        planDigest: 'a'.repeat(64), bindingSetDigest: 'b'.repeat(64), contentDigest: 'c'.repeat(64), versionNo: '5' }} />,
+    setupPermissions());
+    await waitFor(() => expect(screen.getByRole('button', { name: '保存并检查' })).toBeEnabled());
+    expect(screen.queryByText('高级设置')).not.toBeInTheDocument();
+    expect(screen.queryByText('检查通过，可以安装')).not.toBeInTheDocument();
+    expect(screen.getByText('请重新检查依赖后再安装。')).toBeVisible();
+    expect(screen.getByRole('button', { name: '开始安装' })).toBeDisabled();
+  });
+
   it('requires a fresh preflight after editing a typed target binding', async () => {
     api.preflightInstallation.mockResolvedValue(preflight('READY_TO_INSTALL', '4'));
     api.saveEnvironmentBinding.mockResolvedValue(executorBinding('701'));

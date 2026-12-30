@@ -513,6 +513,7 @@
       "rendering": "production-component",
       "tests": [
         "releases.spec.ts",
+        "releasePreparation.spec.ts",
         "templateReleases.spec.ts",
         "linkedTabs.spec.ts"
       ]
@@ -525,6 +526,7 @@
       "rendering": "production-component",
       "tests": [
         "releases.spec.ts",
+        "releasePreparation.spec.ts",
         "templateReleases.spec.ts",
         "linkedTabs.spec.ts"
       ]
