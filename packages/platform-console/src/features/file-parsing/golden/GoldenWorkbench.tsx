@@ -539,7 +539,8 @@ function WorkbenchSession({
                           {selectedRevision.source.roots.map((root, index) => (
                             <Typography.Paragraph key={index}>
                               {root.rootCode ?? '未提供 ROOT 名称'} ·{' '}
-                              {root.pageArtifactIds.length} 个已选页面
+                              {root.pageArtifactIds.length} 个已选页面 ·{' '}
+                              {root.replayArtifactIds.length} 条回放
                             </Typography.Paragraph>
                           ))}
                           <Alert

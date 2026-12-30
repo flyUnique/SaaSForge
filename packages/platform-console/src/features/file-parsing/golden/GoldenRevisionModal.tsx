@@ -131,7 +131,10 @@ export function GoldenRevisionModal({
                     <Typography.Paragraph key={index}>
                       {root.rootCode ?? '未命名 ROOT'} · 分组{' '}
                       {root.groupId ?? '—'} · 页{' '}
-                      {root.pageArtifactIds.join(', ') || '—'}
+                      {root.pageArtifactIds.join(', ') || '—'} ·{' '}
+                      {root.replayArtifactIds.length
+                        ? `回放 ${root.replayArtifactIds.join(', ')}`
+                        : '未选择回放'}
                     </Typography.Paragraph>
                   ))}
                   <Typography.Text>

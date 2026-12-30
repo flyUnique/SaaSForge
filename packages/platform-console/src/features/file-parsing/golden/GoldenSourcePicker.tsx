@@ -11,6 +11,7 @@ import { useGoldenQuery } from './useGoldenQuery';
 import { useGoldenSourceFocus } from './useGoldenSourceFocus';
 
 type Selection = FileParseDebugSourceSelection['roots'][number];
+type Choice = { selection: Selection; issue?: string };
 type Props = {
   requestId: string;
   mode: FileParseDebugMode;
@@ -26,7 +27,7 @@ export function GoldenSourcePicker(props: Props) {
 function SourcePickerSession({ requestId, mode, onChange, onForbidden, disabled }: Props) {
   const [cursor, setCursor] = useState('0');
   const [previous, setPrevious] = useState<FileParseDebugSourceRoot[]>([]);
-  const [selections, setSelections] = useState<Record<string, Selection>>({});
+  const [selections, setSelections] = useState<Record<string, Choice>>({});
   const load = useCallback(
     (signal: AbortSignal) => listFileParseDebugSourceRoots(requestId, { mode, afterId: cursor }, signal),
     [requestId, mode, cursor]
@@ -43,12 +44,15 @@ function SourcePickerSession({ requestId, mode, onChange, onForbidden, disabled 
     }
   }, [reset]);
   useEffect(() => {
-    const chosen = Object.values(selections).filter((row) => row.pageArtifactIds.length > 0);
-    const complete = mode === 'PARSE_COMPARE' || chosen.every((row) => row.replayArtifactIds.length > 0);
-    onChange(!reset && chosen.length && complete ? { sourceRequestId: requestId, roots: chosen } : null);
-  }, [requestId, mode, selections, onChange, reset]);
+    const chosen = Object.values(selections);
+    onChange(
+      !reset && chosen.length && chosen.every((choice) => !choice.issue)
+        ? { sourceRequestId: requestId, roots: chosen.map((choice) => choice.selection) }
+        : null
+    );
+  }, [requestId, selections, onChange, reset]);
 
-  const selectRoot = useCallback((root: FileParseDebugSourceRoot, selection: Selection | null) => {
+  const selectRoot = useCallback((root: FileParseDebugSourceRoot, selection: Choice | null) => {
     setSelections((previous) => {
       const next = { ...previous };
       if (selection) next[root.rootCode] = selection;
@@ -119,8 +123,21 @@ type ItemsCursor = { pageOffset: number; replayAfterId: string; list: 'page' | '
 const firstItems: ItemsCursor = { pageOffset: 0, replayAfterId: '0', list: 'page' };
 type ItemsProps = Pick<Props, 'mode' | 'onForbidden' | 'disabled'> & {
   root: FileParseDebugSourceRoot;
-  onChange: (root: FileParseDebugSourceRoot, selection: Selection | null) => void;
+  onChange: (root: FileParseDebugSourceRoot, selection: Choice | null) => void;
 };
+
+function canChoosePage(page: FileParseDebugSourceItems['pages'][number]) {
+  return page.selectable && page.groupItemOrder >= 0 && page.groupItemRole !== null;
+}
+
+function canChooseReplay(row: FileParseDebugSourceItems['replay'][number], pages: Set<string>) {
+  return (
+    row.selectable &&
+    !row.coverageTruncated &&
+    row.pageArtifactIds.length > 0 &&
+    row.pageArtifactIds.every((id) => pages.has(id))
+  );
+}
 
 function RootItems({ root, mode, onChange, onForbidden, disabled }: ItemsProps) {
   const [cursor, setCursor] = useState<ItemsCursor>();
@@ -170,33 +187,49 @@ function RootItems({ root, mode, onChange, onForbidden, disabled }: ItemsProps) 
       setReplay([]);
     }
   }, [reset]);
+  const checkedPages = useMemo(() => new Set(pages), [pages]);
+  const checkedReplay = useMemo(() => new Set(replay), [replay]);
+  const choice = useMemo<Choice | null>(() => {
+    if (!items || !checkedPages.size) return null;
+    const ordered = items.pages
+      .filter((page) => checkedPages.has(page.artifactId))
+      .sort((a, b) => a.rootOrder - b.rootOrder);
+    const selected = items.replay.filter((row) => checkedReplay.has(row.artifactId));
+    const selection = {
+      groupId: root.groupId,
+      rootCode: root.rootCode,
+      pageArtifactIds: ordered.map((page) => page.artifactId),
+      replayArtifactIds: selected.map((row) => row.artifactId)
+    };
+    if (
+      ordered.length !== checkedPages.size ||
+      selected.length !== checkedReplay.size ||
+      !ordered.every(canChoosePage) ||
+      !selected.every((row) => canChooseReplay(row, checkedPages))
+    ) {
+      return { selection, issue: '来源可用状态已变化，请刷新目录并重新选择。' };
+    }
+    // Parse comparison may omit replay entirely. Once selected, it must cover every chosen page.
+    const covered = new Set(selected.flatMap((row) => row.pageArtifactIds));
+    const missing = ordered.length - covered.size;
+    if (missing && (mode === 'RULE_REPLAY' || selected.length)) {
+      const hint = mode === 'RULE_REPLAY' ? '请补齐回放。' : '请补齐回放，或取消本组全部回放。';
+      return { selection, issue: `还有 ${missing} 个已选页面缺少回放，${hint}` };
+    }
+    return { selection };
+  }, [items, checkedPages, checkedReplay, root, mode]);
   useEffect(() => {
-    if (!cursor) return;
-    const orderedPages =
-      items?.pages
-        .filter((page) => pages.includes(page.artifactId))
-        .sort((a, b) => a.rootOrder - b.rootOrder)
-        .map((page) => page.artifactId) ?? [];
-    const selectedReplayRows =
-      items?.replay.filter(
-        (row) => replay.includes(row.artifactId) && row.pageArtifactIds.every((id) => orderedPages.includes(id))
-      ) ?? [];
-    const covered = new Set(selectedReplayRows.flatMap((row) => row.pageArtifactIds));
-    const selectedReplay = orderedPages.every((id) => covered.has(id))
-      ? selectedReplayRows.map((row) => row.artifactId)
-      : [];
-    onChange(
-      root,
-      orderedPages.length
-        ? {
-            groupId: root.groupId,
-            rootCode: root.rootCode,
-            pageArtifactIds: orderedPages,
-            replayArtifactIds: selectedReplay
-          }
-        : null
+    if (cursor) onChange(root, choice);
+  }, [choice, root, onChange, cursor]);
+
+  function togglePage(id: string, checked: boolean) {
+    setPages((value) => toggle(value, id, checked));
+    if (checked || !items || !replay.length) return;
+    const dependent = new Set(
+      items.replay.filter((row) => row.pageArtifactIds.includes(id)).map((row) => row.artifactId)
     );
-  }, [items, pages, replay, root, onChange, cursor]);
+    setReplay((value) => value.filter((id) => !dependent.has(id)));
+  }
 
   if (!cursor)
     return (
@@ -247,11 +280,9 @@ function RootItems({ root, mode, onChange, onForbidden, disabled }: ItemsProps) 
         <div key={page.artifactId} data-source-row="page" tabIndex={-1}>
           <Checkbox
             aria-label={`页 ${page.artifactId}`}
-            checked={pages.includes(page.artifactId)}
-            disabled={
-              disabled || !page.selectable || !root.groupId || page.groupItemOrder < 0 || page.groupItemRole === null
-            }
-            onChange={(event) => setPages((value) => toggle(value, page.artifactId, event.target.checked))}
+            checked={checkedPages.has(page.artifactId)}
+            disabled={disabled || !root.groupId || !canChoosePage(page)}
+            onChange={(event) => togglePage(page.artifactId, event.target.checked)}
           >
             页 {page.artifactId} · frame {page.pageIndex ?? '未知'} · ROOT 顺序 {page.rootOrder} ·{' '}
             {availabilityLabel(page.availability)}
@@ -272,18 +303,13 @@ function RootItems({ root, mode, onChange, onForbidden, disabled }: ItemsProps) 
         </Button>
       </div>
       <Typography.Text strong>回放来源（勾选前先选择其全部覆盖页）</Typography.Text>
+      {choice?.issue && <Alert type="warning" showIcon message={choice.issue} />}
       {items?.replay.map((row) => (
         <div key={row.artifactId} data-source-row="replay" tabIndex={-1}>
           <Checkbox
             aria-label={`回放 ${row.artifactId}`}
-            checked={replay.includes(row.artifactId) && row.pageArtifactIds.every((id) => pages.includes(id))}
-            disabled={
-              disabled ||
-              !row.selectable ||
-              row.coverageTruncated ||
-              !row.pageArtifactIds.length ||
-              !row.pageArtifactIds.every((id) => pages.includes(id))
-            }
+            checked={checkedReplay.has(row.artifactId)}
+            disabled={disabled || !canChooseReplay(row, checkedPages)}
             onChange={(event) => setReplay((value) => toggle(value, row.artifactId, event.target.checked))}
           >
             {row.role} {row.artifactId} · 覆盖 {row.pageArtifactIds.join(', ')} · {availabilityLabel(row.availability)}

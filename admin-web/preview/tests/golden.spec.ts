@@ -1044,3 +1044,58 @@ test('来源项分别续读断线，重试只追加新页和回放，首尾选�
   await expect(receipt).toBeChecked();
   await expect(button('保存新版本')).toBeEnabled();
 });
+
+async function compareBatch(page: Page) {
+  const form = await batchRevision(page);
+  await choose(page, form.dialog.getByRole('combobox', { name: '来源捕获模式' }), '解析对比来源（可仅选择原始页）');
+  await form.button('选择 ROOT document-1').click();
+  return {
+    ...form,
+    first: form.check('页 12501'),
+    second: form.check('页 12506'),
+    firstReplay: form.check('回放 1253001'),
+    secondReplay: form.check('回放 1253002'),
+    save: form.button('保存新版本')
+  };
+}
+
+test('解析对比允许只选页面，有部分回放时不得丢弃勾选，补齐后版本详情显示所有回放', async ({ consolePage: page }) => {
+  const { first, second, firstReplay, secondReplay, save, dialog, button } = await compareBatch(page);
+  await first.check();
+  await second.check();
+  await expect(save).toBeEnabled();
+  await firstReplay.check();
+  await expect(save).toBeDisabled({ timeout: 2000 });
+  await expect(dialog).toContainText('还有 1 个已选页面缺少回放');
+  await secondReplay.check();
+  await expect(save).toBeEnabled();
+  await expect(dialog).not.toContainText('已选页面缺少回放');
+  await second.uncheck();
+  await expect(secondReplay).not.toBeChecked();
+  await second.check();
+  await expect(secondReplay).not.toBeChecked();
+  await expect(save).toBeDisabled();
+  await secondReplay.check();
+  await save.click();
+  await expect(dialog).toContainText('样本版本 v2');
+  await page.setViewportSize({ width: 360, height: 800 });
+  await dialog.getByText('来源、断言与内容摘要').click();
+  await expect(dialog).toContainText('页 12501, 12506');
+  await expect(dialog).toContainText('回放 1253001, 1253002', { timeout: 2000 });
+  await button('在工作区查看').click();
+  await expect(page.locator('main')).toContainText('2 个已选页面 · 2 条回放');
+});
+
+test('解析对比取消全部回放仍可按所选页保存，版本摘要明确无回放', async ({ consolePage: page }) => {
+  const { first, second, firstReplay, save, dialog } = await compareBatch(page);
+  await first.check();
+  await firstReplay.check();
+  await second.check();
+  await firstReplay.uncheck();
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(dialog).toContainText('样本版本 v2');
+  await dialog.getByText('来源、断言与内容摘要').click();
+  await expect(dialog).toContainText('页 12501, 12506');
+  await expect(dialog).toContainText('未选择回放', { timeout: 2000 });
+});
