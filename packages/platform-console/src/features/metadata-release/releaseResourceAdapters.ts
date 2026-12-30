@@ -2,7 +2,10 @@ import { getReleaseSourceVersion, listReleaseResources, listReleaseSourceVersion
 import type { ArtifactKey, ReleaseSourceResource } from '../../shared/api/metadataReleaseApi';
 import type { PageResult } from '../../shared/api/pageTypes';
 
-export type ReleaseResourceOption = ReleaseSourceResource;
+import { documentResourceLabel } from '../document-template/documentCode';
+import { documentReleaseSource } from './documentTemplateRelease';
+
+export type ReleaseResourceOption = ReleaseSourceResource & { appId?: string; displayCode?: string };
 export type ReleaseVersionOption = { id: string; label: string };
 export type ReleaseResourceAdapter = {
   resourceType: string;
@@ -27,8 +30,10 @@ const releaseResourceLabels: Readonly<Record<string, string>> = Object.freeze({
 export function releaseResourceAdapter(resourceType: string, scope: ArtifactKey['metadataScope']): ReleaseResourceAdapter {
   const originDomain = resourceType === 'REPORT_VERSION' ? 'reporting' : resourceType.startsWith('BI_') ? 'bi'
     : resourceType.startsWith('EXCHANGE_') ? 'data-exchange' : 'metadata';
+  const source = { resourceType, label: releaseResourceLabel(resourceType), originDomain };
+  if (resourceType === 'DOCUMENT_TEMPLATE' && scope === 'APP') return { ...source, ...documentReleaseSource };
   return {
-    resourceType, label: releaseResourceLabel(resourceType), originDomain,
+    ...source,
     loadResources: (pageNo, keyword, signal) => listReleaseResources(resourceType, scope, pageNo, keyword, signal),
     async loadVersions(resource, pageNo, signal) {
       const page = await listReleaseSourceVersions(resourceType, resource, pageNo, signal);
@@ -73,10 +78,14 @@ export function releaseResourceLabel(resourceType: string): string {
   return releaseResourceLabels[resourceType] ?? resourceType;
 }
 
+export function releaseDisplayCode({ resourceType, resourceCode }: Pick<ArtifactKey, 'resourceType' | 'resourceCode'>) {
+  return resourceType === 'DOCUMENT_TEMPLATE' ? documentResourceLabel(resourceCode) : resourceCode;
+}
+
 export function releaseRootSummary(root: {
   resourceType: string;
   resourceCode: string;
   version: string;
 }): string {
-  return `${root.resourceCode} · ${releaseResourceLabel(root.resourceType)} · ${root.version}`;
+  return `${releaseDisplayCode(root)} · ${releaseResourceLabel(root.resourceType)} · ${root.version}`;
 }

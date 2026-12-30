@@ -77,8 +77,8 @@ export type SaveDocumentTemplateMappingPayload = {
   definition: DocumentTemplateMappingDefinition;
 };
 
-export async function listDocumentTemplates(): Promise<DocumentTemplate[]> {
-  const data = await requestJson<unknown[]>('/document/templates', { method: 'GET' });
+export async function listDocumentTemplates(signal?: AbortSignal): Promise<DocumentTemplate[]> {
+  const data = await requestJson<unknown[]>('/document/templates', { method: 'GET', signal });
   return arrayValue(data, parseDocumentTemplate);
 }
 

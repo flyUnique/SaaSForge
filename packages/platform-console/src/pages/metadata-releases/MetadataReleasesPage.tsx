@@ -12,7 +12,7 @@ import { ReleaseBundleHistoryDrawer } from '../../features/metadata-release/Rele
 import { ReleaseTargetCreateModal } from '../../features/metadata-release/ReleaseTargetCreateModal';
 import { ReleasePublicationStatus } from '../../features/metadata-release/ReleasePublicationStatus';
 import { ReleaseTypeCatalog } from '../../features/metadata-release/ReleaseTypeCatalog';
-import { releaseRootSummary } from '../../features/metadata-release/releaseResourceAdapters';
+import { releaseDisplayCode, releaseRootSummary } from '../../features/metadata-release/releaseResourceAdapters';
 import { ReleaseTargetCredentialModal } from '../../features/metadata-release/ReleaseTargetCredentialModal';
 import { useReleaseScopes } from '../../features/metadata-release/useReleaseScopes';
 import { useCredentialSelectionAccess } from '../../features/credentials/useCredentialSelectionAccess';
@@ -170,7 +170,7 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
           locale={{ emptyText: historyLoading ? null : '暂无已生成的发布包' }} columns={[
             { title: '资源', dataIndex: 'roots', render: (roots: ReleaseBundleHistoryItem['roots']) =>
               roots.length === 0 ? '未识别根资源' : roots.map((root) => <div key={`${root.key.resourceType}:${root.key.resourceCode}:${root.version}`}>
-                {root.key.resourceCode}<Typography.Text type="secondary"> · {root.version}</Typography.Text>
+                {releaseDisplayCode(root.key)}<Typography.Text type="secondary"> · {root.version}</Typography.Text>
               </div>) },
             { title: '发布包 ID', dataIndex: 'bundleId', render: (value: string) => <CopyableText label="发布包 ID" value={value} /> },
             { title: '打包资源数', dataIndex: 'artifactCount' },

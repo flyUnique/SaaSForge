@@ -9,8 +9,8 @@ export async function listMetadataVersions(identity: MetadataIdentity, page: Pag
   const params = toPageQuerySearchParams(page); params.set('metadataScope', identity.scope);
   return parsePageResult(await requestJson<unknown>(`${base(identity)}?${params}`, { signal, cache: 'no-store' }), value => parseMetadataRevision(value, identity));
 }
-export async function getMetadataRevision(identity: MetadataIdentity, id: string) {
-  return parseMetadataRevision(await requestJson<unknown>(`${base(identity)}/${longString(id)}?metadataScope=${identity.scope}`), identity, id);
+export async function getMetadataRevision(identity: MetadataIdentity, id: string, signal?: AbortSignal) {
+  return parseMetadataRevision(await requestJson<unknown>(`${base(identity)}/${longString(id)}?metadataScope=${identity.scope}`, { signal }), identity, id);
 }
 export async function compareMetadataVersions(identity: MetadataIdentity, leftId: string, rightId: string): Promise<MetadataComparison> {
   const raw = objectValue(await requestJson<unknown>(`${base(identity)}/compare?metadataScope=${identity.scope}&leftId=${longString(leftId)}&rightId=${longString(rightId)}`));

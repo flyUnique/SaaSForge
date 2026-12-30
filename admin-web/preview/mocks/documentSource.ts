@@ -1,7 +1,11 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
 export const docx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-export function demoDocumentSource() {
+export function demoDocumentSource(bytes = demoDocumentBytes()) {
+  return new File([bytes], '服务协议.docx', { type: docx });
+}
+
+export function demoDocumentBytes() {
   const files = {
     '[Content_Types].xml': strToU8(
       '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="' +
@@ -15,7 +19,7 @@ export function demoDocumentSource() {
       '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>服务协议</w:t></w:r></w:p><w:p><w:r><w:t>签约单位：${customerName}</w:t></w:r></w:p></w:body></w:document>'
     )
   };
-  return new File([zipSync(files)], '服务协议.docx', { type: docx });
+  return zipSync(files).slice().buffer;
 }
 
 export type DocumentSource = { variables: string[]; publicationError?: string };

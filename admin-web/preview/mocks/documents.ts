@@ -3,7 +3,7 @@ import {
   trimDocumentText
 } from '../../../packages/platform-console/src/features/document-template/documentCode';
 import { validateDocumentTemplateFile } from '../../../packages/platform-console/src/features/document-template/templateFileValidation';
-import { demoDocumentSource, docx, readDocumentSource, type DocumentSource } from './documentSource';
+import { demoDocumentBytes, demoDocumentSource, docx, readDocumentSource, type DocumentSource } from './documentSource';
 import type { createFilesDemo } from './files';
 import { historyResult } from './history';
 import { checksum, advance, nextRevision, MockFailure, record, type DemoRequest, type Fields } from './runtime';
@@ -76,9 +76,10 @@ function mappingDefinition(input: unknown) {
 export function createDocumentApplication(appId: string, sampleTenantId: string) {
   let sequence = 9200;
   const next = () => String(++sequence);
-  const initial = demoDocumentSource();
-  const sources = new Map<string, DocumentSource & { tenantId: string }>([
-    ['demo-contract', { variables: ['customerName'], tenantId: sampleTenantId }]
+  const bytes = demoDocumentBytes();
+  const initial = demoDocumentSource(bytes);
+  const sources = new Map<string, DocumentSource & { tenantId: string; file: File }>([
+    ['demo-contract', { variables: ['customerName'], tenantId: sampleTenantId, file: initial }]
   ]);
   function sourceFor(snapshot: Template) {
     const source = sources.get(String((snapshot.currentFile as Fields).fileCode));
@@ -95,7 +96,7 @@ export function createDocumentApplication(appId: string, sampleTenantId: string)
     templateType: 'DOCX_TEXT',
     sourceType: 'FILE_ASSET',
     contentType: docx,
-    checksumSha256: 'demo-contract',
+    checksumSha256: '',
     status: 'ACTIVE',
     versionNo: '2',
     draftRevisionId: null,
@@ -107,7 +108,7 @@ export function createDocumentApplication(appId: string, sampleTenantId: string)
       filename: initial.name,
       contentType: docx,
       sizeBytes: String(initial.size),
-      checksumSha256: 'demo-contract'
+      checksumSha256: ''
     },
     mappings: [
       {
@@ -136,7 +137,21 @@ export function createDocumentApplication(appId: string, sampleTenantId: string)
   base.mappings[0].definition = mappingDefinition(base.mappings[0].definition);
   const list = [base];
   const snapshots = new Map<string, Template>([['7101', structuredClone(base)]]);
-  return { appId, next, sources, sourceFor, list, snapshots, initial, sampleTenantId };
+  const publications = new Set(['7101']);
+  // Digest the very same bytes the demo file endpoint serves, before the first read.
+  let initialized: Promise<void> | undefined;
+  function ready() {
+    return (initialized ??= checksum(bytes).then((hash) => {
+      for (const row of [base, snapshots.get('7101')!]) {
+        row.checksumSha256 = hash;
+        (row.currentFile as Fields).checksumSha256 = hash;
+      }
+    }));
+  }
+  function revisions(templateId: string) {
+    return [...snapshots].filter(([, row]) => row.id === templateId);
+  }
+  return { appId, next, sources, sourceFor, list, snapshots, initial, sampleTenantId, publications, ready, revisions };
 }
 
 export function createDocuments(
@@ -216,73 +231,72 @@ export function createDocuments(
 
   function versions(request: DemoRequest, item: Template) {
     const historyRows = () =>
-      [...snapshots]
-        .filter(([, row]) => row.id === item.id)
-        .map(([id, snapshot], index) => {
-          const draft = item.draftRevisionId === id;
-          const published = item.publishedRevisionId === id;
-          const {
-            appId,
-            templateCode,
-            templateVersion,
-            templateName,
-            templateType,
-            sourceType,
-            contentType,
-            checksumSha256,
-            status,
-            configPayload,
-            versionNo,
-            currentFile,
-            mappings
-          } = snapshot;
-          const source = {
-            type: sourceType,
-            fileTenantId: sourceFor(snapshot).tenantId,
-            fileCode: (currentFile as Fields).fileCode,
-            localPath: null
-          };
-          return {
-            id,
-            versionNo: [id, item.versionNo, checksumSha256].join(':'),
-            revisionNo: index + 1,
-            native: true,
-            changedAt: String(snapshot.updatedAt ?? snapshot.createdAt),
-            snapshot: {
-              template: {
-                id: item.id,
-                appId,
-                templateCode,
-                templateVersion,
-                templateName,
-                templateType,
-                source,
-                contentType,
-                checksumSha256,
-                status,
-                configPayload,
-                versionNo
-              },
-              mappings
+      application.revisions(item.id).map(([id, snapshot], index) => {
+        const draft = item.draftRevisionId === id;
+        const published = item.publishedRevisionId === id;
+        const {
+          appId,
+          templateCode,
+          templateVersion,
+          templateName,
+          templateType,
+          sourceType,
+          contentType,
+          checksumSha256,
+          status,
+          configPayload,
+          versionNo,
+          currentFile,
+          mappings
+        } = snapshot;
+        const source = {
+          type: sourceType,
+          fileTenantId: sourceFor(snapshot).tenantId,
+          fileCode: (currentFile as Fields).fileCode,
+          localPath: null
+        };
+        return {
+          id,
+          versionNo: [id, item.versionNo, checksumSha256].join(':'),
+          revisionNo: index + 1,
+          native: true,
+          changedAt: String(snapshot.updatedAt ?? snapshot.createdAt),
+          snapshot: {
+            template: {
+              id: item.id,
+              appId,
+              templateCode,
+              templateVersion,
+              templateName,
+              templateType,
+              source,
+              contentType,
+              checksumSha256,
+              status,
+              configPayload,
+              versionNo
             },
-            effective: published && status === 'ACTIVE',
-            status: draft ? 'DRAFT' : published ? 'PUBLISHED' : 'HISTORICAL',
-            actions: [
-              { action: 'PUBLISH', label: '发布', available: draft, reason: draft ? undefined : '仅当前草稿可以发布' }
-            ],
-            apply: () => {
-              if (status !== 'ACTIVE' && status !== 'RETIRED')
-                throw new MockFailure('请先将发布后的状态设为启用或停用', 409, 'DOCUMENT_PUBLICATION_SOURCE_REQUIRED');
-              const { publicationError } = sourceFor(snapshot);
-              if (status === 'ACTIVE' && publicationError)
-                throw new MockFailure(publicationError, 409, 'DOCUMENT_TEMPLATE_FILE_INVALID');
-              item.draftRevisionId = null;
-              item.publishedRevisionId = id;
-              item.versionNo = nextRevision(item.versionNo);
-              item.updatedAt = now();
-            }
-          };
-        });
+            mappings
+          },
+          effective: published && status === 'ACTIVE',
+          status: draft ? 'DRAFT' : published ? 'PUBLISHED' : 'HISTORICAL',
+          actions: [
+            { action: 'PUBLISH', label: '发布', available: draft, reason: draft ? undefined : '仅当前草稿可以发布' }
+          ],
+          apply: () => {
+            if (status !== 'ACTIVE' && status !== 'RETIRED')
+              throw new MockFailure('请先将发布后的状态设为启用或停用', 409, 'DOCUMENT_PUBLICATION_SOURCE_REQUIRED');
+            const { publicationError } = sourceFor(snapshot);
+            if (status === 'ACTIVE' && publicationError)
+              throw new MockFailure(publicationError, 409, 'DOCUMENT_TEMPLATE_FILE_INVALID');
+            item.draftRevisionId = null;
+            item.publishedRevisionId = id;
+            application.publications.add(id);
+            item.versionNo = nextRevision(item.versionNo);
+            item.updatedAt = now();
+          }
+        };
+      });
     return historyResult(request, historyRows, { scope: 'APP', appId });
   }
 
@@ -310,7 +324,7 @@ export function createDocuments(
       createdAt: now()
     };
     const fileCode = 'template-' + next();
-    sources.set(fileCode, { ...source, tenantId });
+    sources.set(fileCode, { ...source, tenantId, file });
     files.add(fileCode, file.name, async () => file);
     const currentFile = {
       fileCode,

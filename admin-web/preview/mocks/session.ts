@@ -8,6 +8,7 @@ import { createManagedFunctions } from './managedFunctions';
 import { createSandbox } from './sandbox';
 import { createSandboxCatalog, createSandboxConfig } from './sandboxConfig';
 import { createContractApplication, createContracts } from './contracts';
+import { createDocumentReleases } from './documentReleases';
 import { createDocumentApplication, createDocuments } from './documents';
 import { createNotificationApplication } from './notificationApplication';
 import { createNotifications } from './notifications';
@@ -154,6 +155,7 @@ function createSession(tenantId: string) {
   const workflow = workflowApp.forTenant(tenant);
   const contracts = createContracts(tenantId, contractApp, files, operations.enqueue);
   const documents = createDocuments(files, tenantId, documentApp, contracts.referencesMapping);
+  const documentReleases = createDocumentReleases(documentApp, canPublish, files, tenantId, consoleApp.appCode);
   const exchange = createExchange(tenantId, files, exchangeApp, credentials, isSuperAdmin);
   const bi = createBiDemo(exchange, biApp);
   const reports = createReportsDemo(bi, files, reportsApp, {
@@ -183,6 +185,7 @@ function createSession(tenantId: string) {
             cache.releases,
             createWorkflowReleases(workflow, canPublish),
             createParseProfileReleases(parseProfiles, canPublish),
+            documentReleases,
             notifications.releases,
             createPromptReleases(ai, permissionsFor, canPublish)
           ]
@@ -194,7 +197,7 @@ function createSession(tenantId: string) {
       agents.handle,
       createWorkflows(workflow, createWorkflowToolSamples(agents.availableCapabilities, operations)),
       notifications.handle,
-      documents.handle,
+      documentApp.ready().then(() => documents.handle),
       contracts.handle,
       sandboxConfig.ready.then((seed) => createSandbox(sandboxConfig, seed)),
       createManagedFunctions(),

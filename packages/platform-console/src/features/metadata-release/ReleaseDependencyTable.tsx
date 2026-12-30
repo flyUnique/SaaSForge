@@ -3,6 +3,7 @@ import { Alert, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 
 import type { ArtifactRef, PortableArtifact } from '../../shared/api/metadataReleaseApi';
+import { releaseDisplayCode } from './releaseResourceAdapters';
 import { requirementNames } from './environmentRequirementLabel';
 import './ReleaseDependencyTable.css';
 
@@ -21,7 +22,7 @@ export function ReleaseDependencyTable({ artifacts }: { artifacts: PortableArtif
       width: 260,
       render: (_, item) => (
         <>
-          <Typography.Text strong>{item.ref.key.resourceCode}</Typography.Text>
+          <Typography.Text strong>{releaseDisplayCode(item.ref.key)}</Typography.Text>
           <br />
           <Typography.Text type="secondary">{item.ref.key.resourceType} · {item.ref.version}</Typography.Text>
           <br />
@@ -38,7 +39,7 @@ export function ReleaseDependencyTable({ artifacts }: { artifacts: PortableArtif
         ? <Typography.Text type="secondary">无</Typography.Text>
         : item.dependencies.map((dependency) => (
           <Tag key={artifactIdentity(dependency)}>
-            {dependency.key.resourceCode}@{dependency.version}
+            {releaseDisplayCode(dependency.key)}@{dependency.version}
           </Tag>
         ))
     },

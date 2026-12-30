@@ -4,14 +4,14 @@ import type {
 } from '../../../packages/platform-console/src/shared/api/metadataApplicationApi';
 import { sandboxKind } from './sandboxReleases';
 
+const enabledOnPublish = new Set(['WORKFLOW_TEMPLATE', 'FILE_PARSE_PROFILE', 'DOCUMENT_TEMPLATE']);
 const enabledTypes = new Set([
   'AGENT_CAPABILITY',
   'AGENT_SKILL_RELEASE',
   'AGENT_RELEASE',
   'AGENT_POLICY',
   'AI_PROMPT',
-  'WORKFLOW_TEMPLATE',
-  'FILE_PARSE_PROFILE',
+  ...enabledOnPublish,
   'MESSAGE_EVENT_RULE'
 ]);
 type Effect = ApplicationRuntimeImpact['effects'][number];
@@ -38,11 +38,10 @@ export function releaseRuntimeImpact(type: string, current?: string, proposed?: 
   } else if (sandboxKind(type) || enabledTypes.has(type)) {
     const value = (state: string): ApplicationRuntimeValue => {
       const content = JSON.parse(state);
-      // Workflow graphs and parsing profiles become executable on native publication.
+      // Some native contributors derive the enabled flag from their publication pointer.
       return {
         kind: 'BOOLEAN',
-        value:
-          type === 'WORKFLOW_TEMPLATE' || type === 'FILE_PARSE_PROFILE' ? (content.enabled ?? true) : content.enabled
+        value: enabledOnPublish.has(type) ? (content.enabled ?? true) : content.enabled
       };
     };
     effects.push({ field: 'ENABLED', before: value(current), proposed: value(proposed) });

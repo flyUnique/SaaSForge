@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import { openMenu, test, choose, mockClipboard, selectMenu, switchTenant } from './console';
 import { addCapabilityPermission, publishMcpTool, resources } from './agentResourceFixture';
+import { library, docxFile, pdfFile } from './documentFixture';
 import { holdRequest, interrupt } from './mockTransport';
 
 const applicationHistory = /\/metadata-releases\/installations\/1\/applications$/;
@@ -514,6 +515,7 @@ async function pushRelease(
   if (type === '缓存策略') await expect(dialog.getByText(code + ':2', { exact: true })).toBeVisible();
   if (type === '工作流模板') await expect(dialog.getByText('GRAPH:1', { exact: true })).toBeVisible();
   if (type === '文件解析配置') await expect(dialog.getByText('PROFILE:1', { exact: true })).toBeVisible();
+  if (type === '文档模板') await expect(dialog.getByText('DOCX_TEXT:1', { exact: true })).toBeVisible();
   if (type.startsWith('消息')) {
     const templateRow = dialog.getByRole('row').filter({ hasText: 'MESSAGE_TEMPLATE' });
     await expect(templateRow).toContainText('站内信通道');
@@ -3601,3 +3603,111 @@ for (const mode of ['保留草稿', '恢复停用', '复用启用版']) {
     }
   });
 }
+
+test('文档模板按业务版本发布，安装旧文件与映射不改新草稿，撤回恢复原发布版', async ({ consolePage: page }) => {
+  const code = 'SERVICE_DOC / v1';
+  const { main, dialog } = await previewRelease(page, '文档模板', '服务协议文档', code, 1, async () => {
+    const { original, editor, save, publish, replace } = await library(page);
+    await replace(original, await pdfFile());
+    await expect(original).toContainText('签约单位.pdf');
+    await original.getByText('编辑', { exact: true }).click();
+    await editor.getByLabel('模板名称').fill('新版服务文档');
+    await save();
+    await expect(original).toContainText('新版服务文档');
+    await publish(original);
+    await original.getByText('管理映射').click();
+    await page.getByRole('button', { name: '编辑映射 默认映射' }).click();
+    const form = page.getByRole('dialog', { name: '编辑字段映射' });
+    await form.getByLabel('映射名称').fill('服务字段');
+    await save(form);
+    await expect(form).toBeHidden();
+    await expect(original).toContainText('服务字段');
+    await openMenu(page, '/platform/metadata-releases');
+    const reopen = page.getByRole('row').filter({ hasText: code }).getByRole('button', { name: '查看并推送' });
+    await reopen.click();
+    const saved = page.getByRole('dialog', { name: '已保存发布包' });
+    await expect(saved.getByRole('row').filter({ hasText: '根资源' })).toContainText(code);
+    await expect(saved).not.toContainText('11:SERVICE_DOC2:v1;');
+    await page.keyboard.press('Escape');
+    await expect(reopen).toBeFocused();
+  });
+  const impact = dialog.getByRole('region', { name: code + ' 的运行时影响' });
+  await expect(impact).toContainText('启用 → 启用');
+  await dialog.getByRole('checkbox', { name: '确认替换 ' + code }).check();
+  await dialog.getByLabel('操作原因').fill('核对文档发布');
+  await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+  const manage = main.getByRole('link', { name: '管理 ' + code });
+  await manage.click();
+  const row = main.getByRole('row').filter({ hasText: 'SERVICE_DOC' });
+  const trigger = row.getByRole('button', { name: /版本与发布/ });
+  async function inspect(active: number, name: string) {
+    await expect(row).toContainText('有待发布修改');
+    await expect(row).toContainText('新版服务文档');
+    await expect(row).toContainText('服务字段');
+    await expect(row).toContainText('签约单位.pdf');
+    await trigger.click();
+    const versions = dialog.locator('.metadata-version-list li');
+    await expect(versions).toHaveCount(5);
+    await expect(versions.filter({ hasText: '当前生效' })).toHaveCount(1);
+    await expect(versions.nth(5 - active)).toContainText('当前生效');
+    const select = async (version: number) =>
+      dialog.getByRole('button', { name: '查看版本 ' + version, exact: true }).click();
+    await select(active);
+    await dialog.getByText('查看原始 JSON', { exact: true }).click();
+    const raw = dialog.locator('details pre');
+    await expect(raw).toContainText(name);
+    await expect(raw).toContainText('默认映射');
+    await expect(raw).toContainText(active === 5 ? 'DOCX_TEXT' : 'PDF_ACROFORM');
+    await select(4);
+    if (!(await raw.isVisible())) await dialog.getByText('查看原始 JSON', { exact: true }).click();
+    await expect(raw).toContainText('服务字段');
+    await expect(dialog.getByRole('button', { name: '发布', exact: true })).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+  }
+  await inspect(5, '服务协议文档');
+  await page.goBack();
+  await expect(manage).toBeFocused();
+  await main.getByText('应用历史 · 1 次').click();
+  await main.getByText('预览撤回').click();
+  await expect(impact).toContainText('启用 → 启用');
+  await dialog.getByLabel('操作原因').fill('还原新版服务文档');
+  await dialog.getByRole('button', { name: '确认撤回' }).click();
+  await expect(main).toContainText('已撤回');
+  await openMenu(page, '/platform/document-templates');
+  await inspect(3, '新版服务文档');
+});
+
+test('文档模板同编码多个业务版本可分别筛选，打包只读取所选版本', async ({ consolePage: page }) => {
+  const { rows, create, editor, upload, save, publish } = await library(page);
+  await create('SERVICE_DOC', '续签文档');
+  await editor.getByLabel('模板版本').fill('v2');
+  await upload.setInputFiles(await docxFile());
+  await save();
+  const second = rows.filter({ hasText: '续签文档' });
+  await expect(second).toBeVisible();
+  await publish(second);
+  const { main, dialog } = await releases(page);
+  await main.getByText('创建跨环境发布').click();
+  await chooseReleaseType(page, dialog, '文档模板');
+  const resource = dialog.getByRole('combobox', { name: '资源', exact: true });
+  await resource.click();
+  const menu = await selectMenu(page, resource);
+  const first = menu.getByTitle('服务协议文档 (SERVICE_DOC / v1)');
+  const selected = menu.getByTitle('续签文档 (SERVICE_DOC / v2)');
+  await expect(first).toBeVisible();
+  await expect(selected).toBeVisible();
+  await resource.fill('v2');
+  await expect(first).toBeHidden();
+  await selected.click();
+  const versions = dialog.getByRole('combobox', { name: '已发布版本' });
+  await versions.click();
+  const options = await selectMenu(page, versions);
+  await expect(options.getByTitle('修订 1 · 7101')).toHaveCount(0);
+  await options.getByTitle(/^修订 1 · 92/).click();
+  await dialog.getByText('生成发布包并检查依赖').click();
+  const dependency = dialog.getByRole('row').filter({ hasText: 'DOCUMENT_TEMPLATE' });
+  await expect(dependency).toContainText('SERVICE_DOC / v2');
+  await expect(dialog).not.toContainText('SERVICE_DOC / v1');
+});

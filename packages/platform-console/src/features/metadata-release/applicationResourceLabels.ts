@@ -1,6 +1,6 @@
 import type { ApplicationItem, ApplicationResourceKey } from '../../shared/api/metadataApplicationApi';
 import { metadataResourceIdentity } from '../../shared/api/metadataOwnerContract';
-import { releaseResourceLabel } from './releaseResourceAdapters';
+import { releaseDisplayCode, releaseResourceLabel } from './releaseResourceAdapters';
 
 type DisplayResource = ApplicationResourceKey & Pick<ApplicationItem, 'action' | 'installedVersionId'>;
 
@@ -12,12 +12,14 @@ export function applicationResourceLabels(resources: readonly DisplayResource[])
     const id = metadataResourceIdentity(item);
     if (seen.has(id)) continue;
     seen.add(id);
-    const counts = types.get(item.resourceCode) ?? new Map<string, number>();
+    const code = releaseDisplayCode(item);
+    const counts = types.get(code) ?? new Map<string, number>();
     counts.set(item.resourceType, (counts.get(item.resourceType) ?? 0) + 1);
-    types.set(item.resourceCode, counts);
+    types.set(code, counts);
   }
   return ({ resourceCode, resourceType, owner, action, installedVersionId }: DisplayResource, includeType = true) => {
-    const counts = types.get(resourceCode);
+    const label = releaseDisplayCode({ resourceType, resourceCode });
+    const counts = types.get(label);
     const sharedType = (counts?.get(resourceType) ?? 0) > 1;
     const parts: string[] = [];
     if (includeType && (sharedType || (counts && counts.size > 1))) parts.push(releaseResourceLabel(resourceType));
@@ -28,6 +30,6 @@ export function applicationResourceLabels(resources: readonly DisplayResource[])
     if (action === 'PUBLISH_PINNED' || action === 'REUSE_PINNED') {
       parts.push(installedVersionId ? `依赖版本 ${installedVersionId}` : '依赖版本');
     }
-    return parts.length ? `${resourceCode}（${parts.join(' · ')}）` : resourceCode;
+    return parts.length ? `${label}（${parts.join(' · ')}）` : label;
   };
 }

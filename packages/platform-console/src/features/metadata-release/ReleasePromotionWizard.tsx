@@ -258,7 +258,7 @@ function PromotionSession({ open, initialSelection, onClose, onPushed, returnFoc
 }
 
 function resourceLabel(item: ReleaseResourceOption) {
-  return `${item.label} (${item.code})`;
+  return `${item.label} (${item.displayCode ?? item.code})`;
 }
 
 function messageOf(value: unknown, fallback: string) {

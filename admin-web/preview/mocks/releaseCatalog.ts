@@ -29,7 +29,6 @@ const biTypes = {
   BI_DASHBOARD: 'dashboard'
 } as const;
 const templates: Record<string, string> = {
-  DOCUMENT_TEMPLATE: 'SERVICE_DOC',
   CONTRACT_TEMPLATE: 'SERVICE',
   IAM_INITIALIZATION_TEMPLATE: 'standard'
 };
@@ -59,7 +58,8 @@ const canExport = (status: string) =>
 function descriptor(resourceType: string) {
   const shared = /^(AGENT_|WORKFLOW_|EXCHANGE_|MESSAGE_|AI_)/.test(resourceType);
   const native =
-    resourceType === 'REPORT_VERSION' || resourceType === 'WORKFLOW_TEMPLATE' || resourceType.startsWith('EXCHANGE_');
+    ['REPORT_VERSION', 'WORKFLOW_TEMPLATE', 'DOCUMENT_TEMPLATE'].includes(resourceType) ||
+    resourceType.startsWith('EXCHANGE_');
   return {
     resourceType,
     localResourceType: resourceType,

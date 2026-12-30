@@ -16,7 +16,7 @@ import { InstallationTaskNotice, useInstallationTask } from '../../features/meta
 import { MetadataApplicationPanel } from '../../features/metadata-release/MetadataApplicationPanel';
 import { MetadataRoutingPanel } from '../../features/metadata-change/MetadataRoutingPanel';
 import { ReleasePublicationStatus } from '../../features/metadata-release/ReleasePublicationStatus';
-import { releaseResourceLabel, releaseRootSummary } from '../../features/metadata-release/releaseResourceAdapters';
+import { releaseDisplayCode, releaseResourceLabel, releaseRootSummary } from '../../features/metadata-release/releaseResourceAdapters';
 import { usePermission } from '../../features/permissions/usePermission';
 import { useReleaseScopes } from '../../features/metadata-release/useReleaseScopes';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
@@ -288,7 +288,7 @@ function InstallationWorkspace({ installationId, scopeKey }: { installationId: s
     } as CSSProperties}>
       <Card size="small" className="metadata-installation-progress">
         <div className="metadata-installation-heading">
-          <ConsolePageHeader title={context?.roots[0]?.resourceCode ?? '目标版本安装'}
+          <ConsolePageHeader title={context?.roots[0] ? releaseDisplayCode(context.roots[0]) : '目标版本安装'}
             description={context?.roots[0] && <>
               {releaseResourceLabel(context.roots[0].resourceType)} · {context.roots[0].version}
               {context.roots.length > 1 && ` · 共 ${context.roots.length} 项根资源`}
