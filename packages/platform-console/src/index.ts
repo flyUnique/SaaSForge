@@ -169,6 +169,7 @@ export { StatusTag } from './shared/ui/StatusTag/StatusTag';
 export type { StatusTone } from './shared/ui/StatusTag/StatusTag';
 
 export { ConsoleTabs } from './shared/design/ConsoleTabs';
+export { ConsoleTree, type ConsoleTreeNode } from './shared/design/ConsoleTree';
 export { ConsolePageHeader } from './shared/design/ConsolePageHeader';
 export type { ConsolePageHeaderProps } from './shared/design/ConsolePageHeader';
 export { FilterPanel } from './shared/design/FilterPanel';

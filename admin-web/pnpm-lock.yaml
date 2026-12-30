@@ -11,6 +11,9 @@ patchedDependencies:
   rc-select@14.16.8:
     hash: d97321846fb1298b2fe1050dd4e0d5aaee052a08cae5b6f13804e83d6356eda3
     path: patches/rc-select@14.16.8.patch
+  rc-tree@5.13.1:
+    hash: 2402281373dd3d96a48e652cba5bd08c8315dddac8df06658c9cf599ce729fc9
+    path: patches/rc-tree@5.13.1.patch
   rc-util@5.44.4:
     hash: 3c6ad1e88d59abe9722c308e03db13be14b28a718ac511c38615b0f0ac77ff0a
     path: patches/rc-util@5.44.4.patch
@@ -6322,7 +6325,7 @@ snapshots:
       rc-tabs: 15.7.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-textarea: 1.10.2(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-tooltip: 6.4.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
-      rc-tree: 5.13.1(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      rc-tree: 5.13.1(patch_hash=2402281373dd3d96a48e652cba5bd08c8315dddac8df06658c9cf599ce729fc9)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-tree-select: 5.27.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-upload: 4.9.2(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-util: 5.44.4(patch_hash=3c6ad1e88d59abe9722c308e03db13be14b28a718ac511c38615b0f0ac77ff0a)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
@@ -7852,7 +7855,7 @@ snapshots:
       '@babel/runtime': 7.29.7
       classnames: 2.5.1
       rc-select: 14.16.8(patch_hash=d97321846fb1298b2fe1050dd4e0d5aaee052a08cae5b6f13804e83d6356eda3)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
-      rc-tree: 5.13.1(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      rc-tree: 5.13.1(patch_hash=2402281373dd3d96a48e652cba5bd08c8315dddac8df06658c9cf599ce729fc9)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-util: 5.44.4(patch_hash=3c6ad1e88d59abe9722c308e03db13be14b28a718ac511c38615b0f0ac77ff0a)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       react: 18.2.0
       react-dom: 18.2.0(react@18.2.0)
@@ -8127,12 +8130,12 @@ snapshots:
       '@babel/runtime': 7.29.7
       classnames: 2.5.1
       rc-select: 14.16.8(patch_hash=d97321846fb1298b2fe1050dd4e0d5aaee052a08cae5b6f13804e83d6356eda3)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
-      rc-tree: 5.13.1(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      rc-tree: 5.13.1(patch_hash=2402281373dd3d96a48e652cba5bd08c8315dddac8df06658c9cf599ce729fc9)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-util: 5.44.4(patch_hash=3c6ad1e88d59abe9722c308e03db13be14b28a718ac511c38615b0f0ac77ff0a)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       react: 18.2.0
       react-dom: 18.2.0(react@18.2.0)
 
-  rc-tree@5.13.1(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
+  rc-tree@5.13.1(patch_hash=2402281373dd3d96a48e652cba5bd08c8315dddac8df06658c9cf599ce729fc9)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
     dependencies:
       '@babel/runtime': 7.29.7
       classnames: 2.5.1

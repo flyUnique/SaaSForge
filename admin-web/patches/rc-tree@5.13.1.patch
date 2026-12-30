@@ -1,0 +1,68 @@
+diff --git a/es/NodeList.js b/es/NodeList.js
+--- a/es/NodeList.js
++++ b/es/NodeList.js
+@@ -63,4 +63,8 @@
+ }
++function getNodeLabel(item) {
++  var label = item.data['aria-label'] || item.data.label || item.title;
++  return typeof label === 'string' ? label : String(item.data.key);
++}
+ function getAccessibilityPath(item) {
+-  var path = String(item.data.key);
++  var path = getNodeLabel(item);
+   var current = item;
+@@ -68,3 +72,3 @@
+     current = current.parent;
+-    path = "".concat(current.data.key, " > ").concat(path);
++    path = "".concat(getNodeLabel(current), " > ").concat(path);
+   }
+@@ -219,3 +223,3 @@
+     onChange: noop,
+-    "aria-label": "for screen reader"
++    "aria-label": domProps["aria-label"] || "for screen reader"
+   })), /*#__PURE__*/React.createElement("div", {
+diff --git a/es/TreeNode.js b/es/TreeNode.js
+--- a/es/TreeNode.js
++++ b/es/TreeNode.js
+@@ -322,2 +322,2 @@
+-  var ariaSelected = selectable !== undefined ? {
+-    'aria-selected': !!selectable
++  var ariaSelected = isSelectable ? {
++    'aria-selected': !!selected
+@@ -328 +328 @@
+-    "aria-expanded": isLeaf ? undefined : expanded,
++    "aria-expanded": memoizedIsLeaf ? undefined : expanded,
+diff --git a/lib/NodeList.js b/lib/NodeList.js
+--- a/lib/NodeList.js
++++ b/lib/NodeList.js
+@@ -73,4 +73,8 @@
+ }
++function getNodeLabel(item) {
++  var label = item.data['aria-label'] || item.data.label || item.title;
++  return typeof label === 'string' ? label : String(item.data.key);
++}
+ function getAccessibilityPath(item) {
+-  var path = String(item.data.key);
++  var path = getNodeLabel(item);
+   var current = item;
+@@ -78,3 +82,3 @@
+     current = current.parent;
+-    path = "".concat(current.data.key, " > ").concat(path);
++    path = "".concat(getNodeLabel(current), " > ").concat(path);
+   }
+@@ -229,3 +233,3 @@
+     onChange: noop,
+-    "aria-label": "for screen reader"
++    "aria-label": domProps["aria-label"] || "for screen reader"
+   })), /*#__PURE__*/React.createElement("div", {
+diff --git a/lib/TreeNode.js b/lib/TreeNode.js
+--- a/lib/TreeNode.js
++++ b/lib/TreeNode.js
+@@ -329,2 +329,2 @@
+-  var ariaSelected = selectable !== undefined ? {
+-    'aria-selected': !!selectable
++  var ariaSelected = isSelectable ? {
++    'aria-selected': !!selected
+@@ -335 +335 @@
+-    "aria-expanded": isLeaf ? undefined : expanded,
++    "aria-expanded": memoizedIsLeaf ? undefined : expanded,

@@ -1,9 +1,8 @@
-import { ConsoleTabs, DraftRouteGuard, useConfirmAction, useDraftNavigationGuard, usePageFeedback, useRequestEpoch, useSubmissionLock } from '@saasforge/platform-console';
+import { ConsoleTabs, ConsoleTree, type ConsoleTreeNode, DraftRouteGuard, useConfirmAction, useDraftNavigationGuard, usePageFeedback, useRequestEpoch, useSubmissionLock } from '@saasforge/platform-console';
 
 import { IamDetailHeader } from '../IamDetailHeader';
 import { userTypeName } from '../IamPresentation';
-import { Alert, Button, Card, Checkbox, Space, Tag, Tree, Typography} from 'antd';
-import type { DataNode } from 'antd/es/tree';
+import { Alert, Button, Card, Checkbox, Space, Tag, Typography } from 'antd';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Key, Ref } from 'react';
 
@@ -221,8 +220,8 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
     );
   }
 
-  function permissionTreeData(): DataNode[] {
-    const directories = new Map<string, { title: string; key: string; children: DataNode[] }>();
+  function permissionTreeData(): ConsoleTreeNode[] {
+    const directories = new Map<string, { title: string; key: string; children: ConsoleTreeNode[] }>();
 
     menuGroups.forEach((group) => {
       const directory = directories.get(group.directoryName) ?? {
@@ -238,19 +237,21 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
     return Array.from(directories.values());
   }
 
-  function toMenuTreeNode(group: RolePermissionMenuGroup): DataNode {
+  function toMenuTreeNode(group: RolePermissionMenuGroup): ConsoleTreeNode {
     const binding = resolveMenuBinding(group, permissionByCode);
     const { checked, partial: indeterminate, canToggle } = menuBindingState(binding, selectedPermissionIdSet, permissionByCode);
     const children = [
       ...binding.childBindings.map((childBinding) => toMenuTreeNode(childBinding.group)),
       ...binding.actionPermissions.map((permission) => ({
         key: `permission:${group.menuKey}:${permission.permissionId}`,
+        label: permission.permissionName,
         title: renderPermission(permission, permission.permissionName, actionInherited(permission, selectedPermissionIdSet, permissionByCode))
       }))
     ];
 
     return {
       key: `menu:${group.menuKey}`,
+      label: group.menuName,
       title: (
         <Space direction="vertical" size={4}>
           <Checkbox
@@ -326,11 +327,10 @@ function RoleDetailContent({ role, area, canManageRole, canGrantRole, onBack, na
                   {permissionsError === 'forbidden' && <Alert type="info" showIcon message="无权读取功能权限目录，仍可单独核对数据范围。" />}
                   {permissionsError === 'failed' && <Alert type="error" showIcon message="角色功能权限加载失败，请重试。" />}
                   {permissionsLoading ? <Typography.Text type="secondary">正在加载权限...</Typography.Text> : !permissionsError && (
-                    <Tree
-                      motion={false}
+                    <ConsoleTree
+                      aria-label="角色功能权限"
                       expandedKeys={expandedKeys}
                       onExpand={setExpandedKeys}
-                      blockNode
                       selectable={false}
                       treeData={permissionTreeData()}
                     />

@@ -38,11 +38,10 @@ import {
   Space,
   Table,
   Tag,
-  Tree,
-  Typography} from 'antd';
+  Typography } from 'antd';
 import type { InputProps, InputRef } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import type { DataNode } from 'antd/es/tree';
+import { ConsoleTree, type ConsoleTreeNode } from '../../shared/design/ConsoleTree';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -975,7 +974,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
     );
   }
 
-  function permissionTreeData(): DataNode[] {
+  function permissionTreeData(): ConsoleTreeNode[] {
     const modules = new Map<string, Map<string, IamPermission[]>>();
     for (const permission of availablePermissions) {
       const moduleCode = moduleCodeOf(permission);
@@ -992,6 +991,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
         .flatMap(effectivePermissionCodesForResource);
       return {
         key: `module:${moduleCode}`,
+        label: `${moduleCode} 模块`,
         title: renderPermissionGroupCheckbox(
           moduleCode,
           `${moduleCode} 模块`,
@@ -1003,6 +1003,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
           const actionPermissions = permissions.filter((permission) => !isWildcardPermission(permission));
           return {
             key: `resource:${resourceCode}`,
+            label: wildcardPermission?.permissionName ?? resourceCode,
             title: renderPermissionGroupCheckbox(
               wildcardPermission
                 ? renderPermissionLabel(
@@ -1016,6 +1017,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
             ),
             children: actionPermissions.map((permission) => ({
               key: `permission:${permission.permissionCode}`,
+              label: permission.permissionName,
               title: renderPermission(permission)
             }))
           };
@@ -1328,9 +1330,8 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
             <Empty description="当前用户暂无可用于 API Key 的权限" />
           ) : (
             <div style={{ maxHeight: 420, overflow: 'auto' }}>
-              <Tree
-                motion={false}
-                blockNode
+              <ConsoleTree
+                aria-label="API Key 权限"
                 defaultExpandAll
                 selectable={false}
                 treeData={permissionTreeData()}

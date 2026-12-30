@@ -900,3 +900,40 @@ test('授权树快速收起再展开模块，保留已选动作及草稿', async
   await expect(read).not.toBeChecked();
   await expect(view).toBeChecked();
 });
+
+test('账号安全权限树键盘折叠展开，空格勾选不触发提交，取消后清空选择', async ({ homePage: page }) => {
+  await page.locator('button[title="常飞"]').click();
+  await page.getByRole('menuitem', { name: '账号安全' }).click();
+  const create = page.getByRole('button', { name: '新建 API Key' });
+  const form = page.getByRole('dialog', { name: '新建 API Key' });
+  const scope = page.getByRole('dialog', { name: '配置 API Key 权限' });
+  const tree = scope.getByRole('tree', { name: 'API Key 权限' });
+  const keyboard = scope.getByRole('textbox', { name: 'API Key 权限' });
+  const first = tree.getByRole('treeitem').first();
+  const group = first.getByRole('checkbox');
+  const open = async () => {
+    await create.click();
+    await form.locator('#api-key-name').fill('权限树检查');
+    await form.getByRole('button', { name: '确定', exact: true }).click();
+    await expect(first).toHaveAttribute('aria-expanded', 'true');
+    await expect(group).not.toBeChecked();
+  };
+  await open();
+  await keyboard.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(scope.locator('[aria-live="assertive"]')).toHaveText((await group.getAttribute('aria-label'))!);
+  await page.keyboard.press('Enter');
+  await expect(first).toHaveAttribute('aria-expanded', 'false');
+  await expect(group).not.toBeChecked();
+  await page.keyboard.press('Space');
+  await expect(group).toBeChecked();
+  await page.keyboard.press('ArrowRight');
+  await expect(first).toHaveAttribute('aria-expanded', 'true');
+  await expect(tree.getByRole('treeitem').nth(1).getByRole('checkbox')).toBeChecked();
+  await scope.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(scope).toBeHidden();
+  await expect(page.getByRole('dialog', { name: '保存 API Key' })).toHaveCount(0);
+  await open();
+  await page.keyboard.press('Escape');
+  await expect(scope).toBeHidden();
+});

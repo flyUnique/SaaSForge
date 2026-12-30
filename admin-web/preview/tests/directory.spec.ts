@@ -620,3 +620,74 @@ test('业务后台退出前确认未保存的角色权限，继续编辑后保�
   await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('键盘移动组织树和角色权限树，展开、收起和勾选反馈对应可见名称', async ({ homePage: page }) => {
+  await openMenu(page, '/rbac');
+  const main = page.locator('main');
+  const sidebar = main.getByRole('complementary', { name: '组织架构' });
+  const keyboard = sidebar.getByRole('textbox', { name: '组织架构' });
+  const tree = sidebar.getByRole('tree', { name: '组织架构' });
+  const root = tree.getByRole('treeitem', { name: '总部', exact: true });
+  await expect(root).toHaveAttribute('aria-expanded', 'true');
+  await keyboard.focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowLeft');
+  await expect(root).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  await expect(sidebar.locator('[aria-live="assertive"]')).toHaveText('总部 > 产品部');
+  await page.keyboard.press('Enter');
+  const product = tree.getByRole('treeitem', { name: '产品部', exact: true });
+  await expect(product).toHaveAttribute('aria-selected', 'true');
+  await expect(product).not.toHaveAttribute('aria-expanded', /.+/);
+  await expect(root).toHaveAttribute('aria-selected', 'false');
+  await expect(main.locator('tr[data-row-key]:visible')).toHaveCount(7);
+
+  await main.getByRole('tab', { name: '角色管理' }).click();
+  await main.locator('tr[data-row-key]:visible').filter({ hasText: 'MEMBER' }).getByText('配置权限').click();
+  const permission = main.getByRole('tree', { name: '角色功能权限' });
+  const overview = permission.getByRole('treeitem', { name: '概览', exact: true });
+  const field = main.getByRole('textbox', { name: '角色功能权限' });
+  await field.focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(overview).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(main.locator('[aria-live="assertive"]')).toHaveText('概览 > 数据驾驶舱');
+  const grant = permission.getByRole('checkbox', { name: '数据驾驶舱', exact: true });
+  await expect(grant).not.toBeChecked();
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  await expect(grant).toBeChecked();
+  await expect(field).toBeFocused();
+  await expect(main.getByRole('button', { name: '保存功能权限' })).toBeEnabled();
+  await page.keyboard.press('Space');
+  await expect(grant).not.toBeChecked();
+  await expect(main.getByRole('button', { name: '保存功能权限' })).toBeDisabled();
+});
+
+test('窄屏角色授权键盘移到长目录的首尾时，当前权限始终可见', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/rbac');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '角色管理' }).click();
+  await main.locator('tr[data-row-key]:visible').filter({ hasText: 'MEMBER' }).getByText('配置权限').click();
+  await page.setViewportSize({ width: 320, height: 568 });
+  const tree = main.getByRole('tree', { name: '角色功能权限' });
+  for (const name of ['系统与权限', '流程与任务', '账号安全', '定时任务']) {
+    await tree.getByRole('treeitem', { name, exact: true }).locator('.ant-tree-switcher').click();
+  }
+  const items = tree.getByRole('treeitem');
+  const count = await items.count();
+  expect(count).toBeGreaterThan(20);
+  const field = main.getByRole('textbox', { name: '角色功能权限' });
+  await field.focus();
+  for (let i = 0; i < count; i++) await page.keyboard.press('ArrowDown');
+  await expect(items.last()).toHaveClass(/ant-tree-treenode-active/);
+  await expect(items.last()).toBeInViewport({ ratio: 0.98 });
+  await expect(items.last()).toHaveCSS('outline-style', 'solid');
+  for (let i = 1; i < count; i++) await page.keyboard.press('ArrowUp');
+  await expect(items.first()).toHaveClass(/ant-tree-treenode-active/);
+  await expect(items.first()).toBeInViewport({ ratio: 0.98 });
+  await expect(field).toBeFocused();
+});

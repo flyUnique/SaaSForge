@@ -121,6 +121,11 @@
 .console-skip-link { position: fixed; left: 8px; top: -80px; z-index: 2000; padding: 12px 16px; background: white; color: #1a1a1a; border: 2px solid #87620a; }
 .console-skip-link:focus { top: 8px; }
 :where(button, a, input, textarea, select, [tabindex]):focus-visible { outline: 2px solid #87620a; outline-offset: 2px; }
+.console-tree.ant-tree-focused .ant-tree-treenode-active {
+  outline: 2px solid #87620a;
+  outline-offset: -2px;
+  scroll-margin-block: 4px;
+}
 /* Enabling a primary action must swap text and fill together, even during a retry. */
 .admin-layout .ant-btn.ant-btn-primary { transition-property: box-shadow, transform; }
 .console-navigation-drawer__body { display: flex; flex-direction: column; height: 100%; background: #ffffff; }

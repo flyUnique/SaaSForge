@@ -1,8 +1,8 @@
 import { isAccountConflict, renderIamStatus } from '../IamPresentation';
 import { useListPosition } from '../useListPosition';
-import { MoreOutlined } from '@ant-design/icons';
+import { CaretDownFilled, MoreOutlined } from '@ant-design/icons';
 import {
-  ConsolePagination, ResponsiveTable, resourceSelectMenu, useEditorInteraction, usePagedOptions, usePageFeedback, usePageRequest,
+  ConsolePagination, ConsoleTree, ResponsiveTable, resourceSelectMenu, useEditorInteraction, usePagedOptions, usePageFeedback, usePageRequest,
   useRequestEpoch, useSubmissionLock
 } from '@saasforge/platform-console';
 import {
@@ -21,7 +21,6 @@ import {
   Space,
   Spin,
   Tag,
-  Tree,
   TreeSelect,
   Typography
 } from 'antd';
@@ -411,6 +410,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
         <Flex align="center" gap={8} className="organization-management__scope">
           <TreeSelect<string>
             aria-label="选择组织"
+            switcherIcon={<CaretDownFilled aria-hidden />}
             placeholder={!orgError && !orgLoading && orgUnits.length === 0 ? '暂无组织' : '选择组织'}
             value={scopeOrgId}
             loading={orgLoading}
@@ -433,9 +433,8 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
           </Flex>
           <Spin spinning={orgLoading}>
             <div className="organization-management__tree">
-              {orgUnits.length > 0 ? <Tree
-                motion={false}
-                blockNode
+              {orgUnits.length > 0 ? <ConsoleTree
+                aria-label="组织架构"
                 expandedKeys={expanded}
                 onExpand={keys => setExpanded(keys.map(String))}
                 selectedKeys={scopeOrgId ? [scopeOrgId] : []}
