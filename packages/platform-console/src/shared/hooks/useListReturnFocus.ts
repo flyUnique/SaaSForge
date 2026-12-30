@@ -17,6 +17,8 @@ export function useListReturnFocus(root: RefObject<HTMLElement>, session: string
     if (!main) return;
     const doc = main.ownerDocument;
     const destination = source.location.pathname + source.location.search;
+    // Several list entries can open the same management route.
+    const entryKey = source.location.state?.returnEntryKey;
     const observer = new MutationObserver(findLink);
     const interactions = ['focusin', 'pointerdown', 'keydown', 'wheel'] as const;
     function stop() {
@@ -29,7 +31,7 @@ export function useListReturnFocus(root: RefObject<HTMLElement>, session: string
       stop();
       if (doc.activeElement !== main && doc.activeElement !== doc.body) return;
       const link = Array.from(links).find(item => item.dataset.listEntry === destination &&
-        !item.closest('[hidden], [inert], [aria-hidden="true"]'));
+        item.dataset.listEntryKey === entryKey && !item.closest('[hidden], [inert], [aria-hidden="true"]'));
       if (!link) return;
       link.focus({ preventScroll: true });
       link.scrollIntoView?.({ block: 'center', inline: 'nearest' });

@@ -1557,6 +1557,12 @@ test('看板跨环境发布按三张图表合并共享依赖，应用结果可�
   await expect(page).toHaveURL(/#\/platform\/bi\/dashboards$/);
   const dashboard = main.locator('tr[data-row-key="1"]');
   await expect(dashboard).toContainText('已发布版本');
+  await page.goBack();
+  await expect(rows).toHaveCount(3);
+  const source = results.getByRole('link', { name: '管理 SALES', exact: true });
+  await expect(source).toBeFocused();
+  await expect(source).toBeInViewport();
+  await source.press('Enter');
   await dashboard.getByText('版本历史', { exact: true }).click();
   await expect(dialog.locator('.metadata-version-list li').filter({ hasText: '当前生效' })).toContainText('版本 2');
   await page.keyboard.press('Escape');
@@ -1713,6 +1719,19 @@ test('订单看板同码指标和图表分别确认、独立撤选，发布后�
   await expect(metricRow.getByRole('button', { name: '版本历史' })).toBeFocused();
   await page.goBack();
   await expect(main.getByRole('tab', { name: '发布结果' })).toHaveAttribute('aria-selected', 'true');
+  await expect(manage('指标')).toBeFocused();
+  await expect(manage('指标')).toBeInViewport();
+
+  // Both metrics open the same catalog. Returning should reveal the actual card, even below the fold.
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: 780 });
+  const quantity = results.getByRole('link', { name: '管理 QUANTITY', exact: true });
+  await quantity.click();
+  await expect(main.getByRole('tab', { name: '指标', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.goBack();
+  await expect(quantity).toBeFocused();
+  await expect(quantity).toBeInViewport();
+  await page.setViewportSize(desktop);
   await manage('图表').click();
   await expect(page).toHaveURL(/#\/platform\/bi\/charts$/);
   const row = main.locator('tr[data-row-key]').filter({ hasText: code });

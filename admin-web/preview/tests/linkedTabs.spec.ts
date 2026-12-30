@@ -91,9 +91,9 @@ test('研发租户从待配置发布依赖新开数据接入，提交并审批�
   const opened = page.waitForEvent('popup');
   await main.getByRole('link', { name: '去配置数据源' }).click();
   const child = await opened;
-  await expect(child).toHaveURL(/#\/platform\/bi\/data-exchange$/);
+  await expect(child).toHaveURL(/#\/platform\/bi\/data-exchange\?tab=data-sources$/);
   await expect(child.getByText('研发租户', { exact: true }).first()).toBeVisible();
-  await child.getByRole('tab', { name: '数据源管理' }).click();
+  await expect(child.getByRole('tab', { name: '数据源管理' })).toHaveAttribute('aria-selected', 'true');
   await child.getByText('创建默认数据源并提交审核').click();
   const db = child.locator('main tr[data-row-key]:visible').filter({ hasText: 'CURRENT_APP_DB' });
   await expect(db).toContainText('待审核新版本');

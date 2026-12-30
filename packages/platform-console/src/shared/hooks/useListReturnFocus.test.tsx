@@ -16,14 +16,18 @@ function View({ session, target, restore }: { session: string; target?: string; 
   return <main tabIndex={-1} ref={root}>
     {pathname === '/list' ? <>
       <input aria-label="筛选" />
-      {target && <Link to={target} data-list-entry={target}>查看</Link>}
+      {target && <>
+        <Link to={target} data-list-entry={target}>查看</Link>
+        <Link to={target} data-list-entry={target} data-list-entry-key="metric-1">第一项</Link>
+        <Link to={target} data-list-entry={target} data-list-entry-key="metric-2">第二项</Link>
+      </>}
     </> : <Link to={list} state={{ restoreListLink: restore }}>返回</Link>}
   </main>;
 }
 
-function open(restore = true, returnTo = list) {
+function open(restore = true, returnTo = list, returnEntryKey?: string) {
   const view = (session: string, target?: string) =>
-    <MemoryRouter initialEntries={[{ pathname: '/item/26', search: '?scope=APP', state: { returnTo } }]}>
+    <MemoryRouter initialEntries={[{ pathname: '/item/26', search: '?scope=APP', state: { returnTo, returnEntryKey } }]}>
       <View session={session} target={target} restore={restore} />
     </MemoryRouter>;
   const { rerender } = render(view('first'));
@@ -53,3 +57,16 @@ it.each(['session', 'query', 'menu', 'missing', 'pointer', 'keyboard', 'moved'])
     expect(screen.getByText('查看')).not.toHaveFocus();
   }
 );
+
+it('restores the actual row when several links share a management route', async () => {
+  const load = open(true, list, 'metric-2');
+  load();
+  await waitFor(() => expect(screen.getByText('第二项')).toHaveFocus());
+});
+
+it('does not focus another resource when the original row no longer exists', async () => {
+  const load = open(true, list, 'removed');
+  load();
+  await screen.findByText('第二项');
+  expect(screen.getByRole('main')).toHaveFocus();
+});
