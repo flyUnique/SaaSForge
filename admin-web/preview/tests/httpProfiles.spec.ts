@@ -1,5 +1,5 @@
 import { expect, type Page, type Locator } from '@playwright/test';
-import { expectObjectTitle, test, openMenu, choose } from './console';
+import { expectObjectTitle, test, openMenu, choose, mockClipboard } from './console';
 
 function button(parent: Page | Locator, name: string) {
   return parent.getByRole('button', { name, exact: true });
@@ -302,4 +302,73 @@ test('端点超时拒绝越界与小数，取消保留原值，保存整数边�
   await expect(row).toContainText('300 秒');
   await edit();
   await expect(timeout).toHaveValue('300');
+});
+
+for (const width of [1280, 1024, 820, 390]) {
+  test('端点地址完整显示并可手动全选复制，重试只使用当前行地址 ' + width, async ({ consolePage: page }) => {
+    const copy = await mockClipboard(page, true);
+    await openMenu(page, '/platform/http-endpoint-profiles');
+    await page.setViewportSize({ width, height: 844 });
+    const main = page.locator('main');
+    const address = 'https://billing.example.com',
+      notify = 'https://notify.example.com';
+    const row = (label: string) => main.getByRole('row').or(main.getByRole('article')).filter({ hasText: label });
+    const first = row('billing-api');
+    const value = first.getByText(address, { exact: true });
+    await expect(value).toBeVisible();
+    const trigger = button(first, '复制地址');
+    if (width === 1280) {
+      const cell = first.getByRole('cell').filter({ hasText: address });
+      await expect(cell).toBeVisible();
+      expect(await value.evaluate((el) => el.getClientRects().length)).toBe(1);
+      expect(await trigger.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(
+        await value.evaluate((el) => el.getBoundingClientRect().bottom)
+      );
+    }
+    await trigger.click({ timeout: 3200 });
+    const manual = first.getByRole('textbox', { name: '地址', exact: true });
+    await expect(manual).toHaveValue(address);
+    await expect(trigger).toBeFocused();
+    await trigger.press('Tab');
+    await expect(manual).toBeFocused();
+    await expect(manual).toBeInViewport({ ratio: 0.98 });
+    expect(await manual.evaluate((e: HTMLInputElement) => [e.selectionStart, e.selectionEnd])).toEqual([
+      0,
+      address.length
+    ]);
+    await copy(first, '复制地址', address);
+    await expect(manual).toBeHidden();
+    await copy(row('notification-api'), '复制地址', notify);
+    expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  });
+}
+
+test('端点更换为长路径后卡片和表格均可查看、全选和复制完整新地址', async ({ consolePage: page }) => {
+  const { dialog, edit, save } = await billing(page);
+  const address = 'https://billing.example.invalid/integrations/' + 'long-connection'.repeat(8) + '/callback';
+  await edit();
+  await dialog.getByLabel('Base URL').fill(address);
+  await save();
+  await expect(dialog).toBeHidden();
+  const copy = await mockClipboard(page, true);
+  for (const width of [360, 1440]) {
+    await page.setViewportSize({ width, height: 820 });
+    const main = page.locator('main');
+    const record = main.getByRole(width === 360 ? 'article' : 'row').filter({ hasText: 'billing-api' });
+    const text = record.getByText(address, { exact: true });
+    await expect(text).toBeVisible();
+    await expect.poll(() => record.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    const copyButton = button(record, '复制地址');
+    if (width === 360) {
+      await copyButton.click();
+      const manual = record.getByRole('textbox', { name: '地址' });
+      await expect(manual).toHaveValue(address);
+      await copyButton.press('Tab');
+      await expect(manual).toBeFocused();
+      expect(await manual.evaluate((input: HTMLInputElement) => input.selectionEnd)).toBe(address.length);
+    }
+    await copy(record, '复制地址', address);
+    await expect(record.getByRole('button', { name: '已复制' })).toBeVisible();
+    await expect(dialog).toBeHidden();
+  }
 });

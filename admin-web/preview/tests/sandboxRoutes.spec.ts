@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { holdRequest } from './mockTransport';
-import { choose, currentTenantLabel, openMenu, selectMenu, switchTenant, test } from './console';
+import { choose, currentTenantLabel, mockClipboard, openMenu, selectMenu, switchTenant, test } from './console';
 
 const local = 'http://127.0.0.1:18088';
 const remote = 'https://sandbox.example.invalid';
@@ -349,3 +349,33 @@ test('执行路由的校验和测试连接只冻结其他控件，键盘可留�
   await expect(form).toBeHidden();
   await expect(page.locator('main').getByRole('row').filter({ hasText: 'keyboard-route' })).toHaveCount(1);
 });
+
+for (const width of [1280, 360]) {
+  test('新建执行路由可复制绑定模板摘要，受限时可手动全选，关闭后焦点归还 ' + width, async ({ consolePage: page }) => {
+    const copy = await mockClipboard(page, true);
+    const { form, trigger } = await openRoutes(page);
+    await page.setViewportSize({ width, height: 822 });
+    const value = form.getByText(/^sha256:[a-f0-9]{64}$/).first();
+    await expect(value).toBeVisible();
+    const digest = await value.innerText();
+    const copyButton = form.getByRole('button', { name: '复制绑定模板摘要', exact: true });
+    await copyButton.click({ timeout: 3400 });
+    const manual = form.getByRole('textbox', { name: '绑定模板摘要', exact: true });
+    await expect(manual).toHaveValue(digest);
+    await copyButton.press('Tab');
+    await expect(manual).toBeFocused();
+    await expect(manual).toBeInViewport({ ratio: 0.98 });
+    expect(await manual.evaluate((e: HTMLInputElement) => [e.selectionStart, e.selectionEnd])).toEqual([
+      0,
+      digest.length
+    ]);
+    await copy(form, '复制绑定模板摘要', digest);
+    await expect(manual).toBeHidden();
+    await expect(form).toContainText('应用共享 / base / v1');
+    const body = form.locator('.ant-drawer-body');
+    expect(await body.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await form.getByRole('button', { name: '关闭编辑', exact: true }).click();
+    await expect(form).toBeHidden();
+    await expect(trigger).toBeFocused();
+  });
+}

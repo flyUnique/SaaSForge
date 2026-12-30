@@ -114,11 +114,11 @@ function ProfilePanel({ canRead, canWrite, canUseMaterial, canPrivate }: ReturnT
   }
   const columns: ColumnsType<HttpEndpointProfile> = [
     { title: 'HTTP 端点', key: 'name', render: (_, profile) => <Space direction="vertical" size={0}><Typography.Text strong>{profile.profileName}</Typography.Text><Typography.Text type="secondary">{profile.profileCode}</Typography.Text></Space> },
-    { title: '地址', dataIndex: 'baseUrl', ellipsis: true, render: value => <CopyableText label="地址" value={value} /> },
-    { title: '方法', key: 'methods', render: (_, profile) => profile.allowedMethods.join(' / ') },
-    { title: '状态', dataIndex: 'enabled', render: enabled => <StatusTag tone={enabled ? 'success' : 'default'}>{enabled ? '启用' : '停用'}</StatusTag> },
-    { title: '超时', key: 'timeout', render: (_, profile) => `${profile.timeoutSeconds} 秒` },
-    { title: '操作', key: 'actions', fixed: 'right', render: (_, profile) => canWrite ? <Space>
+    { title: '地址', dataIndex: 'baseUrl', width: 280, render: value => <CopyableText label="地址" value={value} /> },
+    { title: '方法', key: 'methods', width: 120, render: (_, profile) => profile.allowedMethods.join(' / ') },
+    { title: '状态', dataIndex: 'enabled', width: 88, render: enabled => <StatusTag tone={enabled ? 'success' : 'default'}>{enabled ? '启用' : '停用'}</StatusTag> },
+    { title: '超时', key: 'timeout', width: 96, render: (_, profile) => `${profile.timeoutSeconds} 秒` },
+    { title: '操作', key: 'actions', width: 232, fixed: 'right', render: (_, profile) => canWrite ? <Space>
       <Button type="link" disabled={!profile.enabled || !canUseMaterial} onClick={() => setInvoking(profile)}>异步调用</Button>
       <Button type="link" disabled={profile.allowPrivateNetwork && !canPrivate} onClick={() => edit(profile)}>编辑</Button>
       <ActionPopconfirm title={`确认${profile.enabled ? '停用' : '启用'}该 HTTP 端点？`} okText="确认" cancelText="取消" onConfirm={() => changeStatus(profile)}>
