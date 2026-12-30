@@ -86,7 +86,15 @@ function RevisionTargets({ revisionId, mode, disabled, onChange, onForbidden, in
   const [baseline, setBaseline] = useState<FileParseDebugTargetSelection | null>(null);
   const [withBaseline, setWithBaseline] = useState(false);
   const baselineEnabled = mode === 'PARSE_COMPARE' || withBaseline;
-  useEffect(() => { setCandidate(initialCandidate ?? null); }, [initialCandidate]);
+  // Applying a saved draft again must also discard any manually chosen profile and templates.
+  const applied = useRef(initialCandidate);
+  const [candidatePickerKey, setCandidatePickerKey] = useState(0);
+  useEffect(() => {
+    if (applied.current === initialCandidate) return;
+    applied.current = initialCandidate;
+    setCandidate(initialCandidate ?? null);
+    setCandidatePickerKey(value => value + 1);
+  }, [initialCandidate]);
   useEffect(() => {
     if (!baselineEnabled) setBaseline(null);
   }, [baselineEnabled]);
@@ -104,7 +112,7 @@ function RevisionTargets({ revisionId, mode, disabled, onChange, onForbidden, in
   const baselineChanged = useCallback((next: FileParseDebugTargetSelection | null) => setBaseline(next), []);
   return <Space direction="vertical" style={{ width: '100%' }}>
     {candidate && <Alert type="info" message="已选择候选配置版本" description={`版本 ${candidate.versionId} · CAS ${candidate.rowVersion} · 内容摘要 ${candidate.contentHash}`} />}
-    <GoldenTargetPicker side="CANDIDATE" mode={mode} onChange={candidateChanged} disabled={disabled} onForbidden={onForbidden} />
+    <GoldenTargetPicker key={candidatePickerKey} side="CANDIDATE" mode={mode} onChange={candidateChanged} disabled={disabled} onForbidden={onForbidden} />
     {mode === 'RULE_REPLAY' && <Checkbox checked={withBaseline} disabled={disabled} onChange={event => { setWithBaseline(event.target.checked); setBaseline(null); }}>添加可选基线</Checkbox>}
     {baselineEnabled && !baseline && <Typography.Text type="secondary">请选择基线配置版本后再提交。</Typography.Text>}
     {baselineEnabled && <GoldenTargetPicker side="BASELINE" mode={mode} onChange={baselineChanged} disabled={disabled} onForbidden={onForbidden} />}

@@ -372,12 +372,21 @@ function WorkbenchSession({
       setDraftOpen(true);
       return;
     }
+    setSelectionError(undefined);
     setRevisions([workingRevision]);
     setCandidateOverrides(
-      target ? { [workingRevision.revisionId]: target } : {}
+      target ? { [workingRevision.revisionId]: { ...target } } : {}
     );
     setSettings({ open: true });
   }
+  const selectionWarning = selectionError && (
+    <Alert
+      type="warning"
+      message={selectionError}
+      closable
+      onClose={() => setSelectionError(undefined)}
+    />
+  );
   return (
     <section
       className="golden-workbench"
@@ -412,14 +421,7 @@ function WorkbenchSession({
         <Space wrap style={{ marginTop: 8 }}>{profileEntry.error && canReadProfile && <Button disabled={navigationBlocked} onClick={profileEntry.reload}>重新核对版本</Button>}
           {profileEntry.target && <Button disabled={navigationBlocked} onClick={() => setSection('cases')}>选择 Golden 样本</Button>}
           {props.onClearProfileEntry && <Button disabled={navigationBlocked} onClick={props.onClearProfileEntry}>清除入口目标</Button>}</Space></div>}
-      {selectionError && (
-        <Alert
-          type="warning"
-          message={selectionError}
-          closable
-          onClose={() => setSelectionError(undefined)}
-        />
-      )}
+      {!settings.open && selectionWarning}
       {acceptedRunId && (
         <Alert
           type="success"
@@ -627,6 +629,7 @@ function WorkbenchSession({
             </Button>
           }
         >
+          {settings.open && selectionWarning}
           <GoldenRunComposer
             revisions={revisions}
             canExecute={
@@ -640,13 +643,21 @@ function WorkbenchSession({
               setSettings({ open: false, returnTo: () => reviewSubmission.current });
               if (canRead) openResult({ runId: run.runId, side: 'CANDIDATE' });
             }}
-            onRemove={(id) =>
+            onRemove={(id) => {
+              setSelectionError(undefined);
               setRevisions((current) =>
                 current.filter((item) => item.revisionId !== id)
-              )
-            }
+              );
+              setCandidateOverrides((current) => {
+                if (!current[id]) return current;
+                const next = { ...current };
+                delete next[id];
+                return next;
+              });
+            }}
             onLocked={(value) => {
               setLocked(value);
+              setSelectionError(undefined);
               if (!value) setAcceptedRunId(undefined);
             }}
             onPendingChange={setPending}

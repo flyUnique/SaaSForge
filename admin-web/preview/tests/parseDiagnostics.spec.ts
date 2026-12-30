@@ -1160,3 +1160,98 @@ for (const width of [390, 1280]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   });
 }
+
+async function savedEvaluation(page: Page) {
+  const main = await replayResult(page);
+  const inspector = main.getByRole('complementary', { name: '字段规则与来源' });
+  await inspector.getByRole('tab', { name: '规则' }).click();
+  await inspector.getByRole('button', { name: '编辑候选配置草稿' }).click();
+  const dialog = page.getByRole('dialog', { name: /编辑候选配置草稿/ });
+  await dialog.getByRole('button', { name: '创建配置草稿' }).click();
+  const pages = dialog.getByLabel('最大页数');
+  await expect(pages).toHaveValue('20');
+  await pages.fill('39');
+  await dialog.getByRole('button', { name: '保存草稿', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: '校验已保存草稿' })).toBeEnabled();
+  await dialog.getByRole('button', { name: '返回工作区' }).click();
+  await expect(dialog).toBeHidden();
+  const apply = main.getByRole('button', { name: '用于当前样本的新评估' });
+  await apply.click();
+  const settings = page.getByRole('dialog', { name: '运行设置与提交' });
+  await expect(settings).toContainText('已选择候选配置版本');
+  await expect(settings).toContainText('Golden 6102');
+  const submit = settings.getByRole('button', { name: '提交评估' });
+  await expect(submit).toBeEnabled();
+  return { settings, main, submit, apply };
+}
+
+async function submitSavedEvaluation(
+  page: Page,
+  { main, settings, submit }: Awaited<ReturnType<typeof savedEvaluation>>
+) {
+  const target = await settings.getByText(/^版本 \d+ · CAS \d+ · 内容摘要/).innerText();
+  await submit.click();
+  await expect(settings).toBeHidden();
+  await main.getByRole('button', { name: '运行详情' }).click();
+  const detail = page.getByRole('dialog', { name: /运行详情 ·/ });
+  await detail.getByText('冻结来源与配置', { exact: true }).click();
+  await expect(detail).toContainText('草稿快照');
+  await expect(detail.getByRole('row').filter({ hasText: '草稿快照' })).toContainText(target.split(' ')[1]);
+}
+
+test('已保存候选草稿只用于当前样本的新评估，提交后冻结详情可查看选定草稿', async ({ consolePage: page }) => {
+  await submitSavedEvaluation(page, await savedEvaluation(page));
+});
+
+test('移除显式使用草稿的版本后从样本库重新加入，不恢复已移除的草稿选择', async ({ consolePage: page }) => {
+  const { main, settings, submit } = await savedEvaluation(page);
+  await settings.getByRole('button', { name: '移除版本 6102' }).click();
+  await expect(settings).toContainText('选中 0 / 100');
+  await settings.getByRole('button', { name: '返回工作区' }).click();
+  await expect(settings).toBeHidden();
+  await main.getByRole('tab', { name: '样本库', exact: true }).click();
+  await main.getByRole('button', { name: '查看样本 doc-review' }).click();
+  await page.getByRole('button', { name: '查看样本版本 1' }).click();
+  await page.getByRole('button', { name: '加入运行选择' }).click();
+  await expect(settings).toContainText('Golden 6102');
+  await expect(submit).toBeDisabled({ timeout: 2500 });
+  await expect(settings).not.toContainText('已选择候选配置版本');
+});
+
+test('已受理后再用候选草稿，在运行抽屉内提示先解冻，新评估清理过期提示', async ({ consolePage: page }) => {
+  const { main, settings, submit, apply } = await savedEvaluation(page);
+  await submit.click();
+  await expect(settings).toBeHidden();
+  await expect(main).toContainText('已受理运行');
+  await expect(apply).toBeEnabled();
+  await apply.click();
+  const notice = '当前命令已冻结，请先在运行设置中明确开始新的评估。';
+  await expect(settings).toContainText(notice, { timeout: 2400 });
+  await settings.getByRole('button', { name: '明确开始新的评估' }).click();
+  await expect(settings).not.toContainText(notice);
+  await expect(settings).not.toContainText('已受理 Run');
+  await settings.getByRole('button', { name: '返回工作区' }).click();
+  await expect(settings).toBeHidden();
+  await expect(main).not.toContainText(notice);
+  await expect(apply).toBeFocused();
+  await apply.press('Enter');
+  await expect(settings).toContainText('已选择候选配置版本');
+  await expect(submit).toBeEnabled();
+});
+
+test('手动改选发布版本后再次点使用已保存草稿，应恢复草稿并移除旧目标标记', async ({ consolePage: page }) => {
+  const form = await savedEvaluation(page);
+  const { settings, apply, submit } = form;
+  const candidate = settings.getByText(/^版本 \d+ · CAS \d+ · 内容摘要/);
+  const saved = await candidate.innerText();
+  await settings.getByRole('button', { name: '候选 Profile ' + demo }).click();
+  await settings.getByRole('button', { name: '候选 PUBLISHED 1 · ID 301' }).click();
+  await expect(candidate).toContainText('版本 301');
+  await settings.getByRole('button', { name: '返回工作区' }).click();
+  await expect(settings).toBeHidden();
+  await apply.click();
+  await expect(candidate).toHaveText(saved, { timeout: 2500 });
+  await expect(settings).not.toContainText('已选 PUBLISHED / 301');
+  await expect(submit).toBeEnabled();
+  await submitSavedEvaluation(page, form);
+});
