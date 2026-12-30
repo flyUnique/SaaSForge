@@ -1,10 +1,11 @@
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
+import { useActionGroupFocus } from '../../../shared/hooks/useActionGroupFocus';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { usePageFeedback } from '../../../shared/design/usePageFeedback';
 
-import { Alert, Button, Card, Descriptions, Input, Space, Tag } from 'antd';
+import { Alert, Button, Card, Descriptions, Flex, Input, Space, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import type { ComponentRef, Key } from 'react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -25,6 +26,7 @@ import {
 } from '../../../shared/api/fileParsingApi';
 import { PermissionGate } from '../../../features/permissions/PermissionGate';
 import { FileParseSafeSummary } from './FileParseSafeSummary';
+import './FileParseCandidateItemsPanel.css';
 
 const { TextArea } = Input;
 const defaultReasonCode = 'MANUAL_REJECT';
@@ -74,6 +76,9 @@ function CandidateItemsOwner({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string>();
   const [actionKey, setActionKey] = useState<string>();
+  const detailFocus = useActionGroupFocus(Boolean(actionKey));
+  const detailHeading = useRef<HTMLHeadingElement>(null);
+  const detailHeadingId = useId();
   const [detail, setDetail] = useState<FileParseCandidateItemDetail | null>(null);
   const detailOwner = useRef<string>();
   const detailSelection = useRef(0);
@@ -182,6 +187,7 @@ function CandidateItemsOwner({
     try {
       const loaded = await getFileParseCandidateItem(requestId, item.candidateItemId);
       if (!isCurrent()) return;
+      detailFocus.focusResult(() => detailHeading.current);
       setDetail(loaded);
       setRejectReasonCode(defaultReasonCode);
       setRejectReason(defaultReason);
@@ -215,7 +221,7 @@ function CandidateItemsOwner({
     };
   }
 
-  async function acceptItem() {
+  async function acceptItem(trigger: HTMLElement) {
     return mutations.run(async () => {
     const isCurrent = requests.begin('mutation');
     const selection = detailSelection.current;
@@ -231,6 +237,7 @@ function CandidateItemsOwner({
     if (!reviewedCandidate || typeof reviewedCandidate !== 'object' || Array.isArray(reviewedCandidate)) {
       return invalidField('candidate', '候选内容必须是 JSON 对象');
     }
+    detailFocus.remember(trigger);
     setActionKey('accept-item');
     try {
       await acceptFileParseCandidateItem(requestId, detail.candidateItemId, {
@@ -252,7 +259,7 @@ function CandidateItemsOwner({
     });
   }
 
-  async function rejectItem() {
+  async function rejectItem(trigger: HTMLElement) {
     return mutations.run(async () => {
     const isCurrent = requests.begin('mutation');
     const selection = detailSelection.current;
@@ -263,6 +270,7 @@ function CandidateItemsOwner({
     const normalizedReason = rejectReason.trim();
     if (!normalizedReasonCode) return invalidField('code', '请输入拒绝原因编码');
     if (!normalizedReason) return invalidField('reason', '请输入拒绝原因');
+    detailFocus.remember(trigger);
     setActionKey('reject-item');
     try {
       await rejectFileParseCandidateItem(requestId, detail.candidateItemId, {
@@ -399,7 +407,10 @@ function CandidateItemsOwner({
               type="link"
               size="small"
               loading={actionKey === `detail:${item.candidateItemId}`}
-              onClick={() => void review.discard(() => void loadDetail(item))}
+              onClick={({ currentTarget }) => void review.discard(() => {
+                detailFocus.remember(currentTarget);
+                void loadDetail(item);
+              })}
             >
               加载敏感详情
             </Button>
@@ -435,7 +446,7 @@ function CandidateItemsOwner({
   ];
 
   return <>{feedbackError}{(
-    <Card size="small" title="候选项">
+    <Card {...detailFocus.group} size="small" title="候选项">
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
         {showDeleteActions ? (
           <Space>
@@ -477,15 +488,20 @@ function CandidateItemsOwner({
         ) : null}
         {detail ? (
           <Card
+            className="console-responsive-card"
+            role="region"
+            aria-labelledby={detailHeadingId}
             size="small"
-            title={`候选项敏感详情：${detail.itemCode}`}
+            title={<h3 id={detailHeadingId} ref={detailHeading} tabIndex={-1} className="file-parse-candidate-review__heading">
+              候选项敏感详情：{detail.itemCode}
+            </h3>}
             extra={showReviewActions ? (
-              <Space>
+              <Flex wrap gap={8} className="file-parse-candidate-review__actions">
                 <PermissionGate permissions={['file-parsing:request:review']}>
                   <Button
                     type="primary"
                     loading={actionKey === 'accept-item'}
-                    onClick={() => void acceptItem()}
+                    onClick={({ currentTarget }) => void acceptItem(currentTarget)}
                   >
                     保存解析数据
                   </Button>
@@ -494,16 +510,16 @@ function CandidateItemsOwner({
                   <Button
                     danger
                     loading={actionKey === 'reject-item'}
-                    onClick={() => void rejectItem()}
+                    onClick={({ currentTarget }) => void rejectItem(currentTarget)}
                   >
                     拒绝候选项
                   </Button>
                 </PermissionGate>
-              </Space>
+              </Flex>
             ) : null}
           >
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
-              <Descriptions bordered size="small" column={2}>
+              <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }}>
                 <Descriptions.Item label="候选项 ID">{detail.candidateItemId}</Descriptions.Item>
                 <Descriptions.Item label="版本号">{detail.versionNo}</Descriptions.Item>
                 <Descriptions.Item label="结构版本">{detail.schemaVersion}</Descriptions.Item>

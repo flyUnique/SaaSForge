@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose, watchDrawerExit } from './console';
+import { holdRead } from './mockTransport';
 import { image } from './messageImage';
 import { parseRequestPriority } from '../mocks/parseInputs';
 
@@ -351,4 +352,57 @@ test('文件解析详情退场保留任务编号，关闭后列表仍定位原�
   await expect(open).toBeFocused();
   await expect(applied).toContainText('DOC-101');
   await stable();
+});
+
+for (const width of [320, 390]) {
+  test('窄屏加载候选详情后可读完整标题，拒绝与保存后焦点留在当前项 · ' + width, async ({ consolePage: page }) => {
+    const { panel, load, item, action, open } = await requestDetail(page, '101');
+    await page.setViewportSize({ width, height: 640 });
+    const title = (n: number) => panel.getByText('候选项敏感详情：DOC-101-' + n, { exact: true });
+    await load(1);
+    await expect(title(1)).toBeFocused({ timeout: 2000 });
+    await expect(title(1)).toBeInViewport();
+    const card = panel.getByRole('region', { name: '候选项敏感详情：DOC-101-1' });
+    const save = card.getByRole('button', { name: '保存解析数据' });
+    const reject = card.getByRole('button', { name: '拒绝候选项' });
+    for (const target of [title(1), save, reject]) {
+      await expect(target).toBeInViewport({ ratio: 1 });
+      expect(await target.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    for (const button of [save, reject]) {
+      expect(await button.evaluate((node) => node.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    }
+    await expect(card.getByRole('row')).toHaveCount(4);
+    const reason = card.getByLabel('拒绝原因', { exact: true });
+    await reason.clear();
+    await reject.click();
+    await expect(reason).toBeFocused();
+    await reason.fill('缺少演示资料');
+    await reject.press('Enter');
+    await expect(item(1)).toContainText('已拒绝');
+    await expect(title(1)).toBeFocused();
+    await load(2);
+    await expect(title(2)).toBeFocused();
+    await action('保存解析数据');
+    await expect(item(2)).toContainText('已接受');
+    await expect(title(2)).toBeFocused();
+    await action('返回列表');
+    await expect(open).toBeFocused();
+  });
+}
+
+test('候选项读取延迟时保留用户新选择的焦点', async ({ consolePage: page }) => {
+  const { panel, item } = await requestDetail(page, '101');
+  const release = await holdRead(page, /\/candidate-items\/\d+$/);
+  const button = item(1).getByRole('button', { name: '加载敏感详情' });
+  const back = panel.getByRole('button', { name: '返回列表' });
+  try {
+    await button.press('Enter');
+    await expect(button).toHaveClass(/ant-btn-loading/);
+    await back.focus();
+  } finally {
+    await release();
+  }
+  await expect(panel.getByText('候选项敏感详情：DOC-101-1', { exact: true })).toBeVisible();
+  await expect(back).toBeFocused();
 });

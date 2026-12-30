@@ -1,0 +1,14 @@
+.file-parse-candidate-review__heading {
+  margin: 0;
+  font: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 460px) {
+  .file-parse-candidate-review__actions .ant-btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+}
