@@ -5,6 +5,7 @@ import type { ImSetMember } from '../../entities/im/requests';
 import type { ImUser } from '../../entities/im/catalog';
 import { imApi } from '../../shared/api/im/imApi';
 import { useActionGroupFocus } from '../../shared/hooks/useActionGroupFocus';
+import { useImOptionFocus } from './useImPageFocus';
 import { imCursors } from './imHelpers';
 import { ImRecordDisclosure, useImRecords } from './ImRecordDisclosure';
 import { memberLabel } from './imUi';
@@ -43,21 +44,9 @@ function MemberEditor({ id, members, saving, update }: Pick<Props, 'id' | 'membe
   const { scope, rows: users, more, load } = useImRecords<ImUser>(
     id, (_, query, signal) => imApi.memberCandidates(query, signal), imCursors.ids
   );
-  const paging = useActionGroupFocus(scope.busy);
   const busy = scope.busy || saving;
   const retry = Boolean(scope.error);
-
-  function loadCandidates(trigger: HTMLElement) {
-    paging.remember(trigger);
-    paging.focusResult(() => {
-      const group = paging.group.ref.current;
-      const retryButton = group?.querySelector<HTMLButtonElement>('button[data-retry]');
-      if (retryButton) return retryButton;
-      if (!retry && trigger.isConnected) return trigger;
-      return group?.querySelector<HTMLInputElement>('input[role="combobox"]');
-    });
-    void load();
-  }
+  const paging = useImOptionFocus(busy, retry, load);
 
   if (scope.denied) return <Alert type="error" message={scope.error} description="请关闭后重新打开成员管理以核验权限" />;
   return <Card size="small" title="成员管理">
@@ -70,8 +59,7 @@ function MemberEditor({ id, members, saving, update }: Pick<Props, 'id' | 'membe
             placeholder="请选择" notFoundContent="暂无可用选项" allowClear disabled={saving}
             options={users.map(user => ({ value: user.id, label: `${user.displayName} · ${user.id.slice(-6)}` }))} />
         </label>
-        {(more || retry || scope.busy) && <Button disabled={busy} data-retry={retry || undefined}
-          onClick={event => loadCandidates(event.currentTarget)}>
+        {(more || retry || scope.busy) && <Button {...paging.next}>
           {retry ? '重新加载候选成员' : '加载更多候选成员'}
         </Button>}
         {!users.length && !scope.busy && !retry && <span>暂无可用候选成员</span>}

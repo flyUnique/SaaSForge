@@ -28,6 +28,29 @@ export function useImPageFocus(busy: boolean, load: () => void) {
     group: { ...actions.group, 'data-im-page': true, 'aria-busy': busy },
     row: imPageRow,
     next: { disabled: busy, onClick: next, 'data-im-page-next': true },
-    remember: actions.remember
+    remember: actions.remember,
+    rememberRow(trigger: HTMLElement) {
+      const row = trigger.closest<HTMLElement>('[data-im-page-row]');
+      actions.remember(trigger);
+      actions.focusResult(() => trigger.isConnected && !trigger.matches(':disabled') ? trigger : row);
+    }
   };
+}
+
+/** Retry failed choices in place, returning to the select on recovery or the last page. */
+export function useImOptionFocus(busy: boolean, retry: boolean, load: () => void) {
+  const actions = useActionGroupFocus(busy);
+  function next(event: MouseEvent<HTMLElement>) {
+    const trigger = event.currentTarget;
+    actions.remember(trigger);
+    actions.focusResult(() => {
+      const group = actions.group.ref.current;
+      const retryButton = group?.querySelector<HTMLButtonElement>('button[data-retry]');
+      if (retryButton) return retryButton;
+      if (!retry && trigger.isConnected) return trigger;
+      return group?.querySelector<HTMLInputElement>('input[role="combobox"]:enabled') ?? group;
+    });
+    load();
+  }
+  return { ...actions, next: { disabled: busy, onClick: next, 'data-retry': retry || undefined } };
 }
