@@ -1099,3 +1099,37 @@ test('解析对比取消全部回放仍可按所选页保存，版本摘要明�
   await expect(dialog).toContainText('页 12501, 12506');
   await expect(dialog).toContainText('未选择回放', { timeout: 2000 });
 });
+
+test('未选回放的样本阻止规则回放，切换解析对比并选全基线和候选后可提交', async ({ consolePage: page }) => {
+  const { first, save, dialog, button } = await compareBatch(page);
+  await first.check();
+  await save.click();
+  await expect(dialog).toContainText('样本版本 v2');
+  await button('加入运行选择').click();
+  await expect(dialog).toContainText('来源 125');
+  const submit = button('提交评估');
+  const profile = ' Profile 批量文档解析 (demo-batch-document)';
+  await button('候选' + profile).click();
+  await button('候选 PUBLISHED 1 · ID 301').click();
+  await expect(dialog).toContainText('已选择候选配置版本');
+  await expect(submit).toBeDisabled({ timeout: 2200 });
+  const warning = dialog.getByText('此版本有分组未选择回放。请切换到解析对比，或移除此版本。');
+  await expect(warning).toBeVisible();
+  const mode = dialog.getByRole('combobox', { name: '评估模式' });
+  const compare = () => choose(page, mode, '解析对比（两侧可能调用 OCR/AI）');
+  await compare();
+  await expect(warning).toBeHidden();
+  await expect(submit).toBeDisabled();
+  await button('基线' + profile).click();
+  await button('基线 PUBLISHED 1 · ID 301').click();
+  await expect(submit).toBeEnabled();
+  await choose(page, mode, '规则回放（不调用外部服务）');
+  await expect(warning).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await compare();
+  await button('基线' + profile).click();
+  await button('基线 PUBLISHED 1 · ID 301').click();
+  await submit.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('main')).toContainText('已受理运行');
+});

@@ -1,5 +1,6 @@
 import type {
   FileParseDebugSourceRoot,
+  FileParseDebugSourceSelection,
   FileParseDebugSourceReplay
 } from '../../../packages/platform-console/src/entities/file-parsing/debugTypes';
 import type { createParseProfiles } from './parseProfiles';
@@ -48,19 +49,12 @@ function replayCandidates({ root, pages }: Root) {
   ];
 }
 
-export function sourceCatalog(
-  row: Row,
-  profiles: ReturnType<typeof createParseProfiles>,
-  { path, params }: Pick<DemoRequest, 'path' | 'params'>
-) {
-  const requestId = row.requestId;
+function sourceBindings(row: Row, profiles: ReturnType<typeof createParseProfiles>): Root[] {
+  const { requestId } = row;
   const profile = profiles.get(row.profileCode);
   const version = record(profile.versions, (item) => item.profileVersionId === row.profileVersionId);
   const stage = extractions(row).at(-1);
-  const mode = params.get('mode') ?? 'RULE_REPLAY';
-  const limit = Number(params.get('limit') ?? (path.endsWith('/roots') ? 20 : 100));
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new MockFailure('来源分页条数无效');
-  const bindings: Root[] = stage
+  return stage
     ? row.groups.map((group) => {
         const pages = extractionPages(row, group);
         const order = group.groupOrder;
@@ -90,6 +84,66 @@ export function sourceCatalog(
         };
       })
     : [];
+}
+
+function invalidSource(kind: string): never {
+  throw new MockFailure('FILE_PARSE_DEBUG_SOURCE_' + kind);
+}
+
+// Use the full catalog for admission, independently of which cursor the UI last read.
+export function validateGoldenSource(
+  row: Row,
+  profiles: ReturnType<typeof createParseProfiles>,
+  source: FileParseDebugSourceSelection,
+  mode: string
+) {
+  const { roots } = source;
+  if (mode !== 'PARSE_COMPARE' && mode !== 'RULE_REPLAY') invalidSource('MODE');
+  if (!roots.length || new Set(roots.map((item) => item.rootCode)).size !== roots.length) invalidSource('ROOT');
+  const bindings = sourceBindings(row, profiles);
+  for (const selected of roots) {
+    const { rootCode, groupId, pageArtifactIds, replayArtifactIds } = selected;
+    const binding = bindings.find(({ root }) => root.rootCode === rootCode && root.groupId === groupId);
+    if (!binding) invalidSource('ROOT');
+    const selectedPages = new Set(pageArtifactIds);
+    const ordered = binding.pages.map((page) => page.artifactId).filter((id) => selectedPages.has(id));
+    if (
+      !ordered.length ||
+      ordered.length !== pageArtifactIds.length ||
+      ordered.some((id, i) => id !== pageArtifactIds[i])
+    )
+      invalidSource('PAGE_ORDER');
+    if (!replayArtifactIds.length) {
+      if (mode === 'RULE_REPLAY') invalidSource('REPLAY_INPUT_MISSING');
+      continue;
+    }
+    const available = new Map(
+      replayCandidates(binding)
+        .filter((item) => item.selectable)
+        .map((item) => [item.artifactId, item])
+    );
+    if (new Set(replayArtifactIds).size !== replayArtifactIds.length) invalidSource('REPLAY_SOURCE');
+    const covered = new Set<string>();
+    for (const id of replayArtifactIds) {
+      const candidate = available.get(id);
+      if (!candidate || !candidate.pageArtifactIds.every((page) => selectedPages.has(page)))
+        invalidSource('REPLAY_SOURCE');
+      candidate.pageArtifactIds.forEach((page) => covered.add(page));
+    }
+    if (covered.size !== selectedPages.size) invalidSource('REPLAY_INPUT_INCOMPLETE');
+  }
+}
+
+export function sourceCatalog(
+  row: Row,
+  profiles: ReturnType<typeof createParseProfiles>,
+  { path, params }: Pick<DemoRequest, 'path' | 'params'>
+) {
+  const requestId = row.requestId;
+  const mode = params.get('mode') ?? 'RULE_REPLAY';
+  const limit = Number(params.get('limit') ?? (path.endsWith('/roots') ? 20 : 100));
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new MockFailure('来源分页条数无效');
+  const bindings = sourceBindings(row, profiles);
   if (path.endsWith('/roots')) {
     const rows = rowsAfterId(
       bindings.map((item) => item.root),
@@ -118,17 +172,15 @@ export function sourceCatalog(
   return {
     root,
     mode,
-    pages: pages
-      .slice(offset, end)
-      .map((item, i) => ({
-        ...item,
-        role: item.artifactRole,
-        rootOrder: i + offset,
-        groupItemOrder: i + offset,
-        groupItemRole: 'PAGE',
-        selectable: true,
-        availability: 'REQUIRES_ADMISSION'
-      })),
+    pages: pages.slice(offset, end).map((item, i) => ({
+      ...item,
+      role: item.artifactRole,
+      rootOrder: i + offset,
+      groupItemOrder: i + offset,
+      groupItemRole: 'PAGE',
+      selectable: true,
+      availability: 'REQUIRES_ADMISSION'
+    })),
     nextPageOffset: end < pages.length ? end : null,
     hasMorePages: end < pages.length,
     replay: scanned.slice(0, limit).filter((item) => item.pageArtifactIds.some((id) => ids.has(id))),

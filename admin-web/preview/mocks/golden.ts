@@ -23,6 +23,7 @@ import { compareGolden, exactAssertions, validateGolden } from './goldenComparis
 import { sampleDocument, sampleArtifact, type createParseRequests } from './parseRequests';
 import { rootCode, selectedDecision, technicalFiles } from './parseTimeline';
 import { parseFlowFacts } from './parseFlows';
+import { validateGoldenSource } from './parseSourceCatalog';
 import type { createPrompts } from './aiPrompts';
 import { demoCode, extractionUseCase, type createParseProfiles } from './parseProfiles';
 import type { Enqueue } from './operations';
@@ -288,6 +289,7 @@ export function createGolden(
         if (previous) return evaluateCase(mode, state, runCaseId, createdAt, revision, previous.selection);
         if (revision.retiredAt || getCase(revision.caseId).archived)
           throw new MockFailure('所选样本或版本已归档，请重新选择', 409);
+        validateGoldenSource(requests.find(revision.source.sourceRequestId).row, profiles, revision.source, mode);
         const targets = await Promise.all(
           (command.targets as FileParseDebugTargetSelection[]).map(async (target) => {
             const version = record(versions(), (row) => row.profileVersionId === target.versionId);
@@ -419,6 +421,8 @@ export function createGolden(
       if (item.archived) throw new MockFailure('该样本已归档', 409);
       if (op === 'revisions') {
         validateGolden(body.expected, body.assertions as Revision['assertions']);
+        const source = body.source as FileParseDebugSourceSelection;
+        validateGoldenSource(requests.find(source.sourceRequestId).row, profiles, source, String(body.captureMode));
         const revision = append(item, body);
         return Promise.all([hash(body.source), hash(body.expected)]).then(([sourceDigest, expectedDigest]) =>
           Object.assign(revision, { sourceDigest, expectedDigest })

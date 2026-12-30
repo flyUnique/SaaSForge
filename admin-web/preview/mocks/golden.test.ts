@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createAi, createAiCatalog, createModelGateway } from './ai';
 import { createFilesDemo } from './files';
 import { createGolden } from './golden';
+import { exactAssertions } from './goldenComparison';
 import { createOperationsDemo } from './operations';
 import { createParseProfiles, demoCode } from './parseProfiles';
 import { createParseRequests } from './parseRequests';
@@ -270,4 +271,68 @@ it('解析对比只读取启用的抽取处理器，并在用例变化后保持�
   ai.handle(disable);
   await expect(submit('disabled')).rejects.toThrow('FILE_PARSE_DEBUG_AI_DEPENDENCIES_INVALID');
   await expect(submit('initial')).resolves.toEqual(original);
+});
+
+it('保存和发起规则回放都核对分组、页顺序和完整回放，拒绝后保留样本版本并且不派发任务', async () => {
+  const { debug, enqueue, profiles } = fixture();
+  const path = '/file-parsing/debug/cases/6101';
+  const root = {
+    rootCode: 'document-1',
+    groupId: '12502',
+    pageArtifactIds: ['12501', '12506'],
+    replayArtifactIds: [] as string[]
+  };
+  function append(captureMode: string, patch: Partial<typeof root> = {}) {
+    return debug(
+      request(path + '/revisions', {
+        expectedVersion: '1',
+        captureMode,
+        source: { sourceRequestId: '125', roots: [{ ...root, ...patch }] },
+        expected: null,
+        assertions: exactAssertions
+      })
+    );
+  }
+  await expect(append('RULE_REPLAY')).rejects.toThrow('FILE_PARSE_DEBUG_SOURCE_REPLAY_INPUT_MISSING');
+  await expect(append('PARSE_COMPARE', { groupId: '1256021' })).rejects.toThrow('FILE_PARSE_DEBUG_SOURCE_ROOT');
+  await expect(append('PARSE_COMPARE', { pageArtifactIds: ['12506', '12501'] })).rejects.toThrow(
+    'FILE_PARSE_DEBUG_SOURCE_PAGE_ORDER'
+  );
+  await expect(append('PARSE_COMPARE', { pageArtifactIds: ['1252121'] })).rejects.toThrow(
+    'FILE_PARSE_DEBUG_SOURCE_PAGE_ORDER'
+  );
+  await expect(append('PARSE_COMPARE', { replayArtifactIds: ['1253001'] })).rejects.toThrow(
+    'FILE_PARSE_DEBUG_SOURCE_REPLAY_INPUT_INCOMPLETE'
+  );
+  await expect(append('RULE_REPLAY', { replayArtifactIds: ['1254021'] })).rejects.toThrow(
+    'FILE_PARSE_DEBUG_SOURCE_REPLAY_SOURCE'
+  );
+  await expect(append('RULE_REPLAY', { replayArtifactIds: ['12507'] })).rejects.toThrow(
+    'FILE_PARSE_DEBUG_SOURCE_REPLAY_SOURCE'
+  );
+  await expect(debug(request(path, {}, 'GET'))).resolves.toMatchObject({ versionNo: '1', currentRevisionId: '6102' });
+  const saved = (await append('PARSE_COMPARE')) as { revisionId: string };
+  const version = profiles.demoVersion;
+  const candidate = {
+    side: 'CANDIDATE',
+    kind: 'PUBLISHED',
+    versionId: version.profileVersionId,
+    rowVersion: version.rowVersionNo,
+    contentHash: version.contentHash,
+    templates: []
+  };
+  const submit = (mode: string, targets: Fields[]) =>
+    debug(
+      request(runs, {
+        mode,
+        idempotencyKey: 'valid-after-correction',
+        cases: [{ revisionId: saved.revisionId, targets }]
+      })
+    );
+  await expect(submit('RULE_REPLAY', [candidate])).rejects.toThrow('FILE_PARSE_DEBUG_SOURCE_REPLAY_INPUT_MISSING');
+  expect(enqueue).not.toHaveBeenCalled();
+  await expect(submit('PARSE_COMPARE', [candidate, { ...candidate, side: 'BASELINE' }])).resolves.toMatchObject({
+    state: 'COMPLETED'
+  });
+  expect(enqueue).toHaveBeenCalledTimes(1);
 });

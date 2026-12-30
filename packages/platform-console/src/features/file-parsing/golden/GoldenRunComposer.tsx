@@ -34,7 +34,9 @@ export function GoldenRunComposer({ revisions, canExecute, canReadProfile = true
     clearError();
     setTargets(current => ({ ...current, [id]: values }));
   }, [clearError]);
-  const valid = revisions.length > 0 && revisions.length <= 100 && new Set(revisions.map(item => item.revisionId)).size === revisions.length
+  const needsReplay = (item: FileParseDebugRevision) =>
+    mode === 'RULE_REPLAY' && item.source.roots.some(root => !root.replayArtifactIds.length);
+  const valid = !revisions.some(needsReplay) && revisions.length > 0 && revisions.length <= 100 && new Set(revisions.map(item => item.revisionId)).size === revisions.length
     && revisions.every(item => targets[item.revisionId]?.some(target => target.side === 'CANDIDATE') && (mode === 'RULE_REPLAY' || targets[item.revisionId]?.some(target => target.side === 'BASELINE')));
   function submit() {
     if (!canExecute || accepted || (!command.current && !valid)) return;
@@ -68,6 +70,7 @@ export function GoldenRunComposer({ revisions, canExecute, canReadProfile = true
       {mode === 'PARSE_COMPARE' && <Alert type="warning" message="两侧分别执行真实解析，可能产生外部 OCR/AI 调用和费用。" />}
       <Typography.Text>选中 {revisions.length} / 100 个不同的不可变版本</Typography.Text>
       {revisions.map(item => <Card className="golden-run-revision" size="small" key={item.revisionId} title={`Golden ${item.revisionId} · v${item.revisionNo} · 来源 ${item.source.sourceRequestId}`} extra={<Button disabled={locked} onClick={() => { clearError(); setTargets(current => { const next = { ...current }; delete next[item.revisionId]; return next; }); onRemove(item.revisionId); }}>移除版本 {item.revisionId}</Button>}>
+        {needsReplay(item) && <Alert type="warning" showIcon message="此版本有分组未选择回放。请切换到解析对比，或移除此版本。" />}
         {canReadProfile && <RevisionTargets key={`${item.revisionId}:${initialCandidateFor(item.revisionId)?.versionId ?? ''}:${initialCandidateFor(item.revisionId)?.rowVersion ?? ''}:${initialCandidateFor(item.revisionId)?.contentHash ?? ''}`} revisionId={item.revisionId} initialCandidate={initialCandidateFor(item.revisionId)} mode={mode} disabled={locked || !canExecute} onChange={updateTargets} onForbidden={onForbidden} />}
       </Card>)}
       <MutationFeedback mutation={mutation} />
