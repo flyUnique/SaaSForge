@@ -229,7 +229,7 @@ describe('metadata release target flow', () => {
       setupPermissions());
 
     expect(await screen.findByText('未找到已发布且启用的同编码平台数据源')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '去配置数据源' })).toHaveAttribute('href', '/platform/bi/data-exchange');
+    expect(screen.getByRole('link', { name: '去配置数据源' })).toHaveAttribute('href', '/platform/bi/data-exchange?tab=data-sources');
     expect(screen.getByRole('button', { name: '保存并检查' })).toBeDisabled();
     expect(api.saveEnvironmentBinding).not.toHaveBeenCalled();
   });

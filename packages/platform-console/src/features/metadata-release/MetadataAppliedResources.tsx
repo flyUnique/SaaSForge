@@ -27,6 +27,6 @@ export function MetadataAppliedResources({ receipt }: { receipt: ApplicationRece
 }
 
 function ResourceManagementLink({ path, code }: { path: string; code: string }) {
-  const allowed = usePermissionRequirement(getPlatformRoutePermission(path));
+  const allowed = usePermissionRequirement(getPlatformRoutePermission(path.split('?')[0]));
   return allowed ? <a href={path} aria-label={`管理 ${code}`}>管理资源</a> : <Typography.Text type="secondary">无查看权限</Typography.Text>;
 }

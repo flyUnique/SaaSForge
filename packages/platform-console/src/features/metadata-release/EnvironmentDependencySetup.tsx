@@ -2,6 +2,7 @@ import { Alert, Button, Card, Space, Tag, Typography } from 'antd';
 import { CheckCircleOutlined, DatabaseOutlined } from '@ant-design/icons';
 import { useEffect, useRef, useState, type Ref } from 'react';
 
+import { releaseResourceManagementPath } from './releaseResourceAdapters';
 import { captureDataSourceConfigRevision } from '../../shared/api/dataExchangeApi';
 import type { ExchangeDataSource } from '../../shared/api/dataExchangeApi';
 import { listEnvironmentBindings, preflightInstallation, saveEnvironmentBinding } from '../../shared/api/metadataReleaseApi';
@@ -152,7 +153,7 @@ export function EnvironmentDependencySetup({ installationId, requirements, bindi
                 : !requirement.sourceResourceCode ? <Typography.Text>请在高级设置中为此依赖选择目标数据源。</Typography.Text>
                 : source ? <Typography.Text>已匹配同名目标数据源，将固定当前已发布版本的配置。</Typography.Text>
                   : <Space direction="vertical"><Typography.Text>未找到已发布且启用的同编码平台数据源</Typography.Text>
-                    <Button href="/platform/bi/data-exchange" target="_blank" rel="noopener noreferrer">去配置数据源</Button></Space>}
+                    <Button href={releaseResourceManagementPath('EXCHANGE_DATA_SOURCE')} target="_blank" rel="noopener noreferrer">去配置数据源</Button></Space>}
       </Card>;
     })}
     {savedCount > 0 && <details className="metadata-installation-details metadata-installation-details-inset">

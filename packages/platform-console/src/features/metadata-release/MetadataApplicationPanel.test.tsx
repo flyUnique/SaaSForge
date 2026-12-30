@@ -328,6 +328,8 @@ describe('formal application interaction', () => {
       ['EXCHANGE_QUERY_VERSION', 'orders_query'],
       ['BI_DATASET_VERSION', 'orders_dataset'],
       ['BI_METRIC_VERSION', 'orders_metric'],
+      ['EXCHANGE_DATA_SOURCE', 'orders_source'],
+      ['EXCHANGE_TEMPLATE', 'orders_template'],
       ['FUTURE_RESOURCE_VERSION', 'future_resource']
     ];
     vi.mocked(api.listMetadataApplications).mockResolvedValue({ ...empty, total: '1', items: [entry({ ...receipt,
@@ -338,7 +340,10 @@ describe('formal application interaction', () => {
     await screen.findByText('已正式应用');
     expect(screen.getByRole('link', { name: '管理 orders_query' })).toHaveAttribute('href', '/platform/bi/data-exchange');
     expect(screen.getByRole('link', { name: '管理 orders_dataset' })).toHaveAttribute('href', '/platform/bi/datasets');
-    expect(screen.getByRole('link', { name: '管理 orders_metric' })).toHaveAttribute('href', '/platform/bi/semantics');
+    expect(screen.getByRole('link', { name: '管理 orders_metric' })).toHaveAttribute('href', '/platform/bi/semantics?tab=metrics');
+    expect(usePermissionRequirement).toHaveBeenCalledWith({ permissions: ['bi:semantic:read'], mode: 'all' });
+    expect(screen.getByRole('link', { name: '管理 orders_source' })).toHaveAttribute('href', '/platform/bi/data-exchange?tab=data-sources');
+    expect(screen.getByRole('link', { name: '管理 orders_template' })).toHaveAttribute('href', '/platform/bi/data-exchange?tab=templates');
     expect(screen.getByText('future_resource')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: '管理 future_resource' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /报表/ })).not.toBeInTheDocument();

@@ -1700,8 +1700,19 @@ test('订单看板同码指标和图表分别确认、独立撤选，发布后�
   const results = main.getByRole('region', { name: '已应用资源' });
   const manage = (type: string) =>
     results.getByRole('link', { name: '管理 ' + code + '（' + type + '）', exact: true });
-  await expect(manage('指标')).toHaveAttribute('href', /\/platform\/bi\/semantics$/);
+  await expect(manage('指标')).toHaveAttribute('href', /\/platform\/bi\/semantics\?tab=metrics$/);
   await expect(manage('图表')).toHaveAttribute('href', /\/platform\/bi\/charts$/);
+  await manage('指标').click();
+  await expect(main.getByRole('tab', { name: '指标', exact: true })).toHaveAttribute('aria-selected', 'true');
+  const metricRow = main.locator('tr[data-row-key]:visible').filter({ hasText: code });
+  await expect(metricRow).toBeVisible();
+  await metricRow.getByRole('button', { name: '版本历史' }).click();
+  await expect(dialog.locator('.metadata-version-list li').filter({ hasText: '当前生效' })).toContainText('版本 2');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(metricRow.getByRole('button', { name: '版本历史' })).toBeFocused();
+  await page.goBack();
+  await expect(main.getByRole('tab', { name: '发布结果' })).toHaveAttribute('aria-selected', 'true');
   await manage('图表').click();
   await expect(page).toHaveURL(/#\/platform\/bi\/charts$/);
   const row = main.locator('tr[data-row-key]').filter({ hasText: code });

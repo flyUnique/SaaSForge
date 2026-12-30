@@ -43,9 +43,11 @@ export function releaseResourceAdapter(resourceType: string, scope: ArtifactKey[
 
 const managementPaths: Readonly<Record<string, string>> = {
   REPORT_VERSION: '/platform/reports', BI_DATASET_VERSION: '/platform/bi/datasets',
-  BI_DIMENSION: '/platform/bi/semantics', BI_METRIC_VERSION: '/platform/bi/semantics',
+  BI_DIMENSION: '/platform/bi/semantics', BI_METRIC_VERSION: '/platform/bi/semantics?tab=metrics',
   BI_CHART: '/platform/bi/charts', BI_DASHBOARD: '/platform/bi/dashboards',
-  EXCHANGE_DATA_SOURCE: '/platform/bi/data-exchange', EXCHANGE_QUERY_VERSION: '/platform/bi/data-exchange', EXCHANGE_TEMPLATE: '/platform/bi/data-exchange',
+  EXCHANGE_DATA_SOURCE: '/platform/bi/data-exchange?tab=data-sources',
+  EXCHANGE_QUERY_VERSION: '/platform/bi/data-exchange',
+  EXCHANGE_TEMPLATE: '/platform/bi/data-exchange?tab=templates',
   CACHE_POLICY: '/platform/cache-policies', MESSAGE_EVENT_RULE: '/platform/messages', MESSAGE_TEMPLATE: '/platform/messages',
   WORKFLOW_TEMPLATE: '/platform/workflow-templates', FILE_PARSE_PROFILE: '/platform/file-parsing/profiles', DOCUMENT_TEMPLATE: '/platform/document-templates',
   CONTRACT_TEMPLATE: '/platform/contracts', IAM_INITIALIZATION_TEMPLATE: '/platform/tenant-app-initialization', AI_PROMPT: '/platform/ai/use-cases',
