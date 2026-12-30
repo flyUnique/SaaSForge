@@ -1,6 +1,7 @@
 import { choiceGroupLabel } from '../../shared/design/choiceGroupLabel';
-import { Alert, Button, Checkbox, Form, Input, Space } from 'antd';
+import { Alert, Button, Checkbox, Form, Input, type InputRef, Space } from 'antd';
 import { useEffect, useId, useRef, useState } from 'react';
+import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import type { PageResult } from '../../shared/api/pageTypes';
 import { isMutationRejected } from '../../shared/api/mutationOutcome';
 import { findMcpServerPage } from './findMcpServerPage';
@@ -32,6 +33,7 @@ export function McpServerEditor({ server, tools, returnFocusTo, pageSize, onClos
 }) {
   const [form] = Form.useForm<FormValues>();
   const formId = useId();
+  const nameField = useRef<InputRef>(null);
   const [unconfirmed, setUnconfirmed] = useState<Submission>();
   const [stale, setStale] = useState(false);
   const lookup = useRef<AbortController>();
@@ -118,7 +120,7 @@ export function McpServerEditor({ server, tools, returnFocusTo, pageSize, onClos
     {guard.hasRouter && <DraftRouteGuard blocked={editor.dirty} pending={editor.pending} />}
     <DetailDrawer open title={server ? `编辑 ${server.name}` : '新建 Server'} width={600}
       returnFocusTo={returnFocusTo} closable={!editor.pending} maskClosable={false} onClose={() => void editor.close()}
-      afterOpenChange={open => { if (open) form.scrollToField('name', { focus: true }); }}
+      afterOpenChange={open => { if (open) focusDrawerResult(nameField.current?.input ?? null); }}
       footer={<Space>
         <Button disabled={editor.pending} onClick={() => void editor.close()}>取消</Button>
         <Button type="primary" aria-label="保存" form={formId} htmlType="submit" disabled={!!unconfirmed || stale}
@@ -132,7 +134,7 @@ export function McpServerEditor({ server, tools, returnFocusTo, pageSize, onClos
         onValuesChange={editor.markDirty} onFinish={save}
         onFinishFailed={({ errorFields }) => form.scrollToField(errorFields[0].name, { focus: true })}>
         <Form.Item name="name" label="名称" rules={[{ required: true, whitespace: true, message: '请输入名称' }]}>
-          <Input maxLength={128} />
+          <Input ref={nameField} maxLength={128} />
         </Form.Item>
         <Form.Item name="code" label="标识" extra={server ? '此标识用于连接地址。' : '用于连接地址，保存后固定。'}
           rules={[{ required: true, message: '请输入标识' }, {

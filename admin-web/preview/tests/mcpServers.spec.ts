@@ -360,3 +360,28 @@ test('窄屏 MCP 放弃无法核对的编辑后主动刷新，列表反映已接
   await button(editor, '取消').click();
   await expect(button(main, '编辑页面检查服务')).toBeFocused();
 });
+
+for (const width of [1280, 360]) {
+  test('MCP 抽屉进入动画结束时不会抢走标识输入焦点 · ' + width, async ({ consolePage: page }) => {
+    await openMenu(page, '/platform/mcp-servers');
+    await page.setViewportSize({ width, height: 812 });
+    const form = page.getByRole('dialog', { name: '新建 Server' });
+    await button(page.locator('main'), '新建 Server').click();
+    const code = form.getByLabel('标识');
+    await code.fill('quick');
+    await form.evaluate(async (panel) => {
+      const animations = panel.closest('.ant-drawer')?.getAnimations({ subtree: true }) ?? [];
+      await Promise.allSettled(
+        animations.filter((item) => item.effect?.getTiming().iterations !== Infinity).map((item) => item.finished)
+      );
+    });
+    await page.keyboard.type('-catalog');
+    await expect(code).toHaveValue('quick-catalog');
+    await expect(code).toBeFocused();
+    await expect(form.getByLabel('名称')).toHaveValue('');
+    await button(form, '取消').click();
+    await page.getByRole('button', { name: '放弃修改' }).click();
+    await expect(form).toBeHidden();
+    await expect(button(page.locator('main'), '新建 Server')).toBeFocused();
+  });
+}
