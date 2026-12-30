@@ -180,6 +180,10 @@ describe('BiDataExchangePage workspaces', () => {
     expect(await screen.findByText(kind === 'queries' ? 'query_page_2' : 'source_page_2')).toBeInTheDocument();
     expect(kind === 'queries' ? api.listExchangeQueriesForManagement : api.listExchangeDataSources)
       .toHaveBeenCalledWith(expect.objectContaining({ pageNo: 2, pageSize: 20 }));
+    screen.getByTitle('1').focus();
+    await user.keyboard('{Enter}');
+    await screen.findByText(kind === 'queries' ? 'query_page_1' : 'source_page_1');
+    expect(screen.getByTitle('1')).toHaveFocus();
   });
 
   it('includes the schemas of authorized tables and views in the source policy', async () => {

@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { workbook } from '../mocks/workbook';
 import { test, openMenu, choose, login, platform, selectMenu, watchVisibleDialog } from './console';
-import { interrupt } from './mockTransport';
+import { holdRead, interrupt } from './mockTransport';
 
 async function desk(page: Page) {
   await openMenu(page, '/platform/bi/data-exchange');
@@ -479,3 +479,83 @@ test('打开旧的查询链接只修正当前页签的越界页，切到数据�
   await expect(query.getByText('sales_daily_query', { exact: true })).toBeVisible();
   await expect(page).toHaveURL(/queryPage=1&sourcePage=1&templateKeyword=orders/);
 });
+
+for (const width of [1440, 320]) {
+  test('查询指标管理键盘翻页等待新记录再回焦，不抢走主动移开的焦点 · ' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await openMenu(page, '/platform/bi/data-exchange', width < 768 ? 'drawerSearch' : 'tree');
+    const main = page.locator('main');
+    const query = main.getByRole('region', { name: 'Query', exact: true });
+    const table = query.locator('.responsive-table');
+    const rows = table.locator('tr[data-row-key]');
+    const first = query.getByText('sales_daily_query', { exact: true });
+    const last = query.getByText('profit_monthly_query', { exact: true });
+    const next = table.locator('.ant-pagination-next');
+    const active = table.locator('.ant-pagination-item-active');
+    const endpoint = /\/data-exchange\/queries\/management$/;
+    await expect(first).toBeVisible();
+    const finish = await holdRead(page, endpoint);
+    await next.press('Enter');
+    await expect(rows).toHaveCount(0);
+    await expect(table).toBeFocused({ timeout: 2000 });
+    await finish();
+    await expect(last).toBeVisible();
+    await expect(page).toHaveURL(/queryPage=2/);
+    await expect(active).toHaveText('2');
+    await expect(active).toBeFocused();
+    await expect(active).toBeInViewport({ ratio: 1 });
+    await table.locator('.ant-pagination-prev').press('Enter');
+    await expect(first).toBeVisible();
+    await expect(page).toHaveURL(/queryPage=1/);
+    await expect(active).toHaveText('1');
+    await expect(active).toBeFocused();
+    await expect(active).toBeInViewport({ ratio: 1 });
+    const resume = await holdRead(page, endpoint);
+    await next.press('Enter');
+    await expect(rows).toHaveCount(0);
+    const tab = main.getByRole('tab', { name: '查询指标管理' });
+    await tab.focus();
+    await resume();
+    await expect(last).toBeVisible();
+    await expect(tab).toBeFocused();
+  });
+}
+
+for (const [tabName, region, url] of [
+  ['查询指标管理', 'Query', /\/data-exchange\/queries\/management$/],
+  ['导入导出模板', '导入导出模板', /\/data-exchange\/templates$/],
+  ['导入导出任务', '导入导出任务', /\/data-exchange\/jobs$/]
+] as const) {
+  test(tabName + '键盘翻页失败可直接重试，切到页签后不抢回焦点', async ({ entryPage: page }) => {
+    await login(page, '研发租户');
+    await platform(page);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openMenu(page, '/platform/bi/data-exchange', 'drawerSearch');
+    const tab = page.getByRole('tab', { name: tabName, exact: true });
+    await tab.click();
+    const list = page.getByRole('region', { name: region, exact: true });
+    const rows = list.locator('tr[data-row-key]');
+    const retry = list.getByRole('button', { name: /^重试加载/ });
+    await expect(rows).toHaveCount(20);
+    await interrupt(page, url, 'send', 'GET');
+    await list.locator('.ant-pagination-next').press('Enter');
+    await expect(retry).toBeFocused({ timeout: 2400 });
+    await expect(retry).toBeInViewport({ ratio: 1 });
+    await expect(rows).toHaveCount(0);
+    await retry.press('Enter');
+    await expect(list).toBeFocused();
+    await expect(rows.first()).toBeVisible();
+    await expect(list.locator('.ant-pagination-item-active')).toHaveText('2');
+    await interrupt(page, url, 'send', 'GET');
+    const release = await holdRead(page, url);
+    await list.locator('.ant-pagination-prev').press('Enter');
+    await expect(rows).toHaveCount(0);
+    await tab.focus();
+    await release();
+    await expect(retry).toBeVisible();
+    await expect(tab).toBeFocused();
+    await retry.click();
+    await expect(rows).toHaveCount(20);
+    await expect(list.locator('.ant-pagination-item-active')).toHaveText('1');
+  });
+}

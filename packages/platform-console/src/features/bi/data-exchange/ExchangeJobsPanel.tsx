@@ -4,6 +4,7 @@ import { useCallback, useId, useRef, useState, useSyncExternalStore } from 'reac
 import * as api from '../../../shared/api/dataExchangeJobApi';
 import type { ExchangeTemplate } from '../../../shared/api/exchangeTemplateApi';
 import { ApiError } from '../../../shared/api/httpClient';
+import { useExchangeListRecovery } from './ExchangeCatalog';
 import { usePageRequest } from '../../../shared/hooks/usePageRequest';
 import { AnalyticsEmptyState } from '../workspace/AnalyticsEmptyState';
 import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
@@ -31,13 +32,13 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
   const [pending, setPending] = useState<ExchangeRequest | undefined>(recoverExchangeRequest);
   const [persisted, setPersisted] = useState(true);
   const uncertain = pending !== undefined;
-  const region = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState<Parameters<typeof api.listExchangeJobs>[0]>({ pageNo: 1, pageSize: 20 });
   const { pageNo: page, pageSize, jobType, status } = query;
   const changePage = useCallback((pageNo: number) => setQuery(previous => ({ ...previous, pageNo })), []);
   const { page: { items, total }, error, loading, reload } = usePageRequest(
     true, api.listExchangeJobs, query, '交换任务加载失败，请重试。', changePage
   );
+  const list = useExchangeListRecovery({ error, loading, retry: reload });
   const reset = () => setQuery({ pageNo: 1, pageSize });
   const createDialog = useDialogTarget();
   const createOpen = createDialog.open;
@@ -128,13 +129,10 @@ function SessionExchangeJobs({ session }: { session: string | null }) {
       {permitted && <Button ref={resumeRequest} onClick={() => createDialog.show()}>返回待核对请求</Button>}
       <Button onClick={() => void finishChecking()}>已核对任务</Button>
     </Space>} />;
-  return <Card ref={region} tabIndex={-1} aria-busy={loading} size="small" role="region" aria-label="导入导出任务" extra={(canImport || canExport) && <Space wrap>{canImport && <Button disabled={createOpen || uncertain} onClick={() => openCreate('IMPORT')}>新增导入任务</Button>}
+  return <Card {...list.region} size="small" role="region" aria-label="导入导出任务" extra={(canImport || canExport) && <Space wrap>{canImport && <Button disabled={createOpen || uncertain} onClick={() => openCreate('IMPORT')}>新增导入任务</Button>}
     {canExport && <Button type="primary" disabled={createOpen || uncertain} onClick={() => openCreate('EXPORT')}>新增导出任务</Button>}</Space>}>
     {!createOpen && note}
-    {error && <Alert type="error" message={error} action={<Button onClick={() => {
-      region.current?.focus({ preventScroll: true });
-      void reload();
-    }}>重试加载</Button>} />}
+    {error && <Alert type="error" message={error} action={<Button ref={list.failure.retryRef} onClick={() => void list.failure.retry()}>重试加载</Button>} />}
     <Space wrap style={{ marginBottom: 16 }}>
       <Select aria-label="交换任务用途" allowClear placeholder="全部用途" value={jobType} style={{ width: 180 }} options={[
         { value: 'data_exchange_import', label: '导入' }, { value: 'data_exchange_export', label: '导出' }]}

@@ -2,7 +2,7 @@ import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTab
 import { Alert, Button, Card, Form, Input, Modal, Select, Space, Tag } from 'antd';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
-import { ExchangeCatalogFailure } from './ExchangeCatalog';
+import { ExchangeCatalogFailure, useExchangeListRecovery } from './ExchangeCatalog';
 import { AnalyticsEmptyState } from '../workspace/AnalyticsEmptyState';
 import { usePageRequest } from '../../../shared/hooks/usePageRequest';
 import { createExchangeTemplate, exchangeMetadataScope, listExchangeTemplates, setExchangeTemplateEnabled } from '../../../shared/api/exchangeTemplateApi';
@@ -21,7 +21,6 @@ export function ExchangeTemplatesPanel() {
   const workspaceNavigation = useExchangeWorkspaceNavigation();
   const [localPage, setLocalPage] = useState(1);
   const page = workspaceNavigation ? listPage(workspaceNavigation.params.get('templatePage')) : localPage;
-  const region = useRef<HTMLDivElement>(null);
   const actions = useId();
   const reset = useRef<HTMLButtonElement>(null);
   const toggleTarget = useRef<HTMLElement>();
@@ -41,6 +40,7 @@ export function ExchangeTemplatesPanel() {
   const { page: result, error: listError, loading, reload } = usePageRequest(
     true, listExchangeTemplates, query, '请检查网络后重试。', changePage
   );
+  const list = useExchangeListRecovery({ error: listError, loading, retry: reload });
   const refresh = () => void reload();
   const [form] = Form.useForm<Pick<ExchangeTemplate, 'templateCode' | 'direction' | 'metadataScope'>>();
   const requests = useRequestEpoch();
@@ -90,13 +90,10 @@ export function ExchangeTemplatesPanel() {
       }
     });
   }
-  return <Card ref={region} tabIndex={-1} aria-busy={loading} size="small" role="region" aria-label="导入导出模板" extra={canCreate && <Button type="primary" id={actions + '-create'} onClick={() => createDialog.show()}>新增模板</Button>}>
+  return <Card {...list.region} size="small" role="region" aria-label="导入导出模板" extra={canCreate && <Button type="primary" id={actions + '-create'} onClick={() => createDialog.show()}>新增模板</Button>}>
     <Space wrap style={{ marginBottom: 16 }}><Input.Search aria-label="模板编码筛选" value={search} allowClear placeholder="搜索模板编码" onChange={event => setSearch(event.target.value)}
       onSearch={filter} /><Button ref={reset} onClick={() => filter('')}>重置</Button></Space>
-    <ExchangeCatalogFailure label="导入导出模板" catalog={{ error: listError, retry: () => {
-      region.current?.focus({ preventScroll: true });
-      return reload();
-    } }} />
+    <ExchangeCatalogFailure label="导入导出模板" catalog={list.failure} />
     {error && <Alert type="error" message={error} />}
     {!listError && <ResponsiveTable
       recordLayout={{ title: 'templateCode', status: 'state' }}

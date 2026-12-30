@@ -25,7 +25,7 @@ import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { useFeedback } from '../../../shared/design/useFeedback';
 import { MetadataVersionsAction } from '../../metadata-change/MetadataVersionsAction';
 import { ExchangeTemplatesPanel } from './ExchangeTemplatesPanel';
-import { ExchangeCatalogFailure, useExchangeCatalog } from './ExchangeCatalog';
+import { ExchangeCatalogFailure, useExchangeCatalog, useExchangeListRecovery } from './ExchangeCatalog';
 import { ExchangeDataSourcePicker } from './ExchangeDataSourcePicker';
 import { ExchangeJobsPanel } from './ExchangeJobsPanel';
 import { exchangeMetadataScope } from '../../../shared/api/exchangeTemplateApi';
@@ -192,6 +192,8 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
   const queryCatalog = useExchangeCatalog(!workspace && canReadQueries && showQueries, useCallback(
     () => (canManageQueries ? listExchangeQueriesForManagement : listExchangeQueries)({ pageNo: queryPageNo, pageSize: 20 }),
     [canManageQueries, queryPageNo]));
+  const sourceList = useExchangeListRecovery(sourceCatalog);
+  const queryList = useExchangeListRecovery(queryCatalog);
   const changeListPage = useCallback((tab: 'queries' | 'data-sources', page: number) => {
     if (workspaceNavigation) workspaceNavigation.updateList({ tab, [tab === 'queries' ? 'queryPage' : 'sourcePage']: page });
     else if (tab === 'queries') setQueryPageNo(page);
@@ -1151,9 +1153,9 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
             key: 'queries',
             label: '查询指标管理',
             children: (
-              <Card size="small" role="region" aria-label="Query">
+              <Card {...queryList.region} size="small" role="region" aria-label="Query">
                 <ExchangeCatalogFailure label="数据源列表" catalog={sourceCatalog} />
-                {queryCatalog.error ? <ExchangeCatalogFailure label="查询列表" catalog={queryCatalog} /> : <ResponsiveTable recordLayout={{ title: 'query', status: 'enabled', actions: ['open', 'history', 'action'] }} size="small"
+                {queryCatalog.error ? <ExchangeCatalogFailure label="查询列表" catalog={queryList.failure} /> : <ResponsiveTable recordLayout={{ title: 'query', status: 'enabled', actions: ['open', 'history', 'action'] }} size="small"
                   rowKey="id"
                   columns={queryColumns}
                   dataSource={queries}
@@ -1171,6 +1173,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
               <Card
                 size="small"
                 role="region"
+                {...sourceList.region}
                 aria-label="Data Source"
                 extra={currentDataSourceMissing && canCreateSources && canSubmitSources && (
                   <Button loading={loading} onClick={() => void createCurrentDataSource()}>
@@ -1183,7 +1186,7 @@ export function ExchangeWorkbench({ workspace, onBack, onQueryVersionSaved }: { 
                 </Typography.Paragraph>
                 <ExchangeCatalogFailure label="默认数据源" catalog={defaultSourceCatalog} />
                 <ExchangeCatalogFailure label="配置引用" catalog={configurationCatalog} />
-                {sourceCatalog.error ? <ExchangeCatalogFailure label="数据源列表" catalog={sourceCatalog} /> : <ResponsiveTable recordLayout={{ title: 'dataSource', status: 'enabled', actions: ['open', 'history', 'action'] }} size="small"
+                {sourceCatalog.error ? <ExchangeCatalogFailure label="数据源列表" catalog={sourceList.failure} /> : <ResponsiveTable recordLayout={{ title: 'dataSource', status: 'enabled', actions: ['open', 'history', 'action'] }} size="small"
                   rowKey="id"
                   columns={dataSourceColumns}
                   dataSource={dataSources}
