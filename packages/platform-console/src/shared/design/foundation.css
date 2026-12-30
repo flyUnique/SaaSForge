@@ -167,7 +167,11 @@
   .admin-layout__header { height: 52px; padding: 0 12px; gap: 4px; flex-wrap: nowrap; }
   .admin-layout__content { padding: 12px; }
   .admin-layout__actions { width: auto; margin-left: auto; }
-  .admin-layout__actions .ant-btn, .console-navigation-toggle.ant-btn { min-width: 44px; min-height: 44px; }
+  .admin-layout__actions .ant-btn, .console-navigation-toggle.ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+    scroll-margin-block: 8px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; }

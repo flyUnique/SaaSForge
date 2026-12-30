@@ -291,3 +291,29 @@ test('窄屏登录后按 Esc 或点遮罩都回到导航按钮，选择员工和
   await expect(drawer).toBeHidden();
   await expect(page.locator('main')).toBeFocused();
 });
+
+test('窄屏跳到正文后，返回用户菜单和关闭导航时顶栏焦点完整可见', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const skip = page.getByRole('link', { name: '跳到主内容' });
+  const toggle = page.getByRole('button', { name: '打开导航' });
+  const user = page.getByRole('button', { name: /打开用户菜单/ });
+  const drawer = page.getByRole('dialog', { name: '导航' });
+  for (const path of ['/platform/reports', '/platform/sandbox-configs']) {
+    await openMenu(page, path, 'drawerSearch');
+    const original = page.url();
+    await skip.press('Enter');
+    await expect(page.getByRole('main')).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(user).toBeFocused();
+    await expect(user).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Shift+Tab');
+    await expect(toggle).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(drawer).toBeVisible();
+    await drawer.getByLabel('搜索导航').press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toBeInViewport({ ratio: 1 });
+    await expect(page).toHaveURL(original);
+  }
+});
