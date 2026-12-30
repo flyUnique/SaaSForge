@@ -694,3 +694,75 @@ test('缓存配置保存失败保留输入，重新编辑清除旧提示，成�
   await row.getByText('配置', { exact: true }).click();
   await expect(ttl).toHaveValue('83');
 });
+
+test('手机法律保留筛选独立翻页、清空条件、展开记录，已释放的记录没有释放动作', async ({ entryPage: page }) => {
+  await login(page, '研发租户');
+  await platform(page);
+  await openMenu(page, '/platform/data-retention');
+  const main = page.locator('main');
+  const targets = main.getByRole('region', { name: '保留目标' });
+  const holds = main.getByRole('region', { name: '法律保留' });
+  await page.setViewportSize({ width: 360, height: 844 });
+  const cards = holds.getByRole('article'),
+    targetRows = targets.getByRole('article');
+  await expect(cards).toHaveCount(20);
+  await targets.locator('.ant-pagination-next').click();
+  await expect(targetRows).toHaveCount(9);
+  await holds.locator('.ant-pagination-next').click();
+  await expect(cards).toHaveCount(2);
+  const released = cards.filter({ hasText: '任务抽检完成' });
+  await expect(released).toContainText('已释放');
+  await expect(released.getByRole('button', { name: '释放保留' })).toHaveCount(0);
+  const show = released.getByRole('button', { name: '更多字段' });
+  await show.click();
+  const hide = released.getByRole('button', { name: '收起字段' });
+  await expect(hide).toBeFocused();
+  await expect(released).toContainText('释放时间');
+  await hide.press('Enter');
+  await expect(show).toBeFocused();
+  await expect(show).toBeInViewport();
+  const filter = main.getByRole('button', { name: /法律保留筛选/ });
+  await filter.click();
+  await choose(page, main.getByLabel('筛选目标代码'), 'async-job', 'async-job');
+  await choose(page, main.getByLabel('保留状态'), '未释放（含到期）');
+  const query = main.getByRole('button', { name: '查询保留', exact: true });
+  await query.click();
+  await expect(filter).toBeFocused();
+  await expect(filter).toBeInViewport();
+  await expect(query).toBeHidden();
+  const active = main.getByRole('group', { name: '生效中的筛选条件' });
+  await expect(active).toContainText('async-job');
+  await expect(active).toContainText('未释放（含到期）');
+  await expect(cards).toHaveCount(2);
+  await expect(holds).toContainText('有效');
+  await expect(holds).toContainText('已到期');
+  await expect(holds.getByRole('button', { name: '释放保留' })).toHaveCount(2);
+  await expect(targetRows).toHaveCount(9);
+  const status = main.getByRole('combobox', { name: '保留状态' });
+  // A clipped but mounted control can pass visibility checks while the next row receives the tap.
+  await filter.press('Enter');
+  expect(
+    await status.evaluate((input) => {
+      const box = input.getBoundingClientRect();
+      return input
+        .closest('.ant-select')
+        ?.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    })
+  ).toBe(true);
+  await filter.press('Space');
+  await expect(query).toBeHidden();
+  await expect(filter).toBeFocused();
+  await filter.press('Space');
+  await choose(page, status, '已释放');
+  await query.press('Enter');
+  await expect(cards).toHaveCount(1);
+  await expect(holds).toContainText('任务抽检完成');
+  await expect(holds.getByRole('button', { name: '释放保留' })).toHaveCount(0);
+  await active.getByRole('button', { name: '清空条件' }).click();
+  await expect(active).toBeHidden();
+  await expect(filter).toBeFocused();
+  await expect(filter).toBeInViewport();
+  await expect(cards).toHaveCount(20);
+  await expect(cards.first()).toContainText('任务执行复核');
+  await expect(targetRows).toHaveCount(9);
+});

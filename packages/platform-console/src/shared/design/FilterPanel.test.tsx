@@ -26,10 +26,20 @@ it('retains the same form and unsent input across viewport changes and collapse'
   await userEvent.click(toggle);
   expect(screen.getByRole('textbox', { name: '关键字' })).toBe(input);
   expect(input).toHaveValue('未提交条件');
+  await userEvent.type(input, ' 内容');
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await userEvent.tab({ shift: true });
+  expect(toggle).toHaveFocus();
+  await userEvent.keyboard(' ');
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(input).not.toBeVisible();
+  await userEvent.keyboard('{Enter}');
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(input).toHaveValue('未提交条件 内容');
   await userEvent.click(toggle);
   act(() => { mobile = false; listeners.forEach(listener => listener()); });
   expect(screen.getByRole('textbox', { name: '关键字' })).toBe(input);
-  expect(input).toHaveValue('未提交条件');
+  expect(input).toHaveValue('未提交条件 内容');
 });
 
 function SearchForm() {
