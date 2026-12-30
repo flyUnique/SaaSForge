@@ -42,7 +42,7 @@ export type InstallationInput = {
 export type ReleasePort = {
   types: readonly string[];
   canRead?: (scope: string) => boolean;
-  sources: (type: string, scope: string, label: string) => ReleaseSource[];
+  sources: (type: string, scope: string) => ReleaseSource[];
   exportVersion: (root: ReleaseRootInput) => ReleaseSnapshot | Promise<ReleaseSnapshot>;
   sealCandidate?: (ref: ArtifactRef, inputJson: string, material: InstallationInput) => string | Promise<string>;
   bindingCandidates?: (requirement: Requirement) => EnvironmentBindingCandidate[] | undefined;

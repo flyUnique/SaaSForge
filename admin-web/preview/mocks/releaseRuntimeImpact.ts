@@ -35,6 +35,21 @@ export function releaseRuntimeImpact(type: string, current?: string, proposed?: 
       const kind = key === 'mode' ? 'TEXT' : 'MILLISECONDS';
       effects.push({ field, before: policyValue(kind, before[key]), proposed: policyValue(kind, after[key]) });
     }
+  } else if (type === 'IAM_INITIALIZATION_TEMPLATE') {
+    const before = JSON.parse(current),
+      after = JSON.parse(proposed);
+    const selected = (state: { activeTemplate?: string | null; templateCode?: string }): ApplicationRuntimeValue => {
+      const code = 'activeTemplate' in state ? state.activeTemplate : state.templateCode;
+      return code ? { kind: 'TEXT', value: code } : { kind: 'ABSENT' };
+    };
+    effects.push(
+      {
+        field: 'ENABLED',
+        before: { kind: 'BOOLEAN', value: before.enabled },
+        proposed: { kind: 'BOOLEAN', value: after.enabled ?? true }
+      },
+      { field: 'ACTIVE_INITIALIZATION_TEMPLATE', before: selected(before), proposed: selected(after) }
+    );
   } else if (sandboxKind(type) || enabledTypes.has(type)) {
     const value = (state: string): ApplicationRuntimeValue => {
       const content = JSON.parse(state);

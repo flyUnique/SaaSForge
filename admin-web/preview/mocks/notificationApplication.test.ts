@@ -381,7 +381,7 @@ it('releases published rules only, restores the selected content underneath a ne
     const draft = { ...newer, ruleName: '未发布的规则草稿', draftRevisionId: resources.next() };
     ruleHistory.get(key)!.push(newer, draft);
     Object.assign(rule, draft);
-    const ids = () => releases.sources(root.resourceType, 'APP', '规则')[0].versions.map((item) => item.id);
+    const ids = () => releases.sources(root.resourceType, 'APP')[0].versions.map((item) => item.id);
     expect(ids()).toEqual([newer.publishedRevisionId, changed.versionId, root.localVersionId]);
     await expect(releases.exportVersion({ ...root, localVersionId: draft.draftRevisionId })).rejects.toThrow();
     const publish = plan()!;
@@ -444,9 +444,7 @@ it('resolves channels separately, preserves the tenant draft and falls back to a
     };
     const mixed = await releases.exportVersion(rulesRoot);
     expect(mixed.dependencies).toEqual([messageRoot, { ...root, localVersionId: email.id }]);
-    expect(
-      releases.sources(root.resourceType, 'TENANT', '模板')[0].versions.map((row) => [row.id, row.lifecycle])
-    ).toEqual([
+    expect(releases.sources(root.resourceType, 'TENANT')[0].versions.map((row) => [row.id, row.lifecycle])).toEqual([
       [installed.versionId, 'ARCHIVED'],
       [draft.id, 'DRAFT'],
       [email.id, 'PUBLISHED'],

@@ -1005,10 +1005,10 @@ test('策略发布只列出有权读取的范围，绑定其他活动版本后�
   const current = policies.active().find((row) => row.scopeRefId === '191');
   expect(current?.policyVersion).toBe(2);
   catalog.isPlatformAdmin = () => false;
-  expect(releases.sources(type, 'APP', '治理策略')).toEqual([]);
-  expect(releases.sources(type, 'TENANT', '治理策略')).toHaveLength(2);
+  expect(releases.sources(type, 'APP')).toEqual([]);
+  expect(releases.sources(type, 'TENANT')).toHaveLength(2);
   catalog.canPublish = () => false;
-  expect(releases.sources(type, 'TENANT', '治理策略')).toEqual([]);
+  expect(releases.sources(type, 'TENANT')).toEqual([]);
   expect(candidates()).toEqual([]);
   expect(() => releases.exportVersion(root)).toThrow('权限');
 });

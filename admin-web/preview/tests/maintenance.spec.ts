@@ -497,7 +497,7 @@ test('缓存策略的草稿、发布、版本恢复与运行修订按应用隔�
   const limited = forApp('10', false);
   const { releases } = cacheFor('10', (_, global) => !global);
   expect(releases.canRead?.('GLOBAL')).toBe(false);
-  expect(releases.sources('CACHE_POLICY', 'GLOBAL', '缓存策略')).toEqual([]);
+  expect(releases.sources('CACHE_POLICY', 'GLOBAL')).toEqual([]);
   expect(() => limited(list, 'GLOBAL')).toThrow('权限');
   expect(limited(list)).toEqual(a(list));
   const [first] = a(list) as Fields[];

@@ -129,7 +129,7 @@ it('publishes a disabled parsing snapshot only in the receiving App and keeps th
   const ref = { key, version: frozen.version, originDomain, portableDigest: 'parsing' };
   const plan = () => releases.publication(ref, frozen.payloadJson, [], true);
   expect(plan()).toBeUndefined();
-  expect(releases.sources(key.resourceType, 'TENANT', '')).toEqual([]);
+  expect(releases.sources(key.resourceType, 'TENANT')).toEqual([]);
   expect(frozen.payloadJson).not.toContain('"appId"');
   expect(frozen.payloadJson).not.toContain('"profileVersionId"');
   expect(frozen.payloadJson).not.toContain('"contentHash"');
@@ -137,7 +137,7 @@ it('publishes a disabled parsing snapshot only in the receiving App and keeps th
   const draft = current.draftVersion!;
   await app.handle(request(base + '/disable', 'POST', { expectedVersionNo: current.rowVersionNo }));
   const before = releases.local(ref);
-  expect(releases.sources(key.resourceType, 'APP', '').find((row) => row.code === demoCode)?.versions).toEqual([
+  expect(releases.sources(key.resourceType, 'APP').find((row) => row.code === demoCode)?.versions).toEqual([
     { id: source.profileVersionId, lifecycle: 'PUBLISHED', revision: '1' }
   ]);
   const install = plan()!;

@@ -90,7 +90,45 @@ export function createTenantCatalog() {
       .map(parseTenantContext)
       .sort((a, b) => a.tenantId.localeCompare(b.tenantId, 'en', { numeric: true }));
   }
-  return { tenants, ...accounts, templates, versions, next, builtin, audit, context, available, activeForApp };
+  function activate(template: Fields, selectedId: string) {
+    for (const item of templates) {
+      if (item.appId !== template.appId || (item !== template && item.status !== 'ACTIVE')) continue;
+      item.status = item === template ? 'ACTIVE' : 'DISABLED';
+      if (item === template) item.activeVersionId = selectedId;
+      item.versionNo = Number(item.versionNo) + 1;
+      item.updatedAt = now();
+    }
+  }
+  function publish(template: Fields, body: PublishTenantAppInitializationVersionPayload) {
+    const version: Version = {
+      ...body,
+      ...audit,
+      versionId: next(),
+      templateId: String(template.templateId),
+      appId: String(template.appId),
+      status: 'PUBLISHED',
+      versionNo: versions.filter((row) => row.templateId === template.templateId).length + 1,
+      createdAt: now(),
+      publishedAt: now()
+    };
+    versions.unshift(version);
+    activate(template, version.versionId);
+    return version;
+  }
+  return {
+    tenants,
+    ...accounts,
+    templates,
+    versions,
+    next,
+    builtin,
+    audit,
+    context,
+    available,
+    activeForApp,
+    activate,
+    publish
+  };
 }
 
 export function createTenants(
@@ -98,7 +136,18 @@ export function createTenants(
   permissionsFor: PermissionCatalog,
   executions: TenantExecutions,
   directoryFor: (tenantId: string) => Directory,
-  { tenants, members, accounts, templates, versions, next, builtin, audit }: ReturnType<typeof createTenantCatalog>
+  {
+    tenants,
+    members,
+    accounts,
+    templates,
+    versions,
+    next,
+    builtin,
+    audit,
+    activate,
+    publish
+  }: ReturnType<typeof createTenantCatalog>
 ) {
   function submit(tenant: Fields, appId: string, mode: 'MANUAL' | 'TENANT_CREATED' | 'TENANT_APP_CHANGED') {
     const tenantId = String(tenant.tenantId);
@@ -188,7 +237,7 @@ export function createTenants(
                   reason: available ? undefined : '仅未生效的已发布版本可激活'
                 }
               ],
-              apply: () => activate(row.versionId)
+              apply: () => activate(template, row.versionId)
             };
           }),
         { scope: 'APP', appId: String(template.appId) }
@@ -197,31 +246,12 @@ export function createTenants(
     if (operation !== 'versions') return;
     if (method === 'GET') return history;
     if (method !== 'POST') return;
-    function activate(selectedId: string) {
-      for (const item of templates)
-        if (item.appId === template.appId) item.status = item === template ? 'ACTIVE' : 'DISABLED';
-      template.activeVersionId = selectedId;
-      template.updatedAt = now();
-    }
     if (action === 'activate') {
       const version = record(history, (row) => row.versionId === versionId);
-      activate(versionId);
+      activate(template, versionId);
       return version;
     }
-    const version: Version = {
-      ...(body as PublishTenantAppInitializationVersionPayload),
-      ...audit,
-      versionId: next(),
-      templateId: id,
-      appId: String(template.appId),
-      status: 'PUBLISHED',
-      versionNo: history.length + 1,
-      createdAt: now(),
-      publishedAt: now()
-    };
-    versions.unshift(version);
-    activate(version.versionId);
-    return version;
+    return publish(template, body as PublishTenantAppInitializationVersionPayload);
   }
   return (request: DemoRequest) => {
     const { path, body, method, params } = request;

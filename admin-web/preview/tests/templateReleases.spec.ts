@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { openMenu, test, selectMenu } from './console';
+import { openMenu, test, selectMenu, choose } from './console';
 import { library, docxFile, pdfFile } from './documentFixture';
 import { releases, chooseReleaseType, previewRelease, pushRelease, bindTarget } from './releaseFixture';
 
@@ -248,4 +248,120 @@ test('修改印章后预检要求重新绑定，停用授权后候选列表立�
   await expect(main).toContainText('未找到符合要求的目标资源');
   await expect(main.getByRole('radio', { name: 'OPERATOR / DEMO' })).toHaveCount(0);
   await expect(main.getByRole('button', { name: '保存绑定修订' })).toBeDisabled();
+});
+
+test('初始化发布绑定应用权限，应用与撤回影响后续执行，已提交任务保持原配置', async ({ consolePage: page }) => {
+  const code = 'demo_base';
+  const { main, history, dialog } = await pushRelease(page, 'IAM 初始化模板', '管理后台初始权限', code, 1, '当前应用');
+  await openMenu(page, '/platform/tenant-app-initialization');
+  const configure = main.getByRole('button', { name: '配置版本', exact: true });
+  const app = main.getByRole('combobox', { name: '选择应用' });
+  const role = dialog.getByLabel('选择角色 审计员（AUDITOR）');
+  await configure.click();
+  await dialog.getByLabel('版本说明').fill('双角色复核');
+  await dialog.getByRole('tab', { name: '角色定义' }).click();
+  await role.check();
+  await dialog.getByRole('button', { name: '发布版本' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(main.getByRole('row').filter({ hasText: '双角色复核' })).toContainText('当前版本');
+  const selectedId = async () => {
+    const text = await main.getByText(/^当前版本 \d+$/).innerText();
+    return text.replace('当前版本 ', '');
+  };
+  const secondId = await selectedId();
+  const visit = async () => {
+    await openMenu(page, '/platform/metadata-releases');
+    await history.getByText('刷新').click();
+    await history.getByRole('row').filter({ hasText: code }).getByText('查看').click();
+  };
+  await visit();
+  const check = main.getByRole('button', { name: '重新预检' });
+  await check.click();
+  await expect(main).toContainText('待处理依赖 · 权限');
+  await expect(main.getByRole('button', { name: '开始安装' })).toBeDisabled();
+  await bindTarget(page, /^iam\.permission\.0\./, 'bi:dashboard:view');
+  await check.click();
+  await main.getByRole('button', { name: '开始安装' }).click();
+  await main.getByRole('tab', { name: '正式应用' }).click();
+  await main.getByText('预览正式应用').click();
+  const impact = dialog.getByRole('region', { name: code + ' 的运行时影响' });
+  await expect(impact).toContainText('启用 → 启用');
+  await expect(impact).toContainText('激活的初始化模板');
+  await expect(impact).toContainText('demo_base → demo_base');
+  await dialog.getByRole('checkbox', { name: '确认替换 ' + code }).check();
+  await dialog.getByLabel('操作原因').fill('恢复初始成员权限');
+  await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+  const manage = main.getByRole('link', { name: '管理 ' + code });
+  await manage.click();
+  const versions = main.getByRole('button', { name: '版本历史' });
+  const inspect = async (active: number) => {
+    await versions.click();
+    const revision = (v: number) => dialog.getByRole('button', { name: '查看版本 ' + v, exact: true });
+    await expect(revision(active)).toContainText('当前生效');
+    await expect(revision(5 - active)).not.toContainText('当前生效');
+    await expect(revision(3)).toContainText('已发布');
+    await expect(revision(1)).toContainText('已发布');
+    await page.keyboard.press('Escape');
+    await expect(versions).toBeFocused();
+    await configure.click();
+    await expect(dialog.getByLabel('版本说明')).toHaveValue(active === 3 ? '成员默认可查看看板' : '双角色复核');
+    await dialog.getByRole('tab', { name: '角色定义' }).click();
+    await expect(role).toBeChecked({ checked: active === 2 });
+    await dialog.getByRole('button', { name: '取消发布' }).click();
+    await expect(configure).toBeFocused();
+  };
+  await inspect(3);
+  const thirdId = await selectedId();
+  expect(thirdId).not.toBe(secondId);
+  await choose(page, app, '协作中心（studio）');
+  await expect(main).toContainText('当前版本 402');
+  await choose(page, app, '管理后台（demo）');
+  await expect(main).toContainText('当前版本 ' + thirdId);
+  const start = Date.now();
+  await page.clock.setFixedTime(start);
+  const run = async (id: string) => {
+    await main.getByRole('tab', { name: '执行与结果' }).click();
+    await main.getByRole('button', { name: '新建初始化' }).click();
+    await choose(page, dialog.getByRole('combobox', { name: '执行目标租户' }), '研发租户（dev）');
+    await dialog.getByRole('button', { name: '提交初始化' }).click();
+    await expect(dialog).toContainText('待执行');
+    await expect(dialog).toContainText(id);
+    await dialog.getByRole('button', { name: '关闭执行详情' }).click();
+    await expect(dialog).toBeHidden();
+    return main.getByRole('searchbox', { name: '执行 ID' }).inputValue();
+  };
+  const firstRun = await run(thirdId);
+  await visit();
+  await main.getByRole('tab', { name: '发布结果' }).click();
+  await main.getByText('应用历史 · 1 次').click();
+  await main.getByText('预览撤回').click();
+  await expect(impact).toContainText('demo_base → demo_base');
+  await dialog.getByLabel('操作原因').fill('恢复两个角色');
+  await dialog.getByRole('button', { name: '确认撤回' }).click();
+  await expect(main).toContainText('已撤回');
+  await openMenu(page, '/platform/tenant-app-initialization');
+  await inspect(2);
+  expect(await selectedId()).toBe(secondId);
+  const nextRun = await run(secondId);
+  expect(nextRun).not.toBe(firstRun);
+  await page.clock.setFixedTime(start + 5000);
+  // Both jobs become runnable on the same poll. Only the first worker to finish adds the shared grant.
+  const grantCounts: number[] = [];
+  for (const [id, roleCount] of [
+    [firstRun, 1],
+    [nextRun, 2]
+  ] as const) {
+    await main.getByRole('searchbox', { name: '执行 ID' }).fill(id);
+    await main.getByText('查询', { exact: true }).click();
+    const row = main.getByRole('row').filter({ hasText: id });
+    await expect(row).toContainText('已完成');
+    await row.getByText('查看', { exact: true }).click();
+    await dialog.getByText('执行摘要原文').click();
+    const summary = JSON.parse(await dialog.locator('pre').innerText());
+    expect(summary).toMatchObject({ roleCount, dataScopeCount: 1, roleDataScopeGrantCount: 0 });
+    grantCounts.push(summary.rolePermissionGrantCount);
+    await dialog.getByRole('button', { name: '关闭执行详情' }).click();
+    await expect(dialog).toBeHidden();
+  }
+  expect(grantCounts.sort()).toEqual([0, 1]);
 });

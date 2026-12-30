@@ -15,10 +15,13 @@ export function releasePermissions(catalog: PermissionCatalog, appId: string) {
         item.status === 'ACTIVE' &&
         (item.metadataScope === 'GLOBAL' || (item.metadataScope === 'APP' && item.appId === appId))
     );
-  function requirement(code: string, slot: string) {
+  function requireActive(code: string) {
     const source = entries().find((item) => item.permissionCode === code);
     if (!source) throw new MockFailure('所需权限已停用或不在当前应用中，请重新选择发布版本', 409);
-    return { kind: 'PERMISSION', slot, contract: contract(source) };
+    return source;
+  }
+  function requirement(code: string, slot: string) {
+    return { kind: 'PERMISSION', slot, contract: contract(requireActive(code)) };
   }
   function candidates({ kind, contractJson }: Requirement): EnvironmentBindingCandidate[] | undefined {
     if (kind !== 'PERMISSION') return;
@@ -37,5 +40,5 @@ export function releasePermissions(catalog: PermissionCatalog, appId: string) {
         targetConfigRevision: item.permissionId + ':' + item.updatedAt
       }));
   }
-  return { requirement, candidates };
+  return { requireActive, requirement, candidates };
 }

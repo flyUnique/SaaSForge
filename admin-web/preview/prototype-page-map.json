@@ -549,7 +549,8 @@
       "tests": [
         "tenants.spec.ts",
         "tenantInitialization.spec.ts",
-        "tenantPublication.spec.ts"
+        "tenantPublication.spec.ts",
+        "templateReleases.spec.ts"
       ]
     },
     {

@@ -6,7 +6,6 @@ import type {
   ArtifactRef,
   ReleaseRootInput
 } from '../../../packages/platform-console/src/shared/api/metadataReleaseApi';
-import { releaseResourceLabel } from '../../../packages/platform-console/src/features/metadata-release/releaseResourceAdapters';
 import type { TenantContext } from '../../src/shared/api/authTypes';
 import { keywordMatches, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 import {
@@ -30,9 +29,6 @@ const biTypes = {
   BI_CHART: 'chart',
   BI_DASHBOARD: 'dashboard'
 } as const;
-const templates: Record<string, string> = {
-  IAM_INITIALIZATION_TEMPLATE: 'standard'
-};
 const types = [
   'REPORT_VERSION',
   ...Object.keys(biTypes),
@@ -93,32 +89,14 @@ export function createReleaseCatalog(
     if (type === 'REPORT_VERSION') return reports.releaseSources();
     if (type.startsWith('EXCHANGE_')) return exchange.releaseSources(type, scope);
     if (sandboxKind(type)) return sandbox?.sources(type, scope) ?? [];
-    const port = ports.get(type);
-    if (port) return port.sources(type, scope, releaseResourceLabel(type));
-    const code = templates[type];
-    return code
-      ? [
-          {
-            id: String(100 + types.indexOf(type)),
-            code,
-            label: releaseResourceLabel(type) + ' · ' + code,
-            versions: [{ id: '1', revision: '1', lifecycle: 'PUBLISHED' }]
-          }
-        ]
-      : [];
+    return ports.get(type)?.sources(type, scope) ?? [];
   }
   function handle({ path, params }: DemoRequest) {
     if (path === '/metadata-releases/resource-types')
       return types
         .filter((type) => {
           if (sandboxKind(type)) return sandbox;
-          return (
-            type === 'REPORT_VERSION' ||
-            type.startsWith('BI_') ||
-            type.startsWith('EXCHANGE_') ||
-            templates[type] ||
-            ports.has(type)
-          );
+          return type === 'REPORT_VERSION' || type.startsWith('BI_') || type.startsWith('EXCHANGE_') || ports.has(type);
         })
         .map(descriptor)
         .map((entry) => {

@@ -8,6 +8,7 @@ import { createManagedFunctions } from './managedFunctions';
 import { createSandbox } from './sandbox';
 import { createSandboxCatalog, createSandboxConfig } from './sandboxConfig';
 import { createContractReleases } from './contractReleases';
+import { createInitializationReleases } from './initializationReleases';
 import { createContractApplication, createContracts } from './contracts';
 import { createDocumentReleases } from './documentReleases';
 import { createDocumentApplication, createDocuments } from './documents';
@@ -188,6 +189,7 @@ function createSession(tenantId: string) {
             createParseProfileReleases(parseProfiles, canPublish),
             documentReleases,
             createContractReleases(contractApp, contracts, documentReleases, canPublish, consoleApp.appCode),
+            createInitializationReleases(catalog, consoleApp, permissionsFor, canPublish),
             notifications.releases,
             createPromptReleases(ai, permissionsFor, canPublish)
           ]
