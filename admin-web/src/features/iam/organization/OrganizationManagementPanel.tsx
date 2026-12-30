@@ -2,8 +2,8 @@ import { isAccountConflict, renderIamStatus } from '../IamPresentation';
 import { useListPosition } from '../useListPosition';
 import { CaretDownFilled, MoreOutlined } from '@ant-design/icons';
 import {
-  ConsolePagination, ConsoleTree, ResponsiveTable, resourceSelectMenu, useEditorInteraction, usePagedOptions, usePageFeedback, usePageRequest,
-  useRequestEpoch, useSubmissionLock
+  ConsolePagination, ConsoleTree, ResponsiveTable, TableLoadingStatus, resourceSelectMenu, useEditorInteraction, usePagedOptions,
+  usePageFeedback, usePageRequest, useRequestEpoch, useSubmissionLock
 } from '@saasforge/platform-console';
 import {
   Alert,
@@ -390,9 +390,10 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
       </Button>
     </Dropdown>
   );
-  const employeeLocale = !scopeOrgId && (orgError || orgLoading)
-    ? { emptyText: orgError ? '请先重新加载组织' : '正在加载组织…' }
-    : employeesLoading ? { emptyText: '正在加载员工…' } : undefined;
+  const waitingForOrg = !scopeOrgId && orgLoading;
+  const listLoading = waitingForOrg || employeesLoading;
+  const loadingText = waitingForOrg ? '正在加载组织…' : '正在加载员工…';
+  const employeeLocale = !scopeOrgId && orgError ? { emptyText: '请先重新加载组织' } : undefined;
   const pagination = {
     current: pageQuery.pageNo,
     pageSize: pageQuery.pageSize,
@@ -445,7 +446,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
           </Spin>
         </aside>
       )}
-      <section tabIndex={-1} aria-label="员工列表" className="organization-management__employees">
+      <section tabIndex={-1} aria-label="员工列表" aria-busy={listLoading} className="organization-management__employees">
         <Flex gap={8} wrap align="center" justify="space-between" className="organization-management__employee-header">
           <Typography.Title level={1} className="organization-management__employee-title">
             {selectedRootOrg ? `${selectedOrg?.orgName ?? '全公司'}员工` : `${selectedOrg?.orgName ?? '组织'}及下级员工`}
@@ -471,8 +472,8 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
             split={false}
             rowKey="userId"
             dataSource={employees}
-            locale={employeeLocale}
-            loading={employeesLoading}
+            locale={listLoading ? { emptyText: <TableLoadingStatus label={loadingText} /> } : employeeLocale}
+            loading={listLoading && employees.length > 0}
             className="organization-management__employee-cards"
             renderItem={employee => (
               <List.Item>
@@ -503,7 +504,8 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
             columns={employeeColumns}
             dataSource={employees}
             locale={employeeLocale}
-            loading={employeesLoading}
+            loadingText={loadingText}
+            loading={listLoading}
             pagination={pagination}
             scroll={{ x: 'max-content' }}
           />

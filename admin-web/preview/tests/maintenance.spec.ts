@@ -772,3 +772,84 @@ test('手机法律保留筛选独立翻页、清空条件、展开记录，已�
   await expect(cards.first()).toContainText('任务执行复核');
   await expect(targetRows).toHaveCount(9);
 });
+
+for (const width of [1440, 320]) {
+  test('保留目标用键盘增减每页条数后仍能看到分页，鼠标选择返回列表开头 ' + width, async ({ consolePage: page }) => {
+    await openMenu(page, '/platform/data-retention');
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 930 });
+    const targets = page.getByRole('region', { name: '保留目标' });
+    const rows = targets.locator('tr[data-row-key]');
+    const size = targets.getByRole('combobox', { name: '每页条数' });
+    await expect(rows).toHaveCount(20);
+    for (const [key, count] of [['ArrowDown', 29], ['ArrowUp', 20], ['ArrowUp', 10], ['ArrowDown', 20]] as const) {
+      await size.press('ArrowDown');
+      await page.keyboard.press(key);
+      await page.keyboard.press('Enter');
+      await expect(rows).toHaveCount(count);
+      await expect(size).toBeFocused();
+      await expect(targets.locator('.ant-pagination-options')).toBeInViewport({ ratio: 1 });
+    }
+    await choose(page, size, '50 条/页');
+    await expect(rows).toHaveCount(29);
+    await expect(targets).toBeFocused();
+    await expect(rows.first()).toBeInViewport();
+  });
+}
+
+test('切换保留目标分页时不再展示上一页操作，迟到的结果不抢走法律保留焦点', async ({ entryPage: page }) => {
+  await login(page, '研发租户');
+  await platform(page);
+  await openMenu(page, '/platform/data-retention');
+  const targets = page.getByRole('region', { name: '保留目标' });
+  const holds = page.getByRole('region', { name: '法律保留' });
+  const rows = targets.locator('tr[data-row-key]');
+  const refresh = holds.getByRole('button', { name: '刷新保留' });
+  await expect(rows).toHaveCount(20);
+  await expect(holds.locator('tr[data-row-key]')).toHaveCount(20);
+  const resume = await holdRead(page, /\/data-retention\/targets$/);
+  try {
+    await targets.locator('.ant-pagination-item-2').press('Enter');
+    await expect(targets).toHaveAttribute('aria-busy', 'true');
+    await expect(rows).toHaveCount(0);
+    await refresh.focus();
+  } finally {
+    await resume();
+  }
+  await expect(rows).toHaveCount(9);
+  await expect(refresh).toBeFocused();
+  await expect(holds.locator('tr[data-row-key]')).toHaveCount(20);
+  await targets.locator('.ant-pagination-item-1').press('Enter');
+  await expect(rows).toHaveCount(20);
+  await expect(targets.locator('.ant-pagination-item-1')).toBeFocused();
+  await expect(targets.locator('.ant-pagination-item-1')).toBeInViewport({ ratio: 1 });
+});
+
+for (const width of [320, 1440]) {
+  test('空列表等待翻页时加载图标不遮住说明，返回后显示新一页 ' + width, async ({ consolePage: page }) => {
+    await openMenu(page, '/platform/data-retention');
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 930 });
+    const targets = page.getByRole('region', { name: '保留目标' });
+    const rows = targets.locator('tr[data-row-key]');
+    await expect(rows).toHaveCount(20);
+    const resume = await holdRead(page, /\/data-retention\/targets$/);
+    try {
+      await targets.locator('.ant-pagination-next').click();
+      const status = targets.getByRole('status');
+      await expect(status).toHaveText('正在加载…');
+      await expect(status).toBeInViewport();
+      const icon = targets.locator('.ant-spin-spinning');
+      await expect(icon).toHaveCount(1);
+      await expect(icon).toBeVisible();
+      const symbol = await icon.boundingBox();
+      const text = await targets.getByText('正在加载…', { exact: true }).boundingBox();
+      expect(symbol && text && symbol.x + symbol.width <= text.x).toBe(true);
+      await expect(targets.getByText('尚未注册保留目标')).toHaveCount(0);
+      await expect(rows).toHaveCount(0);
+    } finally {
+      await resume();
+    }
+    await expect(rows).toHaveCount(9);
+    await expect(targets.getByText('正在加载…')).toHaveCount(0);
+    await expect(rows.first()).toBeInViewport();
+  });
+}

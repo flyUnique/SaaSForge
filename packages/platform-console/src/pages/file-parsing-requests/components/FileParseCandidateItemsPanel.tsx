@@ -481,7 +481,7 @@ function CandidateItemsOwner({
           } : undefined}
           pagination={false}
           scroll={{ x: 980 }}
-          locale={{ emptyText: loading ? <span role="status">正在加载候选项…</span> : undefined }}
+          loadingText="正在加载候选项…"
         />}
         {!canReadSensitive ? (
           <Alert showIcon type="info" message="候选项敏感详情需要 read-sensitive 权限后手动加载。" />

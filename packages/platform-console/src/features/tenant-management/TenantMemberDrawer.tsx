@@ -162,7 +162,8 @@ export function TenantMemberDrawer({ tenant, protectedUserId, onMembershipChange
         )}
         <ResponsiveTable<Member> rowKey="userId" size="small" loading={loading} dataSource={items}
           recordLayout={{ title: 'displayName', status: 'bound', fields: ['username', 'userType'] }}
-          locale={{ emptyText: loading ? <span role="status">正在加载成员…</span> : keyword ? '没有符合条件的成员' : '暂无成员' }}
+          loadingText="正在加载成员…"
+          locale={{ emptyText: keyword ? '没有符合条件的成员' : '暂无成员' }}
           pagination={page && { current: page.pageNo, pageSize: page.pageSize, total: page.total, showSizeChanger: true,
             showTotal: total => `共 ${total} 人`, disabled: pending, onChange: onTablePageChange }}
           rowSelection={canChange ? {

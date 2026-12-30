@@ -10,7 +10,7 @@ type RequestOwner<Query, Item> = {
 type ListResult<Query, Item> = {
   owner: RequestOwner<Query, Item>;
   page?: PageResult<Item>;
-  error?: string;
+  failure?: { reason: unknown };
   loading: boolean;
 };
 
@@ -23,7 +23,7 @@ export function usePageRequest<Query extends PageQuery, Item>(
   active: boolean | 'paused',
   load: (query: Query) => Promise<PageResult<Item>>,
   query: Query,
-  failureMessage: string,
+  failureMessage: string | ((reason: unknown) => string),
   setPage?: (page: number) => void
 ) {
   const requests = useRequestEpoch();
@@ -40,7 +40,8 @@ export function usePageRequest<Query extends PageQuery, Item>(
     };
   }, [active, owner, requests]);
 
-  const reload = useCallback(async () => {
+  // Verification after a write needs the accepted response, never a previous page kept during refresh.
+  const reloadAndRead = useCallback(async () => {
     const target = visible.current;
     if (!target) return;
     const current = requests.begin('list');
@@ -57,27 +58,32 @@ export function usePageRequest<Query extends PageQuery, Item>(
         return;
       }
       setResult({ owner: target, page, loading: false });
-    } catch {
+      return page;
+    } catch (reason) {
       if (current()) setResult(previous => ({
         owner: target,
         page: previous?.owner === target ? previous.page : undefined,
-        error: failureMessage, loading: false
+        failure: { reason }, loading: false
       }));
     }
-  }, [failureMessage, requests, setPage]);
+  }, [requests, setPage]);
+  const reload = useCallback(async () => { await reloadAndRead(); }, [reloadAndRead]);
 
   useEffect(() => {
     if (active === true) void reload();
   }, [active, owner, reload]);
 
   const current = owner && result?.owner === owner ? result : undefined;
+  const error = current?.failure && (typeof failureMessage === 'function'
+    ? failureMessage(current.failure.reason) : failureMessage);
   return {
     page: current?.page ?? {
       pageNo: query.pageNo, pageSize: query.pageSize, items: [], total: 0, totalPages: 0, hasNext: false
     },
     loading: active === true && (current?.loading ?? true),
     hasResult: Boolean(current?.page),
-    error: current?.error,
-    reload
+    error,
+    reload,
+    reloadAndRead
   };
 }

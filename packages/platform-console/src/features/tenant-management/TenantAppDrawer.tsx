@@ -134,7 +134,8 @@ export function TenantAppDrawer({ tenant, protectedAppId, onUpdated, onClose, re
           onUnbind={() => confirmUnbind(bound, `解绑选中的 ${bound.length} 个应用？`)} />
       )}
       {!error && !unverified && <ResponsiveTable<AppRow> loading={loading} rowKey="appId" size="small" recordLayout={{ title: 'appName', status: 'bound' }}
-        pagination={false} showViewCount={false} dataSource={visible} locale={{ emptyText: loading ? <span role="status">正在加载应用…</span> : keyword.trim() ? '没有符合条件的应用' : '暂无应用' }}
+        pagination={false} showViewCount={false} dataSource={visible} loadingText="正在加载应用…"
+        locale={{ emptyText: keyword.trim() ? '没有符合条件的应用' : '暂无应用' }}
         rowSelection={canChange ? {
           selectedRowKeys: selection,
           onChange: keys => setSelection(keys.map(String)),

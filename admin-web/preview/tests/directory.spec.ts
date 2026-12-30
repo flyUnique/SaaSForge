@@ -691,3 +691,41 @@ test('窄屏角色授权键盘移到长目录的首尾时，当前权限始终�
   await expect(items.first()).toBeInViewport({ ratio: 0.98 });
   await expect(field).toBeFocused();
 });
+
+for (const width of [320, 1440]) {
+  test('员工列表等待组织与员工时显示准确的加载说明，刷新保留当前页 ' + width, async ({ homePage: page }) => {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 930 });
+    const list = page.getByRole('region', { name: '员工列表' });
+    const details = list.getByRole('button', { name: '查看详情' });
+    const status = list.getByRole('status');
+    const releaseOrg = await holdRead(page, /\/iam\/org-units$/);
+    try {
+      await openMenu(page, '/rbac', width === 320 ? 'drawerSearch' : 'tree');
+      await expect(status).toHaveText('正在加载组织…');
+      await expect(details).toHaveCount(0);
+    } finally {
+      await releaseOrg();
+    }
+    await expect(details).toHaveCount(20);
+    const releasePage = await holdRead(page, /\/iam\/employees$/);
+    try {
+      await list.locator('.ant-pagination-next').click();
+      await expect(status).toHaveText('正在加载员工…');
+      await expect(details).toHaveCount(0);
+    } finally {
+      await releasePage();
+    }
+    await expect(details).toHaveCount(8);
+    const releaseRefresh = await holdRead(page, /\/iam\/employees$/);
+    try {
+      await list.getByRole('button', { name: /^刷\s*新$/ }).click();
+      await expect(list.locator('.ant-spin-spinning')).toBeVisible();
+      await expect(details).toHaveCount(8);
+      await expect(status).toHaveCount(0);
+    } finally {
+      await releaseRefresh();
+    }
+    await expect(list.locator('.ant-spin-spinning')).toHaveCount(0);
+    await expect(details).toHaveCount(8);
+  });
+}

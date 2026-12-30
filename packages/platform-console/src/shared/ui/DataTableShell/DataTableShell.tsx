@@ -87,7 +87,7 @@ export function DataTableShell<T extends object>({
           columns={columns}
           dataSource={dataSource}
           loading={loading}
-          locale={{ emptyText: loading ? <span role="status">正在加载…</span> : emptyContent }}
+          locale={{ emptyText: emptyContent }}
           pagination={
             pagination
               ? {

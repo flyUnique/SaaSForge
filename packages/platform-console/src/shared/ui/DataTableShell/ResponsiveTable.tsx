@@ -3,6 +3,7 @@ import { Button, Table, type TableProps } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
 import { fitColumns, groupedColumns, recordColumn, type RecordPresentation } from './RecordLayout';
+import { TableLoadingStatus } from './TableLoadingStatus';
 import { useTablePaging } from './useTablePaging';
 import { useTableViewport } from './useTableViewport';
 import './ResponsiveTable.css';
@@ -14,10 +15,14 @@ function unfix<T extends object>(columns: ColumnsType<T>): ColumnsType<T> {
   }));
 }
 
-type ResponsiveTableProps<T extends object> = TableProps<T> & { recordLayout?: RecordPresentation<T>; showViewCount?: boolean };
+type ResponsiveTableProps<T extends object> = TableProps<T> & {
+  recordLayout?: RecordPresentation<T>;
+  showViewCount?: boolean;
+  loadingText?: string;
+};
 
 /** Keep Ant's data, pagination and row identity in one table across both presentations. */
-export function ResponsiveTable<T extends object>({ recordLayout, showViewCount = true, ...props }: ResponsiveTableProps<T>) {
+export function ResponsiveTable<T extends object>({ recordLayout, showViewCount = true, loadingText, ...props }: ResponsiveTableProps<T>) {
   const [preferTable, setPreferTable] = useState(false);
   const [showAllColumns, setShowAllColumns] = useState(false);
   const { columns = [], dataSource, loading, scroll } = props;
@@ -42,6 +47,8 @@ export function ResponsiveTable<T extends object>({ recordLayout, showViewCount 
   const fitted = fitViewport && constrained;
   const grouped = fitted && Boolean(groups);
   const count = dataSource?.length ?? 0;
+  // An overlay would obscure the only row while the new page is empty.
+  const loadingEmpty = loading === true && count === 0;
   const total = props.pagination && props.pagination.total;
   const tableScroll = narrow && card && preferTable ? { ...scroll, x: scroll?.x ?? 'max-content' } : scroll;
   const viewClass = compact ? ' responsive-table--records' : fitViewport ? ' responsive-table--fit' : '';
@@ -75,6 +82,8 @@ export function ResponsiveTable<T extends object>({ recordLayout, showViewCount 
       </Button>}
     </div>}
     <Table<T> {...props}
+      loading={loadingEmpty ? false : loading}
+      locale={loadingEmpty ? { ...props.locale, emptyText: <TableLoadingStatus label={loadingText} /> } : props.locale}
       pagination={pagination}
       rowSelection={props.rowSelection && {
         ...(narrow && { columnWidth: 44 }),

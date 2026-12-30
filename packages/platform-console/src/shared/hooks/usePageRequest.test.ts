@@ -88,3 +88,32 @@ it('retains only the same mounted list while detail is open and reloads on retur
   rerender({ active: false, query: app });
   expect(result.current.page.items).toEqual([]);
 });
+
+it('returns only the currently applied page for a readback and keeps failed refreshes distinct', async () => {
+  const load = vi.fn(async (query: typeof app) => page(query.ownerScope));
+  const { result, rerender } = renderHook(
+    query => usePageRequest(true, load, query, reason => reason instanceof Error ? reason.message : '读取失败'),
+    { initialProps: app }
+  );
+  await waitFor(() => expect(result.current.hasResult).toBe(true));
+  await act(async () => {
+    expect(await result.current.reloadAndRead()).toEqual(page('APP'));
+  });
+  let release!: (value: PageResult<string>) => void;
+  load.mockImplementationOnce(() => new Promise<PageResult<string>>(resolve => { release = resolve; }));
+  let pending!: Promise<PageResult<string> | undefined>;
+  act(() => { pending = result.current.reloadAndRead(); });
+  rerender(tenant);
+  await waitFor(() => expect(result.current.page.items).toEqual(['TENANT']));
+  await act(async () => {
+    release(page('APP'));
+    expect(await pending).toBeUndefined();
+  });
+  load.mockRejectedValueOnce(new Error('读取中断'));
+  await act(async () => {
+    expect(await result.current.reloadAndRead()).toBeUndefined();
+  });
+  expect(result.current.page.items).toEqual(['TENANT']);
+  expect(result.current.error).toBe('读取中断');
+  expect(load).toHaveBeenCalledTimes(5);
+});

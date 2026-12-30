@@ -88,7 +88,8 @@ export function TenantsPage() {
         {error ? <Alert type="error" showIcon message={error} action={<Button onClick={() => void refresh()}>重试</Button>} />
           : <ResponsiveTable<IamManagedTenant> rowKey="tenantId" size="small" loading={loading}
             dataSource={visible} pagination={false} showViewCount={false}
-            locale={{ emptyText: loading ? '正在加载租户…' : keyword.trim() ? '没有符合条件的租户' : '暂无租户' }}
+            loadingText="正在加载租户…"
+            locale={{ emptyText: keyword.trim() ? '没有符合条件的租户' : '暂无租户' }}
             recordLayout={{ title: 'tenantName', status: 'status', fields: ['tenantCode', 'tenantType', 'apps'] }}
             columns={[
               { title: '编码', dataIndex: 'tenantCode' },

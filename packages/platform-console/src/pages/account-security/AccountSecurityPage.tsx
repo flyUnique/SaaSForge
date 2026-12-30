@@ -5,6 +5,7 @@ import { captureOverlayOpener } from '../../shared/hooks/useOverlayFocusRestore'
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { useNarrowContainer } from '../../shared/hooks/useNarrowContainer';
+import { TableLoadingStatus } from '../../shared/ui/DataTableShell/TableLoadingStatus';
 import {
   isApiKeyEnabledPermission, normalizePermissionCodes, permissionCodeMatches, selectAllowedPermissionCodes
 } from '../../features/permissions/apiKeyPermissions';
@@ -1185,8 +1186,8 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
               showHeader={!narrow}
               tableLayout={narrow ? 'fixed' : undefined}
               dataSource={apiKeys}
-              loading={loading}
-              locale={{ emptyText: loading ? <span role="status">正在加载密钥…</span> : <Empty description="当前账号暂无 API Key" /> }}
+              loading={loading && apiKeys.length > 0}
+              locale={{ emptyText: loading ? <TableLoadingStatus label="正在加载密钥…" /> : <Empty description="当前账号暂无 API Key" /> }}
               pagination={false}
               scroll={narrow ? undefined : { x: keyTableWidth }}
             />}

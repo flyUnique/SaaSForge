@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRetentionHold, listRetentionHolds, listRetentionTargetCatalog, listRetentionTargets, releaseRetentionHold, startRetentionRun } from '../../shared/api/dataRetentionApi';
 import type { CreateRetentionHold, RetentionHold, RetentionTarget } from '../../shared/api/dataRetentionApi';
 import { ApiError } from '../../shared/api/httpClient';
-import type { PageQuery, PageResult } from '../../shared/api/pageTypes';
+import type { PageQuery } from '../../shared/api/pageTypes';
 import { retentionStageAge, retentionStageName } from './retentionPresentation';
 import { DetailDrawer } from '../../shared/design/DetailDrawer';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
@@ -22,7 +22,6 @@ import { isInternalId } from '../../shared/utils/internalId';
 
 type HoldForm = { reason: string; resourceId?: string; holdUntil?: Dayjs };
 type Filters = { targetCode?: string; status?: RetentionHold['status'] };
-const emptyPage = <T,>(): PageResult<T> => ({ items: [], total: 0, pageNo: 1, pageSize: 20, totalPages: 0, hasNext: false });
 const targetScopeLabels: Record<RetentionTarget['resourceScope'], string> = {
   APP: '按应用隔离',
   TENANT: '按租户处理',
@@ -38,12 +37,9 @@ export function DataRetentionWorkbench({ tenantId, tenantName, canExecute, canHo
   const confirm = useConfirmAction();
   const { message } = useFeedback();
   const mobile = useMediaQuery('(max-width: 767px)');
-  const [targets, setTargets] = useState(emptyPage<RetentionTarget>());
   const [targetQuery, setTargetQuery] = useState({ pageNo: 1, pageSize: 20 });
   const [holdQuery, setHoldQuery] = useState({ pageNo: 1, pageSize: 20 });
   const [filters, setFilters] = useState<Filters>({});
-  const [targetLoading, setTargetLoading] = useState(false);
-  const [targetError, setTargetError] = useState(false);
   const [targetCatalog, setTargetCatalog] = useState<RetentionTarget[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState(false);
@@ -56,12 +52,8 @@ export function DataRetentionWorkbench({ tenantId, tenantName, canExecute, canHo
   const editor = useEditorInteraction({ open: !!holdTarget, identity: holdTarget?.targetCode, busy: lock.pending, onClose: () => setHoldTarget(undefined) });
   const disabled = lock.pending || writeBlocked;
 
-  const loadTargets = useCallback(async () => {
-    const current = requests.begin('targets'); setTargetLoading(true); setTargetError(false);
-    try { const response = await listRetentionTargets(targetQuery); if (current()) setTargets(response); }
-    catch { if (current()) { setTargets(emptyPage()); setTargetError(true); } }
-    finally { if (current()) setTargetLoading(false); }
-  }, [requests, targetQuery]);
+  const { page: targets, loading: targetLoading, error: targetError, reload: loadTargets } =
+    usePageRequest(true, listRetentionTargets, targetQuery, '保留目标加载失败');
   const readHolds = useCallback(async (query: PageQuery) => {
     const response = await listRetentionHolds({ tenantId, ...query, ...filters });
     if (response.items.some(item => item.tenantId !== tenantId)) throw new Error('Unexpected hold tenant');
@@ -76,7 +68,6 @@ export function DataRetentionWorkbench({ tenantId, tenantName, canExecute, canHo
     catch { if (current()) { setTargetCatalog([]); setCatalogError(true); } }
     finally { if (current()) setCatalogLoading(false); }
   }, [requests]);
-  useEffect(() => { void loadTargets(); }, [loadTargets]);
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
 
   async function write(action: () => Promise<void>) {
@@ -182,7 +173,7 @@ export function DataRetentionWorkbench({ tenantId, tenantName, canExecute, canHo
     {notice ? <Alert type={writeBlocked ? 'warning' : 'info'} showIcon message={notice} action={canReadJobs ? <a href={jobId ? `/platform/async-jobs?jobId=${encodeURIComponent(jobId)}` : '/platform/async-jobs'}>查看任务中心</a> : undefined} /> : null}
     <DataTableShell
       recordLayout={{ title: 'targetCode', status: 'resourceScope' }}
-      title="保留目标" columns={targetColumns} dataSource={targets.items.map(target => ({ ...target, id: target.targetCode }))} loading={targetLoading} error={targetError ? '保留目标加载失败' : undefined} onRetry={() => { void loadTargets(); }} emptyText="尚未注册保留目标" toolbar={<Button onClick={() => { void loadTargets(); void loadCatalog(); }}>刷新目标</Button>} pagination={{ ...targetQuery, total: targets.total, onChange: (pageNo, pageSize) => setTargetQuery({ pageNo, pageSize }) }} />
+      title="保留目标" columns={targetColumns} dataSource={targets.items.map(target => ({ ...target, id: target.targetCode }))} loading={targetLoading} error={targetError} onRetry={() => { void loadTargets(); }} emptyText="尚未注册保留目标" toolbar={<Button onClick={() => { void loadTargets(); void loadCatalog(); }}>刷新目标</Button>} pagination={{ ...targetQuery, total: targets.total, onChange: (pageNo, pageSize) => setTargetQuery({ pageNo, pageSize }) }} />
     <Typography.Text type="secondary">保留锁覆盖资源的各个清理阶段；到期或释放后，相关数据可能被清理。保留锁不延长验证码等凭据的有效期，也不阻止正常业务销毁秘密。</Typography.Text>
     {catalogError ? <Alert type="error" showIcon message="目标目录加载失败" action={<Button onClick={() => { void loadCatalog(); }}>重试目标目录</Button>} /> : null}
     <FilterPanel label="法律保留筛选" applied={{

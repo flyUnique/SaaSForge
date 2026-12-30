@@ -6,7 +6,8 @@ export function MetadataApplicationHistory({ history, loading, pending, canRever
   history?: ApplicationHistoryPage; loading: boolean; pending: boolean; canRevert: boolean; onPage: (page: number) => void; onRevert: (id: string, opener: HTMLElement) => void;
 }) {
   return <ResponsiveTable recordLayout={{ title: 'operation', fields: ['resources', 'appliedAt', 'reason'], actions: ['action'] }} size="small" rowKey="applicationId" dataSource={history?.items ?? []} scroll={{ x: 600 }}
-    loading={loading} locale={{ emptyText: history ? '尚无正式应用记录' : loading ? '正在读取应用记录' : '暂时无法读取应用记录' }}
+    loading={loading} loadingText="正在读取应用记录"
+    locale={{ emptyText: history ? '尚无正式应用记录' : '暂时无法读取应用记录' }}
     pagination={{ disabled: pending || loading, current: history?.pageNo ?? 1, pageSize: history?.pageSize ?? 10,
       total: Math.min(Number(history?.total ?? '0'), Number.MAX_SAFE_INTEGER), showSizeChanger: false, onChange: onPage }}
     columns={[

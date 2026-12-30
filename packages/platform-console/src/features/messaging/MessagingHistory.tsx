@@ -35,7 +35,7 @@ function HistoryTable<T extends object>({ label, load, columns, recordLayout }: 
   return (
     <ResponsiveTable<T> rowKey="id" size="small" columns={columns} recordLayout={recordLayout}
       loading={loading} dataSource={page.items} scroll={{ x: 'max-content' }}
-      locale={{ emptyText: loading ? <span role="status">正在加载…</span> : `暂无${label}` }}
+      locale={{ emptyText: `暂无${label}` }}
       pagination={{
         current: pageQuery.pageNo, pageSize: pageQuery.pageSize, total: page.total,
         showSizeChanger: false, hideOnSinglePage: true, onChange: onTablePageChange

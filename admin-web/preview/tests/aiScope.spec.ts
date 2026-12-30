@@ -426,3 +426,74 @@ test('激活共享模板时锁定提交，回执已到而列表刷新尚未结�
   await drawer.getByText('App共享历史').click();
   await expect(page.getByRole('dialog').last()).toContainText(prompt);
 });
+
+for (const [name, endpoint] of [
+  ['App 管理模型', /\/ai\/models$/],
+  ['全局网关模型', /\/ai\/models\/gateway$/]
+] as const) {
+  test(name + '切换每页条数后视口跟随键盘焦点，鼠标切回时保留另一个目录的页码', async ({ consolePage: page }) => {
+    await openMenu(page, '/platform/ai/models');
+    await page.setViewportSize({ width: 320, height: 568 });
+    const list = page.getByRole('region', { name });
+    const other = page.getByRole('region', { name: name === 'App 管理模型' ? '全局网关模型' : 'App 管理模型' });
+    const size = list.getByRole('combobox', { name: '每页条数' });
+    const rows = list.locator('tr[data-row-key]');
+    await other.locator('.ant-pagination-item-2').click();
+    await expect(other.locator('tr[data-row-key]')).toHaveCount(2);
+    await expect(rows).toHaveCount(20);
+    const resume = await holdRequest(page, endpoint, 'GET');
+    try {
+      await size.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await expect(list).toHaveAttribute('aria-busy', 'true');
+      await expect(rows).toHaveCount(0);
+    } finally {
+      await resume();
+    }
+    await expect(rows).toHaveCount(22);
+    await expect(size).toBeFocused();
+    await expect(list.locator('.ant-pagination-options')).toBeInViewport({ ratio: 1 });
+    await choose(page, size, '20 条/页');
+    await expect(rows).toHaveCount(20);
+    await expect(list).toBeFocused();
+    await expect(rows.first()).toBeInViewport();
+    await expect(other.locator('tr[data-row-key]')).toHaveCount(2);
+    await expect(other.locator('.ant-pagination-item-active')).toHaveText('2');
+  });
+}
+
+test('模型修订抽屉切换每页条数时清空旧配置，关闭后保留模型列表页码', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/ai/models');
+  await page.setViewportSize({ width: 320, height: 568 });
+  const list = page.getByRole('region', { name: 'App 管理模型' });
+  await list.locator('.ant-pagination-next').click();
+  const open = list.getByRole('button', { name: '修订历史 workspace-20' });
+  await open.click();
+  const drawer = page.getByRole('dialog', { name: /模型修订/ });
+  const rows = drawer.locator('tr[data-row-key]');
+  await expect(rows).toHaveCount(20);
+  await rows.first().getByText('查看配置').click();
+  await expect(drawer).toContainText('修订 22 完整配置');
+  const size = drawer.getByRole('combobox', { name: '每页条数' });
+  const resume = await holdRequest(page, /\/ai\/models\/workspace-20\/revisions$/, 'GET');
+  try {
+    await size.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(drawer.getByRole('region', { name: '修订记录' })).toHaveAttribute('aria-busy', 'true');
+    await expect(drawer).not.toContainText('完整配置');
+    await expect(rows).toHaveCount(0);
+  } finally {
+    await resume();
+  }
+  await expect(rows).toHaveCount(22);
+  await expect(size).toBeFocused();
+  await expect(drawer.locator('.ant-pagination-options')).toBeInViewport({ ratio: 1 });
+  await rows.last().getByText('查看配置').click();
+  await expect(drawer).toContainText('修订 1 完整配置');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expect(open).toBeFocused();
+  await expect(list.locator('.ant-pagination-item-active')).toHaveText('2');
+});

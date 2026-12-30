@@ -135,6 +135,7 @@ export { validateForm } from './shared/utils/formValidation';
 export { useSubmissionLock } from './shared/hooks/useSubmissionLock';
 export { useDraftNavigationGuard, DraftRouteGuard, DraftNavigationProvider, useGuardedLogout, useTenantChangeGuard } from './shared/hooks/useDraftNavigationGuard';
 export { ResponsiveTable } from './shared/ui/DataTableShell/ResponsiveTable';
+export { TableLoadingStatus } from './shared/ui/DataTableShell/TableLoadingStatus';
 export { DataTableShell } from './shared/ui/DataTableShell/DataTableShell';
 export { useTableViewport } from './shared/ui/DataTableShell/useTableViewport';
 export type { DataTablePagination, DataTableShellProps } from './shared/ui/DataTableShell/DataTableShell';

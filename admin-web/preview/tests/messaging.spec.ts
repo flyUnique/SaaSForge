@@ -475,3 +475,65 @@ test('研发租户同步记录、身份列表与逐项结果独立翻页，离�
   await expect(runRows).toHaveCount(3);
   await expect(identityRows).toHaveCount(20);
 });
+
+test('员工同步切换三处每页条数不混用旧行，关闭详情回到原记录', async ({ entryPage: page }) => {
+  await login(page, '研发租户');
+  await platform(page);
+  await openMenu(page, '/platform/user-sync');
+  await page.setViewportSize({ width: 320, height: 568 });
+  const main = page.locator('main');
+  const runs = main.getByRole('region', { name: '同步记录' });
+  const identities = main.getByRole('region', { name: '来源身份与本地用户' });
+  const outcomes = main.getByRole('region', { name: '逐项处理结果' });
+  const rows = (region: typeof runs) => region.locator('tr[data-row-key]');
+  const resize = async (region: typeof runs, endpoint: RegExp, total: number) => {
+    const size = region.getByRole('combobox', { name: '每页条数' });
+    await expect(rows(region)).toHaveCount(20);
+    const resume = await holdRead(page, endpoint);
+    try {
+      await size.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await expect(region).toHaveAttribute('aria-busy', 'true');
+      await expect(rows(region)).toHaveCount(0);
+    } finally {
+      await resume();
+    }
+    await expect(rows(region)).toHaveCount(total);
+    await expect(size).toBeFocused();
+    await expect(region.locator('.ant-pagination-options')).toBeInViewport({ ratio: 1 });
+  };
+  await resize(identities, /\/identity-sync\/identities$/, 28);
+  await resize(runs, /\/identity-sync\/runs$/, 22);
+  await expect(rows(identities)).toHaveCount(28);
+  const open = rows(runs).nth(20).getByRole('button', { name: '查看详情' });
+  await open.click();
+  await resize(outcomes, /\/identity-sync\/runs\/\d+\/items$/, 28);
+  await main.getByText('返回同步列表').click();
+  await expect(rows(runs)).toHaveCount(22);
+  await expect(rows(identities)).toHaveCount(28);
+  await expect(open).toBeFocused();
+  await expect(open).toBeInViewport();
+});
+
+test('等待来源身份第二页时可以查询新关键词，旧响应不会恢复原页或抢走焦点', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/user-sync');
+  const identities = page.getByRole('region', { name: '来源身份与本地用户' });
+  const search = identities.getByLabel('搜索来源身份');
+  const rows = identities.locator('tr[data-row-key]');
+  await expect(rows).toHaveCount(20);
+  const resume = await holdRead(page, /\/identity-sync\/identities$/);
+  try {
+    await identities.locator('.ant-pagination-item-2').press('Enter');
+    await expect(identities).toHaveAttribute('aria-busy', 'true');
+    await expect(rows).toHaveCount(0);
+    await search.fill('30100');
+    await search.press('Enter');
+    await expect(rows).toHaveCount(1);
+  } finally {
+    await resume();
+  }
+  await expect(search).toBeFocused();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('30100');
+});

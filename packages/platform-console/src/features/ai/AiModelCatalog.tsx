@@ -10,7 +10,7 @@ import type { AiDeploymentModel, AiManagedModel, AiModelConfig, AiModelRevision 
 import { createAiModel, listAiDeploymentDefaults, listAiGatewayModels, listAiModelRevisions, listAiModels,
   setAiModelEnabled, syncAiGatewayModels, updateAiModel } from '../../shared/api/aiModelApi';
 import { ApiError } from '../../shared/api/httpClient';
-import type { PageResult } from '../../shared/api/pageTypes';
+import type { PageQuery } from '../../shared/api/pageTypes';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { DetailDrawer, type DrawerFocusReturnTarget } from '../../shared/design/DetailDrawer';
 import { FilterPanel } from '../../shared/design/FilterPanel';
@@ -18,6 +18,7 @@ import { useConfirmAction, useFeedback } from '../../shared/design/useFeedback';
 import { useDrawerFocusReturn } from '../../shared/hooks/useDrawerFocusReturn';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
+import { usePageRequest } from '../../shared/hooks/usePageRequest';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
@@ -39,15 +40,9 @@ export function AiModelCatalog({ canWrite, canDisable, canSync, isAdmin }: {
 }) {
   const [query, setQuery] = useState({ pageNo: 1, pageSize: 20, search: '' });
   const [search, setSearch] = useState('');
-  const [page, setPage] = useState<PageResult<AiManagedModel>>();
   const [defaults, setDefaults] = useState<AiDeploymentModel[]>([]);
   const [gatewayQuery, setGatewayQuery] = useState({ pageNo: 1, pageSize: 20 });
-  const [gateway, setGateway] = useState<PageResult<AiDeploymentModel>>();
-  const [gatewayLoading, setGatewayLoading] = useState(false);
-  const [gatewayError, setGatewayError] = useState<string>();
-  const [loading, setLoading] = useState(false);
   const [defaultsLoading, setDefaultsLoading] = useState(false);
-  const [error, setError] = useState<string>();
   const [defaultsError, setDefaultsError] = useState<string>();
   const [actionError, setActionError] = useState<string>();
   const [editing, setEditing] = useState<AiManagedModel | 'new'>();
@@ -59,13 +54,10 @@ export function AiModelCatalog({ canWrite, canDisable, canSync, isAdmin }: {
   const lock = useSubmissionLock();
   const syncLock = useSubmissionLock();
   const confirm = useConfirmAction();
-  const load = useCallback(async () => {
-    const isCurrent = requests.begin('models');
-    setLoading(true); setError(undefined);
-    try { const next = await listAiModels(query); if (isCurrent()) setPage(next); }
-    catch (failure) { if (isCurrent()) { setPage(undefined); setError(errorText(failure, '模型目录加载失败')); } }
-    finally { if (isCurrent()) setLoading(false); }
-  }, [query, requests]);
+  const { page, loading, error, reload: load } =
+    usePageRequest(true, listAiModels, query, failure => errorText(failure, '模型目录加载失败'));
+  const { page: gateway, loading: gatewayLoading, error: gatewayError, reload: loadGateway } =
+    usePageRequest(true, listAiGatewayModels, gatewayQuery, failure => errorText(failure, '全局模型加载失败'));
   const loadDefaults = useCallback(async () => {
     const isCurrent = requests.begin('defaults');
     setDefaultsLoading(true); setDefaultsError(undefined);
@@ -73,25 +65,7 @@ export function AiModelCatalog({ canWrite, canDisable, canSync, isAdmin }: {
     catch (failure) { if (isCurrent()) { setDefaults([]); setDefaultsError(errorText(failure, '部署预置加载失败')); } }
     finally { if (isCurrent()) setDefaultsLoading(false); }
   }, [requests]);
-  const loadGateway = useCallback(async (query: { pageNo: number; pageSize: number }) => {
-    const isCurrent = requests.begin('gateway-models');
-    setGatewayLoading(true);
-    setGatewayError(undefined);
-    try {
-      const next = await listAiGatewayModels(query);
-      if (isCurrent()) setGateway(next);
-    } catch (failure) {
-      if (isCurrent()) {
-        setGateway(undefined);
-        setGatewayError(errorText(failure, '全局模型加载失败'));
-      }
-    } finally {
-      if (isCurrent()) setGatewayLoading(false);
-    }
-  }, [requests]);
-  useEffect(() => { void load(); }, [load]);
   useEffect(() => { void loadDefaults(); }, [loadDefaults]);
-  useEffect(() => { void loadGateway(gatewayQuery); }, [gatewayQuery, loadGateway]);
   useEffect(() => { if (!canWrite) setEditing(undefined); }, [canWrite]);
 
   async function syncGateway() {
@@ -155,7 +129,7 @@ export function AiModelCatalog({ canWrite, canDisable, canSync, isAdmin }: {
       当前 App 的模型供 AI 用例、Agent 和文件解析使用。模型名称发送给统一网关，地址、协议与凭据由服务端管理。同编码 App 配置优先于部署预置，停用后不会回退。
       {!canWrite && !canDisable && <><br />当前为只读视图，模型维护需要管理租户及对应权限。</>}
     </>} primaryAction={<Space wrap>
-      <Button icon={<ReloadOutlined aria-hidden />} onClick={() => { void load(); void loadGateway(gatewayQuery); }}
+      <Button icon={<ReloadOutlined aria-hidden />} onClick={() => { void load(); void loadGateway(); }}
         loading={loading || gatewayLoading}>刷新</Button>
       {canSync && <Button icon={<SyncOutlined aria-hidden />} onClick={() => void syncGateway()}
         loading={syncLock.pending} disabled={Boolean(editing)}>从模型网关同步</Button>}
@@ -176,17 +150,17 @@ export function AiModelCatalog({ canWrite, canDisable, canSync, isAdmin }: {
           ['enabled', 'versionNo']
         ]
       }}
-      ariaLabel="App 管理模型" columns={columns} dataSource={(page?.items ?? []).map(row => ({ ...row, id: row.code }))}
+      ariaLabel="App 管理模型" columns={columns} dataSource={page.items.map(row => ({ ...row, id: row.code }))}
       loading={loading} error={error} onRetry={() => void load()} emptyText="当前 App 尚未创建模型，可新增模型供业务场景选择。"
-      pagination={{ pageNo: query.pageNo, pageSize: query.pageSize, total: page?.total ?? 0,
+      pagination={{ pageNo: query.pageNo, pageSize: query.pageSize, total: page.total,
         onChange: (pageNo, pageSize) => setQuery(current => ({ ...current, pageNo, pageSize })) }} />
     <Typography.Title level={2} className="console-section-heading" style={{ margin: 0 }}>全局网关模型</Typography.Title>
     <DataTableShell
       recordLayout={{ title: 'modelName', fields: ['code', 'modalities'] }}
       ariaLabel="全局网关模型" columns={modelColumns<AiDeploymentModel>()}
-      dataSource={(gateway?.items ?? []).map(row => ({ ...row, id: row.code }))} loading={gatewayLoading} error={gatewayError}
-      onRetry={() => void loadGateway(gatewayQuery)} emptyText="暂无已同步的网关模型。"
-      pagination={{ ...gatewayQuery, total: gateway?.total ?? 0, onChange: (pageNo, pageSize) => setGatewayQuery({ pageNo, pageSize }) }} />
+      dataSource={gateway.items.map(row => ({ ...row, id: row.code }))} loading={gatewayLoading} error={gatewayError}
+      onRetry={() => void loadGateway()} emptyText="暂无已同步的网关模型。"
+      pagination={{ ...gatewayQuery, total: gateway.total, onChange: (pageNo, pageSize) => setGatewayQuery({ pageNo, pageSize }) }} />
     <Space direction="vertical" size={4}>
       <Typography.Title level={2} className="console-section-heading" style={{ margin: 0 }}>部署预置（只读）</Typography.Title>
       <Typography.Text type="secondary">由服务端部署提供。可创建同编码的 App 配置覆盖预置，业务场景选择目录以当前 App 的有效配置为准。</Typography.Text>
@@ -295,18 +269,10 @@ function AiModelEditor({ model, onClose, onSaved, returnFocusTo }: { model?: AiM
 }
 function AiModelHistory({ code, onClose, returnFocusTo }: { code: string; onClose: () => void; returnFocusTo: DrawerFocusReturnTarget }) {
   const [query, setQuery] = useState({ pageNo: 1, pageSize: 20 });
-  const [page, setPage] = useState<PageResult<AiModelRevision>>();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string>();
   const [selected, setSelected] = useState<AiModelRevision>();
-  const requests = useRequestEpoch();
-  const load = useCallback(async () => {
-    const isCurrent = requests.begin('history'); setLoading(true); setError(undefined); setSelected(undefined);
-    try { const next = await listAiModelRevisions(code, query); if (isCurrent()) setPage(next); }
-    catch (failure) { if (isCurrent()) { setPage(undefined); setError(errorText(failure, '模型修订加载失败')); } }
-    finally { if (isCurrent()) setLoading(false); }
-  }, [code, query, requests]);
-  useEffect(() => { void load(); }, [load]);
+  const readRevisions = useCallback((pageQuery: PageQuery) => listAiModelRevisions(code, pageQuery), [code]);
+  const { page, loading, error, reload: load } =
+    usePageRequest(true, readRevisions, query, failure => errorText(failure, '模型修订加载失败'));
   const columns: ColumnsType<AiModelRevision & { id: string }> = [
     { title: '修订号', dataIndex: 'versionNo', width: 180 },
     { title: '动作', dataIndex: 'action', width: 90, render: (action: AiModelRevision['action']) => actions[action] },
@@ -320,9 +286,9 @@ function AiModelHistory({ code, onClose, returnFocusTo }: { code: string; onClos
       <Typography.Paragraph type="secondary">每次实际维护保留当时完整模型配置和真实操作用户。修订只读，不会改写已有调用证据。</Typography.Paragraph>
       <DataTableShell
         recordLayout={{ title: 'versionNo', showTitleLabel: true, status: 'action', fields: ['modelName', 'actorId', 'occurredAt'] }}
-        title="修订记录" columns={columns} dataSource={(page?.items ?? []).map(row => ({ ...row, id: row.versionNo }))}
+        title="修订记录" columns={columns} dataSource={page.items.map(row => ({ ...row, id: row.versionNo }))}
         loading={loading} error={error} onRetry={() => void load()} emptyText="暂无修订记录"
-        pagination={{ ...query, total: page?.total ?? 0, onChange: (pageNo, pageSize) => setQuery({ pageNo, pageSize }) }} />
+        pagination={{ ...query, total: page.total, onChange: (pageNo, pageSize) => { setSelected(undefined); setQuery({ pageNo, pageSize }); } }} />
       {selected && <Descriptions title={`修订 ${selected.versionNo} 完整配置`} bordered size="small" column={{ xs: 1, sm: 2 }} styles={{ content: { overflowWrap: 'anywhere' } }}>
         <Descriptions.Item label="模型编码">{selected.code}</Descriptions.Item><Descriptions.Item label="网关模型名称">{selected.modelName}</Descriptions.Item>
         <Descriptions.Item label="状态">{selected.enabled ? '启用' : '停用'}</Descriptions.Item>

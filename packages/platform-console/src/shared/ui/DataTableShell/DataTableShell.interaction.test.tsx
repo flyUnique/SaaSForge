@@ -22,6 +22,8 @@ it('offers clear filters only for a successfully loaded filtered empty result', 
   const data = { columns: [{ title: '名称', dataIndex: 'name' }], dataSource: [], emptyText: '暂无记录', onClearFilters: clear };
   const view = renderWithDesign(<DataTableShell {...data} hasActiveFilters loading />);
   expect(screen.getByRole('status')).toHaveTextContent('正在加载');
+  expect(within(screen.getByRole('status')).getByText('正在加载…')).toBeVisible();
+  expect(view.container.querySelector('.ant-spin-blur')).toBeNull();
   expect(screen.queryByRole('button', { name: '清除筛选' })).not.toBeInTheDocument();
 
   view.rerender(<DataTableShell {...data} hasActiveFilters error="加载失败" onRetry={vi.fn()} />);
@@ -36,6 +38,15 @@ it('offers clear filters only for a successfully loaded filtered empty result', 
   view.rerender(<DataTableShell {...data} />);
   expect(screen.getByText('暂无记录')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: '清除筛选' })).not.toBeInTheDocument();
+});
+
+it('keeps the existing rows under the busy overlay during a refresh', () => {
+  const { container } = renderWithDesign(<DataTableShell title="任务列表" loading
+    columns={[{ title: '任务名称', dataIndex: 'name' }]} dataSource={[{ id: '1', name: '导入报表' }]} />);
+  expect(screen.getByRole('region', { name: '任务列表' })).toHaveAttribute('aria-busy', 'true');
+  expect(screen.getByText('导入报表').closest('.ant-spin-blur')).not.toBeNull();
+  expect(screen.queryByText('正在加载…')).toBeNull();
+  expect(container.querySelectorAll('.ant-spin-spinning')).toHaveLength(1);
 });
 
 it.each(['清除筛选', '重试'])('keeps focus in the correct list when %s disappears, leaving later focus changes alone', async (label) => {
