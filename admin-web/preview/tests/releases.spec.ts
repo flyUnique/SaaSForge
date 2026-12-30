@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test';
-import { openMenu, test, choose, mockClipboard, switchTenant } from './console';
+import { openMenu, test, choose, mockClipboard, selectMenu, switchTenant } from './console';
 import { holdRequest, interrupt } from './mockTransport';
 
 const applicationHistory = /\/metadata-releases\/installations\/1\/applications$/;
@@ -476,14 +476,19 @@ test('安装就绪后报表和依赖查询显示最新安装，可从状态返�
   await expectInstalledReport();
 });
 
-async function previewBiRelease(page: Page, type: string, name: string, code: string, revision = 1) {
+async function previewRelease(page: Page, type: string, name: string, code: string, revision = 1, versionLabel = name) {
   const { main, history, dialog } = await releases(page);
   await main.getByText('创建跨环境发布').click();
   const select = (name: string, value: string) =>
     choose(page, dialog.getByRole('combobox', { name, exact: true }), value);
-  await select('资源类型', type);
+  // 后半段资源类型按需渲染，逐项移动后再点击实际选项。
+  const field = dialog.getByRole('combobox', { name: '资源类型' });
+  await field.press('ArrowDown');
+  const option = (await selectMenu(page, field)).getByTitle(type, { exact: true });
+  for (let i = 0; i < 25 && !(await option.count()); i++) await field.press('ArrowDown');
+  await option.click();
   await select('资源', name + ' (' + code + ')');
-  await select('已发布版本', name + ' · v' + revision);
+  await select('已发布版本', versionLabel + ' · v' + revision);
   await dialog.getByText('生成发布包并检查依赖').click();
   await select('已登记目标', 'test · demo');
   await dialog.getByText('推送到目标').click();
@@ -498,8 +503,30 @@ async function previewBiRelease(page: Page, type: string, name: string, code: st
   return { main, dialog };
 }
 
+for (const [type, code, tab] of [
+  ['消息模板', 'task-notice', '消息模板'],
+  ['消息事件规则', 'task-completion', '事件规则'],
+  ['Agent 技能版本', 'review-checklist', 'Skill 与 MCP'],
+  ['Agent 能力', 'document.lookup', '能力与模型'],
+  ['Agent 治理策略', 'RUNTIME', '策略与用量'],
+  ['沙箱配置', 'standard', '资源配置'],
+  ['沙箱供应商路由', 'local', '执行路由']
+]) {
+  test('发布结果进入对应管理标签并返回 · ' + type, async ({ consolePage: page }) => {
+    const { main, dialog } = await previewRelease(page, type, type + ' · ' + code, code, 1, code);
+    await dialog.getByLabel('操作原因').fill('核对管理入口');
+    await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+    const manage = main.getByRole('link', { name: '管理 ' + code, exact: true });
+    await manage.click();
+    await expect(main.getByRole('tab', { name: tab, exact: true })).toHaveAttribute('aria-selected', 'true');
+    await page.goBack();
+    await expect(main.getByRole('tab', { name: '发布结果' })).toHaveAttribute('aria-selected', 'true');
+    await expect(manage).toBeFocused();
+  });
+}
+
 async function applyDataset(page: Page) {
-  const { main, dialog } = await previewBiRelease(page, '数据集', '销售日报', 'SALES_DAILY', 2);
+  const { main, dialog } = await previewRelease(page, '数据集', '销售日报', 'SALES_DAILY', 2);
   await dialog.getByLabel('操作原因').fill('确认销售日报版本');
   await confirmReplacements(dialog, 'SALES_DAILY');
   await dialog.getByText('应用为本地稳定版本', { exact: true }).click();
@@ -1514,7 +1541,7 @@ test('绑定原配置后复用报表与 Query，撤回保持复用且不增加�
 });
 
 test('跨环境发布按订单数据集的实际 Query 生成替换清单，不带入其他报表依赖', async ({ consolePage: page }) => {
-  const { main, dialog } = await previewBiRelease(page, '数据集', '订单汇总', 'ORDER_SUMMARY');
+  const { main, dialog } = await previewRelease(page, '数据集', '订单汇总', 'ORDER_SUMMARY');
   await expect(dialog.getByRole('checkbox', { name: '确认替换 order_summary_query', exact: true })).toBeVisible();
   await expect(dialog).not.toContainText('sales_daily_query');
   await dialog.getByRole('button', { name: '关闭' }).click();
@@ -1523,7 +1550,7 @@ test('跨环境发布按订单数据集的实际 Query 生成替换清单，不�
 
 test('看板跨环境发布按三张图表合并共享依赖，应用结果可翻页并用新版本筛选', async ({ consolePage: page }) => {
   test.slow();
-  const { main, dialog } = await previewBiRelease(page, '仪表盘', '销售看板', 'SALES');
+  const { main, dialog } = await previewRelease(page, '仪表盘', '销售看板', 'SALES');
   const expected = [
     'SALES',
     'REGIONAL_SALES',
@@ -1686,7 +1713,7 @@ test('应用历史跨页只允许撤回最新记录，翻页中断保留原页�
 });
 
 test('订单看板同码指标和图表分别确认、独立撤选，发布后有明确的管理入口', async ({ consolePage: page }) => {
-  const { main, dialog } = await previewBiRelease(page, '仪表盘', '订单看板', 'ORDERS');
+  const { main, dialog } = await previewRelease(page, '仪表盘', '订单看板', 'ORDERS');
   const code = 'REGIONAL_ORDERS';
   const sameCode = dialog.getByRole('checkbox', { name: new RegExp('确认替换 ' + code) });
   await expect(sameCode).toHaveCount(2);

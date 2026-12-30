@@ -3,6 +3,7 @@ import { CopyableText } from '../../shared/design/CopyableText';
 import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { CredentialSelect } from '../credentials/CredentialSelect';
 import { useConfirmAction, useFeedback } from '../../shared/design/useFeedback';
+import { useConsoleTab } from '../../shared/hooks/useConsoleTab';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
@@ -115,6 +116,7 @@ const operationFailures = {
 type SandboxOperation = keyof typeof operationFailures;
 
 export function SandboxConfiguration() {
+  const [tab, setTab] = useConsoleTab<string>(['templates', 'profiles', 'providerRoutes'], 'templates');
   const requests = useRequestEpoch();
   const { message } = useFeedback();
   const confirm = useConfirmAction();
@@ -480,7 +482,7 @@ export function SandboxConfiguration() {
         description="默认应用共享，跨应用复用时可选全局共享。创建实例时按编码和版本优先选用当前应用配置，缺少时使用全局配置。停用应用配置会阻止回退，已有实例继续使用创建时的配置。"
       />
 
-      <ConsoleTabs tabListLabel="沙箱配置"
+      <ConsoleTabs tabListLabel="沙箱配置" activeKey={tab} onChange={setTab}
         items={[
           {
             key: 'templates',

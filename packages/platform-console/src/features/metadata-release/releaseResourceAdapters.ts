@@ -48,11 +48,14 @@ const managementPaths: Readonly<Record<string, string>> = {
   EXCHANGE_DATA_SOURCE: '/platform/bi/data-exchange?tab=data-sources',
   EXCHANGE_QUERY_VERSION: '/platform/bi/data-exchange',
   EXCHANGE_TEMPLATE: '/platform/bi/data-exchange?tab=templates',
-  CACHE_POLICY: '/platform/cache-policies', MESSAGE_EVENT_RULE: '/platform/messages', MESSAGE_TEMPLATE: '/platform/messages',
+  CACHE_POLICY: '/platform/cache-policies',
+  MESSAGE_EVENT_RULE: '/platform/messages?tab=rules', MESSAGE_TEMPLATE: '/platform/messages?tab=templates',
   WORKFLOW_TEMPLATE: '/platform/workflow-templates', FILE_PARSE_PROFILE: '/platform/file-parsing/profiles', DOCUMENT_TEMPLATE: '/platform/document-templates',
   CONTRACT_TEMPLATE: '/platform/contracts', IAM_INITIALIZATION_TEMPLATE: '/platform/tenant-app-initialization', AI_PROMPT: '/platform/ai/use-cases',
-  AGENT_RELEASE: '/platform/agents', AGENT_SKILL_RELEASE: '/platform/agents', AGENT_CAPABILITY: '/platform/agents', AGENT_POLICY: '/platform/agents',
-  SANDBOX_TEMPLATE: '/platform/sandbox-configs', SANDBOX_PROFILE: '/platform/sandbox-configs', SANDBOX_PROVIDER_ROUTE: '/platform/sandbox-configs'
+  AGENT_RELEASE: '/platform/agents', AGENT_SKILL_RELEASE: '/platform/agents?tab=skills-mcp',
+  AGENT_CAPABILITY: '/platform/agents?tab=capabilities', AGENT_POLICY: '/platform/agents?tab=policies-usage',
+  SANDBOX_TEMPLATE: '/platform/sandbox-configs', SANDBOX_PROFILE: '/platform/sandbox-configs?tab=profiles',
+  SANDBOX_PROVIDER_ROUTE: '/platform/sandbox-configs?tab=providerRoutes'
 };
 
 export function releaseResourceManagementPath(type: string): string | undefined { return managementPaths[type]; }

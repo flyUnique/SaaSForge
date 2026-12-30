@@ -27,7 +27,7 @@ const biTypes = {
 const templates: Record<string, string> = {
   CACHE_POLICY: 'workflow-template',
   MESSAGE_TEMPLATE: 'task-notice',
-  MESSAGE_EVENT_RULE: 'task-completed',
+  MESSAGE_EVENT_RULE: 'task-completion',
   WORKFLOW_TEMPLATE: 'request-review',
   FILE_PARSE_PROFILE: 'demo-batch-document',
   DOCUMENT_TEMPLATE: 'SERVICE_DOC',
@@ -35,9 +35,9 @@ const templates: Record<string, string> = {
   IAM_INITIALIZATION_TEMPLATE: 'standard',
   AI_PROMPT: 'document-summary',
   AGENT_RELEASE: 'document-reviewer',
-  AGENT_SKILL_RELEASE: 'document-guide',
+  AGENT_SKILL_RELEASE: 'review-checklist',
   AGENT_CAPABILITY: 'document.lookup',
-  AGENT_POLICY: 'platform',
+  AGENT_POLICY: 'RUNTIME',
   SANDBOX_TEMPLATE: 'base',
   SANDBOX_PROFILE: 'standard',
   SANDBOX_PROVIDER_ROUTE: 'local'
