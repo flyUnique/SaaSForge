@@ -1,4 +1,4 @@
-import { NavigationMenu, NavigationSidebar, NavigationToggle, SkipToContent, useConsoleNavigation, UserMenu, useFeedback, useSubmissionLock, useTenantMenu, validateForm } from '@saasforge/platform-console';
+import { NavigationMenu, NavigationSidebar, NavigationToggle, SkipToContent, useConsoleNavigation, UserMenu, useFeedback, useGuardedLogout, useSubmissionLock, useTenantMenu, validateForm } from '@saasforge/platform-console';
 import { KeyOutlined, LockOutlined, LogoutOutlined, ToolOutlined } from '@ant-design/icons';
 import { Alert, Button, Empty, Form, Input, Layout, Modal, Space, Spin, Typography } from 'antd';
 import type { MenuProps } from 'antd';
@@ -123,10 +123,10 @@ export function AdminLayout({ preloadPage }: { preloadPage?: (path: string) => v
   const tenantType = me?.tenant.tenantType;
   const isAdminTenant = tenantType === 'ADMIN';
 
-  function handleLogout() {
+  const { requestLogout, logoutBlocked } = useGuardedLogout(() => {
     logout();
     navigate('/login');
-  }
+  }, sessionVersion);
 
   function openPasswordDialog() {
     setPasswordChangeError(null);
@@ -215,10 +215,10 @@ export function AdminLayout({ preloadPage }: { preloadPage?: (path: string) => v
                         icon: <LockOutlined />,
                         label: '修改密码'
                       },
-                      ...(navigation.mobile ? [{ key: 'logout', icon: <LogoutOutlined />, label: '退出', danger: true }] : [])
+                      ...(navigation.mobile ? [{ key: 'logout', icon: <LogoutOutlined />, label: '退出', danger: true, disabled: logoutBlocked }] : [])
                     ]}
               onSelect={(key) => {
-                      if (key === 'logout') handleLogout();
+                      if (key === 'logout') requestLogout();
                       if (key === 'platform-config') {
                         const path = firstPlatformPath(permissionsSet, rolesSet, tenantType);
                         if (path) {
@@ -240,7 +240,8 @@ export function AdminLayout({ preloadPage }: { preloadPage?: (path: string) => v
               }} />
             {!navigation.mobile && <Button
               icon={<LogoutOutlined aria-hidden />}
-              onClick={handleLogout}
+              disabled={logoutBlocked}
+              onClick={requestLogout}
             >
               退出
             </Button>}

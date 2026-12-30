@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithDesign } from '../../test-support/renderWithDesign';
-import { DraftRouteGuard, useDraftNavigationGuard } from './useDraftNavigationGuard';
+import { DraftNavigationProvider, DraftRouteGuard, useDraftNavigationGuard, useGuardedLogout } from './useDraftNavigationGuard';
 
 describe('DraftRouteGuard lifecycle', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -100,5 +100,49 @@ describe('DraftRouteGuard lifecycle', () => {
     expect(router.state.location.pathname).toBe('/');
     rendered.unmount();
     router.dispose();
+  });
+});
+
+describe('logout from a draft editor', () => {
+  afterEach(cleanup);
+
+  function Editor({ pending = false }: { pending?: boolean }) {
+    useDraftNavigationGuard(true, undefined, { pending });
+    return null;
+  }
+
+  function Exit({ logout, session }: { logout: () => void; session: string }) {
+    const { requestLogout, logoutBlocked } = useGuardedLogout(logout, session);
+    return <button onClick={requestLogout} disabled={logoutBlocked}>退出</button>;
+  }
+
+  it('invalidates a logout prompt when any sibling starts saving or the authenticated session changes', async () => {
+    const logout = vi.fn();
+    const app = (session: string, pending = false, otherPending = false) => (
+      <DraftNavigationProvider>
+        <Exit logout={logout} session={session} />
+        <Editor pending={pending} /><Editor pending={otherPending} />
+      </DraftNavigationProvider>
+    );
+    const view = renderWithDesign(app('first'));
+    const exit = screen.getByRole('button', { name: '退出' });
+    const dismiss = () => screen.queryByRole('button', { name: '放弃并退出' });
+    await userEvent.click(exit);
+    expect(await screen.findByRole('button', { name: '放弃并退出' })).toBeVisible();
+    view.rerender(app('first', true));
+    await waitFor(() => expect(dismiss()).not.toBeInTheDocument());
+    expect(exit).toBeDisabled();
+    view.rerender(app('first', true, true));
+    view.rerender(app('first', false, true));
+    expect(exit).toBeDisabled();
+    view.rerender(app('first'));
+    await userEvent.click(exit);
+    expect(await screen.findByRole('button', { name: '放弃并退出' })).toBeVisible();
+    view.rerender(app('second'));
+    await waitFor(() => expect(dismiss()).not.toBeInTheDocument());
+    expect(logout).not.toHaveBeenCalled();
+    await userEvent.click(exit);
+    await userEvent.click(await screen.findByRole('button', { name: '放弃并退出' }));
+    expect(logout).toHaveBeenCalledOnce();
   });
 });

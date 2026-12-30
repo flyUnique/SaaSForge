@@ -4,6 +4,7 @@ import { NavigationMenu, NavigationSidebar, NavigationToggle, SkipToContent, use
 import { UserMenu } from './shared/design/UserMenu';
 import { useFeedback } from './shared/design/useFeedback';
 import { validateForm } from './shared/utils/formValidation';
+import { useGuardedLogout } from './shared/hooks/useDraftNavigationGuard';
 import { useListReturnFocus } from './shared/hooks/useListReturnFocus';
 import { useSubmissionLock } from './shared/hooks/useSubmissionLock';
 import { ArrowLeftOutlined, KeyOutlined, LockOutlined, LogoutOutlined } from '@ant-design/icons';
@@ -156,10 +157,10 @@ export function PlatformConsoleLayout({
     }
   }, [location.pathname, navigate, platformFallbackPath, shouldLeavePlatformConsole]);
 
-  function handleLogout() {
+  const { requestLogout, logoutBlocked } = useGuardedLogout(() => {
     logout();
     navigate(loginPath);
-  }
+  }, sessionVersion);
 
   function openPasswordDialog() {
     setPasswordChangeError(null);
@@ -262,11 +263,11 @@ export function PlatformConsoleLayout({
                         icon: <LockOutlined />,
                         label: '修改密码'
                       },
-                      ...(navigation.mobile ? [{ key: 'logout', icon: <LogoutOutlined />, label: '退出', danger: true }] : [])
+                      ...(navigation.mobile ? [{ key: 'logout', icon: <LogoutOutlined />, label: '退出', danger: true, disabled: logoutBlocked }] : [])
                     ]}
               onSelect={(key) => {
                       if (key === 'business-home') navigate(businessHomePath);
-                      if (key === 'logout') handleLogout();
+                      if (key === 'logout') requestLogout();
                       if (key === 'account-security') {
                         navigate(accountSecurityPath);
                       }
@@ -276,7 +277,8 @@ export function PlatformConsoleLayout({
               }} />
             {!navigation.mobile && <Button
               icon={<LogoutOutlined aria-hidden />}
-              onClick={handleLogout}
+              disabled={logoutBlocked}
+              onClick={requestLogout}
             >
               退出
             </Button>}

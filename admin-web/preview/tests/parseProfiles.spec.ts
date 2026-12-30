@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test';
-import { holdRead, interrupt } from './mockTransport';
+import { holdRead, holdRequest, interrupt } from './mockTransport';
 import { advance } from '../mocks/runtime';
 import {
   test,
@@ -1504,4 +1504,63 @@ test('完整编辑在窄屏直接切换四个配置分区，回到输入策略�
   await drawer.getByText('取消', { exact: true }).click();
   await expect(drawer).toBeHidden();
   await expect(edit).toBeFocused();
+});
+
+test('解析草稿退出登录先确认，取消后保留输入，放弃后回到登录页', async ({ consolePage: page }) => {
+  const { main, fullEditor } = await editBatchProfile(page, true, 390);
+  await fullEditor();
+  await main.getByRole('button', { name: '创建草稿' }).click();
+  await expect(main).toContainText('草稿 v2');
+  const pages = main.getByLabel('最大页数');
+  await pages.fill('43');
+  const user = page.getByRole('button', { name: '打开用户菜单：常飞' });
+  const confirm = page.getByRole('dialog', { name: '放弃修改并退出登录？' });
+  const exit = async () => {
+    await user.click();
+    await page.getByRole('menuitem', { name: '退出', exact: true }).click();
+    await expect(confirm).toBeVisible();
+    await expect(confirm.getByRole('button', { name: '继续编辑' })).toBeFocused();
+  };
+  await exit();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toBeHidden();
+  await expect(user).toBeFocused();
+  await expect(pages).toHaveValue('43');
+  await exit();
+  await confirm.getByRole('button', { name: '放弃并退出' }).click();
+  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(pages).toBeHidden();
+});
+
+test('批量解析配置保存期间禁止退出登录，保存结束后可以直接退出', async ({ consolePage: page }) => {
+  const { main, fullEditor } = await editBatchProfile(page, false);
+  await fullEditor();
+  await main.getByRole('button', { name: '创建草稿' }).click();
+  await expect(main).toContainText('草稿 v2');
+  const pages = main.getByLabel('最大页数');
+  await pages.fill('41');
+  const exit = page.getByRole('button', { name: '退出', exact: true });
+  const finish = await holdRequest(page, /\/profiles\/[^/]+\/draft$/, 'PUT');
+  try {
+    await main.getByRole('button', { name: '保存草稿' }).click();
+    await expect(exit).toBeDisabled();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const user = page.getByRole('button', { name: '打开用户菜单：常飞' });
+    await user.click();
+    await expect(page.getByRole('menuitem', { name: '退出', exact: true })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(user).toBeFocused();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(exit).toBeDisabled();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(pages).toHaveValue('41');
+  } finally {
+    await finish();
+  }
+  await expect(main.getByRole('button', { name: '校验草稿' })).toBeEnabled();
+  await expect(exit).toBeEnabled();
+  await exit.click();
+  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });

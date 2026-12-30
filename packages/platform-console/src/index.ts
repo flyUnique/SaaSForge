@@ -133,7 +133,7 @@ export type { ConfirmActionOptions } from './shared/design/useFeedback';
 export { useTenantMenu } from './features/auth/useTenantMenu';
 export { validateForm } from './shared/utils/formValidation';
 export { useSubmissionLock } from './shared/hooks/useSubmissionLock';
-export { useDraftNavigationGuard, DraftRouteGuard, DraftNavigationProvider, useTenantChangeGuard } from './shared/hooks/useDraftNavigationGuard';
+export { useDraftNavigationGuard, DraftRouteGuard, DraftNavigationProvider, useGuardedLogout, useTenantChangeGuard } from './shared/hooks/useDraftNavigationGuard';
 export { ResponsiveTable } from './shared/ui/DataTableShell/ResponsiveTable';
 export { DataTableShell } from './shared/ui/DataTableShell/DataTableShell';
 export { useTableViewport } from './shared/ui/DataTableShell/useTableViewport';

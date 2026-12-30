@@ -595,3 +595,28 @@ test('核对中切到角色用户可继续编辑或放弃，回到权限读取�
   await open('审计员');
   await expect(dashboard).not.toBeChecked();
 });
+
+test('业务后台退出前确认未保存的角色权限，继续编辑后保留选择并可以保存', async ({ homePage: page }) => {
+  await openMenu(page, '/rbac');
+  const main = page.locator('main');
+  await main.getByRole('tab', { name: '角色管理' }).click();
+  await main.locator('tr[data-row-key]:visible').filter({ hasText: 'MEMBER' }).getByText('配置权限').click();
+  await main.getByRole('treeitem', { name: /概览/ }).locator('.ant-tree-switcher').click();
+  const grant = main.getByLabel('数据驾驶舱', { exact: true });
+  await grant.check();
+  const exit = page.getByRole('button', { name: '退出', exact: true });
+  await exit.press('Enter');
+  const confirm = page.getByRole('dialog', { name: '放弃修改并退出登录？' });
+  await confirm.getByRole('button', { name: '继续编辑' }).click();
+  await expect(confirm).toBeHidden();
+  await expect(exit).toBeFocused();
+  await expect(grant).toBeChecked();
+  const save = main.getByRole('button', { name: '保存功能权限' });
+  await expect(save).toBeEnabled();
+  await save.click();
+  await expect(save).toBeDisabled();
+  await expect(exit).toBeEnabled();
+  await exit.click();
+  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
