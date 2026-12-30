@@ -753,3 +753,56 @@ test('应用共享模板与映射，替换文件后当前文件仅上传租户�
   await expect(shared).toContainText('研发版.docx');
   await expect(shared).not.toContainText('有待发布修改');
 });
+
+test('手机文档卡片展开后收起保留焦点，映射抽屉关闭后仍定位原卡片', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/document-templates');
+  await page.setViewportSize({ width: 360, height: 780 });
+  const card = page.getByRole('article', { name: /服务协议文档/ });
+  const more = card.getByRole('button', { name: '更多字段' }),
+    less = card.getByRole('button', { name: '收起字段' });
+  await more.click();
+  await expect(less).toBeFocused();
+  await expect(less).toHaveAttribute('aria-expanded', 'true');
+  await less.press('Enter');
+  await expect(more).toBeFocused();
+  await expect(more).toBeInViewport();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await more.press('Space');
+  const manage = card.getByRole('button', { name: '管理映射 服务协议文档' });
+  await manage.click();
+  const dialog = page.getByRole('dialog').last();
+  await expect(dialog).toContainText('默认映射');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(manage).toBeFocused();
+  await expect(manage).toBeInViewport();
+  await expect(less).toHaveAttribute('aria-expanded', 'true');
+  await less.click();
+  await expect(more).toBeFocused();
+  await expect(more).toBeInViewport();
+});
+
+for (const action of ['新增文档模板', '编辑文档模板', '管理字段映射', '新增字段映射', '编辑字段映射']) {
+  test('文档弹窗刚出现就按 Escape 返回原入口 · ' + action, async ({ consolePage: page }) => {
+    const { main, original } = await library(page);
+    const opener =
+      action === '新增文档模板'
+        ? main.getByRole('button', { name: /新增模板/ })
+        : action === '编辑文档模板'
+          ? original.getByRole('button', { name: /编辑/ })
+          : original.getByRole('button', { name: /管理映射/ });
+    await opener.click();
+    if (action === '新增字段映射' || action === '编辑字段映射') {
+      const manager = page.getByRole('dialog', { name: /管理字段映射/ });
+      await manager
+        .getByRole('button', { name: action === '新增字段映射' ? '新增映射' : '编辑映射 默认映射', exact: true })
+        .click();
+    }
+    const dialog = page.getByRole('dialog', { name: new RegExp(action) });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0, { timeout: 2000 });
+    await expect(opener).toBeFocused();
+    await expect(opener).toBeInViewport();
+  });
+}

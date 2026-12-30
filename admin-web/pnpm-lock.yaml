@@ -6,7 +6,7 @@ settings:
 
 patchedDependencies:
   rc-dialog@9.6.0:
-    hash: 4d4affceae7f62ec4fd5cef9c23dd82cef3673ecba8af32efc14a4651de0e511
+    hash: efaea01337e1262f7306b198e1dab11037395829a24242dc5296f5e00f52cdbd
     path: patches/rc-dialog@9.6.0.patch
   rc-select@14.16.8:
     hash: 9a2d49ef5751015c5f62429c261461e247d9319ffdba2808c2ade12dd0bf3e48
@@ -6297,7 +6297,7 @@ snapshots:
       rc-cascader: 3.34.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-checkbox: 3.5.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-collapse: 3.9.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
-      rc-dialog: 9.6.0(patch_hash=4d4affceae7f62ec4fd5cef9c23dd82cef3673ecba8af32efc14a4651de0e511)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      rc-dialog: 9.6.0(patch_hash=efaea01337e1262f7306b198e1dab11037395829a24242dc5296f5e00f52cdbd)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-drawer: 7.3.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-dropdown: 4.2.1(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-field-form: 2.7.1(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
@@ -7874,7 +7874,7 @@ snapshots:
       react: 18.2.0
       react-dom: 18.2.0(react@18.2.0)
 
-  rc-dialog@9.6.0(patch_hash=4d4affceae7f62ec4fd5cef9c23dd82cef3673ecba8af32efc14a4651de0e511)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
+  rc-dialog@9.6.0(patch_hash=efaea01337e1262f7306b198e1dab11037395829a24242dc5296f5e00f52cdbd)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
     dependencies:
       '@babel/runtime': 7.29.7
       '@rc-component/portal': 1.1.2(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
@@ -7916,7 +7916,7 @@ snapshots:
       '@babel/runtime': 7.29.7
       '@rc-component/portal': 1.1.2(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       classnames: 2.5.1
-      rc-dialog: 9.6.0(patch_hash=4d4affceae7f62ec4fd5cef9c23dd82cef3673ecba8af32efc14a4651de0e511)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      rc-dialog: 9.6.0(patch_hash=efaea01337e1262f7306b198e1dab11037395829a24242dc5296f5e00f52cdbd)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-motion: 2.9.5(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-util: 5.44.4(patch_hash=3c6ad1e88d59abe9722c308e03db13be14b28a718ac511c38615b0f0ac77ff0a)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       react: 18.2.0

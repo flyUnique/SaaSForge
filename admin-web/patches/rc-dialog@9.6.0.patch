@@ -1,3 +1,12 @@
+diff --git a/es/Dialog/Content/index.js b/es/Dialog/Content/index.js
+--- a/es/Dialog/Content/index.js
++++ b/es/Dialog/Content/index.js
+@@ -31,3 +31,5 @@
+     contentStyle.transformOrigin = transformOrigin;
+   }
+   function onPrepare() {
++    // The panel is visible now. Waiting for motion completion sends early keys to the opener.
++    props.onVisiblePrepare();
 diff --git a/es/Dialog/Content/Panel.js b/es/Dialog/Content/Panel.js
 index abf65c7bc8d4516c676a87f45f865bbbce887f10..f097d2e04e06ae771286e05499e551938a938e11 100644
 --- a/es/Dialog/Content/Panel.js
@@ -34,6 +43,20 @@ index 8a34090177987f623d94a09d115e382700c0e27c..697f909302ce2b92fd6990538c6ec3bf
        var _contentRef$current;
        (_contentRef$current = contentRef.current) === null || _contentRef$current === void 0 || _contentRef$current.focus();
      }
+@@ -192,3 +194,4 @@ var Dialog = function Dialog(props) {
+     visible: visible && animatedVisible,
+     onClose: onInternalClose,
++    onVisiblePrepare: focusDialogContent,
+     onVisibleChanged: onDialogVisibleChanged,
+diff --git a/lib/Dialog/Content/index.js b/lib/Dialog/Content/index.js
+--- a/lib/Dialog/Content/index.js
++++ b/lib/Dialog/Content/index.js
+@@ -41,3 +41,5 @@
+     contentStyle.transformOrigin = transformOrigin;
+   }
+   function onPrepare() {
++    // The panel is visible now. Waiting for motion completion sends early keys to the opener.
++    props.onVisiblePrepare();
 diff --git a/lib/Dialog/Content/Panel.js b/lib/Dialog/Content/Panel.js
 index 14fe8f38be69428d3b0be3f2e27f8f089d7041e3..cc751252a82fcc53a829627fb7e346be05940a8f 100644
 --- a/lib/Dialog/Content/Panel.js
@@ -70,3 +93,8 @@ index bc10af361c35f20f517814eec9655c2262f228bf..ac0347bdd09bc35d5a0a42130f6ed827
        var _contentRef$current;
        (_contentRef$current = contentRef.current) === null || _contentRef$current === void 0 || _contentRef$current.focus();
      }
+@@ -202,3 +204,4 @@ var Dialog = function Dialog(props) {
+     visible: visible && animatedVisible,
+     onClose: onInternalClose,
++    onVisiblePrepare: focusDialogContent,
+     onVisibleChanged: onDialogVisibleChanged,
