@@ -729,3 +729,53 @@ test('Skill 删除回执晚到时可从列表核对，重试仅回读，成功�
   await expect(table).toBeFocused({ timeout: 3500 });
   await expect(table).toHaveAttribute('aria-busy', 'false');
 });
+
+for (const width of [1440, 360]) {
+  test('Agent 定义刷新不重复提交，失败可重试，切换页签后忽略上次错误 · ' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: 880 });
+    await openMenu(page, '/platform/agents', width === 360 ? 'drawerSearch' : 'tree');
+    const main = page.locator('main');
+    const refresh = main.getByRole('button', { name: '刷新 Agent 控制台' });
+    const table = main.getByRole('region', { name: 'Agent Definition', exact: true });
+    const row = table.locator('tr:visible').filter({ hasText: 'document-reviewer' });
+    const endpoint = /\/agents$/;
+    const error = '部分 Agent 数据加载失败';
+    await expect(row).toHaveCount(1);
+
+    const finish = await holdRequest(page, endpoint, 'GET');
+    await refresh.click();
+    await expect(table).toHaveAttribute('aria-busy', 'true');
+    // Reserve the next failure for the first deliberate retry. Another activation
+    // during the pending refresh must not consume it.
+    await interrupt(page, endpoint, 'send', 'GET');
+    await refresh.press('Enter');
+    await expect(table).toHaveAttribute('aria-busy', 'true');
+    await finish();
+    await expect(table).toHaveAttribute('aria-busy', 'false');
+    await expect(main).not.toContainText(error);
+    await refresh.press('Enter');
+    await expect(main).toContainText(error);
+    await expect(row).toHaveCount(1);
+    await refresh.press('Enter');
+    await expect(main).not.toContainText(error);
+    await expect(table).toHaveAttribute('aria-busy', 'false');
+    await expect(row).toHaveCount(1);
+    await expect(refresh).toBeFocused();
+
+    await interrupt(page, endpoint, 'send', 'GET');
+    const late = await holdRequest(page, endpoint, 'GET');
+    await refresh.click();
+    await expect(table).toHaveAttribute('aria-busy', 'true');
+    await main.getByRole('tab', { name: '运行调试' }).click();
+    await expect(main.getByText('继续对话').first()).toBeVisible();
+    await late();
+    await expect(main).not.toContainText(error);
+    const reload = await holdRequest(page, endpoint, 'GET');
+    await main.getByRole('tab', { name: '定义与发布' }).click();
+    await expect(table).toHaveAttribute('aria-busy', 'true');
+    await reload();
+    await expect(table).toHaveAttribute('aria-busy', 'false');
+    await expect(row).toHaveCount(1);
+    await expect(main).not.toContainText(error);
+  });
+}
