@@ -42,6 +42,7 @@ test('应用共享别名在两租户联动运行和 IM 入口，租户别名单�
   await openMenu(page, '/platform/im/channels');
   await main.getByText('新增渠道', { exact: true }).click();
   const route = main.getByRole('combobox', { name: 'Agent 路由' });
+  await expect(route).toBeEnabled();
   await route.press('ArrowDown');
   const choices = page.locator('.ant-select-dropdown:visible');
   await expect(choices).toContainText('待办助手');

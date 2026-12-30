@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { test, openMenu, choose } from './console';
+import { holdRead } from './mockTransport';
 import { bindMcpCredential, rotateMcpCredential } from './agentMcp';
 import { createAgentPolicies } from '../mocks/agentPolicies';
 import { createAgentCapabilities } from '../mocks/agentCapabilities';
@@ -59,8 +60,14 @@ test('别名停用后解绑，IM 新建渠道排除已解绑的路由', async ({
   await confirm('解绑');
   await expect(target).toHaveCount(0);
   await openMenu(page, '/platform/im/channels');
+  const finish = await holdRead(page, /\/im\/routes$/);
   await main.getByText('新增渠道', { exact: true }).click();
-  await main.getByRole('combobox', { name: 'Agent 路由' }).press('ArrowDown');
+  const route = main.getByRole('combobox', { name: 'Agent 路由' });
+  await expect(route).toBeDisabled();
+  await expect(main.getByText('暂无可用发布路由')).toBeHidden();
+  await finish();
+  await expect(route).toBeEnabled();
+  await route.press('ArrowDown');
   const choices = page.locator('.ant-select-dropdown:visible');
   await expect(choices).toContainText('资料核对助手');
   await expect(choices).not.toContainText('待办助手');
