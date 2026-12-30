@@ -851,3 +851,78 @@ for (const width of [320, 1280]) {
     await expectReadyButton(batch);
   });
 }
+
+async function batchRevision(page: Page) {
+  const { main, dialog } = await workspace(page);
+  await main.getByText('样本库', { exact: true }).click();
+  await main.getByRole('button', { name: '查看样本 doc-sample' }).click();
+  await dialog.getByText('追加版本').click();
+  await dialog.getByLabel('来源请求 ID').fill('125');
+  await dialog.getByText('读取来源目录').click();
+  const button = (name: string) => dialog.getByRole('button', { name, exact: true });
+  const check = (name: string) => dialog.getByRole('checkbox', { name, exact: true });
+  const roots = button('继续读取 ROOT'),
+    pages = button('继续读取页'),
+    replay = button('继续读取回放来源');
+  await expect(roots).toBeEnabled({ timeout: 3500 });
+  return { dialog, button, check, roots, pages, replay };
+}
+
+test('批量来源目录按 ROOT 续读，回放页没有本组候选仍能继续，刷新目录清除勾选', async ({ consolePage: page }) => {
+  const { button, dialog, check, roots, replay } = await batchRevision(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(button('选择 ROOT document-20')).toBeVisible();
+  await expect(button('选择 ROOT document-21')).toHaveCount(0);
+  await roots.click();
+  await expect(roots).toBeDisabled();
+  await button('选择 ROOT document-21').click();
+  const page21 = check('页 1252121'),
+    item = check('回放 1254021');
+  await expect(page21).toBeEnabled();
+  await expect(item).toHaveCount(0);
+  await expect(dialog).toContainText('本页没有匹配回放，仍有后续候选');
+  await replay.click();
+  await expect(replay).toBeDisabled();
+  await expect(item).toBeDisabled();
+  await expect(check('回放 1253101')).toHaveCount(0);
+  await page21.check();
+  await item.check();
+  await expect(item).toBeChecked();
+  await button('刷新来源目录并清空选择').click();
+  await expect(item).toBeHidden();
+  await expect(roots).toBeEnabled();
+  await roots.press('Enter');
+  await button('选择 ROOT document-21').click();
+  await expect(page21).not.toBeChecked();
+  await expect(replay).toBeEnabled();
+});
+
+test('批量来源跨页勾选首尾页，超过百页的整份回放不可选，独立续读不重复', async ({ consolePage: page }) => {
+  const { button, dialog, check, pages, replay } = await batchRevision(page);
+  await button('选择 ROOT document-1').click();
+  await expect(dialog).toContainText('0/101 页');
+  const first = check('页 12501'),
+    last = check('页 1252101');
+  const firstReplay = check('回放 1253001'),
+    lastReplay = check('回放 1253101');
+  await expect(check('回放 12507')).toBeDisabled();
+  await expect(dialog).toContainText('覆盖截断，不可选择');
+  await expect(firstReplay).toBeDisabled();
+  await first.check();
+  await firstReplay.check();
+  await expect(last).toHaveCount(0);
+  await pages.click();
+  await expect(pages).toBeDisabled();
+  await last.check();
+  await expect(first).toBeChecked();
+  await expect(firstReplay).toBeChecked();
+  await expect(lastReplay).toHaveCount(0);
+  await replay.click();
+  await expect(replay).toBeDisabled();
+  await lastReplay.check();
+  await expect(dialog.getByRole('checkbox', { name: /^页 \d+$/ })).toHaveCount(101);
+  await expect(dialog.getByRole('checkbox', { name: /^回放 \d+$/ })).toHaveCount(102);
+  await expect(dialog).toContainText('2/101 页');
+  await expect(firstReplay).toBeChecked();
+  await expect(lastReplay).toBeChecked();
+});

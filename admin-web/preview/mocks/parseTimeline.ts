@@ -35,8 +35,8 @@ export type DebugExecution = {
   pageIds: string[];
 };
 
-export function extractionPages(row: Row) {
-  const { artifactIds } = row.groups[0].safeSummary as { artifactIds?: string[] };
+export function extractionPages(row: Row, group = row.groups[0]) {
+  const { artifactIds } = group.safeSummary;
   return (
     artifactIds?.map((id) => record(row.artifacts, (page) => page.artifactId === id)) ??
     row.artifacts.filter((page) => page.artifactRole === 'PREPROCESS_PAGE')

@@ -1,3 +1,4 @@
+import { sourceCatalog } from './parseSourceCatalog';
 import { exactAssertions } from './goldenComparison';
 import { zipSync } from 'fflate';
 import { checksum, matchesFields, record, type DemoRequest } from './runtime';
@@ -93,93 +94,8 @@ export function createEvidence(
     const artifact = sources[0],
       sourceArtifactId = artifact.artifactId,
       rawArtifactId = requestId + '07';
-    const profile = profiles.get(row.profileCode);
-    const version = record(profile.versions, (item) => item.profileVersionId === row.profileVersionId);
+    if (path.startsWith('/file-parsing/debug/sources/')) return sourceCatalog(row, profiles, { path, params });
     const unitId = requestId + '15';
-    const mode = params.get('mode') ?? 'RULE_REPLAY';
-    if (path.startsWith('/file-parsing/debug/sources/')) {
-      const group = row.groups[0];
-      const stage = extractions(row).at(-1);
-      if (!stage || BigInt(unitId) <= BigInt(params.get('afterId') ?? 0)) {
-        return {
-          requestId,
-          mode,
-          entries: [],
-          nextAfterId: null,
-          hasMore: false,
-          requiresAdmission: true,
-          availability: 'NO_ROOTS_ON_THIS_PAGE'
-        };
-      }
-      const root = {
-        requestId,
-        rootUnitId: unitId,
-        rootCode,
-        groupId: group.groupId,
-        groupCode: group.groupCode,
-        groupType: group.groupType,
-        groupOrder: group.groupOrder,
-        groupState: group.state,
-        profileId: profile.profileId,
-        profileVersionId: version.profileVersionId,
-        profileCode: row.profileCode,
-        profileVersion: version.versionNo,
-        profileContentHash: version.contentHash,
-        businessHandlerCode: profile.businessHandlerCode,
-        unitState: stage.status,
-        generation: '1',
-        attempt: stage.stageAttempt,
-        pageCount: sources.length,
-        availability: 'METADATA_ONLY'
-      };
-      if (path.endsWith('/roots'))
-        return {
-          requestId,
-          mode,
-          entries: [root],
-          nextAfterId: null,
-          hasMore: false,
-          requiresAdmission: true,
-          availability: 'METADATA_ONLY'
-        };
-      const pages = sources.map((item, i) => ({
-        ...item,
-        role: item.artifactRole,
-        rootOrder: i,
-        groupItemOrder: i,
-        groupItemRole: 'PAGE',
-        selectable: true,
-        availability: 'REQUIRES_ADMISSION'
-      }));
-      const raw = {
-        artifactId: rawArtifactId,
-        role: 'EXTRACTED_JSON',
-        pageIndex: 0,
-        contentType: 'application/json',
-        checksumSha256: sampleArtifact.checksumSha256,
-        producerUnitId: unitId,
-        producerCode: rootCode,
-        producerState: stage.status,
-        pageArtifactIds: pages.map((item) => item.artifactId),
-        coverageTruncated: false,
-        selectable: stage.status === 'SUCCEEDED',
-        availability: stage.status === 'SUCCEEDED' ? 'REQUIRES_ADMISSION' : 'PRODUCER_OUTPUT_UNAVAILABLE'
-      };
-      const offset = Number(params.get('pageOffset') ?? 0);
-      const end = offset + Number(params.get('limit') ?? 100);
-      return {
-        root,
-        mode,
-        pages: pages.slice(offset, end),
-        nextPageOffset: end < pages.length ? end : null,
-        hasMorePages: end < pages.length,
-        replay: BigInt(rawArtifactId) > BigInt(params.get('replayAfterId') ?? 0) ? [raw] : [],
-        nextReplayAfterId: null,
-        hasMoreReplay: false,
-        requiresAdmission: true,
-        availability: 'METADATA_ONLY'
-      };
-    }
     const offset = Number(params.get('offset') ?? 0),
       limit = Number(params.get('limit') ?? 20);
     function page<T>(entries: T[]) {

@@ -1,5 +1,11 @@
 import type { SubmitFileParseDebugRequestPayload } from '../../../packages/platform-console/src/entities/file-parsing/types';
-import { inputArtifacts, parseRequestPriority, resolveInputs, type ParseInputFiles, type ParseInputs } from './parseInputs';
+import {
+  inputArtifacts,
+  parseRequestPriority,
+  resolveInputs,
+  type ParseInputFiles,
+  type ParseInputs
+} from './parseInputs';
 import { attachmentUrl, sampleUrl } from './parseImages';
 import { evidenceArtifact, extractionPages, extractions } from './parseTimeline';
 import { parseFlowFacts } from './parseFlows';
@@ -120,19 +126,40 @@ function makeRequest(
     checksumSha256: '8d1de5427d26cc9b078500ae1eb9814a15c401e88684d74efdd6ad9c7279045c',
     safeSummary: { page: 2 }
   };
-  const groups = [
-    {
-      groupId,
-      groupCode: 'group-1',
+  // DOC-125 spans the ROOT, page and replay cursors of a submitted batch.
+  const pageCounts = requestId === '125' ? [101, ...Array.from({ length: 20 }, () => 1)] : [2];
+  const pages = [artifact, attachment];
+  let offset = 0;
+  const groups = pageCounts.map((pageCount, index) => {
+    const order = index + 1;
+    const start = offset;
+    offset += pageCount;
+    while (pages.length < offset) {
+      const page = pages.length + 1;
+      pages.push({
+        ...attachment,
+        artifactId: requestId + '2' + String(page).padStart(3, '0'),
+        pageIndex: page - 1,
+        pageLabel: '附件清单 · 第 ' + page + ' 页',
+        safeSummary: { page }
+      });
+    }
+    return {
+      groupId: index ? requestId + '6' + String(order).padStart(3, '0') : groupId,
+      groupCode: 'group-' + order,
       groupType: 'GENERIC',
-      groupOrder: 1,
+      groupOrder: order,
       state: pending ? 'PENDING' : 'CONFIRMED',
       confidence: 0.96,
-      safeSummary: { pageCount: 2 },
+      safeSummary: {
+        pageCount,
+        ...(pageCounts.length > 1 ? { artifactIds: pages.slice(start, offset).map((p) => p.artifactId) } : {})
+      },
       createdAt,
       updatedAt: createdAt
-    }
-  ];
+    };
+  });
+  stage.safeMetrics.pages = pages.length;
   const row = {
     requestId,
     asyncJobId,
@@ -144,15 +171,15 @@ function makeRequest(
     inputFileCode,
     inputItemCount: files?.length ?? 1,
     detailStatusRevealed: true,
-    artifactCount: originals.length + 2,
-    groupCount: 1,
+    artifactCount: originals.length + pages.length,
+    groupCount: groups.length,
     candidateItemCount: 0,
     qualityScore: ready ? 96 : undefined,
     issueCount: issues.length,
     warningIssueCount: 0,
     blockingIssueCount: issues.length,
     safeSummary,
-    artifacts: originals.concat(artifact, attachment),
+    artifacts: originals.concat(pages),
     groups,
     issues,
     stageTimeline: [stage],
@@ -170,7 +197,7 @@ function makeRequest(
       items.push({
         candidateItemId,
         requestId,
-        groupId,
+        groupId: (groups[i] ?? groups[0]).groupId,
         itemCode: 'DOC-' + requestId + '-' + (i + 1),
         schemaVersion: 'document.v1',
         state: 'READY',
@@ -182,7 +209,7 @@ function makeRequest(
         versionNo: '1',
         createdAt,
         updatedAt: createdAt,
-        candidate: { ...sampleDocument, sequence: i + 1 }
+        candidate: { ...sampleDocument, sequence: i + 1, pages: (groups[i] ?? groups[0]).safeSummary.pageCount }
       });
     }
     Object.assign(row, {
@@ -198,7 +225,7 @@ function makeRequest(
       issues: []
     });
   }
-  if (ready) provide(requestId === '101' ? 3 : 1);
+  if (ready) provide(requestId === '101' ? 3 : groups.length);
   return { row, items, checkpoint, provide, job, inputs };
 }
 export function createParseRequests(
