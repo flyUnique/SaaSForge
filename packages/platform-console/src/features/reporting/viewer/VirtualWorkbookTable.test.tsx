@@ -32,6 +32,8 @@ describe('VirtualWorkbookTable', () => {
     expect(view.container.querySelectorAll('tr[data-row-index]').length).toBeLessThan(100);
     fireEvent.click(view.getByRole('button', { name: '下一个匹配' }));
     expect(view.container.querySelector('[data-search-match]')).toHaveTextContent('0');
+    fireEvent.keyDown(field, { key: 'Enter', shiftKey: true });
+    expect(view.container.querySelector('[data-search-match]')).toHaveTextContent('1999');
     fireEvent.keyDown(field, { key: 'Escape' });
     expect(field).toHaveValue('');
     expect(view.container.querySelector('[data-search-match]')).toBeNull();

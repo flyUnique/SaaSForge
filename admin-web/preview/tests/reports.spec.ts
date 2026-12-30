@@ -1332,6 +1332,90 @@ test('窄屏报表导出菜单可取消，打印准备失败后异步导出完�
   await expect(menu).toBeEnabled();
 });
 
+async function narrowWorkbook(page: Page) {
+  const resize = (width: number) => page.setViewportSize({ width, height: 820 });
+  await resize(448);
+  await page.getByRole('tab', { name: '快照记录' }).click();
+  await button(
+    page.getByRole('tabpanel', { name: '快照记录' }).getByRole('row').filter({ hasText: '经营日报' }),
+    '查看结果'
+  ).click();
+  const search = page.getByRole('textbox', { name: '查找当前页单元格' });
+  const grid = page.getByRole('region', { name: '地区汇总 工作簿' });
+  const pin = button(page, '固定首列');
+  const current = grid.locator('[aria-current="true"]');
+  const visible = () =>
+    grid.evaluate((region) => {
+      const selected = region.querySelector('[aria-current="true"]');
+      if (!selected) return false;
+      const fixed = region.querySelector('[data-pinned]');
+      const bounds = region.getBoundingClientRect();
+      const start = fixed && !selected.hasAttribute('data-pinned') ? fixed.getBoundingClientRect().right : bounds.left;
+      const cell = selected.getBoundingClientRect();
+      return cell.left >= start - 1 && cell.right <= bounds.right + 1;
+    });
+  async function find(value: string) {
+    await search.fill(value);
+    await expect(current).toHaveText(value);
+    await expect.poll(visible).toBe(true);
+  }
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  return { resize, search, grid, pin, current, visible, find };
+}
+
+test('经营日报固定首列时切换日期、金额和订单量，变窄后仍能读到完整匹配', async ({ consolePage: page }) => {
+  const { resize, search, grid, pin, visible, find } = await narrowWorkbook(page);
+  await pin.click();
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  const region = grid.getByRole('cell', { name: '西南' });
+  await expect(region).toHaveAttribute('data-pinned', 'true');
+  for (const value of ['123', '2026-12-04', '9570', '西南', '123']) await find(value);
+  await resize(418);
+  await expect.poll(() => grid.evaluate((node) => node.clientWidth)).toBeLessThan(380);
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(visible, { timeout: 2500 }).toBe(true);
+  await expect(search).toBeFocused();
+  await resize(360);
+  await expect(pin).toBeHidden();
+  await expect.poll(visible).toBe(true);
+  await resize(448);
+  await expect(pin).toHaveAttribute('aria-pressed', 'true');
+  await expect(region).toHaveAttribute('data-pinned', 'true');
+});
+
+test('经营日报取消固定后收窄，按钮隐藏时查找框接续操作，恢复宽度保留选择', async ({ consolePage: page }) => {
+  const { resize, search, pin, visible, find } = await narrowWorkbook(page);
+  await find('123');
+  await pin.press('Enter');
+  await pin.press('Enter');
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await expect(pin).toBeFocused();
+  await resize(360);
+  await expect(pin).toBeHidden();
+  await expect(search).toBeFocused({ timeout: 2500 });
+  await expect.poll(visible).toBe(true);
+  await resize(448);
+  await expect(pin).toHaveAttribute('aria-pressed', 'false');
+  await expect(search).toBeFocused();
+});
+
+test('经营日报仅有一个匹配时允许手动滚开，回车重新定位，Esc 清除', async ({ consolePage: page }) => {
+  const { resize, search, grid, current, visible, find } = await narrowWorkbook(page);
+  await find('123');
+  await grid.press('ArrowLeft');
+  await expect.poll(visible).toBe(false);
+  await resize(418);
+  await expect.poll(() => grid.evaluate((node) => node.clientWidth)).toBeLessThan(380);
+  await expect(grid).toBeFocused();
+  expect(await visible()).toBe(false);
+  await search.press('Enter');
+  await expect.poll(visible, { timeout: 2500 }).toBe(true);
+  await search.press('Escape');
+  await expect(current).toHaveCount(0);
+  await expect(search).toHaveValue('');
+  await expect(search).toBeFocused();
+});
+
 test('手机端从导出菜单选择 Excel，排队时不可重复提交，等待期间仍可搜索单元格', async ({ consolePage: page }) => {
   await page.setViewportSize({ width: 657, height: 989 });
   await page.getByRole('tab', { name: '快照记录' }).click();

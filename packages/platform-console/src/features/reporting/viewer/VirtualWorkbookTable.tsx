@@ -65,6 +65,34 @@ export function VirtualWorkbookTable({ sheet, match, pin, renderCell }: {
     lastRevealed.current = { match, pinnedWidth };
   }, [match, offsets, start, end, viewport, pinnedWidth]);
 
+  // Keep a visible match readable when the grid narrows. A manual scroll
+  // away from the match must not cause the viewport or the page to jump.
+  useLayoutEffect(() => {
+    const grid = viewport.current;
+    if (!grid || !match) return;
+    let previousWidth = grid.clientWidth;
+    const keepVisible = () => {
+      const before = previousWidth;
+      previousWidth = grid.clientWidth;
+      if (!previousWidth || previousWidth >= before) return;
+      const cell = grid.querySelector<HTMLElement>('[data-search-match]:not([data-pinned])');
+      if (!cell) return;
+      const left = grid.getBoundingClientRect().left + grid.clientLeft;
+      const bounds = cell.getBoundingClientRect();
+      const right = bounds.right - left;
+      if (right > before + 1 || right <= previousWidth) return;
+      const room = bounds.left - left - pinnedWidth;
+      if (room > 0) grid.scrollLeft += Math.min(right - previousWidth, room);
+    };
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', keepVisible);
+      return () => window.removeEventListener('resize', keepVisible);
+    }
+    const observer = new ResizeObserver(keepVisible);
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [match, viewport, pinnedWidth]);
+
   const verticalMerges = useMemo(() => {
     if (!virtual) return [];
     const ranges = sheet.mergedRanges.filter(range => range.startRowIndex !== range.endRowIndex);

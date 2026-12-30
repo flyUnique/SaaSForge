@@ -1,10 +1,11 @@
 import { PushpinFilled, PushpinOutlined } from '@ant-design/icons';
-import { Button, Tooltip } from 'antd';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { Button, Tooltip, type InputRef } from 'antd';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import type { ProjectedSheet } from './snapshotWorkbookProjection';
 
-export function useWorkbookPin(sheet: ProjectedSheet | undefined, sheetId: string) {
+export function useWorkbookPin(sheet: ProjectedSheet | undefined, sheetId: string, search: RefObject<InputRef>) {
+  const toggle = useRef<HTMLButtonElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const measuredWidth = useRef(0);
@@ -16,6 +17,7 @@ export function useWorkbookPin(sheet: ProjectedSheet | undefined, sheetId: strin
     // Avoid scheduling a synchronous layout update when the geometry hasn't changed.
     const updateWidth = (next: number) => {
       if (measuredWidth.current === next) return;
+      if (!next && toggle.current === document.activeElement) search.current?.focus({ preventScroll: true });
       measuredWidth.current = next;
       setWidth(next);
     };
@@ -42,12 +44,12 @@ export function useWorkbookPin(sheet: ProjectedSheet | undefined, sheetId: strin
     observer?.observe(grid);
     window.addEventListener('resize', measure);
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
-  }, [sheet]);
+  }, [sheet, search]);
 
   const pinned = choice?.sheetId === sheetId ? choice.pinned : sheet?.freeze?.xSplit === 1;
   const active = width > 0 && pinned;
   const control = width > 0 && sheet && <Tooltip title={active ? '取消固定首列' : '横向滚动时保留首列'}>
-    <Button aria-label="固定首列" aria-pressed={active} icon={active ? <PushpinFilled /> : <PushpinOutlined />}
+    <Button ref={toggle} aria-label="固定首列" aria-pressed={active} icon={active ? <PushpinFilled /> : <PushpinOutlined />}
       onClick={() => setChoice({ sheetId, pinned: !active })}>固定首列</Button>
   </Tooltip>;
   return { viewport, width: active ? width : 0, control };

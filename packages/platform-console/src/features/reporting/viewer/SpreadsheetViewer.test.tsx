@@ -59,14 +59,18 @@ describe('SpreadsheetViewer', () => {
     expect(screen.getByRole('cell', { name: '月度经营报表' })).toHaveAttribute('data-pinned');
     fireEvent.click(pin()!);
     expect(screen.getByRole('cell', { name: '月度经营报表' })).not.toHaveAttribute('data-pinned');
+    pin()!.focus();
+    const search = screen.getByRole('textbox', { name: '查找当前页单元格' });
     for (const width of [180, 480]) {
       available.mockReturnValue(width);
       fireEvent(window, new Event('resize'));
       expect(pin()).toBeNull();
+      expect(search).toHaveFocus();
     }
     available.mockReturnValue(264);
     fireEvent(window, new Event('resize'));
     expect(pin()).toHaveAttribute('aria-pressed', 'false');
+    expect(search).toHaveFocus();
     view.rerender(<SpreadsheetViewer definition={simple} snapshot={snapshot} allowExport={false} options={{ mode: 'EMBEDDED' }} />);
     expect(pin()).toBeNull();
   });

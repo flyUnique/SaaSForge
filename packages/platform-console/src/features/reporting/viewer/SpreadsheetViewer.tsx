@@ -76,7 +76,7 @@ export function SpreadsheetViewer({
   const sheet = projected.sheets.find((candidate) => candidate.sheetKey === sheetKey) ?? projected.sheets[0];
   const sheetId = `${snapshot.id}:${sheet?.sheetKey}`;
   const search = useWorkbookSearch(embedded ? undefined : sheet, sheetId);
-  const pin = useWorkbookPin(embedded ? undefined : sheet, sheetId);
+  const pin = useWorkbookPin(embedded ? undefined : sheet, sheetId, search.input);
   const tableSlots = useMemo(
     () => (showTableSlots ? definition.resultSlots : []).filter((slot): slot is Extract<typeof slot, { type: 'TABLE' }> => slot.type === 'TABLE'),
     [definition.resultSlots, showTableSlots]
