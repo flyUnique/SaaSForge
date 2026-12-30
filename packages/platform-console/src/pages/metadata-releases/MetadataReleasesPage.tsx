@@ -71,18 +71,23 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
   const [targetLoading, setTargetLoading] = useState(canReadTargets);
   const [targetRefresh, setTargetRefresh] = useState(0);
   useListScrollRestore(source?.scrollY, installationLoaded && !installationLoading && !historyLoading && !targetLoading);
-  const targetSection = useRef<HTMLDivElement>(null);
+  const targetFocus = useActionGroupFocus(targetLoading);
+  const targetSection = targetFocus.group.ref;
+  const targetRetry = useRef<HTMLButtonElement>(null);
+  const installationFocus = useActionGroupFocus(installationLoading);
+  const installationRetry = useRef<HTMLButtonElement>(null);
+  const installationRefreshButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (source?.pageNo || !canReadTargets || location.hash !== `#${releaseTargetSectionId}`) return;
     const section = targetSection.current;
     if (!section) return;
     section.focus({ preventScroll: true });
     section.scrollIntoView?.({ block: 'start' });
-  }, [canReadTargets, location.hash, location.key, source?.pageNo]);
+  }, [canReadTargets, location.hash, location.key, source?.pageNo, targetSection]);
   const [promotionOpen, setPromotionOpen] = useState(false);
   const { captureOpener, returnFocusTo } = useDrawerFocusReturn(promotionOpen);
   const [targetCreateOpen, setTargetCreateOpen] = useState(false);
-  const [keyTarget, setKeyTarget] = useState<ReleaseTargetView>();
+  const [keyTarget, setKeyTarget] = useState<{ target: ReleaseTargetView; opener: HTMLElement }>();
   useEffect(() => {
     if (!canWriteTargets) setTargetCreateOpen(false);
     if (!canWriteTargets || !canReadTargets) setKeyTarget(undefined);
@@ -133,8 +138,10 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
     return () => { active = false; };
   }, [canReadInstallations, me?.app?.appId, installationPageNo, installationRefresh]);
 
+  // Keep the keyed opener mounted while reconciling a write on this page.
+  useEffect(() => { setTargets([]); }, [canReadTargets, targetPageNo]);
+
   useEffect(() => {
-    setTargets([]);
     if (!canReadTargets) return undefined;
     let active = true;
     setTargetLoading(true);
@@ -147,7 +154,24 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
     return () => { active = false; };
   }, [canReadTargets, me?.app?.appId, targetPageNo, targetRefresh]);
 
-  function showNewTarget() {
+  function refreshInstallations(event: MouseEvent<HTMLElement>) {
+    installationFocus.remember(event.currentTarget);
+    installationFocus.focusResult(() => installationRetry.current ?? installationRefreshButton.current);
+    setInstallationLoading(true);
+    setInstallationRefresh(value => value + 1);
+  }
+
+  function followTargetAction(trigger: HTMLElement) {
+    targetFocus.remember(trigger);
+    targetFocus.focusResult(() => targetRetry.current ?? (trigger.isConnected ? trigger : targetSection.current));
+  }
+
+  function recheckTargets() {
+    setTargetLoading(true);
+    setTargetRefresh(value => value + 1);
+  }
+
+  function refreshNewestTargets() {
     setTargetPageNo(1);
     setTargetRefresh(value => value + 1);
   }
@@ -226,13 +250,16 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
         </>}
       </Card>}
       {canReadBundles && <ReleaseTypeCatalog appId={me?.app?.appId ?? ''} />}
-      {(canReadTargets || canWriteTargets) && <Card ref={targetSection} id={releaseTargetSectionId}
-        role="region" aria-label="目标环境登记" tabIndex={-1} className="console-responsive-card" title="目标环境登记" extra={canWriteTargets && (
+      {(canReadTargets || canWriteTargets) && <Card {...targetFocus.group} id={releaseTargetSectionId}
+        role="region" aria-label="目标环境登记" className="console-responsive-card" title="目标环境登记" extra={canWriteTargets && (
         <Button disabled={!me?.app?.appCode} onClick={() => setTargetCreateOpen(true)}>登记目标环境</Button>
       )}>
         <Typography.Paragraph type="secondary">先在目标服务创建专用 API Key，再保存到当前 App 的通用凭据。登记时会核对目标环境和 App。</Typography.Paragraph>
         {canReadTargets && targetFailure && <Alert type="error" showIcon message={targetFailure}
-          action={<Button onClick={() => setTargetRefresh(value => value + 1)}>重试加载目标环境</Button>} />}
+          action={<Button ref={targetRetry} onClick={event => {
+            followTargetAction(event.currentTarget);
+            recheckTargets();
+          }}>重试加载目标环境</Button>} />}
         {canReadTargets && !targetFailure && (
           <ResponsiveTable
             recordLayout={{ title: 'targetCode', status: 'status', fields: ['targetAppCode', 'serviceBaseUrl'] }}
@@ -249,13 +276,16 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
               {value === 'ACTIVE' ? '已启用' : value === 'DISABLED' ? '已停用' : value}
             </Tag> },
             ...(canWriteTargets ? [{ title: '操作', key: 'actions', render: (_: unknown, row: ReleaseTargetView) =>
-              <Button type="link" disabled={row.status !== 'ACTIVE'} onClick={() => setKeyTarget(row)}>替换 API Key</Button> }] : [])
+              <Button type="link" disabled={row.status !== 'ACTIVE'} aria-disabled={targetLoading || undefined}
+                onFocus={event => { if (targetLoading) followTargetAction(event.currentTarget); }}
+                onClick={event => { if (!targetLoading) setKeyTarget({ target: row, opener: event.currentTarget }); }}>替换 API Key</Button> }] : [])
           ]} />
         )}
       </Card>}
-      {canReadInstallations && <Card title="目标安装记录" extra={<Button onClick={() => setInstallationRefresh((value) => value + 1)} loading={installationLoading}>刷新</Button>}>
+      {canReadInstallations && <Card {...installationFocus.group} title="目标安装记录"
+        extra={<Button ref={installationRefreshButton} onClick={refreshInstallations} loading={installationLoading}>刷新</Button>}>
         {installationFailure ? <Alert type="error" showIcon message={installationFailure}
-          action={<Button onClick={() => setInstallationRefresh(value => value + 1)}>重试加载安装记录</Button>} /> :
+          action={<Button ref={installationRetry} onClick={refreshInstallations}>重试加载安装记录</Button>} /> :
         <ResponsiveTable
           recordLayout={{ title: 'installationId', showTitleLabel: true, status: 'state', fields: ['roots', 'releaseStatus'] }}
           size="small" scroll={{ x: 'max-content' }}
@@ -285,15 +315,22 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
       <ReleasePromotionWizard open={promotionOpen} returnFocusTo={returnFocusTo} onClose={changes => {
         setPromotionOpen(false);
         if (canReadBundles && changes.requestedBundle) void loadBundles();
-        if (changes.registeredTarget) showNewTarget();
+        if (changes.refreshTargets) refreshNewestTargets();
       }} />
       <ReleaseBundleHistoryDrawer bundleId={selectedBundleId} onClose={() => setSelectedBundleId(undefined)}
         onPushed={() => void loadBundles(bundleCursors[bundlePageNo - 2], bundlePageNo)} />
       {canWriteTargets && <ReleaseTargetCreateModal open={targetCreateOpen} appCode={me?.app?.appCode}
-        onClose={() => setTargetCreateOpen(false)} onCreated={showNewTarget} />}
+        onClose={refresh => {
+          setTargetCreateOpen(false);
+          if (refresh) refreshNewestTargets();
+        }} onCreated={refreshNewestTargets} />}
       {canWriteTargets && canReadTargets && keyTarget &&
-        <ReleaseTargetCredentialModal key={keyTarget.targetId} target={keyTarget}
-          onClose={() => setKeyTarget(undefined)} onUpdated={updated =>
+        <ReleaseTargetCredentialModal key={keyTarget.target.targetId} {...keyTarget}
+          returnFocusTo={() => targetRetry.current ?? targetSection.current}
+          onClose={refresh => {
+            setKeyTarget(undefined);
+            if (refresh) recheckTargets();
+          }} onUpdated={updated =>
             setTargets(items => items.map(item => item.targetId === updated.targetId ? updated : item))} />}
     </Space>
   );

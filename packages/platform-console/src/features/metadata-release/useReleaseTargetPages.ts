@@ -14,7 +14,7 @@ export function useReleaseTargetPages(open: boolean, { appCode, canReadTargets }
     const page = await listReleaseTargets(pageNo, 20, signal);
     return { ...page, items: page.items.filter(target => available(target, appCode)) };
   } : undefined, [open, appCode, canReadTargets]);
-  const { items, ...paging } = usePagedOptions(loader, targetId);
+  const { items, reload, ...paging } = usePagedOptions(loader, targetId);
   const [created, setCreated] = useState<ReleaseTargetView[]>([]);
   const [selected, select] = useState<string>();
 
@@ -32,5 +32,11 @@ export function useReleaseTargetPages(open: boolean, { appCode, canReadTargets }
     select(target.targetId);
   }
 
-  return { ...paging, targets, selected: targets.find(target => target.targetId === selected)?.targetId, select, add };
+  function refresh() {
+    select(undefined);
+    setCreated([]);
+    reload();
+  }
+
+  return { ...paging, refresh, targets, selected: targets.find(target => target.targetId === selected)?.targetId, select, add };
 }

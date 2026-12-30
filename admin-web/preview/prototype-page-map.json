@@ -514,6 +514,7 @@
       "tests": [
         "releases.spec.ts",
         "releasePreparation.spec.ts",
+        "releaseTargets.spec.ts",
         "templateReleases.spec.ts",
         "linkedTabs.spec.ts"
       ]
@@ -527,6 +528,7 @@
       "tests": [
         "releases.spec.ts",
         "releasePreparation.spec.ts",
+        "releaseTargets.spec.ts",
         "templateReleases.spec.ts",
         "linkedTabs.spec.ts"
       ]

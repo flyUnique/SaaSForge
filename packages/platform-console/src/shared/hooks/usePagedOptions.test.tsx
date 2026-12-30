@@ -41,3 +41,20 @@ it('retains earlier options on a failed page, retries only that page and dedupli
   expect(result.current.loadMore).toBeUndefined();
   expect(result.current.retry).toBeUndefined();
 });
+
+it('refreshes from page one and ignores an outstanding request for more options', async () => {
+  let resolve!: (value: PageResult<{ id: string }>) => void;
+  const load = vi.fn<[number, AbortSignal], Promise<PageResult<{ id: string }>>>()
+    .mockResolvedValue(page(1, 'new'))
+    .mockResolvedValueOnce(page(1, 'old'))
+    .mockImplementationOnce(() => new Promise<PageResult<{ id: string }>>(done => { resolve = done; }));
+  const { result } = renderHook(() => usePagedOptions(load, itemId));
+  await waitFor(() => expect(result.current.loadMore).toBeDefined());
+  act(() => { result.current.loadMore?.(); });
+  act(() => result.current.reload());
+  expect(load.mock.calls[1][1].aborted).toBe(true);
+  await waitFor(() => expect(result.current.items).toEqual([{ id: 'new' }]));
+  await act(async () => resolve(page(2, 'late')));
+  expect(result.current.items).toEqual([{ id: 'new' }]);
+  expect(load.mock.calls.map(([number]) => number)).toEqual([1, 2, 1]);
+});

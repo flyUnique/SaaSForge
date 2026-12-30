@@ -51,7 +51,7 @@ const suites = [
   [/^platform\/messaging(?:\/(?:bindings|connections))?$/, 'messaging', 'messagingRevisions', 'messagingConnections', 'messagesHttp'],
   [/^platform\/messaging\/subscriptions$/, 'messaging', 'messagingRevisions'],
   [/^platform\/user-sync$/, 'messaging', 'tenantMembers'],
-  [/^platform\/metadata-releases(?:\/.*)?$/, 'releases', 'releasePreparation', 'templateReleases', 'linkedTabs'],
+  [/^platform\/metadata-releases(?:\/.*)?$/, 'releases', 'releasePreparation', 'releaseTargets', 'templateReleases', 'linkedTabs'],
   [/^platform\/tenants$/, 'tenants', 'tenantInitialization', 'tenantAccess', 'tenantMembers', 'tenantLifecycle'],
   [/^platform\/tenant-app-initialization$/, 'tenants', 'tenantInitialization', 'tenantPublication', 'templateReleases'],
   [/^platform\/agents$/, 'agents', 'agentResources', 'agentScope', 'agentRuns', 'agentRecovery', 'studio'],

@@ -2,20 +2,22 @@ import { Alert, Form, Modal, Typography } from 'antd';
 import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
 import { releaseTargetError } from './releaseTargetErrors';
 import { replaceReleaseTargetCredential, type ReleaseTargetView } from '../../shared/api/metadataReleaseApi';
-import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
+import { useReleaseTargetEditor } from './useReleaseTargetEditor';
 import { CredentialSelect } from '../credentials/CredentialSelect';
 
 type Props = {
   target: ReleaseTargetView;
-  onClose: () => void;
+  opener: HTMLElement;
+  returnFocusTo: () => HTMLElement | null;
+  onClose: (refresh: boolean) => void;
   onUpdated: (updated: ReleaseTargetView) => void;
 };
 
-export function ReleaseTargetCredentialModal({ target, onClose, onUpdated }: Props) {
-  useOverlayFocusRestore();
+export function ReleaseTargetCredentialModal({ target, opener, returnFocusTo, onClose, onUpdated }: Props) {
+  useOverlayFocusRestore(true, opener, returnFocusTo);
   const [form] = Form.useForm<{ credentialId?: string }>();
   const credentialId = Form.useWatch('credentialId', form);
-  const editor = useEditorInteraction({ open: true, identity: target.targetId, onClose });
+  const editor = useReleaseTargetEditor({ open: true, identity: target.targetId, onClose });
 
   function replace() {
     if (!credentialId) return;
@@ -26,12 +28,12 @@ export function ReleaseTargetCredentialModal({ target, onClose, onUpdated }: Pro
         if (!isCurrent()) return;
         editor.markClean();
         onUpdated(updated);
-        onClose();
+        onClose(false);
       } catch (caught) {
         if (!isCurrent()) return;
         const failure = releaseTargetError(caught);
         if (failure?.field === 'credentialId') editor.reportFieldError(form, failure.field, failure.message);
-        else editor.setError(caught instanceof Error ? caught.message : '目标 API Key 替换失败');
+        else editor.reportFailure(caught, '目标 API Key 替换失败');
       }
     });
   }

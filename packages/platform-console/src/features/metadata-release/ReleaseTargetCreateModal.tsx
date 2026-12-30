@@ -1,4 +1,4 @@
-import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
+import { useReleaseTargetEditor } from './useReleaseTargetEditor';
 import { Alert, Button, Form, Input, Modal, Space, Typography } from 'antd';
 import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
 import { releaseTargetError } from './releaseTargetErrors';
@@ -17,18 +17,18 @@ type TargetFormValues = {
 type Props = {
   open: boolean;
   appCode?: string;
-  onClose: () => void;
+  onClose: (refresh: boolean) => void;
   onCreated: (target: ReleaseTargetView) => void;
 };
 
 export function ReleaseTargetCreateModal({ open, appCode, onClose, onCreated }: Props) {
   const [form] = Form.useForm<TargetFormValues>();
   useOverlayFocusRestore(open);
-  const editor = useEditorInteraction({ open, identity: appCode, onClose: close });
+  const editor = useReleaseTargetEditor({ open, identity: appCode, onClose: close });
 
-  function close() {
+  function close(refresh: boolean) {
     form.resetFields();
-    onClose();
+    onClose(refresh);
   }
 
   function save(values: TargetFormValues) {
@@ -45,12 +45,12 @@ export function ReleaseTargetCreateModal({ open, appCode, onClose, onCreated }: 
         if (!isCurrent()) return;
         editor.markClean();
         onCreated(target);
-        close();
+        close(false);
       } catch (caught) {
         if (!isCurrent()) return;
         const failure = releaseTargetError(caught);
         if (failure) editor.reportFieldError(form, failure.field, failure.message);
-        else editor.setError(caught instanceof Error ? caught.message : '目标环境登记失败');
+        else editor.reportFailure(caught, '目标环境登记失败');
       }
     }, form);
   }

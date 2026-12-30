@@ -30,7 +30,7 @@ type InitialSelection = {
 type ReleasePromotionWizardProps = {
   open: boolean;
   initialSelection?: InitialSelection;
-  onClose: (changes: { requestedBundle: boolean; registeredTarget: boolean }) => void;
+  onClose: (changes: { requestedBundle: boolean; refreshTargets: boolean }) => void;
   onPushed?: (receipt: PromotionReceipt) => void;
   returnFocusTo?: DrawerFocusReturnTarget;
 };
@@ -50,7 +50,7 @@ function PromotionSession({ open, initialSelection, onClose, onPushed, returnFoc
   const canRegister = usePermission(['metadata-release:target:write']) && credentials.canSelect;
   const enabled = open && canCreate;
   const creating = useSubmissionLock();
-  const changes = useRef({ requestedBundle: false, registeredTarget: false });
+  const changes = useRef({ requestedBundle: false, refreshTargets: false });
   const requests = useRequestEpoch();
   const [resourceType, setResourceType] = useState<ArtifactKey['resourceType']>(initialSelection?.resourceType ?? 'REPORT_VERSION');
   const [resourceTypes, setResourceTypes] = useState<ReleaseResourceType[]>([]);
@@ -96,7 +96,7 @@ function PromotionSession({ open, initialSelection, onClose, onPushed, returnFoc
 
   useEffect(() => {
     if (!enabled) {
-      changes.current = { requestedBundle: false, registeredTarget: false };
+      changes.current = { requestedBundle: false, refreshTargets: false };
       setResourceTypes([]);
       setSelected(undefined);
       setPreselect(hasInitial);
@@ -256,9 +256,15 @@ function PromotionSession({ open, initialSelection, onClose, onPushed, returnFoc
         <ReleasePushAction submission={submission} disabled={creating.pending} />
       </Space>}
       {enabled && canRegister && canReadTargets && <ReleaseTargetCreateModal open={targetCreateOpen} appCode={appCode}
-        onClose={() => setTargetCreateOpen(false)} onCreated={target => {
+        onClose={refresh => {
+          setTargetCreateOpen(false);
+          if (refresh) {
+            changes.current.refreshTargets = true;
+            pages.refresh();
+          }
+        }} onCreated={target => {
           pages.add(target);
-          changes.current.registeredTarget = true;
+          changes.current.refreshTargets = true;
         }} />}
     </Drawer>
   );

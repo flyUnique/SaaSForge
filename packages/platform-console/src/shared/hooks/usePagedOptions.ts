@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { PageResult } from '../api/pageTypes';
 
 type Loader<T> = (pageNo: number, signal: AbortSignal) => Promise<Pick<PageResult<T>, 'items' | 'hasNext'>>;
@@ -14,6 +14,7 @@ type Options<T> = {
 export function usePagedOptions<T>(loader: Loader<T> | undefined, key: (item: T) => string, delay = 0) {
   const [state, setState] = useState<Options<T>>({ items: [], loading: false });
   const request = useRef<AbortController>();
+  const [revision, reload] = useReducer((value: number) => value + 1, 0);
   const load = useCallback(async (pageNo: number) => {
     if (!loader || request.current) return;
     const controller = new AbortController();
@@ -46,12 +47,13 @@ export function usePagedOptions<T>(loader: Loader<T> | undefined, key: (item: T)
       request.current?.abort();
       request.current = undefined;
     };
-  }, [loader, load, delay]);
+  }, [loader, load, delay, revision]);
 
   const current = state.owner === loader ? state : undefined;
   const next = current?.next;
   const failed = current?.failed;
   return {
+    reload,
     items: current?.items ?? [],
     loading: current?.loading ?? Boolean(loader),
     loadMore: next && !failed ? () => void load(next) : undefined,
