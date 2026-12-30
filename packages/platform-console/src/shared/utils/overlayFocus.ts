@@ -43,14 +43,18 @@ export function restoreOverlayFocus(
   }
 }
 
-/** A disabled action can leave focus on the drawer title. Do not take it back if the user continued editing. */
+/** Recover from initial overlay focus or a disabled action without interrupting an edit. */
 export function focusDrawerResult(target: HTMLElement | null, trigger?: HTMLElement) {
   if (!target?.isConnected || target.closest('[hidden], [inert], [aria-hidden="true"]')) return;
   const doc = target.ownerDocument;
   const active = doc.activeElement;
   const drawer = target.closest('[role="dialog"]');
-  if (active === trigger || active === doc.body || (drawer && (active === drawer.querySelector('[role="heading"][tabindex="-1"]')
-      || (active?.matches(':disabled') && drawer.contains(active))))) {
+  // rc-dialog initially focuses the panel wrapping this modal's controls.
+  const panelFocused = active?.parentElement === drawer && active.matches('[tabindex="0"]') && active.contains(target);
+  if (active === trigger || active === doc.body || panelFocused || (drawer && (
+    active === drawer.querySelector('[role="heading"][tabindex="-1"]') ||
+    (active?.matches(':disabled') && drawer.contains(active))
+  ))) {
     target.focus();
   }
 }
