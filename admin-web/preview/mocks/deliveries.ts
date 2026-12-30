@@ -1,6 +1,6 @@
 import { internalId, objectValue, versionString } from '../../../packages/platform-console/src/shared/api/strictValues';
-import { keywordMatches, matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
-import type { createMessaging } from './messaging';
+import { matchesFields, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import type { createNotificationMqTargets } from './notificationTargets';
 import type { Enqueue } from './operations';
 import type { CallbackTarget } from './notificationAccounts';
 import { createNotificationHttp } from './notificationHttp';
@@ -51,7 +51,7 @@ function selectedDeliveries(list: Fields[], selections: unknown) {
 
 export function createDeliveries(
   tenantId: string,
-  messaging: ReturnType<typeof createMessaging>,
+  mqTargets: ReturnType<typeof createNotificationMqTargets>,
   enqueue: Enqueue,
   target: CallbackTarget
 ) {
@@ -110,7 +110,7 @@ export function createDeliveries(
     const prior = receipts.get(key);
     if (prior) return prior;
     if (!rendered.length) throw new MockFailure('没有匹配模板渠道的收件人');
-    const plan = messaging.planDelivery(mqBindingCode);
+    const plan = mqTargets.planDelivery(mqBindingCode);
     // Validate every target first. A rejected callback must not leave partial deliveries behind.
     const targets = rendered.map((item) => {
       if (item.channel !== 'HTTP_CALLBACK') return;
@@ -195,16 +195,7 @@ export function createDeliveries(
   }
   function handle({ path, method, body, params }: DemoRequest) {
     const [, , resource, id, op, action] = path.split('/');
-    if (resource === 'delivery-options') {
-      const { targets, ...options } = messaging.deliveryOptions(params.get('selectedCode'));
-      return {
-        ...pageOf(
-          targets.filter((item) => keywordMatches(params, [item.code, item.name])),
-          params
-        ),
-        ...options
-      };
-    }
+    if (resource === 'delivery-options') return mqTargets.options(params);
     if (resource !== 'deliveries') return;
     if (!id) {
       const keyword = params.get('keyword')?.trim();

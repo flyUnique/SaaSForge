@@ -3,6 +3,7 @@ import { openMenu, switchTenant, test } from './console';
 import { workspace } from './messagingWorkspace';
 import { createCredentialCatalog } from '../mocks/credentials';
 import { createMessagingCatalog } from '../mocks/messaging';
+import { createNotificationMqTargets } from '../mocks/notificationTargets';
 import type { Fields } from '../mocks/runtime';
 
 async function secureConnection(page: Page) {
@@ -333,4 +334,58 @@ test('两应用可使用同一集群编码，凭据与修订隔离，全局配�
   expect(access('71').request('/' + one.id + '/revisions')).toMatchObject({ items: [{ credentialConfigured: true }] });
   expect(a.request('', undefined, 'GLOBAL')).toEqual(b.request('', undefined, 'GLOBAL'));
   expect(a.request('', undefined, 'GLOBAL')).toMatchObject({ items: [{ owner: { scope: 'GLOBAL' } }] });
+});
+
+test('MQ 指定目标跟随会话权限，自动投递按应用区分默认目标和后台线程', () => {
+  const credentials = createCredentialCatalog(['71', '72']);
+  const catalog = createMessagingCatalog();
+  const one = catalog.forApp(credentials.forApp('71'));
+  const two = catalog.forApp(credentials.forApp('72'));
+  const grants = new Set(['notification:message:manage']);
+  const restricted = createNotificationMqTargets(one, (permission) => grants.has(permission));
+  const permitted = createNotificationMqTargets(one, () => true);
+  const other = createNotificationMqTargets(two, () => true);
+  const params = new URLSearchParams({ selectedCode: 'job-target', pageNo: '1', pageSize: '10' });
+  const target = { code: 'job-target', name: '应用任务投递', destinationLabel: 'jobs' };
+  expect(restricted.options(params)).toMatchObject({
+    defaultState: 'AVAILABLE',
+    defaultTarget: target,
+    canSelectTarget: false,
+    selectedTarget: null,
+    items: [],
+    total: '0'
+  });
+  expect(restricted.planDelivery().mode).toBe('MQ');
+  expect(() => restricted.planDelivery('job-target')).toThrow('没有指定 MQ 目标的使用权限');
+  const expected = { canSelectTarget: true, selectedTarget: target, items: [target], total: '1' };
+  expect(permitted.options(params)).toMatchObject(expected);
+  grants.add('messaging:binding:use');
+  expect(restricted.options(params)).toMatchObject(expected);
+  expect(restricted.planDelivery('job-target').mode).toBe('MQ');
+  grants.delete('notification:message:manage');
+  expect(() => restricted.options(params)).toThrow('没有管理通知的权限');
+  expect(() => restricted.planDelivery('job-target')).toThrow('没有管理通知的权限');
+
+  function bindings(path = '', body?: Fields) {
+    return one.handle({
+      path: '/messaging/bindings' + path,
+      method: body ? 'POST' : 'GET',
+      body: body ?? {},
+      signal: new AbortController().signal,
+      headers: new Headers(),
+      params: new URLSearchParams({ scope: 'APP', keyword: 'job-target' })
+    });
+  }
+  const page = bindings() as { items: { id: string; versionNo: string }[] };
+  const binding = page.items[0];
+  bindings('/' + binding.id + '/clear-default', { versionNo: binding.versionNo });
+  expect(permitted.options(new URLSearchParams())).toMatchObject({
+    mode: 'THREAD',
+    defaultTarget: null,
+    defaultState: 'UNCONFIGURED'
+  });
+  expect(permitted.planDelivery().mode).toBe('THREAD');
+  expect(permitted.planDelivery('job-target').mode).toBe('MQ');
+  expect(other.options(params)).toMatchObject({ ...expected, defaultState: 'AVAILABLE' });
+  expect(other.planDelivery().mode).toBe('MQ');
 });

@@ -8,6 +8,7 @@ import { estimate, lookups, resolveRecipients, taskFields, taskSample, testTarge
 import { createNotificationAccounts, type NotificationTarget, type AccountCredentials } from './notificationAccounts';
 import { createEmailRenderer, renderFragment } from './notificationEmail';
 import { createDeliveries } from './deliveries';
+import { createNotificationMqTargets } from './notificationTargets';
 import type { createMessaging } from './messaging';
 import type { Enqueue } from './operations';
 import {
@@ -132,11 +133,12 @@ export function createNotifications(
   const { appId, tenantId, metadata, catalog, next, describe, sharedFile } = resources;
   const accounts = createNotificationAccounts(tenantId, notificationTarget, credentials, canAccess);
   const email = createEmailRenderer(describe, accounts.signatureAccount, sharedFile);
-  const deliveries = createDeliveries(tenantId, messaging, enqueue, accounts.target);
+  const targets = createNotificationMqTargets(messaging, canAccess);
+  const deliveries = createDeliveries(tenantId, targets, enqueue, accounts.target);
   function validateRule(rule: Fields, owner: string | null) {
     if (!isNonNegativeInt32(rule.priority ?? 0)) throw new MockFailure('规则优先级必须是非负整数');
     if (!isNonNegativeInt32(rule.rateLimitSeconds ?? 0)) throw new MockFailure('限流秒数必须是非负整数');
-    messaging.planDelivery(rule.mqBindingCode);
+    targets.planDelivery(rule.mqBindingCode);
     if (rule.triggerKind === 'ACTION' ? rule.triggerOutcome !== 'SUCCEEDED' : rule.triggerOutcome != null)
       throw new MockFailure('动作结果与触发类型不匹配', 400, 'NOTIFICATION_TRIGGER_INVALID');
     const bindings =

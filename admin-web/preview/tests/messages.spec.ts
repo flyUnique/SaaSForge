@@ -746,6 +746,62 @@ test('手动发送的 MQ 筛选不混入默认项或已选项，选择清空搜�
   await expect(mq).toBeFocused();
 });
 
+test('手动发送清除 MQ 筛选保留指定目标，按编码或名称查询，较慢响应不能覆盖清除后的列表', async ({
+  consolePage: page
+}) => {
+  const { main, dialog } = await notifications(page);
+  await page.setViewportSize({ width: 360, height: 820 });
+  await main.getByText('手动发送').click();
+  const mq = dialog.getByRole('combobox', { name: 'MQ 发送目标' });
+  const clear = dialog.getByRole('button', { name: '清除目标筛选' });
+  const automatic = dialog.getByRole('button', { name: '自动选择（应用默认 MQ / 后台线程）' });
+  const label = '应用任务投递 (job-target) · KAFKA · jobs';
+  const selected = async () => {
+    await expect(mq).toBeFocused();
+    await expect(dialog).toContainText('第 1 页 · 1 个目标');
+    await expect(dialog).toContainText('指定 MQ：KAFKA · jobs');
+    await expect(dialog.getByTitle(label, { exact: true })).toBeVisible();
+    await expect(clear).toHaveCount(0);
+  };
+  await expect(mq).toBeEnabled();
+  await choose(page, mq, label, 'job-target');
+  await expect(dialog).toContainText('指定 MQ：KAFKA · jobs');
+  await mq.press('ArrowDown');
+  await mq.fill('jobs');
+  await expect(dialog).toContainText('第 1 页 · 0 个目标');
+  await mq.press('Tab');
+  await clear.click();
+  await selected();
+
+  const release = await holdRequest(page, /\/notifications\/delivery-options$/, 'GET');
+  await mq.press('ArrowDown');
+  await mq.fill('延迟筛选');
+  await expect(dialog).toContainText('正在加载目标');
+  await mq.press('Tab');
+  await clear.press('Enter');
+  await selected();
+  await release();
+  await selected();
+  await mq.press('ArrowDown');
+  const menu = await selectMenu(page, mq);
+  for (const [keyword, found] of [
+    ['JOB_Tar%', true],
+    ['应用%投递', true],
+    ['任务_递', true],
+    ['job\\_target', false],
+    ['job-target ', false]
+  ] as const) {
+    await mq.fill(keyword);
+    await expect(dialog).toContainText('第 1 页 · ' + (found ? 1 : 0) + ' 个目标');
+    await expect(menu.getByTitle(label, { exact: true })).toHaveCount(found ? 1 : 0);
+  }
+  await mq.press('Escape');
+  await selected();
+  await automatic.press('Enter');
+  await expect(dialog).toContainText('将使用应用默认 MQ');
+  await expect(mq).toBeFocused();
+});
+
 test('应用 MQ 目标按页选取，保留指定项，失联时不显示上一页的候选，重试当前筛选页', async ({ consolePage: page }) => {
   test.slow();
   const { tab, editor, open, close, operate, pick, reference, save } = await workspace(page);

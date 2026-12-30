@@ -532,7 +532,6 @@ export function createMessaging(application: CredentialApplication, resources: E
       defaultTarget,
       defaultAvailable: !!defaultTarget,
       defaultState,
-      canSelectTarget: true,
       mode: selectedCode || defaultState !== 'UNCONFIGURED' ? ('MQ' as const) : ('THREAD' as const)
     };
     const target = selectedCode ? options.selectedTarget : defaultTarget;
