@@ -122,6 +122,10 @@ function createSession(tenantId: string) {
   const sandboxConfig = createSandboxConfig(credentials, consoleApp.appId, sandboxCatalog, canPublish);
   const isSuperAdmin = () => directory.profile(demoAdminUserId).roleCodes.includes('SUPER_ADMIN');
   const isPlatformAdmin = () => ['ADMIN', 'PLATFORM'].includes(tenant().tenantType) && isSuperAdmin();
+  const cache = cacheFor(
+    consoleApp.appId,
+    (permission, global) => (!global || isSuperAdmin()) && canPublish(permission, global)
+  );
   const agents = createAgents(
     { app: agentApp, tenantId, canPublish, isPlatformAdmin },
     ai,
@@ -171,7 +175,12 @@ function createSession(tenantId: string) {
           exchange,
           () => catalog.activeForApp(consoleApp.appId).map((row) => String(row.tenantId)),
           sandboxConfig.releases,
-          [...agents.releases, notifications.releases, createPromptReleases(ai, permissionsFor, canPublish)]
+          [
+            ...agents.releases,
+            cache.releases,
+            notifications.releases,
+            createPromptReleases(ai, permissionsFor, canPublish)
+          ]
         ),
         shared.targets,
         operations.enqueue
@@ -187,7 +196,7 @@ function createSession(tenantId: string) {
       contracts.handle,
       sandboxConfig.ready.then((seed) => createSandbox(sandboxConfig, seed)),
       createManagedFunctions(),
-      cacheFor(consoleApp.appId),
+      cache.handle,
       createRetention(tenantId, operations.enqueuePlatform),
       messaging.handle,
       createSync(tenantId, directory.users, catalog.accounts, operations.enqueue),

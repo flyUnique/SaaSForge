@@ -60,6 +60,7 @@ const managementPaths: Readonly<Record<string, string>> = {
 
 export function releaseResourceManagementPath(type: string, scope?: ArtifactKey['metadataScope']): string | undefined {
   const path = managementPaths[type];
+  if (type === 'CACHE_POLICY' && scope === 'GLOBAL') return path + '?metadataScope=GLOBAL';
   if (scope !== 'APP' && scope !== 'TENANT') return path;
   if (type === 'WORKFLOW_TEMPLATE') return path + '?metadataScope=' + scope;
   if (type === 'MESSAGE_TEMPLATE' || type === 'MESSAGE_EVENT_RULE' || type === 'AGENT_CAPABILITY') {

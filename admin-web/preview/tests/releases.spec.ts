@@ -499,7 +499,7 @@ async function pushRelease(
   name: string,
   code: string,
   revision: number,
-  scope: '当前应用' | '当前租户'
+  scope: '当前应用' | '当前租户' | '全局'
 ) {
   const context = await releases(page);
   const { main, dialog } = context;
@@ -507,10 +507,11 @@ async function pushRelease(
   const select = (name: string, value: string) =>
     choose(page, dialog.getByRole('combobox', { name, exact: true }), value);
   await chooseReleaseType(page, dialog, type);
-  if (scope === '当前租户') await select('资源归属', scope);
+  if (scope !== '当前应用') await select('资源归属', scope);
   await select('资源', name + ' (' + code + ')');
   await chooseRevision(page, dialog.getByRole('combobox', { name: '已发布版本' }), revision);
   await dialog.getByText('生成发布包并检查依赖').click();
+  if (type === '缓存策略') await expect(dialog.getByText(code + ':2', { exact: true })).toBeVisible();
   if (type.startsWith('消息')) {
     const templateRow = dialog.getByRole('row').filter({ hasText: 'MESSAGE_TEMPLATE' });
     await expect(templateRow).toContainText('站内信通道');
@@ -545,7 +546,7 @@ async function previewRelease(
   code: string,
   revision = 1,
   afterPush?: () => Promise<void>,
-  scope: '当前应用' | '当前租户' = '当前应用'
+  scope: '当前应用' | '当前租户' | '全局' = '当前应用'
 ) {
   const { main, history, dialog } = await pushRelease(page, type, name, code, revision, scope);
   if (afterPush) await afterPush();
@@ -3130,6 +3131,8 @@ test('Agent 发布版本选择实际模型并保留原别名，撤回后旧模�
   const code = 'document-reviewer';
   const { main, dialog } = await previewAgent(page, '资料核对助手', code);
   await expect(dialog).toContainText('替换当前版本');
+  await expect(dialog).toContainText('Agent 别名');
+  await expect(dialog).toContainText('暂不可用 → 保持现有设置');
   await dialog.getByLabel('操作原因').fill('改用轻量模型核对清单');
   await dialog.getByRole('checkbox', { name: '确认替换 ' + code }).check();
   await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
@@ -3147,6 +3150,7 @@ test('Agent 发布版本选择实际模型并保留原别名，撤回后旧模�
   await page.goBack();
   await main.getByText('应用历史 · 1 次').click();
   await main.getByText('预览撤回').click();
+  await expect(dialog).toContainText('暂不可用 → 保持现有设置');
   await dialog.getByLabel('操作原因').fill('恢复标准模型');
   await dialog.getByRole('button', { name: '确认撤回' }).click();
   await expect(main).toContainText('已撤回');
@@ -3306,5 +3310,87 @@ for (const tenant of [false, true])
         await revision(3).click();
         await expect(historyDialog.getByRole('button', { name: '发布提示词' })).toBeEnabled();
       }
+    }
+  );
+
+for (const global of [false, true])
+  test(
+    '缓存策略发布与撤回保留待发布草稿并显示本地缓存变化 · ' + (global ? '全局' : '当前应用'),
+    async ({ consolePage: page }) => {
+      const code = 'metadata-workflow-template-content';
+      const scope = global ? '全局' : '当前应用';
+      const initial = global ? 120 : 30;
+      const main = page.locator('main');
+      const row = main.locator('tr[data-row-key]:visible').filter({ hasText: code });
+      const edit = row.getByRole('button', { name: /^配\s*置$/ });
+      const editor = page.getByRole('dialog', { name: '工作流模板正文' });
+      const ttl = editor.locator('#localTtlSeconds');
+      const history = page.getByRole('dialog', { name: /缓存策略版本/ });
+      const entry = row.getByText('版本历史');
+      const version = (n: number) => history.getByRole('button', { name: '查看版本 ' + n, exact: true });
+      const close = async (drawer: Locator) => {
+        await drawer.getByRole('button', { name: '关闭' }).last().click();
+        await expect(drawer).toBeHidden();
+      };
+      const saveDraft = async (seconds: number) => {
+        await edit.click();
+        await ttl.fill(String(seconds));
+        await editor.getByText('保存草稿').click();
+        await expect(row).toContainText('有待发布草稿');
+        await close(editor);
+        await expect(edit).toBeFocused();
+      };
+      const chooseScope = async () => {
+        await openMenu(page, '/platform/cache-policies');
+        if (global) await main.getByText('全局策略', { exact: true }).click();
+        await expect(row).toContainText('已发布');
+      };
+      await chooseScope();
+      await saveDraft(81);
+      await entry.click();
+      await history.getByRole('button', { name: '发布', exact: true }).click();
+      const modal = page.getByRole('dialog', { name: '确认发布' });
+      await modal.locator('#metadata-publication-reason').fill('提高模板本地有效期');
+      await modal.getByRole('button', { name: '确认发布' }).click();
+      await expect(version(2)).toContainText('当前生效');
+      await close(history);
+      await saveDraft(86);
+      const { dialog } = await previewRelease(page, '缓存策略', code, code, 1, undefined, scope);
+      const impact = dialog.getByRole('region', { name: code + ' 的运行时影响' });
+      await expect(impact).toContainText('本地缓存 → 本地缓存');
+      await expect(impact).toContainText('81000 毫秒 → ' + initial + '000 毫秒');
+      await expect(impact).toContainText('Redis 缓存有效期');
+      await expect(impact).toContainText('空结果缓存有效期');
+      await dialog.getByRole('checkbox', { name: '确认替换 ' + code }).check();
+      await dialog.getByLabel('操作原因').fill('对照原模板缓存策略');
+      await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+      const manage = main.getByRole('link', { name: '管理 ' + code });
+      await manage.click();
+      await expect(main.getByRole('radio', { name: global ? '全局策略' : '当前应用策略' })).toBeChecked();
+      await expect(row).toContainText('有待发布草稿');
+      await entry.click();
+      await expect(version(4)).toContainText('当前生效');
+      await version(3).click();
+      await expect(history).toContainText('86 秒');
+      await expect(history.getByRole('button', { name: '发布', exact: true })).toBeEnabled();
+      await close(history);
+      await edit.click();
+      await expect(ttl).toHaveValue('86');
+      await close(editor);
+      await page.goBack();
+      await expect(manage).toBeFocused();
+      await main.getByText('应用历史 · 1 次').click();
+      await main.getByText('预览撤回').click();
+      await expect(impact).toContainText(initial + '000 毫秒 → 81000 毫秒');
+      await dialog.getByLabel('操作原因').fill('恢复缓存有效期');
+      await dialog.getByRole('button', { name: '确认撤回' }).click();
+      await expect(main).toContainText('已撤回');
+      await openMenu(page, '/platform/cache-policies');
+      if (global) await main.getByText('全局策略', { exact: true }).click();
+      await entry.click();
+      await expect(version(2)).toContainText('当前生效');
+      await expect(version(4)).not.toContainText('当前生效');
+      await version(3).click();
+      await expect(history.getByRole('button', { name: '发布', exact: true })).toBeEnabled();
     }
   );

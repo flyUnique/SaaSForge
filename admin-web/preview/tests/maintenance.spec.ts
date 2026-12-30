@@ -477,8 +477,8 @@ test('应用缓存的容量和单条上限联动校验，切换同应用租户�
 
 test('缓存策略的草稿、发布、版本恢复与运行修订按应用隔离，显式全局策略在应用间共享', () => {
   const cacheFor = createCacheCatalog();
-  const forApp = (appId: string) => {
-    const handle = cacheFor(appId);
+  const forApp = (appId: string, admin = true) => {
+    const { handle } = cacheFor(appId, (_, global) => !global || admin);
     return (path: string, metadataScope = 'APP', method = 'GET', body: Fields = {}) =>
       handle({
         path,
@@ -494,6 +494,12 @@ test('缓存策略的草稿、发布、版本恢复与运行修订按应用隔�
   const list = '/cache/policies';
   const editor = list + '/metadata-workflow-template-content';
   const revisions = '/metadata-changes/CACHE_POLICY/metadata-workflow-template-content/revisions';
+  const limited = forApp('10', false);
+  const { releases } = cacheFor('10', (_, global) => !global);
+  expect(releases.canRead?.('GLOBAL')).toBe(false);
+  expect(releases.sources('CACHE_POLICY', 'GLOBAL', '缓存策略')).toEqual([]);
+  expect(() => limited(list, 'GLOBAL')).toThrow('权限');
+  expect(limited(list)).toEqual(a(list));
   const [first] = a(list) as Fields[];
   const policy = { ...(first.policy as Fields), localTtlSeconds: 74 };
   const draft = { policy, expectedVersion: '1' };

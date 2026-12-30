@@ -29,7 +29,6 @@ const biTypes = {
   BI_DASHBOARD: 'dashboard'
 } as const;
 const templates: Record<string, string> = {
-  CACHE_POLICY: 'workflow-template',
   WORKFLOW_TEMPLATE: 'request-review',
   FILE_PARSE_PROFILE: 'demo-batch-document',
   DOCUMENT_TEMPLATE: 'SERVICE_DOC',
@@ -121,7 +120,12 @@ export function createReleaseCatalog(
             ports.has(type)
           );
         })
-        .map(descriptor);
+        .map(descriptor)
+        .map((entry) => {
+          const canRead = ports.get(entry.resourceType)?.canRead;
+          return canRead ? { ...entry, scopes: entry.scopes.filter(canRead) } : entry;
+        })
+        .filter((entry) => entry.scopes.length > 0);
     const [, , , resourceType, code, , versionId] = path.split('/');
     const type = resourceType ?? String(params.get('resourceType')),
       metadataScope = String(params.get('metadataScope'));

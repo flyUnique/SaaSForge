@@ -3,6 +3,8 @@ import { Alert, Button, Card, Modal, Radio, Space, Tag, Typography } from 'antd'
 import { useEffect, useRef, useState } from 'react';
 import type { CacheScene, CacheSaveResult } from '../../entities/cache/types';
 import type { MetadataScope } from '../../entities/metadata-change/types';
+import { useOutletContext, type Location } from 'react-router-dom';
+import { canReadGlobalCachePolicies } from '../permissions/cachePolicyAccess';
 import { useAuth } from '../auth/AuthProvider';
 import { usePermission } from '../permissions/usePermission';
 import { MetadataVersionDrawer } from '../metadata-change/MetadataVersionDrawer';
@@ -18,19 +20,22 @@ import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
 import { useFeedback } from '../../shared/design/useFeedback';
 
 export function CachePoliciesManager() {
-  const { me, rolesSet, sessionVersion } = useAuth();
-  const platform = me?.tenant.tenantType === 'ADMIN' && rolesSet.has('SUPER_ADMIN');
+  const auth = useAuth();
+  const { me, sessionVersion } = auth;
+  const platform = canReadGlobalCachePolicies(auth);
+  const route = useOutletContext<Location | null>();
+  const initialScope = platform && new URLSearchParams(route?.search).get('metadataScope') === 'GLOBAL' ? 'GLOBAL' : 'APP';
   const appId = me?.app?.appId;
   const owner = `${sessionVersion}/${me?.tenant.tenantId}/${appId}/${platform}`;
-  return <CachePolicyWorkspace key={owner} appId={appId} platform={platform} />;
+  return <CachePolicyWorkspace key={owner + '/' + initialScope} appId={appId} platform={platform} initialScope={initialScope} />;
 }
 
-function CachePolicyWorkspace({ appId, platform }: { appId?: string; platform: boolean }) {
+function CachePolicyWorkspace({ appId, platform, initialScope }: { appId?: string; platform: boolean; initialScope: MetadataScope }) {
   const { message } = useFeedback();
   const canWrite = usePermission(['cache:policy:write']);
   const canRestore = usePermission(['cache:policy:write', 'cache:policy:restore'], 'all');
   const canRuntime = usePermission(['cache:runtime:read']);
-  const [metadataScope, setScope] = useState<MetadataScope>('APP');
+  const [metadataScope, setScope] = useState<MetadataScope>(initialScope);
   const {
     scenes, policies, publications, loading, catalogError, runtime, loadRuntime, reload, refreshRecords
   } = useCachePolicyData(metadataScope, canRuntime);

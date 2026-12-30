@@ -1,5 +1,7 @@
 import { historyResult, publicationActions } from './history';
-import { advance, MockFailure, record, type DemoRequest, type Fields } from './runtime';
+import { cacheSnapshot, createCacheReleases } from './cacheReleases';
+import type { PublicationAccess } from './intelligencePublication';
+import { advance, MockFailure, nextRevision, record, type DemoRequest } from './runtime';
 import type { CachePolicy } from '../../../packages/platform-console/src/entities/cache/types';
 import { cacheScenes as scenes, validateCachePolicy } from './cacheScenes';
 
@@ -9,11 +11,12 @@ const workflow = record(scenes, (item) => item.resourceType === 'WORKFLOW_TEMPLA
 type Change = {
   id: string;
   policy?: CachePolicy;
+  wasPublished?: boolean;
   restoredFromRevisionId?: string;
   createdAt: string;
   operation: 'CREATE' | 'UPDATE' | 'DELETE' | 'RESTORE';
 };
-type Head = {
+export type CacheHead = {
   id: string;
   metadataScope: 'GLOBAL' | 'APP';
   appId?: string;
@@ -23,24 +26,16 @@ type Head = {
   publishedRevisionId?: string;
   versionNo: string;
 };
-function snapshot({ localTtlSeconds, redisTtlSeconds, negativeTtlSeconds, ...rest }: CachePolicy): Fields {
-  return {
-    ...rest,
-    localTtlMs: localTtlSeconds * 1000,
-    redisTtlMs: redisTtlSeconds * 1000,
-    negativeTtlMs: negativeTtlSeconds * 1000
-  };
-}
 
 export function createCacheCatalog() {
   let sequence = 7400;
   const next = () => String(++sequence);
-  const heads: Head[] = [];
+  const heads: CacheHead[] = [];
   const runtimeRevisions = new Map<string, string>();
-  return (appId: string) => {
+  return (appId: string, canPublish: PublicationAccess) => {
     if (!appId) throw new MockFailure('缺少应用上下文');
-    function create(metadataScope: Head['metadataScope'], sceneCode: string) {
-      const entry: Head = {
+    function create(metadataScope: CacheHead['metadataScope'], sceneCode: string) {
+      const entry: CacheHead = {
         id: next(),
         metadataScope,
         appId: metadataScope === 'APP' ? appId : undefined,
@@ -60,12 +55,23 @@ export function createCacheCatalog() {
       initial.publishedRevisionId = next();
       initial.changes.push({
         id: initial.publishedRevisionId,
+        wasPublished: true,
         createdAt: now(),
         operation: 'CREATE',
         policy: { ...workflow.defaultPolicy, localTtlSeconds: scope === 'APP' ? 30 : 120 }
       });
     }
-    return (request: DemoRequest) => {
+    const scoped = (scope: string) =>
+      heads.filter((entry) => entry.metadataScope === scope && (scope === 'GLOBAL' || entry.appId === appId));
+    function publish(entry: CacheHead, revisionId: string | undefined) {
+      entry.publishedRevisionId = revisionId;
+      if (entry.draftRevisionId === revisionId) entry.draftRevisionId = undefined;
+      entry.versionNo = nextRevision(entry.versionNo);
+      const key = entry.metadataScope === 'GLOBAL' ? 'GLOBAL' : appId;
+      runtimeRevisions.set(key, nextRevision(runtimeRevisions.get(key)!));
+      if (revisionId) record(entry.changes, (row) => row.id === revisionId).wasPublished = true;
+    }
+    const handle = (request: DemoRequest) => {
       const { path, method, params, body } = request;
       const [, area, resource, name, op] = path.split('/');
       const history = area === 'metadata-changes' && resource === 'CACHE_POLICY';
@@ -73,11 +79,15 @@ export function createCacheCatalog() {
       if (path === '/cache/scenes') return scenes;
       const scope = params.get('metadataScope');
       if (scope !== 'APP' && scope !== 'GLOBAL') throw new MockFailure('缺少作用域');
+      if (!canPublish(resource === 'runtime' ? 'cache:runtime:read' : 'cache:policy:read', scope === 'GLOBAL'))
+        throw new MockFailure('缺少缓存策略读取权限', 403);
+      if (method !== 'GET' && !canPublish('cache:policy:write', scope === 'GLOBAL'))
+        throw new MockFailure('缺少缓存策略修改权限', 403);
+      if (op === 'restore' && !canPublish('cache:policy:restore', scope === 'GLOBAL'))
+        throw new MockFailure('缺少缓存策略恢复权限', 403);
       const key = scope === 'APP' ? appId : scope;
       const appliedRevision = runtimeRevisions.get(key)!;
-      const selected = heads.filter(
-        (entry) => entry.metadataScope === scope && (scope === 'GLOBAL' || entry.appId === appId)
-      );
+      const selected = scoped(scope);
       if (resource === 'runtime')
         return {
           clusterStatus: 'UNKNOWN',
@@ -102,7 +112,9 @@ export function createCacheCatalog() {
       if (path === '/cache/policies' && method === 'GET')
         return selected.flatMap(({ changes, ...data }) => {
           const last = changes[changes.length - 1];
-          const policy = last?.policy ?? changes.find((item) => item.id === data.publishedRevisionId)?.policy;
+          const policy =
+            changes.find((row) => row.id === data.draftRevisionId)?.policy ??
+            changes.find((row) => row.id === data.publishedRevisionId)?.policy;
           if (!policy) return [];
           return [
             {
@@ -130,18 +142,13 @@ export function createCacheCatalog() {
                 revisionNo: index + 1,
                 effective,
                 status: draft ? 'DRAFT' : effective ? 'PUBLISHED' : 'ARCHIVED',
-                snapshot: item.policy ? snapshot(item.policy) : { deleted: true },
+                snapshot: item.policy ? cacheSnapshot(item.policy) : { deleted: true },
                 operation: item.operation,
                 restoredFromRevisionId: item.restoredFromRevisionId,
                 changedAt: item.createdAt,
                 canRestore: !!item.policy && index < current.changes.length - 1,
                 actions: publicationActions(draft, true),
-                apply: () => {
-                  current.publishedRevisionId = item.id;
-                  current.draftRevisionId = undefined;
-                  current.versionNo = String(BigInt(current.versionNo) + 1n);
-                  runtimeRevisions.set(key, String(BigInt(appliedRevision) + 1n));
-                }
+                apply: () => publish(current, item.id)
               };
             }) ?? [],
           scope === 'APP' ? { scope, appId } : { scope }
@@ -186,5 +193,6 @@ export function createCacheCatalog() {
         configurationStatus: 'DRAFT'
       };
     };
+    return { handle, releases: createCacheReleases(scoped, next, publish, canPublish) };
   };
 }

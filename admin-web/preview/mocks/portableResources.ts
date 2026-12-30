@@ -37,6 +37,7 @@ export type Publication = (resolve: ResolveVersion) => {
 };
 export type ReleasePort = {
   types: readonly string[];
+  canRead?: (scope: string) => boolean;
   sources: (type: string, scope: string, label: string) => ReleaseSource[];
   exportVersion: (root: ReleaseRootInput) => ReleaseSnapshot | Promise<ReleaseSnapshot>;
   bindingCandidates?: (requirement: Requirement) => EnvironmentBindingCandidate[] | undefined;

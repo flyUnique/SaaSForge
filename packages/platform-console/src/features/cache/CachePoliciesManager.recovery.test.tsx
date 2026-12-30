@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { renderWithDesign } from '../../test-support/renderWithDesign';
 import { CachePoliciesManager } from './CachePoliciesManager';
 
@@ -82,4 +83,25 @@ it('discards a late result and the global scope when the active app changes', as
   await act(async () => finish([scene('失效范围')]));
   expect(screen.queryByText('失效范围')).not.toBeInTheDocument();
   expect(screen.getByText('新应用场景')).toBeVisible();
+});
+
+function CacheLayout() {
+  return <Outlet context={useLocation()} />;
+}
+
+it.each([['ADMIN', 'GLOBAL'], ['ORGANIZATION', 'APP']])('scopes global release links to the current %s identity', async (tenantType, scope) => {
+  auth.me.tenant.tenantType = tenantType;
+  try {
+    renderWithDesign(<MemoryRouter initialEntries={['/cache?metadataScope=GLOBAL']}>
+      <Routes><Route element={<CacheLayout />}><Route path="/cache" element={<CachePoliciesManager />} /></Route></Routes>
+    </MemoryRouter>);
+    await screen.findByText('当前场景');
+    expect(api.listCachePolicies.mock.calls.map(([value]) => value)).toEqual([scope]);
+    expect(screen.getByRole('radio', { name: scope === 'GLOBAL' ? '全局策略' : '当前应用策略' })).toBeChecked();
+    const globalScope = screen.getByRole('radio', { name: '全局策略' });
+    if (scope === 'APP') expect(globalScope).toBeDisabled();
+    else expect(globalScope).toBeEnabled();
+  } finally {
+    auth.me.tenant.tenantType = 'ADMIN';
+  }
 });

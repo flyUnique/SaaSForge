@@ -5,6 +5,7 @@ import { Link, useOutletContext, type Location, type NavigateFunction } from 're
 import { getPlatformRoutePermission } from '../../routePermissions';
 import type { ApplicationReceiptView } from '../../shared/api/metadataApplicationApi';
 import { useAuth } from '../auth/AuthProvider';
+import { canReadGlobalCachePolicies } from '../permissions/cachePolicyAccess';
 import { canReadAgentResource } from '../permissions/agentResourceAccess';
 import { usePermissionRequirement } from '../permissions/usePermission';
 import { applicationResourceLabels } from './applicationResourceLabels';
@@ -40,7 +41,7 @@ export function MetadataAppliedResources({ receipt }: { receipt: ApplicationRece
         { title: '资源代码', dataIndex: 'resourceCode', ellipsis: true, render: (_, resource) => label(resource, false) },
         { title: '操作', key: 'action', width: 130, render: (_, resource) => {
           const path = releaseResourceManagementPath(resource.resourceType, resource.owner.scope);
-          return path ? <ResourceManagementLink type={resource.resourceType} path={path} code={label(resource)} entryKey={rowKey(resource)}
+          return path ? <ResourceManagementLink type={resource.resourceType} scope={resource.owner.scope} path={path} code={label(resource)} entryKey={rowKey(resource)}
             returnTo={location && location.pathname + location.search} /> : '暂无管理入口';
         } }
       ]} />
@@ -61,7 +62,7 @@ const agentCatalogs: Readonly<Record<string, string>> = {
 };
 
 type ManagementLinkProps = {
-  type: string; path: string; code: string; entryKey: string; returnTo: string | null;
+  type: string; scope: string; path: string; code: string; entryKey: string; returnTo: string | null;
 };
 
 function ResourceManagementLink(props: ManagementLinkProps) {
@@ -69,8 +70,14 @@ function ResourceManagementLink(props: ManagementLinkProps) {
   const allowed = usePermissionRequirement(permission ? { permissions: [permission], mode: 'all' }
     : getPlatformRoutePermission(props.path.split('?')[0]));
   if (!allowed) return <Typography.Text type="secondary">无查看权限</Typography.Text>;
+  if (props.type === 'CACHE_POLICY' && props.scope === 'GLOBAL') return <GlobalCacheLink {...props} />;
   const resource = agentCatalogs[props.type];
   return resource ? <AgentManagementLink {...props} resource={resource} /> : <ManagementLink {...props} />;
+}
+
+function GlobalCacheLink(props: ManagementLinkProps) {
+  return canReadGlobalCachePolicies(useAuth())
+    ? <ManagementLink {...props} /> : <Typography.Text type="secondary">无查看权限</Typography.Text>;
 }
 
 function AgentManagementLink({ resource, ...props }: ManagementLinkProps & { resource: string }) {

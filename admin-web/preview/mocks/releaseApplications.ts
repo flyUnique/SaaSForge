@@ -3,24 +3,11 @@ import {
   type ApplicationResourceKey
 } from '../../../packages/platform-console/src/shared/api/metadataApplicationApi';
 import type { PlannedWithdrawal, Publication } from './portableResources';
-import { sandboxKind } from './sandboxReleases';
+import { releaseRuntimeImpact } from './releaseRuntimeImpact';
 import type { Installation } from './releaseInstallation';
 import { digest, type createReleaseCatalog } from './releaseCatalog';
 import { MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 
-function enabledImpact(current: string, proposed: string) {
-  const value = (state: string) => ({ kind: 'BOOLEAN', value: JSON.parse(state).enabled });
-  return { status: 'KNOWN', effects: [{ field: 'ENABLED', before: value(current), proposed: value(proposed) }] };
-}
-const showsEnabled = (type: string) =>
-  Boolean(sandboxKind(type)) ||
-  type === 'AGENT_CAPABILITY' ||
-  type === 'MESSAGE_EVENT_RULE' ||
-  type === 'AGENT_POLICY' ||
-  type === 'AGENT_SKILL_RELEASE' ||
-  type === 'AGENT_RELEASE' ||
-  type === 'AI_PROMPT';
-const noImpact = { status: 'NOT_APPLICABLE', effects: [] };
 type Catalog = ReturnType<typeof createReleaseCatalog>;
 type Prepared = Installation['prepared'][number];
 type Local = ReturnType<Catalog['local']>;
@@ -81,8 +68,7 @@ async function prepare(catalog: Catalog, prepared: Prepared[], bindings: Fields[
       dependenciesDigest: await digest(entry.dependencies),
       bindingDigest,
       findings: [],
-      runtimeImpact:
-        current && showsEnabled(entry.resourceType) ? enabledImpact(current.state, entry.inputJson) : noImpact
+      runtimeImpact: releaseRuntimeImpact(entry.resourceType, current?.state, entry.inputJson)
     };
     changes.push({ entry, plan, current, publish });
   }
@@ -215,10 +201,7 @@ export function createApplications(installations: Installation[], catalog: Catal
           withdrawsCurrent: item.plan.action !== 'REUSE',
           restorationDigest: hash,
           findings: [],
-          runtimeImpact:
-            showsEnabled(item.plan.resourceType) && item.after.stateJson && item.before.stateJson
-              ? enabledImpact(item.after.stateJson, item.before.stateJson)
-              : noImpact,
+          runtimeImpact: releaseRuntimeImpact(item.plan.resourceType, item.after.stateJson, item.before.stateJson),
           restoredDependencies: []
         }))
       };
