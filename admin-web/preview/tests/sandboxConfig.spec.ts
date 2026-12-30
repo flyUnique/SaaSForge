@@ -385,9 +385,9 @@ test('发布依赖使用目标应用下仍启用的路由与模板，禁止跨�
   const type = 'SANDBOX_PROVIDER_ROUTE';
   const artifact = first.releases.exportVersion(type, 'APP', 'local', String(seed.route.id));
   expect(artifact.payloadJson).not.toContain('127.0.0.1');
-  expect(artifact.contractJson).not.toContain('127.0.0.1');
+  const contract = JSON.stringify(artifact.requirements[0].contract);
+  expect(contract).not.toContain('127.0.0.1');
   expect(artifact.payloadJson).not.toContain('credentialId');
-  const contract = artifact.contractJson!;
   const target = (session: typeof first) => session.releases.bindingCandidates(contract);
   const route = target(first)[0];
   expect(route).toMatchObject({

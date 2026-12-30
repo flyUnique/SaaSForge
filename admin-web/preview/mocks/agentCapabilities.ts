@@ -119,6 +119,7 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
       egressPolicy: {}
     })
   );
+  const toolDigests = new WeakMap<Fields, string>();
   async function discover(connection: Fields) {
     if (connection.status !== 'ACTIVE') throw new MockFailure('请先启用连接');
     const failureCode = access.discover(connection);
@@ -167,6 +168,12 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
           prompts: snapshot.promptsPayload,
           resourceTemplates: snapshot.resourceTemplatesPayload
         });
+    for (const tool of snapshot.toolsPayload as Fields[]) {
+      toolDigests.set(
+        tool,
+        await canonicalChecksum({ inputSchema: tool.inputSchema, outputSchema: tool.outputSchema ?? {} })
+      );
+    }
     const result = { ...snapshot, schemaDigest };
     connection.recentDiscovery = result;
     return result;
@@ -189,16 +196,11 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     );
   }
 
-  async function stageTool(connection: Fields, body: Fields) {
-    const { tool, snapshot } = currentTool(connection, body);
-    validateMcpToolLimits(body);
-    const { capabilityCode, capabilityName, capabilityVersion, requiredPermissions, ...specification } = body;
-    const toolSchemaDigest = await canonicalChecksum({
-      inputSchema: tool.inputSchema,
-      outputSchema: tool.outputSchema ?? {}
-    });
+  function toolBinding(connection: Fields, snapshot: Fields, tool: Fields) {
+    const toolSchemaDigest = toolDigests.get(tool);
+    if (!toolSchemaDigest) throw new MockFailure('MCP 工具发现结果不可用，请重新发现', 409);
     // Keep the immutable discovery coordinates in the input schema, as in AgentMcpCapabilitySchemas.
-    const binding = {
+    return {
       connectionCode: connection.connectionCode,
       connectionId: connection.connectionId,
       connectionVersionNo: Number(snapshot.connectionVersionNo),
@@ -207,6 +209,21 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
       toolName: tool.name,
       toolSchemaDigest
     };
+  }
+  function toolCandidates(digest: string) {
+    return connections.flatMap((connection) => {
+      if (!access.view(connection).discoveryCurrent) return [];
+      const snapshot = connection.recentDiscovery as Fields;
+      return (snapshot.toolsPayload as Fields[])
+        .filter((tool) => toolDigests.get(tool) === digest)
+        .map((tool) => toolBinding(connection, snapshot, tool));
+    });
+  }
+  async function stageTool(connection: Fields, body: Fields) {
+    const { tool, snapshot } = currentTool(connection, body);
+    validateMcpToolLimits(body);
+    const { capabilityCode, capabilityName, capabilityVersion, requiredPermissions, ...specification } = body;
+    const binding = toolBinding(connection, snapshot, tool);
     return stage('TENANT', capabilityCode, capabilityName, capabilityVersion, {
       ...specification,
       requiredPermissions: governanceList(requiredPermissions, '所需权限'),
@@ -302,5 +319,5 @@ export function createAgentCapabilities(catalog: AgentCatalog, credentials: McpC
     access.remove(String(item.connectionId));
     connections.splice(connections.indexOf(item), 1);
   }
-  return { handle, connections, removeConnection };
+  return { handle, connections, removeConnection, toolCandidates, validate };
 }

@@ -47,14 +47,28 @@ export function receive(
       (candidate) => canonicalJsonSource(JSON.stringify(candidate.value)) === expected
     );
   };
-  function staleRoute(requirement: (typeof environmentRequirements)[number]) {
-    if (requirement.kind !== 'SANDBOX_ROUTE') return false;
+  function bindingIssue(requirement: (typeof environmentRequirements)[number]) {
     const binding = bindings.find((row) => row.logicalKey === requirement.logicalKey);
-    return !!binding && candidateFor(requirement, binding.value)?.targetConfigRevision !== binding.targetConfigRevision;
+    if (!binding) return 'BINDING_REQUIRED';
+    // A data source uses a sealed configuration revision, checked by its own candidate review.
+    if (requirement.kind === 'EXCHANGE_DATA_SOURCE') return;
+    if (candidateFor(requirement, binding.value)?.targetConfigRevision === binding.targetConfigRevision) return;
+    return requirement.kind === 'SANDBOX_ROUTE'
+      ? 'SANDBOX_ROUTE_BINDING_UNAVAILABLE'
+      : 'RELEASE_TARGET_BINDING_CHANGED';
   }
   function verifyBindings() {
-    if (environmentRequirements.some(staleRoute))
-      throw new MockFailure('沙箱执行路由已变化，请重新绑定并预检', 409, 'SANDBOX_ROUTE_BINDING_UNAVAILABLE');
+    for (const requirement of environmentRequirements) {
+      const issue = bindingIssue(requirement);
+      if (issue)
+        throw new MockFailure(
+          issue === 'SANDBOX_ROUTE_BINDING_UNAVAILABLE'
+            ? '沙箱执行路由已变化，请重新绑定并预检'
+            : '目标资源已变化，请重新绑定并预检',
+          409,
+          issue
+        );
+    }
   }
   const prepared = bundle.bundle.artifacts.map(
     ({ ref, payloadJson, dependencies, environmentRequirements: required }, i) => {
@@ -72,7 +86,7 @@ export function receive(
         owner,
         source: ref,
         dependencies,
-        bindingKey: required[0]?.logicalKey,
+        bindingKeys: required.map((requirement) => requirement.logicalKey),
         review,
         inputJson: payloadJson,
         createdBy: '1002',
@@ -126,6 +140,8 @@ export function receive(
       if (!selected) {
         if (requirement.kind === 'SANDBOX_ROUTE')
           throw new MockFailure('执行路由不可用，请重新选择', 409, 'SANDBOX_ROUTE_BINDING_UNAVAILABLE');
+        if (requirement.kind !== 'EXCHANGE_DATA_SOURCE')
+          throw new MockFailure('目标资源不可用，请刷新候选后重新选择', 409, 'RELEASE_TARGET_BINDING_CHANGED');
         throw new MockFailure('数据源修订不可用，请重新匹配', 409, 'DATA_SOURCE_CONFIG_REVISION_INVALID');
       }
       const existing = bindings.find((row) => row.logicalKey === body.logicalKey);
@@ -152,13 +168,10 @@ export function receive(
     }
     if (action === 'preflight') {
       if (['INSTALLING', 'READY'].includes(installation.state)) throw new MockFailure('此安装计划已锁定', 409);
-      const issues = environmentRequirements
-        .filter((req) => staleRoute(req) || !bindings.some((b) => b.logicalKey === req.logicalKey))
-        .map((req) => ({
-          code: staleRoute(req) ? 'SANDBOX_ROUTE_BINDING_UNAVAILABLE' : 'BINDING_REQUIRED',
-          resourceKey: req.logicalKey,
-          fieldPath: 'value'
-        }));
+      const issues = environmentRequirements.flatMap((requirement) => {
+        const code = bindingIssue(requirement);
+        return code ? [{ code, resourceKey: requirement.logicalKey, fieldPath: 'value' }] : [];
+      });
       installation.planRevision = advance(installation.planRevision, installation.planRevision);
       // A new plan owns new candidates. Continuing the same plan keeps its review.
       for (const item of prepared) item.bindingDigest = installation.bindingSetDigest;
@@ -171,7 +184,7 @@ export function receive(
             bundle.bundle.artifacts,
             ({ ref }) => ref.portableDigest === candidate.source.portableDigest
           );
-          const binding = bindings.find((item) => item.logicalKey === candidate.bindingKey)?.value as
+          const binding = bindings.find((item) => item.logicalKey === candidate.bindingKeys[0])?.value as
             | Fields
             | undefined;
           candidate.inputJson = await catalog.exchangeReview(

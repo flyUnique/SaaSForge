@@ -1,3 +1,6 @@
+import { versionReferences } from './agentVersionImpacts';
+import { createCapabilityReleases } from './agentCapabilityReleases';
+import type { PermissionCatalog } from './security';
 import { createAgentCapabilities } from './agentCapabilities';
 import { createAgentDirectory } from './agentDirectory';
 import { createAgentCatalog, type AgentContext } from './agentCatalog';
@@ -16,7 +19,8 @@ export function createAgents(
   ai: ReturnType<typeof createAi>,
   operations: ReturnType<typeof createOperationsDemo>,
   credentials: McpCredentials,
-  sandboxConfig: SandboxConfig
+  sandboxConfig: SandboxConfig,
+  permissions: PermissionCatalog
 ) {
   const catalog = createAgentCatalog(context);
   const resources = createAgentCapabilities(catalog, credentials, sandboxConfig);
@@ -39,5 +43,10 @@ export function createAgents(
       if (data !== undefined) return data;
     }
   }
-  return { handle, routes: catalog.routes, availableCapabilities: catalog.available, close: runs.close };
+  const releases = [
+    createCapabilityReleases(catalog, resources, permissions, (version) =>
+      versionReferences(catalog, runs, policies, version).some((ref) => ref.blocking)
+    )
+  ];
+  return { handle, releases, routes: catalog.routes, availableCapabilities: catalog.available, close: runs.close };
 }

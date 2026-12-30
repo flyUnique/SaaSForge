@@ -8,16 +8,19 @@ import type {
 } from '../../../packages/platform-console/src/shared/api/metadataReleaseApi';
 import { releaseResourceLabel } from '../../../packages/platform-console/src/features/metadata-release/releaseResourceAdapters';
 import type { TenantContext } from '../../src/shared/api/authTypes';
-import { contentDigest, keywordMatches, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import { keywordMatches, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
+import {
+  digest,
+  releasePorts,
+  requirementsFor,
+  tenantCandidates,
+  type ReleasePort,
+  type ReleaseSource,
+  type ReleaseSnapshot,
+  type Requirement
+} from './portableResources';
+export { digest, type ResolveVersion } from './portableResources';
 
-export type ResolveVersion = (resourceType: string, sourceVersion: string) => string;
-type ReleaseSource = {
-  id: string;
-  code: string;
-  label: string;
-  head?: { enabled: boolean; currentPublishedVersionId?: unknown };
-  versions: { id: string; label: string; revision?: string }[];
-};
 const biTypes = {
   BI_DATASET_VERSION: 'dataset',
   BI_DIMENSION: 'dimension',
@@ -37,7 +40,6 @@ const templates: Record<string, string> = {
   AI_PROMPT: 'document-summary',
   AGENT_RELEASE: 'document-reviewer',
   AGENT_SKILL_RELEASE: 'review-checklist',
-  AGENT_CAPABILITY: 'document.lookup',
   AGENT_POLICY: 'RUNTIME'
 };
 const types = [
@@ -46,7 +48,19 @@ const types = [
   'EXCHANGE_DATA_SOURCE',
   'EXCHANGE_QUERY_VERSION',
   'EXCHANGE_TEMPLATE',
-  ...Object.keys(templates),
+  'CACHE_POLICY',
+  'MESSAGE_TEMPLATE',
+  'MESSAGE_EVENT_RULE',
+  'WORKFLOW_TEMPLATE',
+  'FILE_PARSE_PROFILE',
+  'DOCUMENT_TEMPLATE',
+  'CONTRACT_TEMPLATE',
+  'IAM_INITIALIZATION_TEMPLATE',
+  'AI_PROMPT',
+  'AGENT_RELEASE',
+  'AGENT_SKILL_RELEASE',
+  'AGENT_CAPABILITY',
+  'AGENT_POLICY',
   ...Object.keys(sandboxKinds)
 ];
 function descriptor(resourceType: string) {
@@ -68,21 +82,24 @@ function descriptor(resourceType: string) {
   };
 }
 
-export const digest = async (value: unknown) => (await contentDigest(value)).slice(7);
 export function createReleaseCatalog(
   tenant: () => TenantContext,
   reports: ReturnType<typeof createReportsDemo>,
   bi: ReturnType<typeof createBiDemo>,
   exchange: ReturnType<typeof createExchange>,
   activeTenants: () => string[],
-  sandbox?: ReturnType<typeof createSandboxReleases>
+  sandbox?: ReturnType<typeof createSandboxReleases>,
+  resources: ReleasePort[] = []
 ) {
+  const ports = releasePorts(resources);
   function sources(type: string, scope: string): ReleaseSource[] {
     const kind = biTypes[type as keyof typeof biTypes];
     if (kind) return bi.releaseSources(kind);
     if (type === 'REPORT_VERSION') return reports.releaseSources();
     if (type.startsWith('EXCHANGE_')) return exchange.releaseSources(type, scope);
     if (sandboxKind(type)) return sandbox?.sources(type, scope, releaseResourceLabel(type)) ?? [];
+    const port = ports.get(type);
+    if (port) return port.sources(type, scope, releaseResourceLabel(type));
     const code = templates[type];
     return code
       ? [
@@ -97,7 +114,9 @@ export function createReleaseCatalog(
   }
   function handle({ path, params }: DemoRequest) {
     if (path === '/metadata-releases/resource-types')
-      return types.filter((type) => sandbox || !sandboxKind(type)).map(descriptor);
+      return types
+        .filter((type) => (type === 'AGENT_CAPABILITY' ? ports.has(type) : sandbox || !sandboxKind(type)))
+        .map(descriptor);
     const [, , , resourceType, code, , versionId] = path.split('/');
     const type = resourceType ?? String(params.get('resourceType')),
       metadataScope = String(params.get('metadataScope'));
@@ -123,7 +142,7 @@ export function createReleaseCatalog(
     return versionId ? record(versions, (row) => row.id === versionId) : pageOf(versions, params);
   }
   async function build(roots: ReleaseRootInput[], bundleId: string, importedSource?: string) {
-    const fixed = new Map<string, ReturnType<NonNullable<typeof sandbox>['exportVersion']>>();
+    const fixed = new Map<string, ReleaseSnapshot>();
     async function reference(
       { originDomain, localVersionId, ...key }: ReleaseRootInput,
       dependency = false
@@ -135,8 +154,13 @@ export function createReleaseCatalog(
         const version = list.find((r) => r.code === key.resourceCode)?.versions.find((v) => v.id === localVersionId);
         if (!version) throw new MockFailure('版本已变化，请重新选择已发布版本');
       }
-      if (sandbox && sandboxKind(key.resourceType)) {
-        const snapshot = sandbox.exportVersion(key.resourceType, key.metadataScope, key.resourceCode, localVersionId);
+      const port = ports.get(key.resourceType);
+      const snapshot = port
+        ? await port.exportVersion({ ...key, originDomain, localVersionId })
+        : sandboxKind(key.resourceType)
+          ? sandbox?.exportVersion(key.resourceType, key.metadataScope, key.resourceCode, localVersionId)
+          : undefined;
+      if (snapshot) {
         const portableDigest = await digest({ key, originDomain, ...snapshot });
         fixed.set(portableDigest, snapshot);
         return { key, version: snapshot.version, originDomain, portableDigest };
@@ -161,6 +185,11 @@ export function createReleaseCatalog(
           ? reports.releaseDependencies(resourceCode, parent.version)
           : [];
       const dependencies = new Map<string, ArtifactRef>();
+      for (const child of fixed.get(parent.portableDigest)?.dependencies ?? []) {
+        const ref = await reference(child, true);
+        graph.set(ref.portableDigest, ref);
+        dependencies.set(ref.portableDigest, ref);
+      }
       for (const link of links) {
         const type = biTypes[link.resourceType as keyof typeof biTypes];
         const code = type
@@ -187,18 +216,9 @@ export function createReleaseCatalog(
         const snapshot = fixed.get(ref.portableDigest);
         const source = exchange.sourceForRelease(ref.key.resourceType, ref.version);
         const sourceResourceCode = source && (importedSource ?? source);
-        const contractJson = snapshot?.contractJson ?? JSON.stringify({ sourceResourceCode });
-        const environmentRequirements = snapshot?.contractJson
-          ? [
-              {
-                kind: 'SANDBOX_ROUTE',
-                logicalKey:
-                  'sandbox.route.configuration.' +
-                  (await digest({ source: ref.key, origin: ref.originDomain, version: ref.version })),
-                contractJson,
-                contractDigest: await digest(contractJson)
-              }
-            ]
+        const contractJson = JSON.stringify({ sourceResourceCode });
+        const environmentRequirements: Requirement[] = snapshot
+          ? await requirementsFor(ref, snapshot)
           : sourceResourceCode
             ? [
                 {
@@ -240,6 +260,8 @@ export function createReleaseCatalog(
   function local(ref: ArtifactRef) {
     const { key } = ref;
     if (sandboxKind(key.resourceType)) return sandbox?.local(ref);
+    const port = ports.get(key.resourceType);
+    if (port) return port.local(ref);
     const source = sources(key.resourceType, key.metadataScope).find((item) => item.code === key.resourceCode);
     if (!source?.head) return;
     const versionId = source.head.currentPublishedVersionId;
@@ -250,8 +272,11 @@ export function createReleaseCatalog(
     };
   }
 
-  function publication(ref: ArtifactRef, reuseDependencies: boolean, binding: Fields | undefined, inputJson: string) {
+  function publication(ref: ArtifactRef, reuseDependencies: boolean, bindings: Fields[], inputJson: string) {
     const { key, version } = ref;
+    const port = ports.get(key.resourceType);
+    if (port) return port.publication(ref, inputJson, bindings, reuseDependencies);
+    const [binding] = bindings;
     if (sandboxKind(key.resourceType)) return sandbox?.publication(ref, inputJson, binding);
     const { resourceType, resourceCode, metadataScope } = key;
     if (resourceType === 'REPORT_VERSION') return reports.reportPublication(resourceCode, version, reuseDependencies);
@@ -268,7 +293,12 @@ export function createReleaseCatalog(
     build,
     local,
     publication,
-    bindingCandidates(requirement: { kind: string; contractJson: string; sourceResourceCode?: string }) {
+    bindingCandidates(requirement: Requirement) {
+      if (requirement.kind === 'TENANT') return tenantCandidates(tenant(), requirement);
+      for (const resource of resources) {
+        const candidates = resource.bindingCandidates?.(requirement);
+        if (candidates) return candidates;
+      }
       if (requirement.kind === 'SANDBOX_ROUTE') return sandbox?.bindingCandidates(requirement.contractJson) ?? [];
       return requirement.sourceResourceCode ? exchange.bindingCandidates(requirement.sourceResourceCode) : [];
     },

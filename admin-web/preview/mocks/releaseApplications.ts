@@ -15,7 +15,7 @@ const noImpact = { status: 'NOT_APPLICABLE', effects: [] };
 type Catalog = ReturnType<typeof createReleaseCatalog>;
 type Prepared = Installation['prepared'][number];
 type Local = ReturnType<Catalog['local']>;
-type Write = { versionId: string; restore: () => void };
+type Write = { versionId: string; restore: () => void; verifyRestore?: () => void };
 
 async function head(entry: Prepared, local: Local) {
   const { resourceType, resourceCode, owner } = entry;
@@ -54,9 +54,9 @@ async function prepare(catalog: Catalog, prepared: Prepared[], bindings: Fields[
   for (const entry of ordered) {
     const { source, versionId, contentDigest, bindingDigest } = entry;
     const current = catalog.local(source);
-    const binding = bindings.find((b) => b.logicalKey === entry.bindingKey)?.value as Fields | undefined;
+    const targets = entry.bindingKeys.map((key) => record(bindings, (b) => b.logicalKey === key).value as Fields);
     const reuseDependencies = !entry.dependencies.some((dep) => changing.has(dep.portableDigest));
-    const publish = catalog.publication(source, reuseDependencies, binding, entry.inputJson);
+    const publish = catalog.publication(source, reuseDependencies, targets, entry.inputJson);
     if (publish) changing.add(source.portableDigest);
     const expectedHead = await head(entry, current);
     const plan = {
@@ -69,7 +69,9 @@ async function prepare(catalog: Catalog, prepared: Prepared[], bindings: Fields[
       bindingDigest,
       findings: [],
       runtimeImpact:
-        current && sandboxKind(entry.resourceType) ? enabledImpact(current.state, entry.inputJson) : noImpact
+        current && (sandboxKind(entry.resourceType) || entry.resourceType === 'AGENT_CAPABILITY')
+          ? enabledImpact(current.state, entry.inputJson)
+          : noImpact
     };
     changes.push({ entry, plan, current, publish });
   }
@@ -162,6 +164,7 @@ export function createApplications(installations: Installation[], catalog: Catal
       throw new MockFailure('本地资源已变化，请重新核对版本', 409, 'METADATA_APPLICATION_HEAD_CHANGED');
     const scope = { installationId, operation, revertsApplicationId };
     if (!revertsApplicationId) verifyBindings();
+    else for (const write of restorations.get(revertsApplicationId) ?? []) write.verifyRestore?.();
     const changes = revertsApplicationId ? [] : await prepare(catalog, prepared, bindings);
     const original = revertsApplicationId ? entries[0].current.items : [];
     const plans = changes.map((change) => change.plan);
@@ -191,7 +194,9 @@ export function createApplications(installations: Installation[], catalog: Catal
           restorationDigest: hash,
           findings: [],
           runtimeImpact:
-            sandboxKind(item.plan.resourceType) && item.after.stateJson && item.before.stateJson
+            (sandboxKind(item.plan.resourceType) || item.plan.resourceType === 'AGENT_CAPABILITY') &&
+            item.after.stateJson &&
+            item.before.stateJson
               ? enabledImpact(item.after.stateJson, item.before.stateJson)
               : noImpact,
           restoredDependencies: []

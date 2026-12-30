@@ -76,7 +76,10 @@ export function createSandboxReleases(
               backgroundProcessAllowed: row.backgroundProcessAllowed
             })
     });
-    return { version: String(row.version), payloadJson, contractJson };
+    const requirements = contractJson
+      ? [{ kind: 'SANDBOX_ROUTE', slot: 'sandbox.route.configuration', contract: JSON.parse(contractJson) }]
+      : [];
+    return { version: String(row.version), payloadJson, requirements };
   }
   function bindingCandidates(contractJson: string): EnvironmentBindingCandidate[] {
     const { routeScope } = JSON.parse(contractJson);

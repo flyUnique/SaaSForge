@@ -126,7 +126,8 @@ function createSession(tenantId: string) {
     ai,
     operations,
     credentials,
-    sandboxConfig
+    sandboxConfig,
+    permissionsFor
   );
   const files = createFilesDemo();
   parseProfiles ??= createParseProfiles(consoleApp.appId);
@@ -159,7 +160,8 @@ function createSession(tenantId: string) {
           bi,
           exchange,
           () => catalog.activeForApp(consoleApp.appId).map((row) => String(row.tenantId)),
-          sandboxConfig.releases
+          sandboxConfig.releases,
+          agents.releases
         ),
         shared.targets,
         operations.enqueue

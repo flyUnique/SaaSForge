@@ -113,7 +113,7 @@ export async function releaseHistory(
   );
 }
 
-function capabilitySnapshot(row: Fields) {
+export function capabilitySnapshot(row: Fields) {
   return {
     kind: row.kind,
     executionTarget: row.executionTarget,
