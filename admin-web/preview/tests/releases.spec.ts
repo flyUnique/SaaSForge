@@ -3196,3 +3196,115 @@ test('租户新建 Agent 选中已有 Skill 后打包，应用结果进入真实
   await expect(snapshot).toContainText('review-checklist');
   await expect(snapshot).not.toContainText('整理通知内容并核对来源');
 });
+
+for (const tenant of [false, true])
+  test(
+    tenant ? '提示词发布恢复租户模型及之前的停用状态' : '提示词发布绑定图像模型，保留共享草稿并在撤回时恢复原提示词',
+    async ({ consolePage: page }) => {
+      const code = tenant ? 'task-review' : 'document-summary';
+      const label = tenant ? '当前租户历史' : 'App共享历史';
+      const model = tenant ? 'compact' : 'gateway-vision-compact';
+      const main = page.locator('main');
+      const row = main.locator('tr[data-row-key]:visible').filter({ hasText: code });
+      const drawer = page.getByRole('dialog', { name: '用例 ' + code, exact: true });
+      const view = row.getByRole('button', { name: '查看' });
+      const action = (name: string) => drawer.getByRole('button', { name });
+      const historyDialog = page.getByRole('dialog', { name: '提示词版本 · ' + code });
+      const revision = (n: number) => historyDialog.getByRole('button', { name: '查看版本 ' + n, exact: true });
+      const close = async (element: Locator) => {
+        await element.getByRole('button', { name: '关闭' }).last().click();
+        await expect(element).toBeHidden();
+      };
+      if (!tenant) {
+        await openMenu(page, '/platform/ai/use-cases');
+        await view.click();
+        await action('编辑 App 共享').click();
+        await action('新建共享草稿').click();
+        await drawer.locator('#systemPromptTemplate').fill('按第二版核对材料与日期。');
+        await action('保存草稿').click();
+        await action('激活草稿').click();
+        await action('新建共享草稿').click();
+        await drawer.locator('#systemPromptTemplate').fill('保留尚未发布的第三版。');
+        await action('保存草稿').click();
+        await expect(action('激活草稿')).toBeEnabled();
+        await close(drawer);
+      }
+      const { history, dialog } = await pushRelease(page, 'AI 提示词', code, code, 1, tenant ? '当前租户' : '当前应用');
+      if (tenant) {
+        await openMenu(page, '/platform/ai/use-cases');
+        await view.click();
+        await action('停用覆盖').click();
+        await expect(action('启用覆盖')).toBeEnabled();
+        await close(drawer);
+        await releases(page);
+      } else await history.getByText('刷新').click();
+      await history.getByRole('row').filter({ hasText: code }).getByText('查看').click();
+      const check = main.getByRole('button', { name: '重新预检' });
+      await check.click();
+      await expect(main).toContainText('待处理依赖 · 模型档案');
+      if (tenant) {
+        await bindTarget(page, /^ai\.model\./, 'compact / demo-small');
+        await bindTarget(page, /^owner:tenant:/, '演示租户');
+      } else {
+        await main.getByRole('button', { name: '修改环境绑定' }).click();
+        const required = main.getByRole('combobox', { name: /待绑定依赖/ });
+        await required.press('ArrowDown');
+        await (await selectMenu(page, required)).getByTitle(/^ai\.model\./).click();
+        await expect(main.getByRole('radio', { name: model + ' / ' + model })).toBeVisible();
+        await expect(main.getByRole('radio', { name: 'compact / demo-small' })).toHaveCount(0);
+        const search = main.getByRole('searchbox', { name: '搜索目标候选' });
+        await search.fill(model);
+        await search.press('Enter');
+        await expect(main.getByRole('radio')).toHaveCount(1);
+        await main.getByRole('radio', { name: model + ' / ' + model }).check();
+        await main.getByRole('button', { name: '保存绑定修订' }).click();
+        await expect(check).toBeFocused();
+      }
+      await check.click();
+      await main.getByRole('button', { name: '开始安装' }).click();
+      await main.getByRole('tab', { name: '正式应用' }).click();
+      await main.getByText('预览正式应用').click();
+      await expect(dialog).toContainText(tenant ? '停用 → 启用' : '启用 → 启用');
+      await dialog.getByLabel('操作原因').fill('上线提示词的原始版本');
+      await dialog.getByRole('checkbox', { name: '确认替换 ' + code }).check();
+      await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+      const manage = main.getByRole('link', { name: '管理 ' + code });
+      await manage.click();
+      await expect(row).toContainText(model);
+      await view.click();
+      await action(label).click();
+      const installed = tenant ? 2 : 4;
+      await expect(revision(installed)).toContainText('当前生效');
+      await expect(historyDialog).toContainText(
+        tenant ? '提取任务的跟进人和截止时间。' : '核对提供的文档，仅提取文档中的信息。'
+      );
+      if (!tenant) {
+        await revision(3).click();
+        await expect(historyDialog).toContainText('保留尚未发布的第三版。');
+      }
+      await close(historyDialog);
+      await close(drawer);
+      await expect(view).toBeFocused();
+      await page.goBack();
+      await expect(manage).toBeFocused();
+      await main.getByText('应用历史 · 1 次').click();
+      await main.getByText('预览撤回').click();
+      await expect(dialog).toContainText(tenant ? '启用 → 停用' : '启用 → 启用');
+      await dialog.getByLabel('操作原因').fill('还原原用例的发布状态');
+      await dialog.getByRole('button', { name: '确认撤回' }).click();
+      await expect(main).toContainText('已撤回');
+      await openMenu(page, '/platform/ai/use-cases');
+      await expect(row).toContainText(tenant ? 'balanced' : 'structured');
+      await view.click();
+      if (tenant) await expect(action('启用覆盖')).toBeEnabled();
+      await action(label).click();
+      await expect(revision(installed)).toContainText('已退役');
+      if (tenant) await expect(revision(3)).not.toContainText('当前生效');
+      else {
+        await expect(revision(5)).toContainText('当前生效');
+        await expect(historyDialog).toContainText('按第二版核对材料与日期。');
+        await revision(3).click();
+        await expect(historyDialog.getByRole('button', { name: '发布提示词' })).toBeEnabled();
+      }
+    }
+  );

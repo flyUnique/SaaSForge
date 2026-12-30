@@ -34,8 +34,7 @@ const templates: Record<string, string> = {
   FILE_PARSE_PROFILE: 'demo-batch-document',
   DOCUMENT_TEMPLATE: 'SERVICE_DOC',
   CONTRACT_TEMPLATE: 'SERVICE',
-  IAM_INITIALIZATION_TEMPLATE: 'standard',
-  AI_PROMPT: 'document-summary'
+  IAM_INITIALIZATION_TEMPLATE: 'standard'
 };
 const types = [
   'REPORT_VERSION',

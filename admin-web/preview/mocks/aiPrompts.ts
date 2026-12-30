@@ -94,7 +94,8 @@ function activate(owner: AiUseCaseSnapshot, templates: AiPromptTemplateSnapshot[
   owner.activeTemplateVersion = next.templateVersion;
   modify(owner);
 }
-type PromptVersions = {
+export { activate as activatePrompt, modify as modifyPrompt, draft as promptDraft };
+export type PromptVersions = {
   owner?: AiUseCaseSnapshot;
   templates: AiPromptTemplateSnapshot[];
 };
@@ -114,9 +115,9 @@ function promptContent(t: AiPromptTemplateSnapshot) {
 export function createPromptCatalog(appId: string) {
   // Detail DTOs omit the row ID. Keep a separate, stable history ID across tenants
   // for each shared row, even if a tenant draft has the same ordinal.
-  const ids = new WeakMap<AiPromptTemplateSnapshot, string>();
+  const ids = new WeakMap<AiPromptTemplateSnapshot | AiUseCaseSnapshot, string>();
   let next = 7100;
-  function revisionId(row: AiPromptTemplateSnapshot) {
+  function revisionId(row: AiPromptTemplateSnapshot | AiUseCaseSnapshot) {
     if (!ids.has(row)) ids.set(row, String(++next));
     return ids.get(row)!;
   }
@@ -351,7 +352,12 @@ export function createPrompts(
     } else return;
     return item;
   }
-  return { handle, extractionProfiles, debugTemplate };
+  function versions(scope: string) {
+    if (scope === 'APP') return appCases;
+    if (scope === 'TENANT') return tenantCases;
+    throw new MockFailure('请选择应用共享或当前租户');
+  }
+  return { handle, extractionProfiles, debugTemplate, versions, revisionId: catalog.revisionId, appId };
 }
 
 export type ExtractionProfiles = ReturnType<typeof createPrompts>['extractionProfiles'];

@@ -269,6 +269,7 @@ export function createAi(tenantId: string, catalog: ReturnType<typeof createAiCa
   }
   return {
     handle,
+    prompts,
     profiles: catalog.profiles,
     modelBindings: createModelBindings(catalog.appId, catalog.profiles, canPublish),
     trace: invocations.trace,

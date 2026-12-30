@@ -21,6 +21,7 @@ import { createImChannels } from './imChannels';
 import { createAgents } from './agents';
 import { createParseProfiles } from './parseProfiles';
 import { createParsing } from './parsing';
+import { createPromptReleases } from './aiPromptReleases';
 import { createReleaseCatalog } from './releaseCatalog';
 import { createAgentApplication } from './agentCatalog';
 import type { PublicationAccess } from './intelligencePublication';
@@ -170,7 +171,7 @@ function createSession(tenantId: string) {
           exchange,
           () => catalog.activeForApp(consoleApp.appId).map((row) => String(row.tenantId)),
           sandboxConfig.releases,
-          [...agents.releases, notifications.releases]
+          [...agents.releases, notifications.releases, createPromptReleases(ai, permissionsFor, canPublish)]
         ),
         shared.targets,
         operations.enqueue
