@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { unzipSync } from 'fflate';
 import { openMenu, test, choose, login, platform, expectReadyButton } from './console';
-import { interrupt } from './mockTransport';
+import { holdRead, interrupt } from './mockTransport';
 
 async function workspace(page: Page, path = 'debug') {
   await openMenu(page, '/platform/file-parsing/' + path);
@@ -960,4 +960,87 @@ test('相同来源请求只保留明确的刷新入口，重选当前请求不�
   await expect(first).toBeHidden();
   await expect(button('读取来源目录')).toBeEnabled();
   await expect(refresh).toHaveCount(0);
+});
+
+const batchRootPath = /\/file-parsing\/debug\/sources\/125\/roots$/;
+const batchItemsPath = /\/file-parsing\/debug\/sources\/125\/roots\/document-1\/items$/;
+
+test('分组续读与展开后定位新增控件，未满足覆盖时定位回放说明，切走后不抢焦点', async ({ consolePage: page }) => {
+  const { button, dialog, roots, check, replay } = await batchRevision(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await roots.press('Enter');
+  const last = button('选择 ROOT document-21');
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ ratio: 0.95 });
+  await last.press('Enter');
+  const lastPage = check('页 1252121');
+  await expect(lastPage).toBeFocused();
+  await replay.press('Enter');
+  const receipt = check('回放 1254021');
+  await expect(receipt).toBeDisabled();
+  await expect(dialog.locator(':focus')).toContainText('1254021');
+  await expect(receipt).toBeInViewport();
+  await button('刷新来源目录并清空选择').click();
+  const release = await holdRead(page, batchRootPath);
+  await roots.click();
+  const input = dialog.getByLabel('来源请求 ID');
+  await input.focus();
+  await release();
+  await expect(last).toBeEnabled();
+  await expect(input).toBeFocused();
+});
+
+test('分组续读断线保留当前来源，重试后继续第 21 组，原勾选仍可保存', async ({ consolePage: page }) => {
+  const { button, roots, check } = await batchRevision(page);
+  await button('选择 ROOT document-1').click();
+  const first = check('页 12501'),
+    receipt = check('回放 1253001');
+  await first.check();
+  await receipt.check();
+  await interrupt(page, batchRootPath, 'send', 'GET');
+  await roots.click();
+  const retry = button('重试来源');
+  await expect(retry).toBeVisible();
+  await expect(first).toBeChecked();
+  await expect(receipt).toBeChecked();
+  await expect(retry).toBeFocused();
+  await retry.press('Enter');
+  await expect(button('选择 ROOT document-21')).toBeFocused();
+  await expect(button('选择 ROOT document-20')).toBeVisible();
+  await expect(first).toBeChecked();
+  await expect(receipt).toBeChecked();
+  await expect(button('保存新版本')).toBeEnabled();
+});
+
+test('来源项分别续读断线，重试只追加新页和回放，首尾选择及焦点不丢失', async ({ consolePage: page }) => {
+  const { button, pages, replay, check } = await batchRevision(page);
+  await button('选择 ROOT document-1').click();
+  const first = check('页 12501'),
+    receipt = check('回放 1253001'),
+    last = check('页 1252101'),
+    lastReceipt = check('回放 1253101');
+  await first.check();
+  await receipt.check();
+  for (const [next, result] of [
+    [pages, last],
+    [replay, lastReceipt]
+  ]) {
+    await interrupt(page, batchItemsPath, 'send', 'GET');
+    await next.click();
+    const retry = button('重试来源项');
+    await expect(retry).toBeVisible();
+    await expect(first).toBeChecked();
+    await expect(receipt).toBeChecked();
+    await expect(retry).toBeFocused();
+    await expect(next).toBeDisabled();
+    await retry.press('Enter');
+    await expect(result).toBeFocused();
+    await expect(result).toBeInViewport();
+    await result.press('Space');
+    await expect(result).toBeChecked();
+  }
+  await expect(first).toBeChecked();
+  await expect(last).toBeChecked();
+  await expect(receipt).toBeChecked();
+  await expect(button('保存新版本')).toBeEnabled();
 });

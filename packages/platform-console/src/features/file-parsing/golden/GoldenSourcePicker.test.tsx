@@ -82,3 +82,41 @@ it('explains unavailable preprocessing proof and prevents selecting its page or 
   expect(screen.getAllByText(/预处理来源证明缺失或不可用，请新建解析任务生成来源/)).toHaveLength(2);
   expect(changes).toHaveBeenLastCalledWith(null);
 });
+
+it('keeps partial choices for a temporary ROOT page error, then clears them and restarts from the beginning on denial', async () => {
+  const changes = vi.fn(), forbidden = vi.fn();
+  const reads: string[] = [];
+  let status = 503;
+  vi.stubGlobal('fetch', vi.fn((url: string) => {
+    if (url.includes('/items')) return Promise.resolve(wire({
+      root, mode: 'PARSE_COMPARE', pages: [page('21', 0)], nextPageOffset: null, hasMorePages: false,
+      replay: [], nextReplayAfterId: null, hasMoreReplay: false, requiresAdmission: true, availability: 'METADATA_ONLY'
+    }));
+    reads.push(new URL(url, 'http://localhost').searchParams.get('afterId') ?? '');
+    if (url.includes('afterId=12')) return Promise.resolve(new Response(JSON.stringify({
+      success: false, message: status === 503 ? 'temporary outage' : 'catalog revoked'
+    }), { status }));
+    return Promise.resolve(wire({
+      requestId: '11', mode: 'PARSE_COMPARE', entries: [root], nextAfterId: '12', hasMore: true,
+      requiresAdmission: true, availability: 'METADATA_ONLY'
+    }));
+  }));
+  renderWithDesign(<GoldenSourcePicker requestId="11" mode="PARSE_COMPARE" onChange={changes} onForbidden={forbidden} />);
+  fireEvent.click(await screen.findByRole('button', { name: /选择 ROOT/ }));
+  fireEvent.click(await screen.findByLabelText('页 21'));
+  const retry = () => screen.getByRole('button', { name: '重试来源' });
+  fireEvent.click(screen.getByRole('button', { name: '继续读取 ROOT' }));
+  await screen.findByText('temporary outage');
+  expect(screen.getByLabelText('页 21')).toBeChecked();
+  expect(changes).toHaveBeenLastCalledWith(expect.objectContaining({ sourceRequestId: '11' }));
+  status = 403;
+  fireEvent.click(retry());
+  await screen.findByText('catalog revoked');
+  expect(screen.queryByLabelText('页 21')).not.toBeInTheDocument();
+  expect(changes).toHaveBeenLastCalledWith(null);
+  expect(forbidden).toHaveBeenCalledTimes(1);
+  fireEvent.click(retry());
+  fireEvent.click(await screen.findByRole('button', { name: /选择 ROOT/ }));
+  expect(await screen.findByLabelText('页 21')).not.toBeChecked();
+  expect(reads).toEqual(['0', '12', '12', '0']);
+});
