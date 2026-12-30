@@ -66,6 +66,21 @@ export function deliveryTemplateCode(binding: TemplateBinding, phone?: string) {
   return undefined;
 }
 
+export function templateSnapshot(row: Fields) {
+  return {
+    templateName: row.templateName,
+    channels: row.channels,
+    messageType: row.messageType,
+    contentFormat: row.contentFormat,
+    languageTag: row.languageTag,
+    subjectTemplate: row.subjectTemplate ?? null,
+    bodyTemplate: row.bodyTemplate,
+    providerTemplateId: row.providerTemplateId ?? null,
+    variablesSchema: JSON.parse(String(row.variablesSchema)),
+    configPayload: JSON.parse(String(row.configPayload))
+  };
+}
+
 export function createNotificationTemplates(
   appId: string,
   rows: (owner: string | null) => Fields[],
@@ -75,10 +90,13 @@ export function createNotificationTemplates(
     rows(owner)
       .filter((row) => row.appId === appId && row.tenantId === owner)
       .sort((a, b) => Number(b.version) - Number(a.version));
-  function requirePublished(owner: string | null, channel: string, code: string) {
+  function selected(owner: string | null, channel: string, code: string) {
     const matches = (row: Fields) =>
       row.status === 'PUBLISHED' && row.templateCode === code && (row.channels as string[]).includes(channel);
-    const template = scoped(owner).find(matches) ?? (owner === null ? undefined : scoped(null).find(matches));
+    return scoped(owner).find(matches) ?? (owner === null ? undefined : scoped(null).find(matches));
+  }
+  function requirePublished(owner: string | null, channel: string, code: string) {
+    const template = selected(owner, channel, code);
     if (!template) throw new MockFailure('该通道没有已发布模板 ' + code, 400, 'NOTIFICATION_TEMPLATE_UNAVAILABLE');
     return template;
   }
@@ -204,22 +222,11 @@ export function createNotificationTemplates(
         // The runtime picks a published version per channel. There is no single effective template.
         native: true,
         changedAt: String(row.updatedAt),
-        snapshot: {
-          templateName: row.templateName,
-          channels: row.channels,
-          messageType: row.messageType,
-          contentFormat: row.contentFormat,
-          languageTag: row.languageTag,
-          subjectTemplate: row.subjectTemplate ?? null,
-          bodyTemplate: row.bodyTemplate,
-          providerTemplateId: row.providerTemplateId ?? null,
-          variablesSchema: JSON.parse(String(row.variablesSchema)),
-          configPayload: JSON.parse(String(row.configPayload))
-        },
+        snapshot: templateSnapshot(row),
         actions: notificationPublicationActions(row.status === 'DRAFT'),
         apply: () => changeStatus(row, 'PUBLISHED')
       }));
   }
 
-  return { scoped, requirePublished, validateBinding, list, save, changeStatus, revisions };
+  return { scoped, selected, requirePublished, validateBinding, list, save, changeStatus, revisions };
 }

@@ -135,6 +135,15 @@ function createSession(tenantId: string) {
     createImChannels({ tenantId, sourceAppId: consoleApp.appId }, imUpstreams, agents, directory, credentials),
     files
   );
+  const notifications = createNotifications(
+    notificationApp.forTenant(tenantId, files.describeUpload),
+    messaging,
+    operations.enqueue,
+    directory,
+    httpProfiles.notificationTarget,
+    credentials,
+    canPublish
+  );
   const contracts = createContracts(tenantId, contractApp, files, operations.enqueue);
   const documents = createDocuments(files, tenantId, documentApp, contracts.referencesMapping);
   const exchange = createExchange(tenantId, files, exchangeApp, credentials, isSuperAdmin);
@@ -161,7 +170,7 @@ function createSession(tenantId: string) {
           exchange,
           () => catalog.activeForApp(consoleApp.appId).map((row) => String(row.tenantId)),
           sandboxConfig.releases,
-          agents.releases
+          [...agents.releases, notifications.releases]
         ),
         shared.targets,
         operations.enqueue
@@ -172,15 +181,7 @@ function createSession(tenantId: string) {
         workflowApp.forTenant(tenant),
         createWorkflowToolSamples(agents.availableCapabilities, operations)
       ),
-      createNotifications(
-        notificationApp.forTenant(tenantId, files.describeUpload),
-        messaging,
-        operations.enqueue,
-        directory,
-        httpProfiles.notificationTarget,
-        credentials,
-        canPublish
-      ),
+      notifications.handle,
       documents.handle,
       contracts.handle,
       sandboxConfig.ready.then((seed) => createSandbox(sandboxConfig, seed)),

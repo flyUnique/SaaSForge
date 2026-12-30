@@ -7,10 +7,15 @@ const kindLabels: Readonly<Record<string, string>> = {
   DATA_SCOPE: '数据范围', SIGNING_ENTITY: '签署主体', SIGNING_SIGNER: '签署人', SIGNING_SEAL: '印章',
   AGENT_RELEASE: 'Agent 发布版本', AGENT_CAPABILITY: 'Agent 能力'
 };
+const messageChannels: Readonly<Record<string, string>> = {
+  inbox: '站内信', email: '邮件', sms: '短信', dingtalk: '钉钉', http_callback: 'HTTP 回调'
+};
 
 function displayName({ logicalKey, kind }: EnvironmentDependencyView) {
   const match = /^(.*)[.:][0-9a-f]{64}$/.exec(logicalKey);
   if (!match) return logicalKey;
+  const channel = /^message-provider\.(inbox|email|sms|dingtalk|http_callback)$/.exec(match[1]);
+  if (kind === 'MESSAGE_PROVIDER' && channel) return messageChannels[channel[1]] + '通道';
   const permission = /^agent\.(capability|skill)\.permission\.(\d+)$/.exec(match[1]);
   if (permission) return (permission[1] === 'skill' ? 'Skill 权限 ' : '能力权限 ') + (Number(permission[2]) + 1);
   return kindLabels[kind] ?? match[1];

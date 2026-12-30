@@ -11,6 +11,8 @@ function enabledImpact(current: string, proposed: string) {
   const value = (state: string) => ({ kind: 'BOOLEAN', value: JSON.parse(state).enabled });
   return { status: 'KNOWN', effects: [{ field: 'ENABLED', before: value(current), proposed: value(proposed) }] };
 }
+const showsEnabled = (type: string) =>
+  Boolean(sandboxKind(type)) || type === 'AGENT_CAPABILITY' || type === 'MESSAGE_EVENT_RULE';
 const noImpact = { status: 'NOT_APPLICABLE', effects: [] };
 type Catalog = ReturnType<typeof createReleaseCatalog>;
 type Prepared = Installation['prepared'][number];
@@ -69,9 +71,7 @@ async function prepare(catalog: Catalog, prepared: Prepared[], bindings: Fields[
       bindingDigest,
       findings: [],
       runtimeImpact:
-        current && (sandboxKind(entry.resourceType) || entry.resourceType === 'AGENT_CAPABILITY')
-          ? enabledImpact(current.state, entry.inputJson)
-          : noImpact
+        current && showsEnabled(entry.resourceType) ? enabledImpact(current.state, entry.inputJson) : noImpact
     };
     changes.push({ entry, plan, current, publish });
   }
@@ -194,9 +194,7 @@ export function createApplications(installations: Installation[], catalog: Catal
           restorationDigest: hash,
           findings: [],
           runtimeImpact:
-            (sandboxKind(item.plan.resourceType) || item.plan.resourceType === 'AGENT_CAPABILITY') &&
-            item.after.stateJson &&
-            item.before.stateJson
+            showsEnabled(item.plan.resourceType) && item.after.stateJson && item.before.stateJson
               ? enabledImpact(item.after.stateJson, item.before.stateJson)
               : noImpact,
           restoredDependencies: []

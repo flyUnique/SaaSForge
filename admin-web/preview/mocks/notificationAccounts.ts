@@ -238,6 +238,15 @@ export function createNotificationAccounts(
     );
     if (account) return { account, signature: account === smtp ? defaultSignature : undefined };
   }
-  return { handle, target, enabled, signatureAccount };
+  function smtpProvider() {
+    if (smtp.status !== 'ENABLED' || !smtp.credentialConfigured) return;
+    const pin = pins.find(smtpSlot);
+    return {
+      code: String(smtp.providerCode),
+      version: connection.connectionRevision,
+      revision: [connection.connectionRevision, smtp.versionNo, pin?.currentVersion, pin?.policyGeneration].join(':')
+    };
+  }
+  return { handle, target, enabled, signatureAccount, smtpProvider };
 }
 export type CallbackTarget = ReturnType<typeof createNotificationAccounts>['target'];

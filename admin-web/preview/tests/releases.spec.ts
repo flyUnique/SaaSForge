@@ -501,6 +501,13 @@ async function pushRelease(
   await select('资源', name + ' (' + code + ')');
   await select('已发布版本', versionLabel + ' · v' + revision);
   await dialog.getByText('生成发布包并检查依赖').click();
+  if (type.startsWith('消息')) {
+    const templateRow = dialog.getByRole('row').filter({ hasText: 'MESSAGE_TEMPLATE' });
+    await expect(templateRow).toContainText('站内信通道');
+    await expect(templateRow).toContainText('邮件通道');
+    if (type === '消息事件规则')
+      await expect(dialog.getByRole('row').filter({ hasText: 'MESSAGE_EVENT_RULE' })).toContainText('task-notice@1');
+  }
   await select('已登记目标', 'test · demo');
   await dialog.getByText('推送到目标').click();
   await expect(dialog).toContainText('安装 ID：2');
@@ -535,7 +542,21 @@ async function previewRelease(
   if (afterPush) await afterPush();
   await history.getByText('刷新').click();
   await history.getByRole('row').filter({ hasText: code }).getByText('查看').click();
-  if (type === 'Agent 能力') {
+  if (type.startsWith('消息')) {
+    const check = main.getByRole('button', { name: '重新预检' });
+    await check.click();
+    await expect(main).toContainText('待处理依赖 · 站内信通道');
+    await expect(main).toContainText('待处理依赖 · 邮件通道');
+    await bindTarget(page, /^message-provider\.inbox\./, 'local-inbox');
+    await bindTarget(page, /^message-provider\.email\./, 'SMTP');
+    if (scope === '当前租户') {
+      await check.click();
+      await expect(main).toContainText('待处理依赖 · 目标租户');
+      await expect(main.getByRole('button', { name: '开始安装' })).toBeDisabled();
+      await bindTarget(page, /^owner:tenant:/, '演示租户');
+    }
+    await check.click();
+  } else if (type === 'Agent 能力') {
     const check = main.getByRole('button', { name: '重新预检' });
     await expect(main.getByRole('button', { name: '开始安装' })).toBeDisabled();
     await check.click();
@@ -608,6 +629,12 @@ for (const [type, code, tab] of [
   test('发布结果进入对应管理标签并返回 · ' + type, async ({ consolePage: page }) => {
     const { main, dialog } = await previewRelease(page, type, type + ' · ' + code, code, 1, code);
     await dialog.getByLabel('操作原因').fill('核对管理入口');
+    if (type.startsWith('消息')) {
+      await expect(dialog.getByText('复用已有版本', { exact: true })).toHaveCount(type === '消息事件规则' ? 2 : 1);
+      if (type === '消息事件规则') {
+        await expect(dialog.getByRole('region', { name: code + ' 的运行时影响' })).toContainText('启用 → 启用');
+      }
+    }
     if (type === 'Agent 能力') {
       await expect(dialog).toContainText('复用已有版本');
       await expect(dialog.getByRole('region', { name: code + ' 的运行时影响' })).toContainText('启用 → 启用');
@@ -619,6 +646,7 @@ for (const [type, code, tab] of [
     }
     await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
     const manage = main.getByRole('link', { name: '管理 ' + code, exact: true });
+    if (type === '消息事件规则') await expect(main.getByRole('link', { name: '管理 task-notice' })).toBeVisible();
     await manage.click();
     await expect(main.getByRole('tab', { name: tab, exact: true })).toHaveAttribute('aria-selected', 'true');
     if (type.startsWith('消息')) {
@@ -2576,3 +2604,130 @@ for (const action of ['换绑', '推送']) {
     }
   );
 }
+
+test('消息推送后本地改版，应用包内旧模板生成新版本，撤回归档安装版并恢复改版内容', async ({ consolePage: page }) => {
+  const code = 'task-notice';
+  const view = page.locator('main');
+  const template = view.getByRole('row').filter({ hasText: code });
+  async function templates() {
+    await openMenu(page, '/platform/messages');
+    await view.getByRole('tab', { name: '消息模板' }).click();
+    await choose(page, view.getByRole('combobox', { name: '消息元数据作用域' }), '当前应用');
+  }
+  const { main, dialog } = await previewRelease(page, '消息模板', '消息模板 · ' + code, code, 1, code, async () => {
+    await templates();
+    await template.getByText('新建下一版').click();
+    const editor = page.getByRole('dialog', { name: /新建下一版模板/ });
+    await editor.getByLabel('模板名称').fill('应用任务完成提醒');
+    await editor.getByLabel('正文模板').fill('应用新版任务结果');
+    await editor.getByText('保存', { exact: true }).click();
+    await expect(editor).toBeHidden();
+    await template.getByText('发布', { exact: true }).click();
+    await expect(template).toContainText('已发布');
+    await expect(template).toContainText('v2');
+    await releases(page);
+  });
+  await expect(dialog).toContainText('替换当前版本');
+  await dialog.getByLabel('操作原因').fill('恢复打包时的通知内容');
+  const apply = dialog.getByRole('button', { name: '应用为本地稳定版本' });
+  await expect(apply).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: '确认替换 ' + code }).check();
+  await apply.click();
+  await main.getByRole('link', { name: '管理 ' + code }).click();
+  await expect(template).toContainText('任务状态通知');
+  await expect(template).toContainText('v3');
+  await template.getByText('版本历史').click();
+  const version = (n: number) => dialog.getByRole('button', { name: '查看版本 ' + n, exact: true });
+  await expect(version(3)).toContainText('已发布');
+  await expect(dialog).toContainText('任务状态已更新');
+  await version(2).click();
+  await expect(dialog).toContainText('应用新版任务结果');
+  await page.keyboard.press('Escape');
+  await expect(template.getByRole('button', { name: '版本历史' })).toBeFocused();
+  await page.goBack();
+  await main.getByText('应用历史 · 1 次').click();
+  await main.getByText('预览撤回').click();
+  await expect(dialog).toContainText('恢复原状态');
+  await dialog.getByLabel('操作原因').fill('恢复应用新版任务结果');
+  await dialog.getByRole('button', { name: '确认撤回' }).click();
+  await expect(main).toContainText('已撤回');
+  await templates();
+  await expect(template).toContainText('应用任务完成提醒');
+  await template.getByText('版本历史').click();
+  await expect(version(3)).toContainText('已归档');
+  await expect(version(2)).toContainText('已发布');
+  await version(2).click();
+  await expect(dialog).toContainText('应用新版任务结果');
+});
+
+test('应用旧规则切换生效版本，保留未发布草稿，撤回后恢复原选择', async ({ consolePage: page }) => {
+  const code = 'task-completion';
+  const view = page.locator('main');
+  const rule = view.getByRole('row').filter({ hasText: code });
+  const drawer = page.getByRole('dialog').last();
+  const history = rule.getByRole('button', { name: '版本与发布' });
+  const version = (n: number) => drawer.getByRole('button', { name: '查看版本 ' + n, exact: true });
+  async function openRules() {
+    await openMenu(page, '/platform/messages');
+    await view.getByRole('tab', { name: '事件规则' }).click();
+    await choose(page, view.getByRole('combobox', { name: '消息元数据作用域' }), '当前应用');
+  }
+  async function edit(name: string) {
+    await rule.getByRole('button', { name: '编辑', exact: true }).click();
+    await drawer.getByRole('textbox', { name: /规则名称/ }).fill(name);
+    await drawer.getByRole('button', { name: '保存草稿' }).click();
+    await expect(drawer).toBeHidden();
+    await expect(rule).toContainText(name);
+  }
+  const { main, dialog } = await previewRelease(
+    page,
+    '消息事件规则',
+    '消息事件规则 · ' + code,
+    code,
+    1,
+    code,
+    async () => {
+      await openRules();
+      await edit('第二版提醒');
+      await history.click();
+      await drawer.getByRole('button', { name: '发布', exact: true }).click();
+      await drawer.getByRole('textbox', { name: '操作原因' }).fill('启用第二版提醒');
+      await drawer.getByRole('button', { name: '确认发布' }).click();
+      await expect(version(2)).toContainText('当前生效');
+      await page.keyboard.press('Escape');
+      await expect(history).toBeFocused();
+      await edit('待审第三版提醒');
+      await releases(page);
+    }
+  );
+  await expect(dialog).toContainText('替换当前版本');
+  await expect(dialog.getByText('复用已有版本', { exact: true })).toHaveCount(1);
+  await dialog.getByLabel('操作原因').fill('检查草稿和生效规则分离');
+  await dialog.getByRole('checkbox', { name: '确认替换 ' + code }).check();
+  await dialog.getByRole('button', { name: '应用为本地稳定版本' }).click();
+  await main.getByRole('link', { name: '管理 ' + code }).click();
+  await expect(rule).toContainText('待审第三版提醒');
+  await history.click();
+  await expect(version(4)).toContainText('当前生效');
+  await version(4).click();
+  await expect(drawer).toContainText('任务完成提醒');
+  await version(3).click();
+  await expect(drawer).toContainText('待审第三版提醒');
+  await expect(drawer.getByRole('button', { name: '发布', exact: true })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(history).toBeFocused();
+  await page.goBack();
+  await main.getByText('应用历史 · 1 次').click();
+  await main.getByText('预览撤回').click();
+  await dialog.getByLabel('操作原因').fill('恢复第二版提醒');
+  await dialog.getByRole('button', { name: '确认撤回' }).click();
+  await expect(main).toContainText('已撤回');
+  await openRules();
+  await expect(rule).toContainText('待审第三版提醒');
+  await history.click();
+  await expect(version(2)).toContainText('当前生效');
+  await version(2).click();
+  await expect(drawer).toContainText('第二版提醒');
+  await version(3).click();
+  await expect(drawer.getByRole('button', { name: '发布', exact: true })).toBeEnabled();
+});

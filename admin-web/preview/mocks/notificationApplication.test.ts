@@ -1,3 +1,4 @@
+import type { ReleaseRootInput } from '../../../packages/platform-console/src/shared/api/metadataReleaseApi';
 import { expect, it, vi } from 'vitest';
 import { createDirectory } from './directory';
 import { createPermissionCatalog } from './security';
@@ -8,7 +9,8 @@ import type { Fields } from './runtime';
 import { createCredentialCatalog, createCredentialsDemo } from './credentials';
 import { createNotificationAccounts } from './notificationAccounts';
 import { createNotificationApplication } from './notificationApplication';
-import { createEmailRenderer } from './notificationEmail';
+import { requirementsFor } from './portableResources';
+import { createEmailRenderer, type DescribeUpload } from './notificationEmail';
 import {
   matchesRuleTest,
   ruleTestBindings,
@@ -268,19 +270,25 @@ it('SMTP 仅允许本 App 有权限的管理员占用当前连接修订一次，
   expect(session('10').smtp()).toMatchObject({ credentialId: a.credentialId, canSelect: false });
 });
 
-it('rejects invalid integer inputs before changing account order, rule revisions, template versions or deliveries', async () => {
+function notificationFixture(describe: DescribeUpload = vi.fn(), canAccess = () => true) {
   const app = createCredentialCatalog(['10']).forApp('10');
   const enqueue = vi.fn();
   const credentials = createCredentialsDemo(enqueue, app);
-  const notify = createNotifications(
-    createNotificationApplication('10').forTenant('101', vi.fn()),
+  const resources = createNotificationApplication('10').forTenant('101', describe);
+  const { handle: notify, releases } = createNotifications(
+    resources,
     createMessagingCatalog().forApp(app),
     enqueue,
     createDirectory('101', createPermissionCatalog(), '10', createTenantCatalog()),
     vi.fn(),
     credentials,
-    () => true
+    canAccess
   );
+
+  return { resources, notify, releases, credentials, enqueue };
+}
+it('rejects invalid integer inputs before changing account order, rule revisions, template versions or deliveries', async () => {
+  const { notify, credentials, enqueue } = notificationFixture();
   const request = (path: string, body?: Fields) =>
     notify({
       path: '/notifications/' + path,
@@ -310,6 +318,169 @@ it('rejects invalid integer inputs before changing account order, rule revisions
     expect(
       request('channel-accounts', { channel: 'EMAIL', providerCode: 'BACKUP', priority: 2147483647 })
     ).toMatchObject({ priority: 2147483647 });
+  } finally {
+    credentials.close();
+  }
+});
+
+const messageRoot = {
+  originDomain: 'preview',
+  appCode: 'demo',
+  metadataScope: 'APP',
+  resourceType: 'MESSAGE_TEMPLATE',
+  resourceCode: 'task-notice',
+  localVersionId: '611'
+} as const;
+const providerBindings = [
+  { kind: 'MESSAGE_PROVIDER', code: 'local-inbox' },
+  { kind: 'MESSAGE_PROVIDER', code: 'SMTP' }
+];
+const refFor = (root: ReleaseRootInput, version = '1') => {
+  const { resourceCode, metadataScope, resourceType, appCode, tenantCode, originDomain } = root;
+  return {
+    key: { resourceCode, metadataScope, resourceType, appCode, tenantCode },
+    version,
+    originDomain,
+    portableDigest: 'frozen'
+  };
+};
+
+it('releases published rules only, restores the selected content underneath a newer draft and guards disabled targets', async () => {
+  const { resources, releases, credentials } = notificationFixture();
+  try {
+    const { rules, ruleHistory, publishedRules } = resources.metadata(null);
+    const rule = rules[0],
+      key = String(rule.id);
+    const root = {
+      ...messageRoot,
+      resourceType: 'MESSAGE_EVENT_RULE',
+      resourceCode: 'task-completion',
+      localVersionId: String(rule.publishedRevisionId)
+    };
+    const frozen = await releases.exportVersion(root);
+    expect(frozen.dependencies).toEqual([messageRoot]);
+    expect(frozen.capabilities?.map((item) => item.code)).toEqual(['task.completed', 'TASK_OWNER']);
+    const ref = refFor(root);
+    const plan = () => releases.publication(ref, frozen.payloadJson, [], true);
+    expect(plan()).toBeUndefined();
+    rule.status = 'DISABLED';
+    expect(plan).toThrow('已停用');
+    const disabled = await releases.exportVersion(root);
+    rule.status = 'ENABLED';
+    const changed = releases.publication(ref, disabled.payloadJson, [], true)!(vi.fn());
+    expect(rule.status).toBe('DISABLED');
+    changed.restore();
+    expect(rule).toMatchObject({
+      status: 'ENABLED',
+      publishedRevisionId: root.localVersionId,
+      publicationVersion: '3',
+      versionNo: '3'
+    });
+    const newer = { ...rule, ruleName: '新版规则', publishedRevisionId: resources.next() };
+    publishedRules.add(newer.publishedRevisionId);
+    const draft = { ...newer, ruleName: '未发布的规则草稿', draftRevisionId: resources.next() };
+    ruleHistory.get(key)!.push(newer, draft);
+    Object.assign(rule, draft);
+    const ids = () => releases.sources(root.resourceType, 'APP', '规则')[0].versions.map((item) => item.id);
+    expect(ids()).toEqual([newer.publishedRevisionId, changed.versionId, root.localVersionId]);
+    await expect(releases.exportVersion({ ...root, localVersionId: draft.draftRevisionId })).rejects.toThrow();
+    const publish = plan()!;
+    expect(ruleHistory.get(key)).toHaveLength(4);
+    const applied = publish(vi.fn());
+    expect(rule).toMatchObject({
+      ruleName: draft.ruleName,
+      draftRevisionId: draft.draftRevisionId,
+      publishedRevisionId: applied.versionId
+    });
+    expect(ruleHistory.get(key)?.at(-1)).toMatchObject({ ruleName: '任务完成提醒' });
+    expect(ids()[0]).toBe(applied.versionId);
+    applied.verifyRestore?.();
+    applied.restore();
+    expect(rule).toMatchObject({
+      ruleName: draft.ruleName,
+      draftRevisionId: draft.draftRevisionId,
+      publishedRevisionId: newer.publishedRevisionId
+    });
+    expect(resources.metadata('101').rules[0].ruleName).toBe('任务完成提醒');
+  } finally {
+    credentials.close();
+  }
+});
+
+it('resolves channels separately, preserves the tenant draft and falls back to an App dependency only for the missing channel', async () => {
+  const { resources, releases, credentials } = notificationFixture();
+  try {
+    const { catalog } = resources;
+    const { rules, ruleHistory, templates } = resources.metadata('101');
+    const source = templates[0];
+    const root = { ...messageRoot, metadataScope: 'TENANT' as const, tenantCode: 'demo', localVersionId: '601' };
+    const first = await releases.exportVersion(root);
+    const ref = refFor(root);
+    expect(releases.publication(ref, first.payloadJson, providerBindings, true)).toBeUndefined();
+    const email = { ...source, id: resources.next(), channels: ['EMAIL'], version: 2 };
+    const draft = { ...email, id: resources.next(), status: 'DRAFT', version: 3 };
+    templates.unshift(email, draft);
+    expect(catalog.selected('101', 'INBOX', 'task-notice')).toBe(source);
+    expect(catalog.selected('101', 'EMAIL', 'task-notice')).toBe(email);
+    expect(() => releases.publication(ref, first.payloadJson, providerBindings.slice(0, 1), true)).toThrow('绑定');
+    const publish = releases.publication(ref, first.payloadJson, providerBindings, true)!;
+    expect(templates).toHaveLength(4);
+    const installed = publish(vi.fn());
+    for (const channel of ['INBOX', 'EMAIL'])
+      expect(catalog.selected('101', channel, 'task-notice')).toMatchObject({ id: installed.versionId, version: 4 });
+    expect(templates).toContain(draft);
+    installed.restore();
+    expect(catalog.selected('101', 'EMAIL', 'task-notice')).toBe(email);
+    catalog.changeStatus(source, 'ARCHIVED');
+    const published = ruleHistory.get(String(rules[0].id))![0];
+    published.templateBindings = JSON.stringify(
+      ['INBOX', 'EMAIL'].map((channel) => ({ templateCode: root.resourceCode, channel, required: true }))
+    );
+    const rulesRoot = {
+      ...root,
+      resourceType: 'MESSAGE_EVENT_RULE',
+      resourceCode: 'task-completion',
+      localVersionId: String(rules[0].publishedRevisionId)
+    };
+    const mixed = await releases.exportVersion(rulesRoot);
+    expect(mixed.dependencies).toEqual([messageRoot, { ...root, localVersionId: email.id }]);
+    expect(releases.sources(root.resourceType, 'TENANT', '模板')[0].versions.map((row) => row.id)).toEqual([email.id]);
+    await expect(releases.exportVersion(root)).rejects.toThrow();
+    expect(() => releases.publication(refFor(messageRoot), first.payloadJson, providerBindings, true)).toThrow(
+      '消息发布内容'
+    );
+  } finally {
+    credentials.close();
+  }
+});
+
+it('keeps private references out of portable JSON and pins copied static files to their installed template and role', async () => {
+  const attachment = { filename: 'notice.pdf', sizeBytes: '42', contentType: 'application/pdf' };
+  const { resources, releases, credentials } = notificationFixture((code, binding) =>
+    code === 'notice-file' && binding.bizId === '611' && binding.bizRole === 'email_attachment' ? attachment : undefined
+  );
+  try {
+    const source = resources.metadata(null).templates[0];
+    source.configPayload = JSON.stringify({
+      email: { attachments: [{ source: 'STATIC_FILE', fileCode: 'notice-file' }] }
+    });
+    const frozen = await releases.exportVersion(messageRoot);
+    expect(JSON.stringify(frozen)).not.toContain('notice-file');
+    const ref = refFor(messageRoot);
+    const requirements = await requirementsFor(ref, frozen);
+    expect(requirements.flatMap((item) => releases.bindingCandidates?.(item)?.map((entry) => entry.label))).toEqual([
+      'SMTP',
+      'local-inbox'
+    ]);
+    resources.catalog.changeStatus(source, 'ARCHIVED');
+    const { versionId } = releases.publication(ref, frozen.payloadJson, providerBindings, true)!(vi.fn());
+    const binding = { bizType: 'message_template', bizId: versionId, bizRole: 'email_attachment' };
+    expect(resources.sharedFile('notice-file', binding)).toEqual(attachment);
+    expect(resources.sharedFile('notice-file', { ...binding, bizRole: 'email_inline_image' })).toBeUndefined();
+    expect(resources.describe('notice-file', binding)).toBeUndefined();
+    const callback = await releases.exportVersion({ ...messageRoot, resourceCode: 'job-hook', localVersionId: '614' });
+    const [missing] = await requirementsFor(ref, callback);
+    expect(releases.bindingCandidates?.(missing)).toEqual([]);
   } finally {
     credentials.close();
   }

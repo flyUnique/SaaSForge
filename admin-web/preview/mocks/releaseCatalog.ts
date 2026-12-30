@@ -30,8 +30,6 @@ const biTypes = {
 } as const;
 const templates: Record<string, string> = {
   CACHE_POLICY: 'workflow-template',
-  MESSAGE_TEMPLATE: 'task-notice',
-  MESSAGE_EVENT_RULE: 'task-completion',
   WORKFLOW_TEMPLATE: 'request-review',
   FILE_PARSE_PROFILE: 'demo-batch-document',
   DOCUMENT_TEMPLATE: 'SERVICE_DOC',
@@ -115,7 +113,16 @@ export function createReleaseCatalog(
   function handle({ path, params }: DemoRequest) {
     if (path === '/metadata-releases/resource-types')
       return types
-        .filter((type) => (type === 'AGENT_CAPABILITY' ? ports.has(type) : sandbox || !sandboxKind(type)))
+        .filter((type) => {
+          if (sandboxKind(type)) return sandbox;
+          return (
+            type === 'REPORT_VERSION' ||
+            type.startsWith('BI_') ||
+            type.startsWith('EXCHANGE_') ||
+            templates[type] ||
+            ports.has(type)
+          );
+        })
         .map(descriptor);
     const [, , , resourceType, code, , versionId] = path.split('/');
     const type = resourceType ?? String(params.get('resourceType')),
@@ -240,7 +247,7 @@ export function createReleaseCatalog(
               : JSON.stringify({ code: ref.key.resourceCode, version: ref.version })),
           dependencies: edges.get(ref.portableDigest) ?? [],
           environmentRequirements,
-          capabilities: []
+          capabilities: snapshot?.capabilities ?? []
         };
       })
     );

@@ -5,6 +5,8 @@ import type {
 } from '../../../packages/platform-console/src/shared/api/notificationApi';
 import type { Directory } from './directory';
 import { estimate, lookups, resolveRecipients, taskFields, taskSample, testTarget } from './notificationRecipients';
+import { ruleSnapshot } from './notificationReleaseContent';
+import { createNotificationReleases } from './notificationReleases';
 import { createNotificationAccounts, type NotificationTarget, type AccountCredentials } from './notificationAccounts';
 import { createEmailRenderer, renderFragment } from './notificationEmail';
 import { createDeliveries } from './deliveries';
@@ -83,29 +85,6 @@ const definitions = ['EVENT', 'ACTION'].map((kind) => ({
   resolvedTemplateVariables: taskFields
 }));
 
-function ruleSnapshot(row: Fields) {
-  return {
-    ruleCode: row.ruleCode,
-    ruleName: row.ruleName,
-    triggerKey: {
-      kind: row.triggerKind,
-      code: row.triggerCode,
-      outcome: row.triggerOutcome ?? null,
-      schemaVersion: row.triggerSchemaVersion
-    },
-    priority: row.priority,
-    conditionPayload: row.conditionPayload,
-    recipientStrategy: row.recipientStrategy,
-    templateBindings: row.templateBindings,
-    contextEnrichments: row.contextEnrichments,
-    throttlePolicy: row.throttlePolicy,
-    idempotencyPolicy: row.idempotencyPolicy,
-    bizType: row.bizType ?? null,
-    bizId: row.bizId ?? null,
-    mqBindingCode: row.mqBindingCode
-  };
-}
-
 function render(item: Fields, channel: unknown, variables: Fields = {}) {
   return {
     channel,
@@ -149,6 +128,7 @@ export function createNotifications(
     if (!item.ruleCode) return catalog.changeStatus(item, 'PUBLISHED');
     if (!item.draftRevisionId) throw new MockFailure('请先保存草稿');
     validateRule(item, item.tenantId as string | null);
+    metadata(item.tenantId as string | null).publishedRules.add(String(item.draftRevisionId));
     Object.assign(item, {
       status: item.status === 'DISABLED' ? 'DISABLED' : 'ENABLED',
       publishedRevisionId: item.draftRevisionId,
@@ -193,7 +173,7 @@ export function createNotifications(
       owner ? { scope: 'TENANT', tenantId, appId } : { scope: 'APP', appId }
     );
   }
-  return (request: DemoRequest) => {
+  function handle(request: DemoRequest) {
     const { path, params, method, body } = request;
     if (/^\/metadata-changes\/MESSAGE_(TEMPLATE|EVENT_RULE)\//.test(path)) return versions(request);
     if (method === 'GET' && (path.startsWith('/async-jobs') || path.startsWith('/notifications/deliveries')))
@@ -462,5 +442,6 @@ export function createNotifications(
     if (current) Object.assign(current, item);
     else rules.unshift({ ...item });
     return item;
-  };
+  }
+  return { handle, releases: createNotificationReleases(resources, accounts, canAccess, validateRule) };
 }

@@ -18,6 +18,7 @@ export type ReleaseSource = {
 export type ReleaseSnapshot = {
   version: string;
   payloadJson: string;
+  capabilities?: PortableArtifact['capabilities'];
   requirements?: { kind: string; slot: string; contract: Fields }[];
   dependencies?: ReleaseRootInput[];
 };
