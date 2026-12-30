@@ -195,17 +195,19 @@ export function AuditLogsPage() {
         <Form.Item name="traceId">
           <Input aria-label="Trace ID" allowClear placeholder="Trace ID" style={{ width: 180 }} />
         </Form.Item>
-        <Form.Item name="occurredRange" rules={[chronologicalRange]}>
-          <DateTimeRangeInput label="发生时间" placeholder={['发生开始', '发生结束']} />
-        </Form.Item>
-        <Form.Item>
-          <Space>
-            <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
-              查询
-            </Button>
-            <Button aria-label="重置" onClick={handleReset}>重置</Button>
-          </Space>
-        </Form.Item>
+        <div className="console-filter-range-actions">
+          <Form.Item name="occurredRange" rules={[chronologicalRange]}>
+            <DateTimeRangeInput label="发生时间" placeholder={['发生开始', '发生结束']} />
+          </Form.Item>
+          <Form.Item>
+            <Space wrap>
+              <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
+                查询
+              </Button>
+              <Button aria-label="重置" onClick={handleReset}>重置</Button>
+            </Space>
+          </Form.Item>
+        </div>
       </Form></FilterPanel>
 
       <DataTableShell<AuditLogRecord>

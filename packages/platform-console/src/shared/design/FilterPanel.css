@@ -8,6 +8,33 @@
   min-width: 0;
   width: 100%;
 }
+/* Keep the picker and submit controls on the same line while its calendar is open. */
+@media (min-width: 768px) {
+  .console-filter-range-actions {
+    display: flex;
+    max-width: 100%;
+    align-items: flex-start;
+  }
+  .console-filter-range-actions > .ant-form-item:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .console-filter-range-actions .console-date-range {
+    width: 364px;
+    max-width: 100%;
+    container-type: inline-size;
+  }
+  .console-filter-range-actions > :last-child {
+    flex: 0 2 auto;
+    margin-inline-end: 0;
+    min-width: 152px;
+  }
+  @container (max-width: 359px) {
+    .console-filter-range-actions .ant-picker { padding-inline: 5px; }
+    .console-filter-range-actions .ant-picker-range-separator { padding-inline: 3px; }
+    .console-filter-range-actions .ant-picker-input input { font-size: 12px; }
+  }
+}
 .console-applied-filters {
   margin-block-start: 8px;
   display: flex;
@@ -24,6 +51,9 @@
   white-space: normal;
 }
 @media (max-width: 767px) {
+  .console-filter-range-actions {
+    display: contents;
+  }
   .console-filter-set .ant-form-inline {
     align-items: end;
     gap: 10px 8px;

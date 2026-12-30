@@ -402,15 +402,17 @@ export function AsyncJobsPage() {
             options={Object.entries(statusLabels).map(([value, label]) => ({ value, label }))}
           />
         </Form.Item>
-        <Form.Item name="createdRange" rules={[chronologicalRange]}>
-          <DateTimeRangeInput label="创建时间" placeholder={['创建开始', '创建结束']} />
-        </Form.Item>
-        <Form.Item>
-          <Space>
-            <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>查询</Button>
-            <Button onClick={handleReset}>重置</Button>
-          </Space>
-        </Form.Item>
+        <div className="console-filter-range-actions">
+          <Form.Item name="createdRange" rules={[chronologicalRange]}>
+            <DateTimeRangeInput label="创建时间" placeholder={['创建开始', '创建结束']} />
+          </Form.Item>
+          <Form.Item>
+            <Space wrap>
+              <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>查询</Button>
+              <Button onClick={handleReset}>重置</Button>
+            </Space>
+          </Form.Item>
+        </div>
       </Form></FilterPanel>
       <DataTableShell
         recordLayout={{

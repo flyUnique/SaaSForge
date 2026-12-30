@@ -65,6 +65,7 @@ export function DateTimeRangeInput({
     <DatePicker.RangePicker id={{ start: startId, end: endId }} allowEmpty={[true, true]} disabled={disabled}
       showTime={{ defaultOpenValue: [dayjs().startOf('day'), dayjs().endOf('day')] }}
       presets={presets} placeholder={placeholder} value={value ?? null}
+      popupAlign={{ overflow: { adjustX: true, adjustY: true, shiftX: true } }}
       onCalendarChange={next => { pending.current = next; }}
       onOpenChange={open => {
         if (open) cancelled.current = false;

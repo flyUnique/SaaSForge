@@ -361,16 +361,18 @@ function RunDirectory({ byId, withTemplates }: { byId: boolean; withTemplates: b
           options={Object.entries(runStatusLabels).map(([value, label]) => ({ value, label }))}
         />
       </Form.Item>
-      <Form.Item name="createdRange" label="创建时间" rules={exactRun ? [] : [chronologicalRange]}>
-        <DateTimeRangeInput disabled={exactRun} label="创建时间" labelled placeholder={['创建开始', '创建结束']} />
-      </Form.Item>
-      <Space wrap>
-        <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>查询</Button>
-        <Button onClick={handleReset}>重置</Button>
-        <Button icon={<ReloadOutlined />} onClick={() => void loadRuns()}>
-          刷新
-        </Button>
-      </Space>
+      <div className="console-filter-range-actions">
+        <Form.Item name="createdRange" label="创建时间" rules={exactRun ? [] : [chronologicalRange]}>
+          <DateTimeRangeInput disabled={exactRun} label="创建时间" labelled placeholder={['创建开始', '创建结束']} />
+        </Form.Item>
+        <Space wrap>
+          <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>查询</Button>
+          <Button onClick={handleReset}>重置</Button>
+          <Button icon={<ReloadOutlined />} onClick={() => void loadRuns()}>
+            刷新
+          </Button>
+        </Space>
+      </div>
     </Form></FilterPanel>
   );
 

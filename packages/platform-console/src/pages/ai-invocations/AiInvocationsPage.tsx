@@ -139,25 +139,27 @@ export function AiInvocationsPage() {
           <Form.Item label="模型" name="modelName"><Input disabled={exactInvocation} allowClear placeholder="支持部分匹配" style={{ width: 160 }} /></Form.Item>
           <Form.Item label="业务类型" name="bizType"><Input disabled={exactInvocation} allowClear style={{ width: 140 }} /></Form.Item>
           <Form.Item label="业务 ID / Run ID" name="bizId"><Input disabled={exactInvocation} allowClear style={{ width: 160 }} /></Form.Item>
-          <Form.Item label="创建时间" name="createdRange" rules={exactInvocation ? [] : [chronologicalRange]}>
-            <DateTimeRangeInput disabled={exactInvocation} label="创建时间" labelled placeholder={['创建开始', '创建结束']} />
-          </Form.Item>
-          <Form.Item>
-            <Space>
-              <Button
-                type="primary"
-                htmlType="submit"
-                icon={<SearchOutlined />}
-                loading={Boolean(filters.invocationId) && loading}
-              >
-                查询
-              </Button>
-              <Button onClick={() => void handleReset()}>重置</Button>
-              <Button icon={<ReloadOutlined />} onClick={() => void reload()}>
-                刷新
-              </Button>
-            </Space>
-          </Form.Item>
+          <div className="console-filter-range-actions">
+            <Form.Item label="创建时间" name="createdRange" rules={exactInvocation ? [] : [chronologicalRange]}>
+              <DateTimeRangeInput disabled={exactInvocation} label="创建时间" labelled placeholder={['创建开始', '创建结束']} />
+            </Form.Item>
+            <Form.Item>
+              <Space wrap>
+                <Button
+                  type="primary"
+                  htmlType="submit"
+                  icon={<SearchOutlined />}
+                  loading={Boolean(filters.invocationId) && loading}
+                >
+                  查询
+                </Button>
+                <Button onClick={() => void handleReset()}>重置</Button>
+                <Button icon={<ReloadOutlined />} onClick={() => void reload()}>
+                  刷新
+                </Button>
+              </Space>
+            </Form.Item>
+          </div>
         </Form>
       </FilterPanel>
 

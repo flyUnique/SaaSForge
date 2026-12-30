@@ -296,3 +296,28 @@ test('窄屏运行事实滚动到面板，网络中断能重试，收起回到�
   await expect(trigger).toBeInViewport();
   await expect(cards).toHaveCount(20);
 });
+
+test('平板展开导航后工作流时间范围可读到秒，日历快捷项和确认都在视口内', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/workflow-runs');
+  await page.setViewportSize({ width: 768, height: 960 });
+  await page.getByRole('button', { name: '展开导航' }).click();
+  await expect(page.getByLabel('搜索导航')).toBeVisible();
+  const main = page.locator('main');
+  const start = main.getByPlaceholder('创建开始');
+  const end = main.getByPlaceholder('创建结束');
+  await start.click();
+  await start.fill('2026-12-26 10:15:16');
+  await start.press('Enter');
+  await expect(end).toBeFocused();
+  await expect(start).toHaveValue('2026-12-26 10:15:16');
+  await expect.poll(() => start.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(1);
+  const calendar = page.locator('.ant-picker-dropdown:visible');
+  await expect(calendar.getByText('近 24 小时', { exact: true })).toBeInViewport({ ratio: 0.99 });
+  await expect(calendar.locator('.ant-picker-ok button')).toBeInViewport({ ratio: 0.99 });
+  await calendar.getByText('近 24 小时', { exact: true }).click();
+  await expect(end).not.toHaveValue('');
+  await main.getByRole('button', { name: '查询' }).click();
+  await main.getByRole('button', { name: '重置' }).click();
+  await expect(start).toHaveValue('');
+  await expect(end).toHaveValue('');
+});
