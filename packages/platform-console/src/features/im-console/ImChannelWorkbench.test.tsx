@@ -86,19 +86,42 @@ it('channel manager proposes to a later target but never activates another user 
   fireEvent.click(screen.getByRole('button', { name: '提议绑定' })); await screen.findByText(/等待目标本人激活/);
   expect(paths.some((path) => path.endsWith('/activate'))).toBe(false); expect(screen.queryByRole('button', { name: /激活我的绑定/ })).toBeNull();
 });
-it('keeps later binding-channel pages reachable by the safe channel id', async () => {
+it('rechecks a later signed channel on reopen and does not substitute its next neighbour', async () => {
+  let available = true;
   replaceAuthSession({ accessToken: 'binding-pages', accessTokenExpiresAt: '2099-01-01T00:00:00Z', refreshToken: 'fixture-refresh', refreshTokenExpiresAt: '2099-02-01T00:00:00Z', sessionId: '9001' }); const paths: string[] = [];
   vi.stubGlobal('fetch', vi.fn(async (input: string) => {
     paths.push(input);
     if (input.includes('/availability')) return json({ ...fixtures.availability, enabled: true, canManageBindings: true, canManageChannels: false, canRead: false, canSend: false });
     if (input.includes('/binding-channels?after=0')) return json(Array.from({ length: 20 }, (_, i) => ({ id: (9007199254740993n + BigInt(i)).toString(), name: `Signed ${i}` })));
-    if (input.includes('/binding-channels?')) return json([{ id: '9007199254741013', name: 'Later signed channel' }]);
+    if (input.includes('/binding-channels?')) return json(available
+      ? [{ id: '9007199254741013', name: 'Later signed channel' }]
+      : [{ id: '9007199254741014', name: 'Next channel' }]);
     return json([]);
   }));
   render(<ImBindingWorkbench userId="31" />); fireEvent.click(await screen.findByRole('button', { name: '自助绑定外部身份' }));
   await openSelectOptions('签名渠道', /Signed 19/); fireEvent.click(screen.getByRole('button', { name: '加载更多签名渠道' }));
-  await openSelectOptions('签名渠道', /Later signed channel/);
+  await selectOption('签名渠道', /Later signed channel/);
   expect(paths.some((p) => p.includes('/binding-channels?after=9007199254741012&limit=20'))).toBe(true);
+  const reopen = () => {
+    fireEvent.click(screen.getByRole('button', { name: '关闭自助绑定' }));
+    fireEvent.click(screen.getByRole('button', { name: '自助绑定外部身份' }));
+  };
+  const lookup = '/binding-channels?after=9007199254741012&limit=1';
+  fireEvent.change(screen.getByLabelText('外部身份'), { target: { value: 'draft' } });
+  reopen();
+  await screen.findByTitle('Later signed channel · 741013');
+  expect(paths.some(path => path.endsWith(lookup))).toBe(true);
+  fireEvent.change(screen.getByLabelText('绑定证明'), { target: { value: 'local-only' } });
+  expect(screen.getByRole('button', { name: '验证并绑定' })).toBeEnabled();
+  available = false;
+  reopen();
+  await waitFor(() => expect(paths.filter(path => path.endsWith(lookup))).toHaveLength(2));
+  await waitFor(() => expect(screen.getByRole('combobox', { name: '签名渠道' })).toBeEnabled());
+  expect(screen.getByLabelText('外部身份')).toHaveValue('draft');
+  expect(screen.getByLabelText('绑定证明')).toHaveValue('');
+  expect(screen.queryByTitle('Later signed channel · 741013')).toBeNull();
+  fireEvent.change(screen.getByLabelText('绑定证明'), { target: { value: 'new-local-only' } });
+  expect(screen.getByRole('button', { name: '验证并绑定' })).toBeDisabled();
 });
 it('retains a channel creation of unknown outcome through reload and a forbidden reconciliation read', async () => {
   replaceAuthSession({ accessToken: 'unknown-channel', accessTokenExpiresAt: '2099-01-01T00:00:00Z', refreshToken: 'fixture-refresh', refreshTokenExpiresAt: '2099-02-01T00:00:00Z', sessionId: '9001' }); let denied = false; let writes = 0;

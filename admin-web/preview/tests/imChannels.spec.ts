@@ -286,8 +286,10 @@ test('自助绑定关闭清空证明，新增后加载下一页无重复，管�
   const main = page.locator('main');
   const click = (name: string) => main.getByRole('button', { name, exact: true }).click();
   await click('自助绑定外部身份');
+  await expect(main.getByRole('button', { name: '关闭自助绑定' })).toBeFocused();
   await click('加载更多签名渠道');
   await expect(main.getByText('加载更多签名渠道')).toBeHidden();
+  await expect(main.getByRole('combobox', { name: '签名渠道' })).toBeFocused();
   await choose(
     page,
     main.getByRole('combobox', { name: '签名渠道' }),
@@ -299,6 +301,7 @@ test('自助绑定关闭清空证明，新增后加载下一页无重复，管�
   await proof.fill('demo-tmp');
   await click('关闭自助绑定');
   await expect(proof).toBeHidden();
+  await expect(main.getByRole('button', { name: '自助绑定外部身份' })).toBeFocused();
   await click('自助绑定外部身份');
   await expect(proof).toHaveValue('');
   await expect(subject).toHaveValue('demo-recheck');
@@ -362,23 +365,35 @@ test('研发租户末页激活、撤销个人绑定和渠道绑定后保持当�
   await openMenu(page, '/platform/im/bindings');
   const main = page.locator('main');
   const button = (name: string) => main.getByRole('button', { name, exact: true });
+  await page.setViewportSize({ width: 360, height: 820 });
   const entries = main.locator('article.im-list-row');
   await expect(entries).toHaveCount(20);
-  await button('加载更多我的绑定').click();
+  const next = button('加载更多我的绑定');
+  await interrupt(page, /\/im\/bindings$/, 'send', 'GET');
+  await next.click();
+  await expect(main.getByRole('alert').filter({ hasText: '网络异常' })).toBeVisible();
+  await expect(next).toBeFocused();
+  await next.press('Enter');
   await expect(entries).toHaveCount(22);
-  await button('加载更多我的绑定').click();
-  await expect(button('加载更多我的绑定')).toBeHidden();
+  await expect(entries.nth(20)).toBeFocused();
+  await expect(entries.nth(20)).toBeInViewport();
+  await next.click();
+  await expect(next).toBeHidden();
   const last = entries.filter({ hasText: 'review-member-22' });
-  await last.getByText('激活我的绑定').click();
+  await expect(last).toBeFocused();
+  await last.getByRole('button', { name: '激活我的绑定' }).press('Enter');
   await expect(last).toContainText('已激活');
+  await expect(last).toBeFocused();
   await last.getByText('撤销我的绑定').click();
   await expect(last).toContainText('已撤销');
+  await expect(last).toBeFocused();
   await expect(entries).toHaveCount(22);
   await button('刷新我的绑定').click();
   await expect(entries).toHaveCount(20);
-  await button('加载更多我的绑定').click();
+  await expect(button('刷新我的绑定')).toBeFocused();
+  await next.click();
   await expect(last).toContainText('已撤销');
-  await openMenu(page, '/platform/im/channels');
+  await main.locator('.agent-workspace-subnav').getByText('IM 渠道', { exact: true }).click();
   await main
     .locator('.im-panel')
     .filter({ hasText: '签名 HTTP · 42' })
@@ -1126,4 +1141,73 @@ test('渠道身份提交途中关闭不重复提议，收到回执后重开可�
   await expect(main.getByText(/原提议结果未确认/)).toHaveCount(0);
   await row.getByText('撤销此渠道绑定').click();
   await expect(row).toContainText('已撤销');
+});
+
+test('自助绑定重试签名渠道，旧查询随面板关闭，成功提交后重开是空白表单', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/im/bindings');
+  await page.setViewportSize({ width: 360, height: 820 });
+  const main = page.locator('main');
+  const button = (name: string) => main.getByRole('button', { name, exact: true });
+  const create = button('自助绑定外部身份');
+  const endpoint = /\/im\/binding-channels$/;
+  const finish = await holdRead(page, endpoint);
+  await create.click();
+  const channel = main.getByRole('combobox', { name: '签名渠道' });
+  await expect(channel).toBeDisabled();
+  await button('关闭自助绑定').click();
+  await expect(create).toBeFocused();
+  await interrupt(page, endpoint, 'send', 'GET');
+  await create.press('Enter');
+  const retry = button('重试加载签名渠道');
+  await expect(retry).toBeVisible({ timeout: 2400 });
+  await retry.click();
+  await expect(channel).toBeFocused();
+  await choose(page, channel, '签名 HTTP · https://im.example.invalid/events · 42');
+  const subject = main.getByRole('textbox', { name: '外部身份', exact: true });
+  const proof = main.getByLabel('绑定证明');
+  await subject.fill('verify-retry');
+  await proof.fill('local-proof-demo');
+  await finish();
+  await expect(button('验证并绑定')).toBeEnabled();
+  await button('验证并绑定').click();
+  await expect(main.locator('article').filter({ hasText: 'verify-retry' })).toContainText('已激活');
+  await expect(create).toBeFocused();
+  await create.click();
+  await expect(proof).toHaveValue('');
+  await expect(subject).toHaveValue('');
+  await expect(main.getByTitle('签名 HTTP · https://im.example.invalid/events · 42')).toHaveCount(0);
+  await expect(button('验证并绑定')).toBeDisabled();
+});
+
+test('自助绑定回执丢失清空证明，刷新并采用匹配的本人记录，处理后停在原行', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/im/bindings');
+  const main = page.locator('main');
+  const button = (name: string) => main.getByRole('button', { name, exact: true });
+  await button('自助绑定外部身份').click();
+  await choose(
+    page,
+    main.getByRole('combobox', { name: '签名渠道' }),
+    '签名 HTTP · https://im.example.invalid/events · 42'
+  );
+  const subject = main.getByRole('textbox', { name: '外部身份', exact: true });
+  const proof = main.getByLabel('绑定证明');
+  await subject.fill('verify-lost');
+  await proof.fill('mock-proof-once');
+  await interrupt(page, /\/im\/channels\/42\/bindings\/self$/, 'response');
+  await button('验证并绑定').click();
+  await expect(main.getByText(/绑定请求结果未确认/)).toBeVisible();
+  await expect(subject).toBeDisabled();
+  await expect(proof).toHaveValue('');
+  await expect(button('验证并绑定')).toBeDisabled();
+  await button('刷新我的绑定').click();
+  const row = main.locator('article').filter({ hasText: 'verify-lost' });
+  await expect(row).toHaveCount(1);
+  await expect(row.getByText('撤销我的绑定')).toBeHidden();
+  await row.getByText('使用匹配的已有绑定').click();
+  await expect(row).toBeFocused();
+  await expect(main.getByText(/待核对的自助绑定/)).toHaveCount(0);
+  await expect(subject).toBeHidden();
+  await row.getByText('撤销我的绑定').click();
+  await expect(row).toContainText('已撤销');
+  await expect(row).toBeFocused();
 });
