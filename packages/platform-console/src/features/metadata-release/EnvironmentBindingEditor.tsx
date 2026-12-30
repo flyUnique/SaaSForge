@@ -23,6 +23,7 @@ import { useReleaseScopes } from './useReleaseScopes';
 import { TypedEnvironmentBindingPicker } from './TypedEnvironmentBindingPicker';
 import { environmentBindingLabel } from '../../shared/api/metadataBindingContract';
 import { EnvironmentDependencySetup } from './EnvironmentDependencySetup';
+import { requirementNames } from './environmentRequirementLabel';
 import './metadataReleaseInstallation.css';
 
 export type EnvironmentBindingEditorProps = {
@@ -59,6 +60,7 @@ export function EnvironmentBindingEditor({ installationId, installation, install
   const finishPreparation = useCallback(() => setRunning(undefined), []);
   const selectedLogicalKey = Form.useWatch('logicalKey', form);
   const effectiveRequirements = requirements ?? bindings.map((binding) => ({ logicalKey: binding.logicalKey, kind: binding.value.kind }));
+  const dependencyName = requirementNames(effectiveRequirements);
   const selectedKind = effectiveRequirements.find((item) => item.logicalKey === selectedLogicalKey)?.kind;
   const needsBindings = requirements === undefined || requirements.length > 0;
 
@@ -199,8 +201,11 @@ export function EnvironmentBindingEditor({ installationId, installation, install
   const bindingControls = <>
     {editing && canBind && canReadBindings && <Form name={`binding-${installationId}`} disabled={saveBindingLock.pending} form={form} layout="vertical">
       <Form.Item name="logicalKey" label="待绑定依赖" rules={[{ required: true, message: '请选择待绑定依赖' }]}>
-        <Select showSearch optionFilterProp="label" options={effectiveRequirements.map((item) => ({ value: item.logicalKey, label: item.logicalKey }))}
-          placeholder="选择安装包要求的依赖" onChange={() => form.setFieldValue('value', undefined)} />
+        <Select showSearch options={effectiveRequirements.map(({ logicalKey }) => ({
+          value: logicalKey, title: logicalKey, label: dependencyName(logicalKey)
+        }))}
+          filterOption={(input, option) => [option?.value, option?.label].some(text => text?.toLowerCase().includes(input.trim().toLowerCase()))}
+          placeholder="选择安装包要求的依赖" onChange={key => form.setFieldValue('value', bindings.find(item => item.logicalKey === key)?.value)} />
       </Form.Item>
       {selectedLogicalKey && selectedKind && <Form.Item name="value" label="目标资源" rules={[{ required: true, message: '请选择符合要求的目标资源' }]}>
         <TypedEnvironmentBindingPicker key={`${installationId}:${selectedLogicalKey}`} installationId={installationId}
@@ -212,19 +217,19 @@ export function EnvironmentBindingEditor({ installationId, installation, install
     <Space wrap>
       {canBind && !editing && <Button ref={editButton} disabled={Boolean(running) || !canReadBindings} onClick={(event) => {
         form.resetFields();
-        if (bindings.length === 1) {
-          const current = bindings[0];
+        const missing = effectiveRequirements.filter(item => !bindings.some(binding => binding.logicalKey === item.logicalKey));
+        const next = bindings.length && missing.length === 1 ? missing[0] : undefined;
+        const current = !missing.length && bindings.length === 1 ? bindings[0] : undefined;
+        if (next) form.setFieldValue('logicalKey', next.logicalKey);
+        if (current) {
+          form.setFieldValue('logicalKey', current.logicalKey);
           form.setFieldValue('value', current.value);
-          form.setFieldsValue({
-            logicalKey: current.logicalKey,
-            expectedRevision: current.revision
-          });
         }
         setEditing(true);
-        setFocus({ target: bindings.length === 1 ? 'value' : 'logicalKey', trigger: event.currentTarget });
+        setFocus({ target: current ? 'value' : 'logicalKey', trigger: event.currentTarget });
       }}>修改环境绑定</Button>}
       {editing && canBind && canReadBindings && <Button type="primary" loading={saveBindingLock.pending} onClick={(event) => void saveBinding(event.currentTarget)}>保存绑定修订</Button>}
-      {editing && <Button disabled={saveBindingLock.pending} onClick={(event) => {
+      {editing && <Button aria-label="取消" disabled={saveBindingLock.pending} onClick={(event) => {
         setEditing(false);
         setFocus({ target: 'edit', trigger: event.currentTarget });
       }}>取消</Button>}
@@ -261,7 +266,7 @@ export function EnvironmentBindingEditor({ installationId, installation, install
           onFinished={finishPreparation} onInstallationVariant={onInstallationVariant}
         />}
         {installation && !guided && (
-          <Descriptions size="small" column={2} bordered>
+          <Descriptions size="small" column={{ xs: 1, sm: 2 }} bordered>
             <Descriptions.Item label="发布包 ID">{installation.bundleId}</Descriptions.Item>
             <Descriptions.Item label="持久化计划修订">{preflight?.planRevision ?? installation.planRevision}</Descriptions.Item>
           </Descriptions>
@@ -278,20 +283,25 @@ export function EnvironmentBindingEditor({ installationId, installation, install
           </Descriptions>
         )}
         {Object.entries(groupIssues(preflight?.validationReport.issues ?? [])).map(([resourceKey, issues]) => (
-          <Card key={resourceKey} size="small" title={`待处理依赖 · ${resourceKey}`}>
+          <Card key={resourceKey} size="small" title={`待处理依赖 · ${dependencyName(resourceKey)}`}>
             <Space direction="vertical">
               {issues.map((issue) => <Typography.Text key={`${issue.code}:${issue.fieldPath}`}>
                 {issueDescription(issue.code)}
-                <details><summary>查看检查详情</summary>{issue.code} · {issue.fieldPath}</details>
+                <details><summary>查看检查详情</summary>{resourceKey} · {issue.code} · {issue.fieldPath}</details>
               </Typography.Text>)}
             </Space>
           </Card>
         ))}
         {!guided && bindings.map((binding) => (
-          <Descriptions key={binding.logicalKey} size="small" column={{ xs: 1, sm: 2 }} title={`当前绑定 · ${binding.logicalKey}`} bordered>
+          <Descriptions key={binding.logicalKey} size="small" column={{ xs: 1, sm: 1, md: 2 }} title={`当前绑定 · ${dependencyName(binding.logicalKey)}`} bordered>
             <Descriptions.Item label="修订">{binding.revision}</Descriptions.Item>
-            <Descriptions.Item label="目标版本">{environmentBindingLabel(binding.value)}</Descriptions.Item>
-            <Descriptions.Item label="配置修订">{binding.targetConfigRevision}</Descriptions.Item>
+            <Descriptions.Item label="目标版本">{binding.value.kind === 'CODE_EXECUTOR' ? binding.value.code : environmentBindingLabel(binding.value)}</Descriptions.Item>
+            <Descriptions.Item label="配置修订">{dependencyName(binding.logicalKey) === binding.logicalKey
+              ? binding.targetConfigRevision
+              : <details><summary>查看绑定详情</summary>
+                <div>依赖标识 <CopyableText code label="依赖标识" value={binding.logicalKey} /></div>
+                <div>配置修订 <CopyableText code label="配置修订" value={binding.targetConfigRevision} /></div>
+              </details>}</Descriptions.Item>
             <Descriptions.Item label="安装变体">{binding.newVariant ? '新变体' : '原安装'}</Descriptions.Item>
           </Descriptions>
         ))}

@@ -3,6 +3,7 @@ import { Alert, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 
 import type { ArtifactRef, PortableArtifact } from '../../shared/api/metadataReleaseApi';
+import { requirementNames } from './environmentRequirementLabel';
 import './ReleaseDependencyTable.css';
 
 function artifactIdentity(ref: ArtifactRef): string {
@@ -13,6 +14,7 @@ function artifactIdentity(ref: ArtifactRef): string {
 }
 
 export function ReleaseDependencyTable({ artifacts }: { artifacts: PortableArtifact[] }) {
+  const name = requirementNames(artifacts.flatMap(item => item.environmentRequirements));
   const columns: ColumnsType<PortableArtifact> = [
     {
       title: '资源', key: 'resource',
@@ -45,7 +47,7 @@ export function ReleaseDependencyTable({ artifacts }: { artifacts: PortableArtif
       width: 200,
       render: (_, item) => item.environmentRequirements.length === 0
         ? <Typography.Text type="secondary">无</Typography.Text>
-        : item.environmentRequirements.map((requirement) => <Tag color="orange" key={requirement.logicalKey}>{requirement.logicalKey}</Tag>)
+        : item.environmentRequirements.map((requirement) => <Tag color="orange" key={requirement.logicalKey} title={requirement.logicalKey}>{name(requirement.logicalKey)}</Tag>)
     },
     {
       title: '能力要求', key: 'capabilities',

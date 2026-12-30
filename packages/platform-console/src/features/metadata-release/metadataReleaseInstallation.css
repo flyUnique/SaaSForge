@@ -177,6 +177,17 @@
   border-top: 1px solid var(--installation-border, #e7e6e2);
 }
 
+@media (max-width: 767px) {
+  .metadata-installation-card .ant-descriptions-bordered .ant-descriptions-item-label {
+    min-width: 7em;
+    width: 7em;
+  }
+
+  .metadata-installation-card .ant-descriptions-item-content code {
+    word-break: break-all;
+  }
+}
+
 @media (max-width: 640px) {
   .metadata-installation {
     gap: 16px;

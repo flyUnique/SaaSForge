@@ -324,6 +324,37 @@ describe('metadata release target flow', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存绑定修订' }));
     await waitFor(() => expect(api.saveEnvironmentBinding).toHaveBeenCalledWith('701', { logicalKey: 'finance-db', value: next, expectedRevision: '3' }));
   });
+  it('opens the outstanding requirement first and restores each saved target when switching slots', async () => {
+    const digest = 'f'.repeat(64);
+    const executor = 'agent.capability.executor.' + digest;
+    const permission = 'agent.capability.permission.0.' + digest;
+    const permit = { kind: 'PERMISSION', owner: executorTarget.owner, code: 'document:template:read' };
+    api.listEnvironmentBindings.mockResolvedValue([{ ...executorBinding('701'), logicalKey: executor }]);
+    api.listEnvironmentBindingCandidates.mockImplementation(async (_: string, key: string) => ({
+      items: [{ value: key === executor ? executorTarget : permit, label: key === executor ? '资料检索' : '读取文档', targetConfigRevision: '2' }],
+      nextOffset: null
+    }));
+    renderWithAuth(<EnvironmentBindingEditor installationId="701" requirements={[
+      { logicalKey: executor, kind: 'CODE_EXECUTOR' }, { logicalKey: permission, kind: 'PERMISSION' }
+    ]} />, bindingPermissions());
+    expect(await screen.findByText('当前绑定 · 本地执行器')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: '修改环境绑定' }));
+    const select = screen.getByRole('combobox');
+    expect(await screen.findByRole('radio', { name: '读取文档' })).not.toBeChecked();
+    await userEvent.click(screen.getByRole('radio', { name: '读取文档' }));
+    fireEvent.mouseDown(select);
+    expect(await screen.findByTitle(executor)).toHaveTextContent('本地执行器');
+    fireEvent.click(await screen.findByTitle(executor));
+    expect(await screen.findByRole('radio', { name: '资料检索' })).toBeChecked();
+    fireEvent.mouseDown(select);
+    fireEvent.click(await screen.findByTitle(permission));
+    expect(await screen.findByRole('radio', { name: '读取文档' })).not.toBeChecked();
+    await userEvent.click(screen.getByRole('radio', { name: '读取文档' }));
+    await userEvent.click(screen.getByRole('button', { name: '取消' }));
+    await userEvent.click(screen.getByRole('button', { name: '修改环境绑定' }));
+    expect(await screen.findByRole('radio', { name: '读取文档' })).not.toBeChecked();
+    expect(api.saveEnvironmentBinding).not.toHaveBeenCalled();
+  });
   it('uses a qualified executor candidate without numeric ID inputs', async () => {
     api.saveEnvironmentBinding.mockResolvedValue(executorBinding('701'));
     renderWithAuth(<EnvironmentBindingEditor installationId="701" requirements={executorRequirements} />, bindingPermissions());
