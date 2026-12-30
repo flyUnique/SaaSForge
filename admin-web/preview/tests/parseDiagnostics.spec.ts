@@ -1255,3 +1255,32 @@ test('手动改选发布版本后再次点使用已保存草稿，应恢复草�
   await expect(submit).toBeEnabled();
   await submitSavedEvaluation(page, form);
 });
+
+for (const width of [1280, 390]) {
+  test('正在读取输出时按下规则，摘要出现后松开仍切到目标页签 ' + width, async ({ consolePage: page }) => {
+    const release = await holdRead(page, /\/runs\/6105\/cases\/6107\/output$/);
+    const main = await replayResult(page);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.setViewportSize({ width, height: 854 });
+    if (width < 768) await main.getByText('字段、规则与来源', { exact: true }).click();
+    const inspector = main.getByRole('complementary', { name: '字段规则与来源' });
+    const rules = inspector.getByRole('tab', { name: '规则' });
+    const field = inspector.getByRole('button', { name: '选择字段 /fields/code', exact: true });
+    await rules.click({ trial: true });
+    await expect(field).toHaveCount(0);
+    const before = await rules.boundingBox();
+    if (!before) throw new Error('未显示规则页签');
+    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+    await page.mouse.down();
+    try {
+      await release();
+      await expect(field).toBeVisible();
+      const after = await rules.boundingBox();
+      expect(Math.abs(after!.y - before.y)).toBeLessThan(3);
+    } finally {
+      await page.mouse.up();
+    }
+    await expect(rules).toHaveAttribute('aria-selected', 'true', { timeout: 2500 });
+    await expect(inspector.getByRole('button', { name: '编辑候选配置草稿' })).toBeVisible();
+  });
+}
