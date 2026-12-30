@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PlatformConsoleAuthProvider } from '../../features/auth/AuthProvider';
 import { clearAuthSession, setAuthSession } from '../../shared/api/authSessionStorage';
-import type { PromotionReceipt, ReleaseBundleView } from '../../shared/api/metadataReleaseApi';
+import type { PromotionReceipt, ReleaseBundleHistoryPage, ReleaseBundleView } from '../../shared/api/metadataReleaseApi';
 import { renderWithDesign as render } from '../../test-support/renderWithDesign';
 import type { PlatformConsoleAuthState } from '../../types';
 import { MetadataReleasesPage } from './MetadataReleasesPage';
@@ -35,26 +35,29 @@ beforeEach(() => {
 });
 
 describe('source release wizard focus', () => {
-  it('opens and restores focus while initial and refreshed source history reads are pending', async () => {
-    const initialHistory = deferred<{ items: never[]; nextBeforeId: null }>();
+  it('restores focus on cancellation without discarding the pending initial history', async () => {
+    const initialHistory = deferred<ReleaseBundleHistoryPage>();
     api.listReleaseBundles.mockReturnValueOnce(initialHistory.promise);
     renderPage();
     await act(async () => undefined);
     expect(api.listReleaseBundles).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: '创建跨环境发布' })).toBeEnabled();
     const { opener, dialog } = await openWizard();
-    const history = deferred<{ items: never[]; nextBeforeId: null }>();
-    api.listReleaseBundles.mockReturnValue(history.promise);
 
     fireEvent.keyDown(dialog, { key: 'Escape', keyCode: 27 });
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: '跨环境元数据发布' })).not.toBeInTheDocument());
     await waitFor(() => expect(opener).toHaveFocus());
-    expect(api.listReleaseBundles).toHaveBeenCalledTimes(2);
+    expect(api.listReleaseBundles).toHaveBeenCalledTimes(1);
+    const saved = bundle();
     await act(async () => {
-      initialHistory.resolve({ items: [], nextBeforeId: null });
-      history.resolve({ items: [], nextBeforeId: null });
+      initialHistory.resolve({ items: [{
+        bundleId: saved.bundleId, roots: saved.bundle.roots, bundleDigest: saved.bundle.bundleDigest,
+        artifactCount: 1, createdAt: '2026-09-24T02:22:08Z', pushCount: '0', receivedCount: '0'
+      }], nextBeforeId: null });
     });
+    expect(await screen.findByRole('button', { name: '查看并推送' })).toBeVisible();
+    expect(screen.getByText(/monthly-sales/)).toBeVisible();
     expect(opener).toHaveFocus();
   });
 

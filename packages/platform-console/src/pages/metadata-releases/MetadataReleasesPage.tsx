@@ -147,6 +147,11 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
     return () => { active = false; };
   }, [canReadTargets, me?.app?.appId, targetPageNo, targetRefresh]);
 
+  function showNewTarget() {
+    setTargetPageNo(1);
+    setTargetRefresh(value => value + 1);
+  }
+
   function openInstallation(path: string) {
     const listSource = {
       ...captureListSource(location), owner, pageNo: installationPageNo, targetPageNo, bundleCursors
@@ -277,15 +282,15 @@ function MetadataReleasesContent({ owner }: { owner: string }) {
           ]}
         />}
       </Card>}
-      <ReleasePromotionWizard open={promotionOpen} returnFocusTo={returnFocusTo} onClose={() => {
-        setPromotionOpen(false); if (canReadBundles) { void loadBundles(); }
+      <ReleasePromotionWizard open={promotionOpen} returnFocusTo={returnFocusTo} onClose={changes => {
+        setPromotionOpen(false);
+        if (canReadBundles && changes.requestedBundle) void loadBundles();
+        if (changes.registeredTarget) showNewTarget();
       }} />
       <ReleaseBundleHistoryDrawer bundleId={selectedBundleId} onClose={() => setSelectedBundleId(undefined)}
-        onPushed={() => { void loadBundles(); }} />
+        onPushed={() => void loadBundles(bundleCursors[bundlePageNo - 2], bundlePageNo)} />
       {canWriteTargets && <ReleaseTargetCreateModal open={targetCreateOpen} appCode={me?.app?.appCode}
-        onClose={() => setTargetCreateOpen(false)} onCreated={() => {
-          setTargetPageNo(1); setTargetRefresh((value) => value + 1);
-        }} />}
+        onClose={() => setTargetCreateOpen(false)} onCreated={showNewTarget} />}
       {canWriteTargets && canReadTargets && keyTarget &&
         <ReleaseTargetCredentialModal key={keyTarget.targetId} target={keyTarget}
           onClose={() => setKeyTarget(undefined)} onUpdated={updated =>

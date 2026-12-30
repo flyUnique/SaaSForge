@@ -1,6 +1,6 @@
 import { CopyableText } from '../../shared/design/CopyableText';
 import { Alert, Button, Descriptions, Form, Select, Space, Steps, Typography } from 'antd';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { createReleaseBundle, listReleaseResourceTypes } from '../../shared/api/metadataReleaseApi';
 import type { ArtifactKey, PromotionReceipt, ReleaseBundleView, ReleaseResourceType, ReleaseRootInput } from '../../shared/api/metadataReleaseApi';
@@ -30,7 +30,7 @@ type InitialSelection = {
 type ReleasePromotionWizardProps = {
   open: boolean;
   initialSelection?: InitialSelection;
-  onClose: () => void;
+  onClose: (changes: { requestedBundle: boolean; registeredTarget: boolean }) => void;
   onPushed?: (receipt: PromotionReceipt) => void;
   returnFocusTo?: DrawerFocusReturnTarget;
 };
@@ -50,6 +50,7 @@ function PromotionSession({ open, initialSelection, onClose, onPushed, returnFoc
   const canRegister = usePermission(['metadata-release:target:write']) && credentials.canSelect;
   const enabled = open && canCreate;
   const creating = useSubmissionLock();
+  const changes = useRef({ requestedBundle: false, registeredTarget: false });
   const requests = useRequestEpoch();
   const [resourceType, setResourceType] = useState<ArtifactKey['resourceType']>(initialSelection?.resourceType ?? 'REPORT_VERSION');
   const [resourceTypes, setResourceTypes] = useState<ReleaseResourceType[]>([]);
@@ -95,6 +96,7 @@ function PromotionSession({ open, initialSelection, onClose, onPushed, returnFoc
 
   useEffect(() => {
     if (!enabled) {
+      changes.current = { requestedBundle: false, registeredTarget: false };
       setResourceTypes([]);
       setSelected(undefined);
       setPreselect(hasInitial);
@@ -165,6 +167,8 @@ function PromotionSession({ open, initialSelection, onClose, onPushed, returnFoc
     void creating.run(async () => {
       if (!current()) return;
       try {
+        // A lost receipt may still leave a new package in the source history.
+        changes.current.requestedBundle = true;
         const created = await createReleaseBundle([root]);
         if (!current()) return;
         pages.select(undefined);
@@ -178,7 +182,7 @@ function PromotionSession({ open, initialSelection, onClose, onPushed, returnFoc
   return (
     <Drawer title="跨环境元数据发布" width={960} open={open} returnFocusTo={returnFocusTo}
       closable={!pending} maskClosable={!pending} keyboard={!pending} destroyOnClose
-      onClose={() => { if (!creating.isLocked() && !submission.isLocked()) onClose(); }}>
+      onClose={() => { if (!creating.isLocked() && !submission.isLocked()) onClose(changes.current); }}>
       {!canCreate ? <Alert type="info" showIcon message={access.unavailable ?? '当前账号没有发布包创建权限。'} /> :
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <Steps size="small" current={submission.receipt ? 2 : bundle ? 1 : 0} items={[
@@ -252,7 +256,10 @@ function PromotionSession({ open, initialSelection, onClose, onPushed, returnFoc
         <ReleasePushAction submission={submission} disabled={creating.pending} />
       </Space>}
       {enabled && canRegister && canReadTargets && <ReleaseTargetCreateModal open={targetCreateOpen} appCode={appCode}
-        onClose={() => setTargetCreateOpen(false)} onCreated={pages.add} />}
+        onClose={() => setTargetCreateOpen(false)} onCreated={target => {
+          pages.add(target);
+          changes.current.registeredTarget = true;
+        }} />}
     </Drawer>
   );
 }

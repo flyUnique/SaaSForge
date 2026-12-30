@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
-import { openMenu, switchTenant, test } from './console';
+import { choose, openMenu, switchTenant, test } from './console';
 import { holdRead, interrupt } from './mockTransport';
-import { bindTarget, pushRelease, releases } from './releaseFixture';
+import { bindTarget, chooseReleaseType, pushRelease, releases } from './releaseFixture';
 
 async function initialization(page: Page) {
   const code = 'demo_base';
@@ -197,4 +197,70 @@ test('窄屏发布包键盘翻页、网络错误重试和等待期间主动移�
   await expect(next).toBeEnabled();
   await expect(create).toBeFocused();
   await expect(create).toBeInViewport();
+});
+
+async function lastPackage(page: Page) {
+  await switchTenant(page, '研发租户');
+  const { main, dialog } = await releases(page);
+  await main.getByRole('button', { name: '下一页', exact: true }).click();
+  const last = main.getByRole('region', { name: '发布包第 2 页' });
+  await expect(last).toContainText('task-restore');
+  return { main, dialog, last };
+}
+test('取消创建向导不重置发布包页码，生成新包后回到新记录', async ({ consolePage: page }) => {
+  const { main, dialog, last } = await lastPackage(page);
+  const create = main.getByRole('button', { name: '创建跨环境发布' });
+  await create.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(create).toBeFocused();
+  await expect(last).toBeVisible();
+  await create.click();
+  await choose(page, dialog.getByRole('combobox', { name: '资源', exact: true }), '风险周报 (risk-weekly)');
+  await choose(page, dialog.getByRole('combobox', { name: '已发布版本' }), '修订 1 · 2');
+  await dialog.getByText('生成发布包并检查依赖').click();
+  await expect(dialog).toContainText('发布包 ID');
+  await chooseReleaseType(page, dialog, 'IAM 初始化模板');
+  await dialog.getByRole('button', { name: '关闭', exact: true }).last().click();
+  await expect(create).toBeFocused();
+  await expect(main.getByRole('region', { name: '发布包第 1 页' })).toContainText('risk-weekly');
+});
+
+test('再次推送末页旧包保留页码，关闭后回到原行', async ({ consolePage: page }) => {
+  const { dialog, last } = await lastPackage(page);
+  const opener = last.getByRole('button', { name: '查看并推送' });
+  await opener.click();
+  await choose(page, dialog.getByRole('combobox', { name: '已登记目标' }), 'test · demo');
+  await dialog.getByText('推送已保存发布包').click();
+  await expect(dialog).toContainText('安装 ID：22');
+  await dialog.getByRole('button', { name: '关闭', exact: true }).last().click();
+  await expect(dialog).toBeHidden();
+  await expect(last).toContainText('task-restore');
+  await expect(opener).toBeFocused();
+  await expect(opener).toBeInViewport();
+});
+
+test('向导内登记目标后自动选中，关闭向导列表也能立即维护新目标', async ({ consolePage: page }) => {
+  const { main, dialog } = await releases(page);
+  await main.getByRole('button', { name: '创建跨环境发布' }).click();
+  await choose(page, dialog.getByRole('combobox', { name: '资源', exact: true }), '风险周报 (risk-weekly)');
+  await choose(page, dialog.getByRole('combobox', { name: '已发布版本' }), '修订 1 · 2');
+  await dialog.getByText('生成发布包并检查依赖').click();
+  await dialog.getByRole('button', { name: '登记目标环境' }).click();
+  const registration = page.getByRole('dialog', { name: '登记目标环境' });
+  await registration.getByLabel('目标代码').fill('verification');
+  await registration.getByLabel('目标环境 ID').fill('qa');
+  await registration.getByLabel('目标服务地址').fill('https://qa.example.invalid');
+  await choose(page, registration.getByRole('combobox', { name: '目标 App API Key' }), '验收环境 API Key · API_KEY');
+  await registration.getByText('验证并登记').click();
+  await expect(registration).toBeHidden();
+  await expect(dialog).toContainText('verification · demo');
+  await dialog.getByRole('button', { name: '关闭', exact: true }).last().click();
+  await expect(dialog).toBeHidden();
+  const row = main.getByRole('row').filter({ hasText: 'verification' });
+  await expect(row).toContainText('验收环境 API Key · v1');
+  await row.getByRole('button', { name: '替换 API Key' }).click();
+  await expect(dialog.getByRole('combobox', { name: '新 App API Key' })).toBeVisible();
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(row.getByRole('button', { name: '替换 API Key' })).toBeFocused();
 });
