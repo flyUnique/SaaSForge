@@ -275,7 +275,7 @@ export function PlatformConsoleLayout({
                       }
               }} />
             {!navigation.mobile && <Button
-              icon={<LogoutOutlined />}
+              icon={<LogoutOutlined aria-hidden />}
               onClick={handleLogout}
             >
               退出

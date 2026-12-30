@@ -640,7 +640,7 @@ export function ScheduledTasksPage() {
       render: (_, schedule) => (
         <Space size={2} wrap>
           <PermissionGate permissions={['scheduled-task:schedule:write']}>
-            <Button type="link" size="small" icon={<EditOutlined />} disabled={referenceLoading || Boolean(referenceError)} onClick={() => openEditModal(schedule)}>
+            <Button type="link" size="small" icon={<EditOutlined aria-hidden />} disabled={referenceLoading || Boolean(referenceError)} onClick={() => openEditModal(schedule)}>
               编辑
             </Button>
           </PermissionGate>
@@ -655,7 +655,7 @@ export function ScheduledTasksPage() {
                 type="link"
                 size="small"
                 danger={schedule.status === 'ENABLED'}
-                icon={schedule.status === 'ENABLED' ? <PauseCircleOutlined /> : <CheckCircleOutlined />}
+                icon={schedule.status === 'ENABLED' ? <PauseCircleOutlined aria-hidden /> : <CheckCircleOutlined aria-hidden />}
                 loading={
                   action?.scheduleId === schedule.id &&
                   (action.type === 'enable' || action.type === 'disable')
@@ -675,7 +675,7 @@ export function ScheduledTasksPage() {
               <Button
                 type="link"
                 size="small"
-                icon={<PlayCircleOutlined />}
+                icon={<PlayCircleOutlined aria-hidden />}
                 loading={action?.type === 'trigger' && action.scheduleId === schedule.id}
               >
                 触发
@@ -768,7 +768,7 @@ export function ScheduledTasksPage() {
                 type="link"
                 size="small"
                 danger={definition.enabled}
-                icon={definition.enabled ? <PauseCircleOutlined /> : <CheckCircleOutlined />}
+                icon={definition.enabled ? <PauseCircleOutlined aria-hidden /> : <CheckCircleOutlined aria-hidden />}
                 loading={
                   definitionAction?.definitionId === definition.id &&
                   (definitionAction.type === 'activate-definition' ||
@@ -1183,7 +1183,7 @@ export function ScheduledTasksPage() {
         </Form.Item>
         <Form.Item>
           <Space>
-            <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>查询</Button>
+            <Button type="primary" htmlType="submit" icon={<SearchOutlined aria-hidden />}>查询</Button>
             <Button onClick={handleScheduleReset}>重置</Button>
           </Space>
         </Form.Item>
@@ -1218,7 +1218,7 @@ export function ScheduledTasksPage() {
         </Form.Item>
         <Form.Item>
           <Space>
-            <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>查询</Button>
+            <Button type="primary" htmlType="submit" icon={<SearchOutlined aria-hidden />}>查询</Button>
             <Button onClick={handleTriggerReset}>重置</Button>
           </Space>
         </Form.Item>

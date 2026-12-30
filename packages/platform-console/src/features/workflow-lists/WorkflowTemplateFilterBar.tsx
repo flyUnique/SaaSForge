@@ -58,7 +58,7 @@ export function WorkflowTemplateFilterBar({ form, applied, onSearch, onReset }: 
             options={Object.entries(statuses).map(([value, label]) => ({ value, label }))} />
         </Form.Item>
         <Space size={8} wrap>
-          <Button htmlType="submit" type="primary" icon={<SearchOutlined />}>查询</Button>
+          <Button htmlType="submit" type="primary" icon={<SearchOutlined aria-hidden />}>查询</Button>
           <Button onClick={onReset}>重置</Button>
         </Space>
       </Form>

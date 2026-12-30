@@ -1100,7 +1100,7 @@ export function MessageTemplateModal({
                     })}
                     {!readOnly ? (
                       <Button
-                        icon={<PlusOutlined />}
+                        icon={<PlusOutlined aria-hidden />}
                         ref={attachmentFocus.bind('add')}
                         disabled={fields.length >= maxEmailAttachments || editor.pending}
                         onClick={() => {

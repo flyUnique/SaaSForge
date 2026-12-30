@@ -106,7 +106,7 @@ export function AiInvocationsPage() {
         <Button
           type="link"
           size="small"
-          icon={<EyeOutlined />}
+          icon={<EyeOutlined aria-hidden />}
           loading={pendingDetail === record.invocationId}
           disabled={loading}
           onClick={event => void openDetail(record, event.currentTarget)}
@@ -148,13 +148,13 @@ export function AiInvocationsPage() {
                 <Button
                   type="primary"
                   htmlType="submit"
-                  icon={<SearchOutlined />}
+                  icon={<SearchOutlined aria-hidden />}
                   loading={Boolean(filters.invocationId) && loading}
                 >
                   查询
                 </Button>
                 <Button onClick={() => void handleReset()}>重置</Button>
-                <Button icon={<ReloadOutlined />} onClick={() => void reload()}>
+                <Button icon={<ReloadOutlined aria-hidden />} onClick={() => void reload()}>
                   刷新
                 </Button>
               </Space>

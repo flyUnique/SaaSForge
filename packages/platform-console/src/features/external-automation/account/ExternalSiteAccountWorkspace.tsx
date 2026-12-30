@@ -347,7 +347,7 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
             <Button
               type="link"
               size="small"
-              icon={<EditOutlined />}
+              icon={<EditOutlined aria-hidden />}
               onClick={() => {
                 setEditing(account);
                 setModalOpen(true);
@@ -360,7 +360,7 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
             <Button
               type="link"
               size="small"
-              icon={<KeyOutlined />}
+              icon={<KeyOutlined aria-hidden />}
               loading={action?.type === 'credential' && action.accountId === account.accountId}
               onClick={() => setCredentialAccount(account)}
             >
@@ -379,7 +379,7 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
               <Button
                 type="link"
                 size="small"
-                icon={<SafetyCertificateOutlined />}
+                icon={<SafetyCertificateOutlined aria-hidden />}
                 disabled={account.status !== 'ACTIVE'}
                 loading={action?.type === 'verify' && action.accountId === account.accountId}
               >
@@ -398,7 +398,7 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
                 <Button
                   type="link"
                   size="small"
-                  icon={<CheckCircleOutlined />}
+                  icon={<CheckCircleOutlined aria-hidden />}
                   loading={action?.type === 'activate' && action.accountId === account.accountId}
                 >
                   激活
@@ -417,7 +417,7 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
                   danger
                   type="link"
                   size="small"
-                  icon={<StopOutlined />}
+                  icon={<StopOutlined aria-hidden />}
                   loading={action?.type === 'disable' && action.accountId === account.accountId}
                 >
                   停用
@@ -437,7 +437,7 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
                 danger
                 type="link"
                 size="small"
-                icon={<DeleteOutlined />}
+                icon={<DeleteOutlined aria-hidden />}
                 loading={action?.type === 'delete' && action.accountId === account.accountId}
               >
                 删除
@@ -489,7 +489,7 @@ export function ExternalSiteAccountWorkspace({ accountId }: { accountId?: string
         error={listError ? listErrorMessage : undefined} onRetry={() => void load()} title="外部站点账号"
         toolbar={(
           accountId === undefined && <PermissionGate permissions={['external-automation:account:create']}>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => {
+            <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => {
               setEditing(null);
               setModalOpen(true);
             }}>

@@ -136,7 +136,7 @@ export function WorkflowRuntimeWorkbench({ runId, returnPath }: { runId?: string
               {runtime.run.status === 'ACTIVE' ? '进行中' : runtime.run.status === 'COMPLETED' ? '已完成' : '已取消'}
             </StatusTag> : null}
           </Space>
-          <Button icon={<ReloadOutlined />} onClick={() => void loadRuntime()} loading={loading}>刷新</Button>
+          <Button icon={<ReloadOutlined aria-hidden />} onClick={() => void loadRuntime()} loading={loading}>刷新</Button>
         </Space>
         {runtime ? <Descriptions size="small" column={{ xs: 1, sm: 2 }}>
           <Descriptions.Item label="当前环节">{currentNodes.length ? [...new Set(currentNodes.map(nodeName))].join('、') : runtime.run.status === 'ACTIVE' ? '当前环节信息暂不可用' : '流程已结束'}</Descriptions.Item>

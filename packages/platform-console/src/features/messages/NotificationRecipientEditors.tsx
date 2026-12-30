@@ -240,7 +240,7 @@ export function BizReferenceRecipientConfigEditor({
           })}
           <Button
             type="dashed"
-            icon={<PlusOutlined />}
+            icon={<PlusOutlined aria-hidden />}
             disabled={disabled || !firstUnusedBizReferenceField(selectedLookup, config.recipients)}
             onClick={addRecipient}
           >
@@ -462,7 +462,7 @@ export function FixedRecipientsConfigEditor({
           </div>
         );
       })}
-      <Button type="dashed" icon={<PlusOutlined />} onClick={addRecipient}>
+      <Button type="dashed" icon={<PlusOutlined aria-hidden />} onClick={addRecipient}>
         新增固定收件人
       </Button>
     </Space>

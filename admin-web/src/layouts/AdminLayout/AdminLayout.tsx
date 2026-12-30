@@ -239,7 +239,7 @@ export function AdminLayout({ preloadPage }: { preloadPage?: (path: string) => v
                       }
               }} />
             {!navigation.mobile && <Button
-              icon={<LogoutOutlined />}
+              icon={<LogoutOutlined aria-hidden />}
               onClick={handleLogout}
             >
               退出

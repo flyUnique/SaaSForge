@@ -408,7 +408,7 @@ export function AsyncJobsPage() {
           </Form.Item>
           <Form.Item>
             <Space wrap>
-              <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>查询</Button>
+              <Button type="primary" htmlType="submit" icon={<SearchOutlined aria-hidden />}>查询</Button>
               <Button onClick={handleReset}>重置</Button>
             </Space>
           </Form.Item>

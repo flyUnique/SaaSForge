@@ -181,7 +181,7 @@ export function AiUseCasesPage() {
       width: 120,
       fixed: 'right',
       render: (_, record) => (
-        <Button type="link" size="small" icon={<EyeOutlined />} disabled={Boolean(actionKey) || modelSaving || handleDeleteOverrideLock.pending} onClick={event => {
+        <Button type="link" size="small" icon={<EyeOutlined aria-hidden />} disabled={Boolean(actionKey) || modelSaving || handleDeleteOverrideLock.pending} onClick={event => {
           captureOpener(event.currentTarget);
           void openDetail(record.useCaseCode);
         }}>
@@ -336,7 +336,7 @@ export function AiUseCasesPage() {
                 setDetail(next); setEditScope(scope); void loadUseCases();
                 message.success('用例草稿已创建');
               }} />
-            <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
+            <Button icon={<ReloadOutlined aria-hidden />} onClick={() => void load()}>刷新</Button>
           </Space>
         }
       />
@@ -372,7 +372,7 @@ export function AiUseCasesPage() {
                 {editScope === 'TENANT' && !detail.tenantUseCase && (
                   <Button
                     type="primary"
-                    icon={<PlusOutlined />}
+                    icon={<PlusOutlined aria-hidden />}
                     disabled={modalEditor1.pending}
                     loading={actionKey?.startsWith('override:')}
                     onClick={() => void handleCreateOverride()}
@@ -391,7 +391,7 @@ export function AiUseCasesPage() {
               <PermissionGate permissions={['ai:use-case:write']}>
                 {ownerDraft && canEdit ? (
                   <Button
-                    icon={<SaveOutlined />}
+                    icon={<SaveOutlined aria-hidden />}
                     disabled={modalEditor1.pending}
                     loading={actionKey?.startsWith('save:')}
                     onClick={() => void handleSaveDraft()}
@@ -404,7 +404,7 @@ export function AiUseCasesPage() {
                 {ownerDraft && (editScope === 'TENANT' || isAdmin) ? (
                   <Button
                     type="primary"
-                    icon={<CheckCircleOutlined />}
+                    icon={<CheckCircleOutlined aria-hidden />}
                     disabled={stateChangeDisabled}
                     loading={actionKey?.startsWith('activate:')}
                     onClick={() => void handleActivate()}
@@ -416,7 +416,7 @@ export function AiUseCasesPage() {
               <PermissionGate permissions={['ai:use-case:disable']}>
                 {editScope === 'TENANT' && detail.tenantUseCase ? (
                   <Button
-                    icon={<StopOutlined />}
+                    icon={<StopOutlined aria-hidden />}
                     disabled={stateChangeDisabled}
                     loading={actionKey?.startsWith('enable:')}
                     onClick={() => void handleToggleEnabled(!detail.tenantUseCase!.enabled)}

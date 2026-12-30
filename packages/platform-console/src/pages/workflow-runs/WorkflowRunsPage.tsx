@@ -366,9 +366,9 @@ function RunDirectory({ byId, withTemplates }: { byId: boolean; withTemplates: b
           <DateTimeRangeInput disabled={exactRun} label="创建时间" labelled placeholder={['创建开始', '创建结束']} />
         </Form.Item>
         <Space wrap>
-          <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>查询</Button>
+          <Button type="primary" htmlType="submit" icon={<SearchOutlined aria-hidden />}>查询</Button>
           <Button onClick={handleReset}>重置</Button>
-          <Button icon={<ReloadOutlined />} onClick={() => void loadRuns()}>
+          <Button icon={<ReloadOutlined aria-hidden />} onClick={() => void loadRuns()}>
             刷新
           </Button>
         </Space>

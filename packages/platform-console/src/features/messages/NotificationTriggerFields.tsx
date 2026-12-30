@@ -127,7 +127,7 @@ export function NotificationTriggerFields({
                     size="small"
                     title={`增强 #${field.name + 1}`}
                     extra={
-                      <Button type="link" danger icon={<MinusCircleOutlined />} onClick={() => {
+                      <Button type="link" danger icon={<MinusCircleOutlined aria-hidden />} onClick={() => {
                         listFocus.removing(field.name, fields.length);
                         remove(field.name);
                       }}>
@@ -211,7 +211,7 @@ export function NotificationTriggerFields({
                 <Button
                   type="dashed"
                   block
-                  icon={<PlusOutlined />}
+                  icon={<PlusOutlined aria-hidden />}
                   ref={listFocus.bind('add')}
                   onClick={() => {
                     listFocus.adding(fields.length);

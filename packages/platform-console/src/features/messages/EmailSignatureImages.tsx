@@ -143,7 +143,7 @@ export function EmailSignatureImages({ target, bizId, disabled, readOnly, onPrev
             {!readOnly && (
               <Button
                 ref={imageFocus.bind('add')}
-                icon={<PlusOutlined />}
+                icon={<PlusOutlined aria-hidden />}
                 disabled={disabled || fields.length >= 5}
                 onClick={() => {
                   imageFocus.adding(fields.length);

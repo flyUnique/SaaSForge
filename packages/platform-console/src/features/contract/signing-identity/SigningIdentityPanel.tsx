@@ -472,21 +472,21 @@ export function SigningIdentityPanel() {
       {error ? <Alert type="error" showIcon message={error} /> : null}
       <Card
         title="签署身份"
-        extra={<Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>}
+        extra={<Button icon={<ReloadOutlined aria-hidden />} onClick={() => void load()}>刷新</Button>}
         loading={loading}
       >
         <Space wrap>
           <PermissionGate permissions={['contract:signing-identity:manage']}>
-            <Button icon={<PlusOutlined />} onClick={(event) => openCreate('entity', event.currentTarget)}>新增主体</Button>
+            <Button icon={<PlusOutlined aria-hidden />} onClick={(event) => openCreate('entity', event.currentTarget)}>新增主体</Button>
           </PermissionGate>
           <PermissionGate permissions={['contract:signing-identity:manage']}>
-            <Button icon={<PlusOutlined />} onClick={(event) => openCreate('signerProfile', event.currentTarget)}>新增签署人</Button>
+            <Button icon={<PlusOutlined aria-hidden />} onClick={(event) => openCreate('signerProfile', event.currentTarget)}>新增签署人</Button>
           </PermissionGate>
           <PermissionGate permissions={['contract:signing-identity:manage']}>
-            <Button icon={<PlusOutlined />} onClick={(event) => openCreate('authorization', event.currentTarget)}>新增授权</Button>
+            <Button icon={<PlusOutlined aria-hidden />} onClick={(event) => openCreate('authorization', event.currentTarget)}>新增授权</Button>
           </PermissionGate>
           <PermissionGate permissions={['contract:signing-identity:manage']}>
-            <Button icon={<PlusOutlined />} onClick={(event) => openCreate('seal', event.currentTarget)}>新增印章</Button>
+            <Button icon={<PlusOutlined aria-hidden />} onClick={(event) => openCreate('seal', event.currentTarget)}>新增印章</Button>
           </PermissionGate>
         </Space>
         {sectionTitle('entity', '主体')}
@@ -531,7 +531,7 @@ export function SigningIdentityPanel() {
             </Select>
           </div>
           <PermissionGate permissions={['esign:provider-binding:read']}>
-            <Button ref={readyButton} icon={<SafetyCertificateOutlined />} loading={checkingReadiness} disabled={loading || !selectedEntityId || !selectedAuthorizationId || !selectedSealId} onClick={() => void verifyReadiness()}>检查就绪状态</Button>
+            <Button ref={readyButton} icon={<SafetyCertificateOutlined aria-hidden />} loading={checkingReadiness} disabled={loading || !selectedEntityId || !selectedAuthorizationId || !selectedSealId} onClick={() => void verifyReadiness()}>检查就绪状态</Button>
           </PermissionGate>
           <PermissionGate permissions={['esign:provider-binding:manage']}>
             <Button onClick={(event) => openCreate('binding', event.currentTarget)}>配置 eSign 绑定</Button>

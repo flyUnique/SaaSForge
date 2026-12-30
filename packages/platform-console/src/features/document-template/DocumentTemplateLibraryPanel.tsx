@@ -205,7 +205,7 @@ export function DocumentTemplateLibraryPanel() {
       render: (_, template) => (
         <Space wrap size={8}>
           <PermissionGate permissions={[TEMPLATE_MANAGE_PERMISSION]}>
-            <Button icon={<EditOutlined />} disabled={fileBusy} onClick={() => openTemplateModal(template)}>
+            <Button icon={<EditOutlined aria-hidden />} disabled={fileBusy} onClick={() => openTemplateModal(template)}>
               编辑
             </Button>
             <Button
@@ -226,7 +226,7 @@ export function DocumentTemplateLibraryPanel() {
                 cancelText="取消"
                 onConfirm={() => handleRetire(template)}
               >
-                <Button disabled={fileBusy} icon={<StopOutlined />}>停用</Button>
+                <Button disabled={fileBusy} icon={<StopOutlined aria-hidden />}>停用</Button>
               </ActionPopconfirm>
             )}
           </PermissionGate>
@@ -243,7 +243,7 @@ export function DocumentTemplateLibraryPanel() {
                 cancelText="取消"
                 onConfirm={() => handleDelete(template)}
               >
-                <Button danger disabled={fileBusy} icon={<DeleteOutlined />}>删除</Button>
+                <Button danger disabled={fileBusy} icon={<DeleteOutlined aria-hidden />}>删除</Button>
               </ActionPopconfirm>
             </PermissionGate>
           )}
@@ -522,7 +522,7 @@ export function DocumentTemplateLibraryPanel() {
       <ConsolePageHeader title="文档模板"
         description="维护合同、业务单据等通用文档模板及字段映射；合同签署参数仍在合同模板中配置。模板文件与字段映射一起发布。保存修改生成草稿，运行时继续使用已发布版本。"
         primaryAction={<Space wrap>
-          <Button icon={<ReloadOutlined />} onClick={loadTemplates} disabled={saving || replacementLock.pending} loading={loading}>
+          <Button icon={<ReloadOutlined aria-hidden />} onClick={loadTemplates} disabled={saving || replacementLock.pending} loading={loading}>
             刷新
           </Button>
           <PermissionGate permissions={[TEMPLATE_MANAGE_PERMISSION]}>
@@ -535,7 +535,7 @@ export function DocumentTemplateLibraryPanel() {
               disabled={fileBusy}
               onChange={event => replaceSelectedFile(event.currentTarget)}
             />
-            <Button type="primary" icon={<PlusOutlined />} disabled={fileBusy} onClick={openCreateModal}>
+            <Button type="primary" icon={<PlusOutlined aria-hidden />} disabled={fileBusy} onClick={openCreateModal}>
               新增模板
             </Button>
           </PermissionGate>
@@ -617,7 +617,7 @@ export function DocumentTemplateLibraryPanel() {
                   setSelectedFile(null);
                 }}
               >
-                <Button icon={<UploadOutlined />}>选择 DOCX / PDF</Button>
+                <Button icon={<UploadOutlined aria-hidden />}>选择 DOCX / PDF</Button>
               </Upload>
             </Form.Item>
           )}

@@ -11,7 +11,7 @@ it('opens at the last action with ArrowUp, uses standard Menu navigation and res
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 160, height: 32, top: 0, left: 0, right: 160, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
   const select = vi.fn();
   renderWithDesign(<UserMenu label="当前用户" items={[{ key: 'security', label: '账号安全' }, { key: 'password', label: '修改密码' }]} onSelect={select} />);
-  const trigger = screen.getByRole('button', { name: /当前用户/ });
+  const trigger = screen.getByRole('button', { name: '当前用户' });
   trigger.focus();
   await userEvent.keyboard('{ArrowUp}');
   const last = await screen.findByRole('menuitem', { name: '修改密码' });
@@ -28,7 +28,7 @@ it('opens at the last action with ArrowUp, uses standard Menu navigation and res
 it('executes a selected menu action once and closes the portal menu', async () => {
   const select = vi.fn();
   renderWithDesign(<UserMenu label="当前用户" items={[{ key: 'security', label: '账号安全' }]} onSelect={select} />);
-  await userEvent.click(screen.getByRole('button', { name: /当前用户/ }));
+  await userEvent.click(screen.getByRole('button', { name: '当前用户' }));
   await userEvent.click(await screen.findByRole('menuitem', { name: '账号安全' }));
   expect(select).toHaveBeenCalledOnce();
   expect(select).toHaveBeenCalledWith('security');

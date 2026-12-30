@@ -106,7 +106,7 @@ export function WorkflowTemplateImportModal({ onClose, onImported }: Props) {
           field.current?.focus();
         }}
       >
-        <Button disabled={submission.pending} icon={<UploadOutlined />}>选择 JSON 文件</Button>
+        <Button disabled={submission.pending} icon={<UploadOutlined aria-hidden />}>选择 JSON 文件</Button>
       </Upload>
       {reading && <span role="status">正在读取模板文件</span>}
       <Form layout="vertical">

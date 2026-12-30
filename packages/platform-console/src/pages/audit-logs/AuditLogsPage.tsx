@@ -201,7 +201,7 @@ export function AuditLogsPage() {
           </Form.Item>
           <Form.Item>
             <Space wrap>
-              <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>
+              <Button type="primary" htmlType="submit" icon={<SearchOutlined aria-hidden />}>
                 查询
               </Button>
               <Button aria-label="重置" onClick={handleReset}>重置</Button>

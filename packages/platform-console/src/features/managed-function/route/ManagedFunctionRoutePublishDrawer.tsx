@@ -349,7 +349,7 @@ export function ManagedFunctionRoutePublishDrawer({
                   />
                 ))}
                 {canPublish ? (
-                  <Button type="dashed" icon={<PlusOutlined />} onClick={() => add(defaultTargetDraft())} block>
+                  <Button type="dashed" icon={<PlusOutlined aria-hidden />} onClick={() => add(defaultTargetDraft())} block>
                     添加 Target
                   </Button>
                 ) : null}

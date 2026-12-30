@@ -438,7 +438,7 @@ function FileParsingRequestsSession() {
           <Button
             type="link"
             size="small"
-            icon={<EyeOutlined />}
+            icon={<EyeOutlined aria-hidden />}
             disabled={actionKey === `retry:${record.requestId}` || actionKey === `cancel:${record.requestId}`}
             loading={actionKey === `detail:${record.requestId}`}
             onClick={() => void openDetail(record)}
@@ -450,7 +450,7 @@ function FileParsingRequestsSession() {
               <Button
                 type="link"
                 size="small"
-                icon={<SyncOutlined />}
+                icon={<SyncOutlined aria-hidden />}
                 disabled={requestActionLock.pending || loading || actionKey === `detail:${record.requestId}`}
                 loading={actionKey === `retry:${record.requestId}`}
                 onClick={() => void retryRequest(record)}
@@ -465,7 +465,7 @@ function FileParsingRequestsSession() {
                 danger
                 type="link"
                 size="small"
-                icon={<StopOutlined />}
+                icon={<StopOutlined aria-hidden />}
                 disabled={requestActionLock.pending || loading || actionKey === `detail:${record.requestId}`}
                 loading={actionKey === `cancel:${record.requestId}`}
                 onClick={() => void cancelRequest(record)}
@@ -481,7 +481,7 @@ function FileParsingRequestsSession() {
 
   return <>{feedbackError}{(
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <ConsolePageHeader title="文件解析任务" description="查看通用文件解析请求、异步执行状态、安全摘要，并按权限处理候选结果。" primaryAction={<Space wrap><PermissionGate permissions={['file-parsing:request:debug']}><Button type="primary" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>新建解析</Button></PermissionGate></Space>} />
+      <ConsolePageHeader title="文件解析任务" description="查看通用文件解析请求、异步执行状态、安全摘要，并按权限处理候选结果。" primaryAction={<Space wrap><PermissionGate permissions={['file-parsing:request:debug']}><Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => setCreateOpen(true)}>新建解析</Button></PermissionGate></Space>} />
       {canReadRequests ? <>
       <FilterPanel applied={{ 解析配置: filters.profileCode, 关键词: filters.keyword }}
         onClear={filters.keyword || (profiles.length && filters.profileCode !== profiles[0].profileCode) ? handleReset : undefined}
@@ -511,14 +511,14 @@ function FileParsingRequestsSession() {
         </Form.Item>
         <Form.Item>
           <Space>
-            <Button type="primary" htmlType="submit" icon={<SearchOutlined />} disabled={!filters.profileCode && !profiles.length}>
+            <Button type="primary" htmlType="submit" icon={<SearchOutlined aria-hidden />} disabled={!filters.profileCode && !profiles.length}>
               查询
             </Button>
             <Button onClick={handleReset}>
               重置
             </Button>
             <Button
-              icon={<ReloadOutlined />}
+              icon={<ReloadOutlined aria-hidden />}
               disabled={profilesLoading || loading || requestActionLock.pending}
               onClick={reloadRequests}
             >
@@ -578,7 +578,7 @@ function FileParsingRequestsSession() {
         extra={selectedRequest ? (
           <Space>
             <Button
-              icon={<ReloadOutlined />}
+              icon={<ReloadOutlined aria-hidden />}
               disabled={detailBusy || refreshingDetail}
               loading={refreshingDetail}
               onClick={() => void refreshSelectedRequest(selectedRequest.requestId)}
@@ -588,7 +588,7 @@ function FileParsingRequestsSession() {
             {selectedRequest.retryEligible ? (
               <PermissionGate permissions={['file-parsing:request:retry']}>
                 <Button
-                  icon={<SyncOutlined />}
+                  icon={<SyncOutlined aria-hidden />}
                   disabled={detailBusy || detailActionsBlocked}
                   loading={actionKey === `retry:${selectedRequest.requestId}`}
                   onClick={() => void retryRequest(selectedRequest)}
@@ -601,7 +601,7 @@ function FileParsingRequestsSession() {
               <PermissionGate permissions={['file-parsing:request:cancel']}>
                 <Button
                   danger
-                  icon={<StopOutlined />}
+                  icon={<StopOutlined aria-hidden />}
                   disabled={detailBusy || detailActionsBlocked}
                   loading={actionKey === `cancel:${selectedRequest.requestId}`}
                   onClick={() => void cancelRequest(selectedRequest)}

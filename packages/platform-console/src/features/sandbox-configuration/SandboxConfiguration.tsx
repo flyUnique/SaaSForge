@@ -494,7 +494,7 @@ export function SandboxConfiguration() {
                 toolbar={
                   <Space>
                     <Button
-                      icon={<ReloadOutlined />}
+                      icon={<ReloadOutlined aria-hidden />}
                       loading={loading}
                       onClick={load}
                     >
@@ -504,7 +504,7 @@ export function SandboxConfiguration() {
                       <PermissionGate permissions={['sandbox:config:manage']}>
                         <Button
                           type="primary"
-                          icon={<PlusOutlined />}
+                          icon={<PlusOutlined aria-hidden />}
                           onClick={() => openCreate('template')}
                         >
                           新建模板
@@ -532,7 +532,7 @@ export function SandboxConfiguration() {
                 toolbar={
                   <Space>
                     <Button
-                      icon={<ReloadOutlined />}
+                      icon={<ReloadOutlined aria-hidden />}
                       loading={loading}
                       onClick={load}
                     >
@@ -542,7 +542,7 @@ export function SandboxConfiguration() {
                       <PermissionGate permissions={['sandbox:config:manage']}>
                         <Button
                           type="primary"
-                          icon={<PlusOutlined />}
+                          icon={<PlusOutlined aria-hidden />}
                           onClick={() => openCreate('profile')}
                         >
                           新建资源配置
@@ -570,7 +570,7 @@ export function SandboxConfiguration() {
                 toolbar={
                   <Space>
                     <Button
-                      icon={<ReloadOutlined />}
+                      icon={<ReloadOutlined aria-hidden />}
                       loading={loading}
                       onClick={load}
                     >
@@ -580,7 +580,7 @@ export function SandboxConfiguration() {
                       <PermissionGate permissions={['sandbox:config:manage']}>
                         <Button
                           type="primary"
-                          icon={<PlusOutlined />}
+                          icon={<PlusOutlined aria-hidden />}
                           onClick={() => openCreate('providerRoute')}
                         >
                           新建执行路由
@@ -1250,7 +1250,7 @@ function actionButtons(
         <Button
           type="link"
           size="small"
-          icon={<EditOutlined />}
+          icon={<EditOutlined aria-hidden />}
           onClick={onEdit}
         >
           {canManage ? '编辑' : '查看'}

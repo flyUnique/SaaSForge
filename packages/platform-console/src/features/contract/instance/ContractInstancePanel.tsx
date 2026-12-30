@@ -248,7 +248,7 @@ export function ContractInstancePanel() {
         title="实例列表" ariaLabel="合同实例列表" columns={columns} dataSource={page.items}
         loading={loading} error={error} onRetry={() => void load()}
         emptyText="暂无合同实例" hasActiveFilters={Object.values(filters).some(Boolean)} onClearFilters={resetFilters}
-        toolbar={<Button icon={<ReloadOutlined />} disabled={saving} loading={loading} onClick={() => void load()}>刷新</Button>}
+        toolbar={<Button icon={<ReloadOutlined aria-hidden />} disabled={saving} loading={loading} onClick={() => void load()}>刷新</Button>}
         pagination={{ pageNo: page.pageNo, pageSize: page.pageSize, total: page.total, onChange: onTablePageChange }} />
     </Space>
 

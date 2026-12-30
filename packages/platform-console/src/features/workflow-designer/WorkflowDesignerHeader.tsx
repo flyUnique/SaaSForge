@@ -80,17 +80,17 @@ export function WorkflowDesignerHeader({
           {isDraft ? (
             <>
               {editable && <Button disabled={busy} onClick={onConnect}>添加连线</Button>}
-              <Button icon={<CheckCircleOutlined />} loading={validating} disabled={busy} onClick={onCheck}>检查问题</Button>
+              <Button icon={<CheckCircleOutlined aria-hidden />} loading={validating} disabled={busy} onClick={onCheck}>检查问题</Button>
               <PermissionGate permissions={['workflow:template:edit']}>
-                <Button icon={<SaveOutlined />} loading={saving} disabled={busy || !editable} onClick={onSave}>保存草稿</Button>
+                <Button icon={<SaveOutlined aria-hidden />} loading={saving} disabled={busy || !editable} onClick={onSave}>保存草稿</Button>
               </PermissionGate>
               <PermissionGate permissions={['workflow:template:publish']}>
-                <Button type="primary" icon={<UploadOutlined />} loading={publishing && !publishCandidate} disabled={busy} onClick={onPreparePublish}>发布版本</Button>
+                <Button type="primary" icon={<UploadOutlined aria-hidden />} loading={publishing && !publishCandidate} disabled={busy} onClick={onPreparePublish}>发布版本</Button>
               </PermissionGate>
             </>
           ) : (
             <PermissionGate permissions={['workflow:template:edit']}>
-              <Button type="primary" icon={<CopyOutlined />} loading={copying} disabled={busy} onClick={onCopy}>创建新版本</Button>
+              <Button type="primary" icon={<CopyOutlined aria-hidden />} loading={copying} disabled={busy} onClick={onCopy}>创建新版本</Button>
             </PermissionGate>
           )}
         </div>

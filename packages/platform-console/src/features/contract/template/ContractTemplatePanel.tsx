@@ -1130,9 +1130,9 @@ export function ContractTemplatePanel() {
         title="合同业务模板"
         loading={loading && !templates.length}
         extra={<Space wrap>
-          <Button icon={<ReloadOutlined />} onClick={() => void load()}>刷新</Button>
+          <Button icon={<ReloadOutlined aria-hidden />} onClick={() => void load()}>刷新</Button>
           <PermissionGate permissions={['contract:template:manage']}>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => openTemplateForm()}>新增模板</Button>
+            <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => openTemplateForm()}>新增模板</Button>
           </PermissionGate>
         </Space>}
       >
@@ -1189,7 +1189,7 @@ export function ContractTemplatePanel() {
           {versionError && <Alert type="error" showIcon message={versionError} style={{ marginBottom: 16 }} />}
           {['DRAFT', 'VALIDATED'].includes(selectedVersion.status) ? draftEditor(selectedVersion) : publishedDetail(selectedVersion)}
         </ManagementWorkspace> : !versionListError && <DataTableShell recordLayout={{ title: 'versionName', status: 'status' }} title="版本列表" ariaLabel="合同版本列表" loading={drawerLoading}
-          toolbar={canManage && !drawerLoading && <Button ref={element => { versionEntries.current.new = element; }} icon={<PlusOutlined />} disabled={saving} onClick={() => { versionOrigin.current = 'new'; void createDraft(); }}>新建草稿版本</Button>}
+          toolbar={canManage && !drawerLoading && <Button ref={element => { versionEntries.current.new = element; }} icon={<PlusOutlined aria-hidden />} disabled={saving} onClick={() => { versionOrigin.current = 'new'; void createDraft(); }}>新建草稿版本</Button>}
           dataSource={versions} pagination={versionPage.total > 10 ? {
             ...versionPage, onChange: (pageNo, pageSize) => {
               if (selectedTemplate && !saving) void openVersions(selectedTemplate, { pageNo, pageSize }, true);
@@ -1282,7 +1282,7 @@ export function ContractTemplatePanel() {
         ) : null}
         <Space wrap>
           <Button
-            icon={<ReloadOutlined />}
+            icon={<ReloadOutlined aria-hidden />}
             loading={run.refreshing}
             onClick={() => void refreshDebugInstance(createResult.contractInstanceId)}
           >

@@ -154,7 +154,7 @@ export function UserMenu({ label, items, onSelect, compact = false, tenantSelect
       aria-label={compact ? `打开用户菜单${typeof label === 'string' ? `：${label}` : ''}` : undefined}
       title={typeof label === 'string' ? label : undefined}
       aria-haspopup="menu" aria-controls={open ? id : undefined} aria-expanded={open}
-      icon={<UserOutlined />} onKeyDown={event => {
+      icon={<UserOutlined aria-hidden />} onKeyDown={event => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
           const enabledItems = menuItems.filter(item => !item.disabled);

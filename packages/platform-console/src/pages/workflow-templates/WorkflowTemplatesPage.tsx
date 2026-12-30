@@ -275,8 +275,8 @@ export function WorkflowTemplatesPage() {
         primaryAction={
           <PermissionGate permissions={['workflow:template:edit']}>
             <Space wrap>
-              <Button type="primary" icon={<PlusOutlined />} onClick={openCreateModal}>新增模板</Button>
-              <Button icon={<ImportOutlined />} onClick={() => setImportModalOpen(true)}>导入模板</Button>
+              <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={openCreateModal}>新增模板</Button>
+              <Button icon={<ImportOutlined aria-hidden />} onClick={() => setImportModalOpen(true)}>导入模板</Button>
             </Space>
           </PermissionGate>
         }

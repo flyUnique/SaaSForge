@@ -200,3 +200,42 @@ for (const tenant of ['演示租户', '协作组织']) {
     });
   }
 }
+
+test('窄屏通过键盘展开筛选、提交和重置，查询和刷新按钮读出中文名称，收起后焦点可见', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const main = page.locator('main');
+  const panel = main.locator('.console-filter-panel:visible');
+  const trigger = panel.getByRole('button', { name: /筛选条件/ });
+  for (const path of [
+    '/platform/scheduled-tasks',
+    '/platform/workflow-templates',
+    '/platform/workflow-runs',
+    '/platform/compliance',
+    '/platform/async-jobs',
+    '/platform/file-parsing/requests',
+    '/platform/ai/invocations'
+  ]) {
+    await test.step(path, async () => {
+      await openMenu(page, path, 'drawerSearch');
+      await trigger.press('Space');
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      const query = panel.locator('button[type="submit"]');
+      await expect(query).toBeEnabled();
+      await expect.soft(query, path).toHaveAccessibleName('查询', { timeout: 1500 });
+      const refresh = panel.locator('button').filter({ hasText: /^刷新$/ });
+      if (await refresh.count()) await expect.soft(refresh, path).toHaveAccessibleName('刷新', { timeout: 1500 });
+      // Reproduce scrolling down through a filter that is taller than the viewport.
+      await query.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+      await query.press('Enter');
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await expect(trigger).toBeFocused();
+      await expect(trigger).toBeInViewport({ ratio: 1 });
+      await trigger.press('Enter');
+      const reset = panel.getByRole('button', { name: '重置', exact: true });
+      await reset.press('Enter');
+      await expect(reset).toBeFocused();
+      await expect(reset).toBeInViewport();
+      await trigger.click();
+    });
+  }
+});

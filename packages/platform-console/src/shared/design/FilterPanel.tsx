@@ -1,6 +1,7 @@
 import { Button, Collapse, ConfigProvider, Form, Tag, theme } from 'antd';
 import { useRef, useState, type ReactNode } from 'react';
 import { useMediaQuery } from '../hooks/useMediaQuery';
+import { restoreOverlayFocus } from '../utils/overlayFocus';
 import './FilterPanel.css';
 
 type FilterPanelProps = {
@@ -24,7 +25,8 @@ export function FilterPanel({ children, label = '筛选条件', applied, onClear
   function focusFilters() {
     const target = root.current?.querySelector<HTMLElement>(mobile
       ? '.ant-collapse-header' : 'input:not(:disabled):not([type="hidden"]), button:not(:disabled)');
-    target?.focus({ preventScroll: true });
+    // A tall filter can leave its collapsed heading above the viewport.
+    restoreOverlayFocus(() => target);
   }
 
   function collapse() {
