@@ -7,6 +7,7 @@ import { createRetention } from './retention';
 import { createManagedFunctions } from './managedFunctions';
 import { createSandbox } from './sandbox';
 import { createSandboxCatalog, createSandboxConfig } from './sandboxConfig';
+import { createContractReleases } from './contractReleases';
 import { createContractApplication, createContracts } from './contracts';
 import { createDocumentReleases } from './documentReleases';
 import { createDocumentApplication, createDocuments } from './documents';
@@ -186,6 +187,7 @@ function createSession(tenantId: string) {
             createWorkflowReleases(workflow, canPublish),
             createParseProfileReleases(parseProfiles, canPublish),
             documentReleases,
+            createContractReleases(contractApp, contracts, documentReleases, canPublish, consoleApp.appCode),
             notifications.releases,
             createPromptReleases(ai, permissionsFor, canPublish)
           ]

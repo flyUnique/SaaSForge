@@ -45,6 +45,7 @@ export function EnvironmentBindingEditor({ installationId, installation, install
   const [bindingsLoaded, setBindingsLoaded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [bindingChanged, setBindingChanged] = useState(false);
+  const [targetUnavailable, setTargetUnavailable] = useState(false);
   const [state, setState] = useState<InstallationState>('RECEIVED');
   const [running, setRunning] = useState<'preflight' | 'binding' | 'install'>();
   const [error, setError] = useState<string>();
@@ -131,7 +132,7 @@ export function EnvironmentBindingEditor({ installationId, installation, install
   }, [canReadBindings, canBind, canInstallPermission, installation?.state, installationId, needsBindings]);
 
   function saveBinding(trigger: HTMLElement) {
-    if (!canBind || !canReadBindings || !editing || running) return;
+    if (!canBind || !canReadBindings || !editing || running || targetUnavailable) return;
     const sequence = requestSeq.current;
     return saveBindingLock.run(async () => {
       if (sequence !== requestSeq.current) return;
@@ -210,7 +211,7 @@ export function EnvironmentBindingEditor({ installationId, installation, install
       </Form.Item>
       {selectedLogicalKey && selectedKind && <Form.Item name="value" label="目标资源" rules={[{ required: true, message: '请选择符合要求的目标资源' }]}>
         <TypedEnvironmentBindingPicker key={`${installationId}:${selectedLogicalKey}`} installationId={installationId}
-          logicalKey={selectedLogicalKey} kind={selectedKind} disabled={saveBindingLock.pending} />
+          logicalKey={selectedLogicalKey} kind={selectedKind} onUnavailableChange={setTargetUnavailable} disabled={saveBindingLock.pending} />
       </Form.Item>}
       {!requirements && <Alert type="warning" showIcon message="依赖目录尚未加载，请刷新安装记录后继续。" />}
     </Form>}
@@ -229,7 +230,7 @@ export function EnvironmentBindingEditor({ installationId, installation, install
         setEditing(true);
         setFocus({ target: current ? 'value' : 'logicalKey', trigger: event.currentTarget });
       }}>修改环境绑定</Button>}
-      {editing && canBind && canReadBindings && <Button type="primary" loading={saveBindingLock.pending} onClick={(event) => void saveBinding(event.currentTarget)}>保存绑定修订</Button>}
+      {editing && canBind && canReadBindings && <Button type="primary" disabled={targetUnavailable || Boolean(running)} loading={saveBindingLock.pending} onClick={(event) => void saveBinding(event.currentTarget)}>保存绑定修订</Button>}
       {editing && <Button aria-label="取消" disabled={saveBindingLock.pending} onClick={(event) => {
         setEditing(false);
         setFocus({ target: 'edit', trigger: event.currentTarget });
@@ -338,6 +339,8 @@ function issueDescription(code: string) {
     AGENT_RELEASE_TARGET_INVALID: 'Agent 版本未通过目标检查。请确认绑定的是部署模型，并核对目标定义和引用版本。',
     AI_PROMPT_TARGET_INVALID: '提示词版本未通过目标检查。请确认绑定的是部署模型，并核对输出额度和所需权限。',
     RELEASE_TARGET_MODEL_UNAVAILABLE: '目标模型不可用。请核对模型权限、输入类型和额度，重新选择可用模型。',
+    RELEASE_TARGET_SIGNING_CHANGED: '签署资源已修改，请重新选择并保存绑定修订后再预检。',
+    RELEASE_TARGET_SIGNING_UNAVAILABLE: '签署资源已停用、授权已失效或不再满足要求，请重新绑定后再预检。',
     RELEASE_TARGET_MODEL_CHANGED: '目标模型配置已变化，请重新选择模型并保存绑定修订后再预检。',
     SANDBOX_ROUTE_BINDING_UNAVAILABLE: '沙箱执行路由或关联模板已变化，请重新选择路由并保存绑定修订。',
     DATA_SOURCE_CONFIG_REVISION_DRIFT: '数据源的固定配置与目标服务当前配置不一致，请确认目标连接配置后重新固定配置。',

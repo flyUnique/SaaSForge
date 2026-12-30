@@ -1,3 +1,4 @@
+import { boundValues, dependencyOrder } from './portableResources';
 import type { Enqueue } from './operations';
 import { digest, type ReleaseBundle, type createReleaseCatalog } from './releaseCatalog';
 import { advance, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
@@ -52,7 +53,10 @@ export function receive(
     if (!binding) return 'BINDING_REQUIRED';
     // A data source uses a sealed configuration revision, checked by its own candidate review.
     if (requirement.kind === 'EXCHANGE_DATA_SOURCE') return;
-    if (candidateFor(requirement, binding.value)?.targetConfigRevision === binding.targetConfigRevision) return;
+    const selected = candidateFor(requirement, binding.value);
+    if (selected?.targetConfigRevision === binding.targetConfigRevision) return;
+    if (requirement.kind.startsWith('SIGNING_'))
+      return selected ? 'RELEASE_TARGET_SIGNING_CHANGED' : 'RELEASE_TARGET_SIGNING_UNAVAILABLE';
     if (requirement.kind === 'MODEL_PROFILE') return 'RELEASE_TARGET_MODEL_CHANGED';
     return requirement.kind === 'SANDBOX_ROUTE'
       ? 'SANDBOX_ROUTE_BINDING_UNAVAILABLE'
@@ -273,8 +277,13 @@ export function receive(
       const invalid = invalidModelTargets(true);
       const failed = invalid.length > 0;
       if (!failed && !hasSuccessfulSteps) {
-        for (const item of prepared) {
-          const id = catalog.sealCandidate(item.source, item.inputJson);
+        for (const item of dependencyOrder(prepared)) {
+          const id = await catalog.sealCandidate(item.source, item.inputJson, {
+            bindings: boundValues(item, bindings),
+            dependencies: item.dependencies.map((ref) =>
+              record(prepared, (child) => child.source.portableDigest === ref.portableDigest)
+            )
+          });
           if (id) item.versionId = id;
         }
       }

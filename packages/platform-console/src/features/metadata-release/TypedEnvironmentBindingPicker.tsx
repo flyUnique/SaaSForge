@@ -7,9 +7,10 @@ import type { EnvironmentBindingValue } from '../../shared/api/metadataBindingCo
 
 type CandidateFocus = { trigger: HTMLElement; firstAdded?: number };
 
-export function TypedEnvironmentBindingPicker({ id, installationId, logicalKey, kind, value, disabled, onChange }: {
+export function TypedEnvironmentBindingPicker({ id, installationId, logicalKey, kind, value, disabled, onChange, onUnavailableChange }: {
   id?: string; installationId: string; logicalKey: string; kind: string; value?: EnvironmentBindingValue; disabled?: boolean;
   onChange?: (value: EnvironmentBindingValue) => void;
+  onUnavailableChange?: (unavailable: boolean) => void;
 }) {
   const [items, setItems] = useState<EnvironmentBindingCandidate[]>([]);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
@@ -57,6 +58,13 @@ export function TypedEnvironmentBindingPicker({ id, installationId, logicalKey, 
     void load(0, '');
   }, [load]);
   const selected = value ? JSON.stringify(value) : undefined;
+  // A persisted binding can disappear after a permission change, search or refresh.
+  // Leave an untouched required field to the form's existing validation and focus handling.
+  const unavailable = Boolean(selected && !items.some(item => JSON.stringify(item.value) === selected));
+  useLayoutEffect(() => {
+    onUnavailableChange?.(unavailable);
+    return () => onUnavailableChange?.(false);
+  }, [onUnavailableChange, unavailable]);
   return <Space direction="vertical" size="small" style={{ width: '100%' }}>
     <Input.Search id={id} aria-label="搜索目标候选" value={search} maxLength={256} allowClear disabled={disabled}
       placeholder="搜索目标资源" onChange={(event) => setSearch(event.target.value)} onSearch={(query, event) => { event?.preventDefault(); void load(0, query); }} enterButton="搜索" />
@@ -75,6 +83,7 @@ export function TypedEnvironmentBindingPicker({ id, installationId, logicalKey, 
       {nextOffset != null && <Button disabled={disabled || loading}
         onClick={(event) => void load(nextOffset, applied, { trigger: event.currentTarget, firstAdded: items.length })}>加载更多候选</Button>}
     </Space>
-    {value && <Typography.Text type="secondary">已选择目标资源，保存时将再次校验权限和配置修订。</Typography.Text>}
+    {!loading && unavailable && <Typography.Text type="warning" role="status">当前候选中没有已选资源，请调整筛选、加载更多或重新选择。</Typography.Text>}
+    {value && !unavailable && <Typography.Text type="secondary">已选择目标资源，保存时将再次校验权限和配置修订。</Typography.Text>}
   </Space>;
 }

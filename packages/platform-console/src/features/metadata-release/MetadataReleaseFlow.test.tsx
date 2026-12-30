@@ -319,8 +319,14 @@ describe('metadata release target flow', () => {
     await userEvent.click(screen.getByRole('button', { name: '修改环境绑定' }));
     const candidate = await screen.findByRole('radio', { name: '当前数据源配置' });
     expect(candidate).not.toBeChecked();
+    const save = screen.getByRole('button', { name: '保存绑定修订' });
+    expect(save).toBeDisabled();
+    expect(screen.getByText(/当前候选中没有已选资源/)).toBeVisible();
+    await userEvent.click(save);
+    expect(api.saveEnvironmentBinding).not.toHaveBeenCalled();
     await userEvent.click(candidate);
     expect(candidate).toBeChecked();
+    expect(save).toBeEnabled();
     await userEvent.click(screen.getByRole('button', { name: '保存绑定修订' }));
     await waitFor(() => expect(api.saveEnvironmentBinding).toHaveBeenCalledWith('701', { logicalKey: 'finance-db', value: next, expectedRevision: '3' }));
   });
@@ -383,12 +389,16 @@ describe('metadata release target flow', () => {
     ['AGENT_RELEASE_TARGET_INVALID', 'Agent 版本未通过目标检查'],
     ['AI_PROMPT_TARGET_INVALID', '提示词版本未通过目标检查'],
     ['RELEASE_TARGET_MODEL_UNAVAILABLE', '目标模型不可用'],
-    ['RELEASE_TARGET_MODEL_CHANGED', '目标模型配置已变化']
-  ])('explains blocked model validation for %s without losing the original issue', async (code, message) => {
+    ['RELEASE_TARGET_MODEL_CHANGED', '目标模型配置已变化'],
+    ['RELEASE_TARGET_SIGNING_CHANGED', '签署资源已修改'],
+    ['RELEASE_TARGET_SIGNING_UNAVAILABLE', '签署资源已停用、授权已失效或不再满足要求']
+  ])('explains blocked resource validation for %s without losing the original issue', async (code, message) => {
+    const signing = code.startsWith('RELEASE_TARGET_SIGNING_');
+    const logicalKey = signing ? 'signing.seal.0' : 'model';
     const result = preflight('BLOCKED', '5');
-    result.validationReport.issues = [{ code, resourceKey: 'model', fieldPath: '$.payload' }];
+    result.validationReport.issues = [{ code, resourceKey: logicalKey, fieldPath: '$.payload' }];
     api.preflightInstallation.mockResolvedValue(result);
-    renderWithAuth(<EnvironmentBindingEditor installationId="701" requirements={[{ logicalKey: 'model', kind: 'MODEL_PROFILE' }]} />, setupPermissions());
+    renderWithAuth(<EnvironmentBindingEditor installationId="701" requirements={[{ logicalKey, kind: signing ? 'SIGNING_SEAL' : 'MODEL_PROFILE' }]} />, setupPermissions());
     await userEvent.click(await screen.findByRole('button', { name: '重新预检' }));
     expect(await screen.findByText(new RegExp(message))).toBeVisible();
     expect(screen.getByRole('button', { name: '开始安装' })).toBeDisabled();

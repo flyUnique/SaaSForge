@@ -4,7 +4,7 @@ import type {
 } from '../../../packages/platform-console/src/shared/api/metadataApplicationApi';
 import { sandboxKind } from './sandboxReleases';
 
-const enabledOnPublish = new Set(['WORKFLOW_TEMPLATE', 'FILE_PARSE_PROFILE', 'DOCUMENT_TEMPLATE']);
+const enabledOnPublish = new Set(['WORKFLOW_TEMPLATE', 'FILE_PARSE_PROFILE', 'DOCUMENT_TEMPLATE', 'CONTRACT_TEMPLATE']);
 const enabledTypes = new Set([
   'AGENT_CAPABILITY',
   'AGENT_SKILL_RELEASE',

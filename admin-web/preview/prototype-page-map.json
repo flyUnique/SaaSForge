@@ -183,7 +183,8 @@
         "contractTemplates.spec.ts",
         "contractIdentity.spec.ts",
         "contractSign.spec.ts",
-        "contractSigners.spec.ts"
+        "contractSigners.spec.ts",
+        "templateReleases.spec.ts"
       ]
     },
     {
@@ -357,7 +358,8 @@
       "rendering": "production-component",
       "tests": [
         "documents.spec.ts",
-        "contracts.spec.ts"
+        "contracts.spec.ts",
+        "templateReleases.spec.ts"
       ]
     },
     {
@@ -511,6 +513,7 @@
       "rendering": "production-component",
       "tests": [
         "releases.spec.ts",
+        "templateReleases.spec.ts",
         "linkedTabs.spec.ts"
       ]
     },
@@ -522,6 +525,7 @@
       "rendering": "production-component",
       "tests": [
         "releases.spec.ts",
+        "templateReleases.spec.ts",
         "linkedTabs.spec.ts"
       ]
     },

@@ -5,7 +5,7 @@ import type {
   ReleaseRootInput
 } from '../../../packages/platform-console/src/shared/api/metadataReleaseApi';
 import type { TenantContext } from '../../src/shared/api/authTypes';
-import { contentDigest, MockFailure, type Fields } from './runtime';
+import { contentDigest, MockFailure, record, type Fields } from './runtime';
 
 export type Requirement = PortableArtifact['environmentRequirements'][number] & { sourceResourceCode?: string };
 export type ReleaseSource = {
@@ -33,14 +33,18 @@ export type PlannedWithdrawal = (resourceType: string, versionId: unknown) => bo
 export type Publication = (resolve: ResolveVersion) => {
   versionId: string;
   restore: () => void;
-  verifyRestore?: (withdraws?: PlannedWithdrawal, committing?: boolean) => void;
+  verifyRestore?: (withdraws?: PlannedWithdrawal, committing?: boolean) => void | Promise<void>;
+};
+export type InstallationInput = {
+  bindings: Fields[];
+  dependencies: { source: ArtifactRef; versionId: string }[];
 };
 export type ReleasePort = {
   types: readonly string[];
   canRead?: (scope: string) => boolean;
   sources: (type: string, scope: string, label: string) => ReleaseSource[];
   exportVersion: (root: ReleaseRootInput) => ReleaseSnapshot | Promise<ReleaseSnapshot>;
-  sealCandidate?: (ref: ArtifactRef, inputJson: string) => string;
+  sealCandidate?: (ref: ArtifactRef, inputJson: string, material: InstallationInput) => string | Promise<string>;
   bindingCandidates?: (requirement: Requirement) => EnvironmentBindingCandidate[] | undefined;
   local: (ref: ArtifactRef, bindings?: Fields[]) => Head | undefined;
   publication: (
@@ -53,6 +57,47 @@ export type ReleasePort = {
 };
 
 export const digest = async (value: unknown) => (await contentDigest(value)).slice(7);
+
+export async function snapshotReference(
+  key: ArtifactRef['key'],
+  originDomain: string,
+  snapshot: ReleaseSnapshot
+): Promise<ArtifactRef> {
+  return {
+    key,
+    originDomain,
+    version: snapshot.version,
+    portableDigest: await digest({ key, originDomain, ...snapshot })
+  };
+}
+
+export function boundValues(entry: { bindingKeys: string[] }, bindings: Fields[]) {
+  return entry.bindingKeys.map((key) => record(bindings, (b) => b.logicalKey === key).value as Fields);
+}
+
+// Both installation and publication must resolve a child before its parent.
+export function dependencyOrder<T extends { source: ArtifactRef; dependencies: ArtifactRef[] }>(prepared: T[]) {
+  const byDigest = new Map(prepared.map((item) => [item.source.portableDigest, item]));
+  const ordered: T[] = [];
+  const visited = new Set<string>();
+  const pending = new Set<string>();
+  function visit(entry: T) {
+    const key = entry.source.portableDigest;
+    if (visited.has(key)) return;
+    if (pending.has(key)) throw new MockFailure('发布包存在循环依赖', 409);
+    pending.add(key);
+    for (const ref of entry.dependencies) {
+      const child = byDigest.get(ref.portableDigest);
+      if (!child) throw new MockFailure('依赖版本不在当前安装包中', 409);
+      visit(child);
+    }
+    pending.delete(key);
+    visited.add(key);
+    ordered.push(entry);
+  }
+  prepared.forEach(visit);
+  return ordered;
+}
 
 // Slot names are local to one version. Only the owner binding is shared across its dependency graph.
 export async function requirementsFor(ref: ArtifactRef, snapshot: ReleaseSnapshot): Promise<Requirement[]> {

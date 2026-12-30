@@ -165,7 +165,7 @@ it('reserves a hidden installation version in the right App and detects a later 
   const ref = { key, version, originDomain, portableDigest: 'approval' };
   expect(capabilities).toMatchObject([{ kind: 'WORKFLOW_RUNTIME', code: 'GRAPH', contractVersion: '1' }]);
   expect(JSON.parse(payloadJson)).toMatchObject({ flowName: '申请审批', nodes: local.shared[0].nodes });
-  const id = releases.sealCandidate!(ref, payloadJson);
+  const id = await releases.sealCandidate!(ref, payloadJson, { bindings: [], dependencies: [] });
   const publish = () => releases.publication(ref, payloadJson, [], true, id);
   expect(publish()).toBeTypeOf('function');
   expect(peer.templates().find((row) => row.id === id)).toBeUndefined();

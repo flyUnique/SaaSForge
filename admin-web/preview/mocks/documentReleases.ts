@@ -164,5 +164,29 @@ export function createDocumentReleases(
       };
     };
   };
-  return { types: [type], canRead, sources, exportVersion, local, sealCandidate, publication, publicationById };
+  function candidatePin(ref: ArtifactRef, id: string, mappingCode: string) {
+    const candidate = snapshots.get(id),
+      entry = sealed.get(id);
+    if (
+      !candidate ||
+      !entry ||
+      entry.source !== ref.portableDigest ||
+      entry.baseline !== local(ref).state ||
+      candidate.status !== 'ACTIVE'
+    )
+      throw new MockFailure('合同依赖的文档候选不可用', 409);
+    const mapping = record(candidate.mappings, (m) => m.mappingCode === mappingCode && m.status === 'ACTIVE');
+    return { documentTemplateId: candidate.id, documentRevisionId: id, documentMappingId: String(mapping.id) };
+  }
+  return {
+    types: [type],
+    canRead,
+    sources,
+    exportVersion,
+    local,
+    sealCandidate,
+    publication,
+    publicationById,
+    candidatePin
+  };
 }

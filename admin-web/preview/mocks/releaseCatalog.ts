@@ -11,6 +11,8 @@ import type { TenantContext } from '../../src/shared/api/authTypes';
 import { keywordMatches, MockFailure, pageOf, record, type DemoRequest, type Fields } from './runtime';
 import {
   digest,
+  snapshotReference,
+  type InstallationInput,
   releasePorts,
   requirementsFor,
   tenantCandidates,
@@ -29,7 +31,6 @@ const biTypes = {
   BI_DASHBOARD: 'dashboard'
 } as const;
 const templates: Record<string, string> = {
-  CONTRACT_TEMPLATE: 'SERVICE',
   IAM_INITIALIZATION_TEMPLATE: 'standard'
 };
 const types = [
@@ -58,7 +59,7 @@ const canExport = (status: string) =>
 function descriptor(resourceType: string) {
   const shared = /^(AGENT_|WORKFLOW_|EXCHANGE_|MESSAGE_|AI_)/.test(resourceType);
   const native =
-    ['REPORT_VERSION', 'WORKFLOW_TEMPLATE', 'DOCUMENT_TEMPLATE'].includes(resourceType) ||
+    ['REPORT_VERSION', 'WORKFLOW_TEMPLATE', 'DOCUMENT_TEMPLATE', 'CONTRACT_TEMPLATE'].includes(resourceType) ||
     resourceType.startsWith('EXCHANGE_');
   return {
     resourceType,
@@ -173,9 +174,9 @@ export function createReleaseCatalog(
           ? sandbox?.exportVersion(key.resourceType, key.metadataScope, key.resourceCode, localVersionId)
           : undefined;
       if (snapshot) {
-        const portableDigest = await digest({ key, originDomain, ...snapshot });
-        fixed.set(portableDigest, snapshot);
-        return { key, version: snapshot.version, originDomain, portableDigest };
+        const ref = await snapshotReference(key, originDomain, snapshot);
+        fixed.set(ref.portableDigest, snapshot);
+        return ref;
       }
       return {
         key,
@@ -311,8 +312,8 @@ export function createReleaseCatalog(
     build,
     local,
     publication,
-    sealCandidate(ref: ArtifactRef, inputJson: string) {
-      return ports.get(ref.key.resourceType)?.sealCandidate?.(ref, inputJson);
+    sealCandidate(ref: ArtifactRef, inputJson: string, material: InstallationInput) {
+      return ports.get(ref.key.resourceType)?.sealCandidate?.(ref, inputJson, material);
     },
     bindingCandidates(requirement: Requirement) {
       if (requirement.kind === 'TENANT') return tenantCandidates(tenant(), requirement);

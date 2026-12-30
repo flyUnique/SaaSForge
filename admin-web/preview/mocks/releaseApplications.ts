@@ -2,7 +2,7 @@ import {
   applicationResourceIdentity,
   type ApplicationResourceKey
 } from '../../../packages/platform-console/src/shared/api/metadataApplicationApi';
-import type { PlannedWithdrawal, Publication } from './portableResources';
+import { boundValues, dependencyOrder, type PlannedWithdrawal, type Publication } from './portableResources';
 import { releaseRuntimeImpact } from './releaseRuntimeImpact';
 import type { Installation } from './releaseInstallation';
 import { digest, type createReleaseCatalog } from './releaseCatalog';
@@ -28,30 +28,11 @@ async function head(entry: Prepared, local: Local) {
   };
 }
 
-function boundValues(entry: Prepared, bindings: Fields[]) {
-  return entry.bindingKeys.map((key) => record(bindings, (b) => b.logicalKey === key).value as Fields);
-}
-
 // Validate every target first. Generate versions only after the operator confirms the whole plan.
 async function prepare(catalog: Catalog, prepared: Prepared[], bindings: Fields[]) {
-  const byDigest = new Map(prepared.map((item) => [item.source.portableDigest, item]));
   const changing = new Set<string>();
-  const visited = new Set<string>();
   const changes = [];
-  function visit(entry: Prepared) {
-    const key = entry.source.portableDigest;
-    if (visited.has(key)) return;
-    visited.add(key);
-    for (const dependency of entry.dependencies) {
-      const child = byDigest.get(dependency.portableDigest);
-      if (!child) throw new MockFailure('依赖版本不在当前安装包中', 409);
-      visit(child);
-    }
-    ordered.push(entry);
-  }
-  const ordered: Prepared[] = [];
-  prepared.forEach(visit);
-  for (const entry of ordered) {
+  for (const entry of dependencyOrder(prepared)) {
     const { source, versionId, contentDigest, bindingDigest } = entry;
     const targets = boundValues(entry, bindings);
     const current = catalog.local(source, targets);
@@ -170,7 +151,7 @@ export function createApplications(installations: Installation[], catalog: Catal
       const writes = restorations.get(revertsApplicationId) ?? [];
       const withdraws: PlannedWithdrawal = (type, id) =>
         writes.some((write) => write.resourceType === type && write.versionId === id);
-      for (const write of writes) write.verifyRestore?.(withdraws, !action.endsWith('previews'));
+      for (const write of writes) await write.verifyRestore?.(withdraws, !action.endsWith('previews'));
     }
     const changes = revertsApplicationId ? [] : await prepare(catalog, prepared, bindings);
     const original = revertsApplicationId ? entries[0].current.items : [];

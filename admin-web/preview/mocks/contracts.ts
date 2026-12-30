@@ -100,6 +100,10 @@ function initialVersion() {
   };
 }
 
+export function contractHeading({ templateCode, templateName, bizScene, description }: Fields) {
+  return { templateCode, templateName, bizScene, description: description ?? null };
+}
+
 /** Templates, signing identities and eSign bindings are maintained by the App. */
 export function createContractApplication(appId: string) {
   const signing = createSigning();
@@ -142,10 +146,33 @@ export function createContractApplication(appId: string) {
     signer: signing.directory.signers[0],
     sealProfileId: signing.directory.seals[0].id
   });
-  return { appId, templates, versions, signing, original, originalTitle, sample, next };
+  const headings = new Map([[String(original.id), contractHeading(templates[0])]]);
+  // Installation reserves a business version but keeps its candidate out of the ordinary version list.
+  const reserved = new Map<string, number>();
+  function nextBusinessVersion(templateId: string) {
+    return String(
+      Math.max(
+        reserved.get(templateId) ?? 0,
+        ...versions.filter((v) => v.templateId === templateId).map((v) => Number(v.versionNo))
+      ) + 1
+    );
+  }
+  return {
+    appId,
+    templates,
+    versions,
+    signing,
+    original,
+    originalTitle,
+    sample,
+    next,
+    headings,
+    reserved,
+    nextBusinessVersion
+  };
 }
 
-type ContractApplication = ReturnType<typeof createContractApplication>;
+export type ContractApplication = ReturnType<typeof createContractApplication>;
 
 export function createContracts(
   tenantId: string,
@@ -199,6 +226,8 @@ export function createContracts(
       updatedAt: now(),
       versionNo: nextRevision(String(template.versionNo))
     });
+    if (!application.headings.has(String(selected.id)))
+      application.headings.set(String(selected.id), contractHeading(template));
     return selected;
   }
   function history(request: DemoRequest, template: Fields) {
@@ -238,7 +267,7 @@ export function createContracts(
     const list = byTemplate(template.id);
     if (!versionId && method === 'GET') return pageOf(list, params);
     if (!versionId && method === 'POST') {
-      const versionNo = String(Math.max(0, ...list.map((item) => Number(item.versionNo))) + 1);
+      const versionNo = application.nextBusinessVersion(String(template.id));
       const source = list.find((item) => item.id === template.currentPublishedVersionId) ?? list[0];
       const base = source
         ? structuredClone(source)
@@ -397,7 +426,13 @@ export function createContracts(
   }
   const referencesMapping = (templateId: string, mappingId: string) =>
     versions.some((version) => version.documentTemplateId === templateId && version.documentMappingId === mappingId);
-  return { handle, close: invitations.close, referencesMapping };
+  return {
+    handle,
+    close: invitations.close,
+    referencesMapping,
+    publish,
+    publishedSnapshot: previews.publishedSnapshot
+  };
 }
 
 function createInstances(
