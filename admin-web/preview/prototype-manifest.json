@@ -243,7 +243,8 @@
       "sourceModule": "pages/scheduled-tasks",
       "featureRoots": [
         "packages/platform-console/src/features/http-profiles",
-        "packages/platform-console/src/features/permissions"
+        "packages/platform-console/src/features/permissions",
+        "packages/platform-console/src/features/scheduled-tasks"
       ],
       "sharedRoots": [
         "packages/platform-console/src/shared/api",
@@ -1148,7 +1149,8 @@
       "sharedRoots": [
         "packages/platform-console/src/shared/api",
         "packages/platform-console/src/shared/design",
-        "packages/platform-console/src/shared/hooks"
+        "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/utils"
       ]
     },
     {
@@ -1715,12 +1717,14 @@
       "pageSource": "packages/platform-console/src/pages/account-security/AccountSecurityPage.tsx",
       "sourceModule": "pages/account-security",
       "featureRoots": [
-        "packages/platform-console/src/features/auth"
+        "packages/platform-console/src/features/auth",
+        "packages/platform-console/src/features/permissions"
       ],
       "sharedRoots": [
         "packages/platform-console/src/shared/api",
         "packages/platform-console/src/shared/design",
         "packages/platform-console/src/shared/hooks",
+        "packages/platform-console/src/shared/ui",
         "packages/platform-console/src/shared/utils"
       ]
     },

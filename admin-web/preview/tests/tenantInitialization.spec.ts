@@ -453,7 +453,13 @@ for (const width of [320, 390, 657]) {
     await pane.getByRole('listitem', { name: '下一页' }).click();
     await expect(second).toBeChecked();
     if (width === 320) {
-      await editor.getByRole('button', { name: '更多页签（权限类型）' }).click();
+      const more = editor.getByRole('button', { name: '更多页签（权限类型）' });
+      await more.press('ArrowUp');
+      await expect(page.getByRole('option', { name: 'FILE', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('listbox')).toHaveCount(0);
+      await expect(more).toBeFocused();
+      await more.click();
       await page.getByRole('option', { name: 'FILE', exact: true }).click();
       await expect(editor.getByRole('tab', { name: 'FILE', exact: true })).toHaveAttribute('aria-selected', 'true');
       await editor.getByRole('checkbox', { name: /选择权限 归档分类标记/ }).check();

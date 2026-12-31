@@ -21,7 +21,10 @@ it('retains the exact saved version and original Query source when opening a ful
   expect(result.searchParams.get('returnTo')).toBe('/platform/bi/data-exchange?tab=queries&queryPage=4');
 });
 it('keeps return navigation within the actual Exchange list route', () => {
-  expect(exchangeReturnPath('/platform/bi/data-exchange?tab=templates&templatePage=3&templateKeyword=demo')).toBe('/platform/bi/data-exchange?tab=templates&templatePage=3&templateKeyword=demo');
-  expect(exchangeReturnPath('https://outside.example/')).toBe('/platform/bi/data-exchange');
-  expect(exchangeReturnPath('/platform/another-resource')).toBe('/platform/bi/data-exchange');
+  const source = '/platform/bi/data-exchange?tab=templates&templatePage=3&templateKeyword=demo';
+  expect(exchangeReturnPath(source, 'template')).toBe(source);
+  expect(exchangeReturnPath('https://outside.example/', 'query')).toBe('/platform/bi/data-exchange');
+  expect(exchangeReturnPath('/platform/another-resource', 'source')).toBe('/platform/bi/data-exchange?tab=data-sources');
+  expect(exchangeReturnPath(null, 'template')).toBe('/platform/bi/data-exchange?tab=templates');
+  expect(exchangeReturnPath(null, 'source')).toBe('/platform/bi/data-exchange?tab=data-sources');
 });

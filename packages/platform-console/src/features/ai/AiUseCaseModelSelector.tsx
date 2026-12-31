@@ -1,6 +1,6 @@
 import { SaveOutlined } from '@ant-design/icons';
 import { Alert, Button, Descriptions, Select, Space, Typography } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type AriaAttributes } from 'react';
 import type { AiModelProfileSummary, AiUseCaseDetail } from '../../entities/ai/types';
 import { updateAiUseCaseModelProfile } from '../../shared/api/aiUseCaseApi';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
@@ -83,16 +83,18 @@ export function AiUseCaseModelSelector({ useCaseCode, currentProfileCode, versio
   </Space>;
 }
 
-/** Registered model directory selection, shared by independent model saves and prompt draft forms. */
-export function AiModelProfileSelect({ value, onChange, profiles, loading, catalogError, disabled, id }: {
+type ModelProfileSelectProps = Pick<AriaAttributes, 'aria-required' | 'aria-invalid' | 'aria-describedby'> & {
   value?: string; onChange?: (value: string) => void; profiles: AiModelProfileSummary[];
   loading: boolean; catalogError?: string; disabled?: boolean; id?: string;
-}) {
+};
+
+/** Registered model directory selection, shared by independent model saves and prompt draft forms. */
+export function AiModelProfileSelect({ value, onChange, profiles, loading, catalogError, disabled, ...field }: ModelProfileSelectProps) {
   const options = profiles.map(profile => ({ value: profile.code,
     label: `${profile.modelName} · ${profile.code}`, disabled: false }));
   if (value && !profiles.some(profile => profile.code === value)) options.unshift({ value,
     label: loading || catalogError ? value : `${value}（不可用）`, disabled: true });
-  return <Select id={id} aria-label="选择模型" value={value} showSearch optionFilterProp="label"
+  return <Select {...field} aria-label="选择模型" value={value} showSearch optionFilterProp="label"
     placeholder="搜索模型名称或模型编码" loading={loading} style={{ width: '100%' }}
     disabled={disabled || loading || Boolean(catalogError) || profiles.length === 0}
     options={options} notFoundContent="没有匹配的模型" onChange={onChange} />;

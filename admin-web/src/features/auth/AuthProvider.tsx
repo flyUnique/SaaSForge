@@ -1,4 +1,4 @@
-import { useTenantChangeGuard } from '@saasforge/platform-console';
+import { reloadWithTenantMenuFocus, useTenantChangeGuard } from '@saasforge/platform-console';
 import {
   createContext,
   useCallback,
@@ -270,8 +270,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Retry from home so the replacement session cannot reopen an old tenant detail.
       }
       if (getAuthSession()?.version !== replacement.version) throw new StaleAuthSessionError();
-      reloadAuthenticatedApp(nextPath);
+      reloadWithTenantMenuFocus(replacement.version, () => reloadAuthenticatedApp(nextPath));
     } catch (error) {
+      // The target may no longer be available. Re-read choices without resetting
+      // the current page or invalidating a newer session's directory.
+      if (resumeRequests && getAuthSession()?.version === owner) clearAvailableTenants();
       resumeRequests?.();
       if (resumeRequests) reloadPauses.current.delete(resumeRequests);
       setIsSwitchingTenant(false);

@@ -463,6 +463,39 @@ for (const [name, endpoint] of [
   });
 }
 
+for (const width of [1440, 820, 390, 320]) {
+  test('查看模型修订后直接读到完整配置，返回原修订并能用键盘重看 · ' + width, async ({ consolePage: page }) => {
+    await openMenu(page, '/platform/ai/models');
+    await page.setViewportSize({ width, height: width < 480 ? 568 : 900 });
+    const list = page.getByRole('region', { name: 'App 管理模型' });
+    await list.locator('.ant-pagination-next').click();
+    const open = list.getByRole('button', { name: '修订历史 workspace-20' });
+    await open.click();
+    const drawer = page.getByRole('dialog', { name: /模型修订/ });
+    const rows = drawer.locator('tr[data-row-key]');
+    await expect(rows).toHaveCount(20);
+    for (const index of [0, 9, 9, 19]) {
+      const show = rows.nth(index).getByRole('button', { name: '查看配置' });
+      if (!index) await show.click();
+      else await show.press('Enter');
+      const title = '修订 ' + (22 - index) + ' 完整配置';
+      await expect(drawer.getByText(title, { exact: true })).toBeInViewport({ ratio: 1 });
+      const details = drawer.getByRole('region', { name: title });
+      await expect(details).toBeFocused();
+      await expect(details).toContainText('workspace-20');
+      await page.keyboard.press('Tab');
+      const back = details.getByRole('button', { name: '返回修订记录' });
+      await expect(back).toBeFocused();
+      await page.keyboard.press('Enter');
+      await expect(show).toBeFocused();
+      await expect(show).toBeInViewport({ ratio: 1 });
+    }
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(open).toBeFocused();
+  });
+}
+
 test('模型修订抽屉切换每页条数时清空旧配置，关闭后保留模型列表页码', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/ai/models');
   await page.setViewportSize({ width: 320, height: 568 });

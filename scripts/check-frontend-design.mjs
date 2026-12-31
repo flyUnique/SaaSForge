@@ -56,7 +56,7 @@ export function inspectSource(file, source, exceptions = []) {
       const tag = node.tagName.getText(ast);
       const line = ast.getLineAndCharacterOfPosition(node.getStart(ast)).line + 1;
       const entry = { file, line, tag, name: literal(node, 'aria-label'), className: literal(node, 'className') };
-      if (/^(select|input|textarea|button|form)$/.test(tag) || /(?:^|\.)(Select|Input|TextArea|InputNumber|DatePicker|RangePicker|Checkbox|Radio|Button|Switch|Search)$/.test(tag)) {
+      if (/^(select|input|textarea|button|form)$/.test(tag) || /(?:^|\.)(Select|Input|TextArea|InputNumber|DatePicker|RangePicker|Checkbox|Radio|Button|MenuButton|ActionMenu|Switch|Search)$/.test(tag)) {
         controls.push(entry);
       }
       const fail = (rule, detail) => failures.push({ ...entry, rule, detail });
@@ -78,7 +78,7 @@ export function inspectSource(file, source, exceptions = []) {
       if (/^(Select|Input|Input\.Search|Input\.TextArea|InputNumber|DatePicker|DatePicker\.RangePicker|Switch)$/.test(tag) && literal(node, 'type') !== 'hidden' && !hasLabel(node, externalLabels)) {
         candidates.push({ ...entry, rule: 'control-name', detail: '需要人工核对外部label/id、组合控件或动态名称' });
       }
-      if (tag === 'Button' && ts.isJsxSelfClosingElement(node) && !hasLabel(node, externalLabels) && !attribute(node, 'title')) {
+      if (['Button', 'MenuButton', 'ActionMenu'].includes(tag) && ts.isJsxSelfClosingElement(node) && !hasLabel(node, externalLabels) && !attribute(node, 'title')) {
         candidates.push({ ...entry, rule: 'icon-button-name', detail: '无正文的按钮需要可访问名称或由组合组件提供名称' });
       }
     }

@@ -4,6 +4,7 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useState
@@ -80,6 +81,8 @@ export const JsonObjectEditor = forwardRef<JsonObjectEditorHandle, JsonObjectEdi
     const [entries, setEntries] = useState<JsonEntry[]>(() => jsonObjectToEntries(value));
     const [localError, setError] = useState<Error>();
     const error = useMemo(() => localError ?? (issue && locateIssue(entries, issue)), [entries, issue, localError]);
+    const errorId = useId();
+    const fieldError = error instanceof JsonEntryError && (error.row || error.field === 'add') ? error : undefined;
 
     useEffect(() => {
       if (!error || disabled || componentDisabled) return;
@@ -88,13 +91,17 @@ export const JsonObjectEditor = forwardRef<JsonObjectEditorHandle, JsonObjectEdi
       );
       if (!field) return;
       restoreOverlayFocus(() => field);
-      // The first scroll is limited to the collapsed height. Recheck once the panel has expanded.
+      // A hidden panel reports two zero heights and cannot accept focus yet.
+      // Retry after expansion only if the user has not moved elsewhere.
       const panel = field.closest('.ant-collapse-content');
-      if (!panel || panel.clientHeight >= panel.scrollHeight || typeof ResizeObserver === 'undefined') return;
+      if (!panel || typeof ResizeObserver === 'undefined') return;
+      const expanded = () => panel.clientHeight > 0 && panel.clientHeight >= panel.scrollHeight;
+      if (expanded()) return;
+      const active = field.ownerDocument.activeElement;
       const observer = new ResizeObserver(() => {
-        if (panel.clientHeight < panel.scrollHeight) return;
+        if (!expanded()) return;
         observer.disconnect();
-        if (field.ownerDocument.activeElement === field) restoreOverlayFocus(() => field);
+        if (field.ownerDocument.activeElement === active) restoreOverlayFocus(() => field);
       });
       observer.observe(panel);
       return () => observer.disconnect();
@@ -149,7 +156,8 @@ export const JsonObjectEditor = forwardRef<JsonObjectEditorHandle, JsonObjectEdi
         <JsonEntryList
           layout={narrow ? 'stacked' : 'rows'}
           entries={entries}
-          error={error instanceof JsonEntryError ? error : undefined}
+          error={fieldError}
+          errorId={errorId}
           onChange={updateEntries}
           kind="object"
           addButtonLabel={addButtonLabel}
@@ -159,7 +167,7 @@ export const JsonObjectEditor = forwardRef<JsonObjectEditorHandle, JsonObjectEdi
           ariaLabelPrefix={ariaLabelPrefix}
           disabled={disabled}
         />
-        <Typography.Text aria-live="polite" aria-atomic="true" type="danger">{error?.message}</Typography.Text>
+        <Typography.Text aria-live="polite" aria-atomic="true" type="danger">{!fieldError && error?.message}</Typography.Text>
       </Space>
     );
   }

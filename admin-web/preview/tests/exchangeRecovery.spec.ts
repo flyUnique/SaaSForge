@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { workbook } from '../mocks/workbook';
-import { test, openMenu, choose, login, platform, selectMenu, watchVisibleDialog } from './console';
+import { test, openMenu, choose, login, platform, selectMenu, watchVisibleDialog, removeFileOnPhone } from './console';
 import { holdRead, interrupt } from './mockTransport';
 
 async function desk(page: Page) {
@@ -189,7 +189,7 @@ test('移除未上传工作簿后恢复无改动状态，再次关闭不用放�
   await expect(button('开始校验')).toBeDisabled();
   await button('关闭任务详情').click();
   await button('继续编辑').click();
-  await dialog.getByTitle('删除文件', { exact: true }).click();
+  await removeFileOnPhone(dialog, button('选择导入源文件'));
   await expect(button('上传导入源文件')).toBeDisabled();
   await expect(button('开始校验')).toBeEnabled();
   await button('关闭任务详情').click();
@@ -632,4 +632,48 @@ test('完整工作区返回慢列表，不能从用户正在操作的页签抢�
   await finish();
   await expect(direct).toBeVisible();
   await expect(tab).toBeFocused();
+});
+
+test('第二页编辑 Query 的步进按钮和嵌套参数可操作，放弃后回到原行并恢复原值', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/data-exchange');
+  const main = page.locator('main');
+  await main.locator('.ant-pagination-next:visible').click();
+  const edit = main.getByRole('button', { name: '编辑 profit_monthly_query', exact: true });
+  await edit.click();
+  const editor = page.getByRole('dialog').filter({ hasText: '参数 Schema' });
+  const spin = (name: string) => editor.getByRole('spinbutton', { name });
+  for (const [name, initial] of [['最大行数', 500], ['查询超时秒数', 15]] as const) {
+    const field = spin(name);
+    const stepper = editor.locator('.ant-input-number').filter({ has: page.getByRole('spinbutton', { name }) });
+    await expect(field).toHaveValue(String(initial));
+    await field.hover();
+    await stepper.getByRole('button', { name: 'Increase Value' }).click();
+    await expect(field).toHaveValue(String(initial + 1));
+    await stepper.getByRole('button', { name: 'Decrease Value' }).click();
+    await expect(field).toHaveValue(String(initial));
+  }
+  const remove = (row: string) => editor.getByRole('button', { name: '删除参数 Schema ' + row, exact: true });
+  const add = editor.getByRole('button', { name: '新增数组项 3', exact: true });
+  await add.click();
+  await expect(remove('3.1')).toBeVisible();
+  for (const row of ['3', '2', '1']) {
+    await remove(row).click();
+    await expect(remove(row)).toBeHidden();
+  }
+  const cancel = editor.getByText('取消', { exact: true });
+  await cancel.click();
+  await page.getByText('继续编辑', { exact: true }).click();
+  await expect(remove('1')).toBeHidden();
+  await cancel.click();
+  await page.getByText('放弃修改', { exact: true }).click();
+  await expect(editor).toBeHidden();
+  await expect(edit).toBeFocused();
+  await expect(main.locator('.ant-pagination-item-active:visible')).toHaveText('2');
+  await edit.click();
+  await expect(spin('最大行数')).toHaveValue('500');
+  await expect(spin('查询超时秒数')).toHaveValue('15');
+  for (const row of ['1', '2', '3']) await expect(remove(row)).toBeVisible();
+  await expect(remove('3.1')).toBeHidden();
+  await cancel.click();
+  await expect(edit).toBeFocused();
 });

@@ -95,6 +95,7 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
   private nativeCellEdits = new Set<string>();
   private projectionDepth = 0;
   private rendered = false;
+  private pendingGridFocus = false;
   private pendingSelection?: ReportCanvasSelection;
   private listeners = new Set<(event: ReportCanvasEvent) => void>();
   private selection: ReportCanvasSelection = {
@@ -111,7 +112,14 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
   }
 
   focusGrid(): void {
+    // The entry button is reachable before the native sheet has a focusable canvas.
+    this.pendingGridFocus = !this.rendered || this.renderProjectionTimer !== undefined;
+    if (this.pendingGridFocus) return;
     this.container?.querySelector<HTMLCanvasElement>('canvas[id^="univer-sheet-main-canvas"]')?.focus();
+  }
+
+  cancelGridFocus(): void {
+    this.pendingGridFocus = false;
   }
 
   isCellEditing(): boolean {
@@ -209,6 +217,7 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
     const session = this.session;
     this.session = undefined;
     this.rendered = false;
+    this.pendingGridFocus = false;
     this.pendingSelection = undefined;
     this.sidebarObserver?.disconnect();
     this.lifecycleListener?.dispose();
@@ -308,6 +317,7 @@ export class UniverSpreadsheetCanvasAdapter implements SpreadsheetCanvasAdapter 
         if (this.session !== session) return;
         this.sidebarObserver = prepareGridAccessibility(sessionContainer);
         sessionContainer.inert = false;
+        if (this.pendingGridFocus) this.focusGrid();
       });
     };
     this.lifecycleListener = session.univerAPI.addEvent(session.univerAPI.Event.LifeCycleChanged,

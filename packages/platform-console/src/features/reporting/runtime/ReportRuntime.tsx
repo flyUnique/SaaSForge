@@ -1,11 +1,12 @@
 import { DownOutlined, FileExcelOutlined, FileImageOutlined, FilePdfOutlined, PrinterOutlined, ShareAltOutlined } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Space, Spin } from 'antd';
+import { Alert, Button, Space, Spin } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ReportVersionDetail } from '../../../entities/reporting/definitionTypes';
 import type { ReportExecutionView } from '../../../entities/reporting/executionTypes';
 import type { ReportScalar } from '../../../entities/reporting/formulaTypes';
 import type { ReportExportFormat, ReportSnapshotView } from '../../../entities/reporting/snapshotTypes';
+import { MenuButton } from '../../../shared/design/MenuButton';
 import { ConsolePageHeader } from '../../../shared/design/ConsolePageHeader';
 import { ApiError } from '../../../shared/api/httpClient';
 import { useMediaQuery } from '../../../shared/hooks/useMediaQuery';
@@ -157,13 +158,20 @@ export function ReportRuntime({ toolbarTarget, allowedExportFormats, printAnnota
       {workbookPrint.busy && <Button onClick={workbookPrint.cancel}>取消打印准备</Button>}
     </>}
     {canExport && (compact && availableFormats.length > 1
-      ? <Dropdown trigger={['click']} placement="bottomRight" disabled={exports.tracking || exports.busy}
-          menu={{ items: availableFormats.map(format => ({
-            key: format, icon: exportIcons[format], label: `导出 ${format === 'XLSX' ? 'Excel' : format}`,
-            onClick: () => void submitExport(format)
-          })) }}>
-          <Button aria-label="导出报表" loading={exports.tracking || exports.busy}>导出 <DownOutlined aria-hidden /></Button>
-        </Dropdown>
+      ? <MenuButton aria-label="导出报表" placement="bottomRight" loading={exports.tracking || exports.busy}
+          disabled={exports.tracking || exports.busy}
+          menu={{
+            items: availableFormats.map(format => ({
+              key: format, icon: exportIcons[format], label: `导出 ${format === 'XLSX' ? 'Excel' : format}`
+            })),
+            // MenuButton returns focus to its trigger before dispatching the menu action.
+            onClick: ({ key }) => {
+              const format = availableFormats.find(item => item === key);
+              if (format) void submitExport(format);
+            }
+          }}>
+          导出 <DownOutlined aria-hidden />
+        </MenuButton>
       : availableFormats.map(format =>
       <Button key={format} icon={exportIcons[format]} loading={exports.activeFormat === format && (exports.tracking || (exports.busy && !exports.result))}
         disabled={exports.busy || exports.tracking} onClick={() => void submitExport(format)}>

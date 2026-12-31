@@ -3,6 +3,7 @@ import { Alert, Button, Descriptions, Progress, Space, Typography, Upload } from
 import { DetailDrawer, type DrawerFocusReturnTarget } from '../../../shared/design/DetailDrawer';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as api from '../../../shared/api/dataExchangeJobApi';
+import { focusDialogButton } from '../../../shared/utils/overlayFocus';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
@@ -16,6 +17,7 @@ export function ExchangeJobDrawer({ jobId, onClose, onChanged, returnFocusTo }: 
 }) {
   const [job, setJob] = useState<api.ExchangeJob>();
   const previousJob = useRef<api.ExchangeJob>();
+  const sourceButton = useRef<HTMLButtonElement>(null);
   const [file, setFile] = useState<File>();
   const [uploaded, setUploaded] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -131,7 +133,9 @@ export function ExchangeJobDrawer({ jobId, onClose, onChanged, returnFocusTo }: 
         ]} />
         {waitingSource && canImport && <>
           <Upload accept=".xlsx" maxCount={1} disabled={busy || uploaded} fileList={file ? [{ uid: 'import', name: file.name }] : []}
-            beforeUpload={chooseSource} onRemove={() => { chooseSource(); }}><Button disabled={busy || uploaded}>选择导入源文件</Button></Upload>
+            beforeUpload={chooseSource} onRemove={() => { chooseSource(); focusDialogButton(sourceButton.current); }}>
+            <Button ref={sourceButton} disabled={busy || uploaded}>选择导入源文件</Button>
+          </Upload>
           <Space wrap><Button disabled={busy || !file || uploaded} onClick={() => void upload()}>上传导入源文件</Button>
             <Button disabled={busy || !!file} onClick={() => void mutate(() => api.startExchangeImportValidation(jobId), '已提交校验任务')}>开始校验</Button></Space>
           <Typography.Text type="secondary">{uploaded ? '源文件已上传，可开始校验' : '开始校验会检查任务已绑定的源文件；重新打开任务后可直接重试校验。'}</Typography.Text>

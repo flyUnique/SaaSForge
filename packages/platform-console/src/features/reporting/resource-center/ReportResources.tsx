@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import type { ReportDefinitionSummary } from '../../../entities/reporting/definitionTypes';
 import { ApiError } from '../../../shared/api/httpClient';
@@ -88,7 +89,8 @@ export function ReportResources({ navigation, canReadExecutions, canViewSnapshot
       const current = requests.begin('create');
       const report = await reportingApi.createReport(payload);
       if (current()) {
-        closeCreate();
+        // Unmount the saved editor's route blocker before opening its designer.
+        flushSync(closeCreate);
         navigation.openDraft(report);
       }
     }} />}

@@ -1,0 +1,54 @@
+diff --git a/es/button/DefaultLoadingIcon.js b/es/button/DefaultLoadingIcon.js
+--- a/es/button/DefaultLoadingIcon.js
++++ b/es/button/DefaultLoadingIcon.js
+@@ -20,4 +20,5 @@
+     ref: ref
+   }, /*#__PURE__*/React.createElement(LoadingOutlined, {
++    "aria-hidden": true,
+     className: iconClassName
+   }));
+@@ -57,4 +58,6 @@
+     motionEnter: !mount,
+     motionLeave: !mount,
++    // A fast response can cancel the transition before the browser fires transitionend.
++    motionDeadline: 500,
+     removeOnLeave: true,
+     onAppearStart: getCollapsedWidth,
+diff --git a/es/button/button.js b/es/button/button.js
+--- a/es/button/button.js
++++ b/es/button/button.js
+@@ -210,4 +210,7 @@
+   const sizeCls = sizeFullName ? (_b = sizeClassNameMap[sizeFullName]) !== null && _b !== void 0 ? _b : '' : '';
+   const iconType = innerLoading ? 'loading' : icon;
++  if (innerLoading && rest['aria-busy'] === undefined) {
++    rest['aria-busy'] = true;
++  }
+   const linkButtonRestProps = omit(rest, ['navigate']);
+   // ========================= Render =========================
+diff --git a/lib/button/DefaultLoadingIcon.js b/lib/button/DefaultLoadingIcon.js
+--- a/lib/button/DefaultLoadingIcon.js
++++ b/lib/button/DefaultLoadingIcon.js
+@@ -27,4 +27,5 @@
+     ref: ref
+   }, /*#__PURE__*/_react.default.createElement(_LoadingOutlined.default, {
++    "aria-hidden": true,
+     className: iconClassName
+   }));
+@@ -64,4 +65,6 @@
+     motionEnter: !mount,
+     motionLeave: !mount,
++    // A fast response can cancel the transition before the browser fires transitionend.
++    motionDeadline: 500,
+     removeOnLeave: true,
+     onAppearStart: getCollapsedWidth,
+diff --git a/lib/button/button.js b/lib/button/button.js
+--- a/lib/button/button.js
++++ b/lib/button/button.js
+@@ -217,4 +217,7 @@
+   const sizeCls = sizeFullName ? (_b = sizeClassNameMap[sizeFullName]) !== null && _b !== void 0 ? _b : '' : '';
+   const iconType = innerLoading ? 'loading' : icon;
++  if (innerLoading && rest['aria-busy'] === undefined) {
++    rest['aria-busy'] = true;
++  }
+   const linkButtonRestProps = (0, _omit.default)(rest, ['navigate']);
+   // ========================= Render =========================

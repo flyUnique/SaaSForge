@@ -2,14 +2,13 @@ import { isAccountConflict, renderIamStatus } from '../IamPresentation';
 import { useListPosition } from '../useListPosition';
 import { CaretDownFilled, MoreOutlined } from '@ant-design/icons';
 import {
-  ConsolePagination, ConsoleTree, ResponsiveTable, TableLoadingStatus, resourceSelectMenu, useEditorInteraction, usePagedOptions,
-  usePageFeedback, usePageRequest, useRequestEpoch, useSubmissionLock
+  ConsolePagination, ConsoleTree, DraftNavigationGuard, MenuButton, ResponsiveTable, TableLoadingStatus, resourceSelectMenu, useEditorInteraction, usePagedOptions,
+  usePageFeedback, usePageRequest, useRequestEpoch, useResponsiveListFocus, useSubmissionLock
 } from '@saasforge/platform-console';
 import {
   Alert,
   Button,
   Card,
-  Dropdown,
   Empty,
   Flex,
   Form,
@@ -84,6 +83,7 @@ type OrganizationManagementPanelProps = {
 export function OrganizationManagementPanel({ onViewEmployee, active = true }: OrganizationManagementPanelProps) {
   const screens = Grid.useBreakpoint();
   const compact = screens.xs || (screens.sm && !screens.md);
+  const employeeFocus = useResponsiveListFocus(Boolean(compact));
   const submitCreateOrgLock = useSubmissionLock();
   const submitEditOrgLock = useSubmissionLock();
   const submitCreateEmployeeLock = useSubmissionLock();
@@ -101,7 +101,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
     .filter(employee => employee.status === 'ACTIVE')
     .map(employee => ({ label: leaderLabel(employee), value: employee.userId }));
   const rememberEmployee = useListPosition(!active);
-  const organizationActionButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const organizationActionButton = useRef<HTMLButtonElement>(null);
   const [createOrgForm] = Form.useForm<CreateOrgFormValues>();
   const [createEmployeeForm] = Form.useForm<CreateEmployeeFormValues>();
   const [deleteForm] = Form.useForm<DeleteFormValues>();
@@ -173,7 +173,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
       title: '姓名',
       dataIndex: 'displayName',
       render: (displayName: string | undefined, employee) => (
-        <Button type="link" size="small" onClick={event => viewEmployee(employee.userId, event.currentTarget)}>
+        <Button type="link" size="small" data-card-action="查看详情" onClick={event => viewEmployee(employee.userId, event.currentTarget)}>
           {displayName ?? employee.username ?? '未命名员工'}
         </Button>
       )
@@ -383,12 +383,10 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
     onClick: ({ key }) => organizationActions.find(action => action.key === key)?.run()
   };
   const organizationAction = organizationActions.length > 0 && (
-    <Dropdown autoFocus menu={organizationMenu} placement="bottomRight" trigger={['click']}>
-      <Button ref={organizationActionButton} icon={<MoreOutlined />} aria-label="组织操作" aria-haspopup="menu"
-        type={compact ? 'default' : 'text'} size={compact ? 'middle' : 'small'}>
-        {!compact && '组织操作'}
-      </Button>
-    </Dropdown>
+    <MenuButton buttonRef={organizationActionButton} menu={organizationMenu} placement="bottomRight"
+      icon={<MoreOutlined />} aria-label="组织操作" type={compact ? 'default' : 'text'} size={compact ? 'middle' : 'small'}>
+      {!compact && '组织操作'}
+    </MenuButton>
   );
   const waitingForOrg = !scopeOrgId && orgLoading;
   const listLoading = waitingForOrg || employeesLoading;
@@ -402,7 +400,9 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
     onChange: onTablePageChange
   };
 
+  const activeEditor = dialogKind === 'createEmployee' ? modalEditor1 : dialogKind === 'delete' ? modalEditor3 : modalEditor2;
   return <>
+    <DraftNavigationGuard blocked={activeEditor.dirty} pending={activeEditor.pending} />
     {feedbackError}
     {orgError && <Alert type="error" showIcon message="组织数据加载失败"
       action={<Button onClick={() => void loadOrgUnits()}>重试</Button>} />}
@@ -446,7 +446,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
           </Spin>
         </aside>
       )}
-      <section tabIndex={-1} aria-label="员工列表" aria-busy={listLoading} className="organization-management__employees">
+      <section {...employeeFocus} tabIndex={-1} aria-label="员工列表" aria-busy={listLoading} className="organization-management__employees">
         <Flex gap={8} wrap align="center" justify="space-between" className="organization-management__employee-header">
           <Typography.Title level={1} className="organization-management__employee-title">
             {selectedRootOrg ? `${selectedOrg?.orgName ?? '全公司'}员工` : `${selectedOrg?.orgName ?? '组织'}及下级员工`}
@@ -476,7 +476,7 @@ export function OrganizationManagementPanel({ onViewEmployee, active = true }: O
             loading={listLoading && employees.length > 0}
             className="organization-management__employee-cards"
             renderItem={employee => (
-              <List.Item>
+              <List.Item data-row-key={employee.userId}>
                 <Card size="small" className="organization-management__employee-card">
                   <Flex vertical gap={8}>
                     <Flex gap={8} align="start" justify="space-between">

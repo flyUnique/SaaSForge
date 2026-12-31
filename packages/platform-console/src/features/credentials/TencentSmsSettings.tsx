@@ -1,3 +1,4 @@
+import { ConfirmationError } from '../../shared/design/useFeedback';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { Alert, Button, Card, Flex, Form, Input, List, Select, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
@@ -31,7 +32,7 @@ export function TencentSmsSettings() {
   const options = useAppOptions(canWrite && state.data !== undefined);
   const [registering, setRegistering] = useState(false);
   const disabled = state.loading || state.saving;
-  const mutationError = state.mutationError && <Alert type="error" showIcon message={state.mutationError} />;
+  const mutationError = !state.saving && state.mutationError && <ConfirmationError message={state.mutationError} />;
   return <Flex vertical gap={8}>
     <ProviderStatus available={state.available} error={state.error} loading={state.loading} reload={state.load} />
     {state.data && <>

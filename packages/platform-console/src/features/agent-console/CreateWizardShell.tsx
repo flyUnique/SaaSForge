@@ -1,12 +1,16 @@
 import { DetailDrawer as Drawer } from '../../shared/design/DetailDrawer';
-import { Alert, Button, Space, Steps } from 'antd';
+import { Alert, Button, Space, Steps, Typography } from 'antd';
 import type { ReactNode } from 'react';
+
+/** A cancelled wizard can still have saved a definition or a release in an earlier step. */
+export type WizardClose = (options?: { refresh: boolean }) => void;
 
 export type CreateWizardShellProps = {
   title: string;
   open: boolean;
   steps: string[];
   current: number;
+  definitionSaved?: boolean;
   submitting?: boolean;
   nextLoading?: boolean;
   error?: string;
@@ -27,6 +31,7 @@ export function CreateWizardShell({
   open,
   steps,
   current,
+  definitionSaved,
   submitting = false,
   nextLoading = submitting,
   error,
@@ -77,6 +82,13 @@ export function CreateWizardShell({
           current={current}
           items={steps.map((step) => ({ title: step }))}
         />
+        {definitionSaved !== undefined && (
+          <Typography.Text type="secondary" role="status">
+            {definitionSaved
+              ? '基本信息已保存，返回上一步仅可查看。退出后可从列表继续新建 Release。'
+              : '下一步将保存基本信息。退出后，已保存的定义仍会保留。'}
+          </Typography.Text>
+        )}
         {error ? <Alert type="error" showIcon message={error} /> : null}
         {children}
       </Space>

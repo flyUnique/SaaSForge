@@ -167,6 +167,36 @@ describe('UniverSpreadsheetCanvasAdapter', () => {
     univerState.createUniver.mockClear();
   });
 
+  it.each(['enter', 'cancel', 'dispose'])('respects a grid entry request before Rendered: %s', async (action) => {
+    univerState.lifecycle(1);
+    const adapter = new UniverSpreadsheetCanvasAdapter();
+    const container = document.createElement('div');
+    const entry = document.createElement('button');
+    document.body.append(entry, container);
+    try {
+      adapter.mount(container, workbook());
+      entry.focus();
+      adapter.focusGrid();
+      expect(document.activeElement).toBe(entry);
+      if (action === 'cancel') adapter.cancelGridFocus();
+      if (action === 'dispose') {
+        adapter.dispose();
+        adapter.mount(container, workbook());
+      }
+      const grid = document.createElement('canvas');
+      grid.id = 'univer-sheet-main-canvas_report';
+      grid.dataset.uComp = 'render-canvas';
+      container.firstElementChild!.appendChild(grid);
+      univerState.lifecycle(2);
+      await Promise.resolve();
+      expect(document.activeElement).toBe(action === 'enter' ? grid : entry);
+    } finally {
+      adapter.dispose();
+      container.remove();
+      entry.remove();
+    }
+  });
+
   it('initializes native selection only after Rendered and only once for the current session', () => {
     univerState.lifecycle(1);
     const adapter = new UniverSpreadsheetCanvasAdapter();

@@ -120,8 +120,11 @@ test('创建向导校验必填项，发布后只绑定新版本，查看详情�
   await drawer.getByLabel('输出 Schema键 2').fill('type');
   await drawer.getByLabel('输出 Schema值 2').fill('string');
   await advanced.click();
+  await expect(duration).toBeHidden();
   await next.click();
-  await expect(drawer).toContainText('配置 key 不能重复');
+  await expect(drawer.getByLabel('输出 Schema键 2')).toBeFocused();
+  await expect(drawer.getByLabel('输出 Schema键 2')).toHaveAccessibleDescription('配置 key 不能重复');
+  await expect(drawer.getByText('配置 key 不能重复', { exact: true }).last()).toBeInViewport({ ratio: 0.99 });
   await action('删除输出 Schema 2').click();
   await expect(drawer.getByLabel('输出 Schema键 2')).toHaveCount(0);
   await next.click();
@@ -360,4 +363,81 @@ test('切换助手后入口读取失败，不能残留上一条别名，重试�
   await expect(alias).toBeEnabled();
   await expect(draft).toBeFocused();
   await expect(draft).toHaveValue('仍在修改输入');
+});
+
+for (const [kind, tab, fieldLabel, endpoint] of [
+  ['Agent', '定义与发布', '系统指令', /\/agents$/],
+  ['Skill', 'Skill 与 MCP', 'Skill Body', /\/agent-skills$/]
+] as const) {
+  test(kind + ' 分步保存后放弃后续输入，列表立即显示定义并能继续新建版本', async ({ consolePage: page }) => {
+    const { main, section, action, field, find } = await resources(page, tab);
+    if (kind === 'Skill') await page.setViewportSize({ width: 390, height: 760 });
+    const open = main.getByRole('button', { name: '创建 ' + kind, exact: true });
+    const code = 'partial-' + kind.toLowerCase();
+    await open.click();
+    await expect(section).toContainText('下一步将保存基本信息');
+    await action('下一步').click();
+    await expect(field('code')).toBeFocused();
+    await field('code').fill(code);
+    await field('name').fill('分步保存示例');
+    await action('下一步').click();
+    const body = section.getByLabel(fieldLabel, { exact: true });
+    await expect(section).toContainText('基本信息已保存');
+    if (kind === 'Skill') {
+      await body.fill('   ');
+      await action('完成').click();
+      await expect(body).toBeFocused();
+      await expect(section.getByText('请填写 Skill Body')).toBeInViewport();
+    }
+    await body.fill('本次输入不应保存');
+    await action('上一步').click();
+    await expect(field('code')).toHaveValue(code);
+    await expect(field('code')).toBeDisabled();
+    await action('下一步').click();
+    await expect(body).toHaveValue('本次输入不应保存');
+    await action('取消').click();
+    await page.getByRole('button', { name: '继续编辑' }).click();
+    await expect(body).toHaveValue('本次输入不应保存');
+    await body.press('Escape');
+    await page.getByRole('button', { name: '放弃修改' }).click();
+    await expect(section).toBeHidden();
+    const row = find(code);
+    await expect(row).toHaveCount(1);
+    await expect(open).toBeFocused();
+    await row.getByRole('button', { name: '新建 Release' }).click();
+    await expect(body).toBeEditable();
+    await expect(body).not.toHaveValue('本次输入不应保存');
+    await action('取消').click();
+    await expect(section).toBeHidden();
+  });
+
+  test(kind + ' 基本信息回执中断，退出后自动回查且不重复提交', async ({ consolePage: page }) => {
+    const { main, section, action, field, find } = await resources(page, tab);
+    const code = 'check-' + kind.toLowerCase() + '-receipt';
+    await main.getByRole('button', { name: '创建 ' + kind, exact: true }).click();
+    await field('code').fill(code);
+    await field('name').fill('回执核对示例');
+    await interrupt(page, endpoint, 'response');
+    await action('下一步').click();
+    await expect(section).toContainText('创建结果未知');
+    await expect(action('下一步')).toBeDisabled();
+    await action('关闭').click();
+    await page.getByRole('button', { name: '放弃修改' }).click();
+    await expect(section).toBeHidden();
+    await expect(find(code)).toHaveCount(1);
+  });
+}
+
+test('新建 Release 发布完成后关闭绑定步骤，定义行版本号立即更新', async ({ consolePage: page }) => {
+  const { section, action, find } = await resources(page, '定义与发布');
+  const row = find('document-reviewer');
+  const version = row.getByRole('cell').nth(4);
+  const previous = Number(await version.innerText());
+  await row.getByRole('button', { name: '新建 Release' }).click();
+  for (let step = 0; step < 3; step++) await action('下一步').click();
+  await expect(section.getByLabel('Alias Code')).toBeEditable();
+  await expect(section).toContainText('Release 已发布');
+  await action('取消').click();
+  await expect(section).toBeHidden();
+  await expect(version).toHaveText(String(previous + 1));
 });

@@ -9,6 +9,47 @@ import { jsonObjectField, JsonObjectEditor, type JsonObjectEditorHandle } from '
 
 afterEach(cleanup);
 
+it.each([false, true])('waits for a hidden panel to expand before focusing an error (moved away: %s)', moved => {
+  let resizePanel: (() => void) | undefined;
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private readonly callback: () => void) {}
+    observe(element: Element) {
+      if (element.matches('.ant-collapse-content')) resizePanel = this.callback;
+    }
+    unobserve() {}
+    disconnect() {}
+  });
+  try {
+    const ref = createRef<JsonObjectEditorHandle>();
+    const view = render(<>
+      <button>下一步</button><button>取消</button>
+      <div className="ant-collapse-content"><JsonObjectEditor ref={ref} value={{ limit: 1 }} /></div>
+    </>);
+    const panel = view.container.querySelector('.ant-collapse-content')!;
+    const field = screen.getByLabelText('配置值 1');
+    const next = screen.getByRole('button', { name: '下一步' });
+    const cancel = screen.getByRole('button', { name: '取消' });
+    fireEvent.change(field, { target: { value: 'invalid' } });
+    next.focus();
+    // A display:none panel cannot take native focus and has no layout yet.
+    const hidden = vi.spyOn(field, 'focus').mockImplementation(() => {});
+    act(() => { expect(() => ref.current!.validate()).toThrow('请输入数字'); });
+    resizePanel?.();
+    hidden.mockRestore();
+    Object.defineProperty(panel, 'scrollHeight', { value: 160 });
+    const height = vi.spyOn(panel, 'clientHeight', 'get').mockReturnValue(50);
+    resizePanel?.();
+    expect(next).toHaveFocus();
+    if (moved) cancel.focus();
+    height.mockReturnValue(160);
+    resizePanel?.();
+    expect(moved ? cancel : field).toHaveFocus();
+  } finally {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  }
+});
+
 it('focuses only the matching object editor, preserving empty rows, invalid data and native read-only labels', async () => {
   const user = userEvent.setup();
   const ref = createRef<JsonObjectEditorHandle>();
@@ -137,12 +178,15 @@ it('locates an invalid nested value and the duplicate key without losing valid r
   fireEvent.change(number, { target: { value: 'invalid' } });
   act(() => { expect(() => ref.current!.validate()).toThrow('请输入数字'); });
   expect(number).toHaveAttribute('aria-invalid', 'true');
+  expect(number).toHaveAccessibleDescription('请输入数字');
   expect(number).toHaveFocus();
   fireEvent.change(number, { target: { value: '4.25' } });
   const key = screen.getByLabelText('配置键 2');
   fireEvent.change(key, { target: { value: 'title' } });
   act(() => { expect(() => ref.current!.validate()).toThrow('配置 key 不能重复'); });
   expect(key).toHaveFocus();
+  expect(key).toHaveAccessibleDescription('配置 key 不能重复');
+  expect(number).not.toHaveAttribute('aria-describedby');
   expect(number).not.toHaveAttribute('aria-invalid', 'true');
   expect(screen.getByLabelText('配置值 1')).toHaveValue('draft');
 });
@@ -249,13 +293,28 @@ it('maps schema issues through arrays, numeric keys and literal dots to their ed
   expect(missing.path).toEqual(['a.b', 1]);
   const view = render(<JsonObjectEditor value={value} issue={type} />);
   expect(screen.getByRole('combobox', { name: '配置类型 1.1.1' })).toHaveFocus();
+  expect(document.activeElement).toHaveAccessibleDescription(type.message);
   view.rerender(<JsonObjectEditor value={value} issue={extra} />);
   expect(screen.getByLabelText('配置键 1.1.2')).toHaveFocus();
+  expect(document.activeElement).toHaveAccessibleDescription(extra.message);
   view.rerender(<JsonObjectEditor value={value} issue={missing} />);
   expect(screen.getByRole('button', { name: '新增子参数 1.2' })).toHaveFocus();
+  expect(document.activeElement).toHaveAccessibleDescription(missing.message);
   expect(screen.getByLabelText('配置值 1.1.2')).toHaveValue('keep');
   view.rerender(<JsonObjectEditor value={value} />);
   expect(screen.queryByText(/缺少必填字段/)).not.toBeInTheDocument();
+});
+
+it('associates a non-editable array value with its shared type selector and keeps unresolved errors visible', () => {
+  const value = { items: [null, null] };
+  const view = render(<JsonObjectEditor value={value} issue={{ path: ['items', 1], field: 'value', message: '请选择非空值' }} />);
+  const type = screen.getByRole('combobox', { name: '数组元素类型 1' });
+  expect(type).toHaveFocus();
+  expect(type).toHaveAccessibleDescription('请选择非空值');
+  expect(screen.getAllByText('请选择非空值')).toHaveLength(1);
+  view.rerender(<JsonObjectEditor value={value} issue={{ path: ['gone'], field: 'key', message: '配置字段已删除' }} />);
+  expect(type).not.toHaveAttribute('aria-describedby');
+  expect(screen.getByText('配置字段已删除')).toBeVisible();
 });
 
 it('focuses the shared element type when a homogeneous array has no per-row type selector', () => {

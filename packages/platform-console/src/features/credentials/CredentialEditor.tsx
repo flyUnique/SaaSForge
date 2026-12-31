@@ -6,6 +6,7 @@ import { credentialCloudVendors, credentialKindsFor, credentialSigningAlgorithms
 import { credentialExpiryNanos } from '../../entities/credential/expiry';
 import { ApiError } from '../../shared/api/httpClient';
 import { createCredential, rotateCredential } from '../../shared/api/credentialApi';
+import { ConfirmationError } from '../../shared/design/useFeedback';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 
@@ -42,7 +43,7 @@ export function CredentialEditor({open,credential,onClose,onSaved,onSubmit,ident
  {open && navigation.hasRouter && <DraftRouteGuard blocked={editor.dirty} pending={editor.pending} />}
  <Modal open={open} title={credential?'整体替换材料':'创建凭据'} width={620} destroyOnHidden onCancel={()=>void editor.close()} onOk={()=>form.submit()} okText="保存" cancelText="取消" confirmLoading={editor.pending} keyboard={!editor.pending} closable={!editor.pending} maskClosable={!editor.pending} cancelButtonProps={{disabled:editor.pending}}>
  <Alert type="info" showIcon message={scope === 'tenant' ? '材料保存后不回显。替换会生成新版本，引用此凭据的外部账号需要重新验证。' : '材料保存后不回显。若有资源固定使用当前版本，请先处理该资源的引用。'}/>
- {editor.error&&<Alert type="error" showIcon message={editor.error}/>}
+ {!editor.pending && editor.error && <ConfirmationError message={editor.error} />}
  <Form form={form} preserve={false} layout="vertical" disabled={editor.pending} scrollToFirstError={false}
    onFinishFailed={({ errorFields, outOfDate }) => {
      // Type-specific inputs mount after the common deadline, but appear above it.

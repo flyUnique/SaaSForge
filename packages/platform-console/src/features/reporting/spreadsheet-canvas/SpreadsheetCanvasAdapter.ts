@@ -3,6 +3,7 @@ import type { ReportWorkbookDocument } from '../../../entities/reporting/definit
 
 export interface SpreadsheetCanvasAdapter {
   focusGrid?(): void;
+  cancelGridFocus?(): void;
   isCellEditing?(): boolean;
   setReadOnly?(readOnly: boolean): void;
   mount(container: HTMLElement, document: ReportWorkbookDocument): void;

@@ -144,6 +144,24 @@ describe('AgentCreateDrawer', () => {
     fireEvent.click(await screen.findByRole('button', { name: '继续编辑' }));
     expect(agentApiMock.createAgentDefinitionRelease).not.toHaveBeenCalled();
   });
+  it('closes a saved definition without a draft prompt and asks the list to reconcile once', async () => {
+    const { onClose, onCreated } = renderDrawer();
+    expect(screen.getByText(/下一步将保存基本信息/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('编码'), { target: { value: 'new-agent' } });
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: 'New Agent' } });
+    fireEvent.click(screen.getByRole('button', { name: '下一步' }));
+    await screen.findByRole('button', { name: '上一步' });
+    expect(screen.getByText(/基本信息已保存/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '上一步' }));
+    expect(screen.getByLabelText('编码')).toBeDisabled();
+    expect(screen.getByText(/基本信息已保存/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith({ refresh: true }));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(agentApiMock.createAgentDefinitionRelease).not.toHaveBeenCalled();
+  });
+
   it('creates definition and release then skips alias', async () => {
     const { onCreated } = renderDrawer();
     await advanceFromDefinitionToAlias();

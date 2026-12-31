@@ -1,6 +1,7 @@
-import { Alert, Checkbox, Form, Input, Modal, Typography } from 'antd';
+import { Checkbox, Form, Input, Modal, Typography } from 'antd';
 
 import { updatePermission, type IamPermission } from '../../shared/api/iamApi';
+import { ConfirmationError } from '../../shared/design/useFeedback';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
@@ -55,6 +56,6 @@ export function PermissionEditor({ permission, trigger, returnFocusTo, onSaved, 
         <Checkbox disabled={!api || editor.pending}>允许 API Key 授权（仅服务端动作）</Checkbox>
       </Form.Item>
     </Form>
-    {editor.error && <Alert type="error" showIcon message={editor.error} />}
+    {!editor.pending && editor.error && <ConfirmationError message={editor.error} />}
   </Modal>;
 }

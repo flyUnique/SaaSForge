@@ -916,3 +916,72 @@ test('reveals a selected error deep inside a scrolling workflow list before typi
   await expect(input).toHaveValue(source.replace('1e-410', '115').replace('"1,2"', '122'));
   await expect(page.getByRole('button', { name: '确定启动' })).toHaveCount(0);
 });
+
+for (const width of [1280, 390]) {
+  const compact = width < 768;
+  const second = { ...tenant, tenantId: '2', tenantCode: 'second', tenantName: '另一租户' };
+
+  async function openTenantSwitch(page: Page) {
+    await page.goto('/platform/permissions');
+    await login(page);
+    const field = page.getByRole('combobox', { name: '当前租户' });
+    await expect(field).toBeVisible();
+    const trigger = page.getByRole('button', { name: /打开用户菜单/ });
+    await page.setViewportSize({ width, height: 760 });
+    const open = async () => {
+      await trigger.click();
+      await page.getByRole('menuitem', { name: '切换租户' }).click();
+      await expect(field).toBeFocused();
+    };
+    if (compact) await open();
+    await field.press('ArrowDown');
+    await field.press('ArrowDown');
+    return { field, trigger, open };
+  }
+
+  test('restores tenant switch focus once after a full document reload at ' + width, async ({ page }) => {
+    await fixture(page);
+    let current = tenant;
+    await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { success: true, data: { ...me, tenant: current } } }));
+    await page.route('**/api/v1/auth/tenants', route => route.fulfill({ json: { success: true, data: [tenant, second] } }));
+    await page.route('**/api/v1/auth/tenant', route => {
+      expect(route.request().postDataJSON().tenantId).toBe(second.tenantId);
+      current = second;
+      return route.fulfill({ json: { success: true, data: {
+        status: 'AUTHENTICATED', tokenType: 'Bearer', ...session, sessionId: '9002'
+      } } });
+    });
+    const { field, trigger, open } = await openTenantSwitch(page);
+    await Promise.all([page.waitForEvent('domcontentloaded'), field.press('Enter')]);
+    await expect(compact ? trigger : field).toBeFocused({ timeout: 5000 });
+    if (compact) await open();
+    await expect(page.locator('.console-tenant-select .ant-select-selection-item:visible')).toHaveText('另一租户');
+    await page.reload();
+    const target = compact ? trigger : field;
+    await expect(target).toBeVisible();
+    await expect(target).not.toBeFocused();
+  });
+
+  test('refreshes the tenant directory after a rejected switch and supports keyboard retry at ' + width, async ({ page }) => {
+    await fixture(page);
+    let failNextRead = false;
+    const failure = { status: 503, json: { success: false, code: 'UNAVAILABLE' } };
+    await page.route('**/api/v1/auth/tenants', route => {
+      if (!failNextRead) return route.fulfill({ json: { success: true, data: [tenant, second] } });
+      failNextRead = false;
+      return route.fulfill(failure);
+    });
+    await page.route('**/api/v1/auth/tenant', route => {
+      failNextRead = true;
+      return route.fulfill(failure);
+    });
+    const { field } = await openTenantSwitch(page);
+    await field.press('Enter');
+    await expect(page.getByText('租户切换失败', { exact: true })).toBeVisible();
+    const retry = page.getByRole('button', { name: '重试加载租户', exact: true });
+    await expect(retry).toBeFocused({ timeout: 3500 });
+    await retry.press('Enter');
+    await expect(field).toBeFocused();
+    await expect(page.locator('.console-tenant-select .ant-select-selection-item:visible')).toHaveText('管理租户');
+  });
+}

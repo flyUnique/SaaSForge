@@ -1,8 +1,11 @@
-import { ReloadOutlined, SwapOutlined, UserOutlined } from '@ant-design/icons';
-import { Alert, Button, Dropdown, Modal, Select, Space } from 'antd';
+import { ArrowLeftOutlined, LogoutOutlined, ReloadOutlined, SwapOutlined, UserOutlined } from '@ant-design/icons';
+import { Alert, Button, Modal, Select, Space } from 'antd';
 import type { RefSelectProps } from 'antd';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, Ref } from 'react';
+import { MenuButton } from './MenuButton';
+import { useNavigationFocusReturn } from '../hooks/useNavigationFocusReturn';
+import { takeTenantMenuFocus } from '../utils/tenantSwitchFocus';
 import type { TenantContext } from '../api/authTypes';
 
 export type UserMenuItem = { key: string; label: ReactNode; icon?: ReactNode; disabled?: boolean; danger?: boolean };
@@ -30,18 +33,17 @@ function TenantSelect({ selection, selectRef }: { selection: TenantSelection; se
     onChange={tenantId => void selection.onSelect(tenantId)} />;
 }
 
-/** Ant Design owns the portal, positioning, menu navigation and Escape focus return. */
-export function UserMenu({ label, items, onSelect, compact = false, tenantSelection: selection, sessionKey }: {
+export function UserMenu({ label, items, onSelect, compact = false, tenantSelection: selection, sessionKey, backAction, logoutAction }: {
   label: ReactNode; items: UserMenuItem[]; onSelect: (key: string) => void;
   compact?: boolean;
   tenantSelection?: TenantSelection;
   sessionKey?: string | null;
+  backAction?: { label: string; onClick: () => void };
+  logoutAction?: { disabled: boolean; onClick: () => void };
 }) {
-  const id = useId();
-  const [open, setOpen] = useState(false);
   const [tenantOpen, setTenantOpen] = useState(false);
-  const [openingKey, setOpeningKey] = useState<string>();
   const trigger = useRef<HTMLButtonElement>(null);
+  const menuFocus = useNavigationFocusReturn(trigger, compact ? 'mobile' : 'expanded', sessionKey);
   const tenantSelector = useRef<RefSelectProps>(null);
   const headerSelector = useRef<RefSelectProps>(null);
   const retryButton = useRef<HTMLButtonElement>(null);
@@ -72,14 +74,15 @@ export function UserMenu({ label, items, onSelect, compact = false, tenantSelect
     else trigger.current?.focus();
   }, [canSelectTenant, compact, recovery, sessionKey, tenantOpen]);
 
-  const menuItems = (compact && canSelectTenant ? [
-    { key: 'switch-tenant', label: '切换租户', icon: <SwapOutlined />, disabled: tenantSelection.pending },
-    ...items
+  const menuItems = (compact ? [
+    ...(canSelectTenant ? [{ key: 'switch-tenant', label: '切换租户', icon: <SwapOutlined />, disabled: tenantSelection.pending }] : []),
+    ...(backAction ? [{ key: 'business-home', label: backAction.label, icon: <ArrowLeftOutlined /> }] : []),
+    ...items,
+    ...(logoutAction ? [{ key: 'logout', label: '退出', icon: <LogoutOutlined />, danger: true, disabled: logoutAction.disabled }] : [])
   ] : items).map(item => ({ ...item, icon: item.icon && <span aria-hidden="true">{item.icon}</span> }));
   useEffect(() => {
-    setOpen(false);
     setTenantOpen(false);
-    setOpeningKey(undefined);
+    if (sessionKey && takeTenantMenuFocus(sessionKey)) switchFocus.current = { session: sessionKey };
   }, [sessionKey]);
   useEffect(() => {
     if (selection?.pending) {
@@ -102,10 +105,6 @@ export function UserMenu({ label, items, onSelect, compact = false, tenantSelect
     else if (compact || !canSelectTenant) trigger.current?.focus();
     else headerSelector.current?.focus();
   }, [canSelectTenant, compact, recovery, selection, sessionKey, tenantOpen]);
-  useEffect(() => {
-    setOpen(false);
-    setOpeningKey(undefined);
-  }, [compact]);
   const closeTenant = () => { if (!tenantSelection?.pending) setTenantOpen(false); };
   const retry = recovery && <Button ref={retryButton} icon={compact ? undefined : <ReloadOutlined aria-hidden="true" />}
       aria-label="重试加载租户" title={recovery.pending ? '正在加载租户' : '租户列表加载失败'}
@@ -117,52 +116,37 @@ export function UserMenu({ label, items, onSelect, compact = false, tenantSelect
       }} onBlur={event => { if (event.relatedTarget) retryFocus.current = undefined; }}>
       {recovery.pending ? '正在加载租户' : '重试加载租户'}
     </Button>;
-  return <><Space size={12} className="console-user-actions">
-    {!tenantOpen && retry}
-    {!compact && canSelectTenant && <TenantSelect selection={tenantSelection} selectRef={headerSelector} />}
-    <Dropdown key={compact ? 'compact' : 'regular'} open={open} onOpenChange={setOpen} trigger={['click']} placement="bottomRight"
-    autoFocus destroyOnHidden overlayClassName={`console-user-dropdown${compact ? ' console-user-dropdown--compact' : ''}`}
-    menu={{ id, 'aria-label': '用户操作', items: compact ? [{
-      key: 'user-actions', type: 'group', label: <div className="console-user-dropdown__identity">
-        <div>{label}</div>
-        {tenantSelection && <div className="console-user-dropdown__tenant">
-          {tenantSelection.tenants.find(tenant => tenant.tenantId === tenantSelection.currentTenantId)?.tenantName}
-        </div>}
-      </div>, children: menuItems
-    }] : menuItems, selectedKeys: [],
-      activeKey: openingKey,
-      onFocus: () => setOpeningKey(undefined),
-      onKeyDown: event => {
-        // rc-dropdown 4 uses legacy keyCode; also honor modern KeyboardEvent.key.
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          setOpen(false);
-          trigger.current?.focus();
-        }
-      },
-      onClick: ({ key, domEvent }) => {
-        // Enter can activate the trigger again once the menu returns focus to it.
-        if (domEvent.type === 'keydown') domEvent.preventDefault();
-        setOpen(false);
-        setOpeningKey(undefined);
-        trigger.current?.focus();
-        if (key === 'switch-tenant' && compact && canSelectTenant) setTenantOpen(true);
-        else onSelect(key);
-      }
-    }}>
-    <Button ref={trigger} type={compact ? 'text' : 'default'} className="console-user-trigger"
-      aria-label={compact ? `打开用户菜单${typeof label === 'string' ? `：${label}` : ''}` : undefined}
-      title={typeof label === 'string' ? label : undefined}
-      aria-haspopup="menu" aria-controls={open ? id : undefined} aria-expanded={open}
-      icon={<UserOutlined aria-hidden />} onKeyDown={event => {
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          event.preventDefault();
-          const enabledItems = menuItems.filter(item => !item.disabled);
-          setOpeningKey(event.key === 'ArrowUp' ? enabledItems[enabledItems.length - 1]?.key : enabledItems[0]?.key);
-          setOpen(true);
-        }
-      }}>{!compact && <span className="console-user-trigger__label">{label}</span>}</Button>
-    </Dropdown>
+  return <><Space size={12} className="admin-layout__actions" {...menuFocus}>
+    {!compact && backAction && <Button onClick={backAction.onClick}>{backAction.label}</Button>}
+    <Space size={12} className="console-user-actions">
+      {!tenantOpen && retry}
+      {!compact && canSelectTenant && <TenantSelect selection={tenantSelection} selectRef={headerSelector} />}
+      <MenuButton key={`${compact}-${sessionKey}`} buttonRef={trigger} placement="bottomRight"
+        overlayClassName={`console-user-dropdown${compact ? ' console-user-dropdown--compact' : ''}`}
+        type={compact ? 'text' : 'default'} className="console-user-trigger"
+        aria-label={compact ? `打开用户菜单${typeof label === 'string' ? `：${label}` : ''}` : undefined}
+        title={typeof label === 'string' ? label : undefined}
+        icon={<UserOutlined aria-hidden />}
+        menu={{ 'aria-label': '用户操作', items: compact ? [{
+          key: 'user-actions', type: 'group', label: <div className="console-user-dropdown__identity">
+            <div>{label}</div>
+            {tenantSelection && <div className="console-user-dropdown__tenant">
+              {tenantSelection.tenants.find(tenant => tenant.tenantId === tenantSelection.currentTenantId)?.tenantName}
+            </div>}
+          </div>, children: menuItems
+        }] : menuItems, selectedKeys: [],
+          onClick: ({ key }) => {
+            if (key === 'switch-tenant' && compact && canSelectTenant) setTenantOpen(true);
+            else if (key === 'business-home' && backAction) backAction.onClick();
+            else if (key === 'logout' && logoutAction) logoutAction.onClick();
+            else onSelect(key);
+          }
+        }}>
+        {!compact && <span className="console-user-trigger__label">{label}</span>}
+      </MenuButton>
+    </Space>
+    {!compact && logoutAction && <Button icon={<LogoutOutlined aria-hidden />} disabled={logoutAction.disabled}
+      onClick={logoutAction.onClick}>退出</Button>}
   </Space>
     {tenantSelection && <Modal title="切换租户" open={tenantOpen}
       onCancel={closeTenant} afterClose={() => trigger.current?.focus()} focusTriggerAfterClose={false}

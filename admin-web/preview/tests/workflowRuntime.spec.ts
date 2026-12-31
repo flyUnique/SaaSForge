@@ -659,12 +659,16 @@ test('补充资料逐层增删、重名校验与类型切换后保存，回读�
   await key('1.1.1.2').fill('stock');
   await save.click();
   await expect(key('1.1.1.2')).toBeFocused();
-  await expect(group).toContainText('配置 key 不能重复');
+  await expect(group.getByText('配置 key 不能重复', { exact: true })).toBeInViewport({ ratio: 0.99 });
+  await expect(key('1.1.1.2')).toHaveAccessibleDescription('配置 key 不能重复');
   await key('1.1.1.2').fill('detail');
+  await expect(key('1.1.1.2')).not.toHaveAttribute('aria-describedby', /.+/);
   await choose(page, type('1.1.1.2'), '布尔');
   await save.click();
   const choice = group.getByRole('combobox', { name: '补充资料值 1.1.1.2', exact: true });
   await expect(choice).toBeFocused();
+  await expect(choice).toHaveAccessibleDescription('请选择布尔值');
+  await expect(group.getByText('请选择布尔值', { exact: true })).toBeInViewport({ ratio: 0.99 });
   await choose(page, choice, 'true');
   await value(child).fill('25');
   await button('新增子参数 1.1.1').click();

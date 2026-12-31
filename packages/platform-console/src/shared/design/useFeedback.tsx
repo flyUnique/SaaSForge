@@ -1,4 +1,4 @@
-import { Alert, App } from 'antd';
+import { Alert, App, type AlertProps } from 'antd';
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { confirmCancelProps } from './confirmCancelProps';
@@ -13,22 +13,43 @@ export function useFeedback() {
   return feedback;
 }
 
-// A disabled submit button may drop focus to the page behind the modal.
-// The explanation precedes the remaining actions in the dialog's tab order.
-export function ConfirmationError({ message }: { message: ReactNode }) {
+type FeedbackProps = Pick<AlertProps, 'message' | 'description' | 'action' | 'showIcon'>;
+
+export function ConfirmationError(props: FeedbackProps) {
+  return <DialogFeedback type="error" showIcon {...props} />;
+}
+
+// A drawer's Popconfirm is mounted under body. Only its own trigger may hand
+// focus to the result before the popup restores focus to the originating row.
+function ownsConfirmation(dialog: Element, popup: Element) {
+  const id = popup.querySelector('[role="tooltip"]')?.id;
+  return !!id && Array.from(dialog.querySelectorAll('[aria-describedby]')).some(trigger =>
+    trigger.getAttribute('aria-describedby')?.split(/\s+/).includes(id));
+}
+
+export function DialogFeedback({ type, message, ...props }: FeedbackProps & { type: 'info' | 'error' }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
     const doc = node.ownerDocument;
     const active = doc.activeElement;
-    if (active === doc.body || (active?.matches(':disabled') && node.closest('[role="dialog"]')?.contains(active))) {
+    const dialog = node.closest('[role="dialog"]');
+    if (!dialog || node.closest('[hidden], [inert], [aria-hidden="true"]')) return;
+    const popup = active?.closest('.ant-popconfirm');
+    const inside = active?.closest('[role="dialog"]') === dialog;
+    if (!inside && active !== doc.body && !(popup && ownsConfirmation(dialog, popup))) return;
+    if (active?.matches('[aria-invalid="true"], input, textarea, [contenteditable="true"]')) return;
+    // An inline confirmation still owns the return to its dialog's footer.
+    // A portaled confirmation can instead hand off to a result with a retry action.
+    // A disabled action can leave focus on the drawer title or the document.
+    if (popup ? !inside : active === doc.body || active?.matches(':disabled, button.ant-btn-primary, [role="heading"][tabindex="-1"]')) {
       node.focus({ preventScroll: true });
     }
     node.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
   }, [message]);
-  return <div role="alert" tabIndex={-1} ref={ref}>
-    <Alert role="presentation" type="error" showIcon message={message} />
+  return <div role={type === 'error' ? 'alert' : 'status'} tabIndex={-1} ref={ref}>
+    <Alert role="presentation" type={type} message={message} {...props} />
   </div>;
 }
 

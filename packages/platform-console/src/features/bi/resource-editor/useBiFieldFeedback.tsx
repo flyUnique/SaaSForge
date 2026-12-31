@@ -1,3 +1,4 @@
+import { Typography } from 'antd';
 import { useEffect, useId, useState } from 'react';
 import { biMetadataIssue, type BiFieldError, type BiMetadataValues } from './biEditorFields';
 
@@ -27,7 +28,9 @@ export function useBiFieldFeedback(identity: string | undefined, pending: boolea
     return {
       htmlFor,
       validateStatus: 'error' as const,
-      help: <span id={htmlFor + '-error'} role="alert">{issue.message}</span>
+      // Form.Item animates help on exit. Keep this alert in the same render as aria-describedby
+      // so clearing and immediately rejecting the same field cannot remove the new message.
+      extra: <Typography.Text id={htmlFor + '-error'} role="alert" type="danger">{issue.message}</Typography.Text>
     };
   }
   function clear(...fields: string[]) {

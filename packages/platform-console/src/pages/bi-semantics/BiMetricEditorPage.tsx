@@ -17,7 +17,7 @@ export function BiMetricEditorPage() {
 
 function BiMetricEditorPageContent({ versionId }: { versionId?: string }) {
   const permissions = useBiLifecyclePermissions('semantic');
-  const workspace = useBiWorkspaceNavigation('/platform/bi/semantics');
+  const workspace = useBiWorkspaceNavigation('/platform/bi/semantics?tab=metrics');
   const [search] = useSearchParams();
   const [datasetVersion, setDatasetVersion] = useState<BiDatasetVersion>();
   if (!permissions.canRead) return <Alert type="warning" showIcon message="无权查看此 BI 资源" />;

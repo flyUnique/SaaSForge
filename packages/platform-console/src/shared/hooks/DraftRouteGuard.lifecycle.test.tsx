@@ -1,19 +1,46 @@
-import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
+import { flushSync } from 'react-dom';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithDesign } from '../../test-support/renderWithDesign';
 import { DraftNavigationProvider, DraftRouteGuard, useDraftNavigationGuard, useGuardedLogout } from './useDraftNavigationGuard';
 
 describe('DraftRouteGuard lifecycle', () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-  it('does not let a closed or clean sibling guard overwrite the active editor', async () => {
+  beforeEach(() => {
     const NativeRequest = Request;
     vi.stubGlobal('Request', class extends NativeRequest {
       constructor(input: RequestInfo | URL, init?: RequestInit) { super(input, { ...init, signal: undefined }); }
     });
+  });
+
+  it('protects the first edit even when Back immediately follows the input commit', async () => {
+    function Editor() {
+      const [value, setValue] = useState('');
+      return <><DraftRouteGuard blocked={!!value} /><input value={value} onChange={e => setValue(e.target.value)} /></>;
+    }
+    const router = createMemoryRouter([
+      { path: '/', element: <p>List</p> },
+      { path: '/create', element: <Editor /> }
+    ], { initialEntries: ['/', '/create'] });
+    renderWithDesign(<RouterProvider router={router} />);
+    await act(async () => {
+      flushSync(() => fireEvent.change(screen.getByRole('textbox'), { target: { value: 'request-review' } }));
+      await router.navigate(-1);
+    });
+    expect(router.state.location.pathname).toBe('/create');
+    await userEvent.click(await screen.findByRole('button', { name: '继续编辑' }));
+    expect(screen.getByRole('textbox')).toHaveValue('request-review');
+    await act(async () => { await router.navigate(-1); });
+    await userEvent.click(await screen.findByRole('button', { name: '离开' }));
+    expect(await screen.findByText('List')).toBeInTheDocument();
+    router.dispose();
+  });
+
+  it('does not let a closed or clean sibling guard overwrite the active editor', async () => {
     const router = createMemoryRouter([
       { path: '/', element: <><DraftRouteGuard blocked /><DraftRouteGuard blocked={false} /><p>Active editor</p></> },
       { path: '/next', element: <p>Next</p> }
@@ -27,10 +54,6 @@ describe('DraftRouteGuard lifecycle', () => {
   });
 
   it('holds pending transitions without offering to discard an in-flight operation', async () => {
-    const NativeRequest = Request;
-    vi.stubGlobal('Request', class extends NativeRequest {
-      constructor(input: RequestInfo | URL, init?: RequestInit) { super(input, { ...init, signal: undefined }); }
-    });
     let finish: () => void = () => {};
     function Editor() {
       const [pending, setPending] = useState(true);

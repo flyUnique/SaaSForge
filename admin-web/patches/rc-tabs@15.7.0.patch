@@ -1,0 +1,202 @@
+diff --git a/es/TabNavList/OperationNode.js b/es/TabNavList/OperationNode.js
+--- a/es/TabNavList/OperationNode.js
++++ b/es/TabNavList/OperationNode.js
+@@ -37,2 +37,3 @@
+     setSelectedKey = _useState4[1];
++  var moreButton = React.useRef(null);
+   var _moreProps$icon = moreProps.icon,
+@@ -55,4 +56,5 @@
+         domEvent = _ref.domEvent;
++      if (moreButton.current) moreButton.current.focus({ preventScroll: true });
++      setOpen(false);
+       onTabClick(key, domEvent);
+-      setOpen(false);
+     },
+@@ -89,3 +91,3 @@
+   }));
+-  function selectOffset(offset) {
++  function selectOffset(offset, fromEdge) {
+     var enabledTabs = tabs.filter(function (tab) {
+@@ -93,14 +95,10 @@
+     });
+-    var selectedIndex = enabledTabs.findIndex(function (tab) {
++    var len = enabledTabs.length;
++    if (!len) return;
++    var index = fromEdge ? -1 : enabledTabs.findIndex(function (tab) {
+       return tab.key === selectedKey;
+-    }) || 0;
+-    var len = enabledTabs.length;
+-    for (var i = 0; i < len; i += 1) {
+-      selectedIndex = (selectedIndex + offset + len) % len;
+-      var tab = enabledTabs[selectedIndex];
+-      if (!tab.disabled) {
+-        setSelectedKey(tab.key);
+-        return;
+-      }
+-    }
++    });
++    // Start outside the list so the first Up reaches the last enabled tab.
++    if (index < 0 && offset < 0) index = 0;
++    setSelectedKey(enabledTabs[(index + offset + len) % len].key);
+   }
+@@ -109,3 +107,4 @@
+     if (!open) {
+-      if ([KeyCode.DOWN, KeyCode.SPACE, KeyCode.ENTER].includes(which)) {
++      if ([KeyCode.UP, KeyCode.DOWN, KeyCode.SPACE, KeyCode.ENTER].includes(which)) {
++        selectOffset(which === KeyCode.UP ? -1 : 1, true);
+         setOpen(true);
+@@ -116,8 +115,10 @@
+     switch (which) {
++      case KeyCode.END:
+       case KeyCode.UP:
+-        selectOffset(-1);
+-        e.preventDefault();
+-        break;
++        selectOffset(-1, which === KeyCode.END);
++        e.preventDefault();
++        break;
++      case KeyCode.HOME:
+       case KeyCode.DOWN:
+-        selectOffset(1);
++        selectOffset(1, which === KeyCode.HOME);
+         e.preventDefault();
+@@ -125,2 +126,6 @@
+       case KeyCode.ESC:
++      case KeyCode.TAB:
++        // Keep Esc local to the popup. Tab continues from the trigger.
++        e.stopPropagation();
++        if (which === KeyCode.ESC) e.preventDefault();
+         setOpen(false);
+@@ -129,3 +134,7 @@
+       case KeyCode.ENTER:
+-        if (selectedKey !== null) {
++        e.preventDefault();
++        setOpen(false);
++        if (selectedKey !== null && tabs.some(function (tab) {
++          return tab.key === selectedKey && !tab.disabled;
++        })) {
+           onTabClick(selectedKey, e);
+@@ -144,6 +153,15 @@
+   }, [selectedKey]);
+-  useEffect(function () {
++  React.useLayoutEffect(function () {
+     if (!open) {
+       setSelectedKey(null);
+-    }
+-  }, [open]);
++    } else if (!tabs.length) {
++      // A wider strip removes the trigger. Do not reopen its popup on shrink.
++      setOpen(false);
++      var button = moreButton.current;
++      if (button && button.ownerDocument.activeElement === button) {
++        var bar = button.closest("." + prefixCls + "-nav");
++        var active = bar && bar.querySelector('[role="tab"][aria-selected="true"]');
++        if (active) active.focus({ preventScroll: true });
++      }
++    }
++  }, [open, tabs.length, prefixCls]);
+@@ -168,2 +186,3 @@
+     type: "button",
++    ref: moreButton,
+     className: "".concat(prefixCls, "-nav-more"),
+diff --git a/lib/TabNavList/OperationNode.js b/lib/TabNavList/OperationNode.js
+--- a/lib/TabNavList/OperationNode.js
++++ b/lib/TabNavList/OperationNode.js
+@@ -47,2 +47,3 @@
+     setSelectedKey = _useState4[1];
++  var moreButton = React.useRef(null);
+   var _moreProps$icon = moreProps.icon,
+@@ -65,4 +66,5 @@
+         domEvent = _ref.domEvent;
++      if (moreButton.current) moreButton.current.focus({ preventScroll: true });
++      setOpen(false);
+       onTabClick(key, domEvent);
+-      setOpen(false);
+     },
+@@ -99,3 +101,3 @@
+   }));
+-  function selectOffset(offset) {
++  function selectOffset(offset, fromEdge) {
+     var enabledTabs = tabs.filter(function (tab) {
+@@ -103,14 +105,10 @@
+     });
+-    var selectedIndex = enabledTabs.findIndex(function (tab) {
++    var len = enabledTabs.length;
++    if (!len) return;
++    var index = fromEdge ? -1 : enabledTabs.findIndex(function (tab) {
+       return tab.key === selectedKey;
+-    }) || 0;
+-    var len = enabledTabs.length;
+-    for (var i = 0; i < len; i += 1) {
+-      selectedIndex = (selectedIndex + offset + len) % len;
+-      var tab = enabledTabs[selectedIndex];
+-      if (!tab.disabled) {
+-        setSelectedKey(tab.key);
+-        return;
+-      }
+-    }
++    });
++    // Start outside the list so the first Up reaches the last enabled tab.
++    if (index < 0 && offset < 0) index = 0;
++    setSelectedKey(enabledTabs[(index + offset + len) % len].key);
+   }
+@@ -119,3 +117,4 @@
+     if (!open) {
+-      if ([_KeyCode.default.DOWN, _KeyCode.default.SPACE, _KeyCode.default.ENTER].includes(which)) {
++      if ([_KeyCode.default.UP, _KeyCode.default.DOWN, _KeyCode.default.SPACE, _KeyCode.default.ENTER].includes(which)) {
++        selectOffset(which === _KeyCode.default.UP ? -1 : 1, true);
+         setOpen(true);
+@@ -126,8 +125,10 @@
+     switch (which) {
++      case _KeyCode.default.END:
+       case _KeyCode.default.UP:
+-        selectOffset(-1);
+-        e.preventDefault();
+-        break;
++        selectOffset(-1, which === _KeyCode.default.END);
++        e.preventDefault();
++        break;
++      case _KeyCode.default.HOME:
+       case _KeyCode.default.DOWN:
+-        selectOffset(1);
++        selectOffset(1, which === _KeyCode.default.HOME);
+         e.preventDefault();
+@@ -135,2 +136,6 @@
+       case _KeyCode.default.ESC:
++      case _KeyCode.default.TAB:
++        // Keep Esc local to the popup. Tab continues from the trigger.
++        e.stopPropagation();
++        if (which === _KeyCode.default.ESC) e.preventDefault();
+         setOpen(false);
+@@ -139,3 +144,7 @@
+       case _KeyCode.default.ENTER:
+-        if (selectedKey !== null) {
++        e.preventDefault();
++        setOpen(false);
++        if (selectedKey !== null && tabs.some(function (tab) {
++          return tab.key === selectedKey && !tab.disabled;
++        })) {
+           onTabClick(selectedKey, e);
+@@ -154,6 +163,15 @@
+   }, [selectedKey]);
+-  (0, _react.useEffect)(function () {
++  React.useLayoutEffect(function () {
+     if (!open) {
+       setSelectedKey(null);
+-    }
+-  }, [open]);
++    } else if (!tabs.length) {
++      // A wider strip removes the trigger. Do not reopen its popup on shrink.
++      setOpen(false);
++      var button = moreButton.current;
++      if (button && button.ownerDocument.activeElement === button) {
++        var bar = button.closest("." + prefixCls + "-nav");
++        var active = bar && bar.querySelector('[role="tab"][aria-selected="true"]');
++        if (active) active.focus({ preventScroll: true });
++      }
++    }
++  }, [open, tabs.length, prefixCls]);
+@@ -178,2 +196,3 @@
+     type: "button",
++    ref: moreButton,
+     className: "".concat(prefixCls, "-nav-more"),

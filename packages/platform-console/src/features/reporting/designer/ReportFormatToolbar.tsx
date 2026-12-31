@@ -15,11 +15,12 @@ import {
   VerticalAlignMiddleOutlined,
   VerticalAlignTopOutlined
 } from '@ant-design/icons';
-import { Button, Dropdown, Space, Tooltip } from 'antd';
+import { Button, Space, Tooltip } from 'antd';
 import type { MenuProps } from 'antd';
 import type { ButtonProps } from 'antd/es/button';
 import type { ReactNode } from 'react';
 
+import { MenuButton } from '../../../shared/design/MenuButton';
 import type { ReportCellStyle } from '../../../entities/reporting/definitionTypes';
 import { reportCellBorderOptions, reportCellFillOptions } from './reportCellStyleOptions';
 
@@ -159,41 +160,32 @@ export function ReportFormatToolbar({
           />
         </Space.Compact>
         <Space.Compact>
-          <Dropdown disabled={styleDisabled} menu={fillMenu} trigger={['click']}>
-            <Tooltip title={styleDisabled ? '请选择可编辑单元格' : '填充色'} mouseEnterDelay={0} mouseLeaveDelay={0}>
-              <span className="report-designer-toolbar-tooltip-target">
-                <Button aria-label="填充色" icon={<BgColorsOutlined />} disabled={styleDisabled} />
-              </span>
-            </Tooltip>
-          </Dropdown>
-          <Dropdown disabled={styleDisabled} menu={borderMenu} trigger={['click']}>
-            <Tooltip title={styleDisabled ? '请选择可编辑单元格' : '边框'} mouseEnterDelay={0} mouseLeaveDelay={0}>
-              <span className="report-designer-toolbar-tooltip-target">
-                <Button aria-label="边框" icon={<BorderOutlined />} disabled={styleDisabled} />
-              </span>
-            </Tooltip>
-          </Dropdown>
+          <Tooltip title={styleDisabled ? '请选择可编辑单元格' : '填充色'} mouseEnterDelay={0} mouseLeaveDelay={0}>
+            <span className="report-designer-toolbar-tooltip-target">
+              <MenuButton menu={fillMenu} aria-label="填充色" icon={<BgColorsOutlined />} disabled={styleDisabled} />
+            </span>
+          </Tooltip>
+          <Tooltip title={styleDisabled ? '请选择可编辑单元格' : '边框'} mouseEnterDelay={0} mouseLeaveDelay={0}>
+            <span className="report-designer-toolbar-tooltip-target">
+              <MenuButton menu={borderMenu} aria-label="边框" icon={<BorderOutlined />} disabled={styleDisabled} />
+            </span>
+          </Tooltip>
         </Space.Compact>
         <Space.Compact>
-          <Dropdown disabled={styleDisabled} menu={numberFormatMenu} trigger={['click']}>
-            <Tooltip title={styleDisabled ? '请选择可编辑单元格' : '数字格式'} mouseEnterDelay={0} mouseLeaveDelay={0}>
-              <span className="report-designer-toolbar-tooltip-target">
-                <Button aria-label="数字格式" icon={<FieldNumberOutlined aria-hidden />} disabled={styleDisabled} />
-              </span>
-            </Tooltip>
-          </Dropdown>
-          <Dropdown disabled={styleDisabled} menu={dateFormatMenu} trigger={['click']}>
-            <Tooltip title={styleDisabled ? '请选择可编辑单元格' : '日期格式'} mouseEnterDelay={0} mouseLeaveDelay={0}>
-              <span className="report-designer-toolbar-tooltip-target">
-                <Button autoInsertSpace={false} aria-label="日期格式" disabled={styleDisabled}>日期</Button>
-              </span>
-            </Tooltip>
-          </Dropdown>
+          <Tooltip title={styleDisabled ? '请选择可编辑单元格' : '数字格式'} mouseEnterDelay={0} mouseLeaveDelay={0}>
+            <span className="report-designer-toolbar-tooltip-target">
+              <MenuButton menu={numberFormatMenu} aria-label="数字格式" icon={<FieldNumberOutlined aria-hidden />} disabled={styleDisabled} />
+            </span>
+          </Tooltip>
+          <Tooltip title={styleDisabled ? '请选择可编辑单元格' : '日期格式'} mouseEnterDelay={0} mouseLeaveDelay={0}>
+            <span className="report-designer-toolbar-tooltip-target">
+              <MenuButton menu={dateFormatMenu} autoInsertSpace={false} aria-label="日期格式" disabled={styleDisabled}>日期</MenuButton>
+            </span>
+          </Tooltip>
         </Space.Compact>
         {compact ? (
-          <Dropdown autoFocus overlayClassName="report-designer-format-overflow" menu={advancedFormatMenu} trigger={['click']}>
-            <Button autoInsertSpace={false} aria-label="更多格式" aria-haspopup="menu" disabled={disabled}>更多</Button>
-          </Dropdown>
+          <MenuButton overlayClassName="report-designer-format-overflow" menu={advancedFormatMenu}
+            autoInsertSpace={false} aria-label="更多格式" disabled={disabled}>更多</MenuButton>
         ) : formatGroups.map(({ label, actions }) => (
           <Space.Compact key={label}>
             {actions.map((action) => (

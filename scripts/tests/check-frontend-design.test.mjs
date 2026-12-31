@@ -2,6 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { inspectSource } from '../check-frontend-design.mjs';
 
+test('inventories shared menu buttons and flags icon-only menus without a name', () => {
+  const view = `<>
+    <MenuButton aria-label="工作表操作" menu={sheets} icon={<MoreOutlined />} />
+    <MenuButton menu={formats}>更多格式</MenuButton>
+    <ActionMenu aria-label="更多操作" items={items} />
+    <MenuButton menu={other} icon={<MoreOutlined />} />
+  </>`;
+  const result = inspectSource('toolbar.tsx', view, []);
+  assert.deepEqual(result.controls.map(item => item.tag), ['MenuButton', 'MenuButton', 'ActionMenu', 'MenuButton']);
+  assert.deepEqual(result.candidates.map(item => [item.tag, item.rule]), [['MenuButton', 'icon-button-name']]);
+});
+
 test('catches the empty native select from the signing panel without matching comments or strings', () => {
   const result = inspectSource('feature.tsx', '// <select/>\nconst help = "<input/>"; const view = <label>主体<select aria-label="主体" /></label>');
   assert.equal(result.failures.length, 1);

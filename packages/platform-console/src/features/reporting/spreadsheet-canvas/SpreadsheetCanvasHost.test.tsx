@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react';
+import { fireEvent, render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ReportCanvasEvent, ReportCanvasSelection } from '../../../entities/reporting/canvasTypes';
@@ -20,6 +20,22 @@ const documentA = workbook('revenue');
 const documentB = workbook('profit');
 
 describe('SpreadsheetCanvasHost', () => {
+  it('cancels a pending grid entry on Escape or when the user moves away', () => {
+    const adapter = { ...fakeAdapter(), focusGrid: vi.fn(), cancelGridFocus: vi.fn() };
+    const { getByRole } = render(
+      <SpreadsheetCanvasHost adapter={adapter} document={documentA} onEvent={vi.fn()} />
+    );
+    const entry = getByRole('button', { name: '进入工作表' });
+    entry.focus();
+    fireEvent.click(entry);
+    fireEvent.keyDown(entry, { key: 'Escape' });
+    expect(adapter.cancelGridFocus).toHaveBeenCalledTimes(1);
+    fireEvent.click(entry);
+    entry.blur();
+    expect(adapter.cancelGridFocus).toHaveBeenCalledTimes(2);
+    expect(adapter.focusGrid).toHaveBeenCalledTimes(2);
+  });
+
   it('releases a partially mounted native session on failure and can mount a fresh adapter', () => {
     const failed = fakeAdapter();
     const fallback = vi.fn();

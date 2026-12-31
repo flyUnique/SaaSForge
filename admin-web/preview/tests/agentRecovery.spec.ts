@@ -78,6 +78,49 @@ test('会话列表刷新失败时仍可查看已成功提交的对话，返回�
   await expect(main).not.toContainText('部分 Agent 数据加载失败');
 });
 
+test('继续对话核对失败后可重试，切换表格与卡片再关闭仍回到原会话', async ({ consolePage: page }) => {
+  const { main, dialog, action, threads } = await runDesk(page);
+  const id = await threads.nth(4).getAttribute('data-row-key');
+  const opener = main.locator(`[data-row-key="${id}"]`).getByRole('button', { name: '继续对话' });
+  const input = dialog.getByLabel('继续输入');
+  const text = '补充本月核对结果';
+  await opener.click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await input.fill(text);
+  await interrupt(page, /\/agent-threads\/\d+\/runs$/, 'send');
+  await action('继续对话').click();
+  const check = action('核对消息结果');
+  const retry = action('重试原消息');
+  const receipt = /\/agent-threads\/\d+\/runs\/receipt$/;
+  await expect(dialog).toContainText('提交结果尚未确认');
+  const resume = await holdRequest(page, receipt, 'GET');
+  await check.press('Enter');
+  await expect(check).toHaveAttribute('aria-busy', 'true');
+  await expect(retry).toBeDisabled();
+  await resume();
+  await expect(dialog).toContainText('暂未查到消息回执');
+  await interrupt(page, receipt, 'send', 'GET');
+  await page.keyboard.press('Enter');
+  await expect(dialog).toContainText('网络异常');
+  await expect(check).toBeFocused();
+  await expect(input).toHaveValue(text);
+  await retry.press('Enter');
+  await expect(dialog.getByText(text, { exact: true })).toHaveCount(1);
+  await expect(input).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  await expect(opener).toBeInViewport();
+  await opener.press('Enter');
+  await expect(dialog.getByText(text, { exact: true })).toHaveCount(1);
+  await expect(check).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 930 });
+  await action('关闭').last().click();
+  await expect(dialog).toBeHidden();
+  await expect(opener).toBeFocused();
+  await expect(opener).toBeInViewport();
+});
+
 async function previousRun(page: Page) {
   const desk = await runDesk(page);
   await desk.threads.nth(4).getByText('继续对话').click();
@@ -744,6 +787,7 @@ for (const width of [1440, 360]) {
 
     const finish = await holdRequest(page, endpoint, 'GET');
     await refresh.click();
+    await expect(refresh).toHaveAttribute('aria-busy', 'true');
     await expect(table).toHaveAttribute('aria-busy', 'true');
     // Reserve the next failure for the first deliberate retry. Another activation
     // during the pending refresh must not consume it.
@@ -752,6 +796,7 @@ for (const width of [1440, 360]) {
     await expect(table).toHaveAttribute('aria-busy', 'true');
     await finish();
     await expect(table).toHaveAttribute('aria-busy', 'false');
+    await expect(refresh).not.toHaveAttribute('aria-busy', 'true');
     await expect(main).not.toContainText(error);
     await refresh.press('Enter');
     await expect(main).toContainText(error);

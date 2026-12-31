@@ -27,6 +27,21 @@ async function fill() {
 describe('AI ordinary first creation action', () => {
   beforeEach(() => { api.createAiUseCase.mockResolvedValue(detail); });
   afterEach(() => { cleanup(); vi.clearAllMocks(); });
+  it('associates one required message with the model picker until a registered model is selected', async () => {
+    show();
+    await userEvent.click(screen.getByRole('button', { name: /新建用例/ }));
+    await userEvent.click(screen.getByRole('button', { name: '创建草稿' }));
+    const model = screen.getByRole('combobox', { name: '选择模型' });
+    await screen.findByText('请选择已注册模型');
+    expect(model).toHaveAttribute('aria-required', 'true');
+    expect(model).toHaveAttribute('aria-invalid', 'true');
+    expect(model).toHaveAccessibleDescription('请选择已注册模型');
+    await userEvent.click(model);
+    await userEvent.click(await screen.findByText('Model · registered', { selector: '.ant-select-item-option-content' }));
+    await waitFor(() => expect(model).not.toHaveAttribute('aria-invalid', 'true'));
+    expect(model).not.toHaveAttribute('aria-describedby');
+    expect(api.createAiUseCase).not.toHaveBeenCalled();
+  });
   it('creates a first tenant draft and returns it to ordinary editing', async () => {
     const onCreated = show(); await fill(); await userEvent.click(screen.getByRole('button', { name: '创建草稿' }));
     await waitFor(() => expect(api.createAiUseCase).toHaveBeenCalledWith(expect.objectContaining({ ownerScope: 'TENANT', useCaseCode: 'brand-new',

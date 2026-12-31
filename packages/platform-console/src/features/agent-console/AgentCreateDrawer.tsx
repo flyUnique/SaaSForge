@@ -1,6 +1,7 @@
 import { requiredAgentTags, normalizeAgentTags } from './agentTagRules';
 import { agentAliasError } from '../../entities/agent/alias';
 import { validateForm } from '../../shared/utils/formValidation';
+import { DraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useAgentPickerRetry } from './useAgentPickerRetry';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
@@ -43,7 +44,7 @@ import {
   scopeLabels
 } from './agentEnumLabels';
 import { CapabilityRefList, type CapabilityRefValue } from './CapabilityRefList';
-import { CreateWizardShell } from './CreateWizardShell';
+import { CreateWizardShell, type WizardClose } from './CreateWizardShell';
 import { isAgentMutationRejected } from './mutationOutcome';
 import { buildCreateReleaseRequest } from './releaseRequest';
 import { SkillRefList, type SkillRefListHandle, type SkillRefValue } from './SkillRefList';
@@ -60,7 +61,7 @@ export type AgentCreateDrawerProps = {
   canPublish?: boolean;
   referencesFooter?: ReactNode;
   onScopeChange?: (metadataScope: AgentMetadataScope) => void;
-  onClose: () => void;
+  onClose: WizardClose;
   onCreated: () => Promise<void>;
 };
 
@@ -124,7 +125,6 @@ export function AgentCreateDrawer({
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [error, setError] = useState<string>();
   const [submitting, setSubmitting] = useState(false);
-  const editor = useEditorInteraction({ open, identity: `${mode}:${definition?.definitionId ?? 'new'}`, busy: submitting, onClose });
   const [createdDefinition, setCreatedDefinition] = useState<AgentDefinitionSummary>();
   const [createdRelease, setCreatedRelease] = useState<AgentReleaseDetail>();
   const [aliasContext, setAliasContext] = useState<{
@@ -149,6 +149,14 @@ export function AgentCreateDrawer({
   const aliasContextGeneration = useRef(0);
   const definitionLocked = submitting || Boolean(createdDefinition || definitionRequest.current);
   const releaseLocked = submitting || Boolean(createdRelease || releaseRequest.current);
+  const editor = useEditorInteraction({
+    open,
+    identity: `${mode}:${definition?.definitionId ?? 'new'}`,
+    busy: submitting,
+    onClose: () => onClose({
+      refresh: Boolean(definitionRequest.current || releaseRequest.current || aliasRequest.current)
+    })
+  });
 
   const title = mode === 'alias' ? '绑定 Alias' : mode === 'release' ? '新建 Release' : '创建 Agent';
 
@@ -277,6 +285,7 @@ export function AgentCreateDrawer({
     try {
       definitionRequest.current ??= normalizeOptionalText(values);
       const detail = await createAgentDefinition(definitionRequest.current);
+      editor.markClean();
       setCreatedDefinition(detail.definition);
       setCurrent(1);
     } catch (caught) {
@@ -351,6 +360,7 @@ export function AgentCreateDrawer({
         });
       const release = await createAgentDefinitionRelease(activeDefinition.definitionId, releaseRequest.current);
       committed = true;
+      editor.markClean();
       setCreatedRelease(release);
       await publishAndAdvance(release);
     } catch (caught) {
@@ -402,6 +412,7 @@ export function AgentCreateDrawer({
     try {
       await putAgentReleaseAlias(activeDefinition.definitionId, aliasRequest.current.code, aliasRequest.current.request);
       aliasSaved.current = true;
+      editor.markClean();
       await onCreated();
       onClose();
     } catch (caught) {
@@ -437,6 +448,7 @@ export function AgentCreateDrawer({
       open={open}
       steps={STEPS}
       current={current}
+      definitionSaved={mode === 'create' && !definitionUnknown && !createdRelease ? Boolean(createdDefinition) : undefined}
       submitting={submitting}
       error={error}
       nextDisabled={definitionUnknown || aliasBlocked}
@@ -446,6 +458,10 @@ export function AgentCreateDrawer({
       onNext={() => void handleNext()}
       onSkip={() => void skipAlias()}
     >
+      <DraftNavigationGuard blocked={editor.dirty} pending={editor.pending} />
+      {createdRelease?.status === 'ACTIVE' && (
+        <Typography.Text type="secondary" role="status">Release 已发布。关闭后仍可从列表绑定 Alias。</Typography.Text>
+      )}
       {mode === 'create' ? (
         <div style={{ display: current === 0 ? 'block' : 'none' }}>
           <Form scrollToFirstError={{ focus: true }} form={definitionForm} layout="vertical" disabled={definitionLocked} onValuesChange={(values: Partial<DefinitionFormValues>) => { editor.markDirty(); if (values.metadataScope) onScopeChange?.(values.metadataScope); }} initialValues={{ metadataScope: 'TENANT' }}>

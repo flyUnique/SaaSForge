@@ -152,6 +152,20 @@ for (const [kind, code, column, duplicate] of [
   });
 }
 
+test('直接打开已发布指标，保存信息后返回指标页签并显示修改的记录', async ({ consolePage: page }) => {
+  await page.goto('/preview/prototype-hub.html#/platform/bi/semantics/metrics/1');
+  const editor = page.locator('.analytics-editor-shell');
+  const name = editor.getByLabel('名称', { exact: true });
+  await expect(name).toHaveValue('销售额');
+  await name.fill('区域销售额汇总');
+  const save = editor.getByRole('button', { name: '保存信息', exact: true });
+  await save.click();
+  await expect(save).toBeEnabled();
+  await page.getByText('返回查询指标管理', { exact: true }).click();
+  await expect(page.getByRole('tab', { name: '指标', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('main tr[data-row-key]').filter({ hasText: '区域销售额汇总' })).toHaveCount(1);
+});
+
 for (const [route, kind, edit, versions] of [
   ['datasets', '数据集', '编辑草稿', 3],
   ['charts', '图表', '编辑草稿', 2],

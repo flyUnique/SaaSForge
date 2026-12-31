@@ -1,4 +1,5 @@
 import { useOverlayFocusRestore } from '../hooks/useOverlayFocusRestore';
+import { useRowDrawer } from '../hooks/useRowDrawer';
 import { Button, Drawer } from 'antd';
 import type { DrawerProps } from 'antd';
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -22,13 +23,15 @@ const DrawerContents = memo(function DrawerContents({ children }: { leaving: boo
 
 /** A visible exit for read/detail drawers; editor-specific close and pending rules remain caller-owned. */
 export function DetailDrawer(props: DetailDrawerProps) {
+  useRowDrawer(Boolean(props.open));
   useOverlayFocusRestore(Boolean(props.open && !props.returnFocusTo));
   const mobile = useMediaQuery('(max-width: 767px)');
   const { returnFocusTo, afterOpenChange, onClose, drawerRender, ...drawerProps } = props;
   const [visible, setVisible] = useState(Boolean(props.open));
   const leaving = visible && !props.open;
   const focusTarget = useRef(returnFocusTo);
-  focusTarget.current = returnFocusTo;
+  // Clearing the selection on close can also clear the callback before the exit finishes.
+  if (props.open || returnFocusTo) focusTarget.current = returnFocusTo;
   const currentOpen = useRef(props.open);
   currentOpen.current = props.open;
   const opener = useRef<HTMLElement | null>(null);
@@ -57,7 +60,7 @@ export function DetailDrawer(props: DetailDrawerProps) {
       // StrictMode effect replay remains mounted by the time this microtask runs.
       if (focusTarget.current)
         queueMicrotask(() => {
-          if (!mounted.current) restoreOverlayFocus(focusTarget.current);
+          if (!mounted.current && currentOpen.current) restoreOverlayFocus(focusTarget.current);
         });
     };
   }, []);

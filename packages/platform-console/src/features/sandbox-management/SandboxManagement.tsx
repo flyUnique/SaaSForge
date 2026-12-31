@@ -248,7 +248,7 @@ export function SandboxManagement() {
               查询
             </Button>
             <Button onClick={resetFilters}>重置</Button>
-            <Button onClick={() => void list.refresh()} loading={list.loading}>
+            <Button aria-label="刷新" aria-busy={list.refreshing} onClick={() => void list.refresh()} loading={list.refreshing}>
               刷新
             </Button>
           </Space>
@@ -408,7 +408,7 @@ function SandboxDetail({
   return <>{feedbackError}{(
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Space wrap>
-        <Button onClick={() => void refresh()} loading={detail.loading}>
+        <Button aria-label="刷新详情" aria-busy={detail.refreshing} onClick={() => void refresh()} loading={detail.refreshing}>
           刷新详情
         </Button>
         <PermissionGate permissions={['sandbox:instance:operate']}>

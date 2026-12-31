@@ -634,6 +634,7 @@ test('重置已在本地生效但回执中断，列表反映新状态且不会�
 });
 
 test('权限目录逐级收展，修改 API Key 授权后账号安全只列出当前允许的动作', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 1440, height: 540 });
   await openMenu(page, '/platform/permissions');
   const main = page.locator('main');
   const button = (name: string) => main.getByRole('button', { name, exact: true });
@@ -663,6 +664,7 @@ test('权限目录逐级收展，修改 API Key 授权后账号安全只列出�
   await interrupt(page, /\/iam\/permissions\/\d+$/, 'send', 'PUT');
   await save.click();
   await expect(form.getByRole('alert')).toContainText('保存失败');
+  await expect(form.getByRole('alert')).toBeInViewport({ ratio: 0.99 });
   await expect(allowed).toBeChecked();
   await save.click();
   await expect(form).toBeHidden();
@@ -927,13 +929,51 @@ test('账号安全权限树键盘折叠展开，空格勾选不触发提交，�
   await expect(group).not.toBeChecked();
   await page.keyboard.press('Space');
   await expect(group).toBeChecked();
+  // The first dialog can finish closing after the user has entered the tree.
+  await expect(form).toBeHidden();
+  await expect(keyboard).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(first).toHaveAttribute('aria-expanded', 'true');
   await expect(tree.getByRole('treeitem').nth(1).getByRole('checkbox')).toBeChecked();
   await scope.getByRole('button', { name: '取消', exact: true }).click();
   await expect(scope).toBeHidden();
+  await expect(create).toBeFocused();
   await expect(page.getByRole('dialog', { name: '保存 API Key' })).toHaveCount(0);
   await open();
   await page.keyboard.press('Escape');
   await expect(scope).toBeHidden();
+  await expect(create).toBeFocused();
+});
+
+test('窄屏加载权限目录时先检索，结果出现后编辑按钮不随刷新图标移位', async ({ consolePage: page }) => {
+  const main = page.locator('main');
+  const edit = main.getByRole('button', { name: '编辑 bi:dashboard:view', exact: true });
+  const refresh = main.getByRole('button', { name: '刷新', exact: true });
+  const resume = await holdRead(page, /\/iam\/permissions$/);
+  try {
+    await openMenu(page, '/platform/permissions');
+    await page.setViewportSize({ width: 390, height: 900 });
+    await expect(main.getByText('正在加载权限点…')).toBeVisible();
+    await main.getByLabel('搜索权限点').fill('查看数据驾驶舱');
+    await expect(edit).toHaveCount(0);
+  } finally {
+    await resume();
+  }
+  // Aim at the first available result. A second layout pass must not move it out from under the pointer.
+  const point = await edit.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  await refresh.evaluate(async button => {
+    await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    await Promise.allSettled(button.getAnimations({ subtree: true })
+      .filter(animation => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+      .map(animation => animation.finished));
+  });
+  expect(await edit.evaluate((button, { x, y }) => button.contains(document.elementFromPoint(x, y)), point)).toBe(true);
+  await page.mouse.click(point.x, point.y);
+  const dialog = page.getByRole('dialog', { name: '编辑权限点' });
+  await expect(dialog.getByLabel('权限名称')).toHaveValue('查看数据驾驶舱');
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(edit).toBeFocused();
 });

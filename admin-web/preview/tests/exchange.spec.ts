@@ -14,6 +14,20 @@ import {
   mockClipboard
 } from './console';
 
+for (const [path, ready, tab] of [
+  ['sources', '测试当前发布版本连接', '数据源管理'],
+  ['templates', '查看版本 1', '导入导出模板']
+]) {
+  test('直接打开工作区，返回数据接入时选中' + tab, async ({ consolePage: page }) => {
+    await page.goto('/preview/prototype-hub.html#/platform/bi/data-exchange/' + path + '/1');
+    const main = page.locator('main');
+    await expect(main.getByRole('button', { name: ready, exact: true })).toBeVisible();
+    await main.getByRole('button', { name: '返回数据接入' }).click();
+    await expect(main.getByRole('tab', { name: tab, exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(main.locator('tr[data-row-key]:visible').first()).toBeVisible();
+  });
+}
+
 test.beforeEach(async ({ consolePage: page }) => {
   await openMenu(page, '/platform/bi/data-exchange');
   await expect(page.getByRole('tab', { name: '查询指标管理' })).toBeVisible();

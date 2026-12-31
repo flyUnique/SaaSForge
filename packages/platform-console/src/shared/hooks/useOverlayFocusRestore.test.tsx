@@ -1,12 +1,36 @@
 import { StrictMode } from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { Button, Input } from 'antd';
 import { afterEach, expect, it, vi } from 'vitest';
+import { useDrawerFocusReturn } from './useDrawerFocusReturn';
 import { captureOverlayOpener, useOverlayFocusRestore } from './useOverlayFocusRestore';
 
 const auth = vi.hoisted(() => ({ version: 'first' }));
 vi.mock('../api/authSessionStorage', () => ({ getAuthSessionVersion: () => auth.version }));
 afterEach(() => { cleanup(); auth.version = 'first'; });
+
+it('returns a closed drawer to the same record after the list changes layout and order', () => {
+  const list = (keys: string[], layout = 'table') => <div className="responsive-table">
+    <table><tbody key={layout}>{keys.map(key => <tr key={key} data-row-key={key}>
+      <td><button>继续对话</button></td>
+    </tr>)}</tbody></table>
+  </div>;
+  const fallback = document.createElement('button');
+  const view = render(list(['a', 'b']));
+  const { result, rerender } = renderHook((open: boolean) => useDrawerFocusReturn(open, () => fallback), { initialProps: false });
+  const trigger = screen.getAllByRole('button')[1];
+  result.current.captureOpener(trigger);
+  rerender(true);
+  view.rerender(list(['b', 'a'], 'cards'));
+  expect(trigger).not.toBeInTheDocument();
+  expect(result.current.returnFocusTo()).toBeUndefined();
+  rerender(false);
+  expect(result.current.returnFocusTo()).toBe(screen.getAllByRole('button')[0]);
+  view.rerender(list(['a'], 'cards'));
+  expect(result.current.returnFocusTo()).toBe(fallback);
+  auth.version = 'changed';
+  expect(result.current.returnFocusTo()).toBeUndefined();
+});
 
 function Editor({ open }: { open: boolean }) {
   useOverlayFocusRestore(open);
@@ -162,6 +186,30 @@ it('continues from a drawer’s temporary title focus only for a replaced action
   screen.getByRole('heading').focus();
   restore?.();
   await waitFor(() => expect(target).toHaveFocus());
+});
+
+it('prefers the refreshed selection over extra fields when a card action changes', async () => {
+  const members = (bound: boolean) => <div role="dialog">
+    <div className="responsive-table">
+      <table><tbody><tr data-row-key="42"><td>
+        <input type="checkbox" aria-label="选择成员" />
+        <button className="record-card__more" aria-expanded="false">更多字段</button>
+        <button key={String(bound)}>{bound ? '解绑' : '绑定'}</button>
+      </td></tr></tbody></table>
+    </div>
+  </div>;
+  const view = render(members(false));
+  const member = () => screen.getByRole('checkbox');
+  const bind = screen.getByRole('button', { name: '绑定' });
+  bind.focus();
+  const restore = captureOverlayOpener(bind, member);
+  const { result } = renderHook(() => useDrawerFocusReturn(false, member));
+  result.current.captureOpener(bind);
+  view.rerender(members(true));
+  restore?.();
+  await Promise.resolve();
+  expect(member()).toHaveFocus();
+  expect(result.current.returnFocusTo()).toBe(member());
 });
 
 it('ignores a fallback after the parent dialog has disappeared', async () => {

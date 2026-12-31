@@ -3,7 +3,7 @@ import { configureSheet } from './exchangeTemplate';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { expect, type Locator, type Page } from '@playwright/test';
-import { test, choose, login, openMenu, platform, switchTenant } from './console';
+import { test, choose, login, openMenu, platform, switchTenant, removeFileOnPhone } from './console';
 import { csvFile, workbook } from '../mocks/workbook';
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true }).click();
@@ -571,8 +571,7 @@ test('模板选择文件可撤回，改回表头后跨租户复核、发布并�
   };
   const seal = template.getByRole('button', { name: '上传并封存工作簿' });
   await pick();
-  await template.getByText(file.name, { exact: true }).hover();
-  await template.getByTitle('删除文件', { exact: true }).click();
+  await removeFileOnPhone(template, template.getByRole('button', { name: '选择模板工作簿', exact: true }));
   await expect(seal).toBeDisabled();
   await expect(template.getByText(file.name, { exact: true })).toBeHidden();
   await pick();

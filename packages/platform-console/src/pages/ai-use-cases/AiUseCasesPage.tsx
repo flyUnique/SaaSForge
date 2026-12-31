@@ -461,7 +461,7 @@ export function AiUseCasesPage() {
                   layout="vertical" disabled={!canEdit || !ownerDraft || modalEditor1.pending}>
                   <Space direction="vertical" size={12} style={{ width: '100%' }}>
                     <Card size="small" title="执行与权限">
-                      {editScope === 'APP' && <Form.Item name="modelProfileCode" label="共享模型" rules={[{ required: true }, {
+                      {editScope === 'APP' && <Form.Item name="modelProfileCode" label="共享模型" validateFirst rules={[{ required: true }, {
                         validator: (_, value) => profiles.some(profile => profile.code === value) ? Promise.resolve() : Promise.reject(new Error('请选择可用的已注册模型'))
                       }]}><AiModelProfileSelect profiles={profiles} loading={profilesLoading} catalogError={profilesError}
                         disabled={!canEdit || !ownerDraft || modalEditor1.pending} /></Form.Item>}

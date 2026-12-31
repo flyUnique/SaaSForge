@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useInRouterContext, useLocation, useNavigate } from 'react-router-dom';
 import type { ExchangeDataSource, ExchangeQuery } from '../../../shared/api/dataExchangeApi';
 import type { ExchangeTemplate } from '../../../shared/api/exchangeTemplateApi';
+import { readListSource } from '../../../shared/utils/listReturn';
 
 export const exchangeListPath = '/platform/bi/data-exchange';
 export type ExchangeWorkspaceKind = 'source' | 'query' | 'template';
@@ -51,8 +52,9 @@ export function listPage(value: string | null) {
   return Number.isSafeInteger(page) && page > 0 ? page : 1;
 }
 
-export function exchangeReturnPath(value: string | null) {
-  if (!value) return exchangeListPath;
-  try { const target = new URL(value, 'https://saasforge.invalid'); return target.origin === 'https://saasforge.invalid' && target.pathname === exchangeListPath ? `${target.pathname}${target.search}` : exchangeListPath; }
-  catch { return exchangeListPath; }
+export function exchangeReturnPath(value: string | null, kind: ExchangeWorkspaceKind) {
+  const source = readListSource({ href: value }, exchangeListPath);
+  if (source) return source.href;
+  if (kind === 'query') return exchangeListPath;
+  return `${exchangeListPath}?tab=${kind === 'source' ? 'data-sources' : 'templates'}`;
 }

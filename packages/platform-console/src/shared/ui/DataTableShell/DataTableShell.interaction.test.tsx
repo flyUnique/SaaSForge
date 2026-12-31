@@ -1,10 +1,41 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithDesign } from '../../../test-support/renderWithDesign';
+import { DetailDrawer } from '../../design/DetailDrawer';
 import { DataTableShell } from './DataTableShell';
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('keeps a row-owned drawer mounted during resize, then returns to the same card action', async () => {
+  function History() {
+    const [open, setOpen] = useState(false);
+    return <>
+      <button onClick={() => setOpen(true)}>历史</button>
+      {open && <DetailDrawer open title="历史版本" onClose={() => setOpen(false)}>
+        <input aria-label="原因" />
+      </DetailDrawer>}
+    </>;
+  }
+  let width = 1200;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => new DOMRect(0, 0, width, 400));
+  const user = userEvent.setup();
+  renderWithDesign(<DataTableShell recordLayout={{ title: 'name' }}
+    columns={[{ title: '名称', dataIndex: 'name' }, { title: '操作', key: 'actions', render: () => <History /> }]}
+    dataSource={[{ id: '1', name: '甲' }, { id: '2', name: '乙' }]} />);
+  const trigger = () => screen.getAllByRole('button', { name: '历史' })[1];
+  await user.click(trigger());
+  const input = screen.getByLabelText('原因');
+  fireEvent.change(input, { target: { value: '切换前' } });
+  await act(async () => { width = 390; window.dispatchEvent(new Event('resize')); });
+  expect(screen.getByLabelText('原因')).toBe(input);
+  expect(input).toHaveValue('切换前');
+  await user.click(screen.getAllByRole('button', { name: /关\s*闭/ })[0]);
+  expect(await screen.findByRole('button', { name: '切换为表格视图' })).toBeVisible();
+  await waitFor(() => expect(trigger()).toHaveFocus());
+});
+
 it('releases fixed columns in a narrow container and restores them after widening', async () => {
   let width = 1100;
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ width, height: 400, top: 0, left: 0, bottom: 400, right: width, x: 0, y: 0, toJSON: () => ({}) }));
@@ -125,4 +156,29 @@ it('places keyboard focus directly on a wide overflowing viewport, including emp
   const viewport = view.container.querySelector('.ant-table-content');
   expect(viewport).toHaveAttribute('tabindex', '0');
   expect(viewport).toHaveAccessibleName(/左右方向键/);
+});
+
+it('moves from the selected page size even if positioning has fired but has not painted yet', () => {
+  vi.useFakeTimers();
+  try {
+    const onChange = vi.fn();
+    renderWithDesign(<DataTableShell
+      columns={[{ title: '名称', dataIndex: 'name' }]}
+      dataSource={[{ id: '1', name: '信息核对' }]}
+      pagination={{ pageNo: 1, pageSize: 50, total: 125, onChange }}
+    />);
+    const field = screen.getByRole('combobox');
+    act(() => field.focus());
+    fireEvent.keyDown(field, { key: 'ArrowDown', which: 40, keyCode: 40 });
+    act(() => {
+      // The next key can arrive after the deferred scroll but before React commits its highlight.
+      vi.advanceTimersByTime(1);
+      fireEvent.keyDown(field, { key: 'ArrowUp', which: 38, keyCode: 38 });
+    });
+    fireEvent.keyDown(field, { key: 'Enter', which: 13, keyCode: 13 });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(1, 20);
+  } finally {
+    vi.useRealTimers();
+  }
 });

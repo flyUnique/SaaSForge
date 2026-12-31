@@ -2,6 +2,25 @@ import { expect, type Page } from '@playwright/test';
 import { holdRead, holdRequest, interrupt } from './mockTransport';
 import { choose, login, openMenu, platform, test } from './console';
 
+test('员工列表收窄为卡片时保留同一员工的详情入口，返回宽屏仍能打开详情', async ({ homePage: page }) => {
+  await openMenu(page, '/rbac');
+  const list = page.getByRole('region', { name: '员工列表' });
+  const name = list.getByRole('button', { name: '周宁', exact: true });
+  await name.focus();
+  await page.setViewportSize({ width: 390, height: 780 });
+  const card = list.getByRole('listitem').filter({ hasText: '周宁' });
+  const detail = card.getByRole('button', { name: '查看详情' });
+  await expect(detail).toBeFocused();
+  await expect(detail).toBeInViewport();
+  await page.setViewportSize({ width: 1440, height: 930 });
+  const open = list.getByRole('row').filter({ hasText: '周宁' }).getByRole('button', { name: '查看详情' });
+  await expect(open).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: '返回组织架构' })).toBeVisible();
+  await page.getByRole('button', { name: '返回组织架构' }).click();
+  await expect(open).toBeFocused();
+});
+
 test('组织树与员工分页，取消建档后重新创建，员工授权同步到角色用户列表', async ({ homePage: page }) => {
   await openMenu(page, '/rbac');
   const main = page.locator('main');

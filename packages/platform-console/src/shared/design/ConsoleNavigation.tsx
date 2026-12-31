@@ -2,12 +2,13 @@ import { useRecoveryFocus } from '../hooks/useRecoveryFocus';
 import { MenuFoldOutlined, MenuOutlined, MenuUnfoldOutlined, SearchOutlined } from '@ant-design/icons';
 import { Button, Drawer, Empty, Input, Layout, Menu } from 'antd';
 import type { MenuProps } from 'antd';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import './foundation.css';
 import { useNavigationSearchKeys } from './useNavigationSearchKeys';
 import { useMediaQuery } from '../hooks/useMediaQuery';
+import { mobileNavigationQuery, useNavigationFocusReturn } from '../hooks/useNavigationFocusReturn';
 
 export function useConsoleNavigation(title: string) {
   const { pathname } = useLocation();
@@ -15,18 +16,25 @@ export function useConsoleNavigation(title: string) {
   const toggleRef = useRef<HTMLButtonElement>(null);
   const onContentClickCapture = useRecoveryFocus();
   const previousPath = useRef(pathname);
-  const mobile = useMediaQuery('(max-width: 767px)');
+  const mobile = useMediaQuery(mobileNavigationQuery);
   const compact = useMediaQuery('(max-width: 1023px)');
   const [drawer, setDrawer] = useState<'inactive' | 'open' | 'dismissed'>('inactive');
   const [collapsed, setCollapsed] = useState(compact);
-  useEffect(() => { setDrawer('inactive'); }, [mobile]);
+  useLayoutEffect(() => {
+    if (mobile || drawer === 'inactive') return;
+    // Expanding to a sidebar unmounts the whole drawer, including its close button.
+    if (drawer === 'open' && document.activeElement === document.body) toggleRef.current?.focus({ preventScroll: true });
+    setDrawer('inactive');
+  }, [mobile, drawer]);
   useEffect(() => { setCollapsed(compact); }, [compact]);
   useEffect(() => { document.title = `${title} · SaaSForge`; }, [title]);
   useEffect(() => {
     if (previousPath.current !== pathname) {
       previousPath.current = pathname;
       setDrawer('inactive');
-      contentRef.current?.focus();
+      // A checked page switcher stays mounted. Moving focus to main would consume the next arrow key.
+      const main = contentRef.current;
+      if (!main?.querySelector('nav [role="radiogroup"] input:checked:focus')) main?.focus();
     }
   }, [pathname]);
   const closeOnSelect = () => {
@@ -48,13 +56,18 @@ export function useConsoleNavigation(title: string) {
 type Navigation = ReturnType<typeof useConsoleNavigation>;
 
 export function NavigationSidebar({ navigation, children }: { navigation: Navigation; children: ReactNode }) {
+  const { pathname } = useLocation();
+  const focus = useNavigationFocusReturn(navigation.toggleRef,
+    navigation.mobile ? 'mobile' : navigation.collapsed ? 'collapsed' : 'expanded', pathname);
   if (navigation.mobile && navigation.drawer === 'inactive') return null;
   return navigation.mobile ? (
     <Drawer aria-label="导航" title="导航" open={navigation.drawer === 'open'} onClose={navigation.dismissDrawer}
       placement="left" width={280} className="console-navigation-drawer" styles={{ body: { padding: 0 } }}>
       <nav aria-label="主导航" className="console-navigation-drawer__body">{children}</nav>
     </Drawer>
-  ) : <Layout.Sider width={216} collapsedWidth={64} collapsed={navigation.collapsed} theme="light" className="admin-layout__sider"><nav aria-label="主导航">{children}</nav></Layout.Sider>;
+  ) : <Layout.Sider width={216} collapsedWidth={64} collapsed={navigation.collapsed} theme="light" className="admin-layout__sider">
+    <nav aria-label="主导航" {...focus}>{children}</nav>
+  </Layout.Sider>;
 }
 
 type MenuItems = NonNullable<MenuProps['items']>;
@@ -140,6 +153,16 @@ export function NavigationMenu({ navigation, items, shortcuts, onClick, onPreloa
     }, cancelPreload, path => onPreload(path.split('?')[0]));
     return { visibleItems, count };
   }, [cancelPreload, items, onPreload, query, shortcuts]);
+  // rc-menu keeps the popup mounted for a frame after closing the group.
+  // That frame must not intercept a click intended for the newly opened page.
+  const { openKeys } = menuProps;
+  const menuItems = useMemo<MenuItems>(() => {
+    if (!collapsed || !openKeys) return visibleItems;
+    return visibleItems.map(item => {
+      if (!item || !('children' in item) || item.type === 'group' || openKeys.includes(String(item.key))) return item;
+      return { ...item, popupStyle: { ...item.popupStyle, visibility: 'hidden' } };
+    });
+  }, [collapsed, openKeys, visibleItems]);
 
   return <>
     {!collapsed && <div className="console-navigation-search">
@@ -153,7 +176,7 @@ export function NavigationMenu({ navigation, items, shortcuts, onClick, onPreloa
       </div>}
     </div>}
     <div className="admin-layout__menu-scroll" id={resultsId} ref={keys.results} onKeyDownCapture={keys.onResultKey}>
-      <Menu {...menuProps} inlineCollapsed={collapsed} items={visibleItems}
+      <Menu {...menuProps} inlineCollapsed={collapsed} items={menuItems}
         onClick={info => {
           cancelPreload();
           onPreload?.(info.key.split('?')[0]);

@@ -102,7 +102,16 @@ export function SpreadsheetCanvasHost({ adapter, document, highlightedCells = em
 
   return <div className="report-sheet-host" data-testid="report-spreadsheet-canvas">
     {adapter.focusGrid && <div className="report-sheet-entry">
-      <Button type="primary" ref={entryRef} aria-describedby={hintId} onClick={() => adapter.focusGrid?.()}>
+      <Button
+        type="primary"
+        ref={entryRef}
+        aria-describedby={hintId}
+        onClick={() => adapter.focusGrid?.()}
+        onBlur={() => adapter.cancelGridFocus?.()}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) adapter.cancelGridFocus?.();
+        }}
+      >
         进入工作表
       </Button>
       <span id={hintId}>Tab 跳过 · Esc 返回</span>

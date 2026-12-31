@@ -14,6 +14,22 @@ import {
   expectSectionMenu
 } from './console';
 
+test('解析配置列表改用手机卡片时，复制和编辑入口仍指向同一配置', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/file-parsing/profiles');
+  const list = page.getByRole('region', { name: '解析配置列表' });
+  const table = list.locator('tr[data-row-key]');
+  const cards = list.getByRole('listitem');
+  await table.first().getByRole('button', { name: '复制当前版本' }).focus();
+  await page.setViewportSize({ width: 390, height: 780 });
+  await expect(cards.first().getByRole('button', { name: '复制当前版本' })).toBeFocused();
+  const profile = cards.filter({ hasText: '批量文档解析' });
+  await profile.getByRole('button', { name: '编辑', exact: true }).focus();
+  await page.setViewportSize({ width: 1440, height: 930 });
+  const edit = table.filter({ hasText: '批量文档解析' }).getByRole('button', { name: '编辑', exact: true });
+  await expect(edit).toBeFocused();
+  await expect(edit).toBeInViewport();
+});
+
 async function newProfile(page: Page) {
   await openMenu(page, '/platform/file-parsing/profiles');
   const main = page.locator('main');

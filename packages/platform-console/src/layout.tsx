@@ -7,8 +7,8 @@ import { validateForm } from './shared/utils/formValidation';
 import { useGuardedLogout } from './shared/hooks/useDraftNavigationGuard';
 import { useListReturnFocus } from './shared/hooks/useListReturnFocus';
 import { useSubmissionLock } from './shared/hooks/useSubmissionLock';
-import { ArrowLeftOutlined, KeyOutlined, LockOutlined, LogoutOutlined } from '@ant-design/icons';
-import { Alert, Button, Empty, Form, Input, Layout, Modal, Space, Spin, Typography } from 'antd';
+import { KeyOutlined, LockOutlined } from '@ant-design/icons';
+import { Alert, Empty, Form, Input, Layout, Modal, Spin, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { matchPath, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -244,45 +244,31 @@ export function PlatformConsoleLayout({
           <Typography.Text className="admin-layout__title">
             {routeTitle}
           </Typography.Text>
-          <Space size={12} className="admin-layout__actions">
-            {!navigation.mobile && <Button aria-label={businessHomeLabel} onClick={() => navigate(businessHomePath)}>
-              {businessHomeLabel}
-            </Button>}
-            <UserMenu label={me?.principal.displayName ?? '未登录'}
-              compact={navigation.mobile} sessionKey={sessionVersion}
-              tenantSelection={tenantSelection}
-              items={[
-                      ...(navigation.mobile ? [{ key: 'business-home', icon: <ArrowLeftOutlined />, label: businessHomeLabel }] : []),
-                      {
-                        key: 'account-security',
-                        icon: <KeyOutlined />,
-                        label: '账号安全'
-                      },
-                      {
-                        key: 'change-password',
-                        icon: <LockOutlined />,
-                        label: '修改密码'
-                      },
-                      ...(navigation.mobile ? [{ key: 'logout', icon: <LogoutOutlined />, label: '退出', danger: true, disabled: logoutBlocked }] : [])
-                    ]}
-              onSelect={(key) => {
-                      if (key === 'business-home') navigate(businessHomePath);
-                      if (key === 'logout') requestLogout();
-                      if (key === 'account-security') {
-                        navigate(accountSecurityPath);
-                      }
-                      if (key === 'change-password') {
-                        openPasswordDialog();
-                      }
-              }} />
-            {!navigation.mobile && <Button
-              icon={<LogoutOutlined aria-hidden />}
-              disabled={logoutBlocked}
-              onClick={requestLogout}
-            >
-              退出
-            </Button>}
-          </Space>
+          <UserMenu label={me?.principal.displayName ?? '未登录'}
+            compact={navigation.mobile} sessionKey={sessionVersion}
+            tenantSelection={tenantSelection}
+            backAction={{ label: businessHomeLabel, onClick: () => navigate(businessHomePath) }}
+            logoutAction={{ disabled: logoutBlocked, onClick: requestLogout }}
+            items={[
+              {
+                key: 'account-security',
+                icon: <KeyOutlined />,
+                label: '账号安全'
+              },
+              {
+                key: 'change-password',
+                icon: <LockOutlined />,
+                label: '修改密码'
+              }
+            ]}
+            onSelect={(key) => {
+              if (key === 'account-security') {
+                navigate(accountSecurityPath);
+              }
+              if (key === 'change-password') {
+                openPasswordDialog();
+              }
+            }} />
         </Header>
         <main id="console-main" ref={navigation.contentRef} onClickCapture={navigation.onContentClickCapture} tabIndex={-1} aria-label={routeTitle} className="admin-layout__content">
           {visibleMenuItems.length === 0 && !isAccountSecurity ? (

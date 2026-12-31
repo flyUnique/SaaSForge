@@ -9,9 +9,13 @@ import type {
   AgentSkillSummary
 } from '../../entities/agent/types';
 import { createAgentSkillDefinition, createAgentSkillRelease } from '../../shared/api/agentApi';
+import { DraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
+import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
+import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
+import { validateForm } from '../../shared/utils/formValidation';
 import { enumOptions, scopeLabels } from './agentEnumLabels';
 import { CapabilityRefList, type CapabilityRefValue } from './CapabilityRefList';
-import { CreateWizardShell } from './CreateWizardShell';
+import { CreateWizardShell, type WizardClose } from './CreateWizardShell';
 import { createIdempotencyKey } from './createIdempotencyKey';
 import { isAgentMutationRejected } from './mutationOutcome';
 import { SkillRefList, type SkillRefListHandle, type SkillRefValue } from './SkillRefList';
@@ -33,7 +37,7 @@ export type SkillCreateDrawerProps = {
   referencesFooter?: ReactNode;
   allowApp?: boolean;
   onScopeChange?: (metadataScope: AgentMetadataScope) => void;
-  onClose: () => void;
+  onClose: WizardClose;
   onCreated: () => Promise<void>;
 };
 
@@ -68,6 +72,15 @@ export function SkillCreateDrawer({
   const session = useRef('');
   const locked = submitting || Boolean(request.current);
   const [applicability, setApplicability] = useState<SkillApplicability>({});
+  const submit = useSubmissionLock();
+  const editor = useEditorInteraction({
+    open,
+    identity: `${mode}:${skill?.definitionId ?? 'new'}`,
+    busy: submitting,
+    onClose: () => onClose({
+      refresh: Boolean((mode === 'create' && createdSkill) || definitionUnknown || request.current)
+    })
+  });
 
   useEffect(() => {
     if (!open) {
@@ -107,16 +120,15 @@ export function SkillCreateDrawer({
         setCurrent(1);
         return;
       }
+      const values = await validateForm(definitionForm);
+      if (!values) return;
       try {
-        const values = await definitionForm.validateFields();
         setSubmitting(true);
         const detail = await createAgentSkillDefinition(values);
+        editor.markClean();
         setCreatedSkill(detail.definition);
         setCurrent(1);
       } catch (caught) {
-        if (caught && typeof caught === 'object' && 'errorFields' in caught) {
-          return;
-        }
         const rejected = isAgentMutationRejected(caught);
         if (!rejected) setDefinitionUnknown(true);
         setError(rejected && caught instanceof Error ? caught.message : 'Skill 创建结果未知，请在 Skill 列表核对当前编码；找到后从该定义继续新建 Release。');
@@ -130,24 +142,25 @@ export function SkillCreateDrawer({
       setError('缺少 Skill Definition');
       return;
     }
-    const body = bodyForm.getFieldValue('body') as string | undefined;
-    if (!body?.trim()) {
-      setError('请填写 Skill Body');
-      return;
-    }
+    const values = await validateForm(bodyForm);
+    if (!values) return;
     if (!request.current && skillRefList.current?.validate() === false) return;
     setSubmitting(true);
     try {
       request.current ??= {
         metadataScope: active.metadataScope,
-        body,
+        body: values.body,
         resourceRefs: validateSkillExternalReferences(resources),
         applicability,
         skillRefs: skillRefs.filter((item) => item.skillCode),
         capabilityRefs: capabilityRefs.filter((item) => item.capabilityCode),
         idempotencyKey: createIdempotencyKey('agent-skill-release')
       };
-      if (!saved.current) { await createAgentSkillRelease(active.definitionId, request.current); saved.current = true; }
+      if (!saved.current) {
+        await createAgentSkillRelease(active.definitionId, request.current);
+        saved.current = true;
+        editor.markClean();
+      }
       await onCreated();
       onClose();
     } catch (caught) {
@@ -164,16 +177,24 @@ export function SkillCreateDrawer({
       open={open}
       steps={STEPS}
       current={current}
+      definitionSaved={mode === 'create' && !definitionUnknown && !saved.current ? Boolean(createdSkill) : undefined}
       submitting={submitting}
       error={error}
       nextDisabled={definitionUnknown}
-      onClose={onClose}
+      onClose={() => void editor.close()}
       onBack={current > minCurrent ? () => setCurrent(current - 1) : undefined}
-      onNext={() => void handleNext()}
+      onNext={() => void submit.run(handleNext)}
     >
+      <DraftNavigationGuard blocked={editor.dirty} pending={editor.pending} />
       {mode === 'create' ? (
         <div style={{ display: current === 0 ? 'block' : 'none' }}>
-          <Form scrollToFirstError={{ focus: true }} form={definitionForm} layout="vertical" disabled={submitting || definitionUnknown || Boolean(createdSkill)} onValuesChange={(values: { metadataScope?: AgentMetadataScope }) => { if (values.metadataScope) onScopeChange?.(values.metadataScope); }} initialValues={{ metadataScope: 'TENANT' }}>
+          <Form scrollToFirstError={{ focus: true }} form={definitionForm} layout="vertical"
+            disabled={submitting || definitionUnknown || Boolean(createdSkill)}
+            onValuesChange={(values: { metadataScope?: AgentMetadataScope }) => {
+              editor.markDirty();
+              if (values.metadataScope) onScopeChange?.(values.metadataScope);
+            }}
+            initialValues={{ metadataScope: 'TENANT' }}>
             <Form.Item label="范围" name="metadataScope" rules={[{ required: true }]}>
               <Select options={enumOptions(scopeLabels).filter(option => allowApp || option.value === 'TENANT')} />
             </Form.Item>
@@ -190,23 +211,25 @@ export function SkillCreateDrawer({
         </div>
       ) : null}
       <div style={{ display: current === 1 ? 'block' : 'none' }}>
-        <Form scrollToFirstError={{ focus: true }} form={bodyForm} disabled={locked} layout="vertical" initialValues={{ body: '## Skill\n\nDescribe how the agent should use this skill.' }}>
-          <Form.Item label="Skill Body" name="body" rules={[{ required: true }]}>
+        <Form scrollToFirstError={{ focus: true }} form={bodyForm} disabled={locked} onValuesChange={editor.markDirty}
+          layout="vertical" initialValues={{ body: '## Skill\n\nDescribe how the agent should use this skill.' }}>
+          <Form.Item label="Skill Body" name="body" rules={[{ required: true, whitespace: true, message: '请填写 Skill Body' }]}>
             <Input.TextArea autoSize={{ minRows: 8, maxRows: 16 }} />
           </Form.Item>
         </Form>
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
           <div>
             <Typography.Text>能力引用</Typography.Text>
-            <CapabilityRefList value={capabilityRefs} onChange={setCapabilityRefs} capabilities={capabilities} disabled={locked} />
+            <CapabilityRefList value={capabilityRefs} onChange={(value) => { editor.markDirty(); setCapabilityRefs(value); }} capabilities={capabilities} disabled={locked} />
           </div>
           <div>
             <Typography.Text>Skill 引用</Typography.Text>
-            <SkillRefList ref={skillRefList} value={skillRefs} onChange={setSkillRefs} skills={skills.filter((candidate) => (createdSkill ?? skill)?.metadataScope !== 'APP' || candidate.metadataScope === 'APP')} disabled={locked} />
+            <SkillRefList ref={skillRefList} value={skillRefs} onChange={(value) => { editor.markDirty(); setSkillRefs(value); }}
+              skills={skills.filter((candidate) => (createdSkill ?? skill)?.metadataScope !== 'APP' || candidate.metadataScope === 'APP')} disabled={locked} />
           </div>
           {referencesFooter}
-          <SkillExternalReferenceEditor value={resources} onChange={setResources} disabled={locked} />
-          <SkillApplicabilityEditor value={applicability} onChange={setApplicability} disabled={locked} />
+          <SkillExternalReferenceEditor value={resources} onChange={(value) => { editor.markDirty(); setResources(value); }} disabled={locked} />
+          <SkillApplicabilityEditor value={applicability} onChange={(value) => { editor.markDirty(); setApplicability(value); }} disabled={locked} />
         </Space>
       </div>
     </CreateWizardShell>

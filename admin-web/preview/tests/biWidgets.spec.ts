@@ -32,12 +32,20 @@ test('已有看板追加组件能取消、拒绝空值与重复编码、保留�
   await expect(widgets).toHaveCount(3);
   await expect(key).toBeFocused({ timeout: 2500 });
   const longKey = 'w'.repeat(65);
+  const keyError = editor.getByRole('alert').filter({ hasText: 'Widget key' });
+  await expect(keyError).toContainText('必须唯一');
   await key.fill(longKey);
+  // A corrected field must not keep an outgoing alert while the next check starts.
+  expect(await keyError.count()).toBe(0);
+  await expect(key).not.toHaveAttribute('aria-invalid', 'true');
   await confirm.click();
   await expect(key).toHaveValue(longKey);
+  await expect(keyError).toBeVisible();
+  await expect(keyError).toContainText('不能超过 64 个字符');
   await expect(key).toHaveAccessibleDescription(/64/);
   await expect(widgets).toHaveCount(3);
   await key.fill('year_view');
+  expect(await keyError.count()).toBe(0);
   await title.fill('a'.repeat(121));
   await confirm.click();
   await expect(title).toBeFocused();

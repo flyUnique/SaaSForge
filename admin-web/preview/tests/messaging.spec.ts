@@ -516,6 +516,33 @@ test('员工同步切换三处每页条数不混用旧行，关闭详情回到�
   await expect(open).toBeInViewport();
 });
 
+test('员工同步从第二页返回和切换表格卡片时，焦点跟随原记录', async ({ entryPage: page }) => {
+  await login(page, '研发租户');
+  await platform(page);
+  await openMenu(page, '/platform/user-sync');
+  const runs = page.getByRole('region', { name: '同步记录' });
+  const rows = runs.locator('tr[data-row-key]');
+  await expect(rows).toHaveCount(20);
+  await runs.locator('.ant-pagination-next').click();
+  await expect(rows).toHaveCount(2);
+  const row = rows.last();
+  const key = await row.getAttribute('data-row-key');
+  if (!key) throw new Error('同步记录缺少行标识');
+  const view = row.getByRole('button', { name: '查看详情' });
+  await view.click();
+  await page.setViewportSize({ width: 820, height: 1024 });
+  await page.getByRole('button', { name: '返回同步列表' }).click();
+  // The sidebar leaves less room than the viewport suggests on a tablet.
+  for (const width of [820, 1440, 390]) {
+    await page.setViewportSize({ width, height: 1024 });
+    await expect(runs.getByRole('article')).toHaveCount(width === 1440 ? 0 : 2);
+    await expect(runs.locator('.ant-pagination-item-active')).toHaveText('2');
+    await expect(row).toHaveAttribute('data-row-key', key);
+    await expect(view).toBeFocused();
+    await expect(view).toBeInViewport();
+  }
+});
+
 test('等待来源身份第二页时可以查询新关键词，旧响应不会恢复原页或抢走焦点', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/user-sync');
   const identities = page.getByRole('region', { name: '来源身份与本地用户' });

@@ -5,12 +5,18 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
+  antd@5.27.6:
+    hash: 6af30c98bb2d0bd5e875d1199b4cba7244b0e530dacfd831c7187d45a7d3409c
+    path: patches/antd@5.27.6.patch
   rc-dialog@9.6.0:
-    hash: efaea01337e1262f7306b198e1dab11037395829a24242dc5296f5e00f52cdbd
+    hash: 9179458714440a8208b9a012478a306a759d45c41109659af912113bd4ceda68
     path: patches/rc-dialog@9.6.0.patch
   rc-select@14.16.8:
-    hash: d97321846fb1298b2fe1050dd4e0d5aaee052a08cae5b6f13804e83d6356eda3
+    hash: 721f77dc6195417eb99dccc68158dcfd0b0680eb6ead8b1e34a4d9b02a8e3b53
     path: patches/rc-select@14.16.8.patch
+  rc-tabs@15.7.0:
+    hash: 21c6562f8186fa186e9ba8ae8ff9ee87923ad46c4e7de57e0a0cde20acf6062c
+    path: patches/rc-tabs@15.7.0.patch
   rc-tree@5.13.1:
     hash: 2402281373dd3d96a48e652cba5bd08c8315dddac8df06658c9cf599ce729fc9
     path: patches/rc-tree@5.13.1.patch
@@ -63,7 +69,7 @@ importers:
         version: 0.25.1(@types/react-dom@18.2.25)(@types/react@18.2.79)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)(rxjs@7.8.2)
       antd:
         specifier: 5.27.6
-        version: 5.27.6(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+        version: 5.27.6(patch_hash=6af30c98bb2d0bd5e875d1199b4cba7244b0e530dacfd831c7187d45a7d3409c)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       dayjs:
         specifier: 1.11.21
         version: 1.11.21
@@ -6280,7 +6286,7 @@ snapshots:
 
   ansi-styles@5.2.0: {}
 
-  antd@5.27.6(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
+  antd@5.27.6(patch_hash=6af30c98bb2d0bd5e875d1199b4cba7244b0e530dacfd831c7187d45a7d3409c)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
     dependencies:
       '@ant-design/colors': 7.2.1
       '@ant-design/cssinjs': 1.24.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
@@ -6300,7 +6306,7 @@ snapshots:
       rc-cascader: 3.34.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-checkbox: 3.5.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-collapse: 3.9.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
-      rc-dialog: 9.6.0(patch_hash=efaea01337e1262f7306b198e1dab11037395829a24242dc5296f5e00f52cdbd)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      rc-dialog: 9.6.0(patch_hash=9179458714440a8208b9a012478a306a759d45c41109659af912113bd4ceda68)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-drawer: 7.3.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-dropdown: 4.2.1(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-field-form: 2.7.1(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
@@ -6317,12 +6323,12 @@ snapshots:
       rc-rate: 2.13.1(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-resize-observer: 1.4.3(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-segmented: 2.7.1(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
-      rc-select: 14.16.8(patch_hash=d97321846fb1298b2fe1050dd4e0d5aaee052a08cae5b6f13804e83d6356eda3)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      rc-select: 14.16.8(patch_hash=721f77dc6195417eb99dccc68158dcfd0b0680eb6ead8b1e34a4d9b02a8e3b53)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-slider: 11.1.9(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-steps: 6.0.1(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-switch: 4.1.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-table: 7.54.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
-      rc-tabs: 15.7.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      rc-tabs: 15.7.0(patch_hash=21c6562f8186fa186e9ba8ae8ff9ee87923ad46c4e7de57e0a0cde20acf6062c)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-textarea: 1.10.2(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-tooltip: 6.4.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-tree: 5.13.1(patch_hash=2402281373dd3d96a48e652cba5bd08c8315dddac8df06658c9cf599ce729fc9)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
@@ -7854,7 +7860,7 @@ snapshots:
     dependencies:
       '@babel/runtime': 7.29.7
       classnames: 2.5.1
-      rc-select: 14.16.8(patch_hash=d97321846fb1298b2fe1050dd4e0d5aaee052a08cae5b6f13804e83d6356eda3)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      rc-select: 14.16.8(patch_hash=721f77dc6195417eb99dccc68158dcfd0b0680eb6ead8b1e34a4d9b02a8e3b53)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-tree: 5.13.1(patch_hash=2402281373dd3d96a48e652cba5bd08c8315dddac8df06658c9cf599ce729fc9)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-util: 5.44.4(patch_hash=3c6ad1e88d59abe9722c308e03db13be14b28a718ac511c38615b0f0ac77ff0a)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       react: 18.2.0
@@ -7877,7 +7883,7 @@ snapshots:
       react: 18.2.0
       react-dom: 18.2.0(react@18.2.0)
 
-  rc-dialog@9.6.0(patch_hash=efaea01337e1262f7306b198e1dab11037395829a24242dc5296f5e00f52cdbd)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
+  rc-dialog@9.6.0(patch_hash=9179458714440a8208b9a012478a306a759d45c41109659af912113bd4ceda68)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
     dependencies:
       '@babel/runtime': 7.29.7
       '@rc-component/portal': 1.1.2(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
@@ -7919,7 +7925,7 @@ snapshots:
       '@babel/runtime': 7.29.7
       '@rc-component/portal': 1.1.2(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       classnames: 2.5.1
-      rc-dialog: 9.6.0(patch_hash=efaea01337e1262f7306b198e1dab11037395829a24242dc5296f5e00f52cdbd)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      rc-dialog: 9.6.0(patch_hash=9179458714440a8208b9a012478a306a759d45c41109659af912113bd4ceda68)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-motion: 2.9.5(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-util: 5.44.4(patch_hash=3c6ad1e88d59abe9722c308e03db13be14b28a718ac511c38615b0f0ac77ff0a)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       react: 18.2.0
@@ -8047,7 +8053,7 @@ snapshots:
       react: 18.2.0
       react-dom: 18.2.0(react@18.2.0)
 
-  rc-select@14.16.8(patch_hash=d97321846fb1298b2fe1050dd4e0d5aaee052a08cae5b6f13804e83d6356eda3)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
+  rc-select@14.16.8(patch_hash=721f77dc6195417eb99dccc68158dcfd0b0680eb6ead8b1e34a4d9b02a8e3b53)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
     dependencies:
       '@babel/runtime': 7.29.7
       '@rc-component/trigger': 2.3.1(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
@@ -8094,7 +8100,7 @@ snapshots:
       react: 18.2.0
       react-dom: 18.2.0(react@18.2.0)
 
-  rc-tabs@15.7.0(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
+  rc-tabs@15.7.0(patch_hash=21c6562f8186fa186e9ba8ae8ff9ee87923ad46c4e7de57e0a0cde20acf6062c)(react-dom@18.2.0(react@18.2.0))(react@18.2.0):
     dependencies:
       '@babel/runtime': 7.29.7
       classnames: 2.5.1
@@ -8129,7 +8135,7 @@ snapshots:
     dependencies:
       '@babel/runtime': 7.29.7
       classnames: 2.5.1
-      rc-select: 14.16.8(patch_hash=d97321846fb1298b2fe1050dd4e0d5aaee052a08cae5b6f13804e83d6356eda3)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
+      rc-select: 14.16.8(patch_hash=721f77dc6195417eb99dccc68158dcfd0b0680eb6ead8b1e34a4d9b02a8e3b53)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-tree: 5.13.1(patch_hash=2402281373dd3d96a48e652cba5bd08c8315dddac8df06658c9cf599ce729fc9)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       rc-util: 5.44.4(patch_hash=3c6ad1e88d59abe9722c308e03db13be14b28a718ac511c38615b0f0ac77ff0a)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       react: 18.2.0

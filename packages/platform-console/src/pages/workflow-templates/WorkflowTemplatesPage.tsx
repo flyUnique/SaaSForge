@@ -3,6 +3,8 @@ import { formatDateTime } from '../../shared/utils/dateTime';
 import { keepRequiredOnCombobox } from '../../shared/design/keepRequiredOnCombobox';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
+import { DraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
+import { flushSync } from 'react-dom';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { usePageRequest } from '../../shared/hooks/usePageRequest';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
@@ -198,7 +200,8 @@ export function WorkflowTemplatesPage() {
         buildInitialTemplateDraft(flowName, values.metadataScope)
       );
       message.success('工作流模板草稿已创建');
-      closeCreateModal();
+      // Release the submitted editor's blocker before navigating to the new draft.
+      flushSync(closeCreateModal);
       navigate(versionDesignerPath(draft.flowCode, draft.version, draft.metadataScope), { state: { returnTo } });
     } catch (failure) {
       message.error('工作流模板创建失败');
@@ -268,7 +271,8 @@ export function WorkflowTemplatesPage() {
     open: createModalOpen, busy: creating, onClose: closeCreateModal
   });
 
-  return (
+  return <>
+    {createModalOpen && <DraftNavigationGuard blocked={createEditor.dirty} pending={createEditor.pending} />}
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <ConsolePageHeader
         title="工作流模板"
@@ -361,13 +365,13 @@ export function WorkflowTemplatesPage() {
       {importModalOpen && <WorkflowTemplateImportModal
         onClose={() => setImportModalOpen(false)}
         onImported={draft => {
-          setImportModalOpen(false);
+          flushSync(() => setImportModalOpen(false));
           message.success('已导入为新草稿');
           navigate(versionDesignerPath(draft.flowCode, draft.version, draft.metadataScope), { state: { returnTo } });
         }}
       />}
     </Space>
-  );
+  </>;
 }
 
 function designerPath(item: WorkflowTemplateSummary) {

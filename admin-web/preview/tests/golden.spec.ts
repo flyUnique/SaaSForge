@@ -352,6 +352,7 @@ async function revisionEditor(page: Page) {
 }
 
 test('追加版本逐项填写比较断言，刷新保留草稿并准确保存相邻大整数和小数', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 1440, height: 540 });
   const { dialog, input, click } = await revisionEditor(page);
   await dialog.locator('summary').filter({ hasText: 'Golden JSON 源码' }).click();
   const source = input('Golden JSON 源码');
@@ -385,7 +386,7 @@ test('追加版本逐项填写比较断言，刷新保留草稿并准确保存�
   await input('预期候选数').fill('1');
   await input('最多展示差异').fill('8');
   await click('保存新版本');
-  await expect(dialog).toContainText('期望结果包含禁止字段 /date');
+  await expect(dialog.getByRole('alert').filter({ hasText: '期望结果包含禁止字段 /date' })).toBeInViewport({ ratio: 0.99 });
   await input('禁止路径 1').fill('/secret');
   await click('刷新样本版本，保留草稿');
   await expect(input('回放 10107')).toBeChecked();

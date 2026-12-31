@@ -31,6 +31,7 @@ import {
   decodeSandboxBytes,
   encodeSandboxText
 } from './sandboxOutput';
+import { editorErrorScroll } from '../../shared/utils/formValidation';
 import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { isInternalId } from '../../shared/utils/internalId';
 import { processFieldBounds, validByteOffset, validPortPath, workspacePath } from './sandboxInteractionValidation';
@@ -235,7 +236,7 @@ function ProcessPanel({
   return (
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
       <Form
-        scrollToFirstError={{ focus: true, block: 'center', scrollMode: 'always' }} form={form}
+        scrollToFirstError={editorErrorScroll} form={form}
         layout="vertical"
         disabled={blocked}
         initialValues={{
@@ -393,7 +394,7 @@ function ProcessPanel({
       </Space>
       <Form<{ columns: number; rows: number }>
         layout="vertical"
-        scrollToFirstError={{ focus: true, block: 'center', scrollMode: 'always' }}
+        scrollToFirstError={editorErrorScroll}
         initialValues={{ columns: 100, rows: 30 }}
         onFinish={({ columns, rows }) => {
           if (!blocked && processValid && pty) void processAction({ action: 'RESIZE', columns, rows });
@@ -534,7 +535,7 @@ function FilePanel({
   return <>{feedbackError}{(
     <Space direction="vertical" style={{ width: '100%' }}>
       <Form
-        scrollToFirstError={{ focus: true, block: 'center', scrollMode: 'always' }} form={form}
+        scrollToFirstError={editorErrorScroll} form={form}
         layout="vertical"
         disabled={action.busy || !canExecute}
         initialValues={{

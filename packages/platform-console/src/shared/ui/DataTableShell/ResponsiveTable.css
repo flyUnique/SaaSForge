@@ -6,6 +6,7 @@
 }
 
 /* Leave room for the keyboard outline next to fixed drawer and dialog footers. */
+.responsive-table tr[data-row-key] button:focus-visible,
 .responsive-table .ant-table-pagination > li,
 .responsive-table .ant-table-pagination input {
   scroll-margin-block: 8px;

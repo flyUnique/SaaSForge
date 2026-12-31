@@ -341,6 +341,20 @@ test('粗体、对齐、填充、四边、日期数字格式和可见性可编�
   expect(styles).toContain('horizontal="right" vertical="bottom"');
 });
 
+for (const path of ['/platform/reports/1/designer', '/platform/reports/ops-daily/published-designer']) {
+  test(`首次打开工作表即可用回车进入，Esc 返回入口 · ${path}`, async ({ consolePage: page }) => {
+    await page.evaluate((target) => { location.hash = target; }, path);
+    const entry = page.getByRole('button', { name: '进入工作表', exact: true });
+    await entry.press('Enter');
+    const grid = page.getByTestId('report-spreadsheet-canvas');
+    await expect(grid.locator('canvas:focus, [contenteditable="true"]:focus')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(entry).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: '地区汇总', exact: true })).toBeFocused();
+  });
+}
+
 test('键盘进入与退出工作表，多选区域合并后可取消合并，两次保存均写回当前选区', async ({ consolePage: page }) => {
   const { go, btn, formula } = await startReport(page, false);
   const gridFocus = page
@@ -632,4 +646,40 @@ test('窄屏保存草稿提示不挡住左上角返回，保存后可直接点�
     .toBe(true);
   await back.click();
   await expect(btn('新建报表')).toBeVisible();
+});
+
+test('报表格式和工作表菜单用方向键打开，跳过禁用项，退出时保留画布和焦点', async ({ consolePage: page }) => {
+  const { btn, canvas } = await startReport(page, false);
+  const items = page.locator('.ant-dropdown:visible').getByRole('menuitem', { disabled: false });
+  for (const name of ['填充色', '边框', '数字格式', '日期格式']) {
+    const trigger = btn(name);
+    await trigger.press('ArrowUp');
+    await expect(items.last()).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(items).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  }
+  for (const [name, key, destination] of [['填充色', 'Tab', '边框'], ['边框', 'Shift+Tab', '填充色']]) {
+    await btn(name).press('ArrowDown');
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(items).toHaveCount(0);
+    await expect(btn(destination)).toBeFocused();
+  }
+  const sheet = page.getByRole('button', { name: /^工作表操作 / }).first();
+  await sheet.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: /重命名工作表/ })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(items).toHaveCount(0);
+  await expect(sheet).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 760 });
+  const more = btn('更多格式');
+  await more.press('ArrowUp');
+  await expect(items.last()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(items).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await expect(canvas).toBeVisible();
 });

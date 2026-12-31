@@ -6,7 +6,8 @@ import { useMediaQuery } from '../../../shared/hooks/useMediaQuery';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { ArrowLeftOutlined, CheckCircleOutlined, CopyOutlined, DeleteOutlined, EditOutlined, EyeOutlined, FullscreenExitOutlined, FullscreenOutlined, HistoryOutlined, MoreOutlined, PlusOutlined, SaveOutlined, SendOutlined } from '@ant-design/icons';
 import { useConfirmAction, useFeedback } from '../../../shared/design/useFeedback';
-import { Alert, Button, Collapse, Dropdown, Empty, Input, Segmented, Select, Space, Spin, Tag, Tooltip, Typography, type InputRef } from 'antd';
+import { MenuButton } from '../../../shared/design/MenuButton';
+import { Alert, Button, Collapse, Empty, Input, Segmented, Select, Space, Spin, Tag, Tooltip, Typography, type InputRef } from 'antd';
 import type { ButtonProps } from 'antd/es/button';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
@@ -1407,8 +1408,12 @@ function WorksheetTabs({
                 </Button>
               )}
               {editable && (
-                <Dropdown
-                  trigger={['click']}
+                <MenuButton
+                  aria-label={`工作表操作 ${sheet.title}`}
+                  className="report-designer-sheet-action"
+                  icon={<MoreOutlined />}
+                  size="small"
+                  type="text"
                   menu={{
                     items: [
                       { key: 'rename', icon: <EditOutlined />, label: '重命名工作表' },
@@ -1424,15 +1429,7 @@ function WorksheetTabs({
                       }
                     }
                   }}
-                >
-                  <Button
-                    aria-label={`工作表操作 ${sheet.title}`}
-                    className="report-designer-sheet-action"
-                    icon={<MoreOutlined />}
-                    size="small"
-                    type="text"
-                  />
-                </Dropdown>
+                />
               )}
             </div>
           );

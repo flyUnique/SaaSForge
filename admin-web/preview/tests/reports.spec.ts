@@ -1416,6 +1416,28 @@ test('经营日报仅有一个匹配时允许手动滚开，回车重新定位�
   await expect(search).toBeFocused();
 });
 
+test('手机端键盘选择 Excel 后焦点从菜单进入提交状态，再跟随到下载按钮', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const records = page.getByRole('tabpanel', { name: '快照记录' });
+  await page.getByRole('tab', { name: '快照记录' }).click();
+  await button(records, '查看结果').first().click();
+  const menu = button(page, '导出报表');
+  await menu.press('ArrowDown');
+  const excel = page.getByRole('menuitem', { name: '导出 Excel', exact: true });
+  await expect(excel).toBeFocused();
+  const release = await holdRequest(page, /\/report-snapshots\/\d+\/exports$/, 'POST');
+  try {
+    await page.keyboard.press('Enter');
+    await expect(excel).toBeHidden();
+    await expect(menu).toBeDisabled();
+    await expect(page.getByText('正在提交导出任务…', { exact: true })).toBeFocused();
+  } finally {
+    await release();
+  }
+  await expect(button(page, '下载 XLSX')).toBeFocused();
+  await expect(menu).toBeEnabled();
+});
+
 test('手机端从导出菜单选择 Excel，排队时不可重复提交，等待期间仍可搜索单元格', async ({ consolePage: page }) => {
   await page.setViewportSize({ width: 657, height: 989 });
   await page.getByRole('tab', { name: '快照记录' }).click();
@@ -1427,12 +1449,17 @@ test('手机端从导出菜单选择 Excel，排队时不可重复提交，等�
   const excel = page.getByRole('menuitem', { name: '导出 Excel', exact: true });
   await expect(excel).toBeInViewport();
   await expect(page.getByRole('menuitem', { name: '导出 PNG', exact: true })).toBeVisible();
-  await excel.click();
-  await expect(excel).toBeHidden();
-  await expect(page.getByText('导出任务排队中', { exact: true })).toBeFocused();
-  await expect(menu).toBeDisabled();
   const search = page.getByRole('textbox', { name: '查找当前页单元格' });
-  await search.fill('华东');
+  const release = await holdRequest(page, /\/report-snapshots\/\d+\/exports\/\d+$/, 'GET');
+  try {
+    await excel.click();
+    await expect(excel).toBeHidden();
+    await expect(page.getByText('导出任务排队中', { exact: true })).toBeFocused();
+    await expect(menu).toBeDisabled();
+    await search.fill('华东');
+  } finally {
+    await release();
+  }
   await expect(button(page, '下载 XLSX')).toBeEnabled();
   await expect(search).toBeFocused();
   await expect(page.getByTestId('spreadsheet-viewer-grid').locator('[aria-current="true"]')).toHaveText('华东');
@@ -1626,4 +1653,22 @@ test('已发布设计内可从历史继续编辑，新增版本请求尚未完�
   await expect(drawer).toBeHidden();
   await page.goBack();
   await expect(btn('新建报表')).toBeVisible();
+});
+
+test('报表导出菜单可从末项打开，按 Esc 不创建导出任务', async ({ consolePage: page }) => {
+  await page.getByRole('tab', { name: '快照记录' }).click();
+  await button(page.locator('tr[data-row-key]:visible').first(), '查看结果').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const menu = button(page, '导出报表');
+  await expect(page.getByTestId('spreadsheet-viewer-grid')).toContainText('18260');
+  await menu.press('ArrowUp');
+  const exports = page.getByRole('menuitem', { name: /^导出 / });
+  await expect(exports.last()).toBeFocused();
+  await page.keyboard.press('Home');
+  await expect(exports.first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(exports).toHaveCount(0);
+  await expect(menu).toBeFocused();
+  await expect(menu).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^下载 / })).toHaveCount(0);
 });

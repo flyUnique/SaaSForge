@@ -78,6 +78,43 @@ describe('SkillCreateDrawer', () => {
     expect(Boolean(screen.queryByText('应用'))).toBe(allowApp);
   });
 
+  it('protects a Skill draft before saving and does not reload a list that has not changed', async () => {
+    const onClose = vi.fn();
+    renderDrawer({ onClose });
+    fireEvent.change(screen.getByLabelText('编码'), { target: { value: 'pending-skill' } });
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    fireEvent.click(await screen.findByRole('button', { name: '继续编辑' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '继续编辑' })).not.toBeInTheDocument());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('编码')).toHaveValue('pending-skill');
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    fireEvent.click(await screen.findByRole('button', { name: '放弃修改' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith({ refresh: false }));
+    expect(agentApiMock.createAgentSkillDefinition).not.toHaveBeenCalled();
+  });
+
+  it('submits the definition once, explains the saved state and focuses a blank body', async () => {
+    const onClose = vi.fn();
+    renderDrawer({ onClose });
+    fireEvent.change(screen.getByLabelText('编码'), { target: { value: 'workflow-basics' } });
+    fireEvent.change(screen.getByLabelText('名称'), { target: { value: 'Workflow Basics' } });
+    const next = screen.getByRole('button', { name: '下一步' });
+    fireEvent.click(next);
+    fireEvent.click(next);
+    const finish = await screen.findByRole('button', { name: '完成' });
+    expect(agentApiMock.createAgentSkillDefinition).toHaveBeenCalledOnce();
+    expect(screen.getByText(/基本信息已保存/)).toBeVisible();
+    const body = screen.getByLabelText('Skill Body');
+    fireEvent.change(body, { target: { value: '   ' } });
+    fireEvent.click(finish);
+    await waitFor(() => expect(body).toHaveFocus());
+    expect(await screen.findByText('请填写 Skill Body')).toBeVisible();
+    expect(agentApiMock.createAgentSkillRelease).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    fireEvent.click(await screen.findByRole('button', { name: '放弃修改' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledWith({ refresh: true }));
+  });
+
   it('creates a skill definition then a release with empty resource refs', async () => {
     const { onCreated } = renderDrawer();
     fireEvent.change(screen.getByLabelText('编码'), { target: { value: 'workflow-basics' } });

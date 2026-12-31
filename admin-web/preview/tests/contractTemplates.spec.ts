@@ -1104,3 +1104,17 @@ test('服务协议版本管理退场保留合同名称，焦点回到该模板',
   await expect(trigger).toBeFocused();
   await stable();
 });
+
+test('合同模板编辑切换卡片视图后可取消并回到原模板', async ({ consolePage: page }) => {
+  const { button } = await templates(page);
+  const trigger = button('编辑模板 服务协议');
+  await trigger.click();
+  const edit = page.getByRole('dialog', { name: '编辑合同模板' });
+  await expect(edit.getByLabel('模板名称')).toHaveValue('服务协议');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('main .record-card').first()).toBeVisible();
+  await edit.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(edit).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport();
+});

@@ -1,7 +1,9 @@
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
+import { DraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useDialogTarget } from '../../shared/hooks/useDialogTarget';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
+import { focusDialogButton } from '../../shared/utils/overlayFocus';
 import { captureOverlayOpener } from '../../shared/hooks/useOverlayFocusRestore';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
@@ -87,6 +89,7 @@ export function DocumentTemplateLibraryPanel() {
   const templateDialog = useDialogTarget<DocumentTemplate | 'new'>();
   const creating = templateDialog.value === 'new';
   const editingTemplate = templateDialog.value === 'new' ? undefined : templateDialog.value;
+  const templateFileButton = useRef<HTMLButtonElement>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const mappingDialog = useDialogTarget<{
     template: DocumentTemplate;
@@ -257,13 +260,6 @@ export function DocumentTemplateLibraryPanel() {
     templateDialog.show('new');
     setSelectedFile(null);
     configurationDraft.current = { value: {} };
-    templateForm.setFieldsValue({
-      templateCode: '',
-      templateVersion: 'v1',
-      templateName: '',
-      templateType: 'DOCX_TEXT',
-      status: 'ACTIVE'
-    });
   }
 
   function openTemplateModal(template: DocumentTemplate) {
@@ -271,13 +267,6 @@ export function DocumentTemplateLibraryPanel() {
     templateDialog.show(template);
     setSelectedFile(null);
     configurationDraft.current = { value: template.configPayload ?? {} };
-    templateForm.setFieldsValue({
-      templateCode: template.templateCode,
-      templateVersion: template.templateVersion,
-      templateName: template.templateName,
-      templateType: template.templateType,
-      status: template.status
-    });
   }
 
   function openMappingModal(template: DocumentTemplate, mapping: DocumentTemplateMapping | null) {
@@ -285,11 +274,6 @@ export function DocumentTemplateLibraryPanel() {
     mappingManager.handoff();
     mappingDialog.show({ template, mapping });
     mappingDraft.current = { value: mapping?.definition ?? EMPTY_MAPPING };
-    mappingForm.setFieldsValue({
-      mappingCode: mapping?.mappingCode ?? 'default',
-      mappingName: mapping?.mappingName ?? '默认字段映射',
-      status: mapping?.status ?? 'ACTIVE'
-    });
   }
 
   async function handleTemplateSubmit() {
@@ -561,11 +545,20 @@ export function DocumentTemplateLibraryPanel() {
         okText="确定"
         cancelText="取消"
         confirmLoading={templateEditor.pending}
-        forceRender
+        destroyOnHidden
       >
+        <DraftNavigationGuard blocked={templateEditor.dirty} pending={templateEditor.pending} />
         {templateOpen && !templateEditor.pending && (templateEditor.error || error) &&
           <ConfirmationError message={templateEditor.error ?? error} />}
-        <Form disabled={templateEditor.pending} scrollToFirstError={{ focus: true }} onValuesChange={templateEditor.markDirty} form={templateForm} layout="vertical">
+        <Form<TemplateFormValues> form={templateForm} layout="vertical" clearOnDestroy
+          disabled={templateEditor.pending} scrollToFirstError={{ focus: true }} onValuesChange={templateEditor.markDirty}
+          initialValues={{
+            templateCode: editingTemplate?.templateCode ?? '',
+            templateVersion: editingTemplate?.templateVersion ?? 'v1',
+            templateName: editingTemplate?.templateName ?? '',
+            templateType: editingTemplate?.templateType ?? 'DOCX_TEXT',
+            status: editingTemplate?.status ?? 'ACTIVE'
+          }}>
           {editingTemplate?.publishedRevisionId && <Alert type="info" message="首次发布后模板编码和模板版本固定；需要另一标识时请新增模板。名称和内容仍可编辑后发布。" />}
           <Form.Item name="templateCode" label="模板编码" rules={[{ required: true, whitespace: true, message: '请输入模板编码' }]}>
             <Input disabled={templateEditor.pending || Boolean(editingTemplate?.publishedRevisionId)} />
@@ -615,9 +608,10 @@ export function DocumentTemplateLibraryPanel() {
                   if (templateEditor.isLocked()) return false;
                   templateEditor.markDirty();
                   setSelectedFile(null);
+                  focusDialogButton(templateFileButton.current);
                 }}
               >
-                <Button icon={<UploadOutlined aria-hidden />}>选择 DOCX / PDF</Button>
+                <Button ref={templateFileButton} icon={<UploadOutlined aria-hidden />}>选择 DOCX / PDF</Button>
               </Upload>
             </Form.Item>
           )}
@@ -648,7 +642,7 @@ export function DocumentTemplateLibraryPanel() {
         okText="确定"
         cancelText="取消"
         confirmLoading={mappingEditor.pending}
-        forceRender
+        destroyOnHidden
         footer={(_, { OkBtn, CancelBtn }) => (
           <Space ref={mappingFooter}>
             {editingMapping?.mapping && (
@@ -668,9 +662,16 @@ export function DocumentTemplateLibraryPanel() {
           </Space>
         )}
       >
+        <DraftNavigationGuard blocked={mappingEditor.dirty} pending={mappingEditor.pending} />
         {editingMapping && !mappingEditor.pending && (mappingEditor.error || error) &&
           <ConfirmationError message={mappingEditor.error ?? error} />}
-        <Form name="documentMapping" disabled={mappingEditor.pending} scrollToFirstError={{ focus: true }} onValuesChange={mappingEditor.markDirty} form={mappingForm} layout="vertical">
+        <Form<MappingFormValues> name="documentMapping" form={mappingForm} layout="vertical" clearOnDestroy
+          disabled={mappingEditor.pending} scrollToFirstError={{ focus: true }} onValuesChange={mappingEditor.markDirty}
+          initialValues={{
+            mappingCode: editingMapping?.mapping?.mappingCode ?? 'default',
+            mappingName: editingMapping?.mapping?.mappingName ?? '默认字段映射',
+            status: editingMapping?.mapping?.status ?? 'ACTIVE'
+          }}>
           <Form.Item name="mappingCode" label="映射编码" rules={[{ required: true, whitespace: true, message: '请输入映射编码' }]}>
             <Input />
           </Form.Item>

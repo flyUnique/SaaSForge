@@ -77,6 +77,7 @@ describe('DashboardViewer', () => {
     biApiMock.createDashboardShareLink.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
     const view=render(<DashboardViewer dashboardCode="SALES" enableShare shareCacheScope="a" />);
     await userEvent.click(await screen.findByRole('button',{name:'分享预览'}));
+    expect(screen.getByRole('button', { name: '分享预览' })).toHaveAttribute('aria-busy', 'true');
     view.rerender(<DashboardViewer dashboardCode="SALES" enableShare shareCacheScope="b" />);
     await act(async()=>finish({shareToken:'old-owner-token'}));
     expect(screen.queryByDisplayValue(/old-owner-token/)).not.toBeInTheDocument();
@@ -91,6 +92,25 @@ describe('DashboardViewer', () => {
     });
     vi.clearAllMocks();
     sessionStorage.clear();
+  });
+
+  it('keeps the refresh button identifiable while loading and as the spinner leaves', async () => {
+    let finish!: (value: BiDashboardQueryResult) => void;
+    biApiMock.getPublishedDashboard.mockResolvedValue(definition());
+    biApiMock.queryPublishedDashboard
+      .mockResolvedValueOnce(queryResult([]))
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    render(<DashboardViewer dashboardCode="SALES" />);
+    const refresh = await screen.findByRole('button', { name: '刷新' });
+    await waitFor(() => expect(refresh).toBeEnabled());
+    await userEvent.click(refresh);
+    expect(refresh).toHaveAccessibleName('刷新');
+    expect(refresh).toBeDisabled();
+    expect(refresh).toHaveAttribute('aria-busy', 'true');
+    await act(async () => finish(queryResult([])));
+    expect(refresh).toBeEnabled();
+    expect(refresh).toHaveAccessibleName('刷新');
+    expect(refresh).toHaveAttribute('aria-busy', 'false');
   });
 
   it('isolates widget errors and retries only the failed widget', async () => {

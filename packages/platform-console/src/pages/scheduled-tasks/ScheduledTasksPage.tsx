@@ -9,6 +9,7 @@ import { ScheduleTriggerResult, triggerStatusLabels, type ManualTriggerResult } 
 import { useTriggerSchedules } from '../../features/scheduled-tasks/useTriggerSchedules';
 import { HttpProfileSelect } from '../../features/http-profiles/HttpProfileSelect';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
+import { DraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { usePageFeedback } from '../../shared/design/usePageFeedback';
@@ -72,6 +73,7 @@ import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
 import type { JsonObjectEditorHandle } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { jsonObjectField, JsonObjectEditor } from '../../shared/ui/JsonEditor/JsonObjectEditor';
 import { StatusTag } from '../../shared/ui/StatusTag/StatusTag';
+import { editorErrorScroll } from '../../shared/utils/formValidation';
 import { scheduleCronRule } from '../../shared/utils/scheduleCron';
 import { scheduleTimeZoneRules } from '../../shared/utils/scheduleTimeZone';
 
@@ -877,7 +879,10 @@ export function ScheduledTasksPage() {
     </PermissionGate>
   );
 
-  return <>{feedbackError}{(
+  const activeEditor = scheduleModalOpen ? scheduleEditor : definitionScopeEditor;
+  return <>
+    <DraftNavigationGuard blocked={activeEditor.dirty} pending={activeEditor.pending} />
+    {feedbackError}{(
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <ConsolePageHeader title="定时任务" primaryAction={activeTab === 'schedules' && createAction} />
       {activeTab === 'schedules' && referenceError && <Alert type="error" showIcon message={referenceError}
@@ -1041,7 +1046,14 @@ export function ScheduledTasksPage() {
         ]}
       >
         {scheduleEditor.error && <Alert type="error" showIcon message={scheduleEditor.error} />}
-        <Form scrollToFirstError={{ focus: true }} disabled={scheduleEditor.pending} onValuesChange={scheduleEditor.markDirty} form={scheduleForm} layout="vertical" onFinish={values => scheduleEditor.submit(() => submitSchedule(values), scheduleForm)}>
+        <Form
+          form={scheduleForm}
+          layout="vertical"
+          scrollToFirstError={editorErrorScroll}
+          disabled={scheduleEditor.pending}
+          onValuesChange={scheduleEditor.markDirty}
+          onFinish={values => scheduleEditor.submit(() => submitSchedule(values), scheduleForm)}
+        >
           {editingSchedule && (
             <Form.Item label="执行范围">
               <Typography.Text>{executionScopeLabels[editingSchedule.executionScope]}</Typography.Text>

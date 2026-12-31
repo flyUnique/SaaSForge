@@ -98,3 +98,29 @@ index bc10af361c35f20f517814eec9655c2262f228bf..ac0347bdd09bc35d5a0a42130f6ed827
      onClose: onInternalClose,
 +    onVisiblePrepare: focusDialogContent,
      onVisibleChanged: onDialogVisibleChanged,
+diff --git a/es/DialogWrap.js b/es/DialogWrap.js
+--- a/es/DialogWrap.js
++++ b/es/DialogWrap.js
+@@ -3,2 +3,3 @@
+ import Portal from '@rc-component/portal';
++import useLayoutEffect from "rc-util/es/hooks/useLayoutEffect";
+ import * as React from 'react';
+@@ -32,3 +33,4 @@
+   }, [panelRef]);
+-  React.useEffect(function () {
++  // Keep the portal mounted through exit even when Escape precedes the first paint.
++  useLayoutEffect(function () {
+     if (visible) {
+diff --git a/lib/DialogWrap.js b/lib/DialogWrap.js
+--- a/lib/DialogWrap.js
++++ b/lib/DialogWrap.js
+@@ -11,2 +11,3 @@
+ var _portal = _interopRequireDefault(require("@rc-component/portal"));
++var _useLayoutEffect = _interopRequireDefault(require("rc-util/lib/hooks/useLayoutEffect"));
+ var React = _interopRequireWildcard(require("react"));
+@@ -42,3 +43,4 @@
+   }, [panelRef]);
+-  React.useEffect(function () {
++  // Keep the portal mounted through exit even when Escape precedes the first paint.
++  (0, _useLayoutEffect.default)(function () {
+     if (visible) {

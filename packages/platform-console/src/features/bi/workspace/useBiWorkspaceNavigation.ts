@@ -13,24 +13,26 @@ export function useBiWorkspaceOwner() {
 }
 
 /** Native BI editors keep their lifecycle; this hook only carries their local route source. */
-export function useBiWorkspaceNavigation(listPath: string) {
+export function useBiWorkspaceNavigation(listHref: string) {
   const location = useLocation();
   const navigate = useNavigate();
   const requests = useRequestEpoch();
   const [activity, reportActivity] = useState({ dirty: false, busy: false });
   const [destination, setDestination] = useState<string>();
   const state = location.state?.biWorkspaceSource;
+  // Match the list route independently of the default tab for direct links.
+  const listPath = listHref.split(/[?#]/, 1)[0];
   const source = useMemo(() => readListSource(state, listPath), [state, listPath]);
-  const returnTo = source?.href ?? listPath;
+  const returnTo = source?.href ?? listHref;
   const navigation = useDraftNavigationGuard(activity.dirty || activity.busy, () => {
     navigate(returnTo, { state: { biRestoreScrollY: source?.scrollY } });
   }, { pending: activity.busy });
 
   useEffect(() => {
     if (destination === undefined || activity.dirty || activity.busy) return;
-    navigate(destination, { replace: true, state: { biWorkspaceSource: source ?? { href: listPath, scrollY: 0 } } });
+    navigate(destination, { replace: true, state: { biWorkspaceSource: source ?? { href: listHref, scrollY: 0 } } });
     setDestination(undefined);
-  }, [activity.busy, activity.dirty, destination, listPath, navigate, source]);
+  }, [activity.busy, activity.dirty, destination, listHref, navigate, source]);
 
   function open(href: string) {
     navigate(href, { state: { biWorkspaceSource: captureListSource(location) } });

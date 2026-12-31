@@ -9,7 +9,7 @@ import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction
 import { useSubmissionLock } from '../../../shared/hooks/useSubmissionLock';
 import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { usePageFeedback } from '../../../shared/design/usePageFeedback';
-import { useConfirmAction } from '../../../shared/design/useFeedback';
+import { ConfirmationError, useConfirmAction } from '../../../shared/design/useFeedback';
 import { PlusOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, DatePicker, Form, Input, Modal, Space, Tag, Typography, Select } from 'antd';
 import { isoInstantNanos } from '../../../shared/utils/isoInstant';
@@ -594,8 +594,8 @@ export function SigningIdentityPanel() {
       >
         {recovered ? (
           <Alert type="warning" showIcon message="未收到正常的保存结果，已查到全部绑定，请核对脱敏标识。" />
-        ) : modalEditor1.error && (
-          <Alert type="error" showIcon message={modalEditor1.error} description={configuring && !canReadProviderBindings
+        ) : !modalEditor1.pending && modalEditor1.error && (
+          <ConfirmationError message={modalEditor1.error} description={configuring && !canReadProviderBindings
             ? '当前账号无法核对绑定，部分操作可能已生效。请先联系有查看权限的人员确认。' : undefined} />
         )}
         <Form disabled={modalEditor1.pending} scrollToFirstError={{ focus: true }} onValuesChange={changeFields} form={form} layout="vertical">

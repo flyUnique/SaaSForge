@@ -1,4 +1,4 @@
-import { DownOutlined, RightOutlined } from '@ant-design/icons';
+import { DownOutlined, LoadingOutlined, RightOutlined } from '@ant-design/icons';
 import { Alert, Button, Space, Table, Tag, type InputRef } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { memo, useId, useMemo, useRef, useState } from 'react';
@@ -92,7 +92,9 @@ export const PermissionDirectory = memo(function PermissionDirectory({
       onChange={value => { setKeyword(value); setCollapsed(new Set()); }} count={matches.length} total={permissions.length}>
       {toggleAll(true)}
       {toggleAll(false)}
-      <Button loading={loading} onClick={() => void refresh()}>刷新</Button>
+      {/* Remove the spinner with the loading message. An animated exit can wrap the toolbar after the rows appear. */}
+      <Button icon={loading && <LoadingOutlined aria-hidden />} aria-disabled={loading} aria-busy={loading}
+        onClick={() => { if (!loading) void refresh(); }}>刷新</Button>
     </DirectorySearch>
     {!loading && <Table<PermissionNode> columns={columns} size="small" rowKey="key" dataSource={roots} pagination={false} tableLayout="fixed"
       locale={{ emptyText: keyword.trim() ? '没有符合条件的权限点' : '暂无权限点' }}

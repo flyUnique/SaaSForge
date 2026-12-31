@@ -11,6 +11,7 @@ import { ApiError } from '../../shared/api/httpClient';
 import { DEFAULT_PAGE_QUERY } from '../../shared/api/pageTypes';
 import type { PageResult } from '../../shared/api/pageTypes';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
+import { DraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
 import { StatusTag } from '../../shared/ui/StatusTag/StatusTag';
@@ -144,6 +145,7 @@ function SubscriptionList({ canWrite }: { canWrite: boolean }) {
       confirmLoading={editor.pending} maskClosable={!editor.pending} keyboard={!editor.pending} closable={!editor.pending}
       cancelButtonProps={{ disabled: editor.pending }}>
       {editor.error && <Alert type="error" showIcon message={editor.error} />}
+      <DraftNavigationGuard blocked={editor.dirty} pending={editor.pending} />
       <Form form={form} layout="vertical" clearOnDestroy disabled={editor.pending} onValuesChange={() => { editor.markDirty(); editor.setError(undefined); }} onFinish={save}
         scrollToFirstError={{ focus: true }} initialValues={editing
           ? { code: editing.code, endpoint: editing.endpoint, eventKinds: editing.eventKinds, active: editing.active,

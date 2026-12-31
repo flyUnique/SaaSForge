@@ -172,6 +172,37 @@ test('沙箱关闭输入或中断后能回看进程、事件内容和操作记�
   await expect(drawer).toBeHidden();
 });
 
+test('沙箱列表和详情手动刷新时保留内容与焦点，等待期间连续回车不重复刷新', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/sandboxes');
+  const rows = page.locator('main tr[data-row-key]');
+  await expect(rows).toHaveCount(20);
+  const drawer = page.getByRole('dialog', { name: '沙箱详情' });
+  for (const [name, endpoint] of [['刷新', /\/sandboxes$/], ['刷新详情', /\/sandboxes\/\d+$/]] as const) {
+    if (name === '刷新详情') {
+      await rows.first().getByText('查看', { exact: true }).click();
+      await expect(drawer.getByRole('tab', { name: '操作记录' })).toBeVisible();
+    }
+    const button = page.getByRole('button', { name, exact: true });
+    const resume = await holdRead(page, endpoint);
+    try {
+      await button.press('Enter');
+      await expect(button).toHaveAttribute('aria-busy', 'true');
+      await expect(button).toHaveClass(/ant-btn-loading/);
+      await button.press('Enter');
+      if (name === '刷新') await expect(rows).toHaveCount(20);
+      else await expect(drawer.getByRole('tab', { name: '操作记录' })).toBeVisible();
+      await expect(button).toBeFocused();
+    } finally {
+      await resume();
+    }
+    await expect(button).not.toHaveAttribute('aria-busy', 'true');
+    await expectReadyButton(button);
+  }
+  await page.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
+  await expectReadyButton(rows.first().getByRole('button', { name: '查看' }));
+});
+
 test('沙箱实例、操作和事件在首末页回焦，慢请求不打断操作筛选', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/sandboxes');
   const button = (name: string) => page.getByRole('button', { name, exact: true });

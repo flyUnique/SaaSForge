@@ -164,3 +164,26 @@ test('保留额外成员的租户拒绝删除，错误留在确认框，取消�
     2
   );
 });
+
+test('横屏新建租户时重名提示完整显示在抽屉底栏上方，旋转后可修正', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/tenants');
+  await page.setViewportSize({ width: 568, height: 320 });
+  const main = page.locator('main');
+  await main.getByText('新建租户', { exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: '新建租户' });
+  const code = drawer.getByLabel('租户编码');
+  await code.fill('team');
+  await drawer.getByLabel('租户名称').fill('新租户演示');
+  await choose(page, drawer.getByRole('combobox', { name: '类型' }), '组织租户');
+  await drawer.getByText('创建', { exact: true }).click();
+  const error = drawer.getByRole('alert').filter({ hasText: '租户编码已存在' });
+  await expect(error).toBeInViewport({ ratio: 0.99 });
+  await expect(error).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(error).toBeInViewport({ ratio: 0.99 });
+  await expect(drawer.getByLabel('租户名称')).toHaveValue('新租户演示');
+  await code.fill('team-local');
+  await drawer.getByText('创建', { exact: true }).click();
+  await expect(drawer).toBeHidden();
+  await expect(main).toContainText('新租户演示');
+});

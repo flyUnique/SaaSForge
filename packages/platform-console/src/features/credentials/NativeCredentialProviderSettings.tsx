@@ -1,4 +1,5 @@
-import { Alert, Button, Card, Collapse, DatePicker, Flex, Form, Input, List, Select, Space, Switch, Tag, Typography } from 'antd';
+import { ConfirmationError } from '../../shared/design/useFeedback';
+import { Button, Card, Collapse, DatePicker, Flex, Form, Input, List, Select, Space, Switch, Tag, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { validWechatOverlap, wechatCallback, wechatIdentifier, wechatOverlap, wechatPublicKey } from './wechatMerchantRules';
@@ -65,7 +66,7 @@ function WechatSettings() {
   const appOptions = useAppOptions(canWrite && state.data !== undefined);
   const [registering, setRegistering] = useState(false);
   const [form] = Form.useForm<Omit<WechatRegistration, 'aesOverlapUntil'> & { aesOverlapUntil?: Dayjs }>();
-  const mutationError = state.mutationError && <Alert type="error" showIcon message={state.mutationError} />;
+  const mutationError = !state.saving && state.mutationError && <ConfirmationError message={state.mutationError} />;
   const busy = state.saving || state.loading;
   return <Flex vertical gap={8}>
     <ProviderStatus available={state.available} error={state.error} loading={state.loading} reload={state.load} />
@@ -178,7 +179,7 @@ function EsignSettings() {
   const appOptions = useAppOptions(canWrite && state.data !== undefined);
   const [registering, setRegistering] = useState(false);
   const [form] = Form.useForm<EsignForm>();
-  const mutationError = state.mutationError && <Alert type="error" showIcon message={state.mutationError} />;
+  const mutationError = !state.saving && state.mutationError && <ConfirmationError message={state.mutationError} />;
   const busy = state.saving || state.loading;
   return <Flex vertical gap={8}>
     <ProviderStatus available={state.available} error={state.error} loading={state.loading} reload={state.load} />

@@ -643,6 +643,25 @@ test('窄屏浏览已发布流程后返回到原卡片的查看模板入口，�
   const link = main.getByRole('link', { name: '查看模板', exact: true });
   const before = page.url();
   await link.press('Enter');
+  const canvas = page.frameLocator('iframe[title="Coze Studio 工作流画布"]');
+  await canvas.getByText('知道了', { exact: true }).click();
+  await expect(canvas.getByText('填写申请', { exact: true }).first()).toBeVisible();
+  const history = page.getByRole('complementary', { name: '历史运行检查' });
+  await main.getByRole('button', { name: '检查历史运行', exact: true }).click();
+  await history.getByRole('button', { name: '收起历史检查' }).click();
+  await expect(history).toBeHidden();
+  const help = main.getByRole('button', { name: '使用帮助', exact: true });
+  const tips = page.getByRole('dialog', { name: '使用帮助', exact: true });
+  // Escape during the first opening can remove the dialog before its exit motion runs.
+  await help.click();
+  await expect(tips).toContainText('request-review');
+  await page.keyboard.press('Escape');
+  await expect(tips).toBeHidden();
+  await expect(help).toBeFocused();
+  await page.keyboard.press('Enter');
+  await tips.getByRole('button', { name: '关闭帮助' }).click();
+  await expect(tips).toBeHidden();
+  await expect(help).toBeFocused();
   const back = main.getByRole('button', { name: '返回', exact: true });
   await expect(back).toBeVisible();
   await back.press('Enter');

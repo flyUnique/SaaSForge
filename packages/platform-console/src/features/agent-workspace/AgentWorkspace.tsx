@@ -1,4 +1,4 @@
-import { Segmented } from 'antd';
+import { ConfigProvider, Segmented } from 'antd';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -21,12 +21,20 @@ export function AgentWorkspace({ visibleMenus, activeMenu, children }: Props) {
     <section className="agent-workspace" aria-label={AGENT_WORKSPACE_LABEL}>
       {activeSection && activeSection.entries.length > 1 && (
         <nav className="agent-workspace-subnav" aria-label={`${activeSection.label}导航`}>
-          <Segmented
-            aria-label={`${activeSection.label}页面`}
-            value={activeMenu?.path}
-            options={activeSection.entries.map(entry => ({ label: entry.label, value: entry.path }))}
-            onChange={path => navigate(path)}
-          />
+          {/* The route can change again before a sliding indicator finishes. */}
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <Segmented
+              tabIndex={-1}
+              onKeyDownCapture={event => {
+                // Native radios already move focus and fire change. A second change pushes the same route twice.
+                if (event.key.startsWith('Arrow')) event.stopPropagation();
+              }}
+              aria-label={`${activeSection.label}页面`}
+              value={activeMenu?.path}
+              options={activeSection.entries.map(entry => ({ label: entry.label, value: entry.path }))}
+              onChange={path => navigate(path)}
+            />
+          </ConfigProvider>
         </nav>
       )}
       <div className="agent-workspace-content">{children}</div>

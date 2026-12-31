@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { UNSAFE_DataRouterContext, useBlocker } from 'react-router-dom';
+import { UNSAFE_DataRouterContext, UNSAFE_DataRouterStateContext } from 'react-router-dom';
 import { useConfirmAction, useFeedback } from '../design/useFeedback';
 
 const leaveOptions = {
@@ -115,7 +115,7 @@ export function useDraftNavigationGuard(blocked: boolean, onBack?: () => void, {
     if (!registry || (!blocked && !pending)) return;
     return registry.register({ pending });
   }, [blocked, pending, registry]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!blocked && !pending) return;
     const preventUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
     window.addEventListener('beforeunload', preventUnload);
@@ -130,32 +130,52 @@ export function useDraftNavigationGuard(blocked: boolean, onBack?: () => void, {
   } };
 }
 
-export function DraftRouteGuard({ blocked, pending = false }: { blocked: boolean; pending?: boolean }) {
+type DraftNavigationProps = { blocked: boolean; pending?: boolean };
+
+/** Editors without a custom back button still need the router, session and unload guards together. */
+export function DraftNavigationGuard({ blocked, pending = false }: DraftNavigationProps) {
+  const { hasRouter } = useDraftNavigationGuard(blocked, undefined, { pending });
+  return hasRouter ? <DraftRouteGuard blocked={blocked} pending={pending} /> : null;
+}
+
+export function DraftRouteGuard({ blocked, pending = false }: DraftNavigationProps) {
   // Inactive sibling overlays must not register an empty blocker over the active editor.
   return blocked || pending ? <ActiveDraftRouteGuard blocked={blocked} pending={pending} /> : null;
 }
 
 function ActiveDraftRouteGuard({ blocked, pending }: { blocked: boolean; pending: boolean }) {
-  const blocker = useBlocker(blocked || pending);
+  const router = useContext(UNSAFE_DataRouterContext)?.router;
+  const key = useId();
+  const blocker = useContext(UNSAFE_DataRouterStateContext)?.blockers.get(key);
   const confirm = useConfirmAction();
   const active = useRef(false);
   const ownerGeneration = useRef(0);
   const confirmation = useRef<AbortController>();
   const latestPending = useRef(pending);
   latestPending.current = pending;
-  useEffect(() => {
+  // React Router 6's useBlocker allocates its key in a passive effect. A Back
+  // immediately after the first edit can arrive before its second render.
+  // This component only exists while dirty or pending. Register at commit.
+  useLayoutEffect(() => {
+    if (!router) return;
     ownerGeneration.current += 1;
-    return () => { ownerGeneration.current += 1; active.current = false; confirmation.current?.abort(); };
-  }, []);
+    router.getBlocker(key, () => true);
+    return () => {
+      router.deleteBlocker(key);
+      ownerGeneration.current += 1;
+      active.current = false;
+      confirmation.current?.abort();
+    };
+  }, [key, router]);
   const latest = useRef(blocker);
   latest.current = blocker;
   useEffect(() => {
     if (pending || !blocked) {
       confirmation.current?.abort();
-      if (blocker.state === 'blocked') blocker.reset();
+      if (blocker?.state === 'blocked') blocker.reset();
       return;
     }
-    if (blocker.state !== 'blocked' || active.current) return;
+    if (blocker?.state !== 'blocked' || active.current) return;
     active.current = true;
     const generation = ownerGeneration.current;
     const controller = new AbortController();
@@ -164,7 +184,7 @@ function ActiveDraftRouteGuard({ blocked, pending }: { blocked: boolean; pending
       if (generation !== ownerGeneration.current) return;
       active.current = false;
       if (confirmation.current === controller) confirmation.current = undefined;
-      if (latest.current.state !== 'blocked') return;
+      if (latest.current?.state !== 'blocked') return;
       if (leave && !latestPending.current && !controller.signal.aborted) latest.current.proceed();
       else latest.current.reset();
     });

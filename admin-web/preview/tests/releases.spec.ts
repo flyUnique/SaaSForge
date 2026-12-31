@@ -6,6 +6,31 @@ import { holdRequest, interrupt } from './mockTransport';
 
 const applicationHistory = /\/metadata-releases\/installations\/1\/applications$/;
 
+test('凭据链接收进目标卡片时聚焦同一条记录的更多字段，回到表格可继续查看', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/metadata-releases');
+  const main = page.locator('main');
+  const link = main.getByRole('link', { name: '演示 API_KEY · v1', exact: true });
+  await link.focus();
+  for (const expand of [false, true]) {
+    await page.setViewportSize({ width: 320, height: 780 });
+    const card = main.getByRole('article').filter({ hasText: 'https://testing.example.invalid' });
+    const more = card.getByRole('button', { name: /更多字段/ });
+    await expect(more).toBeFocused();
+    await expect(more).toBeInViewport({ ratio: 0.99 });
+    if (expand) {
+      await page.keyboard.press('Enter');
+      await expect(link).toBeVisible();
+      await link.focus();
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(link).toBeFocused();
+    await expect(link).toBeInViewport({ ratio: 0.99 });
+  }
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/platform\/credentials\?tab=app$/);
+  await expect(main).toContainText('演示 API_KEY');
+});
+
 async function confirmReplacements(dialog: Locator, root = 'ops-daily') {
   const apply = dialog.getByRole('button', { name: '应用为本地稳定版本' });
   await expect(apply).toBeDisabled();

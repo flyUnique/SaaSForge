@@ -74,6 +74,21 @@ it('offers a local full table for comparison without a second request or duplica
   expect(page).not.toHaveBeenCalled();
 });
 
+it('keeps a focused row action across container changes without taking focus back after blur', async () => {
+  const resize = containerWidth(1250);
+  renderWithDesign(<DataTableShell {...props()} />);
+  const action = () => screen.getByRole('button', { name: '查看 月报导出' });
+  action().focus();
+  resize(350);
+  expect(action()).toHaveFocus();
+  resize(1250);
+  expect(action()).toHaveFocus();
+  action().blur();
+  await act(async () => { await Promise.resolve(); });
+  resize(350);
+  expect(document.body).toHaveFocus();
+});
+
 it('avoids inert toggles and keeps distinct loading, empty, error and table-only cases', async () => {
   containerWidth(320);
   const initial = props();

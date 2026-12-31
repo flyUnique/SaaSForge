@@ -7,6 +7,7 @@ import { ConsoleTabs } from '../../shared/design/ConsoleTabs';
 import { ResponsiveTable } from '../../shared/ui/DataTableShell/ResponsiveTable';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { formatDateTime } from '../../shared/utils/dateTime';
+import { editorErrorScroll } from '../../shared/utils/formValidation';
 import { focusDrawerResult } from '../../shared/utils/overlayFocus';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { OAuthCertificateBindings } from './OAuthCertificateBindings';
@@ -207,7 +208,7 @@ export function OAuthCredentialPanel({ credential, onChanged, onEditorChange }: 
        if (['fixedTtlSeconds', 'timeoutSeconds', 'maximumResponseBytes', 'tlsBindingId', 'assertionKeyId', 'accessType', 'prompt'].includes(name)) {
          setAdvancedOpen(true);
        }
-       requestAnimationFrame(() => form.scrollToField(name, { focus: true, block: 'center', scrollMode: 'always' }));
+       requestAnimationFrame(() => form.scrollToField(name, editorErrorScroll));
      }}>
      <Alert type="info" showIcon message="配置改变会使旧绑定与授权失效，需要重新绑定并授权。" />
      {editor.error && <Alert type="error" showIcon message={editor.error} />}

@@ -320,3 +320,43 @@ test('模型 Token 限额和预留值不能因失焦而变成合法数值，停�
   await main.getByRole('button', { name: '修订历史 balanced' }).click();
   await expect(dialog).toContainText('共 2 条');
 });
+
+test('新建用例时模型下拉框关联必填提示，键盘选中后移除校验', async ({ consolePage: page }) => {
+  const { main, dialog } = await ai(page, 'use-cases');
+  await page.setViewportSize({ width: 568, height: 320 });
+  const open = main.getByRole('button', { name: '新建用例' });
+  await open.click();
+  await dialog.getByRole('button', { name: '创建草稿' }).click();
+  const code = dialog.getByLabel('用例编码', { exact: true });
+  await expect(code).toBeFocused();
+  await code.press('Tab');
+  const model = dialog.getByRole('combobox', { name: '选择模型' });
+  await expect(model).toBeFocused();
+  await expect(model).toHaveAttribute('aria-invalid', 'true');
+  await expect(model).toHaveAttribute('aria-required', 'true');
+  await expect(model).toHaveAccessibleDescription('请选择已注册模型');
+  await expect(dialog.getByText('请选择已注册模型', { exact: true })).toBeInViewport({ ratio: 0.99 });
+  await model.press('ArrowDown');
+  await expect(model).toHaveAttribute('aria-expanded', 'true');
+  await model.press('Enter');
+  await expect(model).toHaveAttribute('aria-expanded', 'false');
+  await expect(model).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(model).toHaveAccessibleDescription('');
+  await expect(dialog.getByText('请选择已注册模型', { exact: true })).toBeHidden();
+});
+
+test('AI 调用详情切换表格和卡片后关闭，焦点回到原记录', async ({ consolePage: page }) => {
+  const { main, rows, dialog } = await ai(page, 'invocations');
+  const id = await rows.nth(3).getAttribute('data-row-key');
+  const trigger = main.locator(`[data-row-key="${id}"]`).getByRole('button', { name: '查看' });
+  for (const width of [390, 1440]) {
+    await trigger.click();
+    await expect(dialog).toContainText('AI 调用详情');
+    await page.setViewportSize({ width, height: 844 });
+    await expect(main.locator('.record-card').first()).toBeVisible({ visible: width === 390 });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toBeInViewport();
+  }
+});

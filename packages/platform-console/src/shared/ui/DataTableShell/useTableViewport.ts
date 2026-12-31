@@ -1,5 +1,6 @@
-import { useLayoutEffect, type KeyboardEvent } from 'react';
+import { useLayoutEffect, useState, type KeyboardEvent } from 'react';
 import { useNarrowContainer } from '../../hooks/useNarrowContainer';
+import { useResponsiveListFocus } from '../../hooks/useResponsiveListFocus';
 import { scrollTableWithArrows } from './scrollTableWithArrows';
 import './DataTableShell.css';
 
@@ -22,7 +23,10 @@ export function useTableViewport({ loading, scrollX = 'max-content', scrollY, di
   breakpoint?: number;
   fullWidth?: number;
 }) {
-  const { ref, narrow, constrained, element } = useNarrowContainer(breakpoint, fullWidth);
+  // A column swap unmounts its child drawers. Measure again as soon as the last one closes.
+  const [rowDrawers, setRowDrawers] = useState(0);
+  const { ref, narrow, constrained, element } = useNarrowContainer(breakpoint, fullWidth, rowDrawers > 0);
+  const rowFocus = useResponsiveListFocus(narrow, constrained);
   // Ant can replace its inner viewport when columns expand without an outer resize.
   useLayoutEffect(() => {
     if (!element || !scrollX || disabled || (disableWhenNarrow && narrow)) return;
@@ -51,5 +55,5 @@ export function useTableViewport({ loading, scrollX = 'max-content', scrollY, di
     };
   }, [element, disabled, disableWhenNarrow, narrow, constrained, expandedColumns, loading, scrollX, scrollY]);
 
-  return { narrow, constrained, viewportProps: { ref, onKeyDown: scrollWithArrows, 'data-table-viewport': '' } };
+  return { narrow, constrained, setRowDrawers, viewportProps: { ref, ...rowFocus, onKeyDown: scrollWithArrows, 'data-table-viewport': '' } };
 }

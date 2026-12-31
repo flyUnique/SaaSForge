@@ -208,13 +208,16 @@ test('绑定材料已停用时不能切换当前存储目标，恢复后可重�
 });
 
 test('当前存储引用阻止轮换，取消后材料不变，仍可按现有绑定查看', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 1440, height: 540 });
   const row = page.locator('main tr[data-row-key]:visible').filter({ hasText: 'platform-aws-access-key' });
   await row.getByText('替换材料').click();
   const form = page.getByRole('dialog', { name: '整体替换材料' });
   await form.getByLabel('Access Key ID', { exact: true }).fill('local-storage');
   await form.getByLabel('Secret Access Key', { exact: true }).fill('local-mock-material');
   await form.getByRole('button', { name: /保\s*存/ }).click();
-  await expect(form).toContainText('输入已保留');
+  const error = form.getByRole('alert').filter({ hasText: '输入已保留' });
+  await expect(error).toBeInViewport({ ratio: 0.99 });
+  await expect(error).toBeFocused();
   await form.getByText('取消', { exact: true }).click();
   await page.getByText('放弃修改', { exact: true }).click();
   await expect(form).toBeHidden();

@@ -3,6 +3,7 @@ import { CopyableText } from '../../shared/design/CopyableText';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { FilterPanel } from '../../shared/design/FilterPanel';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
+import { ConfirmationError } from '../../shared/design/useFeedback';
 import { HttpCallbackDialog } from './HttpCallbackDialog';
 import { CredentialSelect } from '../credentials/CredentialSelect';
 import { CredentialConnectionSelect } from '../credentials/CredentialConnectionSelect';
@@ -14,6 +15,7 @@ import type { HttpAuthType, HttpEndpointProfile, HttpMethod, HttpProfilePayload 
 import { createHttpEndpointProfile, disableHttpEndpointProfile, enableHttpEndpointProfile, listHttpEndpointProfiles, updateHttpEndpointProfile } from '../../shared/api/httpProfileApi';
 import type { PageResult } from '../../shared/api/pageTypes';
 import { ApiError } from '../../shared/api/httpClient';
+import { DraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
@@ -151,8 +153,9 @@ function ProfilePanel({ canRead, canWrite, canUseMaterial, canPrivate }: ReturnT
     <Modal open={open} title={editing ? '编辑 HTTP 端点' : '新增 HTTP 端点'} width={736} destroyOnHidden
       onCancel={() => void editor.close()} onOk={() => form.submit()} okText="保存" cancelText="取消" confirmLoading={editor.pending}
       maskClosable={!editor.pending} keyboard={!editor.pending} closable={!editor.pending} cancelButtonProps={{ disabled: editor.pending }}>
-      {editor.error && <Alert type="error" showIcon message={editor.error} />}
+      {!editor.pending && editor.error && <ConfirmationError message={editor.error} />}
       <ConfigProvider theme={{ components: { Form: { itemMarginBottom: 12 } } }}>
+        <DraftNavigationGuard blocked={editor.dirty} pending={editor.pending} />
         <Form form={form} layout="vertical" disabled={editor.pending} onValuesChange={editor.markDirty} onFinish={save} scrollToFirstError={{ focus: true }}>
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <Card size="small" title="端点信息" role="group" aria-label="端点信息">

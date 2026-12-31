@@ -11,12 +11,13 @@ export function useSandboxResource<T>(load: () => Promise<T>, enabled = true) {
   const generation = useRef(0);
   const inFlight = useRef(false);
   const active = useRef(false);
-  const refresh = useCallback(async () => {
+  const requestData = useCallback(async (background: boolean) => {
     if (!enabled || !active.current) return;
     const request = ++generation.current;
     inFlight.current = true;
     setLoading(!hasData.current);
-    setRefreshing(true);
+    // Only a user refresh needs feedback once a page is visible. Polls stay silent.
+    setRefreshing(!background || !hasData.current);
     try {
       const result = await load();
       if (request === generation.current) {
@@ -35,6 +36,7 @@ export function useSandboxResource<T>(load: () => Promise<T>, enabled = true) {
       }
     }
   }, [load, enabled]);
+  const refresh = useCallback(() => requestData(false), [requestData]);
   useEffect(() => {
     setSource(() => load);
     hasData.current = false;
@@ -43,11 +45,11 @@ export function useSandboxResource<T>(load: () => Promise<T>, enabled = true) {
   }, [load]);
   useEffect(() => {
     active.current = true;
-    void refresh();
+    void requestData(false);
     const timer = enabled
       ? window.setInterval(() => {
           if (!inFlight.current && document.visibilityState !== 'hidden')
-            void refresh();
+            void requestData(true);
         }, 5000)
       : undefined;
     return () => {
@@ -56,7 +58,7 @@ export function useSandboxResource<T>(load: () => Promise<T>, enabled = true) {
       inFlight.current = false;
       active.current = false;
     };
-  }, [refresh, enabled]);
+  }, [requestData, enabled]);
   const replaceData = useCallback((value: T) => {
     if (!active.current) return;
     generation.current += 1;

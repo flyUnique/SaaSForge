@@ -11,6 +11,7 @@ import { DetailDrawer } from '../../shared/design/DetailDrawer';
 import { ConsolePageHeader } from '../../shared/design/ConsolePageHeader';
 import { FilterPanel } from '../../shared/design/FilterPanel';
 import { useConfirmAction, useFeedback } from '../../shared/design/useFeedback';
+import { DraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useMediaQuery } from '../../shared/hooks/useMediaQuery';
 import { usePageRequest } from '../../shared/hooks/usePageRequest';
@@ -197,6 +198,7 @@ export function DataRetentionWorkbench({ tenantId, tenantName, canExecute, canHo
     <DetailDrawer title="创建法律保留" open={!!holdTarget} width={560} onClose={() => { void editor.close(); }} closable={!lock.pending} keyboard={!lock.pending} maskClosable={false} destroyOnClose footer={<Space><Button disabled={lock.pending} onClick={() => { void editor.close(); }}>取消</Button><Button type="primary" disabled={disabled} loading={lock.pending} onClick={() => form.submit()}>提交法律保留</Button></Space>}>
       <Typography.Paragraph>当前租户：{tenantName}（{tenantId}）；目标：{holdTarget?.targetCode}</Typography.Paragraph>
       {writeBlocked ? <Alert type="warning" showIcon message="保留提交结果未知，输入已保留。请关闭后刷新法律保留列表核对；本页不会自动重发。" /> : null}
+      <DraftNavigationGuard blocked={editor.dirty} pending={editor.pending} />
       <Form form={form} layout="vertical" clearOnDestroy onValuesChange={editor.markDirty} scrollToFirstError={{ focus: true }} onFinish={values => { void create(values); }} disabled={disabled}>
         <Form.Item name="reason" label="保留原因" rules={[{ required: true, whitespace: true, message: '请输入保留原因' }, { max: 500, message: '保留原因不能超过 500 字' }]}><Input.TextArea rows={3} maxLength={500} /></Form.Item>
         <Form.Item name="resourceId" label="资源 ID（可选）" extra="留空表示保护此租户内该目标的全部资源。" rules={[{

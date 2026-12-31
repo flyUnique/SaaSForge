@@ -64,7 +64,7 @@ test('新组织绑定当前应用后可切换，修改名称、暂停、恢复�
 
   await switchTenant(page, '区域验收组织', 'qa-tenant');
   await expect(page.getByRole('heading', { name: '定时任务' })).toBeVisible();
-  await expect(page.getByText('区域验收组织', { exact: true }).first()).toBeVisible();
+  await expect(currentTenantLabel(page)).toHaveText('区域验收组织');
   await switchTenant(page, '演示租户');
   await openMenu(page, '/platform/tenants');
   await button(row, '应用').click();
@@ -206,7 +206,7 @@ test('手机切换租户完成后回到用户菜单触发按钮，重开可核�
   await openMenu(page, '/platform/ai/models');
   await page.setViewportSize({ width: 360, height: 820 });
   const trigger = button(page, '打开用户菜单：常飞');
-  const modal = page.getByRole('dialog', { name: '切换租户' });
+  const modal = page.getByRole('dialog', { name: '切换租户', exact: true });
   const open = async () => {
     await trigger.click();
     await page.getByRole('menuitem', { name: '切换租户' }).click();
@@ -245,7 +245,7 @@ test('手机切换失败时可在当前弹窗重试加载租户，恢复后继�
   const trigger = button(page, '打开用户菜单：常飞');
   await trigger.click();
   await page.getByRole('menuitem', { name: '切换租户' }).click();
-  const modal = page.getByRole('dialog', { name: '切换租户' });
+  const modal = page.getByRole('dialog', { name: '切换租户', exact: true });
   const field = tenantField(page);
   await expect(field).toBeFocused();
   const tenants = /\/auth\/tenants$/;

@@ -72,7 +72,9 @@ it('centers an invalid group and focuses its first editable control only after s
   act(() => result.current.reportFieldError(form, 'scope', '请选择范围'));
   expect(form.scrollToField).not.toHaveBeenCalled();
   rerender({ busy: false });
-  expect(form.scrollToField).toHaveBeenCalledWith('scope', { block: 'center', focus: true, scrollMode: 'always' });
+  expect(form.scrollToField).toHaveBeenCalledWith('scope', {
+    block: 'center', focus: true, scrollMode: 'always', boundary: expect.any(Function)
+  });
   expect(screen.getByRole('checkbox', { name: 'ALL' })).toHaveFocus();
 });
 

@@ -1,11 +1,12 @@
 import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
-import { Alert, Card, Col, ConfigProvider, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Typography } from 'antd';
+import { Card, Col, ConfigProvider, Form, Input, InputNumber, Modal, Row, Select, Space, Switch, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import type { BrokerType, MessagingCatalog, MessagingKind, MessagingResource, MessagingRevision, MessagingScope } from '../../entities/messaging/types';
 import {
   consumerIdentity, messagingCodePattern, messagingTextError, messagingTimeoutSeconds, type MessagingTextField
 } from '../../entities/messaging/settings';
 import { mutateMessaging } from '../../shared/api/messagingApi';
+import { ConfirmationError } from '../../shared/design/useFeedback';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { CredentialSelect } from '../credentials/CredentialSelect';
@@ -109,7 +110,7 @@ export function MessagingEditor({ kind, scope, resource, revision, catalog, onCl
       <Form form={form} layout="vertical" disabled={editor.pending} onValuesChange={() => { editor.markDirty(); setDirty(true); }} onFinish={save} scrollToFirstError={{ focus: true }}>
         <Space direction="vertical" size={12} style={{ width: '100%' }}>
           <Typography.Text type="secondary">保存只生成不可变修订。检查后请在详情中显式激活。</Typography.Text>
-          {editor.error && <Alert type="error" showIcon message={editor.error} />}
+          {!editor.pending && editor.error && <ConfirmationError message={editor.error} />}
           <Card title="基本信息" size="small">
             <Row gutter={12}>
               <Col xs={24} sm={12}>

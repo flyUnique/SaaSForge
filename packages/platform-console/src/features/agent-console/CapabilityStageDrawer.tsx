@@ -5,6 +5,7 @@ import type { AgentCapability, AgentCapabilityExecutionTarget, AgentMetadataScop
 import { listAgentCapabilityPublicationTargets, stageAgentCapability, type AgentCapabilityPublicationResult,
   type StageAgentCapabilityRequest } from '../../shared/api/agentCapabilityPublicationApi';
 import { DetailDrawer } from '../../shared/design/DetailDrawer';
+import { ConfirmationError } from '../../shared/design/useFeedback';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { JsonObjectEditor, type JsonObjectEditorHandle } from '../../shared/ui/JsonEditor/JsonObjectEditor';
@@ -80,7 +81,7 @@ export function CapabilityStageDrawer({ open, metadataScope, capabilities, onClo
     onClose={() => void editor.close()} destroyOnHidden maskClosable={!editor.pending} keyboard={!editor.pending} closable={!editor.pending}>
     <Space direction="vertical" style={{ width: '100%' }}>
       <Alert type="info" showIcon message="仅可暂存服务端已注册处理器支持的能力。MCP 工具请使用连接发现中的专用暂存入口。暂存完成后，从版本历史单独发布。" />
-      {editor.error && <Alert type="error" showIcon message={editor.error} />}
+      {!editor.pending && editor.error && <ConfirmationError message={editor.error} />}
       {result ? <>
         <Alert type="success" showIcon message={`已暂存 ${result.capabilityCode} v${result.capabilityVersion}，尚未发布`}
           description={`版本 ID：${result.versionId}`} />

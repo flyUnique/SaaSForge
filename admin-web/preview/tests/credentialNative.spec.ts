@@ -294,6 +294,7 @@ test('微信支付登记限制回调路径、公钥和过渡截止时间，改�
 test('微信支付先授权 App 再按用途绑定两种凭据，条件不足时保留原选择，成功后重新进入核对', async ({
   consolePage: page
 }) => {
+  await page.setViewportSize({ width: 1440, height: 540 });
   const { drawer, form, save } = await wechatRegistration(page);
   await save.click();
   await expect(form).toBeHidden();
@@ -303,7 +304,7 @@ test('微信支付先授权 App 再按用途绑定两种凭据，条件不足时
   const detail = page.getByRole('dialog', { name: /配置修订 · 500001/ });
   const select = detail.getByRole('button', { name: '设为当前商户' });
   await select.click();
-  await expect(detail).toContainText('供应商配置保存失败');
+  await expect(detail.getByRole('alert').filter({ hasText: '供应商配置保存失败' })).toBeInViewport({ ratio: 0.99 });
   await expect(drawer.locator('.ant-list-item').filter({ hasText: '100001' })).toContainText('当前选择');
   await choose(page, detail.getByLabel('授权 App'), '管理后台');
   const profile = detail.getByLabel('商户配置码');
@@ -318,12 +319,12 @@ test('微信支付先授权 App 再按用途绑定两种凭据，条件不足时
   const signing = detail.getByRole('combobox', { name: '商户签名 RSA' });
   await choose(page, signing, '演示 SIGNING_KEY · SIGNING_KEY');
   await bind.click();
-  await expect(detail).toContainText('供应商配置保存失败');
+  await expect(detail.getByRole('alert').filter({ hasText: '供应商配置保存失败' })).toBeInViewport({ ratio: 0.99 });
   await choose(page, signing, '商户签名演示 · SIGNING_KEY');
   await bind.click();
   await expect(detail).toContainText('已绑定商户签名 RSA');
   await select.click();
-  await expect(detail).toContainText('供应商配置保存失败');
+  await expect(detail.getByRole('alert').filter({ hasText: '供应商配置保存失败' })).toBeInViewport({ ratio: 0.99 });
   await choose(page, detail.getByRole('combobox', { name: '绑定用途' }), '回调解密 AES');
   await expect(bind).toBeDisabled();
   await choose(page, detail.getByRole('combobox', { name: '回调解密 AES' }), '演示 AES_256_GCM_KEY · AES_256_GCM_KEY');

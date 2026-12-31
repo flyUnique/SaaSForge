@@ -74,10 +74,25 @@ describe('sandbox refresh lifecycle', () => {
     });
     expect(result.current.data).toBe('loaded');
     expect(result.current.loading).toBe(false);
+    expect(result.current.refreshing).toBe(false);
     await act(async () => {
       pending.resolve('updated');
     });
     expect(result.current.data).toBe('updated');
+  });
+
+  it('shows manual refresh progress without hiding the last page or starting a poll', async () => {
+    vi.useFakeTimers();
+    const pending = deferred<string>();
+    const load = vi.fn().mockResolvedValueOnce('first').mockReturnValueOnce(pending.promise);
+    const { result } = renderHook(() => useSandboxResource(load));
+    await act(async () => {});
+    act(() => { void result.current.refresh(); });
+    expect(result.current).toMatchObject({ data: 'first', loading: false, refreshing: true });
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(load).toHaveBeenCalledTimes(2);
+    await act(async () => pending.resolve('next'));
+    expect(result.current).toMatchObject({ data: 'next', loading: false, refreshing: false });
   });
 
   it('does not expose the previous cursor for a render while switching pages', async () => {

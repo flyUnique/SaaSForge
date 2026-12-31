@@ -11,11 +11,11 @@ vi.hoisted(() => {
   Object.defineProperty(window, 'TransitionEvent', { configurable: true, value: window.Event });
 });
 
-it('restores a retained drawer opener when destroyOnClose interrupts its opening animation', async () => {
+it.each([false, true])('restores the opener on an interrupted entrance, clearing the selection = %s', async clearSelection => {
   const afterOpenChange = vi.fn();
   const content = (open: boolean, target?: HTMLElement) => <><Button>打开详情</Button>
     <DetailDrawer open={open} destroyOnClose title="动画详情" afterOpenChange={afterOpenChange}
-      returnFocusTo={() => target} onClose={() => {}}>
+      returnFocusTo={target ? () => target : undefined} onClose={() => {}}>
       <input aria-label="详情备注" />
     </DetailDrawer></>;
   const view = renderWithDesign(content(false));
@@ -26,7 +26,7 @@ it('restores a retained drawer opener when destroyOnClose interrupts its opening
   within(dialog).getByRole('textbox', { name: '详情备注' }).focus();
   expect(afterOpenChange).not.toHaveBeenCalledWith(true);
 
-  view.rerender(content(false, opener));
+  view.rerender(content(false, clearSelection ? undefined : opener));
   await act(async () => undefined);
 
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

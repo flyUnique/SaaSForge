@@ -3,7 +3,24 @@ import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import { historyResult } from '../mocks/history';
 import { library, docxFile, pdfFile } from './documentFixture';
-import { expectLocalFormLabels, choose, openMenu, switchTenant, test, watchVisibleDialog } from './console';
+import { expectLocalFormLabels, choose, openMenu, switchTenant, test, watchVisibleDialog, removeFileOnPhone } from './console';
+
+test('模板切成卡片时，收起的映射操作可从同一条记录继续用键盘打开', async ({ consolePage: page }) => {
+  const { original } = await library(page);
+  const manage = original.getByRole('button', { name: '管理映射 服务协议文档' });
+  await manage.focus();
+  await page.setViewportSize({ width: 390, height: 780 });
+  const fields = original.getByRole('button', { name: '更多字段' });
+  await expect(fields).toBeFocused();
+  await expect(fields).toBeInViewport();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+Tab');
+  await expect(manage).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 930 });
+  await expect(original.getByRole('article')).toHaveCount(0);
+  await expect(manage).toBeFocused();
+  await expect(manage).toBeInViewport();
+});
 
 test('新增文档模板校验编码、文件类型和重复版本，修正后带有默认字段映射并按编码排序', async ({ consolePage: page }) => {
   const { rows, editor, upload, create, save } = await library(page);
@@ -14,7 +31,14 @@ test('新增文档模板校验编码、文件类型和重复版本，修正后�
   await editor.getByLabel('模板编码').fill('NDA!');
   await save();
   await expect(editor).toContainText('请选择文档模板文件');
-  await upload.setInputFiles(await docxFile());
+  const file = await docxFile();
+  const selectFile = editor.getByRole('button', { name: '选择 DOCX / PDF', exact: true });
+  const chooseFile = page.waitForEvent('filechooser');
+  await selectFile.click();
+  await (await chooseFile).setFiles(file);
+  await removeFileOnPhone(editor, selectFile);
+  await expect(editor).not.toContainText(file.name);
+  await upload.setInputFiles(file);
   await save();
   await expect(editor).toContainText('编码只能包含');
   await expect(editor.getByLabel('模板编码')).toBeFocused();
@@ -723,3 +747,64 @@ for (const action of ['新增文档模板', '编辑文档模板', '管理字段�
     await expect(opener).toBeInViewport();
   });
 }
+
+test('新增文档模板继续编辑保留输入，放弃或取消后重开不带上次校验', async ({ consolePage: page }) => {
+  const { main, editor, save } = await library(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const create = main.getByRole('button', { name: '新增模板' });
+  const name = editor.getByLabel('模板名称');
+  const code = editor.getByLabel('模板编码');
+  const cancel = editor.getByRole('button', { name: '取消' });
+  const discard = page.getByRole('dialog', { name: '放弃未保存的修改？' });
+  await create.click();
+  await name.fill('核对草稿');
+  await save();
+  await expect(code).toBeFocused();
+  await cancel.click();
+  await discard.getByText('继续编辑').click();
+  await expect(name).toHaveValue('核对草稿');
+  await expect(code).toHaveAttribute('aria-invalid', 'true');
+  await cancel.click();
+  await discard.getByText('放弃修改').click();
+  await expect(create).toBeFocused();
+  await create.click();
+  await expect(name).toHaveValue('');
+  await expect(editor.locator('[aria-invalid="true"]')).toHaveCount(0);
+  await save();
+  await expect(editor.locator('[aria-invalid="true"]')).toHaveCount(2);
+  await cancel.click();
+  await expect(create).toBeFocused();
+  // A hidden form can replay its previous errors during the next entrance animation.
+  await expect(page.getByText('请输入模板编码', { exact: true })).toHaveCount(0);
+  await create.press('Enter');
+  await expect(editor).toBeVisible();
+  await expect(editor.locator('[aria-invalid="true"]')).toHaveCount(0);
+  await expect(editor.getByLabel('模板版本')).toHaveValue('v1');
+});
+
+test('放弃编辑字段映射后清除错误，新映射使用默认值，原映射不变', async ({ consolePage: page }) => {
+  const { original, save } = await library(page);
+  const manage = original.getByRole('button', { name: /管理映射/ });
+  const manager = page.getByRole('dialog', { name: /管理字段映射/ });
+  const form = page.getByRole('dialog', { name: /新增字段映射|编辑字段映射/ });
+  const name = form.getByLabel('映射名称');
+  await manage.click();
+  await manager.getByRole('button', { name: '编辑映射 默认映射' }).click();
+  await expect(name).toHaveValue('默认映射');
+  await name.clear();
+  await save(form);
+  await expect(name).toBeFocused();
+  await expect(form.getByText('请输入映射名称')).toBeVisible();
+  await form.getByRole('button', { name: '取消' }).click();
+  await page.getByRole('button', { name: '放弃修改' }).click();
+  await expect(manage).toBeFocused();
+  await expect(page.getByText('请输入映射名称', { exact: true })).toHaveCount(0);
+  await manage.press('Enter');
+  await expect(manager.getByRole('button', { name: '编辑映射 默认映射' })).toBeVisible();
+  await manager.getByRole('button', { name: '新增映射' }).click();
+  await expect(name).toHaveValue('默认字段映射');
+  await expect(form.getByLabel('映射编码')).toHaveValue('default');
+  await expect(form.locator('[aria-invalid="true"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(manage).toBeFocused();
+});

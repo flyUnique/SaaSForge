@@ -43,6 +43,27 @@ test('unknown business calls fail locally and the browser fixture fails on leaks
   assert.match(harness, /expect\(unexpected\).toEqual\(\[\]\)/);
 });
 
+test('overlay validation is linked to the five pages that open the tested editors', () => {
+  const pages = entries.filter((entry) => entry.tests.includes('overlayValidation.spec.ts'));
+  assert.deepEqual(new Set(pages.map((entry) => entry.previewPath)), new Set([
+    '/platform/scheduled-tasks',
+    '/platform/workflow-templates',
+    '/platform/file-parsing/requests',
+    '/platform/metadata-releases',
+    '/platform/agents'
+  ]));
+});
+
+test('draft navigation is exercised on the specific editor entry pages', () => {
+  const paths = entries.filter((page) => page.tests.includes('draftNavigation.spec.ts')).map((page) => page.previewPath);
+  assert.deepEqual(new Set(paths), new Set([
+    '/rbac', '/account/security', '/platform/rbac', '/platform/account/security', '/platform/reports',
+    '/platform/scheduled-tasks', '/platform/workflow-templates', '/platform/contracts', '/platform/document-templates',
+    '/platform/data-retention', '/platform/file-parsing/delivery-subscriptions', '/platform/metadata-releases',
+    '/platform/agents', '/platform/ai/use-cases', '/platform/http-endpoint-profiles'
+  ]));
+});
+
 test('business and platform menus have production components and browser interaction tests', () => {
   const byPath = new Map(entries.map((entry) => [entry.previewPath, entry]));
   for (const parent of menus.filter((menu) => menu.key === 'rbac')) {

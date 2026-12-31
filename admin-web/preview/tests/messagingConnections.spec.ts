@@ -21,6 +21,7 @@ async function secureConnection(page: Page) {
 }
 
 test('新增 Kafka 连接停用其 App 凭据后，探测和激活失败，恢复凭据后可重试', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 820, height: 390 });
   const { row, open, close, drawer, operate } = await secureConnection(page);
   const changeCredential = async (status: '停用' | '启用') => {
     await openMenu(page, '/platform/credentials');
@@ -34,13 +35,40 @@ test('新增 Kafka 连接停用其 App 凭据后，探测和激活失败，恢�
     await drawer.getByText('测试连接', { exact: true }).click();
   };
   await changeCredential('停用');
-  await expect(drawer).toContainText('连接失败（MESSAGING_CONNECTION_PROBE_FAILED）');
-  await operate('激活');
-  await expect(drawer).toContainText('配置操作失败');
+  const result = drawer.getByRole('status').filter({ hasText: '修订 1' });
+  await expect(result).toContainText('连接失败（MESSAGING_CONNECTION_PROBE_FAILED）');
+  await expect(result).toBeInViewport({ ratio: 0.99 });
+  const listPosition = await page.evaluate(() => window.scrollY);
+  expect(listPosition).toBeGreaterThan(0);
+  const activate = drawer.getByRole('button', { name: '激活', exact: true });
+  await activate.click();
+  const confirmation = page.locator('.ant-popover:visible');
+  const cancel = confirmation.getByRole('button', { name: '取消' });
+  await expect(cancel).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(listPosition);
+  await page.keyboard.press('Escape');
+  await expect(confirmation).toBeHidden();
+  await expect(activate).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(cancel).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(confirmation.getByRole('button', { name: '激活' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const failure = drawer.getByRole('alert').filter({ hasText: '配置操作失败' });
+  await expect(failure).toBeInViewport({ ratio: 0.99 });
+  await expect(failure).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(listPosition);
+  await page.keyboard.press('Tab');
+  await expect(failure.getByRole('button', { name: '刷新详情' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(failure).toBeHidden();
   await expect(drawer).toContainText('尚未激活');
   await close();
+  await expect(row('认证集群').getByRole('button', { name: '详情' })).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(listPosition);
   await changeCredential('启用');
-  await expect(drawer).toContainText('连接成功');
+  await expect(result).toContainText('连接成功');
+  await expect(result).toBeInViewport({ ratio: 0.99 });
   await operate('激活');
   await expect(drawer).toContainText('当前激活');
   await close();
@@ -388,4 +416,29 @@ test('MQ 指定目标跟随会话权限，自动投递按应用区分默认目�
   expect(permitted.planDelivery('job-target').mode).toBe('MQ');
   expect(other.options(params)).toMatchObject({ ...expected, defaultState: 'AVAILABLE' });
   expect(other.planDelivery().mode).toBe('MQ');
+});
+
+test('窄屏消息连接从底部保存时能看到失败原因，重复提交后可修正并保存', async ({ consolePage: page }) => {
+  const { tab, editor, pick, save, main } = await workspace(page);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await tab('新增连接');
+  await editor.getByLabel('配置编码').fill('east-local');
+  await editor.getByLabel('显示名称').fill('演示消息连接');
+  const address = editor.getByLabel('连接地址');
+  await address.fill('east.example.invalid');
+  await pick('安全协议', 'SASL_SSL');
+  await pick('Kafka 认证凭据', '演示服务账号 · USERNAME_PASSWORD');
+  const error = editor.getByRole('alert').filter({ hasText: '保存失败，输入已保留' });
+  for (const size of [{ width: 320, height: 568 }, { width: 568, height: 320 }]) {
+    await page.setViewportSize(size);
+    await editor.getByRole('combobox', { name: 'Kafka 认证凭据' }).focus();
+    await save();
+    await expect(error).toBeInViewport({ ratio: 0.99 });
+    await expect(error).toBeFocused();
+    await expect(address).toHaveValue('east.example.invalid');
+  }
+  await address.fill('east.example.invalid:9092');
+  await save();
+  await expect(editor).toBeHidden();
+  await expect(main).toContainText('演示消息连接');
 });

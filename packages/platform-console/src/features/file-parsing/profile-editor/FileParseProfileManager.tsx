@@ -15,6 +15,7 @@ import { FileParseProfileNavigation, profileEditorPages, profileEditorPageTitles
 import './fileParseProfileEditor.css';
 import { ManagementWorkspace, WorkspaceSectionMenu } from '../../../shared/design/ManagementWorkspace';
 import { useMediaQuery } from '../../../shared/hooks/useMediaQuery';
+import { useResponsiveListFocus } from '../../../shared/hooks/useResponsiveListFocus';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../../shared/hooks/useDraftNavigationGuard';
 
 import { MetadataVersionsAction } from '../../metadata-change/MetadataVersionsAction';
@@ -129,6 +130,7 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
   const navigate = useNavigate();
   const location = useLocation();
   const mobile = useMediaQuery('(max-width: 767px)');
+  const listFocus = useResponsiveListFocus(mobile);
   const [versionSearch, setVersionSearch] = useState<string | null>(null);
   const routeState = location.state as ProfileRouteState | null;
   const [workspaceError, setWorkspaceError] = useState<string>();
@@ -1007,12 +1009,12 @@ function FileParsingProfilesContent({ mode, profileId }: { mode: 'list' | 'detai
         </Form.Item>
       </Form></FilterPanel>
 
-      <div ref={listRef}>
+      <div ref={listRef} {...listFocus}>
         {mobile ? <Card size="small" role="region" aria-label="解析配置列表" aria-busy={loading}>
           {listError ? <Alert type="error" showIcon message={listError} action={<Button onClick={() => void loadProfiles()}>重试</Button>} /> :
             <List rowKey="profileId" dataSource={filteredProfiles} loading={{ spinning: loading, tip: '正在加载…' }}
               locale={{ emptyText: '暂无数据' }}
-              renderItem={profile => <List.Item>
+              renderItem={profile => <List.Item data-row-key={profile.profileId}>
                 <div className="file-parse-profile-list__record">
                   <div className="file-parse-profile-list__heading">
                     <Typography.Text strong>{profile.displayName}</Typography.Text>

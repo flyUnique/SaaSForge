@@ -2,6 +2,7 @@ import { ColumnWidthOutlined, TableOutlined, UnorderedListOutlined } from '@ant-
 import { Button, Table, type TableProps } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
+import { RowDrawerContext } from '../../hooks/useRowDrawer';
 import { fitColumns, groupedColumns, recordColumn, type RecordPresentation } from './RecordLayout';
 import { TableLoadingStatus } from './TableLoadingStatus';
 import { useTablePaging } from './useTablePaging';
@@ -34,7 +35,7 @@ export function ResponsiveTable<T extends object>({ recordLayout, showViewCount 
     columns.reduce((total, column) => total + (column.hidden ? 0 : typeof column.width === 'number' ? column.width : 160), 0),
     typeof scroll?.x === 'number' ? scroll.x : 0
   ) : 0;
-  const { narrow, constrained, viewportProps } = useTableViewport({
+  const { narrow, constrained, setRowDrawers, viewportProps } = useTableViewport({
     loading: Boolean(loading), scrollX: scroll?.x, scrollY: scroll?.y,
     disableWhenNarrow: Boolean(card && !preferTable), expandedColumns: showAllColumns,
     breakpoint: groups ? 920 : Math.min(960, Math.max(768, fullWidth * 0.76)),
@@ -81,20 +82,22 @@ export function ResponsiveTable<T extends object>({ recordLayout, showViewCount 
         {grouped ? '展开全部列' : '合并关联列'}
       </Button>}
     </div>}
-    <Table<T> {...props}
-      loading={loadingEmpty ? false : loading}
-      locale={loadingEmpty ? { ...props.locale, emptyText: <TableLoadingStatus label={loadingText} /> } : props.locale}
-      pagination={pagination}
-      rowSelection={props.rowSelection && {
-        ...(narrow && { columnWidth: 44 }),
-        getTitleCheckboxProps: () => ({ 'aria-label': '全选本页记录' }),
-        ...props.rowSelection
-      }}
-      columns={visible}
-      showHeader={compact ? Boolean(props.rowSelection) : props.showHeader}
-      scroll={compact || fitViewport ? undefined : tableScroll}
-      tableLayout={compact || fitViewport ? 'fixed' : props.tableLayout}
-    />
+    <RowDrawerContext.Provider value={setRowDrawers}>
+      <Table<T> {...props}
+        loading={loadingEmpty ? false : loading}
+        locale={loadingEmpty ? { ...props.locale, emptyText: <TableLoadingStatus label={loadingText} /> } : props.locale}
+        pagination={pagination}
+        rowSelection={props.rowSelection && {
+          ...(narrow && { columnWidth: 44 }),
+          getTitleCheckboxProps: () => ({ 'aria-label': '全选本页记录' }),
+          ...props.rowSelection
+        }}
+        columns={visible}
+        showHeader={compact ? Boolean(props.rowSelection) : props.showHeader}
+        scroll={compact || fitViewport ? undefined : tableScroll}
+        tableLayout={compact || fitViewport ? 'fixed' : props.tableLayout}
+      />
+    </RowDrawerContext.Provider>
     {shortcuts && <PagingShortcut destination="start" />}
   </div>;
 }

@@ -15,6 +15,8 @@ type JsonListKind = 'object' | 'array';
 
 type JsonEntryListProps = {
   error?: JsonEntryError;
+  /** Object editors place the message beside the offending field, even in a nested list. */
+  errorId?: string;
   entries: JsonEntry[];
   onChange: (entries: JsonEntry[]) => void;
   kind: JsonListKind;
@@ -46,9 +48,16 @@ const booleanValueOptions = [
   { value: 'false', label: 'false' }
 ];
 
+function invalidField(error: JsonEntryError | undefined, type: JsonEntryType) {
+  // Nulls and containers have a type selector but no editable scalar value.
+  if (error?.field === 'value' && (type === 'NULL' || childListKind(type))) return 'type';
+  return error?.field;
+}
+
 export function JsonEntryList({
   entries,
   error,
+  errorId,
   onChange,
   kind,
   addButtonLabel,
@@ -67,8 +76,14 @@ export function JsonEntryList({
   const resolvedArrayItemType = arrayItemType ?? 'STRING';
   const stacked = layout === 'stacked';
   const sharedType = kind === 'array' && !individualArrayTypes && arrayItemType !== undefined;
-  const invalidElementType = sharedType && error?.field === 'type'
-    && entries.some((_, index) => error.row === `${labelPrefix}${index + 1}`);
+  const invalidElementType = sharedType && invalidField(error, resolvedArrayItemType) === 'type'
+    && entries.some((_, index) => error?.row === `${labelPrefix}${index + 1}`);
+  const missing = error?.field === 'add' && error.row === (scopeLabel ?? '');
+  function feedback(invalid: boolean) {
+    if (!errorId) return null;
+    return <span className="json-entry-list__error" id={invalid ? errorId : undefined}
+      aria-live={invalid ? 'polite' : undefined} aria-atomic="true">{invalid && error?.message}</span>;
+  }
   const rows = useRef<Array<HTMLDivElement | null>>([]);
   const addButton = useRef<HTMLButtonElement>(null);
   const nextFocus = useRef<number | undefined>(undefined);
@@ -123,11 +138,13 @@ export function JsonEntryList({
           <Select
             aria-label={`数组元素类型 ${scopeLabel}`}
             aria-invalid={invalidElementType || undefined}
+            aria-describedby={invalidElementType ? errorId : undefined}
             options={jsonTypeOptions}
             value={resolvedArrayItemType}
             disabled={disabled}
             onChange={onArrayItemTypeChange}
           />
+          {feedback(invalidElementType)}
         </div>
       )}
       {entries.map((entry, index) => {
@@ -135,6 +152,10 @@ export function JsonEntryList({
         const type = sharedType ? resolvedArrayItemType : (entry.type ?? 'STRING');
         const childKind = childListKind(type);
         const compact = sharedType && !childKind;
+        const issue = error?.row === rowLabel ? invalidField(error, type) : undefined;
+        const invalidKey = issue === 'key';
+        const invalidValue = issue === 'value';
+        const invalidType = issue === 'type';
         return (
           <div
             key={rowLabel}
@@ -159,7 +180,8 @@ export function JsonEntryList({
                   >
                     <Input
                       aria-label={`${ariaLabelPrefix}键 ${rowLabel}`}
-                      aria-invalid={error?.row === rowLabel && error.field === 'key' || undefined}
+                      aria-invalid={invalidKey || undefined}
+                      aria-describedby={invalidKey ? errorId : undefined}
                       placeholder="key"
                       value={entry.key ?? ''}
                       disabled={disabled}
@@ -171,6 +193,7 @@ export function JsonEntryList({
                       }
                     />
                   </Form.Item>
+                  {feedback(invalidKey)}
                 </Col>
               ) : !(stacked && fixedItems) ? (
                 <Col flex={sharedType ? '0 0 32px' : '0 0 56px'}>
@@ -192,8 +215,8 @@ export function JsonEntryList({
                   >
                     <Select
                       aria-label={`${ariaLabelPrefix}类型 ${rowLabel}`}
-                      aria-invalid={error?.row === rowLabel &&
-                        (error.field === 'type' || (type === 'NULL' && error.field === 'value')) || undefined}
+                      aria-invalid={invalidType || undefined}
+                      aria-describedby={invalidType ? errorId : undefined}
                       options={jsonTypeOptions}
                       value={type}
                       disabled={disabled}
@@ -205,6 +228,7 @@ export function JsonEntryList({
                       }
                     />
                   </Form.Item>
+                  {feedback(invalidType)}
                 </Col>
               )}
               {!(childKind && stacked && !sharedType) && (
@@ -219,9 +243,11 @@ export function JsonEntryList({
                     rowLabel,
                     type,
                     ariaLabelPrefix,
-                    invalid: error?.row === rowLabel && error.field === 'value',
+                    invalid: invalidValue,
+                    errorId,
                     disabled
                   })}
+                  {feedback(invalidValue)}
                 </Col>
               )}
               {!fixedItems && (
@@ -268,6 +294,7 @@ export function JsonEntryList({
                   }
                   labelPrefix={`${rowLabel}.`}
                   error={error}
+                  errorId={errorId}
                   depth={depth + 1}
                   ariaLabelPrefix={ariaLabelPrefix}
                   scopeLabel={rowLabel}
@@ -297,7 +324,8 @@ export function JsonEntryList({
           type="dashed"
           key="add"
           ref={addButton}
-          data-missing-entry={error?.field === 'add' && error.row === (scopeLabel ?? '') || undefined}
+          data-missing-entry={missing || undefined}
+          aria-describedby={missing ? errorId : undefined}
           className="json-entry-list__add"
           icon={<PlusOutlined aria-hidden="true" />}
           disabled={disabled}
@@ -306,12 +334,14 @@ export function JsonEntryList({
           {addButtonLabel}
         </Button>
       )}
+      {!fixedItems && missing && feedback(true)}
     </Space>
   );
 }
 
 type JsonValueFieldProps = {
   invalid?: boolean;
+  errorId?: string;
   entry: JsonEntry;
   label?: string;
   onChange: (entry: JsonEntry) => void;
@@ -323,6 +353,7 @@ type JsonValueFieldProps = {
 
 function renderJsonValueField({
   invalid,
+  errorId,
   entry,
   label,
   onChange,
@@ -338,6 +369,7 @@ function renderJsonValueField({
         <Select
           aria-label={ariaLabel}
           aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? errorId : undefined}
           options={booleanValueOptions}
           placeholder="选择"
           value={entry.value}
@@ -368,6 +400,7 @@ function renderJsonValueField({
       <Input
         aria-label={ariaLabel}
         aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? errorId : undefined}
         placeholder={type === 'NUMBER' ? '数字' : '值'}
         value={entry.value ?? ''}
         disabled={disabled}

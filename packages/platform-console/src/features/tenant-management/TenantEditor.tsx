@@ -1,10 +1,11 @@
-import { Alert, Button, Form, Input, Select, Space } from 'antd';
+import { Button, Form, Input, Select, Space } from 'antd';
 
 import {
   createManagedTenant, updateManagedTenant,
   type IamManagedTenant, type IamManagedTenantStatus, type IamManagedTenantType
 } from '../../shared/api/iamApi';
 import { DetailDrawer, type DrawerFocusReturnTarget } from '../../shared/design/DetailDrawer';
+import { ConfirmationError } from '../../shared/design/useFeedback';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { activeAppIds, tenantErrorMessage, tenantStatuses, tenantTypes } from './tenantPresentation';
@@ -72,6 +73,6 @@ export function TenantEditor({ tenant, current, onSaved, onClose, returnFocusTo 
           options={statuses.map(value => ({ value, label: tenantStatuses[value] }))} />
       </Form.Item>
     </Form>
-    {editor.error && <Alert type="error" showIcon message={editor.error} />}
+    {!editor.pending && editor.error && <ConfirmationError message={editor.error} />}
   </DetailDrawer>;
 }

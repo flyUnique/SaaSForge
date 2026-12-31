@@ -61,7 +61,7 @@ export default defineConfig(() => {
             // Cache only controls already loaded at sign-in. Grouping the entire Ant Design
             // barrel (or the form entry) also pulls in the report designer's color picker.
             if (/\/node_modules\/(rc-dialog|rc-input|rc-notification|rc-textarea)\/es\/index\.js$/.test(id)
-              || /\/node_modules\/antd\/es\/(alert|card|divider|drawer|layout|result|segmented|select|space|spin|tabs)\/index\.js$/.test(id)) {
+              || /\/node_modules\/antd\/es\/(alert|button|card|divider|drawer|layout|result|segmented|select|space|spin|tabs)\/index\.js$/.test(id)) {
               return 'ui-base';
             }
           }

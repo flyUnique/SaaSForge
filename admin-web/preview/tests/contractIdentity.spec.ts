@@ -88,20 +88,25 @@ test('签署授权拒绝重叠有效期，不同身份可并存，停用原授�
 test('印章用途必填，编码在同一主体下唯一，另一主体可复用。停用印章或主体会重算就绪选项', async ({
   consolePage: page
 }) => {
+  await page.setViewportSize({ width: 1440, height: 540 });
   const { main, button, row, dialog, submit, fill, ready, confirmDisable } = await identities(page);
   await button('新增主体').click();
   await fill('entityCode', 'partner_b');
   await fill('entityName', '合作主体');
   await submit();
   await expect(row('合作主体')).toBeVisible();
+  await expect(button('新增主体')).toBeFocused();
   await button('新增印章').click();
   await fill('sealCode', 'company');
   await fill('sealName', '合同章');
+  const listPosition = await page.evaluate(() => window.scrollY);
   await submit();
-  await expect(dialog).toContainText('请输入用途');
+  await expect(dialog.locator('#purpose')).toBeFocused();
+  await expect(dialog.getByText('请输入用途', { exact: true })).toBeInViewport({ ratio: 0.99 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(listPosition);
   await fill('purpose', '签约');
   await submit();
-  await expect(dialog).toContainText('编码已存在');
+  await expect(dialog.getByRole('alert').filter({ hasText: '编码已存在' })).toBeInViewport({ ratio: 0.99 });
   await choose(page, dialog.getByRole('combobox', { name: '签署主体' }), '合作主体');
   await submit();
   const partnerSeal = row('合作主体', '合同章');

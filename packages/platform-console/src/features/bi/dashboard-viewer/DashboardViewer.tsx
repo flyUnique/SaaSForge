@@ -83,6 +83,7 @@ export function DashboardViewer({
   const { definition } = state;
   const Renderer = resolveDashboardRenderer(definition);
   const rendererConfig = definition.renderer.rendererConfig;
+  const sharingCurrent = shareOwner === owner && sharing;
 
   const shareDashboard = async () => {
     const valid = requests.begin('share');
@@ -156,6 +157,8 @@ export function DashboardViewer({
           )}
           <Space wrap>
             <Button
+              aria-label="刷新"
+              aria-busy={state.querying}
               disabled={state.querying}
               loading={state.querying}
               onClick={() => state.refresh({ forceRefresh: true })}
@@ -166,7 +169,7 @@ export function DashboardViewer({
               打印 / 保存 PDF
             </Button>
             {enableShare && (
-              <Button loading={shareOwner === owner && sharing} onClick={shareDashboard}>
+              <Button aria-label="分享预览" aria-busy={sharingCurrent} loading={sharingCurrent} onClick={shareDashboard}>
                 分享预览
               </Button>
             )}

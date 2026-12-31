@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { MessagingKind, MessagingReferences, MessagingResource, MessagingRevision, MessagingScope } from '../../entities/messaging/types';
 import { getMessagingResource, getMessagingDraining, getMessagingReferences, probeMessaging } from '../../shared/api/messagingApi';
 import { DetailDrawer, type DrawerFocusReturnTarget } from '../../shared/design/DetailDrawer';
+import { ConfirmationError, DialogFeedback } from '../../shared/design/useFeedback';
 import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { formatDateTime } from '../../shared/utils/dateTime';
@@ -133,7 +134,7 @@ export function MessagingDetails({
       confirmLoading={clearLock.pending} okButtonProps={{ disabled: blocked }} cancelButtonProps={{ disabled: busy }}
       maskClosable={!busy} keyboard={!busy} closable={!busy} onCancel={() => { if (!busy) setClearOpen(false); }} onOk={() => void clearDefault()}>
       <Typography.Paragraph>{scope === 'APP' && resource.channelCode === 'async-job' ? '未指定目标的新通知将使用后台线程（THREAD）；显式指定的规则和已受理任务不变。' : '该通道不再有此默认目标；使用默认目标的调用方须重新配置。已有消息和任务不变。'}</Typography.Paragraph>
-      {clearError && <Alert type="error" message="取消默认失败，请刷新最新事实后重试。" action={<Button disabled={busy || loading} onClick={() => void load()}>刷新事实</Button>} />}
+      {clearError && <ConfirmationError showIcon={false} message="取消默认失败，请刷新最新事实后重试。" action={<Button disabled={busy || loading} onClick={() => void load()}>刷新事实</Button>} />}
     </Modal>
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Descriptions column={{ xs: 1, sm: 2 }} size="small" bordered styles={{ content: { overflowWrap: 'anywhere' } }} items={[
@@ -147,9 +148,9 @@ export function MessagingDetails({
       ]} />
       <Space wrap><Button loading={loading} disabled={busy} onClick={refreshDetails}>刷新详情</Button>{canDisable && resource.status === 'ACTIVE' && confirm('停用', 'disable')}{canArchive && resource.status === 'DISABLED' && !resource.defaultTarget && confirm('归档', 'archive')}{kind === 'bindings' && canDefault && resource.status === 'ACTIVE' && !resource.defaultTarget && confirm('设为默认', 'default')}{kind === 'bindings' && canDefault && resource.defaultTarget && <Button disabled={blocked} onClick={() => { setClearError(false); setClearOpen(true); }}>取消默认</Button>}{kind === 'subscriptions' && canDrain && resource.status === 'ACTIVE' && !draining && confirm('请求排空', 'drain')}</Space>
       {error && <Alert type="error" message={error} action={<Button onClick={() => void load()}>重试</Button>} />}
-      {actionError && <Alert type="error" message={actionError} action={<Button disabled={busy} onClick={refreshDetails}>刷新详情</Button>} />}
-      {editError && <Alert type="error" message={editError} />}
-      {probe && <Alert type="info" role="status" message={probe} />}
+      {actionError && <ConfirmationError showIcon={false} message={actionError} action={<Button disabled={busy} onClick={refreshDetails}>刷新详情</Button>} />}
+      {editError && <ConfirmationError showIcon={false} message={editError} />}
+      {probe && <DialogFeedback type="info" message={probe} />}
       {refs && <Alert type="info" message={`待投递 Outbox：${refs.pendingOutbox}；保留任务目标：${refs.retainedTaskTargets}；活动订阅：${refs.activeSubscriptions}。Broker 积压：未知。`} description="保留的任务目标不代表任务未完成；停用或默认切换不会改写历史目标。" />}
       <MessagingHistory kind={kind} scope={scope} resource={resource}
         refresh={refresh} busy={blocked} probing={probeLock.pending}

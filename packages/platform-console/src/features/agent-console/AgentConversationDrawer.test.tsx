@@ -1,5 +1,6 @@
 import { App as AntdApp } from 'antd';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../shared/api/httpClient';
 import { clearAuthSession, replaceAuthSession } from '../../shared/api/authSessionStorage';
@@ -396,25 +397,32 @@ describe('AgentConversationDrawer', () => {
 
   it.each([true, false])('keeps keyboard focus through receipt errors, then follows the user on acceptance (stay=%s)', async stay => {
     setup();
+    const user = userEvent.setup();
     replaceAuthSession({ accessToken: 'fixture-token', accessTokenExpiresAt: '2099-01-01T00:00:00Z',
       refreshToken: 'fixture-refresh', refreshTokenExpiresAt: '2099-02-01T00:00:00Z', sessionId: '9001' });
     rememberAgentSend('thread:30', { text: '原消息', threadId: '30' });
+    let finishInitialCheck!: (receipt: null) => void;
+    api.getAgentThreadRunReceipt.mockReturnValueOnce(new Promise(resolve => { finishInitialCheck = resolve; }));
     show();
-    await screen.findByText(/暂未查到消息回执/);
-    const check = screen.getByRole('button', { name: '核对消息结果' });
+    const check = await screen.findByRole('button', { name: '核对消息结果', busy: true });
+    await act(async () => { finishInitialCheck(null); });
+    expect(screen.getByText(/暂未查到消息回执/)).toBeInTheDocument();
+    expect(check).toHaveAttribute('aria-disabled', 'false');
     api.getAgentThreadRunReceipt.mockRejectedValueOnce(new Error('回执请求超时'));
     check.focus();
-    fireEvent.click(check);
+    await user.keyboard('{Enter}');
     await screen.findByText('回执请求超时');
     expect(check).toHaveFocus();
     let accept!: (receipt: unknown) => void;
     api.getAgentThreadRunReceipt.mockReturnValueOnce(new Promise(resolve => { accept = resolve; }));
     const refresh = screen.getByRole('button', { name: '刷新对话' });
-    fireEvent.click(check);
+    await user.keyboard('{Enter}');
+    expect(check).toHaveAttribute('aria-busy', 'true');
     if (!stay) refresh.focus();
     await act(async () => { accept({ threadId: '30', runId: '61', status: 'QUEUED' }); });
     await waitFor(() => expect(check).not.toBeInTheDocument());
     expect(stay ? screen.getByLabelText('继续输入') : refresh).toHaveFocus();
+    expect(api.getAgentThreadRunReceipt).toHaveBeenCalledTimes(3);
     expect(api.createAgentThreadRun).not.toHaveBeenCalled();
   });
 

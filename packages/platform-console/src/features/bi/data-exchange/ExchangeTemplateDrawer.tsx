@@ -1,6 +1,7 @@
 import { CopyableText } from '../../../shared/design/CopyableText';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
-import { focusDrawerResult, restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
+import { editorErrorScroll } from '../../../shared/utils/formValidation';
+import { focusDialogButton, focusDrawerResult, restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import { ManagementWorkspace } from '../../../shared/design/ManagementWorkspace';
 import { DataTableShell } from '../../../shared/ui/DataTableShell/DataTableShell';
 import { DraftRouteGuard, useDraftNavigationGuard } from '../../../shared/hooks/useDraftNavigationGuard';
@@ -78,6 +79,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
   const handler = importCatalog.data?.find(item => item.handlerCode === handlerCode);
   const ready = template.direction !== 'IMPORT' || Boolean(handler?.supportedCommitModes.length);
   const [definition, setDefinition] = useState<Record<string, unknown>>({});
+  const workbookButton = useRef<HTMLButtonElement>(null);
   const [file, setFile] = useState<File>();
   const [reason, setReason] = useState('');
   const [configDirty, setConfigDirty] = useState(false);
@@ -338,7 +340,7 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
           { key: 'configuration', label: '配置定义', forceRender: true, children: <>
         <Form<TemplateFields> form={settings} name="exchange-template" initialValues={initialSettings} clearOnDestroy
           onValuesChange={markEdited} onFinish={values => void createDraft(values)}
-          layout="vertical" scrollToFirstError={{ focus: true, block: 'center', scrollMode: 'always' }}>
+          layout="vertical" scrollToFirstError={editorErrorScroll}>
           {creating ? <>
             <Form.Item label="处理方式" name="processingMode">
               <Select aria-label="处理方式" disabled={busy} options={processingOptions.filter(option => option.direction === template.direction)} />
@@ -393,8 +395,9 @@ export function ExchangeTemplateDrawer({ template, onClose, onChanged, presentat
           { key: 'workbook', label: '模板工作簿', forceRender: true, children: <>
           {!creating && version?.status === 'DRAFT' && effectiveMode !== 'DIRECT_WRITE' && canUpdate && <Form.Item label="模板工作簿" extra={configDirty ? '请先保存模板配置，再上传并封存工作簿。' : undefined} style={{ marginTop: 16 }}>
             <Upload accept=".xlsx" maxCount={1} beforeUpload={value => { if (!value.name.toLowerCase().endsWith('.xlsx')) { setFeedback({ error: '请选择 .xlsx 工作簿' }); return Upload.LIST_IGNORE; } markEdited(); setFile(value); return false; }}
-              fileList={file ? [{ uid: 'workbook', name: file.name }] : []} onRemove={() => { setFile(undefined); markEdited(); }} disabled={busy}>
-              <Button disabled={busy}>选择模板工作簿</Button>
+              fileList={file ? [{ uid: 'workbook', name: file.name }] : []}
+              onRemove={() => { setFile(undefined); markEdited(); focusDialogButton(workbookButton.current); }} disabled={busy}>
+              <Button ref={workbookButton} disabled={busy}>选择模板工作簿</Button>
             </Upload><Button disabled={busy || !file || configDirty} style={{ marginTop: 8 }} onClick={() => void uploadWorkbook()}>上传并封存工作簿</Button>
           </Form.Item>}
 

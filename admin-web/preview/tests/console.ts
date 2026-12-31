@@ -43,6 +43,14 @@ export async function mockClipboard(page: Page, rejectFirst = false) {
   };
 }
 
+async function waitForEntrance(target: Locator, wrapper?: string) {
+  await target.evaluate(async (node, selector) => {
+    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    const panel = selector ? node.closest(selector) : node;
+    await Promise.allSettled((panel?.getAnimations() ?? []).map((animation) => animation.finished));
+  }, wrapper);
+}
+
 export async function selectMenu(page: Page, field: Locator) {
   const menu = await field.getAttribute('aria-controls');
   const dropdown = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)');
@@ -51,6 +59,9 @@ export async function selectMenu(page: Page, field: Locator) {
   // rc-trigger mounts offscreen for measurement. Scrolling an option into view at that
   // point can move the drawer, dismiss the menu and detach the list before the click.
   await expect(current).toBeInViewport();
+  // The first visible frame can still be scaled. A click then scrolls the page
+  // behind a fixed drawer and may land above the option it was aimed at.
+  await waitForEntrance(current);
   return current;
 }
 
@@ -193,11 +204,7 @@ export async function expectStackedJsonRow(key: Locator) {
 
 /** Close after the entrance finishes. A close during entry can unmount the panel immediately. */
 export async function watchDrawerExit(drawer: Locator) {
-  await drawer.evaluate(async (node) => {
-    await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
-    const panel = node.closest('.ant-drawer-content-wrapper');
-    await Promise.allSettled((panel?.getAnimations() ?? []).map((animation) => animation.finished));
-  });
+  await waitForEntrance(drawer, '.ant-drawer-content-wrapper');
   return watchVisibleDialog(drawer);
 }
 
@@ -226,6 +233,25 @@ export async function watchVisibleDialog(dialog: Locator) {
     await watch.dispose();
     expect(frames).toHaveLength(1);
   };
+}
+
+/** A touch user must be able to remove a file without hovering over it. */
+export async function removeFileOnPhone(dialog: Locator, focusAfterRemoval: Locator) {
+  const page = dialog.page();
+  const previous = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.mouse.move(0, 0);
+  const remove = dialog.getByTitle('删除文件', { exact: true });
+  await expect(remove).toHaveCSS('opacity', '1');
+  await expect.poll(async () => {
+    const rect = await remove.boundingBox();
+    return rect ? Math.min(rect.width, rect.height) : 0;
+  }).toBeGreaterThanOrEqual(44);
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await expect(focusAfterRemoval).toBeFocused();
+  await expect(focusAfterRemoval).toBeInViewport({ ratio: 0.99 });
+  if (previous) await page.setViewportSize(previous);
 }
 
 /** Check both keyboard continuity and whether a closing overlay still blocks pointer input. */

@@ -1,29 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { getAuthSessionVersion } from '../api/authSessionStorage';
-import { restoreOverlayFocus, type OverlayFocusReturnTarget } from '../utils/overlayFocus';
-
-// The compact table replaces its cells, but keeps the keyed row. Never
-// infer a replacement from position, another row or an ambiguous label.
-function captureRowAction(element: HTMLElement) {
-  const row = element.closest<HTMLTableRowElement>('tr[data-row-key]');
-  if (!row || !(element instanceof HTMLButtonElement)) return;
-  const key = row.dataset.rowKey;
-  const label = (button: HTMLButtonElement) => (button.getAttribute('aria-label') ?? button.textContent)?.trim();
-  const name = label(element);
-  if (!name || !key) return;
-  const find = () => {
-    const matches = Array.from(row.querySelectorAll('button')).filter(button =>
-      button.closest('tr') === row && label(button) === name);
-    return matches.length === 1 ? matches[0] : undefined;
-  };
-  if (find() !== element) return;
-  return () => {
-    if (!row.isConnected || row.dataset.rowKey !== key) return;
-    const replacement = find();
-    if (replacement && !replacement.closest('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"], :disabled'))
-      return replacement;
-  };
-}
+import { captureRowAction, restoreOverlayFocus, type OverlayFocusReturnTarget } from '../utils/overlayFocus';
 
 // The initiating control can be replaced when the parent list is reconciled.
 // Restore a surviving control only in the same session, without stealing focus.
@@ -35,7 +12,8 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
   const session = getAuthSessionVersion();
   const parent = element.closest('[role="dialog"]');
   const results = !fallback && !parent ? element.closest<HTMLElement>('.data-table-shell[role="region"][tabindex]') : null;
-  const rowAction = results && captureRowAction(element);
+  const list = element.closest<HTMLElement>('.responsive-table');
+  const rowAction = list || results ? captureRowAction(element, list ?? undefined) : undefined;
   return (cancelled: () => boolean = () => false) => {
     // DetailDrawer temporarily focuses its title when a busy action disappears.
     // An explicit replacement can then take over, unless the user moved to another control.
@@ -52,12 +30,12 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
       if (doc.activeElement !== element && !needsFocus()) return;
       restoreOverlayFocus(() => element);
       if (parent && (!parent.isConnected || parent.closest('[hidden], [inert], [aria-hidden="true"]'))) return;
+      if (rowAction && !element.isConnected && needsFocus()) restoreOverlayFocus(rowAction);
       if (needsFocus()) restoreOverlayFocus(fallback);
       // A refreshed filter can remove the opening row while the detail drawer is still open.
       if (results && (!element.isConnected || element.matches(':disabled')) &&
         !results.closest('[hidden], [aria-hidden="true"]') && needsFocus()) {
-        if (rowAction && !element.isConnected) restoreOverlayFocus(rowAction);
-        if (needsFocus()) restoreOverlayFocus(() => results);
+        restoreOverlayFocus(() => results);
       }
       if (parent && needsFocus()) {
         restoreOverlayFocus(() => parent.querySelector<HTMLElement>('[role="heading"][tabindex="-1"]'));
@@ -67,7 +45,7 @@ export function captureOverlayOpener(trigger?: HTMLElement | null, fallback?: Ov
       if (cancelled()) return;
       const focused = doc.activeElement;
       // A closing overlay can still own focus until the exit animation removes it.
-      const closingDetail = results && !element.isConnected &&
+      const closingDetail = (results || rowAction) && !element.isConnected &&
         focused?.closest('.ant-drawer:not(.ant-drawer-open), .ant-modal');
       if (!focused || (!closingDetail && !focused.closest('.ant-modal-confirm, .ant-popconfirm'))) return restore();
       // A pointer press can blur the closing popup before the next control takes focus.

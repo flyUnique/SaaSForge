@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { platformTheme } from './theme';
 import { useMediaQuery } from '../hooks/useMediaQuery';
+import { useOverlayValidationVisibility } from '../hooks/useOverlayValidationVisibility';
 import './foundation.css';
 
 export function DesignProvider({ children, theme = platformTheme, locale }: {
@@ -13,6 +14,7 @@ export function DesignProvider({ children, theme = platformTheme, locale }: {
   locale?: ConfigProviderProps['locale'];
 }) {
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  useOverlayValidationVisibility();
   const effectiveTheme = useMemo(() => reducedMotion
     ? { ...theme, token: { ...theme.token, motion: false } }
     : theme, [reducedMotion, theme]);

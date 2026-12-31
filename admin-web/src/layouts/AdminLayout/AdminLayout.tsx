@@ -1,6 +1,6 @@
 import { NavigationMenu, NavigationSidebar, NavigationToggle, SkipToContent, useConsoleNavigation, UserMenu, useFeedback, useGuardedLogout, useSubmissionLock, useTenantMenu, validateForm } from '@saasforge/platform-console';
-import { KeyOutlined, LockOutlined, LogoutOutlined, ToolOutlined } from '@ant-design/icons';
-import { Alert, Button, Empty, Form, Input, Layout, Modal, Space, Spin, Typography } from 'antd';
+import { KeyOutlined, LockOutlined, ToolOutlined } from '@ant-design/icons';
+import { Alert, Empty, Form, Input, Layout, Modal, Spin, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation, useMatch, useNavigate } from 'react-router-dom';
@@ -194,58 +194,44 @@ export function AdminLayout({ preloadPage }: { preloadPage?: (path: string) => v
           <Typography.Text className="admin-layout__title">
             {routeTitle}
           </Typography.Text>
-          <Space size={12} className="admin-layout__actions">
-            <UserMenu label={me?.principal.displayName ?? '未登录'}
-              compact={navigation.mobile} sessionKey={sessionVersion}
-              tenantSelection={tenantSelection}
-              items={[
-                      ...(isAdminTenant && canOpenPlatformConsole(permissionsSet, rolesSet, tenantType)
-                        ? [{ key: 'platform-config', icon: <ToolOutlined />, label: '平台配置' }]
-                        : []),
-                      ...(!isAdminTenant && canOpenRuntimeCenter(permissionsSet, rolesSet, tenantType)
-                        ? [{ key: 'runtime-center', icon: <ToolOutlined />, label: '运行中心' }]
-                        : []),
-                      {
-                        key: 'account-security',
-                        icon: <KeyOutlined />,
-                        label: '账号安全'
-                      },
-                      {
-                        key: 'change-password',
-                        icon: <LockOutlined />,
-                        label: '修改密码'
-                      },
-                      ...(navigation.mobile ? [{ key: 'logout', icon: <LogoutOutlined />, label: '退出', danger: true, disabled: logoutBlocked }] : [])
-                    ]}
-              onSelect={(key) => {
-                      if (key === 'logout') requestLogout();
-                      if (key === 'platform-config') {
-                        const path = firstPlatformPath(permissionsSet, rolesSet, tenantType);
-                        if (path) {
-                            navigate(path);
-                        }
-                      }
-                      if (key === 'runtime-center') {
-                        const path = firstRuntimeCenterPath(permissionsSet, rolesSet, tenantType);
-                        if (path) {
-                            navigate(path);
-                        }
-                      }
-                      if (key === 'account-security') {
-                        navigate(ACCOUNT_SECURITY_PATH);
-                      }
-                      if (key === 'change-password') {
-                        openPasswordDialog();
-                      }
-              }} />
-            {!navigation.mobile && <Button
-              icon={<LogoutOutlined aria-hidden />}
-              disabled={logoutBlocked}
-              onClick={requestLogout}
-            >
-              退出
-            </Button>}
-          </Space>
+          <UserMenu label={me?.principal.displayName ?? '未登录'}
+            compact={navigation.mobile} sessionKey={sessionVersion}
+            tenantSelection={tenantSelection}
+            logoutAction={{ disabled: logoutBlocked, onClick: requestLogout }}
+            items={[
+              ...(isAdminTenant && canOpenPlatformConsole(permissionsSet, rolesSet, tenantType)
+                ? [{ key: 'platform-config', icon: <ToolOutlined />, label: '平台配置' }]
+                : []),
+              ...(!isAdminTenant && canOpenRuntimeCenter(permissionsSet, rolesSet, tenantType)
+                ? [{ key: 'runtime-center', icon: <ToolOutlined />, label: '运行中心' }]
+                : []),
+              {
+                key: 'account-security',
+                icon: <KeyOutlined />,
+                label: '账号安全'
+              },
+              {
+                key: 'change-password',
+                icon: <LockOutlined />,
+                label: '修改密码'
+              }
+            ]}
+            onSelect={(key) => {
+              if (key === 'platform-config') {
+                const path = firstPlatformPath(permissionsSet, rolesSet, tenantType);
+                if (path) navigate(path);
+              }
+              if (key === 'runtime-center') {
+                const path = firstRuntimeCenterPath(permissionsSet, rolesSet, tenantType);
+                if (path) navigate(path);
+              }
+              if (key === 'account-security') {
+                navigate(ACCOUNT_SECURITY_PATH);
+              }
+              if (key === 'change-password') {
+                openPasswordDialog();
+              }
+            }} />
         </Header>
         <main id="console-main" ref={navigation.contentRef} onClickCapture={navigation.onContentClickCapture} tabIndex={-1} aria-label={routeTitle} className="admin-layout__content">
           {visibleMenuItems.length === 0 && !isAccountSecurity ? (

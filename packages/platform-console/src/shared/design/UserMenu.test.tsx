@@ -2,9 +2,72 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { renderWithDesign } from '../../test-support/renderWithDesign';
+import { reloadWithTenantMenuFocus, takeTenantMenuFocus } from '../utils/tenantSwitchFocus';
 import { UserMenu } from './UserMenu';
 
 afterEach(() => { vi.restoreAllMocks(); });
+
+it('consumes focus only once and discards a request from a different session or a failed reload', () => {
+  reloadWithTenantMenuFocus('first', vi.fn());
+  expect(takeTenantMenuFocus('another')).toBe(false);
+  expect(takeTenantMenuFocus('first')).toBe(false);
+  expect(() => reloadWithTenantMenuFocus('second', () => { throw new Error('reload failed'); })).toThrow('reload failed');
+  expect(takeTenantMenuFocus('second')).toBe(false);
+  reloadWithTenantMenuFocus('third', vi.fn());
+  expect(takeTenantMenuFocus('third')).toBe(true);
+  expect(takeTenantMenuFocus('third')).toBe(false);
+});
+
+it('still reloads when the browser denies storage for the focus request', () => {
+  const write = vi.spyOn(window.sessionStorage, 'setItem').mockImplementation(() => { throw new Error('unavailable'); });
+  const reload = vi.fn();
+  reloadWithTenantMenuFocus('new', reload);
+  expect(write).toHaveBeenCalledOnce();
+  expect(reload).toHaveBeenCalledOnce();
+  expect(takeTenantMenuFocus('new')).toBe(false);
+});
+
+it('does not steal focus if the user starts editing before the new directory arrives after reload', () => {
+  const tenants = ['1', '2'].map(tenantId => ({
+    tenantId, tenantCode: 'org-' + tenantId, tenantName: '组织 ' + tenantId,
+    tenantType: 'ORGANIZATION' as const, tenantVersion: '0'
+  }));
+  const view = (loaded: boolean) => <>
+    <UserMenu label="用户" sessionKey="new" items={[]} onSelect={vi.fn()}
+      tenantSelection={{ currentTenantId: '2', pending: false, onSelect: vi.fn(), tenants: loaded ? tenants : [] }} />
+    <input aria-label="搜索模型" />
+  </>;
+  reloadWithTenantMenuFocus('new', vi.fn());
+  const { rerender } = renderWithDesign(view(false));
+  const search = screen.getByRole('textbox', { name: '搜索模型' });
+  search.focus();
+  rerender(view(true));
+  expect(screen.getByRole('combobox', { name: '当前租户' })).not.toHaveFocus();
+  expect(search).toHaveFocus();
+  expect(takeTenantMenuFocus('new')).toBe(false);
+});
+
+it.each(['same', 'session', 'moved', 'blurred'])('restores only the current user action on a breakpoint change (%s)', async flow => {
+  const renderMenu = (compact: boolean) => <>
+    <button type="button">其他操作</button>
+    <UserMenu compact={compact} label="用户" sessionKey={compact && flow === 'session' ? 'next' : 'original'}
+      items={[{ key: 'profile', label: '账户' }]} onSelect={vi.fn()} />
+  </>;
+  const { rerender } = renderWithDesign(renderMenu(false));
+  const trigger = screen.getByRole('button', { name: '用户' });
+  const other = screen.getByRole('button', { name: '其他操作' });
+  trigger.focus();
+  if (flow === 'moved') other.focus();
+  if (flow === 'blurred') {
+    trigger.blur();
+    await Promise.resolve();
+  }
+  rerender(renderMenu(true));
+  const replacement = screen.getByRole('button', { name: '打开用户菜单：用户' });
+  if (flow === 'same') expect(replacement).toHaveFocus();
+  else expect(replacement).not.toHaveFocus();
+  if (flow === 'moved') expect(other).toHaveFocus();
+});
 
 it('opens at the last action with ArrowUp, uses standard Menu navigation and restores focus on Escape', async () => {
   // rc-menu excludes nodes without layout; jsdom has no physical boxes.

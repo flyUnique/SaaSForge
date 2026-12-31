@@ -317,3 +317,213 @@ test('窄屏跳到正文后，返回用户菜单和关闭导航时顶栏焦点�
     await expect(page).toHaveURL(original);
   }
 });
+
+for (const width of [390, 1440]) {
+  test('用户菜单刚打开即按 Esc 不会被退场菜单抢回焦点 ' + width, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const user = page.locator('button[title="常飞"]');
+    if (width === 390) await expect(user).toHaveAccessibleName('打开用户菜单：常飞');
+    const url = page.url();
+    await user.press('Enter');
+    await expect(user).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.console-user-dropdown')).toHaveCount(0);
+    await expect(user).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    const items = page.getByRole('menu', { name: '用户操作' }).getByRole('menuitem');
+    await expect(items.last()).toBeFocused();
+    await page.keyboard.press('Home');
+    await expect(items.first()).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.console-user-dropdown')).toHaveCount(0);
+    await expect(user).toBeFocused();
+    if (width === 390) {
+      await user.press('ArrowDown');
+      await expect(items.first()).toBeFocused();
+      await page.keyboard.press('Shift+Tab');
+      await expect(page.getByRole('button', { name: '打开导航' })).toBeFocused();
+      await expect(user).toHaveAttribute('aria-expanded', 'false');
+    }
+    await expect(page).toHaveURL(url);
+  });
+}
+
+test('更多页签从首尾打开，方向键循环，回车选择后焦点保留在按钮', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/agents');
+  await page.setViewportSize({ width: 320, height: 740 });
+  const more = page.getByRole('button', { name: '更多页签（Agent 控制台）' });
+  const options = page.getByRole('listbox').getByRole('option');
+  await more.click();
+  await expect(options.last()).toHaveText('策略与用量');
+  await page.keyboard.press('ArrowUp');
+  await expect(options.last()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('End');
+  await expect(options.last()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Home');
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await expect(more).toBeFocused();
+  await more.press('ArrowUp');
+  await expect(options.last()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { name: '策略与用量' })).toHaveAttribute('aria-selected', 'true');
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await expect(more).toBeFocused();
+  await more.press('ArrowDown');
+  await expect(options.first()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Shift+Tab');
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await expect(page.getByRole('tab', { name: '策略与用量' })).toBeFocused();
+});
+
+test('更多页签鼠标选中后可继续操作，放宽再缩回时不重开旧菜单', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/bi/data-exchange');
+  await page.setViewportSize({ width: 320, height: 740 });
+  const more = page.getByRole('button', { name: '更多页签（数据接入）' });
+  await more.click();
+  await page.getByRole('option', { name: '导入导出任务' }).click();
+  const active = page.getByRole('tab', { name: '导入导出任务' });
+  await expect(active).toHaveAttribute('aria-selected', 'true');
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('listbox')).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(more).toBeHidden();
+  await expect(active).toBeFocused();
+  await page.setViewportSize({ width: 320, height: 740 });
+  await expect(more).toBeVisible();
+  await expect(more).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('listbox')).toBeHidden();
+  await expect(active).toHaveAttribute('aria-selected', 'true');
+});
+
+for (const [path, labels] of [
+  ['/platform/ai/invocations', ['AI 调用', '模型管理', '用例与提示词']],
+  ['/platform/im', ['会话列表', '会话运营']],
+  ['/platform/im/channels', ['IM 渠道', '外部身份']]
+] as const) {
+  test('工作台页签可连续用方向键切换，页签与内容同步 ' + path, async ({ consolePage: page }) => {
+    await openMenu(page, path);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const main = page.getByRole('main');
+    const nav = main.locator('.agent-workspace-subnav');
+    const next = labels.length > 2 ? 2 : 0;
+    const choice = (index: number) => nav.getByRole('radio', { name: labels[index], exact: true });
+    const selected = async (index: number) => {
+      await expect(choice(index)).toBeChecked();
+      await expect(choice(index)).toBeFocused();
+      await expect(nav.locator('.ant-segmented-item-selected')).toHaveText(labels[index]);
+      await expect(nav.locator('.ant-segmented-thumb')).toHaveCount(0);
+    };
+    await choice(0).focus();
+    const start = page.url();
+    await page.keyboard.press('ArrowRight');
+    await selected(1);
+    const second = page.url();
+    expect(second).not.toBe(start);
+    await page.keyboard.press('ArrowRight');
+    await selected(next);
+    await page.keyboard.press('ArrowLeft');
+    await selected(1);
+    await expect(page).toHaveURL(second);
+    await page.goBack();
+    await expect(page).not.toHaveURL(second);
+    await expect(choice(next)).toBeChecked();
+    await main.press('Tab');
+    await selected(next);
+    await page.keyboard.press('Tab');
+    await expect(nav.locator(':focus')).toHaveCount(0);
+  });
+}
+
+test('收起侧栏后旧子菜单立即让出点击，进入 AI 调用可以继续切换导航', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 820, height: 1024 });
+  await expect(page.getByRole('button', { name: '展开导航' })).toBeVisible();
+  const group = page.locator('.ant-menu-submenu-title').filter({ hasText: 'Agent 工作台' });
+  await group.click();
+  const entry = page.getByRole('menuitem', { name: '模型与提示词', exact: true });
+  await expect(entry).toBeVisible();
+  // A normal locator click retries behind the old menu, hiding a blocked first click.
+  const released = group.evaluate(trigger => new Promise<boolean>(resolve => {
+    const menu = document.getElementById(trigger.getAttribute('aria-controls')!);
+    if (!menu) throw new Error('导航分组没有关联菜单');
+    const observer = new MutationObserver(() => {
+      if (trigger.getAttribute('aria-expanded') !== 'false') return;
+      observer.disconnect();
+      const { left, top, width, height } = menu.getBoundingClientRect();
+      resolve(!menu.contains(document.elementFromPoint(left + width / 2, top + height / 2)));
+    });
+    observer.observe(trigger, { attributes: true, attributeFilter: ['aria-expanded'] });
+  }));
+  await entry.click();
+  expect(await released).toBe(true);
+  const nav = page.getByRole('navigation', { name: '模型与提示词导航' });
+  await nav.getByText('AI 调用', { exact: true }).click();
+  await expect(nav.getByRole('radio', { name: 'AI 调用' })).toBeChecked();
+  await expect(page.getByRole('button', { name: '展开导航' })).toBeInViewport({ ratio: 0.99 });
+  await group.click();
+  await page.getByRole('menuitem', { name: '会话', exact: true }).click();
+  await expect(page.getByRole('radio', { name: '会话列表', exact: true })).toBeChecked();
+});
+
+for (const section of ['业务首页', '平台配置']) {
+  test(section + '在用户菜单和导航切换宽度后仍可从原按钮继续操作', async ({ homePage: page }) => {
+    const user = page.locator('button[title="常飞"]');
+    if (section === '平台配置') {
+      await user.click();
+      await page.getByRole('menuitem', { name: '平台配置' }).click();
+      await expect(page.getByRole('heading', { name: '定时任务' })).toBeVisible();
+    }
+    const url = page.url();
+    const menu = page.getByRole('menu', { name: '用户操作' });
+    const resize = async (width: number) => {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(user).toHaveAccessibleName(width === 390 ? '打开用户菜单：常飞' : '常飞');
+    };
+    for (const width of [390, 1440]) {
+      await user.press('ArrowDown');
+      await expect(menu.getByRole('menuitem').first()).toBeFocused();
+      await resize(width);
+      await expect(menu).toBeHidden();
+      await expect(user).toBeFocused();
+      await expect(user).toHaveAttribute('aria-expanded', 'false');
+    }
+
+    const actions = section === '平台配置' ? ['返回业务后台', '退出'] : ['退出'];
+    for (const name of actions) {
+      await page.getByRole('button', { name, exact: true }).focus();
+      await resize(390);
+      await expect(user).toBeFocused();
+      await resize(1440);
+      await expect(user).toBeFocused();
+    }
+
+    const tenant = page.getByRole('combobox', { name: '当前租户' });
+    await tenant.press('ArrowDown');
+    await expect(tenant).toHaveAttribute('aria-expanded', 'true');
+    await resize(390);
+    await expect(user).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(page.getByRole('button', { name: '打开导航' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    const drawer = page.getByRole('dialog', { name: '导航' });
+    await drawer.getByRole('textbox', { name: '搜索导航' }).fill('a');
+    await resize(1440);
+    await expect(drawer).toBeHidden();
+    await expect(page.getByRole('button', { name: '收起导航' })).toBeFocused();
+    await page.getByRole('textbox', { name: '搜索导航' }).focus();
+    await resize(820);
+    await expect(page.getByRole('button', { name: '展开导航' })).toBeFocused();
+    await resize(390);
+    await expect(page.getByRole('button', { name: '打开导航' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await drawer.getByRole('button', { name: '关闭', exact: true }).focus();
+    await resize(1440);
+    await expect(drawer).toBeHidden();
+    await expect(page.getByRole('button', { name: '收起导航' })).toBeFocused();
+    await expect(page).toHaveURL(url);
+  });
+}

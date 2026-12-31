@@ -2,6 +2,47 @@ import { expect } from '@playwright/test';
 import { test, openMenu, choose, login, platform } from './console';
 import { interrupt } from './mockTransport';
 
+for (const path of ['/platform/workflow-runs', '/platform/workflow-templates']) {
+  test('工作流末行链接切换为卡片仍指向原记录，切回宽屏可继续进入 · ' + path, async ({ consolePage: page }) => {
+    await openMenu(page, path);
+    const main = page.locator('main');
+    const entry = main.locator('a[data-list-entry]').last();
+    const href = await entry.getAttribute('href');
+    expect(href).toBeTruthy();
+    await entry.focus();
+    for (const width of [820, 390, 320, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      if (width === 1440) await expect(main.getByRole('article')).toHaveCount(0);
+      else await expect(main.getByRole('article').last()).toBeVisible();
+      await expect(entry).toHaveAttribute('href', href!);
+      await expect(entry).toBeFocused();
+      await expect(entry).toBeInViewport({ ratio: 0.99 });
+    }
+    await page.keyboard.press('Enter');
+    await expect.poll(() => new URL(page.url()).hash).toBe(href);
+    await page.goBack();
+    await expect(entry).toBeFocused();
+    await expect(entry).toBeInViewport({ ratio: 0.99 });
+  });
+}
+
+test('运行记录末行操作从宽屏切到卡片再继续缩窄时，焦点和按钮都留在视口中', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/workflow-runs');
+  const main = page.locator('main');
+  const trigger = main.getByRole('button', { name: '更多操作：运行 20', exact: true });
+  await trigger.focus();
+  for (const width of [820, 390, 1440]) {
+    await page.setViewportSize({ width, height: 930 });
+    await expect(main.getByRole('article')).toHaveCount(width === 1440 ? 0 : 20);
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toBeInViewport({ ratio: 0.99 });
+  }
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: '查看运行事实' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+});
+
 test('模板创建、画布属性修改、保存重进、发布确认和新版本', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/workflow-templates');
   const main = page.locator('main');

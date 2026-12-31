@@ -1,7 +1,7 @@
 import { keepRequiredOnCombobox } from './keepRequiredOnCombobox';
 import { useConfirmAction, useFeedback } from './useFeedback';
 import { useSubmissionLock } from '../hooks/useSubmissionLock';
-import { App, ConfigProvider, DatePicker, Form, Input, Select, theme } from 'antd';
+import { App, Button, ConfigProvider, DatePicker, Form, Input, Modal, Select, theme } from 'antd';
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
@@ -17,6 +17,28 @@ function luminance(hex: string) {
 }
 
 describe('shared design foundation', () => {
+  it('keeps the action name while a modal submits and moves to receipt recovery', async () => {
+    const dialog = (pending: boolean) => (
+      <Modal open confirmLoading={pending} okText={pending ? '创建分叉 Run' : '核对分叉结果'} />
+    );
+    const { rerender } = render(dialog(true));
+    const submit = screen.getByRole('button', { name: '创建分叉 Run' });
+    expect(submit).toHaveAttribute('aria-busy', 'true');
+    expect(within(submit).queryByRole('img', { name: 'loading' })).toBeNull();
+    rerender(dialog(false));
+    expect(await screen.findByRole('button', { name: '核对分叉结果' })).toBe(submit);
+    expect(submit).not.toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('reports pending link actions without overriding an explicit busy state', () => {
+    render(<>
+      <Button href="#preview" loading>打开预览</Button>
+      <Button loading aria-busy={false}>刷新列表</Button>
+    </>);
+    expect(screen.getByRole('link', { name: '打开预览' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('button', { name: '刷新列表' })).toHaveAttribute('aria-busy', 'false');
+  });
+
   it('keeps primary buttons and compact installation step labels readable against white', () => {
     expect(1.05 / (luminance(adminTheme.token!.colorPrimary!) + 0.05)).toBeGreaterThanOrEqual(4.5);
     expect(1.05 / (luminance(adminTheme.components!.Steps!.colorTextQuaternary!) + 0.05)).toBeGreaterThanOrEqual(4.5);

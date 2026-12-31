@@ -12,6 +12,7 @@ import { choiceGroupLabel } from '../../../shared/design/choiceGroupLabel';
 import { ConsoleTabs } from '../../../shared/design/ConsoleTabs';
 import { ResponsiveTable } from '../../../shared/ui/DataTableShell/ResponsiveTable';
 import { useDrawerFocusReturn } from '../../../shared/hooks/useDrawerFocusReturn';
+import { useOverlayFocusRestore } from '../../../shared/hooks/useOverlayFocusRestore';
 import { restoreOverlayFocus } from '../../../shared/utils/overlayFocus';
 import { DetailDrawer as Drawer } from '../../../shared/design/DetailDrawer';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
@@ -22,7 +23,7 @@ import { useRequestEpoch } from '../../../shared/hooks/useRequestEpoch';
 import { usePageFeedback } from '../../../shared/design/usePageFeedback';
 import { ManagementWorkspace } from '../../../shared/design/ManagementWorkspace';
 import { DataTableShell } from '../../../shared/ui/DataTableShell/DataTableShell';
-import { DraftRouteGuard, useDraftNavigationGuard } from '../../../shared/hooks/useDraftNavigationGuard';
+import { DraftNavigationGuard } from '../../../shared/hooks/useDraftNavigationGuard';
 import { usePermission } from '../../permissions/usePermission';
 import { useConfirmAction } from '../../../shared/design/useFeedback';
 import { MetadataVersionsAction } from '../../metadata-change/MetadataVersionsAction';
@@ -204,6 +205,7 @@ export function ContractTemplatePanel() {
   const [directory, setDirectory] = useState(emptyIdentities);
   const identities = useSelectableSigningIdentities(directory);
   const [createVisible, setCreateVisible] = useState(false);
+  useOverlayFocusRestore(createVisible);
   const [editingTemplate, setEditingTemplate] = useState<ContractTemplate>();
   const [loading, setLoading] = useState(true);
   const [drawerLoading, setDrawerLoading] = useState(false);
@@ -245,7 +247,6 @@ export function ContractTemplatePanel() {
   const draftDirty = Boolean(versionWorkspace && selectedVersion?.status === 'DRAFT' &&
     (hasConflict || JSON.stringify(watchedDraft ?? draftForm.getFieldsValue(true)) !== draftSnapshot.current));
   const versionEditor = useEditorInteraction({ open: versionWorkspace, identity: selectedVersion?.id, busy: saving, isDirty: () => draftDirty, onClose: closeVersionManager });
-  const navigationGuard = useDraftNavigationGuard(draftDirty || saving, undefined, { pending: saving });
   function closeVersionManager() {
     versionRequestRef.current += 1; setDrawerLoading(false); preview.reset(); setPdfDocument(undefined);
     setSelectedTemplate(undefined); setSelectedVersion(undefined); setVersionWorkspace(false);
@@ -1123,7 +1124,9 @@ export function ContractTemplatePanel() {
           templateForm.resetFields();
         } });
 
-  return <>{navigationGuard.hasRouter && <DraftRouteGuard blocked={draftDirty || saving} pending={saving} />}{feedbackError}{(
+  return <>
+    <DraftNavigationGuard blocked={draftDirty || modalEditor1.dirty} pending={saving || modalEditor1.pending} />
+    {feedbackError}{(
     <>
       <Card
         className="console-responsive-card"

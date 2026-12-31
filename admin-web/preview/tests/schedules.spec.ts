@@ -232,3 +232,32 @@ for (const phase of ['send', 'response', 'ok'] as const) {
     await expect(result).toHaveCount(0);
   });
 }
+
+for (const [width, height] of [[320, 568], [390, 844]]) {
+  test(`运行计划提交校验时，首个错误字段和整条提示都在弹窗正文内 · ${width}`, async ({ consolePage: page }) => {
+    await page.setViewportSize({ width, height });
+    await page.getByRole('button', { name: '新增计划' }).click();
+    const dialog = page.getByRole('dialog', { name: '新增运行计划' });
+    const save = dialog.getByRole('button', { name: '保存计划' });
+    const field = (name: string) => dialog.getByLabel(name, { exact: true });
+    async function reject(name: string, message: RegExp) {
+      await save.click();
+      await expect(field(name)).toBeFocused();
+      await expect(field(name)).toHaveAccessibleDescription(message);
+      await expect(field(name)).toBeInViewport({ ratio: 0.99 });
+      await expect(dialog.getByText(message)).toBeInViewport({ ratio: 0.99 });
+    }
+    await reject('计划编码', /请输入计划编码/);
+    await field('计划编码').fill('check-schedule');
+    await field('计划名称').fill('状态巡检');
+    await field('时区').fill('Asia/NoSuchZone');
+    await reject('时区', /请输入有效时区/);
+    await field('时区').fill('Asia/Hong_Kong');
+    await field('Cron 表达式').fill('0 30 25 * * ?');
+    await reject('Cron 表达式', /有效的六段 Cron/);
+    await expect(field('计划名称')).toHaveValue('状态巡检');
+    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    await page.getByRole('button', { name: '放弃修改' }).click();
+    await expect(dialog).toBeHidden();
+  });
+}

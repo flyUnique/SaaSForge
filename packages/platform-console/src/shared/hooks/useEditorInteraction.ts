@@ -1,7 +1,7 @@
 import type { FormInstance } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useConfirmAction } from '../design/useFeedback';
-import { firstInvalidField } from '../utils/formValidation';
+import { editorErrorScroll, firstInvalidField } from '../utils/formValidation';
 import { useSubmissionLock } from './useSubmissionLock';
 
 /** Opt-in lifecycle for one editor; callers retain validation, permissions and the write contract. */
@@ -33,7 +33,7 @@ export function useEditorInteraction({ open, identity, busy = false, isDirty, on
     if (open && invalidField.token === generation.current) {
       // Keep the inline explanation visible even when the control is just inside the scroll boundary.
       const { form, name } = invalidField;
-      form.scrollToField(name, { focus: true, block: 'center', scrollMode: 'always' });
+      form.scrollToField(name, editorErrorScroll);
       const field = form.getFieldInstance(name);
       if (field instanceof HTMLDivElement && !field.contains(document.activeElement)) {
         field.querySelector<HTMLInputElement>('input:not(:disabled):not([type="hidden"])')?.focus();

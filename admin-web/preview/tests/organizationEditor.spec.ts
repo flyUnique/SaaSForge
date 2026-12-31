@@ -214,3 +214,23 @@ test('新建组织换上级和类型，负责人可跨页检索、失败重试�
   await edit.getByRole('button', { name: '取消' }).click();
   await expect(trigger).toBeFocused();
 });
+
+test('组织操作可以从末项或首项打开，取消弹窗回到组织操作', async ({ homePage: page }) => {
+  const { trigger, select } = await organization(page);
+  await select('产品部');
+  await trigger.press('ArrowUp');
+  const remove = page.getByRole('menuitem', { name: '删除部门' });
+  await expect(remove).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(remove).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: '编辑组织' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const edit = page.getByRole('dialog', { name: '编辑组织' });
+  await expect(edit).toBeVisible();
+  await edit.getByText('取消', { exact: true }).click();
+  await expect(edit).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+});

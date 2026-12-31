@@ -130,6 +130,10 @@
 .admin-layout .ant-btn.ant-btn-primary { transition-property: box-shadow, transform; }
 .console-navigation-drawer__body { display: flex; flex-direction: column; height: 100%; background: #ffffff; }
 .console-navigation-drawer .ant-drawer-content-wrapper { max-width: calc(100vw - 24px); }
+/* Hovering a success notice pauses dismissal and can trap the drawer's close button underneath. */
+.ant-message .ant-message-notice-content:has(.ant-message-success):not(:has(a, button, input, [tabindex])) {
+  pointer-events: none;
+}
 .ant-modal { max-width: calc(100vw - 24px); }
 .ant-modal .ant-modal-body { max-height: calc(100dvh - 200px); overflow-y: auto; }
 /* Reserve the dialog's actual header and footer, including wrapped actions. */
@@ -171,6 +175,15 @@
     min-width: 44px;
     min-height: 44px;
     scroll-margin-block: 8px;
+  }
+}
+/* A touch user cannot hover over the filename to reveal the remove button. */
+@media (max-width: 767px), (any-pointer: coarse), (hover: none) {
+  .ant-upload-wrapper .ant-upload-list-text .ant-upload-list-item { min-height: 44px; }
+  .ant-upload-wrapper .ant-upload-list-text .ant-upload-list-item .ant-upload-list-item-action.ant-btn {
+    min-width: 44px;
+    min-height: 44px;
+    opacity: 1;
   }
 }
 @media (prefers-reduced-motion: reduce) {

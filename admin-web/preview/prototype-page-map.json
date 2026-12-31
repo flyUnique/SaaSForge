@@ -32,7 +32,8 @@
       "tests": [
         "reports.spec.ts",
         "reportCanvas.spec.ts",
-        "reportResources.spec.ts"
+        "reportResources.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -101,7 +102,9 @@
         "schedules.spec.ts",
         "scheduleFilters.spec.ts",
         "httpProfiles.spec.ts",
-        "studio.spec.ts"
+        "studio.spec.ts",
+        "overlayValidation.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -116,7 +119,9 @@
         "workflowSamples.spec.ts",
         "workflowRuntime.spec.ts",
         "workflowDesigner.spec.ts",
-        "workflowStart.spec.ts"
+        "workflowStart.spec.ts",
+        "overlayValidation.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -184,7 +189,8 @@
         "contractIdentity.spec.ts",
         "contractSign.spec.ts",
         "contractSigners.spec.ts",
-        "templateReleases.spec.ts"
+        "templateReleases.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -319,7 +325,8 @@
       "pageSource": "packages/platform-console/src/pages/data-retention/DataRetentionPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "maintenance.spec.ts"
+        "maintenance.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -359,7 +366,8 @@
       "tests": [
         "documents.spec.ts",
         "contracts.spec.ts",
-        "templateReleases.spec.ts"
+        "templateReleases.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -429,7 +437,8 @@
         "golden.spec.ts",
         "parseFlows.spec.ts",
         "parseDiagnostics.spec.ts",
-        "parseReview.spec.ts"
+        "parseReview.spec.ts",
+        "overlayValidation.spec.ts"
       ]
     },
     {
@@ -439,7 +448,8 @@
       "pageSource": "packages/platform-console/src/pages/file-parsing-delivery/FileParseDeliverySubscriptionsPage.tsx",
       "rendering": "production-component",
       "tests": [
-        "parseSubscriptions.spec.ts"
+        "parseSubscriptions.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -516,7 +526,9 @@
         "releasePreparation.spec.ts",
         "releaseTargets.spec.ts",
         "templateReleases.spec.ts",
-        "linkedTabs.spec.ts"
+        "linkedTabs.spec.ts",
+        "overlayValidation.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -583,7 +595,9 @@
         "agentScope.spec.ts",
         "agentRuns.spec.ts",
         "agentRecovery.spec.ts",
-        "studio.spec.ts"
+        "studio.spec.ts",
+        "overlayValidation.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -629,7 +643,8 @@
       "rendering": "production-component",
       "tests": [
         "ai.spec.ts",
-        "aiScope.spec.ts"
+        "aiScope.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -642,7 +657,8 @@
         "httpProfiles.spec.ts",
         "messagesHttp.spec.ts",
         "messageAccounts.spec.ts",
-        "linkedTabs.spec.ts"
+        "linkedTabs.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -747,7 +763,8 @@
       "rendering": "production-component",
       "tests": [
         "security.spec.ts",
-        "apiKeyActions.spec.ts"
+        "apiKeyActions.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -758,7 +775,8 @@
       "rendering": "production-component",
       "tests": [
         "security.spec.ts",
-        "apiKeyActions.spec.ts"
+        "apiKeyActions.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -933,7 +951,8 @@
       "tests": [
         "directory.spec.ts",
         "tenantInitialization.spec.ts",
-        "tenantMembers.spec.ts"
+        "tenantMembers.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {
@@ -945,7 +964,8 @@
       "tests": [
         "directory.spec.ts",
         "roleUsers.spec.ts",
-        "organizationEditor.spec.ts"
+        "organizationEditor.spec.ts",
+        "draftNavigation.spec.ts"
       ]
     },
     {

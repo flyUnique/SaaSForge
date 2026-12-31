@@ -1,5 +1,6 @@
 import { useReleaseTargetEditor } from './useReleaseTargetEditor';
 import { Alert, Button, Form, Input, Modal, Space, Typography } from 'antd';
+import { DraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useOverlayFocusRestore } from '../../shared/hooks/useOverlayFocusRestore';
 import { releaseTargetError } from './releaseTargetErrors';
 import { CredentialSelect } from '../credentials/CredentialSelect';
@@ -59,6 +60,7 @@ export function ReleaseTargetCreateModal({ open, appCode, onClose, onCreated }: 
     <Modal maskClosable={!editor.pending} keyboard={!editor.pending} closable={!editor.pending}
       title="登记目标环境" open={open} onCancel={() => void editor.close()} footer={null} destroyOnHidden>
       {editor.error && <Alert type="error" showIcon message={editor.error} />}
+      <DraftNavigationGuard blocked={editor.dirty} pending={editor.pending} />
       <Space direction="vertical" size={16} style={{ width: '100%' }}>
         <Alert type="info" showIcon message="验证目标身份后登记，不会立即推送"
           description="从目标环境管理员获取环境 ID，并在当前 App 的通用凭据中选择该环境的专用 API Key。" />

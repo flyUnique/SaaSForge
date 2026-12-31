@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { choose, currentTenantLabel, openMenu, switchTenant, test } from './console';
+import { interrupt } from './mockTransport';
 
 async function findMember(page: Page, tenant: string, username: string) {
   const row = page.locator('main tr[data-row-key]').filter({ hasText: tenant });
@@ -25,6 +26,25 @@ async function roleMembers(page: Page, code: string) {
   await main.getByRole('tab', { name: '用户', exact: true }).click();
   return main;
 }
+
+test('手机上绑定成员后回执丢失，核对结果并返回该成员的选择框', async ({ consolePage: page }) => {
+  await openMenu(page, '/platform/tenants');
+  await page.setViewportSize({ width: 375, height: 812 });
+  const { person, done } = await findMember(page, '演示租户', 'employee3');
+  await person.getByRole('button', { name: '绑定', exact: true }).press('Enter');
+  const modal = page.getByRole('dialog', { name: /绑定 李言/ });
+  await modal.getByRole('checkbox', { name: '同时授予超级管理员' }).check();
+  await interrupt(page, /\/iam\/tenants\/101\/users$/, 'response');
+  await modal.getByRole('button', { name: '绑定并授权' }).press('Enter');
+  await expect(modal.getByRole('alert')).toBeFocused();
+  await expect(modal.getByRole('button', { name: '绑定并授权' })).toBeDisabled();
+  await page.keyboard.press('Tab');
+  await expect(modal.getByRole('button', { name: '返回成员列表' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(person.getByRole('checkbox', { name: '选择 李言（employee3）' })).toBeFocused();
+  await expect(person.getByRole('button', { name: '解绑', exact: true })).toBeInViewport();
+  await done();
+});
 
 test('解绑会清除原角色，重新绑定并授权只更新目标租户的超级管理员', async ({ consolePage: page }) => {
   await openMenu(page, '/platform/tenants');

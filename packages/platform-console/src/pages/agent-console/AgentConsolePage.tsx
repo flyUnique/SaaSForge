@@ -469,7 +469,10 @@ function AgentConsoleSession({ access, directories, tabs }: {
         capabilities={data.capabilities.items}
         skills={data.skills.items}
         canPublish={canPublish}
-        onClose={() => setAgentCreate(undefined)}
+        onClose={(options) => {
+          setAgentCreate(undefined);
+          if (options?.refresh) void data.definitions.refresh();
+        }}
         onCreated={data.definitions.refresh}
       />
       <SkillCreateDrawer
@@ -481,7 +484,10 @@ function AgentConsoleSession({ access, directories, tabs }: {
         skill={skillCreate?.skill}
         capabilities={data.capabilities.items}
         skills={data.skills.items}
-        onClose={() => setSkillCreate(undefined)}
+        onClose={(options) => {
+          setSkillCreate(undefined);
+          if (options?.refresh) void data.skills.refresh();
+        }}
         onCreated={data.skills.refresh}
       />
       <SkillDetailDrawer

@@ -239,7 +239,7 @@ export const GoldenRevisionForm = forwardRef<
           ? `已选择 ${source.roots.length} 个 ROOT。`
           : '尚无满足此模式的页与回放选择。'}
       </Typography.Text>
-      <MutationFeedback mutation={mutation} />
+      <MutationFeedback mutation={mutation} focusOnError />
       {renderActions && (
         <Space wrap>
           <Button

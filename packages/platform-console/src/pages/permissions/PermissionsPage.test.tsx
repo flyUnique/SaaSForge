@@ -125,7 +125,7 @@ describe('PermissionsPage', () => {
       .mockReturnValueOnce(failedMenu.promise)
       .mockReturnValueOnce(retryMenu.promise);
     const user = userEvent.setup();
-    render(<AntdApp><PermissionsPage /></AntdApp>);
+    renderWithDesign(<PermissionsPage />);
 
     await screen.findByRole('button', { name: '编辑 iam:permission:read' });
     await user.click(screen.getByRole('tab', { name: 'MENU' }));
@@ -133,6 +133,12 @@ describe('PermissionsPage', () => {
     expect(screen.getByRole('tab', { name: 'MENU' })).toHaveAttribute('aria-selected', 'true');
     expect(within(screen.getByRole('tabpanel')).queryAllByText('iam:permission:read')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: '编辑 iam:permission:read' })).not.toBeInTheDocument();
+    const refresh = screen.getByRole('button', { name: '刷新' });
+    expect(refresh).toHaveAttribute('aria-busy', 'true');
+    expect(refresh).toHaveAttribute('aria-disabled', 'true');
+    await user.click(refresh);
+    await user.keyboard('{Enter}');
+    expect(api.listPermissions).toHaveBeenCalledTimes(2);
 
     await act(async () => failedMenu.reject(new Error('unavailable')));
     const error = await screen.findByRole('alert');
@@ -144,6 +150,7 @@ describe('PermissionsPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await act(async () => retryMenu.resolve([menuPermission]));
     expect(await screen.findByRole('button', { name: '编辑 iam:workspace:open' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '刷新' })).toHaveAttribute('aria-disabled', 'false');
   });
 
   it('keeps the newest classification loading when an earlier request finishes', async () => {

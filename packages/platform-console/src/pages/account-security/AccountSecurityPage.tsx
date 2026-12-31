@@ -1,6 +1,6 @@
 import { choiceGroupLabel } from '../../shared/design/choiceGroupLabel';
 import { formatDateTime } from '../../shared/utils/dateTime';
-import { DraftRouteGuard, useDraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
+import { DraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { captureOverlayOpener } from '../../shared/hooks/useOverlayFocusRestore';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
@@ -511,7 +511,6 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
   const protectedIssuance = issuanceAllowed && !keyIssuance?.signal.aborted ? keyIssuance : null;
   const protectIssuance = protectedIssuance !== null;
   const rawApiKey = protectedIssuance?.rawApiKey;
-  const navigation = useDraftNavigationGuard(false, undefined, { pending: protectIssuance });
   useLayoutEffect(() => {
     setKeyIssuance(current => current?.signal.aborted ? null : current);
     setUncertainIssue(current => current?.signal.aborted ? undefined : current);
@@ -528,9 +527,11 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
   }
 
   const keyListBusy = loading || keyActionLock.pending || protectIssuance;
+  // A previous step may finish its exit animation after focus has entered the next dialog.
+  const canReturnToKeyList = !keyListBusy && !dialogMode && !permissionDialogMode;
   const returnToKeyList = useCallback(() => {
-    if (!keyListBusy && !dialogMode && !permissionDialogMode) keyOpener.current?.();
-  }, [keyListBusy, dialogMode, permissionDialogMode]);
+    if (canReturnToKeyList) keyOpener.current?.();
+  }, [canReturnToKeyList]);
   // A confirmation may close while both the row and the refresh button are still disabled.
   useEffect(returnToKeyList, [returnToKeyList]);
 
@@ -1134,7 +1135,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
   const modalEditor1 = useEditorInteraction({ open: Boolean(dialogMode !== null), busy: saving, onClose: closeDialog });
 
   return <>{feedbackError}
-    {navigation.hasRouter && <DraftRouteGuard blocked={false} pending={protectIssuance} />}
+    <DraftNavigationGuard blocked={modalEditor1.dirty} pending={protectIssuance || modalEditor1.pending} />
     {(
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Space style={{ width: '100%', justifyContent: 'space-between' }}>
@@ -1197,6 +1198,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       <Modal maskClosable={!modalEditor1.pending} keyboard={!modalEditor1.pending} closable={!modalEditor1.pending} cancelButtonProps={{ ...({}), disabled: modalEditor1.pending }}
         title={dialogMode === 'edit' ? '编辑 API Key' : '新建 API Key'}
         open={dialogMode !== null}
+        focusTriggerAfterClose={canReturnToKeyList}
         afterOpenChange={open => {
           if (open && dialogMode === 'create' && form.getFieldValue('expiresAt')?.valueOf() <= Date.now()) {
             modalEditor1.markDirty();
@@ -1304,6 +1306,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       <Modal
         title="配置 API Key 权限"
         open={permissionDialogMode !== null}
+        focusTriggerAfterClose={canReturnToKeyList}
         afterClose={returnToKeyList}
         onCancel={closePermissionDialog}
         onOk={() => void handlePermissionSubmit()}
@@ -1344,6 +1347,7 @@ function AccountSecurityContent({ me, refreshMe }: Omit<AccountSecurityAuth, 'se
       <Modal
         title="保存 API Key"
         open={Boolean(rawApiKey)}
+        focusTriggerAfterClose={canReturnToKeyList}
         afterClose={returnToKeyList}
         closable={false}
         keyboard={false}

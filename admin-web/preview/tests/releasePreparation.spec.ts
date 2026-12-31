@@ -264,3 +264,18 @@ test('向导内登记目标后自动选中，关闭向导列表也能立即维�
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(row.getByRole('button', { name: '替换 API Key' })).toBeFocused();
 });
+
+for (const name of ['查看并推送', '替换 API Key']) {
+  test(`发布列表换为卡片后取消「${name}」回到原操作`, async ({ consolePage: page }) => {
+    const { main, dialog } = await releases(page);
+    const open = main.getByRole('button', { name, exact: true }).first();
+    await open.click();
+    await expect(dialog).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(main.locator('.record-card').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
+    await expect(open).toBeInViewport();
+  });
+}

@@ -247,6 +247,7 @@ test('计划的端点选择器只列出启用项，搜索停用项为空', async
 });
 
 test('HTTP 消息签名拒绝原生签名算法，换用 HMAC 凭据后保留签名配置', async ({ consolePage: page }) => {
+  await page.setViewportSize({ width: 1440, height: 540 });
   await openMenu(page, '/platform/credentials');
   await button(page.locator('main'), '创建凭据').click();
   const create = page.getByRole('dialog', { name: '创建凭据' });
@@ -268,7 +269,7 @@ test('HTTP 消息签名拒绝原生签名算法，换用 HMAC 凭据后保留签
   await page.locator('.ant-select-dropdown:visible').getByTitle('@method', { exact: true }).click();
   await parts.press('Escape');
   await save();
-  await expect(dialog).toContainText('保存失败，输入已保留');
+  await expect(dialog.getByRole('alert').filter({ hasText: '保存失败，输入已保留' })).toBeInViewport({ ratio: 0.99 });
   await choose(page, credential, '接口签名 · SIGNING_KEY');
   await save();
   await expect(dialog).toBeHidden();

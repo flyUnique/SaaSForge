@@ -1,3 +1,4 @@
+import { ConfirmationError } from '../../shared/design/useFeedback';
 import { CopyButton } from '../../shared/design/CopyableText';
 import { ActionPopconfirm } from '../../shared/design/ActionPopconfirm';
 import { Alert, Button, Card, Flex, Form, Input, List, Select, Switch, Tag, Typography } from 'antd';
@@ -29,7 +30,7 @@ export function NativeOcrSettings() {
   const apps = useAppOptions(canManage);
   const [registering, setRegistering] = useState(false);
   const disabled = state.loading || state.saving;
-  const mutationError = state.mutationError && <Alert type="error" showIcon message={state.mutationError} />;
+  const mutationError = !state.saving && state.mutationError && <ConfirmationError message={state.mutationError} />;
   return <Flex vertical gap={8}>
     <ProviderStatus available={state.available} error={state.error} loading={state.loading} reload={state.load} />
     {catalog && <>

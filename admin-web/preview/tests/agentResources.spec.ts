@@ -110,7 +110,7 @@ test('新增能力、填写输入输出、从版本历史发布，切换范围�
   await schema('输入Schema键 2').fill('type');
   await schema('输入Schema值 2').fill('清单编号');
   await action('暂存版本').click();
-  await expect(section).toContainText('配置 key 不能重复');
+  await expect(schema('输入Schema键 2')).toHaveAccessibleDescription('配置 key 不能重复');
   await schema('输入Schema键 2').fill('description');
   await schema('输出Schema值 1').fill('string');
   await action('新增参数').nth(1).click();
@@ -119,17 +119,17 @@ test('新增能力、填写输入输出、从版本历史发布，切换范围�
   await schema('输出Schema键 1').fill('$ref');
   await schema('输出Schema值 1').fill('https://example.invalid/schema');
   await action('暂存版本').click();
-  await expect(section).toContainText('不允许外部引用');
+  await expect(section.getByRole('alert').filter({ hasText: '不允许外部引用' })).toBeInViewport({ ratio: 0.99 });
   await expect(schema('输入Schema值 2')).toHaveValue('清单编号');
   await schema('输出Schema键 1').fill('type');
   await schema('输出Schema值 1').fill('string');
   await select('executionTarget', 'Sandbox');
   await action('暂存版本').click();
-  await expect(section).toContainText('x-saasforge-sandbox');
+  await expect(section.getByRole('alert').filter({ hasText: 'x-saasforge-sandbox' })).toBeInViewport({ ratio: 0.99 });
   await select('executionTarget', '本地已注册处理器');
   await field('code').fill('unregistered.lookup');
   await action('暂存版本').click();
-  await expect(section).toContainText('未注册本地处理器');
+  await expect(section.getByRole('alert').filter({ hasText: '未注册本地处理器' })).toBeInViewport({ ratio: 0.99 });
   await field('code').fill('review.lookup');
   await action('暂存版本').click();
   await expect(section).toContainText('尚未发布');
@@ -335,6 +335,8 @@ test('新建 Skill、发布、停用，废弃另一项待发布版本并删除�
   await action('废弃所选版本').click();
   await change('废弃');
   await expect(section).toContainText('已废弃');
+  // A stack of success notices can overlap the drawer's close button.
+  await expect(page.getByText('已废弃该版本', { exact: true })).toHaveCSS('pointer-events', 'none');
   await expect(picker).toBeFocused();
   await expect(picker).toBeInViewport();
   await action('关闭').first().click();

@@ -3,9 +3,9 @@ import { IntegerFormItem } from '../../shared/design/IntegerFormItem';
 import { isPositiveInt32 } from '../../shared/utils/int32';
 import { formatDateTime } from '../../shared/utils/dateTime';
 import { HistoryOutlined, PlusOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Checkbox, Col, ConfigProvider, Descriptions, Form, Input, Row, Space, Typography } from 'antd';
+import { Alert, Button, Card, Checkbox, Col, ConfigProvider, Descriptions, Flex, Form, Input, Row, Space, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { AiDeploymentModel, AiManagedModel, AiModelConfig, AiModelRevision } from '../../entities/ai/modelTypes';
 import { createAiModel, listAiDeploymentDefaults, listAiGatewayModels, listAiModelRevisions, listAiModels,
   setAiModelEnabled, syncAiGatewayModels, updateAiModel } from '../../shared/api/aiModelApi';
@@ -23,6 +23,7 @@ import { useRequestEpoch } from '../../shared/hooks/useRequestEpoch';
 import { useSubmissionLock } from '../../shared/hooks/useSubmissionLock';
 import { DataTableShell } from '../../shared/ui/DataTableShell/DataTableShell';
 import { StatusTag } from '../../shared/ui/StatusTag/StatusTag';
+import { captureRowAction, restoreOverlayFocus, type OverlayFocusReturnTarget } from '../../shared/utils/overlayFocus';
 
 const modalities = { TEXT: '文本', IMAGE: '图片', AUDIO: '音频' };
 const actions = { CREATE: '创建', UPDATE: '修改', ENABLE: '启用', DISABLE: '停用' };
@@ -269,7 +270,18 @@ function AiModelEditor({ model, onClose, onSaved, returnFocusTo }: { model?: AiM
 }
 function AiModelHistory({ code, onClose, returnFocusTo }: { code: string; onClose: () => void; returnFocusTo: DrawerFocusReturnTarget }) {
   const [query, setQuery] = useState({ pageNo: 1, pageSize: 20 });
-  const [selected, setSelected] = useState<AiModelRevision>();
+  const list = useRef<HTMLDivElement>(null);
+  const details = useRef<HTMLElement>(null);
+  const [selection, setSelection] = useState<{ row: AiModelRevision; opener?: OverlayFocusReturnTarget }>();
+  const selected = selection?.row;
+  const title = selected && `修订 ${selected.versionNo} 完整配置`;
+  useLayoutEffect(() => {
+    if (selection) restoreOverlayFocus(() => details.current);
+  }, [selection]);
+  function returnToRevision() {
+    restoreOverlayFocus(() => selection?.opener?.() ?? list.current);
+    setSelection(undefined);
+  }
   const readRevisions = useCallback((pageQuery: PageQuery) => listAiModelRevisions(code, pageQuery), [code]);
   const { page, loading, error, reload: load } =
     usePageRequest(true, readRevisions, query, failure => errorText(failure, '模型修订加载失败'));
@@ -279,24 +291,35 @@ function AiModelHistory({ code, onClose, returnFocusTo }: { code: string; onClos
     { title: '操作用户 ID', dataIndex: 'actorId', width: 180 },
     { title: '发生时间', dataIndex: 'occurredAt', width: 200, render: formatDateTime },
     { title: '网关模型', dataIndex: 'modelName', width: 180 },
-    { title: '操作', key: 'actions', render: (_, row) => <Button onClick={() => setSelected(row)}>查看配置</Button> }
+    { title: '操作', key: 'actions', render: (_, row) => (
+      <Button onClick={event => setSelection({ row, opener: captureRowAction(event.currentTarget, list.current ?? undefined) })}>
+        查看配置
+      </Button>
+    ) }
   ];
   return <DetailDrawer returnFocusTo={returnFocusTo} title={`模型修订 · ${code}`} open onClose={onClose} width={736} destroyOnHidden>
     <Space direction="vertical" style={{ width: '100%' }}>
       <Typography.Paragraph type="secondary">每次实际维护保留当时完整模型配置和真实操作用户。修订只读，不会改写已有调用证据。</Typography.Paragraph>
       <DataTableShell
+        regionRef={list}
         recordLayout={{ title: 'versionNo', showTitleLabel: true, status: 'action', fields: ['modelName', 'actorId', 'occurredAt'] }}
         title="修订记录" columns={columns} dataSource={page.items.map(row => ({ ...row, id: row.versionNo }))}
         loading={loading} error={error} onRetry={() => void load()} emptyText="暂无修订记录"
-        pagination={{ ...query, total: page.total, onChange: (pageNo, pageSize) => { setSelected(undefined); setQuery({ pageNo, pageSize }); } }} />
-      {selected && <Descriptions title={`修订 ${selected.versionNo} 完整配置`} bordered size="small" column={{ xs: 1, sm: 2 }} styles={{ content: { overflowWrap: 'anywhere' } }}>
-        <Descriptions.Item label="模型编码">{selected.code}</Descriptions.Item><Descriptions.Item label="网关模型名称">{selected.modelName}</Descriptions.Item>
-        <Descriptions.Item label="状态">{selected.enabled ? '启用' : '停用'}</Descriptions.Item>
-        <Descriptions.Item label="输入能力">{selected.inputModalities.map(value => modalities[value]).join('、')}</Descriptions.Item>
-        <Descriptions.Item label="最大输入 / 输出 Token">{selected.maxInputTokens} / {selected.maxOutputTokens}</Descriptions.Item>
-        <Descriptions.Item label="图片 / 音频输入预留 Token">{selected.imageInputTokenReserve} / {selected.audioInputTokenReserve}</Descriptions.Item>
-        <Descriptions.Item label="创建时间">{selected.createdAt}</Descriptions.Item><Descriptions.Item label="最后修改时间">{selected.updatedAt}</Descriptions.Item>
-      </Descriptions>}
+        pagination={{ ...query, total: page.total, onChange: (pageNo, pageSize) => { setSelection(undefined); setQuery({ pageNo, pageSize }); } }} />
+      {selected && <section ref={details} tabIndex={-1} aria-label={title}>
+        <Flex align="center" justify="space-between" wrap gap={8} style={{ marginBottom: 12 }}>
+          <Typography.Title level={5} style={{ margin: 0 }}>{title}</Typography.Title>
+          <Button size="small" onClick={returnToRevision}>返回修订记录</Button>
+        </Flex>
+        <Descriptions bordered size="small" column={{ xs: 1, sm: 2 }} styles={{ content: { overflowWrap: 'anywhere' } }}>
+          <Descriptions.Item label="模型编码">{selected.code}</Descriptions.Item><Descriptions.Item label="网关模型名称">{selected.modelName}</Descriptions.Item>
+          <Descriptions.Item label="状态">{selected.enabled ? '启用' : '停用'}</Descriptions.Item>
+          <Descriptions.Item label="输入能力">{selected.inputModalities.map(value => modalities[value]).join('、')}</Descriptions.Item>
+          <Descriptions.Item label="最大输入 / 输出 Token">{selected.maxInputTokens} / {selected.maxOutputTokens}</Descriptions.Item>
+          <Descriptions.Item label="图片 / 音频输入预留 Token">{selected.imageInputTokenReserve} / {selected.audioInputTokenReserve}</Descriptions.Item>
+          <Descriptions.Item label="创建时间">{selected.createdAt}</Descriptions.Item><Descriptions.Item label="最后修改时间">{selected.updatedAt}</Descriptions.Item>
+        </Descriptions>
+      </section>}
     </Space>
   </DetailDrawer>;
 }

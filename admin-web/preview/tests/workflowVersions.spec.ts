@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, type Page } from '@playwright/test';
-import { test, openMenu, choose, expectLocalFormLabels, switchTenant } from './console';
+import { test, openMenu, choose, expectLocalFormLabels, switchTenant, removeFileOnPhone } from './console';
 
 async function templates(page: Page) {
   await openMenu(page, '/platform/workflow-templates');
@@ -219,7 +219,7 @@ test('工作流导入删除所选文件清空对应内容，手改后解除文�
   };
   await open.click();
   await upload('test-flow.json', '{"flowCode":"incomplete"}');
-  await dialog.getByTitle('删除文件').click();
+  await removeFileOnPhone(dialog, source);
   await expect(source).toHaveValue('');
   await expect(dialog).not.toContainText('test-flow.json');
   await expect(source).toBeFocused();
@@ -375,4 +375,89 @@ test('租户模板仅本租户可见，切回后同编码的本地草稿与应�
   await switchTenant(page, '演示租户');
   await filter('当前租户');
   await expect(item).toContainText('专属经办审批');
+});
+
+test('工作流模板切换每页条数时连续按键始终从刚选定的条数移动', async ({ consolePage: page }) => {
+  const { main } = await templates(page);
+  const field = main.getByRole('combobox', { name: '每页条数' });
+  const current = main.locator('.ant-pagination-options-size-changer .ant-select-selection-item');
+  const rows = main.locator('tr[data-row-key]:visible');
+  await expect(rows).toHaveCount(3);
+  const firstPage = await rows.allTextContents();
+  await expect(current).toHaveText('20 条/页');
+  for (const [key, size] of [
+    ['ArrowDown', 50], ['ArrowUp', 20], ['ArrowUp', 10],
+    ['ArrowUp', 100], ['ArrowDown', 10], ['ArrowDown', 20]
+  ] as const) {
+    await field.press('ArrowDown');
+    await page.keyboard.press(key);
+    await page.keyboard.press('Enter');
+    await expect(current).toHaveText(size + ' 条/页');
+    await expect(rows).toHaveCount(3);
+    await expect(field).toBeFocused();
+    await expect(field).toBeInViewport();
+  }
+  expect(await rows.allTextContents()).toEqual(firstPage);
+});
+
+for (const [width, height] of [[320, 568], [568, 320], [667, 375], [844, 390]]) {
+  test(`导入工作流文件出错时，编辑框与错误提示在导入按钮上方完整可见 · ${width}`, async ({ consolePage: page }) => {
+    const { main, dialog } = await templates(page);
+    await page.setViewportSize({ width, height });
+    const open = main.getByRole('button', { name: '导入模板', exact: true });
+    await open.click();
+    const source = dialog.getByLabel('模板 JSON', { exact: true });
+    const chooseFile = page.waitForEvent('filechooser');
+    await dialog.getByText('选择 JSON 文件').click();
+    const invalid = '{"format":"invalid"}';
+    await (await chooseFile).setFiles({ name: 'template.json', mimeType: 'application/json', buffer: Buffer.from(invalid) });
+    await expect(source).toHaveValue(invalid);
+    for (const [value, message] of [
+      [invalid, '模板 JSON 无效'],
+      [invalid, '模板 JSON 无效'],
+      ['{"key":1,"key":2}', 'JSON 字段名不能重复，请检查后重试。']
+    ]) {
+      if (value !== invalid) await source.fill(value);
+      await dialog.getByRole('button', { name: '导入为草稿' }).click();
+      await expect(source).toBeFocused();
+      await expect(source).toHaveValue(value);
+      await expect(source).toHaveAccessibleDescription(message);
+      await expect(source).toBeInViewport({ ratio: 0.99 });
+      await expect(dialog.getByText(message, { exact: true })).toBeInViewport({ ratio: 0.99 });
+    }
+    await source.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
+  });
+}
+
+test('工作流版本历史切换卡片布局时保留选中版本和未提交的发布原因', async ({ consolePage: page }) => {
+  const { main, row } = await templates(page);
+  const id = await row('quick-check').first().getAttribute('data-row-key');
+  const trigger = main.locator(`[data-row-key="${id}"]`).getByRole('button', { name: '版本历史' });
+  await trigger.click();
+  const history = page.getByRole('dialog', { name: /工作流模板版本/ });
+  const version = history.getByRole('button', { name: '查看版本 1' });
+  await expect(version).toHaveAttribute('aria-current', 'true');
+  await history.getByRole('button', { name: '发布', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '确认发布' });
+  const reason = confirm.getByLabel('操作原因');
+  await reason.fill('复核工作流');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(history).toBeInViewport();
+  await expect(reason).toHaveValue('复核工作流');
+  await confirm.getByRole('button', { name: /取\s*消/ }).click();
+  const discard = page.getByRole('dialog', { name: '放弃未提交的操作原因？' });
+  await discard.getByText('继续编辑').click();
+  await expect(reason).toHaveValue('复核工作流');
+  await confirm.getByRole('button', { name: /取\s*消/ }).click();
+  await discard.getByRole('button', { name: /放\s*弃/ }).click();
+  await expect(confirm).toBeHidden();
+  await expect(version).toHaveAttribute('aria-current', 'true');
+  await expect(version).toContainText('草稿');
+  await page.keyboard.press('Escape');
+  await expect(history).toBeHidden();
+  await expect(main.getByRole('button', { name: '切换为表格视图' })).toBeVisible();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport();
 });

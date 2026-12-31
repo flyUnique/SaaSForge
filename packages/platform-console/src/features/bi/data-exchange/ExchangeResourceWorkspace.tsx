@@ -36,7 +36,7 @@ function OwnedWorkspace({ kind, id }: { kind: ExchangeWorkspaceKind; id: string 
   const search = new URLSearchParams(location.search);
   const versionId = search.get('version') || undefined;
   const validVersion = versionId === undefined || /^[1-9]\d*$/.test(versionId);
-  const returnTo = exchangeReturnPath(search.get('returnTo'));
+  const returnTo = exchangeReturnPath(search.get('returnTo'), kind);
   // Selecting a template version keeps the loaded owner and the list's current page.
   if (kind === 'template') search.delete('version');
   const resourceSearch = kind === 'template' ? search.toString() : location.search;

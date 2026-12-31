@@ -6,6 +6,7 @@ import { useState } from 'react';
 import type { AiModelProfileSummary, AiUseCaseDetail, AiUseCaseOwnerScope, CreateAiUseCasePayload } from '../../entities/ai/types';
 import { createAiUseCase } from '../../shared/api/aiUseCaseApi';
 import { DetailDrawer } from '../../shared/design/DetailDrawer';
+import { DraftNavigationGuard } from '../../shared/hooks/useDraftNavigationGuard';
 import { useEditorInteraction } from '../../shared/hooks/useEditorInteraction';
 import { schemaObjectRule, sensitivePermissionRule, temperatureRule } from './aiUseCaseRules';
 import { AiModelProfileSelect } from './AiUseCaseModelSelector';
@@ -52,6 +53,7 @@ export function AiUseCaseCreationAction({ profiles, loading, catalogError, canWr
     <Button type="primary" icon={<PlusOutlined aria-hidden />} disabled={disabled || editor.pending} onClick={() => {
       setOpen(true);
     }}>新建用例</Button>
+    <DraftNavigationGuard blocked={editor.dirty} pending={open && editor.pending} />
     <DetailDrawer title="新建 AI 用例" open={open} width={720} destroyOnHidden
       closable={!editor.pending} keyboard={!editor.pending} maskClosable={!editor.pending} onClose={() => void editor.close()}
       footer={<Space><Button disabled={editor.pending} onClick={() => void editor.close()}>关闭</Button>
@@ -65,7 +67,7 @@ export function AiUseCaseCreationAction({ profiles, loading, catalogError, canWr
           outputJsonSchema: '{}', temperature: '0.1', maxOutputTokens: 200 }}>
         <Form.Item name="ownerScope" label="作用域" rules={[{ required: true }]}><Select options={scopeOptions} /></Form.Item>
         <Form.Item name="useCaseCode" label="用例编码" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item>
-        <Form.Item name="modelProfileCode" label="模型" rules={[{ required: true, message: '请选择已注册模型' }, {
+        <Form.Item name="modelProfileCode" label="模型" validateFirst rules={[{ required: true, message: '请选择已注册模型' }, {
           validator: (_, value) => profiles.some(profile => profile.code === value) ? Promise.resolve() : Promise.reject(new Error('请选择可用的已注册模型'))
         }]}><AiModelProfileSelect profiles={profiles} loading={loading} catalogError={catalogError} disabled={editor.pending} /></Form.Item>
         <Form.Item name="executionMode" label="执行模式" rules={[{ required: true }]}><Select options={executionModeOptions} /></Form.Item>

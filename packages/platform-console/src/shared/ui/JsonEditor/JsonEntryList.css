@@ -59,6 +59,16 @@
   justify-content: flex-end;
 }
 
+.json-entry-list__error {
+  display: block;
+  color: var(--ant-color-error, #b42318);
+  overflow-wrap: anywhere;
+}
+
+.json-entry-list__error:empty {
+  display: none;
+}
+
 .json-entry-list__add.ant-btn {
   max-width: 100%;
   height: auto;

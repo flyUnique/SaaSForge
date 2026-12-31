@@ -1,5 +1,6 @@
 import { choiceGroupLabel } from '../../../shared/design/choiceGroupLabel';
 import { ApiError } from '../../../shared/api/httpClient';
+import { DraftNavigationGuard } from '../../../shared/hooks/useDraftNavigationGuard';
 import { useOverlayFocusRestore } from '../../../shared/hooks/useOverlayFocusRestore';
 import { useEditorInteraction } from '../../../shared/hooks/useEditorInteraction';
 import { Alert, Form, Input, Modal, Radio } from 'antd';
@@ -114,9 +115,11 @@ export function ReportCreateModal({ open, confirmLoading, onCancel, onCreate }: 
       okButtonProps={{ 'aria-label': '创建', autoInsertSpace: false }}
       destroyOnHidden
     >
+      <DraftNavigationGuard blocked={editor.dirty} pending={editor.pending} />
       {editor.error && <Alert type="error" showIcon message={editor.error} />}
       <Form form={form} layout="vertical" disabled={editor.pending} scrollToFirstError={{ focus: true }}
-        onValuesChange={() => editor.setError(undefined)} initialValues={{ template: 'empty' }} onFinish={() => void submit()}>
+        onValuesChange={() => { editor.markDirty(); editor.setError(undefined); }}
+        initialValues={{ template: 'empty' }} onFinish={() => void submit()}>
         <Form.Item label="名称" name="name" rules={[{ required: true, whitespace: true, message: '请输入名称' }]}>
           <Input autoComplete="off" maxLength={200} placeholder="例如，门店销售月报" />
         </Form.Item>
